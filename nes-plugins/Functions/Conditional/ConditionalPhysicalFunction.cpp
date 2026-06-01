@@ -46,7 +46,7 @@ std::vector<WhenThenPhysicalFunction> groupWhenThens(const std::vector<PhysicalF
 /// Branches may disagree on whether they can produce a null, while the expression as a whole has
 /// one declared type. Rebuilding the result pins it to that type instead of to the branch that
 /// produced it.
-[[maybe_unused]] VarVal withDeclaredType(const VarVal& value, const DataType& resultType)
+VarVal withDeclaredType(const VarVal& value, const DataType& resultType)
 {
     return value.customVisit([&]<typename T>(const T& raw) { return VarVal{raw, resultType.nullable, value.isNull()}; });
 }
@@ -58,11 +58,21 @@ ConditionalPhysicalFunction::ConditionalPhysicalFunction(
 {
 }
 
-VarVal ConditionalPhysicalFunction::execute(const Record&, ArenaRef&) const
+/// Every branch returns from inside the loop, and the loop is unrolled while the query is traced, so every branch adds an exit
+/// to the trace. At 100 branches that is about 2.7 times the IR blocks of a variant with a single exit. That is fine for the
+/// branch counts that queries use in practice, but nesting multiplies them, so this may need optimizing later.
+VarVal ConditionalPhysicalFunction::execute(const Record& record, ArenaRef& arena) const
 {
-    /// Step 3. Evaluate the conditions in order using nautilus::static_iterable.
-    /// Return the first matching result or the default, with the declared nullability.
-    throw NotImplemented("Step 3 is incomplete");
+    for (const auto& [when, then] : nautilus::static_iterable(whenThens))
+    {
+        /// A condition that is null is not true, so it does not select its branch. Converting the
+        /// condition to a bool already accounts for that.
+        if (when.execute(record, arena))
+        {
+            return withDeclaredType(then.execute(record, arena), resultType);
+        }
+    }
+    return withDeclaredType(elseCase.execute(record, arena), resultType);
 }
 
 PhysicalFunctionRegistryReturnType ConditionalPhysicalFunction::createConditional(PhysicalFunctionRegistryArguments arguments)
