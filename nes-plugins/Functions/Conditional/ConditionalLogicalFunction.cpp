@@ -115,12 +115,35 @@ std::string ConditionalLogicalFunction::explain(ExplainVerbosity verbosity) cons
     return fmt::format("{}({})", NAME, fmt::join(explained, ", "));
 }
 
-LogicalFunction ConditionalLogicalFunction::withInferredDataType(const Schema<Field, Unordered>&)
+LogicalFunction ConditionalLogicalFunction::withInferredDataType(const Schema<Field, Unordered>& schema) const
 {
-    /// Step 2. Infer the types of all children.
-    /// Require boolean conditions and the same result type as the default.
-    /// Include nullability from every possible result.
-    throw NotImplemented("Step 2 is incomplete");
+    /// The default result carries the type of the whole expression.
+    const auto inferredElseCase = elseCase.withInferredDataType(schema);
+    auto resultType = inferredElseCase.getDataType();
+
+    std::vector<WhenThenLogicalFunction> inferredWhenThens;
+    inferredWhenThens.reserve(whenThens.size());
+    for (const auto& [when, then] : whenThens)
+    {
+        auto inferredWhen = when.withInferredDataType(schema);
+        auto inferredThen = then.withInferredDataType(schema);
+        if (not inferredWhen.getDataType().isType(DataType::Type::BOOLEAN))
+        {
+            throw DifferentFieldTypeExpected("CASE WHEN condition must be BOOLEAN, but got {}", inferredWhen.getDataType());
+        }
+        if (not inferredThen.getDataType().isType(resultType.type))
+        {
+            throw DifferentFieldTypeExpected(
+                "CASE WHEN results must all share the default result's type {}, but got {}", resultType, inferredThen.getDataType());
+        }
+        /// A branch that can produce a null makes the whole expression nullable, as in SQL.
+        resultType = DataTypeProvider::provideDataType(resultType.type, resultType.joinNullable(inferredThen.getDataType()));
+        inferredWhenThens.push_back(WhenThenLogicalFunction{.when = std::move(inferredWhen), .then = std::move(inferredThen)});
+    }
+
+    auto inferred = ConditionalLogicalFunction{std::move(inferredWhenThens), inferredElseCase};
+    inferred.dataType = resultType;
+    return inferred;
 }
 
 Reflected
