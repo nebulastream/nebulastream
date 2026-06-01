@@ -828,6 +828,11 @@ void AntlrSQLQueryPlanCreator::exitPrimaryQuery(AntlrSQLParser::PrimaryQueryCont
         return LogicalPlanBuilder::createLogicalPlan(helpers.top().getSource().value());
     }();
 
+    if (!helpers.top().getDeltaExpressions().empty())
+    {
+        queryPlan = LogicalPlanBuilder::addDelta(helpers.top().getDeltaExpressions(), queryPlan);
+    }
+
     for (auto whereExpr = helpers.top().getWhereClauses().rbegin(); whereExpr != helpers.top().getWhereClauses().rend(); ++whereExpr)
     {
         queryPlan = LogicalPlanBuilder::addSelection(std::move(*whereExpr), queryPlan);
@@ -1457,6 +1462,21 @@ void AntlrSQLQueryPlanCreator::enterAnonymousSource(AntlrSQLParser::AnonymousSou
 
     helpers.top().setAnonymousSource(
         {std::move(generalConfig), std::move(pluginSourceConfig), std::move(pluginInputFormatterConfig), std::move(schemaOpt).value()});
+}
+
+void AntlrSQLQueryPlanCreator::enterDeltaSource(AntlrSQLParser::DeltaSourceContext* context)
+{
+    /// If the delta input is a source name, set it. If it's a subquery, the inner query's
+    /// exitPrimaryQuery will push its plan into helpers.top().queryPlans automatically.
+    if (context->deltaInput()->source != nullptr)
+    {
+        helpers.top().setSource(bindIdentifier(context->deltaInput()->source));
+    }
+}
+
+void AntlrSQLQueryPlanCreator::exitDeltaExpression(AntlrSQLParser::DeltaExpressionContext* context)
+{
+    helpers.top().getDeltaExpressions().emplace_back(bindIdentifier(context->alias), UnboundFieldAccessLogicalFunction{bindIdentifier(context->field)});
 }
 
 void AntlrSQLQueryPlanCreator::enterSetOperation(AntlrSQLParser::SetOperationContext*)

@@ -24,6 +24,7 @@
 #include <variant>
 #include <vector>
 #include <Functions/LogicalFunction.hpp>
+#include <Operators/DeltaLogicalOperator.hpp>
 #include <Operators/Windows/Aggregations/WindowAggregationLogicalFunction.hpp>
 #include <Operators/Windows/JoinLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
@@ -60,6 +61,7 @@ private:
         std::tuple<GeneralSourceConfig, PluginSourceConfiguration, InputFormatterDescriptor, Schema<UnqualifiedUnboundField, Ordered>>>
         anonymousSourceConfig;
     std::vector<Projection> projectionBuilder;
+    std::vector<DeltaLogicalOperator::DeltaExpression> deltaExpressionBuilder;
 
 public:
     /// Constructors
@@ -126,6 +128,7 @@ public:
     [[nodiscard]] std::vector<LogicalFunction>& getWhereClauses();
     [[nodiscard]] std::vector<LogicalFunction>& getHavingClauses();
     [[nodiscard]] std::vector<Projection>& getProjections();
+    [[nodiscard]] std::vector<DeltaLogicalOperator::DeltaExpression>& getDeltaExpressions();
 
     void addWhereClause(LogicalFunction expressionNode);
     void addHavingClause(LogicalFunction expressionNode);

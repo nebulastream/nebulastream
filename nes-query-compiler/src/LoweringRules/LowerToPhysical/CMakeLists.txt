@@ -15,6 +15,7 @@ add_source_files(nes-query-compiler
         LowerToPhysicalHashJoin.cpp
         LowerToPhysicalSelection.cpp
         LowerToPhysicalProjection.cpp
+        LowerToPhysicalDelta.cpp
         LowerToPhysicalWindowedAggregation.cpp
         LowerToPhysicalUnion.cpp
         LowerToPhysicalSink.cpp
@@ -28,6 +29,7 @@ add_registry_entry(LoweringRule NLJoin)
 add_registry_entry(LoweringRule HashJoin)
 add_registry_entry(LoweringRule Selection)
 add_registry_entry(LoweringRule Projection)
+add_registry_entry(LoweringRule Delta)
 add_registry_entry(LoweringRule WindowedAggregation)
 add_registry_entry(LoweringRule Union)
 add_registry_entry(LoweringRule Sink)

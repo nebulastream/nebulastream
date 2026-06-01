@@ -24,7 +24,6 @@
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <PhysicalFunctionRegistry.hpp>
-#include <Util.hpp>
 #include <static.hpp>
 
 namespace NES
@@ -47,7 +46,7 @@ std::vector<WhenThenPhysicalFunction> groupWhenThens(const std::vector<PhysicalF
 /// Branches may disagree on whether they can produce a null, while the expression as a whole has
 /// one declared type. Rebuilding the result pins it to that type instead of to the branch that
 /// produced it.
-VarVal withDeclaredType(const VarVal& value, const DataType& resultType)
+[[maybe_unused]] VarVal withDeclaredType(const VarVal& value, const DataType& resultType)
 {
     return value.customVisit([&]<typename T>(const T& raw) { return VarVal{raw, resultType.nullable, value.isNull()}; });
 }
@@ -59,31 +58,11 @@ ConditionalPhysicalFunction::ConditionalPhysicalFunction(
 {
 }
 
-VarVal ConditionalPhysicalFunction::execute(const Record& record, ArenaRef& arena) const
+VarVal ConditionalPhysicalFunction::execute(const Record&, ArenaRef&) const
 {
-    /// The branches assign to one result variable, so that nautilus can merge their paths after the expression.
-    /// Returning from inside the loop would make nautilus trace the rest of the pipeline once per branch.
-    /// docs/technical/nautilus_branches.md explains why.
-    ///
-    /// Every path assigns the result, so this null is never returned.
-    auto result = createNautilusNullValue(resultType.type);
-    bool matched = false;
-    for (const auto& [when, then] : nautilus::static_iterable(whenThens))
-    {
-        /// A null condition is not true, so it does not select its branch.
-        /// Converting the condition to a bool already accounts for that.
-        if (when.execute(record, arena))
-        {
-            result = withDeclaredType(then.execute(record, arena), resultType);
-            matched = true;
-            break;
-        }
-    }
-    if (not matched)
-    {
-        result = withDeclaredType(elseCase.execute(record, arena), resultType);
-    }
-    return result;
+    /// Step 3. Evaluate the conditions in order using nautilus::static_iterable.
+    /// Return the first matching result or the default, with the declared nullability.
+    throw NotImplemented("Step 3 is incomplete");
 }
 
 PhysicalFunctionRegistryReturnType ConditionalPhysicalFunction::createConditional(PhysicalFunctionRegistryArguments arguments)

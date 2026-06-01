@@ -42,4 +42,7 @@ if (NES_ENABLES_TESTS)
     add_nes_unit_test(conditional-logical-function-test ConditionalLogicalFunctionTest.cpp)
     target_link_libraries(conditional-logical-function-test conditional_logical_function_plugin_library nes-logical-operators nes-test-util reflectcpp::reflectcpp)
     target_include_directories(conditional-logical-function-test PRIVATE include)
+
+    add_nes_unit_test(conditional-physical-function-test ConditionalPhysicalFunctionTest.cpp)
+    target_link_libraries(conditional-physical-function-test conditional_physical_function_plugin_library nes-physical-operators nes-test-util)
 endif ()

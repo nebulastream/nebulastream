@@ -25,6 +25,7 @@
 #include <Schema/SchemaFwd.hpp>
 #include <Sources/SourceConfigSchema.hpp>
 #include <Sources/SourceDescriptor.hpp>
+#include <Operators/DeltaLogicalOperator.hpp>
 #include <CommonParserFunctions.hpp>
 #include <InputFormatterDescriptor.hpp>
 
@@ -105,6 +106,11 @@ void AntlrSQLHelper::addProjection(std::optional<Identifier> identifier, Logical
 std::vector<AntlrSQLHelper::Projection>& AntlrSQLHelper::getProjections()
 {
     return projectionBuilder;
+}
+
+std::vector<DeltaLogicalOperator::DeltaExpression>& AntlrSQLHelper::getDeltaExpressions()
+{
+    return deltaExpressionBuilder;
 }
 
 }

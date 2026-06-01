@@ -30,6 +30,7 @@
 #include <Functions/UnboundFieldAccessLogicalFunction.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
+#include <Operators/DeltaLogicalOperator.hpp>
 #include <Operators/EventTimeWatermarkAssignerLogicalOperator.hpp>
 #include <Operators/InferModelNameLogicalOperator.hpp>
 #include <Operators/IngestionTimeWatermarkAssignerLogicalOperator.hpp>
@@ -88,6 +89,12 @@ LogicalPlan LogicalPlanBuilder::createLogicalPlan(
         INVALID_QUERY_ID,
         {AnonymousSourceLogicalOperator::create(
             std::move(schema), std::move(generalSourceConfig), std::move(pluginSourceConfig), std::move(pluginInputFormatterConfig))});
+}
+
+LogicalPlan LogicalPlanBuilder::addDelta(std::vector<DeltaLogicalOperator::DeltaExpression> deltaExpressions, const LogicalPlan& queryPlan)
+{
+    NES_TRACE("LogicalPlanBuilder: add delta operator to query plan");
+    return promoteOperatorToRoot(queryPlan, TypedLogicalOperator<DeltaLogicalOperator>{std::move(deltaExpressions)});
 }
 
 LogicalPlan LogicalPlanBuilder::addProjection(

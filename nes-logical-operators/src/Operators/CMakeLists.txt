@@ -15,6 +15,7 @@ add_source_files(nes-logical-operators
         LogicalOperator.cpp
         SelectionLogicalOperator.cpp
         ProjectionLogicalOperator.cpp
+        DeltaLogicalOperator.cpp
         UnionLogicalOperator.cpp
         IngestionTimeWatermarkAssignerLogicalOperator.cpp
         EventTimeWatermarkAssignerLogicalOperator.cpp
@@ -29,6 +30,7 @@ add_subdirectory(Windows)
 
 add_unreflection_entry(LogicalOperator Selection)
 add_unreflection_entry(LogicalOperator Projection)
+add_unreflection_entry(LogicalOperator Delta)
 add_unreflection_entry(LogicalOperator Union)
 add_unreflection_entry(LogicalOperator IngestionTimeWatermarkAssigner)
 add_unreflection_entry(LogicalOperator EventTimeWatermarkAssigner)
