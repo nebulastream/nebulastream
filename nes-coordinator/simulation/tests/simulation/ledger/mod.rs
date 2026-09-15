@@ -257,7 +257,6 @@ impl Ledger {
             .chain(PINNED)
             .map(|id| (self.registrations[id].addr.clone(), id))
             .collect();
-        let source_host = &self.registrations[PINNED[0]].addr;
 
         let statement = ParsedStatement::CreateQuery(CreateQuery {
             name: None,
@@ -269,7 +268,6 @@ impl Ledger {
                     host_addr: addr.clone(),
                     plan: vec![],
                     num_operators: 1,
-                    has_source: addr == source_host,
                 })
                 .collect(),
             source_ids: BTreeSet::from([self.source]),

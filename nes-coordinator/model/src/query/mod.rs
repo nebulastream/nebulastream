@@ -107,11 +107,11 @@ pub async fn setup_refs(db: &impl ConnectionTrait, req: &mut CreateQueryWithRefs
     let shared = req.kind == ConnectorKind::Shared;
     let internal = req.kind == ConnectorKind::Internal;
     let mut source_ids = std::collections::BTreeSet::new();
-    for fragment in req.query.fragments.iter().filter(|f| f.has_source) {
+    for host_addr in &req.source_hosts {
         let source = if shared {
             let source = CreatePhysicalSource {
                 logical_source: req.logical_source.name.clone(),
-                host_addr: fragment.host_addr.clone(),
+                host_addr: host_addr.clone(),
                 source_type: req.connector_type.parse().unwrap(),
                 source_config: Default::default(),
                 parser_config: Default::default(),
@@ -123,7 +123,7 @@ pub async fn setup_refs(db: &impl ConnectionTrait, req: &mut CreateQueryWithRefs
                 source_type: req.connector_type.parse().unwrap(),
                 source_config: Default::default(),
                 parser_config: Default::default(),
-                host_addr: fragment.host_addr.clone(),
+                host_addr: host_addr.clone(),
                 internal,
             };
             source.execute(db).await
@@ -272,12 +272,11 @@ mod tests {
         assert!(created.stop_timestamp.is_none());
         assert!(req.query.fragments.iter().all(|requested| {
             fragments.iter().any(|f| {
-                (&f.host_addr, &f.plan, f.num_operators, f.has_source)
+                (&f.host_addr, &f.plan, f.num_operators)
                     == (
                         &requested.host_addr,
                         &requested.plan,
                         requested.num_operators,
-                        requested.has_source,
                     )
             })
         }));

@@ -67,7 +67,6 @@ pub struct Model {
     #[serde(skip)]
     pub plan: Vec<u8>,
     pub num_operators: i32,
-    pub has_source: bool,
     pub current_state: QueryFragmentState,
     pub desired_state: DesiredQueryFragmentState,
     pub start_timestamp: Option<chrono::DateTime<chrono::Utc>>,
@@ -279,7 +278,6 @@ pub struct CreateQueryFragment {
     pub host_addr: NetworkAddr,
     pub plan: Vec<u8>,
     pub num_operators: i32,
-    pub has_source: bool,
 }
 
 impl CreateQueryFragment {
@@ -290,7 +288,6 @@ impl CreateQueryFragment {
             host_addr: Set(self.host_addr),
             plan: Set(self.plan),
             num_operators: Set(self.num_operators),
-            has_source: Set(self.has_source),
             current_state: NotSet,
             desired_state: NotSet,
             start_timestamp: NotSet,

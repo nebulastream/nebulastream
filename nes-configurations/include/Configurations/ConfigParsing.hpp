@@ -17,6 +17,7 @@
 #include <expected>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <Schema/Schema.hpp>
@@ -39,6 +40,9 @@ namespace NES
 /// digits and single . (fixpoint notation) : double
 /// otherwise                               : string
 [[nodiscard]] std::expected<ConfigLiteral, Exception> parseConfigLiteral(const std::string& raw);
+
+/// Parse a dotted option name and its literal value.
+[[nodiscard]] LiteralConfigValue parseConfigEntry(std::string_view key, const std::string& value);
 
 /// Parse `--fully.qualified.key=value` arguments.
 [[nodiscard]] Schema<LiteralConfigValue, Ordered> parseCommandLineConfig(const std::vector<std::string>& arguments);

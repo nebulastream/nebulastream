@@ -44,6 +44,7 @@ pub struct CreateQueryWithRefs {
     pub logical_source: CreateLogicalSource,
     pub kind: ConnectorKind,
     pub connector_type: String,
+    pub source_hosts: Vec<NetworkAddr>,
     pub sink_name: String,
     pub sink_host: NetworkAddr,
     pub query: CreateQuery,
@@ -88,23 +89,26 @@ impl Arbitrary for CreateQueryWithRefs {
                         .iter()
                         .map(|worker| worker.max_operators.unwrap_or(i32::MAX))
                         .collect();
-                    let mut fragments: Vec<CreateQueryFragment> = placements
+                    let mut source_hosts = Vec::new();
+                    let fragments: Vec<CreateQueryFragment> = placements
                         .into_iter()
-                        .map(|(worker, operators, has_source, plan)| {
+                        .enumerate()
+                        .map(|(i, (worker, operators, with_source, plan))| {
                             let idx = worker.index(workers.len());
                             let available = remaining[idx].min(MAX_OPERATORS_PER_FRAGMENT);
                             let num_operators = operators.index(available as usize + 1) as i32;
                             remaining[idx] -= num_operators;
+                            let host_addr = workers[idx].host_addr.clone();
+                            if i == 0 || with_source {
+                                source_hosts.push(host_addr.clone());
+                            }
                             CreateQueryFragment {
-                                host_addr: workers[idx].host_addr.clone(),
+                                host_addr,
                                 plan,
                                 num_operators,
-                                has_source,
                             }
                         })
                         .collect();
-                    // A query needs a source, so the first fragment always hosts one.
-                    fragments[0].has_source = true;
 
                     let sink_host = sink_fragment.get(&fragments).host_addr.clone();
                     let sql = format!("SELECT * FROM {} INTO {};", logical_source.name, sink_name);
@@ -118,6 +122,7 @@ impl Arbitrary for CreateQueryWithRefs {
                         logical_source,
                         kind,
                         connector_type,
+                        source_hosts,
                         sink_name,
                         sink_host,
                         query,
@@ -206,7 +211,6 @@ impl Arbitrary for query_fragment::Model {
             any::<NetworkAddr>(),
             vec(any::<u8>(), 0..8),
             1..=MAX_OPERATORS_PER_FRAGMENT,
-            any::<bool>(),
             any::<QueryFragmentState>(),
             any::<DesiredQueryFragmentState>(),
             timestamp(),
@@ -220,7 +224,6 @@ impl Arbitrary for query_fragment::Model {
                     host_addr,
                     plan,
                     num_operators,
-                    has_source,
                     current_state,
                     desired_state,
                     start_timestamp,
@@ -232,7 +235,6 @@ impl Arbitrary for query_fragment::Model {
                     host_addr,
                     plan,
                     num_operators,
-                    has_source,
                     current_state,
                     desired_state,
                     start_timestamp,

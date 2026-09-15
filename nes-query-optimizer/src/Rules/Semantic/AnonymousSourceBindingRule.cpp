@@ -44,7 +44,8 @@ AnonymousSourceBindingRule::bindAnonymousSources(const LogicalOperator& op, cons
     {
         const auto& anonymousSource = anonymousSourceOpt.value();
         PRECONDITION(children.empty(), "Anonymous source operator must have no children");
-        auto descriptor = sourceCatalog->createAnonymousSourceDescriptor(
+        auto descriptor = catalog->createAnonymousSource(
+            ConnectorKind::Anonymous,
             anonymousSource->getSourceSchema(),
             anonymousSource->getGeneralSourceConfig(),
             anonymousSource->getPluginSourceConfig(),
@@ -77,7 +78,7 @@ std::set<std::type_index> AnonymousSourceBindingRule::neededBy() const
 /// NOLINTNEXTLINE(performance-unnecessary-value-param)
 PlanRuleRegistryReturnType AnonymousSourceBindingRule::create(PlanRuleRegistryArguments arguments)
 {
-    return AnonymousSourceBindingRule{arguments.sourceCatalog};
+    return AnonymousSourceBindingRule{arguments.catalog};
 }
 
 }

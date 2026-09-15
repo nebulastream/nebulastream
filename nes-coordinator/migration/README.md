@@ -90,7 +90,6 @@ erDiagram
         string host_addr FK
         binary plan
         integer num_operators
-        boolean has_source
         string current_state
         string desired_state
         datetime start_timestamp "nullable"

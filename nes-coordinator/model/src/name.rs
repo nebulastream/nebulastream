@@ -204,31 +204,14 @@ impl PartialEq<Schema> for Json {
     }
 }
 
-/// Option names are rewritten to their SQL form at every level, as the field names of a schema are.
+/// A connector configuration resolved by the planner. Its JSON field names belong to the descriptor.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "Json", into = "Json")]
+#[serde(transparent)]
 pub struct Config(Json);
 
-impl Config {
-    fn normalize(config: Json) -> Result<Json, CodedError> {
-        match config {
-            Json::Object(options) => options
-                .into_iter()
-                .map(|(name, value)| {
-                    Ok((Identifier::parse(&name)?.to_sql(), Self::normalize(value)?))
-                })
-                .collect::<Result<_, CodedError>>()
-                .map(Json::Object),
-            value => Ok(value),
-        }
-    }
-}
-
-impl TryFrom<Json> for Config {
-    type Error = CodedError;
-
-    fn try_from(config: Json) -> Result<Self, CodedError> {
-        Self::normalize(config).map(Self)
+impl From<Json> for Config {
+    fn from(config: Json) -> Self {
+        Self(config)
     }
 }
 
@@ -255,6 +238,13 @@ mod tests {
 
     fn parse(sql: &str) -> Identifier {
         Identifier::parse(sql).unwrap()
+    }
+
+    #[test]
+    fn resolved_config_preserves_descriptor_field_names() {
+        let resolved = json!({"pluginConfig": {"pluginData": {"receiverQueueSize": 8}}});
+        let config: Config = serde_json::from_value(resolved.clone()).unwrap();
+        assert_eq!(Json::from(config), resolved);
     }
 
     #[test]
@@ -369,23 +359,13 @@ mod tests {
             Json::from(schema.unwrap()),
             json!([{"name": "A", "dataType": [3, false]}, {"name": "\"Mixed\""}, {"name": "TS"}])
         );
-        let config = Config::try_from(
-            json!({"\"TYPE\"": "CSV", "OUTPUT_FORMATTER": {"field_delimiter": ","}}),
-        );
-        assert_eq!(
-            Json::from(config.unwrap()),
-            json!({"TYPE": "CSV", "OUTPUT_FORMATTER": {"FIELD_DELIMITER": ","}})
-        );
     }
 
     #[test]
     fn invalid_names_rejected() {
         assert!(Schema::try_from(json!([{"name": "A.B", "dataType": [3, false]}])).is_err());
-        assert!(Config::try_from(json!({"A.B": "x"})).is_err());
-        assert!(Config::try_from(json!({"OUTPUT_FORMATTER": {"": "CSV"}})).is_err());
         assert!(Schema::try_from(json!([{"name": "ID", "dataType": [3, false]}])).is_ok());
         assert!(Schema::try_from(json!([{"name": "\"id\"", "dataType": [3, false]}])).is_ok());
-        assert!(Config::try_from(json!({"OUTPUT_FORMATTER": {"TYPE": "CSV"}})).is_ok());
     }
 
     #[test]

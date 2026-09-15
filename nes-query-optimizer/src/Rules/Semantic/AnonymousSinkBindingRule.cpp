@@ -27,6 +27,7 @@
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Rules/Barriers/SemanticAnalysisBarrier.hpp>
+#include <Catalog.hpp>
 #include <ErrorHandling.hpp>
 #include <PlanRuleRegistry.hpp>
 
@@ -40,12 +41,12 @@ LogicalPlan AnonymousSinkBindingRule::apply(const LogicalPlan& queryPlan) const
     {
         if (auto sink = rootOperator.tryGetAs<AnonymousSinkLogicalOperator>(); sink.has_value())
         {
-            auto sinkDescriptor = sinkCatalog->createAnonymousSinkDescriptor(
+            auto sinkDescriptor = catalog->createAnonymousSink(
+                ConnectorKind::Anonymous,
                 sink.value()->getSinkSchema(),
                 sink.value()->getGeneralSinkConfig(),
                 sink.value()->getPluginSinkConfiguration(),
                 sink.value()->getOutputFormatterDescriptor());
-
             TypedLogicalOperator<SinkLogicalOperator> sinkOperator = SinkLogicalOperator::create(sinkDescriptor);
             sinkOperator = sinkOperator->withChildrenUnsafe(sink.value().getChildren());
             newRootOperators.emplace_back(sinkOperator);
@@ -68,6 +69,6 @@ std::set<std::type_index> AnonymousSinkBindingRule::neededBy() const
 /// NOLINTNEXTLINE(performance-unnecessary-value-param)
 PlanRuleRegistryReturnType AnonymousSinkBindingRule::create(PlanRuleRegistryArguments arguments)
 {
-    return AnonymousSinkBindingRule{arguments.sinkCatalog};
+    return AnonymousSinkBindingRule{arguments.catalog};
 }
 }

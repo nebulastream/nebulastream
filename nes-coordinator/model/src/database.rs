@@ -199,6 +199,42 @@ mod tests {
     use sea_orm::{DbBackend, Statement};
 
     #[tokio::test]
+    async fn migrating_a_catalog_with_fragments_preserves_the_plans() {
+        let db = Database::with(StateBackend::Memory).await.unwrap();
+        Migrator::up(&db.conn, Some(1)).await.unwrap();
+        db.execute_unprepared(
+            "INSERT INTO worker (host_addr, data_addr) VALUES ('worker:8080', 'worker:9090');
+             INSERT INTO query (id, name, sql, global_plan) VALUES (1, 'Q', 'SELECT ...', x'');
+             INSERT INTO query_fragment (query_id, host_addr, plan, num_operators, has_source)
+                 VALUES (1, 'worker:8080', x'0102', 3, true);",
+        )
+        .await
+        .unwrap();
+
+        db.migrate().await.unwrap();
+
+        let fragment = db
+            .query_one(Statement::from_string(
+                DbBackend::Sqlite,
+                "SELECT plan, num_operators FROM query_fragment WHERE query_id = 1",
+            ))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(fragment.try_get::<Vec<u8>>("", "plan").unwrap(), [1, 2]);
+        assert_eq!(fragment.try_get::<i32>("", "num_operators").unwrap(), 3);
+        assert!(
+            db.query_one(Statement::from_string(
+                DbBackend::Sqlite,
+                "SELECT name FROM pragma_table_info('query_fragment') WHERE name = 'has_source'",
+            ))
+            .await
+            .unwrap()
+            .is_none()
+        );
+    }
+
+    #[tokio::test]
     async fn the_down_migration_removes_the_schema_and_the_up_migration_restores_it() {
         let db = Database::for_test().await;
         let objects = || async {
