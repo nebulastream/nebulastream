@@ -25,7 +25,6 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
-#include <variant>
 #include <vector>
 #include <Identifiers/Identifiers.hpp>
 #include <Iterators/BFSIterator.hpp>
@@ -41,9 +40,9 @@
 #include <fmt/ranges.h>
 #include <highs/interfaces/highs_c_api.h>
 #include <util/HighsInt.h>
+#include <Catalog.hpp>
 #include <ErrorHandling.hpp>
 #include <NetworkTopology.hpp>
-#include <WorkerConfig.hpp>
 #include <scope_guard.hpp>
 
 namespace NES
@@ -267,13 +266,9 @@ void addExactlyOneNodeConstraint(PlacementModel& model, const LogicalPlan& logic
 }
 
 /// Constraint: Node capacity limits
-void addCapacityConstraints(
-    PlacementModel& model,
-    const LogicalPlan& logicalPlan,
-    const NetworkTopology& topology,
-    const std::unordered_map<NetworkTopology::NodeId, Capacity>& maxOperators)
+void addCapacityConstraints(PlacementModel& model, const LogicalPlan& logicalPlan, const PlacementTopology& placementTopology)
 {
-    for (const auto& nodeId : topology | std::views::keys)
+    for (const auto& nodeId : placementTopology.graph | std::views::keys)
     {
         std::visit(
             Overloaded{
@@ -297,7 +292,7 @@ void addCapacityConstraints(
                             value.data()),
                         model.highs);
                 }},
-            maxOperators.at(nodeId));
+            placementTopology.workers.at(nodeId).freeCapacity);
     }
 }
 
@@ -411,11 +406,10 @@ std::optional<std::unordered_map<OperatorId, NetworkTopology::NodeId>> extractPl
     return std::nullopt;
 }
 
-std::optional<std::unordered_map<OperatorId, NetworkTopology::NodeId>> solvePlacement(
-    const LogicalPlan& logicalPlan,
-    const NetworkTopology& topology,
-    const std::unordered_map<NetworkTopology::NodeId, Capacity>& maxOperators)
+std::optional<std::unordered_map<OperatorId, NetworkTopology::NodeId>>
+solvePlacement(const LogicalPlan& logicalPlan, const PlacementTopology& placementTopology)
 {
+    const auto& topology = placementTopology.graph;
     auto model = createPlacementModel();
     SCOPE_EXIT
     {
@@ -424,7 +418,7 @@ std::optional<std::unordered_map<OperatorId, NetworkTopology::NodeId>> solvePlac
 
     addPlacementVariables(model, logicalPlan, topology);
     addExactlyOneNodeConstraint(model, logicalPlan, topology);
-    addCapacityConstraints(model, logicalPlan, topology, maxOperators);
+    addCapacityConstraints(model, logicalPlan, placementTopology);
     addSourcePlacementConstraints(model, logicalPlan);
     addSinkPlacementConstraint(model, logicalPlan);
     addConnectivityConstraints(model, logicalPlan, topology);
@@ -433,18 +427,13 @@ std::optional<std::unordered_map<OperatorId, NetworkTopology::NodeId>> solvePlac
 }
 }
 
-void BottomUpOperatorPlacer::apply(LogicalPlan& logicalPlan)
+void BottomUpOperatorPlacer::apply(LogicalPlan& logicalPlan) const
 {
-    const auto topology = workerCatalog->getTopology();
-    validatePlan(topology, logicalPlan);
-    validateConnectivity(topology, logicalPlan);
+    const auto& placementTopology = topology.get();
+    validatePlan(placementTopology.graph, logicalPlan);
+    validateConnectivity(placementTopology.graph, logicalPlan);
 
-    const auto maxOperators = topology | std::views::keys
-        | std::views::transform([&](const auto& nodeId) -> std::pair<NetworkTopology::NodeId, Capacity>
-                                { return {nodeId, workerCatalog->getWorker(nodeId).value().maxOperators}; })
-        | std::ranges::to<std::unordered_map<NetworkTopology::NodeId, Capacity>>();
-
-    const auto placement = solvePlacement(logicalPlan, topology, maxOperators);
+    const auto placement = solvePlacement(logicalPlan, placementTopology);
 
     if (!placement)
     {

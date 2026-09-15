@@ -144,10 +144,14 @@ CREATE SINK result(value UINT64) TYPE File SET('./demo-output.csv' AS FILE_SINK.
 SELECT value FROM demo INTO result;
 EOF
 
-cmake-build-debug/nes-frontend/apps/nes-repl -s localhost:8080 --on-exit WAIT_FOR_QUERY_TERMINATION < demo.sql
+cmake-build-debug/nes-frontend/repl/nes-repl --on-exit WAIT_FOR_QUERY_TERMINATION < demo.sql
 ```
 
 The generated CSV appears at `demo-output.csv`. For a single-process setup without worker registration or `HOST` settings, use `nes-repl-embedded`.
+
+By default a REPL keeps its catalog of workers, sources, sinks, and queries in memory, so a later session does not find the queries of an earlier one.
+A REPL started with `--persistent` and every `nes-cli` invocation store the catalog in one shared file instead.
+See [the persistent catalog](docs/guide/nebulastream-frontend.md#persistent-coordinator-catalog) for the location of the file and how to reset it.
 
 For further information about our frontends, check out the [Frontend Reference](docs/guide/nebulastream-frontend.md).
 

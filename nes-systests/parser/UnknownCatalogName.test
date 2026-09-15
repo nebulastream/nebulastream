@@ -1,0 +1,18 @@
+# name: parser/UnknownCatalogName.test
+# description: a query on an undeclared source fails with the code for an unknown source
+# groups: [Parser]
+
+CREATE LOGICAL SOURCE declared(id UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR declared TYPE File;
+ATTACH INLINE
+1
+
+# Positive control: the declared source resolves.
+SELECT id FROM declared INTO File();
+----
+1
+
+# An undeclared source fails with a separate code, not a generic one.
+SELECT id FROM undeclared INTO File();
+----
+ERROR 2030

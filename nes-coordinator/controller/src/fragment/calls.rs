@@ -122,7 +122,7 @@ async fn try_start<T: WorkerClient>(
             )))
         })?;
         // The stored plan has no id, and the worker identifies the plan by the fragment's id.
-        plan.query_id = Some(SerializableQueryId::from_fragment_id(*id));
+        plan.query_id = Some(SerializableQueryId { id: *id });
         client.start(plan).await
     };
     started.await.map_err(|err| match err {

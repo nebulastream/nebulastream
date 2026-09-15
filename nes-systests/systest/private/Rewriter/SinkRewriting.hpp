@@ -21,10 +21,13 @@
 
 #include <AntlrSQLParser.h>
 
+#include <DataTypes/UnboundField.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Rewriter/NamePrefixer.hpp>
 #include <Rewriter/RewriteContext.hpp>
 #include <Rewriter/SqlParse.hpp>
+#include <Schema/Schema.hpp>
+#include <Schema/SchemaFwd.hpp>
 
 namespace NES
 {
@@ -32,9 +35,12 @@ namespace NES
 struct SinkDefinition
 {
     std::string type;
+    /// The rewriter copies this schema text of the test file into the query.
     std::string schema;
     /// The original declaration outlives its parse tree, so its options can be parsed when inlined.
     std::string sql;
+    /// The bound schema, not set if binding fails, so the coordinator reports the error when the query runs.
+    std::optional<Schema<UnqualifiedUnboundField, Ordered>> boundSchema;
 };
 
 using SinkByName = std::unordered_map<Identifier, SinkDefinition>;
@@ -44,6 +50,8 @@ struct RewrittenSink
 {
     std::string sql;
     std::optional<std::filesystem::path> resultFile;
+    /// Set only for a declared `File` sink.
+    std::optional<Schema<UnqualifiedUnboundField, Ordered>> declaredSchema;
 };
 
 /// Returns the query sink from the AST, and rejects a query that declares less or more than one.

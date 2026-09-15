@@ -161,31 +161,15 @@ impl PartialEq<Schema> for Json {
     }
 }
 
-/// Each option name is rewritten to its SQL form at every level, as each field name of a schema is.
+/// The planner's resolved connector configuration.
+/// The descriptor defines the name of each JSON field.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "Json", into = "Json")]
+#[serde(transparent)]
 pub struct Config(Json);
 
-impl Config {
-    fn normalize(config: Json) -> Result<Json, CodedError> {
-        match config {
-            Json::Object(options) => options
-                .into_iter()
-                .map(|(name, value)| {
-                    Ok((Identifier::parse(&name)?.to_sql(), Self::normalize(value)?))
-                })
-                .collect::<Result<_, CodedError>>()
-                .map(Json::Object),
-            value => Ok(value),
-        }
-    }
-}
-
-impl TryFrom<Json> for Config {
-    type Error = CodedError;
-
-    fn try_from(config: Json) -> Result<Self, CodedError> {
-        Self::normalize(config).map(Self)
+impl From<Json> for Config {
+    fn from(config: Json) -> Self {
+        Self(config)
     }
 }
 
@@ -201,6 +185,13 @@ mod tests {
     use crate::error::ErrorCode;
     use proptest::prelude::*;
     use serde_json::{Value as Json, json};
+
+    #[test]
+    fn resolved_config_keeps_descriptor_keys() {
+        let resolved = json!({"pluginConfig": {"pluginData": {"receiverQueueSize": 8}}});
+        let config: Config = serde_json::from_value(resolved.clone()).unwrap();
+        assert_eq!(Json::from(config), resolved);
+    }
 
     #[test]
     fn shared_cases() {
@@ -257,14 +248,6 @@ mod tests {
             Json::from(schema.unwrap()),
             json!([{"name": "A", "dataType": [3, false]}, {"name": "\"Mixed\""}, {"name": "TS"}])
         );
-        let config = Config::try_from(
-            json!({"\"TYPE\"": "CSV", "OUTPUT_FORMATTER": {"field_delimiter": ","}}),
-        );
-        assert_eq!(
-            Json::from(config.unwrap()),
-            json!({"TYPE": "CSV", "OUTPUT_FORMATTER": {"FIELD_DELIMITER": ","}})
-        );
         assert!(Schema::try_from(json!([{"name": "A.B"}])).is_err());
-        assert!(Config::try_from(json!({"A.B": "x"})).is_err());
     }
 }

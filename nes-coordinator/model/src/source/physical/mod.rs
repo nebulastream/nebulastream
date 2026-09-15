@@ -148,7 +148,7 @@ mod tests {
         assert_eq!(retry.execute(&db).await.unwrap(), original);
 
         // A different source config, parser config or source type makes a distinct source.
-        let variant: crate::name::Config = serde_json::json!({ "variant": 1 }).try_into().unwrap();
+        let variant: crate::name::Config = serde_json::json!({ "variant": 1 }).into();
         let changed = [
             CreatePhysicalSource {
                 source_config: variant.clone(),

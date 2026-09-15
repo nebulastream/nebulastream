@@ -41,9 +41,10 @@
 #include <Phases/PipeliningPhase.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
-#include <Sinks/SinkCatalog.hpp>
-#include <Sources/SourceCatalog.hpp>
-#include <Util/Pointers.hpp>
+#include <Sinks/SinkConfigSchema.hpp>
+#include <Sinks/SinkDescriptor.hpp>
+#include <Sources/SourceConfigSchema.hpp>
+#include <Sources/SourceDescriptor.hpp>
 #include <EmitPhysicalOperator.hpp>
 #include <InputFormatterDescriptor.hpp>
 #include <PhysicalOperator.hpp>
@@ -60,11 +61,6 @@ namespace NES
 {
 namespace
 {
-
-QueryId randomQueryId()
-{
-    return QueryId::createLocal(LocalQueryId(generateUUID()));
-}
 
 using PipelineLocation = PhysicalOperatorWrapper::PipelineLocation;
 
@@ -85,44 +81,40 @@ public:
     std::shared_ptr<PhysicalOperatorWrapper> makeSourceWrapper()
     {
         auto schema = createSchema();
-        /// NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-        const auto logical = sourceCatalog->addLogicalSource(Identifier::parse(fmt::format("src_{}", nextOriginId)), schema).value();
         const Schema<LiteralConfigValue, Ordered> values{
-            LiteralConfigValue{QualifiedIdentifier::parse("file_path"), "/dev/null"},
-            LiteralConfigValue{QualifiedIdentifier::parse("host"), "localhost"},
-            LiteralConfigValue{QualifiedIdentifier::parse("type"), "CSV"}};
+            LiteralConfigValue{QualifiedIdentifier::parse("FILE_SOURCE.FILE_PATH"), "/dev/null"},
+            LiteralConfigValue{QualifiedIdentifier::parse("SOURCE.HOST"), "localhost"},
+            LiteralConfigValue{QualifiedIdentifier::parse("INPUT_FORMATTER.TYPE"), "CSV"}};
         auto configSchema = SourceConfigSchema::create(Identifier::parse("File"), Identifier::parse("CSV")).value();
         auto [generalConfig, pluginConfig, inputFormatterDescriptor, declaredSchema] = configSchema.resolveConfigs(values).value();
-        auto descriptor = sourceCatalog->registerWithLogicalSource(
-            PhysicalSourceBuilder{std::move(generalConfig), std::move(pluginConfig), std::move(inputFormatterDescriptor)},
-            logical.getLogicalSourceName());
-        EXPECT_TRUE(descriptor.has_value());
-        auto sourceOp = SourceDescriptorPhysicalOperator(
-            std::move(descriptor.value()), /// NOLINT(bugprone-unchecked-optional-access)
-            OriginId(nextOriginId++));
+        auto descriptor
+            = PhysicalSourceBuilder{std::move(generalConfig), std::move(pluginConfig), std::move(inputFormatterDescriptor)}
+                  .build(
+                      PhysicalSourceId{static_cast<int64_t>(nextOriginId)}, schema, Identifier::parse(fmt::format("src_{}", nextOriginId)))
+                  .value();
+        auto sourceOp = SourceDescriptorPhysicalOperator(std::move(descriptor), OriginId(nextOriginId++));
         return std::make_shared<PhysicalOperatorWrapper>(
             PhysicalOperator{sourceOp}, schema, schema, MemoryLayoutType::ROW_LAYOUT, MemoryLayoutType::ROW_LAYOUT, PipelineLocation::SCAN);
     }
 
-    std::shared_ptr<PhysicalOperatorWrapper> makeSinkWrapper(const std::string& outputFormat)
+    static std::shared_ptr<PhysicalOperatorWrapper> makeSinkWrapper(const std::string& outputFormat)
     {
         auto schema = createSchema();
         auto [generalConfig, sinkSchema, pluginSinkConfig, outputFormatterDescriptor]
             = SinkConfigSchema::create(Identifier::parse("Print"), Identifier::parse(outputFormat))
                   .value()
                   .resolveConfigs(
-                      Schema<LiteralConfigValue, Ordered>{std::vector<LiteralConfigValue>{
-                          {QualifiedIdentifier::parse("HOST"), "localhost"},
-                          {QualifiedIdentifier::parse("OUTPUT_FORMATTER.TYPE"), outputFormat}}})
+                      Schema<LiteralConfigValue, Ordered>{
+                          LiteralConfigValue{QualifiedIdentifier::parse("SINK.HOST"), "localhost"},
+                          LiteralConfigValue{QualifiedIdentifier::parse("OUTPUT_FORMATTER.TYPE"), outputFormat}})
                   .value();
-        auto descriptor = sinkCatalog.addSinkDescriptor(
-            Identifier::parse(fmt::format("sink_{}", nextSinkId++)),
-            schema,
+        auto descriptor = SinkDescriptor::createAnonymous(
+            INITIAL_SINK_ID,
+            std::make_shared<const Schema<UnqualifiedUnboundField, Ordered>>(schema),
             std::move(generalConfig),
             std::move(pluginSinkConfig),
             std::move(outputFormatterDescriptor));
-        EXPECT_TRUE(descriptor.has_value());
-        auto sinkOp = SinkPhysicalOperator(descriptor.value()); /// NOLINT(bugprone-unchecked-optional-access)
+        auto sinkOp = SinkPhysicalOperator(descriptor);
         /// The real sink lowering (LowerToPhysicalSink) places sinks as INTERMEDIATE; the pipelining
         /// phase identifies them via the operator type, not the pipeline location.
         return std::make_shared<PhysicalOperatorWrapper>(
@@ -169,7 +161,7 @@ public:
     /// Builds the PhysicalPlan for the given sink-rooted wrapper and runs the pipelining phase.
     static std::shared_ptr<PipelinedQueryPlan> pipeline(const std::shared_ptr<PhysicalOperatorWrapper>& sinkRoot)
     {
-        auto builder = PhysicalPlanBuilder(randomQueryId());
+        auto builder = PhysicalPlanBuilder(QueryId{1});
         builder.addSinkRoot(sinkRoot);
         builder.setOperatorBufferSize(BUFFER_SIZE);
         return QueryCompilation::PipeliningPhase::apply(std::move(builder).finalize());
@@ -192,9 +184,6 @@ public:
         return count;
     }
 
-    SharedPtr<SourceCatalog> sourceCatalog = SourceCatalog::create();
-    SinkCatalog sinkCatalog;
-    uint64_t nextSinkId = 0;
     uint64_t nextOriginId = 1;
 };
 

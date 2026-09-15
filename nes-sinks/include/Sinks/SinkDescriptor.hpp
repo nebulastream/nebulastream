@@ -43,7 +43,6 @@
 
 namespace NES
 {
-class SinkCatalog;
 struct GeneralSinkConfig;
 }
 
@@ -68,7 +67,6 @@ private:
 
 class NamedSinkDescriptor final
 {
-    friend SinkCatalog;
     friend class SinkDescriptor;
 
 public:
@@ -121,7 +119,6 @@ using AnonymousSinkSchema = std::variant<
 
 class AnonymousSinkDescriptor final
 {
-    friend SinkCatalog;
     friend class SinkDescriptor;
     friend struct SinkLogicalOperator;
     friend class CalcTargetOrderRule;
@@ -171,7 +168,6 @@ private:
 
 class SinkDescriptor final
 {
-    friend SinkCatalog;
     friend Unreflector<SinkDescriptor>;
     friend class CalcTargetOrderRule;
 

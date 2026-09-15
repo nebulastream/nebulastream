@@ -36,18 +36,24 @@
 
 #include <fmt/base.h>
 #include <fmt/format.h>
+#include <nes-coordinator-bridge/coordinator.h>
 
 #include <Config/RunPolicy.hpp>
+#include <Configurations/Util.hpp>
 #include <Discovery/TestDiscovery.hpp>
+#include <Model/ConfigurationOverride.hpp>
 #include <Model/RunnablePartition.hpp>
 #include <Model/RunnableTestFile.hpp>
 #include <Model/TestCaseId.hpp>
 #include <Model/Verdict.hpp>
 #include <Rewriter/TestFilePreparer.hpp>
+#include <Runner/Cluster.hpp>
 #include <Runner/TestRunner.hpp>
 #include <Benchmark.hpp>
+#include <BridgeConfig.hpp>
 #include <ErrorHandling.hpp>
 #include <Logging.hpp>
+#include <QueryOptimizerConfiguration.hpp>
 #include <WorkingDirectoryGuard.hpp>
 
 namespace NES
@@ -130,25 +136,104 @@ PreparedRun prepareAll(const SystestConfiguration& config)
     return run;
 }
 
-RunOutcome runOnce(const SystestConfiguration& config, const RunPolicy& policy, PreparedRun prepared)
+/// The partitions with equal configuration overrides, which run on the same cluster.
+struct SettingsGroup
+{
+    ConfigurationOverride overrides;
+    std::vector<RunnablePartition> partitions;
+    /// The index of each partition among all partitions of the run, by file name.
+    /// A file has at most one partition per set of overrides, so within a group the file identifies the partition.
+    std::map<std::string, size_t> positions;
+};
+
+/// Returns the groups in the order of their first partitions.
+std::vector<SettingsGroup> groupBySettings(std::vector<RunnablePartition> partitions)
+{
+    std::vector<SettingsGroup> groups;
+    for (size_t position = 0; position < partitions.size(); ++position)
+    {
+        auto& partition = partitions.at(position);
+        const auto found = std::ranges::find(groups, partition.overrides, &SettingsGroup::overrides);
+        auto& group = found == groups.end()
+            ? groups.emplace_back(SettingsGroup{.overrides = partition.overrides, .partitions = {}, .positions = {}})
+            : *found;
+        group.positions.emplace(partition.file.name, position);
+        group.partitions.push_back(std::move(partition));
+    }
+    return groups;
+}
+
+/// The result of running every settings group once.
+struct GroupsOutcome
+{
+    std::vector<ReportEntry> rejected;
+    std::vector<ReportEntry> checked;
+};
+
+/// Runs the settings groups one after another, each on a separate cluster.
+/// A worker allocates its whole memory budget when it starts, so this function destroys the cluster of one group before it starts the next.
+/// `onRejected` receives the number of a group's skipped test cases.
+GroupsOutcome runGroups(
+    const SystestConfiguration& config,
+    const Cluster::Config& baseCluster,
+    const size_t concurrency,
+    const std::vector<SettingsGroup>& groups,
+    const TestRunner::Observer& observe,
+    const std::function<void(size_t)>& onRejected)
+{
+    /// Keyed by partition index: the groups reorder the execution, and the report still follows the order of the partitions.
+    std::map<size_t, std::vector<ReportEntry>> rejected;
+    std::map<size_t, std::vector<ReportEntry>> checked;
+    for (const auto& group : groups)
+    {
+        const Cluster cluster{baseCluster, group.overrides};
+        TestRunner runner{config, cluster, group.partitions};
+        for (const auto& entry : runner.getRejected())
+        {
+            rejected[group.positions.at(entry.id.originFile)].push_back(entry);
+        }
+        if (onRejected)
+        {
+            onRejected(
+                static_cast<size_t>(std::ranges::count_if(
+                    runner.getRejected(), [](const ReportEntry& entry) { return std::holds_alternative<Skipped>(entry.outcome); })));
+        }
+        for (auto& entry : runner.submitAll(concurrency, observe))
+        {
+            checked[group.positions.at(entry.id.originFile)].push_back(std::move(entry));
+        }
+    }
+    return GroupsOutcome{
+        .rejected = rejected | std::views::values | std::views::join | std::ranges::to<std::vector>(),
+        .checked = checked | std::views::values | std::views::join | std::ranges::to<std::vector>()};
+}
+
+RunOutcome runOnce(const SystestConfiguration& config, const Cluster::Config& baseCluster, const RunPolicy& policy, PreparedRun prepared)
 {
     std::vector<ReportEntry> report = std::move(prepared.rejected);
-    TestRunner runner{config, std::move(prepared.partitions)};
-    std::ranges::copy(runner.getRejected(), std::back_inserter(report));
-    const auto totalTestCases = runner.countTestCases();
+    const auto totalTestCases = std::ranges::fold_left(
+        prepared.partitions,
+        size_t{0},
+        [](const size_t sum, const RunnablePartition& partition) { return sum + partition.file.testCases.size(); });
+    const auto groups = groupBySettings(std::move(prepared.partitions));
 
     size_t checkedSoFar = 0;
     const TestRunner::Observer observe
         = [&](const ReportEntry& entry, const RewrittenTestCase&, const std::span<const StatementTiming> timings)
     { printProgress(++checkedSoFar, totalTestCases, entry, timings); };
+    /// The runner never checks the test cases of a rejected file, so the progress counts them here.
+    const auto countRejected = [&](const size_t rejectedTestCases) { checkedSoFar += rejectedTestCases; };
 
-    std::ranges::move(runner.submitAll(policy.concurrency, observe), std::back_inserter(report));
+    auto [rejected, checked] = runGroups(config, baseCluster, policy.concurrency, groups, observe, countRejected);
+    std::ranges::move(rejected, std::back_inserter(report));
+    std::ranges::move(checked, std::back_inserter(report));
     return summarize(report);
 }
 
-/// Sets up once, then resubmits the bound plans every round until the rounds or the time run out, or a round fails.
+/// Runs every settings group once per round, until the rounds or the time run out, or a round fails.
+/// Each round starts new clusters and repeats the setup of the files.
 /// A measuring run keeps each query's best time across rounds.
-RunOutcome runRounds(const SystestConfiguration& config, const RunPolicy& policy, PreparedRun rewritten)
+RunOutcome runRounds(const SystestConfiguration& config, const Cluster::Config& baseCluster, const RunPolicy& policy, PreparedRun rewritten)
 {
     /// A rejected file would shrink every round's set, and an empty set would loop forever, so the run ends here.
     if (not rewritten.rejected.empty() or rewritten.partitions.empty())
@@ -156,11 +241,7 @@ RunOutcome runRounds(const SystestConfiguration& config, const RunPolicy& policy
         return summarize(rewritten.rejected);
     }
     const auto fileCount = rewritten.partitions.size();
-    TestRunner runner{config, std::move(rewritten.partitions)};
-    if (not runner.getRejected().empty())
-    {
-        return summarize(runner.getRejected());
-    }
+    const auto groups = groupBySettings(std::move(rewritten.partitions));
 
     auto benchmark = policy.measureReport.has_value() ? std::optional{Benchmark{}} : std::nullopt;
     const TestRunner::Observer observe
@@ -179,7 +260,13 @@ RunOutcome runRounds(const SystestConfiguration& config, const RunPolicy& policy
     for (uint64_t round = 1; rounds == 0 or round <= rounds; ++round)
     {
         const auto roundStartedAt = std::chrono::steady_clock::now();
-        checked = runner.submitAll(policy.concurrency, observe);
+        auto [rejected, checkedInRound] = runGroups(config, baseCluster, policy.concurrency, groups, observe, {});
+        /// A file with a failed setup would shrink every round's set as well, so the run ends with its report.
+        if (not rejected.empty())
+        {
+            return summarize(rejected);
+        }
+        checked = std::move(checkedInRound);
         const auto failed = std::ranges::count_if(checked, [](const ReportEntry& entry) { return not hasPassed(entry.outcome); });
         fmt::print(
             "round {}: {} passed, {} failed in {} ms\n",
@@ -261,14 +348,26 @@ RunOutcome Executor::execute() const
     /// Protect the working dir during the invocation from concurrent invications on the same dir or a subdir
     const auto guard = WorkingDirectoryGuard{config.workingDir};
 
+    const auto [optimizerLiterals, workerLiterals] = Bridge::splitOptimizerConfig(config.workerOptimizerConfigLiterals);
+    const auto optimizerConfig = resolveConfiguration<QueryOptimizerConfiguration>(optimizerLiterals);
+    if (!optimizerConfig)
+    {
+        throw InvalidConfigParameter("{}", optimizerConfig.error());
+    }
+    const Cluster::Config baseCluster{
+        .mode = config.remoteWorker ? Bridge::WorkerMode::Remote : Bridge::WorkerMode::Embedded,
+        .topology = config.clusterConfig,
+        .optimizerConfig = *optimizerConfig,
+        .workerConfig = workerLiterals};
+
     auto prepared = prepareAll(config);
     if (const auto* ordering = std::get_if<RunInShuffledOrder>(&runPolicy.ordering))
     {
         shuffle(prepared.partitions, *ordering);
     }
 
-    return std::holds_alternative<SubmitOnce>(runPolicy.repetition) ? runOnce(config, runPolicy, std::move(prepared))
-                                                                    : runRounds(config, runPolicy, std::move(prepared));
+    return std::holds_alternative<SubmitOnce>(runPolicy.repetition) ? runOnce(config, baseCluster, runPolicy, std::move(prepared))
+                                                                    : runRounds(config, baseCluster, runPolicy, std::move(prepared));
 }
 
 }

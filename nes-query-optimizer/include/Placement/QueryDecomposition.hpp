@@ -14,33 +14,35 @@
 
 #pragma once
 
+#include <functional>
+#include <memory>
+#include <unordered_map>
+#include <vector>
+#include <Identifiers/Identifiers.hpp>
 #include <Identifiers/NESStrongType.hpp>
 #include <Plans/LogicalPlan.hpp>
-#include <Sinks/SinkCatalog.hpp>
-#include <Sources/SourceCatalog.hpp>
-#include <Util/Pointers.hpp>
-#include <DistributedLogicalPlan.hpp>
-#include <WorkerCatalog.hpp>
+#include <QueryOptimizerNetworkConfiguration.hpp>
 
 namespace NES
 {
+class Catalog;
+struct PlacementTopology;
 
-struct QueryOptimizerNetworkConfiguration;
 using ChannelId = NESStrongUUIDType<struct ChannelId_>;
 
 class QueryDecomposer
 {
-    SharedPtr<const WorkerCatalog> workerCatalog;
-    SharedPtr<const SourceCatalog> sourceCatalog;
-    SharedPtr<const SinkCatalog> sinkCatalog;
+    std::shared_ptr<Catalog> catalog;
+    std::reference_wrapper<const PlacementTopology> placementTopology;
+    QueryOptimizerNetworkConfiguration networkConfiguration;
 
 public:
     QueryDecomposer(
-        SharedPtr<const WorkerCatalog> workerCatalog,
-        SharedPtr<const SourceCatalog> sourceCatalog,
-        SharedPtr<const SinkCatalog> sinkCatalog);
+        std::shared_ptr<Catalog> catalog,
+        std::reference_wrapper<const PlacementTopology> placementTopology,
+        QueryOptimizerNetworkConfiguration networkConfiguration);
 
-    DistributedLogicalPlan decompose(const LogicalPlan& placedPlan, const QueryOptimizerNetworkConfiguration& networkConfiguration);
+    [[nodiscard]] std::unordered_map<Host, std::vector<LogicalPlan>> decompose(const LogicalPlan& placedPlan) const;
 };
 
 }

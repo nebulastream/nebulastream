@@ -126,10 +126,19 @@ DROP QUERY WHERE ID='<query-id>';
 
 ## `nes-cli` (One-Shot Topology Controller)
 
-NES-CLI is a "stateless" CLI tool for deploying and managing queries based on YAML topology files. Unlike the REPL, `nes-cli` performs single operations and exits. The CLI is stateless in the sense that source/sink catalogs and topology configuration are always loaded from YAML files—nothing is persisted between invocations.
+NES-CLI deploys and manages queries based on YAML topology files. Each invocation performs one command and exits.
+The coordinator persists the catalog across invocations in `$XDG_STATE_HOME/nebulastream/coordinator.db`
+or `$HOME/.local/state/nebulastream/coordinator.db` when `XDG_STATE_HOME` is unset or relative.
 
-> [!NOTE]
-> **Implementation Detail:** To enable query management across CLI invocations, the CLI maintains an internal mapping of global query IDs to local query instances in `$XDG_STATE_HOME/nebucli/` (or `$HOME/.local/state/nebucli/`). This is an implementation detail and should not be relied upon.
+No command resets the catalog.
+To start from an empty catalog, stop the running queries and delete the catalog directory:
+
+```bash
+rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/nebulastream"
+```
+
+Deleting the catalog does not stop a query on a worker.
+The query keeps running, and `stop` and `status` no longer find it.
 
 ### Basic Usage
 
