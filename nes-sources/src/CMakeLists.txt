@@ -13,15 +13,14 @@
 add_source_files(nes-sources
         SourceThread.cpp
         SourceDescriptor.cpp
+        SourceConfigSchema.cpp
         Source.cpp
         SourceHandle.cpp
         SourceProvider.cpp
         SourceRegistry.cpp
         SourceConfigRegistry.cpp
-        SourceConfigSchema.cpp
         SourceConfigSchemaRegistry.cpp
         LogicalSource.cpp
-        SourceCatalog.cpp
         FileSource.cpp
         NetworkSource.cpp
 )

@@ -257,6 +257,16 @@ ConfigMergeResult mergeConfigLayers(const std::vector<ConfigLayer>& layersLowest
         .overwrites = std::move(overwrites)};
 }
 
+LiteralConfigValue parseConfigEntry(const std::string_view key, const std::string& value)
+{
+    auto name = QualifiedIdentifier::tryParse(key);
+    if (!name.has_value())
+    {
+        throw InvalidConfigParameter("Invalid configuration key '{}': {}", key, name.error().what());
+    }
+    return LiteralConfigValue{*std::move(name), unwrapOrThrow(parseConfigLiteral(value))};
+}
+
 Schema<LiteralConfigValue, Ordered> parseCommandLineConfig(const std::vector<std::string>& arguments)
 {
     std::vector<LiteralConfigValue> values;
@@ -268,18 +278,12 @@ Schema<LiteralConfigValue, Ordered> parseCommandLineConfig(const std::vector<std
         {
             throw InvalidConfigParameter("Expected --key=value, but got: {}", arg);
         }
-        auto key = arg.substr(0, separator);
-        auto value = arg.substr(separator + 1);
+        auto key = std::string_view{arg}.substr(0, separator);
         if (key.starts_with("--"))
         {
-            key = key.substr(2);
+            key.remove_prefix(2);
         }
-        auto name = QualifiedIdentifier::tryParse(key);
-        if (!name.has_value())
-        {
-            throw InvalidConfigParameter("Invalid configuration key '{}': {}", key, name.error().what());
-        }
-        values.emplace_back(*std::move(name), unwrapOrThrow(parseConfigLiteral(value)));
+        values.push_back(parseConfigEntry(key, arg.substr(separator + 1)));
     }
     return createConfigLiteralSchema(std::move(values));
 }

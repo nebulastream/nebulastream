@@ -54,7 +54,7 @@ async fn start_fragment(worker: &WorkerService, id: i64) -> Result<(), Code> {
     worker
         .start_query(Request::new(StartQueryRequest {
             query_plan: Some(SerializableQueryPlan {
-                query_id: Some(SerializableQueryId::from_fragment_id(id)),
+                query_id: Some(SerializableQueryId { id }),
                 ..Default::default()
             }),
         }))
@@ -66,7 +66,7 @@ async fn start_fragment(worker: &WorkerService, id: i64) -> Result<(), Code> {
 async fn stop_fragment(worker: &WorkerService, id: i64) -> Result<(), Code> {
     worker
         .stop_query(Request::new(StopQueryRequest {
-            query_id: Some(SerializableQueryId::from_fragment_id(id)),
+            query_id: Some(SerializableQueryId { id }),
         }))
         .await
         .map(|_| ())
@@ -79,7 +79,7 @@ async fn get_fragment_status(
 ) -> Result<(WorkerQueryState, QueryMetrics), Code> {
     let reply = worker
         .request_query_status(Request::new(QueryStatusRequest {
-            query_id: Some(SerializableQueryId::from_fragment_id(id)),
+            query_id: Some(SerializableQueryId { id }),
         }))
         .await
         .map_err(|status| status.code())?

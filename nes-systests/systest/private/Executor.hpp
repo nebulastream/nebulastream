@@ -41,7 +41,7 @@ using RunOutcome = std::variant<RunSucceeded, RunFailed>;
 
 [[nodiscard]] RunOutcome summarize(const std::vector<ReportEntry>& entries, std::string_view appendix = {});
 
-/// Runs one invocation of the systest target: discover -> rewrite test files -> bind -> submit -> check -> report.
+/// Runs one invocation of the systest target: discover -> rewrite test files -> submit -> check -> report.
 class Executor
 {
 public:

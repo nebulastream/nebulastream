@@ -43,20 +43,10 @@ pub mod worker_rpc_service {
 }
 
 impl worker_rpc_service::nes::SerializableQueryId {
-    /// The wire format has two string ids, while the coordinator identifies a fragment by one integer.
-    /// The integer becomes the local id as a decimal string, and the distributed id stays empty.
-    #[must_use]
-    pub fn from_fragment_id(id: i64) -> Self {
-        Self {
-            local_query_id: id.to_string(),
-            distributed_query_id: String::new(),
-        }
-    }
-
-    /// `None` for a local id that is not an integer.
+    /// `None` for the invalid id 0.
     #[must_use]
     pub fn get_fragment_id(&self) -> Option<i64> {
-        self.local_query_id.parse().ok()
+        (self.id != 0).then_some(self.id)
     }
 }
 
@@ -69,6 +59,7 @@ pub(crate) async fn connect(addr: NetworkAddr) -> anyhow::Result<RemoteClient> {
         .timeout(RPC_TIMEOUT)
         .connect()
         .await
+        .inspect_err(|e| warn!(%addr, error = %e, "worker unreachable"))
         .with_context(|| format!("failed to connect to {addr}"))?;
     Ok(RemoteClient { channel, addr })
 }
@@ -95,7 +86,7 @@ impl WorkerClient for RemoteClient {
     async fn stop(&self, id: QueryFragmentId) -> Result<(), CallError> {
         WorkerRpcServiceClient::new(self.channel.clone())
             .stop_query(StopQueryRequest {
-                query_id: Some(SerializableQueryId::from_fragment_id(*id)),
+                query_id: Some(SerializableQueryId { id: *id }),
             })
             .await
             .map(|_| ())

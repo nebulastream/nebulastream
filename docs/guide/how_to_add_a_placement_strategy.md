@@ -33,12 +33,15 @@ A placement strategy should follow the shape of [`BottomUpOperatorPlacer`](../..
 ```c++
 class MyOperatorPlacer final
 {
-    SharedPtr<const WorkerCatalog> workerCatalog;
+    std::reference_wrapper<const PlacementTopology> placementTopology;
 
 public:
-    explicit MyOperatorPlacer(SharedPtr<const WorkerCatalog> workerCatalog) : workerCatalog(std::move(workerCatalog)) { }
+    explicit MyOperatorPlacer(std::reference_wrapper<const PlacementTopology> placementTopology)
+        : placementTopology{placementTopology}
+    {
+    }
 
-    void apply(LogicalPlan& logicalPlan);
+    void apply(LogicalPlan& logicalPlan) const;
 };
 ```
 
@@ -65,7 +68,7 @@ If the strategy needs an additional dependency, add the `find_package` call and 
 ## 3. Selection & Configuration
 
 `OperatorPlacer::place` is the placement integration point.
-It currently selects the placement strategy by directly constructing `BottomUpOperatorPlacer`.
+It loads the placement topology and constructs `BottomUpOperatorPlacer` with it.
 
 For a one-off replacement, include the new placement header in `nes-query-optimizer/src/Phases/OperatorPlacer.cpp` and call the new placer where `BottomUpOperatorPlacer` is invoked.
 
@@ -94,10 +97,10 @@ Then select the strategy in `OperatorPlacer::place` before query decomposition:
 switch (defaultQueryOptimization.placementStrategy)
 {
     case OperatorPlacementStrategy::BOTTOM_UP:
-        BottomUpOperatorPlacer(copyPtr(workerCatalog)).apply(plan);
+        BottomUpOperatorPlacer{topology}.apply(plan);
         break;
     case OperatorPlacementStrategy::MY_STRATEGY:
-        MyOperatorPlacer(copyPtr(workerCatalog)).apply(plan);
+        MyOperatorPlacer{topology}.apply(plan);
         break;
 }
 ```
@@ -109,9 +112,8 @@ The strategy must run at the placement integration point, because downstream dis
 A placement strategy receives:
 
 - the `LogicalPlan` handed to placement
-- the `WorkerCatalog`
-- the current `NetworkTopology` via `workerCatalog->getTopology()`
-- worker capacities via `workerCatalog->getWorker(host).value().maxOperators`
+- the `PlacementTopology` passed to its constructor, with the network graph in `graph` and worker records in `workers`
+- remaining worker capacity via `placementTopology.get().workers.at(host).freeCapacity`
 - fixed source hosts via `SourceDescriptorLogicalOperator::getSourceDescriptor().getHost()`
 - fixed sink hosts via `SinkLogicalOperator::getSinkDescriptor()->getHost()`
 

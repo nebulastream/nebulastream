@@ -143,7 +143,7 @@ impl WorkerRpcService for WorkerService {
         inject_delay().await;
 
         Ok(Response::new(StartQueryReply {
-            query_id: Some(SerializableQueryId::from_fragment_id(id)),
+            query_id: Some(SerializableQueryId { id }),
         }))
     }
 
@@ -194,7 +194,7 @@ impl WorkerRpcService for WorkerService {
         debug!("fragment {id} reported as {:?}", fragment.state);
 
         Ok(Response::new(QueryStatusReply {
-            query_id: Some(SerializableQueryId::from_fragment_id(id)),
+            query_id: Some(SerializableQueryId { id }),
             state: fragment.state.into(),
             metrics: Some(QueryMetrics {
                 start_unix_time_in_ms: None,
@@ -221,7 +221,7 @@ impl WorkerRpcService for WorkerService {
         let mut active_queries = Vec::new();
         let mut terminated_queries = Vec::new();
         for (&id, fragment) in fragments.iter() {
-            let query_id = Some(SerializableQueryId::from_fragment_id(id));
+            let query_id = Some(SerializableQueryId { id });
             match (fragment.state, fragment.stopped_at) {
                 (QueryState::Registered | QueryState::Started | QueryState::Running, _) => {
                     active_queries.push(ActiveQuery {
