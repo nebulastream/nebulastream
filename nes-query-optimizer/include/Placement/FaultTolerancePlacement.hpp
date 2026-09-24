@@ -14,16 +14,14 @@ Licensed under the Apache License, Version 2.0 (the "License");
 #pragma once
 
 #include <utility>
+#include <RegionAssignment.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Util/Pointers.hpp>
 #include <WorkerCatalog.hpp>
 
-#include <DistributedLogicalPlan.hpp>
-
 namespace NES
 {
 
-/// Insert fault tolerance operators into the distributed query plan
 class FTPlacer final
 {
     SharedPtr<const WorkerCatalog> workerCatalog;
@@ -31,6 +29,6 @@ class FTPlacer final
 public:
     explicit FTPlacer(SharedPtr<const WorkerCatalog> workerCatalog) : workerCatalog(std::move(workerCatalog)) { }
 
-    DistributedLogicalPlan apply(DistributedLogicalPlan& distributedPlan, const QueryOptimizerNetworkConfiguration& configuration);
+    RegionAssignment apply(const LogicalPlan& placedPlan) const;
 };
 }

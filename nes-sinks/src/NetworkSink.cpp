@@ -60,6 +60,7 @@ NetworkSink::NetworkSink(BackpressureController backpressureController, const Si
     , thisConnection(sinkDescriptor.getFromConfig(ConfigParametersNetworkSink::BIND))
     , senderQueueSize(sinkDescriptor.getFromConfig(ConfigParametersNetworkSink::SENDER_QUEUE_SIZE))
     , maxPendingAcks(sinkDescriptor.getFromConfig(ConfigParametersNetworkSink::MAX_PENDING_ACKS))
+    , isRegionBridge(sinkDescriptor.getFromConfig(ConfigParametersNetworkSink::IS_REGION_BRIDGE))
 {
 }
 
@@ -90,7 +91,8 @@ void NetworkSink::stop(PipelineExecutionContext& pec)
             .max_pending_acks = static_cast<uint32_t>(maxPendingAcks),
             .receiver_queue_size = 0,
         };
-        this->channel = register_sender_channel(*server.value(), connectionAddr, rust::String(channelId), options);
+        auto ftOptions = NetworkSinkFTOptions{.is_region_bridge = isRegionBridge};
+        this->channel = register_sender_channel(*server.value(), connectionAddr, rust::String(channelId), ftOptions, options);
         channelMutex.unlock();
         //NES_DEBUG("Sender channel {} was never registered, nothing to close", channelId);
         //return;
@@ -136,7 +138,8 @@ void NetworkSink::execute(const TupleBuffer& inputBuffer, PipelineExecutionConte
                 .max_pending_acks = static_cast<uint32_t>(maxPendingAcks),
                 .receiver_queue_size = 0,
             };
-            this->channel = register_sender_channel(*server.value(), connectionAddr, rust::String(channelId), options);
+            auto ftOptions = NetworkSinkFTOptions{.is_region_bridge = isRegionBridge};
+            this->channel = register_sender_channel(*server.value(), connectionAddr, rust::String(channelId), ftOptions, options);
             setup = true;
         }
 

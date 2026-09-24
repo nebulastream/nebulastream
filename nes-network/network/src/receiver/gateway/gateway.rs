@@ -1,24 +1,26 @@
-use super::backup::{LogBackchannelMessage, LogControlMessage, LogManager, WriteRequest, MAX_PENDING_BUFFERS};
-use crate::fault_testing::fault_ffi::failpoint;
-use crate::protocol::{
-    ChannelIdentifier, DataChannelResponse, ThisConnectionIdentifier,
-    TupleBuffer,
+use super::backup::{
+    LogBackchannelMessage, LogControlMessage, LogManager, MAX_PENDING_BUFFERS, WriteRequest,
 };
+use crate::failpoint;
+use crate::fault_testing::fault_ffi::failpoint;
+use crate::protocol::DataChannelResponse::AckData;
+use crate::protocol::{
+    ChannelIdentifier, DataChannelResponse, ThisConnectionIdentifier, TupleBuffer,
+};
+use crate::receiver::ReceiverChannelFTOptions;
 use crate::receiver::channel::DataQueue;
 use crate::receiver::gateway::LogControlMessage::{CompleteCheckpoint, FlushAll};
 use crate::receiver::gateway::progress::{SNDResult, SNDState};
 use crate::receiver::gateway::{OriginId, SequenceNumber};
 use async_channel::SendError;
+use log::{info, trace};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use log::{info, trace};
 use tokio::sync::mpsc::{
     Receiver, Sender, UnboundedReceiver, UnboundedSender, channel, unbounded_channel,
 };
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
-use crate::failpoint;
-use crate::protocol::DataChannelResponse::AckData;
 
 const CHECKPOINT_TIMEOUT_MILLIS: u64 = 5000;
 
@@ -53,6 +55,9 @@ pub struct ReceiverGateway {
     checkpointing_state: CheckpointingState,
     host: ThisConnectionIdentifier,
     channel_id: ChannelIdentifier,
+    is_region_bridge: bool,
+    backup_enabled: bool,
+    checkpointing_enabled: bool,
     log_base: PathBuf,
     log_manager: Option<LogManager>,
     data_queue: DataQueue,
@@ -72,13 +77,17 @@ pub struct ReceiverGatewayHandle {
 
 impl ReceiverGateway {
     pub fn new(
-        base_path: PathBuf,
+        ft_options: ReceiverChannelFTOptions,
         host: ThisConnectionIdentifier,
         channel_id: ChannelIdentifier,
         data_queue: DataQueue,
         cancellation_token: CancellationToken,
     ) -> (Self, ReceiverGatewayHandle) {
-        // TODO different queue size 
+        let backup_enabled = ft_options.backup_enabled();
+        let checkpointing_enabled = ft_options.checkpointing_enabled();
+        let base_path = ft_options.backup_path;
+
+        // TODO different queue size
         let (input_tx, input_rx) = channel::<TupleBufferAndChannel>(MAX_PENDING_BUFFERS);
         let (control_tx, control_rx) = unbounded_channel::<GatewayControlMessage>();
 
@@ -86,14 +95,19 @@ impl ReceiverGateway {
         let (writer_control_tx, writer_control_rx) = unbounded_channel::<LogControlMessage>();
         let (writer_backchannel_tx, writer_backchannel_rx) =
             unbounded_channel::<LogBackchannelMessage>();
-        let manager = LogManager::new(
-            base_path.clone(),
-            data_queue.clone(),
-            cancellation_token.clone(),
-            writer_rx,
-            writer_control_rx,
-            writer_backchannel_tx,
-        );
+
+        let manager = if backup_enabled {
+            Some(LogManager::new(
+                base_path.clone(),
+                data_queue.clone(),
+                cancellation_token.clone(),
+                writer_rx,
+                writer_control_rx,
+                writer_backchannel_tx,
+            ))
+        } else {
+            None
+        };
 
         let handle = ReceiverGatewayHandle {
             input_tx,
@@ -105,8 +119,11 @@ impl ReceiverGateway {
             checkpointing_state: CheckpointingState::new(),
             host,
             channel_id,
+            is_region_bridge: ft_options.is_region_bridge,
+            backup_enabled,
+            checkpointing_enabled,
             log_base: base_path,
-            log_manager: Some(manager),
+            log_manager: manager,
             data_queue,
             input_rx,
             writer_tx,
@@ -120,6 +137,11 @@ impl ReceiverGateway {
     }
 
     pub async fn start(mut self) -> bool {
+        if self.log_manager.is_none() {
+            tokio::spawn(async move { self.run_handler(false).await });
+            return false;
+        }
+
         let recovery_res = self
             .log_manager
             .as_mut()
@@ -146,13 +168,14 @@ impl ReceiverGateway {
         &mut self,
         mut buffer: TupleBuffer,
     ) -> Result<(), SendError<TupleBuffer>> {
-        if buffer.sequence_number
-            > self
-                .checkpointing_state
-                .barriers_to_inject
-                .get(&buffer.origin_id)
-                .copied()
-                .unwrap_or(SequenceNumber::MAX)
+        if self.checkpointing_enabled
+            && buffer.sequence_number
+                > self
+                    .checkpointing_state
+                    .barriers_to_inject
+                    .get(&buffer.origin_id)
+                    .copied()
+                    .unwrap_or(SequenceNumber::MAX)
         {
             let host = self.host.clone();
             let channel_id = self.channel_id.clone();
@@ -171,6 +194,15 @@ impl ReceiverGateway {
         self.data_queue.send(buffer).await
     }
 
+    async fn persist_or_ack(&mut self, entry: TupleBufferAndChannel, lwm: SequenceNumber) {
+        if self.backup_enabled {
+            self.writer_tx.send((entry, lwm)).await;
+        } else {
+            let (buffer, ack_tx) = entry;
+            ack_tx.send((AckData(buffer.sequence(), lwm), buffer.closing));
+        }
+    }
+
     async fn run_handler(mut self, ongoing_checkpoint: bool) {
         let checkpoint_timeout = std::time::Duration::from_millis(CHECKPOINT_TIMEOUT_MILLIS);
         let checkpoint_timer = tokio::time::sleep(checkpoint_timeout);
@@ -182,11 +214,11 @@ impl ReceiverGateway {
                 _ = self.cancellation_token.cancelled() => {
                     break
                 },
-                _ = &mut checkpoint_timer, if !checkpoint_in_progress => {
+                _ = &mut checkpoint_timer, if self.checkpointing_enabled && !checkpoint_in_progress => {
                     checkpoint_in_progress = true;
                     let _ = self.writer_control_tx.send(LogControlMessage::StartCheckpoint);
                 }
-                maybe_backchannel_msg = self.writer_backchannel_rx.recv() => {
+                maybe_backchannel_msg = self.writer_backchannel_rx.recv(), if self.checkpointing_enabled => {
                     let Some(backchannel_msg) = maybe_backchannel_msg else { break };
                     // TODO merge backchannel and control channel. Make LogfileClosed control message
                     match backchannel_msg {
@@ -207,9 +239,11 @@ impl ReceiverGateway {
                             // drain input data queue from old connection
                             while self.input_rx.try_recv().is_ok() {}
 
-                            let (tx, rx) = oneshot::channel();
-                            self.writer_control_tx.send(FlushAll(tx));
-                            rx.await;
+                            if self.backup_enabled {
+                                let (tx, rx) = oneshot::channel();
+                                self.writer_control_tx.send(FlushAll(tx));
+                                rx.await;
+                            }
 
                             on_complete.send(());
                         },
@@ -236,7 +270,9 @@ impl ReceiverGateway {
                     if !buffer.barriers.is_empty(){
                         failpoint!("gateway.before_upstream_barrier_recieve");
                     }
-                    buffer.barriers = Vec::new(); // clear barriers from previous regions
+                    if self.is_region_bridge {
+                        buffer.barriers = Vec::new();
+                    }
 
                     let snd_res = if !buffer.closing {
                         self.snd.process(buffer)
@@ -248,7 +284,7 @@ impl ReceiverGateway {
                     let ok = match snd_res {
                         SNDResult::Buffered(buffer, lwm) => {
                             // persist to disk but dont hand to engine yet
-                            self.writer_tx.send(((buffer, ack_tx), lwm)).await;
+                            self.persist_or_ack((buffer, ack_tx), lwm).await;
                             Ok(())
                         },
                         SNDResult::PassThroughSingle(buffer, lwm)  => {
@@ -256,7 +292,7 @@ impl ReceiverGateway {
                             match engine_res {
                                 Err(e) => Err(e),
                                 Ok(_) => {
-                                    self.writer_tx.send(((buffer, ack_tx), lwm)).await;
+                                    self.persist_or_ack((buffer, ack_tx), lwm).await;
                                     Ok(())
                                 }
                             }
@@ -269,7 +305,7 @@ impl ReceiverGateway {
                                 Ok(())
                             }.await;
                             if engine_res.is_ok() {
-                                self.writer_tx.send(((buffer, ack_tx), lwm)).await;
+                                self.persist_or_ack((buffer, ack_tx), lwm).await;
                             }
                             engine_res
                         }

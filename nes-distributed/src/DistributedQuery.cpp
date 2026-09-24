@@ -251,8 +251,9 @@ void NES::DistributedQuery::reconstructDistributedQueryGraph()
     }
 }
 
-NES::DistributedQuery::DistributedQuery(DistributedQueryId id, std::unordered_map<Host, std::vector<LocalQuery>> localQueries)
-    : id(id), localQueries(std::move(localQueries))
+NES::DistributedQuery::DistributedQuery(
+    DistributedQueryId id, std::unordered_map<Host, std::vector<LocalQuery>> localQueries, RegionAssignment regionAssignment)
+    : id(id), localQueries(std::move(localQueries)), regionAssignment(std::move(regionAssignment))
 {
     reconstructDistributedQueryGraph();
 }

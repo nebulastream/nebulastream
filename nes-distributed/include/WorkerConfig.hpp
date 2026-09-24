@@ -15,6 +15,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -45,6 +46,7 @@ struct WorkerConfig
     Capacity maxOperators;
     std::vector<Host> downstream;
     SingleNodeWorkerConfiguration config;
+    std::optional<std::string> regionAffinityTag;
 };
 
 }

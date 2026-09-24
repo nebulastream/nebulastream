@@ -62,18 +62,20 @@ public:
            "Number of buffered tuples at which backpressure is released per network channel",
            {std::make_shared<NumberValidation>()}};
 
-    StringOption backupBasePath
-    = {
-        "backup_base_path",
-        "/tmp/nebulastream/backup_logs/",
-        "Base directory to store tuple buffer backup logs",
-        {} // TODO
+    StringOption backupBasePath = {
+        "backup_base_path", "/tmp/nebulastream/backup_logs/", "Base directory to store tuple buffer backup logs", {} // TODO
     };
 
 private:
     std::vector<BaseOption*> getOptions() override
     {
-        return {&senderQueueSize, &maxPendingAcks, &receiverQueueSize, &backpressureUpperThreshold, &backpressureLowerThreshold};
+        return {
+            &senderQueueSize,
+            &maxPendingAcks,
+            &receiverQueueSize,
+            &backpressureUpperThreshold,
+            &backpressureLowerThreshold,
+            &backupBasePath};
     }
 };
 

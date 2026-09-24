@@ -30,6 +30,7 @@
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
+#include <RegionAssignment.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Sinks/SinkCatalog.hpp>
 #include <Sources/SourceDescriptor.hpp>
@@ -62,6 +63,7 @@ struct DecompositionContext
     SharedPtr<const SourceCatalog> sourceCatalog;
     SharedPtr<const SinkCatalog> sinkCatalog;
     SharedPtr<const WorkerCatalog> workerCatalog;
+    const RegionAssignment& regionAssignment;
 
     void addPlanToNode(LogicalOperator op, const NetworkTopology::NodeId& nodeId)
     {
@@ -92,8 +94,16 @@ Bridge connect(const DecompositionContext& context, const NetworkChannel& channe
     const auto& downstreamData = downstreamWorker->dataAddress;
     const auto& upstreamData = upstreamWorker->dataAddress;
 
+    const bool isRegionBridge = context.regionAssignment.isRegionBridge(channel.upstreamNode, channel.downstreamNode);
+    const auto downstreamRegionId = context.regionAssignment.getRegion(channel.downstreamNode);
+    const auto downstreamRegionStrategy = context.regionAssignment.getStrategy(downstreamRegionId);
+
     auto sourceConfig = std::unordered_map<Identifier, std::string>{
-        {Identifier::parse("channel"), channel.id.getRawValue()}, {Identifier::parse("bind"), downstreamData}};
+        {Identifier::parse("channel"), channel.id.getRawValue()},
+        {Identifier::parse("bind"), downstreamData},
+        {Identifier::parse("is_region_bridge"), isRegionBridge ? "true" : "false"},
+        {Identifier::parse("region_strategy"), toString(downstreamRegionStrategy)},
+        {Identifier::parse("backup_path"), context.config.backupBasePath.getValue() + channel.id.getRawValue() + "/"}};
     if (context.config.receiverQueueSize.isExplicitlySet())
     {
         sourceConfig.emplace(Identifier::parse("receiver_queue_size"), std::to_string(context.config.receiverQueueSize.getValue()));
@@ -103,7 +113,8 @@ Bridge connect(const DecompositionContext& context, const NetworkChannel& channe
         {Identifier::parse("channel"), channel.id.getRawValue()},
         {Identifier::parse("bind"), upstreamData},
         {Identifier::parse("data_endpoint"), downstreamData},
-        {Identifier::parse("output_format"), "NATIVE"}};
+        {Identifier::parse("output_format"), "NATIVE"},
+        {Identifier::parse("is_region_bridge"), isRegionBridge ? "true" : "false"}};
 
     if (context.config.maxPendingAcks.isExplicitlySet())
     {
@@ -228,7 +239,8 @@ QueryDecomposer::QueryDecomposer(
 {
 }
 
-DistributedLogicalPlan QueryDecomposer::decompose(const LogicalPlan& placedPlan, const QueryOptimizerNetworkConfiguration& configuration)
+DistributedLogicalPlan QueryDecomposer::decompose(
+    const LogicalPlan& placedPlan, const RegionAssignment& regionAssignment, const QueryOptimizerNetworkConfiguration& configuration)
 {
     PRECONDITION(placedPlan.getRootOperators().size() == 1, "BUG: query decomposition requires a single root operator");
     PRECONDITION(
@@ -241,7 +253,8 @@ DistributedLogicalPlan QueryDecomposer::decompose(const LogicalPlan& placedPlan,
         .config = configuration,
         .sourceCatalog = copyPtr(sourceCatalog),
         .sinkCatalog = copyPtr(sinkCatalog),
-        .workerCatalog = copyPtr(workerCatalog)};
+        .workerCatalog = copyPtr(workerCatalog),
+        .regionAssignment = regionAssignment};
 
     auto root = decomposePlanRecursive(context, placedPlan.getRootOperators().front()).withInferredSchema();
     context.addPlanToNode(root, getPlacementFor(root));
@@ -254,7 +267,7 @@ DistributedLogicalPlan QueryDecomposer::decompose(const LogicalPlan& placedPlan,
         }
     }
 
-    return {std::move(context.plansByNode), placedPlan};
+    return {std::move(context.plansByNode), placedPlan, std::move(regionAssignment)};
 }
 
 }

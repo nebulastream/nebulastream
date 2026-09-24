@@ -206,7 +206,7 @@ void QueryManager::QueryManagerBackends::rebuildBackendsIfNeeded() const
         return std::unexpected(exceptions);
     }
 
-    this->state.queries.try_emplace(id, DistributedQuery(id, std::move(localQueries)));
+    this->state.queries.try_emplace(id, DistributedQuery(id, std::move(localQueries), plan.getRegionAssignment()));
 
     /// Poll until all local queries have advanced past Registered, so the caller can immediately
     /// observe a meaningful status after this function returns.

@@ -27,6 +27,7 @@
 #include <fmt/format.h>
 #include <DistributedQuery.hpp>
 #include <ErrorHandling.hpp>
+#include <RegionAssignment.hpp>
 
 namespace NES
 {
@@ -34,8 +35,12 @@ namespace NES
 class DistributedLogicalPlan
 {
 public:
-    DistributedLogicalPlan(std::unordered_map<Host, std::vector<LogicalPlan>> localPlans, LogicalPlan globalPlan)
-        : queryId(globalPlan.getQueryId().getDistributedQueryId()), localPlans(std::move(localPlans)), globalPlan(std::move(globalPlan))
+    DistributedLogicalPlan(
+        std::unordered_map<Host, std::vector<LogicalPlan>> localPlans, LogicalPlan globalPlan, RegionAssignment regionAssignment = {})
+        : queryId(globalPlan.getQueryId().getDistributedQueryId())
+        , localPlans(std::move(localPlans))
+        , globalPlan(std::move(globalPlan))
+        , regionAssignment(std::move(regionAssignment))
     {
         PRECONDITION(not this->localPlans.empty(), "Input plan should not be empty");
     }
@@ -60,6 +65,8 @@ public:
 
     [[nodiscard]] const LogicalPlan& getGlobalPlan() const { return globalPlan; }
 
+    [[nodiscard]] const RegionAssignment& getRegionAssignment() const { return regionAssignment; }
+
     [[nodiscard]] const DistributedQueryId& getQueryId() const { return queryId; }
 
     void setQueryId(DistributedQueryId queryId) { this->queryId = std::move(queryId); }
@@ -72,5 +79,6 @@ private:
     DistributedQueryId queryId{DistributedQueryId::INVALID};
     std::unordered_map<Host, std::vector<LogicalPlan>> localPlans;
     LogicalPlan globalPlan;
+    RegionAssignment regionAssignment;
 };
 }

@@ -74,6 +74,7 @@ private:
     std::string thisConnection;
     size_t senderQueueSize;
     size_t maxPendingAcks;
+    bool isRegionBridge;
     std::atomic_bool closed;
     std::atomic_bool sentStop;
     mutable std::mutex channelMutex;
@@ -111,9 +112,14 @@ struct ConfigParametersNetworkSink
         size_t{0},
         [](const std::unordered_map<std::string, std::string>& config) { return DescriptorConfig::tryGet(MAX_PENDING_ACKS, config); }};
 
+    static inline const DescriptorConfig::ConfigParameter<bool> IS_REGION_BRIDGE{
+        "IS_REGION_BRIDGE",
+        false,
+        [](const std::unordered_map<std::string, std::string>& config) { return DescriptorConfig::tryGet(IS_REGION_BRIDGE, config); }};
+
     static inline std::unordered_map<std::string, DescriptorConfig::ConfigParameterContainer> parameterMap
         = DescriptorConfig::createConfigParameterContainerMap(
-            SinkDescriptor::parameterMap, DATA_ENDPOINT, CHANNEL, BIND, SENDER_QUEUE_SIZE, MAX_PENDING_ACKS);
+            SinkDescriptor::parameterMap, DATA_ENDPOINT, CHANNEL, BIND, SENDER_QUEUE_SIZE, MAX_PENDING_ACKS, IS_REGION_BRIDGE);
 };
 
 /// NOLINTEND(cert-err58-cpp)

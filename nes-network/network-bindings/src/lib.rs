@@ -13,7 +13,9 @@
 */
 
 use nes_network::protocol::{ConnectionIdentifier, ThisConnectionIdentifier, TupleBuffer};
-use nes_network::receiver::{ReceiverChannel, ReceiverChannelResult, ReceiverChannelFTOptions};
+use nes_network::receiver::{
+    ReceiverChannel, ReceiverChannelFTOptions, ReceiverChannelResult, RegionStrategy,
+};
 use nes_network::sender::{SenderChannel, TrySendDataResult};
 use nes_network::*;
 use std::collections::HashMap;
@@ -60,9 +62,19 @@ pub mod ffi {
     }
 
 
-    pub struct NetworkSinkFTOptions {
-        enable_backup: bool,
+    enum FTRegionStrategy {
+        BackupOnly,
+        ZeroStateCheckpointing,
+    }
+
+    pub struct NetworkSourceFTOptions {
+        is_region_bridge: bool,
+        region_strategy: FTRegionStrategy,
         backup_path: String,
+    }
+
+    pub struct NetworkSinkFTOptions {
+        is_region_bridge: bool,
     }
 
     unsafe extern "C++" {
@@ -113,7 +125,7 @@ pub mod ffi {
         fn register_receiver_channel(
             server: &mut ReceiverNetworkService,
             channel_identifier: String,
-            ft_options: &NetworkSinkFTOptions,
+            ft_options: &NetworkSourceFTOptions,
             options: &NetworkServiceOptions,
         ) -> Result<Box<ReceiverDataChannel>>;
         fn receive_buffer(
@@ -128,6 +140,7 @@ pub mod ffi {
             server: &SenderNetworkService,
             connection_identifier: String,
             channel_identifier: String,
+            ft_options: &NetworkSinkFTOptions,
             options: &NetworkServiceOptions,
         ) -> Result<Box<SenderDataChannel>>;
 
@@ -214,6 +227,7 @@ fn init_sender_service(
     let config = sender::SenderConfig {
         sender_queue_size: options.sender_queue_size as usize,
         max_pending_acks: options.max_pending_acks as usize,
+        is_region_bridge: false,
     };
 
     // Validate: TCP mode allows only one service per process
@@ -364,7 +378,7 @@ fn sender_instance(
 fn register_receiver_channel(
     receiver_service: &mut ReceiverNetworkService,
     channel_identifier: String,
-    ffi_ft_options: &ffi::NetworkSinkFTOptions,
+    ffi_ft_options: &ffi::NetworkSourceFTOptions,
     options: &ffi::NetworkServiceOptions,
 ) -> Result<Box<ReceiverDataChannel>, String> {
     // Channel-level override: 0 means use worker default
@@ -374,8 +388,15 @@ fn register_receiver_channel(
         receiver_service.default_data_queue_size
     };
 
-    let opt_path = ffi_ft_options.enable_backup.then(|| PathBuf::from(ffi_ft_options.backup_path.clone()));
-    let ft_options = ReceiverChannelFTOptions{enable_backup: ffi_ft_options.enable_backup, backup_path: opt_path };
+    let ft_options = ReceiverChannelFTOptions {
+        is_region_bridge: ffi_ft_options.is_region_bridge,
+        region_strategy: if ffi_ft_options.region_strategy == ffi::FTRegionStrategy::ZeroStateCheckpointing {
+            RegionStrategy::ZeroStateCheckpointing
+        } else {
+            RegionStrategy::BackupOnly
+        },
+        backup_path: PathBuf::from(ffi_ft_options.backup_path.clone()),
+    };
 
     // register_channel can fail if the receiver service has been shut down.
     // This should not happen in normal operation as the service is kept alive
@@ -459,11 +480,13 @@ fn close_receiver_channel(channel: Box<ReceiverDataChannel>) {
 /// # Arguments
 /// * `connection_addr` - The URL of the downstream worker (target) that will receive the data
 /// * `channel_id` - The identifier for this specific data channel
+/// * `ft_options` - Fault tolerance config for this channel
 /// * `options` - Per-channel overrides; fields set to 0 use the worker-level defaults
 fn register_sender_channel(
     sender_service: &SenderNetworkService,
     connection_addr: String,
     channel_id: String,
+    ffi_ft_options: &ffi::NetworkSinkFTOptions,
     options: &ffi::NetworkServiceOptions,
 ) -> Result<Box<SenderDataChannel>, String> {
     // Channel-level overrides: 0 means use worker default
@@ -478,6 +501,7 @@ fn register_sender_channel(
         } else {
             sender_service.default_config.max_pending_acks
         },
+        is_region_bridge: ffi_ft_options.is_region_bridge,
     };
 
     let connection_addr =

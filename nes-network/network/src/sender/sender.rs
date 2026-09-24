@@ -35,6 +35,8 @@ pub struct SenderConfig {
     pub sender_queue_size: usize,
     /// Maximum number of buffers that can be in-flight (sent but not yet acknowledged).
     pub max_pending_acks: usize,
+    /// True if this is the sender side of a bridge between FT regions 
+    pub is_region_bridge: bool,
 }
 
 impl Default for SenderConfig {
@@ -42,6 +44,7 @@ impl Default for SenderConfig {
         Self {
             sender_queue_size: 1024,
             max_pending_acks: 64,
+            is_region_bridge: false,
         }
     }
 }

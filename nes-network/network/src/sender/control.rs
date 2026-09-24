@@ -48,6 +48,8 @@ pub(super) struct PendingChannel {
     pub queue: ChannelCommandQueueListener,
     /// Maximum number of buffers that can be in-flight (sent but not yet acknowledged).
     pub max_pending_acks: usize,
+    /// True if this is the sender side of a bridge between FT regions 
+    pub is_region_bridge: bool,
 }
 
 /// Control commands sent to the network service dispatcher.
@@ -520,6 +522,7 @@ async fn connection_handler<C: Communication + 'static>(
                     cancellation: channel_cancellation.clone(),
                     queue,
                     max_pending_acks: config.max_pending_acks,
+                    is_region_bridge: config.is_region_bridge,
                 };
 
                 tokio::spawn(

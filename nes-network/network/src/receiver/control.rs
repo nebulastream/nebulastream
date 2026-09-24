@@ -446,7 +446,7 @@ pub(super) async fn create_control_socket_handler(
                     let host = connection_identifier.clone();
                     async move {
                         let token = CancellationToken::new();
-                        let (gateway, gateway_handle) = ReceiverGateway::new(ft_options.backup_path.clone().unwrap(), host, ident.clone(), emit_fn.clone(), token.clone());
+                        let (gateway, gateway_handle) = ReceiverGateway::new(ft_options, host, ident.clone(), emit_fn.clone(), token.clone());
                         state.add_gateway(ident.clone(), gateway_handle.clone()).await;
 
                         let log_closed = gateway.start().await;

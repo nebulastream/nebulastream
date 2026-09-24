@@ -15,6 +15,7 @@
 #pragma once
 
 #include <Identifiers/NESStrongType.hpp>
+#include <RegionAssignment.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Sinks/SinkCatalog.hpp>
 #include <Sources/SourceCatalog.hpp>
@@ -40,7 +41,7 @@ public:
         SharedPtr<const SourceCatalog> sourceCatalog,
         SharedPtr<const SinkCatalog> sinkCatalog);
 
-    DistributedLogicalPlan decompose(const LogicalPlan& placedPlan, const QueryOptimizerNetworkConfiguration& networkConfiguration);
+    DistributedLogicalPlan decompose(const LogicalPlan& placedPlan, const RegionAssignment& regionAssignment, const QueryOptimizerNetworkConfiguration& networkConfiguration);
 };
 
 }

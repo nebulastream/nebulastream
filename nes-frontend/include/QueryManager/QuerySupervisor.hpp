@@ -42,7 +42,8 @@ private:
 
     void spawnRepairThread();
     void spawnHeartbeatThreads();
-    std::unordered_set<LocalQuery*> collectQueriesToRestart(DistributedQueryGuard& guard);
+    std::unordered_set<LocalQuery*>
+    collectQueriesToRestart(DistributedQueryGuard& guard, std::unordered_set<LocalQuery*>& missingQueries);
     void collectQueriesToRestartDFS(DistributedQueryGuard& guard, LocalQuery* root, std::unordered_set<LocalQuery*>& queriesToRestart);
     void restartQueries(const std::unordered_set<LocalQuery*>& queries);
     bool checkQueryCompletion(DistributedQueryGuard& guard);

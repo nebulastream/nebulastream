@@ -38,8 +38,9 @@ namespace NES
 NetworkSource::NetworkSource(const SourceDescriptor& sourceDescriptor)
     : channelId(sourceDescriptor.getFromConfig(ConfigParametersNetworkSource::CHANNEL))
     , receiverQueueSize(sourceDescriptor.getFromConfig(ConfigParametersNetworkSource::RECEIVER_QUEUE_SIZE))
-    , backup(sourceDescriptor.getFromConfig(ConfigParametersNetworkSource::BACKUP))
-    , backupPath(sourceDescriptor.tryGetFromConfig(ConfigParametersNetworkSource::BACKUP_PATH).value_or(" "))
+    , isRegionBridge(sourceDescriptor.getFromConfig(ConfigParametersNetworkSource::IS_REGION_BRIDGE))
+    , regionStrategy(fromString(sourceDescriptor.getFromConfig(ConfigParametersNetworkSource::REGION_STRATEGY)))
+    , backupPath(sourceDescriptor.getFromConfig(ConfigParametersNetworkSource::BACKUP_PATH))
     , receiverServer(receiver_instance(sourceDescriptor.getFromConfig(ConfigParametersNetworkSource::BIND)))
 {
 }
@@ -58,9 +59,11 @@ void NetworkSource::open(std::shared_ptr<AbstractBufferProvider> provider)
         .receiver_queue_size = static_cast<uint32_t>(receiverQueueSize),
     };
 
-    const NetworkSinkFTOptions ftOptions{
-        .enable_backup = backup,
-        .backup_path = backupPath.value_or("")
+    const NetworkSourceFTOptions ftOptions{
+        .is_region_bridge = isRegionBridge,
+        .region_strategy = regionStrategy == RegionStrategy::ZERO_STATE_CHECKPOINTING ? FTRegionStrategy::ZeroStateCheckpointing
+                                                                                      : FTRegionStrategy::BackupOnly,
+        .backup_path = backupPath,
     };
     this->channel = register_receiver_channel(*receiverServer, rust::String(channelId), ftOptions, options);
     NES_DEBUG("Receiver channel registered: {}", channelId);

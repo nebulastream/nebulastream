@@ -1,5 +1,5 @@
 /*
-Licensed under the Apache License, Version 2.0 (the "License");
+    Licensed under the Apache License, Version 2.0 (the "License");
     you may not use this file except in compliance with the License.
     You may obtain a copy of the License at
 
@@ -12,54 +12,44 @@ Licensed under the Apache License, Version 2.0 (the "License");
     limitations under the License.
 */
 
-#include <string>
 #include <Placement/FaultTolerancePlacement.hpp>
 
-#include <Operators/LogicalOperatorFwd.hpp>
-#include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
-#include <Sources/NetworkSource.hpp>
+#include <string>
+#include <unordered_map>
+#include <RegionAssignment.hpp>
+#include <Plans/LogicalPlan.hpp>
 
 namespace NES
 {
 
-#include <uuid/uuid.h>
+static const auto DEFAULT_STRATEGY = RegionStrategy::ZERO_STATE_CHECKPOINTING;
 
-
-
-static LogicalOperator dfs(LogicalOperator& root, const QueryOptimizerNetworkConfiguration& configuration)
+RegionAssignment FTPlacer::apply(const LogicalPlan&) const
 {
-    if (auto source = root.tryGetAs<SourceDescriptorLogicalOperator>())
-    {
-        if (source.value()->getSourceDescriptor().getSourceType() == Identifier::parse("Network").asCanonicalString())
-        {
-            auto channelId = source.value()->getSourceDescriptor().getFromConfig(ConfigParametersNetworkSource::CHANNEL);
-            auto path = configuration.backupBasePath.getValue() + channelId + "/";
-            auto newRoot = source.value()->
-            withUpdatedConfig(ConfigParametersNetworkSource::BACKUP.name, true).
-            withUpdatedConfig(ConfigParametersNetworkSource::BACKUP_PATH.name, path);
-            return newRoot;
-        }
-        return root;
-    }
-    return root.withChildren(
-        root.getChildren() | std::views::transform([&](LogicalOperator& child) -> LogicalOperator { return dfs(child, configuration); })
-        | std::ranges::to<std::vector>());
-}
+    RegionAssignment assignment;
+    RegionAssignment::RegionId regionCounter = 0;
+    std::unordered_map<std::string, RegionAssignment::RegionId> regionByTag;
 
-DistributedLogicalPlan FTPlacer::apply(DistributedLogicalPlan& distributedPlan, const QueryOptimizerNetworkConfiguration& configuration)
-{
-    std::unordered_map<Host, std::vector<LogicalPlan>> updatedPlans;
-    for (auto [host, localPlans] : distributedPlan)
+    for (auto& worker : workerCatalog->getAllWorkers())
     {
-        updatedPlans.insert({host, std::vector<LogicalPlan>()});
-        for (auto& localPlan : localPlans)
+        RegionAssignment::RegionId regionId = 0;
+        if (!worker.regionAffinityTag.has_value())
         {
-            updatedPlans[host].push_back(localPlan.withRootOperators(
-                localPlan.getRootOperators() | std::views::transform([&](LogicalOperator& child) -> LogicalOperator { return dfs(child, configuration); })
-                | std::ranges::to<std::vector>()));
+            regionId = regionCounter++;
+        } else
+        {
+            auto [it, inserted] = regionByTag.try_emplace(*worker.regionAffinityTag, regionCounter);
+            if (inserted)
+            {
+                ++regionCounter;
+            }
+            regionId = it->second;
         }
+
+        assignment.assignNode(worker.host, regionId);
+        assignment.setStrategy(regionId, DEFAULT_STRATEGY);
     }
 
-    return DistributedLogicalPlan{std::move(updatedPlans), std::move(distributedPlan.getGlobalPlan())};
+    return assignment;
 }
 }

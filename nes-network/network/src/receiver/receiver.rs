@@ -47,10 +47,31 @@ impl ReceiverChannel {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RegionStrategy {
+    BackupOnly,
+    ZeroStateCheckpointing,
+}
+
 #[derive(Clone)]
 pub struct ReceiverChannelFTOptions {
-    pub enable_backup: bool,
-    pub backup_path: Option<PathBuf>,
+    pub is_region_bridge: bool,
+    pub region_strategy: RegionStrategy,
+    pub backup_path: PathBuf,
+}
+
+impl ReceiverChannelFTOptions {
+    pub fn backup_enabled(&self) -> bool {
+        self.is_region_bridge
+            && matches!(
+                self.region_strategy,
+                RegionStrategy::BackupOnly | RegionStrategy::ZeroStateCheckpointing
+            )
+    }
+
+    pub fn checkpointing_enabled(&self) -> bool {
+        self.is_region_bridge && self.region_strategy == RegionStrategy::ZeroStateCheckpointing
+    }
 }
 
 pub struct NetworkService<C: Communication> {

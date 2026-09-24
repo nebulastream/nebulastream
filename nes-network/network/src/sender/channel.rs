@@ -145,6 +145,7 @@ pub(super) struct ChannelHandler<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> {
     reader: DataChannelSenderReader<R>,
     queue: ChannelCommandQueueListener,
     max_pending_acks: usize,
+    is_region_bridge: bool,
     own_controller: NetworkServiceController,
 }
 
@@ -168,6 +169,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
         reader: DataChannelSenderReader<R>,
         writer: DataChannelSenderWriter<W>,
         max_pending_acks: usize,
+        is_region_bridge: bool,
         own_controller: NetworkServiceController,
     ) -> Self {
         Self {
@@ -179,6 +181,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
             writer,
             queue,
             max_pending_acks,
+            is_region_bridge,
             own_controller,
         }
     }
@@ -262,40 +265,42 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
                         format!("Protocol Error. Unknown Seq {seq:?}").into(),
                     )
                 })?;
-                
-                // set barrier as pending
-                for barrier in &ack.barriers {
-                    self.pending_barriers
-                        .entry(seq.0)
-                        .or_default()
-                        .push((seq.1, barrier.clone()));
-                }
 
-                // find barriers <= low watermark for current origin
-                let mut ready_barriers = Vec::new();
-                if let Some(barriers) = self.pending_barriers.get_mut(&seq.0) {
-                    let mut i = 0;
+                if self.is_region_bridge {
+                    // set barrier as pending
+                    for barrier in &ack.barriers {
+                        self.pending_barriers
+                            .entry(seq.0)
+                            .or_default()
+                            .push((seq.1, barrier.clone()));
+                    }
 
-                    while i < barriers.len() {
-                        if barriers[i].0 <= low_watermark_sn {
-                            ready_barriers.push(barriers.swap_remove(i).1);
-                        } else {
-                            i += 1;
+                    // find barriers <= low watermark for current origin
+                    let mut ready_barriers = Vec::new();
+                    if let Some(barriers) = self.pending_barriers.get_mut(&seq.0) {
+                        let mut i = 0;
+
+                        while i < barriers.len() {
+                            if barriers[i].0 <= low_watermark_sn {
+                                ready_barriers.push(barriers.swap_remove(i).1);
+                            } else {
+                                i += 1;
+                            }
                         }
                     }
-                }
 
-                // send barrier confirmations
-                for barrier in ready_barriers {
-                    let mut token_parts = barrier.splitn(4, '|');
-                    let host = ConnectionIdentifier::from_str(token_parts.next().expect("")).ok().expect("");
-                    let channel_id = token_parts.next().expect("").to_string();
-                    let origin_id = token_parts.next().expect("").parse().ok().expect("");
-                    let epoch = token_parts.next().expect("").parse().ok().expect("");
+                    // send barrier confirmations
+                    for barrier in ready_barriers {
+                        let mut token_parts = barrier.splitn(4, '|');
+                        let host = ConnectionIdentifier::from_str(token_parts.next().expect("")).ok().expect("");
+                        let channel_id = token_parts.next().expect("").to_string();
+                        let origin_id = token_parts.next().expect("").parse().ok().expect("");
+                        let epoch = token_parts.next().expect("").parse().ok().expect("");
 
-                    self.own_controller
-                        .send(NetworkServiceControlCommand::SendBarrierComplete(host, channel_id, origin_id, epoch, ))
-                        .await;
+                        self.own_controller
+                            .send(NetworkServiceControlCommand::SendBarrierComplete(host, channel_id, origin_id, epoch, ))
+                            .await;
+                    }
                 }
 
                 self.wait_for_ack.remove(&seq);
@@ -535,6 +540,7 @@ async fn channel_handler(
         reader,
         writer,
         pending_channel.max_pending_acks,
+        pending_channel.is_region_bridge,
         own_controller,
     );
 

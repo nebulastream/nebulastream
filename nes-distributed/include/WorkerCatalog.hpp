@@ -50,7 +50,8 @@ public:
         std::string dataAddress,
         Capacity maxOperators,
         const std::vector<Host>& downstream,
-        SingleNodeWorkerConfiguration config = {}); /// NOLINT(fuchsia-default-arguments-declarations)
+        SingleNodeWorkerConfiguration config = {}, /// NOLINT(fuchsia-default-arguments-declarations)
+        std::optional<std::string> regionAffinityTag = std::nullopt); /// NOLINT(fuchsia-default-arguments-declarations)
     std::optional<WorkerConfig> removeWorker(const Host& hostAddr);
     [[nodiscard]] std::optional<WorkerConfig> getWorker(const Host& hostAddr) const;
     [[nodiscard]] size_t size() const;

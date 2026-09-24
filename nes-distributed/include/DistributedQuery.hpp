@@ -30,6 +30,7 @@
 #include <ErrorHandling.hpp>
 #include <LocalQuery.hpp>
 #include <QueryId.hpp>
+#include <RegionAssignment.hpp>
 #include <QueryStatus.hpp>
 #include <WorkerStatus.hpp>
 
@@ -122,6 +123,7 @@ class DistributedQuery
 
     std::unordered_map<Host, std::vector<LocalQuery*>> upstreamQueries;
     std::vector<LocalQuery*> sinkQueries;
+    RegionAssignment regionAssignment;
 
     /// Query topology is lost after placement and may at some point change at query runtime
     /// iterate over sinks of local queries to reconstruct the graph of local queries
@@ -154,10 +156,13 @@ public:
 
     auto& getSinkQueries() { return sinkQueries; }
 
+    [[nodiscard]] const RegionAssignment& getRegionAssignment() const { return regionAssignment; }
+
     friend std::ostream& operator<<(std::ostream& os, const DistributedQuery& query);
     DistributedQuery() = default;
 
-    explicit DistributedQuery(DistributedQueryId id, std::unordered_map<Host, std::vector<LocalQuery>> localQueries);
+    explicit DistributedQuery(
+        DistributedQueryId id, std::unordered_map<Host, std::vector<LocalQuery>> localQueries, RegionAssignment regionAssignment = {});
 };
 
 std::ostream& operator<<(std::ostream& ostream, const DistributedQuery& query);

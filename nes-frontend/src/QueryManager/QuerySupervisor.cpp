@@ -97,15 +97,10 @@ void QuerySupervisor::spawnRepairThread()
                     continue;
                 }
 
-                /// collect recovery set by going down the subtrees of missing queries
-                std::unordered_set<LocalQuery*> queriesToRestart;
-                for (auto *query : missingQueries)
-                {
-                    queriesToRestart.insert(query);
-                    //collectQueriesToRestartDFS(distributedQuery, query, queriesToRestart);
-                }
+                /// collect recovery set by collecting all local queries in the same regions
+                std::unordered_set<LocalQuery*> queriesToRestart = collectQueriesToRestart(distributedQuery, missingQueries);
 
-                restartQueries(queriesToRestart);
+                restartQueries(std::move(queriesToRestart));
             }
         });
 }
@@ -122,6 +117,28 @@ std::unordered_set<LocalQuery*> QuerySupervisor::findMissingQueries(DistributedQ
         }
     }
     return missingQueries;
+}
+
+std::unordered_set<LocalQuery*>
+QuerySupervisor::collectQueriesToRestart(DistributedQueryGuard& guard, std::unordered_set<LocalQuery*>& missingQueries)
+{
+    auto& regions = guard->getRegionAssignment();
+
+    std::unordered_set<RegionAssignment::RegionId> regionsToRestart;
+    for (auto* missingQuery : missingQueries)
+    {
+        regionsToRestart.insert(regions.getRegion(missingQuery->getHost()));
+    }
+
+    std::unordered_set<LocalQuery*> queriesToRestart;
+    for (auto [host, query] : guard->iterate())
+    {
+        if (regionsToRestart.contains(regions.getRegion(host)))
+        {
+            queriesToRestart.insert(&query);
+        }
+    }
+    return queriesToRestart;
 }
 
 void QuerySupervisor::collectQueriesToRestartDFS(

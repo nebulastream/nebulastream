@@ -30,9 +30,9 @@ namespace NES
 
 WorkerCatalog::WorkerCatalog(const std::vector<WorkerConfig>& workers)
 {
-    for (const auto& [host, data, capacity, downstream, config] : workers)
+    for (const auto& [host, data, capacity, downstream, config, regionAffinityTag] : workers)
     {
-        this->addWorker(host, data, capacity, downstream, config);
+        this->addWorker(host, data, capacity, downstream, config, regionAffinityTag);
     }
 }
 
@@ -41,7 +41,8 @@ bool WorkerCatalog::addWorker(
     std::string dataAddress,
     Capacity maxOperators,
     const std::vector<Host>& downstream,
-    SingleNodeWorkerConfiguration config)
+    SingleNodeWorkerConfiguration config,
+    std::optional<std::string> regionAffinityTag)
 {
     const bool added = workers
                            .try_emplace(
@@ -51,7 +52,8 @@ bool WorkerCatalog::addWorker(
                                    .dataAddress = std::move(dataAddress),
                                    .maxOperators = maxOperators,
                                    .downstream = downstream,
-                                   .config = std::move(config)})
+                                   .config = std::move(config),
+                                   .regionAffinityTag = std::move(regionAffinityTag)})
                            .second;
     if (added)
     {

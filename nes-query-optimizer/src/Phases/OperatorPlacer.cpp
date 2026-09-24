@@ -17,6 +17,7 @@
 #include <Placement/BottomUpPlacement.hpp>
 #include <Placement/FaultTolerancePlacement.hpp>
 #include <Placement/QueryDecomposition.hpp>
+#include <RegionAssignment.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Util/Pointers.hpp>
 #include <DistributedLogicalPlan.hpp>
@@ -26,12 +27,13 @@ namespace NES
 DistributedLogicalPlan OperatorPlacer::place(LogicalPlan plan) const
 {
     BottomUpOperatorPlacer(copyPtr(workerCatalog)).apply(plan);
-    auto decomposed = QueryDecomposer(copyPtr(workerCatalog), copyPtr(sourceCatalog), copyPtr(sinkCatalog))
-                          .decompose(plan, defaultQueryOptimization.network);
-    if (addFaultTolerance)
-    {
-        return FTPlacer(copyPtr(workerCatalog)).apply(decomposed, defaultQueryOptimization.network);
-    }
-    return decomposed;
+
+    const auto ftPlacer = FTPlacer(copyPtr(workerCatalog));
+    // TODO toggle fault tolerace on/off
+    (void) addFaultTolerance;
+    const auto regionAssignment = ftPlacer.apply(plan);
+
+    return QueryDecomposer(copyPtr(workerCatalog), copyPtr(sourceCatalog), copyPtr(sinkCatalog))
+        .decompose(plan, regionAssignment, defaultQueryOptimization.network);
 }
 }

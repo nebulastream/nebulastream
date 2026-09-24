@@ -28,6 +28,7 @@
 #include <Sources/Source.hpp>
 #include <Sources/SourceDescriptor.hpp>
 #include <Util/Logger/Logger.hpp>
+#include <RegionStrategy.hpp>
 #include <Util/UUID.hpp>
 #include <nes-network-bindings/lib.h>
 #include <rust/cxx.h>
@@ -67,8 +68,9 @@ private:
 
     std::string channelId;
     size_t receiverQueueSize;
-    bool backup;
-    std::optional<std::string> backupPath;
+    bool isRegionBridge;
+    RegionStrategy regionStrategy;
+    std::string backupPath;
     std::optional<rust::Box<ReceiverDataChannel>> channel;
     rust::Box<ReceiverNetworkService> receiverServer;
     std::shared_ptr<AbstractBufferProvider> bufferProvider;
@@ -122,28 +124,31 @@ struct ConfigParametersNetworkSource
             return value;
         }};
 
-    static inline const DescriptorConfig::ConfigParameter<bool> BACKUP{
-        "BACKUP",
+    static inline const DescriptorConfig::ConfigParameter<bool> IS_REGION_BRIDGE{
+        "IS_REGION_BRIDGE",
         false,
         [](const std::unordered_map<std::string, std::string>& config) -> std::optional<bool>
-        { return DescriptorConfig::tryGet(BACKUP, config); }};
+        { return DescriptorConfig::tryGet(IS_REGION_BRIDGE, config); }};
 
-
-    static inline const DescriptorConfig::ConfigParameter<std::string> BACKUP_PATH{
-        "BACKUP_PATH",
-        std::nullopt,
+    static inline const DescriptorConfig::ConfigParameter<std::string> REGION_STRATEGY{
+        "REGION_STRATEGY",
+        std::string(toString(RegionStrategy::BACKUP_ONLY)),
         [](const std::unordered_map<std::string, std::string>& config) -> std::optional<std::string>
         {
-            auto value = DescriptorConfig::tryGet(BACKUP_PATH, config);
-            if (!value)
-            {
-                return std::nullopt;
-            }
+            auto value = DescriptorConfig::tryGet(REGION_STRATEGY, config);
+            fromString(*value); //check
             return value;
         }};
 
+    static inline const DescriptorConfig::ConfigParameter<std::string> BACKUP_PATH{
+        "BACKUP_PATH",
+        std::string{},
+        [](const std::unordered_map<std::string, std::string>& config) -> std::optional<std::string>
+        { return DescriptorConfig::tryGet(BACKUP_PATH, config); }};
+
     static inline std::unordered_map<std::string, DescriptorConfig::ConfigParameterContainer> parameterMap
-        = DescriptorConfig::createConfigParameterContainerMap(SourceDescriptor::parameterMap, CHANNEL, BIND, RECEIVER_QUEUE_SIZE, BACKUP);
+        = DescriptorConfig::createConfigParameterContainerMap(
+            SourceDescriptor::parameterMap, CHANNEL, BIND, RECEIVER_QUEUE_SIZE, IS_REGION_BRIDGE, REGION_STRATEGY, BACKUP_PATH);
 };
 
 /// NOLINTEND(cert-err58-cpp)
