@@ -19,6 +19,8 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
+#include <future>
 #include <iterator>
 #include <memory>
 #include <mutex>
@@ -28,6 +30,7 @@
 #include <vector>
 #include <Identifiers/Identifiers.hpp>
 #include <Runtime/QueryTerminationType.hpp>
+#include <Runtime/TupleBuffer.hpp>
 #include <Util/Logger/LogLevel.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
@@ -35,7 +38,9 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <BaseUnitTest.hpp>
+#include <ErrorHandling.hpp>
 #include <ExecutableQueryPlan.hpp>
+#include <PipelineExecutionContext.hpp>
 #include <QueryEngineStatisticListener.hpp>
 #include <QueryEngineTestingInfrastructure.hpp>
 #include <QueryStatus.hpp>
@@ -1527,4 +1532,265 @@ TEST_F(QueryEngineTest, StopRightAfterStartIsNotLost)
     }
     test.stop();
 }
+
+/// A callback runs after its delay, and what it emits reaches the successors of its pipeline.
+TEST_F(QueryEngineTest, PipelineCallbackEmitsToSuccessorsAfterDelay)
+{
+    constexpr auto callbackDelay = std::chrono::milliseconds(20);
+    std::atomic_size_t executedCallbacks = 0;
+    std::atomic<std::chrono::nanoseconds> callbackLatency{};
+    TestingHarness test;
+    auto builder = test.buildNewQuery();
+    auto source = builder.addSource();
+    auto pipeline = builder.addPipeline({source});
+    auto sink = builder.addSink({pipeline});
+    auto query = test.addNewQuery(std::move(builder));
+    auto sourceCtrl = test.sourceControls[source];
+    auto sinkCtrl = test.sinkControls[sink];
+    test.pipelineControls[pipeline]->onExecute = [&](const TupleBuffer& buffer, PipelineExecutionContext& pec)
+    {
+        /// The pipeline stop would drop the pending callback of the end-of-stream watermark buffer.
+        if (buffer.getNumberOfTuples() == 0)
+        {
+            pec.emitBuffer(buffer);
+            return;
+        }
+        pec.scheduleCallback(
+            callbackDelay,
+            [&, buffer, scheduledAt = std::chrono::steady_clock::now()](PipelineExecutionContext& callbackContext)
+            {
+                callbackLatency = std::chrono::steady_clock::now() - scheduledAt;
+                ++executedCallbacks;
+                callbackContext.emitBuffer(buffer);
+            });
+    };
+
+    test.expectQueryStatusEvents(test.queryId(0), {QueryStatus::Started, QueryStatus::Running, QueryStatus::Stopped});
+    test.expectSourceTermination(test.queryId(0), source, QueryTerminationType::Graceful);
+    test.stats.expect(
+        ExpectStats::QueryStart(1),
+        ExpectStats::QueryStop(1),
+        ExpectStats::PipelineStart(2),
+        ExpectStats::PipelineStop(2),
+        ExpectStats::TaskExecutionStart(5), /// data buffer: P1 + callback + Sink, EoS watermark buffer: P1 + Sink
+        ExpectStats::TaskExecutionComplete(5),
+        ExpectStats::TaskEmit(2));
+
+    test.start();
+    {
+        auto queryId = query->queryId;
+        test.startQuery(std::move(query));
+        ASSERT_TRUE(sourceCtrl->waitUntilOpened());
+        sourceCtrl->injectData(identifiableData(1), NUMBER_OF_TUPLES_PER_BUFFER);
+        ASSERT_TRUE(sinkCtrl->waitForNumberOfReceivedBuffersOrMore(1));
+        sourceCtrl->injectEoS();
+        EXPECT_TRUE(test.waitForQepTermination(queryId, DEFAULT_LONG_AWAIT_TIMEOUT));
+    }
+    test.stop();
+
+    EXPECT_EQ(executedCallbacks, 1);
+    EXPECT_GE(callbackLatency.load(), callbackDelay);
+    auto buffers = sinkCtrl->takeBuffers();
+    ASSERT_EQ(buffers.size(), 2); /// data buffer + EoS watermark buffer
+    EXPECT_TRUE(verifyIdentifier(buffers[0], 1));
+}
+
+/// A pipeline stops although its callbacks keep scheduling themselves again, and none of them runs during or after the stop.
+TEST_F(QueryEngineTest, PipelineCallbackNeverRunsAfterPipelineStop)
+{
+    std::atomic_bool chainStarted = false;
+    std::atomic_size_t executedCallbacks = 0;
+    std::atomic_size_t callbacksAfterStop = 0;
+    std::promise<void> callbackEntered;
+    std::function<void(PipelineExecutionContext&)> rearm;
+    TestingHarness test;
+    auto builder = test.buildNewQuery();
+    auto source = builder.addSource();
+    auto pipeline = builder.addPipeline({source});
+    builder.addSink({pipeline});
+    auto query = test.addNewQuery(std::move(builder));
+    auto pipelineCtrl = test.pipelineControls[pipeline];
+    auto sourceCtrl = test.sourceControls[source];
+    rearm = [&](PipelineExecutionContext& callbackContext)
+    {
+        if (executedCallbacks++ == 0)
+        {
+            callbackEntered.set_value();
+        }
+        if (pipelineCtrl->stopEntered)
+        {
+            ++callbacksAfterStop;
+        }
+        callbackContext.scheduleCallback(std::chrono::microseconds(0), rearm);
+    };
+    /// A single chain, as more would starve the source's end of stream (@see PipelineExecutionContext::scheduleCallback).
+    pipelineCtrl->onExecute = [&](const TupleBuffer&, PipelineExecutionContext& pec)
+    {
+        if (!chainStarted.exchange(true))
+        {
+            pec.scheduleCallback(std::chrono::microseconds(0), rearm);
+        }
+    };
+
+    test.expectQueryStatusEvents(test.queryId(0), {QueryStatus::Started, QueryStatus::Running, QueryStatus::Stopped});
+    test.expectSourceTermination(test.queryId(0), source, QueryTerminationType::Graceful);
+    test.stats.expect(ExpectStats::QueryStart(1), ExpectStats::QueryStop(1), ExpectStats::PipelineStart(2), ExpectStats::PipelineStop(2));
+
+    test.start();
+    {
+        auto queryId = query->queryId;
+        test.startQuery(std::move(query));
+        ASSERT_TRUE(sourceCtrl->waitUntilOpened());
+        sourceCtrl->injectData(identifiableData(1), NUMBER_OF_TUPLES_PER_BUFFER);
+        ASSERT_TRUE(waitForFuture(callbackEntered.get_future(), DEFAULT_LONG_AWAIT_TIMEOUT));
+        sourceCtrl->injectEoS();
+        EXPECT_TRUE(test.waitForQepTermination(queryId, DEFAULT_LONG_AWAIT_TIMEOUT));
+    }
+    test.stop();
+
+    EXPECT_TRUE(pipelineCtrl->wasStopped());
+    EXPECT_EQ(callbacksAfterStop, 0);
+}
+
+/// Engine shutdown neither waits for nor runs a callback that is due in an hour.
+TEST_F(QueryEngineTest, EngineShutdownDoesNotRunPendingPipelineCallback)
+{
+    std::atomic_size_t executedCallbacks = 0;
+    std::promise<void> callbackScheduled;
+    TestingHarness test;
+    auto builder = test.buildNewQuery();
+    auto source = builder.addSource();
+    auto pipeline = builder.addPipeline({source});
+    builder.addSink({pipeline});
+    auto query = test.addNewQuery(std::move(builder));
+    auto queryId = query->queryId;
+    auto sourceCtrl = test.sourceControls[source];
+    test.pipelineControls[pipeline]->onExecute = [&](const TupleBuffer&, PipelineExecutionContext& pec)
+    {
+        pec.scheduleCallback(std::chrono::hours(1), [&](PipelineExecutionContext&) { ++executedCallbacks; });
+        callbackScheduled.set_value();
+    };
+
+    /// Engine shutdown does not stop queries gracefully.
+    test.expectQueryStatusEvents(queryId, {QueryStatus::Started, QueryStatus::Running});
+    test.stats.expect(
+        ExpectStats::QueryStart(1),
+        ExpectStats::QueryFail(0),
+        ExpectStats::PipelineStart(2),
+        ExpectStats::TaskExecutionStart(1),
+        ExpectStats::TaskExecutionComplete(1),
+        ExpectStats::TaskEmit(0));
+
+    test.start();
+    {
+        test.startQuery(std::move(query));
+        ASSERT_TRUE(sourceCtrl->waitUntilOpened());
+        ASSERT_TRUE(test.waitForQepRunning(queryId, DEFAULT_LONG_AWAIT_TIMEOUT));
+        sourceCtrl->injectData(identifiableData(1), NUMBER_OF_TUPLES_PER_BUFFER);
+        ASSERT_TRUE(waitForFuture(callbackScheduled.get_future(), DEFAULT_LONG_AWAIT_TIMEOUT));
+    }
+    test.stop();
+
+    EXPECT_EQ(executedCallbacks, 0);
+    ASSERT_TRUE(sourceCtrl->waitUntilDestroyed());
+}
+
+/// A callback that throws fails its query like a task that throws.
+TEST_F(QueryEngineTest, PipelineCallbackFailureFailsQuery)
+{
+    std::atomic_size_t executedCallbacks = 0;
+    TestingHarness test;
+    auto builder = test.buildNewQuery();
+    auto source = builder.addSource();
+    auto pipeline = builder.addPipeline({source});
+    auto sink = builder.addSink({pipeline});
+    auto query = test.addNewQuery(std::move(builder));
+    auto queryId = query->queryId;
+    auto sourceCtrl = test.sourceControls[source];
+    test.pipelineControls[pipeline]->onExecute = [&](const TupleBuffer&, PipelineExecutionContext& pec)
+    {
+        pec.scheduleCallback(
+            std::chrono::microseconds(0),
+            [&](PipelineExecutionContext&)
+            {
+                ++executedCallbacks;
+                throw TestException("There should be a throw here");
+            });
+    };
+
+    test.expectQueryStatusEvents(queryId, {QueryStatus::Started, QueryStatus::Running, QueryStatus::Failed});
+    test.stats.expect(
+        ExpectStats::QueryStart(1),
+        ExpectStats::QueryFail(1),
+        ExpectStats::TaskExecutionStart(2),
+        ExpectStats::TaskExecutionComplete(1),
+        ExpectStats::TaskEmit(0));
+
+    test.start();
+    {
+        test.startQuery(std::move(query));
+        ASSERT_TRUE(test.waitForQepRunning(queryId, DEFAULT_LONG_AWAIT_TIMEOUT));
+        sourceCtrl->injectData(identifiableData(1), NUMBER_OF_TUPLES_PER_BUFFER);
+        ASSERT_TRUE(test.waitForQepTermination(queryId, DEFAULT_LONG_AWAIT_TIMEOUT));
+        ASSERT_TRUE(sourceCtrl->waitUntilDestroyed());
+    }
+    test.stop();
+
+    EXPECT_EQ(executedCallbacks, 1);
+    EXPECT_TRUE(test.sinkControls[sink]->takeBuffers().empty());
+}
+
+/// A callback that throws after the pending stop of its pipeline dropped its reference still fails the query.
+TEST_F(QueryEngineTest, PipelineCallbackHoldingTheLastReferenceFailsQuery)
+{
+    std::promise<void> callbackEntered;
+    std::promise<void> releaseCallback;
+    /// One worker runs the blocked callback.
+    /// The other runs the pending stops in queue order,
+    /// so the plain pipeline stops only after the callback pipeline's pending stop dropped its reference.
+    TestingHarness test(2, NUMBER_OF_BUFFERS_PER_SOURCE);
+    auto builder = test.buildNewQuery();
+    auto source = builder.addSource();
+    auto callbackPipeline = builder.addPipeline({source});
+    auto plainPipeline = builder.addPipeline({source});
+    builder.addSink({callbackPipeline});
+    builder.addSink({plainPipeline});
+    auto query = test.addNewQuery(std::move(builder));
+    auto queryId = query->queryId;
+    auto plainCtrl = test.pipelineControls[plainPipeline];
+    auto sourceCtrl = test.sourceControls[source];
+    test.pipelineControls[callbackPipeline]->onExecute = [&](const TupleBuffer& buffer, PipelineExecutionContext& pec)
+    {
+        if (buffer.getNumberOfTuples() == 0)
+        {
+            pec.emitBuffer(buffer);
+            return;
+        }
+        pec.scheduleCallback(
+            std::chrono::microseconds(0),
+            [&](PipelineExecutionContext&)
+            {
+                callbackEntered.set_value();
+                releaseCallback.get_future().wait();
+                throw TestException("There should be a throw here");
+            });
+    };
+
+    test.expectQueryStatusEvents(queryId, {QueryStatus::Started, QueryStatus::Running, QueryStatus::Failed});
+    test.stats.expect(ExpectStats::QueryStart(1), ExpectStats::QueryFail(1));
+
+    test.start();
+    {
+        test.startQuery(std::move(query));
+        ASSERT_TRUE(test.waitForQepRunning(queryId, DEFAULT_LONG_AWAIT_TIMEOUT));
+        sourceCtrl->injectData(identifiableData(1), NUMBER_OF_TUPLES_PER_BUFFER);
+        ASSERT_TRUE(waitForFuture(callbackEntered.get_future(), DEFAULT_LONG_AWAIT_TIMEOUT));
+        sourceCtrl->injectEoS();
+        ASSERT_TRUE(plainCtrl->waitForStop());
+        releaseCallback.set_value();
+        ASSERT_TRUE(test.waitForQepTermination(queryId, DEFAULT_LONG_AWAIT_TIMEOUT));
+    }
+    test.stop();
+}
+
 }
