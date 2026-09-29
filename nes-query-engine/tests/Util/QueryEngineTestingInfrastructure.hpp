@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <functional>
 #include <future>
 #include <initializer_list>
 #include <memory>
@@ -218,6 +219,11 @@ public:
     std::atomic<size_t> throwOnNthInvocation = -1;
     std::atomic<size_t> repeatCount = 0;
     std::atomic<size_t> repeatCountDuringStop = 0;
+    /// Replaces emitting the input buffer, after the throw and repeat handling of `execute`.
+    /// Workers read it without synchronization, so set it before the query starts.
+    std::function<void(const TupleBuffer&, PipelineExecutionContext&)> onExecute;
+    /// Set when the stop begins, while `wasStopped` holds only once it finished.
+    std::atomic_bool stopEntered = false;
 
     std::promise<void> start;
     std::promise<void> startEntered;
@@ -292,6 +298,7 @@ struct TestPipeline final : ExecutablePipelineStage
 
     void stop(PipelineExecutionContext& pec) override
     {
+        controller->stopEntered = true;
         std::this_thread::sleep_for(controller->stopDuration.load());
         if (controller->failOnStop)
         {
@@ -335,6 +342,12 @@ struct TestPipeline final : ExecutablePipelineStage
                 pipelineExecutionContext.repeatTask(copiedBuffer, std::chrono::milliseconds(10));
                 return;
             }
+        }
+
+        if (controller->onExecute)
+        {
+            controller->onExecute(inputTupleBuffer, pipelineExecutionContext);
+            return;
         }
 
         pipelineExecutionContext.emitBuffer(inputTupleBuffer, PipelineExecutionContext::ContinuationPolicy::POSSIBLE);
