@@ -69,7 +69,7 @@ protected:
     {
         auto& sequenceNumber = nextSequenceNumber.try_emplace(origin, SequenceNumber::INITIAL).first->second;
         const auto update = watermarks.updateWatermark(
-            Timestamp(watermark), SequenceData(SequenceNumber(sequenceNumber++), ChunkNumber(ChunkNumber::INITIAL), true), origin);
+            Timestamp(watermark), SequenceData(SequenceNumber(sequenceNumber++), 0, ChunkNumber(ChunkNumber::INITIAL), true), origin);
         const bool slowestAdvanced = update.global > highestGlobal;
         highestGlobal = std::max(highestGlobal, update.global);
         const bool notified = throttle.mayChangeVotes(origin, update.origin, update.global, update.originAdvanced, slowestAdvanced);
@@ -241,7 +241,7 @@ TEST_F(WatermarkGapThrottleTest, ConcurrentNotificationsEndWithTheSourceUnblocke
         roundThrottle.start(roundManager.newInternalVoter(OUTPUT_ORIGIN));
 
         std::ignore = roundWatermarks.updateWatermark(
-            Timestamp(steps), SequenceData(SequenceNumber(SequenceNumber::INITIAL), ChunkNumber(ChunkNumber::INITIAL), true), ORIGIN_1);
+            Timestamp(steps), SequenceData(SequenceNumber(SequenceNumber::INITIAL), 0, ChunkNumber(ChunkNumber::INITIAL), true), ORIGIN_1);
         notify(roundThrottle, roundWatermarks);
         ASSERT_TRUE(roundSource1.isBlocked());
         {
@@ -258,7 +258,7 @@ TEST_F(WatermarkGapThrottleTest, ConcurrentNotificationsEndWithTheSourceUnblocke
                         for (uint64_t step = thread + 1; step <= steps; step += threads)
                         {
                             std::ignore = roundWatermarks.updateWatermark(
-                                Timestamp(step), SequenceData(SequenceNumber(step), ChunkNumber(ChunkNumber::INITIAL), true), ORIGIN_2);
+                                Timestamp(step), SequenceData(SequenceNumber(step), 0, ChunkNumber(ChunkNumber::INITIAL), true), ORIGIN_2);
                             notify(roundThrottle, roundWatermarks);
                         }
                     });

@@ -13,28 +13,51 @@
 */
 
 #pragma once
+#include <cstdint>
 #include <ostream>
 #include <sstream>
 #include <Identifiers/Identifiers.hpp>
+#include <Identifiers/NESStrongTypeFormat.hpp> ///NOLINT: required for fmt
 #include <Util/Logger/Formatter.hpp>
+#include <ErrorHandling.hpp>
 
 namespace NES
 {
 
+/// Position of a buffer, covering [`sequenceNumber` - `sequenceRangeOffset`, `sequenceNumber`] with respect to the `chunkNumber`
+/// , in the sequence of its origin.
+/// Sequence number ranges should never overlap.
 struct SequenceData
 {
-    SequenceData(SequenceNumber sequenceNumber, ChunkNumber chunkNumber, bool lastChunk);
+    SequenceData(SequenceNumber sequenceNumber, uint32_t sequenceRangeOffset, ChunkNumber chunkNumber, bool lastChunk);
     explicit SequenceData();
 
     friend std::ostream& operator<<(std::ostream& os, const SequenceData& obj);
 
-    /// Checks sequenceNumber, then chunkNumber, then lastChunk
+    /// Checks sequenceNumber, then chunkNumber, then lastChunk, then sequenceRangeOffset
     friend auto operator<=>(const SequenceData& lhs, const SequenceData& rhs) = default;
 
     SequenceNumber::Underlying sequenceNumber;
     ChunkNumber::Underlying chunkNumber;
     bool lastChunk;
+    uint32_t sequenceRangeOffset;
 };
+
+inline void checkSequenceRange(const SequenceNumber IF_PRECONDITION(last), const uint32_t IF_PRECONDITION(offset))
+{
+    PRECONDITION(
+        offset == 0 || last.getRawValue() >= SequenceNumber::INITIAL + offset,
+        "Sequence range [{} - {}, {}] starts below the first sequence number",
+        last,
+        offset,
+        last);
+}
+
+[[nodiscard]] inline SequenceNumber::Underlying firstSequenceOfRange(const SequenceNumber last, const uint32_t offset)
+{
+    checkSequenceRange(last, offset);
+    return last.getRawValue() - offset;
+}
 
 }
 
