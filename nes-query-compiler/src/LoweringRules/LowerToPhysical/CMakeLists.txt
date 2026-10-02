@@ -39,3 +39,10 @@ add_registry_entry(LoweringRule EventTimeWatermarkAssigner)
 add_registry_entry(LoweringRule InferModel)
 add_registry_entry(LoweringRule UDFMap)
 add_registry_entry(LoweringRule UDF)
+
+add_source_files(nes-query-compiler LowerToPhysicalStreamTableJoin.cpp TableIndexLowering.cpp)
+add_registry_entry(LoweringRule StreamTableJoin)
+
+
+add_source_files(nes-query-compiler LowerToPhysicalAsOfJoin.cpp)
+add_registry_entry(LoweringRule AsOfJoin)

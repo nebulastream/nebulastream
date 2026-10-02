@@ -38,3 +38,10 @@ add_unreflection_entry(LogicalOperator InferModel)
 add_unreflection_entry(LogicalOperator InferModelName)
 add_unreflection_entry(LogicalOperator UDFMap)
 add_unreflection_entry(LogicalOperator UDF)
+
+add_source_files(nes-logical-operators StreamTableJoinLogicalOperator.cpp)
+add_unreflection_entry(LogicalOperator StreamTableJoin)
+
+
+add_source_files(nes-logical-operators AsOfJoinLogicalOperator.cpp)
+add_unreflection_entry(LogicalOperator AsOfJoin)

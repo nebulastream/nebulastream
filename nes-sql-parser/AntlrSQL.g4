@@ -160,7 +160,13 @@ relation
 
 joinRelation
     : (joinType) JOIN right=relationPrimary joinCriteria? windowClause
+    | INNER? JOIN TABLE right=relationPrimary joinCriteria streamTableTimeClause?
+    | ASOF JOIN TABLE? right=relationPrimary joinCriteria? streamTableTimeClause
     | NATURAL joinType JOIN right=relationPrimary windowClause
+    ;
+
+streamTableTimeClause
+    : TIME '(' timestampParameter ')'
     ;
 
 joinType
@@ -484,6 +490,7 @@ AND: 'AND' | 'and';
 ANY: 'ANY';
 AS: 'AS' | 'as';
 ASC: 'ASC' | 'asc';
+ASOF: 'ASOF' | 'asof';
 AT: 'AT';
 BETWEEN: 'BETWEEN' | 'between';
 BY: 'BY' | 'by';
@@ -541,6 +548,7 @@ SETS: 'SETS';
 SOME: 'SOME';
 START: 'START';
 TABLE: 'TABLE';
+TIME: 'TIME' | 'time';
 TO: 'TO';
 TRUE: 'TRUE';
 TYPE: 'TYPE';
