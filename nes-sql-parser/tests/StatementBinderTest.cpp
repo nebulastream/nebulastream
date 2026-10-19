@@ -1137,6 +1137,31 @@ TEST_F(StatementBinderTest, BindQueryWithCaseWhenPredicate)
     EXPECT_TRUE(predicate.contains("Conditional("));
 }
 
+/// Probe only, not meant to stay: validates the Smart Water Metering leakage query (secbench
+/// emulator/que/query9.yaml, rendered against a 16-node topology) against the CASE WHEN addition --
+/// nested CASE inside SUM inside a FROM subquery, plus WINDOW TUMBLING and an outer WHERE on aliases.
+TEST_F(StatementBinderTest, ProbeWaterMeteringLeakageQuery)
+{
+    const std::string queryString =
+        "SELECT\n"
+        "  total_injected,\n"
+        "  total_absorbed,\n"
+        "  total_injected - total_absorbed AS leakage_gap\n"
+        "FROM (\n"
+        "  SELECT\n"
+        "    SUM(CASE WHEN node_type = UINT8(1) THEN demand_value ELSE FLOAT32(0.0) END) AS total_injected,\n"
+        "    SUM(CASE WHEN node_type = UINT8(0) THEN demand_value ELSE FLOAT32(0.0) END) AS total_absorbed\n"
+        "  FROM WATER_METER_READINGS\n"
+        "  WHERE demand_value > FLOAT32(0.0)\n"
+        "  WINDOW TUMBLING(ts, SIZE 10 SEC)\n"
+        ")\n"
+        "WHERE total_injected == total_absorbed\n"
+        "INTO LEAKAGE_SINK\n";
+    const auto statement = binder->parseAndBindSingle(queryString);
+    ASSERT_TRUE(statement.has_value()) << (statement.has_value() ? "" : statement.error().what());
+    ASSERT_TRUE(std::holds_alternative<QueryStatement>(*statement));
+}
+
 ///NOLINTEND(bugprone-unchecked-optional-access)
 }
 }
