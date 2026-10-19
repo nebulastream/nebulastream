@@ -90,6 +90,9 @@ public:
     void exitConstantDefault(AntlrSQLParser::ConstantDefaultContext* context) override;
     void exitThresholdMinSizeParameter(AntlrSQLParser::ThresholdMinSizeParameterContext* context) override;
     void enterAnonymousSource(AntlrSQLParser::AnonymousSourceContext* context) override;
+
+    /// Provisional, local-testing-only CASE WHEN support (see AntlrSQL.g4 caseExpression).
+    void exitCaseExpressionDefault(AntlrSQLParser::CaseExpressionDefaultContext* context) override;
 };
 
 }

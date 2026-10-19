@@ -421,8 +421,21 @@ primaryExpression
     | '(' namedExpression (',' namedExpression)+ ')'                                           #rowConstructor
     | '(' valueExpression ')'                                                                  #parenthesizedExpression
     | '(' predicate ')'                                                                        #parenthesizedPredicateExpression
+    | caseExpression                                                                           #caseExpressionDefault
     | constant                                                                                 #constantDefault
     | identifier                                                                               #columnReference
+    ;
+
+/// Provisional, minimal CASE WHEN support for local testing only (not intended for upstream merge):
+/// mirrors the shape of the independent CASE WHEN attempt on distributed-poc-case-when (commit
+/// 73ccffbe96), rewired here to build this branch's own Functions/Conditional backend instead of
+/// introducing a second, colliding ConditionalLogicalFunction.
+caseExpression
+    : CASE whenClause+ ELSE elseExpression=expression END
+    ;
+
+whenClause
+    : WHEN condition=booleanExpression THEN result=expression
     ;
 
 qualifiedName
@@ -461,6 +474,7 @@ ASC: 'ASC' | 'asc';
 AT: 'AT';
 BETWEEN: 'BETWEEN' | 'between';
 BY: 'BY' | 'by';
+CASE: 'CASE' | 'case';
 CAST: 'CASTTOTYPE' | 'casttotype';
 COMMENT: 'COMMENT';
 CUBE: 'CUBE';
@@ -515,6 +529,7 @@ SETS: 'SETS';
 SOME: 'SOME';
 START: 'START';
 TABLE: 'TABLE';
+THEN: 'THEN' | 'then';
 TO: 'TO';
 TRUE: 'TRUE';
 TYPE: 'TYPE';

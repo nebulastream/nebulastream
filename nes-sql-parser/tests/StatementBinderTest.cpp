@@ -1119,6 +1119,24 @@ TEST_F(StatementBinderTest, BindQueryWithUnsupportedPredicateNamesEveryKeywordOf
     }
 }
 
+/// Provisional, local-testing-only: exercises the CASE WHEN grammar addition wired to the existing
+/// Functions/Conditional backend (see AntlrSQLQueryPlanCreator.cpp exitCaseExpressionDefault).
+TEST_F(StatementBinderTest, BindQueryWithCaseWhenPredicate)
+{
+    const std::string queryString
+        = "SELECT a FROM inputStream WHERE CASE WHEN a > UINT32(5) THEN UINT32(1) ELSE UINT32(0) END > UINT32(0) INTO outputStream";
+    const auto statement = binder->parseAndBindSingle(queryString);
+    ASSERT_TRUE(statement.has_value());
+    ASSERT_TRUE(std::holds_alternative<QueryStatement>(*statement));
+
+    const auto plan = std::get<QueryStatement>(*statement).plan;
+    const auto selectionOperators = getOperatorByType<SelectionLogicalOperator>(plan);
+    ASSERT_EQ(selectionOperators.size(), 1);
+
+    const auto predicate = selectionOperators.front()->getPredicate().explain(ExplainVerbosity::Short);
+    EXPECT_TRUE(predicate.contains("Conditional("));
+}
+
 ///NOLINTEND(bugprone-unchecked-optional-access)
 }
 }

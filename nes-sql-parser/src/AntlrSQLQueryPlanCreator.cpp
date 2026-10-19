@@ -615,6 +615,31 @@ void AntlrSQLQueryPlanCreator::exitArithmeticBinary(AntlrSQLParser::ArithmeticBi
     helpers.top().functionBuilder.push_back(function);
 }
 
+/// Provisional, local-testing-only CASE WHEN support (not intended for upstream merge). By exit time,
+/// the whenClause+ and elseExpression subtrees have already pushed their results onto functionBuilder,
+/// left to right: [cond1, then1, ..., condN, thenN, elseExpr]. Builds through the existing, already
+/// registered "Conditional" function (nes-plugins/Functions/Conditional) rather than introducing a
+/// second implementation.
+void AntlrSQLQueryPlanCreator::exitCaseExpressionDefault(AntlrSQLParser::CaseExpressionDefaultContext* context)
+{
+    if (helpers.empty())
+    {
+        throw InvalidQuerySyntax("Parser is confused at {}", context->getText());
+    }
+    auto* caseExpr = context->caseExpression();
+    const auto childCount = (2 * caseExpr->whenClause().size()) + 1;
+    auto& functions = helpers.top().functionBuilder;
+    if (functions.size() < childCount)
+    {
+        throw InvalidQuerySyntax("CASE expression is missing operands at {}", context->getText());
+    }
+    const auto childrenBegin = functions.end() - static_cast<std::ptrdiff_t>(childCount);
+    std::vector<LogicalFunction> children(childrenBegin, functions.end());
+    functions.erase(childrenBegin, functions.end());
+    functions.push_back(LogicalFunctionProvider::provide("Conditional", std::move(children)));
+    AntlrSQLBaseListener::exitCaseExpressionDefault(context);
+}
+
 void AntlrSQLQueryPlanCreator::exitArithmeticUnary(AntlrSQLParser::ArithmeticUnaryContext* context)
 {
     if (helpers.empty())
