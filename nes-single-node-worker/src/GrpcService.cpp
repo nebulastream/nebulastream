@@ -19,6 +19,7 @@
 #include <exception>
 #include <string>
 #include <utility>
+#include <vector>
 #include <Identifiers/Identifiers.hpp>
 #include <Plans/LogicalPlan.hpp>
 
@@ -29,6 +30,7 @@
 #include <grpcpp/server_context.h>
 #include <grpcpp/support/status.h>
 #include <ErrorHandling.hpp>
+#include <FaultSimulator.hpp>
 #include <SingleNodeWorkerRPCService.pb.h>
 #include <Version.hpp>
 #include <WorkerStatus.hpp>
@@ -125,6 +127,7 @@ grpc::Status tryWithDefaultHandling(const std::function<grpc::Status()>& f, grpc
 
 grpc::Status GRPCServer::StartQuery(grpc::ServerContext* context, const StartQueryRequest* request, StartQueryReply* response)
 {
+    initActiveFaultContext(host);
     auto queryPlan = QueryPlanSerializationUtil::deserializeQueryPlan(request->queryplan());
     return tryWithDefaultHandling(
         [&]
@@ -142,6 +145,7 @@ grpc::Status GRPCServer::StartQuery(grpc::ServerContext* context, const StartQue
 
 grpc::Status GRPCServer::StopQuery(grpc::ServerContext* context, const StopQueryRequest* request, google::protobuf::Empty*)
 {
+    initActiveFaultContext(host);
     const auto queryId = QueryPlanSerializationUtil::deserializeQueryId(request->queryid());
     return tryWithDefaultHandling(
         [&]
@@ -154,6 +158,7 @@ grpc::Status GRPCServer::StopQuery(grpc::ServerContext* context, const StopQuery
 
 grpc::Status GRPCServer::RequestQueryStatus(grpc::ServerContext* context, const QueryStatusRequest* request, QueryStatusReply* reply)
 {
+    initActiveFaultContext(host);
     return tryWithDefaultHandling(
         [&]
         {
@@ -200,6 +205,7 @@ grpc::Status GRPCServer::RequestQueryStatus(grpc::ServerContext* context, const 
 
 grpc::Status GRPCServer::RequestStatus(grpc::ServerContext* context, const WorkerStatusRequest* request, WorkerStatusResponse* response)
 {
+    initActiveFaultContext(host);
     return tryWithDefaultHandling(
         [&]
         {
@@ -218,10 +224,28 @@ grpc::Status GRPCServer::RequestStatus(grpc::ServerContext* context, const Worke
 
 grpc::Status GRPCServer::RequestVersion(grpc::ServerContext* context, const google::protobuf::Empty*, VersionResponse* response)
 {
+    initActiveFaultContext(host);
     return tryWithDefaultHandling(
         [&]
         {
             response->set_version(versionInfo(SingleNodeWorkerBinaryName).getRawValue());
+            return grpc::Status::OK;
+        },
+        context);
+}
+
+grpc::Status GRPCServer::ResetChannels(grpc::ServerContext* context, const ResetChannelsRequest* request, google::protobuf::Empty*)
+{
+    initActiveFaultContext(host);
+    return tryWithDefaultHandling(
+        [&]
+        {
+            std::vector<std::string> channels;
+            for (auto& channel : request->channels())
+            {
+                channels.emplace_back(channel);
+            }
+            getValueOrThrow(delegate.resetChannels(std::move(channels)));
             return grpc::Status::OK;
         },
         context);

@@ -67,14 +67,13 @@ NetworkSink::NetworkSink(BackpressureController backpressureController, const Si
 void NetworkSink::start(PipelineExecutionContext&)
 {
     this->server = sender_instance(thisConnection);
-    setupTime = std::chrono::system_clock::now();
     const NetworkServiceOptions options{
         .sender_queue_size = static_cast<uint32_t>(senderQueueSize),
         .max_pending_acks = static_cast<uint32_t>(maxPendingAcks),
         .receiver_queue_size = 0,
     };
-    //this->channel = register_sender_channel(*server.value(), connectionAddr, rust::String(channelId), options);
-    NES_DEBUG("Sender channel registered: {}", channelId);
+    auto ftOptions = NetworkSinkFTOptions{.is_region_bridge = isRegionBridge};
+    this->channel = register_sender_channel(*server.value(), connectionAddr, rust::String(channelId), ftOptions, options);    NES_DEBUG("Sender channel registered: {}", channelId);
 }
 
 void NetworkSink::stop(PipelineExecutionContext& pec)
@@ -83,19 +82,8 @@ void NetworkSink::stop(PipelineExecutionContext& pec)
     /// pipeline failed to start. Nothing was registered, so there is nothing to flush or close.
     if (!channel)
     {
-        // TODO workaround to correctly stop queries with no data on a source
-        std::this_thread::sleep_for(std::chrono::milliseconds(1000));
-        channelMutex.lock();
-        const NetworkServiceOptions options{
-            .sender_queue_size = static_cast<uint32_t>(senderQueueSize),
-            .max_pending_acks = static_cast<uint32_t>(maxPendingAcks),
-            .receiver_queue_size = 0,
-        };
-        auto ftOptions = NetworkSinkFTOptions{.is_region_bridge = isRegionBridge};
-        this->channel = register_sender_channel(*server.value(), connectionAddr, rust::String(channelId), ftOptions, options);
-        channelMutex.unlock();
-        //NES_DEBUG("Sender channel {} was never registered, nothing to close", channelId);
-        //return;
+        NES_DEBUG("Sender channel {} was never registered, nothing to close", channelId);
+        return;
     }
     if (!closed)
     {
@@ -125,31 +113,6 @@ void NetworkSink::stop(PipelineExecutionContext& pec)
 
 void NetworkSink::execute(const TupleBuffer& inputBuffer, PipelineExecutionContext& pec)
 {
-    // Delayed channel initialization as tombstone at downstream node may not be cleared yet
-    // TODO solve by clearing downstream tombstones in same region during rollback *before* queries are restarted
-    auto now = std::chrono::system_clock::now();
-    if (now - setupTime > std::chrono::seconds(3))
-    {
-        channelMutex.lock();
-        if (!setup)
-        {
-            const NetworkServiceOptions options{
-                .sender_queue_size = static_cast<uint32_t>(senderQueueSize),
-                .max_pending_acks = static_cast<uint32_t>(maxPendingAcks),
-                .receiver_queue_size = 0,
-            };
-            auto ftOptions = NetworkSinkFTOptions{.is_region_bridge = isRegionBridge};
-            this->channel = register_sender_channel(*server.value(), connectionAddr, rust::String(channelId), ftOptions, options);
-            setup = true;
-        }
-
-        channelMutex.unlock();
-    }
-    else
-    {
-        pec.repeatTask(inputBuffer, BACKPRESSURE_RETRY_INTERVAL);
-        return;
-    }
     PRECONDITION(channel, "Sender channel is not initialized");
     PRECONDITION(inputBuffer, "Invalid input buffer in NetworkSink.");
 

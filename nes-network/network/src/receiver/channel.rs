@@ -96,11 +96,7 @@ async fn channel_handler<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         return Ok(ChannelHandlerStatus::ClosedByOtherSide);
                     },
                 };
-                let Some(result) = cancellation_token.run_until_cancelled(
-                    gateway.input_tx.send((buffer, ack_tx.clone()))
-                ).await else {
-                    return Ok(ChannelHandlerStatus::Cancelled);
-                };
+                let result = gateway.input_tx.send((buffer, ack_tx.clone()));
                 match result {
                     Ok(_) => {},
                     Err(err) => {

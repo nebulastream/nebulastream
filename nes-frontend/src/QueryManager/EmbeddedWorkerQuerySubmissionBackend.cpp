@@ -77,6 +77,11 @@ struct RegisterFailpointsCommand
     std::string config;
 };
 
+struct ResetChannelsCommand
+{
+    std::vector<std::string> channels;
+};
+
 struct StartQueryReply
 {
     std::expected<QueryId, Exception> reply;
@@ -107,8 +112,20 @@ struct RegisterFailpointsReply
     std::expected<void, Exception> reply;
 };
 
-using Request
-    = std::variant<Stop, StartQuery, StopQuery, QueryStatusQuery, WorkerStatusQuery, ResetWorkerCommand, RegisterFailpointsCommand>;
+struct ResetChannelsReply
+{
+    std::expected<void, Exception> reply;
+};
+
+using Request = std::variant<
+    Stop,
+    StartQuery,
+    StopQuery,
+    QueryStatusQuery,
+    WorkerStatusQuery,
+    ResetWorkerCommand,
+    RegisterFailpointsCommand,
+    ResetChannelsCommand>;
 /// `std::monostate` first so the variant is default-constructible — needed because
 /// folly's `dequeue(T&)` writes into an existing slot. It is never actually pushed.
 using Reply = std::variant<
@@ -118,7 +135,8 @@ using Reply = std::variant<
     QueryStatusReply,
     WorkerStatusReply,
     ResetWorkerReply,
-    RegisterFailpointsReply>;
+    RegisterFailpointsReply,
+    ResetChannelsReply>;
 
 template <typename F>
 auto withKillSwitch(F&& f)
@@ -185,6 +203,11 @@ public:
     std::expected<void, Exception> registerFailpoints(std::string& failpointsConfig)
     {
         return submit<RegisterFailpointsReply>(RegisterFailpointsCommand{failpointsConfig});
+    }
+
+    std::expected<void, Exception> resetChannels(std::vector<std::string> channels)
+    {
+        return submit<ResetChannelsReply>(ResetChannelsCommand{std::move(channels)});
     }
 
 
@@ -256,6 +279,11 @@ private:
                                 getActiveFaultContext()->configure(request.config);
                                 return RegisterFailpointsReply{};
                             });
+                    },
+                    [&](ResetChannelsCommand& request) -> Reply
+                    {
+                        return withKillSwitch([&]
+                                              { return ResetChannelsReply{.reply = worker.resetChannels(std::move(request.channels))}; });
                     }},
                 request);
             replies.enqueue(std::move(reply));
@@ -317,9 +345,9 @@ std::expected<void, Exception> EmbeddedWorkerQuerySubmissionBackend::terminate(Q
     return channel->stop(queryId, false);
 }
 
-std::expected<void, Exception> EmbeddedWorkerQuerySubmissionBackend::resetWorker()
+std::expected<void, Exception> EmbeddedWorkerQuerySubmissionBackend::resetChannels(std::vector<std::string> channels)
 {
-    return channel->resetWorker(false);
+    return channel->resetChannels(std::move(channels));
 }
 
 std::expected<void, Exception> EmbeddedWorkerQuerySubmissionBackend::registerFailpoints(std::string& config)

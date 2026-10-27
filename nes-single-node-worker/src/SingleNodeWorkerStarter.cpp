@@ -38,6 +38,7 @@
 #include <grpcpp/security/server_credentials.h>
 #include <grpcpp/server_builder.h>
 #include <ErrorHandling.hpp>
+#include <FaultSimulator.hpp>
 #include <GrpcService.hpp>
 #include <SingleNodeWorker.hpp>
 #include <SingleNodeWorkerConfiguration.hpp>
@@ -219,8 +220,10 @@ int main(const int argc, const char* argv[])
             return 0;
         }
         {
-            NES::Thread::initializeThread(NES::Host(configuration->dataAddress.getValue()), "main");
-            NES::GRPCServer workerService{NES::SingleNodeWorker(*configuration, NES::Host(configuration->dataAddress.getValue()))};
+            auto host = NES::Host(configuration->dataAddress.getValue());
+            NES::Thread::initializeThread(host, "main");
+            NES::initActiveFaultContext(host);
+            NES::GRPCServer workerService{NES::SingleNodeWorker(*configuration), host};
 
             grpc::ServerBuilder builder;
             builder.SetMaxMessageSize(-1);

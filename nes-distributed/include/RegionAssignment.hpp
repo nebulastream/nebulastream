@@ -54,6 +54,10 @@ public:
         return getRegion(upstream) != getRegion(downstream);
     }
 
+    std::unordered_map<Host, RegionId>& getNodeToRegion() { return nodeToRegion; }
+
+    std::unordered_map<RegionId, RegionStrategy>& getRegionToStrategy() { return regionToStrategy; }
+
 private:
     std::unordered_map<Host, RegionId> nodeToRegion;
     std::unordered_map<RegionId, RegionStrategy> regionToStrategy;

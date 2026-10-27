@@ -23,7 +23,6 @@ use tokio_util::sync::CancellationToken;
 pub(crate) type WriteRequest = (TupleBufferAndChannel, SequenceNumber); // TupleBuffer + ACK channel + SND low-watermark
 pub(crate) type Result<T> = std::result::Result<T, Error>;
 
-pub(super) const MAX_PENDING_BUFFERS: usize = 100;
 const FLUSH_INTERVAL_MILLIS: u64 = 100;
 
 pub enum LogControlMessage {
@@ -47,11 +46,12 @@ pub struct LogManager {
         bool,
     )>,
     cancellation_token: CancellationToken,
-    writer_rx: Receiver<WriteRequest>,
+    writer_rx: UnboundedReceiver<WriteRequest>,
     writer_control_rx: UnboundedReceiver<LogControlMessage>,
     writer_backchannel_tx: UnboundedSender<LogBackchannelMessage>,
     buffer_queue: DataQueue,
     flush_interval: tokio::time::Interval,
+    skip_backup_write: bool,
 }
 
 impl LogManager {
@@ -59,9 +59,10 @@ impl LogManager {
         base_path: PathBuf,
         buffer_queue: DataQueue,
         cancellation_token: CancellationToken,
-        writer_rx: Receiver<WriteRequest>,
+        writer_rx: UnboundedReceiver<WriteRequest>,
         writer_control_rx: UnboundedReceiver<LogControlMessage>,
         writer_backchannel_tx: UnboundedSender<LogBackchannelMessage>,
+        skip_backup_write: bool,
     ) -> Self {
         Self {
             base_path,
@@ -76,6 +77,7 @@ impl LogManager {
             flush_interval: tokio::time::interval(std::time::Duration::from_millis(
                 FLUSH_INTERVAL_MILLIS,
             )),
+            skip_backup_write,
         }
     }
 
@@ -252,15 +254,10 @@ impl LogManager {
                         return;
                     }
                     self.pending_acks.push((sequence, ack_tx, lwm, buffer.closing));
-
-                    if self.pending_acks.len() >= MAX_PENDING_BUFFERS {
-                        // Trigger 1: max num of pending ACKs reached
-                        self.sync_and_ack().await;
-                    }
                 }
 
                 _ = self.flush_interval.tick() => {
-                    // Trigger 2: flush_interval many milliseconds elapsed since last flush
+                    // flush_interval many milliseconds elapsed since last flush
                     self.sync_and_ack().await;
                 }
 
@@ -324,6 +321,17 @@ impl LogManager {
     }
 
     async fn get_current_logfile(&mut self) {
+        if self.skip_backup_write {
+            let devnull = match TokioOpenOptions::new().write(true).open("/dev/null").await {
+                Ok(file) => file,
+                Err(e) => {
+                    panic!("");
+                }
+            };
+            self.file = Some(devnull);
+            return;
+        }
+
         let dir = self.base_path.join(self.current_epoch.to_string());
         fs::create_dir_all(&dir).expect("failed to create parent dirs");
 
@@ -349,7 +357,9 @@ impl LogManager {
         }
 
         if let Err(e) = file.sync_data().await {
-            panic!("failed to sync file");
+            if !self.skip_backup_write {
+                panic!("failed to sync file");
+            }
         }
 
         for (sequence, ack_tx, lwm, closing) in self.pending_acks.drain(..) {

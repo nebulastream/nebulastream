@@ -208,9 +208,24 @@ std::expected<void, Exception> GRPCQuerySubmissionBackend::terminate(QueryId que
         "Status: {}\nMessage: {}\nDetail: {}", magic_enum::enum_name(status.error_code()), status.error_message(), status.error_details())};
 }
 
-std::expected<void, Exception> GRPCQuerySubmissionBackend::resetWorker()
+std::expected<void, Exception> GRPCQuerySubmissionBackend::resetChannels(std::vector<std::string> channels)
 {
-    throw std::runtime_error("resetWorker not yet implemented for this grpc");
+    grpc::ClientContext context;
+    ResetChannelsRequest request;
+    for (auto& channel : channels)
+    {
+        request.add_channels(std::move(channel));
+    }
+    google::protobuf::Empty response;
+
+    const auto status = stub->ResetChannels(&context, request, &response);
+    if (status.ok())
+    {
+        //NES_DEBUG("Stopping query {} on node {} was successful.", queryId, workerConfig.host);
+        return {};
+    }
+    return std::unexpected{NES::QueryStopFailed(
+        "Status: {}\nMessage: {}\nDetail: {}", magic_enum::enum_name(status.error_code()), status.error_message(), status.error_details())};
 }
 
 std::expected<void, Exception> GRPCQuerySubmissionBackend::registerFailpoints(std::string& _)

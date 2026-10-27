@@ -152,11 +152,9 @@ public:
 
     auto& getLocalQueries() { return localQueries; }
 
-    auto& getUpstreamQueries() { return upstreamQueries; }
-
     auto& getSinkQueries() { return sinkQueries; }
 
-    [[nodiscard]] const RegionAssignment& getRegionAssignment() const { return regionAssignment; }
+    auto& getRegionAssignment() { return regionAssignment; }
 
     friend std::ostream& operator<<(std::ostream& os, const DistributedQuery& query);
     DistributedQuery() = default;

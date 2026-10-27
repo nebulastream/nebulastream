@@ -16,13 +16,11 @@
 
 #include <string>
 #include <unordered_map>
-#include <RegionAssignment.hpp>
 #include <Plans/LogicalPlan.hpp>
+#include <RegionAssignment.hpp>
 
 namespace NES
 {
-
-static const auto DEFAULT_STRATEGY = RegionStrategy::ZERO_STATE_CHECKPOINTING;
 
 RegionAssignment FTPlacer::apply(const LogicalPlan&) const
 {
@@ -36,7 +34,8 @@ RegionAssignment FTPlacer::apply(const LogicalPlan&) const
         if (!worker.regionAffinityTag.has_value())
         {
             regionId = regionCounter++;
-        } else
+        }
+        else
         {
             auto [it, inserted] = regionByTag.try_emplace(*worker.regionAffinityTag, regionCounter);
             if (inserted)
@@ -47,7 +46,7 @@ RegionAssignment FTPlacer::apply(const LogicalPlan&) const
         }
 
         assignment.assignNode(worker.host, regionId);
-        assignment.setStrategy(regionId, DEFAULT_STRATEGY);
+        assignment.setStrategy(regionId, defaultStrategy);
     }
 
     return assignment;

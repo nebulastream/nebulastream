@@ -51,6 +51,7 @@ private:
     Host host;
     LogicalPlan localPlan;
     //LocalQueryManagementState managementState = RUNNING;
+    std::vector<std::string> sourceChannels;
 
     friend class DistributedQuery;
 
@@ -60,6 +61,8 @@ public:
     QueryId getCurrentQueryId() const { return monitoringState.rlock()->queryId; }
 
     LogicalPlan& getLocalPlan() { return localPlan; }
+
+    std::vector<std::string>& getNetworkSourceChannels() { return sourceChannels; }
 
     //LocalQueryManagementState getManagementState() const { return managementState; }
 
@@ -93,6 +96,7 @@ public:
         : monitoringState(other.monitoringState.copy())
         , host(std::move(other.host))
         , localPlan(std::move(other.localPlan))
+        , sourceChannels(std::move(other.sourceChannels))
     {
     }
 
@@ -103,6 +107,7 @@ public:
             monitoringState = other.monitoringState.copy();
             host = std::move(other.host);
             localPlan = std::move(other.localPlan);
+            sourceChannels = std::move(other.sourceChannels);
         }
 
         return *this;

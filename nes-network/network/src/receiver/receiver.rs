@@ -49,6 +49,7 @@ impl ReceiverChannel {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RegionStrategy {
+    DeduplicateOnly,
     BackupOnly,
     ZeroStateCheckpointing,
 }
@@ -58,6 +59,8 @@ pub struct ReceiverChannelFTOptions {
     pub is_region_bridge: bool,
     pub region_strategy: RegionStrategy,
     pub backup_path: PathBuf,
+    pub checkpoint_interval_ms: u64,
+    pub skip_backup_write: bool,
 }
 
 impl ReceiverChannelFTOptions {
@@ -71,6 +74,10 @@ impl ReceiverChannelFTOptions {
 
     pub fn checkpointing_enabled(&self) -> bool {
         self.is_region_bridge && self.region_strategy == RegionStrategy::ZeroStateCheckpointing
+    }
+
+    pub fn checkpoint_interval(&self) -> Duration {
+        Duration::from_millis(self.checkpoint_interval_ms)
     }
 }
 
@@ -156,6 +163,16 @@ impl<C: Communication + 'static> NetworkService<C> {
         Ok(ReceiverChannel {
             queue: data_queue_receiver,
         })
+    }
+
+    pub fn reset_channels(self: &Arc<NetworkService<C>>, channels: Vec<ChannelIdentifier>) -> Result<()> {
+        let (tx, rx) = oneshot::channel();
+        self.sender
+            .send_blocking(NetworkServiceControlCommand::ResetChannels(channels, tx))
+            .map_err(|_| "Networking Service was stopped");
+        rx.blocking_recv()
+            .map_err(|_| "Networking Service was stopped")?;
+        Ok(())
     }
 
     pub fn shutdown(self: Arc<NetworkService<C>>) -> Result<()> {

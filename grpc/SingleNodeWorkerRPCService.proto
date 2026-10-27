@@ -24,6 +24,7 @@ service WorkerRPCService {
   rpc RequestQueryStatus (QueryStatusRequest) returns (QueryStatusReply) {}
   rpc RequestStatus (WorkerStatusRequest) returns (WorkerStatusResponse) {}
   rpc RequestVersion (google.protobuf.Empty) returns (VersionResponse) {}
+  rpc ResetChannels (ResetChannelsRequest) returns (google.protobuf.Empty) {}
 }
 
 message VersionResponse {
@@ -41,6 +42,10 @@ message StartQueryReply {
 message StopQueryRequest {
     NES.SerializableQueryId queryId = 1;
     bool graceful = 2;
+}
+
+message ResetChannelsRequest {
+    repeated string channels = 1;
 }
 
 enum QueryState {

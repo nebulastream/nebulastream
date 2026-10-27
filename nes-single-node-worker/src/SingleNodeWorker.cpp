@@ -37,6 +37,8 @@
 #include <Util/UUID.hpp>
 #include <cpptrace/from_current.hpp>
 #include <fmt/format.h>
+#include <nes-network-bindings/lib.h>
+#include <rust/cxx.h>
 #include <CompositeStatisticListener.hpp>
 #include <ErrorHandling.hpp>
 #include <FaultSimulator.hpp>
@@ -230,6 +232,26 @@ std::expected<WorkerStatus, Exception> SingleNodeWorker::getWorkerStatus(std::ch
     }
     FAILPOINT("worker.before_worker_status_response");
     return status;
+}
+
+std::expected<void, Exception> SingleNodeWorker::resetChannels(std::vector<std::string> channels) noexcept
+{
+    CPPTRACE_TRY
+    {
+        rust::Vec<rust::String> rustChannels;
+        rustChannels.reserve(channels.size());
+        for (auto& channel : channels)
+        {
+            rustChannels.push_back(rust::String(channel));
+        }
+        reset_channels(rust::String(configuration.dataAddress.getValue()), std::move(rustChannels));
+        return {};
+    }
+    CPPTRACE_CATCH(...)
+    {
+        return std::unexpected(wrapExternalException());
+    }
+    std::unreachable();
 }
 
 }

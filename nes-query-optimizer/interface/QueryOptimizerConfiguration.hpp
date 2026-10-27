@@ -20,7 +20,9 @@
 #include <Configurations/BaseConfiguration.hpp>
 #include <Configurations/BaseOption.hpp>
 #include <Configurations/Enums/EnumOption.hpp>
+#include <Configurations/ScalarOption.hpp>
 #include <QueryOptimizerNetworkConfiguration.hpp>
+#include <RegionStrategy.hpp>
 
 namespace NES
 {
@@ -44,10 +46,17 @@ public:
            "Join Strategy"
            "[NESTED_LOOP_JOIN|HASH_JOIN|OPTIMIZER_CHOOSES]."};
 
+    BoolOption enableFT = {"enable_ft", "true", "Enables fault tolerance mechanisms"};
+
+    EnumOption<RegionStrategy> defaultFTStrategy
+        = {"default_ft_strategy",
+           RegionStrategy::ZERO_STATE_CHECKPOINTING,
+           "Default region FT strategy [DEDUPLICATE_ONLY|BACKUP_ONLY|ZERO_STATE_CHECKPOINTING]."};
+
     QueryOptimizerNetworkConfiguration network = {"network", "Network configuration overrides for query decomposition"};
 
 private:
-    std::vector<BaseOption*> getOptions() override { return {&joinStrategy, &network}; }
+    std::vector<BaseOption*> getOptions() override { return {&joinStrategy, &enableFT, &defaultFTStrategy, &network}; }
 };
 
 }

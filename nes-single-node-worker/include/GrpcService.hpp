@@ -39,9 +39,12 @@ public:
 
     grpc::Status RequestVersion(grpc::ServerContext* context, const google::protobuf::Empty* request, VersionResponse* response) override;
 
-    explicit GRPCServer(SingleNodeWorker&& delegate) : delegate(std::move(delegate)) { }
+    grpc::Status ResetChannels(grpc::ServerContext*, const ResetChannelsRequest*, google::protobuf::Empty*) override;
+
+    explicit GRPCServer(SingleNodeWorker&& delegate, Host host) : delegate(std::move(delegate)) , host(std::move(host)) { }
 
 private:
     SingleNodeWorker delegate;
+    Host host;
 };
 }

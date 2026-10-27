@@ -22,6 +22,7 @@ namespace NES
 
 enum class RegionStrategy
 {
+    DEDUPLICATE_ONLY,
     BACKUP_ONLY,
     ZERO_STATE_CHECKPOINTING,
 };
@@ -30,6 +31,8 @@ inline std::string toString(const RegionStrategy strategy)
 {
     switch (strategy)
     {
+        case RegionStrategy::DEDUPLICATE_ONLY:
+            return "DEDUPLICATE_ONLY";
         case RegionStrategy::BACKUP_ONLY:
             return "BACKUP_ONLY";
         case RegionStrategy::ZERO_STATE_CHECKPOINTING:
@@ -39,6 +42,10 @@ inline std::string toString(const RegionStrategy strategy)
 
 inline RegionStrategy fromString(const std::string& name)
 {
+    if (name == "DEDUPLICATE_ONLY")
+    {
+        return RegionStrategy::DEDUPLICATE_ONLY;
+    }
     if (name == "BACKUP_ONLY")
     {
         return RegionStrategy::BACKUP_ONLY;

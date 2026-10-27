@@ -47,6 +47,13 @@ std::jthread stopLocalQuery(LocalQuery& query, QuerySubmissionBackend& backend, 
                     std::this_thread::sleep_for(std::chrono::milliseconds(10));
                 }
             }
+            auto& channels = query.getNetworkSourceChannels();
+            {
+                while (!backend.resetChannels(channels))
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                }
+            }
         });
 }
 

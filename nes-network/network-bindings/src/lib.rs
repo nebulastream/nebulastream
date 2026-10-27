@@ -63,6 +63,7 @@ pub mod ffi {
 
 
     enum FTRegionStrategy {
+        DeduplicateOnly,
         BackupOnly,
         ZeroStateCheckpointing,
     }
@@ -71,6 +72,8 @@ pub mod ffi {
         is_region_bridge: bool,
         region_strategy: FTRegionStrategy,
         backup_path: String,
+        checkpoint_interval_ms: u32,
+        skip_backup_write: bool,
     }
 
     pub struct NetworkSinkFTOptions {
@@ -153,6 +156,8 @@ pub mod ffi {
             data: &[u8],
             children: &[&[u8]],
         ) -> SendResult;
+
+        fn reset_channels(connection_addr: String, channels: Vec<String>);
     }
 }
 
@@ -329,7 +334,7 @@ fn init_receiver_service(
     });
 
     if let Some((old_service, _)) = old {
-        warn!("Recreating receiver service for {this_connection}, shutting down old service");
+        println!("Recreating receiver service for {this_connection}, shutting down old service");
         // Properly shutdown the old service to avoid resource leaks
         let shutdown_result = match old_service {
             ReceiverService::MemCom(service) => service.shutdown(),
@@ -390,12 +395,15 @@ fn register_receiver_channel(
 
     let ft_options = ReceiverChannelFTOptions {
         is_region_bridge: ffi_ft_options.is_region_bridge,
-        region_strategy: if ffi_ft_options.region_strategy == ffi::FTRegionStrategy::ZeroStateCheckpointing {
-            RegionStrategy::ZeroStateCheckpointing
-        } else {
-            RegionStrategy::BackupOnly
+        region_strategy: match ffi_ft_options.region_strategy {
+            ffi::FTRegionStrategy::ZeroStateCheckpointing => RegionStrategy::ZeroStateCheckpointing,
+            ffi::FTRegionStrategy::BackupOnly => RegionStrategy::BackupOnly,
+            ffi::FTRegionStrategy::DeduplicateOnly => RegionStrategy::DeduplicateOnly,
+            _ => panic!("Unknown FTRegionStrategy"),
         },
         backup_path: PathBuf::from(ffi_ft_options.backup_path.clone()),
+        checkpoint_interval_ms: ffi_ft_options.checkpoint_interval_ms as u64,
+        skip_backup_write: ffi_ft_options.skip_backup_write,
     };
 
     // register_channel can fail if the receiver service has been shut down.
@@ -564,4 +572,19 @@ fn propagate_stop(channel: &SenderDataChannel) -> bool {
 #[allow(clippy::boxed_local)]
 fn close_sender_channel(channel: Box<SenderDataChannel>) {
     channel.chan.close();
+}
+
+fn reset_channels(connection_addr: String, channels: Vec<String>) {
+    let this_connection= ThisConnectionIdentifier::from_str(connection_addr.as_str()).expect("");
+    let services = SERVICES.lock().unwrap();
+    let Some((receiver, _)) = services.receivers.get(&this_connection) else {
+        return;
+    };
+    let reset_result = match receiver {
+        ReceiverService::MemCom(service) => service.reset_channels(channels),
+        ReceiverService::Tcp(service) => service.reset_channels(channels),
+    };
+    if let Err(e) = reset_result {
+        panic!();
+    }
 }

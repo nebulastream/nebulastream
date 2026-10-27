@@ -30,7 +30,6 @@
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
-#include <RegionAssignment.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Sinks/SinkCatalog.hpp>
 #include <Sources/SourceDescriptor.hpp>
@@ -47,6 +46,7 @@
 #include <NetworkTopology.hpp>
 #include <QueryId.hpp>
 #include <QueryOptimizerNetworkConfiguration.hpp>
+#include <RegionAssignment.hpp>
 #include <WorkerCatalog.hpp>
 #include <WorkerConfig.hpp>
 
@@ -107,6 +107,14 @@ Bridge connect(const DecompositionContext& context, const NetworkChannel& channe
     if (context.config.receiverQueueSize.isExplicitlySet())
     {
         sourceConfig.emplace(Identifier::parse("receiver_queue_size"), std::to_string(context.config.receiverQueueSize.getValue()));
+    }
+    if (context.config.checkpointIntervalMs.isExplicitlySet())
+    {
+        sourceConfig.emplace(Identifier::parse("checkpoint_interval_ms"), std::to_string(context.config.checkpointIntervalMs.getValue()));
+    }
+    if (context.config.skipBackupWrite.isExplicitlySet())
+    {
+        sourceConfig.emplace(Identifier::parse("skip_backup_write"), context.config.skipBackupWrite.getValue() ? "true" : "false");
     }
 
     auto sinkConfig = std::unordered_map<Identifier, std::string>{

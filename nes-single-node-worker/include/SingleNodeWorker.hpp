@@ -18,7 +18,9 @@
 #include <expected>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <vector>
 #include <Identifiers/Identifiers.hpp>
 #include <Listeners/QueryLog.hpp>
 #include <Plans/LogicalPlan.hpp>
@@ -74,5 +76,7 @@ public:
     /// Summary structure for query.
     [[nodiscard]] std::expected<LocalQueryStatusSnapshot, Exception> getQueryStatus(QueryId queryId) const noexcept;
     [[nodiscard]] std::expected<WorkerStatus, Exception> getWorkerStatus(std::chrono::system_clock::time_point after) const;
+
+    std::expected<void, Exception> resetChannels(std::vector<std::string> channels) noexcept;
 };
 }

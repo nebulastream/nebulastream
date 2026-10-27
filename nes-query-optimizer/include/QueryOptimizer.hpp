@@ -42,7 +42,8 @@ public:
         const std::shared_ptr<const WorkerCatalog>& workerCatalog,
         const std::shared_ptr<const ModelCatalog>& modelCatalog)
         : ruleBasedOptimization(defaultQueryOptimization, sourceCatalog, sinkCatalog, modelCatalog)
-        , operatorPlacement(defaultQueryOptimization, sourceCatalog, sinkCatalog, workerCatalog, true) { };
+        , operatorPlacement(
+              defaultQueryOptimization, sourceCatalog, sinkCatalog, workerCatalog, defaultQueryOptimization.enableFT.getValue()) { };
 
     [[nodiscard]] DistributedLogicalPlan optimize(LogicalPlan plan) const;
 

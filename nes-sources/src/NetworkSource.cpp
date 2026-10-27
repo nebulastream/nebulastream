@@ -41,6 +41,8 @@ NetworkSource::NetworkSource(const SourceDescriptor& sourceDescriptor)
     , isRegionBridge(sourceDescriptor.getFromConfig(ConfigParametersNetworkSource::IS_REGION_BRIDGE))
     , regionStrategy(fromString(sourceDescriptor.getFromConfig(ConfigParametersNetworkSource::REGION_STRATEGY)))
     , backupPath(sourceDescriptor.getFromConfig(ConfigParametersNetworkSource::BACKUP_PATH))
+    , checkpointIntervalMs(sourceDescriptor.getFromConfig(ConfigParametersNetworkSource::CHECKPOINT_INTERVAL_MS))
+    , skipBackupWrite(sourceDescriptor.getFromConfig(ConfigParametersNetworkSource::SKIP_BACKUP_WRITE))
     , receiverServer(receiver_instance(sourceDescriptor.getFromConfig(ConfigParametersNetworkSource::BIND)))
 {
 }
@@ -48,6 +50,23 @@ NetworkSource::NetworkSource(const SourceDescriptor& sourceDescriptor)
 std::ostream& NetworkSource::toString(std::ostream& str) const
 {
     return str << fmt::format("NetworkSource({})", channelId);
+}
+
+namespace
+{
+FTRegionStrategy toFTRegionStrategy(const RegionStrategy strategy)
+{
+    switch (strategy)
+    {
+        case RegionStrategy::DEDUPLICATE_ONLY:
+            return FTRegionStrategy::DeduplicateOnly;
+        case RegionStrategy::BACKUP_ONLY:
+            return FTRegionStrategy::BackupOnly;
+        case RegionStrategy::ZERO_STATE_CHECKPOINTING:
+            return FTRegionStrategy::ZeroStateCheckpointing;
+    }
+    throw std::runtime_error("unknown ft region strategy");
+}
 }
 
 void NetworkSource::open(std::shared_ptr<AbstractBufferProvider> provider)
@@ -61,9 +80,10 @@ void NetworkSource::open(std::shared_ptr<AbstractBufferProvider> provider)
 
     const NetworkSourceFTOptions ftOptions{
         .is_region_bridge = isRegionBridge,
-        .region_strategy = regionStrategy == RegionStrategy::ZERO_STATE_CHECKPOINTING ? FTRegionStrategy::ZeroStateCheckpointing
-                                                                                      : FTRegionStrategy::BackupOnly,
+        .region_strategy = toFTRegionStrategy(regionStrategy),
         .backup_path = backupPath,
+        .checkpoint_interval_ms = checkpointIntervalMs,
+        .skip_backup_write = skipBackupWrite,
     };
     this->channel = register_receiver_channel(*receiverServer, rust::String(channelId), ftOptions, options);
     NES_DEBUG("Receiver channel registered: {}", channelId);

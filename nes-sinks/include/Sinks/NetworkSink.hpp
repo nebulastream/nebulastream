@@ -77,9 +77,6 @@ private:
     bool isRegionBridge;
     std::atomic_bool closed;
     std::atomic_bool sentStop;
-    mutable std::mutex channelMutex;
-    bool setup = false;
-    std::chrono::system_clock::time_point setupTime = std::chrono::system_clock::now();
 };
 
 /// NOLINTBEGIN(cert-err58-cpp)

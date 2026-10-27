@@ -14,9 +14,9 @@ Licensed under the Apache License, Version 2.0 (the "License");
 #pragma once
 
 #include <utility>
-#include <RegionAssignment.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Util/Pointers.hpp>
+#include <RegionAssignment.hpp>
 #include <WorkerCatalog.hpp>
 
 namespace NES
@@ -25,9 +25,14 @@ namespace NES
 class FTPlacer final
 {
     SharedPtr<const WorkerCatalog> workerCatalog;
+    RegionStrategy defaultStrategy;
 
 public:
-    explicit FTPlacer(SharedPtr<const WorkerCatalog> workerCatalog) : workerCatalog(std::move(workerCatalog)) { }
+    explicit FTPlacer(
+        SharedPtr<const WorkerCatalog> workerCatalog, RegionStrategy defaultStrategy = RegionStrategy::ZERO_STATE_CHECKPOINTING)
+        : workerCatalog(std::move(workerCatalog)), defaultStrategy(defaultStrategy)
+    {
+    }
 
     RegionAssignment apply(const LogicalPlan& placedPlan) const;
 };

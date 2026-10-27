@@ -21,13 +21,10 @@
 namespace NES::QueryManagementUtils
 {
 
-/// asynchronously register and start a query
 std::jthread restartLocalQuery(LocalQuery& query, QuerySubmissionBackend& backend);
 
-/// asynchronously stop a query and wait until completion
 std::jthread stopLocalQuery(LocalQuery& query, QuerySubmissionBackend& backend, bool graceful);
 
-/// poll the query status and update its monitoring info
 void checkLocalQueryStatus(LocalQuery& query, QuerySubmissionBackend& backend, bool injectFailure);
 
 

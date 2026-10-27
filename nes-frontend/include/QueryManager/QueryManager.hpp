@@ -47,7 +47,7 @@ public:
     [[nodiscard]] virtual std::expected<QueryId, Exception> start(LogicalPlan) = 0;
     virtual std::expected<void, Exception> stop(QueryId) = 0;
     virtual std::expected<void, Exception> terminate(QueryId) = 0;
-    virtual std::expected<void, Exception> resetWorker() = 0;
+    virtual std::expected<void, Exception> resetChannels(std::vector<std::string> channels) = 0;
     virtual std::expected<void, Exception> registerFailpoints(std::string& config) = 0;
     virtual std::expected<std::vector<std::string>, Exception> checkFailpointsTriggered() = 0;
     [[nodiscard]] virtual std::expected<LocalQueryStatusSnapshot, Exception> status(QueryId) const = 0;

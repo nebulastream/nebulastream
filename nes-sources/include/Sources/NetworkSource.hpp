@@ -28,10 +28,10 @@
 #include <Sources/Source.hpp>
 #include <Sources/SourceDescriptor.hpp>
 #include <Util/Logger/Logger.hpp>
-#include <RegionStrategy.hpp>
 #include <Util/UUID.hpp>
 #include <nes-network-bindings/lib.h>
 #include <rust/cxx.h>
+#include <RegionStrategy.hpp>
 
 namespace NES
 {
@@ -71,6 +71,8 @@ private:
     bool isRegionBridge;
     RegionStrategy regionStrategy;
     std::string backupPath;
+    uint32_t checkpointIntervalMs;
+    bool skipBackupWrite;
     std::optional<rust::Box<ReceiverDataChannel>> channel;
     rust::Box<ReceiverNetworkService> receiverServer;
     std::shared_ptr<AbstractBufferProvider> bufferProvider;
@@ -146,9 +148,28 @@ struct ConfigParametersNetworkSource
         [](const std::unordered_map<std::string, std::string>& config) -> std::optional<std::string>
         { return DescriptorConfig::tryGet(BACKUP_PATH, config); }};
 
+    static inline const DescriptorConfig::ConfigParameter<uint32_t> CHECKPOINT_INTERVAL_MS{
+        "CHECKPOINT_INTERVAL_MS",
+        uint32_t{5000},
+        [](const std::unordered_map<std::string, std::string>& config)
+        { return DescriptorConfig::tryGet(CHECKPOINT_INTERVAL_MS, config); }};
+
+    static inline const DescriptorConfig::ConfigParameter<bool> SKIP_BACKUP_WRITE{
+        "SKIP_BACKUP_WRITE",
+        false,
+        [](const std::unordered_map<std::string, std::string>& config) { return DescriptorConfig::tryGet(SKIP_BACKUP_WRITE, config); }};
+
     static inline std::unordered_map<std::string, DescriptorConfig::ConfigParameterContainer> parameterMap
         = DescriptorConfig::createConfigParameterContainerMap(
-            SourceDescriptor::parameterMap, CHANNEL, BIND, RECEIVER_QUEUE_SIZE, IS_REGION_BRIDGE, REGION_STRATEGY, BACKUP_PATH);
+            SourceDescriptor::parameterMap,
+            CHANNEL,
+            BIND,
+            RECEIVER_QUEUE_SIZE,
+            IS_REGION_BRIDGE,
+            REGION_STRATEGY,
+            BACKUP_PATH,
+            CHECKPOINT_INTERVAL_MS,
+            SKIP_BACKUP_WRITE);
 };
 
 /// NOLINTEND(cert-err58-cpp)

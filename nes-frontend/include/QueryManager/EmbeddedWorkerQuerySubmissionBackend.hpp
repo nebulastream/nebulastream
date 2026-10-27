@@ -47,7 +47,7 @@ public:
     [[nodiscard]] std::expected<QueryId, Exception> start(LogicalPlan) override;
     std::expected<void, Exception> stop(QueryId) override;
     std::expected<void, Exception> terminate(QueryId) override;
-    std::expected<void, Exception> resetWorker() override;
+    std::expected<void, Exception> resetChannels(std::vector<std::string> channels) override;
     std::expected<void, Exception> registerFailpoints(std::string& config) override;
     std::expected<std::vector<std::string>, Exception> checkFailpointsTriggered() override;
     [[nodiscard]] std::expected<LocalQueryStatusSnapshot, Exception> status(QueryId) const override;

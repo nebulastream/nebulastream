@@ -66,6 +66,17 @@ public:
         "backup_base_path", "/tmp/nebulastream/backup_logs/", "Base directory to store tuple buffer backup logs", {} // TODO
     };
 
+    UIntOption checkpointIntervalMs
+        = {"checkpoint_interval_ms",
+           "5000",
+           "Milliseconds between region checkpoints",
+           {std::make_shared<NumberValidation>()}};
+
+    BoolOption skipBackupWrite
+        = {"skip_backup_write",
+           "false",
+           "For testing. Write channel backup to dev/null instead"};
+
 private:
     std::vector<BaseOption*> getOptions() override
     {
@@ -75,7 +86,9 @@ private:
             &receiverQueueSize,
             &backpressureUpperThreshold,
             &backpressureLowerThreshold,
-            &backupBasePath};
+            &backupBasePath,
+            &checkpointIntervalMs,
+            &skipBackupWrite};
     }
 };
 

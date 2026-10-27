@@ -26,6 +26,8 @@
 #include <vector>
 #include <Identifiers/Identifiers.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
+#include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
+#include <Plans/LogicalPlan.hpp>
 #include <fmt/format.h>
 #include <fmt/ostream.h>
 #include <fmt/ranges.h>
@@ -227,6 +229,17 @@ void NES::DistributedQuery::reconstructDistributedQueryGraph()
     {
         for (auto& localQuery : workerQueries)
         {
+            localQuery.sourceChannels.clear();
+            for (auto& source : getOperatorByType<SourceDescriptorLogicalOperator>(localQuery.localPlan))
+            {
+                auto descriptor = source.get().getSourceDescriptor();
+                if (descriptor.getSourceType() == Identifier::parse("Network").asCanonicalString())
+                {
+                    auto channel = std::get<std::string>(descriptor.getConfig().at(Identifier::parse("channel").asCanonicalString()));
+                    localQuery.sourceChannels.push_back(std::move(channel));
+                }
+            }
+
             for (auto& rootOp : localQuery.localPlan.getRootOperators())
             {
                 if (auto sink = rootOp.tryGetAs<SinkLogicalOperator>())

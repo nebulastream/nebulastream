@@ -38,6 +38,7 @@ pub(super) type CloseFlag = bool;
 pub(super) enum NetworkServiceControlCommand {
     RetryChannel(ChannelIdentifier, DataQueue, ReceiverGatewayHandle, CloseFlag, CancellationToken),
     RegisterChannel(ChannelIdentifier, DataQueue, Sender<()>, ReceiverChannelFTOptions),
+    ResetChannels(Vec<ChannelIdentifier>, Sender<()>),
 }
 pub(super) type NetworkingServiceController = async_channel::Sender<NetworkServiceControlCommand>;
 type RegisteredChannels =
@@ -161,6 +162,13 @@ impl<R: AsyncRead, W: AsyncWrite> ControllerState<R, W> {
     async fn add_channel_tombstone(&self, channel_identifier: ChannelIdentifier) {
         let mut lock = self.tombstoned_channels.write().await;
         lock.insert(channel_identifier);
+    }
+
+    async fn delete_tombstones(&self, channels: Vec<ChannelIdentifier>) {
+        let mut lock = self.tombstoned_channels.write().await;
+        for channel in channels {
+            lock.remove(&channel);
+        }
     }
 
     async fn take_registered_channel(
@@ -460,6 +468,11 @@ pub(super) async fn create_control_socket_handler(
                             .await;
                     }
                 });
+            }
+
+            Ok(NetworkServiceControlCommand::ResetChannels(channels, rx)) => {
+                state.delete_tombstones(channels).await;
+                rx.send(());
             }
 
             // A DataChannel has been ungracefully terminated, no software request nor stop request

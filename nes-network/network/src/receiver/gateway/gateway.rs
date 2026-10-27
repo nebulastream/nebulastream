@@ -1,5 +1,5 @@
 use super::backup::{
-    LogBackchannelMessage, LogControlMessage, LogManager, MAX_PENDING_BUFFERS, WriteRequest,
+    LogBackchannelMessage, LogControlMessage, LogManager, WriteRequest,
 };
 use crate::failpoint;
 use crate::fault_testing::fault_ffi::failpoint;
@@ -20,9 +20,8 @@ use tokio::sync::mpsc::{
     Receiver, Sender, UnboundedReceiver, UnboundedSender, channel, unbounded_channel,
 };
 use tokio::sync::oneshot;
+use std::time::Duration;
 use tokio_util::sync::CancellationToken;
-
-const CHECKPOINT_TIMEOUT_MILLIS: u64 = 5000;
 
 // Tuple Buffer + ack_tx channel
 pub(crate) type TupleBufferAndChannel = (TupleBuffer, UnboundedSender<(DataChannelResponse, bool)>);
@@ -58,11 +57,12 @@ pub struct ReceiverGateway {
     is_region_bridge: bool,
     backup_enabled: bool,
     checkpointing_enabled: bool,
+    checkpoint_interval: Duration,
     log_base: PathBuf,
     log_manager: Option<LogManager>,
     data_queue: DataQueue,
-    input_rx: Receiver<TupleBufferAndChannel>,
-    writer_tx: Sender<WriteRequest>,
+    input_rx: UnboundedReceiver<TupleBufferAndChannel>,
+    writer_tx: UnboundedSender<WriteRequest>,
     writer_control_tx: UnboundedSender<LogControlMessage>,
     writer_backchannel_rx: UnboundedReceiver<LogBackchannelMessage>,
     control_rx: UnboundedReceiver<GatewayControlMessage>,
@@ -71,7 +71,7 @@ pub struct ReceiverGateway {
 
 #[derive(Clone)]
 pub struct ReceiverGatewayHandle {
-    pub input_tx: Sender<TupleBufferAndChannel>,
+    pub input_tx: UnboundedSender<TupleBufferAndChannel>,
     pub control_tx: UnboundedSender<GatewayControlMessage>,
 }
 
@@ -85,13 +85,14 @@ impl ReceiverGateway {
     ) -> (Self, ReceiverGatewayHandle) {
         let backup_enabled = ft_options.backup_enabled();
         let checkpointing_enabled = ft_options.checkpointing_enabled();
+        let checkpoint_interval = ft_options.checkpoint_interval();
         let base_path = ft_options.backup_path;
 
-        // TODO different queue size
-        let (input_tx, input_rx) = channel::<TupleBufferAndChannel>(MAX_PENDING_BUFFERS);
+        let (input_tx, input_rx) = unbounded_channel::<TupleBufferAndChannel>();
         let (control_tx, control_rx) = unbounded_channel::<GatewayControlMessage>();
 
-        let (writer_tx, writer_rx) = channel::<WriteRequest>(MAX_PENDING_BUFFERS);
+        //let (writer_tx, writer_rx) = channel::<WriteRequest>(WRITER_CHANNEL_CAPACITY);
+        let (writer_tx, writer_rx) = unbounded_channel::<WriteRequest>();
         let (writer_control_tx, writer_control_rx) = unbounded_channel::<LogControlMessage>();
         let (writer_backchannel_tx, writer_backchannel_rx) =
             unbounded_channel::<LogBackchannelMessage>();
@@ -104,6 +105,7 @@ impl ReceiverGateway {
                 writer_rx,
                 writer_control_rx,
                 writer_backchannel_tx,
+                ft_options.skip_backup_write,
             ))
         } else {
             None
@@ -122,6 +124,7 @@ impl ReceiverGateway {
             is_region_bridge: ft_options.is_region_bridge,
             backup_enabled,
             checkpointing_enabled,
+            checkpoint_interval,
             log_base: base_path,
             log_manager: manager,
             data_queue,
@@ -194,9 +197,9 @@ impl ReceiverGateway {
         self.data_queue.send(buffer).await
     }
 
-    async fn persist_or_ack(&mut self, entry: TupleBufferAndChannel, lwm: SequenceNumber) {
+    fn persist_or_ack(&mut self, entry: TupleBufferAndChannel, lwm: SequenceNumber) {
         if self.backup_enabled {
-            self.writer_tx.send((entry, lwm)).await;
+            self.writer_tx.send((entry, lwm));
         } else {
             let (buffer, ack_tx) = entry;
             ack_tx.send((AckData(buffer.sequence(), lwm), buffer.closing));
@@ -204,8 +207,7 @@ impl ReceiverGateway {
     }
 
     async fn run_handler(mut self, ongoing_checkpoint: bool) {
-        let checkpoint_timeout = std::time::Duration::from_millis(CHECKPOINT_TIMEOUT_MILLIS);
-        let checkpoint_timer = tokio::time::sleep(checkpoint_timeout);
+        let checkpoint_timer = tokio::time::sleep(self.checkpoint_interval);
         tokio::pin!(checkpoint_timer);
         let mut checkpoint_in_progress = ongoing_checkpoint;
 
@@ -259,7 +261,7 @@ impl ReceiverGateway {
                                     trace!("{} {} checkpoint complete for epoch {}", self.host, self.channel_id, self.checkpointing_state.checkpointing_epoch);
                                     self.writer_control_tx.send(CompleteCheckpoint(self.checkpointing_state.checkpoint_position.clone()));
                                     checkpoint_in_progress = false;
-                                    checkpoint_timer.as_mut().reset(tokio::time::Instant::now() + checkpoint_timeout);
+                                    checkpoint_timer.as_mut().reset(tokio::time::Instant::now() + self.checkpoint_interval);
                                 }
                             }
                         }
@@ -274,46 +276,57 @@ impl ReceiverGateway {
                         buffer.barriers = Vec::new();
                     }
 
-                    let snd_res = if !buffer.closing {
-                        self.snd.process(buffer)
-                    } else {
-                        SNDResult::Buffered(buffer, SequenceNumber::MIN) // = persist and ACK
-                    };
-
-
-                    let ok = match snd_res {
-                        SNDResult::Buffered(buffer, lwm) => {
-                            // persist to disk but dont hand to engine yet
-                            self.persist_or_ack((buffer, ack_tx), lwm).await;
-                            Ok(())
-                        },
-                        SNDResult::PassThroughSingle(buffer, lwm)  => {
-                            let engine_res = self.send_to_source(buffer.clone()).await;
-                            match engine_res {
-                                Err(e) => Err(e),
-                                Ok(_) => {
-                                    self.persist_or_ack((buffer, ack_tx), lwm).await;
-                                    Ok(())
-                                }
-                            }
-                        }
-                        SNDResult::PassThroughBuffered(buffer, buffers, lwm) =>  {
-                            let engine_res: Result<(), _> = async {
-                                for b in buffers {
-                                    self.send_to_source(b).await?;
-                                }
+                    let ok = if !self.is_region_bridge && !buffer.closing {
+                        let sequence = buffer.sequence();
+                        let closing = buffer.closing;
+                        match self.send_to_source(buffer).await {
+                            Ok(()) => {
+                                let _ = ack_tx.send((AckData(sequence, SequenceNumber::MIN), closing));
                                 Ok(())
-                            }.await;
-                            if engine_res.is_ok() {
-                                self.persist_or_ack((buffer, ack_tx), lwm).await;
                             }
-                            engine_res
+                            Err(e) => Err(e),
                         }
-                        SNDResult::Deduplicated(buffer) => {
-                            // ACK immediately
-                            // Cant send current LWM as it may be ahead of the log
-                            ack_tx.send((DataChannelResponse::AckData(buffer.sequence(), SequenceNumber::MIN), buffer.closing));
-                            Ok(())
+                    } else {
+                        let snd_res = if !buffer.closing {
+                            self.snd.process(buffer)
+                        } else {
+                            SNDResult::Buffered(buffer, SequenceNumber::MIN) // = persist and ACK
+                        };
+
+                        match snd_res {
+                            SNDResult::Buffered(buffer, lwm) => {
+                                // persist to disk but dont hand to engine yet
+                                self.persist_or_ack((buffer, ack_tx), lwm);
+                                Ok(())
+                            },
+                            SNDResult::PassThroughSingle(buffer, lwm)  => {
+                                let engine_res = self.send_to_source(buffer.clone()).await;
+                                match engine_res {
+                                    Err(e) => Err(e),
+                                    Ok(_) => {
+                                        self.persist_or_ack((buffer, ack_tx), lwm);
+                                        Ok(())
+                                    }
+                                }
+                            }
+                            SNDResult::PassThroughBuffered(buffer, buffers, lwm) =>  {
+                                let engine_res: Result<(), _> = async {
+                                    for b in buffers {
+                                        self.send_to_source(b).await?;
+                                    }
+                                    Ok(())
+                                }.await;
+                                if engine_res.is_ok() {
+                                    self.persist_or_ack((buffer, ack_tx), lwm);
+                                }
+                                engine_res
+                            }
+                            SNDResult::Deduplicated(buffer) => {
+                                // ACK immediately
+                                // Cant send current LWM as it may be ahead of the log
+                                ack_tx.send((DataChannelResponse::AckData(buffer.sequence(), SequenceNumber::MIN), buffer.closing));
+                                Ok(())
+                            }
                         }
                     };
                     if !ok.is_ok(){
