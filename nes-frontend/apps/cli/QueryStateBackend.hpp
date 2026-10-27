@@ -45,7 +45,7 @@ public:
     QueryStateBackend();
 
     /// Store distributed query state, returns persisted query ID for user
-    PersistedQueryId store(const DistributedQueryId& distributedQueryId, const DistributedQuery& distributedQuery);
+    PersistedQueryId store(const DistributedQueryId& distributedQueryId, DistributedQuery& distributedQuery);
 
     /// Load distributed query from persistent state
     DistributedQuery load(PersistedQueryId persistedId);

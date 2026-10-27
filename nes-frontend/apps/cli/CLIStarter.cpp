@@ -32,6 +32,7 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#include <termios.h>
 #include <unistd.h>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/DataTypeProvider.hpp>
@@ -144,6 +145,7 @@ struct WorkerConfig
     std::optional<size_t> maxOperators;
     std::vector<std::string> downstream;
     std::unordered_map<std::string, std::string> config; /// Flattened dot-separated config (e.g., "worker.receiver_queue_size" -> "2")
+    std::optional<std::string> regionAffinityTag;
 };
 
 struct Model
@@ -386,11 +388,12 @@ struct convert<NES::CLI::WorkerConfig>
 {
     static bool decode(const Node& node, NES::CLI::WorkerConfig& rhs)
     {
-        acceptKeys({"host", "data_address", "max_operators", "downstream", "config"}, node);
+        acceptKeys({"host", "data_address", "max_operators", "downstream", "config", "region_affinity_tag"}, node);
         rhs.maxOperators = getOptional<size_t>(node, "max_operators");
         rhs.downstream = getOrDefault<std::vector<std::string>>(node, "downstream");
         rhs.host = getValue<std::string>(node, "host");
         rhs.dataAddress = getOrDefault<std::string>(node, "data_address");
+        rhs.regionAffinityTag = getOptional<std::string>(node, "region_affinity_tag");
         return true;
     }
 };
@@ -581,10 +584,16 @@ std::vector<NES::Statement> loadStatements(const NES::CLI::QueryConfig& topology
     const auto& [query, sinks, logical, physical, optimizer, workers, models] = topologyConfig;
     std::vector<NES::Statement> statements;
     statements.reserve(workers.size());
-    for (const auto& [host, dataAddress, maxOperators, downstream, config] : workers)
+    for (const auto& [host, dataAddress, maxOperators, downstream, config, regionAffinityTag] : workers)
     {
-        statements.emplace_back(NES::CreateWorkerStatement{
-            .host = host, .dataAddress = dataAddress, .capacity = maxOperators, .downstream = downstream, .config = config});
+        statements.emplace_back(
+            NES::CreateWorkerStatement{
+                .host = host,
+                .dataAddress = dataAddress,
+                .capacity = maxOperators,
+                .downstream = downstream,
+                .config = config,
+                .regionAffinityTag = regionAffinityTag});
     }
     for (const auto& [name, schemaFields] : logical)
     {
@@ -593,22 +602,24 @@ std::vector<NES::Statement> loadStatements(const NES::CLI::QueryConfig& topology
 
     for (const auto& [logical, type, host, parserConfig, sourceConfig] : physical)
     {
-        statements.emplace_back(NES::CreatePhysicalSourceStatement{
-            .attachedTo = bindIdentifierName(logical),
-            .sourceType = bindIdentifierName(type),
-            .host = NES::Host(host),
-            .sourceConfig = bindConfig(sourceConfig),
-            .parserConfig = bindConfig(parserConfig)});
+        statements.emplace_back(
+            NES::CreatePhysicalSourceStatement{
+                .attachedTo = bindIdentifierName(logical),
+                .sourceType = bindIdentifierName(type),
+                .host = NES::Host(host),
+                .sourceConfig = bindConfig(sourceConfig),
+                .parserConfig = bindConfig(parserConfig)});
     }
     for (const auto& [name, schemaFields, type, host, config, parserConfig] : sinks)
     {
-        statements.emplace_back(NES::CreateSinkStatement{
-            .name = bindIdentifierName(name),
-            .sinkType = bindIdentifierName(type),
-            .schema = bindSchema(schemaFields),
-            .host = NES::Host(host),
-            .sinkConfig = bindConfig(config),
-            .formatConfig = bindConfig(parserConfig)});
+        statements.emplace_back(
+            NES::CreateSinkStatement{
+                .name = bindIdentifierName(name),
+                .sinkType = bindIdentifierName(type),
+                .schema = bindSchema(schemaFields),
+                .host = NES::Host(host),
+                .sinkConfig = bindConfig(config),
+                .formatConfig = bindConfig(parserConfig)});
     }
     for (const auto& [name, path, input, output] : models)
     {
@@ -706,14 +717,15 @@ void doQueryManagement(const argparse::ArgumentParser& program, const argparse::
     auto queryOptimizationConfiguration = loadQueryOptimizerConfiguration(topologyConfig);
     NES::CLI::QueryStateBackend stateBackend;
 
-    const auto state = subcommand.get<std::vector<std::string>>("queryId")
+    auto state
+        = subcommand.get<std::vector<std::string>>("queryId")
         | std::views::transform(
-                           [&stateBackend](const std::string& queryId) -> std::pair<NES::DistributedQueryId, NES::DistributedQuery>
-                           {
-                               auto persistedId = NES::CLI::PersistedQueryId::fromString(queryId);
-                               auto distributedQuery = stateBackend.load(persistedId);
-                               return {persistedId.queryId, distributedQuery};
-                           })
+              [&stateBackend](const std::string& queryId) -> std::pair<NES::DistributedQueryId, folly::Synchronized<NES::DistributedQuery>>
+              {
+                  auto persistedId = NES::CLI::PersistedQueryId::fromString(queryId);
+                  auto distributedQuery = stateBackend.load(persistedId);
+                  return {persistedId.queryId, folly::Synchronized(std::move(distributedQuery))};
+              })
         | std::ranges::to<std::unordered_map>();
 
     const auto queries = state | std::views::keys | std::ranges::to<std::vector>();
@@ -722,7 +734,8 @@ void doQueryManagement(const argparse::ArgumentParser& program, const argparse::
     auto sourceCatalog = std::make_shared<NES::SourceCatalog>();
     auto sinkCatalog = std::make_shared<NES::SinkCatalog>();
     auto modelCatalog = std::make_shared<NES::ModelCatalog>();
-    const auto queryManager = std::make_shared<NES::QueryManager>(workerCatalog, NES::createGRPCBackend(), NES::QueryManagerState{state});
+    const auto queryManager
+        = std::make_shared<NES::QueryManager>(workerCatalog, NES::createGRPCBackend(), NES::QueryManagerState{std::move(state)});
 
     NES::TopologyStatementHandler topologyHandler{queryManager, workerCatalog};
     NES::SourceStatementHandler sourceHandler{sourceCatalog, NES::RequireHostConfig{}};
@@ -775,6 +788,7 @@ void doQuerySubmission(const argparse::ArgumentParser& program, const argparse::
 
     if (program.is_subcommand_used("start"))
     {
+        bool supervise = subcommand.get<bool>("--supervise");
         NES::CLI::QueryStateBackend stateBackend;
         NES::QueryStatementHandler queryStatementHandler{queryManager, queryOptimizer};
         for (const auto& query : queries)
@@ -784,8 +798,29 @@ void doQuerySubmission(const argparse::ArgumentParser& program, const argparse::
             {
                 auto queryDescriptor = queryManager->getQuery(result->id);
                 INVARIANT(queryDescriptor.has_value(), "Query should exist in the query manager if statement handler succeed");
-                auto persistedId = stateBackend.store(result->id, *queryDescriptor);
+                auto locked = queryDescriptor.value()->wlock();
+                auto persistedId = stateBackend.store(result->id, *locked);
+                locked.unlock();
                 std::cout << persistedId.toString() << '\n';
+                if (supervise)
+                {
+                    auto res = queryManager->superviseBlocking(result->id);
+                    if (!res.has_value())
+                    {
+                        throw std::runtime_error("");
+                    }
+                    else
+                    {
+                        if (res.value() == NES::DistributedQueryStatus::Stopped)
+                        {
+                            std::cout << "Query " << persistedId.toString() << " completed successfully " << std::endl;
+                        }
+                        else
+                        {
+                            std::cout << "Query " << persistedId.toString() << " failed" << std::endl;
+                        }
+                    }
+                }
             }
             else
             {
@@ -833,6 +868,7 @@ int main(int argc, char** argv)
 
         ArgumentParser startQuery("start");
         startQuery.add_argument("queries").nargs(argparse::nargs_pattern::any);
+        startQuery.add_argument("--supervise").flag().help("Run blocking query supervision for fault tolerance");
 
         ArgumentParser stopQuery("stop");
         stopQuery.add_argument("queryId").nargs(argparse::nargs_pattern::at_least_one);

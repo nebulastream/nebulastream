@@ -175,6 +175,24 @@ public:
             return {};
         }();
 
+        auto regionAffinityTag = [&] -> std::optional<std::string>
+        {
+            auto it = std::ranges::find_if(
+                configs,
+                [](const auto& key)
+                { return key.first.size() == 1 && *std::ranges::begin(key.first) == Identifier::parse("REGION_AFFINITY_TAG"); });
+            if (it != configs.end())
+            {
+                const Literal* literalOpt = std::get_if<Literal>(&it->second);
+                if (literalOpt && std::holds_alternative<std::string>(*literalOpt))
+                {
+                    return std::get<std::string>(*literalOpt);
+                }
+                throw InvalidQuerySyntax("REGION_AFFINITY_TAG must be a string literal");
+            }
+            return std::nullopt;
+        }();
+
         auto downStreams = [&] -> std::vector<std::string>
         {
             return configs
@@ -201,7 +219,8 @@ public:
             .dataAddress = std::move(dataAddress),
             .capacity = capacity,
             .downstream = downStreams,
-            .config = {}};
+            .config = {},
+            .regionAffinityTag = std::move(regionAffinityTag)};
     }
 
     CreateSinkStatement bindCreateSinkStatement(AntlrSQLParser::CreateSinkDefinitionContext* sinkDefAST) const

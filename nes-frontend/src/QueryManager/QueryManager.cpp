@@ -429,4 +429,29 @@ std::expected<void, std::vector<Exception>> QueryManager::superviseNonBlocking(D
 }
 
 
+std::expected<DistributedQueryStatus, std::vector<Exception>> QueryManager::superviseBlocking(DistributedQueryId distributedQueryId)
+{
+    auto res = superviseNonBlocking(distributedQueryId);
+    if (!res.has_value())
+    {
+        return std::unexpected(res.error());
+    }
+
+    while (true)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+        auto queryStatus = status(distributedQueryId);
+        if (!queryStatus.has_value())
+        {
+            throw std::runtime_error("???");
+        }
+        if (queryStatus->getGlobalQueryStatus() == DistributedQueryStatus::Stopped
+            || queryStatus->getGlobalQueryStatus() == DistributedQueryStatus::Failed)
+        {
+            return queryStatus->getGlobalQueryStatus();
+        }
+    }
+}
+
+
 }

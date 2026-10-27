@@ -140,6 +140,7 @@ public:
     std::expected<void, std::vector<Exception>> registerFailpoints(std::string& config);
     std::expected<std::vector<std::string>, std::vector<Exception>> checkFailpointsTriggered();
     std::expected<void, std::vector<Exception>> superviseNonBlocking(DistributedQueryId distributedQueryId);
+    std::expected<DistributedQueryStatus, std::vector<Exception>> superviseBlocking(DistributedQueryId distributedQueryId);
     [[nodiscard]] std::expected<DistributedQueryStatusSnapshot, std::vector<Exception>> status(const DistributedQueryId& query);
     [[nodiscard]] std::vector<DistributedQueryId> getRunningQueries();
     [[nodiscard]] std::vector<DistributedQueryId> queries() const;

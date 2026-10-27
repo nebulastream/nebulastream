@@ -194,6 +194,7 @@ struct CreateWorkerStatement
     std::optional<size_t> capacity;
     std::vector<std::string> downstream;
     std::unordered_map<std::string, std::string> config; /// Flat dot-separated config map (e.g., "worker.receiver_queue_size" -> "2")
+    std::optional<std::string> regionAffinityTag;
 };
 
 struct DropWorkerStatement

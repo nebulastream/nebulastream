@@ -141,27 +141,6 @@ QuerySupervisor::collectQueriesToRestart(DistributedQueryGuard& guard, std::unor
     return queriesToRestart;
 }
 
-void QuerySupervisor::collectQueriesToRestartDFS(
-    DistributedQueryGuard& guard, LocalQuery* root, std::unordered_set<LocalQuery*>& queriesToRestart)
-{
-    if (queriesToRestart.contains(root))
-    {
-        return;
-    }
-    queriesToRestart.insert(root);
-
-    // TODO maybe improve host lookup
-    auto dataAddr = Host(queryManager.backends.getWorkerCatalog()->getWorker(root->getHost()).value().dataAddress);
-    if (!guard->getUpstreamQueries().contains(dataAddr))
-    {
-        return; // found source node
-    }
-
-    for (auto* upstreamQuery : guard->getUpstreamQueries().at(dataAddr))
-    {
-        collectQueriesToRestartDFS(guard, upstreamQuery, queriesToRestart);
-    }
-}
 
 void QuerySupervisor::restartQueries(const std::unordered_set<LocalQuery*>& queries)
 {

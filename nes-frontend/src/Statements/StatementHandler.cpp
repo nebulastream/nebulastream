@@ -461,7 +461,8 @@ std::expected<CreateWorkerStatementResult, Exception> TopologyStatementHandler::
         statement.capacity.has_value() ? Capacity(CapacityKind::Limited{statement.capacity.value()}) : Capacity(CapacityKind::Unlimited{}),
         statement.downstream | std::views::transform([](auto downstream) { return Host(std::move(downstream)); })
             | std::ranges::to<std::vector>(),
-        std::move(config));
+        std::move(config),
+        statement.regionAffinityTag);
     if (!added)
     {
         return std::unexpected(InvalidTopology("Duplicate worker host '{}'", statement.host));
