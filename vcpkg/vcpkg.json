@@ -53,6 +53,7 @@
     "gtest",
     "highs",
     "libcuckoo",
+    "libjpeg-turbo",
     "libuuid",
     "magic-enum",
     "nameof",

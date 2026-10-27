@@ -131,9 +131,8 @@ RuntimeMetadata OpenVinoRuntimeBackend::setup(const CompiledModel& model)
     inputShape = compiledModel.input(0).get_shape();
     outputElementType = compiledModel.output(0).get_element_type();
     outputShape = compiledModel.output(0).get_shape();
-    /// When other element types are supported, use inputElementType.size()/outputElementType.size() instead of sizeof(float).
-    requiredInputSize = sizeof(float) * ov::shape_size(inputShape);
-    requiredOutputSize = sizeof(float) * ov::shape_size(outputShape);
+    requiredInputSize = inputElementType.size() * ov::shape_size(inputShape);
+    requiredOutputSize = outputElementType.size() * ov::shape_size(outputShape);
 
     return RuntimeMetadata{
         .inputShape = model.getInputShape(),

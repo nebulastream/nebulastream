@@ -24,6 +24,7 @@ add_source_files(nes-logical-operators
         CharLengthLogicalFunction.cpp
         FromBase64LogicalFunction.cpp
         ToBase64LogicalFunction.cpp
+        JpegToRgb960x540LogicalFunction.cpp
         CastToTypeLogicalFunction.cpp
         UnboundFieldAccessLogicalFunction.cpp
         CastToUnixTimestampLogicalFunction.cpp
@@ -32,7 +33,6 @@ add_source_files(nes-logical-operators
         ExtractFromTimestampLogicalFunction.cpp
 )
 
-
 add_unreflection_entry(LogicalFunction ConstantValue)
 add_unreflection_entry(LogicalFunction FieldAccess)
 add_unreflection_entry(LogicalFunction Concat)
@@ -40,6 +40,7 @@ add_unreflection_entry(LogicalFunction CharLength KEY CHAR_LENGTH)
 add_unreflection_entry(LogicalFunction OctetLength KEY OCTET_LENGTH)
 add_unreflection_entry(LogicalFunction FromBase64 KEY FROM_BASE64)
 add_unreflection_entry(LogicalFunction ToBase64 KEY TO_BASE64)
+add_unreflection_entry(LogicalFunction JpegToRgb960x540 KEY JPEG_TO_RGB_960X540)
 add_unreflection_entry(LogicalFunction CastToType)
 add_unreflection_entry(LogicalFunction CastToUnixTimestamp KEY CastToUnixTs)
 add_unreflection_entry(LogicalFunction CastFromUnixTimestamp KEY CastFromUnixTs)
@@ -59,6 +60,7 @@ add_registry_entry(LogicalFunction ExtractFromTimestamp KEY Month_Of)
 add_registry_entry(LogicalFunction ExtractFromTimestamp KEY Year_Of)
 add_registry_entry(LogicalFunction FieldAccess)
 add_registry_entry(LogicalFunction FromBase64 KEY FROM_BASE64)
+add_registry_entry(LogicalFunction JpegToRgb960x540 KEY JPEG_TO_RGB_960X540)
 add_registry_entry(LogicalFunction OctetLength KEY OCTET_LENGTH)
 add_registry_entry(LogicalFunction ToBase64 KEY TO_BASE64)
 add_registry_entry(LogicalFunction UnboundFieldAccess)

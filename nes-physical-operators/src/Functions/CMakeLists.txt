@@ -18,7 +18,6 @@ add_source_files(nes-physical-operators
         CastToPhysicalFunction.cpp
         )
 
-
 add_subdirectory(ArithmeticalFunctions)
 add_subdirectory(ComparisonFunctions)
 add_subdirectory(BooleanFunctions)
@@ -29,6 +28,7 @@ add_source_files(nes-physical-operators
         CharLengthPhysicalFunction.cpp
         FromBase64PhysicalFunction.cpp
         ToBase64PhysicalFunction.cpp
+        JpegToRgb960x540PhysicalFunction.cpp
         CastToPhysicalFunction.cpp
         CastToUnixTimestampPhysicalFunction.cpp
         CastFromUnixTimestampPhysicalFunction.cpp
@@ -46,5 +46,6 @@ add_registry_entry(PhysicalFunction ExtractFromTimestamp KEY Day_Of)
 add_registry_entry(PhysicalFunction ExtractFromTimestamp KEY Month_Of)
 add_registry_entry(PhysicalFunction ExtractFromTimestamp KEY Year_Of)
 add_registry_entry(PhysicalFunction FromBase64 KEY FROM_BASE64)
+add_registry_entry(PhysicalFunction JpegToRgb960x540 KEY JPEG_TO_RGB_960X540)
 add_registry_entry(PhysicalFunction OctetLength KEY OCTET_LENGTH)
 add_registry_entry(PhysicalFunction ToBase64 KEY TO_BASE64)

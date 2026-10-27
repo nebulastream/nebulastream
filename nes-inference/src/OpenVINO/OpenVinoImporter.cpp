@@ -171,14 +171,23 @@ std::expected<void, ImportError> validateBatchDimension(const std::vector<size_t
 }
 
 template <typename NodeType>
-std::expected<void, ImportError> validateF32Tensor(const ov::Output<NodeType>& tensor, std::string_view role)
+std::expected<TensorElementType, ImportError> tensorElementTypeFrom(const ov::Output<NodeType>& tensor, std::string_view role)
 {
-    if (tensor.get_element_type() != ov::element::f32)
+    const auto elementType = tensor.get_element_type();
+    if (elementType == ov::element::f32)
     {
-        return std::unexpected(
-            ImportError{fmt::format("OpenVINO model {} tensor must be f32, got {}", role, tensor.get_element_type().get_type_name())});
+        return TensorElementType::FLOAT32;
     }
-    return {};
+    if (elementType == ov::element::u8)
+    {
+        return TensorElementType::UINT8;
+    }
+    if (elementType == ov::element::i64)
+    {
+        return TensorElementType::INT64;
+    }
+    return std::unexpected(ImportError{
+        fmt::format("OpenVINO model {} tensor must be f32, u8, or i64, got {}", role, elementType.get_type_name())});
 }
 
 }
@@ -298,13 +307,15 @@ std::expected<ImportedModel, ImportError> OpenVinoImporter::importModel(const st
 
         const auto input = model->input(0);
         const auto output = model->output(0);
-        if (auto valid = validateF32Tensor(input, "input"); !valid)
+        auto inputElementType = tensorElementTypeFrom(input, "input");
+        if (!inputElementType)
         {
-            return std::unexpected(valid.error());
+            return std::unexpected(inputElementType.error());
         }
-        if (auto valid = validateF32Tensor(output, "output"); !valid)
+        auto outputElementType = tensorElementTypeFrom(output, "output");
+        if (!outputElementType)
         {
-            return std::unexpected(valid.error());
+            return std::unexpected(outputElementType.error());
         }
 
         auto inputShape = shapeFromPartial(input.get_partial_shape(), "input");
@@ -331,7 +342,9 @@ std::expected<ImportedModel, ImportError> OpenVinoImporter::importModel(const st
                 .modelWeights = detail::RefCountedByteBuffer::fromBytes(*binBytes)},
             {},
             std::move(*inputShape),
-            std::move(*outputShape));
+            std::move(*outputShape),
+            *inputElementType,
+            *outputElementType);
     }
     catch (const std::exception& exception)
     {
