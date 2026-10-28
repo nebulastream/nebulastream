@@ -28,10 +28,20 @@ DistributedLogicalPlan OperatorPlacer::place(LogicalPlan plan) const
 {
     BottomUpOperatorPlacer(copyPtr(workerCatalog)).apply(plan);
 
-    const auto ftPlacer = FTPlacer(copyPtr(workerCatalog));
-    // TODO toggle fault tolerace on/off
-    (void) addFaultTolerance;
-    const auto regionAssignment = ftPlacer.apply(plan);
+    RegionAssignment regionAssignment;
+    if (addFaultTolerance)
+    {
+        regionAssignment = FTPlacer(copyPtr(workerCatalog), defaultQueryOptimization.defaultFTStrategy.getValue()).apply(plan);
+    }
+    else
+    {
+        RegionAssignment::RegionId noFtRegion = 0;
+        for (auto& worker : workerCatalog->getAllWorkers())
+        {
+            regionAssignment.assignNode(worker.host, noFtRegion);
+        }
+        regionAssignment.setStrategy(noFtRegion, RegionStrategy::DEDUPLICATE_ONLY);
+    }
 
     return QueryDecomposer(copyPtr(workerCatalog), copyPtr(sourceCatalog), copyPtr(sinkCatalog))
         .decompose(plan, regionAssignment, defaultQueryOptimization.network);

@@ -49,7 +49,7 @@ public:
     /// share (see unpooled_memory_fraction) and a pooled share; the pooled share is divided into operator buffers.
     UIntOption totalMemoryInBytes
         = {"total_memory_in_bytes",
-           "268435456",
+           "2684354560",
            "Total memory budget in bytes for the global buffer pool (pooled + unpooled).",
            {std::make_shared<NumberValidation>(), std::make_shared<NonZeroValidation>()}};
 
@@ -58,7 +58,7 @@ public:
     /// instead of the worker running out of physical memory.
     FloatOption unpooledMemoryFraction
         = {"unpooled_memory_fraction",
-           "0.5",
+           "0.9",
            "Fraction (0.0-1.0) of total memory reserved for unpooled buffers.",
            {std::make_shared<FloatValidation>(0, 1)}};
 

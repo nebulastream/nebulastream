@@ -43,6 +43,7 @@ const MAX_RETRIES: usize = 10;
 #[derive(Debug)]
 pub struct FaultInjectingReader<R> {
     inner: R,
+    // sdasdasd
 }
 
 #[derive(Debug)]
