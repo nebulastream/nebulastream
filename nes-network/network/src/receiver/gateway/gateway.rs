@@ -61,7 +61,7 @@ pub struct ReceiverGateway {
     log_base: PathBuf,
     log_manager: Option<LogManager>,
     data_queue: DataQueue,
-    input_rx: UnboundedReceiver<TupleBufferAndChannel>,
+    input_rx: Receiver<TupleBufferAndChannel>,
     writer_tx: UnboundedSender<WriteRequest>,
     writer_control_tx: UnboundedSender<LogControlMessage>,
     writer_backchannel_rx: UnboundedReceiver<LogBackchannelMessage>,
@@ -71,7 +71,7 @@ pub struct ReceiverGateway {
 
 #[derive(Clone)]
 pub struct ReceiverGatewayHandle {
-    pub input_tx: UnboundedSender<TupleBufferAndChannel>,
+    pub input_tx: Sender<TupleBufferAndChannel>,
     pub control_tx: UnboundedSender<GatewayControlMessage>,
 }
 
@@ -88,7 +88,7 @@ impl ReceiverGateway {
         let checkpoint_interval = ft_options.checkpoint_interval();
         let base_path = ft_options.backup_path;
 
-        let (input_tx, input_rx) = unbounded_channel::<TupleBufferAndChannel>();
+        let (input_tx, input_rx) = channel::<TupleBufferAndChannel>(10);
         let (control_tx, control_rx) = unbounded_channel::<GatewayControlMessage>();
 
         //let (writer_tx, writer_rx) = channel::<WriteRequest>(WRITER_CHANNEL_CAPACITY);

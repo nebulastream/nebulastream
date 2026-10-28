@@ -96,7 +96,7 @@ async fn channel_handler<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         return Ok(ChannelHandlerStatus::ClosedByOtherSide);
                     },
                 };
-                let result = gateway.input_tx.send((buffer, ack_tx.clone()));
+                let result = gateway.input_tx.send((buffer, ack_tx.clone())).await;
                 match result {
                     Ok(_) => {},
                     Err(err) => {
