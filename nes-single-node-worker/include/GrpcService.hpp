@@ -41,6 +41,10 @@ public:
 
     grpc::Status ResetChannels(grpc::ServerContext*, const ResetChannelsRequest*, google::protobuf::Empty*) override;
 
+    grpc::Status RegisterFailpoints(grpc::ServerContext*, const RegisterFailpointsRequest*, google::protobuf::Empty*) override;
+
+    grpc::Status CheckFailpointsTriggered(grpc::ServerContext*, const google::protobuf::Empty*, CheckFailpointsTriggeredResponse*) override;
+
     explicit GRPCServer(SingleNodeWorker&& delegate, Host host) : delegate(std::move(delegate)) , host(std::move(host)) { }
 
 private:

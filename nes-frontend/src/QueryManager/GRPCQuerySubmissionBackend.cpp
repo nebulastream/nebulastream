@@ -228,14 +228,46 @@ std::expected<void, Exception> GRPCQuerySubmissionBackend::resetChannels(std::ve
         "Status: {}\nMessage: {}\nDetail: {}", magic_enum::enum_name(status.error_code()), status.error_message(), status.error_details())};
 }
 
-std::expected<void, Exception> GRPCQuerySubmissionBackend::registerFailpoints(std::string& _)
+std::expected<void, Exception> GRPCQuerySubmissionBackend::registerFailpoints(std::string& config)
 {
-    throw std::runtime_error("registerFailpoints not yet implemented for this grpc");
+    grpc::ClientContext context;
+    RegisterFailpointsRequest request;
+    request.set_config(config);
+    google::protobuf::Empty response;
+
+    const auto status = stub->RegisterFailpoints(&context, request, &response);
+    if (status.ok())
+    {
+        return {};
+    }
+    return std::unexpected{UnknownException(
+        "could not register failpoints \nStatus: {}\nMessage: {}\nDetail: {}",
+        magic_enum::enum_name(status.error_code()),
+        status.error_message(),
+        status.error_details())};
 }
 
 std::expected<std::vector<std::string>, Exception> GRPCQuerySubmissionBackend::checkFailpointsTriggered()
 {
-    throw std::runtime_error("checkFailpointsTriggered not yet implemented for grpc");
+    grpc::ClientContext context;
+    const google::protobuf::Empty request;
+    CheckFailpointsTriggeredResponse response;
+
+    const auto status = stub->CheckFailpointsTriggered(&context, request, &response);
+    if (!status.ok())
+    {
+        return std::unexpected{UnknownException(
+            "could not check triggered failpoints \nStatus: {}\nMessage: {}\nDetail: {}",
+            magic_enum::enum_name(status.error_code()),
+            status.error_message(),
+            status.error_details())};
+    }
+    std::vector<std::string> pending;
+    for (auto& tag : response.pendingfailpoints())
+    {
+        pending.emplace_back(tag);
+    }
+    return pending;
 }
 
 BackendProvider createGRPCBackend()

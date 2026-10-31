@@ -251,4 +251,33 @@ grpc::Status GRPCServer::ResetChannels(grpc::ServerContext* context, const Reset
         context);
 }
 
+grpc::Status
+GRPCServer::RegisterFailpoints(grpc::ServerContext* context, const RegisterFailpointsRequest* request, google::protobuf::Empty*)
+{
+    initActiveFaultContext(host);
+    return tryWithDefaultHandling(
+        [&]
+        {
+            getActiveFaultContext()->configure(request->config());
+            return grpc::Status::OK;
+        },
+        context);
+}
+
+grpc::Status GRPCServer::CheckFailpointsTriggered(
+    grpc::ServerContext* context, const google::protobuf::Empty*, CheckFailpointsTriggeredResponse* response)
+{
+    initActiveFaultContext(host);
+    return tryWithDefaultHandling(
+        [&]
+        {
+            for (auto& name : getActiveFaultContext()->pendingFailpoints())
+            {
+                response->add_pendingfailpoints(std::move(name));
+            }
+            return grpc::Status::OK;
+        },
+        context);
+}
+
 }

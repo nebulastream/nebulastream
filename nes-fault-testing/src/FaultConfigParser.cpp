@@ -101,22 +101,37 @@ std::string resolveRelativePath(const std::filesystem::path& baseDir, const std:
     return (baseDir / p).lexically_normal().string();
 }
 
+FaultConfigMode parseMode(const std::string& mode)
+{
+    if (mode == "SYSTESTS")
+    {
+        return FaultConfigMode::SYSTESTS;
+    }
+    if (mode == "CLI")
+    {
+        return FaultConfigMode::CLI;
+    }
+    throw std::runtime_error("unknown failpoint config mode: " + mode);
+}
+
 FaultTestCase parseTestcase(const YAML::Node& node, const std::filesystem::path& baseDir)
 {
-    auto mode = node["mode"].as<std::string>();
-    assert(mode == "SYSTESTS");
-    auto queries = node["queries"];
-    auto systests = parseSystests(queries);
+    auto mode = parseMode(node["mode"].as<std::string>());
 
     std::stringstream ss;
     ss << node;
     auto globalConfig = ss.str();
 
     FaultTestCase ftc;
+    ftc.mode = mode;
     ftc.globalConfig = globalConfig;
-    for (const auto& systestFile : systests)
+
+    if (mode == FaultConfigMode::SYSTESTS)
     {
-        ftc.systestFiles.push_back(resolveRelativePath(baseDir, systestFile));
+        for (const auto& systestFile : parseSystests(node["queries"]))
+        {
+            ftc.systestFiles.push_back(resolveRelativePath(baseDir, systestFile));
+        }
     }
     if (const auto& topology = node["topology"])
     {

@@ -21,6 +21,7 @@
 //! The core abstraction is the `Communication` trait, which allows the networking layer
 //! to be agnostic to the underlying transport mechanism.
 
+use crate::check_network_fault;
 use crate::memcom;
 use crate::memcom::{SimplexStreamWriter, memcom_bind, memcom_connect, FaultInjectingReader, FaultInjectingWriter};
 use crate::protocol::{ConnectionIdentifier, ThisConnectionIdentifier};
@@ -92,29 +93,35 @@ impl TcpCommunication {
 }
 
 impl CommunicationListener for TcpCommunicationListener {
-    type Reader = OwnedReadHalf;
-    type Writer = OwnedWriteHalf;
+    type Reader = FaultInjectingReader<OwnedReadHalf>;
+    type Writer = FaultInjectingWriter<OwnedWriteHalf>;
 
     async fn listen(&mut self) -> Result<Channel<Self::Reader, Self::Writer>> {
-        let (stream, _) = self
-            .listener_port
-            .lock()
-            .await
-            .accept()
-            .await
-            .map_err(|e| format!("Could not bind to port: {}", e))?;
-        let (rx, tx) = stream.into_split();
+        loop {
+            let (stream, _) = self
+                .listener_port
+                .lock()
+                .await
+                .accept()
+                .await
+                .map_err(|e| format!("Could not bind to port: {}", e))?;
+            if check_network_fault!() {
+                drop(stream);
+                continue;
+            }
+            let (rx, tx) = stream.into_split();
 
-        Ok(Channel {
-            reader: rx,
-            writer: tx,
-        })
+            return Ok(Channel {
+                reader: FaultInjectingReader::new(rx),
+                writer: FaultInjectingWriter::new(tx),
+            });
+        }
     }
 }
 impl Communication for TcpCommunication {
     type Listener = TcpCommunicationListener;
-    type Reader = OwnedReadHalf;
-    type Writer = OwnedWriteHalf;
+    type Reader = FaultInjectingReader<OwnedReadHalf>;
+    type Writer = FaultInjectingWriter<OwnedWriteHalf>;
     async fn bind(
         &mut self,
         this_connection_identifier: ThisConnectionIdentifier,
@@ -133,7 +140,10 @@ impl Communication for TcpCommunication {
     async fn connect(
         &self,
         identifier: &ConnectionIdentifier,
-    ) -> Result<Channel<OwnedReadHalf, OwnedWriteHalf>> {
+    ) -> Result<Channel<Self::Reader, Self::Writer>> {
+        if check_network_fault!() {
+            return Err("connection killed".into());
+        }
         let address = identifier.to_socket_address().await?;
         let socket =
             TcpSocket::new_v4().map_err(|e| format!("Could not create TCP socket: {e:?}"))?;
@@ -143,8 +153,8 @@ impl Communication for TcpCommunication {
             .map_err(|e| format!("Could not connect to {address:?}: {e:?}"))?;
         let (rx, tx) = stream.into_split();
         Ok(Channel {
-            reader: rx,
-            writer: tx,
+            reader: FaultInjectingReader::new(rx),
+            writer: FaultInjectingWriter::new(tx),
         })
     }
 }

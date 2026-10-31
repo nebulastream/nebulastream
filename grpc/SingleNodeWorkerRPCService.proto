@@ -25,6 +25,8 @@ service WorkerRPCService {
   rpc RequestStatus (WorkerStatusRequest) returns (WorkerStatusResponse) {}
   rpc RequestVersion (google.protobuf.Empty) returns (VersionResponse) {}
   rpc ResetChannels (ResetChannelsRequest) returns (google.protobuf.Empty) {}
+  rpc RegisterFailpoints (RegisterFailpointsRequest) returns (google.protobuf.Empty) {}
+  rpc CheckFailpointsTriggered (google.protobuf.Empty) returns (CheckFailpointsTriggeredResponse) {}
 }
 
 message VersionResponse {
@@ -46,6 +48,14 @@ message StopQueryRequest {
 
 message ResetChannelsRequest {
     repeated string channels = 1;
+}
+
+message RegisterFailpointsRequest {
+    string config = 1;
+}
+
+message CheckFailpointsTriggeredResponse {
+    repeated string pendingFailpoints = 1;
 }
 
 enum QueryState {

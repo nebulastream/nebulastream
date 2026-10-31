@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <initializer_list>
 #include <iostream>
@@ -450,6 +451,18 @@ struct convert<NES::CLI::QueryConfig>
 
 namespace
 {
+std::string readFaultConfigFile(const std::string& path)
+{
+    std::ifstream file{path};
+    if (!file)
+    {
+        throw NES::InvalidConfigParameter("Could not open failpoint config file: {}", path);
+    }
+    std::stringstream buffer;
+    buffer << file.rdbuf();
+    return buffer.str();
+}
+
 NES::CLI::QueryConfig getTopologyPath(const argparse::ArgumentParser& parser)
 {
     /// Check -t flag first
@@ -789,6 +802,14 @@ void doQuerySubmission(const argparse::ArgumentParser& program, const argparse::
     if (program.is_subcommand_used("start"))
     {
         bool supervise = subcommand.get<bool>("--supervise");
+        if (auto failpointsPath = subcommand.present<std::string>("--failpoints"))
+        {
+            auto failpointsConfig = readFaultConfigFile(*failpointsPath);
+            if (auto result = queryManager->registerFailpoints(failpointsConfig); !result)
+            {
+                throw std::move(result.error().front());
+            }
+        }
         NES::CLI::QueryStateBackend stateBackend;
         NES::QueryStatementHandler queryStatementHandler{queryManager, queryOptimizer};
         for (const auto& query : queries)
@@ -869,6 +890,8 @@ int main(int argc, char** argv)
         ArgumentParser startQuery("start");
         startQuery.add_argument("queries").nargs(argparse::nargs_pattern::any);
         startQuery.add_argument("--supervise").flag().help("Run blocking query supervision for fault tolerance");
+        startQuery.add_argument("--failpoints").help(
+        "Path to failpoint config yaml file");
 
         ArgumentParser stopQuery("stop");
         stopQuery.add_argument("queryId").nargs(argparse::nargs_pattern::at_least_one);

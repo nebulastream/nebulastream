@@ -23,9 +23,16 @@
 namespace NES
 {
 
+enum FaultConfigMode
+{
+    SYSTESTS,
+    CLI,
+};
+
 class FaultTestCase
 {
 public:
+    FaultConfigMode mode = FaultConfigMode::SYSTESTS;
     std::vector<std::string> systestFiles;
     std::string globalConfig;
     std::string topologyConfig;
