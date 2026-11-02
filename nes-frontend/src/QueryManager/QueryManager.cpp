@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 #include <Identifiers/Identifiers.hpp>
+#include <Identifiers/NESStrongTypeFormat.hpp>
 #include <Listeners/QueryLog.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <QueryManager/QueryManagementUtils.hpp>
@@ -35,6 +36,7 @@
 #include <Util/Pointers.hpp>
 #include <cpptrace/from_current_macros.hpp>
 #include <fmt/ranges.h>
+#include <magic_enum/magic_enum.hpp>
 #include <DistributedLogicalPlan.hpp>
 #include <DistributedQuery.hpp>
 #include <ErrorHandling.hpp>
@@ -448,6 +450,10 @@ std::expected<DistributedQueryStatus, std::vector<Exception>> QueryManager::supe
         if (queryStatus->getGlobalQueryStatus() == DistributedQueryStatus::Stopped
             || queryStatus->getGlobalQueryStatus() == DistributedQueryStatus::Failed)
         {
+            NES_INFO(
+                "Query supervisor: query {} reached status {}",
+                distributedQueryId,
+                magic_enum::enum_name(queryStatus->getGlobalQueryStatus()));
             return queryStatus->getGlobalQueryStatus();
         }
     }

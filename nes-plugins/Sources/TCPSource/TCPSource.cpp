@@ -249,7 +249,7 @@ bool TCPSource::fillBuffer(TupleBuffer& tupleBuffer, size_t& numReceivedBytes)
             NES_TRACE("No data received from {}:{}.", socketHost, socketPort);
             if (numReceivedBytes == 0)
             {
-                NES_INFO("TCP Source detected EoS");
+                NES_INFO("TCP Source detected EoS (socket {}:{}, fd {})", socketHost, socketPort, sockfd);
                 readWasValid = false;
                 break;
             }

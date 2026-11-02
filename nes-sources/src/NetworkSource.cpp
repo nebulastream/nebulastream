@@ -106,6 +106,10 @@ Source::FillTupleBufferResult NetworkSource::fillTupleBuffer(TupleBuffer& tupleB
     /// Receive Buffer has failed, which means that the queue was closed.
     /// The SourceThread logic will figure out if the queue was closed by an external source (i.e. the other side of the network connection)
     /// or because of a stop_request.
+    NES_INFO(
+        "NetworkSource {} received EOS/stop signal (stop_requested: {})",
+        channelId,
+        stopToken.stop_requested());
     return FillTupleBufferResult::eos(); /// End of Stream
 }
 
