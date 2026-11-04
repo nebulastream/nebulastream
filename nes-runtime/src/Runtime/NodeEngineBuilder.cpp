@@ -24,6 +24,7 @@
 #include <Runtime/BufferManager.hpp>
 #include <Runtime/NodeEngine.hpp>
 #include <Sources/SourceProvider.hpp>
+#include <Util/Tracing.hpp>
 #include <QueryEngine.hpp>
 
 namespace NES
@@ -37,6 +38,8 @@ NodeEngineBuilder::NodeEngineBuilder(const WorkerConfiguration& workerConfigurat
 
 std::unique_ptr<NodeEngine> NodeEngineBuilder::build(const Host& host)
 {
+    Tracing::setup(workerConfiguration.tracingEnabled.getValue(), host.getRawValue());
+
     auto bufferManager = BufferManager::create(
         workerConfiguration.totalMemoryInBytes.getValue(),
         workerConfiguration.unpooledMemoryFraction.getValue(),

@@ -137,6 +137,7 @@ pub(super) type ChannelCommandQueueListener = async_channel::Receiver<ChannelCom
 /// - Cancellation token is triggered
 /// - Unrecoverable error occurs
 pub(super) struct ChannelHandler<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> {
+    host: ThisConnectionIdentifier,
     cancellation_token: CancellationToken,
     pending_writes: VecDeque<TupleBuffer>,
     wait_for_ack: HashMap<OriginSequenceNumber, TupleBuffer>,
@@ -147,6 +148,8 @@ pub(super) struct ChannelHandler<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> {
     max_pending_acks: usize,
     is_region_bridge: bool,
     own_controller: NetworkServiceController,
+    buffers_sent: u64,
+    throughput_interval: tokio::time::Interval,
 }
 
 
@@ -164,6 +167,7 @@ type InternalResult<T> = std::result::Result<T, ErrorOrStatus>;
 
 impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
     pub fn new(
+        host: ThisConnectionIdentifier,
         cancellation_token: CancellationToken,
         queue: ChannelCommandQueueListener,
         reader: DataChannelSenderReader<R>,
@@ -173,6 +177,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
         own_controller: NetworkServiceController,
     ) -> Self {
         Self {
+            host,
             cancellation_token,
             pending_writes: Default::default(),
             wait_for_ack: Default::default(),
@@ -183,6 +188,8 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
             max_pending_acks,
             is_region_bridge,
             own_controller,
+            buffers_sent: 0,
+            throughput_interval: tokio::time::interval(Duration::from_secs(1)),
         }
     }
     /// Handles commands from the `SenderChannel` (software side).
@@ -196,7 +203,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
         channel_control_message: ChannelCommand,
     ) -> InternalResult<()> {
         match channel_control_message {
-            ChannelCommand::Data(data) => {
+            ChannelCommand::Data(mut data) => {
 
                 if !data.closing && failpoint!("sender.drop_random") {
                     // 1/3 of sequence numbers are dropped entirely
@@ -214,6 +221,8 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
                         _ => unreachable!(),
                     }
                 }
+
+                data.append_trace(&self.host.to_string(), "sender_pending");
 
                 self.pending_writes.push_back(data)
             }
@@ -334,14 +343,17 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
     /// future was dropped, the buffer would be stranded in `wait_for_ack`
     /// without ever being sent — the receiver would never ack it.
     async fn send_pending(
+        host: &ThisConnectionIdentifier,
         cancel_token: &CancellationToken,
         writer: &mut DataChannelSenderWriter<W>,
         pending_writes: &mut VecDeque<TupleBuffer>,
         wait_for_ack: &mut HashMap<OriginSequenceNumber, TupleBuffer>,
+        buffers_sent: &mut u64,
     ) -> InternalResult<()> {
-        let Some(buffer) = pending_writes.front() else {
+        let Some(buffer) = pending_writes.front_mut() else {
             return Ok(());
         };
+        buffer.append_trace(&host.to_string(), "sender_before_send");
         let sequence_number = buffer.sequence();
         trace!("Sending {:?}", sequence_number);
 
@@ -361,6 +373,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
                     wait_for_ack.insert(sequence_number, buffer).is_none(),
                     "Logic Error: Sequence Number was already in the wait_for_ack map. This indicates that the same sequence number was sent via a single channel."
                 );
+                *buffers_sent += 1;
             }
             Err(_) => {
                 // feed() failed — buffer stays in pending_writes for retry
@@ -451,12 +464,16 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
                 request = Self::read_from_software(&self.cancellation_token, &mut self.queue), if should_read_from_software => {
                     self.handle_request(request?).await?;
                 },
-                send_result = Self::send_pending(&self.cancellation_token, &mut self.writer, &mut self.pending_writes, &mut self.wait_for_ack), if should_send_pending => {
+                send_result = Self::send_pending(&self.host, &self.cancellation_token, &mut self.writer, &mut self.pending_writes, &mut self.wait_for_ack, &mut self.buffers_sent), if should_send_pending => {
                     send_result?;
                 },
                 _ = tokio::time::sleep(Duration::from_secs(10)) => {
                     warn!("No progress for 10 seconds (pending: {}, wait_for_ack: {})",
                         self.pending_writes.len(), self.wait_for_ack.len());
+                },
+                _ = self.throughput_interval.tick() => {
+                    info!("Sender channel {} throughput: {} buffers/s", self.host, self.buffers_sent);
+                    self.buffers_sent = 0;
                 },
             }
         }
@@ -521,7 +538,7 @@ async fn channel_handler(
         pending_channel.id
     );
     let (reader, writer) = match create_channel(
-        this_connection,
+        this_connection.clone(),
         target_connection.clone(),
         pending_channel.id,
         communication,
@@ -535,6 +552,7 @@ async fn channel_handler(
     };
 
     let mut handler = ChannelHandler::new(
+        this_connection,
         pending_channel.cancellation,
         pending_channel.queue,
         reader,
@@ -656,10 +674,10 @@ pub(super) fn create_tombstone_handler(
                  {
                      None => return,
                      Some(Ok(cmd)) => cmd,
-                     Some(Err(err)) => return, 
+                     Some(Err(err)) => return,
                  };
 
-                 // throw away all outputs; confirm flush immediately 
+                 // throw away all outputs; confirm flush immediately
                  match channel_control_message {
                      ChannelCommand::Data(data) => {}
                      ChannelCommand::Flush(done) => {

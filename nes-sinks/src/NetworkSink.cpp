@@ -31,6 +31,7 @@
 #include <Sinks/Sink.hpp>
 #include <Sinks/SinkDescriptor.hpp>
 #include <Util/Logger/Logger.hpp>
+#include <Util/Tracing.hpp>
 #include <Util/Variant.hpp>
 #include <boost/asio/detail/chrono.hpp>
 #include <boost/date_time/posix_time/posix_time_duration.hpp>
@@ -124,6 +125,13 @@ void NetworkSink::execute(const TupleBuffer& inputBuffer, PipelineExecutionConte
         for (const auto& barrier : currentBuffer->getBarriers()) {
             rust_barriers.push_back(rust::String(barrier));
         }
+
+        Tracing::appendTrace(*currentBuffer, "network_sink_attempt");
+        rust::Vec<rust::String> rust_trace;
+        for (const auto& record : currentBuffer->getTrace()) {
+            rust_trace.push_back(rust::String(record));
+        }
+
         /// Set buffer header
         const SerializedTupleBufferHeader metadata{
             .sequence_number = currentBuffer->getSequenceNumber().getRawValue(),
@@ -134,7 +142,8 @@ void NetworkSink::execute(const TupleBuffer& inputBuffer, PipelineExecutionConte
             .number_of_tuples = currentBuffer->getNumberOfTuples(),
             .watermark = currentBuffer->getWatermark().getRawValue(),
             .last_chunk = currentBuffer->isLastChunk(),
-            .barriers = rust_barriers,};
+            .barriers = rust_barriers,
+            .trace = rust_trace,};
 
         /// Set child buffers
         std::vector<rust::Slice<const uint8_t>> children;

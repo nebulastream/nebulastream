@@ -60,6 +60,12 @@ void TupleBufferBuilder::setMetadata(const SerializedTupleBufferHeader& metaData
         barriers.emplace_back(barrier);
     }
     buffer.setBarriers(barriers);
+
+    std::vector<std::string> trace;
+    for (const auto& record : metaData.trace) {
+        trace.emplace_back(record);
+    }
+    buffer.setTrace(trace);
 }
 
 void TupleBufferBuilder::setData(rust::Slice<const uint8_t> data)

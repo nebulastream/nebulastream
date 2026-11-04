@@ -136,6 +136,7 @@ void EmitPhysicalOperator::emitRecordBuffer(
     {
         recordBuffer.setBarriers(ctx.barriers);
     }
+    recordBuffer.setTrace(ctx.trace);
 
     setChunkNumber(ctx, operatorHandlerId, potentialLastChunk, ctx.chunkNumber, ctx.lastChunk, recordBuffer.getReference());
 

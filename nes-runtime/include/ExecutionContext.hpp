@@ -119,6 +119,7 @@ struct ExecutionContext final
     nautilus::val<Epoch> currentEpoch;
     nautilus::val<Epoch> originEpoch;
     nautilus::val<int8_t*> barriers;
+    nautilus::val<int8_t*> trace;
 
 private:
     std::unordered_map<OperatorId, std::unique_ptr<OperatorState>> localStateMap;

@@ -118,7 +118,7 @@ pub type OriginSequenceNumber = (u64, u64, u64);
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum DataChannelResponse {
-    AckData(OriginSequenceNumber, u64), // Buffer sequence number, Low-watermark sequence number 
+    AckData(OriginSequenceNumber, u64), // Buffer sequence number, Low-watermark sequence number
     NAckData(OriginSequenceNumber),
     Close,
 }
@@ -138,11 +138,19 @@ pub struct TupleBuffer {
     pub child_buffers: Vec<Vec<u8>>,
     pub closing: bool,
     pub barriers: Vec<String>,
+    pub trace: Vec<String>,
 }
 
 impl TupleBuffer {
     pub fn sequence(&self) -> OriginSequenceNumber {
         (self.origin_id, self.sequence_number, self.chunk_number)
+    }
+
+    pub fn append_trace(&mut self, host: &str, tag: &str) {
+        if !self.trace.is_empty() {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+            self.trace.push(format!("{host}|{tag}|{now}"));
+        }
     }
 }
 

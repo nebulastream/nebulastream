@@ -27,6 +27,7 @@
 #include <Sources/Source.hpp>
 #include <Sources/SourceDescriptor.hpp>
 #include <Util/Logger/Logger.hpp>
+#include <Util/Tracing.hpp>
 #include <fmt/format.h>
 #include <nes-network-bindings/lib.h>
 #include <rust/cxx.h>
@@ -100,6 +101,7 @@ Source::FillTupleBufferResult NetworkSource::fillTupleBuffer(TupleBuffer& tupleB
 
     if (receive_buffer(**channel, builder))
     {
+        Tracing::appendTrace(tupleBuffer, "network_source");
         return FillTupleBufferResult::withBytes(tupleBuffer.getNumberOfTuples()); /// Received one buffer
     }
 

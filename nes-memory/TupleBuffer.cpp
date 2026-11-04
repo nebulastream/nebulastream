@@ -193,6 +193,16 @@ void TupleBuffer::setBarriers(std::vector<std::string> barriers) noexcept
     controlBlock->setBarriers(std::vector(barriers));
 }
 
+std::vector<std::string>& TupleBuffer::getTrace() const noexcept
+{
+    return controlBlock->getTrace();
+}
+
+void TupleBuffer::setTrace(std::vector<std::string> trace) noexcept
+{
+    controlBlock->setTrace(std::vector(trace));
+}
+
 void TupleBuffer::setCreationTimestampInMS(const Timestamp value) noexcept
 {
     controlBlock->setCreationTimestamp(value);

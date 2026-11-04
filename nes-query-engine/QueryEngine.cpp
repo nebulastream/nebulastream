@@ -42,6 +42,7 @@
 #include <folly/MPMCQueue.h>
 #include <DelayedTaskSubmitter.hpp>
 #include <EngineLogger.hpp>
+#include <Util/Tracing.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutablePipelineStage.hpp>
 #include <ExecutableQueryPlan.hpp>
@@ -550,6 +551,9 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
 
         );
         pool.statistic->onEvent(TaskExecutionStart{WorkerThread::id, task.queryId, pipeline->id, taskId, task.buf.getNumberOfTuples()});
+
+        Tracing::appendTrace(task.buf, "work_task");
+
         pipeline->stage->execute(task.buf, pec);
 
         if (requiresTaskRepetition)

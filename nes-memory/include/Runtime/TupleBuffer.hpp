@@ -183,6 +183,9 @@ public:
     void setBarriers(std::vector<std::string> barriers) noexcept;
     [[nodiscard]] const std::vector<std::string>& getBarriers() const noexcept;
 
+    void setTrace(std::vector<std::string> trace) noexcept;
+    [[nodiscard]] std::vector<std::string>& getTrace() const noexcept;
+
     void setCreationTimestampInMS(Timestamp value) noexcept;
 
     [[nodiscard]] OriginId getOriginId() const noexcept;

@@ -36,6 +36,7 @@
 #include <ErrorHandling.hpp>
 #include <FaultSimulator.hpp>
 #include <Thread.hpp>
+#include <Util/Tracing.hpp>
 #include <scope_guard.hpp>
 
 namespace NES
@@ -75,6 +76,10 @@ void addBufferMetaData(OriginId originId, SequenceNumber sequenceNumber, TupleBu
     }
     buffer.setChunkNumber(INITIAL_CHUNK_NUMBER);
     buffer.setLastChunk(true);
+
+    thread_local Tracing::TupleBufferSampler traceSampler;
+    Tracing::sampleAndInitTrace(buffer, "source_thread", traceSampler);
+
     NES_TRACE(
         "Setting the buffer metadata for source {} with originId={} sequenceNumber={} chunkNumber={} lastChunk={}",
         buffer.getOriginId(),

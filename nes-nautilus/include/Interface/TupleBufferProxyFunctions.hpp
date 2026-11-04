@@ -133,4 +133,14 @@ inline void NES_Memory_TupleBuffer_setBarriers(TupleBuffer* tupleBuffer, int8_t*
     tupleBuffer->setBarriers(*reinterpret_cast<std::vector<std::string>*>(barriers));
 };
 
+inline int8_t* NES_Memory_TupleBuffer_getTrace(const TupleBuffer* tupleBuffer)
+{
+    return reinterpret_cast<int8_t*>(const_cast<std::vector<std::string>*>(&tupleBuffer->getTrace()));
+};
+
+inline void NES_Memory_TupleBuffer_setTrace(TupleBuffer* tupleBuffer, int8_t* trace)
+{
+    tupleBuffer->setTrace(*reinterpret_cast<std::vector<std::string>*>(trace));
+};
+
 }

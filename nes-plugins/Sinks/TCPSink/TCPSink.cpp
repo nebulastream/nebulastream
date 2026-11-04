@@ -27,6 +27,7 @@
 #include <Runtime/TupleBuffer.hpp>
 #include <Sinks/SinkDescriptor.hpp>
 #include <Util/Logger/Logger.hpp>
+#include <Util/Tracing.hpp>
 #include <fmt/format.h>
 #include <BackpressureChannel.hpp>
 #include <ErrorHandling.hpp>
@@ -162,6 +163,15 @@ void TCPSink::execute(const TupleBuffer& inputTupleBuffer, PipelineExecutionCont
 {
     PRECONDITION(inputTupleBuffer, "Invalid input buffer in TCPSink.");
     PRECONDITION(isOpen, "Sink was not opened");
+
+    {
+        TupleBuffer traced = inputTupleBuffer;
+        Tracing::appendTrace(traced, "tcp_sink");
+        if (!traced.getTrace().empty())
+        {
+            NES_INFO("Trace (tcp_sink {}:{}): {}", socketHost, socketPort, Tracing::formatTrace(traced.getTrace()));
+        }
+    }
 
     const auto data = inputTupleBuffer.getAvailableMemoryArea<char>().first(inputTupleBuffer.getNumberOfTuples());
     sendAll(data.data(), data.size());

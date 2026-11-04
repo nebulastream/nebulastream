@@ -197,6 +197,7 @@ impl SenderChannel {
             data: Vec::new(),
             child_buffers: Vec::new(),
             barriers: Vec::new(),
+            trace: Vec::new(),
         };
 
         self.try_send_data(buffer)

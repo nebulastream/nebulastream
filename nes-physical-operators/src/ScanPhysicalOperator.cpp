@@ -71,6 +71,7 @@ void ScanPhysicalOperator::open(ExecutionContext& executionCtx, RecordBuffer& re
     executionCtx.lastChunk = recordBuffer.isLastChunk();
     executionCtx.originEpoch = recordBuffer.getOriginEpoch();
     executionCtx.barriers = recordBuffer.getBarriers();
+    executionCtx.trace = recordBuffer.getTrace();
 
     if (isRawScan)
     {

@@ -107,6 +107,8 @@ public:
     void setOriginEpoch(Epoch epoch);
     [[nodiscard]] const std::vector<std::string>& getBarriers() const noexcept;
     void setBarriers(std::vector<std::string> barriers);
+    [[nodiscard]] std::vector<std::string>& getTrace() noexcept;
+    void setTrace(std::vector<std::string> trace);
     [[nodiscard]] OriginId getOriginId() const noexcept;
     void setOriginId(OriginId originId);
     void setCreationTimestamp(Timestamp timestamp);
@@ -129,6 +131,7 @@ private:
     bool lastChunk = true;
     Epoch originEpoch = INVALID_EPOCH;
     std::vector<std::string> barriers;
+    std::vector<std::string> trace;
     Timestamp creationTimestamp = Timestamp(Timestamp::INITIAL_VALUE);
     OriginId originId = INVALID_ORIGIN_ID;
     std::vector<MemorySegment*> children;

@@ -44,6 +44,7 @@ pub mod ffi {
         watermark: u64,
         last_chunk: bool,
         barriers: Vec<String>,
+        trace: Vec<String>,
     }
 
     /// Configuration for network services (sender and receiver).
@@ -457,6 +458,7 @@ fn receive_buffer(
             number_of_tuples: buffer.number_of_tuples as u64,
             last_chunk: buffer.last_chunk,
             barriers: buffer.barriers,
+            trace: buffer.trace,
         });
 
     buffer_builder.as_mut().setData(&buffer.data);
@@ -546,6 +548,7 @@ fn send_buffer(
         data: Vec::from(data),
         child_buffers: children.iter().map(|bytes| Vec::from(*bytes)).collect(),
         barriers: metadata.barriers,
+        trace: metadata.trace,
     };
 
     // Because we copy the data anyway, we don't have to reuse the buffer if sending failed.

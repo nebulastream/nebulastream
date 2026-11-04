@@ -108,6 +108,16 @@ void RecordBuffer::setBarriers(const nautilus::val<int8_t*>& barriers)
     invoke(ProxyFunctions::NES_Memory_TupleBuffer_setBarriers, buffer.asArg(), barriers);
 }
 
+nautilus::val<int8_t*> RecordBuffer::getTrace() const
+{
+    return invoke(ProxyFunctions::NES_Memory_TupleBuffer_getTrace, buffer.asArg());
+}
+
+void RecordBuffer::setTrace(const nautilus::val<int8_t*>& trace)
+{
+    invoke(ProxyFunctions::NES_Memory_TupleBuffer_setTrace, buffer.asArg(), trace);
+}
+
 nautilus::val<Timestamp> RecordBuffer::getWatermarkTs()
 {
     return {invoke(ProxyFunctions::NES_Memory_TupleBuffer_getWatermark, buffer.asArg())};

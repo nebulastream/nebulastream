@@ -269,6 +269,7 @@ impl ReceiverGateway {
                 }
                 maybe_buffer = self.input_rx.recv() => {
                     let Some((mut buffer, ack_tx)) = maybe_buffer else { break };
+                    buffer.append_trace(&self.host.to_string(), "gateway_receive");
                     if !buffer.barriers.is_empty(){
                         failpoint!("gateway.before_upstream_barrier_recieve");
                     }

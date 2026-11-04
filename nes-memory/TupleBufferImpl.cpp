@@ -139,6 +139,8 @@ bool BufferControlBlock::prepare(const std::shared_ptr<BufferRecycler>& recycler
     {
         const auto previousOwner = std::exchange(this->owningBufferRecycler, recycler);
         INVARIANT(previousOwner == nullptr, "Buffer should not retain a reference to its owner while unused");
+        // TODO clear barriers?
+        trace.clear();
         return true;
     }
     NES_ERROR("Invalid reference counter: {}", expected);
@@ -312,6 +314,16 @@ void BufferControlBlock::setOriginEpoch(Epoch epoch)
 void BufferControlBlock::setBarriers(std::vector<std::string> barriers)
 {
     this->barriers = std::move(barriers);
+}
+
+std::vector<std::string>& BufferControlBlock::getTrace() noexcept
+{
+    return trace;
+}
+
+void BufferControlBlock::setTrace(std::vector<std::string> trace)
+{
+    this->trace = std::move(trace);
 }
 
 void BufferControlBlock::setCreationTimestamp(const Timestamp timestamp)

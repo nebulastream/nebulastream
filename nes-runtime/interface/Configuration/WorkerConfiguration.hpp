@@ -85,6 +85,8 @@ public:
 
     BoolOption dumpGraph = {"dump_graph", "false", "If to dump graph of the compilation results"};
 
+    BoolOption tracingEnabled = {"tracing_enabled", "false", "enable buffer latency tracing"};
+
 private:
     std::vector<BaseOption*> getOptions() override
     {
@@ -98,7 +100,8 @@ private:
             &bufferAlignmentInBytes,
             &defaultMaxInflightBuffers,
             &dumpQueryCompilationIR,
-            &dumpGraph};
+            &dumpGraph,
+            &tracingEnabled};
     }
 };
 }
