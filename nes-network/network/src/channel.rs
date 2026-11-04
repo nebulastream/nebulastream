@@ -26,11 +26,32 @@ use crate::memcom;
 use crate::memcom::{SimplexStreamWriter, memcom_bind, memcom_connect, FaultInjectingReader, FaultInjectingWriter};
 use crate::protocol::{ConnectionIdentifier, ThisConnectionIdentifier};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::os::unix::io::AsRawFd;
 use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncWrite, ReadHalf, SimplexStream};
 use tokio::net::TcpSocket;
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::Mutex;
+
+const TCP_NOTSENT_LOWAT_BYTES: libc::c_int = 10 * 1024;
+
+fn set_tcp_notsent_lowat(socket: &TcpSocket, bytes: libc::c_int) -> std::io::Result<()> {
+    let res = unsafe {
+        libc::setsockopt(
+            socket.as_raw_fd(),
+            libc::IPPROTO_TCP,
+            libc::TCP_NOTSENT_LOWAT,
+            &bytes as *const _ as *const libc::c_void,
+            std::mem::size_of_val(&bytes) as libc::socklen_t,
+        )
+    };
+
+    if res != 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
 
 /// A bidirectional communication channel with separate reader and writer halves.
 ///
@@ -147,6 +168,8 @@ impl Communication for TcpCommunication {
         let address = identifier.to_socket_address().await?;
         let socket =
             TcpSocket::new_v4().map_err(|e| format!("Could not create TCP socket: {e:?}"))?;
+        set_tcp_notsent_lowat(&socket, TCP_NOTSENT_LOWAT_BYTES)
+            .map_err(|e| format!("Could not set TCP_NOTSENT_LOWAT: {e:?}"))?;
         let stream = socket
             .connect(address)
             .await

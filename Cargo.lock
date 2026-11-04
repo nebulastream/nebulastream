@@ -589,6 +589,7 @@ dependencies = [
  "cxx",
  "fixedbitset",
  "futures",
+ "libc",
  "log",
  "pin-project",
  "rand 0.10.3",

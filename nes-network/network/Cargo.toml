@@ -39,3 +39,4 @@ pin-project = { workspace = true }
 log = { workspace = true }
 rand = { workspace = true }
 fixedbitset = { workspace = true }
+libc = { workspace = true }
