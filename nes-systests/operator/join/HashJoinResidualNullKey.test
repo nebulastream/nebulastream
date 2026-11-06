@@ -1,0 +1,72 @@
+# name: join/HashJoinResidualNullKey.test
+# description: Equi-joins with a residual predicate on nullable keys. A tuple with a NULL key has no partner, so in an outer join a
+#              preserved-side tuple with a NULL key must come out NULL-filled, as with the nested loop join.
+# groups: [WindowOperators, Join, OuterJoin, NullHandling]
+
+# Join condition: lid = rid AND rv >= lo
+# leftStream            | rightStream           | result
+#   (1,    lo 10, t 100) | (1,    rv 15, t 150)  | match: key and residual hold
+#   (NULL, lo 0,  t 200) | (NULL, rv 5,  t 250)  | no match: NULL = NULL is NULL, although the residual holds; both sides null-filled
+#   (2,    lo 10, t 300) | (2,    rv 5,  t 350)  | no match: key matches, residual fails; both sides null-filled
+CREATE LOGICAL SOURCE leftStream(lid UINT64, lo UINT64 NOT NULL, lts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR leftStream TYPE File;
+ATTACH INLINE
+1,10,100
+,0,200
+2,10,300
+
+CREATE LOGICAL SOURCE rightStream(rid UINT64, rv UINT64 NOT NULL, rts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR rightStream TYPE File;
+ATTACH INLINE
+1,15,150
+,5,250
+2,5,350
+
+CREATE SINK sinkInner(start UINT64 NOT NULL, end UINT64 NOT NULL, lid UINT64, lo UINT64 NOT NULL, lts UINT64 NOT NULL, rid UINT64, rv UINT64 NOT NULL, rts UINT64 NOT NULL) TYPE File;
+CREATE SINK sinkLeft(start UINT64 NOT NULL, end UINT64 NOT NULL, lid UINT64, lo UINT64 NOT NULL, lts UINT64 NOT NULL, rid UINT64, rv UINT64, rts UINT64) TYPE File;
+CREATE SINK sinkRight(start UINT64 NOT NULL, end UINT64 NOT NULL, lid UINT64, lo UINT64, lts UINT64, rid UINT64, rv UINT64 NOT NULL, rts UINT64 NOT NULL) TYPE File;
+CREATE SINK sinkFull(start UINT64 NOT NULL, end UINT64 NOT NULL, lid UINT64, lo UINT64, lts UINT64, rid UINT64, rv UINT64, rts UINT64) TYPE File;
+
+# Query 1 - inner join: the NULL keys do not match each other
+SELECT *
+FROM (SELECT * FROM leftStream) INNER JOIN (SELECT * FROM rightStream)
+ON (lid = rid AND rv >= lo)
+WINDOW TUMBLING (lts, rts, size 1 sec)
+INTO sinkInner;
+----
+0,1000,1,10,100,1,15,150
+
+# Query 2 - left outer join: the left tuple with the NULL key is null-filled
+SELECT *
+FROM (SELECT * FROM leftStream) LEFT OUTER JOIN (SELECT * FROM rightStream)
+ON (lid = rid AND rv >= lo)
+WINDOW TUMBLING (lts, rts, size 1 sec)
+INTO sinkLeft;
+----
+0,1000,1,10,100,1,15,150
+0,1000,2,10,300,NULL,NULL,NULL
+0,1000,NULL,0,200,NULL,NULL,NULL
+
+# Query 3 - right outer join: the right tuple with the NULL key is null-filled
+SELECT *
+FROM (SELECT * FROM leftStream) RIGHT OUTER JOIN (SELECT * FROM rightStream)
+ON (lid = rid AND rv >= lo)
+WINDOW TUMBLING (lts, rts, size 1 sec)
+INTO sinkRight;
+----
+0,1000,1,10,100,1,15,150
+0,1000,NULL,NULL,NULL,2,5,350
+0,1000,NULL,NULL,NULL,NULL,5,250
+
+# Query 4 - full outer join: the tuples with the NULL key are null-filled on both sides
+SELECT *
+FROM (SELECT * FROM leftStream) FULL OUTER JOIN (SELECT * FROM rightStream)
+ON (lid = rid AND rv >= lo)
+WINDOW TUMBLING (lts, rts, size 1 sec)
+INTO sinkFull;
+----
+0,1000,1,10,100,1,15,150
+0,1000,2,10,300,NULL,NULL,NULL
+0,1000,NULL,0,200,NULL,NULL,NULL
+0,1000,NULL,NULL,NULL,2,5,350
+0,1000,NULL,NULL,NULL,NULL,5,250
