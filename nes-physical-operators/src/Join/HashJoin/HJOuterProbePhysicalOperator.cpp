@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <memory>
 #include <utility>
+#include <vector>
 #include <DataTypes/DataTypesUtil.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMap.hpp>
@@ -24,6 +25,7 @@
 #include <Interface/HashMap/HashMap.hpp>
 #include <Interface/NautilusBuffer.hpp>
 #include <Interface/PagedVector/PagedVectorRef.hpp>
+#include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
 #include <Interface/TimestampRef.hpp>
 #include <Join/HashJoin/HJOperatorHandler.hpp>
@@ -73,7 +75,8 @@ HJOuterProbePhysicalOperator::HJOuterProbePhysicalOperator(
     std::shared_ptr<PagedVectorTupleLayout> leftTupleLayout,
     std::shared_ptr<PagedVectorTupleLayout> rightTupleLayout,
     ChainedHashMapConfig leftHashMapBasedOptions,
-    ChainedHashMapConfig rightHashMapBasedOptions)
+    ChainedHashMapConfig rightHashMapBasedOptions,
+    std::optional<HJResidual> residual)
     : HJProbePhysicalOperatorBase(
           operatorHandlerId,
           std::move(joinFunction),
@@ -82,57 +85,128 @@ HJOuterProbePhysicalOperator::HJOuterProbePhysicalOperator(
           std::move(leftTupleLayout),
           std::move(rightTupleLayout),
           std::move(leftHashMapBasedOptions),
-          std::move(rightHashMapBasedOptions))
+          std::move(rightHashMapBasedOptions),
+          std::move(residual))
 {
 }
 
 void HJOuterProbePhysicalOperator::performNullFillProbe(
-    const BorrowedNautilusBuffer& recordBufferRef,
-    nautilus::val<uint64_t> outerOffset,
-    nautilus::val<uint64_t> outerNumberOfHashMaps,
-    nautilus::val<uint64_t> innerOffset,
-    nautilus::val<uint64_t> innerNumberOfHashMaps,
-    const ChainedHashMapConfig& outerHashMapConfig,
-    const ChainedHashMapConfig& innerHashMapConfig,
-    const std::shared_ptr<PagedVectorTupleLayout>& outerTupleLayout,
-    const Schema<QualifiedUnboundField, Ordered>& nullSideSchema,
-    ExecutionContext& executionCtx,
-    const nautilus::val<Timestamp>& windowStart,
-    const nautilus::val<Timestamp>& windowEnd) const
+    ExecutionContext& executionCtx, const NullFillConfig& staticInfo, const NullFillValues& runtimeInfo) const
 {
-    const auto outerFields = getOrderedFieldNames(outerTupleLayout->getSchema());
-
     /// Iterate all outer (preserved-side) hash maps
-    for (nautilus::val<uint64_t> outerIdx = 0; outerIdx < outerNumberOfHashMaps; ++outerIdx)
+    for (nautilus::val<uint64_t> outerIdx = 0; outerIdx < runtimeInfo.outerNumberOfHashMaps; ++outerIdx)
     {
-        auto outerHashMapBuffer = recordBufferRef.getChild(outerOffset + outerIdx);
-        const ChainedHashMapRef outerHashMap{outerHashMapBuffer, outerHashMapConfig};
+        auto outerHashMapBuffer = runtimeInfo.recordBufferRef.getChild(runtimeInfo.outerOffset + outerIdx);
+        const ChainedHashMapRef outerHashMap{outerHashMapBuffer, staticInfo.outerHashMapConfig};
 
         for (const auto outerEntry : outerHashMap)
         {
             const ChainedHashMapRef::ChainedEntryRef outerEntryRef{
-                outerEntry, outerHashMapBuffer, outerHashMapConfig.fieldKeys, outerHashMapConfig.fieldValues};
-            const PagedVectorRef outerPagedVector = loadEntryPagedVector(outerEntryRef, outerTupleLayout);
+                outerEntry, outerHashMapBuffer, staticInfo.outerHashMapConfig.fieldKeys, staticInfo.outerHashMapConfig.fieldValues};
+            const PagedVectorRef outerPagedVector = loadEntryPagedVector(outerEntryRef, staticInfo.outerTupleLayout);
 
-            /// Check all inner hash maps for a matching key
-            nautilus::val<bool> matched{false};
-            for (nautilus::val<uint64_t> innerIdx = 0; innerIdx < innerNumberOfHashMaps; ++innerIdx)
+            if (residual.has_value())
             {
-                auto innerHashMapBuffer = recordBufferRef.getChild(innerOffset + innerIdx);
-                ChainedHashMapRef innerHashMap{innerHashMapBuffer, innerHashMapConfig};
-
-                matched = matched or (findPartner(innerHashMap, outerEntryRef, outerHashMapConfig) != nullptr);
+                nullFillEntryWithResidual(executionCtx, staticInfo, runtimeInfo, *residual, outerEntryRef, outerPagedVector);
             }
-            if (!matched)
+            else
             {
-                /// Emit unmatched outer tuples with NULL-filled inner fields
-                for (auto outerIt = outerPagedVector.begin(); outerIt != outerPagedVector.end(); ++outerIt)
+                nullFillEntry(executionCtx, staticInfo, runtimeInfo, outerEntryRef, outerPagedVector);
+            }
+        }
+    }
+}
+
+void HJOuterProbePhysicalOperator::nullFillEntry(
+    ExecutionContext& executionCtx,
+    const NullFillConfig& staticInfo,
+    const NullFillValues& runtimeInfo,
+    const ChainedHashMapRef::ChainedEntryRef& outerEntryRef,
+    const PagedVectorRef& outerPagedVector) const
+{
+    nautilus::val<bool> matched{false};
+    for (nautilus::val<uint64_t> innerIdx = 0; innerIdx < runtimeInfo.innerNumberOfHashMaps; ++innerIdx)
+    {
+        auto innerHashMapBuffer = runtimeInfo.recordBufferRef.getChild(runtimeInfo.innerOffset + innerIdx);
+        ChainedHashMapRef innerHashMap{innerHashMapBuffer, staticInfo.innerHashMapConfig};
+
+        matched = matched or (findPartner(innerHashMap, outerEntryRef, staticInfo.outerHashMapConfig) != nullptr);
+    }
+    if (!matched)
+    {
+        /// Emit unmatched outer tuples with NULL-filled inner fields
+        for (auto outerIt = outerPagedVector.begin(); outerIt != outerPagedVector.end(); ++outerIt)
+        {
+            const auto outerRecord = *outerIt;
+            auto nullRecord = createNullFilledJoinedRecord(
+                outerRecord, runtimeInfo.windowStart, runtimeInfo.windowEnd, staticInfo.outerFields, staticInfo.nullSideSchema);
+            executeChild(executionCtx, nullRecord);
+        }
+    }
+}
+
+nautilus::val<bool> HJOuterProbePhysicalOperator::hasResidualPartner(
+    ExecutionContext& executionCtx,
+    const NullFillConfig& staticInfo,
+    const NullFillValues& runtimeInfo,
+    const HJResidual& activeResidual,
+    const ChainedHashMapRef::ChainedEntryRef& outerEntryRef,
+    const Record& outerRecord) const
+{
+    /// Stops at the first partner for which the residual holds. The early exit is part of the loop conditions instead of a
+    /// `break`: the loop body owns a child buffer, whose destructor is a traced call. A `break` shares that cleanup with the
+    /// fall-through path, so nautilus sees the same trace tag on both paths, merges them, and the fall-through path then
+    /// leaves the loop after the first inner hash map.
+    nautilus::val<bool> matched{false};
+    for (nautilus::val<uint64_t> innerIdx = 0; innerIdx < runtimeInfo.innerNumberOfHashMaps and not matched; ++innerIdx)
+    {
+        auto innerHashMapBuffer = runtimeInfo.recordBufferRef.getChild(runtimeInfo.innerOffset + innerIdx);
+        ChainedHashMapRef innerHashMap{innerHashMapBuffer, staticInfo.innerHashMapConfig};
+        if (const auto innerEntry = findPartner(innerHashMap, outerEntryRef, staticInfo.outerHashMapConfig); innerEntry != nullptr)
+        {
+            const ChainedHashMapRef::ChainedEntryRef innerEntryRef{
+                static_cast<nautilus::val<ChainedHashMapEntry*>>(innerEntry),
+                innerHashMapBuffer,
+                staticInfo.innerHashMapConfig.fieldKeys,
+                staticInfo.innerHashMapConfig.fieldValues};
+            const PagedVectorRef innerPagedVector = loadEntryPagedVector(innerEntryRef, staticInfo.innerTupleLayout);
+            for (auto innerIt = innerPagedVector.begin(); innerIt != innerPagedVector.end() and not matched; ++innerIt)
+            {
+                const auto innerRecord = *innerIt;
+                const auto residualRecord = createJoinedRecord(
+                    staticInfo.outerIsLeft ? outerRecord : innerRecord,
+                    staticInfo.outerIsLeft ? innerRecord : outerRecord,
+                    runtimeInfo.windowStart,
+                    runtimeInfo.windowEnd,
+                    activeResidual.leftFieldNames,
+                    activeResidual.rightFieldNames);
+                /// Same truth test as the NLJ applies to its join function, so a NULL residual rejects the pair in both.
+                if (activeResidual.function.execute(residualRecord, executionCtx.pipelineMemoryProvider.arena))
                 {
-                    const auto outerRecord = *outerIt;
-                    auto nullRecord = createNullFilledJoinedRecord(outerRecord, windowStart, windowEnd, outerFields, nullSideSchema);
-                    executeChild(executionCtx, nullRecord);
+                    matched = true;
                 }
             }
+        }
+    }
+    return matched;
+}
+
+void HJOuterProbePhysicalOperator::nullFillEntryWithResidual(
+    ExecutionContext& executionCtx,
+    const NullFillConfig& staticInfo,
+    const NullFillValues& runtimeInfo,
+    const HJResidual& activeResidual,
+    const ChainedHashMapRef::ChainedEntryRef& outerEntryRef,
+    const PagedVectorRef& outerPagedVector) const
+{
+    for (auto outerIt = outerPagedVector.begin(); outerIt != outerPagedVector.end(); ++outerIt)
+    {
+        const auto outerRecord = *outerIt;
+        if (!hasResidualPartner(executionCtx, staticInfo, runtimeInfo, activeResidual, outerEntryRef, outerRecord))
+        {
+            auto nullRecord = createNullFilledJoinedRecord(
+                outerRecord, runtimeInfo.windowStart, runtimeInfo.windowEnd, staticInfo.outerFields, staticInfo.nullSideSchema);
+            executeChild(executionCtx, nullRecord);
         }
     }
 }
@@ -165,18 +239,21 @@ void HJOuterProbePhysicalOperator::probeWindow(ExecutionContext& executionCtx, R
         if (leftNumberOfHashMaps > 0)
         {
             performNullFillProbe(
-                recordBufferRef,
-                leftOffset,
-                leftNumberOfHashMaps,
-                rightOffset,
-                rightNumberOfHashMaps,
-                leftHashMapConfig,
-                rightHashMapConfig,
-                leftTupleLayout,
-                joinSchema.rightSchema,
                 executionCtx,
-                windowStart,
-                windowEnd);
+                {.outerHashMapConfig = leftHashMapConfig,
+                 .innerHashMapConfig = rightHashMapConfig,
+                 .outerTupleLayout = leftTupleLayout,
+                 .innerTupleLayout = rightTupleLayout,
+                 .outerFields = getOrderedFieldNames(leftTupleLayout->getSchema()),
+                 .nullSideSchema = joinSchema.rightSchema,
+                 .outerIsLeft = true},
+                {.recordBufferRef = recordBufferRef,
+                 .outerOffset = leftOffset,
+                 .outerNumberOfHashMaps = leftNumberOfHashMaps,
+                 .innerOffset = rightOffset,
+                 .innerNumberOfHashMaps = rightNumberOfHashMaps,
+                 .windowStart = windowStart,
+                 .windowEnd = windowEnd});
         }
     }
     else if (probeTaskType == ProbeTaskType::RIGHT_NULL_FILL)
@@ -184,18 +261,21 @@ void HJOuterProbePhysicalOperator::probeWindow(ExecutionContext& executionCtx, R
         if (rightNumberOfHashMaps > 0)
         {
             performNullFillProbe(
-                recordBufferRef,
-                rightOffset,
-                rightNumberOfHashMaps,
-                leftOffset,
-                leftNumberOfHashMaps,
-                rightHashMapConfig,
-                leftHashMapConfig,
-                rightTupleLayout,
-                joinSchema.leftSchema,
                 executionCtx,
-                windowStart,
-                windowEnd);
+                {.outerHashMapConfig = rightHashMapConfig,
+                 .innerHashMapConfig = leftHashMapConfig,
+                 .outerTupleLayout = rightTupleLayout,
+                 .innerTupleLayout = leftTupleLayout,
+                 .outerFields = getOrderedFieldNames(rightTupleLayout->getSchema()),
+                 .nullSideSchema = joinSchema.leftSchema,
+                 .outerIsLeft = false},
+                {.recordBufferRef = recordBufferRef,
+                 .outerOffset = rightOffset,
+                 .outerNumberOfHashMaps = rightNumberOfHashMaps,
+                 .innerOffset = leftOffset,
+                 .innerNumberOfHashMaps = leftNumberOfHashMaps,
+                 .windowStart = windowStart,
+                 .windowEnd = windowEnd});
         }
     }
     else if (probeTaskType == ProbeTaskType::MATCH_PAIRS)

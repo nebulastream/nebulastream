@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMap.hpp>
@@ -48,12 +49,14 @@ HJProbePhysicalOperatorBase::HJProbePhysicalOperatorBase(
     std::shared_ptr<PagedVectorTupleLayout> leftTupleLayout,
     std::shared_ptr<PagedVectorTupleLayout> rightTupleLayout,
     ChainedHashMapConfig leftHashMapConfig,
-    ChainedHashMapConfig rightHashMapConfig)
+    ChainedHashMapConfig rightHashMapConfig,
+    std::optional<HJResidual> residual)
     : StreamJoinProbePhysicalOperator(operatorHandlerId, std::move(joinFunction), std::move(windowMetaData), std::move(joinSchema))
     , leftTupleLayout(std::move(leftTupleLayout))
     , rightTupleLayout(std::move(rightTupleLayout))
     , leftHashMapConfig(std::move(leftHashMapConfig))
     , rightHashMapConfig(std::move(rightHashMapConfig))
+    , residual(std::move(residual))
 {
 }
 
@@ -149,7 +152,21 @@ void HJProbePhysicalOperatorBase::performMatchPairsProbe(
                             const auto rightRecord = *rightIt;
                             auto joinedRecord
                                 = createJoinedRecord(leftRecord, rightRecord, windowStart, windowEnd, leftFields, rightFields);
-                            executeChild(executionCtx, joinedRecord);
+                            if (residual)
+                            {
+                                const auto residualRecord = createJoinedRecord(
+                                    leftRecord, rightRecord, windowStart, windowEnd, residual->leftFieldNames, residual->rightFieldNames);
+                                auto residualResult = residual->function.execute(residualRecord, executionCtx.pipelineMemoryProvider.arena)
+                                                          .getRawValueAs<nautilus::val<bool>>();
+                                if (residualResult)
+                                {
+                                    executeChild(executionCtx, joinedRecord);
+                                }
+                            }
+                            else
+                            {
+                                executeChild(executionCtx, joinedRecord);
+                            }
                         }
                     }
                 }
