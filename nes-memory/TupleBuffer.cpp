@@ -184,6 +184,17 @@ ChildBufferIndex TupleBuffer::storeChildBuffer(TupleBuffer& buffer) noexcept
     return index;
 }
 
+TupleBuffer TupleBuffer::replaceChildBuffer(const ChildBufferIndex bufferIndex, TupleBuffer&& replacement) noexcept
+{
+    auto* const control = replacement.controlBlock;
+    INVARIANT(controlBlock != control, "Cannot attach buffer to self");
+    auto* const previous = controlBlock->replaceChildBuffer(bufferIndex, control);
+    replacement.controlBlock = nullptr;
+    replacement.ptr = nullptr;
+    replacement.size = 0;
+    return TupleBuffer{previous->controlBlock.get(), previous->ptr, previous->size};
+}
+
 TupleBuffer TupleBuffer::loadChildBuffer(ChildBufferIndex bufferIndex) const noexcept
 {
     TupleBuffer childBuffer;

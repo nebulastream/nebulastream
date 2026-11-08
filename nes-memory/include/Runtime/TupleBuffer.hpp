@@ -215,11 +215,19 @@ public:
     ///@brief retrieve a child tuple buffer via its NestedTupleBufferKey
     [[nodiscard]] TupleBuffer loadChildBuffer(ChildBufferIndex bufferIndex) const noexcept;
 
+    /// @brief Replace the child at `bufferIndex` and return the previous child.
+    /// The parent takes ownership of `replacement` and leaves it empty.
+    /// @pre The caller must have exclusive access to this slot across all copies of the parent.
+    /// Wait until all callbacks that view this child have returned.
+    TupleBuffer replaceChildBuffer(ChildBufferIndex bufferIndex, TupleBuffer&& replacement) noexcept;
+
     [[nodiscard]] uint32_t getNumberOfChildBuffers() const noexcept;
 
     /// @brief Calls `function` with a view of the child buffer at `bufferIndex` and returns its result.
     /// Unlike loadChildBuffer, it takes no reference to the child, so it costs no atomic operations.
-    /// This buffer keeps the child alive, so the view must not outlive the call.
+    /// This buffer keeps the child alive, so the view must not outlive the call and the child at `bufferIndex`
+    /// must not be replaced (through this handle or any copy of it) while `function` is running.
+    /// Callers that need the child to survive a replacement should hold an owning handle from loadChildBuffer.
     template <std::invocable<TupleBufferView> Function>
     decltype(auto) withChildBuffer(const ChildBufferIndex bufferIndex, Function&& function) const
     {
