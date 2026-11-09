@@ -487,7 +487,7 @@ private:
     std::shared_ptr<QueryEngineStatisticListener> statistic;
     std::shared_ptr<AbstractBufferProvider> bufferProvider;
     std::atomic<TaskId::Underlying> taskIdCounter;
-    folly::Synchronized<std::unordered_map<QueryId, std::atomic<bool>>> terminationFlags;
+    folly::Synchronized<std::unordered_map<QueryId, std::atomic<bool>>> terminationFlags; //Marker for queries that should be hard terminated (i.e. skip work tasks and soft-closing sinks)
 
     TaskQueue<Task> taskQueue;
     DelayedTaskSubmitter<> delayedTaskSubmitter;
