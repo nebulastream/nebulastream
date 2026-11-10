@@ -26,11 +26,14 @@ class FTPlacer final
 {
     SharedPtr<const WorkerCatalog> workerCatalog;
     RegionStrategy defaultStrategy;
+    bool lastRegionBackupLogging;
 
 public:
     explicit FTPlacer(
-        SharedPtr<const WorkerCatalog> workerCatalog, RegionStrategy defaultStrategy = RegionStrategy::ZERO_STATE_CHECKPOINTING)
-        : workerCatalog(std::move(workerCatalog)), defaultStrategy(defaultStrategy)
+        SharedPtr<const WorkerCatalog> workerCatalog,
+        RegionStrategy defaultStrategy = RegionStrategy::ZERO_STATE_CHECKPOINTING,
+        bool lastRegionBackupLogging = true)
+        : workerCatalog(std::move(workerCatalog)), defaultStrategy(defaultStrategy), lastRegionBackupLogging(lastRegionBackupLogging)
     {
     }
 

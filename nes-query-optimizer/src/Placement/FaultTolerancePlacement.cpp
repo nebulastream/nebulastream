@@ -14,15 +14,20 @@
 
 #include <Placement/FaultTolerancePlacement.hpp>
 
+#include <ranges>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
+#include <Iterators/BFSIterator.hpp>
 #include <Plans/LogicalPlan.hpp>
+#include <Traits/PlacementTrait.hpp>
+#include <NetworkTopology.hpp>
 #include <RegionAssignment.hpp>
 
 namespace NES
 {
 
-RegionAssignment FTPlacer::apply(const LogicalPlan&) const
+RegionAssignment FTPlacer::apply(const LogicalPlan& placedPlan) const
 {
     RegionAssignment assignment;
     RegionAssignment::RegionId regionCounter = 0;
@@ -47,6 +52,50 @@ RegionAssignment FTPlacer::apply(const LogicalPlan&) const
 
         assignment.assignNode(worker.host, regionId);
         assignment.setStrategy(regionId, defaultStrategy);
+    }
+
+    if (lastRegionBackupLogging)
+    {
+        return assignment;
+    }
+
+    /// Regions that host at least one network sink, i.e. whose output leaves the node through a network channel.
+    /// The decomposition connects each cross-node edge via the first topology path, so every node on that path
+    /// except the last one hosts a network sink.
+    std::unordered_set<RegionAssignment::RegionId> regionsWithNetworkSink;
+    for (const auto& root : placedPlan.getRootOperators())
+    {
+        for (const auto& op : BFSRange(root))
+        {
+            const auto opNode = op.getTraitSet().get<PlacementTrait>()->onNode;
+            for (const auto& child : op.getChildren())
+            {
+                const auto childNode = child.getTraitSet().get<PlacementTrait>()->onNode;
+                if (childNode == opNode)
+                {
+                    continue;
+                }
+                const auto paths = workerCatalog->getTopology().findPaths(childNode, opNode, NetworkTopology::Direction::Downstream);
+                if (paths.empty())
+                {
+                    continue;
+                }
+                const auto& path = paths.front().path;
+                for (const auto& node : path | std::views::take(path.size() - 1))
+                {
+                    regionsWithNetworkSink.insert(assignment.getRegion(node));
+                }
+            }
+        }
+    }
+
+    /// TODO (temp)) disable backup logging at the last regions
+    for (auto& [regionId, strategy] : assignment.getRegionToStrategy())
+    {
+        if (not regionsWithNetworkSink.contains(regionId))
+        {
+            strategy = RegionStrategy::DEDUPLICATE_ONLY;
+        }
     }
 
     return assignment;

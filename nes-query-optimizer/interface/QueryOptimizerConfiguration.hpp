@@ -53,10 +53,15 @@ public:
            RegionStrategy::ZERO_STATE_CHECKPOINTING,
            "Default region FT strategy [DEDUPLICATE_ONLY|BACKUP_ONLY|ZERO_STATE_CHECKPOINTING]."};
 
+    BoolOption lastRegionBackupLogging
+        = {"last_region_backup_logging",
+           "true",
+           "whether the last region (no downstream region) should do backup logging. Temp parameter while external sinks dont support the checkpointint protocol"};
+
     QueryOptimizerNetworkConfiguration network = {"network", "Network configuration overrides for query decomposition"};
 
 private:
-    std::vector<BaseOption*> getOptions() override { return {&joinStrategy, &enableFT, &defaultFTStrategy, &network}; }
+    std::vector<BaseOption*> getOptions() override { return {&joinStrategy, &enableFT, &defaultFTStrategy, &lastRegionBackupLogging, &network}; }
 };
 
 }

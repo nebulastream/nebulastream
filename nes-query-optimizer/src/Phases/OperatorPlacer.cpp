@@ -31,7 +31,11 @@ DistributedLogicalPlan OperatorPlacer::place(LogicalPlan plan) const
     RegionAssignment regionAssignment;
     if (addFaultTolerance)
     {
-        regionAssignment = FTPlacer(copyPtr(workerCatalog), defaultQueryOptimization.defaultFTStrategy.getValue()).apply(plan);
+        regionAssignment = FTPlacer(
+                               copyPtr(workerCatalog),
+                               defaultQueryOptimization.defaultFTStrategy.getValue(),
+                               defaultQueryOptimization.lastRegionBackupLogging.getValue())
+                               .apply(plan);
     }
     else
     {
