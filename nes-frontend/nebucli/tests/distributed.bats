@@ -599,13 +599,13 @@ SQL
   for i in $(seq 1 20); do
     sleep 1
     sync_workdir
-    if grep -q "TaskCallback::callOnFailure" worker-2/singleNodeWorker.log 2>/dev/null; then
+    if grep -q "Query Failed" worker-2/singleNodeWorker.log 2>/dev/null; then
       break
     fi
   done
 
   grep "Backpressure" worker-2/singleNodeWorker.log
-  grep "TaskCallback::callOnFailure" worker-2/singleNodeWorker.log
+  grep "Query Failed" worker-2/singleNodeWorker.log
 
   run --separate-stderr DOCKER_NES_CLI status -w 30
   [ $status -eq 0 ]
