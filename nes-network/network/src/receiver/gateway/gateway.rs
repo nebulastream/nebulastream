@@ -235,6 +235,11 @@ impl ReceiverGateway {
                             self.checkpointing_state.checkpointing_epoch = epoch;
                             println!("{} {} started checkpoint for epoch {epoch}: log rotated, will inject barriers for origins {:?}",
                                 self.host, self.channel_id, self.checkpointing_state.barriers_to_inject);
+                            if self.checkpointing_state.barriers_to_inject.is_empty() {
+                                let _ = self.writer_control_tx.send(CompleteCheckpoint(self.checkpointing_state.checkpoint_position.clone()));
+                                checkpoint_in_progress = false;
+                                checkpoint_timer.as_mut().reset(tokio::time::Instant::now() + self.checkpoint_interval);
+                            }
                         },
                     }
                 }
