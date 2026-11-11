@@ -34,11 +34,6 @@
     {
       "name": "vcpkg-get-python-packages",
       "host": true
-    },
-    {
-      "name": "xbyak",
-      "platform": "!(arm | uwp)",
-      "version>=": "7.28"
     }
   ],
   "default-features": [

@@ -71,11 +71,20 @@ if(ENABLE_INTEL_CPU)
         PATCHES disable-onednn-jit-traces.patch
     )
 
-    # Ironically, we have to keep intel's own xbyak when building for arm. We remove it for x86 as this could actually
-    # introduce ODR violations, and we force openvino to use the xbyak from VCPKG. For arm however vcpkg does not depend
-    # on xbyak so there will not be any ODR violations.
+    # Use the xbyak that is bundled with intel's oneDNN fork for everything, instead of vcpkg's xbyak (hence no xbyak dependency in
+    # vcpkg.json: if find_package(xbyak) succeeded, openvino would use that one). The fork carries a patched xbyak 7.23.1: it has
+    # the vcvtneps2bf16(..., PreferredEncoding) overloads that both oneDNN and openvino's own CPU plugin call, and none of the stricter
+    # operand-size checks that stock xbyak >= 7.24 added. Stock 7.23.1 does not compile, and stock >= 7.24 compiles but makes the JIT
+    # kernels throw Xbyak::ERR_BAD_MEM_SIZE ("bad mem size") at runtime, e.g. for FullyConnected nodes.
+    # openvino's thirdparty/xbyak is an (empty) git submodule that provides the xbyak::xbyak target, so we provide it from the fork's
+    # headers. oneDNN keeps using its own copy of the same headers, so there is a single xbyak version in the build.
     if (VCPKG_TARGET_ARCHITECTURE MATCHES "x86|x64")
-        file(REMOVE_RECURSE "${DEP_SOURCE_PATH}/third_party/xbyak")
+        file(COPY "${DEP_SOURCE_PATH}/third_party/xbyak/" DESTINATION "${SOURCE_PATH}/thirdparty/xbyak/xbyak")
+        file(WRITE "${SOURCE_PATH}/thirdparty/xbyak/CMakeLists.txt"
+"add_library(xbyak INTERFACE)
+add_library(xbyak::xbyak ALIAS xbyak)
+target_include_directories(xbyak SYSTEM INTERFACE \"\${CMAKE_CURRENT_SOURCE_DIR}\")
+")
     endif ()
     file(COPY "${DEP_SOURCE_PATH}/" DESTINATION "${SOURCE_PATH}/src/plugins/intel_cpu/thirdparty/onednn")
 
