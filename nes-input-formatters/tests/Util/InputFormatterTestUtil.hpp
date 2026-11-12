@@ -416,39 +416,45 @@ TupleBuffer createTupleBufferFromTuples(
     return tupleBuffer;
 }
 
-/// Gets the actual result buffers and the expected result buffers from the test handle and compares them.
-/// Logs both the actual and the expected buffers if 'PrintDebug' is set to true.
+/// Gets the actual result buffers and the expected result buffers from the test handle and compares the tuples they contain.
+/// The InputFormatter emits each tuple under the sequence number of the raw buffer that its record started in, and may split the tuples of
+/// a raw buffer into several output buffers (chunks). Thus, this only compares the multiset of all tuples, not how they are grouped into
+/// buffers (OutputSequencingTest validates the sequencing). Logs both the actual and the expected buffers if 'PrintDebug' is set to true.
 template <typename TupleSchemaTemplate, bool PrintDebug>
 bool validateResult(TestHandle<TupleSchemaTemplate>& testHandle)
 {
-    /// check that vectors of vectors contain the same number of vectors.
-    bool isValid = true;
-    isValid &= (testHandle.resultBuffers->size() == testHandle.expectedResultVectors.size());
-
-    /// iterate over all vectors in the actual results
-    for (size_t taskIndex = 0; auto& actualResultVector : *testHandle.resultBuffers)
+    const auto sizeOfTupleInBytes = getSizeInBytes(testHandle.schema);
+    const auto collectTuples = [&](std::vector<std::vector<TupleBuffer>>& bufferVectors, const std::string_view message)
     {
-        /// check that the corresponding vector in the vector of vector containing the expected results is of the same size
-        isValid &= (actualResultVector.size() == testHandle.expectedResultVectors[taskIndex].size());
-        /// iterate over all buffers in the vector containing the actual results and compare the buffer with the corresponding buffers
-        /// in the expected results.
-        for (size_t bufferIndex = 0; auto& actualResultBuffer : actualResultVector)
+        std::vector<std::string> tuples;
+        for (auto& bufferVector : bufferVectors)
         {
-            if (PrintDebug)
+            for (auto& buffer : bufferVector)
             {
-                /// If specified, print the contents of the buffers.
-                auto tupleBufferRef
-                    = LowerSchemaProvider::lowerSchema(actualResultBuffer.getBufferSize(), testHandle.schema, MemoryLayoutType::ROW_LAYOUT);
-                printTupleBuffer("\n Actual result buffer:\n", actualResultBuffer, *tupleBufferRef);
-                printTupleBuffer(" Expected result buffer:\n", testHandle.expectedResultVectors[taskIndex][bufferIndex], *tupleBufferRef);
+                if (PrintDebug)
+                {
+                    auto tupleBufferRef
+                        = LowerSchemaProvider::lowerSchema(buffer.getBufferSize(), testHandle.schema, MemoryLayoutType::ROW_LAYOUT);
+                    printTupleBuffer(message, buffer, *tupleBufferRef);
+                }
+                const auto memory = buffer.getAvailableMemoryArea<char>();
+                for (size_t tupleIdx = 0; tupleIdx < buffer.getNumberOfTuples(); ++tupleIdx)
+                {
+                    tuples.emplace_back(memory.data() + (tupleIdx * sizeOfTupleInBytes), sizeOfTupleInBytes);
+                }
             }
-            isValid &= checkIfBuffersAreEqual(
-                actualResultBuffer, testHandle.expectedResultVectors[taskIndex][bufferIndex], getSizeInBytes(testHandle.schema));
-            ++bufferIndex;
         }
-        ++taskIndex;
+        std::ranges::sort(tuples);
+        return tuples;
+    };
+    const auto actualTuples = collectTuples(*testHandle.resultBuffers, "\n Actual result buffer:\n");
+    const auto expectedTuples = collectTuples(testHandle.expectedResultVectors, "\n Expected result buffer:\n");
+    if (actualTuples != expectedTuples)
+    {
+        NES_ERROR("Result contains {} tuples, expected {} tuples (or the tuples differ)", actualTuples.size(), expectedTuples.size());
+        return false;
     }
-    return isValid;
+    return true;
 }
 
 template <typename TupleSchemaTemplate, bool PrintDebug>
@@ -531,6 +537,10 @@ std::vector<TupleBuffer> createTestTupleBuffers(const TestHandle<TupleSchemaTemp
         {
             copyStringDataToTupleBuffer(rawInputBuffer.rawBytes, tupleBuffer.value());
             tupleBuffer.value().setSequenceNumber(rawInputBuffer.sequenceNumber);
+            /// Like a source, the first buffer of the stream has no predecessor (the input formatter detects the stream start this way)
+            tupleBuffer.value().setPredecessor(
+                rawInputBuffer.sequenceNumber == INITIAL_SEQ_NUMBER ? INVALID_SEQ_NUMBER
+                                                                    : SequenceNumber(rawInputBuffer.sequenceNumber.getRawValue() - 1));
             tupleBuffer.value().setChunkNumber(INITIAL_CHUNK_NUMBER);
             rawTupleBuffers.emplace_back(tupleBuffer.value());
         }

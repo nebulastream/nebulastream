@@ -134,7 +134,14 @@ OperatorState* ExecutionContext::getLocalState(const OperatorId operatorId)
 
 void ExecutionContext::setLocalOperatorState(const OperatorId operatorId, std::unique_ptr<OperatorState> state)
 {
-    localStateMap.emplace(operatorId, std::move(state));
+    /// Replaces an existing state: operators may be opened multiple times within one pipeline invocation (e.g., once per output chunk of
+    /// the InputFormatter), and each open() must start with a fresh state.
+    localStateMap.insert_or_assign(operatorId, std::move(state));
+}
+
+void ExecutionContext::clearLocalOperatorStates()
+{
+    localStateMap.clear();
 }
 
 static OperatorHandler* getGlobalOperatorHandlerProxy(PipelineExecutionContext* pipelineCtx, const OperatorHandlerId index)

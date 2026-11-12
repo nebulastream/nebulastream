@@ -15,29 +15,30 @@
 #include <InputFormatter.hpp>
 
 #include <algorithm>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
-#include <limits>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <span>
+#include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
 #include <DataTypes/DataType.hpp>
-#include <DataTypes/DataTypesUtil.hpp>
+#include <Identifiers/Identifiers.hpp>
 #include <Interface/BufferRef/TupleBufferRef.hpp>
 #include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
+#include <Time/Timestamp.hpp>
+#include <Util/Logger/Logger.hpp>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
+#include <OutputSequencer.hpp>
 #include <RawBufferIndex.hpp>
 #include <RawTupleBuffer.hpp>
 #include <SequenceShredder.hpp>
@@ -49,34 +50,16 @@
 namespace NES
 {
 
-/// Standard-layout view that traced nautilus code walks via offsetof. Holds non-owning RawBufferIndex pointers; ownership lives in
-/// the sibling 'tlOwnedRawBufferIndices'. Splitting layout from ownership keeps this struct standard-layout so the RawBufferIndex pointers
-/// sit at fixed, traceable offsets that getMemberWithOffset can read directly.
-struct IndexPhaseResult
-{
-    std::span<char> leadingSpanningTuple;
-    std::span<char> trailingSpanningTuple;
-    bool hasLeadingSpanningTupleBool = false;
-    bool hasTupleDelimiter = false;
-    bool isRepeat = false;
-    /// Stashed from the indexer's RawBufferIndex; read later by 'indexTrailingSpanningTupleProxy' instead of dereferencing the RawBufferIndex.
-    FieldIndex offsetOfLastTupleInRawBuffer = std::numeric_limits<FieldIndex>::max();
-
-    RawBufferIndex* leadingSpanningTupleRawBufferIndex = nullptr;
-    RawBufferIndex* trailingSpanningTupleRawBufferIndex = nullptr;
-    RawBufferIndex* rawBufferIndex = nullptr;
-};
-
-static_assert(std::is_standard_layout_v<IndexPhaseResult>, "IndexPhaseResult must have a standard layout for safe usage of offsetof");
-
 namespace
 {
+
+/// Some indexers (e.g., SIMDJSON) read up to 64 bytes past the end of the data they index
+constexpr size_t SPANNING_RECORD_PADDING = 64;
 
 /// Constructs a spanning tuple (string) that spans over at least two buffers (stagedBuffersSpan).
 /// First, determines the start of the spanning tuple in the first buffer to format. Constructs a spanning tuple from the required bytes.
 /// Second, appends all bytes of all raw buffers that are not the last buffer to the spanning tuple.
 /// Third, determines the end of the spanning tuple in the last buffer to format. Appends the required bytes to the spanning tuple.
-/// Lastly, formats the full spanning tuple.
 void processSpanningTuple(
     const std::span<const StagedBuffer>& stagedBuffersSpan, std::span<char> spanningTupleBuffer, const InputFormatIndexer& indexer)
 {
@@ -107,291 +90,214 @@ void processSpanningTuple(
     boundsCheckedCopy(indexer.getTupleDelimitingBytes());
 }
 
-struct OwnedRawBufferIndices
+size_t calculateSizeOfSpanningTuple(const std::span<const StagedBuffer> spanningTupleBuffers, const size_t sizeOfTupleDelimitingBytes)
 {
-    std::unique_ptr<RawBufferIndex> leadingSpanningTupleRawBufferIndex;
-    std::unique_ptr<RawBufferIndex> trailingSpanningTupleRawBufferIndex;
-    std::unique_ptr<RawBufferIndex> rawBufferIndex;
-};
-
-/// We need thread_local variables to 'bridge' state between the indexing (open) and the parsing (readBuffer) phase.
-/// They must be thread_local, since multiple threads use them at the same time.
-/// 'thread_local' means that every thread creates its own 'local' static version.
-thread_local IndexPhaseResult tlIndexPhaseResult{};
-thread_local OwnedRawBufferIndices tlOwnedRawBufferIndices{};
-
-IndexPhaseResult* getIndexPhaseResult()
-{
-    return &tlIndexPhaseResult;
+    size_t sizeOfSpanningTuple = 0;
+    sizeOfSpanningTuple += (2 * sizeOfTupleDelimitingBytes);
+    sizeOfSpanningTuple += spanningTupleBuffers.front().getTrailingBytes(sizeOfTupleDelimitingBytes).size();
+    for (size_t i = 1; i < spanningTupleBuffers.size() - 1; ++i)
+    {
+        sizeOfSpanningTuple += spanningTupleBuffers[i].getSizeOfBufferInBytes();
+    }
+    sizeOfSpanningTuple += spanningTupleBuffers.back().getLeadingBytes().size();
+    return sizeOfSpanningTuple;
 }
 
-void assignLeadingRawBufferIndex(std::unique_ptr<RawBufferIndex> rawBufferIndex)
+/// Creates a record source for a spanning tuple and determines the raw buffer that owns it (the buffer containing its first byte).
+/// Returns nullopt, if the spanning tuple is empty, or if it is the incomplete first record of a stream that started mid stream.
+std::optional<OwnedSpanningRecord>
+createSpanningRecord(const std::vector<StagedBuffer>& spanningBuffers, const InputFormatIndexer& indexer, const bool keepsFirstRecord)
 {
-    tlIndexPhaseResult.leadingSpanningTupleRawBufferIndex = rawBufferIndex.get();
-    tlOwnedRawBufferIndices.leadingSpanningTupleRawBufferIndex = std::move(rawBufferIndex);
-}
-
-void assignTrailingRawBufferIndex(std::unique_ptr<RawBufferIndex> rawBufferIndex)
-{
-    tlIndexPhaseResult.trailingSpanningTupleRawBufferIndex = rawBufferIndex.get();
-    tlOwnedRawBufferIndices.trailingSpanningTupleRawBufferIndex = std::move(rawBufferIndex);
-}
-
-void assignRawBufferIndex(std::unique_ptr<RawBufferIndex> rawBufferIndex)
-{
-    tlIndexPhaseResult.rawBufferIndex = rawBufferIndex.get();
-    tlOwnedRawBufferIndices.rawBufferIndex = std::move(rawBufferIndex);
-}
-
-/// Default constructs the indexer's RawBufferIndices to allow tracing the correct 'readSpanningRecord' function. Always replaces —
-/// tlOwnedRawBufferIndices is thread_local and persists across InputFormatters on the same thread, so any prior RawBufferIndex might be of a
-/// different derived type than the current indexer. Tracing through a stale RawBufferIndex would dispatch to the wrong derived
-/// readSpanningRecord and cast the indexer to the wrong type.
-void setDefaultRawBufferIndicesForTracing(const InputFormatIndexer& indexer)
-{
-    assignLeadingRawBufferIndex(indexer.indexRawBuffer({}));
-    assignTrailingRawBufferIndex(indexer.indexRawBuffer({}));
-    assignRawBufferIndex(indexer.indexRawBuffer({}));
-}
-
-/// Builds an index during the indexing phase (open()), which the parsing phase (readBuffer()) requires for accessing specific fields.
-/// Does not have state itself, but wraps the static thread_local 'tlIndexPhaseResult', which it builds during its lifetime.
-class IndexPhaseResultBuilder
-{
-public:
-    IndexPhaseResultBuilder() = delete;
-
-    struct IndexResult
-    {
-        FieldIndex offsetOfFirstTupleDelimiter;
-        FieldIndex offsetOfLastTupleDelimiter;
-        bool hasTupleDelimiter;
-    };
-
-    static void startBuildingIndex()
-    {
-        tlIndexPhaseResult = IndexPhaseResult{};
-        tlOwnedRawBufferIndices = OwnedRawBufferIndices{};
-    }
-
-    static IndexResult indexRawBuffer(InputFormatIndexer& indexer, const TupleBuffer& tupleBuffer)
-    {
-        auto result = indexer.indexRawBuffer({tupleBuffer.getAvailableMemoryArea<char>().data(), tupleBuffer.getNumberOfTuples()});
-        const auto [offsetOfFirstTupleDelimiter, offsetOfLastTupleDelimiter] = result->getTupleDelimiterOffsets();
-        assignRawBufferIndex(std::move(result));
-
-        tlIndexPhaseResult.offsetOfLastTupleInRawBuffer = offsetOfLastTupleDelimiter;
-
-        tlIndexPhaseResult.hasTupleDelimiter = offsetOfFirstTupleDelimiter < tupleBuffer.getBufferSize();
-        return {
-            .offsetOfFirstTupleDelimiter = offsetOfFirstTupleDelimiter,
-            .offsetOfLastTupleDelimiter = offsetOfLastTupleDelimiter,
-            .hasTupleDelimiter = tlIndexPhaseResult.hasTupleDelimiter};
-    }
-
-    static void setIsRepeat(bool isRepeat) { tlIndexPhaseResult.isRepeat = isRepeat; }
-
-    static IndexPhaseResult* finalizeLeadingIndexPhase() { return &tlIndexPhaseResult; }
-
-    static void constructAndIndexTrailingSpanningTuple(
-        const std::vector<StagedBuffer>& stagedBuffers,
-        InputFormatIndexer& indexer,
-        Arena& arenaRef,
-        const size_t sizeOfTrailingSpanningTuple)
-    {
-        allocateForTrailingSpanningTuple(arenaRef, sizeOfTrailingSpanningTuple);
-        const auto trailingSpanningTupleBuffers = std::span(stagedBuffers);
-        processSpanningTuple(trailingSpanningTupleBuffers, tlIndexPhaseResult.trailingSpanningTuple, indexer);
-        assignTrailingRawBufferIndex(indexer.indexRawBuffer(
-            {std::bit_cast<const char*>(tlIndexPhaseResult.trailingSpanningTuple.data()),
-             tlIndexPhaseResult.trailingSpanningTuple.size()}));
-    }
-
-    static void constructAndIndexLeadingSpanningTuple(
-        const std::vector<StagedBuffer>& leadingSpanningTupleBuffers, InputFormatIndexer& indexer, Arena& arenaRef)
-    {
-        const auto sizeOfLeadingSpanningTuple
-            = calculateSizeOfSpanningTuple(leadingSpanningTupleBuffers, indexer.getTupleDelimitingBytes().size());
-        if (sizeOfLeadingSpanningTuple <= indexer.getTupleDelimitingBytes().size() * 2)
-        {
-            return;
-        }
-        allocateForLeadingSpanningTuple(arenaRef, sizeOfLeadingSpanningTuple);
-        processSpanningTuple(leadingSpanningTupleBuffers, tlIndexPhaseResult.leadingSpanningTuple, indexer);
-        assignLeadingRawBufferIndex(indexer.indexRawBuffer(
-            {std::bit_cast<const char*>(tlIndexPhaseResult.leadingSpanningTuple.data()), tlIndexPhaseResult.leadingSpanningTuple.size()}));
-    }
-
-    static size_t
-    calculateSizeOfSpanningTuple(const std::span<const StagedBuffer> spanningTupleBuffers, const size_t sizeOfTupleDelimitingBytes)
-    {
-        size_t sizeOfSpanningTuple = 0;
-        sizeOfSpanningTuple += (2 * sizeOfTupleDelimitingBytes);
-        sizeOfSpanningTuple += spanningTupleBuffers.front().getTrailingBytes(sizeOfTupleDelimitingBytes).size();
-        for (size_t i = 1; i < spanningTupleBuffers.size() - 1; ++i)
-        {
-            sizeOfSpanningTuple += spanningTupleBuffers[i].getSizeOfBufferInBytes();
-        }
-        sizeOfSpanningTuple += spanningTupleBuffers.back().getLeadingBytes().size();
-        return sizeOfSpanningTuple;
-    }
-
-private:
-    static void allocateForLeadingSpanningTuple(Arena& arenaRef, const size_t sizeOfLeadingSpanningTuple)
-    {
-        tlIndexPhaseResult.hasLeadingSpanningTupleBool = true;
-        auto byteSpan = arenaRef.allocateMemory(sizeOfLeadingSpanningTuple);
-        tlIndexPhaseResult.leadingSpanningTuple = std::span<char>(std::bit_cast<char*>(byteSpan.data()), byteSpan.size());
-    }
-
-    static void allocateForTrailingSpanningTuple(Arena& arenaRef, const size_t sizeOfTrailingSpanningTuple)
-    {
-        auto byteSpan = arenaRef.allocateMemory(sizeOfTrailingSpanningTuple);
-        tlIndexPhaseResult.trailingSpanningTuple = std::span<char>(std::bit_cast<char*>(byteSpan.data()), byteSpan.size());
-    }
-};
-
-bool indexTrailingSpanningTupleProxy(
-    const TupleBuffer* tupleBuffer, Arena* arenaRef, InputFormatIndexer* indexer, SequenceShredder* sequenceShredder)
-{
-    /// Value was stashed on tlIndexPhaseResult when the indexer returned its RawBufferIndex; max() means no delimiter in the buffer.
-    const auto offsetOfLastTupleDelimiter = tlIndexPhaseResult.offsetOfLastTupleInRawBuffer;
-    if (offsetOfLastTupleDelimiter == std::numeric_limits<FieldIndex>::max())
-    {
-        return false;
-    }
-
-    auto stagedBuffers = sequenceShredder->findTrailingSpanningTupleWithDelimiter(tupleBuffer->getSequenceNumber());
-    /// a trailing spanning tuple must span at least 2 buffers
-    if (stagedBuffers.getSize() < 2)
-    {
-        return false;
-    }
-    const auto sizeOfTrailingSpanningTuple = IndexPhaseResultBuilder::calculateSizeOfSpanningTuple(
-        stagedBuffers.getSpanningBuffers(), indexer->getTupleDelimitingBytes().size());
+    const auto sizeOfTupleDelimiter = indexer.getTupleDelimitingBytes().size();
+    const auto sizeOfSpanningTuple = calculateSizeOfSpanningTuple(spanningBuffers, sizeOfTupleDelimiter);
     /// If the spanning tuple consists only of delimiters, it is empty and we can skip processing it
-    if (sizeOfTrailingSpanningTuple <= indexer->getTupleDelimitingBytes().size() * 2)
+    if (sizeOfSpanningTuple <= sizeOfTupleDelimiter * 2)
+    {
+        return std::nullopt;
+    }
+
+    /// The start-of-stream sentinel (a staged buffer without payload) precedes the first record of the stream. If the stream did not
+    /// start at the initial sequence number (recovery), the first record is (potentially) missing its head and we discard it.
+    const bool startsAtStreamStart = spanningBuffers.front().getBufferView().empty();
+    if (startsAtStreamStart and not keepsFirstRecord)
+    {
+        NES_DEBUG("Discarding the first (incomplete) record of a stream that started mid stream");
+        return std::nullopt;
+    }
+
+    /// The owner is the first buffer that contributes bytes to the record
+    std::optional<size_t> ownerIdx;
+    if (not spanningBuffers.front().getTrailingBytes(sizeOfTupleDelimiter).empty())
+    {
+        ownerIdx = 0;
+    }
+    for (size_t i = 1; not ownerIdx.has_value() and i + 1 < spanningBuffers.size(); ++i)
+    {
+        if (not spanningBuffers[i].getBufferView().empty())
+        {
+            ownerIdx = i;
+        }
+    }
+    if (not ownerIdx.has_value())
+    {
+        INVARIANT(not spanningBuffers.back().getLeadingBytes().empty(), "A non-empty spanning tuple must have an owner");
+        ownerIdx = spanningBuffers.size() - 1;
+    }
+
+    OwnedSpanningRecord spanningRecord;
+    spanningRecord.owner = spanningBuffers[*ownerIdx].getRawTupleBuffer().getSequenceNumber();
+    spanningRecord.lastSequenceNumber = spanningBuffers.back().getRawTupleBuffer().getSequenceNumber();
+    spanningRecord.part = (*ownerIdx == 0) ? RecordPart::Trailing : RecordPart::Opening;
+    auto& source = spanningRecord.source;
+    source.ownedBytes.resize(sizeOfSpanningTuple + SPANNING_RECORD_PADDING, '\0');
+    processSpanningTuple(spanningBuffers, std::span(source.ownedBytes.data(), sizeOfSpanningTuple), indexer);
+    source.data = source.ownedBytes.data();
+    source.index = indexer.indexRawBuffer(std::string_view(source.data, sizeOfSpanningTuple));
+    return spanningRecord;
+}
+
+/// We need thread_local variables to 'bridge' state between the indexing (open) and the emitting phase.
+/// They must be thread_local, since multiple threads use them at the same time.
+/// The output chunks that the current task emits
+thread_local std::vector<OutputChunk> tlOutputChunks{};
+/// A RawBufferIndex of the type that the indexer produces. Traced code calls the (virtual) functions of this object, which then operate
+/// on the RawBufferIndex given as nautilus value. Must be replaced per formatter, since the thread_local persists across InputFormatters
+/// on the same thread, which may use different indexers (and therefore different derived types).
+thread_local std::unique_ptr<RawBufferIndex> tlDispatchRawBufferIndex{};
+
+bool indexAndSequenceBufferProxy(
+    const TupleBuffer* tupleBuffer, InputFormatIndexer* indexer, SequenceShredder* sequenceShredder, OutputSequencer* outputSequencer)
+{
+    tlOutputChunks.clear();
+
+    TupleBuffer rawBuffer = *tupleBuffer;
+    const std::string_view rawBytes{rawBuffer.getAvailableMemoryArea<char>().data(), rawBuffer.getNumberOfTuples()};
+    auto rawBufferIndex = indexer->indexRawBuffer(rawBytes);
+    const auto [offsetOfFirstTupleDelimiter, offsetOfLastTupleDelimiter] = rawBufferIndex->getTupleDelimiterOffsets();
+    const bool hasTupleDelimiter = offsetOfFirstTupleDelimiter < rawBuffer.getBufferSize();
+
+    const auto leadingResult = hasTupleDelimiter
+        ? sequenceShredder->findLeadingSpanningTupleWithDelimiter(
+              StagedBuffer{RawTupleBuffer{rawBuffer}, offsetOfFirstTupleDelimiter, offsetOfLastTupleDelimiter})
+        : sequenceShredder->findSpanningTupleWithoutDelimiter(
+              StagedBuffer{RawTupleBuffer{rawBuffer}, offsetOfFirstTupleDelimiter, offsetOfFirstTupleDelimiter});
+    if (not leadingResult.isInRange)
     {
         return false;
     }
-    IndexPhaseResultBuilder::constructAndIndexTrailingSpanningTuple(
-        stagedBuffers.getSpanningBuffers(), *indexer, *arenaRef, sizeOfTrailingSpanningTuple);
+    const auto streamHead = sequenceShredder->getStreamHead();
+    INVARIANT(streamHead.has_value(), "The stream head must be known for a buffer that is in range");
+    const bool keepsFirstRecord = streamHead.value() == INITIAL<SequenceNumber>;
+
+    std::vector<OwnedSpanningRecord> spanningRecords;
+    if (leadingResult.spanningBuffers.getSize() >= 2)
+    {
+        if (auto spanningRecord = createSpanningRecord(leadingResult.spanningBuffers.getSpanningBuffers(), *indexer, keepsFirstRecord))
+        {
+            spanningRecords.emplace_back(std::move(spanningRecord.value()));
+        }
+    }
+    if (hasTupleDelimiter)
+    {
+        const auto trailingResult = sequenceShredder->findTrailingSpanningTupleWithDelimiter(rawBuffer.getSequenceNumber());
+        if (trailingResult.getSize() >= 2)
+        {
+            if (auto spanningRecord = createSpanningRecord(trailingResult.getSpanningBuffers(), *indexer, keepsFirstRecord))
+            {
+                spanningRecords.emplace_back(std::move(spanningRecord.value()));
+            }
+        }
+    }
+
+    RawBufferInfo info{
+        .sequenceNumber = rawBuffer.getSequenceNumber(),
+        .sizeInBytes = rawBytes.size(),
+        .hasTupleDelimiter = hasTupleDelimiter,
+        .offsetOfFirstTupleDelimiter = hasTupleDelimiter ? offsetOfFirstTupleDelimiter : 0,
+        .offsetOfLastTupleDelimiter = hasTupleDelimiter ? offsetOfLastTupleDelimiter : 0,
+        .sizeOfTupleDelimiter = indexer->getTupleDelimitingBytes().size(),
+        .watermark = rawBuffer.getWatermark(),
+        .creationTimestamp = rawBuffer.getCreationTimestampInMS(),
+        .barriers = rawBuffer.getBarriers()};
+    /// The sequencer takes over the barriers of the raw buffer and propagates them with the right output sequence number
+    rawBuffer.setBarriers({});
+
+    std::optional<RecordSource> innerRecords;
+    if (hasTupleDelimiter and offsetOfFirstTupleDelimiter < offsetOfLastTupleDelimiter)
+    {
+        innerRecords = RecordSource{.rawBuffer = rawBuffer, .ownedBytes = {}, .data = rawBytes.data(), .index = std::move(rawBufferIndex)};
+    }
+
+    tlOutputChunks = outputSequencer->registerBuffer(*streamHead, std::move(info), std::move(innerRecords), std::move(spanningRecords));
     return true;
 }
 
-IndexPhaseResult* indexLeadingSpanningTupleAndBufferProxy(
-    const TupleBuffer* tupleBuffer, Arena* arenaRef, InputFormatIndexer* indexer, SequenceShredder* sequenceShredder)
+uint64_t getNumberOfOutputChunksProxy()
 {
-    IndexPhaseResultBuilder::startBuildingIndex();
-    const auto [offsetOfFirstTupleDelimiter, offsetOfLastTupleDelimiter, hasTupleDelimiter]
-        = IndexPhaseResultBuilder::indexRawBuffer(*indexer, *tupleBuffer);
-
-    if (hasTupleDelimiter)
-    {
-        const auto [isInRange, stagedBuffers] = sequenceShredder->findLeadingSpanningTupleWithDelimiter(
-            StagedBuffer{RawTupleBuffer{*tupleBuffer}, offsetOfFirstTupleDelimiter, offsetOfLastTupleDelimiter});
-        if (not isInRange)
-        {
-            IndexPhaseResultBuilder::setIsRepeat(true);
-            return IndexPhaseResultBuilder::finalizeLeadingIndexPhase();
-        }
-        if (stagedBuffers.getSize() < 2)
-        {
-            return IndexPhaseResultBuilder::finalizeLeadingIndexPhase();
-        }
-        IndexPhaseResultBuilder::constructAndIndexLeadingSpanningTuple(stagedBuffers.getSpanningBuffers(), *indexer, *arenaRef);
-    }
-    else /* has no tuple delimiter */
-    {
-        const auto [isInRange, stagedBuffers] = sequenceShredder->findSpanningTupleWithoutDelimiter(
-            StagedBuffer{RawTupleBuffer{*tupleBuffer}, offsetOfFirstTupleDelimiter, offsetOfFirstTupleDelimiter});
-
-        if (not isInRange)
-        {
-            IndexPhaseResultBuilder::setIsRepeat(true);
-            return IndexPhaseResultBuilder::finalizeLeadingIndexPhase();
-        }
-
-        if (stagedBuffers.getSize() < 3)
-        {
-            return IndexPhaseResultBuilder::finalizeLeadingIndexPhase();
-        }
-
-        /// The buffer has no delimiter, but connects two buffers with delimiters, forming one spanning tuple
-        /// We arbitrarily treat it as a 'leading' spanning tuple (technically, it is both leading and trailing)
-        IndexPhaseResultBuilder::constructAndIndexLeadingSpanningTuple(stagedBuffers.getSpanningBuffers(), *indexer, *arenaRef);
-    }
-    return IndexPhaseResultBuilder::finalizeLeadingIndexPhase();
+    return tlOutputChunks.size();
 }
 
-void parseLeadingRecord(
-    ExecutionContext& executionCtx,
-    const std::function<void(ExecutionContext& executionCtx, Record& record)>& executeChild,
-    const nautilus::val<IndexPhaseResult*>& indexPhaseResult,
-    const std::vector<Record::RecordFieldIdentifier>& projections,
-    const InputFormatIndexer& indexer,
-    const TupleBufferRef& bufferRef)
+OutputChunk* getOutputChunkProxy(const uint64_t chunkIdx)
 {
-    if (*getMemberWithOffset<bool>(indexPhaseResult, offsetof(IndexPhaseResult, hasLeadingSpanningTupleBool)))
-    {
-        /// Get leading RawBufferIndex and a pointer to the spanning tuple 'record'
-        auto spanningRecordPtr = *getMemberPtrWithOffset<int8_t>(indexPhaseResult, offsetof(IndexPhaseResult, leadingSpanningTuple));
-        auto leadingRawBufferIndex
-            = *getMemberWithOffset<RawBufferIndex*>(indexPhaseResult, offsetof(IndexPhaseResult, leadingSpanningTupleRawBufferIndex));
-
-        auto record = getIndexPhaseResult()->leadingSpanningTupleRawBufferIndex->readSpanningRecord(
-            projections, spanningRecordPtr, nautilus::val<uint64_t>(0), indexer, leadingRawBufferIndex, bufferRef);
-        executeChild(executionCtx, record);
-    }
+    return &tlOutputChunks.at(chunkIdx);
 }
 
-void parseRecordsInRawBuffer(
-    ExecutionContext& executionCtx,
-    const RecordBuffer& recordBuffer,
-    const std::function<void(ExecutionContext& executionCtx, Record& record)>& executeChild,
-    const nautilus::val<IndexPhaseResult*>& indexPhaseResult,
-    const std::vector<Record::RecordFieldIdentifier>& projections,
-    const InputFormatIndexer& indexer,
-    const TupleBufferRef& bufferRef)
+SequenceNumber getChunkSequenceNumberProxy(const OutputChunk* chunk)
 {
-    nautilus::val<uint64_t> bufferRecordIdx = 0;
-    auto rawBufferIndexVal = *getMemberWithOffset<RawBufferIndex*>(indexPhaseResult, offsetof(IndexPhaseResult, rawBufferIndex));
-    while (getIndexPhaseResult()->rawBufferIndex->hasNext(bufferRecordIdx, rawBufferIndexVal))
-    {
-        auto record = getIndexPhaseResult()->rawBufferIndex->readSpanningRecord(
-            projections, recordBuffer.getMemArea(), bufferRecordIdx, indexer, rawBufferIndexVal, bufferRef);
-        executeChild(executionCtx, record);
-        bufferRecordIdx += 1;
-    }
+    return chunk->sequenceNumber;
 }
 
-void parseTrailingRecord(
-    ExecutionContext& executionCtx,
-    const RecordBuffer& recordBuffer,
-    const std::function<void(ExecutionContext& executionCtx, Record& record)>& executeChild,
-    const nautilus::val<IndexPhaseResult*>& indexPhaseResult,
-    const std::vector<Record::RecordFieldIdentifier>& projections,
-    InputFormatIndexer& indexer,
-    SequenceShredder& sequenceShredder,
-    const TupleBufferRef& bufferRef)
+ChunkNumber getChunkNumberProxy(const OutputChunk* chunk)
 {
-    const nautilus::val<bool> hasTrailingSpanningTuple = invoke(
-        indexTrailingSpanningTupleProxy,
-        recordBuffer.getReference(),
-        executionCtx.pipelineMemoryProvider.arena.getArena(),
-        nautilus::val<InputFormatIndexer*>(&indexer),
-        nautilus::val<SequenceShredder*>(&sequenceShredder));
+    return chunk->chunkNumber;
+}
 
-    if (hasTrailingSpanningTuple)
-    {
-        auto spanningRecordPtr = *getMemberPtrWithOffset<int8_t>(indexPhaseResult, offsetof(IndexPhaseResult, trailingSpanningTuple));
-        auto trailingRawBufferIndex
-            = *getMemberWithOffset<RawBufferIndex*>(indexPhaseResult, offsetof(IndexPhaseResult, trailingSpanningTupleRawBufferIndex));
+bool getChunkIsLastProxy(const OutputChunk* chunk)
+{
+    return chunk->isLastChunk;
+}
 
-        auto record = getIndexPhaseResult()->trailingSpanningTupleRawBufferIndex->readSpanningRecord(
-            projections, spanningRecordPtr, nautilus::val<uint64_t>(0), indexer, trailingRawBufferIndex, bufferRef);
-        executeChild(executionCtx, record);
-    }
+SequenceNumber getChunkPredecessorProxy(const OutputChunk* chunk)
+{
+    return chunk->predecessor;
+}
+
+Timestamp getChunkWatermarkProxy(const OutputChunk* chunk)
+{
+    return chunk->watermark;
+}
+
+Timestamp getChunkCreationTimestampProxy(const OutputChunk* chunk)
+{
+    return chunk->creationTimestamp;
+}
+
+int8_t* getChunkBarriersProxy(OutputChunk* chunk)
+{
+    /// The emit operator reads the barriers through this pointer (see ExecutionContext::barriers)
+    return reinterpret_cast<int8_t*>(&chunk->barriers); /// NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+}
+
+uint64_t getNumberOfChunkSourcesProxy(const OutputChunk* chunk)
+{
+    return chunk->sources.size();
+}
+
+int8_t* getChunkSourceDataProxy(OutputChunk* chunk, const uint64_t sourceIdx)
+{
+    /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-type-const-cast)
+    return reinterpret_cast<int8_t*>(const_cast<char*>(chunk->sources.at(sourceIdx).data));
+}
+
+RawBufferIndex* getChunkSourceIndexProxy(OutputChunk* chunk, const uint64_t sourceIdx)
+{
+    return chunk->sources.at(sourceIdx).index.get();
+}
+
+void releaseOutputChunksProxy()
+{
+    /// Releases the raw buffers that the chunks kept alive
+    tlOutputChunks.clear();
 }
 
 }
@@ -421,61 +327,54 @@ std::vector<Record::RecordFieldIdentifier> InputFormatter::getAllFieldNames() co
     std::unreachable();
 }
 
-nautilus::val<bool> InputFormatter::indexBuffer(const RecordBuffer& recordBuffer, const ArenaRef& arenaRef) const
+nautilus::val<bool> InputFormatter::indexBuffer(const RecordBuffer& recordBuffer, const ArenaRef&) const
 {
-    setDefaultRawBufferIndicesForTracing(*this->inputFormatIndexer);
-    /// index raw tuple buffer, resolve and index spanning tuples(SequenceShredder) and return pointers to resolved spanning tuples, if exist
-    const auto tlIndexPhaseResultNautilusVal = std::make_unique<nautilus::val<IndexPhaseResult*>>(invoke(
-        indexLeadingSpanningTupleAndBufferProxy,
+    return invoke(
+        indexAndSequenceBufferProxy,
         recordBuffer.getReference(),
-        arenaRef.getArena(),
         nautilus::val<InputFormatIndexer*>(this->inputFormatIndexer.get()),
-        nautilus::val<SequenceShredder*>(this->sequenceShredder.get())));
-
-    if (/* isRepeat */ *getMemberWithOffset<bool>(*tlIndexPhaseResultNautilusVal, offsetof(IndexPhaseResult, isRepeat)))
-    {
-        return {false};
-    }
-
-    return {true};
+        nautilus::val<SequenceShredder*>(this->sequenceShredder.get()),
+        nautilus::val<OutputSequencer*>(this->outputSequencer.get()));
 }
 
-void InputFormatter::readBuffer(
-    ExecutionContext& executionCtx,
-    const RecordBuffer& recordBuffer,
-    const std::function<void(ExecutionContext& executionCtx, Record& record)>& executeChild)
+void InputFormatter::emitFormattedRecords(ExecutionContext& executionCtx, RecordBuffer& recordBuffer, const ChildCallbacks& callbacks) const
 {
-    /// @Note: the order below is important
-    const nautilus::val<IndexPhaseResult*> indexPhaseResult = nautilus::invoke(getIndexPhaseResult);
+    /// Traced code dispatches 'hasNext'/'readSpanningRecord' through this object (see 'tlDispatchRawBufferIndex')
+    tlDispatchRawBufferIndex = this->inputFormatIndexer->indexRawBuffer({});
+    const RawBufferIndex& dispatchIndex = *tlDispatchRawBufferIndex;
 
-    /// a buffer that only contains data from a single tuple may connect two buffers that delimit tuples
-    /// we count such a spanning tuple as a leading spanning tuple
-    /// a buffer that delimits tuples may form a leading (and a trailing) spanning tuple
-    parseLeadingRecord(executionCtx, executeChild, indexPhaseResult, this->projections, *this->inputFormatIndexer, *this->memoryProvider);
-
-    /// check if the buffer only contains data from a single tuple (does not delimit two tuples)
-    /// such a buffer can only form one (leading) spanning tuple, so returning is safe
-    if (not(nautilus::val<bool>(*getMemberWithOffset<bool>(indexPhaseResult, offsetof(IndexPhaseResult, hasTupleDelimiter)))))
+    const nautilus::val<uint64_t> numberOfChunks = nautilus::invoke(getNumberOfOutputChunksProxy);
+    for (nautilus::val<uint64_t> chunkIdx = 0; chunkIdx < numberOfChunks; chunkIdx = chunkIdx + 1)
     {
-        return;
+        const nautilus::val<OutputChunk*> chunk = nautilus::invoke(getOutputChunkProxy, chunkIdx);
+
+        /// Every chunk belongs to the output sequence number of the raw buffer that its records started in
+        executionCtx.sequenceNumber = {nautilus::invoke(getChunkSequenceNumberProxy, chunk)};
+        executionCtx.chunkNumber = {nautilus::invoke(getChunkNumberProxy, chunk)};
+        executionCtx.lastChunk = nautilus::invoke(getChunkIsLastProxy, chunk);
+        executionCtx.predecessor = {nautilus::invoke(getChunkPredecessorProxy, chunk)};
+        executionCtx.watermarkTs = {nautilus::invoke(getChunkWatermarkProxy, chunk)};
+        executionCtx.currentTs = {nautilus::invoke(getChunkCreationTimestampProxy, chunk)};
+        executionCtx.barriers = nautilus::invoke(getChunkBarriersProxy, chunk);
+
+        callbacks.open(executionCtx, recordBuffer);
+        const nautilus::val<uint64_t> numberOfSources = nautilus::invoke(getNumberOfChunkSourcesProxy, chunk);
+        for (nautilus::val<uint64_t> sourceIdx = 0; sourceIdx < numberOfSources; sourceIdx = sourceIdx + 1)
+        {
+            const nautilus::val<int8_t*> sourceData = nautilus::invoke(getChunkSourceDataProxy, chunk, sourceIdx);
+            const nautilus::val<RawBufferIndex*> sourceIndex = nautilus::invoke(getChunkSourceIndexProxy, chunk, sourceIdx);
+            for (nautilus::val<uint64_t> recordIdx = 0; dispatchIndex.hasNext(recordIdx, sourceIndex); recordIdx = recordIdx + 1)
+            {
+                auto record = dispatchIndex.readSpanningRecord(
+                    this->projections, sourceData, recordIdx, *this->inputFormatIndexer, sourceIndex, *this->memoryProvider);
+                callbacks.execute(executionCtx, record);
+            }
+        }
+        callbacks.close(executionCtx, recordBuffer);
+        /// The child operators are closed; drop their state so that nothing carries over into the next chunk
+        executionCtx.clearLocalOperatorStates();
     }
-
-    /// a buffer that delimits tuples may contain multiple complete tuples
-    /// determining the offset of a tuple may require parsing the prior tuple
-    parseRecordsInRawBuffer(
-        executionCtx, recordBuffer, executeChild, indexPhaseResult, this->projections, *this->inputFormatIndexer, *this->memoryProvider);
-
-    /// a buffer that delimits tuples usually forms a spanning tuple that continues in the next buffer
-    /// determining the offset of the start of that tuple may require parsing all prior records in the raw buffer
-    parseTrailingRecord(
-        executionCtx,
-        recordBuffer,
-        executeChild,
-        indexPhaseResult,
-        this->projections,
-        *this->inputFormatIndexer,
-        *this->sequenceShredder,
-        *this->memoryProvider);
+    nautilus::invoke(releaseOutputChunksProxy);
 }
 
 std::ostream& InputFormatter::toString(std::ostream& os) const

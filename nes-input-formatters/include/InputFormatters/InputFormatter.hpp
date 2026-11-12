@@ -29,6 +29,7 @@
 #include <Sources/SourceDescriptor.hpp>
 #include <Arena.hpp>
 #include <ExecutionContext.hpp>
+#include <OutputSequencer.hpp>
 #include <SequenceShredder.hpp>
 #include <val.hpp>
 
@@ -44,10 +45,6 @@ namespace NES
 {
 /// The type that all formatters use to represent indexes to fields.
 using FieldIndex = uint32_t;
-
-/// Defined at NES namespace scope in InputFormatter.cpp. Intentionally opaque to external TUs: only InputFormatter's own member functions
-/// (whose bodies live in that .cpp) need the full definition.
-struct IndexPhaseResult;
 
 /// InputFormatters concurrently take (potentially) raw input buffers and format all full tuples in these raw input buffers that the
 /// individual InputFormatters see during execution.
@@ -66,6 +63,7 @@ public:
         , projections(memoryProvider->getAllFieldNames())
         , memoryProvider(std::move(memoryProvider))
         , sequenceShredder(std::make_unique<SequenceShredder>())
+        , outputSequencer(std::make_unique<OutputSequencer>())
     {
     }
 
@@ -83,18 +81,22 @@ public:
 
     [[nodiscard]] std::vector<Record::RecordFieldIdentifier> getAllFieldNames() const override;
 
-    /// Executes the first phase, which indexes a (raw) buffer enabling the second phase, which calls 'readBuffer()' to index specific
-    /// records/fields within the (raw) buffer. Relies on static thread_local member variables to 'bridge' the result of the indexing phase
-    /// to the second phase, which uses the index to access specific records/fields
+    /// Executes the first phase: indexes the (raw) buffer, resolves spanning tuples (SequenceShredder) and determines which output
+    /// chunks became ready for emission (OutputSequencer). Returns false, if the buffer can't be processed yet and the task must be
+    /// repeated. Relies on static thread_local variables to 'bridge' the result of the first phase to the second phase.
     [[nodiscard]] nautilus::val<bool> indexBuffer(const RecordBuffer& recordBuffer, const ArenaRef& arenaRef) const;
 
-    /// Executes the second phase, which iterates over a (raw) buffer, reading specific records and fields from a (raw) buffer
-    /// Relies on the index created in the first phase (indexBuffer), which it accesses through the static_thread local member
-    void readBuffer(
-        ExecutionContext& executionCtx,
-        const RecordBuffer& recordBuffer,
-        const std::function<void(ExecutionContext& executionCtx, Record& record)>& executeChild);
+    struct ChildCallbacks
+    {
+        std::function<void(ExecutionContext&, RecordBuffer&)> open;
+        std::function<void(ExecutionContext&, Record&)> execute;
+        std::function<void(ExecutionContext&, RecordBuffer&)> close;
+    };
 
+    /// Executes the second phase: emits all output chunks that the first phase determined. For each chunk, sets the sequence number,
+    /// chunk number, last chunk flag, predecessor and barriers in the execution context, opens the child operators, parses and passes
+    /// all records of the chunk to the child operators and closes the child operators.
+    void emitFormattedRecords(ExecutionContext& executionCtx, RecordBuffer& recordBuffer, const ChildCallbacks& callbacks) const;
 
     std::ostream& toString(std::ostream& os) const;
 
@@ -103,6 +105,7 @@ private:
     std::vector<Record::RecordFieldIdentifier> projections;
     std::shared_ptr<TupleBufferRef> memoryProvider;
     std::unique_ptr<SequenceShredder> sequenceShredder;
+    std::unique_ptr<OutputSequencer> outputSequencer;
 };
 
 }

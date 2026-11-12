@@ -72,6 +72,9 @@ enum class OpenReturnState : uint8_t
 {
     CONTINUE,
     REPEAT,
+    /// open() already called close() on its children (possibly several times, e.g., once per emitted sequence number/chunk).
+    /// The pipeline must neither call close() again nor repeat the task.
+    FINISHED,
 };
 
 /// The execution context provides access to functionality, such as emitting a record buffer to the next pipeline or sink as well
@@ -88,6 +91,9 @@ struct ExecutionContext final
 
     void setLocalOperatorState(OperatorId operatorId, std::unique_ptr<OperatorState> state);
     OperatorState* getLocalState(OperatorId operatorId);
+    /// Destroys all local operator states. Allows to open/close the operators multiple times within one pipeline invocation without
+    /// carrying (traced) state from one open/close cycle into the next.
+    void clearLocalOperatorStates();
 
     [[nodiscard]] nautilus::val<OperatorHandler*> getGlobalOperatorHandler(OperatorHandlerId handlerIndex) const;
     /// Use allocateBuffer if you want to allocate space that lives for multiple pipeline invocations, i.e., query lifetime.

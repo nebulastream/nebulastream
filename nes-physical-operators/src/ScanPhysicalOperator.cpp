@@ -51,12 +51,15 @@ void ScanPhysicalOperator::rawScan(ExecutionContext& executionCtx, RecordBuffer&
         return;
     }
 
-    /// call open on all child operators
-    openChild(executionCtx, recordBuffer);
-
-    /// process buffer
-    const auto executeChildLambda = [this](ExecutionContext& executionCtx, Record& record) { executeChild(executionCtx, record); };
-    inputFormatterBufferRef->readBuffer(executionCtx, recordBuffer, executeChildLambda);
+    /// The input formatter emits the formatted records under the sequence number of the raw buffer that each record started in.
+    /// Thus, a single raw buffer may produce output for several (or no) sequence numbers. The formatter opens and closes the child
+    /// operators once per output (sequence number, chunk) itself, so the pipeline must not call close() afterward.
+    const InputFormatter::ChildCallbacks callbacks{
+        .open = [this](ExecutionContext& ctx, RecordBuffer& buffer) { openChild(ctx, buffer); },
+        .execute = [this](ExecutionContext& ctx, Record& record) { executeChild(ctx, record); },
+        .close = [this](ExecutionContext& ctx, RecordBuffer& buffer) { closeChild(ctx, buffer); }};
+    inputFormatterBufferRef->emitFormattedRecords(executionCtx, recordBuffer, callbacks);
+    executionCtx.setOpenReturnState(OpenReturnState::FINISHED);
 }
 
 void ScanPhysicalOperator::open(ExecutionContext& executionCtx, RecordBuffer& recordBuffer) const

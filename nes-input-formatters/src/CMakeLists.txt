@@ -15,6 +15,7 @@ add_source_files(nes-input-formatters
         InputFormatIndexerRegistry.cpp
         InputFormatterValidationRegistry.cpp
         SequenceShredder.cpp
+        OutputSequencer.cpp
         SpanningTupleBuffer.cpp
         SpanningTupleBufferState.cpp
         RawValueParser.cpp

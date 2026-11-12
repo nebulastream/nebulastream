@@ -14,9 +14,11 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <utility>
 #include <vector>
@@ -88,10 +90,20 @@ public:
     /// Searches for a reachable buffer that delimits tuples in trailing direction (higher SequenceNumbers)
     SpanningBuffers findTrailingSpanningTupleWithDelimiter(SequenceNumber sequenceNumber);
 
+    /// True if the stream this shredder sees did not start at SequenceNumber::INITIAL, i.e., the pipeline was (re)started mid stream
+    /// (e.g., recovery). The first record of such a stream is missing its head and must be discarded.
+    [[nodiscard]] bool startedMidStream() const;
+
+    /// The sequence number of the first raw buffer of the stream (the one without predecessor), if it was seen already
+    [[nodiscard]] std::optional<SequenceNumber> getStreamHead() const;
+
     friend std::ostream& operator<<(std::ostream& os, const SequenceShredder& sequenceShredder);
 
 private:
     std::unique_ptr<SpanningTupleBuffer> spanningTupleBuffer;
+
+    std::atomic<SequenceNumber::Underlying> sequenceHead;
+    std::optional<SequenceNumber> shiftSequenceNumber(SequenceNumber sequenceNumber, std::optional<SequenceNumber> predecessor);
 
     /// Enable 'ConcurrentSynchronizationTest' to used mocked buffer and provide 'sequenceNumber' as additional argument
     friend ConcurrentSynchronizationTest;

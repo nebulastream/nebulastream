@@ -91,6 +91,9 @@ void CompiledExecutablePipelineStage::registerPipelineFunction(nautilus::engine:
                     recordBufferRef);
                 break;
             }
+            case OpenReturnState::FINISHED: {
+                break;
+            }
         }
     };
     /// NOLINTEND(performance-unnecessary-value-param)

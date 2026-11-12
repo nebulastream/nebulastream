@@ -40,7 +40,7 @@
 namespace NES
 {
 
-SequenceShredder::SequenceShredder()
+SequenceShredder::SequenceShredder() : sequenceHead(SequenceNumber::INVALID)
 {
     this->spanningTupleBuffer = std::make_unique<SpanningTupleBuffer>(INITIAL_SIZE_OF_SPANNING_TUPLE_BUFFER);
 }
@@ -64,19 +64,65 @@ SequenceShredder::~SequenceShredder()
     }
 }
 
+std::optional<SequenceNumber>
+SequenceShredder::shiftSequenceNumber(const SequenceNumber sequenceNumber, std::optional<SequenceNumber> predecessor)
+{
+    if (sequenceHead.load() == SequenceNumber::INVALID && predecessor.has_value() && predecessor.value().getRawValue() == 0) // TODO replace 0 with constant
+    {
+        sequenceHead = sequenceNumber.getRawValue();
+    }
+
+    if (sequenceHead.load() != SequenceNumber::INVALID)
+    {
+        return SequenceNumber{sequenceNumber.getRawValue() - sequenceHead.load() + SequenceNumber::INITIAL};
+    } else
+    {
+        return std::nullopt;
+    }
+}
+
+bool SequenceShredder::startedMidStream() const
+{
+    const auto head = sequenceHead.load();
+    return head != SequenceNumber::INVALID && head != SequenceNumber::INITIAL;
+}
+
+std::optional<SequenceNumber> SequenceShredder::getStreamHead() const
+{
+    const auto head = sequenceHead.load();
+    if (head == SequenceNumber::INVALID)
+    {
+        return std::nullopt;
+    }
+    return SequenceNumber(head);
+}
+
 SequenceShredderResult SequenceShredder::findLeadingSpanningTupleWithDelimiter(const StagedBuffer& indexedRawBuffer)
 {
-    return findLeadingSpanningTupleWithDelimiter(indexedRawBuffer, indexedRawBuffer.getRawTupleBuffer().getSequenceNumber());
+    auto& rawBuffer = indexedRawBuffer.getRawTupleBuffer().getRawBuffer();
+    auto ringSequenceNumber = shiftSequenceNumber(rawBuffer.getSequenceNumber(), rawBuffer.getPredecessor());
+    if (not ringSequenceNumber.has_value())
+    {
+        return SequenceShredderResult{.isInRange = false, .spanningBuffers = {}};
+    }
+    return findLeadingSpanningTupleWithDelimiter(indexedRawBuffer, *ringSequenceNumber);
 }
 
 SpanningBuffers SequenceShredder::findTrailingSpanningTupleWithDelimiter(const SequenceNumber sequenceNumber)
 {
-    return spanningTupleBuffer->tryFindTrailingSpanningTupleForBufferWithDelimiter(sequenceNumber);
+    auto ringSequenceNumber = shiftSequenceNumber(sequenceNumber, std::nullopt);
+    return spanningTupleBuffer->tryFindTrailingSpanningTupleForBufferWithDelimiter(*ringSequenceNumber);
 }
 
 SequenceShredderResult SequenceShredder::findSpanningTupleWithoutDelimiter(const StagedBuffer& indexedRawBuffer)
 {
-    return findSpanningTupleWithoutDelimiter(indexedRawBuffer, indexedRawBuffer.getRawTupleBuffer().getSequenceNumber());
+    auto& rawBuffer = indexedRawBuffer.getRawTupleBuffer().getRawBuffer();
+    auto ringSequenceNumber = shiftSequenceNumber(rawBuffer.getSequenceNumber(), rawBuffer.getPredecessor());
+    if (not ringSequenceNumber.has_value())
+    {
+        return SequenceShredderResult{.isInRange = false, .spanningBuffers = {}};
+    }
+    return findSpanningTupleWithoutDelimiter(indexedRawBuffer, *ringSequenceNumber);
 }
 
 SequenceShredderResult
