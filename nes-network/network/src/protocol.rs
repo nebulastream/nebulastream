@@ -104,6 +104,7 @@ pub enum ControlChannelResponse {
     OkChannelResponse(ConnectionIdentifier),
     DenyChannelResponse,
     TombstonedChannelResponse,
+    AckBarrierResponse,
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub enum DataChannelRequest {

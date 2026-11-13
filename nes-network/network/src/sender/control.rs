@@ -146,6 +146,11 @@ pub(super) async fn establish_channel<R: AsyncRead + Unpin, W: AsyncWrite + Unpi
     control_channel_sender_reader: &mut ControlChannelSenderReader<R>,
     channel_id: ChannelIdentifier,
 ) -> EstablishChannelResult {
+    // TODO problem: it could happen that the channel request goes through but the ok response does not, due to a network interruption
+    // when accepting a channel request, the receiver side takes the channel registration and creates a pending channel
+    // even when the ok repsonse is lost, that channel stays pending
+    // the sender never sees the ok response, and tries again to establish a channel, which is now not registered anymore
+    // see failpoint "receiver.before_channel_ok"
     if let Err(e) = control_channel_sender_writer
         .send(ControlChannelRequest::ChannelRequest(channel_id.clone()))
         .await
@@ -177,6 +182,9 @@ pub(super) async fn establish_channel<R: AsyncRead + Unpin, W: AsyncWrite + Unpi
         }
         ControlChannelResponse::TombstonedChannelResponse => {
             return EstablishChannelResult::Tombstone;
+        }
+        ControlChannelResponse::AckBarrierResponse => {
+            panic!("protocol error")
         }
     };
 
@@ -501,7 +509,23 @@ async fn connection_handler<C: Communication + 'static>(
                             {
                                 continue 'connection;
                             }
-                            response.send(true);
+                            match tokio::time::timeout(std::time::Duration::from_secs(1), reader.next()).await {
+                                Ok(Some(Ok(ControlChannelResponse::AckBarrierResponse))) => {
+                                    let _ = response.send(true);
+                                }
+                                Ok(Some(Ok(other))) => {
+                                    continue 'connection;
+                                }
+                                Ok(Some(Err(e))) => {
+                                    continue 'connection;
+                                }
+                                Ok(None) => {
+                                    continue 'connection;
+                                }
+                                Err(_) => {
+                                    continue 'connection;
+                                }
+                            }
                         }
                     }
                 }
@@ -640,7 +664,7 @@ pub(super) async fn network_sender_dispatcher(
             NetworkServiceControlCommand::RegisterChannel(target_connection, channel, tx, channel_config) => {
                 // if the new channel is on a connection, which has not yet been created, a new connection
                 // handler is created before submitting the channel registration to the connection handler
-                let (_, controller) = connections.entry(target_connection.clone()).or_insert({
+                let (_, controller) = connections.entry(target_connection.clone()).or_insert_with(|| {
                     info!("Creating connection to {}", target_connection);
                     let (task, controller) = create_connection_handler(
                         this_connection.clone(),
@@ -665,7 +689,7 @@ pub(super) async fn network_sender_dispatcher(
                     .expect("BUG: Connection should not have been terminated");
             }
             NetworkServiceControlCommand::SendBarrierComplete(target_connection, channel_id, origin_id, epoch) => {
-                let (_, controller) = connections.entry(target_connection.clone()).or_insert({
+                let (_, controller) = connections.entry(target_connection.clone()).or_insert_with(|| {
                     info!("Creating connection to {}", target_connection);
                     let (task, controller) = create_connection_handler(
                         this_connection.clone(),
@@ -679,7 +703,7 @@ pub(super) async fn network_sender_dispatcher(
                 controller
                     .send(NetworkingConnectionControlCommand::SendBarrierComplete(channel_id, origin_id, epoch))
                     .await
-                    .expect("BUG: Connection should not have been terminated");;
+                    .expect("BUG: Connection should not have been terminated");
             }
         }
     }

@@ -29,6 +29,7 @@ use tokio::sync::oneshot::Sender;
 use tokio_stream::StreamExt;
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument, Span, error, info, info_span, warn};
+use crate::failpoint;
 
 pub(super) type Result<T> = std::result::Result<T, Error>;
 pub(super) type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -287,6 +288,8 @@ async fn control_socket_handler<
                         attach_to_channel,
                     )
                     .await;
+                
+                failpoint!("receiver.before_channel_ok");
 
                 // After the DataChannel has been added to the pending channels list, we accept the
                 // request and tell the other side where to connect to. Currently, this is always
@@ -300,8 +303,15 @@ async fn control_socket_handler<
             }
 
             ControlChannelRequest::BarrierComplete { channel_id, origin_id, epoch } => {
-                let gateway = state.find_gateway(&channel_id).await.unwrap();
-                gateway.control_tx.send(GatewayControlMessage::BarrierComplete(origin_id, epoch));
+                match state.find_gateway(&channel_id).await {
+                    Some(gateway) => {
+                        let _ = gateway.control_tx.send(GatewayControlMessage::BarrierComplete(origin_id, epoch));
+                    }
+                    None => {
+                        panic!("??");
+                    }
+                }
+                writer.send(ControlChannelResponse::AckBarrierResponse).await?;
             }
         }
     }

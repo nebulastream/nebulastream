@@ -1,0 +1,13 @@
+testcases:
+  # Channel establishment OK is dropped
+  - mode: SYSTESTS
+    topology: ../../nes-fault-testing/topologies/merge-tree.yaml
+    queries:
+      - ../systests/join.test
+    failpoints:
+      - host: merge-node-1:8080
+        name: receiver.before_channel_ok
+        action: DISCONNECT
+        trigger:
+          type: COUNT
+          count: 1
