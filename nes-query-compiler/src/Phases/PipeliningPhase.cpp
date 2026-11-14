@@ -420,11 +420,32 @@ void buildPipelineRecursively(
         const auto sinkFormat = sink->getDescriptor().getFormatType();
         if (currentPipeline->isSourcePipeline())
         {
-            const auto sourceFormat = toUpperCase(currentPipeline->getRootOperator()
-                                                      .get<SourceDescriptorPhysicalOperator>()
-                                                      .getDescriptor()
-                                                      .getInputFormatterDescriptor()
-                                                      .getInputFormatterType());
+            const auto& sourceDescriptor
+                = currentPipeline->getRootOperator().get<SourceDescriptorPhysicalOperator>().getDescriptor();
+            const auto sourceFormat = toUpperCase(sourceDescriptor.getInputFormatterDescriptor().getInputFormatterType());
+
+            /// Formatting may be explicitly deferred: either the real input formatting is deferred to a downstream
+            /// node (marked on the source side, see SourceDescriptor::DEFER_FORMATTING), or the real output
+            /// formatting was already applied upstream (marked on the sink side's output formatter config). In
+            /// either case this pipeline must forward buffers verbatim, without materializing/(re)formatting them.
+            const auto outputFormatterConfig = sink->getDescriptor().getOutputFormatterConfig();
+            const bool formattingDeferredForThisPipeline
+                = sourceDescriptor.tryGetFromConfig(SourceDescriptor::DEFER_FORMATTING).value_or(false)
+                or (outputFormatterConfig.contains(Identifier::parse("defer_formatting"))
+                    and outputFormatterConfig.at(Identifier::parse("defer_formatting")) == "true");
+
+            if (formattingDeferredForThisPipeline)
+            {
+                /// Buffers must be forwarded completely as-is: either raw/unformatted bytes (input formatting
+                /// deferred to a downstream node) or bytes already in their final output shape (output
+                /// formatting already applied by an upstream node). Unlike the native-native passthrough case
+                /// below, no Emit may be inserted here either, since no Scan ran to materialize Records in the
+                /// first place; falling through to the generic sink-wiring logic would spuriously add one.
+                const auto newPipeline = std::make_shared<Pipeline>(*sink);
+                currentPipeline->addSuccessor(newPipeline, currentPipeline);
+                pipelineMap.emplace(opId, currentPipeline->getSuccessors().back());
+                return;
+            }
 
             /// Add a formatting pipeline if the source-sink pipelines do not simply forward natively formatted data
             /// Otherwise, even if both formats are, e.g., 'CSV', the source 'blindly' ingest buffers until they are full, meaning buffers
@@ -434,11 +455,7 @@ void buildPipelineRecursively(
             {
                 const auto sourcePipeline = std::make_shared<Pipeline>(createScanOperator(
                     *currentPipeline,
-                    *currentPipeline->getRootOperator()
-                         .get<SourceDescriptorPhysicalOperator>()
-                         .getDescriptor()
-                         .getLogicalSource()
-                         .getSchema(),
+                    *sourceDescriptor.getLogicalSource().getSchema(),
                     opWrapper->getInputMemoryLayoutType(),
                     configuredBufferSize));
                 currentPipeline->addSuccessor(sourcePipeline, currentPipeline);

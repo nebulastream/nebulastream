@@ -137,6 +137,13 @@ FaultTestCase parseTestcase(const YAML::Node& node, const std::filesystem::path&
     {
         ftc.topologyConfig = resolveRelativePath(baseDir, topology.as<std::string>());
     }
+    if (const auto& optimizer = node["optimizer"])
+    {
+        for (const auto& entry : optimizer)
+        {
+            ftc.optimizerOverrides.emplace_back(entry.first.as<std::string>(), entry.second.as<std::string>());
+        }
+    }
     return ftc;
 }
 

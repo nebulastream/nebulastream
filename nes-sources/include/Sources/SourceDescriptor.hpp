@@ -103,10 +103,19 @@ public:
         INVALID_MAX_INFLIGHT_BUFFERS,
         [](const std::unordered_map<std::string, std::string>& config) { return DescriptorConfig::tryGet(MAX_INFLIGHT_BUFFERS, config); }};
 
+    /// Marks that the real input/output formatting for this source's pipeline has been deliberately moved to
+    /// another node (see QueryOptimizerNetworkConfiguration::deferInputFormatter/deferOutputFormatter). When set,
+    /// the query compiler must not insert a Scan/Emit formatting step for this source's pipeline, even if the
+    /// declared source/sink formats would otherwise not match, since the buffers are already in their final shape.
+    /// NOLINTNEXTLINE(cert-err58-cpp)
+    static inline const DescriptorConfig::ConfigParameter<bool> DEFER_FORMATTING{
+        "DEFER_FORMATTING",
+        false,
+        [](const std::unordered_map<std::string, std::string>& config) { return DescriptorConfig::tryGet(DEFER_FORMATTING, config); }};
 
     /// NOLINTNEXTLINE(cert-err58-cpp)
     static inline std::unordered_map<std::string, DescriptorConfig::ConfigParameterContainer> parameterMap
-        = DescriptorConfig::createConfigParameterContainerMap(MAX_INFLIGHT_BUFFERS);
+        = DescriptorConfig::createConfigParameterContainerMap(MAX_INFLIGHT_BUFFERS, DEFER_FORMATTING);
 };
 
 template <>

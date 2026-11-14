@@ -63,6 +63,16 @@ int main(int argc, const char** argv)
                 systestArgs.push_back("-c");
                 systestArgs.push_back(testCase.topologyConfig.c_str());
             }
+            std::vector<std::string> optimizerArgStrings;
+            for (const auto& [key, value] : testCase.optimizerOverrides)
+            {
+                optimizerArgStrings.push_back(key + "=" + value);
+            }
+            for (const auto& arg : optimizerArgStrings)
+            {
+                systestArgs.push_back("--optimizer");
+                systestArgs.push_back(arg.c_str());
+            }
             auto systestConfig = parseConfig(static_cast<int>(systestArgs.size()), systestArgs.data());
 
             for (auto& systestFile : testCase.systestFiles)

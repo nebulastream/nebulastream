@@ -1,0 +1,16 @@
+# name: defer
+# description: SELECT * across a 3-node line topology with defer_input_formatter/defer_output_formatter enabled
+# groups: [Sinks]
+
+CREATE LOGICAL SOURCE deferGen(id UINT64 NOT NULL, value UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR deferGen TYPE Generator SET(
+       'ALL' as "SOURCE".STOP_GENERATOR_WHEN_SEQUENCE_FINISHES,
+       1 AS "SOURCE".SEED,
+       'source-node:8080' AS "SOURCE"."HOST",
+       'SEQUENCE UINT64 0 10000 1, SEQUENCE UINT64 0 5 1' AS "SOURCE".GENERATOR_SCHEMA);
+
+CREATE SINK deferChecksumSink(id UINT64 NOT NULL, value UINT64 NOT NULL) TYPE Checksum;
+
+SELECT * FROM deferGen INTO deferChecksumSink;
+----
+10000 3116705

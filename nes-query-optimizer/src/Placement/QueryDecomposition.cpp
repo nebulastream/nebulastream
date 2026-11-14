@@ -81,7 +81,29 @@ struct NetworkChannel
 
 using Bridge = std::pair<LogicalOperator, LogicalOperator>;
 
-Bridge connect(const DecompositionContext& context, const NetworkChannel& channel)
+/// True if the node's worker-configured max-operator capacity is explicitly set to 0, i.e. the node is intended
+/// to do no operator work of its own (e.g. a pure forwarding node for a deferred input/output formatter).
+bool isZeroCapacityNode(const DecompositionContext& context, const NetworkTopology::NodeId& nodeId)
+{
+    const auto worker = context.workerCatalog->getWorker(nodeId);
+    if (not worker.has_value())
+    {
+        return false;
+    }
+    const auto* limited = std::get_if<CapacityKind::Limited>(&worker->maxOperators);
+    return limited != nullptr and limited->value == 0;
+}
+
+/// `deferInputFormatting`: if true, this hop must forward raw/unformatted buffers verbatim and tag the
+/// downstream NetworkSource as deferred, so that the real input formatting happens one hop later instead of here.
+/// `deferOutputFormatterToFormat`: if set, this hop's NetworkSink must apply the real sink's output formatting
+/// (instead of the default NATIVE passthrough) and tag the downstream NetworkSource as deferred, so that the
+/// final sink's own node just forwards the already-formatted bytes verbatim instead of reformatting them.
+Bridge connect(
+    const DecompositionContext& context,
+    const NetworkChannel& channel,
+    bool deferInputFormatting,
+    const std::optional<std::string>& deferOutputFormatterToFormat)
 {
     /// Look up connection (data-plane) addresses for the upstream and downstream nodes.
     /// Network sources/sinks use the data-plane address for actual data transfer,
@@ -116,12 +138,26 @@ Bridge connect(const DecompositionContext& context, const NetworkChannel& channe
     {
         sourceConfig.emplace(Identifier::parse("skip_backup_write"), context.config.skipBackupWrite.getValue() ? "true" : "false");
     }
+    if (deferOutputFormatterToFormat.has_value())
+    {
+        /// The real output formatting already happened one hop upstream (on this channel's NetworkSink below);
+        /// this hop's NetworkSource must forward the already-formatted bytes verbatim.
+        sourceConfig.emplace(Identifier::parse("defer_formatting"), "true");
+    }
 
+    /// When this hop defers input formatting, the buffer handed to this NetworkSink is the source's raw,
+    /// unparsed read (see TCPSource::fillTupleBuffer/SourceThread::setNumberOfTuples): getNumberOfTuples()
+    /// already holds the actual byte count read, not a row count, and can legitimately be less than the
+    /// buffer's full capacity (e.g. on a flush-interval timeout). Tagging this as "NATIVE" would make
+    /// NetworkSink::execute() multiply that byte count by the sink schema's row size, wildly overcounting
+    /// the payload and forwarding trailing garbage bytes whenever the raw read isn't buffer-full -- corrupting
+    /// the raw byte stream the deferred input formatter on the next hop reconstructs tuples from. Any
+    /// non-"NATIVE" tag makes NetworkSink::execute() use getNumberOfTuples() directly as the byte length.
     auto sinkConfig = std::unordered_map<Identifier, std::string>{
         {Identifier::parse("channel"), channel.id.getRawValue()},
         {Identifier::parse("bind"), upstreamData},
         {Identifier::parse("data_endpoint"), downstreamData},
-        {Identifier::parse("output_format"), "NATIVE"},
+        {Identifier::parse("output_format"), deferOutputFormatterToFormat.value_or(deferInputFormatting ? "RAW" : "NATIVE")},
         {Identifier::parse("is_region_bridge"), isRegionBridge ? "true" : "false"}};
 
     if (context.config.maxPendingAcks.isExplicitlySet())
@@ -143,18 +179,41 @@ Bridge connect(const DecompositionContext& context, const NetworkChannel& channe
             Identifier::parse("backpressure_lower_threshold"), std::to_string(context.config.backpressureLowerThreshold.getValue()));
     }
 
+    /// If this hop defers input formatting from the real source's own node to this hop's NetworkSource, the
+    /// NetworkSource must declare the source's *real* input formatter type instead of NATIVE, so that the
+    /// compiler actually inserts the real parsing step here (instead of treating the forwarded raw bytes as
+    /// already-formatted NATIVE buffers). Note: only the formatter type is propagated, not its own extra
+    /// parameters (e.g. a non-default CSV delimiter) -- those fall back to the formatter's own defaults.
+    auto inputFormatterType = std::string{"NATIVE"};
+    if (deferInputFormatting)
+    {
+        if (const auto sourceOperator = channel.upstreamOp.tryGetAs<SourceDescriptorLogicalOperator>(); sourceOperator.has_value())
+        {
+            inputFormatterType = sourceOperator->get().getSourceDescriptor().getInputFormatType();
+        }
+    }
+
     auto orderedUpstreamSchema = channel.upstreamOp->getTraitSet().get<FieldOrderingTrait>()->getOrderedFields();
     const auto networkSourceDescriptorOpt = context.sourceCatalog->getAnonymousSource(
         Identifier::parse("Network"),
         orderedUpstreamSchema,
         Host(channel.downstreamNode.getRawValue()),
-        {{Identifier::parse(InputFormatterDescriptor::getTypeString()), "NATIVE"}},
+        {{Identifier::parse(InputFormatterDescriptor::getTypeString()), inputFormatterType}},
         sourceConfig);
     INVARIANT(networkSourceDescriptorOpt.has_value(), "Failed to add physical source for network channel");
     const auto& networkSourceDescriptor = networkSourceDescriptorOpt.value();
 
+    /// If this hop defers input formatting to the downstream node, the NetworkSink forwards raw/unformatted
+    /// buffers as-is; this marker is read back by the compiler via SinkDescriptor::getOutputFormatterConfig()
+    /// when deciding whether to skip inserting a (would-be-wrong) formatting step upstream of this NetworkSink.
+    auto sinkFormatConfig = std::unordered_map<Identifier, std::string>{};
+    if (deferInputFormatting)
+    {
+        sinkFormatConfig.emplace(Identifier::parse("defer_formatting"), "true");
+    }
+
     auto networkSinkDescriptor = context.sinkCatalog->getAnonymousSink(
-        orderedUpstreamSchema, Identifier::parse("Network"), Host(channel.upstreamNode.getRawValue()), sinkConfig, {});
+        orderedUpstreamSchema, Identifier::parse("Network"), Host(channel.upstreamNode.getRawValue()), sinkConfig, sinkFormatConfig);
     INVARIANT(networkSinkDescriptor.has_value(), "Invalid sink descriptor config for network sink");
 
     auto outputOriginIds = channel.upstreamOp.getTraitSet().get<OutputOriginIdsTrait>();
@@ -176,7 +235,9 @@ LogicalOperator createNetworkChannel(
     DecompositionContext& context,
     const LogicalOperator& op,
     const NetworkTopology::NodeId& startNode,
-    const NetworkTopology::NodeId& endNode)
+    const NetworkTopology::NodeId& endNode,
+    bool deferInputFormatterAtSource,
+    const std::optional<std::string>& deferOutputFormatterAtSinkToFormat)
 {
     /// Ask the topology for a path of nodes that connects upstream and downstream, currently we use any of them
     const auto paths = context.workerCatalog->getTopology().findPaths(startNode, endNode, NetworkTopology::Direction::Downstream);
@@ -193,10 +254,21 @@ LogicalOperator createNetworkChannel(
         const auto& upstreamNode = path.at(i);
         const auto& downstreamNode = path.at(i + 1);
 
+        /// Only the first hop (leaving the source's own node) can defer input formatting, and only the last hop
+        /// (arriving at the sink's own node) can defer output formatting. On a direct single-hop path (source and
+        /// sink are immediate network neighbors), both coincide on the very same hop; output deferral takes
+        /// priority there, since it requires this hop's node to actually perform the (real) output formatting,
+        /// which is incompatible with also forwarding this hop's input completely unformatted.
+        const auto deferOutputHere
+            = (i == path.size() - 2) ? deferOutputFormatterAtSinkToFormat : std::optional<std::string>{};
+        const bool deferInputHere = deferInputFormatterAtSource and i == 0 and not deferOutputHere.has_value();
+
         auto [networkSource, networkSink] = connect(
             context,
             NetworkChannel{
-                .id = ChannelId(generateUUID()), .upstreamOp = currentOp, .upstreamNode = upstreamNode, .downstreamNode = downstreamNode});
+                .id = ChannelId(generateUUID()), .upstreamOp = currentOp, .upstreamNode = upstreamNode, .downstreamNode = downstreamNode},
+            deferInputHere,
+            deferOutputHere);
 
         context.addPlanToNode(std::move(networkSink), upstreamNode);
         currentOp = networkSource;
@@ -224,7 +296,28 @@ LogicalOperator assignOperator(DecompositionContext& context, const LogicalOpera
     {
         return assignedChild;
     }
-    return createNetworkChannel(context, assignedChild, childNode, opNode);
+
+    /// Defer input formatting away from the source's own node, onto the node immediately downstream, only when
+    /// explicitly requested and the source's node is configured to do no operator work of its own (capacity 0).
+    const bool deferInputFormatter = context.config.deferInputFormatter.getValue()
+        and child.tryGetAs<SourceDescriptorLogicalOperator>().has_value() and isZeroCapacityNode(context, childNode);
+
+    /// Defer output formatting away from the sink's own node, onto the node immediately upstream, only when
+    /// explicitly requested, this edge actually terminates at a real sink, and the sink's node is configured to
+    /// do no operator work of its own (capacity 0).
+    std::optional<std::string> deferOutputFormatterToFormat;
+    if (context.config.deferOutputFormatter.getValue() and isZeroCapacityNode(context, opNode))
+    {
+        if (const auto sinkOperator = op.tryGetAs<SinkLogicalOperator>(); sinkOperator.has_value())
+        {
+            if (const auto sinkDescriptor = sinkOperator->get().getSinkDescriptor(); sinkDescriptor.has_value())
+            {
+                deferOutputFormatterToFormat = sinkDescriptor->getFormatType();
+            }
+        }
+    }
+
+    return createNetworkChannel(context, assignedChild, childNode, opNode, deferInputFormatter, deferOutputFormatterToFormat);
 }
 
 LogicalOperator decomposePlanRecursive(DecompositionContext& context, const LogicalOperator& op)

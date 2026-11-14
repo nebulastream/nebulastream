@@ -77,6 +77,22 @@ public:
            "false",
            "For testing. Write channel backup to dev/null instead"};
 
+    /// When enabled, the input formatter for a source is not placed on the source's own node. Instead, the raw
+    /// bytes are forwarded unformatted to the node immediately downstream, which performs the actual parsing.
+    /// Only applied when the source's own node has its max-operator capacity explicitly set to 0.
+    BoolOption deferInputFormatter
+        = {"defer_input_formatter",
+           "false",
+           "Defer input formatting from the source's own node to the node immediately downstream"};
+
+    /// When enabled, the output formatter for a sink is not placed on the sink's own node. Instead, formatting is
+    /// performed one hop earlier, on the node immediately upstream, and the sink's node only forwards bytes.
+    /// Only applied when the sink's own node has its max-operator capacity explicitly set to 0.
+    BoolOption deferOutputFormatter
+        = {"defer_output_formatter",
+           "false",
+           "Defer output formatting from the sink's own node to the node immediately upstream"};
+
 private:
     std::vector<BaseOption*> getOptions() override
     {
@@ -88,7 +104,9 @@ private:
             &backpressureLowerThreshold,
             &backupBasePath,
             &checkpointIntervalMs,
-            &skipBackupWrite};
+            &skipBackupWrite,
+            &deferInputFormatter,
+            &deferOutputFormatter};
     }
 };
 

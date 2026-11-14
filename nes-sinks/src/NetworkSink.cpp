@@ -53,6 +53,7 @@ namespace NES
 NetworkSink::NetworkSink(BackpressureController backpressureController, const SinkDescriptor& sinkDescriptor)
     : Sink(std::move(backpressureController))
     , tupleSize(getSizeInBytes(*NES::get<std::shared_ptr<const Schema<UnqualifiedUnboundField, Ordered>>>(sinkDescriptor.getSchema())))
+    , isNativeFormat(sinkDescriptor.getFromConfig(ConfigParametersNetworkSink::OUTPUT_FORMAT) == "NATIVE")
     , backpressureHandler(
           sinkDescriptor.getFromConfig(SinkDescriptor::BACKPRESSURE_UPPER_THRESHOLD),
           sinkDescriptor.getFromConfig(SinkDescriptor::BACKPRESSURE_LOWER_THRESHOLD))
@@ -158,8 +159,17 @@ void NetworkSink::execute(const TupleBuffer& inputBuffer, PipelineExecutionConte
             children.emplace_back(childPayload);
         }
 
+        /// For a NATIVE (fixed-row) buffer, getNumberOfTuples() is a row count and must be multiplied by
+        /// tupleSize to get the byte length. For an output-formatted buffer (e.g. CSV, via
+        /// defer_output_formatter), there is no fixed row size -- getNumberOfTuples() already holds the
+        /// actual byte length written (see OutputFormatterBufferRef/EmitPhysicalOperator::emitRecordBuffer),
+        /// so multiplying it by the sink schema's native tupleSize would wildly overcount the payload length.
+        const auto usedBufferBytes
+            = isNativeFormat ? currentBuffer->getNumberOfTuples() * tupleSize : currentBuffer->getNumberOfTuples();
+        const auto availableBufferMemory = currentBuffer->getAvailableMemoryArea<const uint8_t>();
         std::span usedBufferMemory(
-            currentBuffer->getAvailableMemoryArea<const uint8_t>().data(), currentBuffer->getNumberOfTuples() * tupleSize);
+            availableBufferMemory.data(),
+            (usedBufferBytes > 0 and usedBufferBytes <= availableBufferMemory.size()) ? usedBufferBytes : availableBufferMemory.size());
         /// Set data and send over the network
         const auto sendResult = send_buffer(
             *channel.value(), metadata, rust::Slice(usedBufferMemory), rust::Slice<const rust::Slice<const uint8_t>>(children));

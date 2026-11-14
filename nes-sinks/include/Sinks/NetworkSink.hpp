@@ -65,6 +65,11 @@ protected:
 
 private:
     size_t tupleSize;
+    /// False when this sink receives a buffer produced by an output formatter (e.g. CSV/JSON, via
+    /// defer_output_formatter -- see QueryDecomposition.cpp), whose getNumberOfTuples() holds the
+    /// actual byte length written, not a row count (OutputFormatterBufferRef has no fixed tuple size).
+    /// Native (fixed-row) buffers, by contrast, need getNumberOfTuples() * tupleSize to get the byte length.
+    bool isNativeFormat;
     folly::Synchronized<std::vector<TupleBuffer>> bufferBacklog;
     BackpressureHandler backpressureHandler;
     std::optional<rust::Box<SenderNetworkService>> server;
@@ -114,9 +119,20 @@ struct ConfigParametersNetworkSink
         false,
         [](const std::unordered_map<std::string, std::string>& config) { return DescriptorConfig::tryGet(IS_REGION_BRIDGE, config); }};
 
+    /// Set by QueryDecomposition.cpp's connect() to the real sink's format type when defer_output_formatter
+    /// applies to this channel (e.g. "CSV"), otherwise left at the default "NATIVE". NetworkSink::execute()
+    /// uses this to decide whether getNumberOfTuples() is a row count (NATIVE: multiply by tupleSize to get
+    /// the byte length) or already a byte length (any other format: an output-formatted buffer has no fixed
+    /// row size -- see OutputFormatterBufferRef).
+    static inline const DescriptorConfig::ConfigParameter<std::string> OUTPUT_FORMAT{
+        "OUTPUT_FORMAT",
+        "NATIVE",
+        [](const std::unordered_map<std::string, std::string>& config) { return DescriptorConfig::tryGet(OUTPUT_FORMAT, config); }};
+
     static inline std::unordered_map<std::string, DescriptorConfig::ConfigParameterContainer> parameterMap
         = DescriptorConfig::createConfigParameterContainerMap(
-            SinkDescriptor::parameterMap, DATA_ENDPOINT, CHANNEL, BIND, SENDER_QUEUE_SIZE, MAX_PENDING_ACKS, IS_REGION_BRIDGE);
+            SinkDescriptor::parameterMap, DATA_ENDPOINT, CHANNEL, BIND, SENDER_QUEUE_SIZE, MAX_PENDING_ACKS, IS_REGION_BRIDGE,
+            OUTPUT_FORMAT);
 };
 
 /// NOLINTEND(cert-err58-cpp)
