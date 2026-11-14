@@ -25,7 +25,7 @@ std::jthread restartLocalQuery(LocalQuery& query, QuerySubmissionBackend& backen
 
 std::jthread stopLocalQuery(LocalQuery& query, QuerySubmissionBackend& backend, bool graceful);
 
-void checkLocalQueryStatus(LocalQuery& query, QuerySubmissionBackend& backend, bool injectFailure);
+void checkLocalQueryStatus(LocalQuery& query, QuerySubmissionBackend& backend);
 
 
 }

@@ -199,8 +199,9 @@ impl LogManager {
                             SNDResult::Deduplicated(buffer) => Ok(()),
                         };
 
-                        if !ok.is_ok() {
-                            panic!("huh")
+                        if ok.is_err() {
+                            // TODO ??
+                            return Ok(true);
                         }
                     }
 

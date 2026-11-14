@@ -205,7 +205,10 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
         match channel_control_message {
             ChannelCommand::Data(mut data) => {
 
-                if !data.closing && failpoint!("sender.drop_random") {
+                if failpoint!("sender.drop_random") {
+                    if data.closing {
+                        return Ok(());
+                    }
                     // 1/3 of sequence numbers are dropped entirely
                     // 1/3 of sequence numbers have some of their chunks dropped
                     // 1/3 of sequence numbers go through completely
@@ -227,6 +230,9 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
                 self.pending_writes.push_back(data)
             }
             ChannelCommand::Flush(done) => {
+                if failpoint!("sender.drop_random") {
+                    return Ok(());
+                }
                 Self::cancellable(&self.cancellation_token, self.writer.flush())
                     .await?
                     .map_err(|e| ErrorOrStatus::Error(e.into()))?;

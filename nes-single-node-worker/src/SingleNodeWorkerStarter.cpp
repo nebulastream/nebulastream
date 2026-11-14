@@ -223,7 +223,7 @@ int main(const int argc, const char* argv[])
             auto host = NES::Host(configuration->dataAddress.getValue());
             NES::Thread::initializeThread(host, "main");
             NES::initActiveFaultContext(host);
-            NES::GRPCServer workerService{NES::SingleNodeWorker(*configuration), host};
+            NES::GRPCServer workerService{*configuration, host};
 
             grpc::ServerBuilder builder;
             builder.SetMaxMessageSize(-1);

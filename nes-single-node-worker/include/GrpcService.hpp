@@ -13,6 +13,8 @@
 */
 
 #pragma once
+#include <mutex>
+#include <shared_mutex>
 #include <utility>
 #include <grpcpp/server_context.h>
 #include <grpcpp/support/status.h>
@@ -45,10 +47,13 @@ public:
 
     grpc::Status CheckFailpointsTriggered(grpc::ServerContext*, const google::protobuf::Empty*, CheckFailpointsTriggeredResponse*) override;
 
-    explicit GRPCServer(SingleNodeWorker&& delegate, Host host) : delegate(std::move(delegate)) , host(std::move(host)) { }
+    explicit GRPCServer(SingleNodeWorkerConfiguration configuration, Host host);
 
 private:
-    SingleNodeWorker delegate;
+    void resetWorker();
+    std::shared_mutex delegateMutex;
+    SingleNodeWorkerConfiguration configuration;
     Host host;
+    SingleNodeWorker delegate;
 };
 }

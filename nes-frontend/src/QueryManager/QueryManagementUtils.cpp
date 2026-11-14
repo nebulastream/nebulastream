@@ -22,7 +22,7 @@ std::jthread stopLocalQuery(LocalQuery& query, QuerySubmissionBackend& backend, 
     /// OR the worker crashes and restarts (without the query)
     /// => afterwards the query is definetly not running anymore
     return std::jthread(
-        [&]
+        [&query, &backend, graceful]
         {
             while (true)
             {
@@ -47,13 +47,13 @@ std::jthread stopLocalQuery(LocalQuery& query, QuerySubmissionBackend& backend, 
                     std::this_thread::sleep_for(std::chrono::milliseconds(10));
                 }
             }
-            auto& channels = query.getNetworkSourceChannels();
-            {
-                while (!backend.resetChannels(channels))
-                {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-                }
-            }
+            // auto& channels = query.getNetworkSourceChannels();
+            // {
+            //     while (!backend.resetChannels(channels))
+            //     {
+            //         std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            //     }
+            // }
         });
 }
 
@@ -67,34 +67,19 @@ std::jthread restartLocalQuery(LocalQuery& query, QuerySubmissionBackend& backen
             auto& plan = query.getLocalPlan();
             plan.setQueryId(newEpochId);
 
-            /// attempt to restart query until the worker responds
-            while (true)
-            {
-                auto newId = backend.start(plan);
-                static const auto QUERY_ALREADY_REGISTERED = QueryAlreadyRegistered().code();
-                if (newId || newId.error().code() == QUERY_ALREADY_REGISTERED)                {
-                    query.setNewQueryId(newId.value());
-                    query.reset();
-                    break;
-                }
-                else
-                {
-                    /// wait and retry
-                    /// the query may be running at this point (if the response was lost)
-                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-                }
-            }
+
+            // TODO room for improvement. Right now we have to assume that the query has started, even if the response is lost. Otherwise, correctness is not guaranteed
+            // if the call fails, we have to wait until the next supervisor repair loop detects it as missing
+            auto _ = backend.start(plan);
+            query.setNewQueryId(newEpochId);
+            query.reset();
         });
 }
 
-void checkLocalQueryStatus(LocalQuery& query, QuerySubmissionBackend& backend, bool injectFailure)
+void checkLocalQueryStatus(LocalQuery& query, QuerySubmissionBackend& backend)
 {
     auto queryId = query.getCurrentQueryId();
     auto status = backend.status(queryId);
-    if (injectFailure)
-    {
-        query.setFailureInjectionFlag();
-    }
     if (status)
     {
         query.heartbeat(true);

@@ -39,9 +39,8 @@ struct LocalQueryMonitoringState
     QueryId queryId;
     bool missing = false;
     std::optional<LocalQueryStatusSnapshot> latestSnapshot = std::nullopt;
-    std::chrono::system_clock::time_point lastHeartbeat = std::chrono::system_clock::from_time_t(0);
+    std::chrono::system_clock::time_point lastHeartbeat = std::chrono::system_clock::time_point::max();
     bool lastHeartbeatSuccessful = true;
-    bool injectFailure = false;
 };
 
 class LocalQuery
@@ -69,11 +68,9 @@ public:
     void heartbeat(bool successful);
     void updateSnapshot(LocalQueryStatusSnapshot& snapshot, QueryId& queryId);
     void markMissing(QueryId& queryId);
-    void setFailureInjectionFlag();
-
-    bool testFailureInjectionFlag();
 
     bool isMissing() const;
+    bool hasTimedOut(std::chrono::milliseconds timeout) const;
     bool couldBeRunning();
     bool hasFailed();
     bool hasStopped();

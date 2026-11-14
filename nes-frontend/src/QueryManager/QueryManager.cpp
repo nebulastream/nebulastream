@@ -281,12 +281,11 @@ std::expected<DistributedQueryStatusSnapshot, std::vector<Exception>> QueryManag
     }
     auto *syncQuery = queryResult.value();
     auto query = syncQuery->wlock();
-
     std::unordered_map<Host, std::unordered_map<QueryId, std::expected<LocalQueryStatusSnapshot, Exception>>> localStatusResults;
 
     for (auto [host, localQuery] : query->iterate())
     {
-        QueryManagementUtils::checkLocalQueryStatus(localQuery, backends.at(localQuery.getHost()), false);
+        QueryManagementUtils::checkLocalQueryStatus(localQuery, backends.at(localQuery.getHost()));
     }
 
     bool completed = query->checkQueryCompletion();

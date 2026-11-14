@@ -70,7 +70,8 @@ std::expected<QueryId, Exception> GRPCQuerySubmissionBackend::start(LogicalPlan 
         auto workerQueryId = QueryPlanSerializationUtil::deserializeQueryId(reply.queryid());
         if (localPlan.getQueryId().isDistributed())
         {
-            return QueryId::create(workerQueryId.getLocalQueryId(), localPlan.getQueryId().getDistributedQueryId());
+            return QueryId::create(
+                workerQueryId.getLocalQueryId(), localPlan.getQueryId().getDistributedQueryId(), localPlan.getQueryId().getEpoch());
         }
         return workerQueryId;
     }
@@ -87,7 +88,7 @@ std::expected<LocalQueryStatusSnapshot, Exception> GRPCQuerySubmissionBackend::s
 
     if (const auto status = stub->RequestQueryStatus(&context, request, &response); status.ok())
     {
-        NES_DEBUG("Status of query {} on node {} was successful.", queryId, workerConfig.host);
+        //NES_DEBUG("Status of query {} on node {} was successful.", queryId, workerConfig.host);
     }
     else
     {

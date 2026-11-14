@@ -156,6 +156,16 @@ public:
     [[nodiscard]] std::unordered_map<Identifier, std::string> getOutputFormatterConfig() const;
     [[nodiscard]] const std::variant<NamedSinkDescriptor, AnonymousSinkDescriptor>& getUnderlying() const;
 
+    template <typename ConfigParameterType>
+    void setConfig(std::string identifier, ConfigParameterType value)
+    {
+        std::visit([&](auto& underlyingDescriptor) {
+            underlyingDescriptor.setConfig(identifier, value);
+        },
+        underlying);
+        Descriptor::setConfig(std::move(identifier), std::move(value));
+    }
+
 private:
     explicit SinkDescriptor(std::variant<NamedSinkDescriptor, AnonymousSinkDescriptor> underlying);
     std::variant<NamedSinkDescriptor, AnonymousSinkDescriptor> underlying;

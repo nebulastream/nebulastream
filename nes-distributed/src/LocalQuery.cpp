@@ -34,22 +34,6 @@ bool LocalQuery::couldBeRunning()
     }
 }
 
-void LocalQuery::setFailureInjectionFlag()
-{
-    auto monitor = monitoringState.wlock();
-    monitor->injectFailure = true;
-
-}
-
-bool LocalQuery::testFailureInjectionFlag() {
-    auto monitor = monitoringState.wlock();
-    if (monitor->injectFailure)
-    {
-        monitor->injectFailure = false;
-        return true;
-    }
-    return false;
-}
 
 bool LocalQuery::isMissing() const
 {
@@ -58,6 +42,11 @@ bool LocalQuery::isMissing() const
 }
 
 
+bool LocalQuery::hasTimedOut(std::chrono::milliseconds timeout) const
+{
+    auto monitor = monitoringState.rlock();
+    return std::chrono::system_clock::now() - monitor->lastHeartbeat > timeout;
+}
 
 bool LocalQuery::hasFailed()
 {
@@ -84,6 +73,7 @@ void LocalQuery::reset()
     auto monitor = monitoringState.wlock();
     monitor->latestSnapshot = std::nullopt;
     monitor->missing = false;
+    monitor->lastHeartbeat = std::chrono::system_clock::now();
 }
 
 void LocalQuery::setNewQueryId(QueryId& queryId)
@@ -130,7 +120,7 @@ std::expected<LocalQueryStatusSnapshot, Exception> LocalQuery::createProvisional
         returnValue.metrics = monitor->latestSnapshot->metrics;
     }
 
-    if (!completed)
+    if (!completed || !monitor->latestSnapshot)
     {
         returnValue.state = QueryStatus::Running;
     }

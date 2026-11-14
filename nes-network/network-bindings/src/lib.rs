@@ -239,10 +239,23 @@ fn init_sender_service(
     // Validate: TCP mode allows only one service per process
     let use_memcom = *USE_MEMCOM.lock().unwrap();
     if !use_memcom && !services.senders.is_empty() {
-        return Err("TCP mode allows only one sender service per process".to_string());
+        // TODO find a way to handle this proplery. Currently causes problems with fault simulation in TCP mode
+        //return Err("TCP mode allows only one sender service per process".to_string());
+    }
+    
+    if let Some((old_service, _)) = services.senders.remove(&this_connection) {
+        warn!("Recreating sender service for {this_connection}, shutting down old service");
+        // Properly shutdown the old service to avoid resource leaks
+        let shutdown_result = match old_service {
+            SenderService::MemCom(service) => service.shutdown(),
+            SenderService::Tcp(service) => service.shutdown(),
+        };
+        if let Err(e) = shutdown_result {
+            warn!("Failed to shutdown old sender service: {e}");
+        }
     }
 
-    let old = services.senders.insert(this_connection.clone(), {
+    services.senders.insert(this_connection.clone(), {
         let mut builder = tokio::runtime::Builder::new_multi_thread();
         builder
             .thread_name("net-sender")
@@ -272,18 +285,6 @@ fn init_sender_service(
         (service, config)
     });
 
-    if let Some((old_service, _)) = old {
-        warn!("Recreating sender service for {this_connection}, shutting down old service");
-        // Properly shutdown the old service to avoid resource leaks
-        let shutdown_result = match old_service {
-            SenderService::MemCom(service) => service.shutdown(),
-            SenderService::Tcp(service) => service.shutdown(),
-        };
-        if let Err(e) = shutdown_result {
-            warn!("Failed to shutdown old sender service: {e}");
-        }
-    }
-
     Ok(())
 }
 
@@ -301,10 +302,23 @@ fn init_receiver_service(
     // Validate: TCP mode allows only one service per process
     let use_memcom = *USE_MEMCOM.lock().unwrap();
     if !use_memcom && !services.receivers.is_empty() {
-        return Err("TCP mode allows only one receiver service per process".to_string());
+        // TODO find a way to handle this proplery. Currently causes problems with fault simulation in TCP mode 
+        //return Err("TCP mode allows only one receiver service per process".to_string());
+    }
+    
+    if let Some((old_service, _)) = services.receivers.remove(&this_connection) {
+        println!("Recreating receiver service for {this_connection}, shutting down old service");
+        // Properly shutdown the old service to avoid resource leaks
+        let shutdown_result = match old_service {
+            ReceiverService::MemCom(service) => service.shutdown(),
+            ReceiverService::Tcp(service) => service.shutdown(),
+        };
+        if let Err(e) = shutdown_result {
+            warn!("Failed to shutdown old receiver service: {e}");
+        }
     }
 
-    let old = services.receivers.insert(this_connection.clone(), {
+    services.receivers.insert(this_connection.clone(), {
         let mut builder = tokio::runtime::Builder::new_multi_thread();
         builder
             .thread_name("net-receiver")
@@ -333,18 +347,6 @@ fn init_receiver_service(
         };
         (service, data_queue_size)
     });
-
-    if let Some((old_service, _)) = old {
-        println!("Recreating receiver service for {this_connection}, shutting down old service");
-        // Properly shutdown the old service to avoid resource leaks
-        let shutdown_result = match old_service {
-            ReceiverService::MemCom(service) => service.shutdown(),
-            ReceiverService::Tcp(service) => service.shutdown(),
-        };
-        if let Err(e) = shutdown_result {
-            warn!("Failed to shutdown old receiver service: {e}");
-        }
-    }
 
     Ok(())
 }

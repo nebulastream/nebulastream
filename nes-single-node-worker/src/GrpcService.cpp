@@ -80,7 +80,8 @@ grpc::Status handleError(const std::exception& exception, grpc::ServerContext* c
     NES_ERROR("GRPC Request failed with exception: {}", exception.what());
     context->AddTrailingMetadata("code", std::to_string(ErrorCode::UnknownException));
     context->AddTrailingMetadata("what", truncateForGrpcMetadata(exception.what()));
-    context->AddTrailingMetadata("trace", truncateForGrpcMetadata(formatStacktrace(cpptrace::from_current_exception(), false)));
+    /// TODO Re-enable + Fix; can be very expensive on systems with low disk bandwidth
+    /// context->AddTrailingMetadata("trace", truncateForGrpcMetadata(formatStacktrace(cpptrace::from_current_exception(), false)));
     return {grpc::INTERNAL, truncateForGrpcMetadata(exception.what())};
 }
 
@@ -89,7 +90,8 @@ grpc::Status handleError(const Exception& exception, grpc::ServerContext* contex
     NES_ERROR("GRPC Request failed with exception: {}", exception.what());
     context->AddTrailingMetadata("code", std::to_string(exception.code()));
     context->AddTrailingMetadata("what", truncateForGrpcMetadata(exception.what()));
-    context->AddTrailingMetadata("trace", truncateForGrpcMetadata(formatStacktrace(exception.trace(), false)));
+    /// TODO Re-enable + Fix; can be very expensive on systems with low disk bandwidth
+    /// context->AddTrailingMetadata("trace", truncateForGrpcMetadata(formatStacktrace(cpptrace::from_current_exception(), false)));
     return {grpc::INTERNAL, truncateForGrpcMetadata(exception.what())};
 }
 
@@ -98,7 +100,8 @@ grpc::Status handleError(grpc::ServerContext* context)
     NES_ERROR("GRPC Request failed with unknown exception");
     context->AddTrailingMetadata("code", std::to_string(ErrorCode::UnknownException));
     context->AddTrailingMetadata("what", "unknown exception");
-    context->AddTrailingMetadata("trace", sanitizeForGrpcMetadata(formatStacktrace(cpptrace::from_current_exception(), false)));
+    /// TODO Re-enable + Fix; can be very expensive on systems with low disk bandwidth
+    /// context->AddTrailingMetadata("trace", sanitizeForGrpcMetadata(formatStacktrace(cpptrace::from_current_exception(), false)));
     return {grpc::INTERNAL, "unknown exception"};
 }
 
@@ -123,6 +126,34 @@ grpc::Status tryWithDefaultHandling(const std::function<grpc::Status()>& f, grpc
     return status;
 }
 
+grpc::Status withKillSwitch(const std::function<grpc::Status()>& f)
+{
+    if (checkNetworkFault())
+    {
+        return grpc::Status{grpc::UNAVAILABLE, "connection was killed"};
+    }
+    grpc::Status status = f();
+
+    if (checkNetworkFault())
+    {
+        return grpc::Status{grpc::UNAVAILABLE, "connection was killed"};
+    }
+    return status;
+}
+
+}
+
+GRPCServer::GRPCServer(SingleNodeWorkerConfiguration configuration, Host host)
+    : configuration(std::move(configuration)), host(std::move(host)), delegate(this->configuration, this->host)
+{
+    FaultContextRegistry::instance().getFaultContext(this->host)->firstStartup = std::chrono::system_clock::now();
+    FaultContextRegistry::instance().getFaultContext(this->host)->simulator.setCrashCallback([this] { resetWorker(); });
+}
+
+void GRPCServer::resetWorker()
+{
+    std::unique_lock writeLock(delegateMutex);
+    delegate = SingleNodeWorker(configuration, host);
 }
 
 grpc::Status GRPCServer::StartQuery(grpc::ServerContext* context, const StartQueryRequest* request, StartQueryReply* response)
@@ -132,13 +163,18 @@ grpc::Status GRPCServer::StartQuery(grpc::ServerContext* context, const StartQue
     return tryWithDefaultHandling(
         [&]
         {
-            auto result = delegate.startQuery(std::move(queryPlan));
-            if (result.has_value())
-            {
-                *response->mutable_queryid() = QueryPlanSerializationUtil::serializeQueryId(*result);
-                return grpc::Status::OK;
-            }
-            return handleError(result.error(), context);
+            return withKillSwitch(
+                [&]
+                {
+                    std::shared_lock readLock(delegateMutex);
+                    auto result = delegate.startQuery(std::move(queryPlan));
+                    if (result.has_value())
+                    {
+                        *response->mutable_queryid() = QueryPlanSerializationUtil::serializeQueryId(*result);
+                        return grpc::Status::OK;
+                    }
+                    return handleError(result.error(), context);
+                });
         },
         context);
 }
@@ -150,8 +186,13 @@ grpc::Status GRPCServer::StopQuery(grpc::ServerContext* context, const StopQuery
     return tryWithDefaultHandling(
         [&]
         {
-            getValueOrThrow(delegate.stopQuery(queryId, request->graceful()));
-            return grpc::Status::OK;
+            return withKillSwitch(
+                [&]
+                {
+                    std::shared_lock readLock(delegateMutex);
+                    getValueOrThrow(delegate.stopQuery(queryId, request->graceful()));
+                    return grpc::Status::OK;
+                });
         },
         context);
 }
@@ -162,43 +203,48 @@ grpc::Status GRPCServer::RequestQueryStatus(grpc::ServerContext* context, const 
     return tryWithDefaultHandling(
         [&]
         {
-            const auto queryId = QueryPlanSerializationUtil::deserializeQueryId(request->queryid());
-            *reply->mutable_queryid() = QueryPlanSerializationUtil::serializeQueryId(queryId);
-            if (const auto queryStatus = delegate.getQueryStatus(queryId); queryStatus.has_value())
-            {
-                const auto& [start, running, stop, error] = queryStatus->metrics;
-                reply->set_state(static_cast<::QueryState>(queryStatus->state));
-
-                if (start.has_value())
+            return withKillSwitch(
+                [&]
                 {
-                    reply->mutable_metrics()->set_startunixtimeinms(
-                        std::chrono::duration_cast<std::chrono::milliseconds>(start->time_since_epoch()).count());
-                }
+                    std::shared_lock readLock(delegateMutex);
+                    const auto queryId = QueryPlanSerializationUtil::deserializeQueryId(request->queryid());
+                    *reply->mutable_queryid() = QueryPlanSerializationUtil::serializeQueryId(queryId);
+                    if (const auto queryStatus = delegate.getQueryStatus(queryId); queryStatus.has_value())
+                    {
+                        const auto& [start, running, stop, error] = queryStatus->metrics;
+                        reply->set_state(static_cast<::QueryState>(queryStatus->state));
 
-                if (running.has_value())
-                {
-                    reply->mutable_metrics()->set_runningunixtimeinms(
-                        std::chrono::duration_cast<std::chrono::milliseconds>(running->time_since_epoch()).count());
-                }
+                        if (start.has_value())
+                        {
+                            reply->mutable_metrics()->set_startunixtimeinms(
+                                std::chrono::duration_cast<std::chrono::milliseconds>(start->time_since_epoch()).count());
+                        }
 
-                if (stop.has_value())
-                {
-                    reply->mutable_metrics()->set_stopunixtimeinms(
-                        std::chrono::duration_cast<std::chrono::milliseconds>(stop->time_since_epoch()).count());
-                }
+                        if (running.has_value())
+                        {
+                            reply->mutable_metrics()->set_runningunixtimeinms(
+                                std::chrono::duration_cast<std::chrono::milliseconds>(running->time_since_epoch()).count());
+                        }
 
-                if (error.has_value())
-                {
-                    auto* errorProto = reply->mutable_metrics()->mutable_error();
-                    errorProto->set_message(error->what());
-                    errorProto->set_stacktrace(error->trace().to_string());
-                    errorProto->set_code(error->code());
-                    errorProto->set_location(
-                        std::string{error->where()->filename} + ":" + std::to_string(error->where()->line.value_or(0)));
-                }
-                return grpc::Status::OK;
-            }
-            return grpc::Status{grpc::NOT_FOUND, "Query does not exist"};
+                        if (stop.has_value())
+                        {
+                            reply->mutable_metrics()->set_stopunixtimeinms(
+                                std::chrono::duration_cast<std::chrono::milliseconds>(stop->time_since_epoch()).count());
+                        }
+
+                        if (error.has_value())
+                        {
+                            auto* errorProto = reply->mutable_metrics()->mutable_error();
+                            errorProto->set_message(error->what());
+                            errorProto->set_stacktrace(error->trace().to_string());
+                            errorProto->set_code(error->code());
+                            errorProto->set_location(
+                                std::string{error->where()->filename} + ":" + std::to_string(error->where()->line.value_or(0)));
+                        }
+                        return grpc::Status::OK;
+                    }
+                    return grpc::Status{grpc::NOT_FOUND, "Query does not exist"};
+                });
         },
         context);
 }
@@ -209,15 +255,20 @@ grpc::Status GRPCServer::RequestStatus(grpc::ServerContext* context, const Worke
     return tryWithDefaultHandling(
         [&]
         {
-            const auto status = delegate.getWorkerStatus(
-                std::chrono::system_clock::time_point(std::chrono::milliseconds(request->after_unix_timestamp_in_milli_seconds())));
+            return withKillSwitch(
+                [&]
+                {
+                    std::shared_lock readLock(delegateMutex);
+                    const auto status = delegate.getWorkerStatus(std::chrono::system_clock::time_point(
+                        std::chrono::milliseconds(request->after_unix_timestamp_in_milli_seconds())));
 
-            if (status)
-            {
-                serializeWorkerStatus(status.value(), response);
-                return grpc::Status::OK;
-            }
-            return grpc::Status{grpc::UNKNOWN, "Unknown error"};
+                    if (status)
+                    {
+                        serializeWorkerStatus(status.value(), response);
+                        return grpc::Status::OK;
+                    }
+                    return grpc::Status{grpc::UNKNOWN, "Unknown error"};
+                });
         },
         context);
 }
@@ -240,13 +291,18 @@ grpc::Status GRPCServer::ResetChannels(grpc::ServerContext* context, const Reset
     return tryWithDefaultHandling(
         [&]
         {
-            std::vector<std::string> channels;
-            for (auto& channel : request->channels())
-            {
-                channels.emplace_back(channel);
-            }
-            getValueOrThrow(delegate.resetChannels(std::move(channels)));
-            return grpc::Status::OK;
+            return withKillSwitch(
+                [&]
+                {
+                    std::vector<std::string> channels;
+                    for (auto& channel : request->channels())
+                    {
+                        channels.emplace_back(channel);
+                    }
+                    std::shared_lock readLock(delegateMutex);
+                    getValueOrThrow(delegate.resetChannels(std::move(channels)));
+                    return grpc::Status::OK;
+                });
         },
         context);
 }
@@ -258,8 +314,12 @@ GRPCServer::RegisterFailpoints(grpc::ServerContext* context, const RegisterFailp
     return tryWithDefaultHandling(
         [&]
         {
-            getActiveFaultContext()->configure(request->config());
-            return grpc::Status::OK;
+            return withKillSwitch(
+                [&]
+                {
+                    getActiveFaultContext()->configure(request->config());
+                    return grpc::Status::OK;
+                });
         },
         context);
 }

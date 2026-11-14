@@ -187,7 +187,7 @@ impl ReceiverGateway {
             buffer
                 .barriers
                 .push(format!("{host}|{channel_id}|{oid}|{epoch}").to_string());
-            trace!("{host} {channel_id} injected barrier origin={oid} epoch={epoch} seq={}", buffer.sequence_number);
+            println!("{host} {channel_id} injected barrier origin={oid} epoch={epoch} seq={}", buffer.sequence_number);
             self.checkpointing_state
                 .barriers_to_inject
                 .remove(&buffer.origin_id);
@@ -218,6 +218,9 @@ impl ReceiverGateway {
                 },
                 _ = &mut checkpoint_timer, if self.checkpointing_enabled && !checkpoint_in_progress => {
                     checkpoint_in_progress = true;
+                    println!("{} {} checkpoint timer fired, requesting log rotation (last started epoch {}, inflight barriers {:?})",
+                        self.host, self.channel_id, self.checkpointing_state.checkpointing_epoch, self.checkpointing_state.inflight_barriers);
+
                     let _ = self.writer_control_tx.send(LogControlMessage::StartCheckpoint);
                 }
                 maybe_backchannel_msg = self.writer_backchannel_rx.recv(), if self.checkpointing_enabled => {
@@ -230,7 +233,8 @@ impl ReceiverGateway {
                             self.checkpointing_state.checkpoint_position = hwm_snapshot.clone();
                             self.checkpointing_state.barriers_to_inject = hwm_snapshot;
                             self.checkpointing_state.checkpointing_epoch = epoch;
-                            trace!("{} {} started checkpoint for epoch {epoch}", self.host, self.channel_id);
+                            println!("{} {} started checkpoint for epoch {epoch}: log rotated, will inject barriers for origins {:?}",
+                                self.host, self.channel_id, self.checkpointing_state.barriers_to_inject);
                         },
                     }
                 }
@@ -252,13 +256,14 @@ impl ReceiverGateway {
                         GatewayControlMessage::BarrierComplete(origin_id, for_epoch) => {
                             // epoch guards against late re-transmission of barriers from a previous epoch
                             // TODO right now we assume that there will be at most one network sink for each barrier
-                            trace!("{} {} barrier complete for origin={origin_id} epoch={for_epoch}", self.host, self.channel_id);
+                            println!("{} {} received barrier complete for origin={origin_id} epoch={for_epoch} (current epoch {}, inflight barriers {:?})",
+                                self.host, self.channel_id, self.checkpointing_state.checkpointing_epoch, self.checkpointing_state.inflight_barriers);
                             if for_epoch == self.checkpointing_state.checkpointing_epoch {
                                 let was_unfinished = !self.checkpointing_state.inflight_barriers.is_empty();
                                 let was_inflight = self.checkpointing_state.inflight_barriers.remove(&origin_id);
                                 if was_unfinished && was_inflight && self.checkpointing_state.inflight_barriers.is_empty(){
                                     // complete checkpoint
-                                    trace!("{} {} checkpoint complete for epoch {}", self.host, self.channel_id, self.checkpointing_state.checkpointing_epoch);
+                                    println!("{} {} checkpoint complete for epoch {}", self.host, self.channel_id, self.checkpointing_state.checkpointing_epoch);
                                     self.writer_control_tx.send(CompleteCheckpoint(self.checkpointing_state.checkpoint_position.clone()));
                                     checkpoint_in_progress = false;
                                     checkpoint_timer.as_mut().reset(tokio::time::Instant::now() + self.checkpoint_interval);

@@ -21,6 +21,11 @@ Licensed under the Apache License, Version 2.0 (the "License");
 
 namespace NES
 {
+namespace
+{
+constexpr std::chrono::milliseconds HEARTBEAT_TIMEOUT{1000};
+
+}
 
 void QuerySupervisor::begin()
 {
@@ -56,11 +61,17 @@ void QuerySupervisor::spawnRepairThread()
     repairThread = std::jthread(
         [this](std::stop_token st)
         {
+            bool recoveryFlag = false;
             while (!st.stop_requested())
             {
-                std::this_thread::sleep_for(std::chrono::milliseconds(10));
-                // TODO maybe the timing is not ideal for clustered failures,. as some heartbeats may lag behind
-
+                if (!recoveryFlag)
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                } else
+                {
+                    // After the first missing query, wait just little longer for more missing queries (clustered failures)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                }
 
                 auto distributedQuery = syncDistributedQuery.tryWLock();
 
@@ -97,6 +108,13 @@ void QuerySupervisor::spawnRepairThread()
                     continue;
                 }
 
+                if (!recoveryFlag)
+                {
+                    recoveryFlag = true;
+                    continue;
+                }
+                recoveryFlag = false;
+
                 /// collect recovery set by collecting all local queries in the same regions
                 std::unordered_set<LocalQuery*> queriesToRestart = collectQueriesToRestart(distributedQuery, missingQueries);
 
@@ -111,7 +129,7 @@ std::unordered_set<LocalQuery*> QuerySupervisor::findMissingQueries(DistributedQ
 
     for (auto [host, query] : guard->iterate())
     {
-        if (query.isMissing() || query.testFailureInjectionFlag())
+        if (query.isMissing() || query.hasTimedOut(HEARTBEAT_TIMEOUT))
         {
             missingQueries.insert(&query);
         }
@@ -147,14 +165,14 @@ void QuerySupervisor::restartQueries(const std::unordered_set<LocalQuery*>& quer
     std::vector<std::jthread> repairThreads;
     for (auto query : queries)
     {
-        repairThreads.emplace_back(QueryManagementUtils::stopLocalQuery(*query, queryManager.backends.at(query->getHost()), false));
-    }
-
-    repairThreads.clear(); // join barrier. Waits for all queries to stop
-
-    for (auto query : queries)
-    {
-        repairThreads.emplace_back(QueryManagementUtils::restartLocalQuery(*query, queryManager.backends.at(query->getHost())));
+        auto& backend = queryManager.backends.at(query->getHost());
+        repairThreads.emplace_back(
+            std::jthread(
+                [query, &backend]
+                {
+                    QueryManagementUtils::stopLocalQuery(*query, backend, false).join();
+                    QueryManagementUtils::restartLocalQuery(*query, backend).join();
+                }));
     }
     repairThreads.clear();
 }

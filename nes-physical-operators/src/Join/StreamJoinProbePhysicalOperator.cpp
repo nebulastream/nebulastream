@@ -103,6 +103,7 @@ void StreamJoinProbePhysicalOperator::open(ExecutionContext& executionCtx, Recor
     executionCtx.originId = recordBuffer.getOriginId();
     executionCtx.originEpoch = executionCtx.currentEpoch;
     executionCtx.barriers = recordBuffer.getBarriers();
+    executionCtx.trace = recordBuffer.getTrace();
     openChild(executionCtx, recordBuffer);
 }
 
