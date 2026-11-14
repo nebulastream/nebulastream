@@ -45,6 +45,7 @@ private:
     std::unordered_set<LocalQuery*>
     collectQueriesToRestart(DistributedQueryGuard& guard, std::unordered_set<LocalQuery*>& missingQueries);
     void collectQueriesToRestartDFS(DistributedQueryGuard& guard, LocalQuery* root, std::unordered_set<LocalQuery*>& queriesToRestart);
+    void rewriteInternalChannels(const std::unordered_set<LocalQuery*>& queries);
     void restartQueries(const std::unordered_set<LocalQuery*>& queries);
     bool checkQueryCompletion(DistributedQueryGuard& guard);
     std::unordered_set<LocalQuery*> findMissingQueries(DistributedQueryGuard& guard);
