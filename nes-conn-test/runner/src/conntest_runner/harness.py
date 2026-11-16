@@ -120,22 +120,24 @@ class _HarnessProc:
             self.conn.close()
         self.proc.wait(timeout=10)
 
-    def end_session(self) -> None:
+    def end_session(self, timeout: float | None) -> int:
         """The harness's session loop returns on EOF, so the harness shuts down gracefully.
 
-        A harness that is still running after the timeout is killed, and the error says so.
+        Returns the exit code.
+        A harness that is still running after ``timeout`` is killed, and the error says so.
+        Without a timeout, the wait ends at the latest when the case's deadline kills the harness.
         """
         with contextlib.suppress(OSError):
             self.conn.close()
         try:
-            self.proc.wait(timeout=_END_SESSION_TIMEOUT_S)
+            return self.proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired as e:
             self.proc.kill()
             self.proc.wait()
             raise HarnessError(
                 name="ExitTimeout",
                 phase="end",
-                message=f"the harness did not exit within {_END_SESSION_TIMEOUT_S} s after EOF and was killed",
+                message=f"the harness did not exit within {timeout} s after EOF and was killed",
             ) from e
 
 
@@ -226,11 +228,23 @@ class _Stepper:
             self._proc.kill()
             self._proc = None
 
+    def shutdown(self) -> int:
+        """Ends the session without a CLOSE or STOP and returns the harness's exit code.
+
+        The next command spawns a new process.
+        """
+        if self._proc is None:
+            raise RuntimeError("shutdown without a running harness")
+        # The process stays registered while the session ends, so that the deadline can kill it.
+        exit_code = self._proc.end_session(timeout=None)
+        self._proc = None
+        return exit_code
+
     def cleanup(self) -> None:
         self._deadline.cancel()
         try:
             if self._proc is not None:
-                self._proc.end_session()
+                self._proc.end_session(timeout=_END_SESSION_TIMEOUT_S)
         finally:
             self._proc = None
             with contextlib.suppress(OSError):
@@ -293,6 +307,10 @@ class Sink(_Stepper):
     def write_empty(self) -> Got:
         """Hands the sink one buffer without tuples."""
         return self._command("WRITE_EMPTY")
+
+    def write_until_backpressure(self, n_buffers: int) -> Got:
+        """Hands the next ``n_buffers`` buffers to the sink as ``write`` does, but returns once the sink applies backpressure."""
+        return self._command(f"WRITE_UNTIL_BACKPRESSURE {n_buffers}")
 
     def stop(self) -> Got:
         return self._command("STOP")
