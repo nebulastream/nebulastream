@@ -19,8 +19,8 @@
 
 namespace NES::QueryCompilation::EmitCoalescingPhase
 {
-/// Gives every emit whose buffers can be concatenated a `CoalescingEmitOperatorHandler`,
-/// whose coalescer holds outputs for up to `maxDelay` (@see RangeCoalescer).
+/// Replaces the scan of every operator pipeline that does not scan raw input with a collecting scan,
+/// whose `InputCollector` holds inputs for up to `maxDelay`.
 /// A zero delay leaves the plan unchanged.
 void apply(PipelinedQueryPlan& plan, std::chrono::microseconds maxDelay);
 }

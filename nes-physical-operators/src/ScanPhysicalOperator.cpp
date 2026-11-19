@@ -78,8 +78,12 @@ void ScanPhysicalOperator::open(ExecutionContext& executionCtx, RecordBuffer& re
     executionCtx.sequenceRangeOffset = recordBuffer.getSequenceRangeOffset();
     /// call open on all child operators
     openChild(executionCtx, recordBuffer);
-    /// iterate over records in buffer
-    auto numberOfRecords = recordBuffer.getNumRecords();
+    scanRecords(executionCtx, recordBuffer);
+}
+
+void ScanPhysicalOperator::scanRecords(ExecutionContext& executionCtx, RecordBuffer& recordBuffer) const
+{
+    const auto numberOfRecords = recordBuffer.getNumRecords();
     for (nautilus::val<uint64_t> i = uint64_t{0}; i < numberOfRecords; i = i + uint64_t{1})
     {
         auto record = bufferRef->readRecord(projections, recordBuffer, i);

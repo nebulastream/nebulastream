@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -35,6 +36,12 @@ public:
     void open(ExecutionContext& executionCtx, RecordBuffer& recordBuffer) const override;
     [[nodiscard]] std::optional<PhysicalOperator> getChild() const override;
     void setChild(PhysicalOperator child) override;
+
+    void scanRecords(ExecutionContext& executionCtx, RecordBuffer& recordBuffer) const;
+
+    [[nodiscard]] bool isRaw() const { return isRawScan; }
+
+    [[nodiscard]] uint64_t getCapacity() const { return bufferRef->getCapacity(); }
 
 private:
     std::shared_ptr<TupleBufferRef> bufferRef;

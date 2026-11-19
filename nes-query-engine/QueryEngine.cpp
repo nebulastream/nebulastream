@@ -194,7 +194,7 @@ struct DefaultPEC final : PipelineExecutionContext
     /// The manager of the query of the pipeline. Null only for a pipeline that was created without a manager, e.g., in a test.
     const BackpressureManager* backpressure;
     std::function<bool(const TupleBuffer& tb, ContinuationPolicy)> handler;
-    std::function<void(const TupleBuffer& tb, std::chrono::milliseconds duration)> repeatHandler;
+    std::function<void(const TupleBuffer& tb, std::chrono::microseconds duration)> repeatHandler;
     std::function<void(std::chrono::microseconds delay, std::function<void(PipelineExecutionContext&)> callback)> scheduleHandler;
     std::shared_ptr<AbstractBufferProvider> bm;
     size_t numberOfThreads;
@@ -212,7 +212,7 @@ struct DefaultPEC final : PipelineExecutionContext
         std::shared_ptr<AbstractBufferProvider> bm,
         const BackpressureManager* backpressure,
         std::function<bool(const TupleBuffer& tb, ContinuationPolicy)> handler,
-        std::function<void(const TupleBuffer& tb, std::chrono::milliseconds)> repeatHandler,
+        std::function<void(const TupleBuffer& tb, std::chrono::microseconds)> repeatHandler,
         std::function<void(std::chrono::microseconds, std::function<void(PipelineExecutionContext&)>)> scheduleHandler)
         : backpressure(backpressure)
         , handler(std::move(handler))
@@ -249,7 +249,7 @@ struct DefaultPEC final : PipelineExecutionContext
         return handler(buffer, policy);
     }
 
-    void repeatTask(const TupleBuffer& buffer, std::chrono::milliseconds duration) override
+    void repeatTask(const TupleBuffer& buffer, std::chrono::microseconds duration) override
     {
         PRECONDITION(!wasRepeated, "A task should terminate after repeating");
 #ifndef NO_ASSERT
@@ -525,7 +525,7 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
     {
         LogContext logContext("Task", fmt::format("{}-{}", pipeline->queryId, pipeline->id));
         ENGINE_LOG_DEBUG("Handle Task for {}-{}. Tuples: {}", pipeline->queryId, pipeline->id, task.buf.getNumberOfTuples());
-        std::optional<std::pair<TupleBuffer, std::chrono::milliseconds>> requiresTaskRepetition;
+        std::optional<std::pair<TupleBuffer, std::chrono::microseconds>> requiresTaskRepetition;
         DefaultPEC pec(
             pool.numberOfThreads(),
             WorkerThread::id,
@@ -534,7 +534,7 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
             pipeline->backpressure.get(),
             [&](const TupleBuffer& tupleBuffer, PipelineExecutionContext::ContinuationPolicy continuationPolicy)
             { return dispatchToSuccessors(*pipeline, tupleBuffer, continuationPolicy, taskId); },
-            [&](const TupleBuffer& tupleBuffer, std::chrono::milliseconds duration)
+            [&](const TupleBuffer& tupleBuffer, std::chrono::microseconds duration)
             {
                 INVARIANT(!requiresTaskRepetition.has_value(), "Pipeline attempts to repeat the task multiple times");
                 requiresTaskRepetition = std::make_pair(tupleBuffer, duration);
@@ -605,7 +605,7 @@ bool ThreadPool::WorkerThread::operator()(PipelineCallbackTask& task) const
         pipeline->backpressure.get(),
         [&](const TupleBuffer& tupleBuffer, PipelineExecutionContext::ContinuationPolicy continuationPolicy)
         { return dispatchToSuccessors(*pipeline, tupleBuffer, continuationPolicy, taskId); },
-        [](const TupleBuffer&, std::chrono::milliseconds)
+        [](const TupleBuffer&, std::chrono::microseconds)
         { INVARIANT(false, "A pipeline callback cannot be repeated; it can schedule another callback instead"); },
         [this, &pipeline](std::chrono::microseconds delay, std::function<void(PipelineExecutionContext&)> next)
         { pool.scheduleCallback(pipeline, delay, std::move(next)); });
@@ -653,7 +653,7 @@ bool ThreadPool::WorkerThread::operator()(StartPipelineTask& startPipeline) cons
                     "concurrently and there is no guarantee that the successor pipeline has been initialized");
                 return false;
             },
-            [&](const TupleBuffer&, std::chrono::milliseconds)
+            [&](const TupleBuffer&, std::chrono::microseconds)
             {
                 INVARIANT(
                     false,
@@ -719,7 +719,7 @@ bool ThreadPool::WorkerThread::operator()(StopPipelineTask& stopPipelineTask) co
 {
     LogContext logContext("Task", fmt::format("{}-{}", stopPipelineTask.queryId, stopPipelineTask.pipeline->id));
     ENGINE_LOG_DEBUG("Stop Pipeline Task for {}-{}", stopPipelineTask.queryId, stopPipelineTask.pipeline->id);
-    std::optional<std::chrono::milliseconds> requiresTaskRepetition;
+    std::optional<std::chrono::microseconds> requiresTaskRepetition;
     DefaultPEC pec(
         pool.numberOfThreads(),
         WorkerThread::id,
@@ -743,7 +743,7 @@ bool ThreadPool::WorkerThread::operator()(StopPipelineTask& stopPipelineTask) co
             }
             return true;
         },
-        [&](const TupleBuffer&, std::chrono::milliseconds duration)
+        [&](const TupleBuffer&, std::chrono::microseconds duration)
         {
             INVARIANT(!requiresTaskRepetition.has_value(), "Pipeline attempts to repeat the task multiple times");
             requiresTaskRepetition = duration;

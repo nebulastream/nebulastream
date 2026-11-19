@@ -161,13 +161,14 @@ const ConfigField<uint64_t> MAX_WATERMARK_GAP_IN_MS{
     { return tryGetOr<int64_t>(literal, expectedType<uint64_t>()).and_then(narrowConfigValue<int64_t, uint64_t>); },
     uint64_t{0}};
 
-/// An arbitrary bound of 60 s on how long an emit may hold an output.
+/// An arbitrary bound of 60 s on how long a scan may hold an input.
 constexpr uint64_t MAX_EMIT_COALESCING_DELAY_MICROSECONDS = 60'000'000;
 
 const ConfigField<uint64_t> EMIT_COALESCING_DELAY{
     Identifier::parse("emit_coalescing_delay_us"),
     fmt::format(
-        "Microseconds an emit may hold an output to merge it with those of neighboring inputs, at most {}. 0 disables coalescing.",
+        "Microseconds a consuming pipeline's scan may hold an input to process it together with adjacent ones, at most {}. 0 "
+        "disables coalescing.",
         MAX_EMIT_COALESCING_DELAY_MICROSECONDS),
     [](const ConfigLiteral& literal)
     {

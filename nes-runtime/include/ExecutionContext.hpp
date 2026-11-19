@@ -71,6 +71,8 @@ enum class OpenReturnState : uint8_t
 {
     CONTINUE,
     REPEAT,
+    /// Ends the task without `close`, as the root operator has nothing to process now.
+    HOLD,
 };
 
 /// The execution context provides access to functionality, such as emitting a record buffer to the next pipeline or sink as well
