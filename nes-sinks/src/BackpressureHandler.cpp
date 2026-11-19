@@ -94,6 +94,22 @@ std::optional<TupleBuffer> BackpressureHandler::onSuccess(BackpressureController
     return {};
 }
 
+void BackpressureHandler::updateBackpressure(State& state, BackpressureController& backpressureController) const
+{
+    if (!state.hasBackpressure && !state.buffered.empty() && state.buffered.size() >= upperThreshold)
+    {
+        backpressureController.applyPressure();
+        NES_DEBUG("Backpressure acquired: {} buffered (upper threshold: {})", state.buffered.size(), upperThreshold);
+        state.hasBackpressure = true;
+    }
+    else if (state.hasBackpressure && state.buffered.size() <= lowerThreshold)
+    {
+        backpressureController.releasePressure();
+        NES_DEBUG("Backpressure released: {} buffered (lower threshold: {})", state.buffered.size(), lowerThreshold);
+        state.hasBackpressure = false;
+    }
+}
+
 bool BackpressureHandler::empty() const
 {
     return stateLock.rlock()->buffered.empty();

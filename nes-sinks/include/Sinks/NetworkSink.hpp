@@ -64,6 +64,9 @@ protected:
     std::ostream& toString(std::ostream& str) const override;
 
 private:
+    /// Serializes and tries to hand a single buffer to the sender channel.
+    SendResult trySend(TupleBuffer& currentBuffer);
+
     size_t tupleSize;
     /// False when this sink receives a buffer produced by an output formatter (e.g. CSV/JSON, via
     /// defer_output_formatter -- see QueryDecomposition.cpp), whose getNumberOfTuples() holds the

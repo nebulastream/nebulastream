@@ -118,87 +118,91 @@ void NetworkSink::execute(const TupleBuffer& inputBuffer, PipelineExecutionConte
     PRECONDITION(channel, "Sender channel is not initialized");
     PRECONDITION(inputBuffer, "Invalid input buffer in NetworkSink.");
 
-    auto currentBuffer = std::optional(inputBuffer);
-    while (currentBuffer)
+    /// Queued buffers are always resent first (FIFO); the new buffer is only sent once the queue is drained.
+    /// This prevents a newly arriving buffer from overtaking buffers held back by backpressure.
+    const auto retry = backpressureHandler.send(
+        inputBuffer,
+        backpressureController,
+        [this](TupleBuffer& currentBuffer)
+        {
+            switch (trySend(currentBuffer))
+            {
+                case SendResult::Ok:
+                    NES_TRACE("Sent buffer {}", currentBuffer.getSequenceNumber());
+                    return true;
+                case SendResult::Full:
+                    return false;
+                case SendResult::Closed:
+                    /// Future buffers are voided.
+                    this->closed = true;
+                    /// Currently there is no way to propagate a query stop without a failure from a sink.
+                    /// There is no operator that propagates a query stop in upstream direction, so receiving a query stop
+                    /// from the downstream operator is unexpected, thus failing the query is reasonable.
+                    throw CannotOpenSink("NetworkSink was closed by other side (should never happen atm)");
+            }
+            std::unreachable();
+        });
+
+    if (retry)
     {
-        rust::Vec<rust::String> rust_barriers;
-
-        for (const auto& barrier : currentBuffer->getBarriers()) {
-            rust_barriers.push_back(rust::String(barrier));
-        }
-
-        Tracing::appendTrace(*currentBuffer, "network_sink_attempt");
-        rust::Vec<rust::String> rust_trace;
-        for (const auto& record : currentBuffer->getTrace()) {
-            rust_trace.push_back(rust::String(record));
-        }
-
-        /// Set buffer header
-        const SerializedTupleBufferHeader metadata{
-            .sequence_number = currentBuffer->getSequenceNumber().getRawValue(),
-            .predecessor = currentBuffer->getPredecessor().getRawValue(),
-            .origin_id = currentBuffer->getOriginId().getRawValue(),
-            .chunk_number = currentBuffer->getChunkNumber().getRawValue(),
-            .origin_epoch = currentBuffer->getOriginEpoch().getRawValue(),
-            .number_of_tuples = currentBuffer->getNumberOfTuples(),
-            .watermark = currentBuffer->getWatermark().getRawValue(),
-            .last_chunk = currentBuffer->isLastChunk(),
-            .barriers = rust_barriers,
-            .trace = rust_trace,};
-
-        /// Set child buffers
-        std::vector<rust::Slice<const uint8_t>> children;
-        children.reserve(currentBuffer->getNumberOfChildBuffers());
-        for (size_t childIdx = 0; childIdx < currentBuffer->getNumberOfChildBuffers(); ++childIdx)
-        {
-            auto childBuffer = currentBuffer->loadChildBuffer(ChildBufferIndex(childIdx));
-            auto childMemory = childBuffer.getAvailableMemoryArea<const uint8_t>();
-            const auto usedChildBytes = childBuffer.getNumberOfTuples();
-            const auto childPayload
-                = (usedChildBytes > 0 and usedChildBytes <= childMemory.size()) ? childMemory.subspan(0, usedChildBytes) : childMemory;
-            children.emplace_back(childPayload);
-        }
-
-        /// For a NATIVE (fixed-row) buffer, getNumberOfTuples() is a row count and must be multiplied by
-        /// tupleSize to get the byte length. For an output-formatted buffer (e.g. CSV, via
-        /// defer_output_formatter), there is no fixed row size -- getNumberOfTuples() already holds the
-        /// actual byte length written (see OutputFormatterBufferRef/EmitPhysicalOperator::emitRecordBuffer),
-        /// so multiplying it by the sink schema's native tupleSize would wildly overcount the payload length.
-        const auto usedBufferBytes
-            = isNativeFormat ? currentBuffer->getNumberOfTuples() * tupleSize : currentBuffer->getNumberOfTuples();
-        const auto availableBufferMemory = currentBuffer->getAvailableMemoryArea<const uint8_t>();
-        std::span usedBufferMemory(
-            availableBufferMemory.data(),
-            (usedBufferBytes > 0 and usedBufferBytes <= availableBufferMemory.size()) ? usedBufferBytes : availableBufferMemory.size());
-        /// Set data and send over the network
-        const auto sendResult = send_buffer(
-            *channel.value(), metadata, rust::Slice(usedBufferMemory), rust::Slice<const rust::Slice<const uint8_t>>(children));
-        switch (sendResult)
-        {
-            case SendResult::Closed: {
-                /// Future buffers are voided.
-                this->closed = true;
-                [[maybe_unused]] auto droppedBuffer = backpressureHandler.onFull(*currentBuffer, backpressureController);
-                /// Currently there is no way to propagate a query stop without a failure from a sink.
-                /// There is no operator that propagates a query stop in upstream direction, so receiving a query stop
-                /// from the downstream operator is unexpected, thus failing the query is reasonable.
-                throw CannotOpenSink("NetworkSink was closed by other side (should never happen atm)");
-            }
-            case SendResult::Ok: {
-                NES_TRACE("Sending buffer {}", currentBuffer->getSequenceNumber());
-                /// Sent a buffer, check the backpressure handler to send another one
-                currentBuffer = backpressureHandler.onSuccess(backpressureController);
-                break;
-            }
-            case SendResult::Full: {
-                if (const auto emit = backpressureHandler.onFull(*currentBuffer, backpressureController))
-                {
-                    pec.repeatTask(*emit, BACKPRESSURE_RETRY_INTERVAL);
-                }
-                return;
-            }
-        }
+        pec.repeatTask(*retry, BACKPRESSURE_RETRY_INTERVAL);
     }
+}
+
+SendResult NetworkSink::trySend(TupleBuffer& currentBuffer)
+{
+    rust::Vec<rust::String> rust_barriers;
+
+    for (const auto& barrier : currentBuffer.getBarriers()) {
+        rust_barriers.push_back(rust::String(barrier));
+    }
+
+    Tracing::appendTrace(currentBuffer, "network_sink_attempt");
+    rust::Vec<rust::String> rust_trace;
+    for (const auto& record : currentBuffer.getTrace()) {
+        rust_trace.push_back(rust::String(record));
+    }
+
+    /// Set buffer header
+    const SerializedTupleBufferHeader metadata{
+        .sequence_number = currentBuffer.getSequenceNumber().getRawValue(),
+        .predecessor = currentBuffer.getPredecessor().getRawValue(),
+        .origin_id = currentBuffer.getOriginId().getRawValue(),
+        .chunk_number = currentBuffer.getChunkNumber().getRawValue(),
+        .origin_epoch = currentBuffer.getOriginEpoch().getRawValue(),
+        .number_of_tuples = currentBuffer.getNumberOfTuples(),
+        .watermark = currentBuffer.getWatermark().getRawValue(),
+        .last_chunk = currentBuffer.isLastChunk(),
+        .barriers = rust_barriers,
+        .trace = rust_trace,};
+
+    /// Set child buffers
+    std::vector<rust::Slice<const uint8_t>> children;
+    children.reserve(currentBuffer.getNumberOfChildBuffers());
+    for (size_t childIdx = 0; childIdx < currentBuffer.getNumberOfChildBuffers(); ++childIdx)
+    {
+        auto childBuffer = currentBuffer.loadChildBuffer(ChildBufferIndex(childIdx));
+        auto childMemory = childBuffer.getAvailableMemoryArea<const uint8_t>();
+        const auto usedChildBytes = childBuffer.getNumberOfTuples();
+        const auto childPayload
+            = (usedChildBytes > 0 and usedChildBytes <= childMemory.size()) ? childMemory.subspan(0, usedChildBytes) : childMemory;
+        children.emplace_back(childPayload);
+    }
+
+    /// For a NATIVE (fixed-row) buffer, getNumberOfTuples() is a row count and must be multiplied by
+    /// tupleSize to get the byte length. For an output-formatted buffer (e.g. CSV, via
+    /// defer_output_formatter), there is no fixed row size -- getNumberOfTuples() already holds the
+    /// actual byte length written (see OutputFormatterBufferRef/EmitPhysicalOperator::emitRecordBuffer),
+    /// so multiplying it by the sink schema's native tupleSize would wildly overcount the payload length.
+    const auto usedBufferBytes
+        = isNativeFormat ? currentBuffer.getNumberOfTuples() * tupleSize : currentBuffer.getNumberOfTuples();
+    const auto availableBufferMemory = currentBuffer.getAvailableMemoryArea<const uint8_t>();
+    std::span usedBufferMemory(
+        availableBufferMemory.data(),
+        (usedBufferBytes > 0 and usedBufferBytes <= availableBufferMemory.size()) ? usedBufferBytes : availableBufferMemory.size());
+    /// Set data and send over the network
+    return send_buffer(
+        *channel.value(), metadata, rust::Slice(usedBufferMemory), rust::Slice<const rust::Slice<const uint8_t>>(children));
 }
 
 std::ostream& NetworkSink::toString(std::ostream& str) const
