@@ -59,7 +59,9 @@
 #include <Util/Logger/Logger.hpp>
 #include <Util/Pointers.hpp>
 #include <Util/UUID.hpp>
+#include <magic_enum/magic_enum.hpp>
 #include <Catalog.hpp>
+#include <DistributedLogicalPlan.hpp>
 #include <ErrorHandling.hpp>
 #include <InputFormatterDescriptor.hpp>
 #include <NetworkTopology.hpp>
@@ -120,10 +122,13 @@ Bridge connect(const DecompositionContext& context, const NetworkChannel& channe
     auto networkSourceConfig = unwrapOrThrow(NetworkSourceConfig::fromConfig(InstantiatedConfig{std::move(resolvedSourceConfig).value()}));
     auto inputFormatterConfig = InputFormatterDescriptor{Identifier::parse("NATIVE"), ExplicitAny{std::any{std::monostate{}}}};
 
+    /// Pass memory layout into NetworkSink config. Network transmits native tuple buffers, so it needs to know the layout of them.
     auto sinkConfigValues = std::vector<LiteralConfigValue>{
         {QualifiedIdentifier::create(Identifier::parse("channel")), channel.id.getRawValue()},
         {QualifiedIdentifier::create(Identifier::parse("bind")), upstreamData},
-        {QualifiedIdentifier::create(Identifier::parse("data_endpoint")), downstreamData}};
+        {QualifiedIdentifier::create(Identifier::parse("data_endpoint")), downstreamData},
+        {QualifiedIdentifier::create(Identifier::parse("output_format")), "NATIVE"},
+        {QualifiedIdentifier::create(Identifier::parse("memory_layout")), std::string{magic_enum::enum_name(memoryLayout->memoryLayout)}}};
 
     if (context.config.maxPendingAcks.has_value())
     {
@@ -170,7 +175,6 @@ Bridge connect(const DecompositionContext& context, const NetworkChannel& channe
         OutputFormatterDescriptor::native());
 
     auto outputOriginIds = channel.upstreamOp.getTraitSet().get<OutputOriginIdsTrait>();
-    auto memoryLayout = channel.upstreamOp.getTraitSet().get<MemoryLayoutTypeTrait>();
     const auto ts = channel.upstreamOp.getTraitSet()
         | std::views::filter([](const auto& trait) { return trait.getTypeInfo() != typeid(PlacementTrait); }) | std::ranges::to<TraitSet>();
     auto upstreamTs = ts;
