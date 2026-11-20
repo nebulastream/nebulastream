@@ -51,7 +51,7 @@
 #include <Sources/Source.hpp>
 #include <Sources/SourceHandle.hpp>
 #include <Util/Overloaded.hpp>
-#include <BackpressureChannel.hpp>
+#include <BackpressureManager.hpp>
 #include <Binder.hpp>
 #include <BufferPool.hpp>
 #include <CompiledQueryPlan.hpp>
@@ -373,18 +373,19 @@ private:
         observer->reset(running.id);
         try
         {
-            auto [controller, listener] = createBackpressureChannel();
-            auto sink = ExecutablePipeline::create(SINK_PIPELINE, NES::lower(std::move(controller), descriptor), {});
+            /// The sink creates its voter in `start`, and its hard vote blocks the feed source.
+            const auto backpressure = std::make_shared<const BackpressureManager>(std::vector{INITIAL_ORIGIN_ID}, OriginMaps{});
+            auto sink = ExecutablePipeline::create(SINK_PIPELINE, NES::lower(descriptor), {});
             std::vector<ExecutableQueryPlan::SourceWithSuccessor> sources;
             sources.emplace_back(
                 std::make_unique<SourceHandle>(
-                    std::move(listener),
+                    backpressure->getListener(INITIAL_ORIGIN_ID),
                     INITIAL_ORIGIN_ID,
                     SourceRuntimeConfiguration{workerDefaults.defaultMaxInflightBuffers},
                     pool,
                     std::make_unique<FeedSource>(running.feed)),
                 std::vector<std::weak_ptr<ExecutablePipeline>>{sink});
-            engine->start(std::make_unique<ExecutableQueryPlan>(running.id, std::vector{sink}, std::move(sources)));
+            engine->start(std::make_unique<ExecutableQueryPlan>(running.id, std::vector{sink}, std::move(sources), backpressure));
         }
         catch (const Exception& ex)
         {
