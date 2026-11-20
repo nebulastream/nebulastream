@@ -20,6 +20,7 @@
 #include <Identifiers/Identifiers.hpp>
 #include <Sinks/SinkDescriptor.hpp>
 #include <Sources/SourceDescriptor.hpp>
+#include <BackpressureManager.hpp>
 #include <ExecutablePipelineStage.hpp>
 
 namespace NES
@@ -67,5 +68,6 @@ struct CompiledQueryPlan
     std::vector<std::shared_ptr<ExecutablePipeline>> pipelines;
     std::vector<Sink> sinks;
     std::vector<Source> sources;
+    OriginMaps origins;
 };
 }
