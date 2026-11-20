@@ -67,7 +67,8 @@ struct QueryExecutionConfiguration
         bool nautilusPerf = false,
         InProcessUdfCalls inProcessUdfCalls = InProcessUdfCalls::ROW,
         InProcessUdfInterpreter inProcessUdfInterpreter = InProcessUdfInterpreter::SHARED,
-        bool inProcessUdfFusion = false)
+        bool inProcessUdfFusion = false,
+        uint64_t maxWatermarkGapInMs = 0)
         : executionMode(executionMode)
         , numberOfPartitions(numberOfPartitions)
         , pageSize(pageSize)
@@ -80,6 +81,7 @@ struct QueryExecutionConfiguration
         , inProcessUdfCalls(inProcessUdfCalls)
         , inProcessUdfInterpreter(inProcessUdfInterpreter)
         , inProcessUdfFusion(inProcessUdfFusion)
+        , maxWatermarkGapInMs(maxWatermarkGapInMs)
     {
     }
 
@@ -99,6 +101,10 @@ struct QueryExecutionConfiguration
     InProcessUdfInterpreter inProcessUdfInterpreter;
     /// The IN_PROCESS UDFs of an operator run in one call into the language per record or batch instead of one per UDF.
     bool inProcessUdfFusion;
+
+    /// Window-based operators with several input origins backpressure the sources of input origins that are ahead of the slowest input
+    /// origin by more than this gap. 0 disables watermark backpressure.
+    uint64_t maxWatermarkGapInMs;
 
     [[nodiscard]] const std::vector<std::string>& getPythonUdfImportPaths() const { return pythonUdfImportPaths; }
 

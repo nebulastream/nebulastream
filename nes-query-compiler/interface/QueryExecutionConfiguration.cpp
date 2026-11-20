@@ -161,6 +161,16 @@ const ConfigField<bool> IN_PROCESS_UDF_FUSION{
     "needs one call into the language for all of them instead of one per UDF.",
     false};
 
+const ConfigField<uint64_t> MAX_WATERMARK_GAP_IN_MS{
+    Identifier::parse("max_watermark_gap_in_ms"),
+    "Maximum event-time gap in milliseconds between the slowest input origin of a window-based operator and its other input origins. "
+    "The operator backpressures the sources of an input origin that is more than this gap ahead of the slowest. 0 disables this "
+    "backpressure. The gap limits the state that input origins at different event times cause. It does not limit the state that the "
+    "window size causes. Operators that use ingestion time ignore this option.",
+    [](const ConfigLiteral& literal)
+    { return tryGetOr<int64_t>(literal, expectedType<uint64_t>()).and_then(narrowConfigValue<int64_t, uint64_t>); },
+    uint64_t{0}};
+
 /// NOLINTEND(bugprone-throwing-static-initialization)
 
 }
@@ -179,6 +189,7 @@ Schema<QualifiedErasedConfigField, Ordered> QueryExecutionConfiguration::getConf
         IN_PROCESS_UDF_CALLS,
         IN_PROCESS_UDF_INTERPRETER,
         IN_PROCESS_UDF_FUSION,
+        MAX_WATERMARK_GAP_IN_MS,
         SliceCacheConfiguration::getConfigSchema(),
         BloomFilterConfiguration::getConfigSchema());
 }
@@ -197,7 +208,8 @@ QueryExecutionConfiguration QueryExecutionConfiguration::fromConfig(const Instan
         config.get(NAUTILUS_PERF),
         config.get(IN_PROCESS_UDF_CALLS),
         config.get(IN_PROCESS_UDF_INTERPRETER),
-        config.get(IN_PROCESS_UDF_FUSION)};
+        config.get(IN_PROCESS_UDF_FUSION),
+        config.get(MAX_WATERMARK_GAP_IN_MS)};
 }
 
 }
