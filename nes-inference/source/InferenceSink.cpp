@@ -26,7 +26,6 @@
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Sinks/Sink.hpp>
-#include <BackpressureChannel.hpp>
 #include <ErrorHandling.hpp>
 #include <InferenceChannel.hpp>
 #include <PipelineExecutionContext.hpp>
@@ -53,8 +52,8 @@ std::expected<InferenceSinkConfig, Exception> InferenceSinkConfig::fromConfig(co
     return InferenceSinkConfig{.channel = config.get(CHANNEL)};
 }
 
-InferenceSink::InferenceSink(BackpressureController backpressureController, const InferenceSinkConfig& config)
-    : Sink(std::move(backpressureController)), channel(config.channel, InferenceChannel::Role::SINK)
+InferenceSink::InferenceSink(const InferenceSinkConfig& config)
+    : channel(config.channel, InferenceChannel::Role::SINK)
 {
 }
 
@@ -77,10 +76,10 @@ void InferenceSink::execute(const TupleBuffer& inputTupleBuffer, PipelineExecuti
         switch (channel->tryPush(*currentBuffer))
         {
             case InferenceChannel::PushResult::PUSHED:
-                currentBuffer = backpressureHandler.onSuccess(*currentBuffer, backpressureController);
+                currentBuffer = backpressureHandler.onSuccess(*currentBuffer);
                 break;
             case InferenceChannel::PushResult::FULL:
-                if (const auto retry = backpressureHandler.onFull(*currentBuffer, backpressureController))
+                if (const auto retry = backpressureHandler.onFull(*currentBuffer))
                 {
                     pipelineExecutionContext.repeatTask(*retry, RETRY_INTERVAL);
                 }
@@ -97,7 +96,7 @@ void InferenceSink::execute(const TupleBuffer& inputTupleBuffer, PipelineExecuti
 void InferenceSink::dropRemaining(const TupleBuffer& buffer)
 {
     /// Reports the buffer as taken, and every buffer the handler hands on after it.
-    for (auto next = std::optional(buffer); next; next = backpressureHandler.onSuccess(*next, backpressureController))
+    for (auto next = std::optional(buffer); next; next = backpressureHandler.onSuccess(*next))
     {
     }
 }

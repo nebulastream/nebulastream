@@ -43,7 +43,6 @@
 #include <Sinks/Sink.hpp>
 #include <Sinks/SinkDescriptor.hpp>
 #include <Util/Logger/Logger.hpp>
-#include <BackpressureChannel.hpp>
 #include <ErrorHandling.hpp>
 #include <PipelineExecutionContext.hpp>
 
@@ -150,9 +149,8 @@ std::expected<VideoSinkConfig, Exception> VideoSinkConfig::fromConfig(const Inst
         .keyFrameInterval = config.get(KEY_FRAME_INTERVAL)};
 }
 
-VideoSink::VideoSink(BackpressureController backpressureController, const VideoSinkConfig& config, const SinkDescriptor& sinkDescriptor)
-    : Sink(std::move(backpressureController))
-    , config(config)
+VideoSink::VideoSink(const VideoSinkConfig& config, const SinkDescriptor& sinkDescriptor)
+    : config(config)
     , backpressureHandler(sinkDescriptor.getBackpressureUpperThreshold(), sinkDescriptor.getBackpressureLowerThreshold())
     , inputCapacity(INPUT_CAPACITY)
     , nextSequence(SequenceNumber::INITIAL)
@@ -194,8 +192,9 @@ VideoSink::~VideoSink()
     avcodec_free_context(&encoder);
 }
 
-void VideoSink::start(PipelineExecutionContext&)
+void VideoSink::start(PipelineExecutionContext& pec)
 {
+    backpressureHandler.start(pec.newExternalBackpressureVoter());
     const AVCodec* codec = avcodec_find_encoder(AV_CODEC_ID_MPEG4);
     if (codec == nullptr)
     {
@@ -312,14 +311,14 @@ void VideoSink::execute(const TupleBuffer& inputTupleBuffer, PipelineExecutionCo
         if (!accepted)
         {
             /// The encoder (or the viewer behind it) is behind: retry the buffer later and let the sources pause.
-            if (const auto retry = backpressureHandler.onFull(*currentBuffer, backpressureController))
+            if (const auto retry = backpressureHandler.onFull(*currentBuffer))
             {
                 pec.repeatTask(*retry, BACKPRESSURE_RETRY_INTERVAL);
             }
             return;
         }
         inputReady.notify_one();
-        currentBuffer = backpressureHandler.onSuccess(*currentBuffer, backpressureController);
+        currentBuffer = backpressureHandler.onSuccess(*currentBuffer);
     }
 }
 

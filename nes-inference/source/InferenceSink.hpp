@@ -29,7 +29,6 @@
 #include <Sinks/Sink.hpp>
 #include <Sinks/SinkDescriptor.hpp>
 #include <Util/Logger/Formatter.hpp>
-#include <BackpressureChannel.hpp>
 #include <ErrorHandling.hpp>
 #include <InferenceChannel.hpp>
 #include <PipelineExecutionContext.hpp>
@@ -54,9 +53,9 @@ public:
     /// How long a full channel holds back a buffer.
     static constexpr auto RETRY_INTERVAL = std::chrono::milliseconds(1);
 
-    InferenceSink(BackpressureController backpressureController, const InferenceSinkConfig& config);
+    explicit InferenceSink(const InferenceSinkConfig& config);
 
-    void start(PipelineExecutionContext&) override { }
+    void start(PipelineExecutionContext& pec) override { backpressureHandler.start(pec.newExternalBackpressureVoter()); }
 
     void stop(PipelineExecutionContext&) override;
     void execute(const TupleBuffer& inputTupleBuffer, PipelineExecutionContext& pipelineExecutionContext) override;

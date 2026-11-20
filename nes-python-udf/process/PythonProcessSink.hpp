@@ -29,7 +29,6 @@
 #include <Sinks/Sink.hpp>
 #include <Sinks/SinkDescriptor.hpp>
 #include <Util/Logger/Formatter.hpp>
-#include <BackpressureChannel.hpp>
 #include <ErrorHandling.hpp>
 #include <PipelineExecutionContext.hpp>
 #include <PythonProcessChannel.hpp>
@@ -55,9 +54,9 @@ public:
     /// PythonProcesses::BUFFERS_PER_PROCESS; with 10 ms a single process sat idle about half of the time.
     static constexpr auto RETRY_INTERVAL = std::chrono::milliseconds(1);
 
-    PythonProcessSink(BackpressureController backpressureController, const PythonProcessSinkConfig& config);
+    explicit PythonProcessSink(const PythonProcessSinkConfig& config);
 
-    void start(PipelineExecutionContext&) override { }
+    void start(PipelineExecutionContext& pec) override { backpressureHandler.start(pec.newExternalBackpressureVoter()); }
 
     void stop(PipelineExecutionContext&) override;
     void execute(const TupleBuffer& inputTupleBuffer, PipelineExecutionContext& pipelineExecutionContext) override;

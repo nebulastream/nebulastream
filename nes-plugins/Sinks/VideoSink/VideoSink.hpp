@@ -41,7 +41,6 @@
 #include <Sinks/Sink.hpp>
 #include <Sinks/SinkDescriptor.hpp>
 #include <Util/Logger/Formatter.hpp>
-#include <BackpressureChannel.hpp>
 #include <ErrorHandling.hpp>
 #include <PipelineExecutionContext.hpp>
 
@@ -87,7 +86,7 @@ class VideoSink final : public Sink
 public:
     static constexpr std::string_view NAME = "Video";
 
-    VideoSink(BackpressureController backpressureController, const VideoSinkConfig& config, const SinkDescriptor& sinkDescriptor);
+    VideoSink(const VideoSinkConfig& config, const SinkDescriptor& sinkDescriptor);
     ~VideoSink() override;
     VideoSink(const VideoSink&) = delete;
     VideoSink& operator=(const VideoSink&) = delete;

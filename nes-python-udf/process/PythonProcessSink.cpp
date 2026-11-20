@@ -27,7 +27,6 @@
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Sinks/Sink.hpp>
-#include <BackpressureChannel.hpp>
 #include <ErrorHandling.hpp>
 #include <PipelineExecutionContext.hpp>
 #include <PythonProcessChannel.hpp>
@@ -54,8 +53,8 @@ std::expected<PythonProcessSinkConfig, Exception> PythonProcessSinkConfig::fromC
     return PythonProcessSinkConfig{.channel = config.get(CHANNEL)};
 }
 
-PythonProcessSink::PythonProcessSink(BackpressureController backpressureController, const PythonProcessSinkConfig& config)
-    : Sink(std::move(backpressureController)), channel(config.channel, PythonProcessChannel::Role::SINK)
+PythonProcessSink::PythonProcessSink(const PythonProcessSinkConfig& config)
+    : channel(config.channel, PythonProcessChannel::Role::SINK)
 {
 }
 
@@ -78,10 +77,10 @@ void PythonProcessSink::execute(const TupleBuffer& inputTupleBuffer, PipelineExe
         switch (channel->tryPush(*currentBuffer))
         {
             case PythonProcessChannel::PushResult::PUSHED:
-                currentBuffer = backpressureHandler.onSuccess(*currentBuffer, backpressureController);
+                currentBuffer = backpressureHandler.onSuccess(*currentBuffer);
                 break;
             case PythonProcessChannel::PushResult::FULL:
-                if (const auto retry = backpressureHandler.onFull(*currentBuffer, backpressureController))
+                if (const auto retry = backpressureHandler.onFull(*currentBuffer))
                 {
                     pipelineExecutionContext.repeatTask(*retry, RETRY_INTERVAL);
                 }
@@ -98,7 +97,7 @@ void PythonProcessSink::execute(const TupleBuffer& inputTupleBuffer, PipelineExe
 void PythonProcessSink::dropRemaining(const TupleBuffer& buffer)
 {
     /// Reports the buffer as taken, and every buffer the handler hands on after it.
-    for (auto next = std::optional(buffer); next; next = backpressureHandler.onSuccess(*next, backpressureController))
+    for (auto next = std::optional(buffer); next; next = backpressureHandler.onSuccess(*next))
     {
     }
 }
