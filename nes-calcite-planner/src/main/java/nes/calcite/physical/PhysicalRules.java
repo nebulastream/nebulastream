@@ -78,6 +78,7 @@ public final class PhysicalRules {
         ProjectionRule.CONFIG.toRule(),
         UnionRule.CONFIG.toRule(),
         WindowRule.CONFIG.toRule(),
+        AsyncSourceRule.CONFIG.toRule(),
         NetworkSourceRule.CONFIG.toRule(),
         WatermarkAssignerRule.CONFIG.toRule(),
         PartsRule.CONFIG.toRule());
@@ -589,6 +590,32 @@ public final class PhysicalRules {
                 branches.add(fields.equals(all(input)) ? current : new Retain(cluster, traits, current, fields));
             }
             return new UnionAll(cluster, traits, branches, union.getRowType());
+        }
+    }
+
+    /** The consumer half of an async stage (NesLogical.AsyncSource): an AsyncSource, and a Scan that reads its buffers. */
+    public static final class AsyncSourceRule extends ConverterRule implements ExplainedRule {
+        static final Config CONFIG = Config.INSTANCE
+            .withConversion(NesLogical.AsyncSource.class, Convention.NONE, NES, "NesAsyncSourceRule")
+            .withRuleFactory(AsyncSourceRule::new);
+
+        AsyncSourceRule(Config config) {
+            super(config);
+        }
+
+        @Override
+        public String reason(RelNode logical, List<RelNode> produced) {
+            return "receives the rows that the async stage's producer part hands off on this worker, and evaluates its "
+                + ((NesLogical.AsyncSource) logical).calls.size() + " call(s) outside the pipeline: an AsyncSource, and a Scan"
+                + " that reads its buffers.";
+        }
+
+        @Override
+        public RelNode convert(RelNode rel) {
+            NesLogical.AsyncSource source = (NesLogical.AsyncSource) rel;
+            RelTraitSet traits = source.getTraitSet().replace(NES);
+            RelNode async = new NesPhysical.AsyncSource(source.getCluster(), traits, source.getRowType(), source.channel, source.calls);
+            return new Scan(source.getCluster(), traits, List.of(async), source.getRowType());
         }
     }
 

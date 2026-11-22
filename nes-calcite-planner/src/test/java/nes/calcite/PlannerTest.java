@@ -115,9 +115,10 @@ class PlannerTest {
 
     @Test
     void outputNamesFollowSqlCasing() throws Exception {
-        /// As in standard SQL (and our identifiers): unquoted names are upper case, quoted ones keep their case.
-        /// A column passed on keeps its own name if the query spells it in another case (the source's column is "id").
-        assertEquals(List.of("id", "V2", "Quoted"), plan("SELECT id, val * 2 AS v2, val AS \"Quoted\" FROM s1").names());
+        /// As in standard SQL (and our identifiers): unquoted names are upper case, quoted ones keep their case; also for a
+        /// column passed on (the source's column is "id").
+        assertEquals(List.of("ID", "V2", "Quoted"), plan("SELECT id, val * 2 AS v2, val AS \"Quoted\" FROM s1").names());
+        assertEquals(List.of("id"), plan("SELECT \"id\" FROM s1").names());
     }
 
     @Test
@@ -700,8 +701,8 @@ class PlannerTest {
         /// COUNT(*) counts the time field, NULLs included.
         assertTrue(build.getAggregations(0).getIncludeNulls());
         assertEquals(build.getTimeField(), build.getAggregations(0).getField());
-        /// The window columns keep their names, which differ from the query's only in case (Planner.outputNames).
-        assertEquals(List.of("window_start", "window_end", "C"), planned.names());
+        /// The output names as the query spells them.
+        assertEquals(List.of("WINDOW_START", "WINDOW_END", "C"), planned.names());
     }
 
     @Test
@@ -914,7 +915,126 @@ class PlannerTest {
         /// A Map computes the constant time column, which the build reads as its event time.
         assertTrue(planned.explain().contains("time=[global_window_time]"), planned.explain());
         /// The key, the aggregate (a GLOBAL window has no window columns).
-        assertEquals(List.of("id", "S"), planned.names());
+        assertEquals(List.of("ID", "S"), planned.names());
+    }
+
+    /// Async functions (as in the async framework, PR 2127): the planner lifts their calls into async stages, which the
+    /// physical operators split into an AsyncHandoff and an AsyncSource.
+    private static final Source TEXT = withPhysicalSources(Source.newBuilder().setName("textStream")
+        .addFields(field("id", FieldType.UINT64)).addFields(field("data", FieldType.VARSIZED)).build(), 1);
+
+    /** The plan after the async calls are lifted. */
+    private static String lifted(String sql) {
+        return respond(request(sql, List.of(TEXT))).getStepsList().stream().filter(step -> step.getName().startsWith("async calls lifted"))
+            .findFirst().orElseThrow().getPlan();
+    }
+
+    @Test
+    void asyncStagesSplitIntoAHandoffAndASource() throws Exception {
+        /// Two stages (sync work between the calls): each a handoff that ends a pipeline and a source on the same channel
+        /// that starts one. The rows keep their origin.
+        Planned planned = planned(request("SELECT id, HTTP_CALL(CONCAT(HTTP_CALL(data, 'http://localhost/a'), data), 'http://localhost/b')"
+            + " AS response FROM textStream", List.of(TEXT)));
+        List<PhysicalOperator> handoffs = planned.all(PhysicalOperator::hasAsyncHandoff);
+        List<PhysicalOperator> sources = planned.all(PhysicalOperator::hasAsyncSource);
+        assertEquals(2, handoffs.size(), planned.explain());
+        assertEquals(2, sources.size(), planned.explain());
+        for (PhysicalOperator source : sources) {
+            PhysicalOperator handoff = handoffs.stream()
+                .filter(h -> h.getAsyncHandoff().getChannel().equals(source.getAsyncSource().getChannel())).findFirst().orElseThrow();
+            assertTrue(handoff.getPipeline() != source.getPipeline(), "the handoff ends a pipeline, the source starts one");
+            assertEquals(1, source.getAsyncSource().getCallsCount());
+            assertTrue(source.getAsyncSource().getCalls(0).getCall().hasScalarFunction(), source::toString);
+        }
+        assertEquals(1, planned.all(PhysicalOperator::hasSourceScan).stream().map(o -> o.getSourceScan().getOriginId()).distinct().count());
+        /// Each handoff is the sink of a part of its own (after an Emit); each source starts a part.
+        java.util.function.Function<io.substrait.proto.Rel, PhysicalOperator> root = rel -> {
+            try {
+                return (rel.hasExtensionSingle() ? rel.getExtensionSingle().getDetail() : rel.hasExtensionMulti()
+                    ? rel.getExtensionMulti().getDetail() : rel.getExtensionLeaf().getDetail()).unpack(PhysicalOperator.class);
+            } catch (com.google.protobuf.InvalidProtocolBufferException e) {
+                throw new AssertionError(e);
+            }
+        };
+        assertEquals(2, planned.plan().getRelationsList().stream().filter(r -> root.apply(r.getRoot().getInput()).hasAsyncHandoff()).count(),
+            planned.explain());
+    }
+
+    @Test
+    void asyncCallsAreLiftedIntoStages() {
+        /// Field and constant arguments are read directly.
+        assertEquals("""
+            LogicalProject(ID=[$0], RESPONSE=[$2])
+              NesAsyncStage(__ASYNC_CALL_0=[HTTP_CALL($1, 'http://localhost/echo')])
+                PhysicalSourceScan(table=[[textStream]], physicalSource=[1])
+            """, lifted("SELECT id, HTTP_CALL(data, 'http://localhost/echo') AS response FROM textStream"));
+        /// A computed argument is a field of the projection below the stage; sync work on the result runs after it.
+        assertEquals("""
+            LogicalProject(ID=[$0], RESPONSE=[CONCAT($3, '?')])
+              NesAsyncStage(__ASYNC_CALL_1=[HTTP_CALL($2, 'http://localhost/echo')])
+                LogicalProject(id=[$0], data=[$1], __ASYNC_ARG_0=[CONCAT($1, '!')])
+                  PhysicalSourceScan(table=[[textStream]], physicalSource=[1])
+            """, lifted("SELECT id, CONCAT(HTTP_CALL(CONCAT(data, '!'), 'http://localhost/echo'), '?') AS response FROM textStream"));
+        /// Sync work between two calls: a stage per call, the sync work between them.
+        assertEquals("""
+            LogicalProject(ID=[$0], RESPONSE=[$4])
+              NesAsyncStage(__ASYNC_CALL_2=[HTTP_CALL($3, 'http://localhost/b')])
+                LogicalProject(id=[$0], data=[$1], __ASYNC_CALL_0=[$2], __ASYNC_ARG_1=[CONCAT($2, $1)])
+                  NesAsyncStage(__ASYNC_CALL_0=[HTTP_CALL($1, 'http://localhost/a')])
+                    PhysicalSourceScan(table=[[textStream]], physicalSource=[1])
+            """, lifted("SELECT id, HTTP_CALL(CONCAT(HTTP_CALL(data, 'http://localhost/a'), data), 'http://localhost/b') AS response"
+            + " FROM textStream"));
+        /// Directly nested calls run in one stage.
+        assertEquals("""
+            LogicalProject(ID=[$0], RESPONSE=[$2])
+              NesAsyncStage(__ASYNC_CALL_0=[HTTP_CALL(HTTP_CALL($1, 'http://localhost/a'), 'http://localhost/b')])
+                PhysicalSourceScan(table=[[textStream]], physicalSource=[1])
+            """, lifted("SELECT id, HTTP_CALL(HTTP_CALL(data, 'http://localhost/a'), 'http://localhost/b') AS response FROM textStream"));
+        /// Equal calls are evaluated once.
+        assertEquals("""
+            LogicalProject(ID=[$0], RESPONSE=[CONCAT($2, $2)])
+              NesAsyncStage(__ASYNC_CALL_0=[HTTP_CALL($1, 'http://localhost/echo')])
+                PhysicalSourceScan(table=[[textStream]], physicalSource=[1])
+            """, lifted("SELECT id, CONCAT(HTTP_CALL(data, 'http://localhost/echo'), HTTP_CALL(data, 'http://localhost/echo')) AS response"
+            + " FROM textStream"));
+    }
+
+    @Test
+    void asyncPredicatesFilterOnTheStage() {
+        assertEquals("""
+            LogicalProject(id=[$0], data=[$1])
+              LogicalFilter(condition=[=($2, 'echo:Hello')])
+                NesAsyncStage(__ASYNC_CALL_0=[HTTP_CALL($1, 'http://localhost/echo')])
+                  PhysicalSourceScan(table=[[textStream]], physicalSource=[1])
+            """, lifted("SELECT id, data FROM textStream WHERE HTTP_CALL(data, 'http://localhost/echo') = 'echo:Hello'"));
+        /// The projection reads the result of the filter's call instead of calling again.
+        assertEquals("""
+            LogicalProject(ID=[$0], OUTPUT=[$2])
+              LogicalFilter(condition=[=($2, 'echo:Hello')])
+                NesAsyncStage(__ASYNC_CALL_0=[HTTP_CALL(HTTP_CALL($1, 'http://localhost/echo'), 'http://localhost/echo')])
+                  PhysicalSourceScan(table=[[textStream]], physicalSource=[1])
+            """, lifted("SELECT id, HTTP_CALL(HTTP_CALL(data, 'http://localhost/echo'), 'http://localhost/echo') AS output FROM textStream"
+            + " WHERE HTTP_CALL(HTTP_CALL(data, 'http://localhost/echo'), 'http://localhost/echo') = 'echo:Hello'"));
+        /// Calcite neither copies the subquery's call into the filter nor moves it; the cheap condition filters before the stage.
+        assertEquals("""
+            LogicalProject(ID=[$0], R=[$2])
+              LogicalFilter(condition=[=($2, 'x')])
+                NesAsyncStage(__ASYNC_CALL_0=[HTTP_CALL($1, 'http://localhost/echo')])
+                  LogicalFilter(condition=[>($0, CAST(3):BIGINT UNSIGNED NOT NULL)])
+                    PhysicalSourceScan(table=[[textStream]], physicalSource=[1])
+            """, lifted("SELECT * FROM (SELECT id, HTTP_CALL(data, 'http://localhost/echo') AS r FROM textStream) WHERE r = 'x' AND id > 3"));
+    }
+
+    @Test
+    void asyncOutputReadsTheValuesOfACall() {
+        assertEquals("""
+            LogicalProject(ID=[$0], V=[$2], WAITED=[$3])
+              NesAsyncStage(__ASYNC_CALL_0=[ASYNC_DELAY($1, 10)])
+                PhysicalSourceScan(table=[[textStream]], physicalSource=[1])
+            """, lifted("SELECT id, ASYNC_DELAY(data, 10) AS v, ASYNC_OUTPUT(ASYNC_DELAY(data, 10), 1) AS waited FROM textStream"));
+        PlanningFailed outOfRange = assertThrows(PlanningFailed.class,
+            () -> respond(request("SELECT ASYNC_OUTPUT(ASYNC_DELAY(data, 10), 2) AS w FROM textStream", List.of(TEXT))));
+        assertTrue(outOfRange.getMessage().contains("reads value 2 of a call with 2 values"), outOfRange.getMessage());
     }
 
     private static Source stream(String name) {

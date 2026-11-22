@@ -30,7 +30,10 @@ public final class PlanGraph {
      */
     public record Part(String worker, RelNode plan, Output output) {}
 
-    /** The rows of a logical part go into the query's sink (channel null), or over the channel to another worker. */
+    /**
+     * The rows of a logical part go into the query's sink (channel null), or over the channel to another worker, or to an
+     * async stage's AsyncSource on its own worker (a handoff).
+     */
     public record Output(String channel, String downstreamHost) {}
 
     public static String of(RelNode plan, Predicate<RelNode> highlighted) {
@@ -45,6 +48,8 @@ public final class PlanGraph {
         List<String> edges = new ArrayList<>();
         Map<String, String> senders = new HashMap<>();
         Map<String, String> receivers = new HashMap<>();
+        /// The channels between an async stage's two parts (on one worker), not over the network.
+        java.util.Set<String> handoffs = new java.util.HashSet<>();
         /// One box per worker, holding all its parts, connected or not.
         Map<String, List<Integer>> byWorker = new java.util.LinkedHashMap<>();
         for (int p = 0; p < parts.size(); p++) {
@@ -56,8 +61,14 @@ public final class PlanGraph {
                 dot.append("  subgraph cluster_worker").append(boxes++).append(" {\n    label=\"worker ").append(escape(worker.getKey()))
                     .append("\"; style=\"rounded,dashed\"; color=\"#888888\"; fontname=\"Helvetica\"; fontsize=12;\n");
             }
+            /// Several parts on one worker: each (a query of its own on the worker) in a dashed box.
+            boolean boxed = worker.getValue().size() > 1;
             for (int p : worker.getValue()) {
                 Part part = parts.get(p);
+                if (boxed) {
+                    dot.append("  subgraph cluster_part").append(p).append(" {\n    label=\"query ").append(worker.getValue().indexOf(p) + 1)
+                        .append("\"; style=\"rounded,dashed\"; color=\"#b0b0b0\"; fontname=\"Helvetica\"; fontsize=10; fontcolor=\"#6b7280\";\n");
+                }
                 Map<Integer, List<String>> byPipeline = new java.util.TreeMap<>();
                 Map<RelNode, Integer> pipelineOf = new IdentityHashMap<>();
                 int[] nextPipeline = {0};
@@ -66,29 +77,40 @@ public final class PlanGraph {
                 if (part.output() != null) {
                     /// A logical part has no sink operator: its end is drawn as one.
                     String end = "p" + p + "_end";
-                    boolean network = part.output().channel() != null;
-                    dot.append("    ").append(end).append(" [label=\"")
-                        .append(network ? "NetworkSink\\nto=" + escape(part.output().downstreamHost()) : "Sink")
-                        .append("\", fillcolor=\"").append(network ? "#fed7aa" : "#e5e7eb").append("\", color=\"#9ca3af\"];\n");
+                    boolean channel = part.output().channel() != null;
+                    boolean handoff = channel && java.util.Objects.equals(part.worker(), part.output().downstreamHost());
+                    String label = !channel ? "Sink" : handoff ? "AsyncHandoff"
+                        : "NetworkSink\\nto=" + escape(part.output().downstreamHost());
+                    dot.append("    ").append(end).append(" [label=\"").append(label)
+                        .append("\", fillcolor=\"").append(channel ? "#fed7aa" : "#e5e7eb").append("\", color=\"#9ca3af\"];\n");
                     edges.add(top + " -> " + end);
-                    if (network) {
+                    if (channel) {
                         senders.put(part.output().channel(), end);
+                        if (handoff) {
+                            handoffs.add(part.output().channel());
+                        }
                     }
                 }
                 int partIndex = p;
                 byPipeline.forEach((pipeline, nodes) -> dot.append("    subgraph cluster_p").append(partIndex).append("_pipeline")
                     .append(pipeline).append(" { label=\"pipeline\"; style=\"rounded\"; color=\"#2563eb\"; fontcolor=\"#2563eb\"; ")
                     .append(String.join("; ", nodes)).append(" }\n"));
+                if (boxed) {
+                    dot.append("  }\n");
+                }
             }
             if (worker.getKey() != null) {
                 dot.append("  }\n");
             }
         }
+        ids.keySet().stream().filter(node -> node instanceof NesPhysical.AsyncHandoff)
+            .forEach(node -> handoffs.add(((NesPhysical.AsyncHandoff) node).channel()));
         edges.forEach(edge -> dot.append("  ").append(edge).append(";\n"));
         senders.forEach((channel, sender) -> {
             if (receivers.containsKey(channel)) {
+                String kind = handoffs.contains(channel) ? "handoff" : "network";
                 dot.append("  ").append(sender).append(" -> ").append(receivers.get(channel))
-                    .append(" [style=dashed, color=\"#dc2626\", label=\"network\", fontcolor=\"#dc2626\", fontsize=9];\n");
+                    .append(" [style=dashed, color=\"#dc2626\", label=\"").append(kind).append("\", fontcolor=\"#dc2626\", fontsize=9];\n");
             }
         });
         return dot.append("}\n").toString();
@@ -121,17 +143,21 @@ public final class PlanGraph {
             RexSubQuery subquery = subqueries.get(k);
             dot.append("    subgraph cluster_").append(id).append("_subquery").append(k).append(" {\n    label=\"subquery ").append(k + 1)
                 .append(" (").append(escape(subquery.getOperator().getName())).append(")\"; style=\"rounded,dotted\"; color=\"#7c3aed\"; fontcolor=\"#7c3aed\";\n");
-            String top = write(subquery.rel, id + "_s" + k + "_", ids, dot, edges, highlighted, senders, receivers, null, pipelineOf, nextPipeline);
+            String top = write(subquery.rel, id + "_s" + k + "_", ids, dot, edges, highlighted, senders, receivers, null, pipelineOf,
+                nextPipeline);
             dot.append("    }\n");
             edges.add(top + " -> " + id + " [style=dotted, color=\"#7c3aed\", label=\"subquery " + (k + 1) + "\", fontcolor=\"#7c3aed\", fontsize=9]");
         }
         boolean emphasized = highlighted.test(node);
-        dot.append("    ").append(id).append(" [label=\"").append(escape(label(node, subqueries))).append("\", fillcolor=\"").append(color(node))
+        dot.append("    ").append(id).append(" [label=\"").append(escape(label(node, subqueries)))
+            .append("\", fillcolor=\"").append(color(node))
             .append('"').append(emphasized ? ", color=\"#dc2626\", penwidth=3" : ", color=\"#9ca3af\"")
             .append("];\n");
         inputs.forEach(input -> edges.add(input + " -> " + id));
         if (node instanceof ChannelEnd end) {
             (end.sends() ? senders : receivers).put(end.channel(), id);
+        } else if (node instanceof NesLogical.AsyncSource source) {
+            receivers.put(source.channel, id);
         } else if (node instanceof NesLogical.NetworkSource source) {
             receivers.put(source.channel, id);
         }

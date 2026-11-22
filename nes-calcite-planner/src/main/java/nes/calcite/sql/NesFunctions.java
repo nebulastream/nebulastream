@@ -29,11 +29,59 @@ public final class NesFunctions {
         }
     }
 
+    /**
+     * An async function of the engine (Function.async): a call evaluates outside the pipeline (AsyncLifting). Not
+     * deterministic for Calcite, whose rules then neither copy a call (e.g. merging projections), nor move it into
+     * another operator (e.g. a filter below a projection), nor evaluate it while planning: each call stays where the
+     * query has it, and AsyncLifting evaluates equal calls of one operator once.
+     */
+    public static final class Async extends org.apache.calcite.sql.SqlFunction {
+        /// The values one call produces; the call is the first, ASYNC_OUTPUT reads the others.
+        public final int outputs;
+
+        Async(String name, org.apache.calcite.sql.type.SqlReturnTypeInference result,
+              org.apache.calcite.sql.type.SqlOperandTypeChecker operands, int outputs) {
+            super(name, SqlKind.OTHER_FUNCTION, result, null, operands, SqlFunctionCategory.USER_DEFINED_FUNCTION);
+            this.outputs = Math.max(1, outputs);
+        }
+
+        @Override
+        public boolean isDeterministic() {
+            return false;
+        }
+    }
+
+    /** ASYNC_OUTPUT(call, i): the i-th value of an async call (0: the call's own); see Async. */
+    public static final org.apache.calcite.sql.SqlFunction ASYNC_OUTPUT = new org.apache.calcite.sql.SqlFunction("ASYNC_OUTPUT",
+        SqlKind.OTHER_FUNCTION, ReturnTypes.ARG0, null,
+        OperandTypes.family(org.apache.calcite.sql.type.SqlTypeFamily.ANY, org.apache.calcite.sql.type.SqlTypeFamily.INTEGER),
+        SqlFunctionCategory.USER_DEFINED_FUNCTION) {
+        @Override
+        public boolean isDeterministic() {
+            return false;
+        }
+    };
+
+    /** Whether the expression is a call of an async function (or ASYNC_OUTPUT of one). */
+    public static boolean isAsync(org.apache.calcite.rex.RexNode expression) {
+        return expression instanceof org.apache.calcite.rex.RexCall call
+            && (call.getOperator() instanceof Async || call.getOperator() == ASYNC_OUTPUT);
+    }
+
+    /** Whether the expression calls an async function anywhere. */
+    public static boolean containsAsync(org.apache.calcite.rex.RexNode expression) {
+        return isAsync(expression) || expression instanceof org.apache.calcite.rex.RexCall call
+            && call.getOperands().stream().anyMatch(NesFunctions::containsAsync);
+    }
+
     /** The engine's functions and those of Calcite's libraries (MySQL, BigQuery) that the engine has. */
     public static SqlOperatorTable table(List<nes.calcite.proto.Function> functions) {
         List<org.apache.calcite.sql.SqlOperator> operators = new java.util.ArrayList<>(List.of(SqlLibraryOperators.TO_BASE64,
             SqlLibraryOperators.IS_NAN));
         operators.addAll(operators(functions));
+        if (functions.stream().anyMatch(nes.calcite.proto.Function::getAsync)) {
+            operators.add(ASYNC_OUTPUT);
+        }
         return SqlOperatorTables.of(operators);
     }
 
@@ -44,6 +92,9 @@ public final class NesFunctions {
                 .andThen(org.apache.calcite.sql.type.SqlTypeTransforms.TO_NULLABLE);
             org.apache.calcite.sql.type.SqlOperandTypeChecker operands = OperandTypes.family(function.getOperandsList().stream()
                 .map(org.apache.calcite.sql.type.SqlTypeFamily::valueOf).toList());
+            if (function.getAsync()) {
+                return new Async(function.getName(), result, operands, function.getAsyncOutputs());
+            }
             return function.getAggregation() ? (org.apache.calcite.sql.SqlOperator) new Aggregation(function.getName(), result, operands)
                 : new org.apache.calcite.sql.SqlFunction(function.getName(), SqlKind.OTHER_FUNCTION, result, null, operands,
                     SqlFunctionCategory.USER_DEFINED_FUNCTION);

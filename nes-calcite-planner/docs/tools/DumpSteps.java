@@ -12,7 +12,8 @@ import nes.calcite.proto.Worker;
 /**
  * Plans queries with every planner step in detail (a graph per step, the plan after each rule) and writes them as JSON,
  * for render_steps.py. Topology: worker localhost:8181 -> worker localhost:8282 (workers are named by their gRPC address),
- * the sink on localhost:8282. events has one physical source (on localhost:8181), events2 two (one on each worker).
+ * the sink on localhost:8282. events has one physical source (on localhost:8181), events2 two (one on each worker),
+ * textStream (id, data VARSIZED) one on localhost:8181.
  *
  * A query prefixed with "finite: " is planned with finite inputs (joins and aggregations without a window get a GLOBAL
  * window).
@@ -53,7 +54,14 @@ public class DumpSteps {
         List<String> steps = new ArrayList<>();
         String error = null;
         try {
-            var all = planner.plan(request).steps();
+            List<nes.calcite.proto.PlanStep> all;
+            try {
+                all = planner.plan(request).steps();
+            } catch (Planner.Failed failed) {
+                /// The steps until the error, e.g. of a plan that the physical operators cannot run yet.
+                all = failed.steps;
+                error = failed.getMessage();
+            }
             for (var step : all.subList(Math.min(from, all.size()), all.size())) {
                 List<String> rules = step.getRulesList().stream()
                     .map(r -> "{\"rule\":" + q(r.getRule()) + ",\"ours\":" + r.getOurs() + ",\"plan\":" + q(r.getPlan()) + ",\"dot\":" + q(r.getDot()) + "}").toList();
@@ -89,6 +97,10 @@ public class DumpSteps {
         var request = PlanRequest.newBuilder().addAllFunctions(Planner.TEST_FUNCTIONS)
             .addSources(source("events", List.of(1L), List.of("localhost:8181")))
             .addSources(source("events2", List.of(2L, 3L), List.of("localhost:8181", "localhost:8282")))
+            .addSources(nes.calcite.proto.Source.newBuilder().setName("textStream")
+                .addFields(Field.newBuilder().setName("id").setType(FieldType.UINT64))
+                .addFields(Field.newBuilder().setName("data").setType(FieldType.VARSIZED))
+                .addPhysicalSources(PhysicalSource.newBuilder().setId(4).setHost("localhost:8181").addAllFieldNames(List.of("ID", "DATA"))))
             .addTopology(Worker.newBuilder().setHost("localhost:8181").addDownstream("localhost:8282"))
             .addTopology(Worker.newBuilder().setHost("localhost:8282"))
             .setSinkHost("localhost:8282").setDetailedSteps(true);

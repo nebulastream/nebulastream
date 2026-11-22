@@ -1,7 +1,9 @@
 package nes.calcite;
 
 import nes.calcite.logical.AnonymousSources;
+import nes.calcite.physical.AsyncStages;
 import nes.calcite.physical.Conversions;
+import nes.calcite.rules.AsyncLifting;
 import nes.calcite.rules.FilterWindowTransposeRule;
 import nes.calcite.rules.GlobalWindowRules;
 import nes.calcite.sql.InterpretingRexExecutor;
@@ -314,39 +316,25 @@ public final class Planner {
         return null;
     }
 
-    private static RelRoot outputNames(RelRoot root, RelBuilder relBuilder, Steps steps) {
+    /**
+     * The plan of the query's result row, without identity projections. The plan keeps its own column names; only the
+     * sink takes the query's names (RelRoot.fields), as the query spells them (unquoted upper case, quoted as written).
+     */
+    private static RelRoot resultRow(RelRoot root, Steps steps) {
         RelNode rel = nonNullResults(steps.rules("identity projections removed", "rules: Calcite's, selected by us",
             REMOVE_IDENTITY_PROJECTIONS, root.project()));
-        List<String> current = rel.getRowType().getFieldNames();
-        org.apache.calcite.rel.core.Project top = rel instanceof org.apache.calcite.rel.core.Project project ? project : null;
-        List<String> names = new ArrayList<>();
-        for (int i = 0; i < current.size(); i++) {
-            /// the name of the column this one passes on
-            String column = top != null && top.getProjects().get(i) instanceof RexInputRef ref
-                ? top.getInput().getRowType().getFieldNames().get(ref.getIndex())
-                : current.get(i);
-            String wanted = root.fields.get(i).getValue();
-            names.add(wanted.equalsIgnoreCase(column) ? column : wanted);
-        }
-        names = SqlValidatorUtil.uniquify(names, true);
-        if (!names.equals(current)) {
-            /// The top projection gets the names, else a projection of its own (RelBuilder.rename would rename the columns
-            /// of the relations below instead).
-            List<RexNode> columns = new ArrayList<>();
-            for (int i = 0; i < names.size(); i++) {
-                columns.add(RexInputRef.of(i, rel.getRowType()));
-            }
-            rel = steps.add("output columns named", "ours: Planner.outputNames", top != null
-                ? org.apache.calcite.rel.logical.LogicalProject.create(top.getInput(), List.of(), top.getProjects(), names, Set.of())
-                : org.apache.calcite.rel.logical.LogicalProject.create(rel, List.of(), columns, names, Set.of()));
-        }
-        return RelRoot.of(rel, root.kind);
+        return RelRoot.of(rel, root.validatedRowType, root.kind);
     }
 
     /** The engine's functions for plans without a request (tools and tests), as our engine declares them. */
     public static final List<nes.calcite.proto.Function> TEST_FUNCTIONS = List.of(
         nes.calcite.proto.Function.newBuilder().setName("FROM_BASE64").addOperands("STRING").setResult("VARBINARY").build(),
-        nes.calcite.proto.Function.newBuilder().setName("MEDIAN").addOperands("NUMERIC").setResult("DOUBLE").setAggregation(true).build());
+        nes.calcite.proto.Function.newBuilder().setName("MEDIAN").addOperands("NUMERIC").setResult("DOUBLE").setAggregation(true).build(),
+        /// The async functions of the async framework: a remote call, and a delay with a second value (the time it waited).
+        nes.calcite.proto.Function.newBuilder().setName("HTTP_CALL").addOperands("STRING").addOperands("STRING").setResult("VARCHAR")
+            .setAsync(true).build(),
+        nes.calcite.proto.Function.newBuilder().setName("ASYNC_DELAY").addOperands("STRING").addOperands("NUMERIC").setResult("VARCHAR")
+            .setAsync(true).setAsyncOutputs(2).build());
 
     /// A request (PlanRequest).
     public Result plan(nes.calcite.proto.PlanRequest request) throws Exception {
@@ -366,6 +354,30 @@ public final class Planner {
                        List<nes.calcite.proto.Model> models, List<nes.calcite.proto.SourceType> sourceTypes,
                        List<String> formatOptions, boolean nestedLoopJoins, List<nes.calcite.proto.Function> functions,
                        String sinkFormat, nes.calcite.proto.LayoutPolicy layoutPolicy) throws Exception {
+        Steps steps = new Steps(detailedSteps);
+        try {
+            return plan(steps, sql, sources, finiteInputs, topology, sinkHost, models, sourceTypes, formatOptions, nestedLoopJoins,
+                functions, sinkFormat, layoutPolicy);
+        } catch (Exception | AssertionError e) {
+            throw new Failed(e, steps.list());
+        }
+    }
+
+    /** A planning error, with the steps until it (e.g. a plan that the physical operators cannot run yet). */
+    public static final class Failed extends Exception {
+        public final List<nes.calcite.proto.PlanStep> steps;
+
+        Failed(Throwable cause, List<nes.calcite.proto.PlanStep> steps) {
+            super(cause.getMessage(), cause);
+            this.steps = List.copyOf(steps);
+        }
+    }
+
+    private Result plan(Steps steps, String sql, List<Source> sources, boolean finiteInputs,
+                        List<nes.calcite.proto.Worker> topology, String sinkHost,
+                        List<nes.calcite.proto.Model> models, List<nes.calcite.proto.SourceType> sourceTypes,
+                        List<String> formatOptions, boolean nestedLoopJoins, List<nes.calcite.proto.Function> functions,
+                        String sinkFormat, nes.calcite.proto.LayoutPolicy layoutPolicy) throws Exception {
         NesConverterProvider provider = providers.computeIfAbsent(List.copyOf(functions), NesConverterProvider::new);
         SqlParser.Config parserConfig = provider.getSqlParserConfig()
             /// As in standard SQL and our own identifiers: unquoted names are upper case, quoted ones keep their case, so the
@@ -410,7 +422,6 @@ public final class Planner {
 
         /// IN/EXISTS/scalar subqueries and LATERAL become (semi/anti) joins and aggregations.
         RelBuilder relBuilder = RelFactories.LOGICAL_BUILDER.create(cluster, catalog);
-        Steps steps = new Steps(detailedSteps);
         RelNode optimized = steps.add("converted from SQL", "Calcite: SqlToRelConverter", root.rel);
         /// The plan reads the physical sources: all later steps (e.g. the pushdown of filters) see each of them.
         optimized = steps.add("sources expanded per physical source", "ours: NesLogical.expandSources", NesLogical.expandSources(optimized));
@@ -447,6 +458,12 @@ public final class Planner {
         /// The projections above the new joins merge with those of the query (e.g. COALESCE(l.window_start,
         /// r.window_start) of a FULL join becomes the join's START, which is never null).
         optimized = steps.rules("projections merged after the joins", "rules: Calcite's, selected by us", PUSHDOWN, optimized);
+        /// After Calcite's rules: they neither know the async stages nor move the async calls before.
+        RelNode lifted = AsyncLifting.lift(optimized);
+        if (lifted != optimized) {
+            optimized = steps.add("async calls lifted into async stages", "ours: AsyncLifting", lifted);
+        }
+        AsyncLifting.rejectUnlifted(optimized);
         optimized = steps.add("window aggregations lowered for the placement", "ours: NesLogical.lowerWindows",
             NesLogical.lowerWindows(optimized));
         rejectUnsupported(optimized);
@@ -455,8 +472,7 @@ public final class Planner {
         optimized = NesFunctions.normalize(optimized);
         optimized = steps.add("types made explicit for NebulaStream", "ours: Planner.typeCaseResults, typeUntypedNulls, Unsigned.prepare", Unsigned.prepare(optimized));
         root = root.withRel(optimized);
-        /// The output names: a name that differs only in case is its column's name.
-        root = outputNames(root, relBuilder, steps);
+        root = resultRow(root, steps);
         root = sourceTimeTypes(root, steps);
         if (nestedLoopJoins) {
             root = root.withRel(steps.add("window joins as nested-loop joins", "ours: NesWindowJoin.nestedLoop",
@@ -579,6 +595,12 @@ public final class Planner {
      * operators placed on the workers (Placement; without a topology, all run on one worker), and each part turned into
      * the cheapest physical operators and pipelines. A part writes into the query's sink or into a network channel.
      */
+    /** Logical parts as the step graphs draw them, each with where its rows go. */
+    private static List<PlanGraph.Part> logicalParts(List<Placement.Part> parts) {
+        return parts.stream().map(part -> new PlanGraph.Part(part.host(), part.plan(),
+            new PlanGraph.Output(part.channel(), part.downstreamHost()))).toList();
+    }
+
     private static List<Placement.Fragment> toPhysical(VolcanoPlanner volcano, RelRoot root, List<nes.calcite.proto.Worker> topology,
                                                        String sinkHost, Steps steps, String sinkFormat,
                                                        nes.calcite.proto.LayoutPolicy layoutPolicy) {
@@ -590,14 +612,18 @@ public final class Planner {
             ? List.of(new Placement.Part(null, logical, null, null))
             : Placement.place(logical, topology, sinkHost);
         if (!topology.isEmpty()) {
-            steps.add("placed on workers (Placement)", "ours: Placement (ILP with ojAlgo)", parts.stream()
-                .map(part -> new PlanGraph.Part(part.host(), part.plan(), new PlanGraph.Output(part.channel(), part.downstreamHost())))
-                .toList(), false);
+            steps.add("placed on workers (Placement)", "ours: Placement (ILP with ojAlgo)", logicalParts(parts), false);
+        }
+        /// Each async stage: a producer part that hands its rows off, and an AsyncSource in its place, on its worker.
+        List<Placement.Part> split = AsyncStages.split(parts);
+        if (split.size() != parts.size()) {
+            parts = split;
+            steps.add("async stages split into handoff and source (AsyncStages)", "ours: AsyncStages.split", logicalParts(parts), false);
         }
 
         /// A worker that only forwards a channel needs no planning; all other parts are planned at once.
         java.util.function.Predicate<Placement.Part> forwards =
-            part -> part.channel() != null && part.plan() instanceof NesLogical.NetworkSource;
+            part -> part.channel() != null && !part.handoff() && part.plan() instanceof NesLogical.NetworkSource;
         List<Placement.Part> planned = parts.stream().filter(forwards.negate()).toList();
         PhysicalRules.resetFreshNames();
         PhysicalRules.RULES.forEach(volcano::addRule);
@@ -634,6 +660,7 @@ public final class Planner {
                 RelNode emit = new NesPhysical.Emit(cluster, traits, physical, all);
                 sink = part.channel() == null
                     ? new NesPhysical.Sink(cluster, traits, List.of(emit), root.fields.rightList())
+                    : part.handoff() ? new NesPhysical.AsyncHandoff(cluster, traits, List.of(emit), part.channel())
                     : new NesPhysical.NetworkSink(cluster, traits, List.of(emit), part.channel(), part.downstreamHost());
             }
             fragments.add(new Placement.Fragment(part.host(), sink));
@@ -641,7 +668,8 @@ public final class Planner {
         /// With detailed steps: the conversions one by one, each with its reason.
         List<nes.calcite.proto.RuleApplication> converted = conversions == null ? List.of() : conversions.replay(
             planned.stream().map(Placement.Part::host).toList(),
-            planned.stream().map(part -> part.channel() == null ? null : new PlanGraph.Output(part.channel(), part.downstreamHost())).toList());
+            planned.stream().map(part -> part.channel() == null ? null
+                : new PlanGraph.Output(part.channel(), part.downstreamHost())).toList());
         steps.add("physical operators (Calcite's choice, with Retain and UnionAll)", "Calcite: VolcanoPlanner, with our operators and converter rules (NesPhysical)", graphParts(fragments), false, converted);
         fragments = fragments.stream().map(f -> new Placement.Fragment(f.host(), Pipelines.finish(f.root()))).toList();
         steps.add("pipelines (Pipelines.finish)", "ours: Pipelines.finish", graphParts(fragments), true);

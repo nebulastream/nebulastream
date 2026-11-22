@@ -52,8 +52,11 @@ public final class Steps {
     public void add(String name, String origin, List<PlanGraph.Part> parts, boolean pipelines, List<RuleApplication> rules) {
         StringBuilder text = new StringBuilder();
         for (PlanGraph.Part part : parts) {
-            text.append(part.worker() == null ? "" : "on " + part.worker() + (part.output() == null ? "" : part.output().channel() == null
-                ? ", into the sink" : ", to " + part.output().downstreamHost()) + ":\n").append(RelOptUtil.toString(part.plan()));
+            String output = part.output() == null ? "" : part.output().channel() == null ? ", into the sink"
+                : java.util.Objects.equals(part.output().downstreamHost(), part.worker()) ? ", handed off to an async stage"
+                : ", to " + part.output().downstreamHost();
+            text.append(part.worker() == null && output.isEmpty() ? "" : "on " + part.worker() + output + ":\n")
+                .append(RelOptUtil.toString(part.plan()));
         }
         add(name, origin, text.toString(), detailed ? PlanGraph.of(parts, node -> false, pipelines) : "", rules);
     }

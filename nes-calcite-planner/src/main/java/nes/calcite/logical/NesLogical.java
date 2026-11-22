@@ -14,6 +14,7 @@ import org.apache.calcite.rel.RelWriter;
 import org.apache.calcite.rel.core.TableScan;
 import org.apache.calcite.rel.logical.LogicalUnion;
 import org.apache.calcite.rel.type.RelDataType;
+import org.apache.calcite.rex.RexNode;
 
 /**
  * Logical operators for placement (Placement), in Calcite's logical convention: the plan is placed before it becomes
@@ -196,6 +197,49 @@ public final class NesLogical {
         @Override
         public RelWriter explainTerms(RelWriter pw) {
             return super.explainTerms(pw).item("from", upstreamHost).item("channel", channel).itemIf("watermarked", true, watermarked);
+        }
+    }
+
+    /**
+     * The consumer half of an async stage (NesAsyncStage), split off after the placement (AsyncStages.split): receives the
+     * rows that the stage's producer part hands off over the channel on the same worker, with an empty field reserved for
+     * each value of each call, and fills these fields with the calls' values. The rows keep their watermarks.
+     */
+    public static final class AsyncSource extends AbstractRelNode implements CarriesWatermarks {
+        public final String channel;
+        /// Over the handed-off row; call i fills the fields of its values, after those of the calls before it.
+        public final List<RexNode> calls;
+        public final boolean watermarked;
+
+        public AsyncSource(RelOptCluster cluster, RelTraitSet traits, RelDataType rowType, String channel, List<RexNode> calls,
+                           boolean watermarked) {
+            super(cluster, traits);
+            this.rowType = rowType;
+            this.channel = channel;
+            this.calls = List.copyOf(calls);
+            this.watermarked = watermarked;
+        }
+
+        @Override
+        public boolean watermarked() {
+            return watermarked;
+        }
+
+        @Override
+        public RelNode copy(RelTraitSet traitSet, List<RelNode> inputs) {
+            return new AsyncSource(getCluster(), traitSet, rowType, channel, calls, watermarked);
+        }
+
+        @Override
+        public RelWriter explainTerms(RelWriter pw) {
+            RelWriter writer = super.explainTerms(pw).item("channel", channel);
+            List<String> names = rowType.getFieldNames();
+            int field = names.size() - calls.stream().mapToInt(NesAsyncStage::outputs).sum();
+            for (RexNode call : calls) {
+                writer.item(names.get(field), call);
+                field += NesAsyncStage.outputs(call);
+            }
+            return writer;
         }
     }
 

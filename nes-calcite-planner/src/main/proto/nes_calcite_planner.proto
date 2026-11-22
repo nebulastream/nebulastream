@@ -145,6 +145,11 @@ message Function {
   repeated string operands = 2;
   string result = 3;
   bool aggregation = 4;
+  // Evaluated outside the pipeline, e.g. a call to a remote service, which may take long: AsyncLifting moves its calls into
+  // an async stage of their own (NesAsyncStage). Its result is the first of its values.
+  bool async = 5;
+  // An async function: the values one call produces (0 means 1); ASYNC_OUTPUT(call, i) reads the i-th.
+  uint32 async_outputs = 6;
 }
 
 // A source type (e.g. File, Generator) and the names of its options (e.g. FILE_PATH).
@@ -429,6 +434,27 @@ message PhysicalOperator {
     repeated uint32 input_fields = 2;
   }
 
+  // AsyncHandoff: the sink of the producer part of an async stage (NesAsyncStage). Like a sink, each input (an Emit) is a
+  // pipeline that writes into it; it hands the buffers over the channel to the AsyncSource on the same worker. The rows have
+  // an empty field for each value of each call already.
+  message AsyncHandoff {
+    string channel = 1;
+  }
+  // One call of an async stage: the call (of an async function) over the handed-off fields, and the fields of its values.
+  message AsyncCall {
+    substrait.Expression call = 1;
+    repeated string fields = 2;
+  }
+  // AsyncSource: the source of the consumer part of an async stage, a pipeline of its own: receives the buffers that the
+  // AsyncHandoff hands over the channel, evaluates the calls of each row outside the pipeline, writes their values into the
+  // reserved fields and emits the buffer in its layout (the handoff's). The rows keep their origins, sequence numbers and
+  // watermarks.
+  message AsyncSource {
+    string channel = 1;
+    repeated AsyncCall calls = 2;
+    Layout layout = 3;
+  }
+
   repeated Field output_schema = 1;
   // The pipeline the operator belongs to; a pipeline's operators form a chain from its first operator.
   uint32 pipeline = 2;
@@ -450,6 +476,8 @@ message PhysicalOperator {
     InferModel infer_model = 21;
     JoinBuild join_build = 22;
     JoinProbe join_probe = 23;
+    AsyncHandoff async_handoff = 24;
+    AsyncSource async_source = 25;
   }
 }
 

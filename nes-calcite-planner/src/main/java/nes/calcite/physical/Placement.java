@@ -46,7 +46,12 @@ public final class Placement {
      * A part of the placed plan, on one worker: the logical plan whose rows go to the sink (channel null) or over the
      * channel to the downstream worker. A part that only forwards a channel is a NesLogical.NetworkSource.
      */
-    public record Part(String host, RelNode plan, String channel, String downstreamHost) {}
+    public record Part(String host, RelNode plan, String channel, String downstreamHost) {
+        /// A channel to the same worker: to an async stage's AsyncSource (AsyncStages), not over the network.
+        public boolean handoff() {
+            return channel != null && java.util.Objects.equals(host, downstreamHost);
+        }
+    }
 
     /** A part of the physical plan, on one worker: its root is the Sink or a NetworkSink. */
     public record Fragment(String host, RelNode root) {}

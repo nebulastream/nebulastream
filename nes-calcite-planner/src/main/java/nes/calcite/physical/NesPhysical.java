@@ -587,21 +587,20 @@ public final class NesPhysical {
     }
 
     /**
-     * Sends the buffers of its inputs over a network channel to another worker; see Placement. Like the Sink, each input
-     * (an Emit, or a NetworkSource whose buffers it forwards) is a pipeline that writes into it.
+     * The sending end of a channel (ChannelEnd): like the Sink, each input (an Emit, or a NetworkSource whose buffers it
+     * forwards) is a pipeline that writes into it, and it sends the buffers, in its layout, over the channel to the
+     * ChannelSource at the other end. NetworkSink sends to another worker, AsyncHandoff to an async stage on its own.
      */
-    public static final class NetworkSink extends AbstractRelNode implements LaidOut, ChannelEnd {
-        private List<RelNode> inputs;
+    public abstract static class ChannelSink extends AbstractRelNode implements LaidOut, ChannelEnd {
+        private final List<RelNode> inputs;
         public final String channel;
-        final String downstreamHost;
         /// Set by the memory layout phase (Layouts), after pipelining.
         nes.calcite.proto.Layout layout;
 
-        public NetworkSink(RelOptCluster cluster, RelTraitSet traits, List<RelNode> inputs, String channel, String downstreamHost) {
+        ChannelSink(RelOptCluster cluster, RelTraitSet traits, List<RelNode> inputs, String channel) {
             super(cluster, traits);
             this.inputs = new ArrayList<>(inputs);
             this.channel = channel;
-            this.downstreamHost = downstreamHost;
             this.rowType = inputs.get(0).getRowType();
         }
 
@@ -646,6 +645,29 @@ public final class NesPhysical {
         }
 
         @Override
+        public RelWriter explainTerms(RelWriter pw) {
+            for (int i = 0; i < inputs.size(); i++) {
+                pw.input("input#" + i, inputs.get(i));
+            }
+            return explainOtherEnd(pw).item("channel", channel);
+        }
+
+        /** The worker at the other end, if not its own. */
+        RelWriter explainOtherEnd(RelWriter pw) {
+            return pw;
+        }
+    }
+
+    /** Sends the buffers of its inputs over a network channel to another worker; see Placement. */
+    public static final class NetworkSink extends ChannelSink {
+        final String downstreamHost;
+
+        public NetworkSink(RelOptCluster cluster, RelTraitSet traits, List<RelNode> inputs, String channel, String downstreamHost) {
+            super(cluster, traits, inputs, channel);
+            this.downstreamHost = downstreamHost;
+        }
+
+        @Override
         public void describe(PhysicalOperator.Builder operator, Serialization serialization) {
             serialization.sends(channel);
             operator.getNetworkSinkBuilder().setChannel(channel).setLayout(requireLayout()).setDownstreamHost(downstreamHost);
@@ -657,11 +679,8 @@ public final class NesPhysical {
         }
 
         @Override
-        public RelWriter explainTerms(RelWriter pw) {
-            for (int i = 0; i < inputs.size(); i++) {
-                pw.input("input#" + i, inputs.get(i));
-            }
-            return pw.item("to", downstreamHost).item("channel", channel);
+        RelWriter explainOtherEnd(RelWriter pw) {
+            return pw.item("to", downstreamHost);
         }
     }
 
@@ -691,16 +710,17 @@ public final class NesPhysical {
         }
     }
 
-    /** Receives the buffers of a network channel from another worker, as rows in the native format; see Placement. */
-    public static final class NetworkSource extends AbstractRelNode implements ChannelEnd {
+    /**
+     * The receiving end of a channel (ChannelEnd): starts a pipeline with the buffers that the ChannelSink at the other end
+     * sends; a Scan reads them. NetworkSource receives from another worker, AsyncSource from an async stage's handoff.
+     */
+    public abstract static class ChannelSource extends AbstractRelNode implements ChannelEnd {
         public final String channel;
-        public final String upstreamHost;
 
-        public NetworkSource(RelOptCluster cluster, RelTraitSet traits, RelDataType rowType, String channel, String upstreamHost) {
+        ChannelSource(RelOptCluster cluster, RelTraitSet traits, RelDataType rowType, String channel) {
             super(cluster, traits);
             this.rowType = rowType;
             this.channel = channel;
-            this.upstreamHost = upstreamHost;
         }
 
         @Override
@@ -718,6 +738,26 @@ public final class NesPhysical {
             return false;
         }
 
+        @Override
+        public RelWriter explainTerms(RelWriter pw) {
+            return explainOtherEnd(super.explainTerms(pw)).item("channel", channel);
+        }
+
+        /** The worker at the other end, if not its own. */
+        RelWriter explainOtherEnd(RelWriter pw) {
+            return pw;
+        }
+    }
+
+    /** Receives the buffers of a network channel from another worker, as rows in the native format; see Placement. */
+    public static final class NetworkSource extends ChannelSource {
+        public final String upstreamHost;
+
+        public NetworkSource(RelOptCluster cluster, RelTraitSet traits, RelDataType rowType, String channel, String upstreamHost) {
+            super(cluster, traits, rowType, channel);
+            this.upstreamHost = upstreamHost;
+        }
+
         /** The rows keep the origins (and sequence numbers and watermarks) they had on the sending worker. */
         @Override
         public void describe(PhysicalOperator.Builder operator, Serialization serialization) {
@@ -731,8 +771,8 @@ public final class NesPhysical {
         }
 
         @Override
-        public RelWriter explainTerms(RelWriter pw) {
-            return super.explainTerms(pw).item("from", upstreamHost).item("channel", channel);
+        RelWriter explainOtherEnd(RelWriter pw) {
+            return pw.item("from", upstreamHost);
         }
     }
 
@@ -911,6 +951,75 @@ public final class NesPhysical {
             WindowAggregate spec = window.spec;
             return pw.item("window", System.identityHashCode(window) % 1000).item("kind", spec.getKind())
                 .item("size", spec.getSizeMs()).item("slide", spec.getSlideMs()).item("fields", rowType.getFieldNames());
+        }
+    }
+
+    /** The sink of an async stage's producer part (AsyncStages): its channel ends at the AsyncSource on the same worker. */
+    public static final class AsyncHandoff extends ChannelSink {
+        public AsyncHandoff(RelOptCluster cluster, RelTraitSet traits, List<RelNode> inputs, String channel) {
+            super(cluster, traits, inputs, channel);
+        }
+
+        @Override
+        public void describe(PhysicalOperator.Builder operator, Serialization serialization) {
+            serialization.sends(channel);
+            operator.getAsyncHandoffBuilder().setChannel(channel);
+        }
+
+        @Override
+        public RelNode copy(RelTraitSet traitSet, List<RelNode> inputs) {
+            return new AsyncHandoff(getCluster(), traitSet, inputs, channel);
+        }
+    }
+
+    /**
+     * The source of an async stage's consumer part (NesLogical.AsyncSource): receives the handed-off buffers on its own
+     * worker, evaluates the calls of each row outside the pipeline, writes their values into the
+     * reserved fields and emits the buffer in the channel's layout. A Scan reads its buffers.
+     */
+    public static final class AsyncSource extends ChannelSource implements LaidOut {
+        final List<RexNode> calls;
+        /// Set by the memory layout phase (Layouts), after pipelining: the layout of the channel.
+        nes.calcite.proto.Layout layout;
+
+        AsyncSource(RelOptCluster cluster, RelTraitSet traits, RelDataType rowType, String channel, List<RexNode> calls) {
+            super(cluster, traits, rowType, channel);
+            this.calls = List.copyOf(calls);
+        }
+
+        @Override
+        public nes.calcite.proto.Layout layout() {
+            return layout;
+        }
+
+        @Override
+        public void layOut(nes.calcite.proto.Layout layout) {
+            this.layout = layout;
+        }
+
+        @Override
+        public void describe(PhysicalOperator.Builder operator, Serialization serialization) {
+            serialization.receives(channel);
+            PhysicalOperator.AsyncSource.Builder source = operator.getAsyncSourceBuilder().setChannel(channel).setLayout(requireLayout());
+            int field = rowType.getFieldCount() - calls.stream().mapToInt(nes.calcite.logical.NesAsyncStage::outputs).sum();
+            for (RexNode call : calls) {
+                PhysicalOperator.AsyncCall.Builder asyncCall = source.addCallsBuilder();
+                for (int value = 0; value < nes.calcite.logical.NesAsyncStage.outputs(call); value++) {
+                    asyncCall.addFields(rowType.getFieldNames().get(field++));
+                }
+                serialization.expression(call, asyncCall::setCall);
+            }
+        }
+
+        @Override
+        public RelNode copy(RelTraitSet traitSet, List<RelNode> inputs) {
+            return new AsyncSource(getCluster(), traitSet, rowType, channel, calls);
+        }
+
+        @Override
+        public RelWriter explainTerms(RelWriter pw) {
+            return super.explainTerms(pw).item("calls", calls)
+                .itemIf("layout", layout == null ? "" : Layouts.describe(layout, rowType), layout != null);
         }
     }
 

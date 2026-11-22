@@ -29,6 +29,10 @@ public final class NativePlanner {
             /// would otherwise only surface as "the native Calcite planner failed".
             response.setError(describe(e)).setUnsupported(!isInvalidQuery(e))
                 .setPlacementFailure(PlacementFailure.in(e));
+            /// The steps until the error, e.g. for a plan that the physical operators cannot run yet.
+            if (e instanceof Planner.Failed failed) {
+                response.addAllSteps(failed.steps);
+            }
         }
         return response.build().toByteArray();
     }
