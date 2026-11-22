@@ -27,6 +27,8 @@ import org.ojalgo.optimisation.Variable;
  *   <li>x[o][w] = 1 if operator o runs on worker w; each operator runs on exactly one worker;</li>
  *   <li>a physical source runs on its worker, the sink on the sink's worker;</li>
  *   <li>a worker runs at most max_operators operators; sources and the sink do not count, as in our own placement;</li>
+ *   <li>TUMBLE/HOP (and column projections above it) runs on its consumer's worker and does not count: the join above
+ *   it assigns the windows;</li>
  *   <li>an operator sends its rows only to its own worker or to a worker downstream of it;</li>
  *   <li>objective: each cut, i.e. an operator whose consumer runs on another worker, costs a fixed amount plus the bytes
  *   it sends (Calcite's estimate), times the hops between the two workers.</li>
@@ -77,14 +79,24 @@ public final class Placement {
         Variable[] sink = onOneWorker(model, hosts.size());
         sink[index(hosts, sinkHost)].level(1);
 
+        /// TUMBLE/HOP (and column projections above it) runs where its consumer runs: the join's builds assign the windows.
+        for (RelNode operator : operators) {
+            if (foldsIntoConsumer(operator)) {
+                Variable[] to = consumer.get(operator) == null ? sink : x.get(consumer.get(operator));
+                for (int w = 0; w < hosts.size(); w++) {
+                    model.addExpression().set(x.get(operator)[w], 1).set(to[w], -1).level(0);
+                }
+            }
+        }
+
         for (int w = 0; w < hosts.size(); w++) {
             long capacity = topology.get(w).getMaxOperators();
             if (capacity > 0) {
                 /// As our own placement counts (operatorCapacityDemand): pinned operators (sources and the assigners after
-                /// them) and the sink stay where they are and cost nothing.
+                /// them) and the sink stay where they are and cost nothing; nor does TUMBLE/HOP, part of its consumer.
                 Expression load = model.addExpression().upper(capacity);
                 for (RelNode operator : operators) {
-                    if (!(operator instanceof Pinned)) {
+                    if (!(operator instanceof Pinned) && !foldsIntoConsumer(operator)) {
                         load.set(x.get(operator)[w], 1);
                     }
                 }
@@ -156,6 +168,14 @@ public final class Placement {
                 plan.getCluster(), plan.getTraitSet(), plan.getRowType(), channel, path.get(hop - 1), watermarked);
         }
         return current;
+    }
+
+    /**
+     * TUMBLE/HOP, and projections of plain columns above it: no operators of their own, the join above them assigns the
+     * windows in its builds (JoinRules.windowFunction).
+     */
+    private static boolean foldsIntoConsumer(RelNode operator) {
+        return JoinRules.windowFunction(operator) != null;
     }
 
     private static void collect(RelNode node, RelNode parent, List<RelNode> operators, Map<RelNode, RelNode> consumer) {

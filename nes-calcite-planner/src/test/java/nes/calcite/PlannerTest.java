@@ -361,13 +361,15 @@ class PlannerTest {
 
     @Test
     void joinOnKeysOfDifferentTypes() throws Exception {
-        /// Calcite casts one join key in a projection above the window function; ProjectWindowTransposeRule moves it below.
+        /// Calcite casts one join key in a projection above the window function; ProjectWindowTransposeRule moves it below,
+        /// so that the join rules find the window function below the join (with a projection of plain columns between).
         Source left = Source.newBuilder().setName("l").addFields(field("f", FieldType.FLOAT32)).addFields(field("ts", FieldType.UINT64)).build();
         Source right = Source.newBuilder().setName("r").addFields(field("k", FieldType.INT8)).addFields(field("ts", FieldType.UINT64)).build();
         Planned response = planned(request("SELECT a.window_start, a.f, b.k FROM TABLE(TUMBLE(TABLE l, DESCRIPTOR(ts), INTERVAL '1' SECOND)) AS a"
             + " JOIN TABLE(TUMBLE(TABLE r, DESCRIPTOR(ts), INTERVAL '1' SECOND)) AS b ON a.window_start = b.window_start AND a.f = b.k",
             List.of(left, right)));
-        assertTrue(response.optimized().contains("NesWindowJoin") && !response.optimized().contains("TableFunctionScan"), response.optimized());
+        /// A hash join: the cast key (REAL) is a column of the right side's stored row.
+        assertEquals(WindowJoin.Implementation.HASH_JOIN, join(response).getImplementation(), response.explain());
     }
 
     @Test
@@ -546,8 +548,8 @@ class PlannerTest {
 
     @Test
     void windowRowsFromAnotherWorkerKeepTheirWatermarks() throws Exception {
-        /// The join of s1 and s2 runs on edge, the join of its result with s3 on cloud. The joined rows reach cloud with the
-        /// watermarks of the first join; an assigner on their event times there would raise the watermark too early.
+        /// The join of s1 and s2 runs on edge, the join of its result with s3 on cloud (room for it and the projection above it only). The
+        /// joined rows reach cloud with the watermarks of the first join; an assigner on their event times there would raise the watermark too early.
         List<Source> sources = List.of(onHosts(withPhysicalSources(stream("s1"), 11), "edge"),
             onHosts(withPhysicalSources(stream("s2"), 12), "edge"), onHosts(withPhysicalSources(stream("s3"), 13), "edge"));
         String sql = "SELECT c.id, c.ts, d.val FROM TABLE(HOP((SELECT a.id, a.ts FROM"
@@ -557,7 +559,7 @@ class PlannerTest {
             + " JOIN TABLE(HOP(TABLE s3, DESCRIPTOR(ts), INTERVAL '0.5' SECOND, INTERVAL '1' SECOND)) AS d"
             + " ON c.window_start = d.window_start AND c.id = d.id";
         PlanResponse response = respond(PlanRequest.newBuilder().addAllFunctions(Planner.TEST_FUNCTIONS).setSql(sql).addAllSources(sources)
-            .addAllTopology(List.of(worker("edge", 1, "cloud"), worker("cloud", 10))).setSinkHost("cloud").build());
+            .addAllTopology(List.of(worker("edge", 2, "cloud"), worker("cloud", 2))).setSinkHost("cloud").build());
         List<PhysicalOperator> operators = new java.util.ArrayList<>();
         for (var relation : Plan.parseFrom(response.getSubstraitPlan()).getRelationsList()) {
             collectPhysical(relation.getRoot().getInput(), operators);
@@ -882,6 +884,17 @@ class PlannerTest {
             "SELECT l.id FROM " + T1 + " l WHERE NOT EXISTS (SELECT 1 FROM " + T2 + " r WHERE r.window_start = l.window_start AND r.id = l.id)")) {
             assertEquals(WindowJoin.Type.LEFT, join(plan(sql)).getType());
         }
+    }
+
+    @Test
+    void outerWindowJoinsHaveNonNullWindowColumns() throws Exception {
+        /// Every row of a window join has its window, also one that a FULL join pads: COALESCE of the window starts is
+        /// never null (the sink's START), and no Map casts it.
+        Planned planned = plan("SELECT COALESCE(l.window_start, r.window_start) AS ws, l.id, r.id AS rid FROM " + T1 + " l FULL JOIN " + T2
+            + " r ON l.window_start = r.window_start AND l.id = r.id");
+        assertEquals(WindowJoin.Type.FULL, join(planned).getType());
+        assertFalse(planned.one(PhysicalOperator::hasSink).getOutputSchema(0).getNullable(), planned.explain());
+        assertTrue(planned.all(PhysicalOperator::hasMap).isEmpty(), planned.explain());
     }
 
     @Test

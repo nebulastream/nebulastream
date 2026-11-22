@@ -20,8 +20,8 @@ import org.apache.calcite.tools.RelBuilder;
 
 /**
  * Moves the computed expressions of a Project above TUMBLE/HOP below it, when they do not use the window columns: e.g.
- * the CAST(i8 AS REAL) that Calcite computes for a join key of another type. The window rules (WindowAggregateRule,
- * WindowJoinRule) expect the window function directly below the join or aggregation, or below plain field references.
+ * the CAST(i8 AS REAL) that Calcite computes for a join key of another type. WindowAggregateRule and the join rules
+ * (JoinRules) expect the window function directly below the aggregation or join, or below plain field references.
  */
 public final class ProjectWindowTransposeRule extends RelRule<RuleConfig> {
     public static final RelOptRule INSTANCE = RuleConfig.of("NesProjectWindowTransposeRule",

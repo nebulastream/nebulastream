@@ -255,8 +255,8 @@ message WindowAggregate {
   bool emit_on_empty_input = 7;
 }
 
-// The planner's description of a windowed join of two streams (NesWindowJoin), i.e. Join(TUMBLE|HOP(left),
-// TUMBLE|HOP(right)) ON left.window_start = right.window_start AND ... . The physical Join operator takes its parts.
+// The planner's description of a windowed join of two streams, i.e. Join(TUMBLE|HOP(left), TUMBLE|HOP(right)) ON
+// left.window_start = right.window_start AND ... (the join rules, JoinRules). The physical Join operators take its parts.
 //
 // Inputs: [left, right]. Output columns are, in order: window_start, window_end, left columns..., right columns...
 message WindowJoin {

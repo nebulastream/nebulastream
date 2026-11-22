@@ -25,7 +25,7 @@ import org.apache.calcite.rel.type.RelDataTypeField;
 import org.apache.calcite.rex.RexInputRef;
 import org.apache.calcite.rex.RexNode;
 
-/** Isthmus converter that additionally emits {@link NesWindowAggregate} and {@link NesWindowJoin} as Substrait extension relations. */
+/** Isthmus converter that additionally emits our operators as Substrait extension relations. */
 public final class NesConverterProvider extends ConverterProvider {
     private final List<nes.calcite.proto.Function> functions;
 

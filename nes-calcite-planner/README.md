@@ -18,9 +18,10 @@ java -jar target/nes-calcite-planner.jar <request.pb>...   # plans saved request
 |---|---|
 | `nes.calcite` | `NativeEntryPoints` and `NativePlanner` (the entry points), `Planner` (the steps of planning a query) |
 | `nes.calcite.sql` | parsing and validation: our functions and types (`NesFunctions`, `Unsigned`), checks of the SQL text |
-| `nes.calcite.logical` | our logical operators: sources, window aggregation and join, model inference |
-| `nes.calcite.rules` | our rules, e.g. the window rewrites (`WindowAggregateRule`, `WindowJoinRule`) and `OrFactors` |
-| `nes.calcite.physical` | placement, physical operators, pipelines, memory layouts and the Substrait output |
+| `nes.calcite.logical` | our logical operators: sources, window aggregation, model inference |
+| `nes.calcite.rules` | our rules, e.g. the window rewrites (`WindowAggregateRule`, `FilterWindowFunctionTransposeRule`) and `OrFactors` |
+| `nes.calcite.metadata` | our metadata (`WindowColumns`: the window columns of each operator's output, as Flink's window properties) |
+| `nes.calcite.physical` | placement, physical operators and their rules (e.g. the joins, `JoinRules`), pipelines, memory layouts and the Substrait output |
 | `nes.calcite.steps` | the record of each planning step and its graph (`Steps`, `PlanGraph`), for EXPLAIN and the step reports |
 
 ### Adding an operator

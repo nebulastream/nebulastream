@@ -3,7 +3,6 @@ package nes.calcite.metadata;
 import java.util.ArrayList;
 import java.util.List;
 import nes.calcite.logical.NesLogical;
-import nes.calcite.logical.NesWindowJoin;
 import nes.calcite.logical.PassesRows;
 import nes.calcite.proto.WindowAggregate;
 import nes.calcite.rules.WindowAggregateRule;
@@ -56,9 +55,15 @@ public final class RelMdWindowColumns implements WindowColumns.Handler {
         return rel instanceof PassesRows || rel instanceof NesLogical.WatermarkAssigner ? of(rel.getInput(0), mq) : null;
     }
 
+    /** The logical operator of the subset's set: our physical operators have no window metadata. */
     public WindowColumns.@Nullable Window getWindowColumns(RelSubset subset, RelMetadataQuery mq) {
-        RelNode best = subset.getBest();
-        return of(best != null ? best : subset.getOriginal(), mq);
+        for (RelNode rel : subset.getRelList()) {
+            if (!(rel instanceof nes.calcite.physical.NesPhysical.NesRel) && !(rel instanceof RelSubset)) {
+                return of(rel, mq);
+            }
+        }
+        RelNode original = subset.getOriginal();
+        return original == null ? null : of(original, mq);
     }
 
     /** TUMBLE/HOP: the last two columns, window_start and window_end. */
@@ -78,11 +83,6 @@ public final class RelMdWindowColumns implements WindowColumns.Handler {
         WindowAggregate spec = aggregation.spec;
         return spec.getKind() == WindowAggregate.Kind.GLOBAL ? null : new WindowColumns.Window(spec.getKind(), spec.getSizeMs(),
             spec.getSlideMs(), List.of(aggregation.probeColumns.indexOf(0)), List.of(aggregation.probeColumns.indexOf(1)));
-    }
-
-    public WindowColumns.@Nullable Window getWindowColumns(NesWindowJoin join, RelMetadataQuery mq) {
-        return join.spec.getKind() == WindowAggregate.Kind.GLOBAL ? null
-            : new WindowColumns.Window(join.spec.getKind(), join.spec.getSizeMs(), join.spec.getSlideMs(), List.of(0), List.of(1));
     }
 
     /** A column that only references a window column stays one. */

@@ -5,7 +5,6 @@ import nes.calcite.logical.WindowOperator;
 import nes.calcite.logical.NesSource;
 import nes.calcite.logical.AnonymousSources;
 import nes.calcite.logical.NesLogical;
-import nes.calcite.logical.NesWindowJoin;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,11 +12,13 @@ import org.apache.calcite.rel.RelHomogeneousShuttle;
 import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rel.core.Filter;
 import org.apache.calcite.rel.core.Project;
+import org.apache.calcite.rel.core.TableFunctionScan;
+import org.apache.calcite.rex.RexCall;
 import org.apache.calcite.rel.core.Union;
 import org.apache.calcite.rex.RexInputRef;
 
 /**
- * Puts the watermark assigner of each window input directly after its sources, before placement. So the assigner is the
+ * Puts the watermark assigner of each window input (of our window operators, and of TUMBLE/HOP: by its descriptor) directly after its sources, before placement. So the assigner is the
  * first operator after the source (on the source's worker), and every row of the source, also one that a later filter
  * drops, advances the watermark. As our own optimizer places it.
  */
@@ -48,11 +49,24 @@ public final class Watermarks {
                 sources(window.getInput(i), window.timeField(i), timeFields);
             }
         }
+        Integer timeField = windowTimeField(node);
+        if (timeField != null) {
+            sources(node.getInput(0), timeField, timeFields);
+        }
+    }
+
+    /** The time column of TUMBLE/HOP (its DESCRIPTOR) in its input, or null for any other operator. */
+    private static Integer windowTimeField(RelNode node) {
+        if (node instanceof TableFunctionScan scan && scan.getInputs().size() == 1 && scan.getCall() instanceof RexCall call) {
+            nes.calcite.proto.WindowAggregate.Builder spec = nes.calcite.proto.WindowAggregate.newBuilder();
+            return WindowAggregateRule.parseWindow(call, spec) ? spec.getTimeField() : null;
+        }
+        return null;
     }
 
     /**
      * Adds the sources whose column the field passes on, unchanged, through filters, projections and unions. Rows from another
-     * window operator have its watermarks. If the field is computed (e.g. the constant time of a GLOBAL window), or a source
+     * window operator or a join have its watermarks. If the field is computed (e.g. the constant time of a GLOBAL window), or a source
      * is assigned another time field already, nothing is added: the window gets its assigner directly before it
      * (NesPhysical.watermarked).
      */
@@ -69,11 +83,13 @@ public final class Watermarks {
             found.put(rel, field);
             return true;
         }
-        if (rel instanceof WindowOperator) {
+        /// Rows of a window operator or a join (JoinRules) have its watermarks.
+        if (rel instanceof WindowOperator || rel instanceof org.apache.calcite.rel.core.Join) {
             return true;
         }
-        /// Passes its input's fields on at their positions (and maybe appends others, which are computed).
-        if (rel instanceof Filter || rel instanceof PassesRows) {
+        /// Passes its input's fields on at their positions (and maybe appends others, which are computed, as TUMBLE/HOP
+        /// its window columns).
+        if (rel instanceof Filter || rel instanceof PassesRows || windowTimeField(rel) != null) {
             return field < rel.getInput(0).getRowType().getFieldCount() && trace(rel.getInput(0), field, found);
         }
         if (rel instanceof Project project) {

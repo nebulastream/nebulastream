@@ -9,7 +9,6 @@ import java.util.Set;
 import nes.calcite.logical.AnonymousSources;
 import nes.calcite.logical.NesLogical;
 import nes.calcite.logical.NesModelInference;
-import nes.calcite.logical.NesWindowJoin;
 import nes.calcite.proto.PhysicalOperator;
 import nes.calcite.proto.PhysicalSource;
 import nes.calcite.proto.WindowAggregate;
@@ -73,7 +72,6 @@ public final class PhysicalRules {
         SourceScanRule.CONFIG.toRule(),
         AnonymousSourceRule.CONFIG.toRule(),
         InferModelRule.CONFIG.toRule(),
-        JoinRule.CONFIG.toRule(),
         SelectionRule.CONFIG.toRule(),
         ProjectionRule.CONFIG.toRule(),
         UnionRule.CONFIG.toRule(),
@@ -95,7 +93,7 @@ public final class PhysicalRules {
     }
 
     /**
-     * Whether the rows carry watermarks: from an assigner, a window operator, or (on another worker) over a network channel,
+     * Whether the rows carry watermarks: from an assigner, a window operator or join, or (on another worker) over a network channel,
      * through filters, projections and unions whose inputs all carry them.
      */
     public static boolean watermarked(RelNode node) {
@@ -107,6 +105,10 @@ public final class PhysicalRules {
         RelNode rel = node instanceof org.apache.calcite.plan.hep.HepRelVertex vertex ? vertex.getCurrentRel() : node;
         if (rel instanceof CarriesWatermarks carrier) {
             return carrier.watermarked();
+        }
+        /// A join (JoinRules: over windows, or one GLOBAL window): its rows carry the ends of its windows.
+        if (rel instanceof org.apache.calcite.rel.core.Join) {
+            return true;
         }
         boolean passesRows = rel instanceof org.apache.calcite.rel.core.Filter || rel instanceof org.apache.calcite.rel.core.Project
             || rel instanceof org.apache.calcite.rel.core.Union || rel instanceof PassesRows;
@@ -121,8 +123,10 @@ public final class PhysicalRules {
                 return found;
             }
         }
-        /// Converted: a rule of RULES takes its class (UnionRule only UNION ALL).
-        boolean converted = RULES.stream().anyMatch(rule -> rule.getOperand().getMatchedClass().isInstance(plan))
+        /// Converted: a rule of RULES takes its class (UnionRule only UNION ALL); joins and the window functions below them
+        /// JoinRules (the planner rejects the others before).
+        boolean converted = (RULES.stream().anyMatch(rule -> rule.getOperand().getMatchedClass().isInstance(plan))
+            || plan instanceof org.apache.calcite.rel.core.Join || plan instanceof org.apache.calcite.rel.core.TableFunctionScan)
             && !(plan instanceof LogicalUnion union && !union.all);
         return converted ? null : plan;
     }
@@ -200,132 +204,8 @@ public final class PhysicalRules {
         }
     }
 
-    /**
-     * A window join (NesWindowJoin): per side a watermark assigner and a JoinBuild, and a JoinProbe over both. A hash join
-     * compares its keys in one type: a key whose side has another type gets a column cast to it (a Map before the build).
-     */
-    public static final class JoinRule extends ConverterRule implements ExplainedRule {
-        static final Config CONFIG = Config.INSTANCE
-            .withConversion(NesWindowJoin.class, Convention.NONE, NES, "NesJoinRule")
-            .withRuleFactory(JoinRule::new);
-
-        JoinRule(Config config) {
-            super(config);
-        }
-
-        @Override
-        public String reason(RelNode logical, List<RelNode> produced) {
-            NesWindowJoin join = (NesWindowJoin) logical;
-            String implementation = join.spec.getImplementation() == WindowJoin.Implementation.HASH_JOIN
-                ? "HASH_JOIN, as the condition has keys: " + keys(join)
-                : keys(join).isEmpty() ? "NESTED_LOOP_JOIN, as the condition has no key (no left field = right field)"
-                : "NESTED_LOOP_JOIN, as requested (join_strategy NESTED_LOOP_JOIN), although the condition has keys: " + keys(join);
-            boolean casts = join.spec.getImplementation() == WindowJoin.Implementation.HASH_JOIN
-                && produced.stream().anyMatch(n -> n instanceof NesPhysical.Map);
-            return "a window join of type " + join.spec.getType() + " as " + implementation + ". A JoinBuild per side ends its"
-                + " pipeline and stores the rows, a JoinProbe starts a pipeline and joins the closed windows."
-                + (casts ? " A Map casts keys of different types to one type, as the hash table needs equal keys." : "")
-                + watermarks(produced);
-        }
-
-        @Override
-        public RelNode convert(RelNode rel) {
-            NesWindowJoin join = (NesWindowJoin) rel;
-            RelOptCluster cluster = join.getCluster();
-            RelTraitSet traits = join.getTraitSet().replace(NES);
-            RexBuilder rexBuilder = cluster.getRexBuilder();
-            RelDataTypeFactory types = cluster.getTypeFactory();
-            WindowJoin spec = join.spec;
-            int leftWidth = join.getLeft().getRowType().getFieldCount();
-            boolean hash = spec.getImplementation() == WindowJoin.Implementation.HASH_JOIN;
-
-            RelNode left = watermarked(cluster, traits, join.getLeft(), spec.getLeftTimeField());
-            RelNode right = watermarked(cluster, traits, join.getRight(), spec.getRightTimeField());
-            Assignments leftCasts = new Assignments(left);
-            Assignments rightCasts = new Assignments(right);
-            List<Integer> leftKeys = new ArrayList<>();
-            List<Integer> rightKeys = new ArrayList<>();
-            if (hash) {
-                /// The condition is leftField = rightField keys (see WindowJoinRule.split).
-                for (RexNode conjunct : RelOptUtil.conjunctions(join.condition)) {
-                    List<RexNode> operands = ((RexCall) conjunct).getOperands();
-                    RexInputRef a = (RexInputRef) operands.get(0);
-                    RexInputRef b = (RexInputRef) operands.get(1);
-                    RexInputRef l = a.getIndex() < leftWidth ? a : b;
-                    RexInputRef r = a.getIndex() < leftWidth ? b : a;
-                    RelDataType common = l.getType().equals(r.getType()) ? l.getType() : types.leastRestrictive(List.of(l.getType(), r.getType()));
-                    if (common == null) {
-                        throw new UnsupportedOperationException("cannot join keys of types " + l.getType() + " and " + r.getType());
-                    }
-                    leftKeys.add(l.getType().equals(common) ? l.getIndex()
-                        : leftCasts.add(rexBuilder.makeAbstractCast(common, new RexInputRef(l.getIndex(), l.getType()), false),
-                            left.getRowType().getFieldNames().get(l.getIndex()) + "_KEY"));
-                    RexInputRef rightRef = new RexInputRef(r.getIndex() - leftWidth, r.getType());
-                    rightKeys.add(r.getType().equals(common) ? rightRef.getIndex()
-                        : rightCasts.add(rexBuilder.makeAbstractCast(common, rightRef, false),
-                            right.getRowType().getFieldNames().get(rightRef.getIndex()) + "_KEY"));
-                }
-            }
-            left = leftCasts.map(cluster, traits);
-            right = rightCasts.map(cluster, traits);
-
-            /// The stored rows: the join's names for its input columns, then the cast keys.
-            List<String> names = join.getRowType().getFieldNames();
-            RelDataType leftStored = stored(types, left, names.subList(2, 2 + leftWidth));
-            RelDataType rightStored = stored(types, right, names.subList(2 + leftWidth, names.size()));
-            int leftStoredWidth = leftStored.getFieldCount();
-            /// The probe's condition and residual read [left stored row..., right stored row...].
-            RexShuttle toStored = new RexShuttle() {
-                @Override
-                public RexNode visitInputRef(RexInputRef ref) {
-                    return ref.getIndex() < leftWidth ? ref : new RexInputRef(ref.getIndex() - leftWidth + leftStoredWidth, ref.getType());
-                }
-            };
-            RexNode condition;
-            List<RexNode> residual = join.residual.stream().map(r -> r.accept(toStored)).toList();
-            if (hash) {
-                List<RexNode> equalities = new ArrayList<>();
-                for (int i = 0; i < leftKeys.size(); i++) {
-                    RelDataType type = leftStored.getFieldList().get(leftKeys.get(i)).getType();
-                    equalities.add(rexBuilder.makeCall(SqlStdOperatorTable.EQUALS, new RexInputRef(leftKeys.get(i), type),
-                        new RexInputRef(leftStoredWidth + rightKeys.get(i), rightStored.getFieldList().get(rightKeys.get(i)).getType())));
-                }
-                condition = RexUtil.composeConjunction(rexBuilder, equalities);
-            } else {
-                condition = join.condition == null ? null : join.condition.accept(toStored);
-                /// The columns the condition reads, per side (our nested-loop join takes them as its keys).
-                java.util.BitSet read = new java.util.BitSet();
-                if (condition != null) {
-                    read.or(RelOptUtil.InputFinder.bits(condition).toBitSet());
-                }
-                residual.forEach(r -> read.or(RelOptUtil.InputFinder.bits(r).toBitSet()));
-                read.stream().forEach(i -> (i < leftStoredWidth ? leftKeys : rightKeys).add(i < leftStoredWidth ? i : i - leftStoredWidth));
-            }
-
-            /// GLOBAL: one window that holds every row (as for window aggregations).
-            WindowJoin sized = spec.getKind() == WindowAggregate.Kind.GLOBAL
-                ? spec.toBuilder().setSizeMs(GLOBAL_WINDOW_SIZE_MS).setSlideMs(GLOBAL_WINDOW_SIZE_MS).build()
-                : spec;
-            JoinState state = new JoinState(sized, leftStored, rightStored, leftKeys, rightKeys);
-            RelNode leftBuild = new JoinBuild(cluster, traits, left, state, false, spec.getLeftTimeField(), all(left));
-            RelNode rightBuild = new JoinBuild(cluster, traits, right, state, true, spec.getRightTimeField(), all(right));
-            return new JoinProbe(cluster, traits, List.of(leftBuild, rightBuild), state, condition, residual, join.getRowType());
-        }
-
-        /// The row type of the input with the given names for its first columns, and for the rest (cast keys) their names
-        /// in the input, unless another stored column has that name.
-        private static RelDataType stored(RelDataTypeFactory types, RelNode input, List<String> names) {
-            List<String> all = new ArrayList<>(names);
-            while (all.size() < input.getRowType().getFieldCount()) {
-                String name = input.getRowType().getFieldNames().get(all.size());
-                all.add(all.stream().anyMatch(name::equalsIgnoreCase) ? freshName(name, all) : name);
-            }
-            return types.createStructType(input.getRowType().getFieldList().stream().map(RelDataTypeField::getType).toList(), all);
-        }
-    }
-
     /** The assignments of one Map: each computed value gets a fresh field, appended to the input row. */
-    private static final class Assignments {
+    static final class Assignments {
         private final RelNode input;
         private final List<String> fields = new ArrayList<>();
         private final List<RexNode> expressions = new ArrayList<>();
@@ -734,20 +614,5 @@ public final class PhysicalRules {
         return produced.stream().anyMatch(n -> n instanceof NesPhysical.WatermarkAssigner)
             ? " An assigner before it sets the watermarks: the time field is computed, not a source column."
             : " Its rows have watermarks already: from the assigners after the sources, another window, or the network.";
-    }
-
-    /** The leftField = rightField conjuncts of the join's condition. */
-    private static List<String> keys(NesWindowJoin join) {
-        int leftWidth = join.getLeft().getRowType().getFieldCount();
-        List<String> names = join.getRowType().getFieldNames();
-        List<String> keys = new ArrayList<>();
-        for (RexNode conjunct : RelOptUtil.conjunctions(join.condition)) {
-            if (conjunct.getKind() == org.apache.calcite.sql.SqlKind.EQUALS && conjunct instanceof RexCall call
-                && call.getOperands().get(0) instanceof RexInputRef a && call.getOperands().get(1) instanceof RexInputRef b
-                && (a.getIndex() < leftWidth) != (b.getIndex() < leftWidth)) {
-                keys.add(names.get(2 + a.getIndex()) + " = " + names.get(2 + b.getIndex()));
-            }
-        }
-        return keys;
     }
 }

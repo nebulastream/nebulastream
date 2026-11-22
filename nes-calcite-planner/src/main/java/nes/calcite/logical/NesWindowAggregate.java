@@ -155,15 +155,6 @@ public final class NesWindowAggregate extends Aggregate {
         return LogicalTableFunctionScan.create(template.getCluster(), List.of(rows), call.clone(type, operands), null, type, mappings);
     }
 
-    /** Our names of the window columns of a NesWindowJoin. */
-    static final List<String> WINDOW_COLUMNS = List.of("START", "END");
-
-    /** The row type with these names, made unique (a later duplicate gets a suffix). */
-    static RelDataType withNames(RelDataTypeFactory types, RelDataType rowType, List<String> names) {
-        return types.createStructType(rowType.getFieldList().stream().map(RelDataTypeField::getType).toList(),
-            SqlValidatorUtil.uniquify(names, true));
-    }
-
     private static RelNode strip(RelNode node) {
         return node instanceof HepRelVertex vertex ? vertex.getCurrentRel() : node;
     }

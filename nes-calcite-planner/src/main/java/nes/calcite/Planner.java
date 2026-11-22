@@ -14,7 +14,6 @@ import nes.calcite.sql.NesFunctions;
 import nes.calcite.logical.NesLogical;
 import nes.calcite.physical.NesPhysical;
 import nes.calcite.physical.PhysicalRules;
-import nes.calcite.logical.NesWindowJoin;
 import nes.calcite.sql.NumericLiterals;
 import nes.calcite.rules.OrFactors;
 import nes.calcite.physical.Pipelines;
@@ -27,7 +26,7 @@ import nes.calcite.rules.ValuesFromGenerator;
 import nes.calcite.rules.Watermarks;
 import nes.calcite.rules.WindowAggregateRule;
 import nes.calcite.sql.WindowInputs;
-import nes.calcite.rules.WindowJoinRule;
+import nes.calcite.physical.JoinRules;
 import io.substrait.isthmus.SubstraitRelVisitor;
 import io.substrait.plan.Plan;
 import java.util.HashSet;
@@ -64,6 +63,7 @@ import java.util.ArrayList;
 import org.apache.calcite.rel.RelRoot;
 import org.apache.calcite.rel.core.Aggregate;
 import org.apache.calcite.rel.core.Join;
+import org.apache.calcite.plan.RelOptRule;
 import org.apache.calcite.rel.core.Sort;
 import org.apache.calcite.rel.core.RelFactories;
 import org.apache.calcite.rel.rules.CoreRules;
@@ -153,18 +153,6 @@ public final class Planner {
     private static final HepProgram GLOBAL_WINDOWS = HepProgram.builder()
         .addRuleInstance(GlobalWindowRules.SINGLE_ROW_OUTER_JOIN)
         .addRuleInstance(GlobalWindowRules.AGGREGATE)
-        .build();
-
-    /// After all other rules (as Flink converts a window join only to its physical operator), each Join of two windowed
-    /// inputs becomes a NesWindowJoin, which also picks the join implementation (WindowJoinRule). Until then it is a Join,
-    /// which Calcite's rules and metadata know.
-    private static final HepProgram WINDOW_JOINS = HepProgram.builder()
-        .addRuleInstance(WindowJoinRule.INSTANCE)
-        .build();
-
-    /// For finite inputs, the remaining joins (without a window) get a GLOBAL window.
-    private static final HepProgram GLOBAL_JOINS = HepProgram.builder()
-        .addRuleInstance(GlobalWindowRules.JOIN)
         .build();
 
     private static final HepProgram PUSHDOWN = HepProgram.builder()
@@ -285,7 +273,7 @@ public final class Planner {
 
     /**
      * The source column that column i of the relation passes on unchanged, or null: through projections, filters, unions
-     * (if every input passes on the same source column) and window joins. Calcite's column origins do not know our window joins.
+     * (if every input passes on the same source column), joins and window functions.
      */
     private static Field sourceColumn(RelNode node, int i) {
         RelNode rel = node instanceof org.apache.calcite.plan.hep.HepRelVertex vertex ? vertex.getCurrentRel() : node;
@@ -310,10 +298,13 @@ public final class Planner {
             }
             return first;
         }
-        if (rel instanceof NesWindowJoin join) {
-            /// START, END, the left input's columns, the right input's columns.
+        if (rel instanceof Join join) {
             int left = join.getLeft().getRowType().getFieldCount();
-            return i < 2 ? null : i - 2 < left ? sourceColumn(join.getLeft(), i - 2) : sourceColumn(join.getRight(), i - 2 - left);
+            return i < left ? sourceColumn(join.getLeft(), i) : sourceColumn(join.getRight(), i - left);
+        }
+        /// TUMBLE/HOP: its input's columns, then the window columns (computed).
+        if (rel instanceof org.apache.calcite.rel.core.TableFunctionScan scan && scan.getInputs().size() == 1) {
+            return i < scan.getInput(0).getRowType().getFieldCount() ? sourceColumn(scan.getInput(0), i) : null;
         }
         return null;
     }
@@ -451,15 +442,13 @@ public final class Planner {
         if (generated != optimized) {
             optimized = steps.add("constant rows from a generator", "ours: ValuesFromGenerator", generated);
         }
-        optimized = steps.rules("window joins", "rules: ours (WindowJoinRule)", WINDOW_JOINS, optimized);
-        WindowJoinRule.rejectUnjoinedWindows(optimized);
-        if (finiteInputs) {
-            optimized = steps.rules("global windows for the other joins (finite inputs)", "rules: ours (GlobalWindowRules)",
-                GLOBAL_JOINS, optimized);
+        /// Joins stay Calcite's Join (over the window functions) until the physical operators (JoinRules), as in Flink.
+        /// An outer window join's window columns are never null (its rows have the probe's START and END).
+        RelNode retyped = nes.calcite.logical.NesOuterWindowJoin.retype(optimized, JoinRules::isWindowJoin);
+        if (retyped != optimized) {
+            optimized = steps.add("window columns of outer window joins never null", "ours: NesOuterWindowJoin.retype", retyped);
+            optimized = steps.rules("projections merged after the outer window joins", "rules: Calcite's, selected by us", PUSHDOWN, optimized);
         }
-        /// The projections above the new joins merge with those of the query (e.g. COALESCE(l.window_start,
-        /// r.window_start) of a FULL join becomes the join's START, which is never null).
-        optimized = steps.rules("projections merged after the joins", "rules: Calcite's, selected by us", PUSHDOWN, optimized);
         /// After Calcite's rules: they neither know the async stages nor move the async calls before.
         RelNode lifted = AsyncLifting.lift(optimized);
         if (lifted != optimized) {
@@ -468,7 +457,7 @@ public final class Planner {
         AsyncLifting.rejectUnlifted(optimized);
         optimized = steps.add("window aggregations lowered for the placement", "ours: NesLogical.lowerWindows",
             NesLogical.lowerWindows(optimized));
-        rejectUnsupported(optimized);
+        rejectUnsupported(optimized, finiteInputs);
         optimized = typeCaseResults(optimized);
         optimized = typeUntypedNulls(optimized);
         optimized = NesFunctions.normalize(optimized);
@@ -476,11 +465,8 @@ public final class Planner {
         root = root.withRel(optimized);
         root = resultRow(root, steps);
         root = sourceTimeTypes(root, steps);
-        if (nestedLoopJoins) {
-            root = root.withRel(steps.add("window joins as nested-loop joins", "ours: NesWindowJoin.nestedLoop",
-                NesWindowJoin.nestedLoop(root.rel)));
-        }
-        List<Placement.Fragment> fragments = toPhysical(volcano, root, topology, sinkHost, steps, sinkFormat, layoutPolicy);
+        List<Placement.Fragment> fragments = toPhysical(volcano, root, topology, sinkHost, steps, sinkFormat, layoutPolicy,
+            JoinRules.rules(nestedLoopJoins, finiteInputs));
         return new Result(Plan.builder().executionBehavior(provider.getExecutionBehavior())
             .roots(provider.convertPhysical(fragments)).build(), describe(fragments), steps.list());
     }
@@ -579,17 +565,38 @@ public final class Planner {
 
     /// Joins and aggregations need a window over streams; on finite inputs GlobalWindowRules has converted them already.
     /// Fails on what NebulaStream cannot execute, rather than leaving it to a less helpful error in the conversion.
-    private static void rejectUnsupported(RelNode rel) {
+    private static void rejectUnsupported(RelNode rel, boolean finiteInputs) {
         /// We cannot sort, so ORDER BY, LIMIT and OFFSET fail rather than being ignored. (Calcite itself already drops
         /// ORDER BY without LIMIT/OFFSET in subqueries, where it does not change the result.)
         if (rel instanceof Sort) {
             throw new UnsupportedOperationException("ORDER BY, LIMIT and OFFSET are not supported:\n" + RelOptUtil.toString(rel));
         }
-        if (rel instanceof Join || rel instanceof Aggregate) {
+        if (rel instanceof Aggregate) {
             throw new UnsupportedOperationException(rel.getRelTypeName() + " without a window (TUMBLE/HOP) is not supported on streams;"
                 + " if all inputs end (e.g. files), set the optimizer option finite_inputs (optimizer.finite_inputs=true):\n" + RelOptUtil.toString(rel));
         }
-        rel.getInputs().forEach(Planner::rejectUnsupported);
+        if (rel instanceof Join join && JoinRules.analyze(join, finiteInputs) == null) {
+            nes.calcite.metadata.NesMetadataQuery mq = (nes.calcite.metadata.NesMetadataQuery) join.getCluster().getMetadataQuery();
+            if (mq.getWindowColumns(join.getLeft()) == null && mq.getWindowColumns(join.getRight()) == null
+                && join.getJoinType().projectsRight()) {
+                throw new UnsupportedOperationException("Join without a window (TUMBLE/HOP) is not supported on streams; if all"
+                    + " inputs end (e.g. files), set the optimizer option finite_inputs (optimizer.finite_inputs=true):\n"
+                    + RelOptUtil.toString(join));
+            }
+            throw new UnsupportedOperationException("a join of windowed inputs (TUMBLE/HOP) needs the same window on both sides and"
+                + " left.window_start = right.window_start (or window_end) in its condition, with no other condition on the window"
+                + " columns:\n" + RelOptUtil.toString(join));
+        }
+        if (rel instanceof org.apache.calcite.rel.core.TableFunctionScan scan && scan.getCall() instanceof org.apache.calcite.rex.RexCall call
+            && WindowAggregateRule.parseWindow(call, nes.calcite.proto.WindowAggregate.newBuilder())) {
+            throw new UnsupportedOperationException("a window function (TUMBLE/HOP) needs a window aggregation (GROUP BY window_start,"
+                + " window_end) or a window join above it:\n" + RelOptUtil.toString(rel));
+        }
+        for (RelNode input : rel.getInputs()) {
+            /// The window functions of a join fold into its builds (JoinRules).
+            org.apache.calcite.rel.core.TableFunctionScan folded = rel instanceof Join ? JoinRules.windowFunction(input) : null;
+            (folded != null ? folded.getInputs() : List.of(input)).forEach(below -> rejectUnsupported(below, finiteInputs));
+        }
     }
 
     /**
@@ -605,7 +612,7 @@ public final class Planner {
 
     private static List<Placement.Fragment> toPhysical(VolcanoPlanner volcano, RelRoot root, List<nes.calcite.proto.Worker> topology,
                                                        String sinkHost, Steps steps, String sinkFormat,
-                                                       nes.calcite.proto.LayoutPolicy layoutPolicy) {
+                                                       nes.calcite.proto.LayoutPolicy layoutPolicy, List<RelOptRule> joinRules) {
         /// Projections and filters go below the unions of physical sources, so that each source's rows shrink where it runs.
         RelNode logical = steps.rules("filters and projections pushed into each physical source", "rules: Calcite's, selected by us",
             PUSH_INTO_SOURCES, root.project());
@@ -629,6 +636,7 @@ public final class Planner {
         List<Placement.Part> planned = parts.stream().filter(forwards.negate()).toList();
         PhysicalRules.resetFreshNames();
         PhysicalRules.RULES.forEach(volcano::addRule);
+        joinRules.forEach(volcano::addRule);
         Conversions conversions = steps.detailed() ? new Conversions(volcano) : null;
         if (conversions != null) {
             volcano.addListener(conversions);

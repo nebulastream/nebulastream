@@ -166,10 +166,6 @@ RULE_DESCRIPTIONS = {
         " NesWindowAggregate: a projection below computes the keys and arguments as columns, a projection above restores the order of the columns.",
     "NesGlobalAggregateRule": "Ours (GlobalWindowRules, finite inputs). Replaces an aggregation without a window with a NesWindowAggregate with a GLOBAL window:"
         " one window over the whole input, which closes at the end of the input.",
-    "NesWindowJoinRule": "Ours (WindowJoinRule). Replaces a join of two windowed inputs (same TUMBLE/HOP, left.window_start = right.window_start)"
-        " with our NesWindowJoin. It also selects the implementation: a hash join if the condition has a left field = right field, else a nested-loop join.",
-    "NesGlobalJoinRule": "Ours (GlobalWindowRules, finite inputs). Replaces a join without a window with a NesWindowJoin with a GLOBAL window:"
-        " one window over the whole inputs, which closes at the end of the inputs.",
     # Physical operators (VolcanoPlanner): the text after the colon explains each conversion.
     "NesSourceScanRule": "Ours (NesPhysical). Converts a physical source: a SourceScan reads it, a Scan parses its rows.",
     "NesNetworkSourceRule": "Ours (NesPhysical). Converts the receiving end of a network channel: a NetworkSource, and a Scan that reads the native format.",
@@ -178,7 +174,10 @@ RULE_DESCRIPTIONS = {
     "NesProjectionRule": "Ours (NesPhysical). Converts a projection: a Map computes the new fields, a Retain keeps the projected fields.",
     "NesUnionRule": "Ours (NesPhysical). Converts a UNION ALL: the operators above it are copied into the pipeline of each input.",
     "NesWindowRule": "Ours (NesPhysical). Converts a window aggregation: a WindowBuild ends the pipeline of its input, a WindowProbe starts a pipeline and emits the closed windows.",
-    "NesJoinRule": "Ours (NesPhysical). Converts a window join: a JoinBuild per side ends its pipeline, a JoinProbe starts a pipeline and joins the closed windows.",
+    "NesHashJoinRule": "Ours (JoinRules). Converts a Join over TUMBLE/HOP (same window on both sides, left.window_start = right.window_start) into a hash join on the left field = right field keys of its condition."
+        " The window functions fold into the builds, which assign the windows: a JoinBuild per side ends its pipeline, a JoinProbe starts a pipeline and joins the closed windows, a Retain lays its rows out as the Join's."
+        " With finite inputs, also a Join without a window, over one GLOBAL window.",
+    "NesNestedLoopJoinRule": "Ours (JoinRules). As the hash join rule, but a nested-loop join over the whole condition: for a condition without a left field = right field key, or for every join if the query asks for it (join_strategy NESTED_LOOP_JOIN).",
     "NesInferModelRule": "Ours (NesPhysical). Converts a model inference into an InferModel operator.",
     "NesPartsRule": "Ours (NesPhysical). Converts the parts of a placed plan, one per worker.",
 }

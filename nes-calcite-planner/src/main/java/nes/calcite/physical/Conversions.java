@@ -3,7 +3,6 @@ package nes.calcite.physical;
 import nes.calcite.logical.AnonymousSources;
 import nes.calcite.logical.NesLogical;
 import nes.calcite.logical.NesModelInference;
-import nes.calcite.logical.NesWindowJoin;
 import nes.calcite.steps.PlanGraph;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;

@@ -1,7 +1,6 @@
 package nes.calcite.rules;
 
 import org.apache.calcite.plan.RelRule;
-import nes.calcite.logical.NesWindowJoin;
 import nes.calcite.logical.NesWindowAggregate;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,13 +30,12 @@ import org.apache.calcite.sql.validate.SqlValidatorUtil;
 import org.apache.calcite.tools.RelBuilder;
 
 /**
- * Only for finite inputs: joins and aggregations without a window become NesWindowJoin / NesWindowAggregate with a
- * GLOBAL window, one window over the whole input that fires at the end of the stream. AGGREGATE runs after
- * WindowAggregateRule and JOIN after WindowJoinRule, so every plain Aggregate or Join they see has no window.
+ * Only for finite inputs: aggregations without a window become NesWindowAggregate with a GLOBAL window, one window over
+ * the whole input that fires at the end of the stream. AGGREGATE runs after WindowAggregateRule, so every plain Aggregate
+ * it sees has no window. (Joins without a window get a GLOBAL window in their physical rules, JoinRules.)
  */
 public final class GlobalWindowRules {
     public static final RelOptRule AGGREGATE = RuleConfig.of("NesGlobalAggregateRule", b -> b.operand(Aggregate.class).anyInputs(), AggregateRule::new).toRule();
-    public static final RelOptRule JOIN = RuleConfig.of("NesGlobalJoinRule", b -> b.operand(Join.class).anyInputs(), JoinRule::new).toRule();
     public static final RelOptRule SINGLE_ROW_OUTER_JOIN = RuleConfig.of("NesSingleRowOuterJoinRule", b -> b.operand(Join.class).anyInputs(), SingleRowOuterJoinRule::new).toRule();
 
     private GlobalWindowRules() {}
@@ -153,64 +151,6 @@ public final class GlobalWindowRules {
                 JoinRelType.INNER, join.isSemiJoinDone());
             /// The outer join's row type, whose columns from the one-row side are nullable.
             call.transformTo(call.builder().push(inner).convert(join.getRowType(), false).build());
-        }
-    }
-
-    private static final class JoinRule extends RelRule<RuleConfig> {
-        JoinRule(RuleConfig config) {
-            super(config);
-        }
-
-        @Override
-        public void onMatch(RelOptRuleCall call) {
-            Join join = call.rel(0);
-            WindowJoin.Type type = switch (join.getJoinType()) {
-                case INNER -> WindowJoin.Type.INNER;
-                case LEFT -> WindowJoin.Type.LEFT;
-                case RIGHT -> WindowJoin.Type.RIGHT;
-                case FULL -> WindowJoin.Type.FULL;
-                default -> null;
-            };
-            if (type == null) {
-                return;
-            }
-            /// Each input gets its time column last: [left columns..., left time, right columns..., right time].
-            RelNode left = withConstantTime(join.getLeft());
-            RelNode right = withConstantTime(join.getRight());
-            int leftWidth = join.getLeft().getRowType().getFieldCount();
-            RexNode condition = join.getCondition().isAlwaysTrue() ? null : join.getCondition().accept(new RexShuttle() {
-                @Override
-                public RexNode visitInputRef(RexInputRef ref) {
-                    return ref.getIndex() < leftWidth ? ref : new RexInputRef(ref.getIndex() + 1, ref.getType());
-                }
-            });
-            WindowJoinRule.Split split = WindowJoinRule.split(join.getCluster().getRexBuilder(), left, right, condition);
-            WindowJoin spec = WindowJoin.newBuilder()
-                .setKind(WindowAggregate.Kind.GLOBAL)
-                .setType(type)
-                .setImplementation(split.implementation())
-                .setLeftTimeField(leftWidth)
-                .setRightTimeField(right.getRowType().getFieldCount() - 1)
-                .build();
-            RelDataTypeFactory typeFactory = join.getCluster().getTypeFactory();
-            List<RelDataTypeField> fields = join.getRowType().getFieldList();
-            RelDataType time = typeFactory.createSqlType(SqlTypeName.UBIGINT);
-            RelDataType rowType = windowColumns(typeFactory)
-                .addAll(fields.subList(0, leftWidth))
-                .add("global_window_time", typeFactory.createTypeWithNullability(time, type == WindowJoin.Type.RIGHT || type == WindowJoin.Type.FULL))
-                .addAll(fields.subList(leftWidth, fields.size()))
-                .add("global_window_time", typeFactory.createTypeWithNullability(time, type == WindowJoin.Type.LEFT || type == WindowJoin.Type.FULL))
-                .uniquify()
-                .build();
-            RelNode windowJoin = new NesWindowJoin(
-                join.getCluster(), join.getTraitSet(), left, right, spec, split.condition(), split.residual(), rowType);
-            RelBuilder builder = call.builder().push(windowJoin);
-            List<RexNode> projections = new ArrayList<>();
-            for (int i = 0; i < join.getRowType().getFieldCount(); i++) {
-                projections.add(builder.field(i < leftWidth ? 2 + i : 3 + i));
-            }
-            builder.project(projections, join.getRowType().getFieldNames(), true);
-            call.transformTo(builder.build());
         }
     }
 }
