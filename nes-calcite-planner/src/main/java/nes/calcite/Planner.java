@@ -141,7 +141,8 @@ public final class Planner {
             CoreRules.PROJECT_MERGE,
             CoreRules.PROJECT_REMOVE,
             CoreRules.AGGREGATE_PROJECT_MERGE,
-            ProjectWindowTransposeRule.INSTANCE))
+            ProjectWindowTransposeRule.INSTANCE,
+            nes.calcite.rules.FilterWindowFunctionTransposeRule.INSTANCE))
         .build();
 
     private static final HepProgram WINDOW_AGGREGATES = HepProgram.builder()
@@ -172,6 +173,7 @@ public final class Planner {
             CoreRules.FILTER_PROJECT_TRANSPOSE,
             CoreRules.FILTER_SET_OP_TRANSPOSE,
             FilterWindowTransposeRule.INSTANCE,
+            nes.calcite.rules.FilterWindowFunctionTransposeRule.INSTANCE,
             CoreRules.PROJECT_MERGE,
             CoreRules.PROJECT_REMOVE))
         .build();
@@ -414,7 +416,7 @@ public final class Planner {
         VolcanoPlanner volcano = new VolcanoPlanner();
         volcano.addRelTraitDef(ConventionTraitDef.INSTANCE);
         RelOptCluster cluster = RelOptCluster.create(volcano, new RexBuilder(typeFactory));
-        cluster.setMetadataQuerySupplier(() -> new RelMetadataQuery(CachingMetadataHandlerProvider.INSTANCE));
+        cluster.setMetadataQuerySupplier(() -> new nes.calcite.metadata.NesMetadataQuery(CachingMetadataHandlerProvider.INSTANCE));
         cluster.getPlanner().setExecutor(InterpretingRexExecutor.INSTANCE);
         SqlToRelConverter converter = new SqlToRelConverter(
             null, validator, catalog, cluster, StandardConvertletTable.INSTANCE, provider.getSqlToRelConverterConfig());

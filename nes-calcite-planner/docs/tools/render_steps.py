@@ -157,7 +157,8 @@ RULE_DESCRIPTIONS = {
     "ProjectRemoveRule": "Calcite. Removes a projection that passes on all columns of its input unchanged.",
     "ProjectSetOpTransposeRule": "Calcite. Moves a projection below a UNION ALL: each input gets the projection, so that each sends only the columns that the query reads.",
     "AggregateProjectMergeRule": "Calcite. Removes a projection below an aggregation that only selects columns: the aggregation then reads the columns directly.",
-    "NesProjectWindowTransposeRule": "Ours (ProjectWindowTransposeRule). Moves a projection that only selects columns below an OVER window (a Calcite Window operator).",
+    "NesProjectWindowTransposeRule": "Ours (ProjectWindowTransposeRule). Moves the computed expressions of a projection above TUMBLE/HOP below it, when they do not read the window columns.",
+    "NesFilterWindowFunctionTransposeRule": "Ours (FilterWindowFunctionTransposeRule). Moves the conditions of a filter above TUMBLE/HOP below it, when they do not read the window columns. Then the window functions are directly below the joins.",
     "NesFilterWindowTransposeRule": "Ours (FilterWindowTransposeRule). Moves the conditions of a filter above a window aggregation that read only its group keys"
         " below the window table function (TUMBLE/HOP). Conditions on the window columns or the aggregates stay above.",
     # Windows

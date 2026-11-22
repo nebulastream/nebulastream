@@ -122,6 +122,21 @@ class PlannerTest {
     }
 
     @Test
+    void windowColumnsAreMetadata() throws Exception {
+        /// TUMBLE starts the window columns (s1: id, val, ts, then window_start and window_end); the filter passes them
+        /// through, the aggregation keeps its keys, and the projection those it passes on (window_end, twice). The graphs
+        /// show them on each logical operator.
+        PlanResponse response = respond(request("SELECT window_end AS e, window_end AS e2, SUM(val) AS s FROM TABLE(TUMBLE(TABLE s1,"
+            + " DESCRIPTOR(ts), INTERVAL '1' SECOND)) WHERE val > 1 GROUP BY window_start, window_end", SOURCES).toBuilder()
+            .setDetailedSteps(true).build());
+        String dot = response.getStepsList().stream().filter(step -> step.getName().equals("converted from SQL")).findFirst()
+            .orElseThrow().getDot();
+        assertTrue(dot.contains("window=[TUMBLE 1000 ms: start [3], end [4]]"), dot);
+        assertTrue(dot.contains("window=[TUMBLE 1000 ms: start [0], end [1]]"), dot);
+        assertTrue(dot.contains("window=[TUMBLE 1000 ms: start [], end [0, 1]]"), dot);
+    }
+
+    @Test
     void union() throws Exception {
         /// Each input is a pipeline of its own, into the one sink.
         Planned planned = plan("SELECT id FROM s1 UNION ALL SELECT id FROM s2");

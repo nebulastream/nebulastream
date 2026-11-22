@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Writes native-image registrations that tracing queries cannot be relied on to find:
 
-- every Calcite metadata handler: CachingMetadataHandlerProvider calls the RelMd* handler methods reflectively through
-  proxies of the BuiltInMetadata interfaces, and which of them a query needs depends on its operators;
+- every Calcite metadata handler and ours (nes.calcite.metadata): CachingMetadataHandlerProvider calls the RelMd* handler
+  methods reflectively through proxies of the metadata interfaces, and which of them a query needs depends on its operators;
 - every generated protobuf message (Substrait, our service, protobuf's well-known types), whose accessors protobuf finds
   by reflection on some paths, e.g. for large plans;
 - Calcite's RexImpTable implementors and error messages (Resources), both created reflectively, the field trimmer,
@@ -32,8 +32,9 @@ def everything(names: list[str]) -> list[dict]:
              'allDeclaredMethods': True, 'allDeclaredFields': True} for n in names]
 
 
-handlers = sorted(n for n in classes if re.fullmatch(r'org\.apache\.calcite\.rel\.metadata\.RelMd\w+', n))
-interfaces = sorted(n for n in classes if re.fullmatch(r'org\.apache\.calcite\.rel\.metadata\.BuiltInMetadata\$\w+(\$Handler)?', n))
+handlers = sorted(n for n in classes if re.fullmatch(r'(org\.apache\.calcite\.rel|nes\.calcite)\.metadata\.RelMd\w+', n))
+interfaces = sorted(n for n in classes if re.fullmatch(r'org\.apache\.calcite\.rel\.metadata\.BuiltInMetadata\$\w+(\$Handler)?', n)
+                    or re.fullmatch(r'nes\.calcite\.metadata\.WindowColumns(\$Handler)?', n))
 write('calcite-metadata-handlers', everything(handlers + interfaces) + [{'type': {'proxy': [n]}} for n in interfaces])
 
 messages = sorted(n for n in classes if re.match(r'(io\.substrait\.proto|nes\.calcite\.proto)\.', n)

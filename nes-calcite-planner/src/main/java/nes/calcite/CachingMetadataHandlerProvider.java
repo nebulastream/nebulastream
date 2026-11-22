@@ -28,10 +28,13 @@ import org.apache.calcite.rel.metadata.RelMetadataQuery;
  * RelMetadataQuery (RelMetadataQuery.map), keyed by node, method and arguments, with the same cycle detection, and
  * their unwrapping of DelegatingMetadataRel (e.g. the planner's HepRelVertex), for which the proxies return nothing.
  */
-final class CachingMetadataHandlerProvider implements MetadataHandlerProvider {
-    static final CachingMetadataHandlerProvider INSTANCE = new CachingMetadataHandlerProvider();
+public final class CachingMetadataHandlerProvider implements MetadataHandlerProvider {
+    public static final CachingMetadataHandlerProvider INSTANCE = new CachingMetadataHandlerProvider();
 
-    private final MetadataHandlerProvider uncached = new ProxyingMetadataHandlerProvider(DefaultRelMetadataProvider.INSTANCE);
+    /// Calcite's metadata, and ours (nes.calcite.metadata), whose handlers come first.
+    private final MetadataHandlerProvider uncached = new ProxyingMetadataHandlerProvider(
+        org.apache.calcite.rel.metadata.ChainedRelMetadataProvider.of(
+            List.of(nes.calcite.metadata.RelMdWindowColumns.SOURCE, DefaultRelMetadataProvider.INSTANCE)));
     private final Map<Class<?>, Object> handlers = new ConcurrentHashMap<>();
 
     private CachingMetadataHandlerProvider() {}

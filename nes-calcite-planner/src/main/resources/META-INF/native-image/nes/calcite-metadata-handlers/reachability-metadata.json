@@ -1,6 +1,14 @@
 {
   "reflection": [
     {
+      "type": "nes.calcite.metadata.RelMdWindowColumns",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
       "type": "org.apache.calcite.rel.metadata.RelMdAllPredicates",
       "allDeclaredConstructors": true,
       "allPublicConstructors": true,
@@ -202,6 +210,22 @@
     },
     {
       "type": "org.apache.calcite.rel.metadata.RelMdUtil",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "nes.calcite.metadata.WindowColumns",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "nes.calcite.metadata.WindowColumns$Handler",
       "allDeclaredConstructors": true,
       "allPublicConstructors": true,
       "allPublicMethods": true,
@@ -647,6 +671,20 @@
       "allPublicMethods": true,
       "allDeclaredMethods": true,
       "allDeclaredFields": true
+    },
+    {
+      "type": {
+        "proxy": [
+          "nes.calcite.metadata.WindowColumns"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "nes.calcite.metadata.WindowColumns$Handler"
+        ]
+      }
     },
     {
       "type": {

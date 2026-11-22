@@ -202,6 +202,14 @@ public final class PlanGraph {
             }
             label.append('\n').append(wrap(term.left + "=[" + value.replace('\n', ' ') + "]"));
         }
+        /// The window columns of a logical operator's output (metadata, see WindowColumns).
+        if (!(node instanceof NesPhysical.NesRel)
+            && node.getCluster().getMetadataQuery() instanceof nes.calcite.metadata.NesMetadataQuery metadata) {
+            nes.calcite.metadata.WindowColumns.Window window = metadata.getWindowColumns(node);
+            if (window != null) {
+                label.append('\n').append(wrap("window=[" + window + "]"));
+            }
+        }
         return label.toString();
     }
 
