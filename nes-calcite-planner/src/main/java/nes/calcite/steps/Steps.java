@@ -70,8 +70,10 @@ public final class Steps {
         List<RuleApplication> applied = new ArrayList<>();
         if (detailed) {
             planner.addListener(new RelOptListener() {
-                /// The plan before the rule that is about to change it, with the operators it matched marked.
+                /// The plan before the rule that is about to change it, with the operators it matched marked, and its
+                /// operators (each by itself, Sharing.local): the rule's output marks those that this plan lacks.
                 private String input = "";
+                private java.util.Set<String> before = java.util.Set.of();
 
                 @Override
                 public void ruleProductionSucceeded(RuleProductionEvent event) {
@@ -80,17 +82,20 @@ public final class Steps {
                         for (RelNode rel : event.getRuleCall().rels) {
                             matched.add(RelOptUtil.toString(materialize(rel)));
                         }
-                        input = PlanGraph.input(materialize(planner.getRoot()), node -> matched.contains(RelOptUtil.toString(node)));
+                        RelNode plan = materialize(planner.getRoot());
+                        input = PlanGraph.input(plan, node -> matched.contains(RelOptUtil.toString(node)));
+                        before = Sharing.locals(plan);
                         return;
                     }
                     RelNode now = materialize(planner.getRoot());
-                    /// HepPlanner keeps a copy of the produced operator: it is found by its text (with its inputs).
-                    String produced = RelOptUtil.toString(materialize(event.getRel()));
+                    /// As a step's output (changes): every operator the plan before the rule lacks, not only the root of what
+                    /// the rule produced (e.g. a window aggregation and the projection below it, too).
+                    java.util.Set<String> lacked = before;
                     org.apache.calcite.plan.RelOptRule rule = event.getRuleCall().getRule();
                     applied.add(RuleApplication.newBuilder().setRule(rule.toString())
                         .setOurs(rule.getClass().getName().startsWith("nes.calcite."))
                         .setPlan(RelOptUtil.toString(now))
-                        .setDot(PlanGraph.of(now, node -> RelOptUtil.toString(node).equals(produced)))
+                        .setDot(PlanGraph.of(now, node -> !lacked.contains(Sharing.local(node))))
                         .setInputDot(input).build());
                 }
 
