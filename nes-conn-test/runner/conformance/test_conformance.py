@@ -22,6 +22,7 @@ import pytest
 from conntest_runner.config_rewrite import apply_overrides
 from conntest_runner.datamodel import SinkModel, SourceModel
 from conntest_runner.discovery import Kind, PluginEntry, binding_problems, discover_plugin, resolve_configs
+from conntest_runner.endpoint import split_endpoint
 from conntest_runner.harness import Sink, Source
 from conntest_runner.link import Link
 from conntest_runner.naming import unique_token
@@ -56,6 +57,8 @@ _BUFFER_SIZE = 4096
 _SINK_THREADS = 8
 # One fixed seed keeps every run replayable.
 _DEFAULT_SEED = 1
+# Linux's default ephemeral port range starts here.
+_EPHEMERAL_PORTS_START = 32768
 
 
 def _buffers(scenario) -> int | None:
@@ -124,7 +127,18 @@ def test_scenario(
         pytest.fail(f"{plugin.name} has no compose service, so its loader must set its endpoint")
     link = None
     if scenario_needs_link(scenario.name):
-        link = Link(name=f"conntest-{plugin.name}-{worker_id}".lower(), upstream=connector_endpoint).create()
+        name = f"conntest-{plugin.name}-{worker_id}".lower()
+        upstream, listen_port = connector_endpoint, 0
+        if loader.link_port is not None:
+            if loader.link_port >= _EPHEMERAL_PORTS_START:
+                pytest.fail(f"{plugin.name}'s link port {loader.link_port} is in the ephemeral range, which toxiproxy's own connections use")
+            # The service gives out the proxy's address with this port, so the proxy listens on that port number.
+            # Parallel pytest workers would all bind it.
+            if worker_id != "master":
+                pytest.fail(f"{plugin.name}'s link port needs the battery to run one test at a time, not in pytest-xdist workers")
+            host, _ = split_endpoint(connector_endpoint)
+            upstream, listen_port = f"{host}:{loader.link_port}", loader.link_port
+        link = Link(name=name, upstream=upstream, listen_port=listen_port).create()
         connector_endpoint = link.endpoint
     cfg_file = _render_config(loader, config_path, endpoint=connector_endpoint, target=target, out_dir=tmp_path)
     n_buffers = _buffers(scenario)
