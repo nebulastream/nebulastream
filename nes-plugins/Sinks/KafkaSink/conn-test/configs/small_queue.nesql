@@ -1,0 +1,10 @@
+-- A Kafka sink whose producer queue holds 4 messages, so that the sink finds it full and retries a buffer later.
+-- It applies backpressure once 4 buffers wait for a retry and releases it at 2.
+CREATE SINK kafka_small_queue_output (data UINT8) TYPE Kafka SET (
+    'localhost:9092' AS KAFKA_SINK.BROKERS,
+    'conntest'       AS KAFKA_SINK.TOPIC,
+    'JSON'           AS OUTPUT_FORMATTER."TYPE",
+    4                AS KAFKA_SINK.MAX_OUTSTANDING_MESSAGES,
+    4                AS KAFKA_SINK.BACKPRESSURE_UPPER_THRESHOLD,
+    2                AS KAFKA_SINK.BACKPRESSURE_LOWER_THRESHOLD
+);
