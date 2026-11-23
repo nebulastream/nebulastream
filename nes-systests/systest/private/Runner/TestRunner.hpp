@@ -127,6 +127,9 @@ private:
 
     /// One group at a time: one embedded receiver per process.
     [[nodiscard]] QuerySubmitter createSubmitterFor(const ConfigurationOverride& overrides) const;
+    /// The optimizer configuration of a partition: the run's, with the file's optimizer settings (optimizer.*), e.g. the
+    /// parameters of the operators, which the plans carry.
+    [[nodiscard]] QueryOptimizerConfiguration optimizerFor(const ConfigurationOverride& overrides) const;
 
     /// Processes an unbound statement or an EXPLAIN in place, without a worker.
     /// @returns nullopt once the test case is ready to check.
@@ -140,6 +143,7 @@ private:
     SystestClusterConfiguration clusterConfig;
     bool remote;
     Schema<LiteralConfigValue, Ordered> baseWorker;
+    QueryOptimizerConfiguration baseOptimizer;
     std::chrono::milliseconds queryTimeout;
     /// The partitions that setup accepted, which every submit runs.
     std::vector<SetUpPartition> setUpPartitions;

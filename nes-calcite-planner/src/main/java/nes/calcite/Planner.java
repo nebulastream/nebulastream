@@ -341,7 +341,7 @@ public final class Planner {
             return plan(steps, request.getSql(), request.getSourcesList(), request.getFiniteInputs(), request.getTopologyList(),
                 request.getSinkHost(), request.getModelsList(), request.getSourceTypesList(), request.getFormatOptionsList(),
                 request.getNestedLoopJoins(), request.getFunctionsList(), request.getSinkFormat(), request.getLayoutPolicy(),
-                request.getNetwork());
+                request.getNetwork(), request.getOperatorOptionsMap());
         } catch (Exception | AssertionError e) {
             throw new Failed(e, steps.list());
         }
@@ -362,7 +362,8 @@ public final class Planner {
                         List<nes.calcite.proto.Model> models, List<nes.calcite.proto.SourceType> sourceTypes,
                         List<String> formatOptions, boolean nestedLoopJoins, List<nes.calcite.proto.Function> functions,
                         String sinkFormat, nes.calcite.proto.LayoutPolicy layoutPolicy,
-                        nes.calcite.proto.NetworkSettings network) throws Exception {
+                        nes.calcite.proto.NetworkSettings network,
+                        java.util.Map<String, nes.calcite.proto.OperatorOptions> operatorOptions) throws Exception {
         NesConverterProvider provider = providers.computeIfAbsent(List.copyOf(functions), NesConverterProvider::new);
         SqlParser.Config parserConfig = provider.getSqlParserConfig()
             /// As in standard SQL and our own identifiers: unquoted names are upper case, quoted ones keep their case, so the
@@ -460,7 +461,7 @@ public final class Planner {
         List<Placement.Fragment> fragments = toPhysical(volcano, root, topology, sinkHost, network, steps, sinkFormat, layoutPolicy,
             JoinRules.rules(nestedLoopJoins, finiteInputs));
         return new Result(Plan.builder().executionBehavior(provider.getExecutionBehavior())
-            .roots(provider.convertPhysical(fragments)).build(), describe(fragments), steps.list());
+            .roots(provider.convertPhysical(fragments, operatorOptions)).build(), describe(fragments), steps.list());
     }
 
     /**

@@ -20,46 +20,27 @@
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Util/ExecutionMode.hpp>
-#include <BloomFilterConfiguration.hpp>
-#include <SliceCacheConfiguration.hpp>
 
 namespace NES
 {
 
+/// How a worker compiles and runs the pipelines of its queries. The parameters of single operators (e.g. the size of a window's
+/// hash map) are not here: the physical plan carries them (OperatorConfiguration).
 struct QueryExecutionConfiguration
 {
     static Schema<QualifiedErasedConfigField, Ordered> getConfigSchema();
 
     QueryExecutionConfiguration() = delete;
 
-    QueryExecutionConfiguration(
-        ExecutionMode executionMode,
-        bool nautilusInlining,
-        uint64_t numberOfPartitions,
-        uint64_t pageSize,
-        uint64_t numberOfRecordsPerKey,
-        uint64_t operatorBufferSize,
-        SliceCacheConfiguration sliceCacheConfiguration,
-        BloomFilterConfiguration bloomFilterConfiguration)
-        : executionMode(executionMode)
-        , nautilusInlining(nautilusInlining)
-        , numberOfPartitions(numberOfPartitions)
-        , pageSize(pageSize)
-        , numberOfRecordsPerKey(numberOfRecordsPerKey)
-        , operatorBufferSize(operatorBufferSize)
-        , sliceCacheConfiguration(sliceCacheConfiguration)
-        , bloomFilterConfiguration(bloomFilterConfiguration)
+    QueryExecutionConfiguration(ExecutionMode executionMode, bool nautilusInlining, uint64_t operatorBufferSize)
+        : executionMode(executionMode), nautilusInlining(nautilusInlining), operatorBufferSize(operatorBufferSize)
     {
     }
 
     ExecutionMode executionMode;
     bool nautilusInlining;
-    uint64_t numberOfPartitions;
-    uint64_t pageSize;
-    uint64_t numberOfRecordsPerKey;
+    /// The size of the worker's tuple buffers, which the pipelines read and write.
     uint64_t operatorBufferSize;
-    SliceCacheConfiguration sliceCacheConfiguration;
-    BloomFilterConfiguration bloomFilterConfiguration;
 
     static QueryExecutionConfiguration fromConfig(const InstantiatedConfig& config);
 };

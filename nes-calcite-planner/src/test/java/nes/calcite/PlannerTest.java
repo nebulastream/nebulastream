@@ -936,6 +936,26 @@ class PlannerTest {
     }
 
     @Test
+    void operatorsCarryTheirOptions() throws Exception {
+        /// Every window aggregation and window join of the plan carries the options of its kind (PlanRequest.operator_options),
+        /// which the worker reads instead of its own configuration.
+        java.util.function.Function<java.util.Map<String, String>, nes.calcite.proto.OperatorOptions> options =
+            map -> nes.calcite.proto.OperatorOptions.newBuilder().putAllOptions(map).build();
+        PlanRequest request = request("SELECT a.id, a.s, b.s FROM (SELECT window_start, window_end, id, SUM(val) s FROM " + T1
+            + " GROUP BY window_start, window_end, id) a JOIN (SELECT window_start, window_end, id, SUM(val) s FROM " + T2
+            + " GROUP BY window_start, window_end, id) b ON a.window_start = b.window_start AND a.id = b.id", SOURCES).toBuilder()
+            .putOperatorOptions("window_aggregation", options.apply(java.util.Map.of("number_of_buckets", "65536", "page_size", "4096")))
+            .putOperatorOptions("window_join", options.apply(java.util.Map.of("page_size", "8192")))
+            .build();
+        Planned planned = planned(request);
+        List<PhysicalOperator> builds = planned.all(PhysicalOperator::hasWindowBuild);
+        assertEquals(2, builds.size(), planned.explain());
+        builds.forEach(build -> assertEquals(java.util.Map.of("number_of_buckets", "65536", "page_size", "4096"),
+            build.getWindowBuild().getWindow().getOptionsMap()));
+        assertEquals(java.util.Map.of("page_size", "8192"), planned.one(PhysicalOperator::hasJoinProbe).getJoinProbe().getJoin().getOptionsMap());
+    }
+
+    @Test
     void joinOfWindowedAggregations() throws Exception {
         Planned planned = plan("SELECT a.id, a.s, b.s FROM (SELECT window_start, window_end, id, SUM(val) s FROM " + T1
             + " GROUP BY window_start, window_end, id) a JOIN (SELECT window_start, window_end, id, SUM(val) s FROM " + T2

@@ -90,9 +90,12 @@ public final class NesConverterProvider extends ConverterProvider {
     /**
      * A placed physical plan: one root per part that runs on one worker (Placement.Fragment). Pipeline and origin ids
      * are unique across all parts, as a worker may run several of them as one plan. host: null if not placed.
+     * operatorOptions: the parameters of the operators that have some, by operator (PlanRequest.operator_options), which
+     * each such operator of the plan carries.
      */
-    public List<io.substrait.plan.Plan.Root> convertPhysical(List<Placement.Fragment> fragments) {
-        Ids ids = new Ids();
+    public List<io.substrait.plan.Plan.Root> convertPhysical(List<Placement.Fragment> fragments,
+                                                             java.util.Map<String, nes.calcite.proto.OperatorOptions> operatorOptions) {
+        Ids ids = new Ids(operatorOptions);
         return upstreamFirst(fragments).stream().map(fragment -> {
             Visitor visitor = new Visitor(this, fragment.host(), ids);
             Rel rel = visitor.apply(fragment.root());
@@ -139,6 +142,17 @@ public final class NesConverterProvider extends ConverterProvider {
         final java.util.IdentityHashMap<NesPhysical.WindowState, Integer> windows = new java.util.IdentityHashMap<>();
         /// The handler id of each join's state.
         final java.util.IdentityHashMap<NesPhysical.JoinState, Integer> joins = new java.util.IdentityHashMap<>();
+        /// The parameters of the operators, by operator (window_aggregation, window_join).
+        final java.util.Map<String, nes.calcite.proto.OperatorOptions> operatorOptions;
+
+        Ids(java.util.Map<String, nes.calcite.proto.OperatorOptions> operatorOptions) {
+            this.operatorOptions = operatorOptions;
+        }
+
+        /// The options of an operator's state: all its parameters, as configured.
+        java.util.Map<String, String> options(String operator) {
+            return operatorOptions.getOrDefault(operator, nes.calcite.proto.OperatorOptions.getDefaultInstance()).getOptionsMap();
+        }
     }
 
     private static final class Visitor extends SubstraitRelVisitor {
@@ -249,7 +263,8 @@ public final class NesConverterProvider extends ConverterProvider {
             return PhysicalOperator.Join.newBuilder().setHandler(handler).setKind(spec.getKind()).setSizeMs(spec.getSizeMs())
                 .setSlideMs(spec.getSlideMs()).setType(spec.getType()).setImplementation(spec.getImplementation())
                 .addAllLeftSchema(fields(state.leftStored)).addAllRightSchema(fields(state.rightStored))
-                .addAllLeftKeyFields(state.leftKeys).addAllRightKeyFields(state.rightKeys).build();
+                .addAllLeftKeyFields(state.leftKeys).addAllRightKeyFields(state.rightKeys)
+                .putAllOptions(ids.options("window_join")).build();
         }
 
         private PhysicalOperator.Window window(NesPhysical.WindowState state) {
@@ -259,7 +274,8 @@ public final class NesConverterProvider extends ConverterProvider {
             return PhysicalOperator.Window.newBuilder().setHandler(handler).setKind(spec.getKind())
                 .setSizeMs(global ? NesPhysical.GLOBAL_WINDOW_SIZE_MS : spec.getSizeMs())
                 .setSlideMs(global ? NesPhysical.GLOBAL_WINDOW_SIZE_MS : spec.getSlideMs())
-                .setEmitOnEmptyInput(spec.getEmitOnEmptyInput()).build();
+                .setEmitOnEmptyInput(spec.getEmitOnEmptyInput())
+                .putAllOptions(ids.options("window_aggregation")).build();
         }
 
         private static List<PhysicalOperator.Field> fields(RelDataType rowType) {

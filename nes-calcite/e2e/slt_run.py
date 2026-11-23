@@ -137,7 +137,8 @@ def main():
                         # The tables of the tests end: joins and aggregations without a window run over them.
                         '--optimizer.finite_inputs=true',
                         # Joins of dozens of tables produce rows wider than the default 1 KiB pages.
-                        '--worker.default_query_execution.page_size=16384',
+                        '--optimizer.operators.window_join.page_size=16384',
+                        '--optimizer.operators.window_aggregation.page_size=16384',
                         # Thousands of concurrent queries, some holding 10^6-row windows: 256 MiB is not enough.
                         '--worker.total_memory_in_bytes=8589934592'],
                        stdin=stdin, stdout=log, stderr=subprocess.STDOUT, cwd=workdir, env=env, timeout=7000)

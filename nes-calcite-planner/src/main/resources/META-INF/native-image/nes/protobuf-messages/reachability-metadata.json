@@ -7289,6 +7289,46 @@
       "allDeclaredFields": true
     },
     {
+      "type": "nes.calcite.proto.OperatorOptions",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "nes.calcite.proto.OperatorOptions$1",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "nes.calcite.proto.OperatorOptions$Builder",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "nes.calcite.proto.OperatorOptions$OptionsDefaultEntryHolder",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "nes.calcite.proto.OperatorOptionsOrBuilder",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
       "type": "nes.calcite.proto.PhysicalOperator",
       "allDeclaredConstructors": true,
       "allPublicConstructors": true,
@@ -7426,6 +7466,14 @@
     },
     {
       "type": "nes.calcite.proto.PhysicalOperator$Join$Builder",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "nes.calcite.proto.PhysicalOperator$Join$OptionsDefaultEntryHolder",
       "allDeclaredConstructors": true,
       "allPublicConstructors": true,
       "allPublicMethods": true,
@@ -7761,6 +7809,14 @@
       "allDeclaredFields": true
     },
     {
+      "type": "nes.calcite.proto.PhysicalOperator$Window$OptionsDefaultEntryHolder",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
       "type": "nes.calcite.proto.PhysicalOperator$WindowAggregation",
       "allDeclaredConstructors": true,
       "allPublicConstructors": true,
@@ -7922,6 +7978,22 @@
     },
     {
       "type": "nes.calcite.proto.PlanRequest$Builder",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "nes.calcite.proto.PlanRequest$Builder$OperatorOptionsConverter",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "nes.calcite.proto.PlanRequest$OperatorOptionsDefaultEntryHolder",
       "allDeclaredConstructors": true,
       "allPublicConstructors": true,
       "allPublicMethods": true,

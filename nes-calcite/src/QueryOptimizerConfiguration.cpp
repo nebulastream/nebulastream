@@ -25,6 +25,7 @@
 #include <Schema/SchemaFwd.hpp>
 #include <Util/Variant.hpp>
 #include <ErrorHandling.hpp>
+#include <OperatorConfiguration.hpp>
 #include <QueryOptimizerNetworkConfiguration.hpp>
 
 namespace NES
@@ -87,13 +88,22 @@ const ConfigField<bool> FINITE_INPUTS{
 Schema<QualifiedErasedConfigField, Ordered> QueryOptimizerConfiguration::getConfigSchema()
 {
     return createConfigSchema(
-        Identifier::parse("optimizer"), JOIN_STRATEGY, MEMORY_LAYOUT, FINITE_INPUTS, QueryOptimizerNetworkConfiguration::getConfigSchema());
+        Identifier::parse("optimizer"),
+        JOIN_STRATEGY,
+        MEMORY_LAYOUT,
+        FINITE_INPUTS,
+        QueryOptimizerNetworkConfiguration::getConfigSchema(),
+        OperatorConfiguration::getConfigSchema());
 }
 
 QueryOptimizerConfiguration QueryOptimizerConfiguration::fromConfig(const InstantiatedConfig& config)
 {
     return {
-        config.get(JOIN_STRATEGY), config.get(MEMORY_LAYOUT), config.get(FINITE_INPUTS), QueryOptimizerNetworkConfiguration::fromConfig(config)};
+        config.get(JOIN_STRATEGY),
+        config.get(MEMORY_LAYOUT),
+        config.get(FINITE_INPUTS),
+        QueryOptimizerNetworkConfiguration::fromConfig(config),
+        OperatorConfiguration::fromConfig(config)};
 }
 
 }

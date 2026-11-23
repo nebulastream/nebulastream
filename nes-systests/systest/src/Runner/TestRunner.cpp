@@ -96,6 +96,7 @@ TestRunner::TestRunner(const SystestConfiguration& config, std::vector<RunnableP
     , clusterConfig{config.clusterConfig}
     , remote{config.remoteWorker}
     , baseWorker{config.workerOptimizerConfigLiterals}
+    , baseOptimizer{config.queryOptimizerConfig}
     , queryTimeout{std::chrono::seconds{config.queryTimeoutSeconds}}
 {
     if (not remote)
@@ -119,8 +120,7 @@ void TestRunner::setUp(std::vector<RunnablePartition> partitions)
         try
         {
             auto [setupSql, staged] = stage(runnable);
-            auto [testCases] = binder.bind(
-                setupSql, runnable.testCases, runnable.key, &runnable.originalNames);
+            auto [testCases] = binder.bind(setupSql, runnable.testCases, runnable.key, optimizerFor(overrides), &runnable.originalNames);
             std::ranges::move(staged, std::back_inserter(servers));
             setUpPartitions.push_back(SetUpPartition{.partition = std::move(partition), .testCases = std::move(testCases)});
         }
@@ -130,6 +130,36 @@ void TestRunner::setUp(std::vector<RunnablePartition> partitions)
             appendSkipped(rejected, partition, "the file's setup failed");
         }
     }
+}
+
+QueryOptimizerConfiguration TestRunner::optimizerFor(const ConfigurationOverride& overrides) const
+{
+    std::vector<std::string> arguments;
+    for (const auto& [key, value] : overrides)
+    {
+        if (key.starts_with("optimizer."))
+        {
+            arguments.push_back(fmt::format("--{}={}", key, value));
+        }
+    }
+    if (arguments.empty())
+    {
+        return baseOptimizer;
+    }
+    auto merged = mergeConfigLayers(
+        {{.name = "run configuration", .literals = baseWorker}, {.name = "test file", .literals = parseCommandLineConfig(arguments)}});
+    auto resolved = resolveConfiguration<WorkerOptimizerConfig>(merged.literals);
+    if (!resolved)
+    {
+        throw InvalidConfigParameter("{}", resolved.error());
+    }
+    auto optimizer = std::move(resolved)->queryOptimizer;
+    /// As the run's: finite inputs unless the file says otherwise.
+    if (std::ranges::none_of(arguments, [](const std::string& argument) { return argument.contains("finite_inputs"); }))
+    {
+        optimizer.finiteInputs = baseOptimizer.finiteInputs;
+    }
+    return optimizer;
 }
 
 QuerySubmitter TestRunner::createSubmitterFor(const ConfigurationOverride& overrides) const

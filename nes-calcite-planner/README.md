@@ -242,6 +242,17 @@ sets it, and that flag applies to every embedded worker. A demo therefore uses w
 
 Not yet: joins, operator costs (CPU) for the placement, and statistics for better byte estimates.
 
+### Operator parameters
+
+The parameters of single operators (e.g. the number of buckets of a window's hash map, its page size, the slice cache,
+a hash join's bloom filter) are part of the physical plan, not of the worker's configuration. Each kind of operator
+declares them as a config schema with defaults and validation (`OperatorConfiguration` in `nes-query-compiler`:
+`window_aggregation`, `window_join`). The optimizer's configuration sets them for a query
+(`optimizer.operators.<operator>.<option>`, e.g. `optimizer.operators.window_join.page_size`). The C++ side sends every
+option with its value (`PlanRequest.operator_options`), and the planner writes them into each window and join state of
+the plan (`Window.options`, `Join.options`). The worker reads them from there and validates them against the same schema,
+so a plan behaves the same on every worker, and a plan's values can be changed by hand.
+
 ### Memory layouts
 
 After pipelining, `Layouts.assign` gives each edge between pipelines a layout (`Layout` in the proto). An edge is all

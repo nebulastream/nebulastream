@@ -19,6 +19,7 @@
 #include <Configurations/InstantiatedConfigValue.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
+#include <OperatorConfiguration.hpp>
 #include <QueryOptimizerNetworkConfiguration.hpp>
 
 namespace NES
@@ -47,8 +48,12 @@ struct QueryOptimizerConfiguration
     QueryOptimizerConfiguration() = delete;
 
     QueryOptimizerConfiguration(
-        StreamJoinStrategy joinStrategy, MemoryLayoutPolicy memoryLayout, bool finiteInputs, QueryOptimizerNetworkConfiguration network)
-        : joinStrategy(joinStrategy), memoryLayout(memoryLayout), finiteInputs(finiteInputs), network(network)
+        StreamJoinStrategy joinStrategy,
+        MemoryLayoutPolicy memoryLayout,
+        bool finiteInputs,
+        QueryOptimizerNetworkConfiguration network,
+        OperatorConfiguration operators)
+        : joinStrategy(joinStrategy), memoryLayout(memoryLayout), finiteInputs(finiteInputs), network(network), operators(operators)
     {
     }
 
@@ -58,6 +63,8 @@ struct QueryOptimizerConfiguration
     /// fires at the end of the stream. Without it, the planner rejects them, as they would never emit on an endless stream.
     bool finiteInputs;
     QueryOptimizerNetworkConfiguration network;
+    /// The parameters the planner writes into each physical operator of the plan (optimizer.operators).
+    OperatorConfiguration operators;
 
     static QueryOptimizerConfiguration fromConfig(const InstantiatedConfig& config);
 };

@@ -14,34 +14,35 @@
 
 #include <Calcite/CalcitePlanner.hpp>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
-#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <regex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
+#include <Configurations/ConfigField.hpp>
 #include <DataTypes/DataType.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <SQLQueryParser/AntlrSQLQueryParser.hpp>
 #include <Sources/SourceCatalog.hpp>
-#include <set>
-#include <Configurations/ConfigField.hpp>
-#include <InputFormatterConfigSchemaRegistry.hpp>
-#include <SourceConfigSchemaRegistry.hpp>
-#include <unordered_set>
 #include <Util/Logger/Logger.hpp>
 #include <fmt/format.h>
 #include <google/protobuf/io/coded_stream.h>
 #include <substrait/plan.pb.h>
-#include <FunctionSignatureRegistry.hpp>
 #include <ErrorHandling.hpp>
+#include <FunctionSignatureRegistry.hpp>
+#include <InputFormatterConfigSchemaRegistry.hpp>
+#include <SourceConfigSchemaRegistry.hpp>
 #include <libnes-calcite-planner.h>
 #include <nes_calcite_planner.pb.h>
 
@@ -415,6 +416,17 @@ PlannedPhysicalQuery planPhysical(
     setIf(optimizer.network.receiverQueueSize, [&](const uint64_t value) { network->set_receiver_queue_size(value); });
     setIf(optimizer.network.backpressureUpperThreshold, [&](const uint64_t value) { network->set_backpressure_upper_threshold(value); });
     setIf(optimizer.network.backpressureLowerThreshold, [&](const uint64_t value) { network->set_backpressure_lower_threshold(value); });
+    /// The parameters of the operators that have some: the plan carries all of them (OperatorConfiguration).
+    const auto putOptions = [&request](const std::string& name, const std::map<std::string, std::string>& options)
+    {
+        auto& operatorOptions = (*request.mutable_operator_options())[name];
+        for (const auto& [option, value] : options)
+        {
+            (*operatorOptions.mutable_options())[option] = value;
+        }
+    };
+    putOptions("window_aggregation", optimizer.operators.windowAggregation.toOptions());
+    putOptions("window_join", optimizer.operators.windowJoin.toOptions());
     /// The sink runs on its host, which must be a worker (also without a topology to place on).
     if (not workers.contains(sinkHost))
     {

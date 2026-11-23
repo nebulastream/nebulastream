@@ -110,6 +110,15 @@ message PlanRequest {
   LayoutPolicy layout_policy = 14;
   // Placed plans: the settings of the network channels.
   NetworkSettings network = 15;
+  // The parameters of the physical operators that have some, by operator (window_aggregation, window_join): every option
+  // with its value (the optimizer's configuration, optimizer.operators). The planner writes them into each such operator
+  // of the plan, so that the plan carries them all.
+  map<string, OperatorOptions> operator_options = 16;
+}
+
+// The options of one kind of physical operator: option -> value (a config literal, e.g. 1024, true, 0.01).
+message OperatorOptions {
+  map<string, string> options = 1;
 }
 
 // How the planner lays out the buffers between two pipelines (Layouts.java), where neither a source nor a sink fixes the
@@ -388,6 +397,9 @@ message PhysicalOperator {
     // An aggregation without keys: the first window emits one row even without input (counts 0, everything else NULL),
     // as SQL's aggregation without GROUP BY.
     bool emit_on_empty_input = 5;
+    // The parameters of the window's state, all of them (PlanRequest.operator_options, window_aggregation): option ->
+    // value, e.g. number_of_buckets -> 1024. The worker validates them against its schema (WindowAggregationConfiguration).
+    map<string, string> options = 6;
   }
   // WindowBuild: ends a pipeline. Adds each row to the state of its window: groups by key_fields, aggregates as given.
   // Fields are positions in its input; the probe's output schema names the keys and results and gives their types.
@@ -426,6 +438,9 @@ message PhysicalOperator {
     // Positions in the stored rows. HASH_JOIN: the keys, pairwise equal. NESTED_LOOP_JOIN: the columns the condition reads.
     repeated uint32 left_key_fields = 9;
     repeated uint32 right_key_fields = 10;
+    // The parameters of the join's state, all of them (PlanRequest.operator_options, window_join): option -> value, e.g.
+    // page_size -> 1024. The worker validates them against its schema (WindowJoinConfiguration).
+    map<string, string> options = 11;
   }
   // JoinBuild: ends a pipeline. Stores each row of its side in the state of its window: input fields stored_fields
   // (positions in its input) under the names of its side's schema. time_field: the event time, a position in its input.

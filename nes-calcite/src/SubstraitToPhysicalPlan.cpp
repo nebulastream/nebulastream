@@ -23,16 +23,22 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <unordered_set>
 #include <ranges>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
+#include <Aggregation/AggregationBuildPhysicalOperator.hpp>
+#include <Aggregation/AggregationOperatorHandler.hpp>
+#include <Aggregation/AggregationProbePhysicalOperator.hpp>
+#include <Aggregation/AggregationSlice.hpp>
+#include <Aggregation/Function/AggregationPhysicalFunction.hpp>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/DataTypeProvider.hpp>
-#include <DataTypes/UnboundSchema.hpp>
 #include <DataTypes/TimeUnit.hpp>
+#include <DataTypes/UnboundSchema.hpp>
+#include <Functions/BooleanFunctions/AndPhysicalFunction.hpp>
 #include <Functions/ConstantValuePhysicalFunction.hpp>
 #include <Functions/FieldAccessPhysicalFunction.hpp>
 #include <Functions/FunctionProvider.hpp>
@@ -41,69 +47,64 @@
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/QualifiedIdentifier.hpp>
 #include <Interface/BufferRef/LowerSchemaProvider.hpp>
-#include <Schema/Schema.hpp>
-#include <Sinks/SinkDescriptor.hpp>
-#include <Sources/SourceCatalog.hpp>
-#include <Watermark/EventTimeWatermarkAssignerPhysicalOperator.hpp>
-#include <Watermark/TimeFunction.hpp>
-#include <fmt/format.h>
-#include <substrait/algebra.pb.h>
-#include <google/protobuf/io/coded_stream.h>
-#include <substrait/plan.pb.h>
-#include "SubstraitTypes.hpp"
-#include <ErrorHandling.hpp>
-#include <MapPhysicalOperator.hpp>
-#include <Runtime/Execution/OperatorHandler.hpp>
-#include <InputFormatterProvider.hpp>
-#include <Aggregation/AggregationBuildPhysicalOperator.hpp>
-#include <Aggregation/AggregationOperatorHandler.hpp>
-#include <Aggregation/AggregationProbePhysicalOperator.hpp>
-#include <Aggregation/AggregationSlice.hpp>
-#include <Aggregation/Function/AggregationPhysicalFunction.hpp>
-#include <AggregationPhysicalFunctionRegistry.hpp>
-#include <HashMapSlice.hpp>
+#include <Interface/Hash/BloomFilterRef.hpp>
 #include <Interface/Hash/MurMur3HashFunction.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedEntryMemoryProvider.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMap.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMapConfig.hpp>
 #include <Interface/PagedVector/PagedVectorRef.hpp>
-#include <WindowMetaData.hpp>
-#include <SliceStore/DefaultTimeBasedSliceStore.hpp>
-#include <SliceStore/Slice.hpp>
-#include <WindowBasedOperatorHandler.hpp>
-#include <magic_enum/magic_enum.hpp>
-#include <InputFormatterDescriptor.hpp>
-#include <Sinks/SinkCatalog.hpp>
-#include <QueryExecutionConfiguration.hpp>
-#include <PipelinedQueryPlan.hpp>
-#include <Pipeline.hpp>
-#include <ScanPhysicalOperator.hpp>
-#include <EmitPhysicalOperator.hpp>
-#include <EmitOperatorHandler.hpp>
-#include <PhysicalFunctionRegistry.hpp>
-#include <PhysicalOperator.hpp>
-#include <SelectionPhysicalOperator.hpp>
-#include <SinkPhysicalOperator.hpp>
 #include <Join/HashJoin/HJBuildPhysicalOperator.hpp>
 #include <Join/HashJoin/HJInnerProbePhysicalOperator.hpp>
 #include <Join/HashJoin/HJOperatorHandler.hpp>
 #include <Join/HashJoin/HJOuterProbePhysicalOperator.hpp>
 #include <Join/HashJoin/HJSlice.hpp>
 #include <Join/JoinTriggerStrategy.hpp>
+#include <Join/JoinType.hpp>
 #include <Join/NestedLoopJoin/NLJBuildPhysicalOperator.hpp>
 #include <Join/NestedLoopJoin/NLJInnerProbePhysicalOperator.hpp>
 #include <Join/NestedLoopJoin/NLJOperatorHandler.hpp>
 #include <Join/NestedLoopJoin/NLJOuterProbePhysicalOperator.hpp>
 #include <Join/NestedLoopJoin/NLJSlice.hpp>
 #include <Join/StreamJoinUtil.hpp>
-#include <Functions/BooleanFunctions/AndPhysicalFunction.hpp>
-#include <Join/JoinType.hpp>
-#include <Interface/Hash/BloomFilterRef.hpp>
+#include <Runtime/Execution/OperatorHandler.hpp>
+#include <Schema/Schema.hpp>
+#include <Sinks/SinkCatalog.hpp>
+#include <Sinks/SinkDescriptor.hpp>
+#include <SliceStore/DefaultTimeBasedSliceStore.hpp>
+#include <SliceStore/Slice.hpp>
+#include <Sources/SourceCatalog.hpp>
+#include <Watermark/EventTimeWatermarkAssignerPhysicalOperator.hpp>
+#include <Watermark/TimeFunction.hpp>
+#include <fmt/format.h>
+#include <google/protobuf/io/coded_stream.h>
+#include <magic_enum/magic_enum.hpp>
+#include <substrait/algebra.pb.h>
+#include <substrait/plan.pb.h>
+#include <AggregationPhysicalFunctionRegistry.hpp>
+#include <EmitOperatorHandler.hpp>
+#include <EmitPhysicalOperator.hpp>
+#include <ErrorHandling.hpp>
+#include <HashMapSlice.hpp>
 #include <InferModelPhysicalOperator.hpp>
 #include <Inference.hpp>
+#include <InputFormatterDescriptor.hpp>
+#include <InputFormatterProvider.hpp>
+#include <MapPhysicalOperator.hpp>
 #include <ModelCatalog.hpp>
+#include <OperatorConfiguration.hpp>
+#include <PhysicalFunctionRegistry.hpp>
+#include <PhysicalOperator.hpp>
+#include <Pipeline.hpp>
+#include <PipelinedQueryPlan.hpp>
+#include <QueryExecutionConfiguration.hpp>
+#include <ScanPhysicalOperator.hpp>
+#include <SelectionPhysicalOperator.hpp>
+#include <SinkPhysicalOperator.hpp>
 #include <SourceDescriptorPhysicalOperator.hpp>
+#include <WindowBasedOperatorHandler.hpp>
+#include <WindowMetaData.hpp>
 #include <nes_calcite_planner.pb.h>
+#include "SubstraitTypes.hpp"
 
 /// Builds the pipelines of a physical plan as Calcite planned them (see NesPhysical.java): every decision, down to field
 /// names, origin ids and pipelines, is in the PhysicalOperator payloads; this only builds what they describe.
@@ -156,14 +157,6 @@ public:
         : resolved(std::move(resolved))
         , worker(std::move(worker))
         , bufferSize(configuration.operatorBufferSize)
-        , numberOfPartitions(configuration.numberOfPartitions)
-        , pageSize(configuration.pageSize)
-        , sliceCacheConfiguration(configuration.sliceCacheConfiguration)
-        , bloomFilterParams(
-              configuration.bloomFilterConfiguration.enableBloomFilter
-                  ? std::optional{Nautilus::Interface::BloomFilterParams{
-                        configuration.bloomFilterConfiguration.expectedEntries, configuration.bloomFilterConfiguration.falsePositiveRate}}
-                  : std::nullopt)
         , functions(detail::functionNames(plan))
         , userDefinedTypes(detail::unsignedTypes(plan))
         , result(std::make_shared<PipelinedQueryPlan>(
@@ -292,11 +285,6 @@ private:
     Resolved resolved;
     Host worker;
     uint64_t bufferSize;
-    uint64_t numberOfPartitions;
-    uint64_t pageSize;
-    SliceCacheConfiguration sliceCacheConfiguration;
-    /// The hash joins' in-map bloom filter, or nullopt when it is switched off (as our lowering sizes it).
-    std::optional<Nautilus::Interface::BloomFilterParams> bloomFilterParams;
     std::unordered_map<uint32_t, std::string> functions;
     detail::UserDefinedTypes userDefinedTypes;
     std::shared_ptr<PipelinedQueryPlan> result;
@@ -305,12 +293,14 @@ private:
     std::vector<std::string> sinkColumns;
     std::unordered_map<uint32_t, std::shared_ptr<Pipeline>> pipelines;
 
-    /// A window's state, which its builds use before its probe creates the handler that owns it.
+    /// A window's state, which its builds use before its probe creates the handler that owns it. Its parameters are the
+    /// plan's (the window's options).
     struct Window
     {
         OperatorHandlerId handlerId;
         std::unique_ptr<DefaultTimeBasedSliceStore> store;
         std::vector<uint32_t> buildPipelines;
+        WindowAggregationConfiguration config;
     };
     std::unordered_map<uint32_t, Window> windows;
 
@@ -319,13 +309,15 @@ private:
         auto found = windows.find(spec.handler());
         if (found == windows.end())
         {
+            auto config = WindowAggregationConfiguration::fromOptions({spec.options().begin(), spec.options().end()});
             found = windows
                         .emplace(
                             spec.handler(),
                             Window{
                                 .handlerId = getNextOperatorHandlerId(),
-                                .store = std::make_unique<DefaultTimeBasedSliceStore>(spec.size_ms(), spec.slide_ms(), sliceCacheConfiguration),
-                                .buildPipelines = {}})
+                                .store = std::make_unique<DefaultTimeBasedSliceStore>(spec.size_ms(), spec.slide_ms(), config.sliceCache),
+                                .buildPipelines = {},
+                                .config = config})
                         .first;
         }
         return found->second;
@@ -364,8 +356,11 @@ private:
     }
 
     /// The hash map of a window's state: an entry per key (the probe's key fields), followed by the aggregation states.
-    ChainedHashMapConfig hashMapConfig(
-        const PhysicalSchema& probe, const size_t keys, const std::vector<std::shared_ptr<AggregationPhysicalFunction>>& aggregations) const
+    static ChainedHashMapConfig hashMapConfig(
+        const PhysicalSchema& probe,
+        const size_t keys,
+        const std::vector<std::shared_ptr<AggregationPhysicalFunction>>& aggregations,
+        const WindowAggregationConfiguration& config)
     {
         const auto fields = names(probe);
         const std::vector<QualifiedIdentifier> keyNames{fields.begin() + 2, fields.begin() + 2 + static_cast<std::ptrdiff_t>(keys)};
@@ -383,8 +378,8 @@ private:
         }
         return ChainedHashMapConfig{
             .entrySize = sizeof(ChainedHashMapEntry) + keySize + valueSize,
-            .numberOfBuckets = numberOfPartitions,
-            .pageSize = pageSize,
+            .numberOfBuckets = config.numberOfBuckets,
+            .pageSize = config.pageSize,
             .bloomFilterParams = std::nullopt,
             .fieldKeys = std::move(fieldKeys),
             .fieldValues = std::move(fieldValues),
@@ -432,9 +427,11 @@ private:
         {
             return found->second;
         }
+        /// The join's parameters are the plan's (the join's options).
+        const auto config = WindowJoinConfiguration::fromOptions({spec.options().begin(), spec.options().end()});
         Join state{
             .handlerId = getNextOperatorHandlerId(),
-            .store = std::make_unique<DefaultTimeBasedSliceStore>(spec.size_ms(), spec.slide_ms(), sliceCacheConfiguration),
+            .store = std::make_unique<DefaultTimeBasedSliceStore>(spec.size_ms(), spec.slide_ms(), config.sliceCache),
             .buildPipelines = {},
             .hash = spec.implementation() == nes::calcite::WindowJoin::HASH_JOIN,
             .type = joinType(spec.type(), true),
@@ -458,19 +455,19 @@ private:
         }
         if (state.hash)
         {
-            state.leftConfig = joinHashMapConfig(state.left, state.leftKeys);
-            state.rightConfig = joinHashMapConfig(state.right, state.rightKeys);
+            state.leftConfig = joinHashMapConfig(state.left, state.leftKeys, config);
+            state.rightConfig = joinHashMapConfig(state.right, state.rightKeys, config);
             /// As our lowering: a key's tuples live on pages of the configured page size, so a page must hold a tuple.
             for (const auto& [layout, side] : {std::pair{state.leftLayout, "left"}, std::pair{state.rightLayout, "right"}})
             {
-                if (const auto minimumPageSize = layout->getMinimumPageSize(); pageSize < minimumPageSize)
+                if (const auto minimumPageSize = layout->getMinimumPageSize(); config.pageSize < minimumPageSize)
                 {
                     throw QueryCompilerError(
                         "The {} join input needs a page size of at least {} bytes, but the configured page size is {}. Increase the page "
                         "size.",
                         side,
                         minimumPageSize,
-                        pageSize);
+                        config.pageSize);
                 }
             }
         }
@@ -478,7 +475,8 @@ private:
     }
 
     /// The hash map of a hash join's side: an entry per key, whose rows live in a paged vector (as in our lowering).
-    ChainedHashMapConfig joinHashMapConfig(const PhysicalSchema& stored, const std::vector<QualifiedIdentifier>& keys) const
+    static ChainedHashMapConfig
+    joinHashMapConfig(const PhysicalSchema& stored, const std::vector<QualifiedIdentifier>& keys, const WindowJoinConfiguration& config)
     {
         uint64_t keySize = 0;
         for (const auto& key : keys)
@@ -488,9 +486,13 @@ private:
         auto [fieldKeys, fieldValues] = ChainedEntryMemoryProvider::createFieldOffsets(stored, keys, {});
         return ChainedHashMapConfig{
             .entrySize = sizeof(ChainedHashMapEntry) + keySize + sizeof(uint32_t),
-            .numberOfBuckets = numberOfPartitions,
-            .pageSize = pageSize,
-            .bloomFilterParams = bloomFilterParams,
+            .numberOfBuckets = config.numberOfBuckets,
+            .pageSize = config.pageSize,
+            /// The in-map bloom filter, sized as our lowering sizes it; none when it is switched off.
+            .bloomFilterParams = config.bloomFilter.enableBloomFilter
+                ? std::optional{Nautilus::Interface::BloomFilterParams{
+                      config.bloomFilter.expectedEntries, config.bloomFilter.falsePositiveRate}}
+                : std::nullopt,
             .fieldKeys = std::move(fieldKeys),
             .fieldValues = std::move(fieldValues),
             .hashFunction = std::make_shared<MurMur3HashFunction>()};
@@ -648,7 +650,7 @@ private:
                 {
                     keys.emplace_back(FieldAccessPhysicalFunction(fieldAt(input, key).getFullyQualifiedName()));
                 }
-                const auto config = hashMapConfig(probe, spec.key_fields_size(), aggregations);
+                const auto config = hashMapConfig(probe, spec.key_fields_size(), aggregations, state.config);
                 auto sliceStoreRef = state.store->createSliceStoreRef(
                     [](Slice& slice, const WorkerThreadId workerThreadId, AbstractBufferProvider& bufferProvider) -> const TupleBuffer*
                     { return dynamic_cast<AggregationSlice&>(slice).getOrCreateHashMapBufferRefForWorker(bufferProvider, workerThreadId); },
@@ -671,7 +673,7 @@ private:
                 auto& state = window(spec.window());
                 /// Its first input is a build, whose output is its input: the arguments' types come from there.
                 const auto aggregations = aggregationFunctions(spec.aggregations(), inputs.at(0).outputSchema, outputSchema, keys);
-                const auto config = hashMapConfig(outputSchema, keys, aggregations);
+                const auto config = hashMapConfig(outputSchema, keys, aggregations, state.config);
                 const auto field = [&](const uint32_t index)
                 {
                     const auto& f = fieldAt(outputSchema, index);

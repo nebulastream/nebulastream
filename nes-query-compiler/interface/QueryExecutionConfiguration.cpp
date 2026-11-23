@@ -28,9 +28,7 @@
 #include <Util/Logger/Logger.hpp>
 #include <Util/Variant.hpp>
 #include <fmt/format.h>
-#include <BloomFilterConfiguration.hpp>
 #include <ErrorHandling.hpp>
-#include <SliceCacheConfiguration.hpp>
 
 namespace NES
 {
@@ -64,40 +62,6 @@ const ConfigField<bool> NAUTILUS_INLINING{
     "applied the inlining pass (NES_ENABLE_NAUTILUS_INLINING); enabling it without the pass has no effect.",
     NES_NAUTILUS_INLINING_ACTIVE};
 
-const ConfigField<uint64_t> NUMBER_OF_PARTITIONS{
-    Identifier::parse("number_of_partitions"),
-    "Number of buckets in a hash table. Fixed at query-compilation time and never grown: the hash maps do not rehash, so too low "
-    "a value lengthens the chains, while too high a one costs a chain pointer per hash map, worker thread and slice.",
-    [](const ConfigLiteral& literal)
-    {
-        return tryGetOr<int64_t>(literal, expectedType<uint64_t>())
-            .and_then(narrowConfigValue<int64_t, uint64_t>)
-            .and_then(
-                [](const uint64_t value) -> std::expected<uint64_t, Exception>
-                {
-                    if (value == 0)
-                    {
-                        return std::unexpected{InvalidConfigParameter("number_of_partitions must not be zero")};
-                    }
-                    return value;
-                });
-    },
-    uint64_t{1024}};
-
-const ConfigField<uint64_t> PAGE_SIZE{
-    Identifier::parse("page_size"),
-    "Page size of any other paged data structure",
-    [](const ConfigLiteral& literal)
-    { return tryGetOr<int64_t>(literal, expectedType<uint64_t>()).and_then(narrowConfigValue<int64_t, uint64_t>); },
-    uint64_t{1024}};
-
-const ConfigField<uint64_t> NUMBER_OF_RECORDS_PER_KEY{
-    Identifier::parse("number_of_records_per_key"),
-    "Expected number of records per key, for example in a hash join. If set too low or high affects the performance.",
-    [](const ConfigLiteral& literal)
-    { return tryGetOr<int64_t>(literal, expectedType<uint64_t>()).and_then(narrowConfigValue<int64_t, uint64_t>); },
-    uint64_t{10}};
-
 const ConfigField<uint64_t> OPERATOR_BUFFER_SIZE{
     Identifier::parse("operator_buffer_size"),
     "Buffer size of a operator e.g. during scan",
@@ -110,16 +74,7 @@ const ConfigField<uint64_t> OPERATOR_BUFFER_SIZE{
 
 Schema<QualifiedErasedConfigField, Ordered> QueryExecutionConfiguration::getConfigSchema()
 {
-    return createConfigSchema(
-        Identifier::parse("default_query_execution"),
-        EXECUTION_MODE,
-        NAUTILUS_INLINING,
-        PAGE_SIZE,
-        NUMBER_OF_PARTITIONS,
-        NUMBER_OF_RECORDS_PER_KEY,
-        OPERATOR_BUFFER_SIZE,
-        SliceCacheConfiguration::getConfigSchema(),
-        BloomFilterConfiguration::getConfigSchema());
+    return createConfigSchema(Identifier::parse("default_query_execution"), EXECUTION_MODE, NAUTILUS_INLINING, OPERATOR_BUFFER_SIZE);
 }
 
 QueryExecutionConfiguration QueryExecutionConfiguration::fromConfig(const InstantiatedConfig& config)
@@ -131,15 +86,7 @@ QueryExecutionConfiguration QueryExecutionConfiguration::fromConfig(const Instan
             "nautilus_inlining is enabled, but this build did not apply the nautilus inlining pass "
             "(NES_ENABLE_NAUTILUS_INLINING). Proxy functions will not be inlined.");
     }
-    return {
-        config.get(EXECUTION_MODE),
-        nautilusInlining,
-        config.get(NUMBER_OF_PARTITIONS),
-        config.get(PAGE_SIZE),
-        config.get(NUMBER_OF_RECORDS_PER_KEY),
-        config.get(OPERATOR_BUFFER_SIZE),
-        SliceCacheConfiguration::fromConfig(config),
-        BloomFilterConfiguration::fromConfig(config)};
+    return {config.get(EXECUTION_MODE), nautilusInlining, config.get(OPERATOR_BUFFER_SIZE)};
 }
 
 }

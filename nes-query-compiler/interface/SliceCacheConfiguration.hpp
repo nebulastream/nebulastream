@@ -15,18 +15,14 @@
 #pragma once
 
 #include <cstdint>
-#include <Configurations/ConfigField.hpp>
-#include <Configurations/InstantiatedConfigValue.hpp>
-#include <Schema/Schema.hpp>
-#include <Schema/SchemaFwd.hpp>
 
 namespace NES
 {
 
+/// The cache of the slices that each worker thread accesses; part of the parameters of a window's or join's state
+/// (OperatorConfiguration).
 struct SliceCacheConfiguration
 {
-    static Schema<QualifiedErasedConfigField, Ordered> getConfigSchema();
-
     SliceCacheConfiguration() = delete;
 
     SliceCacheConfiguration(bool enableSliceCache, uint64_t numberOfEntries)
@@ -36,7 +32,5 @@ struct SliceCacheConfiguration
 
     bool enableSliceCache;
     uint64_t numberOfEntries;
-
-    static SliceCacheConfiguration fromConfig(const InstantiatedConfig& config);
 };
 }

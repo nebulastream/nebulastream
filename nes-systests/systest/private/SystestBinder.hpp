@@ -20,15 +20,16 @@
 #include <string>
 #include <vector>
 
+#include <variant>
+#include <Calcite/QueryOptimizerConfiguration.hpp>
 #include <Config/Config.hpp>
 #include <DataTypes/UnboundField.hpp>
-#include <variant>
 #include <Model/RunnableTestFile.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Util/Pointers.hpp>
-#include <PhysicalQuery.hpp>
 #include <ErrorHandling.hpp>
+#include <PhysicalQuery.hpp>
 
 namespace NES
 {
@@ -66,10 +67,13 @@ public:
     /// Other partitions can still be bound afterwards, because the rewriter prefixes each partition's names.
     /// An unbindable test case yields an error entry, not a throw: a test may expect that error.
     /// calciteSources: plan the queries with Calcite, offering it the file's sources under their declared names.
+    /// optimizer: the partition's optimizer configuration (the run's, with the file's optimizer settings, e.g. operator
+    /// parameters), which the plans carry.
     [[nodiscard]] BoundTestFile bind(
         std::span<const std::string> setupSql,
         std::span<const RewrittenTestCase> testCases,
         const std::string& partitionKey,
+        const QueryOptimizerConfiguration& optimizer,
         const OriginalNames* calciteSources = nullptr);
 
     ~SystestBinder();

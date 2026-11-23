@@ -97,13 +97,14 @@ struct SystestBinder::Impl
     }
 
     /// Id includes the partition key: partitions repeat query numbers, and the coordinator rejects duplicate ids.
-    [[nodiscard]] BoundTestFile
-    bind(
+    [[nodiscard]] BoundTestFile bind(
         const std::span<const std::string> setupSql,
         const std::span<const RewrittenTestCase> testCases,
         const std::string& partitionKey,
+        const QueryOptimizerConfiguration& optimizer,
         const OriginalNames* calciteSources)
     {
+        this->optimizer = optimizer;
         this->calciteSources = calciteSources;
         BoundTestFile bound;
         for (const auto& sql : setupSql)
@@ -226,7 +227,7 @@ private:
         return computeExplainOutput(*explainStatement, plan(explainStatement->sql, "explain"));
     }
 
-    /// As our optimizer's join_strategy NESTED_LOOP_JOIN, for physical plans.
+    /// The optimizer configuration of the partition being bound (see bind).
     QueryOptimizerConfiguration optimizer;
     /// One catalog set for the whole run, which the rewriter's prefixing keeps collision-free.
     std::shared_ptr<SourceCatalog> sourceCatalog;
@@ -250,9 +251,10 @@ BoundTestFile SystestBinder::bind(
     const std::span<const std::string> setupSql,
     const std::span<const RewrittenTestCase> testCases,
     const std::string& partitionKey,
+    const QueryOptimizerConfiguration& optimizer,
     const OriginalNames* calciteSources)
 {
-    return impl->bind(setupSql, testCases, partitionKey, calciteSources);
+    return impl->bind(setupSql, testCases, partitionKey, optimizer, calciteSources);
 }
 
 SystestBinder::~SystestBinder() = default;
