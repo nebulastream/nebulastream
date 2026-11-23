@@ -52,7 +52,7 @@ details.step.same > summary { color: #9ca3af; }
 .body { padding: .3rem .8rem .8rem; }
 .graph { overflow-x: auto; text-align: center; }
 .graph svg { max-width: 100%; height: auto; }
-.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.pair { display: grid; grid-template-columns: 2fr 3fr; gap: 1rem; }
 .pair > div { min-width: 0; border: 1px solid #f1f5f9; border-radius: 6px; padding: .3rem; }
 .pair h5 { margin: .1rem 0 .4rem; font-size: .8rem; font-weight: 600; color: #6b7280; text-transform: uppercase; letter-spacing: .03em; }
 .pair h5 .of { text-transform: none; font-weight: normal; letter-spacing: 0; }
@@ -161,9 +161,14 @@ def text(plan):
     return '<details class="text"><summary>text</summary><pre data-ref="%s"></pre></details>' % stored(plan)
 
 
+def unmarked(dot):
+    """The graph without the marker of the operators that a rule changed (PlanGraph: a red border): an input shows none."""
+    return dot.replace(', color="#dc2626", penwidth=3', ', color="#9ca3af"')
+
+
 def pair(before, before_label, after, after_label):
-    """Two plans next to each other: before (a dict with dot and plan, or None: there is none) and after."""
-    left = ('<div><h5>%s</h5>%s%s</div>' % (before_label, graph(before["dot"]), text(before["plan"])) if before
+    """Two plans next to each other: before (a dict with dot and plan, or None: there is none), smaller, and after."""
+    left = ('<div><h5>%s</h5>%s%s</div>' % (before_label, graph(unmarked(before["dot"])), text(before["plan"])) if before
             else '<div><h5>%s</h5><p class="none">none: the query (SQL above)</p></div>' % before_label)
     return '<div class="pair">%s<div><h5>%s</h5>%s%s</div></div>' % (left, after_label, graph(after["dot"]), text(after["plan"]))
 
