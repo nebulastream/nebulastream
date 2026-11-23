@@ -150,6 +150,17 @@ nes_prune_build_cache() {
   fi
 }
 
+# Copy the shared libraries that the binary loads from outside the system's directories (e.g. the
+# Calcite planner, libnes-calcite-planner.so, which it finds through a RUNPATH into the build tree)
+# into <ctx>/lib, which the images copy to /usr/lib, as the release images do (PackageDockerImages.cmake).
+nes_copy_build_libraries() {
+  local bin_path="$1"
+  local ctx="$2"
+  mkdir -p "$ctx/lib"
+  ldd "$bin_path" | awk '$2 == "=>" && $3 ~ /^\// && $3 !~ /^\/(lib|lib64|usr)\// {print $3}' \
+    | while read -r lib; do cp "$(realpath "$lib")" "$ctx/lib/$(basename "$lib")"; done
+}
+
 # Build a worker-style image (FROM $NES_RUNTIME_BASE_IMAGE, COPY <bin>, ENTRYPOINT <bin>).
 # Exports the resulting image tag under the env var named in arg1.
 nes_build_runtime_image() {
@@ -162,9 +173,11 @@ nes_build_runtime_image() {
   local image_tag="${prefix}-${suffix}"
   local ctx=$(mktemp -d)
   cp "$(realpath "$bin_path")" "$ctx/$container_bin"
+  nes_copy_build_libraries "$bin_path" "$ctx"
   docker build --pull=false --network=none --load -t "$image_tag" -f - "$ctx" <<EOF
     FROM $NES_RUNTIME_BASE_IMAGE
     COPY $container_bin /usr/bin
+    COPY lib/ /usr/lib/
     ENTRYPOINT ["$container_bin"]
 EOF
   rm -rf "$ctx"
@@ -184,9 +197,11 @@ nes_build_app_image() {
   local image_tag="${prefix}-${suffix}"
   local ctx=$(mktemp -d)
   cp "$(realpath "$bin_path")" "$ctx/$container_bin"
+  nes_copy_build_libraries "$bin_path" "$ctx"
   docker build --pull=false --network=none --load -t "$image_tag" -f - "$ctx" <<EOF
     FROM $NES_RUNTIME_BASE_IMAGE
     COPY $container_bin /usr/bin
+    COPY lib/ /usr/lib/
 EOF
   rm -rf "$ctx"
   nes_prune_build_cache
