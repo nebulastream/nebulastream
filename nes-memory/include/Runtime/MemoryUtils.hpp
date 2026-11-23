@@ -26,6 +26,10 @@ TupleBuffer deepCopyBuffer(const TupleBuffer& buffer, AbstractBufferProvider& pr
 /// Returns a buffer for the specified size and optimizes internally for either pooled or unpooled.
 /// TODO #1582: This logic will be refactored into the Buffer Provider
 TupleBuffer getBuffer(uint64_t size, AbstractBufferProvider& provider);
+
+/// Returns a pooled buffer of the default size if `size` is at most the default size.
+/// If `size` is larger, returns an unpooled buffer of exactly `size`.
+TupleBuffer getPooledBufferIfFits(uint64_t size, AbstractBufferProvider& provider);
 }
 
 /**
