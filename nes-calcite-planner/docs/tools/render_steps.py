@@ -1,21 +1,32 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["sqlparse", "pygments"]
+# ///
 """Renders the JSON of DumpSteps.java as an HTML page: per query, every planner step as a graph, and for the rule-based
 steps the plan after each rule. Graphs are Graphviz DOT, drawn in the browser by viz.js.
 
-python3 render_steps.py <steps.json> <out.html>
+uv run render_steps.py <steps.json> <out.html>
 
 The CLI writes the same JSON for the queries of a topology file: nes-cli -t <topology> dump --steps <steps.json>.
 
 With --systest, for the requests of a systest run (DumpSteps.java --requests): one page per test file and an index.
-python3 render_steps.py --systest <steps.json> <nes-systests directory> <out directory>
+uv run render_steps.py --systest <steps.json> <nes-systests directory> <out directory>
 
 --viz <viz-standalone.js> first puts viz.js into the pages (otherwise they load it from a CDN).
+
+The queries are formatted (sqlparse) and highlighted (Pygments): uv installs both (the script metadata above).
 """
 import html
 import json
 import os
 import re
 import sys
+
+import sqlparse
+from pygments import highlight
+from pygments.formatters import HtmlFormatter
+from pygments.lexers import SqlLexer
 
 EXAMPLES_INTRO = """<h1>Calcite planner steps</h1>
 <p>Each query is planned by <code>Planner.plan</code> with <code>detailed_steps</code>. Every step shows the plan after it,
@@ -32,6 +43,7 @@ PAGE = """<!doctype html>
 body { font-family: -apple-system, Helvetica, Arial, sans-serif; margin: 2rem auto; max-width: 1200px; color: #1f2937; }
 h1 { font-size: 1.6rem; } h2 { font-size: 1.2rem; margin-top: 2.5rem; border-top: 1px solid #e5e7eb; padding-top: 1.2rem; }
 code.sql { display: block; background: #f3f4f6; padding: .7rem; border-radius: 6px; white-space: pre-wrap; }
+@@SQL_STYLE@@
 details.step { border: 1px solid #e5e7eb; border-radius: 8px; margin: .5rem 0; background: #fff; }
 details.step > summary { cursor: pointer; padding: .5rem .8rem; font-weight: 600; }
 details.step > summary .meta { font-weight: normal; color: #6b7280; margin-left: .5rem; }
@@ -222,9 +234,18 @@ def step_html(step, previous_plan, last):
     return "".join(parts)
 
 
+SQL_FORMATTER = HtmlFormatter(nowrap=True, cssclass="sql", style="default")
+
+
+def sql_html(sql):
+    """The query formatted (one clause per line, the case as written) and highlighted, as HTML."""
+    formatted = sqlparse.format(sql, reindent=True, indent_width=2, wrap_after=100).strip()
+    return highlight(formatted, SqlLexer(), SQL_FORMATTER).rstrip("\n")
+
+
 def query_html(title, query):
     section = ['<h2 id="%s">%s</h2><code class="sql">%s</code>' % (html.escape(title.replace(" ", "-")), html.escape(title),
-                                                                     html.escape(query["sql"]))]
+                                                                     sql_html(query["sql"]))]
     if query["error"]:
         section.append('<p class="error">%s</p>' % html.escape(query["error"]))
     previous = None
@@ -239,7 +260,7 @@ viz_script = VIZ_CDN
 
 
 def page(title, intro, sections):
-    return (PAGE.replace("@@VIZ@@", viz_script).replace("@@TITLE@@", html.escape(title)).replace("@@INTRO@@", intro)
+    return (PAGE.replace("@@VIZ@@", viz_script).replace("@@SQL_STYLE@@", SQL_FORMATTER.get_style_defs("code.sql")).replace("@@TITLE@@", html.escape(title)).replace("@@INTRO@@", intro)
             .replace("@@SECTIONS@@", "\n".join(sections)))
 
 

@@ -30,6 +30,6 @@ echo "$(ls "$work/requests" | wc -l) requests saved"
 
 mkdir -p "$out"
 "$java" -cp target/nes-calcite-planner.jar docs/tools/DumpSteps.java "$out/steps.json" --requests "$work/requests"
-python3 docs/tools/render_steps.py "${viz[@]}" --systest "$out/steps.json" "$tests" "$out"
+uv run docs/tools/render_steps.py "${viz[@]}" --systest "$out/steps.json" "$tests" "$out"
 rm -rf "$work"
 echo "written: $out/index.html and $out/all.html (everything in one page)"

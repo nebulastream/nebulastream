@@ -11,5 +11,5 @@ json=$(mktemp)
   "SELECT window_start, id % 4 AS k, AVG(val) AS a FROM TABLE(HOP(TABLE events, DESCRIPTOR(ts), INTERVAL '1' SECOND, INTERVAL '2' SECOND)) GROUP BY window_start, window_end, id % 4" \
   "finite: SELECT id, val FROM events e WHERE val > (SELECT AVG(val) FROM events2 e2 WHERE e2.id = e.id)" \
   "finite: SELECT id FROM events e WHERE EXISTS (SELECT 1 FROM events2 e2 WHERE e2.id = e.id AND e2.val > e.val)"
-python3 docs/tools/render_steps.py "$json" docs/planner-steps.html
+uv run docs/tools/render_steps.py "$json" docs/planner-steps.html
 rm -f "$json"
