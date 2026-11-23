@@ -88,6 +88,8 @@ struct PlannedPhysicalQuery
     std::string explain;
     /// The planner's steps (for EXPLAIN VERBOSE, and with detailed steps for the HTML of nes-calcite-planner/docs/tools).
     std::vector<PlanStep> steps;
+    /// The placed plan (a serialized substrait::Plan), e.g. to store it (storedPlan).
+    std::string substraitPlan;
 };
 
 /// Plans a single SELECT with Calcite down to its pipelines and places them on the workers of `workerCatalog`; we neither
@@ -109,6 +111,21 @@ PlannedPhysicalQuery planPhysical(
     const ModelCatalog* models = nullptr,
     const QueryOptimizerConfiguration& optimizer = defaultConfiguration<QueryOptimizerConfiguration>(),
     bool detailedSteps = false);
+
+/// A planned query as a stored plan (nes::calcite::StoredPlan as JSON): its query and sink clause, for reference, and its
+/// placed physical plan, whose operators carry all their parameters. Change it by hand and run it with bindStoredPlan.
+std::string storedPlan(std::string_view sql, std::string_view sinkClause, const PlannedPhysicalQuery& planned);
+
+/// A stored plan (see storedPlan) bound to the catalogs of this run, without the planner: its physical sources by their
+/// logical source (as the plan names it; with sourceNames as in planPhysical) and position, the sink by sinkClause (empty:
+/// the stored one). The plan's workers must exist. Throws if the JSON is not a stored plan, or a source is not there.
+PlannedPhysicalQuery bindStoredPlan(
+    std::string_view storedPlanJson,
+    std::string_view sinkClause,
+    const SourceCatalog& sourceCatalog,
+    const SinkCatalog& sinkCatalog,
+    const std::unordered_map<std::string, std::string>& sourceNames = {},
+    const ModelCatalog* models = nullptr);
 
 /// Plans a query statement, "SELECT ... INTO <sink>", as planPhysical does, with the optimizer configuration (e.g. its finite_inputs).
 PlannedPhysicalQuery planStatement(

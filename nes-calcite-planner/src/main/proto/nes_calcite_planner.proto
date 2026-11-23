@@ -6,6 +6,7 @@ option java_package = "nes.calcite.proto";
 option java_multiple_files = true;
 
 import "substrait/algebra.proto";
+import "substrait/plan.proto";
 
 // The request and response of the planner (NativePlanner.plan, called through the native library): a SELECT query
 // planned with Calcite down to placed physical pipelines, as a Substrait plan.
@@ -114,6 +115,15 @@ message PlanRequest {
   // with its value (the optimizer's configuration, optimizer.operators). The planner writes them into each such operator
   // of the plan, so that the plan carries them all.
   map<string, OperatorOptions> operator_options = 16;
+}
+
+// A placed physical plan as a file (as JSON, see Calcite::storedPlan), to change by hand and run again without the planner
+// (Calcite::bindStoredPlan): the query it was planned from, for reference, its sink clause, and the plan. Its physical
+// sources are bound to the catalog of the run by their logical source and position (PhysicalOperator.Source).
+message StoredPlan {
+  string sql = 1;
+  string sink = 2;
+  substrait.Plan plan = 3;
 }
 
 // The options of one kind of physical operator: option -> value (a config literal, e.g. 1024, true, 0.01).
@@ -339,6 +349,11 @@ message PhysicalOperator {
   message Source {
     uint64 physical_source_id = 1;
     uint64 origin_id = 2;
+    // A physical source of the catalog, also by a reference that stays valid across runs (whose ids differ): the logical
+    // source, as the query names it, and the position of the physical source among its physical sources. A stored plan
+    // is bound to the catalog of its run through it (Calcite::bindStoredPlan).
+    string logical_source = 4;
+    uint32 physical_source_index = 5;
     // An anonymous source in FROM (e.g. TABLE(FILE(...))), instead of a physical source of the catalog.
     AnonymousSource anonymous = 3;
   }

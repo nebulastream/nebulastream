@@ -212,6 +212,18 @@ std::string completeSourceFunctions(const std::string& query, const std::filesys
     }
     return result;
 }
+
+/// The file of a stored plan statement, `PLAN 'plans/file.json'`, or nullopt for a query.
+std::optional<std::filesystem::path> storedPlanPath(const std::string_view query)
+{
+    static const std::regex Plan{R"(^\s*PLAN\s+'([^']+)'\s*$)", std::regex::icase};
+    std::match_results<std::string_view::const_iterator> match;
+    if (std::regex_match(query.begin(), query.end(), match, Plan))
+    {
+        return std::filesystem::path{match[1].str()};
+    }
+    return std::nullopt;
+}
 }
 
 /// Calcite's dialect is not ours, so the query itself stays as written; its sources are offered to Calcite under their
@@ -230,7 +242,12 @@ Emitter::emitCalciteSelect(const std::string& sql, const SystestQueryId id, cons
         return RewrittenSql{.sql = sql, .resultFile = std::nullopt, .inputFiles = {}};
     }
     const auto& [writtenQuery, sinkClause] = querySink;
-    const auto query = completeSourceFunctions(writtenQuery, context.testDataDir, context.sourceHost);
+    auto query = completeSourceFunctions(writtenQuery, context.testDataDir, context.sourceHost);
+    /// A stored plan: its file, relative to the test file.
+    if (const auto plan = storedPlanPath(query))
+    {
+        query = fmt::format("PLAN '{}'", plan->is_absolute() ? plan->string() : (context.testFileDir / *plan).string());
+    }
     const auto dummyQuery = std::string{"SELECT * FROM CALCITE_SINK_REWRITE INTO "};
     auto rewritten = emitNesSelect(dummyQuery + sinkClause, id, resultDiscriminator);
     if (not rewritten.sql.starts_with(dummyQuery))

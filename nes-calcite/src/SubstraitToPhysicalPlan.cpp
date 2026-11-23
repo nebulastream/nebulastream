@@ -21,6 +21,7 @@
 #include <rfl/json/write.hpp>
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -76,6 +77,7 @@
 #include <Watermark/EventTimeWatermarkAssignerPhysicalOperator.hpp>
 #include <Watermark/TimeFunction.hpp>
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 #include <google/protobuf/io/coded_stream.h>
 #include <magic_enum/magic_enum.hpp>
 #include <substrait/algebra.pb.h>
@@ -301,15 +303,37 @@ private:
         std::unique_ptr<DefaultTimeBasedSliceStore> store;
         std::vector<uint32_t> buildPipelines;
         WindowAggregationConfiguration config;
+        /// As the plan gives them: each of the window's operators has a copy, which must be the same.
+        std::map<std::string, std::string> options;
     };
+
+    /// The options of a window's or join's state, the same in each of its operators: a plan changed by hand must change
+    /// every copy.
+    static void checkSameOptions(
+        const std::map<std::string, std::string>& state, const std::map<std::string, std::string>& copy, const std::string_view what)
+    {
+        if (state != copy)
+        {
+            throw UnsupportedQuery(
+                "the operators of one {} state have different options ({} and {}): change the options of each of its operators",
+                what,
+                fmt::join(state | std::views::transform([](const auto& option) { return fmt::format("{}={}", option.first, option.second); }), ", "),
+                fmt::join(copy | std::views::transform([](const auto& option) { return fmt::format("{}={}", option.first, option.second); }), ", "));
+        }
+    }
     std::unordered_map<uint32_t, Window> windows;
 
     Window& window(const nes::calcite::PhysicalOperator::Window& spec)
     {
+        const std::map<std::string, std::string> options{spec.options().begin(), spec.options().end()};
         auto found = windows.find(spec.handler());
+        if (found != windows.end())
+        {
+            checkSameOptions(found->second.options, options, "window");
+        }
         if (found == windows.end())
         {
-            auto config = WindowAggregationConfiguration::fromOptions({spec.options().begin(), spec.options().end()});
+            auto config = WindowAggregationConfiguration::fromOptions(options);
             found = windows
                         .emplace(
                             spec.handler(),
@@ -317,7 +341,8 @@ private:
                                 .handlerId = getNextOperatorHandlerId(),
                                 .store = std::make_unique<DefaultTimeBasedSliceStore>(spec.size_ms(), spec.slide_ms(), config.sliceCache),
                                 .buildPipelines = {},
-                                .config = config})
+                                .config = config,
+                                .options = options})
                         .first;
         }
         return found->second;
@@ -403,6 +428,8 @@ private:
         std::vector<QualifiedIdentifier> rightKeys;
         std::optional<ChainedHashMapConfig> leftConfig;
         std::optional<ChainedHashMapConfig> rightConfig;
+        /// As the plan gives them: the builds and the probe each have a copy, which must be the same.
+        std::map<std::string, std::string> options;
     };
     std::unordered_map<uint32_t, Join> joins;
 
@@ -423,12 +450,14 @@ private:
 
     Join& join(const nes::calcite::PhysicalOperator::Join& spec)
     {
+        const std::map<std::string, std::string> options{spec.options().begin(), spec.options().end()};
         if (const auto found = joins.find(spec.handler()); found != joins.end())
         {
+            checkSameOptions(found->second.options, options, "join");
             return found->second;
         }
         /// The join's parameters are the plan's (the join's options).
-        const auto config = WindowJoinConfiguration::fromOptions({spec.options().begin(), spec.options().end()});
+        const auto config = WindowJoinConfiguration::fromOptions(options);
         Join state{
             .handlerId = getNextOperatorHandlerId(),
             .store = std::make_unique<DefaultTimeBasedSliceStore>(spec.size_ms(), spec.slide_ms(), config.sliceCache),
@@ -442,7 +471,8 @@ private:
             .leftKeys = {},
             .rightKeys = {},
             .leftConfig = std::nullopt,
-            .rightConfig = std::nullopt};
+            .rightConfig = std::nullopt,
+            .options = options};
         state.leftLayout = std::make_shared<DefaultPagedVectorTupleLayout>(state.left);
         state.rightLayout = std::make_shared<DefaultPagedVectorTupleLayout>(state.right);
         for (const auto key : spec.left_key_fields())

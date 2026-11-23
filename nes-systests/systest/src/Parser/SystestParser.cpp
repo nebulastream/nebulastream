@@ -364,7 +364,9 @@ std::optional<TokenType> SystestParser::getTokenIfValid(const std::string& line)
 {
     /// Query is a special case as it's identifying token is not space seperated
     /// WITH: common table expressions, which only `# calcite` files can plan.
-    if (const auto lower = toLowerCase(line); lower.starts_with(toLowerCase(QueryToken)) or lower.starts_with("with "))
+    /// PLAN: a stored physical plan instead of a query, `PLAN 'plans/file.json' INTO sink` (see SystestBinder).
+    if (const auto lower = toLowerCase(line);
+        lower.starts_with(toLowerCase(QueryToken)) or lower.starts_with("with ") or lower.starts_with("plan "))
     {
         return TokenType::QUERY;
     }

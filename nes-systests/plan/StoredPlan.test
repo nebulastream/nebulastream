@@ -1,0 +1,37 @@
+# name: plan/StoredPlan.test
+# description: Runs stored physical plans instead of queries (PLAN 'file' INTO sink): the plan of query 1, which
+#              systest --dump-plans wrote, unchanged and with one parameter of one operator changed by hand. The plans
+#              name their physical sources by logical source and position, so the files hold across runs; their workers
+#              and data addresses are those of the default topology (two-node.yaml).
+# groups: [Join]
+
+CREATE LOGICAL SOURCE wideStream(id UINT64 NOT NULL, timestamp1 UINT64 NOT NULL, f01 UINT64 NOT NULL, f02 UINT64 NOT NULL, f03 UINT64 NOT NULL, f04 UINT64 NOT NULL, f05 UINT64 NOT NULL, f06 UINT64 NOT NULL, f07 UINT64 NOT NULL, f08 UINT64 NOT NULL, f09 UINT64 NOT NULL, f10 UINT64 NOT NULL, f11 UINT64 NOT NULL, f12 UINT64 NOT NULL, f13 UINT64 NOT NULL, f14 UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR wideStream TYPE File;
+ATTACH INLINE
+1,1000,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+
+CREATE LOGICAL SOURCE wideStream2(id2 UINT64 NOT NULL, timestamp2 UINT64 NOT NULL, g01 UINT64 NOT NULL, g02 UINT64 NOT NULL, g03 UINT64 NOT NULL, g04 UINT64 NOT NULL, g05 UINT64 NOT NULL, g06 UINT64 NOT NULL, g07 UINT64 NOT NULL, g08 UINT64 NOT NULL, g09 UINT64 NOT NULL, g10 UINT64 NOT NULL, g11 UINT64 NOT NULL, g12 UINT64 NOT NULL, g13 UINT64 NOT NULL, g14 UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR wideStream2 TYPE File;
+ATTACH INLINE
+1,1000,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+
+# Query 1: the query that the plans were made from.
+SELECT l.window_start AS "START", l.window_end AS "END",
+       l.id, l.timestamp1, l.f01, l.f02, l.f03, l.f04, l.f05, l.f06, l.f07, l.f08, l.f09, l.f10, l.f11, l.f12, l.f13, l.f14, r.id2, r.timestamp2, r.g01, r.g02, r.g03, r.g04, r.g05, r.g06, r.g07, r.g08, r.g09, r.g10, r.g11, r.g12, r.g13, r.g14
+FROM TABLE(TUMBLE(TABLE wideStream, DESCRIPTOR(timestamp1), INTERVAL '1' SECOND)) AS l
+JOIN TABLE(TUMBLE(TABLE wideStream2, DESCRIPTOR(timestamp2), INTERVAL '1' SECOND)) AS r
+ON l.window_start = r.window_start AND id = id2
+INTO Checksum();
+----
+1 3677
+
+# Query 2: its plan, as systest --dump-plans wrote it: the same result.
+PLAN 'plans/WideJoin.json' INTO Checksum();
+----
+1 3677
+
+# Query 3: its plan with the join's page_size changed from 1024 to 128 (in each of its three operators), too small for
+# a row of 16 UINT64 fields: the worker rejects it, so the plan's parameter is the one that applies.
+PLAN 'plans/WideJoinSmallPages.json' INTO Checksum();
+----
+ERROR QueryCompilerError

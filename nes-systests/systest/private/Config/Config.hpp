@@ -79,6 +79,9 @@ struct SystestConfiguration final
     /// Run controls shared by the scheduler and CLI.
     uint64_t shuffleSeed = 0;
     uint64_t queryTimeoutSeconds = 300;
+    /// Write the placed physical plan of each query to this directory (`<query id>.json`, a stored plan), e.g. to change a
+    /// parameter of one operator and run it with a `PLAN 'file.json' INTO sink` statement. Empty: write none.
+    std::string dumpPlansDir;
     uint64_t benchmarkRounds = 1;
     uint64_t endlessRounds = 0;
     uint64_t endlessSeconds = 0;

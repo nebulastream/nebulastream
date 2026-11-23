@@ -126,6 +126,7 @@ std::vector<RunnablePartition> TestFilePreparer::prepare(const DiscoveredTestFil
                 .name = testFile.getName().getRawValue(),
                 .workingDir = workingDir,
                 .testDataDir = testDataDir,
+                .testFileDir = testFile.file.parent_path(),
                 .sourceHost = defaultSourceHost,
                 .sinkHost = defaultSinkHost});
         nameOwners.claim(runnable.originalNames, testFile.file);

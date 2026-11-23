@@ -852,9 +852,11 @@ void doQuerySubmission(const argparse::ArgumentParser& program, const argparse::
 {
     auto topologyConfig = getTopologyPath(program);
     auto statements = loadStatements(topologyConfig);
-    auto queries = loadQueries(program, subcommand, topologyConfig);
+    /// start --physical runs a stored plan instead of queries.
+    const bool storedPlan = program.is_subcommand_used("start") and subcommand.is_used("--physical");
+    auto queries = storedPlan ? std::vector<std::string>{} : loadQueries(program, subcommand, topologyConfig);
     const auto optimizer = loadQueryOptimizerConfiguration(topologyConfig);
-    if (queries.empty())
+    if (queries.empty() and not storedPlan)
     {
         throw NES::InvalidConfigParameter("No queries");
     }
@@ -873,7 +875,29 @@ void doQuerySubmission(const argparse::ArgumentParser& program, const argparse::
     const NES::QueryCatalogs catalogs{
         .sourceCatalog = sourceCatalog, .sinkCatalog = sinkCatalog, .workerCatalog = workerCatalog, .modelCatalog = modelCatalog};
 
-    if (program.is_subcommand_used("start"))
+    if (storedPlan)
+    {
+        /// A plan that dump --physical wrote (and maybe someone changed), bound to this topology's catalogs.
+        const auto path = subcommand.get<std::string>("--physical");
+        std::ifstream in(path);
+        if (not in)
+        {
+            throw NES::InvalidConfigParameter("cannot read the stored plan {}", path);
+        }
+        const std::string json{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+        auto planned = NES::Calcite::bindStoredPlan(json, "", *sourceCatalog, *sinkCatalog, {}, modelCatalog.get());
+        NES::QueryStatementHandler queryStatementHandler{queryManager, catalogs, optimizer};
+        auto result = queryStatementHandler.startPhysical(std::move(planned.parts));
+        if (not result)
+        {
+            throw std::move(result.error());
+        }
+        auto queryDescriptor = queryManager->getQuery(result->id);
+        INVARIANT(queryDescriptor.has_value(), "Query should exist in the query manager if it started");
+        NES::CLI::QueryStateBackend stateBackend;
+        std::cout << stateBackend.store(result->id, *queryDescriptor).toString() << '\n';
+    }
+    else if (program.is_subcommand_used("start"))
     {
         NES::CLI::QueryStateBackend stateBackend;
         NES::QueryStatementHandler queryStatementHandler{queryManager, catalogs, optimizer};
@@ -900,6 +924,23 @@ void doQuerySubmission(const argparse::ArgumentParser& program, const argparse::
             writePlannerSteps(subcommand.get<std::string>("--steps"), queries, catalogs, optimizer);
         }
         NES::QueryStatementHandler queryStatementHandler{queryManager, catalogs, optimizer};
+        if (subcommand.is_used("--physical"))
+        {
+            if (queries.size() != 1)
+            {
+                throw NES::InvalidConfigParameter("dump --physical writes the plan of one query, got {}", queries.size());
+            }
+            const auto path = subcommand.get<std::string>("--physical");
+            std::ofstream out(path);
+            if (not out)
+            {
+                throw NES::InvalidConfigParameter("cannot write the stored plan to {}", path);
+            }
+            const auto [sql, sinkClause] = NES::Calcite::splitSink(queries.front());
+            const auto planned
+                = NES::Calcite::planStatement(queries.front(), *sourceCatalog, *sinkCatalog, *workerCatalog, modelCatalog.get(), optimizer);
+            out << NES::Calcite::storedPlan(sql, sinkClause, planned) << '\n';
+        }
         for (const auto& query : queries)
         {
             auto result = queryStatementHandler(NES::ExplainQueryStatement{.sql = query});
@@ -936,6 +977,8 @@ int main(int argc, char** argv)
 
         ArgumentParser startQuery("start");
         startQuery.add_argument("queries").nargs(argparse::nargs_pattern::any);
+        startQuery.add_argument("--physical")
+            .help("Run the stored plan in this file (written by dump --physical, maybe changed by hand) instead of queries");
 
         ArgumentParser stopQuery("stop");
         stopQuery.add_argument("queryId").nargs(argparse::nargs_pattern::at_least_one);
@@ -945,10 +988,14 @@ int main(int argc, char** argv)
 
         ArgumentParser dump("dump");
         dump.add_argument("queries").nargs(argparse::nargs_pattern::any);
-        dump.add_argument("--steps")
-            .help("Also write every planner step of each query as JSON to this file, the input of "
-                  "nes-calcite-planner/docs/tools/render_steps.py (an HTML page per query: a graph per step and the plan after "
-                  "each rule)");
+        dump.add_argument("--physical")
+            .help(
+                "Also write the placed physical plan of the query to this file (JSON), with every parameter of its operators; "
+                "change it and run it with start --physical");
+        dump.add_argument("--steps").help(
+            "Also write every planner step of each query as JSON to this file, the input of "
+            "nes-calcite-planner/docs/tools/render_steps.py (an HTML page per query: a graph per step and the plan after "
+            "each rule)");
 
         program.add_subparser(startQuery);
         program.add_subparser(stopQuery);

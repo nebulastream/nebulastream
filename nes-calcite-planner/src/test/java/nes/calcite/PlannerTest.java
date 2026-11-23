@@ -485,6 +485,11 @@ class PlannerTest {
         assertEquals(2, count(parts.get("cloud"), PlannerTest::isNetworkSource), "from s1's relay and s2 on mid");
         assertEquals(1, count(parts.get("cloud"), PlannerTest::readsSource), "s2 on cloud stays local");
         assertEquals(1, count(parts.get("mid"), PlannerTest::isNetworkSource), "the relay of s1");
+        /// Each physical source also by a reference that stays valid across runs: its logical source and its position.
+        java.util.Set<String> references = parts.values().stream().flatMap(List::stream).flatMap(List::stream)
+            .filter(PlannerTest::readsSource).map(o -> o.getSource().getLogicalSource() + "#" + o.getSource().getPhysicalSourceIndex())
+            .collect(java.util.stream.Collectors.toSet());
+        assertEquals(java.util.Set.of("s1#0", "s2#0", "s2#1"), references);
 
         /// Every channel has one sender and one receiver, on neighbouring workers.
         List<PhysicalOperator> all = parts.values().stream().flatMap(List::stream).flatMap(List::stream).toList();

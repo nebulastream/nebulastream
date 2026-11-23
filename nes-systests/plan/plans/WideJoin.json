@@ -1,0 +1,2682 @@
+{
+  "sql": "SELECT l.window_start AS \"START\", l.window_end AS \"END\",\n       l.id, l.timestamp1, l.f01, l.f02, l.f03, l.f04, l.f05, l.f06, l.f07, l.f08, l.f09, l.f10, l.f11, l.f12, l.f13, l.f14, r.id2, r.timestamp2, r.g01, r.g02, r.g03, r.g04, r.g05, r.g06, r.g07, r.g08, r.g09, r.g10, r.g11, r.g12, r.g13, r.g14\nFROM TABLE(TUMBLE(TABLE wideStream, DESCRIPTOR(timestamp1), INTERVAL '1' SECOND)) AS l\nJOIN TABLE(TUMBLE(TABLE wideStream2, DESCRIPTOR(timestamp2), INTERVAL '1' SECOND)) AS r\nON l.window_start = r.window_start AND id = id2",
+  "sink": "Checksum()",
+  "plan": {
+    "extensions": [
+      {
+        "extension_function": {
+          "function_anchor": 1,
+          "name": "equal:u!u64_u!u64",
+          "extension_urn_reference": 1
+        }
+      }
+    ],
+    "relations": [
+      {
+        "root": {
+          "input": {
+            "extension_single": {
+              "common": {
+                "direct": {}
+              },
+              "input": {
+                "extension_single": {
+                  "common": {
+                    "direct": {}
+                  },
+                  "input": {
+                    "extension_single": {
+                      "common": {
+                        "direct": {}
+                      },
+                      "input": {
+                        "extension_single": {
+                          "common": {
+                            "direct": {}
+                          },
+                          "input": {
+                            "extension_leaf": {
+                              "common": {
+                                "direct": {}
+                              },
+                              "detail": {
+                                "@type": "type.googleapis.com/nes.calcite.PhysicalOperator",
+                                "output_schema": [
+                                  {
+                                    "name": "ID",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "TIMESTAMP1",
+                                    "type": "TIMESTAMP_MS"
+                                  },
+                                  {
+                                    "name": "F01",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "F02",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "F03",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "F04",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "F05",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "F06",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "F07",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "F08",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "F09",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "F10",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "F11",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "F12",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "F13",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "F14",
+                                    "type": "UINT64"
+                                  }
+                                ],
+                                "host": "source-node:8080",
+                                "source": {
+                                  "physical_source_id": "1",
+                                  "origin_id": "1",
+                                  "logical_source": "WIDESTREAM"
+                                }
+                              }
+                            }
+                          },
+                          "detail": {
+                            "@type": "type.googleapis.com/nes.calcite.PhysicalOperator",
+                            "output_schema": [
+                              {
+                                "name": "ID",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "TIMESTAMP1",
+                                "type": "TIMESTAMP_MS"
+                              },
+                              {
+                                "name": "F01",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F02",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F03",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F04",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F05",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F06",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F07",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F08",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F09",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F10",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F11",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F12",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F13",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F14",
+                                "type": "UINT64"
+                              }
+                            ],
+                            "pipeline": 1,
+                            "host": "source-node:8080",
+                            "scan": {
+                              "layout": {
+                                "format": {
+                                  "type": "CSV"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "detail": {
+                        "@type": "type.googleapis.com/nes.calcite.PhysicalOperator",
+                        "output_schema": [
+                          {
+                            "name": "ID",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "TIMESTAMP1",
+                            "type": "TIMESTAMP_MS"
+                          },
+                          {
+                            "name": "F01",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F02",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F03",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F04",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F05",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F06",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F07",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F08",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F09",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F10",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F11",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F12",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F13",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F14",
+                            "type": "UINT64"
+                          }
+                        ],
+                        "pipeline": 1,
+                        "host": "source-node:8080",
+                        "watermark_assigner": {
+                          "time_field": 1
+                        }
+                      }
+                    }
+                  },
+                  "detail": {
+                    "@type": "type.googleapis.com/nes.calcite.PhysicalOperator",
+                    "output_schema": [
+                      {
+                        "name": "ID",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "TIMESTAMP1",
+                        "type": "TIMESTAMP_MS"
+                      },
+                      {
+                        "name": "F01",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F02",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F03",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F04",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F05",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F06",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F07",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F08",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F09",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F10",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F11",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F12",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F13",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F14",
+                        "type": "UINT64"
+                      }
+                    ],
+                    "pipeline": 1,
+                    "host": "source-node:8080",
+                    "emit": {
+                      "layout": {
+                        "native": {
+                          "groups": [
+                            {
+                              "fields": [
+                                0,
+                                1,
+                                2,
+                                3,
+                                4,
+                                5,
+                                6,
+                                7,
+                                8,
+                                9,
+                                10,
+                                11,
+                                12,
+                                13,
+                                14,
+                                15
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "detail": {
+                "@type": "type.googleapis.com/nes.calcite.PhysicalOperator",
+                "output_schema": [
+                  {
+                    "name": "ID",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "TIMESTAMP1",
+                    "type": "TIMESTAMP_MS"
+                  },
+                  {
+                    "name": "F01",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F02",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F03",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F04",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F05",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F06",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F07",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F08",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F09",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F10",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F11",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F12",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F13",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F14",
+                    "type": "UINT64"
+                  }
+                ],
+                "pipeline": 2,
+                "host": "source-node:8080",
+                "sink": {
+                  "anonymous": {
+                    "type": "Network",
+                    "options": {
+                      "channel": "a269f44c-9270-43a8-886c-862863f8a4e9",
+                      "output_format": "NATIVE",
+                      "bind": "source-node:9090",
+                      "data_endpoint": "sink-node:9090",
+                      "whole_buffers": "false"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "names": [
+            "ID",
+            "TIMESTAMP1",
+            "F01",
+            "F02",
+            "F03",
+            "F04",
+            "F05",
+            "F06",
+            "F07",
+            "F08",
+            "F09",
+            "F10",
+            "F11",
+            "F12",
+            "F13",
+            "F14"
+          ]
+        }
+      },
+      {
+        "root": {
+          "input": {
+            "extension_single": {
+              "common": {
+                "direct": {}
+              },
+              "input": {
+                "extension_single": {
+                  "common": {
+                    "direct": {}
+                  },
+                  "input": {
+                    "extension_single": {
+                      "common": {
+                        "direct": {}
+                      },
+                      "input": {
+                        "extension_single": {
+                          "common": {
+                            "direct": {}
+                          },
+                          "input": {
+                            "extension_leaf": {
+                              "common": {
+                                "direct": {}
+                              },
+                              "detail": {
+                                "@type": "type.googleapis.com/nes.calcite.PhysicalOperator",
+                                "output_schema": [
+                                  {
+                                    "name": "ID2",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "TIMESTAMP2",
+                                    "type": "TIMESTAMP_MS"
+                                  },
+                                  {
+                                    "name": "G01",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "G02",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "G03",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "G04",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "G05",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "G06",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "G07",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "G08",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "G09",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "G10",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "G11",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "G12",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "G13",
+                                    "type": "UINT64"
+                                  },
+                                  {
+                                    "name": "G14",
+                                    "type": "UINT64"
+                                  }
+                                ],
+                                "pipeline": 3,
+                                "host": "source-node:8080",
+                                "source": {
+                                  "physical_source_id": "2",
+                                  "origin_id": "2",
+                                  "logical_source": "WIDESTREAM2"
+                                }
+                              }
+                            }
+                          },
+                          "detail": {
+                            "@type": "type.googleapis.com/nes.calcite.PhysicalOperator",
+                            "output_schema": [
+                              {
+                                "name": "ID2",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "TIMESTAMP2",
+                                "type": "TIMESTAMP_MS"
+                              },
+                              {
+                                "name": "G01",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G02",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G03",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G04",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G05",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G06",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G07",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G08",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G09",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G10",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G11",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G12",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G13",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G14",
+                                "type": "UINT64"
+                              }
+                            ],
+                            "pipeline": 4,
+                            "host": "source-node:8080",
+                            "scan": {
+                              "layout": {
+                                "format": {
+                                  "type": "CSV"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "detail": {
+                        "@type": "type.googleapis.com/nes.calcite.PhysicalOperator",
+                        "output_schema": [
+                          {
+                            "name": "ID2",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "TIMESTAMP2",
+                            "type": "TIMESTAMP_MS"
+                          },
+                          {
+                            "name": "G01",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G02",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G03",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G04",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G05",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G06",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G07",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G08",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G09",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G10",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G11",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G12",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G13",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G14",
+                            "type": "UINT64"
+                          }
+                        ],
+                        "pipeline": 4,
+                        "host": "source-node:8080",
+                        "watermark_assigner": {
+                          "time_field": 1
+                        }
+                      }
+                    }
+                  },
+                  "detail": {
+                    "@type": "type.googleapis.com/nes.calcite.PhysicalOperator",
+                    "output_schema": [
+                      {
+                        "name": "ID2",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "TIMESTAMP2",
+                        "type": "TIMESTAMP_MS"
+                      },
+                      {
+                        "name": "G01",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G02",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G03",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G04",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G05",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G06",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G07",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G08",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G09",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G10",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G11",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G12",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G13",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G14",
+                        "type": "UINT64"
+                      }
+                    ],
+                    "pipeline": 4,
+                    "host": "source-node:8080",
+                    "emit": {
+                      "layout": {
+                        "native": {
+                          "groups": [
+                            {
+                              "fields": [
+                                0,
+                                1,
+                                2,
+                                3,
+                                4,
+                                5,
+                                6,
+                                7,
+                                8,
+                                9,
+                                10,
+                                11,
+                                12,
+                                13,
+                                14,
+                                15
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "detail": {
+                "@type": "type.googleapis.com/nes.calcite.PhysicalOperator",
+                "output_schema": [
+                  {
+                    "name": "ID2",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "TIMESTAMP2",
+                    "type": "TIMESTAMP_MS"
+                  },
+                  {
+                    "name": "G01",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G02",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G03",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G04",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G05",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G06",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G07",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G08",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G09",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G10",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G11",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G12",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G13",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G14",
+                    "type": "UINT64"
+                  }
+                ],
+                "pipeline": 5,
+                "host": "source-node:8080",
+                "sink": {
+                  "anonymous": {
+                    "type": "Network",
+                    "options": {
+                      "channel": "8ca8a551-ed88-4d89-a91e-114eeba311fb",
+                      "output_format": "NATIVE",
+                      "bind": "source-node:9090",
+                      "data_endpoint": "sink-node:9090",
+                      "whole_buffers": "false"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "names": [
+            "ID2",
+            "TIMESTAMP2",
+            "G01",
+            "G02",
+            "G03",
+            "G04",
+            "G05",
+            "G06",
+            "G07",
+            "G08",
+            "G09",
+            "G10",
+            "G11",
+            "G12",
+            "G13",
+            "G14"
+          ]
+        }
+      },
+      {
+        "root": {
+          "input": {
+            "extension_single": {
+              "common": {
+                "direct": {}
+              },
+              "input": {
+                "extension_single": {
+                  "common": {
+                    "direct": {}
+                  },
+                  "input": {
+                    "extension_multi": {
+                      "common": {
+                        "direct": {}
+                      },
+                      "inputs": [
+                        {
+                          "extension_single": {
+                            "common": {
+                              "direct": {}
+                            },
+                            "input": {
+                              "extension_single": {
+                                "common": {
+                                  "direct": {}
+                                },
+                                "input": {
+                                  "extension_leaf": {
+                                    "common": {
+                                      "direct": {}
+                                    },
+                                    "detail": {
+                                      "@type": "type.googleapis.com/nes.calcite.PhysicalOperator",
+                                      "output_schema": [
+                                        {
+                                          "name": "ID",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "TIMESTAMP1",
+                                          "type": "TIMESTAMP_MS"
+                                        },
+                                        {
+                                          "name": "F01",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "F02",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "F03",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "F04",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "F05",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "F06",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "F07",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "F08",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "F09",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "F10",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "F11",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "F12",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "F13",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "F14",
+                                          "type": "UINT64"
+                                        }
+                                      ],
+                                      "pipeline": 6,
+                                      "host": "sink-node:8080",
+                                      "source": {
+                                        "origin_id": "1",
+                                        "anonymous": {
+                                          "type": "Network",
+                                          "schema": [
+                                            {
+                                              "name": "ID",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "TIMESTAMP1",
+                                              "type": "TIMESTAMP_MS"
+                                            },
+                                            {
+                                              "name": "F01",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "F02",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "F03",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "F04",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "F05",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "F06",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "F07",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "F08",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "F09",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "F10",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "F11",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "F12",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "F13",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "F14",
+                                              "type": "UINT64"
+                                            }
+                                          ],
+                                          "source_options": {
+                                            "channel": "a269f44c-9270-43a8-886c-862863f8a4e9",
+                                            "bind": "sink-node:9090"
+                                          },
+                                          "format_options": {
+                                            "TYPE": "NATIVE"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                "detail": {
+                                  "@type": "type.googleapis.com/nes.calcite.PhysicalOperator",
+                                  "output_schema": [
+                                    {
+                                      "name": "ID",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "TIMESTAMP1",
+                                      "type": "TIMESTAMP_MS"
+                                    },
+                                    {
+                                      "name": "F01",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F02",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F03",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F04",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F05",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F06",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F07",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F08",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F09",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F10",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F11",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F12",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F13",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F14",
+                                      "type": "UINT64"
+                                    }
+                                  ],
+                                  "pipeline": 7,
+                                  "host": "sink-node:8080",
+                                  "scan": {
+                                    "layout": {
+                                      "native": {
+                                        "groups": [
+                                          {
+                                            "fields": [
+                                              0,
+                                              1,
+                                              2,
+                                              3,
+                                              4,
+                                              5,
+                                              6,
+                                              7,
+                                              8,
+                                              9,
+                                              10,
+                                              11,
+                                              12,
+                                              13,
+                                              14,
+                                              15
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "detail": {
+                              "@type": "type.googleapis.com/nes.calcite.PhysicalOperator",
+                              "output_schema": [
+                                {
+                                  "name": "ID",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "TIMESTAMP1",
+                                  "type": "TIMESTAMP_MS"
+                                },
+                                {
+                                  "name": "F01",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "F02",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "F03",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "F04",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "F05",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "F06",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "F07",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "F08",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "F09",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "F10",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "F11",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "F12",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "F13",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "F14",
+                                  "type": "UINT64"
+                                }
+                              ],
+                              "pipeline": 7,
+                              "host": "sink-node:8080",
+                              "join_build": {
+                                "join": {
+                                  "size_ms": "1000",
+                                  "slide_ms": "1000",
+                                  "left_schema": [
+                                    {
+                                      "name": "ID",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "TIMESTAMP1",
+                                      "type": "TIMESTAMP_MS"
+                                    },
+                                    {
+                                      "name": "F01",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F02",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F03",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F04",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F05",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F06",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F07",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F08",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F09",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F10",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F11",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F12",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F13",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F14",
+                                      "type": "UINT64"
+                                    }
+                                  ],
+                                  "right_schema": [
+                                    {
+                                      "name": "ID2",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "TIMESTAMP2",
+                                      "type": "TIMESTAMP_MS"
+                                    },
+                                    {
+                                      "name": "G01",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G02",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G03",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G04",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G05",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G06",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G07",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G08",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G09",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G10",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G11",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G12",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G13",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G14",
+                                      "type": "UINT64"
+                                    }
+                                  ],
+                                  "left_key_fields": [
+                                    0
+                                  ],
+                                  "right_key_fields": [
+                                    0
+                                  ],
+                                  "options": {
+                                    "slice_cache.number_of_entries": "10",
+                                    "bloom_filter.bloom_filter_false_positive_rate": "0.01",
+                                    "slice_cache.enable_slice_cache": "true",
+                                    "bloom_filter.expected_entries": "10000",
+                                    "number_of_buckets": "1024",
+                                    "page_size": "1024",
+                                    "bloom_filter.enable_bloom_filter": "true"
+                                  }
+                                },
+                                "time_field": 1,
+                                "stored_fields": [
+                                  0,
+                                  1,
+                                  2,
+                                  3,
+                                  4,
+                                  5,
+                                  6,
+                                  7,
+                                  8,
+                                  9,
+                                  10,
+                                  11,
+                                  12,
+                                  13,
+                                  14,
+                                  15
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "extension_single": {
+                            "common": {
+                              "direct": {}
+                            },
+                            "input": {
+                              "extension_single": {
+                                "common": {
+                                  "direct": {}
+                                },
+                                "input": {
+                                  "extension_leaf": {
+                                    "common": {
+                                      "direct": {}
+                                    },
+                                    "detail": {
+                                      "@type": "type.googleapis.com/nes.calcite.PhysicalOperator",
+                                      "output_schema": [
+                                        {
+                                          "name": "ID2",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "TIMESTAMP2",
+                                          "type": "TIMESTAMP_MS"
+                                        },
+                                        {
+                                          "name": "G01",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "G02",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "G03",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "G04",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "G05",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "G06",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "G07",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "G08",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "G09",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "G10",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "G11",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "G12",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "G13",
+                                          "type": "UINT64"
+                                        },
+                                        {
+                                          "name": "G14",
+                                          "type": "UINT64"
+                                        }
+                                      ],
+                                      "pipeline": 8,
+                                      "host": "sink-node:8080",
+                                      "source": {
+                                        "origin_id": "2",
+                                        "anonymous": {
+                                          "type": "Network",
+                                          "schema": [
+                                            {
+                                              "name": "ID2",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "TIMESTAMP2",
+                                              "type": "TIMESTAMP_MS"
+                                            },
+                                            {
+                                              "name": "G01",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "G02",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "G03",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "G04",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "G05",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "G06",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "G07",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "G08",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "G09",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "G10",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "G11",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "G12",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "G13",
+                                              "type": "UINT64"
+                                            },
+                                            {
+                                              "name": "G14",
+                                              "type": "UINT64"
+                                            }
+                                          ],
+                                          "source_options": {
+                                            "channel": "8ca8a551-ed88-4d89-a91e-114eeba311fb",
+                                            "bind": "sink-node:9090"
+                                          },
+                                          "format_options": {
+                                            "TYPE": "NATIVE"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                "detail": {
+                                  "@type": "type.googleapis.com/nes.calcite.PhysicalOperator",
+                                  "output_schema": [
+                                    {
+                                      "name": "ID2",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "TIMESTAMP2",
+                                      "type": "TIMESTAMP_MS"
+                                    },
+                                    {
+                                      "name": "G01",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G02",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G03",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G04",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G05",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G06",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G07",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G08",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G09",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G10",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G11",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G12",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G13",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G14",
+                                      "type": "UINT64"
+                                    }
+                                  ],
+                                  "pipeline": 9,
+                                  "host": "sink-node:8080",
+                                  "scan": {
+                                    "layout": {
+                                      "native": {
+                                        "groups": [
+                                          {
+                                            "fields": [
+                                              0,
+                                              1,
+                                              2,
+                                              3,
+                                              4,
+                                              5,
+                                              6,
+                                              7,
+                                              8,
+                                              9,
+                                              10,
+                                              11,
+                                              12,
+                                              13,
+                                              14,
+                                              15
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "detail": {
+                              "@type": "type.googleapis.com/nes.calcite.PhysicalOperator",
+                              "output_schema": [
+                                {
+                                  "name": "ID2",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "TIMESTAMP2",
+                                  "type": "TIMESTAMP_MS"
+                                },
+                                {
+                                  "name": "G01",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "G02",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "G03",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "G04",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "G05",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "G06",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "G07",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "G08",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "G09",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "G10",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "G11",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "G12",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "G13",
+                                  "type": "UINT64"
+                                },
+                                {
+                                  "name": "G14",
+                                  "type": "UINT64"
+                                }
+                              ],
+                              "pipeline": 9,
+                              "host": "sink-node:8080",
+                              "join_build": {
+                                "join": {
+                                  "size_ms": "1000",
+                                  "slide_ms": "1000",
+                                  "left_schema": [
+                                    {
+                                      "name": "ID",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "TIMESTAMP1",
+                                      "type": "TIMESTAMP_MS"
+                                    },
+                                    {
+                                      "name": "F01",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F02",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F03",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F04",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F05",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F06",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F07",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F08",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F09",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F10",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F11",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F12",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F13",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "F14",
+                                      "type": "UINT64"
+                                    }
+                                  ],
+                                  "right_schema": [
+                                    {
+                                      "name": "ID2",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "TIMESTAMP2",
+                                      "type": "TIMESTAMP_MS"
+                                    },
+                                    {
+                                      "name": "G01",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G02",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G03",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G04",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G05",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G06",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G07",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G08",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G09",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G10",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G11",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G12",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G13",
+                                      "type": "UINT64"
+                                    },
+                                    {
+                                      "name": "G14",
+                                      "type": "UINT64"
+                                    }
+                                  ],
+                                  "left_key_fields": [
+                                    0
+                                  ],
+                                  "right_key_fields": [
+                                    0
+                                  ],
+                                  "options": {
+                                    "slice_cache.number_of_entries": "10",
+                                    "bloom_filter.bloom_filter_false_positive_rate": "0.01",
+                                    "slice_cache.enable_slice_cache": "true",
+                                    "bloom_filter.expected_entries": "10000",
+                                    "number_of_buckets": "1024",
+                                    "page_size": "1024",
+                                    "bloom_filter.enable_bloom_filter": "true"
+                                  }
+                                },
+                                "right": true,
+                                "time_field": 1,
+                                "stored_fields": [
+                                  0,
+                                  1,
+                                  2,
+                                  3,
+                                  4,
+                                  5,
+                                  6,
+                                  7,
+                                  8,
+                                  9,
+                                  10,
+                                  11,
+                                  12,
+                                  13,
+                                  14,
+                                  15
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      ],
+                      "detail": {
+                        "@type": "type.googleapis.com/nes.calcite.PhysicalOperator",
+                        "output_schema": [
+                          {
+                            "name": "START",
+                            "type": "TIMESTAMP_MS"
+                          },
+                          {
+                            "name": "END",
+                            "type": "TIMESTAMP_MS"
+                          },
+                          {
+                            "name": "ID",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "TIMESTAMP1",
+                            "type": "TIMESTAMP_MS"
+                          },
+                          {
+                            "name": "F01",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F02",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F03",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F04",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F05",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F06",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F07",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F08",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F09",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F10",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F11",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F12",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F13",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "F14",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "ID2",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "TIMESTAMP2",
+                            "type": "TIMESTAMP_MS"
+                          },
+                          {
+                            "name": "G01",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G02",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G03",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G04",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G05",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G06",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G07",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G08",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G09",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G10",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G11",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G12",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G13",
+                            "type": "UINT64"
+                          },
+                          {
+                            "name": "G14",
+                            "type": "UINT64"
+                          }
+                        ],
+                        "pipeline": 10,
+                        "host": "sink-node:8080",
+                        "join_probe": {
+                          "join": {
+                            "size_ms": "1000",
+                            "slide_ms": "1000",
+                            "left_schema": [
+                              {
+                                "name": "ID",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "TIMESTAMP1",
+                                "type": "TIMESTAMP_MS"
+                              },
+                              {
+                                "name": "F01",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F02",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F03",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F04",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F05",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F06",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F07",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F08",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F09",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F10",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F11",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F12",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F13",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "F14",
+                                "type": "UINT64"
+                              }
+                            ],
+                            "right_schema": [
+                              {
+                                "name": "ID2",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "TIMESTAMP2",
+                                "type": "TIMESTAMP_MS"
+                              },
+                              {
+                                "name": "G01",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G02",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G03",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G04",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G05",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G06",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G07",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G08",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G09",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G10",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G11",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G12",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G13",
+                                "type": "UINT64"
+                              },
+                              {
+                                "name": "G14",
+                                "type": "UINT64"
+                              }
+                            ],
+                            "left_key_fields": [
+                              0
+                            ],
+                            "right_key_fields": [
+                              0
+                            ],
+                            "options": {
+                              "slice_cache.number_of_entries": "10",
+                              "bloom_filter.bloom_filter_false_positive_rate": "0.01",
+                              "slice_cache.enable_slice_cache": "true",
+                              "bloom_filter.expected_entries": "10000",
+                              "number_of_buckets": "1024",
+                              "page_size": "1024",
+                              "bloom_filter.enable_bloom_filter": "true"
+                            }
+                          },
+                          "output_origin_id": "3",
+                          "input_origin_ids": [
+                            "1",
+                            "2"
+                          ],
+                          "condition": {
+                            "scalar_function": {
+                              "function_reference": 1,
+                              "output_type": {
+                                "bool": {
+                                  "nullability": "NULLABILITY_REQUIRED"
+                                }
+                              },
+                              "arguments": [
+                                {
+                                  "value": {
+                                    "selection": {
+                                      "direct_reference": {
+                                        "struct_field": {}
+                                      },
+                                      "root_reference": {}
+                                    }
+                                  }
+                                },
+                                {
+                                  "value": {
+                                    "selection": {
+                                      "direct_reference": {
+                                        "struct_field": {
+                                          "field": 16
+                                        }
+                                      },
+                                      "root_reference": {}
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "detail": {
+                    "@type": "type.googleapis.com/nes.calcite.PhysicalOperator",
+                    "output_schema": [
+                      {
+                        "name": "START",
+                        "type": "TIMESTAMP_MS"
+                      },
+                      {
+                        "name": "END",
+                        "type": "TIMESTAMP_MS"
+                      },
+                      {
+                        "name": "ID",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "TIMESTAMP1",
+                        "type": "TIMESTAMP_MS"
+                      },
+                      {
+                        "name": "F01",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F02",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F03",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F04",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F05",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F06",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F07",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F08",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F09",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F10",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F11",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F12",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F13",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "F14",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "ID2",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "TIMESTAMP2",
+                        "type": "TIMESTAMP_MS"
+                      },
+                      {
+                        "name": "G01",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G02",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G03",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G04",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G05",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G06",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G07",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G08",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G09",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G10",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G11",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G12",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G13",
+                        "type": "UINT64"
+                      },
+                      {
+                        "name": "G14",
+                        "type": "UINT64"
+                      }
+                    ],
+                    "pipeline": 10,
+                    "host": "sink-node:8080",
+                    "emit": {
+                      "layout": {
+                        "format": {
+                          "type": "CSV"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "detail": {
+                "@type": "type.googleapis.com/nes.calcite.PhysicalOperator",
+                "output_schema": [
+                  {
+                    "name": "START",
+                    "type": "TIMESTAMP_MS"
+                  },
+                  {
+                    "name": "END",
+                    "type": "TIMESTAMP_MS"
+                  },
+                  {
+                    "name": "ID",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "TIMESTAMP1",
+                    "type": "TIMESTAMP_MS"
+                  },
+                  {
+                    "name": "F01",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F02",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F03",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F04",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F05",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F06",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F07",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F08",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F09",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F10",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F11",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F12",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F13",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "F14",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "ID2",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "TIMESTAMP2",
+                    "type": "TIMESTAMP_MS"
+                  },
+                  {
+                    "name": "G01",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G02",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G03",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G04",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G05",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G06",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G07",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G08",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G09",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G10",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G11",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G12",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G13",
+                    "type": "UINT64"
+                  },
+                  {
+                    "name": "G14",
+                    "type": "UINT64"
+                  }
+                ],
+                "pipeline": 11,
+                "host": "sink-node:8080",
+                "sink": {}
+              }
+            }
+          },
+          "names": [
+            "START",
+            "END",
+            "ID",
+            "TIMESTAMP1",
+            "F01",
+            "F02",
+            "F03",
+            "F04",
+            "F05",
+            "F06",
+            "F07",
+            "F08",
+            "F09",
+            "F10",
+            "F11",
+            "F12",
+            "F13",
+            "F14",
+            "ID2",
+            "TIMESTAMP2",
+            "G01",
+            "G02",
+            "G03",
+            "G04",
+            "G05",
+            "G06",
+            "G07",
+            "G08",
+            "G09",
+            "G10",
+            "G11",
+            "G12",
+            "G13",
+            "G14"
+          ]
+        }
+      }
+    ],
+    "version": {
+      "minor_number": 106,
+      "producer": "substrait-java"
+    },
+    "extension_urns": [
+      {
+        "extension_urn_anchor": 1,
+        "urn": "extension:nebulastream:unsigned_integers"
+      }
+    ],
+    "execution_behavior": {
+      "variable_eval_mode": "VARIABLE_EVALUATION_MODE_PER_PLAN"
+    }
+  }
+}

@@ -117,6 +117,10 @@ void configureArgumentParser(ArgumentParser& program)
     program.add_argument("--query-timeout")
         .help("fail a query that has not reached a terminal state after this many seconds. 0 waits forever. Default: 300")
         .scan<'i', int>();
+    program.add_argument("--dump-plans")
+        .help(
+            "write the placed physical plan of each query to this directory, as a stored plan (<query id>.json) that a test "
+            "file can run with `PLAN 'file.json' INTO sink`, e.g. after changing a parameter of one operator");
     program.add_argument("--plan-only")
         .flag()
         .help("plan each query (with the Calcite planner in `# calcite` files) but run none: a test case passes if its queries "
@@ -478,6 +482,12 @@ void applyExecutionOptions(const ArgumentParser& program, NES::SystestConfigurat
     if (program.is_used("--query-timeout"))
     {
         config.queryTimeoutSeconds = program.get<int>("--query-timeout");
+    }
+
+    if (program.is_used("--dump-plans"))
+    {
+        config.dumpPlansDir = program.get<std::string>("--dump-plans");
+        std::filesystem::create_directories(config.dumpPlansDir);
     }
 
     if (program.is_used("--plan-only"))

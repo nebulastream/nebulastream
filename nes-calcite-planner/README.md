@@ -253,6 +253,19 @@ option with its value (`PlanRequest.operator_options`), and the planner writes t
 the plan (`Window.options`, `Join.options`). The worker reads them from there and validates them against the same schema,
 so a plan behaves the same on every worker, and a plan's values can be changed by hand.
 
+### Stored plans
+
+A placed physical plan can be written to a file and run again without the planner, e.g. after changing a parameter of
+one operator by hand. The file is a `StoredPlan` (proto) as JSON: the query, its sink clause and the Substrait plan with
+our operators. `nes-cli dump --physical <file>` writes it, `nes-cli start --physical <file>` runs it; systest writes one
+per query with `--dump-plans <directory>` and runs one with `PLAN '<file>' INTO <sink>`.
+
+Running a stored plan binds it to the catalogs of the run (`Calcite::bindStoredPlan`). Catalog ids differ between runs,
+so a physical source is bound by its logical source and its position among the physical sources of that logical source
+(sorted by id), which the plan carries besides the id. The plan's workers, data addresses and sink worker stay as
+planned. A window's or join's state is in each of its operators (the builds and the probe), and the worker rejects copies
+whose options differ.
+
 ### Memory layouts
 
 After pipelining, `Layouts.assign` gives each edge between pipelines a layout (`Layout` in the proto). An edge is all

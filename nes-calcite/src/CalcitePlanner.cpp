@@ -21,8 +21,11 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <google/protobuf/any.pb.h>
+#include <google/protobuf/util/json_util.h>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <regex>
 #include <set>
 #include <string>
@@ -182,6 +185,26 @@ struct Request
     std::unordered_set<std::string> caseSensitive; /// case-sensitive (quoted) source and field names, as sent to Calcite
 };
 
+/// The physical sources of a logical source in a fixed order, by id (the order they were created in): a plan refers to a
+/// physical source by its position, too (PhysicalOperator.Source.physical_source_index), which a stored plan keeps.
+std::vector<SourceDescriptor> orderedPhysicalSources(const SourceCatalog& catalog, const LogicalSource& source)
+{
+    const auto all = catalog.getPhysicalSources(source).value_or(std::unordered_set<SourceDescriptor>{});
+    std::vector<const SourceDescriptor*> sorted;
+    for (const auto& descriptor : all)
+    {
+        sorted.push_back(&descriptor);
+    }
+    std::ranges::sort(sorted, {}, [](const SourceDescriptor* descriptor) { return descriptor->getPhysicalSourceId().getRawValue(); });
+    std::vector<SourceDescriptor> descriptors;
+    descriptors.reserve(sorted.size());
+    for (const auto* descriptor : sorted)
+    {
+        descriptors.push_back(*descriptor);
+    }
+    return descriptors;
+}
+
 Request makeRequest(
     const std::string_view sql,
     const SourceCatalog& catalog,
@@ -291,7 +314,7 @@ Request makeRequest(
         /// Also for logical plans, which do not use them: a saved request (NES_CALCITE_DUMP_REQUESTS) can then be planned
         /// down to placed pipelines, too.
         {
-            for (const auto& descriptor : catalog.getPhysicalSources(source).value_or(std::unordered_set<SourceDescriptor>{}))
+            for (const auto& descriptor : orderedPhysicalSources(catalog, source))
             {
                 auto* physicalSource = sourceProto->add_physical_sources();
                 physicalSource->set_id(descriptor.getPhysicalSourceId().getRawValue());
@@ -338,26 +361,20 @@ std::string partHost(const substrait::Rel& root)
     }
     return physical.host();
 }
-}
 
-PlannedPhysicalQuery planPhysical(
-    const std::string_view sql,
-    const std::string_view sinkClause,
-    const SourceCatalog& sourceCatalog,
-    const SinkCatalog& sinkCatalog,
-    const WorkerCatalog& workerCatalog,
-    const std::unordered_map<std::string, std::string>& sourceNames,
-    const ModelCatalog* models,
-    const QueryOptimizerConfiguration& optimizer,
-    const bool detailedSteps)
+/// A query's sink clause, bound: a sink of the catalog, or an anonymous sink with its options; and its worker.
+struct BoundSink
 {
-    auto [request, catalogNames, caseSensitive] = makeRequest(sql, sourceCatalog, optimizer.finiteInputs, sourceNames, models);
-    request.set_nested_loop_joins(optimizer.joinStrategy == StreamJoinStrategy::NESTED_LOOP_JOIN);
-    request.set_detailed_steps(detailedSteps);
-    request.set_layout_policy(
-        optimizer.memoryLayout == MemoryLayoutPolicy::COLUMNAR ? nes::calcite::LayoutPolicy::COLUMNS : nes::calcite::LayoutPolicy::ROWS);
+    AntlrSQLQueryParser::SinkClause sink;
+    std::optional<SinkDescriptor> namedSink;
+    std::unordered_map<Identifier, std::string> anonymousConfig;
+    Host sinkHost;
+};
+
+BoundSink bindSink(const std::string_view sinkClause, const SinkCatalog& sinkCatalog)
+{
     /// The sink clause is in our dialect, which our parser reads.
-    const auto sink = AntlrSQLQueryParser::bindSinkClause(sinkClause);
+    auto sink = AntlrSQLQueryParser::bindSinkClause(sinkClause);
     const auto* const anonymous = std::get_if<AntlrSQLQueryParser::AnonymousSinkClause>(&sink);
 
     /// The planner places the sink on its host: a named sink's, or the anonymous sink's "host" option (as
@@ -385,6 +402,116 @@ PlannedPhysicalQuery planPhysical(
         sinkHost = Host(host->second);
         anonymousConfig.erase(host);
     }
+    return BoundSink{
+        .sink = std::move(sink), .namedSink = std::move(namedSink), .anonymousConfig = std::move(anonymousConfig), .sinkHost = sinkHost};
+}
+
+/// The parts of a placed physical plan, each resolved for its worker from the catalogs, with the bound sink: the second
+/// half of planning, after the planner (also for a stored plan, see bindStoredPlan).
+PlannedPhysicalQuery placeParts(
+    const substrait::Plan& substraitPlan,
+    const BoundSink& boundSink,
+    const SinkCatalog& sinkCatalog,
+    const SourceCatalog& sourceCatalog,
+    const ModelCatalog* models,
+    const std::unordered_map<std::string, std::string>& catalogNames)
+{
+    const auto& [sink, namedSink, anonymousConfig, sinkHost] = boundSink;
+    const auto* const anonymous = std::get_if<AntlrSQLQueryParser::AnonymousSinkClause>(&sink);
+    BindSink bindSink =
+        [namedSink, anonymousConfig, sink, sinkHost, &sinkCatalog](const Schema<UnqualifiedUnboundField, Ordered>& schema) -> SinkDescriptor
+    {
+        if (namedSink)
+        {
+            return *namedSink;
+        }
+        /// An anonymous sink's own schema if it has one (e.g. systest's rewrite of a declared sink), else the result's.
+        const auto& anonymous = std::get<AntlrSQLQueryParser::AnonymousSinkClause>(sink);
+        if (auto descriptor = sinkCatalog.getAnonymousSink(
+                anonymous.schema.value_or(schema), anonymous.type, sinkHost, anonymousConfig, anonymous.formatConfig))
+        {
+            return std::move(*descriptor);
+        }
+        throw InvalidConfigParameter("Failed to create anonymous sink descriptor");
+    };
+    const auto context = std::make_shared<PhysicalPlanContext>(PhysicalPlanContext{
+        .sourceCatalog = sourceCatalog,
+        .sinkCatalog = sinkCatalog,
+        .bindSink = std::move(bindSink),
+        .models = models,
+        .catalogNames = catalogNames});
+
+    /// As our logical sink checks it: the schema of a named sink, or an anonymous sink's own one, has the result's fields, in
+    /// any order.
+    auto inputSchema = sinkInputSchema(substraitPlan);
+    const auto targetSchema = namedSink
+        ? std::optional{*std::get<std::shared_ptr<const Schema<UnqualifiedUnboundField, Ordered>>>(namedSink->getSchema())}
+        : anonymous->schema;
+    if (targetSchema)
+    {
+        const auto& declared = *targetSchema;
+        const auto missing = [](const auto& full, const auto& partial)
+        {
+            std::vector<UnqualifiedUnboundField> fields;
+            for (const auto& field : full)
+            {
+                if (const auto found = partial[field.getFullyQualifiedName()]; not found or found->getDataType() != field.getDataType())
+                {
+                    fields.push_back(field);
+                }
+            }
+            return fields;
+        };
+        const auto expectedButNotFound = missing(declared, inputSchema);
+        const auto unexpected = missing(inputSchema, declared);
+        if (not expectedButNotFound.empty() or not unexpected.empty())
+        {
+            throw CannotInferSchema(
+                "The schema of the sink must be equal to the schema of the input operator. Expected fields {} where not found, and "
+                "found unexpected fields {}",
+                expectedButNotFound,
+                unexpected);
+        }
+    }
+    const auto sinkType = namedSink ? namedSink->getSinkType() : anonymous->type.asCanonicalString();
+
+    /// Each part is a query of its own on its worker, which builds its pipelines.
+    PlacedPhysicalQuery placed;
+    for (int relation = 0; relation < substraitPlan.relations_size(); ++relation)
+    {
+        const auto host = Host(partHost(substraitPlan.relations(relation).root().input()));
+        placed[host].push_back(
+            PhysicalQuery{.queryId = INVALID_QUERY_ID, .part = resolveWorkerPart(substraitPlan, relation, *context, host)});
+    }
+    return PlannedPhysicalQuery{
+        .parts = std::move(placed),
+        .sinkInputSchema = targetSchema.value_or(std::move(inputSchema)),
+        .sinkType = sinkType,
+        .explain = {},
+        .steps = {},
+        .substraitPlan = substraitPlan.SerializeAsString()};
+}
+}
+
+PlannedPhysicalQuery planPhysical(
+    const std::string_view sql,
+    const std::string_view sinkClause,
+    const SourceCatalog& sourceCatalog,
+    const SinkCatalog& sinkCatalog,
+    const WorkerCatalog& workerCatalog,
+    const std::unordered_map<std::string, std::string>& sourceNames,
+    const ModelCatalog* models,
+    const QueryOptimizerConfiguration& optimizer,
+    const bool detailedSteps)
+{
+    auto [request, catalogNames, caseSensitive] = makeRequest(sql, sourceCatalog, optimizer.finiteInputs, sourceNames, models);
+    request.set_nested_loop_joins(optimizer.joinStrategy == StreamJoinStrategy::NESTED_LOOP_JOIN);
+    request.set_detailed_steps(detailedSteps);
+    request.set_layout_policy(
+        optimizer.memoryLayout == MemoryLayoutPolicy::COLUMNAR ? nes::calcite::LayoutPolicy::COLUMNS : nes::calcite::LayoutPolicy::ROWS);
+    const auto boundSink = bindSink(sinkClause, sinkCatalog);
+    const auto& [sink, namedSink, anonymousConfig, sinkHost] = boundSink;
+    const auto* const anonymous = std::get_if<AntlrSQLQueryParser::AnonymousSinkClause>(&sink);
 
     std::unordered_set<Host> workers;
     for (const auto& worker : workerCatalog.getAllWorkers())
@@ -454,70 +581,7 @@ PlannedPhysicalQuery planPhysical(
     const auto response = callPlanner(request);
     const auto substraitPlan = substraitPlanOf(response, sql);
 
-    BindSink bindSink = [namedSink, anonymousConfig, sink, sinkHost, &sinkCatalog](
-                            const Schema<UnqualifiedUnboundField, Ordered>& schema) -> SinkDescriptor
-    {
-        if (namedSink)
-        {
-            return *namedSink;
-        }
-        /// An anonymous sink's own schema if it has one (e.g. systest's rewrite of a declared sink), else the result's.
-        const auto& anonymous = std::get<AntlrSQLQueryParser::AnonymousSinkClause>(sink);
-        if (auto descriptor = sinkCatalog.getAnonymousSink(
-                anonymous.schema.value_or(schema), anonymous.type, sinkHost, anonymousConfig, anonymous.formatConfig))
-        {
-            return std::move(*descriptor);
-        }
-        throw InvalidConfigParameter("Failed to create anonymous sink descriptor");
-    };
-    const auto context = std::make_shared<PhysicalPlanContext>(PhysicalPlanContext{
-        .sourceCatalog = sourceCatalog,
-        .sinkCatalog = sinkCatalog,
-        .bindSink = std::move(bindSink),
-        .models = models,
-        .catalogNames = catalogNames});
-
-    /// As our logical sink checks it: the schema of a named sink, or an anonymous sink's own one, has the result's fields, in
-    /// any order.
-    auto inputSchema = sinkInputSchema(substraitPlan);
-    const auto targetSchema = namedSink
-        ? std::optional{*std::get<std::shared_ptr<const Schema<UnqualifiedUnboundField, Ordered>>>(namedSink->getSchema())}
-        : anonymous->schema;
-    if (targetSchema)
-    {
-        const auto& declared = *targetSchema;
-        const auto missing = [](const auto& full, const auto& partial)
-        {
-            std::vector<UnqualifiedUnboundField> fields;
-            for (const auto& field : full)
-            {
-                if (const auto found = partial[field.getFullyQualifiedName()]; not found or found->getDataType() != field.getDataType())
-                {
-                    fields.push_back(field);
-                }
-            }
-            return fields;
-        };
-        const auto expectedButNotFound = missing(declared, inputSchema);
-        const auto unexpected = missing(inputSchema, declared);
-        if (not expectedButNotFound.empty() or not unexpected.empty())
-        {
-            throw CannotInferSchema(
-                "The schema of the sink must be equal to the schema of the input operator. Expected fields {} where not found, and "
-                "found unexpected fields {}",
-                expectedButNotFound,
-                unexpected);
-        }
-    }
-    const auto sinkType = namedSink ? namedSink->getSinkType() : anonymous->type.asCanonicalString();
-
-    /// Each part is a query of its own on its worker, which builds its pipelines.
-    PlacedPhysicalQuery placed;
-    for (int relation = 0; relation < substraitPlan.relations_size(); ++relation)
-    {
-        const auto host = Host(partHost(substraitPlan.relations(relation).root().input()));
-        placed[host].push_back(PhysicalQuery{.queryId = INVALID_QUERY_ID, .part = resolveWorkerPart(substraitPlan, relation, *context, host)});
-    }
+    auto planned = placeParts(substraitPlan, boundSink, sinkCatalog, sourceCatalog, models, catalogNames);
     /// The sink writes its own schema, if it has one: that is the result systest and others read.
     std::vector<PlanStep> steps;
     for (const auto& step : response.steps())
@@ -529,14 +593,10 @@ PlannedPhysicalQuery planPhysical(
         }
         steps.push_back({.name = step.name(), .origin = step.origin(), .plan = step.plan(), .dot = step.dot(), .rules = std::move(rules)});
     }
-    return PlannedPhysicalQuery{
-        .parts = std::move(placed),
-        .sinkInputSchema = targetSchema.value_or(std::move(inputSchema)),
-        .sinkType = sinkType,
-        .explain = response.explain(),
-        .steps = std::move(steps)};
+    planned.explain = response.explain();
+    planned.steps = std::move(steps);
+    return planned;
 }
-
 
 PlannedPhysicalQuery planStatement(
     const std::string_view statement,
@@ -548,8 +608,117 @@ PlannedPhysicalQuery planStatement(
     const bool detailedSteps)
 {
     const auto [query, sinkClause] = splitSink(statement);
-    return planPhysical(
-        query, sinkClause, sourceCatalog, sinkCatalog, workerCatalog, {}, models, optimizer, detailedSteps);
+    return planPhysical(query, sinkClause, sourceCatalog, sinkCatalog, workerCatalog, {}, models, optimizer, detailedSteps);
+}
+
+std::string storedPlan(const std::string_view sql, const std::string_view sinkClause, const PlannedPhysicalQuery& planned)
+{
+    nes::calcite::StoredPlan stored;
+    stored.set_sql(std::string{sql});
+    stored.set_sink(std::string{sinkClause});
+    if (not stored.mutable_plan()->ParseFromString(planned.substraitPlan))
+    {
+        throw UnsupportedQuery("the planned query has no plan to store");
+    }
+    google::protobuf::util::JsonPrintOptions options;
+    options.add_whitespace = true;
+    options.preserve_proto_field_names = true;
+    std::string json;
+    if (const auto status = google::protobuf::util::MessageToJsonString(stored, &json, options); not status.ok())
+    {
+        throw UnsupportedQuery("cannot write the plan as JSON: {}", status.ToString());
+    }
+    return json;
+}
+
+namespace
+{
+/// The physical sources of a stored plan, bound to this run's catalog: each by its logical source and position.
+void bindSources(
+    substrait::Rel& rel, const SourceCatalog& sourceCatalog, const std::unordered_map<std::string, std::string>& catalogNamesBySqlName)
+{
+    google::protobuf::Any* detail = rel.has_extension_single() ? rel.mutable_extension_single()->mutable_detail()
+        : rel.has_extension_multi()                            ? rel.mutable_extension_multi()->mutable_detail()
+        : rel.has_extension_leaf()                             ? rel.mutable_extension_leaf()->mutable_detail()
+                                                               : nullptr;
+    if (detail == nullptr)
+    {
+        throw UnsupportedQuery("a stored plan holds a relation that is not one of our physical operators");
+    }
+    nes::calcite::PhysicalOperator physical;
+    if (not detail->UnpackTo(&physical))
+    {
+        throw UnsupportedQuery("a stored plan holds an unknown operator {}", detail->type_url());
+    }
+    if (physical.has_source() and not physical.source().has_anonymous())
+    {
+        const auto& reference = physical.source();
+        if (reference.logical_source().empty())
+        {
+            throw UnsupportedQuery("a source of the stored plan has no logical source to bind it by");
+        }
+        const auto name = catalogNamesBySqlName.contains(reference.logical_source()) ? catalogNamesBySqlName.at(reference.logical_source())
+                                                                                     : reference.logical_source();
+        const auto logical = sourceCatalog.getLogicalSource(Identifier::parse(name));
+        if (not logical)
+        {
+            throw UnknownSourceName("{}", reference.logical_source());
+        }
+        const auto physicalSources = orderedPhysicalSources(sourceCatalog, *logical);
+        if (reference.physical_source_index() >= physicalSources.size())
+        {
+            throw UnsupportedQuery(
+                "the stored plan reads physical source {} of {}, which has {}",
+                reference.physical_source_index(),
+                reference.logical_source(),
+                physicalSources.size());
+        }
+        physical.mutable_source()->set_physical_source_id(
+            physicalSources[reference.physical_source_index()].getPhysicalSourceId().getRawValue());
+        detail->PackFrom(physical);
+    }
+    if (rel.has_extension_single())
+    {
+        bindSources(*rel.mutable_extension_single()->mutable_input(), sourceCatalog, catalogNamesBySqlName);
+    }
+    else if (rel.has_extension_multi())
+    {
+        for (auto& input : *rel.mutable_extension_multi()->mutable_inputs())
+        {
+            bindSources(input, sourceCatalog, catalogNamesBySqlName);
+        }
+    }
+}
+}
+
+PlannedPhysicalQuery bindStoredPlan(
+    const std::string_view storedPlanJson,
+    const std::string_view sinkClause,
+    const SourceCatalog& sourceCatalog,
+    const SinkCatalog& sinkCatalog,
+    const std::unordered_map<std::string, std::string>& sourceNames,
+    const ModelCatalog* models)
+{
+    nes::calcite::StoredPlan stored;
+    if (const auto status = google::protobuf::util::JsonStringToMessage(std::string{storedPlanJson}, &stored); not status.ok())
+    {
+        throw UnsupportedQuery("not a stored plan: {}", status.ToString());
+    }
+    /// sourceNames: catalog name -> name in the plan.
+    std::unordered_map<std::string, std::string> catalogNames;
+    for (const auto& [catalogName, name] : sourceNames)
+    {
+        catalogNames.emplace(name, catalogName);
+    }
+    auto& plan = *stored.mutable_plan();
+    for (auto& relation : *plan.mutable_relations())
+    {
+        bindSources(*relation.mutable_root()->mutable_input(), sourceCatalog, catalogNames);
+    }
+    const auto boundSink = bindSink(sinkClause.empty() ? std::string_view{stored.sink()} : sinkClause, sinkCatalog);
+    auto planned = placeParts(plan, boundSink, sinkCatalog, sourceCatalog, models, catalogNames);
+    planned.explain = fmt::format("stored plan of: {}", stored.sql());
+    return planned;
 }
 
 }

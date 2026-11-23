@@ -49,6 +49,27 @@ teardown() {
   [ "$status" -eq 0 ]
 }
 
+@test "nebucli dump --physical writes a stored plan with the operators' parameters" {
+  run $NES_CLI -t tests/good/chained-joins.yaml dump --physical plan.json
+  [ "$status" -eq 0 ]
+  # A stored plan: the query, its sink clause and the placed plan, whose sources name their logical source and whose
+  # joins carry every parameter.
+  jq -e '.sql and .sink and .plan.relations' plan.json
+  grep -q '"logical_source": "STREAM"' plan.json
+  grep -q '"page_size": "1024"' plan.json
+  grep -q '"number_of_buckets": "1024"' plan.json
+}
+
+@test "nebucli dump --physical takes the operators' parameters from the topology's optimizer settings" {
+  # The topology has no optimizer section of its own.
+  cp tests/good/chained-joins.yaml tuned.yaml
+  printf 'optimizer:\n  operators:\n    window_join:\n      page_size: 4096\n' >> tuned.yaml
+  run $NES_CLI -t tuned.yaml dump --physical plan.json
+  [ "$status" -eq 0 ]
+  grep -q '"page_size": "4096"' plan.json
+  ! grep -q '"page_size": "1024"' plan.json
+}
+
 @test "nebucli dump with debug" {
   run $NES_CLI -d -t tests/good/chained-joins.yaml dump
   [ "$status" -eq 0 ]

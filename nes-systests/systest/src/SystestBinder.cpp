@@ -15,9 +15,13 @@
 #include <SystestBinder.hpp>
 
 #include <expected>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <regex>
 #include <span>
 #include <string>
 #include <utility>
@@ -81,6 +85,7 @@ struct SystestBinder::Impl
 {
     explicit Impl(const SystestConfiguration& config)
         : optimizer{config.queryOptimizerConfig}
+        , dumpPlansDir{config.dumpPlansDir}
         , sourceCatalog{std::make_shared<SourceCatalog>()}
         , sinkCatalog{std::make_shared<SinkCatalog>()}
         , modelCatalog{std::make_shared<ModelCatalog>()}
@@ -187,21 +192,33 @@ private:
             .plan = std::unexpected{TestException("an EXPLAIN is not executed and has no plan")}, .explained = runExplain(explain.sql)}};
     }
 
-    /// Plans a query with Calcite down to placed pipelines. The query id correlates the statement with its answer.
+    /// Plans a query with Calcite down to placed pipelines. The query id correlates the statement with its answer. A stored
+    /// plan, `PLAN '<file>' INTO sink` (the rewriter made its path absolute), is bound to the catalogs instead of planned.
     [[nodiscard]] Calcite::PlannedPhysicalQuery plan(const std::string& sql, const std::string& queryId) const
     {
         static const std::unordered_map<std::string, std::string> AllSources;
         const auto [query, sinkClause] = Calcite::splitSink(sql);
+        const auto& sourceNames = calciteSources != nullptr ? *calciteSources : AllSources;
+        static const std::regex Plan{R"(^\s*PLAN\s+'([^']+)'\s*$)", std::regex::icase};
+        if (std::smatch match; std::regex_match(query, match, Plan))
+        {
+            std::ifstream in(match[1].str());
+            if (not in)
+            {
+                throw TestException("cannot read the stored plan {}", match[1].str());
+            }
+            const std::string json{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+            return Calcite::bindStoredPlan(json, sinkClause, *sourceCatalog, *sinkCatalog, sourceNames, modelCatalog.get());
+        }
         Calcite::setRequestLabel(queryId);
-        return Calcite::planPhysical(
-            query,
-            sinkClause,
-            *sourceCatalog,
-            *sinkCatalog,
-            *workerCatalog,
-            calciteSources != nullptr ? *calciteSources : AllSources,
-            modelCatalog.get(),
-            optimizer);
+        auto planned = Calcite::planPhysical(
+            query, sinkClause, *sourceCatalog, *sinkCatalog, *workerCatalog, sourceNames, modelCatalog.get(), optimizer);
+        if (not dumpPlansDir.empty())
+        {
+            std::ofstream out(std::filesystem::path{dumpPlansDir} / fmt::format("{}.json", queryId));
+            out << Calcite::storedPlan(query, sinkClause, planned) << '\n';
+        }
+        return planned;
     }
 
     [[nodiscard]] BoundPlan optimizeInto(const std::string& sql, const std::string& queryId) const
@@ -229,6 +246,8 @@ private:
 
     /// The optimizer configuration of the partition being bound (see bind).
     QueryOptimizerConfiguration optimizer;
+    /// Where to write each query's plan (SystestConfiguration::dumpPlansDir), or empty.
+    std::string dumpPlansDir;
     /// One catalog set for the whole run, which the rewriter's prefixing keeps collision-free.
     std::shared_ptr<SourceCatalog> sourceCatalog;
     /// Set while binding a `# calcite` file, see bind.

@@ -144,6 +144,11 @@ public final class NesPhysical {
                 .setOriginId(channel != null ? serialization.receives(channel).get(0) : serialization.newOrigin());
             if (anonymous == null) {
                 source.setPhysicalSourceId(physicalSource.getId());
+                nes.calcite.Planner.SourceTable sourceTable = table.unwrap(nes.calcite.Planner.SourceTable.class);
+                if (sourceTable != null) {
+                    source.setLogicalSource(sourceTable.name())
+                        .setPhysicalSourceIndex(sourceTable.physicalSources().indexOf(physicalSource));
+                }
             } else if (anonymous.getSchemaCount() == 0) {
                 nes.calcite.proto.AnonymousSource.Builder withSchema = anonymous.toBuilder();
                 serialization.fields(rowType).forEach(field -> withSchema.addSchemaBuilder()

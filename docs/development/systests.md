@@ -44,6 +44,12 @@ Any worker configuration option can be set this way.
 The available options are numerous and change over time, so we do not enumerate them here.
 For the full set of keys, defaults, and accepted values, e.g., `default_query_execution.execution_mode` (`COMPILER` or `INTERPRETER`), see the worker configuration definitions starting at `nes-runtime/interface/Configuration/WorkerConfiguration.cpp`.
 
+Optimizer options work the same way, e.g., the parameters of the operators, which the plan carries:
+```
+GlobalConfiguration optimizer.operators.window_join.page_size: [128]
+```
+The operators and their options are in `nes-query-compiler/interface/OperatorConfiguration.cpp`.
+
 ### Sources
 Sources are created via SQL statements.
 These statements may be written across multiple lines, but must be concluded with a semicolon or a trailing empty line.
@@ -181,6 +187,26 @@ SELECT input.id / 1, input.data / 1
 FROM input
 INTO output1; 
 ```
+
+#### Stored Plans
+
+A test case can run a stored physical plan instead of a query, with its expected results as usual:
+
+```sql
+PLAN 'plans/WideJoin.json' INTO Checksum();
+----
+1 3677
+```
+
+The path is relative to the test file. The sink clause after `INTO` is the test's, as for a query. A stored plan is a
+query's placed physical plan, with every parameter of its operators (e.g. a join's `page_size`), so a test can run a
+plan with one operator's parameter changed by hand. To make one, run the test file with its query and
+`--dump-plans <directory>`: systest writes the plan of each query there, as `<query id>.json`. The CLI writes one with
+`nes-cli dump --physical <file>`. Change the parameter in each operator that has a copy of the state: a join's state
+is in its probe and in both builds, and the worker rejects copies that differ.
+
+A plan names its physical sources by their logical source and position, so it holds across runs. Its workers and their
+data addresses are those of the topology it was planned for. `nes-systests/plan/StoredPlan.test` is an example.
 
 #### EXPLAIN Result Matching
 

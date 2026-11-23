@@ -35,6 +35,8 @@ struct RewriteContext
     std::string name;
     std::filesystem::path workingDir;
     std::filesystem::path testDataDir;
+    /// The directory of the test file, which a stored plan's path is relative to (PLAN 'plans/file.json').
+    std::filesystem::path testFileDir;
     Host sourceHost;
     Host sinkHost;
 
