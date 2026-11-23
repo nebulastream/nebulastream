@@ -473,7 +473,7 @@ networks itself.
 
 Results (`results/E100-*.jsonl`, without overlays set): no change from E99.
 
-## Virtual calls on generic classes, raise hang (E101, 2026-11-23, Codon fork 86e3de8)
+## Virtual calls on generic classes, raise hang (E103, 2026-11-23, Codon fork 86e3de8)
 
 - Virtual calls on generic classes (fork 939cd80): the method went to `RTTIType._thunk_dispatch` by its name,
   so the generics of a generic class (a class with inferred fields is generic) were unbound and defaulted to
@@ -486,7 +486,7 @@ Results (`results/E100-*.jsonl`, without overlays set): no change from E99.
   a temporary NES hook (`[iter] IPv4Network.__init__` rounds). `raise` now wraps once (`min_raise_open_type`, which
   fails in 2 s with the known inference error of `min_init_self_call` instead of hanging).
 
-Results (`results/E101-*.jsonl`): no change from E100.
+Results (`results/E103-*.jsonl`): no change from E100. (E101 and E102 in the experiment log are HiPy experiments.)
 
 Next urllib.parse blocker (with the ipaddress overlay): `IPv4Network`'s inferred fields `netmask` and `_prefixlen`
 default to NoneType. They are assigned from `self._make_netmask(mask)`, which returns entries of the class variable
