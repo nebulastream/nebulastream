@@ -492,3 +492,25 @@ Next urllib.parse blocker (with the ipaddress overlay): `IPv4Network`'s inferred
 default to NoneType. They are assigned from `self._make_netmask(mask)`, which returns entries of the class variable
 `_netmask_cache = {}`, an empty dict whose types come only from later assignments; a method call on `self` in
 `__init__` with inferred fields is the known limit `min_init_self_call`.
+
+## Methods called in __init__ of classes with inferred fields (E104, 2026-11-23, Codon fork ed59342)
+
+- `self.x = self.parse(s)` in `__init__` of a class whose fields Codon infers (fork 07105d3): `__init__` may be
+  realized while the field types are still open (Codon marks them pass-through), but the called method waited for
+  them, and the type checker then defaulted them to NoneType (`min_init_self_call`, now ok). A method called in such
+  an `__init__` on an object with pass-through unbounds may now be realized with them open as well.
+- Not covered yet: a classmethod called there (through `self` or the class name: its `cls` is a function generic,
+  which the call's argument handling does not let pass through, `min_init_classmethod_call`), and a plain function that
+  takes `self` (`min_init_function_with_self`).
+- `functools.cache`/`lru_cache` decorators are dropped at compile time (fork ed59342): applying them realized the method
+  when the class was defined, before module-level code it needs had run (`ipaddress`: `@functools.lru_cache()` on
+  `is_private`, which reads `IPv4Address._constants`, set after the class).
+- Overlay `ipaddress.py`: `__init__` calls `_nes_make_netmask`, `_make_netmask` without its cache (keys of int and str
+  do not fit one dict key type), as a static method.
+- Build note: `codon_sync_build.sh` copied only files that differ from the pinned commit, so a reverted experiment stayed
+  in the buildtree and caused a false regression (`min_virtual_generic_class`). It now syncs the source tree by
+  checksum.
+
+Results (`results/E104-*.jsonl`): no change from E103 except `min_init_self_call` (now ok).
+
+Next urllib.parse blocker: the classmethod `_split_addr_prefix`, called through `self` in `IPv4Network.__init__`.
