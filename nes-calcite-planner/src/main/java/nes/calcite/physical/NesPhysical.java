@@ -72,13 +72,13 @@ public final class NesPhysical {
     }
 
     /** Reads one physical source; its buffers hold the source's raw data (e.g. CSV text), see Scan. */
-    static final class SourceScan extends AbstractRelNode implements LayoutSource {
+    public static final class SourceScan extends AbstractRelNode implements LayoutSource {
         /// A physical source of the catalog (table and physicalSource), or an anonymous source (anonymous).
         final RelOptTable table;
         final PhysicalSource physicalSource;
         final nes.calcite.proto.AnonymousSource anonymous;
 
-        SourceScan(RelOptCluster cluster, RelTraitSet traits, RelOptTable table, PhysicalSource physicalSource) {
+        public SourceScan(RelOptCluster cluster, RelTraitSet traits, RelOptTable table, PhysicalSource physicalSource) {
             super(cluster, traits);
             this.table = table;
             this.physicalSource = physicalSource;
@@ -86,7 +86,7 @@ public final class NesPhysical {
             this.rowType = rename(cluster.getTypeFactory(), table.getRowType(), physicalSource.getFieldNamesList());
         }
 
-        SourceScan(RelOptCluster cluster, RelTraitSet traits, nes.calcite.proto.AnonymousSource anonymous, RelDataType rowType) {
+        public SourceScan(RelOptCluster cluster, RelTraitSet traits, nes.calcite.proto.AnonymousSource anonymous, RelDataType rowType) {
             super(cluster, traits);
             this.table = null;
             this.physicalSource = null;
@@ -981,7 +981,7 @@ public final class NesPhysical {
         /// Set by the memory layout phase (Layouts), after pipelining: the layout of the channel.
         nes.calcite.proto.Layout layout;
 
-        AsyncSource(RelOptCluster cluster, RelTraitSet traits, RelDataType rowType, String channel, List<RexNode> calls) {
+        public AsyncSource(RelOptCluster cluster, RelTraitSet traits, RelDataType rowType, String channel, List<RexNode> calls) {
             super(cluster, traits, rowType, channel);
             this.calls = List.copyOf(calls);
         }

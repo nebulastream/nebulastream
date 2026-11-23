@@ -167,8 +167,7 @@ RULE_DESCRIPTIONS = {
     "NesGlobalAggregateRule": "Ours (GlobalWindowRules, finite inputs). Replaces an aggregation without a window with a NesWindowAggregate with a GLOBAL window:"
         " one window over the whole input, which closes at the end of the input.",
     # Physical operators (VolcanoPlanner): the text after the colon explains each conversion.
-    "NesSourceScanRule": "Ours (NesPhysical). Converts a physical source: a SourceScan reads it, a Scan parses its rows.",
-    "NesNetworkSourceRule": "Ours (NesPhysical). Converts the receiving end of a network channel: a NetworkSource, and a Scan that reads the native format.",
+    "NesLeafRule": "Ours (PhysicalRules.LeafRule). Converts every leaf (NesLeaf): a physical or anonymous source, the receiving end of a network channel, an async stage's source. The leaf names its engine operator (SourceScan, NetworkSource, AsyncSource); a Scan reads its rows.",
     "NesWatermarkAssignerRule": "Ours (NesPhysical). Converts a watermark assigner, which sets the watermarks from an event-time field.",
     "NesSelectionRule": "Ours (NesPhysical). Converts a filter into a Selection.",
     "NesProjectionRule": "Ours (NesPhysical). Converts a projection: a Map computes the new fields, a Retain keeps the projected fields.",

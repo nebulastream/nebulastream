@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import nes.calcite.logical.AnonymousSources;
 import nes.calcite.logical.NesLogical;
 import nes.calcite.logical.NesModelInference;
 import nes.calcite.proto.PhysicalOperator;
@@ -38,7 +37,6 @@ import org.apache.calcite.rex.RexShuttle;
 import org.apache.calcite.rex.RexUtil;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.type.SqlTypeName;
-import nes.calcite.physical.NesPhysical.SourceScan;
 import nes.calcite.physical.NesPhysical.Scan;
 import nes.calcite.physical.NesPhysical.Selection;
 import nes.calcite.physical.NesPhysical.InferModel;
@@ -49,7 +47,6 @@ import nes.calcite.physical.NesPhysical.Emit;
 import nes.calcite.physical.NesPhysical.Sink;
 import nes.calcite.physical.NesPhysical.NetworkSink;
 import nes.calcite.physical.NesPhysical.Parts;
-import nes.calcite.physical.NesPhysical.NetworkSource;
 import nes.calcite.physical.NesPhysical.WindowState;
 import nes.calcite.physical.NesPhysical.WatermarkAssigner;
 import nes.calcite.physical.NesPhysical.WindowBuild;
@@ -69,15 +66,12 @@ public final class PhysicalRules {
 
     /** The converter rules from Calcite's logical operators. */
     public static final List<RelOptRule> RULES = List.of(
-        SourceScanRule.CONFIG.toRule(),
-        AnonymousSourceRule.CONFIG.toRule(),
+        LeafRule.CONFIG.toRule(),
         InferModelRule.CONFIG.toRule(),
         SelectionRule.CONFIG.toRule(),
         ProjectionRule.CONFIG.toRule(),
         UnionRule.CONFIG.toRule(),
         WindowRule.CONFIG.toRule(),
-        AsyncSourceRule.CONFIG.toRule(),
-        NetworkSourceRule.CONFIG.toRule(),
         WatermarkAssignerRule.CONFIG.toRule(),
         PartsRule.CONFIG.toRule());
 
@@ -236,54 +230,30 @@ public final class PhysicalRules {
         return fields;
     }
 
-    /** A physical source (NesLogical.PhysicalSourceScan): its SourceScan, parsed by a Scan. */
-    public static final class SourceScanRule extends ConverterRule implements ExplainedRule {
+    /**
+     * A leaf (NesLeaf: a physical or anonymous source, the receiving end of a network channel, an async stage's source): the
+     * engine operator that produces its rows, and a Scan that reads them (parses a source's format, reads a channel's).
+     */
+    public static final class LeafRule extends ConverterRule implements ExplainedRule {
         static final Config CONFIG = Config.INSTANCE
-            .withConversion(NesLogical.PhysicalSourceScan.class, Convention.NONE, NES, "NesSourceScanRule")
-            .withRuleFactory(SourceScanRule::new);
+            .withConversion(NesLeaf.class, Convention.NONE, NES, "NesLeafRule")
+            .withRuleFactory(LeafRule::new);
 
-        SourceScanRule(Config config) {
+        LeafRule(Config config) {
             super(config);
         }
 
         @Override
         public String reason(RelNode logical, List<RelNode> produced) {
-            NesLogical.PhysicalSourceScan scan = (NesLogical.PhysicalSourceScan) logical;
-            return "reads physical source " + scan.physicalSource.getId() + " on " + scan.physicalSource.getHost()
-                + ": a SourceScan, and a Scan that parses its rows.";
+            return ((NesLeaf) logical).reason() + ": a " + produced.get(produced.size() - 1).getRelTypeName()
+                + ", and a Scan that reads its rows.";
         }
 
         @Override
         public RelNode convert(RelNode rel) {
-            NesLogical.PhysicalSourceScan scan = (NesLogical.PhysicalSourceScan) rel;
-            RelTraitSet traits = scan.getTraitSet().replace(NES);
-            SourceScan source = new SourceScan(scan.getCluster(), traits, scan.getTable(), scan.physicalSource);
-            return new Scan(scan.getCluster(), traits, List.of(source), source.getRowType());
-        }
-    }
-
-    /** An anonymous source (AnonymousSources.NesAnonymousSource): its SourceScan, parsed by a Scan. */
-    public static final class AnonymousSourceRule extends ConverterRule implements ExplainedRule {
-        static final Config CONFIG = Config.INSTANCE
-            .withConversion(AnonymousSources.NesAnonymousSource.class, Convention.NONE, NES, "NesAnonymousSourceRule")
-            .withRuleFactory(AnonymousSourceRule::new);
-
-        AnonymousSourceRule(Config config) {
-            super(config);
-        }
-
-        @Override
-        public String reason(RelNode logical, List<RelNode> produced) {
-            AnonymousSources.NesAnonymousSource source = (AnonymousSources.NesAnonymousSource) logical;
-            return "reads the anonymous " + source.spec.getType() + " source on " + source.host() + ": a SourceScan, and a Scan that parses its rows.";
-        }
-
-        @Override
-        public RelNode convert(RelNode rel) {
-            AnonymousSources.NesAnonymousSource anonymous = (AnonymousSources.NesAnonymousSource) rel;
-            RelTraitSet traits = anonymous.getTraitSet().replace(NES);
-            SourceScan source = new SourceScan(anonymous.getCluster(), traits, anonymous.spec, anonymous.getRowType());
-            return new Scan(anonymous.getCluster(), traits, List.of(source), source.getRowType());
+            RelTraitSet traits = rel.getTraitSet().replace(NES);
+            RelNode leaf = ((NesLeaf) rel).physicalLeaf(traits);
+            return new Scan(rel.getCluster(), traits, List.of(leaf), leaf.getRowType());
         }
     }
 
@@ -309,31 +279,6 @@ public final class PhysicalRules {
             NesLogical.WatermarkAssigner assigner = (NesLogical.WatermarkAssigner) rel;
             RelTraitSet traits = assigner.getTraitSet().replace(NES);
             return new WatermarkAssigner(assigner.getCluster(), traits, convert(assigner.getInput(), traits), assigner.timeField);
-        }
-    }
-
-    /** The receiving end of a cut (NesLogical.NetworkSource): its rows arrive in the native format, a Scan reads them. */
-    public static final class NetworkSourceRule extends ConverterRule implements ExplainedRule {
-        static final Config CONFIG = Config.INSTANCE
-            .withConversion(NesLogical.NetworkSource.class, Convention.NONE, NES, "NesNetworkSourceRule")
-            .withRuleFactory(NetworkSourceRule::new);
-
-        NetworkSourceRule(Config config) {
-            super(config);
-        }
-
-        @Override
-        public String reason(RelNode logical, List<RelNode> produced) {
-            return "receives the rows of " + ((NesLogical.NetworkSource) logical).upstreamHost
-                + ": a NetworkSource, and a Scan that reads their native format.";
-        }
-
-        @Override
-        public RelNode convert(RelNode rel) {
-            NesLogical.NetworkSource source = (NesLogical.NetworkSource) rel;
-            RelTraitSet traits = source.getTraitSet().replace(NES);
-            RelNode network = new NetworkSource(source.getCluster(), traits, source.getRowType(), source.channel, source.upstreamHost);
-            return new Scan(source.getCluster(), traits, List.of(network), source.getRowType());
         }
     }
 
@@ -470,32 +415,6 @@ public final class PhysicalRules {
                 branches.add(fields.equals(all(input)) ? current : new Retain(cluster, traits, current, fields));
             }
             return new UnionAll(cluster, traits, branches, union.getRowType());
-        }
-    }
-
-    /** The consumer half of an async stage (NesLogical.AsyncSource): an AsyncSource, and a Scan that reads its buffers. */
-    public static final class AsyncSourceRule extends ConverterRule implements ExplainedRule {
-        static final Config CONFIG = Config.INSTANCE
-            .withConversion(NesLogical.AsyncSource.class, Convention.NONE, NES, "NesAsyncSourceRule")
-            .withRuleFactory(AsyncSourceRule::new);
-
-        AsyncSourceRule(Config config) {
-            super(config);
-        }
-
-        @Override
-        public String reason(RelNode logical, List<RelNode> produced) {
-            return "receives the rows that the async stage's producer part hands off on this worker, and evaluates its "
-                + ((NesLogical.AsyncSource) logical).calls.size() + " call(s) outside the pipeline: an AsyncSource, and a Scan"
-                + " that reads its buffers.";
-        }
-
-        @Override
-        public RelNode convert(RelNode rel) {
-            NesLogical.AsyncSource source = (NesLogical.AsyncSource) rel;
-            RelTraitSet traits = source.getTraitSet().replace(NES);
-            RelNode async = new NesPhysical.AsyncSource(source.getCluster(), traits, source.getRowType(), source.channel, source.calls);
-            return new Scan(source.getCluster(), traits, List.of(async), source.getRowType());
         }
     }
 

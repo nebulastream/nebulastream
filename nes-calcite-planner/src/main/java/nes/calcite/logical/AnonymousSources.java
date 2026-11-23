@@ -195,7 +195,7 @@ public final class AnonymousSources {
      * Reads an anonymous source; see AnonymousSource. A TableScan of a table of its own (named after the source type, with
      * its row type), so that Calcite's rules and metadata handle it as a table, as NesLogical.PhysicalSourceScan.
      */
-    public static final class NesAnonymousSource extends TableScan implements NesSource {
+    public static final class NesAnonymousSource extends TableScan implements NesSource, nes.calcite.physical.NesLeaf {
         public final AnonymousSource spec;
 
         public NesAnonymousSource(RelOptCluster cluster, RelTraitSet traits, AnonymousSource spec, RelDataType rowType) {
@@ -215,6 +215,16 @@ public final class AnonymousSources {
         @Override
         public RelNode copy(RelTraitSet traitSet, List<RelNode> inputs) {
             return new NesAnonymousSource(getCluster(), traitSet, spec, table);
+        }
+
+        @Override
+        public RelNode physicalLeaf(RelTraitSet traits) {
+            return new nes.calcite.physical.NesPhysical.SourceScan(getCluster(), traits, spec, getRowType());
+        }
+
+        @Override
+        public String reason() {
+            return "reads the anonymous " + spec.getType() + " source on " + host();
         }
 
         /** The worker that runs the source (the HOST argument). */

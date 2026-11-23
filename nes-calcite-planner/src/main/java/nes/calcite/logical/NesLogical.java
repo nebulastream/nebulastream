@@ -28,7 +28,7 @@ public final class NesLogical {
      * table, so that Calcite's rules and metadata handle it as a table (e.g. RelFieldTrimmer trims its unused columns,
      * column origins find its columns).
      */
-    public static final class PhysicalSourceScan extends TableScan implements NesSource {
+    public static final class PhysicalSourceScan extends TableScan implements NesSource, nes.calcite.physical.NesLeaf {
         public final PhysicalSource physicalSource;
 
         PhysicalSourceScan(RelOptCluster cluster, RelTraitSet traits, RelOptTable table, PhysicalSource physicalSource) {
@@ -52,6 +52,16 @@ public final class NesLogical {
         @Override
         public RelNode copy(RelTraitSet traitSet, List<RelNode> inputs) {
             return new PhysicalSourceScan(getCluster(), traitSet, table, physicalSource);
+        }
+
+        @Override
+        public RelNode physicalLeaf(RelTraitSet traits) {
+            return new nes.calcite.physical.NesPhysical.SourceScan(getCluster(), traits, table, physicalSource);
+        }
+
+        @Override
+        public String reason() {
+            return "reads physical source " + physicalSource.getId() + " on " + physicalSource.getHost();
         }
 
         @Override
@@ -168,7 +178,7 @@ public final class NesLogical {
     }
 
     /** The rows that another worker sends over a network channel: the receiving end of a cut between two workers. */
-    public static final class NetworkSource extends AbstractRelNode implements CarriesWatermarks {
+    public static final class NetworkSource extends AbstractRelNode implements CarriesWatermarks, nes.calcite.physical.NesLeaf {
         public final String channel;
         public final String upstreamHost;
         /// Whether the sent rows carry watermarks (from an assigner after their sources or from a window operator), which
@@ -194,6 +204,17 @@ public final class NesLogical {
             return new NetworkSource(getCluster(), traitSet, rowType, channel, upstreamHost, watermarked);
         }
 
+        /** The rows arrive in the native format. */
+        @Override
+        public RelNode physicalLeaf(RelTraitSet traits) {
+            return new nes.calcite.physical.NesPhysical.NetworkSource(getCluster(), traits, rowType, channel, upstreamHost);
+        }
+
+        @Override
+        public String reason() {
+            return "receives the rows of " + upstreamHost;
+        }
+
         @Override
         public RelWriter explainTerms(RelWriter pw) {
             return super.explainTerms(pw).item("from", upstreamHost).item("channel", channel).itemIf("watermarked", true, watermarked);
@@ -205,7 +226,7 @@ public final class NesLogical {
      * rows that the stage's producer part hands off over the channel on the same worker, with an empty field reserved for
      * each value of each call, and fills these fields with the calls' values. The rows keep their watermarks.
      */
-    public static final class AsyncSource extends AbstractRelNode implements CarriesWatermarks {
+    public static final class AsyncSource extends AbstractRelNode implements CarriesWatermarks, nes.calcite.physical.NesLeaf {
         public final String channel;
         /// Over the handed-off row; call i fills the fields of its values, after those of the calls before it.
         public final List<RexNode> calls;
@@ -228,6 +249,17 @@ public final class NesLogical {
         @Override
         public RelNode copy(RelTraitSet traitSet, List<RelNode> inputs) {
             return new AsyncSource(getCluster(), traitSet, rowType, channel, calls, watermarked);
+        }
+
+        @Override
+        public RelNode physicalLeaf(RelTraitSet traits) {
+            return new nes.calcite.physical.NesPhysical.AsyncSource(getCluster(), traits, rowType, channel, calls);
+        }
+
+        @Override
+        public String reason() {
+            return "receives the rows that the async stage's producer part hands off on this worker, and evaluates its "
+                + calls.size() + " call(s) outside the pipeline";
         }
 
         @Override
