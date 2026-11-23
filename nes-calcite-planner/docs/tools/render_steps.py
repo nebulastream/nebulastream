@@ -99,7 +99,7 @@ function content(el) { return CONTENT[el.dataset.ref]; }
 const vizReady = typeof Viz === "undefined" ? Promise.reject(new Error("viz.js did not load")) : Viz.instance();
 vizReady.catch(() => {});
 function draw(el) {
-  if (el.dataset.drawn) return;
+  if (el.dataset.drawn || !(el.dataset.ref in CONTENT)) return;
   el.dataset.drawn = "1";
   vizReady.then(viz => { el.innerHTML = ""; el.appendChild(viz.renderSVGElement(content(el))); })
     .catch(e => { el.textContent = "cannot draw: " + e; });
@@ -113,7 +113,8 @@ document.addEventListener("toggle", e => {
 /// A step's graphs are drawn when it is open and visible: not inside a closed test file (the page of all test files).
 function visible(d) { const file = d.closest("details.file"); return !file || file.open; }
 document.querySelectorAll("details.step").forEach(d => d.addEventListener("toggle", () => {
-  if (d.open && visible(d)) d.querySelectorAll(":scope > .body > .pair .graph, :scope .rules .graph.current").forEach(draw);
+  /// div.graph: Graphviz's SVG has a <g class="graph"> of its own, which must not be drawn into.
+  if (d.open && visible(d)) d.querySelectorAll(":scope > .body > .pair div.graph, :scope .rules div.graph.current").forEach(draw);
 }));
 document.querySelectorAll("details.file").forEach(f => f.addEventListener("toggle", () => {
   if (f.open) f.querySelectorAll("details.step[open]").forEach(d => d.dispatchEvent(new Event("toggle")));
@@ -124,7 +125,7 @@ document.querySelectorAll(".rules").forEach(box => {
     items.forEach((li, j) => li.classList.toggle("active", i === j));
     views.forEach((v, j) => {
       v.hidden = i !== j;
-      v.querySelectorAll(".graph").forEach(g => {
+      v.querySelectorAll("div.graph").forEach(g => {
         g.classList.toggle("current", i === j);
         if (i === j && box.closest("details.step").open && visible(box)) draw(g); /// drawn when the step is opened
       });
