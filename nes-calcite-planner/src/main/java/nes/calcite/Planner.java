@@ -678,8 +678,8 @@ public final class Planner {
         /// With detailed steps: the conversions one by one, each with its reason.
         List<nes.calcite.proto.RuleApplication> converted = conversions == null ? List.of() : conversions.replay(
             planned.stream().map(Placement.Part::host).toList(),
-            planned.stream().map(part -> part.channel() == null ? null
-                : new PlanGraph.Output(part.channel(), part.downstreamHost())).toList());
+            /// Each part's end, drawn as its sink: the query's Sink (no channel), a NetworkSink or an AsyncHandoff.
+            planned.stream().map(part -> new PlanGraph.Output(part.channel(), part.downstreamHost())).toList());
         steps.add("physical operators (Calcite's choice, with Retain and UnionAll)", "Calcite: VolcanoPlanner, with our operators and converter rules (NesPhysical)", graphParts(fragments), false, converted);
         fragments = fragments.stream().map(f -> new Placement.Fragment(f.host(), Pipelines.finish(f.root()))).toList();
         steps.add("pipelines (Pipelines.finish)", "ours: Pipelines.finish", graphParts(fragments), true);
