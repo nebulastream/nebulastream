@@ -17,6 +17,7 @@ uv run render_steps.py --systest <steps.json> <nes-systests directory> <out dire
 
 The queries are formatted (sqlparse) and highlighted (Pygments): uv installs both (the script metadata above).
 """
+import hashlib
 import html
 import json
 import os
@@ -40,7 +41,7 @@ PAGE = """<!doctype html>
 <html><head><meta charset="utf-8"><title>@@TITLE@@</title>
 @@VIZ@@
 <style>
-body { font-family: -apple-system, Helvetica, Arial, sans-serif; margin: 2rem auto; max-width: 1200px; color: #1f2937; }
+body { font-family: -apple-system, Helvetica, Arial, sans-serif; margin: 2rem auto; max-width: 1800px; padding: 0 1rem; color: #1f2937; }
 h1 { font-size: 1.6rem; } h2 { font-size: 1.2rem; margin-top: 2.5rem; border-top: 1px solid #e5e7eb; padding-top: 1.2rem; }
 code.sql { display: block; background: #f3f4f6; padding: .7rem; border-radius: 6px; white-space: pre-wrap; }
 @@SQL_STYLE@@
@@ -51,9 +52,14 @@ details.step.same > summary { color: #9ca3af; }
 .body { padding: .3rem .8rem .8rem; }
 .graph { overflow-x: auto; text-align: center; }
 .graph svg { max-width: 100%; height: auto; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.pair > div { min-width: 0; border: 1px solid #f1f5f9; border-radius: 6px; padding: .3rem; }
+.pair h5 { margin: .1rem 0 .4rem; font-size: .8rem; font-weight: 600; color: #6b7280; text-transform: uppercase; letter-spacing: .03em; }
+.pair h5 .of { text-transform: none; font-weight: normal; letter-spacing: 0; }
+.pair .none { color: #9ca3af; font-size: .85rem; }
 pre { background: #f9fafb; padding: .6rem; border-radius: 6px; overflow-x: auto; font-size: .8rem; }
 .rules { display: flex; gap: 1rem; }
-.rules ol { min-width: 15rem; max-width: 18rem; margin: 0; padding-left: 1.5rem; font-size: .85rem; }
+.rules ol { min-width: 14rem; max-width: 16rem; margin: 0; padding-left: 1.5rem; font-size: .85rem; }
 .rules li { cursor: pointer; padding: .15rem .3rem; border-radius: 4px; }
 .rules li.active { background: #fee2e2; font-weight: 600; }
 .rules li[title]:not([title=""]), .rules b[title]:not([title=""]) { text-decoration: underline dotted #94a3b8; }
@@ -78,24 +84,36 @@ details.file > summary { cursor: pointer; font-size: 1.2rem; font-weight: 600; p
 <span style="background:#fed7aa">network</span>
 <span style="border-color:#dc2626;border-width:3px">changed by the rule</span>
 <span style="border:1px dashed #888">a worker</span><span style="border-color:#2563eb">a pipeline</span></p>
+<p>Each step shows its input (the plan after the step before) next to its output. A rule program also shows each rule's
+input (the plan after the rule before) next to its output.</p>
 <p>Who does what: <span class="badge calcite">Calcite</span> Calcite's own code or rule,
 <span class="badge ours">ours</span> our code or rule (package <code>nes.calcite</code>),
 <span class="badge mixed">rules</span> a rule program whose rules (Calcite's, ours, or both) we selected and ordered.</p>
 @@SECTIONS@@
+@@CONTENT@@
 <script>
+/// The graphs (DOT) and plans (text) of the page, each stored once (CONTENT, by id): a step's input is the output of the step
+/// before. Elements refer to them with data-ref.
+function content(el) { return CONTENT[el.dataset.ref]; }
 /// viz.js draws the graphs; without it (blocked or offline), each graph says so instead of "drawing".
 const vizReady = typeof Viz === "undefined" ? Promise.reject(new Error("viz.js did not load")) : Viz.instance();
 vizReady.catch(() => {});
 function draw(el) {
   if (el.dataset.drawn) return;
   el.dataset.drawn = "1";
-  vizReady.then(viz => { el.innerHTML = ""; el.appendChild(viz.renderSVGElement(el.dataset.dot)); })
+  vizReady.then(viz => { el.innerHTML = ""; el.appendChild(viz.renderSVGElement(content(el))); })
     .catch(e => { el.textContent = "cannot draw: " + e; });
 }
+/// A plan's text is filled in when its "text" is opened.
+document.addEventListener("toggle", e => {
+  if (e.target.matches("details.text") && e.target.open) {
+    e.target.querySelectorAll("pre[data-ref]:empty").forEach(pre => { pre.textContent = content(pre); });
+  }
+}, true);
 /// A step's graphs are drawn when it is open and visible: not inside a closed test file (the page of all test files).
 function visible(d) { const file = d.closest("details.file"); return !file || file.open; }
 document.querySelectorAll("details.step").forEach(d => d.addEventListener("toggle", () => {
-  if (d.open && visible(d)) d.querySelectorAll(":scope > .body > .graph, :scope .rules .graph.current").forEach(draw);
+  if (d.open && visible(d)) d.querySelectorAll(":scope > .body > .pair .graph, :scope .rules .graph.current").forEach(draw);
 }));
 document.querySelectorAll("details.file").forEach(f => f.addEventListener("toggle", () => {
   if (f.open) f.querySelectorAll("details.step[open]").forEach(d => d.dispatchEvent(new Event("toggle")));
@@ -106,9 +124,10 @@ document.querySelectorAll(".rules").forEach(box => {
     items.forEach((li, j) => li.classList.toggle("active", i === j));
     views.forEach((v, j) => {
       v.hidden = i !== j;
-      const g = v.querySelector(".graph");
-      g.classList.toggle("current", i === j);
-      if (i === j && box.closest("details.step").open && visible(box)) draw(g); /// drawn when the step is opened
+      v.querySelectorAll(".graph").forEach(g => {
+        g.classList.toggle("current", i === j);
+        if (i === j && box.closest("details.step").open && visible(box)) draw(g); /// drawn when the step is opened
+      });
     });
     box.dataset.index = i;
   }
@@ -123,8 +142,35 @@ document.querySelectorAll("details.step[open]").forEach(d => d.dispatchEvent(new
 """
 
 
+CONTENT = {}
+
+
+def stored(text):
+    """The id of a graph or plan in the page's CONTENT, stored once however often the page shows it."""
+    key = hashlib.sha1(text.encode()).hexdigest()[:16]
+    CONTENT[key] = text
+    return key
+
+
 def graph(dot):
-    return '<div class="graph" data-dot="%s">drawing &hellip;</div>' % html.escape(dot, quote=True)
+    return '<div class="graph" data-ref="%s">drawing &hellip;</div>' % stored(dot)
+
+
+def text(plan):
+    return '<details class="text"><summary>text</summary><pre data-ref="%s"></pre></details>' % stored(plan)
+
+
+def pair(before, before_label, after, after_label):
+    """Two plans next to each other: before (a dict with dot and plan, or None: there is none) and after."""
+    left = ('<div><h5>%s</h5>%s%s</div>' % (before_label, graph(before["dot"]), text(before["plan"])) if before
+            else '<div><h5>%s</h5><p class="none">none: the query (SQL above)</p></div>' % before_label)
+    return '<div class="pair">%s<div><h5>%s</h5>%s%s</div></div>' % (left, after_label, graph(after["dot"]), text(after["plan"]))
+
+
+def content_script(sections):
+    """The CONTENT the sections refer to, as a script."""
+    refs = set(re.findall(r'data-ref="([0-9a-f]{16})"', sections))
+    return "<script>const CONTENT = %s;</script>" % json.dumps({key: CONTENT[key] for key in sorted(refs)}).replace("</", "<\\/")
 
 
 def origin_badge(origin):
@@ -204,9 +250,10 @@ def rule_badge(rule):
     return '<span class="badge %s">%s</span>' % (("ours", "ours") if rule.get("ours") else ("calcite", "Calcite"))
 
 
-def step_html(step, previous_plan, last):
+def step_html(step, previous, last):
+    """previous: the step before (its plan is this step's input), or None for the first step."""
     rules = step["rules"]
-    same = step["plan"] == previous_plan
+    same = previous is not None and step["plan"] == previous["plan"]
     meta = []
     if rules:
         meta.append("%d rule%s applied" % (len(rules), "" if len(rules) == 1 else "s"))
@@ -218,17 +265,19 @@ def step_html(step, previous_plan, last):
         html.escape(", ".join(meta)))]
     if origin:
         parts.append('<p class="origin">%s</p>' % html.escape(origin))
-    parts.append(graph(step["dot"]))
-    parts.append("<details><summary>text</summary><pre>%s</pre></details>" % html.escape(step["plan"]))
+    before_label = 'input <span class="of">(after &ldquo;%s&rdquo;)</span>' % html.escape(previous["name"]) if previous else "input"
+    parts.append(pair(previous, before_label, step, "output" + (" of all rules" if rules else "")))
     if rules:
         parts.append('<h4>Rule by rule</h4><div class="rules" data-index="0"><ol>')
         parts.extend('<li title="%s">%s%s</li>' % (rule_title(rule), rule_badge(rule), html.escape(rule["rule"])) for rule in rules)
         parts.append('</ol><div class="view"><div class="nav"><button class="prev">&larr; previous rule</button>'
                      '<button class="next">next rule &rarr;</button></div>')
         for i, rule in enumerate(rules):
-            parts.append('<div class="rule"%s><p><b title="%s">%d. %s%s</b></p><p class="what">%s</p>%s<details><summary>text</summary><pre>%s</pre></details></div>' % (
+            before = previous if i == 0 else rules[i - 1]
+            label = (before_label if i == 0 else 'input <span class="of">(after rule %d)</span>' % i)
+            parts.append('<div class="rule"%s><p><b title="%s">%d. %s%s</b></p><p class="what">%s</p>%s</div>' % (
                 "" if i == 0 else " hidden", rule_title(rule), i + 1, rule_badge(rule), html.escape(rule["rule"]), rule_title(rule),
-                graph(rule["dot"]), html.escape(rule["plan"])))
+                pair(before, label, rule, "output of rule %d" % (i + 1))))
         parts.append("</div></div>")
     parts.append("</div></details>")
     return "".join(parts)
@@ -251,7 +300,7 @@ def query_html(title, query):
     previous = None
     for i, step in enumerate(query["steps"]):
         section.append(step_html(step, previous, i == len(query["steps"]) - 1))
-        previous = step["plan"]
+        previous = step
     return "".join(section)
 
 
@@ -260,8 +309,10 @@ viz_script = VIZ_CDN
 
 
 def page(title, intro, sections):
-    return (PAGE.replace("@@VIZ@@", viz_script).replace("@@SQL_STYLE@@", SQL_FORMATTER.get_style_defs("code.sql")).replace("@@TITLE@@", html.escape(title)).replace("@@INTRO@@", intro)
-            .replace("@@SECTIONS@@", "\n".join(sections)))
+    body = "\n".join(sections)
+    return (PAGE.replace("@@VIZ@@", viz_script).replace("@@SQL_STYLE@@", SQL_FORMATTER.get_style_defs("code.sql"))
+            .replace("@@TITLE@@", html.escape(title)).replace("@@INTRO@@", intro).replace("@@CONTENT@@", content_script(body))
+            .replace("@@SECTIONS@@", body))
 
 
 def examples(steps_json, out_html):
