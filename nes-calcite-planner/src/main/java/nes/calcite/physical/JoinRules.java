@@ -463,7 +463,7 @@ public final class JoinRules {
         int field = time.add(rexBuilder.makeAbstractCast(rexBuilder.getTypeFactory().createSqlType(SqlTypeName.UBIGINT),
             rexBuilder.makeExactLiteral(java.math.BigDecimal.ZERO), false), "global_window_time");
         RelNode timed = time.map(cluster, traits);
-        return PhysicalRules.watermarked(side.build) ? timed : new WatermarkAssigner(cluster, traits, timed, field);
+        return nes.calcite.metadata.NesMetadataQuery.watermarked(side.build) ? timed : new WatermarkAssigner(cluster, traits, timed, field);
     }
 
     /** The type of the window columns: never null, as every joined row has its window. */

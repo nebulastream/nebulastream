@@ -34,7 +34,7 @@ def everything(names: list[str]) -> list[dict]:
 
 handlers = sorted(n for n in classes if re.fullmatch(r'(org\.apache\.calcite\.rel|nes\.calcite)\.metadata\.RelMd\w+', n))
 interfaces = sorted(n for n in classes if re.fullmatch(r'org\.apache\.calcite\.rel\.metadata\.BuiltInMetadata\$\w+(\$Handler)?', n)
-                    or re.fullmatch(r'nes\.calcite\.metadata\.WindowColumns(\$Handler)?', n))
+                    or re.fullmatch(r'nes\.calcite\.metadata\.(WindowColumns|Watermarked)(\$Handler)?', n))
 write('calcite-metadata-handlers', everything(handlers + interfaces) + [{'type': {'proxy': [n]}} for n in interfaces])
 
 messages = sorted(n for n in classes if re.match(r'(io\.substrait\.proto|nes\.calcite\.proto)\.', n)

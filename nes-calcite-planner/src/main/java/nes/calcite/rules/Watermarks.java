@@ -68,7 +68,7 @@ public final class Watermarks {
      * Adds the sources whose column the field passes on, unchanged, through filters, projections and unions. Rows from another
      * window operator or a join have its watermarks. If the field is computed (e.g. the constant time of a GLOBAL window), or a source
      * is assigned another time field already, nothing is added: the window gets its assigner directly before it
-     * (NesPhysical.watermarked).
+     * (PhysicalRules.watermarked).
      */
     private static void sources(RelNode input, int field, Map<RelNode, Integer> timeFields) {
         Map<RelNode, Integer> found = new IdentityHashMap<>();
@@ -83,8 +83,8 @@ public final class Watermarks {
             found.put(rel, field);
             return true;
         }
-        /// Rows of a window operator or a join (JoinRules) have its watermarks.
-        if (rel instanceof WindowOperator || rel instanceof org.apache.calcite.rel.core.Join) {
+        /// Rows that carry watermarks already (e.g. of a window operator or a join) need no assigner.
+        if (nes.calcite.metadata.NesMetadataQuery.watermarked(rel)) {
             return true;
         }
         /// Passes its input's fields on at their positions (and maybe appends others, which are computed, as TUMBLE/HOP

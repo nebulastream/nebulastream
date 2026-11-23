@@ -52,7 +52,7 @@ public final class AsyncStages {
         producers.add(new Placement.Part(host, LogicalProject.create(input, List.of(), fields, stage.getRowType().getFieldNames(),
             java.util.Set.of()), channel, host, Channels.handoff(channel)));
         return new NesLogical.AsyncSource(stage.getCluster(), stage.getTraitSet(), stage.getRowType(), channel, stage.calls,
-            PhysicalRules.watermarked(input));
+            nes.calcite.metadata.NesMetadataQuery.watermarked(input));
     }
 
     /** The empty value of a reserved field: '' for text, 0 for numbers (as the async framework), else NULL. */

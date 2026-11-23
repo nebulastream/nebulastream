@@ -1,7 +1,6 @@
 package nes.calcite.physical;
 
 import nes.calcite.logical.PassesRows;
-import nes.calcite.logical.CarriesWatermarks;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -82,30 +81,8 @@ public final class PhysicalRules {
      */
     public static RelNode watermarked(RelOptCluster cluster, RelTraitSet traits, RelNode input, int timeField) {
         RelNode converted = ConverterRule.convert(input, traits.replace(NES));
-        return watermarked(input) ? converted : new WatermarkAssigner(cluster, traits, converted, timeField);
-    }
-
-    /**
-     * Whether the rows carry watermarks: from an assigner, a window operator or join, or (on another worker) over a network channel,
-     * through filters, projections and unions whose inputs all carry them.
-     */
-    public static boolean watermarked(RelNode node) {
-        if (node instanceof org.apache.calcite.plan.volcano.RelSubset subset) {
-            /// Equivalent alternatives: one of them carries watermarks, all do.
-            return subset.getRelList().stream().anyMatch(alternative -> !(alternative instanceof org.apache.calcite.plan.volcano.RelSubset)
-                && watermarked(alternative));
-        }
-        RelNode rel = node instanceof org.apache.calcite.plan.hep.HepRelVertex vertex ? vertex.getCurrentRel() : node;
-        if (rel instanceof CarriesWatermarks carrier) {
-            return carrier.watermarked();
-        }
-        /// A join (JoinRules: over windows, or one GLOBAL window): its rows carry the ends of its windows.
-        if (rel instanceof org.apache.calcite.rel.core.Join) {
-            return true;
-        }
-        boolean passesRows = rel instanceof org.apache.calcite.rel.core.Filter || rel instanceof org.apache.calcite.rel.core.Project
-            || rel instanceof org.apache.calcite.rel.core.Union || rel instanceof PassesRows;
-        return passesRows && !rel.getInputs().isEmpty() && rel.getInputs().stream().allMatch(PhysicalRules::watermarked);
+        return nes.calcite.metadata.NesMetadataQuery.watermarked(input) ? converted
+            : new WatermarkAssigner(cluster, traits, converted, timeField);
     }
 
     /** A node of the plan that no rule of RULES converts, or null. */

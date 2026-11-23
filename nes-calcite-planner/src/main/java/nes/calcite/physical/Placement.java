@@ -164,7 +164,7 @@ public final class Placement {
     /** Sends the rows of the plan along the path; returns their receiving end on the last worker. */
     private static RelNode send(RelNode plan, List<String> path, List<Part> parts, Channel channels) {
         RelNode current = plan;
-        boolean watermarked = PhysicalRules.watermarked(plan);
+        boolean watermarked = nes.calcite.metadata.NesMetadataQuery.watermarked(plan);
         for (int hop = 1; hop < path.size(); hop++) {
             String channel = UUID.randomUUID().toString();
             String from = path.get(hop - 1);
