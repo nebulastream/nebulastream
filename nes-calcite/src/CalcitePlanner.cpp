@@ -324,7 +324,7 @@ substrait::Plan substraitPlanOf(const nes::calcite::PlanResponse& response, cons
 
 namespace
 {
-/// The worker of a part of a placed physical plan: the host of its last operator (the Sink or a NetworkSink).
+/// The worker of a part of a placed physical plan: the host of its last operator, its Sink.
 std::string partHost(const substrait::Rel& root)
 {
     const auto& detail = root.has_extension_single() ? root.extension_single().detail()
@@ -385,11 +385,12 @@ PlannedPhysicalQuery planPhysical(
         anonymousConfig.erase(host);
     }
 
-    std::unordered_map<Host, std::string> dataAddresses;
+    std::unordered_set<Host> workers;
     for (const auto& worker : workerCatalog.getAllWorkers())
     {
         auto* proto = request.add_topology();
         proto->set_host(worker.host.getRawValue());
+        proto->set_data_address(worker.dataAddress);
         if (const auto* limited = std::get_if<CapacityKind::Limited>(&worker.maxOperators))
         {
             proto->set_max_operators(limited->value);
@@ -398,10 +399,24 @@ PlannedPhysicalQuery planPhysical(
         {
             proto->add_downstream(downstream.getRawValue());
         }
-        dataAddresses.emplace(worker.host, worker.dataAddress);
+        workers.insert(worker.host);
     }
+    /// The settings of the network channels, each only if set (the workers' defaults apply otherwise).
+    const auto setIf = [](const std::optional<uint64_t>& value, const auto& set)
+    {
+        if (value)
+        {
+            set(*value);
+        }
+    };
+    auto* network = request.mutable_network();
+    setIf(optimizer.network.senderQueueSize, [&](const uint64_t value) { network->set_sender_queue_size(value); });
+    setIf(optimizer.network.maxPendingAcks, [&](const uint64_t value) { network->set_max_pending_acks(value); });
+    setIf(optimizer.network.receiverQueueSize, [&](const uint64_t value) { network->set_receiver_queue_size(value); });
+    setIf(optimizer.network.backpressureUpperThreshold, [&](const uint64_t value) { network->set_backpressure_upper_threshold(value); });
+    setIf(optimizer.network.backpressureLowerThreshold, [&](const uint64_t value) { network->set_backpressure_lower_threshold(value); });
     /// The sink runs on its host, which must be a worker (also without a topology to place on).
-    if (not dataAddresses.contains(sinkHost))
+    if (not workers.contains(sinkHost))
     {
         throw PlacementFailure(
             "SINK({}) was placed on non-existing worker '{}'",
@@ -447,7 +462,6 @@ PlannedPhysicalQuery planPhysical(
         .sourceCatalog = sourceCatalog,
         .sinkCatalog = sinkCatalog,
         .bindSink = std::move(bindSink),
-        .dataAddresses = std::move(dataAddresses),
         .models = models,
         .catalogNames = catalogNames});
 

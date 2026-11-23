@@ -62,6 +62,19 @@ message Worker {
   uint64 max_operators = 2;
   // The workers it can send data to.
   repeated string downstream = 3;
+  // The address (host:port) its network channels receive data on: the bind of a network source, the data_endpoint of the
+  // network sinks that send to it.
+  string data_address = 4;
+}
+
+// The settings of the network channels of a placed plan (the optimizer's network configuration), each only if set:
+// options of the network sources and sinks, as the engine's NetworkSource and NetworkSink read them.
+message NetworkSettings {
+  optional uint64 sender_queue_size = 1;
+  optional uint64 max_pending_acks = 2;
+  optional uint64 receiver_queue_size = 3;
+  optional uint64 backpressure_upper_threshold = 4;
+  optional uint64 backpressure_lower_threshold = 5;
 }
 
 message PlanRequest {
@@ -95,6 +108,8 @@ message PlanRequest {
   string sink_format = 13;
   // Physical plans: how the buffers between pipelines are laid out (see Layout).
   LayoutPolicy layout_policy = 14;
+  // Placed plans: the settings of the network channels.
+  NetworkSettings network = 15;
 }
 
 // How the planner lays out the buffers between two pipelines (Layouts.java), where neither a source nor a sink fixes the
@@ -158,9 +173,11 @@ message SourceType {
   repeated string options = 2;
 }
 
-// An anonymous source in FROM (PhysicalOperator.SourceScan.anonymous), e.g.
+// An anonymous source (PhysicalOperator.Source.anonymous): one in FROM, e.g.
 // TABLE(FILE(schema => 'id UINT64 NOT NULL', file_path => 'data.csv', format => 'CSV')): reads a source that is not
 // in the catalog. Option values are config literals: strings in single quotes, except the host and the format type.
+// Also the receiving end of a channel the planner makes: type Network (options CHANNEL and BIND) or Async (an async
+// stage's source: CHANNEL, CALLS and INPUT_FIELDS); the HOST option is its worker.
 message AnonymousSource {
   string type = 1;
   repeated Field schema = 2;
@@ -168,6 +185,14 @@ message AnonymousSource {
   map<string, string> source_options = 3;
   // Input formatter options by name (e.g. TYPE, FIELD_DELIMITER).
   map<string, string> format_options = 4;
+}
+
+// The sending end of a channel the planner makes (PhysicalOperator.Sink.anonymous): type Network (options CHANNEL, BIND,
+// DATA_ENDPOINT, OUTPUT_FORMAT, WHOLE_BUFFERS and the configured queue settings) or Handoff (an async stage's producer:
+// CHANNEL, OUTPUT_FORMAT). The sink runs on the operator's host.
+message AnonymousSink {
+  string type = 1;
+  map<string, string> options = 2;
 }
 
 // A registered model (CREATE MODEL): its input and output fields, in tensor order.
@@ -294,15 +319,17 @@ message PhysicalOperator {
     FieldType type = 2;
     bool nullable = 3;
   }
-  // SourceScan: reads a physical source; its rows have the given origin. A pipeline of its own.
-  message SourceScan {
+  // Source: a source of the engine, a pipeline of its own: a physical source of the catalog, or an anonymous source (one in
+  // FROM, or the receiving end of a channel). Its rows have the given origin; those of a channel keep the origins, sequence
+  // numbers and watermarks they had at the other end, and origin_id is the first of them. A Scan reads its buffers.
+  message Source {
     uint64 physical_source_id = 1;
     uint64 origin_id = 2;
     // An anonymous source in FROM (e.g. TABLE(FILE(...))), instead of a physical source of the catalog.
     AnonymousSource anonymous = 3;
   }
   // Scan: starts a pipeline. Reads the buffers of its inputs in its layout as rows of the output schema, field by field
-  // in order. After a SourceScan, the layout is the source's format, which it parses. Several inputs (e.g. UNION ALL)
+  // in order. After a Source, the layout is the source's format, which it parses. Several inputs (e.g. UNION ALL)
   // all end in an Emit of the same layout.
   message Scan {
     Layout layout = 2;
@@ -327,22 +354,10 @@ message PhysicalOperator {
   message Emit {
     Layout layout = 2;
   }
-  // Sink: the query's sink (the statement's INTO clause). A pipeline of its own.
-  message Sink {}
-  // NetworkSink: sends the buffers of its input over the channel to downstream_host. A pipeline of its own; it ends the
-  // part of a placed plan that runs on one worker.
-  message NetworkSink {
-    string channel = 1;
-    string downstream_host = 2;
-    // The layout of the buffers it sends (see Layout): it sends a buffer's rows, or the whole buffer for other layouts.
-    Layout layout = 3;
-  }
-  // NetworkSource: receives the buffers of the channel from upstream_host, in the native format. The rows keep the
-  // origins, sequence numbers and watermarks they had upstream; origin_id is the first of them. A pipeline of its own.
-  message NetworkSource {
-    string channel = 1;
-    string upstream_host = 2;
-    uint64 origin_id = 3;
+  // Sink: a pipeline of its own; each input (an Emit) writes into it. The query's sink (the statement's INTO clause), or
+  // the sending end of a channel (anonymous), which ends the part of a placed plan that runs on one worker.
+  message Sink {
+    AnonymousSink anonymous = 1;
   }
 
   // WatermarkAssigner: sets the watermark of each buffer from the event time in time_field (milliseconds).
@@ -434,51 +449,27 @@ message PhysicalOperator {
     repeated uint32 input_fields = 2;
   }
 
-  // AsyncHandoff: the sink of the producer part of an async stage (NesAsyncStage). Like a sink, each input (an Emit) is a
-  // pipeline that writes into it; it hands the buffers over the channel to the AsyncSource on the same worker. The rows have
-  // an empty field for each value of each call already.
-  message AsyncHandoff {
-    string channel = 1;
-  }
-  // One call of an async stage: the call (of an async function) over the handed-off fields, and the fields of its values.
-  message AsyncCall {
-    substrait.Expression call = 1;
-    repeated string fields = 2;
-  }
-  // AsyncSource: the source of the consumer part of an async stage, a pipeline of its own: receives the buffers that the
-  // AsyncHandoff hands over the channel, evaluates the calls of each row outside the pipeline, writes their values into the
-  // reserved fields and emits the buffer in its layout (the handoff's). The rows keep their origins, sequence numbers and
-  // watermarks.
-  message AsyncSource {
-    string channel = 1;
-    repeated AsyncCall calls = 2;
-    Layout layout = 3;
-  }
-
   repeated Field output_schema = 1;
   // The pipeline the operator belongs to; a pipeline's operators form a chain from its first operator.
   uint32 pipeline = 2;
-  // Placed plans: the worker that runs the operator. A placed plan has one Substrait root per worker part: the Sink, or a
-  // NetworkSink.
+  // Placed plans: the worker that runs the operator. A placed plan has one Substrait root per worker part: its Sink.
   string host = 3;
   oneof operator {
-    SourceScan source_scan = 10;
+    Source source = 10;
     Scan scan = 11;
     Selection selection = 12;
     Map map = 13;
     Emit emit = 14;
     Sink sink = 15;
-    NetworkSink network_sink = 16;
-    NetworkSource network_source = 17;
     WatermarkAssigner watermark_assigner = 18;
     WindowBuild window_build = 19;
     WindowProbe window_probe = 20;
     InferModel infer_model = 21;
     JoinBuild join_build = 22;
     JoinProbe join_probe = 23;
-    AsyncHandoff async_handoff = 24;
-    AsyncSource async_source = 25;
   }
+  // Was: network_sink, network_source, async_handoff, async_source (now a Sink or Source with an anonymous descriptor).
+  reserved 16, 17, 24, 25;
 }
 
 // A worker's part of a placed physical plan, self-contained: the worker builds its pipelines from it alone, without the
@@ -488,9 +479,9 @@ message WorkerPart {
   bytes plan = 1;
   // The worker that runs the part.
   string host = 2;
-  // The pipeline id of each SourceScan and NetworkSource -> its SourceDescriptor (reflected, as JSON).
+  // The pipeline id of each Source -> its SourceDescriptor (reflected, as JSON).
   map<uint32, string> sources = 3;
-  // The SinkDescriptor of the part's Sink or NetworkSink (reflected, as JSON).
+  // The SinkDescriptor of the part's Sink (reflected, as JSON).
   string sink = 4;
   // The model of each InferModel, by the name in the plan -> the RegisteredModel (reflected, as JSON).
   map<string, string> models = 5;

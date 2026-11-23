@@ -46,10 +46,10 @@ public interface NesOperator extends NesPhysical.NesRel {
         /** The origins of the rows of its inputs. */
         List<Long> inputOrigins();
 
-        /** The rows sent over the channel (by a NetworkSink): the origins of its inputs. */
+        /** The rows sent over the channel (by a channel's Sink): the origins of its inputs. */
         void sends(String channel);
 
-        /** The rows received from the channel (by a NetworkSource): they keep the origins they were sent with. */
+        /** The rows received from the channel (by a channel's Source): they keep the origins they were sent with. */
         List<Long> receives(String channel);
 
         /** The shared state of a window (its handler id and parameters). */

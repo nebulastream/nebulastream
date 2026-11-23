@@ -17,7 +17,7 @@ import org.apache.calcite.rel.type.RelDataType;
  * its writers (Emits) write and its readers (Scans) read.
  *
  * <p>An edge is a set of operators whose buffers must have one layout: a Scan with the Emits or the source it reads; a
- * Sink or NetworkSink with the Emits that write into it; and, across workers, a NetworkSink with the NetworkSources of
+ * Sink with the Emits that write into it; and a channel's Sink with the Sources of
  * its channel. Where a source or the sink is on the edge, it fixes the layout to its format (each has a single one);
  * a native sink (e.g. Void) takes rows. Every other edge gets the layout of the policy.
  *
@@ -46,7 +46,8 @@ public final class Layouts {
     private static Layout layout(List<RelNode> edge, String sinkFormat, LayoutPolicy policy) {
         int width = edge.get(0).getRowType().getFieldCount();
         for (RelNode node : edge) {
-            if (node instanceof LayoutSource source) {
+            /// A source's or the query's sink's format (a channel's ends have none).
+            if (node instanceof LayoutSource source && source.layout(sinkFormat) != null) {
                 return source.layout(sinkFormat);
             }
         }
@@ -88,7 +89,7 @@ public final class Layouts {
                 return;
             }
             parent.put(node, node);
-            if (node instanceof ChannelEnd end) {
+            if (node instanceof ChannelEnd end && end.channel() != null) {
                 channels.computeIfAbsent(end.channel(), channel -> new ArrayList<>()).add(end);
             }
             /// An operator that reads its inputs' buffers (a Scan, a sink) is on one edge with what writes them.

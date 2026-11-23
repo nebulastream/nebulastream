@@ -32,7 +32,7 @@ public final class PlanGraph {
 
     /**
      * The rows of a logical part go into the query's sink (channel null), or over the channel to another worker, or to an
-     * async stage's AsyncSource on its own worker (a handoff).
+     * async stage's Async source on its own worker (a handoff).
      */
     public record Output(String channel, String downstreamHost) {}
 
@@ -79,8 +79,8 @@ public final class PlanGraph {
                     String end = "p" + p + "_end";
                     boolean channel = part.output().channel() != null;
                     boolean handoff = channel && java.util.Objects.equals(part.worker(), part.output().downstreamHost());
-                    String label = !channel ? "Sink" : handoff ? "AsyncHandoff"
-                        : "NetworkSink\\nto=" + escape(part.output().downstreamHost());
+                    String label = !channel ? "Sink" : handoff ? "Sink\\ntype=[Handoff]"
+                        : "Sink\\ntype=[Network]\\nto=" + escape(part.output().downstreamHost());
                     dot.append("    ").append(end).append(" [label=\"").append(label)
                         .append("\", fillcolor=\"").append(channel ? "#fed7aa" : "#e5e7eb").append("\", color=\"#9ca3af\"];\n");
                     edges.add(top + " -> " + end);
@@ -103,8 +103,9 @@ public final class PlanGraph {
                 dot.append("  }\n");
             }
         }
-        ids.keySet().stream().filter(node -> node instanceof NesPhysical.AsyncHandoff)
-            .forEach(node -> handoffs.add(((NesPhysical.AsyncHandoff) node).channel()));
+        ids.keySet().stream().filter(node -> node instanceof NesPhysical.Sink sink
+                && nes.calcite.physical.Channels.HANDOFF.equals(sink.channelType()))
+            .forEach(node -> handoffs.add(((NesPhysical.Sink) node).channel()));
         edges.forEach(edge -> dot.append("  ").append(edge).append(";\n"));
         senders.forEach((channel, sender) -> {
             if (receivers.containsKey(channel)) {
@@ -154,7 +155,7 @@ public final class PlanGraph {
             .append('"').append(emphasized ? ", color=\"#dc2626\", penwidth=3" : ", color=\"#9ca3af\"")
             .append("];\n");
         inputs.forEach(input -> edges.add(input + " -> " + id));
-        if (node instanceof ChannelEnd end) {
+        if (node instanceof ChannelEnd end && end.channel() != null) {
             (end.sends() ? senders : receivers).put(end.channel(), id);
         } else if (node instanceof NesLogical.AsyncSource source) {
             receivers.put(source.channel, id);
@@ -218,7 +219,7 @@ public final class PlanGraph {
     }
 
     private static String color(RelNode node) {
-        if (node instanceof ChannelEnd || node instanceof NesLogical.NetworkSource) {
+        if (node instanceof ChannelEnd end && end.channel() != null || node instanceof NesLogical.NetworkSource) {
             return "#fed7aa";
         }
         if (node instanceof NesPhysical.NesRel) {

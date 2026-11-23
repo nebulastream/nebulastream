@@ -56,7 +56,7 @@ public final class NesLogical {
 
         @Override
         public RelNode physicalLeaf(RelTraitSet traits) {
-            return new nes.calcite.physical.NesPhysical.SourceScan(getCluster(), traits, table, physicalSource);
+            return new nes.calcite.physical.NesPhysical.Source(getCluster(), traits, table, physicalSource);
         }
 
         @Override
@@ -184,14 +184,17 @@ public final class NesLogical {
         /// Whether the sent rows carry watermarks (from an assigner after their sources or from a window operator), which
         /// must not be reassigned.
         public final boolean watermarked;
+        /// The engine's source of the channel (a Network source, Channels.networkSource).
+        public final nes.calcite.proto.AnonymousSource descriptor;
 
         public NetworkSource(RelOptCluster cluster, RelTraitSet traits, RelDataType rowType, String channel, String upstreamHost,
-            boolean watermarked) {
+            boolean watermarked, nes.calcite.proto.AnonymousSource descriptor) {
             super(cluster, traits);
             this.rowType = rowType;
             this.channel = channel;
             this.upstreamHost = upstreamHost;
             this.watermarked = watermarked;
+            this.descriptor = descriptor;
         }
 
         @Override
@@ -201,13 +204,14 @@ public final class NesLogical {
 
         @Override
         public RelNode copy(RelTraitSet traitSet, List<RelNode> inputs) {
-            return new NetworkSource(getCluster(), traitSet, rowType, channel, upstreamHost, watermarked);
+            return new NetworkSource(getCluster(), traitSet, rowType, channel, upstreamHost, watermarked, descriptor);
         }
 
         /** The rows arrive in the native format. */
         @Override
         public RelNode physicalLeaf(RelTraitSet traits) {
-            return new nes.calcite.physical.NesPhysical.NetworkSource(getCluster(), traits, rowType, channel, upstreamHost);
+            return nes.calcite.physical.NesPhysical.Source.channel(getCluster(), traits, descriptor, rowType, channel,
+                java.util.Map.of("from", upstreamHost));
         }
 
         @Override
@@ -253,7 +257,9 @@ public final class NesLogical {
 
         @Override
         public RelNode physicalLeaf(RelTraitSet traits) {
-            return new nes.calcite.physical.NesPhysical.AsyncSource(getCluster(), traits, rowType, channel, calls);
+            return nes.calcite.physical.NesPhysical.Source.channel(getCluster(), traits,
+                nes.calcite.physical.Channels.asyncSource(channel, calls, rowType.getFieldNames()), rowType, channel,
+                java.util.Map.of("calls", calls));
         }
 
         @Override

@@ -42,14 +42,13 @@ namespace NES::Calcite
 /// of that schema.
 using BindSink = std::function<SinkDescriptor(const Schema<UnqualifiedUnboundField, Ordered>&)>;
 
-/// What resolving the parts of a placed physical plan needs besides the plan: the catalogs (for the sources and the network
-/// sources and sinks), the sink clause, each worker's data address for its network channels, and the models.
+/// What resolving the parts of a placed physical plan needs besides the plan: the catalogs (for the sources and the sinks,
+/// also of the channels the planner configured), the sink clause, and the models.
 struct PhysicalPlanContext
 {
     const SourceCatalog& sourceCatalog;
     const SinkCatalog& sinkCatalog;
     BindSink bindSink;
-    std::unordered_map<Host, std::string> dataAddresses;
     /// For model inference: the models, and the catalog name of each name the plan uses (systest's unprefixed names).
     const ModelCatalog* models = nullptr;
     std::unordered_map<std::string, std::string> catalogNames;

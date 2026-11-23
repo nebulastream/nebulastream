@@ -329,28 +329,19 @@ public final class Planner {
         nes.calcite.proto.Function.newBuilder().setName("ASYNC_DELAY").addOperands("STRING").addOperands("NUMERIC").setResult("VARCHAR")
             .setAsync(true).setAsyncOutputs(2).build());
 
-    /// A request (PlanRequest).
+    /// A request (PlanRequest): the query, its sources and options.
+    /// finite_inputs: joins and aggregations without a window get a GLOBAL window (see GlobalWindowRules).
+    /// topology: place the physical plan on these workers, with the sink on sink_host (see Placement), and network: the
+    /// settings of its channels. detailed_steps: a graph per step, and the plan after each rule (see Steps).
+    /// nested_loop_joins: physical plans join with nested loops only. sink_format, layout_policy: the sink's format and the
+    /// policy for the buffers between pipelines (see Layouts).
     public Result plan(nes.calcite.proto.PlanRequest request) throws Exception {
-        return plan(request.getSql(), request.getSourcesList(), request.getFiniteInputs(),
-            request.getTopologyList(), request.getSinkHost(), request.getDetailedSteps(), request.getModelsList(),
-            request.getSourceTypesList(), request.getFormatOptionsList(), request.getNestedLoopJoins(), request.getFunctionsList(),
-            request.getSinkFormat(), request.getLayoutPolicy());
-    }
-
-    /// finiteInputs: joins and aggregations without a window get a GLOBAL window (see GlobalWindowRules).
-    /// topology: place the physical plan on these workers, with the sink on sinkHost (see Placement).
-    /// detailedSteps: a graph per step, and the plan after each rule (see Steps). models: for MODEL_INFERENCE.
-    /// nestedLoopJoins: physical plans join with nested loops only (see PlanRequest.nested_loop_joins).
-    /// sinkFormat, layoutPolicy: the sink's format and the policy for the buffers between pipelines (see Layouts).
-    public Result plan(String sql, List<Source> sources, boolean finiteInputs,
-                       List<nes.calcite.proto.Worker> topology, String sinkHost, boolean detailedSteps,
-                       List<nes.calcite.proto.Model> models, List<nes.calcite.proto.SourceType> sourceTypes,
-                       List<String> formatOptions, boolean nestedLoopJoins, List<nes.calcite.proto.Function> functions,
-                       String sinkFormat, nes.calcite.proto.LayoutPolicy layoutPolicy) throws Exception {
-        Steps steps = new Steps(detailedSteps);
+        Steps steps = new Steps(request.getDetailedSteps());
         try {
-            return plan(steps, sql, sources, finiteInputs, topology, sinkHost, models, sourceTypes, formatOptions, nestedLoopJoins,
-                functions, sinkFormat, layoutPolicy);
+            return plan(steps, request.getSql(), request.getSourcesList(), request.getFiniteInputs(), request.getTopologyList(),
+                request.getSinkHost(), request.getModelsList(), request.getSourceTypesList(), request.getFormatOptionsList(),
+                request.getNestedLoopJoins(), request.getFunctionsList(), request.getSinkFormat(), request.getLayoutPolicy(),
+                request.getNetwork());
         } catch (Exception | AssertionError e) {
             throw new Failed(e, steps.list());
         }
@@ -370,7 +361,8 @@ public final class Planner {
                         List<nes.calcite.proto.Worker> topology, String sinkHost,
                         List<nes.calcite.proto.Model> models, List<nes.calcite.proto.SourceType> sourceTypes,
                         List<String> formatOptions, boolean nestedLoopJoins, List<nes.calcite.proto.Function> functions,
-                        String sinkFormat, nes.calcite.proto.LayoutPolicy layoutPolicy) throws Exception {
+                        String sinkFormat, nes.calcite.proto.LayoutPolicy layoutPolicy,
+                        nes.calcite.proto.NetworkSettings network) throws Exception {
         NesConverterProvider provider = providers.computeIfAbsent(List.copyOf(functions), NesConverterProvider::new);
         SqlParser.Config parserConfig = provider.getSqlParserConfig()
             /// As in standard SQL and our own identifiers: unquoted names are upper case, quoted ones keep their case, so the
@@ -465,7 +457,7 @@ public final class Planner {
         root = root.withRel(optimized);
         root = resultRow(root, steps);
         root = sourceTimeTypes(root, steps);
-        List<Placement.Fragment> fragments = toPhysical(volcano, root, topology, sinkHost, steps, sinkFormat, layoutPolicy,
+        List<Placement.Fragment> fragments = toPhysical(volcano, root, topology, sinkHost, network, steps, sinkFormat, layoutPolicy,
             JoinRules.rules(nestedLoopJoins, finiteInputs));
         return new Result(Plan.builder().executionBehavior(provider.getExecutionBehavior())
             .roots(provider.convertPhysical(fragments)).build(), describe(fragments), steps.list());
@@ -604,6 +596,12 @@ public final class Planner {
      * operators placed on the workers (Placement; without a topology, all run on one worker), and each part turned into
      * the cheapest physical operators and pipelines. A part writes into the query's sink or into a network channel.
      */
+    /** The sink of a part that sends its rows over a channel (Placement.Part.sink): to another worker, or a handoff. */
+    private static RelNode channelSink(RelOptCluster cluster, RelTraitSet traits, RelNode input, Placement.Part part) {
+        java.util.Map<String, Object> otherEnd = part.handoff() ? java.util.Map.of() : java.util.Map.of("to", part.downstreamHost());
+        return NesPhysical.Sink.channel(cluster, traits, List.of(input), part.sink(), part.channel(), otherEnd);
+    }
+
     /** Logical parts as the step graphs draw them, each with where its rows go. */
     private static List<PlanGraph.Part> logicalParts(List<Placement.Part> parts) {
         return parts.stream().map(part -> new PlanGraph.Part(part.host(), part.plan(),
@@ -611,19 +609,20 @@ public final class Planner {
     }
 
     private static List<Placement.Fragment> toPhysical(VolcanoPlanner volcano, RelRoot root, List<nes.calcite.proto.Worker> topology,
-                                                       String sinkHost, Steps steps, String sinkFormat,
+                                                       String sinkHost, nes.calcite.proto.NetworkSettings network,
+                                                       Steps steps, String sinkFormat,
                                                        nes.calcite.proto.LayoutPolicy layoutPolicy, List<RelOptRule> joinRules) {
         /// Projections and filters go below the unions of physical sources, so that each source's rows shrink where it runs.
         RelNode logical = steps.rules("filters and projections pushed into each physical source", "rules: Calcite's, selected by us",
             PUSH_INTO_SOURCES, root.project());
         logical = steps.add("watermark assigners after the sources", "ours: Watermarks.assign", Watermarks.assign(logical));
         List<Placement.Part> parts = topology.isEmpty()
-            ? List.of(new Placement.Part(null, logical, null, null))
-            : Placement.place(logical, topology, sinkHost);
+            ? List.of(new Placement.Part(null, logical, null, null, null))
+            : Placement.place(logical, topology, sinkHost, network);
         if (!topology.isEmpty()) {
             steps.add("placed on workers (Placement)", "ours: Placement (ILP with ojAlgo)", logicalParts(parts), false);
         }
-        /// Each async stage: a producer part that hands its rows off, and an AsyncSource in its place, on its worker.
+        /// Each async stage: a producer part that hands its rows off, and an Async source in its place, on its worker.
         List<Placement.Part> split = AsyncStages.split(parts);
         if (split.size() != parts.size()) {
             parts = split;
@@ -661,8 +660,8 @@ public final class Planner {
             if (forwards.test(part)) {
                 NesLogical.NetworkSource source = (NesLogical.NetworkSource) part.plan();
                 /// Forwards the buffers as they are.
-                RelNode received = new NesPhysical.NetworkSource(cluster, traits, source.getRowType(), source.channel, source.upstreamHost);
-                sink = new NesPhysical.NetworkSink(cluster, traits, List.of(received), part.channel(), part.downstreamHost());
+                RelNode received = source.physicalLeaf(traits);
+                sink = channelSink(cluster, traits, received, part);
             } else {
                 RelNode physical = Pipelines.strip(best.getInput(planned.indexOf(part)));
                 /// The rows go into the sink in the sink's format, or into the network in the native format.
@@ -670,15 +669,14 @@ public final class Planner {
                 RelNode emit = new NesPhysical.Emit(cluster, traits, physical, all);
                 sink = part.channel() == null
                     ? new NesPhysical.Sink(cluster, traits, List.of(emit), root.fields.rightList())
-                    : part.handoff() ? new NesPhysical.AsyncHandoff(cluster, traits, List.of(emit), part.channel())
-                    : new NesPhysical.NetworkSink(cluster, traits, List.of(emit), part.channel(), part.downstreamHost());
+                    : channelSink(cluster, traits, emit, part);
             }
             fragments.add(new Placement.Fragment(part.host(), sink));
         }
         /// With detailed steps: the conversions one by one, each with its reason.
         List<nes.calcite.proto.RuleApplication> converted = conversions == null ? List.of() : conversions.replay(
             planned.stream().map(Placement.Part::host).toList(),
-            /// Each part's end, drawn as its sink: the query's Sink (no channel), a NetworkSink or an AsyncHandoff.
+            /// Each part's end, drawn as its sink: the query's Sink (no channel), or a channel's (Network, Handoff).
             planned.stream().map(part -> new PlanGraph.Output(part.channel(), part.downstreamHost())).toList());
         steps.add("physical operators (Calcite's choice, with Retain and UnionAll)", "Calcite: VolcanoPlanner, with our operators and converter rules (NesPhysical)", graphParts(fragments), false, converted);
         fragments = fragments.stream().map(f -> new Placement.Fragment(f.host(), Pipelines.finish(f.root()))).toList();

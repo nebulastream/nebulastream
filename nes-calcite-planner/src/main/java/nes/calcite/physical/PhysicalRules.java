@@ -45,7 +45,6 @@ import nes.calcite.physical.NesPhysical.JoinBuild;
 import nes.calcite.physical.NesPhysical.JoinProbe;
 import nes.calcite.physical.NesPhysical.Emit;
 import nes.calcite.physical.NesPhysical.Sink;
-import nes.calcite.physical.NesPhysical.NetworkSink;
 import nes.calcite.physical.NesPhysical.Parts;
 import nes.calcite.physical.NesPhysical.WindowState;
 import nes.calcite.physical.NesPhysical.WatermarkAssigner;

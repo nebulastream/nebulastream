@@ -6881,6 +6881,46 @@
       "allDeclaredFields": true
     },
     {
+      "type": "nes.calcite.proto.AnonymousSink",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "nes.calcite.proto.AnonymousSink$1",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "nes.calcite.proto.AnonymousSink$Builder",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "nes.calcite.proto.AnonymousSink$OptionsDefaultEntryHolder",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "nes.calcite.proto.AnonymousSinkOrBuilder",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
       "type": "nes.calcite.proto.AnonymousSource",
       "allDeclaredConstructors": true,
       "allPublicConstructors": true,
@@ -7217,6 +7257,38 @@
       "allDeclaredFields": true
     },
     {
+      "type": "nes.calcite.proto.NetworkSettings",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "nes.calcite.proto.NetworkSettings$1",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "nes.calcite.proto.NetworkSettings$Builder",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "nes.calcite.proto.NetworkSettingsOrBuilder",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
       "type": "nes.calcite.proto.PhysicalOperator",
       "allDeclaredConstructors": true,
       "allPublicConstructors": true,
@@ -7226,102 +7298,6 @@
     },
     {
       "type": "nes.calcite.proto.PhysicalOperator$1",
-      "allDeclaredConstructors": true,
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
-      "type": "nes.calcite.proto.PhysicalOperator$AsyncCall",
-      "allDeclaredConstructors": true,
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
-      "type": "nes.calcite.proto.PhysicalOperator$AsyncCall$1",
-      "allDeclaredConstructors": true,
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
-      "type": "nes.calcite.proto.PhysicalOperator$AsyncCall$Builder",
-      "allDeclaredConstructors": true,
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
-      "type": "nes.calcite.proto.PhysicalOperator$AsyncCallOrBuilder",
-      "allDeclaredConstructors": true,
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
-      "type": "nes.calcite.proto.PhysicalOperator$AsyncHandoff",
-      "allDeclaredConstructors": true,
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
-      "type": "nes.calcite.proto.PhysicalOperator$AsyncHandoff$1",
-      "allDeclaredConstructors": true,
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
-      "type": "nes.calcite.proto.PhysicalOperator$AsyncHandoff$Builder",
-      "allDeclaredConstructors": true,
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
-      "type": "nes.calcite.proto.PhysicalOperator$AsyncHandoffOrBuilder",
-      "allDeclaredConstructors": true,
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
-      "type": "nes.calcite.proto.PhysicalOperator$AsyncSource",
-      "allDeclaredConstructors": true,
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
-      "type": "nes.calcite.proto.PhysicalOperator$AsyncSource$1",
-      "allDeclaredConstructors": true,
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
-      "type": "nes.calcite.proto.PhysicalOperator$AsyncSource$Builder",
-      "allDeclaredConstructors": true,
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
-      "type": "nes.calcite.proto.PhysicalOperator$AsyncSourceOrBuilder",
       "allDeclaredConstructors": true,
       "allPublicConstructors": true,
       "allPublicMethods": true,
@@ -7593,70 +7569,6 @@
       "allDeclaredFields": true
     },
     {
-      "type": "nes.calcite.proto.PhysicalOperator$NetworkSink",
-      "allDeclaredConstructors": true,
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
-      "type": "nes.calcite.proto.PhysicalOperator$NetworkSink$1",
-      "allDeclaredConstructors": true,
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
-      "type": "nes.calcite.proto.PhysicalOperator$NetworkSink$Builder",
-      "allDeclaredConstructors": true,
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
-      "type": "nes.calcite.proto.PhysicalOperator$NetworkSinkOrBuilder",
-      "allDeclaredConstructors": true,
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
-      "type": "nes.calcite.proto.PhysicalOperator$NetworkSource",
-      "allDeclaredConstructors": true,
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
-      "type": "nes.calcite.proto.PhysicalOperator$NetworkSource$1",
-      "allDeclaredConstructors": true,
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
-      "type": "nes.calcite.proto.PhysicalOperator$NetworkSource$Builder",
-      "allDeclaredConstructors": true,
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
-      "type": "nes.calcite.proto.PhysicalOperator$NetworkSourceOrBuilder",
-      "allDeclaredConstructors": true,
-      "allPublicConstructors": true,
-      "allPublicMethods": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
       "type": "nes.calcite.proto.PhysicalOperator$OperatorCase",
       "allDeclaredConstructors": true,
       "allPublicConstructors": true,
@@ -7761,7 +7673,7 @@
       "allDeclaredFields": true
     },
     {
-      "type": "nes.calcite.proto.PhysicalOperator$SourceScan",
+      "type": "nes.calcite.proto.PhysicalOperator$Source",
       "allDeclaredConstructors": true,
       "allPublicConstructors": true,
       "allPublicMethods": true,
@@ -7769,7 +7681,7 @@
       "allDeclaredFields": true
     },
     {
-      "type": "nes.calcite.proto.PhysicalOperator$SourceScan$1",
+      "type": "nes.calcite.proto.PhysicalOperator$Source$1",
       "allDeclaredConstructors": true,
       "allPublicConstructors": true,
       "allPublicMethods": true,
@@ -7777,7 +7689,7 @@
       "allDeclaredFields": true
     },
     {
-      "type": "nes.calcite.proto.PhysicalOperator$SourceScan$Builder",
+      "type": "nes.calcite.proto.PhysicalOperator$Source$Builder",
       "allDeclaredConstructors": true,
       "allPublicConstructors": true,
       "allPublicMethods": true,
@@ -7785,7 +7697,7 @@
       "allDeclaredFields": true
     },
     {
-      "type": "nes.calcite.proto.PhysicalOperator$SourceScanOrBuilder",
+      "type": "nes.calcite.proto.PhysicalOperator$SourceOrBuilder",
       "allDeclaredConstructors": true,
       "allPublicConstructors": true,
       "allPublicMethods": true,

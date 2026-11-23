@@ -219,7 +219,7 @@ public final class AnonymousSources {
 
         @Override
         public RelNode physicalLeaf(RelTraitSet traits) {
-            return new nes.calcite.physical.NesPhysical.SourceScan(getCluster(), traits, spec, getRowType());
+            return new nes.calcite.physical.NesPhysical.Source(getCluster(), traits, spec, getRowType());
         }
 
         @Override

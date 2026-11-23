@@ -2,7 +2,7 @@ package nes.calcite.physical;
 
 import nes.calcite.proto.Layout;
 
-/** An operator that writes or reads buffers between pipelines in a layout (Scan, Emit, NetworkSink), set by Layouts. */
+/** An operator that writes or reads buffers between pipelines in a layout (Scan, Emit, Sink), set by Layouts. */
 public interface LaidOut extends NesOperator {
     /** The layout, null before Layouts set it. */
     Layout layout();

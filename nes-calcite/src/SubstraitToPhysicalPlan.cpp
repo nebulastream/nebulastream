@@ -117,7 +117,7 @@ constexpr auto ROW = MemoryLayoutType::ROW_LAYOUT;
 /// What a worker's part reads from the coordinator's catalogs, resolved there (see resolveWorkerPart).
 struct Resolved
 {
-    /// By the pipeline id of each SourceScan and NetworkSource.
+    /// By the pipeline id of each Source.
     std::unordered_map<uint32_t, SourceDescriptor> sources;
     std::optional<SinkDescriptor> sink;
     /// By the model's name in the plan.
@@ -186,31 +186,18 @@ public:
         const auto& root = plan.relations(relationIndex).root().input();
         const auto last = payload(root).first;
         const auto outputSchema = unqualified(schema(last.output_schema()));
-        if (last.has_sink())
+        if (not last.has_sink())
         {
-            part.set_sink(toJson(context.bindSink(outputSchema)));
+            throw UnsupportedQuery("a part of a physical plan ends in a sink, not in {}", last.ShortDebugString());
         }
-        else if (last.has_network_sink())
+        if (last.sink().has_anonymous())
         {
-            const auto sink = context.sinkCatalog.getAnonymousSink(
-                outputSchema,
-                Identifier::parse("Network"),
-                worker,
-                {{Identifier::parse("channel"), last.network_sink().channel()},
-                 {Identifier::parse("bind"), dataAddress(context, worker)},
-                 {Identifier::parse("data_endpoint"), dataAddress(context, Host(last.network_sink().downstream_host()))},
-                 {Identifier::parse("output_format"), "NATIVE"},
-                 {Identifier::parse("whole_buffers"), rowsOnly(last.network_sink().layout()) ? "false" : "true"}},
-                {});
-            if (not sink)
-            {
-                throw UnsupportedQuery("cannot create the network sink of channel {}", last.network_sink().channel());
-            }
-            part.set_sink(toJson(*sink));
+            /// The sending end of a channel, as the planner configured it (e.g. a Network sink).
+            part.set_sink(toJson(anonymousSink(last.sink().anonymous(), outputSchema, context, worker)));
         }
         else
         {
-            throw UnsupportedQuery("a part of a physical plan ends in a sink, not in {}", last.ShortDebugString());
+            part.set_sink(toJson(context.bindSink(outputSchema)));
         }
 
         std::vector<const substrait::Rel*> pending{&root};
@@ -219,30 +206,15 @@ public:
             const auto [physical, inputs] = payload(*pending.back());
             pending.pop_back();
             pending.insert(pending.end(), inputs.begin(), inputs.end());
-            if (physical.has_source_scan())
+            if (physical.has_source())
             {
-                const auto& scan = physical.source_scan();
-                const auto descriptor = scan.has_anonymous()
-                    ? anonymousSource(scan.anonymous(), context)
-                    : context.sourceCatalog.getPhysicalSource(PhysicalSourceId(scan.physical_source_id()));
+                const auto& source = physical.source();
+                const auto descriptor = source.has_anonymous()
+                    ? anonymousSource(source.anonymous(), context, worker)
+                    : context.sourceCatalog.getPhysicalSource(PhysicalSourceId(source.physical_source_id()));
                 if (not descriptor)
                 {
-                    throw UnsupportedQuery("unknown physical source {}", scan.physical_source_id());
-                }
-                (*part.mutable_sources())[physical.pipeline()] = toJson(*descriptor);
-            }
-            else if (physical.has_network_source())
-            {
-                const auto& network = physical.network_source();
-                const auto descriptor = context.sourceCatalog.getAnonymousSource(
-                    Identifier::parse("Network"),
-                    unqualified(schema(physical.output_schema())),
-                    worker,
-                    {{InputFormatterDescriptor::TYPE_FIELD.getName(), "NATIVE"}},
-                    {{Identifier::parse("channel"), network.channel()}, {Identifier::parse("bind"), dataAddress(context, worker)}});
-                if (not descriptor)
-                {
-                    throw UnsupportedQuery("cannot create the network source of channel {}", network.channel());
+                    throw UnsupportedQuery("unknown physical source {}", source.physical_source_id());
                 }
                 (*part.mutable_sources())[physical.pipeline()] = toJson(*descriptor);
             }
@@ -314,7 +286,7 @@ private:
     {
         uint32_t pipeline;
         PhysicalSchema outputSchema;
-        std::optional<SourceDescriptor> source; /// for a SourceScan: what a Scan after it parses
+        std::optional<SourceDescriptor> source; /// for a Source: what a Scan after it parses
     };
 
     Resolved resolved;
@@ -589,10 +561,10 @@ private:
 
         switch (physical.operator_case())
         {
-            case nes::calcite::PhysicalOperator::kSourceScan: {
-                const auto& scan = physical.source_scan();
+            case nes::calcite::PhysicalOperator::kSource: {
                 auto descriptor = std::optional{source(id)};
-                result->addPipeline(open(id, std::make_shared<Pipeline>(SourceDescriptorPhysicalOperator(*descriptor, OriginId(scan.origin_id())))));
+                result->addPipeline(
+                    open(id, std::make_shared<Pipeline>(SourceDescriptorPhysicalOperator(*descriptor, OriginId(physical.source().origin_id())))));
                 return {.pipeline = id, .outputSchema = std::move(outputSchema), .source = std::move(descriptor)};
             }
             case nes::calcite::PhysicalOperator::kScan: {
@@ -658,12 +630,6 @@ private:
                 pipeline->getOperatorHandlers().emplace(handlerId, std::make_shared<EmitOperatorHandler>());
                 pipeline->appendOperator(EmitPhysicalOperator(handlerId, bufferRef));
                 return {.pipeline = id, .outputSchema = std::move(outputSchema), .source = std::nullopt};
-            }
-            case nes::calcite::PhysicalOperator::kNetworkSource: {
-                const auto& network = physical.network_source();
-                auto descriptor = std::optional{source(id)};
-                result->addPipeline(open(id, std::make_shared<Pipeline>(SourceDescriptorPhysicalOperator(*descriptor, OriginId(network.origin_id())))));
-                return {.pipeline = id, .outputSchema = std::move(outputSchema), .source = std::move(descriptor)};
             }
             case nes::calcite::PhysicalOperator::kWatermarkAssigner: {
                 const auto& time = fieldAt(inputs.at(0).outputSchema, physical.watermark_assigner().time_field());
@@ -913,8 +879,7 @@ private:
                     std::move(*compiled), std::move(inputFields), outputFields, varsizedInput, varsizedOutput));
                 return {.pipeline = id, .outputSchema = std::move(outputSchema), .source = std::nullopt};
             }
-            case nes::calcite::PhysicalOperator::kSink:
-            case nes::calcite::PhysicalOperator::kNetworkSink: {
+            case nes::calcite::PhysicalOperator::kSink: {
                 open(id, std::make_shared<Pipeline>(SinkPhysicalOperator(*sinkDescriptor)));
                 link(inputs, id);
                 return {.pipeline = id, .outputSchema = std::move(outputSchema), .source = std::nullopt};
@@ -924,7 +889,7 @@ private:
         }
     }
 
-    /// The source of the SourceScan or NetworkSource that opens the pipeline, as resolved.
+    /// The source of the Source that opens the pipeline, as resolved.
     const SourceDescriptor& source(const uint32_t pipeline) const
     {
         const auto found = resolved.sources.find(pipeline);
@@ -935,9 +900,11 @@ private:
         return found->second;
     }
 
-    /// The descriptor of an anonymous source in FROM, as our AnonymousSourceBindingRule creates it: its HOST option places
-    /// it (the planner did), the other options configure it.
-    static std::optional<SourceDescriptor> anonymousSource(const nes::calcite::AnonymousSource& spec, const PhysicalPlanContext& context)
+    /// The descriptor of an anonymous source: one in FROM, as our AnonymousSourceBindingRule creates it, whose HOST option
+    /// places it (the planner did); or the receiving end of a channel (e.g. a Network source), which runs on the part's
+    /// worker. The other options configure it.
+    static std::optional<SourceDescriptor>
+    anonymousSource(const nes::calcite::AnonymousSource& spec, const PhysicalPlanContext& context, const Host& partWorker)
     {
         const auto schema = spec.schema()
             | std::views::transform(
@@ -955,13 +922,12 @@ private:
         {
             sourceOptions.emplace(Identifier::parse(key), value);
         }
-        const auto host = sourceOptions.find(Identifier::parse("host"));
-        if (host == sourceOptions.end())
+        auto worker = partWorker;
+        if (const auto host = sourceOptions.find(Identifier::parse("host")); host != sourceOptions.end())
         {
-            throw InvalidConfigParameter("`host`");
+            worker = Host(host->second);
+            sourceOptions.erase(host);
         }
-        const auto worker = Host(host->second);
-        sourceOptions.erase(host);
         std::unordered_map<Identifier, std::string> formatOptions;
         for (const auto& [key, value] : spec.format_options())
         {
@@ -973,6 +939,26 @@ private:
             throw InvalidConfigParameter("Could not create an anonymous source descriptor because of invalid config parameters");
         }
         return descriptor;
+    }
+
+    /// The descriptor of the sending end of a channel (e.g. a Network sink), as the planner configured it, on the part's worker.
+    static SinkDescriptor anonymousSink(
+        const nes::calcite::AnonymousSink& spec,
+        const Schema<UnqualifiedUnboundField, Ordered>& schema,
+        const PhysicalPlanContext& context,
+        const Host& worker)
+    {
+        std::unordered_map<Identifier, std::string> options;
+        for (const auto& [key, value] : spec.options())
+        {
+            options.emplace(Identifier::parse(key), value);
+        }
+        auto descriptor = context.sinkCatalog.getAnonymousSink(schema, Identifier::parse(spec.type()), worker, options, {});
+        if (not descriptor)
+        {
+            throw UnsupportedQuery("cannot create the {} sink with options {}", spec.type(), spec.ShortDebugString());
+        }
+        return std::move(*descriptor);
     }
 
     /// The Emit's columns in the order of the sink's schema, as our sink writes them: a named sink's declared order may
@@ -1029,16 +1015,6 @@ private:
             | std::ranges::to<Schema<UnqualifiedUnboundField, Ordered>>();
     }
 
-    static const std::string& dataAddress(const PhysicalPlanContext& context, const Host& host)
-    {
-        const auto found = context.dataAddresses.find(host);
-        if (found == context.dataAddresses.end())
-        {
-            throw UnsupportedQuery("worker {} has no data address", host);
-        }
-        return found->second;
-    }
-
     /// The buffers of a native layout (Layout.Native): one row group, or column groups, over the fields of the row in the
     /// order of the buffer. Our engine has no layout that mixes rows and columns yet.
     std::shared_ptr<TupleBufferRef> nativeBufferRef(const nes::calcite::Layout& layout, const PhysicalSchema& row) const
@@ -1078,13 +1054,6 @@ private:
             bufferSize,
             ordered | std::ranges::to<PhysicalSchema>(),
             kind == nes::calcite::Layout::FieldGroup::COLUMN ? MemoryLayoutType::COLUMNAR_LAYOUT : MemoryLayoutType::ROW_LAYOUT);
-    }
-
-    /// Whether a layout is one group of rows (the network then sends only a buffer's rows).
-    static bool rowsOnly(const nes::calcite::Layout& layout)
-    {
-        return layout.has_native() and layout.native().groups_size() == 1
-            and layout.native().groups(0).kind() == nes::calcite::Layout::FieldGroup::ROW;
     }
 
     /// A format of the plan is the source's or sink's own, whose descriptor configures it.
@@ -1341,7 +1310,7 @@ Schema<UnqualifiedUnboundField, Ordered> sinkInputSchema(const substrait::Plan& 
 {
     for (const auto& relation : plan.relations())
     {
-        if (const auto last = Converter::payload(relation.root().input()).first; last.has_sink())
+        if (const auto last = Converter::payload(relation.root().input()).first; last.has_sink() and not last.sink().has_anonymous())
         {
             return Converter::unqualified(Converter::schema(last.output_schema()));
         }

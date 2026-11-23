@@ -103,7 +103,7 @@ public final class NesConverterProvider extends ConverterProvider {
 
     /**
      * The parts in an order in which each part that sends over a channel comes before the part that receives it: rows
-     * keep their origins over the network, so a NetworkSource has the origins of the channel's NetworkSink.
+     * keep their origins over the network, so a channel's Source has the origins of its Sink.
      */
     private static List<Placement.Fragment> upstreamFirst(List<Placement.Fragment> fragments) {
         List<Placement.Fragment> ordered = new java.util.ArrayList<>();
@@ -114,7 +114,7 @@ public final class NesConverterProvider extends ConverterProvider {
                 .orElseThrow(() -> new IllegalStateException("the parts of the plan form a cycle"));
             pending.remove(next);
             ordered.add(next);
-            if (next.root() instanceof ChannelEnd end && end.sends()) {
+            if (next.root() instanceof ChannelEnd end && end.sends() && end.channel() != null) {
                 sent.add(end.channel());
             }
         }
@@ -123,7 +123,7 @@ public final class NesConverterProvider extends ConverterProvider {
 
     private static List<String> received(RelNode node) {
         RelNode stripped = Pipelines.strip(node);
-        if (stripped instanceof ChannelEnd end && !end.sends()) {
+        if (stripped instanceof ChannelEnd end && !end.sends() && end.channel() != null) {
             return List.of(end.channel());
         }
         return stripped.getInputs().stream().flatMap(input -> received(input).stream()).toList();

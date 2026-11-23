@@ -157,12 +157,17 @@ non-negative integer literal is cast to the unsigned type), and a cast to or fro
 Calcite plans down to our pipelines, and the engine neither optimizes, lowers nor pipelines the query: it only compiles
 the pipelines.
 
-- `NesPhysical.java`: one Calcite node per engine operator, in the convention `NES`: `SourceScan`, `Scan`, `Selection`,
+- `NesPhysical.java`: one Calcite node per engine operator, in the convention `NES`: `Source`, `Scan`, `Selection`,
   `Map`, `Emit`, `Sink`. The field names of each node's row type are the engine's physical field names.
+  - A `Source` and a `Sink` are the engine's sources and sinks, configured by descriptors. Besides those of the catalog
+    and the query's sink, the planner makes the ends of its channels as anonymous ones, as NebulaStream's placement
+    does (`Channels`): a `Network` sink and source between two workers, a `Handoff` sink and an `Async` source within an
+    async stage. Their options (e.g. `channel`, `bind`, `data_endpoint`, the queue settings) come from the request:
+    `Worker.data_address` and `PlanRequest.network`.
   - A `Map` computes one value into one field, which it appends to the row.
-  - A pipeline starts at a `Scan` (or is a `SourceScan` or the `Sink`) and ends at an `Emit`. Only an `Emit` drops or
+  - A pipeline starts at a `Scan` (or is a `Source` or a `Sink`) and ends at an `Emit`. Only an `Emit` drops or
     reorders fields: it writes the given fields in the given order.
-  - A `Scan` after a `SourceScan` parses the source's raw data. An `Emit` followed by a `Scan` (a buffer written and read
+  - A `Scan` after a `Source` parses the source's raw data, or reads a channel's native buffers. An `Emit` followed by a `Scan` (a buffer written and read
     again) is only for a result that several pipelines share; there is none yet.
   - Two helpers are not engine operators: `Retain` (a projection: keep these fields) and `UnionAll` (UNION ALL, or a
     logical source with several physical sources).
@@ -217,16 +222,16 @@ operators, as our own optimizer places logical operators:
    - Objective: each cut (an operator whose consumer runs on another worker) costs a fixed amount plus the bytes it
      sends, as Calcite estimates them, times the hops between the workers.
 3. The plan is cut into one part per worker and cut. The rows go over the network along the shortest path. A worker in
-   between only forwards them (`NetworkSource → NetworkSink`).
+   between only forwards them (a `Network` source into a `Network` sink).
 4. All parts become physical operators and pipelines together (one Volcano run over `NesLogical.Parts`). A part ends in
-   the `Sink` or in a `NetworkSink`. On the receiving worker, a `Scan` reads the `NetworkSource`.
+   the query's `Sink` or in a channel's `Sink`. On the receiving worker, a `Scan` reads the channel's `Source`.
 
 Operators that the engine builds together are one logical operator during placement: a window (build and probe) or a
 source (and its parser). Placement therefore needs no rules for them. A pipeline only ends at a cut where the solver
 chose one.
 
-Rows keep their origins, sequence numbers and watermarks over the network. A `NetworkSource` has the origins of its
-channel's `NetworkSink`, so a window behind a cut waits for the watermarks of the original sources.
+Rows keep their origins, sequence numbers and watermarks over the network. A channel's `Source` has the origins of its
+channel's `Sink`, so a window behind a cut waits for the watermarks of the original sources.
 
 A placed plan has one Substrait root per part. Each operator carries its worker's host. Pipeline ids and origin ids are
 unique in the full plan, because a worker builds all its parts as one plan (`toPipelines(plan, context, worker, ...)`).
@@ -240,8 +245,8 @@ Not yet: joins, operator costs (CPU) for the placement, and statistics for bette
 ### Memory layouts
 
 After pipelining, `Layouts.assign` gives each edge between pipelines a layout (`Layout` in the proto). An edge is all
-operators whose buffers must agree: a `Scan` and the `Emit`s or the source it reads, a `Sink` or `NetworkSink` and the
-`Emit`s that write into it, and the two ends of a network channel. The `Emit`s, `Scan`s and `NetworkSink`s of an edge
+operators whose buffers must agree: a `Scan` and the `Emit`s or the source it reads, a `Sink` and the `Emit`s that write
+into it, and the two ends of a channel. The `Emit`s, `Scan`s and `Sink`s of an edge
 carry its layout; EXPLAIN shows it (e.g. `layout=[CSV]`, `layout=[ROW(ID, VAL)]`).
 
 - A source fixes its edge to its format (`PhysicalSource.format`), and the sink to its format (`PlanRequest.sink_format`).
@@ -250,5 +255,5 @@ carry its layout; EXPLAIN shows it (e.g. `layout=[CSV]`, `layout=[ROW(ID, VAL)]`
 
 A layout describes the buffers, not only a kind: `Native` lists groups of fields in buffer order, each stored as rows or
 as columns; `Format` names a source's or sink's format. The engine supports one row group or column groups so far. The
-state of windows and joins keeps its own layout inside the operators. A `NetworkSink` sends only a buffer's rows for the
-row layout and the whole buffer for any other.
+state of windows and joins keeps its own layout inside the operators. A `Network` sink sends only a buffer's rows for the
+row layout and the whole buffer for any other (its `whole_buffers` option).

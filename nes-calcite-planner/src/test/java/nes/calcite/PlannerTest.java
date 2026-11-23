@@ -140,7 +140,7 @@ class PlannerTest {
     void union() throws Exception {
         /// Each input is a pipeline of its own, into the one sink.
         Planned planned = plan("SELECT id FROM s1 UNION ALL SELECT id FROM s2");
-        assertEquals(2, planned.all(PhysicalOperator::hasSourceScan).size());
+        assertEquals(2, planned.all(PlannerTest::readsSource).size());
         planned.one(PhysicalOperator::hasSink);
     }
 
@@ -195,17 +195,17 @@ class PlannerTest {
         /// of the union, up to an Emit into the sink. No pipeline merges them, and no buffer is read twice.
         assertEquals(java.util.Map.of(
             PhysicalOperator.OperatorCase.SINK, 1L, PhysicalOperator.OperatorCase.EMIT, 3L, PhysicalOperator.OperatorCase.SCAN, 3L,
-            PhysicalOperator.OperatorCase.MAP, 1L, PhysicalOperator.OperatorCase.SELECTION, 1L, PhysicalOperator.OperatorCase.SOURCE_SCAN, 3L),
+            PhysicalOperator.OperatorCase.MAP, 1L, PhysicalOperator.OperatorCase.SELECTION, 1L, PhysicalOperator.OperatorCase.SOURCE, 3L),
             counts);
 
         PhysicalOperator sink = operators.get(0);
         assertEquals(List.of("ID", "V2"), sink.getOutputSchemaList().stream().map(PhysicalOperator.Field::getName).toList());
         assertEquals("JSON", operators.get(1).getEmit().getLayout().getFormat().getType(), "the sink's input is emitted in the sink's format");
 
-        List<PhysicalOperator> sourceScans = operators.stream().filter(PhysicalOperator::hasSourceScan).toList();
+        List<PhysicalOperator> sourceScans = operators.stream().filter(PlannerTest::readsSource).toList();
         assertEquals(java.util.Set.of(11L, 21L, 22L),
-            sourceScans.stream().map(o -> o.getSourceScan().getPhysicalSourceId()).collect(java.util.stream.Collectors.toSet()));
-        assertEquals(3, sourceScans.stream().map(o -> o.getSourceScan().getOriginId()).distinct().count(), "distinct origins");
+            sourceScans.stream().map(o -> o.getSource().getPhysicalSourceId()).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(3, sourceScans.stream().map(o -> o.getSource().getOriginId()).distinct().count(), "distinct origins");
         assertEquals(3, operators.stream().filter(o -> o.hasScan() && o.getScan().getLayout().getFormat().getType().equals("CSV")).count(),
             "each scan parses its source's format");
 
@@ -388,7 +388,7 @@ class PlannerTest {
             .addFormatOptions("TYPE").addFormatOptions("FIELD_DELIMITER").build();
         Planned response = planned(request.apply("SELECT id, \"name\" FROM TABLE(FILE(schema => 'id UINT64 NOT NULL, \"name\" VARSIZED',"
             + " file_path => 'data.csv', format => 'CSV', format_field_delimiter => ';')) WHERE id > 1"));
-        AnonymousSource source = response.one(PhysicalOperator::hasSourceScan).getSourceScan().getAnonymous();
+        AnonymousSource source = response.one(PlannerTest::readsSource).getSource().getAnonymous();
         assertEquals("File", source.getType());
         assertEquals(List.of("ID", "name"), source.getSchemaList().stream().map(Field::getName).toList());
         assertEquals(java.util.Map.of("FILE_PATH", "'data.csv'"), source.getSourceOptionsMap());
@@ -444,8 +444,8 @@ class PlannerTest {
         assertEquals(2, operators.stream().filter(PhysicalOperator::hasWatermarkAssigner).count());
         assertTrue(builds.stream().allMatch(b -> b.getWindowBuild().getWindow().equals(probe.getWindowProbe().getWindow())),
             "the builds and the probe share one window");
-        java.util.Set<Long> sourceOrigins = operators.stream().filter(PhysicalOperator::hasSourceScan)
-            .map(o -> o.getSourceScan().getOriginId()).collect(java.util.stream.Collectors.toSet());
+        java.util.Set<Long> sourceOrigins = operators.stream().filter(PlannerTest::readsSource)
+            .map(o -> o.getSource().getOriginId()).collect(java.util.stream.Collectors.toSet());
         assertEquals(sourceOrigins, java.util.Set.copyOf(probe.getWindowProbe().getInputOriginIdsList()));
         assertTrue(!sourceOrigins.contains(probe.getWindowProbe().getOutputOriginId()));
         /// The engine counts unsigned: COUNT's UINT64 is cast to Calcite's BIGINT after the probe.
@@ -464,9 +464,9 @@ class PlannerTest {
             worker("edge", 0, "mid"), worker("mid", 0, "cloud"), worker("cloud", 0));
         PlanRequest request = PlanRequest.newBuilder().addAllFunctions(Planner.TEST_FUNCTIONS)
             .setSql("SELECT id, val * 2 AS v2 FROM s1 WHERE val > 20 UNION ALL SELECT id, val FROM s2")
-            .addAllSources(sources).addAllTopology(topology).setSinkHost("cloud").build();
+            .addAllSources(sources).addAllTopology(topology).setSinkHost("cloud")
+            .setNetwork(nes.calcite.proto.NetworkSettings.newBuilder().setReceiverQueueSize(7).setMaxPendingAcks(3)).build();
         PlanResponse response = respond(request);
-        System.out.println(response.getExplain());
         Plan plan = Plan.parseFrom(response.getSubstraitPlan());
 
         /// One part per worker and pipeline that sends: the sink on cloud, s1's pipeline on edge, the relay of its buffers
@@ -482,26 +482,34 @@ class PlannerTest {
         assertEquals(java.util.Map.of("cloud", 1, "edge", 1, "mid", 2),
             parts.entrySet().stream().collect(java.util.stream.Collectors.toMap(java.util.Map.Entry::getKey, e -> e.getValue().size())));
         assertTrue(parts.get("cloud").get(0).get(0).hasSink());
-        assertEquals(2, count(parts.get("cloud"), PhysicalOperator::hasNetworkSource), "from s1's relay and s2 on mid");
-        assertEquals(1, count(parts.get("cloud"), PhysicalOperator::hasSourceScan), "s2 on cloud stays local");
-        assertEquals(1, count(parts.get("mid"), PhysicalOperator::hasNetworkSource), "the relay of s1");
+        assertEquals(2, count(parts.get("cloud"), PlannerTest::isNetworkSource), "from s1's relay and s2 on mid");
+        assertEquals(1, count(parts.get("cloud"), PlannerTest::readsSource), "s2 on cloud stays local");
+        assertEquals(1, count(parts.get("mid"), PlannerTest::isNetworkSource), "the relay of s1");
 
         /// Every channel has one sender and one receiver, on neighbouring workers.
         List<PhysicalOperator> all = parts.values().stream().flatMap(List::stream).flatMap(List::stream).toList();
-        java.util.Map<String, PhysicalOperator> senders = all.stream().filter(PhysicalOperator::hasNetworkSink)
-            .collect(java.util.stream.Collectors.toMap(o -> o.getNetworkSink().getChannel(), o -> o));
-        java.util.Map<String, PhysicalOperator> receivers = all.stream().filter(PhysicalOperator::hasNetworkSource)
-            .collect(java.util.stream.Collectors.toMap(o -> o.getNetworkSource().getChannel(), o -> o));
+        java.util.Map<String, PhysicalOperator> senders = all.stream().filter(PlannerTest::isNetworkSink)
+            .collect(java.util.stream.Collectors.toMap(o -> o.getSink().getAnonymous().getOptionsOrThrow("channel"), o -> o));
+        java.util.Map<String, PhysicalOperator> receivers = all.stream().filter(PlannerTest::isNetworkSource)
+            .collect(java.util.stream.Collectors.toMap(o -> o.getSource().getAnonymous().getSourceOptionsOrThrow("channel"), o -> o));
         assertEquals(senders.keySet(), receivers.keySet());
         assertEquals(3, senders.size());
         senders.forEach((channel, sender) -> {
             PhysicalOperator receiver = receivers.get(channel);
-            assertEquals(sender.getNetworkSink().getDownstreamHost(), receiver.getHost());
-            assertEquals(receiver.getNetworkSource().getUpstreamHost(), sender.getHost());
+            /// The sender sends to the receiver's data address, which the receiver binds; each binds its own worker's.
+            java.util.Map<String, String> sink = sender.getSink().getAnonymous().getOptionsMap();
+            java.util.Map<String, String> source = receiver.getSource().getAnonymous().getSourceOptionsMap();
+            assertEquals(dataAddress(receiver.getHost()), sink.get("data_endpoint"));
+            assertEquals(dataAddress(receiver.getHost()), source.get("bind"));
+            assertEquals(dataAddress(sender.getHost()), sink.get("bind"));
+            /// As the optimizer's network configuration sets them.
+            assertEquals("7", source.get("receiver_queue_size"));
+            assertEquals("3", sink.get("max_pending_acks"));
+            assertEquals("false", sink.get("whole_buffers"), "a row layout: only the rows go over the network");
         });
         /// Pipeline and origin ids are unique across parts: a worker runs its parts as one plan.
         assertEquals(all.stream().map(PhysicalOperator::getPipeline).distinct().count(),
-            all.stream().filter(o -> o.hasSink() || o.hasNetworkSink() || o.hasSourceScan() || o.hasNetworkSource() || o.hasScan()).count());
+            all.stream().filter(o -> o.hasSink() || o.hasSource() || o.hasScan()).count());
     }
 
     @Test
@@ -523,10 +531,10 @@ class PlannerTest {
         String windowHost = byHost.entrySet().stream().filter(e -> e.getValue().stream().anyMatch(PhysicalOperator::hasWindowProbe))
             .map(java.util.Map.Entry::getKey).findFirst().orElseThrow();
         assertEquals(2, byHost.get(windowHost).stream().filter(PhysicalOperator::hasWindowBuild).count(), "both builds with the probe");
-        assertEquals(1, byHost.get(windowHost).stream().filter(PhysicalOperator::hasNetworkSource).count(), "the other source's rows");
+        assertEquals(1, byHost.get(windowHost).stream().filter(PlannerTest::isNetworkSource).count(), "the other source's rows");
         /// Rows keep their origins over the network: the window waits for the watermarks of both sources.
-        java.util.Set<Long> sourceOrigins = byHost.values().stream().flatMap(List::stream).filter(PhysicalOperator::hasSourceScan)
-            .map(o -> o.getSourceScan().getOriginId()).collect(java.util.stream.Collectors.toSet());
+        java.util.Set<Long> sourceOrigins = byHost.values().stream().flatMap(List::stream).filter(PlannerTest::readsSource)
+            .map(o -> o.getSource().getOriginId()).collect(java.util.stream.Collectors.toSet());
         PhysicalOperator probe = byHost.get(windowHost).stream().filter(PhysicalOperator::hasWindowProbe).findFirst().orElseThrow();
         assertEquals(sourceOrigins, java.util.Set.copyOf(probe.getWindowProbe().getInputOriginIdsList()));
     }
@@ -565,7 +573,7 @@ class PlannerTest {
             collectPhysical(relation.getRoot().getInput(), operators);
         }
         assertEquals(1, operators.stream().filter(o -> o.hasJoinProbe() && o.getHost().equals("edge")).count(), response.getExplain());
-        assertTrue(operators.stream().anyMatch(o -> o.hasNetworkSource() && o.getHost().equals("cloud")), response.getExplain());
+        assertTrue(operators.stream().anyMatch(o -> isNetworkSource(o) && o.getHost().equals("cloud")), response.getExplain());
         /// One assigner per source, none for the joined rows.
         assertEquals(3, operators.stream().filter(PhysicalOperator::hasWatermarkAssigner).count(), response.getExplain());
     }
@@ -608,7 +616,7 @@ class PlannerTest {
         assertEquals(1, assigners.size(), response.getExplain());
         PhysicalOperator assigner = operators.get(assigners.get(0));
         assertEquals("edge", assigner.getHost(), response.getExplain());
-        assertTrue(operators.get(assigners.get(0) + 1).hasScan() && operators.get(assigners.get(0) + 2).hasSourceScan(),
+        assertTrue(operators.get(assigners.get(0) + 1).hasScan() && operators.get(assigners.get(0) + 2).hasSource(),
             response.getExplain());
     }
 
@@ -636,7 +644,31 @@ class PlannerTest {
     }
 
     private static nes.calcite.proto.Worker worker(String host, long maxOperators, String... downstream) {
-        return nes.calcite.proto.Worker.newBuilder().setHost(host).setMaxOperators(maxOperators).addAllDownstream(List.of(downstream)).build();
+        return nes.calcite.proto.Worker.newBuilder().setHost(host).setMaxOperators(maxOperators).addAllDownstream(List.of(downstream))
+            .setDataAddress(dataAddress(host)).build();
+    }
+
+    private static String dataAddress(String host) {
+        return host + ":9999";
+    }
+
+    /// A source of the catalog or in FROM (not a channel's receiving end).
+    private static boolean readsSource(PhysicalOperator operator) {
+        return operator.hasSource() && !List.of("Network", "Async").contains(operator.getSource().getAnonymous().getType());
+    }
+
+    /// A Source or Sink with an anonymous descriptor of the type.
+    private static boolean isChannel(PhysicalOperator operator, String type) {
+        return operator.hasSource() && operator.getSource().getAnonymous().getType().equals(type)
+            || operator.hasSink() && operator.getSink().getAnonymous().getType().equals(type);
+    }
+
+    private static boolean isNetworkSource(PhysicalOperator operator) {
+        return operator.hasSource() && isChannel(operator, "Network");
+    }
+
+    private static boolean isNetworkSink(PhysicalOperator operator) {
+        return operator.hasSink() && isChannel(operator, "Network");
     }
 
     /// Puts the source's physical sources, in order, on the given hosts.
@@ -963,18 +995,23 @@ class PlannerTest {
         /// that starts one. The rows keep their origin.
         Planned planned = planned(request("SELECT id, HTTP_CALL(CONCAT(HTTP_CALL(data, 'http://localhost/a'), data), 'http://localhost/b')"
             + " AS response FROM textStream", List.of(TEXT)));
-        List<PhysicalOperator> handoffs = planned.all(PhysicalOperator::hasAsyncHandoff);
-        List<PhysicalOperator> sources = planned.all(PhysicalOperator::hasAsyncSource);
+        List<PhysicalOperator> handoffs = planned.all(o -> o.hasSink() && isChannel(o, "Handoff"));
+        List<PhysicalOperator> sources = planned.all(o -> o.hasSource() && isChannel(o, "Async"));
         assertEquals(2, handoffs.size(), planned.explain());
         assertEquals(2, sources.size(), planned.explain());
         for (PhysicalOperator source : sources) {
+            java.util.Map<String, String> options = source.getSource().getAnonymous().getSourceOptionsMap();
             PhysicalOperator handoff = handoffs.stream()
-                .filter(h -> h.getAsyncHandoff().getChannel().equals(source.getAsyncSource().getChannel())).findFirst().orElseThrow();
+                .filter(h -> h.getSink().getAnonymous().getOptionsOrThrow("channel").equals(options.get("channel"))).findFirst().orElseThrow();
             assertTrue(handoff.getPipeline() != source.getPipeline(), "the handoff ends a pipeline, the source starts one");
-            assertEquals(1, source.getAsyncSource().getCallsCount());
-            assertTrue(source.getAsyncSource().getCalls(0).getCall().hasScalarFunction(), source::toString);
+            /// One call each, as the async source reads it: its function, its arguments, the field of its value.
+            assertTrue(options.get("calls").matches("\\[\\{\"outputs\":\\[\\{\"index\":0,\"field\":\"__ASYNC_CALL_\\d+\"}],"
+                + "\"function\":\"HTTP_CALL\",\"configuration\":\"\",\"arguments\":\\[\\{\"field\":\"\\w+\"},"
+                + "\\{\"constant\":\"http://localhost/[ab]\"}]}]"), options.get("calls"));
+            assertEquals(source.getOutputSchemaList().stream().map(PhysicalOperator.Field::getName).toList(),
+                List.of(options.get("input_fields").split(",")));
         }
-        assertEquals(1, planned.all(PhysicalOperator::hasSourceScan).stream().map(o -> o.getSourceScan().getOriginId()).distinct().count());
+        assertEquals(1, planned.all(PlannerTest::readsSource).stream().map(o -> o.getSource().getOriginId()).distinct().count());
         /// Each handoff is the sink of a part of its own (after an Emit); each source starts a part.
         java.util.function.Function<io.substrait.proto.Rel, PhysicalOperator> root = rel -> {
             try {
@@ -984,7 +1021,7 @@ class PlannerTest {
                 throw new AssertionError(e);
             }
         };
-        assertEquals(2, planned.plan().getRelationsList().stream().filter(r -> root.apply(r.getRoot().getInput()).hasAsyncHandoff()).count(),
+        assertEquals(2, planned.plan().getRelationsList().stream().filter(r -> isChannel(root.apply(r.getRoot().getInput()), "Handoff")).count(),
             planned.explain());
     }
 

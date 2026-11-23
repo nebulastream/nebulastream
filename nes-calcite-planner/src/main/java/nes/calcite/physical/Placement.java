@@ -45,21 +45,24 @@ public final class Placement {
     private static final double CUT_COST = 1024;
 
     /**
-     * A part of the placed plan, on one worker: the logical plan whose rows go to the sink (channel null) or over the
-     * channel to the downstream worker. A part that only forwards a channel is a NesLogical.NetworkSource.
+     * A part of the placed plan, on one worker: the logical plan whose rows go to the query's sink (channel null) or over
+     * the channel to the downstream worker, into the engine's sink that sink describes (Channels: a Network or Handoff
+     * sink). A part that only forwards a channel is a NesLogical.NetworkSource.
      */
-    public record Part(String host, RelNode plan, String channel, String downstreamHost) {
-        /// A channel to the same worker: to an async stage's AsyncSource (AsyncStages), not over the network.
+    public record Part(String host, RelNode plan, String channel, String downstreamHost, nes.calcite.proto.AnonymousSink sink) {
+        /// A channel to the same worker: to an async stage's Async source (AsyncStages), not over the network.
         public boolean handoff() {
             return channel != null && java.util.Objects.equals(host, downstreamHost);
         }
     }
 
-    /** A part of the physical plan, on one worker: its root is the Sink or a NetworkSink. */
+    /** A part of the physical plan, on one worker: its root is its Sink (the query's, or a channel's). */
     public record Fragment(String host, RelNode root) {}
 
-    public static List<Part> place(RelNode root, List<Worker> topology, String sinkHost) {
+    /** network: the settings of the network channels (their sources' and sinks' options, Channels). */
+    public static List<Part> place(RelNode root, List<Worker> topology, String sinkHost, nes.calcite.proto.NetworkSettings network) {
         List<String> hosts = topology.stream().map(Worker::getHost).toList();
+        Channel channels = new Channel(topology, network);
         int[][] hops = hops(topology, hosts);
 
         /// The operators, each with its consumer (null: the root's consumer is the sink).
@@ -132,13 +135,13 @@ public final class Placement {
         operators.forEach(operator -> placed.put(operator, worker(x.get(operator))));
 
         List<Part> parts = new ArrayList<>();
-        RelNode plan = cut(root, placed, topology, hosts, parts);
+        RelNode plan = cut(root, placed, topology, hosts, parts, channels);
         int rootWorker = placed.get(root);
         int sinkWorker = index(hosts, sinkHost);
         if (rootWorker != sinkWorker) {
-            plan = send(plan, path(topology, hosts, rootWorker, sinkWorker), parts);
+            plan = send(plan, path(topology, hosts, rootWorker, sinkWorker), parts, channels);
         }
-        parts.add(0, new Part(sinkHost, plan, null, null));
+        parts.add(0, new Part(sinkHost, plan, null, null, null));
         return parts;
     }
 
@@ -146,28 +149,46 @@ public final class Placement {
      * A copy of the node in which each input that runs on another worker is the receiving end of a cut; the parts that
      * send them are added.
      */
-    private static RelNode cut(RelNode node, Map<RelNode, Integer> placed, List<Worker> topology, List<String> hosts, List<Part> parts) {
+    private static RelNode cut(RelNode node, Map<RelNode, Integer> placed, List<Worker> topology, List<String> hosts, List<Part> parts,
+                               Channel channels) {
         List<RelNode> inputs = new ArrayList<>();
         for (RelNode input : node.getInputs()) {
-            RelNode below = cut(input, placed, topology, hosts, parts);
+            RelNode below = cut(input, placed, topology, hosts, parts, channels);
             int from = placed.get(input);
             int to = placed.get(node);
-            inputs.add(from == to ? below : send(below, path(topology, hosts, from, to), parts));
+            inputs.add(from == to ? below : send(below, path(topology, hosts, from, to), parts, channels));
         }
         return inputs.isEmpty() ? node : node.copy(node.getTraitSet(), inputs);
     }
 
     /** Sends the rows of the plan along the path; returns their receiving end on the last worker. */
-    private static RelNode send(RelNode plan, List<String> path, List<Part> parts) {
+    private static RelNode send(RelNode plan, List<String> path, List<Part> parts, Channel channels) {
         RelNode current = plan;
         boolean watermarked = PhysicalRules.watermarked(plan);
         for (int hop = 1; hop < path.size(); hop++) {
             String channel = UUID.randomUUID().toString();
-            parts.add(new Part(path.get(hop - 1), current, channel, path.get(hop)));
+            String from = path.get(hop - 1);
+            String to = path.get(hop);
+            parts.add(new Part(from, current, channel, to, channels.sink(channel, from, to)));
             current = new NesLogical.NetworkSource(
-                plan.getCluster(), plan.getTraitSet(), plan.getRowType(), channel, path.get(hop - 1), watermarked);
+                plan.getCluster(), plan.getTraitSet(), plan.getRowType(), channel, from, watermarked, channels.source(channel, to));
         }
         return current;
+    }
+
+    /** The two ends of a network channel, as NebulaStream's placement configures them (Channels). */
+    private record Channel(Map<String, String> dataAddresses, nes.calcite.proto.NetworkSettings settings) {
+        Channel(List<Worker> topology, nes.calcite.proto.NetworkSettings settings) {
+            this(topology.stream().collect(java.util.stream.Collectors.toMap(Worker::getHost, Worker::getDataAddress)), settings);
+        }
+
+        nes.calcite.proto.AnonymousSink sink(String channel, String from, String to) {
+            return Channels.networkSink(channel, dataAddresses.get(from), dataAddresses.get(to), settings);
+        }
+
+        nes.calcite.proto.AnonymousSource source(String channel, String on) {
+            return Channels.networkSource(channel, dataAddresses.get(on), settings);
+        }
     }
 
     /**
