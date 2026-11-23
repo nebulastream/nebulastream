@@ -116,27 +116,28 @@ public final class Steps {
     }
 
     /**
-     * The operators a step changed: those whose signature (the operator and its direct inputs, see Sharing.signature) the
-     * plan before the step lacks. A removed operator is no longer there; the operator that took its place is marked.
+     * The operators a step changed: those that the plan before the step lacks, each compared by itself (Sharing.local,
+     * without its inputs). A removed operator is no longer there; the operator that took its place is marked.
      */
     private java.util.function.Predicate<RelNode> changes() {
         if (previous == null) {
             return node -> false;
         }
-        java.util.Set<String> before = Sharing.signatures(previous);
-        return node -> !before.contains(Sharing.signature(node));
+        java.util.Set<String> before = Sharing.locals(previous);
+        return node -> !before.contains(Sharing.local(node));
     }
 
     /**
      * The plan before the step (the result of the step before) as a graph, with the operators that the step removes or
-     * replaces marked: those whose signature the result lacks (the counterpart of changes). Empty for the first step.
+     * replaces marked: those that the result lacks, each compared by itself (the counterpart of changes). Empty for the
+     * first step.
      */
     private String input(RelNode result) {
         if (previous == null) {
             return "";
         }
-        java.util.Set<String> after = Sharing.signatures(result);
-        return PlanGraph.input(previous, node -> !after.contains(Sharing.signature(node)));
+        java.util.Set<String> after = Sharing.locals(result);
+        return PlanGraph.input(previous, node -> !after.contains(Sharing.local(node)));
     }
 
     private void add(String name, String origin, String plan, String dot, List<RuleApplication> rules, String inputDot) {
