@@ -472,3 +472,23 @@ bound method or a lambda); the overlay leaves `hosts` alone in `__init__`, and `
 networks itself.
 
 Results (`results/E100-*.jsonl`, without overlays set): no change from E99.
+
+## Virtual calls on generic classes, raise hang (E101, 2026-11-23, Codon fork 86e3de8)
+
+- Virtual calls on generic classes (fork 939cd80): the method went to `RTTIType._thunk_dispatch` by its name,
+  so the generics of a generic class (a class with inferred fields is generic) were unbound and defaulted to
+  NoneType: `val[A[NoneType]]` for a receiver `A[int]` (`min_virtual_generic_class`; urllib.parse stopped here with
+  `IPv4Address[NoneType]`). The method is now passed instantiated for the receiver.
+- Compilation hang (fork 86e3de8): `raise` wraps its exception in `BaseException._set_header`; the check for an
+  existing wrap failed after the first type-check round, so while the exception's type was open each round wrapped
+  it again. The expression doubled per round (3,072, 6,144, 12,288 visits) and the compilation of urllib.parse did
+  not end. Found with perf and gdb (busy in type checking at a fixed stack depth) and Codon's type-check log through
+  a temporary NES hook (`[iter] IPv4Network.__init__` rounds). `raise` now wraps once (`min_raise_open_type`, which
+  fails in 2 s with the known inference error of `min_init_self_call` instead of hanging).
+
+Results (`results/E101-*.jsonl`): no change from E100.
+
+Next urllib.parse blocker (with the ipaddress overlay): `IPv4Network`'s inferred fields `netmask` and `_prefixlen`
+default to NoneType. They are assigned from `self._make_netmask(mask)`, which returns entries of the class variable
+`_netmask_cache = {}`, an empty dict whose types come only from later assignments; a method call on `self` in
+`__init__` with inferred fields is the known limit `min_init_self_call`.
