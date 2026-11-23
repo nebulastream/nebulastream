@@ -34,7 +34,8 @@ public final class Steps {
     /** A step that rebuilds the plan (no rules): its result shares identical subtrees again (see Sharing). */
     public RelNode add(String name, String origin, RelNode plan) {
         RelNode sharedPlan = Sharing.share(plan);
-        add(name, origin, RelOptUtil.toString(sharedPlan), detailed ? PlanGraph.of(sharedPlan, changes()) : "", List.of());
+        add(name, origin, RelOptUtil.toString(sharedPlan), detailed ? PlanGraph.of(sharedPlan, changes()) : "", List.of(),
+            detailed ? input(sharedPlan) : "");
         previous = sharedPlan;
         return sharedPlan;
     }
@@ -58,7 +59,7 @@ public final class Steps {
             text.append(part.worker() == null && output.isEmpty() ? "" : "on " + part.worker() + output + ":\n")
                 .append(RelOptUtil.toString(part.plan()));
         }
-        add(name, origin, text.toString(), detailed ? PlanGraph.of(parts, node -> false, pipelines) : "", rules);
+        add(name, origin, text.toString(), detailed ? PlanGraph.of(parts, node -> false, pipelines) : "", rules, "");
     }
 
     /** Runs the rules of the program; with detailed, records the plan after each rule that changes it. */
@@ -69,9 +70,17 @@ public final class Steps {
         List<RuleApplication> applied = new ArrayList<>();
         if (detailed) {
             planner.addListener(new RelOptListener() {
+                /// The plan before the rule that is about to change it, with the operators it matched marked.
+                private String input = "";
+
                 @Override
                 public void ruleProductionSucceeded(RuleProductionEvent event) {
                     if (event.isBefore()) {
+                        java.util.Set<String> matched = new java.util.HashSet<>();
+                        for (RelNode rel : event.getRuleCall().rels) {
+                            matched.add(RelOptUtil.toString(materialize(rel)));
+                        }
+                        input = PlanGraph.input(materialize(planner.getRoot()), node -> matched.contains(RelOptUtil.toString(node)));
                         return;
                     }
                     RelNode now = materialize(planner.getRoot());
@@ -81,7 +90,8 @@ public final class Steps {
                     applied.add(RuleApplication.newBuilder().setRule(rule.toString())
                         .setOurs(rule.getClass().getName().startsWith("nes.calcite."))
                         .setPlan(RelOptUtil.toString(now))
-                        .setDot(PlanGraph.of(now, node -> RelOptUtil.toString(node).equals(produced))).build());
+                        .setDot(PlanGraph.of(now, node -> RelOptUtil.toString(node).equals(produced)))
+                        .setInputDot(input).build());
                 }
 
                 @Override
@@ -99,7 +109,8 @@ public final class Steps {
         }
         planner.setRoot(plan);
         RelNode result = planner.findBestExp();
-        add(name, origin, RelOptUtil.toString(result), detailed ? PlanGraph.of(result, changes()) : "", applied);
+        add(name, origin, RelOptUtil.toString(result), detailed ? PlanGraph.of(result, changes()) : "", applied,
+            detailed ? input(result) : "");
         previous = result;
         return result;
     }
@@ -116,8 +127,21 @@ public final class Steps {
         return node -> !before.contains(Sharing.signature(node));
     }
 
-    private void add(String name, String origin, String plan, String dot, List<RuleApplication> rules) {
-        steps.add(PlanStep.newBuilder().setName(name).setOrigin(origin).setPlan(plan).setDot(dot).addAllRules(rules).build());
+    /**
+     * The plan before the step (the result of the step before) as a graph, with the operators that the step removes or
+     * replaces marked: those whose signature the result lacks (the counterpart of changes). Empty for the first step.
+     */
+    private String input(RelNode result) {
+        if (previous == null) {
+            return "";
+        }
+        java.util.Set<String> after = Sharing.signatures(result);
+        return PlanGraph.input(previous, node -> !after.contains(Sharing.signature(node)));
+    }
+
+    private void add(String name, String origin, String plan, String dot, List<RuleApplication> rules, String inputDot) {
+        steps.add(PlanStep.newBuilder().setName(name).setOrigin(origin).setPlan(plan).setDot(dot).addAllRules(rules)
+            .setInputDot(inputDot).build());
         if (TRACE) {
             System.err.println("== " + name + "\n" + plan);
             rules.forEach(rule -> System.err.println("  -- " + rule.getRule() + "\n" + rule.getPlan()));

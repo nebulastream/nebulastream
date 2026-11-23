@@ -82,10 +82,12 @@ details.file > summary { cursor: pointer; font-size: 1.2rem; font-weight: 600; p
 @@INTRO@@
 <p class="legend"><span style="background:#dbeafe">logical operator</span><span style="background:#fde68a">physical operator</span>
 <span style="background:#fed7aa">network</span>
-<span style="border-color:#dc2626;border-width:3px">changed by the rule</span>
+<span style="border-color:#f97316;border-width:3px">input: about to be changed</span>
+<span style="border-color:#dc2626;border-width:3px">output: changed by the step or rule</span>
 <span style="border:1px dashed #888">a worker</span><span style="border-color:#2563eb">a pipeline</span></p>
 <p>Each step shows its input (the plan after the step before) next to its output. A rule program also shows each rule's
-input (the plan after the rule before) next to its output.</p>
+input (the plan after the rule before) next to its output. The input marks what the step removes or replaces, or the
+operators the rule matched; the output marks what the step or rule produced.</p>
 <p>Who does what: <span class="badge calcite">Calcite</span> Calcite's own code or rule,
 <span class="badge ours">ours</span> our code or rule (package <code>nes.calcite</code>),
 <span class="badge mixed">rules</span> a rule program whose rules (Calcite's, ours, or both) we selected and ordered.</p>
@@ -167,8 +169,13 @@ def unmarked(dot):
 
 
 def pair(before, before_label, after, after_label):
-    """Two plans next to each other: before (a dict with dot and plan, or None: there is none), smaller, and after."""
-    left = ('<div><h5>%s</h5>%s%s</div>' % (before_label, graph(unmarked(before["dot"])), text(before["plan"])) if before
+    """
+    Two plans next to each other: before (a dict with dot and plan, or None: there is none), smaller, and after. The
+    input's graph is the planner's (after's input_dot: what the step or rule is about to change marked), else before's
+    graph without its own marks.
+    """
+    before_dot = after.get("input_dot") or (unmarked(before["dot"]) if before else "")
+    left = ('<div><h5>%s</h5>%s%s</div>' % (before_label, graph(before_dot), text(before["plan"])) if before
             else '<div><h5>%s</h5><p class="none">none: the query (SQL above)</p></div>' % before_label)
     return '<div class="pair">%s<div><h5>%s</h5>%s%s</div></div>' % (left, after_label, graph(after["dot"]), text(after["plan"]))
 

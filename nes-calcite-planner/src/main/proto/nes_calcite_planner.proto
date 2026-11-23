@@ -228,6 +228,9 @@ message PlanStep {
   repeated RuleApplication rules = 4;
   // Who does the step: Calcite, our code, or rules (Calcite's and ours) that we selected.
   string origin = 5;
+  // With detailed_steps: the plan before the step as a graph, with the operators the step removes or replaces marked.
+  // Empty for the first step and for steps whose input is in parts.
+  string input_dot = 6;
 }
 
 message RuleApplication {
@@ -237,6 +240,8 @@ message RuleApplication {
   string dot = 3;
   // The rule is ours (package nes.calcite), not one of Calcite's.
   bool ours = 4;
+  // The plan before the rule as a graph, with the operators the rule matched (and changes) marked.
+  string input_dot = 5;
 }
 
 // The planner's description of a windowed aggregation (NesLogical.WindowAggregation), i.e. Aggregate(GROUP BY

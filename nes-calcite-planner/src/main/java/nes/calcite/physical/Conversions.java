@@ -72,12 +72,20 @@ public final class Conversions implements RelOptListener {
         List<RuleApplication> applications = new ArrayList<>();
         Set<RelNode> converted = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
         for (RelNode logical : order) {
+            /// Before the conversion: the plan so far, with the logical operator that the rule converts marked.
+            Set<RelNode> matched = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+            List<PlanGraph.Part> inputParts = new ArrayList<>();
+            for (int i = 0; i < holder.getInputs().size(); i++) {
+                inputParts.add(new PlanGraph.Part(workers.get(i), hybrid(logical(holder.getInput(i)), converted, null, null, logical, matched),
+                    outputs.get(i)));
+            }
+            String inputDot = PlanGraph.of(inputParts, matched::contains, false, PlanGraph.MATCHED);
             converted.add(logical);
             Set<RelNode> latest = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
             List<PlanGraph.Part> parts = new ArrayList<>();
             StringBuilder text = new StringBuilder();
             for (int i = 0; i < holder.getInputs().size(); i++) {
-                RelNode plan = hybrid(logical(holder.getInput(i)), converted, logical, latest);
+                RelNode plan = hybrid(logical(holder.getInput(i)), converted, logical, latest, null, null);
                 parts.add(new PlanGraph.Part(workers.get(i), plan, outputs.get(i)));
                 text.append(workers.get(i) == null ? "" : "on " + workers.get(i) + ":\n").append(RelOptUtil.toString(plan));
             }
@@ -87,6 +95,7 @@ public final class Conversions implements RelOptListener {
                 .setOurs(true)
                 .setPlan(text.toString())
                 .setDot(PlanGraph.of(parts, latest::contains, false))
+                .setInputDot(inputDot)
                 .build());
         }
         return applications;
@@ -99,29 +108,41 @@ public final class Conversions implements RelOptListener {
         }
     }
 
-    /** The plan of the logical operator with the converted ones replaced by their physical operators. */
-    private RelNode hybrid(RelNode logical, Set<RelNode> converted, RelNode latest, Set<RelNode> latestNodes) {
+    /**
+     * The plan of the logical operator with the converted ones replaced by their physical operators. mark: a logical
+     * operator not converted yet, whose copy in the plan is added to marked (null: none).
+     */
+    private RelNode hybrid(RelNode logical, Set<RelNode> converted, RelNode latest, Set<RelNode> latestNodes, RelNode mark,
+                           Set<RelNode> marked) {
         if (converted.contains(logical)) {
-            return copy(conversions.get(logical).physical(), converted, latest, logical == latest ? latestNodes : null);
+            return copy(conversions.get(logical).physical(), converted, latest, logical == latest ? latestNodes : null, mark, marked);
         }
         if (logical.getInputs().isEmpty()) {
+            if (logical == mark) {
+                marked.add(logical);
+            }
             return logical;
         }
         /// A logical operator that reads its input's columns by name (NesModelInference) does not take physical operators,
         /// whose fields may have fresh names: it is shown over its logical inputs until it is converted.
         boolean byName = logical instanceof NesModelInference;
         List<RelNode> inputs = logical.getInputs().stream()
-            .map(input -> hybrid(logical(input), byName ? java.util.Collections.emptySet() : converted, latest, byName ? null : latestNodes))
+            .map(input -> hybrid(logical(input), byName ? java.util.Collections.emptySet() : converted, latest, byName ? null : latestNodes,
+                mark, marked))
             .toList();
-        return logical.copy(logical.getTraitSet(), inputs);
+        RelNode copy = logical.copy(logical.getTraitSet(), inputs);
+        if (logical == mark) {
+            marked.add(copy);
+        }
+        return copy;
     }
 
     /** A copy of a rule's physical operators, whose inputs (subsets) are the plans of the logical inputs. */
-    private RelNode copy(RelNode node, Set<RelNode> converted, RelNode latest, Set<RelNode> collect) {
+    private RelNode copy(RelNode node, Set<RelNode> converted, RelNode latest, Set<RelNode> collect, RelNode mark, Set<RelNode> marked) {
         if (node instanceof RelSubset subset) {
-            return hybrid(logical(subset), converted, latest, null);
+            return hybrid(logical(subset), converted, latest, null, mark, marked);
         }
-        List<RelNode> inputs = node.getInputs().stream().map(input -> copy(input, converted, latest, collect)).toList();
+        List<RelNode> inputs = node.getInputs().stream().map(input -> copy(input, converted, latest, collect, mark, marked)).toList();
         RelNode copy = inputs.isEmpty() ? node : node.copy(node.getTraitSet(), inputs);
         if (collect != null) {
             collect.add(copy);

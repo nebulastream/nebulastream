@@ -36,11 +36,25 @@ public final class PlanGraph {
      */
     public record Output(String channel, String downstreamHost) {}
 
+    /** The marks of a plan's operators: what a step or rule produced (red), or what it is about to change (orange). */
+    public static final String PRODUCED = "#dc2626";
+    public static final String MATCHED = "#f97316";
+
     public static String of(RelNode plan, Predicate<RelNode> highlighted) {
         return of(List.of(new Part(null, plan, null)), highlighted, false);
     }
 
+    /** The input of a step or rule, with the operators it is about to change (matched) marked orange. */
+    public static String input(RelNode plan, Predicate<RelNode> matched) {
+        return of(List.of(new Part(null, plan, null)), matched, false, MATCHED);
+    }
+
     public static String of(List<Part> parts, Predicate<RelNode> highlighted, boolean pipelines) {
+        return of(parts, highlighted, pipelines, PRODUCED);
+    }
+
+    /** markColor: the border of the highlighted operators (PRODUCED or MATCHED). */
+    public static String of(List<Part> parts, Predicate<RelNode> highlighted, boolean pipelines, String markColor) {
         StringBuilder dot = new StringBuilder("digraph plan {\n  rankdir=BT;\n  newrank=true;\n"
             + "  node [shape=box, style=\"rounded,filled\", fontname=\"Helvetica\", fontsize=10];\n"
             + "  edge [color=\"#555555\"];\n");
@@ -72,7 +86,7 @@ public final class PlanGraph {
                 Map<Integer, List<String>> byPipeline = new java.util.TreeMap<>();
                 Map<RelNode, Integer> pipelineOf = new IdentityHashMap<>();
                 int[] nextPipeline = {0};
-                String top = write(part.plan(), "p" + p + "_", ids, dot, edges, highlighted, senders, receivers,
+                String top = write(part.plan(), "p" + p + "_", ids, dot, edges, highlighted, markColor, senders, receivers,
                     pipelines ? byPipeline : null, pipelineOf, nextPipeline);
                 if (part.output() != null) {
                     /// A logical part has no sink operator: its end is drawn as one.
@@ -118,7 +132,7 @@ public final class PlanGraph {
     }
 
     private static String write(RelNode original, String prefix, Map<RelNode, String> ids, StringBuilder dot, List<String> edges,
-                                Predicate<RelNode> highlighted, Map<String, String> senders, Map<String, String> receivers,
+                                Predicate<RelNode> highlighted, String markColor, Map<String, String> senders, Map<String, String> receivers,
                                 Map<Integer, List<String>> byPipeline, Map<RelNode, Integer> pipelineOf, int[] nextPipeline) {
         RelNode node = unwrap(original);
         String existing = ids.get(node);
@@ -129,7 +143,7 @@ public final class PlanGraph {
         ids.put(node, id);
         List<String> inputs = new ArrayList<>();
         for (RelNode input : node.getInputs()) {
-            inputs.add(write(input, prefix, ids, dot, edges, highlighted, senders, receivers, byPipeline, pipelineOf, nextPipeline));
+            inputs.add(write(input, prefix, ids, dot, edges, highlighted, markColor, senders, receivers, byPipeline, pipelineOf, nextPipeline));
         }
         /// Subqueries in the operator's expressions (before decorrelation): each plan in a box of its own, into the operator.
         List<RexSubQuery> subqueries = new ArrayList<>();
@@ -144,7 +158,7 @@ public final class PlanGraph {
             RexSubQuery subquery = subqueries.get(k);
             dot.append("    subgraph cluster_").append(id).append("_subquery").append(k).append(" {\n    label=\"subquery ").append(k + 1)
                 .append(" (").append(escape(subquery.getOperator().getName())).append(")\"; style=\"rounded,dotted\"; color=\"#7c3aed\"; fontcolor=\"#7c3aed\";\n");
-            String top = write(subquery.rel, id + "_s" + k + "_", ids, dot, edges, highlighted, senders, receivers, null, pipelineOf,
+            String top = write(subquery.rel, id + "_s" + k + "_", ids, dot, edges, highlighted, markColor, senders, receivers, null, pipelineOf,
                 nextPipeline);
             dot.append("    }\n");
             edges.add(top + " -> " + id + " [style=dotted, color=\"#7c3aed\", label=\"subquery " + (k + 1) + "\", fontcolor=\"#7c3aed\", fontsize=9]");
@@ -152,7 +166,7 @@ public final class PlanGraph {
         boolean emphasized = highlighted.test(node);
         dot.append("    ").append(id).append(" [label=\"").append(escape(label(node, subqueries)))
             .append("\", fillcolor=\"").append(color(node))
-            .append('"').append(emphasized ? ", color=\"#dc2626\", penwidth=3" : ", color=\"#9ca3af\"")
+            .append('"').append(emphasized ? ", color=\"" + markColor + "\", penwidth=3" : ", color=\"#9ca3af\"")
             .append("];\n");
         inputs.forEach(input -> edges.add(input + " -> " + id));
         if (node instanceof ChannelEnd end && end.channel() != null) {

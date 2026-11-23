@@ -64,8 +64,9 @@ public class DumpSteps {
             }
             for (var step : all.subList(Math.min(from, all.size()), all.size())) {
                 List<String> rules = step.getRulesList().stream()
-                    .map(r -> "{\"rule\":" + q(r.getRule()) + ",\"ours\":" + r.getOurs() + ",\"plan\":" + q(r.getPlan()) + ",\"dot\":" + q(r.getDot()) + "}").toList();
-                steps.add("{\"name\":" + q(step.getName()) + ",\"origin\":" + q(step.getOrigin()) + ",\"plan\":" + q(step.getPlan()) + ",\"dot\":" + q(step.getDot())
+                    .map(r -> "{\"rule\":" + q(r.getRule()) + ",\"ours\":" + r.getOurs() + ",\"plan\":" + q(r.getPlan()) + ",\"dot\":" + q(r.getDot())
+                        + ",\"input_dot\":" + q(r.getInputDot()) + "}").toList();
+                steps.add("{\"name\":" + q(step.getName()) + ",\"origin\":" + q(step.getOrigin()) + ",\"plan\":" + q(step.getPlan()) + ",\"dot\":" + q(step.getDot()) + ",\"input_dot\":" + q(step.getInputDot())
                     + ",\"rules\":[" + String.join(",", rules) + "]}");
             }
         } catch (Exception e) {
