@@ -272,41 +272,28 @@ public final class Planner {
     }
 
     /**
-     * The source column that column i of the relation passes on unchanged, or null: through projections, filters, unions
-     * (if every input passes on the same source column), joins and window functions.
+     * The source column that column i of the relation passes on unchanged, or null: its column origins (Calcite's
+     * RelMdColumnOrigins, with ours for TUMBLE/HOP and our operators, RelMdNesColumnOrigins), if none is derived and all
+     * are source columns of one type (e.g. of the inputs of a union).
      */
-    private static Field sourceColumn(RelNode node, int i) {
-        RelNode rel = node instanceof org.apache.calcite.plan.hep.HepRelVertex vertex ? vertex.getCurrentRel() : node;
-        if (rel instanceof org.apache.calcite.rel.core.TableScan scan) {
-            SourceTable table = scan.getTable().unwrap(SourceTable.class);
-            return table == null ? null : table.source.getFields(i);
+    private static Field sourceColumn(RelNode rel, int i) {
+        java.util.Set<org.apache.calcite.rel.metadata.RelColumnOrigin> origins = rel.getCluster().getMetadataQuery().getColumnOrigins(rel, i);
+        if (origins == null || origins.isEmpty()) {
+            return null;
         }
-        if (rel instanceof org.apache.calcite.rel.core.Project project) {
-            return project.getProjects().get(i) instanceof RexInputRef ref ? sourceColumn(project.getInput(), ref.getIndex()) : null;
-        }
-        if (rel instanceof org.apache.calcite.rel.core.Filter filter) {
-            return sourceColumn(filter.getInput(), i);
-        }
-        if (rel instanceof org.apache.calcite.rel.core.Union union) {
-            Field first = null;
-            for (RelNode input : union.getInputs()) {
-                Field field = sourceColumn(input, i);
-                if (field == null || (first != null && field.getType() != first.getType())) {
-                    return null;
-                }
-                first = field;
+        Field first = null;
+        for (org.apache.calcite.rel.metadata.RelColumnOrigin origin : origins) {
+            SourceTable table = origin.isDerived() ? null : origin.getOriginTable().unwrap(SourceTable.class);
+            if (table == null) {
+                return null;
             }
-            return first;
+            Field field = table.source.getFields(origin.getOriginColumnOrdinal());
+            if (first != null && field.getType() != first.getType()) {
+                return null;
+            }
+            first = field;
         }
-        if (rel instanceof Join join) {
-            int left = join.getLeft().getRowType().getFieldCount();
-            return i < left ? sourceColumn(join.getLeft(), i) : sourceColumn(join.getRight(), i - left);
-        }
-        /// TUMBLE/HOP: its input's columns, then the window columns (computed).
-        if (rel instanceof org.apache.calcite.rel.core.TableFunctionScan scan && scan.getInputs().size() == 1) {
-            return i < scan.getInput(0).getRowType().getFieldCount() ? sourceColumn(scan.getInput(0), i) : null;
-        }
-        return null;
+        return first;
     }
 
     /**

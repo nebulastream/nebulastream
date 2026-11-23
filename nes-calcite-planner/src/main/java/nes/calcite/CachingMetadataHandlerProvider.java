@@ -35,7 +35,7 @@ public final class CachingMetadataHandlerProvider implements MetadataHandlerProv
     private final MetadataHandlerProvider uncached = new ProxyingMetadataHandlerProvider(
         org.apache.calcite.rel.metadata.ChainedRelMetadataProvider.of(
             List.of(nes.calcite.metadata.RelMdWindowColumns.SOURCE, nes.calcite.metadata.RelMdWatermarked.SOURCE,
-                DefaultRelMetadataProvider.INSTANCE)));
+                nes.calcite.metadata.RelMdNesColumnOrigins.SOURCE, DefaultRelMetadataProvider.INSTANCE)));
     private final Map<Class<?>, Object> handlers = new ConcurrentHashMap<>();
 
     private CachingMetadataHandlerProvider() {}

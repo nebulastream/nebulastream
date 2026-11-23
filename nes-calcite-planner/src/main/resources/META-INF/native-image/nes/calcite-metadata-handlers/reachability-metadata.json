@@ -1,6 +1,14 @@
 {
   "reflection": [
     {
+      "type": "nes.calcite.metadata.RelMdNesColumnOrigins",
+      "allDeclaredConstructors": true,
+      "allPublicConstructors": true,
+      "allPublicMethods": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
       "type": "nes.calcite.metadata.RelMdWatermarked",
       "allDeclaredConstructors": true,
       "allPublicConstructors": true,
