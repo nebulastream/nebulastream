@@ -1,0 +1,112 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""The part of CPython's unicodedata module that UDFs use: normalize, is_normalized, category, combining and decimal, with
+the data of the unicode plugin (utf8proc, and tables generated from CPython for its Unicode version). A character that
+this Unicode version does not have is category Cn, has combining class 0 and stays the same in each normal form, as in
+CPython."""
+
+unidata_version = "16.0.0"
+
+
+@C
+def nes_unicode_category(code_point: i32) -> int:
+    pass
+
+
+@C
+def nes_unicode_combining(code_point: i32) -> int:
+    pass
+
+
+@C
+def nes_unicode_normalize(data: cobj, size: int, form: int, out: cobj, capacity: int) -> int:
+    pass
+
+
+@C
+def nes_unicode_decimal(code_point: i32) -> int:
+    pass
+
+
+# The names of utf8proc_category_t, in its order.
+_CATEGORIES = ("Cn", "Lu", "Ll", "Lt", "Lm", "Lo", "Mn", "Mc", "Me", "Nd", "Nl", "No", "Pc", "Pd", "Ps", "Pe", "Pi",
+               "Pf", "Po", "Sm", "Sc", "Sk", "So", "Zs", "Zl", "Zp", "Cc", "Cf", "Cs", "Co")
+
+
+def _code_point(function: str, chr: str) -> int:
+    """The code point of chr, which must hold one character, as CPython requires. chr holds valid UTF-8."""
+    if len(chr) != 1:
+        raise TypeError(function + "(): argument must be a unicode character, not a string of length " + str(len(chr)))
+    lead = int(chr.ptr[0])
+    if lead < 0x80:
+        return lead
+    length = 4 if lead >= 0xF0 else (3 if lead >= 0xE0 else 2)
+    code_point = lead & (0xFF >> (length + 1))
+    for offset in range(1, length):
+        code_point = (code_point << 6) | (int(chr.ptr[offset]) & 0x3F)
+    return code_point
+
+
+def _form(form: str) -> int:
+    if form == "NFC":
+        return 0
+    if form == "NFD":
+        return 1
+    if form == "NFKC":
+        return 2
+    if form == "NFKD":
+        return 3
+    raise ValueError("invalid normalization form")
+
+
+def normalize(form: str, unistr: str) -> str:
+    # CPython returns an empty string before it checks the form.
+    if unistr.len == 0:
+        return unistr
+    kind = _form(form)
+    capacity = unistr.len * 3 + 16
+    out = Ptr[byte](capacity)
+    size = nes_unicode_normalize(unistr.ptr, unistr.len, kind, out, capacity)
+    if size > capacity:
+        capacity = size
+        out = Ptr[byte](capacity)
+        size = nes_unicode_normalize(unistr.ptr, unistr.len, kind, out, capacity)
+    if size < 0:
+        raise ValueError("invalid normalization form")
+    return str(out, size)
+
+
+def is_normalized(form: str, unistr: str) -> bool:
+    if unistr.len == 0:
+        return True
+    return normalize(form, unistr) == unistr
+
+
+def category(chr: str) -> str:
+    return _CATEGORIES[nes_unicode_category(i32(_code_point("category", chr)))]
+
+
+def combining(chr: str) -> int:
+    return nes_unicode_combining(i32(_code_point("combining", chr)))
+
+
+def decimal(chr: str) -> int:
+    value = nes_unicode_decimal(i32(_code_point("decimal", chr)))
+    if value < 0:
+        raise ValueError("not a decimal")
+    return value
+
+
+def decimal(chr: str, default: int) -> int:
+    value = nes_unicode_decimal(i32(_code_point("decimal", chr)))
+    return default if value < 0 else value

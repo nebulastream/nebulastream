@@ -53,3 +53,20 @@ extern "C" uint32_t nes_unicode_flags(int32_t codePoint);
 extern "C" int64_t nes_unicode_map(int32_t codePoint, int64_t kind, int32_t* out);
 /// The value of a decimal digit (category Nd), or -1.
 extern "C" int64_t nes_unicode_decimal(int32_t codePoint);
+
+/// Forms of nes_unicode_normalize.
+enum NesUnicodeNormalForm : int64_t
+{
+    NES_UNICODE_NFC = 0,
+    NES_UNICODE_NFD = 1,
+    NES_UNICODE_NFKC = 2,
+    NES_UNICODE_NFKD = 3,
+};
+
+/// The general category as utf8proc_category_t (0 is Cn), for unicodedata.category.
+extern "C" int64_t nes_unicode_category(int32_t codePoint);
+/// The canonical combining class, for unicodedata.combining.
+extern "C" int64_t nes_unicode_combining(int32_t codePoint);
+/// Normalizes the valid UTF-8 data[0, size) to the form and returns the size of the result in bytes, or -1 for an unknown
+/// form. Writes the result to out only if it fits into capacity bytes; the caller calls again with a larger buffer.
+extern "C" int64_t nes_unicode_normalize(const uint8_t* data, int64_t size, int64_t form, uint8_t* out, int64_t capacity);

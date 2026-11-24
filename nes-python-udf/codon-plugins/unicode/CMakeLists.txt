@@ -24,6 +24,9 @@ add_codon_extension_plugin(nes-codon-unicode-plugin
         nes_unicode_flags
         nes_unicode_map
         nes_unicode_decimal
+        nes_unicode_category
+        nes_unicode_combining
+        nes_unicode_normalize
     NATIVE_SYMBOL_HEADERS Unicode.hpp
     LINK_LIBRARIES utf8proc::utf8proc)
 target_include_directories(nes-codon-unicode-plugin PRIVATE src)

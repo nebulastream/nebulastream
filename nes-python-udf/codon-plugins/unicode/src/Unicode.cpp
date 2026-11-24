@@ -16,7 +16,10 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <span>
+#include <string>
+#include <utility>
 #include <UnicodeTables.hpp>
 #include <utf8proc.h>
 
@@ -197,4 +200,112 @@ extern "C" int64_t nes_unicode_decimal(const int32_t codePoint)
     }
     const auto zero = std::ranges::upper_bound(NES::Unicode::decimalZeros, codePoint);
     return zero == NES::Unicode::decimalZeros.begin() ? -1 : codePoint - *std::prev(zero);
+}
+
+extern "C" int64_t nes_unicode_category(const int32_t codePoint)
+{
+    return codePoint >= 0 && codePoint <= 0x10FFFF && isAssigned(codePoint) ? utf8proc_category(codePoint) : UTF8PROC_CATEGORY_CN;
+}
+
+extern "C" int64_t nes_unicode_combining(const int32_t codePoint)
+{
+    return codePoint >= 0 && codePoint <= 0x10FFFF && isAssigned(codePoint) ? utf8proc_get_property(codePoint)->combining_class : 0;
+}
+
+namespace
+{
+/// The code point of the UTF-8 sequence at data[position], and its length. The input is valid UTF-8 (a Codon str).
+std::pair<int32_t, int64_t> decodeUtf8(const uint8_t* data, const int64_t position)
+{
+    const uint8_t lead = data[position];
+    if (lead < 0x80)
+    {
+        return {lead, 1};
+    }
+    const int64_t length = lead >= 0xF0 ? 4 : (lead >= 0xE0 ? 3 : 2);
+    int32_t codePoint = lead & (0xFF >> (length + 1));
+    for (int64_t offset = 1; offset < length; ++offset)
+    {
+        codePoint = (codePoint << 6) | (data[position + offset] & 0x3F);
+    }
+    return {codePoint, length};
+}
+
+bool normalizeInto(std::string& result, const uint8_t* data, const int64_t size, const utf8proc_option_t options)
+{
+    if (size == 0)
+    {
+        return true;
+    }
+    utf8proc_uint8_t* mapped = nullptr;
+    const auto length = utf8proc_map(data, size, &mapped, options);
+    if (length < 0)
+    {
+        return false;
+    }
+    result.append(reinterpret_cast<const char*>(mapped), static_cast<size_t>(length));
+    std::free(mapped); /// NOLINT(cppcoreguidelines-no-malloc): utf8proc_map allocates with malloc
+    return true;
+}
+}
+
+extern "C" int64_t nes_unicode_normalize(const uint8_t* data, const int64_t size, const int64_t form, uint8_t* out, const int64_t capacity)
+{
+    /// ASCII is the same in all four forms.
+    if (std::all_of(data, data + size, [](const uint8_t byte) { return byte < 0x80; }))
+    {
+        if (size <= capacity)
+        {
+            std::copy_n(data, size, out);
+        }
+        return size;
+    }
+    auto options = static_cast<utf8proc_option_t>(UTF8PROC_STABLE);
+    switch (form)
+    {
+        case NES_UNICODE_NFC:
+            options = static_cast<utf8proc_option_t>(options | UTF8PROC_COMPOSE);
+            break;
+        case NES_UNICODE_NFD:
+            options = static_cast<utf8proc_option_t>(options | UTF8PROC_DECOMPOSE);
+            break;
+        case NES_UNICODE_NFKC:
+            options = static_cast<utf8proc_option_t>(options | UTF8PROC_COMPOSE | UTF8PROC_COMPAT);
+            break;
+        case NES_UNICODE_NFKD:
+            options = static_cast<utf8proc_option_t>(options | UTF8PROC_DECOMPOSE | UTF8PROC_COMPAT);
+            break;
+        default:
+            return -1;
+    }
+    /// utf8proc may know a newer Unicode version than CPython. A character that the tables do not know has no
+    /// decomposition and combining class 0, and no composition includes it: it blocks reordering and composition. So the
+    /// runs between such characters are normalized separately, and the characters stay as they are, as in CPython.
+    std::string result;
+    int64_t runStart = 0;
+    int64_t position = 0;
+    while (position < size)
+    {
+        const auto [codePoint, length] = decodeUtf8(data, position);
+        if (codePoint >= 0x80 && !isAssigned(codePoint))
+        {
+            if (!normalizeInto(result, data + runStart, position - runStart, options))
+            {
+                return -1;
+            }
+            result.append(reinterpret_cast<const char*>(data + position), static_cast<size_t>(length));
+            runStart = position + length;
+        }
+        position += length;
+    }
+    if (!normalizeInto(result, data + runStart, size - runStart, options))
+    {
+        return -1;
+    }
+    const auto resultSize = static_cast<int64_t>(result.size());
+    if (resultSize <= capacity)
+    {
+        std::ranges::copy(result, out);
+    }
+    return resultSize;
 }

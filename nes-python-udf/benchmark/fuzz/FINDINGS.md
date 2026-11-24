@@ -575,3 +575,35 @@ three new ones ok, others unchanged. The pinned archive has the same sources as 
 
 Next urllib.parse blocker: `import unicodedata` in `_checknetloc` (`urllib/parse.py:432`). `unicodedata` is a C module;
 5 real UDFs import it too.
+
+## unicodedata, or in conditions, tuple returns with Optional, del of functions (E109, 2026-11-24, Codon fork 0ae793c)
+
+- `unicodedata` (unicode plugin, `codon/unicodedata.codon`, natives in `src/Unicode.cpp`): `normalize` (NFC, NFD, NFKC,
+  NFKD), `is_normalized`, `category`, `combining`, `decimal`, `unidata_version`, with the CPython error messages
+  (`min_unicodedata`). utf8proc 2.11 has Unicode 17.0.0 and CPython 3.14 has 16.0.0. A character that Unicode 16 does
+  not have has no decomposition and combining class 0 in CPython, and no composition includes it: it blocks reordering
+  and composition. So `normalize` normalizes the runs between such characters separately and keeps the characters
+  unchanged. This gives the CPython result: Unicode's stability rules keep the decompositions of older characters.
+  A repro input with U+1ACF (combining class 230 in Unicode 17 only) checks it. `name`, `lookup`, `numeric` and `digit`
+  are not implemented; no UDF uses them.
+- Codon fork:
+  - `or`/`and` in a condition: the condition expected a bool also of operands of other expressions, so
+    `if (s or '') == 'x':` compared a bool (`urllib.parse._urlparse`, `min_or_value_in_condition`). Only `and`, `or`,
+    `not` and the StmtExpr of a short-circuit pass the expected bool on.
+  - A returned tuple with a T where the return type has an Optional[T] wraps that element, and a tuple return without
+    Optional elements waits while the return type is unbound, as int returns do (`urllib.parse._splitparams`,
+    `min_return_tuple_optional`). These two rules apply in Python modules (`inPythonFile`), also in libraries on
+    NES_CODON_PYTHON_PATH, which do not count as user code.
+  - A waiting return (int or tuple) still ends the code after it, as other returns do. Without this, the code after a
+    static `if` with a return was type-checked (`_coerce_args` reached `str.decode`).
+  - `del f` of a function or class is a no-op (`del _fix_result_transcoding`; before: an assertion in the IR
+    translation; `min_del_function`).
+
+Results (`results/E109-*.jsonl`): real UDFs 133 ok (E108: 131; `openalex_normalize_title` and `ykst_norm` now ok),
+differential cases unchanged (254 ok); repros: the new ones ok, others unchanged. The other 3 `unicodedata` UDFs fail
+for other reasons: an import inside the UDF function (strict rule), and two type errors in the UDF code.
+
+urllib.parse: the type check of `urlparse` now passes. Next blockers: LLVM rejects
+`_force_cast[Optional[NoneType], BaseException]` (4 UDFs, probably a `raise` of a value of type None); `unquote` needs a
+real `bytearray` and a parameter annotated `bytes | bytearray | str` (2 UDFs); `kubeflow_extract_domains` passes a
+JSON value.
