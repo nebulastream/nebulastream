@@ -607,3 +607,42 @@ urllib.parse: the type check of `urlparse` now passes. Next blockers: LLVM rejec
 `_force_cast[Optional[NoneType], BaseException]` (4 UDFs, probably a `raise` of a value of type None); `unquote` needs a
 real `bytearray` and a parameter annotated `bytes | bytearray | str` (2 UDFs); `kubeflow_extract_domains` passes a
 JSON value.
+
+## Module-initialization errors, raise from None, None assignments, IPv6 in ipaddress (E110, 2026-11-24, Codon fork 32f1820)
+
+- NES: an exception that the module-level code of a Codon UDF raises and does not handle ended the process with
+  abort(): the entry point runs the module initializer in a prologue outside the `try` of the generated wrapper, and
+  `seq_throw` aborts when no handler exists. Found with an Undo recording of `urlparse` UDFs. Now `seq_throw` jumps back
+  (longjmp) to `codonEnsureModuleInitialized` while an initializer runs, which keeps the error ("<class>: <message>
+  (raised while the UDF module was initialized)") for the module, and the prologue returns status 1 with it in the
+  error holder: each call of the UDF fails with that error, as each import of the module fails in Python. Codon frames
+  have no destructors to skip, and the initializer's allocations are persistent. Test:
+  `nes-systests/udf/CodonModuleInitError.test` (a module that raises at import, then a query in the same worker).
+- Codon fork:
+  - `raise X from None` failed in LLVM: the cause went through `Super._super(None, BaseException)`, a cast of an
+    `Optional[NoneType]` to a pointer. Now it raises X with no cause, as a plain `raise` does; Codon keeps no implicit
+    context that `from None` would suppress (`min_raise_from_none`; `ipaddress` uses it 4 times).
+  - A variable that a Python function also sets to None (`x = None`) is an `Optional[T]` from its first binding, also
+    when it is first bound in several branches (a declaration with an open `Optional`). Before, x was a T, and `x = None`
+    failed at run time with "optional unpack failed" (`urllib.parse._hostinfo`: `if not port: port = None`;
+    `min_optional_none_assignment`).
+- Overlay `ipaddress`: IPv6 values have 128 bits, a Codon int has 64. `_ALL_ONES = 2**128 - 1` wrapped to -1, so every
+  IPv6 address was too large, and the IPv6 networks of `_IPv6Constants` raised at import, which ended every UDF that
+  imports `urllib.parse`. Now `IPv6Address` works for values below 2**63 (the parser builds the value as a `UInt[128]`
+  and raises OverflowError for larger ones), `IPv6Network` raises OverflowError (its netmasks need 128 bits), and
+  `_IPv6Constants` holds no networks. The `is_*` properties of `IPv6Address` give the exact results for the values
+  below 2**63, which are all in `::/65`. `_nes_check_ipv6` validates IPv6 text without the value; the `urllib.parse`
+  overlay uses it in `_check_bracketed_host`, so `urlparse` gives the CPython results for IPv6 hosts too.
+- Known, not fixed: `ParseResult.port` rebinds a `str` variable to an `int` (`port = int(port, 10)`), the "variable
+  changes its type" pattern, as in 15 rejected real UDFs. No urllib UDF here uses `.port`.
+
+urllib trial: `w3c_referrer_domain`, `w3c_traffic_type` and `viraltexts_make_url` now compile and match CPython
+(about 12 s to compile each). `redshift_periscope_url_domain` imports inside the UDF function (rejected on purpose).
+A `urlparse` check with ports, bracketed IPv6 (also with a scope id), a bracketed IPv4 address, invalid IPv6 and a
+`mailto:` URL gives the CPython results for scheme, netloc, path, query and hostname.
+
+Results (`results/E110-*.jsonl`, `E110-urllib-codon.jsonl` for the trial): real UDFs and differential cases unchanged
+from E109 (133 ok, 254 ok); repros: the two new ones ok, others unchanged. Not run yet: `CodonModuleInitError.test`.
+The systest binary does not build: its venv step fails because the pyarrow install in the build venv
+(`udf-process-venv`) is incomplete (no `METADATA` since 2026-11-13). The runner shows the new behavior: each row fails
+with "ValueError: ... (raised while the UDF module was initialized)", and the process does not end.

@@ -21,6 +21,7 @@
 #include <cctype>
 #include <charconv>
 #include <chrono>
+#include <csetjmp>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -38,6 +39,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <unordered_map>
 #include <vector>
 #include <strings.h>
 #include <unistd.h>
@@ -735,9 +737,52 @@ extern "C" __attribute__((visibility("default"), used)) void* seq_alloc_exc(void
     return &exception->unwindException;
 }
 
+namespace
+{
+/// Set while a module initializer runs (codonEnsureModuleInitialized): an exception that no Codon code handles returns
+/// there instead of aborting the process.
+thread_local std::jmp_buf* moduleInitializationFailure = nullptr;
+thread_local std::string moduleInitializationError;
+
+/// "<class>: <message>" of a Codon exception object: an RTTI object whose data starts with BaseException.message. The
+/// class name is the raw Codon name, e.g. "std.ipaddress.AddressValueError.0", shortened to "AddressValueError".
+std::string describeCodonException(const _Unwind_Exception* unwindException)
+{
+    const auto* exception = reinterpret_cast<const CodonBaseException*>(
+        reinterpret_cast<const char*>(unwindException) - offsetof(CodonBaseException, unwindException));
+    const auto* object = static_cast<const CodonRttiObject*>(exception->object);
+    if (object == nullptr || object->data == nullptr)
+    {
+        return "unknown exception";
+    }
+    const auto* message = static_cast<const CodonString*>(object->data);
+    std::string name = object->type != nullptr
+        ? std::string{object->type->rawName.data, static_cast<size_t>(object->type->rawName.length)}
+        : std::string{"Exception"};
+    /// Drops a realization suffix ".<digits>" and the module path.
+    if (const auto dot = name.rfind('.'); dot != std::string::npos && dot + 1 < name.size()
+        && std::ranges::all_of(name.substr(dot + 1), [](const char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; }))
+    {
+        name.resize(dot);
+    }
+    if (const auto dot = name.rfind('.'); dot != std::string::npos)
+    {
+        name = name.substr(dot + 1);
+    }
+    return fmt::format("{}: {}", name, std::string_view{message->data, static_cast<size_t>(std::max<int64_t>(message->length, 0))});
+}
+}
+
 extern "C" __attribute__((visibility("default"), used, noreturn)) void seq_throw(void* exception)
 {
     static_cast<void>(_Unwind_RaiseException(static_cast<_Unwind_Exception*>(exception)));
+    /// No handler: during module initialization, report the exception as an error of the UDF (Codon frames have no
+    /// destructors to run, and the initializer's allocations are persistent), otherwise end the process as before.
+    if (moduleInitializationFailure != nullptr)
+    {
+        moduleInitializationError = describeCodonException(static_cast<_Unwind_Exception*>(exception));
+        std::longjmp(*moduleInitializationFailure, 1);
+    }
     std::abort();
 }
 
@@ -867,19 +912,35 @@ extern "C" __attribute__((visibility("default"), used)) int64_t seq_time_monoton
 namespace
 {
 /// Runs Codon's module initializer (its top-level code, including the stdlib's module globals) once per compiled UDF
-/// module. Called at the start of every invocation (see addModuleInitializationPrologue); `initialized` is a module global.
-void codonEnsureModuleInitialized(void (*initialize)(), uint8_t* initialized)
+/// module. Called at the start of every invocation (see addModuleInitializationPrologue); `initialized` is a module global:
+/// 0 before, 1 after a successful initialization, 2 after one that raised an exception. Returns 0, or 1 with the error in
+/// `error` (Python's module import fails the same way at every import).
+uint8_t codonEnsureModuleInitialized(void (*initialize)(), uint8_t* initialized, UdfErrorHolder* error)
 {
-    const std::atomic_ref<uint8_t> flag{*initialized};
-    if (flag.load(std::memory_order_acquire) != 0)
-    {
-        return;
-    }
     static std::mutex initializationMutex;
-    const std::scoped_lock lock{initializationMutex};
-    if (flag.load(std::memory_order_relaxed) != 0)
+    /// The error of each module whose initialization failed, kept for the error holder of every later call.
+    static std::unordered_map<const uint8_t*, std::string> initializationErrors;
+    const auto fail = [&]
     {
-        return;
+        const auto& message = initializationErrors.at(initialized);
+        error->errorPtr = reinterpret_cast<int8_t*>(const_cast<char*>(message.data()));
+        error->errorSize = message.size();
+        return uint8_t{1};
+    };
+    const std::atomic_ref<uint8_t> flag{*initialized};
+    if (const auto state = flag.load(std::memory_order_acquire); state != 0)
+    {
+        if (state == 1)
+        {
+            return 0;
+        }
+        const std::scoped_lock lock{initializationMutex};
+        return fail();
+    }
+    const std::scoped_lock lock{initializationMutex};
+    if (const auto state = flag.load(std::memory_order_relaxed); state != 0)
+    {
+        return state == 1 ? 0 : fail();
     }
 
     /// Resets the allocation mode even if the initializer throws.
@@ -893,11 +954,31 @@ void codonEnsureModuleInitialized(void (*initialize)(), uint8_t* initialized)
         PersistentAllocationScope& operator=(const PersistentAllocationScope&) = delete;
     };
 
+    bool failed = false;
     {
         const PersistentAllocationScope scope;
-        initialize();
+        std::jmp_buf failure;
+        moduleInitializationFailure = &failure;
+        /// NOLINTNEXTLINE(cert-err52-cpp): seq_throw returns here for an unhandled Codon exception; no C++ object with a
+        /// destructor is created between setjmp and the jump.
+        if (setjmp(failure) == 0)
+        {
+            initialize();
+        }
+        else
+        {
+            failed = true;
+        }
+        moduleInitializationFailure = nullptr;
+    }
+    if (failed)
+    {
+        initializationErrors[initialized] = fmt::format("{} (raised while the UDF module was initialized)", moduleInitializationError);
+        flag.store(2, std::memory_order_release);
+        return fail();
     }
     flag.store(1, std::memory_order_release);
+    return 0;
 }
 }
 

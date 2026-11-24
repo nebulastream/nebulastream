@@ -1,0 +1,26 @@
+# name: udf/CodonModuleInitError.test
+# description: An exception that the module-level code of an EXECUTION INLINE UDF raises and does not handle is an error of the
+# query, as an exception of the UDF function is. It does not end the worker: the next query runs.
+# UDFs: nes-systests/udf/pyudfs/codon_module_init_error.py
+# groups: [PythonUDF, CompilerOnly]
+
+CREATE LOGICAL SOURCE numbers(a INT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR numbers TYPE File;
+ATTACH INLINE
+1
+2
+
+CREATE FUNCTION limited (x INT64) RETURNS INT64 EXECUTION INLINE ENTRYPOINT 'codon_module_init_error.limited';
+
+SELECT limited(a) AS r FROM numbers INTO FILE();
+----
+ERROR UdfExecutionError "Python UDF failed: ValueError: no limits configured (raised while the UDF module was initialized)"
+
+CREATE FUNCTION doubled (x INT64) RETURNS INT64 EXECUTION INLINE AS $python$
+    return x * 2
+$python$;
+
+SELECT doubled(a) AS r FROM numbers INTO FILE();
+----
+2
+4

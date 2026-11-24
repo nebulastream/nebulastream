@@ -21,7 +21,7 @@ Each overlay file states at its top why it exists. An overlay follows one CPytho
 
 | Overlay | Reason |
 |---|---|
-| `cpython-3.14/ipaddress.py` | `IPv4Network`/`IPv6Network.__init__` replace the method `hosts` per object with callables of different types; `_make_netmask` caches in a dict whose keys are ints or strs; `_split_addr_prefix` rebinds a str parameter to a list and returns a list or a tuple; `IPv6Address._scope_id` is None from one constructor call and a str from another |
-| `cpython-3.14/urllib/parse.py` | `_fix_result_transcoding` stores classes in class attributes, which `encode` and `decode` of the result classes call; `_check_bracketed_host` uses `ipaddress.ip_address`, which returns an `IPv4Address` or an `IPv6Address` |
+| `cpython-3.14/ipaddress.py` | `IPv4Network`/`IPv6Network.__init__` replace the method `hosts` per object with callables of different types; `_make_netmask` caches in a dict whose keys are ints or strs; `_split_addr_prefix` rebinds a str parameter to a list and returns a list or a tuple; `IPv6Address._scope_id` is None from one constructor call and a str from another; IPv6 values need 128-bit integers: `IPv6Address` works below 2**63 and raises OverflowError above, `IPv6Network` raises OverflowError, `_IPv6Constants` holds no networks |
+| `cpython-3.14/urllib/parse.py` | `_fix_result_transcoding` stores classes in class attributes, which `encode` and `decode` of the result classes call; `_check_bracketed_host` uses `ipaddress.ip_address`, which returns an `IPv4Address` or an `IPv6Address`, and validates IPv6 text without its 128-bit value |
 
 `test/check.sh BUILD_DIR` checks the merge (removal, replacement, class patch, appended definition).

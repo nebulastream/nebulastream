@@ -8,7 +8,8 @@
 #
 # _check_bracketed_host calls ipaddress.ip_address, which returns an IPv4Address or an IPv6Address, and checks the class
 # of the result. A compiled function has one return type. The overlay does the two steps of ip_address itself, with the
-# same exceptions and messages.
+# same exceptions and messages; the IPv6 step only validates the text (ipaddress._nes_check_ipv6), as a 128-bit IPv6
+# value does not fit into a Codon int.
 
 
 def _fix_result_transcoding():
@@ -28,7 +29,7 @@ def _check_bracketed_host(hostname):
         if is_ipv4:
             raise ValueError(f"An IPv4 address cannot be in brackets")
         try:
-            ipaddress.IPv6Address(hostname)
+            ipaddress._nes_check_ipv6(hostname)
         except (ipaddress.AddressValueError, ipaddress.NetmaskValueError):
             raise ValueError(f'{hostname!r} does not appear to be an IPv4 or IPv6 address')
 

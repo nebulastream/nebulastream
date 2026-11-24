@@ -467,12 +467,26 @@ void addModuleInitializationPrologue(llvm::Module& module, const std::string& sy
     auto& context = module.getContext();
     auto* int8Type = llvm::Type::getInt8Ty(context);
     auto* pointerType = llvm::PointerType::getUnqual(context);
+    /// The entry point returns an i8 status and takes the error holder as its last argument (PythonUdfCompiler.cpp).
+    if (entryPoint->getReturnType() != int8Type || entryPoint->arg_empty()
+        || !entryPoint->getArg(entryPoint->arg_size() - 1)->getType()->isPointerTy())
+    {
+        return;
+    }
     auto* initialized = new llvm::GlobalVariable(
         module, int8Type, false, llvm::GlobalValue::InternalLinkage, llvm::ConstantInt::get(int8Type, 0), symbol + ".initialized");
     const auto ensureInitialized = module.getOrInsertFunction(
-        "nes_codon_ensure_module_initialized", llvm::FunctionType::get(llvm::Type::getVoidTy(context), {pointerType, pointerType}, false));
-    llvm::IRBuilder<> builder(&*entryPoint->getEntryBlock().getFirstInsertionPt());
-    builder.CreateCall(ensureInitialized, {initializer, initialized});
+        "nes_codon_ensure_module_initialized", llvm::FunctionType::get(int8Type, {pointerType, pointerType, pointerType}, false));
+    /// A module initializer that raises an exception makes the call fail with that error, as an exception of the UDF does:
+    /// `if (nes_codon_ensure_module_initialized(...) != 0) return 1;` after the allocas of the entry block.
+    auto* entryBlock = &entryPoint->getEntryBlock();
+    auto* rest = entryBlock->splitBasicBlock(entryBlock->getFirstNonPHIOrDbgOrAlloca(), "nes.module.initialized");
+    auto* failedBlock = llvm::BasicBlock::Create(context, "nes.module.failed", entryPoint, rest);
+    entryBlock->getTerminator()->eraseFromParent();
+    llvm::IRBuilder<> builder(entryBlock);
+    auto* status = builder.CreateCall(ensureInitialized, {initializer, initialized, entryPoint->getArg(entryPoint->arg_size() - 1)});
+    builder.CreateCondBr(builder.CreateICmpNE(status, llvm::ConstantInt::get(int8Type, 0)), failedBlock, rest);
+    llvm::IRBuilder<>(failedBlock).CreateRet(llvm::ConstantInt::get(int8Type, 1));
 
     /// The initializer and the top-level code of each module (%_import_<module>_<n>_call) run once per pipeline, so they are
     /// not optimized: a large literal at module level, e.g. a set of 3800 strings, becomes one basic block of 15000
