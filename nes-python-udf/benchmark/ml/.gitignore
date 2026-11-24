@@ -1,0 +1,4 @@
+generated/
+__pycache__/
+cases/*/inputs/post.jsonl
+cases/vision_*/inputs/pre.jsonl

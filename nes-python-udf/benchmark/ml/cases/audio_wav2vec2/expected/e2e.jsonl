@@ -1,0 +1,9 @@
+{"input": "16000 Hz, 26239 samples", "pipeline": "THE TWENTIES", "pre_onnx_post": "THE TWENTIES", "agrees": true, "onnx_vs_torch": 0.0286407470703125}
+{"input": "16000 Hz, 30560 samples", "pipeline": "HE DOESN'T WORK AT ALL", "pre_onnx_post": "HE DOESN'T WORK AT ALL", "agrees": true, "onnx_vs_torch": 0.0035533905029296875}
+{"input": "16000 Hz, 39119 samples", "pipeline": "OH NO I'M QUITE SURE HE DIDN'T", "pre_onnx_post": "OH NO I'M QUITE SURE HE DIDN'T", "agrees": true, "onnx_vs_torch": 0.0036773681640625}
+{"input": "16000 Hz, 58240 samples", "pipeline": "THIS IS PHYSICALLY IMPOSSIBLE WHEN CONSCIOUS", "pre_onnx_post": "THIS IS PHYSICALLY IMPOSSIBLE WHEN CONSCIOUS", "agrees": true, "onnx_vs_torch": 0.0026264190673828125}
+{"input": "16000 Hz, 69120 samples", "pipeline": "JUST THRUST AND PERRY AND VICTORY TO THE STRONGER", "pre_onnx_post": "JUST THRUST AND PERRY AND VICTORY TO THE STRONGER", "agrees": true, "onnx_vs_torch": 0.0021530985832214355}
+{"input": "16000 Hz, 16000 samples", "pipeline": "", "pre_onnx_post": "", "agrees": true, "onnx_vs_torch": 0.0001316070556640625}
+{"input": "16000 Hz, 32000 samples", "pipeline": "", "pre_onnx_post": "", "agrees": true, "onnx_vs_torch": 7.963180541992188e-05}
+{"input": "16000 Hz, 16000 samples", "pipeline": "", "pre_onnx_post": "", "agrees": true, "onnx_vs_torch": 0.0013055801391601562}
+{"input": "16000 Hz, 1600 samples", "pipeline": "", "pre_onnx_post": "", "agrees": true, "onnx_vs_torch": 0.0010986328125}

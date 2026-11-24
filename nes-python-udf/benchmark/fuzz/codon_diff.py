@@ -9,6 +9,13 @@ A case is one Python module with a header that tells the UDF signature in NES ty
     # codon-fuzz-split: 1                           (optional: a VARSIZED result holds fields separated by \\x1f)
     # codon-fuzz-import-path: nes-systests/udf/pyudfs (optional, repeatable: a directory, relative to the repository, from
                                                      which the module imports, for the target and the reference)
+    # codon-fuzz-inputs-file: inputs/x.jsonl         (optional: JSON rows, one per line, relative to the case file)
+    # codon-fuzz-compare: f32 rtol=1e-4 atol=1e-5   (optional: compare VARSIZED results as little-endian float32 arrays, or
+                                                     `json`: as JSON values whose numbers match within the tolerances)
+
+Argument type BYTES is a VARSIZED argument that the function receives as bytes (CREATE FUNCTION ... (x VARSIZED BYTES)); its
+JSON input value is {"b64": "<base64>"}. A VARSIZED result may be str or bytes. --reference-python runs the reference in
+another interpreter (for example one with the libraries of the verbatim ML cases).
 
 The harness calls the entry function on every row in CPython (in a child process) and in the target (--compiler):
 Codon or Numba with nes-python-udf-runner, which compiles the module as CREATE FUNCTION does; Babelfish with
@@ -31,6 +38,7 @@ import json
 import math
 import os
 import re
+import shlex
 import shutil
 import signal
 import struct
@@ -63,6 +71,10 @@ def escape(text):
 
 
 def unescape(text):
+    return unescape_raw(text).decode("utf-8", "replace")
+
+
+def unescape_raw(text):
     data = bytearray()
     index = 0
     raw = text.encode("utf-8", "surrogateescape")
@@ -79,12 +91,31 @@ def unescape(text):
             continue
         data.append(byte)
         index += 1
-    return data.decode("utf-8", "replace")
+    return data
+
+
+def escape_bytes(data):
+    out = []
+    for byte in data:
+        if byte == 0x5C:
+            out.append("\\\\")
+        elif byte < 0x20 or byte >= 0x7F:
+            out.append("\\x%02x" % byte)
+        else:
+            out.append(chr(byte))
+    return "".join(out)
+
+
+def input_bytes(value):
+    import base64
+    return base64.b64decode(value["b64"]) if isinstance(value, dict) else value.encode("utf-8")
 
 
 def format_input(value, kind):
     if value is None:
         return "\\N"
+    if kind == "BYTES":
+        return escape_bytes(input_bytes(value))
     if kind == "VARSIZED":
         return escape(value)
     if kind == "BOOLEAN":
@@ -96,7 +127,7 @@ def format_input(value, kind):
 
 # ---------------------------------------------------------------------------------------------------------------- cases
 def parse_case(path):
-    header = {"rows": None, "inputs": [], "fields": {}, "split": False, "import_paths": []}
+    header = {"rows": None, "inputs": [], "fields": {}, "split": False, "import_paths": [], "compare": None}
     with open(path, encoding="utf-8") as file:
         for line in file:
             match = re.match(r"#\s*codon-fuzz(-[\w-]+)?:\s*(.*)$", line.strip())
@@ -118,6 +149,15 @@ def parse_case(path):
                 header["split"] = value.strip() not in ("0", "")
             elif key == "-import-path":
                 header["import_paths"].append(os.path.join(REPOSITORY, value.strip()))
+            elif key == "-inputs-file":
+                with open(os.path.join(os.path.dirname(os.path.abspath(path)), value.strip()), encoding="utf-8") as rows:
+                    header["inputs"] += [json.loads(row) for row in rows if row.strip()]
+            elif key == "-compare":
+                mode, *settings = value.split()
+                header["compare"] = {"mode": mode, "rtol": 1e-5, "atol": 1e-6}
+                for setting in settings:
+                    name, _, number = setting.partition("=")
+                    header["compare"][name] = float(number)
     if "entry" not in header or "returns" not in header or "args" not in header:
         raise ValueError(f"{path}: the header needs entry=, args= and returns=")
     header["args"] = header["args"].split(",")
@@ -141,7 +181,8 @@ def run_reference(module_path, entry, types, returns, rows_path, out_path):
     sys.setrecursionlimit(10000)
     with open(rows_path, encoding="utf-8") as rows_file, open(out_path, "w", encoding="utf-8") as out:
         for line in rows_file:
-            row = json.loads(line)
+            row = [input_bytes(value) if kind == "BYTES" and value is not None else value
+                   for value, kind in zip(json.loads(line), types)]
             if any(value is None for value in row):
                 # The runner declares the arguments NOT NULL: a NULL argument gives NULL without a call.
                 out.write("\\N\n")
@@ -165,6 +206,8 @@ def format_result(result, returns):
     if result is None:
         return "\\N"
     if returns == "VARSIZED":
+        if isinstance(result, (bytes, bytearray)):
+            return escape_bytes(result)
         if not isinstance(result, str):
             return "BADTYPE " + type(result).__name__
         return escape(result)
@@ -201,6 +244,8 @@ def classify(reference, codon, returns):
     """None if the two result lines agree, else a short kind of the difference."""
     if reference == codon:
         return None
+    if returns == "VARSIZED" and raw_bytes(reference) == raw_bytes(codon):
+        return None  # the reference escapes bytes from 0x80 on, the runner writes them as they are
     if reference.startswith("OVERFLOW"):
         return "known-int64-overflow"
     if reference == "TIMEOUT":
@@ -224,6 +269,42 @@ def classify(reference, codon, returns):
                 return "float-ulp"
         return "float"
     return "value"
+
+
+def raw_bytes(text):
+    return bytes(unescape_raw(text))
+
+
+def close(a, b, rtol, atol):
+    return (math.isnan(a) and math.isnan(b)) or a == b or abs(a - b) <= atol + rtol * abs(b)
+
+
+def compare_values(reference, codon, compare):
+    """None if two results agree within the tolerances of codon-fuzz-compare, else a short kind of the difference."""
+    rtol, atol = compare["rtol"], compare["atol"]
+    if compare["mode"] == "f32":
+        a, b = raw_bytes(reference), raw_bytes(codon)
+        if len(a) != len(b) or len(a) % 4:
+            return "tensor-size"
+        fa = struct.unpack(f"<{len(a) // 4}f", a)
+        fb = struct.unpack(f"<{len(b) // 4}f", b)
+        return None if all(close(x, y, rtol, atol) for x, y in zip(fa, fb)) else "tensor-value"
+    if compare["mode"] == "json":
+        def same(x, y):
+            if isinstance(x, bool) or isinstance(y, bool):
+                return x == y
+            if isinstance(x, (int, float)) and isinstance(y, (int, float)):
+                return close(float(x), float(y), rtol, atol)
+            if isinstance(x, list) and isinstance(y, list):
+                return len(x) == len(y) and all(same(p, q) for p, q in zip(x, y))
+            if isinstance(x, dict) and isinstance(y, dict):
+                return x.keys() == y.keys() and all(same(x[k], y[k]) for k in x)
+            return x == y
+        try:
+            return None if same(json.loads(unescape(reference)), json.loads(unescape(codon))) else "json-value"
+        except ValueError:
+            return "json-parse"
+    raise ValueError(compare["mode"])
 
 
 def compare_split(reference, codon, labels):
@@ -450,7 +531,7 @@ def run_case(path, options):
 
         ref_out = os.path.join(work, "cpython.out")
         reference = subprocess.run(
-            [sys.executable, "-I", os.path.abspath(__file__), "--reference", module_path, header["entry"], ",".join(types),
+            [*shlex.split(options.reference_python), "-I", os.path.abspath(__file__), "--reference", module_path, header["entry"], ",".join(types),
              returns, rows_json, ref_out], capture_output=True, text=True, timeout=options.timeout,
             env=dict(os.environ, NES_FUZZ_IMPORT_PATHS=os.pathsep.join(header["import_paths"])))
         if reference.returncode != 0:
@@ -500,6 +581,10 @@ def run_case(path, options):
         for index, (a, b) in enumerate(zip(ref_lines, codon_lines)):
             if header["split"] and not a.startswith(("ERROR", "\\N", "TIMEOUT")) and not b.startswith(("ERROR", "\\N")):
                 found = compare_split(a, b, header["fields"])
+            elif header["compare"] and a != b and not a.startswith(("ERROR", "\\N", "TIMEOUT", "BADTYPE")) and \
+                    not b.startswith(("ERROR", "\\N")):
+                kind = compare_values(a, b, header["compare"])
+                found = [] if kind is None else [{"field": None, "kind": kind, "cpython": a[:300], "target": b[:300]}]
             else:
                 kind = classify(a, b, returns)
                 found = [] if kind is None else [{"field": None, "kind": kind, "cpython": a, "target": b}]
@@ -552,6 +637,8 @@ def main():
     parser.add_argument("--python-compat", type=int, default=1, choices=(0, 1),
                         help="Codon: compile as COMPILER CODON PYTHON_COMPAT (default 1)")
     parser.add_argument("--pypy", default="/usr/bin/pypy3", help="the PyPy interpreter (PyPy)")
+    parser.add_argument("--reference-python", default=sys.executable,
+                        help="the CPython interpreter of the reference, or a command that runs one (e.g. `uv run ... python`)")
     parser.add_argument("--work", default=None, help="directory for the temporary files of each case")
     parser.add_argument("--keep", default=None, help="directory that keeps the files of crashed cases")
     options = parser.parse_args()

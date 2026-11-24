@@ -30,7 +30,7 @@
 ///       [--python-compat 0|1]
 /// With --escaped 1 (for differential tests), a field of the input is NULL only if it is \N, and an empty field is an empty
 /// string. --python-compat 1 compiles as COMPILER CODON PYTHON_COMPAT. Fields and the text results in --output use the escapes \\, \t, \n, \r and \xHH, and a NULL result is \N.
-/// Types are NES type names (VARSIZED, INT32, INT64, FLOAT64, ...). An empty field of a column is NULL. Numba needs
+/// Types are NES type names (VARSIZED, INT32, INT64, FLOAT64, ...); BYTES is a VARSIZED column that the UDF receives as bytes. An empty field of a column is NULL. Numba needs
 /// NES_NUMBA_PYTHON, as in the worker.
 
 #include <algorithm>
@@ -255,6 +255,8 @@ struct Argument
     /// An empty field of a column is NULL, as for the nullable columns of the UDFBench sources.
     std::vector<uint8_t> nulls;
     bool literal = false;
+    /// BYTES: a VARSIZED argument that the function receives as bytes (CREATE FUNCTION ... (x VARSIZED BYTES)).
+    bool bytes = false;
 };
 
 uint64_t scalarBits(const DataType& type, const std::string& text)
@@ -319,7 +321,8 @@ std::vector<Argument> loadArguments(const Options& options, size_t& rowCount)
         Argument argument;
         if (parts[0] == "column")
         {
-            argument.type = dataType(parts[2], DataType::NULLABLE::NOT_NULLABLE);
+            argument.bytes = parts[2] == "BYTES";
+            argument.type = dataType(argument.bytes ? "VARSIZED" : parts[2], DataType::NULLABLE::NOT_NULLABLE);
             columns.emplace_back(arguments.size(), std::stoull(parts[1]));
         }
         else
@@ -364,8 +367,13 @@ std::vector<Argument> loadArguments(const Options& options, size_t& rowCount)
 NES::CompiledInlineUdf compile(const Options& options, const std::vector<Argument>& arguments)
 {
     std::vector<DataType> argumentTypes;
+    std::vector<uint64_t> bytesArguments;
     for (const auto& argument : arguments)
     {
+        if (argument.bytes)
+        {
+            bytesArguments.push_back(argumentTypes.size());
+        }
         argumentTypes.push_back(argument.type);
     }
     NES::UdfCatalog catalog{options.importPaths};
@@ -378,7 +386,7 @@ NES::CompiledInlineUdf compile(const Options& options, const std::vector<Argumen
         NES::UdfExecution::Inline,
         std::nullopt,
         NES::UdfLanguage::Python,
-        {},
+        bytesArguments,
         options.compiler,
         options.pythonCompat);
     const auto compiled = catalog.load("runner_udf").getCompiled();
