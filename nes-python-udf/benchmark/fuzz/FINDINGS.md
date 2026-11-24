@@ -863,3 +863,28 @@ sqlite_beets_bytelower, sqlite_beets_regexp, cape_tokenizer_to_token, upi_hash_i
 tuplex_flights_format_time, aws_msf_celsius_to_fahrenheit, credit_decode_decimal_base64, jkaiml_calculate_vwap,
 td_kinesis_transform); differential cases 256 ok (E118: 254; b111 `_` grouping, b120 str.format); the other sets
 unchanged.
+
+## Function-local imports hoisted instead of rejected (E120, 2026-11-24, Codon fork 8238808)
+
+The strict rule of 41f864da90 (reject an INLINE UDF if a function it uses has an import in its body) blocked 15 real
+UDFs. The reason for the rule stays: Codon initializes a module imported inside a function at the first call, in the
+per-invocation arena that NES reuses (UDFBench addnoise crashed this way), and a match on "also imported at file level"
+can be fooled by a conditional file-level import.
+
+- Codon fork (`nesHoistFunctionImports`): in a `.py` module and in a JIT cell (the code of a UDF), every function-local
+  import whose module resolves is also imported at the start of the module, unconditionally, as
+  `import M as __nes_hoisted_import_k` (for `from M import n` with a submodule n, also `M.n`). Codon then loads the
+  module at the top level in the module initializer; the original statement binds its names as before and emits no
+  call, or a call that returns at the `loaded` flag. Hoisted statements are recorded as "file:line" in
+  `Cache::nesHoistedImports`. `from C` and `from python` imports and modules that do not resolve are not hoisted.
+- NES (`rejectFunctionLocalImports`): accepts recorded statements and still rejects the others. For imported UDF
+  modules the check adds one line, because Codon reads them with `from nes_compat import *` prepended.
+- Difference to CPython: the imported module's top-level code runs when the UDF module loads, not at the first call.
+- Tests: `CodonFunctionLocalImport.test` (the former rejections are accepted with their results; a function-local import
+  of a missing module is rejected), `StreamUDFBenchScalarUdfs.test` expects the checksum of `addnoise_inline` (same as
+  OUT_OF_PROCESS). A temporary test ran `addnoise_inline` 36 times on the UDFBench tiny data (6 concurrent queries,
+  3 rounds) without a crash; no control run without hoisting was made. Repro `min_import_inside_body`.
+
+Results (`results/E120-*.jsonl`): real UDFs 170 ok (E119: 158; 12 of the 15 blocked UDFs; `remove_accents` now differs
+because bytes.decode only supports strict UTF-8, `credit_calculate_days_birth` imports dateutil, which does not resolve,
+`redshift_aws_f_format_number` needs print); urllib 4 ok (E119: 3); the other sets unchanged.

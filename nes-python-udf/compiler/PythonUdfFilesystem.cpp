@@ -362,15 +362,19 @@ bool isCompiled(const CompiledFunctions& functions, const std::string& file, con
         });
 }
 
-/// An INLINE UDF must import modules at file level. Codon runs the top-level code of a module that a function imports at the
-/// first call of that function. NES runs that call with the per-invocation arena, which it reuses, so the module's globals
+/// An INLINE UDF must import modules at file level, or the Codon fork must hoist the import (nesHoistFunctionImports). Codon
+/// runs the top-level code of a module that a function imports at the first call of that function. NES runs that call with the per-invocation arena, which it reuses, so the module's globals
 /// would point into memory that later calls overwrite. A module imported at file level runs in the module initializer,
 /// whose allocations NES keeps (see addModuleInitializationPrologue).
 /// The check reads the source, not the LLVM IR: Codon emits no import for a function-local import of a module that is
 /// already imported, so the IR cannot show every function-local import. The IR only tells which functions the UDF uses:
 /// an unused function of an imported module does not cause a rejection.
 void rejectFunctionLocalImports(
-    codon::ast::Cache& cache, const CompiledFunctions& functions, const std::string& file, const std::string& source)
+    codon::ast::Cache& cache,
+    const CompiledFunctions& functions,
+    const std::string& file,
+    const std::string& source,
+    const int codonLineOffset)
 {
     auto statement = codon::ast::parseCode(&cache, file, source);
     if (!statement)
@@ -381,8 +385,13 @@ void rejectFunctionLocalImports(
     }
     FunctionLocalImportFinder finder;
     finder.transform(*statement);
-    const auto used
-        = std::ranges::find_if(finder.found(), [&](const auto& localImport) { return isCompiled(functions, file, localImport.function); });
+    /// The Codon fork also imports the module of a function-local import at the start of its module (unconditionally, so the
+    /// module initializer initializes it) when the module resolves, and records the statement; such an import is accepted.
+    const auto hoisted = [&](const auto& localImport)
+    { return cache.nesHoistedImports.contains(fmt::format("{}:{}", file, localImport.line + codonLineOffset)); };
+    const auto used = std::ranges::find_if(
+        finder.found(),
+        [&](const auto& localImport) { return isCompiled(functions, file, localImport.function) && !hoisted(localImport); });
     if (used == finder.found().end())
     {
         return;
@@ -393,8 +402,9 @@ void rejectFunctionLocalImports(
     const auto trimmed = text.substr(std::min(text.find_first_not_of(" \t"), text.size()));
     throw std::runtime_error(
         fmt::format(
-            "Python UDF for EXECUTION INLINE imports a module inside function '{}' ({}:{}: {}). Import the module at the top of the "
-            "file. Codon would initialize a module imported inside a function at the first call, in memory that NES reuses.",
+            "Python UDF for EXECUTION INLINE imports a module inside function '{}' ({}:{}: {}) that Codon could not also import at "
+            "the start of the module (the module does not resolve). Import the module at the top of the file. Codon would initialize "
+            "a module imported inside a function at the first call, in memory that NES reuses.",
             function,
             file,
             line,
@@ -592,12 +602,14 @@ void finishCodonModule(
     const std::string& entrySymbol)
 {
     const auto functions = compiledFunctions(module);
-    rejectFunctionLocalImports(cache, functions, sourcePath, source);
+    rejectFunctionLocalImports(cache, functions, sourcePath, source, 0);
     for (const auto& [name, imported] : cache.imports)
     {
         if (!imported.filename.empty() && imported.filename != sourcePath && filesystem.isUdfModule(imported.filename))
         {
-            rejectFunctionLocalImports(cache, functions, imported.filename, readFile(imported.filename));
+            /// Codon read the module with the compat import prepended (PythonUdfFilesystem), so its lines are one further.
+            rejectFunctionLocalImports(
+                cache, functions, imported.filename, readFile(imported.filename), isCompatPluginLoaded() ? 1 : 0);
         }
     }
     addModuleInitializationPrologue(module, entrySymbol, initializer);

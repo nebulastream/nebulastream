@@ -290,10 +290,13 @@ SELECT id, stem_ip(abstract) AS r FROM artifact_abstracts INTO Checksum();
 16845 1074975864
 
 # --- EXECUTION INLINE ---
-# Rejected: addnoise imports random inside the function, which NES rejects for INLINE.
+# addnoise imports random inside the function. The Codon fork hoists the import to the start of the module, so the module
+# initializer initializes random, not the first call (in memory that NES reuses).
 CREATE FUNCTION addnoise_inline (val INT32 NOT NULL) RETURNS FLOAT64 EXECUTION INLINE ENTRYPOINT 'StreamUDFBench.udfbench_scalar_inline.addnoise';
+
+SELECT id FROM artifacts WHERE addnoise_inline(authors) > FLOAT64(-1000.0) INTO Checksum();
 ----
-ERROR QueryCompilerError
+47919 174369468
 
 CREATE FUNCTION clean_inline (val VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'StreamUDFBench.udfbench_scalar_inline.clean';
 CREATE FUNCTION cleandate_inline (pubdate VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'StreamUDFBench.udfbench_scalar_inline.cleandate';

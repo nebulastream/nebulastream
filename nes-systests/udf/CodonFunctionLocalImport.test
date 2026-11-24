@@ -1,7 +1,8 @@
 # name: udf/CodonFunctionLocalImport.test
-# description: CREATE FUNCTION ... EXECUTION INLINE rejects a UDF that uses a function with an import statement in its body, also
-# when the module is imported at file level too. Codon would initialize a module imported inside a function at the first call, in the
-# per-invocation arena, which NES reuses. A function that the UDF does not use does not cause a rejection.
+# description: CREATE FUNCTION ... EXECUTION INLINE accepts a UDF that uses a function with an import statement in its body when the
+# Codon fork hoists the import: it imports the module also at the start of its module, unconditionally, so the module initializer
+# initializes it. Otherwise Codon would initialize the module at the first call, in the per-invocation arena, which NES reuses.
+# An import whose module does not resolve is not hoisted and fails to compile.
 # UDFs: nes-systests/udf/pyudfs/codon_imports*.py
 # groups: [PythonUDF, CompilerOnly]
 
@@ -11,39 +12,61 @@ ATTACH INLINE
 1,x
 2,"y,z"
 
-# Rejected: the import is in the function body.
 CREATE FUNCTION import_inside (x INT64) RETURNS INT64 EXECUTION INLINE ENTRYPOINT 'codon_imports.import_inside';
-----
-ERROR QueryCompilerError
-
-# Rejected: the import is in a branch of the function body.
 CREATE FUNCTION import_in_branch (x INT64) RETURNS INT64 EXECUTION INLINE ENTRYPOINT 'codon_imports.import_in_branch';
-----
-ERROR QueryCompilerError
-
-# Rejected: the function imports math, which the module imports at file level too.
 CREATE FUNCTION import_math_inside_and_at_file_level (x INT64) RETURNS INT64 EXECUTION INLINE
     ENTRYPOINT 'codon_imports.import_inside_and_at_file_level';
-----
-ERROR QueryCompilerError
-
-# Rejected: the function imports random, which the module imports at file level too.
 CREATE FUNCTION import_random_inside_and_at_file_level (x INT64) RETURNS INT64 EXECUTION INLINE
     ENTRYPOINT 'codon_imports_both.import_inside_and_at_file_level';
-----
-ERROR QueryCompilerError
-
-# Rejected: the UDF calls a function of another module that imports in its body.
 CREATE FUNCTION helper_with_import_inside (x INT64) RETURNS INT64 EXECUTION INLINE
     ENTRYPOINT 'codon_imports.helper_with_import_inside';
-----
-ERROR QueryCompilerError
-
-# Rejected: an import after the first statement of an inline UDF body stays in the function body.
 CREATE FUNCTION inline_body_import_inside (x INT64) RETURNS INT64 EXECUTION INLINE AS $python$
 y = x + 1
 import random
 return y + random.randint(0, 0)
+$python$;
+
+# Accepted: the import is in the function body.
+SELECT import_inside(a) AS r FROM numbers INTO file();
+----
+1
+2
+
+# Accepted: the import is in a branch of the function body that does not run.
+SELECT import_in_branch(a) AS r FROM numbers INTO file();
+----
+2
+3
+
+# Accepted: the function imports math, which the module imports at file level too.
+SELECT import_math_inside_and_at_file_level(a) AS r FROM numbers INTO file();
+----
+1
+2
+
+# Accepted: the function imports random, which the module imports at file level too.
+SELECT import_random_inside_and_at_file_level(a) AS r FROM numbers INTO file();
+----
+1
+2
+
+# Accepted: the UDF calls a function of another module that imports in its body.
+SELECT helper_with_import_inside(a) AS r FROM numbers INTO file();
+----
+1
+2
+
+# Accepted: an import after the first statement of an inline UDF body stays in the function body.
+SELECT inline_body_import_inside(a) AS r FROM numbers INTO file();
+----
+2
+3
+
+# Rejected: the module of the function-local import does not exist, so it is not hoisted.
+CREATE FUNCTION import_missing_module (x INT64) RETURNS INT64 EXECUTION INLINE AS $python$
+y = x + 1
+import nes_no_such_module
+return y
 $python$;
 ----
 ERROR QueryCompilerError
@@ -53,7 +76,7 @@ CREATE FUNCTION helper_with_file_level_import (x INT64) RETURNS INT64 EXECUTION 
     ENTRYPOINT 'codon_imports.helper_with_file_level_import';
 CREATE FUNCTION no_import (s VARSIZED) RETURNS INT64 EXECUTION INLINE ENTRYPOINT 'codon_imports.no_import';
 
-# Accepted: the module imports math at file level. It also imports codon_imports_lazy, but the UDF does not use plus_noise.
+# Accepted: the module imports math at file level.
 SELECT file_level_import(a) AS r FROM numbers INTO file();
 ----
 1

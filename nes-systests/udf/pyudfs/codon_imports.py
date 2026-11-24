@@ -9,8 +9,9 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""UDFs for CodonFunctionLocalImport.test. EXECUTION INLINE rejects a UDF that uses a function with an import statement in
-its body. This module itself imports only at file level, and imports codon_imports_lazy, which has such a function."""
+"""UDFs for CodonFunctionLocalImport.test. EXECUTION INLINE accepts a function with an import statement in its body when
+the Codon fork hoists the import to the start of the module. This module imports at file level, and imports
+codon_imports_lazy, which has a function with an import in its body."""
 
 import math
 
