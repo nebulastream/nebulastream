@@ -700,3 +700,24 @@ so the literal did not compile.
 
 Results (`results/E112-*.jsonl`): real UDFs 140 ok (E111: 133; the 7 tuplex UDFs), differential cases unchanged
 (254 ok), repros: the two new ones ok, others unchanged, urllib unchanged (3 ok).
+
+## Optional in containers (E113, 2026-11-24, Codon fork 56ab86e)
+
+Two real UDFs failed with `Optional` values inside containers.
+
+- `result["number"] = m.group(1)` (`barts_extract_building_components`): the cause was not the dict. With an
+  `Optional[Match]` receiver, the type of `m.group(1)` is not known in the first round; `o = m.group(1); f(o)` with
+  `f(x: str)` bound the untyped `o` to str, and the later `Optional[str]` did not fit. A declared `o: Optional[str]` or
+  `m.__val__().group(1)` worked. Codon fork: in a function of a Python file, a call whose argument has no type yet and
+  whose parameter has a concrete non-Optional type waits for a later round; when nothing else changes, the binding
+  happens as before (the deferred-binding mechanism of the int returns), so no inference that worked before stalls.
+  Declaring the result types of `Match.group` (re plugin, one overload per number of groups) alone did not help; the
+  declarations stay, as they type the calls earlier. The UDF itself is now rejected by the import rule
+  (`import re` inside the function), on purpose.
+- `[("elsevier...", None), ("pubs.acs.org...", "other-oa"), ...]` (`openalex_normalize_license`): Codon fork:
+  `wrapExpr` wraps a tuple's element T where the expected tuple has `Optional[T]` (list appends, calls, returns; the
+  E109 rule covered returns only), and list literals merge tuple element types, so the list is
+  `List[Tuple[str, Optional[str]]]` in any item order.
+
+Results (`results/E113-*.jsonl`): real UDFs 141 ok (E112: 140; `openalex_normalize_license`), differential cases, urllib
+and the other repros unchanged; `min_optional_in_containers` ok.

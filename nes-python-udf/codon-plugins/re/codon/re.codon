@@ -212,15 +212,18 @@ class Match:
         else:
             return (self._get_match(args[0], n), *self._group_multi(n, *args[1:]))
 
-    def group(self, *args):
-        if static.len(args) == 0:
-            return self._get_match(0, 1).__val__()
-        elif static.len(args) == 1:
-            return self._get_match(args[0], self.re.groups)
-        else:
-            return self._group_multi(self.re.groups, *args)
+    # NES: one overload per number of groups, with the result type declared: a call's type is then known before the
+    # method is realized, and an argument `f(m.group(1))` to a str parameter unwraps the Optional, as for other values.
+    def group(self) -> str:
+        return self._get_match(0, 1).__val__()
 
-    def __getitem__(self, g):
+    def group(self, g) -> Optional[str]:
+        return self._get_match(g, self.re.groups)
+
+    def group(self, g1, g2, *args):
+        return self._group_multi(self.re.groups, g1, g2, *args)
+
+    def __getitem__(self, g) -> Optional[str]:
         return self._get_match(g, self.re.groups)
 
     # NES: a group's text, or "" if it did not take part in the match (as re.findall gives it).
