@@ -238,6 +238,9 @@ RULE_DESCRIPTIONS = {
     "NesGlobalAggregateRule": "Ours (GlobalWindowRules, finite inputs). Replaces an aggregation without a window with a NesWindowAggregate with a GLOBAL window:"
         " one window over the whole input, which closes at the end of the input.",
     # Physical operators (VolcanoPlanner): the text after the colon explains each conversion.
+    "NesExpandSourcesRule": "Ours (NesLogical.EXPAND_SOURCES). Replaces the scan of a logical source with a scan of each of its physical sources, a UNION ALL of several, so that the later steps see each physical source.",
+    "NesLowerWindowRule": "Ours (NesLogical.LOWER_WINDOWS). Replaces a window aggregation (NesWindowAggregate, an Aggregate over TUMBLE/HOP) with the operator that the placement and the physical rules know (WindowAggregation): its rows, its window and the order of the probe's columns.",
+    "NesValuesFromGeneratorRule": "Ours (ValuesFromGenerator). Replaces constant rows (VALUES), for which we have no operator, with an anonymous generator source of the row indexes and a projection that picks each row's constants; no rows: one generated row that a filter on FALSE drops.",
     "NesLeafRule": "Ours (PhysicalRules.LeafRule). Converts every leaf (NesLeaf): a physical or anonymous source, the receiving end of a network channel, an async stage's source. The leaf names its engine operator (SourceScan, NetworkSource, AsyncSource); a Scan reads its rows.",
     "NesWatermarkAssignerRule": "Ours (NesPhysical). Converts a watermark assigner, which sets the watermarks from an event-time field.",
     "NesSelectionRule": "Ours (NesPhysical). Converts a filter into a Selection.",

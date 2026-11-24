@@ -176,6 +176,10 @@ public final class Planner {
             CoreRules.PROJECT_REMOVE))
         .build();
 
+    private static final HepProgram EXPAND_SOURCES = HepProgram.builder().addRuleInstance(NesLogical.EXPAND_SOURCES).build();
+
+    private static final HepProgram LOWER_WINDOWS = HepProgram.builder().addRuleInstance(NesLogical.LOWER_WINDOWS).build();
+
     private static final HepProgram REMOVE_IDENTITY_PROJECTIONS = HepProgram.builder()
         .addRuleInstance(CoreRules.PROJECT_REMOVE)
         .build();
@@ -396,12 +400,13 @@ public final class Planner {
         /// IN/EXISTS/scalar subqueries and LATERAL become (semi/anti) joins and aggregations.
         RelBuilder relBuilder = RelFactories.LOGICAL_BUILDER.create(cluster, catalog);
         RelNode optimized = steps.add("converted from SQL", "Calcite: SqlToRelConverter", root.rel);
-        /// The plan reads the physical sources: all later steps (e.g. the pushdown of filters) see each of them.
-        optimized = steps.add("sources expanded per physical source", "ours: NesLogical.expandSources", NesLogical.expandSources(optimized));
         optimized = steps.rules("subqueries removed", "rules: Calcite's, selected by us", REMOVE_SUBQUERIES, optimized);
         /// After the subqueries are removed: rules do not look into subqueries, which may call table functions, too.
         optimized = steps.rules("table functions rewritten (MODEL_INFERENCE, anonymous sources)",
             "rules: ours (ModelInference, AnonymousSources)", MODEL_INFERENCE, optimized);
+        /// The plan reads the physical sources: all later steps (e.g. the trimming, the pushdown of filters) see each of them.
+        optimized = steps.rules("sources expanded per physical source", "rules: ours (NesLogical.EXPAND_SOURCES)", EXPAND_SOURCES,
+            optimized);
         optimized = steps.add("decorrelated", "Calcite: RelDecorrelator", RelDecorrelator.decorrelateQuery(optimized, relBuilder));
         optimized = steps.add("unused fields trimmed", "Calcite: RelFieldTrimmer",
             new org.apache.calcite.sql2rel.RelFieldTrimmer(validator, relBuilder).trim(optimized));
@@ -418,9 +423,9 @@ public final class Planner {
         String generatorHost = !sinkHost.isEmpty() ? sinkHost : sources.stream()
             .flatMap(source -> source.getPhysicalSourcesList().stream()).map(nes.calcite.proto.PhysicalSource::getHost)
             .filter(host -> !host.isEmpty()).findFirst().orElse(null);
-        RelNode generated = ValuesFromGenerator.apply(optimized, generatorHost);
-        if (generated != optimized) {
-            optimized = steps.add("constant rows from a generator", "ours: ValuesFromGenerator", generated);
+        if (ValuesFromGenerator.applies(optimized)) {
+            optimized = steps.rules("constant rows from a generator", "rules: ours (ValuesFromGenerator)",
+                HepProgram.builder().addRuleInstance(ValuesFromGenerator.rule(generatorHost)).build(), optimized);
         }
         /// Joins stay Calcite's Join (over the window functions) until the physical operators (JoinRules), as in Flink.
         /// An outer window join's window columns are never null (its rows have the probe's START and END).
@@ -435,8 +440,8 @@ public final class Planner {
             optimized = steps.add("async calls lifted into async stages", "ours: AsyncLifting", lifted);
         }
         AsyncLifting.rejectUnlifted(optimized);
-        optimized = steps.add("window aggregations lowered for the placement", "ours: NesLogical.lowerWindows",
-            NesLogical.lowerWindows(optimized));
+        optimized = steps.rules("window aggregations lowered for the placement", "rules: ours (NesLogical.LOWER_WINDOWS)",
+            LOWER_WINDOWS, optimized);
         rejectUnsupported(optimized, finiteInputs);
         optimized = typeCaseResults(optimized);
         optimized = typeUntypedNulls(optimized);

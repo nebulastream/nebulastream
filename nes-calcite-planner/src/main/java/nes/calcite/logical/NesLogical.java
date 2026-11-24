@@ -109,32 +109,31 @@ public final class NesLogical {
         }
     }
 
-    /** The plan with each NesWindowAggregate as a WindowAggregation. */
-    public static RelNode lowerWindows(RelNode plan) {
-        return plan.accept(new org.apache.calcite.rel.RelHomogeneousShuttle() {
+    /** Each NesWindowAggregate as a WindowAggregation: its rows, the window in its spec, and the probe's columns. */
+    public static final org.apache.calcite.plan.RelOptRule LOWER_WINDOWS = nes.calcite.rules.RuleConfig.of("NesLowerWindowRule",
+        b -> b.operand(NesWindowAggregate.class).anyInputs(), config -> new org.apache.calcite.plan.RelRule<>(config) {
             @Override
-            public RelNode visit(RelNode other) {
-                RelNode node = super.visit(other);
-                if (!(node instanceof NesWindowAggregate aggregate)) {
-                    return node;
-                }
-                nes.calcite.proto.WindowAggregate spec = aggregate.spec();
-                int keys = spec.getGroupKeysCount();
-                List<Integer> probeColumns = new ArrayList<>();
-                for (int i = 0; i < keys; i++) {
-                    probeColumns.add(2 + i);
-                }
-                if (!aggregate.global) {
-                    probeColumns.add(0);
-                    probeColumns.add(1);
-                }
-                for (int i = 0; i < aggregate.getAggCallList().size(); i++) {
-                    probeColumns.add(2 + keys + i);
-                }
-                return new WindowAggregation(aggregate.getCluster(), aggregate.getTraitSet(), aggregate.rows(), spec, probeColumns,
-                    aggregate.getRowType());
+            public void onMatch(org.apache.calcite.plan.RelOptRuleCall call) {
+                call.transformTo(lower(call.rel(0)));
             }
-        });
+        }).toRule();
+
+    private static RelNode lower(NesWindowAggregate aggregate) {
+        nes.calcite.proto.WindowAggregate spec = aggregate.spec();
+        int keys = spec.getGroupKeysCount();
+        List<Integer> probeColumns = new ArrayList<>();
+        for (int i = 0; i < keys; i++) {
+            probeColumns.add(2 + i);
+        }
+        if (!aggregate.global) {
+            probeColumns.add(0);
+            probeColumns.add(1);
+        }
+        for (int i = 0; i < aggregate.getAggCallList().size(); i++) {
+            probeColumns.add(2 + keys + i);
+        }
+        return new WindowAggregation(aggregate.getCluster(), aggregate.getTraitSet(), aggregate.rows(), spec, probeColumns,
+            aggregate.getRowType());
     }
 
     /**
@@ -315,30 +314,20 @@ public final class NesLogical {
         }
     }
 
-    /** Replaces each scan of a logical source by a scan of each of its physical sources (a UNION ALL of several). */
-    public static RelNode expandSources(RelNode plan) {
-        return plan.accept(new org.apache.calcite.rel.RelHomogeneousShuttle() {
-            /// Also the tables of subqueries, which are expressions until Calcite removes them.
-            private final org.apache.calcite.rex.RexShuttle subqueries = new org.apache.calcite.rex.RexShuttle() {
-                @Override
-                public org.apache.calcite.rex.RexNode visitSubQuery(org.apache.calcite.rex.RexSubQuery subQuery) {
-                    org.apache.calcite.rex.RexSubQuery visited = (org.apache.calcite.rex.RexSubQuery) super.visitSubQuery(subQuery);
-                    RelNode expanded = expandSources(visited.rel);
-                    return expanded == visited.rel ? visited : visited.clone(expanded);
-                }
-            };
-
+    /**
+     * Each scan of a logical source as a scan of each of its physical sources (a UNION ALL of several). Calcite's scans only
+     * (LogicalTableScan): ours are already physical. As every rule, it does not look into subqueries: it runs after they
+     * are removed.
+     */
+    public static final org.apache.calcite.plan.RelOptRule EXPAND_SOURCES = nes.calcite.rules.RuleConfig.of("NesExpandSourcesRule",
+        b -> b.operand(org.apache.calcite.rel.logical.LogicalTableScan.class)
+            .predicate(scan -> scan.getTable().unwrap(Planner.SourceTable.class) != null).noInputs(),
+        config -> new org.apache.calcite.plan.RelRule<>(config) {
             @Override
-            public RelNode visit(RelNode other) {
-                /// Our sources are table scans, too, but already expanded.
-                if (other instanceof TableScan scan && !(scan instanceof PhysicalSourceScan)
-                    && !(scan instanceof AnonymousSources.NesAnonymousSource)) {
-                    return expand(scan);
-                }
-                return super.visit(other).accept(subqueries);
+            public void onMatch(org.apache.calcite.plan.RelOptRuleCall call) {
+                call.transformTo(expand(call.rel(0)));
             }
-        });
-    }
+        }).toRule();
 
     private static RelNode expand(TableScan scan) {
         Planner.SourceTable table = scan.getTable().unwrapOrThrow(Planner.SourceTable.class);

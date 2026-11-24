@@ -7,7 +7,6 @@ import java.util.List;
 import nes.calcite.proto.AnonymousSource;
 import nes.calcite.proto.Field;
 import nes.calcite.proto.FieldType;
-import org.apache.calcite.rel.RelHomogeneousShuttle;
 import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rel.core.Values;
 import org.apache.calcite.rel.logical.LogicalFilter;
@@ -29,14 +28,20 @@ import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 public final class ValuesFromGenerator {
     private ValuesFromGenerator() {}
 
-    public static RelNode apply(RelNode plan, String host) {
-        return plan.accept(new RelHomogeneousShuttle() {
-            @Override
-            public RelNode visit(RelNode other) {
-                RelNode node = super.visit(other);
-                return node instanceof Values values ? generate(values, host) : node;
-            }
-        });
+    /** The rule for a plan whose generators run on `host` (the planner makes one per query). */
+    public static org.apache.calcite.plan.RelOptRule rule(String host) {
+        return RuleConfig.of("NesValuesFromGeneratorRule", b -> b.operand(Values.class).noInputs(),
+            config -> new org.apache.calcite.plan.RelRule<>(config) {
+                @Override
+                public void onMatch(org.apache.calcite.plan.RelOptRuleCall call) {
+                    call.transformTo(generate(call.rel(0), host));
+                }
+            }).toRule();
+    }
+
+    /** Whether the plan has constant rows (VALUES) at all. */
+    public static boolean applies(RelNode plan) {
+        return plan instanceof Values || plan.getInputs().stream().anyMatch(ValuesFromGenerator::applies);
     }
 
     private static RelNode generate(Values values, String host) {
