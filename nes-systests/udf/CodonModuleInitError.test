@@ -14,7 +14,7 @@ CREATE FUNCTION limited (x INT64) RETURNS INT64 EXECUTION INLINE ENTRYPOINT 'cod
 
 SELECT limited(a) AS r FROM numbers INTO FILE();
 ----
-ERROR UdfExecutionError "Python UDF failed: ValueError: no limits configured (raised while the UDF module was initialized)"
+ERROR UdfExecutionError "Python UDF failed: ValueError: invalid literal for int() with base 10: 'none' (raised while the UDF module was initialized)"
 
 CREATE FUNCTION doubled (x INT64) RETURNS INT64 EXECUTION INLINE AS $python$
     return x * 2

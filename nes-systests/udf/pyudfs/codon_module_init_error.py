@@ -12,12 +12,9 @@
 """UDF for CodonModuleInitError.test: the module-level code raises an exception that the module does not handle."""
 
 
-def _limits():
-    raise ValueError("no limits configured")
-
-
-LIMITS = _limits()
+_CONFIG = "limit=none"
+LIMIT = int(_CONFIG.split("=")[1])
 
 
 def limited(x):
-    return x + LIMITS
+    return min(x, LIMIT)

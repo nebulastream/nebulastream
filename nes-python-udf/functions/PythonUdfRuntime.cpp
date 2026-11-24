@@ -21,7 +21,6 @@
 #include <cctype>
 #include <charconv>
 #include <chrono>
-#include <csetjmp>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -739,10 +738,11 @@ extern "C" __attribute__((visibility("default"), used)) void* seq_alloc_exc(void
 
 namespace
 {
-/// Set while a module initializer runs (codonEnsureModuleInitialized): an exception that no Codon code handles returns
-/// there instead of aborting the process.
-thread_local std::jmp_buf* moduleInitializationFailure = nullptr;
-thread_local std::string moduleInitializationError;
+/// Set while a module initializer runs (codonEnsureModuleInitialized), which catches an exception that no Codon code
+/// handles. seq_throw records each exception raised meanwhile: the handler cannot read a foreign (Codon) exception
+/// object, and the last one raised is the one that reaches it.
+thread_local bool moduleInitializationRunning = false;
+thread_local const _Unwind_Exception* moduleInitializationException = nullptr;
 
 /// "<class>: <message>" of a Codon exception object: an RTTI object whose data starts with BaseException.message. The
 /// class name is the raw Codon name, e.g. "std.ipaddress.AddressValueError.0", shortened to "AddressValueError".
@@ -775,14 +775,11 @@ std::string describeCodonException(const _Unwind_Exception* unwindException)
 
 extern "C" __attribute__((visibility("default"), used, noreturn)) void seq_throw(void* exception)
 {
-    static_cast<void>(_Unwind_RaiseException(static_cast<_Unwind_Exception*>(exception)));
-    /// No handler: during module initialization, report the exception as an error of the UDF (Codon frames have no
-    /// destructors to run, and the initializer's allocations are persistent), otherwise end the process as before.
-    if (moduleInitializationFailure != nullptr)
+    if (moduleInitializationRunning)
     {
-        moduleInitializationError = describeCodonException(static_cast<_Unwind_Exception*>(exception));
-        std::longjmp(*moduleInitializationFailure, 1);
+        moduleInitializationException = static_cast<_Unwind_Exception*>(exception);
     }
+    static_cast<void>(_Unwind_RaiseException(static_cast<_Unwind_Exception*>(exception)));
     std::abort();
 }
 
@@ -954,26 +951,48 @@ uint8_t codonEnsureModuleInitialized(void (*initialize)(), uint8_t* initialized,
         PersistentAllocationScope& operator=(const PersistentAllocationScope&) = delete;
     };
 
-    bool failed = false;
+    std::optional<std::string> failure;
     {
         const PersistentAllocationScope scope;
-        std::jmp_buf failure;
-        moduleInitializationFailure = &failure;
-        /// NOLINTNEXTLINE(cert-err52-cpp): seq_throw returns here for an unhandled Codon exception; no C++ object with a
-        /// destructor is created between setjmp and the jump.
-        if (setjmp(failure) == 0)
+        moduleInitializationRunning = true;
+        moduleInitializationException = nullptr;
+        /// The nearest handler, so an exception that the module's code does not handle ends here, not in a handler of the
+        /// worker further up, which cannot handle a Codon exception.
+        try
         {
             initialize();
         }
-        else
+        catch (...)
         {
-            failed = true;
+            /// std::current_exception is empty for a foreign (Codon) exception, which cannot be rethrown here.
+            if (const auto current = std::current_exception())
+            {
+                /// A C++ exception, e.g. of a runtime function.
+                try
+                {
+                    std::rethrow_exception(current);
+                }
+                catch (const std::exception& exception)
+                {
+                    failure = exception.what();
+                }
+                catch (...)
+                {
+                    failure = "unknown exception";
+                }
+            }
+            else
+            {
+                failure = moduleInitializationException != nullptr ? describeCodonException(moduleInitializationException)
+                                                                   : std::string{"unknown exception"};
+            }
         }
-        moduleInitializationFailure = nullptr;
+        moduleInitializationRunning = false;
+        moduleInitializationException = nullptr;
     }
-    if (failed)
+    if (failure)
     {
-        initializationErrors[initialized] = fmt::format("{} (raised while the UDF module was initialized)", moduleInitializationError);
+        initializationErrors[initialized] = fmt::format("{} (raised while the UDF module was initialized)", *failure);
         flag.store(2, std::memory_order_release);
         return fail();
     }

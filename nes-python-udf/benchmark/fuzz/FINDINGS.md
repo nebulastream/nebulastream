@@ -646,3 +646,29 @@ from E109 (133 ok, 254 ok); repros: the two new ones ok, others unchanged. Not r
 The systest binary does not build: its venv step fails because the pyarrow install in the build venv
 (`udf-process-venv`) is incomplete (no `METADATA` since 2026-11-13). The runner shows the new behavior: each row fails
 with "ValueError: ... (raised while the UDF module was initialized)", and the process does not end.
+
+## Module-initialization errors in the worker, regression script (E111, 2026-11-24)
+
+- Correction to E110: the longjmp from `seq_throw` worked only without a C++ handler above the UDF (the runner). In the
+  worker, `handleTask` has a `catch (...)`: the Codon exception unwound into it as a foreign exception, and
+  `tryLogCurrentException` ended the process with "terminate called without an active exception" when it rethrew it.
+  Now `codonEnsureModuleInitialized` catches the exception itself with `catch (...)`, the nearest handler, and `seq_throw`
+  only records the exception object while an initializer runs. `std::current_exception()` is empty for a foreign
+  exception, which tells a Codon exception (message from the recorded object) from a C++ one (rethrown to read
+  `what()`). No longjmp is left.
+- `nes-systests/udf/CodonModuleInitError.test` passes (2 queries: the error, then a query in the same worker), and so
+  do `function/PythonUDFError.test` (2), `udf/CodonJsonResult.test` (14) and `udf/CodonFunctionLocalImport.test` (4).
+  The test module first only raised in a function, so the function's result type was None and `x + LIMITS` did not
+  type-check; it now fails in `int()` at import.
+- The systest venv was incomplete because the build directory is a symlink into /tmp
+  (`/tmp/claude-2545/nes-build-pinning`), a tmpfs that systemd-tmpfiles cleans of files older than 10 days. The cleanup
+  on 2026-11-23 removed the files of the venv from 2026-11-13 that nothing had read (pyarrow's METADATA, the build
+  stamp). Deleting the venv directory made the build create it again.
+- The regression is now in the repository: `regression.sh BUILD_DIR EXPERIMENT` runs the real UDFs
+  (`cases/real-udfs.cases`), the differential cases (`cases/diff-compat.cases`; its 222 builtin cases come from
+  `gen_builtins.py` at each run), the repros and the urllib.parse trial (`cases/urllib.cases`, with `pylib/warnings.py`
+  first on NES_CODON_PYTHON_PATH). Before, the case lists and the trial setup were only in the session's /tmp
+  scratchpad.
+
+Results (`results/E111-*.jsonl`, made with `regression.sh`): each case has the same status as in E110 (real UDFs 133 ok,
+differential 254 ok, repros 80 ok, urllib 3 ok).

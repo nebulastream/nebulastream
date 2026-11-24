@@ -1,0 +1,9 @@
+nes-systests/udf/pyudfs/real_udfs/github_spark/dbmdz_parse_facebook_links.py
+nes-systests/udf/pyudfs/real_udfs/github_spark/kubeflow_extract_domains.py
+nes-systests/udf/pyudfs/real_udfs/github_spark/viraltexts_make_url.py
+nes-systests/udf/pyudfs/real_udfs/github_spark/w3c_referrer_domain.py
+nes-systests/udf/pyudfs/real_udfs/github_spark/w3c_traffic_type.py
+nes-systests/udf/pyudfs/real_udfs/databases/redshift_aws_f_parse_url.py
+nes-systests/udf/pyudfs/real_udfs/databases/redshift_aws_f_parse_url_query_string.py
+nes-systests/udf/pyudfs/real_udfs/databases/redshift_periscope_url_domain.py
+nes-systests/udf/pyudfs/real_udfs/databases/redshift_periscope_url_param.py
