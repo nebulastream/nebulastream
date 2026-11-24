@@ -765,3 +765,26 @@ A separate session ran Codon's own test suite (codon_test, 640 cases) on the for
   parameters), and `T.__name__` (a CPython `TypeVar` named `T`, a concrete type in Codon).
 
 Results (`results/E115-*.jsonl`): all five sets unchanged from E114 (real UDFs 141 ok, benchmark 28 ok); the new repro ok.
+
+## Union return types (E116, 2026-11-24, Codon fork b0bc3bd)
+
+Two real UDFs return a number on some paths and their `str` argument on others (`return 1` ... `return col`;
+`return {...}[col]` and `return col` in `except KeyError`), and their callers only call `str()` on the result.
+
+- Codon fork: in a Python function with at least two `return value` statements, each return records its value's type
+  and waits while the return type is open (the deferral mechanism of the int returns). Once every return has a type
+  (a class with open generics, e.g. `Tuple[str, Optional[T]]`, counts as known), types that fit each other go on as
+  before: equal types, one class (records convert through `__as__`), int and float, Optional or None. Types of different
+  classes make the return type `Union[...]` of them, and each return wraps its value (`wrapExpr`, `Union._new`); `str()`,
+  `isinstance` and methods that all members have work on the result. If the iterations stall first (a recursive call
+  needs the function's own type, or a return in a branch that a static `if` removes), everything goes on as before.
+- Codon's `wrapExpr` realizes an open union right after adding the first type, so the union is built explicitly from
+  all types; unions with an Optional member are left out, as the fork's `or` handling notes they do not work.
+- Found by the regression: counting only realizable types made the `(str, None)` return of `min_return_tuple_optional`
+  wait until the iterations stalled, and the `(str, str)` return then bound first.
+- Not changed: int and float returns still give float (`return x / 2` and `return x` gives `0.0` where CPython gives
+  `0`), and operations that not all members support (`r + 1` on `Union[int, str]`) are compile errors, where CPython
+  fails only on the rows with the other type.
+
+Results (`results/E116-*.jsonl`): real UDFs 143 ok (E115: 141; `pamepi_rename_vaccine`, `pamepi_strings_to_numbers`),
+the other sets unchanged; `min_union_return` ok.
