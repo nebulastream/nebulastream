@@ -129,6 +129,12 @@ class bytes:
     def __add__(self, other: bytes) -> bytes:
         return bytes(self._value + other._value)
 
+    def __mul__(self, count: int) -> bytes:
+        return bytes(self._value * count) if count > 0 else bytes("")
+
+    def __rmul__(self, count: int) -> bytes:
+        return self * count
+
     def __repr__(self) -> str:
         """CPython's repr of bytes: printable ASCII stays, other bytes become \\xhh."""
         found_single = False
@@ -219,6 +225,47 @@ class bytes:
             raise ValueError("bytes.decode only supports strict UTF-8")
         _nes_check_utf8(self._value)
         return self._value
+
+    def hex(self) -> str:
+        digits = "0123456789abcdef"
+        size = self._value.len
+        data = Ptr[byte](2 * size)
+        for position in range(size):
+            value = int(self._value.ptr[position])
+            data[2 * position] = digits.ptr[value >> 4]
+            data[2 * position + 1] = digits.ptr[value & 0xF]
+        return str(data, 2 * size)
+
+    @staticmethod
+    def fromhex(text: str) -> bytes:
+        """Pairs of hex digits; ASCII whitespace between pairs is skipped, as in CPython."""
+        data = Ptr[byte](text.len // 2 + 1)
+        size = 0
+        position = 0
+        while position < text.len:
+            value = int(text.ptr[position])
+            if _nes_ascii_space(value):
+                position += 1
+                continue
+            high = _nes_hex_digit(value)
+            low = _nes_hex_digit(int(text.ptr[position + 1])) if position + 1 < text.len else -1
+            if high < 0 or low < 0:
+                raise ValueError("non-hexadecimal number found in fromhex() arg at position " +
+                                 str(position if high < 0 else position + 1))
+            data[size] = byte(high * 16 + low)
+            size += 1
+            position += 2
+        return bytes(data, size)
+
+
+def _nes_hex_digit(value: int) -> int:
+    if 48 <= value <= 57:
+        return value - 48
+    if 97 <= value <= 102:
+        return value - 87
+    if 65 <= value <= 70:
+        return value - 55
+    return -1
 
 
 @extend

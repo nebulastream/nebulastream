@@ -1,0 +1,172 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Python's logging module for Codon UDFs. Loggers, levels (setLevel, basicConfig(level=...), isEnabledFor) and the
+logging calls work as in CPython without configuration (root level WARNING), but records are dropped: a compiled UDF has
+no output stream (the UDF ABI allows no stdio functions), and CPython only writes them to stderr, so the UDF's result
+is the same. Handlers, formatters and filters are accepted and do nothing."""
+
+CRITICAL = 50
+FATAL = 50
+ERROR = 40
+WARNING = 30
+WARN = 30
+INFO = 20
+DEBUG = 10
+NOTSET = 0
+
+_LEVEL_NAMES = {50: "CRITICAL", 40: "ERROR", 30: "WARNING", 20: "INFO", 10: "DEBUG", 0: "NOTSET"}
+
+
+def getLevelName(level: int) -> str:
+    return _LEVEL_NAMES.get(level, "Level " + str(level))
+
+
+class Logger:
+    name: str
+    level: int
+    disabled: bool
+    propagate: bool
+
+    def __init__(self, name: str, level: int = NOTSET):
+        self.name = name
+        self.level = level
+        self.disabled = False
+        self.propagate = True
+
+    def setLevel(self, level: int):
+        self.level = level
+
+    def getEffectiveLevel(self) -> int:
+        if self.level != NOTSET or self.name == "root":
+            return self.level
+        return _root.level
+
+    def isEnabledFor(self, level: int) -> bool:
+        return not self.disabled and level >= self.getEffectiveLevel()
+
+    def getChild(self, suffix: str) -> Logger:
+        return getLogger(suffix if self.name == "root" else self.name + "." + suffix)
+
+    def addHandler(self, handler):
+        pass
+
+    def removeHandler(self, handler):
+        pass
+
+    def hasHandlers(self) -> bool:
+        return False
+
+    def log(self, level: int, msg, *args, exc_info = None, stack_info: bool = False, stacklevel: int = 1, extra = None):
+        pass
+
+    def debug(self, msg, *args, exc_info = None, stack_info: bool = False, stacklevel: int = 1, extra = None):
+        self.log(DEBUG, msg, *args)
+
+    def info(self, msg, *args, exc_info = None, stack_info: bool = False, stacklevel: int = 1, extra = None):
+        self.log(INFO, msg, *args)
+
+    def warning(self, msg, *args, exc_info = None, stack_info: bool = False, stacklevel: int = 1, extra = None):
+        self.log(WARNING, msg, *args)
+
+    def warn(self, msg, *args, exc_info = None, stack_info: bool = False, stacklevel: int = 1, extra = None):
+        self.log(WARNING, msg, *args)
+
+    def error(self, msg, *args, exc_info = None, stack_info: bool = False, stacklevel: int = 1, extra = None):
+        self.log(ERROR, msg, *args)
+
+    def exception(self, msg, *args, exc_info = True, stack_info: bool = False, stacklevel: int = 1, extra = None):
+        self.log(ERROR, msg, *args)
+
+    def critical(self, msg, *args, exc_info = None, stack_info: bool = False, stacklevel: int = 1, extra = None):
+        self.log(CRITICAL, msg, *args)
+
+    def fatal(self, msg, *args, exc_info = None, stack_info: bool = False, stacklevel: int = 1, extra = None):
+        self.log(CRITICAL, msg, *args)
+
+
+_root = Logger("root", WARNING)
+root = _root
+_loggers: Dict[str, Logger] = {}
+
+
+def getLogger(name: Optional[str] = None) -> Logger:
+    if name is None or name == "" or name == "root":
+        return _root
+    key = name.__val__() if isinstance(name, Optional) else name
+    if key not in _loggers:
+        _loggers[key] = Logger(key)
+    return _loggers[key]
+
+
+def basicConfig(level: Optional[int] = None, format: str = "", datefmt: str = "", stream = None, filename: str = "",
+                filemode: str = "a", style: str = "%", force: bool = False, encoding: str = "", errors: str = "",
+                handlers = None):
+    if level is not None:
+        _root.level = level.__val__()
+
+
+def disable(level: int = CRITICAL):
+    pass
+
+
+def log(level: int, msg, *args, **kwargs):
+    _root.log(level, msg, *args)
+
+
+def debug(msg, *args, **kwargs):
+    _root.log(DEBUG, msg, *args)
+
+
+def info(msg, *args, **kwargs):
+    _root.log(INFO, msg, *args)
+
+
+def warning(msg, *args, **kwargs):
+    _root.log(WARNING, msg, *args)
+
+
+def warn(msg, *args, **kwargs):
+    _root.log(WARNING, msg, *args)
+
+
+def error(msg, *args, **kwargs):
+    _root.log(ERROR, msg, *args)
+
+
+def exception(msg, *args, **kwargs):
+    _root.log(ERROR, msg, *args)
+
+
+def critical(msg, *args, **kwargs):
+    _root.log(CRITICAL, msg, *args)
+
+
+class NullHandler:
+    def __init__(self):
+        pass
+
+
+class StreamHandler:
+    def __init__(self, stream = None):
+        pass
+
+    def setLevel(self, level: int):
+        pass
+
+    def setFormatter(self, formatter):
+        pass
+
+
+class Formatter:
+    def __init__(self, fmt: str = "", datefmt: str = "", style: str = "%"):
+        pass

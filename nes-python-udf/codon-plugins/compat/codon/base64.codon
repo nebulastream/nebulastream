@@ -1,0 +1,270 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Python's base64 module for Codon UDFs: Base64 (standard and URL-safe alphabet), Base32 and Base16. The functions take
+bytes or an ASCII str and return bytes, as in CPython. Decoding errors raise binascii.Error, which is a ValueError in
+CPython; here they raise ValueError with CPython's message."""
+
+from nes_compat import bytes
+
+_STANDARD = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+_URLSAFE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+
+def _raw(data) -> str:
+    """The bytes of data: bytes as they are; a str must hold only ASCII characters (CPython's rule for decoding)."""
+    if isinstance(data, bytes):
+        return data._value
+    elif isinstance(data, str):
+        for position in range(data.len):
+            if int(data.ptr[position]) >= 0x80:
+                raise ValueError("string argument should contain only ASCII characters")
+        return data
+    else:
+        compile_error("argument should be a bytes-like object or ASCII string")
+
+
+def _encode(raw: str, alphabet: str) -> bytes:
+    size = raw.len
+    out = Ptr[byte]((size + 2) // 3 * 4)
+    o = 0
+    i = 0
+    while i + 2 < size:
+        n = (int(raw.ptr[i]) << 16) | (int(raw.ptr[i + 1]) << 8) | int(raw.ptr[i + 2])
+        out[o] = alphabet.ptr[(n >> 18) & 63]
+        out[o + 1] = alphabet.ptr[(n >> 12) & 63]
+        out[o + 2] = alphabet.ptr[(n >> 6) & 63]
+        out[o + 3] = alphabet.ptr[n & 63]
+        o += 4
+        i += 3
+    rest = size - i
+    if rest > 0:
+        n = int(raw.ptr[i]) << 16
+        if rest == 2:
+            n |= int(raw.ptr[i + 1]) << 8
+        out[o] = alphabet.ptr[(n >> 18) & 63]
+        out[o + 1] = alphabet.ptr[(n >> 12) & 63]
+        out[o + 2] = alphabet.ptr[(n >> 6) & 63] if rest == 2 else byte(61)
+        out[o + 3] = byte(61)
+        o += 4
+    return bytes(out, o)
+
+
+def _sextet(c: int, urlsafe: bool) -> int:
+    if 65 <= c <= 90:
+        return c - 65
+    if 97 <= c <= 122:
+        return c - 71
+    if 48 <= c <= 57:
+        return c + 4
+    if c == (45 if urlsafe else 43):
+        return 62
+    if c == (95 if urlsafe else 47):
+        return 63
+    return -1
+
+
+def _decode(raw: str, urlsafe: bool, validate: bool) -> bytes:
+    """CPython's binascii.a2b_base64: without validate, characters outside the alphabet are skipped; data after the
+    padding that completes a quad ends the input."""
+    size = raw.len
+    out = Ptr[byte](size // 4 * 3 + 3)
+    o = 0
+    quad = 0
+    acc = 0
+    pads = 0
+    position = 0
+    while position < size:
+        c = int(raw.ptr[position])
+        position += 1
+        if c == 61:
+            if validate and quad < 2:
+                raise ValueError("Discontinuous padding not allowed" if quad > 0 else "Leading padding not allowed")
+            if quad >= 2:
+                pads += 1
+                if quad + pads >= 4:
+                    if validate and position < size:
+                        raise ValueError("Excess data after padding")
+                    # the bytes of the last, partial group: 2 characters give 1 byte, 3 give 2
+                    if quad == 2:
+                        out[o] = byte((acc >> 4) & 0xFF)
+                        o += 1
+                    else:
+                        out[o] = byte((acc >> 10) & 0xFF)
+                        out[o + 1] = byte((acc >> 2) & 0xFF)
+                        o += 2
+                    quad = 0
+                    acc = 0
+                    pads = 0
+                    break
+            continue
+        value = _sextet(c, urlsafe)
+        if value < 0:
+            if validate:
+                raise ValueError("Only base64 data is allowed")
+            continue
+        if pads > 0:
+            if validate:
+                raise ValueError("Discontinuous padding not allowed")
+            pads = 0
+        acc = (acc << 6) | value
+        quad += 1
+        if quad == 4:
+            out[o] = byte((acc >> 16) & 0xFF)
+            out[o + 1] = byte((acc >> 8) & 0xFF)
+            out[o + 2] = byte(acc & 0xFF)
+            o += 3
+            quad = 0
+            acc = 0
+    if quad == 1:
+        raise ValueError("Invalid base64-encoded string: number of data characters (" + str(_count_data(raw, urlsafe)) +
+                         ") cannot be 1 more than a multiple of 4")
+    if quad > 0:
+        raise ValueError("Incorrect padding")
+    return bytes(out, o)
+
+
+def _count_data(raw: str, urlsafe: bool) -> int:
+    n = 0
+    for position in range(raw.len):
+        c = int(raw.ptr[position])
+        if c == 61:
+            break
+        if _sextet(c, urlsafe) >= 0:
+            n += 1
+    return n
+
+
+def b64encode(s, altchars: Optional[bytes] = None) -> bytes:
+    if not isinstance(s, bytes):
+        compile_error("a bytes-like object is required")
+    if altchars is not None:
+        alt = altchars.__val__()._value
+        return bytes(_encode(s._value, _STANDARD)._value.replace("+", str(alt.ptr, 1)).replace("/", str(alt.ptr + 1, 1)))
+    return _encode(s._value, _STANDARD)
+
+
+def _translate(raw: str, first: int, second: int) -> str:
+    """bytes.translate(bytes.maketrans(altchars, b"+/")): the two characters become + and /, all others stay."""
+    out = Ptr[byte](raw.len)
+    for position in range(raw.len):
+        c = int(raw.ptr[position])
+        out[position] = byte(43) if c == first else (byte(47) if c == second else raw.ptr[position])
+    return str(out, raw.len)
+
+
+def b64decode(s, altchars: Optional[bytes] = None, validate: bool = False) -> bytes:
+    raw = _raw(s)
+    if altchars is not None:
+        alt = altchars.__val__()._value
+        raw = _translate(raw, int(alt.ptr[0]), int(alt.ptr[1]))
+    return _decode(raw, False, validate)
+
+
+def standard_b64encode(s) -> bytes:
+    return b64encode(s)
+
+
+def standard_b64decode(s) -> bytes:
+    return b64decode(s)
+
+
+def urlsafe_b64encode(s) -> bytes:
+    if not isinstance(s, bytes):
+        compile_error("a bytes-like object is required")
+    return _encode(s._value, _URLSAFE)
+
+
+def urlsafe_b64decode(s) -> bytes:
+    """CPython translates - and _ to + and / and decodes without validation, so + and / are accepted too."""
+    return _decode(_translate(_raw(s), 45, 95), False, False)
+
+
+def encodebytes(s) -> bytes:
+    """Base64 with a newline after every 76 output characters and at the end."""
+    encoded = b64encode(s)._value
+    parts = List[str]()
+    for start in range(0, encoded.len, 76):
+        parts.append(encoded[start:start + 76] + "\n")
+    return bytes("".join(parts))
+
+
+def decodebytes(s) -> bytes:
+    return b64decode(s)
+
+
+def b16encode(s) -> bytes:
+    if not isinstance(s, bytes):
+        compile_error("a bytes-like object is required")
+    return bytes(s.hex().upper())
+
+
+def b16decode(s, casefold: bool = False) -> bytes:
+    raw = _raw(s)
+    if casefold:
+        raw = raw.upper()
+    for position in range(raw.len):
+        c = int(raw.ptr[position])
+        if not (48 <= c <= 57 or 65 <= c <= 70):
+            raise ValueError("Non-base16 digit found")
+    if raw.len % 2 != 0:
+        raise ValueError("Odd-length string")
+    return bytes.fromhex(raw)
+
+
+_B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+
+
+def b32encode(s) -> bytes:
+    if not isinstance(s, bytes):
+        compile_error("a bytes-like object is required")
+    raw = s._value
+    parts = List[str]()
+    for start in range(0, raw.len, 5):
+        chunk = 0
+        n = min(5, raw.len - start)
+        for k in range(5):
+            chunk = (chunk << 8) | (int(raw.ptr[start + k]) if k < n else 0)
+        chars = [_B32[(chunk >> (35 - 5 * k)) & 31] for k in range(8)]
+        keep = (8 * n + 4) // 5
+        parts.append("".join(chars[:keep]) + "=" * (8 - keep))
+    return bytes("".join(parts))
+
+
+def b32decode(s, casefold: bool = False) -> bytes:
+    raw = _raw(s)
+    if casefold:
+        raw = raw.upper()
+    if raw.len % 8 != 0:
+        raise ValueError("Incorrect padding")
+    stripped = raw.rstrip("=")
+    pads = raw.len - stripped.len
+    if pads not in (0, 1, 3, 4, 6):
+        raise ValueError("Incorrect padding")
+    out = List[int]()
+    for start in range(0, raw.len, 8):
+        chunk = 0
+        for k in range(8):
+            c = raw[start + k]
+            if c == "=":
+                value = 0
+            else:
+                value = _B32.find(c)
+                if value < 0:
+                    raise ValueError("Non-base32 digit found")
+            chunk = (chunk << 5) | value
+        for k in range(5):
+            out.append((chunk >> (32 - 8 * k)) & 0xFF)
+    keep = {0: 0, 1: 1, 3: 2, 4: 3, 6: 4}[pads]
+    if keep:
+        out = out[:len(out) - keep]
+    return bytes(out)

@@ -15,8 +15,8 @@ vcpkg_from_github(
         # NebulaStream's fork of Codon: the former port patches as commits, and a token-based parser
         # (codon/parser/tok), on the branch nebulastream.
         REPO ls-1801/codon
-        REF dc21191e7dd6e818d0d1a29843cdd7162f28d476
-        SHA512 3fa26c5d6345a65c82cfa5558844a139a633a415b3e144510bcee8e7c1a20b426cfb43be41d238341147eeb52997acc125fb1dbb20fc59602b85b6fe5a180c58
+        REF ea79dc2b05b158e50611a4ea49778677a36a9b83
+        SHA512 52cde9ae070551f3836727df6e29e2f7806f6567a05a2ac512f2a3c96c8bf11fa9c85fc36509c643ddfc985fd479cb0b675b2ccb4ceebb09a9ff36d99cc6818b
         HEAD_REF nebulastream
 )
 

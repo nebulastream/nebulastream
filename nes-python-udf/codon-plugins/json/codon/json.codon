@@ -821,8 +821,18 @@ class _Reader:
         return value
 
 
-def loads(source: str) -> Value:
-    """Parses a JSON document. Raises ValueError with the simdjson message on malformed input."""
+def loads(source) -> Value:
+    """Parses a JSON document from a str or bytes (UTF-8, as CPython assumes without a BOM). Raises ValueError with the
+    simdjson message on malformed input."""
+    if isinstance(source, str):
+        return _loads(source)
+    elif hasattr(source, "decode"):
+        return _loads(source.decode())
+    else:
+        compile_error("the JSON object must be str, bytes or bytearray")
+
+
+def _loads(source: str) -> Value:
     from C import nes_json_parse(
         Ptr[byte], i64, Ptr[Ptr[i64]], Ptr[Ptr[f64]], Ptr[i64], Ptr[Ptr[byte]], Ptr[i64], Ptr[Ptr[byte]], Ptr[i64]) -> i8
     ints_pointer = Ptr[i64]()

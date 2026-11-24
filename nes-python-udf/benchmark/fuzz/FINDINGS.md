@@ -824,3 +824,42 @@ methods that `Value` did not have.
 
 Results (`results/E118-*.jsonl`): real UDFs 146 ok (E117: 144; `scielo_drop_abstract_index`, `pyflink_update_tel`),
 the other sets unchanged; `min_json_value_mutation` ok.
+
+## Missing standard-library modules and functions (E119, 2026-11-24, Codon fork ea79dc2)
+
+The rejects of the real UDFs that name a module were counted (E118). Third-party packages (shapely, h3, pandas,
+apache_beam, ...) are reference errors: CPython has them not installed either. The standard-library gaps were
+`urllib.parse` (9, needs the CPython library on the path), `base64` (5), `hashlib` (3), `logging` (3), `struct` (2),
+`typing.AnyStr` (2) and single functions.
+
+- NES compat plugin (modules beside `nes_compat`, as they use its `bytes`):
+  - `base64.codon`: b64encode/b64decode (altchars, validate; without validate, characters outside the alphabet are
+    skipped, as in binascii), urlsafe, standard_, encodebytes/decodebytes, b32 and b16.
+  - `hashlib.codon`: md5, sha1, sha224, sha256, sha384, sha512, sha3_224/256/384/512 and new(name), with update, digest,
+    hexdigest, copy, name, digest_size and block_size. The data is kept until digest(). Codon has no int literals at or
+    above 2**63, so the 64-bit constants are written signed and converted with u64(). All digests equal CPython's in the
+    repro, including multi-block inputs.
+  - `logging.codon`: loggers, levels and the logging calls; records are dropped, as a compiled UDF has no output stream
+    (the UDF ABI rejects fwrite; CPython writes them only to stderr).
+  - `bytes.fromhex`, `bytes.hex`, `bytes * int`; `json.loads` takes bytes.
+- Codon fork:
+  - `str.format`: auto, numbered and keyword fields, `!r`/`!s`/`!a`, format specs; a field selects its argument in a
+    loop that Codon unrolls per argument type. No nested fields, attribute or index access.
+  - `int`/`float.__format__`: the `%` type and `_` grouping (fmt has neither). With `%`, the width counts one
+    character less than in CPython.
+  - `T | None` in annotations is `Optional[T]` (Codon only had `A | B` of two types).
+  - In `.py` files, parameters and returns annotated `Any` or `AnyStr` (also `| None`, `Optional[...]`) count as not
+    annotated: Codon's `Any` is a box without the value's methods. `typing.AnyStr` exists.
+  - `ValueError(value)` and `ValueError(a, b, ...)` (str of the exception: str(value) or the repr of the arguments).
+  - `string.capwords`, `math.isqrt`, `sys.version_info`.
+- `min_base64_hashlib_logging`, `min_stdlib_gaps`.
+- Next failures of UDFs that now import: `ukho_transform_event_to_splunk` (Optional[Optional[str]]),
+  `aws_kinesis_validate_fields` (`isinstance(x, t)` with t from a dict), `splunk_firehose_process_records` (a variable
+  rebound from a json Value to a str), `plpython_awesome_sha3_512` (import inside the function). `num_c26_math_mix` now
+  compiles and differs where `abs(-2**63)` overflows the 64-bit int.
+
+Results (`results/E119-*.jsonl`): real UDFs 158 ok (E118: 146; bigquery_docs_parse_email, redshift_periscope_format_num,
+sqlite_beets_bytelower, sqlite_beets_regexp, cape_tokenizer_to_token, upi_hash_id, tuplex_flights_capwords,
+tuplex_flights_format_time, aws_msf_celsius_to_fahrenheit, credit_decode_decimal_base64, jkaiml_calculate_vwap,
+td_kinesis_transform); differential cases 256 ok (E118: 254; b111 `_` grouping, b120 str.format); the other sets
+unchanged.

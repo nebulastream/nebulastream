@@ -1,0 +1,366 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Python's hashlib module for Codon UDFs: md5, sha1, sha224, sha256, sha384, sha512, sha3_224, sha3_256, sha3_384,
+sha3_512 and new(name). Hash objects support update, digest, hexdigest, copy, name, digest_size and block_size. They keep
+the data until digest() is called (UDF inputs are small). The 64-bit constants are written as signed ints because Codon
+has no int literals at or above 2**63; u64() keeps their bits."""
+
+from nes_compat import bytes
+
+_K256 = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0xfc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x6ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2]
+_K512 = [4794697086780616226, 8158064640168781261, -5349999486874862801, -1606136188198331460, 4131703408338449720, 6480981068601479193, -7908458776815382629, -6116909921290321640, -2880145864133508542, 1334009975649890238, 2608012711638119052, 6128411473006802146, 8268148722764581231, -9160688886553864527, -7215885187991268811, -4495734319001033068, -1973867731355612462, -1171420211273849373, 1135362057144423861, 2597628984639134821, 3308224258029322869, 5365058923640841347, 6679025012923562964, 8573033837759648693, -7476448914759557205, -6327057829258317296, -5763719355590565569, -4658551843659510044, -4116276920077217854, -3051310485924567259, 489312712824947311, 1452737877330783856, 2861767655752347644, 3322285676063803686, 5560940570517711597, 5996557281743188959, 7280758554555802590, 8532644243296465576, -9096487096722542874, -7894198246740708037, -6719396339535248540, -6333637450476146687, -4446306890439682159, -4076793802049405392, -3345356375505022440, -2983346525034927856, -860691631967231958, 1182934255886127544, 1847814050463011016, 2177327727835720531, 2830643537854262169, 3796741975233480872, 4115178125766777443, 5681478168544905931, 6601373596472566643, 7507060721942968483, 8399075790359081724, 8693463985226723168, -8878714635349349518, -8302665154208450068, -8016688836872298968, -6606660893046293015, -4685533653050689259, -4147400797238176981, -3880063495543823972, -3348786107499101689, -1523767162380948706, -757361751448694408, 500013540394364858, 748580250866718886, 1242879168328830382, 1977374033974150939, 2944078676154940804, 3659926193048069267, 4368137639120453308, 4836135668995329356, 5532061633213252278, 6448918945643986474, 6902733635092675308, 7801388544844847127]
+_H256 = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
+_H224 = [0xc1059ed8, 0x367cd507, 0x3070dd17, 0xf70e5939, 0xffc00b31, 0x68581511, 0x64f98fa7, 0xbefa4fa4]
+_H512 = [7640891576956012808, -4942790177534073029, 4354685564936845355, -6534734903238641935, 5840696475078001361, -7276294671716946913, 2270897969802886507, 6620516959819538809]
+_H384 = [-3766243637369397544, 7105036623409894663, -7973340178411365097, 1526699215303891257, 7436329637833083697, -8163818279084223215, -2662702644619276377, 5167115440072839076]
+_MD5S = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21]
+_MD5K = [0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501, 0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821, 0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x2441453, 0xd8a1e681, 0xe7d3fbc8, 0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a, 0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70, 0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x4881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665, 0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1, 0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391]
+_KECCAK_RC = [1, 32898, -9223372036854742902, -9223372034707259392, 32907, 2147483649, -9223372034707259263, -9223372036854743031, 138, 136, 2147516425, 2147483658, 2147516555, -9223372036854775669, -9223372036854742903, -9223372036854743037, -9223372036854743038, -9223372036854775680, 32778, -9223372034707292150, -9223372034707259263, -9223372036854742912, 2147483649, -9223372034707259384]
+# rotation of lane x + 5 * y
+_KECCAK_ROT = [0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14]
+
+_M32 = 0xFFFFFFFF
+
+
+def _rotr32(x: int, n: int) -> int:
+    return ((x >> n) | (x << (32 - n))) & _M32
+
+
+def _rotl32(x: int, n: int) -> int:
+    return ((x << n) | (x >> (32 - n))) & _M32
+
+
+def _rotr64(x: u64, n: int) -> u64:
+    return (x >> u64(n)) | (x << u64(64 - n))
+
+
+def _rotl64(x: u64, n: int) -> u64:
+    return x if n == 0 else (x << u64(n)) | (x >> u64(64 - n))
+
+
+def _md_pad(raw: str, big: bool, length_bytes: int, block: int) -> Ptr[byte]:
+    """Merkle-Damgard padding: 0x80, zeros, the bit length in length_bytes bytes. The size is a multiple of block."""
+    size = raw.len
+    total = (size + 1 + length_bytes + block - 1) // block * block
+    data = Ptr[byte](total)
+    str.memcpy(data, raw.ptr, size)
+    data[size] = byte(0x80)
+    for k in range(size + 1, total):
+        data[k] = byte(0)
+    bits = size * 8
+    for k in range(8):
+        value = byte((bits >> (8 * k)) & 0xFF)
+        if big:
+            data[total - 1 - k] = value
+        else:
+            data[total - length_bytes + k] = value
+    return data
+
+
+def _padded_size(raw: str, length_bytes: int, block: int) -> int:
+    return (raw.len + 1 + length_bytes + block - 1) // block * block
+
+
+def _sha256(raw: str, initial: List[int], digest_size: int) -> bytes:
+    data = _md_pad(raw, True, 8, 64)
+    total = _padded_size(raw, 8, 64)
+    h = list(initial)
+    w = [0] * 64
+    for start in range(0, total, 64):
+        for t in range(16):
+            p = start + 4 * t
+            w[t] = (int(data[p]) << 24) | (int(data[p + 1]) << 16) | (int(data[p + 2]) << 8) | int(data[p + 3])
+        for t in range(16, 64):
+            s0 = _rotr32(w[t - 15], 7) ^ _rotr32(w[t - 15], 18) ^ (w[t - 15] >> 3)
+            s1 = _rotr32(w[t - 2], 17) ^ _rotr32(w[t - 2], 19) ^ (w[t - 2] >> 10)
+            w[t] = (w[t - 16] + s0 + w[t - 7] + s1) & _M32
+        a, b, c, d, e, f, g, hh = h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]
+        for t in range(64):
+            s1 = _rotr32(e, 6) ^ _rotr32(e, 11) ^ _rotr32(e, 25)
+            ch = (e & f) ^ ((~e & _M32) & g)
+            t1 = (hh + s1 + ch + _K256[t] + w[t]) & _M32
+            s0 = _rotr32(a, 2) ^ _rotr32(a, 13) ^ _rotr32(a, 22)
+            maj = (a & b) ^ (a & c) ^ (b & c)
+            t2 = (s0 + maj) & _M32
+            hh, g, f, e, d, c, b, a = g, f, e, (d + t1) & _M32, c, b, a, (t1 + t2) & _M32
+        for k, v in enumerate((a, b, c, d, e, f, g, hh)):
+            h[k] = (h[k] + v) & _M32
+    out = Ptr[byte](digest_size)
+    for k in range(digest_size):
+        out[k] = byte((h[k // 4] >> (24 - 8 * (k % 4))) & 0xFF)
+    return bytes(out, digest_size)
+
+
+def _sha512(raw: str, initial: List[int], digest_size: int) -> bytes:
+    data = _md_pad(raw, True, 16, 128)
+    total = _padded_size(raw, 16, 128)
+    h = [u64(v) for v in initial]
+    k512 = [u64(v) for v in _K512]
+    w = [u64(0)] * 80
+    for start in range(0, total, 128):
+        for t in range(16):
+            v = u64(0)
+            for j in range(8):
+                v = (v << u64(8)) | u64(int(data[start + 8 * t + j]))
+            w[t] = v
+        for t in range(16, 80):
+            s0 = _rotr64(w[t - 15], 1) ^ _rotr64(w[t - 15], 8) ^ (w[t - 15] >> u64(7))
+            s1 = _rotr64(w[t - 2], 19) ^ _rotr64(w[t - 2], 61) ^ (w[t - 2] >> u64(6))
+            w[t] = w[t - 16] + s0 + w[t - 7] + s1
+        a, b, c, d, e, f, g, hh = h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]
+        for t in range(80):
+            s1 = _rotr64(e, 14) ^ _rotr64(e, 18) ^ _rotr64(e, 41)
+            ch = (e & f) ^ (~e & g)
+            t1 = hh + s1 + ch + k512[t] + w[t]
+            s0 = _rotr64(a, 28) ^ _rotr64(a, 34) ^ _rotr64(a, 39)
+            maj = (a & b) ^ (a & c) ^ (b & c)
+            t2 = s0 + maj
+            hh, g, f, e, d, c, b, a = g, f, e, d + t1, c, b, a, t1 + t2
+        h[0] += a
+        h[1] += b
+        h[2] += c
+        h[3] += d
+        h[4] += e
+        h[5] += f
+        h[6] += g
+        h[7] += hh
+    out = Ptr[byte](digest_size)
+    for k in range(digest_size):
+        out[k] = byte(int((h[k // 8] >> u64(56 - 8 * (k % 8))) & u64(0xFF)))
+    return bytes(out, digest_size)
+
+
+def _sha1(raw: str) -> bytes:
+    data = _md_pad(raw, True, 8, 64)
+    total = _padded_size(raw, 8, 64)
+    h = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0]
+    w = [0] * 80
+    for start in range(0, total, 64):
+        for t in range(16):
+            p = start + 4 * t
+            w[t] = (int(data[p]) << 24) | (int(data[p + 1]) << 16) | (int(data[p + 2]) << 8) | int(data[p + 3])
+        for t in range(16, 80):
+            w[t] = _rotl32(w[t - 3] ^ w[t - 8] ^ w[t - 14] ^ w[t - 16], 1)
+        a, b, c, d, e = h[0], h[1], h[2], h[3], h[4]
+        for t in range(80):
+            if t < 20:
+                f, k = (b & c) | ((~b & _M32) & d), 0x5A827999
+            elif t < 40:
+                f, k = b ^ c ^ d, 0x6ED9EBA1
+            elif t < 60:
+                f, k = (b & c) | (b & d) | (c & d), 0x8F1BBCDC
+            else:
+                f, k = b ^ c ^ d, 0xCA62C1D6
+            temp = (_rotl32(a, 5) + f + e + k + w[t]) & _M32
+            e, d, c, b, a = d, c, _rotl32(b, 30), a, temp
+        for k, v in enumerate((a, b, c, d, e)):
+            h[k] = (h[k] + v) & _M32
+    out = Ptr[byte](20)
+    for k in range(20):
+        out[k] = byte((h[k // 4] >> (24 - 8 * (k % 4))) & 0xFF)
+    return bytes(out, 20)
+
+
+def _md5(raw: str) -> bytes:
+    data = _md_pad(raw, False, 8, 64)
+    total = _padded_size(raw, 8, 64)
+    h = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476]
+    m = [0] * 16
+    for start in range(0, total, 64):
+        for t in range(16):
+            p = start + 4 * t
+            m[t] = int(data[p]) | (int(data[p + 1]) << 8) | (int(data[p + 2]) << 16) | (int(data[p + 3]) << 24)
+        a, b, c, d = h[0], h[1], h[2], h[3]
+        for i in range(64):
+            if i < 16:
+                f, g = (b & c) | ((~b & _M32) & d), i
+            elif i < 32:
+                f, g = (d & b) | ((~d & _M32) & c), (5 * i + 1) % 16
+            elif i < 48:
+                f, g = b ^ c ^ d, (3 * i + 5) % 16
+            else:
+                f, g = c ^ (b | (~d & _M32)), (7 * i) % 16
+            f = (f + a + _MD5K[i] + m[g]) & _M32
+            a, d, c = d, c, b
+            b = (b + _rotl32(f, _MD5S[i])) & _M32
+        for k, v in enumerate((a, b, c, d)):
+            h[k] = (h[k] + v) & _M32
+    out = Ptr[byte](16)
+    for k in range(16):
+        out[k] = byte((h[k // 4] >> (8 * (k % 4))) & 0xFF)
+    return bytes(out, 16)
+
+
+def _keccak_f(state: List[u64], rc: List[u64]):
+    c = [u64(0)] * 5
+    b = [u64(0)] * 25
+    for round in range(24):
+        for x in range(5):
+            c[x] = state[x] ^ state[x + 5] ^ state[x + 10] ^ state[x + 15] ^ state[x + 20]
+        for x in range(5):
+            d = c[(x + 4) % 5] ^ _rotl64(c[(x + 1) % 5], 1)
+            for y in range(5):
+                state[x + 5 * y] ^= d
+        for x in range(5):
+            for y in range(5):
+                b[y + 5 * ((2 * x + 3 * y) % 5)] = _rotl64(state[x + 5 * y], _KECCAK_ROT[x + 5 * y])
+        for x in range(5):
+            for y in range(5):
+                state[x + 5 * y] = b[x + 5 * y] ^ (~b[(x + 1) % 5 + 5 * y] & b[(x + 2) % 5 + 5 * y])
+        state[0] ^= rc[round]
+
+
+def _sha3(raw: str, digest_size: int) -> bytes:
+    rate = 200 - 2 * digest_size
+    size = raw.len
+    total = (size // rate + 1) * rate
+    data = Ptr[byte](total)
+    str.memcpy(data, raw.ptr, size)
+    for k in range(size, total):
+        data[k] = byte(0)
+    data[size] = byte(int(data[size]) ^ 0x06)
+    data[total - 1] = byte(int(data[total - 1]) ^ 0x80)
+    state = [u64(0)] * 25
+    rc = [u64(v) for v in _KECCAK_RC]
+    for start in range(0, total, rate):
+        for lane in range(rate // 8):
+            v = u64(0)
+            for j in range(8):
+                v |= u64(int(data[start + 8 * lane + j])) << u64(8 * j)
+            state[lane] ^= v
+        _keccak_f(state, rc)
+    out = Ptr[byte](digest_size)
+    for k in range(digest_size):
+        out[k] = byte(int((state[k // 8] >> u64(8 * (k % 8))) & u64(0xFF)))
+    return bytes(out, digest_size)
+
+
+_NAMES = ["md5", "sha1", "sha224", "sha256", "sha384", "sha512", "sha3_224", "sha3_256", "sha3_384", "sha3_512"]
+_DIGEST_SIZES = [16, 20, 28, 32, 48, 64, 28, 32, 48, 64]
+_BLOCK_SIZES = [64, 64, 64, 64, 128, 128, 144, 136, 104, 72]
+
+algorithms_guaranteed = set(_NAMES)
+algorithms_available = set(_NAMES)
+
+
+def _data(data) -> str:
+    if isinstance(data, bytes):
+        return data._value
+    elif isinstance(data, str):
+        raise TypeError("Strings must be encoded before hashing")
+    else:
+        compile_error("object supporting the buffer API required")
+
+
+class _Hash:
+    _algorithm: int
+    _parts: List[str]
+
+    def __init__(self, algorithm: int):
+        self._algorithm = algorithm
+        self._parts = []
+
+    @property
+    def name(self) -> str:
+        return _NAMES[self._algorithm]
+
+    @property
+    def digest_size(self) -> int:
+        return _DIGEST_SIZES[self._algorithm]
+
+    @property
+    def block_size(self) -> int:
+        return _BLOCK_SIZES[self._algorithm]
+
+    def update(self, data):
+        self._parts.append(_data(data))
+
+    def copy(self) -> _Hash:
+        other = _Hash(self._algorithm)
+        other._parts = list(self._parts)
+        return other
+
+    def digest(self) -> bytes:
+        raw = "".join(self._parts)
+        a = self._algorithm
+        if a == 0:
+            return _md5(raw)
+        if a == 1:
+            return _sha1(raw)
+        if a == 2:
+            return _sha256(raw, _H224, 28)
+        if a == 3:
+            return _sha256(raw, _H256, 32)
+        if a == 4:
+            return _sha512(raw, _H384, 48)
+        if a == 5:
+            return _sha512(raw, _H512, 64)
+        return _sha3(raw, _DIGEST_SIZES[a])
+
+    def hexdigest(self) -> str:
+        return self.digest().hex()
+
+
+def _make(algorithm: int, data: Optional[bytes]) -> _Hash:
+    h = _Hash(algorithm)
+    if data is not None:
+        h.update(data.__val__())
+    return h
+
+
+def new(name: str, data: Optional[bytes] = None, usedforsecurity: bool = True) -> _Hash:
+    key = name.lower().replace("-", "_")
+    for k in range(len(_NAMES)):
+        if _NAMES[k] == key:
+            return _make(k, data)
+    raise ValueError("unsupported hash type " + name)
+
+
+def md5(data: Optional[bytes] = None, usedforsecurity: bool = True) -> _Hash:
+    return _make(0, data)
+
+
+def sha1(data: Optional[bytes] = None, usedforsecurity: bool = True) -> _Hash:
+    return _make(1, data)
+
+
+def sha224(data: Optional[bytes] = None, usedforsecurity: bool = True) -> _Hash:
+    return _make(2, data)
+
+
+def sha256(data: Optional[bytes] = None, usedforsecurity: bool = True) -> _Hash:
+    return _make(3, data)
+
+
+def sha384(data: Optional[bytes] = None, usedforsecurity: bool = True) -> _Hash:
+    return _make(4, data)
+
+
+def sha512(data: Optional[bytes] = None, usedforsecurity: bool = True) -> _Hash:
+    return _make(5, data)
+
+
+def sha3_224(data: Optional[bytes] = None, usedforsecurity: bool = True) -> _Hash:
+    return _make(6, data)
+
+
+def sha3_256(data: Optional[bytes] = None, usedforsecurity: bool = True) -> _Hash:
+    return _make(7, data)
+
+
+def sha3_384(data: Optional[bytes] = None, usedforsecurity: bool = True) -> _Hash:
+    return _make(8, data)
+
+
+def sha3_512(data: Optional[bytes] = None, usedforsecurity: bool = True) -> _Hash:
+    return _make(9, data)
