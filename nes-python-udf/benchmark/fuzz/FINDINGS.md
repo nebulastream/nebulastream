@@ -803,3 +803,24 @@ enforce return annotations. Codon rejected the function: "'int' does not match e
 
 Results (`results/E117-*.jsonl`): real UDFs 144 ok (E116: 143; `rewiring_extract_mean_wwr`), the other sets unchanged;
 `min_int_annotation_float` ok.
+
+## Mutable JSON values (E118, 2026-11-24)
+
+Nine real UDFs failed on NES's `json.Value` (the one type that `json.loads` returns). The cause was not a missing type
+narrowing after `isinstance`: `isinstance` already checks the kind of a `Value` at run time, and the code then calls
+methods that `Value` did not have.
+
+- `json.codon`: `Value` gets item assignment and `del` (int, str and Value keys), slicing of arrays and strings, the
+  mutating list methods (pop, append, extend, insert, remove, reverse, sort, clear, index, count, copy) and dict methods
+  (pop with and without default, setdefault, update), `casefold`, and `+`/`-` on numbers (`+` also on strings and
+  arrays, so `d["n"] += 1` works). Stored Codon values are converted to Values (`_to_value`, static dispatch as in
+  `dumps`). `dumps` takes `ensure_ascii` and `separators`.
+- `min_json_value_mutation`: slicing, pop, extend, append, insert, `+=`, assignment of a list and a dict, `pop(k, None)`,
+  casefold and the three `dumps` options.
+- Still rejected: `redshift_periscope_json_array_{pop,concat,reverse}` now type check, but import json inside the
+  function (the strict rule against lazy imports, E61). `_push` and `_sort` rebind a variable between `[]` or a
+  `List[Value]` and a `Value` (the rebinding category). `moesif_firehose_rule_match` next fails on `MISSING = object()`.
+  `redshift_aws_f_cosine_similarity` needs numpy on Values.
+
+Results (`results/E118-*.jsonl`): real UDFs 146 ok (E117: 144; `scielo_drop_abstract_index`, `pyflink_update_tel`),
+the other sets unchanged; `min_json_value_mutation` ok.
