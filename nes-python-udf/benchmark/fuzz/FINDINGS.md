@@ -548,3 +548,30 @@ Results (`results/E107-*.jsonl`): real UDFs and differential cases unchanged fro
 `frozenset(b'ABC...')` holds characters, where Python holds ints, and `bytes(_ALWAYS_SAFE)` does not type-check
 (`urllib/parse.py:878`). A fix makes `b'...'` the `bytes` class of the compat plugin, which changes every UDF with
 bytes literals.
+
+## Bytes literals, except tuples, static isinstance variables (E108, 2026-11-24, Codon fork f8d63f4)
+
+All changes come from compiling `urllib.parse` unchanged, with the overlays.
+
+- `b'...'` (also `B`, `rb`, `br`) in a `.py` file is the `bytes` class of the NES compat plugin, as in Python, when a
+  class named `bytes` is visible. Before, it was a `str`, so `frozenset(b'AB')` held characters where Python holds
+  ints. Adjacent bytes literals merge into one value. Raw bytes literals are not unescaped (`rb"\x41"` has 4 bytes).
+  The token parser (`tok/grammar.gram`, regenerated `grammar.inc`) is the parser in use; the PEG grammar got the same
+  change. Codon stdlib files (`.codon`) keep `str` (`min_bytes_literal`).
+- The compat `bytes` class: constructor from a list or set of ints, `rstrip(chars)`.
+- `except (A, B) as e: body` becomes one handler per class, in order (`min_except_tuple`). Before, every exception
+  tuple failed with "expected type expression", also `except (ValueError, KeyError)`.
+- `x = isinstance(...)` or `x = hasattr(...)` in a function of a `.py` file, when `x` has no other binding in the
+  function, is a static bool, so `if x:` removes the branch that cannot run, as `if isinstance(...)` does
+  (`min_static_isinstance_var`; `urllib.parse._coerce_args`).
+- Known, not fixed: `hasattr` in a function whose paths return different types fails also without a variable
+  (`if not hasattr(x, "upper"): return x + 1` then `return x.upper()`).
+- Overlays (`urllib/parse.py`): `encode` and `decode` of the six result classes name the counterpart class, instead of
+  class attributes that hold classes; `_check_bracketed_host` calls `IPv4Address` and `IPv6Address` itself, because
+  `ipaddress.ip_address` returns one of two classes.
+
+Results (`results/E108-*.jsonl`): real UDFs and differential cases unchanged from E107 (131 ok, 254 ok); repros: the
+three new ones ok, others unchanged. The pinned archive has the same sources as the tested build.
+
+Next urllib.parse blocker: `import unicodedata` in `_checknetloc` (`urllib/parse.py:432`). `unicodedata` is a C module;
+5 real UDFs import it too.

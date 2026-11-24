@@ -65,6 +65,24 @@ class bytes:
     def __init__(self, data: Ptr[byte], size: int):
         self._value = str(data, size)
 
+    def __init__(self, values: List[int]):
+        self._value = bytes._from_ints(values, len(values))
+
+    def __init__(self, values: Set[int]):
+        self._value = bytes._from_ints(values, len(values))
+
+    @staticmethod
+    def _from_ints(values, size: int) -> str:
+        """bytes(iterable of ints), as in CPython: each value must be in range(0, 256)."""
+        data = Ptr[byte](size)
+        position = 0
+        for value in values:
+            if value < 0 or value > 255:
+                raise ValueError("bytes must be in range(0, 256)")
+            data[position] = byte(value)
+            position += 1
+        return str(data, size)
+
     def __len__(self) -> int:
         return self._value.len
 
@@ -167,6 +185,12 @@ class bytes:
         while end > start and _nes_ascii_space(int(self._value.ptr[end - 1])):
             end -= 1
         return bytes(str(self._value.ptr + start, end - start))
+
+    def rstrip(self, chars: bytes) -> bytes:
+        end = self._value.len
+        while end > 0 and int(self._value.ptr[end - 1]) in chars:
+            end -= 1
+        return bytes(str(self._value.ptr, end))
 
     def _ascii_case(self, upper: bool) -> bytes:
         """bytes.lower() and bytes.upper() change ASCII letters only."""
