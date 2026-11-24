@@ -635,7 +635,14 @@ def _key_text(key) -> str:
     return str(key)
 
 
-def _dump_value(value: Value) -> str:
+def _dump_members(parts: List[Tuple[str, str]], sort_keys: bool) -> str:
+    """An object from (key, serialized value) pairs; sort_keys sorts them by key, as CPython's json.dumps does."""
+    if sort_keys:
+        parts = sorted(parts, key=lambda part: part[0])
+    return "{" + ", ".join([_quote(key) + ": " + text for key, text in parts]) + "}"
+
+
+def _dump_value(value: Value, sort_keys: bool = False) -> str:
     if value.kind == KIND_NULL:
         return "null"
     if value.kind == KIND_BOOL:
@@ -647,17 +654,17 @@ def _dump_value(value: Value) -> str:
     if value.kind == KIND_STRING:
         return _quote(value.text)
     if value.kind == KIND_ARRAY:
-        return "[" + ", ".join([_dump_value(item) for item in value.elements]) + "]"
-    parts = [_quote(value.names[i]) + ": " + _dump_value(value.elements[i]) for i in range(len(value.names))]
-    return "{" + ", ".join(parts) + "}"
+        return "[" + ", ".join([_dump_value(item, sort_keys) for item in value.elements]) + "]"
+    return _dump_members([(value.names[i], _dump_value(value.elements[i], sort_keys)) for i in range(len(value.names))],
+                         sort_keys)
 
 
-def dumps(value) -> str:
+def dumps(value, sort_keys: bool = False) -> str:
     """Serializes Values and Codon values. Dispatch happens on the static type; Codon drops the other branches."""
     if isinstance(value, Value):
-        return _dump_value(value)
+        return _dump_value(value, sort_keys)
     elif isinstance(value, Optional):
-        return "null" if value is None else dumps(value.__val__())
+        return "null" if value is None else dumps(value.__val__(), sort_keys)
     elif isinstance(value, NoneType):
         return "null"
     elif isinstance(value, bool):
@@ -669,8 +676,15 @@ def dumps(value) -> str:
     elif isinstance(value, str):
         return _quote(value)
     elif isinstance(value, List) or isinstance(value, Tuple):
-        return "[" + ", ".join([dumps(item) for item in value]) + "]"
+        return "[" + ", ".join([dumps(item, sort_keys) for item in value]) + "]"
     elif isinstance(value, Dict):
-        return "{" + ", ".join([_quote(_key_text(key)) + ": " + dumps(item) for key, item in value.items()]) + "}"
+        return _dump_members([(_key_text(key), dumps(item, sort_keys)) for key, item in value.items()], sort_keys)
+    elif hasattr(value, "_nes_record_keys"):
+        # A dict literal whose values have different types (a record of the Codon fork): items() is a tuple, and the
+        # loop is unrolled per value type.
+        parts = List[Tuple[str, str]]()
+        for key, item in value.items():
+            parts.append((key, dumps(item, sort_keys)))
+        return _dump_members(parts, sort_keys)
     else:
         raise TypeError("Object of type " + type(value).__name__ + " is not JSON serializable")

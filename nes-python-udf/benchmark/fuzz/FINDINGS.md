@@ -672,3 +672,31 @@ with "ValueError: ... (raised while the UDF module was initialized)", and the pr
 
 Results (`results/E111-*.jsonl`, made with `regression.sh`): each case has the same status as in E110 (real UDFs 133 ok,
 differential 254 ok, repros 80 ok, urllib 3 ok).
+
+## Dict literals with values of different types as records (E112, 2026-11-24, Codon fork e5686bd)
+
+Of the 17 real UDFs rejected for type errors in E111, 7 (all tuplex) build a dict literal with values of different types
+(`{"price": "$1,200", "offer": "sold", "sqft": 1200}`) and read it with literal keys. Codon's Dict has one value type,
+so the literal did not compile.
+
+- Codon fork: a dict literal in a `.py` file whose keys are distinct string literals and whose values have types that
+  do not unify becomes a record. That is a generated class, one per key list and generic over the value types, whose
+  `row["sqft"]` (a literal key) has the type of that value: `__getitem__(key: Literal[str])` is a chain of static
+  `if`s, and only the matching branch is compiled. It also has `__setitem__` (literal key), `in`, `get`, `len`, `keys()`,
+  iteration over the keys, `values()` and `items()` as tuples (a `for` loop over them is unrolled per value type),
+  `repr`/`str` in the dict format, and `KeyError(repr(key))` for a missing key, as in Python. A record converts to
+  another instance of its class through `__as__` (the fork's return conversion now also applies between instances of
+  one generic class), so a function may return `{..: Optional[str]}` and `{..: str}` records with the same keys
+  (`min_dict_mixed_returns`).
+- Rules found by the regression: literal values have static types (`Literal[int]` 1 and 2 do not unify), so the check
+  compares non-static types; otherwise 8 working UDFs with dicts of int literals became records. `Optional[T]` is
+  compatible with what T fits, not with everything. While a value has no type yet, the literal waits, as Codon's Dict
+  path does; deciding early made `{"method": match[1], ..., "status": int(match[3])}` a Dict.
+- json plugin: `json.dumps(..., sort_keys=True)`, and records (through `items()`).
+- Not supported: a generator expression over `items()` or `values()` (Codon: "generator cannot be compiled" for a
+  tuple of different types; a `for` loop works), run-time keys, new keys. A literal whose values unify stays a Dict, so
+  no UDF that compiled before changes.
+- Known, separate: Codon's Dict raises `KeyError(str(key))`, so `str(error)` lacks the quotes that CPython shows.
+
+Results (`results/E112-*.jsonl`): real UDFs 140 ok (E111: 133; the 7 tuplex UDFs), differential cases unchanged
+(254 ok), repros: the two new ones ok, others unchanged, urllib unchanged (3 ok).
