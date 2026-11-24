@@ -788,3 +788,18 @@ Two real UDFs return a number on some paths and their `str` argument on others (
 
 Results (`results/E116-*.jsonl`): real UDFs 143 ok (E115: 141; `pamepi_rename_vaccine`, `pamepi_strings_to_numbers`),
 the other sets unchanged; `min_union_return` ok.
+
+## `-> int` annotations on float returns (E117, 2026-11-24, Codon fork dc21191)
+
+`rewiring_extract_mean_wwr` is annotated `-> int` but returns `sum(values) / len(values)`, a float. CPython does not
+enforce return annotations. Codon rejected the function: "'int' does not match expected type 'float'".
+
+- Codon fork: in a file whose path ends in `.py`, a plain `-> int` return annotation is dropped and the return type is
+  inferred from the returns. Functions that return only ints still return int. Recursive functions with `-> int` still
+  compile (inference falls back when a call needs the function's own type).
+- `inUserCode()` is not usable here: it is false for imported UDF modules and true for the plugin's `.codon` files,
+  whose `-> int` externs then failed to realize. Other annotations (`-> float`, `-> str`, `-> bool`) are unchanged.
+- `min_int_annotation_float`: a float return, an int return and a recursive function, all annotated `-> int`.
+
+Results (`results/E117-*.jsonl`): real UDFs 144 ok (E116: 143; `rewiring_extract_mean_wwr`), the other sets unchanged;
+`min_int_annotation_float` ok.
