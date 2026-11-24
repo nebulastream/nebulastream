@@ -203,6 +203,68 @@ class str:
         return bytes(self)
 
 
+def _nes_check_byteorder(byteorder: str):
+    if byteorder != "big" and byteorder != "little":
+        raise ValueError("byteorder must be either 'little' or 'big'")
+
+
+@extend
+class int:
+    """int.from_bytes and int.to_bytes. A Codon int has 64 bits: a value that needs more raises OverflowError, where
+    CPython gives a larger int (e.g. an IPv6 address of 16 bytes)."""
+
+    @staticmethod
+    def from_bytes(data, byteorder: str = "big", signed: bool = False) -> int:
+        """data is bytes or an iterable of ints in range(0, 256), as in CPython."""
+        _nes_check_byteorder(byteorder)
+        big = byteorder == "big"
+        result = 0
+        count = 0
+        last = 0
+        for element in data:
+            value = int(element)
+            if value < 0 or value > 255:
+                raise ValueError("bytes must be in range(0, 256)")
+            if big:
+                if (result >> 56) & 0xFF != 0 or (count >= 8 and result < 0):
+                    raise OverflowError("int.from_bytes: the value needs more than the 64 bits of a Codon int")
+                result = (result << 8) | value
+                last = value if count == 0 else last
+            else:
+                if count >= 8:
+                    if value != 0:
+                        raise OverflowError("int.from_bytes: the value needs more than the 64 bits of a Codon int")
+                else:
+                    result |= value << (8 * count)
+                last = value
+            count += 1
+        # last: the most significant byte
+        if signed and count > 0 and count < 8 and last & 0x80:
+            result -= 1 << (8 * count)
+        elif not signed and count >= 8 and result < 0:
+            raise OverflowError("int.from_bytes: the value needs more than the 64 bits of a Codon int")
+        return result
+
+    def to_bytes(self, length: int = 1, byteorder: str = "big", signed: bool = False) -> bytes:
+        _nes_check_byteorder(byteorder)
+        if length < 0:
+            raise ValueError("length argument must be non-negative")
+        if not signed and self < 0:
+            raise OverflowError("can't convert negative int to unsigned")
+        if length < 8:
+            limit = 1 << (8 * length)
+            if (signed and not (-(limit >> 1) <= self < (limit >> 1))) or (not signed and self >= limit):
+                raise OverflowError("int too big to convert")
+        data = Ptr[byte](length)
+        value = self
+        for k in range(length):
+            # bytes beyond the 64 bits repeat the sign
+            b = byte(value & 0xFF) if k < 8 else byte(0xFF if self < 0 else 0)
+            data[length - 1 - k if byteorder == "big" else k] = b
+            value >>= 8
+        return bytes(data, length)
+
+
 class bytearray:
     pass
 

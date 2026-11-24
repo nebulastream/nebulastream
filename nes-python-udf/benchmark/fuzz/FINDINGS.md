@@ -514,3 +514,37 @@ default to NoneType. They are assigned from `self._make_netmask(mask)`, which re
 Results (`results/E104-*.jsonl`): no change from E103 except `min_init_self_call` (now ok).
 
 Next urllib.parse blocker: the classmethod `_split_addr_prefix`, called through `self` in `IPv4Network.__init__`.
+
+## Classmethods in __init__, super() by MRO, int.from_bytes, set methods (E107, 2026-11-24, Codon fork 760bf72)
+
+All changes come from compiling `urllib.parse` (with `ipaddress`) unchanged, with the overlays.
+
+- Classmethods and functions in the `__init__` that infers a class's fields (fork 760bf72): `self._split(s)`,
+  `C._split(s)`, `split(self, s)` and `C.make(s)` (a classmethod that constructs `cls(s)`) defaulted the fields to
+  NoneType (`min_init_classmethod_call`, `min_init_function_with_self`, now ok; `min_init_classmethod_by_name`). Such a
+  callee is now realized with the open field types, as `__init__` is. A classmethod that calls another one through
+  `cls` (`min_init_classmethod_calls_classmethod`) needed two more parts: the callee's type check does not default
+  the open types, which belong to the `__init__` (found with debug output in the defaulting loop of `inferTypes`), and
+  it reports its errors only once they are bound.
+- `super().m` resolves to the first class in the MRO that defines `m` (`min_super_second_base`; before: always the
+  first base). If that method reads an abstract attribute, it is copied into the class and runs with `self` of the
+  class, as in Python (`min_super_abstract`; `ipaddress.IPv6Address.__str__`).
+- Abstract readers (E99) also copy an inherited method that calls, through `self`, a method the class overrides; a
+  builtin (`str(self)`, `repr(self)`, ...) or an operator on `self` counts as a call of its dunder method
+  (`min_abstract_via_builtin`, `min_inherited_calls_override`).
+- `__name__` of a class with inferred fields is its name (`Hex`), not `Hex[int]`.
+- Set methods take any iterable (fork 096bbfd, `min_set_methods_iterable`).
+- `int.from_bytes` and `int.to_bytes` (NES compat plugin, with its `bytes` class; `min_int_from_to_bytes`). A Codon int
+  has 64 bits: a value that needs more (an IPv6 address) raises OverflowError instead of a wrong value.
+- Known, not fixed: a method of a base class with inferred fields that reads an abstract attribute
+  (`min_abstract_generic_base`: "'type[Base[T_n]]' does not match expected type 'type[Base[T_n]]'").
+- Overlays: `ipaddress._split_addr_prefix` and `IPv6Address._scope_id` as `Optional[str]` (see the README);
+  `urllib/parse.py`: `_fix_result_transcoding` as module-level assignments.
+
+Results (`results/E107-*.jsonl`): real UDFs and differential cases unchanged from E104 (131 ok, 254 ok); repros:
+`min_init_classmethod_call` and `min_init_function_with_self` now ok, new repros as described.
+
+`ipaddress` now compiles completely. Next urllib.parse blocker: `b'...'` literals are str in Codon, so
+`frozenset(b'ABC...')` holds characters, where Python holds ints, and `bytes(_ALWAYS_SAFE)` does not type-check
+(`urllib/parse.py:878`). A fix makes `b'...'` the `bytes` class of the compat plugin, which changes every UDF with
+bytes literals.

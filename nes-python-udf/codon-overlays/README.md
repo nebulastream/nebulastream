@@ -21,6 +21,7 @@ Each overlay file states at its top why it exists. An overlay follows one CPytho
 
 | Overlay | Reason |
 |---|---|
-| `cpython-3.14/ipaddress.py` | `IPv4Network`/`IPv6Network.__init__` replace the method `hosts` per object with callables of different types; `_make_netmask` caches in a dict whose keys are ints or strs |
+| `cpython-3.14/ipaddress.py` | `IPv4Network`/`IPv6Network.__init__` replace the method `hosts` per object with callables of different types; `_make_netmask` caches in a dict whose keys are ints or strs; `_split_addr_prefix` rebinds a str parameter to a list and returns a list or a tuple; `IPv6Address._scope_id` is None from one constructor call and a str from another |
+| `cpython-3.14/urllib/parse.py` | `_fix_result_transcoding` sets class attributes through loop variables that hold different classes |
 
 `test/check.sh BUILD_DIR` checks the merge (removal, replacement, class patch, appended definition).
