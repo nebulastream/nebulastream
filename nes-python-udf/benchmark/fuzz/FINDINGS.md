@@ -742,3 +742,26 @@ sets are (correctness, not speed).
   arguments, and `jaccard` without shared authors.
 
 Results (`results/E114-*.jsonl`): benchmark 28 of 28 ok; the other four sets unchanged from E113 (real UDFs 141 ok).
+
+## Two fork regressions found by Codon's test suite (E115, 2026-11-24, Codon fork 066d5a7)
+
+A separate session ran Codon's own test suite (codon_test, 640 cases) on the fork and on its upstream base, see
+/data-ssd/lukas/codon-tests/FINDINGS.md. Two failures were regressions of the fork:
+
+- `import numpy` failed in every program: "name 'D' is not defined" (`stdlib/numpy/npdatetime.codon`). The forward
+  references rule (`nesForwardReferences`) turned every simple string in an annotation into a name, also in Codon's own
+  files, where strings are static arguments (`datetime64['D', 1]`). It now applies to `.py` files only (the test
+  session's patch). This was the cause of the "numpy datetime bug" group of the real UDFs: `redshift_aws_f_cosine_similarity`
+  now fails later (a JSON `Value` passed to a numpy function), `redshift_periscope_binomial_hpdr` at `scipy.stats`.
+- `class B[U](A[U])` failed with "name 'U' is not defined". Three fork rules typed the base `A[U]` before or apart from
+  the class's own type parameters: the namedtuple tuple-base check (commit 8f558f04, the first bad commit of the test
+  session's bisect), the rule that a subclass without fields and without `__init__` uses its base's `__init__`
+  (`'type[A[U]]' does not match expected type 'type[A[U]]'`, hidden behind the first), and the inherited-reader copies.
+  They now skip a class whose bases use its own type parameters (compared by unmangled names). A first version skipped
+  every class with type parameters; that also hit classes with inferred fields (ClassDeduce gives them generics) and
+  broke `min_abstract_via_builtin`, `min_super_abstract` and the three urllib UDFs in the regression.
+- `min_generic_base_class` (a generic base with a declared field and methods, and one without fields). Not covered:
+  a generic class whose fields are only assigned in `__init__` (field deduction does not handle explicit type
+  parameters), and `T.__name__` (a CPython `TypeVar` named `T`, a concrete type in Codon).
+
+Results (`results/E115-*.jsonl`): all five sets unchanged from E114 (real UDFs 141 ok, benchmark 28 ok); the new repro ok.
