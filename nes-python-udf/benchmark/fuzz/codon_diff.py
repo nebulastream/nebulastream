@@ -7,6 +7,8 @@ A case is one Python module with a header that tells the UDF signature in NES ty
     # codon-fuzz-inputs: [["abc", 3], ["", -1]]     (optional JSON rows, run before the generated rows)
     # codon-fuzz-field: 0 s.lower()                 (optional labels of the fields of a split result, see below)
     # codon-fuzz-split: 1                           (optional: a VARSIZED result holds fields separated by \\x1f)
+    # codon-fuzz-import-path: nes-systests/udf/pyudfs (optional, repeatable: a directory, relative to the repository, from
+                                                     which the module imports, for the target and the reference)
 
 The harness calls the entry function on every row in CPython (in a child process) and in the target (--compiler):
 Codon or Numba with nes-python-udf-runner, which compiles the module as CREATE FUNCTION does; Babelfish with
@@ -94,10 +96,10 @@ def format_input(value, kind):
 
 # ---------------------------------------------------------------------------------------------------------------- cases
 def parse_case(path):
-    header = {"rows": None, "inputs": [], "fields": {}, "split": False}
+    header = {"rows": None, "inputs": [], "fields": {}, "split": False, "import_paths": []}
     with open(path, encoding="utf-8") as file:
         for line in file:
-            match = re.match(r"#\s*codon-fuzz(-\w+)?:\s*(.*)$", line.strip())
+            match = re.match(r"#\s*codon-fuzz(-[\w-]+)?:\s*(.*)$", line.strip())
             if not match:
                 continue
             key, value = match.group(1) or "", match.group(2)
@@ -114,6 +116,8 @@ def parse_case(path):
                 header["fields"][int(index)] = label
             elif key == "-split":
                 header["split"] = value.strip() not in ("0", "")
+            elif key == "-import-path":
+                header["import_paths"].append(os.path.join(REPOSITORY, value.strip()))
     if "entry" not in header or "returns" not in header or "args" not in header:
         raise ValueError(f"{path}: the header needs entry=, args= and returns=")
     header["args"] = header["args"].split(",")
@@ -123,6 +127,8 @@ def parse_case(path):
 # ------------------------------------------------------------------------------------------------------------ reference
 def run_reference(module_path, entry, types, returns, rows_path, out_path):
     """Child process: calls the entry function in CPython and writes the results as the runner does."""
+    for path in filter(None, os.environ.get("NES_FUZZ_IMPORT_PATHS", "").split(os.pathsep)):
+        sys.path.insert(0, path)
     spec = importlib.util.spec_from_file_location("fuzzcase", module_path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -254,6 +260,8 @@ def compare_split(reference, codon, labels):
 def run_nes(options, header, module, work, rows_tsv, out_path):
     command = [options.runner, "--compiler", options.compiler, "--entrypoint", f"{module}.{header['entry']}", "--import-path",
                work, "--returns", header["returns"], "--input", rows_tsv, "--rounds", "0", "--escaped", "1", "--output", out_path]
+    for path in header["import_paths"]:
+        command += ["--import-path", path]
     for index, kind in enumerate(header["args"]):
         command += ["--arg", f"column:{index}:{kind}"]
     if options.compiler == "Codon":
@@ -443,7 +451,8 @@ def run_case(path, options):
         ref_out = os.path.join(work, "cpython.out")
         reference = subprocess.run(
             [sys.executable, "-I", os.path.abspath(__file__), "--reference", module_path, header["entry"], ",".join(types),
-             returns, rows_json, ref_out], capture_output=True, text=True, timeout=options.timeout)
+             returns, rows_json, ref_out], capture_output=True, text=True, timeout=options.timeout,
+            env=dict(os.environ, NES_FUZZ_IMPORT_PATHS=os.pathsep.join(header["import_paths"])))
         if reference.returncode != 0:
             record.update(status="reference-error", detail=reference.stderr[-2000:])
             return record

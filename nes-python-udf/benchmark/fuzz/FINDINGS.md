@@ -721,3 +721,24 @@ Two real UDFs failed with `Optional` values inside containers.
 
 Results (`results/E113-*.jsonl`): real UDFs 141 ok (E112: 140; `openalex_normalize_license`), differential cases, urllib
 and the other repros unchanged; `min_optional_in_containers` ok.
+
+## The benchmark suite in the regression (E114, 2026-11-24)
+
+`regression.sh` has a fifth set, `benchmark-codon`: the UDFs of the benchmark suite, compared with CPython as the other
+sets are (correctness, not speed).
+
+- `cases/benchmark.json` (made by `sample_benchmark_inputs.py` from the downloaded UDFBench data, e.g.
+  /dev/shm/streamudfbench-data): the 24 INLINE UDFs of `benchmark/UdfBenchCodonNumba.test`, with their declared types and
+  40 input rows each, taken from the columns and constants that the test's queries give them. The rows are taken at
+  even steps through the file, mostly with non-empty arguments, plus two rows with an empty one. Also the 4 INLINE micro
+  UDFs of `benchmark/PythonUdf*.test` (`inc`, `upper`, `lcg`, `chunks`), with codon_diff's random rows. Not included:
+  the adapted `addnoise` (random noise, so it never equals CPython's result) and `cb_numpy.score` (CPython has no numpy
+  here; installing it needs a decision).
+- `gen_benchmark_cases.py` writes the 28 cases at each run: the UDF's module (or body) with the header. The UDFBench
+  module imports its functions from the package `StreamUDFBench.scalar`: codon_diff.py has a new header line
+  `codon-fuzz-import-path` (relative to the repository; the runner gets another `--import-path`, the reference the
+  directory on `sys.path`). The header pattern now accepts hyphens in the key.
+- In CPython, the sampled rows give values (not errors) for all UDFs; the `None` results are the rows with empty
+  arguments, and `jaccard` without shared authors.
+
+Results (`results/E114-*.jsonl`): benchmark 28 of 28 ok; the other four sets unchanged from E113 (real UDFs 141 ok).

@@ -1,0 +1,3378 @@
+[
+ {
+  "name": "udfbench_frequentterms",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "frequentterms",
+  "args": [
+   "VARSIZED",
+   "INT64"
+  ],
+  "returns": "VARSIZED",
+  "rows": 0,
+  "inputs": [
+   [
+    "<p>Trivedi, H. V. <em>Inscriptions of the Paramāras, Chandēllas, Kachchapaghātas and Two Minor Dynasties</em>, 2 parts. Corpus Inscriptionum Indicarum, v. 7, pt. 2. (New Delhi: Director General, Archaeological Survey of India, [1978]).</p>",
+    5
+   ],
+   [
+    "During the last decade, a debate arose regarding the timing and pattern of the last reconnection of the Black Sea \\\"Lake\\\" with the global ocean. On a geochemical basis, the radiocarbon age of Black Sea \\\"Lake\\\" surface water, during the time of reconnection, was determined to be similar to 8400 C-14 a. BP. Despite the potential bias induced by the hard water effect in lakes, the reconnection age was calibrated without any reservoir age correction, which led to an estimate of similar to 9400 cal a. BR Since knowledge for the actual calendar age has important hydrologic implications that would provide new insights regarding the mechanism of reconnection, determining the actual calendar age for the last reconnection remains important. Based upon modeling experiments and micropaleontological reconstructions, the Black Sea \\\"Lake\\\" reconnection occurred in two steps, as follows: 1) Initial Marine Inflow (IMI) followed by 2) a period of increasing basin salinity that led to the Disappearance of Lacustrine Species (DLS). In order to better define the actual calendar age for the last reconnection, a review of the sedimentary expressions of the IMI and DLS boundaries was performed in order to correlate them throughout the Black Sea sedimentary environments. This correlation reconciles the apparent inconsistency in the published radiocarbon dataset, and provides the atmospheric radiocarbon age of the last reconnection, which represents the reference for reservoir age calculations and which can be directly calibrated. We determine reservoir ages for the water column, as well as the reconnection calendar age to be similar to 9000 cal a. BP. At the reconnection with the global ocean, Black Sea \\\"Lake\\\" reservoir ages were non-negligible and water-depth-dependent, consistent with a weak water column stratification during the Early Holocene. The calibrated age of Initial Marine Inflow (9000 cal a. BP) implies that the former Bosphorus sill was shallower by similar to 10 m than is commonly assumed in the literature. Compared to the sedimentary context of the Sakarya coastal plain, this result suggests that the level of the isolated Black Sea was below the former Bosphorus sill depth at the time of the last reconnection. Furthermore, a lag of 900 yr between Initial Marine Inflow and the Disappearance of Lacustrine Species indicates that approximately ten centuries were needed to establish the currently observed two-way flow exchange with the global ocean. (C) 2011 Elsevier Ltd. All rights reserved.",
+    5
+   ],
+   [
+    "Moving from a general plate theory, a modified general shear deformable laminated plate theory (MGFSDT) exhibiting nonlinear curvatures but still allowing for some worth features of linear curvature models (von Karman) is formulated. Starting from MGFSDT partial differential equations, a minimal discretized model (Duffing equation) for symmetric cross-ply laminates nonlinear vibrations, whose coefficients account for shear deformability and nonlinear curvatures, is obtained via the Galerkin procedure. The variable features of such a Duffing model as obtainable via alternative kinematic assumptions at the continuum level are highlighted. Through the comparison of a number of underlying models in different technical situations, information on the influence of shear deformability on system nonlinear response and on the influence of nonlinear curvatures are obtained. Frequency–response curves through a multiple scale analysis are presented for different continuous models, kinds of material, mode numbers and boundary conditions.",
+    5
+   ],
+   [
+    "Mesh editing under constraints is a challenging task with numerous applications in geometric modeling, industrial design, and architectural form finding. Recent methods support constraint-based exploration of meshes with fixed connectivity, but commonly lack local control. Because constraints are often globally coupled, a local modification by the user can have global effects on the surface, making iterative design exploration and refinement difficult. Simply fixing a local region of interest a priori is problematic, as it is not clear in advance which parts of the mesh need to be modified to obtain an aesthetically pleasing solution that satisfies all constraints. We propose a novel framework for exploring local modifications of constrained meshes. Our solution consists of three steps. First, a user specifies target positions for one or more vertices. Our algorithm computes a sparse set of displacement vectors that satisfies the constraints and yields a smooth deformation. Then we build a linear subspace to allow realtime exploration of local variations that satisfy the constraints approximately. Finally, after interactive exploration, the result is optimized to fully satisfy the set of constraints. We evaluate our framework on meshes where each face is constrained to be planar.",
+    5
+   ],
+   [
+    "This paper studies the performance of sparse regression codes for lossy compression with the squared-error distortion criterion. In a sparse regression code, codewords are linear combinations of subsets of columns of a design matrix. It is shown that with minimum-distance encoding, sparse regression codes achieve the Shannon rate-distortion function for i.i.d. Gaussian sources $R^*(D)$ as well as the optimal excess-distortion exponent. This completes a previous result which showed that $R^*(D)$ and the optimal exponent were achievable for distortions below a certain threshold. The proof of the rate-distortion result is based on the second moment method, a popular technique to show that a non-negative random variable $X$ is strictly positive with high probability. In our context, $X$ is the number of codewords within target distortion $D$ of the source sequence. We first identify the reason behind the failure of the standard second moment method for certain distortions, and illustrate the different failure modes via a stylized example. We then use a refinement of the second moment method to show that $R^*(D)$ is achievable for all distortion values. Finally, the refinement technique is applied to Suen's correlation inequality to prove the achievability of the optimal Gaussian excess-distortion exponent.",
+    5
+   ],
+   [
+    "The use of micropatterned surfaces that bind HaloTag fusion proteins allows spatial organization of plasma membrane proteins for efficient visualization and quantification of protein–protein interactions in live cells.",
+    5
+   ],
+   [
+    "The existence of multidimensional lattice compactons in the discrete nonlinear Schr¨odinger equation in the  presence of fast periodic time modulations of the nonlinearity is demonstrated. By averaging over the period of the fast modulations, an effective averaged dynamical equation arises with coupling constants involving Bessel functions of the first and zeroth kinds.We show that these terms allow one to solve, at this averaged level, for exact discrete compacton solution configurations in the corresponding stationary equation. We focus on seven types  of compacton solutions. Single-site and vortex solutions are found to be always stable in the parametric regimes  we examined. Other solutions such as double-site in- and out-of-phase, four-site symmetric and antisymmetric,  and a five-site compacton solution are found to have regions of stability and instability in two-dimensional  parametric planes, involving variations of the strength of the coupling and of the nonlinearity. We also explore  the time evolution of the solutions and compare the dynamics according to the averaged equations with those of the original dynamical system. The possible observation of compactons in Bose-Einstein condensates loaded in a deep two-dimensional optical lattice with interactions modulated periodically in time is also discussed.",
+    5
+   ],
+   [
+    "When trying to discover, assess, and select cloud services, companies face many challenges, such as fast-moving markets, vast numbers of offerings, and highly ambiguous selection criteria. This publication presents the Open Service Compendium (OSC), an information system which supports businesses in their discovery, assessment and cloud service selection by offering a simple dynamic service description language, business-pertinent vocabularies, as well as matchmaking functionality. It contributes to the state of the art by offering a more practical, mature, simple, and usable approach than related works.",
+    5
+   ],
+   [
+    "Conceived in the early 1990s, Experience Replay (ER) has been shown to be a successful mechanism to allow online learning algorithms to reuse past experiences. Traditionally, ER can be applied to all machine learning paradigms (i.e., unsupervised, supervised, and reinforcement learning). Recently, ER has contributed to improving the performance of deep reinforcement learning. Yet, its application to many practical settings is still limited by the memory requirements of ER, necessary to explicitly store previous observations. To remedy this issue, we explore a novel approach, Online Contrastive Divergence with Generative Replay (OCD_GR), which uses the generative capability of Restricted Boltzmann Machines (RBMs) instead of recorded past experiences. The RBM is trained online, and does not require the system to store any of the observed data points. We compare OCD_GR to ER on 9 real-world datasets, considering a worst-case scenario (data points arriving in sorted order) as well as a more realistic one (sequential random-order data points). Our results show that in 64.28% of the cases OCD_GR outperforms ER and in the remaining 35.72% it has an almost equal performance, while having a considerably reduced space complexity (i.e., memory usage) at a comparable time complexity.",
+    5
+   ],
+   [
+    "We introduce a new type of states for light in multimode waveguides featuring strongly enhanced or reduced spectral correlations. Based on the experimentally measured multi-spectral transmission matrix of a multimode fiber, we generate a set of states that outperform the established \\\"principal modes\\\" in terms of the spectral stability of their output spatial field profiles. Inverting this concept also allows us to create states with a minimal spectral correlation width, whose output profiles are considerably more sensitive to a frequency change than typical input wavefronts. The resulting \\\"super-\\\" and \\\"anti-principal\\\" modes are made orthogonal to each other even in the presence of mode-dependent loss. By decomposing them in the principal mode basis, we show that the super-principal modes are formed via interference of principal modes with closeby delay times, whereas the anti-principal modes are a superposition of principal modes with the most different delay times available in the fiber. Such novel states are expected to have broad applications in fiber communication, imaging, and spectroscopy.",
+    5
+   ],
+   [
+    "3D reconstruction and 3D printing of subject-specific anatomy is a promising technology for supporting clinicians in the visualisation of disease progression and planning for surgical intervention. In this context, the 3D model is typically obtained from segmentation of magnetic resonance imaging (MRI), computed tomography (CT) or echocardiography images. Although these modalities allow imaging of the tissues in vivo, assessment of quality of the reconstruction is limited by the lack of a reference geometry as the subject-specific anatomy is unknown prior to image acquisition. In this work, an optical method based on 3D digital image correlation (3D-DIC) techniques is used to reconstruct the shape of the surface of an ex vivo porcine heart. This technique requires two digital charge-coupled device (CCD) cameras to provide full-field shape measurements and to generate a standard tessellation language (STL) file of the sample surface. The aim of this work was to quantify the error of 3D-DIC shape measurements using the additive manufacturing process. The limitations of 3D printed object resolution, the discrepancy in reconstruction of the surface of cardiac soft tissue and a 3D printed model of the same surface were evaluated. The results obtained demonstrated the ability of the 3D-DIC technique to reconstruct localised and detailed features on the cardiac surface with sub-millimeter accuracy.",
+    5
+   ],
+   [
+    "Report on final MEA performance and stability properties",
+    5
+   ],
+   [
+    "The negotiation is one of the most important phase of the process of buying and selling energy in electricity markets. Buyers and sellers know about their own trading behavior or the quality of their products. However, they can also gather data directly or indirectly from them through the exchange information before or during negotiation, even negotiators should also gather information about past behavior of the other parties, such as their trustworthiness and reputation. Hence, in this scope, reputation models play a more important role in decision-making process in the undertaken bilateral negotiation. Since the decision takes into account, not only the potential economic gain for supported player, but also the reliability of the contracts. Therefore, the reputation component represents the level of confidence that the supported player can have on the opponent’s service, i.e. in this case, the level of assurance that the opponent will fulfil the conditions established in the contract. This paper proposes a reputation computational model, included in DECON, a decision support system for bilateral contract negotiation, in order to enhance the decision-making process regarding the choice of the most suitable negotiation parties.",
+    5
+   ],
+   [
+    "Thermally activated building systems (TABS) can work as thermal energy storage (TES) systems, which are useful in shifting the energy use of space cooling and heating in buildings. The present study analyses and optimizes simple deterministic control concepts for radiant wall supplied by a heat pump for cooling purposes. First, the \\\"solar\\\" concept was studied, which was focused on exploiting the output of a photovoltaic (PV) array. Secondly, a \\\"peak load shifting\\\" concept exploiting the low electricity cost and high heat pump energy efficiency during night periods was evaluated. The results showed that the \\\"solar\\\" concept saved between 57% and 95% in comparison to a conventional control in different PV installed capacities. Moreover, the optimized \\\"peak load shifting\\\" concept had lower operation cost than the conventional control with most of the PV configurations proposed. Therefore, the study showed that the investment in the PV array was fully harnessed only with specific controls. Furthermore, the \\\"solar\\\" control concepts were found to help achieving the goals of net-zero energy buildings by maximising self-consumption of renewable energies in the building, as well as reducing the total imported/exported energy. The authors acknowledge the South Australian Department of State Development who have funded this research through the Premier’s Research Industry Fund – International Research Grant Program (IRGP 33). The work was partially funded by the Spanish government (ENE2015-64117-C5-1-R (MINECO/FEDER), ENE2015-64117-C5-3-R (MINECO/FEDER), and ULLE10-4E-1305). GREA is certified agent TECNIO in the category of technology developers from the Government of Catalonia.  The project has received funding from the European Union's      Horizon 2020 research and innovation programme under the Marie Sklodowska-Curie grant      agreement No 712949 (TECNIOspring PLUS) and from the Agency for Business      Competitiveness of the Government of Catalonia. The authors would like to thank the Catalan Government for the quality accreditation given to their research group (2017 SGR 1537) and the city hall of Puigverd de Lleida.",
+    5
+   ],
+   [
+    "DNA gyrase and topoisomerase IV are type IIa topoisomerases that are essential bacterial enzymes required to oversee the topological state of DNA during transcription and replication processes. Their ATPase domains, GyrB and ParE, respectively, are recognized as viable targets for small molecule inhibitors, however, no synthetic or natural product GyrB/ParE inhibitors have so far reached the clinic for use as novel antibacterial agents, except for novobiocin which was withdrawn from the market. In the present study, a series of substituted oxadiazoles have been designed and synthesized as potential DNA gyrase inhibitors. Structure-based optimization resulted in the identification of compound 35, displaying an IC50 of 1.2 mM for Escherichia coli DNA gyrase, while also exhibiting a balanced low micromolar inhibition of E. coli topoisomerase IV and of the respective Staphylococcus aureus homologues. The most promising inhibitors identified from each series were ultimately evaluated against selected Grampositive and Gram-negative bacterial strains, of which compound 35 inhibited Enterococcus faecalis with a MIC90 of 75 mM. OuDNA gyrase and topoisomerase IV are type IIa topoisomerases that are essential bacterial enzymes required to oversee the topological state of DNA during transcription and replication processes. Their ATPase domains, GyrB and ParE, respectively, are recognized as viable targets for small molecule inhibitors, however, no synthetic or natural product GyrB/ParE inhibitors have so far reached the clinic for use as novel antibacterial agents, except for novobiocin which was withdrawn from the market. In the present study, a series of substituted oxadiazoles have been designed and synthesized as potential DNA gyrase inhibitors. Structure-based optimization resulted in the identification of compound 35, displaying an IC50 of 1.2 mM for Escherichia coli DNA gyrase, while also exhibiting a balanced low micromolar inhibition of E. coli topoisomerase IV and of the respective Staphylococcus aureus homologues. The most promising inhibitors identified from each series were ultimately evaluated against selected Grampositive and Gram-negative bacterial strains, of which compound 35 inhibited Enterococcus faecalis with a MIC90 of 75 mM. Our study thus provides further insight into the structural requirements of substituted oxadiazoles for dual inhibition of DNA gyrase and topoisomerase IVr study thus provides further insight into the structural requirements of substituted oxadiazoles for dual inhibition of DNA gyrase and topoisomerase IV.",
+    5
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>.",
+    5
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>.",
+    5
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden.",
+    5
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden.",
+    5
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>.",
+    5
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>.",
+    5
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden.",
+    5
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden.",
+    5
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>.",
+    5
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden.",
+    5
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden.",
+    5
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>.",
+    5
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden.",
+    5
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>.",
+    5
+   ],
+   [
+    "<jats:title>Abstract</jats:title>                <jats:p>Nearly zero energy buildings (NZEBs) are required as the minimum standard for all new buildings in Europe by January 2021. These buildings should, according to the Energy Performance of Buildings Directive (EPBD) [1], be cost optimal, i.e. the cost of constructing and operating the building over its lifetime should be at its minimum. The EU Horizon 2020 research project CoNZEBs, identify and assess technology solution sets that lead to significant cost reductions of new NZEBs in four EU member states. The project initially identified baseline costs for minimum energy performance buildings, NZEB and beyond NZEB in the four countries and then a number of solution sets with lower investment costs than those of typical NZEBs. The next step was to carry out life cycle cost and environmental assessment analyses on the identified solution sets and compare these to minimum energy performance, typical NZEB and beyond NZEB buildings. The results of this work for one of the countries – Denmark – is presented below as an example.</jats:p>",
+    5
+   ],
+   [
+    "We present new measurements of the cosmic cold molecular gas evolution out to redshift 6 based on systematic mining of the ALMA public archive in the COSMOS deep field (A3COSMOS). Our A3COSMOS dataset contains ~700 galaxies (0.3 &lt; z &lt; 6) with high-confidence ALMA detections in the (sub-)millimeter continuum and multi-wavelength spectral energy distributions (SEDs). Multiple gas mass calibration methods are compared and biases in band conversions (from observed ALMA wavelength to rest-frame Rayleigh-Jeans(RJ)-tail continuum) have been tested. Combining our A3COSMOS sample with ~1,000 CO-observed galaxies at 0 &lt; z &lt; 4 (75% at z &lt; 0.1), we parameterize galaxies' molecular gas depletion time and molecular gas to stellar mass ratio (gas fraction) each as a function of the stellar mass, offset from the star-forming main sequence (Delta MS) and cosmic age (or redshift). Our proposed functional form provides a statistically better fit to current data (than functional forms in the literature), and implies a \\\"downsizing\\\" effect (i.e., more-massive galaxies evolve earlier than less-massive ones) and \\\"mass-quenching\\\" (gas consumption slows down with cosmic time for massive galaxies but speeds up for low-mass ones). Adopting galaxy stellar mass functions and applying our function for gas mass calculation, we for the first time infer the cosmic cold molecular gas density evolution out to redshift 6 and find agreement with CO blind surveys as well as semi-analytic modeling. These together provide a coherent picture of cold molecular gas, SFR and stellar mass evolution in galaxies across cosmic time.",
+    5
+   ],
+   [
+    "The transmission process of an infectious agent creates a connected chain of hosts linked by transmission events, known as a transmission chain. Reconstructing transmission chains remains a challenging endeavour, except in rare cases characterized by intense surveillance and epidemiological inquiry. Inference frameworks attempt to estimate or approximate these transmission chains but the accuracy and validity of such methods generally lack formal assessment on datasets for which the actual transmission chain was observed. We here introduce nosoi, an open-source r package that offers a complete, tunable and expandable agent-based framework to simulate transmission chains under a wide range of epidemiological scenarios for single-host and dual-host epidemics. nosoi is accessible through GitHub and CRAN, and is accompanied by extensive documentation, providing help and practical examples to assist users in setting up their own simulations. Once infected, each host or agent can undergo a series of events during each time step, such as moving (between locations) or transmitting the infection, all of these being driven by user-specified rules or data, such as travel patterns between locations. nosoi is able to generate a multitude of epidemic scenarios, that can—for example—be used to validate a wide range of reconstruction methods, including epidemic modelling and phylodynamic analyses. nosoi also offers a comprehensive framework to leverage empirically acquired data, allowing the user to explore how variations in parameters can affect epidemic potential. Aside from research questions, nosoi can provide lecturers with a complete teaching tool to offer students a hands-on exploration of the dynamics of epidemiological processes and the factors that impact it. Because the package does not rely on mathematical formalism but uses a more intuitive algorithmic approach, even extensive changes of the entire model can be easily and quickly implemented.",
+    5
+   ],
+   [
+    "Archaeological research is radically transforming the view that the Amazon basin and surrounding areas witnessed limited societal development before European contact. Nevertheless, uncertainty remains on the nature of the subsistence systems and the role that aquatic resources, terrestrial mammalian game, and plants had in supporting population growth, geographic dispersal, cultural adaptations and political complexity during the later stages of the pre-Columbian era. This is exacerbated by the general paucity of archaeological human remains enabling individual dietary reconstructions. Here we use stable carbon and nitrogen isotope analysis of bone collagen to reconstruct the diets of human individuals from São Luís Island (Brazilian Amazon coast) dated between ca. 1800 and 1000 cal BP and associated with distinct ceramic traditions. We expanded our analysis to include previously published data from Maracá and Marajó Island, in the eastern Amazon. Quantitative estimates of the caloric contributions from food groups and their relative nutrients using a Bayesian Mixing Model revealed distinct subsistence strategies, consisting predominantly of plants and terrestrial mammals and variably complemented with aquatic resources. This study offers novel quantitative information on the extent distinct food categories of polyculture agroforestry systems fulfilled the caloric and protein requirements of Late Holocene pre-Columbian populations in the Amazon basin. Introduction Results - Stable isotope analysis and Bayesian dietary reconstruction Discussion Methods - Geographic and archaeological contexts - Sample preparation for stable isotopic analysis - Statistical analysis and Bayesian stable isotope mixing models",
+    5
+   ],
+   [
+    "Distortion of acoustic wave caused by nonlinear propagation transfers acoustic energy into higher harmonics of the transmitted signal. When operating several broadband echosounders with non-overlapping frequency bands to cover a wide frequency range, higher harmonics generated by one band may interfere with the fundamental band of others. This interference (i.e., crosstalk) can adversely affect the measured backscattered amplitude frequency response and in some circumstances, appears as spurious targets above and/or below the main target in pulse-compressed echograms. The nonlinear propagation of frequency-modulated acoustic waves in a directional beam was modeled and used to assess methods to reduce the deleterious effects of harmonic components in the signal, and was also compared to field experiments using the seabed echo and a metallic target sphere, with good agreement. Two methods are shown to materially reduce crosstalk: (1) reduction in transmit power, which reduces crosstalk amplitude by a larger amount than the associated reduction in transmit power, and (2) selection of a proper Fourier window length in the processing stage. The effect of crosstalk was small (<0.4 dB or 10%) for area backscattering measurements, but could be several dB for target strength measurements at different frequencies, depending on the transmit signals and processing parameters.",
+    5
+   ],
+   [
+    "With the expansion of research in the field of more electric aircraft (MEA), demand for more efficient power-electronic converters is increasing. LLC converters are one of the most used typologies in terms of energy density and efficiency for both automotive and aerospace applications. However, especially in the case of aerospace application, a fault-tolerant topology is required. This paper presents a new LLC-based resonant converter with multiple re-configurable fault-tolerant architecture to address this issue. The proposed converter, with the help of a specially designed transformer and six extra semiconductor switches, can re-configure the converter in such a way that in the event of a catastrophic fault in one or more semiconductor switches, the converter can still maintain the nominal output voltage and current, so that the aircraft does not lose its critical functionality.",
+    5
+   ],
+   [
+    "Workshop: Multi-annual to Decadal Climate Predictability in the North Atlantic-Arctic Sector",
+    5
+   ],
+   [
+    "Correlation matrix of the systematic uncertainty in the absolute differential cross section as a function of $p_{T}(\\\\ell_{1})+p_{T}(\\\\ell_{2})$ .",
+    5
+   ],
+   [
+    "<jats:p>Virtual coaching systems show great potential for meeting the challenges of demographic change. However, the proportion of older users in the field of digital technologies is far behind that of younger people. As part of the e-VITA project, semi-structured interviews were conducted in Japan, France, Italy and Germany with 58 people aged 65 and over, and the content was analyzed with the aim of obtaining information about how older adults organize their everyday lives, also with regard to the COVID-19 pandemic, how they deal with their health, what role digital technologies play in the lives of the interviewees and why they oppose progressive digitization. Second, the survey asked why the older adults oppose a virtual coach, which is to be developed in the e-VITA project to support older adults in healthy and active aging, and what barriers they see in a possible implementation. It was found that older respondents lead active, varied lives and that the COVID-19 pandemic contributed to the increased use of digital solutions. In addition, respondents were consciously addressing their own health. With regard to a virtual coach, barriers were seen primarily in the area of data security and sharing. It can be concluded from this that heterogeneity among older user groups should be taken into account when developing virtual coaches. In addition, aspects of data security and data protection should be presented in a clearly understandable and transparent manner.</jats:p>",
+    5
+   ],
+   [
+    "",
+    5
+   ],
+   [
+    "",
+    5
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_jaccard",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "jaccard",
+  "args": [
+   "VARSIZED",
+   "VARSIZED"
+  ],
+  "returns": "FLOAT64",
+  "rows": 0,
+  "inputs": [
+   [
+    "Trivedi, H. V.",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "[\"Samuel Blanquart\",\"Samuel Blanquart\",\"Samuel Blanquart\",\"Olivier Gascuel\"]",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "Vittoriosi, Alice",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "[\"C Zachskorn\",\"I M Melzer\",\"Sara B. Mateus Fernández\",\"M. Hrabě de Angelis\",\"Sebastian Newrzela\",\"G Michel\",\"Manfred Schmidt\",\"Anna Jauch\",\"Michel Mittelbronn\",\"Cynthia C. Bartholomae\",\"M Eißmann\",\"Nadine Haetscher\",\"Michael A. Rieger\",\"P Finkenwirth\",\"B Schoell\",\"Gerald Hoefler\",\"Manuel Grez\",\"Martin Zörnig\"]",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "[\"Nikolaos Fountoulakis\",\"Elisabetta Candellero\"]",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "[\"de Arruda, Guilherme Ferraz\",\"Barbieri, André Luiz\",\"Rodriguez, Pablo Martín\",\"Moreno, Yamir\",\"Costa, Luciano da Fontoura\",\"Rodrigues, Francisco Aparecido\"]",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "[\"Richard G. Compton\",\"Christopher Batchelor-McAuley\"]",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "[\"Maggi, Claudio\",\"MARINI BETTOLO MARCONI, Umberto\",\"Gnan, Nicoletta\",\"Di Leonardo, R.\"]",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "[\"Michele Parrinello\",\"Michele Parrinello\",\"James McCarty\",\"Omar Valsson\",\"Omar Valsson\"]",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "[\"N. Marchili\",\"Chris Pearson\",\"Chris Pearson\",\"Chris Pearson\",\"Trevor Fulton\",\"David A. Naylor\",\"Gibion Makiwa\",\"Nanyao Lu\",\"P. Imhof\",\"Jeremy Zaretski\",\"R. Hopwood\",\"Locke D. Spencer\",\"T. Lim\",\"T. Lim\",\"Matthew Joseph Griffin\",\"Ivan Valtchanov\",\"Edward Polehampton\",\"Edward Polehampton\"]",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "[\"Bob Simpson\",\"Elena Burgos-Martinez\",\"Margaret Sleeboom-Faulkner\",\"James McMurray\"]",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "Anon",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "[\"Richard P. Baum\",\"Dieter Hörsch\",\"Karin Niepsch\",\"Holger Franz\",\"Vikas Prasad\",\"Merten Hommann\",\"Arthur Jochems\",\"Daniel Kaemmerer\",\"Dirk Mueller\",\"Franz C Robiller\",\"Aviral Singh\",\"Harshad R. Kulkarni\",\"Philippe Lambin\"]",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "[\"Simone Meloni\",\"Alberto Giacomello\",\"Chantal Valeriani\",\"S Marchio\",\"Carlo Massimo Casciola\"]",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "[\"Jason C. Levine\",\"Jon D. Elhai\",\"Dmitri Rozgonjuk\",\"Dmitri Rozgonjuk\",\"Brian J. Hall\",\"Brian J. Hall\"]",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "[\"Sebastian Kwiatkowski\",\"Qiong Guo\",\"Chao Xu\",\"Shanhui Liao\",\"Xiaoming Tu\",\"Huijuan Yu\",\"Gao Wu\",\"Weronika Tomaka\",\"Jakub Drozak\",\"Jinrong Min\"]",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "Meise Botanic Garden",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "Meise Botanic Garden",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "Meise Botanic Garden",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "Meise Botanic Garden",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "Meise Botanic Garden",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "Meise Botanic Garden",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "Meise Botanic Garden",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "Meise Botanic Garden",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "Meise Botanic Garden",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "Meise Botanic Garden",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "Meise Botanic Garden",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "Meise Botanic Garden",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "Meise Botanic Garden",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "Meise Botanic Garden",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "[\"Dirk Reheul\",\"Mohamed Mysara\",\"Vicky M. Temperton\",\"Nico Boon\",\"Emma Hernandez-Sanabria\",\"Tom G.L. Vandekerckhove\",\"Pieter Monsieurs\",\"Marie-Christine Van Labeke\",\"Nicolai David Jablonowski\",\"Oliver Grunert\",\"Siegfried E. Vlaeminck\",\"Siegfried E. Vlaeminck\",\"Ana A. Robles-Aguilar\",\"Ana A. Robles-Aguilar\",\"Silvia D. Schrey\"]",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "ROMAN, Nicoleta",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "Fulong Wu",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "[\"Ole A. Andreassen\",\"Christian K. Tamnes\",\"Christian K. Tamnes\",\"Jaroslav Rokicki\",\"Jaroslav Rokicki\",\"Tobias Kaufmann\",\"Dennis van der Meer\",\"Dennis van der Meer\",\"Dag Alnæs\",\"Lars T. Westlye\",\"Lars T. Westlye\",\"Torgeir Moberget\",\"Torgeir Moberget\",\"Nhat Trung Doan\",\"Linn B. Norbom\",\"Linn B. Norbom\"]",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "[\"Martina Ferrando\",\"Martina Ferrando\",\"Tianzhen Hong\",\"Xuan Luo\",\"Francesco Causone\"]",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "[\"Haohua Qin\",\"Lantian Guo\",\"Lantian Guo\",\"Sensen Guo\",\"Fei Hao\",\"Xiaoyan Cai\"]",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "[\"Emanuela Podda\",\"Francesco Vigna\"]",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "[\"Julia Hesse\",\"Roman Langrehr\",\"Dennis Hofheinz\",\"Lisa Kohl\"]",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "[\"Daniel Gómez\",\"Mireya de Diego\"]",
+    "[\"Guy Boucher\"]"
+   ],
+   [
+    "[\"Susmita Chakravorty\",\"Pierre-Olivier Petrucci\",\"Sudeb Ranjan Datta\",\"Jonathan Ferreira\",\"Joern Wilms\",\"Jonatan Jacquemin-Ide\",\"Maica Clavel\",\"Gregoire Marcel\",\"Jerome Rodriguez\",\"Julien Malzac\",\"Renaud Belmont\",\"Stephane Corbel\",\"Mickael Coriat\",\"Gilles Henri\",\"Maxime Parra\"]",
+    "[\"Guy Boucher\"]"
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_jsonparse",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "jsonparse",
+  "args": [
+   "VARSIZED",
+   "VARSIZED"
+  ],
+  "returns": "VARSIZED",
+  "rows": 0,
+  "inputs": [
+   [
+    "{\"doi\":\"nih_________::441dbfcb3a89fc30383c273418844795\",\"amount\":\"0.0\",\"totalpubs\":\"0\",\"sdate\":\"1990-01-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::454b7e85966851023c4f815a97d3e283\",\"amount\":\"0.0\",\"totalpubs\":\"0\",\"sdate\":\"1991-03-15\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::a50f4a4cf914bf604f2906c6c55ddee6\",\"amount\":\"0.0\",\"totalpubs\":\"0\",\"sdate\":\"1992-03-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::9b2c8429c2d117d12b6dc792a5df7959\",\"amount\":\"0.0\",\"totalpubs\":\"0\",\"sdate\":\"1993-01-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::eba9c2ff767459a41d60c0ae4687b123\",\"amount\":\"0.0\",\"totalpubs\":\"0\",\"sdate\":\"1994-03-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nsf_________::fb42962168cf2a7193a0b2d641feaa8a\",\"amount\":\"0.0\",\"totalpubs\":\"1\",\"sdate\":\"1995-02-15\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::86daafb1f0a62880fcd5c005cf399dcd\",\"amount\":\"0.0\",\"totalpubs\":\"0\",\"sdate\":\"1996-03-13\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::d2a92a036796ad4837804e239de30c2a\",\"amount\":\"303233.0\",\"totalpubs\":\"0\",\"sdate\":\"1997-04-10\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::e51b35fabbe1825e88d99e70920035ed\",\"amount\":\"131563.0\",\"totalpubs\":\"0\",\"sdate\":\"1998-02-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nsf_________::e8d97469c75d03487ca63b285beaccfe\",\"amount\":\"0.0\",\"totalpubs\":\"0\",\"sdate\":\"1998-11-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::d8f6d39d4ba357cd5c07a62524b82160\",\"amount\":\"0.0\",\"totalpubs\":\"0\",\"sdate\":\"1999-09-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nsf_________::41ec0bf9dc30060beceef5e0f1a49b25\",\"amount\":\"0.0\",\"totalpubs\":\"0\",\"sdate\":\"2000-09-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::11fbad33bf634ec7a6ec194cc28fb418\",\"amount\":\"276879.0\",\"totalpubs\":\"0\",\"sdate\":\"2001-07-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::907a0f1c0202197b43d3cf087a3ce22b\",\"amount\":\"226500.0\",\"totalpubs\":\"0\",\"sdate\":\"2002-05-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::1f603502cb8129934dc8f637cc531738\",\"amount\":\"427423.0\",\"totalpubs\":\"0\",\"sdate\":\"2002-12-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::80b60233a6570026e86b8f90a66576e1\",\"amount\":\"472817.0\",\"totalpubs\":\"0\",\"sdate\":\"2003-09-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nsf_________::9f024955f8a89c14117aa319f77bdfa0\",\"amount\":\"0.0\",\"totalpubs\":\"1\",\"sdate\":\"2004-07-15\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nwo_________::b71b8e086694ad842c60a184d729ddf6\",\"amount\":\"0.0\",\"totalpubs\":\"0\",\"sdate\":\"2005-04-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::a3e58b64969c391cee3d85b276b06f10\",\"amount\":\"1037283.0\",\"totalpubs\":\"0\",\"sdate\":\"2005-09-30\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::0179508992e44c0dc09784babfb32f62\",\"amount\":\"461163.0\",\"totalpubs\":\"0\",\"sdate\":\"2006-09-15\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::807f525003191ff1d5795c20b869ee30\",\"amount\":\"431220.0\",\"totalpubs\":\"0\",\"sdate\":\"2007-07-18\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::21f9648d6d7ce605f3749bf1209ac79e\",\"amount\":\"363366.0\",\"totalpubs\":\"0\",\"sdate\":\"2008-04-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::43cb8140e9b653bec770b5490b7ffdac\",\"amount\":\"313339.0\",\"totalpubs\":\"1\",\"sdate\":\"2008-09-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"sfi_________::e30598274471343af3ea734abbdba6c1\",\"amount\":\"7000.0\",\"totalpubs\":\"0\",\"sdate\":\"2009-08-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::6250380ad8263db54a770f3f6d265ffb\",\"amount\":\"228000.0\",\"totalpubs\":\"0\",\"sdate\":\"2010-02-03\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::3ec1776b1d42b7a9ae5c775b6d1a3ecb\",\"amount\":\"305789.0\",\"totalpubs\":\"0\",\"sdate\":\"2010-09-09\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::3826c7697e7ff51c924b5111e5fe9bfd\",\"amount\":\"8000.0\",\"totalpubs\":\"0\",\"sdate\":\"2011-06-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"corda_______::6f203588e25163ed8d65c32d7911d5fb\",\"amount\":\"0.0\",\"totalpubs\":\"1\",\"sdate\":\"2012-02-08\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nsf_________::cc63ad406bd891ff2950a7dd800e8d25\",\"amount\":\"0.0\",\"totalpubs\":\"3\",\"sdate\":\"2012-09-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nsf_________::53a5fa2bd017fbc2ba4a26598fe29561\",\"amount\":\"0.0\",\"totalpubs\":\"0\",\"sdate\":\"2013-08-15\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"snsf________::4469365e05fa4320e23727a00b6b69e4\",\"amount\":\"351802.0\",\"totalpubs\":\"0\",\"sdate\":\"2014-01-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"aka_________::f88a895bc17251928576d218594ab2ab\",\"amount\":\"1200.0\",\"totalpubs\":\"0\",\"sdate\":\"2015-01-23\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nsf_________::f1fdd917f7feac29241d12abd8af983b\",\"amount\":\"0.0\",\"totalpubs\":\"0\",\"sdate\":\"2015-09-15\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::d0766b97fad38c5610777379b41a385e\",\"amount\":\"62066.0\",\"totalpubs\":\"1\",\"sdate\":\"2016-07-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nsf_________::55df09daf0c1ef1e78fae89677f09387\",\"amount\":\"0.0\",\"totalpubs\":\"0\",\"sdate\":\"2017-05-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nwo_________::478d3a5c18826676969f8abbf1b2e1fd\",\"amount\":\"0.0\",\"totalpubs\":\"0\",\"sdate\":\"2017-12-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::c264334263d270c7f3fc169b23d07178\",\"amount\":\"367111.0\",\"totalpubs\":\"0\",\"sdate\":\"2018-09-12\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::7ca8782bb02d5fd1c3d609ea1e5a6b82\",\"amount\":\"0.0\",\"totalpubs\":\"0\",\"sdate\":\"2019-07-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::4185ec9546a21d52d42326ec755f384d\",\"amount\":\"563025.0\",\"totalpubs\":\"0\",\"sdate\":\"2020-06-01\"}",
+    "doi"
+   ],
+   [
+    "{\"doi\":\"nih_________::dfef341ad8092116c00c4c5d4634d538\",\"amount\":\"416543.0\",\"totalpubs\":\"0\",\"sdate\":\"2021-05-01\"}",
+    "doi"
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_clean",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "clean",
+  "args": [
+   "VARSIZED"
+  ],
+  "returns": "VARSIZED",
+  "rows": 0,
+  "inputs": [
+   [
+    "Trivedi, H. V."
+   ],
+   [
+    "[\"Samuel Blanquart\",\"Samuel Blanquart\",\"Samuel Blanquart\",\"Olivier Gascuel\"]"
+   ],
+   [
+    "Vittoriosi, Alice"
+   ],
+   [
+    "[\"C Zachskorn\",\"I M Melzer\",\"Sara B. Mateus Fernández\",\"M. Hrabě de Angelis\",\"Sebastian Newrzela\",\"G Michel\",\"Manfred Schmidt\",\"Anna Jauch\",\"Michel Mittelbronn\",\"Cynthia C. Bartholomae\",\"M Eißmann\",\"Nadine Haetscher\",\"Michael A. Rieger\",\"P Finkenwirth\",\"B Schoell\",\"Gerald Hoefler\",\"Manuel Grez\",\"Martin Zörnig\"]"
+   ],
+   [
+    "[\"Nikolaos Fountoulakis\",\"Elisabetta Candellero\"]"
+   ],
+   [
+    "[\"de Arruda, Guilherme Ferraz\",\"Barbieri, André Luiz\",\"Rodriguez, Pablo Martín\",\"Moreno, Yamir\",\"Costa, Luciano da Fontoura\",\"Rodrigues, Francisco Aparecido\"]"
+   ],
+   [
+    "[\"Richard G. Compton\",\"Christopher Batchelor-McAuley\"]"
+   ],
+   [
+    "[\"Maggi, Claudio\",\"MARINI BETTOLO MARCONI, Umberto\",\"Gnan, Nicoletta\",\"Di Leonardo, R.\"]"
+   ],
+   [
+    "[\"Michele Parrinello\",\"Michele Parrinello\",\"James McCarty\",\"Omar Valsson\",\"Omar Valsson\"]"
+   ],
+   [
+    "[\"N. Marchili\",\"Chris Pearson\",\"Chris Pearson\",\"Chris Pearson\",\"Trevor Fulton\",\"David A. Naylor\",\"Gibion Makiwa\",\"Nanyao Lu\",\"P. Imhof\",\"Jeremy Zaretski\",\"R. Hopwood\",\"Locke D. Spencer\",\"T. Lim\",\"T. Lim\",\"Matthew Joseph Griffin\",\"Ivan Valtchanov\",\"Edward Polehampton\",\"Edward Polehampton\"]"
+   ],
+   [
+    "[\"Bob Simpson\",\"Elena Burgos-Martinez\",\"Margaret Sleeboom-Faulkner\",\"James McMurray\"]"
+   ],
+   [
+    "Anon"
+   ],
+   [
+    "[\"Richard P. Baum\",\"Dieter Hörsch\",\"Karin Niepsch\",\"Holger Franz\",\"Vikas Prasad\",\"Merten Hommann\",\"Arthur Jochems\",\"Daniel Kaemmerer\",\"Dirk Mueller\",\"Franz C Robiller\",\"Aviral Singh\",\"Harshad R. Kulkarni\",\"Philippe Lambin\"]"
+   ],
+   [
+    "[\"Simone Meloni\",\"Alberto Giacomello\",\"Chantal Valeriani\",\"S Marchio\",\"Carlo Massimo Casciola\"]"
+   ],
+   [
+    "[\"Jason C. Levine\",\"Jon D. Elhai\",\"Dmitri Rozgonjuk\",\"Dmitri Rozgonjuk\",\"Brian J. Hall\",\"Brian J. Hall\"]"
+   ],
+   [
+    "[\"Sebastian Kwiatkowski\",\"Qiong Guo\",\"Chao Xu\",\"Shanhui Liao\",\"Xiaoming Tu\",\"Huijuan Yu\",\"Gao Wu\",\"Weronika Tomaka\",\"Jakub Drozak\",\"Jinrong Min\"]"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "[\"Dirk Reheul\",\"Mohamed Mysara\",\"Vicky M. Temperton\",\"Nico Boon\",\"Emma Hernandez-Sanabria\",\"Tom G.L. Vandekerckhove\",\"Pieter Monsieurs\",\"Marie-Christine Van Labeke\",\"Nicolai David Jablonowski\",\"Oliver Grunert\",\"Siegfried E. Vlaeminck\",\"Siegfried E. Vlaeminck\",\"Ana A. Robles-Aguilar\",\"Ana A. Robles-Aguilar\",\"Silvia D. Schrey\"]"
+   ],
+   [
+    "ROMAN, Nicoleta"
+   ],
+   [
+    "Fulong Wu"
+   ],
+   [
+    "[\"Ole A. Andreassen\",\"Christian K. Tamnes\",\"Christian K. Tamnes\",\"Jaroslav Rokicki\",\"Jaroslav Rokicki\",\"Tobias Kaufmann\",\"Dennis van der Meer\",\"Dennis van der Meer\",\"Dag Alnæs\",\"Lars T. Westlye\",\"Lars T. Westlye\",\"Torgeir Moberget\",\"Torgeir Moberget\",\"Nhat Trung Doan\",\"Linn B. Norbom\",\"Linn B. Norbom\"]"
+   ],
+   [
+    "[\"Martina Ferrando\",\"Martina Ferrando\",\"Tianzhen Hong\",\"Xuan Luo\",\"Francesco Causone\"]"
+   ],
+   [
+    "[\"Haohua Qin\",\"Lantian Guo\",\"Lantian Guo\",\"Sensen Guo\",\"Fei Hao\",\"Xiaoyan Cai\"]"
+   ],
+   [
+    "[\"Emanuela Podda\",\"Francesco Vigna\"]"
+   ],
+   [
+    "[\"Julia Hesse\",\"Roman Langrehr\",\"Dennis Hofheinz\",\"Lisa Kohl\"]"
+   ],
+   [
+    "[\"Daniel Gómez\",\"Mireya de Diego\"]"
+   ],
+   [
+    "[\"Susmita Chakravorty\",\"Pierre-Olivier Petrucci\",\"Sudeb Ranjan Datta\",\"Jonathan Ferreira\",\"Joern Wilms\",\"Jonatan Jacquemin-Ide\",\"Maica Clavel\",\"Gregoire Marcel\",\"Jerome Rodriguez\",\"Julien Malzac\",\"Renaud Belmont\",\"Stephane Corbel\",\"Mickael Coriat\",\"Gilles Henri\",\"Maxime Parra\"]"
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_cleandate",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "cleandate",
+  "args": [
+   "VARSIZED"
+  ],
+  "returns": "VARSIZED",
+  "rows": 0,
+  "inputs": [
+   [
+    "1990-02-01"
+   ],
+   [
+    "2004-12-14"
+   ],
+   [
+    "2008-09-02"
+   ],
+   [
+    "2010-06-04"
+   ],
+   [
+    "2011-08-03"
+   ],
+   [
+    "2012-01-01"
+   ],
+   [
+    "2013-03-19"
+   ],
+   [
+    "2013-10-29"
+   ],
+   [
+    "2014-01-01"
+   ],
+   [
+    "2014-01-01"
+   ],
+   [
+    "2015-01-01"
+   ],
+   [
+    "2015-10-01"
+   ],
+   [
+    "2016-01-01"
+   ],
+   [
+    "2016-07-05"
+   ],
+   [
+    "2016-01-01"
+   ],
+   [
+    "2017-01-01"
+   ],
+   [
+    "2017-01-01"
+   ],
+   [
+    "2017-10-04"
+   ],
+   [
+    "2018-01-17"
+   ],
+   [
+    "2018-04-30"
+   ],
+   [
+    "2018-01-01"
+   ],
+   [
+    "2018-01-01"
+   ],
+   [
+    "2019-02-01"
+   ],
+   [
+    "2019-05-09"
+   ],
+   [
+    "2019-05-01"
+   ],
+   [
+    "2019-05-18"
+   ],
+   [
+    "2019-05-20"
+   ],
+   [
+    "2019-05-22"
+   ],
+   [
+    "2019-06-01"
+   ],
+   [
+    "2019-09-20"
+   ],
+   [
+    "2019-12-24"
+   ],
+   [
+    "2020-01-01"
+   ],
+   [
+    "2020-08-01"
+   ],
+   [
+    "2020-11-01"
+   ],
+   [
+    "2021-03-15"
+   ],
+   [
+    "2021-01-01"
+   ],
+   [
+    "2021-10-14"
+   ],
+   [
+    "2022-01-01"
+   ],
+   [
+    "2022-06-29"
+   ],
+   [
+    "2022-01-01"
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_converttoeuro",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "converttoeuro",
+  "args": [
+   "FLOAT64",
+   "VARSIZED"
+  ],
+  "returns": "FLOAT64",
+  "rows": 0,
+  "inputs": [
+   [
+    4306.18,
+    "EUR"
+   ],
+   [
+    2600.61,
+    "EUR"
+   ],
+   [
+    1845.3,
+    "EUR"
+   ],
+   [
+    2709.82,
+    "EUR"
+   ],
+   [
+    2160.94,
+    "EUR"
+   ],
+   [
+    1108.56,
+    "EUR"
+   ],
+   [
+    739.01,
+    "EUR"
+   ],
+   [
+    3553.34,
+    "EUR"
+   ],
+   [
+    1721.55,
+    "EUR"
+   ],
+   [
+    1751.74,
+    "EUR"
+   ],
+   [
+    2653.09,
+    "EUR"
+   ],
+   [
+    1583.3,
+    "EUR"
+   ],
+   [
+    2410.42,
+    "EUR"
+   ],
+   [
+    1873.45,
+    "EUR"
+   ],
+   [
+    1397.96,
+    "EUR"
+   ],
+   [
+    2119.44,
+    "EUR"
+   ],
+   [
+    2209.54,
+    "EUR"
+   ],
+   [
+    2280.37,
+    "EUR"
+   ],
+   [
+    1495.0,
+    "EUR"
+   ],
+   [
+    2368.0,
+    "EUR"
+   ],
+   [
+    968.56,
+    "EUR"
+   ],
+   [
+    2281.81,
+    "EUR"
+   ],
+   [
+    3000.0,
+    "EUR"
+   ],
+   [
+    1487.0,
+    "EUR"
+   ],
+   [
+    1972.56,
+    "EUR"
+   ],
+   [
+    609.27,
+    "EUR"
+   ],
+   [
+    3708.25,
+    "EUR"
+   ],
+   [
+    1500.0,
+    "EUR"
+   ],
+   [
+    2193.71,
+    "EUR"
+   ],
+   [
+    1112.16,
+    "EUR"
+   ],
+   [
+    1593.16,
+    "EUR"
+   ],
+   [
+    2253.27,
+    "EUR"
+   ],
+   [
+    1745.6,
+    "EUR"
+   ],
+   [
+    1833.19,
+    "EUR"
+   ],
+   [
+    2018.92,
+    "EUR"
+   ],
+   [
+    1518.21,
+    "EUR"
+   ],
+   [
+    1000.0,
+    "EUR"
+   ],
+   [
+    3026.28,
+    "EUR"
+   ],
+   [
+    2182.4,
+    "EUR"
+   ],
+   [
+    1630.42,
+    "EUR"
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_extractclass",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "extractclass",
+  "args": [
+   "VARSIZED"
+  ],
+  "returns": "VARSIZED",
+  "rows": 0,
+  "inputs": [
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Mathematical Sciences::8620338"
+   ],
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Astronomical Sciences::0243156"
+   ],
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Mathematical Sciences::0801056"
+   ],
+   [
+    "FP7::SP2::208488"
+   ],
+   [
+    "6817 - DCRRNI ID::::UID/ELT/00657/2013"
+   ],
+   [
+    "EUNICE KENNEDY SHRIVER NATIONAL INSTITUTE OF CHILD HEALTH &HUMAN DEVELOPMENT::::5U10HD027871-19"
+   ],
+   [
+    "6820 - DCRRNI ID::::PEst-C/QUI/UI0062/2011"
+   ],
+   [
+    "Career Development Fellowships::::1045824"
+   ],
+   [
+    "NATIONAL INSTITUTE OF GENERAL MEDICAL SCIENCES::::5P20GM103408-13"
+   ],
+   [
+    "NATIONAL INSTITUTE OF NURSING RESEARCH::::5R01NR012657-04"
+   ],
+   [
+    "Projects::Project funding::135633"
+   ],
+   [
+    "FP7::SP2::291543"
+   ],
+   [
+    "H2020::ERC::648295"
+   ],
+   [
+    "::::unidentified"
+   ],
+   [
+    "STFC::::ST/L000296/1"
+   ],
+   [
+    "::::unidentified"
+   ],
+   [
+    "NATIONAL INSTITUTE OF GENERAL MEDICAL SCIENCES::::8P20GM103482-10"
+   ],
+   [
+    "FP7::SP1::266992"
+   ],
+   [
+    "NATIONAL HEART, LUNG, AND BLOOD INSTITUTE::::1R01HL107794-01"
+   ],
+   [
+    "H2020::MSCA-IF-EF-ST::703937"
+   ],
+   [
+    "FP7::SP2::307544"
+   ],
+   [
+    "Our Planet, Our Health::::209376"
+   ],
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Mathematical Sciences::1458061"
+   ],
+   [
+    "H2020::MSCA-IF-GF::795206"
+   ],
+   [
+    "H2020::RIA::777483"
+   ],
+   [
+    "H2020::RIA::777483"
+   ],
+   [
+    "H2020::RIA::777483"
+   ],
+   [
+    "Research Fellowships::::1104975"
+   ],
+   [
+    "::::unidentified"
+   ],
+   [
+    "NATIONAL INSTITUTE OF GENERAL MEDICAL SCIENCES::::3P41GM118302-03S1"
+   ],
+   [
+    "::::1465110"
+   ],
+   [
+    "NATIONAL CANCER INSTITUTE::::3P30CA138313-02S2"
+   ],
+   [
+    "inst-2020::::200026"
+   ],
+   [
+    "H2020::ERC::640598"
+   ],
+   [
+    "BBSRC::::BB/M009122/1"
+   ],
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Mathematical Sciences::1906095"
+   ],
+   [
+    "H2020::ERC::835105"
+   ],
+   [
+    "NERC::::NE/R016429/1"
+   ],
+   [
+    ""
+   ],
+   [
+    ""
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_extractcode",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "extractcode",
+  "args": [
+   "VARSIZED"
+  ],
+  "returns": "VARSIZED",
+  "rows": 0,
+  "inputs": [
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Mathematical Sciences::8620338"
+   ],
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Astronomical Sciences::0243156"
+   ],
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Mathematical Sciences::0801056"
+   ],
+   [
+    "FP7::SP2::208488"
+   ],
+   [
+    "6817 - DCRRNI ID::::UID/ELT/00657/2013"
+   ],
+   [
+    "EUNICE KENNEDY SHRIVER NATIONAL INSTITUTE OF CHILD HEALTH &HUMAN DEVELOPMENT::::5U10HD027871-19"
+   ],
+   [
+    "6820 - DCRRNI ID::::PEst-C/QUI/UI0062/2011"
+   ],
+   [
+    "Career Development Fellowships::::1045824"
+   ],
+   [
+    "NATIONAL INSTITUTE OF GENERAL MEDICAL SCIENCES::::5P20GM103408-13"
+   ],
+   [
+    "NATIONAL INSTITUTE OF NURSING RESEARCH::::5R01NR012657-04"
+   ],
+   [
+    "Projects::Project funding::135633"
+   ],
+   [
+    "FP7::SP2::291543"
+   ],
+   [
+    "H2020::ERC::648295"
+   ],
+   [
+    "::::unidentified"
+   ],
+   [
+    "STFC::::ST/L000296/1"
+   ],
+   [
+    "::::unidentified"
+   ],
+   [
+    "NATIONAL INSTITUTE OF GENERAL MEDICAL SCIENCES::::8P20GM103482-10"
+   ],
+   [
+    "FP7::SP1::266992"
+   ],
+   [
+    "NATIONAL HEART, LUNG, AND BLOOD INSTITUTE::::1R01HL107794-01"
+   ],
+   [
+    "H2020::MSCA-IF-EF-ST::703937"
+   ],
+   [
+    "FP7::SP2::307544"
+   ],
+   [
+    "Our Planet, Our Health::::209376"
+   ],
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Mathematical Sciences::1458061"
+   ],
+   [
+    "H2020::MSCA-IF-GF::795206"
+   ],
+   [
+    "H2020::RIA::777483"
+   ],
+   [
+    "H2020::RIA::777483"
+   ],
+   [
+    "H2020::RIA::777483"
+   ],
+   [
+    "Research Fellowships::::1104975"
+   ],
+   [
+    "::::unidentified"
+   ],
+   [
+    "NATIONAL INSTITUTE OF GENERAL MEDICAL SCIENCES::::3P41GM118302-03S1"
+   ],
+   [
+    "::::1465110"
+   ],
+   [
+    "NATIONAL CANCER INSTITUTE::::3P30CA138313-02S2"
+   ],
+   [
+    "inst-2020::::200026"
+   ],
+   [
+    "H2020::ERC::640598"
+   ],
+   [
+    "BBSRC::::BB/M009122/1"
+   ],
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Mathematical Sciences::1906095"
+   ],
+   [
+    "H2020::ERC::835105"
+   ],
+   [
+    "NERC::::NE/R016429/1"
+   ],
+   [
+    ""
+   ],
+   [
+    ""
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_extractday",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "extractday",
+  "args": [
+   "VARSIZED"
+  ],
+  "returns": "INT64",
+  "rows": 0,
+  "inputs": [
+   [
+    "1990-02-01"
+   ],
+   [
+    "2004-12-14"
+   ],
+   [
+    "2008-09-02"
+   ],
+   [
+    "2010-06-04"
+   ],
+   [
+    "2011-08-03"
+   ],
+   [
+    "2012-01-01"
+   ],
+   [
+    "2013-03-19"
+   ],
+   [
+    "2013-10-29"
+   ],
+   [
+    "2014-01-01"
+   ],
+   [
+    "2014-01-01"
+   ],
+   [
+    "2015-01-01"
+   ],
+   [
+    "2015-10-01"
+   ],
+   [
+    "2016-01-01"
+   ],
+   [
+    "2016-07-05"
+   ],
+   [
+    "2016-01-01"
+   ],
+   [
+    "2017-01-01"
+   ],
+   [
+    "2017-01-01"
+   ],
+   [
+    "2017-10-04"
+   ],
+   [
+    "2018-01-17"
+   ],
+   [
+    "2018-04-30"
+   ],
+   [
+    "2018-01-01"
+   ],
+   [
+    "2018-01-01"
+   ],
+   [
+    "2019-02-01"
+   ],
+   [
+    "2019-05-09"
+   ],
+   [
+    "2019-05-01"
+   ],
+   [
+    "2019-05-18"
+   ],
+   [
+    "2019-05-20"
+   ],
+   [
+    "2019-05-22"
+   ],
+   [
+    "2019-06-01"
+   ],
+   [
+    "2019-09-20"
+   ],
+   [
+    "2019-12-24"
+   ],
+   [
+    "2020-01-01"
+   ],
+   [
+    "2020-08-01"
+   ],
+   [
+    "2020-11-01"
+   ],
+   [
+    "2021-03-15"
+   ],
+   [
+    "2021-01-01"
+   ],
+   [
+    "2021-10-14"
+   ],
+   [
+    "2022-01-01"
+   ],
+   [
+    "2022-06-29"
+   ],
+   [
+    "2022-01-01"
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_extractfunder",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "extractfunder",
+  "args": [
+   "VARSIZED"
+  ],
+  "returns": "VARSIZED",
+  "rows": 0,
+  "inputs": [
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Mathematical Sciences::8620338"
+   ],
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Astronomical Sciences::0243156"
+   ],
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Mathematical Sciences::0801056"
+   ],
+   [
+    "FP7::SP2::208488"
+   ],
+   [
+    "6817 - DCRRNI ID::::UID/ELT/00657/2013"
+   ],
+   [
+    "EUNICE KENNEDY SHRIVER NATIONAL INSTITUTE OF CHILD HEALTH &HUMAN DEVELOPMENT::::5U10HD027871-19"
+   ],
+   [
+    "6820 - DCRRNI ID::::PEst-C/QUI/UI0062/2011"
+   ],
+   [
+    "Career Development Fellowships::::1045824"
+   ],
+   [
+    "NATIONAL INSTITUTE OF GENERAL MEDICAL SCIENCES::::5P20GM103408-13"
+   ],
+   [
+    "NATIONAL INSTITUTE OF NURSING RESEARCH::::5R01NR012657-04"
+   ],
+   [
+    "Projects::Project funding::135633"
+   ],
+   [
+    "FP7::SP2::291543"
+   ],
+   [
+    "H2020::ERC::648295"
+   ],
+   [
+    "::::unidentified"
+   ],
+   [
+    "STFC::::ST/L000296/1"
+   ],
+   [
+    "::::unidentified"
+   ],
+   [
+    "NATIONAL INSTITUTE OF GENERAL MEDICAL SCIENCES::::8P20GM103482-10"
+   ],
+   [
+    "FP7::SP1::266992"
+   ],
+   [
+    "NATIONAL HEART, LUNG, AND BLOOD INSTITUTE::::1R01HL107794-01"
+   ],
+   [
+    "H2020::MSCA-IF-EF-ST::703937"
+   ],
+   [
+    "FP7::SP2::307544"
+   ],
+   [
+    "Our Planet, Our Health::::209376"
+   ],
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Mathematical Sciences::1458061"
+   ],
+   [
+    "H2020::MSCA-IF-GF::795206"
+   ],
+   [
+    "H2020::RIA::777483"
+   ],
+   [
+    "H2020::RIA::777483"
+   ],
+   [
+    "H2020::RIA::777483"
+   ],
+   [
+    "Research Fellowships::::1104975"
+   ],
+   [
+    "::::unidentified"
+   ],
+   [
+    "NATIONAL INSTITUTE OF GENERAL MEDICAL SCIENCES::::3P41GM118302-03S1"
+   ],
+   [
+    "::::1465110"
+   ],
+   [
+    "NATIONAL CANCER INSTITUTE::::3P30CA138313-02S2"
+   ],
+   [
+    "inst-2020::::200026"
+   ],
+   [
+    "H2020::ERC::640598"
+   ],
+   [
+    "BBSRC::::BB/M009122/1"
+   ],
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Mathematical Sciences::1906095"
+   ],
+   [
+    "H2020::ERC::835105"
+   ],
+   [
+    "NERC::::NE/R016429/1"
+   ],
+   [
+    ""
+   ],
+   [
+    ""
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_extractid",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "extractid",
+  "args": [
+   "VARSIZED"
+  ],
+  "returns": "VARSIZED",
+  "rows": 0,
+  "inputs": [
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Mathematical Sciences::8620338"
+   ],
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Astronomical Sciences::0243156"
+   ],
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Mathematical Sciences::0801056"
+   ],
+   [
+    "FP7::SP2::208488"
+   ],
+   [
+    "6817 - DCRRNI ID::::UID/ELT/00657/2013"
+   ],
+   [
+    "EUNICE KENNEDY SHRIVER NATIONAL INSTITUTE OF CHILD HEALTH &HUMAN DEVELOPMENT::::5U10HD027871-19"
+   ],
+   [
+    "6820 - DCRRNI ID::::PEst-C/QUI/UI0062/2011"
+   ],
+   [
+    "Career Development Fellowships::::1045824"
+   ],
+   [
+    "NATIONAL INSTITUTE OF GENERAL MEDICAL SCIENCES::::5P20GM103408-13"
+   ],
+   [
+    "NATIONAL INSTITUTE OF NURSING RESEARCH::::5R01NR012657-04"
+   ],
+   [
+    "Projects::Project funding::135633"
+   ],
+   [
+    "FP7::SP2::291543"
+   ],
+   [
+    "H2020::ERC::648295"
+   ],
+   [
+    "::::unidentified"
+   ],
+   [
+    "STFC::::ST/L000296/1"
+   ],
+   [
+    "::::unidentified"
+   ],
+   [
+    "NATIONAL INSTITUTE OF GENERAL MEDICAL SCIENCES::::8P20GM103482-10"
+   ],
+   [
+    "FP7::SP1::266992"
+   ],
+   [
+    "NATIONAL HEART, LUNG, AND BLOOD INSTITUTE::::1R01HL107794-01"
+   ],
+   [
+    "H2020::MSCA-IF-EF-ST::703937"
+   ],
+   [
+    "FP7::SP2::307544"
+   ],
+   [
+    "Our Planet, Our Health::::209376"
+   ],
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Mathematical Sciences::1458061"
+   ],
+   [
+    "H2020::MSCA-IF-GF::795206"
+   ],
+   [
+    "H2020::RIA::777483"
+   ],
+   [
+    "H2020::RIA::777483"
+   ],
+   [
+    "H2020::RIA::777483"
+   ],
+   [
+    "Research Fellowships::::1104975"
+   ],
+   [
+    "::::unidentified"
+   ],
+   [
+    "NATIONAL INSTITUTE OF GENERAL MEDICAL SCIENCES::::3P41GM118302-03S1"
+   ],
+   [
+    "::::1465110"
+   ],
+   [
+    "NATIONAL CANCER INSTITUTE::::3P30CA138313-02S2"
+   ],
+   [
+    "inst-2020::::200026"
+   ],
+   [
+    "H2020::ERC::640598"
+   ],
+   [
+    "BBSRC::::BB/M009122/1"
+   ],
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Mathematical Sciences::1906095"
+   ],
+   [
+    "H2020::ERC::835105"
+   ],
+   [
+    "NERC::::NE/R016429/1"
+   ],
+   [
+    ""
+   ],
+   [
+    ""
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_extractmonth",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "extractmonth",
+  "args": [
+   "VARSIZED"
+  ],
+  "returns": "INT64",
+  "rows": 0,
+  "inputs": [
+   [
+    "1990-02-01"
+   ],
+   [
+    "2004-12-14"
+   ],
+   [
+    "2008-09-02"
+   ],
+   [
+    "2010-06-04"
+   ],
+   [
+    "2011-08-03"
+   ],
+   [
+    "2012-01-01"
+   ],
+   [
+    "2013-03-19"
+   ],
+   [
+    "2013-10-29"
+   ],
+   [
+    "2014-01-01"
+   ],
+   [
+    "2014-01-01"
+   ],
+   [
+    "2015-01-01"
+   ],
+   [
+    "2015-10-01"
+   ],
+   [
+    "2016-01-01"
+   ],
+   [
+    "2016-07-05"
+   ],
+   [
+    "2016-01-01"
+   ],
+   [
+    "2017-01-01"
+   ],
+   [
+    "2017-01-01"
+   ],
+   [
+    "2017-10-04"
+   ],
+   [
+    "2018-01-17"
+   ],
+   [
+    "2018-04-30"
+   ],
+   [
+    "2018-01-01"
+   ],
+   [
+    "2018-01-01"
+   ],
+   [
+    "2019-02-01"
+   ],
+   [
+    "2019-05-09"
+   ],
+   [
+    "2019-05-01"
+   ],
+   [
+    "2019-05-18"
+   ],
+   [
+    "2019-05-20"
+   ],
+   [
+    "2019-05-22"
+   ],
+   [
+    "2019-06-01"
+   ],
+   [
+    "2019-09-20"
+   ],
+   [
+    "2019-12-24"
+   ],
+   [
+    "2020-01-01"
+   ],
+   [
+    "2020-08-01"
+   ],
+   [
+    "2020-11-01"
+   ],
+   [
+    "2021-03-15"
+   ],
+   [
+    "2021-01-01"
+   ],
+   [
+    "2021-10-14"
+   ],
+   [
+    "2022-01-01"
+   ],
+   [
+    "2022-06-29"
+   ],
+   [
+    "2022-01-01"
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_extractprojectid",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "extractprojectid",
+  "args": [
+   "VARSIZED"
+  ],
+  "returns": "VARSIZED",
+  "rows": 0,
+  "inputs": [
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Mathematical Sciences::8620338"
+   ],
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Astronomical Sciences::0243156"
+   ],
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Mathematical Sciences::0801056"
+   ],
+   [
+    "FP7::SP2::208488"
+   ],
+   [
+    "6817 - DCRRNI ID::::UID/ELT/00657/2013"
+   ],
+   [
+    "EUNICE KENNEDY SHRIVER NATIONAL INSTITUTE OF CHILD HEALTH &HUMAN DEVELOPMENT::::5U10HD027871-19"
+   ],
+   [
+    "6820 - DCRRNI ID::::PEst-C/QUI/UI0062/2011"
+   ],
+   [
+    "Career Development Fellowships::::1045824"
+   ],
+   [
+    "NATIONAL INSTITUTE OF GENERAL MEDICAL SCIENCES::::5P20GM103408-13"
+   ],
+   [
+    "NATIONAL INSTITUTE OF NURSING RESEARCH::::5R01NR012657-04"
+   ],
+   [
+    "Projects::Project funding::135633"
+   ],
+   [
+    "FP7::SP2::291543"
+   ],
+   [
+    "H2020::ERC::648295"
+   ],
+   [
+    "::::unidentified"
+   ],
+   [
+    "STFC::::ST/L000296/1"
+   ],
+   [
+    "::::unidentified"
+   ],
+   [
+    "NATIONAL INSTITUTE OF GENERAL MEDICAL SCIENCES::::8P20GM103482-10"
+   ],
+   [
+    "FP7::SP1::266992"
+   ],
+   [
+    "NATIONAL HEART, LUNG, AND BLOOD INSTITUTE::::1R01HL107794-01"
+   ],
+   [
+    "H2020::MSCA-IF-EF-ST::703937"
+   ],
+   [
+    "FP7::SP2::307544"
+   ],
+   [
+    "Our Planet, Our Health::::209376"
+   ],
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Mathematical Sciences::1458061"
+   ],
+   [
+    "H2020::MSCA-IF-GF::795206"
+   ],
+   [
+    "H2020::RIA::777483"
+   ],
+   [
+    "H2020::RIA::777483"
+   ],
+   [
+    "H2020::RIA::777483"
+   ],
+   [
+    "Research Fellowships::::1104975"
+   ],
+   [
+    "::::unidentified"
+   ],
+   [
+    "NATIONAL INSTITUTE OF GENERAL MEDICAL SCIENCES::::3P41GM118302-03S1"
+   ],
+   [
+    "::::1465110"
+   ],
+   [
+    "NATIONAL CANCER INSTITUTE::::3P30CA138313-02S2"
+   ],
+   [
+    "inst-2020::::200026"
+   ],
+   [
+    "H2020::ERC::640598"
+   ],
+   [
+    "BBSRC::::BB/M009122/1"
+   ],
+   [
+    "Directorate for Mathematical & Physical Sciences::Division of Mathematical Sciences::1906095"
+   ],
+   [
+    "H2020::ERC::835105"
+   ],
+   [
+    "NERC::::NE/R016429/1"
+   ],
+   [
+    ""
+   ],
+   [
+    ""
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_extractyear",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "extractyear",
+  "args": [
+   "VARSIZED"
+  ],
+  "returns": "INT64",
+  "rows": 0,
+  "inputs": [
+   [
+    "1990-02-01"
+   ],
+   [
+    "2004-12-14"
+   ],
+   [
+    "2008-09-02"
+   ],
+   [
+    "2010-06-04"
+   ],
+   [
+    "2011-08-03"
+   ],
+   [
+    "2012-01-01"
+   ],
+   [
+    "2013-03-19"
+   ],
+   [
+    "2013-10-29"
+   ],
+   [
+    "2014-01-01"
+   ],
+   [
+    "2014-01-01"
+   ],
+   [
+    "2015-01-01"
+   ],
+   [
+    "2015-10-01"
+   ],
+   [
+    "2016-01-01"
+   ],
+   [
+    "2016-07-05"
+   ],
+   [
+    "2016-01-01"
+   ],
+   [
+    "2017-01-01"
+   ],
+   [
+    "2017-01-01"
+   ],
+   [
+    "2017-10-04"
+   ],
+   [
+    "2018-01-17"
+   ],
+   [
+    "2018-04-30"
+   ],
+   [
+    "2018-01-01"
+   ],
+   [
+    "2018-01-01"
+   ],
+   [
+    "2019-02-01"
+   ],
+   [
+    "2019-05-09"
+   ],
+   [
+    "2019-05-01"
+   ],
+   [
+    "2019-05-18"
+   ],
+   [
+    "2019-05-20"
+   ],
+   [
+    "2019-05-22"
+   ],
+   [
+    "2019-06-01"
+   ],
+   [
+    "2019-09-20"
+   ],
+   [
+    "2019-12-24"
+   ],
+   [
+    "2020-01-01"
+   ],
+   [
+    "2020-08-01"
+   ],
+   [
+    "2020-11-01"
+   ],
+   [
+    "2021-03-15"
+   ],
+   [
+    "2021-01-01"
+   ],
+   [
+    "2021-10-14"
+   ],
+   [
+    "2022-01-01"
+   ],
+   [
+    "2022-06-29"
+   ],
+   [
+    "2022-01-01"
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_filterstopwords",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "filterstopwords",
+  "args": [
+   "VARSIZED"
+  ],
+  "returns": "VARSIZED",
+  "rows": 0,
+  "inputs": [
+   [
+    "<p>Trivedi, H. V. <em>Inscriptions of the Paramāras, Chandēllas, Kachchapaghātas and Two Minor Dynasties</em>, 2 parts. Corpus Inscriptionum Indicarum, v. 7, pt. 2. (New Delhi: Director General, Archaeological Survey of India, [1978]).</p>"
+   ],
+   [
+    "During the last decade, a debate arose regarding the timing and pattern of the last reconnection of the Black Sea \\\"Lake\\\" with the global ocean. On a geochemical basis, the radiocarbon age of Black Sea \\\"Lake\\\" surface water, during the time of reconnection, was determined to be similar to 8400 C-14 a. BP. Despite the potential bias induced by the hard water effect in lakes, the reconnection age was calibrated without any reservoir age correction, which led to an estimate of similar to 9400 cal a. BR Since knowledge for the actual calendar age has important hydrologic implications that would provide new insights regarding the mechanism of reconnection, determining the actual calendar age for the last reconnection remains important. Based upon modeling experiments and micropaleontological reconstructions, the Black Sea \\\"Lake\\\" reconnection occurred in two steps, as follows: 1) Initial Marine Inflow (IMI) followed by 2) a period of increasing basin salinity that led to the Disappearance of Lacustrine Species (DLS). In order to better define the actual calendar age for the last reconnection, a review of the sedimentary expressions of the IMI and DLS boundaries was performed in order to correlate them throughout the Black Sea sedimentary environments. This correlation reconciles the apparent inconsistency in the published radiocarbon dataset, and provides the atmospheric radiocarbon age of the last reconnection, which represents the reference for reservoir age calculations and which can be directly calibrated. We determine reservoir ages for the water column, as well as the reconnection calendar age to be similar to 9000 cal a. BP. At the reconnection with the global ocean, Black Sea \\\"Lake\\\" reservoir ages were non-negligible and water-depth-dependent, consistent with a weak water column stratification during the Early Holocene. The calibrated age of Initial Marine Inflow (9000 cal a. BP) implies that the former Bosphorus sill was shallower by similar to 10 m than is commonly assumed in the literature. Compared to the sedimentary context of the Sakarya coastal plain, this result suggests that the level of the isolated Black Sea was below the former Bosphorus sill depth at the time of the last reconnection. Furthermore, a lag of 900 yr between Initial Marine Inflow and the Disappearance of Lacustrine Species indicates that approximately ten centuries were needed to establish the currently observed two-way flow exchange with the global ocean. (C) 2011 Elsevier Ltd. All rights reserved."
+   ],
+   [
+    "Moving from a general plate theory, a modified general shear deformable laminated plate theory (MGFSDT) exhibiting nonlinear curvatures but still allowing for some worth features of linear curvature models (von Karman) is formulated. Starting from MGFSDT partial differential equations, a minimal discretized model (Duffing equation) for symmetric cross-ply laminates nonlinear vibrations, whose coefficients account for shear deformability and nonlinear curvatures, is obtained via the Galerkin procedure. The variable features of such a Duffing model as obtainable via alternative kinematic assumptions at the continuum level are highlighted. Through the comparison of a number of underlying models in different technical situations, information on the influence of shear deformability on system nonlinear response and on the influence of nonlinear curvatures are obtained. Frequency–response curves through a multiple scale analysis are presented for different continuous models, kinds of material, mode numbers and boundary conditions."
+   ],
+   [
+    "Mesh editing under constraints is a challenging task with numerous applications in geometric modeling, industrial design, and architectural form finding. Recent methods support constraint-based exploration of meshes with fixed connectivity, but commonly lack local control. Because constraints are often globally coupled, a local modification by the user can have global effects on the surface, making iterative design exploration and refinement difficult. Simply fixing a local region of interest a priori is problematic, as it is not clear in advance which parts of the mesh need to be modified to obtain an aesthetically pleasing solution that satisfies all constraints. We propose a novel framework for exploring local modifications of constrained meshes. Our solution consists of three steps. First, a user specifies target positions for one or more vertices. Our algorithm computes a sparse set of displacement vectors that satisfies the constraints and yields a smooth deformation. Then we build a linear subspace to allow realtime exploration of local variations that satisfy the constraints approximately. Finally, after interactive exploration, the result is optimized to fully satisfy the set of constraints. We evaluate our framework on meshes where each face is constrained to be planar."
+   ],
+   [
+    "This paper studies the performance of sparse regression codes for lossy compression with the squared-error distortion criterion. In a sparse regression code, codewords are linear combinations of subsets of columns of a design matrix. It is shown that with minimum-distance encoding, sparse regression codes achieve the Shannon rate-distortion function for i.i.d. Gaussian sources $R^*(D)$ as well as the optimal excess-distortion exponent. This completes a previous result which showed that $R^*(D)$ and the optimal exponent were achievable for distortions below a certain threshold. The proof of the rate-distortion result is based on the second moment method, a popular technique to show that a non-negative random variable $X$ is strictly positive with high probability. In our context, $X$ is the number of codewords within target distortion $D$ of the source sequence. We first identify the reason behind the failure of the standard second moment method for certain distortions, and illustrate the different failure modes via a stylized example. We then use a refinement of the second moment method to show that $R^*(D)$ is achievable for all distortion values. Finally, the refinement technique is applied to Suen's correlation inequality to prove the achievability of the optimal Gaussian excess-distortion exponent."
+   ],
+   [
+    "The use of micropatterned surfaces that bind HaloTag fusion proteins allows spatial organization of plasma membrane proteins for efficient visualization and quantification of protein–protein interactions in live cells."
+   ],
+   [
+    "The existence of multidimensional lattice compactons in the discrete nonlinear Schr¨odinger equation in the  presence of fast periodic time modulations of the nonlinearity is demonstrated. By averaging over the period of the fast modulations, an effective averaged dynamical equation arises with coupling constants involving Bessel functions of the first and zeroth kinds.We show that these terms allow one to solve, at this averaged level, for exact discrete compacton solution configurations in the corresponding stationary equation. We focus on seven types  of compacton solutions. Single-site and vortex solutions are found to be always stable in the parametric regimes  we examined. Other solutions such as double-site in- and out-of-phase, four-site symmetric and antisymmetric,  and a five-site compacton solution are found to have regions of stability and instability in two-dimensional  parametric planes, involving variations of the strength of the coupling and of the nonlinearity. We also explore  the time evolution of the solutions and compare the dynamics according to the averaged equations with those of the original dynamical system. The possible observation of compactons in Bose-Einstein condensates loaded in a deep two-dimensional optical lattice with interactions modulated periodically in time is also discussed."
+   ],
+   [
+    "When trying to discover, assess, and select cloud services, companies face many challenges, such as fast-moving markets, vast numbers of offerings, and highly ambiguous selection criteria. This publication presents the Open Service Compendium (OSC), an information system which supports businesses in their discovery, assessment and cloud service selection by offering a simple dynamic service description language, business-pertinent vocabularies, as well as matchmaking functionality. It contributes to the state of the art by offering a more practical, mature, simple, and usable approach than related works."
+   ],
+   [
+    "Conceived in the early 1990s, Experience Replay (ER) has been shown to be a successful mechanism to allow online learning algorithms to reuse past experiences. Traditionally, ER can be applied to all machine learning paradigms (i.e., unsupervised, supervised, and reinforcement learning). Recently, ER has contributed to improving the performance of deep reinforcement learning. Yet, its application to many practical settings is still limited by the memory requirements of ER, necessary to explicitly store previous observations. To remedy this issue, we explore a novel approach, Online Contrastive Divergence with Generative Replay (OCD_GR), which uses the generative capability of Restricted Boltzmann Machines (RBMs) instead of recorded past experiences. The RBM is trained online, and does not require the system to store any of the observed data points. We compare OCD_GR to ER on 9 real-world datasets, considering a worst-case scenario (data points arriving in sorted order) as well as a more realistic one (sequential random-order data points). Our results show that in 64.28% of the cases OCD_GR outperforms ER and in the remaining 35.72% it has an almost equal performance, while having a considerably reduced space complexity (i.e., memory usage) at a comparable time complexity."
+   ],
+   [
+    "We introduce a new type of states for light in multimode waveguides featuring strongly enhanced or reduced spectral correlations. Based on the experimentally measured multi-spectral transmission matrix of a multimode fiber, we generate a set of states that outperform the established \\\"principal modes\\\" in terms of the spectral stability of their output spatial field profiles. Inverting this concept also allows us to create states with a minimal spectral correlation width, whose output profiles are considerably more sensitive to a frequency change than typical input wavefronts. The resulting \\\"super-\\\" and \\\"anti-principal\\\" modes are made orthogonal to each other even in the presence of mode-dependent loss. By decomposing them in the principal mode basis, we show that the super-principal modes are formed via interference of principal modes with closeby delay times, whereas the anti-principal modes are a superposition of principal modes with the most different delay times available in the fiber. Such novel states are expected to have broad applications in fiber communication, imaging, and spectroscopy."
+   ],
+   [
+    "3D reconstruction and 3D printing of subject-specific anatomy is a promising technology for supporting clinicians in the visualisation of disease progression and planning for surgical intervention. In this context, the 3D model is typically obtained from segmentation of magnetic resonance imaging (MRI), computed tomography (CT) or echocardiography images. Although these modalities allow imaging of the tissues in vivo, assessment of quality of the reconstruction is limited by the lack of a reference geometry as the subject-specific anatomy is unknown prior to image acquisition. In this work, an optical method based on 3D digital image correlation (3D-DIC) techniques is used to reconstruct the shape of the surface of an ex vivo porcine heart. This technique requires two digital charge-coupled device (CCD) cameras to provide full-field shape measurements and to generate a standard tessellation language (STL) file of the sample surface. The aim of this work was to quantify the error of 3D-DIC shape measurements using the additive manufacturing process. The limitations of 3D printed object resolution, the discrepancy in reconstruction of the surface of cardiac soft tissue and a 3D printed model of the same surface were evaluated. The results obtained demonstrated the ability of the 3D-DIC technique to reconstruct localised and detailed features on the cardiac surface with sub-millimeter accuracy."
+   ],
+   [
+    "Report on final MEA performance and stability properties"
+   ],
+   [
+    "The negotiation is one of the most important phase of the process of buying and selling energy in electricity markets. Buyers and sellers know about their own trading behavior or the quality of their products. However, they can also gather data directly or indirectly from them through the exchange information before or during negotiation, even negotiators should also gather information about past behavior of the other parties, such as their trustworthiness and reputation. Hence, in this scope, reputation models play a more important role in decision-making process in the undertaken bilateral negotiation. Since the decision takes into account, not only the potential economic gain for supported player, but also the reliability of the contracts. Therefore, the reputation component represents the level of confidence that the supported player can have on the opponent’s service, i.e. in this case, the level of assurance that the opponent will fulfil the conditions established in the contract. This paper proposes a reputation computational model, included in DECON, a decision support system for bilateral contract negotiation, in order to enhance the decision-making process regarding the choice of the most suitable negotiation parties."
+   ],
+   [
+    "Thermally activated building systems (TABS) can work as thermal energy storage (TES) systems, which are useful in shifting the energy use of space cooling and heating in buildings. The present study analyses and optimizes simple deterministic control concepts for radiant wall supplied by a heat pump for cooling purposes. First, the \\\"solar\\\" concept was studied, which was focused on exploiting the output of a photovoltaic (PV) array. Secondly, a \\\"peak load shifting\\\" concept exploiting the low electricity cost and high heat pump energy efficiency during night periods was evaluated. The results showed that the \\\"solar\\\" concept saved between 57% and 95% in comparison to a conventional control in different PV installed capacities. Moreover, the optimized \\\"peak load shifting\\\" concept had lower operation cost than the conventional control with most of the PV configurations proposed. Therefore, the study showed that the investment in the PV array was fully harnessed only with specific controls. Furthermore, the \\\"solar\\\" control concepts were found to help achieving the goals of net-zero energy buildings by maximising self-consumption of renewable energies in the building, as well as reducing the total imported/exported energy. The authors acknowledge the South Australian Department of State Development who have funded this research through the Premier’s Research Industry Fund – International Research Grant Program (IRGP 33). The work was partially funded by the Spanish government (ENE2015-64117-C5-1-R (MINECO/FEDER), ENE2015-64117-C5-3-R (MINECO/FEDER), and ULLE10-4E-1305). GREA is certified agent TECNIO in the category of technology developers from the Government of Catalonia.  The project has received funding from the European Union's      Horizon 2020 research and innovation programme under the Marie Sklodowska-Curie grant      agreement No 712949 (TECNIOspring PLUS) and from the Agency for Business      Competitiveness of the Government of Catalonia. The authors would like to thank the Catalan Government for the quality accreditation given to their research group (2017 SGR 1537) and the city hall of Puigverd de Lleida."
+   ],
+   [
+    "DNA gyrase and topoisomerase IV are type IIa topoisomerases that are essential bacterial enzymes required to oversee the topological state of DNA during transcription and replication processes. Their ATPase domains, GyrB and ParE, respectively, are recognized as viable targets for small molecule inhibitors, however, no synthetic or natural product GyrB/ParE inhibitors have so far reached the clinic for use as novel antibacterial agents, except for novobiocin which was withdrawn from the market. In the present study, a series of substituted oxadiazoles have been designed and synthesized as potential DNA gyrase inhibitors. Structure-based optimization resulted in the identification of compound 35, displaying an IC50 of 1.2 mM for Escherichia coli DNA gyrase, while also exhibiting a balanced low micromolar inhibition of E. coli topoisomerase IV and of the respective Staphylococcus aureus homologues. The most promising inhibitors identified from each series were ultimately evaluated against selected Grampositive and Gram-negative bacterial strains, of which compound 35 inhibited Enterococcus faecalis with a MIC90 of 75 mM. OuDNA gyrase and topoisomerase IV are type IIa topoisomerases that are essential bacterial enzymes required to oversee the topological state of DNA during transcription and replication processes. Their ATPase domains, GyrB and ParE, respectively, are recognized as viable targets for small molecule inhibitors, however, no synthetic or natural product GyrB/ParE inhibitors have so far reached the clinic for use as novel antibacterial agents, except for novobiocin which was withdrawn from the market. In the present study, a series of substituted oxadiazoles have been designed and synthesized as potential DNA gyrase inhibitors. Structure-based optimization resulted in the identification of compound 35, displaying an IC50 of 1.2 mM for Escherichia coli DNA gyrase, while also exhibiting a balanced low micromolar inhibition of E. coli topoisomerase IV and of the respective Staphylococcus aureus homologues. The most promising inhibitors identified from each series were ultimately evaluated against selected Grampositive and Gram-negative bacterial strains, of which compound 35 inhibited Enterococcus faecalis with a MIC90 of 75 mM. Our study thus provides further insight into the structural requirements of substituted oxadiazoles for dual inhibition of DNA gyrase and topoisomerase IVr study thus provides further insight into the structural requirements of substituted oxadiazoles for dual inhibition of DNA gyrase and topoisomerase IV."
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>."
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>."
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden."
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden."
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>."
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>."
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden."
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden."
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>."
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden."
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden."
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>."
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden."
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>."
+   ],
+   [
+    "<jats:title>Abstract</jats:title>                <jats:p>Nearly zero energy buildings (NZEBs) are required as the minimum standard for all new buildings in Europe by January 2021. These buildings should, according to the Energy Performance of Buildings Directive (EPBD) [1], be cost optimal, i.e. the cost of constructing and operating the building over its lifetime should be at its minimum. The EU Horizon 2020 research project CoNZEBs, identify and assess technology solution sets that lead to significant cost reductions of new NZEBs in four EU member states. The project initially identified baseline costs for minimum energy performance buildings, NZEB and beyond NZEB in the four countries and then a number of solution sets with lower investment costs than those of typical NZEBs. The next step was to carry out life cycle cost and environmental assessment analyses on the identified solution sets and compare these to minimum energy performance, typical NZEB and beyond NZEB buildings. The results of this work for one of the countries – Denmark – is presented below as an example.</jats:p>"
+   ],
+   [
+    "We present new measurements of the cosmic cold molecular gas evolution out to redshift 6 based on systematic mining of the ALMA public archive in the COSMOS deep field (A3COSMOS). Our A3COSMOS dataset contains ~700 galaxies (0.3 &lt; z &lt; 6) with high-confidence ALMA detections in the (sub-)millimeter continuum and multi-wavelength spectral energy distributions (SEDs). Multiple gas mass calibration methods are compared and biases in band conversions (from observed ALMA wavelength to rest-frame Rayleigh-Jeans(RJ)-tail continuum) have been tested. Combining our A3COSMOS sample with ~1,000 CO-observed galaxies at 0 &lt; z &lt; 4 (75% at z &lt; 0.1), we parameterize galaxies' molecular gas depletion time and molecular gas to stellar mass ratio (gas fraction) each as a function of the stellar mass, offset from the star-forming main sequence (Delta MS) and cosmic age (or redshift). Our proposed functional form provides a statistically better fit to current data (than functional forms in the literature), and implies a \\\"downsizing\\\" effect (i.e., more-massive galaxies evolve earlier than less-massive ones) and \\\"mass-quenching\\\" (gas consumption slows down with cosmic time for massive galaxies but speeds up for low-mass ones). Adopting galaxy stellar mass functions and applying our function for gas mass calculation, we for the first time infer the cosmic cold molecular gas density evolution out to redshift 6 and find agreement with CO blind surveys as well as semi-analytic modeling. These together provide a coherent picture of cold molecular gas, SFR and stellar mass evolution in galaxies across cosmic time."
+   ],
+   [
+    "The transmission process of an infectious agent creates a connected chain of hosts linked by transmission events, known as a transmission chain. Reconstructing transmission chains remains a challenging endeavour, except in rare cases characterized by intense surveillance and epidemiological inquiry. Inference frameworks attempt to estimate or approximate these transmission chains but the accuracy and validity of such methods generally lack formal assessment on datasets for which the actual transmission chain was observed. We here introduce nosoi, an open-source r package that offers a complete, tunable and expandable agent-based framework to simulate transmission chains under a wide range of epidemiological scenarios for single-host and dual-host epidemics. nosoi is accessible through GitHub and CRAN, and is accompanied by extensive documentation, providing help and practical examples to assist users in setting up their own simulations. Once infected, each host or agent can undergo a series of events during each time step, such as moving (between locations) or transmitting the infection, all of these being driven by user-specified rules or data, such as travel patterns between locations. nosoi is able to generate a multitude of epidemic scenarios, that can—for example—be used to validate a wide range of reconstruction methods, including epidemic modelling and phylodynamic analyses. nosoi also offers a comprehensive framework to leverage empirically acquired data, allowing the user to explore how variations in parameters can affect epidemic potential. Aside from research questions, nosoi can provide lecturers with a complete teaching tool to offer students a hands-on exploration of the dynamics of epidemiological processes and the factors that impact it. Because the package does not rely on mathematical formalism but uses a more intuitive algorithmic approach, even extensive changes of the entire model can be easily and quickly implemented."
+   ],
+   [
+    "Archaeological research is radically transforming the view that the Amazon basin and surrounding areas witnessed limited societal development before European contact. Nevertheless, uncertainty remains on the nature of the subsistence systems and the role that aquatic resources, terrestrial mammalian game, and plants had in supporting population growth, geographic dispersal, cultural adaptations and political complexity during the later stages of the pre-Columbian era. This is exacerbated by the general paucity of archaeological human remains enabling individual dietary reconstructions. Here we use stable carbon and nitrogen isotope analysis of bone collagen to reconstruct the diets of human individuals from São Luís Island (Brazilian Amazon coast) dated between ca. 1800 and 1000 cal BP and associated with distinct ceramic traditions. We expanded our analysis to include previously published data from Maracá and Marajó Island, in the eastern Amazon. Quantitative estimates of the caloric contributions from food groups and their relative nutrients using a Bayesian Mixing Model revealed distinct subsistence strategies, consisting predominantly of plants and terrestrial mammals and variably complemented with aquatic resources. This study offers novel quantitative information on the extent distinct food categories of polyculture agroforestry systems fulfilled the caloric and protein requirements of Late Holocene pre-Columbian populations in the Amazon basin. Introduction Results - Stable isotope analysis and Bayesian dietary reconstruction Discussion Methods - Geographic and archaeological contexts - Sample preparation for stable isotopic analysis - Statistical analysis and Bayesian stable isotope mixing models"
+   ],
+   [
+    "Distortion of acoustic wave caused by nonlinear propagation transfers acoustic energy into higher harmonics of the transmitted signal. When operating several broadband echosounders with non-overlapping frequency bands to cover a wide frequency range, higher harmonics generated by one band may interfere with the fundamental band of others. This interference (i.e., crosstalk) can adversely affect the measured backscattered amplitude frequency response and in some circumstances, appears as spurious targets above and/or below the main target in pulse-compressed echograms. The nonlinear propagation of frequency-modulated acoustic waves in a directional beam was modeled and used to assess methods to reduce the deleterious effects of harmonic components in the signal, and was also compared to field experiments using the seabed echo and a metallic target sphere, with good agreement. Two methods are shown to materially reduce crosstalk: (1) reduction in transmit power, which reduces crosstalk amplitude by a larger amount than the associated reduction in transmit power, and (2) selection of a proper Fourier window length in the processing stage. The effect of crosstalk was small (<0.4 dB or 10%) for area backscattering measurements, but could be several dB for target strength measurements at different frequencies, depending on the transmit signals and processing parameters."
+   ],
+   [
+    "With the expansion of research in the field of more electric aircraft (MEA), demand for more efficient power-electronic converters is increasing. LLC converters are one of the most used typologies in terms of energy density and efficiency for both automotive and aerospace applications. However, especially in the case of aerospace application, a fault-tolerant topology is required. This paper presents a new LLC-based resonant converter with multiple re-configurable fault-tolerant architecture to address this issue. The proposed converter, with the help of a specially designed transformer and six extra semiconductor switches, can re-configure the converter in such a way that in the event of a catastrophic fault in one or more semiconductor switches, the converter can still maintain the nominal output voltage and current, so that the aircraft does not lose its critical functionality."
+   ],
+   [
+    "Workshop: Multi-annual to Decadal Climate Predictability in the North Atlantic-Arctic Sector"
+   ],
+   [
+    "Correlation matrix of the systematic uncertainty in the absolute differential cross section as a function of $p_{T}(\\\\ell_{1})+p_{T}(\\\\ell_{2})$ ."
+   ],
+   [
+    "<jats:p>Virtual coaching systems show great potential for meeting the challenges of demographic change. However, the proportion of older users in the field of digital technologies is far behind that of younger people. As part of the e-VITA project, semi-structured interviews were conducted in Japan, France, Italy and Germany with 58 people aged 65 and over, and the content was analyzed with the aim of obtaining information about how older adults organize their everyday lives, also with regard to the COVID-19 pandemic, how they deal with their health, what role digital technologies play in the lives of the interviewees and why they oppose progressive digitization. Second, the survey asked why the older adults oppose a virtual coach, which is to be developed in the e-VITA project to support older adults in healthy and active aging, and what barriers they see in a possible implementation. It was found that older respondents lead active, varied lives and that the COVID-19 pandemic contributed to the increased use of digital solutions. In addition, respondents were consciously addressing their own health. With regard to a virtual coach, barriers were seen primarily in the area of data security and sharing. It can be concluded from this that heterogeneity among older user groups should be taken into account when developing virtual coaches. In addition, aspects of data security and data protection should be presented in a clearly understandable and transparent manner.</jats:p>"
+   ],
+   [
+    ""
+   ],
+   [
+    ""
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_jpack",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "jpack",
+  "args": [
+   "VARSIZED"
+  ],
+  "returns": "VARSIZED",
+  "rows": 0,
+  "inputs": [
+   [
+    "Isozymatic variation in Guatemalan races of maize."
+   ],
+   [
+    "A viable supersymmetric model with UV insensitive anomaly mediation"
+   ],
+   [
+    "Parameter estimation of spinning binary inspirals using Markov-chain Monte Carlo"
+   ],
+   [
+    "Tail-mediated collapse of HMGB1 is dynamic and occurs via differential binding of the acidic tail to the A and B domains."
+   ],
+   [
+    "Inductive Logic Programming - 21st International Conference, ILP 2011, Windsor Great Park, UK, July 31 \\u2013 August 3, 2011, Revised Selected Papers"
+   ],
+   [
+    "Раздайте карты, господа! Рецензия на книгу: Гусева А. 2012. Карты в руки. Зарождение рынка банковских карт в постсоветской России. М.: Изд. дом ВШЭ"
+   ],
+   [
+    "Silicateins: a paradigm shift in bioinorganic chemistry. Enzymatic synthesis of inorganic polymeric silica"
+   ],
+   [
+    "Structural ordering of trapped colloids with competing interactions."
+   ],
+   [
+    "CCDC 1008143: Experimental Crystal Structure Determination"
+   ],
+   [
+    "Que proposent les économistes pour gérer les ressources naturelles en fonction des besoins socio-économiques fondamentaux des populations ?"
+   ],
+   [
+    "\"Table 3\" of \"$Z$ boson production in $p+$Pb collisions at $\\sqrt{s_{NN}}=5.02$ TeV measured with the ATLAS detector\""
+   ],
+   [
+    "Precise relative locations for earthquakes in the northeast Pacific region"
+   ],
+   [
+    "Additional file 1: Table S1. of Identification of selective cytotoxic and synthetic lethal drug responses in triple negative breast cancer cells"
+   ],
+   [
+    "Dowser++, a new method of hydrating protein structures"
+   ],
+   [
+    "Comparison of the mechanical properties of T91 steel from the MEGAPIE, and TWIN-ASTIR irradiation programs"
+   ],
+   [
+    "Additional file 1: Figure S4. of Respiratory chain complex III deficiency due to mutated BCS1L: a novel phenotype with encephalomyopathy, partially phenocopied in a Bcs1l mutant mouse model"
+   ],
+   [
+    "Volatile communication between fungi and bacteria"
+   ],
+   [
+    "Dynamic properties of dipeptidyl peptidase III from Bacteroides thetaiotaomicron and the structural basis for its substrate specificity – a computational study"
+   ],
+   [
+    "Caloric restriction lowers endocannabinoid tonus and improves cardiac function in type 2 diabetes"
+   ],
+   [
+    "Reduced Renal Mass, Salt-Sensitive Hypertension Is Resistant to Renal Denervation."
+   ],
+   [
+    "\"Signal efficiency 52\" of \"Search for squarks and gluinos in final states with jets and missing transverse momentum using 36 fb$^{-1}$ of $\\sqrt{s}=13$ TeV pp collision data with the ATLAS detector\""
+   ],
+   [
+    "CCDC 1838454: Experimental Crystal Structure Determination"
+   ],
+   [
+    "Six1 and Irx1 have reciprocal interactions during cranial placode and otic vesicle formation"
+   ],
+   [
+    "Amaranthus thunbergii Moq. (BR0000010601730)"
+   ],
+   [
+    "The Single Column Atmosphere Model Version 6 (SCAM6): Not a Scam but a Tool for Model Evaluation and Development"
+   ],
+   [
+    "Genistella sagittalis (L.) Gams (BR0000011948988)"
+   ],
+   [
+    "Nicandra physalodes (L.) Gaertn. (BR0000011560425)"
+   ],
+   [
+    "Scrophularia nodosa L. (BR0000010889718)"
+   ],
+   [
+    "Effect of a Cationic Surfactant on Microemulsion Globules and Drug Release from Hydrogel Contact Lenses."
+   ],
+   [
+    "Impact of storm propagation speed on coastal flood hazard induced by offshore storms in the North Sea"
+   ],
+   [
+    "Measurement of the 2+→0+ ground-state transition in the β decay of F 20"
+   ],
+   [
+    "\"Table 66\" of \"Measurement of differential cross sections and charge ratios for $t$-channel single top quark production in proton-proton collisions at $\\sqrt{s}=$ 13 TeV\""
+   ],
+   [
+    "Combustion of nickel hyperaccumulator plants investigated by experimental and thermodynamic approaches"
+   ],
+   [
+    "Phytochemicals: Potential Therapeutic Interventions Against Coronavirus-Associated Lung Injury"
+   ],
+   [
+    "FFT-based free space Poisson solvers: why Vico-Greengard-Ferrando should replace Hockney-Eastwood"
+   ],
+   [
+    "Additional file 1 of Bacteroides vulgatus and Bacteroides dorei predict immune-related adverse events in immune checkpoint blockade treatment of metastatic melanoma"
+   ],
+   [
+    "A Life Cycle Assessment Approach for Vegetables in Large-, Mid-, and Small-Scale Food Systems in the Midwest US"
+   ],
+   [
+    "3D printing for soft musculoskeletal tissue engineering"
+   ],
+   [
+    "Molecular structural dataset of lignin macromolecule elucidating experimental structural compositions"
+   ],
+   [
+    "CCDC 2196126: Experimental Crystal Structure Determination"
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_jsoncount",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "jsoncount",
+  "args": [
+   "VARSIZED"
+  ],
+  "returns": "INT64",
+  "rows": 0,
+  "inputs": [
+   [
+    "Trivedi, H. V."
+   ],
+   [
+    "[\"Samuel Blanquart\",\"Samuel Blanquart\",\"Samuel Blanquart\",\"Olivier Gascuel\"]"
+   ],
+   [
+    "Vittoriosi, Alice"
+   ],
+   [
+    "[\"C Zachskorn\",\"I M Melzer\",\"Sara B. Mateus Fernández\",\"M. Hrabě de Angelis\",\"Sebastian Newrzela\",\"G Michel\",\"Manfred Schmidt\",\"Anna Jauch\",\"Michel Mittelbronn\",\"Cynthia C. Bartholomae\",\"M Eißmann\",\"Nadine Haetscher\",\"Michael A. Rieger\",\"P Finkenwirth\",\"B Schoell\",\"Gerald Hoefler\",\"Manuel Grez\",\"Martin Zörnig\"]"
+   ],
+   [
+    "[\"Nikolaos Fountoulakis\",\"Elisabetta Candellero\"]"
+   ],
+   [
+    "[\"de Arruda, Guilherme Ferraz\",\"Barbieri, André Luiz\",\"Rodriguez, Pablo Martín\",\"Moreno, Yamir\",\"Costa, Luciano da Fontoura\",\"Rodrigues, Francisco Aparecido\"]"
+   ],
+   [
+    "[\"Richard G. Compton\",\"Christopher Batchelor-McAuley\"]"
+   ],
+   [
+    "[\"Maggi, Claudio\",\"MARINI BETTOLO MARCONI, Umberto\",\"Gnan, Nicoletta\",\"Di Leonardo, R.\"]"
+   ],
+   [
+    "[\"Michele Parrinello\",\"Michele Parrinello\",\"James McCarty\",\"Omar Valsson\",\"Omar Valsson\"]"
+   ],
+   [
+    "[\"N. Marchili\",\"Chris Pearson\",\"Chris Pearson\",\"Chris Pearson\",\"Trevor Fulton\",\"David A. Naylor\",\"Gibion Makiwa\",\"Nanyao Lu\",\"P. Imhof\",\"Jeremy Zaretski\",\"R. Hopwood\",\"Locke D. Spencer\",\"T. Lim\",\"T. Lim\",\"Matthew Joseph Griffin\",\"Ivan Valtchanov\",\"Edward Polehampton\",\"Edward Polehampton\"]"
+   ],
+   [
+    "[\"Bob Simpson\",\"Elena Burgos-Martinez\",\"Margaret Sleeboom-Faulkner\",\"James McMurray\"]"
+   ],
+   [
+    "Anon"
+   ],
+   [
+    "[\"Richard P. Baum\",\"Dieter Hörsch\",\"Karin Niepsch\",\"Holger Franz\",\"Vikas Prasad\",\"Merten Hommann\",\"Arthur Jochems\",\"Daniel Kaemmerer\",\"Dirk Mueller\",\"Franz C Robiller\",\"Aviral Singh\",\"Harshad R. Kulkarni\",\"Philippe Lambin\"]"
+   ],
+   [
+    "[\"Simone Meloni\",\"Alberto Giacomello\",\"Chantal Valeriani\",\"S Marchio\",\"Carlo Massimo Casciola\"]"
+   ],
+   [
+    "[\"Jason C. Levine\",\"Jon D. Elhai\",\"Dmitri Rozgonjuk\",\"Dmitri Rozgonjuk\",\"Brian J. Hall\",\"Brian J. Hall\"]"
+   ],
+   [
+    "[\"Sebastian Kwiatkowski\",\"Qiong Guo\",\"Chao Xu\",\"Shanhui Liao\",\"Xiaoming Tu\",\"Huijuan Yu\",\"Gao Wu\",\"Weronika Tomaka\",\"Jakub Drozak\",\"Jinrong Min\"]"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "[\"Dirk Reheul\",\"Mohamed Mysara\",\"Vicky M. Temperton\",\"Nico Boon\",\"Emma Hernandez-Sanabria\",\"Tom G.L. Vandekerckhove\",\"Pieter Monsieurs\",\"Marie-Christine Van Labeke\",\"Nicolai David Jablonowski\",\"Oliver Grunert\",\"Siegfried E. Vlaeminck\",\"Siegfried E. Vlaeminck\",\"Ana A. Robles-Aguilar\",\"Ana A. Robles-Aguilar\",\"Silvia D. Schrey\"]"
+   ],
+   [
+    "ROMAN, Nicoleta"
+   ],
+   [
+    "Fulong Wu"
+   ],
+   [
+    "[\"Ole A. Andreassen\",\"Christian K. Tamnes\",\"Christian K. Tamnes\",\"Jaroslav Rokicki\",\"Jaroslav Rokicki\",\"Tobias Kaufmann\",\"Dennis van der Meer\",\"Dennis van der Meer\",\"Dag Alnæs\",\"Lars T. Westlye\",\"Lars T. Westlye\",\"Torgeir Moberget\",\"Torgeir Moberget\",\"Nhat Trung Doan\",\"Linn B. Norbom\",\"Linn B. Norbom\"]"
+   ],
+   [
+    "[\"Martina Ferrando\",\"Martina Ferrando\",\"Tianzhen Hong\",\"Xuan Luo\",\"Francesco Causone\"]"
+   ],
+   [
+    "[\"Haohua Qin\",\"Lantian Guo\",\"Lantian Guo\",\"Sensen Guo\",\"Fei Hao\",\"Xiaoyan Cai\"]"
+   ],
+   [
+    "[\"Emanuela Podda\",\"Francesco Vigna\"]"
+   ],
+   [
+    "[\"Julia Hesse\",\"Roman Langrehr\",\"Dennis Hofheinz\",\"Lisa Kohl\"]"
+   ],
+   [
+    "[\"Daniel Gómez\",\"Mireya de Diego\"]"
+   ],
+   [
+    "[\"Susmita Chakravorty\",\"Pierre-Olivier Petrucci\",\"Sudeb Ranjan Datta\",\"Jonathan Ferreira\",\"Joern Wilms\",\"Jonatan Jacquemin-Ide\",\"Maica Clavel\",\"Gregoire Marcel\",\"Jerome Rodriguez\",\"Julien Malzac\",\"Renaud Belmont\",\"Stephane Corbel\",\"Mickael Coriat\",\"Gilles Henri\",\"Maxime Parra\"]"
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_jsort",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "jsort",
+  "args": [
+   "VARSIZED"
+  ],
+  "returns": "VARSIZED",
+  "rows": 0,
+  "inputs": [
+   [
+    "Trivedi, H. V."
+   ],
+   [
+    "[\"Samuel Blanquart\",\"Samuel Blanquart\",\"Samuel Blanquart\",\"Olivier Gascuel\"]"
+   ],
+   [
+    "Vittoriosi, Alice"
+   ],
+   [
+    "[\"C Zachskorn\",\"I M Melzer\",\"Sara B. Mateus Fernández\",\"M. Hrabě de Angelis\",\"Sebastian Newrzela\",\"G Michel\",\"Manfred Schmidt\",\"Anna Jauch\",\"Michel Mittelbronn\",\"Cynthia C. Bartholomae\",\"M Eißmann\",\"Nadine Haetscher\",\"Michael A. Rieger\",\"P Finkenwirth\",\"B Schoell\",\"Gerald Hoefler\",\"Manuel Grez\",\"Martin Zörnig\"]"
+   ],
+   [
+    "[\"Nikolaos Fountoulakis\",\"Elisabetta Candellero\"]"
+   ],
+   [
+    "[\"de Arruda, Guilherme Ferraz\",\"Barbieri, André Luiz\",\"Rodriguez, Pablo Martín\",\"Moreno, Yamir\",\"Costa, Luciano da Fontoura\",\"Rodrigues, Francisco Aparecido\"]"
+   ],
+   [
+    "[\"Richard G. Compton\",\"Christopher Batchelor-McAuley\"]"
+   ],
+   [
+    "[\"Maggi, Claudio\",\"MARINI BETTOLO MARCONI, Umberto\",\"Gnan, Nicoletta\",\"Di Leonardo, R.\"]"
+   ],
+   [
+    "[\"Michele Parrinello\",\"Michele Parrinello\",\"James McCarty\",\"Omar Valsson\",\"Omar Valsson\"]"
+   ],
+   [
+    "[\"N. Marchili\",\"Chris Pearson\",\"Chris Pearson\",\"Chris Pearson\",\"Trevor Fulton\",\"David A. Naylor\",\"Gibion Makiwa\",\"Nanyao Lu\",\"P. Imhof\",\"Jeremy Zaretski\",\"R. Hopwood\",\"Locke D. Spencer\",\"T. Lim\",\"T. Lim\",\"Matthew Joseph Griffin\",\"Ivan Valtchanov\",\"Edward Polehampton\",\"Edward Polehampton\"]"
+   ],
+   [
+    "[\"Bob Simpson\",\"Elena Burgos-Martinez\",\"Margaret Sleeboom-Faulkner\",\"James McMurray\"]"
+   ],
+   [
+    "Anon"
+   ],
+   [
+    "[\"Richard P. Baum\",\"Dieter Hörsch\",\"Karin Niepsch\",\"Holger Franz\",\"Vikas Prasad\",\"Merten Hommann\",\"Arthur Jochems\",\"Daniel Kaemmerer\",\"Dirk Mueller\",\"Franz C Robiller\",\"Aviral Singh\",\"Harshad R. Kulkarni\",\"Philippe Lambin\"]"
+   ],
+   [
+    "[\"Simone Meloni\",\"Alberto Giacomello\",\"Chantal Valeriani\",\"S Marchio\",\"Carlo Massimo Casciola\"]"
+   ],
+   [
+    "[\"Jason C. Levine\",\"Jon D. Elhai\",\"Dmitri Rozgonjuk\",\"Dmitri Rozgonjuk\",\"Brian J. Hall\",\"Brian J. Hall\"]"
+   ],
+   [
+    "[\"Sebastian Kwiatkowski\",\"Qiong Guo\",\"Chao Xu\",\"Shanhui Liao\",\"Xiaoming Tu\",\"Huijuan Yu\",\"Gao Wu\",\"Weronika Tomaka\",\"Jakub Drozak\",\"Jinrong Min\"]"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "[\"Dirk Reheul\",\"Mohamed Mysara\",\"Vicky M. Temperton\",\"Nico Boon\",\"Emma Hernandez-Sanabria\",\"Tom G.L. Vandekerckhove\",\"Pieter Monsieurs\",\"Marie-Christine Van Labeke\",\"Nicolai David Jablonowski\",\"Oliver Grunert\",\"Siegfried E. Vlaeminck\",\"Siegfried E. Vlaeminck\",\"Ana A. Robles-Aguilar\",\"Ana A. Robles-Aguilar\",\"Silvia D. Schrey\"]"
+   ],
+   [
+    "ROMAN, Nicoleta"
+   ],
+   [
+    "Fulong Wu"
+   ],
+   [
+    "[\"Ole A. Andreassen\",\"Christian K. Tamnes\",\"Christian K. Tamnes\",\"Jaroslav Rokicki\",\"Jaroslav Rokicki\",\"Tobias Kaufmann\",\"Dennis van der Meer\",\"Dennis van der Meer\",\"Dag Alnæs\",\"Lars T. Westlye\",\"Lars T. Westlye\",\"Torgeir Moberget\",\"Torgeir Moberget\",\"Nhat Trung Doan\",\"Linn B. Norbom\",\"Linn B. Norbom\"]"
+   ],
+   [
+    "[\"Martina Ferrando\",\"Martina Ferrando\",\"Tianzhen Hong\",\"Xuan Luo\",\"Francesco Causone\"]"
+   ],
+   [
+    "[\"Haohua Qin\",\"Lantian Guo\",\"Lantian Guo\",\"Sensen Guo\",\"Fei Hao\",\"Xiaoyan Cai\"]"
+   ],
+   [
+    "[\"Emanuela Podda\",\"Francesco Vigna\"]"
+   ],
+   [
+    "[\"Julia Hesse\",\"Roman Langrehr\",\"Dennis Hofheinz\",\"Lisa Kohl\"]"
+   ],
+   [
+    "[\"Daniel Gómez\",\"Mireya de Diego\"]"
+   ],
+   [
+    "[\"Susmita Chakravorty\",\"Pierre-Olivier Petrucci\",\"Sudeb Ranjan Datta\",\"Jonathan Ferreira\",\"Joern Wilms\",\"Jonatan Jacquemin-Ide\",\"Maica Clavel\",\"Gregoire Marcel\",\"Jerome Rodriguez\",\"Julien Malzac\",\"Renaud Belmont\",\"Stephane Corbel\",\"Mickael Coriat\",\"Gilles Henri\",\"Maxime Parra\"]"
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_jsortvalues",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "jsortvalues",
+  "args": [
+   "VARSIZED"
+  ],
+  "returns": "VARSIZED",
+  "rows": 0,
+  "inputs": [
+   [
+    "Trivedi, H. V."
+   ],
+   [
+    "[\"Samuel Blanquart\",\"Samuel Blanquart\",\"Samuel Blanquart\",\"Olivier Gascuel\"]"
+   ],
+   [
+    "Vittoriosi, Alice"
+   ],
+   [
+    "[\"C Zachskorn\",\"I M Melzer\",\"Sara B. Mateus Fernández\",\"M. Hrabě de Angelis\",\"Sebastian Newrzela\",\"G Michel\",\"Manfred Schmidt\",\"Anna Jauch\",\"Michel Mittelbronn\",\"Cynthia C. Bartholomae\",\"M Eißmann\",\"Nadine Haetscher\",\"Michael A. Rieger\",\"P Finkenwirth\",\"B Schoell\",\"Gerald Hoefler\",\"Manuel Grez\",\"Martin Zörnig\"]"
+   ],
+   [
+    "[\"Nikolaos Fountoulakis\",\"Elisabetta Candellero\"]"
+   ],
+   [
+    "[\"de Arruda, Guilherme Ferraz\",\"Barbieri, André Luiz\",\"Rodriguez, Pablo Martín\",\"Moreno, Yamir\",\"Costa, Luciano da Fontoura\",\"Rodrigues, Francisco Aparecido\"]"
+   ],
+   [
+    "[\"Richard G. Compton\",\"Christopher Batchelor-McAuley\"]"
+   ],
+   [
+    "[\"Maggi, Claudio\",\"MARINI BETTOLO MARCONI, Umberto\",\"Gnan, Nicoletta\",\"Di Leonardo, R.\"]"
+   ],
+   [
+    "[\"Michele Parrinello\",\"Michele Parrinello\",\"James McCarty\",\"Omar Valsson\",\"Omar Valsson\"]"
+   ],
+   [
+    "[\"N. Marchili\",\"Chris Pearson\",\"Chris Pearson\",\"Chris Pearson\",\"Trevor Fulton\",\"David A. Naylor\",\"Gibion Makiwa\",\"Nanyao Lu\",\"P. Imhof\",\"Jeremy Zaretski\",\"R. Hopwood\",\"Locke D. Spencer\",\"T. Lim\",\"T. Lim\",\"Matthew Joseph Griffin\",\"Ivan Valtchanov\",\"Edward Polehampton\",\"Edward Polehampton\"]"
+   ],
+   [
+    "[\"Bob Simpson\",\"Elena Burgos-Martinez\",\"Margaret Sleeboom-Faulkner\",\"James McMurray\"]"
+   ],
+   [
+    "Anon"
+   ],
+   [
+    "[\"Richard P. Baum\",\"Dieter Hörsch\",\"Karin Niepsch\",\"Holger Franz\",\"Vikas Prasad\",\"Merten Hommann\",\"Arthur Jochems\",\"Daniel Kaemmerer\",\"Dirk Mueller\",\"Franz C Robiller\",\"Aviral Singh\",\"Harshad R. Kulkarni\",\"Philippe Lambin\"]"
+   ],
+   [
+    "[\"Simone Meloni\",\"Alberto Giacomello\",\"Chantal Valeriani\",\"S Marchio\",\"Carlo Massimo Casciola\"]"
+   ],
+   [
+    "[\"Jason C. Levine\",\"Jon D. Elhai\",\"Dmitri Rozgonjuk\",\"Dmitri Rozgonjuk\",\"Brian J. Hall\",\"Brian J. Hall\"]"
+   ],
+   [
+    "[\"Sebastian Kwiatkowski\",\"Qiong Guo\",\"Chao Xu\",\"Shanhui Liao\",\"Xiaoming Tu\",\"Huijuan Yu\",\"Gao Wu\",\"Weronika Tomaka\",\"Jakub Drozak\",\"Jinrong Min\"]"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "[\"Dirk Reheul\",\"Mohamed Mysara\",\"Vicky M. Temperton\",\"Nico Boon\",\"Emma Hernandez-Sanabria\",\"Tom G.L. Vandekerckhove\",\"Pieter Monsieurs\",\"Marie-Christine Van Labeke\",\"Nicolai David Jablonowski\",\"Oliver Grunert\",\"Siegfried E. Vlaeminck\",\"Siegfried E. Vlaeminck\",\"Ana A. Robles-Aguilar\",\"Ana A. Robles-Aguilar\",\"Silvia D. Schrey\"]"
+   ],
+   [
+    "ROMAN, Nicoleta"
+   ],
+   [
+    "Fulong Wu"
+   ],
+   [
+    "[\"Ole A. Andreassen\",\"Christian K. Tamnes\",\"Christian K. Tamnes\",\"Jaroslav Rokicki\",\"Jaroslav Rokicki\",\"Tobias Kaufmann\",\"Dennis van der Meer\",\"Dennis van der Meer\",\"Dag Alnæs\",\"Lars T. Westlye\",\"Lars T. Westlye\",\"Torgeir Moberget\",\"Torgeir Moberget\",\"Nhat Trung Doan\",\"Linn B. Norbom\",\"Linn B. Norbom\"]"
+   ],
+   [
+    "[\"Martina Ferrando\",\"Martina Ferrando\",\"Tianzhen Hong\",\"Xuan Luo\",\"Francesco Causone\"]"
+   ],
+   [
+    "[\"Haohua Qin\",\"Lantian Guo\",\"Lantian Guo\",\"Sensen Guo\",\"Fei Hao\",\"Xiaoyan Cai\"]"
+   ],
+   [
+    "[\"Emanuela Podda\",\"Francesco Vigna\"]"
+   ],
+   [
+    "[\"Julia Hesse\",\"Roman Langrehr\",\"Dennis Hofheinz\",\"Lisa Kohl\"]"
+   ],
+   [
+    "[\"Daniel Gómez\",\"Mireya de Diego\"]"
+   ],
+   [
+    "[\"Susmita Chakravorty\",\"Pierre-Olivier Petrucci\",\"Sudeb Ranjan Datta\",\"Jonathan Ferreira\",\"Joern Wilms\",\"Jonatan Jacquemin-Ide\",\"Maica Clavel\",\"Gregoire Marcel\",\"Jerome Rodriguez\",\"Julien Malzac\",\"Renaud Belmont\",\"Stephane Corbel\",\"Mickael Coriat\",\"Gilles Henri\",\"Maxime Parra\"]"
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_keywords",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "keywords",
+  "args": [
+   "VARSIZED"
+  ],
+  "returns": "VARSIZED",
+  "rows": 0,
+  "inputs": [
+   [
+    "<p>Trivedi, H. V. <em>Inscriptions of the Paramāras, Chandēllas, Kachchapaghātas and Two Minor Dynasties</em>, 2 parts. Corpus Inscriptionum Indicarum, v. 7, pt. 2. (New Delhi: Director General, Archaeological Survey of India, [1978]).</p>"
+   ],
+   [
+    "During the last decade, a debate arose regarding the timing and pattern of the last reconnection of the Black Sea \\\"Lake\\\" with the global ocean. On a geochemical basis, the radiocarbon age of Black Sea \\\"Lake\\\" surface water, during the time of reconnection, was determined to be similar to 8400 C-14 a. BP. Despite the potential bias induced by the hard water effect in lakes, the reconnection age was calibrated without any reservoir age correction, which led to an estimate of similar to 9400 cal a. BR Since knowledge for the actual calendar age has important hydrologic implications that would provide new insights regarding the mechanism of reconnection, determining the actual calendar age for the last reconnection remains important. Based upon modeling experiments and micropaleontological reconstructions, the Black Sea \\\"Lake\\\" reconnection occurred in two steps, as follows: 1) Initial Marine Inflow (IMI) followed by 2) a period of increasing basin salinity that led to the Disappearance of Lacustrine Species (DLS). In order to better define the actual calendar age for the last reconnection, a review of the sedimentary expressions of the IMI and DLS boundaries was performed in order to correlate them throughout the Black Sea sedimentary environments. This correlation reconciles the apparent inconsistency in the published radiocarbon dataset, and provides the atmospheric radiocarbon age of the last reconnection, which represents the reference for reservoir age calculations and which can be directly calibrated. We determine reservoir ages for the water column, as well as the reconnection calendar age to be similar to 9000 cal a. BP. At the reconnection with the global ocean, Black Sea \\\"Lake\\\" reservoir ages were non-negligible and water-depth-dependent, consistent with a weak water column stratification during the Early Holocene. The calibrated age of Initial Marine Inflow (9000 cal a. BP) implies that the former Bosphorus sill was shallower by similar to 10 m than is commonly assumed in the literature. Compared to the sedimentary context of the Sakarya coastal plain, this result suggests that the level of the isolated Black Sea was below the former Bosphorus sill depth at the time of the last reconnection. Furthermore, a lag of 900 yr between Initial Marine Inflow and the Disappearance of Lacustrine Species indicates that approximately ten centuries were needed to establish the currently observed two-way flow exchange with the global ocean. (C) 2011 Elsevier Ltd. All rights reserved."
+   ],
+   [
+    "Moving from a general plate theory, a modified general shear deformable laminated plate theory (MGFSDT) exhibiting nonlinear curvatures but still allowing for some worth features of linear curvature models (von Karman) is formulated. Starting from MGFSDT partial differential equations, a minimal discretized model (Duffing equation) for symmetric cross-ply laminates nonlinear vibrations, whose coefficients account for shear deformability and nonlinear curvatures, is obtained via the Galerkin procedure. The variable features of such a Duffing model as obtainable via alternative kinematic assumptions at the continuum level are highlighted. Through the comparison of a number of underlying models in different technical situations, information on the influence of shear deformability on system nonlinear response and on the influence of nonlinear curvatures are obtained. Frequency–response curves through a multiple scale analysis are presented for different continuous models, kinds of material, mode numbers and boundary conditions."
+   ],
+   [
+    "Mesh editing under constraints is a challenging task with numerous applications in geometric modeling, industrial design, and architectural form finding. Recent methods support constraint-based exploration of meshes with fixed connectivity, but commonly lack local control. Because constraints are often globally coupled, a local modification by the user can have global effects on the surface, making iterative design exploration and refinement difficult. Simply fixing a local region of interest a priori is problematic, as it is not clear in advance which parts of the mesh need to be modified to obtain an aesthetically pleasing solution that satisfies all constraints. We propose a novel framework for exploring local modifications of constrained meshes. Our solution consists of three steps. First, a user specifies target positions for one or more vertices. Our algorithm computes a sparse set of displacement vectors that satisfies the constraints and yields a smooth deformation. Then we build a linear subspace to allow realtime exploration of local variations that satisfy the constraints approximately. Finally, after interactive exploration, the result is optimized to fully satisfy the set of constraints. We evaluate our framework on meshes where each face is constrained to be planar."
+   ],
+   [
+    "This paper studies the performance of sparse regression codes for lossy compression with the squared-error distortion criterion. In a sparse regression code, codewords are linear combinations of subsets of columns of a design matrix. It is shown that with minimum-distance encoding, sparse regression codes achieve the Shannon rate-distortion function for i.i.d. Gaussian sources $R^*(D)$ as well as the optimal excess-distortion exponent. This completes a previous result which showed that $R^*(D)$ and the optimal exponent were achievable for distortions below a certain threshold. The proof of the rate-distortion result is based on the second moment method, a popular technique to show that a non-negative random variable $X$ is strictly positive with high probability. In our context, $X$ is the number of codewords within target distortion $D$ of the source sequence. We first identify the reason behind the failure of the standard second moment method for certain distortions, and illustrate the different failure modes via a stylized example. We then use a refinement of the second moment method to show that $R^*(D)$ is achievable for all distortion values. Finally, the refinement technique is applied to Suen's correlation inequality to prove the achievability of the optimal Gaussian excess-distortion exponent."
+   ],
+   [
+    "The use of micropatterned surfaces that bind HaloTag fusion proteins allows spatial organization of plasma membrane proteins for efficient visualization and quantification of protein–protein interactions in live cells."
+   ],
+   [
+    "The existence of multidimensional lattice compactons in the discrete nonlinear Schr¨odinger equation in the  presence of fast periodic time modulations of the nonlinearity is demonstrated. By averaging over the period of the fast modulations, an effective averaged dynamical equation arises with coupling constants involving Bessel functions of the first and zeroth kinds.We show that these terms allow one to solve, at this averaged level, for exact discrete compacton solution configurations in the corresponding stationary equation. We focus on seven types  of compacton solutions. Single-site and vortex solutions are found to be always stable in the parametric regimes  we examined. Other solutions such as double-site in- and out-of-phase, four-site symmetric and antisymmetric,  and a five-site compacton solution are found to have regions of stability and instability in two-dimensional  parametric planes, involving variations of the strength of the coupling and of the nonlinearity. We also explore  the time evolution of the solutions and compare the dynamics according to the averaged equations with those of the original dynamical system. The possible observation of compactons in Bose-Einstein condensates loaded in a deep two-dimensional optical lattice with interactions modulated periodically in time is also discussed."
+   ],
+   [
+    "When trying to discover, assess, and select cloud services, companies face many challenges, such as fast-moving markets, vast numbers of offerings, and highly ambiguous selection criteria. This publication presents the Open Service Compendium (OSC), an information system which supports businesses in their discovery, assessment and cloud service selection by offering a simple dynamic service description language, business-pertinent vocabularies, as well as matchmaking functionality. It contributes to the state of the art by offering a more practical, mature, simple, and usable approach than related works."
+   ],
+   [
+    "Conceived in the early 1990s, Experience Replay (ER) has been shown to be a successful mechanism to allow online learning algorithms to reuse past experiences. Traditionally, ER can be applied to all machine learning paradigms (i.e., unsupervised, supervised, and reinforcement learning). Recently, ER has contributed to improving the performance of deep reinforcement learning. Yet, its application to many practical settings is still limited by the memory requirements of ER, necessary to explicitly store previous observations. To remedy this issue, we explore a novel approach, Online Contrastive Divergence with Generative Replay (OCD_GR), which uses the generative capability of Restricted Boltzmann Machines (RBMs) instead of recorded past experiences. The RBM is trained online, and does not require the system to store any of the observed data points. We compare OCD_GR to ER on 9 real-world datasets, considering a worst-case scenario (data points arriving in sorted order) as well as a more realistic one (sequential random-order data points). Our results show that in 64.28% of the cases OCD_GR outperforms ER and in the remaining 35.72% it has an almost equal performance, while having a considerably reduced space complexity (i.e., memory usage) at a comparable time complexity."
+   ],
+   [
+    "We introduce a new type of states for light in multimode waveguides featuring strongly enhanced or reduced spectral correlations. Based on the experimentally measured multi-spectral transmission matrix of a multimode fiber, we generate a set of states that outperform the established \\\"principal modes\\\" in terms of the spectral stability of their output spatial field profiles. Inverting this concept also allows us to create states with a minimal spectral correlation width, whose output profiles are considerably more sensitive to a frequency change than typical input wavefronts. The resulting \\\"super-\\\" and \\\"anti-principal\\\" modes are made orthogonal to each other even in the presence of mode-dependent loss. By decomposing them in the principal mode basis, we show that the super-principal modes are formed via interference of principal modes with closeby delay times, whereas the anti-principal modes are a superposition of principal modes with the most different delay times available in the fiber. Such novel states are expected to have broad applications in fiber communication, imaging, and spectroscopy."
+   ],
+   [
+    "3D reconstruction and 3D printing of subject-specific anatomy is a promising technology for supporting clinicians in the visualisation of disease progression and planning for surgical intervention. In this context, the 3D model is typically obtained from segmentation of magnetic resonance imaging (MRI), computed tomography (CT) or echocardiography images. Although these modalities allow imaging of the tissues in vivo, assessment of quality of the reconstruction is limited by the lack of a reference geometry as the subject-specific anatomy is unknown prior to image acquisition. In this work, an optical method based on 3D digital image correlation (3D-DIC) techniques is used to reconstruct the shape of the surface of an ex vivo porcine heart. This technique requires two digital charge-coupled device (CCD) cameras to provide full-field shape measurements and to generate a standard tessellation language (STL) file of the sample surface. The aim of this work was to quantify the error of 3D-DIC shape measurements using the additive manufacturing process. The limitations of 3D printed object resolution, the discrepancy in reconstruction of the surface of cardiac soft tissue and a 3D printed model of the same surface were evaluated. The results obtained demonstrated the ability of the 3D-DIC technique to reconstruct localised and detailed features on the cardiac surface with sub-millimeter accuracy."
+   ],
+   [
+    "Report on final MEA performance and stability properties"
+   ],
+   [
+    "The negotiation is one of the most important phase of the process of buying and selling energy in electricity markets. Buyers and sellers know about their own trading behavior or the quality of their products. However, they can also gather data directly or indirectly from them through the exchange information before or during negotiation, even negotiators should also gather information about past behavior of the other parties, such as their trustworthiness and reputation. Hence, in this scope, reputation models play a more important role in decision-making process in the undertaken bilateral negotiation. Since the decision takes into account, not only the potential economic gain for supported player, but also the reliability of the contracts. Therefore, the reputation component represents the level of confidence that the supported player can have on the opponent’s service, i.e. in this case, the level of assurance that the opponent will fulfil the conditions established in the contract. This paper proposes a reputation computational model, included in DECON, a decision support system for bilateral contract negotiation, in order to enhance the decision-making process regarding the choice of the most suitable negotiation parties."
+   ],
+   [
+    "Thermally activated building systems (TABS) can work as thermal energy storage (TES) systems, which are useful in shifting the energy use of space cooling and heating in buildings. The present study analyses and optimizes simple deterministic control concepts for radiant wall supplied by a heat pump for cooling purposes. First, the \\\"solar\\\" concept was studied, which was focused on exploiting the output of a photovoltaic (PV) array. Secondly, a \\\"peak load shifting\\\" concept exploiting the low electricity cost and high heat pump energy efficiency during night periods was evaluated. The results showed that the \\\"solar\\\" concept saved between 57% and 95% in comparison to a conventional control in different PV installed capacities. Moreover, the optimized \\\"peak load shifting\\\" concept had lower operation cost than the conventional control with most of the PV configurations proposed. Therefore, the study showed that the investment in the PV array was fully harnessed only with specific controls. Furthermore, the \\\"solar\\\" control concepts were found to help achieving the goals of net-zero energy buildings by maximising self-consumption of renewable energies in the building, as well as reducing the total imported/exported energy. The authors acknowledge the South Australian Department of State Development who have funded this research through the Premier’s Research Industry Fund – International Research Grant Program (IRGP 33). The work was partially funded by the Spanish government (ENE2015-64117-C5-1-R (MINECO/FEDER), ENE2015-64117-C5-3-R (MINECO/FEDER), and ULLE10-4E-1305). GREA is certified agent TECNIO in the category of technology developers from the Government of Catalonia.  The project has received funding from the European Union's      Horizon 2020 research and innovation programme under the Marie Sklodowska-Curie grant      agreement No 712949 (TECNIOspring PLUS) and from the Agency for Business      Competitiveness of the Government of Catalonia. The authors would like to thank the Catalan Government for the quality accreditation given to their research group (2017 SGR 1537) and the city hall of Puigverd de Lleida."
+   ],
+   [
+    "DNA gyrase and topoisomerase IV are type IIa topoisomerases that are essential bacterial enzymes required to oversee the topological state of DNA during transcription and replication processes. Their ATPase domains, GyrB and ParE, respectively, are recognized as viable targets for small molecule inhibitors, however, no synthetic or natural product GyrB/ParE inhibitors have so far reached the clinic for use as novel antibacterial agents, except for novobiocin which was withdrawn from the market. In the present study, a series of substituted oxadiazoles have been designed and synthesized as potential DNA gyrase inhibitors. Structure-based optimization resulted in the identification of compound 35, displaying an IC50 of 1.2 mM for Escherichia coli DNA gyrase, while also exhibiting a balanced low micromolar inhibition of E. coli topoisomerase IV and of the respective Staphylococcus aureus homologues. The most promising inhibitors identified from each series were ultimately evaluated against selected Grampositive and Gram-negative bacterial strains, of which compound 35 inhibited Enterococcus faecalis with a MIC90 of 75 mM. OuDNA gyrase and topoisomerase IV are type IIa topoisomerases that are essential bacterial enzymes required to oversee the topological state of DNA during transcription and replication processes. Their ATPase domains, GyrB and ParE, respectively, are recognized as viable targets for small molecule inhibitors, however, no synthetic or natural product GyrB/ParE inhibitors have so far reached the clinic for use as novel antibacterial agents, except for novobiocin which was withdrawn from the market. In the present study, a series of substituted oxadiazoles have been designed and synthesized as potential DNA gyrase inhibitors. Structure-based optimization resulted in the identification of compound 35, displaying an IC50 of 1.2 mM for Escherichia coli DNA gyrase, while also exhibiting a balanced low micromolar inhibition of E. coli topoisomerase IV and of the respective Staphylococcus aureus homologues. The most promising inhibitors identified from each series were ultimately evaluated against selected Grampositive and Gram-negative bacterial strains, of which compound 35 inhibited Enterococcus faecalis with a MIC90 of 75 mM. Our study thus provides further insight into the structural requirements of substituted oxadiazoles for dual inhibition of DNA gyrase and topoisomerase IVr study thus provides further insight into the structural requirements of substituted oxadiazoles for dual inhibition of DNA gyrase and topoisomerase IV."
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>."
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>."
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden."
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden."
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>."
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>."
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden."
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden."
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>."
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden."
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden."
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>."
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden."
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>."
+   ],
+   [
+    "<jats:title>Abstract</jats:title>                <jats:p>Nearly zero energy buildings (NZEBs) are required as the minimum standard for all new buildings in Europe by January 2021. These buildings should, according to the Energy Performance of Buildings Directive (EPBD) [1], be cost optimal, i.e. the cost of constructing and operating the building over its lifetime should be at its minimum. The EU Horizon 2020 research project CoNZEBs, identify and assess technology solution sets that lead to significant cost reductions of new NZEBs in four EU member states. The project initially identified baseline costs for minimum energy performance buildings, NZEB and beyond NZEB in the four countries and then a number of solution sets with lower investment costs than those of typical NZEBs. The next step was to carry out life cycle cost and environmental assessment analyses on the identified solution sets and compare these to minimum energy performance, typical NZEB and beyond NZEB buildings. The results of this work for one of the countries – Denmark – is presented below as an example.</jats:p>"
+   ],
+   [
+    "We present new measurements of the cosmic cold molecular gas evolution out to redshift 6 based on systematic mining of the ALMA public archive in the COSMOS deep field (A3COSMOS). Our A3COSMOS dataset contains ~700 galaxies (0.3 &lt; z &lt; 6) with high-confidence ALMA detections in the (sub-)millimeter continuum and multi-wavelength spectral energy distributions (SEDs). Multiple gas mass calibration methods are compared and biases in band conversions (from observed ALMA wavelength to rest-frame Rayleigh-Jeans(RJ)-tail continuum) have been tested. Combining our A3COSMOS sample with ~1,000 CO-observed galaxies at 0 &lt; z &lt; 4 (75% at z &lt; 0.1), we parameterize galaxies' molecular gas depletion time and molecular gas to stellar mass ratio (gas fraction) each as a function of the stellar mass, offset from the star-forming main sequence (Delta MS) and cosmic age (or redshift). Our proposed functional form provides a statistically better fit to current data (than functional forms in the literature), and implies a \\\"downsizing\\\" effect (i.e., more-massive galaxies evolve earlier than less-massive ones) and \\\"mass-quenching\\\" (gas consumption slows down with cosmic time for massive galaxies but speeds up for low-mass ones). Adopting galaxy stellar mass functions and applying our function for gas mass calculation, we for the first time infer the cosmic cold molecular gas density evolution out to redshift 6 and find agreement with CO blind surveys as well as semi-analytic modeling. These together provide a coherent picture of cold molecular gas, SFR and stellar mass evolution in galaxies across cosmic time."
+   ],
+   [
+    "The transmission process of an infectious agent creates a connected chain of hosts linked by transmission events, known as a transmission chain. Reconstructing transmission chains remains a challenging endeavour, except in rare cases characterized by intense surveillance and epidemiological inquiry. Inference frameworks attempt to estimate or approximate these transmission chains but the accuracy and validity of such methods generally lack formal assessment on datasets for which the actual transmission chain was observed. We here introduce nosoi, an open-source r package that offers a complete, tunable and expandable agent-based framework to simulate transmission chains under a wide range of epidemiological scenarios for single-host and dual-host epidemics. nosoi is accessible through GitHub and CRAN, and is accompanied by extensive documentation, providing help and practical examples to assist users in setting up their own simulations. Once infected, each host or agent can undergo a series of events during each time step, such as moving (between locations) or transmitting the infection, all of these being driven by user-specified rules or data, such as travel patterns between locations. nosoi is able to generate a multitude of epidemic scenarios, that can—for example—be used to validate a wide range of reconstruction methods, including epidemic modelling and phylodynamic analyses. nosoi also offers a comprehensive framework to leverage empirically acquired data, allowing the user to explore how variations in parameters can affect epidemic potential. Aside from research questions, nosoi can provide lecturers with a complete teaching tool to offer students a hands-on exploration of the dynamics of epidemiological processes and the factors that impact it. Because the package does not rely on mathematical formalism but uses a more intuitive algorithmic approach, even extensive changes of the entire model can be easily and quickly implemented."
+   ],
+   [
+    "Archaeological research is radically transforming the view that the Amazon basin and surrounding areas witnessed limited societal development before European contact. Nevertheless, uncertainty remains on the nature of the subsistence systems and the role that aquatic resources, terrestrial mammalian game, and plants had in supporting population growth, geographic dispersal, cultural adaptations and political complexity during the later stages of the pre-Columbian era. This is exacerbated by the general paucity of archaeological human remains enabling individual dietary reconstructions. Here we use stable carbon and nitrogen isotope analysis of bone collagen to reconstruct the diets of human individuals from São Luís Island (Brazilian Amazon coast) dated between ca. 1800 and 1000 cal BP and associated with distinct ceramic traditions. We expanded our analysis to include previously published data from Maracá and Marajó Island, in the eastern Amazon. Quantitative estimates of the caloric contributions from food groups and their relative nutrients using a Bayesian Mixing Model revealed distinct subsistence strategies, consisting predominantly of plants and terrestrial mammals and variably complemented with aquatic resources. This study offers novel quantitative information on the extent distinct food categories of polyculture agroforestry systems fulfilled the caloric and protein requirements of Late Holocene pre-Columbian populations in the Amazon basin. Introduction Results - Stable isotope analysis and Bayesian dietary reconstruction Discussion Methods - Geographic and archaeological contexts - Sample preparation for stable isotopic analysis - Statistical analysis and Bayesian stable isotope mixing models"
+   ],
+   [
+    "Distortion of acoustic wave caused by nonlinear propagation transfers acoustic energy into higher harmonics of the transmitted signal. When operating several broadband echosounders with non-overlapping frequency bands to cover a wide frequency range, higher harmonics generated by one band may interfere with the fundamental band of others. This interference (i.e., crosstalk) can adversely affect the measured backscattered amplitude frequency response and in some circumstances, appears as spurious targets above and/or below the main target in pulse-compressed echograms. The nonlinear propagation of frequency-modulated acoustic waves in a directional beam was modeled and used to assess methods to reduce the deleterious effects of harmonic components in the signal, and was also compared to field experiments using the seabed echo and a metallic target sphere, with good agreement. Two methods are shown to materially reduce crosstalk: (1) reduction in transmit power, which reduces crosstalk amplitude by a larger amount than the associated reduction in transmit power, and (2) selection of a proper Fourier window length in the processing stage. The effect of crosstalk was small (<0.4 dB or 10%) for area backscattering measurements, but could be several dB for target strength measurements at different frequencies, depending on the transmit signals and processing parameters."
+   ],
+   [
+    "With the expansion of research in the field of more electric aircraft (MEA), demand for more efficient power-electronic converters is increasing. LLC converters are one of the most used typologies in terms of energy density and efficiency for both automotive and aerospace applications. However, especially in the case of aerospace application, a fault-tolerant topology is required. This paper presents a new LLC-based resonant converter with multiple re-configurable fault-tolerant architecture to address this issue. The proposed converter, with the help of a specially designed transformer and six extra semiconductor switches, can re-configure the converter in such a way that in the event of a catastrophic fault in one or more semiconductor switches, the converter can still maintain the nominal output voltage and current, so that the aircraft does not lose its critical functionality."
+   ],
+   [
+    "Workshop: Multi-annual to Decadal Climate Predictability in the North Atlantic-Arctic Sector"
+   ],
+   [
+    "Correlation matrix of the systematic uncertainty in the absolute differential cross section as a function of $p_{T}(\\\\ell_{1})+p_{T}(\\\\ell_{2})$ ."
+   ],
+   [
+    "<jats:p>Virtual coaching systems show great potential for meeting the challenges of demographic change. However, the proportion of older users in the field of digital technologies is far behind that of younger people. As part of the e-VITA project, semi-structured interviews were conducted in Japan, France, Italy and Germany with 58 people aged 65 and over, and the content was analyzed with the aim of obtaining information about how older adults organize their everyday lives, also with regard to the COVID-19 pandemic, how they deal with their health, what role digital technologies play in the lives of the interviewees and why they oppose progressive digitization. Second, the survey asked why the older adults oppose a virtual coach, which is to be developed in the e-VITA project to support older adults in healthy and active aging, and what barriers they see in a possible implementation. It was found that older respondents lead active, varied lives and that the COVID-19 pandemic contributed to the increased use of digital solutions. In addition, respondents were consciously addressing their own health. With regard to a virtual coach, barriers were seen primarily in the area of data security and sharing. It can be concluded from this that heterogeneity among older user groups should be taken into account when developing virtual coaches. In addition, aspects of data security and data protection should be presented in a clearly understandable and transparent manner.</jats:p>"
+   ],
+   [
+    ""
+   ],
+   [
+    ""
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_log_10",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "log_10",
+  "args": [
+   "FLOAT64"
+  ],
+  "returns": "FLOAT64",
+  "rows": 0,
+  "inputs": [
+   [
+    4306.18
+   ],
+   [
+    2600.61
+   ],
+   [
+    1845.3
+   ],
+   [
+    2709.82
+   ],
+   [
+    2160.94
+   ],
+   [
+    1108.56
+   ],
+   [
+    739.01
+   ],
+   [
+    3553.34
+   ],
+   [
+    1721.55
+   ],
+   [
+    1751.74
+   ],
+   [
+    2653.09
+   ],
+   [
+    1583.3
+   ],
+   [
+    2410.42
+   ],
+   [
+    1873.45
+   ],
+   [
+    1397.96
+   ],
+   [
+    2119.44
+   ],
+   [
+    2209.54
+   ],
+   [
+    2280.37
+   ],
+   [
+    1495.0
+   ],
+   [
+    2368.0
+   ],
+   [
+    968.56
+   ],
+   [
+    2281.81
+   ],
+   [
+    3000.0
+   ],
+   [
+    1487.0
+   ],
+   [
+    1972.56
+   ],
+   [
+    609.27
+   ],
+   [
+    3708.25
+   ],
+   [
+    1500.0
+   ],
+   [
+    2193.71
+   ],
+   [
+    1112.16
+   ],
+   [
+    1593.16
+   ],
+   [
+    2253.27
+   ],
+   [
+    1745.6
+   ],
+   [
+    1833.19
+   ],
+   [
+    2018.92
+   ],
+   [
+    1518.21
+   ],
+   [
+    1000.0
+   ],
+   [
+    3026.28
+   ],
+   [
+    2182.4
+   ],
+   [
+    1630.42
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_lowerize",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "lowerize",
+  "args": [
+   "VARSIZED"
+  ],
+  "returns": "VARSIZED",
+  "rows": 0,
+  "inputs": [
+   [
+    "Isozymatic variation in Guatemalan races of maize."
+   ],
+   [
+    "A viable supersymmetric model with UV insensitive anomaly mediation"
+   ],
+   [
+    "Parameter estimation of spinning binary inspirals using Markov-chain Monte Carlo"
+   ],
+   [
+    "Tail-mediated collapse of HMGB1 is dynamic and occurs via differential binding of the acidic tail to the A and B domains."
+   ],
+   [
+    "Inductive Logic Programming - 21st International Conference, ILP 2011, Windsor Great Park, UK, July 31 \\u2013 August 3, 2011, Revised Selected Papers"
+   ],
+   [
+    "Раздайте карты, господа! Рецензия на книгу: Гусева А. 2012. Карты в руки. Зарождение рынка банковских карт в постсоветской России. М.: Изд. дом ВШЭ"
+   ],
+   [
+    "Silicateins: a paradigm shift in bioinorganic chemistry. Enzymatic synthesis of inorganic polymeric silica"
+   ],
+   [
+    "Structural ordering of trapped colloids with competing interactions."
+   ],
+   [
+    "CCDC 1008143: Experimental Crystal Structure Determination"
+   ],
+   [
+    "Que proposent les économistes pour gérer les ressources naturelles en fonction des besoins socio-économiques fondamentaux des populations ?"
+   ],
+   [
+    "\"Table 3\" of \"$Z$ boson production in $p+$Pb collisions at $\\sqrt{s_{NN}}=5.02$ TeV measured with the ATLAS detector\""
+   ],
+   [
+    "Precise relative locations for earthquakes in the northeast Pacific region"
+   ],
+   [
+    "Additional file 1: Table S1. of Identification of selective cytotoxic and synthetic lethal drug responses in triple negative breast cancer cells"
+   ],
+   [
+    "Dowser++, a new method of hydrating protein structures"
+   ],
+   [
+    "Comparison of the mechanical properties of T91 steel from the MEGAPIE, and TWIN-ASTIR irradiation programs"
+   ],
+   [
+    "Additional file 1: Figure S4. of Respiratory chain complex III deficiency due to mutated BCS1L: a novel phenotype with encephalomyopathy, partially phenocopied in a Bcs1l mutant mouse model"
+   ],
+   [
+    "Volatile communication between fungi and bacteria"
+   ],
+   [
+    "Dynamic properties of dipeptidyl peptidase III from Bacteroides thetaiotaomicron and the structural basis for its substrate specificity – a computational study"
+   ],
+   [
+    "Caloric restriction lowers endocannabinoid tonus and improves cardiac function in type 2 diabetes"
+   ],
+   [
+    "Reduced Renal Mass, Salt-Sensitive Hypertension Is Resistant to Renal Denervation."
+   ],
+   [
+    "\"Signal efficiency 52\" of \"Search for squarks and gluinos in final states with jets and missing transverse momentum using 36 fb$^{-1}$ of $\\sqrt{s}=13$ TeV pp collision data with the ATLAS detector\""
+   ],
+   [
+    "CCDC 1838454: Experimental Crystal Structure Determination"
+   ],
+   [
+    "Six1 and Irx1 have reciprocal interactions during cranial placode and otic vesicle formation"
+   ],
+   [
+    "Amaranthus thunbergii Moq. (BR0000010601730)"
+   ],
+   [
+    "The Single Column Atmosphere Model Version 6 (SCAM6): Not a Scam but a Tool for Model Evaluation and Development"
+   ],
+   [
+    "Genistella sagittalis (L.) Gams (BR0000011948988)"
+   ],
+   [
+    "Nicandra physalodes (L.) Gaertn. (BR0000011560425)"
+   ],
+   [
+    "Scrophularia nodosa L. (BR0000010889718)"
+   ],
+   [
+    "Effect of a Cationic Surfactant on Microemulsion Globules and Drug Release from Hydrogel Contact Lenses."
+   ],
+   [
+    "Impact of storm propagation speed on coastal flood hazard induced by offshore storms in the North Sea"
+   ],
+   [
+    "Measurement of the 2+→0+ ground-state transition in the β decay of F 20"
+   ],
+   [
+    "\"Table 66\" of \"Measurement of differential cross sections and charge ratios for $t$-channel single top quark production in proton-proton collisions at $\\sqrt{s}=$ 13 TeV\""
+   ],
+   [
+    "Combustion of nickel hyperaccumulator plants investigated by experimental and thermodynamic approaches"
+   ],
+   [
+    "Phytochemicals: Potential Therapeutic Interventions Against Coronavirus-Associated Lung Injury"
+   ],
+   [
+    "FFT-based free space Poisson solvers: why Vico-Greengard-Ferrando should replace Hockney-Eastwood"
+   ],
+   [
+    "Additional file 1 of Bacteroides vulgatus and Bacteroides dorei predict immune-related adverse events in immune checkpoint blockade treatment of metastatic melanoma"
+   ],
+   [
+    "A Life Cycle Assessment Approach for Vegetables in Large-, Mid-, and Small-Scale Food Systems in the Midwest US"
+   ],
+   [
+    "3D printing for soft musculoskeletal tissue engineering"
+   ],
+   [
+    "Molecular structural dataset of lignin macromolecule elucidating experimental structural compositions"
+   ],
+   [
+    "CCDC 2196126: Experimental Crystal Structure Determination"
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_removeshortterms",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "removeshortterms",
+  "args": [
+   "VARSIZED"
+  ],
+  "returns": "VARSIZED",
+  "rows": 0,
+  "inputs": [
+   [
+    "Trivedi, H. V."
+   ],
+   [
+    "[\"Samuel Blanquart\",\"Samuel Blanquart\",\"Samuel Blanquart\",\"Olivier Gascuel\"]"
+   ],
+   [
+    "Vittoriosi, Alice"
+   ],
+   [
+    "[\"C Zachskorn\",\"I M Melzer\",\"Sara B. Mateus Fernández\",\"M. Hrabě de Angelis\",\"Sebastian Newrzela\",\"G Michel\",\"Manfred Schmidt\",\"Anna Jauch\",\"Michel Mittelbronn\",\"Cynthia C. Bartholomae\",\"M Eißmann\",\"Nadine Haetscher\",\"Michael A. Rieger\",\"P Finkenwirth\",\"B Schoell\",\"Gerald Hoefler\",\"Manuel Grez\",\"Martin Zörnig\"]"
+   ],
+   [
+    "[\"Nikolaos Fountoulakis\",\"Elisabetta Candellero\"]"
+   ],
+   [
+    "[\"de Arruda, Guilherme Ferraz\",\"Barbieri, André Luiz\",\"Rodriguez, Pablo Martín\",\"Moreno, Yamir\",\"Costa, Luciano da Fontoura\",\"Rodrigues, Francisco Aparecido\"]"
+   ],
+   [
+    "[\"Richard G. Compton\",\"Christopher Batchelor-McAuley\"]"
+   ],
+   [
+    "[\"Maggi, Claudio\",\"MARINI BETTOLO MARCONI, Umberto\",\"Gnan, Nicoletta\",\"Di Leonardo, R.\"]"
+   ],
+   [
+    "[\"Michele Parrinello\",\"Michele Parrinello\",\"James McCarty\",\"Omar Valsson\",\"Omar Valsson\"]"
+   ],
+   [
+    "[\"N. Marchili\",\"Chris Pearson\",\"Chris Pearson\",\"Chris Pearson\",\"Trevor Fulton\",\"David A. Naylor\",\"Gibion Makiwa\",\"Nanyao Lu\",\"P. Imhof\",\"Jeremy Zaretski\",\"R. Hopwood\",\"Locke D. Spencer\",\"T. Lim\",\"T. Lim\",\"Matthew Joseph Griffin\",\"Ivan Valtchanov\",\"Edward Polehampton\",\"Edward Polehampton\"]"
+   ],
+   [
+    "[\"Bob Simpson\",\"Elena Burgos-Martinez\",\"Margaret Sleeboom-Faulkner\",\"James McMurray\"]"
+   ],
+   [
+    "Anon"
+   ],
+   [
+    "[\"Richard P. Baum\",\"Dieter Hörsch\",\"Karin Niepsch\",\"Holger Franz\",\"Vikas Prasad\",\"Merten Hommann\",\"Arthur Jochems\",\"Daniel Kaemmerer\",\"Dirk Mueller\",\"Franz C Robiller\",\"Aviral Singh\",\"Harshad R. Kulkarni\",\"Philippe Lambin\"]"
+   ],
+   [
+    "[\"Simone Meloni\",\"Alberto Giacomello\",\"Chantal Valeriani\",\"S Marchio\",\"Carlo Massimo Casciola\"]"
+   ],
+   [
+    "[\"Jason C. Levine\",\"Jon D. Elhai\",\"Dmitri Rozgonjuk\",\"Dmitri Rozgonjuk\",\"Brian J. Hall\",\"Brian J. Hall\"]"
+   ],
+   [
+    "[\"Sebastian Kwiatkowski\",\"Qiong Guo\",\"Chao Xu\",\"Shanhui Liao\",\"Xiaoming Tu\",\"Huijuan Yu\",\"Gao Wu\",\"Weronika Tomaka\",\"Jakub Drozak\",\"Jinrong Min\"]"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "Meise Botanic Garden"
+   ],
+   [
+    "[\"Dirk Reheul\",\"Mohamed Mysara\",\"Vicky M. Temperton\",\"Nico Boon\",\"Emma Hernandez-Sanabria\",\"Tom G.L. Vandekerckhove\",\"Pieter Monsieurs\",\"Marie-Christine Van Labeke\",\"Nicolai David Jablonowski\",\"Oliver Grunert\",\"Siegfried E. Vlaeminck\",\"Siegfried E. Vlaeminck\",\"Ana A. Robles-Aguilar\",\"Ana A. Robles-Aguilar\",\"Silvia D. Schrey\"]"
+   ],
+   [
+    "ROMAN, Nicoleta"
+   ],
+   [
+    "Fulong Wu"
+   ],
+   [
+    "[\"Ole A. Andreassen\",\"Christian K. Tamnes\",\"Christian K. Tamnes\",\"Jaroslav Rokicki\",\"Jaroslav Rokicki\",\"Tobias Kaufmann\",\"Dennis van der Meer\",\"Dennis van der Meer\",\"Dag Alnæs\",\"Lars T. Westlye\",\"Lars T. Westlye\",\"Torgeir Moberget\",\"Torgeir Moberget\",\"Nhat Trung Doan\",\"Linn B. Norbom\",\"Linn B. Norbom\"]"
+   ],
+   [
+    "[\"Martina Ferrando\",\"Martina Ferrando\",\"Tianzhen Hong\",\"Xuan Luo\",\"Francesco Causone\"]"
+   ],
+   [
+    "[\"Haohua Qin\",\"Lantian Guo\",\"Lantian Guo\",\"Sensen Guo\",\"Fei Hao\",\"Xiaoyan Cai\"]"
+   ],
+   [
+    "[\"Emanuela Podda\",\"Francesco Vigna\"]"
+   ],
+   [
+    "[\"Julia Hesse\",\"Roman Langrehr\",\"Dennis Hofheinz\",\"Lisa Kohl\"]"
+   ],
+   [
+    "[\"Daniel Gómez\",\"Mireya de Diego\"]"
+   ],
+   [
+    "[\"Susmita Chakravorty\",\"Pierre-Olivier Petrucci\",\"Sudeb Ranjan Datta\",\"Jonathan Ferreira\",\"Joern Wilms\",\"Jonatan Jacquemin-Ide\",\"Maica Clavel\",\"Gregoire Marcel\",\"Jerome Rodriguez\",\"Julien Malzac\",\"Renaud Belmont\",\"Stephane Corbel\",\"Mickael Coriat\",\"Gilles Henri\",\"Maxime Parra\"]"
+   ]
+  ]
+ },
+ {
+  "name": "udfbench_stem",
+  "module": "nes-systests/udf/pyudfs/StreamUDFBench/udfbench_scalar_inline.py",
+  "entry": "stem",
+  "args": [
+   "VARSIZED"
+  ],
+  "returns": "VARSIZED",
+  "rows": 0,
+  "inputs": [
+   [
+    "<p>Trivedi, H. V. <em>Inscriptions of the Paramāras, Chandēllas, Kachchapaghātas and Two Minor Dynasties</em>, 2 parts. Corpus Inscriptionum Indicarum, v. 7, pt. 2. (New Delhi: Director General, Archaeological Survey of India, [1978]).</p>"
+   ],
+   [
+    "During the last decade, a debate arose regarding the timing and pattern of the last reconnection of the Black Sea \\\"Lake\\\" with the global ocean. On a geochemical basis, the radiocarbon age of Black Sea \\\"Lake\\\" surface water, during the time of reconnection, was determined to be similar to 8400 C-14 a. BP. Despite the potential bias induced by the hard water effect in lakes, the reconnection age was calibrated without any reservoir age correction, which led to an estimate of similar to 9400 cal a. BR Since knowledge for the actual calendar age has important hydrologic implications that would provide new insights regarding the mechanism of reconnection, determining the actual calendar age for the last reconnection remains important. Based upon modeling experiments and micropaleontological reconstructions, the Black Sea \\\"Lake\\\" reconnection occurred in two steps, as follows: 1) Initial Marine Inflow (IMI) followed by 2) a period of increasing basin salinity that led to the Disappearance of Lacustrine Species (DLS). In order to better define the actual calendar age for the last reconnection, a review of the sedimentary expressions of the IMI and DLS boundaries was performed in order to correlate them throughout the Black Sea sedimentary environments. This correlation reconciles the apparent inconsistency in the published radiocarbon dataset, and provides the atmospheric radiocarbon age of the last reconnection, which represents the reference for reservoir age calculations and which can be directly calibrated. We determine reservoir ages for the water column, as well as the reconnection calendar age to be similar to 9000 cal a. BP. At the reconnection with the global ocean, Black Sea \\\"Lake\\\" reservoir ages were non-negligible and water-depth-dependent, consistent with a weak water column stratification during the Early Holocene. The calibrated age of Initial Marine Inflow (9000 cal a. BP) implies that the former Bosphorus sill was shallower by similar to 10 m than is commonly assumed in the literature. Compared to the sedimentary context of the Sakarya coastal plain, this result suggests that the level of the isolated Black Sea was below the former Bosphorus sill depth at the time of the last reconnection. Furthermore, a lag of 900 yr between Initial Marine Inflow and the Disappearance of Lacustrine Species indicates that approximately ten centuries were needed to establish the currently observed two-way flow exchange with the global ocean. (C) 2011 Elsevier Ltd. All rights reserved."
+   ],
+   [
+    "Moving from a general plate theory, a modified general shear deformable laminated plate theory (MGFSDT) exhibiting nonlinear curvatures but still allowing for some worth features of linear curvature models (von Karman) is formulated. Starting from MGFSDT partial differential equations, a minimal discretized model (Duffing equation) for symmetric cross-ply laminates nonlinear vibrations, whose coefficients account for shear deformability and nonlinear curvatures, is obtained via the Galerkin procedure. The variable features of such a Duffing model as obtainable via alternative kinematic assumptions at the continuum level are highlighted. Through the comparison of a number of underlying models in different technical situations, information on the influence of shear deformability on system nonlinear response and on the influence of nonlinear curvatures are obtained. Frequency–response curves through a multiple scale analysis are presented for different continuous models, kinds of material, mode numbers and boundary conditions."
+   ],
+   [
+    "Mesh editing under constraints is a challenging task with numerous applications in geometric modeling, industrial design, and architectural form finding. Recent methods support constraint-based exploration of meshes with fixed connectivity, but commonly lack local control. Because constraints are often globally coupled, a local modification by the user can have global effects on the surface, making iterative design exploration and refinement difficult. Simply fixing a local region of interest a priori is problematic, as it is not clear in advance which parts of the mesh need to be modified to obtain an aesthetically pleasing solution that satisfies all constraints. We propose a novel framework for exploring local modifications of constrained meshes. Our solution consists of three steps. First, a user specifies target positions for one or more vertices. Our algorithm computes a sparse set of displacement vectors that satisfies the constraints and yields a smooth deformation. Then we build a linear subspace to allow realtime exploration of local variations that satisfy the constraints approximately. Finally, after interactive exploration, the result is optimized to fully satisfy the set of constraints. We evaluate our framework on meshes where each face is constrained to be planar."
+   ],
+   [
+    "This paper studies the performance of sparse regression codes for lossy compression with the squared-error distortion criterion. In a sparse regression code, codewords are linear combinations of subsets of columns of a design matrix. It is shown that with minimum-distance encoding, sparse regression codes achieve the Shannon rate-distortion function for i.i.d. Gaussian sources $R^*(D)$ as well as the optimal excess-distortion exponent. This completes a previous result which showed that $R^*(D)$ and the optimal exponent were achievable for distortions below a certain threshold. The proof of the rate-distortion result is based on the second moment method, a popular technique to show that a non-negative random variable $X$ is strictly positive with high probability. In our context, $X$ is the number of codewords within target distortion $D$ of the source sequence. We first identify the reason behind the failure of the standard second moment method for certain distortions, and illustrate the different failure modes via a stylized example. We then use a refinement of the second moment method to show that $R^*(D)$ is achievable for all distortion values. Finally, the refinement technique is applied to Suen's correlation inequality to prove the achievability of the optimal Gaussian excess-distortion exponent."
+   ],
+   [
+    "The use of micropatterned surfaces that bind HaloTag fusion proteins allows spatial organization of plasma membrane proteins for efficient visualization and quantification of protein–protein interactions in live cells."
+   ],
+   [
+    "The existence of multidimensional lattice compactons in the discrete nonlinear Schr¨odinger equation in the  presence of fast periodic time modulations of the nonlinearity is demonstrated. By averaging over the period of the fast modulations, an effective averaged dynamical equation arises with coupling constants involving Bessel functions of the first and zeroth kinds.We show that these terms allow one to solve, at this averaged level, for exact discrete compacton solution configurations in the corresponding stationary equation. We focus on seven types  of compacton solutions. Single-site and vortex solutions are found to be always stable in the parametric regimes  we examined. Other solutions such as double-site in- and out-of-phase, four-site symmetric and antisymmetric,  and a five-site compacton solution are found to have regions of stability and instability in two-dimensional  parametric planes, involving variations of the strength of the coupling and of the nonlinearity. We also explore  the time evolution of the solutions and compare the dynamics according to the averaged equations with those of the original dynamical system. The possible observation of compactons in Bose-Einstein condensates loaded in a deep two-dimensional optical lattice with interactions modulated periodically in time is also discussed."
+   ],
+   [
+    "When trying to discover, assess, and select cloud services, companies face many challenges, such as fast-moving markets, vast numbers of offerings, and highly ambiguous selection criteria. This publication presents the Open Service Compendium (OSC), an information system which supports businesses in their discovery, assessment and cloud service selection by offering a simple dynamic service description language, business-pertinent vocabularies, as well as matchmaking functionality. It contributes to the state of the art by offering a more practical, mature, simple, and usable approach than related works."
+   ],
+   [
+    "Conceived in the early 1990s, Experience Replay (ER) has been shown to be a successful mechanism to allow online learning algorithms to reuse past experiences. Traditionally, ER can be applied to all machine learning paradigms (i.e., unsupervised, supervised, and reinforcement learning). Recently, ER has contributed to improving the performance of deep reinforcement learning. Yet, its application to many practical settings is still limited by the memory requirements of ER, necessary to explicitly store previous observations. To remedy this issue, we explore a novel approach, Online Contrastive Divergence with Generative Replay (OCD_GR), which uses the generative capability of Restricted Boltzmann Machines (RBMs) instead of recorded past experiences. The RBM is trained online, and does not require the system to store any of the observed data points. We compare OCD_GR to ER on 9 real-world datasets, considering a worst-case scenario (data points arriving in sorted order) as well as a more realistic one (sequential random-order data points). Our results show that in 64.28% of the cases OCD_GR outperforms ER and in the remaining 35.72% it has an almost equal performance, while having a considerably reduced space complexity (i.e., memory usage) at a comparable time complexity."
+   ],
+   [
+    "We introduce a new type of states for light in multimode waveguides featuring strongly enhanced or reduced spectral correlations. Based on the experimentally measured multi-spectral transmission matrix of a multimode fiber, we generate a set of states that outperform the established \\\"principal modes\\\" in terms of the spectral stability of their output spatial field profiles. Inverting this concept also allows us to create states with a minimal spectral correlation width, whose output profiles are considerably more sensitive to a frequency change than typical input wavefronts. The resulting \\\"super-\\\" and \\\"anti-principal\\\" modes are made orthogonal to each other even in the presence of mode-dependent loss. By decomposing them in the principal mode basis, we show that the super-principal modes are formed via interference of principal modes with closeby delay times, whereas the anti-principal modes are a superposition of principal modes with the most different delay times available in the fiber. Such novel states are expected to have broad applications in fiber communication, imaging, and spectroscopy."
+   ],
+   [
+    "3D reconstruction and 3D printing of subject-specific anatomy is a promising technology for supporting clinicians in the visualisation of disease progression and planning for surgical intervention. In this context, the 3D model is typically obtained from segmentation of magnetic resonance imaging (MRI), computed tomography (CT) or echocardiography images. Although these modalities allow imaging of the tissues in vivo, assessment of quality of the reconstruction is limited by the lack of a reference geometry as the subject-specific anatomy is unknown prior to image acquisition. In this work, an optical method based on 3D digital image correlation (3D-DIC) techniques is used to reconstruct the shape of the surface of an ex vivo porcine heart. This technique requires two digital charge-coupled device (CCD) cameras to provide full-field shape measurements and to generate a standard tessellation language (STL) file of the sample surface. The aim of this work was to quantify the error of 3D-DIC shape measurements using the additive manufacturing process. The limitations of 3D printed object resolution, the discrepancy in reconstruction of the surface of cardiac soft tissue and a 3D printed model of the same surface were evaluated. The results obtained demonstrated the ability of the 3D-DIC technique to reconstruct localised and detailed features on the cardiac surface with sub-millimeter accuracy."
+   ],
+   [
+    "Report on final MEA performance and stability properties"
+   ],
+   [
+    "The negotiation is one of the most important phase of the process of buying and selling energy in electricity markets. Buyers and sellers know about their own trading behavior or the quality of their products. However, they can also gather data directly or indirectly from them through the exchange information before or during negotiation, even negotiators should also gather information about past behavior of the other parties, such as their trustworthiness and reputation. Hence, in this scope, reputation models play a more important role in decision-making process in the undertaken bilateral negotiation. Since the decision takes into account, not only the potential economic gain for supported player, but also the reliability of the contracts. Therefore, the reputation component represents the level of confidence that the supported player can have on the opponent’s service, i.e. in this case, the level of assurance that the opponent will fulfil the conditions established in the contract. This paper proposes a reputation computational model, included in DECON, a decision support system for bilateral contract negotiation, in order to enhance the decision-making process regarding the choice of the most suitable negotiation parties."
+   ],
+   [
+    "Thermally activated building systems (TABS) can work as thermal energy storage (TES) systems, which are useful in shifting the energy use of space cooling and heating in buildings. The present study analyses and optimizes simple deterministic control concepts for radiant wall supplied by a heat pump for cooling purposes. First, the \\\"solar\\\" concept was studied, which was focused on exploiting the output of a photovoltaic (PV) array. Secondly, a \\\"peak load shifting\\\" concept exploiting the low electricity cost and high heat pump energy efficiency during night periods was evaluated. The results showed that the \\\"solar\\\" concept saved between 57% and 95% in comparison to a conventional control in different PV installed capacities. Moreover, the optimized \\\"peak load shifting\\\" concept had lower operation cost than the conventional control with most of the PV configurations proposed. Therefore, the study showed that the investment in the PV array was fully harnessed only with specific controls. Furthermore, the \\\"solar\\\" control concepts were found to help achieving the goals of net-zero energy buildings by maximising self-consumption of renewable energies in the building, as well as reducing the total imported/exported energy. The authors acknowledge the South Australian Department of State Development who have funded this research through the Premier’s Research Industry Fund – International Research Grant Program (IRGP 33). The work was partially funded by the Spanish government (ENE2015-64117-C5-1-R (MINECO/FEDER), ENE2015-64117-C5-3-R (MINECO/FEDER), and ULLE10-4E-1305). GREA is certified agent TECNIO in the category of technology developers from the Government of Catalonia.  The project has received funding from the European Union's      Horizon 2020 research and innovation programme under the Marie Sklodowska-Curie grant      agreement No 712949 (TECNIOspring PLUS) and from the Agency for Business      Competitiveness of the Government of Catalonia. The authors would like to thank the Catalan Government for the quality accreditation given to their research group (2017 SGR 1537) and the city hall of Puigverd de Lleida."
+   ],
+   [
+    "DNA gyrase and topoisomerase IV are type IIa topoisomerases that are essential bacterial enzymes required to oversee the topological state of DNA during transcription and replication processes. Their ATPase domains, GyrB and ParE, respectively, are recognized as viable targets for small molecule inhibitors, however, no synthetic or natural product GyrB/ParE inhibitors have so far reached the clinic for use as novel antibacterial agents, except for novobiocin which was withdrawn from the market. In the present study, a series of substituted oxadiazoles have been designed and synthesized as potential DNA gyrase inhibitors. Structure-based optimization resulted in the identification of compound 35, displaying an IC50 of 1.2 mM for Escherichia coli DNA gyrase, while also exhibiting a balanced low micromolar inhibition of E. coli topoisomerase IV and of the respective Staphylococcus aureus homologues. The most promising inhibitors identified from each series were ultimately evaluated against selected Grampositive and Gram-negative bacterial strains, of which compound 35 inhibited Enterococcus faecalis with a MIC90 of 75 mM. OuDNA gyrase and topoisomerase IV are type IIa topoisomerases that are essential bacterial enzymes required to oversee the topological state of DNA during transcription and replication processes. Their ATPase domains, GyrB and ParE, respectively, are recognized as viable targets for small molecule inhibitors, however, no synthetic or natural product GyrB/ParE inhibitors have so far reached the clinic for use as novel antibacterial agents, except for novobiocin which was withdrawn from the market. In the present study, a series of substituted oxadiazoles have been designed and synthesized as potential DNA gyrase inhibitors. Structure-based optimization resulted in the identification of compound 35, displaying an IC50 of 1.2 mM for Escherichia coli DNA gyrase, while also exhibiting a balanced low micromolar inhibition of E. coli topoisomerase IV and of the respective Staphylococcus aureus homologues. The most promising inhibitors identified from each series were ultimately evaluated against selected Grampositive and Gram-negative bacterial strains, of which compound 35 inhibited Enterococcus faecalis with a MIC90 of 75 mM. Our study thus provides further insight into the structural requirements of substituted oxadiazoles for dual inhibition of DNA gyrase and topoisomerase IVr study thus provides further insight into the structural requirements of substituted oxadiazoles for dual inhibition of DNA gyrase and topoisomerase IV."
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>."
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>."
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden."
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden."
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>."
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>."
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden."
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden."
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>."
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden."
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden."
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>."
+   ],
+   [
+    "Belgium Herbarium image of Meise Botanic Garden."
+   ],
+   [
+    "Belgium Herbarium image of <a href=\\\"https://www.plantentuinmeise.be\\\">Meise Botanic Garden</a>."
+   ],
+   [
+    "<jats:title>Abstract</jats:title>                <jats:p>Nearly zero energy buildings (NZEBs) are required as the minimum standard for all new buildings in Europe by January 2021. These buildings should, according to the Energy Performance of Buildings Directive (EPBD) [1], be cost optimal, i.e. the cost of constructing and operating the building over its lifetime should be at its minimum. The EU Horizon 2020 research project CoNZEBs, identify and assess technology solution sets that lead to significant cost reductions of new NZEBs in four EU member states. The project initially identified baseline costs for minimum energy performance buildings, NZEB and beyond NZEB in the four countries and then a number of solution sets with lower investment costs than those of typical NZEBs. The next step was to carry out life cycle cost and environmental assessment analyses on the identified solution sets and compare these to minimum energy performance, typical NZEB and beyond NZEB buildings. The results of this work for one of the countries – Denmark – is presented below as an example.</jats:p>"
+   ],
+   [
+    "We present new measurements of the cosmic cold molecular gas evolution out to redshift 6 based on systematic mining of the ALMA public archive in the COSMOS deep field (A3COSMOS). Our A3COSMOS dataset contains ~700 galaxies (0.3 &lt; z &lt; 6) with high-confidence ALMA detections in the (sub-)millimeter continuum and multi-wavelength spectral energy distributions (SEDs). Multiple gas mass calibration methods are compared and biases in band conversions (from observed ALMA wavelength to rest-frame Rayleigh-Jeans(RJ)-tail continuum) have been tested. Combining our A3COSMOS sample with ~1,000 CO-observed galaxies at 0 &lt; z &lt; 4 (75% at z &lt; 0.1), we parameterize galaxies' molecular gas depletion time and molecular gas to stellar mass ratio (gas fraction) each as a function of the stellar mass, offset from the star-forming main sequence (Delta MS) and cosmic age (or redshift). Our proposed functional form provides a statistically better fit to current data (than functional forms in the literature), and implies a \\\"downsizing\\\" effect (i.e., more-massive galaxies evolve earlier than less-massive ones) and \\\"mass-quenching\\\" (gas consumption slows down with cosmic time for massive galaxies but speeds up for low-mass ones). Adopting galaxy stellar mass functions and applying our function for gas mass calculation, we for the first time infer the cosmic cold molecular gas density evolution out to redshift 6 and find agreement with CO blind surveys as well as semi-analytic modeling. These together provide a coherent picture of cold molecular gas, SFR and stellar mass evolution in galaxies across cosmic time."
+   ],
+   [
+    "The transmission process of an infectious agent creates a connected chain of hosts linked by transmission events, known as a transmission chain. Reconstructing transmission chains remains a challenging endeavour, except in rare cases characterized by intense surveillance and epidemiological inquiry. Inference frameworks attempt to estimate or approximate these transmission chains but the accuracy and validity of such methods generally lack formal assessment on datasets for which the actual transmission chain was observed. We here introduce nosoi, an open-source r package that offers a complete, tunable and expandable agent-based framework to simulate transmission chains under a wide range of epidemiological scenarios for single-host and dual-host epidemics. nosoi is accessible through GitHub and CRAN, and is accompanied by extensive documentation, providing help and practical examples to assist users in setting up their own simulations. Once infected, each host or agent can undergo a series of events during each time step, such as moving (between locations) or transmitting the infection, all of these being driven by user-specified rules or data, such as travel patterns between locations. nosoi is able to generate a multitude of epidemic scenarios, that can—for example—be used to validate a wide range of reconstruction methods, including epidemic modelling and phylodynamic analyses. nosoi also offers a comprehensive framework to leverage empirically acquired data, allowing the user to explore how variations in parameters can affect epidemic potential. Aside from research questions, nosoi can provide lecturers with a complete teaching tool to offer students a hands-on exploration of the dynamics of epidemiological processes and the factors that impact it. Because the package does not rely on mathematical formalism but uses a more intuitive algorithmic approach, even extensive changes of the entire model can be easily and quickly implemented."
+   ],
+   [
+    "Archaeological research is radically transforming the view that the Amazon basin and surrounding areas witnessed limited societal development before European contact. Nevertheless, uncertainty remains on the nature of the subsistence systems and the role that aquatic resources, terrestrial mammalian game, and plants had in supporting population growth, geographic dispersal, cultural adaptations and political complexity during the later stages of the pre-Columbian era. This is exacerbated by the general paucity of archaeological human remains enabling individual dietary reconstructions. Here we use stable carbon and nitrogen isotope analysis of bone collagen to reconstruct the diets of human individuals from São Luís Island (Brazilian Amazon coast) dated between ca. 1800 and 1000 cal BP and associated with distinct ceramic traditions. We expanded our analysis to include previously published data from Maracá and Marajó Island, in the eastern Amazon. Quantitative estimates of the caloric contributions from food groups and their relative nutrients using a Bayesian Mixing Model revealed distinct subsistence strategies, consisting predominantly of plants and terrestrial mammals and variably complemented with aquatic resources. This study offers novel quantitative information on the extent distinct food categories of polyculture agroforestry systems fulfilled the caloric and protein requirements of Late Holocene pre-Columbian populations in the Amazon basin. Introduction Results - Stable isotope analysis and Bayesian dietary reconstruction Discussion Methods - Geographic and archaeological contexts - Sample preparation for stable isotopic analysis - Statistical analysis and Bayesian stable isotope mixing models"
+   ],
+   [
+    "Distortion of acoustic wave caused by nonlinear propagation transfers acoustic energy into higher harmonics of the transmitted signal. When operating several broadband echosounders with non-overlapping frequency bands to cover a wide frequency range, higher harmonics generated by one band may interfere with the fundamental band of others. This interference (i.e., crosstalk) can adversely affect the measured backscattered amplitude frequency response and in some circumstances, appears as spurious targets above and/or below the main target in pulse-compressed echograms. The nonlinear propagation of frequency-modulated acoustic waves in a directional beam was modeled and used to assess methods to reduce the deleterious effects of harmonic components in the signal, and was also compared to field experiments using the seabed echo and a metallic target sphere, with good agreement. Two methods are shown to materially reduce crosstalk: (1) reduction in transmit power, which reduces crosstalk amplitude by a larger amount than the associated reduction in transmit power, and (2) selection of a proper Fourier window length in the processing stage. The effect of crosstalk was small (<0.4 dB or 10%) for area backscattering measurements, but could be several dB for target strength measurements at different frequencies, depending on the transmit signals and processing parameters."
+   ],
+   [
+    "With the expansion of research in the field of more electric aircraft (MEA), demand for more efficient power-electronic converters is increasing. LLC converters are one of the most used typologies in terms of energy density and efficiency for both automotive and aerospace applications. However, especially in the case of aerospace application, a fault-tolerant topology is required. This paper presents a new LLC-based resonant converter with multiple re-configurable fault-tolerant architecture to address this issue. The proposed converter, with the help of a specially designed transformer and six extra semiconductor switches, can re-configure the converter in such a way that in the event of a catastrophic fault in one or more semiconductor switches, the converter can still maintain the nominal output voltage and current, so that the aircraft does not lose its critical functionality."
+   ],
+   [
+    "Workshop: Multi-annual to Decadal Climate Predictability in the North Atlantic-Arctic Sector"
+   ],
+   [
+    "Correlation matrix of the systematic uncertainty in the absolute differential cross section as a function of $p_{T}(\\\\ell_{1})+p_{T}(\\\\ell_{2})$ ."
+   ],
+   [
+    "<jats:p>Virtual coaching systems show great potential for meeting the challenges of demographic change. However, the proportion of older users in the field of digital technologies is far behind that of younger people. As part of the e-VITA project, semi-structured interviews were conducted in Japan, France, Italy and Germany with 58 people aged 65 and over, and the content was analyzed with the aim of obtaining information about how older adults organize their everyday lives, also with regard to the COVID-19 pandemic, how they deal with their health, what role digital technologies play in the lives of the interviewees and why they oppose progressive digitization. Second, the survey asked why the older adults oppose a virtual coach, which is to be developed in the e-VITA project to support older adults in healthy and active aging, and what barriers they see in a possible implementation. It was found that older respondents lead active, varied lives and that the COVID-19 pandemic contributed to the increased use of digital solutions. In addition, respondents were consciously addressing their own health. With regard to a virtual coach, barriers were seen primarily in the area of data security and sharing. It can be concluded from this that heterogeneity among older user groups should be taken into account when developing virtual coaches. In addition, aspects of data security and data protection should be presented in a clearly understandable and transparent manner.</jats:p>"
+   ],
+   [
+    ""
+   ],
+   [
+    ""
+   ]
+  ]
+ },
+ {
+  "name": "micro_inc_inline",
+  "source": "def udf(x):\n    return x + 1\n",
+  "entry": "udf",
+  "args": [
+   "INT64"
+  ],
+  "returns": "INT64",
+  "rows": null,
+  "inputs": []
+ },
+ {
+  "name": "micro_upper_inline",
+  "source": "def udf(x):\n    return x.upper()\n",
+  "entry": "udf",
+  "args": [
+   "VARSIZED"
+  ],
+  "returns": "VARSIZED",
+  "rows": null,
+  "inputs": []
+ },
+ {
+  "name": "micro_lcg_inline",
+  "source": "def udf(x):\n    h = x\n    for _ in range(100):\n        h = (h * 1103515245 + 12345) % 2147483648\n    return h\n",
+  "entry": "udf",
+  "args": [
+   "INT64"
+  ],
+  "returns": "INT64",
+  "rows": null,
+  "inputs": []
+ },
+ {
+  "name": "micro_chunks_inline",
+  "source": "def udf(x):\n    return \"-\".join(sorted([x[i:i + 4] for i in range(0, len(x), 4)]))\n",
+  "entry": "udf",
+  "args": [
+   "VARSIZED"
+  ],
+  "returns": "VARSIZED",
+  "rows": null,
+  "inputs": []
+ }
+]

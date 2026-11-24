@@ -11,12 +11,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# The Codon regression of the FINDINGS experiments: the real UDFs, the differential cases (PYTHON_COMPAT), the repros
-# and the urllib.parse trial (CPython's library from /usr/lib/python3.14 with the overlays).
+# The Codon regression of the FINDINGS experiments: the real UDFs, the differential cases (PYTHON_COMPAT), the repros,
+# the urllib.parse trial (CPython's library from /usr/lib/python3.14 with the overlays) and the UDFs of the benchmark
+# suite (UDFBench and the micro UDFs of benchmark/PythonUdf*.test, cases/benchmark.json, with sampled input rows).
 #
 # Usage, from the repository root:
 #     nes-python-udf/benchmark/fuzz/regression.sh BUILD_DIR EXPERIMENT [RESULTS_DIR]
-# writes RESULTS_DIR/EXPERIMENT-{real-udfs-codon,diff-codon-compat,repros-codon,urllib-codon}.jsonl (default RESULTS_DIR:
+# writes RESULTS_DIR/EXPERIMENT-{real-udfs-codon,diff-codon-compat,repros-codon,urllib-codon,benchmark-codon}.jsonl
+# (default RESULTS_DIR:
 # nes-python-udf/benchmark/results) and prints the counts of each set.
 #
 # cases/diff-compat.cases names the generated builtin cases as $BUILTINS/<name>: gen_builtins.py writes them again into a
@@ -36,6 +38,9 @@ mkdir -p "$RESULTS"
 BUILTINS=$(mktemp -d)
 trap 'rm -rf "$BUILTINS"' EXIT
 python3 -I "$FUZZ/gen_builtins.py" "$BUILTINS" > /dev/null
+BENCHMARK=$(mktemp -d)
+trap 'rm -rf "$BUILTINS" "$BENCHMARK"' EXIT
+python3 -I "$FUZZ/gen_benchmark_cases.py" "$BENCHMARK" > /dev/null
 
 run() {
     local name=$1
@@ -54,3 +59,4 @@ run diff-codon-compat "${diff[@]}"
 run repros-codon "$FUZZ"/repros/*.py
 NES_CODON_PYTHON_PATH="$PWD/$FUZZ/pylib:/usr/lib/python3.14" \
     NES_CODON_PYTHON_OVERLAYS="$PWD/nes-python-udf/codon-overlays/cpython-3.14" run urllib-codon "${urllib[@]}"
+run benchmark-codon "$BENCHMARK"/*.py
