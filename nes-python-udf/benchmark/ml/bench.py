@@ -17,12 +17,15 @@ For each case and stage it measures:
 - codon: the port level in nes-python-udf-runner (compiled as CREATE FUNCTION ... EXECUTION INLINE compiles it), with
   PYTHON_COMPAT as in run.sh; the median of the timed rounds over the case's input rows, after a first round;
 - cpython_port: the same port file in the CPython of env.sh;
-- cpython_verbatim: the verbatim level (the published code with its libraries) in the CPython of env.sh.
+- cpython_verbatim: the verbatim level (the published code with its libraries) in the CPython of env.sh;
+- codon_verbatim: the verbatim level in nes-python-udf-runner, for the UDFs that Codon compiles (with --verbatim-codon;
+  an error record otherwise).
 CPython repeats rounds over the rows until a time budget is used up (at least 1 round after the warm-up round) and gives
 the median ns per row. The number of Codon rounds comes from the first-round time in E128 (about 3 s of rounds).
 Compile time and import time are reported apart, not in the per-row time.
 
-Usage: bench.py BUILD_DIR RESULTS.jsonl [CASE_DIR...]   (source env.sh first; the cases must be prepared)
+Usage: bench.py [--stages pre,post] [--verbatim-codon] BUILD_DIR RESULTS.jsonl [CASE_DIR...]
+(source env.sh first; the cases must be prepared)
 """
 import json
 import os
@@ -130,11 +133,19 @@ FIRST_ROUND_NS = first_round_times()
 
 
 def main():
-    build, results = sys.argv[1], sys.argv[2]
-    cases = sys.argv[3:] or sorted(os.path.join(HERE, "cases", c) for c in os.listdir(os.path.join(HERE, "cases")))
+    arguments = sys.argv[1:]
+    stages = ("pre", "post")
+    if arguments[0] == "--stages":
+        stages = tuple(arguments[1].split(","))
+        arguments = arguments[2:]
+    verbatim_codon = arguments[0] == "--verbatim-codon"
+    if verbatim_codon:
+        arguments = arguments[1:]
+    build, results = arguments[0], arguments[1]
+    cases = arguments[2:] or sorted(os.path.join(HERE, "cases", c) for c in os.listdir(os.path.join(HERE, "cases")))
     with open(results, "a", encoding="utf-8") as out:
         for case in cases:
-            for stage in ("pre", "post"):
+            for stage in stages:
                 port = os.path.join(case, f"port_{stage}.py")
                 header = codon_diff.parse_case(port)
                 record = {"case": os.path.basename(os.path.normpath(case)), "stage": stage, "rows": len(header["inputs"])}
@@ -142,12 +153,15 @@ def main():
                 rounds = max(3, min(50, int(3.0 / max(per_round_s, 1e-6))))
                 record["codon"] = codon(build, port, header, rounds)
                 record["cpython_port"] = cpython(port, header, 3.0)
-                record["cpython_verbatim"] = cpython(os.path.join(case, f"verbatim_{stage}.py"),
-                                                     codon_diff.parse_case(os.path.join(case, f"verbatim_{stage}.py")), 3.0)
+                verbatim = os.path.join(case, f"verbatim_{stage}.py")
+                record["cpython_verbatim"] = cpython(verbatim, codon_diff.parse_case(verbatim), 3.0)
+                if verbatim_codon:
+                    record["codon_verbatim"] = codon(build, verbatim, codon_diff.parse_case(verbatim), rounds)
                 out.write(json.dumps(record) + "\n")
                 out.flush()
                 print(record["case"], stage, {k: record[k].get("median_ns_per_row", record[k].get("error", "")[:80])
-                                              for k in ("codon", "cpython_port", "cpython_verbatim")}, flush=True)
+                                              for k in ("codon", "cpython_port", "cpython_verbatim", "codon_verbatim")
+                                              if k in record}, flush=True)
 
 
 if __name__ == "__main__":
