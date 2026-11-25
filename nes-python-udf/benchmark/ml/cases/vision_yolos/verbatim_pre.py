@@ -2,6 +2,7 @@
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs-file: inputs/pre.jsonl
 # codon-fuzz-compare: f32 rtol=0 atol=1e-6
+# codon-fuzz-import-path: nes-python-udf/benchmark/ml/generated
 # ml-case: model=hustvl/yolos-tiny level=verbatim stage=pre
 # Source: model card (https://huggingface.co/hustvl/yolos-tiny), "How to use":
 #   image_processor = YolosImageProcessor.from_pretrained("hustvl/yolos-tiny")

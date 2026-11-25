@@ -2,6 +2,7 @@
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs-file: inputs/post.jsonl
 # codon-fuzz-compare: json rtol=1e-6 atol=1e-7
+# codon-fuzz-import-path: nes-python-udf/benchmark/ml/generated
 # ml-case: model=sklearn-adult-hgb level=verbatim stage=post
 # Source: scikit-learn's classifier conventions (https://scikit-learn.org/stable/glossary.html#term-predict_proba):
 #   predict_proba columns follow clf.classes_; predict(X) == classes_[argmax(predict_proba(X))]

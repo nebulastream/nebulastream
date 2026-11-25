@@ -2,6 +2,7 @@
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs-file: inputs/pre.jsonl
 # codon-fuzz-compare: f32 rtol=0 atol=0
+# codon-fuzz-import-path: nes-python-udf/benchmark/ml/generated
 # ml-case: model=sklearn-adult-hgb level=verbatim stage=pre
 # Source: scikit-learn's ColumnTransformer and OrdinalEncoder (https://scikit-learn.org/stable/modules/compose.html#column-transformer,
 #   https://scikit-learn.org/stable/modules/generated/sklearn.preprocessing.OrdinalEncoder.html) in a Pipeline with

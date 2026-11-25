@@ -2,6 +2,7 @@
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs-file: inputs/pre.jsonl
 # codon-fuzz-compare: f32 rtol=0 atol=0
+# codon-fuzz-import-path: nes-python-udf/benchmark/ml/generated
 # ml-case: model=cardiffnlp/twitter-roberta-base-sentiment-latest level=verbatim stage=pre
 # Source: model card (https://huggingface.co/cardiffnlp/twitter-roberta-base-sentiment-latest), "Full classification
 # example": preprocess() (copied unchanged below), tokenizer = AutoTokenizer.from_pretrained(MODEL),

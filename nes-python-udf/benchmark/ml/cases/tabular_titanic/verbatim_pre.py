@@ -2,6 +2,7 @@
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs-file: inputs/pre.jsonl
 # codon-fuzz-compare: f32 rtol=0 atol=0
+# codon-fuzz-import-path: nes-python-udf/benchmark/ml/generated
 # ml-case: model=sklearn-titanic-logreg level=verbatim stage=pre
 # Source: scikit-learn example "Column Transformer with Mixed Types"
 #   (https://scikit-learn.org/stable/auto_examples/compose/plot_column_transformer_mixed_types.html):

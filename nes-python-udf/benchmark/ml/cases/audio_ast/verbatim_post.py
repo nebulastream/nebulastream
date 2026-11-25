@@ -2,6 +2,7 @@
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs-file: inputs/post.jsonl
 # codon-fuzz-compare: json rtol=1e-5 atol=1e-6
+# codon-fuzz-import-path: nes-python-udf/benchmark/ml/generated
 # ml-case: model=MIT/ast-finetuned-audioset-10-10-0.4593 level=verbatim stage=post
 # Source: transformers' audio-classification pipeline, AudioClassificationPipeline.postprocess with
 #   function_to_apply="sigmoid" (AudioSet is multi-label; the config has no problem_type, so the pipeline default would

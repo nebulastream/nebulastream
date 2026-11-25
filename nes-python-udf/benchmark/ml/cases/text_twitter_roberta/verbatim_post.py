@@ -2,6 +2,7 @@
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs-file: inputs/post.jsonl
 # codon-fuzz-compare: json rtol=1e-5 atol=1e-6
+# codon-fuzz-import-path: nes-python-udf/benchmark/ml/generated
 # ml-case: model=cardiffnlp/twitter-roberta-base-sentiment-latest level=verbatim stage=post
 # Source: model card (https://huggingface.co/cardiffnlp/twitter-roberta-base-sentiment-latest), "Full classification
 # example": scores = softmax(scores) (scipy), ranking = np.argsort(scores)[::-1], config.id2label[ranking[i]].

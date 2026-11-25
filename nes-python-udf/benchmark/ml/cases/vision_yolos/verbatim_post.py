@@ -2,6 +2,7 @@
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs-file: inputs/post.jsonl
 # codon-fuzz-compare: json rtol=1e-5 atol=1e-4
+# codon-fuzz-import-path: nes-python-udf/benchmark/ml/generated
 # ml-case: model=hustvl/yolos-tiny level=verbatim stage=post
 # Source: model card (https://huggingface.co/hustvl/yolos-tiny), "How to use":
 #   target_sizes = torch.tensor([image.size[::-1]])

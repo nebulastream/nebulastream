@@ -1,0 +1,59 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# NES: a shim of Hugging Face transformers for Codon UDFs: AutoConfig, for the labels of a model (config.id2label) in
+# post-processing. transformers itself is pure Python but too dynamic for Codon, and the classes that do the work
+# (tokenizers, image processors, models) sit on native code (Rust tokenizers, PIL, PyTorch). MODEL_INFERENCE runs the
+# model.
+# A UDF cannot read files at run time, so from_pretrained reads the module nes_hf_configs on the import path: write it
+# with nes-python-udf/codon-plugins/compat/tools/make_hf_configs.py OUT.py MODEL... (from the local Hugging Face cache).
+# Other names of transformers do not exist here: they do not compile.
+
+from nes_hf_configs import CONFIGS
+
+
+class PretrainedConfig:
+    name_or_path: str
+    model_type: str
+    id2label: Dict[int, str]
+    label2id: Dict[str, int]
+
+    def __init__(self, name_or_path: str, model_type: str, labels: List[Tuple[int, str]]):
+        self.name_or_path = name_or_path
+        self.model_type = model_type
+        self.id2label = {i: label for i, label in labels}
+        self.label2id = {label: i for i, label in labels}
+
+    @property
+    def num_labels(self) -> int:
+        return len(self.id2label)
+
+    @property
+    def _name_or_path(self) -> str:
+        return self.name_or_path
+
+    def __repr__(self) -> str:
+        return f"PretrainedConfig({self.name_or_path!r}, model_type={self.model_type!r}, num_labels={self.num_labels})"
+
+
+class AutoConfig:
+    @staticmethod
+    def from_pretrained(pretrained_model_name_or_path: str, **kwargs) -> PretrainedConfig:
+        if pretrained_model_name_or_path not in CONFIGS:
+            raise OSError(f"Can't load the configuration of '{pretrained_model_name_or_path}': it is not in "
+                          "nes_hf_configs (write it with make_hf_configs.py of the NES compat plugin)")
+        model_type, labels = CONFIGS[pretrained_model_name_or_path]
+        return PretrainedConfig(pretrained_model_name_or_path, model_type, labels)
+
+
+class PreTrainedConfig(PretrainedConfig):
+    pass

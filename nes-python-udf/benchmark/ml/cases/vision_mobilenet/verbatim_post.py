@@ -2,6 +2,7 @@
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs-file: inputs/post.jsonl
 # codon-fuzz-compare: json rtol=1e-5 atol=1e-6
+# codon-fuzz-import-path: nes-python-udf/benchmark/ml/generated
 # ml-case: model=timm/mobilenetv3_small_100.lamb_in1k level=verbatim stage=post
 # Source: model card (https://huggingface.co/timm/mobilenetv3_small_100.lamb_in1k), "Image Classification":
 #   top5_probabilities, top5_class_indices = torch.topk(output.softmax(dim=1) * 100, k=5)

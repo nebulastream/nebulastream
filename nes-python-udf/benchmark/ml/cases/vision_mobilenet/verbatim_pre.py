@@ -2,6 +2,7 @@
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs-file: inputs/pre.jsonl
 # codon-fuzz-compare: f32 rtol=0 atol=1e-6
+# codon-fuzz-import-path: nes-python-udf/benchmark/ml/generated
 # ml-case: model=timm/mobilenetv3_small_100.lamb_in1k level=verbatim stage=pre
 # Source: model card (https://huggingface.co/timm/mobilenetv3_small_100.lamb_in1k), "Image Classification":
 #   model = timm.create_model('mobilenetv3_small_100.lamb_in1k', pretrained=True); model = model.eval()

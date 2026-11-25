@@ -2,6 +2,7 @@
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs-file: inputs/pre.jsonl
 # codon-fuzz-compare: f32 rtol=0 atol=0
+# codon-fuzz-import-path: nes-python-udf/benchmark/ml/generated
 # ml-case: model=sentence-transformers/all-MiniLM-L6-v2 level=verbatim stage=pre
 # Source: model card (https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2), "Usage (HuggingFace Transformers)":
 #   tokenizer = AutoTokenizer.from_pretrained('sentence-transformers/all-MiniLM-L6-v2')

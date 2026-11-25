@@ -2,6 +2,7 @@
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs-file: inputs/pre.jsonl
 # codon-fuzz-compare: f32 rtol=0 atol=1e-6
+# codon-fuzz-import-path: nes-python-udf/benchmark/ml/generated
 # ml-case: model=google/vit-base-patch16-224 level=verbatim stage=pre
 # Source: model card (https://huggingface.co/google/vit-base-patch16-224), "How to use":
 #   processor = ViTImageProcessor.from_pretrained('google/vit-base-patch16-224')

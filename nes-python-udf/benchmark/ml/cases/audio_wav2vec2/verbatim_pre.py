@@ -2,6 +2,7 @@
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs-file: inputs/pre.jsonl
 # codon-fuzz-compare: f32 rtol=1e-4 atol=1e-5
+# codon-fuzz-import-path: nes-python-udf/benchmark/ml/generated
 # ml-case: model=facebook/wav2vec2-base-960h level=verbatim stage=pre
 # Source: model card (https://huggingface.co/facebook/wav2vec2-base-960h), "Usage":
 #   processor = Wav2Vec2Processor.from_pretrained("facebook/wav2vec2-base-960h")

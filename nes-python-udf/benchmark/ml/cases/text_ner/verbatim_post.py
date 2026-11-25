@@ -2,6 +2,7 @@
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs-file: inputs/post.jsonl
 # codon-fuzz-compare: json rtol=1e-5 atol=1e-6
+# codon-fuzz-import-path: nes-python-udf/benchmark/ml/generated
 # ml-case: model=dslim/bert-base-NER level=verbatim stage=post
 # Source: model card (https://huggingface.co/dslim/bert-base-NER), "How to use": nlp = pipeline("ner", model=model,
 # tokenizer=tokenizer), here with aggregation_strategy="simple" (B-/I- tags grouped into entities). The grouping is the

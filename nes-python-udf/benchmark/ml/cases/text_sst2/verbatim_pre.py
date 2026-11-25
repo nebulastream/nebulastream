@@ -2,6 +2,7 @@
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs-file: inputs/pre.jsonl
 # codon-fuzz-compare: f32 rtol=0 atol=0
+# codon-fuzz-import-path: nes-python-udf/benchmark/ml/generated
 # ml-case: model=distilbert/distilbert-base-uncased-finetuned-sst-2-english level=verbatim stage=pre
 # Source: model card (https://huggingface.co/distilbert/distilbert-base-uncased-finetuned-sst-2-english), "How to Get Started":
 #   tokenizer = DistilBertTokenizer.from_pretrained(...); inputs = tokenizer("Hello, my dog is cute", return_tensors="pt")

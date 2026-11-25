@@ -2,6 +2,7 @@
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs-file: inputs/pre.jsonl
 # codon-fuzz-compare: f32 rtol=1e-5 atol=1e-5
+# codon-fuzz-import-path: nes-python-udf/benchmark/ml/generated
 # ml-case: model=MIT/ast-finetuned-audioset-10-10-0.4593 level=verbatim stage=pre
 # Source: transformers docs, ASTForAudioClassification example
 #   (https://huggingface.co/docs/transformers/model_doc/audio-spectrogram-transformer#transformers.ASTForAudioClassification):
