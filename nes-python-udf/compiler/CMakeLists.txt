@@ -23,7 +23,7 @@ add_library(nes-python-udf-compiler STATIC
 target_include_directories(nes-python-udf-compiler PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(nes-python-udf-compiler PUBLIC nes-udf PRIVATE nes-codon-plugin codon::compiler)
 add_dependencies(nes-python-udf-compiler nes-codon-blas-plugin nes-codon-opencv-plugin nes-codon-compat-plugin nes-codon-json-plugin
-        nes-codon-re-plugin nes-codon-unicode-plugin)
+        nes-codon-re-plugin nes-codon-unicode-plugin nes-codon-numpy-plugin)
 target_compile_definitions(nes-python-udf-compiler PRIVATE
         NES_CODON_BLAS_PLUGIN_PATH="$<TARGET_FILE:nes-codon-blas-plugin>"
         NES_CODON_OPENCV_PLUGIN_PATH="$<TARGET_FILE:nes-codon-opencv-plugin>"
@@ -31,6 +31,7 @@ target_compile_definitions(nes-python-udf-compiler PRIVATE
         NES_CODON_JSON_PLUGIN_PATH="$<TARGET_FILE:nes-codon-json-plugin>"
         NES_CODON_RE_PLUGIN_PATH="$<TARGET_FILE:nes-codon-re-plugin>"
         NES_CODON_UNICODE_PLUGIN_PATH="$<TARGET_FILE:nes-codon-unicode-plugin>"
+        NES_CODON_NUMPY_PLUGIN_PATH="$<TARGET_FILE:nes-codon-numpy-plugin>"
         NES_NUMBA_COMPILE_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/../numba/python/nes_numba_compile.py")
 
 # Codon is built with the same RTTI mode as LLVM. Keep its filesystem adapter consistent because polymorphic

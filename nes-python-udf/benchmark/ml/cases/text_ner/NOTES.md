@@ -36,7 +36,7 @@ Model: `dslim/bert-base-NER` (token classification, 9 B-/I- labels over PER, ORG
 | verbatim_pre | reject | `no module named 'transformers'` (verbatim_pre.py:12) |
 | verbatim_post | reject | `no module named 'torch'` (verbatim_post.py:15) |
 | port_pre | ok (E125) | |
-| port_post | reject (E125) | `Python UDF requires unsupported external functions cnp_exp_float32` (port_post.py:161) |
+| port_post | ok (E127) | E125: reject, `cnp_exp_float32` (port_post.py:161), now in the plugin `numpy` |
 
 Codon reports line numbers one higher than the file. The table gives the file lines.
 

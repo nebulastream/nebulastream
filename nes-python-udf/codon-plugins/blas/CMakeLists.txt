@@ -15,6 +15,28 @@ find_package(OpenBLAS CONFIG REQUIRED)
 
 add_codon_extension_plugin(nes-codon-blas-plugin
     PLUGIN_NAME blas
-    NATIVE_SYMBOLS cblas_sdot
+    NATIVE_SYMBOLS
+        cblas_ccopy
+        cblas_cdotc_sub
+        cblas_cdotu_sub
+        cblas_cgemm
+        cblas_cgemv
+        cblas_csyrk
+        cblas_dcopy
+        cblas_ddot
+        cblas_dgemm
+        cblas_dgemv
+        cblas_dsyrk
+        cblas_scopy
+        cblas_sdot
+        cblas_sgemm
+        cblas_sgemv
+        cblas_ssyrk
+        cblas_zcopy
+        cblas_zdotc_sub
+        cblas_zdotu_sub
+        cblas_zgemm
+        cblas_zgemv
+        cblas_zsyrk
     NATIVE_SYMBOL_HEADERS cblas.h
     LINK_LIBRARIES OpenBLAS::OpenBLAS)

@@ -28,10 +28,10 @@ Post: `json rtol=1e-5 atol=1e-6`.
 |---|---|---|
 | verbatim_pre.py | reject | no module named 'timm' (verbatim_pre.py:17) |
 | verbatim_post.py | reject | no module named 'torch' (verbatim_post.py:13) |
-| port_pre.py | diff | tensor-value on 3 of 9 rows (rows 0, 3, 6) |
+| port_pre.py | ok (E127) | before E127: diff, tensor-value on 3 of 9 rows (rows 0, 3, 6), round() |
 | port_post.py | ok | |
 
-The diff of port_pre.py: the center crop uses `int(round((new_height - 224) / 2.0))`. For 58.5, CPython gives 58 (round
+The diff of port_pre.py (fixed in E127, the fork's round has Python semantics): the center crop uses `int(round((new_height - 224) / 2.0))`. For 58.5, CPython gives 58 (round
 half to even) and Codon gives 59. The crop moves by one pixel. A probe copy of port_pre.py without `round()` is ok in
 Codon, so `round()` is the only cause. The case keeps `round()`: it is what torchvision does.
 

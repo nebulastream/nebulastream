@@ -3,6 +3,35 @@
 Results of `run.sh` (codon_diff, Codon with PYTHON_COMPAT, against the CPython of `env.sh`). The case NOTES.md files have
 the details per model.
 
+## E127, 2026-11-25: round, numpy kernels, BLAS (Codon fork branch nes-none-default, NES claude/cow-module-state)
+
+`results/E127-ml-codon.jsonl`. Port: 21 ok, 0 diff, 1 reject (E125: 18, 1, 3). New ok: vision_mobilenet port_pre (was
+diff), text_ner port_post and audio_ast port_pre (were reject). The one reject left is text_twitter_roberta port_pre
+(module `regex`). The verbatim level is unchanged (22 reject, library imports).
+
+Changes:
+- Codon fork, builtin `round`: Python semantics. round(float) is an int with ties to even; round(float, n) is a float,
+  correctly rounded from the exact binary value (runtime function `nes_float_round`: printf/strtod for n >= 0, exact digit
+  rounding for n < 0); round(int, n) is an int. Codon's int has 64 bits: a result outside of it raises OverflowError
+  (`round(1e22)`), where Python gives a larger int. `float.__round__` is unchanged (time and datetime use it).
+- Codon fork, numpy `absolute` with `dtype` on a complex value: the loop complex -> float (it was abs of the real part,
+  a silent wrong result, audio_ast gap 13).
+- NES: new plugin `numpy` with the 62 `cnp_*` kernels of Codon's runtime (element-wise math of float32/float64,
+  complex64 math, sorting with NaN last), implemented with libm and std::sort. The plugin `blas` exports the 22 `cblas_*`
+  functions that Codon's numpy calls (it had only `cblas_sdot`). The Codon validation allows the float32 libm functions
+  (`hypotf`, `expf`, ...). `nes_float_round` is in the runtime ABI.
+- The kernels differ from numpy's own SIMD code in the last bit for some inputs (float32 exp/log/expm1, float64 tanh,
+  abs of complex). Codon's Highway kernels also differ from numpy. The ML tolerances accept this.
+
+New repros: `fuzz/repros/min_round_semantics.py` and `ml/repros/min_numpy_kernels.py` (needs numpy: run it with
+`--reference-python "$ML_PYTHON"`), both ok. Regression E127 against E126: diff-compat ok 255 -> 264, all changes are
+round cases (builtins round_x, round_x_2, round_n_2, str_round_x_2; programs num_c25_round_types, num_c21_float_keys,
+c26_json_nested_floats). Repros: min_round_int_returns_float now ok. No status became worse. UDF systests: 386 pass in
+INTERPRETER and COMPILER modes, 5 environment failures as before.
+
+Found while writing the kernel repro (not fixed): `a.dtype == np.float32` is rejected (`==` on two types); no `format()`
+builtin; no nested format spec in f-strings (`f"{v:.{n}g}"`).
+
 ## E125, 2026-11-25: None-default parameters (Codon fork branch nes-none-default, NES claude/cow-module-state)
 
 `results/E125-ml-codon.jsonl`. Port: 18 ok, 1 diff, 3 reject (E121: 15, 1, 6). New ok: text_sst2, text_minilm and

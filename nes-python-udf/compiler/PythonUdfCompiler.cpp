@@ -619,9 +619,16 @@ void validatePythonUdfModule(const llvm::Module& module, const std::string& symb
         "seq_alloc_uncollectable", "seq_alloc_atomic_uncollectable", "seq_register_finalizer"};
     /// The libc character classification and case mapping functions Codon's str methods call, and modf, which numpy's
     /// module initialization calls and the LLVM optimizations remove elsewhere; stateless, resolved from the process. The
-    /// libm functions of the math module (NumbaProcessFunctions: asin, atan2, tanh, hypot, ...) are allowed as well.
+    /// libm functions of the math module (NumbaProcessFunctions: asin, atan2, tanh, hypot, ...) are allowed as well, and
+    /// their float32 versions, which Codon's float32 methods and numpy's float32 and complex64 code call (hypotf for
+    /// np.abs of a complex64 array).
     static const std::unordered_set<std::string_view> AllowedProcessFunctions{
-        "isdigit", "isspace", "isupper", "islower", "isalpha", "isalnum", "toupper", "tolower", "modf"};
+        "isdigit",  "isspace", "isupper",    "islower", "isalpha", "isalnum", "toupper", "tolower",  "modf",
+        "ceilf",    "floorf",  "fabsf",      "fmodf",   "expf",    "expm1f",  "ldexpf",  "logf",     "log2f",
+        "log10f",   "sqrtf",   "cbrtf",      "powf",    "roundf",  "nextafterf", "acosf", "asinf",   "atanf",
+        "atan2f",   "cosf",    "sinf",       "tanf",    "coshf",   "sinhf",   "tanhf",   "acoshf",   "asinhf",
+        "atanhf",   "copysignf", "log1pf",   "truncf",  "erff",    "erfcf",   "tgammaf", "lgammaf",  "remainderf",
+        "hypotf",   "frexpf",  "modff"};
     const auto pluginFunctions = getCodonPluginNativeSymbols();
 
     const auto* entryPoint = module.getFunction(symbol);
@@ -793,6 +800,7 @@ void loadCodonPlugins()
     loadCodonPlugin(codonPluginPath(NES_CODON_JSON_PLUGIN_PATH));
     loadCodonPlugin(codonPluginPath(NES_CODON_RE_PLUGIN_PATH));
     loadCodonPlugin(codonPluginPath(NES_CODON_UNICODE_PLUGIN_PATH));
+    loadCodonPlugin(codonPluginPath(NES_CODON_NUMPY_PLUGIN_PATH));
 }
 
 CompiledInlineUdf compilePythonUdf(

@@ -50,7 +50,7 @@ errors above 1e-2. A Codon run with the blockers replaced (see below) was bit-eq
 |---|---|---|
 | verbatim_pre | reject | no module named 'transformers' |
 | verbatim_post | reject | no module named 'torch' |
-| port_pre | reject | Python UDF requires unsupported external functions cblas_ddot, cblas_dgemm, cblas_dgemv, cblas_dsyrk, cnp_log_float64 |
+| port_pre | ok (E127) | before E127: reject, `cblas_ddot, cblas_dgemm, cblas_dgemv, cblas_dsyrk, cnp_log_float64` |
 | port_post | ok | |
 
 ## Size of the port
@@ -76,7 +76,7 @@ Compile errors, in the order Codon showed them (each fixed with a `NES:` edit in
    resolves to the function, lib/hf_audio_utils.py:468.
 10. `print` is not in the NES runtime ABI (`seq_print_full`), lib/hf_audio_utils.py:211 (in place of warnings.warn).
 
-Runtime ABI blockers (the status above):
+Runtime ABI blockers (fixed in E127: plugins `blas` and `numpy`, float32 libm functions; gap 13 fixed in the fork):
 
 11. `np.dot` / matmul on float64 needs `cblas_ddot`, `cblas_dgemm`, `cblas_dgemv`, `cblas_dsyrk`. The ABI has only
     `cblas_sdot`. lib/hf_audio_utils.py:474.

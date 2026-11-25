@@ -1309,6 +1309,81 @@ void* nesUdfRandomState(const size_t size)
     }
     return std::calloc(1, std::max<size_t>(size, 1));
 }
+
+/// round(x, n) of a float for the Codon fork's builtin round, as CPython's float.__round__: correctly rounded from the
+/// exact binary value of x, ties to even. The same function as nes_float_round in the fork's runtime (runtime/lib.cpp).
+/// Returns infinity when the result is too large; the caller raises OverflowError.
+double nesFloatRound(const double x, const int64_t n)
+{
+    /// More digits after the point than any double has, and the smallest power of ten above every double.
+    constexpr int64_t maxDigits = 323;
+    constexpr int64_t minDigits = -308;
+    if (!std::isfinite(x) || x == 0.0 || n > maxDigits)
+    {
+        return x;
+    }
+    if (n < minDigits)
+    {
+        return 0.0 * x;
+    }
+    if (n >= 0)
+    {
+        /// printf gives the exact decimal value, rounded with ties to even; strtod gives the nearest double.
+        std::array<char, 700> buffer{};
+        std::snprintf(buffer.data(), buffer.size(), "%.*f", static_cast<int>(n), x);
+        return std::strtod(buffer.data(), nullptr);
+    }
+    /// n < 0: round the exact integer digits of |x| at position -n. The fraction of x breaks a tie upward.
+    const double whole = std::trunc(std::fabs(x));
+    const bool hasFraction = whole != std::fabs(x);
+    std::array<char, 400> digits{};
+    const int length = std::snprintf(digits.data(), digits.size(), "%.0f", whole);
+    const int drop = static_cast<int>(-n);
+    if (length < drop)
+    {
+        return std::copysign(0.0, x);
+    }
+    const int keep = length - drop;
+    bool up = false;
+    if (digits[keep] > '5')
+    {
+        up = true;
+    }
+    else if (digits[keep] == '5')
+    {
+        bool rest = hasFraction;
+        for (int i = keep + 1; i < length && !rest; ++i)
+        {
+            rest = digits[i] != '0';
+        }
+        const int last = keep > 0 ? digits[keep - 1] - '0' : 0;
+        up = rest || (last % 2 == 1);
+    }
+    std::array<char, 420> out{};
+    int end = 0;
+    if (x < 0)
+    {
+        out[end++] = '-';
+    }
+    out[end++] = '0'; /// room for a carry
+    std::memcpy(out.data() + end, digits.data(), keep);
+    end += keep;
+    if (up)
+    {
+        int i = end - 1;
+        while (out[i] == '9')
+        {
+            out[i] = '0';
+            --i;
+        }
+        out[i] = static_cast<char>(out[i] + 1);
+    }
+    for (int i = 0; i < drop; ++i)
+    {
+        out[end++] = '0';
+    }
+    return std::strtod(out.data(), nullptr);
+}
 }
 
 std::span<const PythonUdfRuntimeSymbol> getPythonUdfRuntimeSymbols()
@@ -1341,6 +1416,7 @@ std::span<const PythonUdfRuntimeSymbol> getPythonUdfRuntimeSymbols()
         {.name = "nes_codon_enter_module", .address = reinterpret_cast<void*>(&codonEnterModule)},
         {.name = "nes_codon_module_globals", .address = reinterpret_cast<void*>(&codonModuleGlobals)},
         {.name = "nes_udf_random_state", .address = reinterpret_cast<void*>(&nesUdfRandomState)},
+        {.name = "nes_float_round", .address = reinterpret_cast<void*>(&nesFloatRound)},
         /// Pure libc functions that Codon's stdlib calls directly: str.lower/upper, str search and comparison, float hashing, re's character classes.
         {.name = "tolower", .address = reinterpret_cast<void*>(static_cast<int (*)(int)>(&::tolower))},
         {.name = "toupper", .address = reinterpret_cast<void*>(static_cast<int (*)(int)>(&::toupper))},
