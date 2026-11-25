@@ -14,16 +14,12 @@
 
 #include <CodonModuleState.hpp>
 
-#include <cstddef>
-#include <cstdint>
 #include <map>
-#include <regex>
+#include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/IR/Constants.h>
-#include <llvm/IR/DebugInfoMetadata.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/GlobalVariable.h>
@@ -32,56 +28,9 @@
 #include <llvm/IR/Module.h>
 #include <llvm/IR/ReplaceConstant.h>
 #include <llvm/Support/Casting.h>
-#include <ErrorHandling.hpp>
 
 namespace NES
 {
-namespace
-{
-constexpr unsigned ResetKind = 0;
-constexpr unsigned StatefulKind = 1;
-
-/// The module of a global from its debug information: `random` and `numpy.random` keep their state across calls.
-bool isStatefulGlobal(const llvm::GlobalVariable& global)
-{
-    llvm::SmallVector<llvm::DIGlobalVariableExpression*, 1> expressions;
-    global.getDebugInfo(expressions);
-    for (const auto* expression : expressions)
-    {
-        if (const auto* variable = expression->getVariable(); variable != nullptr && variable->getFile() != nullptr)
-        {
-            const auto filename = variable->getFile()->getFilename();
-            const auto directory = variable->getFile()->getDirectory();
-            if ((filename == "random.codon" && directory == "/stdlib") || directory.contains("numpy/random")
-                || (filename.contains("random") && directory.contains("numpy")))
-            {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-/// `%_import_random_114_call.0:0.4625` runs the top-level code of `random`.
-bool isStatefulImport(const llvm::Function& function)
-{
-    static const std::regex importName{R"(^%_import_(.+)_\d+_call)"};
-    std::cmatch match;
-    const auto name = function.getName().str();
-    if (!std::regex_search(name.c_str(), match, importName))
-    {
-        return false;
-    }
-    const auto module = match[1].str();
-    return module == "random" || (module.starts_with("numpy") && module.contains("random"));
-}
-
-llvm::Constant* initializerOf(llvm::GlobalVariable& global)
-{
-    return global.hasInitializer() ? global.getInitializer() : llvm::Constant::getNullValue(global.getValueType());
-}
-}
-
 void isolateCodonModuleState(llvm::Module& module)
 {
     auto* ensure = module.getFunction("nes_codon_ensure_module_initialized");
@@ -93,51 +42,40 @@ void isolateCodonModuleState(llvm::Module& module)
     const auto& layout = module.getDataLayout();
     auto* pointerType = llvm::PointerType::getUnqual(context);
     auto* int8Type = llvm::Type::getInt8Ty(context);
-    auto* int32Type = llvm::Type::getInt32Ty(context);
     auto* int64Type = llvm::Type::getInt64Ty(context);
 
-    std::vector<llvm::GlobalVariable*> globals[2];
+    std::vector<llvm::GlobalVariable*> globals;
     for (auto& global : module.globals())
     {
-        if (global.isConstant() || global.isDeclaration() || global.getName().starts_with("llvm.") || global.isThreadLocal())
+        if (!global.isConstant() && !global.isDeclaration() && !global.getName().starts_with("llvm.") && !global.isThreadLocal())
         {
-            continue;
+            globals.push_back(&global);
         }
-        globals[isStatefulGlobal(global) ? StatefulKind : ResetKind].push_back(&global);
     }
 
-    /// The blocks and their initial values (the templates that the runtime copies into a new instance).
-    llvm::StructType* blockTypes[2];
-    llvm::GlobalVariable* templates[2];
-    for (const auto kind : {ResetKind, StatefulKind})
+    /// The block and its initial values (the template that the runtime copies into a new instance).
+    std::vector<llvm::Type*> fields;
+    std::vector<llvm::Constant*> values;
+    for (auto* global : globals)
     {
-        std::vector<llvm::Type*> fields;
-        std::vector<llvm::Constant*> values;
-        for (auto* global : globals[kind])
-        {
-            fields.push_back(global->getValueType());
-            values.push_back(initializerOf(*global));
-        }
-        /// An empty block still has an address.
-        if (fields.empty())
-        {
-            fields.push_back(int64Type);
-            values.push_back(llvm::ConstantInt::get(int64Type, 0));
-        }
-        blockTypes[kind] = llvm::StructType::get(context, fields);
-        templates[kind] = new llvm::GlobalVariable(
-            module,
-            blockTypes[kind],
-            true,
-            llvm::GlobalValue::InternalLinkage,
-            llvm::ConstantStruct::get(blockTypes[kind], values),
-            kind == ResetKind ? "nes.module.reset.template" : "nes.module.stateful.template");
+        fields.push_back(global->getValueType());
+        values.push_back(global->hasInitializer() ? global->getInitializer() : llvm::Constant::getNullValue(global->getValueType()));
     }
-    /// The descriptor identifies the module instance (its address) and tells the runtime the sizes and templates. It is
-    /// not constant, so that LLVM never merges the descriptors of two modules.
-    /// The last field is the generation: 0 until the runtime gives this copy of the module a number. A module that a later
-    /// pipeline loads at the address of a freed one thus never gets the freed module's instances.
-    auto* descriptorType = llvm::StructType::get(context, {int64Type, int64Type, pointerType, pointerType, int64Type});
+    /// An empty block still has an address.
+    if (fields.empty())
+    {
+        fields.push_back(int64Type);
+        values.push_back(llvm::ConstantInt::get(int64Type, 0));
+    }
+    auto* blockType = llvm::StructType::get(context, fields);
+    auto* blockTemplate = new llvm::GlobalVariable(
+        module, blockType, true, llvm::GlobalValue::InternalLinkage, llvm::ConstantStruct::get(blockType, values), "nes.module.template");
+
+    /// The descriptor identifies the module instance (its address) and tells the runtime the block's size and template. It
+    /// is not constant, so that LLVM never merges the descriptors of two modules. The last field is the generation: 0 until
+    /// the runtime gives this copy of the module a number. A module that a later pipeline loads at the address of a freed
+    /// one thus never gets the freed module's instances.
+    auto* descriptorType = llvm::StructType::get(context, {int64Type, pointerType, int64Type});
     auto* descriptor = new llvm::GlobalVariable(
         module,
         descriptorType,
@@ -145,15 +83,11 @@ void isolateCodonModuleState(llvm::Module& module)
         llvm::GlobalValue::InternalLinkage,
         llvm::ConstantStruct::get(
             descriptorType,
-            {llvm::ConstantInt::get(int64Type, layout.getTypeAllocSize(blockTypes[ResetKind])),
-             llvm::ConstantInt::get(int64Type, layout.getTypeAllocSize(blockTypes[StatefulKind])),
-             templates[ResetKind],
-             templates[StatefulKind],
-             llvm::ConstantInt::get(int64Type, 0)}),
+            {llvm::ConstantInt::get(int64Type, layout.getTypeAllocSize(blockType)), blockTemplate, llvm::ConstantInt::get(int64Type, 0)}),
         "nes.module.descriptor");
 
-    auto globalsFunction = module.getOrInsertFunction(
-        "nes_codon_module_globals", llvm::FunctionType::get(pointerType, {pointerType, int32Type}, false));
+    auto globalsFunction
+        = module.getOrInsertFunction("nes_codon_module_globals", llvm::FunctionType::get(pointerType, {pointerType}, false));
     if (auto* declaration = llvm::dyn_cast<llvm::Function>(globalsFunction.getCallee()))
     {
         /// The result depends only on the thread: LLVM may combine and move the calls.
@@ -163,54 +97,50 @@ void isolateCodonModuleState(llvm::Module& module)
     }
 
     /// Every use becomes an instruction, so that each one has a function.
-    for (const auto kind : {ResetKind, StatefulKind})
+    for (auto* global : globals)
     {
-        for (auto* global : globals[kind])
-        {
-            llvm::convertUsersOfConstantsToInstructions({global});
-        }
+        llvm::convertUsersOfConstantsToInstructions({global});
     }
 
-    for (const auto kind : {ResetKind, StatefulKind})
+    /// Per function: the address of this thread's block, computed at the start of the function.
+    std::map<llvm::Function*, llvm::Value*> blocks;
+    for (unsigned index = 0; index < globals.size(); ++index)
     {
-        for (unsigned index = 0; index < globals[kind].size(); ++index)
+        auto* global = globals[index];
+        std::map<llvm::Function*, llvm::Value*> addresses;
+        llvm::SmallVector<llvm::Use*, 8> uses;
+        for (auto& use : global->uses())
         {
-            auto* global = globals[kind][index];
-            /// Per function: the address of the field, computed at the start of the function.
-            std::map<llvm::Function*, llvm::Value*> addresses;
-            llvm::SmallVector<llvm::Use*, 8> uses;
-            for (auto& use : global->uses())
+            uses.push_back(&use);
+        }
+        for (auto* use : uses)
+        {
+            auto* instruction = llvm::dyn_cast<llvm::Instruction>(use->getUser());
+            if (instruction == nullptr)
             {
-                uses.push_back(&use);
+                throw std::runtime_error(
+                    "A constant uses the module global " + global->getName().str() + ", which NES cannot give each thread");
             }
-            for (auto* use : uses)
+            auto* function = instruction->getFunction();
+            auto& entry = function->getEntryBlock();
+            auto [block, newBlock] = blocks.try_emplace(function, nullptr);
+            if (newBlock)
             {
-                auto* instruction = llvm::dyn_cast<llvm::Instruction>(use->getUser());
-                if (instruction == nullptr)
-                {
-                    throw std::runtime_error(
-                        "A constant uses the module global " + global->getName().str() + ", which NES cannot give each thread");
-                }
-                auto* function = instruction->getFunction();
-                auto [found, inserted] = addresses.try_emplace(function, nullptr);
-                if (inserted)
-                {
-                    auto& entry = function->getEntryBlock();
-                    llvm::IRBuilder<> builder(&entry, entry.getFirstNonPHIOrDbgOrAlloca());
-                    auto* base = builder.CreateCall(
-                        globalsFunction, {descriptor, llvm::ConstantInt::get(int32Type, kind)}, "nes.module.block");
-                    found->second = builder.CreateStructGEP(blockTypes[kind], base, index, global->getName() + ".address");
-                }
-                use->set(found->second);
+                llvm::IRBuilder<> builder(&entry, entry.getFirstNonPHIOrDbgOrAlloca());
+                block->second = builder.CreateCall(globalsFunction, {descriptor}, "nes.module.block");
             }
+            auto [address, newAddress] = addresses.try_emplace(function, nullptr);
+            if (newAddress)
+            {
+                llvm::IRBuilder<> builder(llvm::cast<llvm::Instruction>(block->second)->getNextNode());
+                address->second = builder.CreateStructGEP(blockType, block->second, index, global->getName() + ".address");
+            }
+            use->set(address->second);
         }
     }
-    for (const auto kind : {ResetKind, StatefulKind})
+    for (auto* global : globals)
     {
-        for (auto* global : globals[kind])
-        {
-            global->eraseFromParent();
-        }
+        global->eraseFromParent();
     }
 
     /// nes_codon_ensure_module_initialized(initializer, initialized, error) -> nes_codon_enter_module(descriptor, ...).
@@ -235,26 +165,6 @@ void isolateCodonModuleState(llvm::Module& module)
     if (ensure->use_empty())
     {
         ensure->eraseFromParent();
-    }
-
-    /// The top-level code of `random` and `numpy.random` allocates in the stateful area.
-    auto begin = module.getOrInsertFunction("nes_codon_stateful_begin", llvm::FunctionType::get(llvm::Type::getVoidTy(context), false));
-    auto end = module.getOrInsertFunction("nes_codon_stateful_end", llvm::FunctionType::get(llvm::Type::getVoidTy(context), false));
-    for (auto& function : module)
-    {
-        if (function.isDeclaration() || !isStatefulImport(function))
-        {
-            continue;
-        }
-        auto& entry = function.getEntryBlock();
-        llvm::IRBuilder<>(&entry, entry.getFirstNonPHIOrDbgOrAlloca()).CreateCall(begin);
-        for (auto& block : function)
-        {
-            if (auto* ret = llvm::dyn_cast<llvm::ReturnInst>(block.getTerminator()))
-            {
-                llvm::IRBuilder<>(ret).CreateCall(end);
-            }
-        }
     }
 }
 }

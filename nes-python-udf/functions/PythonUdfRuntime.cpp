@@ -74,18 +74,16 @@ thread_local bool persistentPythonUdfAllocation = false;
 /// pages back from the copy, without a system call; a page stays writable, so a UDF that writes the same pages in every
 /// call raises no more faults. When more than MaxWritablePages are recorded, the runtime makes them read-only again.
 ///
-/// The stateful area keeps its values across calls: the generators of `random` and `numpy.random` (a value of a call there
-/// is not valid in the next call, as before). Each thread has its own instance, so threads never share module state.
-/// Instances are never freed (prototype).
+/// The generators of `random` and `numpy.random` keep their state in memory of the runtime (nes_udf_random_state), which
+/// the instance owns but does not restore: each call gets new numbers. Each thread has its own instance, so threads never
+/// share module state. An instance is freed when a later module replaces its module at the same address (prototype).
 class ModuleInstance
 {
 public:
     struct Descriptor
     {
-        uint64_t resetBlockSize;
-        uint64_t statefulBlockSize;
-        const std::byte* resetTemplate;
-        const std::byte* statefulTemplate;
+        uint64_t blockSize;
+        const std::byte* blockTemplate;
         /// Set by the runtime at the first use of this copy of the module (generationOf).
         uint64_t generation;
     };
@@ -107,9 +105,7 @@ public:
     explicit ModuleInstance(Descriptor* descriptor) : descriptor(descriptor), generation(generationOf(descriptor))
     {
         reset.reserve();
-        stateful.reserve();
-        std::memcpy(reset.allocate(descriptor->resetBlockSize), descriptor->resetTemplate, descriptor->resetBlockSize);
-        std::memcpy(stateful.allocate(descriptor->statefulBlockSize), descriptor->statefulTemplate, descriptor->statefulBlockSize);
+        std::memcpy(reset.allocate(descriptor->blockSize), descriptor->blockTemplate, descriptor->blockSize);
     }
 
     [[nodiscard]] bool isInstanceOf(Descriptor* other) const { return other == descriptor && generationOf(other) == generation; }
@@ -120,12 +116,22 @@ public:
     ~ModuleInstance()
     {
         munmap(reset.base, Area::Reserved);
-        munmap(stateful.base, Area::Reserved);
+        for (auto* memory : runtimeStates)
+        {
+            std::free(memory);
+        }
     }
 
-    [[nodiscard]] void* block(const uint32_t kind) const { return kind == 0 ? reset.base : stateful.base; }
+    [[nodiscard]] void* block() const { return reset.base; }
 
-    void* allocate(const size_t size) { return statefulDepth > 0 ? stateful.allocate(size) : reset.allocate(size); }
+    void* allocate(const size_t size) { return reset.allocate(size); }
+
+    /// Memory that the instance keeps but never restores (nes_udf_random_state).
+    void* allocateRuntimeState(const size_t size)
+    {
+        runtimeStates.push_back(std::calloc(1, std::max<size_t>(size, 1)));
+        return runtimeStates.back();
+    }
 
     [[nodiscard]] bool isProtected() const { return pristine != nullptr; }
 
@@ -187,8 +193,6 @@ public:
         return true;
     }
 
-    int statefulDepth = 0;
-
 private:
     static constexpr size_t PageSize = 4096;
     static constexpr size_t MaxWritablePages = 64;
@@ -226,7 +230,7 @@ private:
     Descriptor* descriptor;
     uint64_t generation;
     Area reset;
-    Area stateful;
+    std::vector<void*> runtimeStates;
     std::unique_ptr<std::byte[]> pristine;
     size_t protectedSize = 0;
     std::array<std::byte*, 1024> writable{};
@@ -1270,10 +1274,10 @@ uint8_t codonEnsureModuleInitialized(void (*initialize)(), uint8_t* initialized,
     return 0;
 }
 
-/// The address of this thread's reset block (kind 0) or stateful block (kind 1) of a module (CodonModuleState.cpp).
-void* codonModuleGlobals(ModuleInstance::Descriptor* descriptor, const uint32_t kind)
+/// The address of this thread's block of a module's globals (CodonModuleState.cpp).
+void* codonModuleGlobals(ModuleInstance::Descriptor* descriptor)
 {
-    return moduleInstance(descriptor).block(kind);
+    return moduleInstance(descriptor).block();
 }
 
 /// The start of every call of a Codon UDF module: initializes this thread's instance once, or restores its reset area.
@@ -1286,10 +1290,8 @@ uint8_t codonEnterModule(ModuleInstance::Descriptor* descriptor, void (*initiali
         return 0;
     }
     initializingModuleInstance = &instance;
-    instance.statefulDepth = 0;
     const auto status = codonEnsureModuleInitialized(initialize, initialized, error);
     initializingModuleInstance = nullptr;
-    instance.statefulDepth = 0;
     if (status == 0)
     {
         instance.protect();
@@ -1297,20 +1299,15 @@ uint8_t codonEnterModule(ModuleInstance::Descriptor* descriptor, void (*initiali
     return status;
 }
 
-void codonStatefulBegin()
+/// The state of the generators of `random` and `numpy.random`, which the Codon fork allocates when the module initializes.
+/// The module instance owns it but does not restore it before a call, so each call continues the generator's sequence.
+void* nesUdfRandomState(const size_t size)
 {
     if (initializingModuleInstance != nullptr)
     {
-        ++initializingModuleInstance->statefulDepth;
+        return initializingModuleInstance->allocateRuntimeState(size);
     }
-}
-
-void codonStatefulEnd()
-{
-    if (initializingModuleInstance != nullptr && initializingModuleInstance->statefulDepth > 0)
-    {
-        --initializingModuleInstance->statefulDepth;
-    }
+    return std::calloc(1, std::max<size_t>(size, 1));
 }
 }
 
@@ -1343,8 +1340,7 @@ std::span<const PythonUdfRuntimeSymbol> getPythonUdfRuntimeSymbols()
         {.name = "nes_codon_ensure_module_initialized", .address = reinterpret_cast<void*>(&codonEnsureModuleInitialized)},
         {.name = "nes_codon_enter_module", .address = reinterpret_cast<void*>(&codonEnterModule)},
         {.name = "nes_codon_module_globals", .address = reinterpret_cast<void*>(&codonModuleGlobals)},
-        {.name = "nes_codon_stateful_begin", .address = reinterpret_cast<void*>(&codonStatefulBegin)},
-        {.name = "nes_codon_stateful_end", .address = reinterpret_cast<void*>(&codonStatefulEnd)},
+        {.name = "nes_udf_random_state", .address = reinterpret_cast<void*>(&nesUdfRandomState)},
         /// Pure libc functions that Codon's stdlib calls directly: str.lower/upper, str search and comparison, float hashing, re's character classes.
         {.name = "tolower", .address = reinterpret_cast<void*>(static_cast<int (*)(int)>(&::tolower))},
         {.name = "toupper", .address = reinterpret_cast<void*>(static_cast<int (*)(int)>(&::toupper))},

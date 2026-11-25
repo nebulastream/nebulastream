@@ -24,10 +24,10 @@ namespace NES
 /// Gives each worker thread its own instance of the module-level state of a Codon UDF module, and makes each call start
 /// from the state after the module's initialization (PythonUdfRuntime.cpp, ModuleInstance).
 ///
-/// The mutable global variables of the module move into two blocks per thread: the reset block, which the runtime restores
-/// before each call, and the stateful block, which keeps its values (the generators of `random` and `numpy.random`). Each
-/// function gets the address of its thread's blocks from `nes_codon_module_globals`. The import functions of `random` and
-/// `numpy.random` allocate in the stateful area. The call of `nes_codon_ensure_module_initialized` in the entry point becomes
-/// a call of `nes_codon_enter_module`, which initializes the instance of the thread or restores its reset area.
+/// The mutable global variables of the module move into one block per thread, which the runtime restores before each call.
+/// Each function gets the address of its thread's block from `nes_codon_module_globals`. The call of
+/// `nes_codon_ensure_module_initialized` in the entry point becomes a call of `nes_codon_enter_module`, which initializes the
+/// instance of the thread or restores it. The generators of `random` and `numpy.random` keep their state in memory of the
+/// runtime (`nes_udf_random_state`), which the runtime does not restore.
 void isolateCodonModuleState(llvm::Module& module);
 }
