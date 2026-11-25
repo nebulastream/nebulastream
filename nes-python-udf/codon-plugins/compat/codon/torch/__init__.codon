@@ -1,0 +1,486 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# NES: a shim of PyTorch for the post-processing of model outputs in Codon UDFs. PyTorch is native code (ATen), so
+# Codon cannot compile it. Model cards apply a few tensor operations to the model output (argmax, softmax, sigmoid, topk,
+# mean pooling); MODEL_INFERENCE runs the model itself. Tensor holds a numpy array (Codon's numpy) and gives the
+# PyTorch API for these operations, with PyTorch's dtype rules for them: a float32 tensor stays float32 in arithmetic
+# with a Python number, sum and argmax keep their PyTorch result types, item() and tolist() give Python numbers.
+# Not supported: autograd, devices, in-place operations, the rest of the API. A missing function or method does not
+# compile.
+
+import internal.static as static
+import numpy as np
+
+float32 = np.float32
+float64 = np.float64
+float16 = np.float16
+int64 = np.int64
+int32 = np.int32
+int8 = np.int8
+uint8 = np.uint8
+bool_ = bool
+long = np.int64
+double = np.float64
+
+
+def _number(value, T: type):
+    """A Python number as an element of a tensor of type T, as PyTorch types it (a float32 tensor times 100 stays
+    float32; an integer tensor times a float becomes float32)."""
+    if isinstance(value, float) and (T is np.int64 or T is np.int32 or T is np.int8 or T is np.uint8 or T is bool):
+        return np.float32(value)
+    return T(value)
+
+
+def _fill_sizes(sizes, shape):
+    if static.len(sizes) == 0:
+        return ()
+    else:
+        return (shape[0] if sizes[0] == -1 else sizes[0],) + _fill_sizes(sizes[1:], shape[1:])
+
+
+class Tensor:
+    _a: A
+    A: type
+
+    def __init__(self, a: A):
+        self._a = a
+
+    def _wrap(value):
+        if isinstance(value, np.ndarray):
+            return Tensor(value)
+        return Tensor(np.asarray(value))
+
+    # Shape
+    def size(self):
+        return self._a.shape
+
+    def size(self, dim: int):
+        return self._a.shape[dim]
+
+    @property
+    def shape(self):
+        return self._a.shape
+
+    def dim(self) -> int:
+        return self._a.ndim
+
+    def numel(self) -> int:
+        return self._a.size
+
+    def __len__(self) -> int:
+        return self._a.shape[0]
+
+    def reshape(self, *shape):
+        if static.len(shape) == 1 and isinstance(shape[0], Tuple):
+            return Tensor(self._a.reshape(shape[0]))
+        return Tensor(self._a.reshape(shape))
+
+    def view(self, *shape):
+        return self.reshape(*shape)
+
+    def flatten(self):
+        return Tensor(self._a.reshape(-1))
+
+    def unsqueeze(self, dim: int):
+        return Tensor(np.expand_dims(self._a, dim))
+
+    def squeeze(self):
+        return Tensor(np.squeeze(self._a))
+
+    def squeeze(self, dim: int):
+        return Tensor(np.squeeze(self._a, axis=dim))
+
+    def expand(self, *sizes):
+        if static.len(sizes) == 1 and isinstance(sizes[0], Tuple):
+            return self._expand(sizes[0])
+        return self._expand(sizes)
+
+    def _expand(self, sizes):
+        # -1 keeps the size of that dimension; new leading dimensions take the given size
+        padded = (1,) * (static.len(sizes) - static.len(self._a.shape)) + self._a.shape
+        return Tensor(np.broadcast_to(self._a, _fill_sizes(sizes, padded)))
+
+    def expand_as(self, other):
+        return Tensor(np.broadcast_to(self._a, other._a.shape))
+
+    def transpose(self, dim0: int, dim1: int):
+        return Tensor(np.swapaxes(self._a, dim0, dim1))
+
+    def permute(self, *dims):
+        return Tensor(np.transpose(self._a, dims))
+
+    def __getitem__(self, index):
+        return Tensor._wrap(self._a[index])
+
+    # Conversion
+    def numpy(self):
+        return self._a
+
+    def item(self):
+        if self._a.size != 1:
+            raise RuntimeError("a Tensor with more than one element cannot be converted to Scalar")
+        value = self._a.reshape(-1)[0]
+        if isinstance(value, np.float32) or isinstance(value, np.float16) or isinstance(value, float):
+            return float(value)
+        if isinstance(value, bool):
+            return value
+        return int(value)
+
+    def tolist(self):
+        if self._a.dtype is np.float32 or self._a.dtype is np.float16 or self._a.dtype is float:
+            return self._a.astype(float).tolist()
+        if self._a.dtype is bool:
+            return self._a.tolist()
+        return self._a.astype(int).tolist()
+
+    def float(self):
+        return Tensor(self._a.astype(np.float32))
+
+    def double(self):
+        return Tensor(self._a.astype(np.float64))
+
+    def long(self):
+        return Tensor(self._a.astype(np.int64))
+
+    def int(self):
+        return Tensor(self._a.astype(np.int32))
+
+    def to(self, dtype: type):
+        return Tensor(self._a.astype(dtype))
+
+    def detach(self):
+        return self
+
+    def cpu(self):
+        return self
+
+    def clone(self):
+        return Tensor(self._a.copy())
+
+    def contiguous(self):
+        return Tensor(np.ascontiguousarray(self._a))
+
+    # Arithmetic
+    def _other(self, other):
+        if isinstance(other, Tensor):
+            return other._a
+        return _number(other, self._a.dtype)
+
+    def __add__(self, other):
+        return Tensor(self._a + self._other(other))
+
+    def __radd__(self, other):
+        return Tensor(self._other(other) + self._a)
+
+    def __sub__(self, other):
+        return Tensor(self._a - self._other(other))
+
+    def __rsub__(self, other):
+        return Tensor(self._other(other) - self._a)
+
+    def __mul__(self, other):
+        return Tensor(self._a * self._other(other))
+
+    def __rmul__(self, other):
+        return Tensor(self._other(other) * self._a)
+
+    def __truediv__(self, other):
+        result = self._a / self._other(other)
+        if self._a.dtype is np.float32 or (isinstance(other, Tensor) and other._a.dtype is np.float32):
+            return Tensor(result.astype(np.float32))
+        return Tensor(result)
+
+    def __rtruediv__(self, other):
+        return Tensor(self._other(other) / self._a)
+
+    def __neg__(self):
+        return Tensor(-self._a)
+
+    def __pow__(self, other):
+        return Tensor(self._a ** self._other(other))
+
+    def __gt__(self, other):
+        return Tensor(self._a > self._other(other))
+
+    def __lt__(self, other):
+        return Tensor(self._a < self._other(other))
+
+    def __ge__(self, other):
+        return Tensor(self._a >= self._other(other))
+
+    def __le__(self, other):
+        return Tensor(self._a <= self._other(other))
+
+    def __eq__(self, other):
+        return Tensor(self._a == self._other(other))
+
+    def __ne__(self, other):
+        return Tensor(self._a != self._other(other))
+
+    # Elementwise
+    def exp(self):
+        return Tensor(np.exp(self._a))
+
+    def log(self):
+        return Tensor(np.log(self._a))
+
+    def sqrt(self):
+        return Tensor(np.sqrt(self._a))
+
+    def abs(self):
+        return Tensor(np.abs(self._a))
+
+    def sigmoid(self):
+        T = self._a.dtype
+        return Tensor(T(1) / (T(1) + np.exp(-self._a)))
+
+    def tanh(self):
+        return Tensor(np.tanh(self._a))
+
+    def relu(self):
+        return Tensor(np.maximum(self._a, self._a.dtype(0)))
+
+    def clamp(self, min=None, max=None):
+        result = self._a
+        if min is not None:
+            result = np.maximum(result, _number(min, self._a.dtype))
+        if max is not None:
+            result = np.minimum(result, _number(max, self._a.dtype))
+        return Tensor(result)
+
+    def clamp_min(self, min):
+        return self.clamp(min=min)
+
+    def round(self):
+        return Tensor(np.round(self._a))
+
+    # Reductions
+    def sum(self, dim=None, keepdim: Literal[bool] = False):
+        if dim is None:
+            return Tensor(np.asarray(self._a.sum()))
+        return Tensor(self._a.sum(axis=dim, keepdims=keepdim))
+
+    def mean(self, dim=None, keepdim: Literal[bool] = False):
+        if dim is None:
+            return Tensor(np.asarray(self._a.mean()).astype(self._a.dtype))
+        return Tensor(self._a.mean(axis=dim, keepdims=keepdim).astype(self._a.dtype))
+
+    def max(self):
+        return Tensor(np.asarray(self._a.max()))
+
+    def min(self):
+        return Tensor(np.asarray(self._a.min()))
+
+    def argmax(self, dim=None, keepdim: Literal[bool] = False):
+        if dim is None:
+            return Tensor(np.asarray(np.argmax(self._a)).astype(np.int64))
+        result = np.argmax(self._a, axis=dim).astype(np.int64)
+        if keepdim:
+            return Tensor(np.expand_dims(result, dim))
+        return Tensor(result)
+
+    def argmin(self, dim=None, keepdim: Literal[bool] = False):
+        if dim is None:
+            return Tensor(np.asarray(np.argmin(self._a)).astype(np.int64))
+        result = np.argmin(self._a, axis=dim).astype(np.int64)
+        if keepdim:
+            return Tensor(np.expand_dims(result, dim))
+        return Tensor(result)
+
+    def norm(self, p=2, dim=None, keepdim: Literal[bool] = False):
+        if p != 2:
+            raise NotImplementedError("Tensor.norm: only p=2")
+        if dim is None:
+            return Tensor(np.asarray(np.sqrt((self._a * self._a).sum())))
+        return Tensor(np.sqrt((self._a * self._a).sum(axis=dim, keepdims=keepdim)))
+
+    def softmax(self, dim: int):
+        shifted = self._a - self._a.max(axis=dim, keepdims=True)
+        exponent = np.exp(shifted)
+        return Tensor(exponent / exponent.sum(axis=dim, keepdims=True))
+
+    def log_softmax(self, dim: int):
+        shifted = self._a - self._a.max(axis=dim, keepdims=True)
+        return Tensor(shifted - np.log(np.exp(shifted).sum(axis=dim, keepdims=True)))
+
+    def topk(self, k: int, dim: int = -1, largest: bool = True, sorted: bool = True):
+        """The k largest (or smallest) values along dim and their indices, largest first. PyTorch does not specify the
+        order of equal values; this gives the lower index first."""
+        if dim != -1 and dim != self._a.ndim - 1:
+            raise NotImplementedError("Tensor.topk: only along the last dimension")
+        order = np.argsort(-self._a if largest else self._a, axis=-1, kind="stable")[..., :k]
+        return topk_result(Tensor(np.take_along_axis(self._a, order, axis=-1)), Tensor(order.astype(np.int64)))
+
+    def sort(self, dim: int = -1, descending: bool = False):
+        if dim != -1 and dim != self._a.ndim - 1:
+            raise NotImplementedError("Tensor.sort: only along the last dimension")
+        order = np.argsort(-self._a if descending else self._a, axis=-1, kind="stable")
+        return topk_result(Tensor(np.take_along_axis(self._a, order, axis=-1)), Tensor(order.astype(np.int64)))
+
+    def argsort(self, dim: int = -1, descending: bool = False):
+        return self.sort(dim, descending).indices
+
+    def __repr__(self) -> str:
+        return f"tensor({self._a.tolist()})"
+
+
+@tuple
+class topk_result:
+    """torch.return_types.topk: a pair (values, indices) with the fields of the same names."""
+    values: V
+    indices: I
+    V: type
+    I: type
+
+    def __getitem__(self, index: Literal[int]):
+        if index == 0:
+            return self.values
+        else:
+            return self.indices
+
+    def __len__(self) -> int:
+        return 2
+
+    def __iter__(self):
+        compile_error("topk result: unpack it as `values, indices = ...` or use .values and .indices")
+
+
+class no_grad:
+    """Does nothing: the shim has no autograd."""
+
+    def __init__(self):
+        pass
+
+    def __enter__(self):
+        pass
+
+    def __exit__(self):
+        pass
+
+
+inference_mode = no_grad
+
+
+def frombuffer(buffer, dtype: type, count: int = -1, offset: int = 0):
+    """The tensor shares no memory with the buffer (PyTorch shares it); the UDFs only read it."""
+    return Tensor(np.frombuffer(buffer, dtype=dtype, count=count, offset=offset).copy())
+
+
+def from_numpy(array):
+    return Tensor(array)
+
+
+def tensor(data, dtype: type = NoneType):
+    if dtype is NoneType:
+        return Tensor(np.asarray(data))
+    return Tensor(np.asarray(data, dtype=dtype))
+
+
+def as_tensor(data, dtype: type = NoneType):
+    return tensor(data, dtype)
+
+
+def zeros(*shape, dtype: type = np.float32):
+    return Tensor(np.zeros(shape, dtype=dtype))
+
+
+def ones(*shape, dtype: type = np.float32):
+    return Tensor(np.ones(shape, dtype=dtype))
+
+
+def arange(end: int, dtype: type = np.int64):
+    return Tensor(np.arange(end, dtype=dtype))
+
+
+def cat(tensors, dim: int = 0):
+    return Tensor(np.concatenate([t._a for t in tensors], axis=dim))
+
+
+def stack(tensors, dim: int = 0):
+    return Tensor(np.stack([t._a for t in tensors], axis=dim))
+
+
+def where(condition, input, other):
+    return Tensor(np.where(condition._a, input._a, other._a))
+
+
+def sum(input, dim=None, keepdim: Literal[bool] = False):
+    return input.sum(dim, keepdim)
+
+
+def mean(input, dim=None, keepdim: Literal[bool] = False):
+    return input.mean(dim, keepdim)
+
+
+def clamp(input, min=None, max=None):
+    return input.clamp(min, max)
+
+
+def softmax(input, dim: int):
+    return input.softmax(dim)
+
+
+def log_softmax(input, dim: int):
+    return input.log_softmax(dim)
+
+
+def sigmoid(input):
+    return input.sigmoid()
+
+
+def exp(input):
+    return input.exp()
+
+
+def log(input):
+    return input.log()
+
+
+def sqrt(input):
+    return input.sqrt()
+
+
+def abs(input):
+    return input.abs()
+
+
+def tanh(input):
+    return input.tanh()
+
+
+def argmax(input, dim=None, keepdim: Literal[bool] = False):
+    return input.argmax(dim, keepdim)
+
+
+def argmin(input, dim=None, keepdim: Literal[bool] = False):
+    return input.argmin(dim, keepdim)
+
+
+def topk(input, k: int, dim: int = -1, largest: bool = True, sorted: bool = True):
+    return input.topk(k, dim, largest, sorted)
+
+
+def sort(input, dim: int = -1, descending: bool = False):
+    return input.sort(dim, descending)
+
+
+def argsort(input, dim: int = -1, descending: bool = False):
+    return input.argsort(dim, descending)
+
+
+def norm(input, p=2, dim=None, keepdim: Literal[bool] = False):
+    return input.norm(p, dim, keepdim)
+
+
+def is_tensor(value) -> bool:
+    return isinstance(value, Tensor)

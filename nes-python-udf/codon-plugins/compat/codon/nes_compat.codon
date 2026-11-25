@@ -337,7 +337,132 @@ class int:
 
 
 class bytearray:
-    pass
+    """A mutable sequence of bytes. _value gives the bytes as a str without a copy (np.frombuffer and bytes() read it);
+    the str is only valid until the next append, extend or resize."""
+    _data: Ptr[byte]
+    _len: int
+    _cap: int
+
+    def __init__(self):
+        self._data = Ptr[byte]()
+        self._len = 0
+        self._cap = 0
+
+    def __init__(self, size: int):
+        if size < 0:
+            raise ValueError("negative count")
+        self._data = Ptr[byte](size)
+        for k in range(size):
+            self._data[k] = byte(0)
+        self._len = size
+        self._cap = size
+
+    def __init__(self, value: bytes):
+        self._from_str(value._value)
+
+    def __init__(self, value: bytearray):
+        self._from_str(value._value)
+
+    def __init__(self, values: List[int]):
+        self._from_str(bytes._from_ints(values, len(values)))
+
+    def __init__(self, value: str, encoding: str, errors: str = "strict"):
+        if encoding.lower() not in ("utf-8", "utf8"):
+            raise ValueError("bytearray only supports UTF-8 text")
+        self._from_str(value)
+
+    def _from_str(self, value: str):
+        self._data = Ptr[byte](value.len)
+        str.memcpy(self._data, value.ptr, value.len)
+        self._len = value.len
+        self._cap = value.len
+
+    @property
+    def _value(self) -> str:
+        return str(self._data, self._len)
+
+    def _reserve(self, size: int):
+        if size > self._cap:
+            capacity = max(size, 2 * self._cap, 8)
+            data = Ptr[byte](capacity)
+            str.memcpy(data, self._data, self._len)
+            self._data = data
+            self._cap = capacity
+
+    def __len__(self) -> int:
+        return self._len
+
+    def __bool__(self) -> bool:
+        return self._len > 0
+
+    def __getitem__(self, index: int) -> int:
+        position = index + self._len if index < 0 else index
+        if position < 0 or position >= self._len:
+            raise IndexError("bytearray index out of range")
+        return int(self._data[position])
+
+    def __getitem__(self, indices: Slice) -> bytearray:
+        return bytearray(bytes(self._value)[indices])
+
+    def __setitem__(self, index: int, value: int):
+        position = index + self._len if index < 0 else index
+        if position < 0 or position >= self._len:
+            raise IndexError("bytearray index out of range")
+        if value < 0 or value > 255:
+            raise ValueError("byte must be in range(0, 256)")
+        self._data[position] = byte(value)
+
+    def __iter__(self) -> Generator[int]:
+        for position in range(self._len):
+            yield int(self._data[position])
+
+    def __eq__(self, other: bytearray) -> bool:
+        return self._value == other._value
+
+    def __eq__(self, other: bytes) -> bool:
+        return self._value == other._value
+
+    def __ne__(self, other) -> bool:
+        return not (self == other)
+
+    def append(self, value: int):
+        if value < 0 or value > 255:
+            raise ValueError("byte must be in range(0, 256)")
+        self._reserve(self._len + 1)
+        self._data[self._len] = byte(value)
+        self._len += 1
+
+    def extend(self, values):
+        if isinstance(values, bytes) or isinstance(values, bytearray):
+            text = values._value
+            self._reserve(self._len + text.len)
+            str.memcpy(self._data + self._len, text.ptr, text.len)
+            self._len += text.len
+        else:
+            for value in values:
+                self.append(value)
+
+    def __iadd__(self, other):
+        self.extend(other)
+        return self
+
+    def decode(self, encoding: str = "utf-8", errors: str = "strict") -> str:
+        return bytes(self._value).decode(encoding, errors)
+
+    def hex(self) -> str:
+        return bytes(self._value).hex()
+
+    def __repr__(self) -> str:
+        return "bytearray(" + bytes(self._value).__repr__() + ")"
+
+
+@extend
+class bytes:
+    def __init__(self, value: bytearray):
+        # a copy: the bytearray may change later
+        data = Ptr[byte](len(value))
+        str.memcpy(data, value._data, len(value))
+        self._value = str(data, len(value))
 
 
 # ponytail: a mutable set, immutability is not enforced; a real frozenset class when a UDF needs to hash one.
