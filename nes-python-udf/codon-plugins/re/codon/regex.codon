@@ -1,0 +1,26 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# NES: the third-party `regex` module (https://pypi.org/project/regex/) as far as the `re` module of this plugin covers
+# it. In its default version (V0), `regex` is compatible with `re` and adds pattern syntax. RE2 and PCRE2, the engines
+# behind `re`, already accept the additions that tokenizers use most: Unicode properties (\p{L}, \p{N}, \P{...}),
+# possessive quantifiers and atomic groups (PCRE2). Not supported: fuzzy matching, V1 set operations, the extra keyword
+# arguments (overlapped, partial, timeout, concurrent) and the regex-only functions (fullmatch with pos/endpos aside).
+
+from re import A, ASCII, DEBUG, I, IGNORECASE, L, LOCALE, M, MULTILINE, S, DOTALL, X, VERBOSE, U, UNICODE
+from re import error, Pattern, Match
+from re import compile, search, match, fullmatch, finditer, findall, split, sub, subn, escape, purge
+
+# The default version flag of `regex`. V1 is missing on purpose: a module that asks for it fails to compile instead of
+# getting V0 behavior.
+V0 = 0
+VERSION0 = 0
