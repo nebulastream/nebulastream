@@ -3,6 +3,26 @@
 Results of `run.sh` (codon_diff, Codon with PYTHON_COMPAT, against the CPython of `env.sh`). The case NOTES.md files have
 the details per model.
 
+## E130, 2026-11-25: PyTorch shim and bytearray (NES d988caa1eb, Codon fork 508544f)
+
+`results/E130-ml-codon.jsonl`. Verbatim: 1 ok of 22 (E128: 0). New ok: text_minilm verbatim_post, the model card's
+sentence-transformers mean pooling and `F.normalize`, unchanged. Port: 22 of 22 as before.
+
+- NES, compat plugin: module `torch` (with `torch.nn.functional`), a Tensor over a numpy array with the operations that
+  the model cards apply to a model output: frombuffer, reshape/view, indexing, item, tolist, argmax, softmax,
+  log_softmax, sigmoid, topk (a pair with `.values` and `.indices`), sort, sum, mean, clamp, norm, unsqueeze, expand,
+  arithmetic with PyTorch's float32 rule, `F.normalize`, `no_grad`. MODEL_INFERENCE runs the model. Not supported:
+  autograd, devices, in-place operations, the rest of the API (a missing name does not compile). The order of equal
+  values in topk is the lower index first; PyTorch does not specify it.
+- NES, compat plugin: `bytearray` (it was an empty class): constructors from bytes, a size, a list of ints and a str,
+  indexing, slicing, item assignment, append, extend, `+=`, decode, hex, `bytes(bytearray)`; np.frombuffer reads it.
+- The other 10 verbatim post UDFs now pass `import torch` and stop at the next library: transformers (6, mostly
+  `AutoConfig` for `id2label`), joblib (2), scipy.special (1), timm.data (1).
+
+New repros: `ml/repros/min_torch_shim.py` (against PyTorch: `--reference-python "$ML_PYTHON"`), `fuzz/repros/
+min_bytearray.py`, both ok. Regression E130 against E128: no status change except the new repro. UDF systests: 387
+pass in INTERPRETER and COMPILER modes (the titanic pipeline included), 6 environment failures.
+
 ## E129, 2026-11-25: time per row (NES 90a3ee5d75 plus the error-row fix of bench.py, Codon fork 508544f)
 
 `bench.py BUILD results/E129-ml-bench.jsonl`, chart `results/E129-ml-bench.png` (`plot_bench.py`). Per case and stage:
