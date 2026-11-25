@@ -53,6 +53,7 @@
 #include <llvm/Transforms/IPO/GlobalDCE.h>
 #include <llvm/Transforms/IPO/StripDeadPrototypes.h>
 #include <llvm/Transforms/Utils/Cloning.h>
+#include <CodonModuleState.hpp>
 #include <ErrorHandling.hpp>
 #include <PythonUdfAbi.hpp>
 #include <PythonUdfFilesystem.hpp>
@@ -832,6 +833,7 @@ CompiledInlineUdf compilePythonUdf(
         auto pipelineModule = std::move(*parsedModule);
         replaceCodonStdoutLoads(*pipelineModule);
         addPythonUdfInterpreterAdapter(*pipelineModule, symbol, argumentTypes, returnType);
+        isolateCodonModuleState(*pipelineModule);
         auto interpreterModule = llvm::CloneModule(*pipelineModule);
         internalizePythonUdfModule(*pipelineModule, symbol);
         validatePythonUdfModule(*pipelineModule, symbol);

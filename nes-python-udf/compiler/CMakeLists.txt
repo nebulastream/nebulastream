@@ -15,6 +15,7 @@ include(${PROJECT_SOURCE_DIR}/cmake/RuntimeRegistrationUtil.cmake)
 # The Codon compiler of Inline Python UDFs. The UDF catalog runs it when a UDF is registered (UdfCompiler registry), so
 # every binary with a UDF catalog links Codon; the worker runs it only for UDFs that do not come from the catalog.
 add_library(nes-python-udf-compiler STATIC
+        CodonModuleState.cpp
         CodonUdfCompiler.cpp
         NumbaUdfCompiler.cpp
         PythonUdfCompiler.cpp
@@ -35,7 +36,7 @@ target_compile_definitions(nes-python-udf-compiler PRIVATE
 # Codon is built with the same RTTI mode as LLVM. Keep its filesystem adapter consistent because polymorphic
 # shared_ptr objects cross this boundary.
 if (NOT LLVM_ENABLE_RTTI)
-    set_source_files_properties(PythonUdfFilesystem.cpp PROPERTIES COMPILE_OPTIONS "-fno-rtti")
+    set_source_files_properties(PythonUdfFilesystem.cpp CodonModuleState.cpp PROPERTIES COMPILE_OPTIONS "-fno-rtti")
 endif ()
 
 link_plugin_library(nes-udf nes-python-udf-compiler)

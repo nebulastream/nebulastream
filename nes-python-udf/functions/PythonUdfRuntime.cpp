@@ -40,7 +40,9 @@
 #include <system_error>
 #include <unordered_map>
 #include <vector>
+#include <csignal>
 #include <strings.h>
+#include <sys/mman.h>
 #include <unistd.h>
 #include <unwind.h>
 #include <Util/Sanitizer.hpp>
@@ -60,6 +62,227 @@ namespace
 /// Set while a UDF module's globals are initialized: those allocations back module-level state that outlives every
 /// invocation, so they bypass the per-invocation scratch region. Bounded by the module's globals; never freed.
 thread_local bool persistentPythonUdfAllocation = false;
+
+/// The module-level state of one Codon UDF module on one thread (CodonModuleState.cpp moves the module's globals here).
+/// A UDF call is a scalar function: it starts from the state after the module's initialization, and what it writes to
+/// module-level state is gone at the next call. Thus a module-level cache is empty in every call, and an object of a call
+/// that a call stores in module-level state never outlives the call.
+///
+/// The reset area holds the reset block (the module's globals) and what the module's initialization allocates. After the
+/// initialization, the runtime keeps a copy (pristine) and makes the area read-only. The first write of a call to a page
+/// raises SIGSEGV; the handler makes the page writable and records it. Before each call, the runtime copies the recorded
+/// pages back from the copy, without a system call; a page stays writable, so a UDF that writes the same pages in every
+/// call raises no more faults. When more than MaxWritablePages are recorded, the runtime makes them read-only again.
+///
+/// The stateful area keeps its values across calls: the generators of `random` and `numpy.random` (a value of a call there
+/// is not valid in the next call, as before). Each thread has its own instance, so threads never share module state.
+/// Instances are never freed (prototype).
+class ModuleInstance
+{
+public:
+    struct Descriptor
+    {
+        uint64_t resetBlockSize;
+        uint64_t statefulBlockSize;
+        const std::byte* resetTemplate;
+        const std::byte* statefulTemplate;
+    };
+
+    explicit ModuleInstance(const Descriptor* descriptor) : descriptor(descriptor)
+    {
+        reset.reserve();
+        stateful.reserve();
+        std::memcpy(reset.allocate(descriptor->resetBlockSize), descriptor->resetTemplate, descriptor->resetBlockSize);
+        std::memcpy(stateful.allocate(descriptor->statefulBlockSize), descriptor->statefulTemplate, descriptor->statefulBlockSize);
+    }
+
+    [[nodiscard]] const Descriptor* key() const { return descriptor; }
+
+    [[nodiscard]] void* block(const uint32_t kind) const { return kind == 0 ? reset.base : stateful.base; }
+
+    void* allocate(const size_t size) { return statefulDepth > 0 ? stateful.allocate(size) : reset.allocate(size); }
+
+    [[nodiscard]] bool isProtected() const { return pristine != nullptr; }
+
+    /// After the module's initialization: keep a copy of the reset area and make it read-only.
+    void protect()
+    {
+        protectedSize = (reset.used + PageSize - 1) & ~(PageSize - 1);
+        pristine = std::make_unique<std::byte[]>(protectedSize);
+        std::memcpy(pristine.get(), reset.base, protectedSize);
+        if (mprotect(reset.base, protectedSize, PROT_READ) != 0)
+        {
+            throw std::system_error(errno, std::generic_category(), "mprotect of Python UDF module state");
+        }
+    }
+
+    /// Before a call: the pages that earlier calls wrote get their values after the initialization again.
+    void restore()
+    {
+        if (overflow)
+        {
+            std::memcpy(reset.base, pristine.get(), protectedSize);
+            mprotect(reset.base, protectedSize, PROT_READ);
+            writableCount = 0;
+            overflow = false;
+            return;
+        }
+        for (size_t index = 0; index < writableCount; ++index)
+        {
+            std::memcpy(writable[index], pristine.get() + (writable[index] - reset.base), PageSize);
+        }
+        if (writableCount > MaxWritablePages)
+        {
+            for (size_t index = 0; index < writableCount; ++index)
+            {
+                mprotect(writable[index], PageSize, PROT_READ);
+            }
+            writableCount = 0;
+        }
+    }
+
+    /// In the SIGSEGV handler: true if the fault is a write to the read-only reset area, which is then writable.
+    bool handleFault(std::byte* address)
+    {
+        if (pristine == nullptr || address < reset.base || address >= reset.base + protectedSize)
+        {
+            return false;
+        }
+        auto* page = reset.base + ((address - reset.base) & ~static_cast<ptrdiff_t>(PageSize - 1));
+        mprotect(page, PageSize, PROT_READ | PROT_WRITE);
+        if (writableCount < writable.size())
+        {
+            writable[writableCount++] = page;
+        }
+        else
+        {
+            mprotect(reset.base, protectedSize, PROT_READ | PROT_WRITE);
+            overflow = true;
+        }
+        return true;
+    }
+
+    int statefulDepth = 0;
+
+private:
+    static constexpr size_t PageSize = 4096;
+    static constexpr size_t MaxWritablePages = 64;
+
+    struct Area
+    {
+        static constexpr size_t Reserved = size_t{4} << 30;
+        std::byte* base = nullptr;
+        size_t used = 0;
+
+        void reserve()
+        {
+            auto* memory = mmap(nullptr, Reserved, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+            if (memory == MAP_FAILED)
+            {
+                throw std::bad_alloc();
+            }
+            base = static_cast<std::byte*>(memory);
+        }
+
+        void* allocate(const size_t size)
+        {
+            constexpr size_t alignment = alignof(std::max_align_t);
+            const auto start = (used + alignment - 1) & ~(alignment - 1);
+            const auto needed = std::max<size_t>(size, 1);
+            if (start + needed > Reserved)
+            {
+                throw std::bad_alloc();
+            }
+            used = start + needed;
+            return base + start;
+        }
+    };
+
+    const Descriptor* descriptor;
+    Area reset;
+    Area stateful;
+    std::unique_ptr<std::byte[]> pristine;
+    size_t protectedSize = 0;
+    std::array<std::byte*, 1024> writable{};
+    size_t writableCount = 0;
+    bool overflow = false;
+};
+
+/// The instances of this thread, also for the SIGSEGV handler (no allocation there).
+constexpr size_t MaxModuleInstancesPerThread = 256;
+thread_local std::array<ModuleInstance*, MaxModuleInstancesPerThread> threadModuleInstances{};
+thread_local size_t threadModuleInstanceCount = 0;
+thread_local ModuleInstance* lastModuleInstance = nullptr;
+/// The instance whose initialization runs on this thread: persistent allocations go to its areas.
+thread_local ModuleInstance* initializingModuleInstance = nullptr;
+
+struct sigaction previousSegvAction{};
+
+void moduleStateFaultHandler(const int signal, siginfo_t* info, void* context)
+{
+    auto* address = static_cast<std::byte*>(info->si_addr);
+    for (size_t index = 0; index < threadModuleInstanceCount; ++index)
+    {
+        if (threadModuleInstances[index]->handleFault(address))
+        {
+            return;
+        }
+    }
+    if ((previousSegvAction.sa_flags & SA_SIGINFO) != 0 && previousSegvAction.sa_sigaction != nullptr)
+    {
+        previousSegvAction.sa_sigaction(signal, info, context);
+        return;
+    }
+    if (previousSegvAction.sa_handler != SIG_DFL && previousSegvAction.sa_handler != SIG_IGN && previousSegvAction.sa_handler != nullptr)
+    {
+        previousSegvAction.sa_handler(signal);
+        return;
+    }
+    /// The default action: the fault repeats after the return and ends the process.
+    struct sigaction defaultAction{};
+    defaultAction.sa_handler = SIG_DFL;
+    sigaction(SIGSEGV, &defaultAction, nullptr);
+}
+
+void installModuleStateFaultHandler()
+{
+    static std::once_flag installed;
+    std::call_once(
+        installed,
+        []
+        {
+            struct sigaction action{};
+            action.sa_sigaction = moduleStateFaultHandler;
+            action.sa_flags = SA_SIGINFO | SA_NODEFER;
+            sigemptyset(&action.sa_mask);
+            sigaction(SIGSEGV, &action, &previousSegvAction);
+        });
+}
+
+ModuleInstance& moduleInstance(const ModuleInstance::Descriptor* descriptor)
+{
+    if (lastModuleInstance != nullptr && lastModuleInstance->key() == descriptor)
+    {
+        return *lastModuleInstance;
+    }
+    for (size_t index = 0; index < threadModuleInstanceCount; ++index)
+    {
+        if (threadModuleInstances[index]->key() == descriptor)
+        {
+            lastModuleInstance = threadModuleInstances[index];
+            return *lastModuleInstance;
+        }
+    }
+    if (threadModuleInstanceCount == MaxModuleInstancesPerThread)
+    {
+        throw std::runtime_error("Too many Python UDF module instances on this thread");
+    }
+    installModuleStateFaultHandler();
+    auto* instance = new ModuleInstance(descriptor); /// NOLINT(cppcoreguidelines-owning-memory): never freed (prototype)
+    threadModuleInstances[threadModuleInstanceCount++] = instance;
+    lastModuleInstance = instance;
+    return *instance;
+}
 
 /// The memory of one UDF call, for Codon (seq_alloc) and for Numba's runtime (NRT): a region of the thread that
 /// activatePythonUdfArena resets at the start of each call. An allocation is a pointer increment and a free does nothing.
@@ -159,6 +382,11 @@ void* allocatePythonUdfMemory(const size_t size)
 {
     if (persistentPythonUdfAllocation)
     {
+        if (initializingModuleInstance != nullptr)
+        {
+            /// The areas are fresh mappings: the memory is zero, as calloc's.
+            return initializingModuleInstance->allocate(size);
+        }
         return std::calloc(1, std::max<size_t>(size, 1));
     }
     return callScratch.allocate(size);
@@ -999,6 +1227,49 @@ uint8_t codonEnsureModuleInitialized(void (*initialize)(), uint8_t* initialized,
     flag.store(1, std::memory_order_release);
     return 0;
 }
+
+/// The address of this thread's reset block (kind 0) or stateful block (kind 1) of a module (CodonModuleState.cpp).
+void* codonModuleGlobals(const ModuleInstance::Descriptor* descriptor, const uint32_t kind)
+{
+    return moduleInstance(descriptor).block(kind);
+}
+
+/// The start of every call of a Codon UDF module: initializes this thread's instance once, or restores its reset area.
+uint8_t codonEnterModule(const ModuleInstance::Descriptor* descriptor, void (*initialize)(), uint8_t* initialized, UdfErrorHolder* error)
+{
+    auto& instance = moduleInstance(descriptor);
+    if (instance.isProtected())
+    {
+        instance.restore();
+        return 0;
+    }
+    initializingModuleInstance = &instance;
+    instance.statefulDepth = 0;
+    const auto status = codonEnsureModuleInitialized(initialize, initialized, error);
+    initializingModuleInstance = nullptr;
+    instance.statefulDepth = 0;
+    if (status == 0)
+    {
+        instance.protect();
+    }
+    return status;
+}
+
+void codonStatefulBegin()
+{
+    if (initializingModuleInstance != nullptr)
+    {
+        ++initializingModuleInstance->statefulDepth;
+    }
+}
+
+void codonStatefulEnd()
+{
+    if (initializingModuleInstance != nullptr && initializingModuleInstance->statefulDepth > 0)
+    {
+        --initializingModuleInstance->statefulDepth;
+    }
+}
 }
 
 std::span<const PythonUdfRuntimeSymbol> getPythonUdfRuntimeSymbols()
@@ -1027,7 +1298,10 @@ std::span<const PythonUdfRuntimeSymbol> getPythonUdfRuntimeSymbols()
         {.name = "seq_pid", .address = reinterpret_cast<void*>(&seq_pid)},
         {.name = "seq_time", .address = reinterpret_cast<void*>(&seq_time)},
         {.name = "seq_time_monotonic", .address = reinterpret_cast<void*>(&seq_time_monotonic)},
-        {.name = "nes_codon_ensure_module_initialized", .address = reinterpret_cast<void*>(&codonEnsureModuleInitialized)},
+        {.name = "nes_codon_enter_module", .address = reinterpret_cast<void*>(&codonEnterModule)},
+        {.name = "nes_codon_module_globals", .address = reinterpret_cast<void*>(&codonModuleGlobals)},
+        {.name = "nes_codon_stateful_begin", .address = reinterpret_cast<void*>(&codonStatefulBegin)},
+        {.name = "nes_codon_stateful_end", .address = reinterpret_cast<void*>(&codonStatefulEnd)},
         /// Pure libc functions that Codon's stdlib calls directly: str.lower/upper, str search and comparison, float hashing, re's character classes.
         {.name = "tolower", .address = reinterpret_cast<void*>(static_cast<int (*)(int)>(&::tolower))},
         {.name = "toupper", .address = reinterpret_cast<void*>(static_cast<int (*)(int)>(&::toupper))},
