@@ -34,15 +34,32 @@ Model: `cardiffnlp/twitter-roberta-base-sentiment-latest` (3 labels: negative, n
 |---|---|---|
 | verbatim_pre | reject | `no module named 'transformers'` (verbatim_pre.py:13) |
 | verbatim_post | reject | `no module named 'scipy.special'` (verbatim_post.py:13) |
-| port_pre | reject | `no module named 'regex'` (lib/gpt2_bpe.py:35) |
+| port_pre | ok (E128) | |
 | port_post | ok | |
 
 Codon reports line numbers one higher than the file. The table gives the file lines.
 
 Size: port_pre 22 code lines, port_post 10 code lines, lib/gpt2_bpe.py 90 code lines. Lines changed in copied library
-code: 0. No `# NES:` changes in the port.
+code: 1 (E128: the type annotation of `self.cache`, lib/gpt2_bpe.py:80).
 
 ## Codon gaps
+
+E128 (Codon fork 508544f, NES `regex` module): port_pre is ok, the same tensors as CPython on 13 of 13 rows. Status of
+the gaps that the exploration below found (on E121):
+
+- `regex`: a module of the NES `re` plugin (`codon-plugins/re/codon/regex.codon`) that gives the API of `re`. RE2 and
+  PCRE2 accept `\p{L}`, `\p{N}` and `(?!\S)`. Fixed.
+- `tuple(merge_str.split())` and `tuple(token)`: in Python files, `tuple(iterable)` is a tuple of the items with a length
+  known at run time (`DynamicTuple`). A pair `(a, b)` converts to it as a dict key. Fixed.
+- `self.bpe_ranks.get(pair, float('inf'))` on an int dict: the result is `Union[int, float]`, and Union comparisons
+  dispatch on both sides. Fixed.
+- `word.index(first, i)` on a tuple: `index(x, start, stop)` and `count(x)` on `DynamicTuple`. Fixed.
+- `self.cache = {}` filled only by `bpe()`: open in Codon. Codon types the fields of a class when the object is built.
+  The port has the change `self.cache: dict[str, str] = {}` (marked `NES:`).
+- `self.cache[token] = word` in a module-level object: copy-on-write module state (the decision to reset writes to
+  globals per call) makes the store safe. The cache is empty at the start of each row.
+
+### Exploration on E121
 
 - No `regex` module (lib/gpt2_bpe.py:35).
 

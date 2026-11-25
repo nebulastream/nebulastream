@@ -3,6 +3,38 @@
 Results of `run.sh` (codon_diff, Codon with PYTHON_COMPAT, against the CPython of `env.sh`). The case NOTES.md files have
 the details per model.
 
+## E128, 2026-11-25: regex, tuple(iterable), dict.get defaults (Codon fork 508544f on nes-none-default, NES claude/cow-module-state)
+
+`results/E128-ml-codon.jsonl`. Port: 22 ok, 0 diff, 0 reject (E127: 21, 0, 1). New ok: text_twitter_roberta port_pre
+(GPT-2 byte-level BPE, 13 of 13 rows bit-exact). The verbatim level is unchanged (22 reject, library imports).
+
+Changes:
+- NES: module `regex` in the `re` plugin, with the API of `re` (RE2, PCRE2 for lookaround). `\p{L}`, `\p{N}` and
+  `\P{...}` work. Not supported: fuzzy matching, V1 set operations, the regex-only keyword arguments. `regex.V1` does
+  not exist, so code that asks for it does not compile.
+- Codon fork, Python files: `tuple(iterable)` of a list, str, generator or set is a tuple of its items (`DynamicTuple`;
+  it was the fields of the class, e.g. a list's array and length). A tuple of T items converts to an expected
+  `DynamicTuple[T]` (a pair as the key of a dict whose keys come from `tuple(list)`). `DynamicTuple` has `index(x,
+  start, stop)` and `count(x)`, and the repr of a 1-tuple has the trailing comma.
+- Codon fork: `dict.get(k, d)` with a default of another type than the values gives `Union[V, D]`. Only when no other
+  overload fits (Codon takes the last overload that fits; a first version took `d.get(k, 0)` while V was unknown and
+  broke 7 cases of the regression).
+- Codon fork: Union comparisons (`<`, `<=`, `>`, `>=`, `==`, `!=`) dispatch on the active types of both sides, with the
+  reflected method and identity for `==`/`!=`. Before, `union op x` converted x to the active type of the union and
+  raised for a `Union[int, float]` holding an int compared with one holding a float.
+- `lib/gpt2_bpe.py`: one `NES:` change, `self.cache: dict[str, str] = {}`. Open in Codon: the type of a field that
+  `__init__` sets to an empty container and only a later method fills. Codon types the fields when the object is built,
+  so the dict is a dict of NoneType.
+
+New repros: `fuzz/repros/min_tuple_of_list_key.py`, `fuzz/repros/min_dict_get_other_default.py`,
+`ml/repros/min_regex_module.py` (needs the regex package: `--reference-python "$ML_PYTHON"`), all ok. Regression E128
+against E127: real UDFs ok 170, diff-compat ok 264, repros ok 95 -> 97 (the two new repros), urllib 4, benchmark 28; no
+status change in the existing cases.
+
+End-to-end (pre, MODEL_INFERENCE, post in one query; `nes-systests/udf/CodonModelPipelineTitanic.test`, not committed):
+NES rejects the query. A UDF result is always nullable (UDFCallLogicalFunction, and an invariant in the Codon and Numba
+lowering), and MODEL_INFERENCE accepts only non-nullable inputs (InferModelLogicalOperator).
+
 ## E127, 2026-11-25: round, numpy kernels, BLAS (Codon fork branch nes-none-default, NES claude/cow-module-state)
 
 `results/E127-ml-codon.jsonl`. Port: 21 ok, 0 diff, 1 reject (E125: 18, 1, 3). New ok: vision_mobilenet port_pre (was
