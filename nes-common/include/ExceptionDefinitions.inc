@@ -95,6 +95,7 @@ EXCEPTION(UdfExecutionError, 3007, "udf execution error")
 EXCEPTION(ArithmeticalError, 3013, "arithmetical error")
 EXCEPTION(WindowingError, 3014, "windowing error")
 EXCEPTION(IOError, 3015, "I/O error")
+EXCEPTION(NullValueAsserted, 3016, "NULL value where ASSERT_NOT_NULL requires a value")
 
 /// 4XXX Errors interpreting data stream, sources and sinks
 EXCEPTION(CannotFormatSourceData, 4000, "cannot format source data")

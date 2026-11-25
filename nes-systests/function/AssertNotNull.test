@@ -1,0 +1,37 @@
+# name: function/AssertNotNull.test
+# description: ASSERT_NOT_NULL(x) gives x with a type that is not nullable (a sink with NOT NULL columns accepts it). A NULL
+# value stops the query with error 3016 (NullValueAsserted). A value that is not nullable passes unchanged.
+# groups: [Function]
+
+CREATE LOGICAL SOURCE values(id INT64 NOT NULL, i32 INT32, f64 FLOAT64, s VARSIZED);
+CREATE PHYSICAL SOURCE FOR values TYPE File;
+ATTACH INLINE
+1,-7,1.5,abc
+2,0,-0.25,äöü
+3,42,0,x
+
+CREATE LOGICAL SOURCE withNull(id INT64 NOT NULL, s VARSIZED);
+CREATE PHYSICAL SOURCE FOR withNull TYPE File;
+ATTACH INLINE
+1,abc
+2,
+3,x
+
+CREATE SINK notNullSink(id INT64 NOT NULL, i32 INT32 NOT NULL, f64 FLOAT64 NOT NULL, s VARSIZED NOT NULL) TYPE File;
+CREATE SINK textSink(id INT64 NOT NULL, s VARSIZED NOT NULL) TYPE File;
+
+SELECT
+    ASSERT_NOT_NULL(id) AS id,
+    ASSERT_NOT_NULL(i32) AS i32,
+    ASSERT_NOT_NULL(f64) AS f64,
+    ASSERT_NOT_NULL(s) AS s
+FROM values INTO notNullSink;
+----
+1,-7,1.500000,abc
+2,0,-0.250000,äöü
+3,42,0.000000,x
+
+# Row 2 has a NULL s: the query fails.
+SELECT id, ASSERT_NOT_NULL(s) AS s FROM withNull INTO textSink;
+----
+ERROR 3016

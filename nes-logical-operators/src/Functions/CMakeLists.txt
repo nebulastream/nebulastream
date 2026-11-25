@@ -22,6 +22,7 @@ add_source_files(nes-logical-operators
         ConcatLogicalFunction.cpp
         UDFCallLogicalFunction.cpp
         OctetLengthLogicalFunction.cpp
+        AssertNotNullLogicalFunction.cpp
         CharLengthLogicalFunction.cpp
         FromBase64LogicalFunction.cpp
         ToBase64LogicalFunction.cpp
@@ -39,6 +40,7 @@ add_unreflection_entry(LogicalFunction Concat)
 add_unreflection_entry(LogicalFunction UDFCall)
 add_unreflection_entry(LogicalFunction CharLength KEY CHAR_LENGTH)
 add_unreflection_entry(LogicalFunction OctetLength KEY OCTET_LENGTH)
+add_unreflection_entry(LogicalFunction AssertNotNull KEY ASSERT_NOT_NULL)
 add_unreflection_entry(LogicalFunction FromBase64 KEY FROM_BASE64)
 add_unreflection_entry(LogicalFunction ToBase64 KEY TO_BASE64)
 add_unreflection_entry(LogicalFunction CastToType)
@@ -49,6 +51,7 @@ add_unreflection_entry(LogicalFunction ExtractFromTimestamp KEY Day_Of)
 add_unreflection_entry(LogicalFunction ExtractFromTimestamp KEY Month_Of)
 add_unreflection_entry(LogicalFunction ExtractFromTimestamp KEY Year_Of)
 
+add_registry_entry(LogicalFunction AssertNotNull KEY ASSERT_NOT_NULL)
 add_registry_entry(LogicalFunction CastFromUnixTimestamp KEY CastFromUnixTs)
 add_registry_entry(LogicalFunction CastToType)
 add_registry_entry(LogicalFunction CastToUnixTimestamp KEY CastToUnixTs)

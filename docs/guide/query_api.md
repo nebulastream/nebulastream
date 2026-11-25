@@ -737,6 +737,15 @@ INTO result;
 
 When the model input is defined as `VARSIZED`, a single binary blob (e.g., raw tensor bytes) is passed directly to the model runtime. This is useful for image data or pre-packed tensors.
 
+Model inputs must not be nullable. A Python UDF result is always nullable, so a UDF that builds the input tensor needs
+`ASSERT_NOT_NULL`:
+
+```sql
+SELECT post(probabilities)
+FROM MODEL_INFERENCE(titanic, (SELECT ASSERT_NOT_NULL(pre(row)) AS features FROM stream))
+INTO result;
+```
+
 **Nesting models (chaining inference):**
 
 ```sql
@@ -818,10 +827,15 @@ Functions are either unary (one input) or binary (two inputs).
 | String length                   | Function `CHAR_LENGTH` documentation coming soon.    |
 | Byte length                     | Function `OCTET_LENGTH` documentation coming soon.   |
 | Extract a timestamp component   | Function `EXTRACT` documentation coming soon.        |
+| Require a value (no NULL)       | `SELECT ASSERT_NOT_NULL(x) FROM s INTO sink`         |
 
 `TO_BASE64` and `FROM_BASE64` convert between raw binary data (`VARSIZED`) and base64-encoded text (`VARSIZED`).
 They use OpenSSL's EVP base64 implementation. These functions are particularly useful with `MODEL_INFERENCE` to
 pass binary tensor data through SQL queries (see [MODEL_INFERENCE](#model_inference)).
+
+`ASSERT_NOT_NULL(x)` gives `x` with a type that is not nullable. A NULL value stops the query with error 3016
+(`NullValueAsserted`). Use it where NES requires a value that is not nullable, for example a Python UDF result (always
+nullable) as a model input (see [MODEL_INFERENCE](#model_inference)).
 
 `CAST` converts a field from one type to another using standard SQL syntax: `CAST(field AS TargetType)`.
 For numeric-to-numeric conversions (e.g., `INT32` to `FLOAT64`), a direct type cast is performed.

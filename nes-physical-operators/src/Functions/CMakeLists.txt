@@ -27,6 +27,7 @@ add_subdirectory(BooleanFunctions)
 add_source_files(nes-physical-operators
         ConcatPhysicalFunction.cpp
         OctetLengthPhysicalFunction.cpp
+        AssertNotNullPhysicalFunction.cpp
         CharLengthPhysicalFunction.cpp
         FromBase64PhysicalFunction.cpp
         ToBase64PhysicalFunction.cpp
@@ -39,6 +40,7 @@ add_source_files(nes-physical-operators
 
 
 
+add_registry_entry(PhysicalFunction AssertNotNull KEY ASSERT_NOT_NULL)
 add_registry_entry(PhysicalFunction CastFromUnixTimestamp KEY CastFromUnixTs)
 add_registry_entry(PhysicalFunction CastTo KEY CastToType)
 add_registry_entry(PhysicalFunction CastToUnixTimestamp KEY CastToUnixTs)
