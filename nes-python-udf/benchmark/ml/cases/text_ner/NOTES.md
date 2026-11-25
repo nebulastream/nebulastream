@@ -35,8 +35,8 @@ Model: `dslim/bert-base-NER` (token classification, 9 B-/I- labels over PER, ORG
 |---|---|---|
 | verbatim_pre | reject | `no module named 'transformers'` (verbatim_pre.py:12) |
 | verbatim_post | reject | `no module named 'torch'` (verbatim_post.py:15) |
-| port_pre | reject | `'Optional[List[T.28]]' does not match expected type 'Optional[NoneType]'` (lib/bert_wordpiece.py:103) |
-| port_post | reject | same as port_pre (lib/bert_wordpiece.py:103) |
+| port_pre | ok (E125) | |
+| port_post | reject (E125) | `Python UDF requires unsupported external functions cnp_exp_float32` (port_post.py:161) |
 
 Codon reports line numbers one higher than the file. The table gives the file lines.
 
@@ -45,7 +45,11 @@ copied library code: 0. No `# NES:` changes in the port.
 
 ## Codon gaps
 
-- A `None` default parameter that the function rebinds to a list (lib/bert_wordpiece.py:103).
+- A `None` default parameter that the function rebinds to a list (lib/bert_wordpiece.py:103). Fixed in E125 (Codon fork branch nes-none-default): the None-default rewrite, narrowing after `if x is None: break`,
+membership in a `Set[NoneType]`, and `x is not False` for a value that is always `None`.
+- `dict(entity, score=float(...))` on a record (port_post.py:180). Fixed in E125: `dict(record, k=v)` is a dict
+  literal with the record's keys.
+- `np.exp` on an array variable (port_post.py:161): `cnp_exp_float32` is not in the UDF ABI (NES runtime). Open.
 
 Behind the first gap (exploration on copies in /tmp, not in the repository):
 

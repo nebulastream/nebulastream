@@ -27,7 +27,7 @@ Model: `sentence-transformers/all-MiniLM-L6-v2` (sentence embeddings, 384 values
 |---|---|---|
 | verbatim_pre | reject | `no module named 'transformers'` (verbatim_pre.py:12) |
 | verbatim_post | reject | `no module named 'torch'` (verbatim_post.py:13) |
-| port_pre | reject | `'Optional[List[T.28]]' does not match expected type 'Optional[NoneType]'` (lib/bert_wordpiece.py:103) |
+| port_pre | ok (E125) | |
 | port_post | ok | after one `# NES:` change, see below |
 
 Codon reports line numbers one higher than the file. The table gives the file lines.
@@ -42,7 +42,8 @@ Change for Codon in the port (`# NES:`): port_post.py:28. `json.dumps(x.tolist()
 
 - `ndarray.tolist()` of a float32 array keeps float32 items, and `json.dumps` rejects them (port_post.py:28, before the change).
 - A `None` default parameter that the function rebinds to a list (`if never_split is None: never_split = []`)
-  (lib/bert_wordpiece.py:103).
+  (lib/bert_wordpiece.py:103). Fixed in E125 (Codon fork branch nes-none-default): the None-default rewrite, narrowing after `if x is None: break`,
+membership in a `Set[NoneType]`, and `x is not False` for a value that is always `None`. The 4 changes below are no longer necessary.
 
 Behind the first port_pre gap (exploration on a copy in /tmp, not in the repository), port_pre needs 4 more changes.
 With them, Codon gives the same tensors as CPython on 13 of 13 rows:

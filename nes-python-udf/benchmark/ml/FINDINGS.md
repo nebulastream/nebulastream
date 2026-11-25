@@ -3,6 +3,22 @@
 Results of `run.sh` (codon_diff, Codon with PYTHON_COMPAT, against the CPython of `env.sh`). The case NOTES.md files have
 the details per model.
 
+## E125, 2026-11-25: None-default parameters (Codon fork branch nes-none-default, NES claude/cow-module-state)
+
+`results/E125-ml-codon.jsonl`. Port: 18 ok, 1 diff, 3 reject (E121: 15, 1, 6). New ok: text_sst2, text_minilm and
+text_ner port_pre (the BERT tokenizer, unchanged library code). text_ner port_post compiles and stops at
+`cnp_exp_float32` (NES runtime). The Codon fork changes, all for Python files only:
+- a parameter whose default is None and that the function rebinds becomes a new variable (`if p is None: p = []`);
+- narrowing: after `if x is None: <block that leaves>`, and in `if x is not None:`, x is not Optional;
+- a value of another type is never in a `Set`, `Dict` or `List` whose element type is NoneType (an empty container that
+  no use typed); the union of such a set with another set is a set of the other type;
+- `x is y` is False when x is always None and y is never None (`strip_accents is not False`);
+- `dict(d, k=v)` on a record and on a Dict.
+
+Open in the same code: an `if` expression whose branches are `Set[str]` and `Set[NoneType]` (repro
+`min_none_default_rebind.py`). Found on the way, also in the fork before these changes: `"!" if x is None else "?"`
+after `x = None` does not compile (string literals as branches of an `if` expression whose condition is static).
+
 ## E121, 2026-11-24: baseline (Codon fork 8238808, NES 5cc6892bce plus the uncommitted suite)
 
 11 models, 44 UDFs. `results/E121-ml-codon.jsonl`.
@@ -47,7 +63,7 @@ NES runtime (not Codon's compiler):
 
 Codon (fork) typing, in copied library code mostly:
 - a parameter with default None that the function rebinds (`if p is None: p = []`): 4 UDFs (BERT tokenizer); with it,
-  `set(p) if p else ...` and `p is not False` on a None-only value;
+  `set(p) if p else ...` and `p is not False` on a None-only value. Fixed in E125;
 - Optional parameters not narrowed after `if x is None`, union annotations (`float | np.ndarray`, `str | np.dtype`),
   `np.dtype` as an annotation: 12 sites in `audio_utils`;
 - variables that change type (complex -> float arrays; `None` then str in a list); `{}` filled by a later method;
