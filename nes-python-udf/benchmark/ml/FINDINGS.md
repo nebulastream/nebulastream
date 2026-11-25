@@ -3,6 +3,28 @@
 Results of `run.sh` (codon_diff, Codon with PYTHON_COMPAT, against the CPython of `env.sh`). The case NOTES.md files have
 the details per model.
 
+## E133, 2026-11-25: the published post code in Codon, time per row (NES 49d18278fd, Codon fork 508544f)
+
+`bench.py --stages post --verbatim-codon`, `results/E133-ml-bench-verbatim.jsonl`, chart
+`results/E133-ml-bench-verbatim.png`. The 5 verbatim post UDFs that Codon compiles (torch and scipy shims, labels as
+globals), per row:
+
+| UDF | Codon, published code | Codon, port | CPython, published code | CPython, port |
+|---|---|---|---|---|
+| text_sst2 | 1.4 us | 1.1 us | 22.4 us | 12.6 us |
+| text_twitter_roberta | 3.3 us | 3.3 us | 33.3 us | 21.0 us |
+| text_minilm | 305 us | 228 us | 630 us | 430 us |
+| audio_ast | 43.7 us | 41.3 us | 30.7 us | 45.6 us |
+| vision_vit | 92.2 us | 92.0 us | 47.9 us | 68.1 us |
+
+- The shims cost little: the published code in Codon is within 1.0 to 1.3 times the Codon port.
+- Against PyTorch (CPython, published code): Codon is 16, 10 and 2 times faster for sst2, twitter_roberta and minilm,
+  and 1.4 and 1.9 times slower for audio_ast and vision_vit.
+- Cause of the vit/ast gap: topk. In the vit post (`repros/perf_topk_softmax.py` and a split of the UDF into steps),
+  frombuffer takes 0.1 us, softmax 7 us, topk(5) of 1000 values 43 us: the shim (and the port) sorts all values
+  (argsort, 30 us for 1000 values) where PyTorch selects k. np.argpartition takes 2.8 us in Codon. Module globals are
+  not the cause: a read of a 10000-entry module dict costs 0.04 us per call (`repros/perf_module_globals.py`).
+
 ## E132, 2026-11-25: labels as globals instead of AutoConfig (NES fcddc820d1, Codon fork 508544f)
 
 `results/E132-ml-codon.jsonl`: the same statuses as E131 (verbatim 5 of 22, port 22 of 22). A UDF that loads labels, a
