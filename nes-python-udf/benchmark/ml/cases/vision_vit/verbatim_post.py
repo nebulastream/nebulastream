@@ -13,9 +13,17 @@
 import json
 
 import torch
-from transformers import AutoConfig
+from labels_vit_imagenet import LABELS  # Wrapper
 
-config = AutoConfig.from_pretrained('google/vit-base-patch16-224')
+ID2LABEL = dict(enumerate(LABELS.split("\n")))  # Wrapper: config.json's id2label as a global (generated module)
+
+
+class Config:  # Wrapper: model.config without loading config.json (a UDF reads no files)
+    def __init__(self, id2label):
+        self.id2label = id2label
+
+
+config = Config(ID2LABEL)  # Wrapper
 
 
 def post(data):

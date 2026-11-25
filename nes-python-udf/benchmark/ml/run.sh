@@ -22,10 +22,6 @@ EXPERIMENT=$2
 shift 2
 source "$ML/env.sh"
 export HF_HUB_OFFLINE=1
-# AutoConfig of the transformers shim (compat plugin) reads the labels from generated/nes_hf_configs.py: the models of the
-# ml-case headers that the local Hugging Face cache holds.
-MODELS=$(grep -ho "^# ml-case: model=[^ ]*" "$ML"/cases/*/*.py | sed "s/.*model=//" | grep / | sort -u)
-python3 "$ML/../../codon-plugins/compat/tools/make_hf_configs.py" --skip-missing "$ML/generated/nes_hf_configs.py" $MODELS
 CASES=("$@")
 if [ ${#CASES[@]} -eq 0 ]; then
     CASES=("$ML"/cases/*/)

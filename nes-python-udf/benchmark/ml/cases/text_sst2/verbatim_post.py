@@ -12,9 +12,16 @@
 import json
 
 import torch
-from transformers import AutoConfig
 
-config = AutoConfig.from_pretrained("distilbert/distilbert-base-uncased-finetuned-sst-2-english")
+ID2LABEL = {0: "NEGATIVE", 1: "POSITIVE"}  # Wrapper: config.json's id2label as a global
+
+
+class Config:  # Wrapper: model.config without loading config.json (a UDF reads no files)
+    def __init__(self, id2label):
+        self.id2label = id2label
+
+
+config = Config(ID2LABEL)  # Wrapper
 
 
 def post(data):

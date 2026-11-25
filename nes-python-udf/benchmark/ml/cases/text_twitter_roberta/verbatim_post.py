@@ -12,10 +12,17 @@ import json
 
 import numpy as np
 from scipy.special import softmax
-from transformers import AutoConfig
 
 MODEL = f"cardiffnlp/twitter-roberta-base-sentiment-latest"
-config = AutoConfig.from_pretrained(MODEL)
+ID2LABEL = {0: "negative", 1: "neutral", 2: "positive"}  # Wrapper: config.json's id2label as a global
+
+
+class Config:  # Wrapper: model.config without loading config.json (a UDF reads no files)
+    def __init__(self, id2label):
+        self.id2label = id2label
+
+
+config = Config(ID2LABEL)  # Wrapper
 
 
 def post(data):

@@ -13,9 +13,17 @@
 import json
 
 import torch
-from transformers import AutoConfig
+from labels_audioset import VOCAB  # Wrapper
 
-config = AutoConfig.from_pretrained("MIT/ast-finetuned-audioset-10-10-0.4593")
+ID2LABEL = dict(enumerate(VOCAB.split("\n")))  # Wrapper: config.json's id2label as a global (generated module)
+
+
+class Config:  # Wrapper: model.config without loading config.json (a UDF reads no files)
+    def __init__(self, id2label):
+        self.id2label = id2label
+
+
+config = Config(ID2LABEL)  # Wrapper
 top_k = 5
 
 
