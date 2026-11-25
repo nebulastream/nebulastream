@@ -332,7 +332,7 @@ public:
         if (WorkerThread::id == INVALID<WorkerThreadId>)
         {
             /// Non-WorkerThread
-            if (FAILPOINT("task_queue.reorder_random"))
+            if (task.buf.getPredecessor().getRawValue() != 0 && FAILPOINT("task_queue.reorder_random"))
             {
                 auto delay = std::chrono::milliseconds(1 + std::rand() % 100);
                 delayedAdmissionTaskSubmitter.submitTaskIn(std::move(task), delay);
