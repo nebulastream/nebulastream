@@ -1,0 +1,84 @@
+# name: udf/CodonModelPipelineTitanic.test
+# description: A deployed model as one query: a Codon INLINE pre-processing UDF builds the model input tensor from a raw
+# row (JSON), MODEL_INFERENCE runs the model, and a Codon INLINE post-processing UDF turns the output tensor into the
+# result. The UDFs are the port level of the ML suite's tabular_titanic case (nes-python-udf/benchmark/ml/cases), with the
+# fitted parameters of generated/tabular_titanic_params.py inlined. The model is the suite's export of a scikit-learn
+# LogisticRegression on the Titanic data (Gemm + Softmax, 10 features in, 2 probabilities out). Missing values (JSON null)
+# take the imputed value of the training data. A UDF result is always nullable and a model input must not be:
+# ASSERT_NOT_NULL gives the pre result as not nullable. The post UDF rounds the probability to 5 digits (port_post.py
+# does not), so that the result does not depend on the last bit of the inference backend.
+# groups: [PythonUdf, Inference]
+
+# {"pclass": 3, "sex": "male", "age": 38.0, "fare": 7.8958, "embarked": "S"}
+# {"pclass": 2, "sex": "female", "age": 21.0, "fare": 21.0, "embarked": "S"}
+# {"pclass": 2, "sex": "male", "age": 42.0, "fare": 27.0, "embarked": "S"}
+# {"pclass": 3, "sex": "male", "age": null, "fare": 14.5, "embarked": "S"}
+# {"pclass": 1, "sex": "male", "age": 52.0, "fare": 30.5, "embarked": "S"}
+# {"pclass": 3, "sex": "male", "age": null, "fare": 8.05, "embarked": null}
+# {"pclass": 1, "sex": "female", "age": 38.0, "fare": null, "embarked": "C"}
+# {"pclass": 2, "sex": "female", "age": 120.0, "fare": 1000000.0, "embarked": "Q"}
+CREATE LOGICAL SOURCE passengers(passenger VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR passengers TYPE File;
+ATTACH INLINE
+eyJwY2xhc3MiOiAzLCAic2V4IjogIm1hbGUiLCAiYWdlIjogMzguMCwgImZhcmUiOiA3Ljg5NTgsICJlbWJhcmtlZCI6ICJTIn0=
+eyJwY2xhc3MiOiAyLCAic2V4IjogImZlbWFsZSIsICJhZ2UiOiAyMS4wLCAiZmFyZSI6IDIxLjAsICJlbWJhcmtlZCI6ICJTIn0=
+eyJwY2xhc3MiOiAyLCAic2V4IjogIm1hbGUiLCAiYWdlIjogNDIuMCwgImZhcmUiOiAyNy4wLCAiZW1iYXJrZWQiOiAiUyJ9
+eyJwY2xhc3MiOiAzLCAic2V4IjogIm1hbGUiLCAiYWdlIjogbnVsbCwgImZhcmUiOiAxNC41LCAiZW1iYXJrZWQiOiAiUyJ9
+eyJwY2xhc3MiOiAxLCAic2V4IjogIm1hbGUiLCAiYWdlIjogNTIuMCwgImZhcmUiOiAzMC41LCAiZW1iYXJrZWQiOiAiUyJ9
+eyJwY2xhc3MiOiAzLCAic2V4IjogIm1hbGUiLCAiYWdlIjogbnVsbCwgImZhcmUiOiA4LjA1LCAiZW1iYXJrZWQiOiBudWxsfQ==
+eyJwY2xhc3MiOiAxLCAic2V4IjogImZlbWFsZSIsICJhZ2UiOiAzOC4wLCAiZmFyZSI6IG51bGwsICJlbWJhcmtlZCI6ICJDIn0=
+eyJwY2xhc3MiOiAyLCAic2V4IjogImZlbWFsZSIsICJhZ2UiOiAxMjAuMCwgImZhcmUiOiAxMDAwMDAwLjAsICJlbWJhcmtlZCI6ICJRIn0=
+
+CREATE MODEL titanic ('model/titanic_logreg.onnx')
+INPUT (features VARSIZED)
+OUTPUT (probabilities VARSIZED);
+
+CREATE FUNCTION titanic_pre (passenger VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE AS $python$
+    import json
+    import numpy as np
+
+    NUMERIC = [
+        ('age', 28.0, 29.64812158548233, 12.556989747118454),
+        ('fare', 14.4542, 33.72633285577841, 51.113798349787146),
+    ]
+    CATEGORICAL = [
+        ('embarked', 'S', ['C', 'Q', 'S']),
+        ('sex', 'male', ['female', 'male']),
+        ('pclass', '3', ['1', '2', '3']),
+    ]
+    values = json.loads(passenger)
+    features = []
+    for name, median, mean, scale in NUMERIC:
+        value = values.get(name)
+        x = median if value is None else float(value)
+        features.append((x - mean) / scale)
+    for name, most_frequent, categories in CATEGORICAL:
+        value = values.get(name)
+        value = most_frequent if value is None else str(value)
+        for category in categories:
+            features.append(1.0 if value == category else 0.0)
+    return np.array(features, dtype=np.float32).tobytes()
+$python$;
+
+CREATE FUNCTION titanic_post (probabilities VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE AS $python$
+    import json
+    import numpy as np
+
+    LABELS = ["died", "survived"]
+    proba = np.frombuffer(probabilities, dtype=np.float32)
+    index = int(proba.argmax())
+    return json.dumps({"label": LABELS[index], "probability": round(float(proba[index]), 5)})
+$python$;
+
+SELECT titanic_post(probabilities) AS prediction
+FROM MODEL_INFERENCE(titanic, (SELECT ASSERT_NOT_NULL(titanic_pre(FROM_BASE64(passenger))) AS features FROM passengers))
+INTO FILE();
+----
+{"label": "died", "probability": 0.93002}
+{"label": "survived", "probability": 0.79447}
+{"label": "died", "probability": 0.83394}
+{"label": "died", "probability": 0.91253}
+{"label": "died", "probability": 0.74792}
+{"label": "died", "probability": 0.91243}
+{"label": "survived", "probability": 0.91796}
+{"label": "died", "probability": 1.0}

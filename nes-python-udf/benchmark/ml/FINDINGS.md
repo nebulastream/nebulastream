@@ -31,9 +31,11 @@ New repros: `fuzz/repros/min_tuple_of_list_key.py`, `fuzz/repros/min_dict_get_ot
 against E127: real UDFs ok 170, diff-compat ok 264, repros ok 95 -> 97 (the two new repros), urllib 4, benchmark 28; no
 status change in the existing cases.
 
-End-to-end (pre, MODEL_INFERENCE, post in one query; `nes-systests/udf/CodonModelPipelineTitanic.test`, not committed):
-NES rejects the query. A UDF result is always nullable (UDFCallLogicalFunction, and an invariant in the Codon and Numba
-lowering), and MODEL_INFERENCE accepts only non-nullable inputs (InferModelLogicalOperator).
+End-to-end (pre, MODEL_INFERENCE, post in one query): `nes-systests/udf/CodonModelPipelineTitanic.test`, 8 passengers
+(3 with missing values), passes in INTERPRETER and COMPILER modes. The model input needs `ASSERT_NOT_NULL(pre(...))`: a UDF
+result is always nullable and a model input must not be. The new function ASSERT_NOT_NULL gives its argument as not
+nullable and stops the query with error 3016 on a NULL (`nes-systests/function/AssertNotNull.test`). The OpenVINO result
+agrees with onnxruntime to 5 digits. The vision models are not in a systest: MobileNet has 10 MB and ViT 346 MB.
 
 ## E127, 2026-11-25: round, numpy kernels, BLAS (Codon fork branch nes-none-default, NES claude/cow-module-state)
 
