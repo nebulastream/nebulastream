@@ -3,6 +3,25 @@
 Results of `run.sh` (codon_diff, Codon with PYTHON_COMPAT, against the CPython of `env.sh`). The case NOTES.md files have
 the details per model.
 
+## E129, 2026-11-25: time per row (NES 90a3ee5d75 plus the error-row fix of bench.py, Codon fork 508544f)
+
+`bench.py BUILD results/E129-ml-bench.jsonl`, chart `results/E129-ml-bench.png` (`plot_bench.py`). Per case and stage:
+the port in nes-python-udf-runner (Codon, PYTHON_COMPAT, median of the timed rounds after a first round), the same port
+in CPython 3 of env.sh, and the verbatim level (published code with torch, transformers, PIL, sklearn, ...) in that
+CPython. Rows: the case inputs (9 to 17; error rows included, as the runner counts them). Compile and import times are
+not in the per-row time.
+
+- Codon against the CPython port: geometric mean 2.3 times faster. Against the published code: 3.6 times faster.
+- Faster: all text and tabular UDFs (1.5 to 11 times the CPython port; tabular pre 1100 to 2800 times the sklearn and
+  pandas pipeline, which pays the DataFrame per row), audio_ast pre (2 times), the post UDFs except vision.
+- Slower: the image resizing of vision pre (Codon 36 to 105 ms per row, CPython port 0.4 to 0.6 of that, PIL's C code
+  10 to 20 times faster than Codon), audio_wav2vec2 pre (0.36), vision_mobilenet and vision_vit post (0.7). Without
+  PYTHON_COMPAT the times are the same (vision_vit pre 34.9 ms, audio_wav2vec2 pre 1.18 ms).
+- Cause of the vision gap: numpy advanced indexing in Codon. `repros/perf_numpy_resample_ops.py` (480x640x3 int64):
+  `image[:, index, :]` 13.4 ms in Codon, 1.4 ms in numpy (9 times); the broadcast multiply 0.54 ms against 2.1 ms, the
+  contiguous add, shift and clip about equal. lib/pil_resample.py takes one such index per filter tap.
+- Codon compile time per UDF: median 11.8 s, maximum 31.4 s (audio_ast pre, numpy FFT and mel filters).
+
 ## E128, 2026-11-25: regex, tuple(iterable), dict.get defaults (Codon fork 508544f on nes-none-default, NES claude/cow-module-state)
 
 `results/E128-ml-codon.jsonl`. Port: 22 ok, 0 diff, 0 reject (E127: 21, 0, 1). New ok: text_twitter_roberta port_pre
