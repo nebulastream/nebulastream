@@ -3,7 +3,17 @@
 Results of `run.sh` (codon_diff, Codon with PYTHON_COMPAT, against the CPython of `env.sh`). The case NOTES.md files have
 the details per model.
 
-## E131, 2026-11-25: transformers.AutoConfig and scipy.special shims (NES d30c5d6ec2, Codon fork 508544f)
+## E132, 2026-11-25: labels as globals instead of AutoConfig (NES fcddc820d1, Codon fork 508544f)
+
+`results/E132-ml-codon.jsonl`: the same statuses as E131 (verbatim 5 of 22, port 22 of 22). A UDF that loads labels, a
+vocabulary or weights from files is no test case; in a query that data is a global. The four post UDFs that used
+`AutoConfig.from_pretrained` (text_sst2, vision_vit, audio_ast, text_twitter_roberta) now build `config` from a global
+label list (`# Wrapper` lines; ImageNet and AudioSet from the generated label modules), the rest of the published code
+unchanged. The AutoConfig shim, `make_hf_configs.py` and its run.sh step of E131 are removed. Kept: the torch and
+scipy.special shims and bytearray. For the same reason there is no tokenizer shim: the text pre UDFs read their
+vocabulary from files (`from_pretrained`, and even `BertTokenizer(vocab_file=...)`); the port level covers them.
+
+## E131, 2026-11-25: transformers.AutoConfig and scipy.special shims (AutoConfig replaced by E132) (NES d30c5d6ec2, Codon fork 508544f)
 
 `results/E131-ml-codon.jsonl`. Verbatim: 5 ok of 22 (E130: 1). New ok, the published post code unchanged: text_sst2,
 vision_vit, audio_ast (torch + AutoConfig) and text_twitter_roberta (numpy + scipy.special.softmax + AutoConfig). With
