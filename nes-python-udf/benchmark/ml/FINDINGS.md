@@ -19,6 +19,12 @@ Open in the same code: an `if` expression whose branches are `Set[str]` and `Set
 `min_none_default_rebind.py`). Found on the way, also in the fork before these changes: `"!" if x is None else "?"`
 after `x = None` does not compile (string literals as branches of an `if` expression whose condition is static).
 
+E126 (fork cd340bf on nes-none-default): fixed. In Python files, the value of an `if` expression with a static condition
+is an ordinary value, and an earlier pass does not assume a static int kind for it. New repro `min_static_if_expr.py`
+is ok. Regression `results/E126-*.jsonl`: no other status change against E125. UDF systests: 386 pass in INTERPRETER
+and COMPILER modes, 5 environment failures as before. The `Set[str]`/`Set[NoneType]` case stays open: a conversion
+would copy the set and so lose Python's aliasing.
+
 ## E121, 2026-11-24: baseline (Codon fork 8238808, NES 5cc6892bce plus the uncommitted suite)
 
 11 models, 44 UDFs. `results/E121-ml-codon.jsonl`.
