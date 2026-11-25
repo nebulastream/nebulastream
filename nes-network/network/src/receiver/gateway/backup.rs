@@ -272,6 +272,9 @@ impl LogManager {
                             let _ = self.writer_backchannel_tx.send(LogBackchannelMessage::LogfileClosed(self.current_epoch));
                         }
                         LogControlMessage::CompleteCheckpoint(barriers) => {
+                            if self.skip_backup_write{
+                                continue
+                            }
                             failpoint!("backup.before_checkpoint_complete");
                             let mut bytes = serde_cbor::to_vec(&barriers).expect("failed to serialize barriers");
                             let barriers_path = self.base_path.join(self.current_epoch.to_string()).join("barriers.bin");
