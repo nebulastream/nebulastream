@@ -7,11 +7,13 @@ use crate::receiver::gateway::{OriginId, SequenceNumber};
 use crate::{apply_fault_action, check_disk_fault, deferred_failpoint, failpoint};
 use log::warn;
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::fs::OpenOptions;
 use std::io::BufReader;
+use std::os::fd::AsRawFd;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 use tokio::fs::File as TokioFile;
 use tokio::fs::OpenOptions as TokioOpenOptions;
 use tokio::io::AsyncWriteExt;
@@ -23,7 +25,12 @@ use tokio_util::sync::CancellationToken;
 pub(crate) type WriteRequest = (TupleBufferAndChannel, SequenceNumber); // TupleBuffer + ACK channel + SND low-watermark
 pub(crate) type Result<T> = std::result::Result<T, Error>;
 
-const FLUSH_INTERVAL_MILLIS: u64 = 100;
+const FLUSH_INTERVAL: Duration = Duration::from_millis(100);
+
+// Time-based backpressure mechanism for pacing the writer
+// Prevents a writer that is faster than the disk from accumulating dirty writes in OS buffer, which could cause up to multi-second fsync blocks
+const DISK_REQUEST_MAX_SIZE: u64 = 1024 * 1024;
+const MAX_DISK_REQUEST_AGE: Duration = Duration::from_millis(10);
 
 pub enum LogControlMessage {
     StartCheckpoint,
@@ -52,6 +59,9 @@ pub struct LogManager {
     buffer_queue: DataQueue,
     flush_interval: tokio::time::Interval,
     skip_backup_write: bool,
+    current_logfile_offset: u64,
+    current_disk_request_start: u64,
+    pending_disk_requests: VecDeque<(u64, u64, Instant)>,
 }
 
 impl LogManager {
@@ -74,10 +84,11 @@ impl LogManager {
             writer_control_rx,
             writer_backchannel_tx,
             buffer_queue,
-            flush_interval: tokio::time::interval(std::time::Duration::from_millis(
-                FLUSH_INTERVAL_MILLIS,
-            )),
+            flush_interval: tokio::time::interval(FLUSH_INTERVAL),
             skip_backup_write,
+            current_disk_request_start: 0,
+            current_logfile_offset: 0,
+            pending_disk_requests: VecDeque::new(),
         }
     }
 
@@ -250,11 +261,12 @@ impl LogManager {
                     let sequence = buffer.sequence();
 
                     // Push write to OS without forcing to disk immediately
-                    if let Err(e) = write_buffer_to_disk(&buffer, self.file.as_mut().unwrap()).await {
+                    if let Err(e) = write_buffer_to_disk(&buffer, self.file.as_mut().unwrap(), &mut self.current_logfile_offset).await {
                         warn!("failed to write buffer {e}");
                         return;
                     }
                     self.pending_acks.push((sequence, ack_tx, lwm, buffer.closing));
+                    self.pace_writer().await;
                 }
 
                 _ = self.flush_interval.tick() => {
@@ -310,7 +322,7 @@ impl LogManager {
                         LogControlMessage::FlushAll(on_complete) => {
                             // drain queue to sync log with gateway state
                             while let Ok(((buffer, _), _)) = self.writer_rx.try_recv() {
-                                if let Err(e) = write_buffer_to_disk(&buffer,self.file.as_mut().unwrap(),).await {
+                                if let Err(e) = write_buffer_to_disk(&buffer,self.file.as_mut().unwrap(), &mut self.current_logfile_offset).await {
                                     warn!("failed to write buffer {e}");
                                     return;
                                 }
@@ -351,9 +363,94 @@ impl LogManager {
             }
         };
 
+        self.current_logfile_offset = file.metadata().await.map(|m| m.len()).expect("???");
+        self.current_disk_request_start = self.current_logfile_offset;
+        self.pending_disk_requests.clear();
+
         self.file = Some(file);
     }
 
+    // Backpressure mechanism to stay roughly in sync with disk
+    async fn pace_writer(&mut self) {
+        if self.current_logfile_offset - self.current_disk_request_start < DISK_REQUEST_MAX_SIZE {
+            // disk request ready?
+            return;
+        }
+        if self.skip_backup_write {
+            self.current_disk_request_start = self.current_logfile_offset;
+            return;
+        }
+
+        let file = self.file.as_mut().unwrap();
+        if let Err(e) = file.flush().await {
+            panic!("failed to flush {e}");
+        }
+
+        let fd = file.as_raw_fd();
+        let now = Instant::now();
+
+        // create new pending disk request
+        let (req_start, req_end) = (
+            self.current_disk_request_start,
+            self.current_logfile_offset - 1,
+        );
+        tokio::task::spawn_blocking(move || {
+            Self::sync_file_range(
+                fd,
+                req_start,
+                req_end - req_start + 1,
+                libc::SYNC_FILE_RANGE_WRITE,
+            )
+        })
+        .await
+        .expect("???");
+
+        self.pending_disk_requests
+            .push_back((req_start, req_end, now));
+        self.current_disk_request_start = self.current_logfile_offset;
+
+        // collect the combined range of disk requests that are now too old
+        let mut range: Option<(u64, u64)> = None;
+        while let Some(&(start, end, timestamp)) = self.pending_disk_requests.front() {
+            if now.duration_since(timestamp) < MAX_DISK_REQUEST_AGE {
+                break;
+            }
+            match range {
+                Some((current_start, _)) => range = Some((current_start, end)),
+                None => range = Some((start, end)),
+            }
+            self.pending_disk_requests.pop_front();
+        }
+
+        // block until the range of old requests has been written to disk
+        if let Some((start, end)) = range {
+            tokio::task::spawn_blocking(move || {
+                Self::sync_file_range(
+                    fd,
+                    start,
+                    end - start + 1,
+                    libc::SYNC_FILE_RANGE_WAIT_BEFORE
+                        | libc::SYNC_FILE_RANGE_WRITE
+                        | libc::SYNC_FILE_RANGE_WAIT_AFTER,
+                )
+            })
+            .await
+            .expect("???");
+        }
+    }
+
+    fn sync_file_range(fd: i32, offset: u64, len: u64, flags: libc::c_uint) {
+        loop {
+            if unsafe { libc::sync_file_range(fd, offset as i64, len as i64, flags) } == 0 {
+                return;
+            }
+
+            let err = std::io::Error::last_os_error();
+            if err.kind() != std::io::ErrorKind::Interrupted {
+                panic!("{err}");
+            }
+        }
+    }
     async fn sync_and_ack(&mut self) {
         let file = self.file.as_mut().unwrap();
         if let Err(e) = file.flush().await {
@@ -365,6 +462,8 @@ impl LogManager {
                 panic!("failed to sync file");
             }
         }
+        self.pending_disk_requests.clear();
+        self.current_disk_request_start = self.current_logfile_offset;
 
         for (sequence, ack_tx, lwm, closing) in self.pending_acks.drain(..) {
             if let Err(e) = ack_tx.send((DataChannelResponse::AckData(sequence, lwm), closing)) {
@@ -377,6 +476,7 @@ impl LogManager {
 async fn write_buffer_to_disk(
     buffer: &TupleBuffer,
     file: &mut TokioFile,
+    current_logfile_offset: &mut u64,
 ) -> crate::receiver::channel::Result<()> {
     let mut encoded = serde_cbor::to_vec(buffer)?;
 
@@ -399,5 +499,6 @@ async fn write_buffer_to_disk(
     }
 
     file.write_all(&encoded).await?;
+    *current_logfile_offset += encoded.len() as u64;
     Ok(())
 }
