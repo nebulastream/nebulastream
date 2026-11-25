@@ -833,7 +833,10 @@ CompiledInlineUdf compilePythonUdf(
         auto pipelineModule = std::move(*parsedModule);
         replaceCodonStdoutLoads(*pipelineModule);
         addPythonUdfInterpreterAdapter(*pipelineModule, symbol, argumentTypes, returnType);
-        isolateCodonModuleState(*pipelineModule);
+        if (std::getenv("NES_TMP_NO_ISOLATE") == nullptr) // TMP A/B switch
+        {
+            isolateCodonModuleState(*pipelineModule);
+        }
         auto interpreterModule = llvm::CloneModule(*pipelineModule);
         internalizePythonUdfModule(*pipelineModule, symbol);
         validatePythonUdfModule(*pipelineModule, symbol);

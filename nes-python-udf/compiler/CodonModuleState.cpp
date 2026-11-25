@@ -135,7 +135,9 @@ void isolateCodonModuleState(llvm::Module& module)
     }
     /// The descriptor identifies the module instance (its address) and tells the runtime the sizes and templates. It is
     /// not constant, so that LLVM never merges the descriptors of two modules.
-    auto* descriptorType = llvm::StructType::get(context, {int64Type, int64Type, pointerType, pointerType});
+    /// The last field is the generation: 0 until the runtime gives this copy of the module a number. A module that a later
+    /// pipeline loads at the address of a freed one thus never gets the freed module's instances.
+    auto* descriptorType = llvm::StructType::get(context, {int64Type, int64Type, pointerType, pointerType, int64Type});
     auto* descriptor = new llvm::GlobalVariable(
         module,
         descriptorType,
@@ -146,7 +148,8 @@ void isolateCodonModuleState(llvm::Module& module)
             {llvm::ConstantInt::get(int64Type, layout.getTypeAllocSize(blockTypes[ResetKind])),
              llvm::ConstantInt::get(int64Type, layout.getTypeAllocSize(blockTypes[StatefulKind])),
              templates[ResetKind],
-             templates[StatefulKind]}),
+             templates[StatefulKind],
+             llvm::ConstantInt::get(int64Type, 0)}),
         "nes.module.descriptor");
 
     auto globalsFunction = module.getOrInsertFunction(

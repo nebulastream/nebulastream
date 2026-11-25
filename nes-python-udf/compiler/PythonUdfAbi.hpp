@@ -24,7 +24,7 @@ namespace NES
 /// implements it, and pure libc functions that Codon's stdlib calls. A compiled UDF may call only these, the native functions
 /// of the Codon plugins, and LLVM intrinsics. The frontend checks a UDF against this list when it compiles it, the worker
 /// before it runs it; the worker's symbol table must define exactly these names.
-inline constexpr std::array<std::string_view, 38> PythonUdfRuntimeSymbolNames{
+inline constexpr std::array<std::string_view, 39> PythonUdfRuntimeSymbolNames{
     "seq_alloc",
     "seq_alloc_atomic",
     "seq_realloc",
@@ -48,6 +48,7 @@ inline constexpr std::array<std::string_view, 38> PythonUdfRuntimeSymbolNames{
     "seq_pid",
     "seq_time",
     "seq_time_monotonic",
+    "nes_codon_ensure_module_initialized",
     "nes_codon_enter_module",
     "nes_codon_module_globals",
     "nes_codon_stateful_begin",

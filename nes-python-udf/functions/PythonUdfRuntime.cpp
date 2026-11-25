@@ -86,9 +86,25 @@ public:
         uint64_t statefulBlockSize;
         const std::byte* resetTemplate;
         const std::byte* statefulTemplate;
+        /// Set by the runtime at the first use of this copy of the module (generationOf).
+        uint64_t generation;
     };
 
-    explicit ModuleInstance(const Descriptor* descriptor) : descriptor(descriptor)
+    /// The number of this copy of the module, unique in the process.
+    static uint64_t generationOf(Descriptor* descriptor)
+    {
+        static std::atomic<uint64_t> next{1};
+        std::atomic_ref<uint64_t> generation{descriptor->generation};
+        auto current = generation.load(std::memory_order_acquire);
+        if (current == 0)
+        {
+            const auto fresh = next.fetch_add(1);
+            current = generation.compare_exchange_strong(current, fresh) ? fresh : current;
+        }
+        return current;
+    }
+
+    explicit ModuleInstance(Descriptor* descriptor) : descriptor(descriptor), generation(generationOf(descriptor))
     {
         reset.reserve();
         stateful.reserve();
@@ -96,7 +112,16 @@ public:
         std::memcpy(stateful.allocate(descriptor->statefulBlockSize), descriptor->statefulTemplate, descriptor->statefulBlockSize);
     }
 
-    [[nodiscard]] const Descriptor* key() const { return descriptor; }
+    [[nodiscard]] bool isInstanceOf(Descriptor* other) const { return other == descriptor && generationOf(other) == generation; }
+
+    /// An instance of a module that a later module replaced at the same address.
+    [[nodiscard]] bool isStaleFor(Descriptor* other) const { return other == descriptor && generationOf(other) != generation; }
+
+    ~ModuleInstance()
+    {
+        munmap(reset.base, Area::Reserved);
+        munmap(stateful.base, Area::Reserved);
+    }
 
     [[nodiscard]] void* block(const uint32_t kind) const { return kind == 0 ? reset.base : stateful.base; }
 
@@ -198,7 +223,8 @@ private:
         }
     };
 
-    const Descriptor* descriptor;
+    Descriptor* descriptor;
+    uint64_t generation;
     Area reset;
     Area stateful;
     std::unique_ptr<std::byte[]> pristine;
@@ -259,26 +285,42 @@ void installModuleStateFaultHandler()
         });
 }
 
-ModuleInstance& moduleInstance(const ModuleInstance::Descriptor* descriptor)
+ModuleInstance& moduleInstance(ModuleInstance::Descriptor* descriptor)
 {
-    if (lastModuleInstance != nullptr && lastModuleInstance->key() == descriptor)
+    if (lastModuleInstance != nullptr && lastModuleInstance->isInstanceOf(descriptor))
     {
         return *lastModuleInstance;
     }
     for (size_t index = 0; index < threadModuleInstanceCount; ++index)
     {
-        if (threadModuleInstances[index]->key() == descriptor)
+        if (threadModuleInstances[index]->isInstanceOf(descriptor))
         {
             lastModuleInstance = threadModuleInstances[index];
             return *lastModuleInstance;
         }
+    }
+    /// The instances of a freed module at this address: the module is gone, so they are never used again.
+    for (size_t index = 0; index < threadModuleInstanceCount;)
+    {
+        if (threadModuleInstances[index]->isStaleFor(descriptor))
+        {
+            auto* stale = threadModuleInstances[index];
+            threadModuleInstances[index] = threadModuleInstances[--threadModuleInstanceCount];
+            if (lastModuleInstance == stale)
+            {
+                lastModuleInstance = nullptr;
+            }
+            delete stale; /// NOLINT(cppcoreguidelines-owning-memory)
+            continue;
+        }
+        ++index;
     }
     if (threadModuleInstanceCount == MaxModuleInstancesPerThread)
     {
         throw std::runtime_error("Too many Python UDF module instances on this thread");
     }
     installModuleStateFaultHandler();
-    auto* instance = new ModuleInstance(descriptor); /// NOLINT(cppcoreguidelines-owning-memory): never freed (prototype)
+    auto* instance = new ModuleInstance(descriptor); /// NOLINT(cppcoreguidelines-owning-memory): freed when stale (prototype)
     threadModuleInstances[threadModuleInstanceCount++] = instance;
     lastModuleInstance = instance;
     return *instance;
@@ -1229,13 +1271,13 @@ uint8_t codonEnsureModuleInitialized(void (*initialize)(), uint8_t* initialized,
 }
 
 /// The address of this thread's reset block (kind 0) or stateful block (kind 1) of a module (CodonModuleState.cpp).
-void* codonModuleGlobals(const ModuleInstance::Descriptor* descriptor, const uint32_t kind)
+void* codonModuleGlobals(ModuleInstance::Descriptor* descriptor, const uint32_t kind)
 {
     return moduleInstance(descriptor).block(kind);
 }
 
 /// The start of every call of a Codon UDF module: initializes this thread's instance once, or restores its reset area.
-uint8_t codonEnterModule(const ModuleInstance::Descriptor* descriptor, void (*initialize)(), uint8_t* initialized, UdfErrorHolder* error)
+uint8_t codonEnterModule(ModuleInstance::Descriptor* descriptor, void (*initialize)(), uint8_t* initialized, UdfErrorHolder* error)
 {
     auto& instance = moduleInstance(descriptor);
     if (instance.isProtected())
@@ -1298,6 +1340,7 @@ std::span<const PythonUdfRuntimeSymbol> getPythonUdfRuntimeSymbols()
         {.name = "seq_pid", .address = reinterpret_cast<void*>(&seq_pid)},
         {.name = "seq_time", .address = reinterpret_cast<void*>(&seq_time)},
         {.name = "seq_time_monotonic", .address = reinterpret_cast<void*>(&seq_time_monotonic)},
+        {.name = "nes_codon_ensure_module_initialized", .address = reinterpret_cast<void*>(&codonEnsureModuleInitialized)},
         {.name = "nes_codon_enter_module", .address = reinterpret_cast<void*>(&codonEnterModule)},
         {.name = "nes_codon_module_globals", .address = reinterpret_cast<void*>(&codonModuleGlobals)},
         {.name = "nes_codon_stateful_begin", .address = reinterpret_cast<void*>(&codonStatefulBegin)},
