@@ -3,6 +3,23 @@
 Results of `run.sh` (codon_diff, Codon with PYTHON_COMPAT, against the CPython of `env.sh`). The case NOTES.md files have
 the details per model.
 
+## E131, 2026-11-25: transformers.AutoConfig and scipy.special shims (NES d30c5d6ec2, Codon fork 508544f)
+
+`results/E131-ml-codon.jsonl`. Verbatim: 5 ok of 22 (E130: 1). New ok, the published post code unchanged: text_sst2,
+vision_vit, audio_ast (torch + AutoConfig) and text_twitter_roberta (numpy + scipy.special.softmax + AutoConfig). With
+text_minilm, 5 of the 11 verbatim post UDFs run. Port: 22 of 22.
+
+- NES, compat plugin: `transformers` with `AutoConfig.from_pretrained` (id2label, label2id, num_labels, model_type) and
+  `scipy.special.softmax`. A UDF cannot read files, so AutoConfig takes the configuration from the module
+  `nes_hf_configs` on the import path; `codon-plugins/compat/tools/make_hf_configs.py OUT.py MODEL...` writes it from
+  the local Hugging Face cache (a config without id2label gets transformers' default LABEL_0, LABEL_1). run.sh writes it
+  for the ML suite into generated/, and the verbatim cases have generated/ on their import path (a harness setting).
+- Left at the verbatim level: tokenizers and processors of transformers (AutoTokenizer, DistilBertTokenizer,
+  Wav2Vec2Processor, AutoFeatureExtractor, YolosImageProcessor, the NER pipeline: 9 UDFs), PIL (2), timm (2), joblib
+  with sklearn/pandas (4).
+
+Regression E131 against E130: no status change outside the ML suite.
+
 ## E130, 2026-11-25: PyTorch shim and bytearray (NES d988caa1eb, Codon fork 508544f)
 
 `results/E130-ml-codon.jsonl`. Verbatim: 1 ok of 22 (E128: 0). New ok: text_minilm verbatim_post, the model card's
