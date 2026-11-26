@@ -1,19 +1,23 @@
 # name: ml/text_sst2_stock.test
-# description: DistilBERT SST-2 as a stock export (stock_export.py: input_ids and attention_mask as int64 with a dynamic
-# sequence length, logits as output; no wrapper for NES). One VARSIZED field per tensor; the token ids are not padded, the
-# size of the field sets the sequence length of each inference.
+# description: DistilBERT SST-2 as a stock export (model.onnx of prepare.py: input_ids and attention_mask as int64 with a
+# dynamic sequence length, logits as output; no wrapper for NES). One VARSIZED field per tensor; the token ids are not
+# padded, the size of the field sets the sequence length of each inference. The fields and functions are those of model.json.
+# Run (from the repository):
+#   NES_UDF_PATH=nes-python-udf/benchmark/ml/cases/text_sst2:nes-python-udf/benchmark/ml/lib:nes-python-udf/benchmark/ml/generated \
+#   <build>/nes-systests/systest/systest -t nes-python-udf/benchmark/ml/cases/text_sst2/query_stock.test \
+#   --data nes-python-udf/benchmark/ml/cases --workingDir <tmp> -c nes-python-udf/benchmark/harness/single-node.yaml
 # groups: [PythonUDF, Inference, CompilerOnly]
 
 CREATE LOGICAL SOURCE texts(text VARSIZED NOT NULL);
 CREATE PHYSICAL SOURCE FOR texts TYPE File;
 ATTACH FILE text_sst2/query_stock.csv
 
-CREATE MODEL sst2 ('/data-ssd/lukas/nes-ml-models/text_sst2/model_stock.onnx')
+CREATE MODEL sst2 ('/data-ssd/lukas/nes-ml-models/text_sst2/model.onnx')
 INPUT (input_ids VARSIZED, attention_mask VARSIZED)
 OUTPUT (logits VARSIZED);
 
-CREATE FUNCTION token_ids (text VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT ENTRYPOINT 'port_pre_stock.ids';
-CREATE FUNCTION token_mask (ids VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT ENTRYPOINT 'port_pre_stock.mask';
+CREATE FUNCTION token_ids (text VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT ENTRYPOINT 'port_pre.pre';
+CREATE FUNCTION token_mask (ids VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT ENTRYPOINT 'port_pre.mask';
 CREATE FUNCTION sentiment (logits VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT ENTRYPOINT 'port_post.post';
 CREATE FUNCTION label_and_score (result VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT AS $python$
     import json

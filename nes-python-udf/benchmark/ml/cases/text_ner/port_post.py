@@ -10,7 +10,7 @@
 # (methods made functions), and convert_tokens_to_string() as the fast tokenizer's WordPiece decoder does it (tokenizers,
 # decoders/wordpiece.rs, with transformers' clean_up_tokenization). The pipeline takes the token offsets from the fast
 # tokenizer; here the slow tokenizer (lib/bert_wordpiece.py) tokenizes the text again and tokenize_with_offsets() finds the
-# offsets of its tokens in the text.
+# offsets of its tokens in the text. The logits are [1, L, 9] float32 for the L unpadded tokens of pre (L is at most 512).
 import json
 
 import numpy as np
@@ -18,7 +18,7 @@ import numpy as np
 from bert_wordpiece import BasicTokenizer, WordpieceTokenizer
 from vocab_dslim_bert_base_ner import VOCAB
 
-MAX_LENGTH = 128
+MAX_LENGTH = 512
 TOKENS = VOCAB.split("\n")
 IDS = {token: index for index, token in enumerate(TOKENS)}
 ID2LABEL = {0: "O", 1: "B-MISC", 2: "I-MISC", 3: "B-PER", 4: "I-PER", 5: "B-ORG", 6: "I-ORG", 7: "B-LOC", 8: "I-LOC"}
@@ -156,11 +156,11 @@ def group_entities(entities):
 def post(text, data):
     tokens, offsets = tokenize_with_offsets(text)
     tokens, offsets = tokens[: MAX_LENGTH - 2], offsets[: MAX_LENGTH - 2]
-    logits = np.frombuffer(data, dtype=np.float32).reshape(MAX_LENGTH, -1)
+    logits = np.frombuffer(data, dtype=np.float32).reshape(-1, len(ID2LABEL))
     maxes = np.max(logits, axis=-1, keepdims=True)
     shifted_exp = np.exp(logits - maxes)
     scores = shifted_exp / shifted_exp.sum(axis=-1, keepdims=True)
-    # aggregate() with SIMPLE; the special tokens ([CLS] at 0, [SEP], [PAD]) are left out as in gather_pre_entities().
+    # aggregate() with SIMPLE; the special tokens ([CLS] at 0, [SEP] at the end) are left out as in gather_pre_entities().
     entities = []
     for idx, token in enumerate(tokens):
         token_scores = scores[idx + 1]

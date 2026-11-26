@@ -4,11 +4,19 @@ Model: `dslim/bert-base-NER` (token classification, 9 B-/I- labels over PER, ORG
 
 ## Export and UDF design
 
-- Input: float32 `[1, 256]` (input_ids and attention_mask, padded to 128).
-- Output: float32 `[1, 128, 9]` (logits per token).
-- `ovc` accepts the model: Parameter `x` [1, 256], Result [1, 128, 9].
-- The post UDFs take two arguments, `args=VARSIZED,BYTES`: the original text and the logits. In SQL, this is
-  `post(text, MODEL_INFERENCE(model, pre(text)))`. `inputs/post.jsonl` rows are `[text, {"b64": logits}]`.
+- `model.onnx` is a stock export, as optimum or the transformers ONNX guide make it: the HF model itself, with its own
+  input and output names and dynamic batch and sequence axes.
+- Inputs: `input_ids`, `attention_mask`, `token_type_ids`, int64 `[batch, sequence]` (optimum's order).
+- Output: `logits`, float32 `[batch, sequence, 9]`. For one row: `[1, L, 9]`, L unpadded tokens.
+- Removed wrapper: before, the model took one float32 tensor `[1, 256]` (ids and mask, padded to 128) and cast it to
+  int64. Nothing of it is left.
+- ONNX size: 431 MB. onnxruntime, 1 thread: about 58 ms per call for 11 tokens, 400 ms for 122 tokens (shared machine).
+- Pre UDFs: `pre(text)` gives the token ids as int64 bytes, not padded, truncated to the model's 512 positions (before:
+  128). `mask(input_ids)` gives one int64 1 per id. `token_types(input_ids)` gives one int64 0 per id.
+- The post UDFs take two arguments, `args=VARSIZED,BYTES`: the original text and the logits. `inputs/post.jsonl` rows
+  are `[text, {"b64": logits}]`. The post gets L from the size of the logits.
+- `model.json`: the three inputs from `pre($0)`, `mask(input_ids)`, `token_types(input_ids)`, output `logits`,
+  `post($0, logits)`. The e2e bench must give the text to the post.
 - Grouping is the pipeline's `aggregation_strategy="simple"`. The post UDF needs the tokens and their character offsets.
   It tokenizes the text again.
   - Verbatim post: the fast tokenizer gives offsets and the special-token mask. The pipeline's own `postprocess()` gets
@@ -21,11 +29,13 @@ Model: `dslim/bert-base-NER` (token classification, 9 B-/I- labels over PER, ORG
 
 ## Agreement (CPython)
 
-- The reference is `pipeline("ner", aggregation_strategy="simple")` with a tokenizer limited to 128 tokens (the default is 512).
+- The reference is `pipeline("ner", aggregation_strategy="simple")`. It truncates at the tokenizer's 512 tokens, as the UDFs.
+- ONNX vs torch: max abs diff of the logits 6.7e-6.
 - Pipeline vs pre + ONNX + verbatim post: 13 of 13 agree (same entities, words and offsets, score within 1e-4).
 - Port vs verbatim: pre is the same on 13 of 13 (bit-exact). Post is the same on 13 of 13 (score rtol 1e-5).
 - The inputs include accents, emoji (gives `[UNK]`), CJK, U.S.A.-style punctuation, lower-case names, whitespace, a
-  zero-width space, the empty string, and a long text that is truncated at 128 tokens.
+  zero-width space, the empty string, and a long text (122 tokens). No input has more than 510 word pieces, so the
+  truncation is not tested.
 - Limit of the port offsets: an input that NFC normalisation changes (decomposed accents) is not handled. No such
   input is in the case.
 
@@ -33,14 +43,17 @@ Model: `dslim/bert-base-NER` (token classification, 9 B-/I- labels over PER, ORG
 
 | UDF | Status | First error |
 |---|---|---|
-| verbatim_pre | reject | `no module named 'transformers'` (verbatim_pre.py:12) |
-| verbatim_post | reject | `no module named 'torch'` (verbatim_post.py:15) |
+| verbatim_pre | reject | `no module named 'transformers'` (verbatim_pre.py:14) |
+| verbatim_post | reject | `no module named 'transformers'` (verbatim_post.py:17) |
 | port_pre | ok (E125) | |
 | port_post | ok (E127) | E125: reject, `cnp_exp_float32` (port_post.py:161), now in the plugin `numpy` |
 
 Codon reports line numbers one higher than the file. The table gives the file lines.
 
-Size: port_pre 16 code lines, port_post 116 code lines (about 45 of them copied from the pipeline). Lines changed in
+Stock export run: all four statuses as above. In the pre files, codon_diff runs only the entry `pre`. A separate codon_diff check of
+`mask` and `token_types` with BYTES arguments gave the same bytes as CPython on 13 of 13 rows.
+
+Size: port_pre 20 code lines, port_post 116 code lines (about 45 of them copied from the pipeline). Lines changed in
 copied library code: 0. No `# NES:` changes in the port.
 
 ## Codon gaps

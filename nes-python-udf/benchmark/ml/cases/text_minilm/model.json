@@ -1,0 +1,9 @@
+{
+  "inputs": [
+    {"name": "input_ids", "function": "pre", "args": ["$0"]},
+    {"name": "attention_mask", "function": "mask", "args": ["input_ids"]},
+    {"name": "token_type_ids", "function": "token_types", "args": ["input_ids"]}
+  ],
+  "outputs": ["last_hidden_state"],
+  "post": {"function": "post", "args": ["last_hidden_state", "attention_mask"]}
+}
