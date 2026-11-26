@@ -20,7 +20,7 @@ add_source_files(nes-logical-operators
         EventTimeWatermarkAssignerLogicalOperator.cpp
         InferModelLogicalOperator.cpp
         InferModelNameLogicalOperator.cpp
-        UDFLogicalOperator.cpp
+        UDFMapLogicalOperator.cpp
 )
 
 add_subdirectory(Sinks)
@@ -35,4 +35,4 @@ add_unreflection_entry(LogicalOperator IngestionTimeWatermarkAssigner)
 add_unreflection_entry(LogicalOperator EventTimeWatermarkAssigner)
 add_unreflection_entry(LogicalOperator InferModel)
 add_unreflection_entry(LogicalOperator InferModelName)
-add_unreflection_entry(LogicalOperator UDF)
+add_unreflection_entry(LogicalOperator UDFMap)

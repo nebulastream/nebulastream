@@ -12,7 +12,7 @@
     limitations under the License.
 */
 
-#include <Operators/UDFLogicalOperator.hpp>
+#include <Operators/UDFMapLogicalOperator.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -47,24 +47,24 @@
 namespace NES
 {
 
-UDFLogicalOperator::UDFLogicalOperator(WeakLogicalOperator self, LogicalOperator child, std::vector<NamedCall> calls)
+UDFMapLogicalOperator::UDFMapLogicalOperator(WeakLogicalOperator self, LogicalOperator child, std::vector<NamedCall> calls)
     : ManagedByOperator(std::move(self)), child(std::move(child)), calls(std::move(calls))
 {
     PRECONDITION(!this->calls.empty(), "A UDF operator needs at least one call");
     inferLocalSchema();
 }
 
-TypedLogicalOperator<UDFLogicalOperator> UDFLogicalOperator::create(LogicalOperator child, std::vector<NamedCall> calls)
+TypedLogicalOperator<UDFMapLogicalOperator> UDFMapLogicalOperator::create(LogicalOperator child, std::vector<NamedCall> calls)
 {
-    return TypedLogicalOperator<UDFLogicalOperator>{std::move(child), std::move(calls)};
+    return TypedLogicalOperator<UDFMapLogicalOperator>{std::move(child), std::move(calls)};
 }
 
-const std::vector<UDFLogicalOperator::NamedCall>& UDFLogicalOperator::getCalls() const
+const std::vector<UDFMapLogicalOperator::NamedCall>& UDFMapLogicalOperator::getCalls() const
 {
     return calls;
 }
 
-UdfExecution UDFLogicalOperator::getExecution() const
+UdfExecution UDFMapLogicalOperator::getExecution() const
 {
     const auto call = calls.front().second.tryGetAs<UDFCallLogicalFunction>();
     PRECONDITION(call.has_value() && call.value()->getDescriptor().has_value(), "A UDF operator only holds resolved UDF calls");
@@ -72,17 +72,17 @@ UdfExecution UDFLogicalOperator::getExecution() const
 }
 
 /// NOLINTNEXTLINE(readability-convert-member-functions-to-static)
-std::string_view UDFLogicalOperator::getName() const noexcept
+std::string_view UDFMapLogicalOperator::getName() const noexcept
 {
     return NAME;
 }
 
-bool UDFLogicalOperator::operator==(const UDFLogicalOperator& rhs) const
+bool UDFMapLogicalOperator::operator==(const UDFMapLogicalOperator& rhs) const
 {
     return calls == rhs.calls && getOutputSchema() == rhs.getOutputSchema() && getTraitSet() == rhs.getTraitSet();
 }
 
-std::string UDFLogicalOperator::explain(const ExplainVerbosity verbosity, const OperatorId opId) const
+std::string UDFMapLogicalOperator::explain(const ExplainVerbosity verbosity, const OperatorId opId) const
 {
     auto explained = calls
         | std::views::transform([&](const NamedCall& call) { return fmt::format("{} = {}", call.first, call.second.explain(verbosity)); });
@@ -95,10 +95,10 @@ std::string UDFLogicalOperator::explain(const ExplainVerbosity verbosity, const 
             fmt::join(explained, ", "),
             traitSet.explain(verbosity));
     }
-    return fmt::format("UDF(execution: {}, calls: [{}])", magic_enum::enum_name(getExecution()), fmt::join(explained, ", "));
+    return fmt::format("UDFMap(execution: {}, calls: [{}])", magic_enum::enum_name(getExecution()), fmt::join(explained, ", "));
 }
 
-void UDFLogicalOperator::inferLocalSchema()
+void UDFMapLogicalOperator::inferLocalSchema()
 {
     const auto childOutput = child.getOutputSchema();
     auto outputFields = childOutput | RangeUnbinder{} | std::ranges::to<std::vector>();
@@ -117,7 +117,7 @@ void UDFLogicalOperator::inferLocalSchema()
     outputSchema = std::move(outputSchemaOrCollisions).value();
 }
 
-UDFLogicalOperator UDFLogicalOperator::withInferredSchema() const
+UDFMapLogicalOperator UDFMapLogicalOperator::withInferredSchema() const
 {
     auto copy = *this;
     copy.child = copy.child.withInferredSchema();
@@ -125,19 +125,19 @@ UDFLogicalOperator UDFLogicalOperator::withInferredSchema() const
     return copy;
 }
 
-TraitSet UDFLogicalOperator::getTraitSet() const
+TraitSet UDFMapLogicalOperator::getTraitSet() const
 {
     return traitSet;
 }
 
-UDFLogicalOperator UDFLogicalOperator::withTraitSet(TraitSet newTraitSet) const
+UDFMapLogicalOperator UDFMapLogicalOperator::withTraitSet(TraitSet newTraitSet) const
 {
     auto copy = *this;
     copy.traitSet = std::move(newTraitSet);
     return copy;
 }
 
-UDFLogicalOperator UDFLogicalOperator::withChildrenUnsafe(std::vector<LogicalOperator> newChildren) const
+UDFMapLogicalOperator UDFMapLogicalOperator::withChildrenUnsafe(std::vector<LogicalOperator> newChildren) const
 {
     PRECONDITION(newChildren.size() == 1, "Can only set exactly one child for a UDF operator, got {}", newChildren.size());
     auto copy = *this;
@@ -145,20 +145,20 @@ UDFLogicalOperator UDFLogicalOperator::withChildrenUnsafe(std::vector<LogicalOpe
     return copy;
 }
 
-UDFLogicalOperator UDFLogicalOperator::withChildren(std::vector<LogicalOperator> newChildren) const
+UDFMapLogicalOperator UDFMapLogicalOperator::withChildren(std::vector<LogicalOperator> newChildren) const
 {
     auto copy = withChildrenUnsafe(std::move(newChildren));
     copy.inferLocalSchema();
     return copy;
 }
 
-Schema<Field, Unordered> UDFLogicalOperator::getOutputSchema() const
+Schema<Field, Unordered> UDFMapLogicalOperator::getOutputSchema() const
 {
     PRECONDITION(outputSchema.has_value(), "Accessed output schema before calling schema inference");
     return NES::bindToOperator(self.lock(), outputSchema.value());
 }
 
-Schema<Field, Ordered> UDFLogicalOperator::getOrderedOutputSchema(const ChildOutputOrderProvider orderProvider) const
+Schema<Field, Ordered> UDFMapLogicalOperator::getOrderedOutputSchema(const ChildOutputOrderProvider orderProvider) const
 {
     /// The child's fields in their order, then the results in the order of the calls.
     std::vector<UnqualifiedUnboundField> fields = orderProvider(child) | RangeUnbinder{} | std::ranges::to<std::vector>();
@@ -176,41 +176,41 @@ Schema<Field, Ordered> UDFLogicalOperator::getOrderedOutputSchema(const ChildOut
     return NES::bindToOperator(self.lock(), std::move(orderedOrCollisions).value());
 }
 
-std::vector<LogicalOperator> UDFLogicalOperator::getChildren() const
+std::vector<LogicalOperator> UDFMapLogicalOperator::getChildren() const
 {
     return {child};
 }
 
-LogicalOperator UDFLogicalOperator::getChild() const
+LogicalOperator UDFMapLogicalOperator::getChild() const
 {
     return child;
 }
 
-Reflected Reflector<TypedLogicalOperator<UDFLogicalOperator>>::operator()(
-    const TypedLogicalOperator<UDFLogicalOperator>& op, const ReflectionContext& context) const
+Reflected Reflector<TypedLogicalOperator<UDFMapLogicalOperator>>::operator()(
+    const TypedLogicalOperator<UDFMapLogicalOperator>& op, const ReflectionContext& context) const
 {
-    return context.reflect(detail::ReflectedUDFLogicalOperator{.operatorId = op.getId(), .calls = op->getCalls()});
+    return context.reflect(detail::ReflectedUDFMapLogicalOperator{.operatorId = op.getId(), .calls = op->getCalls()});
 }
 
-Unreflector<TypedLogicalOperator<UDFLogicalOperator>>::Unreflector(ContextType plan) : plan(std::move(plan))
+Unreflector<TypedLogicalOperator<UDFMapLogicalOperator>>::Unreflector(ContextType plan) : plan(std::move(plan))
 {
 }
 
-TypedLogicalOperator<UDFLogicalOperator>
-Unreflector<TypedLogicalOperator<UDFLogicalOperator>>::operator()(const Reflected& rfl, const ReflectionContext& context) const
+TypedLogicalOperator<UDFMapLogicalOperator>
+Unreflector<TypedLogicalOperator<UDFMapLogicalOperator>>::operator()(const Reflected& rfl, const ReflectionContext& context) const
 {
-    auto [operatorId, calls] = context.unreflect<detail::ReflectedUDFLogicalOperator>(rfl);
+    auto [operatorId, calls] = context.unreflect<detail::ReflectedUDFMapLogicalOperator>(rfl);
     auto children = plan->getChildrenFor(operatorId, context);
     if (children.size() != 1)
     {
-        throw CannotDeserialize("UDFLogicalOperator requires exactly one child, but got {}", children.size());
+        throw CannotDeserialize("UDFMapLogicalOperator requires exactly one child, but got {}", children.size());
     }
-    return UDFLogicalOperator::create(children.at(0), std::move(calls));
+    return UDFMapLogicalOperator::create(children.at(0), std::move(calls));
 }
 
 }
 
-std::size_t std::hash<NES::UDFLogicalOperator>::operator()(const NES::UDFLogicalOperator& op) const noexcept
+std::size_t std::hash<NES::UDFMapLogicalOperator>::operator()(const NES::UDFMapLogicalOperator& op) const noexcept
 {
     /// NOLINTNEXTLINE(readability-magic-numbers)
     return folly::hash::commutative_hash_combine_range_generic(17, folly::hash::StdHasher{}, op.calls.begin(), op.calls.end());

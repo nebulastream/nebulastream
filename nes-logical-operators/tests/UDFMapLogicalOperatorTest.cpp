@@ -30,7 +30,7 @@
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
-#include <Operators/UDFLogicalOperator.hpp>
+#include <Operators/UDFMapLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
@@ -49,7 +49,7 @@ namespace
 {
 
 /// NOLINTBEGIN(bugprone-unchecked-optional-access)
-class UDFLogicalOperatorTest : public ::testing::Test
+class UDFMapLogicalOperatorTest : public ::testing::Test
 {
 public:
     static TypedLogicalOperator<SourceDescriptorLogicalOperator> makeSource()
@@ -94,10 +94,10 @@ public:
     }
 };
 
-TEST_F(UDFLogicalOperatorTest, AppendsNullableResultsToTheChildsFields)
+TEST_F(UDFMapLogicalOperatorTest, AppendsNullableResultsToTheChildsFields)
 {
     const LogicalOperator source = makeSource();
-    const auto udf = UDFLogicalOperator::create(source, {{Identifier::parse("result"), makeCall(source)}});
+    const auto udf = UDFMapLogicalOperator::create(source, {{Identifier::parse("result"), makeCall(source)}});
 
     EXPECT_EQ(udf->getExecution(), UdfExecution::InProcess);
     const auto schema = udf->getOutputSchema();
@@ -108,16 +108,16 @@ TEST_F(UDFLogicalOperatorTest, AppendsNullableResultsToTheChildsFields)
     EXPECT_TRUE(result->getDataType().nullable);
 }
 
-TEST_F(UDFLogicalOperatorTest, RejectsAResultNamedLikeAChildField)
+TEST_F(UDFMapLogicalOperatorTest, RejectsAResultNamedLikeAChildField)
 {
     const LogicalOperator source = makeSource();
-    EXPECT_ANY_THROW(UDFLogicalOperator::create(source, {{Identifier::parse("a"), makeCall(source)}}));
+    EXPECT_ANY_THROW(UDFMapLogicalOperator::create(source, {{Identifier::parse("a"), makeCall(source)}}));
 }
 
-TEST_F(UDFLogicalOperatorTest, ReflectionRoundTripKeepsTheCalls)
+TEST_F(UDFMapLogicalOperatorTest, ReflectionRoundTripKeepsTheCalls)
 {
     const LogicalOperator source = makeSource();
-    const auto udf = UDFLogicalOperator::create(source, {{Identifier::parse("result"), makeCall(source)}});
+    const auto udf = UDFMapLogicalOperator::create(source, {{Identifier::parse("result"), makeCall(source)}});
     const auto sinkDescriptor = createSinkDescriptor(
         Identifier::parse("test_sink"),
         Schema<UnqualifiedUnboundField, Ordered>{
@@ -128,7 +128,7 @@ TEST_F(UDFLogicalOperatorTest, ReflectionRoundTripKeepsTheCalls)
 
     const auto restored = QueryPlanSerializationUtil::deserializeQueryPlan(QueryPlanSerializationUtil::serializeQueryPlan(plan));
 
-    const auto udfs = getOperatorByType<UDFLogicalOperator>(restored);
+    const auto udfs = getOperatorByType<UDFMapLogicalOperator>(restored);
     ASSERT_EQ(udfs.size(), 1U);
     ASSERT_EQ(udfs[0]->getCalls().size(), 1U);
     const auto call = udfs[0]->getCalls().front().second.tryGetAs<UDFCallLogicalFunction>();

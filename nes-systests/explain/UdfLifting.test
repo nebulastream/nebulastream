@@ -24,7 +24,7 @@ SELECT inc(a) AS x, inc(b) AS y FROM nums INTO FILE();
 == Optimized Global Plan ==
 SINK(FILE)
   PROJECTION(fields: [__UDF_CALL_0 as X, __UDF_CALL_1 as Y])
-    UDF(execution: InProcess, calls: [__UDF_CALL_0 = INC(A), __UDF_CALL_1 = INC(B)])
+    UDFMap(execution: InProcess, calls: [__UDF_CALL_0 = INC(A), __UDF_CALL_1 = INC(B)])
       PROJECTION(fields: [A, B])
         SOURCE(NUMS)
 ==END==
@@ -36,7 +36,7 @@ SELECT inc(a + b) * 2 AS x FROM nums INTO FILE();
 == Optimized Global Plan ==
 SINK(FILE)
   PROJECTION(fields: [__UDF_CALL_1 * 2 as X])
-    UDF(execution: InProcess, calls: [__UDF_CALL_1 = INC(__UDF_ARG_0)])
+    UDFMap(execution: InProcess, calls: [__UDF_CALL_1 = INC(__UDF_ARG_0)])
       PROJECTION(fields: [A, B, A + B as __UDF_ARG_0])
         PROJECTION(fields: [A, B])
           SOURCE(NUMS)
@@ -49,9 +49,9 @@ SELECT inc(inc(a)) AS x FROM nums INTO FILE();
 == Optimized Global Plan ==
 SINK(FILE)
   PROJECTION(fields: [__UDF_CALL_1 as X])
-    UDF(execution: InProcess, calls: [__UDF_CALL_1 = INC(__UDF_CALL_0)])
+    UDFMap(execution: InProcess, calls: [__UDF_CALL_1 = INC(__UDF_CALL_0)])
       PROJECTION(fields: [__UDF_CALL_0])
-        UDF(execution: InProcess, calls: [__UDF_CALL_0 = INC(A)])
+        UDFMap(execution: InProcess, calls: [__UDF_CALL_0 = INC(A)])
           PROJECTION(fields: [A])
             SOURCE(NUMS)
 ==END==
@@ -76,7 +76,7 @@ SINK(FILE)
   PROJECTION(fields: [A])
     SELECTION(__UDF_PRED_0)
       PROJECTION(fields: [A, __UDF_CALL_1 as __UDF_PRED_0])
-        UDF(execution: InProcess, calls: [__UDF_CALL_1 = POSITIVE(A)])
+        UDFMap(execution: InProcess, calls: [__UDF_CALL_1 = POSITIVE(A)])
           PROJECTION(fields: [A])
             SOURCE(NUMS)
 ==END==
@@ -92,7 +92,7 @@ SELECT inc_process(a) AS x FROM nums INTO FILE();
 == Optimized Global Plan ==
 SINK(FILE)
   PROJECTION(fields: [__UDF_CALL_0 as X])
-    UDF(execution: OutOfProcess, calls: [__UDF_CALL_0 = INC_PROCESS(A)])
+    UDFMap(execution: OutOfProcess, calls: [__UDF_CALL_0 = INC_PROCESS(A)])
       PROJECTION(fields: [A])
         SOURCE(NUMS)
 ==END==

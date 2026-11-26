@@ -12,7 +12,7 @@
     limitations under the License.
 */
 
-#include <LoweringRules/LowerToPhysical/LowerToPhysicalUDF.hpp>
+#include <LoweringRules/LowerToPhysical/LowerToPhysicalUDFMap.hpp>
 
 #include <algorithm>
 #include <cstdint>
@@ -31,7 +31,7 @@
 #include <Functions/UDFCallLogicalFunction.hpp>
 #include <LoweringRules/AbstractLoweringRule.hpp>
 #include <Operators/LogicalOperator.hpp>
-#include <Operators/UDFLogicalOperator.hpp>
+#include <Operators/UDFMapLogicalOperator.hpp>
 #include <Traits/FieldMappingTrait.hpp>
 #include <Traits/MemoryLayoutTypeTrait.hpp>
 #include <Util/SchemaFactory.hpp>
@@ -43,17 +43,17 @@
 #include <LoweringRuleRegistry.hpp>
 #include <PhysicalOperator.hpp>
 #include <ScanPhysicalOperator.hpp>
-#include <UDFBatchPhysicalOperator.hpp>
-#include <UDFPhysicalOperator.hpp>
+#include <UDFMapBatchPhysicalOperator.hpp>
+#include <UDFMapPhysicalOperator.hpp>
 #include <UdfInterpreter.hpp>
 #include <UdfDescriptor.hpp>
 
 namespace NES
 {
 
-LoweringRuleResultSubgraph LowerToPhysicalUDF::apply(LogicalOperator logicalOperator)
+LoweringRuleResultSubgraph LowerToPhysicalUDFMap::apply(LogicalOperator logicalOperator)
 {
-    const auto udf = logicalOperator.getAs<UDFLogicalOperator>();
+    const auto udf = logicalOperator.getAs<UDFMapLogicalOperator>();
     if (udf->getExecution() != UdfExecution::InProcess)
     {
         throw NotImplemented("{} UDF execution", magic_enum::enum_name(udf->getExecution()));
@@ -70,8 +70,8 @@ LoweringRuleResultSubgraph LowerToPhysicalUDF::apply(LogicalOperator logicalOper
     std::vector<QualifiedUnboundField> batchFields(inputSchema.begin(), inputSchema.end());
 
     std::vector<UdfDescriptor> descriptors;
-    std::vector<UDFBatchPhysicalOperator::Argument> arguments;
-    std::vector<UDFPhysicalOperator::Result> results;
+    std::vector<UDFMapBatchPhysicalOperator::Argument> arguments;
+    std::vector<UDFMapPhysicalOperator::Result> results;
     for (const auto& [name, function] : udf->getCalls())
     {
         const auto call = function.tryGetAs<UDFCallLogicalFunction>();
@@ -173,11 +173,11 @@ LoweringRuleResultSubgraph LowerToPhysicalUDF::apply(LogicalOperator logicalOper
     {
         if (conf.inProcessUdfCalls == InProcessUdfCalls::BATCH)
         {
-            return UDFBatchPhysicalOperator(
+            return UDFMapBatchPhysicalOperator(
                 std::move(arguments),
                 results
                     | std::views::transform([](const auto& result)
-                                            { return UDFBatchPhysicalOperator::Result{.field = result.field, .type = result.type}; })
+                                            { return UDFMapBatchPhysicalOperator::Result{.field = result.field, .type = result.type}; })
                     | std::ranges::to<std::vector>(),
                 descriptors,
                 interpreter,
@@ -187,11 +187,11 @@ LoweringRuleResultSubgraph LowerToPhysicalUDF::apply(LogicalOperator logicalOper
                     | std::ranges::to<std::vector>(),
                 conf.inProcessUdfFusion);
         }
-        return UDFPhysicalOperator(
+        return UDFMapPhysicalOperator(
             arguments
                 | std::views::transform(
                     [](const auto& argument)
-                    { return UDFPhysicalOperator::Argument{.function = argument.function, .declaredType = argument.declaredType}; })
+                    { return UDFMapPhysicalOperator::Argument{.function = argument.function, .declaredType = argument.declaredType}; })
                 | std::ranges::to<std::vector>(),
             std::move(results),
             descriptors,

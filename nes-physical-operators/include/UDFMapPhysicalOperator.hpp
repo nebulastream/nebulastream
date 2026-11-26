@@ -31,9 +31,9 @@ namespace NES
 
 class UdfStage;
 
-/// Runs the UDFs of a UDFLogicalOperator in the worker: marshals the arguments of all of them, makes one call into the UdfStage
+/// Runs the UDFs of a UDFMapLogicalOperator in the worker: marshals the arguments of all of them, makes one call into the UdfStage
 /// per record, and writes the results to the record.
-class UDFPhysicalOperator final : public PhysicalOperatorConcept
+class UDFMapPhysicalOperator final : public PhysicalOperatorConcept
 {
 public:
     struct Argument
@@ -50,7 +50,7 @@ public:
 
     /// Loads the UDFs. `arguments` holds the arguments of all of them one after the other, and `results` one entry per UDF. With
     /// `fused`, all UDFs of a record run in one call into the language, see UdfStage.
-    UDFPhysicalOperator(
+    UDFMapPhysicalOperator(
         std::vector<Argument> arguments,
         std::vector<Result> results,
         const std::vector<UdfDescriptor>& udfs,

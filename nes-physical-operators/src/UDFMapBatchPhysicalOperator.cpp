@@ -12,7 +12,7 @@
     limitations under the License.
 */
 
-#include <UDFBatchPhysicalOperator.hpp>
+#include <UDFMapBatchPhysicalOperator.hpp>
 
 #include <algorithm>
 #include <array>
@@ -243,7 +243,7 @@ private:
 
 /// The stage throws UdfExecutionError on a recoverable failure; the throw unwinds out of nautilus::invoke and fails only the
 /// query (the worker survives).
-void runUdfs(const UDFBatchPhysicalOperator::Batch* batch, TupleBuffer* buffer, const uint64_t rows, AbstractBufferProvider* bufferProvider)
+void runUdfs(const UDFMapBatchPhysicalOperator::Batch* batch, TupleBuffer* buffer, const uint64_t rows, AbstractBufferProvider* bufferProvider)
 {
     buffer->setNumberOfTuples(rows);
     if (batch->stage->isFused())
@@ -288,7 +288,7 @@ size_t columnOf(const ArrowBufferRef& layout, const Record::RecordFieldIdentifie
 }
 }
 
-UDFBatchPhysicalOperator::UDFBatchPhysicalOperator(
+UDFMapBatchPhysicalOperator::UDFMapBatchPhysicalOperator(
     std::vector<Argument> arguments,
     std::vector<Result> results,
     const std::vector<UdfDescriptor>& udfs,
@@ -315,7 +315,7 @@ UDFBatchPhysicalOperator::UDFBatchPhysicalOperator(
     batch->layout = std::move(batchLayout);
 }
 
-void UDFBatchPhysicalOperator::setup(ExecutionContext&, CompilationContext& compilationContext) const
+void UDFMapBatchPhysicalOperator::setup(ExecutionContext&, CompilationContext& compilationContext) const
 {
     for (const auto& argument : arguments)
     {
@@ -323,13 +323,13 @@ void UDFBatchPhysicalOperator::setup(ExecutionContext&, CompilationContext& comp
     }
 }
 
-void UDFBatchPhysicalOperator::open(ExecutionContext& ctx, RecordBuffer& recordBuffer) const
+void UDFMapBatchPhysicalOperator::open(ExecutionContext& ctx, RecordBuffer& recordBuffer) const
 {
     openChild(ctx, recordBuffer);
     ctx.setLocalOperatorState(id, std::make_unique<UdfBatchState>(RecordBuffer{ctx.allocateBuffer()}));
 }
 
-void UDFBatchPhysicalOperator::execute(ExecutionContext& ctx, Record& record) const
+void UDFMapBatchPhysicalOperator::execute(ExecutionContext& ctx, Record& record) const
 {
     auto* const state = dynamic_cast<UdfBatchState*>(ctx.getLocalState(id));
     Record batchRecord = record;
@@ -352,7 +352,7 @@ void UDFBatchPhysicalOperator::execute(ExecutionContext& ctx, Record& record) co
     state->numberOfRecords = state->numberOfRecords + written.writtenRecords;
 }
 
-void UDFBatchPhysicalOperator::close(ExecutionContext& ctx, RecordBuffer& recordBuffer) const
+void UDFMapBatchPhysicalOperator::close(ExecutionContext& ctx, RecordBuffer& recordBuffer) const
 {
     const auto* const state = dynamic_cast<UdfBatchState*>(ctx.getLocalState(id));
     if (state->numberOfRecords > uint64_t{0})
@@ -362,7 +362,7 @@ void UDFBatchPhysicalOperator::close(ExecutionContext& ctx, RecordBuffer& record
     closeChild(ctx, recordBuffer);
 }
 
-void UDFBatchPhysicalOperator::processBatch(ExecutionContext& ctx) const
+void UDFMapBatchPhysicalOperator::processBatch(ExecutionContext& ctx) const
 {
     auto* const state = dynamic_cast<UdfBatchState*>(ctx.getLocalState(id));
     const auto bufferProvider = ctx.pipelineMemoryProvider.bufferProvider;
@@ -380,12 +380,12 @@ void UDFBatchPhysicalOperator::processBatch(ExecutionContext& ctx) const
     }
 }
 
-std::optional<PhysicalOperator> UDFBatchPhysicalOperator::getChild() const
+std::optional<PhysicalOperator> UDFMapBatchPhysicalOperator::getChild() const
 {
     return child;
 }
 
-void UDFBatchPhysicalOperator::setChild(PhysicalOperator child)
+void UDFMapBatchPhysicalOperator::setChild(PhysicalOperator child)
 {
     this->child = std::move(child);
 }

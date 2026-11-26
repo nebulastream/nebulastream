@@ -66,7 +66,7 @@ teardown() {
   fi
   run $NES_CLI -t tests/good/udf-function-in-process.yaml dump
   [ "$status" -eq 0 ]
-  assert_output --partial "UDF(execution: InProcess"
+  assert_output --partial "UDFMap(execution: InProcess"
 }
 
 @test "nebucli dump with catalog function topology" {

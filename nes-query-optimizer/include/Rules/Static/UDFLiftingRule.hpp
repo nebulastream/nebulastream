@@ -25,7 +25,7 @@
 namespace NES
 {
 
-/// Pulls UDF calls that do not execute inside the query pipeline out of selections and projections, into UDFLogicalOperators:
+/// Pulls UDF calls that do not execute inside the query pipeline out of selections and projections, into UDFMapLogicalOperators:
 ///   child -> pre-projection -> UDF operator -> original expressions, reading the call results
 /// The pre-projection computes the arguments that are neither fields nor constants. The calls that can run together become
 /// one operator, which fuses them; Inline UDFs stay in their expressions. A join predicate needs both sides of the join, so

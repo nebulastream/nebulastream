@@ -83,7 +83,7 @@ Disadvantage: a whole extra subsystem — a new interpreter-hosting executable, 
 
 Chosen: A2a for v1, behind a `UdfBackend` interface, with A2b as a documented v2.
 A2a already satisfies G3 for every *recoverable* failure, which is the common case; only fatal native crashes remain, and those are NG1 for v1.
-The `UdfBackend` seam makes v2 a localized change: `SidecarBackend` satisfies the same interface, so the catalog, DDL, logical function, resolution rule, lowering, `UDFPhysicalOperator`, exception code, and systests are all untouched when isolation is added.
+The `UdfBackend` seam makes v2 a localized change: `SidecarBackend` satisfies the same interface, so the catalog, DDL, logical function, resolution rule, lowering, `UDFMapPhysicalOperator`, exception code, and systests are all untouched when isolation is added.
 This keeps the reversible-decision cost near zero while shipping a much smaller v1.
 
 ## A3 — Resolve the UDF name at parse time vs. a two-phase resolution rule
@@ -189,12 +189,12 @@ flowchart TD
       Q["SELECT myUdf(a,b) ..."] --> P["parse: generic functionCall<br/>-> UDFCallLogicalFunction (name-only)"]
       P --> R["UDFResolutionRule (holds UdfCatalog*)<br/>-> attaches UdfDescriptor"]
       R --> T["withInferredDataType<br/>validate arg types, set result type + nullability"]
-      T --> LI["UDFLiftingRule<br/>-> pre-projection, UDFLogicalOperator, post-projection"]
-      LI --> L["LowerToPhysicalUDF<br/>-> UDFPhysicalOperator(argFns, results, UdfStage, Arrow batch layout)"]
+      T --> LI["UDFLiftingRule<br/>-> pre-projection, UDFMapLogicalOperator, post-projection"]
+      LI --> L["LowerToPhysicalUDFMap<br/>-> UDFMapPhysicalOperator(argFns, results, UdfStage, Arrow batch layout)"]
     end
 
     subgraph Execution
-      L --> M["UDFPhysicalOperator::execute(ctx, record)<br/>record + arguments -> Arrow batch"]
+      L --> M["UDFMapPhysicalOperator::execute(ctx, record)<br/>record + arguments -> Arrow batch"]
       M -->|batch full, or close| IV["nautilus::invoke(runUdfs, batch)"]
       IV --> BE["UdfStage::executeBatch -> execute_udf_batch per UDF"]
       BE -->|UDF_ERROR| EX["throw UdfExecutionError(3007)"]
@@ -223,7 +223,7 @@ classDiagram
       -vector~UdfBackend~ backends
       +executeBatch(udf, ArrowArray* arguments, ArrowArray* result) void
     }
-    class UDFPhysicalOperator {
+    class UDFMapPhysicalOperator {
       -shared_ptr~UdfStage~ stage
       -vector~Argument~ arguments
       -shared_ptr~ArrowBufferRef~ batchLayout
@@ -233,7 +233,7 @@ classDiagram
     }
     UdfBackend <|.. InProcessBackend
     UdfBackend <|.. SidecarBackend
-    UDFPhysicalOperator o-- UdfStage
+    UDFMapPhysicalOperator o-- UdfStage
     UdfStage o-- UdfBackend
 ```
 
@@ -271,11 +271,11 @@ The catalog is instantiated at the app entry points and threaded into the `Query
 Calling `myUdf(a, b)` needs no grammar change: it parses through the generic `functionCall` rule, and `LogicalFunctionProvider` returns a name-only `UDFCallLogicalFunction` placeholder when the built-in registry misses.
 `UDFResolutionRule` attaches the `UdfDescriptor` from the catalog before type inference.
 `UDFCallLogicalFunction::withInferredDataType` validates argument types/arity against the signature and sets the result type and nullability.
-`UDFLiftingRule` then moves every call that is not Inline into a `UDFLogicalOperator`. `LowerToPhysicalUDF` builds its `UDFPhysicalOperator`, whose `UdfStage` calls `UdfBackend::create(descriptor)` per UDF (which, in v1, `dlopen`s the `.so` and calls `initialize_udf`).
+`UDFLiftingRule` then moves every call that is not Inline into a `UDFMapLogicalOperator`. `LowerToPhysicalUDFMap` builds its `UDFMapPhysicalOperator`, whose `UdfStage` calls `UdfBackend::create(descriptor)` per UDF (which, in v1, `dlopen`s the `.so` and calls `initialize_udf`).
 
 ## Execution (G1)
 
-`UDFPhysicalOperator` batches records within the pipeline, like an emit followed by a scan. `open` opens the child and allocates a buffer of an Arrow layout (`ArrowBufferRef`) with a column for each field of the input records, each argument and each result. `execute` evaluates the arguments of all its UDFs and writes them, with the record, into the batch. When the batch is full, and on `close`, the operator finalizes it and makes one `nautilus::invoke` call: for each UDF, it exports the argument columns through the Arrow C Data Interface without copying, calls `execute_udf_batch` through `UdfStage` and `InProcessBackend`, and copies the returned array into the result column. Then it reads the records of the batch, now with the results, and passes them to the child. The child is opened and closed once, with the operator, so a pipeline invocation still emits one chunk. A processed batch stays alive as a child buffer of the next one, because operators downstream may keep pointing into it, like an Arrow emit that copies VARSIZED values only when its buffer is complete.
+`UDFMapPhysicalOperator` batches records within the pipeline, like an emit followed by a scan. `open` opens the child and allocates a buffer of an Arrow layout (`ArrowBufferRef`) with a column for each field of the input records, each argument and each result. `execute` evaluates the arguments of all its UDFs and writes them, with the record, into the batch. When the batch is full, and on `close`, the operator finalizes it and makes one `nautilus::invoke` call: for each UDF, it exports the argument columns through the Arrow C Data Interface without copying, calls `execute_udf_batch` through `UdfStage` and `InProcessBackend`, and copies the returned array into the result column. Then it reads the records of the batch, now with the results, and passes them to the child. The child is opened and closed once, with the operator, so a pipeline invocation still emits one chunk. A processed batch stays alive as a child buffer of the next one, because operators downstream may keep pointing into it, like an Arrow emit that copies VARSIZED values only when its buffer is complete.
 
 The CPython bridge imports the batch with pyarrow, converts each column to a list, calls the function once per row, and builds the result array with `pa.array`. A worker thread keeps its Python thread state across calls: `PyGILState_Ensure` on a thread without one creates a thread state, and the matching release destroys it again, which unmaps its frame stack and cost more than the call itself.
 
@@ -448,7 +448,7 @@ A selection evaluates its predicate into a field the same way, filters on that f
 
 **What ends up in one operator.** Calls run together in one operator if they share an execution, a language and a bridge library, and if none reads the result of another. A call that reads another call gets its own operator above it, as does a call that cannot be fused with the others. The same call on the same fields runs once per row, so a non-deterministic UDF used twice in a projection returns one value. A selection and a projection above it do not share calls.
 
-**Fusing.** A `UDFPhysicalOperator` runs all its UDFs on the same batch, one `execute_udf_batch` call per UDF and batch, so CPython takes the GIL once per UDF and batch rather than per row.
+**Fusing.** A `UDFMapPhysicalOperator` runs all its UDFs on the same batch, one `execute_udf_batch` call per UDF and batch, so CPython takes the GIL once per UDF and batch rather than per row.
 
 **Joins.** A join predicate needs both sides of the join, so it cannot read from an operator below the join. A non-Inline UDF in a join predicate fails the query with `QueryInvalid`.
 
@@ -464,7 +464,7 @@ Ordered build sequence:
 1. ABI header + `nes-udf` skeleton + `UdfCatalog`/`UdfDescriptor` (+ reflection) + `UdfCatalogTest`.
 2. `CREATE FUNCTION` grammar + `StatementBinder` + `UdfStatementHandler` + entry-point wiring + binder test.
 3. `UDFCallLogicalFunction` + `LogicalFunctionProvider` fallback + `UDFResolutionRule` + `SemanticAnalyzer` wiring + logical test.
-4. `UdfBackend`/`InProcessBackend` + `UDFLogicalOperator` + `UDFLiftingRule` + `UdfStage` + `UDFPhysicalOperator` + trampoline.
+4. `UdfBackend`/`InProcessBackend` + `UDFMapLogicalOperator` + `UDFLiftingRule` + `UdfStage` + `UDFMapPhysicalOperator` + trampoline.
 5. `EXCEPTION(UdfExecutionError, 3007, ...)` in `ExceptionDefinitions.inc` + type-mapping table.
 6. `nes-systests/udf/` positive + negative (`ERROR 3007`) systests + build-gating.
 

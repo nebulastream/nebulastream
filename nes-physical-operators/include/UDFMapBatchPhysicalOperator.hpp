@@ -33,11 +33,11 @@ namespace NES
 class UdfStage;
 class ArrowBufferRef;
 
-/// Runs the UDFs of a UDFLogicalOperator in the worker on batches of records, like a pipeline breaker inside the pipeline: execute
+/// Runs the UDFs of a UDFMapLogicalOperator in the worker on batches of records, like a pipeline breaker inside the pipeline: execute
 /// writes each record together with the values of the UDFs' arguments into an Arrow batch. Once the batch is full, and on close,
 /// every UDF runs once on the batch, see UdfBackend::executeBatch, its result becomes a column of the batch, and the records of the
 /// batch go on to the child. The child is opened and closed once, with the operator.
-class UDFBatchPhysicalOperator final : public PhysicalOperatorConcept
+class UDFMapBatchPhysicalOperator final : public PhysicalOperatorConcept
 {
 public:
     struct Argument
@@ -69,7 +69,7 @@ public:
     /// Loads the UDFs. `arguments` holds the arguments of all of them one after the other, and `results` one entry per UDF.
     /// `batchLayout` has a column for each field of the input records, each argument and each result. The records that go on to
     /// the child have the `outputFields`. With `fused`, all UDFs run on a batch in one call into the language, see UdfStage.
-    UDFBatchPhysicalOperator(
+    UDFMapBatchPhysicalOperator(
         std::vector<Argument> arguments,
         std::vector<Result> results,
         const std::vector<UdfDescriptor>& udfs,

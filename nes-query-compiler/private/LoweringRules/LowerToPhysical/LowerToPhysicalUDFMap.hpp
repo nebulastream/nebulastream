@@ -22,9 +22,9 @@
 namespace NES
 {
 
-struct LowerToPhysicalUDF : AbstractLoweringRule
+struct LowerToPhysicalUDFMap : AbstractLoweringRule
 {
-    explicit LowerToPhysicalUDF(QueryExecutionConfiguration conf) : conf(std::move(conf)) { }
+    explicit LowerToPhysicalUDFMap(QueryExecutionConfiguration conf) : conf(std::move(conf)) { }
 
     LoweringRuleResultSubgraph apply(LogicalOperator logicalOperator) override;
 

@@ -36,7 +36,7 @@
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
-#include <Operators/UDFLogicalOperator.hpp>
+#include <Operators/UDFMapLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Sinks/SinkCatalog.hpp>
 #include <Sources/SourceDescriptor.hpp>
@@ -233,7 +233,7 @@ constexpr size_t UDF_PROCESS_SOURCE_INFLIGHT_BUFFERS = 256;
 
 /// Replaces an out-of-process UDF operator by a sink and a source on its node, which exchange the batches with the process. The sink
 /// becomes a plan of its own; the source takes the operator's place in the current plan.
-LogicalOperator splitOutOfProcessUdfOperator(DecompositionContext& context, const TypedLogicalOperator<UDFLogicalOperator>& udf)
+LogicalOperator splitOutOfProcessUdfOperator(DecompositionContext& context, const TypedLogicalOperator<UDFMapLogicalOperator>& udf)
 {
     const auto child = udf->getChild();
     const auto node = getPlacementFor(udf);
@@ -359,7 +359,7 @@ LogicalOperator decomposePlanRecursive(DecompositionContext& context, const Logi
     }
 
     auto assigned = op.withChildren({std::move(assignedChildren)});
-    if (const auto udf = assigned.tryGetAs<UDFLogicalOperator>();
+    if (const auto udf = assigned.tryGetAs<UDFMapLogicalOperator>();
         udf.has_value() && udf.value()->getExecution() == UdfExecution::OutOfProcess)
     {
         return splitOutOfProcessUdfOperator(context, udf.value());

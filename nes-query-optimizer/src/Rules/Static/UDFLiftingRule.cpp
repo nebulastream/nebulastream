@@ -41,7 +41,7 @@
 #include <Operators/ProjectionLogicalOperator.hpp>
 #include <Operators/SelectionLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
-#include <Operators/UDFLogicalOperator.hpp>
+#include <Operators/UDFMapLogicalOperator.hpp>
 #include <Operators/Windows/JoinLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Rules/Barriers/FixedPlanStructureBarrier.hpp>
@@ -302,7 +302,7 @@ private:
         {
             argumentSubstitution.emplace_back(argument, accessOutput(pre, name));
         }
-        std::vector<UDFLogicalOperator::NamedCall> namedCalls;
+        std::vector<UDFMapLogicalOperator::NamedCall> namedCalls;
         for (const auto& call : calls)
         {
             namedCalls.emplace_back(
@@ -312,7 +312,7 @@ private:
                     | std::views::transform([&](const LogicalFunction& argument) { return substitute(argument, argumentSubstitution); })
                     | std::ranges::to<std::vector>()));
         }
-        const LogicalOperator stage = UDFLogicalOperator::create(pre, namedCalls);
+        const LogicalOperator stage = UDFMapLogicalOperator::create(pre, namedCalls);
 
         Substitution callSubstitution;
         for (const auto& [call, namedCall] : std::views::zip(calls, namedCalls))

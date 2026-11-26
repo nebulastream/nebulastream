@@ -12,7 +12,7 @@
     limitations under the License.
 */
 
-#include <UDFPhysicalOperator.hpp>
+#include <UDFMapPhysicalOperator.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -71,7 +71,7 @@ void executeStageRow(
 }
 }
 
-UDFPhysicalOperator::UDFPhysicalOperator(
+UDFMapPhysicalOperator::UDFMapPhysicalOperator(
     std::vector<Argument> arguments,
     std::vector<Result> results,
     const std::vector<UdfDescriptor>& udfs,
@@ -81,7 +81,7 @@ UDFPhysicalOperator::UDFPhysicalOperator(
 {
 }
 
-void UDFPhysicalOperator::setup(ExecutionContext&, CompilationContext& compilationContext) const
+void UDFMapPhysicalOperator::setup(ExecutionContext&, CompilationContext& compilationContext) const
 {
     for (const auto& argument : arguments)
     {
@@ -89,7 +89,7 @@ void UDFPhysicalOperator::setup(ExecutionContext&, CompilationContext& compilati
     }
 }
 
-void UDFPhysicalOperator::execute(ExecutionContext& ctx, Record& record) const
+void UDFMapPhysicalOperator::execute(ExecutionContext& ctx, Record& record) const
 {
     auto& arena = ctx.pipelineMemoryProvider.arena;
     const auto argCount = arguments.size();
@@ -154,12 +154,12 @@ void UDFPhysicalOperator::execute(ExecutionContext& ctx, Record& record) const
     executeChild(ctx, record);
 }
 
-std::optional<PhysicalOperator> UDFPhysicalOperator::getChild() const
+std::optional<PhysicalOperator> UDFMapPhysicalOperator::getChild() const
 {
     return child;
 }
 
-void UDFPhysicalOperator::setChild(PhysicalOperator child)
+void UDFMapPhysicalOperator::setChild(PhysicalOperator child)
 {
     this->child = std::move(child);
 }
