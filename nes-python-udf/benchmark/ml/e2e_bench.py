@@ -216,6 +216,7 @@ def main():
     parser.add_argument("--allow-dirty", action="store_true", help="for trial runs only: run with uncommitted changes")
     parser.add_argument("--sizing", default="E129", help="bench.py experiments (comma-separated) that size the sources")
     parser.add_argument("--codon-results", default="E132", help="run.sh experiments that say which verbatim posts Codon compiles")
+    parser.add_argument("--keep-data", action="store_true", help="keep the generated inputs, e.g. to rerun the test file")
     parser.add_argument("--max-bytes", type=float, default=300e6, help="input bytes per source at most")
     parser.add_argument("cases", nargs="+")
     arguments = parser.parse_args()
@@ -435,7 +436,8 @@ def main():
                       f"({record['rows_small']}/{record['rows_large']} rows, {record['seconds_small']}/{record['seconds_large']} s)"
                       f"{'  ' + record['error'] if 'error' in record else ''}", flush=True)
         print(f"{case.name}: return code {return_code}, {round(time.time() - started)} s", flush=True)
-        shutil.rmtree(data_dir, ignore_errors=True)  # the inputs can take gigabytes of the RAM disk
+        if not arguments.keep_data:
+            shutil.rmtree(data_dir, ignore_errors=True)  # the inputs can take gigabytes of the RAM disk
 
 
 def verbatim_compiles(case_name, experiments):
