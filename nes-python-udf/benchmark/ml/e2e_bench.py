@@ -213,12 +213,13 @@ def main():
     parser.add_argument("--data", default="/dev/shm/nes-ml-e2e")
     parser.add_argument("--scratch", default="/tmp/nes-ml-e2e")
     parser.add_argument("--shapes", default="pre,post,e2e")
+    parser.add_argument("--allow-dirty", action="store_true", help="for trial runs only: run with uncommitted changes")
     parser.add_argument("--sizing", default="E129", help="bench.py experiments (comma-separated) that size the sources")
     parser.add_argument("--codon-results", default="E132", help="run.sh experiments that say which verbatim posts Codon compiles")
     parser.add_argument("--max-bytes", type=float, default=300e6, help="input bytes per source at most")
     parser.add_argument("cases", nargs="+")
     arguments = parser.parse_args()
-    if git("status", "--porcelain", "--untracked-files=no"):
+    if git("status", "--porcelain", "--untracked-files=no") and not arguments.allow_dirty:
         raise SystemExit("There are uncommitted changes. Commit them first, so that the recorded commit says what was measured.")
     shapes = arguments.shapes.split(",")
     sizing = bench_times(arguments.sizing.split(","))
