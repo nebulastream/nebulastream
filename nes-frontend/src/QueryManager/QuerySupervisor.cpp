@@ -13,6 +13,7 @@ Licensed under the Apache License, Version 2.0 (the "License");
 */
 
 #include <chrono>
+#include <optional>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -36,6 +37,17 @@ namespace NES
 namespace
 {
 constexpr std::chrono::milliseconds HEARTBEAT_TIMEOUT{1000};
+
+std::optional<std::string> channelOf(const SourceDescriptorLogicalOperator& source)
+{
+    return source.getSourceDescriptor().tryGetFromConfig(ConfigParametersNetworkSource::CHANNEL);
+}
+
+std::optional<std::string> channelOf(const SinkLogicalOperator& sink)
+{
+    const auto descriptor = sink.getSinkDescriptor();
+    return descriptor ? descriptor->tryGetFromConfig(ConfigParametersNetworkSink::CHANNEL) : std::nullopt;
+}
 
 }
 
@@ -129,7 +141,7 @@ void QuerySupervisor::spawnRepairThread()
 
                 /// collect recovery set by collecting all local queries in the same regions
                 std::unordered_set<LocalQuery*> queriesToRestart = collectQueriesToRestart(distributedQuery, missingQueries);
-                rewriteInternalChannels(queriesToRestart);
+                rewriteInternalChannels(distributedQuery, queriesToRestart);
                 restartQueries(std::move(queriesToRestart));
             }
         });
@@ -210,40 +222,63 @@ void QuerySupervisor::collectQueriesToRestartDFS(
 }
 
 
-void QuerySupervisor::rewriteInternalChannels(const std::unordered_set<LocalQuery*>& queries)
+void QuerySupervisor::rewriteInternalChannels(DistributedQueryGuard& guard, const std::unordered_set<LocalQuery*>& queries)
 {
-    /// Regions are restarted as a whole, so both endpoints of every region internal (= non-bridge) channel are in `queries`.
-    /// Whichever endpoint is visited first assigns the new id; the other one picks it up from the map.
-    std::unordered_map<std::string, std::string> newChannelIds;
-    auto newChannelId = [&newChannelIds](const std::string& channel)
+    auto& regions = guard->getRegionAssignment();
+
+    /// outgoing channels of the recovery set: channel id -> region of the sender
+    std::unordered_map<std::string, RegionAssignment::RegionId> senderRegions;
+    for (auto* query : queries)
     {
-        auto [it, inserted] = newChannelIds.try_emplace(channel);
-        if (inserted)
+        for (const auto& sink : getOperatorByType<SinkLogicalOperator>(query->getLocalPlan()))
         {
-            it->second = UUIDToString(generateUUID());
+            if (auto channel = channelOf(sink.get()))
+            {
+                senderRegions.emplace(*channel, regions.getRegion(query->getHost()));
+            }
         }
-        return it->second;
+    }
+
+    /// ingoing channels of the recovery set whose sender is also in the recovery set and in the same region: old id -> new id
+    std::unordered_map<std::string, std::string> newIds;
+    for (auto* query : queries)
+    {
+        for (const auto& source : getOperatorByType<SourceDescriptorLogicalOperator>(query->getLocalPlan()))
+        {
+            auto channel = channelOf(source.get());
+            if (channel && senderRegions.contains(*channel) && senderRegions.at(*channel) == regions.getRegion(query->getHost()))
+            {
+                newIds.emplace(*channel, UUIDToString(generateUUID()));
+            }
+        }
+    }
+
+    auto newIdFor = [&newIds](const std::optional<std::string>& channel) -> std::optional<std::string>
+    {
+        if (auto it = channel ? newIds.find(*channel) : newIds.end(); it != newIds.end())
+        {
+            return it->second;
+        }
+        return std::nullopt;
     };
 
     PlanVisitor<> visitor{PlanVisitor<>::FunctionUpAlt3{
-        [&](const LogicalOperator& op, std::vector<LogicalOperator> children) -> PlanVisitor<>::UpResult
+        [&newIdFor](const LogicalOperator& op, std::vector<LogicalOperator> children) -> PlanVisitor<>::UpResult
         {
             auto rebuilt = op.withChildren(std::move(children));
             if (auto source = rebuilt.tryGetAs<SourceDescriptorLogicalOperator>())
             {
-                auto descriptor = source->get().getSourceDescriptor();
-                if (descriptor.tryGetFromConfig(ConfigParametersNetworkSource::IS_REGION_BRIDGE) == false)
+                if (auto newId = newIdFor(channelOf(source->get())))
                 {
-                    auto channel = newChannelId(descriptor.getFromConfig(ConfigParametersNetworkSource::CHANNEL));
-                    return LogicalOperator{source->get().withUpdatedConfig(ConfigParametersNetworkSource::CHANNEL, channel)};
+                    return LogicalOperator{source->get().withUpdatedConfig(ConfigParametersNetworkSource::CHANNEL, *newId)};
                 }
             }
-            if (auto sink = rebuilt.tryGetAs<SinkLogicalOperator>(); sink && sink->get().getSinkDescriptor())
+            if (auto sink = rebuilt.tryGetAs<SinkLogicalOperator>())
             {
-                auto descriptor = *sink->get().getSinkDescriptor();
-                if (descriptor.tryGetFromConfig(ConfigParametersNetworkSink::IS_REGION_BRIDGE) == false)
+                if (auto newId = newIdFor(channelOf(sink->get())))
                 {
-                    descriptor.setConfig(ConfigParametersNetworkSink::CHANNEL, newChannelId(descriptor.getFromConfig(ConfigParametersNetworkSink::CHANNEL)));
+                    auto descriptor = *sink->get().getSinkDescriptor();
+                    descriptor.setConfig(ConfigParametersNetworkSink::CHANNEL, *newId);
                     return LogicalOperator{sink->get().withSinkDescriptor(std::move(descriptor))};
                 }
             }
@@ -255,10 +290,7 @@ void QuerySupervisor::rewriteInternalChannels(const std::unordered_set<LocalQuer
         query->getLocalPlan() = visitor.apply(query->getLocalPlan());
         for (auto& channel : query->getNetworkSourceChannels())
         {
-            if (auto it = newChannelIds.find(channel); it != newChannelIds.end())
-            {
-                channel = it->second;
-            }
+            channel = newIdFor(channel).value_or(channel);
         }
     }
 }
