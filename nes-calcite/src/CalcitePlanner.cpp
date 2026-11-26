@@ -311,6 +311,10 @@ Request makeRequest(
             fieldProto->set_type(toFieldType(field.getDataType().type));
             fieldProto->set_nullable(field.getDataType().nullable);
         }
+        for (const auto& query : catalog.getQuerySources(source))
+        {
+            sourceProto->add_query_sources(query);
+        }
         /// Also for logical plans, which do not use them: a saved request (NES_CALCITE_DUMP_REQUESTS) can then be planned
         /// down to placed pipelines, too.
         {

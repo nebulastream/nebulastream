@@ -44,6 +44,10 @@ message Source {
   repeated Field fields = 2;
   // The physical sources of this logical source.
   repeated PhysicalSource physical_sources = 3;
+  // Its query sources: queries (SELECT, without INTO, in the dialect of PlanRequest.sql) whose rows are rows of this logical
+  // source, too, besides those of its physical sources. Each must return the source's fields, in order; it may read other
+  // logical sources, but not this one, directly or through their query sources.
+  repeated string query_sources = 4;
 }
 
 message PhysicalSource {

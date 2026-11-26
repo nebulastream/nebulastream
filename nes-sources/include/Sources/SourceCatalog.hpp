@@ -26,6 +26,7 @@
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 #include <Configurations/ConfigField.hpp>
 #include <Configurations/ConfigLiteral.hpp>
@@ -180,6 +181,15 @@ public:
     /// @returns nullopt if the logical source is not registered anymore, else the set of source descriptors associated with it
     [[nodiscard]] std::optional<std::unordered_set<SourceDescriptor>> getPhysicalSources(const LogicalSource& logicalSource) const;
 
+    /// Adds a query source to a logical source: a query (SELECT, without INTO) whose rows are rows of the logical source,
+    /// too, besides those of its physical sources. The planner reads it as a view: it must return the source's fields, and
+    /// it must not read the logical source again, directly or through other query sources.
+    /// @return an error if the logical source does not exist
+    std::expected<void, Exception> addQuerySource(const Identifier& logicalSourceName, std::string query);
+
+    /// @return the query sources of a logical source, in the order they were added; empty if it has none
+    [[nodiscard]] std::vector<std::string> getQuerySources(const LogicalSource& logicalSource) const;
+
     [[nodiscard]] std::unordered_set<LogicalSource> getAllLogicalSources() const;
     [[nodiscard]] std::unordered_map<LogicalSource, std::unordered_set<SourceDescriptor>> getLogicalToPhysicalSourceMapping() const;
 
@@ -190,6 +200,7 @@ private:
     std::unordered_map<Identifier, LogicalSource> namesToLogicalSourceMapping;
     std::unordered_map<PhysicalSourceId, SourceDescriptor> idsToPhysicalSources;
     std::unordered_map<LogicalSource, std::unordered_set<SourceDescriptor>> logicalToPhysicalSourceMapping;
+    std::unordered_map<Identifier, std::vector<std::string>> querySources;
 
     friend PhysicalSourceBuilder;
 };

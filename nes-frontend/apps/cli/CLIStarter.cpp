@@ -133,8 +133,11 @@ struct LogicalSource
     std::vector<SchemaField> schema;
 };
 
+/// A physical source entry defines either a physical source (logical, type, host, ...) or a query source (query): a query
+/// `SELECT ... INTO <logical source>`, whose rows are rows of that logical source, too.
 struct PhysicalSource
 {
+    std::optional<std::string> query;
     std::string logical;
     std::string type;
     std::string host;
@@ -376,6 +379,12 @@ struct convert<NES::CLI::PhysicalSource>
 {
     static bool decode(const Node& node, NES::CLI::PhysicalSource& rhs)
     {
+        if (node["query"])
+        {
+            acceptKeys({"query"}, node);
+            rhs.query = getValue<std::string>(node, "query");
+            return true;
+        }
         acceptKeys({"logical", "type", "host", "parser_config", "source_config"}, node);
         rhs.logical = getValue<std::string>(node, "logical");
         rhs.type = getValue<std::string>(node, "type");
@@ -597,8 +606,13 @@ std::vector<NES::Statement> loadStatements(const NES::CLI::QueryConfig& topology
         statements.emplace_back(NES::CreateLogicalSourceStatement{.name = bindIdentifierName(name), .schema = bindSchema(schemaFields)});
     }
 
-    for (const auto& [logical, type, host, parserConfig, sourceConfig] : physical)
+    for (const auto& [querySource, logical, type, host, parserConfig, sourceConfig] : physical)
     {
+        if (querySource.has_value())
+        {
+            /// See registerQuerySources.
+            continue;
+        }
         statements.emplace_back(
             NES::CreatePhysicalSourceStatement{
                 .attachedTo = bindIdentifierName(logical),
@@ -639,6 +653,27 @@ std::vector<NES::Statement> loadStatements(const NES::CLI::QueryConfig& topology
             NES::CreateModelStatement{.name = name, .path = path, .inputs = toModelFields(input), .outputs = toModelFields(output)});
     }
     return statements;
+}
+
+/// Adds each query source to the logical source that its INTO names. After the statements: the logical sources must exist.
+void registerQuerySources(const NES::CLI::QueryConfig& topologyConfig, NES::SourceCatalog& sourceCatalog)
+{
+    for (const auto& source : topologyConfig.physical)
+    {
+        if (not source.query.has_value())
+        {
+            continue;
+        }
+        const auto [query, into] = NES::Calcite::splitSink(*source.query);
+        if (into.contains('('))
+        {
+            throw NES::InvalidConfigParameter("a query source must write INTO the name of a logical source: {}", *source.query);
+        }
+        if (auto added = sourceCatalog.addQuerySource(bindIdentifierName(into), query); not added)
+        {
+            throw std::move(added).error();
+        }
+    }
 }
 
 NES::QueryOptimizerConfiguration loadQueryOptimizerConfiguration(const NES::CLI::QueryConfig& topologyConfig)
@@ -757,6 +792,7 @@ void doQueryManagement(const argparse::ArgumentParser& program, const argparse::
         loadQueryOptimizerConfiguration(topologyConfig)};
 
     handleStatements(loadStatements(topologyConfig), topologyHandler, sourceHandler, sinkHandler, modelHandler);
+    registerQuerySources(topologyConfig, *sourceCatalog);
 
     if (program.is_subcommand_used("stop"))
     {
@@ -872,6 +908,7 @@ void doQuerySubmission(const argparse::ArgumentParser& program, const argparse::
     NES::SinkStatementHandler sinkHandler{sinkCatalog, NES::RequireHostConfig{}};
     NES::ModelStatementHandler modelHandler{modelCatalog};
     handleStatements(statements, topologyHandler, sourceHandler, sinkHandler, modelHandler);
+    registerQuerySources(topologyConfig, *sourceCatalog);
     const NES::QueryCatalogs catalogs{
         .sourceCatalog = sourceCatalog, .sinkCatalog = sinkCatalog, .workerCatalog = workerCatalog, .modelCatalog = modelCatalog};
 

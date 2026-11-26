@@ -36,6 +36,8 @@ void declareNames(const ClassifiedCreate& create, NameRegistry& registry, SinkBy
             /// A physical source declares no name of its own.
             /// It references a logical source that another statement declares.
             [](const PhysicalSourceDeclaration&) { },
+            /// As a physical source: it references a logical source that another statement declares.
+            [](const QuerySourceDeclaration&) { },
             [&](const ModelDeclaration& declaration)
             {
                 /// A query that infers with a model refers to it, so a model is prefixed like a source.

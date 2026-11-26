@@ -17,6 +17,8 @@
 #include <AntlrSQLParser.h>
 
 #include <memory>
+#include <optional>
+#include <regex>
 #include <utility>
 #include <variant>
 
@@ -58,6 +60,22 @@ CreateDeclaration classify(const SqlParse& parse, CreateStatement create)
     throw TestException("Unsupported CREATE statement: {}", create.sql);
 }
 
+/// `CREATE QUERY SOURCE FOR <logical source> AS <query>`, or nullopt for any other CREATE.
+std::optional<QuerySourceDeclaration> classifyQuerySource(const CreateStatement& create)
+{
+    static const std::regex QuerySource{
+        R"(^\s*CREATE\s+QUERY\s+SOURCE\s+FOR\s+("[^"]+"|[A-Za-z_][A-Za-z0-9_]*)\s+AS\s+([\s\S]*\S)\s*;\s*$)", std::regex::icase};
+    std::smatch match;
+    if (not std::regex_match(create.sql, match, QuerySource))
+    {
+        return std::nullopt;
+    }
+    if (create.attach.has_value())
+    {
+        throw TestException("ATTACH supplies the data of a physical source, but this statement declares a query source: {}", create.sql);
+    }
+    return QuerySourceDeclaration{.logicalSource = match[1].str(), .query = match[2].str()};
+}
 }
 
 ClassifiedTestFile classifyStatements(ParsedTestFile testFile)
@@ -69,6 +87,11 @@ ClassifiedTestFile classifyStatements(ParsedTestFile testFile)
             Overloaded{
                 [&](CreateStatement&& create)
                 {
+                    if (auto querySource = classifyQuerySource(create))
+                    {
+                        classified.setup.push_back(ClassifiedCreate{.parse = nullptr, .declaration = std::move(*querySource)});
+                        return;
+                    }
                     auto parse = std::make_unique<SqlParse>(create.sql);
                     auto declaration = classify(*parse, std::move(create));
                     classified.setup.push_back(ClassifiedCreate{.parse = std::move(parse), .declaration = std::move(declaration)});

@@ -117,6 +117,22 @@ FROM File(
 INTO output;
 ```
 
+#### Query Sources
+
+A query source gives a logical source more rows: the rows of a query, besides those of its physical sources.
+The planner expands each query source like a view. The query can read other logical sources and their query sources.
+It must return the fields of the logical source, in order. It must not read its own logical source, directly or through
+other query sources: the planner rejects such a cycle.
+
+```sql
+CREATE LOGICAL SOURCE readings(id UINT64 NOT NULL, value UINT64 NOT NULL, region VARSIZED NOT NULL);
+CREATE QUERY SOURCE FOR readings AS SELECT id, "VALUE", 'eu' AS region FROM edge;
+```
+
+The query is in the planner's SQL dialect, as the queries of the test cases are. It keeps the names that the test file
+writes. In the CLI topology, a query source is an entry `- query: SELECT ... INTO <logical source>` in `physical`
+(see `nes-frontend/apps/cli/tests/good/query-sources.yaml`).
+
 ### Sinks
 Sinks are also defined via SQL statements, can be written over multiple lines, and must be concluded with a semicolon or a trailing empty line.
 When creating a sink, the exact expected schema and the type of the sink must be provided.

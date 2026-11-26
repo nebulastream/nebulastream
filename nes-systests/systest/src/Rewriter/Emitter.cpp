@@ -67,6 +67,11 @@ std::optional<Identifier> sourceName(const std::string& written)
 
 }
 
+namespace
+{
+std::string completeSourceFunctions(const std::string& query, const std::filesystem::path& testDataDir, const Host& host);
+}
+
 Emitter::Emitter(const RewriteContext& context, Declarations declarations)
     : context{context}
     , declarations{std::move(declarations)}
@@ -131,6 +136,22 @@ void Emitter::emitCreate(ClassifiedCreate create, const bool submitsDeclaredSink
                 }
             },
             [&](const ModelDeclaration& declaration) { runnable.setupStatements.emplace_back(modelStatement(*create.parse, declaration)); },
+            [&](const QuerySourceDeclaration& declaration)
+            {
+                /// Only the logical source is prefixed: Calcite plans the query against the names that the test wrote. Its
+                /// anonymous sources are completed as those of a query.
+                const auto prefixed = declarations.names.prefixed(declaration.logicalSource);
+                if (not prefixed.has_value())
+                {
+                    throw TestException("the query source is for {}, which the test file does not declare", declaration.logicalSource);
+                }
+                runnable.setupStatements.emplace_back(
+                    PlainStatement{
+                        .sql = fmt::format(
+                            "CREATE QUERY SOURCE FOR {} AS {}",
+                            *prefixed,
+                            completeSourceFunctions(declaration.query, context.testDataDir, context.sourceHost))});
+            },
             [&](const SinkDeclaration& declaration)
             {
                 /// An inlined sink needs no statement of its own.

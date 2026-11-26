@@ -371,6 +371,12 @@ public final class Planner {
         parsed = NumericLiterals.check(parsed);
         parsed = WindowInputs.wrapSubqueries(parsed);
         Set<String> eventTimeFields = descriptorColumns(parsed);
+        /// A query source's DESCRIPTORs, too: its query reads the same tables.
+        for (Source source : sources) {
+            for (String querySource : source.getQuerySourcesList()) {
+                eventTimeFields.addAll(descriptorColumns(SqlParser.create(querySource, parserConfig).parseQuery()));
+            }
+        }
         CalciteSchema schema = CalciteSchema.createRootSchema(false);
         for (Source source : sources) {
             schema.add(source.getName(), new SourceTable(source, eventTimeFields));
@@ -386,6 +392,7 @@ public final class Planner {
                 org.apache.calcite.sql.util.SqlOperatorTables.of(AnonymousSources.functions(sourceTypes, formatOptions))),
             catalog, typeFactory, SqlValidator.Config.DEFAULT.withIdentifierExpansion(true));
         SqlNode validated = validator.validate(parsed);
+        SqlValidator queryValidator = validator;
 
         /// The rule programs run in their own HepPlanners; the cluster's VolcanoPlanner only chooses physical operators.
         VolcanoPlanner volcano = new VolcanoPlanner();
@@ -393,8 +400,11 @@ public final class Planner {
         RelOptCluster cluster = RelOptCluster.create(volcano, new RexBuilder(typeFactory));
         cluster.setMetadataQuerySupplier(() -> new nes.calcite.metadata.NesMetadataQuery(CachingMetadataHandlerProvider.INSTANCE));
         cluster.getPlanner().setExecutor(InterpretingRexExecutor.INSTANCE);
+        QuerySources querySources = new QuerySources(parserConfig, () -> SqlValidatorUtil.newValidator(
+            queryValidator.getOperatorTable(), catalog, typeFactory, SqlValidator.Config.DEFAULT.withIdentifierExpansion(true)),
+            catalog, cluster, provider.getSqlToRelConverterConfig());
         SqlToRelConverter converter = new SqlToRelConverter(
-            null, validator, catalog, cluster, StandardConvertletTable.INSTANCE, provider.getSqlToRelConverterConfig());
+            querySources, validator, catalog, cluster, StandardConvertletTable.INSTANCE, provider.getSqlToRelConverterConfig());
         RelRoot root = converter.convertQuery(validated, false, true);
 
         /// IN/EXISTS/scalar subqueries and LATERAL become (semi/anti) joins and aggregations.
@@ -746,7 +756,63 @@ public final class Planner {
         };
     }
 
-    public static final class SourceTable extends AbstractTable {
+    /**
+     * Converts the query sources of the logical sources (SourceTable.toRel), as Calcite converts views: each query is
+     * parsed, validated and converted like the query itself, within the same catalog, so it may read other logical sources
+     * and their query sources in turn. A query source that reads its own logical source, directly or through others, is a
+     * cycle.
+     */
+    private static final class QuerySources implements org.apache.calcite.plan.RelOptTable.ViewExpander {
+        private final SqlParser.Config parserConfig;
+        private final java.util.function.Supplier<SqlValidator> validators;
+        private final CalciteCatalogReader catalog;
+        private final RelOptCluster cluster;
+        private final SqlToRelConverter.Config converterConfig;
+        /// The logical sources whose query sources are being converted, outermost first.
+        private final List<String> expanding = new ArrayList<>();
+
+        QuerySources(SqlParser.Config parserConfig, java.util.function.Supplier<SqlValidator> validators,
+                     CalciteCatalogReader catalog, RelOptCluster cluster, SqlToRelConverter.Config converterConfig) {
+            this.parserConfig = parserConfig;
+            this.validators = validators;
+            this.catalog = catalog;
+            this.cluster = cluster;
+            this.converterConfig = converterConfig;
+        }
+
+        @Override
+        public RelRoot expandView(RelDataType rowType, String queryString, List<String> schemaPath, List<String> viewPath) {
+            String name = Util.last(viewPath);
+            if (expanding.contains(name)) {
+                List<String> cycle = new ArrayList<>(expanding.subList(expanding.indexOf(name), expanding.size()));
+                cycle.add(name);
+                throw new InvalidQuery("the query sources of logical source " + name + " read it again ("
+                    + String.join(" -> ", cycle) + "), which creates a cycle");
+            }
+            expanding.add(name);
+            try {
+                SqlNode parsed = SqlParser.create(queryString, parserConfig).parseQuery();
+                if (!parsed.isA(SqlKind.QUERY)) {
+                    throw new InvalidQuery("a query source of " + name + " must be a query, got " + parsed.getKind());
+                }
+                parsed = WindowInputs.wrapSubqueries(NumericLiterals.check(parsed));
+                SqlValidator validator = validators.get();
+                SqlNode validated = validator.validate(parsed);
+                return new SqlToRelConverter(this, validator, catalog, cluster, StandardConvertletTable.INSTANCE, converterConfig)
+                    .convertQuery(validated, false, true);
+            } catch (org.apache.calcite.sql.parser.SqlParseException e) {
+                throw new InvalidQuery("cannot parse a query source of " + name + ": " + e.getMessage(), e);
+            } finally {
+                expanding.remove(expanding.size() - 1);
+            }
+        }
+    }
+
+    /**
+     * A logical source. Its scan reads its physical sources (one LogicalTableScan, which EXPAND_SOURCES expands per physical
+     * source) and its query sources (each converted by QuerySources, as a view), as a UNION ALL.
+     */
+    public static final class SourceTable extends AbstractTable implements org.apache.calcite.schema.TranslatableTable {
         private final Source source;
         private final Set<String> eventTimeFields;
 
@@ -761,6 +827,32 @@ public final class Planner {
         SourceTable(Source source, Set<String> eventTimeFields) {
             this.source = source;
             this.eventTimeFields = eventTimeFields;
+        }
+
+        @Override
+        public RelNode toRel(org.apache.calcite.plan.RelOptTable.ToRelContext context,
+                             org.apache.calcite.plan.RelOptTable table) {
+            RelNode scan = org.apache.calcite.rel.logical.LogicalTableScan.create(context.getCluster(), table,
+                context.getTableHints());
+            if (source.getQuerySourcesCount() == 0) {
+                return scan;
+            }
+            RelDataType rowType = table.getRowType();
+            List<RelNode> inputs = new ArrayList<>();
+            if (!physicalSources().isEmpty()) {
+                inputs.add(scan);
+            }
+            for (String query : source.getQuerySourcesList()) {
+                RelNode rel = context.expandView(rowType, query, List.of(), List.of(name())).rel;
+                if (rel.getRowType().getFieldCount() != rowType.getFieldCount()) {
+                    throw new InvalidQuery("a query source of logical source " + name() + " returns "
+                        + rel.getRowType().getFieldCount() + " fields, but the source has " + rowType.getFieldCount()
+                        + ": " + query.strip());
+                }
+                inputs.add(RelOptUtil.createCastRel(rel, rowType, true));
+            }
+            return inputs.size() == 1 ? inputs.get(0)
+                : org.apache.calcite.rel.logical.LogicalUnion.create(inputs, true);
         }
 
         @Override

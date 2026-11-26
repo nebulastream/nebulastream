@@ -45,7 +45,8 @@ public final class NativePlanner {
         for (Throwable cause = e; cause != null; cause = cause.getCause()) {
             if (cause instanceof org.apache.calcite.sql.parser.SqlParseException
                 || cause instanceof org.apache.calcite.sql.validate.SqlValidatorException
-                || cause instanceof org.apache.calcite.runtime.CalciteContextException) {
+                || cause instanceof org.apache.calcite.runtime.CalciteContextException
+                || cause instanceof InvalidQuery) {
                 return true;
             }
         }

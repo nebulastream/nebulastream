@@ -16,6 +16,7 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -49,10 +50,19 @@ struct ModelDeclaration
     AntlrSQLParser::CreateModelDefinitionContext* definition;
 };
 
-using CreateDeclaration = std::variant<LogicalSourceDeclaration, PhysicalSourceDeclaration, SinkDeclaration, ModelDeclaration>;
+/// `CREATE QUERY SOURCE FOR <logical source> AS <query>`: a query whose rows are rows of the logical source, too. Not parsed
+/// with the statement grammar: the query is planned by Calcite, whose SQL that grammar does not cover.
+struct QuerySourceDeclaration
+{
+    std::string logicalSource;
+    std::string query;
+};
+
+using CreateDeclaration
+    = std::variant<LogicalSourceDeclaration, PhysicalSourceDeclaration, SinkDeclaration, ModelDeclaration, QuerySourceDeclaration>;
 
 /// A pointer holds the parse, because a parse points at its own members and cannot move.
-/// The declaration points into that parse, so the two share one lifetime.
+/// The declaration points into that parse, so the two share one lifetime. Null for a QuerySourceDeclaration.
 struct ClassifiedCreate
 {
     std::unique_ptr<SqlParse> parse;

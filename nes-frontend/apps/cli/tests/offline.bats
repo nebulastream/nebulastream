@@ -280,6 +280,21 @@ TOPEOF
   grep -i "duplicate worker" nes-cli.log
 }
 
+@test "query sources: expand nested query sources" {
+  run $NES_CLI -t tests/good/query-sources.yaml dump
+  [ "$status" -eq 0 ]
+  # The generators of both query sources of HEART_BEAT_EDGE run on their edge workers.
+  [[ "$output" == *"on edge-a:8080:"* ]]
+  [[ "$output" == *"on edge-b:8080:"* ]]
+  [ "$(grep -c 'anonymous=\[GENERATOR\]' <<< "$output")" -eq 2 ]
+}
+
+@test "query sources: reject a cycle" {
+  run $NES_CLI -d -t tests/bad/query-source-cycle.yaml dump
+  [ "$status" -eq 1 ]
+  grep "creates a cycle" nes-cli.log
+}
+
 @test "yaml parser should reject unknown keys" {
   run $NES_CLI -d -t tests/bad/invalid_config_with_unknown_keys1.yaml dump
   [ "$status" -eq 1 ]

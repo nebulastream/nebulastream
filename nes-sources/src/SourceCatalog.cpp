@@ -292,6 +292,27 @@ std::optional<std::unordered_set<SourceDescriptor>> SourceCatalog::getPhysicalSo
     return std::nullopt;
 }
 
+std::expected<void, Exception> SourceCatalog::addQuerySource(const Identifier& logicalSourceName, std::string query)
+{
+    const std::unique_lock lock(catalogMutex);
+    if (not namesToLogicalSourceMapping.contains(logicalSourceName))
+    {
+        return std::unexpected{UnknownSourceName("a query source writes INTO \"{}\", which is not a logical source", logicalSourceName)};
+    }
+    querySources[logicalSourceName].push_back(std::move(query));
+    return {};
+}
+
+std::vector<std::string> SourceCatalog::getQuerySources(const LogicalSource& logicalSource) const
+{
+    const std::unique_lock lock(catalogMutex);
+    if (const auto found = querySources.find(logicalSource.getLogicalSourceName()); found != querySources.end())
+    {
+        return found->second;
+    }
+    return {};
+}
+
 bool SourceCatalog::removeLogicalSource(const LogicalSource& logicalSource)
 {
     const std::unique_lock lock(catalogMutex);
@@ -319,6 +340,7 @@ bool SourceCatalog::removeLogicalSource(const LogicalSource& logicalSource)
     }
 
     logicalToPhysicalSourceMapping.erase(logicalSource);
+    querySources.erase(logicalSource.getLogicalSourceName());
     NES_DEBUG("Removed logical source \"{}\"", logicalSource.getLogicalSourceName());
     return true;
 }

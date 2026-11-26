@@ -141,6 +141,20 @@ struct SystestBinder::Impl
 private:
     void writeToCatalogs(const std::string& sql)
     {
+        /// `CREATE QUERY SOURCE FOR <logical source> AS <query>` (see QuerySourceDeclaration): the statement grammar does not
+        /// cover the query, which Calcite plans.
+        static const std::regex QuerySource{
+            R"(^\s*CREATE\s+QUERY\s+SOURCE\s+FOR\s+("[^"]+"|[A-Za-z_][A-Za-z0-9_]*)\s+AS\s+([\s\S]*\S)\s*$)", std::regex::icase};
+        if (std::smatch match; std::regex_match(sql, match, QuerySource))
+        {
+            auto name = Identifier::tryParse(match[1].str());
+            if (not name)
+            {
+                throw std::move(name).error();
+            }
+            throwOnError(sourceCatalog->addQuerySource(*name, match[2].str()));
+            return;
+        }
         const auto binding = bindStatement(sql);
         std::visit(
             Overloaded{

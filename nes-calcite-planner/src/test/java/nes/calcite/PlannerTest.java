@@ -41,7 +41,7 @@ class PlannerTest {
         PlanRequest.Builder builder = request.toBuilder();
         long id = 1000;
         for (int i = 0; i < builder.getSourcesCount(); i++) {
-            if (builder.getSources(i).getPhysicalSourcesCount() == 0) {
+            if (builder.getSources(i).getPhysicalSourcesCount() == 0 && builder.getSources(i).getQuerySourcesCount() == 0) {
                 builder.setSources(i, withPhysicalSources(builder.getSources(i), id++));
             }
         }
@@ -1125,6 +1125,42 @@ class PlannerTest {
         PlanningFailed outOfRange = assertThrows(PlanningFailed.class,
             () -> respond(request("SELECT ASYNC_OUTPUT(ASYNC_DELAY(data, 10), 2) AS w FROM textStream", List.of(TEXT))));
         assertTrue(outOfRange.getMessage().contains("reads value 2 of a call with 2 values"), outOfRange.getMessage());
+    }
+
+    @Test
+    void querySourcesAreReadLikePhysicalSources() throws Exception {
+        /// edge: a query source on top of its physical source; all: no physical source, a query source that reads edge
+        /// (nesting) and one that reads s1. The query reads each of the three physical sources once, the window included.
+        Source edge = withPhysicalSources(stream("edge"), 31).toBuilder()
+            .addQuerySources("SELECT id + 1, val, ts FROM s2").build();
+        Source all = stream("all_rows").toBuilder()
+            .addQuerySources("SELECT id, val * 2 AS val, ts FROM edge")
+            .addQuerySources("SELECT * FROM s1").build();
+        Planned planned = planned(request(
+            "SELECT window_start, SUM(val) AS s FROM TABLE(TUMBLE(TABLE all_rows, DESCRIPTOR(ts), INTERVAL '1' SECOND))"
+                + " GROUP BY window_start, window_end", List.of(withPhysicalSources(stream("s1"), 11),
+                withPhysicalSources(stream("s2"), 21), edge, all)));
+        assertEquals(List.of(11L, 21L, 31L), planned.all(PhysicalOperator::hasSource).stream()
+            .map(source -> source.getSource().getPhysicalSourceId()).sorted().toList(), planned.explain());
+    }
+
+    @Test
+    void querySourcesMustNotFormACycle() {
+        Source a = stream("a").toBuilder().addQuerySources("SELECT * FROM b").build();
+        Source b = withPhysicalSources(stream("b"), 41).toBuilder().addQuerySources("SELECT * FROM a").build();
+        PlanningFailed error = assertThrows(PlanningFailed.class, () -> planned(request("SELECT * FROM a", List.of(a, b))));
+        assertFalse(error.response.getUnsupported(), "an invalid query");
+        assertTrue(error.getMessage().contains("a -> b -> a"), error.getMessage());
+        assertTrue(error.getMessage().contains("creates a cycle"), error.getMessage());
+    }
+
+    @Test
+    void aQuerySourceReturnsTheFieldsOfItsSource() {
+        Source a = stream("a").toBuilder().addQuerySources("SELECT id FROM s1").build();
+        PlanningFailed error = assertThrows(PlanningFailed.class,
+            () -> planned(request("SELECT * FROM a", List.of(withPhysicalSources(stream("s1"), 11), a))));
+        assertFalse(error.response.getUnsupported(), "an invalid query");
+        assertTrue(error.getMessage().contains("returns 1 fields, but the source has 3"), error.getMessage());
     }
 
     private static Source stream(String name) {

@@ -1,0 +1,67 @@
+# name: sources/QuerySource.test
+# description: Query sources: a logical source whose rows come from queries, besides its physical sources. Calcite expands each like a view, also nested.
+# groups: [Sources]
+
+CREATE LOGICAL SOURCE edge(id UINT64 NOT NULL, value UINT64 NOT NULL, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR edge TYPE File;
+ATTACH INLINE
+1,10,1000
+2,20,1500
+3,30,2500
+
+# readings: one physical source and two query sources, one of them an anonymous source.
+CREATE LOGICAL SOURCE readings(id UINT64 NOT NULL, value UINT64 NOT NULL, ts UINT64 NOT NULL, region VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR readings TYPE File;
+ATTACH INLINE
+9,90,1200,local
+
+CREATE QUERY SOURCE FOR readings AS SELECT id, "VALUE", ts, 'eu' AS region FROM edge WHERE id > 1;
+CREATE QUERY SOURCE FOR readings AS
+SELECT ID, FIELD2, TS, 'us'
+FROM TABLE(GENERATOR(
+    schema => 'id UINT64 NOT NULL, field2 UINT64 NOT NULL, ts UINT64 NOT NULL',
+    stop_generator_when_sequence_finishes => 'ALL',
+    max_runtime_ms => 1000000,
+    seed => 1,
+    generator_schema => 'SEQUENCE UINT64 100 102 1, SEQUENCE UINT64 0 1 1, SEQUENCE UINT64 3000 3001 1',
+    format => 'CSV'));
+
+# doubled: only a query source, which reads readings (nested query sources).
+CREATE LOGICAL SOURCE doubled(id UINT64 NOT NULL, value UINT64 NOT NULL, ts UINT64 NOT NULL, region VARSIZED NOT NULL);
+CREATE QUERY SOURCE FOR doubled AS SELECT id, "VALUE" * 2, ts, region FROM readings;
+
+# A cycle: a reads b, and b reads a.
+CREATE LOGICAL SOURCE a(x UINT64 NOT NULL);
+CREATE LOGICAL SOURCE b(x UINT64 NOT NULL);
+CREATE QUERY SOURCE FOR a AS SELECT x FROM b;
+CREATE QUERY SOURCE FOR b AS SELECT x FROM a;
+
+SELECT id, "VALUE", region FROM readings INTO FILE();
+----
+9 90 local
+2 20 eu
+3 30 eu
+100 0 us
+101 1 us
+
+SELECT id, "VALUE", region FROM doubled WHERE region <> 'local' INTO FILE();
+----
+2 40 eu
+3 60 eu
+100 0 us
+101 2 us
+
+# Event time passes through the query sources.
+SELECT window_start, region, SUM("VALUE") AS total
+FROM TABLE(TUMBLE(TABLE doubled, DESCRIPTOR(ts), INTERVAL '1' SECOND))
+GROUP BY window_start, window_end, region
+INTO FILE();
+----
+1000 local 180
+1000 eu 40
+2000 eu 60
+3000 us 2
+
+SELECT x FROM a INTO FILE();
+----
+ERROR 2000
