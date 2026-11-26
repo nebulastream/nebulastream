@@ -8,8 +8,9 @@ the details per model.
 `e2e_bench.py`, `results/E148-ml-e2e.jsonl`. Cause of the E146 failure, found with Undo: oneDNN's SSE4.1 sgemm kernel
 emits `prefetcht0(byte[...])`, which the system xbyak 7.28 of the vcpkg port rejects (`ERR_BAD_MEM_SIZE`, strict
 operand size check). xbyak keeps the error per thread and nothing clears it, so every later JIT kernel on that worker
-thread failed, here DeBERTa's i32 -> f32 reorder. The port now builds oneDNN and the CPU plugin with
-`XBYAK_STRICT_CHECK_MEM_REG_SIZE=0`.
+thread failed, here DeBERTa's i32 -> f32 reorder. E148 ran with `XBYAK_STRICT_CHECK_MEM_REG_SIZE=0` (ec0c4f1c62,
+reverted). The final fix (ac466c9d24) is an xbyak overlay port that exempts only the eight prefetch mnemonics from the
+check; E149 (`results/E149-ml-e2e.jsonl`, e2e only) confirms it: text_zeroshot 727 ms per row, inference tests pass.
 
 - text_zeroshot end to end, INLINE port: 740 ms per row (E140, wrapper export with 5 padded pairs: 2951 ms), 4.0x.
 - text_sst2 48 ms and text_qa 122 ms per row (E146: 44 and 104): no speed change from the fix, within run noise.
