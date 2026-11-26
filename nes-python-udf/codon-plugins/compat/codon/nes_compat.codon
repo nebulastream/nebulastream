@@ -19,44 +19,28 @@ bytes, and does no copying.
 """
 
 
+@C
+@pure
+def nes_compat_valid_utf8(data: Ptr[byte], size: int) -> int:
+    pass
+
+
+@C
+@pure
+def nes_compat_valid_ascii(data: Ptr[byte], size: int) -> int:
+    pass
+
+
+@C
+def nes_compat_b64decode(data: Ptr[byte], size: int, out: Ptr[byte], urlsafe: int) -> int:
+    pass
+
+
 def _nes_check_utf8(value: str):
-    """Raises ValueError unless value holds valid UTF-8. The str methods (unicode plugin) work on UTF-8 code points."""
-    position = 0
-    size = value.len
-    while position < size:
-        # ASCII in blocks of 32 bytes: an OR without an exit in the loop, so LLVM vectorizes it (base64 text, JSON)
-        while position + 32 <= size:
-            high = 0
-            for offset in range(32):
-                high |= int(value.ptr[position + offset])
-            if high >= 0x80:
-                break
-            position += 32
-        if position >= size:
-            break
-        lead = int(value.ptr[position])
-        if lead < 0x80:
-            position += 1
-            continue
-        elif lead >> 5 == 0b110:
-            length, minimum = 2, 0x80
-        elif lead >> 4 == 0b1110:
-            length, minimum = 3, 0x800
-        elif lead >> 3 == 0b11110:
-            length, minimum = 4, 0x10000
-        else:
-            raise ValueError("invalid UTF-8")
-        if position + length > size:
-            raise ValueError("invalid UTF-8")
-        codepoint = lead & (0xFF >> (length + 1))
-        for offset in range(1, length):
-            continuation = int(value.ptr[position + offset])
-            if continuation >> 6 != 0b10:
-                raise ValueError("invalid UTF-8")
-            codepoint = (codepoint << 6) | (continuation & 0x3F)
-        if codepoint < minimum or codepoint > 0x10FFFF or 0xD800 <= codepoint <= 0xDFFF:
-            raise ValueError("invalid UTF-8")
-        position += length
+    """Raises ValueError unless value holds valid UTF-8 (simdutf: no overlong forms, no surrogates, at most U+10FFFF). The
+    str methods (unicode plugin) work on UTF-8 code points."""
+    if nes_compat_valid_utf8(value.ptr, value.len) == 0:
+        raise ValueError("invalid UTF-8")
 
 
 def _nes_ascii_space(value: int) -> bool:

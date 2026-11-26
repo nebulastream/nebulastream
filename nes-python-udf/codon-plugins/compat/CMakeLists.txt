@@ -12,8 +12,19 @@
 
 include("${PROJECT_SOURCE_DIR}/nes-python-udf/codon-sdk/cmake/NESCodonPlugin.cmake")
 
+find_package(simdutf CONFIG REQUIRED)
+
 # Python builtins that Codon's stdlib lacks. NES star-imports the nes_compat module into every Codon UDF
-# module while this plugin is loaded (see PythonUdfFilesystem.cpp).
+# module while this plugin is loaded (see PythonUdfFilesystem.cpp). simdutf does the UTF-8 and ASCII scans and decodes
+# clean base64 (src/CompatNative.cpp).
 add_codon_extension_plugin(nes-codon-compat-plugin
     PLUGIN_NAME compat
-    CODON_PATH "${CMAKE_CURRENT_SOURCE_DIR}/codon")
+    CODON_PATH "${CMAKE_CURRENT_SOURCE_DIR}/codon"
+    ADDITIONAL_SOURCES src/CompatNative.cpp
+    NATIVE_SYMBOLS
+        nes_compat_valid_utf8
+        nes_compat_valid_ascii
+        nes_compat_b64decode
+    NATIVE_SYMBOL_HEADERS CompatNative.hpp
+    LINK_LIBRARIES simdutf::simdutf)
+target_include_directories(nes-codon-compat-plugin PRIVATE src)

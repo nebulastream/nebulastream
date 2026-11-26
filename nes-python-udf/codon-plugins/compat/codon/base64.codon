@@ -14,7 +14,7 @@
 bytes or an ASCII str and return bytes, as in CPython. Decoding errors raise binascii.Error, which is a ValueError in
 CPython; here they raise ValueError with CPython's message."""
 
-from nes_compat import bytes
+from nes_compat import bytes, nes_compat_b64decode, nes_compat_valid_ascii
 
 _STANDARD = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 _URLSAFE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
@@ -25,11 +25,7 @@ def _raw(data) -> str:
     if isinstance(data, bytes):
         return data._value
     elif isinstance(data, str):
-        # one OR over all bytes (no exit in the loop, so LLVM vectorizes it), then the check
-        high = 0
-        for position in range(data.len):
-            high |= int(data.ptr[position])
-        if high >= 0x80:
+        if nes_compat_valid_ascii(data.ptr, data.len) == 0:
             raise ValueError("string argument should contain only ASCII characters")
         return data
     else:
@@ -113,6 +109,10 @@ def _decode(raw: str, urlsafe: bool, validate: bool) -> bytes:
     padding that completes a quad ends the input."""
     size = raw.len
     out = Ptr[byte](size // 4 * 3 + 3)
+    # clean input (whole groups of 4, alphabet characters, final padding): simdutf; anything else: the loop below
+    decoded = nes_compat_b64decode(raw.ptr, size, out, 1 if urlsafe else 0)
+    if decoded >= 0:
+        return bytes(out, decoded)
     o = 0
     quad = 0
     acc = 0

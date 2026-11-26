@@ -36,7 +36,7 @@
       ]
     },
     "python-udf": {
-      "description": "enables Python user-defined functions: Codon with its OpenBLAS, OpenCV, json and re plugins, and nanoarrow for the batches of UDF processes",
+      "description": "enables Python user-defined functions: Codon with its OpenBLAS, OpenCV, json and re plugins, simdutf for base64 and UTF-8 checks, and nanoarrow for the batches of UDF processes",
       "dependencies": [
         "codon-compiler",
         {
@@ -57,6 +57,7 @@
         },
         "pcre2",
         "re2",
+        "simdutf",
         "utf8proc",
         {
           "name": "nanoarrow",
