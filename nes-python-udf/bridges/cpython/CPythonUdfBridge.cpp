@@ -226,15 +226,31 @@ void addSearchPaths()
         }
     }
 
-    /* Make the UDF modules importable. NES_UDF_PATH points at the dir containing them. Inserted last so it
-     * ends up frontmost -- a user's own UDF module always shadows a same-named venv package. */
+    /* Make the UDF modules importable. NES_UDF_PATH holds the dirs containing them, separated by ':' as Codon
+     * (codonImportPaths) and the UDF processes read it. Inserted last so they end up frontmost, in their order -- a
+     * user's own UDF module always shadows a same-named venv package. */
     const char* env = std::getenv("NES_UDF_PATH");
     const std::string path = (env != nullptr && *env != '\0') ? env : ".";
     if (PyObject* sysPath = PySys_GetObject("path"))
     {
-        PyObject* entry = PyUnicode_FromString(path.c_str());
-        PyList_Insert(sysPath, 0, entry);
-        Py_DECREF(entry);
+        Py_ssize_t position = 0;
+        size_t begin = 0;
+        while (begin <= path.size())
+        {
+            const auto end = path.find(':', begin);
+            const auto directory = path.substr(begin, end == std::string::npos ? std::string::npos : end - begin);
+            if (!directory.empty())
+            {
+                PyObject* entry = PyUnicode_FromString(directory.c_str());
+                PyList_Insert(sysPath, position++, entry);
+                Py_DECREF(entry);
+            }
+            if (end == std::string::npos)
+            {
+                break;
+            }
+            begin = end + 1;
+        }
     }
 }
 
