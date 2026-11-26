@@ -162,13 +162,16 @@ def main():
         # E129 (and a model time); at most --max-bytes of input per source.
         model_s = 0.0
         if "e2e" in shapes:
+            row_file = os.path.join(run_dir, "first_pre_row.json")  # a file: an image row is too long for argv
+            with open(row_file, "w", encoding="utf-8") as file:
+                json.dump(case.pre_rows[0], file)
             pre_output = subprocess.run(
                 [*os.environ["ML_PYTHON"].split(), "-c",
                  "import importlib.util,json,sys,base64\n"
                  f"sys.path[:0]={json.dumps(case.headers[('port', 'pre')]['import_paths'])}\n"
                  "s=importlib.util.spec_from_file_location('m',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m)\n"
-                 "r=json.loads(sys.argv[2]);sys.stdout.write(base64.b64encode(m.pre(*r)).decode())",
-                 os.path.join(case.directory, "port_pre.py"), json.dumps(case.pre_rows[0])],
+                 "r=json.load(open(sys.argv[2]));sys.stdout.write(base64.b64encode(m.pre(*r)).decode())",
+                 os.path.join(case.directory, "port_pre.py"), row_file],
                 capture_output=True, text=True, timeout=600)
             model_s = model_seconds(case.model, base64.b64decode(pre_output.stdout)) if pre_output.returncode == 0 else 0.05
         def signature(args, names):
