@@ -1,0 +1,20 @@
+{"input": "Brevity is the soul of wit.", "pipeline": {"label": "en", "score": 0.8889275193214417}, "pre_onnx_post": {"en": 0.8889283537864685}, "agrees": true}
+{"input": "Amor, ch'a nullo amato amar perdona.", "pipeline": {"label": "it", "score": 0.9120116829872131}, "pre_onnx_post": {"it": 0.9120128750801086}, "agrees": true}
+{"input": "Der schnelle braune Fuchs springt über den faulen Hund.", "pipeline": {"label": "de", "score": 0.9929742813110352}, "pre_onnx_post": {"de": 0.992974042892456}, "agrees": true}
+{"input": "Je voudrais un café au lait, s'il vous plaît.", "pipeline": {"label": "fr", "score": 0.9938422441482544}, "pre_onnx_post": {"fr": 0.9938421249389648}, "agrees": true}
+{"input": "¿Dónde está la biblioteca? Necesito estudiar  hoy.", "pipeline": {"label": "es", "score": 0.993578314781189}, "pre_onnx_post": {"es": 0.9935781955718994}, "agrees": true}
+{"input": "Bom dia! O comboio chega às 10h30.", "pipeline": {"label": "pt", "score": 0.9957273006439209}, "pre_onnx_post": {"pt": 0.9957273006439209}, "agrees": true}
+{"input": "Привет, как дела? Всё хорошо.", "pipeline": {"label": "ru", "score": 0.9956710338592529}, "pre_onnx_post": {"ru": 0.9956711530685425}, "agrees": true}
+{"input": "Καλημέρα σας, τι κάνετε σήμερα;", "pipeline": {"label": "el", "score": 0.9950523972511292}, "pre_onnx_post": {"el": 0.9950523972511292}, "agrees": true}
+{"input": "Здравейте, казвам се Иван и живея в София.", "pipeline": {"label": "bg", "score": 0.9943219423294067}, "pre_onnx_post": {"bg": 0.9943218231201172}, "agrees": true}
+{"input": "مرحبا، كيف حالك اليوم؟", "pipeline": {"label": "ar", "score": 0.9905059933662415}, "pre_onnx_post": {"ar": 0.9905059933662415}, "agrees": true}
+{"input": "یہ ایک خوبصورت دن ہے۔", "pipeline": {"label": "ur", "score": 0.9933286905288696}, "pre_onnx_post": {"ur": 0.9933286905288696}, "agrees": true}
+{"input": "नमस्ते, आप कैसे हैं?", "pipeline": {"label": "hi", "score": 0.9942775368690491}, "pre_onnx_post": {"hi": 0.9942776560783386}, "agrees": true}
+{"input": "สวัสดีครับ วันนี้อากาศดีมาก", "pipeline": {"label": "th", "score": 0.9908548593521118}, "pre_onnx_post": {"th": 0.9908547401428223}, "agrees": true}
+{"input": "今日はとても良い天気ですね。", "pipeline": {"label": "ja", "score": 0.9851337671279907}, "pre_onnx_post": {"ja": 0.9851337671279907}, "agrees": true}
+{"input": "我今天很高兴，因为天气很好。", "pipeline": {"label": "zh", "score": 0.9830518960952759}, "pre_onnx_post": {"zh": 0.983052134513855}, "agrees": true}
+{"input": "Xin chào, bạn có khỏe không?", "pipeline": {"label": "vi", "score": 0.9907110333442688}, "pre_onnx_post": {"vi": 0.9907110333442688}, "agrees": true}
+{"input": "Habari yako? Ninafurahi kukuona leo.", "pipeline": {"label": "sw", "score": 0.9933848977088928}, "pre_onnx_post": {"sw": 0.9933847784996033}, "agrees": true}
+{"input": "ＦＵＬＬＷＩＤＴＨ ｔｅｘｔ ① and the ﬁnal oﬀer 😀\tend", "pipeline": {"label": "en", "score": 0.9802960753440857}, "pre_onnx_post": {"en": 0.9802960753440857}, "agrees": true}
+{"input": "", "pipeline": {"label": "th", "score": 0.07409625500440598}, "pre_onnx_post": {"th": 0.07409626990556717}, "agrees": true}
+{"input": "This is a long English sentence that goes on and on to test the truncation. This is a long English sentence that goes on and on to test the truncation. This is a long English sentence that goes on and on to test the truncation. This is a long English sentence that goes on and on to test the truncation. This is a long English sentence that goes on and on to test the truncation. This is a long English sentence that goes on and on to test the truncation. This is a long English sentence that goes on and on to test the truncation. This is a long English sentence that goes on and on to test the truncation. This is a long English sentence that goes on and on to test the truncation. This is a long English sentence that goes on and on to test the truncation. This is a long English sentence that goes on and on to test the truncation. This is a long English sentence that goes on and on to test the truncation.", "pipeline": {"label": "en", "score": 0.968431293964386}, "pre_onnx_post": {"en": 0.968431293964386}, "agrees": true}
