@@ -300,6 +300,7 @@ def main():
                       f"({record['rows_small']}/{record['rows_large']} rows, {record['seconds_small']}/{record['seconds_large']} s)"
                       f"{'  ' + record['error'] if 'error' in record else ''}", flush=True)
         print(f"{case.name}: return code {return_code}, {round(time.time() - started)} s", flush=True)
+        shutil.rmtree(data_dir, ignore_errors=True)  # the inputs can take gigabytes of the RAM disk
 
 
 def verbatim_compiles(case_name):
