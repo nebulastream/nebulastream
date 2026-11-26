@@ -229,12 +229,12 @@ std::string pythonUdfHelperSource()
         "        return _nes_result_bytes(value.__val__())\n"
         "    elif isinstance(value, str):\n"
         "        return value\n"
-        "    elif isinstance(value, bytes):\n"
+        "    elif isinstance(value, bytes) or isinstance(value, bytearray):\n"
         "        return value._value\n"
         "    elif hasattr(value, \"__val__\"):\n"
         "        return _nes_result_bytes(value.__val__())\n"
         "    else:\n"
-        "        compile_error(\"a VARSIZED or CHAR UDF must return str or bytes\")\n\n"
+        "        compile_error(\"a VARSIZED or CHAR UDF must return str, bytes or bytearray\")\n\n"
         "def _nes_char_byte(value: str) -> u8:\n"
         "    if value.len != 1:\n"
         "        raise ValueError(f\"a CHAR UDF must return one byte, not {value.len}\")\n"
@@ -242,8 +242,9 @@ std::string pythonUdfHelperSource()
 }
 
 /// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-/// A VARSIZED or CHAR argument declared with BYTES reaches the body as bytes (nes_compat.codon). Any other VARSIZED argument
-/// reaches it as a str, which must hold valid UTF-8, as in the Python executions: the str methods work on code points.
+/// A VARSIZED or CHAR argument declared with BYTES reaches the body as bytes (a builtin of the Codon fork). Any other
+/// VARSIZED argument reaches it as a str, which must hold valid UTF-8, as in the Python executions: the str methods work on
+/// code points.
 /// `argumentTypes` are the types the entry point takes; `bodyNullable` says which arguments the body receives as Optional.
 /// An argument that the entry point takes as nullable and the body does not gives a NULL result for NULL, without a call.
 std::string createPythonUdfSource(

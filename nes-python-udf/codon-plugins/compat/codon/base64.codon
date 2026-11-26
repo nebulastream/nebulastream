@@ -14,7 +14,7 @@
 bytes or an ASCII str and return bytes, as in CPython. Decoding errors raise binascii.Error, which is a ValueError in
 CPython; here they raise ValueError with CPython's message."""
 
-from nes_compat import bytes, nes_compat_b64decode, nes_compat_valid_ascii
+from nes_compat import nes_compat_b64decode, nes_compat_valid_ascii
 
 _STANDARD = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 _URLSAFE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"

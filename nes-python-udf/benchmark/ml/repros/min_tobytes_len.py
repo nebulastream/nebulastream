@@ -6,7 +6,7 @@
 # NES the full value, and a UDF that takes them as a BYTES argument gets the right len(). Found with the stock text
 # exports (cases/text_ner/port_pre.py): mask(pre(text)) in one program gives a mask with too few ones, because
 # mask() counts the int64 ids as len(input_ids) // 8. In NES, pre and mask are separate UDFs, so the cases are not hit.
-# CPython: 16 2 16 2
+# CPython: 16 2 16 2. Fixed in the Codon fork (587c7dd): bytes is a stdlib builtin and tobytes() returns it.
 import numpy as np
 
 
