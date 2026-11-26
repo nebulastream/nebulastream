@@ -1,0 +1,15 @@
+--- a/src/plugins/intel_cpu/CMakeLists.txt
++++ b/src/plugins/intel_cpu/CMakeLists.txt
+@@ -8,6 +8,12 @@
+ 
+ set(TARGET_NAME "openvino_intel_cpu_plugin")
+ 
++# oneDNN's JIT kernels pass memory operands whose size differs from the register, e.g. prefetcht0(byte[...]) in the
++# SSE4.1 sgemm kernel. The system xbyak (the port removes the copy bundled with oneDNN) rejects them by default and
++# records ERR_BAD_MEM_SIZE in a per-thread error that nothing clears, so every later kernel generated on that thread
++# fails ("could not create a primitive"). Without the check, xbyak encodes them as the bundled copy is used to.
++add_compile_definitions(XBYAK_STRICT_CHECK_MEM_REG_SIZE=0)
++
+ if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+     # C4267, 4244 issues from oneDNN headers conversion from 'XXX' to 'YYY', possible loss of data
+     ov_add_compiler_flags(/wd4018)
