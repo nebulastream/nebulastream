@@ -27,6 +27,7 @@
 #include <Identifiers/Identifiers.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Sinks/SinkProvider.hpp>
+#include <Sinks/SinkRuntimeConfiguration.hpp>
 #include <Sources/SourceHandle.hpp>
 #include <Sources/SourceProvider.hpp>
 #include <Util/Overloaded.hpp>
@@ -62,8 +63,8 @@ std::ostream& operator<<(std::ostream& os, const ExecutableQueryPlan& instantiat
     return os;
 }
 
-std::unique_ptr<ExecutableQueryPlan>
-ExecutableQueryPlan::instantiate(CompiledQueryPlan& compiledQueryPlan, const SourceProvider& sourceProvider)
+std::unique_ptr<ExecutableQueryPlan> ExecutableQueryPlan::instantiate(
+    CompiledQueryPlan& compiledQueryPlan, const SourceProvider& sourceProvider, const SinkRuntimeConfiguration& sinkRuntimeConfiguration)
 {
     std::vector<SourceWithSuccessor> instantiatedSources;
 
@@ -78,7 +79,7 @@ ExecutableQueryPlan::instantiate(CompiledQueryPlan& compiledQueryPlan, const Sou
 
     auto& [pipelineId, descriptor, predecessors] = compiledQueryPlan.sinks.front();
 
-    auto sink = ExecutablePipeline::create(pipelineId, lower(std::move(backpressureController), descriptor), {});
+    auto sink = ExecutablePipeline::create(pipelineId, lower(std::move(backpressureController), descriptor, sinkRuntimeConfiguration), {});
     compiledQueryPlan.pipelines.push_back(sink);
     for (const auto& predecessor : predecessors)
     {

@@ -18,6 +18,7 @@
 #include <utility>
 #include <Sinks/Sink.hpp>
 #include <Sinks/SinkDescriptor.hpp>
+#include <Sinks/SinkRuntimeConfiguration.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <ErrorHandling.hpp>
 #include <SinkRegistry.hpp>
@@ -25,12 +26,13 @@
 namespace NES
 {
 
-std::unique_ptr<Sink> lower(BackpressureController backpressureController, const SinkDescriptor& sinkDescriptor)
+std::unique_ptr<Sink>
+lower(BackpressureController backpressureController, const SinkDescriptor& sinkDescriptor, const SinkRuntimeConfiguration& runtimeConfiguration)
 {
     NES_DEBUG("The sinkDescriptor is: {}", sinkDescriptor);
     if (const auto sinkFactory = SinkRegistry::instance().find(sinkDescriptor.getSinkType()))
     {
-        return (*sinkFactory)(SinkRegistryArguments(std::move(backpressureController), sinkDescriptor));
+        return (*sinkFactory)(SinkRegistryArguments(std::move(backpressureController), sinkDescriptor, runtimeConfiguration));
     }
     throw UnknownSinkType("Unknown Sink Descriptor Type: {}", sinkDescriptor.getSinkType());
 }

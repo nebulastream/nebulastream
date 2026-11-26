@@ -23,7 +23,8 @@ target_link_rust_lib(nes-sinks nes_network_bindings)
 
 target_include_directories(nes-sinks PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:include/nebulastream/>)
+        $<INSTALL_INTERFACE:include/nebulastream/>
+        PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/private>)
 
 # Runtime registries: a sink plugin registers itself with add_registry_entry(<Registry> <name>).
 # Entries are expressed through the plugin's TYPE (included via HEADER_TEMPLATE) and the factory
@@ -39,4 +40,6 @@ create_runtime_registry(SinkValidation nes-sinks
 add_subdirectory(src)
 get_source(nes-sinks NES_SINKS_SOURCE_FILES)
 target_sources(nes-sinks PRIVATE ${NES_SINKS_SOURCE_FILES})
+
+add_tests_if_enabled(tests)
 

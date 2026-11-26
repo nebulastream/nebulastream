@@ -14,8 +14,11 @@
 
 #include <Sinks/NetworkSink.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <ostream>
@@ -26,10 +29,13 @@
 #include <vector>
 
 #include <Configurations/Descriptor.hpp>
+#include <Identifiers/Identifiers.hpp>
 #include <Identifiers/NESStrongType.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <Sinks/Sink.hpp>
 #include <Sinks/SinkDescriptor.hpp>
+#include <Sinks/SinkRuntimeConfiguration.hpp>
+#include <Time/Timestamp.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Tracing.hpp>
 #include <Util/Variant.hpp>
@@ -46,11 +52,30 @@
 #include <BackpressureChannel.hpp>
 #include <ErrorHandling.hpp>
 #include <PipelineExecutionContext.hpp>
+#include <SequenceWorkloadSimulator.hpp>
 
 namespace NES
 {
 
-NetworkSink::NetworkSink(BackpressureController backpressureController, const SinkDescriptor& sinkDescriptor)
+struct NetworkSink::WorkloadSimulation
+{
+    explicit WorkloadSimulation(const WorkloadSimulationConfiguration& configuration, const uint64_t seed) : simulator(configuration, seed) { }
+
+    SequenceWorkloadSimulator simulator;
+    /// Metadata drawn for a send attempt that did not succeed (channel full). It is used for the next attempt, whichever buffer
+    /// that is, so the simulated metadata follows the order in which buffers actually leave the sink.
+    std::optional<SequencingMetadata> reserved;
+    /// Watermark and epoch of the most recently sent buffer, carried by the closing buffers.
+    Timestamp watermark = Timestamp(Timestamp::INITIAL_VALUE);
+    Epoch originEpoch = INITIAL<Epoch>;
+    /// Closing buffers sent during stop. Populated once on the first stop attempt.
+    std::optional<std::vector<SequencingMetadata>> closing;
+    size_t sentClosingBuffers = 0;
+    std::optional<TupleBuffer> closingBuffer;
+};
+
+NetworkSink::NetworkSink(
+    BackpressureController backpressureController, const SinkDescriptor& sinkDescriptor, const SinkRuntimeConfiguration& runtimeConfiguration)
     : Sink(std::move(backpressureController))
     , tupleSize(getSizeInBytes(*NES::get<std::shared_ptr<const Schema<UnqualifiedUnboundField, Ordered>>>(sinkDescriptor.getSchema())))
     , isNativeFormat(sinkDescriptor.getFromConfig(ConfigParametersNetworkSink::OUTPUT_FORMAT) == "NATIVE")
@@ -64,7 +89,21 @@ NetworkSink::NetworkSink(BackpressureController backpressureController, const Si
     , maxPendingAcks(sinkDescriptor.getFromConfig(ConfigParametersNetworkSink::MAX_PENDING_ACKS))
     , isRegionBridge(sinkDescriptor.getFromConfig(ConfigParametersNetworkSink::IS_REGION_BRIDGE))
 {
+    if (runtimeConfiguration.workloadSimulation.enabled)
+    {
+        /// Seeded with the channel id, so runs are reproducible and different channels get different workloads.
+        workloadSimulation
+            = std::make_unique<WorkloadSimulation>(runtimeConfiguration.workloadSimulation, std::hash<std::string>{}(channelId));
+        NES_INFO(
+            "NetworkSink {} simulates a sequencing workload with {} origins, {} chunks per sequence number, out-of-order range {}",
+            channelId,
+            runtimeConfiguration.workloadSimulation.numberOfOrigins,
+            runtimeConfiguration.workloadSimulation.chunksPerSequence,
+            runtimeConfiguration.workloadSimulation.outOfOrderRange);
+    }
 }
+
+NetworkSink::~NetworkSink() = default;
 
 void NetworkSink::start(PipelineExecutionContext&)
 {
@@ -93,6 +132,11 @@ void NetworkSink::stop(PipelineExecutionContext& pec)
 
         if (!sentStop)
         {
+            if (workloadSimulation && !sendClosingBuffers(pec))
+            {
+                pec.repeatTask({}, BACKPRESSURE_RETRY_INTERVAL);
+                return;
+            }
             if (!flush_sender_channel(*this->channel.value()) || !propagate_stop(*this->channel.value()))
             {
                 pec.repeatTask({}, BACKPRESSURE_RETRY_INTERVAL);
@@ -151,6 +195,73 @@ void NetworkSink::execute(const TupleBuffer& inputBuffer, PipelineExecutionConte
 
 SendResult NetworkSink::trySend(TupleBuffer& currentBuffer)
 {
+    if (!workloadSimulation)
+    {
+        return sendBuffer(currentBuffer, nullptr);
+    }
+
+    /// trySend is only called by the backpressure handler while it holds its lock, so the simulation state is not accessed concurrently.
+    auto& simulation = *workloadSimulation;
+    if (!simulation.reserved)
+    {
+        simulation.reserved = simulation.simulator.next();
+    }
+    const auto result = sendBuffer(currentBuffer, &*simulation.reserved);
+    if (result == SendResult::Ok)
+    {
+        simulation.reserved.reset();
+        simulation.watermark = std::max(simulation.watermark, currentBuffer.getWatermark());
+        simulation.originEpoch = currentBuffer.getOriginEpoch();
+    }
+    return result;
+}
+
+bool NetworkSink::sendClosingBuffers(PipelineExecutionContext& pec)
+{
+    auto& simulation = *workloadSimulation;
+    if (!simulation.closing)
+    {
+        /// Metadata that was drawn but never sent would leave a gap in its sequence number, so it is sent as an empty buffer as well.
+        std::vector<SequencingMetadata> closing;
+        if (simulation.reserved)
+        {
+            closing.push_back(*simulation.reserved);
+            simulation.reserved.reset();
+        }
+        std::ranges::move(simulation.simulator.finalize(), std::back_inserter(closing));
+        NES_DEBUG("NetworkSink {} sends {} closing buffers", channelId, closing.size());
+        simulation.closing = std::move(closing);
+
+        if (!simulation.closing->empty())
+        {
+            auto buffer = pec.allocateTupleBuffer();
+            buffer.setNumberOfTuples(0);
+            buffer.setWatermark(simulation.watermark);
+            buffer.setOriginEpoch(simulation.originEpoch);
+            simulation.closingBuffer = std::move(buffer);
+        }
+    }
+
+    for (; simulation.sentClosingBuffers < simulation.closing->size(); ++simulation.sentClosingBuffers)
+    {
+        switch (sendBuffer(*simulation.closingBuffer, &(*simulation.closing)[simulation.sentClosingBuffers]))
+        {
+            case SendResult::Ok:
+                continue;
+            case SendResult::Full:
+                return false;
+            case SendResult::Closed:
+                this->closed = true;
+                throw CannotOpenSink("NetworkSink was closed by other side (should never happen atm)");
+        }
+        std::unreachable();
+    }
+    simulation.closingBuffer.reset();
+    return true;
+}
+
+SendResult NetworkSink::sendBuffer(TupleBuffer& currentBuffer, const SequencingMetadata* metadataOverride)
+{
     rust::Vec<rust::String> rust_barriers;
 
     for (const auto& barrier : currentBuffer.getBarriers()) {
@@ -164,7 +275,7 @@ SendResult NetworkSink::trySend(TupleBuffer& currentBuffer)
     }
 
     /// Set buffer header
-    const SerializedTupleBufferHeader metadata{
+    SerializedTupleBufferHeader metadata{
         .sequence_number = currentBuffer.getSequenceNumber().getRawValue(),
         .predecessor = currentBuffer.getPredecessor().getRawValue(),
         .origin_id = currentBuffer.getOriginId().getRawValue(),
@@ -175,6 +286,14 @@ SendResult NetworkSink::trySend(TupleBuffer& currentBuffer)
         .last_chunk = currentBuffer.isLastChunk(),
         .barriers = rust_barriers,
         .trace = rust_trace,};
+    if (metadataOverride != nullptr)
+    {
+        metadata.sequence_number = metadataOverride->sequenceNumber.getRawValue();
+        metadata.predecessor = metadataOverride->predecessor.getRawValue();
+        metadata.origin_id = metadataOverride->originId.getRawValue();
+        metadata.chunk_number = metadataOverride->chunkNumber.getRawValue();
+        metadata.last_chunk = metadataOverride->lastChunk;
+    }
 
     /// Set child buffers
     std::vector<rust::Slice<const uint8_t>> children;

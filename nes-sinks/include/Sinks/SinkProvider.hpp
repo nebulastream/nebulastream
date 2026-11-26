@@ -16,12 +16,16 @@
 #include <memory>
 #include <Sinks/Sink.hpp>
 #include <Sinks/SinkDescriptor.hpp>
+#include <Sinks/SinkRuntimeConfiguration.hpp>
 #include <BackpressureChannel.hpp>
 
 namespace NES
 {
 
 /// Takes a SinkDescriptor and in exchange returns a SinkPipeline, which Tasks can process (together with a TupleBuffer).
-std::unique_ptr<Sink> lower(BackpressureController backpressureController, const SinkDescriptor& sinkDescriptor);
+std::unique_ptr<Sink> lower(
+    BackpressureController backpressureController,
+    const SinkDescriptor& sinkDescriptor,
+    const SinkRuntimeConfiguration& runtimeConfiguration = {});
 
 }

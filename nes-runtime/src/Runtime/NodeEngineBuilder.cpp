@@ -23,6 +23,7 @@
 #include <Runtime/Allocator/NesDefaultMemoryAllocator.hpp>
 #include <Runtime/BufferManager.hpp>
 #include <Runtime/NodeEngine.hpp>
+#include <Sinks/SinkRuntimeConfiguration.hpp>
 #include <Sources/SourceProvider.hpp>
 #include <Util/Tracing.hpp>
 #include <QueryEngine.hpp>
@@ -52,8 +53,21 @@ std::unique_ptr<NodeEngine> NodeEngineBuilder::build(const Host& host)
 
     auto sourceProvider = std::make_unique<SourceProvider>(workerConfiguration.defaultMaxInflightBuffers.getValue(), bufferManager);
 
+    const auto& workloadSimulation = workerConfiguration.networkSinkWorkloadSimulation;
+    const SinkRuntimeConfiguration sinkRuntimeConfiguration{
+        .workloadSimulation = WorkloadSimulationConfiguration{
+            .enabled = workloadSimulation.enabled.getValue(),
+            .numberOfOrigins = workloadSimulation.numberOfOrigins.getValue(),
+            .chunksPerSequence = workloadSimulation.chunksPerSequence.getValue(),
+            .outOfOrderRange = workloadSimulation.outOfOrderRange.getValue()}};
+
     return std::make_unique<NodeEngine>(
-        std::move(bufferManager), statisticsListener, std::move(queryLog), std::move(queryEngine), std::move(sourceProvider));
+        std::move(bufferManager),
+        statisticsListener,
+        std::move(queryLog),
+        std::move(queryEngine),
+        std::move(sourceProvider),
+        sinkRuntimeConfiguration);
 }
 
 }

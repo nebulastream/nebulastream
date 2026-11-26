@@ -34,6 +34,41 @@
 
 namespace NES
 {
+/// Benchmarking tool: simulates different sequencing workloads by reassigning the sequencing metadata (origin id,
+/// sequence number, chunk number, last chunk) of every buffer that a network sink on this worker sends downstream.
+/// Disabled by default, in which case network sinks forward the metadata of their buffers unchanged.
+/// Nested under WorkerConfiguration as `network_sink_workload_simulation.*`.
+class NetworkSinkWorkloadSimulationConfiguration final : public BaseConfiguration
+{
+public:
+    NetworkSinkWorkloadSimulationConfiguration() = default;
+    NetworkSinkWorkloadSimulationConfiguration(const std::string& name, const std::string& description)
+        : BaseConfiguration(name, description) { };
+
+    BoolOption enabled = {"enabled", "false", "Enable the network sink workload simulation."};
+
+    UIntOption numberOfOrigins
+        = {"origins",
+           "1",
+           "O: each buffer gets an origin id picked uniformly at random from [1, O].",
+           {std::make_shared<NumberValidation>(), std::make_shared<NonZeroValidation>()}};
+
+    UIntOption chunksPerSequence
+        = {"chunks_per_sequence",
+           "1",
+           "N: number of chunks per sequence number and origin.",
+           {std::make_shared<NumberValidation>(), std::make_shared<NonZeroValidation>()}};
+
+    UIntOption outOfOrderRange
+        = {"out_of_order_range",
+           "1",
+           "R: a buffer may be assigned to any incomplete sequence number in [LWM + 1, LWM + R]. 1 means in order.",
+           {std::make_shared<NumberValidation>(), std::make_shared<NonZeroValidation>()}};
+
+private:
+    std::vector<BaseOption*> getOptions() override { return {&enabled, &numberOfOrigins, &chunksPerSequence, &outOfOrderRange}; }
+};
+
 class WorkerConfiguration final : public BaseConfiguration
 {
 public:
@@ -44,6 +79,8 @@ public:
     QueryExecutionConfiguration defaultQueryExecution = {"default_query_execution", "Default configuration for query executions"};
     QueryOptimizerConfiguration defaultQueryOptimization = {"default_query_optimization", "Default configuration for query optimizations"};
     WorkerNetworkConfiguration network = {"network", "Default configuration for network sources and sinks"};
+    NetworkSinkWorkloadSimulationConfiguration networkSinkWorkloadSimulation
+        = {"network_sink_workload_simulation", "Benchmarking: simulate origins, chunks, and out-of-orderness in network sinks"};
 
     /// Total memory budget in bytes shared by the global buffer pool. The buffer manager splits it into an unpooled
     /// share (see unpooled_memory_fraction) and a pooled share; the pooled share is divided into operator buffers.
@@ -95,6 +132,7 @@ private:
             &defaultQueryExecution,
             &defaultQueryOptimization,
             &network,
+            &networkSinkWorkloadSimulation,
             &totalMemoryInBytes,
             &unpooledMemoryFraction,
             &bufferAlignmentInBytes,

@@ -17,9 +17,11 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <Sinks/Sink.hpp>
 #include <Sinks/SinkDescriptor.hpp>
+#include <Sinks/SinkRuntimeConfiguration.hpp>
 #include <Util/RuntimeRegistry.hpp>
 #include <BackpressureChannel.hpp>
 
@@ -32,6 +34,7 @@ struct SinkRegistryArguments
 {
     BackpressureController backpressureController;
     SinkDescriptor sinkDescriptor;
+    SinkRuntimeConfiguration runtimeConfiguration{};
 };
 
 using SinkFactoryFn = std::function<SinkRegistryReturnType(SinkRegistryArguments)>;
@@ -39,11 +42,22 @@ using SinkFactoryFn = std::function<SinkRegistryReturnType(SinkRegistryArguments
 /// Creates the registry entry for a sink implementation. Sinks are constructed from the
 /// backpressure controller and their descriptor; the entry expression in
 /// cmake/RuntimeRegistrationUtil.cmake instantiates this per plugin type.
+/// Sinks that accept a SinkRuntimeConfiguration as third constructor argument additionally receive the worker-level configuration.
 template <typename SinkImpl>
 SinkFactoryFn makeSinkFactory()
 {
     return [](SinkRegistryArguments arguments) -> SinkRegistryReturnType
-    { return std::make_unique<SinkImpl>(std::move(arguments.backpressureController), arguments.sinkDescriptor); };
+    {
+        if constexpr (std::is_constructible_v<SinkImpl, BackpressureController, const SinkDescriptor&, const SinkRuntimeConfiguration&>)
+        {
+            return std::make_unique<SinkImpl>(
+                std::move(arguments.backpressureController), arguments.sinkDescriptor, arguments.runtimeConfiguration);
+        }
+        else
+        {
+            return std::make_unique<SinkImpl>(std::move(arguments.backpressureController), arguments.sinkDescriptor);
+        }
+    };
 }
 
 class SinkRegistry : public RuntimeRegistry<SinkRegistry, std::string, SinkFactoryFn, /*CaseSensitive*/ false>

@@ -17,6 +17,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <ostream>
 #include <string>
@@ -27,6 +28,7 @@
 #include <Sinks/BackpressureHandler.hpp>
 #include <Sinks/Sink.hpp>
 #include <Sinks/SinkDescriptor.hpp>
+#include <Sinks/SinkRuntimeConfiguration.hpp>
 #include <folly/Synchronized.h>
 #include <nes-network-bindings/lib.h>
 #include <rust/cxx.h>
@@ -35,6 +37,8 @@
 
 namespace NES
 {
+struct SequencingMetadata;
+
 class NetworkSink final : public Sink
 {
 public:
@@ -46,8 +50,11 @@ public:
         return Instance;
     }
 
-    NetworkSink(BackpressureController backpressureController, const SinkDescriptor& sinkDescriptor);
-    ~NetworkSink() override = default;
+    NetworkSink(
+        BackpressureController backpressureController,
+        const SinkDescriptor& sinkDescriptor,
+        const SinkRuntimeConfiguration& runtimeConfiguration = {});
+    ~NetworkSink() override;
 
     NetworkSink(const NetworkSink&) = delete;
     NetworkSink& operator=(const NetworkSink&) = delete;
@@ -64,8 +71,17 @@ protected:
     std::ostream& toString(std::ostream& str) const override;
 
 private:
+    /// State of the sequencing workload simulation (benchmarking only, see SequenceWorkloadSimulator). Defined in NetworkSink.cpp.
+    struct WorkloadSimulation;
+
     /// Serializes and tries to hand a single buffer to the sender channel.
+    /// With an enabled workload simulation, the buffer is sent with simulated sequencing metadata instead of its own.
     SendResult trySend(TupleBuffer& currentBuffer);
+    /// Serializes and tries to hand a single buffer to the sender channel, optionally overriding its sequencing metadata.
+    SendResult sendBuffer(TupleBuffer& currentBuffer, const SequencingMetadata* metadataOverride);
+    /// Sends the empty buffers that complete all pending simulated sequence numbers before the stop is propagated.
+    /// Returns false if the sender channel is full and stop has to be retried.
+    bool sendClosingBuffers(PipelineExecutionContext& pec);
 
     size_t tupleSize;
     /// False when this sink receives a buffer produced by an output formatter (e.g. CSV/JSON, via
@@ -85,6 +101,8 @@ private:
     bool isRegionBridge;
     std::atomic_bool closed;
     std::atomic_bool sentStop;
+    /// Only set if the workload simulation is enabled in the worker configuration.
+    std::unique_ptr<WorkloadSimulation> workloadSimulation;
 };
 
 /// NOLINTBEGIN(cert-err58-cpp)

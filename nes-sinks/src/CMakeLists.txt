@@ -23,6 +23,7 @@ add_source_files(nes-sinks
         FileSink.cpp
         PrintSink.cpp
         NetworkSink.cpp
+        SequenceWorkloadSimulator.cpp
 )
 
 add_registry_entry(Sink File HEADER Sinks/FileSink.hpp)

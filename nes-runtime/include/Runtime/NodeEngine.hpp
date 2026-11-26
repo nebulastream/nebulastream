@@ -20,6 +20,7 @@
 #include <Listeners/SystemEventListener.hpp>
 #include <Runtime/BufferManager.hpp>
 
+#include <Sinks/SinkRuntimeConfiguration.hpp>
 #include <Sources/SourceProvider.hpp>
 #include <CompiledQueryPlan.hpp>
 #include <QueryEngine.hpp>
@@ -45,7 +46,8 @@ public:
         std::shared_ptr<SystemEventListener> systemEventListener,
         std::shared_ptr<QueryLog> queryLog,
         std::unique_ptr<QueryEngine> queryEngine,
-        std::unique_ptr<SourceProvider> sourceProvider);
+        std::unique_ptr<SourceProvider> sourceProvider,
+        SinkRuntimeConfiguration sinkRuntimeConfiguration = {});
 
     void startQuery(QueryId queryId, std::unique_ptr<CompiledQueryPlan> compiledQueryPlan);
     /// Termination will happen asynchronously, thus the query might very well be running for an indeterminate time after this method has
@@ -65,6 +67,7 @@ private:
     std::shared_ptr<SystemEventListener> systemEventListener;
     std::unique_ptr<QueryEngine> queryEngine;
     std::unique_ptr<SourceProvider> sourceProvider;
+    SinkRuntimeConfiguration sinkRuntimeConfiguration;
     mutable std::mutex nodeEngineMutex;
 };
 }
