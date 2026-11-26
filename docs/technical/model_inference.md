@@ -95,11 +95,14 @@ into the same `ModelStatementHandler`:
 3. The IR is read back through the OpenVINO runtime to scrape the
    input/output element types and tensor shapes.
 4. The user-declared input/output schemas are validated against the
-   tensor shape: every non-VARSIZED field must be `FLOAT32`, the field
-   count must equal the tensor element count, and `VARSIZED` is only
-   accepted as a single bulk-byte field that mirrors the entire tensor
-   verbatim. This makes the `(model, schema)` pair an invariant carried
-   downstream.
+   model's tensors, per side, in one of two ways:
+   - all fields `VARSIZED`: one field per tensor, in the order of the model's
+     tensors. A field holds the raw bytes of its tensor in the tensor's element
+     type (for example the `i64` token ids of a transformer).
+   - all fields `FLOAT32`: one field per element of the model's only tensor,
+     which must be a static `f32` tensor.
+   The error messages list the model's tensors (name, element type, shape).
+   This makes the `(model, schema)` pair an invariant carried downstream.
 
 Once accepted, the catalog stores the IR — the XML as the primary payload and
 the weights as the auxiliary payload, both refcounted byte buffers — keyed by
@@ -166,12 +169,14 @@ allocates one `InferenceRuntime` per worker thread, each of which:
 
 Per record, the operator:
 
-1. Writes the input fields into the runtime's input buffer (one f32 slot
-   per FLOAT32 field, or a `memcpy` of the whole VARSIZED blob for the
-   single-field bulk-byte case).
-2. Invokes the runtime, which wraps the I/O buffers as `ov::Tensor`s over the
-   existing memory (no copy) and calls `infer()`.
-3. Reads the output buffer back into the record.
+1. Passes the inputs to the runtime: for VARSIZED fields, each field's data as
+   one input tensor, wrapped as an `ov::Tensor` without a copy (the size of the
+   data determines a dynamic dimension); for FLOAT32 fields, one f32 slot per
+   field in a staging buffer, which is input 0.
+2. Calls `infer()`.
+3. Reads the outputs back into the record: for VARSIZED fields, a copy of each
+   output tensor (its size follows from the output shape of this inference);
+   for FLOAT32 fields, one f32 slot per field of output 0.
 
 There are no batch optimizations. Each tuple is fed in and read out
 individually, even though OpenVINO supports batched inputs in principle —
@@ -181,18 +186,15 @@ this is the most obvious place to optimize next.
 
 ### From the importer
 
-- Only f32 tensor element types on both sides. Mixed precision, int8
-  quantized models, fp16, etc. are rejected at registration time.
-  Conversion runs with `--compress_to_fp16=False` so weights are kept at
+- Element types: f32, f64, f16, bf16, i8 to i64, u8 to u64 and boolean, on both
+  sides. Conversion runs with `--compress_to_fp16=False` so weights are kept at
   full precision.
-- A single tensor input and a single tensor output. Multi-input or
-  multi-output graphs are rejected.
-- A dynamic dimension is resolved to an extent of 1 and logged as a warning.
-  Inference evaluates the model once per tuple, so a dynamic batch dimension is
-  exactly the shape that works, and a stock model does not have to be re-exported
-  to be usable. For a FLOAT32 schema the resolved shape is still checked against
-  the declared field count at registration, so a wrong resolution surfaces as an
-  error there; a VARSIZED schema skips that check and trusts the resolution.
+- Any number of input and output tensors (with VARSIZED fields, one per tensor).
+- A dynamic leading (batch) dimension of a tensor of rank >= 2 is resolved to 1:
+  inference evaluates the model once per tuple. An input may have one more dynamic
+  dimension (a sequence length, say), which the size of its field determines in
+  each inference; with more than one, the model is rejected. Outputs may have any
+  dynamic dimensions: their size is known after the inference.
 - An input tensor of rank >= 2 whose leading (batch) dimension is fixed above 1 is
   rejected: such a model wants several samples per invocation, which single-tuple
   inference cannot supply. The check is not applied to the output tensor, where a

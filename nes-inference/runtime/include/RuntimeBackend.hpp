@@ -15,27 +15,30 @@
 #pragma once
 
 #include <cstddef>
-#include <string>
-#include <vector>
+#include <span>
 #include <Model.hpp>
 
 namespace NES
 {
-struct RuntimeMetadata
-{
-    std::vector<size_t> inputShape;
-    size_t nDim = 0;
-    std::string functionName;
-    size_t inputSize = 0;
-    size_t outputSize = 0;
-};
 
+/// Runs a compiled model for one worker thread: set each input, infer, read each output.
 class RuntimeBackend
 {
 public:
+    RuntimeBackend() = default;
+    RuntimeBackend(const RuntimeBackend&) = delete;
+    RuntimeBackend& operator=(const RuntimeBackend&) = delete;
+    RuntimeBackend(RuntimeBackend&&) = delete;
+    RuntimeBackend& operator=(RuntimeBackend&&) = delete;
     virtual ~RuntimeBackend() = default;
 
-    virtual RuntimeMetadata setup(const CompiledModel& model) = 0;
-    virtual void infer(std::byte* inputBuffer, size_t inputBufferSize, std::byte* outputBuffer, size_t outputBufferSize) = 0;
+    virtual void setup(const CompiledModel& model) = 0;
+    /// The data of input `index` for the next inference: the tensor's raw bytes in its element type. It is not copied and must
+    /// stay valid until infer returns. Its size must fit the tensor's shape; it determines a dynamic dimension.
+    virtual void setInput(size_t index, const std::byte* data, size_t size) = 0;
+    virtual void infer() = 0;
+    /// The raw bytes of output `index` of the last inference, valid until the next one.
+    [[nodiscard]] virtual std::span<const std::byte> getOutput(size_t index) = 0;
 };
+
 }

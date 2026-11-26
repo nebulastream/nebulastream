@@ -24,12 +24,16 @@
 #include <cstdint>
 #include <cstring>
 #include <ios>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <ranges>
+#include <span>
 #include <sstream>
 #include <string>
 #include <vector>
 #include <openvino/core/model.hpp>
+#include <openvino/core/partial_shape.hpp>
 #include <openvino/core/shape.hpp>
 #include <openvino/core/type/element_type.hpp>
 #include <openvino/core/type/float16.hpp>
@@ -50,6 +54,50 @@ namespace
 ///
 /// Each worker thread still compiles its own model: a compiled model holds one graph per stream and an inference
 /// locks its graph, so worker threads sharing one compiled model would run their inferences one after another.
+ov::PartialShape toPartialShape(const TensorSpec& tensor)
+{
+    ov::PartialShape shape;
+    for (const auto dim : tensor.shape)
+    {
+        shape.push_back(dim == DynamicDimension ? ov::Dimension::dynamic() : ov::Dimension(dim));
+    }
+    return shape;
+}
+
+ov::element::Type toOpenVinoType(const TensorElementType type)
+{
+    switch (type)
+    {
+        case TensorElementType::F32:
+            return ov::element::f32;
+        case TensorElementType::F64:
+            return ov::element::f64;
+        case TensorElementType::F16:
+            return ov::element::f16;
+        case TensorElementType::BF16:
+            return ov::element::bf16;
+        case TensorElementType::I8:
+            return ov::element::i8;
+        case TensorElementType::I16:
+            return ov::element::i16;
+        case TensorElementType::I32:
+            return ov::element::i32;
+        case TensorElementType::I64:
+            return ov::element::i64;
+        case TensorElementType::U8:
+            return ov::element::u8;
+        case TensorElementType::U16:
+            return ov::element::u16;
+        case TensorElementType::U32:
+            return ov::element::u32;
+        case TensorElementType::U64:
+            return ov::element::u64;
+        case TensorElementType::BOOLEAN:
+            return ov::element::boolean;
+    }
+    std::unreachable();
+}
+
 class OpenVinoRuntime
 {
 public:
@@ -103,7 +151,6 @@ private:
         std::vector<std::uint8_t> modelBin(modelWeightsBytes.size());
         std::ranges::transform(modelWeightsBytes, modelBin.begin(), [](std::byte value) { return static_cast<std::uint8_t>(value); });
 
-        const ov::Shape modelInputShape(model.getInputShape().begin(), model.getInputShape().end());
         ov::Tensor weights(ov::element::u8, {modelBin.size()});
         if (!modelBin.empty())
         {
@@ -111,7 +158,13 @@ private:
         }
 
         auto openVinoModel = core.read_model(modelXml, weights);
-        openVinoModel->reshape(modelInputShape);
+        /// The batch dimension is 1 (one tuple per inference); other dynamic dimensions stay dynamic.
+        std::map<ov::Output<ov::Node>, ov::PartialShape> shapes;
+        for (size_t index = 0; index < model.getInputs().size(); ++index)
+        {
+            shapes.emplace(openVinoModel->input(index), toPartialShape(model.getInputs().at(index)));
+        }
+        openVinoModel->reshape(shapes);
 
         cache.push_back(CacheEntry{.payload = backendModel.modelGraph.buffer, .model = openVinoModel});
         return openVinoModel;
@@ -130,49 +183,71 @@ private:
 };
 }
 
-RuntimeMetadata OpenVinoRuntimeBackend::setup(const CompiledModel& model)
+void OpenVinoRuntimeBackend::setup(const CompiledModel& model)
 {
     compiledModel = OpenVinoRuntime::instance().compile(model);
-
     inferRequest = compiledModel.create_infer_request();
-    inputElementType = compiledModel.input(0).get_element_type();
-    inputShape = compiledModel.input(0).get_shape();
-    outputElementType = compiledModel.output(0).get_element_type();
-    outputShape = compiledModel.output(0).get_shape();
-    /// When other element types are supported, use inputElementType.size()/outputElementType.size() instead of sizeof(float).
-    requiredInputSize = sizeof(float) * ov::shape_size(inputShape);
-    requiredOutputSize = sizeof(float) * ov::shape_size(outputShape);
-
-    return RuntimeMetadata{
-        .inputShape = model.getInputShape(),
-        .nDim = model.getNDim(),
-        .functionName = model.getFunctionName(),
-        .inputSize = model.inputSize(),
-        .outputSize = model.outputSize()};
+    inputs = model.getInputs();
+    inputTypes = inputs | std::views::transform([](const TensorSpec& tensor) { return toOpenVinoType(tensor.type); }) | std::ranges::to<std::vector>();
 }
 
-void OpenVinoRuntimeBackend::infer(std::byte* inputBuffer, size_t inputBufferSize, std::byte* outputBuffer, size_t outputBufferSize)
+void OpenVinoRuntimeBackend::setInput(const size_t index, const std::byte* data, const size_t size)
 {
-    if (inputBufferSize < requiredInputSize)
+    const auto& tensor = inputs.at(index);
+    const auto element = elementSize(tensor.type);
+    if (size % element != 0)
     {
         throw NES::InferenceRuntimeFailure(
-            "Model Execution failed. Buffer capacity {} B is insufficient for model input size {} B", inputBufferSize, requiredInputSize);
+            "Model input '{}' got {} B, which is no whole number of {} elements ({} B each)", tensor.name, size, elementTypeName(tensor.type), element);
     }
-
-    if (outputBufferSize < requiredOutputSize)
+    const auto elements = size / element;
+    /// The static dimensions fix the number of elements, or, with a dynamic one, the extent of that one.
+    size_t staticElements = 1;
+    for (const auto dim : tensor.shape)
+    {
+        if (dim != DynamicDimension)
+        {
+            staticElements *= static_cast<size_t>(dim);
+        }
+    }
+    ov::Shape shape;
+    for (const auto dim : tensor.shape)
+    {
+        if (dim != DynamicDimension)
+        {
+            shape.push_back(static_cast<size_t>(dim));
+        }
+        else if (staticElements != 0 && elements % staticElements == 0)
+        {
+            shape.push_back(elements / staticElements);
+        }
+        else
+        {
+            throw NES::InferenceRuntimeFailure(
+                "Model input '{}' got {} elements, which do not fit its shape {}", tensor.name, elements, tensor.toString());
+        }
+    }
+    if (ov::shape_size(shape) != elements)
     {
         throw NES::InferenceRuntimeFailure(
-            "Model Execution failed. Buffer capacity {} B is insufficient for model output size {} B",
-            outputBufferSize,
-            requiredOutputSize);
+            "Model input '{}' got {} B, but its shape {} needs {} B", tensor.name, size, tensor.toString(), ov::shape_size(shape) * element);
     }
+    /// The tensor wraps the caller's data, which stays valid during the inference; OpenVINO does not write to inputs.
+    /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) ov::Tensor takes a mutable pointer
+    const ov::Tensor input(inputTypes.at(index), shape, const_cast<std::byte*>(data));
+    inferRequest.set_input_tensor(index, input);
+}
 
-    const ov::Tensor inputTensor(inputElementType, inputShape, inputBuffer);
-    inferRequest.set_input_tensor(inputTensor);
-
-    const ov::Tensor outputTensor(outputElementType, outputShape, outputBuffer);
-    inferRequest.set_output_tensor(0, outputTensor);
-
+void OpenVinoRuntimeBackend::infer()
+{
     inferRequest.infer();
 }
+
+std::span<const std::byte> OpenVinoRuntimeBackend::getOutput(const size_t index)
+{
+    /// The output tensor belongs to the infer request and keeps its memory until the next inference.
+    const auto output = inferRequest.get_output_tensor(index);
+    return {static_cast<const std::byte*>(output.data()), output.get_byte_size()};
+}
+
 }

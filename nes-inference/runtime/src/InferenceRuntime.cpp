@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -55,18 +56,23 @@ InferenceRuntime& InferenceRuntime::operator=(InferenceRuntime&&) noexcept = def
 void InferenceRuntime::setup(const CompiledModel& model)
 {
     impl->backend = createRuntimeBackend();
-    auto metadata = impl->backend->setup(model);
+    impl->backend->setup(model);
+    const auto& first = model.getInputs().front();
+    if (model.getInputs().size() == 1 && first.isStatic())
+    {
+        stagingSize = elementSize(first.type) * first.elementCount();
+        /// NOLINTNEXTLINE(modernize-avoid-c-arrays) dynamic byte buffer requires array form
+        staging = std::make_unique<std::byte[]>(stagingSize);
+    }
+}
 
-    this->inputShape = std::move(metadata.inputShape);
-    this->nDim = metadata.nDim;
-    this->functionName = std::move(metadata.functionName);
-
-    /// NOLINTNEXTLINE(modernize-avoid-c-arrays) dynamic byte buffer requires array form
-    this->inputData = std::make_unique<std::byte[]>(metadata.inputSize);
-    this->inputSize = metadata.inputSize;
-    /// NOLINTNEXTLINE(modernize-avoid-c-arrays) dynamic byte buffer requires array form
-    this->outputData = std::make_unique<std::byte[]>(metadata.outputSize);
-    this->outputSize = metadata.outputSize;
+void InferenceRuntime::setInput(const size_t index, const std::byte* data, const size_t size)
+{
+    if (impl->backend == nullptr)
+    {
+        throw NES::InferenceRuntimeFailure("Model Execution failed. Runtime backend was not set up");
+    }
+    impl->backend->setInput(index, data, size);
 }
 
 void InferenceRuntime::infer()
@@ -75,8 +81,16 @@ void InferenceRuntime::infer()
     {
         throw NES::InferenceRuntimeFailure("Model Execution failed. Runtime backend was not set up");
     }
+    impl->backend->infer();
+}
 
-    impl->backend->infer(inputData.get(), inputSize, outputData.get(), outputSize);
+std::span<const std::byte> InferenceRuntime::getOutput(const size_t index)
+{
+    if (impl->backend == nullptr)
+    {
+        throw NES::InferenceRuntimeFailure("Model Execution failed. Runtime backend was not set up");
+    }
+    return impl->backend->getOutput(index);
 }
 
 }

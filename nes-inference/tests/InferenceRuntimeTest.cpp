@@ -15,6 +15,7 @@
 #include <InferenceRuntime.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <expected>
 #include <filesystem>
@@ -59,11 +60,13 @@ std::vector<float> runInference(const CompiledModel& model, const std::vector<fl
 {
     InferenceRuntime runtime;
     runtime.setup(model);
-    std::memcpy(runtime.getInputData(), input.data(), input.size() * sizeof(float));
+    /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) float buffer as raw bytes
+    runtime.setInput(0, reinterpret_cast<const std::byte*>(input.data()), input.size() * sizeof(float));
     runtime.infer();
 
-    std::vector<float> output(runtime.getOutputSize() / sizeof(float));
-    std::memcpy(output.data(), runtime.getOutputData(), runtime.getOutputSize());
+    const auto bytes = runtime.getOutput(0);
+    std::vector<float> output(bytes.size() / sizeof(float));
+    std::memcpy(output.data(), bytes.data(), bytes.size());
     return output;
 }
 
@@ -122,6 +125,45 @@ TEST(InferenceRuntimeTest, DifferentModelsDoNotShareACacheEntry)
 
     /// And back again: the identity model must not have been displaced by the reduction one.
     EXPECT_EQ(runInference(*identity, input), input);
+}
+
+/// Two i64 inputs whose sequence length follows from the size of the data, two outputs of different types.
+TEST(InferenceRuntimeTest, RunsMultiTensorModelWithDynamicLength)
+{
+    if (!inferenceEnabled())
+    {
+        GTEST_SKIP() << "OpenVINO import unavailable in this environment";
+    }
+    auto model = load("tiny_multi_typed.onnx");
+    ASSERT_TRUE(model.has_value()) << model.error();
+    InferenceRuntime runtime;
+    runtime.setup(*model);
+    const auto run = [&](const std::vector<int64_t>& ids, const std::vector<int64_t>& mask)
+    {
+        /// NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast) int64 buffers as raw bytes
+        runtime.setInput(0, reinterpret_cast<const std::byte*>(ids.data()), ids.size() * sizeof(int64_t));
+        runtime.setInput(1, reinterpret_cast<const std::byte*>(mask.data()), mask.size() * sizeof(int64_t));
+        runtime.infer();
+        float sum = 0;
+        const auto sumBytes = runtime.getOutput(0);
+        EXPECT_EQ(sumBytes.size(), sizeof(float));
+        std::memcpy(&sum, sumBytes.data(), sizeof(float));
+        const auto shiftedBytes = runtime.getOutput(1);
+        std::vector<int64_t> shifted(shiftedBytes.size() / sizeof(int64_t));
+        std::memcpy(shifted.data(), shiftedBytes.data(), shiftedBytes.size());
+        /// NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
+        return std::pair{sum, shifted};
+    };
+    const auto [sum3, shifted3] = run({5, 6, 7}, {1, 1, 0});
+    EXPECT_EQ(sum3, 11.0F);
+    EXPECT_EQ(shifted3, (std::vector<int64_t>{6, 7, 8}));
+    const auto [sum5, shifted5] = run({1, 2, 3, 4, 5}, {1, 1, 1, 1, 1});
+    EXPECT_EQ(sum5, 15.0F);
+    EXPECT_EQ(shifted5, (std::vector<int64_t>{2, 3, 4, 5, 6}));
+
+    /// Not a whole number of i64 elements.
+    const std::vector<std::byte> odd(12);
+    EXPECT_ANY_THROW(runtime.setInput(0, odd.data(), odd.size()));
 }
 
 }

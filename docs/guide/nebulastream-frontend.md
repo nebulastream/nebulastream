@@ -575,8 +575,16 @@ models:
 Each model entry requires:
 - `name` - Identifier used in `MODEL_INFERENCE(name, ...)` queries
 - `path` - Absolute path to an `.onnx` model file (must exist at registration time)
-- `input` - List of input fields with name and type (must match the model's input tensor)
-- `output` - List of output fields with name and type (must match the model's output tensor)
+- `input` - List of input fields with name and type
+- `output` - List of output fields with name and type
+
+The fields of each side map to the model's tensors in one of two ways:
+- All fields `VARSIZED`: one field per tensor, in the order of the model's tensors. A field holds the raw bytes of its
+  tensor in the tensor's element type, for example the `i64` token ids and attention mask of a transformer export. If an
+  input has a dynamic dimension besides the batch (a sequence length), the size of the field determines it.
+- All fields `FLOAT32`: one field per element of the model's only tensor, which must be a static `f32` tensor.
+
+If the fields do not fit, the error message lists the model's tensors with name, element type and shape.
 
 For the equivalent SQL syntax and full usage examples, see `guide/query_api.md`.
 

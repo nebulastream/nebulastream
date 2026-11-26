@@ -28,9 +28,9 @@ namespace NES::detail
 /// internal `src/` classes that actually construct models.
 struct ModelAccess
 {
-    static ImportedModel makeImported(OpenVinoModel model, std::string fnName, std::vector<size_t> inShape, std::vector<size_t> outShape)
+    static ImportedModel makeImported(OpenVinoModel model, std::string fnName, std::vector<TensorSpec> inputs, std::vector<TensorSpec> outputs)
     {
-        return ImportedModel{std::move(model), std::move(fnName), std::move(inShape), std::move(outShape)};
+        return ImportedModel{std::move(model), std::move(fnName), std::move(inputs), std::move(outputs)};
     }
 
     static CompiledModel compileFrom(ImportedModel imported) { return CompiledModel{std::move(imported)}; }

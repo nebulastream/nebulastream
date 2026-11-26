@@ -15,6 +15,8 @@
 #pragma once
 
 #include <cstddef>
+#include <span>
+#include <vector>
 #include <openvino/core/shape.hpp>
 #include <openvino/core/type/element_type.hpp>
 #include <openvino/runtime/compiled_model.hpp>
@@ -27,20 +29,16 @@ namespace NES
 class OpenVinoRuntimeBackend final : public RuntimeBackend
 {
 public:
-    RuntimeMetadata setup(const CompiledModel& model) override;
-    void infer(std::byte* inputBuffer, size_t inputBufferSize, std::byte* outputBuffer, size_t outputBufferSize) override;
+    void setup(const CompiledModel& model) override;
+    void setInput(size_t index, const std::byte* data, size_t size) override;
+    void infer() override;
+    [[nodiscard]] std::span<const std::byte> getOutput(size_t index) override;
 
 private:
     /// Owned by this worker thread alone, so its inferences never wait on another thread's (see `OpenVinoRuntime`).
     ov::CompiledModel compiledModel;
     ov::InferRequest inferRequest;
-    ov::element::Type inputElementType;
-    ov::Shape inputShape;
-    ov::element::Type outputElementType;
-    ov::Shape outputShape;
-    /// Byte sizes the model's own shape/dtype imply, computed once in `setup` and
-    /// checked against the caller's buffers on every `infer`.
-    size_t requiredInputSize = 0;
-    size_t requiredOutputSize = 0;
+    std::vector<TensorSpec> inputs;
+    std::vector<ov::element::Type> inputTypes;
 };
 }

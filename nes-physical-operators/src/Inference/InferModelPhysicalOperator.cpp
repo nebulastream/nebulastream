@@ -84,21 +84,38 @@ void setupSessions(ThreadLocalRuntimeWrapper* twl, PipelineExecutionContext* pec
     twl->setup(pec->getNumberOfWorkerThreads());
 }
 
-int8_t* getInputBuffer(ThreadLocalRuntimeWrapper* twl, WorkerThreadId thread)
+int8_t* getStagingBuffer(ThreadLocalRuntimeWrapper* twl, WorkerThreadId thread)
 {
     /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) std::byte* to int8_t* for nautilus pointer arithmetic
-    return reinterpret_cast<int8_t*>(twl->getHandle(thread).getInputData());
+    return reinterpret_cast<int8_t*>(twl->getHandle(thread).getStagingBuffer());
 }
 
-int8_t* getOutputBuffer(ThreadLocalRuntimeWrapper* twl, WorkerThreadId thread)
+void setStagedInput(ThreadLocalRuntimeWrapper* twl, WorkerThreadId thread)
 {
-    /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) std::byte* to int8_t* for nautilus pointer arithmetic
-    return reinterpret_cast<int8_t*>(twl->getHandle(thread).getOutputData());
+    auto& runtime = twl->getHandle(thread);
+    runtime.setInput(0, runtime.getStagingBuffer(), runtime.getStagingSize());
+}
+
+void setInput(ThreadLocalRuntimeWrapper* twl, WorkerThreadId thread, uint64_t index, int8_t* data, uint64_t size)
+{
+    /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) int8_t* to std::byte*
+    twl->getHandle(thread).setInput(index, reinterpret_cast<const std::byte*>(data), size);
 }
 
 void infer(ThreadLocalRuntimeWrapper* twl, WorkerThreadId thread)
 {
     twl->getHandle(thread).infer();
+}
+
+int8_t* getOutputData(ThreadLocalRuntimeWrapper* twl, WorkerThreadId thread, uint64_t index)
+{
+    /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,cppcoreguidelines-pro-type-const-cast) read-only use in generated code
+    return const_cast<int8_t*>(reinterpret_cast<const int8_t*>(twl->getHandle(thread).getOutput(index).data()));
+}
+
+uint64_t getOutputSize(ThreadLocalRuntimeWrapper* twl, WorkerThreadId thread, uint64_t index)
+{
+    return twl->getHandle(thread).getOutput(index).size();
 }
 
 }
@@ -111,7 +128,6 @@ InferModelPhysicalOperator::InferModelPhysicalOperator(
     bool varsizedOutput)
     : inputFieldNames(std::move(inputFieldNames))
     , outputFieldNames(std::move(outputFieldNames))
-    , outputSize(model.outputSize())
     , varsizedInput(varsizedInput)
     , varsizedOutput(varsizedOutput)
 {
@@ -126,37 +142,48 @@ void InferModelPhysicalOperator::setup(ExecutionContext& executionCtx, Compilati
 void InferModelPhysicalOperator::execute(ExecutionContext& ctx, Record& record) const
 {
     const auto runtime = nautilus::val<ThreadLocalRuntimeWrapper*>(threadLocal.get());
-    const auto inputBuffer = nautilus::invoke(getInputBuffer, runtime, ctx.workerThreadId);
 
     if (varsizedInput)
     {
-        const auto& value = record.read(inputFieldNames.at(0));
-        auto varSized = value.getRawValueAs<VariableSizedData>();
-        nautilus::memcpy(inputBuffer, varSized.getContent(), varSized.getSize());
+        /// One field per input tensor: its raw bytes, passed without a copy.
+        for (nautilus::static_val<size_t> i = 0; i < inputFieldNames.size(); ++i)
+        {
+            const auto value = record.read(inputFieldNames.at(i));
+            const auto data = value.getRawValueAs<VariableSizedData>();
+            nautilus::invoke(setInput, runtime, ctx.workerThreadId, nautilus::val<uint64_t>(i), data.getContent(), data.getSize());
+        }
     }
     else
     {
+        /// One FLOAT32 field per element of the one input tensor.
+        const auto inputBuffer = nautilus::invoke(getStagingBuffer, runtime, ctx.workerThreadId);
         for (nautilus::static_val<size_t> i = 0; i < inputFieldNames.size(); ++i)
         {
             const auto value = record.read(inputFieldNames.at(nautilus::static_val<int>(i)));
             const auto memPos = inputBuffer + nautilus::val<uint64_t>(i * sizeof(float));
             value.writeToMemory(memPos);
         }
+        nautilus::invoke(setStagedInput, runtime, ctx.workerThreadId);
     }
 
     nautilus::invoke(infer, runtime, ctx.workerThreadId);
 
-    const auto outputBuffer = nautilus::invoke(getOutputBuffer, runtime, ctx.workerThreadId);
-
     if (varsizedOutput)
     {
-        const auto outputSizeBytes = nautilus::val<uint64_t>(outputSize);
-        auto output = ctx.pipelineMemoryProvider.arena.allocateVariableSizedData(outputSizeBytes);
-        nautilus::memcpy(output.getContent(), outputBuffer, outputSizeBytes);
-        record.write(outputFieldNames.at(0), VarVal(output));
+        /// One field per output tensor: a copy of its raw bytes, whose size the model's output shape decides.
+        for (nautilus::static_val<size_t> i = 0; i < outputFieldNames.size(); ++i)
+        {
+            const auto index = nautilus::val<uint64_t>(i);
+            const auto size = nautilus::invoke(getOutputSize, runtime, ctx.workerThreadId, index);
+            const auto data = nautilus::invoke(getOutputData, runtime, ctx.workerThreadId, index);
+            auto output = ctx.pipelineMemoryProvider.arena.allocateVariableSizedData(size);
+            nautilus::memcpy(output.getContent(), data, size);
+            record.write(outputFieldNames.at(i), VarVal(output));
+        }
     }
     else
     {
+        const auto outputBuffer = nautilus::invoke(getOutputData, runtime, ctx.workerThreadId, nautilus::val<uint64_t>(0));
         const DataType floatType{DataType::Type::FLOAT32, DataType::NULLABLE::NOT_NULLABLE};
         for (nautilus::static_val<size_t> i = 0; i < outputFieldNames.size(); ++i)
         {

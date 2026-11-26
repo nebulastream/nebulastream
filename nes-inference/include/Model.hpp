@@ -16,12 +16,15 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
 #include <numeric>
+#include <ranges>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -97,6 +100,54 @@ struct OpenVinoModel
 
 }
 
+/// The element types of model tensors that inference supports. A VARSIZED field carries a tensor's raw bytes in this type.
+enum class TensorElementType : uint8_t
+{
+    F32,
+    F64,
+    F16,
+    BF16,
+    I8,
+    I16,
+    I32,
+    I64,
+    U8,
+    U16,
+    U32,
+    U64,
+    BOOLEAN,
+};
+
+/// The size of one element in bytes.
+[[nodiscard]] size_t elementSize(TensorElementType type);
+/// The name of the type as OpenVINO writes it, e.g. "f32" or "i64".
+[[nodiscard]] std::string_view elementTypeName(TensorElementType type);
+
+/// A dimension whose extent is only known per inference call: it follows from the size of the tensor's data.
+inline constexpr int64_t DynamicDimension = -1;
+
+/// An input or output tensor of a model: its name in the model, element type and shape. A dynamic batch dimension is
+/// already resolved to 1; another dynamic dimension is DynamicDimension (at most one per input, so that the size of the
+/// data a call passes determines it).
+struct TensorSpec
+{
+    std::string name;
+    TensorElementType type{TensorElementType::F32};
+    std::vector<int64_t> shape;
+
+    [[nodiscard]] bool isStatic() const { return std::ranges::none_of(shape, [](int64_t dim) { return dim == DynamicDimension; }); }
+
+    /// The number of elements of a static tensor.
+    [[nodiscard]] size_t elementCount() const
+    {
+        return std::accumulate(shape.begin(), shape.end(), size_t{1}, [](size_t acc, int64_t dim) { return acc * static_cast<size_t>(dim); });
+    }
+
+    [[nodiscard]] std::string toString() const;
+
+    bool operator==(const TensorSpec&) const = default;
+};
+
 template <typename Tag>
 class Model;
 
@@ -112,8 +163,8 @@ class Model
 {
     detail::OpenVinoModel backendModel;
     std::string functionName;
-    std::vector<size_t> inputShape;
-    std::vector<size_t> outputShape;
+    std::vector<TensorSpec> inputs;
+    std::vector<TensorSpec> outputs;
 
     template <typename OtherTag>
     friend class Model;
@@ -122,8 +173,8 @@ class Model
     friend struct Reflector<Model<Imported_>>;
     friend struct Unreflector<Model<Imported_>>;
 
-    Model(detail::OpenVinoModel model, std::string fnName, std::vector<size_t> inShape, std::vector<size_t> outShape)
-        : backendModel(std::move(model)), functionName(std::move(fnName)), inputShape(std::move(inShape)), outputShape(std::move(outShape))
+    Model(detail::OpenVinoModel model, std::string fnName, std::vector<TensorSpec> inputs, std::vector<TensorSpec> outputs)
+        : backendModel(std::move(model)), functionName(std::move(fnName)), inputs(std::move(inputs)), outputs(std::move(outputs))
     {
     }
 
@@ -134,8 +185,8 @@ class Model
     explicit Model(Model<OtherTag> other)
         : backendModel(std::move(other.backendModel))
         , functionName(std::move(other.functionName))
-        , inputShape(std::move(other.inputShape))
-        , outputShape(std::move(other.outputShape))
+        , inputs(std::move(other.inputs))
+        , outputs(std::move(other.outputs))
     {
     }
 
@@ -160,25 +211,23 @@ public:
 
     [[nodiscard]] const std::string& getFunctionName() const { return functionName; }
 
-    [[nodiscard]] const std::vector<size_t>& getInputShape() const { return inputShape; }
+    [[nodiscard]] const std::vector<TensorSpec>& getInputs() const { return inputs; }
+    [[nodiscard]] const std::vector<TensorSpec>& getOutputs() const { return outputs; }
 
-    [[nodiscard]] const std::vector<size_t>& getOutputShape() const { return outputShape; }
-
-    [[nodiscard]] size_t getNDim() const { return inputShape.size(); }
-
-    [[nodiscard]] size_t getOutputDims() const { return outputShape.size(); }
-
-    [[nodiscard]] size_t inputSize() const
-    {
-        return sizeof(float) * std::accumulate(inputShape.begin(), inputShape.end(), size_t{1}, std::multiplies<>());
-    }
-
-    [[nodiscard]] size_t outputSize() const
-    {
-        return sizeof(float) * std::accumulate(outputShape.begin(), outputShape.end(), size_t{1}, std::multiplies<>());
-    }
+    /// The shape of the first input/output tensor (a model with FLOAT32 fields has exactly one static one).
+    [[nodiscard]] std::vector<size_t> getInputShape() const { return staticShape(inputs.front()); }
+    [[nodiscard]] std::vector<size_t> getOutputShape() const { return staticShape(outputs.front()); }
+    /// The byte size of the first input/output tensor, if it is static.
+    [[nodiscard]] size_t inputSize() const { return elementSize(inputs.front().type) * inputs.front().elementCount(); }
+    [[nodiscard]] size_t outputSize() const { return elementSize(outputs.front().type) * outputs.front().elementCount(); }
 
     bool operator==(const Model&) const = default;
+
+private:
+    static std::vector<size_t> staticShape(const TensorSpec& tensor)
+    {
+        return tensor.shape | std::views::transform([](int64_t dim) { return static_cast<size_t>(dim); }) | std::ranges::to<std::vector>();
+    }
 };
 
 template <>

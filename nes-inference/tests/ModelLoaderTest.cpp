@@ -101,6 +101,26 @@ TEST(ModelLoaderTest, LoadsIdentityModel)
     EXPECT_FALSE(compiled->empty());
 }
 
+/// Several inputs and outputs of other element types, with a dynamic dimension besides the batch: a stock transformer export
+/// (input_ids and attention_mask as i64 [batch, seq]).
+TEST(ModelLoaderTest, LoadsMultiTensorTypedModel)
+{
+    if (!inferenceEnabled())
+    {
+        GTEST_SKIP() << "OpenVINO import unavailable in this environment";
+    }
+    auto imported = importModel(std::string(INFERENCE_TEST_DATA) + "/tiny_multi_typed.onnx");
+    ASSERT_TRUE(imported.has_value()) << "Failed to import model: " << imported.error().message;
+    ASSERT_EQ(imported->getInputs().size(), 2U);
+    EXPECT_EQ(imported->getInputs().at(0), (TensorSpec{.name = "input_ids", .type = TensorElementType::I64, .shape = {1, DynamicDimension}}));
+    EXPECT_EQ(
+        imported->getInputs().at(1), (TensorSpec{.name = "attention_mask", .type = TensorElementType::I64, .shape = {1, DynamicDimension}}));
+    ASSERT_EQ(imported->getOutputs().size(), 2U);
+    EXPECT_EQ(imported->getOutputs().at(0), (TensorSpec{.name = "masked_sum", .type = TensorElementType::F32, .shape = {1, 1}}));
+    EXPECT_EQ(
+        imported->getOutputs().at(1), (TensorSpec{.name = "shifted_ids", .type = TensorElementType::I64, .shape = {1, DynamicDimension}}));
+}
+
 TEST(ModelLoaderTest, LoadsReductionModel)
 {
     if (!inferenceEnabled())

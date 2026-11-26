@@ -102,87 +102,98 @@ std::string outputStemFor(const std::filesystem::path& modelPath)
     return "model";
 }
 
-std::expected<std::vector<size_t>, ImportError> shapeFromPartial(const ov::PartialShape& partialShape, std::string_view role)
+std::expected<TensorElementType, ImportError> elementTypeFrom(const ov::element::Type& type, std::string_view role, std::string_view name)
 {
-    if (partialShape.rank().is_dynamic())
+    static const std::vector<std::pair<ov::element::Type, TensorElementType>> Types{
+        {ov::element::f32, TensorElementType::F32},
+        {ov::element::f64, TensorElementType::F64},
+        {ov::element::f16, TensorElementType::F16},
+        {ov::element::bf16, TensorElementType::BF16},
+        {ov::element::i8, TensorElementType::I8},
+        {ov::element::i16, TensorElementType::I16},
+        {ov::element::i32, TensorElementType::I32},
+        {ov::element::i64, TensorElementType::I64},
+        {ov::element::u8, TensorElementType::U8},
+        {ov::element::u16, TensorElementType::U16},
+        {ov::element::u32, TensorElementType::U32},
+        {ov::element::u64, TensorElementType::U64},
+        {ov::element::boolean, TensorElementType::BOOLEAN}};
+    for (const auto& [ovType, elementType] : Types)
     {
-        return std::unexpected(ImportError{fmt::format("OpenVINO model {} tensor rank is dynamic", role)});
-    }
-
-    /// Only the leading (batch) dimension may be variable: inference feeds the model one tuple
-    /// at a time, so a dynamic batch is resolved to 1. Warn rather than reject, so a stock model
-    /// does not have to be re-exported. For a FLOAT32 schema `ModelCatalog::registerModel` still
-    /// rejects the model if the resolved shape does not match the field count the user declared.
-    /// Every other dimension must be static: its extent sizes the per-tuple buffer, so a dynamic
-    /// one would leave the tensor size unknown.
-    std::vector<size_t> shape;
-    shape.reserve(partialShape.size());
-    for (size_t index = 0; index < partialShape.size(); ++index)
-    {
-        const auto& dimension = partialShape[index];
-        const bool isDynamic = dimension.is_dynamic() || dimension.get_length() < 0;
-
-        if (isDynamic && index != 0)
+        if (type == ovType)
         {
-            return std::unexpected(
-                ImportError{fmt::format(
-                    "OpenVINO model {} tensor has a dynamic dimension at index {} (shape {}). Only the first (batch) "
-                    "dimension may be dynamic.",
-                    role,
-                    index,
-                    partialShape.to_string())});
+            return elementType;
         }
-
-        if (isDynamic)
-        {
-            NES_WARNING(
-                "OpenVINO model {} tensor has a dynamic batch dimension (shape {}); setting the batch size to 1.",
-                role,
-                partialShape.to_string());
-            shape.push_back(1);
-            continue;
-        }
-
-        shape.push_back(static_cast<size_t>(dimension.get_length()));
     }
-
-    if (shape.empty())
-    {
-        return std::unexpected(ImportError{fmt::format("OpenVINO model {} tensor shape is empty", role)});
-    }
-    return shape;
+    return std::unexpected(
+        ImportError{fmt::format("OpenVINO model {} tensor '{}' has the unsupported element type {}", role, name, type.get_type_name())});
 }
 
-/// With rank >= 2 the leading dimension is the batch. A fixed batch above 1 means the
-/// model wants several samples per invocation, which inference cannot provide: it runs
-/// the model once per tuple. Such a model would silently treat one tuple's fields as a
-/// whole batch, so reject it. Rank 1 has no batch dimension to speak of, and a dynamic
-/// batch was already resolved to 1 above.
-std::expected<void, ImportError> validateBatchDimension(const std::vector<size_t>& shape)
+/// The TensorSpec of a model input or output. A dynamic leading (batch) dimension of a tensor of rank >= 2 becomes 1: inference
+/// feeds the model one tuple at a time. Another dynamic dimension stays DynamicDimension; an input may have at most one, which
+/// the size of the data of a call determines. A fixed batch above 1 at an input is rejected: the model would treat one
+/// tuple's data as a whole batch.
+template <typename NodeType>
+std::expected<TensorSpec, ImportError> tensorSpecFrom(const ov::Output<NodeType>& tensor, const size_t index, const std::string_view role, const bool input)
 {
-    if (shape.size() >= 2 && shape.front() > 1)
+    const auto name = tensor.get_names().empty() ? fmt::format("{}{}", role, index) : tensor.get_any_name();
+    auto type = elementTypeFrom(tensor.get_element_type(), role, name);
+    if (!type)
+    {
+        return std::unexpected(type.error());
+    }
+    const auto& partialShape = tensor.get_partial_shape();
+    if (partialShape.rank().is_dynamic())
+    {
+        return std::unexpected(ImportError{fmt::format("OpenVINO model {} tensor '{}' rank is dynamic", role, name)});
+    }
+    std::vector<int64_t> shape;
+    size_t dynamicDimensions = 0;
+    for (size_t dim = 0; dim < partialShape.size(); ++dim)
+    {
+        const auto& dimension = partialShape[dim];
+        const bool isDynamic = dimension.is_dynamic() || dimension.get_length() < 0;
+        if (isDynamic && dim == 0 && partialShape.size() >= 2)
+        {
+            NES_DEBUG("OpenVINO model {} tensor '{}' has a dynamic batch dimension (shape {}); setting it to 1.", role, name, partialShape.to_string());
+            shape.push_back(1);
+        }
+        else if (isDynamic)
+        {
+            shape.push_back(DynamicDimension);
+            ++dynamicDimensions;
+        }
+        else
+        {
+            shape.push_back(dimension.get_length());
+        }
+    }
+    if (shape.empty())
+    {
+        return std::unexpected(ImportError{fmt::format("OpenVINO model {} tensor '{}' shape is empty", role, name)});
+    }
+    if (input && dynamicDimensions > 1)
     {
         return std::unexpected(
             ImportError{fmt::format(
-                "OpenVINO model input tensor has a fixed batch dimension of {} (shape [{}]). Model inference evaluates one tuple at a "
-                "time, so the leading dimension must be 1 or dynamic.",
-                shape.front(),
-                fmt::join(shape, ", "))});
+                "OpenVINO model input tensor '{}' has {} dynamic dimensions besides the batch (shape {}); at most one can follow "
+                "from the size of a field",
+                name,
+                dynamicDimensions,
+                partialShape.to_string())});
     }
-    return {};
-}
-
-template <typename NodeType>
-std::expected<void, ImportError> validateF32Tensor(const ov::Output<NodeType>& tensor, std::string_view role)
-{
-    if (tensor.get_element_type() != ov::element::f32)
+    if (input && shape.size() >= 2 && shape.front() > 1)
     {
         return std::unexpected(
-            ImportError{fmt::format("OpenVINO model {} tensor must be f32, got {}", role, tensor.get_element_type().get_type_name())});
+            ImportError{fmt::format(
+                "OpenVINO model input tensor '{}' has a fixed batch dimension of {} (shape {}). Model inference evaluates one tuple at "
+                "a time, so the leading dimension must be 1 or dynamic.",
+                name,
+                shape.front(),
+                partialShape.to_string())});
     }
-    return {};
+    return TensorSpec{.name = name, .type = *type, .shape = std::move(shape)};
 }
-
 }
 
 OpenVinoImporter::OpenVinoImporter()
@@ -293,47 +304,37 @@ std::expected<ImportedModel, ImportError> OpenVinoImporter::importModel(const st
             std::memcpy(weightsTensor.data<std::uint8_t>(), weights.data(), weights.size());
         }
         auto model = core.read_model(xmlContent, weightsTensor);
-        if (model->inputs().size() != 1 || model->outputs().size() != 1)
+        std::vector<TensorSpec> inputs;
+        for (size_t index = 0; index < model->inputs().size(); ++index)
         {
-            return std::unexpected(ImportError{"OpenVINO inference supports exactly one model input and one model output"});
+            auto spec = tensorSpecFrom(model->input(index), index, "input", true);
+            if (!spec)
+            {
+                return std::unexpected(spec.error());
+            }
+            inputs.push_back(std::move(*spec));
         }
-
-        const auto input = model->input(0);
-        const auto output = model->output(0);
-        if (auto valid = validateF32Tensor(input, "input"); !valid)
+        std::vector<TensorSpec> outputs;
+        for (size_t index = 0; index < model->outputs().size(); ++index)
         {
-            return std::unexpected(valid.error());
+            auto spec = tensorSpecFrom(model->output(index), index, "output", false);
+            if (!spec)
+            {
+                return std::unexpected(spec.error());
+            }
+            outputs.push_back(std::move(*spec));
         }
-        if (auto valid = validateF32Tensor(output, "output"); !valid)
+        if (inputs.empty() || outputs.empty())
         {
-            return std::unexpected(valid.error());
+            return std::unexpected(ImportError{"OpenVINO model needs at least one input and one output"});
         }
-
-        auto inputShape = shapeFromPartial(input.get_partial_shape(), "input");
-        if (!inputShape)
-        {
-            return std::unexpected(inputShape.error());
-        }
-        /// Only the input side decides how many samples one invocation covers. An output
-        /// whose leading dimension is larger than one is a per-sample result (detection
-        /// boxes, say), not a batch, so it is left alone.
-        if (auto validBatch = validateBatchDimension(*inputShape); !validBatch)
-        {
-            return std::unexpected(validBatch.error());
-        }
-        auto outputShape = shapeFromPartial(output.get_partial_shape(), "output");
-        if (!outputShape)
-        {
-            return std::unexpected(outputShape.error());
-        }
-
         return detail::ModelAccess::makeImported(
             detail::OpenVinoModel{
                 .modelGraph = detail::RefCountedByteBuffer::fromBytes(*xmlBytes),
                 .modelWeights = detail::RefCountedByteBuffer::fromBytes(*binBytes)},
             {},
-            std::move(*inputShape),
-            std::move(*outputShape));
+            std::move(inputs),
+            std::move(outputs));
     }
     catch (const std::exception& exception)
     {

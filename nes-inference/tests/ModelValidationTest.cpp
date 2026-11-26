@@ -202,6 +202,50 @@ TEST_F(ModelValidationTest, RejectsModelWithFixedBatchDimension)
         NES::ErrorCode::CannotLoadModel);
 }
 
+static std::filesystem::path multiTypedPath()
+{
+    /// tiny_multi_typed.onnx: inputs input_ids, attention_mask (i64 [batch, seq]); outputs masked_sum (f32 [batch, 1]),
+    /// shifted_ids (i64 [batch, seq]).
+    return std::filesystem::path(INFERENCE_TEST_DATA) / "tiny_multi_typed.onnx";
+}
+
+static Schema<UnqualifiedUnboundField, Ordered> varsizedFields(const std::vector<std::string>& names)
+{
+    return names | std::views::transform([](const std::string& name) { return UnqualifiedUnboundField{Identifier::parse(name), dt(DataType::Type::VARSIZED)}; })
+        | std::ranges::to<Schema<UnqualifiedUnboundField, Ordered>>();
+}
+
+TEST_F(ModelValidationTest, RegistersOneVarsizedFieldPerTensor)
+{
+    ASSERT_NO_THROW(
+        RegisteredModel::create(
+            "multi",
+            multiTypedPath(),
+            ModelSchema{.inputs = varsizedFields({"input_ids", "attention_mask"}), .outputs = varsizedFields({"masked_sum", "shifted_ids"})}));
+}
+
+TEST_F(ModelValidationTest, RejectsVarsizedFieldCountOtherThanTensorCount)
+{
+    ASSERT_EXCEPTION_ERRORCODE(
+        RegisteredModel::create(
+            "multi", multiTypedPath(), ModelSchema{.inputs = varsizedFields({"input_ids"}), .outputs = varsizedFields({"masked_sum", "shifted_ids"})}),
+        ErrorCode::CannotLoadModel);
+    ASSERT_EXCEPTION_ERRORCODE(
+        RegisteredModel::create(
+            "multi",
+            multiTypedPath(),
+            ModelSchema{.inputs = varsizedFields({"input_ids", "attention_mask"}), .outputs = varsizedFields({"masked_sum"})}),
+        ErrorCode::CannotLoadModel);
+}
+
+TEST_F(ModelValidationTest, RejectsFloat32FieldsForNonFloat32OrSeveralTensors)
+{
+    ASSERT_EXCEPTION_ERRORCODE(
+        RegisteredModel::create(
+            "multi", multiTypedPath(), ModelSchema{.inputs = fields(2, DataType::Type::FLOAT32), .outputs = varsizedFields({"masked_sum", "shifted_ids"})}),
+        ErrorCode::CannotLoadModel);
+}
+
 /// NOLINTEND(readability-magic-numbers)
 
 }
