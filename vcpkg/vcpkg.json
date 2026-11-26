@@ -18,6 +18,20 @@
         "paho-mqttpp3"
       ]
     },
+    "video": {
+      "description": "enables the video source: ffmpeg (LGPL build) demuxes, decodes and scales video files and streams",
+      "dependencies": [
+        {
+          "name": "ffmpeg",
+          "default-features": false,
+          "features": [
+            "avcodec",
+            "avformat",
+            "swscale"
+          ]
+        }
+      ]
+    },
     "kafka": {
       "description": "enables the kafka sink",
       "dependencies": [
@@ -78,6 +92,7 @@
   ],
   "default-features": [
     "mqtt",
-    "kafka"
+    "kafka",
+    "video"
   ]
 }

@@ -271,6 +271,8 @@
                 pahoMqttPkg.c
                 pahoMqttPkg.cpp
                 pkgs.rdkafka
+                # The Video source plugin (libavformat, libavcodec, libswscale).
+                pkgs.ffmpeg-headless.dev
                 pkgs.curl
                 pkgs.c-ares
                 pkgs.cyrus_sasl

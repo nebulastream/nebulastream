@@ -91,6 +91,7 @@ INGORED_ENDINGS = {
     "gitattributes",
     "html",
     "scss",
+    "mp4",
 }
 
 VENDORED_FILES = {

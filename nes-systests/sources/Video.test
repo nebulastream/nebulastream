@@ -1,0 +1,75 @@
+# name: sources/Video.test
+# description: The Video source decodes a video file with ffmpeg and emits one tuple per frame in the NATIVE format: FRAME,
+# TS (ms), WIDTH, HEIGHT and IMAGE (the pixels). The clip has 10 H.264 frames at 10 fps, 32x16, alternately black and white.
+# groups: [Sources, Video]
+
+CREATE LOGICAL SOURCE frames(frame UINT64 NOT NULL, ts UINT64 NOT NULL, width UINT32 NOT NULL, height UINT32 NOT NULL, image VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR frames TYPE Video SET(
+       'NATIVE' AS INPUT_FORMATTER."TYPE",
+       'TESTDATA/small/video/blink_32x16_10fps.mp4' AS VIDEO_SOURCE.URL
+);
+
+# rgb24 by default: 32 * 16 * 3 bytes per frame
+SELECT frame, ts, width, height, OCTET_LENGTH(image) AS n FROM frames
+INTO file();
+----
+0 0 32 16 1536
+1 100 32 16 1536
+2 200 32 16 1536
+3 300 32 16 1536
+4 400 32 16 1536
+5 500 32 16 1536
+6 600 32 16 1536
+7 700 32 16 1536
+8 800 32 16 1536
+9 900 32 16 1536
+
+CREATE LOGICAL SOURCE tiny_frames(frame UINT64 NOT NULL, image VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR tiny_frames TYPE Video SET(
+       'NATIVE' AS INPUT_FORMATTER."TYPE",
+       'TESTDATA/small/video/blink_32x16_10fps.mp4' AS VIDEO_SOURCE.URL,
+       'gray' AS VIDEO_SOURCE.PIXEL_FORMAT,
+       2 AS VIDEO_SOURCE.WIDTH,
+       1 AS VIDEO_SOURCE.HEIGHT
+);
+
+# Gray, scaled to 2 x 1: two bytes per frame, black (0) and white (255) frames alternate
+SELECT frame, TO_BASE64(image) AS pixels FROM tiny_frames
+INTO file();
+----
+0 AAA=
+1 //8=
+2 AAA=
+3 //8=
+4 AAA=
+5 //8=
+6 AAA=
+7 //8=
+8 AAA=
+9 //8=
+
+CREATE LOGICAL SOURCE small_frames(ts INT64, image VARSIZED NOT NULL, frame INT32 NOT NULL);
+CREATE PHYSICAL SOURCE FOR small_frames TYPE Video SET(
+       'NATIVE' AS INPUT_FORMATTER."TYPE",
+       'TESTDATA/small/video/blink_32x16_10fps.mp4' AS VIDEO_SOURCE.URL,
+       'gray' AS VIDEO_SOURCE.PIXEL_FORMAT,
+       16 AS VIDEO_SOURCE.WIDTH,
+       3 AS VIDEO_SOURCE.EVERY_NTH
+);
+
+# Any field order and a nullable field; gray, scaled to 16 x 8 (the height keeps the aspect ratio), every third frame
+SELECT frame, ts, OCTET_LENGTH(image) AS n FROM small_frames
+INTO file();
+----
+0 0 128
+3 300 128
+6 600 128
+9 900 128
+
+# Frames in event-time windows (TS is the event time)
+SELECT start, end, COUNT(frame) AS n FROM frames
+WINDOW TUMBLING(ts, SIZE 500 MS)
+INTO file();
+----
+0 500 5
+500 1000 5
