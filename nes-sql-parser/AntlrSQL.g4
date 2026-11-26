@@ -548,7 +548,7 @@ SETS: 'SETS';
 SOME: 'SOME';
 START: 'START';
 TABLE: 'TABLE';
-TIME: 'TIME' | 'time';
+TIME: 'TIME';
 TO: 'TO';
 TRUE: 'TRUE';
 TYPE: 'TYPE';
