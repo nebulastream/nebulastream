@@ -112,6 +112,8 @@ public:
 
     /// Flag set while parsing a MODEL_INFERENCE TVF source to suppress identifier capture as FROM source
     bool isModelInference = false;
+    /// Inside a table-valued UDF in FROM: its input stream name is not the query's main source.
+    bool isTableUdf = false;
 
     [[nodiscard]] std::vector<LogicalFunction>& getWhereClauses();
     [[nodiscard]] std::vector<LogicalFunction>& getHavingClauses();

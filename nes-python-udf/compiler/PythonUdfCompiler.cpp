@@ -204,6 +204,43 @@ std::pair<std::string, std::string> splitLeadingImports(const std::string_view b
     return {std::move(imports), remaining.find_first_not_of(" \t\r\n") == std::string::npos ? std::string{"pass"} : std::move(remaining)};
 }
 
+/// The helpers of the generated source of a Python UDF: the error holder of the ABI, the conversions of arguments and results.
+std::string pythonUdfHelperSource()
+{
+    return
+        "@tuple\n"
+        "class UdfErrorHolder:\n"
+        "    error_ptr: Ptr[byte]\n"
+        "    error_size: i64\n\n"
+        "from nes_compat import _nes_check_utf8\n\n"
+        "def _nes_text(value: str) -> str:\n"
+        "    _nes_check_utf8(value)\n"
+        "    return value\n\n"
+        "def _nes_char_str(value: u8) -> str:\n"
+        "    _data = Ptr[byte](1)\n"
+        "    _data[0] = byte(int(value))\n"
+        "    return str(_data, 1)\n\n"
+        "def _nes_char_bytes(value: u8) -> bytes:\n"
+        "    return bytes(_nes_char_str(value))\n\n"
+        "def _nes_result_bytes(value) -> str:\n"
+        "    if hasattr(value, \"__nes_str__\"):\n"
+        "        return _nes_result_bytes(value.__nes_str__())\n"
+        "    elif isinstance(value, Optional[str]) or isinstance(value, Optional[bytes]):\n"
+        "        return _nes_result_bytes(value.__val__())\n"
+        "    elif isinstance(value, str):\n"
+        "        return value\n"
+        "    elif isinstance(value, bytes):\n"
+        "        return value._value\n"
+        "    elif hasattr(value, \"__val__\"):\n"
+        "        return _nes_result_bytes(value.__val__())\n"
+        "    else:\n"
+        "        compile_error(\"a VARSIZED or CHAR UDF must return str or bytes\")\n\n"
+        "def _nes_char_byte(value: str) -> u8:\n"
+        "    if value.len != 1:\n"
+        "        raise ValueError(f\"a CHAR UDF must return one byte, not {value.len}\")\n"
+        "    return u8(int(value.ptr[0]))\n\n";
+}
+
 /// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 /// A VARSIZED or CHAR argument declared with BYTES reaches the body as bytes (nes_compat.codon). Any other VARSIZED argument
 /// reaches it as a str, which must hold valid UTF-8, as in the Python executions: the str methods work on code points.
@@ -299,38 +336,8 @@ std::string createPythonUdfSource(
         : fmt::format(" -> {}{}{}", returnType.nullable ? "Optional[" : "", pythonTypeName(returnType), returnType.nullable ? "]" : "");
     const auto [imports, functionBody] = splitLeadingImports(body);
     auto source = imports;
+    source += pythonUdfHelperSource();
     source += fmt::format(
-        "@tuple\n"
-        "class UdfErrorHolder:\n"
-        "    error_ptr: Ptr[byte]\n"
-        "    error_size: i64\n\n"
-        "from nes_compat import _nes_check_utf8\n\n"
-        "def _nes_text(value: str) -> str:\n"
-        "    _nes_check_utf8(value)\n"
-        "    return value\n\n"
-        "def _nes_char_str(value: u8) -> str:\n"
-        "    _data = Ptr[byte](1)\n"
-        "    _data[0] = byte(int(value))\n"
-        "    return str(_data, 1)\n\n"
-        "def _nes_char_bytes(value: u8) -> bytes:\n"
-        "    return bytes(_nes_char_str(value))\n\n"
-        "def _nes_result_bytes(value) -> str:\n"
-        "    if hasattr(value, \"__nes_str__\"):\n"
-        "        return _nes_result_bytes(value.__nes_str__())\n"
-        "    elif isinstance(value, Optional[str]) or isinstance(value, Optional[bytes]):\n"
-        "        return _nes_result_bytes(value.__val__())\n"
-        "    elif isinstance(value, str):\n"
-        "        return value\n"
-        "    elif isinstance(value, bytes):\n"
-        "        return value._value\n"
-        "    elif hasattr(value, \"__val__\"):\n"
-        "        return _nes_result_bytes(value.__val__())\n"
-        "    else:\n"
-        "        compile_error(\"a VARSIZED or CHAR UDF must return str or bytes\")\n\n"
-        "def _nes_char_byte(value: str) -> u8:\n"
-        "    if value.len != 1:\n"
-        "        raise ValueError(f\"a CHAR UDF must return one byte, not {{value.len}}\")\n"
-        "    return u8(int(value.ptr[0]))\n\n"
         "def {}({}){}:\n{}\n@export\n",
         bodySymbol,
         join(parameters),
@@ -423,6 +430,164 @@ std::string createPythonUdfSource(
     source += "        _error[0] = UdfErrorHolder(_message.ptr, i64(_message.len))\n";
     source += "        _status = i8(1)\n";
     source += "    return _status\n";
+    return source;
+}
+
+/// The source of a table-valued Python UDF (RETURNS TABLE). Its entry point `symbol` takes the arguments as an array of
+/// PythonUdfAbiValue, as the interpreter's entry point of a scalar UDF does, calls the body once, and collects what the body
+/// returns or yields: each item is a row, a tuple with one value per column (a single value if there is one column). It writes
+/// the rows to a buffer of PythonUdfTableCell (row after row, `columns.size()` cells each) in the UDF's call memory, and the
+/// buffer and the number of rows to `_rows` and `_row_count`. None in a nullable column is NULL; in a NOT NULL column it is
+/// an error. For NULL in a NOT NULL argument the UDF returns no rows without a call.
+std::string createPythonTableUdfSource(
+    const std::string& symbol,
+    const std::vector<std::string>& parameterNames,
+    const std::string_view body,
+    const std::vector<DataType>& argumentTypes,
+    const std::vector<UdfReturnColumn>& columns,
+    const std::vector<uint64_t>& bytesArguments,
+    const std::vector<bool>& bodyNullable)
+{
+    PRECONDITION(parameterNames.size() == argumentTypes.size(), "Python UDF argument type and parameter name counts differ");
+    PRECONDITION(bodyNullable.size() == argumentTypes.size(), "Python UDF argument type and nullability counts differ");
+    PRECONDITION(!columns.empty(), "A table-valued Python UDF needs at least one column");
+    std::vector<std::string> parameters;
+    std::vector<std::string> bodyArguments;
+    std::vector<std::string> nullGuards;
+    for (size_t index = 0; index < parameterNames.size(); ++index)
+    {
+        const auto& type = argumentTypes[index];
+        const bool isText = type.type == DataType::Type::VARSIZED || type.type == DataType::Type::CHAR;
+        const bool asBytes = isText && std::ranges::contains(bytesArguments, index);
+        const auto pythonType = asBytes ? std::string{"bytes"} : pythonTypeName(type);
+        parameters.emplace_back(
+            fmt::format("{}: {}{}{}", parameterNames[index], bodyNullable[index] ? "Optional[" : "", pythonType, bodyNullable[index] ? "]" : ""));
+        if (type.nullable && !bodyNullable[index])
+        {
+            nullGuards.emplace_back(fmt::format("bool(_args[{}].is_null)", index));
+        }
+        std::string value;
+        if (type.type == DataType::Type::VARSIZED)
+        {
+            value = fmt::format("{}(str(_args[{}].data, int(_args[{}].size)))", asBytes ? "bytes" : "_nes_text", index, index);
+        }
+        else if (type.type == DataType::Type::CHAR)
+        {
+            value = fmt::format("{}(Ptr[u8](_args[{}].data)[0])", asBytes ? "_nes_char_bytes" : "_nes_char_str", index);
+        }
+        else if (type.type == DataType::Type::BOOLEAN)
+        {
+            value = fmt::format("bool(Ptr[u8](_args[{}].data)[0])", index);
+        }
+        else
+        {
+            value = fmt::format("{}(Ptr[{}](_args[{}].data)[0])", pythonType, codonTypeName(type), index);
+        }
+        if (bodyNullable[index])
+        {
+            bodyArguments.emplace_back(
+                fmt::format("Optional[{}]() if bool(_args[{}].is_null) else Optional[{}]({})", pythonType, index, pythonType, value));
+        }
+        else
+        {
+            bodyArguments.emplace_back(std::move(value));
+        }
+    }
+
+    const auto bodySymbol = symbol + "_body";
+    const auto [imports, functionBody] = splitLeadingImports(body);
+    auto source = imports;
+    source += pythonUdfHelperSource();
+    source += "@tuple\n"
+              "class _NesAbiValue:\n"
+              "    data: Ptr[byte]\n"
+              "    size: i64\n"
+              "    is_null: u8\n\n"
+              "def _nes_unwrap(value):\n"
+              "    if isinstance(value, Optional):\n"
+              "        return value.__val__()\n"
+              "    else:\n"
+              "        return value\n\n"
+              "def _nes_single(row):\n"
+              "    if isinstance(row, Tuple):\n"
+              "        return row[0]\n"
+              "    else:\n"
+              "        return row\n\n";
+    /// One store function per column: the value or a pointer at offset 0, the size at 8, the NULL flag at 16.
+    for (size_t column = 0; column < columns.size(); ++column)
+    {
+        const auto& type = columns[column].type;
+        source += fmt::format("def _nes_store_{}(_cell: Ptr[byte], value):\n    if value is None:\n", column);
+        if (type.nullable)
+        {
+            source += "        Ptr[u8](_cell + 16)[0] = u8(1)\n        return\n";
+        }
+        else
+        {
+            source += fmt::format(
+                "        raise ValueError(\"column '{}' is NOT NULL, but the UDF returned None for it\")\n", columns[column].name);
+        }
+        source += "    Ptr[u8](_cell + 16)[0] = u8(0)\n";
+        if (type.type == DataType::Type::VARSIZED)
+        {
+            source += "    _bytes = _nes_result_bytes(value)\n"
+                      "    Ptr[Ptr[byte]](_cell)[0] = _bytes.ptr\n"
+                      "    Ptr[i64](_cell + 8)[0] = i64(_bytes.len)\n\n";
+        }
+        else if (type.type == DataType::Type::CHAR)
+        {
+            source += "    Ptr[u8](_cell)[0] = _nes_char_byte(_nes_result_bytes(value))\n\n";
+        }
+        else if (type.type == DataType::Type::BOOLEAN)
+        {
+            source += "    Ptr[u8](_cell)[0] = u8(1) if _nes_unwrap(value) else u8(0)\n\n";
+        }
+        else
+        {
+            source += fmt::format("    Ptr[{0}](_cell)[0] = {0}(_nes_unwrap(value))\n\n", codonTypeName(type));
+        }
+    }
+    source += fmt::format("def {}({}):\n{}\n@export\n", bodySymbol, join(parameters), indentPythonBody(functionBody));
+
+    constexpr size_t cellSize = sizeof(PythonUdfTableCell);
+    const auto rowSize = cellSize * columns.size();
+    source += fmt::format(
+        "def {}(_args: Ptr[_NesAbiValue], _rows: Ptr[Ptr[byte]], _row_count: Ptr[i64], _error: Ptr[UdfErrorHolder]) -> i8:\n"
+        "    _status = i8(0)\n"
+        "    try:\n"
+        "        _row_count[0] = i64(0)\n"
+        "        _rows[0] = Ptr[byte]()\n",
+        symbol);
+    if (!nullGuards.empty())
+    {
+        source += fmt::format("        if {}:\n            return _status\n", join(nullGuards, " or "));
+    }
+    source += fmt::format(
+        "        _items = list({}({}))\n"
+        "        _n = len(_items)\n"
+        "        _buffer = Ptr[byte](_n * {} + 1)\n"
+        "        for _i in range(_n):\n"
+        "            _row = _items[_i]\n"
+        "            _cell = _buffer + _i * {}\n",
+        bodySymbol,
+        join(bodyArguments),
+        rowSize,
+        rowSize);
+    for (size_t column = 0; column < columns.size(); ++column)
+    {
+        source += fmt::format(
+            "            _nes_store_{}(_cell + {}, {})\n",
+            column,
+            column * cellSize,
+            columns.size() == 1 ? std::string{"_nes_single(_row)"} : fmt::format("_row[{}]", column));
+    }
+    source += "        _rows[0] = _buffer\n"
+              "        _row_count[0] = i64(_n)\n"
+              "    except Exception as _exception:\n"
+              "        _message = str(_exception)\n"
+              "        _error[0] = UdfErrorHolder(_message.ptr, i64(_message.len))\n"
+              "        _status = i8(1)\n"
+              "    return _status\n";
     return source;
 }
 
@@ -803,16 +968,16 @@ void loadCodonPlugins()
     loadCodonPlugin(codonPluginPath(NES_CODON_NUMPY_PLUGIN_PATH));
 }
 
-CompiledInlineUdf compilePythonUdf(
+namespace
+{
+/// Compiles the generated `source` of a Python UDF with Codon. `addInterpreterEntry` adds the interpreter's entry point of a
+/// scalar UDF; without it (a table-valued UDF, whose one entry point serves all execution modes) both bitcodes are the same.
+CompiledInlineUdf compileCodonUdfSource(
     const std::string& symbol,
-    const std::vector<std::string>& parameterNames,
-    const std::string& body,
-    const std::vector<DataType>& argumentTypes,
-    const DataType& returnType,
+    const std::function<std::string()>& createSource,
     const std::vector<std::string>& importPaths,
-    const std::vector<uint64_t>& bytesArguments,
-    const std::vector<bool>& bodyNullable,
-    const bool pythonCompat)
+    const bool pythonCompat,
+    const std::function<void(llvm::Module&)>& addInterpreterEntry)
 {
     static std::mutex codonCompilerMutex;
     const auto mutexWaitStart = std::chrono::steady_clock::now();
@@ -821,7 +986,7 @@ CompiledInlineUdf compilePythonUdf(
     try
     {
         loadCodonPlugins();
-        const auto source = createPythonUdfSource(symbol, parameterNames, body, argumentTypes, returnType, bytesArguments, bodyNullable);
+        const auto source = createSource();
         /// Named by the source, so that workers that compile the same UDF write the same file.
         const auto sourceDirectory = pythonUdfSourceDirectory();
         std::filesystem::create_directories(sourceDirectory);
@@ -840,20 +1005,26 @@ CompiledInlineUdf compilePythonUdf(
         const auto cleanupStart = std::chrono::steady_clock::now();
         auto pipelineModule = std::move(*parsedModule);
         replaceCodonStdoutLoads(*pipelineModule);
-        addPythonUdfInterpreterAdapter(*pipelineModule, symbol, argumentTypes, returnType);
+        if (addInterpreterEntry)
+        {
+            addInterpreterEntry(*pipelineModule);
+        }
         if (std::getenv("NES_TMP_NO_ISOLATE") == nullptr) // TMP A/B switch
         {
             isolateCodonModuleState(*pipelineModule);
         }
-        auto interpreterModule = llvm::CloneModule(*pipelineModule);
+        auto interpreterModule = addInterpreterEntry ? llvm::CloneModule(*pipelineModule) : nullptr;
         internalizePythonUdfModule(*pipelineModule, symbol);
         validatePythonUdfModule(*pipelineModule, symbol);
-        internalizePythonUdfModule(*interpreterModule, interpreterSymbolName(symbol));
-        validatePythonUdfModule(*interpreterModule, interpreterSymbolName(symbol));
+        if (interpreterModule)
+        {
+            internalizePythonUdfModule(*interpreterModule, interpreterSymbolName(symbol));
+            validatePythonUdfModule(*interpreterModule, interpreterSymbolName(symbol));
+        }
 
         const auto bitcodeStart = std::chrono::steady_clock::now();
         auto pipelineBitcode = writeBitcode(*pipelineModule);
-        auto interpreterBitcode = writeBitcode(*interpreterModule);
+        auto interpreterBitcode = interpreterModule ? writeBitcode(*interpreterModule) : pipelineBitcode;
         const auto compilationEnd = std::chrono::steady_clock::now();
         fmt::print(
             stderr,
@@ -878,6 +1049,45 @@ CompiledInlineUdf compilePythonUdf(
     {
         throw QueryCompilerError("Could not compile Python UDF '{}': {}", symbol, exception.what());
     }
+}
+}
+
+CompiledInlineUdf compilePythonUdf(
+    const std::string& symbol,
+    const std::vector<std::string>& parameterNames,
+    const std::string& body,
+    const std::vector<DataType>& argumentTypes,
+    const DataType& returnType,
+    const std::vector<std::string>& importPaths,
+    const std::vector<uint64_t>& bytesArguments,
+    const std::vector<bool>& bodyNullable,
+    const bool pythonCompat)
+{
+    return compileCodonUdfSource(
+        symbol,
+        [&] { return createPythonUdfSource(symbol, parameterNames, body, argumentTypes, returnType, bytesArguments, bodyNullable); },
+        importPaths,
+        pythonCompat,
+        [&](llvm::Module& module) { addPythonUdfInterpreterAdapter(module, symbol, argumentTypes, returnType); });
+}
+
+CompiledInlineUdf compilePythonTableUdf(
+    const std::string& symbol,
+    const std::vector<std::string>& parameterNames,
+    const std::string& body,
+    const std::vector<DataType>& argumentTypes,
+    const std::vector<UdfReturnColumn>& columns,
+    const std::vector<std::string>& importPaths,
+    const std::vector<uint64_t>& bytesArguments,
+    const std::vector<bool>& bodyNullable,
+    const bool pythonCompat)
+{
+    return compileCodonUdfSource(
+        symbol,
+        [&] { return createPythonTableUdfSource(symbol, parameterNames, body, argumentTypes, columns, bytesArguments, bodyNullable); },
+        importPaths,
+        pythonCompat,
+        {});
 }
 
 /// A UDF named by its entry point, expressed as the inline function the Codon path compiles: the ENTRYPOINT module is

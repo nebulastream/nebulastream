@@ -73,7 +73,13 @@ public:
         std::string compiler = "Codon",
         /// Compile an Inline Codon UDF with CPython semantics where they cost time (PYTHON_COMPAT).
         /// NOLINTNEXTLINE(fuchsia-default-arguments-declarations)
-        bool pythonCompat = false);
+        bool pythonCompat = false,
+        /// The declared argument names (a table-valued UDF takes the fields of these names from its input).
+        /// NOLINTNEXTLINE(fuchsia-default-arguments-declarations)
+        std::vector<std::string> argNames = {},
+        /// RETURNS TABLE: the columns of the records a table-valued UDF returns; `returnType` must be UNDEFINED then.
+        /// NOLINTNEXTLINE(fuchsia-default-arguments-declarations)
+        std::vector<UdfReturnColumn> returnColumns = {});
     void removeUdf(const std::string& udfName);
     [[nodiscard]] bool hasUdf(const std::string& udfName) const;
     [[nodiscard]] std::vector<std::string> getUdfNames() const;

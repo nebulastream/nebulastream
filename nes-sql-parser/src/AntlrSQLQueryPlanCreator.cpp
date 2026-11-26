@@ -729,7 +729,7 @@ void AntlrSQLQueryPlanCreator::enterIdentifier(AntlrSQLParser::IdentifierContext
         helpers.top().functionBuilder.emplace_back(UnboundFieldAccessLogicalFunction(bindIdentifier(context)));
     }
     else if (
-        helpers.top().isFrom and not helpers.top().isJoinRelation and not helpers.top().isModelInference
+        helpers.top().isFrom and not helpers.top().isJoinRelation and not helpers.top().isModelInference and not helpers.top().isTableUdf
         and AntlrSQLParser::RuleErrorCapturingIdentifier == parentRuleIndex)
     {
         /// get main source name
@@ -1548,5 +1548,65 @@ void AntlrSQLQueryPlanCreator::exitModelInferenceRelation(AntlrSQLParser::ModelI
     helpers.top().queryPlans.push_back(std::move(plan));
     helpers.top().isModelInference = false;
     AntlrSQLBaseListener::exitModelInferenceRelation(context);
+}
+
+void AntlrSQLQueryPlanCreator::enterTableUdfRelation(AntlrSQLParser::TableUdfRelationContext* context)
+{
+    helpers.top().isTableUdf = true;
+    AntlrSQLBaseListener::enterTableUdfRelation(context);
+}
+
+namespace
+{
+/// Builds the plan of a table-valued UDF in FROM, like buildModelInferencePlan: a subquery's plan is already on queryPlans.
+LogicalPlan buildTableUdfPlan(AntlrSQLParser::TableUdfSourceContext* ctx, std::vector<LogicalPlan>& queryPlans)
+{
+    auto udfName = bindIdentifier(ctx->udfName);
+    auto* input = ctx->tableUdfInput();
+    const LogicalPlan childPlan = [&]() -> LogicalPlan
+    {
+        if (auto* streamName = dynamic_cast<AntlrSQLParser::TableUdfStreamNameContext*>(input))
+        {
+            std::string name;
+            for (auto* part : streamName->multipartIdentifier()->parts)
+            {
+                if (!name.empty())
+                {
+                    name += "$";
+                }
+                name += fmt::format("{}", bindIdentifier(part->identifier()));
+            }
+            return LogicalPlanBuilder::createLogicalPlan(bindIdentifier(std::move(name)));
+        }
+        if (auto* nested = dynamic_cast<AntlrSQLParser::TableUdfNestedContext*>(input))
+        {
+            return buildTableUdfPlan(nested->tableUdfSource(), queryPlans);
+        }
+        if (auto* model = dynamic_cast<AntlrSQLParser::TableUdfModelInferenceContext*>(input))
+        {
+            return buildModelInferencePlan(model->modelInferenceSource(), queryPlans);
+        }
+        if (dynamic_cast<AntlrSQLParser::TableUdfSubqueryContext*>(input))
+        {
+            if (queryPlans.empty())
+            {
+                throw InvalidQuerySyntax("Table-valued UDF '{}': subquery plan not found", udfName);
+            }
+            auto plan = std::move(queryPlans.back());
+            queryPlans.pop_back();
+            return plan;
+        }
+        throw InvalidQuerySyntax("Table-valued UDF '{}': unrecognized input", udfName);
+    }();
+    return LogicalPlanBuilder::addTableUdf(std::move(udfName), childPlan);
+}
+}
+
+void AntlrSQLQueryPlanCreator::exitTableUdfRelation(AntlrSQLParser::TableUdfRelationContext* context)
+{
+    auto plan = buildTableUdfPlan(context->tableUdfSource(), helpers.top().queryPlans);
+    helpers.top().queryPlans.push_back(std::move(plan));
+    helpers.top().isTableUdf = false;
+    AntlrSQLBaseListener::exitTableUdfRelation(context);
 }
 }

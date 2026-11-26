@@ -31,6 +31,7 @@
 #include <Identifiers/Identifier.hpp>
 #include <Operators/EventTimeWatermarkAssignerLogicalOperator.hpp>
 #include <Operators/InferModelNameLogicalOperator.hpp>
+#include <Operators/UDFLogicalOperator.hpp>
 #include <Operators/IngestionTimeWatermarkAssignerLogicalOperator.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
@@ -162,6 +163,12 @@ LogicalPlan LogicalPlanBuilder::addInferModel(Identifier modelName, const Logica
 {
     NES_TRACE("LogicalPlanBuilder: add infer model operator to query plan for model {}", modelName);
     return promoteOperatorToRoot(childPlan, TypedLogicalOperator<InferModelNameLogicalOperator>{modelName.asCanonicalString()});
+}
+
+LogicalPlan LogicalPlanBuilder::addTableUdf(Identifier udfName, const LogicalPlan& childPlan)
+{
+    NES_TRACE("LogicalPlanBuilder: add table-valued UDF {} to query plan", udfName);
+    return promoteOperatorToRoot(childPlan, TypedLogicalOperator<UDFLogicalOperator>{udfName.asCanonicalString()});
 }
 
 LogicalPlan LogicalPlanBuilder::addSink(Identifier sinkName, const LogicalPlan& queryPlan)

@@ -41,9 +41,22 @@ CompiledInlineUdf CodonUdfCompiler::createCodon(UdfCompilerRegistryArguments arg
         bodyNullable.push_back(type.nullable);
         type.nullable = true;
     }
+    const auto source = udf.getSource().has_value() ? *udf.getSource() : codonUdfSource(udf, argumentTypes);
+    if (udf.isTableFunction())
+    {
+        return compilePythonTableUdf(
+            fmt::format("__nes_python_table_udf_registered_{}", nextRegisteredUdfId.fetch_add(1)),
+            source.parameterNames,
+            source.body,
+            argumentTypes,
+            udf.getReturnColumns(),
+            codonImportPaths(arguments.importPaths),
+            udf.getBytesArguments(),
+            bodyNullable,
+            udf.getPythonCompat());
+    }
     auto returnType = udf.getReturnType();
     returnType.nullable = true;
-    const auto source = udf.getSource().has_value() ? *udf.getSource() : codonUdfSource(udf, argumentTypes);
     return compilePythonUdf(
         fmt::format("__nes_python_udf_registered_{}", nextRegisteredUdfId.fetch_add(1)),
         source.parameterNames,

@@ -192,7 +192,12 @@ struct CreateFunctionStatement
     std::vector<DataType> argTypes;
     /// Positions of the VARSIZED or CHAR arguments declared with BYTES, which the function receives as bytes instead of str.
     std::vector<uint64_t> bytesArguments;
+    /// UNDEFINED for a table-valued UDF, which has `returnColumns` instead.
     DataType returnType;
+    /// The declared argument names, in order.
+    std::vector<std::string> argNames;
+    /// RETURNS TABLE (...): the columns of the records the UDF returns; empty for a scalar UDF.
+    std::vector<UdfReturnColumn> returnColumns;
     UdfExecution execution = UdfExecution::InProcess;
     /// Set if the UDF is defined by AS $python$...$python$; `entrypoint` is empty then.
     std::optional<InlineUdfSource> source = std::nullopt;

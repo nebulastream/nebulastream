@@ -480,6 +480,26 @@ TEST_F(StatementBinderTest, BindCreateFunctionInline)
     EXPECT_EQ(create.entrypoint, "discount.apply_discount");
 }
 
+TEST_F(StatementBinderTest, BindCreateFunctionReturnsTable)
+{
+    if (!isUdfBridgeShipped(InlineBridge))
+    {
+        GTEST_SKIP() << "UDF bridge " << InlineBridge << " is not part of this build";
+    }
+    const auto statement = binder->parseAndBindSingle(
+        "CREATE FUNCTION split_words (text VARSIZED NOT NULL) RETURNS TABLE (word VARSIZED NOT NULL, position INT64) "
+        "EXECUTION INLINE ENTRYPOINT 'm.split_words'");
+    ASSERT_TRUE(statement.has_value()) << statement.error().what();
+    const auto& create = std::get<CreateFunctionStatement>(*statement);
+    EXPECT_EQ(create.returnType.type, DataType::Type::UNDEFINED);
+    EXPECT_EQ(create.argNames, std::vector<std::string>{"text"});
+    ASSERT_EQ(create.returnColumns.size(), 2);
+    EXPECT_EQ(create.returnColumns.at(0).name, "word");
+    EXPECT_EQ(create.returnColumns.at(0).type, (DataType{DataType::Type::VARSIZED, DataType::NULLABLE::NOT_NULLABLE}));
+    EXPECT_EQ(create.returnColumns.at(1).name, "position");
+    EXPECT_TRUE(create.returnColumns.at(1).type.nullable);
+}
+
 TEST_F(StatementBinderTest, BindCreateFunctionInlineWithCompiler)
 {
     if (!isUdfBridgeShipped(InlineBridge))

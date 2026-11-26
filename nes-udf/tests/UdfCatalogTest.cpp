@@ -283,6 +283,94 @@ TEST_F(UdfCatalogTest, InlineSourceWithWrongParameterCountIsRejected)
         NES::ErrorCode::InvalidStatement);
 }
 
+TEST_F(UdfCatalogTest, TableFunctionSurvivesReflectionRoundTrip)
+{
+    UdfCatalog catalog;
+    const auto nullableFloat = DataType{DataType::Type::FLOAT64, DataType::NULLABLE::IS_NULLABLE};
+    catalog.registerUdf(
+        "halves",
+        {},
+        {},
+        {dt(DataType::Type::INT64)},
+        dt(DataType::Type::UNDEFINED),
+        UdfExecution::Inline,
+        InlineUdfSource{.parameterNames = {"n"}, .body = "yield n, n / 2"},
+        UdfLanguage::Python,
+        {},
+        "Codon",
+        false,
+        {"n"},
+        {UdfReturnColumn{.name = "value", .type = dt(DataType::Type::INT64)}, UdfReturnColumn{.name = "half", .type = nullableFloat}});
+    const auto original = catalog.load("halves");
+    ASSERT_TRUE(original.isTableFunction());
+
+    const ReflectionContext context;
+    const auto roundTripped = context.unreflect<UdfDescriptor>(context.reflect(original));
+
+    EXPECT_EQ(original, roundTripped);
+    EXPECT_EQ(roundTripped.getArgNames(), std::vector<std::string>{"n"});
+    ASSERT_EQ(roundTripped.getReturnColumns().size(), 2);
+    EXPECT_EQ(roundTripped.getReturnColumns().at(1).name, "half");
+    EXPECT_TRUE(roundTripped.getReturnColumns().at(1).type.nullable);
+}
+
+TEST_F(UdfCatalogTest, TableFunctionNeedsInlineCodonAndArgumentNames)
+{
+    UdfCatalog catalog;
+    const std::vector<UdfReturnColumn> columns{UdfReturnColumn{.name = "x", .type = dt(DataType::Type::INT64)}};
+    /// Only the Codon path runs table-valued UDFs.
+    ASSERT_EXCEPTION_ERRORCODE(
+        catalog.registerUdf(
+            "in_process",
+            libPath,
+            "m.f",
+            {dt(DataType::Type::INT64)},
+            dt(DataType::Type::UNDEFINED),
+            UdfExecution::InProcess,
+            std::nullopt,
+            UdfLanguage::Python,
+            {},
+            "Codon",
+            false,
+            {"a"},
+            columns),
+        NES::ErrorCode::InvalidStatement);
+    /// Its arguments are matched by name.
+    ASSERT_EXCEPTION_ERRORCODE(
+        catalog.registerUdf(
+            "unnamed",
+            {},
+            {},
+            {dt(DataType::Type::INT64)},
+            dt(DataType::Type::UNDEFINED),
+            UdfExecution::Inline,
+            InlineUdfSource{.parameterNames = {"a"}, .body = "yield a"},
+            UdfLanguage::Python,
+            {},
+            "Codon",
+            false,
+            {},
+            columns),
+        NES::ErrorCode::InvalidStatement);
+    /// A column name occurs once.
+    ASSERT_EXCEPTION_ERRORCODE(
+        catalog.registerUdf(
+            "twice",
+            {},
+            {},
+            {dt(DataType::Type::INT64)},
+            dt(DataType::Type::UNDEFINED),
+            UdfExecution::Inline,
+            InlineUdfSource{.parameterNames = {"a"}, .body = "yield a, a"},
+            UdfLanguage::Python,
+            {},
+            "Codon",
+            false,
+            {"a"},
+            {columns.front(), columns.front()}),
+        NES::ErrorCode::InvalidStatement);
+}
+
 TEST_F(UdfCatalogTest, FromSourceBuildsADescriptorWithoutTheCatalog)
 {
     const auto descriptor = UdfDescriptor::fromSource(

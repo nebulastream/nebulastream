@@ -617,6 +617,37 @@ Each entry may also set:
 
 See `design/20260708_Scalar_UDF_Support.md` for the UDF model.
 
+**Table-valued functions**
+
+A function created with `RETURNS TABLE (...)` returns any number of records per call. Use it in `FROM`, over its input:
+
+```sql
+CREATE FUNCTION split_words (text VARSIZED NOT NULL) RETURNS TABLE (word VARSIZED NOT NULL, position INT64 NOT NULL)
+EXECUTION INLINE ENTRYPOINT 'my_udfs.split_words';
+
+SELECT id, word, position FROM split_words((SELECT id, text FROM texts)) INTO result;
+SELECT word FROM split_words(texts) INTO result;
+```
+
+```python
+def split_words(text):
+    for position, word in enumerate(text.split()):
+        yield word, position
+```
+
+- NebulaStream calls the function once for each input record. Each item that the function yields or returns is an output
+  record: the input record with the columns of the function added. If the function yields no item, the input record has no
+  output record.
+- An item is a tuple with one value for each column. If the function has one column, an item can also be the value itself.
+- The arguments are the fields of the input that have the names of the arguments. The types must agree. A `NOT NULL`
+  argument needs a field that is not nullable (use `ASSERT_NOT_NULL`). A nullable argument receives `None` for NULL.
+- A column is nullable unless it is declared `NOT NULL`. `None` in a nullable column is NULL; in a `NOT NULL` column it is
+  an error.
+- The column names must not be names of fields of the input.
+- Only `EXECUTION INLINE` with the Codon compiler is available for table-valued functions. The YAML `functions` section
+  does not support them yet.
+- A scalar function cannot be used in `FROM`, and a table-valued function cannot be used in an expression.
+
 **Example: Complete Topology with Model Inference**
 
 ```yaml

@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -61,6 +62,35 @@ void loadCodonPlugins();
     const std::string& body,
     const std::vector<DataType>& argumentTypes,
     const DataType& returnType,
+    const std::vector<std::string>& importPaths,
+    const std::vector<uint64_t>& bytesArguments,
+    const std::vector<bool>& bodyNullable,
+    bool pythonCompat);
+
+/// A cell of the rows that a table-valued Python UDF returns (compilePythonTableUdf): the value of a scalar column at offset
+/// 0 (in the column's type, BOOLEAN and CHAR as one byte), or the data pointer of a VARSIZED one and its size at offset 8; the
+/// NULL flag at offset 16.
+struct PythonUdfTableCell
+{
+    uint64_t value;
+    int64_t size;
+    uint8_t isNull;
+};
+static_assert(sizeof(PythonUdfTableCell) == 24 && offsetof(PythonUdfTableCell, size) == 8 && offsetof(PythonUdfTableCell, isNull) == 16);
+
+/// The entry point of a compiled table-valued Python UDF: arguments as an array of PythonUdfAbiValue (as the interpreter's entry
+/// of a scalar UDF), the rows (`columns` PythonUdfTableCell per row, in the UDF's call memory) and their number; 0 on success,
+/// else the error message in the UdfErrorHolder.
+using PythonTableUdfEntryPoint = int8_t (*)(void* arguments, int8_t** rows, int64_t* rowCount, void* error);
+
+/// Compiles a table-valued Python UDF (RETURNS TABLE) with Codon into LLVM bitcode with the entry point `symbol`
+/// (PythonTableUdfEntryPoint), for all execution modes; see compilePythonUdf for the other parameters.
+[[nodiscard]] CompiledInlineUdf compilePythonTableUdf(
+    const std::string& symbol,
+    const std::vector<std::string>& parameterNames,
+    const std::string& body,
+    const std::vector<DataType>& argumentTypes,
+    const std::vector<UdfReturnColumn>& columns,
     const std::vector<std::string>& importPaths,
     const std::vector<uint64_t>& bytesArguments,
     const std::vector<bool>& bodyNullable,

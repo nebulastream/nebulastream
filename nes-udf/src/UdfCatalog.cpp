@@ -20,6 +20,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -42,8 +43,38 @@ void UdfCatalog::registerUdf(
     const UdfLanguage language,
     std::vector<uint64_t> bytesArguments,
     std::string compiler,
-    const bool pythonCompat)
+    const bool pythonCompat,
+    std::vector<std::string> argNames,
+    std::vector<UdfReturnColumn> returnColumns)
 {
+    if (!argNames.empty() && argNames.size() != argTypes.size())
+    {
+        throw NES::InvalidStatement("UDF '{}' has {} argument names for {} argument types", name, argNames.size(), argTypes.size());
+    }
+    if (!returnColumns.empty())
+    {
+        /// A table-valued UDF runs as an operator of its own (UDFLogicalOperator); only the Codon path implements it.
+        if (execution != UdfExecution::Inline || language != UdfLanguage::Python || compiler != "Codon")
+        {
+            throw NES::InvalidStatement("UDF '{}': RETURNS TABLE needs EXECUTION INLINE with COMPILER CODON", name);
+        }
+        if (argNames.size() != argTypes.size())
+        {
+            throw NES::InvalidStatement("UDF '{}': RETURNS TABLE needs the names of its arguments", name);
+        }
+        if (returnType.type != DataType::Type::UNDEFINED)
+        {
+            throw NES::InvalidStatement("UDF '{}': a function that RETURNS TABLE has no scalar return type", name);
+        }
+        std::unordered_set<std::string> seen;
+        for (const auto& column : returnColumns)
+        {
+            if (!seen.insert(column.name).second)
+            {
+                throw NES::InvalidStatement("UDF '{}': RETURNS TABLE has the column '{}' twice", name, column.name);
+            }
+        }
+    }
     if (source.has_value() && source->parameterNames.size() != argTypes.size())
     {
         throw NES::InvalidStatement(
@@ -75,7 +106,14 @@ void UdfCatalog::registerUdf(
     {
         validateType(argType, "argument");
     }
-    validateType(returnType, "return");
+    if (returnColumns.empty())
+    {
+        validateType(returnType, "return");
+    }
+    for (const auto& column : returnColumns)
+    {
+        validateType(column.type, "column");
+    }
     std::ranges::sort(bytesArguments);
     for (const auto position : bytesArguments)
     {
@@ -98,7 +136,9 @@ void UdfCatalog::registerUdf(
         language,
         std::nullopt,
         compiler,
-        pythonCompat};
+        pythonCompat,
+        std::move(argNames),
+        std::move(returnColumns)};
     /// Compiled once here instead of for each call in a query. A build without Python UDFs has no compiler; the worker then
     /// reports that it cannot execute the UDF.
     if (execution == UdfExecution::Inline && language == UdfLanguage::Python)

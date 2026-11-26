@@ -14,6 +14,8 @@ add_source_files(nes-physical-operators
         PhysicalPlan.cpp
         MapPhysicalOperator.cpp
         UDFMapPhysicalOperator.cpp
+        UDFPhysicalOperator.cpp
+        TableUdfLoweringRegistry.cpp
         UDFMapBatchPhysicalOperator.cpp
         SelectionPhysicalOperator.cpp
         UnionPhysicalOperator.cpp

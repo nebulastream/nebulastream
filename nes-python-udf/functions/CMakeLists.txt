@@ -15,6 +15,7 @@ include(${PROJECT_SOURCE_DIR}/cmake/RuntimeRegistrationUtil.cmake)
 # The Python UDF backends of the UdfLowering registry, and the Codon-compiled physical function behind the Codon backend.
 add_library(nes-python-udf STATIC
         CodonUdfLowering.cpp
+        CodonTableUdfLowering.cpp
         NumbaUdfLowering.cpp
         PythonPhysicalFunction.cpp
         PythonUdfRuntime.cpp)
@@ -25,3 +26,4 @@ target_link_libraries(nes-python-udf PRIVATE nes-physical-operators nes-udf-runt
 link_plugin_library(nes-physical-operators nes-python-udf)
 add_registry_entry(UdfLowering Codon)
 add_registry_entry(UdfLowering Numba)
+add_registry_entry(TableUdfLowering Codon)

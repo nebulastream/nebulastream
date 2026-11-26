@@ -85,12 +85,14 @@ modelInputField: identifier typeDefinition;
 modelOutputField: identifier typeDefinition;
 
 createFunctionDefinition: FUNCTION udfName=identifier '(' (functionArgField (',' functionArgField)*)? ')'
-                          RETURNS returnType=typeDefinition
+                          RETURNS (returnType=typeDefinition | TABLE '(' functionReturnColumn (',' functionReturnColumn)* ')')
                           (LANGUAGE language=identifier)?
                           (EXECUTION execution=identifier (COMPILER compiler=identifier pythonCompat=PYTHON_COMPAT?)?)?
                           (ENTRYPOINT entrypoint=STRING | AS body=PYTHON_BODY);
 /// A VARSIZED or CHAR argument followed by BYTES reaches the function as raw bytes instead of a str.
 functionArgField: name=identifier typeDefinition nullableDefinition? (representation=identifier)?;
+/// A column of a table-valued UDF (RETURNS TABLE); nullable unless declared NOT NULL.
+functionReturnColumn: name=identifier typeDefinition nullableDefinition?;
 
 schemaDefinition: '(' columnDefinition (',' columnDefinition)* ')';
 columnDefinition: strictIdentifier typeDefinition nullableDefinition?;
@@ -178,6 +180,7 @@ relationPrimary
     | inlineTable                             #inlineTableDefault2
     | anonymousSource                         #anonymousDefinedSource
     | modelInferenceSource                    #modelInferenceRelation
+    | tableUdfSource                          #tableUdfRelation
     ;
 
 modelInferenceSource
@@ -188,6 +191,18 @@ modelInferenceInput
     : multipartIdentifier                     #modelInferenceStreamName
     | '(' query ')'                           #modelInferenceSubquery
     | modelInferenceSource                    #modelInferenceNested
+    ;
+
+/// A table-valued UDF (CREATE FUNCTION ... RETURNS TABLE) over its input: udf((SELECT ...)), udf(stream) or nested.
+tableUdfSource
+    : udfName=identifier '(' tableUdfInput ')'
+    ;
+
+tableUdfInput
+    : '(' query ')'                           #tableUdfSubquery
+    | modelInferenceSource                    #tableUdfModelInference
+    | tableUdfSource                          #tableUdfNested
+    | multipartIdentifier                     #tableUdfStreamName
     ;
 
 anonymousSource

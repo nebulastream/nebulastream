@@ -377,6 +377,7 @@ public:
             }
             bytesArguments.push_back(argTypes.size() - 1);
         }
+        const auto argNames = parameterNames;
         std::optional<InlineUdfSource> source;
         if (functionDefAST->body != nullptr)
         {
@@ -386,7 +387,21 @@ public:
             source = InlineUdfSource{
                 .parameterNames = std::move(parameterNames), .body = body.substr(delimiter.size(), body.size() - (delimiter.size() * 2))};
         }
-        const auto returnType = bindDataType(functionDefAST->returnType, DataType::NULLABLE::NOT_NULLABLE);
+        /// RETURNS TABLE (...): a table-valued UDF, called in FROM; its columns are nullable unless declared NOT NULL.
+        auto returnType = DataType{DataType::Type::UNDEFINED, DataType::NULLABLE::NOT_NULLABLE};
+        std::vector<UdfReturnColumn> returnColumns;
+        if (functionDefAST->returnType != nullptr)
+        {
+            returnType = bindDataType(functionDefAST->returnType, DataType::NULLABLE::NOT_NULLABLE);
+        }
+        for (auto* const column : functionDefAST->functionReturnColumn())
+        {
+            returnColumns.push_back(UdfReturnColumn{
+                .name = std::string{bindIdentifier(column->name->strictIdentifier()).getOriginalString()},
+                .type = bindDataType(
+                    column->typeDefinition(),
+                    column->nullableDefinition() == nullptr ? DataType::NULLABLE::IS_NULLABLE : DataType::NULLABLE::NOT_NULLABLE)});
+        }
 
         return CreateFunctionStatement{
             .name = fmt::format("{}", functionName),
@@ -395,6 +410,8 @@ public:
             .argTypes = std::move(argTypes),
             .bytesArguments = std::move(bytesArguments),
             .returnType = returnType,
+            .argNames = argNames,
+            .returnColumns = std::move(returnColumns),
             .execution = execution,
             .source = std::move(source),
             .language = language,

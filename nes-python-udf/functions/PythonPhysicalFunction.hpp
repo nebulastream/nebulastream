@@ -37,6 +37,12 @@ enum class InlineUdfRuntime : uint8_t
     Numba
 };
 
+class TableUdfExecutable;
+
+/// The executable of a table-valued Python UDF (RETURNS TABLE) that Codon compiled (compilePythonTableUdf): JIT-compiled once,
+/// for UDFPhysicalOperator in all execution modes.
+[[nodiscard]] std::shared_ptr<TableUdfExecutable> createPythonTableUdfExecutable(const CompiledInlineUdf& compiled);
+
 class PythonPhysicalFunction final
 {
 public:

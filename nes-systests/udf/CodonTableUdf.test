@@ -1,0 +1,148 @@
+# name: udf/CodonTableUdf.test
+# description: Table-valued UDFs (CREATE FUNCTION ... RETURNS TABLE) in FROM: one call per input record, zero or more output
+# records, each the input record with the UDF's columns added. Codon compiles them (EXECUTION INLINE).
+# groups: [PythonUDF, CompilerOnly]
+
+CREATE LOGICAL SOURCE texts(id INT64 NOT NULL, text VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR texts TYPE File;
+ATTACH INLINE
+1,the quick fox
+2,
+3,jumps
+
+CREATE FUNCTION split_words (text VARSIZED NOT NULL) RETURNS TABLE (word VARSIZED NOT NULL, position INT64 NOT NULL)
+EXECUTION INLINE ENTRYPOINT 'table_udfs.split_words';
+
+# Each word is a record; the empty text gives none. The input fields stay.
+SELECT id, word, position FROM split_words((SELECT id, text FROM texts))
+INTO file();
+----
+1,the,0
+1,quick,1
+1,fox,2
+3,jumps,0
+
+# A stream as the input, and a scalar Codon UDF after it in the same pipeline (it resets the UDF memory of the rows)
+CREATE FUNCTION shout_codon (text VARSIZED) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'portable_udfs.shout';
+
+SELECT id, shout_codon(word) AS loud FROM split_words(texts)
+INTO file();
+----
+1,THE
+1,QUICK
+1,FOX
+3,JUMPS
+
+CREATE LOGICAL SOURCE counts(n INT64, tag INT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR counts TYPE File;
+ATTACH INLINE
+3,1
+0,2
+,3
+2,4
+
+CREATE FUNCTION count_up (n INT64) RETURNS TABLE (i INT64) EXECUTION INLINE ENTRYPOINT 'table_udfs.count_up';
+
+# One column: each yielded value is a row. n = 0 and NULL (None for a nullable argument) give no rows.
+SELECT i FROM count_up(counts)
+INTO file();
+----
+0
+1
+2
+0
+1
+
+CREATE LOGICAL SOURCE evens(n INT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR evens TYPE File;
+ATTACH INLINE
+4
+3
+
+CREATE FUNCTION halves (n INT64 NOT NULL) RETURNS TABLE (value INT64 NOT NULL, half FLOAT64)
+EXECUTION INLINE ENTRYPOINT 'table_udfs.halves';
+
+# None in a nullable column is NULL
+SELECT value, half FROM halves(evens)
+INTO file();
+----
+4,2.0
+3,NULL
+
+CREATE FUNCTION as_list (n INT64 NOT NULL) RETURNS TABLE (label VARSIZED NOT NULL, square INT64 NOT NULL)
+EXECUTION INLINE ENTRYPOINT 'table_udfs.as_list';
+
+# A UDF may return a list of rows instead of yielding them
+SELECT label, square FROM as_list(evens)
+INTO file();
+----
+0,0
+1,1
+2,4
+3,9
+0,0
+1,1
+2,4
+
+# The body of a function defined in the statement can yield, too
+CREATE FUNCTION repeat_text (text VARSIZED NOT NULL, id INT64 NOT NULL) RETURNS TABLE (copy VARSIZED NOT NULL)
+EXECUTION INLINE AS $python$
+    for _ in range(id):
+        yield text + "!"
+$python$;
+
+SELECT id, copy FROM repeat_text(texts)
+INTO file();
+----
+1,the quick fox!
+2,!
+2,!
+3,jumps!
+3,jumps!
+3,jumps!
+
+CREATE LOGICAL SOURCE signed(n INT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR signed TYPE File;
+ATTACH INLINE
+1
+-1
+
+CREATE FUNCTION fail_on_negative (n INT64 NOT NULL) RETURNS TABLE (n_out INT64 NOT NULL)
+EXECUTION INLINE ENTRYPOINT 'table_udfs.fail_on_negative';
+
+SELECT n_out FROM fail_on_negative(signed)
+INTO file();
+----
+ERROR UdfExecutionError "Python UDF failed: negative input -1"
+
+# A scalar UDF is no table in FROM, and a table-valued UDF is no value in an expression
+SELECT * FROM shout_codon(texts)
+INTO file();
+----
+ERROR 2000
+
+SELECT split_words(text) AS words FROM texts
+INTO file();
+----
+ERROR 2000
+
+# The arguments are fields of the input by name, of the declared type
+SELECT * FROM split_words((SELECT id FROM texts))
+INTO file();
+----
+ERROR 2003
+
+SELECT * FROM count_up((SELECT text AS n FROM texts))
+INTO file();
+----
+ERROR 2003
+
+# The columns must not collide with fields of the input
+CREATE FUNCTION echo_id (id INT64 NOT NULL) RETURNS TABLE (id INT64) EXECUTION INLINE AS $python$
+    yield id
+$python$;
+
+SELECT * FROM echo_id(texts)
+INTO file();
+----
+ERROR 2003

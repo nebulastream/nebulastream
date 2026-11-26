@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -126,6 +127,9 @@ struct ReflectedUdfDescriptor
     std::optional<std::string> compiledInterpreterBitcode;
     std::optional<std::string> compiler;
     std::optional<bool> pythonCompat;
+    std::optional<std::vector<std::string>> argNames;
+    std::optional<std::vector<std::string>> returnColumnNames;
+    std::optional<std::vector<DataType>> returnColumnTypes;
 };
 
 constexpr std::string_view base64Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -218,7 +222,12 @@ Reflected Reflector<UdfDescriptor>::operator()(const UdfDescriptor& descriptor, 
             .compiledInterpreterBitcode
             = compiled.has_value() ? std::make_optional(detail::encodeBase64(compiled->interpreterBitcode)) : std::nullopt,
             .compiler = std::make_optional(descriptor.getCompiler()),
-            .pythonCompat = std::make_optional(descriptor.getPythonCompat())});
+            .pythonCompat = std::make_optional(descriptor.getPythonCompat()),
+            .argNames = std::make_optional(descriptor.getArgNames()),
+            .returnColumnNames = std::make_optional(
+                descriptor.getReturnColumns() | std::views::transform(&UdfReturnColumn::name) | std::ranges::to<std::vector>()),
+            .returnColumnTypes = std::make_optional(
+                descriptor.getReturnColumns() | std::views::transform(&UdfReturnColumn::type) | std::ranges::to<std::vector>())});
 }
 
 UdfDescriptor Unreflector<UdfDescriptor>::operator()(const Reflected& rfl, const ReflectionContext& context) const
@@ -244,6 +253,17 @@ UdfDescriptor Unreflector<UdfDescriptor>::operator()(const Reflected& rfl, const
             .pipelineBitcode = detail::decodeBase64(reflected.compiledPipelineBitcode.value_or("")),
             .interpreterBitcode = detail::decodeBase64(reflected.compiledInterpreterBitcode.value_or(""))};
     }
+    const auto columnNames = std::move(reflected.returnColumnNames).value_or(std::vector<std::string>{});
+    const auto columnTypes = std::move(reflected.returnColumnTypes).value_or(std::vector<DataType>{});
+    if (columnNames.size() != columnTypes.size())
+    {
+        throw NES::CannotDeserialize("Failed to deserialize UdfDescriptor: {} column names for {} column types", columnNames.size(), columnTypes.size());
+    }
+    std::vector<UdfReturnColumn> returnColumns;
+    for (size_t i = 0; i < columnNames.size(); ++i)
+    {
+        returnColumns.push_back(UdfReturnColumn{.name = columnNames.at(i), .type = columnTypes.at(i)});
+    }
     /// Bypasses catalog validation: the coordinator already validated; the worker trusts the reflected form.
     return UdfDescriptor{
         std::move(reflected.name).value(),
@@ -257,7 +277,9 @@ UdfDescriptor Unreflector<UdfDescriptor>::operator()(const Reflected& rfl, const
         reflected.language.value_or(UdfLanguage::Python),
         std::move(compiled),
         std::move(reflected.compiler).value_or("Codon"),
-        reflected.pythonCompat.value_or(false)};
+        reflected.pythonCompat.value_or(false),
+        std::move(reflected.argNames).value_or(std::vector<std::string>{}),
+        std::move(returnColumns)};
 }
 
 }

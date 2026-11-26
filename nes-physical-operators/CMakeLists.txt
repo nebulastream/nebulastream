@@ -29,6 +29,11 @@ create_runtime_registry(UdfLowering nes-physical-operators
         ENTRY_TEMPLATE "&\${PLUGIN_NAME}UdfLowering::create\${KEY}"
         HEADER_TEMPLATE "\${PLUGIN_NAME}UdfLowering.hpp")
 
+# Keyed by UDF backend: the executables of table-valued UDFs (UDFPhysicalOperator); Codon is an entry of nes-python-udf.
+create_runtime_registry(TableUdfLowering nes-physical-operators
+        ENTRY_TEMPLATE "&\${PLUGIN_NAME}TableUdfLowering::create\${KEY}"
+        HEADER_TEMPLATE "\${PLUGIN_NAME}TableUdfLowering.hpp")
+
 create_runtime_registry(AggregationPhysicalFunction nes-physical-operators
         ENTRY_TEMPLATE "&\${PLUGIN_NAME}AggregationPhysicalFunction::create"
         HEADER_TEMPLATE "\${PLUGIN_NAME}AggregationPhysicalFunction.hpp")

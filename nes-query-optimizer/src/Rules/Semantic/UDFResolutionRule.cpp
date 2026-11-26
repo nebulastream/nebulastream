@@ -27,6 +27,7 @@
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Operators/ProjectionLogicalOperator.hpp>
 #include <Operators/SelectionLogicalOperator.hpp>
+#include <Operators/UDFLogicalOperator.hpp>
 #include <Operators/Windows/JoinLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Rules/Semantic/AnonymousSinkBindingRule.hpp>
@@ -56,7 +57,15 @@ LogicalFunction resolveUdfCalls(const LogicalFunction& function, const UdfCatalo
         {
             throw UnknownUdf("Unknown function: {}. It is neither a built-in function nor a registered UDF.", udfName);
         }
-        return LogicalFunction{UDFCallLogicalFunction{udfName, udfCatalog.load(udfName), std::move(newChildren)}};
+        auto descriptor = udfCatalog.load(udfName);
+        if (descriptor.isTableFunction())
+        {
+            throw InvalidQuerySyntax(
+                "Function {} RETURNS TABLE: call it in FROM over its input, e.g. FROM {}((SELECT ...)), not in an expression",
+                udfName,
+                udfName);
+        }
+        return LogicalFunction{UDFCallLogicalFunction{udfName, std::move(descriptor), std::move(newChildren)}};
     }
     return function.withChildren(newChildren);
 }
@@ -66,6 +75,23 @@ LogicalOperator recur(const LogicalOperator& op, const UdfCatalog& udfCatalog)
     auto newChildren = op.getChildren() | std::views::transform([&](const auto& child) { return recur(child, udfCatalog); })
         | std::ranges::to<std::vector>();
 
+    /// A table-valued UDF in FROM: attach the catalog's descriptor and infer the schema, as this rule does for the operators
+    /// it rebuilds above (their constructors read the schema of their child); the child was rebuilt with its schema before.
+    if (const auto tableUdf = op.tryGetAs<UDFLogicalOperator>(); tableUdf.has_value() && !newChildren.empty())
+    {
+        const auto& udfName = tableUdf->get().getUdfName();
+        if (!udfCatalog.hasUdf(udfName))
+        {
+            throw UnknownUdf("Unknown table-valued function: {}. It is not a registered UDF.", udfName);
+        }
+        auto descriptor = udfCatalog.load(udfName);
+        if (!descriptor.isTableFunction())
+        {
+            throw InvalidQuerySyntax("Function {} is scalar: only a function that RETURNS TABLE can be used in FROM", udfName);
+        }
+        return LogicalOperator{TypedLogicalOperator<UDFLogicalOperator>{std::move(descriptor), newChildren.front()}}.withTraitSet(
+            tableUdf->get().getTraitSet());
+    }
     /// Match the concrete operator type on the original `op` (as InferModelResolutionRule does);
     /// op.withChildren() re-wraps and loses the type for tryGetAs. Rebuild with the resolved children.
     if (const auto selection = op.tryGetAs<SelectionLogicalOperator>(); selection.has_value() && !newChildren.empty())

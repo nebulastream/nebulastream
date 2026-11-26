@@ -69,6 +69,15 @@ struct InlineUdfSource
     bool operator==(const InlineUdfSource&) const = default;
 };
 
+/// A column of the table that a table-valued UDF returns (CREATE FUNCTION ... RETURNS TABLE (name type, ...)).
+struct UdfReturnColumn
+{
+    std::string name;
+    DataType type;
+
+    bool operator==(const UdfReturnColumn&) const = default;
+};
+
 /// An Inline UDF that the catalog compiled when it was registered: LLVM bitcode of the function for the query pipeline
 /// and for the interpreter. Its entry points are `symbol` and the interpreter's variant of it; the worker gives each call
 /// its own name. It travels with the plan, so the worker does not compile the UDF again.
@@ -102,6 +111,10 @@ class UdfDescriptor
     std::string compiler;
     /// PYTHON_COMPAT: Codon compiles with Python numerics (// and % floor, checked math and int(float), NaN in lists).
     bool pythonCompat;
+    /// The declared names of the arguments. A table-valued UDF takes the fields of these names from its input relation.
+    std::vector<std::string> argNames;
+    /// Set for a table-valued UDF (RETURNS TABLE): the columns of each record it returns; `returnType` is UNDEFINED then.
+    std::vector<UdfReturnColumn> returnColumns;
 
     UdfDescriptor(
         std::string name,
@@ -115,7 +128,9 @@ class UdfDescriptor
         UdfLanguage language,
         std::optional<CompiledInlineUdf> compiled = std::nullopt,
         std::string compiler = "Codon",
-        bool pythonCompat = false)
+        bool pythonCompat = false,
+        std::vector<std::string> argNames = {},
+        std::vector<UdfReturnColumn> returnColumns = {})
         : name(std::move(name))
         , path(std::move(path))
         , entrypoint(std::move(entrypoint))
@@ -128,6 +143,8 @@ class UdfDescriptor
         , compiled(std::move(compiled))
         , compiler(std::move(compiler))
         , pythonCompat(pythonCompat)
+        , argNames(std::move(argNames))
+        , returnColumns(std::move(returnColumns))
     {
     }
 
@@ -178,6 +195,15 @@ public:
 
     /// True if the UDF was created with COMPILER CODON PYTHON_COMPAT.
     [[nodiscard]] bool getPythonCompat() const { return pythonCompat; }
+
+    /// The declared argument names; empty for a UDF defined in code without names.
+    [[nodiscard]] const std::vector<std::string>& getArgNames() const { return argNames; }
+
+    /// The columns of a table-valued UDF; empty for a scalar UDF.
+    [[nodiscard]] const std::vector<UdfReturnColumn>& getReturnColumns() const { return returnColumns; }
+
+    /// True for a UDF created with RETURNS TABLE: it returns any number of records per call and is called in FROM.
+    [[nodiscard]] bool isTableFunction() const { return !returnColumns.empty(); }
 
     bool operator==(const UdfDescriptor&) const = default;
 };

@@ -82,6 +82,7 @@
 #include <NumbaRuntime.hpp>
 #include <PythonUdfCompiler.hpp>
 #include <PythonUdfRuntime.hpp>
+#include <UDFPhysicalOperator.hpp>
 #include <UdfBridgeRegistry.hpp>
 #include <function.hpp>
 #include <options.hpp>
@@ -612,6 +613,79 @@ VarVal PythonPhysicalFunction::execute(const Record& record, ArenaRef& arena) co
 
     return invokePython(symbolName, returnType, arena, abiArguments);
 }
+
+namespace
+{
+/// A table-valued Python UDF: its entry point takes the arguments as PythonUdfAbiValue (TableUdfArgument has the same layout)
+/// and returns the rows through out-parameters, see compilePythonTableUdf.
+class PythonTableUdfExecutable final : public TableUdfExecutable
+{
+public:
+    using Function = nautilus::engine::ModuleFunction<uint8_t(PythonUdfAbiValue*, int8_t**, int64_t*, UdfErrorHolder*)>;
+
+    explicit PythonTableUdfExecutable(Function function) : function(std::move(function)) { }
+
+    int64_t call(TableUdfArgument* arguments, int8_t** rows) override
+    {
+        /// The UDF's memory of the last call is free again: UDFPhysicalOperator copied its rows before passing them on.
+        activatePythonUdfArena(nullptr);
+        int64_t rowCount = 0;
+        UdfErrorHolder error{};
+        /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto status = function(reinterpret_cast<PythonUdfAbiValue*>(arguments), rows, &rowCount, &error);
+        checkPythonUdfStatus(status, &error);
+        return rowCount;
+    }
+
+private:
+    Function function;
+};
+
+static_assert(sizeof(TableUdfArgument) == sizeof(PythonUdfAbiValue));
+static_assert(offsetof(TableUdfArgument, size) == offsetof(PythonUdfAbiValue, size));
+static_assert(offsetof(TableUdfArgument, isNull) == offsetof(PythonUdfAbiValue, isNull));
+static_assert(sizeof(TableUdfCell) == sizeof(PythonUdfTableCell));
+}
+
+std::shared_ptr<TableUdfExecutable> createPythonTableUdfExecutable(const CompiledInlineUdf& compiled)
+{
+    const auto symbol = fmt::format("__nes_python_table_udf_{}", nextPythonUdfId.fetch_add(1));
+    const auto bitcode = renameEntryPoint(compiled.pipelineBitcode, compiled.symbol, symbol, InlineUdfRuntime::Codon);
+    nautilus::engine::Options options;
+    options.setOption("engine.Compilation", true);
+    options.setOption("engine.backend", std::string{"mlir"});
+    options.setOption("engine.compilationStrategy", std::string{"legacy"});
+    options.setOption("mlir.enableMultithreading", false);
+    options.setOption("mlir.inline_invoke_calls", true);
+    nautilus::engine::NautilusEngine engine{options};
+    engine.registerUDF(symbol, bitcode);
+    for (const auto& [name, address] : runtimeSymbols(InlineUdfRuntime::Codon))
+    {
+        engine.registerExternalSymbol(name, address);
+    }
+    auto module = engine.createModule();
+    std::function<nautilus::val<uint8_t>(
+        nautilus::val<PythonUdfAbiValue*>, nautilus::val<int8_t**>, nautilus::val<int64_t*>, nautilus::val<UdfErrorHolder*>)>
+        trampoline = [symbol](
+                         nautilus::val<PythonUdfAbiValue*> arguments,
+                         nautilus::val<int8_t**> rows,
+                         nautilus::val<int64_t*> rowCount,
+                         nautilus::val<UdfErrorHolder*> error)
+    {
+        std::vector<PythonAbiValue> abiArguments;
+        abiArguments.emplace_back(arguments);
+        abiArguments.emplace_back(rows);
+        abiArguments.emplace_back(rowCount);
+        abiArguments.emplace_back(error);
+        return dynamicInvoke<uint8_t>(symbol, abiArguments);
+    };
+    static constexpr std::string_view TrampolineName = "invokePythonTableUdf";
+    module.registerFunction(std::string{TrampolineName}, std::move(trampoline));
+    auto compiledModule = module.compile();
+    return std::make_shared<PythonTableUdfExecutable>(
+        compiledModule.getFunction<uint8_t(PythonUdfAbiValue*, int8_t**, int64_t*, UdfErrorHolder*)>(std::string{TrampolineName}));
+}
+
 }
 
 /// NOLINTEND(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)

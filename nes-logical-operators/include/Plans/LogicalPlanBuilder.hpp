@@ -97,6 +97,9 @@ public:
 
     static LogicalPlan addInferModel(Identifier modelName, const LogicalPlan& childPlan);
 
+    /// A table-valued UDF in FROM over `childPlan`; UDFResolutionRule resolves the name against the UDF catalog.
+    static LogicalPlan addTableUdf(Identifier udfName, const LogicalPlan& childPlan);
+
     static LogicalPlan addSink(Identifier sinkName, const LogicalPlan& queryPlan);
     static LogicalPlan addAnonymousSink(
         Identifier type,
