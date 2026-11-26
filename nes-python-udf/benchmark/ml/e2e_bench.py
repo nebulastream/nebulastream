@@ -22,8 +22,8 @@ Variants: INLINE port (Codon, PYTHON_COMPAT), INLINE verbatim (only the post UDF
 and IN_PROCESS verbatim (CPython of the bridge with the venv of --venv: the published code with its libraries).
 Each query runs on a small and a large source (the case inputs repeated); the time per row is the difference of the two
 times divided by the difference of the rows, so compile time (Codon), imports (CPython) and model registration are not in
-it. Each variant has its own sources, sized from its per-row time in results/E129-ml-bench.jsonl (and a model time measured with
-onnxruntime) so that it takes about --seconds on the large one, with at most --max-bytes of input.
+it. Each variant has its own sources, sized from its per-row time in the bench.py results of --sizing (and a model time measured
+with onnxruntime) so that it takes about --seconds on the large one, with at most --max-bytes of input.
 
 Usage: e2e_bench.py --experiment E [--seconds 3] [--venv DIR] CASE_DIR...   (source env.sh first; commit first)
 """
@@ -50,9 +50,13 @@ def git(*arguments):
     return subprocess.run(["git", "-C", REPOSITORY, *arguments], capture_output=True, text=True).stdout.strip()
 
 
-def e129_times():
+def bench_times(experiments):
+    """Per-row times of bench.py results (results/<E>-ml-bench.jsonl), later experiments override earlier ones."""
     times = {}
-    for line in open(os.path.join(HERE, "..", "results", "E129-ml-bench.jsonl"), encoding="utf-8"):
+    lines = []
+    for experiment in experiments:
+        lines += open(os.path.join(HERE, "..", "results", f"{experiment}-ml-bench.jsonl"), encoding="utf-8").readlines()
+    for line in lines:
         record = json.loads(line)
         # per variant: (execution, level) -> seconds per row; the Codon verbatim post is about the Codon port (E133)
         for key, variant in (("codon", ("INLINE", "port")), ("codon", ("INLINE", "verbatim")),
@@ -158,13 +162,15 @@ def main():
     parser.add_argument("--data", default="/dev/shm/nes-ml-e2e")
     parser.add_argument("--scratch", default="/tmp/nes-ml-e2e")
     parser.add_argument("--shapes", default="pre,post,e2e")
+    parser.add_argument("--sizing", default="E129", help="bench.py experiments (comma-separated) that size the sources")
+    parser.add_argument("--codon-results", default="E132", help="run.sh experiments that say which verbatim posts Codon compiles")
     parser.add_argument("--max-bytes", type=float, default=300e6, help="input bytes per source at most")
     parser.add_argument("cases", nargs="+")
     arguments = parser.parse_args()
     if git("status", "--porcelain", "--untracked-files=no"):
         raise SystemExit("There are uncommitted changes. Commit them first, so that the recorded commit says what was measured.")
     shapes = arguments.shapes.split(",")
-    sizing = e129_times()
+    sizing = bench_times(arguments.sizing.split(","))
     results = os.path.join(HERE, "..", "results", arguments.experiment + "-ml-e2e.jsonl")
 
     for directory in arguments.cases:
@@ -183,7 +189,7 @@ def main():
                             os.path.join(modules, f"{case.name}_{level}_{stage}.py"))
 
         # Sizes per variant: about --seconds on the large source, a quarter of it on the small one, from the per-row times of
-        # E129 (and a model time); at most --max-bytes of input per source.
+        # --sizing (and a model time); at most --max-bytes of input per source.
         model_s = 0.0
         if "e2e" in shapes:
             row_file = os.path.join(run_dir, "first_pre_row.json")  # a file: an image row is too long for argv
@@ -212,7 +218,7 @@ def main():
                 functions.append(f"CREATE FUNCTION {ip} ({signature(args, names)}) RETURNS VARSIZED EXECUTION IN_PROCESS "
                                  f"ENTRYPOINT '{module}.{entry}';")
                 variants[stage].append(("IN_PROCESS", level, ip))
-                inline_ok = level == "port" or (stage == "post" and verbatim_compiles(case.name))
+                inline_ok = level == "port" or (stage == "post" and verbatim_compiles(case.name, arguments.codon_results.split(",")))
                 if inline_ok:
                     inline = f"{stage}_{level}_inline"
                     functions.append(f"CREATE FUNCTION {inline} ({signature(args, names)}) RETURNS VARSIZED EXECUTION INLINE "
@@ -222,13 +228,12 @@ def main():
         raw_pre = raw_base64_args(case, case.pre_args, case.pre_rows)
         pre_args_sql = ", ".join(expression(f, k, raw) for f, k, raw in zip(case.pre_fields(), case.pre_args, raw_pre))
         post_args_sql = ", ".join(expression(f, k) for f, k in zip(case.post_fields(), case.post_args))
-        # In e2e the post UDF takes the model output and, for text_ner and vision_yolos, fields of the pre source.
-        if case.name == "text_ner":
-            e2e_post_args, passthrough = "FROM_BASE64(a0), probabilities", "a0, "
-        elif case.name == "vision_yolos":
-            e2e_post_args, passthrough = "a0, a1, probabilities", "a0, a1, "
-        else:
-            e2e_post_args, passthrough = "probabilities", ""
+        # In e2e the post UDF takes the model output (its last argument) and, before it, the first fields of the pre source
+        # (text_ner: the text; vision_yolos, vision_segformer, vision_depth: width and height; text_qa: question and context).
+        extra = len(case.post_args) - 1
+        assert case.post_args[:extra] == case.pre_args[:extra], (case.name, case.post_args, case.pre_args)
+        passthrough = "".join(f"a{i}, " for i in range(extra))
+        e2e_post_args = "".join(expression(f"a{i}", case.pre_args[i]) + ", " for i in range(extra)) + "probabilities"
 
         raw_pre = raw_base64_args(case, case.pre_args, case.pre_rows)
         sources = []
@@ -330,13 +335,15 @@ def main():
         shutil.rmtree(data_dir, ignore_errors=True)  # the inputs can take gigabytes of the RAM disk
 
 
-def verbatim_compiles(case_name):
-    path = os.path.join(HERE, "..", "results", "E132-ml-codon.jsonl")
-    for line in open(path, encoding="utf-8"):
-        record = json.loads(line)
-        if record["case"].endswith(f"{case_name}/verbatim_post.py"):
-            return record["status"] == "ok"
-    return False
+def verbatim_compiles(case_name, experiments):
+    """Whether the verbatim post compiled with Codon in the run.sh results of the experiments (the last record counts)."""
+    status = None
+    for experiment in experiments:
+        for line in open(os.path.join(HERE, "..", "results", f"{experiment}-ml-codon.jsonl"), encoding="utf-8"):
+            record = json.loads(line)
+            if record["case"].endswith(f"{case_name}/verbatim_post.py"):
+                status = record["status"]
+    return status == "ok"
 
 
 if __name__ == "__main__":
