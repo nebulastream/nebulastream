@@ -13,19 +13,23 @@
 
 Run: source ../../env.sh && $ML_PYTHON prepare.py
 - inputs/pre.jsonl: the test images of tools/mlvision.py as raw RGB rows [width, height, base64].
-- Exports the model as NES's MODEL_INFERENCE takes it: one float32 input [1, 3, 512, 512] (pixel_values, the fixed size of
-  verbatim_pre.py) and one float32 output [1, 100, 96]: logits [1, 100, 92] and pred_boxes [1, 100, 4], concatenated.
-- inputs/post.jsonl: [width, height, output] of the exported model (onnxruntime) on the verbatim pre-processing.
+- Exports YolosForObjectDetection as a stock export (as optimum exports it for object-detection, no wrapper for NES): input
+  pixel_values float32 [batch, 3, 512, 512] (the fixed size of verbatim_pre.py; the trace interpolates the position
+  embeddings for it), outputs logits float32 [batch, 100, 92] and pred_boxes float32 [batch, 100, 4]. As optimum does,
+  the export keeps only these two outputs of the model (not last_hidden_state).
+- inputs/post.jsonl: [width, height, logits, pred_boxes] of the exported model (onnxruntime) on the verbatim
+  pre-processing.
 - expected/e2e.jsonl: the transformers object-detection pipeline (threshold 0.9, the processor's default size: shorter side
   512) per image, and pre (512x512) + ONNX + verbatim post. Detections match if they have the same label and an IoU of at
   least 0.5.
-- Prints the largest difference of the port pre and post against the verbatim ones (in CPython), and whether the port pre
-  gives the same detections.
+- Prints the largest difference of the port pre and post against the verbatim ones (in CPython), whether the port pre
+  gives the same detections, and the onnxruntime time per call with one thread.
 """
 
 import json
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../tools"))
 import mlprep  # noqa: E402
@@ -38,21 +42,41 @@ from transformers import YolosForObjectDetection, pipeline  # noqa: E402
 CASE = os.path.dirname(os.path.abspath(__file__))
 MODEL = "hustvl/yolos-tiny"
 SHAPE = (1, 3, 512, 512)
-OUTPUT_SHAPE = (1, 100, 96)
-
-
-class SingleTensor(torch.nn.Module):
-    def __init__(self, model):
-        super().__init__()
-        self.model = model
-
-    def forward(self, x):
-        outputs = self.model(pixel_values=x)
-        return torch.cat([outputs.logits, outputs.pred_boxes], dim=-1)
+OUTPUTS = ["logits", "pred_boxes"]
 
 
 def load_model():
     return YolosForObjectDetection.from_pretrained(MODEL, attn_implementation="eager").eval()
+
+
+def export(model, example, path):
+    """The stock export: the model's own input and output names, dynamic batch (the image size is fixed). The model also
+    returns last_hidden_state; as optimum's object-detection export, the ONNX model keeps only logits and pred_boxes."""
+    import onnx.utils
+    torch.onnx.export(model, (example,), path, input_names=["pixel_values"], output_names=OUTPUTS + ["last_hidden_state"],
+                      dynamic_axes={"pixel_values": {0: "batch"}, "logits": {0: "batch"}, "pred_boxes": {0: "batch"},
+                                    "last_hidden_state": {0: "batch"}},
+                      opset_version=17, dynamo=False)
+    onnx.utils.extract_model(path, path, ["pixel_values"], OUTPUTS)
+
+
+def run_onnx(session, tensor):
+    """pixel_values in, [logits, pred_boxes] out as float32 bytes (as NES calls the model: batch 1)."""
+    outputs = session.run(OUTPUTS, {"pixel_values": np.frombuffer(tensor, dtype=np.float32).reshape(SHAPE)})
+    return [np.ascontiguousarray(output, dtype=np.float32).tobytes() for output in outputs]
+
+
+def onnx_time_per_call(path, tensor, rounds=5):
+    import onnxruntime
+    options = onnxruntime.SessionOptions()
+    options.intra_op_num_threads = 1
+    options.inter_op_num_threads = 1
+    session = onnxruntime.InferenceSession(path, options, providers=["CPUExecutionProvider"])
+    run_onnx(session, tensor)
+    start = time.perf_counter()
+    for _ in range(rounds):
+        run_onnx(session, tensor)
+    return (time.perf_counter() - start) / rounds
 
 
 def iou(a, b):
@@ -80,11 +104,11 @@ def main():
 
     onnx_path = os.path.join(mlprep.model_dir("vision_yolos"), "model.onnx")
     example = torch.from_numpy(np.frombuffer(verbatim_pre.pre(*mlvision.row(images[0][1])), dtype=np.float32).copy())
-    torch.onnx.export(SingleTensor(model), (example.reshape(SHAPE),), onnx_path, input_names=["x"], output_names=["output"],
-                      opset_version=17, dynamo=False)
+    export(model, example.reshape(SHAPE), onnx_path)
     session = mlprep.onnx_session(onnx_path)
+    assert [o.name for o in session.get_outputs()] == OUTPUTS
     # The export changes the state of the traced model, so the torch reference is a fresh instance.
-    reference_model = SingleTensor(load_model())
+    reference_model = load_model()
     detect = pipeline("object-detection", model=MODEL)
 
     post_rows, expected = [], []
@@ -93,13 +117,14 @@ def main():
         row = mlvision.row(image)
         width, height = image.size
         tensor = verbatim_pre.pre(*row)
-        output = mlprep.run_onnx(session, tensor, SHAPE)
+        outputs = run_onnx(session, tensor)
         with torch.no_grad():
             reference = reference_model(torch.from_numpy(np.frombuffer(tensor, dtype=np.float32).copy()).reshape(SHAPE))
-        onnx_diff = float(np.abs(np.frombuffer(output, dtype=np.float32) - reference.numpy().ravel()).max())
+        onnx_diff = max(float(np.abs(np.frombuffer(output, dtype=np.float32) - getattr(reference, n).numpy().ravel()).max())
+                        for n, output in zip(OUTPUTS, outputs))
         assert onnx_diff < 5e-3, (name, onnx_diff)  # logits up to about 20 after 12 layers: float32 rounding
-        post_rows.append([width, height, mlprep.b64(output)])
-        result = json.loads(verbatim_post.post(width, height, output))
+        post_rows.append([width, height] + [mlprep.b64(output) for output in outputs])
+        result = json.loads(verbatim_post.post(width, height, *outputs))
         piped = [{"label": p["label"], "score": p["score"],
                   "box": [p["box"]["xmin"], p["box"]["ymin"], p["box"]["xmax"], p["box"]["ymax"]]}
                  for p in detect(image, threshold=0.9)]
@@ -110,7 +135,7 @@ def main():
         port_tensor = port_pre.pre(*row)
         pre_diff = max(pre_diff, float(np.abs(np.frombuffer(port_tensor, dtype=np.float32)
                                               - np.frombuffer(tensor, dtype=np.float32)).max()))
-        port_result = json.loads(port_post.post(width, height, output))
+        port_result = json.loads(port_post.post(width, height, *outputs))
         diff = mlvision.max_float_diff(result, port_result)
         if diff is None:
             post_mismatches += 1
@@ -118,7 +143,7 @@ def main():
         else:
             post_diff = max(post_diff, diff)
         # The whole port: port pre + ONNX + port post against pre + ONNX + verbatim post.
-        port_e2e = json.loads(port_post.post(width, height, mlprep.run_onnx(session, port_tensor, SHAPE)))
+        port_e2e = json.loads(port_post.post(width, height, *run_onnx(session, port_tensor)))
         if not (matched(port_e2e, result) == len(port_e2e) and matched(result, port_e2e) == len(result)):
             port_e2e_mismatches += 1
             print("port pre + ONNX + port post detects other objects:", name)
@@ -132,6 +157,8 @@ def main():
     print(f"port pre vs verbatim pre: max abs diff {pre_diff:.3g}")
     print(f"port post vs verbatim post: max abs diff {post_diff:.3g}, label differences on {post_mismatches} images")
     print(f"port pre + ONNX + port post: other detections on {port_e2e_mismatches} images")
+    print(f"onnxruntime, 1 thread: {onnx_time_per_call(onnx_path, example.numpy().tobytes()) * 1000:.0f} ms per call, "
+          f"model.onnx {os.path.getsize(onnx_path) / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,10 @@
 # name: ml/chain_speech_sentiment/query.test
 # description: Speech recognition, then the sentiment of the transcript, as one query with two nested MODEL_INFERENCE
 # operators and the port UDFs of the case as Codon INLINE (PYTHON_COMPAT) functions:
-# clip -> pre -> wav2vec2 (CTC logits) -> transcribe -> transcript -> tokenize -> DistilBERT SST-2 (logits) -> post.
+# clip -> pre -> wav2vec2 (CTC logits) -> transcribe -> transcript -> tokenize, token_mask -> DistilBERT SST-2 (logits)
+# -> post. Both models are stock exports (no wrapper for NES) with a dynamic sequence length: the samples and the token
+# ids are not padded, the size of each field sets the length of each inference. Model B has two int64 inputs, input_ids
+# and attention_mask, one VARSIZED field each.
 # The glue between the models is two UDFs: the transcript is a field of the inner query, so tokenize() and post() both
 # read it, and the CTC decoding runs once. MODEL_INFERENCE keeps the fields of its input and appends the model output.
 # A UDF result is nullable and a model input must not be: ASSERT_NOT_NULL. The `rounded` UDF rounds the score to 4
@@ -17,16 +20,17 @@ CREATE PHYSICAL SOURCE FOR clips TYPE File;
 ATTACH FILE chain_speech_sentiment/clips.csv
 
 CREATE MODEL wav2vec2 ('/data-ssd/lukas/nes-ml-models/chain_speech_sentiment/model_a.onnx')
-INPUT (samples VARSIZED)
+INPUT (input_values VARSIZED)
 OUTPUT (ctc_logits VARSIZED);
 
 CREATE MODEL sst2 ('/data-ssd/lukas/nes-ml-models/chain_speech_sentiment/model_b.onnx')
-INPUT (tokens VARSIZED)
+INPUT (input_ids VARSIZED, attention_mask VARSIZED)
 OUTPUT (sentiment_logits VARSIZED);
 
 CREATE FUNCTION pre (rate INT64 NOT NULL, audio VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT ENTRYPOINT 'port_pre.pre';
 CREATE FUNCTION transcribe (ctc_logits VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT ENTRYPOINT 'port_glue.transcribe';
 CREATE FUNCTION tokenize (transcript VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT ENTRYPOINT 'port_glue.tokenize';
+CREATE FUNCTION token_mask (input_ids VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT ENTRYPOINT 'port_glue.mask';
 CREATE FUNCTION post (sentiment_logits VARSIZED NOT NULL BYTES, transcript VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT ENTRYPOINT 'port_post.post';
 
 CREATE FUNCTION rounded (result VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE AS $python$
@@ -39,9 +43,10 @@ $python$;
 
 SELECT rounded(ASSERT_NOT_NULL(post(sentiment_logits, transcript))) AS result
 FROM MODEL_INFERENCE(sst2,
-    (SELECT transcript, ASSERT_NOT_NULL(tokenize(transcript)) AS tokens
-     FROM (SELECT ASSERT_NOT_NULL(transcribe(ctc_logits)) AS transcript
-           FROM MODEL_INFERENCE(wav2vec2, (SELECT ASSERT_NOT_NULL(pre(rate, audio)) AS samples FROM clips)))))
+    (SELECT transcript, input_ids, ASSERT_NOT_NULL(token_mask(input_ids)) AS attention_mask
+     FROM (SELECT transcript, ASSERT_NOT_NULL(tokenize(transcript)) AS input_ids
+           FROM (SELECT ASSERT_NOT_NULL(transcribe(ctc_logits)) AS transcript
+                 FROM MODEL_INFERENCE(wav2vec2, (SELECT ASSERT_NOT_NULL(pre(rate, audio)) AS input_values FROM clips))))))
 INTO FILE();
 ----
 {"label": "POSITIVE", "score": 0.9947, "transcript": "THE TWENTIES"}

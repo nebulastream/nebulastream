@@ -9,7 +9,7 @@
 #   with torch.no_grad(): logits = model(**inputs).logits
 #   predicted_class_id = logits.argmax().item(); model.config.id2label[predicted_class_id]
 # and the score of transformers' text-classification pipeline (softmax of the logits).
-# Wrapper: the logits [1, 2] arrive as float32 bytes; the transcript (the glue's transcribe() result, kept as a field by
+# Wrapper: the logits [1, 2] (model B output) arrive as float32 bytes; the transcript (the glue's transcribe() result, kept as a field by
 # the query) is a second argument; the result is the pipeline's {"label", "score"} and the transcript as JSON.
 import json
 

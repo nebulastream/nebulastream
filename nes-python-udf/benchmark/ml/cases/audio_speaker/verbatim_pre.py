@@ -7,11 +7,11 @@
 # Source: model card (https://huggingface.co/microsoft/wavlm-base-plus-sv), "Speaker Verification":
 #   feature_extractor = Wav2Vec2FeatureExtractor.from_pretrained('microsoft/wavlm-base-plus-sv')
 #   inputs = feature_extractor(audio, padding=True, return_tensors="pt")
-# The feature extractor has do_normalize=false: it only pads (zeros, right side) and makes the attention mask.
-# Wrapper: the input is [sample_rate, base64 of float32 little-endian samples]; NES needs a fixed shape, so the samples
-# are padded or cut to 4 s (padding="max_length", max_length=64000, truncation=True instead of padding=True). The model
-# input is only input_values: the attention mask is dropped (see NOTES.md). The result is the [1, 64000] tensor as
-# float32 bytes.
+# The feature extractor has do_normalize=false: it only pads (zeros, right side) and makes the attention mask. For one
+# clip, padding=True pads nothing.
+# Wrapper: the input is [sample_rate, base64 of float32 little-endian samples]. The model inputs are two tensors with a
+# dynamic sequence length: pre() gives input_values [1, samples] as float32 bytes, mask() gives attention_mask
+# [1, samples] as int64 bytes (from input_values, the samples).
 import base64
 
 import numpy as np
@@ -19,11 +19,16 @@ from transformers import Wav2Vec2FeatureExtractor
 
 feature_extractor = Wav2Vec2FeatureExtractor.from_pretrained('microsoft/wavlm-base-plus-sv')
 
-MAX_LENGTH = 4 * 16000  # Wrapper
+SAMPLING_RATE = 16000  # Wrapper: mask() gets the samples, not the sample rate (pre() checked it)
 
 
 def pre(sample_rate, data):
     audio = np.frombuffer(base64.b64decode(data), dtype="<f4")  # Wrapper
-    inputs = feature_extractor(audio, sampling_rate=sample_rate, padding="max_length", max_length=MAX_LENGTH,
-                               truncation=True, return_tensors="pt")  # Wrapper: fixed length
+    inputs = feature_extractor(audio, sampling_rate=sample_rate, padding=True, return_tensors="pt")
     return inputs["input_values"].numpy().astype(np.float32).tobytes()  # Wrapper
+
+
+def mask(input_values):
+    audio = np.frombuffer(input_values, dtype=np.float32)  # Wrapper
+    inputs = feature_extractor(audio, sampling_rate=SAMPLING_RATE, padding=True, return_tensors="pt")
+    return inputs["attention_mask"].numpy().astype(np.int64).tobytes()  # Wrapper

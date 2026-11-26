@@ -15,12 +15,19 @@ queries). Input: raw RGB pixels `[width, height, base64]`, the 9 test images of 
   `pad_size={"height": 800, "width": 800}`. Unlike YOLOS, DETR takes a `pixel_mask`, and the model predicts the boxes
   relative to the image without the padding (as in training), so the model card's `target_sizes` (original size) stay
   correct. The cost: a 4:3 image gets a shorter side of 600 instead of 800.
-- MODEL_INFERENCE has one input: the pre gives `pixel_values` (3 channels) and `pixel_mask` as a 4th channel (float
-  0/1). The export wrapper splits them (`x[:, :3]`, `x[:, 3].to(int64)`). One output: `torch.cat([logits [1, 100, 92],
-  pred_boxes [1, 100, 4]], dim=-1)` = [1, 100, 96]. The post UDFs split it (`# Wrapper` lines). Opset 17, TorchScript
-  exporter.
-- model.onnx: 167 MB. ONNX (onnxruntime) against a fresh torch model: max abs diff 3.7e-4.
-- onnxruntime, 1 thread: 2.3 to 2.9 s per call at 800x800 (2.3 s on an idle machine, 2.9 s in prepare.py with other jobs
+- Stock export (as optimum exports object-detection models; no wrapper for NES): inputs `pixel_values` float32
+  [batch, 3, 800, 800] and `pixel_mask` int64 [batch, 800, 800], outputs `logits` float32 [batch, 100, 92] and
+  `pred_boxes` float32 [batch, 100, 4]. Dynamic batch only: the image size stays fixed, because a dynamic size is two
+  dynamic dimensions (height and width) per input and NES allows one. The model also returns `last_hidden_state` and
+  `encoder_last_hidden_state`; as optimum's export, the ONNX model keeps only `logits` and `pred_boxes`
+  (`onnx.utils.extract_model` after the export). The second output dimension has a symbolic name in the export; it is
+  always 100. Opset 17, TorchScript exporter.
+- Removed: the `SingleTensor` wrapper (pixel_mask as a float 4th channel of one [1, 4, 800, 800] input, split and cast in
+  the model; logits and pred_boxes concatenated into one [1, 100, 96] output) and the split in the post UDFs.
+- model.json: `pixel_values = pre($0, $1, $2)`, `pixel_mask = mask($0, $1, $2)`, outputs `logits, pred_boxes`,
+  `post($0, $1, logits, pred_boxes)`.
+- model.onnx: 167 MB. ONNX (onnxruntime) against a fresh torch model: max abs diff 2.5e-4 over both outputs.
+- onnxruntime, 1 thread: 2.2 s per call with the stock export; before, 2.3 to 2.9 s per call at 800x800 (2.3 s on an idle machine, 2.9 s in prepare.py with other jobs
   on the machine). Measured with the same export: 640x640 1.3 s, 512x512 0.84 s. 800 is below the limit of about 3 s and
   is the processor's own shorter side, so the case keeps 800. For a smaller size, change `SIZE`/`PAD_SIZE` in
   verbatim_pre.py, `SIZE` in port_pre.py and `SHAPE` in prepare.py.
@@ -29,14 +36,20 @@ queries). Input: raw RGB pixels `[width, height, base64]`, the 9 test images of 
 
 - pre: `DetrImageProcessor` (torchvision backend): resize to fit into 800x800 (bilinear, antialiased, on uint8; size
   truncated, `get_image_size_for_max_height_width`), rescale 1/255, normalize (ImageNet mean, std), pad with zeros at the
-  bottom and right, pixel mask. The port uses lib/torchvision_resample.py.
+  bottom and right. `pre()` gives `pixel_values` (float32 bytes). The port uses lib/torchvision_resample.py.
+- mask: `mask(width, height, data)` gives `pixel_mask` [1, 800, 800] (int64 bytes: 1 for image pixels, 0 for padding).
+  The verbatim mask calls the processor on the image and returns its `pixel_mask` (the processor runs a second time;
+  the image processor gives both tensors in one call, but a NES function returns one field). The port computes it from
+  the width and height only (the same truncated resize size as `pre()`), and does not read `data`.
 - post: the model card's `post_process_object_detection(outputs, target_sizes=target_sizes, threshold=0.9)` and
   `config.id2label`. Result: JSON list of `{"label", "score", "box": [xmin, ymin, xmax, ymax]}` (the printed detections
   without the rounding). In the port, id2label comes from `generated/labels_detr_coco.py` (made by prepare.py); the port
   post is the same code as vision_yolos/port_post.py (same post-processing).
-- Post UDF arguments: `INT64, INT64, BYTES` (original width, height, model output). Rows of inputs/post.jsonl:
-  `[width, height, {"b64": ...}]`. In e2e the post takes the width and height of the pre source, as vision_yolos.
-- The model input is 10 MB per tuple (4 x 800 x 800 float32).
+- Post UDF arguments: `INT64, INT64, BYTES, BYTES` (original width, height, logits, pred_boxes). Rows of
+  inputs/post.jsonl: `[width, height, {"b64": logits}, {"b64": pred_boxes}]`. In e2e the post takes the width and height
+  of the pre source (`$0`, `$1` in model.json), as vision_yolos.
+- The model inputs are 12.8 MB per tuple: pixel_values 7.7 MB (3 x 800 x 800 float32) and pixel_mask 5.1 MB
+  (800 x 800 int64; before, the mask was a float32 channel of 2.6 MB).
 
 ## Agreement
 
@@ -45,7 +58,8 @@ queries). Input: raw RGB pixels `[width, height, base64]`, the 9 test images of 
   living room) differs: the model card finds 12 objects, 800x800 finds 15 (one more chair, tv and two more vases, one
   refrigerator less). The cause is the smaller scale (shorter side 600 instead of 800), not the UDFs. The cats image
   gives the model card's 5 detections (2 cats, couch, 2 remotes).
-- Port pre against verbatim pre: max abs diff 4.8e-7 (the torchvision resize is exact).
+- Port pre against verbatim pre: max abs diff 4.8e-7 (the torchvision resize is exact). Port mask equal to the verbatim
+  mask on 9 of 9 images.
 - Port post against verbatim post: same labels, max abs diff 2.4e-7.
 - Port pre + ONNX + port post: the same detections as pre + ONNX + verbatim post on 9 of 9 images.
 
@@ -67,13 +81,16 @@ Tolerances: pre `f32 rtol=0 atol=1e-6`. Post: `json rtol=1e-5 atol=1e-4` (as vis
 | port_pre.py | ok | |
 | port_post.py | ok | (with the two `NES:` changes of vision_yolos) |
 
-Codon timing (codon_diff runner, first round): port_pre 664 ms per row (CPython port 80 ms), port_post 1.4 ms per row,
+`port_pre.mask` (not a codon_diff entry) checked with a separate Codon wrapper: ok, equal to CPython.
+
+Codon timing (codon_diff runner, first round): port_pre 664 ms per row (373 ms after the stock export, which writes 3
+channels instead of 4; other jobs on the machine) (CPython port 80 ms), port_post 1.4 ms per row,
 compile 15 to 18 s. The pre resizes to 800x600 and writes 10 MB per row; Codon is 8 times slower than CPython with numpy
 here (numpy advanced indexing in the resize, see `repros/perf_numpy_resample_ops.py`).
 
 ## Size of the port
 
-- port_pre.py 19 code lines, port_post.py 31 code lines.
+- port_pre.py 24 code lines (with `mask()` and the shared `resized_size()`), port_post.py 31 code lines.
 - Uses lib/torchvision_resample.py.
 - `NES:` changes in port_post.py: `float(scores[i]) > THRESHOLD`, and a softmax row by row (as vision_yolos).
 

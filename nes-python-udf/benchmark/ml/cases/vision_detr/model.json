@@ -1,0 +1,8 @@
+{
+  "inputs": [
+    {"name": "pixel_values", "function": "pre", "args": ["$0", "$1", "$2"]},
+    {"name": "pixel_mask", "function": "mask", "args": ["$0", "$1", "$2"]}
+  ],
+  "outputs": ["logits", "pred_boxes"],
+  "post": {"function": "post", "args": ["$0", "$1", "logits", "pred_boxes"]}
+}

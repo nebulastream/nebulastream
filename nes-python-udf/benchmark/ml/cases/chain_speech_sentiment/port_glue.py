@@ -1,7 +1,6 @@
 # codon-fuzz: entry=glue args=BYTES returns=VARSIZED
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs-file: inputs/glue.jsonl
-# codon-fuzz-compare: f32 rtol=0 atol=0
 # codon-fuzz-import-path: nes-python-udf/benchmark/ml/lib
 # codon-fuzz-import-path: nes-python-udf/benchmark/ml/generated
 # ml-case: model=facebook/wav2vec2-base-960h+distilbert/distilbert-base-uncased-finetuned-sst-2-english level=port stage=glue
@@ -10,7 +9,9 @@
 #   pad token, which is the CTC blank, "|" to a space, strip), as Wav2Vec2CTCTokenizer.convert_tokens_to_string does it.
 # - tokenize(): the tokenizer call of cases/text_sst2/port_pre.py: transformers' slow BERT tokenizer
 #   (lib/bert_wordpiece.py, copied verbatim; do_lower_case=True makes the upper-case transcript lower case), the vocabulary
-#   module generated/vocab_bert_base_uncased.py, special tokens, truncation and padding to 128.
+#   module generated/vocab_bert_base_uncased.py, special tokens and truncation to model B's 512 positions; the ids as
+#   int64 bytes without padding (model B is a stock export with a dynamic sequence length).
+# - mask(): the attention mask of these ids (one 1 per id).
 # - glue(): both in one call (the codon_diff entry); the query calls transcribe() and tokenize() as two UDFs, so that the
 #   transcript stays a field for the post UDF.
 import numpy as np
@@ -23,7 +24,7 @@ CTC_VOCAB = ["<pad>", "<s>", "</s>", "<unk>", "|", "E", "T", "A", "O", "N", "I",
 CTC_PAD = 0
 WORD_DELIMITER = 4
 
-MAX_LENGTH = 128
+MAX_LENGTH = 512
 TOKENS = VOCAB.split("\n")
 IDS = {token: index for index, token in enumerate(TOKENS)}
 basic = BasicTokenizer(do_lower_case=True)
@@ -48,9 +49,12 @@ def tokenize(text):
     for word in basic.tokenize(text):
         tokens.extend(wordpiece.tokenize(word))
     ids = [IDS["[CLS]"]] + [IDS[token] for token in tokens[: MAX_LENGTH - 2]] + [IDS["[SEP]"]]
-    mask = [1] * len(ids) + [0] * (MAX_LENGTH - len(ids))
-    ids = ids + [IDS["[PAD]"]] * (MAX_LENGTH - len(ids))
-    return np.array(ids + mask, dtype=np.float32).tobytes()
+    return np.array(ids, dtype=np.int64).tobytes()
+
+
+def mask(input_ids):
+    """The attention mask of unpadded token ids (int64 bytes): one 1 per id."""
+    return np.ones(len(input_ids) // 8, dtype=np.int64).tobytes()
 
 
 def glue(data):

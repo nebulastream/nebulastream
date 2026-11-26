@@ -14,10 +14,12 @@
 Run: source ../../env.sh && $ML_PYTHON prepare.py
 - inputs/pre.jsonl: the test images of tools/mlvision.py as raw RGB rows [width, height, base64].
 - generated/labels_detr_coco.py: config.id2label (91 labels, label i is line i).
-- Exports the model as NES's MODEL_INFERENCE takes it: one float32 input [1, 4, 800, 800] (pixel_values [1, 3, 800, 800]
-  and pixel_mask as the 4th channel, the fixed size of verbatim_pre.py) and one float32 output [1, 100, 96]: logits
-  [1, 100, 92] and pred_boxes [1, 100, 4], concatenated.
-- inputs/post.jsonl: [width, height, output] of the exported model (onnxruntime) on the verbatim pre-processing.
+- Exports DetrForObjectDetection as a stock export (as optimum exports it for object-detection, no wrapper for NES):
+  inputs pixel_values float32 [batch, 3, 800, 800] and pixel_mask int64 [batch, 800, 800] (the fixed size of
+  verbatim_pre.py), outputs logits float32 [batch, 100, 92] and pred_boxes float32 [batch, 100, 4]. As optimum does, the
+  export keeps only these two outputs of the model (not last_hidden_state and encoder_last_hidden_state).
+- inputs/post.jsonl: [width, height, logits, pred_boxes] of the exported model (onnxruntime) on the verbatim
+  pre-processing.
 - expected/e2e.jsonl: the model card code (processor with its default size: shorter side 800, longer side at most 1333;
   threshold 0.9) per image, and pre (fit into 800x800, padded) + ONNX + verbatim post. Detections match if they have the
   same label and an IoU of at least 0.5.
@@ -41,24 +43,36 @@ from transformers import DetrForObjectDetection, DetrImageProcessor  # noqa: E40
 CASE = os.path.dirname(os.path.abspath(__file__))
 MODEL = "facebook/detr-resnet-50"
 REVISION = "no_timm"
-SHAPE = (1, 4, 800, 800)
-OUTPUT_SHAPE = (1, 100, 96)
-
-
-class SingleTensor(torch.nn.Module):
-    """pixel_values (channels 0 to 2) and pixel_mask (channel 3) in, logits and pred_boxes concatenated out."""
-
-    def __init__(self, model):
-        super().__init__()
-        self.model = model
-
-    def forward(self, x):
-        outputs = self.model(pixel_values=x[:, :3], pixel_mask=x[:, 3].to(torch.int64))
-        return torch.cat([outputs.logits, outputs.pred_boxes], dim=-1)
+SIZE = 800
+OUTPUTS = ["logits", "pred_boxes"]
 
 
 def load_model():
     return DetrForObjectDetection.from_pretrained(MODEL, revision=REVISION).eval()
+
+
+def as_tensors(pixel_values, pixel_mask):
+    return (torch.from_numpy(np.frombuffer(pixel_values, dtype=np.float32).copy()).reshape(1, 3, SIZE, SIZE),
+            torch.from_numpy(np.frombuffer(pixel_mask, dtype=np.int64).copy()).reshape(1, SIZE, SIZE))
+
+
+def export(model, example, path):
+    """The stock export: the model's own input and output names, dynamic batch (the image size is fixed). The model also
+    returns last_hidden_state and encoder_last_hidden_state; as optimum's object-detection export, the ONNX model keeps
+    only logits and pred_boxes."""
+    import onnx.utils
+    extra = ["last_hidden_state", "encoder_last_hidden_state"]
+    torch.onnx.export(model, example, path, input_names=["pixel_values", "pixel_mask"], output_names=OUTPUTS + extra,
+                      dynamic_axes={name: {0: "batch"} for name in ["pixel_values", "pixel_mask"] + OUTPUTS + extra},
+                      opset_version=17, dynamo=False)
+    onnx.utils.extract_model(path, path, ["pixel_values", "pixel_mask"], OUTPUTS)
+
+
+def run_onnx(session, pixel_values, pixel_mask):
+    """pixel_values and pixel_mask in, [logits, pred_boxes] out as float32 bytes (as NES calls the model: batch 1)."""
+    feed = {"pixel_values": np.frombuffer(pixel_values, dtype=np.float32).reshape(1, 3, SIZE, SIZE),
+            "pixel_mask": np.frombuffer(pixel_mask, dtype=np.int64).reshape(1, SIZE, SIZE)}
+    return [np.ascontiguousarray(output, dtype=np.float32).tobytes() for output in session.run(OUTPUTS, feed)]
 
 
 def iou(a, b):
@@ -89,18 +103,16 @@ def model_card(model, processor, image):
             for score, label, box in zip(results["scores"], results["labels"], results["boxes"])]
 
 
-def onnx_time_per_call(path, tensor, shape, rounds=5):
+def onnx_time_per_call(path, pixel_values, pixel_mask, rounds=5):
     import onnxruntime
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = 1
     options.inter_op_num_threads = 1
     session = onnxruntime.InferenceSession(path, options, providers=["CPUExecutionProvider"])
-    x = np.frombuffer(tensor, dtype=np.float32).reshape(shape)
-    name = session.get_inputs()[0].name
-    session.run(None, {name: x})
+    run_onnx(session, pixel_values, pixel_mask)
     start = time.perf_counter()
     for _ in range(rounds):
-        session.run(None, {name: x})
+        run_onnx(session, pixel_values, pixel_mask)
     return (time.perf_counter() - start) / rounds
 
 
@@ -118,42 +130,44 @@ def main():
     port_post = mlprep.load_case_module(CASE, "port_post")
 
     onnx_path = os.path.join(mlprep.model_dir("vision_detr"), "model.onnx")
-    example = verbatim_pre.pre(*mlvision.row(images[0][1]))
-    torch.onnx.export(SingleTensor(model), (torch.from_numpy(np.frombuffer(example, dtype=np.float32).copy()).reshape(SHAPE),),
-                      onnx_path, input_names=["x"], output_names=["output"], opset_version=17, dynamo=False)
+    example = (verbatim_pre.pre(*mlvision.row(images[0][1])), verbatim_pre.mask(*mlvision.row(images[0][1])))
+    export(model, as_tensors(*example), onnx_path)
     session = mlprep.onnx_session(onnx_path)
+    assert [o.name for o in session.get_outputs()] == OUTPUTS
     # The export changes the state of the traced model, so the torch reference is a fresh instance.
     reference_model = load_model()
-    reference = SingleTensor(reference_model)
 
     post_rows, expected = [], []
-    pre_diff, post_diff, post_mismatches, port_e2e_mismatches = 0.0, 0.0, 0, 0
+    pre_diff, post_diff, post_mismatches, port_e2e_mismatches, mask_mismatches = 0.0, 0.0, 0, 0, 0
     for name, image in images:
         row = mlvision.row(image)
         width, height = image.size
-        tensor = verbatim_pre.pre(*row)
-        output = mlprep.run_onnx(session, tensor, SHAPE)
+        tensor, mask = verbatim_pre.pre(*row), verbatim_pre.mask(*row)
+        outputs = run_onnx(session, tensor, mask)
         with torch.no_grad():
-            torch_output = reference(torch.from_numpy(np.frombuffer(tensor, dtype=np.float32).copy()).reshape(SHAPE))
-        onnx_diff = float(np.abs(np.frombuffer(output, dtype=np.float32) - torch_output.numpy().ravel()).max())
+            pixel_values, pixel_mask = as_tensors(tensor, mask)
+            torch_output = reference_model(pixel_values=pixel_values, pixel_mask=pixel_mask)
+        onnx_diff = max(float(np.abs(np.frombuffer(output, dtype=np.float32) - getattr(torch_output, n).numpy().ravel()).max())
+                        for n, output in zip(OUTPUTS, outputs))
         assert onnx_diff < 5e-3, (name, onnx_diff)
-        post_rows.append([width, height, mlprep.b64(output)])
-        result = json.loads(verbatim_post.post(width, height, output))
+        post_rows.append([width, height] + [mlprep.b64(output) for output in outputs])
+        result = json.loads(verbatim_post.post(width, height, *outputs))
         card = model_card(reference_model, processor, image)
         expected.append({"input": name, "size": [width, height], "model_card": card, "pre_onnx_post": result,
                          "agrees": same(card, result), "onnx_vs_torch_max_abs_diff": onnx_diff})
 
-        port_tensor = port_pre.pre(*row)
+        port_tensor, port_mask = port_pre.pre(*row), port_pre.mask(*row)
         pre_diff = max(pre_diff, float(np.abs(np.frombuffer(port_tensor, dtype=np.float32)
                                               - np.frombuffer(tensor, dtype=np.float32)).max()))
-        diff = mlvision.max_float_diff(result, json.loads(port_post.post(width, height, output)))
+        mask_mismatches += port_mask != mask
+        diff = mlvision.max_float_diff(result, json.loads(port_post.post(width, height, *outputs)))
         if diff is None:
             post_mismatches += 1
             print("port post differs:", name)
         else:
             post_diff = max(post_diff, diff)
         # The whole port: port pre + ONNX + port post against pre + ONNX + verbatim post.
-        port_e2e = json.loads(port_post.post(width, height, mlprep.run_onnx(session, port_tensor, SHAPE)))
+        port_e2e = json.loads(port_post.post(width, height, *run_onnx(session, port_tensor, port_mask)))
         if not same(port_e2e, result):
             port_e2e_mismatches += 1
             print("port pre + ONNX + port post detects other objects:", name)
@@ -164,10 +178,10 @@ def main():
     for e in expected:
         print(f"  {e['input']}: model card {sorted(d['label'] for d in e['model_card'])}, "
               f"pre_onnx_post {sorted(d['label'] for d in e['pre_onnx_post'])}")
-    print(f"port pre vs verbatim pre: max abs diff {pre_diff:.3g}")
+    print(f"port pre vs verbatim pre: max abs diff {pre_diff:.3g}; port mask differs on {mask_mismatches} images")
     print(f"port post vs verbatim post: max abs diff {post_diff:.3g}, label differences on {post_mismatches} images")
     print(f"port pre + ONNX + port post: other detections on {port_e2e_mismatches} images")
-    print(f"onnxruntime, 1 thread: {onnx_time_per_call(onnx_path, example, SHAPE) * 1000:.0f} ms per call, "
+    print(f"onnxruntime, 1 thread: {onnx_time_per_call(onnx_path, *example) * 1000:.0f} ms per call, "
           f"model.onnx {os.path.getsize(onnx_path) / 1e6:.1f} MB")
 
 

@@ -1,0 +1,8 @@
+{
+  "inputs": [
+    {"name": "input_values", "function": "pre", "args": ["$0", "$1"]},
+    {"name": "attention_mask", "function": "mask", "args": ["input_values"]}
+  ],
+  "outputs": ["logits", "embeddings"],
+  "post": {"function": "post", "args": ["embeddings"]}
+}

@@ -12,10 +12,11 @@
 #   threshold = 0.86  # the optimal threshold is dataset-dependent
 #   if similarity < threshold:
 #       print("Speakers are not the same!")
-# Wrapper: the x-vector embeddings [1, 512] of the input clip arrive as float32 bytes. The card compares a pair of clips;
-# here the first clip of the pair is a stored reference speaker: its embeddings (not normalized) are a global in a
-# generated module (generated/speaker_wavlm_reference.py, made by prepare.py from one reference clip). The result is
-# the similarity and the decision as JSON.
+# Wrapper: the x-vector embeddings [1, 512] of the input clip (the model output "embeddings"; the post does not need the
+# output "logits") arrive as float32 bytes. The card compares a pair of clips; here the first clip of the pair is a
+# stored reference speaker: its embeddings (not normalized) are a global in a generated module
+# (generated/speaker_wavlm_reference.py, made by prepare.py from one full reference clip). The result is the similarity
+# and the decision as JSON.
 import json
 
 import torch

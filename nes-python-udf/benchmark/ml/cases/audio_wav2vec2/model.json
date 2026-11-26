@@ -1,0 +1,7 @@
+{
+  "inputs": [
+    {"name": "input_values", "function": "pre", "args": ["$0", "$1"]}
+  ],
+  "outputs": ["logits"],
+  "post": {"function": "post", "args": ["logits"]}
+}

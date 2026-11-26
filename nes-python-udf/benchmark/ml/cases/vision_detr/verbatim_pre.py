@@ -13,12 +13,13 @@
 # Wrapper: NES needs a fixed input shape, but the processor's default size (shorter side 800, longer side at most 1333)
 # depends on the aspect ratio. The image is resized to fit into 800x800 with the aspect ratio kept (size=
 # {"max_height", "max_width"}) and padded to 800x800 (pad_size=), so the boxes, which the model predicts relative to the
-# image without the padding, map to the original image with the model card's target_sizes. MODEL_INFERENCE has one
-# input, so pixel_mask is a 4th channel after the 3 channels of pixel_values (the exported model splits them). The input
-# is raw RGB pixels (width, height, base64), the result is [1, 4, 800, 800] as float32 bytes.
+# image without the padding, map to the original image with the model card's target_sizes. The stock export keeps the
+# fixed size: two dynamic dimensions (height and width) are more than NES's one dynamic dimension per input. The model
+# inputs are two tensors: pre() gives pixel_values [1, 3, 800, 800] as float32 bytes, mask() gives pixel_mask
+# [1, 800, 800] as int64 bytes. The input is raw RGB pixels (width, height, base64).
 import base64
 
-import torch
+import numpy as np
 from PIL import Image
 from transformers import DetrImageProcessor
 
@@ -31,5 +32,10 @@ PAD_SIZE = {"height": 800, "width": 800}  # Wrapper
 def pre(width, height, data):
     image = Image.frombytes("RGB", (width, height), base64.b64decode(data))  # Wrapper
     inputs = processor(images=image, size=SIZE, pad_size=PAD_SIZE, return_tensors="pt")  # Wrapper: size=, pad_size=
-    tensor = torch.cat([inputs["pixel_values"], inputs["pixel_mask"][:, None].float()], dim=1)  # Wrapper
-    return tensor.numpy().tobytes()  # Wrapper
+    return inputs["pixel_values"].numpy().tobytes()  # Wrapper
+
+
+def mask(width, height, data):
+    image = Image.frombytes("RGB", (width, height), base64.b64decode(data))  # Wrapper
+    inputs = processor(images=image, size=SIZE, pad_size=PAD_SIZE, return_tensors="pt")  # Wrapper: size=, pad_size=
+    return inputs["pixel_mask"].numpy().astype(np.int64).tobytes()  # Wrapper

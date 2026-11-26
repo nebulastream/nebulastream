@@ -1,4 +1,4 @@
-# codon-fuzz: entry=post args=INT64,INT64,BYTES returns=VARSIZED
+# codon-fuzz: entry=post args=INT64,INT64,BYTES,BYTES returns=VARSIZED
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs-file: inputs/post.jsonl
 # codon-fuzz-compare: json rtol=1e-5 atol=1e-4
@@ -26,9 +26,9 @@ NUM_LOGITS = len(ID2LABEL) + 1  # the classes and "no object"
 THRESHOLD = 0.9
 
 
-def post(width, height, data):
-    output = np.frombuffer(data, dtype=np.float32).reshape(NUM_DETECTION_TOKENS, NUM_LOGITS + 4)
-    logits = output[:, :NUM_LOGITS]
+def post(width, height, logits, pred_boxes):
+    logits = np.frombuffer(logits, dtype=np.float32).reshape(NUM_DETECTION_TOKENS, NUM_LOGITS)
+    boxes = np.frombuffer(pred_boxes, dtype=np.float32).reshape(NUM_DETECTION_TOKENS, 4)
     # NES: Codon compiles np.exp(logits - logits.max(axis=1, keepdims=True)) to cnp_exp_float32, which NES does not
     # provide; np.exp(array - scalar) compiles, so the softmax is computed row by row.
     prob = np.zeros((NUM_DETECTION_TOKENS, NUM_LOGITS), dtype=np.float32)
@@ -37,7 +37,7 @@ def post(width, height, data):
         prob[i] = exp / exp.sum()
     scores = prob[:, :-1].max(axis=1)
     labels = prob[:, :-1].argmax(axis=1)
-    center_x, center_y, box_width, box_height = output[:, -4], output[:, -3], output[:, -2], output[:, -1]
+    center_x, center_y, box_width, box_height = boxes[:, 0], boxes[:, 1], boxes[:, 2], boxes[:, 3]
     boxes = np.stack([center_x - 0.5 * box_width, center_y - 0.5 * box_height,
                       center_x + 0.5 * box_width, center_y + 0.5 * box_height], axis=1)
     boxes = boxes * np.array([width, height, width, height], dtype=np.float32)

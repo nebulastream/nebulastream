@@ -10,17 +10,26 @@ the 9 test images of `tools/mlvision.py`.
   "width": 512}`. This stretches the image. Why not resize and pad: YOLOS has no pixel mask. With padding, the boxes are
   relative to the padded image, and `post_process_object_detection` with the original size gives wrong boxes. With the
   stretch, the boxes are relative to the image, so the model card's `target_sizes` stay correct.
-- `prepare.py` wraps `YolosForObjectDetection` (eager attention): input `pixel_values` float32 [1, 3, 512, 512], output
-  float32 [1, 100, 96] = `torch.cat([logits [1, 100, 92], pred_boxes [1, 100, 4]], dim=-1)`. The post UDFs split it
-  (`# Wrapper` lines). Opset 17, TorchScript exporter. The position embeddings are interpolated for 512x512 during the
-  trace.
-- ONNX (onnxruntime) against a fresh torch model: max abs diff 9.4e-4 (logits up to about 20, after 12 layers).
-- `ovc` converts the model: Parameter f32 [1, 3, 512, 512], Result [1, 100, 96] (weights compressed to FP16 by default).
+- Stock export (as optimum exports object-detection models; no wrapper for NES): `prepare.py` exports
+  `YolosForObjectDetection` (eager attention) with input `pixel_values` float32 [batch, 3, 512, 512] and outputs
+  `logits` float32 [batch, 100, 92] and `pred_boxes` float32 [batch, 100, 4]. Dynamic batch; the image size stays fixed
+  (the case's choice above; height and width would also be two dynamic dimensions, and NES allows one). The model also
+  returns `last_hidden_state`; as optimum's export, the ONNX model keeps only `logits` and `pred_boxes`
+  (`onnx.utils.extract_model` after the export). The exporter writes the second output dimension as a symbolic name
+  (`Addlogits_dim_1`); it is always 100. Opset 17, TorchScript exporter. The position embeddings are interpolated for
+  512x512 during the trace.
+- Removed: the `SingleTensor` wrapper that concatenated logits and pred_boxes into one [1, 100, 96] output, and the
+  split in the post UDFs. The post takes one argument per output.
+- model.json: `pixel_values = pre($0, $1, $2)`, outputs `logits, pred_boxes`, `post($0, $1, logits, pred_boxes)`.
+- ONNX (onnxruntime) against a fresh torch model: max abs diff 1.3e-3 over both outputs (logits up to about 20, after 12
+  layers).
+- model.onnx 26 MB. onnxruntime, 1 thread: about 0.64 s per call.
 
 ## Agreement
 
-- Post UDF arguments: `INT64, INT64, BYTES` (original width, height, model output). Rows of inputs/post.jsonl:
-  `[width, height, {"b64": ...}]`.
+- Post UDF arguments: `INT64, INT64, BYTES, BYTES` (original width, height, logits, pred_boxes). Rows of
+  inputs/post.jsonl: `[width, height, {"b64": logits}, {"b64": pred_boxes}]`. In e2e the post takes width and height of
+  the pre source (`$0`, `$1` in model.json).
 - Pipeline: `pipeline("object-detection")` with threshold 0.9 uses the default size, not 512x512. Two detections match if
   they have the same label and an IoU of at least 0.5. The detections match on 7 of 9 images. The 2 images with
   differences:
@@ -52,7 +61,9 @@ Rejects of port_post.py before the changes:
    available` (port_post.py:33, `np.exp(logits - logits.max(axis=1, keepdims=True))`). With `.astype(np.float64)`, the
    error names `cnp_exp_float64`.
 
-Codon timing (codon_diff runner): port_pre 212 ms per row, port_post 1.5 ms per row, compile about 15 to 16 s.
+Codon timing (codon_diff runner): port_pre 212 ms per row, port_post 1.5 ms per row, compile about 15 to 16 s. After
+the stock export (two post arguments): port_pre 91 ms per row, port_post 1.4 ms per row (first round, other jobs on the
+machine).
 
 ## Size of the port
 

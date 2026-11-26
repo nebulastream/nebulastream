@@ -12,7 +12,8 @@
 # Wrapper: NES needs a fixed input shape, but the processor's default size (shorter side 512, longer side at most 1333)
 # depends on the aspect ratio. The image is resized to 512x512 instead (size= argument), so the boxes, which the model
 # predicts relative to its input, map to the original image with the same target_sizes. The input is raw RGB pixels
-# (width, height, base64), the result is pixel_values [1, 3, 512, 512] as float32 bytes.
+# (width, height, base64), the result is pixel_values [1, 3, 512, 512] as float32 bytes. The stock export keeps the
+# fixed size: two dynamic dimensions (height and width) are more than NES's one dynamic dimension per input.
 import base64
 
 from PIL import Image
