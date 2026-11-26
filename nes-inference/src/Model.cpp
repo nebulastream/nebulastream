@@ -14,18 +14,24 @@
 
 #include <Model.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <limits>
 #include <numeric>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include <fmt/format.h>
+#include <fmt/ranges.h>
 #include <openssl/evp.h>
 
 #include <DataTypes/DataType.hpp>
@@ -41,13 +47,20 @@ namespace NES
 
 namespace detail
 {
+struct ReflectedTensorSpec
+{
+    std::string name;
+    std::string type;
+    std::vector<int64_t> shape;
+};
+
 struct ReflectedImportedModel
 {
     std::optional<std::string> modelGraph;
     std::optional<std::string> modelWeights;
     std::optional<std::string> functionName;
-    std::optional<std::vector<size_t>> inputShape;
-    std::optional<std::vector<size_t>> outputShape;
+    std::optional<std::vector<ReflectedTensorSpec>> inputs;
+    std::optional<std::vector<ReflectedTensorSpec>> outputs;
 };
 
 struct
@@ -128,6 +141,118 @@ detail::RefCountedByteBuffer base64ToBytes(std::string_view data)
 
 }
 
+namespace
+{
+constexpr std::array AllElementTypes{
+    TensorElementType::F32,
+    TensorElementType::F64,
+    TensorElementType::F16,
+    TensorElementType::BF16,
+    TensorElementType::I8,
+    TensorElementType::I16,
+    TensorElementType::I32,
+    TensorElementType::I64,
+    TensorElementType::U8,
+    TensorElementType::U16,
+    TensorElementType::U32,
+    TensorElementType::U64,
+    TensorElementType::BOOLEAN};
+
+std::vector<detail::ReflectedTensorSpec> reflectTensors(const std::vector<TensorSpec>& tensors)
+{
+    return tensors
+        | std::views::transform(
+               [](const TensorSpec& tensor)
+               {
+                   return detail::ReflectedTensorSpec{
+                       .name = tensor.name, .type = std::string{elementTypeName(tensor.type)}, .shape = tensor.shape};
+               })
+        | std::ranges::to<std::vector>();
+}
+
+std::vector<TensorSpec> unreflectTensors(const std::vector<detail::ReflectedTensorSpec>& tensors)
+{
+    std::vector<TensorSpec> result;
+    for (const auto& tensor : tensors)
+    {
+        const auto* type
+            = std::ranges::find_if(AllElementTypes, [&](TensorElementType candidate) { return elementTypeName(candidate) == tensor.type; });
+        if (type == AllElementTypes.end())
+        {
+            throw CannotDeserialize("Unknown model tensor element type '{}'", tensor.type);
+        }
+        result.push_back(TensorSpec{.name = tensor.name, .type = *type, .shape = tensor.shape});
+    }
+    return result;
+}
+}
+
+size_t elementSize(const TensorElementType type)
+{
+    switch (type)
+    {
+        case TensorElementType::F64:
+        case TensorElementType::I64:
+        case TensorElementType::U64:
+            return 8;
+        case TensorElementType::F32:
+        case TensorElementType::I32:
+        case TensorElementType::U32:
+            return 4;
+        case TensorElementType::F16:
+        case TensorElementType::BF16:
+        case TensorElementType::I16:
+        case TensorElementType::U16:
+            return 2;
+        case TensorElementType::I8:
+        case TensorElementType::U8:
+        case TensorElementType::BOOLEAN:
+            return 1;
+    }
+    std::unreachable();
+}
+
+std::string_view elementTypeName(const TensorElementType type)
+{
+    switch (type)
+    {
+        case TensorElementType::F32:
+            return "f32";
+        case TensorElementType::F64:
+            return "f64";
+        case TensorElementType::F16:
+            return "f16";
+        case TensorElementType::BF16:
+            return "bf16";
+        case TensorElementType::I8:
+            return "i8";
+        case TensorElementType::I16:
+            return "i16";
+        case TensorElementType::I32:
+            return "i32";
+        case TensorElementType::I64:
+            return "i64";
+        case TensorElementType::U8:
+            return "u8";
+        case TensorElementType::U16:
+            return "u16";
+        case TensorElementType::U32:
+            return "u32";
+        case TensorElementType::U64:
+            return "u64";
+        case TensorElementType::BOOLEAN:
+            return "boolean";
+    }
+    std::unreachable();
+}
+
+std::string TensorSpec::toString() const
+{
+    const auto dims
+        = shape | std::views::transform([](int64_t dim) { return dim == DynamicDimension ? std::string{"?"} : std::to_string(dim); });
+    return fmt::format("{} {}[{}]", name, elementTypeName(type), fmt::join(dims, ", "));
+}
+
 Reflected Reflector<ImportedModel>::operator()(const ImportedModel& model, const ReflectionContext& context) const
 {
     return context.reflect(
@@ -135,8 +260,8 @@ Reflected Reflector<ImportedModel>::operator()(const ImportedModel& model, const
             .modelGraph = std::make_optional(bytesToBase64(model.getBackendModel().modelGraphView())),
             .modelWeights = std::make_optional(bytesToBase64(model.getBackendModel().modelWeightsView())),
             .functionName = std::make_optional(model.getFunctionName()),
-            .inputShape = std::make_optional(model.getInputShape()),
-            .outputShape = std::make_optional(model.getOutputShape())});
+            .inputs = std::make_optional(reflectTensors(model.getInputs())),
+            .outputs = std::make_optional(reflectTensors(model.getOutputs()))});
 }
 
 ImportedModel Unreflector<ImportedModel>::operator()(const Reflected& rfl, const ReflectionContext& context) const
@@ -147,8 +272,8 @@ ImportedModel Unreflector<ImportedModel>::operator()(const Reflected& rfl, const
             .modelGraph = base64ToBytes(reflected.modelGraph.value_or(std::string{})),
             .modelWeights = base64ToBytes(reflected.modelWeights.value_or(std::string{}))},
         reflected.functionName.value_or(std::string{}),
-        reflected.inputShape.value_or(std::vector<size_t>{}),
-        reflected.outputShape.value_or(std::vector<size_t>{})};
+        unreflectTensors(reflected.inputs.value_or(std::vector<detail::ReflectedTensorSpec>{})),
+        unreflectTensors(reflected.outputs.value_or(std::vector<detail::ReflectedTensorSpec>{}))};
 }
 
 Reflected Reflector<RegisteredModel>::operator()(const RegisteredModel& model, const ReflectionContext& context) const
@@ -195,44 +320,66 @@ RegisteredModel RegisteredModel::create(std::string name, std::filesystem::path 
         throw CannotLoadModel("Failed to import model '{}': {}", name, imported.error().message);
     }
 
-    /// The runtime is f32-only and the physical operator writes/reads one f32
-    /// slot per non-VARSIZED field. So declared fields must be FLOAT32, except
-    /// for the bulk-byte VARSIZED escape hatch — a single field that mirrors
-    /// the whole tensor verbatim. Validating this here makes
-    /// `model ↔ modelSchema` compatibility an invariant downstream.
+    /// The declared fields of a side map to the model's tensors in one of two ways, which the physical operator implements:
+    /// - all VARSIZED: one field per tensor, in the order of the model's tensors; a field holds the raw bytes of its tensor in
+    ///   the tensor's element type (and determines its one dynamic dimension, if it has one);
+    /// - all FLOAT32: one field per element of the model's only tensor, which must be a static f32 tensor.
+    /// Validating this here makes `model <-> modelSchema` compatibility an invariant downstream.
     const auto validateSide
-        = [&](const Schema<UnqualifiedUnboundField, Ordered>& fields, const std::vector<size_t>& tensorShape, std::string_view role)
+        = [&](const Schema<UnqualifiedUnboundField, Ordered>& fields, const std::vector<TensorSpec>& tensors, std::string_view role)
     {
-        bool hasVarsized = false;
+        const auto tensorList = fmt::format("{}", fmt::join(tensors | std::views::transform(&TensorSpec::toString), ", "));
+        const auto varsized
+            = std::ranges::count_if(fields, [](const auto& field) { return field.getDataType().type == DataType::Type::VARSIZED; });
+        if (varsized > 0)
+        {
+            if (static_cast<size_t>(varsized) != fields.size())
+            {
+                throw CannotLoadModel("Model '{}' {}: the fields are either all VARSIZED (one per tensor) or all FLOAT32", name, role);
+            }
+            if (fields.size() != tensors.size())
+            {
+                throw CannotLoadModel(
+                    "Model '{}' {}: declared {} VARSIZED field(s), but the model has {} {} tensor(s): {}",
+                    name,
+                    role,
+                    fields.size(),
+                    tensors.size(),
+                    role,
+                    tensorList);
+            }
+            return;
+        }
         for (const auto& field : fields)
         {
-            const auto type = field.getDataType().type;
-            if (type != DataType::Type::FLOAT32 && type != DataType::Type::VARSIZED)
+            if (field.getDataType().type != DataType::Type::FLOAT32)
             {
                 throw CannotLoadModel(
                     "Model '{}' {} field '{}': type must be FLOAT32 or VARSIZED", name, role, field.getFullyQualifiedName());
             }
-            if (type == DataType::Type::VARSIZED)
-            {
-                hasVarsized = true;
-            }
         }
-        if (hasVarsized && fields.size() != 1)
+        if (tensors.size() != 1 || tensors.front().type != TensorElementType::F32 || !tensors.front().isStatic())
         {
-            throw CannotLoadModel("Model '{}' {}: VARSIZED requires exactly one {} field but got {}", name, role, role, fields.size());
+            throw CannotLoadModel(
+                "Model '{}' {}: FLOAT32 fields need exactly one static f32 {} tensor, the model has: {}; declare one VARSIZED field "
+                "per tensor instead",
+                name,
+                role,
+                role,
+                tensorList);
         }
-        if (!hasVarsized)
+        if (fields.size() != tensors.front().elementCount())
         {
-            const size_t elementCount = std::accumulate(tensorShape.begin(), tensorShape.end(), size_t{1}, std::multiplies<>());
-            if (fields.size() != elementCount)
-            {
-                throw CannotLoadModel(
-                    "Model '{}' {}: declared {} field(s) but tensor has {} element(s)", name, role, fields.size(), elementCount);
-            }
+            throw CannotLoadModel(
+                "Model '{}' {}: declared {} field(s) but tensor has {} element(s)",
+                name,
+                role,
+                fields.size(),
+                tensors.front().elementCount());
         }
     };
-    validateSide(schema.inputs, imported->getInputShape(), "input");
-    validateSide(schema.outputs, imported->getOutputShape(), "output");
+    validateSide(schema.inputs, imported->getInputs(), "input");
+    validateSide(schema.outputs, imported->getOutputs(), "output");
 
     return {std::move(name), std::move(path), std::move(*imported), std::move(schema)};
 }

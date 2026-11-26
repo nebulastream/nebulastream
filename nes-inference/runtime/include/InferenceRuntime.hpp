@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -39,37 +40,30 @@ public:
     InferenceRuntime(InferenceRuntime&&) noexcept;
     InferenceRuntime& operator=(InferenceRuntime&&) noexcept;
 
-    /// Create the runtime session from the compiled model and allocate the input
-    /// and output byte buffers. Must be called exactly once.
+    /// Create the runtime session from the compiled model. Must be called exactly once.
     void setup(const CompiledModel& model);
 
-    /// Run inference: read from the owned input buffer, write into the owned output buffer.
+    /// The data of input `index` for the next inference (raw bytes in the tensor's element type, not copied).
+    void setInput(size_t index, const std::byte* data, size_t size);
+
+    /// Run inference on the inputs that were set.
     void infer();
 
-    /// Raw byte pointer into the input / output buffer. Callers (nautilus-generated
-    /// code) write/read directly instead of going through per-element helpers.
-    [[nodiscard]] std::byte* getInputData() { return inputData.get(); }
+    /// The raw bytes of output `index` of the last inference, valid until the next one.
+    [[nodiscard]] std::span<const std::byte> getOutput(size_t index);
 
-    [[nodiscard]] std::byte* getOutputData() { return outputData.get(); }
+    /// A buffer for the one static input tensor of a model with FLOAT32 fields, which the generated code fills element by
+    /// element before it passes it as input 0.
+    [[nodiscard]] std::byte* getStagingBuffer() { return staging.get(); }
 
-    [[nodiscard]] size_t getInputSize() const { return inputSize; }
-
-    [[nodiscard]] size_t getOutputSize() const { return outputSize; }
+    [[nodiscard]] size_t getStagingSize() const { return stagingSize; }
 
 private:
     struct Impl;
     std::unique_ptr<Impl> impl;
-
-    std::vector<size_t> inputShape;
-    size_t nDim = 0;
-    std::string functionName;
-
     /// NOLINTNEXTLINE(modernize-avoid-c-arrays) dynamic byte buffer requires array form
-    std::unique_ptr<std::byte[]> inputData;
-    size_t inputSize = 0;
-    /// NOLINTNEXTLINE(modernize-avoid-c-arrays) dynamic byte buffer requires array form
-    std::unique_ptr<std::byte[]> outputData;
-    size_t outputSize = 0;
+    std::unique_ptr<std::byte[]> staging;
+    size_t stagingSize = 0;
 };
 
 }

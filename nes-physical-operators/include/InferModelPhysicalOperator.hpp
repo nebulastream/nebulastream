@@ -35,7 +35,9 @@ namespace detail
 struct ThreadLocalRuntimeWrapper;
 }
 
-/// @brief Physical operator that runs model inference on each record.
+/// @brief Physical operator that runs model inference on each record. With VARSIZED fields each input field is one input tensor
+/// and each output field one output tensor (raw bytes in the tensors' element types); with FLOAT32 fields the fields are the
+/// elements of the one input and output tensor.
 class InferModelPhysicalOperator final : public PhysicalOperatorConcept
 {
 public:
@@ -59,7 +61,6 @@ private:
     std::shared_ptr<detail::ThreadLocalRuntimeWrapper> threadLocal;
     std::vector<QualifiedIdentifier> inputFieldNames;
     std::vector<QualifiedIdentifier> outputFieldNames;
-    size_t outputSize;
     bool varsizedInput;
     bool varsizedOutput;
     std::optional<PhysicalOperator> child;

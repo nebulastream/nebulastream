@@ -67,8 +67,8 @@ LoweringRuleResultSubgraph LowerToPhysicalInferModel::apply(LogicalOperator logi
                                     { return static_cast<QualifiedIdentifier>(field.getFullyQualifiedName()); })
             | std::ranges::to<std::vector>();
     };
-    /// VARSIZED is the bulk-byte escape hatch: the validation when a model is created enforces
-    /// that a VARSIZED side has exactly one field, so checking the first field is sufficient.
+    /// The fields of a side are all VARSIZED (one per tensor) or all FLOAT32 (`RegisteredModel::create` checks this), so
+    /// the first field decides.
     const auto& modelInputs = inferModelOp.get().getModel().getSchema().inputs;
     const auto& modelOutputs = inferModelOp.get().getModel().getSchema().outputs;
     const bool varsizedInput = modelInputs.size() > 0 && modelInputs.begin()->getDataType().isType(DataType::Type::VARSIZED);
