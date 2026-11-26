@@ -30,7 +30,7 @@
 //!     worker          ||..o{ network_link    : "endpoint (no FK)"
 //! ```
 //!
-//! The diagram leaves out `ml_model`, which has no relationships.
+//! The diagram leaves out `ml_model`, which has no relationships, and `logical_source_query`, which holds the query sources of a logical source.
 //!
 //! # Triggers
 //!
@@ -57,6 +57,7 @@ pub mod sink;
 pub mod source {
     pub mod logical;
     pub mod physical;
+    pub mod query_source;
 }
 pub mod statement;
 pub mod worker;

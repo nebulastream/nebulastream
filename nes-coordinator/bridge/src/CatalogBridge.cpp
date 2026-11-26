@@ -28,6 +28,7 @@
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <OutputFormatters/OutputFormatterDescriptor.hpp>
+#include <SQLQueryParser/StatementBinder.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Sinks/SinkConfigSchema.hpp>
@@ -45,6 +46,7 @@
 
 #include <nes-coordinator-bridge/catalog.h>
 #include <CatalogConfig.hpp>
+#include <SqlPlanner.hpp>
 
 namespace NES
 {
@@ -54,6 +56,21 @@ std::unordered_set<SourceDescriptor> CatalogBridge::resolveSource(const Identifi
     auto descriptors = CatalogConfig::fromJson<std::vector<SourceDescriptor>>(
         std::string{Bridge::resolve_source(cx, rust::Str{sqlName.data(), sqlName.size()})});
     return {std::make_move_iterator(descriptors.begin()), std::make_move_iterator(descriptors.end())};
+}
+
+std::vector<LogicalOperator> CatalogBridge::getQuerySources(const Identifier& name) const
+{
+    const auto sqlName = name.getOriginalString();
+    const auto statements = Bridge::get_query_sources(cx, rust::Str{sqlName.data(), sqlName.size()});
+    const StatementBinder binder{hostConfigDefaults(defaultHost)};
+    std::vector<LogicalOperator> fragments;
+    fragments.reserve(statements.size());
+    for (const auto& sql : statements)
+    {
+        const auto statement = unwrapOrThrow(binder.parseAndBindSingle(std::string_view{sql.data(), sql.size()}));
+        fragments.push_back(std::get<CreateQuerySourceStatement>(statement).fragment);
+    }
+    return fragments;
 }
 
 SourceDescriptor CatalogBridge::createAnonymousSource(

@@ -19,6 +19,7 @@ use crate::query::{self, CreateQuery, DropQuery, GetQuery, QueryWithFragments, S
 use crate::sink::{self, CreateSink, DropSink, GetSink};
 use crate::source::logical::{self, CreateLogicalSource, DropLogicalSource, GetLogicalSource};
 use crate::source::physical::{self, CreatePhysicalSource, DropPhysicalSource, GetPhysicalSource};
+use crate::source::query_source::{self, CreateQuerySource};
 use crate::worker::{self, CreateWorker, DropWorker, GetWorker, GetWorkerVersion, WorkerVersion};
 use anyhow::Result;
 use sea_orm::ConnectionTrait;
@@ -62,6 +63,7 @@ pub enum ParsedStatement {
     CreateMlModel(CreateMlModel),
     GetMlModel(GetMlModel),
     DropMlModel(DropMlModel),
+    CreateQuerySource(CreateQuerySource),
 }
 
 /// The typed reply to a statement, for callers inside the process.
@@ -91,6 +93,7 @@ pub enum StatementResult {
     CreatedMlModel(ml_model::Model),
     DroppedMlModels(Vec<ml_model::Model>),
     MlModels(Vec<ml_model::Model>),
+    CreatedQuerySource(query_source::Model),
 }
 
 /// The coordinator holds the reply of a watch back until the condition holds or the timeout passes.
@@ -170,6 +173,9 @@ impl ParsedStatement {
             }
             Self::GetMlModel(get) => StatementResult::MlModels(get.execute(conn).await?),
             Self::DropMlModel(drop) => StatementResult::DroppedMlModels(drop.execute(conn).await?),
+            Self::CreateQuerySource(create) => {
+                StatementResult::CreatedQuerySource(create.execute(conn).await?)
+            }
         })
     }
 }

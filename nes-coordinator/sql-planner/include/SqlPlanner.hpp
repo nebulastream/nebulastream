@@ -20,9 +20,12 @@
 #include <string_view>
 #include <vector>
 
+#include <Configurations/ConfigField.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <SQLQueryParser/StatementBinder.hpp>
+#include <Schema/Schema.hpp>
+#include <Schema/SchemaFwd.hpp>
 #include <Catalog.hpp>
 #include <CoordinatorStatement.hpp>
 #include <QueryOptimizer.hpp>
@@ -52,6 +55,9 @@ struct PlanOutput
     std::optional<LogicalPlan> globalPlan;
     std::vector<PlannedQueryFragment> fragments;
 };
+
+/// With a default host, a source or sink without a host in its statement gets that host.
+[[nodiscard]] Schema<ConfigFieldDefault, Ordered> hostConfigDefaults(const std::optional<Host>& defaultHost);
 
 /// Turns one SQL statement into a coordinator statement.
 /// A query is also optimized and split into one plan per worker.

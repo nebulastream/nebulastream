@@ -135,6 +135,17 @@ assert_json_contains() {
   [ "$status" -eq 0 ]
 }
 
+@test "query sources: expand nested query sources" {
+  run $NES_CLI -s tests/good/query-sources.yaml dump
+  [ "$status" -eq 0 ]
+}
+
+@test "query sources: reject a cycle" {
+  run $NES_CLI -s tests/bad/query-source-cycle.yaml dump
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"creates a cycle"* ]]
+}
+
 @test "setup resolution: -s flag takes priority over env and working directory" {
   # Put a valid setup as setup.yaml in cwd — should be ignored
   cp tests/good/select-gen-into-void.yaml setup.yaml

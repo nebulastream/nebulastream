@@ -25,6 +25,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -37,6 +38,7 @@
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
+#include <Operators/Sources/SourceNameLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <SQLQueryParser/StatementBinder.hpp>
 #include <Util/Overloaded.hpp>
@@ -111,6 +113,43 @@ QueryPlacement recordPlacement(const std::unordered_map<Host, std::vector<Logica
     return placement;
 }
 
+/// The names of all logical sources that the operator tree reads.
+void collectReadSources(const LogicalOperator& op, std::vector<Identifier>& readSources)
+{
+    if (const auto sourceName = op.tryGetAs<SourceNameLogicalOperator>())
+    {
+        readSources.push_back(sourceName.value()->getLogicalSourceName());
+    }
+    for (const auto& child : op.getChildren())
+    {
+        collectReadSources(child, readSources);
+    }
+}
+
+/// Throws if the new query source reads its own logical source, directly or through other query sources.
+void rejectQuerySourceCycle(const CreateQuerySourceStatement& statement, const Catalog& catalog)
+{
+    std::vector<Identifier> toVisit;
+    collectReadSources(statement.fragment, toVisit);
+    std::unordered_set<Identifier> visited;
+    while (not toVisit.empty())
+    {
+        const auto current = toVisit.back();
+        toVisit.pop_back();
+        if (current == statement.logicalSourceName)
+        {
+            throw InvalidStatement("The query source for logical source \"{}\" creates a cycle", statement.logicalSourceName);
+        }
+        if (visited.insert(current).second)
+        {
+            for (const auto& fragment : catalog.getQuerySources(current))
+            {
+                collectReadSources(fragment, toVisit);
+            }
+        }
+    }
+}
+
 /// The sections are always printed in the same order.
 /// The plan is optimized once, so operator ids match across sections.
 std::string computeExplainOutput(const ExplainQueryStatement& statement, const QueryOptimizer& optimizer)
@@ -169,15 +208,20 @@ std::string computeExplainOutput(const ExplainQueryStatement& statement, const Q
 }
 }
 
+Schema<ConfigFieldDefault, Ordered> hostConfigDefaults(const std::optional<Host>& defaultHost)
+{
+    if (not defaultHost.has_value())
+    {
+        return {};
+    }
+    return Schema<ConfigFieldDefault, Ordered>{
+        {QualifiedIdentifier::parse("SOURCE.HOST"), ConfigLiteral{defaultHost->getRawValue()}},
+        {QualifiedIdentifier::parse("SINK.HOST"), ConfigLiteral{defaultHost->getRawValue()}}};
+}
+
 SqlPlanner::SqlPlanner(
     const std::shared_ptr<Catalog>& catalog, QueryOptimizerConfiguration optimizerConfig, std::optional<Host> defaultHost)
-    : binder{defaultHost.has_value()
-                 ? Schema<ConfigFieldDefault, Ordered>{
-                       {QualifiedIdentifier::parse("SOURCE.HOST"), ConfigLiteral{defaultHost->getRawValue()}},
-                       {QualifiedIdentifier::parse("SINK.HOST"), ConfigLiteral{defaultHost->getRawValue()}}}
-                 : Schema<ConfigFieldDefault, Ordered>{}}
-    , catalog{catalog}
-    , optimizer{std::move(optimizerConfig), catalog}
+    : binder{hostConfigDefaults(defaultHost)}, catalog{catalog}, optimizer{std::move(optimizerConfig), catalog}
 {
 }
 
@@ -298,6 +342,11 @@ PlanOutput SqlPlanner::plan(const std::string_view sql) const
             [](const DropModelStatement& stmt) -> CoordinatorStatement
             { return PlannedDropModel{.name = stmt.name.getTarget().transform(&Identifier::asCanonicalString)}; },
             [](const ShowVersionStatement& stmt) -> CoordinatorStatement { return PlannedShowVersion{.hostAddr = stmt.host}; },
+            [&](const CreateQuerySourceStatement& stmt) -> CoordinatorStatement
+            {
+                rejectQuerySourceCycle(stmt, *catalog);
+                return PlannedCreateQuerySource{.logicalSource = stmt.logicalSourceName, .sql = std::string{sql}};
+            },
         },
         std::move(*boundStatement));
 

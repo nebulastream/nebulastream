@@ -26,6 +26,7 @@ use model::query;
 use model::sink::{CreateAnonymousSink, GetSink};
 use model::source::logical::GetLogicalSource;
 use model::source::physical::{CreateAnonymousSource, GetPhysicalSource};
+use model::source::query_source;
 use model::worker::Entity as WorkerEntity;
 use model::worker::network_link::Entity as NetworkLinkEntity;
 use sea_orm::{ColumnTrait, DatabaseTransaction, EntityTrait, QueryFilter};
@@ -63,6 +64,8 @@ pub(crate) mod ffi {
 
         /// A JSON array with one object per physical source, each in the reflected form of the C++ source descriptor.
         fn resolve_source(cx: &PlanningTransaction, name: &str) -> Result<String>;
+        /// The CREATE QUERY SOURCE statements of a logical source.
+        fn get_query_sources(cx: &PlanningTransaction, name: &str) -> Result<Vec<String>>;
         /// One JSON object in the reflected form of the C++ sink descriptor.
         fn get_sink_descriptor(cx: &PlanningTransaction, name: &str) -> Result<String>;
         fn get_placement_topology(cx: &PlanningTransaction) -> Result<PlacementTopology>;
@@ -149,6 +152,13 @@ pub(crate) fn resolve_source(cx: &PlanningTransaction, name: &str) -> Result<Str
             .collect::<anyhow::Result<_>>()?;
         Ok(Json::Array(descriptors).to_string())
     })
+}
+
+pub(crate) fn get_query_sources(
+    cx: &PlanningTransaction,
+    name: &str,
+) -> Result<Vec<String>, String> {
+    cx.execute(async |txn| Ok(query_source::get_statements(&Identifier::parse(name)?, txn).await?))
 }
 
 pub(crate) fn get_sink_descriptor(cx: &PlanningTransaction, name: &str) -> Result<String, String> {
