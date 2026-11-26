@@ -1,0 +1,54 @@
+# name: ml/chain_detect_classify/query.test
+# description: Two models chained with Python in one query: hustvl/yolos-tiny detects objects, a Python glue UDF crops the
+# best K = 4 boxes from the original image and prepares them for microsoft/resnet-50 (a batch of K inside the model), and
+# the post UDF gives per box the YOLOS label, score and box and the ResNet label and score of its crop. All UDFs are the
+# port level (Codon INLINE, PYTHON_COMPAT). The raw pixels pass through the first MODEL_INFERENCE to the glue, and the
+# YOLOS output passes through the second to the post, which repeats the detection step to know which crops are real.
+# format_objects rounds the scores to 2 digits and the boxes to whole pixels, so that the result does not depend on the
+# last bits of the inference backend. Expected rows: expected/query.jsonl (prepare.py, the port chain with onnxruntime).
+# Run (from the repository, see NOTES.md):
+#   NES_UDF_PATH=nes-python-udf/benchmark/ml/cases/chain_detect_classify:nes-python-udf/benchmark/ml/lib:nes-python-udf/benchmark/ml/generated \
+#   <build>/nes-systests/systest/systest -t nes-python-udf/benchmark/ml/cases/chain_detect_classify/query.test \
+#   --data nes-python-udf/benchmark/ml/cases --workingDir <tmp> -c nes-python-udf/benchmark/harness/single-node.yaml -- \
+#   --worker.query_engine.number_of_worker_threads=1 --worker.python_udf.venv=<venv>
+# groups: [PythonUdf, Inference]
+
+# Rows: coco-39769 (cats, remote), coco-139 (living room, 5 detections: the best 4 are kept), coco-724 (stop sign),
+# coco-785 (skier). Each row is width, height and the base64 of the raw RGB pixels (at most 320x320: up to 410 KB).
+CREATE LOGICAL SOURCE images(width INT64 NOT NULL, height INT64 NOT NULL, pixels VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR images TYPE File;
+ATTACH FILE chain_detect_classify/query.csv
+
+CREATE MODEL yolos ('/data-ssd/lukas/nes-ml-models/chain_detect_classify/model_a.onnx')
+INPUT (pixel_values VARSIZED)
+OUTPUT (detections VARSIZED);
+
+CREATE MODEL resnet ('/data-ssd/lukas/nes-ml-models/chain_detect_classify/model_b.onnx')
+INPUT (crops VARSIZED)
+OUTPUT (logits VARSIZED);
+
+CREATE FUNCTION detect_pre (width INT64 NOT NULL, height INT64 NOT NULL, pixels VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT ENTRYPOINT 'port_pre.pre';
+CREATE FUNCTION crop_glue (width INT64 NOT NULL, height INT64 NOT NULL, pixels VARSIZED NOT NULL, detections VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT ENTRYPOINT 'port_glue.glue';
+CREATE FUNCTION classify_post (width INT64 NOT NULL, height INT64 NOT NULL, detections VARSIZED NOT NULL BYTES, logits VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT ENTRYPOINT 'port_post.post';
+CREATE FUNCTION format_objects (objects VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT AS $python$
+    import json
+
+    result = []
+    for o in json.loads(objects):
+        result.append({"label": o["label"], "score": round(float(o["score"]), 2),
+                       "box": [round(float(v)) for v in o["box"]], "class": o["class"],
+                       "class_score": round(float(o["class_score"]), 2)})
+    return json.dumps(result)
+$python$;
+
+SELECT format_objects(ASSERT_NOT_NULL(classify_post(width, height, detections, logits))) AS objects
+FROM MODEL_INFERENCE(resnet, (
+    SELECT width, height, detections, ASSERT_NOT_NULL(crop_glue(width, height, pixels, detections)) AS crops
+    FROM MODEL_INFERENCE(yolos, (
+        SELECT width, height, pixels, ASSERT_NOT_NULL(detect_pre(width, height, pixels)) AS pixel_values FROM images))))
+INTO FILE();
+----
+[{"label": "remote", "score": 0.99, "box": [20, 37, 88, 59], "class": "abacus", "class_score": 0.57}, {"label": "cat", "score": 0.95, "box": [5, 27, 155, 237], "class": "tabby, tabby cat", "class_score": 0.65}]
+[{"label": "tv", "score": 1.0, "box": [2, 83, 78, 132], "class": "upright, upright piano", "class_score": 0.08}, {"label": "chair", "score": 0.98, "box": [182, 109, 218, 158], "class": "tobacco shop, tobacconist shop, tobacconist", "class_score": 0.27}, {"label": "potted plant", "score": 0.97, "box": [112, 89, 133, 107], "class": "lipstick, lip rouge", "class_score": 0.14}, {"label": "chair", "score": 0.95, "box": [147, 114, 178, 159], "class": "theater curtain, theatre curtain", "class_score": 0.39}]
+[{"label": "stop sign", "score": 1.0, "box": [78, 45, 162, 145], "class": "street sign", "class_score": 1.0}]
+[{"label": "person", "score": 1.0, "box": [140, 22, 249, 194], "class": "ski", "class_score": 1.0}, {"label": "skis", "score": 0.98, "box": [106, 182, 307, 200], "class": "container ship, containership, container vessel", "class_score": 0.33}]
