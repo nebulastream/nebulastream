@@ -4,13 +4,22 @@ Model: `distilbert/distilbert-base-cased-distilled-squad` (extractive question a
 
 ## Export and UDF design
 
-- Input: float32 `[1, 768]` (input_ids and attention_mask of `[CLS] question [SEP] context [SEP]`, padded to 384).
-- Output: float32 `[1, 2, 384]` (start logits and end logits, stacked by the export wrapper).
-- ONNX size: 261 MB. onnxruntime, 1 thread: about 0.7 s per call (384 tokens).
-- The pre UDFs take two arguments, `args=VARSIZED,VARSIZED`: the question and the context.
-- The post UDFs take three arguments, `args=VARSIZED,VARSIZED,BYTES`: the question, the context and the logits. In SQL,
-  this is `post(question, context, MODEL_INFERENCE(model, pre(question, context)))`. `inputs/post.jsonl` rows are
-  `[question, context, {"b64": logits}]`. The e2e bench must pass the question and the context through to the post.
+- Stock export (`torch.onnx.export` of the HF model as optimum or the transformers ONNX guide do it, no wrapper):
+  - Inputs: `input_ids` and `attention_mask` of `[CLS] question [SEP] context [SEP]`, int64 `[batch, sequence]`, both
+    dimensions dynamic.
+  - Outputs: `start_logits` and `end_logits`, float32 `[batch, sequence]`.
+- NES: one VARSIZED field per tensor. The batch is 1. The size of the field sets the sequence length of each inference.
+- Removed wrapper: `SingleTensor` (one float32 input `[1, 768]`, ids and mask padded to 384 and cast back to int64; one
+  output `[1, 2, 384]`, start and end logits stacked).
+- ONNX size: 261 MB. ONNX against torch: max abs diff 8.6e-6 (sequence lengths 16 to 384). onnxruntime, 1 thread: about
+  150 ms per call for 101 tokens (before: about 0.7 s for 384 padded tokens).
+- The pre UDFs take two arguments, `args=VARSIZED,VARSIZED`: the question and the context. `pre` gives the input_ids as
+  int64 bytes without padding; `mask(input_ids)` gives the attention_mask (one 1 per id). DistilBERT takes no
+  token_type_ids.
+- The post UDFs take four arguments, `args=VARSIZED,VARSIZED,BYTES,BYTES`: the question, the context, `start_logits` and
+  `end_logits`. `inputs/post.jsonl` rows are `[question, context, {"b64": start_logits}, {"b64": end_logits}]`. The e2e
+  bench passes the question and the context through to the post (`model.json`: `post($0, $1, start_logits,
+  end_logits)`).
 - The context is truncated to the first window: `384 - 3 - len(question tokens)` context tokens. The pipeline makes more
   windows (doc_stride 128) for a longer context; the UDFs use only the first.
 
@@ -21,7 +30,8 @@ transformers 5.24.1 (env.sh) has no `question-answering` pipeline. The model car
 - The reference (`pipeline` in `expected/e2e.jsonl`) is `pipeline("question-answering")` of transformers 4.57.6.
   `prepare.py` runs `pipeline_reference.py` in a second uv environment (`PIPELINE_PYTHON`: torch 2.15.0,
   transformers 4.57.6). env.sh is not changed.
-- `verbatim_pre.py` is the tokenizer call of the 4.57.6 pipeline's `preprocess()`.
+- `verbatim_pre.py` is the tokenizer call of the 4.57.6 pipeline's `preprocess()` (now without padding, as in the
+  pipeline).
 - `verbatim_post.py` is the 4.57.6 pipeline's `postprocess()` (fast-tokenizer branch), with `get_answer()` and
   `get_indices()` as functions. `select_starts_ends()` comes from transformers 5
   (`pipelines/document_question_answering.py`, the same function). The pipeline can be split into pre and post, so the
@@ -49,13 +59,13 @@ transformers 5.24.1 (env.sh) has no `question-answering` pipeline. The model car
 
 ## Agreement (CPython)
 
-- ONNX vs torch: max abs diff 1.2e-05 on the logits.
+- ONNX vs torch: max abs diff 8.6e-06 on the logits.
 - Pipeline (4.57.6, unpadded input) vs pre + ONNX + verbatim post: 13 of 13 agree (same answer and offsets, score
   within rtol 1e-4).
 - Argmax decoding (model card TF example) vs pipeline answer text: 9 of 13. The 4 differences are the decoding, not the
   span: `1, 250, 000`, `O ' Neil - Smith`, `a [UNK] emoji`, and the soft hyphen that `decode` drops. The pipeline gives
   the context text with character offsets.
-- Port vs verbatim: pre is the same on 13 of 13 (bit-exact). Post is the same on 13 of 13 (score rtol 1e-5).
+- Port vs verbatim: pre and mask are the same on 13 of 13 (bit-exact). Post is the same on 13 of 13 (score rtol 1e-5).
 - The inputs include the two model card examples, accents and a soft hyphen (a control character that the tokenizer
   drops), numbers with commas, an emoji (`[UNK]`), CJK, tabs, newlines and extra spaces in the question, apostrophes and
   hyphens, and a context of 521 tokens that is truncated (the answer is in the first window).
@@ -66,10 +76,12 @@ transformers 5.24.1 (env.sh) has no `question-answering` pipeline. The model car
 
 | UDF | Status | First error |
 |---|---|---|
-| verbatim_pre | reject | `no module named 'transformers'` (verbatim_pre.py:16) |
-| verbatim_post | reject | `no module named 'transformers'` (verbatim_post.py:21) |
+| verbatim_pre | reject | `no module named 'transformers'` (verbatim_pre.py:15) |
+| verbatim_post | reject | `no module named 'transformers'` (verbatim_post.py:22) |
 | port_pre | ok | |
 | port_post | ok | |
+
+The extra pre functions (`mask`) are not codon_diff entries. A copy of port_pre.py with each as the entry (args=BYTES, the port input_ids of inputs/pre.jsonl as rows) is ok in Codon on all rows (13 rows).
 
 Codon reports line numbers one higher than the file. The table gives the file lines.
 

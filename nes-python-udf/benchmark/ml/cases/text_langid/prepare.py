@@ -12,14 +12,15 @@
 """Prepares the text_langid case: model, ONNX export, SentencePiece modules, post inputs and end-to-end expectations.
 
 Run: source ../../env.sh && $ML_PYTHON prepare.py
-- Exports the model as NES's MODEL_INFERENCE takes it: one float32 input [1, 256] (input_ids and attention_mask, padded to
-  128) and one float32 output [1, 20] (logits). The wrapper casts the input to int64.
+- Exports the model as a stock export (as optimum or the transformers ONNX guide export it, no wrapper for NES): the inputs
+  input_ids and attention_mask (int64 [batch, sequence], both dynamic) and the output logits (float32 [batch, 20]). NES runs
+  it with one VARSIZED field per tensor; the token ids are not padded and are truncated to model_max_length 512.
 - generated/spm_xlm_roberta_langid.py: the Unigram pieces of tokenizer.json (VOCAB, piece i is line i) and their scores
   (SCORES, line i, repr of the float). generated/charsmap_xlm_roberta_langid.py: the rules of the Precompiled normalizer
   (CHARSMAP, "source\\0normalized\\0..."), read out of the double-array trie of precompiled_charsmap.
 - inputs/post.jsonl: the logits of the exported model (onnxruntime) on the verbatim pre-processing of inputs/pre.jsonl.
-- expected/e2e.jsonl: per input, the text-classification pipeline of the model card (top_k=1, truncation=True, tokenizer
-  limited to 128 tokens), and whether pre + ONNX + verbatim post gives it.
+- expected/e2e.jsonl: per input, the text-classification pipeline of the model card (top_k=1, truncation=True: 512
+  tokens), and whether pre + ONNX + verbatim post gives it.
 - Prints where the port differs from the verbatim level (in CPython), on the inputs and on random multilingual text.
 """
 
@@ -42,18 +43,17 @@ from transformers import AutoModelForSequenceClassification, AutoTokenizer, pipe
 
 CASE = os.path.dirname(os.path.abspath(__file__))
 MODEL = "papluca/xlm-roberta-base-language-detection"
-MAX_LENGTH = 128
+INPUTS = ["input_ids", "attention_mask"]
+OUTPUTS = ["logits"]
 
 
-class SingleTensor(torch.nn.Module):
-    def __init__(self, model):
-        super().__init__()
-        self.model = model
+def int64_tensor(data):
+    return torch.from_numpy(np.frombuffer(data, dtype=np.int64).copy()).reshape(1, -1)
 
-    def forward(self, x):
-        ids = x[:, :MAX_LENGTH].to(torch.int64)
-        mask = x[:, MAX_LENGTH:].to(torch.int64)
-        return self.model(input_ids=ids, attention_mask=mask).logits
+
+def feed(pre_module, text):
+    ids = pre_module.pre(text)
+    return {"input_ids": int64_tensor(ids).numpy(), "attention_mask": int64_tensor(pre_module.mask(ids)).numpy()}
 
 
 def python_literal(text):
@@ -145,26 +145,31 @@ def main():
     model = AutoModelForSequenceClassification.from_pretrained(MODEL, attn_implementation="eager").eval()
     onnx_path = os.path.join(mlprep.model_dir("text_langid"), "model.onnx")
     verbatim_pre = mlprep.load_case_module(CASE, "verbatim_pre")
-    example = torch.from_numpy(np.frombuffer(verbatim_pre.pre("a b c"), dtype=np.float32).copy()).reshape(1, -1)
-    torch.onnx.export(SingleTensor(model), (example,), onnx_path, input_names=["x"], output_names=["logits"],
+    example = tuple(torch.from_numpy(value) for value in feed(verbatim_pre, "a b c").values())
+    torch.onnx.export(model, example, onnx_path, input_names=INPUTS, output_names=OUTPUTS,
+                      dynamic_axes={"input_ids": {0: "batch", 1: "sequence"}, "attention_mask": {0: "batch", 1: "sequence"},
+                                    "logits": {0: "batch"}},
                       opset_version=17, dynamo=False)
     session = mlprep.onnx_session(onnx_path)
-    reference_model = SingleTensor(AutoModelForSequenceClassification.from_pretrained(MODEL, attn_implementation="eager").eval())
+    assert [i.name for i in session.get_inputs()] == INPUTS and [o.name for o in session.get_outputs()] == OUTPUTS
+    reference_model = AutoModelForSequenceClassification.from_pretrained(MODEL, attn_implementation="eager").eval()
 
     verbatim_post = mlprep.load_case_module(CASE, "verbatim_post")
     port_pre = mlprep.load_case_module(CASE, "port_pre")
     port_post = mlprep.load_case_module(CASE, "port_post")
     assert verbatim_post.ID2LABEL == {int(k): v for k, v in model.config.id2label.items()} == port_post.ID2LABEL
-    pipe = pipeline("text-classification", model=MODEL, tokenizer=AutoTokenizer.from_pretrained(MODEL, model_max_length=MAX_LENGTH))
+    pipe = pipeline("text-classification", model=MODEL)
 
     rows = mlprep.read_rows(os.path.join(CASE, "inputs/pre.jsonl"))
-    post_rows, expected, pre_mismatches, post_mismatches, onnx_diff = [], [], 0, 0, 0.0
+    post_rows, expected, pre_mismatches, post_mismatches, onnx_diff, lengths = [], [], 0, 0, 0.0, []
     for (text,) in rows:
-        tensor = verbatim_pre.pre(text)
-        logits = mlprep.run_onnx(session, tensor, (1, 2 * MAX_LENGTH))
+        inputs = feed(verbatim_pre, text)
+        lengths.append(inputs["input_ids"].shape[1])
+        (onnx_logits,) = session.run(None, inputs)
+        logits = np.ascontiguousarray(onnx_logits, dtype=np.float32).tobytes()
         with torch.no_grad():
-            reference = reference_model(torch.from_numpy(np.frombuffer(tensor, dtype=np.float32).copy()).reshape(1, -1))
-        onnx_diff = max(onnx_diff, float(np.abs(np.frombuffer(logits, dtype=np.float32) - reference.numpy().ravel()).max()))
+            reference = reference_model(**{k: torch.from_numpy(v) for k, v in inputs.items()}).logits
+        onnx_diff = max(onnx_diff, float(np.abs(onnx_logits.ravel() - reference.numpy().ravel()).max()))
         post_rows.append([mlprep.b64(logits)])
         result = json.loads(verbatim_post.post(logits))
         (piped,) = pipe(text, top_k=1, truncation=True)
@@ -174,7 +179,7 @@ def main():
         expected.append({"input": text, "pipeline": piped, "pre_onnx_post": result, "agrees": agrees})
         if not agrees:
             print("pipeline differs:", repr(text), piped, result)
-        if port_pre.pre(text) != tensor:
+        if port_pre.pre(text) != verbatim_pre.pre(text) or port_pre.mask(port_pre.pre(text)) != inputs["attention_mask"].tobytes():
             pre_mismatches += 1
             print("port pre differs:", repr(text))
         port = json.loads(port_post.post(logits))
@@ -183,7 +188,7 @@ def main():
             print("port post differs:", repr(text), port, result)
     mlprep.write_rows(os.path.join(CASE, "inputs/post.jsonl"), post_rows)
     mlprep.write_rows(os.path.join(CASE, "expected/e2e.jsonl"), expected)
-    print(f"ONNX vs torch: max abs diff of the logits {onnx_diff:.3g}")
+    print(f"ONNX vs torch: max abs diff of the logits {onnx_diff:.3g}; sequence lengths {lengths}")
     print(f"{len(expected)} inputs, pipeline agrees on {sum(e['agrees'] for e in expected)}, "
           f"port pre differs on {pre_mismatches}, port post differs on {post_mismatches}")
 
@@ -206,8 +211,9 @@ def main():
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = 1
     single = onnxruntime.InferenceSession(onnx_path, options, providers=["CPUExecutionProvider"])
-    x = np.frombuffer(verbatim_pre.pre(rows[0][0]), dtype=np.float32).reshape(1, 2 * MAX_LENGTH)
-    print(f"onnxruntime, 1 thread: {per_call(lambda: single.run(None, {'x': x}), [()] * 5) * 1e3:.0f} ms per call, "
+    x = feed(verbatim_pre, rows[0][0])
+    print(f"onnxruntime, 1 thread: {per_call(lambda: single.run(None, x), [()] * 5) * 1e3:.0f} ms per call "
+          f"({x['input_ids'].shape[1]} tokens), "
           f"model.onnx {os.path.getsize(onnx_path) / 1e6:.1f} MB")
 
 

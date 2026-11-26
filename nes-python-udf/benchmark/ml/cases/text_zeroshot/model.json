@@ -1,0 +1,8 @@
+{
+  "inputs": [
+    {"name": "input_ids", "function": "pre", "args": ["$0"]},
+    {"name": "attention_mask", "function": "mask", "args": ["input_ids"]}
+  ],
+  "outputs": ["logits"],
+  "post": {"function": "post", "args": ["logits"]}
+}

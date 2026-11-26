@@ -5,12 +5,24 @@ with 250002 pieces.
 
 ## Export
 
-- Input: float32 `[1, 256]` (input_ids and attention_mask, padded to 128 with `<pad>` = 1).
-- Output: float32 `[1, 20]` (logits).
-- `model.onnx` is 1112 MB. ONNX against torch: max abs diff of the logits 1.3e-5.
-- onnxruntime with 1 thread: about 410 ms per call.
-- `ovc` accepts the model: Parameter `x` [1, 256].
-- The model card calls the tokenizer with `padding=True`. The wrapper pads to 128 (`padding="max_length"`).
+- Stock export (`torch.onnx.export` of the HF model as optimum or the transformers ONNX guide do it, no wrapper):
+  - Inputs: `input_ids` and `attention_mask`, int64 `[batch, sequence]`, both dimensions dynamic.
+  - Output: `logits`, float32 `[batch, 20]`.
+- NES: one VARSIZED field per tensor. The batch is 1. The size of the field sets the sequence length of each inference.
+- Removed wrapper: `SingleTensor` (one float32 input `[1, 256]`, input_ids and attention_mask padded to 128 and cast
+  back to int64 in the model).
+- The token ids are not padded. They are truncated to the tokenizer's `model_max_length` 512 (`truncation=True`).
+  The verbatim pre is now the model card's tokenizer call (`padding=True, truncation=True`) with `return_tensors="np"`.
+  Before, the wrapper padded and truncated to 128.
+- `model.onnx` is 1112 MB. ONNX against torch: max abs diff of the logits 9.1e-6 (sequence lengths 2 to 218).
+- onnxruntime with 1 thread: about 45 ms per call for 11 tokens (before: about 410 ms for 128 padded tokens).
+
+## UDFs and model.json
+
+- `pre(text)`: the input_ids as int64 bytes, without padding. `mask(input_ids)`: the attention_mask (one 1 per id), in
+  the same files.
+- `post(logits)`: unchanged. No pass-through fields.
+- `model.json`: `input_ids` from `pre($0)`, `attention_mask` from `mask(input_ids)`, output `logits`, `post(logits)`.
 
 ## Pre and post
 
@@ -21,7 +33,7 @@ with 250002 pieces.
   1. Precompiled normalizer (SentencePiece's `nmt_nfkc` rules).
   2. WhitespaceSplit, then Metaspace (each word starts with U+2581).
   3. Unigram model (Viterbi over the piece scores, unknown characters fused into one `<unk>`).
-  4. `<s> ... </s>`, truncation to 128, padding.
+  4. `<s> ... </s>`, truncation to 512, no padding.
 - Port post: numpy softmax and argmax.
 
 ## Tokenizer library
@@ -51,30 +63,32 @@ Known gaps of the port:
 
 ## Agreement (CPython)
 
-- The reference is the model card's `pipeline("text-classification")` with `top_k=1, truncation=True`, and a tokenizer
-  limited to 128 tokens.
+- The reference is the model card's `pipeline("text-classification")` with `top_k=1, truncation=True` (512 tokens).
 - Pipeline against pre + ONNX + verbatim post: 20 of 20 agree (same language, score within 1e-4).
-- Port against verbatim: pre is the same on 20 of 20 (bit-exact). Post is the same on 20 of 20.
+- Port against verbatim: pre and mask are the same on 20 of 20 (bit-exact). Post is the same on 20 of 20.
 - Port tokens against the fast tokenizer on 5000 random strings: the same on 5000 of 5000. The strings mix scripts
   of the 20 languages, combining marks, compatibility characters, controls, Prepend characters, emoji and modifiers.
   `prepare.py` prints this check.
 - The inputs are 17 languages, a decomposed accent (`café`), fullwidth letters, a circled digit, ligatures, an
-  emoji, a tab, the empty string, and a long text that is truncated at 128 tokens.
+  emoji, a tab, the empty string, and a long text of 218 tokens (before, it was truncated at 128 tokens).
 
 ## Codon (codon_diff)
 
 | UDF | Status | First error |
 |---|---|---|
-| verbatim_pre | reject | `no module named 'transformers'` (verbatim_pre.py:13) |
+| verbatim_pre | reject | `no module named 'transformers'` (verbatim_pre.py:12) |
 | verbatim_post | reject | `'dim' is an invalid keyword argument for max()` (verbatim_post.py:34, the torch shim) |
 | port_pre | ok | |
 | port_post | ok | |
+
+The extra pre functions (`mask`) are not codon_diff entries. A copy of port_pre.py with each as the entry (args=BYTES, the port input_ids of inputs/pre.jsonl as rows) is ok in Codon on all rows (20 rows).
 
 Codon reports line numbers one higher than the file. The table gives the file lines.
 
 Size: port_pre 19 code lines, port_post 11, lib/sentencepiece_unigram.py 104 (shared with text_zeroshot).
 
-Time (bench.py, nes-python-udf-runner, median per row):
+Time (bench.py, nes-python-udf-runner, median per row; measured on the old pre that padded to 128 and gave float32,
+not measured again after the stock export):
 
 | UDF | Codon | CPython port | CPython verbatim |
 |---|---|---|---|

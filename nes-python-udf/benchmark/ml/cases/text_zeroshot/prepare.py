@@ -12,9 +12,11 @@
 """Prepares the text_zeroshot case: model, ONNX export, SentencePiece module, post inputs and end-to-end expectations.
 
 Run: source ../../env.sh && $ML_PYTHON prepare.py
-- Exports the model as NES's MODEL_INFERENCE takes it: one float32 input [1, 1280] (per candidate label: input_ids and
-  attention_mask of the pair (text, hypothesis), padded to 128; the model reshapes it to the batch [5, 256]) and one
-  float32 output [1, 10] (the logits [5, 2]: entailment, not_entailment). The wrapper casts the input to int64. The model is loaded in float32 (config.json says float16).
+- Exports the model with the smallest wrapper NES needs: the inputs input_ids and attention_mask (int64 [1, 5, sequence],
+  the sequence length dynamic: the 5 pairs (text, hypothesis) of one text, padded to the longest pair) and the output
+  logits (float32 [1, 5, 2]: entailment, not_entailment). The wrapper only drops and adds the leading dimension 1, so that
+  the pairs are the model's batch: NES feeds one tuple per call, and the leading dimension must be 1. The model is loaded in
+  float32 (config.json says float16).
 - generated/spm_deberta_v3_zeroshot.py: the Unigram pieces of tokenizer.json (VOCAB, piece i is line i) and their scores
   (SCORES, line i, repr of the float).
 - inputs/post.jsonl: the logits of the exported model (onnxruntime) on the verbatim pre-processing of inputs/pre.jsonl.
@@ -45,19 +47,26 @@ MAX_LENGTH = 128
 HYPOTHESIS_TEMPLATE = "This text is about {}"
 
 
-class SingleTensor(torch.nn.Module):
-    """One float32 input [1, n_labels * 2 * MAX_LENGTH] and one output [1, n_labels * 2]: NES's MODEL_INFERENCE takes one
-    tuple per call, so the leading dimension must be 1. Inside, the pairs are a batch of n_labels."""
-    def __init__(self, model, n_labels):
+INPUTS = ["input_ids", "attention_mask"]
+OUTPUTS = ["logits"]
+
+
+class PairBatch(torch.nn.Module):
+    """input_ids and attention_mask [1, n_labels, sequence], logits [1, n_labels, 2]: NES's MODEL_INFERENCE takes one tuple
+    per call, so the leading dimension must be 1, and an input has at most one dynamic dimension besides it (here the
+    sequence). Inside, the pairs are the model's batch."""
+    def __init__(self, model):
         super().__init__()
         self.model = model
-        self.n_labels = n_labels
 
-    def forward(self, x):
-        x = x.reshape(self.n_labels, 2 * MAX_LENGTH)
-        ids = x[:, :MAX_LENGTH].to(torch.int64)
-        mask = x[:, MAX_LENGTH:].to(torch.int64)
-        return self.model(input_ids=ids, attention_mask=mask).logits.reshape(1, -1)
+    def forward(self, input_ids, attention_mask):
+        return self.model(input_ids=input_ids[0], attention_mask=attention_mask[0]).logits.unsqueeze(0)
+
+
+def feed(pre_module, text, n_labels):
+    ids = pre_module.pre(text)
+    return {"input_ids": np.frombuffer(ids, dtype=np.int64).reshape(1, n_labels, -1),
+            "attention_mask": np.frombuffer(pre_module.mask(ids), dtype=np.int64).reshape(1, n_labels, -1)}
 
 
 def python_literal(text):
@@ -123,13 +132,17 @@ def main():
     verbatim_pre = mlprep.load_case_module(CASE, "verbatim_pre")
     labels = verbatim_pre.classes_verbalized
     assert verbatim_pre.hypothesis_template == HYPOTHESIS_TEMPLATE
-    shape = (1, len(labels) * 2 * MAX_LENGTH)
-    example = torch.from_numpy(np.frombuffer(verbatim_pre.pre("a b c"), dtype=np.float32).copy()).reshape(shape)
-    torch.onnx.export(SingleTensor(model, len(labels)), (example,), onnx_path, input_names=["x"], output_names=["logits"],
-                      opset_version=17, dynamo=False)
+    n = len(labels)
+    # A real input with padding in some rows: tracing records the control flow of this example.
+    example = tuple(torch.from_numpy(value.copy()) for value in feed(verbatim_pre, "a b c", n).values())
+    torch.onnx.export(PairBatch(model), example, onnx_path, input_names=INPUTS, output_names=OUTPUTS,
+                      dynamic_axes={name: {2: "sequence"} for name in INPUTS}, opset_version=17, dynamo=False)
     session = mlprep.onnx_session(onnx_path)
-    reference_model = SingleTensor(
-        AutoModelForSequenceClassification.from_pretrained(MODEL, dtype=torch.float32, attn_implementation="eager").eval(), len(labels))
+    assert [i.name for i in session.get_inputs()] == INPUTS and [o.name for o in session.get_outputs()] == OUTPUTS
+    print("ONNX inputs:", [(i.name, i.type, i.shape) for i in session.get_inputs()],
+          "outputs:", [(o.name, o.type, o.shape) for o in session.get_outputs()])
+    reference_model = PairBatch(
+        AutoModelForSequenceClassification.from_pretrained(MODEL, dtype=torch.float32, attn_implementation="eager").eval())
 
     verbatim_post = mlprep.load_case_module(CASE, "verbatim_post")
     port_pre = mlprep.load_case_module(CASE, "port_pre")
@@ -145,13 +158,15 @@ def main():
         return a["labels"] == b["labels"] and all(abs(x - y) <= atol + rtol * abs(y) for x, y in zip(a["scores"], b["scores"]))
 
     rows = mlprep.read_rows(os.path.join(CASE, "inputs/pre.jsonl"))
-    post_rows, expected, pre_mismatches, post_mismatches, onnx_diff = [], [], 0, 0, 0.0
+    post_rows, expected, pre_mismatches, post_mismatches, onnx_diff, lengths = [], [], 0, 0, 0.0, []
     for (text,) in rows:
-        tensor = verbatim_pre.pre(text)
-        logits = mlprep.run_onnx(session, tensor, shape)
+        inputs = feed(verbatim_pre, text, n)
+        lengths.append(inputs["input_ids"].shape[2])
+        (onnx_logits,) = session.run(None, inputs)
+        logits = np.ascontiguousarray(onnx_logits, dtype=np.float32).tobytes()
         with torch.no_grad():
-            reference = reference_model(torch.from_numpy(np.frombuffer(tensor, dtype=np.float32).copy()).reshape(shape))
-        onnx_diff = max(onnx_diff, float(np.abs(np.frombuffer(logits, dtype=np.float32) - reference.numpy().ravel()).max()))
+            reference = reference_model(**{k: torch.from_numpy(v.copy()) for k, v in inputs.items()})
+        onnx_diff = max(onnx_diff, float(np.abs(onnx_logits.ravel() - reference.numpy().ravel()).max()))
         post_rows.append([mlprep.b64(logits)])
         result = json.loads(verbatim_post.post(logits))
         output = classifier(text, labels, hypothesis_template=HYPOTHESIS_TEMPLATE, multi_label=False)
@@ -160,7 +175,8 @@ def main():
         expected.append({"input": text, "pipeline": piped, "pre_onnx_post": result, "agrees": agrees})
         if not agrees:
             print("pipeline differs:", repr(text), piped, result)
-        if port_pre.pre(text) != tensor:
+        ported = feed(port_pre, text, n)
+        if any(ported[name].tobytes() != inputs[name].tobytes() for name in INPUTS):
             pre_mismatches += 1
             print("port pre differs:", repr(text))
         if not same_result(json.loads(port_post.post(logits)), result, rtol=1e-5, atol=1e-6):
@@ -168,7 +184,7 @@ def main():
             print("port post differs:", repr(text), port_post.post(logits), result)
     mlprep.write_rows(os.path.join(CASE, "inputs/post.jsonl"), post_rows)
     mlprep.write_rows(os.path.join(CASE, "expected/e2e.jsonl"), expected)
-    print(f"ONNX vs torch: max abs diff of the logits {onnx_diff:.3g}")
+    print(f"ONNX vs torch: max abs diff of the logits {onnx_diff:.3g}; sequence lengths {lengths}")
     print(f"{len(expected)} inputs, pipeline agrees on {sum(e['agrees'] for e in expected)}, "
           f"port pre differs on {pre_mismatches}, port post differs on {post_mismatches}")
 
@@ -191,8 +207,9 @@ def main():
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = 1
     single = onnxruntime.InferenceSession(onnx_path, options, providers=["CPUExecutionProvider"])
-    x = np.frombuffer(verbatim_pre.pre(rows[0][0]), dtype=np.float32).reshape(shape)
-    print(f"onnxruntime, 1 thread: {per_call(lambda: single.run(None, {'x': x}), [()] * 3) * 1e3:.0f} ms per call, "
+    x = feed(verbatim_pre, rows[0][0], n)
+    print(f"onnxruntime, 1 thread: {per_call(lambda: single.run(None, x), [()] * 3) * 1e3:.0f} ms per call "
+          f"(5 x {x['input_ids'].shape[2]} tokens), "
           f"model.onnx {os.path.getsize(onnx_path) / 1e6:.1f} MB")
 
 

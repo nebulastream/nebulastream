@@ -1,4 +1,4 @@
-# codon-fuzz: entry=post args=VARSIZED,VARSIZED,BYTES returns=VARSIZED
+# codon-fuzz: entry=post args=VARSIZED,VARSIZED,BYTES,BYTES returns=VARSIZED
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs-file: inputs/post.jsonl
 # codon-fuzz-compare: json rtol=1e-5 atol=1e-6
@@ -10,7 +10,8 @@
 # span is p(start) * p(end), the 12 best spans of at most 15 tokens are aligned to whole words, spans with the same text
 # (ignoring case) add their scores, and the best one is the answer. The pipeline takes the words and character offsets
 # from the fast tokenizer; here the slow tokenizer (lib/bert_wordpiece.py) tokenizes the context again and
-# tokenize_with_offsets() finds its words in the context.
+# tokenize_with_offsets() finds its words in the context. The model outputs start_logits and end_logits come as two
+# arguments (float32, one logit per token of the unpadded input).
 import heapq
 import json
 
@@ -53,16 +54,17 @@ def softmax(x):
     return exp / exp.sum()
 
 
-def post(question, context, data):
+def post(question, context, start_logits, end_logits):
     question_length = sum(len(wordpiece.tokenize(word)) for word in basic.tokenize(question))
     tokens, token_words, word_spans = tokenize_with_offsets(context)
     # The context tokens in the model input: [CLS] question [SEP] context [SEP], truncated to MAX_SEQ_LEN.
     first = question_length + 2
     count = min(len(tokens), MAX_SEQ_LEN - 3 - question_length)
-    logits = np.frombuffer(data, dtype=np.float32).reshape(2, MAX_SEQ_LEN)
+    start_values = np.frombuffer(start_logits, dtype=np.float32)
+    end_values = np.frombuffer(end_logits, dtype=np.float32)
     # Softmax over the context tokens and [CLS]; [CLS] (the "no answer" token) then gets probability 0.
-    start = softmax(np.concatenate((logits[0, :1], logits[0, first:first + count])))[1:]
-    end = softmax(np.concatenate((logits[1, :1], logits[1, first:first + count])))[1:]
+    start = softmax(np.concatenate((start_values[:1], start_values[first:first + count])))[1:]
+    end = softmax(np.concatenate((end_values[:1], end_values[first:first + count])))[1:]
 
     spans = []
     for s in range(count):

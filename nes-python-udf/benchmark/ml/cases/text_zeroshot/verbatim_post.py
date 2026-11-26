@@ -7,7 +7,7 @@
 # zeroshot_classifier(text, classes_verbalized, hypothesis_template=hypothesis_template, multi_label=False), and the
 # zero-shot-classification pipeline that it calls (transformers 5.24.1, pipelines/zero_shot_classification.py):
 # postprocess() and the entailment_id property, copied below.
-# Wrapper: the logits of all pairs arrive as one float32 tensor [len(classes_verbalized), 2]; config.json's label2id and
+# Wrapper: the logits of all pairs arrive as one float32 tensor [1, len(classes_verbalized), 2]; config.json's label2id and
 # the candidate labels are globals; the result is the pipeline's dict as JSON, without "sequence" (the input text, which
 # the query has).
 import json

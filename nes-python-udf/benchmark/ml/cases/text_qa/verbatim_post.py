@@ -1,4 +1,4 @@
-# codon-fuzz: entry=post args=VARSIZED,VARSIZED,BYTES returns=VARSIZED
+# codon-fuzz: entry=post args=VARSIZED,VARSIZED,BYTES,BYTES returns=VARSIZED
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs-file: inputs/post.jsonl
 # codon-fuzz-compare: json rtol=1e-5 atol=1e-6
@@ -10,8 +10,9 @@
 # pipelines/question_answering.py, fast-tokenizer branch, defaults top_k=1, max_answer_len=15, align_to_words=True), with
 # get_answer() and get_indices() as functions. select_starts_ends() (softmax of the start and end logits over the context,
 # score = p(start) * p(end), spans of at most 15 tokens) is still in transformers 5, in document_question_answering.py.
-# Wrapper: the post UDF takes the question, the context and the logits ([1, 2, 384] float32 bytes: start and end logits),
-# as a query does with post(question, context, MODEL_INFERENCE(model, pre(question, context))). postprocess() needs what
+# Wrapper: the post UDF takes the question, the context and the two model outputs start_logits and end_logits (float32
+# bytes, one logit per token of the unpadded input), as a query does with post(question, context, start_logits, end_logits)
+# over MODEL_INFERENCE(model, input_ids, attention_mask). postprocess() needs what
 # preprocess() gives (p_mask, attention mask, the tokenizer's encoding): the wrapper tokenizes again as preprocess() does
 # and puts the logits of MODEL_INFERENCE in place of the model call. The result is the answer dict as JSON.
 import json
@@ -51,13 +52,13 @@ def get_indices(enc, s, e, sequence_index, align_to_words):
     return start_index, end_index
 
 
-def post(question, context, data, top_k=1, handle_impossible_answer=False, max_answer_len=15, align_to_words=True):
+def post(question, context, start_logits, end_logits, top_k=1, handle_impossible_answer=False, max_answer_len=15, align_to_words=True):
     # Wrapper: preprocess() for the first window: the tokenizer call, p_mask with the CLS token kept
     question_first = tokenizer.padding_side == "right"
     encoded_inputs = tokenizer(
         text=question if question_first else context,
         text_pair=context if question_first else question,
-        padding="max_length",
+        padding="do_not_pad",
         truncation="only_second" if question_first else "only_first",
         max_length=max_seq_len,
         stride=doc_stride,
@@ -74,8 +75,8 @@ def post(question, context, data, top_k=1, handle_impossible_answer=False, max_a
         for cls_index in cls_indices:
             p_mask[cls_index] = 0
     # Wrapper: the model outputs of _forward(), with the logits of MODEL_INFERENCE
-    logits = torch.frombuffer(bytearray(data), dtype=torch.float32).reshape(1, 2, max_seq_len)
-    output = {"start": logits[:, 0], "end": logits[:, 1], "p_mask": p_mask, "encoding": encoded_inputs[span_id],
+    output = {"start": torch.frombuffer(bytearray(start_logits), dtype=torch.float32).reshape(1, -1),
+              "end": torch.frombuffer(bytearray(end_logits), dtype=torch.float32).reshape(1, -1), "p_mask": p_mask, "encoding": encoded_inputs[span_id],
               "attention_mask": torch.tensor([encoded_inputs["attention_mask"][span_id]])}
 
     # postprocess()

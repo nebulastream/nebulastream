@@ -4,10 +4,24 @@ Model: `cardiffnlp/twitter-roberta-base-sentiment-latest` (3 labels: negative, n
 
 ## Export
 
-- Input: float32 `[1, 256]` (input_ids and attention_mask, padded to 128 with `<pad>` = 1).
-- Output: float32 `[1, 3]` (logits).
-- `ovc` accepts the model: Parameter `x` [1, 256], Result [1, 3].
-- The model card calls the tokenizer without truncation. The wrapper truncates to 128 tokens.
+- Stock export (`torch.onnx.export` of the HF model as optimum or the transformers ONNX guide do it, no wrapper):
+  - Inputs: `input_ids` and `attention_mask`, int64 `[batch, sequence]`, both dimensions dynamic.
+  - Output: `logits`, float32 `[batch, 3]`.
+- NES: one VARSIZED field per tensor (`CREATE MODEL ... INPUT (input_ids VARSIZED, attention_mask VARSIZED) OUTPUT
+  (logits VARSIZED)`). The batch is 1. The size of the field sets the sequence length of each inference.
+- Removed wrapper: `SingleTensor` (one float32 input `[1, 256]`, input_ids and attention_mask padded to 128 and cast
+  back to int64 in the model).
+- The token ids are not padded. They are truncated to 512 tokens (the model has 514 positions; RoBERTa uses 2 as an
+  offset). The model card calls the tokenizer without truncation. Before, the wrapper truncated to 128 tokens.
+- `model.onnx` is 499 MB. ONNX against torch: max abs diff of the logits 3.1e-6 (sequence lengths 2 to 202).
+- onnxruntime with 1 thread: about 55 ms per call for 10 tokens (shared machine).
+
+## UDFs and model.json
+
+- `pre(text)`: the input_ids as int64 bytes, without padding. `mask(input_ids)`: the attention_mask (one 1 per id), in
+  the same files (port_pre.py, verbatim_pre.py).
+- `post(logits)`: unchanged. No pass-through fields.
+- `model.json`: `input_ids` from `pre($0)`, `attention_mask` from `mask(input_ids)`, output `logits`, `post(logits)`.
 
 ## Tokenizer library
 
@@ -23,9 +37,9 @@ Model: `cardiffnlp/twitter-roberta-base-sentiment-latest` (3 labels: negative, n
 ## Agreement (CPython)
 
 - The reference is `pipeline("sentiment-analysis", top_k=None)` on the `preprocess()`ed text, with the tokenizer limited
-  to 128 tokens.
+  to 512 tokens.
 - Pipeline vs pre + ONNX + verbatim post: 13 of 13 agree (same ranking, score within 1e-4).
-- Port vs verbatim: pre is the same on 13 of 13 (bit-exact). Post is the same on 13 of 13.
+- Port vs verbatim: pre and mask are the same on 13 of 13 (bit-exact). Post is the same on 13 of 13.
 - The post result is the pipeline's format `[{"label", "score"}, ...]`, best first. The model card prints this ranking.
 
 ## Codon (codon_diff)
@@ -33,9 +47,11 @@ Model: `cardiffnlp/twitter-roberta-base-sentiment-latest` (3 labels: negative, n
 | UDF | Status | First error |
 |---|---|---|
 | verbatim_pre | reject | `no module named 'transformers'` (verbatim_pre.py:13) |
-| verbatim_post | reject | `no module named 'scipy.special'` (verbatim_post.py:13) |
+| verbatim_post | ok | (Codon's scipy.special shim) |
 | port_pre | ok (E128) | |
 | port_post | ok | |
+
+The extra pre functions (`mask`) are not codon_diff entries. A copy of port_pre.py with each as the entry (args=BYTES, the port input_ids of inputs/pre.jsonl as rows) is ok in Codon on all rows (13 rows).
 
 Codon reports line numbers one higher than the file. The table gives the file lines.
 

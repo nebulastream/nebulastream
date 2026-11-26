@@ -17,7 +17,9 @@ Per case it writes a systest benchmark file and runs it in benchmark mode (one q
 thread, single-node topology). Three query shapes:
 - pre:  SELECT pre(input) FROM source
 - post: SELECT post(model output) FROM source
-- e2e:  SELECT post(...) FROM MODEL_INFERENCE(model, (SELECT ..., ASSERT_NOT_NULL(pre(input)) AS features FROM source))
+- e2e:  SELECT post(...) FROM MODEL_INFERENCE(model, (SELECT ..., ASSERT_NOT_NULL(pre(input)) AS features FROM source));
+        with a model.json in the case directory, one column per model input tensor, each made by a function of the pre
+        module (e.g. the token ids by pre, the attention mask by mask(ids)), and the post on the output tensors it names
 Variants: INLINE port (Codon, PYTHON_COMPAT), INLINE verbatim (only the post UDFs that Codon compiles), IN_PROCESS port
 and IN_PROCESS verbatim (CPython of the bridge with the venv of --venv: the published code with its libraries).
 Each query runs on a small and a large source (the case inputs repeated); the time per row is the difference of the two
@@ -83,6 +85,49 @@ def model_seconds(model_path, input_bytes):
     return float(completed.stdout.strip().splitlines()[-1]) if completed.returncode == 0 else 0.05
 
 
+SPEC_MODEL_CODE = r'''
+import importlib.util, json, sys, time
+import numpy as np, onnxruntime as ort
+sys.path[:0] = json.loads(sys.argv[4])
+spec = json.load(open(sys.argv[3]))
+module_spec = importlib.util.spec_from_file_location("m", sys.argv[2])
+m = importlib.util.module_from_spec(module_spec); module_spec.loader.exec_module(m)
+row = json.load(open(sys.argv[5]))
+values = {}
+for tensor in spec["inputs"]:
+    args = [row[int(a[1:])] if a.startswith("$") else values[a] for a in tensor["args"]]
+    values[tensor["name"]] = getattr(m, tensor["function"])(*args)
+session = ort.InferenceSession(sys.argv[1])
+types = {"tensor(float)": np.float32, "tensor(double)": np.float64, "tensor(float16)": np.float16, "tensor(int64)": np.int64,
+         "tensor(int32)": np.int32, "tensor(int8)": np.int8, "tensor(uint8)": np.uint8, "tensor(bool)": np.bool_}
+feed = {}
+for info, tensor in zip(session.get_inputs(), spec["inputs"]):
+    data = np.frombuffer(values[tensor["name"]], dtype=types[info.type])
+    shape = [d if isinstance(d, int) else None for d in info.shape]
+    if len(shape) >= 2 and shape[0] is None:
+        shape[0] = 1
+    known = int(np.prod([d for d in shape if d is not None]))
+    feed[info.name] = data.reshape([data.size // known if d is None else d for d in shape])
+session.run(None, feed)
+start = time.perf_counter()
+for _ in range(3):
+    session.run(None, feed)
+print((time.perf_counter() - start) / 3)
+'''
+
+
+def spec_model_seconds(case, row_file):
+    """One inference with onnxruntime on the inputs that the functions of model.json make from the first row (for sizing)."""
+    completed = subprocess.run(
+        [*os.environ["ML_PYTHON"].split(), "-c", SPEC_MODEL_CODE, case.model, os.path.join(case.directory, "port_pre.py"),
+         os.path.join(case.directory, "model.json"), json.dumps(case.headers[("port", "pre")]["import_paths"]), row_file],
+        capture_output=True, text=True, timeout=600)
+    if completed.returncode != 0:
+        print(f"{case.name}: model time not measured: {completed.stderr[-300:]}", flush=True)
+        return 0.05
+    return float(completed.stdout.strip().splitlines()[-1])
+
+
 class Case:
     def __init__(self, directory):
         self.directory = os.path.normpath(directory)
@@ -96,6 +141,12 @@ class Case:
         self.pre_rows = self.headers[("port", "pre")]["inputs"]
         self.post_rows = self.headers[("port", "post")]["inputs"]
         self.model = os.path.join(os.environ["ML_MODELS"], self.name, "model.onnx")
+        # model.json: the model's input tensors (each from a function of the pre module), its output tensors and what the
+        # post takes; without it, one VARSIZED tensor in (the pre's result) and one out.
+        spec_path = os.path.join(self.directory, "model.json")
+        self.spec = json.load(open(spec_path, encoding="utf-8")) if os.path.exists(spec_path) else None
+        if self.spec and "model" in self.spec:
+            self.model = os.path.join(os.environ["ML_MODELS"], self.name, self.spec["model"])
         self.pre_rows = self.rows_without_errors("port_pre.py", self.pre_rows, self.pre_args)
 
     def rows_without_errors(self, file_name, rows, args):
@@ -203,7 +254,10 @@ def main():
                  "r=json.load(open(sys.argv[2]));sys.stdout.write(base64.b64encode(m.pre(*r)).decode())",
                  os.path.join(case.directory, "port_pre.py"), row_file],
                 capture_output=True, text=True, timeout=600)
-            model_s = model_seconds(case.model, base64.b64decode(pre_output.stdout)) if pre_output.returncode == 0 else 0.05
+            if case.spec:
+                model_s = spec_model_seconds(case, row_file)
+            else:
+                model_s = model_seconds(case.model, base64.b64decode(pre_output.stdout)) if pre_output.returncode == 0 else 0.05
         def signature(args, names):
             return ", ".join(f"{n} {KIND_TYPES[k]} NOT NULL" + (" BYTES" if k == "BYTES" else "") for n, k in zip(names, args))
 
@@ -226,12 +280,51 @@ def main():
                     variants[stage].append(("INLINE", level, inline))
 
         raw_pre = raw_base64_args(case, case.pre_args, case.pre_rows)
+        # model.json: one function per model input (the first is the pre itself, registered above), in both executions.
+        spec_functions = {}
+        if case.spec:
+            for tensor in case.spec["inputs"]:
+                function_name = tensor["function"]
+                kinds = [case.pre_args[int(a[1:])] if a.startswith("$") else "BYTES" for a in tensor["args"]]
+                names = [f"p{i}" for i in range(len(kinds))]
+                for level in ("port", "verbatim"):
+                    module = f"{case.name}_{level}_pre"
+                    ip = f"in_{function_name}_{level}_ip"
+                    functions.append(f"CREATE FUNCTION {ip} ({signature(kinds, names)}) RETURNS VARSIZED EXECUTION IN_PROCESS "
+                                     f"ENTRYPOINT '{module}.{function_name}';")
+                    spec_functions[(function_name, "IN_PROCESS", level)] = ip
+                    if level == "port":
+                        inline = f"in_{function_name}_{level}_inline"
+                        functions.append(f"CREATE FUNCTION {inline} ({signature(kinds, names)}) RETURNS VARSIZED EXECUTION INLINE "
+                                         f"COMPILER CODON PYTHON_COMPAT ENTRYPOINT '{module}.{function_name}';")
+                        spec_functions[(function_name, "INLINE", level)] = inline
+
+        def spec_argument(reference):
+            if reference.startswith("$"):
+                index = int(reference[1:])
+                return expression(f"a{index}", case.pre_args[index], raw_pre[index])
+            return reference
+
+        def spec_e2e_sql(execution, level, post_function, source):
+            """Each model input is a column of its own subquery (a later input may take an earlier one), then the model,
+            then the post on its outputs and pass-through fields."""
+            fields = case.pre_fields()
+            inner = None
+            done = []
+            for tensor in case.spec["inputs"]:
+                call = f"{spec_functions[(tensor['function'], execution, level)]}({', '.join(spec_argument(a) for a in tensor['args'])})"
+                kept = ", ".join(fields + done)
+                inner = f"SELECT {kept}, ASSERT_NOT_NULL({call}) AS {tensor['name']} FROM {source if inner is None else '(' + inner + ')'}"
+                done.append(tensor["name"])
+            post_args = ", ".join(spec_argument(a) for a in case.spec["post"]["args"])
+            return f"SELECT {post_function}({post_args}) AS r FROM MODEL_INFERENCE(model, ({inner})) INTO Void();"
+
         pre_args_sql = ", ".join(expression(f, k, raw) for f, k, raw in zip(case.pre_fields(), case.pre_args, raw_pre))
         post_args_sql = ", ".join(expression(f, k) for f, k in zip(case.post_fields(), case.post_args))
         # In e2e the post UDF takes the model output (its last argument) and, before it, the first fields of the pre source
         # (text_ner: the text; vision_yolos, vision_segformer, vision_depth: width and height; text_qa: question and context).
         extra = len(case.post_args) - 1
-        assert case.post_args[:extra] == case.pre_args[:extra], (case.name, case.post_args, case.pre_args)
+        assert case.spec or case.post_args[:extra] == case.pre_args[:extra], (case.name, case.post_args, case.pre_args)
         passthrough = "".join(f"a{i}, " for i in range(extra))
         e2e_post_args = "".join(expression(f"a{i}", case.pre_args[i]) + ", " for i in range(extra)) + "probabilities"
 
@@ -281,15 +374,22 @@ def main():
                     seconds = estimate("pre", execution, level) + model_s + estimate("post", execution, level)
                     names = add_sources(shape, execution, level, seconds)
                     for size in ("small", "large"):
-                        sql = (f"SELECT {post_function}({e2e_post_args}) AS r FROM MODEL_INFERENCE(model, (SELECT {passthrough}"
-                               f"ASSERT_NOT_NULL({pre_function}({pre_args_sql})) AS features FROM {names[size]})) INTO Void();")
+                        if case.spec:
+                            sql = spec_e2e_sql(execution, level, post_function, names[size])
+                        else:
+                            sql = (f"SELECT {post_function}({e2e_post_args}) AS r FROM MODEL_INFERENCE(model, (SELECT {passthrough}"
+                                   f"ASSERT_NOT_NULL({pre_function}({pre_args_sql})) AS features FROM {names[size]})) INTO Void();")
                         queries.append(dict(shape=shape, size=size, execution=execution, level=level, sql=sql))
 
         test = os.path.join(run_dir, f"{case.name}.test")
         with open(test, "w", encoding="utf-8") as file:
             file.write(f"# name: ml/{case.name}.test\n# description: generated by e2e_bench.py\n# groups: [benchmark]\n\n")
             file.write("\n".join(sources) + "\n")
-            if "e2e" in shapes:
+            if "e2e" in shapes and case.spec:
+                inputs = ", ".join(f"{t['name']} VARSIZED" for t in case.spec["inputs"])
+                outputs = ", ".join(f"{name} VARSIZED" for name in case.spec["outputs"])
+                file.write(f"CREATE MODEL model ('{case.model}')\nINPUT ({inputs})\nOUTPUT ({outputs});\n\n")
+            elif "e2e" in shapes:
                 file.write(f"CREATE MODEL model ('{case.model}')\nINPUT (features VARSIZED)\nOUTPUT (probabilities VARSIZED);\n\n")
             file.write("\n".join(functions) + "\n\n")
             for query in queries:

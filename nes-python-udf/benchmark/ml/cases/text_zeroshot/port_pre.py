@@ -1,7 +1,6 @@
 # codon-fuzz: entry=pre args=VARSIZED returns=VARSIZED
 # codon-fuzz-rows: 0
 # codon-fuzz-inputs-file: inputs/pre.jsonl
-# codon-fuzz-compare: f32 rtol=0 atol=0
 # codon-fuzz-import-path: nes-python-udf/benchmark/ml/lib
 # codon-fuzz-import-path: nes-python-udf/benchmark/ml/generated
 # ml-case: model=MoritzLaurer/deberta-v3-base-zeroshot-v2.0 level=port stage=pre
@@ -9,7 +8,8 @@
 # transformers and tokenizers libraries: the normalizer that transformers 5's DebertaV2Tokenizer sets (spaces, NFC,
 # right strip), the Metaspace pre-tokenizer and the Unigram model in plain Python (lib/sentencepiece_unigram.py; pieces
 # and scores in generated/spm_deberta_v3_zeroshot.py, made by prepare.py), and [CLS] text [SEP] hypothesis [SEP] with
-# the truncation of the text only and padding to 128, one row per candidate label.
+# the truncation of the text only (pairs of at most 128 tokens), one row per candidate label, the rows padded to the
+# longest. pre gives the input_ids [len(classes_verbalized), sequence] as int64 bytes, mask() the attention_mask.
 import re
 import unicodedata
 
@@ -45,7 +45,11 @@ def pre(text):
     rows = []
     for label in classes_verbalized:
         hypothesis = tokenize(hypothesis_template.format(label))
-        ids = [CLS] + premise[: MAX_LENGTH - 3 - len(hypothesis)] + [SEP] + hypothesis + [SEP]
-        mask = [1] * len(ids) + [0] * (MAX_LENGTH - len(ids))
-        rows.append(ids + [PAD] * (MAX_LENGTH - len(ids)) + mask)
-    return np.array(rows, dtype=np.float32).tobytes()
+        rows.append([CLS] + premise[: MAX_LENGTH - 3 - len(hypothesis)] + [SEP] + hypothesis + [SEP])
+    longest = max(len(ids) for ids in rows)
+    return np.array([ids + [PAD] * (longest - len(ids)) for ids in rows], dtype=np.int64).tobytes()
+
+
+def mask(input_ids):
+    """The attention mask: 1 for each id that is not padding."""
+    return (np.frombuffer(input_ids, dtype=np.int64) != PAD).astype(np.int64).tobytes()
