@@ -44,6 +44,21 @@ public final class Steps {
         return detailed;
     }
 
+    /** A step that rebuilds the plan, with the views it expanded (PlanStep.views). */
+    public RelNode add(String name, String origin, RelNode plan, List<nes.calcite.proto.ExpandedView> views) {
+        RelNode result = add(name, origin, plan);
+        int last = steps.size() - 1;
+        steps.set(last, steps.get(last).toBuilder().addAllViews(views).build());
+        return result;
+    }
+
+    /** A view (a query source) as a graph for PlanStep.views, without marks. */
+    public static nes.calcite.proto.ExpandedView view(String source, String sql, RelNode plan) {
+        RelNode shared = Sharing.share(plan);
+        return nes.calcite.proto.ExpandedView.newBuilder().setSource(source).setSql(sql.strip())
+            .setPlan(RelOptUtil.toString(shared)).setDot(PlanGraph.of(shared, node -> false)).build();
+    }
+
     /** A step whose result is in parts, e.g. one per worker. */
     public void add(String name, String origin, List<PlanGraph.Part> parts, boolean pipelines) {
         add(name, origin, parts, pipelines, List.of());

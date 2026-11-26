@@ -254,6 +254,17 @@ message PlanStep {
   // With detailed_steps: the plan before the step as a graph, with the operators the step removes or replaces marked.
   // Empty for the first step and for steps whose input is in parts.
   string input_dot = 6;
+  // With detailed_steps, for the step that expands the query sources: each query source as Calcite converted it, before
+  // it took the place of its logical source's scan (and with the query sources that it reads not expanded yet).
+  repeated ExpandedView views = 7;
+}
+
+message ExpandedView {
+  // The logical source whose query source it is.
+  string source = 1;
+  string sql = 2;
+  string plan = 3;
+  string dot = 4;
 }
 
 message RuleApplication {

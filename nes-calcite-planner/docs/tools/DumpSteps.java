@@ -66,8 +66,11 @@ public class DumpSteps {
                 List<String> rules = step.getRulesList().stream()
                     .map(r -> "{\"rule\":" + q(r.getRule()) + ",\"ours\":" + r.getOurs() + ",\"plan\":" + q(r.getPlan()) + ",\"dot\":" + q(r.getDot())
                         + ",\"input_dot\":" + q(r.getInputDot()) + "}").toList();
+                List<String> views = step.getViewsList().stream()
+                    .map(v -> "{\"source\":" + q(v.getSource()) + ",\"sql\":" + q(v.getSql()) + ",\"plan\":" + q(v.getPlan())
+                        + ",\"dot\":" + q(v.getDot()) + "}").toList();
                 steps.add("{\"name\":" + q(step.getName()) + ",\"origin\":" + q(step.getOrigin()) + ",\"plan\":" + q(step.getPlan()) + ",\"dot\":" + q(step.getDot()) + ",\"input_dot\":" + q(step.getInputDot())
-                    + ",\"rules\":[" + String.join(",", rules) + "]}");
+                    + ",\"rules\":[" + String.join(",", rules) + "],\"views\":[" + String.join(",", views) + "]}");
             }
         } catch (Exception e) {
             error = e.getMessage();

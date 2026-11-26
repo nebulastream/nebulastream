@@ -404,7 +404,7 @@ public final class Planner {
         cluster.getPlanner().setExecutor(InterpretingRexExecutor.INSTANCE);
         QuerySources querySources = new QuerySources(parserConfig, () -> SqlValidatorUtil.newValidator(
             queryValidator.getOperatorTable(), catalog, typeFactory, SqlValidator.Config.DEFAULT.withIdentifierExpansion(true)),
-            catalog, cluster, provider.getSqlToRelConverterConfig());
+            catalog, cluster, provider.getSqlToRelConverterConfig(), steps.detailed() ? expandQuerySources : null);
         SqlToRelConverter converter = new SqlToRelConverter(
             querySources, validator, catalog, cluster, StandardConvertletTable.INSTANCE, provider.getSqlToRelConverterConfig());
         /// The query sources are expanded while the query is converted. With any, the steps show the query before, too: a
@@ -423,7 +423,7 @@ public final class Planner {
         RelBuilder relBuilder = RelFactories.LOGICAL_BUILDER.create(cluster, catalog);
         RelNode optimized = withQuerySources
             ? steps.add("query sources expanded as views", "Calcite: SqlToRelConverter, with our ViewExpander (QuerySources)",
-                root.rel)
+                root.rel, querySources.views())
             : steps.add("converted from SQL", "Calcite: SqlToRelConverter", root.rel);
         optimized = steps.rules("subqueries removed", "rules: Calcite's, selected by us", REMOVE_SUBQUERIES, optimized);
         /// After the subqueries are removed: rules do not look into subqueries, which may call table functions, too.
@@ -785,14 +785,25 @@ public final class Planner {
         private final SqlToRelConverter.Config converterConfig;
         /// The logical sources whose query sources are being converted, outermost first.
         private final List<String> expanding = new ArrayList<>();
+        /// To record each query source for the steps (views): SourceTable's switch, which a conversion of the query
+        /// source alone turns off, so that the query sources that it reads stay scans. Null: not recorded.
+        private final java.util.concurrent.atomic.AtomicBoolean recordWith;
+        /// Each query source once, outer ones before the ones they read; null while being converted (or if that failed).
+        private final List<nes.calcite.proto.ExpandedView> views = new ArrayList<>();
 
         QuerySources(SqlParser.Config parserConfig, java.util.function.Supplier<SqlValidator> validators,
-                     CalciteCatalogReader catalog, RelOptCluster cluster, SqlToRelConverter.Config converterConfig) {
+                     CalciteCatalogReader catalog, RelOptCluster cluster, SqlToRelConverter.Config converterConfig,
+                     java.util.concurrent.atomic.AtomicBoolean recordWith) {
             this.parserConfig = parserConfig;
             this.validators = validators;
             this.catalog = catalog;
             this.cluster = cluster;
             this.converterConfig = converterConfig;
+            this.recordWith = recordWith;
+        }
+
+        List<nes.calcite.proto.ExpandedView> views() {
+            return views.stream().filter(java.util.Objects::nonNull).distinct().toList();
         }
 
         @Override
@@ -805,6 +816,8 @@ public final class Planner {
                     + String.join(" -> ", cycle) + "), which creates a cycle");
             }
             expanding.add(name);
+            int slot = views.size();
+            views.add(null);
             try {
                 SqlNode parsed = SqlParser.create(queryString, parserConfig).parseQuery();
                 if (!parsed.isA(SqlKind.QUERY)) {
@@ -813,8 +826,18 @@ public final class Planner {
                 parsed = WindowInputs.wrapSubqueries(NumericLiterals.check(parsed));
                 SqlValidator validator = validators.get();
                 SqlNode validated = validator.validate(parsed);
-                return new SqlToRelConverter(this, validator, catalog, cluster, StandardConvertletTable.INSTANCE, converterConfig)
-                    .convertQuery(validated, false, true);
+                RelRoot root = new SqlToRelConverter(this, validator, catalog, cluster, StandardConvertletTable.INSTANCE,
+                    converterConfig).convertQuery(validated, false, true);
+                if (recordWith != null) {
+                    recordWith.set(false);
+                    try {
+                        views.set(slot, nes.calcite.steps.Steps.view(name, queryString, new SqlToRelConverter(this, validator,
+                            catalog, cluster, StandardConvertletTable.INSTANCE, converterConfig).convertQuery(validated, false, true).rel));
+                    } finally {
+                        recordWith.set(true);
+                    }
+                }
+                return root;
             } catch (org.apache.calcite.sql.parser.SqlParseException e) {
                 throw new InvalidQuery("cannot parse a query source of " + name + ": " + e.getMessage(), e);
             } finally {

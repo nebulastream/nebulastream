@@ -1152,6 +1152,22 @@ class PlannerTest {
     }
 
     @Test
+    void theStepsShowEachQuerySourceBeforeItIsExpanded() throws Exception {
+        /// all_rows reads edge, whose query source reads s2: each query source once, outer first, each with the query
+        /// sources that it reads still a scan.
+        Source edge = withPhysicalSources(stream("edge"), 31).toBuilder().addQuerySources("SELECT id + 1, val, ts FROM s2").build();
+        Source all = stream("all_rows").toBuilder().addQuerySources("SELECT id, val * 2 AS val, ts FROM edge").build();
+        PlanResponse response = respond(request("SELECT * FROM all_rows a JOIN all_rows b ON a.id = b.id",
+            List.of(withPhysicalSources(stream("s2"), 21), edge, all)).toBuilder().setDetailedSteps(true).setFiniteInputs(true).build());
+        nes.calcite.proto.PlanStep step = response.getStepsList().stream()
+            .filter(s -> s.getName().equals("query sources expanded as views")).findFirst().orElseThrow();
+        assertEquals(List.of("all_rows", "edge"), step.getViewsList().stream().map(nes.calcite.proto.ExpandedView::getSource).toList());
+        assertTrue(step.getViews(0).getPlan().contains("table=[[edge]]"), step.getViews(0).getPlan());
+        assertTrue(step.getViews(0).getDot().startsWith("digraph"), step.getViews(0).getDot());
+        assertEquals("SELECT id + 1, val, ts FROM s2", step.getViews(1).getSql());
+    }
+
+    @Test
     void querySourcesMustNotFormACycle() {
         Source a = stream("a").toBuilder().addQuerySources("SELECT * FROM b").build();
         Source b = withPhysicalSources(stream("b"), 41).toBuilder().addQuerySources("SELECT * FROM a").build();

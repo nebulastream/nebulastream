@@ -59,6 +59,9 @@ details.step.same > summary { color: #9ca3af; }
 .pair .none { color: #9ca3af; font-size: .85rem; }
 pre { background: #f9fafb; padding: .6rem; border-radius: 6px; overflow-x: auto; font-size: .8rem; }
 .rules { display: flex; gap: 1rem; }
+.views { display: grid; grid-template-columns: repeat(auto-fit, minmax(24rem, 1fr)); gap: 1rem; }
+.views code.sql { font-size: .8rem; margin-bottom: .5rem; }
+.views-intro { max-width: 48rem; margin: .2rem 0 .5rem; font-size: .85rem; color: #475569; }
 .rules ol { min-width: 14rem; max-width: 16rem; margin: 0; padding-left: 1.5rem; font-size: .85rem; }
 .rules li { cursor: pointer; padding: .15rem .3rem; border-radius: 4px; }
 .rules li.active { background: #fee2e2; font-weight: 600; }
@@ -116,7 +119,7 @@ document.addEventListener("toggle", e => {
 function visible(d) { const file = d.closest("details.file"); return !file || file.open; }
 document.querySelectorAll("details.step").forEach(d => d.addEventListener("toggle", () => {
   /// div.graph: Graphviz's SVG has a <g class="graph"> of its own, which must not be drawn into.
-  if (d.open && visible(d)) d.querySelectorAll(":scope > .body > .pair div.graph, :scope .rules div.graph.current").forEach(draw);
+  if (d.open && visible(d)) d.querySelectorAll(":scope > .body > .pair div.graph, :scope > .body > .views div.graph, :scope .rules div.graph.current").forEach(draw);
 }));
 document.querySelectorAll("details.file").forEach(f => f.addEventListener("toggle", () => {
   if (f.open) f.querySelectorAll("details.step[open]").forEach(d => d.dispatchEvent(new Event("toggle")));
@@ -282,6 +285,13 @@ def step_html(step, previous, last):
     if origin:
         parts.append('<p class="origin">%s</p>' % html.escape(origin))
     before_label = 'input <span class="of">(after &ldquo;%s&rdquo;)</span>' % html.escape(previous["name"]) if previous else "input"
+    if step.get("views"):
+        parts.append('<h4>Query sources</h4><p class="views-intro">Each query source as Calcite converted it, before it took the place'
+                     ' of its logical source&rsquo;s scan. The query sources that it reads are still scans here.</p>'
+                     '<div class="views">')
+        parts.extend('<div><h5>query source of %s</h5><code class="sql">%s</code>%s%s</div>' % (
+            html.escape(view["source"]), sql_html(view["sql"]), graph(view["dot"]), text(view["plan"])) for view in step["views"])
+        parts.append("</div><h4>The query with its query sources</h4>")
     parts.append(pair(previous, before_label, step, "output" + (" of all rules" if rules else "")))
     if rules:
         parts.append('<h4>Rule by rule</h4><div class="rules" data-index="0"><ol>')
