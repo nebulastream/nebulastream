@@ -139,3 +139,23 @@ the short side), port_post 1.4 ms per row. Compile 15 s, 21 s, 15 s.
   2-D broadcast expression needs `cnp_exp_float32`.
 - No other gaps. `round()` in `crop()` has Python semantics in the fork (since E127). Slice assignment into the zero crop,
   tuple unpacking in `enumerate`, and `list.sort(key=lambda ...)` compile.
+
+## The fan-out as a table-valued UDF (query_tvf.test)
+
+Since NES has table-valued UDFs (`CREATE FUNCTION ... RETURNS TABLE`, called in FROM), the chain needs no fixed K:
+
+```sql
+SELECT width, label, rounded(score) AS score, box, top_class(logits) AS class
+FROM MODEL_INFERENCE(resnet, (SELECT * FROM split_boxes((
+    SELECT width, height, pixels, detections
+    FROM MODEL_INFERENCE(yolos, (SELECT width, height, pixels, ASSERT_NOT_NULL(detect_pre(width, height, pixels)) AS pixel_values FROM images))))))
+```
+
+- `split_boxes` (port_split.py) yields one record per detection (threshold 0.9, all of them): YOLOS label, score, box and
+  the crop prepared for ResNet-50. It reuses `detect` (port_post.py), `crop` and `resnet_pre` (port_glue.py).
+- ResNet-50 is the single-image model of cases/vision_resnet50 ([1, 3, 224, 224]), one call per object: no zero padding,
+  no second detection step in the post, no upper limit.
+- Result on the four images of query.csv: ten records, one per object. The nine objects of query.test have the same labels,
+  boxes, ResNet classes and scores; the tenth is the vase of the living room (score 0.93), the fifth object there, which
+  query.test leaves out (K = 4). Each object is a record of its own, so a query can filter or aggregate per object.
+- Run it as query.test, with query_tvf.test.

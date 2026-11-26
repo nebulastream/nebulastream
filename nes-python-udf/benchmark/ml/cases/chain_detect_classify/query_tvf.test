@@ -1,0 +1,52 @@
+# name: ml/chain_detect_classify_tvf.test
+# description: The chain YOLOS -> ResNet-50 with a table-valued UDF for the fan-out: split_boxes yields one record per
+# detected object (all of them), and ResNet-50 classifies each crop on its own. Compare query.test, which packs at most 4
+# crops into one record. The ten objects of the four images: the nine of query.test (same labels, boxes and classes) and
+# the vase of the living room, the fifth object that query.test leaves out.
+# groups: [PythonUDF, CompilerOnly]
+
+CREATE LOGICAL SOURCE images(width INT64 NOT NULL, height INT64 NOT NULL, pixels VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR images TYPE File;
+ATTACH FILE chain_detect_classify/query.csv
+
+CREATE MODEL yolos ('/data-ssd/lukas/nes-ml-models/chain_detect_classify/model_a.onnx')
+INPUT (pixel_values VARSIZED)
+OUTPUT (detections VARSIZED);
+
+CREATE MODEL resnet ('/data-ssd/lukas/nes-ml-models/vision_resnet50/model.onnx')
+INPUT (crop VARSIZED)
+OUTPUT (logits VARSIZED);
+
+CREATE FUNCTION detect_pre (width INT64 NOT NULL, height INT64 NOT NULL, pixels VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT ENTRYPOINT 'port_pre.pre';
+CREATE FUNCTION split_boxes (width INT64 NOT NULL, height INT64 NOT NULL, pixels VARSIZED NOT NULL, detections VARSIZED NOT NULL BYTES)
+RETURNS TABLE (label VARSIZED NOT NULL, score FLOAT64 NOT NULL, box VARSIZED NOT NULL, crop VARSIZED NOT NULL)
+EXECUTION INLINE COMPILER CODON PYTHON_COMPAT ENTRYPOINT 'port_split.split_boxes';
+CREATE FUNCTION top_class (logits VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT AS $python$
+    import numpy as np
+    from labels_vit_imagenet import LABELS
+
+    values = np.frombuffer(logits, dtype=np.float32)
+    best = int(values.argmax())
+    exp = np.exp(values - values.max())
+    return LABELS.split("\n")[best] + "|" + str(round(float(exp[best] / exp.sum()), 2))
+$python$;
+CREATE FUNCTION rounded (value FLOAT64 NOT NULL) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT AS $python$
+    return str(round(value, 2))
+$python$;
+
+SELECT width, label, rounded(score) AS score, box, top_class(logits) AS class
+FROM MODEL_INFERENCE(resnet, (SELECT * FROM split_boxes((
+    SELECT width, height, pixels, detections
+    FROM MODEL_INFERENCE(yolos, (SELECT width, height, pixels, ASSERT_NOT_NULL(detect_pre(width, height, pixels)) AS pixel_values FROM images))))))
+INTO FILE();
+----
+320,remote,0.99,20,37,88,59,abacus|0.57
+320,cat,0.95,5,27,155,237,tabby, tabby cat|0.65
+320,tv,1.0,2,83,78,132,upright, upright piano|0.08
+320,chair,0.98,182,109,218,158,tobacco shop, tobacconist shop, tobacconist|0.27
+320,potted plant,0.97,112,89,133,107,lipstick, lip rouge|0.14
+320,chair,0.95,147,114,178,159,theater curtain, theatre curtain|0.39
+320,vase,0.93,120,98,128,107,lipstick, lip rouge|0.32
+240,stop sign,1.0,78,45,162,145,street sign|1.0
+320,person,1.0,140,22,249,194,ski|1.0
+320,skis,0.98,106,182,307,200,container ship, containership, container vessel|0.33
