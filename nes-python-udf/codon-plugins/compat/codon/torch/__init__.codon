@@ -126,6 +126,12 @@ class Tensor:
     def numpy(self):
         return self._a
 
+    def __bool__(self) -> bool:
+        """As PyTorch: only a Tensor with one element has a truth value (if similarity < threshold: ...)."""
+        if self._a.size != 1:
+            raise RuntimeError("Boolean value of Tensor with more than one value is ambiguous")
+        return bool(self._a.reshape(-1)[0])
+
     def item(self):
         if self._a.size != 1:
             raise RuntimeError("a Tensor with more than one element cannot be converted to Scalar")
@@ -268,12 +274,13 @@ class Tensor:
     def sum(self, dim=None, keepdim: Literal[bool] = False):
         if dim is None:
             return Tensor(np.asarray(self._a.sum()))
-        return Tensor(self._a.sum(axis=dim, keepdims=keepdim))
+        # np.asarray: in Codon a reduction of a 1-D array to 0 dimensions gives a scalar, a Tensor holds an array
+        return Tensor(np.asarray(self._a.sum(axis=dim, keepdims=keepdim)))
 
     def mean(self, dim=None, keepdim: Literal[bool] = False):
         if dim is None:
             return Tensor(np.asarray(self._a.mean()).astype(self._a.dtype))
-        return Tensor(self._a.mean(axis=dim, keepdims=keepdim).astype(self._a.dtype))
+        return Tensor(np.asarray(self._a.mean(axis=dim, keepdims=keepdim)).astype(self._a.dtype))
 
     def max(self):
         return Tensor(np.asarray(self._a.max()))
@@ -284,7 +291,7 @@ class Tensor:
     def argmax(self, dim=None, keepdim: Literal[bool] = False):
         if dim is None:
             return Tensor(np.asarray(np.argmax(self._a)).astype(np.int64))
-        result = np.argmax(self._a, axis=dim).astype(np.int64)
+        result = np.asarray(np.argmax(self._a, axis=dim)).astype(np.int64)
         if keepdim:
             return Tensor(np.expand_dims(result, dim))
         return Tensor(result)
@@ -292,7 +299,7 @@ class Tensor:
     def argmin(self, dim=None, keepdim: Literal[bool] = False):
         if dim is None:
             return Tensor(np.asarray(np.argmin(self._a)).astype(np.int64))
-        result = np.argmin(self._a, axis=dim).astype(np.int64)
+        result = np.asarray(np.argmin(self._a, axis=dim)).astype(np.int64)
         if keepdim:
             return Tensor(np.expand_dims(result, dim))
         return Tensor(result)
@@ -302,7 +309,7 @@ class Tensor:
             raise NotImplementedError("Tensor.norm: only p=2")
         if dim is None:
             return Tensor(np.asarray(np.sqrt((self._a * self._a).sum())))
-        return Tensor(np.sqrt((self._a * self._a).sum(axis=dim, keepdims=keepdim)))
+        return Tensor(np.asarray(np.sqrt((self._a * self._a).sum(axis=dim, keepdims=keepdim))))
 
     def softmax(self, dim: int):
         shifted = self._a - self._a.max(axis=dim, keepdims=True)

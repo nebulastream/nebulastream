@@ -23,6 +23,13 @@ def normalize(input, p=2.0, dim: int = 1, eps: float = 1e-12):
     return input / norm.clamp(min=eps)
 
 
+def cosine_similarity(x1, x2, dim: int = 1, eps: float = 1e-8):
+    """As PyTorch 2 computes it: each input divided by its norm clamped to eps, then the sum of the products along dim."""
+    x1_norm = x1.norm(2, dim, True).clamp(min=eps)
+    x2_norm = x2.norm(2, dim, True).clamp(min=eps)
+    return ((x1 / x1_norm) * (x2 / x2_norm)).sum(dim)
+
+
 def softmax(input, dim: int):
     return input.softmax(dim)
 

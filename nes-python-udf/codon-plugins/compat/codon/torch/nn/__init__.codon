@@ -10,4 +10,23 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# NES: torch.nn of the PyTorch shim (torch/__init__.codon): only the module functional.
+# NES: torch.nn of the PyTorch shim (torch/__init__.codon): the module functional and the modules that post-processing
+# code creates (CosineSimilarity).
+
+from .functional import cosine_similarity as _cosine_similarity
+
+
+class CosineSimilarity:
+    """torch.nn.CosineSimilarity(dim=1, eps=1e-8): calls functional.cosine_similarity."""
+    dim: int
+    eps: float
+
+    def __init__(self, dim: int = 1, eps: float = 1e-8):
+        self.dim = dim
+        self.eps = eps
+
+    def forward(self, x1, x2):
+        return _cosine_similarity(x1, x2, self.dim, self.eps)
+
+    def __call__(self, x1, x2):
+        return self.forward(x1, x2)
