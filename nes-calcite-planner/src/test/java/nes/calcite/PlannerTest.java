@@ -1149,6 +1149,11 @@ class PlannerTest {
             planned.response().getSteps(0).getPlan());
         assertFalse(planned.response().getSteps(1).getPlan().contains("table=[[all_rows]]"),
             planned.response().getSteps(1).getPlan());
+        /// edge's physical source, among its query source, is a scan of the physical source: not a scan of edge again.
+        assertFalse(planned.response().getSteps(1).getPlan().contains("LogicalTableScan(table=[[edge]])"),
+            planned.response().getSteps(1).getPlan());
+        assertTrue(planned.response().getSteps(1).getPlan().contains("PhysicalSourceScan(table=[[edge]], physicalSource=[31])"),
+            planned.response().getSteps(1).getPlan());
     }
 
     @Test

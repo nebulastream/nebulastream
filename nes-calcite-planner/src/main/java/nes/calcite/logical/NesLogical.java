@@ -329,14 +329,19 @@ public final class NesLogical {
             }
         }).toRule();
 
+    /** A scan of each physical source of the logical source that the scan reads. */
+    public static List<RelNode> physicalScans(TableScan scan) {
+        return scan.getTable().unwrapOrThrow(Planner.SourceTable.class).physicalSources().stream()
+            .map(source -> (RelNode) new PhysicalSourceScan(scan.getCluster(), scan.getTraitSet(), scan.getTable(), source))
+            .toList();
+    }
+
     private static RelNode expand(TableScan scan) {
         Planner.SourceTable table = scan.getTable().unwrapOrThrow(Planner.SourceTable.class);
         if (table.physicalSources().isEmpty()) {
             throw new UnsupportedOperationException("logical source " + table.name() + " has no physical source");
         }
-        List<RelNode> scans = table.physicalSources().stream()
-            .map(source -> (RelNode) new PhysicalSourceScan(scan.getCluster(), scan.getTraitSet(), scan.getTable(), source))
-            .toList();
+        List<RelNode> scans = physicalScans(scan);
         return scans.size() == 1 ? scans.get(0) : LogicalUnion.create(scans, true);
     }
 }

@@ -848,7 +848,8 @@ public final class Planner {
 
     /**
      * A logical source. Its scan reads its physical sources (one LogicalTableScan, which EXPAND_SOURCES expands per physical
-     * source) and its query sources (each converted by QuerySources, as a view), as a UNION ALL.
+     * source); with query sources, a UNION ALL of a scan of each physical source and each query source (converted by
+     * QuerySources, as a view).
      */
     public static final class SourceTable extends AbstractTable implements org.apache.calcite.schema.TranslatableTable {
         private final Source source;
@@ -872,16 +873,17 @@ public final class Planner {
         @Override
         public RelNode toRel(org.apache.calcite.plan.RelOptTable.ToRelContext context,
                              org.apache.calcite.plan.RelOptTable table) {
-            RelNode scan = org.apache.calcite.rel.logical.LogicalTableScan.create(context.getCluster(), table,
+            org.apache.calcite.rel.logical.LogicalTableScan scan = org.apache.calcite.rel.logical.LogicalTableScan.create(
+                context.getCluster(), table,
                 context.getTableHints());
             if (source.getQuerySourcesCount() == 0 || !expandQuerySources.get()) {
                 return scan;
             }
             RelDataType rowType = table.getRowType();
-            List<RelNode> inputs = new ArrayList<>();
-            if (!physicalSources().isEmpty()) {
-                inputs.add(scan);
-            }
+            /// Its physical sources, too, expanded here rather than by EXPAND_SOURCES: a scan of this logical source among
+            /// its own query sources would read as if it read itself.
+            List<RelNode> inputs = new ArrayList<>(
+                nes.calcite.logical.NesLogical.physicalScans(scan));
             for (String query : source.getQuerySourcesList()) {
                 RelNode rel = context.expandView(rowType, query, List.of(), List.of(name())).rel;
                 if (rel.getRowType().getFieldCount() != rowType.getFieldCount()) {
