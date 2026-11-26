@@ -285,7 +285,7 @@
         protobufPackages = pkgs.callPackage ./.nix/protobuf/package.nix packageToolchainArgs;
         grpcPackages = pkgs.callPackage ./.nix/grpc/package.nix packageToolchainArgs;
         # OpenVINO 2025.3.0 uses CPU feature flags that newer xbyak releases removed; this is the version vcpkg builds it with.
-        xbyakBasePkg = pkgs.xbyak.overrideAttrs (_: rec {
+        xbyakBasePkg = pkgs.xbyak.overrideAttrs (old: rec {
           version = "7.28";
           src = pkgs.fetchFromGitHub {
             owner = "herumi";
@@ -293,6 +293,8 @@
             rev = "v${version}";
             hash = "sha256-jBxpNeA2Ed13zpJ++ODsjKgSC14z/RTFX3px4SapeS0=";
           };
+          # prefetch* takes a memory operand of any size (oneDNN writes prefetcht0(byte[...])); see the vcpkg port.
+          patches = (old.patches or [ ]) ++ [ ./vcpkg/vcpkg-registry/ports/xbyak/prefetch-any-mem-size.patch ];
         });
         openvinoPackages = pkgs.callPackage ./.nix/openvino/package.nix (packageToolchainArgs // { xbyak = xbyakBasePkg; });
 
