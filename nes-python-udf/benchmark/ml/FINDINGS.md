@@ -3,6 +3,14 @@
 Results of `run.sh` (codon_diff, Codon with PYTHON_COMPAT, against the CPython of `env.sh`). The case NOTES.md files have
 the details per model.
 
+## E147, 2026-11-26: ndarray.tobytes() returns bytes (NES 017d2eda7c, Codon fork b57f338)
+
+`run.sh`, `results/E147-ml-codon.jsonl`. `bytes` and `bytearray` moved from the NES compat plugin into the fork's stdlib,
+so stdlib numpy returns `bytes` from `tobytes()` and `len()` counts bytes (it counted UTF-8 code points before:
+`repros/min_tobytes_len.py`). `np.frombuffer` takes str, bytes and bytearray. No status changes against E143: all port
+files ok. The new rejects are verbatim files of the cases added since E143 (transformers, PIL, torch shim gaps).
+Systests udf, inference and explain: 416 queries pass, the 6 known environment failures remain (Numba, test venvs).
+
 ## E146, 2026-11-26: end to end with stock model exports (NES 367d37ced6 and 972db55037, Codon fork ffa63fe)
 
 `e2e_bench.py` with `model.json` per case, `results/E146-ml-e2e.jsonl`, chart `results/E146-ml-exports.png`
