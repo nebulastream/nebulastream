@@ -36,6 +36,21 @@ def nes_unicode_flags(code_point: i32) -> u32:
     pass
 
 @C
+@pure
+def nes_unicode_count(data: Ptr[byte], size: int) -> int:
+    pass
+
+@C
+@pure
+def nes_unicode_is_ascii(data: Ptr[byte], size: int) -> int:
+    pass
+
+@C
+@pure
+def nes_unicode_offset(data: Ptr[byte], size: int, index: int) -> int:
+    pass
+
+@C
 def nes_unicode_map(code_point: i32, kind: int, out: Ptr[i32]) -> int:
     pass
 
@@ -326,25 +341,11 @@ class str:
     # NES: UTF-8 helpers. Offsets count bytes, indexes count code points.
 
     def _nes_code_points(self) -> int:
-        p = self.ptr
-        n = self.len
-        count = 0
-        i = 0
-        while i < n:
-            if (int(p[i]) & 0xC0) != 0x80:
-                count += 1
-            i += 1
-        return count
+        # simdutf: the bytes that are not continuation bytes, with SIMD
+        return nes_unicode_count(self.ptr, self.len)
 
     def _nes_is_ascii(self) -> bool:
-        p = self.ptr
-        n = self.len
-        i = 0
-        while i < n:
-            if int(p[i]) >= 0x80:
-                return False
-            i += 1
-        return True
+        return nes_unicode_is_ascii(self.ptr, self.len) != 0
 
     def _nes_char_length(self, offset: int) -> int:
         n = _nes_sequence_length(int(self.ptr[offset]))
@@ -374,17 +375,7 @@ class str:
 
     def _nes_offset(self, index: int) -> int:
         """The byte offset of the code point index; .len for the index len(self)."""
-        p = self.ptr
-        n = self.len
-        k = 0
-        i = 0
-        while i < n:
-            if (int(p[i]) & 0xC0) != 0x80:
-                if k == index:
-                    return i
-                k += 1
-            i += 1
-        return n
+        return nes_unicode_offset(self.ptr, self.len, index)
 
     def _nes_index(self, offset: int) -> int:
         """The code point index of the byte offset."""

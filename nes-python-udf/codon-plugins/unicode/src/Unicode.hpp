@@ -70,3 +70,13 @@ extern "C" int64_t nes_unicode_combining(int32_t codePoint);
 /// Normalizes the valid UTF-8 data[0, size) to the form and returns the size of the result in bytes, or -1 for an unknown
 /// form. Writes the result to out only if it fits into capacity bytes; the caller calls again with a larger buffer.
 extern "C" int64_t nes_unicode_normalize(const uint8_t* data, int64_t size, int64_t form, uint8_t* out, int64_t capacity);
+
+/// The number of code points of UTF-8 bytes: the bytes that are not continuation bytes (simdutf::count_utf8, SIMD).
+extern "C" int64_t nes_unicode_count(const uint8_t* data, int64_t size);
+
+/// 1 if all bytes are below 0x80, else 0 (simdutf::validate_ascii).
+extern "C" int64_t nes_unicode_is_ascii(const uint8_t* data, int64_t size);
+
+/// The byte offset of the code point with the given index, or size if there are not that many. Whole blocks before it are
+/// skipped by counting their code points with SIMD; the block that holds it is scanned byte by byte.
+extern "C" int64_t nes_unicode_offset(const uint8_t* data, int64_t size, int64_t index);

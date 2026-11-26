@@ -12,6 +12,7 @@
 
 include("${PROJECT_SOURCE_DIR}/nes-python-udf/codon-sdk/cmake/NESCodonPlugin.cmake")
 find_package(utf8proc CONFIG REQUIRED)
+find_package(simdutf CONFIG REQUIRED)
 
 # Shadows Codon's stdlib str methods (internal/str.codon) with methods that work on code points, as CPython's do, instead
 # of bytes. The natives give the Unicode properties and case mappings: utf8proc and tables generated from CPython
@@ -27,6 +28,9 @@ add_codon_extension_plugin(nes-codon-unicode-plugin
         nes_unicode_category
         nes_unicode_combining
         nes_unicode_normalize
+        nes_unicode_count
+        nes_unicode_is_ascii
+        nes_unicode_offset
     NATIVE_SYMBOL_HEADERS Unicode.hpp
-    LINK_LIBRARIES utf8proc::utf8proc)
+    LINK_LIBRARIES utf8proc::utf8proc simdutf::simdutf)
 target_include_directories(nes-codon-unicode-plugin PRIVATE src)

@@ -21,6 +21,7 @@
 #include <string>
 #include <utility>
 #include <UnicodeTables.hpp>
+#include <simdutf.h>
 #include <utf8proc.h>
 
 namespace
@@ -308,4 +309,44 @@ extern "C" int64_t nes_unicode_normalize(const uint8_t* data, const int64_t size
         std::ranges::copy(result, out);
     }
     return resultSize;
+}
+
+extern "C" int64_t nes_unicode_count(const uint8_t* data, const int64_t size)
+{
+    return static_cast<int64_t>(simdutf::count_utf8(reinterpret_cast<const char*>(data), static_cast<size_t>(size)));
+}
+
+extern "C" int64_t nes_unicode_is_ascii(const uint8_t* data, const int64_t size)
+{
+    return simdutf::validate_ascii(reinterpret_cast<const char*>(data), static_cast<size_t>(size)) ? 1 : 0;
+}
+
+extern "C" int64_t nes_unicode_offset(const uint8_t* data, const int64_t size, const int64_t index)
+{
+    constexpr int64_t Block = 256;
+    int64_t offset = 0;
+    int64_t count = 0;
+    /// A block can be skipped if all code points that start in it have smaller indexes than the one asked for.
+    while (offset + Block <= size)
+    {
+        const auto inBlock = nes_unicode_count(data + offset, Block);
+        if (count + inBlock > index)
+        {
+            break;
+        }
+        count += inBlock;
+        offset += Block;
+    }
+    for (; offset < size; ++offset)
+    {
+        if ((data[offset] & 0xC0) != 0x80)
+        {
+            if (count == index)
+            {
+                return offset;
+            }
+            ++count;
+        }
+    }
+    return size;
 }
