@@ -14,7 +14,7 @@ add_library(nes-nautilus-test-util STATIC
         src/DataStructureTestUtils.cpp
         src/NautilusTestUtils.cpp
         src/TestTupleBuffer.cpp
-        src/TestableBTree.cpp
+        # src/TestableBTree.cpp: not built yet, it needs the CompilationContext API and test helpers of later PoC-branch commits
         src/TestablePagedVector.cpp
         src/TestableChainedHashMap.cpp
         src/TestableBloomFilter.cpp
