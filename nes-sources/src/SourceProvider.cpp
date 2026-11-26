@@ -52,7 +52,8 @@ SourceProvider::lower(OriginId originId, BackpressureListener backpressureListen
         /// A source that reads bytes, such as a file, in the NATIVE format: the bytes are the tuples, and nothing formats them. Sources
         /// that add metadata pass on tuple buffers and count the tuples themselves.
         size_t rawTupleSize = 0;
-        if (sourceDescriptor.getInputFormatType() == Identifier::parse("NATIVE") && !source->addsMetadata())
+        /// A source that provides its own buffers sets their numbers of tuples and may store VARSIZED fields as child buffers.
+        if (sourceDescriptor.getInputFormatType() == Identifier::parse("NATIVE") && !source->addsMetadata() && !source->providesBuffers())
         {
             const auto& schema = sourceDescriptor.getSchema();
             if (std::ranges::any_of(schema, [](const auto& field) { return field.getDataType().type == DataType::Type::VARSIZED; }))

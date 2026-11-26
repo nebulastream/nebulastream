@@ -1,0 +1,55 @@
+# name: sources/Video.test
+# description: The Video source decodes a video file with ffmpeg and emits one tuple per frame in the NATIVE format: FRAME,
+# TS (ms), WIDTH, HEIGHT and IMAGE (the pixels). The clip has 10 H.264 frames at 10 fps, 32x16, alternately black and white.
+# groups: [Sources, Video, PythonUDF]
+
+CREATE LOGICAL SOURCE frames(frame UINT64 NOT NULL, ts UINT64 NOT NULL, width UINT32 NOT NULL, height UINT32 NOT NULL, image VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR frames TYPE Video SET(
+       'NATIVE' AS INPUT_FORMATTER."TYPE",
+       'TESTDATA/small/video/blink_32x16_10fps.mp4' AS "SOURCE".URL
+);
+
+CREATE FUNCTION bright (image VARSIZED NOT NULL BYTES) RETURNS INT64 EXECUTION INLINE ENTRYPOINT 'video_udfs.bright';
+
+# rgb24 by default: 32 * 16 * 3 bytes per frame
+SELECT frame, ts, width, height, bright(image) AS b FROM frames
+INTO file();
+----
+0 0 32 16 0
+1 100 32 16 1
+2 200 32 16 0
+3 300 32 16 1
+4 400 32 16 0
+5 500 32 16 1
+6 600 32 16 0
+7 700 32 16 1
+8 800 32 16 0
+9 900 32 16 1
+
+CREATE LOGICAL SOURCE small_frames(ts INT64, image VARSIZED NOT NULL, frame INT32 NOT NULL);
+CREATE PHYSICAL SOURCE FOR small_frames TYPE Video SET(
+       'NATIVE' AS INPUT_FORMATTER."TYPE",
+       'TESTDATA/small/video/blink_32x16_10fps.mp4' AS "SOURCE".URL,
+       'gray' AS "SOURCE".PIXEL_FORMAT,
+       16 AS "SOURCE".WIDTH,
+       3 AS "SOURCE".EVERY_NTH
+);
+
+CREATE FUNCTION byte_length (image VARSIZED NOT NULL BYTES) RETURNS INT64 EXECUTION INLINE ENTRYPOINT 'video_udfs.byte_length';
+
+# Any field order and a nullable field; gray, scaled to 16 x 8 (the height keeps the aspect ratio), every third frame
+SELECT frame, ts, byte_length(image) AS n, bright(image) AS b FROM small_frames
+INTO file();
+----
+0 0 128 0
+3 300 128 1
+6 600 128 0
+9 900 128 1
+
+# Frames in event-time windows: the number of white frames per second (TS is the event time)
+SELECT start, end, SUM(bright(image)) AS white FROM frames
+WINDOW TUMBLING(ts, SIZE 500 MS)
+INTO file();
+----
+0 500 2
+500 1000 3
