@@ -44,6 +44,7 @@
 #include <ExecutionContext.hpp>
 #include <PythonPhysicalFunction.hpp>
 #include <PythonUdfCompiler.hpp>
+#include <static.hpp>
 #include <val.hpp>
 #include <val_arith.hpp>
 #include <val_bool.hpp>
@@ -103,7 +104,7 @@ void CodonUdfAggregationPhysicalFunction::lift(
 {
     Record row;
     nautilus::val<bool> anyNull{false};
-    for (size_t index = 0; index < argumentFunctions.size(); ++index)
+    for (nautilus::static_val<uint64_t> index = 0; index < argumentFunctions.size(); ++index)
     {
         const auto value = argumentFunctions[index].execute(record, pipelineMemoryProvider.arena);
         if (argumentTypes[index].nullable)
@@ -161,7 +162,7 @@ Record CodonUdfAggregationPhysicalFunction::lower(
 
     /// First pass: the total size of each VARSIZED argument.
     std::vector<nautilus::val<uint64_t>> varSizedTotals;
-    for (size_t index = 0; index < argumentTypes.size(); ++index)
+    for (nautilus::static_val<uint64_t> index = 0; index < argumentTypes.size(); ++index)
     {
         varSizedTotals.emplace_back(0);
     }
@@ -175,7 +176,7 @@ Record CodonUdfAggregationPhysicalFunction::lower(
         for (auto rowIt = rowsRef.begin(); rowIt != rowsEnd; ++rowIt)
         {
             const auto row = *rowIt;
-            for (size_t index = 0; index < argumentTypes.size(); ++index)
+            for (nautilus::static_val<uint64_t> index = 0; index < argumentTypes.size(); ++index)
             {
                 if (argumentTypes[index].type == DataType::Type::VARSIZED)
                 {
@@ -186,10 +187,13 @@ Record CodonUdfAggregationPhysicalFunction::lower(
     }
 
     /// The columns in the arena: the values of a fixed-size argument; the concatenated values and n + 1 int64 offsets of a VARSIZED one.
+    /// The loops over the arguments use static_val indices: Nautilus identifies trace points by their call stack, so two
+    /// arguments of the same type would otherwise trace the same operation twice at one point, which the tracer takes for a
+    /// loop ("Invalid trace").
     std::vector<nautilus::val<int8_t*>> values;
     std::vector<nautilus::val<int8_t*>> offsets;
     std::vector<nautilus::val<uint64_t>> valueSizes;
-    for (size_t index = 0; index < argumentTypes.size(); ++index)
+    for (nautilus::static_val<uint64_t> index = 0; index < argumentTypes.size(); ++index)
     {
         if (argumentTypes[index].type == DataType::Type::VARSIZED)
         {
@@ -207,7 +211,7 @@ Record CodonUdfAggregationPhysicalFunction::lower(
 
     /// Second pass: copy the rows into the columns.
     std::vector<nautilus::val<uint64_t>> cursors;
-    for (size_t index = 0; index < argumentTypes.size(); ++index)
+    for (nautilus::static_val<uint64_t> index = 0; index < argumentTypes.size(); ++index)
     {
         cursors.emplace_back(0);
     }
@@ -215,7 +219,7 @@ Record CodonUdfAggregationPhysicalFunction::lower(
     for (auto rowIt = rowsRef.begin(); rowIt != rowsEnd; ++rowIt)
     {
         const auto row = *rowIt;
-        for (size_t index = 0; index < argumentTypes.size(); ++index)
+        for (nautilus::static_val<uint64_t> index = 0; index < argumentTypes.size(); ++index)
         {
             const auto value = row.read(argumentFieldName(index));
             if (argumentTypes[index].type == DataType::Type::VARSIZED)
@@ -237,7 +241,7 @@ Record CodonUdfAggregationPhysicalFunction::lower(
 
     Record call;
     size_t column = 0;
-    for (size_t index = 0; index < argumentTypes.size(); ++index)
+    for (nautilus::static_val<uint64_t> index = 0; index < argumentTypes.size(); ++index)
     {
         call.write(lowerColumnName(column++), VarVal{VariableSizedData{values[index], valueSizes[index]}});
         if (argumentTypes[index].type == DataType::Type::VARSIZED)
