@@ -92,6 +92,30 @@ class Case:
         self.pre_rows = self.headers[("port", "pre")]["inputs"]
         self.post_rows = self.headers[("port", "post")]["inputs"]
         self.model = os.path.join(os.environ["ML_MODELS"], self.name, "model.onnx")
+        self.pre_rows = self.rows_without_errors("port_pre.py", self.pre_rows, self.pre_args)
+
+    def rows_without_errors(self, file_name, rows, args):
+        """The input rows on which the UDF does not raise in CPython: in a query an exception fails the query (the audio
+        inputs have a row with a wrong sample rate on purpose)."""
+        work = os.path.join("/tmp", f"nes-e2e-rows-{os.getpid()}.json")
+        with open(work, "w", encoding="utf-8") as file:
+            json.dump(rows, file)
+        code = ("import importlib.util,json,sys,base64\n"
+                "sys.path[:0]=json.loads(sys.argv[3])\n"
+                "s=importlib.util.spec_from_file_location('m',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m)\n"
+                "rows=json.load(open(sys.argv[2]));kinds=json.loads(sys.argv[4]);ok=[]\n"
+                "for i,r in enumerate(rows):\n"
+                "    r=[base64.b64decode(v['b64']) if k=='BYTES' else v for v,k in zip(r,kinds)]\n"
+                "    try:\n        m.pre(*r); ok.append(i)\n    except Exception:\n        pass\n"
+                "print(json.dumps(ok))")
+        completed = subprocess.run([*os.environ["ML_PYTHON"].split(), "-c", code, os.path.join(self.directory, file_name), work,
+                                    json.dumps(self.headers[("port", "pre")]["import_paths"]), json.dumps(args)],
+                                   capture_output=True, text=True, timeout=600)
+        os.remove(work)
+        keep = json.loads(completed.stdout.strip().splitlines()[-1])
+        if len(keep) < len(rows):
+            print(f"{self.name}: {len(rows) - len(keep)} of {len(rows)} pre rows raise in CPython, left out", flush=True)
+        return [rows[i] for i in keep]
 
     def pre_fields(self):
         return [f"a{i}" for i in range(len(self.pre_args))]
