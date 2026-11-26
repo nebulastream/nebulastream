@@ -1,0 +1,125 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# NES: scipy.optimize of the SciPy shim: linear_sum_assignment, with the algorithm of SciPy (rectangular_lsap.cpp: the
+# shortest augmenting path method of Crouse, "On implementing 2D rectangular assignment algorithms", 2016). The same
+# algorithm with the same tie rules gives the same assignment as SciPy, also when several assignments have the minimal cost.
+
+import numpy as np
+
+
+def _augmenting_path(nc: int, cost: List[float], u: List[float], v: List[float], path: List[int], row4col: List[int],
+                     shortest: List[float], cur_row: int, sr: List[bool], sc: List[bool], remaining: List[int]):
+    inf = float("inf")
+    min_val = 0.0
+    num_remaining = nc
+    for it in range(nc):
+        remaining[it] = nc - it - 1
+    for k in range(len(sr)):
+        sr[k] = False
+    for k in range(nc):
+        sc[k] = False
+        shortest[k] = inf
+    sink = -1
+    i = cur_row
+    while sink == -1:
+        index = -1
+        lowest = inf
+        sr[i] = True
+        base = i * nc
+        for it in range(num_remaining):
+            j = remaining[it]
+            r = min_val + cost[base + j] - u[i] - v[j]
+            if r < shortest[j]:
+                path[j] = i
+                shortest[j] = r
+            if shortest[j] < lowest or (shortest[j] == lowest and row4col[j] == -1):
+                lowest = shortest[j]
+                index = it
+        min_val = lowest
+        if min_val == inf:
+            return -1, min_val
+        j = remaining[index]
+        if row4col[j] == -1:
+            sink = j
+        else:
+            i = row4col[j]
+        sc[j] = True
+        num_remaining -= 1
+        remaining[index] = remaining[num_remaining]
+    return sink, min_val
+
+
+def _solve(nr: int, nc: int, cost: List[float]) -> List[int]:
+    """col4row of the minimal assignment of a nr x nc matrix (row-major), nr <= nc."""
+    u = [0.0] * nr
+    v = [0.0] * nc
+    shortest = [0.0] * nc
+    path = [-1] * nc
+    col4row = [-1] * nr
+    row4col = [-1] * nc
+    sr = [False] * nr
+    sc = [False] * nc
+    remaining = [0] * nc
+    for cur_row in range(nr):
+        sink, min_val = _augmenting_path(nc, cost, u, v, path, row4col, shortest, cur_row, sr, sc, remaining)
+        if sink < 0:
+            raise ValueError("cost matrix is infeasible")
+        u[cur_row] += min_val
+        for i in range(nr):
+            if sr[i] and i != cur_row:
+                u[i] += min_val - shortest[col4row[i]]
+        for j in range(nc):
+            if sc[j]:
+                v[j] -= min_val - shortest[j]
+        j = sink
+        while True:
+            i = path[j]
+            row4col[j] = i
+            previous = col4row[i]
+            col4row[i] = j
+            j = previous
+            if i == cur_row:
+                break
+    return col4row
+
+
+def linear_sum_assignment(cost_matrix, maximize: bool = False):
+    """The rows and the columns of a minimal (maximal with maximize) assignment, as two int arrays sorted by row."""
+    c = np.asarray(cost_matrix)
+    if c.ndim != 2:
+        raise ValueError(f"expected a matrix (2-D array), got a {c.ndim}-D array")
+    nr = c.shape[0]
+    nc = c.shape[1]
+    transpose = nc < nr
+    rows = nc if transpose else nr
+    cols = nr if transpose else nc
+    cost = [0.0] * (rows * cols)
+    for i in range(nr):
+        for j in range(nc):
+            value = float(c[i, j])
+            if maximize:
+                value = -value
+            if value != value or value == -float("inf"):
+                raise ValueError("matrix contains invalid numeric entries")
+            if transpose:
+                cost[j * cols + i] = value
+            else:
+                cost[i * cols + j] = value
+    if rows == 0:
+        return np.zeros(0, dtype=int), np.zeros(0, dtype=int)
+    col4row = _solve(rows, cols, cost)
+    if not transpose:
+        return np.arange(rows), np.array(col4row)
+    # The solved rows are the columns of the input: sort the pairs by the input's row.
+    order = sorted(range(rows), key=lambda k: col4row[k])
+    return np.array([col4row[k] for k in order]), np.array(order)

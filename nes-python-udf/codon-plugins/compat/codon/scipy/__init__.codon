@@ -10,4 +10,5 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# NES: a shim of SciPy for Codon UDFs (SciPy is native code): only scipy.special.softmax.
+# NES: a shim of SciPy for Codon UDFs (SciPy is native code): scipy.special.softmax and
+# scipy.optimize.linear_sum_assignment.
