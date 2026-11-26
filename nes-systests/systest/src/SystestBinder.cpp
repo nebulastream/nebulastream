@@ -138,11 +138,20 @@ struct SystestBinder::Impl
         {
             udfCatalog->removeUdf(udfName);
         }
-        /// Make the Python UDF modules (nes-systests/udf/pyudfs) importable by the Python bridge.
+        /// Make the Python UDF modules (nes-systests/udf/pyudfs) importable by the Python bridge. Directories that the caller
+        /// already put on NES_UDF_PATH stay on it, after pyudfs (benchmarks keep their UDF modules outside the repository).
         if (!std::string_view{SYSTEST_PY_UDF_PATH}.empty())
         {
+            /// NOLINTNEXTLINE(concurrency-mt-unsafe)
+            const char* existing = std::getenv("NES_UDF_PATH");
+            std::string path{SYSTEST_PY_UDF_PATH};
+            if (existing != nullptr && *existing != '\0' && !std::string_view{existing}.starts_with(SYSTEST_PY_UDF_PATH))
+            {
+                path += ":";
+                path += existing;
+            }
             /// NOLINTNEXTLINE(concurrency-mt-unsafe,misc-include-cleaner)
-            setenv("NES_UDF_PATH", SYSTEST_PY_UDF_PATH, /*overwrite=*/1);
+            setenv("NES_UDF_PATH", path.c_str(), /*overwrite=*/1);
         }
         BoundTestFile bound;
         for (const auto& [sql, expectedError] : std::views::zip(setupSql, expectedErrors))
