@@ -378,8 +378,10 @@ public final class Planner {
             }
         }
         CalciteSchema schema = CalciteSchema.createRootSchema(false);
+        /// Off for a conversion that shows the query before its query sources are expanded (see below).
+        java.util.concurrent.atomic.AtomicBoolean expandQuerySources = new java.util.concurrent.atomic.AtomicBoolean(true);
         for (Source source : sources) {
-            schema.add(source.getName(), new SourceTable(source, eventTimeFields));
+            schema.add(source.getName(), new SourceTable(source, eventTimeFields, expandQuerySources));
         }
         Properties properties = new Properties();
         properties.setProperty(CalciteConnectionProperty.CASE_SENSITIVE.camelName(), "false");
@@ -405,11 +407,24 @@ public final class Planner {
             catalog, cluster, provider.getSqlToRelConverterConfig());
         SqlToRelConverter converter = new SqlToRelConverter(
             querySources, validator, catalog, cluster, StandardConvertletTable.INSTANCE, provider.getSqlToRelConverterConfig());
+        /// The query sources are expanded while the query is converted. With any, the steps show the query before, too: a
+        /// second conversion that reads each logical source as one scan.
+        boolean withQuerySources = sources.stream().anyMatch(source -> source.getQuerySourcesCount() > 0);
+        if (withQuerySources) {
+            expandQuerySources.set(false);
+            steps.add("converted from SQL", "Calcite: SqlToRelConverter", new SqlToRelConverter(querySources, validator, catalog,
+                cluster, StandardConvertletTable.INSTANCE, provider.getSqlToRelConverterConfig())
+                .convertQuery(validated, false, true).rel);
+            expandQuerySources.set(true);
+        }
         RelRoot root = converter.convertQuery(validated, false, true);
 
         /// IN/EXISTS/scalar subqueries and LATERAL become (semi/anti) joins and aggregations.
         RelBuilder relBuilder = RelFactories.LOGICAL_BUILDER.create(cluster, catalog);
-        RelNode optimized = steps.add("converted from SQL", "Calcite: SqlToRelConverter", root.rel);
+        RelNode optimized = withQuerySources
+            ? steps.add("query sources expanded as views", "Calcite: SqlToRelConverter, with our ViewExpander (QuerySources)",
+                root.rel)
+            : steps.add("converted from SQL", "Calcite: SqlToRelConverter", root.rel);
         optimized = steps.rules("subqueries removed", "rules: Calcite's, selected by us", REMOVE_SUBQUERIES, optimized);
         /// After the subqueries are removed: rules do not look into subqueries, which may call table functions, too.
         optimized = steps.rules("table functions rewritten (MODEL_INFERENCE, anonymous sources)",
@@ -815,6 +830,7 @@ public final class Planner {
     public static final class SourceTable extends AbstractTable implements org.apache.calcite.schema.TranslatableTable {
         private final Source source;
         private final Set<String> eventTimeFields;
+        private final java.util.concurrent.atomic.AtomicBoolean expandQuerySources;
 
         public String name() {
             return source.getName();
@@ -824,9 +840,10 @@ public final class Planner {
             return source.getPhysicalSourcesList();
         }
 
-        SourceTable(Source source, Set<String> eventTimeFields) {
+        SourceTable(Source source, Set<String> eventTimeFields, java.util.concurrent.atomic.AtomicBoolean expandQuerySources) {
             this.source = source;
             this.eventTimeFields = eventTimeFields;
+            this.expandQuerySources = expandQuerySources;
         }
 
         @Override
@@ -834,7 +851,7 @@ public final class Planner {
                              org.apache.calcite.plan.RelOptTable table) {
             RelNode scan = org.apache.calcite.rel.logical.LogicalTableScan.create(context.getCluster(), table,
                 context.getTableHints());
-            if (source.getQuerySourcesCount() == 0) {
+            if (source.getQuerySourcesCount() == 0 || !expandQuerySources.get()) {
                 return scan;
             }
             RelDataType rowType = table.getRowType();

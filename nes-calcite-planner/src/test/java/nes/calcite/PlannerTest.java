@@ -1142,6 +1142,13 @@ class PlannerTest {
                 withPhysicalSources(stream("s2"), 21), edge, all)));
         assertEquals(List.of(11L, 21L, 31L), planned.all(PhysicalOperator::hasSource).stream()
             .map(source -> source.getSource().getPhysicalSourceId()).sorted().toList(), planned.explain());
+        /// The steps show the query before and after its query sources are expanded.
+        List<String> steps = planned.response().getStepsList().stream().map(nes.calcite.proto.PlanStep::getName).toList();
+        assertEquals(List.of("converted from SQL", "query sources expanded as views"), steps.subList(0, 2));
+        assertTrue(planned.response().getSteps(0).getPlan().contains("table=[[all_rows]]"),
+            planned.response().getSteps(0).getPlan());
+        assertFalse(planned.response().getSteps(1).getPlan().contains("table=[[all_rows]]"),
+            planned.response().getSteps(1).getPlan());
     }
 
     @Test
