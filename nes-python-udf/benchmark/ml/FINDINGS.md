@@ -3,6 +3,19 @@
 Results of `run.sh` (codon_diff, Codon with PYTHON_COMPAT, against the CPython of `env.sh`). The case NOTES.md files have
 the details per model.
 
+## E148, 2026-11-26: text_zeroshot runs after the OpenVINO xbyak fix (NES ec0c4f1c62, OpenVINO port-version 3)
+
+`e2e_bench.py`, `results/E148-ml-e2e.jsonl`. Cause of the E146 failure, found with Undo: oneDNN's SSE4.1 sgemm kernel
+emits `prefetcht0(byte[...])`, which the system xbyak 7.28 of the vcpkg port rejects (`ERR_BAD_MEM_SIZE`, strict
+operand size check). xbyak keeps the error per thread and nothing clears it, so every later JIT kernel on that worker
+thread failed, here DeBERTa's i32 -> f32 reorder. The port now builds oneDNN and the CPU plugin with
+`XBYAK_STRICT_CHECK_MEM_REG_SIZE=0`.
+
+- text_zeroshot end to end, INLINE port: 740 ms per row (E140, wrapper export with 5 padded pairs: 2951 ms), 4.0x.
+- text_sst2 48 ms and text_qa 122 ms per row (E146: 44 and 104): no speed change from the fix, within run noise.
+- A first attempt with one OpenVINO thread per inference (74a1617acb, reverted) hid the error: OpenVINO's single-stream
+  path swallows the exception and keeps the task queued, and the next query ran it on a destroyed request (SIGSEGV).
+
 ## E147, 2026-11-26: ndarray.tobytes() returns bytes (NES 017d2eda7c, Codon fork b57f338)
 
 `run.sh`, `results/E147-ml-codon.jsonl`. `bytes` and `bytearray` moved from the NES compat plugin into the fork's stdlib,
