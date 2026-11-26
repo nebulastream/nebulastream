@@ -111,17 +111,12 @@ public:
     {
         const std::scoped_lock lock(mutex);
         /// Without pinning disabled, OpenVINO pins every worker thread that runs an inference to the same core.
-        /// One thread per inference: the vcpkg port builds OpenVINO with THREADING=SEQ, so more threads do not run in
-        /// parallel (DeBERTa takes 495 ms per inference with 1, 2 or 8 threads), and with more than one, oneDNN cannot
-        /// create the i32 -> f32 reorder of DeBERTa's relative positions for a dynamic sequence length ("Reorder node ...
-        /// could not create a primitive"). The worker threads give the parallelism: each runs its own inference.
         return core.compile_model(
             getOrRead(model),
             "CPU",
             ov::hint::execution_mode(ov::hint::ExecutionMode::ACCURACY),
             ov::hint::performance_mode(ov::hint::PerformanceMode::LATENCY),
-            ov::hint::enable_cpu_pinning(false),
-            ov::inference_num_threads(1));
+            ov::hint::enable_cpu_pinning(false));
     }
 
 private:
