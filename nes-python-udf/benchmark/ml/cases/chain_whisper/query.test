@@ -1,0 +1,65 @@
+# name: ml/chain_whisper/query.test
+# description: Speech recognition with openai/whisper-tiny and greedy decoding (English, transcribe, no timestamps, at
+# most 64 new tokens). The decoder runs once per generated token, a loop that a query cannot express. Two variants:
+# (a) the loop inside ONE model: pre (Codon INLINE, PYTHON_COMPAT: the log-mel features) -> MODEL_INFERENCE(whisper_loop)
+#     (encoder + greedy decoding loop as one ONNX graph with a Loop node; output: the token ids as float32) -> post
+#     (Codon INLINE: byte-level BPE decoding of the ids).
+# (b) the model inside ONE UDF: verbatim_udf.transcribe (IN_PROCESS, CPython with torch and transformers of the venv)
+#     runs WhisperProcessor + WhisperForConditionalGeneration.generate from audio to text, no MODEL_INFERENCE.
+# The quoted UDF gives the transcript as a JSON string (the transcripts start with a space and contain commas).
+# Rows: the 5 LibriSpeech clips, 1 s silence, 2 s 440 Hz sine, 1 s white noise and a 0.1 s clip of cases/audio_wav2vec2
+# (16 kHz), as written by prepare.py to $ML_MODELS/chain_whisper/data/chain_whisper/clips.csv.
+# Expected results: the port chain in CPython with onnxruntime, and verbatim_udf.transcribe in CPython (prepare.py
+# prints both; they are the same).
+# Run (from the repository, see NOTES.md):
+#   NES_UDF_PATH=nes-python-udf/benchmark/ml/cases/chain_whisper:nes-python-udf/benchmark/ml/lib:nes-python-udf/benchmark/ml/generated \
+#   <build>/nes-systests/systest/systest -t nes-python-udf/benchmark/ml/cases/chain_whisper/query.test \
+#   --data $ML_MODELS/chain_whisper/data --workingDir <tmp> -c nes-python-udf/benchmark/harness/single-node.yaml -- \
+#   --worker.query_engine.number_of_worker_threads=1 --worker.python_udf.venv=/data-ssd/lukas/nes-ml-venv-314
+# groups: [PythonUdf, Inference]
+
+CREATE LOGICAL SOURCE clips(rate INT64 NOT NULL, audio VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR clips TYPE File;
+ATTACH FILE chain_whisper/clips.csv
+
+CREATE MODEL whisper_loop ('/data-ssd/lukas/nes-ml-models/chain_whisper/model.onnx')
+INPUT (features VARSIZED)
+OUTPUT (token_ids VARSIZED);
+
+CREATE FUNCTION pre (rate INT64 NOT NULL, audio VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT ENTRYPOINT 'port_pre.pre';
+CREATE FUNCTION post (token_ids VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT ENTRYPOINT 'port_post.post';
+CREATE FUNCTION whisper_udf (rate INT64 NOT NULL, audio VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION IN_PROCESS ENTRYPOINT 'verbatim_udf.transcribe';
+
+CREATE FUNCTION quoted (text VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE AS $python$
+    import json
+
+    return json.dumps(text)
+$python$;
+
+# (a) pre INLINE -> MODEL_INFERENCE(whisper_loop) -> post INLINE
+SELECT quoted(ASSERT_NOT_NULL(post(token_ids))) AS transcript
+FROM MODEL_INFERENCE(whisper_loop, (SELECT ASSERT_NOT_NULL(pre(rate, audio)) AS features FROM clips))
+INTO FILE();
+----
+" The 20s."
+" He doesn't work at all."
+" Oh no, I'm quite sure he didn't."
+" This is physically impossible when conscious."
+" just thrust and parry and victory to the stronger."
+" you"
+" You"
+" you"
+" you"
+
+# (b) one IN_PROCESS UDF with the published code (generate() inside)
+SELECT quoted(ASSERT_NOT_NULL(whisper_udf(rate, audio))) AS transcript FROM clips INTO FILE();
+----
+" The 20s."
+" He doesn't work at all."
+" Oh no, I'm quite sure he didn't."
+" This is physically impossible when conscious."
+" just thrust and parry and victory to the stronger."
+" you"
+" You"
+" you"
+" you"
