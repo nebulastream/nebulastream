@@ -327,7 +327,9 @@ def main():
         extra = len(case.post_args) - 1
         assert case.spec or case.post_args[:extra] == case.pre_args[:extra], (case.name, case.post_args, case.pre_args)
         passthrough = "".join(f"a{i}, " for i in range(extra))
-        e2e_post_args = "".join(expression(f"a{i}", case.pre_args[i]) + ", " for i in range(extra)) + "probabilities"
+        # model.json cases build their queries in spec_e2e_sql; their post may take more arguments than the pre has
+        e2e_post_args = None if case.spec else \
+            "".join(expression(f"a{i}", case.pre_args[i]) + ", " for i in range(extra)) + "probabilities"
 
         raw_pre = raw_base64_args(case, case.pre_args, case.pre_rows)
         sources = []
