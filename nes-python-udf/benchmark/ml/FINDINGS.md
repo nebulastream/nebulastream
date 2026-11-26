@@ -3,6 +3,38 @@
 Results of `run.sh` (codon_diff, Codon with PYTHON_COMPAT, against the CPython of `env.sh`). The case NOTES.md files have
 the details per model.
 
+## E134, 2026-11-26: end to end in NES queries, INLINE against IN_PROCESS (NES 31bfa85e0a, Codon fork 508544f)
+
+`e2e_bench.py`, `results/E134-ml-e2e.jsonl`, chart `results/E134-ml-e2e.png` (`plot_e2e.py`). Systest benchmark mode,
+single-node topology, one worker thread, Void sink. Query shapes: pre only, post only, pre + MODEL_INFERENCE + post
+(`ASSERT_NOT_NULL(pre(...))` as the model input). Variants: INLINE (Codon, PYTHON_COMPAT) with the port, INLINE with the
+published code where Codon compiles it (5 post UDFs, torch/scipy shims, labels as globals), IN_PROCESS (CPython 3.14 of
+the bridge with the venv /data-ssd/lukas/nes-ml-venv-314: torch 2.15.0+cpu, transformers 5.24.1, timm 1.0.31,
+scikit-learn 1.9.1, pandas 2.3.3, numpy 2.5.5) with the port and with the published code. Time per row: the difference of
+a large and a small source (about 3 s and a quarter of it per variant), so compile time, imports and model registration
+are not in it. Text and JSON inputs go through FROM_BASE64 in both executions. The audio inputs lose their error row
+(wrong sample rate): a UDF exception fails the query.
+
+IN_PROCESS port against INLINE port, geometric mean over the 11 cases (min to max):
+- pre: 1.7 times slower (0.3 to 6.0). INLINE is faster for tabular (3 to 4 times), text (2 to 6) and audio_ast (2); slower
+  for the image resizing of vision (0.3, numpy fancy indexing, E129) and audio_wav2vec2 (0.7).
+- post: 3.7 times slower (1.2 to 14.6). INLINE is faster in every case.
+- pre + model + post: 1.05 (0.35 to 2.95). The model dominates: MODEL_INFERENCE takes 60 ms (MiniLM) to 4.7 s (AST) per
+  row on the one worker thread, as onnxruntime with one thread (DistilBERT 228 ms, ViT 639 ms, AST 4.8 s).
+  Exceptions: tabular, where the model is small (titanic 0.018 ms per row INLINE against 0.055 IN_PROCESS port), and
+  vision_mobilenet (73 ms INLINE against 26 ms IN_PROCESS port), where the resizing is larger than the model.
+
+IN_PROCESS with the published code (the libraries) against INLINE port:
+- tabular: the sklearn/pandas pre takes 6.6 to 6.8 ms per row, INLINE 0.003 to 0.007 ms (1000 to 2500 times); end to end
+  7 ms against 0.02 to 0.1 ms.
+- vision pre: PIL's C resizing takes 3 to 8 ms per row, INLINE 34 to 95 ms (10 to 24 times slower in Codon). End to end it
+  shows only for mobilenet (11 ms against 73 ms); for ViT and YOLOS the model dominates.
+- text: pre 2.5 to 5 times faster INLINE, post 1.5 to 24 times; end to end within 6 %.
+- The 5 published post UDFs in Codon: within 0.9 to 1.7 times the INLINE port.
+
+Fixed on the way (NES): systest replaced NES_UDF_PATH, now it keeps the caller's directories after pyudfs; the CPython
+bridge put the whole NES_UDF_PATH on sys.path as one entry, now it splits it at ':' as Codon and the UDF processes do.
+
 ## E133, 2026-11-25: the published post code in Codon, time per row (NES 49d18278fd, Codon fork 508544f)
 
 `bench.py --stages post --verbatim-codon`, `results/E133-ml-bench-verbatim.jsonl`, chart
