@@ -3,6 +3,24 @@
 Results of `run.sh` (codon_diff, Codon with PYTHON_COMPAT, against the CPython of `env.sh`). The case NOTES.md files have
 the details per model.
 
+## E146, 2026-11-26: end to end with stock model exports (NES 367d37ced6 and 972db55037, Codon fork ffa63fe)
+
+`e2e_bench.py` with `model.json` per case, `results/E146-ml-e2e.jsonl`, chart `results/E146-ml-exports.png`
+(`plot_exports.py`: INLINE port, the last record before E146 against E146). Setup as in E134. 14 cases use the model's
+own tensors (int64 ids, masks, several outputs, dynamic sequence length) since NES 87544fa0d8. Groups 1, 2 and 4 ran on
+367d37ced6. Group 3 (text_qa, text_zeroshot, vision_yolos) crashed in `e2e_bench.py` (legacy post arguments for a
+`model.json` case) and ran again on 972db55037.
+
+- Text models without padding are 2.3x to 6.3x faster end to end: text_qa 649 -> 104 ms per row, text_ner 426 -> 85,
+  text_sst2 229 -> 44, text_langid 441 -> 109. The model call is most of the time, so INLINE and IN_PROCESS are close.
+- vision_yolos does not change (1.0x): the input size is fixed in both exports.
+- audio_wav2vec2 is 1.7x faster, but E140 ran before the base64 table and simdutf changes, so not all of the gain comes
+  from the export.
+- New cases, INLINE port: text_toxicity 72 ms, text_rerank 61, text_fillmask 106, audio_speaker 1297, vision_detr 2203.
+- text_zeroshot fails in every variant in OpenVINO's CPU plugin: `Reorder node '/model/deberta/encoder/Sub_i32_f32_/
+  model/deberta/encoder/Sign' could not create a primitive`. The UDFs compile. The DeBERTa stock export with a dynamic
+  sequence length is not usable in NES yet.
+
 ## E134, 2026-11-26: end to end in NES queries, INLINE against IN_PROCESS (NES 31bfa85e0a, Codon fork 508544f)
 
 `e2e_bench.py`, `results/E134-ml-e2e.jsonl`, chart `results/E134-ml-e2e.png` (`plot_e2e.py`). Systest benchmark mode,
