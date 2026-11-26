@@ -22,8 +22,8 @@ Variants: INLINE port (Codon, PYTHON_COMPAT), INLINE verbatim (only the post UDF
 and IN_PROCESS verbatim (CPython of the bridge with the venv of --venv: the published code with its libraries).
 Each query runs on a small and a large source (the case inputs repeated); the time per row is the difference of the two
 times divided by the difference of the rows, so compile time (Codon), imports (CPython) and model registration are not in
-it. The large source is sized from the per-row times of results/E129-ml-bench.jsonl (and a model time measured with
-onnxruntime) so that the slowest variant takes about --seconds.
+it. Each variant has its own sources, sized from its per-row time in results/E129-ml-bench.jsonl (and a model time measured with
+onnxruntime) so that it takes about --seconds on the large one, with at most --max-bytes of input.
 
 Usage: e2e_bench.py --experiment E [--seconds 3] [--venv DIR] CASE_DIR...   (source env.sh first; commit first)
 """
@@ -54,9 +54,11 @@ def e129_times():
     times = {}
     for line in open(os.path.join(HERE, "..", "results", "E129-ml-bench.jsonl"), encoding="utf-8"):
         record = json.loads(line)
-        values = [record[k]["median_ns_per_row"] for k in ("codon", "cpython_port", "cpython_verbatim")
-                  if "median_ns_per_row" in record[k]]
-        times[(record["case"], record["stage"])] = max(values) / 1e9
+        # per variant: (execution, level) -> seconds per row; the Codon verbatim post is about the Codon port (E133)
+        for key, variant in (("codon", ("INLINE", "port")), ("codon", ("INLINE", "verbatim")),
+                             ("cpython_port", ("IN_PROCESS", "port")), ("cpython_verbatim", ("IN_PROCESS", "verbatim"))):
+            if "median_ns_per_row" in record[key]:
+                times[(record["case"], record["stage"], *variant)] = record[key]["median_ns_per_row"] / 1e9
     return times
 
 
@@ -132,6 +134,7 @@ def main():
     parser.add_argument("--data", default="/dev/shm/nes-ml-e2e")
     parser.add_argument("--scratch", default="/tmp/nes-ml-e2e")
     parser.add_argument("--shapes", default="pre,post,e2e")
+    parser.add_argument("--max-bytes", type=float, default=300e6, help="input bytes per source at most")
     parser.add_argument("cases", nargs="+")
     arguments = parser.parse_args()
     if git("status", "--porcelain", "--untracked-files=no"):
@@ -155,9 +158,8 @@ def main():
                 shutil.copy(os.path.join(case.directory, f"{level}_{stage}.py"),
                             os.path.join(modules, f"{case.name}_{level}_{stage}.py"))
 
-        # Sizes: the slowest variant takes about --seconds on the large source, the small one has a quarter of it.
-        pre_s = sizing.get((case.name, "pre"), 0.01)
-        post_s = sizing.get((case.name, "post"), 0.01)
+        # Sizes per variant: about --seconds on the large source, a quarter of it on the small one, from the per-row times of
+        # E129 (and a model time); at most --max-bytes of input per source.
         model_s = 0.0
         if "e2e" in shapes:
             pre_output = subprocess.run(
@@ -169,29 +171,6 @@ def main():
                  os.path.join(case.directory, "port_pre.py"), json.dumps(case.pre_rows[0])],
                 capture_output=True, text=True, timeout=600)
             model_s = model_seconds(case.model, base64.b64decode(pre_output.stdout)) if pre_output.returncode == 0 else 0.05
-        per_row = {"pre": pre_s, "post": post_s, "e2e": pre_s + model_s + post_s}
-        counts = {}
-        for shape in shapes:
-            large = max(8, int(arguments.seconds / max(per_row[shape], 1e-7)))
-            counts[shape] = {"small": max(2, large // 4), "large": large}
-
-        raw_pre = raw_base64_args(case, case.pre_args, case.pre_rows)
-        sources = []
-        for shape in shapes:
-            args, rows, raw = (case.post_args, case.post_rows, [False] * len(case.post_args)) if shape == "post" else \
-                (case.pre_args, case.pre_rows, raw_pre)
-            fields = case.post_fields() if shape == "post" else case.pre_fields()
-            for size in ("small", "large"):
-                source = f"{shape}_{size}"
-                with open(os.path.join(data_dir, source + ".csv"), "w", encoding="utf-8") as file:
-                    for index in range(counts[shape][size]):
-                        row = rows[index % len(rows)]
-                        file.write(",".join(value if raw[k] else csv_value(value, kind)
-                                            for k, (value, kind) in enumerate(zip(row, args))) + "\n")
-                schema = ", ".join(f"{f} {KIND_TYPES[k]} NOT NULL" for f, k in zip(fields, args))
-                sources.append(f"CREATE LOGICAL SOURCE {source}({schema});\nCREATE PHYSICAL SOURCE FOR {source} TYPE File;\n"
-                               f"ATTACH FILE {case.name}/{source}.csv\n")
-
         def signature(args, names):
             return ", ".join(f"{n} {KIND_TYPES[k]} NOT NULL" + (" BYTES" if k == "BYTES" else "") for n, k in zip(names, args))
 
@@ -213,6 +192,7 @@ def main():
                                      f"COMPILER CODON PYTHON_COMPAT ENTRYPOINT '{module}.{entry}';")
                     variants[stage].append(("INLINE", level, inline))
 
+        raw_pre = raw_base64_args(case, case.pre_args, case.pre_rows)
         pre_args_sql = ", ".join(expression(f, k, raw) for f, k, raw in zip(case.pre_fields(), case.pre_args, raw_pre))
         post_args_sql = ", ".join(expression(f, k) for f, k in zip(case.post_fields(), case.post_args))
         # In e2e the post UDF takes the model output and, for text_ner and vision_yolos, fields of the pre source.
@@ -223,21 +203,54 @@ def main():
         else:
             e2e_post_args, passthrough = "probabilities", ""
 
+        raw_pre = raw_base64_args(case, case.pre_args, case.pre_rows)
+        sources = []
+        counts = {}
+
+        def add_sources(shape, execution, level, seconds_per_row):
+            args, rows, raw = (case.post_args, case.post_rows, [False] * len(case.post_args)) if shape == "post" else \
+                (case.pre_args, case.pre_rows, raw_pre)
+            fields = case.post_fields() if shape == "post" else case.pre_fields()
+            lines = [",".join(value if raw[k] else csv_value(value, kind) for k, (value, kind) in enumerate(zip(row, args)))
+                     for row in rows]
+            row_bytes = sum(len(line) + 1 for line in lines) / len(lines)
+            large = int(arguments.seconds / max(seconds_per_row, 2e-6))
+            large = max(16, min(large, int(arguments.max_bytes / row_bytes)))
+            counts[(shape, execution, level)] = {"small": max(4, large // 4), "large": large}
+            names = {}
+            for size in ("small", "large"):
+                source = f"{shape}_{execution.lower()}_{level}_{size}"
+                names[size] = source
+                with open(os.path.join(data_dir, source + ".csv"), "w", encoding="utf-8") as file:
+                    for index in range(counts[(shape, execution, level)][size]):
+                        file.write(lines[index % len(lines)] + "\n")
+                schema = ", ".join(f"{f} {KIND_TYPES[k]} NOT NULL" for f, k in zip(fields, args))
+                sources.append(f"CREATE LOGICAL SOURCE {source}({schema});\nCREATE PHYSICAL SOURCE FOR {source} TYPE File;\n"
+                               f"ATTACH FILE {case.name}/{source}.csv\n")
+            return names
+
+        def estimate(stage, execution, level):
+            return sizing.get((case.name, stage, execution, level), 0.01)
+
         queries = []
         for shape in shapes:
-            for size in ("small", "large"):
-                source = f"{shape}_{size}"
-                if shape in ("pre", "post"):
-                    for execution, level, function in variants[shape]:
-                        sql = f"SELECT {function}({pre_args_sql if shape == 'pre' else post_args_sql}) AS r FROM {source} INTO Void();"
+            if shape in ("pre", "post"):
+                for execution, level, function in variants[shape]:
+                    names = add_sources(shape, execution, level, estimate(shape, execution, level))
+                    for size in ("small", "large"):
+                        sql = (f"SELECT {function}({pre_args_sql if shape == 'pre' else post_args_sql}) AS r "
+                               f"FROM {names[size]} INTO Void();")
                         queries.append(dict(shape=shape, size=size, execution=execution, level=level, sql=sql))
-                else:
-                    pairs = [("INLINE", "port", "pre_port_inline", "post_port_inline"),
-                             ("IN_PROCESS", "verbatim", "pre_verbatim_ip", "post_verbatim_ip"),
-                             ("IN_PROCESS", "port", "pre_port_ip", "post_port_ip")]
-                    for execution, level, pre_function, post_function in pairs:
+            else:
+                pairs = [("INLINE", "port", "pre_port_inline", "post_port_inline"),
+                         ("IN_PROCESS", "verbatim", "pre_verbatim_ip", "post_verbatim_ip"),
+                         ("IN_PROCESS", "port", "pre_port_ip", "post_port_ip")]
+                for execution, level, pre_function, post_function in pairs:
+                    seconds = estimate("pre", execution, level) + model_s + estimate("post", execution, level)
+                    names = add_sources(shape, execution, level, seconds)
+                    for size in ("small", "large"):
                         sql = (f"SELECT {post_function}({e2e_post_args}) AS r FROM MODEL_INFERENCE(model, (SELECT {passthrough}"
-                               f"ASSERT_NOT_NULL({pre_function}({pre_args_sql})) AS features FROM {source})) INTO Void();")
+                               f"ASSERT_NOT_NULL({pre_function}({pre_args_sql})) AS features FROM {names[size]})) INTO Void();")
                         queries.append(dict(shape=shape, size=size, execution=execution, level=level, sql=sql))
 
         test = os.path.join(run_dir, f"{case.name}.test")
@@ -273,7 +286,8 @@ def main():
             for (shape, execution, level), sizes in by_variant.items():
                 (n_small, q_small), (n_large, q_large) = sizes["small"], sizes["large"]
                 record = dict(common, shape=shape, execution=execution, level=level, sql=q_large["sql"],
-                              rows_small=counts[shape]["small"], rows_large=counts[shape]["large"],
+                              rows_small=counts[(shape, execution, level)]["small"],
+                              rows_large=counts[(shape, execution, level)]["large"],
                               seconds_small=times.get(n_small), seconds_large=times.get(n_large))
                 if record["seconds_small"] is not None and record["seconds_large"] is not None:
                     record["seconds_per_row"] = (record["seconds_large"] - record["seconds_small"]) / \
