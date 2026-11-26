@@ -77,6 +77,11 @@ public:
            "false",
            "For testing. Write channel backup to dev/null instead"};
 
+    BoolOption enableSubtreeRollbacks
+    = {"enable_subtree_rollbacks",
+       "true",
+       "Enable subtree rollbacks in query supervisor. Should be default after testing "};
+
     /// When enabled, the input formatter for a source is not placed on the source's own node. Instead, the raw
     /// bytes are forwarded unformatted to the node immediately downstream, which performs the actual parsing.
     /// Only applied when the source's own node has its max-operator capacity explicitly set to 0.
@@ -105,6 +110,7 @@ private:
             &backupBasePath,
             &checkpointIntervalMs,
             &skipBackupWrite,
+            &enableSubtreeRollbacks,
             &deferInputFormatter,
             &deferOutputFormatter};
     }

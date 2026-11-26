@@ -20,11 +20,20 @@ namespace NES
 
 class QueryManager;
 
+enum class RecoveryMode
+{
+    SUBTREE,
+    FULL_REGION,
+};
+
 class QuerySupervisor
 {
 public:
-    QuerySupervisor(QueryManager& queryManager, folly::Synchronized<DistributedQuery>& distributedQuery)
-        : queryManager(queryManager), syncDistributedQuery(distributedQuery)
+    QuerySupervisor(
+        QueryManager& queryManager,
+        folly::Synchronized<DistributedQuery>& distributedQuery,
+        RecoveryMode recoveryMode = RecoveryMode::SUBTREE)
+        : queryManager(queryManager), syncDistributedQuery(distributedQuery), recoveryMode(recoveryMode)
     {
     }
 
@@ -54,6 +63,7 @@ private:
     folly::Synchronized<DistributedQuery>& syncDistributedQuery;
     std::jthread repairThread;
     std::vector<std::jthread> heartbeatThreads;
+    RecoveryMode recoveryMode;
 };
 
 

@@ -153,23 +153,62 @@ std::unordered_set<LocalQuery*>
 QuerySupervisor::collectQueriesToRestart(DistributedQueryGuard& guard, std::unordered_set<LocalQuery*>& missingQueries)
 {
     auto& regions = guard->getRegionAssignment();
+    std::unordered_set<LocalQuery*> queriesToRestart;
 
-    std::unordered_set<RegionAssignment::RegionId> regionsToRestart;
-    for (auto* missingQuery : missingQueries)
+    if (recoveryMode == RecoveryMode::SUBTREE)
     {
-        regionsToRestart.insert(regions.getRegion(missingQuery->getHost()));
+        /// Subtree rollback
+        for (auto* missingQuery : missingQueries)
+        {
+            collectQueriesToRestartDFS(guard, missingQuery, queriesToRestart);
+        }
+        return queriesToRestart;
+    } else
+    {
+        /// Full region rollback
+        std::unordered_set<RegionAssignment::RegionId> regionsToRestart;
+        for (auto* missingQuery : missingQueries)
+        {
+            regionsToRestart.insert(regions.getRegion(missingQuery->getHost()));
+        }
+
+        for (auto [host, query] : guard->iterate())
+        {
+            if (regionsToRestart.contains(regions.getRegion(host)))
+            {
+                queriesToRestart.insert(&query);
+            }
+        }
+        return queriesToRestart;
+    }
+}
+
+void QuerySupervisor::collectQueriesToRestartDFS(
+    DistributedQueryGuard& guard, LocalQuery* root, std::unordered_set<LocalQuery*>& queriesToRestart)
+{
+    auto& regions = guard->getRegionAssignment();
+    if (queriesToRestart.contains(root))
+    {
+        return;
+    }
+    queriesToRestart.insert(root);
+
+    // TODO maybe improve host lookup
+    auto dataAddr = Host(queryManager.backends.getWorkerCatalog()->getWorker(root->getHost()).value().dataAddress);
+    if (!guard->getUpstreamQueries().contains(dataAddr))
+    {
+        return; // found source node
     }
 
-    std::unordered_set<LocalQuery*> queriesToRestart;
-    for (auto [host, query] : guard->iterate())
+    for (auto* upstreamQuery : guard->getUpstreamQueries().at(dataAddr))
     {
-        if (regionsToRestart.contains(regions.getRegion(host)))
+        if (regions.getRegion(dataAddr) == regions.getRegion(upstreamQuery->getHost()))
         {
-            queriesToRestart.insert(&query);
+            collectQueriesToRestartDFS(guard, upstreamQuery, queriesToRestart);
         }
     }
-    return queriesToRestart;
 }
+
 
 void QuerySupervisor::rewriteInternalChannels(const std::unordered_set<LocalQuery*>& queries)
 {

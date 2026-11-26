@@ -424,7 +424,8 @@ std::expected<void, std::vector<Exception>> QueryManager::superviseNonBlocking(D
     {
         return std::unexpected(std::vector{queryResult.error()});
     }
-    auto [it, _] = supervisors.try_emplace(distributedQueryId, *this, *queryResult.value());
+    QueryOptimizerNetworkConfiguration networkConfig;
+    auto [it, _] = supervisors.try_emplace(distributedQueryId, *this, *queryResult.value(), networkConfig.enableSubtreeRollbacks);
     it->second.begin();
     return {};
 }

@@ -154,6 +154,8 @@ public:
 
     auto& getSinkQueries() { return sinkQueries; }
 
+    auto& getUpstreamQueries() { return upstreamQueries; }
+
     auto& getRegionAssignment() { return regionAssignment; }
 
     friend std::ostream& operator<<(std::ostream& os, const DistributedQuery& query);
