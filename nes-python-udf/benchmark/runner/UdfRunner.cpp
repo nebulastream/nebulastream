@@ -59,6 +59,7 @@
 #include <UdfDescriptor.hpp>
 #include <fmt/format.h>
 #include <llvm/Bitcode/BitcodeReader.h>
+#include <llvm/Bitcode/BitcodeWriter.h>
 #include <llvm/ExecutionEngine/Orc/ExecutionUtils.h>
 #include <llvm/ExecutionEngine/Orc/LLJIT.h>
 #include <llvm/ExecutionEngine/Orc/ThreadSafeModule.h>
@@ -68,6 +69,7 @@
 #include <llvm/Support/Error.h>
 #include <llvm/Support/MemoryBuffer.h>
 #include <llvm/Support/TargetSelect.h>
+#include <llvm/Support/raw_ostream.h>
 #include <magic_enum/magic_enum.hpp>
 
 namespace
@@ -480,6 +482,17 @@ JittedUdf jit(const NES::CompiledInlineUdf& compiled, const bool numba, const bo
     if (optimize)
     {
         passes.buildPerModuleDefaultPipeline(llvm::OptimizationLevel::O3).run(*module, modules);
+    }
+    /// NES_UDF_RUNNER_DUMP_BITCODE=<file>: the module as the JIT gets it, e.g. to reproduce a backend crash with llc.
+    if (const char* dumpPath = std::getenv("NES_UDF_RUNNER_DUMP_BITCODE"); dumpPath != nullptr && *dumpPath != 0) /// NOLINT(concurrency-mt-unsafe)
+    {
+        std::error_code error;
+        llvm::raw_fd_ostream dump(dumpPath, error);
+        if (error)
+        {
+            throw std::runtime_error(fmt::format("opening the bitcode dump file {}: {}", dumpPath, error.message()));
+        }
+        llvm::WriteBitcodeToFile(*module, dump);
     }
 
     check(jit->addIRModule(llvm::orc::ThreadSafeModule(std::move(module), std::move(context))), "adding the UDF");

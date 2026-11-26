@@ -346,8 +346,7 @@ public:
         const auto needed = alignUp(std::max<size_t>(size, 1));
         if (needed > ChunkSize)
         {
-            large.emplace_back(std::make_unique<std::byte[]>(needed));
-            return large.back().get();
+            return allocateLarge(needed, size);
         }
         if (chunks.empty() || offset + needed > ChunkSize)
         {
@@ -395,9 +394,19 @@ public:
         return grown;
     }
 
-    /// Frees the large blocks and makes the chunks free again; keeps the chunks for the next call.
+    /// Makes the chunks and the large blocks free again and keeps them for the next call (large blocks up to
+    /// MaxSpareBytes in total; the others are freed).
     void reset()
     {
+        for (auto& block : large)
+        {
+            if (spareBytes + block.size <= MaxSpareBytes)
+            {
+                ASAN_POISON_MEMORY_REGION(block.memory.get(), block.size);
+                spareBytes += block.size;
+                spare.push_back(std::move(block));
+            }
+        }
         large.clear();
         for (size_t index = 0; index <= chunk && index < chunks.size(); ++index)
         {
@@ -409,6 +418,43 @@ public:
 
 private:
     static constexpr size_t ChunkSize = 256 * 1024;
+    static constexpr size_t MaxSpareBytes = 256 * 1024 * 1024;
+
+    struct LargeBlock
+    {
+        std::unique_ptr<std::byte[]> memory;
+        size_t size;
+    };
+
+    /// A block larger than a chunk: the smallest spare block that fits (at most twice the size), else a new one. A UDF
+    /// usually allocates the same large arrays in every call (images, model tensors), so after the first call these come
+    /// from the spare blocks. Before, each call took new blocks and freed them at the end: the memory was zeroed and,
+    /// once glibc had returned it to the kernel, page-faulted again in every call (2026-11-26, vision_clip pre: 54 ms of 65 ms per row).
+    /// Like the chunks, a reused block is not zeroed.
+    void* allocateLarge(const size_t needed, const size_t size)
+    {
+        auto best = spare.end();
+        for (auto it = spare.begin(); it != spare.end(); ++it)
+        {
+            if (it->size >= needed && it->size <= 2 * needed && (best == spare.end() || it->size < best->size))
+            {
+                best = it;
+            }
+        }
+        if (best != spare.end())
+        {
+            spareBytes -= best->size;
+            large.push_back(std::move(*best));
+            *best = std::move(spare.back());
+            spare.pop_back();
+        }
+        else
+        {
+            large.push_back({.memory = std::make_unique_for_overwrite<std::byte[]>(needed), .size = needed});
+        }
+        ASAN_UNPOISON_MEMORY_REGION(large.back().memory.get(), size);
+        return large.back().memory.get();
+    }
 
     static size_t alignUp(const size_t size)
     {
@@ -417,7 +463,9 @@ private:
     }
 
     std::vector<std::unique_ptr<std::byte[]>> chunks;
-    std::vector<std::unique_ptr<std::byte[]>> large;
+    std::vector<LargeBlock> large;
+    std::vector<LargeBlock> spare;
+    size_t spareBytes = 0;
     size_t chunk = 0;
     size_t offset = 0;
 };
