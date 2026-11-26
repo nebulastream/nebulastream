@@ -1,0 +1,36 @@
+# name: ml/text_sst2_stock.test
+# description: DistilBERT SST-2 as a stock export (stock_export.py: input_ids and attention_mask as int64 with a dynamic
+# sequence length, logits as output; no wrapper for NES). One VARSIZED field per tensor; the token ids are not padded, the
+# size of the field sets the sequence length of each inference.
+# groups: [PythonUDF, Inference, CompilerOnly]
+
+CREATE LOGICAL SOURCE texts(text VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR texts TYPE File;
+ATTACH FILE text_sst2/query_stock.csv
+
+CREATE MODEL sst2 ('/data-ssd/lukas/nes-ml-models/text_sst2/model_stock.onnx')
+INPUT (input_ids VARSIZED, attention_mask VARSIZED)
+OUTPUT (logits VARSIZED);
+
+CREATE FUNCTION token_ids (text VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT ENTRYPOINT 'port_pre_stock.ids';
+CREATE FUNCTION token_mask (ids VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT ENTRYPOINT 'port_pre_stock.mask';
+CREATE FUNCTION sentiment (logits VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT ENTRYPOINT 'port_post.post';
+CREATE FUNCTION label_and_score (result VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE COMPILER CODON PYTHON_COMPAT AS $python$
+    import json
+
+    value = json.loads(result)
+    return str(value["label"]) + " " + str(round(float(value["score"]), 3))
+$python$;
+
+SELECT label_and_score(ASSERT_NOT_NULL(sentiment(logits))) AS result
+FROM MODEL_INFERENCE(sst2, (
+    SELECT input_ids, ASSERT_NOT_NULL(token_mask(input_ids)) AS attention_mask
+    FROM (SELECT ASSERT_NOT_NULL(token_ids(FROM_BASE64(text))) AS input_ids FROM texts)))
+INTO FILE();
+----
+POSITIVE 1.0
+NEGATIVE 1.0
+POSITIVE 0.999
+NEGATIVE 0.985
+POSITIVE 0.958
+POSITIVE 1.0
