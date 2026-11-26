@@ -15,6 +15,7 @@
 #include <AntlrSQLParser/AntlrSQLQueryPlanCreator.hpp>
 
 #include <algorithm>
+#include <functional>
 #include <array>
 #include <cctype>
 #include <cstddef>
@@ -64,6 +65,7 @@
 #include <Operators/Windows/Aggregations/CountAggregationLogicalFunction.hpp>
 #include <Operators/Windows/Aggregations/MaxAggregationLogicalFunction.hpp>
 #include <Operators/Windows/Aggregations/MedianAggregationLogicalFunction.hpp>
+#include <Operators/Windows/Aggregations/UdfAggregationLogicalFunction.hpp>
 #include <Operators/Windows/Aggregations/MinAggregationLogicalFunction.hpp>
 #include <Operators/Windows/Aggregations/SumAggregationLogicalFunction.hpp>
 #include <Operators/Windows/Aggregations/WindowAggregationLogicalFunction.hpp>
@@ -316,6 +318,79 @@ void validateAggregatedSelectList(AntlrSQLHelper& helper)
                     access.value()->getFieldName().getOriginalString());
             }
         }
+    }
+}
+
+/// In a windowed aggregation, a call of a function that is not built in, over a field that is neither a grouping key nor an
+/// aggregation result, can only be valid as a call of an aggregate UDF (CREATE AGGREGATE FUNCTION): turns each such call in
+/// the SELECT list into an aggregation and replaces it by the aggregation's result field. The parser has no catalog;
+/// UDFResolutionRule checks that the function is an aggregate UDF. An argument that is an expression becomes a
+/// pre-aggregation projection, as for the built-in aggregations.
+void liftAggregateUdfCalls(AntlrSQLHelper& helper)
+{
+    const auto isAvailableAfterAggregation = [&helper](const Identifier& field)
+    {
+        return field == Identifier::parse("start") or field == Identifier::parse("end")
+            or std::ranges::any_of(helper.groupByFields, [&field](const auto& key) { return key.getFieldName() == field; })
+            or std::ranges::any_of(
+                   helper.windowAggs, [&field](const auto& agg) { return agg.second.has_value() and agg.second.value() == field; });
+    };
+    const auto readsRowFields = [&](const LogicalFunction& function)
+    {
+        for (const auto& node : BFSRange{function})
+        {
+            if (const auto access = node.tryGetAs<UnboundFieldAccessLogicalFunction>();
+                access.has_value() and not isAvailableAfterAggregation(access.value()->getFieldName()))
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto lift = [&](const UDFCallLogicalFunction& call, const std::optional<Identifier>& name) -> Identifier
+    {
+        std::vector<AggregationFieldAccess> arguments;
+        for (const auto& argument : call.getChildren())
+        {
+            if (const auto access = argument.tryGetAs<UnboundFieldAccessLogicalFunction>())
+            {
+                arguments.emplace_back(access.value());
+                continue;
+            }
+            const auto tempName = bindIdentifier(fmt::format("_agg_input_{}", helper.aggExprCounter++));
+            helper.preAggregationProjections.emplace_back(tempName, argument);
+            arguments.emplace_back(TypedLogicalFunction<UnboundFieldAccessLogicalFunction>{UnboundFieldAccessLogicalFunction(tempName)});
+        }
+        const auto resultName = name.has_value() ? name.value() : bindIdentifier(fmt::format("{}_{}", call.getUdfName(), helper.aggExprCounter++));
+        helper.windowAggs.emplace_back(UdfAggregationLogicalFunction{call.getUdfName(), std::move(arguments)}, std::optional{resultName});
+        return resultName;
+    };
+    std::function<LogicalFunction(const LogicalFunction&)> rewrite = [&](const LogicalFunction& function) -> LogicalFunction
+    {
+        if (const auto call = function.tryGetAs<UDFCallLogicalFunction>(); call.has_value() and readsRowFields(function))
+        {
+            return UnboundFieldAccessLogicalFunction{lift(call.value().get(), std::nullopt)};
+        }
+        auto children = function.getChildren();
+        if (children.empty())
+        {
+            return function;
+        }
+        for (auto& child : children)
+        {
+            child = rewrite(child);
+        }
+        return function.withChildren(children);
+    };
+    for (auto& [name, function] : helper.getProjections())
+    {
+        /// `udaf(...) AS name`: the aggregation's result gets the name itself.
+        if (const auto call = function.tryGetAs<UDFCallLogicalFunction>(); call.has_value() and name.has_value() and readsRowFields(function))
+        {
+            function = UnboundFieldAccessLogicalFunction{lift(call.value().get(), name)};
+            continue;
+        }
+        function = rewrite(function);
     }
 }
 
@@ -797,6 +872,10 @@ void AntlrSQLQueryPlanCreator::enterPrimaryQuery(AntlrSQLParser::PrimaryQueryCon
 void AntlrSQLQueryPlanCreator::exitPrimaryQuery(AntlrSQLParser::PrimaryQueryContext* context)
 {
     validateSourceQualifiers(helpers.top());
+    if (helpers.top().windowType.has_value() && helpers.top().joinKeyRelationHelper.empty())
+    {
+        liftAggregateUdfCalls(helpers.top());
+    }
     LogicalPlan queryPlan = [&]
     {
         if (not helpers.top().queryPlans.empty())

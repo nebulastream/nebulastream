@@ -362,13 +362,16 @@ pushBeyondWindowedAggregation(const TypedLogicalOperator<WindowedAggregationLogi
         }
         newAggregations.push_back(agg);
 
-        INVARIANT(
-            std::holds_alternative<TypedLogicalFunction<FieldAccessLogicalFunction>>(agg.function.getInputFunction()),
-            "The returned function must always be a bound FieldAccessLogicalFunction");
-        const auto fieldAccessFunction = std::get<TypedLogicalFunction<FieldAccessLogicalFunction>>(agg.function.getInputFunction());
-        for (const auto& accessedField : getAccessedFields(fieldAccessFunction))
+        for (const auto& input : agg.function.getInputFunctions())
         {
-            newRequired.insert(accessedField);
+            INVARIANT(
+                std::holds_alternative<TypedLogicalFunction<FieldAccessLogicalFunction>>(input),
+                "The returned function must always be a bound FieldAccessLogicalFunction");
+            const auto fieldAccessFunction = std::get<TypedLogicalFunction<FieldAccessLogicalFunction>>(input);
+            for (const auto& accessedField : getAccessedFields(fieldAccessFunction))
+            {
+                newRequired.insert(accessedField);
+            }
         }
     }
 

@@ -32,6 +32,11 @@ CompiledInlineUdf CodonUdfCompiler::createCodon(UdfCompilerRegistryArguments arg
     /// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
     static std::atomic_uint64_t nextRegisteredUdfId = 0;
     const auto& udf = arguments.udf;
+    if (udf.isAggregateFunction())
+    {
+        return compilePythonAggregateUdf(
+            fmt::format("__nes_python_aggregate_udf_registered_{}", nextRegisteredUdfId.fetch_add(1)), udf, arguments.importPaths);
+    }
     /// One compile serves every call, so the entry point takes every argument as nullable and returns a nullable result. The
     /// body receives the arguments as declared: Optional only if declared nullable; NULL for a NOT NULL parameter gives NULL.
     auto argumentTypes = udf.getArgTypes();

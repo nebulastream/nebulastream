@@ -206,6 +206,8 @@ struct CreateFunctionStatement
     std::string compiler = "Codon";
     /// COMPILER CODON PYTHON_COMPAT: compile with CPython semantics where they cost time (Codon's Python numerics).
     bool pythonCompat = false;
+    /// CREATE AGGREGATE FUNCTION: an aggregate UDF whose entry point is its `lower`.
+    bool aggregate = false;
 };
 
 struct ShowFunctionsStatement

@@ -1,0 +1,109 @@
+# name: udf/CodonAggregateUdf.test
+# description: Aggregate UDFs (CREATE AGGREGATE FUNCTION ... ENTRYPOINT 'module.lower') in windowed aggregations. NES keeps the
+# argument rows of each group and window (rows with a NULL argument are skipped) and calls the Codon-compiled lower once with
+# them as columns (state.rows.<argument>).
+# groups: [PythonUDF]
+
+CREATE LOGICAL SOURCE readings(key INT64 NOT NULL, v INT64, w FLOAT64 NOT NULL, word VARSIZED NOT NULL, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR readings TYPE File;
+ATTACH INLINE
+1,10,1.0,b,1000
+1,20,3.0,a,1100
+2,5,4.0,c,1200
+1,,1.0,z,1300
+2,7,2.0,d,2100
+
+CREATE AGGREGATE FUNCTION total (v INT64) RETURNS INT64 EXECUTION INLINE ENTRYPOINT 'aggregate_udfs.total';
+
+# The row with NULL in v is skipped.
+SELECT start, end, total(v) AS s
+FROM readings
+WINDOW TUMBLING(ts, SIZE 1 SEC)
+INTO file();
+----
+1000 2000 35
+2000 3000 7
+
+# An expression as the argument becomes a field below the aggregation; next to a built-in aggregation.
+SELECT start, end, total(v + INT64(1)) AS s, SUM(v) AS builtin
+FROM readings
+WINDOW TUMBLING(ts, SIZE 1 SEC)
+INTO file();
+----
+1000 2000 38 35
+2000 3000 8 7
+
+CREATE AGGREGATE FUNCTION count_rows (word VARSIZED NOT NULL) RETURNS INT64 EXECUTION INLINE ENTRYPOINT 'aggregate_udfs.count_rows';
+CREATE AGGREGATE FUNCTION words (word VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'aggregate_udfs.words';
+
+# Two aggregate UDFs per group, over a VARSIZED argument (a list of str).
+SELECT start, end, key, count_rows(word) AS n, words(word) AS ws
+FROM readings
+GROUP BY key
+WINDOW TUMBLING(ts, SIZE 1 SEC)
+INTO file();
+----
+1000 2000 1 3 a|b|z
+1000 2000 2 1 c
+2000 3000 2 1 d
+
+CREATE AGGREGATE FUNCTION weighted_mean (v INT64, w FLOAT64) RETURNS FLOAT64 EXECUTION INLINE ENTRYPOINT 'aggregate_udfs.weighted_mean';
+
+# Two arguments of different types.
+SELECT start, end, weighted_mean(v, w) AS m
+FROM readings
+WINDOW TUMBLING(ts, SIZE 1 SEC)
+INTO file();
+----
+1000 2000 11.25
+2000 3000 7.0
+
+CREATE AGGREGATE FUNCTION byte_count (blob VARSIZED NOT NULL BYTES) RETURNS INT64 EXECUTION INLINE ENTRYPOINT 'aggregate_udfs.byte_count';
+
+# A BYTES argument: a list of bytes.
+SELECT start, end, byte_count(word) AS bytes
+FROM readings
+WINDOW TUMBLING(ts, SIZE 1 SEC)
+INTO file();
+----
+1000 2000 4
+2000 3000 1
+
+CREATE AGGREGATE FUNCTION sorted_ids (id INT64 NOT NULL) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'aggregate_udfs.sorted_ids';
+CREATE FUNCTION explode_ids (ids VARSIZED NOT NULL BYTES) RETURNS TABLE (id INT64 NOT NULL) EXECUTION INLINE ENTRYPOINT 'aggregate_udfs.explode_ids';
+
+# One result per group and window that holds many values (int64 bytes), and a table-valued UDF that makes one row of each.
+SELECT start, key, id
+FROM explode_ids((SELECT start, key, sorted_ids(v) AS ids FROM readings GROUP BY key WINDOW TUMBLING(ts, SIZE 1 SEC)))
+INTO file();
+----
+1000 1 10
+1000 1 20
+1000 2 5
+2000 2 7
+
+CREATE FUNCTION add_codon (a INT64, b INT64) RETURNS INT64 EXECUTION INLINE ENTRYPOINT 'portable_udfs.add';
+
+# A scalar UDF over fields that are neither grouping keys nor aggregation results, and an aggregate UDF in a plain projection
+SELECT start, end, add_codon(v, v) AS s
+FROM readings
+WINDOW TUMBLING(ts, SIZE 1 SEC)
+INTO file();
+----
+ERROR 2000 "is not an aggregate function"
+
+SELECT total(v) AS s FROM readings
+INTO file();
+----
+ERROR 2000 "is an AGGREGATE FUNCTION"
+
+# A scalar UDF over a grouping key stays a scalar call after the aggregation
+SELECT start, key, add_codon(key, key) AS twice, total(v) AS s
+FROM readings
+GROUP BY key
+WINDOW TUMBLING(ts, SIZE 1 SEC)
+INTO file();
+----
+1000 1 2 30
+1000 2 4 5
+2000 2 4 7

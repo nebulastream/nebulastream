@@ -351,7 +351,8 @@ std::expected<CreateFunctionStatementResult, Exception> UdfStatementHandler::ope
             statement.compiler,
             statement.pythonCompat,
             statement.argNames,
-            statement.returnColumns);
+            statement.returnColumns,
+            statement.aggregate);
     }
     catch (const Exception& e)
     {

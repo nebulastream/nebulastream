@@ -115,6 +115,9 @@ class UdfDescriptor
     std::vector<std::string> argNames;
     /// Set for a table-valued UDF (RETURNS TABLE): the columns of each record it returns; `returnType` is UNDEFINED then.
     std::vector<UdfReturnColumn> returnColumns;
+    /// Set for an aggregate UDF (CREATE AGGREGATE FUNCTION): NES keeps the argument rows of each group and window, and the
+    /// entry point is `lower`, which gets them once per group and window and returns `returnType`.
+    bool aggregate;
 
     UdfDescriptor(
         std::string name,
@@ -130,7 +133,8 @@ class UdfDescriptor
         std::string compiler = "Codon",
         bool pythonCompat = false,
         std::vector<std::string> argNames = {},
-        std::vector<UdfReturnColumn> returnColumns = {})
+        std::vector<UdfReturnColumn> returnColumns = {},
+        bool aggregate = false)
         : name(std::move(name))
         , path(std::move(path))
         , entrypoint(std::move(entrypoint))
@@ -145,6 +149,7 @@ class UdfDescriptor
         , pythonCompat(pythonCompat)
         , argNames(std::move(argNames))
         , returnColumns(std::move(returnColumns))
+        , aggregate(aggregate)
     {
     }
 
@@ -204,6 +209,9 @@ public:
 
     /// True for a UDF created with RETURNS TABLE: it returns any number of records per call and is called in FROM.
     [[nodiscard]] bool isTableFunction() const { return !returnColumns.empty(); }
+
+    /// True for a UDF created with CREATE AGGREGATE FUNCTION: it is called in the SELECT list of a windowed aggregation.
+    [[nodiscard]] bool isAggregateFunction() const { return aggregate; }
 
     bool operator==(const UdfDescriptor&) const = default;
 };

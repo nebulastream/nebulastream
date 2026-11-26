@@ -96,6 +96,15 @@ using PythonTableUdfEntryPoint = int8_t (*)(void* arguments, int8_t** rows, int6
     const std::vector<bool>& bodyNullable,
     bool pythonCompat);
 
+/// The argument types of the compiled `lower` of an aggregate UDF whose arguments have `argumentTypes`: per argument a VARSIZED
+/// column (bytes), a second one with the offsets for a VARSIZED argument, and the number of rows (INT64), all NOT NULL.
+[[nodiscard]] std::vector<DataType> aggregateUdfLowerArgumentTypes(const std::vector<DataType>& argumentTypes);
+
+/// Compiles the `lower` of an aggregate UDF (CREATE AGGREGATE FUNCTION): the ENTRYPOINT function receives a state object whose
+/// `rows` hold the argument rows of a group and window as columns. The entry point takes aggregateUdfLowerArgumentTypes.
+[[nodiscard]] CompiledInlineUdf
+compilePythonAggregateUdf(const std::string& symbol, const UdfDescriptor& udf, const std::vector<std::string>& importPaths);
+
 /// A UDF named by its entry point, expressed as the inline function the Codon path compiles: the ENTRYPOINT module is
 /// imported and called from a generated body.
 [[nodiscard]] InlineUdfSource codonUdfSource(const UdfDescriptor& descriptor, const std::vector<DataType>& inputTypes);

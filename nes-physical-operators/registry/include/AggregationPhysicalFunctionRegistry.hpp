@@ -13,6 +13,9 @@
 */
 
 #pragma once
+#include <string>
+#include <vector>
+#include <UdfDescriptor.hpp>
 
 #include <functional>
 #include <memory>
@@ -38,6 +41,12 @@ struct AggregationPhysicalFunctionRegistryArguments
     Record::RecordFieldIdentifier resultFieldIdentifier;
     std::optional<std::shared_ptr<PagedVectorTupleLayout>> tupleLayout;
     bool includeNullValues;
+    /// Only for an aggregate UDF: the functions and types of all its arguments (inputFunction is the first), the UDF, and the
+    /// query's python_udf_import_paths.
+    std::vector<PhysicalFunction> argumentFunctions{};
+    std::vector<DataType> argumentTypes{};
+    std::optional<UdfDescriptor> udf{};
+    std::vector<std::string> importPaths{};
 };
 
 using AggregationPhysicalFunctionFn

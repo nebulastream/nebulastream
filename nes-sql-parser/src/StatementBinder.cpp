@@ -416,7 +416,8 @@ public:
             .source = std::move(source),
             .language = language,
             .compiler = std::move(compiler),
-            .pythonCompat = pythonCompat};
+            .pythonCompat = pythonCompat,
+            .aggregate = functionDefAST->aggregate != nullptr};
     }
 
     Statement bindCreateStatement(AntlrSQLParser::CreateStatementContext* createAST) const

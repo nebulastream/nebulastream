@@ -79,7 +79,10 @@ public:
         std::vector<std::string> argNames = {},
         /// RETURNS TABLE: the columns of the records a table-valued UDF returns; `returnType` must be UNDEFINED then.
         /// NOLINTNEXTLINE(fuchsia-default-arguments-declarations)
-        std::vector<UdfReturnColumn> returnColumns = {});
+        std::vector<UdfReturnColumn> returnColumns = {},
+        /// CREATE AGGREGATE FUNCTION: the entry point is the `lower` of an aggregate UDF.
+        /// NOLINTNEXTLINE(fuchsia-default-arguments-declarations)
+        bool aggregate = false);
     void removeUdf(const std::string& udfName);
     [[nodiscard]] bool hasUdf(const std::string& udfName) const;
     [[nodiscard]] std::vector<std::string> getUdfNames() const;

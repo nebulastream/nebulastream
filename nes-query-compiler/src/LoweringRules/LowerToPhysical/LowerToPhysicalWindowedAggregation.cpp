@@ -62,6 +62,7 @@
 
 #include <DataTypes/UnboundField.hpp>
 #include <Functions/FieldAccessLogicalFunction.hpp>
+#include <Operators/Windows/Aggregations/UdfAggregationLogicalFunction.hpp>
 #include <Functions/LogicalFunction.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/QualifiedIdentifier.hpp>
@@ -105,7 +106,7 @@ getAggregationPhysicalFunctions(const WindowedAggregationLogicalOperator& logica
             *logicalOperator.getChild().getTraitSet().get<FieldMappingTrait>(),
             configuration.getPythonUdfImportPaths());
         const auto resultFieldIdentifier = descriptor.name;
-        auto name = descriptor.function->getName();
+        std::string name{descriptor.function->getName()};
 
         auto aggregationArguments = AggregationPhysicalFunctionRegistryArguments(
             std::move(physicalInputType),
@@ -114,6 +115,22 @@ getAggregationPhysicalFunctions(const WindowedAggregationLogicalOperator& logica
             resultFieldIdentifier,
             tupleLayout,
             descriptor.function.shallIncludeNullValues());
+        /// An aggregate UDF reads several fields and is implemented by the backend of its compiler ("CodonUdf").
+        if (const auto udfAggregation = descriptor.function.tryGetAs<UdfAggregationLogicalFunction>())
+        {
+            const auto& udf = udfAggregation->get().getDescriptor();
+            PRECONDITION(udf.has_value(), "Aggregate UDF '{}' must be resolved before lowering", udfAggregation->get().getUdfName());
+            for (const auto& input : udfAggregation->get().getInputFunctions())
+            {
+                const auto field = std::get<TypedLogicalFunction<FieldAccessLogicalFunction>>(input);
+                aggregationArguments.argumentTypes.push_back(field->getDataType());
+                aggregationArguments.argumentFunctions.push_back(QueryCompilation::FunctionProvider::lowerFunction(
+                    field, *logicalOperator.getChild().getTraitSet().get<FieldMappingTrait>(), configuration.getPythonUdfImportPaths()));
+            }
+            aggregationArguments.udf = udf;
+            aggregationArguments.importPaths = configuration.getPythonUdfImportPaths();
+            name = udf->getCompiler() + "Udf";
+        }
         if (const auto aggregationFactory = AggregationPhysicalFunctionRegistry::instance().find(std::string{name}))
         {
             aggregationPhysicalFunctions.push_back((*aggregationFactory)(std::move(aggregationArguments)));

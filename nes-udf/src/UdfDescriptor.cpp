@@ -130,6 +130,7 @@ struct ReflectedUdfDescriptor
     std::optional<std::vector<std::string>> argNames;
     std::optional<std::vector<std::string>> returnColumnNames;
     std::optional<std::vector<DataType>> returnColumnTypes;
+    std::optional<bool> aggregate;
 };
 
 constexpr std::string_view base64Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -227,7 +228,8 @@ Reflected Reflector<UdfDescriptor>::operator()(const UdfDescriptor& descriptor, 
             .returnColumnNames = std::make_optional(
                 descriptor.getReturnColumns() | std::views::transform(&UdfReturnColumn::name) | std::ranges::to<std::vector>()),
             .returnColumnTypes = std::make_optional(
-                descriptor.getReturnColumns() | std::views::transform(&UdfReturnColumn::type) | std::ranges::to<std::vector>())});
+                descriptor.getReturnColumns() | std::views::transform(&UdfReturnColumn::type) | std::ranges::to<std::vector>()),
+            .aggregate = std::make_optional(descriptor.isAggregateFunction())});
 }
 
 UdfDescriptor Unreflector<UdfDescriptor>::operator()(const Reflected& rfl, const ReflectionContext& context) const
@@ -279,7 +281,8 @@ UdfDescriptor Unreflector<UdfDescriptor>::operator()(const Reflected& rfl, const
         std::move(reflected.compiler).value_or("Codon"),
         reflected.pythonCompat.value_or(false),
         std::move(reflected.argNames).value_or(std::vector<std::string>{}),
-        std::move(returnColumns)};
+        std::move(returnColumns),
+        reflected.aggregate.value_or(false)};
 }
 
 }

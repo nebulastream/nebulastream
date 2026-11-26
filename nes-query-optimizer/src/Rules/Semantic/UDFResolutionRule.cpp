@@ -28,7 +28,9 @@
 #include <Operators/ProjectionLogicalOperator.hpp>
 #include <Operators/SelectionLogicalOperator.hpp>
 #include <Operators/UDFLogicalOperator.hpp>
+#include <Operators/Windows/Aggregations/UdfAggregationLogicalFunction.hpp>
 #include <Operators/Windows/JoinLogicalOperator.hpp>
+#include <Operators/Windows/WindowedAggregationLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Rules/Semantic/AnonymousSinkBindingRule.hpp>
 #include <Rules/Semantic/InferModelResolutionRule.hpp>
@@ -63,6 +65,13 @@ LogicalFunction resolveUdfCalls(const LogicalFunction& function, const UdfCatalo
             throw InvalidQuerySyntax(
                 "Function {} RETURNS TABLE: call it in FROM over its input, e.g. FROM {}((SELECT ...)), not in an expression",
                 udfName,
+                udfName);
+        }
+        if (descriptor.isAggregateFunction())
+        {
+            throw InvalidQuerySyntax(
+                "Function {} is an AGGREGATE FUNCTION: call it in the SELECT list of a windowed aggregation, over fields that are not "
+                "grouping keys",
                 udfName);
         }
         return LogicalFunction{UDFCallLogicalFunction{udfName, std::move(descriptor), std::move(newChildren)}};
@@ -112,6 +121,41 @@ LogicalOperator recur(const LogicalOperator& op, const UdfCatalog& udfCatalog)
                    newChildren.front(), std::move(newProjections), ProjectionLogicalOperator::Asterisk{projection->get().hasAsterisk()})
             .get()
             .withTraitSet(projection->get().getTraitSet());
+    }
+    /// An aggregate UDF call in a windowed aggregation: attach the catalog's descriptor.
+    if (const auto windowed = op.tryGetAs<WindowedAggregationLogicalOperator>(); windowed.has_value() && !newChildren.empty())
+    {
+        auto aggregations = windowed->get().getWindowAggregation();
+        for (auto& aggregation : aggregations)
+        {
+            const auto udfAggregation = aggregation.function.tryGetAs<UdfAggregationLogicalFunction>();
+            if (!udfAggregation.has_value())
+            {
+                continue;
+            }
+            const auto& udfName = udfAggregation->get().getUdfName();
+            if (!udfCatalog.hasUdf(udfName))
+            {
+                throw UnknownUdf("Unknown function: {}. It is neither a built-in function nor a registered UDF.", udfName);
+            }
+            auto descriptor = udfCatalog.load(udfName);
+            if (!descriptor.isAggregateFunction())
+            {
+                throw InvalidQuerySyntax(
+                    "Function {} is not an aggregate function, but its arguments are neither grouping keys nor aggregation results; "
+                    "create it with CREATE AGGREGATE FUNCTION to aggregate them",
+                    udfName);
+            }
+            aggregation.function = udfAggregation->get().withDescriptor(std::move(descriptor));
+        }
+        return WindowedAggregationLogicalOperator::create(
+                   newChildren.front(),
+                   windowed->get().getGroupingKeysWithName(),
+                   std::move(aggregations),
+                   windowed->get().getWindowType(),
+                   windowed->get().getCharacteristic())
+            .get()
+            .withTraitSet(windowed->get().getTraitSet());
     }
     if (const auto join = op.tryGetAs<JoinLogicalOperator>(); join.has_value() && newChildren.size() == 2)
     {

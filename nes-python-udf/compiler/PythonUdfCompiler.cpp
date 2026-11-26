@@ -254,7 +254,10 @@ std::string createPythonUdfSource(
     const std::vector<DataType>& argumentTypes,
     const DataType& returnType,
     const std::vector<uint64_t>& bytesArguments,
-    const std::vector<bool>& bodyNullable)
+    const std::vector<bool>& bodyNullable,
+    /// Module-level definitions that the body uses, placed after the helpers (an aggregate UDF's state classes).
+    /// NOLINTNEXTLINE(fuchsia-default-arguments-declarations)
+    const std::string_view moduleSource = {})
 {
     PRECONDITION(parameterNames.size() == argumentTypes.size(), "Python UDF argument type and parameter name counts differ");
     PRECONDITION(bodyNullable.size() == argumentTypes.size(), "Python UDF argument type and nullability counts differ");
@@ -338,6 +341,7 @@ std::string createPythonUdfSource(
     const auto [imports, functionBody] = splitLeadingImports(body);
     auto source = imports;
     source += pythonUdfHelperSource();
+    source += moduleSource;
     source += fmt::format(
         "def {}({}){}:\n{}\n@export\n",
         bodySymbol,
@@ -1089,6 +1093,135 @@ CompiledInlineUdf compilePythonTableUdf(
         importPaths,
         pythonCompat,
         {});
+}
+
+namespace
+{
+/// The numpy dtype of a fixed-size argument column of an aggregate UDF.
+std::string aggregateColumnDtype(const DataType& type)
+{
+    switch (type.type)
+    {
+        case DataType::Type::INT8:
+            return "_nes_np.int8";
+        case DataType::Type::INT16:
+            return "_nes_np.int16";
+        case DataType::Type::INT32:
+            return "_nes_np.int32";
+        case DataType::Type::INT64:
+            return "_nes_np.int64";
+        case DataType::Type::UINT8:
+            return "_nes_np.uint8";
+        case DataType::Type::UINT16:
+            return "_nes_np.uint16";
+        case DataType::Type::UINT32:
+            return "_nes_np.uint32";
+        case DataType::Type::UINT64:
+            return "_nes_np.uint64";
+        case DataType::Type::FLOAT32:
+            return "_nes_np.float32";
+        case DataType::Type::FLOAT64:
+            return "_nes_np.float64";
+        case DataType::Type::BOOLEAN:
+            return "bool";
+        default:
+            throw QueryCompilerError("an aggregate UDF cannot take an argument of type {}", type);
+    }
+}
+}
+
+std::vector<DataType> aggregateUdfLowerArgumentTypes(const std::vector<DataType>& argumentTypes)
+{
+    std::vector<DataType> types;
+    for (const auto& type : argumentTypes)
+    {
+        types.emplace_back(DataType::Type::VARSIZED, DataType::NULLABLE::NOT_NULLABLE);
+        if (type.type == DataType::Type::VARSIZED)
+        {
+            types.emplace_back(DataType::Type::VARSIZED, DataType::NULLABLE::NOT_NULLABLE);
+        }
+    }
+    types.emplace_back(DataType::Type::INT64, DataType::NULLABLE::NOT_NULLABLE);
+    return types;
+}
+
+/// The `lower` of an aggregate UDF gets its rows as columns: per argument a bytes object with the values (a numpy array of the
+/// argument's type), for a VARSIZED argument the concatenated values and n + 1 int64 offsets (a list of str, or of bytes
+/// for a BYTES argument), and the number of rows. The generated body builds the state object, `state.rows.<argument>`, and
+/// calls the ENTRYPOINT function with it.
+CompiledInlineUdf compilePythonAggregateUdf(const std::string& symbol, const UdfDescriptor& udf, const std::vector<std::string>& importPaths)
+{
+    const auto entrypoint = splitEntrypoint(udf.getEntrypoint());
+    INVARIANT(entrypoint.has_value(), "Aggregate UDF '{}' has no 'module.function' entry point", udf.getName());
+    const auto& argumentTypes = udf.getArgTypes();
+    const auto& argumentNames = udf.getArgNames();
+    INVARIANT(argumentNames.size() == argumentTypes.size(), "Aggregate UDF '{}' needs the names of its arguments", udf.getName());
+
+    std::vector<std::string> parameterNames;
+    std::vector<std::string> columns;
+    std::vector<std::string> typeParameters;
+    std::string fields;
+    for (size_t index = 0; index < argumentTypes.size(); ++index)
+    {
+        parameterNames.emplace_back(fmt::format("_c{}", index));
+        if (argumentTypes[index].type == DataType::Type::VARSIZED)
+        {
+            parameterNames.emplace_back(fmt::format("_o{}", index));
+            columns.emplace_back(fmt::format(
+                "_nes_split_{}(_c{}, _o{}, _n)", udf.isBytesArgument(index) ? "bytes" : "text", index, index));
+        }
+        else
+        {
+            columns.emplace_back(fmt::format("_nes_np.frombuffer(_c{}, dtype={}, count=_n)", index, aggregateColumnDtype(argumentTypes[index])));
+        }
+        typeParameters.emplace_back(fmt::format("_T{}", index));
+        fields += fmt::format("    {}: _T{}\n", argumentNames[index], index);
+    }
+    parameterNames.emplace_back("_n");
+    const auto lowerTypes = aggregateUdfLowerArgumentTypes(argumentTypes);
+    std::vector<uint64_t> bytesArguments;
+    for (size_t index = 0; index + 1 < lowerTypes.size(); ++index)
+    {
+        bytesArguments.push_back(index);
+    }
+
+    const auto moduleSource = fmt::format(
+        "def _nes_split_bytes(data: bytes, offsets: bytes, n: int) -> List[bytes]:\n"
+        "    _offsets = Ptr[int](offsets._value.ptr)\n"
+        "    return [bytes(str(data._value.ptr + _offsets[k], _offsets[k + 1] - _offsets[k])) for k in range(n)]\n\n"
+        "def _nes_split_text(data: bytes, offsets: bytes, n: int) -> List[str]:\n"
+        "    _offsets = Ptr[int](offsets._value.ptr)\n"
+        "    return [_nes_text(str(data._value.ptr + _offsets[k], _offsets[k + 1] - _offsets[k])) for k in range(n)]\n\n"
+        "class _NesAggregateRows[{}]:\n"
+        "    _nes_n: int\n"
+        "{}"
+        "    def __len__(self) -> int:\n"
+        "        return self._nes_n\n\n"
+        "class _NesAggregateState[_R]:\n"
+        "    rows: _R\n\n",
+        fmt::join(typeParameters, ", "),
+        fields);
+    const auto body = fmt::format(
+        "import numpy as _nes_np\n"
+        "from {} import {} as _nes_udaf_lower\n"
+        "from nes_compat import _nes_result\n"
+        "return _nes_result(_nes_udaf_lower(_NesAggregateState(_NesAggregateRows(_n, {}))))",
+        entrypoint->first,
+        entrypoint->second,
+        fmt::join(columns, ", "));
+    auto returnType = udf.getReturnType();
+    returnType.nullable = false;
+    const std::vector<bool> bodyNullable(lowerTypes.size(), false);
+    return compileCodonUdfSource(
+        symbol,
+        [&]
+        {
+            return createPythonUdfSource(
+                symbol, parameterNames, body, lowerTypes, returnType, bytesArguments, bodyNullable, moduleSource);
+        },
+        codonImportPaths(importPaths),
+        udf.getPythonCompat(),
+        [&](llvm::Module& module) { addPythonUdfInterpreterAdapter(module, symbol, lowerTypes, returnType); });
 }
 
 /// A UDF named by its entry point, expressed as the inline function the Codon path compiles: the ENTRYPOINT module is

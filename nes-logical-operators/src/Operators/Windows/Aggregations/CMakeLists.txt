@@ -19,6 +19,7 @@ add_source_files(nes-logical-operators
         MedianAggregationLogicalFunction.cpp
         MinAggregationLogicalFunction.cpp
         SumAggregationLogicalFunction.cpp
+        UdfAggregationLogicalFunction.cpp
 )
 
 
@@ -28,6 +29,8 @@ add_unreflection_entry(AggregationLogicalFunction Max)
 add_unreflection_entry(AggregationLogicalFunction Median)
 add_unreflection_entry(AggregationLogicalFunction Min)
 add_unreflection_entry(AggregationLogicalFunction Sum)
+# No registry entry: an aggregate UDF call needs the UDF's name, which the registry's arguments do not carry.
+add_unreflection_entry(AggregationLogicalFunction Udf)
 
 add_registry_entry(AggregationLogicalFunction Avg)
 add_registry_entry(AggregationLogicalFunction Count)

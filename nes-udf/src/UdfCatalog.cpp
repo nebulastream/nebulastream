@@ -45,7 +45,8 @@ void UdfCatalog::registerUdf(
     std::string compiler,
     const bool pythonCompat,
     std::vector<std::string> argNames,
-    std::vector<UdfReturnColumn> returnColumns)
+    std::vector<UdfReturnColumn> returnColumns,
+    const bool aggregate)
 {
     if (!argNames.empty() && argNames.size() != argTypes.size())
     {
@@ -73,6 +74,34 @@ void UdfCatalog::registerUdf(
             {
                 throw NES::InvalidStatement("UDF '{}': RETURNS TABLE has the column '{}' twice", name, column.name);
             }
+        }
+    }
+    if (aggregate)
+    {
+        /// The vector of argument rows and the call of `lower` exist only in the Codon path.
+        if (execution != UdfExecution::Inline || language != UdfLanguage::Python || compiler != "Codon")
+        {
+            throw NES::InvalidStatement("UDF '{}': CREATE AGGREGATE FUNCTION needs EXECUTION INLINE with COMPILER CODON", name);
+        }
+        if (!returnColumns.empty())
+        {
+            throw NES::InvalidStatement("UDF '{}': an aggregate function cannot RETURNS TABLE", name);
+        }
+        if (argNames.size() != argTypes.size())
+        {
+            throw NES::InvalidStatement("UDF '{}': an aggregate function needs the names of its arguments", name);
+        }
+        for (size_t position = 0; position < argTypes.size(); ++position)
+        {
+            if (argTypes[position].type == DataType::Type::CHAR)
+            {
+                throw NES::InvalidStatement(
+                    "UDF '{}': argument '{}' of an aggregate function cannot be CHAR, use VARSIZED", name, argNames[position]);
+            }
+        }
+        if (source.has_value())
+        {
+            throw NES::InvalidStatement("UDF '{}': an aggregate function needs ENTRYPOINT 'module.lower', not a body", name);
         }
     }
     if (source.has_value() && source->parameterNames.size() != argTypes.size())
@@ -138,7 +167,8 @@ void UdfCatalog::registerUdf(
         compiler,
         pythonCompat,
         std::move(argNames),
-        std::move(returnColumns)};
+        std::move(returnColumns),
+        aggregate};
     /// Compiled once here instead of for each call in a query. A build without Python UDFs has no compiler; the worker then
     /// reports that it cannot execute the UDF.
     if (execution == UdfExecution::Inline && language == UdfLanguage::Python)

@@ -84,7 +84,8 @@ createModelDefinition: MODEL modelName=identifier '(' modelPath=STRING ')'
 modelInputField: identifier typeDefinition;
 modelOutputField: identifier typeDefinition;
 
-createFunctionDefinition: FUNCTION udfName=identifier '(' (functionArgField (',' functionArgField)*)? ')'
+/// AGGREGATE: an aggregate UDF, called in the SELECT list of a windowed aggregation; ENTRYPOINT names its `lower`.
+createFunctionDefinition: aggregate=AGGREGATE? FUNCTION udfName=identifier '(' (functionArgField (',' functionArgField)*)? ')'
                           RETURNS (returnType=typeDefinition | TABLE '(' functionReturnColumn (',' functionReturnColumn)* ')')
                           (LANGUAGE language=identifier)?
                           (EXECUTION execution=identifier (COMPILER compiler=identifier pythonCompat=PYTHON_COMPAT?)?)?
@@ -583,6 +584,7 @@ MODEL_INFERENCE: 'MODEL_INFERENCE';
 INPUT: 'INPUT';
 OUTPUT: 'OUTPUT';
 FUNCTION: 'FUNCTION';
+AGGREGATE: 'AGGREGATE';
 FUNCTIONS: 'FUNCTIONS';
 RETURNS: 'RETURNS';
 ENTRYPOINT: 'ENTRYPOINT';
