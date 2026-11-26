@@ -24,6 +24,16 @@ def _nes_check_utf8(value: str):
     position = 0
     size = value.len
     while position < size:
+        # ASCII in blocks of 32 bytes: an OR without an exit in the loop, so LLVM vectorizes it (base64 text, JSON)
+        while position + 32 <= size:
+            high = 0
+            for offset in range(32):
+                high |= int(value.ptr[position + offset])
+            if high >= 0x80:
+                break
+            position += 32
+        if position >= size:
+            break
         lead = int(value.ptr[position])
         if lead < 0x80:
             position += 1

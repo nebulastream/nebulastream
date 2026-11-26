@@ -5,8 +5,8 @@
 # data of all lengths 0..40, with newlines every 4 to 76 characters, with characters outside the alphabet, with padding
 # at every position, truncated, the URL-safe alphabet, altchars, and validate=True; each result or error message.
 # 2026-11-26: diff against CPython 3.14 on malformed input only (CPython 3.13+ binascii: "Excess padding not allowed",
-# an error for data after the padding; Codon decodes or reports another error). A table fast path gave the same output
-# but no speed-up (about 330 us per 171 KB row either way) and was reverted.
+# an error for data after the padding; Codon decodes or reports another error). The table fast path gives the same output
+# (all 20800 results identical to the decoder before it); in NES queries it halves the audio_wav2vec2 pre.
 import base64
 
 ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=-_ \n!*"

@@ -25,9 +25,12 @@ def _raw(data) -> str:
     if isinstance(data, bytes):
         return data._value
     elif isinstance(data, str):
+        # one OR over all bytes (no exit in the loop, so LLVM vectorizes it), then the check
+        high = 0
         for position in range(data.len):
-            if int(data.ptr[position]) >= 0x80:
-                raise ValueError("string argument should contain only ASCII characters")
+            high |= int(data.ptr[position])
+        if high >= 0x80:
+            raise ValueError("string argument should contain only ASCII characters")
         return data
     else:
         compile_error("argument should be a bytes-like object or ASCII string")
@@ -73,6 +76,38 @@ def _sextet(c: int, urlsafe: bool) -> int:
     return -1
 
 
+def _decode_table(urlsafe: bool) -> Ptr[int]:
+    table = Ptr[int](256)
+    for c in range(256):
+        table[c] = _sextet(c, urlsafe)
+    return table
+
+
+_DECODE_STANDARD = _decode_table(False)
+_DECODE_URLSAFE = _decode_table(True)
+
+
+def _decode_quads(raw: str, position: int, out: Ptr[byte], o: int, table: Ptr[int]) -> Tuple[int, int]:
+    """Decodes groups of 4 alphabet characters with the table, up to the first group that has another character
+    (padding, a character outside the alphabet) or the end; returns the new input and output positions."""
+    size = raw.len
+    p = raw.ptr
+    while position + 4 <= size:
+        a = table[int(p[position])]
+        b = table[int(p[position + 1])]
+        c = table[int(p[position + 2])]
+        d = table[int(p[position + 3])]
+        if (a | b | c | d) < 0:
+            break
+        n = (a << 18) | (b << 12) | (c << 6) | d
+        out[o] = byte((n >> 16) & 0xFF)
+        out[o + 1] = byte((n >> 8) & 0xFF)
+        out[o + 2] = byte(n & 0xFF)
+        o += 3
+        position += 4
+    return position, o
+
+
 def _decode(raw: str, urlsafe: bool, validate: bool) -> bytes:
     """CPython's binascii.a2b_base64: without validate, characters outside the alphabet are skipped; data after the
     padding that completes a quad ends the input."""
@@ -83,7 +118,13 @@ def _decode(raw: str, urlsafe: bool, validate: bool) -> bytes:
     acc = 0
     pads = 0
     position = 0
+    table = _DECODE_URLSAFE if urlsafe else _DECODE_STANDARD
     while position < size:
+        if quad == 0 and pads == 0:
+            # complete groups take the table path; the loop below handles padding, skipped characters and errors
+            position, o = _decode_quads(raw, position, out, o, table)
+            if position >= size:
+                break
         c = int(raw.ptr[position])
         position += 1
         if c == 61:
