@@ -12,9 +12,9 @@
 """Prepares the text_zeroshot case: model, ONNX export, SentencePiece module, post inputs and end-to-end expectations.
 
 Run: source ../../env.sh && $ML_PYTHON prepare.py
-- Exports the model as NES's MODEL_INFERENCE takes it: one float32 input [5, 256] (per candidate label: input_ids and
-  attention_mask of the pair (text, hypothesis), padded to 128) and one float32 output [5, 2] (logits: entailment,
-  not_entailment). The wrapper casts the input to int64. The model is loaded in float32 (config.json says float16).
+- Exports the model as NES's MODEL_INFERENCE takes it: one float32 input [1, 1280] (per candidate label: input_ids and
+  attention_mask of the pair (text, hypothesis), padded to 128; the model reshapes it to the batch [5, 256]) and one
+  float32 output [1, 10] (the logits [5, 2]: entailment, not_entailment). The wrapper casts the input to int64. The model is loaded in float32 (config.json says float16).
 - generated/spm_deberta_v3_zeroshot.py: the Unigram pieces of tokenizer.json (VOCAB, piece i is line i) and their scores
   (SCORES, line i, repr of the float).
 - inputs/post.jsonl: the logits of the exported model (onnxruntime) on the verbatim pre-processing of inputs/pre.jsonl.
@@ -46,14 +46,18 @@ HYPOTHESIS_TEMPLATE = "This text is about {}"
 
 
 class SingleTensor(torch.nn.Module):
-    def __init__(self, model):
+    """One float32 input [1, n_labels * 2 * MAX_LENGTH] and one output [1, n_labels * 2]: NES's MODEL_INFERENCE takes one
+    tuple per call, so the leading dimension must be 1. Inside, the pairs are a batch of n_labels."""
+    def __init__(self, model, n_labels):
         super().__init__()
         self.model = model
+        self.n_labels = n_labels
 
     def forward(self, x):
+        x = x.reshape(self.n_labels, 2 * MAX_LENGTH)
         ids = x[:, :MAX_LENGTH].to(torch.int64)
         mask = x[:, MAX_LENGTH:].to(torch.int64)
-        return self.model(input_ids=ids, attention_mask=mask).logits
+        return self.model(input_ids=ids, attention_mask=mask).logits.reshape(1, -1)
 
 
 def python_literal(text):
@@ -119,13 +123,13 @@ def main():
     verbatim_pre = mlprep.load_case_module(CASE, "verbatim_pre")
     labels = verbatim_pre.classes_verbalized
     assert verbatim_pre.hypothesis_template == HYPOTHESIS_TEMPLATE
-    shape = (len(labels), 2 * MAX_LENGTH)
+    shape = (1, len(labels) * 2 * MAX_LENGTH)
     example = torch.from_numpy(np.frombuffer(verbatim_pre.pre("a b c"), dtype=np.float32).copy()).reshape(shape)
-    torch.onnx.export(SingleTensor(model), (example,), onnx_path, input_names=["x"], output_names=["logits"],
+    torch.onnx.export(SingleTensor(model, len(labels)), (example,), onnx_path, input_names=["x"], output_names=["logits"],
                       opset_version=17, dynamo=False)
     session = mlprep.onnx_session(onnx_path)
     reference_model = SingleTensor(
-        AutoModelForSequenceClassification.from_pretrained(MODEL, dtype=torch.float32, attn_implementation="eager").eval())
+        AutoModelForSequenceClassification.from_pretrained(MODEL, dtype=torch.float32, attn_implementation="eager").eval(), len(labels))
 
     verbatim_post = mlprep.load_case_module(CASE, "verbatim_post")
     port_pre = mlprep.load_case_module(CASE, "port_pre")

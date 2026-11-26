@@ -9,13 +9,15 @@ not_entailment). SentencePiece Unigram tokenizer with 128000 pieces. Zero-shot c
 
 - MODEL_INFERENCE makes one call per tuple. Thus the model takes all pairs (text, hypothesis) of one text as one batch
   of fixed size, the number of candidate labels.
-- Input: float32 `[5, 256]` (per label: input_ids and attention_mask, padded to 128 with `[PAD]` = 0).
-- Output: float32 `[5, 2]` (logits: entailment, not_entailment).
+- Input: float32 `[1, 1280]`: per label, input_ids and attention_mask, padded to 128 with `[PAD]` = 0. The model
+  reshapes it to the batch `[5, 256]`. NES needs a leading dimension of 1 (one tuple per call); an export with `[5, 256]`
+  fails at CREATE MODEL (E136).
+- Output: float32 `[1, 10]`: the logits `[5, 2]` (entailment, not_entailment), flattened. The bytes are the same.
 - `token_type_ids` are not in the input. The model has `type_vocab_size` 0 and does not use them.
 - `config.json` gives `torch_dtype` float16. `prepare.py` loads the model (and the pipeline) in float32.
 - `model.onnx` is 738 MB. ONNX against torch: max abs diff of the logits 6.7e-6.
 - onnxruntime with 1 thread: about 2.4 s per call (5 sequences of 128).
-- `ovc` accepts the model: Parameter `x` [5, 256].
+- `ovc` accepts the model: Parameter `x` [1, 1280].
 
 ## Pre and post: how the pipeline is split
 
