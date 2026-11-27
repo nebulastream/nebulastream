@@ -19,6 +19,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include <DataTypes/DataType.hpp>
 #include <Interface/Record.hpp>
 #include <ValueDeserializer.hpp>
 
@@ -36,9 +37,12 @@ struct ValueDeserializerConfig
 
 /// Resolves the deserializer that the user configured for individual fields against the fields of the schema.
 /// The function expects the overrides string to be formatted like this: [FIELD-NAME]:[DESERIALIZER-KEY],...
-/// Throws an InvalidConfigParameter for a malformed entry or an entry that names no field of the schema.
-[[nodiscard]] std::unordered_map<Record::RecordFieldIdentifier, std::string>
-parseValueDeserializerOverrides(const std::string& overrides, const std::vector<Record::RecordFieldIdentifier>& fieldNames);
+/// A subfield of a STRUCT field is named by appending its path of subfield names: [FIELD-NAME].[SUBFIELD]...:[DESERIALIZER-KEY].
+/// The returned map is keyed by the configured name, i.e., by the field name plus the subfield path.
+/// fieldTypes[i] is the data type of fieldNames[i], it is used to verify the subfield paths.
+/// Throws an InvalidConfigParameter for a malformed entry, an entry that names no (sub)field of the schema, or an ambiguous entry.
+[[nodiscard]] std::unordered_map<Record::RecordFieldIdentifier, std::string> parseValueDeserializerOverrides(
+    const std::string& overrides, const std::vector<Record::RecordFieldIdentifier>& fieldNames, const std::vector<DataType>& fieldTypes);
 
 /// Fetches ValueDeserializer from Registry
 /// The concrete type of deserializer is [Nullable]<deserializerType>ValueDeserializer

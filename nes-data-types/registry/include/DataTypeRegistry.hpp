@@ -15,7 +15,11 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>
+#include <utility>
+#include <vector>
+
 #include <DataTypes/DataType.hpp>
 #include <Util/RuntimeRegistry.hpp>
 
@@ -31,8 +35,7 @@ struct DataTypeRegistryArguments
 
 using DataTypeFn = std::function<DataTypeRegistryReturnType(DataTypeRegistryArguments)>;
 
-/// Entries are keyed by the DataType::Type enumerator name; the entry expression constructs the
-/// DataType directly from the enumerator matching the key.
+/// Entries are keyed by the DataType::Type enumerator name or the key of the DataType plugin.
 class DataTypeRegistry : public RuntimeRegistry<DataTypeRegistry, std::string, DataTypeFn, /*CaseSensitive*/ false>
 {
 public:

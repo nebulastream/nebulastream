@@ -16,8 +16,13 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
+
+#include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
+#include <Identifiers/QualifiedIdentifier.hpp>
+#include <Interface/Record.hpp>
 #include <Arena.hpp>
 #include <val_arith.hpp>
 #include <val_ptr.hpp>
@@ -37,10 +42,15 @@ public:
     /// A deserializer that cannot represent the value as a view into the raw buffer, because it has to decode or assemble the value
     /// first, allocates the memory for it from the arena. The arena's memory is reclaimed after the pipeline invocation, which is
     /// after the record has been written into a tuple buffer.
+    /// Since for STRUCT types, we need to deserialize their subfields of arbitrary type, this function receives the serde maps.
     [[nodiscard]] virtual VarVal deserializeToVarVal(
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const = 0;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const = 0;
 };
 }

@@ -242,11 +242,11 @@ mod tests {
     #[test]
     fn one_spelling_per_name() {
         let schema = Schema::try_from(
-            json!([{"name": "\"A\"", "dataType": [3, false]}, {"name": "\"Mixed\""}, {"name": "ts"}]),
+            json!([{"name": "\"A\"", "dataType": {"type": 3, "nullable": false, "typeName": null, "fields": []}}, {"name": "\"Mixed\""}, {"name": "ts"}]),
         );
         assert_eq!(
             Json::from(schema.unwrap()),
-            json!([{"name": "A", "dataType": [3, false]}, {"name": "\"Mixed\""}, {"name": "TS"}])
+            json!([{"name": "A", "dataType": {"type": 3, "nullable": false, "typeName": null, "fields": []}}, {"name": "\"Mixed\""}, {"name": "TS"}])
         );
         assert!(Schema::try_from(json!([{"name": "A.B"}])).is_err());
     }

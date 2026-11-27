@@ -1,0 +1,315 @@
+# name: datatype/plugins/StructTypePlugins.test
+# description: Exercises registered plugins of named struct types
+# groups: [DataTypes, ExtensibleDataTypes]
+
+# TestStruct is a registered struct data type. It currently can only be received via JSON, since CSV does not support composite types.
+CREATE LOGICAL SOURCE stream1(ts1 UINT64 NOT NULL, id1 UINT64 NOT NULL, field1 TestStruct);
+CREATE LOGICAL SOURCE stream2(ts2 UINT64 NOT NULL, id2 UINT64 NOT NULL, field2 TestStruct);
+
+CREATE PHYSICAL SOURCE FOR stream1 TYPE File SET('JSON' AS INPUT_FORMATTER."TYPE");
+ATTACH INLINE
+{"TS1": 100, "ID1": 1, "FIELD1": {"Street": "Maple Lane", "HouseNumber": 3, "ZipCode": 12345}}
+{"TS1": 200, "ID1": 2, "FIELD1": {"Street": "Oak Street", "HouseNumber": 6, "ZipCode": 98765}}
+{"TS1": 300, "ID1": 3}
+
+CREATE PHYSICAL SOURCE FOR stream2 TYPE File SET('JSON' AS INPUT_FORMATTER."TYPE");
+ATTACH INLINE
+{"TS2": 100, "ID2": 1, "FIELD2": {"Street": "Maple Lane", "HouseNumber": 3, "ZipCode": 12345}}
+{"TS2": 100, "ID2": 2, "FIELD2": {"Street": "Oak Lane", "HouseNumber": 6, "ZipCode": 98765}}
+{"TS2": 100, "ID2": 3}
+
+# TestStructNested is a registered struct data type, which contains TestStruct as nested struct field.
+CREATE LOGICAL SOURCE stream3(ts3 UINT64 NOT NULL, id3 UINT64 NOT NULL, field3 TestStructNested);
+CREATE LOGICAL SOURCE stream4(ts4 UINT64 NOT NULL, id4 UINT64 NOT NULL, field4 TestStructNested);
+
+CREATE PHYSICAL SOURCE FOR stream3 TYPE File SET('JSON' AS INPUT_FORMATTER."TYPE");
+ATTACH INLINE
+{"TS3": 100, "ID3": 1, "FIELD3": {"Name": "Alice", "Age": 30, "Address": {"Street": "Maple Lane", "HouseNumber": 3, "ZipCode": 12345}}}
+{"TS3": 200, "ID3": 2, "FIELD3": {"Name": "Bob", "Age": 42, "Address": {"Street": "Oak Street", "HouseNumber": 6, "ZipCode": 98765}}}
+{"TS3": 300, "ID3": 3}
+
+CREATE PHYSICAL SOURCE FOR stream4 TYPE File SET('JSON' AS INPUT_FORMATTER."TYPE");
+ATTACH INLINE
+{"TS4": 100, "ID4": 1, "FIELD4": {"Name": "Alice", "Age": 30, "Address": {"Street": "Maple Lane", "HouseNumber": 3, "ZipCode": 12345}}}
+{"TS4": 100, "ID4": 2, "FIELD4": {"Name": "Bob", "Age": 42, "Address": {"Street": "Oak Lane", "HouseNumber": 6, "ZipCode": 98765}}}
+{"TS4": 100, "ID4": 3}
+
+# TestStructFlat is a registered struct data type containing only fixed-sized fields. Thus, it is flat and exercises the fast path
+# for copying struct values with a single memcpy. Comparing and hashing work field by field. The rows with ID 5 differ only in the sign of
+# the zero in the FLOAT64 subfield "Y". They are equal, although their raw bytes differ, so they must match in comparisons and hash joins.
+CREATE LOGICAL SOURCE stream5(ts5 UINT64 NOT NULL, id5 UINT64 NOT NULL, field5 TestStructFlat);
+CREATE LOGICAL SOURCE stream6(ts6 UINT64 NOT NULL, id6 UINT64 NOT NULL, field6 TestStructFlat);
+
+CREATE PHYSICAL SOURCE FOR stream5 TYPE File SET('JSON' AS INPUT_FORMATTER."TYPE");
+ATTACH INLINE
+{"TS5": 100, "ID5": 1, "FIELD5": {"X": 10, "Y": -20.5, "Valid": true}}
+{"TS5": 200, "ID5": 2, "FIELD5": {"X": -3, "Y": 0.0, "Valid": false}}
+{"TS5": 300, "ID5": 3}
+{"TS5": 100, "ID5": 5, "FIELD5": {"X": 1, "Y": 0.0, "Valid": true}}
+
+CREATE PHYSICAL SOURCE FOR stream6 TYPE File SET('JSON' AS INPUT_FORMATTER."TYPE");
+ATTACH INLINE
+{"TS6": 100, "ID6": 1, "FIELD6": {"X": 10, "Y": -20.5, "Valid": true}}
+{"TS6": 100, "ID6": 2, "FIELD6": {"X": -3, "Y": 0.0, "Valid": true}}
+{"TS6": 100, "ID6": 3}
+{"TS6": 100, "ID6": 5, "FIELD6": {"X": 1, "Y": -0.0, "Valid": true}}
+
+# TestStructFlatNested is a registered struct data type, which contains the flat TestStructFlat as nested struct field.
+# As all of its fields are flat, it is flat itself. As for TestStructFlat, the rows with ID 5 only differ in the sign of a zero.
+CREATE LOGICAL SOURCE stream7(ts7 UINT64 NOT NULL, id7 UINT64 NOT NULL, field7 TestStructFlatNested);
+CREATE LOGICAL SOURCE stream8(ts8 UINT64 NOT NULL, id8 UINT64 NOT NULL, field8 TestStructFlatNested);
+
+CREATE PHYSICAL SOURCE FOR stream7 TYPE File SET('JSON' AS INPUT_FORMATTER."TYPE");
+ATTACH INLINE
+{"TS7": 100, "ID7": 1, "FIELD7": {"Id": 1000, "Position": {"X": 10, "Y": -20.5, "Valid": true}}}
+{"TS7": 200, "ID7": 2, "FIELD7": {"Id": 2000, "Position": {"X": -3, "Y": 0.0, "Valid": false}}}
+{"TS7": 300, "ID7": 3}
+{"TS7": 100, "ID7": 5, "FIELD7": {"Id": 5000, "Position": {"X": 1, "Y": -0.0, "Valid": true}}}
+
+CREATE PHYSICAL SOURCE FOR stream8 TYPE File SET('JSON' AS INPUT_FORMATTER."TYPE");
+ATTACH INLINE
+{"TS8": 100, "ID8": 1, "FIELD8": {"Id": 1000, "Position": {"X": 10, "Y": -20.5, "Valid": true}}}
+{"TS8": 100, "ID8": 2, "FIELD8": {"Id": 2000, "Position": {"X": -3, "Y": 0.0, "Valid": true}}}
+{"TS8": 100, "ID8": 3}
+{"TS8": 100, "ID8": 5, "FIELD8": {"Id": 5000, "Position": {"X": 1, "Y": 0.0, "Valid": true}}}
+
+# Pass values of plugin type through the system
+SELECT id1, field1 FROM stream1 INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"ID1":1,"FIELD1":{"Street":"Maple Lane","HouseNumber":3,"ZipCode":12345}}
+{"ID1":2,"FIELD1":{"Street":"Oak Street","HouseNumber":6,"ZipCode":98765}}
+{"ID1":3,"FIELD1":null}
+
+# Exercise the default equals over struct data
+SELECT start, end, id1, field1
+FROM (
+  SELECT * FROM (SELECT * FROM stream1) INNER JOIN (SELECT * FROM stream2) ON (id1 = id2) WINDOW TUMBLING (ts1, ts2, size 1 sec)
+) WHERE field1 = field2
+INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"START":0,"END":1000,"ID1":1,"FIELD1":{"Street":"Maple Lane","HouseNumber":3,"ZipCode":12345}}
+
+# Exercise hashing over struct data during hash join
+SELECT start, end, id1, field1
+FROM (
+  SELECT * FROM (SELECT * FROM stream1) INNER JOIN (SELECT * FROM stream2) ON (field1 = field2) WINDOW TUMBLING (ts1, ts2, size 1 sec)
+)
+INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"START":0,"END":1000,"ID1":1,"FIELD1":{"Street":"Maple Lane","HouseNumber":3,"ZipCode":12345}}
+
+# Exercises the default constructor function for TestStruct
+SELECT field1 FROM stream1 WHERE field1 = TestStruct('Oak Street', UINT8(6), UINT32(98765)) INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"FIELD1":{"Street":"Oak Street","HouseNumber":6,"ZipCode":98765}}
+
+
+# Pass values of nested struct plugin type through the system
+SELECT id3, field3 FROM stream3 INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"ID3":1,"FIELD3":{"Name":"Alice","Age":30,"Address":{"Street":"Maple Lane","HouseNumber":3,"ZipCode":12345}}}
+{"ID3":2,"FIELD3":{"Name":"Bob","Age":42,"Address":{"Street":"Oak Street","HouseNumber":6,"ZipCode":98765}}}
+{"ID3":3,"FIELD3":null}
+
+# Exercise the default equals over nested struct data values
+SELECT start, end, id3, field3
+FROM (
+  SELECT * FROM (SELECT * FROM stream3) INNER JOIN (SELECT * FROM stream4) ON (id3 = id4) WINDOW TUMBLING (ts3, ts4, size 1 sec)
+) WHERE field3 = field4
+INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"START":0,"END":1000,"ID3":1,"FIELD3":{"Name":"Alice","Age":30,"Address":{"Street":"Maple Lane","HouseNumber":3,"ZipCode":12345}}}
+
+# Exercise hashing over nested struct data during hash join
+SELECT start, end, id3, field3
+FROM (
+  SELECT * FROM (SELECT * FROM stream3) INNER JOIN (SELECT * FROM stream4) ON (field3 = field4) WINDOW TUMBLING (ts3, ts4, size 1 sec)
+)
+INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"START":0,"END":1000,"ID3":1,"FIELD3":{"Name":"Alice","Age":30,"Address":{"Street":"Maple Lane","HouseNumber":3,"ZipCode":12345}}}
+
+# Exercise default constructor for nested struct data types
+SELECT field3 FROM stream3 WHERE field3 = TestStructNested('Bob', UINT8(42), TestStruct('Oak Street', UINT8(6), UINT32(98765))) INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"FIELD3":{"Name":"Bob","Age":42,"Address":{"Street":"Oak Street","HouseNumber":6,"ZipCode":98765}}}
+
+
+# Pass values of flat struct plugin type through the system
+SELECT id5, field5 FROM stream5 INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"ID5":1,"FIELD5":{"X":10,"Y":-20.5,"Valid":true}}
+{"ID5":2,"FIELD5":{"X":-3,"Y":0.0,"Valid":false}}
+{"ID5":3,"FIELD5":null}
+{"ID5":5,"FIELD5":{"X":1,"Y":0.0,"Valid":true}}
+
+SELECT start, end, id5, field5
+FROM (
+  SELECT * FROM (SELECT * FROM stream5) INNER JOIN (SELECT * FROM stream6) ON (id5 = id6) WINDOW TUMBLING (ts5, ts6, size 1 sec)
+) WHERE field5 = field6
+INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"START":0,"END":1000,"ID5":1,"FIELD5":{"X":10,"Y":-20.5,"Valid":true}}
+{"START":0,"END":1000,"ID5":5,"FIELD5":{"X":1,"Y":0.0,"Valid":true}}
+
+SELECT start, end, id5, field5
+FROM (
+  SELECT * FROM (SELECT * FROM stream5) INNER JOIN (SELECT * FROM stream6) ON (field5 = field6) WINDOW TUMBLING (ts5, ts6, size 1 sec)
+)
+INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"START":0,"END":1000,"ID5":1,"FIELD5":{"X":10,"Y":-20.5,"Valid":true}}
+{"START":0,"END":1000,"ID5":5,"FIELD5":{"X":1,"Y":0.0,"Valid":true}}
+
+# Exercises the default constructor function for TestStructFlat. The constructed -0.0 must be equal to the stored 0.0.
+SELECT field5 FROM stream5 WHERE field5 = TestStructFlat(INT32(-3), FLOAT64(-0.0), false) INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"FIELD5":{"X":-3,"Y":0.0,"Valid":false}}
+
+
+# Pass values of nested flat struct plugin type through the system
+SELECT id7, field7 FROM stream7 INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"ID7":1,"FIELD7":{"Id":1000,"Position":{"X":10,"Y":-20.5,"Valid":true}}}
+{"ID7":2,"FIELD7":{"Id":2000,"Position":{"X":-3,"Y":0.0,"Valid":false}}}
+{"ID7":3,"FIELD7":null}
+{"ID7":5,"FIELD7":{"Id":5000,"Position":{"X":1,"Y":-0.0,"Valid":true}}}
+
+SELECT start, end, id7, field7
+FROM (
+  SELECT * FROM (SELECT * FROM stream7) INNER JOIN (SELECT * FROM stream8) ON (id7 = id8) WINDOW TUMBLING (ts7, ts8, size 1 sec)
+) WHERE field7 = field8
+INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"START":0,"END":1000,"ID7":1,"FIELD7":{"Id":1000,"Position":{"X":10,"Y":-20.5,"Valid":true}}}
+{"START":0,"END":1000,"ID7":5,"FIELD7":{"Id":5000,"Position":{"X":1,"Y":-0.0,"Valid":true}}}
+
+SELECT start, end, id7, field7
+FROM (
+  SELECT * FROM (SELECT * FROM stream7) INNER JOIN (SELECT * FROM stream8) ON (field7 = field8) WINDOW TUMBLING (ts7, ts8, size 1 sec)
+)
+INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"START":0,"END":1000,"ID7":1,"FIELD7":{"Id":1000,"Position":{"X":10,"Y":-20.5,"Valid":true}}}
+{"START":0,"END":1000,"ID7":5,"FIELD7":{"Id":5000,"Position":{"X":1,"Y":-0.0,"Valid":true}}}
+
+# Exercise the default constructor for nested flat struct data types, which copies the nested flat struct via a single memcpy
+SELECT field7 FROM stream7 WHERE field7 = TestStructFlatNested(UINT16(2000), TestStructFlat(INT32(-3), FLOAT64(-0.0), false)) INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"FIELD7":{"Id":2000,"Position":{"X":-3,"Y":0.0,"Valid":false}}}
+
+# Outer joins make the fields of the unmatched side nullable. Check if struct type keeps its fields and typeName members when set to nullable.
+CREATE LOGICAL SOURCE outerLeft(tsL UINT64 NOT NULL, idL UINT64 NOT NULL, fieldL TestStruct NOT NULL);
+CREATE PHYSICAL SOURCE FOR outerLeft TYPE File SET('JSON' AS INPUT_FORMATTER."TYPE");
+ATTACH INLINE
+{"TSL": 100, "IDL": 1, "FIELDL": {"Street": "Maple Lane", "HouseNumber": 3, "ZipCode": 12345}}
+{"TSL": 100, "IDL": 4, "FIELDL": {"Street": "Pine Road", "HouseNumber": 9, "ZipCode": 55555}}
+
+SELECT idL, fieldL, id2, field2
+FROM (SELECT * FROM outerLeft) LEFT OUTER JOIN (SELECT * FROM stream2) ON (idL = id2) WINDOW TUMBLING (tsL, ts2, size 1 sec)
+INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"IDL":1,"FIELDL":{"Street":"Maple Lane","HouseNumber":3,"ZipCode":12345},"ID2":1,"FIELD2":{"Street":"Maple Lane","HouseNumber":3,"ZipCode":12345}}
+{"IDL":4,"FIELDL":{"Street":"Pine Road","HouseNumber":9,"ZipCode":55555},"ID2":null,"FIELD2":null}
+
+SELECT idL, fieldL, id2, field2
+FROM (SELECT * FROM outerLeft) RIGHT OUTER JOIN (SELECT * FROM stream2) ON (idL = id2) WINDOW TUMBLING (tsL, ts2, size 1 sec)
+INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"IDL":1,"FIELDL":{"Street":"Maple Lane","HouseNumber":3,"ZipCode":12345},"ID2":1,"FIELD2":{"Street":"Maple Lane","HouseNumber":3,"ZipCode":12345}}
+{"IDL":null,"FIELDL":null,"ID2":2,"FIELD2":{"Street":"Oak Lane","HouseNumber":6,"ZipCode":98765}}
+{"IDL":null,"FIELDL":null,"ID2":3,"FIELD2":null}
+
+SELECT idL, fieldL, id2, field2
+FROM (SELECT * FROM outerLeft) FULL OUTER JOIN (SELECT * FROM stream2) ON (idL = id2) WINDOW TUMBLING (tsL, ts2, size 1 sec)
+INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"IDL":1,"FIELDL":{"Street":"Maple Lane","HouseNumber":3,"ZipCode":12345},"ID2":1,"FIELD2":{"Street":"Maple Lane","HouseNumber":3,"ZipCode":12345}}
+{"IDL":4,"FIELDL":{"Street":"Pine Road","HouseNumber":9,"ZipCode":55555},"ID2":null,"FIELD2":null}
+{"IDL":null,"FIELDL":null,"ID2":2,"FIELD2":{"Street":"Oak Lane","HouseNumber":6,"ZipCode":98765}}
+{"IDL":null,"FIELDL":null,"ID2":3,"FIELD2":null}
+
+# Unmatched flat STRUCT values are written as NULL as well.
+SELECT idL, id6, field6
+FROM (SELECT * FROM outerLeft) LEFT OUTER JOIN (SELECT * FROM stream6) ON (idL = id6) WINDOW TUMBLING (tsL, ts6, size 1 sec)
+INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"IDL":1,"ID6":1,"FIELD6":{"X":10,"Y":-20.5,"Valid":true}}
+{"IDL":4,"ID6":null,"FIELD6":null}
+
+# Conditional functions do not support STRUCT results.
+SELECT Conditional(id1 = UINT64(1), field1, field1) AS result FROM stream1 INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+ERROR 2006
+
+# A JSON STRUCT value that lacks a subfield is malformed and must be reported as such.
+CREATE LOGICAL SOURCE missingSubfield(id UINT64 NOT NULL, field TestStruct NOT NULL);
+CREATE PHYSICAL SOURCE FOR missingSubfield TYPE File SET('JSON' AS INPUT_FORMATTER."TYPE");
+ATTACH INLINE
+{"ID": 1, "FIELD": {"Street": "Maple Lane", "HouseNumber": 3}}
+
+SELECT * FROM missingSubfield INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+ERROR 3002
+
+# The subfields of a JSON STRUCT do not need to appear in-order in the input stream.
+# Subfields that do not belong to the declared data type, but appear in the input stream, are skipped.
+CREATE LOGICAL SOURCE keyOrder(id UINT64 NOT NULL, field TestStruct NOT NULL);
+CREATE PHYSICAL SOURCE FOR keyOrder TYPE File SET('JSON' AS INPUT_FORMATTER."TYPE");
+ATTACH INLINE
+{"ID": 1, "FIELD": {"ZipCode": 12345, "HouseNumber": 3, "Street": "Maple Lane"}}
+{"ID": 2, "FIELD": {"Unknown": {"Street": "Nested", "List": [1, 2]}, "HouseNumber": 6, "Street": "Oak \"Street\"", "ZipCode": 98765, "Street": "Second"}}
+
+SELECT * FROM keyOrder INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"ID":1,"FIELD":{"Street":"Maple Lane","HouseNumber":3,"ZipCode":12345}}
+{"ID":2,"FIELD":{"Street":"Oak \"Street\"","HouseNumber":6,"ZipCode":98765}}
+
+# Group by a STRUCT field. Structs that are equal in all subfields form one group and NULL structs form a group of their own.
+CREATE LOGICAL SOURCE groupByStruct(ts UINT64 NOT NULL, value UINT64 NOT NULL, field TestStruct);
+CREATE PHYSICAL SOURCE FOR groupByStruct TYPE File SET('JSON' AS INPUT_FORMATTER."TYPE");
+ATTACH INLINE
+{"TS": 100, "VALUE": 1, "FIELD": {"Street": "Maple Lane", "HouseNumber": 3, "ZipCode": 12345}}
+{"TS": 200, "VALUE": 2, "FIELD": {"Street": "Oak Street", "HouseNumber": 6, "ZipCode": 98765}}
+{"TS": 300, "VALUE": 4, "FIELD": {"Street": "Maple Lane", "HouseNumber": 3, "ZipCode": 12345}}
+{"TS": 400, "VALUE": 8, "FIELD": {"Street": "Maple Lanf", "HouseNumber": 3, "ZipCode": 12345}}
+{"TS": 500, "VALUE": 16}
+{"TS": 600, "VALUE": 32}
+{"TS": 1100, "VALUE": 64, "FIELD": {"Street": "Maple Lane", "HouseNumber": 3, "ZipCode": 12345}}
+
+SELECT start, end, field, SUM(value) AS total, COUNT(value) AS cnt
+FROM groupByStruct
+GROUP BY field
+WINDOW TUMBLING(ts, SIZE 1 SEC)
+INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"START":0,"END":1000,"FIELD":{"Street":"Maple Lane","HouseNumber":3,"ZipCode":12345},"TOTAL":5,"CNT":2}
+{"START":0,"END":1000,"FIELD":{"Street":"Maple Lanf","HouseNumber":3,"ZipCode":12345},"TOTAL":8,"CNT":1}
+{"START":0,"END":1000,"FIELD":{"Street":"Oak Street","HouseNumber":6,"ZipCode":98765},"TOTAL":2,"CNT":1}
+{"START":0,"END":1000,"FIELD":null,"TOTAL":48,"CNT":2}
+{"START":1000,"END":2000,"FIELD":{"Street":"Maple Lane","HouseNumber":3,"ZipCode":12345},"TOTAL":64,"CNT":1}
+
+# Value serde can be overridden for a subfield of a STRUCT field via <FieldName>.<SubfieldName>.
+# By default, the JSONVARSIZED serde decode and encode the JSON escape sequences of 'Street'.
+CREATE LOGICAL SOURCE structSerde(id UINT64 NOT NULL, field TestStruct NOT NULL);
+CREATE PHYSICAL SOURCE FOR structSerde TYPE File SET('JSON' AS INPUT_FORMATTER."TYPE");
+ATTACH INLINE
+{"ID": 1, "FIELD": {"Street": "Oak \"Street\"", "HouseNumber": 6, "ZipCode": 98765}}
+
+CREATE LOGICAL SOURCE structDeserializerOverride(id UINT64 NOT NULL, field TestStruct NOT NULL);
+CREATE PHYSICAL SOURCE FOR structDeserializerOverride TYPE File SET(
+'JSON' AS INPUT_FORMATTER."TYPE",
+'field."Street":DefaultVARSIZED' AS JSON_INPUT_FORMATTER.VALUE_DESERIALIZERS);
+ATTACH INLINE
+{"ID": 1, "FIELD": {"Street": "Oak \"Street\"", "HouseNumber": 6, "ZipCode": 98765}}
+
+# The DefaultVARSIZED deserializer does not decode the escape sequences, so the backslashes become part of the value
+# and are escaped themselves by the JSONVARSIZED serializer.
+SELECT * FROM structDeserializerOverride INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"ID":1,"FIELD":{"Street":"Oak \\\"Street\\\"","HouseNumber":6,"ZipCode":98765}}
+
+# The DefaultVARSIZED serializer doubles the quotes CSV-style instead of escaping them with backslashes.
+SELECT * FROM structSerde INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE", 'field."Street":DefaultVARSIZED' AS JSON_OUTPUT_FORMATTER.VALUE_SERIALIZERS);
+----
+{"ID":1,"FIELD":{"Street":"Oak ""Street""","HouseNumber":6,"ZipCode":98765}}

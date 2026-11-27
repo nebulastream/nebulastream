@@ -28,12 +28,15 @@
 #include <utility>
 #include <vector>
 #include <DataTypes/DataType.hpp>
+#include <DataTypes/StructData.hpp>
 #include <DataTypes/UnboundSchema.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <DataTypes/VariableSizedData.hpp>
+#include <Interface/NautilusBuffer.hpp>
 #include <Interface/PagedVector/PagedVector.hpp>
 #include <Interface/PagedVector/PagedVectorRef.hpp>
 #include <Interface/Record.hpp>
+#include <Interface/VarsizedResolver.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/Allocator/NesDefaultMemoryAllocator.hpp>
 #include <Runtime/BufferManager.hpp>
@@ -397,6 +400,7 @@ rc::Gen<TestUtils::AnyVec> genAnyVec(std::vector<DataType> types, uint64_t buffe
                     }
                     case DataType::Type::BOOLEAN:
                     case DataType::Type::CHAR:
+                    case DataType::Type::STRUCT:
                     case DataType::Type::UNDEFINED:
                         throw TestException("Unsupported type for genAnyVec");
                 }
@@ -815,6 +819,91 @@ TEST(PagedVectorTest, oversizedVarSizedThrowsWhenUnpooledUnavailable)
     /// oversized -> unpooled fallback -> nullopt -> throw
     record.emplace_back(std::string(bufferSize * 2, 'x'));
     ASSERT_EXCEPTION_ERRORCODE(pagedVector.pushBack(record), ErrorCode::BufferAllocationFailure);
+}
+
+/// LoadVarSizedFunction held by StructData, that point to PagedVector memory, must materialize the page of the vector anew when loading a variable-sized field value on-demand.
+void readStructSubfieldAfterSecondAt(const TestUtils::EngineMode mode)
+{
+    constexpr uint64_t bufferSize = 4096;
+    const auto bufferManager = TestUtils::createBufferManager(bufferSize, TestUtils::pooledBufferCountFor(bufferSize));
+
+    const std::vector<std::pair<Identifier, DataType>> structFields{
+        {Identifier::parse("S"), DataType{DataType::Type::VARSIZED, DataType::NULLABLE::NOT_NULLABLE}}};
+    const DataType structType{DataType::NULLABLE::NOT_NULLABLE, "PagedVectorTestStruct", structFields};
+    const auto schema = TestUtils::createSchemaFromDataTypes({structType});
+    const auto fieldName = schema.begin()->getFullyQualifiedName();
+    const auto layout = std::make_shared<DefaultPagedVectorTupleLayout>(schema);
+
+    /// Each page holds a single record, so all records read below are on different pages.
+    auto mainBuffer = bufferManager->getUnpooledBuffer(PagedVector::getMainBufferSize()).value();
+    PagedVector::init(mainBuffer, layout->getMinimumPageSize(), getSizeInBytes(schema), false);
+
+    auto engine = TestUtils::makeEngine(mode);
+    auto pushBack = engine.registerFunction(
+        std::function(
+            [layout, structFields, fieldName](
+                nautilus::val<TupleBuffer*> pagedVector,
+                nautilus::val<AbstractBufferProvider*> bufferProvider,
+                nautilus::val<int8_t*> structMemory,
+                nautilus::val<int8_t*> content,
+                nautilus::val<uint64_t> size)
+            {
+                StructData structData{structMemory, structFields, true, inlineVarSizedLoader(), inlineVarSizedStore()};
+                structData.writeAt(size_t{0}, VarVal{VariableSizedData{content, size}, false, false});
+                Record record;
+                record.write(fieldName, VarVal{structData, false, false});
+                PagedVectorRef{BorrowedNautilusBuffer::from(pagedVector), layout}.pushBack(record, bufferProvider);
+            }));
+    auto readFirstAfterSecond = engine.registerFunction(
+        std::function(
+            [layout, fieldName](
+                nautilus::val<TupleBuffer*> pagedVector,
+                nautilus::val<uint64_t> first,
+                nautilus::val<uint64_t> second,
+                nautilus::val<std::string*> out)
+            {
+                const PagedVectorRef pagedVectorRef{BorrowedNautilusBuffer::from(pagedVector), layout};
+                const auto firstRecord = pagedVectorRef.at(first);
+                const auto secondRecord = pagedVectorRef.at(second);
+                const auto subfield
+                    = firstRecord.read(fieldName).getRawValueAs<StructData>().at(size_t{0}).getRawValueAs<VariableSizedData>();
+                nautilus::invoke(
+                    +[](std::string* out, const int8_t* content, const uint64_t size)
+                    {
+                        /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+                        out->assign(reinterpret_cast<const char*>(content), size);
+                    },
+                    out,
+                    subfield.getContent(),
+                    subfield.getSize());
+            }));
+
+    const std::vector<std::string> values{"first value", "second value", "third value", "fourth value"};
+    std::vector<int8_t> structMemory(structType.getSizeInBytesWithoutNull());
+    AbstractBufferProvider* bufferProvider = bufferManager.get();
+    for (const auto& value : values)
+    {
+        /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-type-const-cast)
+        pushBack(
+            &mainBuffer, bufferProvider, structMemory.data(), reinterpret_cast<int8_t*>(const_cast<char*>(value.data())), value.size());
+    }
+
+    for (const auto& [first, second] : std::vector<std::pair<uint64_t, uint64_t>>{{0, 1}, {1, 0}, {2, 3}, {3, 1}})
+    {
+        std::string out;
+        readFirstAfterSecond(&mainBuffer, first, second, &out);
+        EXPECT_EQ(out, values[first]) << "reading record " << first << " after record " << second;
+    }
+}
+
+TEST(PagedVectorTest, atKeepsStructSubfieldsReadableInterpreter)
+{
+    readStructSubfieldAfterSecondAt(TestUtils::EngineMode::Interpreter);
+}
+
+TEST(PagedVectorTest, atKeepsStructSubfieldsReadableCompiler)
+{
+    readStructSubfieldAfterSecondAt(TestUtils::EngineMode::Compiler);
 }
 
 TEST(PagedVectorTest, loadTakesNoReference)

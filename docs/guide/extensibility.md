@@ -10,7 +10,7 @@ Extensibility applies to all components that adhere to an interface, allowing fo
 In NebulaStream, examples of such components include:
 - `Sources`
 - `InputFormatters`
-- `DataTypes` (limited)
+- `DataTypes`
 - `Functions`
 - `Operators`
 - `LoweringRules`

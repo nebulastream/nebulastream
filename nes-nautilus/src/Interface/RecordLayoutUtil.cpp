@@ -19,12 +19,15 @@
 
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/DataTypesUtil.hpp>
+#include <DataTypes/StructData.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <DataTypes/VariableSizedData.hpp>
 #include <Interface/Record.hpp>
+#include <Interface/VarsizedResolver.hpp>
 #include <ErrorHandling.hpp>
 #include <static.hpp>
 #include <val_bool.hpp>
+#include <val_memcpy.hpp>
 #include <val_ptr.hpp>
 
 namespace NES
@@ -45,16 +48,23 @@ VarVal readFieldValue(const DataType& dataType, const nautilus::val<int8_t*>& ad
         null = readValueFromMemRef<bool>(address);
         varValRef += 1;
     }
-    if (dataType.type != DataType::Type::VARSIZED)
+    if (dataType.type == DataType::Type::VARSIZED)
     {
-        return VarVal::readVarValFromMemory(varValRef, dataType, null);
+        const auto [ptr, len] = loadVarSized(varValRef);
+        return VarVal{VariableSizedData{ptr, len}, dataType.nullable, null};
     }
-    const auto [ptr, len] = loadVarSized(varValRef);
-    return VarVal{VariableSizedData{ptr, len}, dataType.nullable, null};
+    if (dataType.type == DataType::Type::STRUCT)
+    {
+        /// Pass loadVarsized into StructData: It points to the data structure at address, so it must be aware of how to access its variable-sized values.
+        return VarVal{StructData{varValRef, dataType.fields, loadVarSized}, dataType.nullable, null};
+    }
+    return VarVal::readVarValFromMemory(varValRef, dataType, null);
 }
 
 /// Writes a single field value to @param address, honoring the leading null-byte convention. Non-VARSIZED
-/// values go through storeValueFunctionMap; for VARSIZED the payload is stored by @param storeVarSized.
+/// values go through storeValueFunctionMap; for VARSIZED the payload is stored by @param storeVarSized;
+/// For flat structs, we can utilize a single memcpy to copy all the struct data into address. For structs containing variable-size fields,
+/// we copy value-by-value.
 void writeFieldValue(
     const DataType& dataType, const nautilus::val<int8_t*>& address, const VarVal& value, const VarSizedStoreFn& storeVarSized)
 {
@@ -66,7 +76,33 @@ void writeFieldValue(
         VarVal{value.isNull()}.writeToMemory(addressToWriteValue);
         addressToWriteValue += 1;
     }
-    if (dataType.type != DataType::Type::VARSIZED)
+    if (dataType.type == DataType::Type::VARSIZED)
+    {
+        const auto varsizedVal = value.getRawValueAs<VariableSizedData>();
+        storeVarSized(addressToWriteValue, varsizedVal.getContent(), varsizedVal.getSize());
+    }
+    else if (dataType.type == DataType::Type::STRUCT)
+    {
+        /// Flat structs can be copied to address via one memcpy.
+        /// Structs containing variable-sized values need to write value-by-value and use storeVarSized for variable-sized fields.
+        const auto structVal = value.getRawValueAs<StructData>();
+        if (dataType.isFlat())
+        {
+            nautilus::memcpy(addressToWriteValue, structVal.getRawPtr(), structVal.getTotalSizeInBytes());
+        }
+        else
+        {
+            /// Write value by value
+            for (nautilus::static_val<uint64_t> i = 0; i < structVal.getNumFields(); ++i)
+            {
+                const auto& [fieldName, fieldType] = structVal.getFields().at(i);
+                const VarVal fieldVal = structVal.at(i);
+                writeFieldValue(fieldType, addressToWriteValue, fieldVal, storeVarSized);
+                addressToWriteValue += fieldType.getSizeInBytesWithoutNull();
+            }
+        }
+    }
+    else
     {
         /// We might have to cast the value to the correct type, e.g. VarVal could be a INT8 but the type we have to write is of type INT16.
         /// We get the correct function to call via a unordered_map
@@ -77,7 +113,6 @@ void writeFieldValue(
         }
         throw UnknownDataType("Physical Type: {} is currently not supported", dataType);
     }
-    storeVarSized(addressToWriteValue, value);
 }
 }
 
