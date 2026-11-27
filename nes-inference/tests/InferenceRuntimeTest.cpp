@@ -14,6 +14,7 @@
 
 #include <InferenceRuntime.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <expected>
@@ -97,6 +98,40 @@ TEST(InferenceRuntimeTest, RepeatedSetupOfSameModelStaysCorrect)
     ASSERT_EQ(first.size(), input.size());
     EXPECT_EQ(first, input);
     EXPECT_EQ(second, first);
+}
+
+/// Runtimes sharing one compiled model with streams must each infer correctly into their own buffers.
+TEST(InferenceRuntimeTest, SharedSetupStaysCorrect)
+{
+    if (!inferenceEnabled())
+    {
+        GTEST_SKIP() << "OpenVINO import unavailable in this environment";
+    }
+
+    auto identity = load("tiny_identity.onnx");
+    ASSERT_TRUE(identity.has_value()) << identity.error();
+
+    InferenceRuntime first;
+    first.setup(*identity, 2);
+    InferenceRuntime second;
+    second.setupShared(first);
+    ASSERT_NE(first.getInputData(), second.getInputData());
+    ASSERT_EQ(second.getOutputSize(), first.getOutputSize());
+
+    const auto input = ascending(100);
+    auto reversed = input;
+    std::ranges::reverse(reversed);
+    std::memcpy(first.getInputData(), input.data(), input.size() * sizeof(float));
+    std::memcpy(second.getInputData(), reversed.data(), reversed.size() * sizeof(float));
+    first.infer();
+    second.infer();
+
+    std::vector<float> firstOutput(first.getOutputSize() / sizeof(float));
+    std::memcpy(firstOutput.data(), first.getOutputData(), first.getOutputSize());
+    std::vector<float> secondOutput(second.getOutputSize() / sizeof(float));
+    std::memcpy(secondOutput.data(), second.getOutputData(), second.getOutputSize());
+    EXPECT_EQ(firstOutput, input);
+    EXPECT_EQ(secondOutput, reversed);
 }
 
 /// Guards the cache key: two different models must not resolve to the same compiled model.

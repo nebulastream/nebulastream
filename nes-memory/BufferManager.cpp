@@ -18,6 +18,7 @@
 #include <atomic>
 #include <bit>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -33,6 +34,7 @@
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/BufferRecycler.hpp>
 #include <Runtime/MemoryUtils.hpp>
+#include <Runtime/ModelMemoryReservation.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <folly/MPMCQueue.h>
@@ -49,9 +51,11 @@ BufferManager::BufferManager(
     const uint32_t numOfBuffers,
     std::shared_ptr<std::pmr::memory_resource> memoryResource,
     const size_t unpooledMemoryLimitInBytes,
+    const size_t modelMemoryLimitInBytes,
     const uint32_t alignment)
     : availableBuffers(numOfBuffers)
     , unpooledChunksManager(std::make_shared<UnpooledChunksManager>(memoryResource, unpooledMemoryLimitInBytes))
+    , modelMemoryBudgetInBytes(modelMemoryLimitInBytes)
     , bufferSize(bufferSize)
     , numOfBuffers(numOfBuffers)
     , alignment(alignment)
@@ -66,7 +70,8 @@ std::shared_ptr<BufferManager> BufferManager::create(
     const double unpooledMemoryFraction,
     const BufferAlignment alignment,
     const uint32_t bufferSize,
-    const std::shared_ptr<std::pmr::memory_resource>& memoryResource)
+    const std::shared_ptr<std::pmr::memory_resource>& memoryResource,
+    const size_t modelMemoryInBytes)
 {
     PRECONDITION(
         unpooledMemoryFraction >= 0.0 and unpooledMemoryFraction <= 1.0,
@@ -82,7 +87,7 @@ std::shared_ptr<BufferManager> BufferManager::create(
         pooledMemoryInBytes / bufferSize);
     const auto numOfBuffers = static_cast<uint32_t>(pooledMemoryInBytes / bufferSize);
     return std::make_shared<BufferManager>(
-        Private{}, bufferSize, numOfBuffers, memoryResource, unpooledMemoryLimitInBytes, alignment.getRawValue());
+        Private{}, bufferSize, numOfBuffers, memoryResource, unpooledMemoryLimitInBytes, modelMemoryInBytes, alignment.getRawValue());
 }
 
 BufferManager::~BufferManager()
@@ -269,6 +274,33 @@ std::optional<TupleBuffer> BufferManager::getBufferWithTimeout(const std::chrono
 std::optional<TupleBuffer> BufferManager::getUnpooledBuffer(const size_t bufferSize)
 {
     return unpooledChunksManager->getUnpooledBuffer(bufferSize, alignment, shared_from_this());
+}
+
+std::optional<ModelMemoryReservation> BufferManager::reserveModelMemory(const size_t bytes)
+{
+    /// Same underflow-safe check as the unpooled budget (UnpooledChunksManager::getUnpooledBuffer).
+    const auto bytesInUseBefore = reservedModelBytes->fetch_add(bytes, std::memory_order_relaxed);
+    if (bytesInUseBefore >= modelMemoryBudgetInBytes || bytes > modelMemoryBudgetInBytes - bytesInUseBefore)
+    {
+        reservedModelBytes->fetch_sub(bytes, std::memory_order_relaxed);
+        NES_WARNING(
+            "Model memory budget of {}B would be exceeded by {}B ({}B already reserved); refusing reservation.",
+            modelMemoryBudgetInBytes,
+            bytes,
+            bytesInUseBefore);
+        return std::nullopt;
+    }
+    return ModelMemoryReservation{reservedModelBytes, bytes};
+}
+
+size_t BufferManager::getModelMemoryBudget() const
+{
+    return modelMemoryBudgetInBytes;
+}
+
+size_t BufferManager::getReservedModelMemory() const
+{
+    return reservedModelBytes->load(std::memory_order_relaxed);
 }
 
 void BufferManager::recyclePooledBuffer(detail::MemorySegment* segment)

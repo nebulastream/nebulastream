@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -24,7 +25,7 @@
 namespace NES
 {
 
-/// Wraps the inference runtime. Owns the compiled model, its input/output byte
+/// Wraps the inference runtime. Owns or shares the compiled model, and owns its input/output byte
 /// buffers and the cached function handle. One wrapper is consumed by exactly
 /// one worker thread at a time (no internal synchronization). The implementation
 /// is pimpl'd so consumers of this header don't pull in the runtime backend.
@@ -40,8 +41,15 @@ public:
     InferenceRuntime& operator=(InferenceRuntime&&) noexcept;
 
     /// Create the runtime session from the compiled model and allocate the input
-    /// and output byte buffers. Must be called exactly once.
-    void setup(const CompiledModel& model);
+    /// and output byte buffers. Must be called exactly once, or `setupShared` instead.
+    /// With streams, the compiled model runs that many inferences at once and can be shared.
+    void setup(const CompiledModel& model, std::optional<size_t> streams = std::nullopt); /// NOLINT(fuchsia-default-arguments-declarations)
+
+    /// Like `setup`, but reuses the compiled model of `other`, which must be set up with streams.
+    void setupShared(const InferenceRuntime& other);
+
+    /// Upper bound of the intermediate results one inference of `model` holds (one stream).
+    [[nodiscard]] static size_t estimateStreamMemory(const CompiledModel& model);
 
     /// Run inference: read from the owned input buffer, write into the owned output buffer.
     void infer();

@@ -15,6 +15,8 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 #include <Model.hpp>
@@ -35,7 +37,14 @@ class RuntimeBackend
 public:
     virtual ~RuntimeBackend() = default;
 
-    virtual RuntimeMetadata setup(const CompiledModel& model) = 0;
+    /// Without streams, the backend compiles a model of its own. With streams, the compiled model runs that many
+    /// inferences at once and can be shared through `share`.
+    virtual RuntimeMetadata setup(const CompiledModel& model, std::optional<size_t> streams) = 0;
+    /// A backend on the same compiled model, with its own inference state.
+    [[nodiscard]] virtual std::unique_ptr<RuntimeBackend> share() const = 0;
+    /// Upper bound of the intermediate results one inference holds: the sum of all intermediate tensor sizes, ignoring
+    /// that the backend reuses memory between them.
+    [[nodiscard]] virtual size_t estimateStreamMemory(const CompiledModel& model) const = 0;
     virtual void infer(std::byte* inputBuffer, size_t inputBufferSize, std::byte* outputBuffer, size_t outputBufferSize) = 0;
 };
 }

@@ -26,13 +26,19 @@
 #include <ios>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
+#include <openvino/core/any.hpp>
 #include <openvino/core/model.hpp>
 #include <openvino/core/shape.hpp>
 #include <openvino/core/type/element_type.hpp>
+#include <openvino/core/type.hpp>
 #include <openvino/core/type/float16.hpp>
+#include <openvino/op/constant.hpp>
+#include <openvino/op/parameter.hpp>
+#include <openvino/op/result.hpp>
 #include <openvino/runtime/core.hpp>
 #include <openvino/runtime/properties.hpp>
 #include <openvino/runtime/tensor.hpp>
@@ -48,8 +54,9 @@ namespace
 /// Every worker thread running the same operator calls `setup` with the same model, and `read_model` takes seconds
 /// for a large one, so the parsed model is cached and reused across threads.
 ///
-/// Each worker thread still compiles its own model: a compiled model holds one graph per stream and an inference
-/// locks its graph, so worker threads sharing one compiled model would run their inferences one after another.
+/// A compiled model holds one graph per stream and an inference locks its graph. Without streams, each worker thread
+/// compiles its own model so its inferences never wait. With N streams, worker threads share one compiled model
+/// and its weights, and at most N of their inferences run at once.
 class OpenVinoRuntime
 {
 public:
@@ -59,16 +66,51 @@ public:
         return runtime;
     }
 
-    ov::CompiledModel compile(const CompiledModel& model)
+    ov::CompiledModel compile(const CompiledModel& model, std::optional<size_t> streams)
     {
         const std::scoped_lock lock(mutex);
         /// Without pinning disabled, OpenVINO pins every worker thread that runs an inference to the same core.
-        return core.compile_model(
-            getOrRead(model),
-            "CPU",
+        ov::AnyMap properties{
             ov::hint::execution_mode(ov::hint::ExecutionMode::ACCURACY),
             ov::hint::performance_mode(ov::hint::PerformanceMode::LATENCY),
-            ov::hint::enable_cpu_pinning(false));
+            ov::hint::enable_cpu_pinning(false)};
+        if (streams)
+        {
+            /// OpenVINO caps the streams at the number of cores.
+            properties.insert(ov::num_streams(static_cast<int>(*streams)));
+        }
+        auto compiled = core.compile_model(getOrRead(model), "CPU", properties);
+        NES_INFO(
+            "OpenVINO compiled model: num_streams={}, inference_num_threads={}, performance_mode={}, execution_mode={}, "
+            "inference_precision={}, enable_cpu_pinning={}",
+            compiled.get_property(ov::num_streams.name()).as<std::string>(),
+            compiled.get_property(ov::inference_num_threads.name()).as<std::string>(),
+            compiled.get_property(ov::hint::performance_mode.name()).as<std::string>(),
+            compiled.get_property(ov::hint::execution_mode.name()).as<std::string>(),
+            compiled.get_property(ov::hint::inference_precision.name()).as<std::string>(),
+            compiled.get_property(ov::hint::enable_cpu_pinning.name()).as<std::string>());
+        return compiled;
+    }
+
+    size_t estimateStreamMemory(const CompiledModel& model)
+    {
+        const std::scoped_lock lock(mutex);
+        size_t bytes = 0;
+        for (const auto& node : getOrRead(model)->get_ordered_ops())
+        {
+            if (ov::is_type<ov::op::v0::Constant>(node) || ov::is_type<ov::op::v0::Parameter>(node) || ov::is_type<ov::op::v0::Result>(node))
+            {
+                continue;
+            }
+            for (const auto& output : node->outputs())
+            {
+                if (output.get_partial_shape().is_static())
+                {
+                    bytes += ov::shape_size(output.get_shape()) * output.get_element_type().size();
+                }
+            }
+        }
+        return bytes;
     }
 
 private:
@@ -130,9 +172,9 @@ private:
 };
 }
 
-RuntimeMetadata OpenVinoRuntimeBackend::setup(const CompiledModel& model)
+RuntimeMetadata OpenVinoRuntimeBackend::setup(const CompiledModel& model, std::optional<size_t> streams)
 {
-    compiledModel = OpenVinoRuntime::instance().compile(model);
+    compiledModel = OpenVinoRuntime::instance().compile(model, streams);
 
     inferRequest = compiledModel.create_infer_request();
     inputElementType = compiledModel.input(0).get_element_type();
@@ -149,6 +191,25 @@ RuntimeMetadata OpenVinoRuntimeBackend::setup(const CompiledModel& model)
         .functionName = model.getFunctionName(),
         .inputSize = model.inputSize(),
         .outputSize = model.outputSize()};
+}
+
+size_t OpenVinoRuntimeBackend::estimateStreamMemory(const CompiledModel& model) const
+{
+    return OpenVinoRuntime::instance().estimateStreamMemory(model);
+}
+
+std::unique_ptr<RuntimeBackend> OpenVinoRuntimeBackend::share() const
+{
+    auto shared = std::make_unique<OpenVinoRuntimeBackend>();
+    shared->compiledModel = compiledModel;
+    shared->inferRequest = shared->compiledModel.create_infer_request();
+    shared->inputElementType = inputElementType;
+    shared->inputShape = inputShape;
+    shared->outputElementType = outputElementType;
+    shared->outputShape = outputShape;
+    shared->requiredInputSize = requiredInputSize;
+    shared->requiredOutputSize = requiredOutputSize;
+    return shared;
 }
 
 void OpenVinoRuntimeBackend::infer(std::byte* inputBuffer, size_t inputBufferSize, std::byte* outputBuffer, size_t outputBufferSize)

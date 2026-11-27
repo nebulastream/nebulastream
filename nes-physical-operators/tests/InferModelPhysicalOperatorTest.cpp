@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <expected>
+#include <limits>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -54,8 +55,11 @@
 #include <Util/Logger/LogLevel.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
+#include <Util/ModelInferenceMode.hpp>
+#include <fmt/format.h>
 #include <folly/Synchronized.h>
 #include <gtest/gtest.h>
+#include <magic_enum/magic_enum.hpp>
 #include <BaseUnitTest.hpp>
 #include <ErrorHandling.hpp>
 #include <Pipeline.hpp>
@@ -257,14 +261,23 @@ public:
         const std::vector<std::string>& inputFieldNames,
         const std::vector<std::string>& outputFieldNames,
         bool varsizedInput,
-        bool varsizedOutput)
+        bool varsizedOutput,
+        ModelInferenceMode mode = ModelInferenceMode::COPY, /// NOLINT(fuchsia-default-arguments-declarations)
+        uint64_t numStreams = 0) /// NOLINT(fuchsia-default-arguments-declarations)
     {
         auto inputBufRef = LowerSchemaProvider::lowerSchema(bufferSize, inputSchema, MemoryLayoutType::ROW_LAYOUT);
         auto outputBufRef = LowerSchemaProvider::lowerSchema(bufferSize, outputSchema, MemoryLayoutType::ROW_LAYOUT);
 
         ScanPhysicalOperator scan(inputBufRef, toIdLists(inputSchema));
         InferModelPhysicalOperator inferModel(
-            model, toIdLists(inputFieldNames), toIdLists(outputFieldNames), varsizedInput, varsizedOutput);
+            model,
+            mode,
+            numStreams,
+            std::numeric_limits<uint64_t>::max(),
+            toIdLists(inputFieldNames),
+            toIdLists(outputFieldNames),
+            varsizedInput,
+            varsizedOutput);
         const EmitPhysicalOperator emit(OperatorHandlerId(1), outputBufRef);
 
         inferModel.setChild(PhysicalOperator(emit));
@@ -589,7 +602,7 @@ TEST_F(InferModelPhysicalOperatorTest, ZeroRecordBuffer)
     }
 }
 
-/// 8 threads, 200 buffers each, shared compiled pipeline. Verifies correctness under concurrency.
+/// 8 threads, 200 buffers each, shared compiled pipeline. Verifies correctness under concurrency in every mode.
 TEST_F(InferModelPhysicalOperatorTest, ConcurrentStressTest)
 {
     if (!identityModel.has_value())
@@ -602,103 +615,253 @@ TEST_F(InferModelPhysicalOperatorTest, ConcurrentStressTest)
     const auto outputFieldNames = makeOutputFieldNames(numFloats);
     const auto [inputSchema, outputSchema] = makeSchemas(outputFieldNames);
 
-    /// Single shared pipeline
-    auto [pipeline, handlers]
-        = createInferencePipeline(*identityModel, inputSchema, outputSchema, {"input_blob"}, outputFieldNames, true, false);
+    /// COPY: one compiled model per thread. SHARED: all threads share one, 0 = one stream per thread, 1 = the threads
+    /// take turns, 3 = fewer streams than threads. THROUGHPUT and MEMORY choose one of these (unbounded budget).
+    for (const auto& [mode, numStreams] : std::vector<std::pair<ModelInferenceMode, uint64_t>>{
+             {ModelInferenceMode::COPY, 0},
+             {ModelInferenceMode::SHARED, 0},
+             {ModelInferenceMode::SHARED, 1},
+             {ModelInferenceMode::SHARED, 3},
+             {ModelInferenceMode::THROUGHPUT, 0},
+             {ModelInferenceMode::MEMORY, 0}})
+    {
+        const auto streamsName = fmt::format("{} {}", magic_enum::enum_name(mode), numStreams);
+        /// Single shared pipeline
+        auto [pipeline, handlers] = createInferencePipeline(
+            *identityModel, inputSchema, outputSchema, {"input_blob"}, outputFieldNames, true, false, mode, numStreams);
 
-    nautilus::engine::Options options;
-    options.setOption("engine.Compilation", true);
-    options.setOption("engine.backend", std::string("mlir"));
-    CompiledExecutablePipelineStage stage(pipeline, handlers, options);
+        nautilus::engine::Options options;
+        options.setOption("engine.Compilation", true);
+        options.setOption("engine.backend", std::string("mlir"));
+        CompiledExecutablePipelineStage stage(pipeline, handlers, options);
 
+        folly::Synchronized<std::vector<TupleBuffer>> emittedBuffers;
+        emittedBuffers.wlock()->reserve(numThreads * buffersPerThread * 2);
+        auto bufMgr = BufferManager::create(
+            10 * static_cast<size_t>(numThreads) * buffersPerThread * 4 * bufferSize,
+            UNPOOLED_MEMORY_FRACTION,
+            BUFFER_ALIGNMENT,
+            bufferSize,
+            std::make_shared<NesDefaultMemoryAllocator>());
+
+        {
+            MockedPipelineContext startPec{emittedBuffers, bufMgr, INITIAL<WorkerThreadId>, static_cast<uint64_t>(numThreads)};
+            stage.start(startPec);
+        }
+
+        const auto inputFloats = makeFloats(numFloats);
+
+        /// Pre-create input buffers with unique sequence numbers
+        std::vector<std::vector<TupleBuffer>> threadInputBuffers(numThreads);
+        for (size_t tid = 0; tid < numThreads; ++tid)
+        {
+            threadInputBuffers[tid].reserve(buffersPerThread);
+            for (size_t buf = 0; buf < buffersPerThread; ++buf)
+            {
+                auto inputBuf = createInputBuffer(inputSchema, {inputFloats});
+                inputBuf.setSequenceNumber(SequenceNumber((tid * buffersPerThread) + buf + 1));
+                inputBuf.setChunkNumber(INITIAL_CHUNK_NUMBER);
+                inputBuf.setLastChunk(true);
+                inputBuf.setOriginId(INITIAL<OriginId>);
+                threadInputBuffers[tid].push_back(std::move(inputBuf));
+            }
+        }
+
+        std::barrier<> startBarrier(static_cast<int>(numThreads) + 1);
+        std::vector<std::jthread> threads;
+        threads.reserve(numThreads);
+
+        for (size_t tid = 0; tid < numThreads; ++tid)
+        {
+            threads.emplace_back(
+                [tid, &threadInputBuffers, &stage, &emittedBuffers, &bufMgr, &startBarrier]()
+                {
+                    MockedPipelineContext threadPec{emittedBuffers, bufMgr, WorkerThreadId(tid), static_cast<uint64_t>(numThreads)};
+                    startBarrier.arrive_and_wait();
+                    for (auto& inputBuf : threadInputBuffers[tid])
+                    {
+                        stage.execute(inputBuf, threadPec);
+                    }
+                });
+        }
+
+        startBarrier.arrive_and_wait();
+        threads.clear();
+
+        {
+            MockedPipelineContext stopPec{emittedBuffers, bufMgr, INITIAL<WorkerThreadId>, static_cast<uint64_t>(numThreads)};
+            stage.stop(stopPec);
+        }
+
+        const size_t expectedTotalRecords = numThreads * buffersPerThread;
+        size_t totalRecords = 0;
+        size_t correctRecords = 0;
+
+        auto outputBuffers = *emittedBuffers.rlock();
+        for (auto& outBuf : outputBuffers)
+        {
+            Testing::TestTupleBuffer ttb(outputSchema);
+            auto view = ttb.open(outBuf);
+            for (size_t row = 0; row < view.getNumberOfTuples(); ++row)
+            {
+                bool recordCorrect = true;
+                for (size_t i = 0; i < numFloats; ++i)
+                {
+                    if (std::abs(view[row]["out_" + std::to_string(i)].as<float>() - static_cast<float>(i + 1)) > 1e-5F)
+                    {
+                        recordCorrect = false;
+                        break;
+                    }
+                }
+                if (recordCorrect)
+                {
+                    ++correctRecords;
+                }
+                ++totalRecords;
+            }
+        }
+
+        EXPECT_EQ(totalRecords, expectedTotalRecords)
+            << "Expected " << expectedTotalRecords << " total output records (streams=" << streamsName << ")";
+        EXPECT_EQ(correctRecords, expectedTotalRecords)
+            << "All output records should match identity model input (streams=" << streamsName << ")";
+    }
+}
+
+/// The mode and the model memory budget decide copy vs shared and the streams; the reservation lives as long as the operator.
+TEST_F(InferModelPhysicalOperatorTest, ModelMemoryBudgetChoosesCase)
+{
+    if (!identityModel.has_value())
+    {
+        GTEST_SKIP() << "Identity model unavailable in this environment";
+    }
+    constexpr size_t numFloats = 100;
+    constexpr uint64_t numThreads = 8;
+    const auto outputFieldNames = makeOutputFieldNames(numFloats);
+    const auto [inputSchema, outputSchema] = makeSchemas(outputFieldNames);
+
+    /// Bytes reserved after setup, nullopt if the setup failed for lack of model memory. Checks the release on destruction.
+    const auto reservedAfterSetup = [&](ModelInferenceMode mode, uint64_t numStreams, size_t modelMemoryInBytes) -> std::optional<size_t>
+    {
+        folly::Synchronized<std::vector<TupleBuffer>> emittedBuffers;
+        auto bufMgr = BufferManager::create(
+            TOTAL_MEMORY_IN_BYTES,
+            UNPOOLED_MEMORY_FRACTION,
+            BUFFER_ALIGNMENT,
+            bufferSize,
+            std::make_shared<NesDefaultMemoryAllocator>(),
+            modelMemoryInBytes);
+        std::optional<size_t> reserved;
+        {
+            auto [pipeline, handlers] = createInferencePipeline(
+                *identityModel, inputSchema, outputSchema, {"input_blob"}, outputFieldNames, true, false, mode, numStreams);
+            nautilus::engine::Options options;
+            options.setOption("engine.Compilation", false);
+            CompiledExecutablePipelineStage stage(pipeline, handlers, options);
+            MockedPipelineContext pec{emittedBuffers, bufMgr, INITIAL<WorkerThreadId>, numThreads};
+            try
+            {
+                stage.start(pec);
+            }
+            catch (const Exception& exception)
+            {
+                EXPECT_EQ(exception.code(), ErrorCode::CannotAllocateBuffer) << exception.what();
+                return std::nullopt;
+            }
+            reserved = bufMgr->getReservedModelMemory();
+            stage.stop(pec);
+        }
+        EXPECT_EQ(bufMgr->getReservedModelMemory(), 0U) << "reservation not released with the operator";
+        return reserved;
+    };
+    constexpr auto unbounded = std::numeric_limits<size_t>::max();
+
+    const auto copyCost = reservedAfterSetup(ModelInferenceMode::COPY, 0, unbounded);
+    const auto sharedAllCost = reservedAfterSetup(ModelInferenceMode::SHARED, 0, unbounded);
+    const auto sharedOneCost = reservedAfterSetup(ModelInferenceMode::SHARED, 1, unbounded);
+    ASSERT_TRUE(copyCost && sharedAllCost && sharedOneCost);
+    EXPECT_GT(*copyCost, *sharedAllCost);
+    EXPECT_GE(*sharedAllCost, *sharedOneCost);
+    EXPECT_GT(*sharedOneCost, 0U);
+
+    /// Streams are capped at the worker threads.
+    EXPECT_EQ(reservedAfterSetup(ModelInferenceMode::SHARED, 100, unbounded), sharedAllCost);
+    /// THROUGHPUT copies when the copies fit, else shares with the most streams that fit, else fails.
+    EXPECT_EQ(reservedAfterSetup(ModelInferenceMode::THROUGHPUT, 0, unbounded), copyCost);
+    EXPECT_EQ(reservedAfterSetup(ModelInferenceMode::THROUGHPUT, 0, *copyCost - 1), sharedAllCost);
+    EXPECT_EQ(reservedAfterSetup(ModelInferenceMode::THROUGHPUT, 0, *sharedOneCost - 1), std::nullopt);
+    /// COPY and SHARED do not fall back.
+    EXPECT_EQ(reservedAfterSetup(ModelInferenceMode::COPY, 0, *copyCost - 1), std::nullopt);
+    EXPECT_EQ(reservedAfterSetup(ModelInferenceMode::SHARED, 0, *sharedAllCost - 1), std::nullopt);
+    /// MEMORY never copies.
+    const auto memoryCost = reservedAfterSetup(ModelInferenceMode::MEMORY, 0, unbounded);
+    ASSERT_TRUE(memoryCost.has_value());
+    EXPECT_GE(*memoryCost, *sharedOneCost);
+    EXPECT_LE(*memoryCost, *sharedAllCost);
+}
+
+/// Operators decide one after another. If the first copies, a second one may not fit at all, although both would fit
+/// shared. The second setup must fail with CannotAllocateBuffer and leave the first operator's reservation intact.
+TEST_F(InferModelPhysicalOperatorTest, LaterOperatorDoesNotFitAfterEarlierCopies)
+{
+    if (!identityModel.has_value())
+    {
+        GTEST_SKIP() << "Identity model unavailable in this environment";
+    }
+    constexpr size_t numFloats = 100;
+    constexpr uint64_t numThreads = 8;
+    const auto outputFieldNames = makeOutputFieldNames(numFloats);
+    const auto [inputSchema, outputSchema] = makeSchemas(outputFieldNames);
     folly::Synchronized<std::vector<TupleBuffer>> emittedBuffers;
-    emittedBuffers.wlock()->reserve(numThreads * buffersPerThread * 2);
+    nautilus::engine::Options options;
+    options.setOption("engine.Compilation", false);
+
+    const auto reservedAlone = [&](ModelInferenceMode mode, uint64_t numStreams)
+    {
+        auto bufMgr = BufferManager::create(
+            TOTAL_MEMORY_IN_BYTES, UNPOOLED_MEMORY_FRACTION, BUFFER_ALIGNMENT, bufferSize, std::make_shared<NesDefaultMemoryAllocator>());
+        auto [pipeline, handlers] = createInferencePipeline(
+            *identityModel, inputSchema, outputSchema, {"input_blob"}, outputFieldNames, true, false, mode, numStreams);
+        CompiledExecutablePipelineStage stage(pipeline, handlers, options);
+        MockedPipelineContext pec{emittedBuffers, bufMgr, INITIAL<WorkerThreadId>, numThreads};
+        stage.start(pec);
+        const auto reserved = bufMgr->getReservedModelMemory();
+        stage.stop(pec);
+        return reserved;
+    };
+    const auto copyCost = reservedAlone(ModelInferenceMode::COPY, 0);
+    const auto sharedOneCost = reservedAlone(ModelInferenceMode::SHARED, 1);
+
+    /// Copy <= budget < Copy + Shared(1), while 2 * Shared(1) <= budget.
+    const auto budget = copyCost + sharedOneCost - 1;
+    ASSERT_LE(2 * sharedOneCost, budget) << "both operators must fit shared for this test to show the problem";
     auto bufMgr = BufferManager::create(
-        10 * static_cast<size_t>(numThreads) * buffersPerThread * 4 * bufferSize,
-        UNPOOLED_MEMORY_FRACTION,
-        BUFFER_ALIGNMENT,
-        bufferSize,
-        std::make_shared<NesDefaultMemoryAllocator>());
-
+        TOTAL_MEMORY_IN_BYTES, UNPOOLED_MEMORY_FRACTION, BUFFER_ALIGNMENT, bufferSize, std::make_shared<NesDefaultMemoryAllocator>(), budget);
     {
-        MockedPipelineContext startPec{emittedBuffers, bufMgr, INITIAL<WorkerThreadId>, static_cast<uint64_t>(numThreads)};
-        stage.start(startPec);
-    }
+        auto [firstPipeline, firstHandlers] = createInferencePipeline(
+            *identityModel, inputSchema, outputSchema, {"input_blob"}, outputFieldNames, true, false, ModelInferenceMode::THROUGHPUT);
+        CompiledExecutablePipelineStage first(firstPipeline, firstHandlers, options);
+        MockedPipelineContext firstPec{emittedBuffers, bufMgr, INITIAL<WorkerThreadId>, numThreads};
+        first.start(firstPec);
+        EXPECT_EQ(bufMgr->getReservedModelMemory(), copyCost) << "the first operator should copy";
 
-    const auto inputFloats = makeFloats(numFloats);
-
-    /// Pre-create input buffers with unique sequence numbers
-    std::vector<std::vector<TupleBuffer>> threadInputBuffers(numThreads);
-    for (size_t tid = 0; tid < numThreads; ++tid)
-    {
-        threadInputBuffers[tid].reserve(buffersPerThread);
-        for (size_t buf = 0; buf < buffersPerThread; ++buf)
+        auto [secondPipeline, secondHandlers] = createInferencePipeline(
+            *identityModel, inputSchema, outputSchema, {"input_blob"}, outputFieldNames, true, false, ModelInferenceMode::THROUGHPUT);
+        CompiledExecutablePipelineStage second(secondPipeline, secondHandlers, options);
+        MockedPipelineContext secondPec{emittedBuffers, bufMgr, INITIAL<WorkerThreadId>, numThreads};
+        try
         {
-            auto inputBuf = createInputBuffer(inputSchema, {inputFloats});
-            inputBuf.setSequenceNumber(SequenceNumber((tid * buffersPerThread) + buf + 1));
-            inputBuf.setChunkNumber(INITIAL_CHUNK_NUMBER);
-            inputBuf.setLastChunk(true);
-            inputBuf.setOriginId(INITIAL<OriginId>);
-            threadInputBuffers[tid].push_back(std::move(inputBuf));
+            second.start(secondPec);
+            ADD_FAILURE() << "the second operator should not fit";
         }
-    }
-
-    std::barrier<> startBarrier(static_cast<int>(numThreads) + 1);
-    std::vector<std::jthread> threads;
-    threads.reserve(numThreads);
-
-    for (size_t tid = 0; tid < numThreads; ++tid)
-    {
-        threads.emplace_back(
-            [tid, &threadInputBuffers, &stage, &emittedBuffers, &bufMgr, &startBarrier]()
-            {
-                MockedPipelineContext threadPec{emittedBuffers, bufMgr, WorkerThreadId(tid), static_cast<uint64_t>(numThreads)};
-                startBarrier.arrive_and_wait();
-                for (auto& inputBuf : threadInputBuffers[tid])
-                {
-                    stage.execute(inputBuf, threadPec);
-                }
-            });
-    }
-
-    startBarrier.arrive_and_wait();
-    threads.clear();
-
-    {
-        MockedPipelineContext stopPec{emittedBuffers, bufMgr, INITIAL<WorkerThreadId>, static_cast<uint64_t>(numThreads)};
-        stage.stop(stopPec);
-    }
-
-    const size_t expectedTotalRecords = numThreads * buffersPerThread;
-    size_t totalRecords = 0;
-    size_t correctRecords = 0;
-
-    auto outputBuffers = *emittedBuffers.rlock();
-    for (auto& outBuf : outputBuffers)
-    {
-        Testing::TestTupleBuffer ttb(outputSchema);
-        auto view = ttb.open(outBuf);
-        for (size_t row = 0; row < view.getNumberOfTuples(); ++row)
+        catch (const Exception& exception)
         {
-            bool recordCorrect = true;
-            for (size_t i = 0; i < numFloats; ++i)
-            {
-                if (std::abs(view[row]["out_" + std::to_string(i)].as<float>() - static_cast<float>(i + 1)) > 1e-5F)
-                {
-                    recordCorrect = false;
-                    break;
-                }
-            }
-            if (recordCorrect)
-            {
-                ++correctRecords;
-            }
-            ++totalRecords;
+            EXPECT_EQ(exception.code(), ErrorCode::CannotAllocateBuffer) << exception.what();
         }
+        EXPECT_EQ(bufMgr->getReservedModelMemory(), copyCost) << "the failed setup must not change the first reservation";
+        first.stop(firstPec);
     }
-
-    EXPECT_EQ(totalRecords, expectedTotalRecords) << "Expected " << expectedTotalRecords << " total output records";
-    EXPECT_EQ(correctRecords, expectedTotalRecords) << "All output records should match identity model input";
+    EXPECT_EQ(bufMgr->getReservedModelMemory(), 0U);
 }
 
 /// Identity model with 1 record, output collected as a single VARSIZED blob. Interpreted + compiled.

@@ -1,0 +1,43 @@
+# name: inference/InferModelModes.test
+# description: Model queries give the same results in every model inference mode and number of worker threads
+# groups: [Inference]
+
+GlobalConfiguration worker.default_query_execution.model_inference.mode: [THROUGHPUT, MEMORY, COPY, SHARED]
+GlobalConfiguration worker.query_engine.number_of_worker_threads: [1, 4]
+
+CREATE LOGICAL SOURCE stream(f1 FLOAT32 NOT NULL, f2 FLOAT32 NOT NULL, f3 FLOAT32 NOT NULL, f4 FLOAT32 NOT NULL, f5 FLOAT32 NOT NULL);
+CREATE PHYSICAL SOURCE FOR stream TYPE File;
+ATTACH INLINE
+2.0,45.0,1.0,0.0,10.0
+
+CREATE MODEL inspections ('model/inspections.onnx')
+INPUT (f1 FLOAT32, f2 FLOAT32, f3 FLOAT32, f4 FLOAT32, f5 FLOAT32)
+OUTPUT (v1 FLOAT32);
+
+CREATE MODEL iris ('model/iris.onnx')
+INPUT (f1 FLOAT32, f2 FLOAT32, f3 FLOAT32, f4 FLOAT32)
+OUTPUT (setosa FLOAT32, versicolor FLOAT32, virginica FLOAT32);
+
+CREATE SINK result(f1 FLOAT32 NOT NULL, f2 FLOAT32 NOT NULL, f3 FLOAT32 NOT NULL, f4 FLOAT32 NOT NULL, f5 FLOAT32 NOT NULL, v1 FLOAT32 NOT NULL, setosa FLOAT32 NOT NULL, versicolor FLOAT32 NOT NULL, virginica FLOAT32 NOT NULL) TYPE File;
+
+SELECT * FROM MODEL_INFERENCE(iris, MODEL_INFERENCE(inspections, stream))
+INTO result;
+----
+2.0,45.0,1.0,0.0,10.0,2.55389,0.758012,0.241783,0.000205
+
+# MNIST: the largest model in the repo, with the largest intermediate results.
+CREATE LOGICAL SOURCE images(pixels VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR images TYPE File;
+ATTACH FILE small/inference/mnist_seven_pixels.csv
+
+CREATE MODEL mnist ('model/mnist.onnx')
+INPUT (pixels VARSIZED)
+OUTPUT (c0 FLOAT32, c1 FLOAT32, c2 FLOAT32, c3 FLOAT32, c4 FLOAT32, c5 FLOAT32, c6 FLOAT32, c7 FLOAT32, c8 FLOAT32, c9 FLOAT32);
+
+CREATE SINK digits(C0 FLOAT32 NOT NULL, C1 FLOAT32 NOT NULL, C2 FLOAT32 NOT NULL, C3 FLOAT32 NOT NULL, C4 FLOAT32 NOT NULL, C5 FLOAT32 NOT NULL, C6 FLOAT32 NOT NULL, C7 FLOAT32 NOT NULL, C8 FLOAT32 NOT NULL, C9 FLOAT32 NOT NULL) TYPE File;
+
+SELECT c0, c1, c2, c3, c4, c5, c6, c7, c8, c9
+FROM MODEL_INFERENCE(mnist, (SELECT FROM_BASE64(pixels) AS pixels FROM images))
+INTO digits;
+----
+0.000000,0.000000,0.000007,0.000003,0.000000,0.000000,0.000000,0.999989,0.000000,0.000000

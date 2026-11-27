@@ -37,6 +37,7 @@
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/Allocator/NesDefaultMemoryAllocator.hpp>
 #include <Runtime/BufferManager.hpp>
+#include <Runtime/ModelMemoryReservation.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <Util/Logger/LogLevel.hpp>
 #include <Util/Logger/Logger.hpp>
@@ -151,6 +152,8 @@ struct DirtyBufferProvider : AbstractBufferProvider
         return buffer;
     }
 
+    std::optional<ModelMemoryReservation> reserveModelMemory(size_t bytes) override { return bm->reserveModelMemory(bytes); }
+
     std::shared_ptr<BufferManager> bm;
 };
 
@@ -188,6 +191,8 @@ struct NoOversizedUnpooledBufferProvider : AbstractBufferProvider
         }
         return bm->getUnpooledBuffer(bufferSize);
     }
+
+    std::optional<ModelMemoryReservation> reserveModelMemory(size_t bytes) override { return bm->reserveModelMemory(bytes); }
 
     std::shared_ptr<BufferManager> bm;
 };

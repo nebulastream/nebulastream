@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <optional>
 #include <vector>
+#include <Runtime/ModelMemoryReservation.hpp>
 #include <Runtime/TupleBuffer.hpp>
 
 /// This enum reflects the different types of buffer managers in the system
@@ -52,6 +53,9 @@ public:
 
     /// Returns an unpooled buffer of size bufferSize wrapped in an optional or an invalid option if an error
     virtual std::optional<TupleBuffer> getUnpooledBuffer(size_t bufferSize) = 0;
+
+    /// Counts bytes held outside of NES buffers against the model memory budget. nullopt if they do not fit.
+    virtual std::optional<ModelMemoryReservation> reserveModelMemory(size_t bytes) = 0;
 };
 
 }

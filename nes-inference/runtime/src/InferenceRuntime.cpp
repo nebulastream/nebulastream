@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -52,10 +53,10 @@ InferenceRuntime::~InferenceRuntime() = default;
 InferenceRuntime::InferenceRuntime(InferenceRuntime&&) noexcept = default;
 InferenceRuntime& InferenceRuntime::operator=(InferenceRuntime&&) noexcept = default;
 
-void InferenceRuntime::setup(const CompiledModel& model)
+void InferenceRuntime::setup(const CompiledModel& model, std::optional<size_t> streams)
 {
     impl->backend = createRuntimeBackend();
-    auto metadata = impl->backend->setup(model);
+    auto metadata = impl->backend->setup(model, streams);
 
     this->inputShape = std::move(metadata.inputShape);
     this->nDim = metadata.nDim;
@@ -67,6 +68,27 @@ void InferenceRuntime::setup(const CompiledModel& model)
     /// NOLINTNEXTLINE(modernize-avoid-c-arrays) dynamic byte buffer requires array form
     this->outputData = std::make_unique<std::byte[]>(metadata.outputSize);
     this->outputSize = metadata.outputSize;
+}
+
+void InferenceRuntime::setupShared(const InferenceRuntime& other)
+{
+    impl->backend = other.impl->backend->share();
+
+    this->inputShape = other.inputShape;
+    this->nDim = other.nDim;
+    this->functionName = other.functionName;
+
+    /// NOLINTNEXTLINE(modernize-avoid-c-arrays) dynamic byte buffer requires array form
+    this->inputData = std::make_unique<std::byte[]>(other.inputSize);
+    this->inputSize = other.inputSize;
+    /// NOLINTNEXTLINE(modernize-avoid-c-arrays) dynamic byte buffer requires array form
+    this->outputData = std::make_unique<std::byte[]>(other.outputSize);
+    this->outputSize = other.outputSize;
+}
+
+size_t InferenceRuntime::estimateStreamMemory(const CompiledModel& model)
+{
+    return createRuntimeBackend()->estimateStreamMemory(model);
 }
 
 void InferenceRuntime::infer()

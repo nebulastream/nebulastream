@@ -15,6 +15,8 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
+#include <optional>
 #include <openvino/core/shape.hpp>
 #include <openvino/core/type/element_type.hpp>
 #include <openvino/runtime/compiled_model.hpp>
@@ -27,11 +29,13 @@ namespace NES
 class OpenVinoRuntimeBackend final : public RuntimeBackend
 {
 public:
-    RuntimeMetadata setup(const CompiledModel& model) override;
+    RuntimeMetadata setup(const CompiledModel& model, std::optional<size_t> streams) override;
+    [[nodiscard]] std::unique_ptr<RuntimeBackend> share() const override;
+    [[nodiscard]] size_t estimateStreamMemory(const CompiledModel& model) const override;
     void infer(std::byte* inputBuffer, size_t inputBufferSize, std::byte* outputBuffer, size_t outputBufferSize) override;
 
 private:
-    /// Owned by this worker thread alone, so its inferences never wait on another thread's (see `OpenVinoRuntime`).
+    /// Ref-counted handle: backends created by `share` hold the same compiled model.
     ov::CompiledModel compiledModel;
     ov::InferRequest inferRequest;
     ov::element::Type inputElementType;

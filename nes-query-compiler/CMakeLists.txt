@@ -12,7 +12,7 @@
 
 
 # Add interface library
-add_library(nes-query-compiler-interface interface/QueryExecutionConfiguration.cpp interface/SliceCacheConfiguration.cpp interface/BloomFilterConfiguration.cpp)
+add_library(nes-query-compiler-interface interface/QueryExecutionConfiguration.cpp interface/SliceCacheConfiguration.cpp interface/BloomFilterConfiguration.cpp interface/ModelInferenceConfiguration.cpp)
 target_include_directories(nes-query-compiler-interface PUBLIC interface)
 target_link_libraries(nes-query-compiler-interface PUBLIC nes-configurations)
 # Lets the nautilus_inlining option default to whether the inlining pass was applied at build time.

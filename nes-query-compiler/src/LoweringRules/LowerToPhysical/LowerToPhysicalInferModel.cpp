@@ -73,8 +73,15 @@ LoweringRuleResultSubgraph LowerToPhysicalInferModel::apply(LogicalOperator logi
     const auto& modelOutputs = inferModelOp.get().getModel().getSchema().outputs;
     const bool varsizedInput = modelInputs.size() > 0 && modelInputs.begin()->getDataType().isType(DataType::Type::VARSIZED);
     const bool varsizedOutput = modelOutputs.size() > 0 && modelOutputs.begin()->getDataType().isType(DataType::Type::VARSIZED);
-    auto physicalOperator
-        = InferModelPhysicalOperator(std::move(model), toIdList(modelInputs), toIdList(modelOutputs), varsizedInput, varsizedOutput);
+    auto physicalOperator = InferModelPhysicalOperator(
+        std::move(model),
+        conf.modelInferenceConfiguration.mode,
+        conf.modelInferenceConfiguration.numStreams,
+        conf.modelInferenceConfiguration.copyMaxSizeInBytes,
+        toIdList(modelInputs),
+        toIdList(modelOutputs),
+        varsizedInput,
+        varsizedOutput);
 
     NES_DEBUG("Lowering InferModel operator for model '{}' to InferModelPhysicalOperator", inferModelOp.get().getModel().getName())
 

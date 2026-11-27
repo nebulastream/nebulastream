@@ -15,6 +15,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -23,6 +24,7 @@
 #include <Interface/Record.hpp>
 
 #include <Identifiers/QualifiedIdentifier.hpp>
+#include <Util/ModelInferenceMode.hpp>
 #include <CompilationContext.hpp>
 #include <Model.hpp>
 #include <PhysicalOperator.hpp>
@@ -41,6 +43,9 @@ class InferModelPhysicalOperator final : public PhysicalOperatorConcept
 public:
     InferModelPhysicalOperator(
         CompiledModel model,
+        ModelInferenceMode mode,
+        uint64_t numStreams,
+        uint64_t copyMaxSizeInBytes,
         std::vector<QualifiedIdentifier> inputFieldNames,
         std::vector<QualifiedIdentifier> outputFieldNames,
         bool varsizedInput,
