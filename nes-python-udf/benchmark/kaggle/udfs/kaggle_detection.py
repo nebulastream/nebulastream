@@ -218,7 +218,7 @@ def _stage1_sizes(boxes_bytes, scores_bytes):
     for k in range(box.shape[0]):
         size = float(np.float32(np.sqrt(np.float32(np.float32(box[k, 2] - box[k, 0]) * np.float32(box[k, 3] - box[k, 1])))))
         total += size
-        if float(score[k]) > 0.25:  # Codon: no comparison of float32 with float
+        if score[k] > 0.25:
             total_select += size
             count_select += 1
     mean_normal = total / box.shape[0] if box.shape[0] > 0 else 20.0  # HelmetSizeHist keeps its start value 20

@@ -78,8 +78,15 @@ Findings:
 - **The Video source gives OpenCV's pixels exactly** (`queries/M2Pixels.test`, first 10 frames, against
   `cv2.VideoCapture` + `cvtColor` of opencv-python-headless 4.6). At the video's size, the scaler flag (OpenCV: bicubic,
   NES: bilinear) has no effect.
-- **Codon gaps** (worked around in the UDF code, not yet fixed in the fork): no comparison of a numpy float32 scalar with
-  a float (`score[k] > 0.25`); `int(NaN)` returns a value where CPython raises.
+- **Codon gaps**, fixed in the fork (local commit, not pushed; the port REF is not updated):
+  - numpy float32 and float16 had no operators with a Python float (`score[k] > 0.25` did not compile). They now follow
+    NumPy 2 (NEP 50: the float becomes float32 first; NumPy 1 compares in float64 and gives other results).
+  - With PYTHON_COMPAT, `%` and `//` of float32 and float16 were C's fmod (0.5 % -2.5 gave 0.5, NumPy -2.0) and
+    `int(np.float32("nan"))` returned a number. Now as NumPy 2.
+  - Not changed: `np.int32(x)` of a NaN. NumPy raises for a Python float and casts silently for a numpy float64; in
+    Codon both are one type, so the fork keeps the silent cast.
+  - Check: `fuzz/cases/float32_python_float.py`, 408 rows equal to NumPy 2.2.6; the regression (`regression.sh`) has
+    the status counts of E143 in all five sets.
 - **NES pitfalls**, all worked around in the query:
   - `MODEL_INFERENCE` assigns the declared INPUT and OUTPUT fields by position, not by name. tf2onnx and SavedModel order
     the tensors alphabetically, so the declaration must too (a wrong order fails only at run time, or not at all when
