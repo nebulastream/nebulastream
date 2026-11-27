@@ -90,28 +90,35 @@ QueryManager::QueryManagerBackends::QueryManagerBackends(SharedPtr<WorkerCatalog
 
 namespace fs = std::filesystem;
 
-QueryManager::QueryManager(SharedPtr<WorkerCatalog> workerCatalog, BackendProvider provider, QueryManagerState state)
-    : state(std::move(state)), backends(std::move(workerCatalog), std::move(provider))
+QueryManager::QueryManager(
+    SharedPtr<WorkerCatalog> workerCatalog,
+    BackendProvider provider,
+    QueryManagerState state,
+    QueryOptimizerNetworkConfiguration networkConfig)
+    : state(std::move(state)), networkConfig(std::move(networkConfig)), backends(std::move(workerCatalog), std::move(provider))
 {
     // TODO tmp workaround, move somewhere else
-    QueryOptimizerNetworkConfiguration networkConfig;
-    auto base = networkConfig.backupBasePath.getValue();
-    if (fs::exists(base) && fs::is_directory(base)) {
-        for (const auto& entry : fs::directory_iterator(base)) {
+    auto base = this->networkConfig.backupBasePath.getValue();
+    if (fs::exists(base) && fs::is_directory(base))
+    {
+        for (const auto& entry : fs::directory_iterator(base))
+        {
             fs::remove_all(entry.path());
         }
     }
     fs::create_directories(base);
 }
 
-QueryManager::QueryManager(SharedPtr<WorkerCatalog> workerCatalog, BackendProvider provider)
-    : backends(std::move(workerCatalog), std::move(provider))
+QueryManager::QueryManager(
+    SharedPtr<WorkerCatalog> workerCatalog, BackendProvider provider, QueryOptimizerNetworkConfiguration networkConfig)
+    : networkConfig(std::move(networkConfig)), backends(std::move(workerCatalog), std::move(provider))
 {
     // TODO tmp workaround, move somewhere else
-    QueryOptimizerNetworkConfiguration networkConfig;
-    auto base = networkConfig.backupBasePath.getValue();
-    if (fs::exists(base) && fs::is_directory(base)) {
-        for (const auto& entry : fs::directory_iterator(base)) {
+    auto base = this->networkConfig.backupBasePath.getValue();
+    if (fs::exists(base) && fs::is_directory(base))
+    {
+        for (const auto& entry : fs::directory_iterator(base))
+        {
             fs::remove_all(entry.path());
         }
     }
@@ -424,9 +431,8 @@ std::expected<void, std::vector<Exception>> QueryManager::superviseNonBlocking(D
     {
         return std::unexpected(std::vector{queryResult.error()});
     }
-    QueryOptimizerNetworkConfiguration networkConfig;
     RecoveryMode recoveryMode = RecoveryMode::SUBTREE;
-    if (!networkConfig.enableSubtreeRollbacks)
+    if (!networkConfig.enableSubtreeRollbacks.getValue())
     {
         recoveryMode = RecoveryMode::FULL_REGION;
     }

@@ -55,6 +55,7 @@ pub struct ReceiverGateway {
     host: ThisConnectionIdentifier,
     channel_id: ChannelIdentifier,
     is_region_bridge: bool,
+    deduplicate: bool,
     backup_enabled: bool,
     checkpointing_enabled: bool,
     checkpoint_interval: Duration,
@@ -122,6 +123,7 @@ impl ReceiverGateway {
             host,
             channel_id,
             is_region_bridge: ft_options.is_region_bridge,
+            deduplicate: ft_options.deduplicate,
             backup_enabled,
             checkpointing_enabled,
             checkpoint_interval,
@@ -287,7 +289,7 @@ impl ReceiverGateway {
                         buffer.barriers = Vec::new();
                     }
 
-                    let ok = if !self.is_region_bridge && !buffer.closing {
+                    let ok = if !self.deduplicate && !buffer.closing {
                         let sequence = buffer.sequence();
                         let closing = buffer.closing;
                         match self.send_to_source(buffer).await {

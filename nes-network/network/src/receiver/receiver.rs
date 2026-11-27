@@ -57,6 +57,7 @@ pub enum RegionStrategy {
 #[derive(Clone)]
 pub struct ReceiverChannelFTOptions {
     pub is_region_bridge: bool,
+    pub deduplicate: bool,
     pub region_strategy: RegionStrategy,
     pub backup_path: PathBuf,
     pub checkpoint_interval_ms: u64,

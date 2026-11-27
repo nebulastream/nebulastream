@@ -283,11 +283,11 @@ int main(int argc, char** argv)
             .config = singleNodeWorkerConfig,
         };
         workerCatalog->addWorker(workerConfig.host, workerConfig.dataAddress, workerConfig.maxOperators, workerConfig.downstream);
-        queryManager = std::make_shared<NES::QueryManager>(workerCatalog, NES::createEmbeddedBackend(singleNodeWorkerConfig));
+        queryManager = std::make_shared<NES::QueryManager>(workerCatalog, NES::createEmbeddedBackend(singleNodeWorkerConfig), queryOptimizerConfig.network);
         NES::SourceStatementHandler sourceStatementHandler{sourceCatalog, NES::DefaultHost(grpcAddr)};
         NES::SinkStatementHandler sinkStatementHandler{sinkCatalog, NES::DefaultHost(grpcAddr)};
 #else
-        queryManager = std::make_shared<NES::QueryManager>(workerCatalog, NES::createGRPCBackend());
+        queryManager = std::make_shared<NES::QueryManager>(workerCatalog, NES::createGRPCBackend(), queryOptimizerConfig.network);
         NES::SourceStatementHandler sourceStatementHandler{sourceCatalog, NES::RequireHostConfig{}};
         NES::SinkStatementHandler sinkStatementHandler{sinkCatalog, NES::RequireHostConfig{}};
 #endif

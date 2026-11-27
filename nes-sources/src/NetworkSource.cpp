@@ -40,6 +40,7 @@ NetworkSource::NetworkSource(const SourceDescriptor& sourceDescriptor)
     : channelId(sourceDescriptor.getFromConfig(ConfigParametersNetworkSource::CHANNEL))
     , receiverQueueSize(sourceDescriptor.getFromConfig(ConfigParametersNetworkSource::RECEIVER_QUEUE_SIZE))
     , isRegionBridge(sourceDescriptor.getFromConfig(ConfigParametersNetworkSource::IS_REGION_BRIDGE))
+    , deduplicate(sourceDescriptor.getFromConfig(ConfigParametersNetworkSource::DEDUPLICATE))
     , regionStrategy(fromString(sourceDescriptor.getFromConfig(ConfigParametersNetworkSource::REGION_STRATEGY)))
     , backupPath(sourceDescriptor.getFromConfig(ConfigParametersNetworkSource::BACKUP_PATH))
     , checkpointIntervalMs(sourceDescriptor.getFromConfig(ConfigParametersNetworkSource::CHECKPOINT_INTERVAL_MS))
@@ -81,6 +82,7 @@ void NetworkSource::open(std::shared_ptr<AbstractBufferProvider> provider)
 
     const NetworkSourceFTOptions ftOptions{
         .is_region_bridge = isRegionBridge,
+        .deduplicate = deduplicate,
         .region_strategy = toFTRegionStrategy(regionStrategy),
         .backup_path = backupPath,
         .checkpoint_interval_ms = checkpointIntervalMs,

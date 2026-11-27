@@ -748,7 +748,7 @@ void doQueryManagement(const argparse::ArgumentParser& program, const argparse::
     auto sinkCatalog = std::make_shared<NES::SinkCatalog>();
     auto modelCatalog = std::make_shared<NES::ModelCatalog>();
     const auto queryManager
-        = std::make_shared<NES::QueryManager>(workerCatalog, NES::createGRPCBackend(), NES::QueryManagerState{std::move(state)});
+        = std::make_shared<NES::QueryManager>(workerCatalog, NES::createGRPCBackend(), NES::QueryManagerState{std::move(state)}, queryOptimizationConfiguration.network);
 
     NES::TopologyStatementHandler topologyHandler{queryManager, workerCatalog};
     NES::SourceStatementHandler sourceHandler{sourceCatalog, NES::RequireHostConfig{}};
@@ -789,7 +789,7 @@ void doQuerySubmission(const argparse::ArgumentParser& program, const argparse::
     auto sourceCatalog = std::make_shared<NES::SourceCatalog>();
     auto sinkCatalog = std::make_shared<NES::SinkCatalog>();
     auto modelCatalog = std::make_shared<NES::ModelCatalog>();
-    auto queryManager = std::make_shared<NES::QueryManager>(workerCatalog, NES::createGRPCBackend());
+    auto queryManager = std::make_shared<NES::QueryManager>(workerCatalog, NES::createGRPCBackend(), queryOptimizerConfiguration.network);
 
     NES::TopologyStatementHandler topologyHandler{queryManager, workerCatalog};
     NES::SourceStatementHandler sourceHandler{sourceCatalog, NES::RequireHostConfig{}};

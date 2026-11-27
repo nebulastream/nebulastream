@@ -69,6 +69,7 @@ private:
     std::string channelId;
     size_t receiverQueueSize;
     bool isRegionBridge;
+    bool deduplicate;
     RegionStrategy regionStrategy;
     std::string backupPath;
     uint32_t checkpointIntervalMs;
@@ -132,6 +133,12 @@ struct ConfigParametersNetworkSource
         [](const std::unordered_map<std::string, std::string>& config) -> std::optional<bool>
         { return DescriptorConfig::tryGet(IS_REGION_BRIDGE, config); }};
 
+    static inline const DescriptorConfig::ConfigParameter<bool> DEDUPLICATE{
+        "DEDUPLICATE",
+        false,
+        [](const std::unordered_map<std::string, std::string>& config) -> std::optional<bool>
+        { return DescriptorConfig::tryGet(DEDUPLICATE, config); }};
+
     static inline const DescriptorConfig::ConfigParameter<std::string> REGION_STRATEGY{
         "REGION_STRATEGY",
         std::string(toString(RegionStrategy::BACKUP_ONLY)),
@@ -166,6 +173,7 @@ struct ConfigParametersNetworkSource
             BIND,
             RECEIVER_QUEUE_SIZE,
             IS_REGION_BRIDGE,
+            DEDUPLICATE,
             REGION_STRATEGY,
             BACKUP_PATH,
             CHECKPOINT_INTERVAL_MS,

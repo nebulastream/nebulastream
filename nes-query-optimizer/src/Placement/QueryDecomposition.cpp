@@ -117,6 +117,7 @@ Bridge connect(
     const auto& upstreamData = upstreamWorker->dataAddress;
 
     const bool isRegionBridge = context.regionAssignment.isRegionBridge(channel.upstreamNode, channel.downstreamNode);
+    const bool deduplicateIntraRegion = context.config.enableSubtreeRollbacks.getValue();
     const auto downstreamRegionId = context.regionAssignment.getRegion(channel.downstreamNode);
     const auto downstreamRegionStrategy = context.regionAssignment.getStrategy(downstreamRegionId);
 
@@ -124,6 +125,7 @@ Bridge connect(
         {Identifier::parse("channel"), channel.id.getRawValue()},
         {Identifier::parse("bind"), downstreamData},
         {Identifier::parse("is_region_bridge"), isRegionBridge ? "true" : "false"},
+        {Identifier::parse("deduplicate"), deduplicateIntraRegion || isRegionBridge ? "true" : "false"},
         {Identifier::parse("region_strategy"), toString(downstreamRegionStrategy)},
         {Identifier::parse("backup_path"), context.config.backupBasePath.getValue() + channel.id.getRawValue() + "/"}};
     if (context.config.receiverQueueSize.isExplicitlySet())

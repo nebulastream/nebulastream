@@ -71,6 +71,7 @@ pub mod ffi {
 
     pub struct NetworkSourceFTOptions {
         is_region_bridge: bool,
+        deduplicate: bool,
         region_strategy: FTRegionStrategy,
         backup_path: String,
         checkpoint_interval_ms: u32,
@@ -398,6 +399,7 @@ fn register_receiver_channel(
 
     let ft_options = ReceiverChannelFTOptions {
         is_region_bridge: ffi_ft_options.is_region_bridge,
+        deduplicate: ffi_ft_options.deduplicate,
         region_strategy: match ffi_ft_options.region_strategy {
             ffi::FTRegionStrategy::ZeroStateCheckpointing => RegionStrategy::ZeroStateCheckpointing,
             ffi::FTRegionStrategy::BackupOnly => RegionStrategy::BackupOnly,

@@ -17,9 +17,9 @@
 #include <chrono>
 #include <cstdint>
 #include <expected>
-#include <thread>
 #include <map>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 #include <Identifiers/Identifiers.hpp>
@@ -31,6 +31,7 @@
 #include <DistributedQuery.hpp>
 #include <ErrorHandling.hpp>
 #include <QueryId.hpp>
+#include <QueryOptimizerNetworkConfiguration.hpp>
 #include <QueryStatus.hpp>
 #include <Version.hpp>
 #include <WorkerCatalog.hpp>
@@ -126,14 +127,19 @@ class QueryManager
     };
 
     QueryManagerState state;
+    QueryOptimizerNetworkConfiguration networkConfig;
     QueryManagerBackends backends;
     std::unordered_map<DistributedQueryId, QuerySupervisor> supervisors;
 
     friend class QuerySupervisor;
 
 public:
-    QueryManager(SharedPtr<WorkerCatalog> workerCatalog, BackendProvider provider, QueryManagerState state);
-    QueryManager(SharedPtr<WorkerCatalog> workerCatalog, BackendProvider provider);
+    QueryManager(
+        SharedPtr<WorkerCatalog> workerCatalog,
+        BackendProvider provider,
+        QueryManagerState state,
+        QueryOptimizerNetworkConfiguration networkConfig);
+    QueryManager(SharedPtr<WorkerCatalog> workerCatalog, BackendProvider provider, QueryOptimizerNetworkConfiguration networkConfig = {});
     /// Compiles and starts the distributed query on all assigned workers. Blocks until the query state has advanced past Registered.
     [[nodiscard]] std::expected<DistributedQueryId, std::vector<Exception>> start(const DistributedLogicalPlan& plan);
     std::expected<void, std::vector<Exception>> stop(DistributedQueryId query);
