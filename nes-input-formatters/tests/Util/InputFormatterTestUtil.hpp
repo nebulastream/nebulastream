@@ -81,6 +81,7 @@ enum class TestDataTypes : uint8_t
     BOOLEAN,
     CHAR,
     VARSIZED,
+    STRUCT
 };
 
 struct ThreadInputBuffers

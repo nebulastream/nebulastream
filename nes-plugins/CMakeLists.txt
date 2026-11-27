@@ -33,4 +33,6 @@ add_plugin("InputFormatters/JSONInputFormatter/Deserializers")
 if (NES_ENABLES_TESTS)
   # ChecksumSink depends on Checksum.cpp from systest which is only added when tests are enabled.
   add_plugin("Sinks/ChecksumSink")
+  # Add data type plugins for testing
+  add_plugin("DataTypes/Testing")
 endif()

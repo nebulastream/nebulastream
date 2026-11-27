@@ -19,6 +19,8 @@
 #include <vector>
 
 #include <DataTypes/VarVal.hpp>
+#include <Identifiers/QualifiedIdentifier.hpp>
+#include <Interface/Record.hpp>
 #include <Arena.hpp>
 #include <ValueDeserializer.hpp>
 #include <ValueDeserializerRegistry.hpp>
@@ -37,7 +39,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -53,7 +59,33 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
+
+    static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
+};
+
+/// Deserializer for JSON-formatted structs in {"key": value, ...} form.
+/// For simplicity, this deserializer assumes that the fieldAddress points to a raw-json struct within a simdjson document.
+/// Therefore, it cannot not be used for any arbitrary json-formatted struct.
+/// For these cases, a separate deserializer including a full json-struct parser should be written.
+class JSONSTRUCTValueDeserializer final : public ValueDeserializer
+{
+public:
+    explicit JSONSTRUCTValueDeserializer() noexcept = default;
+
+    [[nodiscard]] VarVal deserializeToVarVal(
+        const nautilus::val<int8_t*>& fieldAddress,
+        const nautilus::val<uint64_t>& fieldSize,
+        const std::vector<std::string>& nullValues,
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -67,7 +99,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -81,7 +117,29 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
+
+    static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
+};
+
+class NullableJSONSTRUCTValueDeserializer final : public ValueDeserializer
+{
+public:
+    explicit NullableJSONSTRUCTValueDeserializer() noexcept = default;
+
+    [[nodiscard]] VarVal deserializeToVarVal(
+        const nautilus::val<int8_t*>& fieldAddress,
+        const nautilus::val<uint64_t>& fieldSize,
+        const std::vector<std::string>& nullValues,
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };

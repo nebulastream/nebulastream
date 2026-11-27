@@ -15,12 +15,14 @@
 
 #include <cstdint>
 #include <memory>
+#include <DataTypes/StructData.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <DataTypes/VariableSizedData.hpp>
 #include <Interface/Hash/HashFunction.hpp>
 #include <nautilus/function.hpp>
 #include <nautilus/val.hpp>
 #include <ErrorHandling.hpp>
+#include <static.hpp>
 
 namespace NES
 {
@@ -122,6 +124,28 @@ HashFunction::HashValue MurMur3HashFunction::calculate(HashValue& hash, const Va
                 {
                     const auto& varSizedContent = val;
                     return hash ^ nautilus::invoke(hashBytes, varSizedContent.getContent(), varSizedContent.getSize());
+                }
+                else if constexpr (std::is_same_v<T, StructData>)
+                {
+                    /// In the feature, composite values of a certain plugin identifier could implement their own hash functions.
+                    const auto& structContent = val;
+                    if (structContent.isFlat())
+                    {
+                        /// Flat StructData values can be hashed like VariableSizedData.
+                        return hash
+                            ^ nautilus::invoke(
+                                   hashBytes, structContent.getRawPtr(), nautilus::val<uint64_t>{structContent.getTotalSizeInBytes()});
+                    }
+                    /// The raw bytes of a non-flat StructData value contain references to the variable-sized payloads, which differ for equal values.
+                    /// Thus, we hash field by field. Nested structs are handled by the recursive call.
+                    /// We mix the hash after each field, as solely xor-ing the field hashes would ignore the order of the fields and
+                    /// equal fields would cancel each other out.
+                    HashValue structHash = init();
+                    for (nautilus::static_val<uint64_t> i = 0; i < structContent.getNumFields(); ++i)
+                    {
+                        structHash = hashVarVal(VarVal{calculate(structHash, structContent.at(i))}).getRawValueAs<HashValue>();
+                    }
+                    return hash ^ structHash;
                 }
                 else
                 {

@@ -152,6 +152,11 @@ std::string Identifier::asCanonicalString() const
     return canonicalValue;
 }
 
+const char* Identifier::getCanonicalCString() const
+{
+    return canonicalValue.c_str();
+}
+
 std::ostream& operator<<(std::ostream& os, const Identifier& obj)
 {
     return os << fmt::format("{}", obj);

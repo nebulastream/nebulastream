@@ -14,8 +14,14 @@
 
 #include <Serialization/DataTypeSerializationUtil.hpp>
 
+#include <optional>
+#include <string>
 #include <type_traits>
+#include <utility>
+#include <vector>
+
 #include <DataTypes/DataType.hpp>
+#include <Identifiers/Identifier.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <ErrorHandling.hpp>
 #include <SerializableDataType.pb.h>
@@ -32,6 +38,19 @@ SerializableDataType* DataTypeSerializationUtil::serializeDataType(const DataTyp
     }
     serializedDataType->set_type(serializedPhysicalTypeEnum);
     serializedDataType->set_nullable(dataType.nullable);
+    /// The caller may pass a reused message, so we reset the members that we do not set unconditionally.
+    serializedDataType->clear_type_name();
+    serializedDataType->clear_fields();
+    if (dataType.typeName.has_value())
+    {
+        serializedDataType->set_type_name(*dataType.typeName);
+    }
+    for (const auto& [fieldName, fieldType] : dataType.fields)
+    {
+        auto* serializedField = serializedDataType->add_fields();
+        serializedField->set_name(std::string{fieldName.getOriginalString()});
+        serializeDataType(fieldType, serializedField->mutable_type());
+    }
     return serializedDataType;
 }
 
@@ -50,9 +69,37 @@ DataType DataTypeSerializationUtil::deserializeDataType(const SerializableDataTy
             static_cast<std::underlying_type_t<DataType::Type>>(serializedDataType.type()),
             magic_enum::enum_values<DataType::Type>().size());
     }
-    const DataType deserializedDataType
-        = DataType{*type, serializedDataType.nullable() ? DataType::NULLABLE::IS_NULLABLE : DataType::NULLABLE::NOT_NULLABLE};
-    return deserializedDataType;
+    const auto nullable = serializedDataType.nullable() ? DataType::NULLABLE::IS_NULLABLE : DataType::NULLABLE::NOT_NULLABLE;
+    if (*type == DataType::Type::STRUCT)
+    {
+        if (not serializedDataType.has_type_name())
+        {
+            throw CannotDeserialize("Encountered a STRUCT data type without a type name");
+        }
+        std::vector<std::pair<Identifier, DataType>> fields;
+        fields.reserve(serializedDataType.fields_size());
+        for (const auto& serializedField : serializedDataType.fields())
+        {
+            /// An unset type would silently be read as the default value of the message, i.e., as UINT8.
+            if (not serializedField.has_type())
+            {
+                throw CannotDeserialize(
+                    "Field {} of STRUCT data type {} has no type", serializedField.name(), serializedDataType.type_name());
+            }
+            auto fieldName = Identifier::tryParse(serializedField.name());
+            if (not fieldName.has_value())
+            {
+                throw CannotDeserialize(
+                    "Field name {} of STRUCT data type {} is not a valid identifier: {}",
+                    serializedField.name(),
+                    serializedDataType.type_name(),
+                    fieldName.error().what());
+            }
+            fields.emplace_back(std::move(fieldName.value()), deserializeDataType(serializedField.type()));
+        }
+        return DataType{nullable, serializedDataType.type_name(), std::move(fields)};
+    }
+    return DataType{*type, nullable, serializedDataType.has_type_name() ? std::optional{serializedDataType.type_name()} : std::nullopt};
 }
 
 }

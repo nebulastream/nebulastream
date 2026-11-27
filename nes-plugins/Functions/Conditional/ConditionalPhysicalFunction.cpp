@@ -66,7 +66,7 @@ VarVal ConditionalPhysicalFunction::execute(const Record& record, ArenaRef& aren
     /// docs/technical/nautilus_branches.md explains why.
     ///
     /// Every path assigns the result, so this null is never returned.
-    auto result = createNautilusNullValue(resultType.type);
+    auto result = createNautilusNullValue(resultType, arena);
     bool matched = false;
     for (const auto& [when, then] : nautilus::static_iterable(whenThens))
     {

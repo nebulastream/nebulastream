@@ -23,6 +23,7 @@
 #include <utility>
 #include <vector>
 
+#include <DataTypes/DataType.hpp>
 #include <DataTypes/UnboundField.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Interface/BufferRef/ColumnTupleBufferRef.hpp>
@@ -44,17 +45,20 @@ std::shared_ptr<TupleBufferRef> LowerSchemaProvider::lowerSchemaWithOutputFormat
 {
     std::vector<OutputFormatterBufferRef::Field> fields;
     std::vector<Record::RecordFieldIdentifier> fieldNames;
+    std::vector<DataType> fieldTypes;
     fields.reserve(std::ranges::size(schema));
     fieldNames.reserve(std::ranges::size(schema));
+    fieldTypes.reserve(std::ranges::size(schema));
     for (const auto& field : schema)
     {
         fields.emplace_back(field.getFullyQualifiedName(), field.getDataType());
         fieldNames.emplace_back(field.getFullyQualifiedName());
+        fieldTypes.emplace_back(field.getDataType());
     }
 
     /// Create an output formatter instance by calling the registry
-    const std::shared_ptr<OutputFormatter> outputFormatter
-        = OutputFormatterProvider::provideOutputFormatter(descriptor.getOutputFormatterType().asCanonicalString(), fieldNames, descriptor);
+    const std::shared_ptr<OutputFormatter> outputFormatter = OutputFormatterProvider::provideOutputFormatter(
+        descriptor.getOutputFormatterType().asCanonicalString(), fieldNames, fieldTypes, descriptor);
 
     return std::make_shared<OutputFormatterBufferRef>(OutputFormatterBufferRef{std::move(fields), outputFormatter, bufferSize});
 }

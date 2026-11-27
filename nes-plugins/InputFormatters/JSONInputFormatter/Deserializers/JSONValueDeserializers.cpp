@@ -20,20 +20,36 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <magic_enum/magic_enum.hpp>
 
 #include <simdjson.h>
+#include <DataTypes/StructData.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <DataTypes/VariableSizedData.hpp>
+#include <Identifiers/Identifier.hpp>
+#include <Identifiers/QualifiedIdentifier.hpp>
+#include <Interface/Record.hpp>
+#include <Interface/VarsizedResolver.hpp>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
+#include <ValueDeserializer.hpp>
 #include <ValueDeserializerRegistry.hpp>
+#include <ValueDeserializerUtil.hpp>
 #include <function.hpp>
+#include <static.hpp>
 #include <val_arith.hpp>
 #include <val_bool.hpp>
 #include <val_ptr.hpp>
+#include <val_std.hpp>
 
 namespace NES::JSONValueDeserializer
 {
+
+struct JSONElement
+{
+    const int8_t* elementPtr;
+    uint64_t elementSize;
+};
 
 namespace
 {
@@ -84,6 +100,25 @@ uint64_t decodeProxy(const int8_t* fieldAddress, const uint64_t fieldSize, int8_
     return decoded.value_unsafe().size();
 }
 
+/// This function can only be used to retrieve the position of a raw json struct subfield, if the inserted struct is part of a larger simdjson document.
+void getStructElementAt(const int8_t* structAddress, const uint64_t structSize, const char* elementIdentifier, JSONElement* element)
+{
+    /// We create a padded string view of the struct, extending SIMDJSON_PADDING over structSize.
+    /// In this case, this is safe, because we know that the struct view is part of a larger simdjson document. Therefore, SIMDJSON_PADDING
+    /// bytes after structSize should always be allocated and readable at this point.
+    const simdjson::padded_string_view structView(
+        reinterpret_cast<const char*>(structAddress), structSize, structSize + simdjson::SIMDJSON_PADDING);
+    simdjson::ondemand::parser structParser;
+    const std::string_view elementName{elementIdentifier};
+
+    simdjson::ondemand::document doc = structParser.iterate(structView);
+    simdjson::ondemand::object simdStruct = doc.get_object();
+    auto simdElement = simdStruct.find_field_unordered(elementName);
+    const std::string_view rawElement = simdElement.raw_json().value();
+    element->elementPtr = reinterpret_cast<const int8_t*>(rawElement.data());
+    element->elementSize = rawElement.size();
+}
+
 }
 
 namespace NES
@@ -123,7 +158,11 @@ VarVal JSONCHARValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>&,
-    const ArenaRef& arena) const
+    const ArenaRef& arena,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     const auto [address, size] = decode(fieldAddress, fieldSize, arena);
     return VarVal{readSingleCharacter(address, size), false, false};
@@ -133,17 +172,93 @@ VarVal JSONVARSIZEDValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>&,
-    const ArenaRef& arena) const
+    const ArenaRef& arena,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     const auto [address, size] = decode(fieldAddress, fieldSize, arena);
     return VarVal{VariableSizedData{address, size}, false, false};
+}
+
+VarVal JSONSTRUCTValueDeserializer::deserializeToVarVal(
+    const nautilus::val<int8_t*>& fieldAddress,
+    const nautilus::val<uint64_t>& fieldSize,
+    const std::vector<std::string>& nullValues,
+    const ArenaRef& arena,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+    const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+    const DataType& fieldType,
+    const QualifiedIdentifier& fieldName) const
+{
+    /// Allocate memory for the buffer the StructData value references.
+    const nautilus::val<int8_t*> structBuffer = arena.allocateMemory(fieldType.getSizeInBytesWithoutNull());
+    /// StructData values created in the input-formatter stage represent variable-sized values by inlining the pointer to the payload and size.
+    StructData structData{structBuffer, fieldType.fields, true, inlineVarSizedLoader(), inlineVarSizedStore()};
+
+    for (nautilus::static_val<uint64_t> i = 0; i < fieldType.fields.size(); ++i)
+    {
+        const auto& [subFieldName, subFieldType] = fieldType.fields.at(i);
+        /// Create deserializer for the subFieldType. Struct fields currently cannot be nullable.
+        /// Quoted and hasTrailingSpace receive the JSON-specific settings.
+        constexpr ValueDeserializerConfig config{.nullable = false, .quoted = true, .hasTrailingSpaces = true};
+
+        /// Construct identifier of the whole subFieldName. It consist of fieldName + subFieldName
+        const QualifiedIdentifier subFieldIdentifier = fieldName + subFieldName;
+        /// Check if there is a specific serde configured for this subfield. If not, result to the default for this type.
+        std::string serdeKey;
+        if (const auto it = fieldSerde.find(subFieldIdentifier); it != fieldSerde.end())
+        {
+            serdeKey = it->second;
+        }
+        else if (const auto it2 = defaultSerde.find(subFieldType.type); it2 != defaultSerde.end())
+        {
+            serdeKey = it2->second;
+        }
+        else
+        {
+            throw UnknownValueDeserializerType("No ValueDeserializer configured for DataType {}", magic_enum::enum_name(subFieldType.type));
+        }
+        const std::unique_ptr<ValueDeserializer> subFieldDeserializer = provideValueDeserializer(serdeKey, config);
+
+        /// Get the position of the raw value of the ith subfield of the struct.
+        nautilus::val<JSONValueDeserializer::JSONElement> element;
+        /// This invoke is the reason, why the fieldType DataType still needs to persist after trace: The canonical subFieldName is passed into the invoke as c-string.
+        /// Like top-level fields, struct subfields are keyed by their canonical name in JSON documents.
+        nautilus::invoke(
+            JSONValueDeserializer::getStructElementAt,
+            fieldAddress,
+            fieldSize,
+            nautilus::val<const char*>{subFieldName.getCanonicalCString()},
+            &element);
+        const nautilus::val<const int8_t*> elementAddress = element.get(&JSONValueDeserializer::JSONElement::elementPtr);
+        const nautilus::val<uint64_t> rawSize = element.get(&JSONValueDeserializer::JSONElement::elementSize);
+
+        /// Deserialize value at subfield and write it to struct data
+        const VarVal subFieldVal = subFieldDeserializer->deserializeToVarVal(
+            static_cast<nautilus::val<int8_t*>>(elementAddress),
+            rawSize,
+            nullValues,
+            arena,
+            fieldSerde,
+            defaultSerde,
+            subFieldType,
+            subFieldIdentifier);
+        structData.writeAt(subFieldName, subFieldVal);
+    }
+    return VarVal{structData, false, false};
 }
 
 VarVal NullableJSONCHARValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>&,
-    const ArenaRef& arena) const
+    const ArenaRef& arena,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<char> value{char{0}};
     nautilus::val<bool> isNull{true};
@@ -161,7 +276,11 @@ VarVal NullableJSONVARSIZEDValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>&,
-    const ArenaRef& arena) const
+    const ArenaRef& arena,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<int8_t*> address{nullptr};
     nautilus::val<uint64_t> size{0};
@@ -177,6 +296,79 @@ VarVal NullableJSONVARSIZEDValueDeserializer::deserializeToVarVal(
     return VarVal{VariableSizedData{address, size}, true, isNull};
 }
 
+VarVal NullableJSONSTRUCTValueDeserializer::deserializeToVarVal(
+    const nautilus::val<int8_t*>& fieldAddress,
+    const nautilus::val<uint64_t>& fieldSize,
+    const std::vector<std::string>& nullValues,
+    const ArenaRef& arena,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+    const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+    const DataType& fieldType,
+    const QualifiedIdentifier& fieldName) const
+{
+    const nautilus::val<int8_t*> structBuffer = arena.allocateMemory(fieldType.getSizeInBytesWithoutNull());
+    /// A NULL-Struct fills its whole buffer with 0
+    nautilus::memset(structBuffer, 0, fieldType.getSizeInBytesWithoutNull());
+    StructData structData{structBuffer, fieldType.fields, true, inlineVarSizedLoader(), inlineVarSizedStore()};
+    nautilus::val<bool> isNull{true};
+    if (not(fieldAddress == nullptr and fieldSize == nautilus::val<uint64_t>{0}))
+    {
+        isNull = false;
+        for (nautilus::static_val<uint64_t> i = 0; i < fieldType.fields.size(); ++i)
+        {
+            const auto& [subFieldName, subFieldType] = fieldType.fields.at(i);
+            /// Create deserializer for the subFieldType. Struct fields currently cannot be nullable.#
+            /// Quoted and hasTrailingSpace receive the JSON-specific settings.
+            constexpr ValueDeserializerConfig config{.nullable = false, .quoted = true, .hasTrailingSpaces = true};
+
+            /// Construct identifier of the whole subFieldName. It consist of fieldName + subFieldName
+            const QualifiedIdentifier subFieldIdentifier = fieldName + subFieldName;
+            /// Check if there is a specific serde configured for this subfield. If not, result to the default for this type.
+            std::string serdeKey;
+            if (const auto it = fieldSerde.find(subFieldIdentifier); it != fieldSerde.end())
+            {
+                serdeKey = it->second;
+            }
+            else if (const auto it2 = defaultSerde.find(subFieldType.type); it2 != defaultSerde.end())
+            {
+                serdeKey = it2->second;
+            }
+            else
+            {
+                throw UnknownValueDeserializerType(
+                    "No ValueDeserializer configured for DataType {}", magic_enum::enum_name(subFieldType.type));
+            }
+            const std::unique_ptr<ValueDeserializer> subFieldDeserializer = provideValueDeserializer(serdeKey, config);
+
+            /// Get the position of the raw value of the ith subfield of the struct.
+            nautilus::val<JSONValueDeserializer::JSONElement> element;
+            /// This invoke is the reason, why the fieldType DataType still needs to persist after trace: The canonical subFieldName is passed into the invoke as c-string.
+            /// Like top-level fields, struct subfields are keyed by their canonical name in JSON documents.
+            nautilus::invoke(
+                JSONValueDeserializer::getStructElementAt,
+                fieldAddress,
+                fieldSize,
+                nautilus::val<const char*>{subFieldName.getCanonicalCString()},
+                &element);
+            const nautilus::val<const int8_t*> elementAddress = element.get(&JSONValueDeserializer::JSONElement::elementPtr);
+            const nautilus::val<uint64_t> rawSize = element.get(&JSONValueDeserializer::JSONElement::elementSize);
+
+            /// Deserialize value at subfield and write it to struct data
+            const VarVal subFieldVal = subFieldDeserializer->deserializeToVarVal(
+                static_cast<nautilus::val<int8_t*>>(elementAddress),
+                rawSize,
+                nullValues,
+                arena,
+                fieldSerde,
+                defaultSerde,
+                subFieldType,
+                subFieldIdentifier);
+            structData.writeAt(subFieldName, subFieldVal);
+        }
+    }
+    return VarVal{structData, true, isNull};
+}
+
 ValueDeserializerRegistryReturnType JSONCHARValueDeserializer::provideDeserializer(ValueDeserializerRegistryArguments)
 {
     return std::make_unique<JSONCHARValueDeserializer>();
@@ -187,6 +379,11 @@ ValueDeserializerRegistryReturnType JSONVARSIZEDValueDeserializer::provideDeseri
     return std::make_unique<JSONVARSIZEDValueDeserializer>();
 }
 
+ValueDeserializerRegistryReturnType JSONSTRUCTValueDeserializer::provideDeserializer(ValueDeserializerRegistryArguments)
+{
+    return std::make_unique<JSONSTRUCTValueDeserializer>();
+}
+
 ValueDeserializerRegistryReturnType NullableJSONCHARValueDeserializer::provideDeserializer(ValueDeserializerRegistryArguments)
 {
     return std::make_unique<NullableJSONCHARValueDeserializer>();
@@ -195,5 +392,10 @@ ValueDeserializerRegistryReturnType NullableJSONCHARValueDeserializer::provideDe
 ValueDeserializerRegistryReturnType NullableJSONVARSIZEDValueDeserializer::provideDeserializer(ValueDeserializerRegistryArguments)
 {
     return std::make_unique<NullableJSONVARSIZEDValueDeserializer>();
+}
+
+ValueDeserializerRegistryReturnType NullableJSONSTRUCTValueDeserializer::provideDeserializer(ValueDeserializerRegistryArguments)
+{
+    return std::make_unique<NullableJSONSTRUCTValueDeserializer>();
 }
 }

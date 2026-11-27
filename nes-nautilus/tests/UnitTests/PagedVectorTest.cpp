@@ -397,6 +397,7 @@ rc::Gen<TestUtils::AnyVec> genAnyVec(std::vector<DataType> types, uint64_t buffe
                     }
                     case DataType::Type::BOOLEAN:
                     case DataType::Type::CHAR:
+                    case DataType::Type::STRUCT:
                     case DataType::Type::UNDEFINED:
                         throw TestException("Unsupported type for genAnyVec");
                 }
