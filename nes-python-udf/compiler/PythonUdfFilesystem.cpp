@@ -731,18 +731,8 @@ public:
             }
             /// The IR types are looked up by name, and a type of an earlier UDF would apply to a later one: each UDF defines a
             /// body function of the same name, whose type depends on the UDF.
-            std::vector<codon::ir::types::Type*> addedTypes;
-            for (auto type = irModule->types_begin(); type != irModule->types_end(); ++type)
-            {
-                if (!baseTypes.contains((*type)->getName()))
-                {
-                    addedTypes.push_back(*type);
-                }
-            }
-            for (auto* type : addedTypes)
-            {
-                irModule->remove(type);
-            }
+            /// One pass: removing the types one by one searched the type list for each (7 s for a large UDF).
+            irModule->removeTypes([this](const codon::ir::types::Type* type) { return !baseTypes.contains(type->getName()); });
         };
         CodonCompilationResult result;
         std::set<std::string> newModules;

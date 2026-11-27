@@ -273,3 +273,28 @@ function (names without type arguments):
   per specialization; the helpers (broadcast_shapes, all_contiguous, min_dim) depend only on the shapes but are
   specialized for each full argument tuple.
 - dtypes of these 112: float32 61, float64 33, int 7, float64 mixed with float32 6, bool 4, other 1.
+
+**Compile-time reduction (Codon fork branch `compile-time`, local commits on b2bdd23).** Five fork changes and one NES
+change; each result checked against the earlier output (identical submission, identical tracking_diff output).
+
+| Fork commit | Change | Effect |
+|---|---|---|
+| 2645582 | `translateStmts` translates only the functions with pending realizations (it visited every function of the cache, for each kernel that the fusion pass realizes) | fusion pass 24 s -> 5 s |
+| db9a116 | `ndarray._loop` helpers as module-level functions of shapes and strides (nested functions of the arrays were specialized per operation and dtype) | loop engine 122,638 -> 53,626 LLVM instructions; type check 19.5 -> 15.3 s |
+| d27e7dc | capture analysis: the reachable blocks of a block once per analysis | capture analysis 10.6 -> 8.0 s |
+| 7b4d053 | `getClassFields` copies only the fields of a tuple | type check 15.5 -> 14.1 s |
+| fd43161 | `Module::removeTypes`: one pass (NES removed the types of each UDF one by one, each a search of the type list) | 7 s less in NES |
+
+NES change: `PythonUdfFilesystem.cpp` returns to the base state with `removeTypes`.
+
+- Codon CLI (`codon build -release`, the port with a driver, fork binary): 124 s -> 82 s (type check 19.9 -> 14.1 s, IR
+  passes 55.5 -> 25.7 s, LLVM 33.3 -> 28.7 s).
+- NES runner (`fc_g_full`, PYTHON_COMPAT): compile 91.1 s -> 48.3 s, JIT 17.1 s -> 16.0 s, so 108 s -> 64 s until the
+  UDF runs. Steps 3-5 per round: 19.0-20.6 s before, 18.2-18.4 s after. Chart: /data-ssd/lukas/kaggle-nfl/m3/plots/m3_compile_reduction.png.
+- Codon test suite (codon_test, 640 tests): the same 225 failures with and without the changes; 188 of them are the
+  barebones tests, which fail because `_nes_spec_extras` (fork commit ea79dc2) calls `str.endswith`; 9 are NumPy tests
+  that already fail at b2bdd23.
+- Not changed: NES's port points at a local tarball of fd43161 (the fork commits are not pushed; GitHub's tarball has
+  another SHA512).
+- Seen in the NES profile, not compile time: during the UDF's run, about 45 % of the samples are in the kernel (page
+  faults).
