@@ -17,13 +17,16 @@
 #include <expected>
 #include <filesystem>
 
-#include <OpenVINO/OpenVinoImporter.hpp>
 #include <Model.hpp>
 #include <ModelAccess.hpp>
+#ifndef NES_INFERENCE_DISABLED
+    #include <OpenVINO/OpenVinoImporter.hpp>
+#endif
 
 namespace NES
 {
 
+#ifndef NES_INFERENCE_DISABLED
 namespace
 {
 
@@ -41,6 +44,12 @@ std::expected<ImportedModel, ImportError> importModel(const std::filesystem::pat
 {
     return sharedImporter().importModel(modelPath);
 }
+#else
+std::expected<ImportedModel, ImportError> importModel(const std::filesystem::path& /*modelPath*/)
+{
+    return std::unexpected(ImportError{"This NebulaStream build has no model inference (built with NES_ENABLE_INFERENCE=OFF)"});
+}
+#endif
 
 std::expected<CompiledModel, CompileError> compileModel(const ImportedModel& imported)
 {

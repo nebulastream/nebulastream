@@ -21,8 +21,10 @@
 #include <vector>
 #include <ErrorHandling.hpp>
 #include <Model.hpp>
-#include <OpenVinoRuntimeBackend.hpp>
 #include <RuntimeBackend.hpp>
+#ifndef NES_INFERENCE_DISABLED
+    #include <OpenVinoRuntimeBackend.hpp>
+#endif
 
 namespace NES
 {
@@ -34,7 +36,11 @@ namespace
 /// implementing `RuntimeBackend` and being selected here.
 std::unique_ptr<RuntimeBackend> createRuntimeBackend()
 {
+#ifndef NES_INFERENCE_DISABLED
     return std::make_unique<OpenVinoRuntimeBackend>();
+#else
+    throw InferenceRuntimeFailure("This NebulaStream build has no model inference (built with NES_ENABLE_INFERENCE=OFF)");
+#endif
 }
 
 }

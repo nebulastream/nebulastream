@@ -10,11 +10,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-find_package(OpenVINO CONFIG REQUIRED COMPONENTS Runtime)
-
-add_library(nes-inference-runtime
-        src/InferenceRuntime.cpp
-        src/OpenVinoRuntimeBackend.cpp)
+add_library(nes-inference-runtime src/InferenceRuntime.cpp)
+if (NES_ENABLE_INFERENCE)
+    target_sources(nes-inference-runtime PRIVATE src/OpenVinoRuntimeBackend.cpp)
+endif ()
 target_include_directories(nes-inference-runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(nes-inference-runtime
         PUBLIC nes-inference
