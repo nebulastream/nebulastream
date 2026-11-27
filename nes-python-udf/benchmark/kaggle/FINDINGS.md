@@ -216,3 +216,25 @@ the Python call). The shim now calls SciPy's own `rectangular_lsap.cpp` (SciPy 1
   the conversion and the timers; was 22 s).
 - Compile time unchanged: 95 s plus 18 s JIT. The solver port was a small part of it; what takes the compile time is not
   measured yet.
+
+**What takes the compile time.** UDFs of growing size, compiled by the runner (PYTHON_COMPAT), seconds:
+
+| UDF | total | "parse" (incl. type check) | "compile" (IR, passes, codegen) | LLVM opt | JIT |
+|---|---|---|---|---|---|
+| empty | 2.3 | 0.3 | 0.4 | 0.3 | 0.3 |
+| numpy | 9.1 | 2.8 | 0.8 | 0.5 | 0.5 |
+| numpy + SciPy solver | 9.8 | 3.0 | 0.9 | 0.7 | 0.5 |
+| import the port, call nothing | 8.6 | 2.7 | 0.6 | 0.4 | 0.4 |
+| ICP only | 41.0 | 9.3 | 13.0 | 7.2 | 6.7 |
+| tracker only | 41.6 | 8.6 | 16.3 | 7.5 | 6.2 |
+| whole port | 97.2 | 16.7 | 41.2 | 17.6 | 17.3 |
+
+- Importing numpy costs about 7 s once; only the functions that a UDF uses cost more (Codon compiles what is used).
+- Codon's own timers (`NES_CODON_DEBUG=t`, new: passes Codon's debug flags as `CODON_DEBUG` does) for the whole port:
+  the numpy fusion pass `core-numpy-fusion` 24.6 s of the 40.6 s "compile" phase (it generates fused kernels and type
+  checks them while it runs), LLVM optimization 16.9 s, capture analysis 5.0 s, constant folding 3.5 s.
+- Without the fusion pass (`NES_CODON_DISABLED_PASSES=core-numpy-fusion`, new): compile 65.8 s instead of 95.4 s, JIT
+  15.3 s instead of 17.3 s (32 s less per query); steps 3-5 take 19.2-19.5 s instead of 18.1-18.3 s (6 % slower; arrays
+  of 22 x 24 gain little from fusion); the submission is identical. The default is unchanged (fusion on).
+- The phases of NES's log do not add up to the total: plugin loading, the second bitcode round trip and the module
+  isolation are not listed (about 20 s for the whole port; not broken down yet).

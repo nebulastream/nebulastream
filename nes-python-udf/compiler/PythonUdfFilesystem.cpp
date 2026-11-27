@@ -34,6 +34,7 @@
 #include <vector>
 #include <NESCodonPlugin/Registry.hpp>
 #include <Util/Logger/Logger.hpp>
+#include <codon/util/common.h>
 #include <codon/cir/llvm/optimize.h>
 #include <codon/compiler/compiler.h>
 #include <codon/parser/ast/error.h>
@@ -628,6 +629,27 @@ void finishCodonModule(
 /// them again.
 ///
 /// NES_CODON_FRESH_COMPILER=1 compiles each UDF with a new compiler instead.
+/// NES_CODON_DISABLED_PASSES: Codon IR passes to leave out, comma-separated keys (e.g. core-numpy-fusion).
+std::vector<std::string> codonDisabledPasses()
+{
+    std::vector<std::string> passes;
+    /// NOLINTNEXTLINE(concurrency-mt-unsafe)
+    if (const char* list = std::getenv("NES_CODON_DISABLED_PASSES"))
+    {
+        std::string_view rest{list};
+        while (!rest.empty())
+        {
+            const auto comma = rest.find(',');
+            if (const auto key = rest.substr(0, comma); !key.empty())
+            {
+                passes.emplace_back(key);
+            }
+            rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
+        }
+    }
+    return passes;
+}
+
 class PersistentCodonCompiler
 {
 public:
@@ -637,7 +659,7 @@ public:
               new codon::Compiler( /// NOLINT(cppcoreguidelines-owning-memory)
                   "nes-worker",
                   codon::Compiler::Mode::JIT,
-                  std::vector<std::string>{},
+                  codonDisabledPasses(),
                   false,
                   pyNumerics,
                   false,
@@ -1155,6 +1177,13 @@ CodonCompilationResult compileWithCodon(
     const bool pythonCompat)
 {
     codon::ir::setNativeOptimizationEnabled(false);
+    /// NES_CODON_DEBUG passes Codon's debug flags (as CODON_DEBUG does for the codon command), e.g. "t" for the timing of
+    /// each compilation phase and IR pass.
+    /// NOLINTNEXTLINE(concurrency-mt-unsafe)
+    if (const char* debug = std::getenv("NES_CODON_DEBUG"))
+    {
+        codon::getLogger().parse(std::string{debug});
+    }
     /// Inline UDF bodies are part of the generated source, so it imports the compat stand-ins like UDF modules do.
     const auto source = isCompatPluginLoaded() ? std::string{compatImport} + "\n" + generatedSource : generatedSource;
     std::ofstream sourceFile{sourcePath, std::ios::binary | std::ios::trunc};
@@ -1189,7 +1218,7 @@ CodonCompilationResult compileWithCodon(
         new codon::Compiler( /// NOLINT(cppcoreguidelines-owning-memory)
             "nes-worker",
             codon::Compiler::Mode::RELEASE,
-            std::vector<std::string>{},
+            codonDisabledPasses(),
             false,
             pythonCompat,
             false,
