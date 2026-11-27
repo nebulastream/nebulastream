@@ -254,3 +254,22 @@ inlining, `-release` after LLVM optimization:
   more than a small numpy program, about 200 LLVM instructions per line of the port.
 - Without `-release` the "compile" phase takes 2.3 s instead of 56.6 s: the time is in the release IR passes (fusion,
   folding, capture analysis), not in the translation of 7,091 functions.
+
+**Which specializations the port needs.** The 7,091 functions of the `-debug` IR above, grouped by their source
+function (names without type arguments):
+
+| Part | functions | LLVM instructions |
+|---|---|---|
+| numpy element-wise loop engine (`ndarray._loop` and its helpers) | 1,835 | 122,638 (43 %) |
+| other stdlib (tuples, closures, gc, strings) | 2,886 | 53,487 |
+| numpy ndarray, indexing, routines, reductions, ufunc, rest | 2,266 | 90,441 |
+| the port | 104 | 19,128 |
+
+- The 7,091 functions come from 971 source functions; 142 source functions have 10 or more specializations.
+- Only 1,106 functions (2,448 instructions, 1 %) are exact duplicates of another body (tiny constructors). The other
+  specializations are different code, as their types differ.
+- The loop engine has 112 top-level specializations, one per array expression with a different operation, dtypes or
+  number of dimensions: 30 distinct array-type signatures, 38 operations. About 1,100 instructions and 16 helper functions
+  per specialization; the helpers (broadcast_shapes, all_contiguous, min_dim) depend only on the shapes but are
+  specialized for each full argument tuple.
+- dtypes of these 112: float32 61, float64 33, int 7, float64 mixed with float32 6, bool 4, other 1.
