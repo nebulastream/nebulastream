@@ -1,0 +1,66 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Milestone M3: runs udfs/kaggle_tracking.py over a recording in the binary format of convert_m3_record.py, in CPython
+or Codon (cases/tracking_diff.py)."""
+
+import numpy as np
+
+import kaggle_tracking as kt
+
+
+def _f32(data, offset: int, count: int):
+    return np.frombuffer(data[offset:offset + 4 * count].tobytes(), dtype=np.float32).copy(), offset + 4 * count
+
+
+def run_recording(recording: bytes, view: str) -> str:
+    """The labels of every frame before the reassignment, then the submission rows, as text. recording: the content of
+    the binary file (UDFs in NES cannot read files)."""
+    data = np.frombuffer(recording, dtype=np.uint8)
+    state = kt.VideoState(view)
+    offset = 0
+    lines = []
+    while offset < len(data):
+        header = np.frombuffer(data[offset:offset + 12].tobytes(), dtype=np.int32)
+        frame = int(header[0])
+        n = int(header[1])
+        m = int(header[2])
+        offset += 12
+        top, offset = _f32(data, offset, n)
+        left, offset = _f32(data, offset, n)
+        height, offset = _f32(data, offset, n)
+        width, offset = _f32(data, offset, n)
+        conf, offset = _f32(data, offset, n)
+        bottom, offset = _f32(data, offset, n)
+        right, offset = _f32(data, offset, n)
+        location, offset = _f32(data, offset, 2 * n)
+        simmat, offset = _f32(data, offset, n * n)
+        teamvec, offset = _f32(data, offset, 128 * n)
+        xy = np.frombuffer(data[offset:offset + 16 * m].tobytes(), dtype=np.float64).copy().reshape(m, 2)
+        offset += 16 * m
+        players = []
+        for _ in range(m):
+            length = int(data[offset])
+            players.append("".join([chr(int(c)) for c in data[offset + 1:offset + 1 + length]]))
+            offset += 1 + length
+        helmets = kt.Helmets(top, left, height, width, conf, bottom, right, location.reshape(n, 2),
+                             teamvec.reshape(n, 128), np.zeros(n))
+        try:
+            state.add_frame(frame, helmets, simmat.reshape(n, n), players, xy)
+        except IndexError as error:
+            raise IndexError(f"frame {frame}, step {state.step} / {state.tracker.step}: {error}")
+        except ValueError as error:
+            raise ValueError(f"frame {frame}, step {state.step} / {state.tracker.step}: {error}")
+        lines.append(f"{frame} " + " ".join(state.pre_reassign[frame]))
+    for row in state.finish():
+        lines.append(f"row {row[0]} {row[1]} {row[2]} {row[3]} {row[4]} {row[5]}")
+    return "\n".join(lines)

@@ -10,6 +10,7 @@ A case is one Python module with a header that tells the UDF signature in NES ty
     # codon-fuzz-import-path: nes-systests/udf/pyudfs (optional, repeatable: a directory, relative to the repository, from
                                                      which the module imports, for the target and the reference)
     # codon-fuzz-inputs-file: inputs/x.jsonl         (optional: JSON rows, one per line, relative to the case file)
+    # codon-fuzz-row-timeout: 600                   (optional: seconds per row for the CPython reference, default 5)
     # codon-fuzz-compare: f32 rtol=1e-4 atol=1e-5   (optional: compare VARSIZED results as little-endian float32 arrays, or
                                                      `json`: as JSON values whose numbers match within the tolerances)
 
@@ -127,7 +128,8 @@ def format_input(value, kind):
 
 # ---------------------------------------------------------------------------------------------------------------- cases
 def parse_case(path):
-    header = {"rows": None, "inputs": [], "fields": {}, "split": False, "import_paths": [], "compare": None}
+    header = {"rows": None, "inputs": [], "fields": {}, "split": False, "import_paths": [], "compare": None,
+              "row_timeout": 5}
     with open(path, encoding="utf-8") as file:
         for line in file:
             match = re.match(r"#\s*codon-fuzz(-[\w-]+)?:\s*(.*)$", line.strip())
@@ -147,6 +149,8 @@ def parse_case(path):
                 header["fields"][int(index)] = label
             elif key == "-split":
                 header["split"] = value.strip() not in ("0", "")
+            elif key == "-row-timeout":
+                header["row_timeout"] = int(value)
             elif key == "-import-path":
                 header["import_paths"].append(os.path.join(REPOSITORY, value.strip()))
             elif key == "-inputs-file":
@@ -187,7 +191,7 @@ def run_reference(module_path, entry, types, returns, rows_path, out_path):
                 # The runner declares the arguments NOT NULL: a NULL argument gives NULL without a call.
                 out.write("\\N\n")
                 continue
-            signal.alarm(5)
+            signal.alarm(int(os.environ.get("NES_FUZZ_ROW_TIMEOUT", "5")))
             try:
                 result = function(*row)
                 text = format_result(result, returns)
@@ -533,7 +537,8 @@ def run_case(path, options):
         reference = subprocess.run(
             [*shlex.split(options.reference_python), "-I", os.path.abspath(__file__), "--reference", module_path, header["entry"], ",".join(types),
              returns, rows_json, ref_out], capture_output=True, text=True, timeout=options.timeout,
-            env=dict(os.environ, NES_FUZZ_IMPORT_PATHS=os.pathsep.join(header["import_paths"])))
+            env=dict(os.environ, NES_FUZZ_IMPORT_PATHS=os.pathsep.join(header["import_paths"]),
+                     NES_FUZZ_ROW_TIMEOUT=str(header["row_timeout"])))
         if reference.returncode != 0:
             record.update(status="reference-error", detail=reference.stderr[-2000:])
             return record

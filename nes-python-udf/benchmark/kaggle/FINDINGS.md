@@ -102,3 +102,57 @@ Findings:
 **Result: the per-frame chain in NES equals TensorFlow** on the 5 frames (interpreter mode): the same stage 2 sizes and
 the same helmets (count; boxes within 6.1e-05 px, conf within 9.1e-07), helmet size within 2.1e-07 (relative), mapper
 outputs within 2.3e-06. The UDFs equal TensorFlow (CPython) and Codon equals CPython (606 generated cases).
+
+## M3: steps 3-5 (registration, tracking, reassignment) ported (2026-11-27)
+
+Port: `udfs/kaggle_tracking.py` (plain Python and numpy, Codon-compatible), random numbers `udfs/kaggle_random.py`.
+Reference: `record_m3.py` runs K_mat's notebook code (single model) on 57583_000082 Endzone and records per frame what
+steps 3-5 get from the models (detector helmets, mapper outputs, tracking) and the labels they give, plus the submission.
+`convert_m3_record.py` turns the recording into an npz and a binary file (`/data-ssd/lukas/kaggle-nfl/m3/`).
+Checks: `check_m3_port.py` (port in CPython against K_mat), `cases/tracking_diff.py` (Codon against CPython; the inputs
+file comes from `cases/make_tracking_diff_inputs.py`). Commands:
+
+```
+uv run record_m3.py 57583_000082 Endzone          # 1161 s, TensorFlow on the CPU
+uv run convert_m3_record.py /data-ssd/lukas/kaggle-nfl/m3/record_57583_000082_Endzone.pkl /data-ssd/lukas/kaggle-nfl/m3/record_57583_000082_Endzone.npz
+uv run check_m3_port.py /data-ssd/lukas/kaggle-nfl/m3/record_57583_000082_Endzone.npz 57583_000082 OUT.csv
+python3 cases/make_tracking_diff_inputs.py /data-ssd/lukas/kaggle-nfl/m3/record_57583_000082_Endzone.bin
+uv run --python 3.12 --with numpy==2.2.6 --with scipy==1.15.3 python ../fuzz/codon_diff.py cases/tracking_diff.py --results R.jsonl --timeout 2000
+```
+
+Findings:
+
+- **Random numbers.** K_mat's ICP draws with `tf.random.uniform/normal`, whose streams a port cannot reproduce. The
+  reference replaces these two calls in his ICP module with a 31-bit LCG (TensorFlow's float32 scaling, Box-Muller), and
+  runs `make_icp_inputs` without its `tf.function` (eagerly), so that the draws come in program order; the port draws the
+  same numbers in the same order. With this change his code scores 0.9874 (unweighted 0.9595) on the video, with
+  TensorFlow's random numbers 0.9897 (0.9667): the random numbers alone move the score by about 0.002.
+- **His registration uses the raw tracking position** (`x`, `y` of the tracking row at or before the frame), not the
+  interpolated one that the notebook also computes. M4 must pass the segment start values of the M1 query.
+- **The ICP is chaotic at near-ties.** Given the port's ICP inputs, his TensorFlow ICP picks the same assignment in 471 of
+  472 frames; the one difference (frame 57) is a swap of two players with residuals 0.15 % apart. Bit-level differences
+  of the inputs (TensorFlow graph against eager, BLAS kernels that depend on the memory alignment, Codon's own arithmetic)
+  flip such frames: the CPython port gives another answer at frame 336 depending on how the arrays were loaded.
+- Port details that decide labels: the tracker dicts keep insertion order (a re-tracked earlier frame goes to the end);
+  K_mat's re-tracking loop indexes the remaining boxes with the original list after its first round (kept as it is); sets
+  of ints are sorted where his code iterates them (CPython's order for small ints).
+- **Codon fork fixes** (local commit b2bdd23, not pushed): `np.max`/`np.min` over an axis raised for a (3, 0) array; the
+  numpy fusion pass broadcast a dimension of 1 with one of 0 to 1 (an IoU matrix against no boxes came out (n, 1)).
+  Regression cases `fuzz/cases/empty_axis_reduce.py`, `fuzz/cases/fused_empty_broadcast.py`.
+- **Codon gaps worked around:** fields that start as `None`, `[]` or `{}` need class annotations (then every field of the
+  class does), an `Optional` must be unwrapped before numpy arithmetic (typed identity functions), list literals cannot mix
+  float32 and float; `open(..., "rb").read()` returns `str`. NES UDFs cannot read files (`fopen` is not in the ABI), so
+  the test passes the recording as a BYTES argument. `str(arr.dtype)` prints `<class 'float32'>` (NumPy: `float32`).
+- `codon_diff.py` has a new header key `codon-fuzz-row-timeout` (the CPython reference had a fixed 5 s per row).
+
+**Result** (labels of each frame before the reassignment; submission scored with the competition scorer):
+
+| | frames equal to K_mat | submission rows equal | score (impacts ×1000) | unweighted |
+|---|---|---|---|---|
+| K_mat, LCG random numbers | 472 | 8990 | 0.9874 | 0.9595 |
+| port, CPython (npz input) | 457 (first difference 336) | 8955 of 8988 | 0.9875 | 0.9597 |
+| port, Codon | 460 (first difference 211) | — | 0.9872 | 0.9585 |
+
+The differing frames are near-ties of the ICP (frame 211: the two best trials 0.6 % apart; 336: K_mat's own TensorFlow
+ICP gives either answer). The CPython port takes 86 s for steps 3-5 of the 472 frames (the time of the Codon port in this
+test is not measured apart from compilation).
