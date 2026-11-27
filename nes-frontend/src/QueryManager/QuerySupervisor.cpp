@@ -214,7 +214,7 @@ void QuerySupervisor::collectQueriesToRestartDFS(
 
     for (auto* upstreamQuery : guard->getUpstreamQueries().at(dataAddr))
     {
-        if (regions.getRegion(dataAddr) == regions.getRegion(upstreamQuery->getHost()))
+        if (regions.getRegion(root->getHost()) == regions.getRegion(upstreamQuery->getHost()))
         {
             collectQueriesToRestartDFS(guard, upstreamQuery, queriesToRestart);
         }
