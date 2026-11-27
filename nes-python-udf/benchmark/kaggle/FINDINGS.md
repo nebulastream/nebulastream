@@ -204,3 +204,15 @@ per ε, twice in all (equal within 1 %). TensorFlow and OpenVINO use many thread
   operations: transforms, distances, per-trial loops) about 12 s.
 - SciPy's C implementation needs 18 µs per call for 21x22 (with the Python call): the shim is at least 3× slower and
   takes 62 % of the time. It is the first thing to speed up.
+
+**SciPy's C++ solver instead of the Codon port.** The shim's wrapper built `-float("inf")` from the string "inf" for
+every matrix element (36 µs of the 67 µs per 21x22 call); the algorithm itself took 26 µs (SciPy's C++: about 17 µs with
+the Python call). The shim now calls SciPy's own `rectangular_lsap.cpp` (SciPy 1.15.3, BSD-3, vendored unchanged in
+`nes-python-udf/functions/third_party/scipy`), which the UDF runtime provides as `nes_linear_sum_assignment`.
+
+- `cases/lsa_diff.py`: 2006 rows equal to SciPy (ties, infinities, rectangular, maximize).
+- The port: the same labels and a byte-identical submission as with the Codon solver (460 frames equal to K_mat).
+- Time of steps 3-5 in Codon: **18.2 s** (was 35 s); the assignment solver 5.2 s in 404267 calls (13 µs per call with
+  the conversion and the timers; was 22 s).
+- Compile time unchanged: 95 s plus 18 s JIT. The solver port was a small part of it; what takes the compile time is not
+  measured yet.

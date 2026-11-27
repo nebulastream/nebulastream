@@ -19,8 +19,11 @@ add_library(nes-python-udf STATIC
         CodonTableUdfLowering.cpp
         NumbaUdfLowering.cpp
         PythonPhysicalFunction.cpp
-        PythonUdfRuntime.cpp)
+        PythonUdfRuntime.cpp
+        third_party/scipy/rectangular_lsap.cpp)
 target_include_directories(nes-python-udf PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+# SciPy's assignment solver (third_party/scipy, unchanged, BSD license) is not held to NES's warnings.
+set_source_files_properties(third_party/scipy/rectangular_lsap.cpp PROPERTIES COMPILE_OPTIONS "-w")
 target_link_libraries(nes-python-udf PRIVATE nes-physical-operators nes-udf-runtime nes-codon-plugin nes-python-udf-compiler nes-numba-runtime
         codon::compiler)
 

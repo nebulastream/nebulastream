@@ -51,6 +51,7 @@
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <PythonUdfAbi.hpp>
+#include <third_party/scipy/rectangular_lsap.h>
 
 /// Codon runtime ABI: pointers passed as integers, LEB128 decoding loops, and the C symbol table handed to Codon.
 /// NOLINTBEGIN(performance-no-int-to-ptr,cppcoreguidelines-avoid-do-while,modernize-avoid-c-arrays,clang-analyzer-core.NullDereference,cppcoreguidelines-pro-type-reinterpret-cast,cppcoreguidelines-pro-bounds-pointer-arithmetic,cppcoreguidelines-avoid-non-const-global-variables,readability-magic-numbers,hicpp-signed-bitwise,readability-identifier-naming)
@@ -1465,6 +1466,8 @@ std::span<const PythonUdfRuntimeSymbol> getPythonUdfRuntimeSymbols()
         {.name = "nes_codon_module_globals", .address = reinterpret_cast<void*>(&codonModuleGlobals)},
         {.name = "nes_udf_random_state", .address = reinterpret_cast<void*>(&nesUdfRandomState)},
         {.name = "nes_float_round", .address = reinterpret_cast<void*>(&nesFloatRound)},
+        /// scipy.optimize.linear_sum_assignment of the SciPy shim: SciPy's own solver (third_party/scipy).
+        {.name = "nes_linear_sum_assignment", .address = reinterpret_cast<void*>(&solve_rectangular_linear_sum_assignment)},
         /// Pure libc functions that Codon's stdlib calls directly: str.lower/upper, str search and comparison, float hashing, re's character classes.
         {.name = "tolower", .address = reinterpret_cast<void*>(static_cast<int (*)(int)>(&::tolower))},
         {.name = "toupper", .address = reinterpret_cast<void*>(static_cast<int (*)(int)>(&::toupper))},
