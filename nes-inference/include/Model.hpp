@@ -181,15 +181,40 @@ public:
     bool operator==(const Model&) const = default;
 };
 
+/// The model payloads of one serialized plan. The plan carries each distinct payload once, next to its operators,
+/// instead of inside every operator's config; a reflected model refers to its payload by position.
+class ModelPayloads
+{
+public:
+    /// Position of `model`'s payload, added if not present yet. Payloads are the same if they share their buffers,
+    /// as all copies of one registered model do.
+    size_t add(const detail::OpenVinoModel& model);
+
+    [[nodiscard]] const detail::OpenVinoModel& at(size_t position) const;
+
+    [[nodiscard]] const std::vector<detail::OpenVinoModel>& all() const { return payloads; }
+
+private:
+    std::vector<detail::OpenVinoModel> payloads;
+};
+
+/// Needs the plan's ModelPayloads in the ReflectionContext.
 template <>
 struct Reflector<ImportedModel>
 {
+    using ContextType = std::shared_ptr<ModelPayloads>;
+    ContextType payloads;
+    explicit Reflector(ContextType payloads);
     Reflected operator()(const ImportedModel& model, const ReflectionContext& context) const;
 };
 
+/// Needs the plan's ModelPayloads in the ReflectionContext.
 template <>
 struct Unreflector<ImportedModel>
 {
+    using ContextType = std::shared_ptr<ModelPayloads>;
+    ContextType payloads;
+    explicit Unreflector(ContextType payloads);
     ImportedModel operator()(const Reflected& rfl, const ReflectionContext& context) const;
 };
 

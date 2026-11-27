@@ -17,7 +17,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -52,6 +54,15 @@
 namespace NES::detail
 {
 
+/// Payload and parsed model exist once per model payload: all operators of a plan that use the same model share
+/// the payload, and the parse cache is keyed by it. Their reservation is shared the same way, keyed by the buffer
+/// provider and the payload, and released with the last operator holding it.
+struct SharedModelReservations
+{
+    std::mutex mutex;
+    std::map<std::pair<const AbstractBufferProvider*, const std::byte*>, std::weak_ptr<ModelMemoryReservation>> reservations;
+};
+
 /// Per-operator pool of inference runtimes, one per worker thread. Owns the compiled model (for deferred init at
 /// setup), the thread-local runtime vector, and the model memory reservation. Copy: each runtime compiles its own
 /// model. Shared: all runtimes share one compiled model with numStreams streams.
@@ -66,23 +77,37 @@ struct ThreadLocalRuntimeWrapper
     {
         wrappers.clear();
         reservation.reset();
+        modelReservation.reset();
 
-        /// Per operator, with S the model size and a the memory of one stream: the payload, the parsed model and one
-        /// copy of the weights per compiled model, plus one stream per thread (copy) or N streams (shared).
+        /// With S the model size and a the memory of one stream: the payload and the parsed model once per model (shared
+        /// with other operators of the same model), and per operator one copy of the weights per compiled model, plus
+        /// one stream per thread (copy) or N streams (shared).
         const auto& backendModel = model.getBackendModel();
         const size_t modelSize = backendModel.modelGraph.size + backendModel.modelWeights.size;
-        size_t streamMemory = 0;
+        std::optional<ModelMemoryReservation> readReservation;
         {
-            /// Reading the model holds one more copy of its weights until it is parsed.
-            const auto readReservation = bufferProvider.reserveModelMemory(modelSize);
-            if (!readReservation)
+            static SharedModelReservations shared;
+            const std::scoped_lock lock(shared.mutex);
+            std::erase_if(shared.reservations, [](const auto& entry) { return entry.second.expired(); });
+            auto& entry = shared.reservations[{&bufferProvider, backendModel.modelGraph.buffer.get()}];
+            modelReservation = entry.lock();
+            if (!modelReservation)
             {
-                throw CannotAllocateBuffer("{}B of model memory to read a model of {}B were requested", modelSize, modelSize);
+                auto payloadAndParsed = bufferProvider.reserveModelMemory(2 * modelSize);
+                /// Reading the model holds one more copy of its weights until it is parsed.
+                readReservation = bufferProvider.reserveModelMemory(modelSize);
+                if (!payloadAndParsed || !readReservation)
+                {
+                    throw CannotAllocateBuffer("{}B of model memory to read a model of {}B were requested", 3 * modelSize, modelSize);
+                }
+                modelReservation = std::make_shared<ModelMemoryReservation>(std::move(*payloadAndParsed));
+                entry = modelReservation;
             }
-            streamMemory = InferenceRuntime::estimateStreamMemory(model);
         }
-        const size_t copyCost = (2 * modelSize) + (numThreads * (modelSize + streamMemory));
-        const auto sharedCost = [&](size_t streams) { return (3 * modelSize) + (streams * streamMemory); };
+        const size_t streamMemory = InferenceRuntime::estimateStreamMemory(model);
+        readReservation.reset();
+        const size_t copyCost = numThreads * (modelSize + streamMemory);
+        const auto sharedCost = [&](size_t streams) { return modelSize + (streams * streamMemory); };
 
         /// nullopt: copy.
         std::optional<size_t> chosenStreams;
@@ -134,14 +159,16 @@ struct ThreadLocalRuntimeWrapper
                 magic_enum::enum_name(mode));
         }
         NES_INFO(
-            "MODEL_INFERENCE: mode={}, case={}, streams={}, model={}B, stream memory estimate={}B, worker threads={}, reserved={}B",
+            "MODEL_INFERENCE: mode={}, case={}, streams={}, model={}B, stream memory estimate={}B, worker threads={}, reserved={}B, "
+            "shared with other operators of the model={}B",
             magic_enum::enum_name(mode),
             chosenStreams ? "shared" : "copy",
             chosenStreams.value_or(1),
             modelSize,
             streamMemory,
             numThreads,
-            reservation->getBytes());
+            reservation->getBytes(),
+            modelReservation->getBytes());
 
         wrappers.reserve(numThreads);
         if (!chosenStreams)
@@ -169,8 +196,10 @@ struct ThreadLocalRuntimeWrapper
     uint64_t numStreams;
     uint64_t copyMaxSizeInBytes;
     std::vector<InferenceRuntime> wrappers;
-    /// Released with the operator.
+    /// This operator's repacked weights and streams; released with the operator.
     std::optional<ModelMemoryReservation> reservation;
+    /// Payload and parsed model, shared with the other operators of the same model.
+    std::shared_ptr<ModelMemoryReservation> modelReservation;
 };
 
 }

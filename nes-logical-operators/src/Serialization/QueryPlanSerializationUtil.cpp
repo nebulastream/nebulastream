@@ -17,6 +17,7 @@
 #include <functional>
 #include <memory>
 #include <ranges>
+#include <span>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -34,6 +35,7 @@
 #include <rfl/json/read.hpp>
 #include <rfl/json/write.hpp>
 #include <ErrorHandling.hpp>
+#include <Model.hpp>
 #include <SerializableQueryId.pb.h>
 #include <SerializableQueryPlan.pb.h>
 
@@ -52,7 +54,10 @@ SerializableQueryPlan QueryPlanSerializationUtil::serializeQueryPlan(const Logic
     {
         *serializableQueryPlan.mutable_queryid() = serializeQueryId(queryPlan.getQueryId());
     }
-    /// Serialize Query Plan operators
+    /// Serialize Query Plan operators. Models are not part of the operators' JSON: their payloads are collected once
+    /// per distinct model and stored next to the operators.
+    const auto modelPayloads = std::make_shared<ModelPayloads>();
+    const ReflectionContext context{modelPayloads};
     std::set<OperatorId> alreadySerialized;
     for (auto itr : BFSRange(rootOperator))
     {
@@ -70,11 +75,22 @@ SerializableQueryPlan QueryPlanSerializationUtil::serializeQueryPlan(const Logic
             .type = std::string{itr->getName()},
             .operatorId = itr->getOperatorId(),
             .childrenIds = std::move(childrenIds),
-            .config = itr->reflect(ReflectionContext{}),
+            .config = itr->reflect(context),
             .traitSet = itr->getTraitSet()};
 
         const auto serializedString = rfl::json::write(*ReflectionContext{}.reflect(reflectedOperator));
         serializableQueryPlan.add_reflectedoperators(serializedString);
+    }
+
+    for (const auto& payload : modelPayloads->all())
+    {
+        auto* serializedPayload = serializableQueryPlan.add_modelpayloads();
+        const auto graph = payload.modelGraphView();
+        const auto weights = payload.modelWeightsView();
+        /// NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast) protobuf bytes fields take char data
+        serializedPayload->set_graph(reinterpret_cast<const char*>(graph.data()), graph.size());
+        serializedPayload->set_weights(reinterpret_cast<const char*>(weights.data()), weights.size());
+        /// NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
     }
 
     /// Serialize the root operator ids
@@ -137,9 +153,18 @@ LogicalPlan QueryPlanSerializationUtil::deserializeQueryPlan(const SerializableQ
         }
     }
 
+    const auto modelPayloads = std::make_shared<ModelPayloads>();
+    for (const auto& serializedPayload : serializedQueryPlan.modelpayloads())
+    {
+        modelPayloads->add(
+            detail::OpenVinoModel{
+                .modelGraph = detail::RefCountedByteBuffer::fromBytes(std::as_bytes(std::span{serializedPayload.graph()})),
+                .modelWeights = detail::RefCountedByteBuffer::fromBytes(std::as_bytes(std::span{serializedPayload.weights()}))});
+    }
+
     const auto reflectedPlan = std::make_shared<ReflectedPlan>(std::move(reflectedOperators));
     const auto operatorMapping = std::static_pointer_cast<OperatorMapping>(reflectedPlan);
-    const auto reflectionContext = ReflectionContext{reflectedPlan, operatorMapping};
+    const auto reflectionContext = ReflectionContext{reflectedPlan, operatorMapping, modelPayloads};
 
     /// 3) Build root-operators
     std::vector<LogicalOperator> rootOperators;

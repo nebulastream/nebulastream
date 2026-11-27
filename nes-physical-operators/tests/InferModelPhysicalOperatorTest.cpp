@@ -802,6 +802,7 @@ TEST_F(InferModelPhysicalOperatorTest, ModelMemoryBudgetChoosesCase)
 
 /// Operators decide one after another. If the first copies, a second one may not fit at all, although both would fit
 /// shared. The second setup must fail with CannotAllocateBuffer and leave the first operator's reservation intact.
+/// Both use the same model, so the second only needs its own part: payload and parsed model are already reserved.
 TEST_F(InferModelPhysicalOperatorTest, LaterOperatorDoesNotFitAfterEarlierCopies)
 {
     if (!identityModel.has_value())
@@ -831,10 +832,13 @@ TEST_F(InferModelPhysicalOperatorTest, LaterOperatorDoesNotFitAfterEarlierCopies
     };
     const auto copyCost = reservedAlone(ModelInferenceMode::COPY, 0);
     const auto sharedOneCost = reservedAlone(ModelInferenceMode::SHARED, 1);
+    const auto& backendModel = identityModel->getBackendModel();
+    const auto payloadAndParsed = 2 * (backendModel.modelGraph.size + backendModel.modelWeights.size);
+    const auto ownSharedOneCost = sharedOneCost - payloadAndParsed;
 
-    /// Copy <= budget < Copy + Shared(1), while 2 * Shared(1) <= budget.
-    const auto budget = copyCost + sharedOneCost - 1;
-    ASSERT_LE(2 * sharedOneCost, budget) << "both operators must fit shared for this test to show the problem";
+    /// Copy <= budget < Copy + own part of Shared(1), while both fit shared: payload and parsed model + 2 own parts.
+    const auto budget = copyCost + ownSharedOneCost - 1;
+    ASSERT_LE(payloadAndParsed + (2 * ownSharedOneCost), budget) << "both operators must fit shared for this test to show the problem";
     auto bufMgr = BufferManager::create(
         TOTAL_MEMORY_IN_BYTES, UNPOOLED_MEMORY_FRACTION, BUFFER_ALIGNMENT, bufferSize, std::make_shared<NesDefaultMemoryAllocator>(), budget);
     {
@@ -861,6 +865,50 @@ TEST_F(InferModelPhysicalOperatorTest, LaterOperatorDoesNotFitAfterEarlierCopies
         EXPECT_EQ(bufMgr->getReservedModelMemory(), copyCost) << "the failed setup must not change the first reservation";
         first.stop(firstPec);
     }
+    EXPECT_EQ(bufMgr->getReservedModelMemory(), 0U);
+}
+
+/// Operators of the same model share the reservation of payload and parsed model; it is released with the last of them.
+TEST_F(InferModelPhysicalOperatorTest, OperatorsOfOneModelShareItsReservation)
+{
+    if (!identityModel.has_value())
+    {
+        GTEST_SKIP() << "Identity model unavailable in this environment";
+    }
+    constexpr size_t numFloats = 100;
+    constexpr uint64_t numThreads = 8;
+    const auto outputFieldNames = makeOutputFieldNames(numFloats);
+    const auto [inputSchema, outputSchema] = makeSchemas(outputFieldNames);
+    folly::Synchronized<std::vector<TupleBuffer>> emittedBuffers;
+    nautilus::engine::Options options;
+    options.setOption("engine.Compilation", false);
+    const auto& backendModel = identityModel->getBackendModel();
+    const auto payloadAndParsed = 2 * (backendModel.modelGraph.size + backendModel.modelWeights.size);
+
+    auto bufMgr = BufferManager::create(
+        TOTAL_MEMORY_IN_BYTES, UNPOOLED_MEMORY_FRACTION, BUFFER_ALIGNMENT, bufferSize, std::make_shared<NesDefaultMemoryAllocator>());
+    auto [firstPipeline, firstHandlers] = createInferencePipeline(
+        *identityModel, inputSchema, outputSchema, {"input_blob"}, outputFieldNames, true, false, ModelInferenceMode::COPY);
+    auto [secondPipeline, secondHandlers] = createInferencePipeline(
+        *identityModel, inputSchema, outputSchema, {"input_blob"}, outputFieldNames, true, false, ModelInferenceMode::COPY);
+    auto first = std::make_unique<CompiledExecutablePipelineStage>(firstPipeline, firstHandlers, options);
+    auto second = std::make_unique<CompiledExecutablePipelineStage>(secondPipeline, secondHandlers, options);
+    MockedPipelineContext pec{emittedBuffers, bufMgr, INITIAL<WorkerThreadId>, numThreads};
+
+    first->start(pec);
+    const auto one = bufMgr->getReservedModelMemory();
+    second->start(pec);
+    const auto two = bufMgr->getReservedModelMemory();
+    EXPECT_EQ(two - one, one - payloadAndParsed) << "the second operator reserves only its own part";
+
+    first->stop(pec);
+    first.reset();
+    firstPipeline.reset();
+    EXPECT_EQ(bufMgr->getReservedModelMemory(), one) << "payload and parsed model stay reserved for the second operator";
+
+    second->stop(pec);
+    second.reset();
+    secondPipeline.reset();
     EXPECT_EQ(bufMgr->getReservedModelMemory(), 0U);
 }
 

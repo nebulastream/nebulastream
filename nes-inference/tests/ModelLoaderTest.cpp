@@ -19,12 +19,14 @@
 #include <filesystem>
 #include <fstream>
 #include <ios>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 #include <OpenVINO/OpenVinoImporter.hpp>
 #include <Util/Reflection.hpp>
 #include <gtest/gtest.h>
+#include <ErrorHandling.hpp>
 #include <Model.hpp>
 #include <ModelAccess.hpp>
 
@@ -271,29 +273,39 @@ TEST(ModelLoaderTest, LoadEmptyOnnxFile)
     std::filesystem::remove(emptyFile);
 }
 
-/// Payload sizes 0-7 cover every base64 padding (none, one, two '=').
+/// A reflected model refers to its payload in the plan's ModelPayloads; copies of one model share one entry.
 TEST(ModelLoaderTest, PayloadSurvivesReflection)
 {
-    for (size_t size = 0; size < 8; ++size)
+    const auto makeModel = [](std::byte fill)
     {
-        std::vector<std::byte> bytes(size);
-        for (size_t i = 0; i < size; ++i)
-        {
-            bytes[i] = static_cast<std::byte>(0xF0U + i);
-        }
-        const auto original = detail::ModelAccess::makeImported(
+        const std::vector<std::byte> bytes(5, fill);
+        return detail::ModelAccess::makeImported(
             detail::OpenVinoModel{
                 .modelGraph = detail::RefCountedByteBuffer::fromBytes(bytes),
                 .modelWeights = detail::RefCountedByteBuffer::fromBytes(bytes)},
             "f",
             {1, 4},
             {1, 4});
+    };
+    const auto first = makeModel(std::byte{0xF0});
+    const auto copyOfFirst = first;
+    const auto second = makeModel(std::byte{0x0F});
 
-        const auto reflected = ReflectionContext{}.reflect(original);
-        const auto deserialized = ReflectionContext{}.unreflect<ImportedModel>(reflected);
-        EXPECT_EQ(deserialized.getBackendModel().modelWeights.size, size);
-        EXPECT_TRUE(original == deserialized) << "payload size " << size;
-    }
+    const auto payloads = std::make_shared<ModelPayloads>();
+    const ReflectionContext context{payloads};
+    const auto reflectedFirst = context.reflect(first);
+    const auto reflectedCopy = context.reflect(copyOfFirst);
+    const auto reflectedSecond = context.reflect(second);
+    EXPECT_EQ(payloads->all().size(), 2U);
+
+    const auto deserializedFirst = context.unreflect<ImportedModel>(reflectedFirst);
+    const auto deserializedCopy = context.unreflect<ImportedModel>(reflectedCopy);
+    const auto deserializedSecond = context.unreflect<ImportedModel>(reflectedSecond);
+    EXPECT_TRUE(deserializedFirst == first);
+    EXPECT_TRUE(deserializedSecond == second);
+    EXPECT_EQ(deserializedFirst.getBackendModel().modelWeights.buffer, deserializedCopy.getBackendModel().modelWeights.buffer);
+
+    EXPECT_THROW((void)ReflectionContext{}.reflect(first), Exception);
 }
 
 }

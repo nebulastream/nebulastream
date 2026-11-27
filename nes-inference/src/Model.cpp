@@ -14,20 +14,17 @@
 
 #include <Model.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <filesystem>
 #include <functional>
-#include <limits>
-#include <memory>
+#include <iterator>
 #include <numeric>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
-
-#include <openssl/evp.h>
 
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/UnboundField.hpp>
@@ -44,8 +41,8 @@ namespace detail
 {
 struct ReflectedImportedModel
 {
-    std::optional<std::string> modelGraph;
-    std::optional<std::string> modelWeights;
+    /// Position in the plan's ModelPayloads.
+    std::optional<size_t> payload;
     std::optional<std::string> functionName;
     std::optional<std::vector<size_t>> inputShape;
     std::optional<std::vector<size_t>> outputShape;
@@ -62,92 +59,58 @@ struct
 };
 }
 
-namespace
+size_t ModelPayloads::add(const detail::OpenVinoModel& model)
 {
-
-std::string bytesToBase64(std::span<const std::byte> data)
-{
-    if (data.empty())
+    const auto found = std::ranges::find_if(
+        payloads,
+        [&](const detail::OpenVinoModel& payload)
+        {
+            return payload.modelGraph.buffer == model.modelGraph.buffer && payload.modelWeights.buffer == model.modelWeights.buffer;
+        });
+    if (found != payloads.end())
     {
-        return {};
+        return static_cast<size_t>(std::distance(payloads.begin(), found));
     }
-    constexpr auto maxEncodableInputSize = static_cast<size_t>(std::numeric_limits<int>::max() / 4) * 3;
-    if (data.size() > maxEncodableInputSize)
-    {
-        throw CannotSerialize("Model payload is too large for OpenSSL base64 encoding");
-    }
-
-    std::string encoded(((data.size() + 2) / 3) * 4, '\0');
-    const auto encodedLen = EVP_EncodeBlock(
-        /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) OpenSSL EVP API requires unsigned char*
-        reinterpret_cast<unsigned char*>(encoded.data()),
-        /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) OpenSSL EVP API requires unsigned char*
-        reinterpret_cast<const unsigned char*>(data.data()),
-        static_cast<int>(data.size()));
-    encoded.resize(static_cast<size_t>(encodedLen));
-    return encoded;
+    payloads.push_back(model);
+    return payloads.size() - 1;
 }
 
-detail::RefCountedByteBuffer base64ToBytes(std::string_view data)
+const detail::OpenVinoModel& ModelPayloads::at(const size_t position) const
 {
-    if (data.empty())
+    if (position >= payloads.size())
     {
-        return {};
+        throw CannotDeserialize("Model payload {} not found, the plan carries {} model payloads", position, payloads.size());
     }
-    if (data.size() % 4 != 0)
-    {
-        throw CannotDeserialize("Invalid base64 model payload length");
-    }
-    if (data.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
-    {
-        throw CannotDeserialize("Base64 model payload is too large for OpenSSL decoding");
-    }
-
-    const auto thirdIsPadding = data[data.size() - 2] == '=';
-    const auto fourthIsPadding = data[data.size() - 1] == '=';
-    if (thirdIsPadding && !fourthIsPadding)
-    {
-        throw CannotDeserialize("Invalid base64 model payload padding");
-    }
-
-    /// Decoded in place: EVP_DecodeBlock also writes the padding bytes, which the size excludes.
-    /// NOLINTNEXTLINE(modernize-avoid-c-arrays) dynamic byte buffer requires array form
-    auto decoded = std::make_shared<std::byte[]>((data.size() / 4) * 3);
-    const auto decodedLen = EVP_DecodeBlock(
-        /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) OpenSSL EVP API requires unsigned char*
-        reinterpret_cast<unsigned char*>(decoded.get()),
-        /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) OpenSSL EVP API requires unsigned char*
-        reinterpret_cast<const unsigned char*>(data.data()),
-        static_cast<int>(data.size()));
-    if (decodedLen < 0)
-    {
-        throw CannotDeserialize("Invalid base64 model payload character");
-    }
-
-    const auto padding = static_cast<size_t>(thirdIsPadding) + static_cast<size_t>(fourthIsPadding);
-    return detail::RefCountedByteBuffer{.buffer = std::move(decoded), .size = static_cast<size_t>(decodedLen) - padding};
+    return payloads[position];
 }
 
+Reflector<ImportedModel>::Reflector(ContextType payloads) : payloads(std::move(payloads))
+{
 }
 
 Reflected Reflector<ImportedModel>::operator()(const ImportedModel& model, const ReflectionContext& context) const
 {
     return context.reflect(
         detail::ReflectedImportedModel{
-            .modelGraph = std::make_optional(bytesToBase64(model.getBackendModel().modelGraphView())),
-            .modelWeights = std::make_optional(bytesToBase64(model.getBackendModel().modelWeightsView())),
+            .payload = std::make_optional(payloads->add(model.getBackendModel())),
             .functionName = std::make_optional(model.getFunctionName()),
             .inputShape = std::make_optional(model.getInputShape()),
             .outputShape = std::make_optional(model.getOutputShape())});
 }
 
+Unreflector<ImportedModel>::Unreflector(ContextType payloads) : payloads(std::move(payloads))
+{
+}
+
 ImportedModel Unreflector<ImportedModel>::operator()(const Reflected& rfl, const ReflectionContext& context) const
 {
     auto reflected = context.unreflect<detail::ReflectedImportedModel>(rfl);
+    if (!reflected.payload.has_value())
+    {
+        throw CannotDeserialize("Reflected model has no payload");
+    }
     return ImportedModel{
-        detail::OpenVinoModel{
-            .modelGraph = base64ToBytes(reflected.modelGraph.value_or(std::string{})),
-            .modelWeights = base64ToBytes(reflected.modelWeights.value_or(std::string{}))},
+        payloads->at(reflected.payload.value()),
         reflected.functionName.value_or(std::string{}),
         reflected.inputShape.value_or(std::vector<size_t>{}),
         reflected.outputShape.value_or(std::vector<size_t>{})};
@@ -159,7 +122,7 @@ Reflected Reflector<RegisteredModel>::operator()(const RegisteredModel& model, c
         detail::ReflectedRegisteredModel{
             .name = std::make_optional(model.getName()),
             .path = std::make_optional(model.getPath().string()),
-            .imported = std::make_optional(Reflector<ImportedModel>{}(model.getImported(), context)),
+            .imported = std::make_optional(context.reflect(model.getImported())),
             .inputs = std::make_optional(model.getSchema().inputs),
             .outputs = std::make_optional(model.getSchema().outputs)});
 }
