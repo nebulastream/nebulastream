@@ -1,0 +1,25 @@
+# name: kaggle/M2Pixels.test
+# description: Milestone M2 of the NFL helmet assignment pipeline: the Video source must give the pixels of OpenCV's
+# VideoCapture + cvtColor(BGR2RGB), which K_mat's notebook reads. The expected checksums come from OpenCV 4.6
+# (opencv-python-headless 4.6.0.66). OpenCV converts with ffmpeg's bicubic scaler, NES with the bilinear one; at the size of
+# the video, ffmpeg does not scale, and the pixels are the same.
+# groups: [Kaggle]
+
+CREATE LOGICAL SOURCE frames(frame UINT64 NOT NULL, image VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR frames TYPE Video SET('NATIVE' AS INPUT_FORMATTER."TYPE", '/data-ssd/lukas/kaggle-nfl/competition/train/57583_000082_Endzone.mp4' AS "SOURCE".URL);
+
+CREATE FUNCTION image_checksum (image VARSIZED NOT NULL BYTES) RETURNS INT64 EXECUTION INLINE ENTRYPOINT 'kaggle_detection.image_checksum';
+
+SELECT frame, image_checksum(image) AS checksum FROM frames WHERE frame < UINT64(10)
+INTO file();
+----
+0 36152534326
+1 36306361546
+2 36291286042
+3 36352635133
+4 36202446848
+5 36211262267
+6 36352462502
+7 36197115344
+8 36328788715
+9 36212567383

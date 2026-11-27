@@ -1,0 +1,42 @@
+# name: kaggle/M2Models.test
+# description: Milestone M2 of the NFL helmet assignment pipeline: K_mat's models (single-model mode) and the code between
+# them, per frame, in NES, on the frames that export_models.py recorded with TensorFlow. check_nes_models.py compares the
+# result file with TensorFlow; the expected result here is a placeholder. The models come from export_models.py.
+# groups: [Kaggle]
+
+CREATE LOGICAL SOURCE frames(frame UINT64 NOT NULL, image VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR frames TYPE Video SET('NATIVE' AS INPUT_FORMATTER."TYPE", '/data-ssd/lukas/kaggle-nfl/competition/train/57583_000082_Endzone.mp4' AS "SOURCE".URL);
+
+CREATE MODEL det1 ('/data-ssd/lukas/kaggle-nfl/m2/onnx/det1.onnx')
+INPUT (frame VARSIZED)
+OUTPUT (boxes VARSIZED, scores VARSIZED);
+
+CREATE MODEL det2 ('/data-ssd/lukas/kaggle-nfl/m2/onnx/det2.onnx')
+INPUT (image VARSIZED, hw VARSIZED)
+OUTPUT (centers VARSIZED, offsets VARSIZED);
+
+CREATE MODEL mapper ('/data-ssd/lukas/kaggle-nfl/m2/onnx/mapper')
+INPUT (boxes VARSIZED, frame VARSIZED, helmet_size VARSIZED)
+OUTPUT (location VARSIZED, simmat VARSIZED, teamvec VARSIZED);
+
+CREATE FUNCTION stage2_hw (boxes VARSIZED NOT NULL BYTES, scores VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_detection.stage2_hw';
+CREATE FUNCTION map_size (boxes VARSIZED NOT NULL BYTES, scores VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_detection.map_size';
+CREATE FUNCTION resize_bicubic (frame VARSIZED NOT NULL BYTES, hw VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_detection.resize_bicubic';
+CREATE FUNCTION stage2_boxes (offsets VARSIZED NOT NULL BYTES, centers VARSIZED NOT NULL BYTES, hw VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_detection.stage2_boxes';
+CREATE FUNCTION mapper_boxes (helmets VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_detection.mapper_boxes';
+CREATE FUNCTION m2_summary (hw VARSIZED NOT NULL BYTES, helmet_size VARSIZED NOT NULL BYTES, helmets VARSIZED NOT NULL BYTES, location VARSIZED NOT NULL BYTES, simmat VARSIZED NOT NULL BYTES, teamvec VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_detection.m2_summary';
+
+# The video's frame numbers count from 0, the notebook's from 1 (frames 1, 120, 240, 360, 470).
+SELECT fno, m2_summary(hw, helmet_size, helmets, location, simmat, teamvec) AS summary
+FROM MODEL_INFERENCE(mapper,
+  (SELECT fno, frame, hw, helmet_size, helmets, ASSERT_NOT_NULL(mapper_boxes(helmets)) AS boxes
+   FROM (SELECT fno, frame, hw, helmet_size, stage2_boxes(offsets, centers, hw) AS helmets
+         FROM MODEL_INFERENCE(det2,
+           (SELECT fno, frame, hw, helmet_size, ASSERT_NOT_NULL(resize_bicubic(frame, hw)) AS image
+            FROM (SELECT fno, frame, ASSERT_NOT_NULL(stage2_hw(boxes, scores)) AS hw, ASSERT_NOT_NULL(map_size(boxes, scores)) AS helmet_size
+                  FROM MODEL_INFERENCE(det1,
+                    (SELECT number + UINT64(1) AS fno, pixels AS frame FROM (SELECT frame AS number, image AS pixels FROM frames
+                     WHERE frame = UINT64(0) OR frame = UINT64(119) OR frame = UINT64(239) OR frame = UINT64(359) OR frame = UINT64(469))))))))))
+INTO file();
+----
+0 placeholder
