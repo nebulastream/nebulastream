@@ -27,4 +27,5 @@ target_link_libraries(odbc_source_plugin_library PRIVATE odbc_connection)
 
 link_plugin_library(nes-sources odbc_source_plugin_library)
 add_registry_entry(Source ODBC)
-add_registry_entry(SourceValidation ODBC)
+add_registry_entry(SourceConfigSchema ODBC)
+add_registry_entry(SourceConfig ODBC)

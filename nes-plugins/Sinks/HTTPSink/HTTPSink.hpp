@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <fstream>
 #include <mutex>
 #include <optional>
@@ -27,14 +28,27 @@
 
 #include <folly/Synchronized.h>
 
-#include <Configurations/Descriptor.hpp>
+#include <Configurations/ConfigField.hpp>
+#include <Configurations/InstantiatedConfigValue.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <Sinks/Sink.hpp>
 #include <Sinks/SinkDescriptor.hpp>
 #include <BackpressureChannel.hpp>
+#include <ErrorHandling.hpp>
 
 namespace NES
 {
+
+struct HTTPSinkConfig
+{
+    std::string ipAddress;
+    std::string port;
+    std::string endpoint;
+    /// Every payload is also appended to this file before it is sent.
+    std::string logFilePath;
+
+    static std::expected<HTTPSinkConfig, Exception> fromConfig(const InstantiatedConfig& config);
+};
 
 /// Sink that sends off newline delimited json tuples to an HTTP endpoint at a certain port of an ip-address via POST.
 /// Currently, does not wait for any response, just sends and continues.
@@ -43,7 +57,7 @@ class HTTPSink final : public Sink
 {
 public:
     static constexpr std::string_view NAME = "HTTP";
-    explicit HTTPSink(BackpressureController backpressureController, const SinkDescriptor& sinkDescriptor);
+    HTTPSink(BackpressureController backpressureController, const HTTPSinkConfig& config, const SinkDescriptor& sinkDescriptor);
     ~HTTPSink() override = default;
 
     HTTPSink(const HTTPSink&) = delete;
@@ -55,7 +69,7 @@ public:
     void execute(const TupleBuffer& inputTupleBuffer, PipelineExecutionContext& pipelineExecutionContext) override;
     void stop(PipelineExecutionContext& pipelineExecutionContext) override;
 
-    static DescriptorConfig::Config validateAndFormat(std::unordered_map<std::string, std::string> config);
+    static Schema<QualifiedErasedConfigField, Ordered> getConfigSchema();
 
 protected:
     std::ostream& toString(std::ostream& str) const override;
@@ -82,29 +96,6 @@ private:
     static std::mutex executeMutex;
 };
 
-struct ConfigParametersMatrix
-{
-    static inline const DescriptorConfig::ConfigParameter<std::string> IPADDRESS{
-        "IP_ADDRESS",
-        "localhost",
-        [](const std::unordered_map<std::string, std::string>& config) { return DescriptorConfig::tryGet(IPADDRESS, config); }};
-
-    static inline const DescriptorConfig::ConfigParameter<std::string> PORT{
-        "PORT", "3000", [](const std::unordered_map<std::string, std::string>& config) { return DescriptorConfig::tryGet(PORT, config); }};
-
-    static inline const DescriptorConfig::ConfigParameter<std::string> ENDPOINT{
-        "ENDPOINT",
-        std::nullopt,
-        [](const std::unordered_map<std::string, std::string>& config) { return DescriptorConfig::tryGet(ENDPOINT, config); }};
-
-    static inline const DescriptorConfig::ConfigParameter<std::string> LOG_FILE_PATH{
-        "LOG_FILE_PATH",
-        std::nullopt,
-        [](const std::unordered_map<std::string, std::string>& config) { return DescriptorConfig::tryGet(LOG_FILE_PATH, config); }};
-
-    static inline std::unordered_map<std::string, DescriptorConfig::ConfigParameterContainer> parameterMap
-        = DescriptorConfig::createConfigParameterContainerMap(SinkDescriptor::parameterMap, IPADDRESS, PORT, ENDPOINT, LOG_FILE_PATH);
-};
 
 }
 

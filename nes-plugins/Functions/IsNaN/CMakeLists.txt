@@ -11,18 +11,12 @@
 # limitations under the License.
 
 include(${PROJECT_SOURCE_DIR}/cmake/RuntimeRegistrationUtil.cmake)
-include(${PROJECT_SOURCE_DIR}/cmake/UnreflectionRegistrationUtil.cmake)
 
-add_library(isnan_logical_function_plugin_library STATIC IsNaNLogicalFunction.cpp)
-target_link_libraries(isnan_logical_function_plugin_library PRIVATE nes-logical-operators)
-target_include_directories(isnan_logical_function_plugin_library PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/)
-link_plugin_library(nes-logical-operators isnan_logical_function_plugin_library)
 
+# The logical IsNaN function is part of nes-logical-operators on main; this plugin only adds its lowering.
 add_library(isnan_physical_function_plugin_library STATIC IsNaNPhysicalFunction.cpp)
 target_link_libraries(isnan_physical_function_plugin_library PRIVATE nes-physical-operators)
 target_include_directories(isnan_physical_function_plugin_library PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/)
 link_plugin_library(nes-physical-operators isnan_physical_function_plugin_library)
 
-add_registry_entry(LogicalFunction IsNaN)
 add_registry_entry(PhysicalFunction IsNaN)
-add_unreflection_entry(LogicalFunction IsNaN)

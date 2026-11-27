@@ -904,8 +904,9 @@ int main(int argc, char** argv)
         startQuery.add_argument("queries").nargs(argparse::nargs_pattern::any);
         startQuery.add_argument("--query-id")
             .metavar("ID")
-            .help("Id to deploy the query under, instead of a generated one. Overrides an id set in the query itself via "
-                  R"(SET ('...' AS "QUERY"."ID"). Only valid when submitting a single query.)");
+            .help(
+                "Id to deploy the query under, instead of a generated one. Overrides an id set in the query itself via "
+                R"(SET ('...' AS "QUERY"."ID"). Only valid when submitting a single query.)");
 
         ArgumentParser stopQuery("stop");
         stopQuery.add_argument("queryId").nargs(argparse::nargs_pattern::at_least_one);

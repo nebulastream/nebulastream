@@ -22,6 +22,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <ostream>
@@ -38,8 +40,11 @@
 #include <sql.h>
 #include <sqlext.h>
 #include <sqltypes.h>
-#include <Configurations/Descriptor.hpp>
+#include <Configurations/ConfigField.hpp>
+#include <Configurations/ConfigLiteral.hpp>
+#include <Configurations/InstantiatedConfigValue.hpp>
 #include <DataTypes/DataType.hpp>
+#include <Identifiers/Identifier.hpp>
 #include <Interface/VariableSizedAccess.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
@@ -154,7 +159,7 @@ struct PreparedStatement
     size_t watermarkFixupOffset{0};
     bool hasWatermarkColumn{false};
     /// Whole-hour shift applied to the UTC wall clock for the initial watermark, so it matches a
-    /// source column stored in a non-UTC timezone (see ConfigParametersODBC).
+    /// source column stored in a non-UTC timezone (see ODBCSourceConfig).
     std::chrono::hours timezoneOffset{0};
     std::vector<std::byte> outputTuple;
     size_t outputTupleSize{0};
@@ -382,15 +387,14 @@ struct PreparedStatement
         NES_DEBUG("Binding {} to {}.", fmt::join(parameterTypes, ", "), schema);
         INVARIANT(
             parameterTypes.size() == WINDOW_PARAMETER_COUNT,
-            "validateAndFormat enforces exactly {} '?' parameter, but the prepared query reports {}.",
+            "The QUERY config field enforces exactly {} '?' parameter, but the prepared query reports {}.",
             WINDOW_PARAMETER_COUNT,
             parameterTypes.size());
         /// Single lower bound: start the watermark at "now" so the poller streams rows inserted from
         /// this point on — or at START_AFTER_MS, to catch up from there. It advances to the max row
         /// timestamp read (advanceWatermarkFromLastRow); there is no upper bound.
-        const auto start = startAfterMs == 0
-            ? std::chrono::system_clock::now()
-            : std::chrono::system_clock::time_point{std::chrono::milliseconds{startAfterMs}};
+        const auto start = startAfterMs == 0 ? std::chrono::system_clock::now()
+                                             : std::chrono::system_clock::time_point{std::chrono::milliseconds{startAfterMs}};
         auto timestampLower = std::make_unique<SQL_TIMESTAMP_STRUCT>(convertToTimestamp(start + timezoneOffset));
 
         /// ColumnSize/DecimalDigits give microsecond precision (YYYY-MM-DD HH:MM:SS.ffffff); the
@@ -577,22 +581,129 @@ struct Context
     SourceState state;
 };
 
-ODBCSource::ODBCSource(const SourceDescriptor& sourceDescriptor)
-    : pollIntervalMs(sourceDescriptor.getFromConfig(ConfigParametersODBC::POLL_INTERVAL_MS))
-    , query(sourceDescriptor.getFromConfig(ConfigParametersODBC::QUERY))
-    , schema(*sourceDescriptor.getLogicalSource().getSchema())
-    , timezoneOffset(std::chrono::hours(sourceDescriptor.getFromConfig(ConfigParametersODBC::TIMEZONE_OFFSET_HOURS)))
-    , startAfterMs(sourceDescriptor.getFromConfig(ConfigParametersODBC::START_AFTER_MS))
-    , sourceContext(std::make_unique<Context>(
-          ConnectionInformation{
-              .server = sourceDescriptor.getFromConfig(ConfigParametersODBC::DB_HOST),
-              .port = sourceDescriptor.getFromConfig(ConfigParametersODBC::DB_PORT),
-              .database = sourceDescriptor.getFromConfig(ConfigParametersODBC::DATABASE),
-              .username = sourceDescriptor.getFromConfig(ConfigParametersODBC::USERNAME),
-              .password = sourceDescriptor.getFromConfig(ConfigParametersODBC::PASSWORD),
-              .driver = sourceDescriptor.getFromConfig(ConfigParametersODBC::DRIVER),
-              .trustServerCertificate = sourceDescriptor.getFromConfig(ConfigParametersODBC::TRUST_SERVER_CERTIFICATE)},
-          ConnectingToDatabaseState{}))
+namespace
+{
+/// A port may arrive as an integer (YAML topologies turn "1433" into one) or as a string (a quoted SQL literal).
+std::expected<std::string, Exception> portAsString(const ConfigLiteral& literal)
+{
+    if (const auto* number = std::get_if<int64_t>(&literal))
+    {
+        return narrowConfigValue<int64_t, int64_t, 65535, 1>(*number).transform([](int64_t port) { return std::to_string(port); });
+    }
+    return tryGetOr<std::string>(literal, expectedType<std::string>());
+}
+
+/// NOLINTBEGIN(bugprone-throwing-static-initialization)
+const ConfigField<std::string> DB_HOST{Identifier::parse("DB_HOST"), "Host of the database server"};
+const ConfigField<std::string> DB_PORT{Identifier::parse("DB_PORT"), "Port of the database server", portAsString};
+const ConfigField<std::string> DATABASE{Identifier::parse("DATABASE"), "Database to connect to"};
+const ConfigField<std::string> USERNAME{Identifier::parse("USERNAME"), "Database user"};
+const ConfigField<std::string> PASSWORD{Identifier::parse("PASSWORD"), "Password of the database user"};
+const ConfigField<std::string> DRIVER{Identifier::parse("DRIVER"), "Name of the ODBC driver, as registered in odbcinst.ini"};
+
+const ConfigField<int64_t> POLL_INTERVAL_MS{
+    Identifier::parse("POLL_INTERVAL_MS"),
+    "Milliseconds between two polls of the query",
+    [](const ConfigLiteral& literal)
+    {
+        return tryGetOr<int64_t>(literal, expectedType<int64_t>())
+            .and_then(narrowConfigValue<int64_t, int64_t, std::numeric_limits<int64_t>::max(), 0>);
+    },
+    int64_t{1000}};
+
+const ConfigField<std::string> QUERY{
+    Identifier::parse("QUERY"),
+    "Query to poll; its single '?' is bound to the timestamp of the newest row seen so far",
+    [](const ConfigLiteral& literal) -> std::expected<std::string, Exception>
+    {
+        auto query = tryGetOr<std::string>(literal, expectedType<std::string>());
+        if (!query)
+        {
+            return query;
+        }
+        if (const auto numParameters = std::ranges::count(*query, '?'); std::cmp_not_equal(numParameters, WINDOW_PARAMETER_COUNT))
+        {
+            return std::unexpected{InvalidConfigParameter(
+                "ODBC source query must have exactly {} '?' parameter for the `> watermark` lower bound, but has {}.",
+                WINDOW_PARAMETER_COUNT,
+                numParameters)};
+        }
+        return query;
+    }};
+
+const ConfigField<bool> TRUST_SERVER_CERTIFICATE{
+    Identifier::parse("TRUST_SERVER_CERTIFICATE"), "Accept a self-signed server certificate (SQL Server only)", false};
+
+const ConfigField<int64_t> TIMEZONE_OFFSET_HOURS{
+    Identifier::parse("TIMEZONE_OFFSET_HOURS"),
+    "UTC offset in hours of the timestamp column the query filters on",
+    [](const ConfigLiteral& literal)
+    { return tryGetOr<int64_t>(literal, expectedType<int64_t>()).and_then(narrowConfigValue<int64_t, int64_t, 24, -24>); },
+    int64_t{0}};
+
+const ConfigField<int64_t> START_AFTER_MS{
+    Identifier::parse("START_AFTER_MS"),
+    "Milliseconds since the epoch (UTC) where the first poll starts; 0 starts now",
+    [](const ConfigLiteral& literal)
+    {
+        return tryGetOr<int64_t>(literal, expectedType<int64_t>())
+            .and_then(narrowConfigValue<int64_t, int64_t, std::numeric_limits<int64_t>::max(), 0>);
+    },
+    int64_t{0}};
+/// NOLINTEND(bugprone-throwing-static-initialization)
+}
+
+Schema<QualifiedErasedConfigField, Ordered> ODBCSource::getConfigSchema()
+{
+    return createConfigSchema(
+        Identifier::parse("ODBC_SOURCE"),
+        DB_HOST,
+        DB_PORT,
+        DATABASE,
+        USERNAME,
+        PASSWORD,
+        DRIVER,
+        POLL_INTERVAL_MS,
+        QUERY,
+        TRUST_SERVER_CERTIFICATE,
+        TIMEZONE_OFFSET_HOURS,
+        START_AFTER_MS);
+}
+
+std::expected<ODBCSourceConfig, Exception> ODBCSourceConfig::fromConfig(const InstantiatedConfig& config)
+{
+    return ODBCSourceConfig{
+        .dbHost = config.get(DB_HOST),
+        .dbPort = config.get(DB_PORT),
+        .database = config.get(DATABASE),
+        .username = config.get(USERNAME),
+        .password = config.get(PASSWORD),
+        .driver = config.get(DRIVER),
+        .pollIntervalMs = config.get(POLL_INTERVAL_MS),
+        .query = config.get(QUERY),
+        .trustServerCertificate = config.get(TRUST_SERVER_CERTIFICATE),
+        .timezoneOffsetHours = config.get(TIMEZONE_OFFSET_HOURS),
+        .startAfterMs = config.get(START_AFTER_MS),
+    };
+}
+
+ODBCSource::ODBCSource(const ODBCSourceConfig& config, const SourceDescriptor& sourceDescriptor)
+    : pollIntervalMs(static_cast<size_t>(config.pollIntervalMs))
+    , query(config.query)
+    , schema(sourceDescriptor.getSchema())
+    , timezoneOffset(std::chrono::hours(config.timezoneOffsetHours))
+    , startAfterMs(static_cast<size_t>(config.startAfterMs))
+    , sourceContext(
+          std::make_unique<Context>(
+              ConnectionInformation{
+                  .server = config.dbHost,
+                  .port = config.dbPort,
+                  .database = config.database,
+                  .username = config.username,
+                  .password = config.password,
+                  .driver = config.driver,
+                  .trustServerCertificate = config.trustServerCertificate},
+              ConnectingToDatabaseState{}))
 {
 }
 
@@ -719,42 +830,6 @@ Source::FillTupleBufferResult ODBCSource::fillTupleBuffer(TupleBuffer& tupleBuff
     /// and PipeliningPhase inserts no formatter behind it — so nothing would ever convert a
     /// byte count, and the value handed over must already be the tuple count.
     return FillTupleBufferResult::withBytes(numberOfTuples);
-}
-
-DescriptorConfig::Config ODBCSource::validateAndFormat(std::unordered_map<std::string, std::string> config)
-{
-    /// Probe DRIVER's presence eagerly so a missing key throws std::out_of_range here
-    /// (the validateAndFormat path treats DRIVER as required for the connection string).
-    (void)config.at(ConfigParametersODBC::DRIVER);
-
-    /// The incremental poller binds exactly one `?` parameter (the lower watermark bound),
-    /// so reject any other count here rather than at connect time.
-    if (const auto query = config.find(ConfigParametersODBC::QUERY); query != config.end())
-    {
-        if (const auto numParameters = std::ranges::count(query->second, '?'); std::cmp_not_equal(numParameters, WINDOW_PARAMETER_COUNT))
-        {
-            throw InvalidConfigParameter(
-                "ODBC source query must have exactly {} '?' parameter for the `> watermark` lower bound, but has {}.",
-                WINDOW_PARAMETER_COUNT,
-                numParameters);
-        }
-    }
-
-    /// The timezone offset only shifts the window's wall-clock bounds by whole hours; a value beyond a
-    /// full day's rotation is a configuration mistake. Reject it here (a non-integer string is left to
-    /// the type-checked validateAndFormat below to report).
-    if (const auto it = config.find(ConfigParametersODBC::TIMEZONE_OFFSET_HOURS); it != config.end())
-    {
-        int32_t offset = 0;
-        const auto* const end = it->second.data() + it->second.size();
-        const auto [ptr, ec] = std::from_chars(it->second.data(), end, offset);
-        if (ec == std::errc{} && ptr == end && (offset < -24 || offset > 24))
-        {
-            throw InvalidConfigParameter("ODBC source timezone_offset_hours must be within [-24, 24], but is {}.", offset);
-        }
-    }
-
-    return DescriptorConfig::validateAndFormat<ConfigParametersODBC>(std::move(config), NAME);
 }
 
 void ODBCSource::close()

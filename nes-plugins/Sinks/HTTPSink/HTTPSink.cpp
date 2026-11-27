@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -23,12 +24,16 @@
 #include <system_error>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 
 #include <curl/curl.h>
 #include <curl/easy.h>
 #include <fmt/format.h>
 
-#include <Configurations/Descriptor.hpp>
+#include <Configurations/ConfigField.hpp>
+#include <Configurations/ConfigLiteral.hpp>
+#include <Configurations/InstantiatedConfigValue.hpp>
+#include <Identifiers/Identifier.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <Sinks/Sink.hpp>
 #include <Sinks/SinkDescriptor.hpp>
@@ -42,16 +47,47 @@ namespace NES
 
 std::mutex HTTPSink::executeMutex;
 
-HTTPSink::HTTPSink(BackpressureController backpressureController, const SinkDescriptor& sinkDescriptor)
-    : Sink(std::move(backpressureController)), curl(nullptr)
+namespace
 {
-    url = fmt::format(
-        "http://{}:{}/{}",
-        sinkDescriptor.getFromConfig(ConfigParametersMatrix::IPADDRESS),
-        sinkDescriptor.getFromConfig(ConfigParametersMatrix::PORT),
-        sinkDescriptor.getFromConfig(ConfigParametersMatrix::ENDPOINT));
+/// A port may arrive as an integer (YAML topologies turn "1433" into one) or as a string (a quoted SQL literal).
+std::expected<std::string, Exception> portAsString(const ConfigLiteral& literal)
+{
+    if (const auto* number = std::get_if<int64_t>(&literal))
+    {
+        return narrowConfigValue<int64_t, int64_t, 65535, 1>(*number).transform([](int64_t port) { return std::to_string(port); });
+    }
+    return tryGetOr<std::string>(literal, expectedType<std::string>());
+}
 
-    logFilePath = sinkDescriptor.getFromConfig(ConfigParametersMatrix::LOG_FILE_PATH);
+/// NOLINTBEGIN(bugprone-throwing-static-initialization)
+const ConfigField<std::string> IP_ADDRESS{Identifier::parse("IP_ADDRESS"), "Host the payloads are POSTed to", std::string{"localhost"}};
+const ConfigField<std::string> PORT{Identifier::parse("PORT"), "Port the payloads are POSTed to", portAsString, std::string{"3000"}};
+const ConfigField<std::string> ENDPOINT{Identifier::parse("ENDPOINT"), "URL path the payloads are POSTed to"};
+const ConfigField<std::string> LOG_FILE_PATH{Identifier::parse("LOG_FILE_PATH"), "File every payload is appended to before it is sent"};
+/// NOLINTEND(bugprone-throwing-static-initialization)
+}
+
+Schema<QualifiedErasedConfigField, Ordered> HTTPSink::getConfigSchema()
+{
+    return createConfigSchema(Identifier::parse("HTTP_SINK"), IP_ADDRESS, PORT, ENDPOINT, LOG_FILE_PATH);
+}
+
+std::expected<HTTPSinkConfig, Exception> HTTPSinkConfig::fromConfig(const InstantiatedConfig& config)
+{
+    return HTTPSinkConfig{
+        .ipAddress = config.get(IP_ADDRESS),
+        .port = config.get(PORT),
+        .endpoint = config.get(ENDPOINT),
+        .logFilePath = config.get(LOG_FILE_PATH),
+    };
+}
+
+HTTPSink::HTTPSink(BackpressureController backpressureController, const HTTPSinkConfig& config, const SinkDescriptor&)
+    : Sink(std::move(backpressureController))
+    , url(fmt::format("http://{}:{}/{}", config.ipAddress, config.port, config.endpoint))
+    , logFilePath(config.logFilePath)
+    , curl(nullptr)
+{
 }
 
 std::ostream& HTTPSink::toString(std::ostream& str) const
@@ -141,8 +177,4 @@ void HTTPSink::stop(PipelineExecutionContext&)
     curl_easy_cleanup(curl);
 }
 
-DescriptorConfig::Config HTTPSink::validateAndFormat(std::unordered_map<std::string, std::string> config)
-{
-    return DescriptorConfig::validateAndFormat<ConfigParametersMatrix>(std::move(config), NAME);
-}
 }

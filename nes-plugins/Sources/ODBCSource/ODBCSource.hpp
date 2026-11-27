@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <ostream>
@@ -25,7 +26,8 @@
 #include <string_view>
 #include <unordered_map>
 
-#include <Configurations/Descriptor.hpp>
+#include <Configurations/ConfigField.hpp>
+#include <Configurations/InstantiatedConfigValue.hpp>
 #include <DataTypes/UnboundField.hpp>
 #include <DataTypes/UnboundSchema.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
@@ -33,18 +35,44 @@
 #include <Schema/Schema.hpp>
 #include <Sources/Source.hpp>
 #include <Sources/SourceDescriptor.hpp>
+#include <ErrorHandling.hpp>
 
 namespace NES
 {
 
 struct Context;
 
+/// Named DB_HOST/DB_PORT rather than HOST/PORT because HOST is the generic placement key of every source.
+struct ODBCSourceConfig
+{
+    std::string dbHost;
+    std::string dbPort;
+    std::string database;
+    std::string username;
+    std::string password;
+    std::string driver;
+    int64_t pollIntervalMs{};
+    /// Must contain exactly one `?`: the lower watermark bound of the incremental poll.
+    std::string query;
+    /// Only the SQL Server dialect of the connection string uses it: Microsoft's ODBC Driver 18 defaults to
+    /// Encrypt=Mandatory, so a server with a self-signed certificate needs TrustServerCertificate=yes.
+    bool trustServerCertificate{};
+    /// The UTC offset of the source's timestamp column in whole hours, in [-24, 24]. The poller starts its watermark at
+    /// the UTC wall clock shifted by this offset, so it lines up with a column that stores local time.
+    int64_t timezoneOffsetHours{};
+    /// Milliseconds since the epoch (UTC) where the first poll starts instead of now; 0 means now. For catching up on
+    /// rows a query missed, or evaluating a new query over the past.
+    int64_t startAfterMs{};
+
+    static std::expected<ODBCSourceConfig, Exception> fromConfig(const InstantiatedConfig& config);
+};
+
 class ODBCSource : public Source
 {
 public:
     static constexpr std::string_view NAME = "ODBC";
 
-    explicit ODBCSource(const SourceDescriptor& sourceDescriptor);
+    ODBCSource(const ODBCSourceConfig& config, const SourceDescriptor& sourceDescriptor);
     ~ODBCSource() override;
 
     ODBCSource(const ODBCSource&) = delete;
@@ -59,7 +87,7 @@ public:
     /// Close ODBC connection.
     void close() override;
 
-    static DescriptorConfig::Config validateAndFormat(std::unordered_map<std::string, std::string> config);
+    static Schema<QualifiedErasedConfigField, Ordered> getConfigSchema();
 
     [[nodiscard]] bool addsMetadata() const override { return false; }
 
@@ -76,109 +104,5 @@ private:
     std::unique_ptr<Context> sourceContext;
 };
 
-/// Defines the names, (optional) default values, (optional) validation & config functions, for all ODBC config parameters.
-/// NOLINTBEGIN(cert-err58-cpp): static-storage ConfigParameter initialization is the project-wide pattern for source plugins.
-/// The constructors can theoretically throw `std::bad_alloc`; in practice they are evaluated once at static-init time on a
-/// path the runtime cannot meaningfully recover from. Refactoring would require redesigning the ConfigParameter registry
-/// across every plugin — out of scope for any single PR.
-struct ConfigParametersODBC
-{
-    /// Named DB_HOST/DB_PORT rather than HOST/PORT so that inline source SQL can still use
-    /// `SOURCE.HOST` for worker placement (the inline-source binder unconditionally extracts
-    /// the HOST config key as placement).
-    ///
-    /// All keys here are upper case because the SQL parser canonicalises unquoted identifiers
-    /// to upper case (see Identifier::parse). A lower-case key is only reachable by quoting it
-    /// in every query, so it would look simply missing — `validateAndFormat` throws
-    /// std::out_of_range on the DRIVER lookup.
-    static inline const DescriptorConfig::ConfigParameter<std::string> DB_HOST{
-        "DB_HOST",
-        std::nullopt,
-        [](const std::unordered_map<std::string, std::string>& config) { return DescriptorConfig::tryGet(DB_HOST, config); }};
-    static inline const DescriptorConfig::ConfigParameter<std::string> DB_PORT{
-        "DB_PORT",
-        std::nullopt,
-        [](const std::unordered_map<std::string, std::string>& config) { return DescriptorConfig::tryGet(DB_PORT, config); }};
-
-    static inline const DescriptorConfig::ConfigParameter<std::string> DATABASE{
-        "DATABASE",
-        std::nullopt,
-        [](const std::unordered_map<std::string, std::string>& config) { return DescriptorConfig::tryGet(DATABASE, config); }};
-
-    static inline const DescriptorConfig::ConfigParameter<std::string> USERNAME{
-        "USERNAME",
-        std::nullopt,
-        [](const std::unordered_map<std::string, std::string>& config) { return DescriptorConfig::tryGet(USERNAME, config); }};
-
-    static inline const DescriptorConfig::ConfigParameter<std::string> PASSWORD{
-        "PASSWORD",
-        std::nullopt,
-        [](const std::unordered_map<std::string, std::string>& config) { return DescriptorConfig::tryGet(PASSWORD, config); }};
-
-    static inline const DescriptorConfig::ConfigParameter<std::string> DRIVER{
-        "DRIVER",
-        std::nullopt,
-        [](const std::unordered_map<std::string, std::string>& config) -> std::optional<std::string>
-        { return DescriptorConfig::tryGet(DRIVER, config); }};
-
-    static inline const DescriptorConfig::ConfigParameter<size_t> POLL_INTERVAL_MS{
-        "POLL_INTERVAL_MS",
-        1000,
-        [](const std::unordered_map<std::string, std::string>& config) -> std::optional<size_t>
-        { return DescriptorConfig::tryGet(POLL_INTERVAL_MS, config); }};
-
-    static inline const DescriptorConfig::ConfigParameter<std::string> QUERY{
-        "QUERY",
-        std::nullopt,
-        [](const std::unordered_map<std::string, std::string>& config) -> std::optional<std::string>
-        { return DescriptorConfig::tryGet(QUERY, config); }};
-
-    /// Only consumed by the SQL Server dialect of the connection string (see ODBCSource.cpp):
-    /// Microsoft's ODBC Driver 18 defaults to Encrypt=Mandatory, so connecting to a SQL Server
-    /// with a self-signed certificate needs TrustServerCertificate=yes. Defaults to false so the
-    /// psqlodbc path (which has no such keyword) is unaffected.
-    static inline const DescriptorConfig::ConfigParameter<bool> TRUST_SERVER_CERTIFICATE{
-        "TRUST_SERVER_CERTIFICATE",
-        false,
-        [](const std::unordered_map<std::string, std::string>& config)
-        { return DescriptorConfig::tryGet(TRUST_SERVER_CERTIFICATE, config); }};
-
-    /// The windowed poller binds `now()` into the query's (watermark, now] bounds. `now()` is UTC,
-    /// but a database that stores wall-clock local timestamps (e.g. the MLife tables in GMT+2) is
-    /// then ahead of the window, so fresh rows are only picked up hours late. This shifts the bound
-    /// timestamps by whole hours so they line up with the source column's timezone: set it to the
-    /// column's UTC offset (e.g. 2 for GMT+2). Intended range [-24, 24]; validateAndFormat enforces it.
-    static inline const DescriptorConfig::ConfigParameter<int32_t> TIMEZONE_OFFSET_HOURS{
-        "TIMEZONE_OFFSET_HOURS",
-        0,
-        [](const std::unordered_map<std::string, std::string>& config) { return DescriptorConfig::tryGet(TIMEZONE_OFFSET_HOURS, config); }};
-
-    /// Where the first poll starts: the lower bound is this instant (milliseconds since the epoch,
-    /// UTC), shifted by TIMEZONE_OFFSET_HOURS like "now" is, instead of "now". For a query deployed
-    /// to catch up on what it missed — after its worker restarted, or while its sink's receiver was
-    /// down — or to evaluate a new query over the past. 0, the default, is "now".
-    static inline const DescriptorConfig::ConfigParameter<size_t> START_AFTER_MS{
-        "START_AFTER_MS",
-        0,
-        [](const std::unordered_map<std::string, std::string>& config) -> std::optional<size_t>
-        { return DescriptorConfig::tryGet(START_AFTER_MS, config); }};
-
-    static inline std::unordered_map<std::string, DescriptorConfig::ConfigParameterContainer> parameterMap
-        = DescriptorConfig::createConfigParameterContainerMap(
-            SourceDescriptor::parameterMap,
-            DB_HOST,
-            DB_PORT,
-            DRIVER,
-            POLL_INTERVAL_MS,
-            QUERY,
-            USERNAME,
-            PASSWORD,
-            DATABASE,
-            TRUST_SERVER_CERTIFICATE,
-            TIMEZONE_OFFSET_HOURS,
-            START_AFTER_MS);
-};
-
-/// NOLINTEND(cert-err58-cpp)
 
 }

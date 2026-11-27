@@ -23,4 +23,5 @@ target_link_libraries(http_sink_plugin_library PRIVATE CURL::libcurl)
 
 link_plugin_library(nes-sinks http_sink_plugin_library)
 add_registry_entry(Sink HTTP)
-add_registry_entry(SinkValidation HTTP)
+add_registry_entry(SinkConfigSchema HTTP)
+add_registry_entry(SinkConfig HTTP)
