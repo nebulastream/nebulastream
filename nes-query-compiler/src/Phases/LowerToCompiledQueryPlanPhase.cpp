@@ -18,6 +18,8 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <variant>
@@ -93,7 +95,9 @@ std::unique_ptr<ExecutablePipelineStage> LowerToCompiledQueryPlanPhase::getStage
     /// Pinning the backend makes nautilus compile single-tier and synchronously with MLIR. Otherwise nautilus defaults
     /// to its tiered JIT (fast tier-0 backend, MLIR tier-1 promoted on a background thread), whose tier-0 backends are
     /// intentionally not built into our nautilus package and which would also conflict with the thread model above.
-    options.setOption("engine.backend", std::string("mlir"));
+    /// NES_NAUTILUS_BACKEND is the CMake option of the same name: mlir, or asmjit for builds without LLVM.
+    constexpr std::string_view backend = NES_NAUTILUS_BACKEND;
+    options.setOption("engine.backend", std::string(backend));
     const auto executionConfiguration = pipelineQueryPlan->getExecutionConfiguration();
     switch (executionConfiguration.getExecutionMode())
     {
@@ -144,6 +148,8 @@ std::unique_ptr<ExecutablePipelineStage> LowerToCompiledQueryPlanPhase::getStage
     /// Disable all of nautilus' pure optimization IR passes: MLIR/LLVM perform the same optimizations, and the nautilus passes
     /// scale poorly with the size of our pipelines (nebulastream/nautilus#492). The passes the backend depends on (no-throw
     /// inference and exception-region preparation) cannot be disabled and keep running.
+    /// asmjit does not optimize either, but the passes stay disabled for it too: with them, asmjit-compiled code for a windowed
+    /// aggregation with HAVING (systest guide/guide10) crashes the worker thread.
     for (const auto* optimizationPass :
          {"ir.disableAttributeInference",
           "ir.disableConstantFolding",

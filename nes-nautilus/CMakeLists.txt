@@ -31,19 +31,21 @@ target_include_directories(nes-nautilus PUBLIC
 
 # Link with the nautilus library
 find_package(spdlog REQUIRED CONFIG)
-find_package(MLIR REQUIRED CONFIG)
 find_package(nautilus REQUIRED CONFIG)
 
 # We have to set the nes-nautilus to public to use the nautilus library in other modules
 # nautilus::nautilus-std provides the implementations of the nautilus/std/* wrappers (memcmp, cmath, ...)
-target_link_libraries(nes-nautilus PUBLIC nautilus::nautilus
-        nautilus::nautilus-std
-        MLIRExecutionEngine
-        MLIRFuncAllExtensions
+target_link_libraries(nes-nautilus PUBLIC nautilus::nautilus nautilus::nautilus-std)
+if (NES_NAUTILUS_BACKEND STREQUAL "mlir")
+    find_package(MLIR REQUIRED CONFIG)
+    target_link_libraries(nes-nautilus PUBLIC
+            MLIRExecutionEngine
+            MLIRFuncAllExtensions
 
-        # Dialects
-        MLIRSCFDialect
-        MLIRFuncToLLVM
-        MLIRMathToLLVM
-        MLIRSCFToControlFlow
-)
+            # Dialects
+            MLIRSCFDialect
+            MLIRFuncToLLVM
+            MLIRMathToLLVM
+            MLIRSCFToControlFlow
+    )
+endif ()
