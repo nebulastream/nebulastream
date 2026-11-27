@@ -23,8 +23,10 @@
 #include <utility>
 #include <vector>
 #include <OpenVINO/OpenVinoImporter.hpp>
+#include <Util/Reflection.hpp>
 #include <gtest/gtest.h>
 #include <Model.hpp>
+#include <ModelAccess.hpp>
 
 namespace NES
 {
@@ -267,6 +269,29 @@ TEST(ModelLoaderTest, LoadEmptyOnnxFile)
     auto imported = importModel(emptyFile);
     EXPECT_FALSE(imported.has_value());
     std::filesystem::remove(emptyFile);
+}
+
+TEST(ModelLoaderTest, PayloadSurvivesReflection)
+{
+    using std::byte;
+    const std::vector<byte> payload{byte{0x00}, byte{0xF1}, byte{0xF2}, byte{0xF3}, byte{0xF4}, byte{0xF5}, byte{0xFF}};
+
+    /// Both fields cover sizes 0-7, including empty and all three base64 padding cases.
+    for (size_t split = 0; split <= payload.size(); ++split)
+    {
+        const auto middle = payload.begin() + split;
+        const auto original = detail::ModelAccess::makeImported(
+            detail::OpenVinoModel{
+                .modelGraph = detail::RefCountedByteBuffer::fromBytes({payload.begin(), middle}),
+                .modelWeights = detail::RefCountedByteBuffer::fromBytes({middle, payload.end()})},
+            "f",
+            {1, 4},
+            {1, 4});
+
+        const auto reflected = ReflectionContext{}.reflect(original);
+        const auto deserialized = ReflectionContext{}.unreflect<ImportedModel>(reflected);
+        EXPECT_EQ(deserialized, original) << "payload split at " << split;
+    }
 }
 
 }
