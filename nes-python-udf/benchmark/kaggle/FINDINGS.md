@@ -238,3 +238,19 @@ the Python call). The shim now calls SciPy's own `rectangular_lsap.cpp` (SciPy 1
   of 22 x 24 gain little from fusion); the submission is identical. The default is unchanged (fusion on).
 - The phases of NES's log do not add up to the total: plugin loading, the second bitcode round trip and the module
   isolation are not listed (about 20 s for the whole port; not broken down yet).
+
+**How much code Codon compiles.** The fork's `codon build -llvm` (fork b2bdd23, stdlib on CODON_PATH, the port and the
+compat modules copied next to a driver that calls `time_recording`); `-debug` emits the specialized functions before
+inlining, `-release` after LLVM optimization:
+
+| Program | Python code lines | functions before inlining | LLVM instructions before / after | type check | "compile" release / debug | LLVM opt release |
+|---|---|---|---|---|---|---|
+| empty | 2 | 551 | 10,102 / 32 | 1.3 s | 0.7 / 0.07 s | 0.4 s |
+| small numpy | 4 | 1,408 | 23,742 / 1,356 | 4.7 s | 1.8 / 0.2 s | 1.1 s |
+| whole port | 1,390 (85 functions, 14 classes) | 7,091 | 285,695 / 115,881 | 19.5 s | 56.6 / 2.3 s | 31.8 s |
+
+- The stdlib has 71,581 lines (numpy 42,988), the compat modules 1,557; only what the program uses is type checked.
+- Codon specializes each generic function per argument type: the 85 functions of the port become about 5,700 functions
+  more than a small numpy program, about 200 LLVM instructions per line of the port.
+- Without `-release` the "compile" phase takes 2.3 s instead of 56.6 s: the time is in the release IR passes (fusion,
+  folding, capture analysis), not in the translation of 7,091 functions.
