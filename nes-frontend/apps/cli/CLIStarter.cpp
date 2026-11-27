@@ -453,6 +453,15 @@ namespace
 {
 NES::CLI::QueryConfig getTopologyPath(const argparse::ArgumentParser& parser)
 {
+    /// A single-node deployment has no topology to resolve, but `status`/`stop` still need to
+    /// reach the worker. --no-topology yields an empty config so those subcommands run without
+    /// one. Checked before -t so the flag wins if both are given.
+    if (parser.get<bool>("--no-topology"))
+    {
+        NES_DEBUG("--no-topology given: proceeding without a topology file");
+        return NES::CLI::QueryConfig{};
+    }
+
     /// Check -t flag first
     if (parser.is_used("-t"))
     {
@@ -742,6 +751,26 @@ void doQueryManagement(const argparse::ArgumentParser& program, const argparse::
     const auto queries = state | std::views::keys | std::ranges::to<std::vector>();
 
     auto workerCatalog = std::make_shared<NES::WorkerCatalog>();
+
+    /// Without a topology there is nothing to register workers from, but status/stop still need
+    /// a submission backend for every host the persisted queries live on — QueryManager asserts
+    /// `backends.contains(host)` before reaching one. Derive that set from the queries
+    /// themselves: the state backend already records which worker each local query runs on.
+    /// Placement never runs on this path, so capacity, downstream edges and the data-plane
+    /// address are irrelevant here; only the gRPC management endpoint (the Host) matters.
+    if (program.get<bool>("--no-topology"))
+    {
+        for (const auto& distributedQuery : state | std::views::values)
+        {
+            for (const auto& host : distributedQuery.iterate() | std::views::keys)
+            {
+                /// addWorker returns false for a duplicate host, which is expected when several
+                /// queries share a worker.
+                std::ignore = workerCatalog->addWorker(host, {}, NES::Capacity(NES::CapacityKind::Unlimited{}), {});
+            }
+        }
+    }
+
     auto sourceCatalog = std::make_shared<NES::SourceCatalog>();
     auto sinkCatalog = std::make_shared<NES::SinkCatalog>();
     auto modelCatalog = std::make_shared<NES::ModelCatalog>();
@@ -798,11 +827,25 @@ void doQuerySubmission(const argparse::ArgumentParser& program, const argparse::
 
     if (program.is_subcommand_used("start"))
     {
+        /// A query id given on the command line overrides the one a query carries in SET ('...' AS "QUERY"."ID").
+        /// Ids identify a query in the cluster, so a single one cannot stand in for a batch of queries.
+        const auto queryIdOverride = subcommand.present<std::string>("--query-id");
+        if (queryIdOverride.has_value() && queries.size() > 1)
+        {
+            throw NES::InvalidConfigParameter(
+                "--query-id expects a single query, but {} were submitted. Set the ids in the queries instead.", queries.size());
+        }
+
         NES::CLI::QueryStateBackend stateBackend;
         NES::QueryStatementHandler queryStatementHandler{queryManager, queryOptimizer};
         for (const auto& query : queries)
         {
-            auto result = queryStatementHandler(NES::QueryStatement(NES::AntlrSQLQueryParser::createLogicalQueryPlanFromSQLString(query)));
+            auto statement = NES::AntlrSQLQueryParser::createQueryStatementFromSQLString(query);
+            if (queryIdOverride.has_value())
+            {
+                statement.id = NES::DistributedQueryId(*queryIdOverride);
+            }
+            auto result = queryStatementHandler(statement);
             if (result)
             {
                 auto queryDescriptor = queryManager->getQuery(result->id);
@@ -853,9 +896,16 @@ int main(int argc, char** argv)
         program.add_argument("-t").help(
             "Path to the topology file, or '-' to read from stdin. "
             "Resolution order: 1) -t flag, 2) NES_TOPOLOGY_FILE env, 3) topology.yaml/topology.yml in working directory");
+        program.add_argument("--no-topology")
+            .flag()
+            .help("Skip topology resolution entirely. For single-node deployments, where status/stop need no topology.");
 
         ArgumentParser startQuery("start");
         startQuery.add_argument("queries").nargs(argparse::nargs_pattern::any);
+        startQuery.add_argument("--query-id")
+            .metavar("ID")
+            .help("Id to deploy the query under, instead of a generated one. Overrides an id set in the query itself via "
+                  R"(SET ('...' AS "QUERY"."ID"). Only valid when submitting a single query.)");
 
         ArgumentParser stopQuery("stop");
         stopQuery.add_argument("queryId").nargs(argparse::nargs_pattern::at_least_one);

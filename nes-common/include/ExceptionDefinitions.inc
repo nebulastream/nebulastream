@@ -71,6 +71,7 @@ EXCEPTION(CannotLoadModel, 2042, "cannot load model")
 EXCEPTION(CannotLoadPlugin, 2043, "cannot load plugin")
 EXCEPTION(UnknownValueSerializerType, 2044, "unknown value serializer type")
 EXCEPTION(UnknownValueDeserializerType, 2045, "unknown value deserializer type")
+EXCEPTION(UnknownLookbackConnection, 2046, "unknown lookback connection")
 
 /// 23XX Distributed
 EXCEPTION(PlacementFailure, 2300, "placement failure")
@@ -89,6 +90,7 @@ EXCEPTION(InferenceRuntimeFailure, 3006, "inference runtime failure")
 EXCEPTION(ArithmeticalError, 3013, "arithmetical error")
 EXCEPTION(WindowingError, 3014, "windowing error")
 EXCEPTION(IOError, 3015, "I/O error")
+EXCEPTION(LookbackFailure, 3016, "lookback query failure")
 
 /// 4XXX Errors interpreting data stream, sources and sinks
 EXCEPTION(CannotFormatSourceData, 4000, "cannot format source data")

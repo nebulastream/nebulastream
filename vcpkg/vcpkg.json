@@ -48,6 +48,7 @@
     "boost-url",
     "c-ares",
     "cpptrace",
+    "curl",
     "date",
     "fmt",
     "folly",
@@ -73,6 +74,7 @@
     "scope-guard",
     "simdjson",
     "spdlog",
+    "unixodbc",
     "yaml-cpp",
     "rapidcheck"
   ],
