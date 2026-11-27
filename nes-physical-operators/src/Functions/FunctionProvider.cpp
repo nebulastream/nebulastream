@@ -61,6 +61,22 @@ PhysicalFunction FunctionProvider::lowerFunction(LogicalFunction logicalFunction
     }
 
     /// 3. Calling the registry to create an executable function.
+    ///
+    /// We first construct a phyiscal function name with the typeNames of all input argument types appended and separated with '_'.
+    /// This enables us to register more than one physical function per logical function.
+    /// E.g. Add_Point_PointPhysicalFunction.
+    /// If a physical function of this name is not registered, we fall back to the regular implementation, e.g. AddPhysicalFunction.
+    auto specializedName = std::string(logicalFunction.getType());
+    for (const auto& inputType : inputTypes)
+    {
+        specializedName += "_" + inputType.getTypeName();
+    }
+    if (const auto factory = PhysicalFunctionRegistry::instance().find(specializedName))
+    {
+        return (*factory)(PhysicalFunctionRegistryArguments{
+            .childFunctions = childFunctions, .inputTypes = inputTypes, .outputType = logicalFunction.getDataType()});
+    }
+
     if (const auto factory = PhysicalFunctionRegistry::instance().find(std::string(logicalFunction.getType())))
     {
         return (*factory)(PhysicalFunctionRegistryArguments{
@@ -114,6 +130,10 @@ PhysicalFunction FunctionProvider::lowerConstantFunction(const ConstantValueLogi
             return ConstantCharValueFunction(parseConstantValue<char>(stringValue));
         case DataType::Type::VARSIZED: {
             return ConstantValueVariableSizePhysicalFunction(reinterpret_cast<const int8_t*>(stringValue.c_str()), stringValue.size());
+        };
+        case DataType::Type::STRUCT: {
+            /// Will be implemented with follow-up PR.
+            throw UnknownPhysicalType("STRUCT types cannot appear as constant values yet.");
         };
         case DataType::Type::UNDEFINED: {
             throw UnknownPhysicalType("the UNKNOWN type is not supported");

@@ -30,10 +30,10 @@ teardown()      { nes_distributed_teardown; }
   assert_json_equal '9' "$(echo "$results" | jq '. | length')"
 
   assert_json_contains '{"command":"CREATE WORKER","rows":[{"host_addr":"sink-node:8080"}]}' "$(echo "$results" | jq '.[0]')"
-  # In a schema, the data type [3,true] is a nullable UINT64.
-  assert_json_contains '{"command":"CREATE LOGICAL SOURCE","rows":[{"name":"ENDLESS","schema":[{"name":"TS","dataType":[3,true]}]}]}' "$(echo "$results" | jq '.[1]')"
+  # In a schema, the data type {"type":3,"nullable":true,"typeName":null,"fields":[]} is a nullable UINT64.
+  assert_json_contains '{"command":"CREATE LOGICAL SOURCE","rows":[{"name":"ENDLESS","schema":[{"name":"TS","dataType":{"type":3,"nullable":true,"typeName":null,"fields":[]}}]}]}' "$(echo "$results" | jq '.[1]')"
   assert_json_contains '{"command":"CREATE PHYSICAL SOURCE","rows":[{"logical_source":"ENDLESS","host_addr":"sink-node:8080","source_type":"GENERATOR","parser_config":{"inputFormatterType":"CSV"}}]}' "$(echo "$results" | jq '.[2]')"
-  assert_json_contains '{"command":"CREATE SINK","rows":[{"name":"SOMESINK","host_addr":"sink-node:8080","sink_type":"FILE","schema":[{"name":"TS","dataType":[3,true]}]}]}' "$(echo "$results" | jq '.[3]')"
+  assert_json_contains '{"command":"CREATE SINK","rows":[{"name":"SOMESINK","host_addr":"sink-node:8080","sink_type":"FILE","schema":[{"name":"TS","dataType":{"type":3,"nullable":true,"typeName":null,"fields":[]}}]}]}' "$(echo "$results" | jq '.[3]')"
   # SHOW QUERIES before any query is installed.
   assert_json_equal '{"command":"SHOW QUERIES","rows":[]}' "$(echo "$results" | jq '.[4] | {command, rows}')"
   # SELECT ... INTO creates a query with an auto-assigned integer id.

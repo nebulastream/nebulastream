@@ -25,6 +25,7 @@
 #include <Interface/RecordBuffer.hpp>
 #include <Interface/RecordLayoutUtil.hpp>
 #include <Interface/VariableSizedAccess.hpp>
+#include <Interface/VarsizedResolver.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <val_bool.hpp>

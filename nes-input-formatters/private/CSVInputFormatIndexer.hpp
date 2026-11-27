@@ -24,7 +24,9 @@
 
 #include <Configurations/ConfigField.hpp>
 #include <Configurations/InstantiatedConfigValue.hpp>
+#include <DataTypes/DataType.hpp>
 #include <Interface/BufferRef/TupleBufferRef.hpp>
+#include <Interface/Record.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <ErrorHandling.hpp>
@@ -68,13 +70,18 @@ public:
         const char fieldDelimiter,
         const bool allowCommasInStrings,
         const std::vector<Record::RecordFieldIdentifier>& fieldNames,
+        const std::vector<DataType>& fieldTypes,
         const std::string& deserializerOverrides)
         : tupleDelimiter(tupleDelimiter)
         , fieldDelimiter(fieldDelimiter)
         , allowCommasInStrings(allowCommasInStrings)
         , numberOfFields(fieldNames.size())
         , nullValues({""})
+        , fieldDataTypes(std::move(fieldTypes))
     {
+        /// We intentionally do not define a default for STRUCT here, as CSV does not support this variant by default.
+        /// Should the user try to receive CSV-formatted data with STRUCT fields, they will encounter an error, unless a specific deserializer
+        /// was defined for these fields or the STRUCT-plugin type defines its own default deserializer.
         deserializerTypes[DataType::Type::UINT8] = "DefaultUINT8";
         deserializerTypes[DataType::Type::UINT16] = "DefaultUINT16";
         deserializerTypes[DataType::Type::UINT32] = "DefaultUINT32";
@@ -90,7 +97,7 @@ public:
         deserializerTypes[DataType::Type::VARSIZED] = "DefaultVARSIZED";
 
         /// Override the datatype defaults for the fields that the user configured a deserializer for
-        fieldDeserializerTypes = parseValueDeserializerOverrides(deserializerOverrides, fieldNames);
+        fieldDeserializerTypes = parseValueDeserializerOverrides(deserializerOverrides, fieldNames, this->fieldDataTypes);
     }
 
     /// Delegate constructor that applies preconditions before safely calling the constructor
@@ -102,6 +109,7 @@ public:
             config.fieldDelimiter,
             config.allowCommasInStrings,
             tupleBufferRef.getAllFieldNames(),
+            tupleBufferRef.getAllDataTypes(),
             config.valueDeserializers);
     }
 
@@ -117,6 +125,8 @@ public:
 
     static Schema<QualifiedErasedConfigField, Ordered> getConfigSchema();
 
+    [[nodiscard]] const DataType& getFieldDataTypeAt(const uint64_t fieldIndex) const { return fieldDataTypes.at(fieldIndex); }
+
 protected:
     [[nodiscard]] std::ostream& toString(std::ostream& str) const override;
 
@@ -126,6 +136,7 @@ private:
     bool allowCommasInStrings{};
     size_t numberOfFields;
     std::vector<std::string> nullValues;
+    std::vector<DataType> fieldDataTypes;
 };
 
 }

@@ -101,12 +101,18 @@ struct SchemaField {
 
 /// Converts the fields to the schema JSON format of the catalog and the C++ planner.
 /// For example, a UINT64 field that is not nullable:
-///     [{"name": "ID", "dataType": [3, false]}]
 fn convert_schema(fields: Vec<SchemaField>) -> Result<serde_json::Value> {
     let fields = fields
         .into_iter()
         .map(|f| {
-            Ok(serde_json::json!({"name": Identifier::parse(&f.name)?, "dataType": [f.data_type as u8, f.nullable]}))
+            Ok(
+                serde_json::json!({"name": Identifier::parse(&f.name)?, "dataType": {
+                    "type": f.data_type as u8,
+                    "nullable": f.nullable,
+                    "typeName": null,
+                    "fields": [],
+                }}),
+            )
         })
         .collect::<Result<_>>()?;
     Ok(serde_json::Value::Array(fields))

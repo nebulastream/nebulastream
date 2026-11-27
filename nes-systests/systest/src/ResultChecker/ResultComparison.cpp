@@ -272,6 +272,7 @@ bool compareStringAsTypeWithError(const DataType::Type type, const ExpectedResul
         case DataType::Type::UINT64:
         case DataType::Type::CHAR:
         case DataType::Type::VARSIZED:
+        case DataType::Type::STRUCT:
             return left.getRawValue() == right.getRawValue();
         case DataType::Type::BOOLEAN: {
             const auto leftBool = convertToBool(left.getRawValue());

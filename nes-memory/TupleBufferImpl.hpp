@@ -44,6 +44,7 @@ namespace NES
 class BufferManager;
 class LocalBufferPool;
 class TupleBuffer;
+class TupleBufferView;
 class FixedSizeBufferPool;
 class BufferRecycler;
 
@@ -178,6 +179,7 @@ static_assert(alignof(BufferControlBlock) % 64 == 0);
 class MemorySegment
 {
     friend class NES::TupleBuffer; /// needed, because not in NES::detail namespace
+    friend class NES::TupleBufferView;
     friend class NES::LocalBufferPool;
     friend class NES::FixedSizeBufferPool;
     friend class NES::BufferManager;

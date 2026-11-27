@@ -70,9 +70,9 @@ LogicalFunction CastToUnixTimestampLogicalFunction::withInferredDataType(TypeInf
         throw DifferentFieldTypeExpected("CASTTOUNIXTS expects a VARSIZED (string) input, but got {}", newDataType);
     }
 
-
     newDataType.type = DataType::Type::UINT64;
     newDataType.nullable = std::ranges::any_of(newChildren, [](const auto& child) { return child.getDataType().nullable; });
+    newDataType.typeName = std::nullopt;
     return withDataType(newDataType).withChildren(newChildren);
 }
 
