@@ -22,13 +22,12 @@ def _f32(data, offset: int, count: int):
     return np.frombuffer(data[offset:offset + 4 * count].tobytes(), dtype=np.float32).copy(), offset + 4 * count
 
 
-def run_recording(recording: bytes, view: str) -> str:
-    """The labels of every frame before the reassignment, then the submission rows, as text. recording: the content of
-    the binary file (UDFs in NES cannot read files)."""
+def run_state(recording: bytes, view: str):
+    """Runs the port over the recording (the content of the binary file; UDFs in NES cannot read files); returns the
+    VideoState after the last frame, before finish()."""
     data = np.frombuffer(recording, dtype=np.uint8)
     state = kt.VideoState(view)
     offset = 0
-    lines = []
     while offset < len(data):
         header = np.frombuffer(data[offset:offset + 12].tobytes(), dtype=np.int32)
         frame = int(header[0])
@@ -60,7 +59,23 @@ def run_recording(recording: bytes, view: str) -> str:
             raise IndexError(f"frame {frame}, step {state.step} / {state.tracker.step}: {error}")
         except ValueError as error:
             raise ValueError(f"frame {frame}, step {state.step} / {state.tracker.step}: {error}")
-        lines.append(f"{frame} " + " ".join(state.pre_reassign[frame]))
+    return state
+
+
+def run_recording(recording: bytes, view: str) -> str:
+    """The labels of every frame before the reassignment, then the submission rows, as text."""
+    state = run_state(recording, view)
+    lines = [f"{frame} " + " ".join(state.pre_reassign[frame]) for frame in state.frames]
     for row in state.finish():
         lines.append(f"row {row[0]} {row[1]} {row[2]} {row[3]} {row[4]} {row[5]}")
     return "\n".join(lines)
+
+
+def time_recording(recording: bytes, view: str, rounds: int) -> str:
+    """Runs the recording `rounds` times; per round the seconds of steps 3-5 and of the registration (no parsing)."""
+    out = []
+    for _ in range(rounds):
+        state = run_state(recording, view)
+        state.finish()
+        out.append(f"{state.total_seconds:.3f} {state.register_seconds:.3f}")
+    return "\n".join(out)

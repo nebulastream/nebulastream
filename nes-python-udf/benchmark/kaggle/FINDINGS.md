@@ -156,3 +156,40 @@ Findings:
 The differing frames are near-ties of the ICP (frame 211: the two best trials 0.6 % apart; 336: K_mat's own TensorFlow
 ICP gives either answer). The CPython port takes 86 s for steps 3-5 of the 472 frames (the time of the Codon port in this
 test is not measured apart from compilation).
+
+## M3 timing: K_mat's code, the Codon UDF and a Sinkhorn model (2026-11-27)
+
+Work: steps 3-5 of the 472 recorded frames of 57583_000082 Endzone (no models, no video decoding), the same random
+numbers. Machine: AMD EPYC 7742 (128 threads), otherwise idle. Steps 3-5 include the final reassignment; "registration"
+is run_registration (his) / `_register` (port): ICP and the code around it.
+
+- His code: `time_kmat_m3.py` replays his notebook loop with the recorded detector and mapper outputs and a dummy video;
+  its submission equals the recorded one in every round (the replay is faithful). TensorFlow 2.10, `tf.function`.
+- Port: `cases/tracking_bench.py` (codon_diff.py runs it in CPython and as a Codon UDF in NES's runner; 3 rounds).
+- Sinkhorn model: `export_sinkhorn_icp.py` writes his ICP iterations with Sinkhorn instead of the Hungarian assignment
+  (which a model cannot contain: his code calls SciPy through tf.numpy_function) as a SavedModel; `sinkhorn_m3.py` runs the
+  port with these iterations in OpenVINO 2025.3 (the runtime of NES), the final hard assignment per trial, the choice of
+  the trial and the drop passes in the port (CPython). OpenVINO converts neither `tf.linalg.solve` (MatrixSolve) nor
+  `tf.eye` (MatrixDiagV3): the model solves the 4x4 system with an unrolled Cholesky, so his ICP would not convert as
+  written either.
+
+| Variant | steps 3-5 | registration | frames equal to K_mat | score (impacts ×1000) | unweighted |
+|---|---|---|---|---|---|
+| His code (CPython + TensorFlow) | 111-117 s | 53-57 s | 472 (reference) | 0.9874 | 0.9595 |
+| Port, CPython + NumPy | 84.0 s | 72.5 s | 457 | 0.9875 | 0.9597 |
+| Port, Codon UDF | 34.9 s | 33.7 s | 460 | 0.9872 | 0.9585 |
+| Sinkhorn model (OpenVINO), ε = 0.001 | 185 s | 173 s (model 165 s, 675 calls) | 383 | 0.9869 | 0.9576 |
+| Sinkhorn model, ε = 0.003 | 190 s | 178 s | 359 | 0.9758 | 0.9218 |
+| Sinkhorn model, ε = 0.01 | 187 s | 175 s | 356 | 0.9431 | 0.9335 |
+
+Times: 3 rounds each (his code, port), the range or the mean (spread below 1 % for the port); the Sinkhorn runs once
+per ε, twice in all (equal within 1 %). TensorFlow and OpenVINO use many threads, NumPy and Codon one.
+
+- **Codon is 3.2× faster than his code** for steps 3-5, but only 1.6× in the registration, where it spends 97 % of its
+  time; the CPython port is slower than his TensorFlow ICP there (72.5 s against 55 s). The Codon ICP is the place to
+  optimize (not profiled yet: candidates are the assignment solver shim and per-trial loops over small arrays).
+- **The Sinkhorn model is the slowest variant:** 0.25 s per call, also warm with one fixed shape (276 ms; 431 ms with one
+  OpenVINO thread). Each call runs 8 × 100 sequential Sinkhorn steps on tensors of 60 trials × 21 × 23; the cost per loop
+  step dominates, not the arithmetic.
+- **Accuracy depends on ε:** with ε = 0.001 the score is close to his (0.9869 against 0.9874), but fewer frames agree
+  (383 of 472): the soft assignment changes the path of the fit, not only near-ties. Larger ε loses up to 0.04.

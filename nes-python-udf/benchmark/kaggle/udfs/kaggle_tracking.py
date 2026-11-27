@@ -26,6 +26,7 @@ Use: state = VideoState(view); state.add_frame(frame, helmets, location, simmat,
 order; state.finish() gives the submission rows (frame, left, width, top, height, label)."""
 
 import math
+import time
 from typing import Dict, List, Optional
 
 import numpy as np
@@ -388,6 +389,18 @@ def icp_fitting(targets, sources, conf_mask, cost2, l2_penalty, num_iter: int, k
             rz[b] = rz[b] + update[1]
             tx[b] = tx[b] + update[2]
             ty[b] = ty[b] + update[3]
+    return icp_final(targets, sources, conf_mask, cost2, k, rz, tx, ty, num_harddrop, num_softdrop)
+
+
+def icp_final(targets, sources, conf_mask, cost2, k, rz, tx, ty, num_harddrop: int, num_softdrop: int) -> IcpBatch:
+    """The end of icp_fitting_2d_batch_confdrop_cost after the iterations: the hard assignment of every trial with its
+    transform (k, rz, tx, ty), the reassignment of the dropped sources, the residuals."""
+    batch, num_targets = targets.shape[0], targets.shape[1]
+    num_sources = sources.shape[1]
+    cost = np.tile(cost2[None, :, :].astype(F32), (batch, 1, 1))
+    num_lessconf = int(np.sum(1 - conf_mask.astype(np.int64)))
+    drop_iter = min(num_lessconf, num_harddrop + num_softdrop)
+    drop_final = min(num_lessconf, num_harddrop)
     trans_matrix = _transmatrix(k, rz, tx, ty)
     trans_sources = _transform3(trans_matrix, sources)
     # final_search_nearest_target_drop
@@ -1111,6 +1124,8 @@ class VideoState:
     params: Params
     start_frame: int
     step: str
+    register_seconds: float
+    total_seconds: float
     previous_helmets: Optional[Helmets]
     previous_label: Optional[List[str]]
     previous_result: Optional[Registration]
@@ -1125,6 +1140,8 @@ class VideoState:
         self.params = Params()
         self.start_frame = 1
         self.step = ""  # the step of add_frame that runs (for error messages)
+        self.register_seconds = 0.0  # time in _register (ICP and the code around it)
+        self.total_seconds = 0.0  # time in add_frame and finish
         self.previous_helmets = None
         self.previous_label = None
         self.previous_result = None
@@ -1323,6 +1340,11 @@ class VideoState:
 
     # --- the frame loop of test_predict_ensemble_batch (one detector, one map model)
     def add_frame(self, frame: int, helmets: Helmets, simmat, players, xy):
+        started = time.time()
+        self._add_frame(frame, helmets, simmat, players, xy)
+        self.total_seconds += time.time() - started
+
+    def _add_frame(self, frame: int, helmets: Helmets, simmat, players, xy):
         data = FrameData(players, xy)
         self.step = "map"
         if len(helmets) > 0:
@@ -1341,6 +1363,7 @@ class VideoState:
             helmets.conf[high_iou] += F32(0.1)
         else:
             self.step = "register"
+            registering = time.time()
             try:
                 result, labels, helmets = self._register(helmets, low, data)
             except ValueError:
@@ -1348,6 +1371,7 @@ class VideoState:
                     self.params.random.zoom_params = self.params.random.zoom_params * np.array([1.0, 1.0, 10.0],
                                                                                               dtype=F32)
                 result, labels, helmets = self._register(helmets, low, data)
+            self.register_seconds += time.time() - registering
         self.pre_reassign[frame] = labels
         self.step = "tracker"
         log_residual = result.log_residual()
@@ -1361,6 +1385,7 @@ class VideoState:
     def finish(self):
         """The submission rows (frame, left, width, top, height, label) after the reassignment, as the notebook: rounded
         half to even, without repeated boxes in a frame."""
+        started = time.time()
         rows = []
         for frame in range(1, self.frames[-1] + 1):
             boxes, labels = self.tracker.reassign(frame)
@@ -1376,4 +1401,5 @@ class VideoState:
                     continue
                 seen.add(key)
                 rows.append((frame, key[0], key[1], key[2], key[3], labels[i]))
+        self.total_seconds += time.time() - started
         return rows
