@@ -99,7 +99,9 @@ LogicalPlan QueryPlanSerializationUtil::deserializeQueryPlan(const SerializableQ
             }
 
             auto reflectedOperator = ReflectionContext{}.unreflect<ReflectedOperator>(*parsed);
-            reflectedOperators.emplace(reflectedOperator.operatorId, reflectedOperator);
+            const auto operatorId = reflectedOperator.operatorId;
+            /// Moved: the config of a MODEL_INFERENCE operator holds the whole model.
+            reflectedOperators.emplace(operatorId, std::move(reflectedOperator));
         }
         CPPTRACE_CATCH(...)
         {
@@ -123,32 +125,33 @@ LogicalPlan QueryPlanSerializationUtil::deserializeQueryPlan(const SerializableQ
             msgs);
     }
 
-    const auto reflectedPlan = std::make_shared<ReflectedPlan>(reflectedOperators);
-    const auto operatorMapping = std::static_pointer_cast<OperatorMapping>(reflectedPlan);
-    const auto reflectionContext = ReflectionContext{reflectedPlan, operatorMapping};
-
-    /// 3) Build root-operators
     if (serializedQueryPlan.rootoperatorids().empty())
     {
         throw CannotDeserialize("Query Plan has no root operator(s)!");
     }
+    for (auto rootId : serializedQueryPlan.rootoperatorids())
+    {
+        if (!reflectedOperators.contains(OperatorId{rootId}))
+        {
+            throw CannotDeserialize("Unknown rootOperatorId {}", rootId);
+        }
+    }
+
+    const auto reflectedPlan = std::make_shared<ReflectedPlan>(std::move(reflectedOperators));
+    const auto operatorMapping = std::static_pointer_cast<OperatorMapping>(reflectedPlan);
+    const auto reflectionContext = ReflectionContext{reflectedPlan, operatorMapping};
+
+    /// 3) Build root-operators
     std::vector<LogicalOperator> rootOperators;
     for (auto rootId : serializedQueryPlan.rootoperatorids())
     {
-        if (const auto foundOperator = reflectedOperators.find(OperatorId{rootId}); foundOperator != reflectedOperators.end())
+        if (auto buildOp = reflectedPlan->getOperator(OperatorId{rootId}, reflectionContext))
         {
-            if (auto buildOp = reflectedPlan->getOperator(OperatorId{rootId}, reflectionContext))
-            {
-                rootOperators.push_back(std::move(buildOp).value());
-            }
-            else
-            {
-                throw CannotDeserialize("Could not create root operator {}", rootId);
-            }
+            rootOperators.push_back(std::move(buildOp).value());
         }
         else
         {
-            throw CannotDeserialize("Unknown rootOperatorId {}", rootId);
+            throw CannotDeserialize("Could not create root operator {}", rootId);
         }
     }
 
