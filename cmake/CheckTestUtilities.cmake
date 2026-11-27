@@ -154,7 +154,10 @@ endif ()
 # Check if the OpenVINO model converter is available for inference-backed tests.
 # Auto-detect by default, but honor a user-provided -DENABLE_INFERENCE_TESTS=ON/OFF.
 find_program(OPENVINO_CONVERTER ovc)
-if (OPENVINO_CONVERTER STREQUAL "OPENVINO_CONVERTER-NOTFOUND")
+if (NOT NES_ENABLE_INFERENCE)
+    set(ENABLE_INFERENCE_TESTS OFF CACHE BOOL "Build tests that require the ovc model converter" FORCE)
+    message(STATUS "Inference tests disabled: NES_ENABLE_INFERENCE=OFF")
+elseif (OPENVINO_CONVERTER STREQUAL "OPENVINO_CONVERTER-NOTFOUND")
     if (DEFINED ENABLE_INFERENCE_TESTS AND ENABLE_INFERENCE_TESTS)
         message(FATAL_ERROR
             "ENABLE_INFERENCE_TESTS=ON but the OpenVINO converter was not found.\n"

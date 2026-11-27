@@ -23,6 +23,7 @@ target_compile_definitions(nes-query-compiler-interface PRIVATE NES_NAUTILUS_INL
 add_library(nes-query-compiler STATIC)
 set_target_properties(nes-query-compiler PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(nes-query-compiler PUBLIC nes-nautilus nes-physical-operators nes-runtime nes-input-formatter-provider PRIVATE nes-schema)
+target_compile_definitions(nes-query-compiler PRIVATE NES_NAUTILUS_BACKEND="${NES_NAUTILUS_BACKEND}")
 target_include_directories(nes-query-compiler PUBLIC
         PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/private>)

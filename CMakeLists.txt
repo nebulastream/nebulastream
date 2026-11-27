@@ -30,6 +30,16 @@ option(NES_LOG_WITH_STACKTRACE "Log exceptions with stacktrace" ON)
 option(NES_DEBUG_TUPLE_BUFFER_LEAKS "Heavyweight instrumentation for Tuplebuffer debugging" OFF)
 option(ALL_HASHMAP_TESTS "Run all hashmap test combinations." OFF)
 option(ALL_SLICE_CACHE_TESTS "Run system tests with and without slice cache." OFF)
+# OpenVINO and its oneDNN kernels make up about 40 % of a stripped worker binary. Without them, queries that use
+# INFER MODEL fail when the model is imported or set up; everything else is unaffected.
+option(NES_ENABLE_INFERENCE "Build model inference (INFER MODEL) with OpenVINO" ON)
+# mlir optimizes pipelines with LLVM; LLVM and MLIR make up about a third of a stripped worker binary.
+# asmjit emits machine code directly, without LLVM, which trades generated code quality for binary size.
+set(NES_NAUTILUS_BACKEND "mlir" CACHE STRING "Nautilus backend that compiles query pipelines (mlir or asmjit)")
+set_property(CACHE NES_NAUTILUS_BACKEND PROPERTY STRINGS mlir asmjit)
+if (NOT NES_NAUTILUS_BACKEND MATCHES "^(mlir|asmjit)$")
+    message(FATAL_ERROR "NES_NAUTILUS_BACKEND must be mlir or asmjit, got '${NES_NAUTILUS_BACKEND}'")
+endif ()
 
 if (CMAKE_BUILD_TYPE STREQUAL "Benchmark")
     add_compile_definitions(NO_ASSERT)
