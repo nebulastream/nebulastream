@@ -23,8 +23,10 @@
 #include <utility>
 #include <vector>
 #include <OpenVINO/OpenVinoImporter.hpp>
+#include <Util/Reflection.hpp>
 #include <gtest/gtest.h>
 #include <Model.hpp>
+#include <ModelAccess.hpp>
 
 namespace NES
 {
@@ -267,6 +269,31 @@ TEST(ModelLoaderTest, LoadEmptyOnnxFile)
     auto imported = importModel(emptyFile);
     EXPECT_FALSE(imported.has_value());
     std::filesystem::remove(emptyFile);
+}
+
+/// Payload sizes 0-7 cover every base64 padding (none, one, two '=').
+TEST(ModelLoaderTest, PayloadSurvivesReflection)
+{
+    for (size_t size = 0; size < 8; ++size)
+    {
+        std::vector<std::byte> bytes(size);
+        for (size_t i = 0; i < size; ++i)
+        {
+            bytes[i] = static_cast<std::byte>(0xF0U + i);
+        }
+        const auto original = detail::ModelAccess::makeImported(
+            detail::OpenVinoModel{
+                .modelGraph = detail::RefCountedByteBuffer::fromBytes(bytes),
+                .modelWeights = detail::RefCountedByteBuffer::fromBytes(bytes)},
+            "f",
+            {1, 4},
+            {1, 4});
+
+        const auto reflected = ReflectionContext{}.reflect(original);
+        const auto deserialized = ReflectionContext{}.unreflect<ImportedModel>(reflected);
+        EXPECT_EQ(deserialized.getBackendModel().modelWeights.size, size);
+        EXPECT_TRUE(original == deserialized) << "payload size " << size;
+    }
 }
 
 }
