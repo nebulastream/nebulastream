@@ -72,10 +72,15 @@ def run_recording(recording: bytes, view: str) -> str:
 
 
 def time_recording(recording: bytes, view: str, rounds: int) -> str:
-    """Runs the recording `rounds` times; per round the seconds of steps 3-5 and of the registration (no parsing)."""
+    """Runs the recording `rounds` times; per round the seconds of steps 3-5, of the registration and of its parts
+    (kaggle_tracking.PROFILE; the final hard step and the assignments are part of the fit)."""
     out = []
     for _ in range(rounds):
+        kt.PROFILE.reset()
         state = run_state(recording, view)
         state.finish()
-        out.append(f"{state.total_seconds:.3f} {state.register_seconds:.3f}")
+        p = kt.PROFILE
+        out.append(f"total {state.total_seconds:.3f} register {state.register_seconds:.3f} inputs {p.inputs_seconds:.3f} "
+                   f"fit {p.fit_seconds:.3f} final {p.final_seconds:.3f} lsa {p.lsa_seconds:.3f} ({p.lsa_calls}) "
+                   f"solve {p.solve_seconds:.3f} ({p.solve_calls})")
     return "\n".join(out)

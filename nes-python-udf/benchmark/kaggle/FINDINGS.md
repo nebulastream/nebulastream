@@ -193,3 +193,14 @@ per ε, twice in all (equal within 1 %). TensorFlow and OpenVINO use many thread
   step dominates, not the arithmetic.
 - **Accuracy depends on ε:** with ε = 0.001 the score is close to his (0.9869 against 0.9874), but fewer frames agree
   (383 of 472): the soft assignment changes the path of the fit, not only near-ties. Larger ε loses up to 0.04.
+
+**Where the Codon UDF spends its time** (`cases/tracking_bench.py` run directly in the runner; timers of
+`kaggle_tracking.PROFILE`, 3 rounds):
+
+- Compilation, once before the first frame: 93 s (parse 17 s, type checking and Codon compile 39 s, LLVM optimization
+  18 s), then 18 s JIT. Not part of the 35 s.
+- Per round (36 s): the assignment solver (the Codon shim of SciPy's linear_sum_assignment) 22 s in 404267 calls, 54 µs
+  per call; the 4x4 solves 0.6 s in 346390 calls; the random ICP inputs 0.1 s; the rest of the ICP (small numpy
+  operations: transforms, distances, per-trial loops) about 12 s.
+- SciPy's C implementation needs 18 µs per call for 21x22 (with the Python call): the shim is at least 3× slower and
+  takes 62 % of the time. It is the first thing to speed up.

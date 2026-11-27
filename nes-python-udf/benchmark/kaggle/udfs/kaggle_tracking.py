@@ -50,14 +50,54 @@ def _names(x: List[str]) -> List[str]:
     return x
 
 
+# ----------------------------------------------------------------------------------------------------------- profile
+class Profile:
+    """Seconds and calls per part, for the timing runs (time_recording)."""
+
+    lsa_seconds: float
+    lsa_calls: int
+    solve_seconds: float
+    solve_calls: int
+    inputs_seconds: float
+    fit_seconds: float
+    final_seconds: float
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.lsa_seconds = 0.0
+        self.lsa_calls = 0
+        self.solve_seconds = 0.0
+        self.solve_calls = 0
+        self.inputs_seconds = 0.0
+        self.fit_seconds = 0.0
+        self.final_seconds = 0.0
+
+
+PROFILE = Profile()
+
+
 # ----------------------------------------------------------------------------------------------------- small helpers
 def _lsa_cols(cost) -> np.ndarray:
     """linear_sum_assignment(cost)[1] of a float32 cost matrix (tf_linear_sum_assignment_batch)."""
-    return linear_sum_assignment(cost.astype(np.float64))[1]
+    started = time.time()
+    cols = linear_sum_assignment(cost.astype(np.float64))[1]
+    PROFILE.lsa_seconds += time.time() - started
+    PROFILE.lsa_calls += 1
+    return cols
 
 
 def _solve(a, b):
     """x = a^-1 b for a small square float32 matrix, Gaussian elimination with partial pivoting in float32."""
+    started = time.time()
+    x = _solve_impl(a, b)
+    PROFILE.solve_seconds += time.time() - started
+    PROFILE.solve_calls += 1
+    return x
+
+
+def _solve_impl(a, b):
     n = a.shape[0]
     m = a.astype(F32).copy()
     x = b.astype(F32).copy()
@@ -212,6 +252,16 @@ def random_circle_search(rng: Stream, targets, sources, num_try: int):
 def make_icp_inputs(rng: Stream, targets, sources, confidence, targets_team, sources_team, num_trial: int,
                     is_sideline: bool, team_provided: bool, params: IcpParams, confidence_threshold: float,
                     team_weight: float = 0.1) -> IcpInputs:
+    started = time.time()
+    result = _make_icp_inputs(rng, targets, sources, confidence, targets_team, sources_team, num_trial, is_sideline,
+                              team_provided, params, confidence_threshold, team_weight)
+    PROFILE.inputs_seconds += time.time() - started
+    return result
+
+
+def _make_icp_inputs(rng: Stream, targets, sources, confidence, targets_team, sources_team, num_trial: int,
+                     is_sideline: bool, team_provided: bool, params: IcpParams, confidence_threshold: float,
+                     team_weight: float) -> IcpInputs:
     targets = targets.astype(F32)
     sources = sources.astype(F32)
     targets_team = targets_team.astype(F32) * F32(team_weight)
@@ -393,6 +443,13 @@ def icp_fitting(targets, sources, conf_mask, cost2, l2_penalty, num_iter: int, k
 
 
 def icp_final(targets, sources, conf_mask, cost2, k, rz, tx, ty, num_harddrop: int, num_softdrop: int) -> IcpBatch:
+    started = time.time()
+    result = _icp_final(targets, sources, conf_mask, cost2, k, rz, tx, ty, num_harddrop, num_softdrop)
+    PROFILE.final_seconds += time.time() - started
+    return result
+
+
+def _icp_final(targets, sources, conf_mask, cost2, k, rz, tx, ty, num_harddrop: int, num_softdrop: int) -> IcpBatch:
     """The end of icp_fitting_2d_batch_confdrop_cost after the iterations: the hard assignment of every trial with its
     transform (k, rz, tx, ty), the reassignment of the dropped sources, the residuals."""
     batch, num_targets = targets.shape[0], targets.shape[1]
@@ -457,6 +514,14 @@ def icp_final(targets, sources, conf_mask, cost2, k, rz, tx, ty, num_harddrop: i
 
 
 def random_icp_fitting(inputs: IcpInputs, cost, num_fitting_iter: int, num_harddrop: int, num_softdrop: int) -> IcpResult:
+    started = time.time()
+    result = _random_icp_fitting(inputs, cost, num_fitting_iter, num_harddrop, num_softdrop)
+    PROFILE.fit_seconds += time.time() - started
+    return result
+
+
+def _random_icp_fitting(inputs: IcpInputs, cost, num_fitting_iter: int, num_harddrop: int,
+                        num_softdrop: int) -> IcpResult:
     first = icp_fitting(inputs.targets, inputs.sources, inputs.valid_mask, cost, inputs.l2_penalty, num_fitting_iter,
                         inputs.k, inputs.rz, inputs.tx, inputs.ty, num_harddrop, num_softdrop)
     current = IcpResult(first, int(np.argmin(first.residual)))
