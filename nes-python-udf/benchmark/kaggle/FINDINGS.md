@@ -316,3 +316,14 @@ opt-22/llc-22 on it; files in /tmp/claude-2545/llvmwork, recreatable).**
   functions are 11 % of the instructions; removing them first gives 15.7 s.
 - NES's second pipeline: O3 on the O1 output takes 9.4 s, machine code (llc -O2) 8.5 s after O1 and 10.5 s after O1+O3.
   O3 alone on Codon's IR: 25.4 s, against 18.5 + 9.4 s for O1 then O3.
+
+**Why Codon's IR has 6,051 functions (same IR as above).** 1,028 distinct functions, each compiled per combination of
+argument types. Median size 12 instructions; 1,914 functions have at most 5.
+- Tiny generated helpers, one per type: `Tuple.__new__` 468 versions (4 instructions each), `Partial.__new__` 138,
+  `type._force_cast` 99, `Import.__new__` 98, `gc.sizeof` 89, `gc.register_finalizer` 78. Inlining all functions of
+  at most 5 instructions before O1 (always-inline, globaldce): O1 16.2 s -> 14.7 s.
+- The NumPy loop engine: `ndarray._loop` 150 versions (334 instructions each, 50,060 in total), `_loop_nd` 177 (27,651),
+  `_loop_call` 110: 31 % of all instructions. The 150 `_loop` versions differ mainly by the functor (102 distinct: the
+  operation, its dtypes, scalar on the left/right, or a function) and the operand tuple (35 distinct); the other
+  parameters ('all'/'none', out, dtype tuple) add few. Each distinct NumPy operation of the UDF gets its own loop driver,
+  not only its own inner loop.
