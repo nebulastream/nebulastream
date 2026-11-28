@@ -342,3 +342,18 @@ reference in all runs):
 No gain beyond noise: the bulk of `_loop`/`_loop_nd` is the element loops (contiguous, scalar operand and strided
 variants for vectorization), which must stay specialized per operation. The patch is kept in
 /data-ssd/lukas/codon-tests/rejected-loop-plan-split.diff.
+
+**Codon compile cache (2026-11-28, NES on Codon fork 9309bed, relwithdebinfo).** `CodonCompileCache` keeps compiled
+Codon UDFs on disk; see the design document (Compile cache) for the key and the invalidation. Chart:
+/data-ssd/lukas/kaggle-nfl/m3/plots/compile_cache.png.
+
+| Run | Codon compile | JIT | Whole run |
+|---|---|---|---|
+| M3 port in the runner (nes_measure.sh, 3 rounds), empty cache | 48.3 s | 16.5 s | 134 s |
+| same, cache hit (entry 21 MB) | 0.17 s | 15.9 s | 76 s |
+
+Output identical apart from the timing text (same LSA counts). UDF systests (nes-systests/udf, 410 queries, the same 6
+known failures as E150 in every run): interpreter mode with an empty cache 163 s (90 compiles, 5 hits for UDFs that
+several tests define alike), again 57 s (95 hits, no compile), compiler mode 88 s (95 hits); cache 93 MB. New tests
+in UdfCatalogTest: an unchanged UDF is loaded, a changed module and a module that appears earlier in the import paths
+compile again, NES_UDF_CACHE=0 writes no entry. The JIT (16 s for the port) is not cached.

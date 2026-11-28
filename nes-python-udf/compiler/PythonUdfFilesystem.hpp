@@ -19,12 +19,22 @@
 
 namespace NES
 {
+/// A file that Codon looked for while it compiled a UDF, and whether it was a regular file on disk then. A compile reads
+/// UDF modules, CPython library modules and overlays from disk; the compile cache checks these again before it reuses
+/// the result. Plugin modules and Codon's stdlib come from the binaries and are not listed.
+struct CodonFileAccess
+{
+    std::string path;
+    bool present;
+};
+
 struct CodonCompilationResult
 {
     std::string llvmBitcode;
     double parseMilliseconds;
     double compileMilliseconds;
     double optimizeMilliseconds;
+    std::vector<CodonFileAccess> fileAccesses = {};
 };
 
 /// Compiles a generated UDF source whose exported entry point is `entrySymbol`, with Codon's Python numerics if

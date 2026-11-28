@@ -53,6 +53,7 @@
 #include <llvm/Transforms/IPO/GlobalDCE.h>
 #include <llvm/Transforms/IPO/StripDeadPrototypes.h>
 #include <llvm/Transforms/Utils/Cloning.h>
+#include <CodonCompileCache.hpp>
 #include <CodonModuleState.hpp>
 #include <ErrorHandling.hpp>
 #include <PythonUdfAbi.hpp>
@@ -962,6 +963,22 @@ CompiledInlineUdf finishNumbaUdf(
     return {.symbol = symbol, .pipelineBitcode = writeBitcode(*pipelineModule), .interpreterBitcode = writeBitcode(*interpreterModule)};
 }
 
+namespace
+{
+/// The Codon plugin libraries, as loadCodonPlugins loads them.
+std::vector<std::string> codonPluginLibraries()
+{
+    return {
+        codonPluginPath(NES_CODON_BLAS_PLUGIN_PATH),
+        codonPluginPath(NES_CODON_OPENCV_PLUGIN_PATH),
+        codonPluginPath(NES_CODON_COMPAT_PLUGIN_PATH),
+        codonPluginPath(NES_CODON_JSON_PLUGIN_PATH),
+        codonPluginPath(NES_CODON_RE_PLUGIN_PATH),
+        codonPluginPath(NES_CODON_UNICODE_PLUGIN_PATH),
+        codonPluginPath(NES_CODON_NUMPY_PLUGIN_PATH)};
+}
+}
+
 void loadCodonPlugins()
 {
     loadCodonPlugin(codonPluginPath(NES_CODON_BLAS_PLUGIN_PATH));
@@ -992,6 +1009,21 @@ CompiledInlineUdf compileCodonUdfSource(
     {
         loadCodonPlugins();
         const auto source = createSource();
+        const auto cacheKey = CodonCompileCache::key(source, symbol, importPaths, pythonCompat, codonPluginLibraries());
+        if (cacheKey)
+        {
+            if (auto cached = CodonCompileCache::lookup(*cacheKey))
+            {
+                fmt::print(
+                    stderr,
+                    "[PythonUDF] Loaded '{}' from the Codon compile cache in {:.3f} ms (as '{}', entry {})\n",
+                    symbol,
+                    elapsedMilliseconds(compilationStart, std::chrono::steady_clock::now()),
+                    cached->symbol,
+                    *cacheKey);
+                return std::move(*cached);
+            }
+        }
         /// Named by the source, so that workers that compile the same UDF write the same file.
         const auto sourceDirectory = pythonUdfSourceDirectory();
         std::filesystem::create_directories(sourceDirectory);
@@ -1044,7 +1076,13 @@ CompiledInlineUdf compileCodonUdfSource(
             elapsedMilliseconds(cleanupStart, bitcodeStart),
             elapsedMilliseconds(bitcodeStart, compilationEnd),
             sourcePath);
-        return {.symbol = symbol, .pipelineBitcode = std::move(pipelineBitcode), .interpreterBitcode = std::move(interpreterBitcode)};
+        CompiledInlineUdf compiled{
+            .symbol = symbol, .pipelineBitcode = std::move(pipelineBitcode), .interpreterBitcode = std::move(interpreterBitcode)};
+        if (cacheKey)
+        {
+            CodonCompileCache::store(*cacheKey, compiled, codonResult.fileAccesses);
+        }
+        return compiled;
     }
     catch (const Exception&)
     {

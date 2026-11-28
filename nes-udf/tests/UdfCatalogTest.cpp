@@ -14,10 +14,12 @@
 
 #include <UdfCatalog.hpp>
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 #include <unistd.h>
 
@@ -52,6 +54,7 @@ class UdfCatalogTest : public ::testing::Test
 protected:
     std::filesystem::path libPath;
     std::filesystem::path moduleDirectory;
+    std::filesystem::path cacheDirectory;
 
     void SetUp() override
     {
@@ -66,6 +69,10 @@ protected:
         std::ofstream{moduleDirectory / "discount.py"} << module;
         std::ofstream{moduleDirectory / "pkg" / "__init__.py"} << "";
         std::ofstream{moduleDirectory / "pkg" / "discount.py"} << module;
+        /// Each test has its own Codon compile cache, so that tests do not reuse each other's compiles.
+        cacheDirectory = moduleDirectory / "cache";
+        ::setenv("NES_UDF_CACHE_DIR", cacheDirectory.c_str(), 1); /// NOLINT(concurrency-mt-unsafe)
+        ::unsetenv("NES_UDF_CACHE"); /// NOLINT(concurrency-mt-unsafe)
     }
 
     void TearDown() override
@@ -73,6 +80,32 @@ protected:
         std::error_code errorCode;
         std::filesystem::remove(libPath, errorCode);
         std::filesystem::remove_all(moduleDirectory, errorCode);
+        ::unsetenv("NES_UDF_CACHE_DIR"); /// NOLINT(concurrency-mt-unsafe)
+        ::unsetenv("NES_UDF_CACHE"); /// NOLINT(concurrency-mt-unsafe)
+    }
+
+    /// Registers `discount.apply_discount` in a new catalog with `importPaths`. Returns the pipeline bitcode and whether
+    /// the compile came from the Codon compile cache (its stderr line).
+    static std::pair<std::string, bool> compileDiscount(const std::vector<std::string>& importPaths)
+    {
+        UdfCatalog catalog{importPaths};
+        ::testing::internal::CaptureStderr();
+        catalog.registerUdf(
+            "discount", {}, "discount.apply_discount", {dt(DataType::Type::FLOAT64)}, dt(DataType::Type::FLOAT64), UdfExecution::Inline);
+        const auto output = ::testing::internal::GetCapturedStderr();
+        const auto compiled = catalog.load("discount").getCompiled();
+        return {compiled.has_value() ? compiled->pipelineBitcode : std::string{}, output.find("from the Codon compile cache") != std::string::npos};
+    }
+
+    [[nodiscard]] size_t cacheEntries() const
+    {
+        size_t entries = 0;
+        std::error_code errorCode;
+        for (const auto& entry : std::filesystem::directory_iterator{cacheDirectory, errorCode})
+        {
+            entries += entry.path().extension() == ".entry" ? 1 : 0;
+        }
+        return entries;
     }
 
     [[nodiscard]] UdfCatalog catalogWithModules() const { return UdfCatalog{{moduleDirectory.string()}}; }
@@ -382,6 +415,49 @@ TEST_F(UdfCatalogTest, FromSourceBuildsADescriptorWithoutTheCatalog)
         UdfExecution::Inline);
     EXPECT_TRUE(descriptor.getEntrypoint().empty());
     EXPECT_TRUE(descriptor.getSource().has_value());
+}
+
+TEST_F(UdfCatalogTest, CodonCompileCacheReusesAnUnchangedUdf)
+{
+    const auto [first, firstCached] = compileDiscount({moduleDirectory.string()});
+    EXPECT_FALSE(firstCached);
+    EXPECT_EQ(cacheEntries(), 1U);
+    const auto [second, secondCached] = compileDiscount({moduleDirectory.string()});
+    EXPECT_TRUE(secondCached);
+    EXPECT_EQ(first, second);
+}
+
+TEST_F(UdfCatalogTest, CodonCompileCacheCompilesAChangedModuleAgain)
+{
+    const auto [first, firstCached] = compileDiscount({moduleDirectory.string()});
+    std::ofstream{moduleDirectory / "discount.py", std::ios::trunc} << "def apply_discount(price: float) -> float:\n    return price * 0.5\n";
+    const auto [second, secondCached] = compileDiscount({moduleDirectory.string()});
+    EXPECT_FALSE(secondCached);
+    EXPECT_NE(first, second);
+    const auto [third, thirdCached] = compileDiscount({moduleDirectory.string()});
+    EXPECT_TRUE(thirdCached);
+    EXPECT_EQ(second, third);
+}
+
+TEST_F(UdfCatalogTest, CodonCompileCacheNoticesAModuleThatAppearsEarlierInTheImportPaths)
+{
+    const auto earlier = moduleDirectory / "earlier";
+    std::filesystem::create_directories(earlier);
+    const auto [first, firstCached] = compileDiscount({earlier.string(), moduleDirectory.string()});
+    /// Codon looked for discount.py in `earlier` and found none; now it would find this one.
+    std::ofstream{earlier / "discount.py"} << "def apply_discount(price: float) -> float:\n    return price * 0.5\n";
+    const auto [second, secondCached] = compileDiscount({earlier.string(), moduleDirectory.string()});
+    EXPECT_FALSE(secondCached);
+    EXPECT_NE(first, second);
+}
+
+TEST_F(UdfCatalogTest, CodonCompileCacheCanBeTurnedOff)
+{
+    ::setenv("NES_UDF_CACHE", "0", 1); /// NOLINT(concurrency-mt-unsafe)
+    compileDiscount({moduleDirectory.string()});
+    const auto [second, secondCached] = compileDiscount({moduleDirectory.string()});
+    EXPECT_FALSE(secondCached);
+    EXPECT_EQ(cacheEntries(), 0U);
 }
 
 TEST(UdfEntrypointTest, SplitsAtTheLastDot)

@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <ios>
+#include <map>
 #include <memory>
 #include <ratio>
 #include <set>
@@ -30,6 +31,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 #include <NESCodonPlugin/Registry.hpp>
@@ -188,7 +190,9 @@ public:
             }
             for (const auto& overlay : overlayDirectories)
             {
-                if (const auto candidate = overlay / relative; std::filesystem::exists(candidate))
+                const auto candidate = overlay / relative;
+                record(candidate);
+                if (std::filesystem::exists(candidate))
                 {
                     return candidate;
                 }
@@ -203,6 +207,7 @@ public:
         {
             return splitIntoLines(source);
         }
+        record(path);
         auto lines = ResourceFilesystem::read_lines(path);
         if ((isUdfModule(path) || isUnder(path, pythonLibraryDirectories)) && isCompatPluginLoaded())
         {
@@ -214,8 +219,16 @@ public:
 
     [[nodiscard]] bool exists(const path_t& path) const override
     {
-        return !pluginModuleSource(path).empty() || ResourceFilesystem::exists(path);
+        if (!pluginModuleSource(path).empty())
+        {
+            return true;
+        }
+        record(path);
+        return ResourceFilesystem::exists(path);
     }
+
+    /// The files that Codon read or looked for through this filesystem (see CodonFileAccess), by absolute path.
+    [[nodiscard]] const std::map<std::string, bool>& fileAccesses() const { return accesses; }
 
     [[nodiscard]] path_t canonical(const path_t& path) const override
     {
@@ -253,6 +266,14 @@ public:
     }
 
 private:
+    /// Records whether `path` is a regular file on disk now. The first observation counts: the compile saw that state.
+    void record(const path_t& path) const
+    {
+        const auto file = std::filesystem::absolute(path).lexically_normal();
+        std::error_code errorCode;
+        accesses.try_emplace(file.string(), std::filesystem::is_regular_file(file, errorCode));
+    }
+
     static bool isUnder(const path_t& path, const std::vector<std::filesystem::path>& directories)
     {
         const auto file = std::filesystem::absolute(path).lexically_normal();
@@ -268,6 +289,7 @@ private:
     std::vector<std::filesystem::path> udfDirectories;
     std::vector<std::filesystem::path> pythonLibraryDirectories;
     std::vector<std::filesystem::path> overlayDirectories;
+    mutable std::map<std::string, bool> accesses;
 };
 
 /// Finds import statements inside function bodies. `from C import` declares an external C function and imports no module.
@@ -650,6 +672,27 @@ std::vector<std::string> codonDisabledPasses()
     return passes;
 }
 
+/// The file accesses of a compile, without the generated source, which the compile cache identifies by its content.
+std::vector<CodonFileAccess> fileAccessList(
+    const std::map<std::string, bool>& udfAccesses, const std::map<std::string, bool>& baseAccesses, const std::string& sourcePath)
+{
+    const auto generated = std::filesystem::absolute(sourcePath).lexically_normal().string();
+    std::map<std::string, bool> all = baseAccesses;
+    for (const auto& [path, present] : udfAccesses)
+    {
+        all.try_emplace(path, present);
+    }
+    std::vector<CodonFileAccess> list;
+    for (const auto& [path, present] : all)
+    {
+        if (path != generated)
+        {
+            list.push_back({.path = path, .present = present});
+        }
+    }
+    return list;
+}
+
 class PersistentCodonCompiler
 {
 public:
@@ -698,6 +741,7 @@ public:
         baseInitializers.push_back(initializer->getName().str());
         baseCellSymbols.push_back(definedSymbols(*stdlib.module));
         baseBitcode = writeBitcode(*stdlib.module);
+        recordBaseAccesses();
         markBase();
     }
 
@@ -739,6 +783,9 @@ public:
         try
         {
             result = compileCell(*filesystem, sourcePath, source, entrySymbol);
+            /// The base state may hold modules that earlier UDFs imported from disk (a CPython library module); the UDF
+            /// uses them without reading them again, so their accesses count for it too.
+            result.fileAccesses = fileAccessList(filesystem->fileAccesses(), baseAccesses, sourcePath);
             newModules = modulesBeyondBase(*filesystem);
             restore();
         }
@@ -764,6 +811,17 @@ public:
 
 private:
     static constexpr std::string_view stdlibFile = "<nes-codon-stdlib>";
+
+    /// Adds the file accesses of the current filesystem (the stdlib or an extension of the base state) to the base's.
+    void recordBaseAccesses()
+    {
+        /// The base filesystems are PythonUdfFilesystems (constructor, extendBase).
+        const auto& filesystem = static_cast<const PythonUdfFilesystem&>(*compiler->getCache()->fs);
+        for (const auto& [path, present] : filesystem.fileAccesses())
+        {
+            baseAccesses.try_emplace(path, present);
+        }
+    }
 
     /// Parses, type checks and translates a cell: the code of a UDF, or imports for the base state.
     codon::ir::Func* frontEnd(const std::string& file, const std::string& source)
@@ -838,6 +896,7 @@ private:
             source += "import " + module + "\n";
         }
         auto* cell = frontEnd(file, source);
+        recordBaseAccesses();
         compiler->getPassManager()->run(compiler->getModule());
         const OwnedLlvmModule owned{compiler->getLLVMVisitor()->takeModule(compiler->getModule())};
         auto symbols = definedSymbols(*owned.module);
@@ -1156,6 +1215,7 @@ private:
     std::set<std::string> baseTypes;
     std::set<std::string> baseImports;
     std::unique_ptr<CodonStateSnapshot> snapshot;
+    std::map<std::string, bool> baseAccesses;
 };
 }
 
@@ -1246,6 +1306,7 @@ CodonCompilationResult compileWithCodon(
         .llvmBitcode = {bitcode.data(), bitcode.size()},
         .parseMilliseconds = elapsedMilliseconds(parseStart, compileStart),
         .compileMilliseconds = elapsedMilliseconds(compileStart, optimizeStart),
-        .optimizeMilliseconds = elapsedMilliseconds(optimizeStart, optimizeEnd)};
+        .optimizeMilliseconds = elapsedMilliseconds(optimizeStart, optimizeEnd),
+        .fileAccesses = fileAccessList(filesystem->fileAccesses(), {}, sourcePath)};
 }
 }

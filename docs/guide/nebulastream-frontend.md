@@ -609,7 +609,9 @@ Each function entry requires:
 - `name` - Identifier used to call the function in queries
 - `entrypoint` - `module.function`. For `INLINE`, the frontend compiles the function when it registers it and looks up the
   module in the directories of `--udf-import-path` and `NES_UDF_PATH`; later changes to the module take effect when the
-  function is registered again.
+  function is registered again. Compiled functions are kept in an on-disk cache and reused while the source, the modules
+  it imports and the NES binaries are unchanged; `NES_UDF_CACHE=0` turns it off and `NES_UDF_CACHE_DIR` sets its
+  directory (default `$XDG_CACHE_HOME/nebulastream/udf-cache`).
 - `args` - Ordered list of arguments with name and type (names are documentation only; arguments match by position). As
   in a schema, an argument is NOT NULL unless it sets `nullable: true`. A function receives a nullable argument as `None`
   for NULL (`Optional[T]` for `INLINE`). For NULL in a NOT NULL argument, the result is NULL and the function does not run,
