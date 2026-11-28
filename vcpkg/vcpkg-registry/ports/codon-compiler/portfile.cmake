@@ -16,7 +16,7 @@ vcpkg_from_github(
         # (codon/parser/tok), on the branch nebulastream.
         REPO ls-1801/codon
         REF 9309bed44bbae87be221b65d6272d146e3fb1173
-        SHA512 c55d91a25c91505e75303c31e3f78e8c7879e0f89a19c6dc907008c2d4b0ebb879b6924834b258ffa12994ef7c18ca89d75d129168b095ead9eddadc12bea9bb
+        SHA512 ed587915b18ba2b2535fb0033b6a9dfcc59cdb5728cd32c2dc347511d220f654cd852a09bb28c1a29c566c98b340480ef75cbd7a29ab219f3a3ca9d913d77f27
         HEAD_REF nebulastream
 )
 
