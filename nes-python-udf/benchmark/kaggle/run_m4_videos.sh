@@ -43,6 +43,8 @@ run_one() {
         --worker.total_memory_in_bytes="${M4_MEMORY_BYTES:-34359738368}" --worker.query_engine.number_of_worker_threads=32) > "$dir/systest.log" 2>&1
     local status=$?
     echo "$video exit $status wall $(echo "$(date +%s.%N) - $start" | bc) cpus $cpus" | tee "$dir/time"
+    # systest exits with 16 when the result differs from the placeholder; any other status is a failed query.
+    [ "$status" = 0 ] || [ "$status" = 16 ] || return 1
     local result
     result=$(find "$dir/work" -name '*.csv' | head -1)
     [ -n "$result" ] && python3 "$here/m4_submission.py" "$result" "$game_play" "$view" "$out/nes_$video.csv"
