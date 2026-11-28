@@ -298,3 +298,21 @@ NES change: `PythonUdfFilesystem.cpp` returns to the base state with `removeType
   another SHA512).
 - Seen in the NES profile, not compile time: during the UDF's run, about 45 % of the samples are in the kernel (page
   faults).
+
+**What LLVM does with the M3 port (2026-11-28, Codon fork 9309bed, CLI release build, IR dumped before the LLVM passes,
+opt-22/llc-22 on it; files in /tmp/claude-2545/llvmwork, recreatable).**
+
+| Input to LLVM | Functions | Instructions |
+|---|---|---|
+| Codon's IR before optimization | 6,051 | 252,883 |
+| after removing unreferenced functions (globaldce) | 5,177 | 225,931 |
+| after O1 | 354 | 270,122 |
+| after O1 then O3 (NES: O1 at compile, O3 at JIT) | 244 | 298,252 |
+
+- LLVM does not mainly delete code: the instruction count stays the same or grows. It inlines the many small functions
+  (about 42 instructions each) and simplifies the copies. Opcode mix before optimization: load 24 %, call 20 %,
+  alloca 15 %, store 14 %, br 11 %; Codon gives each variable a stack slot that SROA removes.
+- Time of O1 (18.5 s in opt): InstCombine 22 %, inliner 20 %, SROA 9 %, SimplifyCFG 6 %, EarlyCSE 5 %. Dead
+  functions are 11 % of the instructions; removing them first gives 15.7 s.
+- NES's second pipeline: O3 on the O1 output takes 9.4 s, machine code (llc -O2) 8.5 s after O1 and 10.5 s after O1+O3.
+  O3 alone on Codon's IR: 25.4 s, against 18.5 + 9.4 s for O1 then O3.
