@@ -888,3 +888,24 @@ can be fooled by a conditional file-level import.
 Results (`results/E120-*.jsonl`): real UDFs 170 ok (E119: 158; 12 of the 15 blocked UDFs; `remove_accents` now differs
 because bytes.decode only supports strict UTF-8, `credit_calculate_days_birth` imports dateutil, which does not resolve,
 `redshift_aws_f_format_number` needs print); urllib 4 ok (E119: 3); the other sets unchanged.
+
+## Compile time across the regression runs (2026-11-28, from the recorded results, no new run)
+
+Runner `compile_ms` (Codon front end and LLVM, JIT not included) of the cases that compiled in every run, median per UDF.
+Chart: /data-ssd/lukas/kaggle-nfl/m3/plots/compile_time_history.png (script: compile_history_plot.py in the session
+scratchpad, recreatable from the result files).
+
+| Suite | E113-E118 | E119 (fork ea79dc2) | E120 (fork 8238808) | E123-E143 |
+|---|---|---|---|---|
+| Compat diff cases, 120 UDFs | 2.10-2.16 s | 2.54 s (+18 %) | 2.48 s | 2.45-2.58 s |
+| UDFBench + micro, 28 UDFs | 3.58-3.67 s | 3.70 s | 4.14 s (+12 %) | 4.08-4.26 s |
+| ML suite, 42 UDFs (E137-E147) | - | - | - | 12.1-12.9 s, no trend |
+
+- Two steps, both on 2026-11-24; no further change up to E143 (and E147 for the ML suite).
+- E119 (`str.format`, `%` and `_` number formats, other stdlib gaps): the diff cases +0.38 s per UDF. The likely cause
+  is the larger `int.__format__`/`float.__format__` (`_nes_spec_extras`), which every f-string with a number realizes.
+  Not measured per commit.
+- E120 (function-local import hoisting): UDFBench +0.3 to +1.0 s per UDF, the 4 micro UDFs unchanged. The UDFBench
+  UDFs have no imports, and no `.py` module in the fork stdlib or in nes-python-udf has a function-local import, so
+  the cause is not known. The diff cases do not show this step.
+- Not covered: the fork commits after E143 (bytes builtins, numpy changes, the compile-time branch).
