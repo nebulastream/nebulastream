@@ -426,3 +426,43 @@ Findings while getting there:
 - Time: query 196 s (Endzone; Sideline 285 s on the single-node topology), about 470 s per video with systest's start
   (registration from the compile cache, model conversion: about 70 s) and its end (about 140 s after the query, not
   examined). TensorFlow on the CPU takes 1115 s for the notebook on this video.
+
+### M4: where the time of one video goes (2026-11-28)
+
+A sampler (per-thread CPU time from `/proc` every 10 s, a gdb backtrace every 60 s) on the Endzone video, single-node
+topology, 32 worker threads, build of commit 88685aeb20. Wall time 450 s:
+
+| Time | Busy | What runs |
+|---|---|---|
+| 0-30 s | the `ovc` processes | conversion of the 3 models |
+| 30-80 s | the systest main thread | serialization of the query plan; it holds the models as base64 text (240 MB) |
+| 80-187 s | 1 worker thread | the setup of the inference operators: 3 models × 32 worker threads = 96 OpenVINO compiles, one after another |
+| 187-360 s | 32 worker threads | the models (about 41 cores in use) |
+| 360-410 s | 2 worker threads | steps 3-5 (the aggregate UDF) |
+| 410-450 s | the systest main thread | after the query, not examined |
+
+So 100 s of the 225 s query time is the model compile. `InferModelPhysicalOperator::setup` compiles one model per worker
+thread in a loop, on one thread, and `OpenVinoRuntime::compile` holds a process-wide lock during the compile.
+
+**Parallel compiles crash.** With the compiles in parallel (one thread each, the lock only around the model cache), the
+query crashed with heap corruption (`malloc(): unaligned tcache chunk detected`). A clone of the model per compile did
+not help. `repro/ov_concurrent_compile/` reproduces it without NES: it reads a model as NES does and compiles it from N
+threads with NES's compile hints. With the IR of det2 or the mapper and 16 threads, most runs crash in about 3 s; with 4
+threads, about 1 run in 4. det1 did not crash.
+
+```
+ovc /data-ssd/lukas/kaggle-nfl/m2/onnx/det2.onnx --output_model ir/det2.xml
+cmake -S repro/ov_concurrent_compile -B BUILD -G Ninja -DCMAKE_CXX_COMPILER=clang++-22 -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+      -DCMAKE_PREFIX_PATH=<nes-build>/vcpkg_installed/x64-linux-none-local
+BUILD/ov_concurrent_compile clone 4 ir/det2.xml
+```
+
+**Cause (Undo recording, `live-record --retry-for 15min --save-on error --thread-fuzzing`, failed on attempt 17).** The
+crash is `free(): invalid next size` in the destructor of a pattern node. Backward from it, with a watchpoint on the
+chunk header: the chunk was already free, another compile thread had received it from `malloc`, and before that a
+third thread had freed it as a node of a `std::map<std::string, ov::Any>`. That map is the member of
+`collect_node_attrs(...)::visitor`, a function-local `static NodeComparingVisitor` in OpenVINO's `SharedOpOptimization`
+pass (`shared_ops_optimization.cpp`). Every compile in the process uses this one visitor, and `visit_attributes`
+clears and fills its member map, so concurrent compiles free the same map nodes twice. The bug is in OpenVINO 2025.3.0
+(the version of the NES port). Upstream fixed it in b69e1c0a13 ("Fix sharedOpsOptimization pass for multi-threading
+issue", 2025-10-21: the visitor is a local variable).
