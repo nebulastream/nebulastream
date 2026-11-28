@@ -14,7 +14,8 @@
 # Milestone M4: runs the M4 query (gen_m4_test.py) for several videos and writes one submission per video.
 # Each video runs in its own systest process on one CPU socket (taskset), with 32 worker threads and its own ports,
 # so two videos run at the same time. Writes OUT_DIR/<GAME_PLAY>_<VIEW>/ (systest working directory, log, time) and
-# OUT_DIR/nes_<GAME_PLAY>_<VIEW>.csv. Skips videos whose submission exists.
+# OUT_DIR/nes_<GAME_PLAY>_<VIEW>.csv. Skips videos whose submission exists. M4_MEMORY_BYTES sets the worker's memory
+# budget (default 32 GB).
 # Usage: run_m4_videos.sh BUILD_DIR KAGGLE_DIR OUT_DIR GAME_PLAY_VIEW...   (e.g. 57583_000082_Endzone)
 
 set -u
@@ -39,7 +40,7 @@ run_one() {
         --query-timeout 3600 --clusterConfig "$dir/topology.yaml" --workingDir "$dir/work" -- \
         --worker.python_udf.venv="$build/nes-systests/systest/udf-process-venv" \
         --worker.default_query_execution.execution_mode=INTERPRETER \
-        --worker.total_memory_in_bytes=34359738368 --worker.query_engine.number_of_worker_threads=32) > "$dir/systest.log" 2>&1
+        --worker.total_memory_in_bytes="${M4_MEMORY_BYTES:-34359738368}" --worker.query_engine.number_of_worker_threads=32) > "$dir/systest.log" 2>&1
     local status=$?
     echo "$video exit $status wall $(echo "$(date +%s.%N) - $start" | bc) cpus $cpus" | tee "$dir/time"
     local result
