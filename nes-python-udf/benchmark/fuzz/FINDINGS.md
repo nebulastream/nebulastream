@@ -915,3 +915,16 @@ ea79dc2: `str(n)` compiles in 3.03 s instead of 2.40 s, a program without number
 `__repr__` went through `__format__`, which now always compiles the '%'/'_' extras. Fork 73b25bf calls the plain
 formatter from `__repr__`: 2.43 s. Fork 8238808 (E120) adds no compile time in the CLI (3.04 s); the E120 step of the
 UDFBench cases in NES is still not explained. The NES port does not use these fork commits yet.
+
+## E150: Codon fork 9309bed in NES (2026-11-28, NES 7ee723f410, relwithdebinfo)
+
+Port codon-compiler#48 at fork 9309bed (compile-time branch plus the number repr fix, np.array of tuple lists, tuple()
+of records, static if in type arguments; local tarball). Same commands as E143: regression.sh, ml/run.sh, UDF systests
+in INTERPRETER and COMPILER mode (logs in /data-ssd/lukas/kaggle-nfl/m3/E150).
+
+- Status: no change against E143 in any set (real UDFs 170 ok, diff 264 ok, repros 99 ok plus the new
+  `min_tobytes_bytes` as reference-error, urllib 4, benchmark 28) and none against E147 in the ML suite (66 ok).
+  Systests: 410 and 387 queries passed, 6 failed (the same 6 as E143: NumbaInline, PythonUdfVenv, Iris*).
+- Compile time (runner compile_ms, median of the cases ok in both runs): diff cases 2.50 -> 2.14 s (the level before
+  E119), UDFBench 4.09 -> 3.90 s (the E120 step is still partly there), ML suite 12.2 -> 10.7 s (E147 -> E150).
+  Chart: /data-ssd/lukas/kaggle-nfl/m3/plots/compile_time_history.png.
