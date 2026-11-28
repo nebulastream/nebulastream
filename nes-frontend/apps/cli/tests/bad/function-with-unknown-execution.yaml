@@ -18,7 +18,7 @@ query: |
 functions:
   - name: plus_one
     execution: SIDECAR
-    entrypoint: portable_udfs.add_one
+    entrypoint: portable_udfs.increment
     args:
       - name: x
         type: UINT64

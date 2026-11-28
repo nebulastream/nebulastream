@@ -73,7 +73,8 @@ teardown() {
   if [ "$NES_ENABLE_PYTHON_UDFS" != "ON" ]; then
     skip "built without Python UDFs"
   fi
-  run $NES_CLI -t tests/good/udf-function.yaml dump
+  # The catalog compiles an INLINE UDF when it is registered, so the entrypoint module must resolve.
+  run $NES_CLI --udf-import-path "$BATS_TEST_DIRNAME/../../../../nes-systests/udf/pyudfs" -t tests/good/udf-function.yaml dump
   [ "$status" -eq 0 ]
 }
 

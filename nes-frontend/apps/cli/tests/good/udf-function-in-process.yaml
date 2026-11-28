@@ -19,7 +19,7 @@ functions:
   # The worker loads the bridge library and the module, so `dump` needs neither.
   - name: plus_one
     execution: IN_PROCESS
-    entrypoint: portable_udfs.add_one
+    entrypoint: portable_udfs.increment
     args:
       - name: x
         type: UINT64

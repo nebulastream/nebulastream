@@ -692,6 +692,9 @@ std::vector<NES::Statement> loadStatements(const NES::CLI::QueryConfig& topology
                     | std::ranges::to<std::vector<NES::DataType>>(),
                 .bytesArguments = {},
                 .returnType = returns,
+                .argNames = args | std::views::transform([](const NES::CLI::SchemaField& field) { return field.name; })
+                    | std::ranges::to<std::vector<std::string>>(),
+                .returnColumns = {},
                 .execution = *execution,
                 .language = *language});
     }

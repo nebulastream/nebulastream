@@ -16,10 +16,11 @@ query: |
   INTO VOID_SINK
 
 functions:
-  # Codon compiles the entrypoint module into the query pipeline on the worker, so `dump` needs neither a bridge library nor the module.
+  # The UDF catalog compiles the entrypoint module with Codon at registration: `dump` needs the module in an
+  # --udf-import-path directory, but no bridge library.
   - name: plus_one
     execution: INLINE
-    entrypoint: portable_udfs.add_one
+    entrypoint: portable_udfs.increment
     args:
       - name: x
         type: UINT64
