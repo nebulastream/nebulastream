@@ -327,3 +327,18 @@ argument types. Median size 12 instructions; 1,914 functions have at most 5.
   operation, its dtypes, scalar on the left/right, or a function) and the operand tuple (35 distinct); the other
   parameters ('all'/'none', out, dtype tuple) add few. Each distinct NumPy operation of the UDF gets its own loop driver,
   not only its own inner loop.
+
+**Rejected: splitting the operation-independent part out of `ndarray._loop` (2026-11-28).** `_loop_plan` (contiguity,
+broadcasting, loop order, allocation) and the result construction as module-level functions of shapes, strides and
+dtypes; only the element loops stayed per operation. CLI build of the M3 port (measure.sh, output identical to the
+reference in all runs):
+
+| Variant | Build (s), 2 runs | Instructions before LLVM |
+|---|---|---|
+| fork 9309bed | 80.2, 79.9 | 252,883 |
+| split | 80.1 | 239,898 (41 `_loop_plan` versions) |
+| split, helpers `@noinline` | 76.9, 79.7 | - |
+
+No gain beyond noise: the bulk of `_loop`/`_loop_nd` is the element loops (contiguous, scalar operand and strided
+variants for vectorization), which must stay specialized per operation. The patch is kept in
+/data-ssd/lukas/codon-tests/rejected-loop-plan-split.diff.
