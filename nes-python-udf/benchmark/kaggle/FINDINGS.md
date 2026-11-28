@@ -466,3 +466,17 @@ pass (`shared_ops_optimization.cpp`). Every compile in the process uses this one
 clears and fills its member map, so concurrent compiles free the same map nodes twice. The bug is in OpenVINO 2025.3.0
 (the version of the NES port). Upstream fixed it in b69e1c0a13 ("Fix sharedOpsOptimization pass for multi-threading
 issue", 2025-10-21: the visitor is a local variable).
+
+**The fix (commit 5cf5cb61b3).** The OpenVINO port backports the upstream fix (`shared-ops-optimization-thread-safe.patch`),
+and the inference operator compiles its per-thread models in parallel (the lock covers only the cache of read models).
+After the rebuild, the repro did not crash: 0 of 10 runs with 16 threads on det2 and the mapper (shared model and
+clone), 0 of 5 runs with 32 threads on all 3 models. Before, the same command crashed in nearly every run.
+
+Endzone video, same command as above, warm Codon cache: wall time 450 s -> 361 s, result file identical to the run with
+serial compiles. The compile phase is about 25 s instead of about 107 s. systest's query time stays at about 225 s, so
+it does not measure from the start of the operator setup. Phase bounds from the sampler (10 s resolution):
+`results/m4_phases.png` (`uv run plot_m4_phases.py results/m4_phases.png`).
+
+The rest of the fixed cost per video: model conversion by `ovc` (about 30 s), the serialization of the query plan with
+the base64 models (about 50 s), steps 3-5 on one thread (about 40 s), and about 50 s on the systest main thread after
+the query (not examined).
