@@ -357,3 +357,72 @@ known failures as E150 in every run): interpreter mode with an empty cache 163 s
 several tests define alike), again 57 s (95 hits, no compile), compiler mode 88 s (95 hits); cache 93 MB. New tests
 in UdfCatalogTest: an unchanged UDF is loaded, a changed module and a module that appears earlier in the import paths
 compile again, NES_UDF_CACHE=0 writes no entry. The JIT (16 s for the port) is not cached.
+
+## M4: the whole pipeline (single model) as one NES query (2026-11-28)
+
+**K_mat trained on the training plays.** The `params.json` of each weight folder (`weights/model/weights/*/`) gives the
+training set size (`num_data`: training, validation):
+
+| Model | num_data | save_dir |
+|---|---|---|
+| det_v2s (stage 2 of the single model), det_v2m, det_v2l, det_v2xl | 52,141 / 2,614 | `exp_004_run_25_2*_bicubic_all/` |
+| det_base (stage 1) | 36,216 / 2,614 | `exp_004_run_09/` |
+| map, team | 18,314 / 0 | `..._ALL_pseudo/`, `..._pseudo_r1_all/` |
+
+The 120 training videos have 52,142 labelled frames (`train_labels.csv`), so the stage-2 detectors saw every labelled
+frame of the training videos (the "_all" runs). The map and team models have no validation set. Scores on the 60
+training plays are therefore training scores, not test scores. The comparison of NES with the notebook stays valid (the
+same models in both), but neither score estimates the leaderboard score. The 3 test plays have no labels.
+
+**The query.** `gen_m4_test.py` writes one systest per video (`queries/generated/M4Pipeline_<GAME_PLAY>_<VIEW>.test`,
+not committed), UDFs `udfs/kaggle_m4.py`, `m4_submission.py` turns the result file into a submission. One query from the
+video file and the tracking file to the submission rows:
+
+- per frame: det1, the stage-1 UDFs, `resize_bicubic`, det2, `helmets7` (the helmets with the 7 columns of the notebook),
+  the mapper (as M2);
+- the tracking of each frame: M1's segments (`ASOF JOIN TABLE`), the raw x and y of the segment start, packed per frame by
+  the aggregate UDF `pack_tracking` (sorted by player name, as the notebook's table), joined to the frames with
+  `JOIN TABLE` on the frame number;
+- steps 3-5: the aggregate UDF `assign_video`, one window per video, runs the M3 port in frame order; the table UDF
+  `explode_submission` makes one row per submission row.
+
+Commands (build: relwithdebinfo preset, Codon fork 9309bed, commit: the commit that adds this text):
+
+```
+python3 gen_m4_test.py /data-ssd/lukas/kaggle-nfl 57583_000082 Endzone
+NES_UDF_PATH=$PWD/udfs systest -t queries/generated/M4Pipeline_57583_000082_Endzone.test --query-timeout 3600 \
+    --clusterConfig nes-systests/configs/topologies/single-node.yaml --workingDir /data-ssd/lukas/kaggle-nfl/m4/systest/<name> -- \
+    --worker.python_udf.venv=<build>/nes-systests/systest/udf-process-venv --worker.default_query_execution.execution_mode=INTERPRETER \
+    --worker.total_memory_in_bytes=34359738368 --worker.query_engine.number_of_worker_threads=32
+python3 m4_submission.py <workingDir>/<...>.csv 57583_000082 Endzone OUT.csv
+uv run score_submission.py /data-ssd/lukas/kaggle-nfl/scorer/nfl-helmet-assignment-getting-started-guide.ipynb /data-ssd/lukas/kaggle-nfl/competition/train_labels.csv OUT.csv
+```
+
+Findings while getting there:
+
+- **The memory budget.** The Video source reads ahead of the models; each frame is an unpooled buffer of 2.7 MB. With the
+  default `total_memory_in_bytes` (256 MB, half of it for unpooled buffers) the query fails after about 46 frames ("no
+  buffer of 2764800 bytes for a frame"). 32 GB is enough for a whole video.
+- **Worker threads.** NES builds OpenVINO with `THREADING=SEQ` (7904e4eef4): an inference runs on the worker thread that
+  issues it, and the parallelism comes from several worker threads that take different frames (the Video source writes
+  one frame per buffer). systest's default topology has two nodes with one worker thread each, so all frames ran on one
+  thread: det1 3.7 s, det2 about 5 s per frame. In OpenVINO 2025.3 alone (`bench_models_ov.py`, NES's compile settings,
+  which give 8 threads) det1 takes 0.55 s and det2 1.55 s at 1152×2048. With 16 worker threads, det1 over 16 frames takes
+  5.6 s instead of 59.7 s.
+- The helmet size of stage 1 is still the mean of the current frame (M2), not the notebook's running mean
+  (`HelmetSizeHist`).
+
+**Result on 57583_000082 Endzone** (NES: 32 worker threads, two-node topology for this run):
+
+| Submission | rows | score (impacts ×1000) | unweighted |
+|---|---|---|---|
+| NES, whole pipeline | 8998 | 0.9874 | 0.9593 |
+| K_mat's notebook, LCG random numbers (M3) | 8990 | 0.9874 | 0.9595 |
+| K_mat's notebook, TensorFlow's random numbers | 8983 | 0.9897 | 0.9667 |
+
+- Against K_mat with the same random numbers: 7748 rows equal, 8138 boxes equal; 276 of 472 frames have the same boxes.
+  The other frames differ in the boxes, which the stage-2 zoom decides; it comes from the helmet size (current frame in
+  NES, running mean in the notebook). The score is the same.
+- Time: query 196 s (Endzone; Sideline 285 s on the single-node topology), about 470 s per video with systest's start
+  (registration from the compile cache, model conversion: about 70 s) and its end (about 140 s after the query, not
+  examined). TensorFlow on the CPU takes 1115 s for the notebook on this video.
