@@ -480,3 +480,52 @@ it does not measure from the start of the operator setup. Phase bounds from the 
 The rest of the fixed cost per video: model conversion by `ovc` (about 30 s), the serialization of the query plan with
 the base64 models (about 50 s), steps 3-5 on one thread (about 40 s), and about 50 s on the systest main thread after
 the query (not examined).
+
+## M4 on 10 training plays (2026-11-28)
+
+The first 10 plays of the training set (20 videos): 57583_000082, 57584_000336, 57584_002674, 57586_000540,
+57586_001934, 57586_004152, 57594_000923, 57596_002686, 57597_000658, 57597_001242. Build and query as in the M4
+sections above (commit eff4d408e4 for the first batch, e38ed3cc15 for the reruns).
+
+```
+run_m4_videos.sh <build> /data-ssd/lukas/kaggle-nfl /data-ssd/lukas/kaggle-nfl/m4/plays10 <GAME_PLAY>_<VIEW>...
+M4_MEMORY_BYTES=103079215104 run_m4_videos.sh ...   # the 3 reruns
+uv run kmat_reference_batch.py /data-ssd/lukas/kaggle-nfl/m4/kmat <GAME_PLAY>_<VIEW>...   # 8 processes, 16 TF threads each
+uv run score_videos.py <scorer notebook> train_labels.csv results/m4_plays10_scores.csv \
+    "NES=/data-ssd/lukas/kaggle-nfl/m4/plays10/nes_*.csv" "K_mat=/data-ssd/lukas/kaggle-nfl/m4/kmat/kmat_single_*.csv"
+uv run plot_m4_scores.py results/m4_plays10_scores.csv results/m4_plays10_scores.png [unweighted]
+```
+
+`run_m4_videos.sh` runs two videos at the same time, each on one CPU socket (`taskset`, 32 cores, 64 hardware threads),
+with 32 worker threads and its own ports.
+
+**Score.** The same as K_mat's notebook (TensorFlow's random numbers) over the 20 videos:
+
+| Submission | rows | score (impacts ×1000) | unweighted |
+|---|---|---|---|
+| NES, one query per video | 173,875 | 0.9450 | 0.9439 |
+| K_mat's notebook | 174,115 | 0.9464 | 0.9418 |
+
+Per video: `results/m4_plays10_scores.png` (weighted) and `results/m4_plays10_scores_unweighted.png`, the numbers in
+`results/m4_plays10_scores.csv`. The weighted score of one video moves by up to ±0.05 between NES and the notebook,
+because a video has few impact boxes and each has weight 1000. The unweighted score per video differs by at most 0.02,
+and neither side is better on most videos. The cause of the differences is the stage-2 zoom (helmet size of the current
+frame in NES, running mean in the notebook) and the random numbers of the registration (see the M4 Endzone result).
+
+**Time (NES).** 17 videos ran without a failure in the first batch: mean wall time 331 s per video (Endzone 244-414 s,
+Sideline 325-426 s), two videos at the same time, so about 165 s of machine time per video. The 3 reruns ran while K_mat's
+notebook used the other cores (471 s, 847 s, 1148 s) and are not comparable. K_mat's notebook ran 8 processes at the
+same time on 16 hardware threads each, together with the NES reruns: 994-4922 s per video, not comparable either. On the
+whole machine alone it takes 1115 s for 57583_000082 Endzone.
+
+**Memory.** 3 Sideline videos failed with 32 GB (`--worker.total_memory_in_bytes`): "Cannot allocate unpooled buffer"
+(4.5 MB, 13 MB, 30 MB buffers). With 96 GB, two of them passed. The third (57594_000923 Sideline) was killed by the
+kernel's OOM killer while the other rerun and K_mat's notebook were running; alone it passed. The process RSS of that run
+(sampled every 2 s) grew to 231 GB during the query, 2.4 times the budget of 96 GB, then fell to 54 GB before the end.
+Most of the memory is therefore outside the buffer manager's budget (not examined: the variable-sized data of the
+UDF and model outputs is a candidate). Sideline videos need more memory than Endzone videos; the stage-2 zoom of the
+small Sideline helmets gives larger det2 inputs.
+
+Two problems of the batch script, fixed during the run: systest exits with 16 also when the query fails (not only when
+the result differs from the placeholder), so the script now checks the log for "the query failed"; and a failed query
+wrote an empty submission, which the rerun skipped.
