@@ -1,0 +1,55 @@
+#!/bin/bash
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#    https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Milestone M4: runs the M4 query (gen_m4_test.py) for several videos and writes one submission per video.
+# Each video runs in its own systest process on one CPU socket (taskset), with 32 worker threads and its own ports,
+# so two videos run at the same time. Writes OUT_DIR/<GAME_PLAY>_<VIEW>/ (systest working directory, log, time) and
+# OUT_DIR/nes_<GAME_PLAY>_<VIEW>.csv. Skips videos whose submission exists.
+# Usage: run_m4_videos.sh BUILD_DIR KAGGLE_DIR OUT_DIR GAME_PLAY_VIEW...   (e.g. 57583_000082_Endzone)
+
+set -u
+build=$(realpath "$1"); kaggle=$(realpath "$2"); out=$(realpath -m "$3"); shift 3
+here=$(dirname "$(realpath "$0")")
+repo=$(git -C "$here" rev-parse --show-toplevel)
+mkdir -p "$out"
+
+run_one() {
+    local slot=$1 video=$2
+    local game_play=${video%_*} view=${video##*_}
+    local dir=$out/$video
+    [ -s "$out/nes_$video.csv" ] && return 0
+    rm -rf "$dir"; mkdir -p "$dir"
+    local cpus=$([ "$slot" = 0 ] && echo 0-63 || echo 64-127)
+    sed -e "s/localhost:8080/localhost:$((8080 + slot))/g" -e "s/localhost:9090/localhost:$((9090 + slot))/g" \
+        "$repo/nes-systests/configs/topologies/single-node.yaml" > "$dir/topology.yaml"
+    local test
+    test=$(python3 "$here/gen_m4_test.py" "$kaggle" "$game_play" "$view")
+    local start=$(date +%s.%N)
+    (cd "$here" && NES_UDF_PATH=$here/udfs taskset -c "$cpus" "$build/nes-systests/systest/systest" -t "$test" \
+        --query-timeout 3600 --clusterConfig "$dir/topology.yaml" --workingDir "$dir/work" -- \
+        --worker.python_udf.venv="$build/nes-systests/systest/udf-process-venv" \
+        --worker.default_query_execution.execution_mode=INTERPRETER \
+        --worker.total_memory_in_bytes=34359738368 --worker.query_engine.number_of_worker_threads=32) > "$dir/systest.log" 2>&1
+    local status=$?
+    echo "$video exit $status wall $(echo "$(date +%s.%N) - $start" | bc) cpus $cpus" | tee "$dir/time"
+    local result
+    result=$(find "$dir/work" -name '*.csv' | head -1)
+    [ -n "$result" ] && python3 "$here/m4_submission.py" "$result" "$game_play" "$view" "$out/nes_$video.csv"
+}
+
+# Two slots: slot 0 takes the even-numbered videos, slot 1 the odd-numbered ones.
+videos=("$@")
+for slot in 0 1; do
+    (for ((i = slot; i < ${#videos[@]}; i += 2)); do run_one "$slot" "${videos[$i]}"; done) &
+done
+wait
