@@ -909,3 +909,9 @@ scratchpad, recreatable from the result files).
   UDFs have no imports, and no `.py` module in the fork stdlib or in nes-python-udf has a function-local import, so
   the cause is not known. The diff cases do not show this step.
 - Not covered: the fork commits after E143 (bytes builtins, numpy changes, the compile-time branch).
+
+**Per commit (Codon CLI, 2026-11-28; /data-ssd/lukas/codon-tests/FINDINGS.md).** The E119 step is the fork commit
+ea79dc2: `str(n)` compiles in 3.03 s instead of 2.40 s, a program without numbers is unchanged. Cause: int/float
+`__repr__` went through `__format__`, which now always compiles the '%'/'_' extras. Fork 73b25bf calls the plain
+formatter from `__repr__`: 2.43 s. Fork 8238808 (E120) adds no compile time in the CLI (3.04 s); the E120 step of the
+UDFBench cases in NES is still not explained. The NES port does not use these fork commits yet.
