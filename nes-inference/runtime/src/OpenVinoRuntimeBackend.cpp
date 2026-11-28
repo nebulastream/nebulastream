@@ -107,12 +107,19 @@ public:
         return runtime;
     }
 
+    /// The lock covers only the cache of read models, so the threads that set up one operator compile at the same time.
+    /// `ov::Core` is thread-safe, and the CPU plugin compiles a clone of the model. Concurrent compiles need the port's
+    /// shared-ops-optimization-thread-safe.patch.
     ov::CompiledModel compile(const CompiledModel& model)
     {
-        const std::scoped_lock lock(mutex);
+        std::shared_ptr<ov::Model> readModel;
+        {
+            const std::scoped_lock lock(mutex);
+            readModel = getOrRead(model);
+        }
         /// Without pinning disabled, OpenVINO pins every worker thread that runs an inference to the same core.
         return core.compile_model(
-            getOrRead(model),
+            readModel,
             "CPU",
             ov::hint::execution_mode(ov::hint::ExecutionMode::ACCURACY),
             ov::hint::performance_mode(ov::hint::PerformanceMode::LATENCY),

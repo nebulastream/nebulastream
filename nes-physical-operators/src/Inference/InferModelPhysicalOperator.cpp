@@ -16,9 +16,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -52,14 +54,38 @@ struct ThreadLocalRuntimeWrapper
 {
     explicit ThreadLocalRuntimeWrapper(CompiledModel model) : model(std::move(model)) { }
 
+    /// Compiles the runtimes in parallel, one thread each: a compile takes about a second for a large model and runs on
+    /// the calling thread only, so compiling them one after another delays the pipeline start by numThreads seconds.
     void setup(size_t numThreads)
     {
         wrappers.clear();
-        wrappers.reserve(numThreads);
-        for (size_t i = 0; i < numThreads; ++i)
+        wrappers.resize(numThreads);
+        std::vector<std::exception_ptr> errors(numThreads);
         {
-            wrappers.emplace_back();
-            wrappers.back().setup(model);
+            std::vector<std::jthread> compilers;
+            compilers.reserve(numThreads);
+            for (size_t i = 0; i < numThreads; ++i)
+            {
+                compilers.emplace_back(
+                    [this, &errors, i]
+                    {
+                        try
+                        {
+                            wrappers[i].setup(model);
+                        }
+                        catch (...)
+                        {
+                            errors[i] = std::current_exception();
+                        }
+                    });
+            }
+        }
+        for (const auto& error : errors)
+        {
+            if (error)
+            {
+                std::rethrow_exception(error);
+            }
         }
     }
 

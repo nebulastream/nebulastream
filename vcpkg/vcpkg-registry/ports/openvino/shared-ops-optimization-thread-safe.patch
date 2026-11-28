@@ -1,0 +1,15 @@
+Backport of openvinotoolkit/openvino b69e1c0a13 ("Fix sharedOpsOptimization pass for multi-threading issue", #32018).
+The static visitor is shared by all threads, and visit_attributes clears and fills its member map, so concurrent
+compile_model calls free the same map nodes twice.
+diff --git a/src/common/transformations/src/transformations/common_optimizations/shared_ops_optimization.cpp b/src/common/transformations/src/transformations/common_optimizations/shared_ops_optimization.cpp
+--- a/src/common/transformations/src/transformations/common_optimizations/shared_ops_optimization.cpp
++++ b/src/common/transformations/src/transformations/common_optimizations/shared_ops_optimization.cpp
+@@ -82,7 +82,7 @@ void collect_node_attrs(const std::shared_ptr<Node>& node,
+                         std::unordered_map<std::shared_ptr<ov::Node>, ov::AnyMap>& node_attributes_cache) {
+     if (node_attributes_cache.count(node))
+         return;
+-    static auto visitor = NodeComparingVisitor();
++    auto visitor = NodeComparingVisitor();
+     node_attributes_cache[node] = visitor.visit_attributes(node);
+ }
+ 
