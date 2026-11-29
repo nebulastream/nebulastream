@@ -183,9 +183,10 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
         const std::unique_ptr<OrtCUDAProviderOptionsV2, void (*)(OrtCUDAProviderOptionsV2*)> cudaOwner(
             cuda, [](OrtCUDAProviderOptionsV2* owned) { Ort::GetApi().ReleaseCUDAProviderOptions(owned); });
         /// The input sizes of a model like det2 change from frame to frame. The default (EXHAUSTIVE) benchmarks the convolution
-        /// algorithms again for each new size.
-        const std::vector<const char*> keys{"device_id", "cudnn_conv_algo_search"};
-        const std::vector<const char*> values{"0", "HEURISTIC"};
+        /// algorithms again for each new size. The memory pool grows by the requested size, not by doubling (the default), which
+        /// ran out of the 40 GB of an A100 with det2's large frames.
+        const std::vector<const char*> keys{"device_id", "cudnn_conv_algo_search", "arena_extend_strategy"};
+        const std::vector<const char*> values{"0", "HEURISTIC", "kSameAsRequested"};
         Ort::ThrowOnError(Ort::GetApi().UpdateCUDAProviderOptions(cuda, keys.data(), values.data(), keys.size()));
         options.AppendExecutionProvider_CUDA_V2(*cuda);
         session = Ort::Session(env, path.c_str(), options);
