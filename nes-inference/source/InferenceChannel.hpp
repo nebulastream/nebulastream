@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -79,7 +80,12 @@ public:
         std::optional<TupleBuffer> buffer;
         /// Closed and drained: no buffer will come any more.
         bool ended = false;
+        /// Buffers left in the queue after this one was taken.
+        size_t queued = 0;
     };
+
+    /// Pushes refused because the channel was full (for the trace of the source).
+    [[nodiscard]] uint64_t refusedPushes() const { return refused.load(std::memory_order_relaxed); }
 
     /// Waits for a buffer, the end of the stream, or a stop request (then neither a buffer nor the end).
     Popped pop(const std::stop_token& stopToken);
@@ -99,6 +105,7 @@ private:
     bool consumerGone = false;
     /// Changed under the lock of the registry, see Lease.
     bool sourceAttached = false;
+    std::atomic<uint64_t> refused{0};
 };
 
 }

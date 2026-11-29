@@ -15,6 +15,12 @@
 #include <InferenceSource.hpp>
 
 #include <cstddef>
+#include <fmt/format.h>
+#include <unistd.h>
+#include <system_error>
+#include <fstream>
+#include <cstdlib>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <exception>
@@ -234,12 +240,17 @@ void InferenceSource::open(std::shared_ptr<AbstractBufferProvider> provider)
         runtime.setup(shared);
     }
 
+    if (const char* trace = std::getenv("NES_INFERENCE_TRACE_DIR"); trace != nullptr && *trace != '\0') /// NOLINT(concurrency-mt-unsafe)
+    {
+        traceDirectory = trace;
+        tracedBuffers.resize(config.threads);
+    }
     channel.emplace(config.channel, InferenceChannel::Role::SOURCE);
     (*channel)->setCapacity(config.threads * BUFFERS_PER_THREAD);
     threads.reserve(config.threads);
-    for (auto& runtime : runtimes)
+    for (size_t index = 0; index < runtimes.size(); ++index)
     {
-        threads.emplace_back([this, &runtime](const std::stop_token& stopToken) { run(runtime, stopToken); });
+        threads.emplace_back([this, index](const std::stop_token& stopToken) { run(index, stopToken); });
     }
 }
 
@@ -251,6 +262,11 @@ void InferenceSource::close()
     }
     /// Joins the threads before the channel, the runtimes and the results they use go away.
     threads.clear();
+    if (traceDirectory && channel)
+    {
+        writeTrace();
+        traceDirectory.reset();
+    }
     if (channel)
     {
         channel->release();
@@ -260,10 +276,44 @@ void InferenceSource::close()
     results.clear();
 }
 
-void InferenceSource::run(InferenceRuntime& runtime, const std::stop_token& stopToken)
+namespace
 {
+/// Seconds on the steady clock, the same in all sources of a process.
+double traceNow()
+{
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+}
+
+void InferenceSource::writeTrace()
+{
+    std::error_code error;
+    std::filesystem::create_directories(*traceDirectory, error);
+    const auto stem = std::filesystem::path(config.model).filename().string();
+    const auto path = std::filesystem::path(*traceDirectory) / fmt::format("{}-{}-{}.csv", stem, ::getpid(), fmt::ptr(this));
+    std::ofstream out(path);
+    out << "kind,thread,start,end,rows,queued\n";
+    for (const auto& perThread : tracedBuffers)
+    {
+        for (const auto& traced : perThread)
+        {
+            out << fmt::format("wait,{},{:.6f},{:.6f},0,{}\n", traced.thread, traced.waitStart, traced.taken, traced.queued);
+            out << fmt::format("infer,{},{:.6f},{:.6f},{},0\n", traced.thread, traced.taken, traced.inferred, traced.rows);
+        }
+    }
+    for (const auto& [ready, passed] : tracedResults)
+    {
+        out << fmt::format("result,0,{:.6f},{:.6f},0,0\n", ready, passed);
+    }
+    out << fmt::format("refused,0,0,0,{},0\n", (*channel)->refusedPushes());
+}
+
+void InferenceSource::run(const size_t index, const std::stop_token& stopToken)
+{
+    auto& runtime = runtimes[index];
     while (!stopToken.stop_requested())
     {
+        const auto waitStart = traceDirectory ? traceNow() : 0.0;
         auto popped = (*channel)->pop(stopToken);
         if (!popped.buffer)
         {
@@ -273,6 +323,7 @@ void InferenceSource::run(InferenceRuntime& runtime, const std::stop_token& stop
             }
             continue;
         }
+        const auto taken = traceDirectory ? traceNow() : 0.0;
         try
         {
             inferBuffer(runtime, *popped.buffer);
@@ -289,9 +340,23 @@ void InferenceSource::run(InferenceRuntime& runtime, const std::stop_token& stop
             resultReady.notify_all();
             return;
         }
+        if (traceDirectory)
+        {
+            tracedBuffers[index].push_back(
+                {.thread = index,
+                 .waitStart = waitStart,
+                 .taken = taken,
+                 .inferred = traceNow(),
+                 .rows = popped.buffer->getNumberOfTuples(),
+                 .queued = popped.queued});
+        }
         {
             const std::scoped_lock lock(mutex);
             results.push_back(std::move(*popped.buffer));
+            if (traceDirectory)
+            {
+                resultReadyTimes.push_back(traceNow());
+            }
         }
         resultReady.notify_one();
     }
@@ -368,6 +433,11 @@ std::optional<TupleBuffer> InferenceSource::nextBuffer(const std::stop_token& st
     }
     auto buffer = std::move(results.front());
     results.pop_front();
+    if (traceDirectory && !resultReadyTimes.empty())
+    {
+        tracedResults.emplace_back(resultReadyTimes.front(), traceNow());
+        resultReadyTimes.pop_front();
+    }
     return buffer;
 }
 

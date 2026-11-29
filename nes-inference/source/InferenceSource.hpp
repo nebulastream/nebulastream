@@ -110,7 +110,7 @@ private:
     };
 
     /// Takes buffers from the channel and runs the model on them until the channel ends or the source stops.
-    void run(InferenceRuntime& runtime, const std::stop_token& stopToken);
+    void run(size_t index, const std::stop_token& stopToken);
     void inferBuffer(InferenceRuntime& runtime, TupleBuffer& buffer) const;
 
     InferenceSourceConfig config;
@@ -123,9 +123,26 @@ private:
     std::vector<InferenceRuntime> runtimes;
     std::vector<std::jthread> threads;
 
+    /// The trace (NES_INFERENCE_TRACE_DIR): per buffer, when a thread started to wait for it, got it, and ended its inference,
+    /// with its rows and the buffers left in the channel; and per result, when it was ready and when it was passed on.
+    struct TracedBuffer
+    {
+        size_t thread;
+        double waitStart;
+        double taken;
+        double inferred;
+        uint64_t rows;
+        size_t queued;
+    };
+    std::optional<std::string> traceDirectory;
+    std::vector<std::vector<TracedBuffer>> tracedBuffers;
+    std::vector<std::pair<double, double>> tracedResults;
+    void writeTrace();
+
     std::mutex mutex;
     std::condition_variable_any resultReady;
     std::deque<TupleBuffer> results;
+    std::deque<double> resultReadyTimes;
     size_t endedThreads = 0;
     std::exception_ptr failure;
 };
