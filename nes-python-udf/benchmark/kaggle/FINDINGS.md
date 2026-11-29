@@ -577,3 +577,62 @@ binds the weights and scratch pads of a model to the NUMA node of its stream (`m
 MPOL_MF_STRICT)` in `cpu_memory.cpp`, used only when `hintPerfMode == LATENCY`, `graph.cpp` `GetNumaNodeId`). The
 `numa_maps` of a run on CPUs 0-63 show 71 `bind:0` mappings from the first inference (t = 91 s), when node 0 had 0 GB
 free; the process was killed seconds later at 55 GiB RSS. On CPUs 64-127 the same run passed (node 0 untouched).
+
+### M4: model operators on inference threads of their own (2026-11-29)
+
+New option `optimizer.inference_threads=K` (commits c399de7a31, 2cfc4ebaf1). With K > 0, the decomposer cuts the plan
+at each model operator into an `Inference` sink and source, as for out-of-process UDFs, but in the same process. The
+sink hands each row buffer (with empty slots for the model's outputs) to the source through an in-process channel,
+without a copy. The source compiles the model once for K streams (THROUGHPUT) and runs K threads with one infer request
+each; it writes the outputs into the same buffer and passes it on with its metadata. The source gets the model by its
+path through a process-wide import cache, so the ONNX file is converted once. Each source holds at most K buffers in
+its channel and K in flight. The first version used the limits of UDF process sources (256 in flight) and ran out of
+the 96 GB buffer budget on this video. Only row layouts are cut; there is no batching (one inference per row, as
+before).
+
+All inference systests pass with `--optimizer.inference_threads=4` (a breakpoint confirmed that the inference sources
+run). Video 57594_000923 Sideline, CPUs 64-127, budget 96 GB, 32 worker threads, build at 2cfc4ebaf1:
+
+```
+M4_CPUS=64-127 M4_MEMORY_BYTES=103079215104 mem_probe.sh <build> /data-ssd/lukas/kaggle-nfl OUT 57594_000923_Sideline 60 120 180
+M4_CPUS=64-127 M4_MEMORY_BYTES=103079215104 M4_EXTRA="--optimizer.inference_threads=32" mem_probe.sh ...   # same arguments
+M4_CPUS=64-127 M4_MEMORY_BYTES=103079215104 M4_EXTRA="--optimizer.inference_threads=16" mem_probe.sh ... 60 120
+uv run plot_m4_memory.py results/m4_memory_inference_threads.png 96 "Model on 32 worker threads=..." ...
+```
+
+`results/m4_memory_inference_threads.png`:
+
+| Model runs on | Peak RSS | Wall time | Time from 20 GiB RSS to the end |
+|---|---|---|---|
+| 32 worker threads (operator) | 226 GiB | 862 s | 814 s |
+| 32 inference threads | 233 GiB | 826 s | 696 s |
+| 16 inference threads | 155 GiB | 963 s | 912 s |
+
+All three submissions are byte-identical to the one of the 10-play run. The run with 32 inference threads started with a
+cold Codon compile cache (the binary had changed), which cost about 80 s before the query started; the last column
+leaves that out.
+
+- With as many concurrent inferences as before, memory does not go down: one compiled model with 32 streams holds about
+  as much as 32 compiled models. The time goes down by about 15 %.
+- With 16 inference threads, the peak goes down by 71 GiB (31 %) and the time goes up by 12 %. The option sets the number
+  of concurrent inferences apart from the worker threads, and that number decides the memory.
+
+**det2 alone: 32 compiled models against one model with 32 streams** (commit 7314fae947; Python package openvino
+2025.3.0, one inference thread per stream, 32 threads that each infer 704×1280, 960×1664, 1216×2048, 1088×1920 and
+1472×2560 once):
+
+```
+taskset -c 64-127 uv run det2_streams.py ir/det2.xml separate 32 704x1280 960x1664 1216x2048 1088x1920 1472x2560
+taskset -c 64-127 uv run det2_streams.py ir/det2.xml shared 32 704x1280 960x1664 1216x2048 1088x1920 1472x2560
+uv run plot_det2_streams.py results/det2_streams_k32.txt results/det2_streams_k32.png
+```
+
+`results/det2_streams_k32.png`: the compile takes 45 s for 32 models and 2 s for one model with 32 streams (RSS 3.7 against
+1.0 GiB after the compile). After the inferences, RSS is 66.6 against 61.3 GiB. The intermediate buffers of the
+concurrent inferences (about 1.9 GiB each at these sizes) are most of the memory; sharing the model saves only the
+weights. The time of the inferences is not comparable: in the Python package, the 32 LATENCY models ran all their
+threads on 8 CPUs (64-78, one NUMA node), which NES's worker threads (THREADING=SEQ, inference on the calling thread)
+do not.
+
+Open: a fixed (padded) det2 input size, so that OpenVINO can plan and reuse the intermediate buffers; batching (for a
+GPU later).

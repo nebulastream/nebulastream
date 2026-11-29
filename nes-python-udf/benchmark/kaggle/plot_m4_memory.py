@@ -50,7 +50,7 @@ for side in ("top", "right"):
 for side in ("left", "bottom"):
     ax.spines[side].set_color(grid)
 ax.set_ylim(bottom=0)
-ax.legend(frameon=False, fontsize=9, labelcolor=ink, loc="upper right")
+ax.legend(frameon=False, fontsize=9, labelcolor=ink, loc="upper left")
 fig.tight_layout()
 fig.savefig(out)
 print(out)

@@ -1,0 +1,5 @@
+separate K=32: compiled in 44.9 s, RSS 3.7 GiB
+separate K=32: 160 inferences in 209.9 s, RSS 66.6 GiB, peak 66.6 GiB
+streams: 32
+shared K=32: compiled in 2.1 s, RSS 1.0 GiB
+shared K=32: 160 inferences in 51.8 s, RSS 61.3 GiB, peak 61.3 GiB
