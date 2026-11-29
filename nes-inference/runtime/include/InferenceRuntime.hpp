@@ -38,11 +38,11 @@ public:
     static std::shared_ptr<const SharedInferenceModel> compile(const CompiledModel& model, size_t streams);
 
     /// Loads the ONNX model file `onnxModel` into ONNX Runtime with its CUDA execution provider (GPU 0), for concurrent
-    /// inferences of the threads that set up a runtime on it. `inputs` describes its input tensors, in the order of the model's
-    /// declared fields. ONNX Runtime is loaded at the first call from the file NES_ONNXRUNTIME_LIBRARY names (default:
-    /// libonnxruntime.so.1.22.0 from the library path); the CUDA libraries it needs must be on the library path.
-    static std::shared_ptr<const SharedInferenceModel>
-    compileOnnxCuda(const std::filesystem::path& onnxModel, const std::vector<TensorSpec>& inputs);
+    /// inferences of the threads that set up a runtime on it. `model` is the registered model: its input and output tensors, in
+    /// the order of the model's declared fields, which are matched to the ONNX model's tensors by name (else by position).
+    /// ONNX Runtime is loaded at the first call from the file NES_ONNXRUNTIME_LIBRARY names (default: libonnxruntime.so.1.22.0
+    /// from the library path); the CUDA libraries it needs must be on the library path.
+    static std::shared_ptr<const SharedInferenceModel> compileOnnxCuda(const std::filesystem::path& onnxModel, const CompiledModel& model);
 
     explicit SharedInferenceModel(std::unique_ptr<Impl> impl);
     ~SharedInferenceModel();

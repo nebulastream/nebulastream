@@ -196,14 +196,19 @@ void InferenceSource::open(std::shared_ptr<AbstractBufferProvider> provider)
     {
         throw CannotLoadModel("Failed to compile model '{}': {}", config.model, compiled.error().message);
     }
-    const std::filesystem::path modelPath(config.model);
-    const bool onGpu = config.device == "GPU" && modelPath.extension() == ".onnx" && std::filesystem::is_regular_file(modelPath);
+    /// On the GPU, the model's ONNX file: the registered file, or for a model registered from another format (a TensorFlow
+    /// SavedModel directory), an ONNX file of the same name next to it. Without one, the model runs on the CPU.
+    std::filesystem::path modelPath(config.model);
+    if (modelPath.extension() != ".onnx")
+    {
+        modelPath = std::filesystem::path(modelPath.string() + ".onnx");
+    }
+    const bool onGpu = config.device == "GPU" && std::filesystem::is_regular_file(modelPath);
     if (config.device == "GPU" && !onGpu)
     {
-        NES_WARNING("Model '{}' is no .onnx file and runs on the CPU", config.model);
+        NES_WARNING("Model '{}' has no ONNX file and runs on the CPU", config.model);
     }
-    const auto shared = onGpu ? SharedInferenceModel::compileOnnxCuda(modelPath, compiled->getInputs())
-                              : SharedInferenceModel::compile(*compiled, config.threads);
+    const auto shared = onGpu ? SharedInferenceModel::compileOnnxCuda(modelPath, *compiled) : SharedInferenceModel::compile(*compiled, config.threads);
     runtimes.resize(config.threads);
     for (auto& runtime : runtimes)
     {

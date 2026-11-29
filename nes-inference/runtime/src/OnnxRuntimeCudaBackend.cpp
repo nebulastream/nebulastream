@@ -172,7 +172,7 @@ std::vector<int64_t> resolveShape(const TensorSpec& tensor, const size_t size)
 
 struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
 {
-    OnnxCudaSharedModel(const std::filesystem::path& path, std::vector<TensorSpec> tensors)
+    OnnxCudaSharedModel(const std::filesystem::path& path, std::vector<TensorSpec> tensors, const std::vector<TensorSpec>& outputs)
         : Impl(std::move(tensors)), env(ORT_LOGGING_LEVEL_WARNING, "nes-inference"), session(nullptr)
     {
         Ort::SessionOptions options;
@@ -207,9 +207,20 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
             const auto found = std::ranges::find(modelInputs, inputs[index].name);
             inputNames.push_back(found != modelInputs.end() ? *found : modelInputs[index]);
         }
+        std::vector<std::string> modelOutputs;
         for (size_t index = 0; index < session.GetOutputCount(); ++index)
         {
-            outputNames.emplace_back(session.GetOutputNameAllocated(index, allocator).get());
+            modelOutputs.emplace_back(session.GetOutputNameAllocated(index, allocator).get());
+        }
+        if (modelOutputs.size() != outputs.size())
+        {
+            throw CannotLoadModel("ONNX model '{}' has {} outputs, the registered model {}", path.string(), modelOutputs.size(), outputs.size());
+        }
+        /// The outputs in the order of the registered model, matched by name as the inputs.
+        for (size_t index = 0; index < outputs.size(); ++index)
+        {
+            const auto found = std::ranges::find(modelOutputs, outputs[index].name);
+            outputNames.push_back(found != modelOutputs.end() ? *found : modelOutputs[index]);
         }
         NES_INFO("Loaded ONNX model {} on the GPU (CUDA) with inputs {} and outputs {}", path.string(), inputNames.size(), outputNames.size());
     }
@@ -233,6 +244,9 @@ public:
         , model(dynamic_cast<const OnnxCudaSharedModel&>(this->owner->implementation()))
         , memory(Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault))
     {
+        /// Returns the unused memory of the GPU's pool after each inference: with input sizes that change per frame, the pool
+        /// fragments and grows to the whole GPU otherwise.
+        runOptions.AddConfigEntry("memory.enable_memory_arena_shrinkage", "gpu:0");
         inputValues.resize(model.inputs.size());
         inputNames = model.inputNames | std::views::transform([](const std::string& name) { return name.c_str(); }) | std::ranges::to<std::vector>();
         outputNames = model.outputNames | std::views::transform([](const std::string& name) { return name.c_str(); }) | std::ranges::to<std::vector>();
@@ -252,7 +266,7 @@ public:
     void infer() override
     {
         outputs = model.session.Run(
-            Ort::RunOptions{nullptr}, inputNames.data(), inputValues.data(), inputValues.size(), outputNames.data(), outputNames.size());
+            runOptions, inputNames.data(), inputValues.data(), inputValues.size(), outputNames.data(), outputNames.size());
     }
 
     [[nodiscard]] std::span<const std::byte> getOutput(const size_t index) override
@@ -267,6 +281,7 @@ private:
     std::shared_ptr<const SharedInferenceModel> owner;
     const OnnxCudaSharedModel& model;
     Ort::MemoryInfo memory;
+    Ort::RunOptions runOptions;
     std::vector<Ort::Value> inputValues;
     std::vector<const char*> inputNames;
     std::vector<const char*> outputNames;
@@ -281,12 +296,12 @@ std::unique_ptr<RuntimeBackend> OnnxCudaSharedModel::createBackend(std::shared_p
 }
 
 std::shared_ptr<const SharedInferenceModel>
-SharedInferenceModel::compileOnnxCuda(const std::filesystem::path& onnxModel, const std::vector<TensorSpec>& inputs)
+SharedInferenceModel::compileOnnxCuda(const std::filesystem::path& onnxModel, const CompiledModel& model)
 {
     loadOnnxRuntime();
     try
     {
-        return std::make_shared<const SharedInferenceModel>(std::make_unique<OnnxCudaSharedModel>(onnxModel, inputs));
+        return std::make_shared<const SharedInferenceModel>(std::make_unique<OnnxCudaSharedModel>(onnxModel, model.getInputs(), model.getOutputs()));
     }
     catch (const Ort::Exception& exception)
     {
