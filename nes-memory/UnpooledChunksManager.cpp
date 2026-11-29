@@ -91,10 +91,47 @@ std::pair<uint8_t*, uint8_t*> UnpooledChunksManager::allocateSpace(
     /// 1. We have enough space in an already allocated chunk or 2. we need to allocate a new chunk of memory
 
     const auto lockedLocalUnpooledBufferData = getChunk(threadId)->wlock();
-    const auto newRollingAverage = static_cast<size_t>(lockedLocalUnpooledBufferData->rollingAverage.add(payloadSize));
     const auto neededSize = redzoneSize + payloadSize;
     auto& localLastAllocatedChunkKey = lockedLocalUnpooledBufferData->lastAllocateChunkKey;
     auto& localUnpooledBufferChunkStorage = lockedLocalUnpooledBufferData->chunks;
+
+    /// A large buffer gets a chunk of its own size, which is freed with it. In a shared chunk, sized by ten times the rolling
+    /// average, it would make every following chunk of the thread that large, and a small buffer that lives longer in the same
+    /// chunk would keep the whole chunk (and its budget) until it is released. Large buffers neither enter the rolling average
+    /// nor replace the thread's current shared chunk.
+    if (payloadSize >= LARGE_BUFFER_SIZE)
+    {
+        const auto exactSize = (neededSize + 4095U) & ~4095U; /// Round to the nearest multiple of 4KB (page size)
+        const auto budgetedSize = (payloadSize + 4095U) & ~4095U;
+        const auto bytesInUseBefore = currentlyAllocatedUnpooledBytes->fetch_add(budgetedSize, std::memory_order_relaxed);
+        if (bytesInUseBefore >= unpooledMemoryBudgetInBytes || budgetedSize > unpooledMemoryBudgetInBytes - bytesInUseBefore)
+        {
+            currentlyAllocatedUnpooledBytes->fetch_sub(budgetedSize, std::memory_order_relaxed);
+            NES_WARNING(
+                "Unpooled memory budget of {}B would be exceeded by a {}B buffer ({}B already in use); refusing allocation.",
+                unpooledMemoryBudgetInBytes,
+                budgetedSize,
+                bytesInUseBefore);
+            return {};
+        }
+        auto* const memory = static_cast<uint8_t*>(memoryResource->allocate(exactSize, alignment));
+        if (memory == nullptr)
+        {
+            currentlyAllocatedUnpooledBytes->fetch_sub(budgetedSize, std::memory_order_relaxed);
+            NES_WARNING("Could not allocate {} bytes for an unpooled buffer!", exactSize);
+            return {};
+        }
+        ASAN_POISON_MEMORY_REGION(memory, exactSize);
+        auto& ownChunk = localUnpooledBufferChunkStorage[memory];
+        ownChunk.startOfChunk = memory;
+        ownChunk.totalSize = exactSize;
+        ownChunk.budgetedSize = budgetedSize;
+        ownChunk.usedSize = neededSize;
+        ownChunk.activeMemorySegments = 1;
+        return {memory, memory};
+    }
+
+    const auto newRollingAverage = static_cast<size_t>(lockedLocalUnpooledBufferData->rollingAverage.add(payloadSize));
     if (localUnpooledBufferChunkStorage.contains(localLastAllocatedChunkKey))
     {
         if (auto& currentAllocatedChunk = localUnpooledBufferChunkStorage.at(localLastAllocatedChunkKey);
@@ -219,7 +256,11 @@ UnpooledChunksManager::getUnpooledBuffer(const size_t neededSize, size_t alignme
                 /// All memory segments have been removed, therefore, we can deallocate the unpooled chunk
                 const auto extractedChunk = lockedLocalUnpooledBufferData->chunks.extract(copyOLastChunkPtr);
                 const auto& extractedChunkControlBlock = extractedChunk.mapped();
-                lockedLocalUnpooledBufferData->lastAllocateChunkKey = nullptr;
+                /// A large buffer's own chunk is never the current shared chunk, which stays in use.
+                if (lockedLocalUnpooledBufferData->lastAllocateChunkKey == copyOLastChunkPtr)
+                {
+                    lockedLocalUnpooledBufferData->lastAllocateChunkKey = nullptr;
+                }
                 lockedLocalUnpooledBufferData.unlock();
                 /// Clear all poison (redzones + released data regions) before returning the chunk to the allocator.
                 ASAN_UNPOISON_MEMORY_REGION(extractedChunkControlBlock.startOfChunk, extractedChunkControlBlock.totalSize);

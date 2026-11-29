@@ -203,4 +203,33 @@ TEST(UnpooledBufferTests, UnpooledMemoryBudgetIsEnforcedAndReleased)
     ASSERT_TRUE(bufferAfterRelease.has_value());
 }
 
+/// A large buffer gets a chunk of its own, which counts against the budget only while the buffer lives. Small buffers that
+/// live longer must not keep it, and the large buffers must not inflate the chunks of the small ones (ten times the rolling
+/// average of the requested sizes). Like the frames of a video query: a large image per frame that is released soon, and a
+/// small result per frame that is kept.
+TEST(UnpooledBufferTests, LargeBuffersReleaseTheirBudget)
+{
+    constexpr size_t unpooledBudgetInBytes = 64 * 1024 * 1024; /// 64 MiB
+    constexpr uint32_t poolBufferSize = 4096;
+    constexpr NES::BufferAlignment bufferAlignment{64};
+    constexpr size_t totalMemoryInBytes = unpooledBudgetInBytes + poolBufferSize;
+    const double unpooledMemoryFraction = static_cast<double>(unpooledBudgetInBytes) / static_cast<double>(totalMemoryInBytes);
+    const auto bufferManager = BufferManager::create(
+        totalMemoryInBytes, unpooledMemoryFraction, bufferAlignment, poolBufferSize, std::make_shared<NesDefaultMemoryAllocator>());
+
+    constexpr size_t largeSize = 20 * 1024 * 1024; /// 20 MiB, a third of the budget
+    constexpr size_t smallSize = 1024;
+    constexpr size_t frames = 50; /// 1000 MiB of large buffers in total, about 16 times the budget
+    std::vector<TupleBuffer> keptSmallBuffers;
+    for (size_t frame = 0; frame < frames; ++frame)
+    {
+        auto large = bufferManager->getUnpooledBuffer(largeSize);
+        ASSERT_TRUE(large.has_value()) << "large buffer of frame " << frame;
+        auto small = bufferManager->getUnpooledBuffer(smallSize);
+        ASSERT_TRUE(small.has_value()) << "small buffer of frame " << frame;
+        keptSmallBuffers.emplace_back(std::move(small.value()));
+    }
+    ASSERT_EQ(keptSmallBuffers.size(), frames);
+}
+
 }

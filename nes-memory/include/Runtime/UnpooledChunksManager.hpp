@@ -41,6 +41,8 @@ class UnpooledChunksManager
 {
     static constexpr auto NUM_PRE_ALLOCATED_CHUNKS = 10;
     static constexpr auto ROLLING_AVERAGE_UNPOOLED_BUFFER_SIZE = 100;
+    /// Buffers of at least this size get a chunk of their own, see allocateSpace.
+    static constexpr size_t LARGE_BUFFER_SIZE = 1024 * 1024;
 
     /// Needed for allocating and deallocating memory
     std::shared_ptr<std::pmr::memory_resource> memoryResource;
