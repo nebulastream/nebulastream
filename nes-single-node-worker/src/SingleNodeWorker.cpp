@@ -21,7 +21,6 @@
 #include <optional>
 #include <string>
 #include <utility>
-#include <unistd.h>
 #include <Identifiers/Identifiers.hpp>
 #include <Identifiers/NESStrongType.hpp>
 #include <Identifiers/NESStrongTypeFormat.hpp>
@@ -30,6 +29,7 @@
 #include <Runtime/NodeEngineBuilder.hpp>
 
 #include <Util/DumpMode.hpp>
+#include <Util/EventTrace.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
 #include <Util/PlanRenderer.hpp>
@@ -39,7 +39,7 @@
 #include <fmt/format.h>
 #include <CompositeStatisticListener.hpp>
 #include <ErrorHandling.hpp>
-#include <GoogleEventTracePrinter.hpp>
+#include <EventTraceStatisticListener.hpp>
 #include <NetworkOptions.hpp>
 #include <QueryCompiler.hpp>
 #include <QueryId.hpp>
@@ -61,13 +61,7 @@ SingleNodeWorker::SingleNodeWorker(const SingleNodeWorkerConfiguration& configur
     : listener(std::make_shared<CompositeStatisticListener>()), configuration(configuration)
 {
     NES_INFO("Starting SingleNodeWorker {}", host.getRawValue());
-    if (configuration.enableGoogleEventTrace)
-    {
-        auto googleTracePrinter = std::make_shared<GoogleEventTracePrinter>(
-            fmt::format("trace_{}_{:%Y-%m-%d_%H-%M-%S}_{:d}.json", host.getRawValue(), std::chrono::system_clock::now(), ::getpid()));
-        googleTracePrinter->start();
-        listener->addListener(googleTracePrinter);
-    }
+    NES_EVENT(listener->addListener(std::make_shared<EventTraceStatisticListener>()));
 
     nodeEngine = NodeEngineBuilder(configuration.workerConfiguration, copyPtr(listener)).build(host);
     compiler = std::make_unique<QueryCompilation::QueryCompiler>(configuration.workerConfiguration.defaultQueryExecution);
