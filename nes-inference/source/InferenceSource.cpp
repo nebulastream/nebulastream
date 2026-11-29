@@ -114,8 +114,9 @@ std::vector<uint64_t> parsePositions(const std::string& list)
     return positions;
 }
 
-/// How many buffers the channel holds per inference thread, so that a thread finds the next buffer when it ends an inference.
-constexpr size_t BUFFERS_PER_THREAD = 2;
+/// How many buffers the channel holds per inference thread, so that a thread finds the next buffer when it ends an inference. Each
+/// queued buffer stays allocated, so more would only hold more data in memory.
+constexpr size_t BUFFERS_PER_THREAD = 1;
 }
 
 Schema<QualifiedErasedConfigField, Ordered> InferenceSource::getConfigSchema()
