@@ -173,23 +173,10 @@ std::vector<int64_t> resolveShape(const TensorSpec& tensor, const size_t size)
 struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
 {
     OnnxCudaSharedModel(const std::filesystem::path& path, std::vector<TensorSpec> tensors, const std::vector<TensorSpec>& outputs)
-        : Impl(std::move(tensors)), env(ORT_LOGGING_LEVEL_WARNING, "nes-inference"), session(nullptr)
+        : Impl(std::move(tensors)), path(path), env(ORT_LOGGING_LEVEL_WARNING, "nes-inference")
     {
-        Ort::SessionOptions options;
-        options.SetIntraOpNumThreads(1);
-        options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-        OrtCUDAProviderOptionsV2* cuda = nullptr;
-        Ort::ThrowOnError(Ort::GetApi().CreateCUDAProviderOptions(&cuda));
-        const std::unique_ptr<OrtCUDAProviderOptionsV2, void (*)(OrtCUDAProviderOptionsV2*)> cudaOwner(
-            cuda, [](OrtCUDAProviderOptionsV2* owned) { Ort::GetApi().ReleaseCUDAProviderOptions(owned); });
-        /// The input sizes of a model like det2 change from frame to frame. The default (EXHAUSTIVE) benchmarks the convolution
-        /// algorithms again for each new size. The memory pool grows by the requested size, not by doubling (the default), which
-        /// ran out of the 40 GB of an A100 with det2's large frames.
-        const std::vector<const char*> keys{"device_id", "cudnn_conv_algo_search", "arena_extend_strategy"};
-        const std::vector<const char*> values{"0", "HEURISTIC", "kSameAsRequested"};
-        Ort::ThrowOnError(Ort::GetApi().UpdateCUDAProviderOptions(cuda, keys.data(), values.data(), keys.size()));
-        options.AppendExecutionProvider_CUDA_V2(*cuda);
-        session = Ort::Session(env, path.c_str(), options);
+        /// One session to check and match the tensors; each runtime then creates a session of its own.
+        const auto session = createSession();
 
         const Ort::AllocatorWithDefaultOptions allocator;
         std::vector<std::string> modelInputs;
@@ -227,14 +214,35 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
 
     [[nodiscard]] std::unique_ptr<RuntimeBackend> createBackend(std::shared_ptr<const SharedInferenceModel> model) const override;
 
+    /// A session on GPU 0. Each runtime has its own: with several threads on one session, the mapper (whose CropAndResize is an
+    /// ONNX Loop) ends in CUDA error 700 (illegal memory access) within seconds, also in Python with ONNX Runtime 1.22.0 alone.
+    /// A session of its own also gives each thread its own CUDA stream. The cost is a copy of the weights per runtime.
+    [[nodiscard]] Ort::Session createSession() const
+    {
+        Ort::SessionOptions options;
+        options.SetIntraOpNumThreads(1);
+        options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+        OrtCUDAProviderOptionsV2* cuda = nullptr;
+        Ort::ThrowOnError(Ort::GetApi().CreateCUDAProviderOptions(&cuda));
+        const std::unique_ptr<OrtCUDAProviderOptionsV2, void (*)(OrtCUDAProviderOptionsV2*)> cudaOwner(
+            cuda, [](OrtCUDAProviderOptionsV2* owned) { Ort::GetApi().ReleaseCUDAProviderOptions(owned); });
+        /// The input sizes of a model like det2 change from frame to frame. The default (EXHAUSTIVE) benchmarks the convolution
+        /// algorithms again for each new size. The memory pool grows by the requested size, not by doubling (the default), which
+        /// ran out of the 40 GB of an A100 with det2's large frames.
+        const std::vector<const char*> keys{"device_id", "cudnn_conv_algo_search", "arena_extend_strategy"};
+        const std::vector<const char*> values{"0", "HEURISTIC", "kSameAsRequested"};
+        Ort::ThrowOnError(Ort::GetApi().UpdateCUDAProviderOptions(cuda, keys.data(), values.data(), keys.size()));
+        options.AppendExecutionProvider_CUDA_V2(*cuda);
+        return Ort::Session(env, path.c_str(), options);
+    }
+
+    std::filesystem::path path;
     Ort::Env env;
-    /// Session::Run is thread-safe; the runtimes of all threads run it concurrently.
-    mutable Ort::Session session;
     std::vector<std::string> inputNames;
     std::vector<std::string> outputNames;
 };
 
-/// One concurrent inference of a shared ONNX Runtime session. The inputs are the caller's host memory (not copied); ONNX Runtime
+/// One concurrent inference of a model, with a session of its own. The inputs are the caller's host memory (not copied); ONNX Runtime
 /// copies them to the GPU and returns the outputs in host memory.
 class OnnxCudaRuntimeBackend final : public RuntimeBackend
 {
@@ -242,6 +250,7 @@ public:
     explicit OnnxCudaRuntimeBackend(std::shared_ptr<const SharedInferenceModel> owner)
         : owner(std::move(owner))
         , model(dynamic_cast<const OnnxCudaSharedModel&>(this->owner->implementation()))
+        , session(model.createSession())
         , memory(Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault))
     {
         /// Returns the unused memory of the GPU's pool after each inference: with input sizes that change per frame, the pool
@@ -265,7 +274,7 @@ public:
 
     void infer() override
     {
-        outputs = model.session.Run(
+        outputs = session.Run(
             runOptions, inputNames.data(), inputValues.data(), inputValues.size(), outputNames.data(), outputNames.size());
     }
 
@@ -280,6 +289,7 @@ public:
 private:
     std::shared_ptr<const SharedInferenceModel> owner;
     const OnnxCudaSharedModel& model;
+    Ort::Session session;
     Ort::MemoryInfo memory;
     Ort::RunOptions runOptions;
     std::vector<Ort::Value> inputValues;
