@@ -18,7 +18,7 @@ use futures::SinkExt;
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::select;
@@ -118,6 +118,18 @@ fn close_and_drain(queue: &ChannelCommandQueueListener) {
     while queue.try_recv().is_ok() {}
 }
 
+/// Buffers that left the software queue of a channel, published by its channel handler for monitoring. Shared by all
+/// handlers of the channel, so it survives reconnects.
+#[derive(Default)]
+pub(super) struct ChannelStats {
+    /// Taken from the software queue but not written to the network yet.
+    pub pending_writes: AtomicUsize,
+    /// Written to the network and waiting for the receiver's acknowledgment.
+    pub awaiting_ack: AtomicUsize,
+    /// Buffers written to the network so far, counting a buffer again when it is resent after a nack or reconnect.
+    pub sent: AtomicU64,
+}
+
 /// Core event loop handler for a sender-side data channel.
 ///
 /// `ChannelHandler` implements a reliable, ordered data transmission protocol with
@@ -157,6 +169,7 @@ pub(super) struct ChannelHandler<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> {
     reader: DataChannelSenderReader<R>,
     queue: ChannelCommandQueueListener,
     max_pending_acks: usize,
+    stats: Arc<ChannelStats>,
 }
 
 enum ErrorOrStatus {
@@ -172,6 +185,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
         reader: DataChannelSenderReader<R>,
         writer: DataChannelSenderWriter<W>,
         max_pending_acks: usize,
+        stats: Arc<ChannelStats>,
     ) -> Self {
         Self {
             cancellation_token,
@@ -181,6 +195,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
             writer,
             queue,
             max_pending_acks,
+            stats,
         }
     }
     /// Handles commands from the `SenderChannel` (software side).
@@ -274,6 +289,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
         writer: &mut DataChannelSenderWriter<W>,
         pending_writes: &mut VecDeque<TupleBuffer>,
         wait_for_ack: &mut HashMap<OriginSequenceNumber, TupleBuffer>,
+        sent: &AtomicU64,
     ) -> InternalResult<()> {
         let Some(buffer) = pending_writes.front() else {
             return Ok(());
@@ -292,6 +308,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
         match result {
             Ok(()) => {
                 // feed() succeeded — now move to wait_for_ack
+                sent.fetch_add(1, Ordering::Relaxed);
                 let buffer = pending_writes.pop_front().expect("BUG: was front");
                 assert!(
                     wait_for_ack.insert(sequence_number, buffer).is_none(),
@@ -392,6 +409,12 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
     /// entering `select!` so the receiver can see previously fed data and send acks.
     async fn run_internal(&mut self) -> core::result::Result<(), ErrorOrStatus> {
         loop {
+            self.stats
+                .pending_writes
+                .store(self.pending_writes.len(), Ordering::Relaxed);
+            self.stats
+                .awaiting_ack
+                .store(self.wait_for_ack.len(), Ordering::Relaxed);
             let should_read_from_software = self.wait_for_ack.len() < self.max_pending_acks;
             let should_read_from_other_side = !self.wait_for_ack.is_empty();
             let should_send_pending = !self.pending_writes.is_empty();
@@ -409,7 +432,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
                 request = Self::read_from_software(&self.cancellation_token, &mut self.queue), if should_read_from_software => {
                     self.handle_request(request?).await?;
                 },
-                send_result = Self::send_pending(&self.cancellation_token, &mut self.writer, &mut self.pending_writes, &mut self.wait_for_ack), if should_send_pending => {
+                send_result = Self::send_pending(&self.cancellation_token, &mut self.writer, &mut self.pending_writes, &mut self.wait_for_ack, &self.stats.sent), if should_send_pending => {
                     send_result?;
                 },
                 _ = tokio::time::sleep(Duration::from_secs(10)) => {
@@ -513,6 +536,7 @@ async fn channel_handler(
         reader,
         writer,
         pending_channel.max_pending_acks,
+        pending_channel.stats,
     );
     handler.run().await
 }

@@ -28,6 +28,7 @@
 #include <vector>
 #include <Identifiers/Identifiers.hpp>
 #include <Sources/SourceReturnType.hpp>
+#include <Util/EventTrace.hpp>
 #include <Util/Overloaded.hpp>
 #include <EngineLogger.hpp>
 #include <ErrorHandling.hpp>
@@ -59,6 +60,7 @@ SourceReturnType::EmitFunction emitFunction(
             Overloaded{
                 [&](const SourceReturnType::Data& data)
                 {
+                    NES_EVENT(EventTrace::sourceEmitted(EventTrace::keyOf(data.buffer), successors));
                     for (const auto& successor : successors)
                     {
                         {

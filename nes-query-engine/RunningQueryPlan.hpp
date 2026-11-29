@@ -82,6 +82,8 @@ struct RunningQueryPlanNode
     void fail(Exception exception) const;
 
     PipelineId id;
+    /// Set from the NES_LATENCY_TRACE_QUERY filter when the pipeline is created.
+    std::atomic_bool latencyTraced = false;
 
     std::atomic_bool requiresTermination = false;
     std::atomic<ssize_t> pendingTasks = 0;
