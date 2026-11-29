@@ -405,10 +405,8 @@ LogicalOperator splitInferModelOperator(DecompositionContext& context, const Typ
         {Identifier::parse("inputs"), positions(model.getSchema().inputs)},
         {Identifier::parse("outputs"), positions(model.getSchema().outputs)},
         {Identifier::parse("threads"), std::to_string(execution.threads)},
-        {Identifier::parse("device"), execution.device},
-        /// Each buffer the source passes on stays allocated until the next pipeline is done with it. One per thread keeps the
-        /// threads busy; more would only hold more frames in memory.
-        {Identifier::parse("max_inflight_buffers"), std::to_string(context.inferenceThreads)}};
+        /// The source keeps the worker's default limit of buffers that no pipeline has taken yet (worker.default_max_inflight_buffers).
+        {Identifier::parse("device"), execution.device}};
     const auto sourceDescriptor = context.sourceCatalog->getAnonymousSource(
         InferenceType, fields, Host(node.getRawValue()), {{InputFormatterDescriptor::TYPE_FIELD.getName(), "NATIVE"}}, sourceConfig);
     INVARIANT(sourceDescriptor.has_value(), "Invalid source descriptor config for an inference source");
