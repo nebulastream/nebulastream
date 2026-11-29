@@ -870,3 +870,24 @@ processing 35-195 s, teardown about 30 s.
 M4_SET_...=... M4_CPUS=64-127 M4_MEMORY_BYTES=68719476736 run_m4_videos.sh ...   # fills the caches (318 s)
 M4_SET_...=... M4_CPUS=64-127 M4_MEMORY_BYTES=68719476736 profile_m4.sh <build> /data-ssd/lukas/kaggle-nfl OUT 57594_000923_Sideline
 ```
+
+### M4: compiled mode, and cuDNN planning as the bottleneck on the GPU (2026-11-29)
+
+**All earlier M4 times in this file ran in interpreter mode** (`execution_mode=INTERPRETER` in run_m4_videos.sh).
+From commit 7fe759db2e on, run_m4_videos.sh runs compiled by default (`M4_EXECUTION_MODE`); measurements use compiled mode.
+
+All three models on the GPU (4 threads each), 64 GB, warm caches, under perf: compiled 225 s, interpreted 234 s. The
+submissions contain the same rows (only their order differs; same score, weighted 0.9828). The interpreted record access
+(about 2 cores) is gone, but the wall time hardly changes, so it was not on the critical path.
+
+The processing phase (40-160 s, 7.4 cores on average) in compiled mode (`perf_phases.py processing=40-160`):
+- About 25 % of the CPU samples are cuDNN choosing convolution algorithms (`EngineHeuristics`, `EngineConfig::finalize`)
+  in the threads of the inference sources. cuDNN plans each convolution again for each new input size, per session.
+  57594_000923 Sideline has 70 different det2 sizes (32 on average over the 20 videos), and each of the 4 sessions of a
+  model plans each size itself. While a thread plans on the CPU, its GPU work waits: the GPU is busy 13 % of the time.
+- About 10 % are copies of VARSIZED values (the images) when an emit writes them into its output buffer
+  (`getRecordBufferStore`, `memmove`).
+
+A first guess, that the in-flight limit of the inference sources (set to their thread count) throttled the pipelines
+after them, was wrong: the limit counts buffers that no pipeline has taken yet, and with settings per model it was 0 (no
+own limit, so the default of 64). Commit 2cefe306cc removes the override.
