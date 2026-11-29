@@ -891,3 +891,28 @@ The processing phase (40-160 s, 7.4 cores on average) in compiled mode (`perf_ph
 A first guess, that the in-flight limit of the inference sources (set to their thread count) throttled the pipelines
 after them, was wrong: the limit counts buffers that no pipeline has taken yet, and with settings per model it was 0 (no
 own limit, so the default of 64). Commit 2cefe306cc removes the override.
+
+### M4: session pool keyed by input shape (2026-11-29)
+
+ONNX Runtime keeps the plan of the last input shape per session only (det2, one session, heuristic search: same size
+37-52 ms, size changed 230-260 ms; exhaustive search: about 1.6 s on a change). det2's size flickers between neighbouring
+frames (1600×2816 and 1600×2880 on 57594_000923 Sideline: `stage2_hw` rounds down to steps of 64 at a boundary), so with 4
+sessions taking frames in turn, 67 % of the frames planned (48 % on average over the 20 videos; routed by size: 20 % / 9 %).
+An idle det2 session holds about 125 MiB on the GPU (32 sessions after one inference each: 4.4 GB with shrinking).
+
+Commits 15ceb11822, 5c5817fdf7: a GPU model runs on a pool of sessions. A run takes an idle session that last ran the same
+input shapes, else a new one up to a cap, else the least recently used idle one; one inference per session at a time.
+`CREATE MODEL ... SET ('GPU' AS DEVICE, n AS THREADS, m AS SESSIONS)` sets the cap (default 32, or
+NES_ONNXRUNTIME_MAX_SESSIONS); NES_ONNXRUNTIME_ARENA_SHRINK=0 turns off returning the GPU pool memory after each run.
+
+M4, compiled, all models on the GPU with 4 threads, 64 GB, under perf:
+
+| Sessions | Wall time | GPU memory | cuDNN planning in the processing phase |
+|---|---|---|---|
+| one per thread | 225 s | 16.8 GB | about 25 % of 886 CPU s |
+| pool (32 per model), shrinking | 227 s | 22.3 GB | about 10 % of 805 CPU s |
+| pool (16 for det2 and mapper), no shrinking | failed after 91 s: GPU out of memory while loading the mapper | 40.4 GB | - |
+
+Same rows in the submission. The pool removes most of the planning, but the wall time stays: planning was not on the
+critical path. Not found yet what is; about 25 % of the processing CPU time copies VARSIZED values in emits
+(`getRecordBufferStore`, `memmove`).
