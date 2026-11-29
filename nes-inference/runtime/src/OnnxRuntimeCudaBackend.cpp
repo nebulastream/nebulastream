@@ -187,11 +187,12 @@ std::vector<int64_t> resolveShape(const TensorSpec& tensor, const size_t size)
 
 struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
 {
-    OnnxCudaSharedModel(const std::filesystem::path& path, std::vector<TensorSpec> tensors, const std::vector<TensorSpec>& outputs)
+    OnnxCudaSharedModel(
+        const std::filesystem::path& path, std::vector<TensorSpec> tensors, const std::vector<TensorSpec>& outputs, const size_t sessions)
         : Impl(std::move(tensors))
         , path(path)
         , env(ORT_LOGGING_LEVEL_WARNING, "nes-inference")
-        , maxSessions(std::max<size_t>(1, environmentNumber("NES_ONNXRUNTIME_MAX_SESSIONS", 32)))
+        , maxSessions(sessions > 0 ? sessions : std::max<size_t>(1, environmentNumber("NES_ONNXRUNTIME_MAX_SESSIONS", 32)))
         , shrinkArena(environmentNumber("NES_ONNXRUNTIME_ARENA_SHRINK", 1) != 0)
     {
         /// One session to check and match the tensors; it becomes the first session of the pool.
@@ -338,7 +339,7 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
     Ort::Env env;
     std::vector<std::string> inputNames;
     std::vector<std::string> outputNames;
-    /// Most sessions of the pool (NES_ONNXRUNTIME_MAX_SESSIONS, default 32). An idle session holds its weights (about 125 MiB
+    /// Most sessions of the pool (the model's SESSIONS, else NES_ONNXRUNTIME_MAX_SESSIONS, else 32). An idle session holds its weights (about 125 MiB
     /// for det2) and, without shrinking, the GPU memory of its last run.
     size_t maxSessions;
     /// Whether a run returns the unused memory of its session's GPU pool (NES_ONNXRUNTIME_ARENA_SHRINK, default 1). With input
@@ -436,12 +437,12 @@ std::unique_ptr<RuntimeBackend> OnnxCudaSharedModel::createBackend(std::shared_p
 }
 
 std::shared_ptr<const SharedInferenceModel>
-SharedInferenceModel::compileOnnxCuda(const std::filesystem::path& onnxModel, const CompiledModel& model)
+SharedInferenceModel::compileOnnxCuda(const std::filesystem::path& onnxModel, const CompiledModel& model, const size_t sessions)
 {
     loadOnnxRuntime();
     try
     {
-        return std::make_shared<const SharedInferenceModel>(std::make_unique<OnnxCudaSharedModel>(onnxModel, model.getInputs(), model.getOutputs()));
+        return std::make_shared<const SharedInferenceModel>(std::make_unique<OnnxCudaSharedModel>(onnxModel, model.getInputs(), model.getOutputs(), sessions));
     }
     catch (const Ort::Exception& exception)
     {

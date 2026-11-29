@@ -113,6 +113,24 @@ const ConfigField<std::string> DEVICE{
     },
     std::string{"CPU"},
     "CPU"};
+const ConfigField<uint64_t> SESSIONS{
+    Identifier::parse("SESSIONS"),
+    "On the GPU: most ONNX Runtime sessions of the model, one per input shape in use; 0 for the default",
+    [](const ConfigLiteral& literal) -> std::expected<uint64_t, Exception>
+    {
+        return NES::tryGetOr<int64_t>(literal, expectedType<int64_t>())
+            .and_then(
+                [](const int64_t value) -> std::expected<uint64_t, Exception>
+                {
+                    if (value < 0)
+                    {
+                        return std::unexpected{InvalidConfigParameter("An inference source cannot have {} sessions", value)};
+                    }
+                    return static_cast<uint64_t>(value);
+                });
+    },
+    uint64_t{0},
+    "0"};
 /// NOLINTEND(bugprone-throwing-static-initialization,cert-err58-cpp)
 
 std::vector<uint64_t> parsePositions(const std::string& list)
@@ -140,7 +158,7 @@ constexpr size_t BUFFERS_PER_THREAD = 1;
 
 Schema<QualifiedErasedConfigField, Ordered> InferenceSource::getConfigSchema()
 {
-    return createConfigSchema(Identifier::parse("INFERENCE_SOURCE"), CHANNEL, MODEL, INPUTS, OUTPUTS, THREADS, DEVICE);
+    return createConfigSchema(Identifier::parse("INFERENCE_SOURCE"), CHANNEL, MODEL, INPUTS, OUTPUTS, THREADS, DEVICE, SESSIONS);
 }
 
 std::expected<InferenceSourceConfig, Exception> InferenceSourceConfig::fromConfig(const InstantiatedConfig& config)
@@ -151,7 +169,8 @@ std::expected<InferenceSourceConfig, Exception> InferenceSourceConfig::fromConfi
         .inputs = config.get(INPUTS),
         .outputs = config.get(OUTPUTS),
         .threads = config.get(THREADS),
-        .device = config.get(DEVICE)};
+        .device = config.get(DEVICE),
+        .sessions = config.get(SESSIONS)};
 }
 
 InferenceSource::InferenceSource(const InferenceSourceConfig& config, const SourceDescriptor& sourceDescriptor) : config(config)
@@ -208,7 +227,7 @@ void InferenceSource::open(std::shared_ptr<AbstractBufferProvider> provider)
     {
         NES_WARNING("Model '{}' has no ONNX file and runs on the CPU", config.model);
     }
-    const auto shared = onGpu ? SharedInferenceModel::compileOnnxCuda(modelPath, *compiled) : SharedInferenceModel::compile(*compiled, config.threads);
+    const auto shared = onGpu ? SharedInferenceModel::compileOnnxCuda(modelPath, *compiled, config.sessions) : SharedInferenceModel::compile(*compiled, config.threads);
     runtimes.resize(config.threads);
     for (auto& runtime : runtimes)
     {

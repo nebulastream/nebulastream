@@ -42,7 +42,9 @@ public:
     /// the order of the model's declared fields, which are matched to the ONNX model's tensors by name (else by position).
     /// ONNX Runtime is loaded at the first call from the file NES_ONNXRUNTIME_LIBRARY names (default: libonnxruntime.so.1.22.0
     /// from the library path); the CUDA libraries it needs must be on the library path.
-    static std::shared_ptr<const SharedInferenceModel> compileOnnxCuda(const std::filesystem::path& onnxModel, const CompiledModel& model);
+    /// `sessions` caps the ONNX Runtime sessions of the model, one per input shape in use (0: NES_ONNXRUNTIME_MAX_SESSIONS, else 32).
+    static std::shared_ptr<const SharedInferenceModel>
+    compileOnnxCuda(const std::filesystem::path& onnxModel, const CompiledModel& model, size_t sessions);
 
     explicit SharedInferenceModel(std::unique_ptr<Impl> impl);
     ~SharedInferenceModel();

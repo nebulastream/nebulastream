@@ -263,6 +263,9 @@ struct ModelExecution
 {
     std::string device = "CPU";
     uint64_t threads = 0;
+    /// On the GPU: most ONNX Runtime sessions, one per input shape in use; 0 for the default. A model with fixed input shapes
+    /// never needs more sessions than threads.
+    uint64_t sessions = 0;
 
     bool operator==(const ModelExecution&) const = default;
 };

@@ -278,7 +278,7 @@ std::expected<CreateModelStatementResult, Exception> ModelStatementHandler::oper
             statement.name,
             statement.path,
             ModelSchema{.inputs = statement.inputs, .outputs = statement.outputs},
-            ModelExecution{.device = statement.device, .threads = statement.threads});
+            ModelExecution{.device = statement.device, .threads = statement.threads, .sessions = statement.sessions});
     }
     catch (const Exception& e)
     {

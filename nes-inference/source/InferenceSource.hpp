@@ -60,6 +60,8 @@ struct InferenceSourceConfig
     /// CPU (OpenVINO) or GPU (prototype: ONNX Runtime with CUDA, for a model registered from an .onnx file or with an .onnx file of the
     /// same name next to it; others stay on the CPU).
     std::string device = "CPU";
+    /// On the GPU: most ONNX Runtime sessions of the model, one per input shape in use; 0 for the default.
+    uint64_t sessions = 0;
 
     static std::expected<InferenceSourceConfig, Exception> fromConfig(const InstantiatedConfig& config);
 };
