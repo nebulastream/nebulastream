@@ -32,6 +32,7 @@
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Iterators/BFSIterator.hpp>
+#include <Operators/InferModelLogicalOperator.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
@@ -72,6 +73,7 @@ struct DecompositionContext
     /// NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members) deliberate const-ref in local helper struct
     const QueryOptimizerNetworkConfiguration& config;
     UdfProcessLayout udfProcessLayout;
+    uint64_t inferenceThreads;
     SharedPtr<const SourceCatalog> sourceCatalog;
     SharedPtr<const SinkCatalog> sinkCatalog;
     SharedPtr<const WorkerCatalog> workerCatalog;
@@ -348,6 +350,55 @@ LogicalOperator splitOutOfProcessUdfOperator(DecompositionContext& context, cons
     return SourceDescriptorLogicalOperator::create(sourceDescriptor.value())->withTraitSet(std::move(sourceTraitSet));
 }
 
+/// Replaces a model operator by an `Inference` sink and source on its node, when the model runs on inference threads of its own
+/// (optimizer.inference_threads). The sink becomes a plan of its own; the source takes the operator's place in the current plan. The
+/// buffers in between hold the fields of the child and the slots of the outputs, which the source fills in.
+LogicalOperator splitInferModelOperator(DecompositionContext& context, const TypedLogicalOperator<InferModelLogicalOperator>& infer)
+{
+    const auto child = infer->getChild();
+    const auto node = getPlacementFor(infer);
+    const auto fields = infer.getTraitSet().get<FieldOrderingTrait>()->getOrderedFields();
+    const auto& model = infer->getModel();
+    const auto positions = [&](const Schema<UnqualifiedUnboundField, Ordered>& modelFields)
+    {
+        return fmt::format(
+            "{}",
+            fmt::join(
+                modelFields
+                    | std::views::transform([&](const auto& field) { return fieldPosition(fields, *field.getFullyQualifiedName().begin()); }),
+                ","));
+    };
+
+    static const auto InferenceType = Identifier::parse("Inference");
+    const auto channel = ChannelId(generateUUID()).getRawValue();
+    const auto sinkDescriptor = context.sinkCatalog->getAnonymousSink(
+        child.getTraitSet().get<FieldOrderingTrait>()->getOrderedFields(),
+        InferenceType,
+        Host(node.getRawValue()),
+        {{Identifier::parse("channel"), channel}, {Identifier::parse("output_format"), "NATIVE"}},
+        {});
+    INVARIANT(sinkDescriptor.has_value(), "Invalid sink descriptor config for an inference sink");
+    /// The sink takes the fields of its child. Its field ordering is the one of the buffers, which also hold the slots of the outputs.
+    auto sinkTraitSet = child.getTraitSet()
+        | std::views::filter([](const auto& trait) { return trait.getTypeInfo() != typeid(FieldOrderingTrait); })
+        | std::ranges::to<TraitSet>();
+    sinkTraitSet.insert(FieldOrderingTrait{fields});
+    context.addPlanToNode(
+        SinkLogicalOperator::create(child, sinkDescriptor.value())->withTraitSet(std::move(sinkTraitSet)).withInferredSchema(), node);
+
+    const std::unordered_map<Identifier, std::string> sourceConfig{
+        {Identifier::parse("channel"), channel},
+        {Identifier::parse("model"), model.getPath().string()},
+        {Identifier::parse("inputs"), positions(model.getSchema().inputs)},
+        {Identifier::parse("outputs"), positions(model.getSchema().outputs)},
+        {Identifier::parse("threads"), std::to_string(context.inferenceThreads)},
+        {Identifier::parse("max_inflight_buffers"), std::to_string(UDF_PROCESS_SOURCE_INFLIGHT_BUFFERS)}};
+    const auto sourceDescriptor = context.sourceCatalog->getAnonymousSource(
+        InferenceType, fields, Host(node.getRawValue()), {{InputFormatterDescriptor::TYPE_FIELD.getName(), "NATIVE"}}, sourceConfig);
+    INVARIANT(sourceDescriptor.has_value(), "Invalid source descriptor config for an inference source");
+    return SourceDescriptorLogicalOperator::create(sourceDescriptor.value())->withTraitSet(infer.getTraitSet());
+}
+
 LogicalOperator decomposePlanRecursive(DecompositionContext& context, const LogicalOperator& op)
 {
     std::vector<LogicalOperator> assignedChildren;
@@ -364,6 +415,11 @@ LogicalOperator decomposePlanRecursive(DecompositionContext& context, const Logi
     {
         return splitOutOfProcessUdfOperator(context, udf.value());
     }
+    if (const auto infer = assigned.tryGetAs<InferModelLogicalOperator>(); infer.has_value() && context.inferenceThreads > 0
+        && infer.value().getTraitSet().get<MemoryLayoutTypeTrait>()->memoryLayout == MemoryLayoutType::ROW_LAYOUT)
+    {
+        return splitInferModelOperator(context, infer.value());
+    }
     return assigned;
 }
 }
@@ -375,7 +431,10 @@ QueryDecomposer::QueryDecomposer(
 }
 
 DistributedLogicalPlan QueryDecomposer::decompose(
-    const LogicalPlan& placedPlan, const QueryOptimizerNetworkConfiguration& configuration, const UdfProcessLayout udfProcessLayout)
+    const LogicalPlan& placedPlan,
+    const QueryOptimizerNetworkConfiguration& configuration,
+    const UdfProcessLayout udfProcessLayout,
+    const uint64_t inferenceThreads)
 {
     PRECONDITION(placedPlan.getRootOperators().size() == 1, "BUG: query decomposition requires a single root operator");
     PRECONDITION(
@@ -387,6 +446,7 @@ DistributedLogicalPlan QueryDecomposer::decompose(
         .plansByNode = {},
         .config = configuration,
         .udfProcessLayout = udfProcessLayout,
+        .inferenceThreads = inferenceThreads,
         .sourceCatalog = copyPtr(sourceCatalog),
         .sinkCatalog = copyPtr(sinkCatalog),
         .workerCatalog = copyPtr(workerCatalog)};

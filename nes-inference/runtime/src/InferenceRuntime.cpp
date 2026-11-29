@@ -57,8 +57,22 @@ void InferenceRuntime::setup(const CompiledModel& model)
 {
     impl->backend = createRuntimeBackend();
     impl->backend->setup(model);
-    const auto& first = model.getInputs().front();
-    if (model.getInputs().size() == 1 && first.isStatic())
+    createStaging(model.getInputs());
+}
+
+void InferenceRuntime::setup(std::shared_ptr<const SharedInferenceModel> model)
+{
+    const auto& inputs = model->getInputs();
+    auto backend = std::make_unique<OpenVinoRuntimeBackend>();
+    backend->setup(std::move(model));
+    impl->backend = std::move(backend);
+    createStaging(inputs);
+}
+
+void InferenceRuntime::createStaging(const std::vector<TensorSpec>& inputs)
+{
+    const auto& first = inputs.front();
+    if (inputs.size() == 1 && first.isStatic())
     {
         stagingSize = elementSize(first.type) * first.elementCount();
         /// NOLINTNEXTLINE(modernize-avoid-c-arrays) dynamic byte buffer requires array form

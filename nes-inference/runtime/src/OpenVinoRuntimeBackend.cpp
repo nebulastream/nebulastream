@@ -126,6 +126,25 @@ public:
             ov::hint::enable_cpu_pinning(false));
     }
 
+    /// One compiled model for `streams` concurrent inferences: the CPU plugin keeps one graph (intermediate buffers) per stream
+    /// and shares the weights, and runs the inferences of each stream on a thread of its own.
+    ov::CompiledModel compileShared(const CompiledModel& model, const size_t streams)
+    {
+        std::shared_ptr<ov::Model> readModel;
+        {
+            const std::scoped_lock lock(mutex);
+            readModel = getOrRead(model);
+        }
+        return core.compile_model(
+            readModel,
+            "CPU",
+            ov::hint::execution_mode(ov::hint::ExecutionMode::ACCURACY),
+            ov::hint::performance_mode(ov::hint::PerformanceMode::THROUGHPUT),
+            ov::num_streams(static_cast<int>(streams)),
+            ov::inference_num_threads(static_cast<int>(streams)),
+            ov::hint::enable_cpu_pinning(false));
+    }
+
 private:
     OpenVinoRuntime() = default;
 
@@ -190,12 +209,46 @@ private:
 };
 }
 
+std::shared_ptr<const SharedInferenceModel> SharedInferenceModel::compile(const CompiledModel& model, const size_t streams)
+{
+    PRECONDITION(streams > 0, "A shared model needs at least one stream");
+    auto impl = std::make_unique<Impl>(Impl{.compiledModel = OpenVinoRuntime::instance().compileShared(model, streams), .inputs = model.getInputs()});
+    const auto actual = impl->compiledModel.get_property(ov::num_streams);
+    NES_INFO("Compiled a shared model with {} streams (asked for {})", actual.num, streams);
+    return std::make_shared<const SharedInferenceModel>(std::move(impl));
+}
+
+SharedInferenceModel::SharedInferenceModel(std::unique_ptr<Impl> impl) : impl(std::move(impl))
+{
+}
+
+SharedInferenceModel::~SharedInferenceModel() = default;
+
+const std::vector<TensorSpec>& SharedInferenceModel::getInputs() const
+{
+    return impl->inputs;
+}
+
+void OpenVinoRuntimeBackend::setInputs(const std::vector<TensorSpec>& specs)
+{
+    inputs = specs;
+    inputTypes = inputs | std::views::transform([](const TensorSpec& tensor) { return toOpenVinoType(tensor.type); }) | std::ranges::to<std::vector>();
+}
+
 void OpenVinoRuntimeBackend::setup(const CompiledModel& model)
 {
     compiledModel = OpenVinoRuntime::instance().compile(model);
     inferRequest = compiledModel.create_infer_request();
-    inputs = model.getInputs();
-    inputTypes = inputs | std::views::transform([](const TensorSpec& tensor) { return toOpenVinoType(tensor.type); }) | std::ranges::to<std::vector>();
+    setInputs(model.getInputs());
+}
+
+void OpenVinoRuntimeBackend::setup(std::shared_ptr<const SharedInferenceModel> model)
+{
+    sharedModel = std::move(model);
+    /// ov::CompiledModel is a handle; create_infer_request does not change the model.
+    auto compiled = sharedModel->implementation().compiledModel;
+    inferRequest = compiled.create_infer_request();
+    setInputs(sharedModel->getInputs());
 }
 
 void OpenVinoRuntimeBackend::setInput(const size_t index, const std::byte* data, const size_t size)
@@ -247,6 +300,8 @@ void OpenVinoRuntimeBackend::setInput(const size_t index, const std::byte* data,
 
 void OpenVinoRuntimeBackend::infer()
 {
+    /// With a shared model of several streams, OpenVINO runs the inference on the thread of a free stream, which uses that
+    /// stream's graph, and the calling thread waits.
     inferRequest.infer();
 }
 

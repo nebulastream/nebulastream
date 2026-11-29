@@ -15,28 +15,44 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
 #include <span>
 #include <vector>
 #include <openvino/core/shape.hpp>
 #include <openvino/core/type/element_type.hpp>
 #include <openvino/runtime/compiled_model.hpp>
 #include <openvino/runtime/infer_request.hpp>
+#include <InferenceRuntime.hpp>
 #include <Model.hpp>
 #include <RuntimeBackend.hpp>
 
 namespace NES
 {
+
+/// One OpenVINO compiled model with a stream per concurrent inference (THROUGHPUT mode).
+struct SharedInferenceModel::Impl
+{
+    ov::CompiledModel compiledModel;
+    std::vector<TensorSpec> inputs;
+};
+
 class OpenVinoRuntimeBackend final : public RuntimeBackend
 {
 public:
     void setup(const CompiledModel& model) override;
+    /// An infer request of a shared model, whose inferences run on the model's stream threads.
+    void setup(std::shared_ptr<const SharedInferenceModel> model);
     void setInput(size_t index, const std::byte* data, size_t size) override;
     void infer() override;
     [[nodiscard]] std::span<const std::byte> getOutput(size_t index) override;
 
 private:
+    void setInputs(const std::vector<TensorSpec>& specs);
+
     /// Owned by this worker thread alone, so its inferences never wait on another thread's (see `OpenVinoRuntime`).
     ov::CompiledModel compiledModel;
+    /// Set instead of `compiledModel` for an infer request of a shared model.
+    std::shared_ptr<const SharedInferenceModel> sharedModel;
     ov::InferRequest inferRequest;
     std::vector<TensorSpec> inputs;
     std::vector<ov::element::Type> inputTypes;

@@ -47,7 +47,8 @@ public:
     DistributedLogicalPlan decompose(
         const LogicalPlan& placedPlan,
         const QueryOptimizerNetworkConfiguration& networkConfiguration,
-        UdfProcessLayout udfProcessLayout = UdfProcessLayout::ARROW);
+        UdfProcessLayout udfProcessLayout = UdfProcessLayout::ARROW,
+        uint64_t inferenceThreads = 0);
 };
 
 }

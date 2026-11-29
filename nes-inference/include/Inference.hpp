@@ -36,6 +36,10 @@ struct CompileError
 /// Import a model from a file.
 std::expected<ImportedModel, ImportError> importModel(const std::filesystem::path& modelPath);
 
+/// Import a model from a file, or return the model a former call imported from the same file, if the file did not change since.
+/// The cache keeps each model for the lifetime of the process.
+std::expected<ImportedModel, ImportError> importModelCached(const std::filesystem::path& modelPath);
+
 /// Compile a previously imported model so it can be executed by the runtime.
 std::expected<CompiledModel, CompileError> compileModel(const ImportedModel& imported);
 

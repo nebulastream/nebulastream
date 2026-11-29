@@ -312,7 +312,7 @@ RegisteredModel RegisteredModel::create(std::string name, std::filesystem::path 
 
     /// Coordinator-side: only import the model — signature is scraped during
     /// import. The compile step runs later on the worker, during lowering.
-    auto imported = importModel(path);
+    auto imported = importModelCached(path);
     if (!imported)
     {
         throw CannotLoadModel("Failed to import model '{}': {}", name, imported.error().message);

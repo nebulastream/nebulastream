@@ -49,14 +49,18 @@ struct QueryOptimizerConfiguration
     QueryOptimizerConfiguration(
         StreamJoinStrategy joinStrategy,
         QueryOptimizerNetworkConfiguration network,
-        UdfProcessLayout udfProcessLayout = UdfProcessLayout::ARROW)
-        : joinStrategy(joinStrategy), network(network), udfProcessLayout(udfProcessLayout)
+        UdfProcessLayout udfProcessLayout = UdfProcessLayout::ARROW,
+        uint64_t inferenceThreads = 0)
+        : joinStrategy(joinStrategy), network(network), udfProcessLayout(udfProcessLayout), inferenceThreads(inferenceThreads)
     {
     }
 
     StreamJoinStrategy joinStrategy;
     QueryOptimizerNetworkConfiguration network;
     UdfProcessLayout udfProcessLayout;
+    /// With 0, a model operator runs in its pipeline, on the worker threads. Otherwise the plan is cut at each model operator into an
+    /// `Inference` sink and source, and the source runs the model on this many threads of its own, with one compiled model.
+    uint64_t inferenceThreads;
 
     static QueryOptimizerConfiguration fromConfig(const InstantiatedConfig& config);
 };

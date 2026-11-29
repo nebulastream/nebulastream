@@ -16,6 +16,10 @@
 
 #include <expected>
 #include <filesystem>
+#include <mutex>
+#include <string>
+#include <system_error>
+#include <unordered_map>
 
 #include <OpenVINO/OpenVinoImporter.hpp>
 #include <Model.hpp>
@@ -40,6 +44,34 @@ const OpenVinoImporter& sharedImporter()
 std::expected<ImportedModel, ImportError> importModel(const std::filesystem::path& modelPath)
 {
     return sharedImporter().importModel(modelPath);
+}
+
+std::expected<ImportedModel, ImportError> importModelCached(const std::filesystem::path& modelPath)
+{
+    struct Entry
+    {
+        std::filesystem::file_time_type modified;
+        ImportedModel model;
+    };
+    static std::mutex mutex;
+    static std::unordered_map<std::string, Entry> cache;
+
+    std::error_code error;
+    const auto canonical = std::filesystem::weakly_canonical(modelPath, error);
+    const auto key = (error ? modelPath : canonical).string();
+    const auto modified = std::filesystem::last_write_time(modelPath, error);
+    /// One import at a time: an import of the same model by another thread would only repeat the work.
+    const std::scoped_lock lock(mutex);
+    if (const auto found = cache.find(key); found != cache.end() && !error && found->second.modified == modified)
+    {
+        return found->second.model;
+    }
+    auto imported = importModel(modelPath);
+    if (imported && !error)
+    {
+        cache.insert_or_assign(key, Entry{.modified = modified, .model = *imported});
+    }
+    return imported;
 }
 
 std::expected<CompiledModel, CompileError> compileModel(const ImportedModel& imported)

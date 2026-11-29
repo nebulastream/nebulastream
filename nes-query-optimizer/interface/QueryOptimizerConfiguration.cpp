@@ -74,6 +74,25 @@ const ConfigField<UdfProcessLayout> UDF_PROCESS_LAYOUT{
     },
     UdfProcessLayout::ARROW,
     "ARROW"};
+const ConfigField<uint64_t> INFERENCE_THREADS{
+    Identifier::parse("inference_threads"),
+    "Threads of their own for each model operator (MODEL_INFERENCE), which share one compiled model; 0 runs the model on the worker "
+    "threads, in the pipeline of the operator.",
+    [](const ConfigLiteral& literal) -> std::expected<uint64_t, Exception>
+    {
+        return tryGetOr<int64_t>(literal, expectedType<int64_t>())
+            .and_then(
+                [](const int64_t value) -> std::expected<uint64_t, Exception>
+                {
+                    if (value < 0)
+                    {
+                        return std::unexpected{InvalidConfigParameter("Invalid inference_threads, must not be negative: {}", value)};
+                    }
+                    return static_cast<uint64_t>(value);
+                });
+    },
+    uint64_t{0},
+    "0"};
 /// NOLINTEND(bugprone-throwing-static-initialization)
 
 }
@@ -81,12 +100,12 @@ const ConfigField<UdfProcessLayout> UDF_PROCESS_LAYOUT{
 Schema<QualifiedErasedConfigField, Ordered> QueryOptimizerConfiguration::getConfigSchema()
 {
     return createConfigSchema(
-        Identifier::parse("optimizer"), JOIN_STRATEGY, UDF_PROCESS_LAYOUT, QueryOptimizerNetworkConfiguration::getConfigSchema());
+        Identifier::parse("optimizer"), JOIN_STRATEGY, UDF_PROCESS_LAYOUT, INFERENCE_THREADS, QueryOptimizerNetworkConfiguration::getConfigSchema());
 }
 
 QueryOptimizerConfiguration QueryOptimizerConfiguration::fromConfig(const InstantiatedConfig& config)
 {
-    return {config.get(JOIN_STRATEGY), QueryOptimizerNetworkConfiguration::fromConfig(config), config.get(UDF_PROCESS_LAYOUT)};
+    return {config.get(JOIN_STRATEGY), QueryOptimizerNetworkConfiguration::fromConfig(config), config.get(UDF_PROCESS_LAYOUT), config.get(INFERENCE_THREADS)};
 }
 
 }

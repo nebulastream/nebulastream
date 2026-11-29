@@ -157,6 +157,25 @@ LoweringRuleResultSubgraph LowerToPhysicalSink::apply(LogicalOperator logicalOpe
         wrapper->setChildren({emit});
         parent = emit;
     }
+    /// The inference source writes the model's outputs into the buffers, so they also hold the slots of the outputs, in the row
+    /// layout. The outputs are not in the records, thus the emit leaves their slots for the source to fill in.
+    static const auto InferenceType = Identifier::parse("Inference");
+    if (Identifier::parse(sinkDescriptorOpt->getSinkType()) == InferenceType)
+    {
+        const auto batchSchema = Schema<QualifiedUnboundField, Ordered>{traitSet.get<FieldOrderingTrait>()->getOrderedFields()};
+        const auto handlerId = getNextOperatorHandlerId();
+        auto emit = std::make_shared<PhysicalOperatorWrapper>(
+            EmitPhysicalOperator(handlerId, LowerSchemaProvider::lowerSchema(conf.operatorBufferSize, batchSchema, MemoryLayoutType::ROW_LAYOUT)),
+            inputSchemaWithRedirections,
+            batchSchema,
+            memoryLayoutType,
+            MemoryLayoutType::ROW_LAYOUT,
+            handlerId,
+            std::make_shared<EmitOperatorHandler>(),
+            PhysicalOperatorWrapper::PipelineLocation::EMIT);
+        wrapper->setChildren({emit});
+        parent = emit;
+    }
 
     auto leaves = [&]
     {

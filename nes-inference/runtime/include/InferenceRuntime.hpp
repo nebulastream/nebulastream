@@ -25,6 +25,31 @@
 namespace NES
 {
 
+/// A model compiled once for several concurrent inferences: the backend keeps one copy of the weights and one set of intermediate
+/// buffers per stream, and runs each inference on a thread of its own for that stream. Shared by the runtimes set up from it.
+class SharedInferenceModel
+{
+public:
+    struct Impl;
+
+    /// Compiles `model` for `streams` concurrent inferences.
+    static std::shared_ptr<const SharedInferenceModel> compile(const CompiledModel& model, size_t streams);
+
+    explicit SharedInferenceModel(std::unique_ptr<Impl> impl);
+    ~SharedInferenceModel();
+    SharedInferenceModel(const SharedInferenceModel&) = delete;
+    SharedInferenceModel& operator=(const SharedInferenceModel&) = delete;
+    SharedInferenceModel(SharedInferenceModel&&) = delete;
+    SharedInferenceModel& operator=(SharedInferenceModel&&) = delete;
+
+    [[nodiscard]] const Impl& implementation() const { return *impl; }
+
+    [[nodiscard]] const std::vector<TensorSpec>& getInputs() const;
+
+private:
+    std::unique_ptr<Impl> impl;
+};
+
 /// Wraps the inference runtime. Owns the compiled model, its input/output byte
 /// buffers and the cached function handle. One wrapper is consumed by exactly
 /// one worker thread at a time (no internal synchronization). The implementation
@@ -43,6 +68,10 @@ public:
     /// Create the runtime session from the compiled model. Must be called exactly once.
     void setup(const CompiledModel& model);
 
+    /// Create the runtime session on a model shared with other runtimes, which keeps the model alive. Each runtime is one
+    /// concurrent inference of it. Must be called exactly once, instead of the other setup.
+    void setup(std::shared_ptr<const SharedInferenceModel> model);
+
     /// The data of input `index` for the next inference (raw bytes in the tensor's element type, not copied).
     void setInput(size_t index, const std::byte* data, size_t size);
 
@@ -58,6 +87,8 @@ public:
     [[nodiscard]] size_t getStagingSize() const { return stagingSize; }
 
 private:
+    void createStaging(const std::vector<TensorSpec>& inputs);
+
     struct Impl;
     std::unique_ptr<Impl> impl;
     /// NOLINTNEXTLINE(modernize-avoid-c-arrays) dynamic byte buffer requires array form

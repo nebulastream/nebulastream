@@ -1,0 +1,327 @@
+/*
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+        https://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+*/
+
+#include <InferenceSource.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <exception>
+#include <expected>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <ostream>
+#include <ranges>
+#include <span>
+#include <stop_token>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include <Configurations/ConfigField.hpp>
+#include <Configurations/InstantiatedConfigValue.hpp>
+#include <DataTypes/DataType.hpp>
+#include <Identifiers/Identifier.hpp>
+#include <Interface/BufferRef/TupleBufferRef.hpp>
+#include <Interface/VariableSizedAccess.hpp>
+#include <Runtime/AbstractBufferProvider.hpp>
+#include <Runtime/TupleBuffer.hpp>
+#include <Schema/Schema.hpp>
+#include <Schema/SchemaFwd.hpp>
+#include <Sources/Source.hpp>
+#include <Sources/SourceDescriptor.hpp>
+#include <Util/Logger/Logger.hpp>
+#include <Util/Strings.hpp>
+#include <ErrorHandling.hpp>
+#include <Inference.hpp>
+#include <InferenceChannel.hpp>
+#include <InferenceRuntime.hpp>
+
+namespace NES
+{
+
+namespace
+{
+/// A list of positions; a single position arrives as a number.
+std::expected<std::string, Exception> positionList(const ConfigLiteral& literal)
+{
+    if (const auto* position = std::get_if<int64_t>(&literal))
+    {
+        return std::to_string(*position);
+    }
+    return NES::tryGetOr<std::string>(literal, expectedType<std::string>());
+}
+
+/// NOLINTBEGIN(bugprone-throwing-static-initialization,cert-err58-cpp)
+const ConfigField<std::string> CHANNEL{
+    Identifier::parse("CHANNEL"),
+    "Id of the channel the Inference sink of the same model operator hands its buffers to",
+    [](const ConfigLiteral& literal) { return NES::tryGetOr<std::string>(literal, expectedType<std::string>()); }};
+const ConfigField<std::string> MODEL{
+    Identifier::parse("MODEL"),
+    "The file the model was registered from",
+    [](const ConfigLiteral& literal) { return NES::tryGetOr<std::string>(literal, expectedType<std::string>()); }};
+const ConfigField<std::string> INPUTS{
+    Identifier::parse("INPUTS"), "Comma-separated positions of the model's input fields among the fields of the buffers", positionList};
+const ConfigField<std::string> OUTPUTS{
+    Identifier::parse("OUTPUTS"), "Comma-separated positions of the model's output fields among the fields of the buffers", positionList};
+const ConfigField<uint64_t> THREADS{
+    Identifier::parse("THREADS"),
+    "Number of concurrent inferences: inference threads, and streams of the one compiled model",
+    [](const ConfigLiteral& literal) -> std::expected<uint64_t, Exception>
+    {
+        return NES::tryGetOr<int64_t>(literal, expectedType<int64_t>())
+            .and_then(
+                [](const int64_t value) -> std::expected<uint64_t, Exception>
+                {
+                    if (value < 1)
+                    {
+                        return std::unexpected{InvalidConfigParameter("An inference source needs at least one thread, not {}", value)};
+                    }
+                    return static_cast<uint64_t>(value);
+                });
+    }};
+/// NOLINTEND(bugprone-throwing-static-initialization,cert-err58-cpp)
+
+std::vector<uint64_t> parsePositions(const std::string& list)
+{
+    std::vector<uint64_t> positions;
+    for (const auto part : std::views::split(list, ','))
+    {
+        const std::string text(part.begin(), part.end());
+        if (const auto position = from_chars<uint64_t>(text))
+        {
+            positions.push_back(*position);
+        }
+        else
+        {
+            throw InvalidConfigParameter("Invalid field position '{}' in '{}'", text, list);
+        }
+    }
+    return positions;
+}
+
+/// How many buffers the channel holds per inference thread, so that a thread finds the next buffer when it ends an inference.
+constexpr size_t BUFFERS_PER_THREAD = 2;
+}
+
+Schema<QualifiedErasedConfigField, Ordered> InferenceSource::getConfigSchema()
+{
+    return createConfigSchema(Identifier::parse("INFERENCE_SOURCE"), CHANNEL, MODEL, INPUTS, OUTPUTS, THREADS);
+}
+
+std::expected<InferenceSourceConfig, Exception> InferenceSourceConfig::fromConfig(const InstantiatedConfig& config)
+{
+    return InferenceSourceConfig{
+        .channel = config.get(CHANNEL),
+        .model = config.get(MODEL),
+        .inputs = config.get(INPUTS),
+        .outputs = config.get(OUTPUTS),
+        .threads = config.get(THREADS)};
+}
+
+InferenceSource::InferenceSource(const InferenceSourceConfig& config, const SourceDescriptor& sourceDescriptor) : config(config)
+{
+    /// The row layout: the fields one after the other, each with a leading null byte if it is nullable (see LowerSchemaProvider).
+    std::vector<FieldSlot> slots;
+    for (const auto& field : sourceDescriptor.getSchema())
+    {
+        const auto& type = field.getDataType();
+        slots.push_back({.offset = tupleSize, .nullable = type.nullable, .varSized = type.type == DataType::Type::VARSIZED});
+        tupleSize += type.getSizeInBytesWithNull();
+    }
+    const auto select = [&](const std::string& list)
+    {
+        return parsePositions(list) | std::views::transform([&](const uint64_t position) { return slots.at(position); })
+            | std::ranges::to<std::vector>();
+    };
+    inputs = select(config.inputs);
+    outputs = select(config.outputs);
+}
+
+InferenceSource::~InferenceSource()
+{
+    close();
+}
+
+Source::FillTupleBufferResult InferenceSource::fillTupleBuffer(TupleBuffer&, const std::stop_token&)
+{
+    throw NotImplemented("The inference source provides its own buffers");
+}
+
+void InferenceSource::open(std::shared_ptr<AbstractBufferProvider> provider)
+{
+    bufferProvider = std::move(provider);
+    auto imported = importModelCached(config.model);
+    if (!imported)
+    {
+        throw CannotLoadModel("Failed to import model '{}': {}", config.model, imported.error().message);
+    }
+    auto compiled = compileModel(*imported);
+    if (!compiled)
+    {
+        throw CannotLoadModel("Failed to compile model '{}': {}", config.model, compiled.error().message);
+    }
+    const auto shared = SharedInferenceModel::compile(*compiled, config.threads);
+    runtimes.resize(config.threads);
+    for (auto& runtime : runtimes)
+    {
+        runtime.setup(shared);
+    }
+
+    channel.emplace(config.channel, InferenceChannel::Role::SOURCE);
+    (*channel)->setCapacity(config.threads * BUFFERS_PER_THREAD);
+    threads.reserve(config.threads);
+    for (auto& runtime : runtimes)
+    {
+        threads.emplace_back([this, &runtime](const std::stop_token& stopToken) { run(runtime, stopToken); });
+    }
+}
+
+void InferenceSource::close()
+{
+    for (auto& thread : threads)
+    {
+        thread.request_stop();
+    }
+    /// Joins the threads before the channel, the runtimes and the results they use go away.
+    threads.clear();
+    if (channel)
+    {
+        channel->release();
+        channel.reset();
+    }
+    const std::scoped_lock lock(mutex);
+    results.clear();
+}
+
+void InferenceSource::run(InferenceRuntime& runtime, const std::stop_token& stopToken)
+{
+    while (!stopToken.stop_requested())
+    {
+        auto popped = (*channel)->pop(stopToken);
+        if (!popped.buffer)
+        {
+            if (popped.ended)
+            {
+                break;
+            }
+            continue;
+        }
+        try
+        {
+            inferBuffer(runtime, *popped.buffer);
+        }
+        catch (...)
+        {
+            {
+                const std::scoped_lock lock(mutex);
+                if (!failure)
+                {
+                    failure = std::current_exception();
+                }
+            }
+            resultReady.notify_all();
+            return;
+        }
+        {
+            const std::scoped_lock lock(mutex);
+            results.push_back(std::move(*popped.buffer));
+        }
+        resultReady.notify_one();
+    }
+    {
+        const std::scoped_lock lock(mutex);
+        ++endedThreads;
+    }
+    resultReady.notify_all();
+}
+
+void InferenceSource::inferBuffer(InferenceRuntime& runtime, TupleBuffer& buffer) const
+{
+    auto* const rows = buffer.getAvailableMemoryArea<std::byte>().data();
+    const bool varSizedInput = !inputs.empty() && inputs.front().varSized;
+    const bool varSizedOutput = !outputs.empty() && outputs.front().varSized;
+    for (uint64_t row = 0; row < buffer.getNumberOfTuples(); ++row)
+    {
+        std::byte* const record = rows + (row * tupleSize);
+        const auto value = [record](const FieldSlot& slot) { return record + slot.offset + (slot.nullable ? 1 : 0); };
+
+        if (varSizedInput)
+        {
+            for (size_t index = 0; index < inputs.size(); ++index)
+            {
+                VariableSizedAccess access;
+                std::memcpy(&access, value(inputs[index]), sizeof(access));
+                const auto data = TupleBufferRef::loadAssociatedVarSizedValue(buffer, access);
+                runtime.setInput(index, data.data(), data.size());
+            }
+        }
+        else
+        {
+            auto* const staging = runtime.getStagingBuffer();
+            for (size_t index = 0; index < inputs.size(); ++index)
+            {
+                std::memcpy(staging + (index * sizeof(float)), value(inputs[index]), sizeof(float));
+            }
+            runtime.setInput(0, staging, runtime.getStagingSize());
+        }
+
+        runtime.infer();
+
+        for (size_t index = 0; index < outputs.size(); ++index)
+        {
+            const auto& slot = outputs[index];
+            if (slot.nullable)
+            {
+                *(record + slot.offset) = std::byte{0};
+            }
+            if (varSizedOutput)
+            {
+                const auto access = TupleBufferRef::writeVarSized(buffer, *bufferProvider, runtime.getOutput(index));
+                std::memcpy(value(slot), &access, sizeof(access));
+            }
+            else
+            {
+                std::memcpy(value(slot), runtime.getOutput(0).data() + (index * sizeof(float)), sizeof(float));
+            }
+        }
+    }
+}
+
+std::optional<TupleBuffer> InferenceSource::nextBuffer(const std::stop_token& stopToken)
+{
+    std::unique_lock lock(mutex);
+    resultReady.wait(lock, stopToken, [this] { return !results.empty() || failure || endedThreads == threads.size(); });
+    if (failure)
+    {
+        std::rethrow_exception(failure);
+    }
+    if (results.empty())
+    {
+        return std::nullopt;
+    }
+    auto buffer = std::move(results.front());
+    results.pop_front();
+    return buffer;
+}
+
+std::ostream& InferenceSource::toString(std::ostream& str) const
+{
+    return str << "InferenceSource(model: " << config.model << ", threads: " << config.threads << ")";
+}
+
+}
