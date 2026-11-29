@@ -236,6 +236,15 @@ def stage2_hw(boxes_bytes, scores_bytes):
     return hw.tobytes()
 
 
+def stage2_hw_code(boxes_bytes, scores_bytes) -> int:
+    """The input size of stage 2 as stage2_hw computes it, as one number: h * 100000 + w (for measurements)."""
+    mean_normal, _ = _stage1_sizes(boxes_bytes, scores_bytes)
+    rate = np.float32(25.0 / mean_normal)
+    h = int(64.0 * float(np.floor(np.float32(rate * np.float32(720.0)) / np.float32(64.0))))
+    w = int(64.0 * float(np.floor(np.float32(rate * np.float32(1280.0)) / np.float32(64.0))))
+    return h * 100000 + w
+
+
 def map_size(boxes_bytes, scores_bytes):
     """The size input of the map and team models (float32 [1, 1], bytes): mean size of the boxes with score > 0.25
     / sqrt(720·1280)."""
