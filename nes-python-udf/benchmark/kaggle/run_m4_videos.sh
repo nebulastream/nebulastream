@@ -15,7 +15,7 @@
 # Each video runs in its own systest process on one CPU socket (taskset), with 32 worker threads and its own ports,
 # so two videos run at the same time. Writes OUT_DIR/<GAME_PLAY>_<VIEW>/ (systest working directory, log, time) and
 # OUT_DIR/nes_<GAME_PLAY>_<VIEW>.csv. Skips videos whose submission exists. M4_MEMORY_BYTES sets the worker's memory
-# budget (default 32 GB).
+# budget (default 32 GB). M4_CPUS sets the CPUs of slot 0 (default 0-63).
 # Usage: run_m4_videos.sh BUILD_DIR KAGGLE_DIR OUT_DIR GAME_PLAY_VIEW...   (e.g. 57583_000082_Endzone)
 
 set -u
@@ -30,7 +30,7 @@ run_one() {
     local dir=$out/$video
     [ -s "$out/nes_$video.csv" ] && return 0
     rm -rf "$dir"; mkdir -p "$dir"
-    local cpus=$([ "$slot" = 0 ] && echo 0-63 || echo 64-127)
+    local cpus=$([ "$slot" = 0 ] && echo "${M4_CPUS:-0-63}" || echo 64-127)
     sed -e "s/localhost:8080/localhost:$((8080 + slot))/g" -e "s/localhost:9090/localhost:$((9090 + slot))/g" \
         "$repo/nes-systests/configs/topologies/single-node.yaml" > "$dir/topology.yaml"
     local test
