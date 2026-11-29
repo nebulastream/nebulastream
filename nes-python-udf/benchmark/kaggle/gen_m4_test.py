@@ -13,7 +13,8 @@
 """Writes the systest of milestone M4 for one video: the whole pipeline (single model) as one NES query, from the video and
 the tracking file to the submission rows. The expected result is a placeholder: m4_submission.py turns the result file
 into a submission and score_submission.py scores it. The test goes to queries/generated/ (not committed: absolute paths).
-Run it with NES_UDF_PATH pointing to udfs/. M4_ONNX_DIR sets the directory of the models (default KAGGLE_DIR/m2/onnx).
+Run it with NES_UDF_PATH pointing to udfs/. M4_ONNX_DIR sets the directory of the models (default KAGGLE_DIR/m2/onnx),
+M4_SET_DET1, M4_SET_DET2 and M4_SET_MAPPER the options of a model (CREATE MODEL ... SET (...)).
 Usage: python3 gen_m4_test.py KAGGLE_DIR GAME_PLAY VIEW [MAX_FRAMES]"""
 
 import os
@@ -26,6 +27,8 @@ play = game_key * 1000000 + play_id
 tracking = f"{kaggle}/prepared/tracking/{play}.csv"
 video = f"{kaggle}/competition/train/{game_play}_{view}.mp4"
 onnx = os.environ.get("M4_ONNX_DIR", f"{kaggle}/m2/onnx")
+# Where each model runs: M4_SET_DET1, M4_SET_DET2, M4_SET_MAPPER, e.g. "'GPU' AS DEVICE, 4 AS THREADS" (CREATE MODEL ... SET (...)).
+settings = {key: f"\nSET ({os.environ[f'M4_SET_{key}']})" if os.environ.get(f"M4_SET_{key}") else "" for key in ("DET1", "DET2", "MAPPER")}
 here = os.path.dirname(os.path.abspath(__file__))
 out_dir = os.path.join(here, "queries", "generated")
 os.makedirs(out_dir, exist_ok=True)
@@ -86,15 +89,15 @@ CREATE PHYSICAL SOURCE FOR frames TYPE Video SET('NATIVE' AS INPUT_FORMATTER."TY
 
 CREATE MODEL det1 ('{onnx}/det1.onnx')
 INPUT (frame VARSIZED)
-OUTPUT (boxes VARSIZED, scores VARSIZED);
+OUTPUT (boxes VARSIZED, scores VARSIZED){settings['DET1']};
 
 CREATE MODEL det2 ('{onnx}/det2.onnx')
 INPUT (image VARSIZED, hw VARSIZED)
-OUTPUT (centers VARSIZED, offsets VARSIZED);
+OUTPUT (centers VARSIZED, offsets VARSIZED){settings['DET2']};
 
 CREATE MODEL mapper ('{onnx}/mapper')
 INPUT (boxes VARSIZED, frame VARSIZED, helmet_size VARSIZED)
-OUTPUT (location VARSIZED, simmat VARSIZED, teamvec VARSIZED);
+OUTPUT (location VARSIZED, simmat VARSIZED, teamvec VARSIZED){settings['MAPPER']};
 
 CREATE FUNCTION iso_ms (time VARSIZED NOT NULL) RETURNS UINT64 EXECUTION INLINE ENTRYPOINT 'kaggle_udfs.iso_ms';
 CREATE FUNCTION frame_axis (t_ms UINT64 NOT NULL, snap_ms UINT64 NOT NULL) RETURNS UINT64 EXECUTION INLINE ENTRYPOINT 'kaggle_udfs.frame_axis';
