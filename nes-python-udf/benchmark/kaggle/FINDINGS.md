@@ -746,3 +746,25 @@ Open:
 - **The GPU is mostly idle.** The mapper on 4 CPU streams and the UDFs on the CPU now take the time; `inference_threads`
   applies to every model operator, so the mapper gets as few streams as the GPU models.
 - With the 96 GB budget, the GPU run failed for lack of unpooled buffers (frames pile up in front of the mapper).
+
+### M4: cost of the mapper (2026-11-29)
+
+`mapper_cost.py`: one inference, best of 5, on the CPU (OpenVINO 2025.3, NES's hints, one inference thread) and on the GPU
+(ONNX Runtime 1.22.0, CUDA, A100), with N boxes of 30 px:
+
+```
+taskset -c 64-79 uv run mapper_cost.py /data-ssd/lukas/kaggle-nfl/m2/onnx 5 5 22 40
+```
+
+| Model | CPU, 1 thread | GPU |
+|---|---|---|
+| det1 | 3604 ms | 22 ms |
+| mapper, 5 helmets | 1499 ms | 26 ms |
+| mapper, 22 helmets | 2059 ms | 40 ms |
+| mapper, 40 helmets | 2678 ms | 48 ms |
+
+On the CPU, the mapper costs about 2 s per frame with a full field of helmets, a bit more than half of det1. det2 grows with
+the zoom (about 4.3 s per megapixel on one thread): about 2.6 s per frame on an average Endzone frame and about 20 s on the
+average frame of 57594_000923 Sideline. So the mapper is about a quarter of the CPU model time on Endzone videos and less
+than a tenth on that Sideline video. In the GPU run, it ran on 4 CPU streams: 509 frames × about 2 s / 4 ≈ 250 s, which
+alone explains a large part of the 608 s.
