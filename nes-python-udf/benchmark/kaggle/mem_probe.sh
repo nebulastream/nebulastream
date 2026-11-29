@@ -13,7 +13,8 @@
 
 # Milestone M4: where the memory of an M4 query goes. Runs one video with run_m4_videos.sh, samples the RSS of the
 # systest process every 2 s (OUT_DIR/rss.txt: seconds since start, RSS in KiB), and when the RSS first passes each
-# threshold (GiB) saves /proc/PID/smaps and glibc's malloc_info (through gdb) as OUT_DIR/{smaps,malloc}_<GiB>.
+# threshold (GiB) saves /proc/PID/smaps and glibc's malloc_info (through gdb) as OUT_DIR/{smaps,malloc}_<GiB>. Every
+# 10 s it also saves /proc/PID/numa_maps (OUT_DIR/numa_maps_<s>) and the free memory per NUMA node (node_free_mib.txt).
 # Usage: mem_probe.sh BUILD_DIR KAGGLE_DIR OUT_DIR GAME_PLAY_VIEW GIB...   (env as run_m4_videos.sh)
 
 set -u
@@ -32,7 +33,12 @@ done
 next=0
 while kill -0 "$pid" 2>/dev/null; do
     rss=$(awk '/^VmRSS/{print $2}' /proc/$pid/status 2>/dev/null) || break
-    echo "$(($(date +%s) - start)) $rss" >> "$out/rss.txt"
+    now=$(($(date +%s) - start))
+    echo "$now $rss" >> "$out/rss.txt"
+    if [ $((now % 10)) -lt 2 ]; then
+        cp /proc/$pid/numa_maps "$out/numa_maps_$now" 2>/dev/null
+        grep -h MemFree /sys/devices/system/node/node*/meminfo | awk -v t=$now '{printf "%s node%s %d\n", t, $2, $4/1024}' >> "$out/node_free_mib.txt"
+    fi
     if [ $next -lt ${#thresholds[@]} ] && [ "${rss:-0}" -ge $((thresholds[next] * 1048576)) ]; then
         gib=${thresholds[next]}
         cp /proc/$pid/smaps "$out/smaps_$gib"
