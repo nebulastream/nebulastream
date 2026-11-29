@@ -697,3 +697,52 @@ compute is taken as proportional to the (padded) pixels. Mean over the 20 videos
   exactly by the pixels of each class, and it counts the 0.34 GiB after the compile per stream (the weights are shared
   within a pool, so this is on the high side). It also needs the class of a frame before det2, which `stage2_hw` gives.
 - Padding changes the outputs near the right and bottom edges; not checked against the notebook yet.
+
+### M4: prototype GPU backend (2026-11-29)
+
+The VM now has an NVIDIA A100 (PCIe, 40 GB; driver 595.91.07, CUDA 13.2). Only the driver is installed: no CUDA toolkit,
+cuDNN or TensorRT. OpenVINO's GPU plugin supports Intel GPUs only, so the GPU backend uses ONNX Runtime 1.22.0 with its
+CUDA execution provider (commits 3c885da1c5, 4b0b7355cd, 5135f6d3aa):
+
+- `optimizer.inference_device=GPU` (with `optimizer.inference_threads=K`): an inference source loads the model's ONNX
+  file into one ONNX Runtime session on GPU 0, which its K threads run concurrently. For a model registered from another
+  format (the mapper, a TensorFlow SavedModel directory), it takes `<model>.onnx` next to it; without one, the model stays
+  on the CPU. Inputs and outputs are matched to the ONNX tensors by name.
+- ONNX Runtime is not part of the build: NES loads `libonnxruntime.so` with `dlopen` (`NES_ONNXRUNTIME_LIBRARY`); only the
+  API headers (from the official NuGet package, MIT) are in `nes-inference/runtime/thirdparty/onnxruntime`. The library and
+  the CUDA 12 / cuDNN 9 libraries come from the pip packages: `eval "$(uv run ort_gpu_env.py)"` sets the environment.
+  GitHub downloads are blocked on this VM; PyPI and NuGet work.
+- cuDNN uses its heuristic algorithm choice (the default benchmarks again for each new det2 input size). The memory pool
+  grows by the requested size and returns unused memory after each inference: with the defaults, 16 concurrent det2
+  inferences ran out of the 40 GB.
+
+All inference systests pass on the GPU (`--optimizer.inference_threads=4 --optimizer.inference_device=GPU`; a breakpoint
+and `nvidia-smi` confirmed the session on the GPU). det2 alone on the GPU (Python, same ONNX Runtime): 24 / 53 / 144 ms per
+inference at 704×1280 / 1216×2048 / 2240×3968, against 4.0 / 10.6 / 38.9 s on one CPU thread (OpenVINO).
+
+M4 on video 57594_000923 Sideline, CPUs 64-127, 32 worker threads, 4 inference threads, budget 256 GB:
+
+```
+eval "$(uv run ort_gpu_env.py)"
+M4_ONNX_DIR=/data-ssd/lukas/kaggle-nfl/m2/onnx-mapper-cpu M4_CPUS=64-127 M4_MEMORY_BYTES=274877906944 \
+  M4_EXTRA="--optimizer.inference_threads=4 --optimizer.inference_device=GPU" mem_probe.sh <build> /data-ssd/lukas/kaggle-nfl OUT 57594_000923_Sideline 1000
+uv run score_videos.py <scorer notebook> train_labels.csv results/m4_gpu_scores.csv "NES CPU=..." "NES GPU=..." "K_mat=..."
+uv run plot_m4_gpu.py results/m4_gpu.png "Models on 32 worker threads (CPU)=862,226" ...
+```
+
+(`onnx-mapper-cpu` holds links to det1.onnx, det2.onnx and the mapper directory, but no mapper.onnx.)
+
+`results/m4_gpu.png`: with det1 and det2 on the GPU and the mapper on 4 CPU streams, the query takes 608 s (862 s with
+the models on 32 worker threads) at 180 GiB peak RSS; the GPU holds at most 14 GB and is busy 12 % of the time on average.
+The submission scores the same: weighted 0.9828 (CPU 0.9831, K_mat 0.9837), unweighted 0.9539 (0.9548, 0.9564). It is not
+byte-identical to the CPU one (another runtime and another device).
+
+Open:
+- **The mapper on the GPU fails.** With mapper.onnx on the GPU as well, two runs failed after about 260 s: once with
+  `CUDNN_BACKEND_API_FAILED` in a det2 convolution, once with CUDA error 700 (illegal memory access; the cuDNN log shows a
+  failed kernel launch). A CUDA error belongs to the whole context, so the reporting model need not be the cause. Not
+  reproduced in Python: det2 alone, and det1 and det2 together, on all 509 frames of the video with 4 threads each, and
+  the mapper with 1-22 boxes. With 0 boxes the mapper fails with a clean error (the M4 query does not pass 0 boxes).
+- **The GPU is mostly idle.** The mapper on 4 CPU streams and the UDFs on the CPU now take the time; `inference_threads`
+  applies to every model operator, so the mapper gets as few streams as the GPU models.
+- With the 96 GB budget, the GPU run failed for lack of unpooled buffers (frames pile up in front of the mapper).
