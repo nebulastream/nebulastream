@@ -15,6 +15,8 @@
 #include <Functions/CastFromUnixTimestampLogicalFunction.hpp>
 
 #include <algorithm>
+#include <cstddef>
+#include <functional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -28,9 +30,11 @@
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Serialization/LogicalFunctionReflection.hpp>
+#include <Util/Hash.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/Reflection.hpp>
 #include <fmt/format.h>
+#include <folly/hash/Hash.h>
 #include <ErrorHandling.hpp>
 #include <LogicalFunctionRegistry.hpp>
 
@@ -121,4 +125,10 @@ LogicalFunctionRegistryReturnType CastFromUnixTimestampLogicalFunction::createCa
     return CastFromUnixTimestampLogicalFunction{arguments.children[0]};
 }
 
+}
+
+std::size_t
+std::hash<NES::CastFromUnixTimestampLogicalFunction>::operator()(const NES::CastFromUnixTimestampLogicalFunction& function) const noexcept
+{
+    return folly::hash::hash_combine_generic(NES::Hash{}, function.outputType, function.child);
 }

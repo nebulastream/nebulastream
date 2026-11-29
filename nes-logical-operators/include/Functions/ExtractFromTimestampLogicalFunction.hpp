@@ -14,7 +14,9 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -74,6 +76,7 @@ private:
     LogicalFunction child;
 
     friend Reflector<ExtractFromTimestampLogicalFunction>;
+    friend struct std::hash<ExtractFromTimestampLogicalFunction>;
 };
 
 template <>
@@ -102,3 +105,9 @@ struct ReflectedExtractFromTimestampLogicalFunction
 }
 
 FMT_OSTREAM(NES::ExtractFromTimestampLogicalFunction);
+
+template <>
+struct std::hash<NES::ExtractFromTimestampLogicalFunction>
+{
+    std::size_t operator()(const NES::ExtractFromTimestampLogicalFunction& function) const noexcept;
+};

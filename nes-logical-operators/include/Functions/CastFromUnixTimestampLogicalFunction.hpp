@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -60,6 +62,7 @@ private:
     LogicalFunction child;
 
     friend Reflector<CastFromUnixTimestampLogicalFunction>;
+    friend struct std::hash<CastFromUnixTimestampLogicalFunction>;
 };
 
 template <>
@@ -88,3 +91,9 @@ struct ReflectedCastFromUnixTimestampLogicalFunction
 }
 
 FMT_OSTREAM(NES::CastFromUnixTimestampLogicalFunction);
+
+template <>
+struct std::hash<NES::CastFromUnixTimestampLogicalFunction>
+{
+    std::size_t operator()(const NES::CastFromUnixTimestampLogicalFunction& function) const noexcept;
+};
