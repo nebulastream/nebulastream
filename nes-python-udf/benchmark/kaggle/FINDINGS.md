@@ -529,3 +529,51 @@ small Sideline helmets gives larger det2 inputs.
 Two problems of the batch script, fixed during the run: systest exits with 16 also when the query fails (not only when
 the result differs from the placeholder), so the script now checks the log for "the query failed"; and a failed query
 wrote an empty submission, which the rerun skipped.
+
+### M4: where the memory peak comes from (2026-11-29)
+
+Video 57594_000923 Sideline, budget 96 GB (`M4_MEMORY_BYTES=103079215104`), one CPU socket, alone on the machine.
+Commands (commit: the commit that adds this text):
+
+```
+M4_CPUS=64-127 M4_MEMORY_BYTES=103079215104 mem_probe.sh <build> /data-ssd/lukas/kaggle-nfl OUT 57594_000923_Sideline 60 120 180 220
+M4_THREADS=8 M4_CPUS=64-127 M4_MEMORY_BYTES=103079215104 mem_probe.sh <build> /data-ssd/lukas/kaggle-nfl OUT 57594_000923_Sideline 1000
+M4_CPUS=64-127 M4_MEMORY_BYTES=103079215104 mmap_sites.sh <build> /data-ssd/lukas/kaggle-nfl OUT 57594_000923_Sideline 80 300
+uv run det2_memory.py ir/det2.xml 704x1280 960x1664 1216x2048 1216x2048 1472x2560 704x1280
+uv run plot_m4_memory.py results/m4_memory_threads.png 96 "32 worker threads=<probe 32>/rss.txt" "8 worker threads=<probe 8>/rss.txt"
+```
+
+**Most of the memory is per worker thread: the OpenVINO models.** `results/m4_memory_threads.png`:
+
+| Worker threads | Peak RSS | Wall time |
+|---|---|---|
+| 32 | 230 GiB | 819 s |
+| 8 | 121 GiB | 1990 s |
+
+Both runs give the same result file. 24 worker threads more cost 109 GiB, about 4.5 GiB per worker thread; about
+86 GiB does not depend on the thread count. Of that, the pool of pooled buffers is one 49.7 GiB mapping (the budget's
+pooled half, touched in full); the unpooled half of the budget is at most 48 GiB.
+
+- At 220 GiB RSS (`malloc_info`), glibc's arenas hold 29.5 GB (4.7 GB of it free), and 791 live allocations that malloc
+  served by `mmap` hold 212 GiB. The peak is memory in use, not fragmentation.
+- All 300 `mmap` calls of at least 1 MiB after RSS passed 80 GiB come from OpenVINO,
+  `ov::intel_cpu::MemoryBlockWithReuse::resize` (blocks of 17-66 MiB, from all 32 worker threads, in
+  `Node::updateShapes` and `Graph::Infer`). With dynamic input shapes, each node output has its own memory block, which
+  grows to the largest shape seen and does not shrink. det2's input size changes with the stage-2 zoom
+  (`stage2_hw`: 25 / mean helmet size, ×720 and ×1280, in steps of 64); the small Sideline helmets give large sizes,
+  up to 1216×2048 and more.
+- One compiled det2 alone (OpenVINO 2025.3.0, NES's compile hints): 0.26 GiB after compile, 1.6 GiB after a
+  1216×2048 inference, 2.2 GiB after 1472×2560, and it stays there for smaller inputs. Over 40 random stage-2 sizes
+  (rate 1.2-1.75) it levels off at 1.8 GiB. det1 holds 0.5 GiB and the mapper 0.36 GiB after inference. Every worker
+  thread compiles its own copy of the three models, so 32 threads hold about 80-85 GiB in models; the rest of the
+  4.5 GiB per thread is not attributed (glibc's per-thread arenas hold 29.5 GB in total).
+- With 8 threads, RSS grows during the whole query: a det2 copy grows each time one of its frames has a larger stage-2
+  size than before.
+
+**The OOM kills.** Three runs were killed by the kernel (signal 9) while the machine had more than 500 GB free. NUMA node 0
+was full: /dev/shm holds 83 GB on node 0 (`/dev/shm/nes-udf-perf-eval`, 76 GB of earlier benchmark data), there is no
+swap, and the pooled buffers of a run on CPUs 0-63 are first touched on node 0. In LATENCY mode, OpenVINO's CPU plugin
+binds the weights and scratch pads of a model to the NUMA node of its stream (`mbind(MPOL_BIND, MPOL_MF_MOVE |
+MPOL_MF_STRICT)` in `cpu_memory.cpp`, used only when `hintPerfMode == LATENCY`, `graph.cpp` `GetNumaNodeId`). The
+`numa_maps` of a run on CPUs 0-63 show 71 `bind:0` mappings from the first inference (t = 91 s), when node 0 had 0 GB
+free; the process was killed seconds later at 55 GiB RSS. On CPUs 64-127 the same run passed (node 0 untouched).
