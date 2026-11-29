@@ -23,7 +23,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 runs = [(arg.split("=", 1)[0], *map(float, arg.split("=", 1)[1].split(","))) for arg in sys.argv[2:]]
-colors = ["#2a78d6", "#1baf7a", "#eb6834", "#eda100"]
+colors = ["#2a78d6", "#1baf7a", "#eb6834", "#eda100", "#8a5cd1"]
 ink, muted, grid = "#2b2b2a", "#6b6b66", "#e4e3de"
 fig, axes = plt.subplots(1, 2, figsize=(10, 3.6), dpi=150, sharey=True)
 for ax, (title, index, unit) in zip(axes, (("Wall time (s)", 1, "s"), ("Peak RSS (GiB)", 2, "GiB"))):
