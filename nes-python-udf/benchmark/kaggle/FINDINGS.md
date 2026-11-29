@@ -916,3 +916,35 @@ M4, compiled, all models on the GPU with 4 threads, 64 GB, under perf:
 Same rows in the submission. The pool removes most of the planning, but the wall time stays: planning was not on the
 critical path. Not found yet what is; about 25 % of the processing CPU time copies VARSIZED values in emits
 (`getRecordBufferStore`, `memmove`).
+
+### M4: where frames wait, traced per inference stage (2026-11-29)
+
+Commit 2e885e0b6a: with NES_INFERENCE_TRACE_DIR set, each inference source writes per buffer when a thread started to wait
+for it, got it, and ended its inference (including writing the outputs into the buffer), the buffers left in the
+channel, when finished buffers were passed on, and how often the sink in front found the channel full.
+`plot_inference_trace.py` summarizes and draws it.
+
+```
+NES_INFERENCE_TRACE_DIR=OUT/trace M4_SET_DET1="'GPU' AS DEVICE, 4 AS THREADS" M4_SET_DET2=... M4_SET_MAPPER=... \
+  M4_CPUS=64-127 M4_MEMORY_BYTES=68719476736 run_m4_videos.sh <build> /data-ssd/lukas/kaggle-nfl OUT 57594_000923_Sideline
+uv run plot_inference_trace.py OUT/trace results/m4_gpu_inference_trace.png "..."
+```
+
+All models on the GPU, 4 threads each, compiled, pool (32 sessions) with shrinking; 195 s.
+`results/m4_gpu_inference_trace.png` (traces in `results/m4_gpu_inference_trace/`):
+
+| Model | Threads busy inferring | Per inference | Throughput | Sink found the channel full |
+|---|---|---|---|---|
+| det1 | 92 % (0-27 s) | 194 ms | 509 frames in 27 s | 18,927 times |
+| det2 | 100 % (3-96 s) | 733 ms | 509 frames in 93 s | 64,117 times |
+| mapper | 100 % (16-106 s) | 705 ms | 509 frames in 90 s | 69,135 times |
+
+The GPU stages limit the query: their threads infer all the time, their channels are full, and the pipelines in front
+of them wait. Yet the GPU is busy about 30 % of the time. The same run without shrinking (NES_ONNXRUNTIME_ARENA_SHRINK=0,
+4 sessions per model): det2 511 ms, mapper 561 ms per inference, stages done after 88 s instead of 106 s, GPU memory full
+(40.4 GB), wall time 222 s. Shrinking costs some time but is not the main cause.
+
+Per frame, det2 takes about 135-185 ms and the mapper about 145-175 ms of throughput in NES; det2 alone in Python took
+151 ms per frame over this video's sizes (one session, one thread, with the planning on size changes), the mapper alone
+40 ms at 22 helmets. Not checked yet: why the mapper is that much slower in NES (a candidate is its Loop, which evaluates
+its condition on the CPU after each helmet and so waits for the GPU each time, while det2 runs concurrently).
