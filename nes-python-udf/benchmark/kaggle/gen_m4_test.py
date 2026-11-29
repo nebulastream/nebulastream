@@ -13,7 +13,7 @@
 """Writes the systest of milestone M4 for one video: the whole pipeline (single model) as one NES query, from the video and
 the tracking file to the submission rows. The expected result is a placeholder: m4_submission.py turns the result file
 into a submission and score_submission.py scores it. The test goes to queries/generated/ (not committed: absolute paths).
-Run it with NES_UDF_PATH pointing to udfs/.
+Run it with NES_UDF_PATH pointing to udfs/. M4_ONNX_DIR sets the directory of the models (default KAGGLE_DIR/m2/onnx).
 Usage: python3 gen_m4_test.py KAGGLE_DIR GAME_PLAY VIEW [MAX_FRAMES]"""
 
 import os
@@ -25,7 +25,7 @@ game_key, play_id = (int(part) for part in game_play.split("_"))
 play = game_key * 1000000 + play_id
 tracking = f"{kaggle}/prepared/tracking/{play}.csv"
 video = f"{kaggle}/competition/train/{game_play}_{view}.mp4"
-onnx = f"{kaggle}/m2/onnx"
+onnx = os.environ.get("M4_ONNX_DIR", f"{kaggle}/m2/onnx")
 here = os.path.dirname(os.path.abspath(__file__))
 out_dir = os.path.join(here, "queries", "generated")
 os.makedirs(out_dir, exist_ok=True)
