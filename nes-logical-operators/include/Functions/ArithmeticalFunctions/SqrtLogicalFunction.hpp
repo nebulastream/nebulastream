@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -55,6 +57,7 @@ private:
     LogicalFunction child;
 
     friend Reflector<SqrtLogicalFunction>;
+    friend struct std::hash<SqrtLogicalFunction>;
 };
 
 template <>
@@ -82,3 +85,9 @@ struct ReflectedSqrtLogicalFunction
 }
 
 FMT_OSTREAM(NES::SqrtLogicalFunction);
+
+template <>
+struct std::hash<NES::SqrtLogicalFunction>
+{
+    std::size_t operator()(const NES::SqrtLogicalFunction& function) const noexcept;
+};

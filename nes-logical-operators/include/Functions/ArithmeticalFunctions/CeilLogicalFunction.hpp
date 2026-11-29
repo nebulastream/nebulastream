@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -54,6 +56,7 @@ private:
     LogicalFunction child;
 
     friend struct Reflector<CeilLogicalFunction>;
+    friend struct std::hash<CeilLogicalFunction>;
 };
 
 template <>
@@ -79,3 +82,9 @@ struct ReflectedCeilLogicalFunction
     LogicalFunction child;
 };
 }
+
+template <>
+struct std::hash<NES::CeilLogicalFunction>
+{
+    std::size_t operator()(const NES::CeilLogicalFunction& function) const noexcept;
+};

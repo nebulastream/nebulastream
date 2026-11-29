@@ -13,6 +13,8 @@
 */
 #include <Functions/BooleanFunctions/IsNaNLogicalFunction.hpp>
 
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -131,4 +133,9 @@ LogicalFunctionRegistryReturnType IsNaNLogicalFunction::createIsNaN(const Logica
     return IsNaNLogicalFunction(arguments.children[0]);
 }
 
+}
+
+std::size_t std::hash<NES::IsNaNLogicalFunction>::operator()(const NES::IsNaNLogicalFunction& function) const noexcept
+{
+    return std::hash<NES::LogicalFunction>{}(function.child);
 }

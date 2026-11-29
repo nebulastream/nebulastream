@@ -15,6 +15,8 @@
 #include <Functions/ArithmeticalFunctions/SqrtLogicalFunction.hpp>
 
 #include <algorithm>
+#include <cstddef>
+#include <functional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -110,4 +112,9 @@ LogicalFunctionRegistryReturnType SqrtLogicalFunction::createSqrt(LogicalFunctio
     return SqrtLogicalFunction(arguments.children[0]);
 }
 
+}
+
+std::size_t std::hash<NES::SqrtLogicalFunction>::operator()(const NES::SqrtLogicalFunction& function) const noexcept
+{
+    return std::hash<NES::LogicalFunction>{}(function.child);
 }

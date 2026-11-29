@@ -15,6 +15,8 @@
 #include <Functions/ArithmeticalFunctions/CeilLogicalFunction.hpp>
 
 #include <algorithm>
+#include <cstddef>
+#include <functional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -112,4 +114,9 @@ LogicalFunctionRegistryReturnType CeilLogicalFunction::createCeil(LogicalFunctio
     return CeilLogicalFunction(arguments.children[0]);
 }
 
+}
+
+std::size_t std::hash<NES::CeilLogicalFunction>::operator()(const NES::CeilLogicalFunction& function) const noexcept
+{
+    return std::hash<NES::LogicalFunction>{}(function.child);
 }

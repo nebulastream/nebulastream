@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -62,6 +64,7 @@ private:
     LogicalFunction child;
 
     friend Reflector<FromBase64LogicalFunction>;
+    friend struct std::hash<FromBase64LogicalFunction>;
 };
 
 template <>
@@ -88,3 +91,9 @@ struct ReflectedFromBase64LogicalFunction
 }
 
 FMT_OSTREAM(NES::FromBase64LogicalFunction);
+
+template <>
+struct std::hash<NES::FromBase64LogicalFunction>
+{
+    std::size_t operator()(const NES::FromBase64LogicalFunction& function) const noexcept;
+};

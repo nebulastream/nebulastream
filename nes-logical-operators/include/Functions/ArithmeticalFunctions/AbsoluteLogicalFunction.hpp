@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -55,6 +57,7 @@ private:
     LogicalFunction child;
 
     friend Reflector<AbsoluteLogicalFunction>;
+    friend struct std::hash<AbsoluteLogicalFunction>;
 };
 
 template <>
@@ -82,3 +85,9 @@ struct ReflectedAbsoluteLogicalFunction
 }
 
 FMT_OSTREAM(NES::AbsoluteLogicalFunction);
+
+template <>
+struct std::hash<NES::AbsoluteLogicalFunction>
+{
+    std::size_t operator()(const NES::AbsoluteLogicalFunction& function) const noexcept;
+};

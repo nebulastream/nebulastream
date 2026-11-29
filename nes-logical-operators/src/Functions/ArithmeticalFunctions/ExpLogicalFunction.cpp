@@ -14,6 +14,8 @@
 
 #include <Functions/ArithmeticalFunctions/ExpLogicalFunction.hpp>
 
+#include <cstddef>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -107,4 +109,9 @@ LogicalFunctionRegistryReturnType ExpLogicalFunction::createExp(LogicalFunctionR
     }
     return ExpLogicalFunction(arguments.children[0]);
 }
+}
+
+std::size_t std::hash<NES::ExpLogicalFunction>::operator()(const NES::ExpLogicalFunction& function) const noexcept
+{
+    return std::hash<NES::LogicalFunction>{}(function.child);
 }

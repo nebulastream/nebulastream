@@ -14,6 +14,8 @@
 
 #include <Functions/BooleanFunctions/NegateLogicalFunction.hpp>
 
+#include <cstddef>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -109,4 +111,9 @@ LogicalFunctionRegistryReturnType NegateLogicalFunction::createNegate(LogicalFun
     return NegateLogicalFunction(arguments.children[0]);
 }
 
+}
+
+std::size_t std::hash<NES::NegateLogicalFunction>::operator()(const NES::NegateLogicalFunction& function) const noexcept
+{
+    return std::hash<NES::LogicalFunction>{}(function.child);
 }

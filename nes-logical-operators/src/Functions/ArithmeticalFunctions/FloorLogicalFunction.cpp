@@ -15,6 +15,8 @@
 #include <Functions/ArithmeticalFunctions/FloorLogicalFunction.hpp>
 
 #include <algorithm>
+#include <cstddef>
+#include <functional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -112,4 +114,9 @@ LogicalFunctionRegistryReturnType FloorLogicalFunction::createFloor(LogicalFunct
     return FloorLogicalFunction(arguments.children[0]);
 }
 
+}
+
+std::size_t std::hash<NES::FloorLogicalFunction>::operator()(const NES::FloorLogicalFunction& function) const noexcept
+{
+    return std::hash<NES::LogicalFunction>{}(function.child);
 }

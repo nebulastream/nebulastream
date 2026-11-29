@@ -14,6 +14,8 @@
 
 #include <Functions/OctetLengthLogicalFunction.hpp>
 
+#include <cstddef>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -107,4 +109,9 @@ LogicalFunctionRegistryReturnType OctetLengthLogicalFunction::createOCTET_LENGTH
     return OctetLengthLogicalFunction(arguments.children.back());
 }
 
+}
+
+std::size_t std::hash<NES::OctetLengthLogicalFunction>::operator()(const NES::OctetLengthLogicalFunction& function) const noexcept
+{
+    return std::hash<NES::LogicalFunction>{}(function.child);
 }
