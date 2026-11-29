@@ -19,6 +19,8 @@
 #define ORT_API_MANUAL_INIT
 #include <onnxruntime_cxx_api.h>
 
+#include <condition_variable>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -45,6 +47,19 @@ namespace NES
 
 namespace
 {
+
+/// A number from the environment, or `fallback` if the variable is not set or no number.
+size_t environmentNumber(const char* name, const size_t fallback)
+{
+    const char* value = std::getenv(name); /// NOLINT(concurrency-mt-unsafe)
+    if (value == nullptr)
+    {
+        return fallback;
+    }
+    char* end = nullptr;
+    const auto parsed = std::strtoull(value, &end, 10);
+    return end != value ? static_cast<size_t>(parsed) : fallback;
+}
 
 /// Loads ONNX Runtime once per process and initializes its C++ API.
 void loadOnnxRuntime()
@@ -173,10 +188,15 @@ std::vector<int64_t> resolveShape(const TensorSpec& tensor, const size_t size)
 struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
 {
     OnnxCudaSharedModel(const std::filesystem::path& path, std::vector<TensorSpec> tensors, const std::vector<TensorSpec>& outputs)
-        : Impl(std::move(tensors)), path(path), env(ORT_LOGGING_LEVEL_WARNING, "nes-inference")
+        : Impl(std::move(tensors))
+        , path(path)
+        , env(ORT_LOGGING_LEVEL_WARNING, "nes-inference")
+        , maxSessions(std::max<size_t>(1, environmentNumber("NES_ONNXRUNTIME_MAX_SESSIONS", 32)))
+        , shrinkArena(environmentNumber("NES_ONNXRUNTIME_ARENA_SHRINK", 1) != 0)
     {
-        /// One session to check and match the tensors; each runtime then creates a session of its own.
-        const auto session = createSession();
+        /// One session to check and match the tensors; it becomes the first session of the pool.
+        pool.push_back(std::make_unique<PooledSession>(PooledSession{.session = createSession(), .shapes = {}, .inUse = false, .lastUse = 0}));
+        const auto& session = pool.front()->session;
 
         const Ort::AllocatorWithDefaultOptions allocator;
         std::vector<std::string> modelInputs;
@@ -214,9 +234,87 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
 
     [[nodiscard]] std::unique_ptr<RuntimeBackend> createBackend(std::shared_ptr<const SharedInferenceModel> model) const override;
 
-    /// A session on GPU 0. Each runtime has its own: with several threads on one session, the mapper (whose CropAndResize is an
-    /// ONNX Loop) ends in CUDA error 700 (illegal memory access) within seconds, also in Python with ONNX Runtime 1.22.0 alone.
-    /// A session of its own also gives each thread its own CUDA stream. The cost is a copy of the weights per runtime.
+    /// A session of the pool. ONNX Runtime plans the convolutions of a session again whenever its input shape differs from the
+    /// shape of its previous run (with det2's per-frame sizes, most frames did), so the pool keeps a session per input shape.
+    /// A session runs one inference at a time: with several threads on one session, the mapper (whose CropAndResize is an ONNX
+    /// Loop) ends in CUDA error 700 (illegal memory access), also in Python with ONNX Runtime 1.22.0 alone.
+    struct PooledSession
+    {
+        Ort::Session session;
+        /// The input shapes of its last run.
+        std::vector<int64_t> shapes;
+        bool inUse = false;
+        uint64_t lastUse = 0;
+    };
+
+    /// An idle session whose last run had the input shapes `shapes`; else a new session, while the pool has fewer than
+    /// maxSessions; else the least recently used idle session, which plans again for the new shapes. Waits while all sessions
+    /// are in use.
+    PooledSession& acquire(const std::vector<int64_t>& shapes) const
+    {
+        std::unique_lock lock(poolMutex);
+        while (true)
+        {
+            for (const auto& pooled : pool)
+            {
+                if (!pooled->inUse && pooled->shapes == shapes)
+                {
+                    pooled->inUse = true;
+                    pooled->lastUse = ++uses;
+                    return *pooled;
+                }
+            }
+            if (pool.size() + creating < maxSessions)
+            {
+                ++creating;
+                lock.unlock();
+                std::unique_ptr<PooledSession> created;
+                try
+                {
+                    created = std::make_unique<PooledSession>(PooledSession{.session = createSession(), .shapes = shapes, .inUse = true, .lastUse = 0});
+                }
+                catch (...)
+                {
+                    lock.lock();
+                    --creating;
+                    poolFree.notify_all();
+                    throw;
+                }
+                lock.lock();
+                --creating;
+                created->lastUse = ++uses;
+                pool.push_back(std::move(created));
+                return *pool.back();
+            }
+            PooledSession* leastRecent = nullptr;
+            for (const auto& pooled : pool)
+            {
+                if (!pooled->inUse && (leastRecent == nullptr || pooled->lastUse < leastRecent->lastUse))
+                {
+                    leastRecent = pooled.get();
+                }
+            }
+            if (leastRecent != nullptr)
+            {
+                leastRecent->inUse = true;
+                leastRecent->shapes = shapes;
+                leastRecent->lastUse = ++uses;
+                return *leastRecent;
+            }
+            poolFree.wait(lock);
+        }
+    }
+
+    void release(PooledSession& pooled) const
+    {
+        {
+            const std::scoped_lock lock(poolMutex);
+            pooled.inUse = false;
+        }
+        poolFree.notify_one();
+    }
+
+    /// A session on GPU 0.
     [[nodiscard]] Ort::Session createSession() const
     {
         Ort::SessionOptions options;
@@ -240,23 +338,37 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
     Ort::Env env;
     std::vector<std::string> inputNames;
     std::vector<std::string> outputNames;
+    /// Most sessions of the pool (NES_ONNXRUNTIME_MAX_SESSIONS, default 32). An idle session holds its weights (about 125 MiB
+    /// for det2) and, without shrinking, the GPU memory of its last run.
+    size_t maxSessions;
+    /// Whether a run returns the unused memory of its session's GPU pool (NES_ONNXRUNTIME_ARENA_SHRINK, default 1). With input
+    /// sizes that change per frame, the pool of a session fragments and grows otherwise; a session that keeps one size does not.
+    bool shrinkArena;
+
+    mutable std::mutex poolMutex;
+    mutable std::condition_variable poolFree;
+    /// unique_ptr, so that a session stays in place while the vector grows.
+    mutable std::vector<std::unique_ptr<PooledSession>> pool;
+    mutable size_t creating = 0;
+    mutable uint64_t uses = 0;
 };
 
-/// One concurrent inference of a model, with a session of its own. The inputs are the caller's host memory (not copied); ONNX Runtime
-/// copies them to the GPU and returns the outputs in host memory.
+/// One concurrent inference of a model, on a session of the model's pool that last ran the same input shapes. The inputs are the
+/// caller's host memory (not copied); ONNX Runtime copies them to the GPU and returns the outputs in host memory.
 class OnnxCudaRuntimeBackend final : public RuntimeBackend
 {
 public:
     explicit OnnxCudaRuntimeBackend(std::shared_ptr<const SharedInferenceModel> owner)
         : owner(std::move(owner))
         , model(dynamic_cast<const OnnxCudaSharedModel&>(this->owner->implementation()))
-        , session(model.createSession())
         , memory(Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault))
     {
-        /// Returns the unused memory of the GPU's pool after each inference: with input sizes that change per frame, the pool
-        /// fragments and grows to the whole GPU otherwise.
-        runOptions.AddConfigEntry("memory.enable_memory_arena_shrinkage", "gpu:0");
+        if (model.shrinkArena)
+        {
+            runOptions.AddConfigEntry("memory.enable_memory_arena_shrinkage", "gpu:0");
+        }
         inputValues.resize(model.inputs.size());
+        inputShapes.resize(model.inputs.size());
         inputNames = model.inputNames | std::views::transform([](const std::string& name) { return name.c_str(); }) | std::ranges::to<std::vector>();
         outputNames = model.outputNames | std::views::transform([](const std::string& name) { return name.c_str(); }) | std::ranges::to<std::vector>();
     }
@@ -267,6 +379,7 @@ public:
     {
         const auto& tensor = model.inputs.at(index);
         const auto shape = resolveShape(tensor, size);
+        inputShapes.at(index) = shape;
         /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) ONNX Runtime takes a mutable pointer and does not write to inputs
         inputValues.at(index) = Ort::Value::CreateTensor(
             memory, const_cast<std::byte*>(data), size, shape.data(), shape.size(), toOnnxType(tensor.type));
@@ -274,8 +387,25 @@ public:
 
     void infer() override
     {
-        outputs = session.Run(
-            runOptions, inputNames.data(), inputValues.data(), inputValues.size(), outputNames.data(), outputNames.size());
+        /// The input shapes as one key: the extents of each input, and -1 after each input.
+        std::vector<int64_t> shapes;
+        for (const auto& shape : inputShapes)
+        {
+            shapes.insert(shapes.end(), shape.begin(), shape.end());
+            shapes.push_back(-1);
+        }
+        auto& pooled = model.acquire(shapes);
+        try
+        {
+            outputs = pooled.session.Run(
+                runOptions, inputNames.data(), inputValues.data(), inputValues.size(), outputNames.data(), outputNames.size());
+        }
+        catch (...)
+        {
+            model.release(pooled);
+            throw;
+        }
+        model.release(pooled);
     }
 
     [[nodiscard]] std::span<const std::byte> getOutput(const size_t index) override
@@ -289,10 +419,10 @@ public:
 private:
     std::shared_ptr<const SharedInferenceModel> owner;
     const OnnxCudaSharedModel& model;
-    Ort::Session session;
     Ort::MemoryInfo memory;
     Ort::RunOptions runOptions;
     std::vector<Ort::Value> inputValues;
+    std::vector<std::vector<int64_t>> inputShapes;
     std::vector<const char*> inputNames;
     std::vector<const char*> outputNames;
     std::vector<Ort::Value> outputs;
