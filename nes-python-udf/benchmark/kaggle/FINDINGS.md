@@ -838,3 +838,35 @@ uv run plot_perf_timeline.py OUT/timeline.csv results/m4_gpu_profile_timeline.pn
 - ONNX Runtime's CUDA provider uses about 3 cores of CPU time during the processing. Not checked where in it (waiting for
   the GPU or copying are likely).
 - The interpreted record access is a property of INTERPRETER mode, which these runs use; the compiled mode is not measured.
+
+### M4: memory budget and startup (2026-11-29)
+
+**Why 256 GB were needed.** The budget ran out in the unpooled half, not because of the data. `UnpooledChunksManager` gives
+each thread its own current chunk of max(request, 10 × rolling average of the thread's last 100 requests), counts the
+whole chunk against the budget, and frees it only with its last buffer. With the M4 images (55-107 MB per frame),
+chunks of a thread grew to about 1 GB, and small buffers that live longer kept them. Fewer buffers in flight per source
+(`worker.default_max_inflight_buffers=8`) did not help: the run at 64 GB still failed after 139 s at 70 GiB RSS.
+
+Fix (commit 819d30783b): an unpooled buffer of at least 1 MiB gets a chunk of its own size, which is freed with it; it
+does not enter the rolling average or replace the thread's shared chunk. Unit test `LargeBuffersReleaseTheirBudget`
+(50 buffers of 20 MiB with a 64 MiB budget, each followed by a small buffer that is kept). All-GPU M4 at 64 GB: passes,
+peak RSS 76 GiB (198 GiB at 256 GB), submission identical.
+
+**Caches for startup.**
+- Codon compile cache (commit eb6d56e75d): the key took size and modification time of the running executable, so every
+  rebuild of NES recompiled all UDFs (about 75 s for M4). It now takes a build-time hash over the UDF compiler, the Codon
+  plugins and SDK and the Codon library (`HashCodonCacheInputs.cmake`, rewritten only on change) and content hashes of
+  the plugin libraries. Checked: hits after touching and rebuilding an unrelated file; a changed compiler source changes
+  the identity.
+- Model import cache (commit fb85704a0b): ovc's output is kept under ~/.cache/nes/openvino-import (NES_MODEL_IMPORT_CACHE),
+  keyed by a SHA-256 over the model's content, the converter and its options. Inference systest with two models: 5.2 s
+  on the first run, 1.0 s on the second.
+
+**Result** (all three models on the GPU, 64 GB, warm caches, under perf): 234 s instead of 403 s, submission identical.
+`results/m4_gpu_profile_timeline_cached.png`: ovc only for its version check (0-5 s), buffer pool setup about 27 s,
+processing 35-195 s, teardown about 30 s.
+
+```
+M4_SET_...=... M4_CPUS=64-127 M4_MEMORY_BYTES=68719476736 run_m4_videos.sh ...   # fills the caches (318 s)
+M4_SET_...=... M4_CPUS=64-127 M4_MEMORY_BYTES=68719476736 profile_m4.sh <build> /data-ssd/lukas/kaggle-nfl OUT 57594_000923_Sideline
+```

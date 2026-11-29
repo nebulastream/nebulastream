@@ -1,0 +1,154 @@
+second,activity,cores
+0,Buffer pool setup,0.200
+0,Codon UDF code,0.604
+0,Inference (OpenVINO),0.045
+0,Model conversion (ovc),3.469
+0,Other,0.380
+5,Buffer pool setup,1.000
+5,Codon UDF code,0.102
+5,Other,0.151
+10,Buffer pool setup,1.000
+15,Buffer pool setup,0.996
+20,Buffer pool setup,1.000
+20,Other,0.004
+25,Buffer pool setup,0.996
+30,Buffer pool setup,0.151
+30,Codon UDF code,5.212
+30,Inference (ONNX Runtime CUDA),0.886
+30,Interpreted record access,0.024
+30,Other,1.224
+35,Codon UDF code,4.159
+35,Inference (ONNX Runtime CUDA),3.527
+35,Interpreted record access,6.424
+35,Other,1.812
+35,Video decoding,0.094
+40,Codon UDF code,3.943
+40,Inference (ONNX Runtime CUDA),3.518
+40,Interpreted record access,2.690
+40,Other,1.812
+45,Codon UDF code,2.339
+45,Inference (ONNX Runtime CUDA),2.408
+45,Interpreted record access,7.759
+45,Other,1.433
+50,Codon UDF code,2.037
+50,Inference (ONNX Runtime CUDA),3.086
+50,Interpreted record access,1.967
+50,Other,1.290
+50,Video decoding,0.004
+55,Codon UDF code,2.122
+55,Inference (ONNX Runtime CUDA),3.567
+55,Interpreted record access,0.678
+55,Other,0.678
+55,Video decoding,0.004
+60,Codon UDF code,1.008
+60,Inference (ONNX Runtime CUDA),3.029
+60,Interpreted record access,10.963
+60,Other,0.331
+60,Video decoding,0.143
+65,Codon UDF code,1.261
+65,Inference (ONNX Runtime CUDA),4.429
+65,Interpreted record access,0.049
+65,Other,0.335
+65,Video decoding,0.008
+70,Codon UDF code,1.033
+70,Inference (ONNX Runtime CUDA),3.751
+70,Interpreted record access,0.024
+70,Other,0.310
+75,Codon UDF code,0.739
+75,Inference (ONNX Runtime CUDA),2.792
+75,Interpreted record access,0.580
+75,Other,0.131
+80,Codon UDF code,1.306
+80,Inference (ONNX Runtime CUDA),2.498
+80,Interpreted record access,11.065
+80,Other,0.241
+85,Codon UDF code,0.951
+85,Inference (ONNX Runtime CUDA),3.612
+85,Other,0.159
+90,Codon UDF code,0.731
+90,Inference (ONNX Runtime CUDA),3.024
+90,Interpreted record access,0.008
+90,Other,0.098
+95,Codon UDF code,1.963
+95,Inference (ONNX Runtime CUDA),1.024
+95,Interpreted record access,0.600
+95,Other,0.776
+100,Codon UDF code,0.702
+100,Inference (ONNX Runtime CUDA),2.029
+100,Interpreted record access,9.673
+100,Other,0.131
+105,Codon UDF code,0.343
+105,Inference (ONNX Runtime CUDA),3.563
+105,Interpreted record access,0.020
+105,Other,0.061
+110,Codon UDF code,0.273
+110,Inference (ONNX Runtime CUDA),3.853
+110,Other,0.106
+115,Codon UDF code,0.571
+115,Inference (ONNX Runtime CUDA),3.669
+115,Interpreted record access,3.490
+115,Other,0.192
+120,Codon UDF code,0.343
+120,Inference (ONNX Runtime CUDA),4.673
+120,Interpreted record access,0.004
+120,Other,0.094
+125,Codon UDF code,2.110
+125,Inference (ONNX Runtime CUDA),3.302
+125,Interpreted record access,1.686
+125,Other,0.833
+130,Codon UDF code,0.624
+130,Inference (ONNX Runtime CUDA),5.380
+130,Interpreted record access,1.094
+130,Other,0.118
+135,Codon UDF code,1.539
+135,Inference (ONNX Runtime CUDA),3.922
+135,Interpreted record access,0.029
+135,Other,0.629
+140,Codon UDF code,0.294
+140,Inference (ONNX Runtime CUDA),3.837
+140,Interpreted record access,0.061
+140,Other,0.082
+145,Codon UDF code,0.796
+145,Inference (ONNX Runtime CUDA),3.318
+145,Interpreted record access,0.016
+145,Other,0.355
+150,Codon UDF code,0.441
+150,Inference (ONNX Runtime CUDA),3.637
+150,Interpreted record access,0.041
+150,Other,0.171
+155,Codon UDF code,0.624
+155,Inference (ONNX Runtime CUDA),3.547
+155,Interpreted record access,0.110
+155,Other,0.155
+160,Codon UDF code,0.318
+160,Inference (ONNX Runtime CUDA),3.535
+160,Interpreted record access,0.012
+160,Other,0.110
+165,Codon UDF code,1.110
+165,Inference (ONNX Runtime CUDA),0.012
+165,Other,0.637
+170,Codon UDF code,0.922
+170,Other,0.596
+175,Codon UDF code,1.020
+175,Other,0.351
+180,Codon UDF code,0.702
+180,Other,0.416
+185,Codon UDF code,0.878
+185,Other,0.380
+190,Codon UDF code,1.020
+190,Inference (ONNX Runtime CUDA),0.265
+190,Interpreted record access,0.033
+190,Other,0.310
+195,Buffer pool teardown,0.151
+195,Codon UDF code,0.922
+195,Other,0.012
+200,Buffer pool teardown,0.996
+200,Codon UDF code,0.004
+205,Buffer pool teardown,1.000
+205,Codon UDF code,0.004
+210,Buffer pool teardown,1.004
+215,Buffer pool teardown,0.996
+220,Buffer pool teardown,0.996
+225,Buffer pool teardown,0.894
+225,Codon UDF code,0.061
+225,Other,0.020
