@@ -10,3 +10,7 @@ dynamic 704x1280: after 3 inferences RSS 0.85 GiB, 3.99 s per inference (best)
 dynamic 704x1280: compiled, RSS 0.27 GiB, static outputs: False
 static 704x1280: after 3 inferences RSS 0.54 GiB, 3.96 s per inference (best)
 static 704x1280: compiled, RSS 0.34 GiB, static outputs: True
+dynamic 2240x3968: compiled, RSS 0.35 GiB, static outputs: False
+dynamic 2240x3968: after 2 inferences RSS 4.62 GiB, 38.90 s per inference (best)
+static 2240x3968: compiled, RSS 0.51 GiB, static outputs: True
+static 2240x3968: after 2 inferences RSS 2.39 GiB, 37.92 s per inference (best)

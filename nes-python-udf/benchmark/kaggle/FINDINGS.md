@@ -660,3 +660,40 @@ a video is: one static model per size class (each with its own buffers, and each
 static model at the largest size (padding costs compute: 704×1280 padded to 1472×2560 is 4.2 times the pixels) against
 one dynamic model at its largest size. Which one wins depends on the distribution of the stage-2 sizes in a video, which
 is not measured yet.
+
+### M4: stage-2 sizes of the videos, and what fixed det2 sizes would cost (2026-11-29)
+
+`stage2_sizes.sh` (commit 54663d44f3) runs det1 and `stage2_hw_code` (h · 100000 + w, as `stage2_hw` computes it) on
+every frame of the 20 videos of the 10 training plays; about 100 s per video, two at a time (CPUs 16-63 and 64-127).
+The sizes are in `results/stage2_sizes/<video>.csv`. det2 at the largest size that occurs, 2240×3968 (8.9 megapixels),
+holds 4.62 GiB with dynamic shapes and 2.39 GiB compiled for that size (38.9 and 37.9 s per inference).
+
+```
+stage2_sizes.sh <build> /data-ssd/lukas/kaggle-nfl OUT $(cat /data-ssd/lukas/kaggle-nfl/m4/plays10.txt)
+taskset -c <cpu> uv run det2_static.py ir/det2.xml dynamic|static 2240x3968 2
+uv run stage2_options.py results/det2_static.txt results/stage2_sizes results/stage2_options 1.25
+```
+
+**The sizes spread widely within a video** (`results/stage2_options_distribution.png`): from 0.16 to 8.9 megapixels;
+in a video, the largest frame has 1.5 to 3.1 times the pixels of the mean frame. Sideline videos are larger
+(mean 0.95-4.56 megapixels) than Endzone videos (0.48-1.57).
+
+**Options** (`results/stage2_options_options.png`, `results/stage2_options.csv`). The memory of one det2 fits
+a + b · megapixels at all four measured sizes: dynamic 0.42 + 0.47 GiB, static 0.34 + 0.23 GiB per megapixel. The det2
+compute is taken as proportional to the (padded) pixels. Mean over the 20 videos, per concurrent det2 inference:
+
+| Option | Memory (estimated) | det2 compute |
+|---|---|---|
+| Dynamic shapes (as now): grows to the video's largest size | 1.80 GiB | 1.00 |
+| One static size, the video's largest | 1.02 GiB | 2.04 |
+| Size classes (×1.25 in height), every stream holds every class | 3.85 GiB | 1.25 |
+| Size classes (×1.5), every stream holds every class | 2.71 GiB | 1.48 |
+| Size classes (×1.25), one stream pool per class, streams by share of the pixels | 0.91 GiB | 1.25 |
+
+- One size per video halves the memory but doubles the det2 compute (up to 3.1 times on one video). Size classes in
+  every stream need more memory than dynamic shapes, as each class keeps its own buffers.
+- With one pool per class (one inference source per class; a frame goes to the pool of its class), a stream holds one
+  class only. That halves the memory for 25 % more det2 compute. This is an estimate: it assumes the streams split
+  exactly by the pixels of each class, and it counts the 0.34 GiB after the compile per stream (the weights are shared
+  within a pool, so this is on the high side). It also needs the class of a frame before det2, which `stage2_hw` gives.
+- Padding changes the outputs near the right and bottom edges; not checked against the notebook yet.
