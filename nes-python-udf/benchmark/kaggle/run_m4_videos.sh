@@ -17,7 +17,8 @@
 # OUT_DIR/nes_<GAME_PLAY>_<VIEW>.csv. Skips videos whose submission exists. M4_MEMORY_BYTES sets the worker's memory
 # budget (default 32 GB). M4_CPUS sets the CPUs of slot 0 (default 0-63), M4_THREADS the worker threads (default 32).
 # M4_EXTRA holds more systest options, e.g. --optimizer.inference_threads=32. M4_WRAP is a command line that runs systest,
-# e.g. "perf record -o FILE --" (with OUT_DIR as the working directory of a relative FILE).
+# e.g. "perf record -o FILE --" (with OUT_DIR as the working directory of a relative FILE). M4_EXECUTION_MODE is COMPILER (default;
+# for every measurement) or INTERPRETER (only for correctness checks).
 # Usage: run_m4_videos.sh BUILD_DIR KAGGLE_DIR OUT_DIR GAME_PLAY_VIEW...   (e.g. 57583_000082_Endzone)
 
 set -u
@@ -41,7 +42,7 @@ run_one() {
     (cd "$here" && NES_UDF_PATH=$here/udfs taskset -c "$cpus" ${M4_WRAP:-} "$build/nes-systests/systest/systest" -t "$test" \
         --query-timeout 3600 --clusterConfig "$dir/topology.yaml" --workingDir "$dir/work" -- \
         --worker.python_udf.venv="$build/nes-systests/systest/udf-process-venv" \
-        --worker.default_query_execution.execution_mode=INTERPRETER \
+        --worker.default_query_execution.execution_mode="${M4_EXECUTION_MODE:-COMPILER}" \
         --worker.total_memory_in_bytes="${M4_MEMORY_BYTES:-34359738368}" --worker.query_engine.number_of_worker_threads="${M4_THREADS:-32}" \
         ${M4_EXTRA:-}) > "$dir/systest.log" 2>&1
     local status=$?
