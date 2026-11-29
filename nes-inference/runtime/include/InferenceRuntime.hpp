@@ -15,6 +15,7 @@
 #pragma once
 
 #include <cstddef>
+#include <filesystem>
 #include <memory>
 #include <span>
 #include <string>
@@ -25,15 +26,23 @@
 namespace NES
 {
 
-/// A model compiled once for several concurrent inferences: the backend keeps one copy of the weights and one set of intermediate
-/// buffers per stream, and runs each inference on a thread of its own for that stream. Shared by the runtimes set up from it.
+/// A model compiled once for several concurrent inferences, shared by the runtimes set up from it. On the CPU (OpenVINO), the
+/// backend keeps one copy of the weights and one set of intermediate buffers per stream, and runs each inference on a thread of
+/// its own for that stream. On the GPU (ONNX Runtime with CUDA), the runtimes run one session concurrently.
 class SharedInferenceModel
 {
 public:
     struct Impl;
 
-    /// Compiles `model` for `streams` concurrent inferences.
+    /// Compiles `model` for `streams` concurrent inferences on the CPU (OpenVINO).
     static std::shared_ptr<const SharedInferenceModel> compile(const CompiledModel& model, size_t streams);
+
+    /// Loads the ONNX model file `onnxModel` into ONNX Runtime with its CUDA execution provider (GPU 0), for concurrent
+    /// inferences of the threads that set up a runtime on it. `inputs` describes its input tensors, in the order of the model's
+    /// declared fields. ONNX Runtime is loaded at the first call from the file NES_ONNXRUNTIME_LIBRARY names (default:
+    /// libonnxruntime.so.1.22.0 from the library path); the CUDA libraries it needs must be on the library path.
+    static std::shared_ptr<const SharedInferenceModel>
+    compileOnnxCuda(const std::filesystem::path& onnxModel, const std::vector<TensorSpec>& inputs);
 
     explicit SharedInferenceModel(std::unique_ptr<Impl> impl);
     ~SharedInferenceModel();

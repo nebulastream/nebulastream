@@ -19,6 +19,7 @@
 #include <cstring>
 #include <exception>
 #include <expected>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -94,6 +95,24 @@ const ConfigField<uint64_t> THREADS{
                     return static_cast<uint64_t>(value);
                 });
     }};
+const ConfigField<std::string> DEVICE{
+    Identifier::parse("DEVICE"),
+    "Where the model runs: CPU (OpenVINO) or GPU (ONNX Runtime with CUDA, for models from .onnx files)",
+    [](const ConfigLiteral& literal) -> std::expected<std::string, Exception>
+    {
+        return NES::tryGetOr<std::string>(literal, expectedType<std::string>())
+            .and_then(
+                [](std::string value) -> std::expected<std::string, Exception>
+                {
+                    if (value != "CPU" && value != "GPU")
+                    {
+                        return std::unexpected{InvalidConfigParameter("An inference source runs on CPU or GPU, not {}", value)};
+                    }
+                    return value;
+                });
+    },
+    std::string{"CPU"},
+    "CPU"};
 /// NOLINTEND(bugprone-throwing-static-initialization,cert-err58-cpp)
 
 std::vector<uint64_t> parsePositions(const std::string& list)
@@ -121,7 +140,7 @@ constexpr size_t BUFFERS_PER_THREAD = 1;
 
 Schema<QualifiedErasedConfigField, Ordered> InferenceSource::getConfigSchema()
 {
-    return createConfigSchema(Identifier::parse("INFERENCE_SOURCE"), CHANNEL, MODEL, INPUTS, OUTPUTS, THREADS);
+    return createConfigSchema(Identifier::parse("INFERENCE_SOURCE"), CHANNEL, MODEL, INPUTS, OUTPUTS, THREADS, DEVICE);
 }
 
 std::expected<InferenceSourceConfig, Exception> InferenceSourceConfig::fromConfig(const InstantiatedConfig& config)
@@ -131,7 +150,8 @@ std::expected<InferenceSourceConfig, Exception> InferenceSourceConfig::fromConfi
         .model = config.get(MODEL),
         .inputs = config.get(INPUTS),
         .outputs = config.get(OUTPUTS),
-        .threads = config.get(THREADS)};
+        .threads = config.get(THREADS),
+        .device = config.get(DEVICE)};
 }
 
 InferenceSource::InferenceSource(const InferenceSourceConfig& config, const SourceDescriptor& sourceDescriptor) : config(config)
@@ -176,7 +196,14 @@ void InferenceSource::open(std::shared_ptr<AbstractBufferProvider> provider)
     {
         throw CannotLoadModel("Failed to compile model '{}': {}", config.model, compiled.error().message);
     }
-    const auto shared = SharedInferenceModel::compile(*compiled, config.threads);
+    const std::filesystem::path modelPath(config.model);
+    const bool onGpu = config.device == "GPU" && modelPath.extension() == ".onnx" && std::filesystem::is_regular_file(modelPath);
+    if (config.device == "GPU" && !onGpu)
+    {
+        NES_WARNING("Model '{}' is no .onnx file and runs on the CPU", config.model);
+    }
+    const auto shared = onGpu ? SharedInferenceModel::compileOnnxCuda(modelPath, compiled->getInputs())
+                              : SharedInferenceModel::compile(*compiled, config.threads);
     runtimes.resize(config.threads);
     for (auto& runtime : runtimes)
     {
@@ -322,7 +349,7 @@ std::optional<TupleBuffer> InferenceSource::nextBuffer(const std::stop_token& st
 
 std::ostream& InferenceSource::toString(std::ostream& str) const
 {
-    return str << "InferenceSource(model: " << config.model << ", threads: " << config.threads << ")";
+    return str << "InferenceSource(model: " << config.model << ", threads: " << config.threads << ", device: " << config.device << ")";
 }
 
 }

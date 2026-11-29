@@ -1,0 +1,296 @@
+/*
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+        https://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+*/
+
+/// Prototype: a shared model on the GPU through ONNX Runtime's CUDA execution provider. ONNX Runtime is not part of the build:
+/// it is loaded with dlopen at the first use (NES_ONNXRUNTIME_LIBRARY), and only its API headers are in the tree
+/// (thirdparty/onnxruntime, version 1.22.0, the version of the library).
+
+#define ORT_API_MANUAL_INIT
+#include <onnxruntime_cxx_api.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <memory>
+#include <mutex>
+#include <ranges>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <dlfcn.h>
+
+#include <Util/Logger/Logger.hpp>
+#include <ErrorHandling.hpp>
+#include <InferenceRuntime.hpp>
+#include <Model.hpp>
+#include <RuntimeBackend.hpp>
+#include <SharedInferenceModelImpl.hpp>
+
+namespace NES
+{
+
+namespace
+{
+
+/// Loads ONNX Runtime once per process and initializes its C++ API.
+void loadOnnxRuntime()
+{
+    static std::once_flag once;
+    std::call_once(
+        once,
+        []
+        {
+            const char* configured = std::getenv("NES_ONNXRUNTIME_LIBRARY"); /// NOLINT(concurrency-mt-unsafe)
+            const std::string library = configured != nullptr ? configured : "libonnxruntime.so.1.22.0";
+            /// RTLD_GLOBAL, as ONNX Runtime's provider libraries resolve its symbols.
+            void* handle = dlopen(library.c_str(), RTLD_NOW | RTLD_GLOBAL);
+            if (handle == nullptr)
+            {
+                throw CannotLoadModel("Cannot load ONNX Runtime from '{}': {}", library, dlerror()); /// NOLINT(concurrency-mt-unsafe)
+            }
+            using GetApiBase = const OrtApiBase* (*)();
+            auto* const getApiBase = reinterpret_cast<GetApiBase>(dlsym(handle, "OrtGetApiBase")); /// NOLINT
+            if (getApiBase == nullptr)
+            {
+                throw CannotLoadModel("'{}' has no OrtGetApiBase", library);
+            }
+            const OrtApi* api = getApiBase()->GetApi(ORT_API_VERSION);
+            if (api == nullptr)
+            {
+                throw CannotLoadModel("'{}' does not provide the ONNX Runtime API version {}", library, ORT_API_VERSION);
+            }
+            Ort::InitApi(api);
+            NES_INFO("Loaded ONNX Runtime {} from {}", getApiBase()->GetVersionString(), library);
+        });
+}
+
+ONNXTensorElementDataType toOnnxType(const TensorElementType type)
+{
+    switch (type)
+    {
+        case TensorElementType::F32:
+            return ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT;
+        case TensorElementType::F64:
+            return ONNX_TENSOR_ELEMENT_DATA_TYPE_DOUBLE;
+        case TensorElementType::F16:
+            return ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16;
+        case TensorElementType::BF16:
+            return ONNX_TENSOR_ELEMENT_DATA_TYPE_BFLOAT16;
+        case TensorElementType::I8:
+            return ONNX_TENSOR_ELEMENT_DATA_TYPE_INT8;
+        case TensorElementType::I16:
+            return ONNX_TENSOR_ELEMENT_DATA_TYPE_INT16;
+        case TensorElementType::I32:
+            return ONNX_TENSOR_ELEMENT_DATA_TYPE_INT32;
+        case TensorElementType::I64:
+            return ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64;
+        case TensorElementType::U8:
+            return ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT8;
+        case TensorElementType::U16:
+            return ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT16;
+        case TensorElementType::U32:
+            return ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT32;
+        case TensorElementType::U64:
+            return ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT64;
+        case TensorElementType::BOOLEAN:
+            return ONNX_TENSOR_ELEMENT_DATA_TYPE_BOOL;
+    }
+    std::unreachable();
+}
+
+size_t onnxElementSize(const ONNXTensorElementDataType type)
+{
+    switch (type)
+    {
+        case ONNX_TENSOR_ELEMENT_DATA_TYPE_BOOL:
+        case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT8:
+        case ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT8:
+            return 1;
+        case ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16:
+        case ONNX_TENSOR_ELEMENT_DATA_TYPE_BFLOAT16:
+        case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT16:
+        case ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT16:
+            return 2;
+        case ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT:
+        case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT32:
+        case ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT32:
+            return 4;
+        case ONNX_TENSOR_ELEMENT_DATA_TYPE_DOUBLE:
+        case ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64:
+        case ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT64:
+            return 8;
+        default:
+            throw InferenceRuntimeFailure("Unsupported ONNX output element type {}", static_cast<int>(type));
+    }
+}
+
+/// The shape of input `tensor` for `size` bytes of data: its static dimensions, and its one dynamic dimension from the size.
+std::vector<int64_t> resolveShape(const TensorSpec& tensor, const size_t size)
+{
+    const auto element = elementSize(tensor.type);
+    if (size % element != 0)
+    {
+        throw InferenceRuntimeFailure("Model input '{}' got {} B, which is no whole number of {} B elements", tensor.name, size, element);
+    }
+    const auto elements = static_cast<int64_t>(size / element);
+    int64_t staticElements = 1;
+    for (const auto dim : tensor.shape)
+    {
+        if (dim != DynamicDimension)
+        {
+            staticElements *= dim;
+        }
+    }
+    std::vector<int64_t> shape;
+    int64_t total = 1;
+    for (const auto dim : tensor.shape)
+    {
+        const auto extent = dim != DynamicDimension ? dim : (staticElements != 0 ? elements / staticElements : 0);
+        shape.push_back(extent);
+        total *= extent;
+    }
+    if (total != elements)
+    {
+        throw InferenceRuntimeFailure("Model input '{}' got {} elements, which do not fit its shape {}", tensor.name, elements, tensor.toString());
+    }
+    return shape;
+}
+
+struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
+{
+    OnnxCudaSharedModel(const std::filesystem::path& path, std::vector<TensorSpec> tensors)
+        : Impl(std::move(tensors)), env(ORT_LOGGING_LEVEL_WARNING, "nes-inference"), session(nullptr)
+    {
+        Ort::SessionOptions options;
+        options.SetIntraOpNumThreads(1);
+        options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+        OrtCUDAProviderOptionsV2* cuda = nullptr;
+        Ort::ThrowOnError(Ort::GetApi().CreateCUDAProviderOptions(&cuda));
+        const std::unique_ptr<OrtCUDAProviderOptionsV2, void (*)(OrtCUDAProviderOptionsV2*)> cudaOwner(
+            cuda, [](OrtCUDAProviderOptionsV2* owned) { Ort::GetApi().ReleaseCUDAProviderOptions(owned); });
+        /// The input sizes of a model like det2 change from frame to frame. The default (EXHAUSTIVE) benchmarks the convolution
+        /// algorithms again for each new size.
+        const std::vector<const char*> keys{"device_id", "cudnn_conv_algo_search"};
+        const std::vector<const char*> values{"0", "HEURISTIC"};
+        Ort::ThrowOnError(Ort::GetApi().UpdateCUDAProviderOptions(cuda, keys.data(), values.data(), keys.size()));
+        options.AppendExecutionProvider_CUDA_V2(*cuda);
+        session = Ort::Session(env, path.c_str(), options);
+
+        const Ort::AllocatorWithDefaultOptions allocator;
+        std::vector<std::string> modelInputs;
+        for (size_t index = 0; index < session.GetInputCount(); ++index)
+        {
+            modelInputs.emplace_back(session.GetInputNameAllocated(index, allocator).get());
+        }
+        if (modelInputs.size() != inputs.size())
+        {
+            throw CannotLoadModel("ONNX model '{}' has {} inputs, the registered model {}", path.string(), modelInputs.size(), inputs.size());
+        }
+        /// The registered model describes its inputs as OpenVINO imported them; their names match the ONNX names, or else their order.
+        for (size_t index = 0; index < inputs.size(); ++index)
+        {
+            const auto found = std::ranges::find(modelInputs, inputs[index].name);
+            inputNames.push_back(found != modelInputs.end() ? *found : modelInputs[index]);
+        }
+        for (size_t index = 0; index < session.GetOutputCount(); ++index)
+        {
+            outputNames.emplace_back(session.GetOutputNameAllocated(index, allocator).get());
+        }
+        NES_INFO("Loaded ONNX model {} on the GPU (CUDA) with inputs {} and outputs {}", path.string(), inputNames.size(), outputNames.size());
+    }
+
+    [[nodiscard]] std::unique_ptr<RuntimeBackend> createBackend(std::shared_ptr<const SharedInferenceModel> model) const override;
+
+    Ort::Env env;
+    /// Session::Run is thread-safe; the runtimes of all threads run it concurrently.
+    mutable Ort::Session session;
+    std::vector<std::string> inputNames;
+    std::vector<std::string> outputNames;
+};
+
+/// One concurrent inference of a shared ONNX Runtime session. The inputs are the caller's host memory (not copied); ONNX Runtime
+/// copies them to the GPU and returns the outputs in host memory.
+class OnnxCudaRuntimeBackend final : public RuntimeBackend
+{
+public:
+    explicit OnnxCudaRuntimeBackend(std::shared_ptr<const SharedInferenceModel> owner)
+        : owner(std::move(owner))
+        , model(dynamic_cast<const OnnxCudaSharedModel&>(this->owner->implementation()))
+        , memory(Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault))
+    {
+        inputValues.resize(model.inputs.size());
+        inputNames = model.inputNames | std::views::transform([](const std::string& name) { return name.c_str(); }) | std::ranges::to<std::vector>();
+        outputNames = model.outputNames | std::views::transform([](const std::string& name) { return name.c_str(); }) | std::ranges::to<std::vector>();
+    }
+
+    void setup(const CompiledModel&) override { throw NotImplemented("An ONNX Runtime backend is set up from a shared model"); }
+
+    void setInput(const size_t index, const std::byte* data, const size_t size) override
+    {
+        const auto& tensor = model.inputs.at(index);
+        const auto shape = resolveShape(tensor, size);
+        /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) ONNX Runtime takes a mutable pointer and does not write to inputs
+        inputValues.at(index) = Ort::Value::CreateTensor(
+            memory, const_cast<std::byte*>(data), size, shape.data(), shape.size(), toOnnxType(tensor.type));
+    }
+
+    void infer() override
+    {
+        outputs = model.session.Run(
+            Ort::RunOptions{nullptr}, inputNames.data(), inputValues.data(), inputValues.size(), outputNames.data(), outputNames.size());
+    }
+
+    [[nodiscard]] std::span<const std::byte> getOutput(const size_t index) override
+    {
+        const auto& output = outputs.at(index);
+        const auto info = output.GetTensorTypeAndShapeInfo();
+        const auto bytes = info.GetElementCount() * onnxElementSize(info.GetElementType());
+        return {static_cast<const std::byte*>(output.GetTensorRawData()), bytes};
+    }
+
+private:
+    std::shared_ptr<const SharedInferenceModel> owner;
+    const OnnxCudaSharedModel& model;
+    Ort::MemoryInfo memory;
+    std::vector<Ort::Value> inputValues;
+    std::vector<const char*> inputNames;
+    std::vector<const char*> outputNames;
+    std::vector<Ort::Value> outputs;
+};
+
+std::unique_ptr<RuntimeBackend> OnnxCudaSharedModel::createBackend(std::shared_ptr<const SharedInferenceModel> model) const
+{
+    return std::make_unique<OnnxCudaRuntimeBackend>(std::move(model));
+}
+
+}
+
+std::shared_ptr<const SharedInferenceModel>
+SharedInferenceModel::compileOnnxCuda(const std::filesystem::path& onnxModel, const std::vector<TensorSpec>& inputs)
+{
+    loadOnnxRuntime();
+    try
+    {
+        return std::make_shared<const SharedInferenceModel>(std::make_unique<OnnxCudaSharedModel>(onnxModel, inputs));
+    }
+    catch (const Ort::Exception& exception)
+    {
+        throw CannotLoadModel("ONNX Runtime cannot load '{}' on the GPU: {}", onnxModel.string(), exception.what());
+    }
+}
+
+}

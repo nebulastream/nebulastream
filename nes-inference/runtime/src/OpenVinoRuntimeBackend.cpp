@@ -212,7 +212,7 @@ private:
 std::shared_ptr<const SharedInferenceModel> SharedInferenceModel::compile(const CompiledModel& model, const size_t streams)
 {
     PRECONDITION(streams > 0, "A shared model needs at least one stream");
-    auto impl = std::make_unique<Impl>(Impl{.compiledModel = OpenVinoRuntime::instance().compileShared(model, streams), .inputs = model.getInputs()});
+    auto impl = std::make_unique<OpenVinoSharedModel>(OpenVinoRuntime::instance().compileShared(model, streams), model.getInputs());
     const auto actual = impl->compiledModel.get_property(ov::num_streams);
     NES_INFO("Compiled a shared model with {} streams (asked for {})", actual.num, streams);
     return std::make_shared<const SharedInferenceModel>(std::move(impl));
@@ -227,6 +227,13 @@ SharedInferenceModel::~SharedInferenceModel() = default;
 const std::vector<TensorSpec>& SharedInferenceModel::getInputs() const
 {
     return impl->inputs;
+}
+
+std::unique_ptr<RuntimeBackend> OpenVinoSharedModel::createBackend(std::shared_ptr<const SharedInferenceModel> model) const
+{
+    auto backend = std::make_unique<OpenVinoRuntimeBackend>();
+    backend->setup(std::move(model));
+    return backend;
 }
 
 void OpenVinoRuntimeBackend::setInputs(const std::vector<TensorSpec>& specs)
@@ -246,7 +253,7 @@ void OpenVinoRuntimeBackend::setup(std::shared_ptr<const SharedInferenceModel> m
 {
     sharedModel = std::move(model);
     /// ov::CompiledModel is a handle; create_infer_request does not change the model.
-    auto compiled = sharedModel->implementation().compiledModel;
+    auto compiled = dynamic_cast<const OpenVinoSharedModel&>(sharedModel->implementation()).compiledModel;
     inferRequest = compiled.create_infer_request();
     setInputs(sharedModel->getInputs());
 }

@@ -74,6 +74,7 @@ struct DecompositionContext
     const QueryOptimizerNetworkConfiguration& config;
     UdfProcessLayout udfProcessLayout;
     uint64_t inferenceThreads;
+    InferenceDevice inferenceDevice;
     SharedPtr<const SourceCatalog> sourceCatalog;
     SharedPtr<const SinkCatalog> sinkCatalog;
     SharedPtr<const WorkerCatalog> workerCatalog;
@@ -392,6 +393,7 @@ LogicalOperator splitInferModelOperator(DecompositionContext& context, const Typ
         {Identifier::parse("inputs"), positions(model.getSchema().inputs)},
         {Identifier::parse("outputs"), positions(model.getSchema().outputs)},
         {Identifier::parse("threads"), std::to_string(context.inferenceThreads)},
+        {Identifier::parse("device"), std::string{magic_enum::enum_name(context.inferenceDevice)}},
         /// Each buffer the source passes on stays allocated until the next pipeline is done with it. One per thread keeps the
         /// threads busy; more would only hold more frames in memory.
         {Identifier::parse("max_inflight_buffers"), std::to_string(context.inferenceThreads)}};
@@ -436,7 +438,8 @@ DistributedLogicalPlan QueryDecomposer::decompose(
     const LogicalPlan& placedPlan,
     const QueryOptimizerNetworkConfiguration& configuration,
     const UdfProcessLayout udfProcessLayout,
-    const uint64_t inferenceThreads)
+    const uint64_t inferenceThreads,
+    const InferenceDevice inferenceDevice)
 {
     PRECONDITION(placedPlan.getRootOperators().size() == 1, "BUG: query decomposition requires a single root operator");
     PRECONDITION(
@@ -449,6 +452,7 @@ DistributedLogicalPlan QueryDecomposer::decompose(
         .config = configuration,
         .udfProcessLayout = udfProcessLayout,
         .inferenceThreads = inferenceThreads,
+        .inferenceDevice = inferenceDevice,
         .sourceCatalog = copyPtr(sourceCatalog),
         .sinkCatalog = copyPtr(sinkCatalog),
         .workerCatalog = copyPtr(workerCatalog)};

@@ -57,6 +57,8 @@ struct InferenceSourceConfig
     std::string outputs;
     /// Number of concurrent inferences: inference threads, and streams of the one compiled model.
     uint64_t threads = 1;
+    /// CPU (OpenVINO) or GPU (prototype: ONNX Runtime with CUDA, for a model registered from an .onnx file; others stay on the CPU).
+    std::string device = "CPU";
 
     static std::expected<InferenceSourceConfig, Exception> fromConfig(const InstantiatedConfig& config);
 };

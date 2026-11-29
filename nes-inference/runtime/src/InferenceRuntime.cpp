@@ -24,6 +24,7 @@
 #include <Model.hpp>
 #include <OpenVinoRuntimeBackend.hpp>
 #include <RuntimeBackend.hpp>
+#include <SharedInferenceModelImpl.hpp>
 
 namespace NES
 {
@@ -62,10 +63,8 @@ void InferenceRuntime::setup(const CompiledModel& model)
 
 void InferenceRuntime::setup(std::shared_ptr<const SharedInferenceModel> model)
 {
-    const auto& inputs = model->getInputs();
-    auto backend = std::make_unique<OpenVinoRuntimeBackend>();
-    backend->setup(std::move(model));
-    impl->backend = std::move(backend);
+    const auto inputs = model->getInputs();
+    impl->backend = model->implementation().createBackend(model);
     createStaging(inputs);
 }
 

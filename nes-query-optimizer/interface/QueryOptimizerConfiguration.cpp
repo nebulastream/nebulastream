@@ -93,6 +93,25 @@ const ConfigField<uint64_t> INFERENCE_THREADS{
     },
     uint64_t{0},
     "0"};
+const ConfigField<InferenceDevice> INFERENCE_DEVICE{
+    Identifier::parse("inference_device"),
+    "Where model operators on inference threads of their own run: CPU (OpenVINO) or GPU (prototype: ONNX Runtime with CUDA, for "
+    "models from .onnx files) [CPU|GPU].",
+    [](const ConfigLiteral& literal)
+    {
+        return tryGetOr<std::string>(literal, expectedType<std::string>())
+            .and_then(
+                [](std::string value) -> std::expected<InferenceDevice, Exception>
+                {
+                    if (const auto parsed = EnumWrapper{value}.asEnum<InferenceDevice>())
+                    {
+                        return *parsed;
+                    }
+                    return std::unexpected{InvalidConfigParameter("Invalid inference_device, must be CPU or GPU: {}", value)};
+                });
+    },
+    InferenceDevice::CPU,
+    "CPU"};
 /// NOLINTEND(bugprone-throwing-static-initialization)
 
 }
@@ -100,12 +119,12 @@ const ConfigField<uint64_t> INFERENCE_THREADS{
 Schema<QualifiedErasedConfigField, Ordered> QueryOptimizerConfiguration::getConfigSchema()
 {
     return createConfigSchema(
-        Identifier::parse("optimizer"), JOIN_STRATEGY, UDF_PROCESS_LAYOUT, INFERENCE_THREADS, QueryOptimizerNetworkConfiguration::getConfigSchema());
+        Identifier::parse("optimizer"), JOIN_STRATEGY, UDF_PROCESS_LAYOUT, INFERENCE_THREADS, INFERENCE_DEVICE, QueryOptimizerNetworkConfiguration::getConfigSchema());
 }
 
 QueryOptimizerConfiguration QueryOptimizerConfiguration::fromConfig(const InstantiatedConfig& config)
 {
-    return {config.get(JOIN_STRATEGY), QueryOptimizerNetworkConfiguration::fromConfig(config), config.get(UDF_PROCESS_LAYOUT), config.get(INFERENCE_THREADS)};
+    return {config.get(JOIN_STRATEGY), QueryOptimizerNetworkConfiguration::fromConfig(config), config.get(UDF_PROCESS_LAYOUT), config.get(INFERENCE_THREADS), config.get(INFERENCE_DEVICE)};
 }
 
 }

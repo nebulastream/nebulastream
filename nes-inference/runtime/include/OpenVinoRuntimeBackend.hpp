@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 #include <openvino/core/shape.hpp>
 #include <openvino/core/type/element_type.hpp>
@@ -25,15 +26,22 @@
 #include <InferenceRuntime.hpp>
 #include <Model.hpp>
 #include <RuntimeBackend.hpp>
+#include <SharedInferenceModelImpl.hpp>
 
 namespace NES
 {
 
 /// One OpenVINO compiled model with a stream per concurrent inference (THROUGHPUT mode).
-struct SharedInferenceModel::Impl
+struct OpenVinoSharedModel final : SharedInferenceModel::Impl
 {
+    OpenVinoSharedModel(ov::CompiledModel compiledModel, std::vector<TensorSpec> inputs)
+        : Impl(std::move(inputs)), compiledModel(std::move(compiledModel))
+    {
+    }
+
+    [[nodiscard]] std::unique_ptr<RuntimeBackend> createBackend(std::shared_ptr<const SharedInferenceModel> model) const override;
+
     ov::CompiledModel compiledModel;
-    std::vector<TensorSpec> inputs;
 };
 
 class OpenVinoRuntimeBackend final : public RuntimeBackend

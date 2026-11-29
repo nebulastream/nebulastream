@@ -48,7 +48,8 @@ public:
         const LogicalPlan& placedPlan,
         const QueryOptimizerNetworkConfiguration& networkConfiguration,
         UdfProcessLayout udfProcessLayout = UdfProcessLayout::ARROW,
-        uint64_t inferenceThreads = 0);
+        uint64_t inferenceThreads = 0,
+        InferenceDevice inferenceDevice = InferenceDevice::CPU);
 };
 
 }
