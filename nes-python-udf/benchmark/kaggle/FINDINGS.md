@@ -768,3 +768,39 @@ the zoom (about 4.3 s per megapixel on one thread): about 2.6 s per frame on an 
 average frame of 57594_000923 Sideline. So the mapper is about a quarter of the CPU model time on Endzone videos and less
 than a tenth on that Sideline video. In the GPU run, it ran on 4 CPU streams: 509 frames × about 2 s / 4 ≈ 250 s, which
 alone explains a large part of the 608 s.
+
+### M4: device and threads per model, and the mapper crash on the GPU (2026-11-29)
+
+**Settings per model** (commit f8bd29e48c): `CREATE MODEL ... SET ('CPU' | 'GPU' AS DEVICE, n AS THREADS)`. A model with
+THREADS > 0 gets its own Inference sink and source with that many threads on its device; other models stay in their
+pipeline. The settings are part of the registered model and travel with the plan; `optimizer.inference_threads` and
+`optimizer.inference_device` remain the default for models without settings. Invalid options fail with an error (DEVICE
+not CPU or GPU, GPU without THREADS, unknown option). Systest `inference/InferModelOwnThreads.test`: one of two nested
+models on 2 threads of its own. `gen_m4_test.py` takes the options per model from M4_SET_DET1, M4_SET_DET2, M4_SET_MAPPER.
+
+**The mapper crash.** Several threads on one ONNX Runtime session crash the mapper: CUDA error 700 (illegal memory
+access) in the `Loop` node that tf2onnx makes of `CropAndResize`, then an abort. Reproduced in Python with ONNX Runtime
+1.22.0 alone (`mapper_race.py`, scratch): 4 threads crash within seconds, with or without the shrinking of the memory pool;
+1 thread runs 1200 inferences without errors; 4 threads with one session each run 300 inferences each without errors.
+Boxes at or outside the frame edge, huge, NaN, infinite, flipped or empty do not cause it. With `CUDA_LAUNCH_BLOCKING=1`
+the M4 run passed, as every kernel ends before the next starts. det1 and det2 have no control-flow nodes, which is why
+they never crashed. Fix (commit 2a6cbdb23a): each GPU runtime creates an ONNX Runtime session of its own (a copy of the
+weights per thread on the GPU; each thread also gets its own CUDA stream).
+
+**M4 on 57594_000923 Sideline** (CPUs 64-127, 32 worker threads, budget 256 GB):
+
+```
+M4_SET_DET1="'GPU' AS DEVICE, 4 AS THREADS" M4_SET_DET2="'GPU' AS DEVICE, 4 AS THREADS" M4_SET_MAPPER="16 AS THREADS" \
+  M4_CPUS=64-127 M4_MEMORY_BYTES=274877906944 mem_probe.sh <build> /data-ssd/lukas/kaggle-nfl OUT 57594_000923_Sideline 1000
+# all three on the GPU: M4_SET_MAPPER="'GPU' AS DEVICE, 4 AS THREADS"
+uv run plot_m4_gpu.py results/m4_gpu.png "Models on 32 worker threads (CPU)=862,226" ...
+```
+
+| Models | Wall time | Peak RSS | GPU memory, mean use | Score (weighted / unweighted) |
+|---|---|---|---|---|
+| det1, det2 on the GPU (4 threads), mapper on 16 CPU threads | 547 s | 184 GiB | 14.5 GB, 14 % | 0.9828 / 0.9539 |
+| all three on the GPU (4 threads each) | 535 s | 198 GiB | 18.2 GB, 13 % | 0.9828 / 0.9540 |
+
+(`results/m4_gpu.png`; CPU: 862 s, 0.9831 / 0.9548; K_mat 0.9837 / 0.9564.) The mapper on more CPU threads or on the GPU
+saves only 60-70 s: the GPU is busy 13-14 % of the time, so neither the models nor the mapper limit the query now. Next:
+find what does (fixed costs per query, the CPU UDFs between the models, `assign_video`).
