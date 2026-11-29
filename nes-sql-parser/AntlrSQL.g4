@@ -80,7 +80,8 @@ createWorkerDefinition: WORKER hostaddr=STRING optionsClause?;
 
 createModelDefinition: MODEL modelName=identifier '(' modelPath=STRING ')'
                        INPUT '(' modelInputField (',' modelInputField)* ')'
-                       OUTPUT '(' modelOutputField (',' modelOutputField)* ')';
+                       OUTPUT '(' modelOutputField (',' modelOutputField)* ')'
+                       optionsClause?;
 modelInputField: identifier typeDefinition;
 modelOutputField: identifier typeDefinition;
 

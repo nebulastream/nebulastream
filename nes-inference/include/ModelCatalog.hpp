@@ -34,7 +34,7 @@ class ModelCatalog
     std::unordered_map<std::string, RegisteredModel> entries;
 
 public:
-    void registerModel(std::string name, std::filesystem::path path, ModelSchema schema);
+    void registerModel(std::string name, std::filesystem::path path, ModelSchema schema, ModelExecution execution = {});
     void removeModel(const std::string& modelName);
     [[nodiscard]] bool hasModel(const std::string& modelName) const;
     [[nodiscard]] std::vector<std::string> getModelNames() const;

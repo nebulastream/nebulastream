@@ -287,11 +287,52 @@ public:
             throw FieldAlreadyExists("Field name collision in model output schema {}", outputSchemaExp.error());
         }
 
+        std::string device = "CPU";
+        uint64_t threads = 0;
+        if (modelDefAST->optionsClause() != nullptr)
+        {
+            static const auto DeviceKey = Identifier::parse("DEVICE");
+            static const auto ThreadsKey = Identifier::parse("THREADS");
+            for (const auto& [key, value] : bindConfigOptionsWithDuplicates(modelDefAST->optionsClause()->options->namedConfigExpression()))
+            {
+                const auto* literal = std::get_if<Literal>(&value);
+                const bool single = key.size() == 1;
+                if (single && *std::ranges::begin(key) == DeviceKey)
+                {
+                    const auto* text = literal != nullptr ? std::get_if<std::string>(literal) : nullptr;
+                    if (text == nullptr || (*text != "CPU" && *text != "GPU"))
+                    {
+                        throw InvalidConfigParameter("Model option DEVICE must be 'CPU' or 'GPU'");
+                    }
+                    device = *text;
+                }
+                else if (single && *std::ranges::begin(key) == ThreadsKey)
+                {
+                    const auto* count = literal != nullptr ? std::get_if<uint64_t>(literal) : nullptr;
+                    if (count == nullptr)
+                    {
+                        throw InvalidConfigParameter("Model option THREADS must be an unsigned integer");
+                    }
+                    threads = *count;
+                }
+                else
+                {
+                    throw InvalidConfigParameter("Unknown model option {}; a model takes DEVICE and THREADS", key);
+                }
+            }
+            if (device == "GPU" && threads == 0)
+            {
+                throw InvalidConfigParameter("A model on the GPU runs on threads of its own: set THREADS to at least 1");
+            }
+        }
+
         return CreateModelStatement{
             .name = fmt::format("{}", modelName),
             .path = modelPath,
             .inputs = std::move(inputSchemaExp).value(),
-            .outputs = std::move(outputSchemaExp).value()};
+            .outputs = std::move(outputSchemaExp).value(),
+            .device = std::move(device),
+            .threads = threads};
     }
 
     CreateFunctionStatement bindCreateFunctionStatement(AntlrSQLParser::CreateFunctionDefinitionContext* functionDefAST) const

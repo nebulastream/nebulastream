@@ -256,6 +256,17 @@ struct
     bool operator==(const ModelSchema&) const = default;
 };
 
+/// Where a model runs (CREATE MODEL ... SET (... AS DEVICE, ... AS THREADS)). With threads = 0, the model operator runs in its
+/// pipeline, on the worker threads (on the CPU). With threads > 0, it runs on that many threads of its own, on the CPU (OpenVINO)
+/// or on the GPU (prototype: ONNX Runtime with CUDA).
+struct ModelExecution
+{
+    std::string device = "CPU";
+    uint64_t threads = 0;
+
+    bool operator==(const ModelExecution&) const = default;
+};
+
 /// A catalog entry: the user-given name and source path together with the
 /// imported model and the validated schema.
 ///
@@ -268,9 +279,15 @@ class RegisteredModel
     std::filesystem::path path;
     ImportedModel imported;
     ModelSchema schema;
+    ModelExecution execution;
 
-    RegisteredModel(std::string name, std::filesystem::path path, ImportedModel importedModel, ModelSchema modelSchema)
-        : name(std::move(name)), path(std::move(path)), imported(std::move(importedModel)), schema(std::move(modelSchema))
+    RegisteredModel(
+        std::string name, std::filesystem::path path, ImportedModel importedModel, ModelSchema modelSchema, ModelExecution execution)
+        : name(std::move(name))
+        , path(std::move(path))
+        , imported(std::move(importedModel))
+        , schema(std::move(modelSchema))
+        , execution(std::move(execution))
     {
     }
 
@@ -278,7 +295,7 @@ class RegisteredModel
     friend struct Unreflector<RegisteredModel>;
 
 public:
-    static RegisteredModel create(std::string name, std::filesystem::path path, ModelSchema schema);
+    static RegisteredModel create(std::string name, std::filesystem::path path, ModelSchema schema, ModelExecution execution = {});
 
     [[nodiscard]] const std::string& getName() const { return name; }
 
@@ -287,6 +304,8 @@ public:
     [[nodiscard]] const ImportedModel& getImported() const { return imported; }
 
     [[nodiscard]] const ModelSchema& getSchema() const { return schema; }
+
+    [[nodiscard]] const ModelExecution& getExecution() const { return execution; }
 
     bool operator==(const RegisteredModel&) const = default;
 };

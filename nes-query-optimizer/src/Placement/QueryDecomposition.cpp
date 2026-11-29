@@ -351,6 +351,17 @@ LogicalOperator splitOutOfProcessUdfOperator(DecompositionContext& context, cons
     return SourceDescriptorLogicalOperator::create(sourceDescriptor.value())->withTraitSet(std::move(sourceTraitSet));
 }
 
+/// Where a model operator runs: as the model asks (CREATE MODEL ... SET (... AS DEVICE, ... AS THREADS)), else as the optimizer's
+/// defaults say (optimizer.inference_threads and optimizer.inference_device). With 0 threads, it stays in its pipeline.
+ModelExecution executionOf(const DecompositionContext& context, const RegisteredModel& model)
+{
+    if (model.getExecution().threads > 0)
+    {
+        return model.getExecution();
+    }
+    return ModelExecution{.device = std::string{magic_enum::enum_name(context.inferenceDevice)}, .threads = context.inferenceThreads};
+}
+
 /// Replaces a model operator by an `Inference` sink and source on its node, when the model runs on inference threads of its own
 /// (optimizer.inference_threads). The sink becomes a plan of its own; the source takes the operator's place in the current plan. The
 /// buffers in between hold the fields of the child and the slots of the outputs, which the source fills in.
@@ -360,6 +371,7 @@ LogicalOperator splitInferModelOperator(DecompositionContext& context, const Typ
     const auto node = getPlacementFor(infer);
     const auto fields = infer.getTraitSet().get<FieldOrderingTrait>()->getOrderedFields();
     const auto& model = infer->getModel();
+    const auto execution = executionOf(context, model);
     const auto positions = [&](const Schema<UnqualifiedUnboundField, Ordered>& modelFields)
     {
         return fmt::format(
@@ -392,8 +404,8 @@ LogicalOperator splitInferModelOperator(DecompositionContext& context, const Typ
         {Identifier::parse("model"), model.getPath().string()},
         {Identifier::parse("inputs"), positions(model.getSchema().inputs)},
         {Identifier::parse("outputs"), positions(model.getSchema().outputs)},
-        {Identifier::parse("threads"), std::to_string(context.inferenceThreads)},
-        {Identifier::parse("device"), std::string{magic_enum::enum_name(context.inferenceDevice)}},
+        {Identifier::parse("threads"), std::to_string(execution.threads)},
+        {Identifier::parse("device"), execution.device},
         /// Each buffer the source passes on stays allocated until the next pipeline is done with it. One per thread keeps the
         /// threads busy; more would only hold more frames in memory.
         {Identifier::parse("max_inflight_buffers"), std::to_string(context.inferenceThreads)}};
@@ -419,7 +431,8 @@ LogicalOperator decomposePlanRecursive(DecompositionContext& context, const Logi
     {
         return splitOutOfProcessUdfOperator(context, udf.value());
     }
-    if (const auto infer = assigned.tryGetAs<InferModelLogicalOperator>(); infer.has_value() && context.inferenceThreads > 0
+    if (const auto infer = assigned.tryGetAs<InferModelLogicalOperator>();
+        infer.has_value() && executionOf(context, infer.value()->getModel()).threads > 0
         && infer.value().getTraitSet().get<MemoryLayoutTypeTrait>()->memoryLayout == MemoryLayoutType::ROW_LAYOUT)
     {
         return splitInferModelOperator(context, infer.value());

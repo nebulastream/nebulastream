@@ -71,6 +71,8 @@ struct
     std::optional<Reflected> imported;
     std::optional<Schema<UnqualifiedUnboundField, Ordered>> inputs;
     std::optional<Schema<UnqualifiedUnboundField, Ordered>> outputs;
+    std::optional<std::string> device;
+    std::optional<uint64_t> threads;
 };
 }
 
@@ -282,12 +284,14 @@ Reflected Reflector<RegisteredModel>::operator()(const RegisteredModel& model, c
             .path = std::make_optional(model.getPath().string()),
             .imported = std::make_optional(Reflector<ImportedModel>{}(model.getImported(), context)),
             .inputs = std::make_optional(model.getSchema().inputs),
-            .outputs = std::make_optional(model.getSchema().outputs)});
+            .outputs = std::make_optional(model.getSchema().outputs),
+            .device = std::make_optional(model.getExecution().device),
+            .threads = std::make_optional(model.getExecution().threads)});
 }
 
 RegisteredModel Unreflector<RegisteredModel>::operator()(const Reflected& rfl, const ReflectionContext& context) const
 {
-    auto [name, path, imported, inputs, outputs] = context.unreflect<detail::ReflectedRegisteredModel>(rfl);
+    auto [name, path, imported, inputs, outputs, device, threads] = context.unreflect<detail::ReflectedRegisteredModel>(rfl);
     if (!name.has_value() || !path.has_value() || !imported.has_value() || !inputs.has_value() || !outputs.has_value())
     {
         throw CannotDeserialize("Failed to deserialize RegisteredModel");
@@ -300,10 +304,11 @@ RegisteredModel Unreflector<RegisteredModel>::operator()(const Reflected& rfl, c
         std::move(name).value(),
         std::filesystem::path(std::move(path).value()),
         context.unreflect<ImportedModel>(imported.value()),
-        std::move(schema)};
+        std::move(schema),
+        ModelExecution{.device = device.value_or("CPU"), .threads = threads.value_or(0)}};
 }
 
-RegisteredModel RegisteredModel::create(std::string name, std::filesystem::path path, ModelSchema schema)
+RegisteredModel RegisteredModel::create(std::string name, std::filesystem::path path, ModelSchema schema, ModelExecution execution)
 {
     if (!std::filesystem::exists(path))
     {
@@ -373,7 +378,7 @@ RegisteredModel RegisteredModel::create(std::string name, std::filesystem::path 
     validateSide(schema.inputs, imported->getInputs(), "input");
     validateSide(schema.outputs, imported->getOutputs(), "output");
 
-    return {std::move(name), std::move(path), std::move(*imported), std::move(schema)};
+    return {std::move(name), std::move(path), std::move(*imported), std::move(schema), std::move(execution)};
 }
 
 }

@@ -1,0 +1,25 @@
+# name: inference/InferModelOwnThreads.test
+# description: Two nested MODEL_INFERENCE operators, one of them on threads of its own (SET (... AS THREADS)): the plan is cut
+# at that operator into an Inference sink and source, the other one stays in its pipeline
+# groups: [Inference]
+
+CREATE LOGICAL SOURCE stream(f1 FLOAT32 NOT NULL, f2 FLOAT32 NOT NULL, f3 FLOAT32 NOT NULL, f4 FLOAT32 NOT NULL, f5 FLOAT32 NOT NULL);
+CREATE PHYSICAL SOURCE FOR stream TYPE File;
+ATTACH INLINE
+2.0,45.0,1.0,0.0,10.0
+
+CREATE MODEL inspections ('model/inspections.onnx')
+INPUT (f1 FLOAT32, f2 FLOAT32, f3 FLOAT32, f4 FLOAT32, f5 FLOAT32)
+OUTPUT (v1 FLOAT32)
+SET (2 AS THREADS);
+
+CREATE MODEL iris ('model/iris.onnx')
+INPUT (f1 FLOAT32, f2 FLOAT32, f3 FLOAT32, f4 FLOAT32)
+OUTPUT (setosa FLOAT32, versicolor FLOAT32, virginica FLOAT32);
+
+CREATE SINK result(f1 FLOAT32 NOT NULL, f2 FLOAT32 NOT NULL, f3 FLOAT32 NOT NULL, f4 FLOAT32 NOT NULL, f5 FLOAT32 NOT NULL, v1 FLOAT32 NOT NULL, setosa FLOAT32 NOT NULL, versicolor FLOAT32 NOT NULL, virginica FLOAT32 NOT NULL) TYPE File;
+
+SELECT * FROM MODEL_INFERENCE(iris, MODEL_INFERENCE(inspections, stream))
+INTO result;
+----
+2.0,45.0,1.0,0.0,10.0,2.55389,0.758012,0.241783,0.000205

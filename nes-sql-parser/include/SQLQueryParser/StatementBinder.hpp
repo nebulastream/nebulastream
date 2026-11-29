@@ -167,6 +167,10 @@ struct CreateModelStatement
     std::string path;
     Schema<UnqualifiedUnboundField, Ordered> inputs;
     Schema<UnqualifiedUnboundField, Ordered> outputs;
+    /// SET ('CPU' | 'GPU' AS DEVICE, n AS THREADS): where the model runs, and on how many threads of its own (0: in the pipeline
+    /// of its operator, on the worker threads).
+    std::string device = "CPU";
+    uint64_t threads = 0;
 };
 
 struct ShowModelsStatement
