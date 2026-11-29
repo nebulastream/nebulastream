@@ -1,0 +1,12 @@
+dynamic 1216x2048: after 3 inferences RSS 1.60 GiB, 10.64 s per inference (best)
+dynamic 1216x2048: compiled, RSS 0.28 GiB, static outputs: False
+static 1216x2048: after 3 inferences RSS 0.93 GiB, 10.53 s per inference (best)
+static 1216x2048: compiled, RSS 0.37 GiB, static outputs: True
+dynamic 1472x2560: after 3 inferences RSS 2.19 GiB, 16.43 s per inference (best)
+dynamic 1472x2560: compiled, RSS 0.30 GiB, static outputs: False
+static 1472x2560: after 3 inferences RSS 1.21 GiB, 15.66 s per inference (best)
+static 1472x2560: compiled, RSS 0.40 GiB, static outputs: True
+dynamic 704x1280: after 3 inferences RSS 0.85 GiB, 3.99 s per inference (best)
+dynamic 704x1280: compiled, RSS 0.27 GiB, static outputs: False
+static 704x1280: after 3 inferences RSS 0.54 GiB, 3.96 s per inference (best)
+static 704x1280: compiled, RSS 0.34 GiB, static outputs: True

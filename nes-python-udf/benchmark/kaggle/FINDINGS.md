@@ -636,3 +636,27 @@ do not.
 
 Open: a fixed (padded) det2 input size, so that OpenVINO can plan and reuse the intermediate buffers; batching (for a
 GPU later).
+
+### M4: det2 compiled for one fixed input size (2026-11-29)
+
+det2 reshapes its flat image input with the values of its second input `hw`, so a fixed image shape alone keeps the
+model dynamic. `det2_static.py` (commit d26429354e) replaces `hw` by a constant and fixes the image shape; then every
+output shape is static. It compiles with NES's hints and one inference thread, in one process per variant and size
+(Python package openvino 2025.3.0):
+
+```
+taskset -c <cpu> uv run det2_static.py ir/det2.xml dynamic|static 704x1280|1216x2048|1472x2560 3
+taskset -c 64-79 uv run det2_static.py ir/det2.xml static 384x640 1 --compare
+uv run plot_det2_static.py results/det2_static.txt results/det2_static.png
+```
+
+`results/det2_static.png`: compiled for the one size, det2 holds 0.54 / 0.93 / 1.21 GiB after the inferences, against
+0.85 / 1.60 / 2.19 GiB with dynamic shapes (about 40 % less; without the 0.3-0.4 GiB after the compile, the memory of the
+inference itself goes down by more than half). The time per inference is the same (1216×2048: 10.5 against 10.6 s;
+1472×2560: 15.7 against 16.4 s). The outputs of both variants differ by at most 4e-5 (float rounding).
+
+This holds for one size per compiled model. A dynamic det2 grows to the largest size it has seen, so the comparison for
+a video is: one static model per size class (each with its own buffers, and each stream holds one per class) or one
+static model at the largest size (padding costs compute: 704×1280 padded to 1472×2560 is 4.2 times the pixels) against
+one dynamic model at its largest size. Which one wins depends on the distribution of the stage-2 sizes in a video, which
+is not measured yet.
