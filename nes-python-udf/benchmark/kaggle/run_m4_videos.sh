@@ -16,6 +16,7 @@
 # so two videos run at the same time. Writes OUT_DIR/<GAME_PLAY>_<VIEW>/ (systest working directory, log, time) and
 # OUT_DIR/nes_<GAME_PLAY>_<VIEW>.csv. Skips videos whose submission exists. M4_MEMORY_BYTES sets the worker's memory
 # budget (default 32 GB). M4_CPUS sets the CPUs of slot 0 (default 0-63), M4_THREADS the worker threads (default 32).
+# M4_EXTRA holds more systest options, e.g. --optimizer.inference_threads=32.
 # Usage: run_m4_videos.sh BUILD_DIR KAGGLE_DIR OUT_DIR GAME_PLAY_VIEW...   (e.g. 57583_000082_Endzone)
 
 set -u
@@ -40,7 +41,8 @@ run_one() {
         --query-timeout 3600 --clusterConfig "$dir/topology.yaml" --workingDir "$dir/work" -- \
         --worker.python_udf.venv="$build/nes-systests/systest/udf-process-venv" \
         --worker.default_query_execution.execution_mode=INTERPRETER \
-        --worker.total_memory_in_bytes="${M4_MEMORY_BYTES:-34359738368}" --worker.query_engine.number_of_worker_threads="${M4_THREADS:-32}") > "$dir/systest.log" 2>&1
+        --worker.total_memory_in_bytes="${M4_MEMORY_BYTES:-34359738368}" --worker.query_engine.number_of_worker_threads="${M4_THREADS:-32}" \
+        ${M4_EXTRA:-}) > "$dir/systest.log" 2>&1
     local status=$?
     echo "$video exit $status wall $(echo "$(date +%s.%N) - $start" | bc) cpus $cpus" | tee "$dir/time"
     # systest exits with 16 when the result differs from the placeholder, and also when the query fails.
