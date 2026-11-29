@@ -13,7 +13,6 @@
 */
 
 #include <CodonCompileCache.hpp>
-
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -24,11 +23,13 @@
 #include <fstream>
 #include <ios>
 #include <iterator>
+#include <mutex>
 #include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 #include <unistd.h>
@@ -36,6 +37,7 @@
 #include <fmt/format.h>
 #include <llvm/ADT/ArrayRef.h>
 #include <llvm/Support/xxhash.h>
+#include <CodonCacheIdentity.hpp>
 #include <PythonUdfFilesystem.hpp>
 #include <UdfDescriptor.hpp>
 
@@ -46,7 +48,7 @@ namespace
 {
 
 /// Bumped when the entry format or the meaning of a key changes.
-constexpr std::string_view formatVersion = "nes-codon-compile-cache-1";
+constexpr std::string_view formatVersion = "nes-codon-compile-cache-2";
 constexpr std::string_view entryMagic = "NESCCC1\n";
 /// Stands for the entry point name in the hashed source.
 constexpr std::string_view symbolPlaceholder = "\x01nes-udf-symbol\x01";
@@ -137,17 +139,20 @@ std::optional<std::string> fileHash(const std::filesystem::path& path)
     return content ? std::make_optional(hashHex(*content)) : std::nullopt;
 }
 
-/// Path, size and modification time: a rebuilt binary has a new identity.
-std::string fileIdentity(const std::filesystem::path& path)
+/// The content hash of a library that the compiler loads, computed once per process: a relinked library with the same
+/// content keeps the cache.
+std::string libraryHash(const std::string& path)
 {
-    std::error_code errorCode;
-    const auto size = std::filesystem::file_size(path, errorCode);
-    if (errorCode)
+    static std::mutex mutex;
+    static std::unordered_map<std::string, std::string> hashes;
+    const std::scoped_lock lock(mutex);
+    if (const auto found = hashes.find(path); found != hashes.end())
     {
-        return fmt::format("{}:missing", path.string());
+        return found->second;
     }
-    const auto modified = std::filesystem::last_write_time(path, errorCode).time_since_epoch().count();
-    return fmt::format("{}:{}:{}", path.string(), size, modified);
+    auto hash = fileHash(path).value_or("missing");
+    hashes.emplace(path, hash);
+    return hash;
 }
 
 void replaceAll(std::string& text, std::string_view from, std::string_view to)
@@ -250,11 +255,12 @@ std::optional<std::string> key(
     }
     std::string input{formatVersion};
     input += '\n';
-    std::error_code errorCode;
-    input += fileIdentity(std::filesystem::read_symlink("/proc/self/exe", errorCode)) + '\n';
+    /// The build part: the UDF compiler, the Codon plugins and SDK, and the Codon library (see HashCodonCacheInputs.cmake).
+    /// Not the whole executable, so that rebuilding NES does not invalidate the cache.
+    input += fmt::format("build={}\n", BuildIdentity);
     for (const auto& library : libraries)
     {
-        input += fileIdentity(library) + '\n';
+        input += fmt::format("{}={}\n", library, libraryHash(library));
     }
     for (const auto* name : environmentInputs)
     {

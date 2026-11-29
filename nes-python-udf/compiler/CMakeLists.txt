@@ -37,6 +37,28 @@ target_compile_definitions(nes-python-udf-compiler PRIVATE
 
 # Codon is built with the same RTTI mode as LLVM. Keep its filesystem adapter consistent because polymorphic
 # shared_ptr objects cross this boundary.
+# The build part of the Codon compile cache key (CodonCacheIdentity.hpp): a hash over the inputs of a compiled UDF that are
+# fixed at build time. Rebuilding NES does not change it unless one of these files changes, so the cache survives rebuilds.
+file(GLOB_RECURSE NES_CODON_CACHE_INPUTS CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/*.hpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/../codon-plugins/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../codon-plugins/*.hpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/../codon-plugins/*.h ${CMAKE_CURRENT_SOURCE_DIR}/../codon-plugins/*.codon
+        ${CMAKE_CURRENT_SOURCE_DIR}/../codon-plugins/*.py ${CMAKE_CURRENT_SOURCE_DIR}/../codon-sdk/*.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/../codon-sdk/*.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../codon-sdk/*.h)
+list(JOIN NES_CODON_CACHE_INPUTS "\n" NES_CODON_CACHE_INPUT_LINES)
+set(NES_CODON_CACHE_LIST ${CMAKE_CURRENT_BINARY_DIR}/codon_cache_inputs.txt)
+file(GENERATE OUTPUT ${NES_CODON_CACHE_LIST} CONTENT "${NES_CODON_CACHE_INPUT_LINES}\n$<TARGET_FILE:codon::compiler>\n")
+add_custom_command(
+        OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/CodonCacheIdentity.hpp
+        COMMAND ${CMAKE_COMMAND} -DLIST_FILE=${NES_CODON_CACHE_LIST} -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/CodonCacheIdentity.hpp
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/HashCodonCacheInputs.cmake
+        DEPENDS ${NES_CODON_CACHE_INPUTS} $<TARGET_FILE:codon::compiler> ${NES_CODON_CACHE_LIST}
+                ${CMAKE_CURRENT_SOURCE_DIR}/HashCodonCacheInputs.cmake
+        COMMENT "Hashing the inputs of the Codon compile cache"
+        VERBATIM)
+target_sources(nes-python-udf-compiler PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/CodonCacheIdentity.hpp)
+target_include_directories(nes-python-udf-compiler PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+
 if (NOT LLVM_ENABLE_RTTI)
     set_source_files_properties(PythonUdfFilesystem.cpp CodonModuleState.cpp PROPERTIES COMPILE_OPTIONS "-fno-rtti")
 endif ()
