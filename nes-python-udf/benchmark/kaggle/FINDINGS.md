@@ -804,3 +804,37 @@ uv run plot_m4_gpu.py results/m4_gpu.png "Models on 32 worker threads (CPU)=862,
 (`results/m4_gpu.png`; CPU: 862 s, 0.9831 / 0.9548; K_mat 0.9837 / 0.9564.) The mapper on more CPU threads or on the GPU
 saves only 60-70 s: the GPU is busy 13-14 % of the time, so neither the models nor the mapper limit the query now. Next:
 find what does (fixed costs per query, the CPU UDFs between the models, `assign_video`).
+
+### M4: where the time goes, all models on the GPU (2026-11-29)
+
+`profile_m4.sh` (commits 03f324ca8c, 57d6308259) starts systest under `perf record` (49 Hz, call stacks, child processes
+included) and logs the process's CPU use per second. `perf_phases.py` and `perf_timeline.py` attribute the samples (the
+latter to activities by thread name or a function on the stack, first rule that matches). Video 57594_000923 Sideline,
+CPUs 64-127, 32 worker threads, all three models on the GPU (4 threads each), budget 256 GB, warm Codon cache: 403 s (a run
+without perf: 376 s; the earlier 535 s included recompiling the UDFs after a rebuild).
+
+```
+M4_SET_DET1="'GPU' AS DEVICE, 4 AS THREADS" M4_SET_DET2=... M4_SET_MAPPER=... M4_CPUS=64-127 M4_MEMORY_BYTES=274877906944 \
+  profile_m4.sh <build> /data-ssd/lukas/kaggle-nfl OUT 57594_000923_Sideline
+perf script -i OUT/perf.data -F comm,tid,time,ip,sym,dso | python3 perf_timeline.py OUT/timeline.csv 5
+uv run plot_perf_timeline.py OUT/timeline.csv results/m4_gpu_profile_timeline.png "..."
+```
+
+`results/m4_gpu_profile_timeline.png`:
+
+| Time | Activity | CPU |
+|---|---|---|
+| 0-35 s | `ovc` converts the three models (ONNX, TensorFlow) to OpenVINO IR, child processes | about 10 cores |
+| 30-145 s | `BufferManager::create`, single-threaded | 1 core, about 110 s |
+| 140-275 s | processing: ONNX Runtime CUDA (CPU side) 438 CPU s, interpreted record access (hash map of the fields per record, INTERPRETER mode) 317 CPU s, Codon UDF code | about 7 cores |
+| 275-305 s | end of the processing, `assign_video` (Codon) | 1 core |
+| 305-400 s | `BufferManager::destroy` (NodeEngine destructor), single-threaded | 1 core, about 90 s |
+
+- The processing of the 509 frames takes about 135 s; the GPU is mostly idle in it. Half of the run is setting up and
+  tearing down the buffer pool: at 256 GB, its pooled half is 33.5 million buffers of 4 KB, each with a control block that
+  is created and destroyed one by one. With 96 GB (12.6 million buffers) a stack sample at 123 s also showed
+  `BufferManager::initialize`, so the cost grows with the budget; not measured at other sizes.
+- The model conversion runs for every query, also for models that then run on the GPU from their ONNX file.
+- ONNX Runtime's CUDA provider uses about 3 cores of CPU time during the processing. Not checked where in it (waiting for
+  the GPU or copying are likely).
+- The interpreted record access is a property of INTERPRETER mode, which these runs use; the compiled mode is not measured.
