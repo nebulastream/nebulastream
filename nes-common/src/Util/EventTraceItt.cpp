@@ -19,12 +19,14 @@
     #include <cstddef>
     #include <cstdint>
     #include <cstring>
+    #include <iterator>
     #include <string>
     #include <string_view>
     #include <tuple>
     #include <type_traits>
     #include <unordered_map>
     #include <vector>
+    #include <fmt/format.h>
     #include <ittnotify.h>
     #include <rfl/to_view.hpp>
     #include <EventTraceBackends.hpp>
@@ -37,7 +39,7 @@ namespace
 /// A field of an event type, added as task metadata when a span ends.
 struct FieldInfo
 {
-    __itt_string_handle* name;
+    std::string name;
     uint32_t offset;
     bool isKey;
     bool isSigned;
@@ -72,7 +74,7 @@ TypeInfo describe()
                 const auto* address
                     = reinterpret_cast<const std::byte*>(field.value()); /// NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
                 info.fields.push_back(
-                    {.name = __itt_string_handle_create(std::string(field.name()).c_str()),
+                    {.name = std::string(field.name()),
                      .offset = static_cast<uint32_t>(
                          address - reinterpret_cast<const std::byte*>(&instance)), /// NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
                      .isKey = std::is_same_v<Field, Key>,
@@ -96,22 +98,42 @@ std::unordered_map<uint64_t, __itt_counter>& counters()
     return instance;
 }
 
+/// Adds the fields to the current task as one text, e.g. `key=1/2/1 pipeline=3`. VTune shows only formatted metadata, not the
+/// typed values of __itt_metadata_add. The text is only built while a collector is attached, which enables the domain.
 void addMetadata(const TypeInfo& info, const std::byte* payload)
 {
+    if (info.fields.empty() || info.domain == nullptr || info.domain->flags == 0)
+    {
+        return;
+    }
+    static auto* const format = __itt_string_handle_create("%s");
+    fmt::memory_buffer text;
     for (const auto& field : info.fields)
     {
+        if (text.size() > 0)
+        {
+            text.push_back(' ');
+        }
         if (field.isKey)
         {
             Key key;
             std::memcpy(&key, payload + field.offset, sizeof(key));
-            std::array<uint64_t, 3> values{key.origin, key.seq, key.chunk};
-            __itt_metadata_add(info.domain, __itt_null, field.name, __itt_metadata_u64, values.size(), values.data());
+            fmt::format_to(std::back_inserter(text), "{}={}/{}/{}", field.name, key.origin, key.seq, key.chunk);
             continue;
         }
         uint64_t value = 0;
         std::memcpy(&value, payload + field.offset, sizeof(value));
-        __itt_metadata_add(info.domain, __itt_null, field.name, field.isSigned ? __itt_metadata_s64 : __itt_metadata_u64, 1, &value);
+        if (field.isSigned)
+        {
+            fmt::format_to(std::back_inserter(text), "{}={}", field.name, static_cast<int64_t>(value));
+        }
+        else
+        {
+            fmt::format_to(std::back_inserter(text), "{}={}", field.name, value);
+        }
     }
+    text.push_back('\0');
+    __itt_formatted_metadata_add(info.domain, format, text.data());
 }
 }
 
@@ -139,7 +161,15 @@ void record(uint16_t type, Kind kind, const void* payload, uint32_t) noexcept
             __itt_task_end(info.domain);
             return;
         case Kind::Instant:
-            __itt_marker(info.domain, __itt_null, info.name, __itt_marker_scope_thread);
+            if (info.fields.empty())
+            {
+                __itt_marker(info.domain, __itt_null, info.name, __itt_marker_scope_thread);
+                return;
+            }
+            /// Metadata attaches only to a task, so an instant with fields is a task of zero length.
+            __itt_task_begin(info.domain, __itt_null, __itt_null, info.name);
+            addMetadata(info, static_cast<const std::byte*>(payload));
+            __itt_task_end(info.domain);
             return;
     }
 }
