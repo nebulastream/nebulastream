@@ -15,6 +15,8 @@
 #include <Functions/ConcatLogicalFunction.hpp>
 
 #include <algorithm>
+#include <cstddef>
+#include <functional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -29,9 +31,11 @@
 #include <Schema/SchemaFwd.hpp>
 #include <Serialization/DataTypeSerializationUtil.hpp>
 #include <Serialization/LogicalFunctionReflection.hpp>
+#include <Util/Hash.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/Reflection.hpp>
 #include <fmt/format.h>
+#include <folly/hash/Hash.h>
 #include <ErrorHandling.hpp>
 #include <LogicalFunctionRegistry.hpp>
 
@@ -114,4 +118,9 @@ LogicalFunctionRegistryReturnType ConcatLogicalFunction::createConcat(LogicalFun
     return ConcatLogicalFunction(*(arguments.children.end() - 2), *(arguments.children.end() - 1));
 }
 
+}
+
+std::size_t std::hash<NES::ConcatLogicalFunction>::operator()(const NES::ConcatLogicalFunction& function) const noexcept
+{
+    return folly::hash::hash_combine_generic(NES::Hash{}, function.left, function.right);
 }

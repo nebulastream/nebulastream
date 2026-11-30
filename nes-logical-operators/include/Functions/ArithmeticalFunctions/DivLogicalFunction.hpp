@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -56,6 +58,7 @@ private:
     LogicalFunction right;
 
     friend Reflector<DivLogicalFunction>;
+    friend struct std::hash<DivLogicalFunction>;
 };
 
 template <>
@@ -84,3 +87,9 @@ struct ReflectedDivLogicalFunction
 }
 
 FMT_OSTREAM(NES::DivLogicalFunction);
+
+template <>
+struct std::hash<NES::DivLogicalFunction>
+{
+    std::size_t operator()(const NES::DivLogicalFunction& function) const noexcept;
+};

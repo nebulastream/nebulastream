@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -57,6 +59,7 @@ private:
     LogicalFunction right;
 
     friend Reflector<ConcatLogicalFunction>;
+    friend struct std::hash<ConcatLogicalFunction>;
 };
 
 namespace detail
@@ -84,3 +87,9 @@ static_assert(LogicalFunctionConcept<ConcatLogicalFunction>);
 }
 
 FMT_OSTREAM(NES::ConcatLogicalFunction);
+
+template <>
+struct std::hash<NES::ConcatLogicalFunction>
+{
+    std::size_t operator()(const NES::ConcatLogicalFunction& function) const noexcept;
+};

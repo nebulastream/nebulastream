@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -55,6 +57,7 @@ private:
     LogicalFunction left, right;
 
     friend Reflector<SubLogicalFunction>;
+    friend struct std::hash<SubLogicalFunction>;
 };
 
 template <>
@@ -83,3 +86,9 @@ struct ReflectedSubLogicalFunction
 }
 
 FMT_OSTREAM(NES::SubLogicalFunction);
+
+template <>
+struct std::hash<NES::SubLogicalFunction>
+{
+    std::size_t operator()(const NES::SubLogicalFunction& function) const noexcept;
+};

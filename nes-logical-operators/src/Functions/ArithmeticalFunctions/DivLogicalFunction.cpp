@@ -15,6 +15,8 @@
 #include <Functions/ArithmeticalFunctions/DivLogicalFunction.hpp>
 
 #include <algorithm>
+#include <cstddef>
+#include <functional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -29,9 +31,11 @@
 #include <Schema/SchemaFwd.hpp>
 #include <Serialization/DataTypeSerializationUtil.hpp>
 #include <Serialization/LogicalFunctionReflection.hpp>
+#include <Util/Hash.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/Reflection.hpp>
 #include <fmt/format.h>
+#include <folly/hash/Hash.h>
 #include <ErrorHandling.hpp>
 #include <LogicalFunctionRegistry.hpp>
 
@@ -121,4 +125,9 @@ LogicalFunctionRegistryReturnType DivLogicalFunction::createDiv(LogicalFunctionR
 }
 
 
+}
+
+std::size_t std::hash<NES::DivLogicalFunction>::operator()(const NES::DivLogicalFunction& function) const noexcept
+{
+    return folly::hash::hash_combine_generic(NES::Hash{}, function.left, function.right);
 }
