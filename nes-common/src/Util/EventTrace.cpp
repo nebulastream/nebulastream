@@ -29,6 +29,7 @@
     #include <utility>
     #include <vector>
     #include <EventTraceBackends.hpp>
+    #include <scope_guard.hpp>
 
 namespace NES::EventTrace
 {
@@ -63,13 +64,19 @@ public:
         const std::scoped_lock lock(mutex);
         const auto id = nextId++;
         counters.push_back({.id = id, .sample = std::move(sample), .last = std::nullopt});
-    #ifdef NES_EVENT_TRACE_ITT
-        Itt::counterCreated(id, name);
-    #endif
+        /// A throwing add constructs no CounterUpdater, so no destructor removes the counter.
+        SCOPE_FAIL
+        {
+            counters.pop_back();
+        };
         if (!thread.joinable())
         {
             thread = std::jthread([this](const std::stop_token& stopToken) { run(stopToken); });
         }
+    #ifdef NES_EVENT_TRACE_ITT
+        /// Last, so a backend counter exists only for a counter that add keeps.
+        Itt::counterCreated(id, name);
+    #endif
         return id;
     }
 
