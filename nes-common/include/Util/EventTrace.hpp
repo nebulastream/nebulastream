@@ -476,7 +476,8 @@ inline thread_local bool currentTaskTraced = false;
 struct SourceState
 {
     /// Whether the query of the source was traced when it emitted its last buffer. Gates the begins and ends of the next buffer,
-    /// so both see the same value.
+    /// so both see the same value. The source thread learns this only from its first emit, so the first buffer of a source has
+    /// no source spans.
     bool traced = false;
     uint64_t firstData = 0;
     uint64_t arrived = 0;
