@@ -1292,3 +1292,26 @@ cheap. `assign_video` is one call for the whole video, so every array of every f
 page faulted in and zeroed (each new 256 KB chunk by `std::make_unique<std::byte[]>`, and by Codon's `np.zeros`).
 Earlier, steps 3-5 alone as a Codon UDF took 34.9 s for 472 frames of another video (M3 timing); that measurement
 probably had the same cost.
+
+### M4: the per-call UDF memory of assign_video (2026-11-30)
+
+`nautilus_perf` (`--worker.default_query_execution.nautilus_perf=true`) crashed on M4 ("JIT session error: PerfState
+not initialized", SIGSEGV): each Nautilus JIT started and ended LLVM's per-process jitdump writer. Nautilus patch 0005
+(previous commit) fixes that and gives the linked UDF functions frame pointers. With it (`perf record -k mono`, then
+`perf inject --jit`), the stacks of the assign_video thread are complete (median depth 32): 82-95 % of its time is in
+`__nes_python_udf_5` (the lower of assign_video), `memset` is the innermost function in 42 %, the Hungarian solver in
+14 % (26 % with what it calls). The Codon functions between the UDF and `memset` stay unnamed: the jitdump has records
+for 30 functions only (Nautilus' own and the UDF entry points), not for the internal Codon functions. Not found why;
+they have internal linkage and debug information.
+
+The fix: `CallScratch` (nes-python-udf/functions/PythonUdfRuntime.cpp) keeps its first chunk of 256 KiB, so a call per
+row behaves as before. A call that needs more gets chunks of twice the size of the previous one, up to 64 MiB; from 2 MiB
+on they are anonymous mappings with MADV_HUGEPAGE (transparent huge pages are in madvise mode here): one page fault per
+2 MiB instead of per 4 KiB, and no zeroing besides the kernel's (before, each 256 KiB chunk was zeroed by
+`std::make_unique`). An allocation that fits the current chunk goes into the chunks. After a call, chunks up to 256 MiB
+are kept for the next call.
+
+M4, same settings as the 16 GB run (scratch1, scratch2): query **31.3 / 30.7 s** instead of 38.7 s, the whole process
+56-58 s instead of 66 s, the same rows. UDF systests (Codon*, PythonUdfVarsizedTypes, PythonUdfNotNull): 147 queries
+passed; CodonNestedUdfsLarge needs `testdata/large/nexmark/bid_653M.csv`, which is not here, and NumbaInline needs
+NES_NUMBA_PYTHON.

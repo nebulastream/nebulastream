@@ -31,6 +31,7 @@
 #include <limits>
 #include <locale>
 #include <memory>
+#include <new>
 #include <optional>
 #include <mutex>
 #include <ranges>
@@ -39,6 +40,7 @@
 #include <string_view>
 #include <system_error>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 #include <csignal>
 #include <strings.h>
@@ -345,22 +347,25 @@ public:
     void* allocate(const size_t size)
     {
         const auto needed = alignUp(std::max<size_t>(size, 1));
-        if (needed > ChunkSize)
+        if (needed > currentChunkSize())
         {
             return allocateLarge(needed, size);
         }
-        if (chunks.empty() || offset + needed > ChunkSize)
+        if (chunks.empty() || offset + needed > chunks[chunk].size)
         {
-            ++chunk;
+            if (!chunks.empty())
+            {
+                ++chunk;
+            }
             if (chunk >= chunks.size())
             {
-                chunks.emplace_back(std::make_unique<std::byte[]>(ChunkSize));
+                chunks.emplace_back(nextChunkSize());
                 chunk = chunks.size() - 1;
-                ASAN_POISON_MEMORY_REGION(chunks.back().get(), ChunkSize);
+                ASAN_POISON_MEMORY_REGION(chunks.back().memory, chunks.back().size);
             }
             offset = 0;
         }
-        auto* block = chunks[chunk].get() + offset;
+        auto* block = chunks[chunk].memory + offset;
         offset += needed;
         ASAN_UNPOISON_MEMORY_REGION(block, size);
         return block;
@@ -380,10 +385,11 @@ public:
         auto* const block = static_cast<std::byte*>(memory);
         if (!chunks.empty())
         {
-            auto* const chunkBegin = chunks[chunk].get();
+            auto* const chunkBegin = chunks[chunk].memory;
+            const auto chunkSize = chunks[chunk].size;
             const auto blockOffset = static_cast<size_t>(block - chunkBegin);
-            if (block >= chunkBegin && block < chunkBegin + ChunkSize && blockOffset + alignUp(std::max<size_t>(oldSize, 1)) == offset
-                && blockOffset + alignUp(newSize) <= ChunkSize)
+            if (block >= chunkBegin && block < chunkBegin + chunkSize && blockOffset + alignUp(std::max<size_t>(oldSize, 1)) == offset
+                && blockOffset + alignUp(newSize) <= chunkSize)
             {
                 offset = blockOffset + alignUp(newSize);
                 ASAN_UNPOISON_MEMORY_REGION(block, newSize);
@@ -395,8 +401,8 @@ public:
         return grown;
     }
 
-    /// Makes the chunks and the large blocks free again and keeps them for the next call (large blocks up to
-    /// MaxSpareBytes in total; the others are freed).
+    /// Makes the chunks and the large blocks free again and keeps them for the next call (chunks up to MaxKeptChunkBytes
+    /// in total, large blocks up to MaxSpareBytes; the others are freed).
     void reset()
     {
         for (auto& block : large)
@@ -409,17 +415,103 @@ public:
             }
         }
         large.clear();
+        size_t kept = 0;
+        size_t keep = 0;
+        while (keep < chunks.size() && kept + chunks[keep].size <= MaxKeptChunkBytes)
+        {
+            kept += chunks[keep].size;
+            ++keep;
+        }
+        keep = std::max<size_t>(keep, std::min<size_t>(chunks.size(), 1));
+        chunks.erase(chunks.begin() + static_cast<std::ptrdiff_t>(keep), chunks.end());
         for (size_t index = 0; index <= chunk && index < chunks.size(); ++index)
         {
-            ASAN_POISON_MEMORY_REGION(chunks[index].get(), ChunkSize);
+            ASAN_POISON_MEMORY_REGION(chunks[index].memory, chunks[index].size);
         }
         chunk = 0;
         offset = 0;
     }
 
 private:
+    /// The first chunk; a call per row usually needs no more. A call that needs more (an aggregate's lower over a whole
+    /// window: assign_video allocated about 11 GB in one call, as a free does nothing) gets chunks of twice the size of the
+    /// previous one, up to MaxChunkSize. Chunks from HugeChunkSize on are mapped with transparent huge pages: one page
+    /// fault per 2 MiB instead of per 4 KiB, and no zeroing beyond the kernel's.
     static constexpr size_t ChunkSize = 256 * 1024;
+    static constexpr size_t HugeChunkSize = 2 * 1024 * 1024;
+    static constexpr size_t MaxChunkSize = 64 * 1024 * 1024;
+    static constexpr size_t MaxKeptChunkBytes = 256 * 1024 * 1024;
     static constexpr size_t MaxSpareBytes = 256 * 1024 * 1024;
+
+    /// A chunk: malloc'd below HugeChunkSize, else an anonymous mapping with MADV_HUGEPAGE. Neither is zeroed here.
+    struct Chunk
+    {
+        explicit Chunk(const size_t chunkSize) : size(chunkSize), mapped(chunkSize >= HugeChunkSize)
+        {
+            if (mapped)
+            {
+                void* region = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+                if (region == MAP_FAILED)
+                {
+                    throw std::bad_alloc();
+                }
+                madvise(region, size, MADV_HUGEPAGE);
+                memory = static_cast<std::byte*>(region);
+            }
+            else
+            {
+                memory = static_cast<std::byte*>(std::malloc(size)); /// NOLINT(cppcoreguidelines-no-malloc)
+                if (memory == nullptr)
+                {
+                    throw std::bad_alloc();
+                }
+            }
+        }
+
+        Chunk(const Chunk&) = delete;
+        Chunk& operator=(const Chunk&) = delete;
+
+        Chunk(Chunk&& other) noexcept
+            : memory(std::exchange(other.memory, nullptr)), size(std::exchange(other.size, 0)), mapped(other.mapped)
+        {
+        }
+
+        Chunk& operator=(Chunk&& other) noexcept
+        {
+            if (this != &other)
+            {
+                release();
+                memory = std::exchange(other.memory, nullptr);
+                size = std::exchange(other.size, 0);
+                mapped = other.mapped;
+            }
+            return *this;
+        }
+
+        ~Chunk() { release(); }
+
+        void release()
+        {
+            if (memory == nullptr)
+            {
+                return;
+            }
+            ASAN_UNPOISON_MEMORY_REGION(memory, size);
+            if (mapped)
+            {
+                munmap(memory, size);
+            }
+            else
+            {
+                std::free(memory); /// NOLINT(cppcoreguidelines-no-malloc)
+            }
+            memory = nullptr;
+        }
+
+        std::byte* memory = nullptr;
+        size_t size = 0;
+        bool mapped = false;
+    };
 
     struct LargeBlock
     {
@@ -427,9 +519,17 @@ private:
         size_t size;
     };
 
-    /// A block larger than a chunk: the smallest spare block that fits (at most twice the size), else a new one. A UDF
-    /// usually allocates the same large arrays in every call (images, model tensors), so after the first call these come
-    /// from the spare blocks. Before, each call took new blocks and freed them at the end: the memory was zeroed and,
+    /// The size of the chunk that the next allocation uses (the current one, or the first chunk before any).
+    [[nodiscard]] size_t currentChunkSize() const { return chunks.empty() ? ChunkSize : chunks[chunk].size; }
+
+    [[nodiscard]] size_t nextChunkSize() const
+    {
+        return chunks.empty() ? ChunkSize : std::min(MaxChunkSize, std::max(ChunkSize, chunks.back().size * 2));
+    }
+
+    /// A block larger than the current chunk: the smallest spare block that fits (at most twice the size), else a new one.
+    /// A UDF usually allocates the same large arrays in every call (images, model tensors), so after the first call these
+    /// come from the spare blocks. Before, each call took new blocks and freed them at the end: the memory was zeroed and,
     /// once glibc had returned it to the kernel, page-faulted again in every call (2026-11-26, vision_clip pre: 54 ms of 65 ms per row).
     /// Like the chunks, a reused block is not zeroed.
     void* allocateLarge(const size_t needed, const size_t size)
@@ -463,7 +563,7 @@ private:
         return (size + mask) & ~mask;
     }
 
-    std::vector<std::unique_ptr<std::byte[]>> chunks;
+    std::vector<Chunk> chunks;
     std::vector<LargeBlock> large;
     std::vector<LargeBlock> spare;
     size_t spareBytes = 0;
