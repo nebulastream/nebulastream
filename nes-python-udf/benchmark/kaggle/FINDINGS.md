@@ -1156,3 +1156,44 @@ frame, when the GPU is idle (0-1 %). Over the frames only (from the inference tr
 TensorRT FP32 53 %, TensorRT FP16 38 %; over the whole run 35 / 20 / 13 %. The 92-93 % of `gpu_roof.py` is one model
 alone, run back to back on the same input: the upper bound, not a value from NES. With TensorRT the GPU work per frame is
 smaller, and the stages in front of det1 now set the frame rate, so the GPU waits more of the time.
+
+### M4: why the GPU is not fed faster (2026-11-30)
+
+TensorRT FP16, 4 threads and 4 sessions per model, 57594_000923 Sideline. Two perf recordings of 15 s in the frame phase
+(started when the GPU became busy; `cpu-clock/freq=199/` and `context-switches/period=1/` with call stacks, analyzed with
+`perf_offcpu.py`):
+
+1. **With GPU arena shrinking** (`/data-ssd/lukas/kaggle-nfl/m4/offcpu3.data`): the inference threads ran 75 s and
+   waited 152 s. 51 s of the waits were in TensorRT's `cuFuncSetAttribute`, 19 s in `cuMemAlloc`/`cuMemFree`. The
+   allocations come from ONNX Runtime's arena (`cudaMalloc`) and its shrinking after each run (`cudaFree`). `cudaFree`
+   waits for the GPU and blocks the other threads' driver calls meanwhile. With NES_ONNXRUNTIME_ARENA_SHRINK=0 one run
+   takes about half the time (det1 187 → 49 ms, det2 256 → 126 ms, mapper 190 → 73 ms). GPU memory peak 10.6 GB, same
+   rows, frames 43 → 37 s.
+2. **Without shrinking** (`offcpu4.data`): all three inference stages now wait for input (det1 52 s, det2 47 s, mapper
+   56 s over their 4 threads). The 32 worker threads are on the CPU most of the time. By the innermost function,
+   their CPU time is `memmove` 38 %, JIT code (queries and Codon UDFs; no symbols) 34 %, `memset` 12 %, `munmap` 8 %.
+   About a third of the `memmove` time is in `TupleBufferRef::getRecordBufferStore` (the copy of VARSIZED values on
+   emit). The rest of the copies and the zeroing is called from JIT code. The waits of the workers are mostly in `mmap`
+   inside `malloc` (69 s), freeing the UDF call scratch blocks (`CallScratch::LargeBlock`, 41 s) and a mutex in the
+   module call of the UDFs (51 s).
+
+The large values per frame: the frame (2.8 MB uint8) travels with the row through all stages, and `resize_bicubic`
+makes det2's input of about 55 MB (float32) at the mean Sideline size. glibc serves blocks this large with `mmap`, so
+each one is new memory: the kernel zeroes its pages on the first write, and `munmap` returns it after use. That the
+55 MB image causes most of the copies is inferred from the sizes; the profile cannot attribute the JIT code.
+
+Test: glibc keeps freed memory (`MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=68719476736 MALLOC_TOP_PAD_=1073741824`,
+with NES_ONNXRUNTIME_ARENA_SHRINK=0): frames 31 s, same rows.
+
+| Run | Wall time | Startup | Frames | After the last frame | GPU busy during the frames |
+|---|---|---|---|---|---|
+| trace10_trt_fp16 (shrinking) | 135 s | 38 s | 43 s | 54 s | 38 % |
+| trace11_trt_fp16_noshrink | 129 s | 38 s | 37 s | 54 s | 39 % |
+| trace12_trt_fp16_noshrink_nommap | 122 s | 37 s | 31 s | 55 s | 46 % |
+
+`results/m4_feed.png`. The frames now pass at 16.4 per second. The CPU work per frame in front of det2 limits:
+mostly moving and clearing memory for large values. Not done yet:
+- det2 could take the frame (2.8 MB uint8) and do the bicubic resize itself on the GPU. This removes the 55 MB image
+  from the CPU.
+- NES could reuse large buffers instead of new memory per value.
+- An emit could pass VARSIZED values on without a copy.
