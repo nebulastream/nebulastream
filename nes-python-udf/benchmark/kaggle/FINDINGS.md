@@ -1002,3 +1002,28 @@ det1 and det2 alone are bound by GPU compute. One after another, a frame needs a
 5 frames per second on the Sideline video, about 60 % of that bound. Real time (59.94 frames per second, 16.7 ms per
 frame) is about 7 times beyond this bound on Sideline and about 4 times on Endzone; reaching it needs more GPU work per
 frame done faster (half precision, TensorRT, batching), a second GPU, or both, besides the CPU stages and steps 3-5.
+
+### M4: what batching and hidden copies could gain on the GPU (2026-11-30)
+
+`export_batched.py` exports det1 and det2 (heatmap form) as export_models.py does, but with a free batch dimension
+(det1 frame [B, 720, 1280, 3]; det2 image [B, h·w·3] with one size per batch); the mapper takes a different number of
+helmets per frame and cannot be batched without changing it. `bench_batching.py`: one session, one thread, warm, the same
+input size each run (`results/bench_batching.txt`):
+
+| Model | Batch 1 | Batch 2 | Batch 4 | Batch 8 |
+|---|---|---|---|---|
+| det1, ms per frame | 22.1 | 13.6 (1.63×) | 12.8 (1.73×) | 12.2 (1.81×) |
+| det2 at 1600×2880, ms per frame | 71.9 | 68.2 (1.05×) | 66.8 (1.08×) | 64.6 (1.11×) |
+| det2 at 768×1408, ms per frame | 26.1 | 16.9 (1.54×) | 16.3 (1.60×) | 15.7 (1.66×) |
+
+A frame's outputs in a batch differ from its outputs alone by up to 0.34 (pixel units of boxes and offsets); ONNX Runtime
+runs convolutions in TF32 on the A100 by default, and the algorithm differs with the batch size. Not checked against the
+score.
+
+Copies, det2 at 1600×2880, batch 1: 69.9 ms with inputs and outputs in host memory, 60.8 ms with them on the GPU
+(IoBinding): the copies cost 9.1 ms per frame, the most that asynchronous copies from pinned memory could hide (13 %).
+
+So batching helps small inputs (det1, Endzone-size det2: 1.6-1.8×) and hardly the large Sideline det2, which is bound by
+GPU compute already; hidden copies gain at most 13 % of det2. With batch 8, a mean Sideline frame would still need about
+111 ms (det1 12 + det2 65 + mapper 34) instead of 117 ms; an Endzone frame about 62 ms instead of 66, of which the mapper
+is more than half.

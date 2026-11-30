@@ -1,0 +1,13 @@
+det1 batch 1: 22.1 ms per run, 22.1 ms per frame (1.00x)
+det1 batch 2: 27.1 ms per run, 13.6 ms per frame (1.63x), frame 1 in the batch vs alone: max diff 1.42e-01
+det1 batch 4: 51.2 ms per run, 12.8 ms per frame (1.73x), frame 1 in the batch vs alone: max diff 1.85e-01
+det1 batch 8: 98.0 ms per run, 12.2 ms per frame (1.81x), frame 1 in the batch vs alone: max diff 1.78e-01
+det2 1600x2880 batch 1: 71.9 ms per run, 71.9 ms per frame (1.00x)
+det2 1600x2880 batch 2: 136.4 ms per run, 68.2 ms per frame (1.05x), frame 1 in the batch vs alone: max diff 3.38e-01
+det2 1600x2880 batch 4: 267.4 ms per run, 66.8 ms per frame (1.08x), frame 1 in the batch vs alone: max diff 2.73e-01
+det2 1600x2880 batch 8: 517.2 ms per run, 64.6 ms per frame (1.11x), frame 1 in the batch vs alone: max diff 3.29e-01
+det2 768x1408 batch 1: 26.1 ms per run, 26.1 ms per frame (1.00x)
+det2 768x1408 batch 2: 33.9 ms per run, 16.9 ms per frame (1.54x), frame 1 in the batch vs alone: max diff 3.41e-01
+det2 768x1408 batch 4: 65.3 ms per run, 16.3 ms per frame (1.60x), frame 1 in the batch vs alone: max diff 2.03e-01
+det2 768x1408 batch 8: 125.4 ms per run, 15.7 ms per frame (1.66x), frame 1 in the batch vs alone: max diff 1.66e-01
+det2 1600x2880 copies: host memory in and out 69.9 ms, inputs and outputs on the GPU 60.8 ms (copies 9.1 ms per frame)
