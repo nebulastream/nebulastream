@@ -22,6 +22,7 @@
 #include <future>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <stop_token>
 #include <string>
 #include <tuple>
@@ -34,6 +35,7 @@
 #include <Sources/SourceReturnType.hpp>
 #include <Time/Timestamp.hpp>
 #include <Util/Logger/Logger.hpp>
+#include <Util/Strings.hpp>
 #include <cpptrace/from_current.hpp>
 #include <fmt/format.h>
 #include <CpuPinning.hpp>
@@ -342,10 +344,10 @@ OriginId SourceThread::getOriginId() const
 
 std::ostream& operator<<(std::ostream& out, const SourceThread& sourceThread)
 {
-    out << "\nSourceThread(";
-    out << "\n  originId: " << sourceThread.originId;
-    out << "\n  source implementation:" << *sourceThread.sourceImplementation;
-    out << ")\n";
-    return out;
+    std::stringstream implementation;
+    implementation << *sourceThread.sourceImplementation;
+    auto text = implementation.str();
+    std::ranges::replace(text, '\n', ' ');
+    return out << "source " << sourceThread.originId << ": " << trimWhiteSpaces(text);
 }
 }
