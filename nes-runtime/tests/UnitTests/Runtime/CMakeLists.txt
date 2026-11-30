@@ -11,3 +11,5 @@
 # limitations under the License.
 
 add_nes_runtime_test(query-log-test "QueryLogTest.cpp")
+add_nes_runtime_test(executable-query-plan-test "ExecutableQueryPlanTest.cpp")
+target_link_libraries(executable-query-plan-test nes-sources-test-utils)
