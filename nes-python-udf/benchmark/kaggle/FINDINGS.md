@@ -1236,3 +1236,12 @@ which reads the control block of every buffer in the pool (64 GB budget). A prof
 That the shutdown takes 60-120 s because it touches pages of the 64 GB pool for the first time is not checked; it
 does not count in the query time, but it slows each run. 509 frames in 38 s is 13.4 frames per second for the whole
 query; real time for this video (509 frames at 59.94 per second) is 8.5 s.
+
+**Shutdown and the memory budget.** The same run with a 32 GB budget (M4_MEMORY_BYTES=34359738368, trace16): query
+38.2 s, the whole systest process 81 s instead of 160-169 s with 64 GB, same rows. The shutdown time grows with the
+budget, the query time does not. With 16 GB the query fails ("Cannot allocate unpooled buffer of size 33980416").
+`run_m4_gpu_trace.sh` takes M4_MEMORY_BYTES now (default 64 GB).
+
+`plot_pipeline.py` draws the M4 query (sources, SQL operators, UDFs, models, joins and aggregations) with frame 250 of
+57594_000923 Sideline after each stage (`results/m4_pipeline.png`, `.pdf`). It runs the models on the CPU; only the
+final labels come from an NES submission.
