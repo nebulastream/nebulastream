@@ -16,6 +16,7 @@ into a submission and score_submission.py scores it. The test goes to queries/ge
 Run it with NES_UDF_PATH pointing to udfs/. M4_ONNX_DIR sets the directory of the models (default KAGGLE_DIR/m2/onnx),
 M4_SET_DET1, M4_SET_DET2 and M4_SET_MAPPER the options of a model (CREATE MODEL ... SET (...)). With M4_DET2_RESIZE=1,
 det2 takes the frame and hw and resizes on its own (export_det2_resize.py); the UDF resize_bicubic is not used.
+M4_VIDEO replaces the video file (both Video sources), e.g. the video concatenated several times for throughput runs.
 Usage: python3 gen_m4_test.py KAGGLE_DIR GAME_PLAY VIEW [MAX_FRAMES]"""
 
 import os
@@ -26,7 +27,7 @@ max_frames = int(sys.argv[4]) if len(sys.argv) > 4 else 0
 game_key, play_id = (int(part) for part in game_play.split("_"))
 play = game_key * 1000000 + play_id
 tracking = f"{kaggle}/prepared/tracking/{play}.csv"
-video = f"{kaggle}/competition/train/{game_play}_{view}.mp4"
+video = os.environ.get("M4_VIDEO") or f"{kaggle}/competition/train/{game_play}_{view}.mp4"  # M4_VIDEO: another file (e.g. the video concatenated)
 onnx = os.environ.get("M4_ONNX_DIR", f"{kaggle}/m2/onnx")
 # Where each model runs: M4_SET_DET1, M4_SET_DET2, M4_SET_MAPPER, e.g. "'GPU' AS DEVICE, 4 AS THREADS" (CREATE MODEL ... SET (...)).
 settings = {key: f"\nSET ({os.environ[f'M4_SET_{key}']})" if os.environ.get(f"M4_SET_{key}") else "" for key in ("DET1", "DET2", "MAPPER")}

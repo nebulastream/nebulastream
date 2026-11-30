@@ -1396,3 +1396,27 @@ on two GPUs the "wait for session" of det2 averaged 28 ms per buffer for that re
   long stream all three share the GPUs; the combined rate is not measured yet.
 - The remaining stage below real time is steps 3-5 (assign_video, about 30 ms per frame on one thread, and run only
   after the last frame).
+
+### M4: a longer input (the video four times) on two GPUs (2026-11-30)
+
+`/data-ssd/lukas/kaggle-nfl/m4/videos/57594_000923_Sideline_x4.mp4`: the video concatenated four times without
+re-encoding (2036 frames; `ffmpeg -f concat -safe 0 -i list_x4.txt -c copy`, the ffmpeg binary of the pip package
+imageio-ffmpeg). `gen_m4_test.py` takes it with M4_VIDEO; frame numbers continue, and the tracking side matches the later
+frames to the last tracking rows (the submission is meaningless after frame 509; this is for throughput only).
+
+Two GPUs, 4 sessions per model (long_x4_gpu2x4). With 32 GB the query failed after about 1000 frames ("Cannot allocate
+unpooled buffer"): the mapper's plan starts about 20 s after the first inference (its code generation), and det1 and
+det2 results pile up meanwhile. With 128 GB it completed. Frames finished per 2 s:
+
+```
+det1      135 175 225 251 264 312 256 241 178   0 ...
+det2       30  41  56  79  89 240 114  76  99 276 106  85 250 137  96 211  53
+mapper      0   0   0   0   0   0   0   0   0   0  39 154 258 216 177 236 495 464
+```
+
+- While det1 runs as fast as the file allows (120-150 frames/s), det2 gets about 46 frames/s; after det1 is done, det2
+  runs at about 87 and the mapper at about 111 frames/s while both share the GPUs.
+- Steps 3-5 took more than 80 s for the 2036 frames after the last mapper result (submission after 118 s): about 40 ms
+  per frame on one thread, the limit now.
+- The file source does not model a camera: det1 races ahead and takes GPU time from det2. A real-time test needs the
+  Video source paced at the video's frame rate.
