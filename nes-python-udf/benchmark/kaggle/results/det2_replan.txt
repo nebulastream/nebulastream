@@ -1,0 +1,5 @@
+120 frames, 16 distinct sizes, 62 size changes
+heuristic: same size 81.1 ms (57 runs), changed size 245.1 ms (63 runs)
+heuristic, no max workspace: same size 79.9 ms (57 runs), changed size 244.0 ms (63 runs), max output difference 0.00e+00
+default (no search): same size 1631.1 ms (57 runs), changed size 1694.4 ms (63 runs), max output difference 7.63e-01
+default, no max workspace: same size 1628.5 ms (57 runs), changed size 1687.8 ms (63 runs), max output difference 7.63e-01

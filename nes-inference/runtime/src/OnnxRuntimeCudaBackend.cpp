@@ -19,7 +19,10 @@
 #define ORT_API_MANUAL_INIT
 #include <onnxruntime_cxx_api.h>
 
+#include <atomic>
+#include <chrono>
 #include <condition_variable>
+#include <iostream>
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -59,6 +62,19 @@ size_t environmentNumber(const char* name, const size_t fallback)
     char* end = nullptr;
     const auto parsed = std::strtoull(value, &end, 10);
     return end != value ? static_cast<size_t>(parsed) : fallback;
+}
+
+/// With NES_ONNXRUNTIME_SERIALIZE=1, all GPU runs of the process (all models) take this lock: one run at a time.
+std::mutex& serializeMutex()
+{
+    static std::mutex mutex;
+    return mutex;
+}
+
+bool serializeRuns()
+{
+    static const bool serialize = environmentNumber("NES_ONNXRUNTIME_SERIALIZE", 0) != 0;
+    return serialize;
 }
 
 /// Loads ONNX Runtime once per process and initializes its C++ API.
@@ -235,6 +251,22 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
 
     [[nodiscard]] std::unique_ptr<RuntimeBackend> createBackend(std::shared_ptr<const SharedInferenceModel> model) const override;
 
+    /// Prototype statistics, printed to stderr when the model is destroyed (NES_ONNXRUNTIME_STATS=1).
+    ~OnnxCudaSharedModel() override
+    {
+        if (environmentNumber("NES_ONNXRUNTIME_STATS", 0) != 0 && runs.load() > 0)
+        {
+            std::cerr << "[OnnxCuda] " << path.filename().string() << ": runs " << runs.load() << ", sessions " << pool.size()
+                      << ", runs with new shapes for their session " << reshapes.load() << ", mean wait for session/lock "
+                      << static_cast<double>(waitNs.load()) / runs.load() / 1e6 << " ms, mean Run "
+                      << static_cast<double>(runNs.load()) / runs.load() / 1e6 << " ms\n";
+        }
+    }
+    mutable std::atomic<uint64_t> runs{0};
+    mutable std::atomic<uint64_t> reshapes{0};
+    mutable std::atomic<uint64_t> waitNs{0};
+    mutable std::atomic<uint64_t> runNs{0};
+
     /// A session of the pool. ONNX Runtime plans the convolutions of a session again whenever its input shape differs from the
     /// shape of its previous run (with det2's per-frame sizes, most frames did), so the pool keeps a session per input shape.
     /// A session runs one inference at a time: with several threads on one session, the mapper (whose CropAndResize is an ONNX
@@ -258,7 +290,7 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
         {
             for (const auto& pooled : pool)
             {
-                if (!pooled->inUse && pooled->shapes == shapes)
+                if (!pooled->inUse && pooled->shapes == shapes && !pooled->shapes.empty())
                 {
                     pooled->inUse = true;
                     pooled->lastUse = ++uses;
@@ -268,6 +300,7 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
             if (pool.size() + creating < maxSessions)
             {
                 ++creating;
+                ++reshapes;
                 lock.unlock();
                 std::unique_ptr<PooledSession> created;
                 try
@@ -297,6 +330,7 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
             }
             if (leastRecent != nullptr)
             {
+                ++reshapes;
                 leastRecent->inUse = true;
                 leastRecent->shapes = shapes;
                 leastRecent->lastUse = ++uses;
@@ -395,11 +429,22 @@ public:
             shapes.insert(shapes.end(), shape.begin(), shape.end());
             shapes.push_back(-1);
         }
+        const auto waitStart = std::chrono::steady_clock::now();
         auto& pooled = model.acquire(shapes);
         try
         {
+            std::unique_lock<std::mutex> serialized;
+            if (serializeRuns())
+            {
+                serialized = std::unique_lock(serializeMutex());
+            }
+            const auto runStart = std::chrono::steady_clock::now();
             outputs = pooled.session.Run(
                 runOptions, inputNames.data(), inputValues.data(), inputValues.size(), outputNames.data(), outputNames.size());
+            const auto runEnd = std::chrono::steady_clock::now();
+            ++model.runs;
+            model.waitNs += std::chrono::duration_cast<std::chrono::nanoseconds>(runStart - waitStart).count();
+            model.runNs += std::chrono::duration_cast<std::chrono::nanoseconds>(runEnd - runStart).count();
         }
         catch (...)
         {

@@ -1052,3 +1052,46 @@ which links the loop-free mapper.onnx next to the original SavedModel directory)
 the submission (weighted 0.9828). Trace (`results/m4_gpu_inference_trace_noloop.png`): the mapper now waits for input
 at times (94 % busy), det2 infers all the time and limits the query. Inside NES the mapper still takes 588 ms per inference
 (17 ms alone): the contention of the concurrent sessions in the CUDA driver (see above) slows every model.
+
+### M4: one GPU run at a time, and what a single run costs in NES (2026-11-30)
+
+Question: do the concurrent sessions slow each other in the CUDA driver, so that one GPU run at a time (one GPU thread)
+is faster? Prototype options of the CUDA backend: NES_ONNXRUNTIME_SERIALIZE=1 makes all GPU runs of the process (all
+models) take one lock; NES_ONNXRUNTIME_STATS=1 prints per model at the end the runs, the sessions, the runs that had to
+plan new input shapes on their session, and the mean time of the waits and of `Run` itself. `run_m4_gpu_trace.sh NAME`
+runs the traced M4 of 57594_000923 Sideline (compiled, 64 GB, loop-free mapper, 4 threads per model) and checks the rows.
+
+```
+NES_ONNXRUNTIME_SERIALIZE=1 run_m4_gpu_trace.sh trace6_serialize_stats
+uv run plot_gpu_serialize.py results/m4_gpu_serialize.png
+```
+
+| Variant | Wall time | GPU busy | det1 / det2 / mapper per Run | Runs with new shapes (det2 / mapper) |
+|---|---|---|---|---|
+| Concurrent, 32 sessions per model, shrinking (trace4_noloop) | 184 s | - | - | - |
+| Concurrent, 96 det2 sessions | 195 s | 34 % | 187 / 559 / 316 ms | 152 / 31 |
+| One run at a time, 32 sessions, shrinking | 258-260 s | 28-29 % | 36.5 / 223 / 76.3 ms | 166 / 33 |
+| One run at a time, 4 sessions, no shrinking | 359 s | 16 % | 26.7 / 242 / 259 ms | 418 / 390 |
+
+All runs gave the same rows as trace4_noloop. `results/m4_gpu_serialize.png`:
+
+- **One run at a time is slower** (258 s against 184 s), and the GPU stays as idle as before (28 %). So the overlap of
+  the concurrent sessions is not the problem. The concurrency hides part of the CPU-side cost of each run.
+- **A single run is slow in NES even alone:** det1 36.5 ms (14 ms alone in Python), det2 223 ms (81 ms in Python at an
+  unchanged size), mapper 76 ms (17 ms).
+- **det2 plans on a third of its runs.** A session keeps the cuDNN setup of its last input shape only. det2's size
+  changes from frame to frame, and with 4 threads one size needs up to 4 sessions, so even 96 sessions plan on 152 of
+  509 runs. The mapper's input shape changes with the number of helmets: with 4 sessions it plans on most runs (259 ms).
+- **Shrinking costs about 10 ms per det1 run** (36.5 against 26.7 ms); without it, the GPU memory is full (39.7 GB).
+
+`det2_replan.py` (`results/det2_replan.txt`; det2 alone, one session, the first 120 frames of the video in order: 16
+sizes, 62 changes): 81 ms at an unchanged size, 245 ms after a size change with the heuristic algorithm search, the same
+without the maximum cuDNN workspace. Without a search (`DEFAULT`), every run takes about 1.6 s and the outputs differ
+by up to 0.76. `det2_replan_profile.py` (ONNX Runtime's profile; two sizes that alternate, both in the algorithm cache):
+the extra time is inside the `Conv` nodes (about 220 of 247 ms of kernel time per run). The algorithm cache does not
+remove it: cuDNN's per-shape setup is held for the last shape of the session only.
+
+So a GPU thread of its own would not gain throughput. The levers are fewer input shapes for det2 (size classes with
+padding, so that each pool session keeps one shape) and less work per run (no shrinking with a memory pool shared by
+the sessions, pinned inputs), or an engine that handles dynamic shapes without a new setup per shape (TensorRT with an
+optimization profile, which also allows half precision).
