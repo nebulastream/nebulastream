@@ -20,14 +20,17 @@
 #include <optional>
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <typeinfo>
 #include <vector>
 #include <DataTypes/UnboundField.hpp>
 #include <Identifiers/Identifiers.hpp>
+#include <Identifiers/NESStrongType.hpp>
 #include <Interface/BufferRef/LowerSchemaProvider.hpp>
 #include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
+#include <Operators/LogicalOperatorFwd.hpp>
 #include <Runtime/Execution/OperatorHandler.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
@@ -100,6 +103,10 @@ protected:
 template <typename T>
 concept IsPhysicalOperator = std::is_base_of_v<PhysicalOperatorConcept, std::remove_cv_t<std::remove_reference_t<T>>>;
 
+using OperatorDescription = NESStrongStringType<struct OperatorDescription_, "">;
+
+OperatorDescription describe(const LogicalOperator& loweredFrom);
+
 /// Type-erased physical operator that can be used to process records.
 struct PhysicalOperator
 {
@@ -107,7 +114,7 @@ struct PhysicalOperator
     /// @tparam T The type of the operator. Must satisfy IsPhysicalOperator concept.
     /// @param op The operator to wrap.
     template <IsPhysicalOperator T>
-    PhysicalOperator(const T& op) : self(std::make_shared<Model<T>>(op, op.id)) /// NOLINT
+    PhysicalOperator(const T& op, OperatorDescription description) : self(std::make_shared<Model<T>>(op, op.id, std::move(description)))
     {
     }
 
@@ -119,6 +126,7 @@ struct PhysicalOperator
 
     [[nodiscard]] std::optional<PhysicalOperator> getChild() const;
     [[nodiscard]] PhysicalOperator withChild(PhysicalOperator child) const;
+    [[nodiscard]] const OperatorDescription& getDescription() const;
 
     void setup(ExecutionContext& executionCtx, CompilationContext& compilationContext) const;
     void open(ExecutionContext& executionCtx, RecordBuffer& recordBuffer) const;
@@ -126,6 +134,7 @@ struct PhysicalOperator
     void terminate(ExecutionContext& executionCtx) const;
     void execute(ExecutionContext& executionCtx, Record& record) const;
     [[nodiscard]] std::string toString() const;
+    [[nodiscard]] std::string getName() const;
 
     [[nodiscard]] OperatorId getId() const;
 
@@ -167,10 +176,16 @@ private:
 
     struct Concept : PhysicalOperatorConcept
     {
-        explicit Concept(OperatorId existingId) : PhysicalOperatorConcept(existingId) { }
+        Concept(OperatorId existingId, OperatorDescription description)
+            : PhysicalOperatorConcept(existingId), description(std::move(description))
+        {
+        }
 
         [[nodiscard]] virtual std::shared_ptr<Concept> clone() const = 0;
         [[nodiscard]] virtual std::string toString() const = 0;
+        [[nodiscard]] virtual std::string getName() const = 0;
+
+        OperatorDescription description;
     };
 
     template <IsPhysicalOperator OperatorType>
@@ -178,11 +193,12 @@ private:
     {
         OperatorType data;
 
-        explicit Model(OperatorType d) : Concept(getNextPhysicalOperatorId()), data(std::move(d)) { }
+        Model(OperatorType d, OperatorId existingId, OperatorDescription description)
+            : Concept(existingId, std::move(description)), data(std::move(d))
+        {
+        }
 
-        Model(OperatorType d, OperatorId existingId) : Concept(existingId), data(std::move(d)) { }
-
-        [[nodiscard]] std::shared_ptr<Concept> clone() const override { return std::make_shared<Model>(data, this->id); }
+        [[nodiscard]] std::shared_ptr<Concept> clone() const override { return std::make_shared<Model>(data, this->id, this->description); }
 
         [[nodiscard]] std::optional<PhysicalOperator> getChild() const override { return data.getChild(); }
 
@@ -202,6 +218,16 @@ private:
         void execute(ExecutionContext& executionCtx, Record& record) const override { data.execute(executionCtx, record); }
 
         [[nodiscard]] std::string toString() const override { return fmt::format("PhysicalOperator({})", NAMEOF_TYPE(OperatorType)); }
+
+        [[nodiscard]] std::string getName() const override
+        {
+            std::string name{NAMEOF_SHORT_TYPE(OperatorType)};
+            if (constexpr std::string_view suffix = "PhysicalOperator"; name.ends_with(suffix) && name.size() > suffix.size())
+            {
+                name.resize(name.size() - suffix.size());
+            }
+            return name;
+        }
     };
 
     std::shared_ptr<const Concept> self;

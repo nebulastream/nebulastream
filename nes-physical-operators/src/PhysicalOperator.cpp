@@ -25,6 +25,7 @@
 #include <Interface/BufferRef/LowerSchemaProvider.hpp>
 #include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
+#include <Operators/LogicalOperator.hpp>
 #include <Runtime/Execution/OperatorHandler.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
@@ -101,6 +102,11 @@ void PhysicalOperatorConcept::terminateChild(ExecutionContext& executionCtx) con
     getChild().value().terminate(executionCtx);
 }
 
+OperatorDescription describe(const LogicalOperator& loweredFrom)
+{
+    return OperatorDescription{loweredFrom.explain(ExplainVerbosity::Short)};
+}
+
 PhysicalOperator::PhysicalOperator() = default;
 
 PhysicalOperator::PhysicalOperator(const PhysicalOperator& other) = default;
@@ -126,6 +132,11 @@ PhysicalOperator PhysicalOperator::withChild(PhysicalOperator child) const
     auto copy = self->clone();
     copy->setChild(std::move(child));
     return {copy};
+}
+
+const OperatorDescription& PhysicalOperator::getDescription() const
+{
+    return self->description;
 }
 
 void PhysicalOperator::setup(ExecutionContext& executionCtx, CompilationContext& compilationContext) const
@@ -156,6 +167,11 @@ void PhysicalOperator::execute(ExecutionContext& executionCtx, Record& record) c
 std::string PhysicalOperator::toString() const
 {
     return self->toString();
+}
+
+std::string PhysicalOperator::getName() const
+{
+    return self->getName();
 }
 
 [[nodiscard]] OperatorId PhysicalOperator::getId() const

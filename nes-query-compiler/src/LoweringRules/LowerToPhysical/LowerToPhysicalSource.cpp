@@ -63,7 +63,7 @@ LoweringRuleResultSubgraph LowerToPhysicalSource::apply(LogicalOperator logicalO
     const auto outputSchema = createSchemaFromTraits(outputFieldMapping->getUnderlying(), outputFieldOrdering->getOrderedFields());
 
     const auto wrapper = std::make_shared<PhysicalOperatorWrapper>(
-        physicalOperator,
+        PhysicalOperator{physicalOperator, describe(logicalOperator)},
         Schema<QualifiedUnboundField, Ordered>{},
         outputSchema,
         memoryLayoutType,

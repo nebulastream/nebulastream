@@ -267,10 +267,10 @@ public:
             model, toIdLists(inputFieldNames), toIdLists(outputFieldNames), varsizedInput, varsizedOutput);
         const EmitPhysicalOperator emit(OperatorHandlerId(1), outputBufRef);
 
-        inferModel.setChild(PhysicalOperator(emit));
-        scan.setChild(PhysicalOperator(inferModel));
+        inferModel.setChild(PhysicalOperator(emit, OperatorDescription{"NATIVE"}));
+        scan.setChild(PhysicalOperator(inferModel, OperatorDescription{"test inference"}));
 
-        auto pipeline = std::make_shared<Pipeline>(PhysicalOperator(scan));
+        auto pipeline = std::make_shared<Pipeline>(PhysicalOperator(scan, OperatorDescription{"NATIVE"}));
 
         std::unordered_map<OperatorHandlerId, std::shared_ptr<OperatorHandler>> handlers;
         handlers[OperatorHandlerId(1)] = std::make_shared<EmitOperatorHandler>();

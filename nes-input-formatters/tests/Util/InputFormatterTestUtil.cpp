@@ -200,9 +200,10 @@ std::shared_ptr<CompiledExecutablePipelineStage> createInputFormatter(
         provideInputFormatter(parserConfiguration, memoryProvider),
         qualifiedSchema | std::views::transform([](const auto& field) { return field.getFullyQualifiedName(); })
             | std::ranges::to<std::vector>());
-    scanOp.setChild(EmitPhysicalOperator(emitOperatorHandlerId, std::move(memoryProvider)));
+    scanOp.setChild({EmitPhysicalOperator(emitOperatorHandlerId, std::move(memoryProvider)), OperatorDescription{"NATIVE"}});
 
-    auto physicalScanPipeline = std::make_shared<Pipeline>(std::move(scanOp));
+    auto physicalScanPipeline = std::make_shared<Pipeline>(
+        PhysicalOperator{std::move(scanOp), OperatorDescription{fmt::format("{}", parserConfiguration.getInputFormatterType())}});
     physicalScanPipeline->getOperatorHandlers().emplace(emitOperatorHandlerId, std::make_shared<EmitOperatorHandler>());
 
     auto nautilusOptions = nautilus::engine::Options{};

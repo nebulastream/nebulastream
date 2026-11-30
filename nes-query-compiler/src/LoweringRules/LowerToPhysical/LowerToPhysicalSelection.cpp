@@ -48,7 +48,7 @@ LoweringRuleResultSubgraph LowerToPhysicalSelection::apply(LogicalOperator logic
 
     auto physicalOperator = SelectionPhysicalOperator(func);
     const auto wrapper = std::make_shared<PhysicalOperatorWrapper>(
-        physicalOperator,
+        PhysicalOperator{physicalOperator, describe(logicalOperator)},
         inputSchema,
         outputSchema,
         memoryLayoutType,

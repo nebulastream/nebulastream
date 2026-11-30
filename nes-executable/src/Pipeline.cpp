@@ -88,14 +88,6 @@ Pipeline::Pipeline(PhysicalOperator op) : rootOperator(std::move(op)), pipelineI
 {
 }
 
-Pipeline::Pipeline(const SourceDescriptorPhysicalOperator& op) : rootOperator(op), pipelineId(getNextPipelineId())
-{
-}
-
-Pipeline::Pipeline(const SinkPhysicalOperator& op) : rootOperator(op), pipelineId(getNextPipelineId())
-{
-}
-
 bool Pipeline::isSourcePipeline() const
 {
     return getRootOperator().tryGet<SourceDescriptorPhysicalOperator>().has_value();
