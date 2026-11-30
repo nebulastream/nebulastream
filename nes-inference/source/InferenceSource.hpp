@@ -141,6 +141,11 @@ private:
 
     std::mutex mutex;
     std::condition_variable_any resultReady;
+    /// Signals that nextBuffer took a result. An inference thread takes its next input only while fewer than
+    /// `threads` results wait: when the plan downstream applies backpressure and the source thread stops taking results,
+    /// the inference threads stop as well, so the channel fills and the sink in front sees it full (backpressure
+    /// travels upstream instead of results piling up here).
+    std::condition_variable_any resultSpace;
     std::deque<TupleBuffer> results;
     std::deque<double> resultReadyTimes;
     size_t endedThreads = 0;

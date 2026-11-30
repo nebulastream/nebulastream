@@ -1420,3 +1420,29 @@ mapper      0   0   0   0   0   0   0   0   0   0  39 154 258 216 177 236 495 46
   per frame on one thread, the limit now.
 - The file source does not model a camera: det1 races ahead and takes GPU time from det2. A real-time test needs the
   Video source paced at the video's frame rate.
+
+### M4: backpressure through the inference sources (2026-11-30)
+
+The pile-up of the 4× run (32 GB not enough) is what backpressure should prevent. The sinks do their part
+(`BackpressureHandler::onFull` queues the buffer and applies pressure to the sources of the plan), and NES' source thread
+stops taking buffers from a source under pressure. But the inference source's own threads appended finished buffers to
+`results` without a limit: under pressure they kept taking input from their channel, so the channel never filled, the
+sink in front never saw it full, and the pressure never travelled further upstream; the results (several MB per frame)
+piled up in the source (det2's results waited up to 14 s there).
+
+Fix (InferenceSource): an inference thread takes its next input only while fewer than THREADS results wait;
+nextBuffer signals when it takes one. Now the pressure travels from the mapper back to det1 and the video source.
+
+- The 4× video (2036 frames) completes with 32 GB (long_x4_bp), same rows as the 128 GB run; peak RSS of the process 78
+  GB (TensorRT, CUDA and the memory glibc keeps).
+- The 1× video gives the reference rows (bp_x1).
+- The stages now run at one pace. After startup (about 20 s, until the mapper's plan runs), all three models together
+  on two GPUs pass about 63 frames per second (2010 frames from second 20 to 52, frames finished per 2 s 86-198): just
+  above the video's 59.94.
+
+```
+frames per 2 s (after the 20 s of startup):
+det1     86  90  92 177 149 104  96 192 148 100 118 198 124  96 148  97
+det2     83  89  91 182 146 103  98 193 146  99 121 198 125  93 151 111
+mapper   72 101  91 175 156 100  97 189 152  98 113 205 125  96 141 128
+```

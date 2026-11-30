@@ -314,6 +314,14 @@ void InferenceSource::run(const size_t index, const std::stop_token& stopToken)
     while (!stopToken.stop_requested())
     {
         const auto waitStart = traceDirectory ? traceNow() : 0.0;
+        {
+            std::unique_lock lock(mutex);
+            resultSpace.wait(lock, stopToken, [this] { return results.size() < config.threads || failure; });
+            if (stopToken.stop_requested() || failure)
+            {
+                break;
+            }
+        }
         auto popped = (*channel)->pop(stopToken);
         if (!popped.buffer)
         {
@@ -433,6 +441,7 @@ std::optional<TupleBuffer> InferenceSource::nextBuffer(const std::stop_token& st
     }
     auto buffer = std::move(results.front());
     results.pop_front();
+    resultSpace.notify_one();
     if (traceDirectory && !resultReadyTimes.empty())
     {
         tracedResults.emplace_back(resultReadyTimes.front(), traceNow());
