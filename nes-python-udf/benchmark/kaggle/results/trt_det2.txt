@@ -1,0 +1,4 @@
+120 frames, 16 distinct sizes; TensorRT fp32 session created in 7.0 s
+TensorRT fp32: same size 54.9 ms median (57 runs), changed size 52.5 ms median (63 runs); largest output difference to the CUDA provider 1.31e+00
+120 frames, 16 distinct sizes; TensorRT fp16 session created in 350.9 s
+TensorRT fp16: same size 40.8 ms median (57 runs), changed size 40.9 ms median (63 runs); largest output difference to the CUDA provider 4.07e+00

@@ -1095,3 +1095,57 @@ So a GPU thread of its own would not gain throughput. The levers are fewer input
 padding, so that each pool session keeps one shape) and less work per run (no shrinking with a memory pool shared by
 the sessions, pinned inputs), or an engine that handles dynamic shapes without a new setup per shape (TensorRT with an
 optimization profile, which also allows half precision).
+
+### M4: the models on TensorRT (2026-11-30)
+
+ONNX Runtime's TensorRT provider (TensorRT 10.9.0.34, the version ONNX Runtime 1.22.0 is built against, from the pip
+package `tensorrt-cu12-libs`; `ort_gpu_env.py` now adds its directory) compiles the ONNX graphs into engines with fused
+kernels. One optimization profile (min, opt, max shape) covers all input shapes, so a new shape needs no new setup.
+For det2's shape tensor `hw`, the profile gives its values: `image:1x13824000,hw:1600x2880`. Engines are cached
+(`/data-ssd/lukas/kaggle-nfl/m2/trt-cache`). A build takes about 2-3 minutes in FP32 and 5-6 minutes in FP16, and a cached
+engine loads in about 7 s.
+
+Alone in Python (`trt_det2.py`, `trt_det1_mapper.py`; `results/trt_det2.txt`, `results/trt_det1_mapper.txt`), time
+per run with the CUDA provider / TensorRT FP32 / TensorRT FP16:
+
+| Model | CUDA provider | TensorRT FP32 | TensorRT FP16 | Largest output difference to the CUDA provider (FP32 / FP16) |
+|---|---|---|---|---|
+| det1 | 14.3 ms | 11.3 ms | 8.9 ms | 1.8 / 4.0 |
+| det2, size as the run before | 81 ms | 55 ms | 41 ms | 1.3 / 4.1 |
+| det2, size changed | 245 ms | 52 ms | 41 ms | |
+| mapper, new helmet count each run (profile 1-128) | 289 ms | 14.4 ms | 10.0 ms | 0.005 / 0.49 |
+
+det2 ran over the first 120 stage-2 sizes of 57594_000923 Sideline, in frame order (profile 192×320 to 2240×3968). The
+mapper with the CUDA provider also sets up again when the helmet count changes. That explains its 76 ms per run in NES.
+
+In NES (prototype): NES_ONNXRUNTIME_TENSORRT=1 makes the GPU sessions use the TensorRT provider (the CUDA provider takes
+what TensorRT cannot), NES_TENSORRT_FP16=1 allows half precision, NES_TENSORRT_CACHE sets the engine cache. The profile of
+a model with dynamic inputs is the file `<model>.onnx.trt-profiles` (three lines: min, opt, max).
+`/data-ssd/lukas/kaggle-nfl/m2/onnx-m4-trt` holds the models of onnx-m4-noloop and the profiles of det2 and the mapper.
+
+```
+S="'GPU' AS DEVICE, 4 AS THREADS, 4 AS SESSIONS"
+NES_ONNXRUNTIME_TENSORRT=1 [NES_TENSORRT_FP16=1] NES_TENSORRT_CACHE=/data-ssd/lukas/kaggle-nfl/m2/trt-cache \
+  M4_ONNX_DIR=/data-ssd/lukas/kaggle-nfl/m2/onnx-m4-trt M4_SET_DET1="$S" M4_SET_DET2="$S" M4_SET_MAPPER="$S" \
+  run_m4_gpu_trace.sh trace9_trt_fp32_build|trace10_trt_fp16
+uv run plot_m4_trt.py results/m4_trt.png
+```
+
+M4 on 57594_000923 Sideline, compiled, 4 threads and 4 sessions per model (`results/m4_trt.png`; phases from the file
+times and the inference trace):
+
+| Provider | Wall time | Startup | Frames through the models | After the last frame | GPU busy | Score (unweighted) |
+|---|---|---|---|---|---|---|
+| CUDA (trace4_noloop) | 184 s | 32 s | 96 s | 56 s | - | 0.9828 (0.9540) |
+| TensorRT FP32 | 148 s | 38 s | 54 s | 55 s | 20 % | 0.9829 (0.9541) |
+| TensorRT FP16 | 135 s | 38 s | 43 s | 54 s | 13 % | 0.9838 (0.9567) |
+
+With FP32, 154 of 10,229 submission rows differ from the CUDA provider's. The score moves by less than the 0.002 that
+TensorFlow's random numbers alone cause (see M3), for FP16 too. The FP32 run already loaded all engines from the cache.
+
+- The frames pass in 43 s with FP16 (11.8 frames per second, before 5.3). The GPU is idle most of the time, and det1
+  waits 33 s for input: the stages in front of det1 limit now.
+- Inside NES one run still takes far longer than alone (FP16: det1 187 ms, det2 256 ms, mapper 190 ms, with 4 concurrent
+  runs per model). This is not on the critical path any more.
+- Startup (38 s, 6 s more than before: 12 sessions load engines) and the work after the last frame (54 s) are now
+  92 of 135 s.

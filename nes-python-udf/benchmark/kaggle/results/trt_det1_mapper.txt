@@ -1,0 +1,4 @@
+det1 TensorRT fp32: session created in 113.1 s, 11.3 ms median per run (CUDA provider 14.3 ms); largest output difference 1.82e+00
+mapper TensorRT fp32: session created in 181.7 s, 14.4 ms median per run (CUDA provider 289.4 ms); largest output difference 5.02e-03
+det1 TensorRT fp16: session created in 358.7 s, 8.9 ms median per run (CUDA provider 14.0 ms); largest output difference 4.02e+00
+mapper TensorRT fp16: session created in 317.2 s, 10.0 ms median per run (CUDA provider 294.4 ms); largest output difference 4.86e-01

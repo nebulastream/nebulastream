@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <ranges>
@@ -75,6 +76,47 @@ bool serializeRuns()
 {
     static const bool serialize = environmentNumber("NES_ONNXRUNTIME_SERIALIZE", 0) != 0;
     return serialize;
+}
+
+/// Prototype: with NES_ONNXRUNTIME_TENSORRT=1, GPU sessions run on ONNX Runtime's TensorRT provider (subgraphs TensorRT cannot
+/// take stay on the CUDA provider). NES_TENSORRT_FP16=1 allows half precision. Engines and timing caches go to
+/// NES_TENSORRT_CACHE (default ~/.cache/nes/tensorrt); they depend on the GPU and the TensorRT version.
+bool useTensorRt()
+{
+    static const bool tensorRt = environmentNumber("NES_ONNXRUNTIME_TENSORRT", 0) != 0;
+    return tensorRt;
+}
+
+std::string tensorRtCache()
+{
+    const char* configured = std::getenv("NES_TENSORRT_CACHE"); /// NOLINT(concurrency-mt-unsafe)
+    if (configured != nullptr)
+    {
+        return configured;
+    }
+    const char* home = std::getenv("HOME"); /// NOLINT(concurrency-mt-unsafe)
+    return std::string(home != nullptr ? home : "/tmp") + "/.cache/nes/tensorrt";
+}
+
+/// The optimization profile of a model with dynamic inputs: the file `<model>.trt-profiles` next to the model, three lines
+/// (min, opt, max) in the syntax of ONNX Runtime's trt_profile_*_shapes (e.g. "image:1x184320,hw:192x320"; for a shape
+/// tensor such as hw, the extents are its values). Empty without the file: TensorRT then builds for the shapes it sees.
+std::vector<std::string> tensorRtProfiles(const std::filesystem::path& model)
+{
+    std::ifstream file(model.string() + ".trt-profiles");
+    std::vector<std::string> lines;
+    for (std::string line; std::getline(file, line);)
+    {
+        if (!line.empty())
+        {
+            lines.push_back(line);
+        }
+    }
+    if (!lines.empty() && lines.size() != 3)
+    {
+        throw CannotLoadModel("'{}.trt-profiles' needs three lines (min, opt, max), it has {}", model.string(), lines.size());
+    }
+    return lines;
 }
 
 /// Loads ONNX Runtime once per process and initializes its C++ API.
@@ -210,6 +252,7 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
         , env(ORT_LOGGING_LEVEL_WARNING, "nes-inference")
         , maxSessions(sessions > 0 ? sessions : std::max<size_t>(1, environmentNumber("NES_ONNXRUNTIME_MAX_SESSIONS", 32)))
         , shrinkArena(environmentNumber("NES_ONNXRUNTIME_ARENA_SHRINK", 1) != 0)
+        , profiles(useTensorRt() ? tensorRtProfiles(path) : std::vector<std::string>{})
     {
         /// One session to check and match the tensors; it becomes the first session of the pool.
         pool.push_back(std::make_unique<PooledSession>(PooledSession{.session = createSession(), .shapes = {}, .inUse = false, .lastUse = 0}));
@@ -246,7 +289,8 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
             const auto found = std::ranges::find(modelOutputs, outputs[index].name);
             outputNames.push_back(found != modelOutputs.end() ? *found : modelOutputs[index]);
         }
-        NES_INFO("Loaded ONNX model {} on the GPU (CUDA) with inputs {} and outputs {}", path.string(), inputNames.size(), outputNames.size());
+        NES_INFO("Loaded ONNX model {} on the GPU ({})", path.string(), useTensorRt() ? "TensorRT" : "CUDA");
+        NES_INFO("ONNX model {} with inputs {} and outputs {}", path.string(), inputNames.size(), outputNames.size());
     }
 
     [[nodiscard]] std::unique_ptr<RuntimeBackend> createBackend(std::shared_ptr<const SharedInferenceModel> model) const override;
@@ -365,6 +409,33 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
         const std::vector<const char*> keys{"device_id", "cudnn_conv_algo_search", "arena_extend_strategy"};
         const std::vector<const char*> values{"0", "HEURISTIC", "kSameAsRequested"};
         Ort::ThrowOnError(Ort::GetApi().UpdateCUDAProviderOptions(cuda, keys.data(), values.data(), keys.size()));
+        if (useTensorRt())
+        {
+            OrtTensorRTProviderOptionsV2* tensorRt = nullptr;
+            Ort::ThrowOnError(Ort::GetApi().CreateTensorRTProviderOptions(&tensorRt));
+            const std::unique_ptr<OrtTensorRTProviderOptionsV2, void (*)(OrtTensorRTProviderOptionsV2*)> tensorRtOwner(
+                tensorRt, [](OrtTensorRTProviderOptionsV2* owned) { Ort::GetApi().ReleaseTensorRTProviderOptions(owned); });
+            const auto cache = tensorRtCache();
+            std::filesystem::create_directories(cache);
+            const auto fp16 = environmentNumber("NES_TENSORRT_FP16", 0) != 0 ? "1" : "0";
+            const auto workspace = std::to_string(size_t{8} << 30U);
+            std::vector<const char*> trtKeys{
+                "device_id",
+                "trt_engine_cache_enable",
+                "trt_engine_cache_path",
+                "trt_timing_cache_enable",
+                "trt_timing_cache_path",
+                "trt_fp16_enable",
+                "trt_max_workspace_size"};
+            std::vector<const char*> trtValues{"0", "1", cache.c_str(), "1", cache.c_str(), fp16, workspace.c_str()};
+            if (!profiles.empty())
+            {
+                trtKeys.insert(trtKeys.end(), {"trt_profile_min_shapes", "trt_profile_opt_shapes", "trt_profile_max_shapes"});
+                trtValues.insert(trtValues.end(), {profiles[0].c_str(), profiles[1].c_str(), profiles[2].c_str()});
+            }
+            Ort::ThrowOnError(Ort::GetApi().UpdateTensorRTProviderOptions(tensorRt, trtKeys.data(), trtValues.data(), trtKeys.size()));
+            options.AppendExecutionProvider_TensorRT_V2(*tensorRt);
+        }
         options.AppendExecutionProvider_CUDA_V2(*cuda);
         return Ort::Session(env, path.c_str(), options);
     }
@@ -379,6 +450,8 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
     /// Whether a run returns the unused memory of its session's GPU pool (NES_ONNXRUNTIME_ARENA_SHRINK, default 1). With input
     /// sizes that change per frame, the pool of a session fragments and grows otherwise; a session that keeps one size does not.
     bool shrinkArena;
+    /// TensorRT's optimization profile (min, opt, max), if the model has one.
+    std::vector<std::string> profiles;
 
     mutable std::mutex poolMutex;
     mutable std::condition_variable poolFree;
