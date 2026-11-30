@@ -538,7 +538,11 @@ async fn channel_handler(
         pending_channel.max_pending_acks,
         pending_channel.stats,
     );
-    handler.run().await
+    let result = handler.run().await;
+    // The buffers of a handler end with it, so the shared stats must not count them after it returns.
+    handler.stats.pending_writes.store(0, Ordering::Relaxed);
+    handler.stats.awaiting_ack.store(0, Ordering::Relaxed);
+    result
 }
 
 /// Spawns a channel handler task with automatic error recovery.
