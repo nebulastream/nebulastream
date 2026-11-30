@@ -99,6 +99,9 @@ def _f32(data):
 def run_video(view: str, frames, helmets, locations, simmats, teamvecs, trackings):
     """Steps 3-5 over the frames (all lists in frame order); the submission rows."""
     state = kt.VideoState(view)
+    # The first frame of the window (frame 1 for a whole video): the state counts its first 5 frames from here.
+    if len(frames) > 0:
+        state.start_frame = frames[0]
     for r in range(len(frames)):
         h = _f32(helmets[r]).reshape(-1, 7)
         n = h.shape[0]

@@ -1452,7 +1452,7 @@ class VideoState:
         half to even, without repeated boxes in a frame."""
         started = time.time()
         rows = []
-        for frame in range(1, self.frames[-1] + 1):
+        for frame in range(self.start_frame, self.frames[-1] + 1):  # from frame 1 for a whole video
             boxes, labels = self.tracker.reassign(frame)
             seen = set()
             for i in range(len(boxes)):

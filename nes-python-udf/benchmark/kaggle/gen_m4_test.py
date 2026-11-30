@@ -17,6 +17,10 @@ Run it with NES_UDF_PATH pointing to udfs/. M4_ONNX_DIR sets the directory of th
 M4_SET_DET1, M4_SET_DET2 and M4_SET_MAPPER the options of a model (CREATE MODEL ... SET (...)). With M4_DET2_RESIZE=1,
 det2 takes the frame and hw and resizes on its own (export_det2_resize.py); the UDF resize_bicubic is not used.
 M4_VIDEO replaces the video file (both Video sources), e.g. the video concatenated several times for throughput runs.
+M4_STEPS_WINDOW=C:W runs steps 3-5 in sliding windows of W + C frames advancing by C (instead of one window per video):
+each window starts from a fresh state, its first W frames warm it up, and only its last C frames are kept, so every
+frame comes from exactly one window and the windows can run on different worker threads.
+M4_VIDEO_PERIOD=P makes the tracking repeat every P frames (for a video concatenated from the original of P frames).
 Usage: python3 gen_m4_test.py KAGGLE_DIR GAME_PLAY VIEW [MAX_FRAMES]"""
 
 import os
@@ -47,10 +51,14 @@ TE = """(SELECT play, player, x, y, frame_axis(t_ms, snap_ms) AS ets, player_key
 
 # Per frame, the tracking row of each player at or before the frame (M1's segments; the registration takes the raw x and
 # y of the segment start), packed into one row per frame.
+# M4_VIDEO_PERIOD=P: the video is the original concatenated, so the tracking repeats too: frame f uses the tracking time of
+# frame ((f - 1) mod P) + 1; the frame number itself (for the join with the frames) stays f.
+period = os.environ.get("M4_VIDEO_PERIOD")
+TICKS_TS = f"(frame % UINT64({int(period)})) + UINT64(100001)" if period else "frame + UINT64(100001)"
 TRACKING = f"""(SELECT f_frame AS t_frame, pack_tracking(pl_player, p_x, p_y) AS packed
    FROM (SELECT f_frame, fts, pl_player, p_x, p_y
          FROM (SELECT f_frame, fts, pl_player, player_key(f_play, pl_player) AS fkey
-               FROM (SELECT INT64({play}) AS f_play, frame + UINT64(1) AS f_frame, frame + UINT64(100001) AS fts FROM ticks{limit})
+               FROM (SELECT INT64({play}) AS f_play, frame + UINT64(1) AS f_frame, {TICKS_TS} AS fts FROM ticks{limit})
                INNER JOIN TABLE (SELECT play AS pl_play, player AS pl_player
                                  FROM (SELECT play, player, COUNT(x) AS c
                                        FROM {TE}
@@ -67,6 +75,18 @@ det2_resize = os.environ.get("M4_DET2_RESIZE") == "1"
 DET2_INPUT = ("SELECT fno, frame, hw, helmet_size" if det2_resize
               else "SELECT fno, frame, hw, helmet_size, ASSERT_NOT_NULL(resize_bicubic(frame, hw)) AS image")
 DET2_INPUTS = "frame VARSIZED, hw VARSIZED" if det2_resize else "image VARSIZED, hw VARSIZED"
+
+steps_window = os.environ.get("M4_STEPS_WINDOW")
+if steps_window:
+    chunk, warm = (int(x) for x in steps_window.split(":"))
+    STEPS_WINDOW = f"WINDOW SLIDING(ts, SIZE {chunk + warm} MS, ADVANCE BY {chunk} MS)"
+    # ts is fno + 100000 and counts frames; the windows start at multiples of C, so their last C frames tile the frames.
+    STEPS_FILTER = f"\nWHERE sub_frame + UINT64(100000) >= start + UINT64({warm})"
+    STEPS_COMMENT = f"Steps 3-5 run in sliding windows of {chunk + warm} frames advancing by {chunk}; each keeps its last {chunk} frames."
+else:
+    STEPS_WINDOW = "WINDOW TUMBLING(ts, SIZE 1 HOUR)"
+    STEPS_FILTER = ""
+    STEPS_COMMENT = "Steps 3-5 run in one aggregate per video (one window holds all frames), in frame order."
 
 # Per frame, the models and the code between them (as milestone M2, with the 7 helmet columns of the notebook).
 MODELS = f"""MODEL_INFERENCE(mapper,
@@ -118,7 +138,7 @@ CREATE AGGREGATE FUNCTION pack_tracking (player VARSIZED NOT NULL, x FLOAT64 NOT
 CREATE AGGREGATE FUNCTION assign_video (fno UINT64 NOT NULL, view VARSIZED NOT NULL, helmets VARSIZED NOT NULL BYTES, location VARSIZED NOT NULL BYTES, simmat VARSIZED NOT NULL BYTES, teamvec VARSIZED NOT NULL BYTES, tracking VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.assign_video';
 CREATE FUNCTION explode_submission (sub VARSIZED NOT NULL) RETURNS TABLE (sub_frame UINT64 NOT NULL, label VARSIZED NOT NULL, box_left INT64 NOT NULL, box_width INT64 NOT NULL, box_top INT64 NOT NULL, box_height INT64 NOT NULL) EXECUTION INLINE ENTRYPOINT 'kaggle_m4.explode_submission';
 
-# Steps 3-5 run in one aggregate per video (one window holds all frames), in frame order.
+# {STEPS_COMMENT}
 SELECT sub_frame, label, box_left, box_width, box_top, box_height
 FROM explode_submission(
   (SELECT start, assign_video(fno, view, helmets, location, simmat, teamvec, packed) AS sub
@@ -126,7 +146,7 @@ FROM explode_submission(
          FROM (SELECT fno, helmets, location, simmat, teamvec FROM {MODELS})
          INNER JOIN TABLE {TRACKING}
          ON fno = t_frame)
-   WINDOW TUMBLING(ts, SIZE 1 HOUR)))
+   {STEPS_WINDOW})){STEPS_FILTER}
 INTO file();
 ----
 0 placeholder

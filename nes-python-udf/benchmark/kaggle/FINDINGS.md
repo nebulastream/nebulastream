@@ -1497,3 +1497,32 @@ the sequential run with seed 333 also fails (0.74-0.81 per block) as the weak ch
 variant loses accuracy at its chunk boundaries. On this video, chunking with warm-up behaves like another random seed;
 the spread of the seeds alone (0.975-0.988) is as large as most differences, so one video does not decide it. The
 time per frame grows by (W + C) / C (CPython: 81 s sequential, 99 s for C=120, W=30).
+
+### M4: steps 3-5 in sliding windows in NES (2026-11-30)
+
+`gen_m4_test.py` with M4_STEPS_WINDOW=C:W: the aggregate of steps 3-5 runs in `WINDOW SLIDING(ts, SIZE W+C MS, ADVANCE BY C
+MS)` (ts counts frames), and `WHERE sub_frame + 100000 >= start + W` keeps the last C frames of each window (the
+table UDF passes the window's `start` through), so every frame comes from exactly one window. Changes in the UDFs:
+`run_video` starts the state at the window's first frame (`start_frame`), and `VideoState.finish` reassigns from
+`start_frame` instead of frame 1 (a window starting later failed with KeyError 1). For a whole video both are frame 1:
+the reference rows are unchanged (win_none). M4_VIDEO_PERIOD=P repeats the tracking every P frames for a concatenated
+video.
+
+1× video (two GPUs; time from the last mapper result to the end of the process, perf):
+
+| Steps 3-5 | After the last mapper result | Score (unweighted) |
+|---|---|---|
+| one window | 10.8 s | 0.9827 (0.9537) |
+| sliding, C=120, W=30 | 4.7 s | 0.9830 (0.9543) |
+| sliding, C=60, W=10 | 3.5 s | 0.9835 (0.9557) |
+
+4× video with repeating tracking (M4_VIDEO_PERIOD=509):
+
+- One window: 39.7 s after the last mapper result for 2036 frames (about 19.5 ms per frame on one thread).
+- Sliding windows (120:30 and 60:10): the query failed, "matrix contains invalid numeric entries" (NaN in the Hungarian
+  solver). Not found yet in which window; a candidate is a window that contains the artificial jump where the
+  concatenated video starts again, a few frames after its fresh start (the windows do not align with the 509 frames).
+- In the sliding runs the worker threads run steps 3-5 only in the last seconds: the windows run in parallel, but they
+  do not close during the stream. Probable cause (not checked here): the frames reach the aggregation through the join
+  with the tracking table, which is complete only when the tracking side's one-hour window closes at the end of its
+  stream.
