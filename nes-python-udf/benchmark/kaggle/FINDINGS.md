@@ -1562,3 +1562,49 @@ calls too, so that change is reverted (the first calls that differed were OpenBL
 
 M4 with locking OpenBLAS: the 4× video with sliding windows completes (C=60, W=10: 12.9 s after the last mapper result;
 C=120, W=30: 6.5 s; one window: 39.7 s), the 1× video gives the reference rows, the Codon UDF systests pass.
+
+### M4: windows after the stream-table join close during the stream (2026-11-30)
+
+Before, the sliding windows of steps 3-5 closed only at the end of the stream: their watermark stayed 0. Two causes.
+
+1. **No watermark assigner.** `LogicalPlanBuilder::checkAndAddWatermarkAssigner` added an assigner for a window only if
+   the subplan had no assigner at all. In M4 the only assigners belong to the `t_ms` windows in the table subquery of the
+   stream-table join, so the outer window on `ts` (and the `fts` and `ets` windows) got none. The table side of a
+   stream-table join or of an ASOF join with a table does not carry its watermark to the join output. Now the check
+   follows only the paths that carry watermarks: on those joins only the stream (left) side; a window aggregation or a
+   window join counts as a source of watermarks.
+2. **The joins renumbered their output.** With an assigner after the join, the window failed with "Out-of-order
+   timestamps": the stream-table join and the ASOF join gave each output buffer a new sequence number from a counter, in
+   the order in which the worker threads reached them. The sources and the inference sources keep the input order in
+   their sequence numbers; the joins lost it. Now both joins keep the stream side's origin and sequence number (origin
+   inference passes the stream child's origins through). Table buffers emit nothing of their own. Pending stream rows
+   (waiting for the table) keep their origin and sequence number and are released later as further chunks of that
+   sequence; the handler counts input chunks and pending rows per sequence and sets the last-chunk flag on the emission
+   after which the sequence is complete. Chunked input works as well.
+
+Two runtime details came up. `ExecutionContext::setLocalOperatorState` keeps the first state of an operator (`emplace`), so
+a second open of the operators after the join in one invocation used the first state (found with Undo: the window build
+finished a lower bound that its open had not registered). And Nautilus did not finish tracing the release loop: a loop
+head is known by its tag and the hash of the values alive there, and the states of the operators after the join stayed
+alive with new values in every iteration. The release now drops the local states after each emission
+(`clearLocalOperatorStates`); the pipeline compiles in about 2 s again.
+
+The looped input broke the "no out-of-order data" rule: `M4_VIDEO_PERIOD` set `fts = (frame % P) + 100001`, so the frame
+time went back at every loop. Now loop k uses the original frame times plus k × 100000, and the tracking table holds one
+copy per loop with the same shift.
+
+Tests: new systest `nes-systests/operator/join/StreamTableJoinWindow.test` (failed in 3 of 5 runs before: a stream-table
+join followed by a window; and the M4 shape with a window in the table subquery and a time field computed after the
+join); 5 of 5 passes in compiled and interpreter mode on one and two nodes. All join systests pass in both modes.
+
+M4 (`run_m4_gpu_trace.sh`, TensorRT FP16, two GPUs, 4 threads and 4 sessions per model): the 1× video gives the same rows as
+before; the 4× video with 120:30 windows gives the same 40927 rows as before (run `blas_x4_w120`), and the result file now
+grows while the mapper runs and is complete 3.5 s after the last mapper result (before: 6.5 s, all output after the end).
+The first output comes about 13 s after the first mapper result: the outer stream-table join has no TIME clause, so its
+stream rows wait until the tracking table is sealed (about 30 s), and the window's watermark moves only when these
+sequences are complete (32.9 s). A TIME clause on that join would let output start earlier.
+
+![Progress of the 4x run](results/m4_watermark.png)
+
+Run directories: `/data-ssd/lukas/kaggle-nfl/m4/wm8` (1×), `wm11` (4×, output sampled, `output_growth.txt`), `wm12` (4×,
+watermark log). Plot: `uv run plot_m4_watermark.py results/m4_watermark.png /data-ssd/lukas/kaggle-nfl/m4/wm11`.

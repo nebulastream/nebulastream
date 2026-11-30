@@ -21,7 +21,8 @@ M4_STEPS_WINDOW=C:W runs steps 3-5 in sliding windows of W + C frames advancing 
 each window starts from a fresh state, its first W frames warm it up, and only its last C frames are kept, so every
 frame comes from exactly one window and the windows can run on different worker threads.
 M4_DUMP_INPUTS=1 writes the inputs of steps 3-5 per frame as hex instead (replay_steps345.py runs them outside NES).
-M4_VIDEO_PERIOD=P makes the tracking repeat every P frames (for a video concatenated from the original of P frames).
+M4_VIDEO_PERIOD=P makes the tracking repeat every P frames (for a video concatenated M4_VIDEO_LOOPS times, default 4, from the
+original of P frames); the frame time keeps rising.
 Usage: python3 gen_m4_test.py KAGGLE_DIR GAME_PLAY VIEW [MAX_FRAMES]"""
 
 import os
@@ -52,10 +53,22 @@ TE = """(SELECT play, player, x, y, frame_axis(t_ms, snap_ms) AS ets, player_key
 
 # Per frame, the tracking row of each player at or before the frame (M1's segments; the registration takes the raw x and
 # y of the segment start), packed into one row per frame.
-# M4_VIDEO_PERIOD=P: the video is the original concatenated, so the tracking repeats too: frame f uses the tracking time of
-# frame ((f - 1) mod P) + 1; the frame number itself (for the join with the frames) stays f.
+# M4_VIDEO_PERIOD=P: the video is the original concatenated M4_VIDEO_LOOPS times (default 4), so the tracking repeats too.
+# Event time must not go back: loop k of the video gets the frame times of the original plus k * LOOP_GAP, and the tracking
+# table holds one copy of the tracking per loop, shifted by the same k * LOOP_GAP. LOOP_GAP is larger than the time span of
+# the tracking, so the copies do not overlap and frame f matches the tracking of frame ((f - 1) mod P) + 1 of the original.
+LOOP_GAP = 100000
 period = os.environ.get("M4_VIDEO_PERIOD")
-TICKS_TS = f"(frame % UINT64({int(period)})) + UINT64(100001)" if period else "frame + UINT64(100001)"
+if period:
+    P = int(period)
+    loops = int(os.environ.get("M4_VIDEO_LOOPS", "4"))
+    TICKS_TS = f"(frame % UINT64({P})) + UINT64(100001) + (frame / UINT64({P})) * UINT64({LOOP_GAP})"
+    TE_ASOF = "\n         UNION\n         ".join(
+        f"SELECT pkey AS p_key, ets + UINT64({k * LOOP_GAP}) AS p_ets, x AS p_x, y AS p_y FROM {TE}" for k in range(loops))
+else:
+    TICKS_TS = "frame + UINT64(100001)"
+    TE_ASOF = f"SELECT pkey AS p_key, ets AS p_ets, x AS p_x, y AS p_y FROM {TE}"
+
 TRACKING = f"""(SELECT f_frame AS t_frame, pack_tracking(pl_player, p_x, p_y) AS packed
    FROM (SELECT f_frame, fts, pl_player, p_x, p_y
          FROM (SELECT f_frame, fts, pl_player, player_key(f_play, pl_player) AS fkey
@@ -66,7 +79,7 @@ TRACKING = f"""(SELECT f_frame AS t_frame, pack_tracking(pl_player, p_x, p_y) AS
                                        GROUP BY (play, player) WINDOW TUMBLING(ets, SIZE 1 HOUR))
                                  WHERE player != VARSIZED('H00') AND player != VARSIZED('V00'))
                ON f_play = pl_play)
-         ASOF JOIN TABLE (SELECT pkey AS p_key, ets AS p_ets, x AS p_x, y AS p_y FROM {TE})
+         ASOF JOIN TABLE ({TE_ASOF})
          ON fkey = p_key
          TIME(fts, p_ets))
    GROUP BY f_frame
