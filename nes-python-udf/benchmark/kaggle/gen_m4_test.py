@@ -20,6 +20,7 @@ M4_VIDEO replaces the video file (both Video sources), e.g. the video concatenat
 M4_STEPS_WINDOW=C:W runs steps 3-5 in sliding windows of W + C frames advancing by C (instead of one window per video):
 each window starts from a fresh state, its first W frames warm it up, and only its last C frames are kept, so every
 frame comes from exactly one window and the windows can run on different worker threads.
+M4_DUMP_INPUTS=1 writes the inputs of steps 3-5 per frame as hex instead (replay_steps345.py runs them outside NES).
 M4_VIDEO_PERIOD=P makes the tracking repeat every P frames (for a video concatenated from the original of P frames).
 Usage: python3 gen_m4_test.py KAGGLE_DIR GAME_PLAY VIEW [MAX_FRAMES]"""
 
@@ -88,6 +89,8 @@ else:
     STEPS_FILTER = ""
     STEPS_COMMENT = "Steps 3-5 run in one aggregate per video (one window holds all frames), in frame order."
 
+dump_inputs = os.environ.get("M4_DUMP_INPUTS") == "1"
+
 # Per frame, the models and the code between them (as milestone M2, with the 7 helmet columns of the notebook).
 MODELS = f"""MODEL_INFERENCE(mapper,
   (SELECT fno, frame, helmet_size, helmets, ASSERT_NOT_NULL(mapper_boxes7(helmets)) AS boxes
@@ -97,6 +100,22 @@ MODELS = f"""MODEL_INFERENCE(mapper,
             FROM (SELECT fno, frame, ASSERT_NOT_NULL(stage2_hw(boxes, scores)) AS hw, ASSERT_NOT_NULL(map_size(boxes, scores)) AS helmet_size
                   FROM MODEL_INFERENCE(det1,
                     (SELECT number + UINT64(1) AS fno, pixels AS frame FROM (SELECT frame AS number, image AS pixels FROM frames{limit})))))))))"""
+
+OUTER = (f"""# The inputs of steps 3-5 per frame, as hex (M4_DUMP_INPUTS=1, to replay steps 3-5 outside NES).
+SELECT fno, hex_bytes(helmets) AS h, hex_bytes(location) AS l, hex_bytes(simmat) AS s, hex_bytes(teamvec) AS t, hex_bytes(packed) AS p
+FROM (SELECT fno, helmets, location, simmat, teamvec FROM {MODELS})
+INNER JOIN TABLE {TRACKING}
+ON fno = t_frame
+""" if dump_inputs else f"""# {STEPS_COMMENT}
+SELECT sub_frame, label, box_left, box_width, box_top, box_height
+FROM explode_submission(
+  (SELECT start, assign_video(fno, view, helmets, location, simmat, teamvec, packed) AS sub
+   FROM (SELECT fno, fno + UINT64(100000) AS ts, VARSIZED('{view}') AS view, helmets, location, simmat, teamvec, packed
+         FROM (SELECT fno, helmets, location, simmat, teamvec FROM {MODELS})
+         INNER JOIN TABLE {TRACKING}
+         ON fno = t_frame)
+   {STEPS_WINDOW})){STEPS_FILTER}
+""")
 
 test = f"""# name: kaggle/{name}.test
 # description: Milestone M4 of the NFL helmet assignment pipeline: the whole pipeline (single model) for one video, from
@@ -136,18 +155,10 @@ CREATE FUNCTION helmets7 (offsets VARSIZED NOT NULL BYTES, centers VARSIZED NOT 
 CREATE FUNCTION mapper_boxes7 (helmets VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.mapper_boxes7';
 CREATE AGGREGATE FUNCTION pack_tracking (player VARSIZED NOT NULL, x FLOAT64 NOT NULL, y FLOAT64 NOT NULL) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.pack_tracking';
 CREATE AGGREGATE FUNCTION assign_video (fno UINT64 NOT NULL, view VARSIZED NOT NULL, helmets VARSIZED NOT NULL BYTES, location VARSIZED NOT NULL BYTES, simmat VARSIZED NOT NULL BYTES, teamvec VARSIZED NOT NULL BYTES, tracking VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.assign_video';
+CREATE FUNCTION hex_bytes (data VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.hex_bytes';
 CREATE FUNCTION explode_submission (sub VARSIZED NOT NULL) RETURNS TABLE (sub_frame UINT64 NOT NULL, label VARSIZED NOT NULL, box_left INT64 NOT NULL, box_width INT64 NOT NULL, box_top INT64 NOT NULL, box_height INT64 NOT NULL) EXECUTION INLINE ENTRYPOINT 'kaggle_m4.explode_submission';
 
-# {STEPS_COMMENT}
-SELECT sub_frame, label, box_left, box_width, box_top, box_height
-FROM explode_submission(
-  (SELECT start, assign_video(fno, view, helmets, location, simmat, teamvec, packed) AS sub
-   FROM (SELECT fno, fno + UINT64(100000) AS ts, VARSIZED('{view}') AS view, helmets, location, simmat, teamvec, packed
-         FROM (SELECT fno, helmets, location, simmat, teamvec FROM {MODELS})
-         INNER JOIN TABLE {TRACKING}
-         ON fno = t_frame)
-   {STEPS_WINDOW})){STEPS_FILTER}
-INTO file();
+{OUTER}INTO file();
 ----
 0 placeholder
 """

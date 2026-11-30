@@ -27,6 +27,7 @@
 ///   nes-python-udf-runner --compiler Codon|Numba --entrypoint module.function --import-path DIR --returns TYPE
 ///       --arg column:INDEX:TYPE | --arg literal:TYPE:VALUE  (once per UDF argument, in order)
 ///       --input FILE [--delimiter TAB] [--rows N] [--rounds R] [--output FILE] [--optimize 0|1] [--escaped 0|1]
+///       [--threads N] [--thread-repeats R]
 ///       [--python-compat 0|1]
 /// With --escaped 1 (for differential tests), a field of the input is NULL only if it is \N, and an empty field is an empty
 /// string. --python-compat 1 compiles as COMPILER CODON PYTHON_COMPAT. Fields and the text results in --output use the escapes \\, \t, \n, \r and \xHH, and a NULL result is \N.
@@ -41,11 +42,13 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -58,6 +61,7 @@
 #include <UdfCatalog.hpp>
 #include <UdfDescriptor.hpp>
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 #include <llvm/Bitcode/BitcodeReader.h>
 #include <llvm/Bitcode/BitcodeWriter.h>
 #include <llvm/ExecutionEngine/Orc/ExecutionUtils.h>
@@ -94,6 +98,11 @@ struct Options
     bool optimize = true;
     bool escaped = false;
     bool pythonCompat = false;
+    /// --threads N (N > 1): after the rounds, N threads call the UDF on every row at the same time, --thread-repeats times
+    /// each, and every result is compared with the result of the single-threaded round 0 (a check for races between
+    /// concurrent calls, as NES's worker threads make them).
+    size_t threads = 1;
+    size_t threadRepeats = 1;
 };
 
 Options parseOptions(const int argc, char** argv)
@@ -158,6 +167,14 @@ Options parseOptions(const int argc, char** argv)
         else if (name == "--output")
         {
             options.output = value;
+        }
+        else if (name == "--threads")
+        {
+            options.threads = std::stoull(value);
+        }
+        else if (name == "--thread-repeats")
+        {
+            options.threadRepeats = std::stoull(value);
         }
         else
         {
@@ -564,6 +581,8 @@ int run(const Options& options)
     }
 
     std::vector<double> roundSeconds;
+    /// The text of each row's result (or "ERROR message") in round 0, for --threads.
+    std::vector<std::string> firstResults(rowCount);
     size_t errors = 0;
     uint64_t checksum = 0;
     for (size_t round = 0; round <= options.rounds; ++round)
@@ -598,6 +617,10 @@ int run(const Options& options)
             if (status != 0)
             {
                 ++errors;
+                if (round == 0)
+                {
+                    firstResults[row] = "ERROR " + std::string{reinterpret_cast<const char*>(error.errorPtr), error.errorSize};
+                }
                 if (round == 0 && output.is_open())
                 {
                     const std::string_view message{reinterpret_cast<const char*>(error.errorPtr), error.errorSize};
@@ -610,6 +633,10 @@ int run(const Options& options)
                 continue;
             }
             checksum += result.isNull != 0 ? 0 : (returnType.type == DataType::Type::VARSIZED ? result.size : resultStorage);
+            if (round == 0)
+            {
+                firstResults[row] = result.isNull != 0 ? std::string{"\\N"} : formatResult(returnType, result, resultStorage);
+            }
             if (round == 0 && output.is_open())
             {
                 if (options.escaped)
@@ -627,6 +654,74 @@ int run(const Options& options)
         roundSeconds.push_back(std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count());
     }
 
+    size_t threadMismatches = 0;
+    std::string firstMismatch;
+    std::vector<size_t> mismatchesPerRepeat(options.threadRepeats, 0);
+    if (options.threads > 1 || options.threadRepeats > 1)
+    {
+        std::mutex mismatchMutex;
+        std::vector<std::thread> workers;
+        for (size_t thread = 0; thread < options.threads; ++thread)
+        {
+            workers.emplace_back(
+                [&]
+                {
+                    std::vector<PythonUdfAbiValue> threadArguments(arguments.size());
+                    std::vector<uint64_t> threadStorage(arguments.size());
+                    for (size_t repeat = 0; repeat < options.threadRepeats; ++repeat)
+                    {
+                        for (size_t row = 0; row < rowCount; ++row)
+                        {
+                            for (size_t index = 0; index < arguments.size(); ++index)
+                            {
+                                const auto& argument = arguments[index];
+                                const auto source = argument.literal ? 0 : row;
+                                auto& abi = threadArguments[index];
+                                abi.isNull = argument.literal ? 0 : argument.nulls[row];
+                                if (argument.type.type == DataType::Type::VARSIZED)
+                                {
+                                    const auto& text = argument.texts[source];
+                                    abi.data = reinterpret_cast<int8_t*>(const_cast<char*>(text.data()));
+                                    abi.size = text.size();
+                                }
+                                else
+                                {
+                                    threadStorage[index] = argument.scalars[source];
+                                    abi.data = reinterpret_cast<int8_t*>(&threadStorage[index]);
+                                    abi.size = scalarSize(argument.type);
+                                }
+                            }
+                            uint64_t resultStorage = 0;
+                            PythonUdfAbiValue result{.data = reinterpret_cast<int8_t*>(&resultStorage), .size = sizeof(resultStorage), .isNull = 0};
+                            UdfErrorHolder error{};
+                            NES::activatePythonUdfArena(nullptr);
+                            const auto status = udf.entry(threadArguments.data(), &result, &error);
+                            const auto text = status != 0
+                                ? "ERROR " + std::string{reinterpret_cast<const char*>(error.errorPtr), error.errorSize}
+                                : (result.isNull != 0 ? std::string{"\\N"} : formatResult(returnType, result, resultStorage));
+                            if (text != firstResults[row])
+                            {
+                                const std::scoped_lock lock{mismatchMutex};
+                                ++mismatchesPerRepeat[repeat];
+                                if (threadMismatches++ == 0)
+                                {
+                                    firstMismatch = fmt::format("row {}: {} instead of {}", row, text.substr(0, 300), firstResults[row].substr(0, 300));
+                                }
+                            }
+                        }
+                    }
+                });
+        }
+        for (auto& worker : workers)
+        {
+            worker.join();
+        }
+        std::cerr << fmt::format("--threads {}: {} of {} calls differ from the single-threaded result{}\n", options.threads,
+                                 threadMismatches, options.threads * options.threadRepeats * rowCount,
+                                 threadMismatches > 0 ? "; first: " + firstMismatch : std::string{});
+        std::cerr << fmt::format("--threads: mismatches per repeat (call 1, 2, ... of each thread): {}\n", fmt::join(mismatchesPerRepeat, " "));
+    }
+
     const auto milliseconds = [](const auto from, const auto to) { return std::chrono::duration<double, std::milli>(to - from).count(); };
     std::vector<double> timed(roundSeconds.begin() + 1, roundSeconds.end());
     std::ranges::sort(timed);
@@ -635,7 +730,7 @@ int run(const Options& options)
     std::cout << fmt::format(
         R"({{"compiler": "{}", "python_compat": {}, "entrypoint": "{}", "rows": {}, "rounds": {}, "errors_per_round": {}, "load_ms": {:.1f}, )"
         R"("compile_ms": {:.1f}, "jit_ms": {:.1f}, "first_round_ns_per_row": {:.1f}, "best_ns_per_row": {:.1f}, )"
-        R"("median_ns_per_row": {:.1f}, "checksum": {}}})",
+        R"("median_ns_per_row": {:.1f}, "checksum": {}, "thread_mismatches": {}}})",
         options.compiler,
         options.pythonCompat,
         options.entrypoint,
@@ -648,7 +743,8 @@ int run(const Options& options)
         roundSeconds.front() * 1e9 / static_cast<double>(rowCount),
         best * 1e9 / static_cast<double>(rowCount),
         median * 1e9 / static_cast<double>(rowCount),
-        checksum)
+        checksum,
+        threadMismatches)
               << '\n';
     return errors == 0 ? 0 : 2;
 }

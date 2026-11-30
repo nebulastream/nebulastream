@@ -108,7 +108,14 @@ def run_video(view: str, frames, helmets, locations, simmats, teamvecs, tracking
         players, xy = _tracking(trackings[r])
         hs = kt.Helmets(h[:, 0].copy(), h[:, 1].copy(), h[:, 2].copy(), h[:, 3].copy(), h[:, 4].copy(), h[:, 5].copy(),
                         h[:, 6].copy(), _f32(locations[r]).reshape(n, 2), _f32(teamvecs[r]).reshape(n, 128), np.zeros(n))
-        state.add_frame(frames[r], hs, _f32(simmats[r]).reshape(n, n), players, xy)
+        try:
+            state.add_frame(frames[r], hs, _f32(simmats[r]).reshape(n, n), players, xy)
+        except ValueError as error:
+            raise ValueError(f"frame {frames[r]} (window {frames[0]}-{frames[len(frames) - 1]}), step {state.step} / "
+                             f"{state.tracker.step}: {error}")
+        except IndexError as error:
+            raise IndexError(f"frame {frames[r]} (window {frames[0]}-{frames[len(frames) - 1]}), step {state.step} / "
+                             f"{state.tracker.step}: {error}")
     return state.finish()
 
 
@@ -128,6 +135,20 @@ def assign_video(state):
     for row in run_video(view, frames, helmets, locations, simmats, teamvecs, trackings):
         out.append(f"{row[0]},{row[1]},{row[2]},{row[3]},{row[4]},{row[5]}")
     return "\n".join(out)
+
+
+_HEX = "0123456789abcdef"
+
+
+def hex_bytes(data):
+    """The bytes as lowercase hex (M4_DUMP_INPUTS: the inputs of steps 3-5 as text for the CSV file sink)."""
+    values = np.frombuffer(data, dtype=np.uint8)
+    out = []
+    for i in range(len(values)):
+        v = int(values[i])
+        out.append(_HEX[v >> 4])
+        out.append(_HEX[v & 15])
+    return "".join(out)
 
 
 def explode_submission(text):

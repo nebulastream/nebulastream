@@ -1526,3 +1526,24 @@ video.
   do not close during the stream. Probable cause (not checked here): the frames reach the aggregation through the join
   with the tracking table, which is complete only when the tracking side's one-hour window closes at the end of its
   stream.
+
+### M4: the NaN in the sliding windows: races between concurrent Codon calls (2026-11-30)
+
+The sliding-window runs on the 4× video failed in a different window each run (980, 500, 1340, 800; always one of the
+first frames of a window): "matrix contains invalid numeric entries" or "cost matrix is infeasible" in the Hungarian
+solver. Tools: `run_video` errors now name the frame, the window and the step; M4_DUMP_INPUTS=1 (`hex_bytes`) writes
+the per-frame inputs of steps 3-5 (`/data-ssd/lukas/kaggle-nfl/m4/inputs/57594_000923_Sideline_x4.csv`; two runs gave
+identical inputs); `replay_steps345.py` replays a window in CPython; `cases/window_replay.py` and
+`cases/make_window_replay_inputs.py` run it in Codon in nes-python-udf-runner; the runner's new `--threads N
+--thread-repeats R` calls the UDF from N threads at once and compares every result with the single-threaded one.
+
+- The failing windows pass in CPython and in Codon in the runner (single thread), and the M4 run passes with one
+  worker thread. Sequential calls on one thread give the same result every time.
+- Window 500-569 in the runner with 4 threads × 3 calls: with the runtime as it was, the first call of every thread
+  differed (4 of 4). Cause: `codonEnterModule` initialized a thread's new module instance through
+  `codonEnsureModuleInitialized`, which returns at once when the module's flag is set; the flag is shared by all
+  threads, so only the first thread ran the module's top-level code and the others ran on globals that were never
+  initialized. Fixed (PythonUdfRuntime.cpp): each new instance runs the initializer (under the initialization mutex);
+  the flag only records a failed initialization.
+- With the fix, the first calls agree; later calls of a thread still differ while other threads run (calls 2 and 3:
+  0 / 1 / 2 of 4). A second race, not found yet.

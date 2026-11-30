@@ -1335,34 +1335,34 @@ namespace
 /// module. Called at the start of every invocation (see addModuleInitializationPrologue); `initialized` is a module global:
 /// 0 before, 1 after a successful initialization, 2 after one that raised an exception. Returns 0, or 1 with the error in
 /// `error` (Python's module import fails the same way at every import).
-uint8_t codonEnsureModuleInitialized(void (*initialize)(), uint8_t* initialized, UdfErrorHolder* error)
+namespace
 {
-    static std::mutex initializationMutex;
-    /// The error of each module whose initialization failed, kept for the error holder of every later call.
-    static std::unordered_map<const uint8_t*, std::string> initializationErrors;
-    const auto fail = [&]
-    {
-        const auto& message = initializationErrors.at(initialized);
-        error->errorPtr = reinterpret_cast<int8_t*>(const_cast<char*>(message.data()));
-        error->errorSize = message.size();
-        return uint8_t{1};
-    };
-    const std::atomic_ref<uint8_t> flag{*initialized};
-    if (const auto state = flag.load(std::memory_order_acquire); state != 0)
-    {
-        if (state == 1)
-        {
-            return 0;
-        }
-        const std::scoped_lock lock{initializationMutex};
-        return fail();
-    }
-    const std::scoped_lock lock{initializationMutex};
-    if (const auto state = flag.load(std::memory_order_relaxed); state != 0)
-    {
-        return state == 1 ? 0 : fail();
-    }
+std::mutex& moduleInitializationMutex()
+{
+    static std::mutex mutex;
+    return mutex;
+}
 
+/// The error of each module whose initialization failed, kept for the error holder of every later call. Guarded by
+/// moduleInitializationMutex.
+std::unordered_map<const uint8_t*, std::string>& moduleInitializationErrors()
+{
+    static std::unordered_map<const uint8_t*, std::string> errors;
+    return errors;
+}
+
+uint8_t failModuleInitialization(const uint8_t* initialized, UdfErrorHolder* error)
+{
+    const auto& message = moduleInitializationErrors().at(initialized);
+    error->errorPtr = reinterpret_cast<int8_t*>(const_cast<char*>(message.data()));
+    error->errorSize = message.size();
+    return 1;
+}
+
+/// Runs a module's initializer (its top-level code) with persistent allocation, and returns the error if it raised one.
+/// The caller holds moduleInitializationMutex.
+std::optional<std::string> runModuleInitializer(void (*initialize)())
+{
     /// Resets the allocation mode even if the initializer throws.
     struct PersistentAllocationScope
     {
@@ -1375,52 +1375,79 @@ uint8_t codonEnsureModuleInitialized(void (*initialize)(), uint8_t* initialized,
     };
 
     std::optional<std::string> failure;
+    const PersistentAllocationScope scope;
+    moduleInitializationRunning = true;
+    moduleInitializationException = nullptr;
+    /// The nearest handler, so an exception that the module's code does not handle ends here, not in a handler of the
+    /// worker further up, which cannot handle a Codon exception.
+    try
     {
-        const PersistentAllocationScope scope;
-        moduleInitializationRunning = true;
-        moduleInitializationException = nullptr;
-        /// The nearest handler, so an exception that the module's code does not handle ends here, not in a handler of the
-        /// worker further up, which cannot handle a Codon exception.
-        try
-        {
-            initialize();
-        }
-        catch (...)
-        {
-            /// std::current_exception is empty for a foreign (Codon) exception, which cannot be rethrown here.
-            if (const auto current = std::current_exception())
-            {
-                /// A C++ exception, e.g. of a runtime function.
-                try
-                {
-                    std::rethrow_exception(current);
-                }
-                catch (const std::exception& exception)
-                {
-                    failure = exception.what();
-                }
-                catch (...)
-                {
-                    failure = "unknown exception";
-                }
-            }
-            else
-            {
-                failure = moduleInitializationException != nullptr ? describeCodonException(moduleInitializationException)
-                                                                   : std::string{"unknown exception"};
-            }
-        }
-        moduleInitializationRunning = false;
-        moduleInitializationException = nullptr;
+        initialize();
     }
+    catch (...)
+    {
+        /// std::current_exception is empty for a foreign (Codon) exception, which cannot be rethrown here.
+        if (const auto current = std::current_exception())
+        {
+            /// A C++ exception, e.g. of a runtime function.
+            try
+            {
+                std::rethrow_exception(current);
+            }
+            catch (const std::exception& exception)
+            {
+                failure = exception.what();
+            }
+            catch (...)
+            {
+                failure = "unknown exception";
+            }
+        }
+        else
+        {
+            failure = moduleInitializationException != nullptr ? describeCodonException(moduleInitializationException)
+                                                               : std::string{"unknown exception"};
+        }
+    }
+    moduleInitializationRunning = false;
+    moduleInitializationException = nullptr;
+    return failure;
+}
+
+/// Records the outcome of an initialization in the module's flag (1: done, 2: failed with the recorded error).
+uint8_t finishModuleInitialization(const std::optional<std::string>& failure, uint8_t* initialized, UdfErrorHolder* error)
+{
+    const std::atomic_ref<uint8_t> flag{*initialized};
     if (failure)
     {
-        initializationErrors[initialized] = fmt::format("{} (raised while the UDF module was initialized)", *failure);
+        moduleInitializationErrors()[initialized] = fmt::format("{} (raised while the UDF module was initialized)", *failure);
         flag.store(2, std::memory_order_release);
-        return fail();
+        return failModuleInitialization(initialized, error);
     }
     flag.store(1, std::memory_order_release);
     return 0;
+}
+}
+
+/// Initializes a module that has one set of globals for the process: once, by the first call.
+uint8_t codonEnsureModuleInitialized(void (*initialize)(), uint8_t* initialized, UdfErrorHolder* error)
+{
+    const std::atomic_ref<uint8_t> flag{*initialized};
+    if (const auto state = flag.load(std::memory_order_acquire); state != 0)
+    {
+        if (state == 1)
+        {
+            return 0;
+        }
+        const std::scoped_lock lock{moduleInitializationMutex()};
+        return failModuleInitialization(initialized, error);
+    }
+    const std::scoped_lock lock{moduleInitializationMutex()};
+    if (const auto state = flag.load(std::memory_order_relaxed); state != 0)
+    {
+        return state == 1 ? 0 : failModuleInitialization(initialized, error);
+    }
+    return finishModuleInitialization(runModuleInitializer(initialize), initialized, error);
 }
 
 /// The address of this thread's block of a module's globals (CodonModuleState.cpp).
@@ -1438,8 +1465,17 @@ uint8_t codonEnterModule(ModuleInstance::Descriptor* descriptor, void (*initiali
         instance.restore();
         return 0;
     }
+    /// Every thread has its own instance (its own globals), so each instance runs the initializer once. The module's
+    /// flag is shared by all threads: it only tells that an initialization failed (every later call fails with that
+    /// error). Before, a thread whose instance was new returned as soon as another thread had set the flag, and ran the
+    /// UDF on globals that were never initialized (the first call of each further thread gave other results).
+    const std::scoped_lock lock{moduleInitializationMutex()};
+    if (const std::atomic_ref<uint8_t> flag{*initialized}; flag.load(std::memory_order_acquire) == 2)
+    {
+        return failModuleInitialization(initialized, error);
+    }
     initializingModuleInstance = &instance;
-    const auto status = codonEnsureModuleInitialized(initialize, initialized, error);
+    const auto status = finishModuleInitialization(runModuleInitializer(initialize), initialized, error);
     initializingModuleInstance = nullptr;
     if (status == 0)
     {
