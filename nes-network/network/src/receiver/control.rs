@@ -313,6 +313,18 @@ async fn control_socket_handler<
                 }
                 writer.send(ControlChannelResponse::AckBarrierResponse).await?;
             }
+
+            ControlChannelRequest::RestartBarrier { channel_id, origin_id, epoch } => {
+                match state.find_gateway(&channel_id).await {
+                    Some(gateway) => {
+                        let _ = gateway.control_tx.send(GatewayControlMessage::RestartBarrier(origin_id, epoch));
+                    }
+                    None => {
+                        panic!("??");
+                    }
+                }
+                writer.send(ControlChannelResponse::AckBarrierResponse).await?;
+            }
         }
     }
 }

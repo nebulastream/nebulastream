@@ -8,13 +8,14 @@ use crate::protocol::{
     ChannelIdentifier, DataChannelResponse, ThisConnectionIdentifier, TupleBuffer,
 };
 use crate::receiver::ReceiverChannelFTOptions;
+use crate::sender::sender::send_restart_barrier;
 use crate::receiver::channel::DataQueue;
 use crate::receiver::gateway::LogControlMessage::{CompleteCheckpoint, FlushAll};
 use crate::receiver::gateway::progress::{SNDResult, SNDState};
 use crate::receiver::gateway::{OriginId, SequenceNumber};
 use async_channel::SendError;
 use log::{info, trace};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use tokio::sync::mpsc::{
     Receiver, Sender, UnboundedReceiver, UnboundedSender, channel, unbounded_channel,
@@ -29,13 +30,14 @@ pub(crate) type TupleBufferAndChannel = (TupleBuffer, UnboundedSender<(DataChann
 pub enum GatewayControlMessage {
     DrainChannels(oneshot::Sender<()>),
     BarrierComplete(OriginId, u64),
+    RestartBarrier(OriginId, u64),
 }
 
 struct CheckpointingState {
     checkpointing_epoch: u64,
     checkpoint_position: HashMap<OriginId, SequenceNumber>,
     barriers_to_inject: HashMap<OriginId, SequenceNumber>,
-    inflight_barriers: HashSet<OriginId>,
+    inflight_barriers: HashMap<OriginId, SequenceNumber>,
 }
 
 impl CheckpointingState {
@@ -44,7 +46,7 @@ impl CheckpointingState {
             checkpointing_epoch: 0,
             checkpoint_position: HashMap::new(),
             barriers_to_inject: HashMap::new(),
-            inflight_barriers: HashSet::new(),
+            inflight_barriers: HashMap::new(),
         }
     }
 }
@@ -193,7 +195,7 @@ impl ReceiverGateway {
             self.checkpointing_state
                 .barriers_to_inject
                 .remove(&buffer.origin_id);
-            self.checkpointing_state.inflight_barriers.insert(oid);
+            self.checkpointing_state.inflight_barriers.insert(oid, buffer.sequence_number);
         }
 
         self.data_queue.send(buffer).await
@@ -267,13 +269,21 @@ impl ReceiverGateway {
                                 self.host, self.channel_id, self.checkpointing_state.checkpointing_epoch, self.checkpointing_state.inflight_barriers);
                             if for_epoch == self.checkpointing_state.checkpointing_epoch {
                                 let was_unfinished = !self.checkpointing_state.inflight_barriers.is_empty();
-                                let was_inflight = self.checkpointing_state.inflight_barriers.remove(&origin_id);
+                                let was_inflight = self.checkpointing_state.inflight_barriers.remove(&origin_id).is_some();
                                 if was_unfinished && was_inflight && self.checkpointing_state.inflight_barriers.is_empty(){
                                     // complete checkpoint
                                     println!("{} {} checkpoint complete for epoch {}", self.host, self.channel_id, self.checkpointing_state.checkpointing_epoch);
                                     self.writer_control_tx.send(CompleteCheckpoint(self.checkpointing_state.checkpoint_position.clone()));
                                     checkpoint_in_progress = false;
                                     checkpoint_timer.as_mut().reset(tokio::time::Instant::now() + self.checkpoint_interval);
+                                }
+                            }
+                        }
+                        GatewayControlMessage::RestartBarrier(origin_id, for_epoch) => {
+                            if for_epoch == self.checkpointing_state.checkpointing_epoch {
+                                if let Some(&sn) = self.checkpointing_state.inflight_barriers.get(&origin_id){
+                                    println!("{} {} restarting barrier origin={origin_id} epoch={for_epoch} from seq={sn}", self.host, self.channel_id);
+                                    self.checkpointing_state.barriers_to_inject.insert(origin_id, sn);
                                 }
                             }
                         }
@@ -335,6 +345,12 @@ impl ReceiverGateway {
                                 engine_res
                             }
                             SNDResult::Deduplicated(buffer) => {
+                                // dropping buffers that carry barriers blocks the epoch
+                                if !self.is_region_bridge {
+                                    for barrier in &buffer.barriers {
+                                        send_restart_barrier(&self.host, barrier).await;
+                                    }
+                                }
                                 // ACK immediately
                                 // Cant send current LWM as it may be ahead of the log
                                 ack_tx.send((DataChannelResponse::AckData(buffer.sequence(), SequenceNumber::MIN), buffer.closing));

@@ -66,7 +66,7 @@ pub(super) enum NetworkServiceControlCommand {
         oneshot::Sender<ChannelCommandQueue>,
         SenderConfig,
     ),
-    SendBarrierComplete(ConnectionIdentifier, ChannelIdentifier, u64, u64),
+    SendBarrierComplete(ConnectionIdentifier, ChannelIdentifier, u64, u64, bool),
 }
 
 /// Control commands sent to a connection handler.
@@ -91,7 +91,7 @@ pub(super) enum NetworkingConnectionControlCommand {
     /// cancellation token and command queue from the failed attempt.
     RetryChannel(PendingChannel, Option<DeadChannel>),
     /// Send a barrier complete notification over this control channel
-    SendBarrierComplete(ChannelIdentifier, u64, u64),
+    SendBarrierMessage(ChannelIdentifier, u64, u64, bool),
 }
 pub(super) type NetworkServiceController = async_channel::Sender<NetworkServiceControlCommand>;
 type NetworkServiceControlListener = async_channel::Receiver<NetworkServiceControlCommand>;
@@ -243,7 +243,7 @@ async fn create_connection<C: Communication>(
 
 enum NetworkingConnectionHandlerRequest {
     EstablishChannel(ChannelIdentifier, oneshot::Sender<EstablishChannelResult>),
-    SendBarrierComplete(ChannelIdentifier, u64, u64, oneshot::Sender<bool>),
+    SendBarrierMessage(ChannelIdentifier, u64, u64, bool, oneshot::Sender<bool>),
 }
 type ControlRequestSender = tokio::sync::mpsc::Sender<NetworkingConnectionHandlerRequest>;
 
@@ -357,6 +357,7 @@ async fn send_barrier_complete_with_retry(
     channel_id: ChannelIdentifier,
     origin_id: u64,
     epoch: u64,
+    restart: bool,
 ) {
     let retry = ExponentialBackoff::from_millis(2)
         .max_delay_millis(500)
@@ -367,7 +368,7 @@ async fn send_barrier_complete_with_retry(
         async || -> core::result::Result<(), RetryError<Error>> {
             let (tx, rx) = oneshot::channel();
             if channel_tx
-                .send(NetworkingConnectionHandlerRequest::SendBarrierComplete(channel_id.clone(), origin_id, epoch, tx))
+                .send(NetworkingConnectionHandlerRequest::SendBarrierMessage(channel_id.clone(), origin_id, epoch, restart, tx))
                 .await
                 .is_err()
             {
@@ -500,10 +501,15 @@ async fn connection_handler<C: Communication + 'static>(
                                 }
                             }
                         }
-                        NetworkingConnectionHandlerRequest::SendBarrierComplete(channel_id, origin_id, epoch, response) => {
+                        NetworkingConnectionHandlerRequest::SendBarrierMessage(channel_id, origin_id, epoch, restart, response) => {
                             failpoint!("sink.before_barrier_callback");
+                            let request = if restart {
+                                ControlChannelRequest::RestartBarrier {channel_id, origin_id, epoch}
+                            } else {
+                                ControlChannelRequest::BarrierComplete {channel_id, origin_id, epoch}
+                            };
                             if writer
-                                .send(ControlChannelRequest::BarrierComplete {channel_id, origin_id, epoch})
+                                .send(request)
                                 .await
                                 .is_err()
                             {
@@ -579,13 +585,14 @@ async fn connection_handler<C: Communication + 'static>(
                     .in_current_span(),
                 );
             }
-            NetworkingConnectionControlCommand::SendBarrierComplete(channel_id, origin_id, epoch) => {
+            NetworkingConnectionControlCommand::SendBarrierMessage(channel_id, origin_id, epoch, restart) => {
                 tokio::spawn(
                     send_barrier_complete_with_retry(
                         channel_registration_request_handler.clone(),
                         channel_id,
                         origin_id,
                         epoch,
+                        restart,
                     )
                     .in_current_span(),
                 );
@@ -688,7 +695,7 @@ pub(super) async fn network_sender_dispatcher(
                     // if it has been removed from the `connections` map.
                     .expect("BUG: Connection should not have been terminated");
             }
-            NetworkServiceControlCommand::SendBarrierComplete(target_connection, channel_id, origin_id, epoch) => {
+            NetworkServiceControlCommand::SendBarrierComplete(target_connection, channel_id, origin_id, epoch, restart) => {
                 let (_, controller) = connections.entry(target_connection.clone()).or_insert_with(|| {
                     info!("Creating connection to {}", target_connection);
                     let (task, controller) = create_connection_handler(
@@ -701,7 +708,7 @@ pub(super) async fn network_sender_dispatcher(
                 });
 
                 controller
-                    .send(NetworkingConnectionControlCommand::SendBarrierComplete(channel_id, origin_id, epoch))
+                    .send(NetworkingConnectionControlCommand::SendBarrierMessage(channel_id, origin_id, epoch, restart))
                     .await
                     .expect("BUG: Connection should not have been terminated");
             }

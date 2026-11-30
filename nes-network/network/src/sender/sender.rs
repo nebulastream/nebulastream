@@ -17,8 +17,10 @@ use crate::channel::Communication;
 use crate::protocol::*;
 use crate::sender::channel::{ChannelCommand, ChannelCommandQueue};
 use async_channel::TrySendError;
+use std::collections::HashMap;
 use std::marker::PhantomData;
-use std::sync::{Arc, Mutex};
+use std::str::FromStr;
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
@@ -218,6 +220,25 @@ impl SenderChannel {
 pub type Result<T> = std::result::Result<T, Error>;
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 
+pub(crate) fn parse_barrier_token(token: &str) -> (ConnectionIdentifier, ChannelIdentifier, u64, u64) {
+    let mut parts = token.splitn(4, '|');
+    let host = ConnectionIdentifier::from_str(parts.next().expect("")).ok().expect("");
+    let channel_id = parts.next().expect("").to_string();
+    let origin_id = parts.next().expect("").parse().ok().expect("");
+    let epoch = parts.next().expect("").parse().ok().expect("");
+    (host, channel_id, origin_id, epoch)
+}
+
+/// bad workaround to send from the receiver service. Control messages should better be moved somewhere else
+static CONTROLLERS: LazyLock<Mutex<HashMap<ThisConnectionIdentifier, NetworkServiceController>>> =
+    LazyLock::new(Default::default);
+
+pub(crate) async fn send_restart_barrier(this_connection: &ThisConnectionIdentifier, token: &str) {
+    let controller = CONTROLLERS.lock().expect("").get(this_connection).cloned().expect("");
+    let (host, channel_id, origin_id, epoch) = parse_barrier_token(token);
+    controller.send(NetworkServiceControlCommand::SendBarrierComplete(host, channel_id, origin_id, epoch, true)).await;
+}
+
 /// The main network service for managing sender channels.
 ///
 /// `NetworkService` manages the lifecycle of network connections and channels.
@@ -356,6 +377,7 @@ impl<C: Communication + 'static> NetworkService<C> {
         communication: C,
     ) -> Arc<NetworkService<C>> {
         let (controller, listener) = async_channel::bounded(20);
+        CONTROLLERS.lock().expect("").insert(this_connection.clone(), controller.clone());
         runtime.spawn(
             {
                 let this_connection = this_connection.clone();

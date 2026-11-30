@@ -29,6 +29,7 @@ use tracing::{Instrument, Span, debug, info, info_span, trace, warn};
 use crate::failpoint;
 
 use super::control::*;
+use super::sender::parse_barrier_token;
 pub type Result<T> = std::result::Result<T, Error>;
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 /// Status returned when the channel handler terminates.
@@ -306,14 +307,9 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
 
                     // send barrier confirmations
                     for barrier in ready_barriers {
-                        let mut token_parts = barrier.splitn(4, '|');
-                        let host = ConnectionIdentifier::from_str(token_parts.next().expect("")).ok().expect("");
-                        let channel_id = token_parts.next().expect("").to_string();
-                        let origin_id = token_parts.next().expect("").parse().ok().expect("");
-                        let epoch = token_parts.next().expect("").parse().ok().expect("");
-
+                        let (host, channel_id, origin_id, epoch) = parse_barrier_token(&barrier);
                         self.own_controller
-                            .send(NetworkServiceControlCommand::SendBarrierComplete(host, channel_id, origin_id, epoch, ))
+                            .send(NetworkServiceControlCommand::SendBarrierComplete(host, channel_id, origin_id, epoch, false))
                             .await;
                     }
                 }

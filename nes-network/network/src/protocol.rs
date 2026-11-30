@@ -98,6 +98,11 @@ pub enum ControlChannelRequest {
         origin_id: u64,
         epoch: u64,
     },
+    RestartBarrier {
+        channel_id: ChannelIdentifier,
+        origin_id: u64,
+        epoch: u64,
+    },
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub enum ControlChannelResponse {
