@@ -1547,3 +1547,18 @@ identical inputs); `replay_steps345.py` replays a window in CPython; `cases/wind
   the flag only records a failed initialization.
 - With the fix, the first calls agree; later calls of a thread still differ while other threads run (calls 2 and 3:
   0 / 1 / 2 of 4). A second race, not found yet.
+
+**Correction and cause (same day).** The per-frame trace (`cases/window_trace.py`: labels, fitted rotation and random
+state per frame; the runner writes every differing result to NES_UDF_RUNNER_MISMATCH_DIR) showed that concurrent calls
+diverge already in the window's first frame: the same random state, but a different fitted rotation (-0.01198 against
+-0.01157 and others). A quarantine of the per-call scratch memory (previous calls' memory PROT_NONE, never reused) found
+no access to freed scratch. The ICP's matrix products go through Codon's numpy to OpenBLAS (0.3.33, built with
+USE_THREAD=0 and without USE_LOCKING): OpenBLAS's shared work buffers are not safe for concurrent calls from several
+application threads in that configuration. Built with USE_LOCKING=ON (overlay port `vcpkg/vcpkg-registry/ports/openblas`,
+the 0.3.33 port of the baseline plus that option), window 500-569 in the runner with 8 threads × 3 calls: 0 of 24
+calls differ (before: all differed). The module initialization was not the cause: the `.initialized` flag is a mutable
+global and moves into each thread's block as well; with locking OpenBLAS the runtime as it was gives 0 of 24 differing
+calls too, so that change is reverted (the first calls that differed were OpenBLAS races as well).
+
+M4 with locking OpenBLAS: the 4× video with sliding windows completes (C=60, W=10: 12.9 s after the last mapper result;
+C=120, W=30: 6.5 s; one window: 39.7 s), the 1× video gives the reference rows, the Codon UDF systests pass.

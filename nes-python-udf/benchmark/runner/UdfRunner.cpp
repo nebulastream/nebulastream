@@ -703,6 +703,12 @@ int run(const Options& options)
                             {
                                 const std::scoped_lock lock{mismatchMutex};
                                 ++mismatchesPerRepeat[repeat];
+                                /// NES_UDF_RUNNER_MISMATCH_DIR: every differing result and the single-threaded one as files.
+                                if (const char* directory = std::getenv("NES_UDF_RUNNER_MISMATCH_DIR")) /// NOLINT(concurrency-mt-unsafe)
+                                {
+                                    std::ofstream(fmt::format("{}/mismatch_{}.txt", directory, threadMismatches)) << text;
+                                    std::ofstream(fmt::format("{}/expected_{}.txt", directory, row)) << firstResults[row];
+                                }
                                 if (threadMismatches++ == 0)
                                 {
                                     firstMismatch = fmt::format("row {}: {} instead of {}", row, text.substr(0, 300), firstResults[row].substr(0, 300));
