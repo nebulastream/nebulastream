@@ -243,7 +243,7 @@ LoweringRuleResultSubgraph LowerToPhysicalWindowedAggregation::apply(LogicalOper
         outputOriginId,
         std::move(sliceAndWindowStore));
     auto buildWrapper = std::make_shared<PhysicalOperatorWrapper>(
-        build,
+        PhysicalOperator{build, describe(logicalOperator)},
         physicalInputSchema,
         physicalOutputSchema,
         memoryLayoutType,
@@ -253,7 +253,7 @@ LoweringRuleResultSubgraph LowerToPhysicalWindowedAggregation::apply(LogicalOper
         PhysicalOperatorWrapper::PipelineLocation::EMIT);
 
     auto probeWrapper = std::make_shared<PhysicalOperatorWrapper>(
-        probe,
+        PhysicalOperator{probe, describe(logicalOperator)},
         physicalInputSchema,
         physicalOutputSchema,
         memoryLayoutType,

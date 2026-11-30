@@ -76,11 +76,13 @@
 #include <Traits/TraitSet.hpp>
 #include <Util/Common.hpp>
 #include <Util/Logger/Logger.hpp>
+#include <Util/PlanRenderer.hpp>
 #include <Util/SchemaFactory.hpp>
 #include <Watermark/TimeFunction.hpp>
 #include <Watermark/WatermarkGapThrottle.hpp>
 #include <WindowTypes/Measures/TimeCharacteristic.hpp>
 #include <WindowTypes/Types/TimeBasedWindowType.hpp>
+#include <fmt/format.h>
 #include <ErrorHandling.hpp>
 #include <HashMapSlice.hpp>
 #include <LoweringRuleRegistry.hpp>
@@ -237,7 +239,10 @@ std::pair<Schema<QualifiedUnboundField, Ordered>, std::vector<std::shared_ptr<Ph
         /// Create a new map operator with the cast as its function
         mapPhysicalOperators.emplace_back(
             std::make_shared<PhysicalOperatorWrapper>(
-                MapPhysicalOperator(newField.getFullyQualifiedName(), castedPhysicalFunction),
+                PhysicalOperator{
+                    MapPhysicalOperator(newField.getFullyQualifiedName(), castedPhysicalFunction),
+                    OperatorDescription{
+                        fmt::format("{} as {}", castToTypeFunction.explain(ExplainVerbosity::Short), newField.getFullyQualifiedName())}},
                 inputSchema,
                 outputSchema,
                 memoryLayoutType,
@@ -428,7 +433,7 @@ LoweringRuleResultSubgraph LowerToPhysicalHashJoin::apply(LogicalOperator logica
 
     /// Building operator wrapper for the two builds and the probe.
     auto leftBuildWrapper = std::make_shared<PhysicalOperatorWrapper>(
-        std::move(leftBuildOperator),
+        PhysicalOperator{std::move(leftBuildOperator), describe(logicalOperator)},
         newLeftInputSchema,
         physicalOutputSchema,
         memoryLayoutType,
@@ -438,7 +443,7 @@ LoweringRuleResultSubgraph LowerToPhysicalHashJoin::apply(LogicalOperator logica
         PhysicalOperatorWrapper::PipelineLocation::EMIT);
 
     auto rightBuildWrapper = std::make_shared<PhysicalOperatorWrapper>(
-        std::move(rightBuildOperator),
+        PhysicalOperator{std::move(rightBuildOperator), describe(logicalOperator)},
         newRightInputSchema,
         physicalOutputSchema,
         memoryLayoutType,
@@ -454,7 +459,7 @@ LoweringRuleResultSubgraph LowerToPhysicalHashJoin::apply(LogicalOperator logica
     auto createProbeWrapper = [&](const auto& probeOperator)
     {
         return std::make_shared<PhysicalOperatorWrapper>(
-            std::move(probeOperator),
+            PhysicalOperator{std::move(probeOperator), describe(logicalOperator)},
             physicalOutputSchema,
             physicalOutputSchema,
             memoryLayoutType,

@@ -206,7 +206,7 @@ LoweringRuleResultSubgraph LowerToPhysicalNLJoin::apply(LogicalOperator logicalO
     auto joinSchema = JoinSchema(leftInputSchema, rightInputSchema, outputSchema);
 
     auto leftBuildWrapper = std::make_shared<PhysicalOperatorWrapper>(
-        std::move(leftBuildOperator),
+        PhysicalOperator{std::move(leftBuildOperator), describe(logicalOperator)},
         leftInputSchema,
         outputSchema,
         memoryLayoutType,
@@ -216,7 +216,7 @@ LoweringRuleResultSubgraph LowerToPhysicalNLJoin::apply(LogicalOperator logicalO
         PhysicalOperatorWrapper::PipelineLocation::EMIT);
 
     auto rightBuildWrapper = std::make_shared<PhysicalOperatorWrapper>(
-        std::move(rightBuildOperator),
+        PhysicalOperator{std::move(rightBuildOperator), describe(logicalOperator)},
         rightInputSchema,
         outputSchema,
         memoryLayoutType,
@@ -232,7 +232,7 @@ LoweringRuleResultSubgraph LowerToPhysicalNLJoin::apply(LogicalOperator logicalO
     auto createProbeWrapper = [&](const auto& probeOperator)
     {
         return std::make_shared<PhysicalOperatorWrapper>(
-            std::move(probeOperator),
+            PhysicalOperator{std::move(probeOperator), describe(logicalOperator)},
             outputSchema,
             outputSchema,
             memoryLayoutType,

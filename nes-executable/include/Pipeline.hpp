@@ -43,11 +43,6 @@ struct Pipeline
     /// Constructs a pipeline with the given PhysicalOperator as its root.
     explicit Pipeline(PhysicalOperator op);
 
-    /// Constructs a pipeline explicitly rooted with a SourceDescriptorPhysicalOperator.
-    explicit Pipeline(const SourceDescriptorPhysicalOperator& op);
-
-    /// Constructs a pipeline explicitly rooted with a SinkPhysicalOperator.
-    explicit Pipeline(const SinkPhysicalOperator& op);
     Pipeline() = delete;
 
     [[nodiscard]] bool isSourcePipeline() const;

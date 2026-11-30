@@ -86,7 +86,7 @@ LoweringRuleResultSubgraph LowerToPhysicalInferModel::apply(LogicalOperator logi
     const auto physicalInputSchema = createPhysicalOutputSchema(inferModelOp.get().getChildren().at(0).getTraitSet());
 
     const auto wrapper = std::make_shared<PhysicalOperatorWrapper>(
-        physicalOperator,
+        PhysicalOperator{physicalOperator, describe(logicalOperator)},
         physicalInputSchema,
         physicalOutputSchema,
         memoryLayoutType,
