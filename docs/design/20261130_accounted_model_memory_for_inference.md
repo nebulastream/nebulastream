@@ -312,7 +312,7 @@ Shared(`T`) is what `MEMORY` runs for these models (`S / â >= T`); for them `a`
 With a model budget of 512 MiB on the same model, Shared(`T`) stays within the budget while running and at the peak, and Copy is refused at deployment.
 With iris, Copy is about three times faster than Shared, which gives `h ≈ 2 t` for iris; its copies cost almost no memory.
 
-The generated MLPs come from the bench script that ran these measurements, which is not in the repo yet (see Open Questions).
+The benchmark and the model generator are in [`scripts/benchmarking/inference-memory/`](../../scripts/benchmarking/inference-memory/README.md); its README reproduces every number of this section from the repository.
 
 Tests:
 - `InferModelPhysicalOperatorTest`: every case under concurrent threads, the choice per mode and budget, a failed setup leaves other reservations intact, operators of one model share a reservation, two models used twice each add up per model, the lower bound equals what Shared(1) reserves for a model without intermediate results and skips models that running operators already hold, a received payload is not reserved twice.
@@ -364,4 +364,3 @@ Not covered:
 
 - Whether the copy condition of F2 holds: why Shared(`T`) was faster than Copy for large MLPs is not measured; a likely reason is that `T` threads reading one copy of the weights cause less memory traffic than `T` threads reading `T` copies.
 - The absolute value of `h`.
-- Where the bench script and the model generator live, so that the measurements can be reproduced from the repo.
