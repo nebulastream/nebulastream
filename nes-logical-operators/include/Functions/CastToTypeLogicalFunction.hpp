@@ -13,6 +13,8 @@
 */
 
 #pragma once
+#include <cstddef>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -54,6 +56,7 @@ public:
 private:
     DataType castToType;
     LogicalFunction child;
+    friend struct std::hash<CastToTypeLogicalFunction>;
 };
 
 namespace detail
@@ -84,3 +87,9 @@ static_assert(LogicalFunctionConcept<CastToTypeLogicalFunction>);
 }
 
 FMT_OSTREAM(NES::CastToTypeLogicalFunction);
+
+template <>
+struct std::hash<NES::CastToTypeLogicalFunction>
+{
+    std::size_t operator()(const NES::CastToTypeLogicalFunction& function) const noexcept;
+};
