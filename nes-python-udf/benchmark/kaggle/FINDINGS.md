@@ -1590,8 +1590,9 @@ alive with new values in every iteration. The release now drops the local states
 (`clearLocalOperatorStates`); the pipeline compiles in about 2 s again.
 
 The looped input broke the "no out-of-order data" rule: `M4_VIDEO_PERIOD` set `fts = (frame % P) + 100001`, so the frame
-time went back at every loop. Now loop k uses the original frame times plus k × 100000, and the tracking table holds one
-copy per loop with the same shift.
+time went back at every loop. Now the frame time keeps rising (`frame + 100001`), the tracking table holds one copy per
+loop, shifted by k × 509 frames, and the ASOF key includes the loop (`player_key_loop`), so loop k matches only copy k.
+All event times share one axis, which the TIME clause below needs.
 
 Tests: new systest `nes-systests/operator/join/StreamTableJoinWindow.test` (failed in 3 of 5 runs before: a stream-table
 join followed by a window; and the M4 shape with a window in the table subquery and a time field computed after the
@@ -1607,4 +1608,21 @@ sequences are complete (32.9 s). A TIME clause on that join would let output sta
 ![Progress of the 4x run](results/m4_watermark.png)
 
 Run directories: `/data-ssd/lukas/kaggle-nfl/m4/wm8` (1×), `wm11` (4×, output sampled, `output_growth.txt`), `wm12` (4×,
-watermark log). Plot: `uv run plot_m4_watermark.py results/m4_watermark.png /data-ssd/lukas/kaggle-nfl/m4/wm11`.
+watermark log). Plot: `uv run plot_m4_watermark.py results/m4_watermark.png TITLE "4x video=/data-ssd/lukas/kaggle-nfl/m4/wm11"`.
+
+### M4: the frame-tracking join per frame (TIME clause) (2026-11-30)
+
+`M4_JOIN_TIME=1` gives the join of the frames with the tracking table `TIME(f_ts, t_ts)`: a frame's rows are joined as soon
+as the tracking table holds that frame, not only after the whole table is sealed. The tracking is grouped in one window per
+frame (1 ms on the frame-time axis, `t_ts` = window start) instead of one window of an hour. The stream time `f_ts` is
+`fno + 100000`, the axis of the frame time and of the steps windows.
+
+4× video, 120:30 windows, same configuration as above: the first output comes 26.2 s after the first inference instead of
+34.2 s (the first mapper result comes at 21.5-21.8 s); after that, output follows the mapper, and both runs are complete
+3.4 s after the last mapper result. Rows: 4× with and without the TIME clause equal the earlier 4× run (40927 rows); 1×
+with the TIME clause (one window) equals the reference rows.
+
+![TIME clause on the frame-tracking join](results/m4_join_time.png)
+
+Run directories: `/data-ssd/lukas/kaggle-nfl/m4/wm13` (4×, without), `wm14` (4×, with), `wm15` (1×, with). Plot: `uv run
+plot_m4_watermark.py results/m4_join_time.png TITLE "join after the whole table=.../wm13" "join per frame (TIME)=.../wm14"`.

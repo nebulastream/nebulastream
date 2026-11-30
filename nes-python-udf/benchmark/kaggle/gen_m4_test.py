@@ -23,6 +23,7 @@ frame comes from exactly one window and the windows can run on different worker 
 M4_DUMP_INPUTS=1 writes the inputs of steps 3-5 per frame as hex instead (replay_steps345.py runs them outside NES).
 M4_VIDEO_PERIOD=P makes the tracking repeat every P frames (for a video concatenated M4_VIDEO_LOOPS times, default 4, from the
 original of P frames); the frame time keeps rising.
+M4_JOIN_TIME=1 joins the frames with the tracking table per frame (TIME clause) instead of after the whole table.
 Usage: python3 gen_m4_test.py KAGGLE_DIR GAME_PLAY VIEW [MAX_FRAMES]"""
 
 import os
@@ -54,25 +55,37 @@ TE = """(SELECT play, player, x, y, frame_axis(t_ms, snap_ms) AS ets, player_key
 # Per frame, the tracking row of each player at or before the frame (M1's segments; the registration takes the raw x and
 # y of the segment start), packed into one row per frame.
 # M4_VIDEO_PERIOD=P: the video is the original concatenated M4_VIDEO_LOOPS times (default 4), so the tracking repeats too.
-# Event time must not go back: loop k of the video gets the frame times of the original plus k * LOOP_GAP, and the tracking
-# table holds one copy of the tracking per loop, shifted by the same k * LOOP_GAP. LOOP_GAP is larger than the time span of
-# the tracking, so the copies do not overlap and frame f matches the tracking of frame ((f - 1) mod P) + 1 of the original.
-LOOP_GAP = 100000
+# Event time must not go back, and all event times share one axis (frame + 100001): the tracking table holds one copy of
+# the tracking per loop, shifted by k * P frames, and the ASOF key includes the loop, so frame f of loop k matches only
+# copy k, that is the tracking of frame ((f - 1) mod P) + 1 of the original.
 period = os.environ.get("M4_VIDEO_PERIOD")
+TICKS_TS = "frame + UINT64(100001)"
 if period:
     P = int(period)
     loops = int(os.environ.get("M4_VIDEO_LOOPS", "4"))
-    TICKS_TS = f"(frame % UINT64({P})) + UINT64(100001) + (frame / UINT64({P})) * UINT64({LOOP_GAP})"
+    TICKS_LOOP = f", frame / UINT64({P}) AS f_loop"
+    FKEY = "player_key_loop(f_play, pl_player, f_loop)"
     TE_ASOF = "\n         UNION\n         ".join(
-        f"SELECT pkey AS p_key, ets + UINT64({k * LOOP_GAP}) AS p_ets, x AS p_x, y AS p_y FROM {TE}" for k in range(loops))
+        f"SELECT player_key_loop(play, player, UINT64({k})) AS p_key, ets + UINT64({k * P}) AS p_ets, x AS p_x, y AS p_y FROM {TE}"
+        for k in range(loops))
 else:
-    TICKS_TS = "frame + UINT64(100001)"
+    TICKS_LOOP = ""
+    FKEY = "player_key(f_play, pl_player)"
     TE_ASOF = f"SELECT pkey AS p_key, ets AS p_ets, x AS p_x, y AS p_y FROM {TE}"
 
-TRACKING = f"""(SELECT f_frame AS t_frame, pack_tracking(pl_player, p_x, p_y) AS packed
+# M4_JOIN_TIME=1: the join of the frames with the tracking table gets TIME(f_ts, t_ts), so a frame's rows are joined as soon
+# as the tracking table has that frame, not only once the whole table is complete. The tracking is then grouped in one window
+# per frame (1 ms on the frame-time axis), whose start is the frame's time t_ts.
+join_time = os.environ.get("M4_JOIN_TIME") == "1"
+TRACKING_WINDOW = "WINDOW TUMBLING(fts, SIZE 1 MS)" if join_time else "WINDOW TUMBLING(fts, SIZE 1 HOUR)"
+TRACKING_TS = ", start AS t_ts" if join_time else ""
+STREAM_TS = ", fno + UINT64(100000) AS f_ts" if join_time else ""
+JOIN_TIME = "\n         TIME(f_ts, t_ts)" if join_time else ""
+
+TRACKING = f"""(SELECT f_frame AS t_frame, pack_tracking(pl_player, p_x, p_y) AS packed{TRACKING_TS}
    FROM (SELECT f_frame, fts, pl_player, p_x, p_y
-         FROM (SELECT f_frame, fts, pl_player, player_key(f_play, pl_player) AS fkey
-               FROM (SELECT INT64({play}) AS f_play, frame + UINT64(1) AS f_frame, {TICKS_TS} AS fts FROM ticks{limit})
+         FROM (SELECT f_frame, fts, pl_player, {FKEY} AS fkey
+               FROM (SELECT INT64({play}) AS f_play, frame + UINT64(1) AS f_frame, {TICKS_TS} AS fts{TICKS_LOOP} FROM ticks{limit})
                INNER JOIN TABLE (SELECT play AS pl_play, player AS pl_player
                                  FROM (SELECT play, player, COUNT(x) AS c
                                        FROM {TE}
@@ -83,7 +96,7 @@ TRACKING = f"""(SELECT f_frame AS t_frame, pack_tracking(pl_player, p_x, p_y) AS
          ON fkey = p_key
          TIME(fts, p_ets))
    GROUP BY f_frame
-   WINDOW TUMBLING(fts, SIZE 1 HOUR))"""
+   {TRACKING_WINDOW})"""
 
 det2_resize = os.environ.get("M4_DET2_RESIZE") == "1"
 DET2_INPUT = ("SELECT fno, frame, hw, helmet_size" if det2_resize
@@ -124,9 +137,9 @@ SELECT sub_frame, label, box_left, box_width, box_top, box_height
 FROM explode_submission(
   (SELECT start, assign_video(fno, view, helmets, location, simmat, teamvec, packed) AS sub
    FROM (SELECT fno, fno + UINT64(100000) AS ts, VARSIZED('{view}') AS view, helmets, location, simmat, teamvec, packed
-         FROM (SELECT fno, helmets, location, simmat, teamvec FROM {MODELS})
+         FROM (SELECT fno, helmets, location, simmat, teamvec{STREAM_TS} FROM {MODELS})
          INNER JOIN TABLE {TRACKING}
-         ON fno = t_frame)
+         ON fno = t_frame{JOIN_TIME})
    {STEPS_WINDOW})){STEPS_FILTER}
 """)
 
@@ -161,6 +174,7 @@ OUTPUT (location VARSIZED, simmat VARSIZED, teamvec VARSIZED){settings['MAPPER']
 CREATE FUNCTION iso_ms (time VARSIZED NOT NULL) RETURNS UINT64 EXECUTION INLINE ENTRYPOINT 'kaggle_udfs.iso_ms';
 CREATE FUNCTION frame_axis (t_ms UINT64 NOT NULL, snap_ms UINT64 NOT NULL) RETURNS UINT64 EXECUTION INLINE ENTRYPOINT 'kaggle_udfs.frame_axis';
 CREATE FUNCTION player_key (play INT64 NOT NULL, player VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_udfs.player_key';
+CREATE FUNCTION player_key_loop (play INT64 NOT NULL, player VARSIZED NOT NULL, loop UINT64 NOT NULL) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_udfs.player_key_loop';
 CREATE FUNCTION stage2_hw (boxes VARSIZED NOT NULL BYTES, scores VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_detection.stage2_hw';
 CREATE FUNCTION map_size (boxes VARSIZED NOT NULL BYTES, scores VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_detection.map_size';
 CREATE FUNCTION resize_bicubic (frame VARSIZED NOT NULL BYTES, hw VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_detection.resize_bicubic';

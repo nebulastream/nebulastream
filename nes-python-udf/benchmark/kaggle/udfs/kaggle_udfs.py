@@ -75,6 +75,11 @@ def player_key(play, player):
     return f"{play}:{player}"
 
 
+def player_key_loop(play, player, loop):
+    """The join key of a player in a play, in loop `loop` of a video concatenated from the original (M4_VIDEO_PERIOD)."""
+    return f"{play}:{player}:{loop}"
+
+
 def _interpolate(frame: int, prev_frame: int, prev_value: float, next_frame: int, next_value: float) -> int:
     """The position at `frame` between a player's tracking row at est_frame prev_frame <= frame and the player's next row,
     with the formula of notebook cell 4, in mm (round(value * 1000)). After the player's last row (frame >= next_frame)
