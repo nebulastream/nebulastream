@@ -1349,3 +1349,26 @@ JIT's lookup and destruction, reason not documented).
 The query time that systest prints ("FAILED in ... ms") fell to 15.8 s, but it no longer covers the whole query: the
 local plans start one after another, and the mapper plan's start now holds the long code generation. From here on, the
 time until the submission is written is the measure.
+
+### M4: batching on TensorRT FP16 (2026-11-30)
+
+NES runs every model with batch 1 (one frame per run; 4 threads per model). `trt_batching.py` measures the batchable
+exports of export_batched.py on TensorRT FP16 in Python, one model alone, inputs in host memory, each (threads × batch)
+for 4 s (`results/trt_batching_det1.txt`, `results/trt_batching_det2.txt`, `results/trt_batching.png`). det2 needs one
+engine per size class: an engine for batch 1-8 or 1-4 up to 1600×2880 failed to build ("Could not find any
+implementation" for a convolution in blocks_2); Sideline 1600×2880 builds with batch 1-2, Endzone 768×1408 with 1-8.
+
+| Model, size | 1×1 | 4×1 (NES now) | best | best / 4×1 |
+|---|---|---|---|---|
+| det1, 720×1280 | 161 frames/s | 194 | 270 (4×4) | 1.39 |
+| det2, 1600×2880 (mean Sideline) | 36 | 43 | 45 (4×2) | 1.03 |
+| det2, 768×1408 (Endzone) | 116 | 154 | 193 (4×4) | 1.25 |
+
+A frame's outputs in a batch equal its outputs alone (difference 0).
+
+- Batching helps det1 and the Endzone sizes of det2, as with the CUDA provider. It does not help det2 at Sideline
+  sizes: one A100 runs det2 at 1600×2880 at about 43-45 frames per second with nothing else on it (22-23 ms per
+  frame), below the 59.94 of the video. In NES det2 reached 38.5 frames per second (26 ms per frame) while det1 and the
+  mapper shared the GPU: close to that bound.
+- For real time on Sideline videos det2 needs about twice the GPU: a second GPU (frames are independent, so det2 can
+  split over GPUs), INT8 (accuracy to check), or smaller stage-2 sizes (changes K_mat's method).

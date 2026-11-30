@@ -1,0 +1,16 @@
+det2_sideline: 4 sessions created in 462 s
+det2_sideline 1600x2880: 1 thread(s) x batch 1:   35.8 frames/s,  28.0 ms per frame (1.00x)
+det2_sideline 1600x2880: 4 thread(s) x batch 1:   43.4 frames/s,  23.0 ms per frame (1.21x)
+det2_sideline 1600x2880: 1 thread(s) x batch 2:   39.7 frames/s,  25.2 ms per frame (1.11x)
+det2_sideline 1600x2880: 2 thread(s) x batch 2:   42.4 frames/s,  23.6 ms per frame (1.18x)
+det2_sideline 1600x2880: 4 thread(s) x batch 2:   44.9 frames/s,  22.3 ms per frame (1.26x)
+det2_sideline 1600x2880: frame 1 of a batch of 2 against alone: largest output difference 0.00e+00
+det2_endzone: 4 sessions created in 268 s
+det2_endzone 768x1408: 1 thread(s) x batch 1:  115.5 frames/s,   8.7 ms per frame (1.00x)
+det2_endzone 768x1408: 4 thread(s) x batch 1:  154.4 frames/s,   6.5 ms per frame (1.34x)
+det2_endzone 768x1408: 1 thread(s) x batch 2:  143.5 frames/s,   7.0 ms per frame (1.24x)
+det2_endzone 768x1408: 1 thread(s) x batch 4:  165.4 frames/s,   6.0 ms per frame (1.43x)
+det2_endzone 768x1408: 1 thread(s) x batch 8:  181.0 frames/s,   5.5 ms per frame (1.57x)
+det2_endzone 768x1408: 2 thread(s) x batch 4:  187.6 frames/s,   5.3 ms per frame (1.62x)
+det2_endzone 768x1408: 4 thread(s) x batch 4:  192.8 frames/s,   5.2 ms per frame (1.67x)
+det2_endzone 768x1408: frame 1 of a batch of 8 against alone: largest output difference 0.00e+00

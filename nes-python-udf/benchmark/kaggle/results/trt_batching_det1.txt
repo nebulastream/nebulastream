@@ -1,0 +1,19 @@
+det1: 4 sessions created in 543 s
+det1: 1 thread(s) x batch 1:  161.4 frames/s,   6.2 ms per frame (1.00x)
+det1: 4 thread(s) x batch 1:  194.1 frames/s,   5.2 ms per frame (1.20x)
+det1: 1 thread(s) x batch 2:  207.6 frames/s,   4.8 ms per frame (1.29x)
+det1: 1 thread(s) x batch 4:  231.8 frames/s,   4.3 ms per frame (1.44x)
+det1: 1 thread(s) x batch 8:  241.3 frames/s,   4.1 ms per frame (1.50x)
+det1: 2 thread(s) x batch 4:  268.2 frames/s,   3.7 ms per frame (1.66x)
+det1: 4 thread(s) x batch 4:  269.5 frames/s,   3.7 ms per frame (1.67x)
+det1: frame 1 of a batch of 8 against alone: largest output difference 0.00e+00
+[1;31m2026-11-30 14:48:50.483264907 [E:onnxruntime:Default, tensorrt_execution_provider.h:89 log] [2026-11-30 14:48:50   ERROR] IBuilder::buildSerializedNetwork: Error Code 10: Internal Error (Could not find any implementation for node model_1/efficientnetv2-s/blocks_2/conv2d/Conv2D + PWN(PWN(model_1/efficientnetv2-s/blocks_2/Sigmoid), PWN(model_1/efficientnetv2-s/blocks_2/mul_1)).)[m
+Traceback (most recent call last):
+  File "/data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-python-udf/benchmark/kaggle/trt_batching.py", line 64, in <module>
+    sessions = [ort.InferenceSession(path, providers=providers) for _ in range(4)]
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/lukas-ldap.linux/.cache/uv/environments-v2/trt-batching-5b3c022d4dc9bef9/lib/python3.12/site-packages/onnxruntime/capi/onnxruntime_inference_collection.py", line 472, in __init__
+    self._create_inference_session(providers, provider_options, disabled_optimizers)
+  File "/home/lukas-ldap.linux/.cache/uv/environments-v2/trt-batching-5b3c022d4dc9bef9/lib/python3.12/site-packages/onnxruntime/capi/onnxruntime_inference_collection.py", line 561, in _create_inference_session
+    sess.initialize_session(providers, provider_options, disabled_optimizers)
+onnxruntime.capi.onnxruntime_pybind11_state.Fail: [ONNXRuntimeError] : 1 : FAIL : TensorRT EP failed to create engine from network for fused node: TensorrtExecutionProvider_TRTKernel_graph_tf2onnx_14928614146884835526_0_0
