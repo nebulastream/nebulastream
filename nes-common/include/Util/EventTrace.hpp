@@ -29,7 +29,6 @@
     #include <chrono>
     #include <cstdint>
     #include <functional>
-    #include <optional>
     #include <string_view>
     #include <tuple>
     #include <type_traits>
@@ -202,18 +201,6 @@ struct NetRecv
     uint64_t received = 0;
 };
 
-/// A pipe source received the buffer `upstream` from the pipe sink of another query at `received` and hands it to `pipeline` as
-/// `key`. The pipe source assigns its own origin and sequence numbers, so the keys differ.
-struct PipeRecv
-{
-    static constexpr std::string_view name = "pipe recv";
-    static constexpr Category category = Category::Other;
-    Key key;
-    Key upstream;
-    uint64_t pipeline = 0;
-    uint64_t received = 0;
-};
-
 /// Statistic events of the worker and the query engine, recorded for every query, traced or not. They are what the statistic
 /// listener sees (see QueryEngineStatisticListener.hpp and SystemEventListener.hpp), and replace the former Google event trace
 /// printer. `query` is queryTag() of the QueryId and `thread` the WorkerThreadId of the event.
@@ -347,7 +334,6 @@ using EventTypes = std::tuple<
     Emit,
     NetSend,
     NetRecv,
-    PipeRecv,
     CounterSample,
     SystemSubmitQuery,
     SystemStartQuery,
@@ -482,15 +468,12 @@ struct SourceState
     uint64_t firstData = 0;
     uint64_t arrived = 0;
     bool networkSource = false;
-    /// Set by a pipe source to the key the buffer had in the query that wrote it into the pipe.
-    std::optional<Key> pipeUpstream;
 };
 
 inline thread_local SourceState sourceState;
 
 /// Ends the fill span of a buffer that the source thread hands to the engine. Its pipeline is the first successor of the source.
-/// A network source forwards buffers that keep their upstream key; their receive time is recorded for each successor. A pipe source
-/// gives the buffer a new key, so its receive links the new key to the upstream one.
+/// A network source forwards buffers that keep their upstream key; their receive time is recorded for each successor.
 template <typename Successors>
 void sourceEmitted(const Key& key, const Successors& successors) noexcept
 {
@@ -504,15 +487,6 @@ void sourceEmitted(const Key& key, const Successors& successors) noexcept
                 instant(NetRecv{.key = key, .pipeline = successor->id.getRawValue(), .received = state.firstData});
             }
         }
-        if (state.pipeUpstream)
-        {
-            for (const auto& successor : successors)
-            {
-                instant(
-                    PipeRecv{
-                        .key = key, .upstream = *state.pipeUpstream, .pipeline = successor->id.getRawValue(), .received = state.firstData});
-            }
-        }
         end(SourceFill{
             .key = key, .pipeline = successors.front()->id.getRawValue(), .firstData = state.firstData, .arrived = state.arrived});
     }
@@ -523,7 +497,6 @@ void sourceEmitted(const Key& key, const Successors& successors) noexcept
     }
     state.firstData = 0;
     state.arrived = 0;
-    state.pipeUpstream.reset();
 }
 
 }
