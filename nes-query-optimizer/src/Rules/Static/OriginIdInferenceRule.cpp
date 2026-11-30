@@ -28,7 +28,9 @@
 #include <Identifiers/Identifiers.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
+#include <Operators/AsOfJoinLogicalOperator.hpp>
 #include <Operators/OriginIdAssigner.hpp>
+#include <Operators/StreamTableJoinLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Rules/Barriers/FixedPlanStructureBarrier.hpp>
@@ -57,7 +59,15 @@ LogicalOperator propagateOriginIds(const LogicalOperator& op, const std::vector<
 
     auto traitSet = op.getTraitSet();
 
-    if (op.tryGetAs<OriginIdAssigner>().has_value())
+    if (op.tryGetAs<StreamTableJoinLogicalOperator>().has_value() || op.tryGetAs<AsOfJoinLogicalOperator>().has_value())
+    {
+        /// Each output row belongs to one stream (left) row and is emitted under that row's origin and sequence number; the table
+        /// (right) side only changes the join state.
+        INVARIANT(!childOriginIds.empty(), "A stream-table or ASOF join has a stream child");
+        const auto success = tryInsert(traitSet, OutputOriginIdsTrait{childOriginIds.front()});
+        INVARIANT(success, "Failed to insert origin id trait, did another phase already assign them?");
+    }
+    else if (op.tryGetAs<OriginIdAssigner>().has_value())
     {
         lastOriginId = OriginId{lastOriginId.getRawValue() + 1};
         const auto success = tryInsert(traitSet, OutputOriginIdsTrait{{lastOriginId}});

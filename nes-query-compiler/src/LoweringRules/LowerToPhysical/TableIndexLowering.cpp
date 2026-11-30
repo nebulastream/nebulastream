@@ -125,7 +125,9 @@ StreamTableJoinIndex createTableIndex(
 PendingRowsLayout createPendingRowsLayout(const Schema<QualifiedUnboundField, Ordered>& streamSchema)
 {
     const QualifiedUnboundField timestampField{pendingTimestampField(), DataTypeProvider::provideDataType(DataType::Type::UINT64)};
-    std::vector<QualifiedUnboundField> entryFields{timestampField};
+    const QualifiedUnboundField originField{pendingOriginField(), DataTypeProvider::provideDataType(DataType::Type::UINT64)};
+    const QualifiedUnboundField sequenceField{pendingSequenceField(), DataTypeProvider::provideDataType(DataType::Type::UINT64)};
+    std::vector<QualifiedUnboundField> entryFields{timestampField, originField, sequenceField};
     for (const auto& field : streamSchema)
     {
         entryFields.push_back(field);

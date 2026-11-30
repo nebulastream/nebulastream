@@ -29,7 +29,6 @@
 #include <Identifiers/Identifiers.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
-#include <Operators/OriginIdAssigner.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Serialization/ReflectedOperator.hpp>
@@ -56,7 +55,9 @@ using StreamTableJoinTimeCharacteristics = NES::VariantContainerFrom<NES::detail
 /// evaluated once the table watermark has passed their timestamp. If no time
 /// characteristics are configured, stream tuples are retained until table EOS.
 /// Emits every matching stream-table pair.
-class StreamTableJoinLogicalOperator final : public OriginIdAssigner, public ManagedByOperator
+/// The output keeps the stream side's origins and sequence numbers (see OriginIdInferenceRule): every output row belongs to the stream
+/// buffer it came from, so the operators after the join can reason about completeness in stream order.
+class StreamTableJoinLogicalOperator final : public ManagedByOperator
 {
 public:
     explicit StreamTableJoinLogicalOperator(

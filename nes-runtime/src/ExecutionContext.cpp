@@ -128,6 +128,11 @@ void ExecutionContext::setLocalOperatorState(const OperatorId operatorId, std::u
     localStateMap.emplace(operatorId, std::move(state));
 }
 
+void ExecutionContext::clearLocalOperatorStates()
+{
+    localStateMap.clear();
+}
+
 static OperatorHandler* getGlobalOperatorHandlerProxy(PipelineExecutionContext* pipelineCtx, const OperatorHandlerId index)
 {
     auto handlers = pipelineCtx->getOperatorHandlers();
