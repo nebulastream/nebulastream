@@ -16,7 +16,6 @@
 #include <filesystem>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <thread>
 #include <tuple>
 #include <utility>
@@ -221,10 +220,7 @@ TEST_F(RunnerTest, StopsAQueryThatRunsPastTheTimeout)
 
     /// The stop is requested when the run returns and takes effect a moment later.
     const auto showQueries = [&cluster]
-    {
-        constexpr std::string_view sql = "SHOW QUERIES";
-        return std::string{cluster.getCoordinator().submit(rust::Str{sql.data(), sql.size()}, Bridge::WaitMode::None, 0, true).result};
-    };
+    { return std::string{cluster.getCoordinator().submit("SHOW QUERIES", Bridge::WaitMode::None, 0, Bridge::OutputFormat::Json).result}; };
     constexpr std::chrono::milliseconds pollInterval{100};
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{30};
     auto queries = showQueries();

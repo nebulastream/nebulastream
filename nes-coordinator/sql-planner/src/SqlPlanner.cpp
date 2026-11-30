@@ -228,7 +228,7 @@ PlanOutput SqlPlanner::plan(const std::string_view sql) const
                     .sourceType = stmt.pluginSourceConfig.getType(),
                     .sourceConfig
                     = {.maxInflightBuffers = stmt.generalSourceConfig.maxInflightBuffers,
-                       .pluginConfig = std::move(stmt.pluginSourceConfig)},
+                       .pluginSourceConfig = std::move(stmt.pluginSourceConfig)},
                     .parserConfig = std::move(stmt.pluginInputFormatterConfig),
                     .ifNotExists = stmt.ifNotExists,
                 };
@@ -244,8 +244,8 @@ PlanOutput SqlPlanner::plan(const std::string_view sql) const
                     = {.addTimestamp = stmt.generalSinkConfig.addTimestamp,
                        .backpressureUpperThreshold = stmt.generalSinkConfig.backpressureUpperThreshold,
                        .backpressureLowerThreshold = stmt.generalSinkConfig.backpressureLowerThreshold,
-                       .pluginConfig = std::move(stmt.pluginSinkConfig),
-                       .outputFormatter = std::move(stmt.outputFormatterDescriptor)},
+                       .pluginSinkConfig = std::move(stmt.pluginSinkConfig),
+                       .outputFormatterDescriptor = std::move(stmt.outputFormatterDescriptor)},
                     .ifNotExists = stmt.ifNotExists,
                 };
             },

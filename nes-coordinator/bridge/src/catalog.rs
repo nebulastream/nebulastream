@@ -12,11 +12,11 @@
     limitations under the License.
 */
 
-//! The catalog lookups and writes the C++ optimizer makes while planning a statement.
+//! The catalog lookups and writes that the C++ optimizer makes while planning a statement.
 //! They all run on the transaction of the request that is being planned,
 //! so the optimizer sees the writes of that request and a rollback undoes them.
 //! The optimizer thread has no async runtime, so each call blocks on the runtime of the request.
-//! Every name in these calls is in SQL form, as described in `nes-coordinator/model/src/name.rs`.
+//! Every source, sink and query name in these calls is in SQL form, as described in `nes-coordinator/model/src/name.rs`.
 
 use model::Execute;
 use model::error::{CodedError, ErrorCode};
@@ -29,33 +29,12 @@ use model::source::physical::{CreateAnonymousSource, GetPhysicalSource};
 use model::worker::network_link::Entity as NetworkLinkEntity;
 use model::worker::{DesiredWorkerState, GetWorker};
 use sea_orm::{ColumnTrait, DatabaseTransaction, EntityTrait, QueryFilter};
+use serde_json::{Map, Value as Json, from_value, json};
 use std::collections::HashSet;
-use std::sync::OnceLock;
 use tokio::runtime::Handle;
 
 #[cxx::bridge(namespace = "NES::Bridge")]
 pub(crate) mod ffi {
-    struct ResolvedSource {
-        name: String,
-        schema_json: String,
-        physical_sources: Vec<SourceDescriptor>,
-    }
-
-    struct SourceDescriptor {
-        id: i64,
-        host_addr: String,
-        source_config_json: String,
-        parser_config_json: String,
-    }
-
-    struct SinkDescriptor {
-        id: i64,
-        name: String,
-        host_addr: String,
-        schema_json: String,
-        config_json: String,
-    }
-
     struct RegisteredConnector {
         id: i64,
         host_addr: String,
@@ -65,7 +44,7 @@ pub(crate) mod ffi {
         host_addr: String,
         data_addr: String,
         /// The operators that the worker can still host, -1 when the worker has no limit.
-        free_operators: i32,
+        free_operators: i64,
     }
 
     struct NetworkLink {
@@ -82,8 +61,10 @@ pub(crate) mod ffi {
         #[derive(ExternType)]
         type PlanningTransaction;
 
-        fn resolve_source(ctx: &PlanningTransaction, name: &str) -> Result<ResolvedSource>;
-        fn get_sink_descriptor(ctx: &PlanningTransaction, name: &str) -> Result<SinkDescriptor>;
+        /// A JSON array with one object per physical source, each in the reflected form of the C++ source descriptor.
+        fn resolve_source(ctx: &PlanningTransaction, name: &str) -> Result<String>;
+        /// One JSON object in the reflected form of the C++ sink descriptor.
+        fn get_sink_descriptor(ctx: &PlanningTransaction, name: &str) -> Result<String>;
         fn get_placement_topology(ctx: &PlanningTransaction) -> Result<PlacementTopology>;
         /// One JSON object with the keys `name`, `path`, `imported`, `inputs` and `outputs`.
         fn get_ml_model(ctx: &PlanningTransaction, name: &str) -> Result<String>;
@@ -107,48 +88,33 @@ pub(crate) mod ffi {
     }
 }
 
-/// One request's transaction and the runtime that completes its futures.
-/// The optimizer borrows both for one planning call, so the request keeps ownership of the transaction.
+/// The catalog access that the optimizer borrows for one planning call.
+/// The request gets its transaction back after the call.
 pub struct PlanningTransaction {
     pub(crate) txn: DatabaseTransaction,
-    handle: Handle,
-    pub(crate) catalog_error: OnceLock<anyhow::Error>,
+    pub(crate) handle: Handle,
 }
 
 impl PlanningTransaction {
-    pub(crate) fn new(txn: DatabaseTransaction, handle: Handle) -> Self {
-        Self {
-            txn,
-            handle,
-            catalog_error: OnceLock::new(),
-        }
-    }
-
-    /// CXX carries the message in an exception. Keep the original error, including its
-    /// code, so the Rust caller can fail the request when planning returns.
+    /// A failure leaves as text, because cxx throws the `Err` of a Rust function as a C++ exception with only a message.
+    /// The exception passes through the optimizer and returns to Rust as the error of the planning call.
+    /// The text has the form that the decoder in `error.rs` parses, so the failure keeps its code on that way.
     pub(crate) fn execute<T>(
         &self,
         operation: impl AsyncFnOnce(&DatabaseTransaction) -> anyhow::Result<T>,
     ) -> Result<T, String> {
         self.handle.block_on(operation(&self.txn)).map_err(|error| {
-            let message = format!("{error:#}");
-            let error = if error.downcast_ref::<CodedError>().is_none()
-                && error.downcast_ref::<sea_orm::DbErr>().is_some()
-            {
-                CodedError::new(ErrorCode::CatalogUnavailable, message.clone()).into()
-            } else {
-                error
+            let code = match error.downcast_ref::<CodedError>() {
+                Some(coded) => coded.code,
+                None if error.is::<sea_orm::DbErr>() => ErrorCode::CatalogUnavailable,
+                None => ErrorCode::UnknownException,
             };
-            let _ = self.catalog_error.set(error);
-            message
+            format!("({}): {error:#}", code as u16)
         })
     }
 }
 
-pub(crate) fn resolve_source(
-    ctx: &PlanningTransaction,
-    name: &str,
-) -> Result<ffi::ResolvedSource, String> {
+pub(crate) fn resolve_source(ctx: &PlanningTransaction, name: &str) -> Result<String, String> {
     ctx.execute(async |txn| {
         let logical = GetLogicalSource::all()
             .with_name(Identifier::parse(name)?)
@@ -162,32 +128,30 @@ pub(crate) fn resolve_source(
                     format!("logical source '{name}' not found"),
                 )
             })?;
-        let physical_sources = GetPhysicalSource::all()
+        let descriptors = GetPhysicalSource::all()
             .with_logical_source(logical.name.clone())
             .execute(txn)
             .await?
             .into_iter()
-            .map(|s| {
-                Ok(ffi::SourceDescriptor {
-                    id: *s.id,
-                    host_addr: s.host_addr.to_string(),
-                    source_config_json: serde_json::to_string(&s.source_config)?,
-                    parser_config_json: serde_json::to_string(&s.parser_config)?,
-                })
+            .map(|source| {
+                // The stored options already use the keys of the C++ descriptor, so only the values of the other columns are missing.
+                let mut descriptor: Map<String, Json> = from_value(source.source_config)?;
+                descriptor.insert("physicalSourceId".to_string(), json!(*source.id));
+                descriptor.insert("schema".to_string(), logical.schema.clone());
+                descriptor.insert("host".to_string(), json!(source.host_addr.to_string()));
+                descriptor.insert("inputFormatterDescriptor".to_string(), source.parser_config);
+                descriptor.insert(
+                    "logicalSourceName".to_string(),
+                    json!(logical.name.to_sql()),
+                );
+                Ok(Json::Object(descriptor))
             })
             .collect::<anyhow::Result<_>>()?;
-        Ok(ffi::ResolvedSource {
-            name: logical.name.to_sql(),
-            schema_json: serde_json::to_string(&logical.schema)?,
-            physical_sources,
-        })
+        Ok(Json::Array(descriptors).to_string())
     })
 }
 
-pub(crate) fn get_sink_descriptor(
-    ctx: &PlanningTransaction,
-    name: &str,
-) -> Result<ffi::SinkDescriptor, String> {
+pub(crate) fn get_sink_descriptor(ctx: &PlanningTransaction, name: &str) -> Result<String, String> {
     ctx.execute(async |txn| {
         let found = GetSink::all()
             .with_name(Identifier::parse(name)?)
@@ -199,17 +163,17 @@ pub(crate) fn get_sink_descriptor(
                 format!("sink '{name}' not found"),
             )
         })?;
-        Ok(ffi::SinkDescriptor {
-            id: *sink.id,
-            name: sink
-                .name
-                .as_ref()
-                .map(Identifier::to_sql)
-                .unwrap_or_default(),
-            host_addr: sink.host_addr.to_string(),
-            schema_json: serde_json::to_string(&sink.schema)?,
-            config_json: serde_json::to_string(&sink.config)?,
-        })
+        let mut descriptor: Map<String, Json> = from_value(sink.config)?;
+        descriptor.insert("sinkId".to_string(), json!(*sink.id));
+        descriptor.insert(
+            "name".to_string(),
+            json!(sink.name.as_ref().map(Identifier::to_sql)),
+        );
+        descriptor.insert("schema".to_string(), sink.schema);
+        descriptor.insert("host".to_string(), json!(sink.host_addr.to_string()));
+        // The C++ sink descriptor is a variant, and the reflection reads a variant as its index and its value.
+        // Index 0 is the sink with a name.
+        Ok(json!({"index": 0, "value": descriptor}).to_string())
     })
 }
 
@@ -276,8 +240,7 @@ pub(crate) fn get_placement_topology(
                 host_addr: worker.host_addr.to_string(),
                 data_addr: worker.data_addr.to_string(),
                 // An overfull worker has no room, while -1 is reserved for unlimited capacity.
-                free_operators: free
-                    .map_or(-1, |free| i32::try_from(free.max(0)).unwrap_or(i32::MAX)),
+                free_operators: free.map_or(-1, |free| free.max(0)),
             });
         }
         Ok(ffi::PlacementTopology {

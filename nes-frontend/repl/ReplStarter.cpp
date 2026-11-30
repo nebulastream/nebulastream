@@ -53,7 +53,6 @@
 #include <nes-coordinator-bridge/coordinator.h>
 #include <rust/cxx.h>
 #include <BridgeConfig.hpp>
-#include <BridgeError.hpp>
 #include <ErrorHandling.hpp>
 #include <PlannerBridge.hpp>
 #include <QueryOptimizerConfiguration.hpp>
@@ -105,6 +104,7 @@ public:
                   {
                       while (not waitEnded.stop_requested() and not exitToken.stop_requested())
                       {
+                          /// The interval bounds the delay between the termination signal and the cancellation.
                           constexpr std::chrono::milliseconds pollInterval{50};
                           std::this_thread::sleep_for(pollInterval);
                       }
@@ -190,8 +190,6 @@ int main(const int argc, char** argv)
 #else
         const auto declaredConfig = NES::QueryOptimizerConfiguration::getConfigSchema();
 #endif
-        /// Worker/optimizer config in one schema: the frontend optimizer config
-        /// (optimizer.*) and, with the embedded engine, the worker subtree.
         program.add_argument("-w", "--workerConfig")
             .help(
                 "worker/optimizer config file (.yaml) with fully qualified keys (worker.*, optimizer.*, ...); must be disjoint from "
@@ -224,9 +222,9 @@ int main(const int argc, char** argv)
             NES::Logger::getInstance()->changeLogLevel(NES::LogLevel::LOG_DEBUG);
         }
 
-        /// Output format is fixed for the whole session. argparse defaults -f to TEXT and
-        /// restricts it to TEXT or JSON, so JSON output happens only when explicitly requested.
-        const bool jsonOutput = program.get<std::string>("-f") == "JSON";
+        /// argparse restricts -f to TEXT or JSON, so every value other than JSON is TEXT.
+        const auto outputFormat
+            = program.get<std::string>("-f") == "JSON" ? NES::Bridge::OutputFormat::Json : NES::Bridge::OutputFormat::Text;
 
 
         const NES::ErrorBehaviour errorBehaviour = [&]
@@ -245,8 +243,7 @@ int main(const int argc, char** argv)
         auto workerOptimizerLiterals = NES::parseCommandLineConfig(program.get<std::vector<std::string>>("--"));
         if (program.is_used("-w"))
         {
-            /// The file and the `--` arguments are both run configuration: they must be
-            /// disjoint, regardless of whether the values agree.
+            /// Neither layer takes precedence, so an option that both layers set is an error, even when the values agree.
             try
             {
                 auto [literals, overwrites] = NES::mergeConfigLayers(
@@ -283,7 +280,8 @@ int main(const int argc, char** argv)
         const auto workerConfig = NES::SingleNodeWorkerConfiguration::fromConfig(config);
         const auto grpcPort
             = NES::from_chars_with_exception<uint16_t>(workerConfig.grpcAddressUri.substr(workerConfig.grpcAddressUri.rfind(':') + 1));
-        /// Port zero requests an OS-assigned port. The in-process worker has no gRPC listener.
+        /// The in-process worker has no gRPC listener, so its host address is only its key in the catalog.
+        /// Port zero requests an OS-assigned port, and without a listener the OS assigns none, so the REPL uses the default host instead.
         const NES::Host embeddedHost{grpcPort == 0 ? std::string{NES::Bridge::embeddedDefaultHost} : fmt::format("localhost:{}", grpcPort)};
         const std::optional<NES::Host> defaultConnectorHost{embeddedHost};
 #else
@@ -297,20 +295,24 @@ int main(const int argc, char** argv)
             std::make_unique<NES::Bridge::PlannerBridge>(NES::QueryOptimizerConfiguration::fromConfig(config), defaultConnectorHost));
 
 #ifdef EMBED_ENGINE
-        /// The coordinator can only place fragments on a worker that the catalog lists.
-        /// The embedded worker is registered at the default host, so a statement without a HOST clause is placed on it.
-        /// A persistent catalog already lists it from an earlier start.
+        /// The coordinator places fragments only on a worker that the catalog lists, so the REPL registers the embedded worker.
+        /// The worker's address is the planner's default host, so the planner places a source or sink that sets no host on it.
+        /// A persistent catalog already lists the worker from an earlier session, so the statement uses IF NOT EXISTS.
+        /// NOTE: In that case the catalog keeps the worker options of the earlier session, and this session's options have no effect.
         const auto workerLiterals = NES::Bridge::splitOptimizerConfig(workerOptimizerLiterals).worker;
         /// The catalog requires distinct host and data addresses.
         std::vector<std::string> embeddedWorkerOptions{grpcPort == 9090 ? "'localhost:9091' AS DATA" : "'localhost:9090' AS DATA"};
         std::ranges::transform(workerLiterals, std::back_inserter(embeddedWorkerOptions), NES::Bridge::literalToSql);
         const auto embeddedWorkerStatement
             = fmt::format("CREATE WORKER IF NOT EXISTS '{}' SET ({})", embeddedHost.getRawValue(), fmt::join(embeddedWorkerOptions, ", "));
-        NES::Bridge::throwIfError(
-            coordinator->submit(rust::Str{embeddedWorkerStatement}, NES::Bridge::WaitMode::None, 0, jsonOutput).error);
+        if (const auto registered = coordinator->submit(embeddedWorkerStatement, NES::Bridge::WaitMode::None, 0, outputFormat);
+            not registered.errors.empty())
+        {
+            throw NES::Exception{std::string{registered.errors.front().msg}, registered.errors.front().code};
+        }
 #endif
 
-        const NES::Repl replClient(*coordinator, errorBehaviour, jsonOutput, interactiveMode, SignalHandler::terminationToken());
+        const NES::Repl replClient(*coordinator, errorBehaviour, outputFormat, interactiveMode, SignalHandler::terminationToken());
         replClient.run();
 
         bool hasError = false;
@@ -318,13 +320,14 @@ int main(const int argc, char** argv)
         switch (magic_enum::enum_cast<OnExitBehavior>(program.get<std::string>("--on-exit")).value())
         {
             case OnExitBehavior::STOP_QUERIES: {
-                /// The controller runs in this process, so exiting now would leave the queries running on their workers.
-                if (const auto stopped = coordinator->submit(rust::Str{"STOP QUERY ALL"}, NES::Bridge::WaitMode::None, 0, jsonOutput);
-                    not NES::Bridge::isOk(stopped.error))
+                if (const auto stopped = coordinator->submit("STOP QUERY ALL", NES::Bridge::WaitMode::None, 0, outputFormat);
+                    not stopped.errors.empty())
                 {
-                    NES_ERROR("Could not stop the queries: {}", std::string{stopped.error.msg});
+                    NES_ERROR("Could not stop the queries: {}", std::string{stopped.errors.front().msg});
                     hasError = true;
                 }
+                /// The statement only records that the queries should stop, and the controller that stops them runs in this process.
+                /// The REPL therefore waits until the queries have terminated before it exits.
                 [[fallthrough]];
             }
             case OnExitBehavior::WAIT_FOR_QUERY_TERMINATION: {
@@ -335,10 +338,12 @@ int main(const int argc, char** argv)
             case OnExitBehavior::DO_NOTHING: {
                 if (const auto created = replClient.getCreatedQueries(); not created.empty())
                 {
+                    /// A statement returns before the controller in this process has started the query on its workers.
+                    /// The REPL waits for its queries to run, because a query that has not started when the process exits stays pending.
                     constexpr std::chrono::milliseconds startTimeout{15000};
                     const CancelWaitsOnTermination cancelOnTermination{*coordinator};
                     if (const auto error = coordinator->await_running({created.data(), created.size()}, startTimeout.count());
-                        not NES::Bridge::isOk(error))
+                        error.code != 0)
                     {
                         NES_ERROR("Not every query started: {}", std::string{error.msg});
                         hasError = true;

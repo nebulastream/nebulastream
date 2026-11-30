@@ -26,17 +26,15 @@ struct PlannedStatement;
 struct PlanningTransaction;
 
 /// Holds the optimizer settings for the lifetime of the coordinator.
-class PlannerBridge
+struct PlannerBridge
 {
-public:
-    PlannerBridge(QueryOptimizerConfiguration config, std::optional<Host> defaultHost);
-
-    /// Uses the request's transaction for catalog access. Catalog failures propagate as rust::Error.
+    /// Uses the request's transaction for catalog access.
+    /// Catalog failures propagate as `rust::Error`.
     [[nodiscard]] PlannedStatement plan(const PlanningTransaction& ctx, rust::Str sql) const;
 
-private:
-    const QueryOptimizerConfiguration config;
-    const std::optional<Host> defaultHost;
+    QueryOptimizerConfiguration config;
+    /// The host of a source or sink whose statement sets none.
+    std::optional<Host> defaultHost;
 };
 
 }

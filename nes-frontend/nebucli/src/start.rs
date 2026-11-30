@@ -13,6 +13,7 @@
 */
 use crate::DEFAULT_REQUEST_TIMEOUT;
 use anyhow::{Context, Result, bail};
+use coordinator_bridge::coded;
 use futures::future::join_all;
 use model::identifier::QueryId;
 use model::name::Identifier;
@@ -47,9 +48,8 @@ pub struct Setup {
     _optimizer: Option<serde::de::IgnoredAny>,
 }
 
-/// Field data types, mirroring the C++ `DataType::Type` enum.
-/// The catalog stores a type as its numeric discriminant,
-/// so these variants must stay in the same order.
+/// The data type of a schema field.
+/// The catalog stores a type as its numeric discriminant, so the variants must keep the order of the C++ enum `DataType::Type`.
 #[derive(Deserialize, Clone, Copy)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 #[repr(u8)]
@@ -71,7 +71,6 @@ enum DataTypeKind {
 }
 
 impl DataTypeKind {
-    /// The type as it is written in SQL.
     const fn sql_name(self) -> &'static str {
         match self {
             Self::Uint8 => "UINT8",
@@ -92,8 +91,6 @@ impl DataTypeKind {
     }
 }
 
-/// YAML-friendly schema field. Converted to the C++ JSON format
-/// `[{"name": "...", "dataType": [<type-discriminant>, nullable]}]` on the way in.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SchemaField {
@@ -104,6 +101,9 @@ struct SchemaField {
     nullable: bool,
 }
 
+/// Converts the fields to the schema JSON that the catalog stores and the C++ planner reads.
+/// For example, a UINT64 field that is not nullable:
+///     [{"name": "ID", "dataType": [3, false]}]
 fn convert_schema(fields: Vec<SchemaField>) -> Result<serde_json::Value> {
     let fields = fields
         .into_iter()
@@ -161,8 +161,8 @@ struct Model {
     output: Vec<SchemaField>,
 }
 
-/// A name as it is written in SQL.
-/// The setup file also accepts backticks as quotes, and SQL only double quotes.
+/// Replaces a pair of surrounding backticks with double quotes.
+/// A setup file may quote a name with backticks, and SQL and the catalog accept only double quotes.
 fn sql_identifier(name: &str) -> String {
     if name.len() > 2 && name.starts_with('`') && name.ends_with('`') {
         format!("\"{}\"", &name[1..name.len() - 1])
@@ -172,8 +172,8 @@ fn sql_identifier(name: &str) -> String {
 }
 
 impl Model {
-    /// The model as a CREATE MODEL statement.
-    /// It is sent as SQL so that the planner loads and validates the model file.
+    /// Returns the model as a CREATE MODEL statement.
+    /// nebucli sends a model as SQL, because the planner loads and validates the model file when it plans the statement.
     fn into_sql(self) -> String {
         let fields = |fields: &[SchemaField]| {
             fields
@@ -211,7 +211,6 @@ impl Query {
     }
 }
 
-/// Worker YAML uses `config` as nested YAML that gets flattened to dot-separated JSON keys.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Worker {
@@ -227,6 +226,9 @@ struct Worker {
     config: serde_yaml::Value,
 }
 
+/// Flattens nested YAML into one JSON object with dot-separated keys and string values:
+///     {worker: {network: {receiver_queue_size: 2}}} -> {"worker.network.receiver_queue_size": "2"}
+/// Drops a value that is neither a mapping, a string, a number nor a boolean.
 fn flatten_cfg(value: &serde_yaml::Value) -> serde_json::Value {
     let mut map = serde_json::Map::new();
     flatten_recursive(value, "", &mut map);
@@ -265,10 +267,12 @@ fn flatten_recursive(
 
 impl Setup {
     /// The statements that create everything in the setup file, and the queries of the file.
+    /// Workers and logical sources come first, because the catalog rejects a statement that refers to a missing entry:
+    /// a physical source refers to a worker and a logical source, and a sink refers to a worker.
     fn into_statements(self, embedded: bool) -> Result<(Vec<Statement>, Vec<String>)> {
         let mut stmts = Vec::new();
 
-        // Every statement below is created with `if_not_exists`, so a host that is listed twice would not be an error in the catalog.
+        // The catalog would accept a host that the setup file lists twice, because the worker statements set `if_not_exists`.
         let mut hosts = HashSet::new();
         for worker in &self.workers {
             if !hosts.insert(&worker.host_addr) {
@@ -282,6 +286,8 @@ impl Setup {
                 data_addr: worker.data_addr,
                 max_operators: worker.max_operators,
                 peers: worker.peers,
+                // A remote worker takes its options when it starts, and the coordinator rejects a statement that sets them.
+                // The setup file can still hold them for the tool that starts the workers.
                 config: if embedded {
                     flatten_cfg(&worker.config)
                 } else {
@@ -307,6 +313,7 @@ impl Setup {
                 &serde_json::to_string(&physical_source.source_config)?,
                 &serde_json::to_string(&physical_source.parser_config)?,
             )
+            .map_err(coded)
             .with_context(|| format!("physical source for {}", physical_source.logical_source))?;
             stmts.push(ParsedStatement::CreatePhysicalSource(
                 CreatePhysicalSource {
@@ -322,7 +329,8 @@ impl Setup {
 
         for sink in self.sinks {
             let name = Identifier::parse(&sink.name)?;
-            // A sink without a name is identified by its numeric id, so a name of only digits is reserved.
+            // The SQL binder rejects a sink name of only digits, because the numeric id identifies a sink without a name.
+            // A typed statement does not pass the binder, so nebucli repeats the check.
             if name.canonical().chars().all(|c| c.is_ascii_digit()) {
                 bail!("sink name '{name}' is invalid: only-digit names are reserved");
             }
@@ -333,6 +341,7 @@ impl Setup {
                 &serde_json::to_string(&sink.config)?,
                 &serde_json::to_string(&sink.parser_config)?,
             )
+            .map_err(coded)
             .with_context(|| format!("sink {name}"))?;
             stmts.push(ParsedStatement::CreateSink(CreateSink {
                 name,
@@ -379,8 +388,10 @@ pub fn load_setup_file(path: Option<&str>) -> Result<(Setup, String)> {
 }
 
 /// Sends the setup statements and returns the queries of the setup file.
-/// The setup is sent on every invocation, so every statement creates only what does not exist yet.
-/// As with SQL `IF NOT EXISTS`, an existing entry is kept even when the setup file changed it, so we print a warning.
+/// Every `start` and `dump` sends the whole setup to a catalog that persists between invocations,
+/// so every statement creates only what does not exist yet.
+/// The catalog keeps an existing entry even when the setup file defines it differently,
+/// and nebucli prints a warning for the differences that it detects.
 pub async fn send_setup(client: &Client, setup: Setup, embedded: bool) -> Result<Vec<String>> {
     let (statements, queries) = setup.into_statements(embedded)?;
     for stmt in statements {
@@ -399,11 +410,12 @@ pub async fn send_setup(client: &Client, setup: Setup, embedded: bool) -> Result
     Ok(queries)
 }
 
-/// The entry that the catalog kept although the setup file defines it differently, e.g. `sink MYSINK`.
+/// Returns the entry that the catalog kept although the setup file defines it differently, for example `sink MYSINK`.
 fn changed_entry(requested: &ParsedStatement, existing: &StatementResult) -> Option<String> {
     use serde_json::Value;
     match (requested, existing) {
         (ParsedStatement::CreateWorker(worker), StatementResult::CreatedWorker(row)) => {
+            // The worker row does not hold the peers, so this comparison misses a changed peer list.
             (row.data_addr != worker.data_addr
                 || row.max_operators != worker.max_operators
                 || row.config != worker.config)
@@ -420,6 +432,9 @@ fn changed_entry(requested: &ParsedStatement, existing: &StatementResult) -> Opt
             || row.schema != Value::from(sink.schema.clone())
             || row.config != Value::from(sink.config.clone()))
         .then(|| format!("sink {}", sink.name)),
+        // NOTE: The catalog matches a physical source on its full definition,
+        // so it creates a changed physical source in addition to the existing one, and there is no difference to report.
+        // nebucli sends a model as SQL, so it has no typed statement to compare.
         _ => None,
     }
 }
@@ -443,8 +458,8 @@ pub async fn run(
         bail!("no queries provided (pass as arguments or include in setup file)");
     }
 
-    // A query should reach Running within the request timeout. Running to
-    // Completed can take arbitrarily long, so that waits without a deadline.
+    // A query should reach Running within the request timeout.
+    // A query can take arbitrarily long to complete, so that wait has no timeout.
     let timeout = if until_completed {
         None
     } else {
@@ -462,7 +477,8 @@ pub async fn run(
     }))
     .await;
 
-    // The id of each started query is printed on its own line, in the order of the queries.
+    // nebucli prints the ids after every query has settled,
+    // so that they appear in the order of the queries and not in the order in which the queries started.
     let mut errors = Vec::new();
     for result in results {
         match result {

@@ -33,7 +33,7 @@ namespace NES::CatalogConfig
 struct ResolvedSourceOptions
 {
     std::optional<size_t> maxInflightBuffers;
-    PluginSourceConfiguration pluginConfig;
+    PluginSourceConfiguration pluginSourceConfig;
 };
 
 struct ResolvedSinkOptions
@@ -41,8 +41,8 @@ struct ResolvedSinkOptions
     bool addTimestamp;
     size_t backpressureUpperThreshold;
     size_t backpressureLowerThreshold;
-    PluginSinkConfiguration pluginConfig;
-    OutputFormatterDescriptor outputFormatter;
+    PluginSinkConfiguration pluginSinkConfig;
+    OutputFormatterDescriptor outputFormatterDescriptor;
 };
 
 /// Reads a value from JSON.

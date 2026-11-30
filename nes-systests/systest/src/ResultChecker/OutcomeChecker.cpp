@@ -27,7 +27,6 @@
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 #include <nes-coordinator-bridge/coordinator.h>
-#include <BridgeError.hpp>
 
 #include <Model/Expectation.hpp>
 #include <Model/RunnableTestFile.hpp>
@@ -46,15 +45,10 @@ namespace NES
 namespace
 {
 
-bool hasSucceeded(const Bridge::StatementOutcome& outcome)
-{
-    return Bridge::isOk(outcome.error);
-}
-
 /// Only a completed query leaves a complete result file.
 bool hasCompleted(const Bridge::StatementOutcome& outcome)
 {
-    return hasSucceeded(outcome) and outcome.query_status == Bridge::QueryStatus::Completed;
+    return outcome.errors.empty() and outcome.query_status == Bridge::QueryStatus::Completed;
 }
 
 Verdict checkFailed(const Bridge::StatementOutcome& outcome, const Expectation& expectation)
@@ -98,7 +92,7 @@ Verdict checkFailed(const Bridge::StatementOutcome& outcome, const Expectation& 
 /// Restores prefixed names first, e.g., `FILTER_STREAM` back to `stream`.
 Verdict checkExplain(const Bridge::StatementOutcome& outcome, const ExpectedPlan& expected, const OriginalNames& originalNames)
 {
-    if (not hasSucceeded(outcome))
+    if (not outcome.errors.empty())
     {
         return checkFailed(outcome, Expectation{expected});
     }

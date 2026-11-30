@@ -37,7 +37,14 @@ class Repl
 
 public:
     explicit Repl(
-        Bridge::Coordinator& coordinator, ErrorBehaviour errorBehaviour, bool jsonOutput, bool interactiveMode, std::stop_token stopToken);
+        Bridge::Coordinator& coordinator,
+        ErrorBehaviour errorBehaviour,
+        Bridge::OutputFormat outputFormat,
+        bool interactiveMode,
+        std::stop_token stopToken);
+    /// Reads and executes statements until the input ends, the user quits, or the caller requests a stop.
+    /// The REPL checks the stop token only before it reads the next input.
+    /// Throws the error of a failed statement when the error behaviour is FAIL_FAST.
     void run() const;
     [[nodiscard]] std::vector<int64_t> getCreatedQueries() const;
     ~Repl();

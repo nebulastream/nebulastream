@@ -38,7 +38,7 @@ int main(const int argc, char** argv)
     }
     CPPTRACE_TRY
     {
-        /// Also receives the logs of the Rust code.
+        /// The logger also receives the log events of the Rust code.
         NES::Logger::setupLogging("nes-cli.log", NES::LogLevel::LOG_ERROR, false);
         NES::loadBuiltinPlugins();
         return nebucli_main();

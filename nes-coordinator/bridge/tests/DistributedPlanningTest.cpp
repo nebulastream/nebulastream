@@ -13,7 +13,15 @@
 */
 
 
+#include <memory>
+#include <optional>
+#include <string>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include <Configurations/Util.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Operators/EventTimeWatermarkAssignerLogicalOperator.hpp>
@@ -23,16 +31,61 @@
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Operators/Windows/JoinLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
+#include <SQLQueryParser/AntlrSQLQueryParser.hpp>
 #include <Util/Logger/LogLevel.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
 #include <gtest/gtest.h>
+#include <nes-coordinator-bridge/planner.h>
+#include <nes-coordinator-bridge/test_context.h>
+#include <rust/cxx.h>
 #include <BaseUnitTest.hpp>
+#include <CatalogBridge.hpp>
 #include <ErrorHandling.hpp>
-#include <PlanningTestUtil.hpp>
+#include <PlannerBridge.hpp>
+#include <QueryOptimizerConfiguration.hpp>
+#include <SqlPlanner.hpp>
 
 namespace NES
 {
+namespace
+{
+/// Owns the transaction of a test's catalog, so the catalog exists for as long as the test plans against it.
+struct PlanningScenario
+{
+    rust::Box<Bridge::TestPlanningTransaction> context;
+    std::string query;
+
+    [[nodiscard]] std::unordered_map<Host, std::vector<LogicalPlan>> optimize() const
+    {
+        auto fragments
+            = SqlPlanner{std::make_shared<CatalogBridge>(context->context()), defaultConfiguration<QueryOptimizerConfiguration>(), std::nullopt}
+                  .plan(query)
+                  .fragments;
+        std::unordered_map<Host, std::vector<LogicalPlan>> plansByHost;
+        for (auto& [host, plan, numOperators] : fragments)
+        {
+            plansByHost[host].push_back(std::move(plan));
+        }
+        return plansByHost;
+    }
+};
+
+/// Creates an in-memory catalog, runs every statement of `setupSql` on it, and pairs it with `query`.
+/// The setup statements go through the same planning call as in production.
+PlanningScenario loadAndBind(const std::string_view setupSql, const std::string_view query)
+{
+    auto context = Bridge::create_test_planner_context();
+    const auto statements = unwrapOrThrow(AntlrSQLQueryParser::splitStatements(setupSql));
+    const Bridge::PlannerBridge planner{.config = defaultConfiguration<QueryOptimizerConfiguration>(), .defaultHost = std::nullopt};
+    for (const auto& statement : statements)
+    {
+        context->execute_setup_statement(planner.plan(context->context(), statement).statement_json);
+    }
+    return PlanningScenario{.context = std::move(context), .query = std::string{query}};
+}
+}
+
 class DistributedPlanningTest : public Testing::BaseUnitTest
 {
 public:
@@ -41,8 +94,6 @@ public:
         Logger::setupLogging("DistributedPlanning.log", LogLevel::LOG_DEBUG);
         NES_INFO("Setup DistributedPlanning class.");
     }
-
-    void SetUp() override { BaseUnitTest::SetUp(); }
 
     static void TearDownTestSuite() { NES_INFO("Tear down DistributedPlanning class."); }
 };
@@ -59,9 +110,9 @@ TEST_F(DistributedPlanningTest, BasicPlacementSingleNode)
         CREATE SINK mock_sink (a UINT64 NOT NULL, b UINT64 NOT NULL) TYPE VOID SET ('localhost:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM mock_source WHERE a > b INTO mock_sink");
-    auto plan = prepared.optimize();
+    const auto plan = prepared.optimize();
 
-    const LogicalPlan localPlan = plan[Host{"localhost:8080"}].front();
+    const LogicalPlan localPlan = plan.at(Host{"localhost:8080"}).front();
     const auto root = localPlan.getRootOperators();
     EXPECT_TRUE(root.size() == 1);
     const auto sink = root.back().tryGetAs<SinkLogicalOperator>();
@@ -86,9 +137,9 @@ TEST_F(DistributedPlanningTest, BasicPlacementTwoNodes)
         CREATE SINK mock_sink (a UINT64 NOT NULL, b UINT64 NOT NULL) TYPE VOID SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM mock_source WHERE a > b INTO mock_sink");
-    auto plan = prepared.optimize();
+    const auto plan = prepared.optimize();
 
-    const auto sourceNodePlan = plan[Host{"source-node:8080"}].front();
+    const auto sourceNodePlan = plan.at(Host{"source-node:8080"}).front();
     const auto root = sourceNodePlan.getRootOperators();
     EXPECT_TRUE(root.size() == 1);
     const auto networkSink = root.back().tryGetAs<SinkLogicalOperator>();
@@ -98,7 +149,7 @@ TEST_F(DistributedPlanningTest, BasicPlacementTwoNodes)
     EXPECT_TRUE(sources.size() == 1);
     EXPECT_EQ(sources.front().get().getSourceDescriptor().getSourceType(), Identifier::parse("FILE"));
 
-    const auto sinkNodePlan = plan[Host{"sink-node:8080"}].front();
+    const auto sinkNodePlan = plan.at(Host{"sink-node:8080"}).front();
     const auto leaf = getLeafOperators(sinkNodePlan);
     EXPECT_TRUE(leaf.size() == 1);
     const auto networkSource = leaf.back().tryGetAs<SourceDescriptorLogicalOperator>();
@@ -124,9 +175,9 @@ TEST_F(DistributedPlanningTest, JoinPlacementWithOneSelection)
         )",
         "SELECT * FROM (SELECT * FROM stream0) INNER JOIN (SELECT * FROM stream1 WHERE a < b) ON id0 = id1 WINDOW TUMBLING (ts0, ts1, "
         "size 1 sec) INTO sink");
-    auto plan = prepared.optimize();
+    const auto plan = prepared.optimize();
 
-    const auto sourceNode0Plan = plan[Host{"source-node0:8080"}].front();
+    const auto sourceNode0Plan = plan.at(Host{"source-node0:8080"}).front();
     EXPECT_EQ(flatten(sourceNode0Plan).size(), 3);
     EXPECT_EQ(getLeafOperators(sourceNode0Plan).size(), 1);
     EXPECT_EQ(
@@ -140,7 +191,7 @@ TEST_F(DistributedPlanningTest, JoinPlacementWithOneSelection)
     EXPECT_EQ(sourceNode0Plan.getRootOperators().size(), 1);
     EXPECT_EQ(sourceNode0Plan.getRootOperators().front().getAs<SinkLogicalOperator>().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto sourceNode1Plan = plan[Host{"source-node1:8080"}].front();
+    const auto sourceNode1Plan = plan.at(Host{"source-node1:8080"}).front();
     EXPECT_EQ(flatten(sourceNode1Plan).size(), 4);
     EXPECT_EQ(getLeafOperators(sourceNode1Plan).size(), 1);
     EXPECT_EQ(
@@ -155,14 +206,14 @@ TEST_F(DistributedPlanningTest, JoinPlacementWithOneSelection)
     EXPECT_EQ(sourceNode1Plan.getRootOperators().front().getAs<SinkLogicalOperator>().get().getSinkDescriptor()->getSinkType(), "NETWORK");
     EXPECT_EQ(getOperatorByType<SelectionLogicalOperator>(sourceNode1Plan).size(), 1);
 
-    const auto sinkNodePlan = plan[Host{"sink-node:8080"}].front();
+    const auto sinkNodePlan = plan.at(Host{"sink-node:8080"}).front();
     EXPECT_EQ(flatten(sinkNodePlan).size(), 4);
     EXPECT_EQ(getLeafOperators(sinkNodePlan).size(), 2);
     EXPECT_EQ(
-        getLeafOperators(sinkNodePlan)[0].getAs<SourceDescriptorLogicalOperator>().get().getSourceDescriptor().getSourceType(),
+        getLeafOperators(sinkNodePlan).front().getAs<SourceDescriptorLogicalOperator>().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("NETWORK"));
     EXPECT_EQ(
-        getLeafOperators(sinkNodePlan)[1].getAs<SourceDescriptorLogicalOperator>().get().getSourceDescriptor().getSourceType(),
+        getLeafOperators(sinkNodePlan).at(1).getAs<SourceDescriptorLogicalOperator>().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("NETWORK"));
     EXPECT_EQ(sinkNodePlan.getRootOperators().size(), 1);
     EXPECT_EQ(sinkNodePlan.getRootOperators().front().getAs<SinkLogicalOperator>().get().getSinkName(), Identifier::parse("SINK"));
@@ -187,21 +238,21 @@ TEST_F(DistributedPlanningTest, PlacementWithThreeNodes)
         )",
         "SELECT * FROM (SELECT ts0, a, id0 FROM stream0 WHERE a != b) INNER JOIN (SELECT * FROM stream1 WHERE c < d) ON id0 = id1 WINDOW "
         "TUMBLING (ts0, ts1, size 1 sec) INTO sink");
-    auto plan = prepared.optimize();
+    const auto plan = prepared.optimize();
 
-    const auto plan0 = plan[Host{"sink-node:8080"}].front();
+    const auto plan0 = plan.at(Host{"sink-node:8080"}).front();
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan0).size(), 1);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(plan0).size(), 2);
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(plan0)[0].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(plan0).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("NETWORK"));
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(plan0)[1].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(plan0).at(1).get().getSourceDescriptor().getSourceType(),
         Identifier::parse("NETWORK"));
     EXPECT_EQ(getOperatorByType<JoinLogicalOperator>(plan0).size(), 1);
     EXPECT_EQ(flatten(plan0).size(), 4);
 
-    const auto plan1 = plan[Host{"source-node0:8080"}].front();
+    const auto plan1 = plan.at(Host{"source-node0:8080"}).front();
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan1).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan1).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(plan1).size(), 1);
@@ -210,12 +261,11 @@ TEST_F(DistributedPlanningTest, PlacementWithThreeNodes)
     EXPECT_EQ(getOperatorByType<EventTimeWatermarkAssignerLogicalOperator>(plan1).size(), 1);
     EXPECT_EQ(flatten(plan1).size(), 5);
 
-    const auto plan2 = plan[Host{"source-node1:8080"}].front();
+    const auto plan2 = plan.at(Host{"source-node1:8080"}).front();
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan2).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan2).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(plan2).size(), 1);
     EXPECT_EQ(getOperatorByType<SelectionLogicalOperator>(plan2).size(), 1);
-    EXPECT_EQ(getOperatorByType<EventTimeWatermarkAssignerLogicalOperator>(plan1).size(), 1);
     EXPECT_EQ(flatten(plan2).size(), 4);
 }
 
@@ -237,28 +287,28 @@ TEST_F(DistributedPlanningTest, JoinPlacementWithLimitedCapacity)
         )",
         "SELECT * FROM (SELECT * FROM stream0) INNER JOIN (SELECT * FROM stream1 WHERE a < b) ON id0 = id1 WINDOW TUMBLING (ts0, ts1, "
         "size 1 sec) INTO sink");
-    auto plan = prepared.optimize();
+    const auto plan = prepared.optimize();
 
-    const auto plan0 = plan[Host{"sink-node:8080"}].front();
+    const auto plan0 = plan.at(Host{"sink-node:8080"}).front();
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan0).size(), 1);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(plan0).size(), 2);
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(plan0)[0].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(plan0).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("NETWORK"));
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(plan0)[1].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(plan0).at(1).get().getSourceDescriptor().getSourceType(),
         Identifier::parse("NETWORK"));
     EXPECT_EQ(getOperatorByType<SelectionLogicalOperator>(plan0).size(), 1);
     EXPECT_EQ(flatten(plan0).size(), 5);
 
-    const auto plan1 = plan[Host{"source-node0:8080"}].front();
+    const auto plan1 = plan.at(Host{"source-node0:8080"}).front();
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan1).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan1).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(plan1).size(), 1);
     EXPECT_EQ(getOperatorByType<EventTimeWatermarkAssignerLogicalOperator>(plan1).size(), 1);
     EXPECT_EQ(flatten(plan1).size(), 3);
 
-    const auto plan2 = plan[Host{"source-node1:8080"}].front();
+    const auto plan2 = plan.at(Host{"source-node1:8080"}).front();
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan2).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan2).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(plan2).size(), 1);
@@ -283,31 +333,31 @@ TEST_F(DistributedPlanningTest, JoinPlacementWithLimitedCapacityOnTwoNodes)
         )",
         "SELECT * FROM (SELECT * FROM stream0) INNER JOIN (SELECT * FROM stream1 WHERE a < b) ON id0 = id1 WINDOW TUMBLING (ts0, ts1, "
         "size 1 sec) INTO sink");
-    auto plan = prepared.optimize();
+    const auto plan = prepared.optimize();
 
-    const auto sinkPlan = plan[Host{"sink-node:8080"}].front();
+    const auto sinkPlan = plan.at(Host{"sink-node:8080"}).front();
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sinkPlan).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sinkPlan).front().get().getSinkDescriptor()->getSinkType(), "VOID");
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan).size(), 2);
     EXPECT_EQ(getOperatorByType<JoinLogicalOperator>(sinkPlan).size(), 1);
     EXPECT_EQ(flatten(sinkPlan).size(), 4);
 
-    const auto sourcePlan1 = plan[Host{"source-node:8080"}][0];
+    const auto sourcePlan1 = plan.at(Host{"source-node:8080"}).front();
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan1).size(), 1);
-    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan1)[0].get().getSinkDescriptor()->getSinkType(), "NETWORK");
+    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan1).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan1).size(), 1);
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan1)[0].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan1).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("FILE"));
     EXPECT_EQ(getOperatorByType<EventTimeWatermarkAssignerLogicalOperator>(sourcePlan1).size(), 1);
     EXPECT_EQ(flatten(sourcePlan1).size(), 3);
 
-    const auto sourcePlan2 = plan[Host{"source-node:8080"}][1];
+    const auto sourcePlan2 = plan.at(Host{"source-node:8080"}).at(1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan2).size(), 1);
-    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan2)[0].get().getSinkDescriptor()->getSinkType(), "NETWORK");
+    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan2).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan2).size(), 1);
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan2)[0].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan2).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("FILE"));
     EXPECT_EQ(getOperatorByType<EventTimeWatermarkAssignerLogicalOperator>(sourcePlan2).size(), 1);
     EXPECT_EQ(getOperatorByType<SelectionLogicalOperator>(sourcePlan2).size(), 1);
@@ -354,7 +404,7 @@ TEST_F(DistributedPlanningTest, FourWayJoin)
             INNER JOIN (SELECT * FROM stream4_1) ON id = id4_1 WINDOW TUMBLING (ts, ts4_1, size 1 sec)
           )
           INTO sinkStreamStream2Stream4Stream4_1)");
-    auto plan = prepared.optimize();
+    const auto plan = prepared.optimize();
 
     for (const auto& [node, plans] : plan)
     {
@@ -378,34 +428,34 @@ TEST_F(DistributedPlanningTest, BridgePlacement)
         CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM stream INTO sink");
-    auto plan = prepared.optimize();
+    const auto plan = prepared.optimize();
 
-    const auto sourcePlan = plan[Host{"source-node:8080"}].front();
+    const auto sourcePlan = plan.at(Host{"source-node:8080"}).front();
     EXPECT_EQ(flatten(sourcePlan).size(), 2);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan).size(), 1);
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan)[0].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("FILE"));
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan).size(), 1);
-    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan)[0].get().getSinkDescriptor()->getSinkType(), "NETWORK");
+    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto intermediatePlan = plan[Host{"intermediate-node:8080"}].front();
+    const auto intermediatePlan = plan.at(Host{"intermediate-node:8080"}).front();
     EXPECT_EQ(flatten(intermediatePlan).size(), 2);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(intermediatePlan).size(), 1);
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(intermediatePlan)[0].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(intermediatePlan).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("NETWORK"));
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan).size(), 1);
-    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan)[0].get().getSinkDescriptor()->getSinkType(), "NETWORK");
+    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto sinkPlan = plan[Host{"sink-node:8080"}].front();
+    const auto sinkPlan = plan.at(Host{"sink-node:8080"}).front();
     EXPECT_EQ(flatten(sinkPlan).size(), 2);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan).size(), 1);
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan)[0].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("NETWORK"));
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sinkPlan).size(), 1);
-    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sinkPlan)[0].get().getSinkDescriptor()->getSinkType(), "VOID");
+    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sinkPlan).front().get().getSinkDescriptor()->getSinkType(), "VOID");
 }
 
 TEST_F(DistributedPlanningTest, LongBridgePlacement)
@@ -424,43 +474,43 @@ TEST_F(DistributedPlanningTest, LongBridgePlacement)
         CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM stream INTO sink");
-    auto plan = prepared.optimize();
+    const auto plan = prepared.optimize();
 
-    const auto sourcePlan = plan[Host{"source-node:8080"}].front();
+    const auto sourcePlan = plan.at(Host{"source-node:8080"}).front();
     EXPECT_EQ(flatten(sourcePlan).size(), 2);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan).size(), 1);
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan)[0].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("FILE"));
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan).size(), 1);
-    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan)[0].get().getSinkDescriptor()->getSinkType(), "NETWORK");
+    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto intermediatePlan0 = plan[Host{"intermediate-node0:8080"}].front();
+    const auto intermediatePlan0 = plan.at(Host{"intermediate-node0:8080"}).front();
     EXPECT_EQ(flatten(intermediatePlan0).size(), 2);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(intermediatePlan0).size(), 1);
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(intermediatePlan0)[0].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(intermediatePlan0).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("NETWORK"));
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan0).size(), 1);
-    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan0)[0].get().getSinkDescriptor()->getSinkType(), "NETWORK");
+    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan0).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto intermediatePlan1 = plan[Host{"intermediate-node1:8080"}].front();
+    const auto intermediatePlan1 = plan.at(Host{"intermediate-node1:8080"}).front();
     EXPECT_EQ(flatten(intermediatePlan1).size(), 2);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(intermediatePlan1).size(), 1);
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(intermediatePlan1)[0].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(intermediatePlan1).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("NETWORK"));
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan1).size(), 1);
-    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan1)[0].get().getSinkDescriptor()->getSinkType(), "NETWORK");
+    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan1).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto sinkPlan = plan[Host{"sink-node:8080"}].front();
+    const auto sinkPlan = plan.at(Host{"sink-node:8080"}).front();
     EXPECT_EQ(flatten(sinkPlan).size(), 2);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan).size(), 1);
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan)[0].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("NETWORK"));
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sinkPlan).size(), 1);
-    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sinkPlan)[0].get().getSinkDescriptor()->getSinkType(), "VOID");
+    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sinkPlan).front().get().getSinkDescriptor()->getSinkType(), "VOID");
 }
 
 TEST_F(DistributedPlanningTest, BridgePlacementJoin)
@@ -481,59 +531,59 @@ TEST_F(DistributedPlanningTest, BridgePlacementJoin)
         )",
         "SELECT * FROM (SELECT * FROM stream0) INNER JOIN (SELECT * FROM stream1 WHERE a < b) ON id0 = id1 WINDOW TUMBLING (ts0, ts1, "
         "size 1 sec) INTO sink");
-    auto plan = prepared.optimize();
+    const auto plan = prepared.optimize();
 
-    const auto sourcePlan1 = plan[Host{"source-node:8080"}][0];
+    const auto sourcePlan1 = plan.at(Host{"source-node:8080"}).front();
     EXPECT_EQ(flatten(sourcePlan1).size(), 3);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan1).size(), 1);
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan1)[0].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan1).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("FILE"));
     EXPECT_EQ(getOperatorByType<EventTimeWatermarkAssignerLogicalOperator>(sourcePlan1).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan1).size(), 1);
-    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan1)[0].get().getSinkDescriptor()->getSinkType(), "NETWORK");
+    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan1).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto sourcePlan2 = plan[Host{"source-node:8080"}][1];
+    const auto sourcePlan2 = plan.at(Host{"source-node:8080"}).at(1);
     EXPECT_EQ(flatten(sourcePlan2).size(), 4);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan2).size(), 1);
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan2)[0].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan2).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("FILE"));
     EXPECT_EQ(getOperatorByType<SelectionLogicalOperator>(sourcePlan2).size(), 1);
     EXPECT_EQ(getOperatorByType<EventTimeWatermarkAssignerLogicalOperator>(sourcePlan2).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan2).size(), 1);
-    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan2)[0].get().getSinkDescriptor()->getSinkType(), "NETWORK");
+    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan2).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto intermediatePlan1 = plan[Host{"intermediate-node:8080"}][0];
+    const auto intermediatePlan1 = plan.at(Host{"intermediate-node:8080"}).front();
     EXPECT_EQ(flatten(intermediatePlan1).size(), 2);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(intermediatePlan1).size(), 1);
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(intermediatePlan1)[0].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(intermediatePlan1).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("NETWORK"));
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan1).size(), 1);
-    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan1)[0].get().getSinkDescriptor()->getSinkType(), "NETWORK");
+    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan1).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto intermediatePlan2 = plan[Host{"intermediate-node:8080"}][1];
+    const auto intermediatePlan2 = plan.at(Host{"intermediate-node:8080"}).at(1);
     EXPECT_EQ(flatten(intermediatePlan2).size(), 2);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(intermediatePlan2).size(), 1);
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(intermediatePlan2)[0].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(intermediatePlan2).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("NETWORK"));
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan2).size(), 1);
-    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan2)[0].get().getSinkDescriptor()->getSinkType(), "NETWORK");
+    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan2).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto sinkPlan = plan[Host{"sink-node:8080"}].front();
+    const auto sinkPlan = plan.at(Host{"sink-node:8080"}).front();
     EXPECT_EQ(flatten(sinkPlan).size(), 4);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan).size(), 2);
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan)[0].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("NETWORK"));
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan)[1].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan).at(1).get().getSourceDescriptor().getSourceType(),
         Identifier::parse("NETWORK"));
     EXPECT_EQ(getOperatorByType<JoinLogicalOperator>(sinkPlan).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sinkPlan).size(), 1);
-    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sinkPlan)[0].get().getSinkDescriptor()->getSinkType(), "VOID");
+    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sinkPlan).front().get().getSinkDescriptor()->getSinkType(), "VOID");
 }
 
 TEST_F(DistributedPlanningTest, ComplexJoinQuery)
@@ -580,7 +630,7 @@ TEST_F(DistributedPlanningTest, ComplexJoinQuery)
             INNER JOIN (SELECT * FROM stream3) ON id2 = id3 WINDOW TUMBLING (ts0, ts3, size 1 sec)
           )
           INTO sink)");
-    auto plan = prepared.optimize();
+    const auto plan = prepared.optimize();
 
     for (const auto& [node, localPlans] : plan)
     {
@@ -589,77 +639,71 @@ TEST_F(DistributedPlanningTest, ComplexJoinQuery)
             NES_DEBUG("Plan on node {}: \n{}", node, localPlan);
         }
     }
-    const auto sourceNode0Plan = plan[Host{"source-node0:8080"}].front();
+    const auto sourceNode0Plan = plan.at(Host{"source-node0:8080"}).front();
     EXPECT_EQ(flatten(sourceNode0Plan).size(), 6);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourceNode0Plan).size(), 2);
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(sourceNode0Plan)[0].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(sourceNode0Plan).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("FILE"));
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(sourceNode0Plan)[1].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(sourceNode0Plan).at(1).get().getSourceDescriptor().getSourceType(),
         Identifier::parse("FILE"));
     EXPECT_EQ(getOperatorByType<JoinLogicalOperator>(sourceNode0Plan).size(), 1);
     EXPECT_EQ(getOperatorByType<EventTimeWatermarkAssignerLogicalOperator>(sourceNode0Plan).size(), 2);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourceNode0Plan).size(), 1);
-    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourceNode0Plan)[0].get().getSinkDescriptor()->getSinkType(), "NETWORK");
+    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourceNode0Plan).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto sourceNode1Plan = plan[Host{"source-node1:8080"}].front();
+    const auto sourceNode1Plan = plan.at(Host{"source-node1:8080"}).front();
     EXPECT_EQ(flatten(sourceNode1Plan).size(), 3);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourceNode1Plan).size(), 1);
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(sourceNode1Plan)[0].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(sourceNode1Plan).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("FILE"));
     EXPECT_EQ(getOperatorByType<EventTimeWatermarkAssignerLogicalOperator>(sourceNode1Plan).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourceNode1Plan).size(), 1);
-    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourceNode1Plan)[0].get().getSinkDescriptor()->getSinkType(), "NETWORK");
+    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourceNode1Plan).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto sourceNode2Plan = plan[Host{"source-node2:8080"}].front();
+    const auto sourceNode2Plan = plan.at(Host{"source-node2:8080"}).front();
     EXPECT_EQ(flatten(sourceNode2Plan).size(), 2);
-    EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourceNode1Plan).size(), 1);
-    EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(sourceNode1Plan)[0].get().getSourceDescriptor().getSourceType(),
-        Identifier::parse("FILE"));
-    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourceNode1Plan).size(), 1);
-    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourceNode1Plan)[0].get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto intermediateNode0Plan = plan[Host{"intermediate-node0:8080"}].front();
+    const auto intermediateNode0Plan = plan.at(Host{"intermediate-node0:8080"}).front();
     EXPECT_EQ(flatten(intermediateNode0Plan).size(), 2);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(intermediateNode0Plan).size(), 1);
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(intermediateNode0Plan)[0].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(intermediateNode0Plan).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("NETWORK"));
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediateNode0Plan).size(), 1);
-    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediateNode0Plan)[0].get().getSinkDescriptor()->getSinkType(), "NETWORK");
+    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediateNode0Plan).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto intermediateNode1Plan = plan[Host{"intermediate-node1:8080"}].front();
+    const auto intermediateNode1Plan = plan.at(Host{"intermediate-node1:8080"}).front();
     EXPECT_EQ(flatten(intermediateNode1Plan).size(), 3);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(intermediateNode1Plan).size(), 1);
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(intermediateNode1Plan)[0].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(intermediateNode1Plan).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("NETWORK"));
     EXPECT_EQ(getOperatorByType<EventTimeWatermarkAssignerLogicalOperator>(intermediateNode1Plan).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediateNode1Plan).size(), 1);
-    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediateNode1Plan)[0].get().getSinkDescriptor()->getSinkType(), "NETWORK");
+    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediateNode1Plan).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto sinkPlan = plan[Host{"sink-node:8080"}].front();
+    const auto sinkPlan = plan.at(Host{"sink-node:8080"}).front();
     EXPECT_EQ(flatten(sinkPlan).size(), 8);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan).size(), 3);
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan)[0].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("NETWORK"));
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan)[1].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan).at(1).get().getSourceDescriptor().getSourceType(),
         Identifier::parse("NETWORK"));
     EXPECT_EQ(
-        getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan)[2].get().getSourceDescriptor().getSourceType(),
+        getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan).at(2).get().getSourceDescriptor().getSourceType(),
         Identifier::parse("NETWORK"));
     EXPECT_EQ(getOperatorByType<JoinLogicalOperator>(sinkPlan).size(), 2);
     EXPECT_EQ(getOperatorByType<ProjectionLogicalOperator>(sinkPlan).size(), 2);
-    /// Watermark assignments are pushed fully upstream — stream2's watermark applies on source-node1,
-    /// stream3's on intermediate-node1 — so the sink-node plan no longer carries any of its own.
+    /// The optimizer places every watermark assigner upstream of the sink node:
+    /// two on source-node0, the one of stream2 on source-node1, and the one of stream3 on intermediate-node1.
     EXPECT_EQ(getOperatorByType<EventTimeWatermarkAssignerLogicalOperator>(sinkPlan).size(), 0);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sinkPlan).size(), 1);
-    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sinkPlan)[0].get().getSinkDescriptor()->getSinkType(), "VOID");
+    EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sinkPlan).front().get().getSinkDescriptor()->getSinkType(), "VOID");
 }
 
 TEST_F(DistributedPlanningTest, Disconnected)
@@ -677,7 +721,7 @@ TEST_F(DistributedPlanningTest, Disconnected)
         "SELECT * FROM stream INTO sink");
     try
     {
-        auto _ = prepared.optimize();
+        const auto _ = prepared.optimize();
         FAIL() << "Expected Exception";
     }
     catch (const Exception& e)
@@ -692,8 +736,8 @@ TEST_F(DistributedPlanningTest, Disconnected)
 
 TEST_F(DistributedPlanningTest, NotEnoughCapacities)
 {
-    /// The projection a * 2 - > a is required so to ensure the query optimization does not push down the outer predicate a > b down and combine it with  b > a.
-    /// If that would be the case, the assumptions about the number of operators would no longer hold.
+    /// The projection `a * 2 AS a` stops the optimizer from pushing the outer predicate `b > a` down and merging it with the inner `a > b`.
+    /// The merged plan would have fewer operators, and the test depends on a plan that exceeds the capacity of one operator.
     const auto prepared = loadAndBind(
         R"(
         CREATE WORKER 'sink-node:8080' SET ('sink-node:9090' AS DATA, 1 AS "MAX_OPERATORS");
@@ -706,7 +750,7 @@ TEST_F(DistributedPlanningTest, NotEnoughCapacities)
         "SELECT * FROM (SELECT a * UINT64(2) AS a, b FROM mock_source WHERE a > b) WHERE b > a INTO mock_sink");
     try
     {
-        auto _ = prepared.optimize();
+        const auto _ = prepared.optimize();
         FAIL() << "Expected Exception";
     }
     catch (const Exception& e)
@@ -718,8 +762,8 @@ TEST_F(DistributedPlanningTest, NotEnoughCapacities)
 
 TEST_F(DistributedPlanningTest, MultiplePhysicalSources)
 {
-    /// Plan has a logical source that is referenced by 9 physical sources. 4 physical source on source and 5 on source2.
-    /// Capacity prevents the union from beeing placed at the intermediate node
+    /// One logical source has 9 physical sources: 4 on source-node and 5 on source-node2.
+    /// The intermediate node has no capacity, so the planner places the union on the sink node.
     const auto prepared = loadAndBind(
         R"(
         CREATE WORKER 'source-node2:8080' SET ('source-node2:9090' AS DATA, 10 AS "MAX_OPERATORS", 'intermediate-node:8080' AS "DOWNSTREAM");
@@ -739,23 +783,22 @@ TEST_F(DistributedPlanningTest, MultiplePhysicalSources)
         CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM stream INTO sink");
-    auto plan = prepared.optimize();
+    const auto plan = prepared.optimize();
 
-    const auto sinkPlans = plan[Host{"sink-node:8080"}];
+    const auto sinkPlans = plan.at(Host{"sink-node:8080"});
     ASSERT_EQ(sinkPlans.size(), 1);
     EXPECT_EQ(flatten(sinkPlans.front()).size(), 9 + 1 + 1);
 
-    const auto intermediatePlans = plan[Host{"intermediate-node:8080"}];
+    const auto intermediatePlans = plan.at(Host{"intermediate-node:8080"});
     ASSERT_EQ(intermediatePlans.size(), 9);
     EXPECT_EQ(flatten(intermediatePlans.front()).size(), 2);
 
-    const auto source2Plans = plan[Host{"source-node2:8080"}];
+    const auto source2Plans = plan.at(Host{"source-node2:8080"});
     ASSERT_EQ(source2Plans.size(), 5);
     EXPECT_EQ(flatten(source2Plans.front()).size(), 2);
 
-    const auto sourcePlans = plan[Host{"source-node:8080"}];
+    const auto sourcePlans = plan.at(Host{"source-node:8080"});
     ASSERT_EQ(sourcePlans.size(), 4);
-    EXPECT_EQ(flatten(source2Plans.front()).size(), 2);
 }
 
 ///NOLINTEND(bugprone-unchecked-optional-access, readability-identifier-length)

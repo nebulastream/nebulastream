@@ -10,9 +10,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# nebucli is a Rust staticlib with a thin C++ main() wrapper.
-# This lets CMake resolve the full C++ dependency graph (sql-planner,
-# nes-single-node-worker-lib, etc.) that the coordinator bridge needs.
+# nebucli is a Rust static library, and the main() of the executable is C++.
+# CMake links the executable, so it resolves the C++ libraries that the coordinator bridge depends on.
 add_executable(nes-cli main.cpp)
 target_link_libraries(nes-cli PRIVATE nes-coordinator-bridge)
 target_link_rust_lib(nes-cli nebucli)

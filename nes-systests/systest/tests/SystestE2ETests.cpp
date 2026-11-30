@@ -22,7 +22,6 @@
 #include <variant>
 #include <vector>
 
-#include <Identifiers/Identifiers.hpp>
 #include <fmt/format.h>
 #include <gtest/gtest.h>
 #include <SingleWorkerTopology.hpp>

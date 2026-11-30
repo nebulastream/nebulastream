@@ -23,11 +23,11 @@
 #include <ranges>
 #include <string>
 #include <system_error>
-#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
 
+#include <Configurations/ConfigField.hpp>
 #include <Configurations/ConfigLiteral.hpp>
 #include <Configurations/ConfigParsing.hpp>
 #include <Configurations/Util.hpp>
@@ -40,10 +40,10 @@
 #include <Sources/SourceConfigSchema.hpp>
 #include <Util/Reflection.hpp>
 #include <Util/Strings.hpp>
+#include <Util/Variant.hpp>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 #include <nes-coordinator-bridge/coordinator.h>
-#include <rfl/json/read.hpp>
 #include <rfl/json/write.hpp>
 #include <rust/cxx.h>
 #include <yaml-cpp/yaml.h>
@@ -65,7 +65,7 @@ std::string renderLiteral(const ConfigLiteral& literal)
         std::array<char, 512> buffer{};
         const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), *value, std::chars_format::fixed);
         INVARIANT(error == std::errc{}, "a double fits the buffer in fixed notation");
-        std::string rendered{buffer.data(), end};
+        const std::string rendered{buffer.data(), end};
         return rendered.contains('.') ? rendered : rendered + ".0";
     }
     return fmt::format("{}", literal);
@@ -87,6 +87,7 @@ std::vector<LiteralConfigValue> setupOptions(rust::Str config)
     for (const auto& entry : options)
     {
         auto name = entry.first.as<std::string>();
+        /// The setup file also accepts backticks as quotes around a name, and the identifier parser only double quotes.
         if (name.size() > 2 && name.front() == '`' && name.back() == '`')
         {
             name.front() = name.back() = '"';
@@ -98,8 +99,7 @@ std::vector<LiteralConfigValue> setupOptions(rust::Str config)
         auto value = entry.second.as<std::string>();
         auto parsed = parseConfigLiteral(value);
         literals.emplace_back(
-            QualifiedIdentifier::create(unwrapOrThrow(Identifier::tryParse(std::move(name)))),
-            parsed ? std::move(*parsed) : ConfigLiteral{std::move(value)});
+            unwrapOrThrow(Identifier::tryParse(std::move(name))), parsed ? std::move(*parsed) : ConfigLiteral{std::move(value)});
     }
     return literals;
 }
@@ -115,22 +115,14 @@ setupConnectorOptions(rust::Str host, rust::Str pluginConfig, rust::Str parserCo
     }
     auto type = unwrapOrThrow(tryGetOr<std::string>(formatterType->getValue(), expectedType<std::string>()).and_then(Identifier::tryParse));
     auto options = setupOptions(pluginConfig);
-    for (const auto& formatterOption : formatterOptions)
-    {
-        options.push_back(formatterOption);
-    }
+    std::ranges::copy(formatterOptions, std::back_inserter(options));
     options.emplace_back(hostField, std::string{host});
     return {createConfigLiteralSchema(std::move(options)), std::move(type)};
 }
 
 }
 
-std::optional<Host> defaultHostFor(WorkerMode mode)
-{
-    return mode == WorkerMode::Embedded ? std::optional{Host{std::string{embeddedDefaultHost}}} : std::nullopt;
-}
-
-std::unique_ptr<PlannerBridge> make_planner_from_setup(const rust::Str setupYaml, WorkerMode mode)
+std::unique_ptr<PlannerBridge> make_planner_from_setup(const rust::Str setupYaml, const WorkerMode mode)
 {
     std::vector<LiteralConfigValue> literals;
     if (!setupYaml.empty())
@@ -138,7 +130,7 @@ std::unique_ptr<PlannerBridge> make_planner_from_setup(const rust::Str setupYaml
         const auto setup = YAML::Load(std::string{setupYaml});
         if (const auto optimizer = setup["optimizer"]; optimizer.IsDefined())
         {
-            const QualifiedIdentifier prefix{std::vector{Identifier::parse("optimizer")}};
+            const auto prefix = QualifiedIdentifier::parse("optimizer");
             for (const auto& literal : flattenYAMLConfig(optimizer))
             {
                 literals.emplace_back(prefix + literal.getFullyQualifiedName(), literal.getValue());
@@ -150,7 +142,8 @@ std::unique_ptr<PlannerBridge> make_planner_from_setup(const rust::Str setupYaml
     {
         throw InvalidConfigParameter("{}", config.error());
     }
-    return std::make_unique<PlannerBridge>(std::move(*config), defaultHostFor(mode));
+    return std::make_unique<PlannerBridge>(
+        std::move(*config), mode == WorkerMode::Embedded ? std::optional{Host{embeddedDefaultHost}} : std::nullopt);
 }
 
 ResolvedSourceConfig resolve_setup_source(rust::Str sourceType, rust::Str host, rust::Str sourceConfig, rust::Str parserConfig)
@@ -165,10 +158,10 @@ ResolvedSourceConfig resolve_setup_source(rust::Str sourceType, rust::Str host, 
         throw InvalidConfigParameter("A physical source attached to a logical source cannot specify its own schema");
     }
     const CatalogConfig::ResolvedSourceOptions resolved{
-        .maxInflightBuffers = general.maxInflightBuffers, .pluginConfig = std::move(plugin)};
+        .maxInflightBuffers = general.maxInflightBuffers, .pluginSourceConfig = std::move(plugin)};
     return {
-        .source_config = rust::String{rfl::json::write(*ReflectionContext{}.reflect(resolved))},
-        .parser_config = rust::String{rfl::json::write(*ReflectionContext{}.reflect(formatter))}};
+        .source_config = rfl::json::write(*ReflectionContext{}.reflect(resolved)),
+        .parser_config = rfl::json::write(*ReflectionContext{}.reflect(formatter))};
 }
 
 rust::String resolve_setup_sink(rust::Str sinkType, rust::Str host, rust::Str sinkConfig, rust::Str parserConfig)
@@ -184,9 +177,9 @@ rust::String resolve_setup_sink(rust::Str sinkType, rust::Str host, rust::Str si
         .addTimestamp = general.addTimestamp,
         .backpressureUpperThreshold = general.backpressureUpperThreshold,
         .backpressureLowerThreshold = general.backpressureLowerThreshold,
-        .pluginConfig = std::move(plugin),
-        .outputFormatter = std::move(formatter)};
-    return rust::String{rfl::json::write(*ReflectionContext{}.reflect(resolved))};
+        .pluginSinkConfig = std::move(plugin),
+        .outputFormatterDescriptor = std::move(formatter)};
+    return rfl::json::write(*ReflectionContext{}.reflect(resolved));
 }
 
 SplitConfig splitOptimizerConfig(const Schema<LiteralConfigValue, Ordered>& literals)
@@ -199,26 +192,6 @@ SplitConfig splitOptimizerConfig(const Schema<LiteralConfigValue, Ordered>& lite
         std::back_inserter(worker),
         [](const LiteralConfigValue& literal) { return *literal.getFullyQualifiedName().begin() == Identifier::parse("optimizer"); });
     return {.optimizer = createConfigLiteralSchema(std::move(optimizer)), .worker = createConfigLiteralSchema(std::move(worker))};
-}
-
-Schema<LiteralConfigValue, Ordered> literalsFromJson(const std::string& json)
-{
-    if (json.empty())
-    {
-        return {};
-    }
-    auto parsed = rfl::json::read<std::unordered_map<std::string, std::string>>(json);
-    if (!parsed)
-    {
-        throw CannotDeserialize("Failed to deserialize config from JSON: {}", parsed.error().what());
-    }
-    std::vector<LiteralConfigValue> literals;
-    literals.reserve(parsed->size());
-    for (const auto& [key, value] : *parsed)
-    {
-        literals.push_back(parseConfigEntry(key, value));
-    }
-    return createConfigLiteralSchema(std::move(literals));
 }
 
 std::string literalToSql(const LiteralConfigValue& literal)

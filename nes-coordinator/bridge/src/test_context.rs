@@ -17,13 +17,11 @@
 
 use std::sync::OnceLock;
 
-use anyhow::anyhow;
 use model::database::Database;
 use model::statement::ParsedStatement;
 use tokio::runtime::{Builder, Runtime};
 
 use crate::catalog::PlanningTransaction;
-use crate::error::FfiError;
 
 #[cxx::bridge(namespace = "NES::Bridge")]
 pub(crate) mod ffi {
@@ -46,7 +44,7 @@ pub(crate) mod ffi {
 
 /// A transaction on a throwaway catalog and the database whose one pooled connection it borrows.
 pub struct TestPlanningTransaction {
-    // Optional so they can be dropped in order inside an entered runtime context (see below).
+    // Optional so that `drop` can take and drop both in order while it holds a runtime context.
     ctx: Option<PlanningTransaction>,
     db: Option<Database>,
 }
@@ -61,12 +59,12 @@ impl TestPlanningTransaction {
     /// Runs one setup statement of a planning test, given as the planner's JSON, on the test's transaction.
     /// The write stays uncommitted in the transaction that the optimizer later reads.
     /// A real request sees its own writes the same way.
-    pub(crate) fn execute_setup_statement(&self, statement_json: &str) -> Result<(), FfiError> {
+    pub(crate) fn execute_setup_statement(&self, statement_json: &str) -> Result<(), String> {
         let statement: ParsedStatement =
-            serde_json::from_str(statement_json).map_err(anyhow::Error::new)?;
+            serde_json::from_str(statement_json).map_err(|error| error.to_string())?;
         self.context()
             .execute(async |txn| statement.execute_on(txn).await)
-            .map_err(|e| anyhow!("failed to execute setup statement: {e}"))?;
+            .map_err(|error| format!("failed to execute setup statement: {error}"))?;
         Ok(())
     }
 }
@@ -95,13 +93,15 @@ fn test_runtime() -> &'static Runtime {
     })
 }
 
-pub(crate) fn create_test_planner_context() -> Result<Box<TestPlanningTransaction>, FfiError> {
+pub(crate) fn create_test_planner_context() -> anyhow::Result<Box<TestPlanningTransaction>> {
     let runtime = test_runtime();
     let db = runtime.block_on(Database::for_test());
-    let txn = runtime.block_on(db.begin()).map_err(anyhow::Error::new)?;
-    let ctx = PlanningTransaction::new(txn, runtime.handle().clone());
+    let txn = runtime.block_on(db.begin())?;
     Ok(Box::new(TestPlanningTransaction {
-        ctx: Some(ctx),
+        ctx: Some(PlanningTransaction {
+            txn,
+            handle: runtime.handle().clone(),
+        }),
         db: Some(db),
     }))
 }

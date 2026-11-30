@@ -14,10 +14,12 @@
 
 #pragma once
 
+#include <memory>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include <Identifiers/Identifiers.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Catalog.hpp>
 #include <NetworkTopology.hpp>

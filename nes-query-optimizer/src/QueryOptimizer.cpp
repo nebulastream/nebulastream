@@ -14,11 +14,8 @@
 
 #include <QueryOptimizer.hpp>
 
-#include <unordered_map>
 #include <utility>
-#include <vector>
 
-#include <Identifiers/Identifiers.hpp>
 #include <Plans/LogicalPlan.hpp>
 
 namespace NES

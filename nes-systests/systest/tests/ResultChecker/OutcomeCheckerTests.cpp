@@ -23,7 +23,6 @@
 #include <gtest/gtest.h>
 #include <nes-coordinator-bridge/coordinator.h>
 #include <rust/cxx.h>
-#include <BridgeError.hpp>
 
 #include <Model/Expectation.hpp>
 #include <Model/RunnableTestFile.hpp>
@@ -45,10 +44,9 @@ Bridge::StatementOutcome createOutcomeOf(const Bridge::QueryStatus status, const
     rust::Vec<Bridge::BridgeError> errors;
     if (error.has_value())
     {
-        errors.push_back(Bridge::toBridgeError(*error));
+        errors.push_back({.code = error->code(), .msg = error->what()});
     }
     return Bridge::StatementOutcome{
-        .error = error.has_value() ? Bridge::toBridgeError(*error) : Bridge::BridgeError{},
         .errors = std::move(errors),
         .query_id = status == Bridge::QueryStatus::NoQuery ? 0 : 1,
         .query_status = status,
@@ -71,12 +69,7 @@ RewrittenTestCase createQueryExpecting(Expectation expectation)
 Bridge::StatementOutcome createExplainedOutcome(const std::string& plan)
 {
     return Bridge::StatementOutcome{
-        .error = {},
-        .errors = {},
-        .query_id = 0,
-        .query_status = Bridge::QueryStatus::NoQuery,
-        .execution_ms = 0,
-        .result = rust::String{plan}};
+        .errors = {}, .query_id = 0, .query_status = Bridge::QueryStatus::NoQuery, .execution_ms = 0, .result = plan};
 }
 
 RewrittenTestCase createExplainExpecting(std::vector<std::string> lines)
@@ -127,7 +120,7 @@ TEST_F(OutcomeCheckerTest, ExpectedErrorMessageHasToOccur)
 TEST_F(OutcomeCheckerTest, ExpectedErrorMatchesAmongSeveralReportedErrors)
 {
     auto outcome = createOutcomeOf(Bridge::QueryStatus::Incomplete, QueryStatusFailed("collateral"));
-    outcome.errors.push_back(Bridge::toBridgeError(InvalidQuerySyntax("rejected")));
+    outcome.errors.push_back({.code = ErrorCode::InvalidQuerySyntax, .msg = "rejected"});
 
     const auto expected = createQueryExpecting(ExpectedError{.code = ErrorCode::InvalidQuerySyntax, .message = std::nullopt});
     std::vector<Bridge::StatementOutcome> outcomes;

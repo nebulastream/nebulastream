@@ -10,24 +10,23 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# nes-repl is our REPL based frontend. It comes in two flavours: the embedded version contains the single-node-worker and
-# can thus execute queries locally, while the non-embedded version deploys queries to remote workers.
+# nes-repl is the REPL frontend, and it comes in two flavours.
+# nes-repl-embedded runs a single-node worker in its own process and executes queries locally.
+# nes-repl deploys queries to remote workers.
 
-# nes-repl-embedded
 add_executable(nes-repl-embedded ReplStarter.cpp Repl.cpp)
-# Runs the single-node worker in-process and registers a local worker at startup.
+# This definition is the only difference between the two executables.
 target_compile_definitions(nes-repl-embedded PRIVATE EMBED_ENGINE)
 target_link_libraries(nes-repl-embedded PUBLIC nes-coordinator-bridge sql-planner argparse::argparse replxx::replxx)
 target_include_directories(nes-repl-embedded PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
-# nes-repl
 add_executable(nes-repl ReplStarter.cpp Repl.cpp)
 target_link_libraries(nes-repl PUBLIC nes-coordinator-bridge sql-planner argparse::argparse replxx::replxx)
 target_include_directories(nes-repl PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
-# E2E Tests for the REPL. The REPL has both interactive and non-interactive mode.
-# We use bats to drive the non-interactive tests.
-# The embedded version does not require a docker compose setup.
+# E2E tests for the REPL.
+# bats drives the REPL in its non-interactive mode.
+# The tests of the embedded version need no docker compose setup.
 
 add_e2e_test(
     NAME embedded-repl-test

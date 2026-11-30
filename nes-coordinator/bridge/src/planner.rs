@@ -19,35 +19,33 @@ use request_handler::SqlPlanner;
 use sea_orm::DatabaseTransaction;
 
 use crate::catalog::PlanningTransaction;
+use crate::error::coded;
 
 #[cxx::bridge(namespace = "NES::Bridge")]
 pub(crate) mod ffi {
     struct PlannedQueryFragment {
         host_addr: String,
-        plan: Vec<u8>,
+        plan: UniquePtr<CxxString>,
         num_operators: i32,
     }
 
     /// The result of planning one statement.
-    /// The other fields are only meaningful when `error` is empty.
     struct PlannedStatement {
-        error: BridgeError,
         /// The statement for the coordinator to execute, as JSON.
         statement_json: String,
         /// The optimized plan of a query before placement, as protobuf bytes.
         /// Empty for every other statement.
-        global_plan: Vec<u8>,
+        global_plan: UniquePtr<CxxString>,
         /// The per-worker plans of a query, each as protobuf bytes.
         /// Empty for every other statement.
         fragments: Vec<PlannedQueryFragment>,
     }
 
     unsafe extern "C++" {
-        include!("nes-coordinator-bridge/error.h");
-        include!("nes-coordinator-bridge/catalog.h");
+        // Required for the `Result` functions below, although nothing refers to it: see the comment in the header.
+        include!("BridgeError.hpp");
         include!("PlannerBridge.hpp");
 
-        type BridgeError = crate::error::ffi::BridgeError;
         type PlanningTransaction = crate::catalog::PlanningTransaction;
 
         type PlannerBridge;
@@ -78,7 +76,7 @@ impl TryFrom<ffi::PlannedQueryFragment> for CreateQueryFragment {
         })?;
         Ok(Self {
             host_addr,
-            plan: f.plan,
+            plan: f.plan.as_bytes().to_vec(),
             num_operators: f.num_operators,
         })
     }
@@ -96,20 +94,16 @@ impl SqlPlanner for FfiSqlPlanner {
         txn: DatabaseTransaction,
         sql: &str,
     ) -> Result<(ParsedStatement, DatabaseTransaction)> {
-        let ctx = PlanningTransaction::new(txn, self.rt_handle.clone());
+        let ctx = PlanningTransaction {
+            txn,
+            handle: self.rt_handle.clone(),
+        };
 
-        let planned = self.bridge.plan(&ctx, sql);
-        if let Some(error) = ctx.catalog_error.into_inner() {
-            return Err(error);
-        }
-        let planned = planned?;
-        if let Some(failure) = planned.error.into_error() {
-            return Err(failure.into());
-        }
+        let planned = self.bridge.plan(&ctx, sql).map_err(coded)?;
         let mut statement: ParsedStatement = serde_json::from_str(&planned.statement_json)?;
 
         if let ParsedStatement::CreateQuery(ref mut q) = statement {
-            q.global_plan = planned.global_plan;
+            q.global_plan = planned.global_plan.as_bytes().to_vec();
             q.fragments = planned
                 .fragments
                 .into_iter()

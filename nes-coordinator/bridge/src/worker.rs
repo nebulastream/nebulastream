@@ -17,20 +17,21 @@ use model::query::query_fragment::QueryFragmentError;
 use serde_json::Value;
 use std::sync::Arc;
 
+use crate::error::coded;
+
 #[cxx::bridge(namespace = "NES::Bridge")]
 pub(crate) mod ffi {
     unsafe extern "C++" {
-        include!("nes-coordinator-bridge/error.h");
+        // Required for the `Result` functions below, although nothing refers to it: see the comment in the header.
+        include!("BridgeError.hpp");
         include!("WorkerBridge.hpp");
-
-        type BridgeError = crate::error::ffi::BridgeError;
 
         type WorkerBridge;
         fn start_worker(config_json: &str) -> Result<UniquePtr<WorkerBridge>>;
-        fn validate_worker_config(config_json: &str) -> BridgeError;
-        fn start_query_fragment(bridge: &WorkerBridge, serialized_fragment: &[u8]) -> BridgeError;
-        fn stop_query_fragment(bridge: &WorkerBridge, id: i64) -> BridgeError;
-        fn get_worker_status(bridge: &WorkerBridge, after_ms: u64) -> Result<Vec<u8>>;
+        fn validate_worker_config(config_json: &str) -> Result<()>;
+        fn start_query_fragment(bridge: &WorkerBridge, serialized_fragment: &[u8]) -> Result<()>;
+        fn stop_query_fragment(bridge: &WorkerBridge, id: i64) -> Result<()>;
+        fn get_worker_status(bridge: &WorkerBridge, after_ms: u64) -> Result<UniquePtr<CxxString>>;
         fn worker_version() -> String;
     }
 }
@@ -43,14 +44,13 @@ impl EmbeddedWorkerLauncher for BridgeWorkerLauncher {
         if config.is_null() {
             return Ok(());
         }
-        match ffi::validate_worker_config(&config.to_string()).into_error() {
-            Some(failure) => Err(failure.into()),
-            None => Ok(()),
-        }
+        Ok(ffi::validate_worker_config(&config.to_string()).map_err(coded)?)
     }
 
     fn launch(&self, config_json: &str) -> anyhow::Result<Arc<dyn InProcessWorker>> {
-        Ok(Arc::new(BridgeWorker::new(config_json)?))
+        Ok(Arc::new(BridgeWorker {
+            bridge: ffi::start_worker(config_json).map_err(coded)?,
+        }))
     }
 
     fn version(&self) -> String {
@@ -59,38 +59,29 @@ impl EmbeddedWorkerLauncher for BridgeWorkerLauncher {
 }
 
 /// An in-process worker, backed by the C++ single-node worker through cxx.
-pub struct BridgeWorker {
+struct BridgeWorker {
     bridge: cxx::UniquePtr<ffi::WorkerBridge>,
 }
 
-// Safety: the C++ worker takes calls from several threads at once, as it does from its gRPC service.
+// SAFETY: The C++ worker takes calls from several threads at once, as it does from its gRPC service.
 unsafe impl Send for BridgeWorker {}
 unsafe impl Sync for BridgeWorker {}
 
-impl BridgeWorker {
-    pub fn new(config_json: &str) -> anyhow::Result<Self> {
-        Ok(Self {
-            bridge: ffi::start_worker(config_json)?,
-        })
-    }
-}
-
-fn into_result(error: ffi::BridgeError) -> Result<(), QueryFragmentError> {
-    error
-        .into_error()
-        .map_or(Ok(()), |failure| Err(QueryFragmentError::Internal(failure)))
-}
-
 impl InProcessWorker for BridgeWorker {
     fn start_query_fragment(&self, plan: Vec<u8>) -> Result<(), QueryFragmentError> {
-        into_result(ffi::start_query_fragment(&self.bridge, &plan))
+        ffi::start_query_fragment(&self.bridge, &plan)
+            .map_err(|thrown| QueryFragmentError::Internal(coded(thrown)))
     }
 
     fn stop_query_fragment(&self, id: i64) -> Result<(), QueryFragmentError> {
-        into_result(ffi::stop_query_fragment(&self.bridge, id))
+        ffi::stop_query_fragment(&self.bridge, id)
+            .map_err(|thrown| QueryFragmentError::Internal(coded(thrown)))
     }
 
     fn get_worker_status(&self, after_ms: u64) -> anyhow::Result<Vec<u8>> {
-        Ok(ffi::get_worker_status(&self.bridge, after_ms)?)
+        Ok(ffi::get_worker_status(&self.bridge, after_ms)
+            .map_err(coded)?
+            .as_bytes()
+            .to_vec())
     }
 }

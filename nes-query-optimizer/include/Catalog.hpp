@@ -25,9 +25,13 @@
 #include <DataTypes/UnboundField.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
+#include <OutputFormatters/OutputFormatterDescriptor.hpp>
+#include <Schema/Schema.hpp>
+#include <Schema/SchemaFwd.hpp>
 #include <Sources/SourceDescriptor.hpp>
 
 #include <Sinks/SinkDescriptor.hpp>
+#include <InputFormatterDescriptor.hpp>
 #include <Model.hpp>
 #include <NetworkTopology.hpp>
 

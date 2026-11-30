@@ -33,7 +33,6 @@
 #include <folly/ScopeGuard.h>
 #include <nes-coordinator-bridge/coordinator.h>
 #include <rust/cxx.h>
-#include <BridgeError.hpp>
 
 #include <Config/Config.hpp>
 #include <Model/RunnablePartition.hpp>
@@ -77,18 +76,19 @@ TestRunner::TestRunner(const SystestConfiguration& config, const Cluster& cluste
 Bridge::StatementOutcome TestRunner::submit(const std::string_view sql, const Bridge::WaitMode wait) const
 {
     return cluster.get().getCoordinator().submit(
-        rust::Str{sql.data(), sql.size()}, wait, static_cast<uint64_t>(queryTimeout.count()), false);
+        rust::Str{sql.data(), sql.size()}, wait, static_cast<uint64_t>(queryTimeout.count()), Bridge::OutputFormat::Text);
 }
 
 Bridge::StatementOutcome TestRunner::runQuery(const std::string_view sql) const
 {
     auto outcome = submit(sql, Bridge::WaitMode::UntilCompleted);
-    if (outcome.error.code == static_cast<uint16_t>(ErrorCode::QueryWaitTimeout) and outcome.query_status != Bridge::QueryStatus::NoQuery)
+    if (not outcome.errors.empty() and outcome.errors.front().code == static_cast<uint16_t>(ErrorCode::QueryWaitTimeout)
+        and outcome.query_status != Bridge::QueryStatus::NoQuery)
     {
         if (const auto stopped = submit(fmt::format("STOP QUERY WHERE ID = {}", outcome.query_id), Bridge::WaitMode::None);
-            not Bridge::isOk(stopped.error))
+            not stopped.errors.empty())
         {
-            NES_WARNING("could not stop query {} after its timeout: {}", outcome.query_id, std::string{stopped.error.msg});
+            NES_WARNING("could not stop query {} after its timeout: {}", outcome.query_id, std::string{stopped.errors.front().msg});
         }
     }
     return outcome;
@@ -110,9 +110,9 @@ void TestRunner::setUp(std::vector<RunnablePartition> partitions)
             const auto setupSql = stage(runnable);
             for (const auto& sql : setupSql)
             {
-                if (const auto outcome = submit(sql, Bridge::WaitMode::None); not Bridge::isOk(outcome.error))
+                if (const auto outcome = submit(sql, Bridge::WaitMode::None); not outcome.errors.empty())
                 {
-                    throw TestException("setup statement failed: {}: {}", sql, std::string{outcome.error.msg});
+                    throw TestException("setup statement failed: {}: {}", sql, std::string{outcome.errors.front().msg});
                 }
             }
             setUpPartitions.push_back(std::move(partition));
@@ -172,7 +172,7 @@ std::vector<ReportEntry> TestRunner::submitAll(const size_t concurrency, const O
                     [&](const RewrittenDifferential& block)
                     {
                         answer.outcomes.push_back(runQuery(block.firstSql));
-                        if (Bridge::isOk(answer.outcomes.back().error))
+                        if (answer.outcomes.back().errors.empty())
                         {
                             answer.outcomes.push_back(runQuery(block.secondSql));
                         }

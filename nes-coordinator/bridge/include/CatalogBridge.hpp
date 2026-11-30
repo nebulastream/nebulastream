@@ -14,18 +14,18 @@
 
 #pragma once
 
-#include <string>
 #include <string_view>
 #include <unordered_set>
 
 #include <DataTypes/UnboundField.hpp>
 #include <Identifiers/Identifier.hpp>
-#include <Identifiers/Identifiers.hpp>
+#include <OutputFormatters/OutputFormatterDescriptor.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Sinks/SinkDescriptor.hpp>
 #include <Sources/SourceDescriptor.hpp>
 #include <Catalog.hpp>
+#include <InputFormatterDescriptor.hpp>
 #include <Model.hpp>
 
 namespace NES
@@ -37,13 +37,14 @@ struct PlanningTransaction;
 
 /// Implements the optimizer's catalog by calling the Rust coordinator.
 /// All calls run on the transaction of one request.
+/// A call that fails in the coordinator throws `rust::Error`, with the error code at the start of its message.
 class CatalogBridge final : public Catalog
 {
     /// NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members) the request's transaction outlives its catalog
     const Bridge::PlanningTransaction& ctx;
 
 public:
-    explicit CatalogBridge(const Bridge::PlanningTransaction& ctx);
+    explicit CatalogBridge(const Bridge::PlanningTransaction& ctx) : ctx{ctx} { }
 
     [[nodiscard]] std::unordered_set<SourceDescriptor> resolveSource(const Identifier& name) const override;
     SourceDescriptor createAnonymousSource(

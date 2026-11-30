@@ -13,7 +13,7 @@
 add_cxx_bridge(
         nes-coordinator-bridge
         CRATE coordinator_bridge
-        FILES error.rs catalog.rs planner.rs worker.rs coordinator.rs test_context.rs
+        FILES catalog.rs planner.rs worker.rs coordinator.rs test_context.rs
 )
 target_sources(nes-coordinator-bridge PRIVATE
         src/BridgeConfig.cpp
@@ -21,7 +21,6 @@ target_sources(nes-coordinator-bridge PRIVATE
         src/PlannerBridge.cpp
         src/WorkerBridge.cpp)
 target_include_directories(nes-coordinator-bridge
-        PRIVATE .
         PUBLIC include)
 target_link_libraries(nes-coordinator-bridge PUBLIC sql-planner nes-single-node-worker-lib)
 target_link_rust_lib(nes-coordinator-bridge coordinator_bridge)

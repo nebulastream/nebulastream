@@ -14,37 +14,34 @@
 
 #pragma once
 
-#include <cstdint>
-#include <string>
+#include <utility>
 
-#include <nes-coordinator-bridge/error.h>
+#include <cpptrace/from_current.hpp>
+#include <fmt/format.h>
 #include <rust/cxx.h>
 #include <ErrorHandling.hpp>
 
-namespace NES::Bridge
+namespace rust::behavior
 {
-
-/// Converts an exception into the error struct that crosses the FFI boundary, with its code.
-/// A thrown exception would reach Rust as a message only.
-/// Code 0 means no error, and no exception has that code.
-inline BridgeError toBridgeError(const Exception& exception)
+/// Replaces the handler with which cxx converts a C++ exception into the error of a Rust `Result`.
+/// The default handler passes only `what()`, so Rust would lose the error code.
+/// This handler writes the code in front of the message, in the form that `coded` in `src/error.rs` parses.
+/// A `rust::Error` is a failure that Rust raised during the call, which during planning is a catalog failure.
+/// Its message already has that form, so the handler passes it on unchanged.
+/// NOTE: cxx uses this handler only in a bridge module that includes this header.
+/// A module without the include still compiles and uses the default handler, so its C++ failures reach Rust as `UnknownException`.
+/// See https://github.com/dtolnay/cxx/blob/1.0.197/book/src/binding/result.md.
+template <typename Try, typename Fail>
+/// NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward) both handlers call fail, so neither may move from it
+static void trycatch(Try&& func, Fail&& fail) noexcept
 {
-    return {.code = static_cast<uint16_t>(exception.code()), .msg = rust::String{std::string{exception.what()}}};
+    cpptrace::try_catch(
+        std::forward<Try>(func),
+        [&](const ::rust::Error& relayed) { fail(relayed.what()); },
+        [&]
+        {
+            const auto error = NES::wrapExternalException();
+            fail(fmt::format("({}): {}", error.code(), error.what()));
+        });
 }
-
-/// Whether the call that returned this error struct succeeded.
-inline bool isOk(const BridgeError& error)
-{
-    return error.code == 0;
-}
-
-/// Throws the error that a Rust call reported, as an exception with the same code.
-inline void throwIfError(const BridgeError& error)
-{
-    if (!isOk(error))
-    {
-        throw Exception{std::string{error.msg}, error.code};
-    }
-}
-
 }

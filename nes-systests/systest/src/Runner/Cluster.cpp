@@ -17,16 +17,15 @@
 #include <algorithm>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include <Config/Topology.hpp>
 #include <fmt/format.h>
-#include <fmt/ranges.h>
 #include <nes-coordinator-bridge/coordinator.h>
 #include <rust/cxx.h>
 #include <BridgeConfig.hpp>
-#include <BridgeError.hpp>
 
 #include <Configurations/ConfigLiteral.hpp>
 #include <Configurations/ConfigParsing.hpp>
@@ -51,7 +50,9 @@ rust::Box<Bridge::Coordinator> startCoordinator(const Cluster::Config& config)
         return Bridge::start_coordinator(
             Bridge::CatalogBackend::Memory,
             config.mode,
-            std::make_unique<Bridge::PlannerBridge>(config.optimizerConfig, Bridge::defaultHostFor(config.mode)));
+            std::make_unique<Bridge::PlannerBridge>(
+                config.optimizerConfig,
+                config.mode == Bridge::WorkerMode::Embedded ? std::optional{Host{Bridge::embeddedDefaultHost}} : std::nullopt));
     }
     catch (const rust::Error& error)
     {
@@ -98,8 +99,12 @@ void registerWorkers(const Bridge::Coordinator& coordinator, const Cluster::Conf
                                                           {.name = "test file", .literals = testFileConfig}})
                                            .literals
                                      : Schema<LiteralConfigValue, Ordered>{};
-        const auto statement = createWorkerStatement(configured);
-        Bridge::throwIfError(coordinator.submit(rust::Str{statement.data(), statement.size()}, Bridge::WaitMode::None, 0, false).error);
+        if (const auto registered
+            = coordinator.submit(createWorkerStatement(configured), Bridge::WaitMode::None, 0, Bridge::OutputFormat::Text);
+            not registered.errors.empty())
+        {
+            throw Exception{std::string{registered.errors.front().msg}, registered.errors.front().code};
+        }
     }
 }
 

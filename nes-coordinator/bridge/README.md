@@ -24,7 +24,8 @@ The bridge connects the two components while keeping planning decisions within t
 ## Catalog Access During Planning
 
 The C++ planner uses catalog information to understand a statement and decide where a query can run.  
-Through the bridge, it can look up sources, sinks, models, workers, and network connections.
+Through the bridge, it can look up sources, sinks, models, workers, and network connections.  
+It also registers the sources and sinks that a query defines inline, in the transaction of the request.
 
 See the [model README](../model/README.md) for the catalog’s operations and transaction model.
 
@@ -39,7 +40,8 @@ The worker loops and worker communication behavior are described in the [control
 
 Rust and C++ use different representations for statements, query plans, catalog entries, and worker status.  
 The bridge translates these representations as information crosses the language boundary.  
-It also carries error information between the two sides so callers can identify and handle failures.  
+A C++ failure reaches Rust as an exception whose message starts with its error code.  
+A failure of a statement or a wait reaches a C++ frontend as a code and a message in the result of the call.  
 
 ## Testing
 

@@ -15,6 +15,7 @@
 #include <CatalogBridge.hpp>
 
 #include <cstddef>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -47,30 +48,12 @@
 
 namespace NES
 {
-CatalogBridge::CatalogBridge(const Bridge::PlanningTransaction& ctx) : ctx{ctx}
-{
-}
-
 std::unordered_set<SourceDescriptor> CatalogBridge::resolveSource(const Identifier& name) const
 {
     const auto sqlName = name.getOriginalString();
-    const auto [sourceName, schemaJson, sources] = Bridge::resolve_source(ctx, rust::Str{sqlName.data(), sqlName.size()});
-    const auto logicalSourceName = Identifier::parse(std::string{sourceName});
-    const auto schema = CatalogConfig::fromJson<Schema<UnqualifiedUnboundField, Ordered>>(std::string{schemaJson});
-
-    std::unordered_set<SourceDescriptor> result;
-    for (const auto& source : sources)
-    {
-        auto options = CatalogConfig::fromJson<CatalogConfig::ResolvedSourceOptions>(std::string{source.source_config_json});
-        auto formatter = CatalogConfig::fromJson<InputFormatterDescriptor>(std::string{source.parser_config_json});
-        result.emplace(unwrapOrThrow(
-            PhysicalSourceBuilder{
-                GeneralSourceConfig{.host = Host{std::string{source.host_addr}}, .maxInflightBuffers = options.maxInflightBuffers},
-                std::move(options.pluginConfig),
-                std::move(formatter)}
-                .build(PhysicalSourceId{source.id}, schema, logicalSourceName)));
-    }
-    return result;
+    auto descriptors = CatalogConfig::fromJson<std::vector<SourceDescriptor>>(
+        std::string{Bridge::resolve_source(ctx, rust::Str{sqlName.data(), sqlName.size()})});
+    return {std::make_move_iterator(descriptors.begin()), std::make_move_iterator(descriptors.end())};
 }
 
 SourceDescriptor CatalogBridge::createAnonymousSource(
@@ -81,9 +64,9 @@ SourceDescriptor CatalogBridge::createAnonymousSource(
     InputFormatterDescriptor formatter)
 {
     CatalogConfig::ResolvedSourceOptions sourceOptions{
-        .maxInflightBuffers = generalConfig.maxInflightBuffers, .pluginConfig = std::move(pluginConfig)};
+        .maxInflightBuffers = generalConfig.maxInflightBuffers, .pluginSourceConfig = std::move(pluginConfig)};
 
-    const auto sourceType = sourceOptions.pluginConfig.getType().getOriginalString();
+    const auto sourceType = sourceOptions.pluginSourceConfig.getType().getOriginalString();
     const auto [id, hostAddr] = Bridge::create_anonymous_source(
         ctx,
         kind == ConnectorKind::Internal,
@@ -94,27 +77,15 @@ SourceDescriptor CatalogBridge::createAnonymousSource(
     generalConfig.host = Host{std::string{hostAddr}};
 
     return unwrapOrThrow(
-        PhysicalSourceBuilder{std::move(generalConfig), std::move(sourceOptions.pluginConfig), std::move(formatter)}.build(
+        PhysicalSourceBuilder{std::move(generalConfig), std::move(sourceOptions.pluginSourceConfig), std::move(formatter)}.build(
             PhysicalSourceId{id}, std::move(schema)));
 }
 
 SinkDescriptor CatalogBridge::getSinkDescriptor(const Identifier& sinkName) const
 {
     const auto sqlName = sinkName.getOriginalString();
-    const auto [id, name, hostAddr, schemaJson, configJson] = Bridge::get_sink_descriptor(ctx, rust::Str{sqlName.data(), sqlName.size()});
-
-    auto options = CatalogConfig::fromJson<CatalogConfig::ResolvedSinkOptions>(std::string{configJson});
-    return SinkDescriptor::createNamed(
-        SinkId{id},
-        Identifier::parse(std::string{name}),
-        CatalogConfig::fromJson<Schema<UnqualifiedUnboundField, Ordered>>(std::string{schemaJson}),
-        GeneralSinkConfig{
-            .host = Host{std::string{hostAddr}},
-            .addTimestamp = options.addTimestamp,
-            .backpressureUpperThreshold = options.backpressureUpperThreshold,
-            .backpressureLowerThreshold = options.backpressureLowerThreshold},
-        std::move(options.pluginConfig),
-        std::move(options.outputFormatter));
+    return CatalogConfig::fromJson<SinkDescriptor>(
+        std::string{Bridge::get_sink_descriptor(ctx, rust::Str{sqlName.data(), sqlName.size()})});
 }
 
 SinkDescriptor CatalogBridge::createAnonymousSink(
@@ -128,18 +99,18 @@ SinkDescriptor CatalogBridge::createAnonymousSink(
         .addTimestamp = generalConfig.addTimestamp,
         .backpressureUpperThreshold = generalConfig.backpressureUpperThreshold,
         .backpressureLowerThreshold = generalConfig.backpressureLowerThreshold,
-        .pluginConfig = std::move(pluginConfig),
-        .outputFormatter = std::move(formatter)};
+        .pluginSinkConfig = std::move(pluginConfig),
+        .outputFormatterDescriptor = std::move(formatter)};
 
-    /// A schema-less anonymous sink (for example INTO Void() with no target schema) is stored with a null schema.
-    /// Its schema is inferred later from the query output at the sink operator.
+    /// The catalog stores a null schema for an anonymous sink without one, for example `INTO Void()` with no target schema.
+    /// The sink operator infers its schema later from the output of the query.
     const auto schemaJson = std::visit(
         Overloaded{
             [](std::monostate) { return std::string{"null"}; },
             [](const auto& fields) { return rfl::json::write(*ReflectionContext{}.reflect(*fields)); }},
         schema);
 
-    const auto sinkType = sinkOptions.pluginConfig.getType().getOriginalString();
+    const auto sinkType = sinkOptions.pluginSinkConfig.getType().getOriginalString();
     const auto [id, hostAddr] = Bridge::create_anonymous_sink(
         ctx,
         kind == ConnectorKind::Internal,
@@ -153,8 +124,8 @@ SinkDescriptor CatalogBridge::createAnonymousSink(
         SinkId{id},
         std::move(schema),
         std::move(generalConfig),
-        std::move(sinkOptions.pluginConfig),
-        std::move(sinkOptions.outputFormatter));
+        std::move(sinkOptions.pluginSinkConfig),
+        std::move(sinkOptions.outputFormatterDescriptor));
 }
 
 PlacementTopology CatalogBridge::getPlacementTopology() const
@@ -175,7 +146,7 @@ PlacementTopology CatalogBridge::getPlacementTopology() const
     edges.reserve(links.size());
     for (const auto& [source, target] : links)
     {
-        edges.emplace_back(Host{std::string{source}}, Host{std::string{target}});
+        edges.emplace_back(std::string{source}, std::string{target});
     }
     return {.graph = NetworkTopology::create(nodes, edges), .workers = std::move(workers)};
 }

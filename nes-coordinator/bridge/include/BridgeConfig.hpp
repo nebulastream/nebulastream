@@ -16,30 +16,26 @@
 
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <string>
 #include <string_view>
 
 #include <Configurations/ConfigLiteral.hpp>
-#include <Identifiers/Identifiers.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <rust/cxx.h>
 
-/// Frontend startup configuration and worker options stored in the catalog.
 namespace NES::Bridge
 {
 
 enum class WorkerMode : uint8_t;
-class PlannerBridge;
+struct PlannerBridge;
 struct ResolvedSourceConfig;
 
+/// The host of a source or sink whose statement sets none, for a coordinator with embedded workers.
 inline constexpr std::string_view embeddedDefaultHost = "localhost:8080";
 
-/// The frontend's fallback host for SQL statements that omit a HOST clause.
-[[nodiscard]] std::optional<Host> defaultHostFor(WorkerMode mode);
-
-/// Loads the optimizer subtree of the CLI setup. An empty setup uses the schema defaults.
+/// Loads the optimizer subtree of the CLI setup.
+/// An empty setup uses the schema defaults.
 std::unique_ptr<PlannerBridge> make_planner_from_setup(rust::Str setupYaml, WorkerMode mode);
 
 /// Validates connector settings from CLI YAML and serializes the resolved settings for the catalog.
@@ -54,10 +50,6 @@ struct SplitConfig
 
 /// Splits options into those under `optimizer` and all others, which belong to the worker.
 SplitConfig splitOptimizerConfig(const Schema<LiteralConfigValue, Ordered>& literals);
-
-/// Reads options from a JSON object of dotted names and values,
-/// for example `{"worker.query_engine.number_of_worker_threads": "4"}`.
-Schema<LiteralConfigValue, Ordered> literalsFromJson(const std::string& json);
 
 /// Renders one option as it is written in a SET clause:
 /// `'4' AS "worker"."query_engine"."number_of_worker_threads"`.

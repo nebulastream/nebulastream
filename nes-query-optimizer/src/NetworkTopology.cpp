@@ -14,6 +14,7 @@
 
 #include <NetworkTopology.hpp>
 
+#include <cstdint>
 #include <functional>
 #include <ostream>
 #include <ranges>

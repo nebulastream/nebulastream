@@ -15,7 +15,7 @@ mod start;
 
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand};
-use coordinator_bridge::WorkerMode;
+use coordinator_bridge::{WorkerMode, coded};
 use futures::future::join_all;
 use model::database::StateBackend;
 use model::identifier::QueryId;
@@ -34,6 +34,7 @@ unsafe extern "C" {
     fn nebucli_enable_debug_logging();
 }
 
+/// Bounds the wait for a query to run after `start`, and for a query to terminate after `stop` without `--wait`.
 pub(crate) const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Parser)]
@@ -59,7 +60,7 @@ struct Cli {
 enum Command {
     /// Submit queries from setup file or CLI args
     Start {
-        /// Block until all queries reach the Completed state, not just Running
+        /// Block until all queries reach the Completed state, not only Running
         #[arg(long = "until-completed")]
         until_completed: bool,
         #[arg(trailing_var_arg = true)]
@@ -69,13 +70,13 @@ enum Command {
     Stop {
         #[arg(required = true)]
         query_ids: Vec<i64>,
-        /// Wait up to N seconds for queries to reach a terminal state
+        /// Wait up to N seconds, instead of the default timeout, for the queries to reach a terminal state
         #[arg(long, short)]
         wait: Option<u64>,
     },
-    /// Show query or worker status
+    /// Show the given queries, or all queries, with their fragments and the state of each fragment's worker
     Status {
-        /// Wait up to N seconds for fragments to be polled freshly
+        /// Wait up to N seconds for a status of every fragment that is newer than this request
         #[arg(long, short)]
         wait: Option<u64>,
         query_ids: Vec<i64>,
@@ -99,7 +100,7 @@ fn run_inner() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
     if cli.debug {
-        // SAFETY: the C++ entry point defines this function after it has set up the logger.
+        // SAFETY: the C++ entry point sets up the logger before it calls into Rust, and the function takes no arguments.
         unsafe { nebucli_enable_debug_logging() };
     }
 
@@ -113,13 +114,18 @@ fn run_inner() -> anyhow::Result<()> {
             let (setup, yaml) = start::load_setup_file(cli.setup.as_deref())?;
             (
                 Some(setup),
-                coordinator_bridge::make_planner_from_setup(&yaml, mode)?,
+                coordinator_bridge::make_planner_from_setup(&yaml, mode).map_err(coded)?,
             )
         }
-        _ => (None, coordinator_bridge::make_planner_from_setup("", mode)?),
+        // `stop` and `status` plan no SQL, but the coordinator does not start without a planner, so they get a default one.
+        _ => (
+            None,
+            coordinator_bridge::make_planner_from_setup("", mode).map_err(coded)?,
+        ),
     };
     let runtime = Runtime::new().context("failed to create coordinator runtime")?;
     runtime.block_on(async {
+        // Every invocation is a new process, so the catalog is on disk, where `stop` and `status` find the queries of an earlier `start`.
         let client = coordinator_bridge::start(StateBackend::Sqlite, mode, planner).await?;
         run_command(&client, cli.command, setup, cli.embedded).await
     })
@@ -229,6 +235,7 @@ async fn run_command(
             println!("{}", serde_json::to_string_pretty(&output)?);
         }
         Command::Dump { queries } => {
+            // EXPLAIN plans a query against the catalog, so the catalog needs the sources and sinks of the setup file.
             let file_queries = start::send_setup(client, setup.unwrap(), embedded).await?;
             let queries = if queries.is_empty() {
                 file_queries

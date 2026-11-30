@@ -13,7 +13,7 @@
 */
 
 //! The FFI surface between the C++ side and the Rust coordinator, one bridge module per file.
-//! Every bridge reports failures through the same error struct.
+//! `error.rs` describes how a failure crosses the boundary in each direction.
 
 mod catalog;
 mod coordinator;
@@ -26,4 +26,5 @@ pub use coordinator::ffi::{
     WorkerMode, make_planner_from_setup, resolve_setup_sink, resolve_setup_source,
 };
 pub use coordinator::start;
+pub use error::coded;
 pub use planner::ffi::PlannerBridge;

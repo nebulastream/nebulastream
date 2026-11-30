@@ -31,10 +31,8 @@
 #include <SQLQueryParser/AntlrSQLQueryParser.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <fmt/format.h>
-#include <fmt/ranges.h>
 #include <nes-coordinator-bridge/coordinator.h>
 #include <rust/cxx.h>
-#include <BridgeError.hpp>
 #include <ErrorHandling.hpp>
 #include <replxx.hxx>
 
@@ -49,11 +47,10 @@ struct Repl::Impl
     std::unique_ptr<replxx::Replxx> rx;
     bool interactiveMode = true;
     ErrorBehaviour errorBehaviour;
-    bool jsonOutput;
+    Bridge::OutputFormat outputFormat;
     unsigned int exitCode = 0;
     std::vector<int64_t> createdQueries;
 
-    /// Commands
     static constexpr auto HELP_CMD = "help";
     static constexpr auto QUIT_CMD = "quit";
     static constexpr auto EXIT_CMD = "exit";
@@ -64,14 +61,14 @@ struct Repl::Impl
     Impl(
         Bridge::Coordinator& coordinator,
         const ErrorBehaviour errorBehaviour,
-        const bool jsonOutput,
+        const Bridge::OutputFormat outputFormat,
         const bool interactiveMode,
         std::stop_token stopToken)
         : coordinator(coordinator)
         , stopToken(std::move(stopToken))
         , interactiveMode(interactiveMode)
         , errorBehaviour(errorBehaviour)
-        , jsonOutput(jsonOutput)
+        , outputFormat(outputFormat)
     {
         if (interactiveMode)
         {
@@ -89,7 +86,6 @@ struct Repl::Impl
 
         rx->set_word_break_characters(" \t\n\r");
 
-        /// Set up hints
         rx->set_hint_callback(
             [](const std::string& input, int&, replxx::Replxx::Color& color) -> std::vector<std::string>
             {
@@ -192,8 +188,8 @@ struct Repl::Impl
                   << "Docs: " << accent << "https://docs.nebula.stream/" << reset << "\n\n";
     }
 
-    /// This method should handle "regular" errors, such as from parsing user input or being unable to execute statements.
-    /// The try-catch in the main-loop should only catch unexpected errors.
+    /// Reports an error that user input caused, such as SQL that does not parse or a statement that the coordinator rejects.
+    /// Throws the error when the error behaviour is FAIL_FAST.
     void handleError(const auto& error)
     {
         NES_ERROR("Error encountered: {}", error.what());
@@ -280,7 +276,6 @@ struct Repl::Impl
             }
             else if (!interactiveMode)
             {
-                /// Use std::getline for non-interactive mode
                 std::getline(std::cin, line);
                 if (std::cin.eof())
                 {
@@ -289,7 +284,6 @@ struct Repl::Impl
             }
             else
             {
-                /// Use Replxx for interactive mode
                 line = rx->input(getPrompt());
             }
 
@@ -343,7 +337,6 @@ struct Repl::Impl
                 throw QueryInvalid("too many closing parenthesis");
             }
 
-            /// Check if the line ends with a semicolon
             if (!line.empty() && line.back() == ';')
             {
                 break;
@@ -371,19 +364,19 @@ struct Repl::Impl
 
     bool executeStatement(const std::string& query)
     {
-        const auto outcome = coordinator.submit(rust::Str{query.data(), query.size()}, Bridge::WaitMode::None, 0, jsonOutput);
-        if (not Bridge::isOk(outcome.error))
+        const auto outcome = coordinator.submit(query, Bridge::WaitMode::None, 0, outputFormat);
+        if (not outcome.errors.empty())
         {
-            const auto messages
-                = outcome.errors | std::views::transform([](const Bridge::BridgeError& error) { return std::string{error.msg}; });
-            handleError(Exception{fmt::format("{}", fmt::join(messages, "\n")), outcome.error.code});
+            /// With WaitMode::None, a failed statement has exactly one error.
+            /// Several errors come only from the fragments of a query that failed during a wait.
+            handleError(Exception{std::string{outcome.errors.front().msg}, outcome.errors.front().code});
             return false;
         }
         if (outcome.query_status != Bridge::QueryStatus::NoQuery)
         {
             createdQueries.push_back(outcome.query_id);
         }
-        std::cout << std::string_view{outcome.result.data(), outcome.result.size()} << '\n';
+        std::cout << outcome.result << '\n';
         std::flush(std::cout);
         return true;
     }
@@ -416,7 +409,6 @@ struct Repl::Impl
                 }
                 else
                 {
-                    /// Use Replxx for interactive mode
                     const auto* const result = rx->input(getPrompt());
                     if (result == nullptr)
                     {
@@ -432,13 +424,11 @@ struct Repl::Impl
                     continue;
                 }
 
-                /// Add to history (only in interactive mode)
                 if (interactiveMode)
                 {
                     rx->history_add(input);
                 }
 
-                /// Check if it's a command
                 if (isCommand(input))
                 {
                     if (handleCommand(input))
@@ -448,7 +438,6 @@ struct Repl::Impl
                     continue;
                 }
 
-                /// Check if it's a single-line SQL query
                 auto trim = [](const std::string& str) -> std::string
                 {
                     const size_t start = str.find_first_not_of(" \t\n\r");
@@ -492,8 +481,12 @@ struct Repl::Impl
 };
 
 Repl::Repl(
-    Bridge::Coordinator& coordinator, ErrorBehaviour errorBehaviour, bool jsonOutput, bool interactiveMode, std::stop_token stopToken)
-    : impl(std::make_unique<Impl>(coordinator, errorBehaviour, jsonOutput, interactiveMode, std::move(stopToken)))
+    Bridge::Coordinator& coordinator,
+    ErrorBehaviour errorBehaviour,
+    Bridge::OutputFormat outputFormat,
+    bool interactiveMode,
+    std::stop_token stopToken)
+    : impl(std::make_unique<Impl>(coordinator, errorBehaviour, outputFormat, interactiveMode, std::move(stopToken)))
 {
 }
 

@@ -15,6 +15,7 @@
 #pragma once
 
 #include <nes-coordinator-bridge/coordinator.h>
+#include <rust/cxx.h>
 
 #include <Config/Topology.hpp>
 #include <Configurations/ConfigLiteral.hpp>

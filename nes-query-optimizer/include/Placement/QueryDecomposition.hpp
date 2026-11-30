@@ -42,7 +42,7 @@ public:
         std::reference_wrapper<const PlacementTopology> placementTopology,
         QueryOptimizerNetworkConfiguration networkConfiguration);
 
-    std::unordered_map<Host, std::vector<LogicalPlan>> decompose(const LogicalPlan& placedPlan) const;
+    [[nodiscard]] std::unordered_map<Host, std::vector<LogicalPlan>> decompose(const LogicalPlan& placedPlan) const;
 };
 
 }
