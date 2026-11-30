@@ -948,3 +948,35 @@ Per frame, det2 takes about 135-185 ms and the mapper about 145-175 ms of throug
 151 ms per frame over this video's sizes (one session, one thread, with the planning on size changes), the mapper alone
 40 ms at 22 helmets. Not checked yet: why the mapper is that much slower in NES (a candidate is its Loop, which evaluates
 its condition on the CPU after each helmet and so waits for the GPU each time, while det2 runs concurrently).
+
+### M4: what the GPU stages wait for (2026-11-30)
+
+The CPU profile only sees threads while they run. `perf_offcpu.py` (commit 3d99151e17) uses a recording with the events
+`cpu-clock/freq=49/` and `context-switches/period=1/` (both with call stacks; perf cannot read the scheduler tracepoints
+here): a context switch starts a wait, the thread's next sample ends it, and the wait goes to the user-space stack at the
+switch. Recorded for 20 s in the middle of the processing (all models on the GPU, 4 threads each, pool with shrinking):
+
+```
+perf record -e 'cpu-clock/freq=49/' -e 'context-switches/period=1/' -g -p <systest pid> -o OUT/offcpu.data -- sleep 20
+perf script -i OUT/offcpu.data -F comm,tid,time,event,ip,sym,dso | python3 perf_offcpu.py DataSrc 25 4
+```
+
+The source threads (inference threads included) ran 41 s and waited 222 s. Most of the waiting is inside the CUDA driver in
+management calls, not in waits for GPU work: `cuLaunchKernel` 29.5 s, `cuEventDestroy` 21.1 s and `cuEventCreate` 13.2 s
+(events per run), `cuCtxGetLimit` from cuBLASLt 11.8 s and cuDNN 10.4 s, `cuMemAlloc`/`cuMemFree` 10.2 s,
+`cuFuncSetAttribute` (cuDNN) 6.0 s. (About 39 s are CUDA's own idle helper threads, 35 s our source and backpressure
+waits.) All 12 inference threads share one CUDA context; that the driver serializes these calls with a lock is inferred
+from which calls block, not checked in the driver.
+
+Threads per model, traced, otherwise the same:
+
+| Threads per model | det2 per inference | mapper per inference | Stages done after | Query |
+|---|---|---|---|---|
+| 1 | 235 ms | 189 ms | 127 s | 219 s |
+| 2 | 398 ms | 368 ms | 110 s | 197 s |
+| 4 | 733 ms | 705 ms | 106 s | 195 s |
+
+Time per inference grows nearly in proportion to the threads, so the throughput hardly changes: the GPU stages pass
+through something that one thread uses at a time, while the GPU is busy 30-37 % of the time. Each frame makes many such
+driver calls (a launch per kernel, events per run, cuDNN's queries per convolution; the mapper repeats them per helmet in
+its Loop), so fewer calls per frame (batching several frames into one run, CUDA graphs) is the lever, not more threads.
