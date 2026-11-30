@@ -14,7 +14,9 @@
 
 #include <EventTraceStatisticListener.hpp>
 
+#include <cstddef>
 #include <cstdint>
+#include <random>
 #include <unordered_map>
 #include <variant>
 #include <Listeners/SystemEventListener.hpp>
@@ -32,13 +34,29 @@ namespace NES
 namespace
 {
 /// Task events arrive for every task, so each thread keeps the tags of the queries it has seen instead of formatting the QueryId
-/// every time.
+/// every time. The cache has a fixed size, so its memory does not grow with the number of queries.
+constexpr size_t TAG_CACHE_SIZE = 256;
+
 uint64_t tagOf(const QueryId& queryId)
 {
     thread_local std::unordered_map<QueryId, uint64_t> tags;
+    thread_local std::minstd_rand random;
     if (const auto it = tags.find(queryId); it != tags.end())
     {
         return it->second;
+    }
+    if (tags.size() >= TAG_CACHE_SIZE)
+    {
+        /// Evicts the first entry from a random bucket on.
+        for (auto bucket = random() % tags.bucket_count();; bucket = (bucket + 1) % tags.bucket_count())
+        {
+            if (tags.bucket_size(bucket) > 0)
+            {
+                const auto victim = tags.begin(bucket)->first;
+                tags.erase(victim);
+                break;
+            }
+        }
     }
     return tags.emplace(queryId, EventTrace::queryTag(fmt::format("{}", queryId))).first->second;
 }
