@@ -1,0 +1,12 @@
+new det2, CPU provider at 768x1408: largest differences to the old det2 on the CPU: centers 2.98e-07, offsets 1.79e-04
+new det2, CPU provider at 1600x2880: largest differences to the old det2 on the CPU: centers 8.05e-07, offsets 1.56e-04
+TensorRT fp32: session created in 34 s
+new det2, TensorRT fp32 at 768x1408: largest differences to the old det2 on the CPU: centers 3.41e-04, offsets 3.55e-01
+new det2, TensorRT fp32 at 1600x2880: largest differences to the old det2 on the CPU: centers 1.08e-03, offsets 2.70e-01
+new det2, TensorRT fp32 at 768x1408: 16.1 ms per run
+new det2, TensorRT fp32 at 1600x2880: 44.1 ms per run
+TensorRT fp16: session created in 32 s
+new det2, TensorRT fp16 at 768x1408: largest differences to the old det2 on the CPU: centers 1.58e-03, offsets 1.43e+00
+new det2, TensorRT fp16 at 1600x2880: largest differences to the old det2 on the CPU: centers 5.93e-03, offsets 2.55e+00
+new det2, TensorRT fp16 at 768x1408: 9.0 ms per run
+new det2, TensorRT fp16 at 1600x2880: 22.7 ms per run

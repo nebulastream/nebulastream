@@ -1197,3 +1197,42 @@ mostly moving and clearing memory for large values. Not done yet:
   from the CPU.
 - NES could reuse large buffers instead of new memory per value.
 - An emit could pass VARSIZED values on without a copy.
+
+### M4: det2 resizes the frame itself (2026-11-30)
+
+det2's input was the frame resized by the UDF `resize_bicubic` on the CPU: float32, about 55 MB per frame at the mean
+Sideline size (1600×2880: the zoom to helmets of about 25 pixels, 5.0 times the pixels, and 4 bytes instead of 1 per
+value). `export_det2_resize.py` exports det2 with the resize inside (`resize_bicubic_gather`): inputs frame (uint8
+[1, 720, 1280, 3], 2.8 MB) and hw. It is the arithmetic of the UDF (TensorFlow's keys table, weights outside the image
+dropped and normalized, y first, then x, each tap added in float32 in the same order) with Gather. The sample
+positions and table offsets are int32 constants for every output size 64·k (k = 1..62), computed with the UDF's float32
+arithmetic. stage2_hw only gives multiples of 64, so other sizes are not supported. Computed in the graph, TensorRT FP16
+evaluated the positions in half precision: wrong pixels, NaN in the outputs. Computed exactly in int32, they differed
+from TensorFlow's float32 rounding at some sizes (up to 7.6e-4).
+
+- Resize against `tf.image.resize(method="bicubic")` at 1600×2880, 768×1408, 320×512, 2240×3968: 0 different values.
+- `check_det2_resize.py` (`results/check_det2_resize.txt`), against the old det2 on the CPU fed with TensorFlow's resize:
+  CPU provider at most 1.8e-4 (offsets); TensorRT FP32 0.36 and FP16 2.55, the same order as the old det2 on TensorRT.
+  TensorRT FP32 / FP16 at 1600×2880: 44 / 23 ms per run (old det2 with the image input: 55 / 41 ms).
+
+M4 (gen_m4_test.py with M4_DET2_RESIZE=1, models in `/data-ssd/lukas/kaggle-nfl/m2/onnx-m4-trt-resize` with the profile
+`hw:192x320 / hw:1600x2880 / hw:2240x3968`, TensorRT FP16, no arena shrinking, glibc keeps freed memory; trace13 and
+trace14): frames through the models 22-23 s (before 31 s), the query 38 s (before 46 s), score 0.9827 (unweighted 0.9537;
+531 rows differ from trace12). det2 runs no longer plan per shape (4 of 509 runs with new shapes: one per session).
+
+**Correction of the phases above.** systest prints the query's own run time ("FAILED in ... ms"; FAILED only as the
+expected result is a placeholder). What I called "after the last frame" is mostly the shutdown of the worker after the
+query, not query work. During the shutdown, the main thread is in `NodeEngine::~NodeEngine` → `BufferManager::destroy()`,
+which reads the control block of every buffer in the pool (64 GB budget). A profile of 20 s of this phase
+(`after1.data`) shows only that thread busy. The query times:
+
+| Run | Query | Whole systest process |
+|---|---|---|
+| CUDA provider (trace4_noloop) | 106 s | 181 s |
+| TensorRT FP16 (trace10) | 59 s | 132 s |
+| + no arena shrinking, glibc keeps freed memory (trace12) | 46 s | 113 s |
+| + det2 resizes the frame (trace13 / trace14) | 38 s | 169 / 160 s |
+
+That the shutdown takes 60-120 s because it touches pages of the 64 GB pool for the first time is not checked; it
+does not count in the query time, but it slows each run. 509 frames in 38 s is 13.4 frames per second for the whole
+query; real time for this video (509 frames at 59.94 per second) is 8.5 s.

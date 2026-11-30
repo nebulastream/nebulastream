@@ -14,7 +14,8 @@
 the tracking file to the submission rows. The expected result is a placeholder: m4_submission.py turns the result file
 into a submission and score_submission.py scores it. The test goes to queries/generated/ (not committed: absolute paths).
 Run it with NES_UDF_PATH pointing to udfs/. M4_ONNX_DIR sets the directory of the models (default KAGGLE_DIR/m2/onnx),
-M4_SET_DET1, M4_SET_DET2 and M4_SET_MAPPER the options of a model (CREATE MODEL ... SET (...)).
+M4_SET_DET1, M4_SET_DET2 and M4_SET_MAPPER the options of a model (CREATE MODEL ... SET (...)). With M4_DET2_RESIZE=1,
+det2 takes the frame and hw and resizes on its own (export_det2_resize.py); the UDF resize_bicubic is not used.
 Usage: python3 gen_m4_test.py KAGGLE_DIR GAME_PLAY VIEW [MAX_FRAMES]"""
 
 import os
@@ -61,12 +62,17 @@ TRACKING = f"""(SELECT f_frame AS t_frame, pack_tracking(pl_player, p_x, p_y) AS
    GROUP BY f_frame
    WINDOW TUMBLING(fts, SIZE 1 HOUR))"""
 
+det2_resize = os.environ.get("M4_DET2_RESIZE") == "1"
+DET2_INPUT = ("SELECT fno, frame, hw, helmet_size" if det2_resize
+              else "SELECT fno, frame, hw, helmet_size, ASSERT_NOT_NULL(resize_bicubic(frame, hw)) AS image")
+DET2_INPUTS = "frame VARSIZED, hw VARSIZED" if det2_resize else "image VARSIZED, hw VARSIZED"
+
 # Per frame, the models and the code between them (as milestone M2, with the 7 helmet columns of the notebook).
 MODELS = f"""MODEL_INFERENCE(mapper,
   (SELECT fno, frame, helmet_size, helmets, ASSERT_NOT_NULL(mapper_boxes7(helmets)) AS boxes
    FROM (SELECT fno, frame, helmet_size, helmets7(offsets, centers, hw) AS helmets
          FROM MODEL_INFERENCE(det2,
-           (SELECT fno, frame, hw, helmet_size, ASSERT_NOT_NULL(resize_bicubic(frame, hw)) AS image
+           ({DET2_INPUT}
             FROM (SELECT fno, frame, ASSERT_NOT_NULL(stage2_hw(boxes, scores)) AS hw, ASSERT_NOT_NULL(map_size(boxes, scores)) AS helmet_size
                   FROM MODEL_INFERENCE(det1,
                     (SELECT number + UINT64(1) AS fno, pixels AS frame FROM (SELECT frame AS number, image AS pixels FROM frames{limit})))))))))"""
@@ -92,7 +98,7 @@ INPUT (frame VARSIZED)
 OUTPUT (boxes VARSIZED, scores VARSIZED){settings['DET1']};
 
 CREATE MODEL det2 ('{onnx}/det2.onnx')
-INPUT (image VARSIZED, hw VARSIZED)
+INPUT ({DET2_INPUTS})
 OUTPUT (centers VARSIZED, offsets VARSIZED){settings['DET2']};
 
 CREATE MODEL mapper ('{onnx}/mapper')
