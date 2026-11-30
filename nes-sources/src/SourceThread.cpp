@@ -141,7 +141,15 @@ SourceImplementationTermination dataSourceThreadRoutine(
 
         /// The fill span ends when the engine receives the emitted buffer, see EventTrace::sourceEmitted.
         NES_EVENT_SOURCE_BEGIN(SourceFill);
-        const auto fillTupleResult = source.fillTupleBuffer(*emptyBuffer, stopToken);
+        const auto fillTupleResult = [&]
+        {
+            /// A failed fill emits no buffer, so sourceEmitted does not end the span.
+            SCOPE_FAIL
+            {
+                NES_EVENT_SOURCE_END(SourceFill);
+            };
+            return source.fillTupleBuffer(*emptyBuffer, stopToken);
+        }();
 
         if (!fillTupleResult.isEoS())
         {
@@ -153,6 +161,8 @@ SourceImplementationTermination dataSourceThreadRoutine(
         else
         {
             NES_EVENT_SOURCE_END(SourceFill);
+            /// The watermark buffer that follows EoS has no fill span, so sourceEmitted must not end one for it.
+            NES_EVENT(EventTrace::sourceState.traced = false);
             if (stopToken.stop_requested())
             {
                 return {SourceImplementationTermination::StopRequested};
