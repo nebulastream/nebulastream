@@ -980,3 +980,25 @@ Time per inference grows nearly in proportion to the threads, so the throughput 
 through something that one thread uses at a time, while the GPU is busy 30-37 % of the time. Each frame makes many such
 driver calls (a launch per kernel, events per run, cuDNN's queries per convolution; the mapper repeats them per helmet in
 its Loop), so fewer calls per frame (batching several frames into one run, CUDA graphs) is the lever, not more threads.
+
+### M4: transfers and the upper bound of one GPU (2026-11-30)
+
+**Transfers are not the limit.** Per frame of 57594_000923 Sideline (mean det2 input 4.56 megapixels): det1 2.8 MB in
+(uint8 frame) and 4.5 MB out, det2 about 55 MB in (float32 image) and 23 MB out, mapper 2.8 MB in and little out: about
+88 MB per frame. At the 5 frames per second of the GPU runs that is about 0.44 GB/s, a few percent of PCIe 4.0 ×16
+(about 25 GB/s from pinned memory, less from pageable memory).
+
+**Upper bound without batching** (`gpu_roof.py`: each model alone, warm, same input size each run, batch 1):
+
+| Model | Per inference | GPU busy |
+|---|---|---|
+| det1 | 14.1 ms | 93 % |
+| det2 at 1600×2880 (mean Sideline size) | 68.5 ms | 93 % |
+| det2 at 768×1408 (a typical Endzone size) | 17.7 ms | 92 % |
+| mapper, 22 helmets | 33.9 ms | 59 % |
+
+det1 and det2 alone are bound by GPU compute. One after another, a frame needs about 117 ms on a mean Sideline frame
+(about 8.6 frames per second) and about 66 ms on an Endzone frame (about 15 per second). The GPU runs in NES reached about
+5 frames per second on the Sideline video, about 60 % of that bound. Real time (59.94 frames per second, 16.7 ms per
+frame) is about 7 times beyond this bound on Sideline and about 4 times on Endzone; reaching it needs more GPU work per
+frame done faster (half precision, TensorRT, batching), a second GPU, or both, besides the CPU stages and steps 3-5.
