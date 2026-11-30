@@ -13,6 +13,9 @@
 */
 
 #pragma once
+#include <thread>
+#include <unordered_set>
+#include <vector>
 #include <DistributedQuery.hpp>
 
 namespace NES
@@ -41,27 +44,35 @@ public:
 
     ~QuerySupervisor()
     {
-        repairThread.request_stop();
-        repairThread.join();
+        coordinatorThread.request_stop();
+        if (coordinatorThread.joinable())
+        {
+            coordinatorThread.join();
+        }
+        stopRegionSupervisors();
         heartbeatThreads.clear();
     }
 
 private:
-    using DistributedQueryGuard = decltype(std::declval<folly::Synchronized<DistributedQuery>&>().tryWLock());
-
-    void spawnRepairThread();
+    void spawnSupervisor();
     void spawnHeartbeatThreads();
-    std::unordered_set<LocalQuery*>
-    collectQueriesToRestart(DistributedQueryGuard& guard, std::unordered_set<LocalQuery*>& missingQueries);
-    void collectQueriesToRestartDFS(DistributedQueryGuard& guard, LocalQuery* root, std::unordered_set<LocalQuery*>& queriesToRestart);
-    void rewriteInternalChannels(DistributedQueryGuard& guard, const std::unordered_set<LocalQuery*>& queries);
+    void spawnRegionSupervisors();
+    void regionSupervisor(std::stop_token st, RegionAssignment::RegionId region, std::vector<LocalQuery*>& regionQueries);
+    std::unordered_set<LocalQuery*> collectQueriesToRestart(
+        DistributedQuery& query,
+        RegionAssignment::RegionId region,
+        std::vector<LocalQuery*>& members,
+        std::unordered_set<LocalQuery*>& missingQueries);
+    void collectQueriesToRestartDFS(DistributedQuery& query, LocalQuery* root, std::unordered_set<LocalQuery*>& queriesToRestart);
+    void rewriteInternalChannels(const std::unordered_set<LocalQuery*>& queries);
     void restartQueries(const std::unordered_set<LocalQuery*>& queries);
-    bool checkQueryCompletion(DistributedQueryGuard& guard);
-    std::unordered_set<LocalQuery*> findMissingQueries(DistributedQueryGuard& guard);
+    std::unordered_set<LocalQuery*> findMissingQueries(std::vector<LocalQuery*>& regionQueries);
+    void stopRegionSupervisors();
 
     QueryManager& queryManager;
     folly::Synchronized<DistributedQuery>& syncDistributedQuery;
-    std::jthread repairThread;
+    std::jthread coordinatorThread;
+    std::vector<std::jthread> regionThreads;
     std::vector<std::jthread> heartbeatThreads;
     RecoveryMode recoveryMode;
 };

@@ -13,6 +13,7 @@ Licensed under the Apache License, Version 2.0 (the "License");
 */
 
 #include <chrono>
+#include <memory>
 #include <optional>
 #include <string>
 #include <thread>
@@ -53,7 +54,8 @@ std::optional<std::string> channelOf(const SinkLogicalOperator& sink)
 
 void QuerySupervisor::begin()
 {
-    spawnRepairThread();
+    spawnRegionSupervisors();
+    spawnSupervisor();
     spawnHeartbeatThreads();
 }
 
@@ -80,31 +82,20 @@ void QuerySupervisor::spawnHeartbeatThreads()
     }
 }
 
-void QuerySupervisor::spawnRepairThread()
+void QuerySupervisor::spawnSupervisor()
 {
-    repairThread = std::jthread(
+    coordinatorThread = std::jthread(
         [this](std::stop_token st)
         {
-            bool recoveryFlag = false;
             while (!st.stop_requested())
             {
-                if (!recoveryFlag)
-                {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-                } else
-                {
-                    // After the first missing query, wait just little longer for more missing queries (clustered failures)
-                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
 
                 auto distributedQuery = syncDistributedQuery.tryWLock();
-
                 if (st.stop_requested())
                 {
-                    // avoid going into another iteration after the query was stopped
                     return;
                 }
-
                 if (!distributedQuery)
                 {
                     continue;
@@ -113,6 +104,7 @@ void QuerySupervisor::spawnRepairThread()
                 /// check if query has finished (either succesful or failed); if so, tear down and stop the supervisor threads
                 if (distributedQuery->checkQueryCompletion())
                 {
+                    stopRegionSupervisors();
                     std::vector<std::jthread> stopThreads{};
                     for (auto [_, query] : distributedQuery->iterate())
                     {
@@ -123,82 +115,122 @@ void QuerySupervisor::spawnRepairThread()
                     heartbeatThreads.clear();
                     return;
                 }
-
-                /// check if any queries are missing
-                /// missing query = worker crashed and has restarted
-                auto missingQueries = findMissingQueries(distributedQuery);
-                if (missingQueries.empty())
-                {
-                    continue;
-                }
-
-                if (!recoveryFlag)
-                {
-                    recoveryFlag = true;
-                    continue;
-                }
-                recoveryFlag = false;
-
-                /// collect recovery set by collecting all local queries in the same regions
-                std::unordered_set<LocalQuery*> queriesToRestart = collectQueriesToRestart(distributedQuery, missingQueries);
-                rewriteInternalChannels(distributedQuery, queriesToRestart);
-                restartQueries(std::move(queriesToRestart));
             }
         });
 }
 
-std::unordered_set<LocalQuery*> QuerySupervisor::findMissingQueries(DistributedQueryGuard& guard)
+void QuerySupervisor::stopRegionSupervisors()
+{
+    for (auto& thread : regionThreads)
+    {
+        thread.request_stop();
+    }
+    regionThreads.clear();
+}
+
+void QuerySupervisor::spawnRegionSupervisors()
+{
+    auto distributedQuery = syncDistributedQuery.wlock();
+    auto& regions = distributedQuery->getRegionAssignment();
+
+    for (auto& [region, _] : regions.getRegionToStrategy())
+    {
+        auto regionQueries = std::make_shared<std::vector<LocalQuery*>>();;
+        for (auto [host, query] : distributedQuery->iterate())
+        {
+            if (regions.getRegion(host) == region)
+            {
+               regionQueries->push_back(&query);
+            }
+        }
+        regionThreads.emplace_back(
+            [this, region, regionQueries](std::stop_token st) { regionSupervisor(st, region, *regionQueries); });
+    }
+}
+
+void QuerySupervisor::regionSupervisor(std::stop_token st, RegionAssignment::RegionId region, std::vector<LocalQuery*>& regionQueries)
+{
+    DistributedQuery& query = syncDistributedQuery.unsafeGetUnlocked();
+
+    bool recoveryFlag = false;
+    while (!st.stop_requested())
+    {
+        if (!recoveryFlag)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        else
+        {
+            /// After the first missing query, wait just little longer for more missing queries (clustered failures)
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+
+        if (st.stop_requested())
+        {
+            return;
+        }
+
+        /// missing query = worker crashed and has restarted
+        auto missingQueries = findMissingQueries(regionQueries);
+        if (missingQueries.empty())
+        {
+            recoveryFlag = false;
+            continue;
+        }
+
+        if (!recoveryFlag)
+        {
+            recoveryFlag = true;
+            continue;
+        }
+        recoveryFlag = false;
+
+        /// collect recovery set for this region
+        auto queriesToRestart = collectQueriesToRestart(query, region, regionQueries, missingQueries);
+        rewriteInternalChannels(queriesToRestart);
+        restartQueries(std::move(queriesToRestart));
+    }
+}
+
+std::unordered_set<LocalQuery*> QuerySupervisor::findMissingQueries(std::vector<LocalQuery*>& regionQueries)
 {
     std::unordered_set<LocalQuery*> missingQueries;
-
-    for (auto [host, query] : guard->iterate())
+    for (auto* query : regionQueries)
     {
-        if (query.isMissing() || query.hasTimedOut(HEARTBEAT_TIMEOUT))
+        if (query->isMissing() || query->hasTimedOut(HEARTBEAT_TIMEOUT))
         {
-            missingQueries.insert(&query);
+            missingQueries.insert(query);
         }
     }
     return missingQueries;
 }
 
-std::unordered_set<LocalQuery*>
-QuerySupervisor::collectQueriesToRestart(DistributedQueryGuard& guard, std::unordered_set<LocalQuery*>& missingQueries)
+std::unordered_set<LocalQuery*> QuerySupervisor::collectQueriesToRestart(
+    DistributedQuery& query,
+    RegionAssignment::RegionId,
+    std::vector<LocalQuery*>& members,
+    std::unordered_set<LocalQuery*>& missingQueries)
 {
-    auto& regions = guard->getRegionAssignment();
-    std::unordered_set<LocalQuery*> queriesToRestart;
-
     if (recoveryMode == RecoveryMode::SUBTREE)
     {
         /// Subtree rollback
+        std::unordered_set<LocalQuery*> queriesToRestart;
         for (auto* missingQuery : missingQueries)
         {
-            collectQueriesToRestartDFS(guard, missingQuery, queriesToRestart);
+            collectQueriesToRestartDFS(query, missingQuery, queriesToRestart);
         }
         return queriesToRestart;
     } else
     {
         /// Full region rollback
-        std::unordered_set<RegionAssignment::RegionId> regionsToRestart;
-        for (auto* missingQuery : missingQueries)
-        {
-            regionsToRestart.insert(regions.getRegion(missingQuery->getHost()));
-        }
-
-        for (auto [host, query] : guard->iterate())
-        {
-            if (regionsToRestart.contains(regions.getRegion(host)))
-            {
-                queriesToRestart.insert(&query);
-            }
-        }
-        return queriesToRestart;
+        return {members.begin(), members.end()};
     }
 }
 
 void QuerySupervisor::collectQueriesToRestartDFS(
-    DistributedQueryGuard& guard, LocalQuery* root, std::unordered_set<LocalQuery*>& queriesToRestart)
+    DistributedQuery& guard, LocalQuery* root, std::unordered_set<LocalQuery*>& queriesToRestart)
 {
-    auto& regions = guard->getRegionAssignment();
+    auto& regions = guard.getRegionAssignment();
     if (queriesToRestart.contains(root))
     {
         return;
@@ -207,12 +239,12 @@ void QuerySupervisor::collectQueriesToRestartDFS(
 
     // TODO maybe improve host lookup
     auto dataAddr = Host(queryManager.backends.getWorkerCatalog()->getWorker(root->getHost()).value().dataAddress);
-    if (!guard->getUpstreamQueries().contains(dataAddr))
+    if (!guard.getUpstreamQueries().contains(dataAddr))
     {
         return; // found source node
     }
 
-    for (auto* upstreamQuery : guard->getUpstreamQueries().at(dataAddr))
+    for (auto* upstreamQuery : guard.getUpstreamQueries().at(dataAddr))
     {
         if (regions.getRegion(root->getHost()) == regions.getRegion(upstreamQuery->getHost()))
         {
@@ -222,31 +254,29 @@ void QuerySupervisor::collectQueriesToRestartDFS(
 }
 
 
-void QuerySupervisor::rewriteInternalChannels(DistributedQueryGuard& guard, const std::unordered_set<LocalQuery*>& queries)
+void QuerySupervisor::rewriteInternalChannels(const std::unordered_set<LocalQuery*>& regionQueries)
 {
-    auto& regions = guard->getRegionAssignment();
-
-    /// outgoing channels of the recovery set: channel id -> region of the sender
-    std::unordered_map<std::string, RegionAssignment::RegionId> senderRegions;
-    for (auto* query : queries)
+    /// collect all sender channels in the region
+    std::unordered_set<std::string> senderChannels;
+    for (auto* query : regionQueries)
     {
         for (const auto& sink : getOperatorByType<SinkLogicalOperator>(query->getLocalPlan()))
         {
             if (auto channel = channelOf(sink.get()))
             {
-                senderRegions.emplace(*channel, regions.getRegion(query->getHost()));
+                senderChannels.insert(*channel);
             }
         }
     }
 
-    /// ingoing channels of the recovery set whose sender is also in the recovery set and in the same region: old id -> new id
+    /// internal channels: ingoing channels of the recovery set whose sender is also in the recovery set; old id -> new id
     std::unordered_map<std::string, std::string> newIds;
-    for (auto* query : queries)
+    for (auto* query : regionQueries)
     {
         for (const auto& source : getOperatorByType<SourceDescriptorLogicalOperator>(query->getLocalPlan()))
         {
             auto channel = channelOf(source.get());
-            if (channel && senderRegions.contains(*channel) && senderRegions.at(*channel) == regions.getRegion(query->getHost()))
+            if (channel && senderChannels.contains(*channel))
             {
                 newIds.emplace(*channel, UUIDToString(generateUUID()));
             }
@@ -285,7 +315,7 @@ void QuerySupervisor::rewriteInternalChannels(DistributedQueryGuard& guard, cons
             return rebuilt;
         }}};
 
-    for (auto* query : queries)
+    for (auto* query : regionQueries)
     {
         query->getLocalPlan() = visitor.apply(query->getLocalPlan());
         for (auto& channel : query->getNetworkSourceChannels())
