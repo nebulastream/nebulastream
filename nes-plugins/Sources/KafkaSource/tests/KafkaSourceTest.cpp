@@ -13,7 +13,6 @@
 */
 
 #include <algorithm>
-#include <bit>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -132,6 +131,18 @@ public:
         }
     }
 
+    /// The next `count` Fetch requests fail with a retriable broker error.
+    void failNextFetches(const size_t count)
+    {
+        constexpr int16_t FETCH_API_KEY = 1;
+        for (size_t i = 0; i < count; ++i)
+        {
+            /// librdkafka's mock API is inherently variadic
+            ///NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+            rd_kafka_mock_push_request_errors(cluster, FETCH_API_KEY, 1, RD_KAFKA_RESP_ERR_BROKER_NOT_AVAILABLE);
+        }
+    }
+
     /// The next OffsetFetch request fails with "not coordinator", as a freshly started broker answers while it creates the offsets topic.
     void failNextOffsetFetch()
     {
@@ -212,7 +223,7 @@ public:
             {
                 break;
             }
-            partial.append(std::bit_cast<const char*>(buffer.getAvailableMemoryArea().data()), result.getNumberOfBytes());
+            partial.append(buffer.getAvailableMemoryArea<char>().data(), result.getNumberOfBytes());
             size_t newline = 0;
             while ((newline = partial.find('\n')) != std::string::npos)
             {
@@ -246,7 +257,7 @@ public:
             {
                 break;
             }
-            bytes.append(std::bit_cast<const char*>(buffer.getAvailableMemoryArea().data()), result.getNumberOfBytes());
+            bytes.append(buffer.getAvailableMemoryArea<char>().data(), result.getNumberOfBytes());
         }
         return bytes;
     }
@@ -256,7 +267,7 @@ public:
         const std::stop_source stop;
         auto buffer = bufferManager->getBufferBlocking();
         const auto result = source.fillTupleBuffer(buffer, stop.get_token());
-        return std::string{std::bit_cast<const char*>(buffer.getAvailableMemoryArea().data()), result.getNumberOfBytes()};
+        return std::string{buffer.getAvailableMemoryArea<char>().data(), result.getNumberOfBytes()};
     }
 
     std::shared_ptr<BufferManager> bufferManager;
@@ -418,7 +429,7 @@ TEST_F(KafkaSourceTest, OversizedMessageArrivesIntactAndCommitsOnlyOnceComplete)
         auto buffer = bufferManager->getBufferBlocking();
         const auto result = source.fillTupleBuffer(buffer, stop.get_token());
         ASSERT_EQ(result.getNumberOfBytes(), BUFFER_SIZE);
-        received.append(std::bit_cast<const char*>(buffer.getAvailableMemoryArea().data()), result.getNumberOfBytes());
+        received.append(buffer.getAvailableMemoryArea<char>().data(), result.getNumberOfBytes());
         /// Nothing is committed while part of the message is still in the stash.
         EXPECT_EQ(kafka.committed("g-big")[0], RdKafka::Topic::OFFSET_INVALID);
     }
@@ -568,21 +579,19 @@ TEST_F(KafkaSourceTest, DataReturnedWithAStopRequestIsNeverCommitted)
     EXPECT_EQ(kafka.committed("g-stop-commit")[0], RdKafka::Topic::OFFSET_INVALID);
 }
 
-TEST_F(KafkaSourceTest, BrokerOutageKeepsTheSourceRunningAndResumes)
+TEST_F(KafkaSourceTest, BrokerErrorsKeepTheSourceRunningAndItResumes)
 {
     MockKafka kafka;
     kafka.produce(0, "before");
     kafka.flush();
-    KafkaSource source{config(kafka, "g-outage")};
+    KafkaSource source{config(kafka, "g-broker-errors")};
     source.open(bufferManager);
     EXPECT_EQ(readRecords(source, 1), std::vector<std::string>{"before"});
 
-    kafka.setBrokerDown(true);
-    EXPECT_NO_THROW(EXPECT_TRUE(readRecords(source, 1, std::chrono::seconds(3)).empty()));
-    kafka.setBrokerDown(false);
+    kafka.failNextFetches(10);
     kafka.produce(0, "after");
-    /// Producer and consumer reconnect with librdkafka's backoff (up to 10 s by default).
-    kafka.flush(30000);
+    kafka.flush();
+    EXPECT_NO_THROW(EXPECT_TRUE(readRecords(source, 1, std::chrono::seconds(1)).empty()));
     EXPECT_EQ(readRecords(source, 1, std::chrono::seconds(40)), std::vector<std::string>{"after"});
     source.close();
 }
