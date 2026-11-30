@@ -95,11 +95,13 @@ SQL
   [ "$status" -eq 0 ]
   first=$(printf '%s' "$output" | jq -s '.[2].CreatedQuery.query.id')
 
-  run $NES_REPL --persistent -f JSON <tests/sql-file-tests/good/idempotent_workload.sql
+  # The controller starts the query again on the new embedded worker, and the REPL can exit before the worker has executed that start.
+  # The worker then writes an error to stderr, so the test reads only stdout.
+  run --separate-stderr $NES_REPL --persistent -f JSON <tests/sql-file-tests/good/idempotent_workload.sql
   [ "$status" -eq 0 ]
   assert_json_equal "$first" "$(printf '%s' "$output" | jq -s '.[2].CreatedQuery.query.id')"
 
-  run $NES_REPL --persistent -f JSON <<<"SHOW QUERIES; SHOW PHYSICAL SOURCES; SHOW SINKS;"
+  run --separate-stderr $NES_REPL --persistent -f JSON <<<"SHOW QUERIES; SHOW PHYSICAL SOURCES; SHOW SINKS;"
   [ "$status" -eq 0 ]
   assert_json_equal '[1,1,1]' "$(printf '%s' "$output" | jq -s -c 'map(to_entries[0].value | length)')"
 }

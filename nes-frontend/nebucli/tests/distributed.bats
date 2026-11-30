@@ -645,8 +645,9 @@ SQL
 @test "oversized last buffer fails the query" {
   setup_distributed tests/good/oversized-buffer.yaml
 
+  # The oversized buffer can fail the query before `start` has seen it running, and `start` then exits with an error.
   run --separate-stderr DOCKER_NES_CLI start
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 0 ] || [[ "$stderr" == *"ended with state Failed before it reached Running"* ]]
 
   run --separate-stderr DOCKER_NES_CLI status
   QUERY_ID=$(query_ids "$output" | head -1)

@@ -221,6 +221,7 @@ docker_nes_repl() {
   [ "$duration" -le 5 ]
 
   # The file submits four queries, and the REPL exits only after all of them are running.
-  [ "$(grep -c "Starting source with originId" worker-node/singleNodeWorker.log)" -eq 4 ]
+  # A worker reports a query as running before its source thread has written the line, so the test waits for the four lines.
+  wait_until awk '/Starting source with originId/ { count++ } END { exit count != 4 }' worker-node/singleNodeWorker.log
   ! grep "attempting to stop source" worker-node/singleNodeWorker.log
 }

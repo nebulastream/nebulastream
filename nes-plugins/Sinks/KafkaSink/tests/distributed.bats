@@ -165,7 +165,8 @@ EOF
 EOF
 )"
   # `start` returns once the query runs, so it fails for a query whose sink cannot connect.
+  # On a slow build the sink can take longer to give up than `start` waits, and `start` then reports its timeout.
   assert_failure
-  assert_output --partial "ended with state Failed before it reached Running"
+  assert_output --regexp "ended with state Failed before it reached Running|did not reach Running within"
   wait_until_status tests/good/single-worker-with-4k-buffers.yaml "Failed" "$(newest_query_id)" --require-healthy "worker-1"
 }
