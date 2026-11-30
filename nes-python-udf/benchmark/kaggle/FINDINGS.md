@@ -1626,3 +1626,47 @@ with the TIME clause (one window) equals the reference rows.
 
 Run directories: `/data-ssd/lukas/kaggle-nfl/m4/wm13` (4×, without), `wm14` (4×, with), `wm15` (1×, with). Plot: `uv run
 plot_m4_watermark.py results/m4_join_time.png TITLE "join after the whole table=.../wm13" "join per frame (TIME)=.../wm14"`.
+
+### M4 under long load: all training videos, twice (2026-11-30)
+
+`stitch_inputs.py` concatenates the 120 training videos (all h264, 1280×720, 59.94 fps; streams copied) LOOPS times and
+writes per-frame and per-segment tables; `gen_m4_test.py` with `M4_STITCHED=DIR` runs them as one stream. A segment is one
+video in one loop:
+- Each segment has its own block of 120000 frames on the frame axis (`fno = segment · 120000 + local frame`): event time
+  never goes back, segments never overlap, and since 120000 is a multiple of the window advance, the steps windows of a
+  segment align as in a run of that video alone.
+- The tracking file holds each segment's tracking on a synthetic rising timeline (one hour per segment); snap, players and
+  the ASOF key are per segment; steps 3-5 are grouped per segment, so a tracker run never spans two videos.
+- The view comes from the frame table. Python's CSV writer ended lines with `\r\n`, so the view was `Sideline\r` and the
+  tracker took the Endzone branch; with `\n`, a segment gives exactly the rows of the video alone.
+
+The first long run needed two engine fixes (committed): a window on another time field than the watermark that reaches it
+now gets its own assigner, and the assigner defines the watermark from its own field. Also found, not fixed: an error thrown
+while a worker holds the stream-table join's lock (taken via invoke) leaves the lock held; the other workers block and the
+process does not exit.
+
+Run (`long3`, 64 GB, 10 % pooled, two GPUs, 4 threads and sessions per model, 120:30 windows): 104282 frames (29 minutes of
+video) in 1150 s, about 92 frames per second, 1.5 times real time. det1, det2 and the mapper run in lockstep; the mapper is
+the busiest (96 % of its threads' time), the GPUs are 70 % busy on average. Memory stays at about 45 GiB (peak 50.8 GiB) over
+the whole run. Score over all 120 videos: 0.938 (unweighted 0.938); both loops give identical rows.
+
+![Throughput under long load](results/m4_long_throughput.png)
+![Memory under long load](results/m4_long_memory.png)
+
+### M4 live: a Video sink in NES (2026-11-30)
+
+New sink plugin `Video` (`nes-plugins/Sinks/VideoSink`, libav from the vcpkg FFmpeg): it takes NATIVE buffers whose first
+VARSIZED field is an RGB24 frame, restores the order of the sequence and chunk numbers (worker threads hand buffers over in
+any order), converts to YUV420 (swscale), encodes MPEG-4 Part 2 (the FFmpeg build has no H.264 encoder) and muxes MPEG-TS to
+a file or a network URL. With `tcp://0.0.0.0:9999?listen=1`, a background thread waits for a viewer; frames are dropped
+while none is connected, a new viewer starts with a key frame, and a slow viewer backpressures the query.
+
+`M4_LIVE=URL` makes the M4 query draw its result into the video: a table UDF `frame_boxes` turns each steps window's result
+into one row per kept frame (also frames without boxes), a second video source on the same file joins them per frame (TIME
+clause), `draw_boxes` (Codon) draws the boxes and labels (5×7 bitmap font; orange home, light blue visitors), and the frames
+go `INTO Video(...)`. Watch with `ffplay tcp://HOST:9999` (through `ssh -L 9999:localhost:9999 HOST`).
+
+Checked: a file of the 1× video has all 509 frames and decodes without errors; streamed over TCP, a recording client got
+all 509 frames.
+
+![A frame of the live video](results/m4_live_frame300.png)

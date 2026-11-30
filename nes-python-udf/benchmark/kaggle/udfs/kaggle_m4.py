@@ -158,3 +158,95 @@ def explode_submission(text):
             continue
         parts = line.split(",")
         yield int(parts[0]), parts[5], int(parts[1]), int(parts[2]), int(parts[3]), int(parts[4])
+
+
+def frame_boxes(text, start, end, warm):
+    """One row (frame, boxes) per frame that a steps window keeps: frames start + warm - 100000 to end - 100000 (exclusive) on the
+    frame axis (ts = fno + 100000), at least frame 1. boxes holds "label,left,top,width,height;" per box of assign_video's
+    result, empty for a frame without boxes, so that every frame of the video gets a row (for draw_boxes)."""
+    boxes = {}
+    for line in text.split("\n"):
+        if len(line) == 0:
+            continue
+        parts = line.split(",")
+        frame = int(parts[0])
+        boxes[frame] = boxes.get(frame, "") + parts[5] + "," + parts[1] + "," + parts[3] + "," + parts[2] + "," + parts[4] + ";"
+    first = int(start) + int(warm) - 100000
+    if first < 1:
+        first = 1
+    for frame in range(first, int(end) - 100000):
+        yield frame, boxes.get(frame, "")
+
+
+# 5 x 7 glyphs of the characters in player labels (H, V, digits); one string of 7 rows per character, "#" for a set pixel.
+_GLYPHS = {
+    "H": "#...##...##...#######...##...##...#",
+    "V": "#...##...##...##...##...#.#.#...#..",
+    "0": ".###.#...##..###.#.###..##...#.###.",
+    "1": "..#...##....#....#....#....#...###.",
+    "2": ".###.#...#....#...#...#...#...#####",
+    "3": "####." "....#" "...#." "..##." "....#" "#...#" ".###.",
+    "4": "...#...##..#.#.#..#.#####...#....#.",
+    "5": "######....####.....#....##...#.###.",
+    "6": "..##..#...#....####.#...##...#.###.",
+    "7": "#####....#...#...#...#....#....#...",
+    "8": ".###.#...##...#.###.#...##...#.###.",
+    "9": ".###.#...##...#.####....#...#..##..",
+}
+
+
+def draw_boxes(image, boxes, width, height):
+    """The frame (RGB24, width x height) with the boxes of frame_boxes drawn in: a rectangle and the label above it, orange for
+    the home team (H...), light blue for the visitors (V...)."""
+    img = np.frombuffer(image, dtype=np.uint8).reshape((int(height), int(width), 3)).copy()
+    h = int(height)
+    w = int(width)
+    for entry in boxes.split(";"):
+        if len(entry) == 0:
+            continue
+        parts = entry.split(",")
+        label = parts[0]
+        left = int(parts[1])
+        top = int(parts[2])
+        bw = int(parts[3])
+        bh = int(parts[4])
+        home = label.startswith("H")
+        r = np.uint8(255) if home else np.uint8(90)
+        g = np.uint8(150) if home else np.uint8(200)
+        b = np.uint8(30) if home else np.uint8(255)
+        x0 = max(left - 1, 0)
+        y0 = max(top - 1, 0)
+        x1 = min(left + bw, w - 1)
+        y1 = min(top + bh, h - 1)
+        for t in range(2):
+            for x in range(x0, x1 + 1):
+                for y in (max(y0 - t, 0), min(y1 + t, h - 1)):
+                    img[y, x, 0] = r
+                    img[y, x, 1] = g
+                    img[y, x, 2] = b
+            for y in range(y0, y1 + 1):
+                for x in (max(x0 - t, 0), min(x1 + t, w - 1)):
+                    img[y, x, 0] = r
+                    img[y, x, 1] = g
+                    img[y, x, 2] = b
+        # The label above the box: 5 x 7 glyphs, 1 pixel apart, on a dark background.
+        tx = x0
+        ty = y0 - 10
+        if ty < 0:
+            ty = y1 + 3
+        for y in range(max(ty - 1, 0), min(ty + 8, h)):
+            for x in range(max(tx - 1, 0), min(tx + 6 * len(label), w)):
+                img[y, x, 0] = np.uint8(int(img[y, x, 0]) // 4)
+                img[y, x, 1] = np.uint8(int(img[y, x, 1]) // 4)
+                img[y, x, 2] = np.uint8(int(img[y, x, 2]) // 4)
+        for k in range(len(label)):
+            glyph = _GLYPHS.get(label[k], "")
+            for i in range(len(glyph)):
+                if glyph[i] == "#":
+                    x = tx + 6 * k + i % 5
+                    y = ty + i // 5
+                    if 0 <= x < w and 0 <= y < h:
+                        img[y, x, 0] = r
+                        img[y, x, 1] = g
+                        img[y, x, 2] = b
+    return img.tobytes()
