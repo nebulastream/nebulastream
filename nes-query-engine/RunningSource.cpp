@@ -66,6 +66,11 @@ SourceReturnType::EmitFunction emitFunction(
                         {
                             /// release the semaphore in case the source wants to terminate
                             const std::stop_callback callback(stopToken, [&]() { availableBuffer->release(); });
+                            NES_EVENT(
+                                const EventTrace::Scope inFlightWait(
+                                    successor->latencyTraced,
+                                    EventTrace::SourceInFlightWait{
+                                        .key = EventTrace::keyOf(data.buffer), .pipeline = successor->id.getRawValue()}));
                             availableBuffer->acquire();
                             if (stopToken.stop_requested())
                             {

@@ -500,6 +500,10 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
     const auto taskId = TaskId(pool.taskIdCounter++);
     if (auto pipeline = task.pipeline.lock())
     {
+        /// Ends before the execution span begins, so the two do not overlap.
+        NES_EVENT(std::optional<EventTrace::Scope<EventTrace::Dispatch>> dispatch; dispatch.emplace(
+                      pipeline->latencyTraced,
+                      EventTrace::Dispatch{.key = EventTrace::keyOf(task.buf), .pipeline = pipeline->id.getRawValue()}));
         ENGINE_LOG_DEBUG("Handle Task for {}-{}. Tuples: {}", task.queryId, pipeline->id, task.buf.getNumberOfTuples());
         std::optional<std::pair<TupleBuffer, std::chrono::milliseconds>> requiresTaskRepetition;
         DefaultPEC pec(
@@ -522,9 +526,11 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
                     pipeline->successors,
                     [&](const auto& successor)
                     {
+                        /// The listener runs after emitWork, so it does not delay the enqueue of this successor.
+                        const bool emitted = pool.emitWork(task.queryId, successor, tupleBuffer, TaskCallback{}, continuationPolicy);
                         pool.statistic->onEvent(
                             TaskEmit{id, task.queryId, pipeline->id, successor->id, taskId, tupleBuffer.getNumberOfTuples()});
-                        return pool.emitWork(task.queryId, successor, tupleBuffer, TaskCallback{}, continuationPolicy);
+                        return emitted;
                     });
             },
             [&](const TupleBuffer& tupleBuffer, std::chrono::milliseconds duration)
@@ -535,6 +541,7 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
 
         );
         pool.statistic->onEvent(TaskExecutionStart{WorkerThread::id, task.queryId, pipeline->id, taskId, task.buf.getNumberOfTuples()});
+        NES_EVENT(dispatch.reset());
         {
             NES_EVENT(
                 EventTrace::currentTaskTraced = pipeline->latencyTraced; const EventTrace::Scope execution(

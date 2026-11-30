@@ -129,11 +129,29 @@ struct SourceFill
     uint64_t arrived = 0;
 };
 
+/// Source thread: waiting for a free in-flight slot of the source before it hands the buffer `key` to `pipeline`.
+struct SourceInFlightWait
+{
+    static constexpr std::string_view name = "source in-flight wait";
+    static constexpr Category category = Category::Wait;
+    Key key;
+    uint64_t pipeline = 0;
+};
+
 /// From emitWork entry until the task is in the task queue.
 struct Enqueue
 {
     static constexpr std::string_view name = "enqueue";
     static constexpr Category category = Category::Wait;
+    Key key;
+    uint64_t pipeline = 0;
+};
+
+/// A worker thread preparing the task of the buffer `key` after it took the task from the task queue, until `pipeline` executes it.
+struct Dispatch
+{
+    static constexpr std::string_view name = "dispatch";
+    static constexpr Category category = Category::Other;
     Key key;
     uint64_t pipeline = 0;
 };
@@ -321,7 +339,9 @@ using EventTypes = std::tuple<
     SourceBackpressure,
     SourceBufferWait,
     SourceFill,
+    SourceInFlightWait,
     Enqueue,
+    Dispatch,
     Exec,
     TaskQueueWait,
     Emit,
