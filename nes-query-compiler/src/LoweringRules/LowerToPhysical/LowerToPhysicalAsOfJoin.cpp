@@ -67,10 +67,6 @@ LoweringRuleResultSubgraph LowerToPhysicalAsOfJoin::apply(LogicalOperator logica
     const auto outputSchema = createPhysicalOutputSchema(join->getTraitSet());
     const auto leftSchema = createPhysicalOutputSchema(children[0].getTraitSet());
     const auto rightSchema = createPhysicalOutputSchema(children[1].getTraitSet());
-    const auto outputOrigins = join->getTraitSet().get<OutputOriginIdsTrait>();
-    PRECONDITION(std::ranges::size(*outputOrigins) == 1, "ASOF join expects one output origin");
-    const auto outputOrigin = (*outputOrigins)[0];
-
     const auto leftOrigins = *children[0].getTraitSet().get<OutputOriginIdsTrait>() | std::ranges::to<std::vector<OriginId>>();
     const auto rightOrigins = *children[1].getTraitSet().get<OutputOriginIdsTrait>() | std::ranges::to<std::vector<OriginId>>();
     PRECONDITION(!leftOrigins.empty() && !rightOrigins.empty(), "ASOF join inputs require origins");
@@ -173,7 +169,6 @@ LoweringRuleResultSubgraph LowerToPhysicalAsOfJoin::apply(LogicalOperator logica
             std::move(rightInputBufferRef),
             std::move(leftTupleLayout),
             std::move(rightTupleLayout),
-            outputOrigin,
             std::move(leftTimeFunction),
             std::move(rightTimeFunction)},
         outputSchema,

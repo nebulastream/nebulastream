@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <vector>
@@ -90,11 +91,27 @@ public:
     void finishPendingCompaction();
 
     [[nodiscard]] Timestamp updateTableWatermark(Timestamp watermark, SequenceData sequenceData, OriginId originId);
+    /// The watermark of all inputs (stream and table), in sequence order. The ASOF join compacts its right state with it.
     [[nodiscard]] Timestamp updateOutputWatermark(Timestamp watermark, SequenceData sequenceData, OriginId originId);
     [[nodiscard]] Timestamp getTableWatermark() const;
-    [[nodiscard]] Timestamp getOutputWatermark() const;
     [[nodiscard]] bool isTableOrigin(OriginId originId) const;
-    [[nodiscard]] SequenceNumber getNextOutputSequence();
+
+    /// Output sequencing. The join emits its output under the origin and sequence number of the stream buffer that each row comes from,
+    /// so that the operators after the join can still reason about completeness in stream order. One stream input chunk can lead to
+    /// several emissions: the rows probed at once (in the stream buffer's own invocation) and, later, its pending rows (released by a
+    /// table buffer or at termination, possibly in several parts). Every emission draws the next chunk number of its (origin, sequence);
+    /// the emission after which all input chunks of the sequence are closed and none of its rows is pending carries the last-chunk flag.
+    /// The result packs both: chunk number << 1 | last chunk.
+    [[nodiscard]] static uint64_t packOutputChunk(ChunkNumber chunkNumber, bool lastChunk);
+    /// Counts a row of the stream chunk (originId, sequenceNumber) as pending; must happen before that chunk is closed.
+    /// `watermark` is the stream buffer's watermark, which the later release of the row emits with.
+    void addPendingRow(OriginId originId, SequenceNumber sequenceNumber, Timestamp watermark);
+    /// The emission of a stream input chunk's own invocation.
+    [[nodiscard]] uint64_t closeStreamChunk(OriginId originId, SequenceNumber sequenceNumber, ChunkNumber inputChunk, bool inputLastChunk);
+    /// An emission of `releasedRows` pending rows of (originId, sequenceNumber).
+    [[nodiscard]] uint64_t closePendingRelease(OriginId originId, SequenceNumber sequenceNumber, uint64_t releasedRows);
+    /// The watermark of the stream buffer whose pending rows of (originId, sequenceNumber) are released.
+    [[nodiscard]] Timestamp getPendingWatermark(OriginId originId, SequenceNumber sequenceNumber);
 
 private:
     std::mutex stateMutex;
@@ -116,6 +133,22 @@ private:
     MultiOriginWatermarkProcessor tableWatermarks;
     MultiOriginWatermarkProcessor outputWatermarks;
     Timestamp currentTableWatermark{Timestamp::INITIAL_VALUE};
-    std::atomic_uint64_t nextOutputSequence{SequenceNumber::INITIAL};
+
+    /// Output sequencing state of the stream sequences that still expect an emission. Sealed probes run without the state lock, so it
+    /// has a lock of its own.
+    struct StreamSequenceState
+    {
+        /// Chunk number of the input chunk that carried the last-chunk flag; INVALID until it is closed.
+        ChunkNumber lastInputChunk{INVALID<ChunkNumber>};
+        uint64_t closedInputChunks{0};
+        uint64_t pendingRows{0};
+        ChunkNumber::Underlying nextOutputChunk{ChunkNumber::INITIAL};
+        Timestamp watermark{Timestamp::INVALID_VALUE};
+    };
+
+    /// Draws the next output chunk of `state` and erases the entry once the sequence is complete.
+    uint64_t emitChunk(std::map<std::pair<OriginId, SequenceNumber>, StreamSequenceState>::iterator state);
+    std::mutex sequenceMutex;
+    std::map<std::pair<OriginId, SequenceNumber>, StreamSequenceState> streamSequences;
 };
 }

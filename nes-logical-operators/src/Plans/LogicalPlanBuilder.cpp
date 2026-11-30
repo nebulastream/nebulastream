@@ -236,11 +236,39 @@ LogicalPlan LogicalPlanBuilder::addAnonymousSink(
             std::move(outputFormatterDescriptor)));
 }
 
+namespace
+{
+/// True if every path that carries watermarks from the sources to this operator passes a watermark assigner or an operator
+/// that emits watermarks itself (a window aggregation or a window join, which got their assigners when they were built).
+/// The table side of a stream-table join or of an ASOF join with a table does not carry watermarks to the join's output:
+/// the table watermark only decides when stream rows are probed. So an assigner on the table side (e.g. for a window inside
+/// the table subquery) does not make the stream side's event time progress.
+bool watermarksReach(const LogicalOperator& op)
+{
+    if (op.tryGetAs<EventTimeWatermarkAssignerLogicalOperator>() or op.tryGetAs<IngestionTimeWatermarkAssignerLogicalOperator>()
+        or op.tryGetAs<WindowedAggregationLogicalOperator>() or op.tryGetAs<JoinLogicalOperator>())
+    {
+        return true;
+    }
+    if (const auto streamTableJoin = op.tryGetAs<StreamTableJoinLogicalOperator>())
+    {
+        return watermarksReach(streamTableJoin.value()->getBothChildren()[0]);
+    }
+    if (const auto asOfJoin = op.tryGetAs<AsOfJoinLogicalOperator>(); asOfJoin and asOfJoin.value()->isRightTable())
+    {
+        return watermarksReach(asOfJoin.value()->getBothChildren()[0]);
+    }
+    const auto children = op.getChildren();
+    return not children.empty() and std::ranges::all_of(children, watermarksReach);
+}
+}
+
 LogicalPlan LogicalPlanBuilder::checkAndAddWatermarkAssigner(LogicalPlan queryPlan, const Windowing::TimeCharacteristic& timeCharacteristic)
 {
     NES_TRACE("LogicalPlanBuilder: checkAndAddWatermarkAssigner for a (sub)query plan");
-    if (getOperatorByType<IngestionTimeWatermarkAssignerLogicalOperator>(queryPlan).empty()
-        and getOperatorByType<EventTimeWatermarkAssignerLogicalOperator>(queryPlan).empty())
+    /// Before, any assigner anywhere in the plan suppressed this one. A window after a stream-table join whose table subquery
+    /// contains a window then got no assigner, and its watermark stayed at zero until the end of the stream.
+    if (not std::ranges::all_of(queryPlan.getRootOperators(), watermarksReach))
     {
         return std::visit(
             [&queryPlan](const auto& unboundBound)

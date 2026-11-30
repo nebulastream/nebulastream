@@ -89,7 +89,6 @@ public:
         std::shared_ptr<TupleBufferRef> rightInputBufferRef,
         std::shared_ptr<PagedVectorTupleLayout> leftTupleLayout,
         std::shared_ptr<PagedVectorTupleLayout> rightTupleLayout,
-        OriginId outputOriginId,
         std::unique_ptr<TimeFunction> leftTimeFunction,
         std::unique_ptr<TimeFunction> rightTimeFunction);
 
@@ -114,7 +113,10 @@ private:
     void probeLeftRecord(ExecutionContext& executionCtx, const Record& leftRecord, const nautilus::val<Timestamp>& leftTimestamp) const;
     void emitJoinedRecord(ExecutionContext& executionCtx, const Record& leftRecord, const Record& rightRecord) const;
     void releasePending(
-        ExecutionContext& executionCtx, const nautilus::val<Timestamp>& rightWatermark, const nautilus::val<bool>& releaseAll) const;
+        ExecutionContext& executionCtx,
+        const nautilus::val<Timestamp>& rightWatermark,
+        const nautilus::val<bool>& releaseAll,
+        RecordBuffer& groupBuffer) const;
     void compactRightState(ExecutionContext& executionCtx, const nautilus::val<Timestamp>& watermark) const;
 
     OperatorHandlerId operatorHandlerId;
@@ -127,7 +129,6 @@ private:
     std::vector<Record::RecordFieldIdentifier> rightInputFields;
     std::vector<Record::RecordFieldIdentifier> leftFields;
     std::vector<Record::RecordFieldIdentifier> rightFields;
-    OriginId outputOriginId;
     std::unique_ptr<TimeFunction> leftTimeFunction;
     std::unique_ptr<TimeFunction> rightTimeFunction;
     /// Compiled in setup(); orders entries by their sort fields.

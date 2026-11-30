@@ -66,7 +66,8 @@ struct StreamTableJoinIndex
     std::vector<PhysicalFunction> tableKeyFunctions;
 };
 
-/// Pending stream rows of a stream-table or ASOF join: B-tree entries [timestamp, stream row], ordered by timestamp.
+/// Pending stream rows of a stream-table or ASOF join: B-tree entries [timestamp, origin, sequence number, stream row], ordered by
+/// timestamp. Origin and sequence number are those of the stream buffer the row came from: its release is emitted under them.
 struct PendingRowsLayout
 {
     std::shared_ptr<BTreeTupleLayout> entryLayout;
@@ -74,13 +75,16 @@ struct PendingRowsLayout
     std::shared_ptr<BTreeTupleLayout> sortKeyLayout;
 };
 
-/// Name of the timestamp field in front of a pending row.
+/// Names of the timestamp, origin and sequence number fields in front of a pending row.
 const Record::RecordFieldIdentifier& pendingTimestampField();
+const Record::RecordFieldIdentifier& pendingOriginField();
+const Record::RecordFieldIdentifier& pendingSequenceField();
 
 std::shared_ptr<BTreeComparator>
 createPendingRowsComparator(CompilationContext& compilationContext, const PendingRowsLayout& layout, OperatorId operatorId);
 
-/// Adds `row` (it gains the timestamp field) to the pending rows. Expects the handler lock to be held.
+/// Adds `row` (it gains the timestamp, origin and sequence fields) to the pending rows; origin, sequence number and watermark come from
+/// the stream buffer in `executionCtx`. Expects the handler lock to be held.
 void appendPendingRow(
     ExecutionContext& executionCtx,
     OperatorHandlerId operatorHandlerId,
@@ -91,6 +95,9 @@ void appendPendingRow(
 
 /// Calls `probe` on every pending row that `watermark` makes final (all rows with `releaseAll`); the others stay pending. Shared by the
 /// stream-table and the ASOF join, whose handlers keep the pending rows. Expects the handler lock to be held.
+/// The released rows are emitted under the origin and sequence number of their stream buffer: each run of rows with the same origin and
+/// sequence number is one emission, between `openGroup` and `closeGroup` (which open and close the operators after the join), with
+/// origin, sequence number, watermark, chunk number and last-chunk flag set in `executionCtx`.
 void releasePendingRows(
     ExecutionContext& executionCtx,
     OperatorHandlerId operatorHandlerId,
@@ -98,7 +105,13 @@ void releasePendingRows(
     const BTreeComparator& comparator,
     const nautilus::val<Timestamp>& watermark,
     const nautilus::val<bool>& releaseAll,
-    const std::function<void(const Record&, const nautilus::val<Timestamp>&)>& probe);
+    const std::function<void(const Record&, const nautilus::val<Timestamp>&)>& probe,
+    const std::function<void()>& openGroup,
+    const std::function<void()>& closeGroup);
+
+/// Sets chunk number and last-chunk flag of the emission that closes the stream buffer's own invocation (see
+/// StreamTableJoinOperatorHandler::closeStreamChunk). Origin, sequence number and watermark stay those of the stream buffer.
+void setStreamChunkForClose(ExecutionContext& executionCtx, OperatorHandlerId operatorHandlerId, RecordBuffer& recordBuffer);
 
 /// A single origin-aware asymmetric stream-table join scan.
 ///
@@ -120,7 +133,6 @@ public:
         std::shared_ptr<TupleBufferRef> tableInputBufferRef,
         std::shared_ptr<PagedVectorTupleLayout> streamTupleLayout,
         std::shared_ptr<PagedVectorTupleLayout> tableTupleLayout,
-        OriginId outputOriginId,
         ///NOLINTNEXTLINE(fuchsia-default-arguments-declarations)
         std::unique_ptr<TimeFunction> streamTimeFunction = nullptr,
         ///NOLINTNEXTLINE(fuchsia-default-arguments-declarations)
@@ -150,7 +162,10 @@ private:
         Record& tableRecord,
         const nautilus::val<Timestamp>& streamTimestamp) const;
     void releasePending(
-        ExecutionContext& executionCtx, const nautilus::val<Timestamp>& tableWatermark, const nautilus::val<bool>& releaseAll) const;
+        ExecutionContext& executionCtx,
+        const nautilus::val<Timestamp>& tableWatermark,
+        const nautilus::val<bool>& releaseAll,
+        RecordBuffer& groupBuffer) const;
 
     OperatorHandlerId operatorHandlerId;
     std::optional<PhysicalFunction> joinFunction;
@@ -163,7 +178,6 @@ private:
     std::vector<Record::RecordFieldIdentifier> tableInputFields;
     std::vector<Record::RecordFieldIdentifier> streamFields;
     std::vector<Record::RecordFieldIdentifier> tableFields;
-    OriginId outputOriginId;
     std::unique_ptr<TimeFunction> streamTimeFunction;
     std::unique_ptr<TimeFunction> tableTimeFunction;
     PendingRowsLayout pendingRows;

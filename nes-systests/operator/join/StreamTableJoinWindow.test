@@ -1,0 +1,85 @@
+# name: join/StreamTableJoinWindow.test
+# description: Event-time windows after a stream-table join without TIME; the join must keep the stream's sequence order
+# groups: [Join, StreamTableJoin, WindowOperators, Concurrency]
+
+# The stream is in event-time order (event_ts 5, 15, ..., 99995). The window's watermark assigner sits after the join, so it
+# derives the watermark from the rows in sequence order. If the join numbers its output buffers in the order the worker threads
+# reach them, a later sequence number can carry earlier rows, and the window fails with "Out-of-order timestamps".
+CREATE LOGICAL SOURCE events(event_id UINT64 NOT NULL, event_key UINT64 NOT NULL, event_ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR events TYPE File;
+ATTACH FILE small/asof_events_10k.csv
+
+CREATE LOGICAL SOURCE lookup(
+    lookup_id UINT64 NOT NULL,
+    lookup_key UINT64 NOT NULL,
+    lookup_value UINT64 NOT NULL,
+    lookup_ts UINT64 NOT NULL
+);
+CREATE PHYSICAL SOURCE FOR lookup TYPE File;
+ATTACH FILE small/asof_lookup_10k.csv
+
+CREATE SINK window_result(
+    window_start UINT64 NOT NULL,
+    window_end UINT64 NOT NULL,
+    match_count UINT64 NOT NULL,
+    lookup_value_sum UINT64 NOT NULL,
+    first_event UINT64 NOT NULL,
+    last_event UINT64 NOT NULL
+) TYPE File;
+
+# The first 100 lookup rows hold each of the 100 keys once, so every event matches exactly one row.
+# Python oracle: for each event, value = lookup_value of the lookup row with lookup_id < 100 and the same key;
+# group by event_ts // 10000 * 10000: COUNT(*), SUM(value), MIN(event_id), MAX(event_id).
+SELECT start AS window_start,
+       "END" AS window_end,
+       COUNT(*) AS match_count,
+       SUM(lookup_value) AS lookup_value_sum,
+       MIN(event_id) AS first_event,
+       MAX(event_id) AS last_event
+FROM (SELECT *
+      FROM (SELECT * FROM events)
+      INNER JOIN TABLE (SELECT * FROM lookup WHERE lookup_id < UINT64(100)) ON event_key = lookup_key)
+WINDOW TUMBLING(event_ts, SIZE 10000 MS)
+INTO window_result;
+----
+0 10000 1000 100148500 0 999
+10000 20000 1000 100148500 1000 1999
+20000 30000 1000 100148500 2000 2999
+30000 40000 1000 100148500 3000 3999
+40000 50000 1000 100148500 4000 4999
+50000 60000 1000 100148500 5000 5999
+60000 70000 1000 100148500 6000 6999
+70000 80000 1000 100148500 7000 7999
+80000 90000 1000 100148500 8000 8999
+90000 100000 1000 100148500 9000 9999
+
+# The table subquery has a window of its own, and the outer window's time field is computed after the join. The assigner in
+# the table subquery must not stand in for the outer window's assigner: the table side carries no watermark to the join's
+# output, so without an assigner on ts the outer windows close only at the end of the stream.
+# Python oracle: as above, with value = MAX(lookup_value) over all lookup rows of the key.
+SELECT start AS window_start,
+       "END" AS window_end,
+       COUNT(*) AS match_count,
+       SUM(t_value) AS lookup_value_sum,
+       MIN(event_id) AS first_event,
+       MAX(event_id) AS last_event
+FROM (SELECT event_id, event_ts + UINT64(0) AS ts, t_value
+      FROM (SELECT * FROM events)
+      INNER JOIN TABLE (SELECT lookup_key AS t_key, MAX(lookup_value) AS t_value
+                        FROM lookup
+                        GROUP BY lookup_key
+                        WINDOW TUMBLING(lookup_ts, SIZE 1 HOUR))
+      ON event_key = t_key)
+WINDOW TUMBLING(ts, SIZE 10000 MS)
+INTO window_result;
+----
+0 10000 1000 129848500 0 999
+10000 20000 1000 129848500 1000 1999
+20000 30000 1000 129848500 2000 2999
+30000 40000 1000 129848500 3000 3999
+40000 50000 1000 129848500 4000 4999
+50000 60000 1000 129848500 5000 5999
+60000 70000 1000 129848500 6000 6999
+70000 80000 1000 129848500 7000 7999
+80000 90000 1000 129848500 8000 8999
+90000 100000 1000 129848500 9000 9999

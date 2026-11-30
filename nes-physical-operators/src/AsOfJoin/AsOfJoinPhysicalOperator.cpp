@@ -86,6 +86,29 @@ uint64_t getRightWatermark(OperatorHandler* handler)
     return dynamic_cast<StreamTableJoinOperatorHandler&>(*handler).getTableWatermark().getRawValue();
 }
 
+/// The watermark of both inputs after `recordBuffer`: no left row still to come is older. It decides which right rows are obsolete.
+nautilus::val<Timestamp> updateInputWatermark(const nautilus::val<OperatorHandler*>& handler, RecordBuffer& recordBuffer)
+{
+    return nautilus::val<Timestamp>{invoke(
+        +[](OperatorHandler* ptr,
+            const Timestamp watermark,
+            const SequenceNumber sequenceNumber,
+            const ChunkNumber chunkNumber,
+            const bool lastChunk,
+            const OriginId originId)
+        {
+            return dynamic_cast<StreamTableJoinOperatorHandler&>(*ptr)
+                .updateOutputWatermark(watermark, SequenceData{sequenceNumber, chunkNumber, lastChunk}, originId)
+                .getRawValue();
+        },
+        handler,
+        recordBuffer.getWatermarkTs(),
+        recordBuffer.getSequenceNumber(),
+        recordBuffer.getChunkNumber(),
+        recordBuffer.isLastChunk(),
+        recordBuffer.getOriginId())};
+}
+
 nautilus::val<uint64_t> readUInt64(const Record& record, const Record::RecordFieldIdentifier& field)
 {
     return record.read(field).getRawValueAs<nautilus::val<uint64_t>>();
@@ -134,7 +157,6 @@ AsOfJoinPhysicalOperator::AsOfJoinPhysicalOperator(
     std::shared_ptr<TupleBufferRef> rightInputBufferRef,
     std::shared_ptr<PagedVectorTupleLayout> leftTupleLayout,
     std::shared_ptr<PagedVectorTupleLayout> rightTupleLayout,
-    const OriginId outputOriginId,
     std::unique_ptr<TimeFunction> leftTimeFunction,
     std::unique_ptr<TimeFunction> rightTimeFunction)
     : operatorHandlerId(operatorHandlerId)
@@ -147,7 +169,6 @@ AsOfJoinPhysicalOperator::AsOfJoinPhysicalOperator(
     , rightInputFields(this->rightInputBufferRef->getAllFieldNames())
     , leftFields(getOrderedFieldNames(this->leftTupleLayout->getSchema()))
     , rightFields(getOrderedFieldNames(this->rightTupleLayout->getSchema()))
-    , outputOriginId(outputOriginId)
     , leftTimeFunction(std::move(leftTimeFunction))
     , rightTimeFunction(std::move(rightTimeFunction))
     , pendingRows(std::move(pendingRows))
@@ -171,7 +192,6 @@ AsOfJoinPhysicalOperator::AsOfJoinPhysicalOperator(const AsOfJoinPhysicalOperato
     , rightInputFields(other.rightInputFields)
     , leftFields(other.leftFields)
     , rightFields(other.rightFields)
-    , outputOriginId(other.outputOriginId)
     , leftTimeFunction(other.leftTimeFunction->clone())
     , rightTimeFunction(other.rightTimeFunction->clone())
     , comparator(other.comparator)
@@ -183,72 +203,14 @@ AsOfJoinPhysicalOperator::AsOfJoinPhysicalOperator(const AsOfJoinPhysicalOperato
 
 void AsOfJoinPhysicalOperator::open(ExecutionContext& executionCtx, RecordBuffer& recordBuffer) const
 {
+    /// As in the stream-table join: left buffers keep their origin, sequence number and watermark, right buffers only change the join
+    /// state, and the buffer is processed in close(), where each branch opens and closes the operators after the join itself.
     executionCtx.watermarkTs = recordBuffer.getWatermarkTs();
     executionCtx.originId = recordBuffer.getOriginId();
     executionCtx.currentTs = recordBuffer.getCreatingTs();
     executionCtx.sequenceNumber = recordBuffer.getSequenceNumber();
     executionCtx.chunkNumber = recordBuffer.getChunkNumber();
     executionCtx.lastChunk = recordBuffer.isLastChunk();
-
-    const auto handler = executionCtx.getGlobalOperatorHandler(operatorHandlerId);
-    const auto isRight = invoke(
-        +[](OperatorHandler* ptr, const OriginId originId)
-        { return dynamic_cast<StreamTableJoinOperatorHandler&>(*ptr).isTableOrigin(originId); },
-        handler,
-        executionCtx.originId);
-
-    if (isRight)
-    {
-        rightTimeFunction->open(executionCtx, recordBuffer);
-    }
-    else
-    {
-        leftTimeFunction->open(executionCtx, recordBuffer);
-    }
-    executionCtx.watermarkTs = nautilus::val<Timestamp>{invoke(
-        +[](OperatorHandler* ptr) { return dynamic_cast<StreamTableJoinOperatorHandler&>(*ptr).getOutputWatermark().getRawValue(); },
-        handler)};
-    executionCtx.originId = outputOriginId;
-    executionCtx.sequenceNumber = nautilus::val<SequenceNumber>{invoke(
-        +[](OperatorHandler* ptr) { return dynamic_cast<StreamTableJoinOperatorHandler&>(*ptr).getNextOutputSequence().getRawValue(); },
-        handler)};
-    executionCtx.chunkNumber = nautilus::val<ChunkNumber>{INITIAL_CHUNK_NUMBER};
-    executionCtx.lastChunk = true;
-    openChild(executionCtx, recordBuffer);
-
-    const auto numberOfRecords = recordBuffer.getNumRecords();
-    if (isRight)
-    {
-        invoke(lockHandler, handler);
-        const auto rightState = getRightState(executionCtx);
-        for (nautilus::val<uint64_t> recordIndex = 0; recordIndex < numberOfRecords; recordIndex = recordIndex + nautilus::val<uint64_t>{1})
-        {
-            auto record = rightInputBufferRef->readRecord(rightInputFields, recordBuffer, recordIndex);
-            processRightRecord(executionCtx, record, rightState);
-        }
-        invoke(unlockHandler, handler);
-    }
-    else
-    {
-        /// A sealed right side no longer changes (no inserts, no compaction) and no left row is pending any more, so the buffer is
-        /// probed without the lock. Otherwise the lock is held for the whole buffer.
-        const auto sealed = invoke(isRightSealed, handler);
-        nautilus::val<Timestamp> rightWatermark{Timestamp{Timestamp::INFINITE_VALUE}};
-        if (!sealed)
-        {
-            invoke(lockHandler, handler);
-            rightWatermark = nautilus::val<Timestamp>{invoke(getRightWatermark, handler)};
-        }
-        for (nautilus::val<uint64_t> recordIndex = 0; recordIndex < numberOfRecords; recordIndex = recordIndex + nautilus::val<uint64_t>{1})
-        {
-            auto record = leftInputBufferRef->readRecord(leftInputFields, recordBuffer, recordIndex);
-            processLeftRecord(executionCtx, record, rightWatermark);
-        }
-        if (!sealed)
-        {
-            invoke(unlockHandler, handler);
-        }
-    }
 }
 
 nautilus::val<TupleBuffer*> AsOfJoinPhysicalOperator::getRightState(ExecutionContext& executionCtx) const
@@ -433,8 +395,13 @@ void AsOfJoinPhysicalOperator::emitJoinedRecord(ExecutionContext& executionCtx, 
 }
 
 void AsOfJoinPhysicalOperator::releasePending(
-    ExecutionContext& executionCtx, const nautilus::val<Timestamp>& rightWatermark, const nautilus::val<bool>& releaseAll) const
+    ExecutionContext& executionCtx,
+    const nautilus::val<Timestamp>& rightWatermark,
+    const nautilus::val<bool>& releaseAll,
+    RecordBuffer& groupBuffer) const
 {
+    /// The operators after the join are opened and closed once per emission of released rows with `groupBuffer`; they read no
+    /// data from it.
     releasePendingRows(
         executionCtx,
         operatorHandlerId,
@@ -442,7 +409,13 @@ void AsOfJoinPhysicalOperator::releasePending(
         *pendingComparator,
         rightWatermark,
         releaseAll,
-        [&](const Record& leftRecord, const nautilus::val<Timestamp>& timestamp) { probeLeftRecord(executionCtx, leftRecord, timestamp); });
+        [&](const Record& leftRecord, const nautilus::val<Timestamp>& timestamp) { probeLeftRecord(executionCtx, leftRecord, timestamp); },
+        [&] { openChild(executionCtx, groupBuffer); },
+        [&]
+        {
+            closeChild(executionCtx, groupBuffer);
+            executionCtx.clearLocalOperatorStates();
+        });
 }
 
 /// Rebuilds the right index without the rows no future left row can select: per key, all rows not after `watermark` except the ASOF
@@ -511,11 +484,18 @@ void AsOfJoinPhysicalOperator::close(ExecutionContext& executionCtx, RecordBuffe
         { return dynamic_cast<StreamTableJoinOperatorHandler&>(*ptr).isTableOrigin(originId); },
         handler,
         recordBuffer.getOriginId());
-    invoke(lockHandler, handler);
+    const auto numberOfRecords = recordBuffer.getNumRecords();
     if (isRight)
     {
+        rightTimeFunction->open(executionCtx, recordBuffer);
+        invoke(lockHandler, handler);
         /// The right state must exist before the watermark can seal it: sealed probes read it without the lock.
-        static_cast<void>(getRightState(executionCtx));
+        const auto rightState = getRightState(executionCtx);
+        for (nautilus::val<uint64_t> recordIndex = 0; recordIndex < numberOfRecords; recordIndex = recordIndex + nautilus::val<uint64_t>{1})
+        {
+            auto record = rightInputBufferRef->readRecord(rightInputFields, recordBuffer, recordIndex);
+            processRightRecord(executionCtx, record, rightState);
+        }
         const auto previousRightWatermark = nautilus::val<Timestamp>{invoke(getRightWatermark, handler)};
         const auto rightWatermark = nautilus::val<Timestamp>{invoke(
             +[](OperatorHandler* ptr,
@@ -537,50 +517,54 @@ void AsOfJoinPhysicalOperator::close(ExecutionContext& executionCtx, RecordBuffe
             recordBuffer.getOriginId())};
         if (rightWatermark > previousRightWatermark)
         {
-            releasePending(executionCtx, rightWatermark, rightWatermark == nautilus::val<Timestamp>{Timestamp{Timestamp::INFINITE_VALUE}});
+            releasePending(
+                executionCtx,
+                rightWatermark,
+                rightWatermark == nautilus::val<Timestamp>{Timestamp{Timestamp::INFINITE_VALUE}},
+                recordBuffer);
         }
+        compactRightState(executionCtx, updateInputWatermark(handler, recordBuffer));
+        invoke(unlockHandler, handler);
     }
-    executionCtx.watermarkTs = nautilus::val<Timestamp>{invoke(
-        +[](OperatorHandler* ptr,
-            const Timestamp watermark,
-            const SequenceNumber sequenceNumber,
-            const ChunkNumber chunkNumber,
-            const bool lastChunk,
-            const OriginId originId)
+    else
+    {
+        leftTimeFunction->open(executionCtx, recordBuffer);
+        openChild(executionCtx, recordBuffer);
+        /// A sealed right side no longer changes (no inserts, no compaction) and no left row is pending any more, so the buffer is
+        /// probed without the lock. Otherwise the lock is held for the whole buffer.
+        const auto sealed = invoke(isRightSealed, handler);
+        nautilus::val<Timestamp> rightWatermark{Timestamp{Timestamp::INFINITE_VALUE}};
+        if (!sealed)
         {
-            return dynamic_cast<StreamTableJoinOperatorHandler&>(*ptr)
-                .updateOutputWatermark(watermark, SequenceData{sequenceNumber, chunkNumber, lastChunk}, originId)
-                .getRawValue();
-        },
-        handler,
-        recordBuffer.getWatermarkTs(),
-        recordBuffer.getSequenceNumber(),
-        recordBuffer.getChunkNumber(),
-        recordBuffer.isLastChunk(),
-        recordBuffer.getOriginId())};
-    compactRightState(executionCtx, executionCtx.watermarkTs);
-    invoke(unlockHandler, handler);
-    closeChild(executionCtx, recordBuffer);
+            invoke(lockHandler, handler);
+            rightWatermark = nautilus::val<Timestamp>{invoke(getRightWatermark, handler)};
+        }
+        for (nautilus::val<uint64_t> recordIndex = 0; recordIndex < numberOfRecords; recordIndex = recordIndex + nautilus::val<uint64_t>{1})
+        {
+            auto record = leftInputBufferRef->readRecord(leftInputFields, recordBuffer, recordIndex);
+            processLeftRecord(executionCtx, record, rightWatermark);
+        }
+        if (sealed)
+        {
+            invoke(lockHandler, handler);
+        }
+        compactRightState(executionCtx, updateInputWatermark(handler, recordBuffer));
+        invoke(unlockHandler, handler);
+        /// Chunk number and last-chunk flag come last: pending rows of this buffer may be emitted later (see closeStreamChunk).
+        setStreamChunkForClose(executionCtx, operatorHandlerId, recordBuffer);
+        closeChild(executionCtx, recordBuffer);
+    }
 }
 
 void AsOfJoinPhysicalOperator::terminate(ExecutionContext& executionCtx) const
 {
+    /// Rows still pending are emitted under their left sequences, so the operators after the join see every sequence complete.
     const auto handler = executionCtx.getGlobalOperatorHandler(operatorHandlerId);
     invoke(lockHandler, handler);
-    executionCtx.watermarkTs = nautilus::val<Timestamp>{Timestamp{Timestamp::INFINITE_VALUE}};
-    executionCtx.originId = outputOriginId;
     executionCtx.currentTs = nautilus::val<Timestamp>{Timestamp{Timestamp::INITIAL_VALUE}};
-    executionCtx.sequenceNumber = nautilus::val<SequenceNumber>{invoke(
-        +[](OperatorHandler* ptr) { return dynamic_cast<StreamTableJoinOperatorHandler&>(*ptr).getNextOutputSequence().getRawValue(); },
-        handler)};
-    executionCtx.chunkNumber = nautilus::val<ChunkNumber>{INITIAL_CHUNK_NUMBER};
-    executionCtx.lastChunk = true;
-
+    /// Termination has no input buffer; the operators after the join get an empty one for their open and close.
     RecordBuffer eosBuffer{executionCtx.allocateBuffer()};
-    openChild(executionCtx, eosBuffer);
-    releasePending(executionCtx, nautilus::val<Timestamp>{Timestamp{Timestamp::INVALID_VALUE}}, nautilus::val<bool>{true});
-    closeChild(executionCtx, eosBuffer);
-
+    releasePending(executionCtx, nautilus::val<Timestamp>{Timestamp{Timestamp::INVALID_VALUE}}, nautilus::val<bool>{true}, eosBuffer);
     invoke(unlockHandler, handler);
     terminateChild(executionCtx);
 }

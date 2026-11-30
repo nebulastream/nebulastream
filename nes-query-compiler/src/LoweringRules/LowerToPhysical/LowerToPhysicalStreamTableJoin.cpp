@@ -81,10 +81,6 @@ LoweringRuleResultSubgraph LowerToPhysicalStreamTableJoin::apply(LogicalOperator
     const auto outputSchema = createPhysicalOutputSchema(join->getTraitSet());
     const auto streamSchema = createPhysicalOutputSchema(children[0].getTraitSet());
     const auto tableSchema = createPhysicalOutputSchema(children[1].getTraitSet());
-    const auto outputOrigins = join->getTraitSet().get<OutputOriginIdsTrait>();
-    PRECONDITION(std::ranges::size(*outputOrigins) == 1, "Stream-table join expects one output origin");
-    const auto outputOrigin = (*outputOrigins)[0];
-
     const auto streamOriginsTrait = children[0].getTraitSet().get<OutputOriginIdsTrait>();
     const auto streamOrigins = *streamOriginsTrait | std::ranges::to<std::vector<OriginId>>();
     const auto tableOriginsTrait = children[1].getTraitSet().get<OutputOriginIdsTrait>();
@@ -192,7 +188,6 @@ LoweringRuleResultSubgraph LowerToPhysicalStreamTableJoin::apply(LogicalOperator
             std::move(tableInputBufferRef),
             std::move(streamTupleLayout),
             std::move(tableTupleLayout),
-            outputOrigin,
             std::move(streamTimeFunction),
             std::move(tableTimeFunction)},
         outputSchema,

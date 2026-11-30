@@ -17,6 +17,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <map>
+#include <mutex>
 #include <utility>
 #include <vector>
 
@@ -227,11 +229,6 @@ Timestamp StreamTableJoinOperatorHandler::getTableWatermark() const
     return currentTableWatermark;
 }
 
-Timestamp StreamTableJoinOperatorHandler::getOutputWatermark() const
-{
-    return outputWatermarks.getCurrentWatermark();
-}
-
 Timestamp
 StreamTableJoinOperatorHandler::updateOutputWatermark(const Timestamp watermark, const SequenceData sequenceData, const OriginId originId)
 {
@@ -247,9 +244,86 @@ bool StreamTableJoinOperatorHandler::isTableOrigin(const OriginId originId) cons
     return std::ranges::find(tableOrigins, originId) != tableOrigins.end();
 }
 
-SequenceNumber StreamTableJoinOperatorHandler::getNextOutputSequence()
+uint64_t StreamTableJoinOperatorHandler::packOutputChunk(const ChunkNumber chunkNumber, const bool lastChunk)
 {
-    return SequenceNumber{nextOutputSequence.fetch_add(1, std::memory_order_relaxed)};
+    return (chunkNumber.getRawValue() << 1U) | static_cast<uint64_t>(lastChunk);
+}
+
+void StreamTableJoinOperatorHandler::addPendingRow(const OriginId originId, const SequenceNumber sequenceNumber, const Timestamp watermark)
+{
+    const std::scoped_lock lock(sequenceMutex);
+    auto& state = streamSequences[{originId, sequenceNumber}];
+    ++state.pendingRows;
+    if (state.watermark == Timestamp{Timestamp::INVALID_VALUE}
+        || (watermark != Timestamp{Timestamp::INVALID_VALUE} && watermark > state.watermark))
+    {
+        state.watermark = watermark;
+    }
+}
+
+uint64_t StreamTableJoinOperatorHandler::emitChunk(std::map<std::pair<OriginId, SequenceNumber>, StreamSequenceState>::iterator state)
+{
+    auto& [lastInputChunk, closedInputChunks, pendingRows, nextOutputChunk, watermark] = state->second;
+    const ChunkNumber chunkNumber{nextOutputChunk++};
+    const bool complete = lastInputChunk != INVALID<ChunkNumber>
+        && closedInputChunks == lastInputChunk.getRawValue() - ChunkNumber::INITIAL + 1 && pendingRows == 0;
+    if (complete)
+    {
+        streamSequences.erase(state);
+    }
+    return packOutputChunk(chunkNumber, complete);
+}
+
+uint64_t StreamTableJoinOperatorHandler::closeStreamChunk(
+    const OriginId originId, const SequenceNumber sequenceNumber, const ChunkNumber inputChunk, const bool inputLastChunk)
+{
+    const std::scoped_lock lock(sequenceMutex);
+    auto state = streamSequences.find({originId, sequenceNumber});
+    if (state == streamSequences.end())
+    {
+        /// The common case: a sequence in one chunk without pending rows passes its chunk through.
+        if (inputLastChunk && inputChunk == ChunkNumber{ChunkNumber::INITIAL})
+        {
+            return packOutputChunk(ChunkNumber{ChunkNumber::INITIAL}, true);
+        }
+        state = streamSequences.emplace(std::pair{originId, sequenceNumber}, StreamSequenceState{}).first;
+    }
+    if (inputLastChunk)
+    {
+        INVARIANT(
+            state->second.lastInputChunk == INVALID<ChunkNumber>,
+            "Stream sequence {} of origin {} has two last chunks",
+            sequenceNumber,
+            originId);
+        state->second.lastInputChunk = inputChunk;
+    }
+    ++state->second.closedInputChunks;
+    return emitChunk(state);
+}
+
+uint64_t StreamTableJoinOperatorHandler::closePendingRelease(
+    const OriginId originId, const SequenceNumber sequenceNumber, const uint64_t releasedRows)
+{
+    const std::scoped_lock lock(sequenceMutex);
+    const auto state = streamSequences.find({originId, sequenceNumber});
+    INVARIANT(state != streamSequences.end(), "Released pending rows of unknown stream sequence {} of origin {}", sequenceNumber, originId);
+    INVARIANT(
+        state->second.pendingRows >= releasedRows,
+        "Released {} pending rows of stream sequence {} of origin {}, but only {} are pending",
+        releasedRows,
+        sequenceNumber,
+        originId,
+        state->second.pendingRows);
+    state->second.pendingRows -= releasedRows;
+    return emitChunk(state);
+}
+
+Timestamp StreamTableJoinOperatorHandler::getPendingWatermark(const OriginId originId, const SequenceNumber sequenceNumber)
+{
+    const std::scoped_lock lock(sequenceMutex);
+    const auto state = streamSequences.find({originId, sequenceNumber});
+    INVARIANT(state != streamSequences.end(), "Pending rows of unknown stream sequence {} of origin {}", sequenceNumber, originId);
+    return state->second.watermark;
 }
 
 }

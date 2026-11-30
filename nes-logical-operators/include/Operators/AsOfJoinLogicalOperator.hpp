@@ -28,7 +28,6 @@
 #include <Identifiers/Identifiers.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
-#include <Operators/OriginIdAssigner.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Serialization/ReflectedOperator.hpp>
@@ -51,7 +50,8 @@ using AsOfJoinTimeCharacteristics = NES::VariantContainerFrom<NES::detail::AsOfA
 
 /// A directional temporal join. The left side produces output and selects the
 /// matching right tuple with the greatest timestamp not after the left tuple.
-class AsOfJoinLogicalOperator final : public OriginIdAssigner, public ManagedByOperator
+/// Like the stream-table join, the output keeps the left side's origins and sequence numbers (see OriginIdInferenceRule).
+class AsOfJoinLogicalOperator final : public ManagedByOperator
 {
 public:
     explicit AsOfJoinLogicalOperator(
