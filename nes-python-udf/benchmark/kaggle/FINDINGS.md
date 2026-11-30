@@ -1470,3 +1470,30 @@ the fitting (`icp_fitting` gets them as arrays), so the trials of a frame are in
 gives the same results. The frames themselves stay sequential (start angle from the last 5 fits, team means, one
 random stream). In the M4 query (Sideline video) steps 3-5 took about 30-40 ms per frame; not compared on the same
 frames.
+
+### M4: steps 3-5 in chunks with warm-up, offline (2026-11-30)
+
+Idea: steps 3-5 depend on earlier frames only through short-memory state (tracker, the last 5 fitted rotations,
+a smoothed position, the random stream), so chunks of C frames can be processed independently, each from a fresh state
+after W warm-up frames before it, and give the rows of their C frames only (the labels are absolute player names, so
+no stitching is needed). In NES this is a sliding window (size W + C, advance C), whose windows can run on different
+worker threads.
+
+`chunk_steps345.py` (CPython port, the 57583_000082 Endzone recording, 472 frames; each chunk with its own seed;
+submissions in `/data-ssd/lukas/kaggle-nfl/m4/chunks/`, scored with score_submission.py; `results/chunk_scores.png`):
+
+| Variant | Score | Unweighted | Labels equal to the sequential run |
+|---|---|---|---|
+| sequential, seed 111 | 0.9875 | 0.9597 | (reference) |
+| sequential, seed 222 / 333 / 444 | 0.9884 / 0.9754 / 0.9872 | 0.9626 / 0.9204 / 0.9585 | 414 / 343 / 407 of 472 |
+| chunks C=120, W=30 | 0.9914 | 0.9721 | 394 |
+| chunks C=60, W=10 | 0.9881 | 0.9616 | 409 |
+| chunks C=60, W=30 | 0.9845 | 0.9498 | 350 |
+| chunks C=60, W=20 | 0.9431 | 0.9335 | 363 |
+| chunks C=30, W=20 | 0.9430 | 0.9334 | 364 |
+
+Accuracy per block of 30 frames: all variants are equal in frames 1-330; the differences are in frames 331-472, where
+the sequential run with seed 333 also fails (0.74-0.81 per block) as the weak chunk variants do (0.73-0.83). No
+variant loses accuracy at its chunk boundaries. On this video, chunking with warm-up behaves like another random seed;
+the spread of the seeds alone (0.975-0.988) is as large as most differences, so one video does not decide it. The
+time per frame grows by (W + C) / C (CPython: 81 s sequential, 99 s for C=120, W=30).
