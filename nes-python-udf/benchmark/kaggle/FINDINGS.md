@@ -1149,3 +1149,10 @@ TensorFlow's random numbers alone cause (see M3), for FP16 too. The FP32 run alr
   runs per model). This is not on the critical path any more.
 - Startup (38 s, 6 s more than before: 12 sessions load engines) and the work after the last frame (54 s) are now
   92 of 135 s.
+
+**Correction: GPU busy over the frames only.** The "GPU busy" values of the M4 runs in this and the earlier sections are
+means over the whole run of `nvidia-smi` samples (one per second), including startup and the work after the last
+frame, when the GPU is idle (0-1 %). Over the frames only (from the inference trace): CUDA provider (trace4_noloop) 68 %,
+TensorRT FP32 53 %, TensorRT FP16 38 %; over the whole run 35 / 20 / 13 %. The 92-93 % of `gpu_roof.py` is one model
+alone, run back to back on the same input: the upper bound, not a value from NES. With TensorRT the GPU work per frame is
+smaller, and the stages in front of det1 now set the frame rate, so the GPU waits more of the time.
