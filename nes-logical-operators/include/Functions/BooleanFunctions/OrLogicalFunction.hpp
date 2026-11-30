@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -56,6 +58,7 @@ private:
     LogicalFunction right;
 
     friend Reflector<OrLogicalFunction>;
+    friend struct std::hash<OrLogicalFunction>;
 };
 
 template <>
@@ -84,3 +87,9 @@ struct ReflectedOrLogicalFunction
 }
 
 FMT_OSTREAM(NES::OrLogicalFunction);
+
+template <>
+struct std::hash<NES::OrLogicalFunction>
+{
+    std::size_t operator()(const NES::OrLogicalFunction& function) const noexcept;
+};
