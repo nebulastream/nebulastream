@@ -1265,3 +1265,30 @@ freed memory), via M4_EXTRA and M4_MEMORY_BYTES:
 
 M4 needs few pooled buffers (17 MB were enough) and between 8.5 and 16 GB of unpooled memory. The query time does not
 change. With a small pool, the whole process takes 66 s: about 28 s of startup, 38 s of query, and a short shutdown.
+
+### M4: profile of the 38 s query (2026-11-30)
+
+Setup as trace13 with 16 GB and unpooled fraction 0.999 (query1_profile; under perf the query took 40.8 s, same rows).
+perf ran systest from its start (`M4_WRAP="perf record -k CLOCK_MONOTONIC -e cpu-clock/freq=99/ -e
+context-switches/period=1/ -g -o /data-ssd/lukas/kaggle-nfl/m4/query1.perf.data --"`), on the clock of the inference
+trace. `results/m4_query_profile.png` (data `results/m4_query_profile.csv`, `plot_m4_query_profile.py`) shows the cores
+in use per second:
+
+- **0-10 s, startup:** mostly the main thread.
+- **12-37 s, the frames through the models (25 s):** 4-16 cores busy of 64, so the CPU no longer limits. From 25 to
+  28 s, one worker thread runs LLVM code generation and the source and inference threads are idle: the frames stop for
+  about 3 s. Nautilus compiles query pipelines on the worker threads during the query (26 CPU s of LLVM from 10 to
+  28 s and from 37 to 43 s). The stacks are mostly cut off; the few complete ones show
+  `TieredJITCompiler::compileTier` and `CompiledExecutablePipelineStage::start`. That the stall waits for such a
+  compile is inferred from the timing, not proven.
+- **37-60 s, steps 3-5 (23 s):** one worker thread runs `assign_video`, one call over all 509 frames (the window holds the
+  whole video). Of its samples, 39 % have `memset` on the stack (94 % of these called from the Codon code), 36 % are in
+  the kernel (page faults), 12 % in the Hungarian assignment (`solve_rectangular_linear_sum_assignment`). The RSS of the
+  process grows from 28.6 to 39.4 GB during this call (rss1 run, sampled each second).
+
+Why: the Codon UDFs allocate from `CallScratch` (nes-python-udf/functions/PythonUdfRuntime.cpp). An allocation moves a
+pointer, a free does nothing, and the region is reset at the start of the next call. For a call per row that is
+cheap. `assign_video` is one call for the whole video, so every array of every frame is new memory: about 11 GB, each
+page faulted in and zeroed (each new 256 KB chunk by `std::make_unique<std::byte[]>`, and by Codon's `np.zeros`).
+Earlier, steps 3-5 alone as a Codon UDF took 34.9 s for 472 frames of another video (M3 timing); that measurement
+probably had the same cost.

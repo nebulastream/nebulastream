@@ -1,0 +1,187 @@
+# frames from 12.0 s to 36.9 s after the first perf sample
+second,group,cores
+0,"Other",7.42
+0,"Main thread (startup)",0.48
+1,"Main thread (startup)",1.00
+2,"Main thread (startup)",0.99
+3,"Main thread (startup)",1.05
+4,"Main thread (startup)",0.99
+4,"Worker threads (query pipelines, UDFs)",0.06
+4,"Source and inference threads",0.11
+5,"Main thread (startup)",1.00
+5,"Other",0.05
+5,"Worker threads (query pipelines, UDFs)",1.05
+5,"Source and inference threads",0.26
+6,"Worker threads (query pipelines, UDFs)",0.48
+6,"Main thread (startup)",0.99
+6,"Source and inference threads",1.46
+6,"Other",0.05
+7,"Main thread (startup)",1.00
+7,"Source and inference threads",1.00
+7,"Worker threads (query pipelines, UDFs)",0.09
+7,"Other",0.04
+8,"Main thread (startup)",1.00
+8,"Source and inference threads",1.00
+8,"Worker threads (query pipelines, UDFs)",0.12
+8,"Other",0.04
+9,"Main thread (startup)",1.00
+9,"Source and inference threads",1.00
+9,"Other",0.05
+9,"Worker threads (query pipelines, UDFs)",0.17
+10,"Main thread (startup)",0.41
+10,"Source and inference threads",0.98
+10,"Worker threads (query pipelines, UDFs)",4.08
+10,"Other",0.05
+11,"Source and inference threads",1.45
+11,"Worker threads (query pipelines, UDFs)",2.12
+11,"Other",0.05
+11,"Main thread (startup)",0.02
+12,"Source and inference threads",4.78
+12,"Worker threads (query pipelines, UDFs)",3.00
+12,"Other",0.03
+13,"Worker threads (query pipelines, UDFs)",3.97
+13,"Source and inference threads",5.30
+13,"Other",0.05
+13,"Main thread (startup)",0.01
+14,"Worker threads (query pipelines, UDFs)",2.80
+14,"Source and inference threads",3.20
+14,"Other",0.06
+14,"Main thread (startup)",0.01
+15,"Source and inference threads",3.59
+15,"Worker threads (query pipelines, UDFs)",2.32
+15,"Main thread (startup)",0.02
+15,"Other",0.06
+16,"Worker threads (query pipelines, UDFs)",2.83
+16,"Source and inference threads",4.17
+16,"Other",0.05
+17,"Source and inference threads",5.55
+17,"Worker threads (query pipelines, UDFs)",2.26
+17,"Other",0.06
+17,"Main thread (startup)",0.01
+18,"Source and inference threads",5.43
+18,"Worker threads (query pipelines, UDFs)",2.67
+18,"Other",0.07
+18,"Main thread (startup)",0.02
+19,"Source and inference threads",5.65
+19,"Worker threads (query pipelines, UDFs)",1.28
+19,"Other",0.02
+20,"Source and inference threads",2.97
+20,"Worker threads (query pipelines, UDFs)",1.09
+20,"Main thread (startup)",0.02
+20,"Other",0.01
+21,"Worker threads (query pipelines, UDFs)",1.12
+21,"Source and inference threads",5.87
+21,"Other",0.05
+21,"Main thread (startup)",0.01
+22,"Source and inference threads",7.67
+22,"Worker threads (query pipelines, UDFs)",8.05
+22,"Other",0.04
+22,"Main thread (startup)",0.01
+23,"Source and inference threads",4.12
+23,"Worker threads (query pipelines, UDFs)",1.16
+23,"Other",0.05
+23,"Main thread (startup)",0.02
+24,"Worker threads (query pipelines, UDFs)",1.02
+24,"Source and inference threads",2.01
+24,"Other",0.04
+25,"Worker threads (query pipelines, UDFs)",1.00
+25,"Main thread (startup)",0.02
+26,"Worker threads (query pipelines, UDFs)",1.00
+26,"Main thread (startup)",0.02
+27,"Worker threads (query pipelines, UDFs)",1.00
+27,"Main thread (startup)",0.01
+28,"Worker threads (query pipelines, UDFs)",2.08
+28,"Source and inference threads",1.90
+28,"Main thread (startup)",0.01
+28,"Other",0.02
+29,"Source and inference threads",2.75
+29,"Worker threads (query pipelines, UDFs)",7.80
+29,"Other",0.05
+29,"Main thread (startup)",0.02
+30,"Source and inference threads",2.25
+30,"Worker threads (query pipelines, UDFs)",0.84
+30,"Other",0.06
+30,"Main thread (startup)",0.01
+31,"Source and inference threads",2.17
+31,"Worker threads (query pipelines, UDFs)",10.07
+31,"Main thread (startup)",0.02
+31,"Other",0.04
+32,"Worker threads (query pipelines, UDFs)",0.91
+32,"Source and inference threads",2.09
+32,"Other",0.05
+33,"Source and inference threads",1.85
+33,"Worker threads (query pipelines, UDFs)",8.93
+33,"Other",0.04
+33,"Main thread (startup)",0.02
+34,"Source and inference threads",2.09
+34,"Worker threads (query pipelines, UDFs)",4.63
+34,"Other",0.04
+34,"Main thread (startup)",0.02
+35,"Source and inference threads",2.09
+35,"Worker threads (query pipelines, UDFs)",2.78
+35,"Other",0.04
+35,"Main thread (startup)",0.01
+36,"Source and inference threads",1.82
+36,"Other",0.04
+36,"Worker threads (query pipelines, UDFs)",0.66
+36,"Main thread (startup)",0.01
+37,"Worker threads (query pipelines, UDFs)",1.07
+37,"Main thread (startup)",0.03
+37,"Other",0.01
+38,"Worker threads (query pipelines, UDFs)",1.03
+38,"Main thread (startup)",0.01
+39,"Worker threads (query pipelines, UDFs)",1.09
+39,"Main thread (startup)",0.02
+39,"Other",0.01
+40,"Worker threads (query pipelines, UDFs)",1.02
+40,"Main thread (startup)",0.01
+41,"Worker threads (query pipelines, UDFs)",1.04
+41,"Main thread (startup)",0.01
+41,"Other",0.01
+42,"Worker threads (query pipelines, UDFs)",1.05
+42,"Main thread (startup)",0.02
+43,"Worker threads (query pipelines, UDFs)",1.05
+43,"Other",0.01
+43,"Main thread (startup)",0.01
+44,"Worker threads (query pipelines, UDFs)",1.08
+44,"Main thread (startup)",0.01
+45,"Worker threads (query pipelines, UDFs)",1.05
+45,"Main thread (startup)",0.02
+45,"Other",0.01
+46,"Worker threads (query pipelines, UDFs)",1.04
+46,"Other",0.02
+47,"Worker threads (query pipelines, UDFs)",1.04
+47,"Main thread (startup)",0.02
+48,"Worker threads (query pipelines, UDFs)",1.07
+48,"Main thread (startup)",0.01
+48,"Other",0.01
+49,"Worker threads (query pipelines, UDFs)",1.04
+49,"Main thread (startup)",0.03
+50,"Worker threads (query pipelines, UDFs)",1.03
+50,"Other",0.01
+51,"Worker threads (query pipelines, UDFs)",1.04
+51,"Main thread (startup)",0.02
+52,"Worker threads (query pipelines, UDFs)",1.06
+52,"Other",0.01
+52,"Main thread (startup)",0.01
+53,"Worker threads (query pipelines, UDFs)",1.06
+53,"Main thread (startup)",0.01
+53,"Other",0.01
+54,"Worker threads (query pipelines, UDFs)",1.04
+54,"Main thread (startup)",0.02
+55,"Worker threads (query pipelines, UDFs)",1.02
+55,"Main thread (startup)",0.01
+55,"Other",0.01
+56,"Worker threads (query pipelines, UDFs)",1.06
+56,"Main thread (startup)",0.01
+56,"Source and inference threads",0.01
+56,"Other",0.02
+57,"Worker threads (query pipelines, UDFs)",1.07
+57,"Main thread (startup)",0.02
+58,"Worker threads (query pipelines, UDFs)",1.08
+58,"Other",0.01
+59,"Worker threads (query pipelines, UDFs)",1.02
+59,"Main thread (startup)",0.02
+60,"Worker threads (query pipelines, UDFs)",0.75
+60,"Main thread (startup)",0.17
+61,"Main thread (startup)",0.08
