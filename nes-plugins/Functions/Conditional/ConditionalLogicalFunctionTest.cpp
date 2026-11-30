@@ -16,6 +16,7 @@
 /// optimizer), the reflection round-trip, and the textual explain() form. Execution results, type inference,
 /// and argument validation are exercised by nes-systests/function/Conditional.test instead.
 
+#include <functional>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -87,6 +88,23 @@ TEST(ConditionalLogicalFunctionTest, ExplainUsesFunctionCallForm)
     EXPECT_TRUE(explanation.starts_with("Conditional("));
     EXPECT_EQ(explanation.find("CASE"), std::string::npos);
     EXPECT_EQ(explanation.find("WHEN"), std::string::npos);
+}
+
+TEST(ConditionalLogicalFunctionTest, HashDistinguishesBranches)
+{
+    const auto function = LogicalFunction{ConditionalLogicalFunction{
+        {constant(DataType::Type::BOOLEAN, "true"), constant(DataType::Type::INT32, "1"), constant(DataType::Type::INT32, "0")}}};
+    const auto sameFunction = LogicalFunction{ConditionalLogicalFunction{
+        {constant(DataType::Type::BOOLEAN, "true"), constant(DataType::Type::INT32, "1"), constant(DataType::Type::INT32, "0")}}};
+    const auto otherThen = LogicalFunction{ConditionalLogicalFunction{
+        {constant(DataType::Type::BOOLEAN, "true"), constant(DataType::Type::INT32, "2"), constant(DataType::Type::INT32, "0")}}};
+    const auto otherElse = LogicalFunction{ConditionalLogicalFunction{
+        {constant(DataType::Type::BOOLEAN, "true"), constant(DataType::Type::INT32, "1"), constant(DataType::Type::INT32, "2")}}};
+
+    const auto hash = std::hash<LogicalFunction>{};
+    EXPECT_EQ(hash(function), hash(sameFunction));
+    EXPECT_NE(hash(function), hash(otherThen));
+    EXPECT_NE(hash(function), hash(otherElse));
 }
 
 }

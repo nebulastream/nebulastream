@@ -14,6 +14,8 @@
 
 #include <Functions/ConditionalLogicalFunction.hpp>
 
+#include <cstddef>
+#include <functional>
 #include <iterator>
 #include <ranges>
 #include <string>
@@ -28,10 +30,12 @@
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Serialization/LogicalFunctionReflection.hpp>
+#include <Util/Hash.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/Reflection.hpp>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
+#include <folly/hash/Hash.h>
 #include <ErrorHandling.hpp>
 #include <LogicalFunctionRegistry.hpp>
 
@@ -175,4 +179,14 @@ LogicalFunctionRegistryReturnType ConditionalLogicalFunction::createConditional(
     }
     return ConditionalLogicalFunction{arguments.children};
 }
+}
+
+std::size_t std::hash<NES::WhenThenLogicalFunction>::operator()(const NES::WhenThenLogicalFunction& whenThen) const noexcept
+{
+    return folly::hash::hash_combine_generic(NES::Hash{}, whenThen.when, whenThen.then);
+}
+
+std::size_t std::hash<NES::ConditionalLogicalFunction>::operator()(const NES::ConditionalLogicalFunction& function) const noexcept
+{
+    return folly::hash::hash_combine_generic(NES::Hash{}, function.whenThens, function.elseCase);
 }
