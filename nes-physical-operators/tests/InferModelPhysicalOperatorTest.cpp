@@ -48,6 +48,7 @@
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/Allocator/NesDefaultMemoryAllocator.hpp>
 #include <Runtime/BufferManager.hpp>
+#include <Runtime/ModelMemoryReservation.hpp>
 #include <Runtime/Execution/OperatorHandler.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <Schema/Schema.hpp>
@@ -56,6 +57,7 @@
 #include <Util/Logger/Logger.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
 #include <Util/ModelInferenceMode.hpp>
+#include <Util/Reflection.hpp>
 #include <fmt/format.h>
 #include <folly/Synchronized.h>
 #include <gtest/gtest.h>
@@ -909,6 +911,70 @@ TEST_F(InferModelPhysicalOperatorTest, OperatorsOfOneModelShareItsReservation)
     second->stop(pec);
     second.reset();
     secondPipeline.reset();
+    EXPECT_EQ(bufMgr->getReservedModelMemory(), 0U);
+}
+
+/// A payload the worker reserved when it received the plan is not reserved again at setup, and stays reserved as long
+/// as the payload exists.
+TEST_F(InferModelPhysicalOperatorTest, PayloadReservedAtReceiptIsNotReservedAgain)
+{
+    auto imported = NES::importModel(std::string(INFERENCE_TEST_DATA) + "/tiny_identity.onnx");
+    if (!imported.has_value())
+    {
+        GTEST_SKIP() << "Identity model unavailable in this environment";
+    }
+    constexpr size_t numFloats = 100;
+    constexpr uint64_t numThreads = 8;
+    const auto outputFieldNames = makeOutputFieldNames(numFloats);
+    const auto [inputSchema, outputSchema] = makeSchemas(outputFieldNames);
+    folly::Synchronized<std::vector<TupleBuffer>> emittedBuffers;
+    nautilus::engine::Options options;
+    options.setOption("engine.Compilation", false);
+    const auto modelSize = imported->getBackendModel().modelGraph.size + imported->getBackendModel().modelWeights.size;
+
+    const auto reservedAfterSetup = [&](const CompiledModel& model, const std::shared_ptr<BufferManager>& bufMgr)
+    {
+        auto [pipeline, handlers] = createInferencePipeline(
+            model, inputSchema, outputSchema, {"input_blob"}, outputFieldNames, true, false, ModelInferenceMode::COPY);
+        CompiledExecutablePipelineStage stage(pipeline, handlers, options);
+        MockedPipelineContext pec{emittedBuffers, bufMgr, INITIAL<WorkerThreadId>, numThreads};
+        stage.start(pec);
+        const auto reserved = bufMgr->getReservedModelMemory();
+        stage.stop(pec);
+        return reserved;
+    };
+
+    const auto localBufMgr = BufferManager::create(
+        TOTAL_MEMORY_IN_BYTES, UNPOOLED_MEMORY_FRACTION, BUFFER_ALIGNMENT, bufferSize, std::make_shared<NesDefaultMemoryAllocator>());
+    const auto local = NES::compileModel(*imported);
+    ASSERT_TRUE(local.has_value());
+    const auto reservedLocal = reservedAfterSetup(*local, localBufMgr);
+
+    /// The same model as the worker gets it from a plan: its payload carries the reservation made at receipt.
+    const auto bufMgr = BufferManager::create(
+        TOTAL_MEMORY_IN_BYTES, UNPOOLED_MEMORY_FRACTION, BUFFER_ALIGNMENT, bufferSize, std::make_shared<NesDefaultMemoryAllocator>());
+    auto receipt = bufMgr->reserveModelMemory(modelSize);
+    ASSERT_TRUE(receipt.has_value());
+    std::shared_ptr<const void> payloadReservation = std::make_shared<const ModelMemoryReservation>(std::move(*receipt));
+    const auto reflected = ReflectionContext{std::make_shared<ModelPayloads>()}.reflect(*imported);
+    auto payload = imported->getBackendModel();
+    payload.modelGraph.reservation = payloadReservation;
+    payload.modelWeights.reservation = payloadReservation;
+    payloadReservation.reset();
+    auto received = std::make_shared<ModelPayloads>();
+    received->add(payload);
+    payload = {};
+    std::optional<CompiledModel> receivedModel;
+    {
+        auto compiled = NES::compileModel(ReflectionContext{received}.unreflect<ImportedModel>(reflected));
+        ASSERT_TRUE(compiled.has_value());
+        receivedModel = std::move(*compiled);
+    }
+
+    EXPECT_EQ(reservedAfterSetup(*receivedModel, bufMgr), reservedLocal) << "the payload is counted once";
+    EXPECT_EQ(bufMgr->getReservedModelMemory(), modelSize) << "the payload stays reserved while it exists";
+    receivedModel.reset();
+    received.reset();
     EXPECT_EQ(bufMgr->getReservedModelMemory(), 0U);
 }
 

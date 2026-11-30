@@ -17,10 +17,12 @@
 #include <chrono>
 #include <cstddef>
 #include <exception>
+#include <memory>
 #include <string>
 #include <utility>
 #include <Identifiers/Identifiers.hpp>
 #include <Plans/LogicalPlan.hpp>
+#include <Runtime/ModelMemoryReservation.hpp>
 
 #include <Serialization/QueryPlanSerializationUtil.hpp>
 #include <cpptrace/basic.hpp>
@@ -129,7 +131,23 @@ grpc::Status GRPCServer::StartQuery(grpc::ServerContext* context, const StartQue
     return tryWithDefaultHandling(
         [&]
         {
-            auto queryPlan = QueryPlanSerializationUtil::deserializeQueryPlan(request->queryplan());
+            /// Reserved before deserializing, so a plan whose models do not fit is refused before their payloads are copied.
+            size_t payloadBytes = 0;
+            for (const auto& payload : request->queryplan().modelpayloads())
+            {
+                payloadBytes += payload.graph().size() + payload.weights().size();
+            }
+            std::shared_ptr<const void> payloadReservation;
+            if (payloadBytes > 0)
+            {
+                auto reservation = delegate.reserveModelMemory(payloadBytes);
+                if (!reservation)
+                {
+                    throw CannotAllocateBuffer("{}B of model memory for the model payloads of the plan were requested", payloadBytes);
+                }
+                payloadReservation = std::make_shared<const ModelMemoryReservation>(std::move(*reservation));
+            }
+            auto queryPlan = QueryPlanSerializationUtil::deserializeQueryPlan(request->queryplan(), std::move(payloadReservation));
             auto result = delegate.startQuery(std::move(queryPlan));
             if (result.has_value())
             {

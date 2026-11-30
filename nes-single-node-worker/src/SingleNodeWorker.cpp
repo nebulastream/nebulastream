@@ -174,6 +174,11 @@ std::expected<LocalQueryStatusSnapshot, Exception> SingleNodeWorker::getQuerySta
     std::unreachable();
 }
 
+std::optional<ModelMemoryReservation> SingleNodeWorker::reserveModelMemory(const size_t bytes)
+{
+    return nodeEngine->getBufferManager()->reserveModelMemory(bytes);
+}
+
 WorkerStatus SingleNodeWorker::getWorkerStatus(std::chrono::system_clock::time_point after) const
 {
     const std::chrono::system_clock::time_point until = std::chrono::system_clock::now();

@@ -19,6 +19,7 @@
 #include <atomic>
 #include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -36,15 +37,21 @@
 #include <Operators/InferModelLogicalOperator.hpp>
 #include <Operators/InferModelNameLogicalOperator.hpp>
 #include <Operators/LogicalOperator.hpp>
+#include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
+#include <Plans/LogicalPlan.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
+#include <Serialization/QueryPlanSerializationUtil.hpp>
+#include <Sinks/SinkDescriptor.hpp>
 #include <Sources/LogicalSource.hpp>
 #include <Sources/SourceDescriptor.hpp>
 #include <Traits/TraitSet.hpp>
 #include <Util/PlanRenderer.hpp>
+#include <Util/UUID.hpp>
 #include <ErrorHandling.hpp>
 #include <Model.hpp>
+#include <QueryId.hpp>
 
 namespace NES
 {
@@ -226,6 +233,49 @@ TEST_F(InferModelLogicalOperatorTest, NameVariantBasicProperties)
         const LogicalOperator wrapped{nameOp};
         (void)wrapped;
     });
+}
+
+/// The worker deserializes a received plan with the reservation it made for the plan's model payloads. Every payload
+/// keeps the reservation, so it is released with the last payload; a plan deserialized without one carries none.
+TEST_F(InferModelLogicalOperatorTest, DeserializedPayloadsKeepThePayloadReservation)
+{
+    auto source = makeSourceWithSchema(
+        "src", Schema<UnqualifiedUnboundField, Ordered>{UnqualifiedUnboundField{Identifier::parse("in_0"), DataType::Type::FLOAT32}});
+    const auto op = TypedLogicalOperator<InferModelLogicalOperator>{defaultModel(), LogicalOperator{source}};
+    const std::unordered_map<Identifier, std::string> sinkConfig{
+        {Identifier::parse("FILE_PATH"), "/dev/null"}, {Identifier::parse("OUTPUT_FORMAT"), "CSV"}};
+    const auto sinkDescriptor = SinkDescriptor::createNamed(
+                                    INVALID_SINK_ID,
+                                    Identifier::parse("sink"),
+                                    Identifier::parse("file"),
+                                    Schema<UnqualifiedUnboundField, Ordered>{
+                                        UnqualifiedUnboundField{Identifier::parse("in_0"), DataType::Type::FLOAT32},
+                                        UnqualifiedUnboundField{Identifier::parse("prediction"), DataType::Type::FLOAT32}},
+                                    Host{"localhost"},
+                                    sinkConfig,
+                                    {})
+                                    .value();
+    const auto sink = SinkLogicalOperator::create(sinkDescriptor).withChildrenUnsafe({LogicalOperator{op}});
+    const auto serialized = QueryPlanSerializationUtil::serializeQueryPlan(
+        LogicalPlan{QueryId::createLocal(LocalQueryId{generateUUID()}), {sink->withInferredSchema()}});
+    ASSERT_EQ(serialized.modelpayloads_size(), 1);
+
+    const auto reservation = std::make_shared<int>(0);
+    {
+        const auto restored = QueryPlanSerializationUtil::deserializeQueryPlan(serialized, reservation);
+        const auto inferModels = getOperatorByType<InferModelLogicalOperator>(restored);
+        ASSERT_EQ(inferModels.size(), 1U);
+        const auto& payload = inferModels[0]->getModel().getImported().getBackendModel();
+        EXPECT_EQ(payload.modelGraph.reservation, reservation);
+        EXPECT_EQ(payload.modelWeights.reservation, reservation);
+        EXPECT_GT(reservation.use_count(), 1);
+    }
+    EXPECT_EQ(reservation.use_count(), 1) << "the reservation must be released with the plan's payloads";
+
+    const auto restoredWithout = QueryPlanSerializationUtil::deserializeQueryPlan(serialized);
+    const auto inferModels = getOperatorByType<InferModelLogicalOperator>(restoredWithout);
+    ASSERT_EQ(inferModels.size(), 1U);
+    EXPECT_EQ(inferModels[0]->getModel().getImported().getBackendModel().modelGraph.reservation, nullptr);
 }
 
 /// NOLINTEND(readability-magic-numbers, bugprone-unchecked-optional-access)

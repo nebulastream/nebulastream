@@ -15,6 +15,7 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
 #include <expected>
 #include <memory>
 #include <optional>
@@ -22,6 +23,7 @@
 #include <Identifiers/Identifiers.hpp>
 #include <Listeners/QueryLog.hpp>
 #include <Plans/LogicalPlan.hpp>
+#include <Runtime/ModelMemoryReservation.hpp>
 #include <Runtime/NodeEngine.hpp>
 
 #include <Util/Pointers.hpp>
@@ -75,5 +77,8 @@ public:
     /// Summary structure for query.
     [[nodiscard]] std::expected<LocalQueryStatusSnapshot, Exception> getQueryStatus(QueryId queryId) const noexcept;
     [[nodiscard]] WorkerStatus getWorkerStatus(std::chrono::system_clock::time_point after) const;
+
+    /// Reserves model memory before a plan with models is deserialized; nullopt if it does not fit the model memory budget.
+    [[nodiscard]] std::optional<ModelMemoryReservation> reserveModelMemory(size_t bytes);
 };
 }

@@ -99,7 +99,8 @@ SerializableQueryPlan QueryPlanSerializationUtil::serializeQueryPlan(const Logic
     return serializableQueryPlan;
 }
 
-LogicalPlan QueryPlanSerializationUtil::deserializeQueryPlan(const SerializableQueryPlan& serializedQueryPlan)
+LogicalPlan
+QueryPlanSerializationUtil::deserializeQueryPlan(const SerializableQueryPlan& serializedQueryPlan, std::shared_ptr<const void> payloadReservation)
 {
     std::vector<Exception> deserializeExceptions;
 
@@ -156,10 +157,11 @@ LogicalPlan QueryPlanSerializationUtil::deserializeQueryPlan(const SerializableQ
     const auto modelPayloads = std::make_shared<ModelPayloads>();
     for (const auto& serializedPayload : serializedQueryPlan.modelpayloads())
     {
-        modelPayloads->add(
-            detail::OpenVinoModel{
-                .modelGraph = detail::RefCountedByteBuffer::fromBytes(std::as_bytes(std::span{serializedPayload.graph()})),
-                .modelWeights = detail::RefCountedByteBuffer::fromBytes(std::as_bytes(std::span{serializedPayload.weights()}))});
+        auto graph = detail::RefCountedByteBuffer::fromBytes(std::as_bytes(std::span{serializedPayload.graph()}));
+        auto weights = detail::RefCountedByteBuffer::fromBytes(std::as_bytes(std::span{serializedPayload.weights()}));
+        graph.reservation = payloadReservation;
+        weights.reservation = payloadReservation;
+        modelPayloads->add(detail::OpenVinoModel{.modelGraph = std::move(graph), .modelWeights = std::move(weights)});
     }
 
     const auto reflectedPlan = std::make_shared<ReflectedPlan>(std::move(reflectedOperators));

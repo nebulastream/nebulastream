@@ -43,6 +43,8 @@ struct RefCountedByteBuffer
     /// NOLINTNEXTLINE(modernize-avoid-c-arrays) dynamic byte buffer requires array form
     std::shared_ptr<const std::byte[]> buffer;
     size_t size = 0;
+    /// Set when the worker reserved the buffer's memory as it received the buffer; released with the last copy.
+    std::shared_ptr<const void> reservation;
 
     /// Allocate a new ref-counted byte buffer and copy `bytes` into it.
     static RefCountedByteBuffer fromBytes(std::span<const std::byte> bytes)
@@ -50,7 +52,7 @@ struct RefCountedByteBuffer
         /// NOLINTNEXTLINE(modernize-avoid-c-arrays) dynamic byte buffer requires array form
         auto buf = std::make_shared<std::byte[]>(bytes.size());
         std::ranges::copy(bytes, buf.get());
-        return {.buffer = std::move(buf), .size = bytes.size()};
+        return {.buffer = std::move(buf), .size = bytes.size(), .reservation = nullptr};
     }
 
     friend bool operator==(const RefCountedByteBuffer& lhs, const RefCountedByteBuffer& rhs)

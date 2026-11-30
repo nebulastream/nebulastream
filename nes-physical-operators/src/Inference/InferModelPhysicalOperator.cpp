@@ -93,12 +93,15 @@ struct ThreadLocalRuntimeWrapper
             modelReservation = entry.lock();
             if (!modelReservation)
             {
-                auto payloadAndParsed = bufferProvider.reserveModelMemory(2 * modelSize);
+                /// A payload the worker received over the network was reserved before the plan was deserialized.
+                const size_t payloadSize = backendModel.modelGraph.reservation ? 0 : modelSize;
+                auto payloadAndParsed = bufferProvider.reserveModelMemory(payloadSize + modelSize);
                 /// Reading the model holds one more copy of its weights until it is parsed.
                 readReservation = bufferProvider.reserveModelMemory(modelSize);
                 if (!payloadAndParsed || !readReservation)
                 {
-                    throw CannotAllocateBuffer("{}B of model memory to read a model of {}B were requested", 3 * modelSize, modelSize);
+                    throw CannotAllocateBuffer(
+                        "{}B of model memory to read a model of {}B were requested", payloadSize + (2 * modelSize), modelSize);
                 }
                 modelReservation = std::make_shared<ModelMemoryReservation>(std::move(*payloadAndParsed));
                 entry = modelReservation;

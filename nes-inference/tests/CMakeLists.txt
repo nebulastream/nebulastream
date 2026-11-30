@@ -27,3 +27,9 @@ if (ENABLE_INFERENCE_TESTS)
     add_nes_test_inference(InferenceRuntimeTest InferenceRuntimeTest.cpp)
     target_link_libraries(InferenceRuntimeTest nes-inference-runtime)
 endif ()
+
+add_e2e_test(
+    NAME distributed-inference-test
+    BATS_FILE distributed.bats
+    DOCKER_COMPOSE
+)
