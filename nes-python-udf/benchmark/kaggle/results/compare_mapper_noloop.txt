@@ -1,0 +1,9 @@
+N=5 on the CPU, largest differences: location 1.15e-05, simmat 1.79e-07, teamvec 3.12e-06
+N=22 on the CPU, largest differences: location 1.83e-04, simmat 2.14e-05, teamvec 7.63e-06
+N=40 on the CPU, largest differences: location 1.79e-04, simmat 6.68e-06, teamvec 4.33e-06
+onnx/mapper.onnx N=5 on the GPU: 19.5 ms per inference, GPU busy 68%
+onnx/mapper.onnx N=22 on the GPU: 32.5 ms per inference, GPU busy 61%
+onnx/mapper.onnx N=40 on the GPU: 46.6 ms per inference, GPU busy 59%
+onnx-noloop/mapper.onnx N=5 on the GPU: 16.6 ms per inference, GPU busy 72%
+onnx-noloop/mapper.onnx N=22 on the GPU: 17.4 ms per inference, GPU busy 77%
+onnx-noloop/mapper.onnx N=40 on the GPU: 17.8 ms per inference, GPU busy 85%

@@ -1027,3 +1027,28 @@ So batching helps small inputs (det1, Endzone-size det2: 1.6-1.8×) and hardly t
 GPU compute already; hidden copies gain at most 13 % of det2. With batch 8, a mean Sideline frame would still need about
 111 ms (det1 12 + det2 65 + mapper 34) instead of 117 ms; an Endzone frame about 62 ms instead of 66, of which the mapper
 is more than half.
+
+### M4: the mapper without the crop Loop (2026-11-30)
+
+The mapper's ONNX Loop comes from `tf.image.crop_and_resize` (bilinear) in K_mat's `model.py` (`crop_resize_layer`,
+`larger_crop_resize_layer`): ONNX has no exact equivalent, so tf2onnx loops over the boxes. `export_mapper_noloop.py`
+replaces it before the models are built by `crop_and_resize_gather`: TensorFlow's kernel arithmetic for all boxes at once
+(sample positions y1·(H−1) + y·(y2−y1)·(H−1)/(crop_h−1), floor/ceil neighbours, the same interpolation order, the
+extrapolation value outside the image) with GatherND. Against `tf.image.crop_and_resize` on random images and boxes
+(also reaching outside the image, crop sizes 16×16, 24×16, 128×96, 1×5): difference 0. The exported mapper.onnx
+(`/data-ssd/lukas/kaggle-nfl/m2/onnx-noloop`) has no Loop and 12 GatherND nodes.
+
+`compare_mapper.py` (`results/compare_mapper_noloop.txt`): outputs against the original mapper.onnx on the same inputs
+(ONNX Runtime, CPU) differ by at most 1.8e-4 (location), 2.1e-5 (simmat), 7.6e-6 (teamvec). On the GPU, alone, warm:
+
+| Helmets | Original | Without the Loop | GPU busy |
+|---|---|---|---|
+| 5 | 19.5 ms | 16.6 ms | 68 % → 72 % |
+| 22 | 32.5 ms | 17.4 ms | 61 % → 77 % |
+| 40 | 46.6 ms | 17.8 ms | 59 % → 85 % |
+
+M4 (compiled, all models on the GPU with 4 threads, pool with shrinking; M4_ONNX_DIR=/data-ssd/lukas/kaggle-nfl/m2/onnx-m4-noloop,
+which links the loop-free mapper.onnx next to the original SavedModel directory): 184 s instead of 195 s, the same rows in
+the submission (weighted 0.9828). Trace (`results/m4_gpu_inference_trace_noloop.png`): the mapper now waits for input
+at times (94 % busy), det2 infers all the time and limits the query. Inside NES the mapper still takes 588 ms per inference
+(17 ms alone): the contention of the concurrent sessions in the CUDA driver (see above) slows every model.
