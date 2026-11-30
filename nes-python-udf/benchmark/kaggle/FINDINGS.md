@@ -1446,3 +1446,27 @@ det1     86  90  92 177 149 104  96 192 148 100 118 198 124  96 148  97
 det2     83  89  91 182 146 103  98 193 146  99 121 198 125  93 151 111
 mapper   72 101  91 175 156 100  97 189 152  98 113 205 125  96 141 128
 ```
+
+### M4: steps 3-5 per frame, profiled alone (2026-11-30)
+
+`cases/tracking_bench.py` (steps 3-5 of the 57583_000082 Endzone recording, 472 frames, in Codon in
+nes-python-udf-runner; `python3 cases/make_tracking_diff_inputs.py /data-ssd/lukas/kaggle-nfl/m3/record_57583_000082_Endzone.bin`,
+then `uv run --python 3.12 --with numpy==2.2.6 --with scipy==1.15.3 python ../fuzz/codon_diff.py cases/tracking_bench.py
+--results /data-ssd/lukas/kaggle-nfl/m3/tracking_bench_s0.jsonl --timeout 2000`), 3 rounds within 0.1 %:
+
+| Part | Seconds | Per frame |
+|---|---|---|
+| steps 3-5 | 9.91 | 21 ms |
+| registration (ICP) | 9.32 | 19.7 ms |
+| Hungarian solver (404,267 calls, about 857 per frame, 9.5 µs each) | 3.86 | 8.2 ms |
+| final hard assignment of the trials | 1.09 | 2.3 ms |
+| 4×4 solves (346,390 calls) | 0.44 | 0.9 ms |
+| rest of the ICP (small numpy operations per trial) | about 3.8 | 8 ms |
+| tracker, reassignment and the rest | about 0.6 | 1.3 ms |
+
+Each frame's registration fits 100 random ICP trials (and 40-60 more when the fit is poor), 8 iterations each, with a
+Hungarian assignment and a 4×4 solve per trial and iteration. The random start values of all trials are drawn before
+the fitting (`icp_fitting` gets them as arrays), so the trials of a frame are independent: running them in parallel
+gives the same results. The frames themselves stay sequential (start angle from the last 5 fits, team means, one
+random stream). In the M4 query (Sideline video) steps 3-5 took about 30-40 ms per frame; not compared on the same
+frames.
