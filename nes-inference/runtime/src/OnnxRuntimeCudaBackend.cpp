@@ -34,6 +34,7 @@
 #include <ranges>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -117,6 +118,34 @@ std::vector<std::string> tensorRtProfiles(const std::filesystem::path& model)
         throw CannotLoadModel("'{}.trt-profiles' needs three lines (min, opt, max), it has {}", model.string(), lines.size());
     }
     return lines;
+}
+
+/// Prototype: the GPUs that the session pools spread over, NES_ONNXRUNTIME_DEVICES (e.g. "0,1"; default "0"). The k-th
+/// session of a model's pool runs on the (k mod n)-th device.
+const std::vector<std::string>& gpuDevices()
+{
+    static const std::vector<std::string> devices = []
+    {
+        std::vector<std::string> parsed;
+        const char* configured = std::getenv("NES_ONNXRUNTIME_DEVICES"); /// NOLINT(concurrency-mt-unsafe)
+        std::string_view rest = configured != nullptr ? configured : "0";
+        while (!rest.empty())
+        {
+            const auto comma = rest.find(',');
+            const auto item = rest.substr(0, comma);
+            if (!item.empty())
+            {
+                parsed.emplace_back(item);
+            }
+            rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
+        }
+        if (parsed.empty())
+        {
+            parsed.emplace_back("0");
+        }
+        return parsed;
+    }();
+    return devices;
 }
 
 /// Loads ONNX Runtime once per process and initializes its C++ API.
@@ -255,7 +284,7 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
         , profiles(useTensorRt() ? tensorRtProfiles(path) : std::vector<std::string>{})
     {
         /// One session to check and match the tensors; it becomes the first session of the pool.
-        pool.push_back(std::make_unique<PooledSession>(PooledSession{.session = createSession(), .shapes = {}, .inUse = false, .lastUse = 0}));
+        pool.push_back(std::make_unique<PooledSession>(PooledSession{.session = createSession(0), .shapes = {}, .inUse = false, .lastUse = 0}));
         const auto& session = pool.front()->session;
 
         const Ort::AllocatorWithDefaultOptions allocator;
@@ -343,13 +372,14 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
             }
             if (pool.size() + creating < maxSessions)
             {
+                const auto sessionIndex = pool.size() + creating;
                 ++creating;
                 ++reshapes;
                 lock.unlock();
                 std::unique_ptr<PooledSession> created;
                 try
                 {
-                    created = std::make_unique<PooledSession>(PooledSession{.session = createSession(), .shapes = shapes, .inUse = true, .lastUse = 0});
+                    created = std::make_unique<PooledSession>(PooledSession{.session = createSession(sessionIndex), .shapes = shapes, .inUse = true, .lastUse = 0});
                 }
                 catch (...)
                 {
@@ -393,9 +423,10 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
         poolFree.notify_one();
     }
 
-    /// A session on GPU 0.
-    [[nodiscard]] Ort::Session createSession() const
+    /// The `index`-th session of the pool, on GPU gpuDevices()[index mod n].
+    [[nodiscard]] Ort::Session createSession(const size_t index) const
     {
+        const auto& device = gpuDevices()[index % gpuDevices().size()];
         Ort::SessionOptions options;
         options.SetIntraOpNumThreads(1);
         options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
@@ -407,7 +438,7 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
         /// algorithms again for each new size. The memory pool grows by the requested size, not by doubling (the default), which
         /// ran out of the 40 GB of an A100 with det2's large frames.
         const std::vector<const char*> keys{"device_id", "cudnn_conv_algo_search", "arena_extend_strategy"};
-        const std::vector<const char*> values{"0", "HEURISTIC", "kSameAsRequested"};
+        const std::vector<const char*> values{device.c_str(), "HEURISTIC", "kSameAsRequested"};
         Ort::ThrowOnError(Ort::GetApi().UpdateCUDAProviderOptions(cuda, keys.data(), values.data(), keys.size()));
         if (useTensorRt())
         {
@@ -427,7 +458,7 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
                 "trt_timing_cache_path",
                 "trt_fp16_enable",
                 "trt_max_workspace_size"};
-            std::vector<const char*> trtValues{"0", "1", cache.c_str(), "1", cache.c_str(), fp16, workspace.c_str()};
+            std::vector<const char*> trtValues{device.c_str(), "1", cache.c_str(), "1", cache.c_str(), fp16, workspace.c_str()};
             if (!profiles.empty())
             {
                 trtKeys.insert(trtKeys.end(), {"trt_profile_min_shapes", "trt_profile_opt_shapes", "trt_profile_max_shapes"});

@@ -1372,3 +1372,27 @@ A frame's outputs in a batch equal its outputs alone (difference 0).
   mapper shared the GPU: close to that bound.
 - For real time on Sideline videos det2 needs about twice the GPU: a second GPU (frames are independent, so det2 can
   split over GPUs), INT8 (accuracy to check), or smaller stage-2 sizes (changes K_mat's method).
+
+### M4: two GPUs (2026-11-30)
+
+The machine now has two A100 PCIe 40 GB (same PCIe host bridge). Prototype: NES_ONNXRUNTIME_DEVICES (e.g. `0,1`, default
+`0`) lists the GPUs that a model's session pool spreads over; the k-th session runs on the (k mod n)-th GPU, and the
+inference threads take any free session. All other settings as in eager1 (TensorRT FP16, det2 resizes, no arena
+shrinking, 16 GB with unpooled fraction 0.999); runs gpu1x4, gpu2x4, gpu2x8; the same rows in all three.
+
+Steady-state frames per second per stage (`plot_m4_two_gpus.py`, `results/m4_two_gpus.png`): the middle 60 % of each
+stage's frames, by the end times of its runs in the inference trace. Over the whole active span the rates are lower,
+because the first run of each thread waits for its session to be created (TensorRT engine loading, several seconds;
+on two GPUs the "wait for session" of det2 averaged 28 ms per buffer for that reason).
+
+| Stage | 1 GPU, 4 sessions | 2 GPUs, 4 sessions | 2 GPUs, 8 sessions |
+|---|---|---|---|
+| det1 | 58.5 | 90.3 | 86.3 |
+| det2 | 34.8 | 66.6 | 74.3 |
+| mapper | 114.5 | 166.8 | 159.5 |
+
+- With two GPUs every inference stage runs above the video's 59.94 frames per second; det2 gains 1.9-2.1×.
+- In this short query the stages hardly overlap (the mapper starts after det2 is done, as its plan starts later). In a
+  long stream all three share the GPUs; the combined rate is not measured yet.
+- The remaining stage below real time is steps 3-5 (assign_video, about 30 ms per frame on one thread, and run only
+  after the last frame).
