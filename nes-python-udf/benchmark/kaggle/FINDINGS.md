@@ -1245,3 +1245,23 @@ budget, the query time does not. With 16 GB the query fails ("Cannot allocate un
 `plot_pipeline.py` draws the M4 query (sources, SQL operators, UDFs, models, joins and aggregations) with frame 250 of
 57594_000923 Sideline after each stage (`results/m4_pipeline.png`, `.pdf`). It runs the models on the CPU; only the
 final labels come from an NES submission.
+
+**Pooled against unpooled memory.** `--worker.unpooled_memory_fraction` (default 0.5) splits the budget. In M4 the frames,
+images and model outputs are VARSIZED and go to unpooled buffers; the pooled buffers hold only the row buffers. The
+shutdown visits every pooled buffer. Same settings as trace13 (det2 resizes, TensorRT FP16, no shrinking, glibc keeps
+freed memory), via M4_EXTRA and M4_MEMORY_BYTES:
+
+| Budget | Unpooled fraction | Pooled | Query | Whole process | Rows |
+|---|---|---|---|---|---|
+| 64 GB | 0.5 | 32 GB | 38.3 s | 160-169 s | reference (trace13) |
+| 32 GB | 0.5 | 16 GB | 38.2 s | 81 s | same |
+| 32 GB | 0.95 | 1.6 GB | 39.6 s | 68 s | same |
+| 32 GB | 0.99 | 330 MB | 39.2 s | 66 s | same |
+| 20 GB | 0.95 | 1 GB | 38.2 s | 66 s | same |
+| 16 GB | 0.99 | 170 MB | 38.9 s | 66 s | same |
+| 16 GB | 0.999 | 17 MB | 38.7 s | 66 s | same |
+| 16 GB | 0.5 | 8 GB | failed: no unpooled buffer of 34 MB | | |
+| 8 GB | 0.99 | 80 MB | failed: cannot allocate buffer | | |
+
+M4 needs few pooled buffers (17 MB were enough) and between 8.5 and 16 GB of unpooled memory. The query time does not
+change. With a small pool, the whole process takes 66 s: about 28 s of startup, 38 s of query, and a short shutdown.
