@@ -26,14 +26,21 @@ bool AlwaysFaultTrigger::eval()
     return true;
 }
 
-TimeBasedFaultTrigger::TimeBasedFaultTrigger(std::chrono::system_clock::time_point startupTime, std::chrono::system_clock::duration delay)
-    : targetTime(startupTime + delay)
+TimeBasedFaultTrigger::TimeBasedFaultTrigger(std::chrono::system_clock::duration delay)
+    : delay(delay)
 {
 }
 
 bool TimeBasedFaultTrigger::eval()
 {
-    if (std::chrono::system_clock::now() < targetTime)
+    auto now = std::chrono::system_clock::now();
+    if (!active.load(std::memory_order_acquire))
+    {
+        targetTime = now + delay;
+        active.store(true, std::memory_order_relaxed);
+    }
+
+    if (now < targetTime.load(std::memory_order_acquire))
     {
         return false;
     }
@@ -42,16 +49,22 @@ bool TimeBasedFaultTrigger::eval()
     return triggered.compare_exchange_strong(expected, true, std::memory_order_acq_rel, std::memory_order_relaxed);
 }
 
-TimeFrameFaultTrigger::TimeFrameFaultTrigger(
-    std::chrono::system_clock::time_point startupTime, std::chrono::system_clock::duration start, std::chrono::system_clock::duration end)
-    : start(startupTime + start), end(startupTime + end)
+TimeFrameFaultTrigger::TimeFrameFaultTrigger(std::chrono::system_clock::duration start, std::chrono::system_clock::duration end)
+    : startDelay(start), endDelay(end)
 {
 }
 
 bool TimeFrameFaultTrigger::eval()
 {
+    if (!active.load(std::memory_order_acquire))
+    {
+        auto now = std::chrono::system_clock::now();
+        startTS.store(now + startDelay, std::memory_order_relaxed);
+        endTS.store(now + endDelay, std::memory_order_relaxed);
+        active.store(true, std::memory_order_relaxed);
+    }
     auto now = std::chrono::system_clock::now();
-    return now >= start && now < end;
+    return now >= startTS.load(std::memory_order_acquire) && now < endTS.load(std::memory_order_acquire);
 }
 
 CountBasedFaultTrigger::CountBasedFaultTrigger(uint64_t targetCount) : targetCount(targetCount)

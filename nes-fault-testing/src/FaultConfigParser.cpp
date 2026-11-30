@@ -68,14 +68,14 @@ std::unique_ptr<FaultTrigger> parseTrigger(const YAML::Node& node)
     if (type == "TIME")
     {
         auto after = std::chrono::milliseconds(node["after_ms"].as<uint64_t>());
-        return std::make_unique<TimeBasedFaultTrigger>(std::chrono::system_clock::now(), after);
+        return std::make_unique<TimeBasedFaultTrigger>(after);
     }
 
     if (type == "TIMEFRAME")
     {
         auto start = std::chrono::milliseconds(node["start_ms"].as<uint64_t>());
         auto end = std::chrono::milliseconds(node["end_ms"].as<uint64_t>());
-        return std::make_unique<TimeFrameFaultTrigger>(std::chrono::system_clock::now(), start, end);
+        return std::make_unique<TimeFrameFaultTrigger>(start, end);
     }
     throw std::runtime_error("unknown trigger: " + type);
 }

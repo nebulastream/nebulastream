@@ -44,28 +44,30 @@ public:
 class TimeBasedFaultTrigger : public FaultTrigger
 {
 public:
-    TimeBasedFaultTrigger(std::chrono::system_clock::time_point startupTime, std::chrono::system_clock::duration delay);
+    explicit TimeBasedFaultTrigger(std::chrono::system_clock::duration delay);
 
     bool eval() override;
 
 private:
+    std::atomic<bool> active{false};
     std::atomic<bool> triggered{false};
-    std::chrono::system_clock::time_point targetTime;
+    std::atomic<std::chrono::system_clock::time_point> targetTime;
+    std::chrono::system_clock::duration delay;
 };
 
 class TimeFrameFaultTrigger : public FaultTrigger
 {
 public:
-    TimeFrameFaultTrigger(
-        std::chrono::system_clock::time_point startupTime,
-        std::chrono::system_clock::duration start,
-        std::chrono::system_clock::duration end);
+    TimeFrameFaultTrigger(std::chrono::system_clock::duration start, std::chrono::system_clock::duration end);
 
     bool eval() override;
 
 private:
-    std::chrono::system_clock::time_point start;
-    std::chrono::system_clock::time_point end;
+    std::atomic<bool> active{false};
+    std::atomic<std::chrono::system_clock::time_point> startTS;
+    std::atomic<std::chrono::system_clock::time_point> endTS;
+    std::chrono::system_clock::duration startDelay;
+    std::chrono::system_clock::duration endDelay;
 };
 
 class CountBasedFaultTrigger : public FaultTrigger
