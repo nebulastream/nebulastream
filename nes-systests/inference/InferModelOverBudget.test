@@ -1,0 +1,24 @@
+# name: inference/InferModelOverBudget.test
+# description: A model query whose model does not fit the model memory budget fails with CannotAllocateBuffer instead of exceeding the budget
+# groups: [Inference]
+
+# iris (S of about 8.2 to 8.4 KB) needs at least 3 S (about 25 KB) on the embedded worker: payload, parsed model and one
+# compiled model. 16 KiB is well below that, so the worker refuses the query when it starts.
+# InferModelFallback.test runs the same model at 32 KiB, which fits: together they bound the accounting between the two.
+GlobalConfiguration worker.model_memory_in_bytes: [16384]
+
+CREATE LOGICAL SOURCE stream(f1 FLOAT32 NOT NULL, f2 FLOAT32 NOT NULL, f3 FLOAT32 NOT NULL, f4 FLOAT32 NOT NULL);
+CREATE PHYSICAL SOURCE FOR stream TYPE File;
+ATTACH INLINE
+6.1,3.5,1.4,0.2
+
+CREATE MODEL iris ('model/iris.onnx')
+INPUT (f1 FLOAT32, f2 FLOAT32, f3 FLOAT32, f4 FLOAT32)
+OUTPUT (setosa FLOAT32, versicolor FLOAT32, virginica FLOAT32);
+
+CREATE SINK result(setosa FLOAT32 NOT NULL, versicolor FLOAT32 NOT NULL, virginica FLOAT32 NOT NULL) TYPE File;
+
+SELECT setosa, versicolor, virginica FROM MODEL_INFERENCE(iris, stream)
+INTO result;
+----
+ERROR 3003

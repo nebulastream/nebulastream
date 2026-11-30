@@ -273,7 +273,8 @@ TEST(ModelLoaderTest, LoadEmptyOnnxFile)
     std::filesystem::remove(emptyFile);
 }
 
-/// A reflected model refers to its payload in the plan's ModelPayloads; copies of one model share one entry.
+/// A reflected model refers to its payload in the plan's ModelPayloads; copies of one model share one entry, while a
+/// separately created model with the same bytes (a second CREATE MODEL of the same file) gets its own.
 TEST(ModelLoaderTest, PayloadSurvivesReflection)
 {
     const auto makeModel = [](std::byte fill)
@@ -290,13 +291,18 @@ TEST(ModelLoaderTest, PayloadSurvivesReflection)
     const auto first = makeModel(std::byte{0xF0});
     const auto copyOfFirst = first;
     const auto second = makeModel(std::byte{0x0F});
+    const auto copyOfSecond = second;
+    const auto sameBytesAsFirst = makeModel(std::byte{0xF0});
 
     const auto payloads = std::make_shared<ModelPayloads>();
     const ReflectionContext context{payloads};
     const auto reflectedFirst = context.reflect(first);
     const auto reflectedCopy = context.reflect(copyOfFirst);
     const auto reflectedSecond = context.reflect(second);
-    EXPECT_EQ(payloads->all().size(), 2U);
+    (void)context.reflect(copyOfSecond);
+    EXPECT_EQ(payloads->all().size(), 2U) << "two models, each used twice";
+    (void)context.reflect(sameBytesAsFirst);
+    EXPECT_EQ(payloads->all().size(), 3U) << "identity is the buffer, not the content";
 
     const auto deserializedFirst = context.unreflect<ImportedModel>(reflectedFirst);
     const auto deserializedCopy = context.unreflect<ImportedModel>(reflectedCopy);

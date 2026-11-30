@@ -86,6 +86,11 @@ void InferenceRuntime::setupShared(const InferenceRuntime& other)
     this->outputSize = other.outputSize;
 }
 
+std::shared_ptr<const void> InferenceRuntime::load(const CompiledModel& model)
+{
+    return createRuntimeBackend()->load(model);
+}
+
 size_t InferenceRuntime::estimateStreamMemory(const CompiledModel& model)
 {
     return createRuntimeBackend()->estimateStreamMemory(model);

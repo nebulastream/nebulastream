@@ -18,12 +18,14 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
 #include <Interface/Record.hpp>
 
 #include <Identifiers/QualifiedIdentifier.hpp>
+#include <Runtime/AbstractBufferProvider.hpp>
 #include <Util/ModelInferenceMode.hpp>
 #include <CompilationContext.hpp>
 #include <Model.hpp>
@@ -44,12 +46,17 @@ public:
     InferModelPhysicalOperator(
         CompiledModel model,
         ModelInferenceMode mode,
-        uint64_t numStreams,
+        std::optional<uint64_t> numStreams,
         uint64_t copyMaxSizeInBytes,
         std::vector<QualifiedIdentifier> inputFieldNames,
         std::vector<QualifiedIdentifier> outputFieldNames,
         bool varsizedInput,
         bool varsizedOutput);
+
+    /// Model memory that operators on these models reserve at setup from `bufferProvider` at the least, beyond what is
+    /// already reserved. One entry per operator; operators of the same model share its payload.
+    [[nodiscard]] static size_t
+    minimumModelMemory(std::span<const detail::OpenVinoModel> operatorModels, const AbstractBufferProvider& bufferProvider);
 
     void setup(ExecutionContext& executionCtx, CompilationContext& compilationContext) const override;
     void execute(ExecutionContext& ctx, Record& record) const override;

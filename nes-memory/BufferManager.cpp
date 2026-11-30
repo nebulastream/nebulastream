@@ -123,6 +123,10 @@ void BufferManager::destroy()
             }
         }
         INVARIANT(
+            reservedModelBytes->load(std::memory_order_relaxed) == 0,
+            "Requested buffer manager shutdown but {}B of model memory are still reserved",
+            reservedModelBytes->load(std::memory_order_relaxed));
+        INVARIANT(
             success,
             "Requested buffer manager shutdown but a buffer is still used allBuffers={} available={}",
             allBuffers.size(),

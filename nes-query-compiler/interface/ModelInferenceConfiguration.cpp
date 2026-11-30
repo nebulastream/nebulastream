@@ -27,7 +27,6 @@
 #include <Schema/SchemaFwd.hpp>
 #include <Util/ModelInferenceMode.hpp>
 #include <Util/Variant.hpp>
-#include <fmt/format.h>
 #include <ErrorHandling.hpp>
 
 namespace NES
@@ -39,34 +38,24 @@ namespace
 /// NOLINTBEGIN(bugprone-throwing-static-initialization)
 const ConfigField<ModelInferenceMode> MODE{
     Identifier::parse("mode"),
-    fmt::format(
-        "How MODEL_INFERENCE operators run their model on the worker threads: {}. THROUGHPUT and MEMORY choose per operator "
-        "from the model memory budget, COPY and SHARED force one case.",
-        enumPipeList<ModelInferenceMode>()),
+    "How MODEL_INFERENCE operators run their model on the worker threads, chosen per operator from the model memory budget: "
+    "THROUGHPUT copies the model per worker thread if the copies fit, MEMORY always shares one compiled model.",
     [](const ConfigLiteral& literal)
     {
         return tryGetOr<std::string>(literal, expectedType<std::string>())
             .and_then(
                 [](std::string value) -> std::expected<ModelInferenceMode, Exception>
                 {
-                    if (const auto parsed = EnumWrapper{value}.asEnum<ModelInferenceMode>())
+                    const auto parsed = EnumWrapper{value}.asEnum<ModelInferenceMode>();
+                    if (parsed == ModelInferenceMode::THROUGHPUT || parsed == ModelInferenceMode::MEMORY)
                     {
                         return *parsed;
                     }
-                    return std::unexpected{
-                        InvalidConfigParameter("Invalid model inference mode, must be one of {}: {}", enumPipeList<ModelInferenceMode>(), value)};
+                    return std::unexpected{InvalidConfigParameter("Invalid model inference mode, must be THROUGHPUT or MEMORY: {}", value)};
                 });
     },
-    ModelInferenceMode::THROUGHPUT,
-    "THROUGHPUT"};
-
-const ConfigField<uint64_t> NUM_STREAMS{
-    Identifier::parse("num_streams"),
-    "OpenVINO num_streams (inferences of one compiled model at once) in SHARED mode, capped at the worker threads. 0 = one per "
-    "worker thread.",
-    [](const ConfigLiteral& literal)
-    { return tryGetOr<int64_t>(literal, expectedType<uint64_t>()).and_then(narrowConfigValue<int64_t, uint64_t>); },
-    uint64_t{0}};
+    ModelInferenceMode::MEMORY,
+    "MEMORY"};
 
 const ConfigField<uint64_t> COPY_MAX_SIZE_IN_BYTES{
     Identifier::parse("copy_max_size_in_bytes"),
@@ -80,11 +69,11 @@ const ConfigField<uint64_t> COPY_MAX_SIZE_IN_BYTES{
 
 Schema<QualifiedErasedConfigField, Ordered> ModelInferenceConfiguration::getConfigSchema()
 {
-    return createConfigSchema(Identifier::parse("model_inference"), MODE, NUM_STREAMS, COPY_MAX_SIZE_IN_BYTES);
+    return createConfigSchema(Identifier::parse("model_inference"), MODE, COPY_MAX_SIZE_IN_BYTES);
 }
 
 ModelInferenceConfiguration ModelInferenceConfiguration::fromConfig(const InstantiatedConfig& config)
 {
-    return {config.get(MODE), config.get(NUM_STREAMS), config.get(COPY_MAX_SIZE_IN_BYTES)};
+    return {config.get(MODE), config.get(COPY_MAX_SIZE_IN_BYTES)};
 }
 }

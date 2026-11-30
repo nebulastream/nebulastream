@@ -54,6 +54,26 @@
 namespace NES::detail
 {
 
+namespace
+{
+/// Model size S: graph and weights of the payload.
+size_t modelSize(const OpenVinoModel& payload)
+{
+    return payload.modelGraph.size + payload.modelWeights.size;
+}
+
+/// Reserved once per model: the payload, unless the worker reserved it when it received the plan, and the parsed model.
+size_t sharedModelReservation(const OpenVinoModel& payload)
+{
+    return (payload.modelGraph.reservation ? 0 : modelSize(payload)) + modelSize(payload);
+}
+
+/// Reserved per operator for Shared(N): one compiled model and N streams.
+size_t sharedOperatorReservation(const OpenVinoModel& payload, size_t streams, size_t streamMemory)
+{
+    return modelSize(payload) + (streams * streamMemory);
+}
+
 /// Payload and parsed model exist once per model payload: all operators of a plan that use the same model share
 /// the payload, and the parse cache is keyed by it. Their reservation is shared the same way, keyed by the buffer
 /// provider and the payload, and released with the last operator holding it.
@@ -63,54 +83,71 @@ struct SharedModelReservations
     std::map<std::pair<const AbstractBufferProvider*, const std::byte*>, std::weak_ptr<ModelMemoryReservation>> reservations;
 };
 
+SharedModelReservations& sharedModelReservations()
+{
+    static SharedModelReservations shared;
+    return shared;
+}
+}
+
+
 /// Per-operator pool of inference runtimes, one per worker thread. Owns the compiled model (for deferred init at
 /// setup), the thread-local runtime vector, and the model memory reservation. Copy: each runtime compiles its own
 /// model. Shared: all runtimes share one compiled model with numStreams streams.
 struct ThreadLocalRuntimeWrapper
 {
-    ThreadLocalRuntimeWrapper(CompiledModel model, ModelInferenceMode mode, uint64_t numStreams, uint64_t copyMaxSizeInBytes)
+    ThreadLocalRuntimeWrapper(CompiledModel model, ModelInferenceMode mode, std::optional<uint64_t> numStreams, uint64_t copyMaxSizeInBytes)
         : model(std::move(model)), mode(mode), numStreams(numStreams), copyMaxSizeInBytes(copyMaxSizeInBytes)
     {
     }
 
-    void setup(size_t numThreads, AbstractBufferProvider& bufferProvider)
+    /// Frees the compiled models and gives their model memory back, when the pipeline terminates or is set up again.
+    void release()
     {
         wrappers.clear();
         reservation.reset();
         modelReservation.reset();
+        parsedModel.reset();
+    }
+
+    void setup(size_t numThreads, AbstractBufferProvider& bufferProvider)
+    {
+        release();
 
         /// With S the model size and a the memory of one stream: the payload and the parsed model once per model (shared
         /// with other operators of the same model), and per operator one copy of the weights per compiled model, plus
         /// one stream per thread (copy) or N streams (shared).
         const auto& backendModel = model.getBackendModel();
-        const size_t modelSize = backendModel.modelGraph.size + backendModel.modelWeights.size;
+        const size_t modelSize = detail::modelSize(backendModel);
         std::optional<ModelMemoryReservation> readReservation;
         {
-            static SharedModelReservations shared;
+            auto& shared = sharedModelReservations();
             const std::scoped_lock lock(shared.mutex);
             std::erase_if(shared.reservations, [](const auto& entry) { return entry.second.expired(); });
             auto& entry = shared.reservations[{&bufferProvider, backendModel.modelGraph.buffer.get()}];
             modelReservation = entry.lock();
             if (!modelReservation)
             {
-                /// A payload the worker received over the network was reserved before the plan was deserialized.
-                const size_t payloadSize = backendModel.modelGraph.reservation ? 0 : modelSize;
-                auto payloadAndParsed = bufferProvider.reserveModelMemory(payloadSize + modelSize);
+                const size_t payloadAndParsedSize = sharedModelReservation(backendModel);
+                auto payloadAndParsed = bufferProvider.reserveModelMemory(payloadAndParsedSize);
                 /// Reading the model holds one more copy of its weights until it is parsed.
                 readReservation = bufferProvider.reserveModelMemory(modelSize);
                 if (!payloadAndParsed || !readReservation)
                 {
                     throw CannotAllocateBuffer(
-                        "{}B of model memory to read a model of {}B were requested", payloadSize + (2 * modelSize), modelSize);
+                        "reading a model of {}B needs {}B of model memory, more than is left of worker.model_memory_in_bytes",
+                        modelSize,
+                        payloadAndParsedSize + modelSize);
                 }
                 modelReservation = std::make_shared<ModelMemoryReservation>(std::move(*payloadAndParsed));
                 entry = modelReservation;
             }
         }
+        parsedModel = InferenceRuntime::load(model);
         const size_t streamMemory = InferenceRuntime::estimateStreamMemory(model);
         readReservation.reset();
         const size_t copyCost = numThreads * (modelSize + streamMemory);
-        const auto sharedCost = [&](size_t streams) { return modelSize + (streams * streamMemory); };
+        const auto sharedCost = [&](size_t streams) { return sharedOperatorReservation(backendModel, streams, streamMemory); };
 
         /// nullopt: copy.
         std::optional<size_t> chosenStreams;
@@ -148,7 +185,7 @@ struct ThreadLocalRuntimeWrapper
                 fits = tryCopy();
                 break;
             case ModelInferenceMode::SHARED: {
-                const auto streams = numStreams == 0 ? numThreads : std::min<size_t>(numStreams, numThreads);
+                const auto streams = std::min<size_t>(numStreams.value_or(numThreads), numThreads);
                 fits = tryShared(streams, streams);
                 break;
             }
@@ -156,7 +193,7 @@ struct ThreadLocalRuntimeWrapper
         if (!fits)
         {
             throw CannotAllocateBuffer(
-                "model memory for a model of {}B with {} worker threads in {} mode does not fit the model memory budget",
+                "a model of {}B with {} worker threads in {} mode does not fit what is left of worker.model_memory_in_bytes",
                 modelSize,
                 numThreads,
                 magic_enum::enum_name(mode));
@@ -196,9 +233,12 @@ struct ThreadLocalRuntimeWrapper
 
     CompiledModel model;
     ModelInferenceMode mode;
-    uint64_t numStreams;
+    /// SHARED only; unset: one stream per worker thread.
+    std::optional<uint64_t> numStreams;
     uint64_t copyMaxSizeInBytes;
     std::vector<InferenceRuntime> wrappers;
+    /// Keeps the parsed model alive for the operator's lifetime; it is freed with the last operator of the model.
+    std::shared_ptr<const void> parsedModel;
     /// This operator's repacked weights and streams; released with the operator.
     std::optional<ModelMemoryReservation> reservation;
     /// Payload and parsed model, shared with the other operators of the same model.
@@ -220,6 +260,11 @@ void setupSessions(ThreadLocalRuntimeWrapper* twl, PipelineExecutionContext* pec
     twl->setup(pec->getNumberOfWorkerThreads(), *pec->getBufferManager());
 }
 
+void releaseSessions(ThreadLocalRuntimeWrapper* twl)
+{
+    twl->release();
+}
+
 int8_t* getInputBuffer(ThreadLocalRuntimeWrapper* twl, WorkerThreadId thread)
 {
     /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) std::byte* to int8_t* for nautilus pointer arithmetic
@@ -239,10 +284,37 @@ void infer(ThreadLocalRuntimeWrapper* twl, WorkerThreadId thread)
 
 }
 
+size_t InferModelPhysicalOperator::minimumModelMemory(
+    std::span<const detail::OpenVinoModel> operatorModels, const AbstractBufferProvider& bufferProvider)
+{
+    /// Every model reserves its shared part once, unless running operators of the model already hold it; every operator at
+    /// least Shared(1) without its stream (a >= 0). The copy held while a model is parsed is left out: it is released before
+    /// the operators of the model reserve.
+    auto& shared = detail::sharedModelReservations();
+    const std::scoped_lock lock(shared.mutex);
+    size_t bytes = 0;
+    std::vector<const std::byte*> seen;
+    for (const auto& payload : operatorModels)
+    {
+        const auto* payloadOwner = payload.modelGraph.buffer.get();
+        if (std::ranges::find(seen, payloadOwner) == seen.end())
+        {
+            seen.push_back(payloadOwner);
+            const auto entry = shared.reservations.find({&bufferProvider, payloadOwner});
+            if (entry == shared.reservations.end() || entry->second.expired())
+            {
+                bytes += detail::sharedModelReservation(payload);
+            }
+        }
+        bytes += detail::sharedOperatorReservation(payload, 0, 0);
+    }
+    return bytes;
+}
+
 InferModelPhysicalOperator::InferModelPhysicalOperator(
     CompiledModel model,
     ModelInferenceMode mode,
-    uint64_t numStreams,
+    std::optional<uint64_t> numStreams,
     uint64_t copyMaxSizeInBytes,
     std::vector<QualifiedIdentifier> inputFieldNames,
     std::vector<QualifiedIdentifier> outputFieldNames,
@@ -311,6 +383,7 @@ void InferModelPhysicalOperator::execute(ExecutionContext& ctx, Record& record) 
 
 void InferModelPhysicalOperator::terminate(ExecutionContext& executionCtx) const
 {
+    nautilus::invoke(releaseSessions, nautilus::val<ThreadLocalRuntimeWrapper*>(threadLocal.get()));
     terminateChild(executionCtx);
 }
 

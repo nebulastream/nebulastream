@@ -2,7 +2,7 @@
 # description: Model queries give the same results in every model inference mode and number of worker threads
 # groups: [Inference]
 
-GlobalConfiguration worker.default_query_execution.model_inference.mode: [THROUGHPUT, MEMORY, COPY, SHARED]
+GlobalConfiguration worker.default_query_execution.model_inference.mode: [THROUGHPUT, MEMORY]
 GlobalConfiguration worker.query_engine.number_of_worker_threads: [1, 4]
 
 CREATE LOGICAL SOURCE stream(f1 FLOAT32 NOT NULL, f2 FLOAT32 NOT NULL, f3 FLOAT32 NOT NULL, f4 FLOAT32 NOT NULL, f5 FLOAT32 NOT NULL);

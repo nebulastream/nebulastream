@@ -12,6 +12,12 @@
 
 find_package(OpenVINO CONFIG REQUIRED COMPONENTS Runtime)
 
+# With THREADING=SEQ every OpenVINO stream has one thread, so inference never uses more threads than the NES worker threads.
+file(STRINGS "${OpenVINO_DIR}/OpenVINOConfig.cmake" OPENVINO_THREADING REGEX "set\\(_ov_threading \"[A-Z_]+\"\\)")
+if (NOT OPENVINO_THREADING MATCHES "\"SEQ\"")
+    message(FATAL_ERROR "MODEL_INFERENCE requires OpenVINO built with THREADING=SEQ, found: ${OPENVINO_THREADING}")
+endif ()
+
 add_library(nes-inference-runtime
         src/InferenceRuntime.cpp
         src/OpenVinoRuntimeBackend.cpp)

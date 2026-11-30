@@ -15,6 +15,7 @@
 #include <LoweringRules/LowerToPhysical/LowerToPhysicalInferModel.hpp>
 
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -76,7 +77,7 @@ LoweringRuleResultSubgraph LowerToPhysicalInferModel::apply(LogicalOperator logi
     auto physicalOperator = InferModelPhysicalOperator(
         std::move(model),
         conf.modelInferenceConfiguration.mode,
-        conf.modelInferenceConfiguration.numStreams,
+        std::nullopt,
         conf.modelInferenceConfiguration.copyMaxSizeInBytes,
         toIdList(modelInputs),
         toIdList(modelOutputs),

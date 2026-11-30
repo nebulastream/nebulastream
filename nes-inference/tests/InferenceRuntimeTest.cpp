@@ -19,6 +19,7 @@
 #include <cstring>
 #include <expected>
 #include <filesystem>
+#include <memory>
 #include <numeric>
 #include <string>
 #include <utility>
@@ -157,6 +158,30 @@ TEST(InferenceRuntimeTest, DifferentModelsDoNotShareACacheEntry)
 
     /// And back again: the identity model must not have been displaced by the reduction one.
     EXPECT_EQ(runInference(*identity, input), input);
+}
+
+/// The cache does not keep a parsed model alive: it is shared while a handle or a runtime uses it, and freed after the last one.
+TEST(InferenceRuntimeTest, ParsedModelIsFreedWithItsLastUser)
+{
+    if (!inferenceEnabled())
+    {
+        GTEST_SKIP() << "OpenVINO import unavailable in this environment";
+    }
+
+    auto identity = load("tiny_identity.onnx");
+    ASSERT_TRUE(identity.has_value()) << identity.error();
+
+    std::weak_ptr<const void> parsed;
+    {
+        const auto handle = InferenceRuntime::load(*identity);
+        parsed = handle;
+        EXPECT_EQ(InferenceRuntime::load(*identity), handle) << "a second load must reuse the parsed model";
+
+        InferenceRuntime runtime;
+        runtime.setup(*identity);
+        EXPECT_FALSE(parsed.expired());
+    }
+    EXPECT_TRUE(parsed.expired()) << "the parsed model outlived its handle and runtime";
 }
 
 }

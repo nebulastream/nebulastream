@@ -30,14 +30,10 @@ struct ModelInferenceConfiguration
 
     ModelInferenceConfiguration() = delete;
 
-    ModelInferenceConfiguration(ModelInferenceMode mode, uint64_t numStreams, uint64_t copyMaxSizeInBytes)
-        : mode(mode), numStreams(numStreams), copyMaxSizeInBytes(copyMaxSizeInBytes)
-    {
-    }
+    ModelInferenceConfiguration(ModelInferenceMode mode, uint64_t copyMaxSizeInBytes) : mode(mode), copyMaxSizeInBytes(copyMaxSizeInBytes) { }
 
+    /// THROUGHPUT or MEMORY.
     ModelInferenceMode mode;
-    /// OpenVINO's num_streams in SHARED mode, 0 = one per worker thread.
-    uint64_t numStreams;
     /// THROUGHPUT copies models up to this size.
     uint64_t copyMaxSizeInBytes;
 

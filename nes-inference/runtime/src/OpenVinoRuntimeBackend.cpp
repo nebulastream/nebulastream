@@ -52,7 +52,8 @@ namespace
 /// lock. The core, its cache, and the mutex share a single lifetime and are torn down together at process exit.
 ///
 /// Every worker thread running the same operator calls `setup` with the same model, and `read_model` takes seconds
-/// for a large one, so the parsed model is cached and reused across threads.
+/// for a large one, so the parsed model is cached and reused across threads. The cache does not keep a parsed model
+/// alive: the handles from `load` and the compiled models do, so it is freed with the last operator that uses it.
 ///
 /// A compiled model holds one graph per stream and an inference locks its graph. Without streams, each worker thread
 /// compiles its own model so its inferences never wait. With N streams, worker threads share one compiled model
@@ -92,6 +93,12 @@ public:
         return compiled;
     }
 
+    std::shared_ptr<ov::Model> load(const CompiledModel& model)
+    {
+        const std::scoped_lock lock(mutex);
+        return getOrRead(model);
+    }
+
     size_t estimateStreamMemory(const CompiledModel& model)
     {
         const std::scoped_lock lock(mutex);
@@ -119,20 +126,21 @@ private:
     std::shared_ptr<ov::Model> getOrRead(const CompiledModel& model)
     {
         /// The payload buffer is ref-counted and shared by every copy of a model, so its address identifies the model.
-        /// An entry whose `weak_ptr` locks to the same buffer is a hit, and one whose `weak_ptr` has expired
-        /// belongs to a model that has been destroyed.
+        /// An entry is a hit if its payload is the same buffer and its parsed model is still alive; an entry whose payload
+        /// or parsed model has expired is dropped.
         const auto* payloadOwner = model.getBackendModel().modelGraph.buffer.get();
         for (auto entry = cache.begin(); entry != cache.end();)
         {
-            const auto pinned = entry->payload.lock();
-            if (!pinned)
+            const auto payload = entry->payload.lock();
+            auto parsed = entry->model.lock();
+            if (!payload || !parsed)
             {
                 entry = cache.erase(entry);
                 continue;
             }
-            if (pinned.get() == payloadOwner)
+            if (payload.get() == payloadOwner)
             {
-                return entry->model;
+                return parsed;
             }
             ++entry;
         }
@@ -163,7 +171,7 @@ private:
     {
         /// NOLINTNEXTLINE(modernize-avoid-c-arrays) mirrors the model payload's array buffer
         std::weak_ptr<const std::byte[]> payload;
-        std::shared_ptr<ov::Model> model;
+        std::weak_ptr<ov::Model> model;
     };
 
     ov::Core core;
@@ -191,6 +199,11 @@ RuntimeMetadata OpenVinoRuntimeBackend::setup(const CompiledModel& model, std::o
         .functionName = model.getFunctionName(),
         .inputSize = model.inputSize(),
         .outputSize = model.outputSize()};
+}
+
+std::shared_ptr<const void> OpenVinoRuntimeBackend::load(const CompiledModel& model) const
+{
+    return OpenVinoRuntime::instance().load(model);
 }
 
 size_t OpenVinoRuntimeBackend::estimateStreamMemory(const CompiledModel& model) const

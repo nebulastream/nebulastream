@@ -42,6 +42,8 @@ public:
     virtual RuntimeMetadata setup(const CompiledModel& model, std::optional<size_t> streams) = 0;
     /// A backend on the same compiled model, with its own inference state.
     [[nodiscard]] virtual std::unique_ptr<RuntimeBackend> share() const = 0;
+    /// Prepares `model` once for all backends that set it up, and keeps it prepared as long as the returned handle lives.
+    [[nodiscard]] virtual std::shared_ptr<const void> load(const CompiledModel& model) const = 0;
     /// Upper bound of the intermediate results one inference holds: the sum of all intermediate tensor sizes, ignoring
     /// that the backend reuses memory between them.
     [[nodiscard]] virtual size_t estimateStreamMemory(const CompiledModel& model) const = 0;

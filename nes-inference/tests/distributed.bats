@@ -26,5 +26,5 @@ teardown()      { nes_distributed_teardown; }
   run docker_nes_cli -t tests/good/infer-model-over-model-budget.yaml start
   [ "$status" -eq 1 ]
   grep "(5002) : query start call failed" nes-cli.log
-  grep "model memory for the model payloads of the plan were requested" nes-cli.log
+  grep "the model payloads of the plan need .*B, more than is left of worker.model_memory_in_bytes" nes-cli.log
 }

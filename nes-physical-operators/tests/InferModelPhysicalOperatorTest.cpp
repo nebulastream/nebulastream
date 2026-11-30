@@ -265,7 +265,7 @@ public:
         bool varsizedInput,
         bool varsizedOutput,
         ModelInferenceMode mode = ModelInferenceMode::COPY, /// NOLINT(fuchsia-default-arguments-declarations)
-        uint64_t numStreams = 0) /// NOLINT(fuchsia-default-arguments-declarations)
+        std::optional<uint64_t> numStreams = std::nullopt) /// NOLINT(fuchsia-default-arguments-declarations)
     {
         auto inputBufRef = LowerSchemaProvider::lowerSchema(bufferSize, inputSchema, MemoryLayoutType::ROW_LAYOUT);
         auto outputBufRef = LowerSchemaProvider::lowerSchema(bufferSize, outputSchema, MemoryLayoutType::ROW_LAYOUT);
@@ -617,17 +617,17 @@ TEST_F(InferModelPhysicalOperatorTest, ConcurrentStressTest)
     const auto outputFieldNames = makeOutputFieldNames(numFloats);
     const auto [inputSchema, outputSchema] = makeSchemas(outputFieldNames);
 
-    /// COPY: one compiled model per thread. SHARED: all threads share one, 0 = one stream per thread, 1 = the threads
+    /// COPY: one compiled model per thread. SHARED: all threads share one, unset = one stream per thread, 1 = the threads
     /// take turns, 3 = fewer streams than threads. THROUGHPUT and MEMORY choose one of these (unbounded budget).
-    for (const auto& [mode, numStreams] : std::vector<std::pair<ModelInferenceMode, uint64_t>>{
-             {ModelInferenceMode::COPY, 0},
-             {ModelInferenceMode::SHARED, 0},
+    for (const auto& [mode, numStreams] : std::vector<std::pair<ModelInferenceMode, std::optional<uint64_t>>>{
+             {ModelInferenceMode::COPY, std::nullopt},
+             {ModelInferenceMode::SHARED, std::nullopt},
              {ModelInferenceMode::SHARED, 1},
              {ModelInferenceMode::SHARED, 3},
-             {ModelInferenceMode::THROUGHPUT, 0},
-             {ModelInferenceMode::MEMORY, 0}})
+             {ModelInferenceMode::THROUGHPUT, std::nullopt},
+             {ModelInferenceMode::MEMORY, std::nullopt}})
     {
-        const auto streamsName = fmt::format("{} {}", magic_enum::enum_name(mode), numStreams);
+        const auto streamsName = fmt::format("{} {}", magic_enum::enum_name(mode), numStreams.value_or(0));
         /// Single shared pipeline
         auto [pipeline, handlers] = createInferencePipeline(
             *identityModel, inputSchema, outputSchema, {"input_blob"}, outputFieldNames, true, false, mode, numStreams);
@@ -743,7 +743,8 @@ TEST_F(InferModelPhysicalOperatorTest, ModelMemoryBudgetChoosesCase)
     const auto [inputSchema, outputSchema] = makeSchemas(outputFieldNames);
 
     /// Bytes reserved after setup, nullopt if the setup failed for lack of model memory. Checks the release on destruction.
-    const auto reservedAfterSetup = [&](ModelInferenceMode mode, uint64_t numStreams, size_t modelMemoryInBytes) -> std::optional<size_t>
+    const auto reservedAfterSetup
+        = [&](ModelInferenceMode mode, std::optional<uint64_t> numStreams, size_t modelMemoryInBytes) -> std::optional<size_t>
     {
         folly::Synchronized<std::vector<TupleBuffer>> emittedBuffers;
         auto bufMgr = BufferManager::create(
@@ -778,8 +779,8 @@ TEST_F(InferModelPhysicalOperatorTest, ModelMemoryBudgetChoosesCase)
     };
     constexpr auto unbounded = std::numeric_limits<size_t>::max();
 
-    const auto copyCost = reservedAfterSetup(ModelInferenceMode::COPY, 0, unbounded);
-    const auto sharedAllCost = reservedAfterSetup(ModelInferenceMode::SHARED, 0, unbounded);
+    const auto copyCost = reservedAfterSetup(ModelInferenceMode::COPY, std::nullopt, unbounded);
+    const auto sharedAllCost = reservedAfterSetup(ModelInferenceMode::SHARED, std::nullopt, unbounded);
     const auto sharedOneCost = reservedAfterSetup(ModelInferenceMode::SHARED, 1, unbounded);
     ASSERT_TRUE(copyCost && sharedAllCost && sharedOneCost);
     EXPECT_GT(*copyCost, *sharedAllCost);
@@ -789,14 +790,14 @@ TEST_F(InferModelPhysicalOperatorTest, ModelMemoryBudgetChoosesCase)
     /// Streams are capped at the worker threads.
     EXPECT_EQ(reservedAfterSetup(ModelInferenceMode::SHARED, 100, unbounded), sharedAllCost);
     /// THROUGHPUT copies when the copies fit, else shares with the most streams that fit, else fails.
-    EXPECT_EQ(reservedAfterSetup(ModelInferenceMode::THROUGHPUT, 0, unbounded), copyCost);
-    EXPECT_EQ(reservedAfterSetup(ModelInferenceMode::THROUGHPUT, 0, *copyCost - 1), sharedAllCost);
-    EXPECT_EQ(reservedAfterSetup(ModelInferenceMode::THROUGHPUT, 0, *sharedOneCost - 1), std::nullopt);
+    EXPECT_EQ(reservedAfterSetup(ModelInferenceMode::THROUGHPUT, std::nullopt, unbounded), copyCost);
+    EXPECT_EQ(reservedAfterSetup(ModelInferenceMode::THROUGHPUT, std::nullopt, *copyCost - 1), sharedAllCost);
+    EXPECT_EQ(reservedAfterSetup(ModelInferenceMode::THROUGHPUT, std::nullopt, *sharedOneCost - 1), std::nullopt);
     /// COPY and SHARED do not fall back.
-    EXPECT_EQ(reservedAfterSetup(ModelInferenceMode::COPY, 0, *copyCost - 1), std::nullopt);
-    EXPECT_EQ(reservedAfterSetup(ModelInferenceMode::SHARED, 0, *sharedAllCost - 1), std::nullopt);
+    EXPECT_EQ(reservedAfterSetup(ModelInferenceMode::COPY, std::nullopt, *copyCost - 1), std::nullopt);
+    EXPECT_EQ(reservedAfterSetup(ModelInferenceMode::SHARED, std::nullopt, *sharedAllCost - 1), std::nullopt);
     /// MEMORY never copies.
-    const auto memoryCost = reservedAfterSetup(ModelInferenceMode::MEMORY, 0, unbounded);
+    const auto memoryCost = reservedAfterSetup(ModelInferenceMode::MEMORY, std::nullopt, unbounded);
     ASSERT_TRUE(memoryCost.has_value());
     EXPECT_GE(*memoryCost, *sharedOneCost);
     EXPECT_LE(*memoryCost, *sharedAllCost);
@@ -819,7 +820,7 @@ TEST_F(InferModelPhysicalOperatorTest, LaterOperatorDoesNotFitAfterEarlierCopies
     nautilus::engine::Options options;
     options.setOption("engine.Compilation", false);
 
-    const auto reservedAlone = [&](ModelInferenceMode mode, uint64_t numStreams)
+    const auto reservedAlone = [&](ModelInferenceMode mode, std::optional<uint64_t> numStreams)
     {
         auto bufMgr = BufferManager::create(
             TOTAL_MEMORY_IN_BYTES, UNPOOLED_MEMORY_FRACTION, BUFFER_ALIGNMENT, bufferSize, std::make_shared<NesDefaultMemoryAllocator>());
@@ -832,7 +833,7 @@ TEST_F(InferModelPhysicalOperatorTest, LaterOperatorDoesNotFitAfterEarlierCopies
         stage.stop(pec);
         return reserved;
     };
-    const auto copyCost = reservedAlone(ModelInferenceMode::COPY, 0);
+    const auto copyCost = reservedAlone(ModelInferenceMode::COPY, std::nullopt);
     const auto sharedOneCost = reservedAlone(ModelInferenceMode::SHARED, 1);
     const auto& backendModel = identityModel->getBackendModel();
     const auto payloadAndParsed = 2 * (backendModel.modelGraph.size + backendModel.modelWeights.size);
@@ -912,6 +913,130 @@ TEST_F(InferModelPhysicalOperatorTest, OperatorsOfOneModelShareItsReservation)
     second.reset();
     secondPipeline.reset();
     EXPECT_EQ(bufMgr->getReservedModelMemory(), 0U);
+}
+
+/// Two models, each used by two operators: every model reserves its payload and parsed model once, so the reservations
+/// of a query add up per model, and all of them are released with the operators.
+TEST_F(InferModelPhysicalOperatorTest, TwoModelsUsedTwiceAddUpPerModel)
+{
+    if (!identityModel.has_value() || !reductionModel.has_value())
+    {
+        GTEST_SKIP() << "Identity or reduction model unavailable in this environment";
+    }
+    constexpr uint64_t numThreads = 4;
+    folly::Synchronized<std::vector<TupleBuffer>> emittedBuffers;
+    nautilus::engine::Options options;
+    options.setOption("engine.Compilation", false);
+    const auto identityOutputs = makeOutputFieldNames(100);
+    const auto identitySchemas = makeSchemas(identityOutputs);
+    const auto reductionOutputs = makeOutputFieldNames(10);
+    const auto reductionSchemas = makeSchemas(reductionOutputs);
+
+    /// Reserved after starting two operators of every given model on one buffer manager; checks the release after stopping.
+    const auto reservedForTwoEach = [&](const std::vector<const CompiledModel*>& models)
+    {
+        auto bufMgr = BufferManager::create(
+            TOTAL_MEMORY_IN_BYTES, UNPOOLED_MEMORY_FRACTION, BUFFER_ALIGNMENT, bufferSize, std::make_shared<NesDefaultMemoryAllocator>());
+        MockedPipelineContext pec{emittedBuffers, bufMgr, INITIAL<WorkerThreadId>, numThreads};
+        size_t reserved = 0;
+        {
+            std::vector<std::unique_ptr<CompiledExecutablePipelineStage>> stages;
+            for (const auto* model : models)
+            {
+                const bool identity = model == &*identityModel;
+                const auto& outputs = identity ? identityOutputs : reductionOutputs;
+                const auto& [inputSchema, outputSchema] = identity ? identitySchemas : reductionSchemas;
+                for (int use = 0; use < 2; ++use)
+                {
+                    auto [pipeline, handlers] = createInferencePipeline(
+                        *model, inputSchema, outputSchema, {"input_blob"}, outputs, true, false, ModelInferenceMode::COPY);
+                    stages.push_back(std::make_unique<CompiledExecutablePipelineStage>(pipeline, handlers, options));
+                    stages.back()->start(pec);
+                }
+            }
+            reserved = bufMgr->getReservedModelMemory();
+            for (const auto& stage : stages)
+            {
+                stage->stop(pec);
+            }
+        }
+        EXPECT_EQ(bufMgr->getReservedModelMemory(), 0U) << "reservations not released with the operators";
+        return reserved;
+    };
+
+    const auto identityOnly = reservedForTwoEach({&*identityModel});
+    const auto reductionOnly = reservedForTwoEach({&*reductionModel});
+    EXPECT_EQ(reservedForTwoEach({&*identityModel, &*reductionModel}), identityOnly + reductionOnly);
+}
+
+/// The lower bound the worker checks before setup is what setup reserves for Shared(1) without streams. The identity model
+/// has no intermediate results (a = 0), so for it the two must be equal, here for two operators of the model.
+TEST_F(InferModelPhysicalOperatorTest, MinimumModelMemoryIsSharedOneWithoutStreams)
+{
+    if (!identityModel.has_value())
+    {
+        GTEST_SKIP() << "Identity model unavailable in this environment";
+    }
+    constexpr uint64_t numThreads = 4;
+    const auto outputFieldNames = makeOutputFieldNames(100);
+    const auto [inputSchema, outputSchema] = makeSchemas(outputFieldNames);
+    folly::Synchronized<std::vector<TupleBuffer>> emittedBuffers;
+    nautilus::engine::Options options;
+    options.setOption("engine.Compilation", false);
+
+    auto bufMgr = BufferManager::create(
+        TOTAL_MEMORY_IN_BYTES, UNPOOLED_MEMORY_FRACTION, BUFFER_ALIGNMENT, bufferSize, std::make_shared<NesDefaultMemoryAllocator>());
+    MockedPipelineContext pec{emittedBuffers, bufMgr, INITIAL<WorkerThreadId>, numThreads};
+    size_t reserved = 0;
+    {
+        std::vector<std::unique_ptr<CompiledExecutablePipelineStage>> stages;
+        for (int use = 0; use < 2; ++use)
+        {
+            auto [pipeline, handlers] = createInferencePipeline(
+                *identityModel, inputSchema, outputSchema, {"input_blob"}, outputFieldNames, true, false, ModelInferenceMode::SHARED, 1);
+            stages.push_back(std::make_unique<CompiledExecutablePipelineStage>(pipeline, handlers, options));
+            stages.back()->start(pec);
+        }
+        reserved = bufMgr->getReservedModelMemory();
+        for (const auto& stage : stages)
+        {
+            stage->stop(pec);
+        }
+    }
+    const std::vector payloads{identityModel->getBackendModel(), identityModel->getBackendModel()};
+    EXPECT_EQ(InferModelPhysicalOperator::minimumModelMemory(payloads, *bufMgr), reserved);
+}
+
+/// A model that running operators already hold costs a further query only its operators: payload and parsed model are not
+/// counted again, as setup does not reserve them again.
+TEST_F(InferModelPhysicalOperatorTest, MinimumModelMemorySkipsModelsAlreadyReserved)
+{
+    if (!identityModel.has_value())
+    {
+        GTEST_SKIP() << "Identity model unavailable in this environment";
+    }
+    const auto outputFieldNames = makeOutputFieldNames(100);
+    const auto [inputSchema, outputSchema] = makeSchemas(outputFieldNames);
+    folly::Synchronized<std::vector<TupleBuffer>> emittedBuffers;
+    nautilus::engine::Options options;
+    options.setOption("engine.Compilation", false);
+    const auto& payload = identityModel->getBackendModel();
+    const auto modelSize = payload.modelGraph.size + payload.modelWeights.size;
+    const std::vector payloads{payload};
+
+    auto bufMgr = BufferManager::create(
+        TOTAL_MEMORY_IN_BYTES, UNPOOLED_MEMORY_FRACTION, BUFFER_ALIGNMENT, bufferSize, std::make_shared<NesDefaultMemoryAllocator>());
+    MockedPipelineContext pec{emittedBuffers, bufMgr, INITIAL<WorkerThreadId>, 4};
+    const auto beforeFirst = InferModelPhysicalOperator::minimumModelMemory(payloads, *bufMgr);
+    {
+        auto [pipeline, handlers] = createInferencePipeline(
+            *identityModel, inputSchema, outputSchema, {"input_blob"}, outputFieldNames, true, false, ModelInferenceMode::SHARED, 1);
+        CompiledExecutablePipelineStage first(pipeline, handlers, options);
+        first.start(pec);
+        EXPECT_EQ(beforeFirst - InferModelPhysicalOperator::minimumModelMemory(payloads, *bufMgr), 2 * modelSize);
+        first.stop(pec);
+    }
+    EXPECT_EQ(InferModelPhysicalOperator::minimumModelMemory(payloads, *bufMgr), beforeFirst);
 }
 
 /// A payload the worker reserved when it received the plan is not reserved again at setup, and stays reserved as long

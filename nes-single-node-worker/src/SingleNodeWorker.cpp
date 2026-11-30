@@ -14,18 +14,22 @@
 
 #include <SingleNodeWorker.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
+#include <vector>
 #include <unistd.h>
 #include <Identifiers/Identifiers.hpp>
 #include <Identifiers/NESStrongType.hpp>
 #include <Identifiers/NESStrongTypeFormat.hpp>
 #include <Listeners/QueryLog.hpp>
+#include <Operators/InferModelLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Runtime/NodeEngineBuilder.hpp>
 
@@ -38,6 +42,7 @@
 #include <cpptrace/from_current.hpp>
 #include <fmt/format.h>
 #include <CompositeStatisticListener.hpp>
+#include <InferModelPhysicalOperator.hpp>
 #include <ErrorHandling.hpp>
 #include <GoogleEventTracePrinter.hpp>
 #include <NetworkOptions.hpp>
@@ -127,6 +132,19 @@ std::expected<QueryId, Exception> SingleNodeWorker::startQuery(LogicalPlan plan)
         NES_INFO("Registering query {} with plan:\n{}", queryId, planStr);
         listener->onEvent(SubmitQuerySystemEvent{queryId, planStr});
         const DumpMode dumpMode(configuration.workerConfiguration.dumpQueryCompilationIR, configuration.workerConfiguration.dumpGraph);
+        /// Operators reserve their model memory at setup, after this call has returned, so a refusal there fails the query
+        /// only later. A plan whose models cannot fit even at the least is refused here, while the caller waits.
+        const auto operatorModels = getOperatorByType<InferModelLogicalOperator>(plan)
+            | std::views::transform([](const auto& inferModel) { return inferModel->getModel().getImported().getBackendModel(); })
+            | std::ranges::to<std::vector>();
+        const auto bufferManager = nodeEngine->getBufferManager();
+        const auto freeModelMemory
+            = bufferManager->getModelMemoryBudget() - std::min(bufferManager->getReservedModelMemory(), bufferManager->getModelMemoryBudget());
+        if (const auto needed = InferModelPhysicalOperator::minimumModelMemory(operatorModels, *bufferManager); needed > freeModelMemory)
+        {
+            throw CannotAllocateBuffer(
+                "the models of the plan need at least {}B at operator setup, more than is left of worker.model_memory_in_bytes", needed);
+        }
         auto request = std::make_unique<QueryCompilation::QueryCompilationRequest>(plan);
         request->dumpCompilationResult = dumpMode;
         auto result = compiler->compileQuery(std::move(request));

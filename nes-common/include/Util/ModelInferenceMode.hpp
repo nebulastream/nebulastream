@@ -26,9 +26,9 @@ enum class ModelInferenceMode : uint8_t
     THROUGHPUT,
     /// Shared, with streams whose memory stays below one copy of the model, fewer if they do not fit.
     MEMORY,
-    /// Always copy. For development.
+    /// Always copy. Not accepted by the worker configuration; tests force the case with it.
     COPY,
-    /// Always shared with num_streams streams. For development.
+    /// Always shared with the given streams. Not accepted by the worker configuration; tests force the case with it.
     SHARED
 };
 }

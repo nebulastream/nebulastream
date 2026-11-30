@@ -82,6 +82,7 @@ const ConfigField<uint64_t> MODEL_MEMORY_IN_BYTES{
     "Memory budget in bytes for models, on top of total_memory_in_bytes.",
     [](const ConfigLiteral& literal)
     { return tryGetOr<int64_t>(literal, expectedType<uint64_t>()).and_then(narrowConfigValue<int64_t, uint64_t>); },
+    /// 512 MiB, chosen for the PoC and not derived from total_memory_in_bytes; a model of size S needs at least (3 + K) S.
     uint64_t{536870912}};
 
 const ConfigField<uint64_t> BUFFER_ALIGNMENT_IN_BYTES{

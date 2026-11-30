@@ -22,6 +22,7 @@
 #include <Runtime/BufferManager.hpp>
 #include <Runtime/ModelMemoryReservation.hpp>
 #include <gtest/gtest.h>
+#include <BaseUnitTest.hpp>
 
 namespace NES
 {
@@ -100,13 +101,19 @@ TEST(ModelMemoryReservationTest, MoveTransfersTheReservation)
     EXPECT_EQ(bufferManager->getReservedModelMemory(), 0U);
 }
 
-TEST(ModelMemoryReservationTest, ReservationMayOutliveTheBufferManager)
+/// INVARIANT macros are compiled out in Release and Benchmark builds (via NO_ASSERT), so the death test would pass vacuously there.
+#ifndef NO_ASSERT
+/// Every query is gone when the worker shuts down, so a reservation still alive then is a leak.
+TEST(ModelMemoryReservationTest, ShutdownWithALiveReservationIsALeak)
 {
-    auto bufferManager = createBufferManager(MODEL_MEMORY_IN_BYTES);
-    auto reservation = bufferManager->reserveModelMemory(10U * 1024);
-    ASSERT_TRUE(reservation.has_value());
-    bufferManager.reset();
-    reservation.reset();
+    ASSERT_DEATH_DEBUG(
+        {
+            auto bufferManager = createBufferManager(MODEL_MEMORY_IN_BYTES);
+            [[maybe_unused]] auto reservation = bufferManager->reserveModelMemory(10U * 1024);
+            bufferManager->destroy();
+        },
+        "");
 }
+#endif
 
 }

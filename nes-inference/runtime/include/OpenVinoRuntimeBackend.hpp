@@ -31,6 +31,7 @@ class OpenVinoRuntimeBackend final : public RuntimeBackend
 public:
     RuntimeMetadata setup(const CompiledModel& model, std::optional<size_t> streams) override;
     [[nodiscard]] std::unique_ptr<RuntimeBackend> share() const override;
+    [[nodiscard]] std::shared_ptr<const void> load(const CompiledModel& model) const override;
     [[nodiscard]] size_t estimateStreamMemory(const CompiledModel& model) const override;
     void infer(std::byte* inputBuffer, size_t inputBufferSize, std::byte* outputBuffer, size_t outputBufferSize) override;
 

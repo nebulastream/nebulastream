@@ -48,6 +48,10 @@ public:
     /// Like `setup`, but reuses the compiled model of `other`, which must be set up with streams.
     void setupShared(const InferenceRuntime& other);
 
+    /// Prepares `model` (for OpenVINO: parses it) once for every runtime that sets it up. The model stays prepared as long
+    /// as the returned handle lives; without a handle, every setup prepares it again.
+    [[nodiscard]] static std::shared_ptr<const void> load(const CompiledModel& model);
+
     /// Upper bound of the intermediate results one inference of `model` holds (one stream).
     [[nodiscard]] static size_t estimateStreamMemory(const CompiledModel& model);
 

@@ -143,7 +143,8 @@ grpc::Status GRPCServer::StartQuery(grpc::ServerContext* context, const StartQue
                 auto reservation = delegate.reserveModelMemory(payloadBytes);
                 if (!reservation)
                 {
-                    throw CannotAllocateBuffer("{}B of model memory for the model payloads of the plan were requested", payloadBytes);
+                    throw CannotAllocateBuffer(
+                        "the model payloads of the plan need {}B, more than is left of worker.model_memory_in_bytes", payloadBytes);
                 }
                 payloadReservation = std::make_shared<const ModelMemoryReservation>(std::move(*reservation));
             }
