@@ -1315,3 +1315,37 @@ M4, same settings as the 16 GB run (scratch1, scratch2): query **31.3 / 30.7 s**
 56-58 s instead of 66 s, the same rows. UDF systests (Codon*, PythonUdfVarsizedTypes, PythonUdfNotNull): 147 queries
 passed; CodonNestedUdfsLarge needs `testdata/large/nexmark/bid_653M.csv`, which is not here, and NumbaInline needs
 NES_NUMBA_PYTHON.
+
+### M4: the 3-4 s stall in the middle of the frames (2026-11-30)
+
+In every M4 run, all det2 and mapper threads waited for input from about 12.3 s to 16.4 s after the first inference,
+and resumed at the same instant; the whole process used about 0.1 cores meanwhile (stall3: perf with DWARF call
+stacks). A stack dump of all threads during the stall (`gdb -batch -ex "thread apply all bt"`, stall4):
+
+- One worker thread generated machine code: `llvm::orc::IRCompileLayer::emit` → `SelectionDAGISel`, holding
+  `nautilus::compiler::mlir::llvm_jit_mutex`, a process-wide lock in nautilus' `MLIRExecutable`.
+- The other workers waited for that lock in `ModuleFunction::resolve` → `MLIRExecutable::getInvocableFunctionPtr`
+  (the first `execute` of a pipeline) or in `~MLIRExecutable` (pipelines of the finished det1 plan).
+
+`NautilusModule::compile()` in `CompiledExecutablePipelineStage::start` traces, lowers and optimizes, but LLVM
+generates the machine code only at the first lookup of a symbol, which the first `execute` did. For the pipelines
+with the large Codon UDFs (the join with the tracking side and the lift of assign_video, the lower of assign_video)
+that took seconds, under the process-wide lock, while tasks of all local queries needed the lock.
+
+The fix (CompiledExecutablePipelineStage.cpp): `start()` looks the pipeline function up once
+(`getExecutable()->getInvocableFunctionPtr`), so the code of the whole module is generated before the plan's sources
+start. Interpreted pipelines have no executable and are not affected.
+
+| Run | First inference | Last inference | Submission written | Process end | Rows |
+|---|---|---|---|---|---|
+| scratch1 / scratch2 (before) | 11.9 s | 34.8-34.9 s | 56.3 / 58.0 s | 56.2 / 57.9 s | reference |
+| eager1 / eager2 | 12.2 s | 38.1 s | 53.7 / 53.8 s | 53.6 / 53.7 s | same |
+
+Times from the start of the systest process. det2 now runs without a break (all frames after 13 s). The mapper starts
+21 s after the first inference: its plan's `start()` now generates the code of the two large pipelines, one after the
+other under the process-wide lock. Without that lock, they could be generated in parallel; not tried (it guards each
+JIT's lookup and destruction, reason not documented).
+
+The query time that systest prints ("FAILED in ... ms") fell to 15.8 s, but it no longer covers the whole query: the
+local plans start one after another, and the mapper plan's start now holds the long code generation. From here on, the
+time until the submission is written is the measure.

@@ -128,6 +128,15 @@ void CompiledExecutablePipelineStage::start(PipelineExecutionContext& pipelineEx
         compiledModule = module.compile();
         compilationCtx.resolveAfterCompilation(*compiledModule);
         compiledPipelineFunction = compiledModule->getFunction<PipelineSignature>(std::string{PIPELINE_FUNCTION_NAME});
+        /// compile() leaves the machine code to the JIT's first lookup of a symbol, which the first execute() would do: under
+        /// nautilus' process-wide JIT lock, so a large module (one with a big Python UDF linked in) would generate its code
+        /// while running tasks of every query wait for that lock (M4: about 4 s with all sources idle). Looking the pipeline
+        /// function up here generates the code of the whole module before the sources start.
+        if (const auto* executable = compiledModule->getExecutable(); executable != nullptr)
+        {
+            /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) the lookup is not const in nautilus' interface
+            static_cast<void>(const_cast<nautilus::compiler::Executable*>(executable)->getInvocableFunctionPtr(std::string{PIPELINE_FUNCTION_NAME}));
+        }
 
         /// Surface nautilus' per-compilation statistics (tracing/IR/backend timings, generated code size).
         /// getStatistics() is null in interpreted mode; the report is only formatted when debug logging is on.
