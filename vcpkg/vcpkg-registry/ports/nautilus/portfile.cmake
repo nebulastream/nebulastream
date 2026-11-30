@@ -20,6 +20,7 @@ vcpkg_from_github(
         0002-move-function-wrapper.patch
         0003-Add-engine-scoped-LLVM-bitcode-UDFs.patch
         0004-engine-scoped-external-symbols.patch
+        0005-perf-jitdump-writer-refcount.patch
 )
 
 set(ADDITIONAL_CMAKE_OPTIONS "")

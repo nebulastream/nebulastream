@@ -1,0 +1,67 @@
+--- a/nautilus/src/nautilus/compiler/backends/mlir/debug/PerfJitDumpPlugin.cpp
++++ b/nautilus/src/nautilus/compiler/backends/mlir/debug/PerfJitDumpPlugin.cpp
+@@ -11,6 +11,8 @@
+ #include <llvm/Support/Process.h>
+ #include <llvm/Support/Threading.h>
+ #include <llvm/Support/raw_ostream.h>
++#include <cstddef>
++#include <mutex>
+ #include <string>
+ #include <utility>
+ #include <vector>
+@@ -19,6 +21,13 @@
+ 
+ namespace {
+ 
++// LLVM's jitdump writer (JITLoaderPerf) keeps one state per process: the start call opens the dump, the end call closes
++// it and clears the state. Every JIT has its own plugin, and an engine runs several JITs at once (one per compiled
++// module), so the writer is started by the first live plugin and ended by the last one. Otherwise the first plugin to
++// be destroyed ends the writer for all others, whose next record fails with "PerfState not initialized".
++std::mutex perfWriterMutex;
++std::size_t perfWriterUsers = 0;
++
+ using llvm::orc::PerfJITCodeLoadRecord;
+ using llvm::orc::PerfJITCodeUnwindingInfoRecord;
+ using llvm::orc::PerfJITDebugEntry;
+@@ -147,6 +156,10 @@
+ 	// Opens the jitdump file and its marker mapping. perf discovers the file
+ 	// from the mmap event this produces, so it has to happen before any
+ 	// record is written.
++	const std::lock_guard lock(perfWriterMutex);
++	if (perfWriterUsers++ > 0) {
++		return;
++	}
+ 	if (auto error = callVoidWrapper(epc_, registerStart)) {
+ 		llvm::errs() << "nautilus: could not start the perf jitdump writer: " << llvm::toString(std::move(error))
+ 		             << "\n";
+@@ -155,7 +168,11 @@
+ 
+ PerfJitDumpPlugin::~PerfJitDumpPlugin() {
+ 	// Appends the JIT_CODE_CLOSE record `perf inject` uses to treat the dump
+-	// as complete.
++	// as complete, when the last plugin of the process goes.
++	const std::lock_guard lock(perfWriterMutex);
++	if (--perfWriterUsers > 0) {
++		return;
++	}
+ 	if (auto error = callVoidWrapper(epc_, registerEnd_)) {
+ 		llvm::consumeError(std::move(error));
+ 	}
+--- a/nautilus/src/nautilus/compiler/backends/mlir/LLVMIROptimizer.cpp
++++ b/nautilus/src/nautilus/compiler/backends/mlir/LLVMIROptimizer.cpp
+@@ -113,6 +113,15 @@
+ 			if (const auto& hook = getLLVMBackendHooks().preOptModuleTransform) {
+ 				hook(*llvmIRModule, options);
+ 			}
++			// The hook can link in functions (bitcode UDFs) after the attribute loop above: they keep frame pointers
++			// too, else perf's frame-pointer unwinder loses the stack in them.
++			if (debugInfoForCodegen.emitPerfMetadata() && debugInfoForCodegen.perfFramePointers) {
++				for (auto& func : *llvmIRModule) {
++					if (!func.isDeclaration()) {
++						func.addFnAttr("frame-pointer", "all");
++					}
++				}
++			}
+ 		}
+ 
+ 		// Dump LLVM IR BEFORE optimization so tests / developers can see
