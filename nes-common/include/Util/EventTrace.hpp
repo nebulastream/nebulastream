@@ -202,8 +202,8 @@ struct NetRecv
 };
 
 /// Statistic events of the worker and the query engine, recorded for every query, traced or not. They are what the statistic
-/// listener sees (see QueryEngineStatisticListener.hpp and SystemEventListener.hpp), and replace the former Google event trace
-/// printer. `query` is queryTag() of the QueryId and `thread` the WorkerThreadId of the event.
+/// listener sees (see QueryEngineStatisticListener.hpp and SystemEventListener.hpp). `query` is queryTag() of the QueryId and
+/// `thread` the WorkerThreadId of the event.
 struct SystemSubmitQuery
 {
     static constexpr std::string_view name = "system submit query";
