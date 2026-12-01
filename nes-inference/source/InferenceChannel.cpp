@@ -132,6 +132,18 @@ InferenceChannel::Popped InferenceChannel::pop(const std::stop_token& stopToken)
     return {.buffer = std::nullopt, .ended = closed || consumerGone};
 }
 
+InferenceChannel::Popped InferenceChannel::tryPop()
+{
+    const std::scoped_lock lock(mutex);
+    if (!queue.empty())
+    {
+        auto buffer = std::move(queue.front());
+        queue.pop_front();
+        return {.buffer = std::move(buffer), .ended = false, .queued = queue.size()};
+    }
+    return {.buffer = std::nullopt, .ended = closed || consumerGone};
+}
+
 void InferenceChannel::setCapacity(const size_t buffers)
 {
     const std::scoped_lock lock(mutex);

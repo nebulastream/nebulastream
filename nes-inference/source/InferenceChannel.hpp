@@ -90,6 +90,9 @@ public:
     /// Waits for a buffer, the end of the stream, or a stop request (then neither a buffer nor the end).
     Popped pop(const std::stop_token& stopToken);
 
+    /// pop without waiting: a buffer if one is queued, else the end if the channel is closed and drained, else neither.
+    Popped tryPop();
+
     /// No further buffers will be pushed.
     void close();
 

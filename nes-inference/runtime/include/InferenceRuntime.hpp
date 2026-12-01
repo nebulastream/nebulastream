@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -59,6 +60,33 @@ public:
 
 private:
     std::unique_ptr<Impl> impl;
+};
+
+/// Inferences of a model on the GPU that one thread drives without waiting for the GPU (prototype, ONNX Runtime with CUDA): a call
+/// copies the inputs, enqueues the model and the copy of the outputs to pinned host memory on the stream of a free session, and
+/// returns; the caller polls the call and reads the outputs once it is ready. A session runs one call at a time.
+class AsyncInference
+{
+public:
+    AsyncInference() = default;
+    AsyncInference(const AsyncInference&) = delete;
+    AsyncInference& operator=(const AsyncInference&) = delete;
+    AsyncInference(AsyncInference&&) = delete;
+    AsyncInference& operator=(AsyncInference&&) = delete;
+    virtual ~AsyncInference() = default;
+
+    /// Starts an inference on `inputs` (the raw bytes of each input tensor, in the order of the model's inputs). They only need to
+    /// stay valid until the call returns. Returns the call's id, or nothing if no session or call slot is free.
+    [[nodiscard]] virtual std::optional<size_t> trySubmit(std::span<const std::span<const std::byte>> inputs) = 0;
+    /// Whether the call's outputs are in host memory.
+    [[nodiscard]] virtual bool ready(size_t call) = 0;
+    /// The raw bytes of output `index` of a ready call, valid until finish.
+    [[nodiscard]] virtual std::span<const std::byte> output(size_t call, size_t index) = 0;
+    /// Frees the call's slot and its session.
+    virtual void finish(size_t call) = 0;
+
+    /// For a model compiled with SharedInferenceModel::compileOnnxCuda; at most `calls` calls at the same time.
+    static std::unique_ptr<AsyncInference> createOnnxCuda(std::shared_ptr<const SharedInferenceModel> model, size_t calls);
 };
 
 /// Wraps the inference runtime. Owns the compiled model, its input/output byte

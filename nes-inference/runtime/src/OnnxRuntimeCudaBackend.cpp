@@ -35,6 +35,9 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <type_traits>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -189,6 +192,81 @@ void loadOnnxRuntime()
         });
 }
 
+/// The few functions of the CUDA runtime that the asynchronous inferences need (streams, events, copies, pinned memory), loaded with
+/// dlopen like ONNX Runtime (NES_CUDART_LIBRARY, default libcudart.so.12, which ONNX Runtime's CUDA provider loads as well).
+struct CudaRuntime
+{
+    static constexpr int SUCCESS = 0;
+    static constexpr int NOT_READY = 600;
+    static constexpr unsigned STREAM_NON_BLOCKING = 1;
+    static constexpr unsigned EVENT_DISABLE_TIMING = 2;
+    static constexpr int MEMCPY_DEVICE_TO_HOST = 2;
+
+    int (*setDevice)(int) = nullptr;
+    int (*streamCreateWithFlags)(void**, unsigned) = nullptr;
+    int (*streamDestroy)(void*) = nullptr;
+    int (*eventCreateWithFlags)(void**, unsigned) = nullptr;
+    int (*eventDestroy)(void*) = nullptr;
+    int (*eventRecord)(void*, void*) = nullptr;
+    int (*eventQuery)(void*) = nullptr;
+    int (*memcpyAsync)(void*, const void*, size_t, int, void*) = nullptr;
+    int (*mallocHost)(void**, size_t) = nullptr;
+    int (*freeHost)(void*) = nullptr;
+    const char* (*getErrorString)(int) = nullptr;
+
+    static const CudaRuntime& get()
+    {
+        static const CudaRuntime runtime = []
+        {
+            const char* configured = std::getenv("NES_CUDART_LIBRARY"); /// NOLINT(concurrency-mt-unsafe)
+            const std::string library = configured != nullptr ? configured : "libcudart.so.12";
+            void* handle = dlopen(library.c_str(), RTLD_NOW | RTLD_GLOBAL);
+            if (handle == nullptr)
+            {
+                throw CannotLoadModel("Cannot load the CUDA runtime from '{}': {}", library, dlerror()); /// NOLINT(concurrency-mt-unsafe)
+            }
+            CudaRuntime loaded;
+            const auto bind = [&](auto& function, const char* name)
+            {
+                function = reinterpret_cast<std::remove_reference_t<decltype(function)>>(dlsym(handle, name)); /// NOLINT
+                if (function == nullptr)
+                {
+                    throw CannotLoadModel("'{}' has no {}", library, name);
+                }
+            };
+            bind(loaded.setDevice, "cudaSetDevice");
+            bind(loaded.streamCreateWithFlags, "cudaStreamCreateWithFlags");
+            bind(loaded.streamDestroy, "cudaStreamDestroy");
+            bind(loaded.eventCreateWithFlags, "cudaEventCreateWithFlags");
+            bind(loaded.eventDestroy, "cudaEventDestroy");
+            bind(loaded.eventRecord, "cudaEventRecord");
+            bind(loaded.eventQuery, "cudaEventQuery");
+            bind(loaded.memcpyAsync, "cudaMemcpyAsync");
+            bind(loaded.mallocHost, "cudaMallocHost");
+            bind(loaded.freeHost, "cudaFreeHost");
+            bind(loaded.getErrorString, "cudaGetErrorString");
+            return loaded;
+        }();
+        return runtime;
+    }
+
+    void check(const int error, const char* what) const
+    {
+        if (error != SUCCESS)
+        {
+            throw InferenceRuntimeFailure("CUDA {} failed: {}", what, getErrorString(error));
+        }
+    }
+};
+
+/// Whether GPU models run asynchronously on one inference thread (NES_INFERENCE_ASYNC, default 1): every session gets a CUDA stream of
+/// its own, which ONNX Runtime's providers use instead of their default stream.
+bool asyncInference()
+{
+    static const bool enabled = environmentNumber("NES_INFERENCE_ASYNC", 1) != 0;
+    return enabled;
+}
+
 ONNXTensorElementDataType toOnnxType(const TensorElementType type)
 {
     switch (type)
@@ -294,7 +372,7 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
         , fp16(useTensorRt() && tensorRtFp16(path))
     {
         /// One session to check and match the tensors; it becomes the first session of the pool.
-        pool.push_back(std::make_unique<PooledSession>(PooledSession{.session = createSession(0), .shapes = {}, .inUse = false, .lastUse = 0}));
+        pool.push_back(createPooled(0, {}, false));
         const auto& session = pool.front()->session;
 
         const Ort::AllocatorWithDefaultOptions allocator;
@@ -361,12 +439,62 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
         std::vector<int64_t> shapes;
         bool inUse = false;
         uint64_t lastUse = 0;
+        /// The GPU and, with asynchronous inference, the CUDA stream of the session's providers (else nullptr).
+        int device = 0;
+        void* stream = nullptr;
+
+        PooledSession(Ort::Session session, std::vector<int64_t> shapes, const bool inUse, const int device, void* stream)
+            : session(std::move(session)), shapes(std::move(shapes)), inUse(inUse), device(device), stream(stream)
+        {
+        }
+        PooledSession(const PooledSession&) = delete;
+        PooledSession& operator=(const PooledSession&) = delete;
+        PooledSession(PooledSession&&) = delete;
+        PooledSession& operator=(PooledSession&&) = delete;
+        ~PooledSession()
+        {
+            if (stream != nullptr)
+            {
+                /// The session's providers use the stream until the session is gone.
+                session = Ort::Session(nullptr);
+                CudaRuntime::get().streamDestroy(stream);
+            }
+        }
     };
+
+    /// The `index`-th session of the pool with its stream.
+    [[nodiscard]] std::unique_ptr<PooledSession> createPooled(const size_t index, std::vector<int64_t> shapes, const bool inUse) const
+    {
+        const auto& device = gpuDevices()[index % gpuDevices().size()];
+        const int deviceNumber = std::stoi(device);
+        void* stream = nullptr;
+        if (asyncInference())
+        {
+            const auto& cuda = CudaRuntime::get();
+            cuda.check(cuda.setDevice(deviceNumber), "cudaSetDevice");
+            cuda.check(cuda.streamCreateWithFlags(&stream, CudaRuntime::STREAM_NON_BLOCKING), "cudaStreamCreateWithFlags");
+        }
+        try
+        {
+            return std::make_unique<PooledSession>(createSession(index, stream), std::move(shapes), inUse, deviceNumber, stream);
+        }
+        catch (...)
+        {
+            if (stream != nullptr)
+            {
+                CudaRuntime::get().streamDestroy(stream);
+            }
+            throw;
+        }
+    }
 
     /// An idle session whose last run had the input shapes `shapes`; else a new session, while the pool has fewer than
     /// maxSessions; else the least recently used idle session, which plans again for the new shapes. Waits while all sessions
     /// are in use.
-    PooledSession& acquire(const std::vector<int64_t>& shapes) const
+    PooledSession& acquire(const std::vector<int64_t>& shapes) const { return *acquire(shapes, true); }
+
+    /// acquire, but returns nullptr instead of waiting if `wait` is false and all sessions are in use.
+    PooledSession* acquire(const std::vector<int64_t>& shapes, const bool wait) const
     {
         std::unique_lock lock(poolMutex);
         while (true)
@@ -377,7 +505,7 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
                 {
                     pooled->inUse = true;
                     pooled->lastUse = ++uses;
-                    return *pooled;
+                    return pooled.get();
                 }
             }
             if (pool.size() + creating < maxSessions)
@@ -389,7 +517,7 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
                 std::unique_ptr<PooledSession> created;
                 try
                 {
-                    created = std::make_unique<PooledSession>(PooledSession{.session = createSession(sessionIndex), .shapes = shapes, .inUse = true, .lastUse = 0});
+                    created = createPooled(sessionIndex, shapes, true);
                 }
                 catch (...)
                 {
@@ -402,7 +530,7 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
                 --creating;
                 created->lastUse = ++uses;
                 pool.push_back(std::move(created));
-                return *pool.back();
+                return pool.back().get();
             }
             PooledSession* leastRecent = nullptr;
             for (const auto& pooled : pool)
@@ -418,7 +546,11 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
                 leastRecent->inUse = true;
                 leastRecent->shapes = shapes;
                 leastRecent->lastUse = ++uses;
-                return *leastRecent;
+                return leastRecent;
+            }
+            if (!wait)
+            {
+                return nullptr;
             }
             poolFree.wait(lock);
         }
@@ -434,7 +566,7 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
     }
 
     /// The `index`-th session of the pool, on GPU gpuDevices()[index mod n].
-    [[nodiscard]] Ort::Session createSession(const size_t index) const
+    [[nodiscard]] Ort::Session createSession(const size_t index, void* stream) const
     {
         const auto& device = gpuDevices()[index % gpuDevices().size()];
         Ort::SessionOptions options;
@@ -450,6 +582,10 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
         const std::vector<const char*> keys{"device_id", "cudnn_conv_algo_search", "arena_extend_strategy"};
         const std::vector<const char*> values{device.c_str(), "HEURISTIC", "kSameAsRequested"};
         Ort::ThrowOnError(Ort::GetApi().UpdateCUDAProviderOptions(cuda, keys.data(), values.data(), keys.size()));
+        if (stream != nullptr)
+        {
+            Ort::ThrowOnError(Ort::GetApi().UpdateCUDAProviderOptionsWithValue(cuda, "user_compute_stream", stream));
+        }
         if (useTensorRt())
         {
             OrtTensorRTProviderOptionsV2* tensorRt = nullptr;
@@ -475,6 +611,10 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
                 trtValues.insert(trtValues.end(), {profiles[0].c_str(), profiles[1].c_str(), profiles[2].c_str()});
             }
             Ort::ThrowOnError(Ort::GetApi().UpdateTensorRTProviderOptions(tensorRt, trtKeys.data(), trtValues.data(), trtKeys.size()));
+            if (stream != nullptr)
+            {
+                Ort::ThrowOnError(Ort::GetApi().UpdateTensorRTProviderOptionsWithValue(tensorRt, "user_compute_stream", stream));
+            }
             options.AppendExecutionProvider_TensorRT_V2(*tensorRt);
         }
         options.AppendExecutionProvider_CUDA_V2(*cuda);
@@ -589,11 +729,217 @@ private:
     std::vector<Ort::Value> outputs;
 };
 
+/// Asynchronous inferences on the sessions of a model's pool (see AsyncInference). A call binds the inputs (host memory, which
+/// ONNX Runtime copies to the GPU during Run) and the outputs (GPU memory that ONNX Runtime allocates), runs with
+/// disable_synchronize_execution_providers so that Run returns once the work is enqueued on the session's stream, enqueues the
+/// copies of the outputs to pinned host memory, and records an event after them. The session and the outputs stay with the call
+/// until finish.
+class OnnxCudaAsyncInference final : public AsyncInference
+{
+public:
+    OnnxCudaAsyncInference(std::shared_ptr<const SharedInferenceModel> owner, const size_t calls)
+        : owner(std::move(owner))
+        , model(dynamic_cast<const OnnxCudaSharedModel&>(this->owner->implementation()))
+        , cpuMemory(Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault))
+        , slots(calls)
+    {
+        runOptions.AddConfigEntry("disable_synchronize_execution_providers", "1");
+        inputNames = model.inputNames | std::views::transform([](const std::string& name) { return name.c_str(); }) | std::ranges::to<std::vector>();
+        outputNames = model.outputNames | std::views::transform([](const std::string& name) { return name.c_str(); }) | std::ranges::to<std::vector>();
+    }
+
+    ~OnnxCudaAsyncInference() override
+    {
+        const auto& cuda = CudaRuntime::get();
+        for (size_t call = 0; call < slots.size(); ++call)
+        {
+            auto& slot = slots[call];
+            if (slot.busy)
+            {
+                /// The GPU may still write into the outputs and the pinned buffers: wait for the call.
+                while (cuda.eventQuery(slot.event) == CudaRuntime::NOT_READY)
+                {
+                    std::this_thread::yield();
+                }
+                finish(call);
+            }
+            for (auto& host : slot.hostOutputs)
+            {
+                if (host.data != nullptr)
+                {
+                    cuda.freeHost(host.data);
+                }
+            }
+            if (slot.event != nullptr)
+            {
+                cuda.eventDestroy(slot.event);
+            }
+        }
+    }
+
+    std::optional<size_t> trySubmit(const std::span<const std::span<const std::byte>> inputs) override
+    {
+        const auto free = std::ranges::find_if(slots, [](const Slot& slot) { return !slot.busy; });
+        if (free == slots.end())
+        {
+            return std::nullopt;
+        }
+        std::vector<int64_t> shapes;
+        std::vector<std::vector<int64_t>> inputShapes;
+        for (size_t index = 0; index < inputs.size(); ++index)
+        {
+            inputShapes.push_back(resolveShape(model.inputs.at(index), inputs[index].size()));
+            shapes.insert(shapes.end(), inputShapes.back().begin(), inputShapes.back().end());
+            shapes.push_back(-1);
+        }
+        auto* const pooled = model.acquire(shapes, false);
+        if (pooled == nullptr)
+        {
+            return std::nullopt;
+        }
+        auto& slot = *free;
+        const auto& cuda = CudaRuntime::get();
+        try
+        {
+            const auto runStart = std::chrono::steady_clock::now();
+            cuda.check(cuda.setDevice(pooled->device), "cudaSetDevice");
+            Ort::IoBinding binding(pooled->session);
+            std::vector<Ort::Value> inputValues;
+            for (size_t index = 0; index < inputs.size(); ++index)
+            {
+                const auto& shape = inputShapes[index];
+                /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) ONNX Runtime takes a mutable pointer and does not write to inputs
+                inputValues.push_back(Ort::Value::CreateTensor(cpuMemory, const_cast<std::byte*>(inputs[index].data()), inputs[index].size(),
+                    shape.data(), shape.size(), toOnnxType(model.inputs[index].type)));
+                binding.BindInput(inputNames[index], inputValues.back());
+            }
+            const Ort::MemoryInfo gpuMemory("Cuda", OrtDeviceAllocator, pooled->device, OrtMemTypeDefault);
+            for (const auto* name : outputNames)
+            {
+                binding.BindOutput(name, gpuMemory);
+            }
+            pooled->session.Run(runOptions, binding);
+            slot.deviceOutputs = binding.GetOutputValues();
+            slot.hostOutputs.resize(slot.deviceOutputs.size());
+            slot.sizes.resize(slot.deviceOutputs.size());
+            for (size_t index = 0; index < slot.deviceOutputs.size(); ++index)
+            {
+                const auto info = slot.deviceOutputs[index].GetTensorTypeAndShapeInfo();
+                const auto bytes = info.GetElementCount() * onnxElementSize(info.GetElementType());
+                auto& host = slot.hostOutputs[index];
+                if (host.capacity < bytes)
+                {
+                    if (host.data != nullptr)
+                    {
+                        cuda.freeHost(host.data);
+                        host.data = nullptr;
+                        host.capacity = 0;
+                    }
+                    cuda.check(cuda.mallocHost(&host.data, bytes), "cudaMallocHost");
+                    host.capacity = bytes;
+                }
+                slot.sizes[index] = bytes;
+                if (bytes > 0)
+                {
+                    cuda.check(cuda.memcpyAsync(host.data, slot.deviceOutputs[index].GetTensorRawData(), bytes,
+                        CudaRuntime::MEMCPY_DEVICE_TO_HOST, pooled->stream), "cudaMemcpyAsync");
+                }
+            }
+            if (slot.event == nullptr || slot.eventDevice != pooled->device)
+            {
+                if (slot.event != nullptr)
+                {
+                    cuda.eventDestroy(slot.event);
+                }
+                cuda.check(cuda.eventCreateWithFlags(&slot.event, CudaRuntime::EVENT_DISABLE_TIMING), "cudaEventCreateWithFlags");
+                slot.eventDevice = pooled->device;
+            }
+            cuda.check(cuda.eventRecord(slot.event, pooled->stream), "cudaEventRecord");
+            ++model.runs;
+            model.runNs += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - runStart).count();
+        }
+        catch (...)
+        {
+            slot.deviceOutputs.clear();
+            model.release(*pooled);
+            throw;
+        }
+        slot.pooled = pooled;
+        slot.busy = true;
+        return static_cast<size_t>(free - slots.begin());
+    }
+
+    bool ready(const size_t call) override
+    {
+        const auto& cuda = CudaRuntime::get();
+        const auto status = cuda.eventQuery(slots.at(call).event);
+        if (status == CudaRuntime::NOT_READY)
+        {
+            return false;
+        }
+        cuda.check(status, "cudaEventQuery");
+        return true;
+    }
+
+    std::span<const std::byte> output(const size_t call, const size_t index) override
+    {
+        const auto& slot = slots.at(call);
+        return {static_cast<const std::byte*>(slot.hostOutputs.at(index).data), slot.sizes.at(index)};
+    }
+
+    void finish(const size_t call) override
+    {
+        auto& slot = slots.at(call);
+        slot.deviceOutputs.clear();
+        if (slot.pooled != nullptr)
+        {
+            model.release(*slot.pooled);
+            slot.pooled = nullptr;
+        }
+        slot.busy = false;
+    }
+
+private:
+    struct HostBuffer
+    {
+        void* data = nullptr;
+        size_t capacity = 0;
+    };
+
+    struct Slot
+    {
+        bool busy = false;
+        OnnxCudaSharedModel::PooledSession* pooled = nullptr;
+        std::vector<Ort::Value> deviceOutputs;
+        std::vector<HostBuffer> hostOutputs;
+        std::vector<size_t> sizes;
+        void* event = nullptr;
+        int eventDevice = -1;
+    };
+
+    std::shared_ptr<const SharedInferenceModel> owner;
+    const OnnxCudaSharedModel& model;
+    Ort::MemoryInfo cpuMemory;
+    Ort::RunOptions runOptions;
+    std::vector<const char*> inputNames;
+    std::vector<const char*> outputNames;
+    std::vector<Slot> slots;
+};
+
 std::unique_ptr<RuntimeBackend> OnnxCudaSharedModel::createBackend(std::shared_ptr<const SharedInferenceModel> model) const
 {
     return std::make_unique<OnnxCudaRuntimeBackend>(std::move(model));
 }
 
+}
+
+std::unique_ptr<AsyncInference> AsyncInference::createOnnxCuda(std::shared_ptr<const SharedInferenceModel> model, const size_t calls)
+{
+    if (!asyncInference())
+    {
+        return nullptr;
+    }
+    return std::make_unique<OnnxCudaAsyncInference>(std::move(model), calls);
 }
 
 std::shared_ptr<const SharedInferenceModel>

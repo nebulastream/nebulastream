@@ -111,6 +111,9 @@ private:
 
     /// Takes buffers from the channel and runs the model on them until the channel ends or the source stops.
     void run(size_t index, const std::stop_token& stopToken);
+    /// The one inference thread of a model on the GPU with asynchronous inference (AsyncInference): submits the rows of the
+    /// buffers while sessions are free, polls the calls, and passes each buffer on once all its rows are done.
+    void runAsync(const std::stop_token& stopToken);
     void inferBuffer(InferenceRuntime& runtime, TupleBuffer& buffer) const;
 
     InferenceSourceConfig config;
@@ -121,6 +124,7 @@ private:
     std::optional<InferenceChannel::Lease> channel;
     std::shared_ptr<AbstractBufferProvider> bufferProvider;
     std::vector<InferenceRuntime> runtimes;
+    std::unique_ptr<AsyncInference> asyncInference;
     std::vector<std::jthread> threads;
 
     /// The trace (NES_INFERENCE_TRACE_DIR): per buffer, when a thread started to wait for it, got it, and ended its inference,

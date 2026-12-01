@@ -17,8 +17,8 @@
 # Usage: run_m5_ensemble.sh SET [SET ...]
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-# The sessions of a model go to the GPUs in turn: 3 sessions use all three GPUs.
-S="'GPU' AS DEVICE, 3 AS THREADS, 3 AS SESSIONS"
+# The sessions of a model go to the GPUs in turn: 3 sessions use all three GPUs. M5_SET replaces the model options.
+S="${M5_SET:-'GPU' AS DEVICE, 3 AS THREADS, 3 AS SESSIONS}"
 for set in "$@"; do
     name=m5_${M5_PREFIX:-}${set//,/+}
     M5_MODELS=$set M4_STITCHED=${M5_STITCHED:-/data-ssd/lukas/kaggle-nfl/m4/stitched_all1} M4_RUN_VIDEO=stitched_all M4_STEPS_WINDOW=120:30 \
