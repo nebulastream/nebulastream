@@ -14,202 +14,166 @@
 
 #include <NetworkTopology.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <functional>
+#include <map>
+#include <optional>
 #include <ostream>
 #include <ranges>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
-#include <Util/PlanRenderer.hpp>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
+#include <Identifiers/Identifiers.hpp>
 #include <ErrorHandling.hpp>
 
 namespace NES
 {
 
-std::ostream& operator<<(std::ostream& os, const NetworkTopology::Path& path)
-{
-    return os << fmt::format("Path [{}]", fmt::join(path.path, " -> "));
-}
-
-NetworkTopology NetworkTopology::create(const std::vector<NodeId>& nodes, const std::vector<std::pair<NodeId, NodeId>>& edges)
+NetworkTopology NetworkTopology::create(const std::vector<Host>& nodes, const std::vector<std::pair<Host, Host>>& edges)
 {
     NetworkTopology topology;
+
+    std::map<Host, std::map<Host, float>> distance;
     for (const auto& node : nodes)
     {
-        topology.dag.emplace(node, Node{.upstreamNodes = {}, .downstreamNodes = {}});
+        topology.graph.emplace(node, Node{.upstreamNodes = {}, .downstreamNodes = {}});
     }
     for (const auto& [upstream, downstream] : edges)
     {
-        if (topology.dag.contains(upstream))
+        if (!topology.graph.contains(upstream))
         {
-            topology.dag[upstream].downstreamNodes.emplace_back(downstream);
+            throw InvalidTopology("link [[{}] -> [{}]] references node {} which does not exist", upstream, downstream, upstream);
         }
-        if (topology.dag.contains(downstream))
+
+        if (!topology.graph.contains(downstream))
         {
-            topology.dag[downstream].upstreamNodes.emplace_back(upstream);
+            throw InvalidTopology("link [[{}] -> [{}]] references node {} which does not exist", upstream, downstream, downstream);
+        }
+
+        if (upstream == downstream)
+        {
+            throw InvalidTopology("self reference in link [[{}] -> [{}]] detected", upstream, downstream);
+        }
+
+        topology.graph[upstream].downstreamNodes.emplace_back(downstream);
+        topology.graph[downstream].upstreamNodes.emplace_back(upstream);
+    }
+
+
+    /// Floyd-Warshall algorithm (see https://en.wikipedia.org/wiki/Floyd%E2%80%93Warshall_algorithm)
+    /// Time complexity: O(|nodes| ^3) --> Could be a limitation with 1000+ nodes, but other all pairs shortest path algorithms are only
+    ///     in sparse graphs better. When we scale to such deployments, we should switch to greedy algorithms.
+
+    for (const auto& nodeI : nodes)
+    {
+        for (const auto& nodeJ : nodes)
+        {
+            distance[nodeI][nodeJ] = INFINITY;
+            topology.prev[nodeI][nodeJ] = std::nullopt;
         }
     }
 
-    /// Reject cycles with a depth-first search.
-    /// Reaching a node that is still being visited means that an edge leads back to it.
-    enum class Color : uint8_t
+    for (const auto& [src, dest] : edges)
     {
-        White,
-        Gray,
-        Black
-    };
-    std::unordered_map<NodeId, Color> color;
-    color.reserve(topology.dag.size());
-    for (const auto& [id, _] : topology.dag)
-    {
-        color.emplace(id, Color::White);
+        distance.at(src).at(dest) = 1;
+        topology.prev.at(src).at(dest) = src;
     }
-    std::function<void(const NodeId&)> visit = [&](const NodeId& node) -> void
+
+    for (const auto& node : nodes)
     {
-        color[node] = Color::Gray;
-        for (const auto& downstream : topology.dag.at(node).downstreamNodes)
-        {
-            if (not topology.dag.contains(downstream))
-            {
-                continue;
-            }
-            if (color.at(downstream) == Color::Gray)
-            {
-                throw InvalidTopology("cycle detected involving node [{}] -> [{}]", node, downstream);
-            }
-            if (color.at(downstream) == Color::White)
-            {
-                visit(downstream);
-            }
-        }
-        color[node] = Color::Black;
-    };
-    for (const auto& [id, _] : topology.dag)
+        distance.at(node).at(node) = 0;
+        topology.prev.at(node).at(node) = node;
+    }
+
+    for (const auto& nodeK : nodes)
     {
-        if (color.at(id) == Color::White)
+        for (const auto& nodeI : nodes)
         {
-            visit(id);
+            for (const auto& nodeJ : nodes)
+            {
+                if (distance.at(nodeI).at(nodeJ) > distance.at(nodeI).at(nodeK) + distance.at(nodeK).at(nodeJ))
+                {
+                    distance.at(nodeI).at(nodeJ) = distance.at(nodeI).at(nodeK) + distance.at(nodeK).at(nodeJ);
+                    topology.prev.at(nodeI).at(nodeJ) = topology.prev.at(nodeK).at(nodeJ);
+                }
+            }
         }
     }
 
     return topology;
 }
 
-std::vector<NetworkTopology::NodeId> NetworkTopology::getUpstreamNodesOf(const NodeId& node) const
+std::vector<Host> NetworkTopology::getUpstreamNodesOf(const Host& node) const
 {
-    if (dag.contains(node))
+    if (graph.contains(node))
     {
-        return dag.at(node).upstreamNodes;
+        return graph.at(node).upstreamNodes;
     }
     return {};
 }
 
-std::vector<NetworkTopology::NodeId> NetworkTopology::getDownstreamNodesOf(const NodeId& node) const
+std::vector<Host> NetworkTopology::getDownstreamNodesOf(const Host& node) const
 {
-    if (dag.contains(node))
+    if (graph.contains(node))
     {
-        return dag.at(node).downstreamNodes;
+        return graph.at(node).downstreamNodes;
     }
     return {};
 }
 
-std::vector<NetworkTopology::Path> NetworkTopology::findPaths(const NodeId& src, const NodeId& dest, const Direction direction) const
+std::vector<Host> NetworkTopology::getPath(const Host& src, const Host& dest) const
 {
-    PRECONDITION(dag.contains(src) && dag.contains(dest), "Both source [{}] and dest [{}] must be part of the topology", src, dest);
+    PRECONDITION(graph.contains(src), "The source [{}] must be part of the topology", src);
+    PRECONDITION(graph.contains(dest), "The dest [{}] must be part of the topology", dest);
 
-    auto getNeighbors = [this, direction](const NodeId& node) -> std::vector<NodeId>
+    if (!this->prev.at(src).at(dest).has_value())
     {
-        if (direction == Upstream)
-        {
-            return getUpstreamNodesOf(node);
-        }
-        return getDownstreamNodesOf(node);
-    };
+        return {};
+    }
 
-    std::vector<Path> paths;
-    std::unordered_set<NodeId> visited;
+    Host next = dest;
 
-    std::function<void(const NodeId&, Path&)> dfs = [&](const NodeId& currentNode, Path& currentPath) -> void
+    std::vector<Host> path;
+
+    path.emplace_back(next);
+
+    while (src != next)
     {
-        if (currentNode == dest)
-        {
-            paths.push_back(currentPath);
-            return;
-        }
+        const auto& predecessor = prev.at(src).at(next);
+        INVARIANT(predecessor.has_value(), "Floyd-Warshall guarantees a predecessor on the path from [{}] to [{}]", src, next);
+        next = predecessor.value();
+        path.emplace_back(next);
+    }
 
-        visited.insert(currentNode);
-
-        for (const auto& children : getNeighbors(currentNode))
-        {
-            if (not visited.contains(children))
-            {
-                currentPath.path.push_back(children);
-                dfs(children, currentPath);
-                currentPath.path.pop_back();
-            }
-        }
-
-        visited.erase(currentNode);
-    };
-
-    Path initialPath;
-    initialPath.path.push_back(src);
-    dfs(src, initialPath);
-    return paths;
+    std::ranges::reverse(path);
+    return path;
 }
 
-struct TopologyNodeWrapper
+bool NetworkTopology::hasPath(const Host& src, const Host& dest) const
 {
-    /// Non-owning view into NetworkTopology for PlanRenderer.
-    /// Uses pointer instead of reference to allow copy assignment (required by std::deque in PlanRenderer).
-    /// Pointer is safe because TopologyNodeWrapper only exists during renderTopology()
-    /// where the NetworkTopology is guaranteed to outlive the wrapper.
-    const NetworkTopology* graph;
-    NetworkTopology::NodeId id;
-};
-
-template <>
-struct GetRootOperator<NetworkTopology>
-{
-    auto operator()(const NetworkTopology& op) const
-    {
-        return std::views::filter(op, [&op](const auto& node) { return op.getDownstreamNodesOf(node.first).empty(); })
-            | std::views::transform([&op](const auto& node) { return TopologyNodeWrapper{&op, node.first}; })
-            | std::ranges::to<std::vector>();
-    }
-};
-
-template <>
-struct Explain<TopologyNodeWrapper>
-{
-    auto operator()(const TopologyNodeWrapper& op, const ExplainVerbosity) const { return op.id.getRawValue(); }
-};
-
-template <>
-struct GetId<TopologyNodeWrapper>
-{
-    auto operator()(const TopologyNodeWrapper& op) const { return op.id.getRawValue(); }
-};
-
-template <>
-struct GetChildren<TopologyNodeWrapper>
-{
-    auto operator()(const TopologyNodeWrapper& op) const
-    {
-        return op.graph->getUpstreamNodesOf(op.id)
-            | std::views::transform([&op](const auto& child) { return TopologyNodeWrapper{op.graph, child}; })
-            | std::ranges::to<std::vector>();
-    }
-};
-
-void renderTopology(const NetworkTopology& graph, std::ostream& os)
-{
-    PlanRenderer<NetworkTopology, TopologyNodeWrapper>(os, ExplainVerbosity::Short).dump(graph);
+    PRECONDITION(graph.contains(src), "The source [{}] must be part of the topology", src);
+    PRECONDITION(graph.contains(dest), "The dest [{}] must be part of the topology", dest);
+    return this->prev.at(src).at(dest).has_value();
 }
+
+std::optional<float> NetworkTopology::getDistance(const Host& src, const Host& dest) const
+{
+    PRECONDITION(graph.contains(src), "The source [{}] must be part of the topology", src);
+    PRECONDITION(graph.contains(dest), "The dest [{}] must be part of the topology", dest);
+
+    const auto path = getPath(src, dest);
+    if (path.empty())
+    {
+        return std::nullopt;
+    }
+
+    return static_cast<float>(path.size() - 1);
+}
+
 }
