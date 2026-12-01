@@ -362,4 +362,46 @@ std::expected<void, std::vector<Exception>> QueryManager::stop(const Distributed
     return {};
 }
 
+std::expected<void, std::vector<Exception>> QueryManager::setTracing(const DistributedQueryId& queryId, bool enabled)
+{
+    auto query = getQuery(queryId);
+    if (!query.has_value())
+    {
+        return std::unexpected(std::vector{query.error()});
+    }
+
+    std::vector<Exception> exceptions{};
+    for (const auto& [host, localQueryId] : query->iterate())
+    {
+        INVARIANT(backends.contains(host), "Local query references node ({}) that is not part of the cluster", host);
+        if (auto result = backends.at(host).setTracing(localQueryId, enabled); !result)
+        {
+            exceptions.push_back(std::move(result.error()));
+        }
+    }
+    if (not exceptions.empty())
+    {
+        return std::unexpected{exceptions};
+    }
+    return {};
+}
+
+std::expected<void, std::vector<Exception>> QueryManager::setRecording(bool enabled)
+{
+    const auto hosts = backends | std::views::keys | std::ranges::to<std::vector>();
+    std::vector<Exception> exceptions{};
+    for (const auto& host : hosts)
+    {
+        if (auto result = backends.at(host).setTracing(std::nullopt, enabled); !result)
+        {
+            exceptions.push_back(std::move(result.error()));
+        }
+    }
+    if (not exceptions.empty())
+    {
+        return std::unexpected{exceptions};
+    }
+    return {};
+}
+
 }

@@ -73,6 +73,7 @@ async fn channel_handler<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         // amount of accidental backpressure
         if let Some(pending_buffer) = pending_buffer.take() {
             let sequence = pending_buffer.sequence();
+            let trace_channel = pending_buffer.trace_channel;
             // About to (possibly) block on a full queue: don't hold back the acks of the buffers that were already accepted.
             if unflushed_acks > 0 && buffer_queue.is_full() {
                 if !flush_acks(&cancellation_token, &mut connection_writer).await? {
@@ -86,6 +87,7 @@ async fn channel_handler<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     match write_queue_result {
                         Ok(_) => {
                             trace!("accepted data for sequence number {sequence:?}.");
+                            crate::trace::record(crate::trace::NetStep::Queued, trace_channel, sequence);
                             // The registered channel has accepted the data, acknowledge the sequence
                             // number. The ack is only fed here and flushed in batches, see `MAX_UNFLUSHED_ACKS`.
                             let Some(result) = cancellation_token.run_until_cancelled(connection_writer.feed(DataChannelResponse::AckData(sequence))).await else {
@@ -154,6 +156,7 @@ async fn channel_handler<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
             // Received data will be pushed to the registered channel on the next iteration
             DataChannelRequest::Data(buffer) => {
                 trace!("received data for sequence number {:?}.", buffer.sequence());
+                crate::trace::step(crate::trace::NetStep::Decoded, &buffer);
                 Some(buffer)
             }
             // The other side has closed the channel. This is propagated to the registered
