@@ -14,6 +14,8 @@
 
 #include <EventTraceStatisticListener.hpp>
 
+#include <string>
+#include <string_view>
 #include <Listeners/SystemEventListener.hpp>
 #include <QueryEngineStatisticListener.hpp>
 #ifdef NES_EVENT_TRACE_ENABLED
@@ -62,6 +64,41 @@ uint64_t tagOf(const QueryId& queryId)
         }
     }
     return tags.emplace(queryId, EventTrace::queryTag(fmt::format("{}", queryId))).first->second;
+}
+
+/// Names the query in the plan, so scripts can map the tag back to the QueryId. Written for the rare lifecycle events only;
+/// scripts ignore duplicates.
+uint64_t namedTagOf(const QueryId& queryId)
+{
+    const auto printed = fmt::format("{}", queryId);
+    const auto tag = EventTrace::queryTag(printed);
+    EventTrace::writePlan(fmt::format("query-id {} {}\n", tag, printed));
+    return tag;
+}
+
+/// Keeps the query text on one plan line: backslashes and line breaks are escaped.
+std::string escapeLine(std::string_view text)
+{
+    std::string escaped;
+    escaped.reserve(text.size());
+    for (const char character : text)
+    {
+        switch (character)
+        {
+            case '\\':
+                escaped += "\\\\";
+                break;
+            case '\n':
+                escaped += "\\n";
+                break;
+            case '\r':
+                escaped += "\\r";
+                break;
+            default:
+                escaped += character;
+        }
+    }
+    return escaped;
 }
 }
 
@@ -125,7 +162,7 @@ void EventTraceStatisticListener::onEvent(Event event)
                         .query = tagOf(stop.queryId), .pipeline = stop.pipelineId.getRawValue(), .thread = stop.threadId.getRawValue()});
             },
             [](const QueryStart& start)
-            { EventTrace::instant(EventTrace::QueryStarted{.query = tagOf(start.queryId), .thread = start.threadId.getRawValue()}); },
+            { EventTrace::instant(EventTrace::QueryStarted{.query = namedTagOf(start.queryId), .thread = start.threadId.getRawValue()}); },
             [](const QueryStopRequest& request)
             {
                 EventTrace::instant(
@@ -153,8 +190,13 @@ void EventTraceStatisticListener::onEvent(SystemEvent event)
     std::visit(
         Overloaded{
             [](const SubmitQuerySystemEvent& submit)
-            { EventTrace::instant(EventTrace::SystemSubmitQuery{.query = tagOf(submit.queryId)}); },
-            [](const StartQuerySystemEvent& start) { EventTrace::instant(EventTrace::SystemStartQuery{.query = tagOf(start.queryId)}); },
+            {
+                const auto tag = namedTagOf(submit.queryId);
+                EventTrace::writePlan(fmt::format("query-text {} {}\n", tag, escapeLine(submit.query)));
+                EventTrace::instant(EventTrace::SystemSubmitQuery{.query = tag});
+            },
+            [](const StartQuerySystemEvent& start)
+            { EventTrace::instant(EventTrace::SystemStartQuery{.query = namedTagOf(start.queryId)}); },
             [](const StopQuerySystemEvent& stop) { EventTrace::instant(EventTrace::SystemStopQuery{.query = tagOf(stop.queryId)}); }},
         event);
 }

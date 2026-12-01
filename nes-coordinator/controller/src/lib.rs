@@ -34,6 +34,7 @@ use tracing::{Instrument, info, info_span, warn};
 
 mod buggify;
 mod config;
+mod event_tracing;
 mod fragment {
     pub(crate) mod calls;
     pub(crate) mod transition;
@@ -44,6 +45,7 @@ mod version;
 pub mod worker_client;
 mod worker_loop;
 
+pub use event_tracing::set_event_tracing;
 pub use version::get_worker_versions;
 
 /// Runs one loop per managed worker until the caller drops the sender of `intent_rx`.
