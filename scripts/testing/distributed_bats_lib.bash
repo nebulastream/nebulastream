@@ -486,6 +486,12 @@ nes_offline_setup() {
 #   NES_COORDINATOR_URL=http://127.0.0.1:41873
 nes_coordinator_start() {
   nes_require_env NES_COORDINATOR
+  # By default the catalog file is in the state directory of the user,
+  # where the tests would share it with each other and with the user's own coordinator.
+  export XDG_STATE_HOME="$PWD/.xdg-state"
+  # The redirection below truncates the file too, but only once the child process runs.
+  # Without this line, the loop can read the address that the previous coordinator printed.
+  : >nes-coordinator.err
   # Port 0 lets the kernel choose a free port, so tests that run in parallel do not collide.
   # bats waits until every process that holds its reporting pipe (file descriptor 3) has exited.
   # `3>&-` closes the pipe for the coordinator, so a coordinator that outlives its test does not block the run.

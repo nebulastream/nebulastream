@@ -17,7 +17,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::post;
 use axum::{Json, Router};
-use clap::Parser;
+use clap::{Parser, ValueEnum};
 use coordinator_bridge::{CatalogBackend, WorkerMode, coded, make_planner_from_setup, start};
 use model::statement::{Statement, StatementResult};
 use request_handler::Client;
@@ -35,9 +35,25 @@ struct Args {
     #[arg(long, value_name = "ADDRESS:PORT", default_value = "127.0.0.1:7373")]
     listen: SocketAddr,
 
+    /// Where the coordinator's catalog is stored
+    #[arg(long, value_enum, default_value_t = CatalogArg::Sqlite)]
+    catalog: CatalogArg,
+
     /// Enable debug logging
     #[arg(short = 'd', long)]
     debug: bool,
+}
+
+/// The values of `--catalog`.
+/// The bridge's `CatalogBackend` is a shared cxx enum, for which cxx generates a struct with constants.
+/// clap can derive `ValueEnum` only for a Rust enum, so the option has a separate enum here.
+#[derive(Clone, Copy, ValueEnum)]
+enum CatalogArg {
+    #[value(
+        help = "An SQLite file in $XDG_STATE_HOME/nebulastream, or ~/.local/state/nebulastream if XDG_STATE_HOME is not set"
+    )]
+    Sqlite,
+    Memory,
 }
 
 #[unsafe(no_mangle)]
@@ -59,16 +75,22 @@ pub extern "C" fn coordinator_main() -> i32 {
 
 #[tokio::main]
 async fn run(args: &Args) -> anyhow::Result<()> {
-    // The server binds the port before it starts the coordinator,
-    // so a second instance on the same address exits before it opens the catalog.
+    // The port is bound before starting the coordinator.
+    // A second instance that someone starts by mistake on the same address then exits,
+    // before the coordinator attempts to reconcile queries that are already running/managed by the other coordinator.
     let listener = TcpListener::bind(args.listen)
         .await
         .with_context(|| format!("failed to bind {}", args.listen))?;
     let planner = make_planner_from_setup("", WorkerMode::Embedded).map_err(coded)?;
-    let client = start(CatalogBackend::Memory, WorkerMode::Embedded, planner).await?;
+    let catalog_backend = match args.catalog {
+        CatalogArg::Sqlite => CatalogBackend::Sqlite,
+        CatalogArg::Memory => CatalogBackend::Memory,
+    };
+    let client = start(catalog_backend, WorkerMode::Embedded, planner).await?;
     // The address is the planner's default host in embedded mode (`embeddedDefaultHost`),
     // so a source or sink without a host is placed on this worker.
     // Nothing listens on either address, because the worker runs in this process.
+    // After a restart, a persistent catalog already holds the worker, hence IF NOT EXISTS.
     let sql = "CREATE WORKER IF NOT EXISTS 'localhost:8080' SET ('localhost:9090' AS DATA)";
     client
         .send(Statement::Sql(sql.into()))

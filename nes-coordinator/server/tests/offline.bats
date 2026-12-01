@@ -35,7 +35,7 @@ query_completed() {
   assert_output --partial '[default: 127.0.0.1:7373]'
 }
 
-@test "a query runs to completion on the embedded worker" {
+@test "a query runs to completion on the embedded worker and the catalog survives a restart" {
   nes_coordinator_start
   printf '1\n2\n3\n' >input.csv
 
@@ -46,12 +46,36 @@ query_completed() {
 
   wait_until query_completed
   [ "$(tail -n +2 output.csv | tr '\n' ' ')" = "1 2 3 " ]
+  nes_coordinator_stop
+
+  nes_coordinator_start
+  run nes_coordinator_sql 'SHOW LOGICAL SOURCES'
+  assert_success
+  assert_json_equal '["DEMO"]' "$(echo "$output" | jq '[.LogicalSource[].name]')"
+
+  run nes_coordinator_sql 'SHOW WORKERS'
+  assert_success
+  assert_json_equal '["localhost:8080"]' "$(echo "$output" | jq '[.Workers[].host_addr]')"
+}
+
+@test "a memory catalog is empty after a restart" {
+  nes_coordinator_start --catalog memory
+  nes_coordinator_sql 'CREATE LOGICAL SOURCE demo(value UINT64)'
+  nes_coordinator_stop
+
+  nes_coordinator_start --catalog memory
+  run nes_coordinator_sql 'SHOW LOGICAL SOURCES'
+  assert_success
+  assert_json_equal '[]' "$(echo "$output" | jq '[.LogicalSource[].name]')"
 }
 
 @test "a second instance on the same address fails to start" {
   nes_coordinator_start
 
-  run "$NES_COORDINATOR" --listen "${NES_COORDINATOR_URL#http://}"
+  # The second instance gets a separate state directory.
+  # It must not exist afterwards, which shows that the instance failed before it opened the catalog.
+  run env XDG_STATE_HOME="$PWD/second-state" "$NES_COORDINATOR" --listen "${NES_COORDINATOR_URL#http://}"
   [ "$status" -eq 1 ]
   assert_output --partial 'failed to bind'
+  [ ! -e second-state ]
 }
