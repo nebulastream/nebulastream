@@ -1751,3 +1751,30 @@ outside the INT8 kernels, so TensorRT adds conversions. A placement that TensorR
 is not tried.
 
 ![Average precision against GPU time per frame](results/m5_det2_accuracy.png)
+
+### M5: the ensemble in NES, scored on all training videos (2026-12-01)
+
+The ensemble as K_mat runs it (`M5_OVERVIEW.md`):
+- Each detector gets its own mapper call, registration and tracker.
+- After the last frame, `wbf_ensemble_reassign_player_label` fuses the trackers.
+- The query (`gen_m4_test.py` with `M5_MODELS`, `queries/m5/ensemble_nes.sql`) chains det2 and the mapper per detector. It packs their outputs into one row (`pack_one`, `pack_add`).
+- `assign_ensemble` runs one `VideoState` per detector, with a shared random stream, in the 150/120 windows. It fuses the trackers per frame (`ensemble_reassign`, `wbf_hangarian`).
+- The fusion gives the same (box, label) pairs as K_mat's `Tracker.py` on 2, 3 and 4 trackers (472 frames each; `check_m5_fusion.py`, `check_m5_fusion_kmat.py`). Only the row order of boxes that the Hungarian matching pairs at IoU 0 differs (SciPy 1.9 against the port).
+
+**The mapper in FP16 gives NaN.** Its location head divides by the sum of sigmoid attention weights. In FP16 all weights of a box can underflow to 0; the 0/0 then spreads to all boxes through the mean over the boxes. This happened at 57786_003085 Endzone, frame 400, with det_v2l's boxes; FP32 on the CPU and CUDA gives finite values (`m5_mapper_nan.py`). NES now keeps a model in FP32 on TensorRT if `<model>.trt-fp32` exists. The M5 model directory (`/data-ssd/lukas/kaggle-nfl/m5/onnx-m5`) has it for the mapper. The cost: TensorRT FP32 takes 18.4 ms per mapper run, FP16 10.2 ms (`trt_det1_mapper.py`).
+
+**Score** over all 120 training videos (stitched once, 52141 frames; `run_m5_ensemble.sh`, commit d5f12adcfb + bdd3962257; 3 A100s, one session per GPU per model, detectors TensorRT FP16, mapper FP32; `results/m5_ensemble_scores.txt`):
+
+| Detectors | Score (impacts ×1000) | Unweighted | Wall time | Frames/s |
+|---|---|---|---|---|
+| S+M+L+XL | 0.9479 | 0.9369 | 2269 s | 23 |
+| S+M+L | 0.9465 | 0.9380 | 1342 s | 39 |
+| S+M | 0.9441 | 0.9393 | 825 s | 63 |
+| S | 0.9396 | 0.9395 | 492 s | 106 |
+
+- Each detector adds to the weighted score, which rewards the impact boxes 1000 times: +0.004, +0.002, +0.001.
+- The unweighted score falls slightly with each detector (-0.0002 to -0.0011).
+- One run per set; how much the scores vary between runs (TensorRT, thread timing) is not measured. The weighted differences are larger than the M4 differences between NES and K_mat per video set, but a second run per set would show how much of them is noise.
+- With 3 GPUs, S and S+M are faster than the video rate (59.94) on file input; S+M+L is not.
+
+![Score and throughput of the ensemble](results/m5_ensemble_scores.png)
