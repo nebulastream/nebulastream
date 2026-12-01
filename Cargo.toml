@@ -26,6 +26,7 @@ members = [
     "nes-coordinator/coordinator",
     "nes-coordinator/request-handler",
     "nes-coordinator/simulation",
+    "nes-coordinator/http-api",
     "nes-coordinator/bridge",
     "nes-coordinator/server",
     "nes-frontend/nebucli",
@@ -42,6 +43,7 @@ default-members = [
     "nes-coordinator/coordinator",
     "nes-coordinator/request-handler",
     "nes-coordinator/simulation",
+    "nes-coordinator/http-api",
 ]
 
 [workspace.package]
@@ -67,6 +69,7 @@ model = { path = "nes-coordinator/model" }
 controller = { path = "nes-coordinator/controller" }
 request_handler = { path = "nes-coordinator/request-handler" }
 coordinator = { path = "nes-coordinator/coordinator" }
+http_api = { path = "nes-coordinator/http-api" }
 coordinator_bridge = { path = "nes-coordinator/bridge" }
 
 ahash = "0.8"
