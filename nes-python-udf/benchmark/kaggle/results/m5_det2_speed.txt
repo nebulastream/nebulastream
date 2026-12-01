@@ -1,0 +1,36 @@
+det_v2s: session created in 426 s
+det_v2s at 768x1408: offsets shape (1, 384, 704, 4), largest difference to TensorFlow 1.545e+00, mean 3.396e-02, value range 4.585e+01
+det_v2s at 768x1408: centers shape (1, 384, 704, 1), largest difference to TensorFlow 1.177e-03, mean 4.770e-06, value range 1.280e-01
+det_v2s at 1600x2880: offsets shape (1, 800, 1440, 4), largest difference to TensorFlow 3.023e+00, mean 2.940e-02, value range 4.720e+01
+det_v2s at 1600x2880: centers shape (1, 800, 1440, 1), largest difference to TensorFlow 6.764e-03, mean 1.065e-05, value range 3.873e-01
+result,det_v2s,768,1408,1,133.07
+result,det_v2s,768,1408,4,131.14
+result,det_v2s,1600,2880,1,42.47
+result,det_v2s,1600,2880,4,40.72
+det_v2m: session created in 473 s
+det_v2m at 768x1408: offsets shape (1, 384, 704, 4), largest difference to TensorFlow 8.039e+00, mean 8.115e-02, value range 5.000e+01
+det_v2m at 768x1408: centers shape (1, 384, 704, 1), largest difference to TensorFlow 2.166e-03, mean 1.007e-05, value range 3.031e-02
+det_v2m at 1600x2880: offsets shape (1, 800, 1440, 4), largest difference to TensorFlow 3.893e+00, mean 2.617e-02, value range 5.000e+01
+det_v2m at 1600x2880: centers shape (1, 800, 1440, 1), largest difference to TensorFlow 2.648e-03, mean 3.504e-06, value range 4.995e-02
+result,det_v2m,768,1408,1,96.96
+result,det_v2m,768,1408,4,96.98
+result,det_v2m,1600,2880,1,30.33
+result,det_v2m,1600,2880,4,29.42
+det_v2l: session created in 494 s
+det_v2l at 768x1408: offsets shape (1, 384, 704, 4), largest difference to TensorFlow 1.346e+00, mean 3.127e-02, value range 5.000e+01
+det_v2l at 768x1408: centers shape (1, 384, 704, 1), largest difference to TensorFlow 6.639e-04, mean 7.124e-06, value range 3.525e-02
+det_v2l at 1600x2880: offsets shape (1, 800, 1440, 4), largest difference to TensorFlow 1.281e+00, mean 2.067e-02, value range 5.000e+01
+det_v2l at 1600x2880: centers shape (1, 800, 1440, 1), largest difference to TensorFlow 2.311e-03, mean 1.842e-05, value range 7.684e-02
+result,det_v2l,768,1408,1,70.25
+result,det_v2l,768,1408,4,70.08
+result,det_v2l,1600,2880,1,20.83
+result,det_v2l,1600,2880,4,20.44
+det_v2xl: session created in 512 s
+det_v2xl at 768x1408: offsets shape (1, 384, 704, 4), largest difference to TensorFlow 6.251e-01, mean 2.578e-02, value range 3.240e+01
+det_v2xl at 768x1408: centers shape (1, 384, 704, 1), largest difference to TensorFlow 4.223e-04, mean 3.578e-06, value range 4.206e-02
+det_v2xl at 1600x2880: offsets shape (1, 800, 1440, 4), largest difference to TensorFlow 5.624e-01, mean 2.258e-02, value range 3.103e+01
+det_v2xl at 1600x2880: centers shape (1, 800, 1440, 1), largest difference to TensorFlow 3.781e-04, mean 4.296e-06, value range 3.737e-02
+result,det_v2xl,768,1408,1,54.12
+result,det_v2xl,768,1408,4,54.13
+result,det_v2xl,1600,2880,1,15.61
+result,det_v2xl,1600,2880,4,15.43

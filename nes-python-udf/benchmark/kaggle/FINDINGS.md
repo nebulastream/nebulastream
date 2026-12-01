@@ -1693,3 +1693,26 @@ the remaining mapper pauses are backpressure from the viewer (the query runs ahe
 sink 4-7 s after the mapper: a frame waits for its steps window (150 frames) and for steps 3-5 over it.
 
 ![Arrival at the sink and playback, after the fixes](results/m4_live_latency_fixed.png)
+
+## M5: the ensemble of four detectors (2026-12-01)
+
+K_mat's final solution runs four stage-2 detectors (EfficientNetV2 S, M, L, XL) per frame. Their boxes are fused per frame
+(weighted box fusion), each model gets its own tracker, and a last fusion combines the four tracks. M4 used only det_v2s.
+
+### M5: speed of the four detectors on one GPU (2026-12-01)
+
+Commit 49947df276. `export_det2_resize.py` with `DET2_BACKBONE=effv2s|effv2m|effv2l|effv2xl` exports each detector with the
+resize inside (25.7, 60.3, 125.8 and 215.7 M parameters). `m5_det2_speed.py` builds a TensorRT FP16 engine through ONNX
+Runtime 1.22.0 (hw profile 192x320 / 1600x2880 / 2240x3968; one engine build takes 7-9 min) on one A100, compares the
+outputs on two test frames with TensorFlow, and counts frames per second for 10 s with the input in host memory, with 1 and
+with 4 threads on one session. Log: `results/m5_det2_speed.txt`.
+
+- All four match TensorFlow at FP16 precision: the mean offset difference is 0.02-0.08 px (largest single value 0.6-8 px,
+  offsets go up to 50 px), the center heat map differs by less than 0.007.
+- 4 threads give the same frames per second as 1 thread: one detector keeps the GPU busy.
+- Frames per second at Sideline size (1600x2880): 42, 30, 21, 16; at Endzone size (768x1408): 133, 97, 70, 54.
+- For 59.94 frames/s, the four detectors alone need 10.1 A100s at Sideline size and 3.0 at Endzone size. det1 and the
+  mapper come on top. With 2-3 GPUs the ensemble cannot run in real time at full resolution. Options: a smaller input,
+  fewer models (e.g. S+M: 3.4 GPUs at Sideline size), or the ensemble only on every k-th frame.
+
+![Frames per second of each detector, and A100s for all four at the video rate](results/m5_det2_speed.png)
