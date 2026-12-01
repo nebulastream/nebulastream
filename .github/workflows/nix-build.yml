@@ -16,6 +16,10 @@ on:
         required: false
       SCCACHE_CACHE_SECRET_KEY:
         required: false
+      NIX_R2_READ_ACCESS_KEY:
+        required: false
+      NIX_R2_READ_SECRET_KEY:
+        required: false
   workflow_dispatch:
     inputs:
       head_sha:
@@ -27,11 +31,24 @@ permissions:
   contents: read
   id-token: write
 
+env:
+  NIX_CACHE_URL: ${{ vars.NIX_CACHE_URL }}
+  R2_BUCKET: ${{ vars.R2_BUCKET }}
+  R2_HOST: ${{ vars.R2_HOST }}
+
 jobs:
   nix-build:
     name: "Nix Build"
-    timeout-minutes: 90
+    timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 180 || 90 }}
     runs-on: [ ubuntu-latest ]
+    env:
+      NIX_CACHE_AUTHENTICATED: >-
+        ${{ github.repository == 'nebulastream/nebulastream' &&
+            ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+             (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/main') ||
+             (github.ref == 'refs/heads/main' &&
+              (github.event_name == 'schedule' ||
+               (github.event_name == 'workflow_dispatch' && (!inputs.head_sha || inputs.head_sha == github.sha))))) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -40,11 +57,11 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
-      - uses: DeterminateSystems/nix-installer-action@main
-      - uses: DeterminateSystems/magic-nix-cache-action@main
+      - uses: ./.github/steps/setup-nix-cache
         with:
-          use-flakehub: false
-          use-gha-cache: true
+          authenticated: ${{ env.NIX_CACHE_AUTHENTICATED }}
+          access_key: ${{ env.NIX_CACHE_AUTHENTICATED == 'true' && secrets.NIX_R2_READ_ACCESS_KEY || '' }}
+          secret_key: ${{ env.NIX_CACHE_AUTHENTICATED == 'true' && secrets.NIX_R2_READ_SECRET_KEY || '' }}
 
       - uses: ./.github/steps/setup-sccache
         with:
