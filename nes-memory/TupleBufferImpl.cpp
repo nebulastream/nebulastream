@@ -199,11 +199,14 @@ bool BufferControlBlock::release()
     const uint32_t prevRefCnt = referenceCounter.fetch_sub(1);
     if (prevRefCnt == 1)
     {
-        for (auto&& child : children)
+        /// Moving the list into a local frees its storage at the end of this block, while clear() would keep it.
+        /// The control block of a pooled buffer exists as long as its buffer manager, and the pool reuses its buffers in FIFO order,
+        /// so kept storage would add up to one list for every pooled buffer that ever held children.
+        const auto releasedChildren = std::exchange(children, {});
+        for (auto* child : releasedChildren)
         {
             child->controlBlock->release();
         }
-        children.clear();
 #ifdef NES_DEBUG_TUPLE_BUFFER_LEAKS
         {
             std::unique_lock lock(owningThreadsMutex);
@@ -319,13 +322,17 @@ ChildBufferIndex BufferControlBlock::storeChildBuffer(BufferControlBlock* contro
 
 bool BufferControlBlock::loadChildBuffer(const ChildBufferIndex index, BufferControlBlock*& control, uint8_t*& ptr, uint32_t& size) const
 {
-    PRECONDITION(index.getRawValue() < children.size(), "Index={} is out of range={}", index, children.size());
-
-    auto* child = children[index.getRawValue()];
+    auto* const child = getChildBuffer(index);
     control = child->controlBlock->retain();
     ptr = child->ptr;
     size = child->size;
 
     return true;
+}
+
+NAUTILUS_INLINE MemorySegment* BufferControlBlock::getChildBuffer(const ChildBufferIndex index) const
+{
+    PRECONDITION(index.getRawValue() < children.size(), "Index={} is out of range={}", index, children.size());
+    return children[index.getRawValue()];
 }
 }
