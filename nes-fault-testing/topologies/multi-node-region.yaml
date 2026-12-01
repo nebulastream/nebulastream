@@ -1,0 +1,72 @@
+workers:
+  - host: "sink-node:8080"
+    data_address: "sink-node:9090"
+    config:
+      worker:
+        query_engine:
+          number_of_worker_threads: 4
+
+  - host: "region-end-node:8080"
+    data_address: "region-end-node:9090"
+    downstream:
+      - "sink-node:8080"
+    region_affinity_tag: shared
+    config:
+      worker:
+        query_engine:
+          number_of_worker_threads: 4
+
+  - host: "region-mid-node:8080"
+    data_address: "region-mid-node:9090"
+    downstream:
+      - "region-end-node:8080"
+    region_affinity_tag: shared
+    config:
+      worker:
+        query_engine:
+          number_of_worker_threads: 4
+
+  - host: "region-source-node-1:8080"
+    data_address: "region-source-node-1:9090"
+    downstream:
+      - "region-mid-node:8080"
+    region_affinity_tag: shared
+    config:
+      worker:
+        query_engine:
+          number_of_worker_threads: 4
+
+  - host: "region-source-node-2:8080"
+    data_address: "region-source-node-2:9090"
+    downstream:
+      - "region-mid-node:8080"
+    region_affinity_tag: shared
+    config:
+      worker:
+        query_engine:
+          number_of_worker_threads: 4
+
+  - host: "source-node-1:8080"
+    data_address: "source-node-1:9090"
+    downstream:
+      - "region-source-node-1:8080"
+    config:
+      worker:
+        query_engine:
+          number_of_worker_threads: 4
+
+  - host: "source-node-2:8080"
+    data_address: "source-node-2:9090"
+    downstream:
+      - "region-source-node-2:8080"
+    config:
+      worker:
+        query_engine:
+          number_of_worker_threads: 4
+
+allow_source_placement:
+  - "source-node-1:8080"
+  - "source-node-2:8080"
+
+allow_sink_placement:
+  - "sink-node:8080"

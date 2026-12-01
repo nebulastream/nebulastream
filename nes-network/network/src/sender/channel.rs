@@ -12,6 +12,7 @@
     limitations under the License.
 */
 
+use crate::fault_testing::FaultAction;
 use crate::channel::{Channel, Communication};
 use crate::protocol::*;
 use futures::SinkExt;
@@ -26,7 +27,7 @@ use tokio::sync::oneshot;
 use tokio_stream::StreamExt;
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument, Span, debug, info, info_span, trace, warn};
-use crate::failpoint;
+use crate::{apply_fault_action, deferred_failpoint, failpoint};
 
 use super::control::*;
 use super::sender::parse_barrier_token;
@@ -371,6 +372,14 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
             Ok(()) => {
                 // feed() succeeded — now move to wait_for_ack
                 let buffer = pending_writes.pop_front().expect("BUG: was front");
+                
+                if !buffer.barriers.is_empty() {
+                    if let (Some(action)) = deferred_failpoint!("sender.after_barrier_send") {
+                        let _ = writer.flush().await;
+                        apply_fault_action!(action);
+                    }
+                }
+                
                 assert!(
                     wait_for_ack.insert(sequence_number, buffer).is_none(),
                     "Logic Error: Sequence Number was already in the wait_for_ack map. This indicates that the same sequence number was sent via a single channel."

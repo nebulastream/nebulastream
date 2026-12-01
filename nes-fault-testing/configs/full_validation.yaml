@@ -317,7 +317,56 @@ testcases:
           count: 3
 
 
-# multi region tests
+  # ----------------------- Multi Node Region Tests -----------------------------
 
+  # Crash a source node of the large region
+  - mode: SYSTESTS
+    topology: ../../nes-fault-testing/topologies/multi-node-region.yaml
+    queries:
+      - ../systests/join.test
+    failpoints:
+      - host: region-source-node-1:8080
+        name: task.handle
+        action: CRASH
+        trigger:
+          type: TIME
+          after_ms: 8000
 
+  # Crash the intermediate node of the large region
+  - mode: SYSTESTS
+    topology: ../../nes-fault-testing/topologies/multi-node-region.yaml
+    queries:
+      - ../systests/join.test
+    failpoints:
+      - host: region-mid-node:8080
+        name: task.handle
+        action: CRASH
+        trigger:
+          type: TIME
+          after_ms: 8000
 
+  # Crash the sink node of the large region
+  - mode: SYSTESTS
+    topology: ../../nes-fault-testing/topologies/multi-node-region.yaml
+    queries:
+      - ../systests/join.test
+    failpoints:
+      - host: region-end-node:8080
+        name: task.handle
+        action: CRASH
+        trigger:
+          type: TIME
+          after_ms: 8000
+
+  # Crash a source node of the region right after sending a barrier
+  - mode: SYSTESTS
+    topology: ../../nes-fault-testing/topologies/multi-node-region.yaml
+    queries:
+      - ../systests/join.test
+    failpoints:
+      - host: region-source-node-1:8080
+        name: sender.after_barrier_send
+        action: CRASH
+        trigger:
+          type: COUNT
+          count: 2
