@@ -802,5 +802,52 @@ TEST_F(DistributedPlanningTest, MultiplePhysicalSources)
     ASSERT_EQ(sourcePlans.size(), 4);
 }
 
+TEST_F(DistributedPlanningTest, DeploymentWithCycle)
+{
+    const auto prepared = loadAndBind(
+        R"(
+        CREATE WORKER 'node1:8080' SET ('node1:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node2:8080' AS "DOWNSTREAM");
+        CREATE WORKER 'node2:8080' SET ('node2:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node3:8080' AS "DOWNSTREAM");
+        CREATE WORKER 'node3:8080' SET ('node3:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node4:8080' AS "DOWNSTREAM");
+        CREATE WORKER 'node4:8080' SET ('node4:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node1:8080' AS "DOWNSTREAM");
+        CREATE LOGICAL SOURCE stream (ts UINT64 NOT NULL);
+        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('node1:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('node3:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+        )",
+        "SELECT * FROM stream WHERE ts > 100 INTO sink");
+
+    const auto plan = prepared.optimize();
+
+    const auto plan1 = plan.at(Host{"node1:8080"});
+    const auto plan2 = plan.at(Host{"node2:8080"});
+    const auto plan3 = plan.at(Host{"node3:8080"});
+
+    ASSERT_TRUE(plan1.size() == 1);
+    ASSERT_TRUE(plan2.size() == 1);
+    ASSERT_TRUE(plan3.size() == 1);
+}
+
+TEST_F(DistributedPlanningTest, DeploymentWithFullGraph)
+{
+    const auto prepared = loadAndBind(
+        R"(
+        CREATE WORKER 'node1:8080' SET ('node1:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node2:8080' AS "DOWNSTREAM", 'node3:8080' AS "DOWNSTREAM", 'node4:8080' AS "DOWNSTREAM");
+        CREATE WORKER 'node2:8080' SET ('node2:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node3:8080' AS "DOWNSTREAM", 'node4:8080' AS "DOWNSTREAM", 'node1:8080' AS "DOWNSTREAM");
+        CREATE WORKER 'node3:8080' SET ('node3:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node4:8080' AS "DOWNSTREAM", 'node1:8080' AS "DOWNSTREAM", 'node2:8080' AS "DOWNSTREAM");
+        CREATE WORKER 'node4:8080' SET ('node4:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node1:8080' AS "DOWNSTREAM", 'node2:8080' AS "DOWNSTREAM", 'node3:8080' AS "DOWNSTREAM");
+        CREATE LOGICAL SOURCE stream (ts UINT64 NOT NULL);
+        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('node1:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('node3:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+        )",
+        "SELECT * FROM stream WHERE ts > 100 INTO sink");
+
+    const auto plan = prepared.optimize();
+
+    ASSERT_TRUE(plan.contains(Host{"node1:8080"}));
+    ASSERT_TRUE(plan.contains(Host{"node3:8080"}));
+    ASSERT_FALSE(plan.contains(Host{"node2:8080"}));
+    ASSERT_FALSE(plan.contains(Host{"node4:8080"}));
+}
+
 ///NOLINTEND(bugprone-unchecked-optional-access, readability-identifier-length)
 }

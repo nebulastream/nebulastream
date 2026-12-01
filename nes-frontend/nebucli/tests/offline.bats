@@ -191,12 +191,6 @@ assert_json_contains() {
   [ "$status" -eq 0 ]
 }
 
-@test "topology validation: reject topology with cycle" {
-  run $NES_CLI -d -s tests/good/topology-with-cycle.yaml start
-  [ "$status" -eq 1 ]
-  grep -i "cycle" nes-cli.log
-}
-
 @test "topology without capacity field defaults to infinite capacity" {
   # Create a minimal topology without capacity field
   cat > setup-no-capacity.yaml << 'SETUPEOF'

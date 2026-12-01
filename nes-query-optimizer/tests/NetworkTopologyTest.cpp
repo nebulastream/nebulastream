@@ -78,11 +78,15 @@ TEST_F(NetworkTopologyTest, FindPathSimpleTwoNodes)
     const auto node1 = Host{"node1"};
     const auto node2 = Host{"node2"};
     const auto topology = NetworkTopology::create({node1, node2}, {{node1, node2}});
-    EXPECT_THAT(topology.findPaths(node1, node2, NetworkTopology::Downstream), Contains(NetworkTopology::Path{{node1, node2}}));
-    EXPECT_THAT(topology.findPaths(node2, node1, NetworkTopology::Downstream), IsEmpty());
 
-    EXPECT_THAT(topology.findPaths(node2, node1, NetworkTopology::Upstream), Contains(NetworkTopology::Path{{node2, node1}}));
-    EXPECT_THAT(topology.findPaths(node1, node2, NetworkTopology::Upstream), IsEmpty());
+    EXPECT_TRUE(topology.hasPath(node1, node2));
+    auto path = topology.getPath(node1, node2);
+    EXPECT_EQ(path.size(), 2);
+    EXPECT_EQ(path.at(0), node1);
+    EXPECT_EQ(path.at(1), node2);
+
+    EXPECT_FALSE(topology.hasPath(node2, node1));
+    EXPECT_EQ(topology.getPath(node2, node1).size(), 0);
 }
 
 TEST_F(NetworkTopologyTest, FindPathSimpleDiamondShape)
@@ -92,8 +96,8 @@ TEST_F(NetworkTopologyTest, FindPathSimpleDiamondShape)
     const auto right = Host{"right"};
     const auto dest = Host{"dest"};
     const auto topology = NetworkTopology::create({src, left, right, dest}, {{src, left}, {src, right}, {left, dest}, {right, dest}});
-    const auto paths = topology.findPaths(src, dest, NetworkTopology::Downstream);
-    EXPECT_THAT(paths, SizeIs(2));
+    EXPECT_TRUE(topology.hasPath(src, dest));
+    EXPECT_EQ(topology.getPath(src, dest).size(), 3);
 }
 
 TEST_F(NetworkTopologyTest, FindPathInComplexTopology)
@@ -126,40 +130,15 @@ TEST_F(NetworkTopologyTest, FindPathInComplexTopology)
          {mid2, dest},
          {right2, dest}});
 
-    EXPECT_THAT(
-        topology.findPaths(src, dest, NetworkTopology::Downstream),
-        UnorderedElementsAre(
-            NetworkTopology::Path{{src, left1, left2, dest}},
-            NetworkTopology::Path{{src, left1, mid2, dest}},
-            NetworkTopology::Path{{src, right1, mid2, dest}},
-            NetworkTopology::Path{{src, right1, right2, dest}}));
-
-    EXPECT_THAT(
-        topology.findPaths(left1, dest, NetworkTopology::Downstream),
-        UnorderedElementsAre(NetworkTopology::Path{{left1, left2, dest}}, NetworkTopology::Path{{left1, mid2, dest}}));
+    EXPECT_TRUE(topology.hasPath(src, dest));
+    auto plan = topology.getPath(src, dest);
+    EXPECT_EQ(plan.size(), 4);
 }
 
-TEST_F(NetworkTopologyTest, CycleDetectionSelfReference)
+TEST_F(NetworkTopologyTest, DetectSelfReference)
 {
     const auto a = Host{"a"};
     EXPECT_THROW(NetworkTopology::create({a}, {{a, a}}), Exception);
-}
-
-TEST_F(NetworkTopologyTest, CycleDetectionDirectCycle)
-{
-    const auto a = Host{"a"};
-    const auto b = Host{"b"};
-    /// a → b → a (cycle)
-    EXPECT_THROW(NetworkTopology::create({a, b}, {{a, b}, {b, a}}), Exception);
-}
-
-TEST_F(NetworkTopologyTest, CycleDetectionIndirectCycle)
-{
-    const auto a = Host{"a"};
-    const auto b = Host{"b"};
-    const auto c = Host{"c"};
-    /// c → b → a → c (cycle)
-    EXPECT_THROW(NetworkTopology::create({a, b, c}, {{a, c}, {b, a}, {c, b}}), Exception);
 }
 
 TEST_F(NetworkTopologyTest, NoCycleDag)
@@ -169,10 +148,78 @@ TEST_F(NetworkTopologyTest, NoCycleDag)
     const auto c = Host{"c"};
     const auto d = Host{"d"};
     /// Diamond: a → b, a → c, b → d, c → d (no cycle)
-    NetworkTopology topology;
-    EXPECT_NO_THROW(topology = NetworkTopology::create({a, b, c, d}, {{a, b}, {a, c}, {b, d}, {c, d}}));
-    EXPECT_THAT(topology, SizeIs(4));
+    EXPECT_NO_THROW(auto _ = NetworkTopology::create({a, b, c, d}, {{a, b}, {a, c}, {b, d}, {c, d}}));
 }
+
+TEST_F(NetworkTopologyTest, CycleTopology)
+{
+    const auto a = Host{"a"};
+    const auto b = Host{"b"};
+    const auto c = Host{"c"};
+    const auto d = Host{"d"};
+
+    NetworkTopology topology;
+    EXPECT_NO_THROW(topology = NetworkTopology::create({a, b, c, d}, {{a, b}, {b, c}, {c, d}, {d, a}}));
+
+    EXPECT_TRUE(topology.hasPath(d, a));
+    auto path1 = topology.getPath(d, a);
+    EXPECT_EQ(path1.size(), 2);
+    EXPECT_EQ(path1.at(0), d);
+    EXPECT_EQ(path1.at(1), a);
+
+    EXPECT_TRUE(topology.hasPath(a, d));
+    auto path2 = topology.getPath(a, d);
+    EXPECT_EQ(path2.size(), 4);
+    EXPECT_EQ(path2.at(0), a);
+    EXPECT_EQ(path2.at(1), b);
+    EXPECT_EQ(path2.at(2), c);
+    EXPECT_EQ(path2.at(3), d);
+}
+
+TEST_F(NetworkTopologyTest, ShortestPath)
+{
+    ///       a
+    ///      / \
+    ///     b---c
+    ///     |   |
+    ///     d---e
+    /// (bidirectional links except c -> e and a -> b)
+
+    const auto a = Host{"a"};
+    const auto b = Host{"b"};
+    const auto c = Host{"c"};
+    const auto d = Host{"d"};
+    const auto e = Host{"e"};
+    auto topology
+        = NetworkTopology::create({a, b, c, d, e}, {{a, b}, {a, c}, {c, a}, {b, c}, {c, b}, {b, d}, {d, b}, {d, e}, {e, d}, {c, e}});
+
+    EXPECT_EQ(topology.getPath(a, e).size(), 3);
+    auto path1 = topology.getPath(a, e);
+    EXPECT_EQ(path1.at(0), a);
+    EXPECT_EQ(path1.at(1), c);
+    EXPECT_EQ(path1.at(2), e);
+
+    EXPECT_EQ(topology.getPath(e, a).size(), 5);
+    auto path2 = topology.getPath(e, a);
+    EXPECT_EQ(path2.at(0), e);
+    EXPECT_EQ(path2.at(1), d);
+    EXPECT_EQ(path2.at(2), b);
+    EXPECT_EQ(path2.at(3), c);
+    EXPECT_EQ(path2.at(4), a);
+
+    EXPECT_EQ(topology.getPath(a, b).size(), 2);
+    auto path3 = topology.getPath(a, b);
+    EXPECT_EQ(path3.at(0), a);
+    EXPECT_EQ(path3.at(1), b);
+
+    EXPECT_EQ(topology.getPath(b, a).size(), 3);
+    auto path4 = topology.getPath(b, a);
+    EXPECT_EQ(path4.at(0), b);
+    EXPECT_EQ(path4.at(1), c);
+    EXPECT_EQ(path4.at(2), a);
+}
+
+
 }
 
 /// NOLINTEND(google-build-using-namespace, readability-identifier-length)

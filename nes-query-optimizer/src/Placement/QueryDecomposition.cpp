@@ -72,14 +72,14 @@ namespace
 {
 struct DecompositionContext
 {
-    std::unordered_map<NetworkTopology::NodeId, std::vector<LogicalPlan>> plansByNode;
+    std::unordered_map<Host, std::vector<LogicalPlan>> plansByNode;
     /// NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members) deliberate const-ref in local helper struct
     const QueryOptimizerNetworkConfiguration& config;
     std::shared_ptr<Catalog> catalog;
     /// NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members) deliberate const-ref in local helper struct
     const PlacementTopology& topology;
 
-    void addPlanToNode(LogicalOperator op, const NetworkTopology::NodeId& nodeId)
+    void addPlanToNode(LogicalOperator op, const Host& nodeId)
     {
         plansByNode[nodeId].emplace_back(INVALID_QUERY_ID, std::vector{std::move(op)});
     }
@@ -89,8 +89,8 @@ struct NetworkChannel
 {
     ChannelId id{ChannelId::INVALID};
     LogicalOperator upstreamOp;
-    NetworkTopology::NodeId upstreamNode;
-    NetworkTopology::NodeId downstreamNode;
+    Host upstreamNode;
+    Host downstreamNode;
 };
 
 using Bridge = std::pair<LogicalOperator, LogicalOperator>;
@@ -184,19 +184,14 @@ Bridge connect(const DecompositionContext& context, const NetworkChannel& channe
         SinkLogicalOperator::create(channel.upstreamOp, networkSinkDescriptor)->withTraitSet(upstreamTs).withInferredSchema()};
 }
 
-LogicalOperator createNetworkChannel(
-    DecompositionContext& context,
-    const LogicalOperator& op,
-    const NetworkTopology::NodeId& startNode,
-    const NetworkTopology::NodeId& endNode)
+LogicalOperator createNetworkChannel(DecompositionContext& context, const LogicalOperator& op, const Host& startNode, const Host& endNode)
 {
-    /// Ask the topology for a path of nodes that connects upstream and downstream, currently we use any of them
-    const auto paths = context.topology.graph.findPaths(startNode, endNode, NetworkTopology::Direction::Downstream);
-    if (paths.empty())
+    /// Ask the topology for the shortest path of nodes that connects upstream and downstream
+    const auto path = context.topology.graph.getPath(startNode, endNode);
+    if (path.empty())
     {
         throw PlacementFailure("No path from {} to {} found", startNode, endNode);
     }
-    const auto path = paths.front().path;
     INVARIANT(path.size() >= 2, "Path from {} to {} must contain at least 2 nodes", startNode, endNode);
 
     LogicalOperator currentOp = op;
@@ -219,7 +214,7 @@ LogicalOperator createNetworkChannel(
 
 LogicalOperator decomposePlanRecursive(DecompositionContext& context, const LogicalOperator& op);
 
-NetworkTopology::NodeId getPlacementFor(const LogicalOperator& op)
+Host getPlacementFor(const LogicalOperator& op)
 {
     auto placementTrait = op.getTraitSet().get<PlacementTrait>();
     return placementTrait->onNode;
