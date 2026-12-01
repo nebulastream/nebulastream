@@ -560,6 +560,29 @@ class PlannerTest {
     }
 
     @Test
+    void sharedSubplanIsPlacedForEachConsumer() {
+        /// t is used twice and becomes one shared node (Sharing) with two consumers: the join with frames and the union.
+        /// Placed for only one of them, the join and its aggregation went to camera next to frames, which tracker's t cannot
+        /// reach, and cutting the plan looked for that path forever. Placed for both, the join runs on cloud, downstream of
+        /// both workers.
+        Source frames = onHosts(withPhysicalSources(Source.newBuilder().setName("frames").addFields(field("video_id", FieldType.VARSIZED))
+            .addFields(field("frame_no", FieldType.UINT64)).addFields(field("image", FieldType.VARSIZED)).build(), 11), "camera");
+        Source tracking = onHosts(withPhysicalSources(Source.newBuilder().setName("tracking").addFields(field("game_play", FieldType.VARSIZED))
+            .addFields(field("player", FieldType.VARSIZED)).addFields(field("ts", FieldType.UINT64)).addFields(field("x", FieldType.FLOAT64))
+            .addFields(field("y", FieldType.FLOAT64)).addFields(field("event", FieldType.VARSIZED)).build(), 12), "tracker");
+        String sql = "WITH t AS (SELECT game_play, x FROM tracking WHERE player <> 'H00')"
+            + " SELECT g, n FROM (SELECT f.video_id AS g, COUNT(*) AS n FROM frames f JOIN t a ON f.video_id = a.game_play GROUP BY f.video_id)"
+            + " UNION ALL SELECT b.game_play, CAST(b.x AS BIGINT) FROM t b";
+        PlanResponse placed = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(60),
+            () -> respond(PlanRequest.newBuilder().addAllFunctions(Planner.TEST_FUNCTIONS).setSql(sql).addSources(frames).addSources(tracking)
+                .addAllTopology(List.of(worker("camera", 0, "cloud"), worker("tracker", 0, "cloud"), worker("cloud", 0)))
+                .setSinkHost("cloud").setFiniteInputs(true).build()));
+        String placement = placed.getStepsList().stream().filter(step -> step.getName().startsWith("placed")).findFirst().orElseThrow().getPlan();
+        String cloud = placement.substring(0, placement.indexOf("\non ", placement.indexOf("on cloud")));
+        assertTrue(cloud.startsWith("on cloud, into the sink:") && cloud.contains("LogicalJoin"), placement);
+    }
+
+    @Test
     void windowRowsFromAnotherWorkerKeepTheirWatermarks() throws Exception {
         /// The join of s1 and s2 runs on edge, the join of its result with s3 on cloud (room for it and the projection above it only). The
         /// joined rows reach cloud with the watermarks of the first join; an assigner on their event times there would raise the watermark too early.

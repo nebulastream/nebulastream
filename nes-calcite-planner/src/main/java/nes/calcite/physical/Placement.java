@@ -65,10 +65,11 @@ public final class Placement {
         Channel channels = new Channel(topology, network);
         int[][] hops = hops(topology, hosts);
 
-        /// The operators, each with its consumer (null: the root's consumer is the sink).
+        /// The operators, each once with all its consumers (null: the root's consumer is the sink). The plan is a graph:
+        /// Sharing makes identical subplans one node, which then has a consumer per use.
         List<RelNode> operators = new ArrayList<>();
-        Map<RelNode, RelNode> consumer = new IdentityHashMap<>();
-        collect(root, null, operators, consumer);
+        Map<RelNode, List<RelNode>> consumers = new IdentityHashMap<>();
+        collect(root, null, operators, consumers);
 
         ExpressionsBasedModel model = new ExpressionsBasedModel();
         Map<RelNode, Variable[]> x = new IdentityHashMap<>();
@@ -85,9 +86,11 @@ public final class Placement {
         /// TUMBLE/HOP (and column projections above it) runs where its consumer runs: the join's builds assign the windows.
         for (RelNode operator : operators) {
             if (foldsIntoConsumer(operator)) {
-                Variable[] to = consumer.get(operator) == null ? sink : x.get(consumer.get(operator));
-                for (int w = 0; w < hosts.size(); w++) {
-                    model.addExpression().set(x.get(operator)[w], 1).set(to[w], -1).level(0);
+                for (RelNode consumer : consumers.get(operator)) {
+                    Variable[] to = consumer == null ? sink : x.get(consumer);
+                    for (int w = 0; w < hosts.size(); w++) {
+                        model.addExpression().set(x.get(operator)[w], 1).set(to[w], -1).level(0);
+                    }
                 }
             }
         }
@@ -106,21 +109,24 @@ public final class Placement {
             }
         }
         RelMetadataQuery metadata = root.getCluster().getMetadataQuery();
+        /// Per edge, from an operator to each of its consumers: downstream only, and a cut costs.
         for (RelNode operator : operators) {
-            Variable[] to = consumer.get(operator) == null ? sink : x.get(consumer.get(operator));
             double bytes = bytes(metadata, operator);
-            for (int a = 0; a < hosts.size(); a++) {
-                for (int b = 0; b < hosts.size(); b++) {
-                    if (a == b) {
-                        continue;
-                    }
-                    Expression both = model.addExpression().set(x.get(operator)[a], 1).set(to[b], 1);
-                    if (hops[a][b] < 0) {
-                        both.upper(1);
-                    } else {
-                        /// cut >= operator on a and consumer on b
-                        Variable cut = model.addVariable().lower(0).upper(1).weight(hops[a][b] * (CUT_COST + bytes));
-                        both.set(cut, -1).upper(1);
+            for (RelNode consumer : consumers.get(operator)) {
+                Variable[] to = consumer == null ? sink : x.get(consumer);
+                for (int a = 0; a < hosts.size(); a++) {
+                    for (int b = 0; b < hosts.size(); b++) {
+                        if (a == b) {
+                            continue;
+                        }
+                        Expression both = model.addExpression().set(x.get(operator)[a], 1).set(to[b], 1);
+                        if (hops[a][b] < 0) {
+                            both.upper(1);
+                        } else {
+                            /// cut >= operator on a and consumer on b
+                            Variable cut = model.addVariable().lower(0).upper(1).weight(hops[a][b] * (CUT_COST + bytes));
+                            both.set(cut, -1).upper(1);
+                        }
                     }
                 }
             }
@@ -135,7 +141,7 @@ public final class Placement {
         operators.forEach(operator -> placed.put(operator, worker(x.get(operator))));
 
         List<Part> parts = new ArrayList<>();
-        RelNode plan = cut(root, placed, topology, hosts, parts, channels);
+        RelNode plan = new Cutter(placed, topology, hosts, parts, channels).cut(root);
         int rootWorker = placed.get(root);
         int sinkWorker = index(hosts, sinkHost);
         if (rootWorker != sinkWorker) {
@@ -146,19 +152,36 @@ public final class Placement {
     }
 
     /**
-     * A copy of the node in which each input that runs on another worker is the receiving end of a cut; the parts that
-     * send them are added.
+     * Cuts the placed plan into parts. A node shared by several consumers (Sharing) is cut once, and its rows are sent to
+     * another worker once per worker, however many consumers there run.
      */
-    private static RelNode cut(RelNode node, Map<RelNode, Integer> placed, List<Worker> topology, List<String> hosts, List<Part> parts,
-                               Channel channels) {
-        List<RelNode> inputs = new ArrayList<>();
-        for (RelNode input : node.getInputs()) {
-            RelNode below = cut(input, placed, topology, hosts, parts, channels);
-            int from = placed.get(input);
-            int to = placed.get(node);
-            inputs.add(from == to ? below : send(below, path(topology, hosts, from, to), parts, channels));
+    private record Cutter(Map<RelNode, Integer> placed, List<Worker> topology, List<String> hosts, List<Part> parts, Channel channels,
+                          Map<RelNode, RelNode> cut, Map<RelNode, Map<Integer, RelNode>> sent) {
+        Cutter(Map<RelNode, Integer> placed, List<Worker> topology, List<String> hosts, List<Part> parts, Channel channels) {
+            this(placed, topology, hosts, parts, channels, new IdentityHashMap<>(), new IdentityHashMap<>());
         }
-        return inputs.isEmpty() ? node : node.copy(node.getTraitSet(), inputs);
+
+        /**
+         * A copy of the node in which each input that runs on another worker is the receiving end of a cut; the parts that
+         * send them are added.
+         */
+        RelNode cut(RelNode node) {
+            RelNode done = cut.get(node);
+            if (done != null) {
+                return done;
+            }
+            List<RelNode> inputs = new ArrayList<>();
+            for (RelNode input : node.getInputs()) {
+                RelNode below = cut(input);
+                int from = placed.get(input);
+                int to = placed.get(node);
+                inputs.add(from == to ? below : sent.computeIfAbsent(input, i -> new java.util.HashMap<>())
+                    .computeIfAbsent(to, t -> send(below, path(topology, hosts, from, t), parts, channels)));
+            }
+            RelNode copy = inputs.isEmpty() ? node : node.copy(node.getTraitSet(), inputs);
+            cut.put(node, copy);
+            return copy;
+        }
     }
 
     /** Sends the rows of the plan along the path; returns their receiving end on the last worker. */
@@ -199,11 +222,17 @@ public final class Placement {
         return JoinRules.windowFunction(operator) != null;
     }
 
-    private static void collect(RelNode node, RelNode parent, List<RelNode> operators, Map<RelNode, RelNode> consumer) {
+    /** Each operator once, also one that several consumers share, with each of its consumers (one per use). */
+    private static void collect(RelNode node, RelNode parent, List<RelNode> operators, Map<RelNode, List<RelNode>> consumers) {
+        List<RelNode> known = consumers.get(node);
+        if (known != null) {
+            known.add(parent);
+            return;
+        }
         operators.add(node);
-        consumer.put(node, parent);
+        consumers.put(node, new ArrayList<>(java.util.Collections.singletonList(parent)));
         for (RelNode input : node.getInputs()) {
-            collect(input, node, operators, consumer);
+            collect(input, node, operators, consumers);
         }
     }
 
@@ -277,7 +306,10 @@ public final class Placement {
     /** The workers on a shortest path from `from` downstream to `to`, both included. */
     private static List<String> path(List<Worker> topology, List<String> hosts, int from, int to) {
         int[] previous = new int[hosts.size()];
-        distances(topology, hosts, from, previous);
+        if (distances(topology, hosts, from, previous)[to] < 0) {
+            /// The program allows only edges downstream; without the check, the loop below would never end.
+            throw new IllegalStateException("no downstream path from " + hosts.get(from) + " to " + hosts.get(to));
+        }
         List<String> path = new ArrayList<>();
         for (int worker = to; worker != from; worker = previous[worker]) {
             path.add(0, hosts.get(worker));
