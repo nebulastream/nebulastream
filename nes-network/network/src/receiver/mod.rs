@@ -14,5 +14,5 @@
 mod channel;
 mod control;
 mod receiver;
-mod gateway;
+pub(crate) mod gateway;
 pub use receiver::*;

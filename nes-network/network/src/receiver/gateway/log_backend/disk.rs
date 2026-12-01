@@ -1,13 +1,19 @@
+//! Disk based log backend: one directory per epoch containing an append-only `log.bin` of
+//! CBOR-encoded buffers and, once the epoch completed, a `metadata.bin` holding the epoch's opaque
+//! metadata. The metadata is stored as a CBOR byte string, whose length prefix lets recovery tell a
+//! torn write apart from complete metadata.
+
+use super::{LogBackend, LogBackendEndpoint, LogControlMessage};
 use crate::fault_testing::FaultAction;
 use crate::protocol::{DataChannelResponse, OriginSequenceNumber, TupleBuffer};
-use crate::receiver::channel::{DataQueue, Error};
-use crate::receiver::gateway::gateway::TupleBufferAndChannel;
-use crate::receiver::gateway::progress::{SNDResult, SNDState};
-use crate::receiver::gateway::{OriginId, SequenceNumber};
+use crate::receiver::channel::Result;
+use crate::receiver::gateway::toolkit::{AckSender, RecoverySink};
+use crate::receiver::gateway::SequenceNumber;
 use crate::{apply_fault_action, check_disk_fault, deferred_failpoint, failpoint};
 use log::warn;
 use serde::Deserialize;
-use std::collections::{HashMap, VecDeque};
+use serde_bytes::ByteBuf;
+use std::collections::VecDeque;
 use std::fs;
 use std::fs::OpenOptions;
 use std::io::BufReader;
@@ -17,13 +23,10 @@ use std::time::{Duration, Instant};
 use tokio::fs::File as TokioFile;
 use tokio::fs::OpenOptions as TokioOpenOptions;
 use tokio::io::AsyncWriteExt;
-use tokio::sync::mpsc::{Receiver, UnboundedReceiver, UnboundedSender};
-use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
-// note: it is critical that WriteRequests are never re-ordered, so that the low watermarks in the ACK messages are never ahead of the log
-pub(crate) type WriteRequest = (TupleBufferAndChannel, SequenceNumber); // TupleBuffer + ACK channel + SND low-watermark
-pub(crate) type Result<T> = std::result::Result<T, Error>;
+const LOG_FILE: &str = "log.bin";
+const METADATA_FILE: &str = "metadata.bin";
 
 const FLUSH_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -32,68 +35,19 @@ const FLUSH_INTERVAL: Duration = Duration::from_millis(100);
 const DISK_REQUEST_MAX_SIZE: u64 = 1024 * 1024;
 const MAX_DISK_REQUEST_AGE: Duration = Duration::from_millis(10);
 
-pub enum LogControlMessage {
-    StartCheckpoint,
-    CompleteCheckpoint(HashMap<OriginId, SequenceNumber>),
-    FlushAll(oneshot::Sender<()>),
-}
-
-pub enum LogBackchannelMessage {
-    LogfileClosed(u64),
-}
-
-pub struct LogManager {
+pub struct GenericDiskBasedLogWriter {
     base_path: PathBuf,
     current_epoch: u64,
     file: Option<TokioFile>,
-    pending_acks: Vec<(
-        OriginSequenceNumber,
-        UnboundedSender<(DataChannelResponse, bool)>,
-        SequenceNumber,
-        bool,
-    )>,
-    cancellation_token: CancellationToken,
-    writer_rx: UnboundedReceiver<WriteRequest>,
-    writer_control_rx: UnboundedReceiver<LogControlMessage>,
-    writer_backchannel_tx: UnboundedSender<LogBackchannelMessage>,
-    buffer_queue: DataQueue,
-    flush_interval: tokio::time::Interval,
+    pending_acks: Vec<(OriginSequenceNumber, AckSender, SequenceNumber, bool)>,
     skip_backup_write: bool,
     current_logfile_offset: u64,
     current_disk_request_start: u64,
     pending_disk_requests: VecDeque<(u64, u64, Instant)>,
 }
 
-impl LogManager {
-    pub fn new(
-        base_path: PathBuf,
-        buffer_queue: DataQueue,
-        cancellation_token: CancellationToken,
-        writer_rx: UnboundedReceiver<WriteRequest>,
-        writer_control_rx: UnboundedReceiver<LogControlMessage>,
-        writer_backchannel_tx: UnboundedSender<LogBackchannelMessage>,
-        skip_backup_write: bool,
-    ) -> Self {
-        Self {
-            base_path,
-            current_epoch: 0,
-            file: None,
-            pending_acks: Vec::new(),
-            cancellation_token,
-            writer_rx,
-            writer_control_rx,
-            writer_backchannel_tx,
-            buffer_queue,
-            flush_interval: tokio::time::interval(FLUSH_INTERVAL),
-            skip_backup_write,
-            current_disk_request_start: 0,
-            current_logfile_offset: 0,
-            pending_disk_requests: VecDeque::new(),
-        }
-    }
-
-    // Return result: (is_closed, ongoing_checkpoint)
-    pub async fn recover(&mut self, snd_state: &mut SNDState) -> Result<(bool, bool)> {
+impl LogBackend for GenericDiskBasedLogWriter {
+    async fn recover(&mut self, endpoint: &LogBackendEndpoint, sink: &mut RecoverySink<'_>) -> Result<()> {
         fs::create_dir_all(&self.base_path)?;
 
         // Collect all epochs on disk (should currently only be 2)
@@ -113,20 +67,22 @@ impl LogManager {
                 continue;
             };
 
-            let watermarks = fs::read(entry.path().join("barriers.bin"))
+            // incomplete (torn) metadata counts as missing: the epoch never completed
+            let metadata = fs::read(entry.path().join(METADATA_FILE))
                 .ok()
-                .and_then(|bytes| serde_cbor::from_slice(&bytes).ok());
+                .and_then(|bytes| serde_cbor::from_slice::<ByteBuf>(&bytes).ok())
+                .map(ByteBuf::into_vec);
 
-            epochs.push((epoch, entry.path(), watermarks));
+            epochs.push((epoch, entry.path(), metadata));
         }
 
         epochs.sort_unstable_by_key(|(epoch, _, _)| *epoch);
         assert!(epochs.len() <= 2);
 
-        // Delete epochs that can be discarded (all epochs before the last epoch with watermarks)
+        // Delete epochs that can be discarded (all epochs before the last completed epoch)
         if let Some(start) = epochs
             .iter()
-            .rposition(|(_, _, watermarks)| watermarks.is_some())
+            .rposition(|(_, _, metadata)| metadata.is_some())
         {
             for (_, path, _) in epochs.drain(..start) {
                 fs::remove_dir_all(path)?;
@@ -134,41 +90,141 @@ impl LogManager {
         }
 
         // Restart uncompleted checkpoint immediately
-        let ongoing_checkpoint = epochs.last().map_or(false, |(_, _, watermarks)| {
-            watermarks.is_none() && epochs.len() > 1
-        });
-        if ongoing_checkpoint {
-            let epoch = epochs.last().unwrap().0;
-            self.writer_backchannel_tx
-                .send(LogBackchannelMessage::LogfileClosed(epoch));
+        if let Some((epoch, _, None)) = epochs.last()
+            && epochs.len() > 1
+        {
+            endpoint.log_epoch_closed(*epoch);
         }
 
         // Replay epochs in order
-        let mut closed = false;
-        for (epoch, path, watermarks) in epochs {
+        for (epoch, path, metadata) in epochs {
             self.current_epoch = epoch;
 
-            if let Some(watermarks) = watermarks {
-                snd_state.restore_watermarks(watermarks);
-            }
-
-            let log_file = path.join("log.bin");
+            sink.pre_epoch_replay(metadata.as_deref());
+            let log_file = path.join(LOG_FILE);
             if log_file.is_file() {
-                closed |= self.recover_epoch(log_file, snd_state).await?;
+                self.recover_epoch(log_file, sink).await?;
             }
+            sink.post_epoch_replay();
         }
 
-        Ok((closed, ongoing_checkpoint))
+        Ok(())
     }
 
-    async fn recover_epoch(&mut self, file: PathBuf, snd_state: &mut SNDState) -> Result<bool> {
-        let mut file = match OpenOptions::new().read(true).write(true).open(file) {
+    async fn run(mut self, mut endpoint: LogBackendEndpoint, cancellation_token: CancellationToken) {
+        fs::create_dir_all(&self.base_path).expect("failed to create parent dirs");
+        self.get_current_logfile().await;
+
+        let mut flush_interval = tokio::time::interval(FLUSH_INTERVAL);
+        flush_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        flush_interval.tick().await;
+
+        loop {
+            tokio::select! {
+                _ = cancellation_token.cancelled() => {
+                    break;
+                }
+                Some(((buffer, ack_tx), lwm)) = endpoint.writes.recv() => {
+                    let sequence = buffer.sequence();
+
+                    // Push write to OS without forcing to disk immediately
+                    if let Err(e) = write_buffer_to_disk(&buffer, self.file.as_mut().unwrap(), &mut self.current_logfile_offset).await {
+                        warn!("failed to write buffer {e}");
+                        return;
+                    }
+                    self.pending_acks.push((sequence, ack_tx, lwm, buffer.closing));
+                    self.pace_writer().await;
+                }
+
+                _ = flush_interval.tick() => {
+                    // flush_interval many milliseconds elapsed since last flush
+                    self.sync_and_ack().await;
+                }
+
+                // process control messages from gateway
+                Some(message) = endpoint.control.recv() => {
+                    match message {
+                        LogControlMessage::EndLogEpoch => {
+                            self.sync_and_ack().await;
+                            self.current_epoch += 1;
+                            self.get_current_logfile().await;
+                            endpoint.log_epoch_closed(self.current_epoch);
+                        }
+                        LogControlMessage::CompleteEpoch(metadata) => {
+                            if self.skip_backup_write{
+                                continue
+                            }
+                            failpoint!("backup.before_checkpoint_complete");
+                            let mut bytes = serde_cbor::to_vec(&ByteBuf::from(metadata)).expect("failed to encode epoch metadata");
+                            let metadata_path = self.base_path.join(self.current_epoch.to_string()).join(METADATA_FILE);
+                            if check_disk_fault!() {
+                                break;
+                            }
+
+                            if let (Some(action)) = deferred_failpoint!("backup.during_checkpoint_complete") {
+                                bytes.truncate(bytes.len() / 2);
+                                tokio::fs::write(&metadata_path, bytes).await;
+                                assert_eq!(action, FaultAction::Crash);
+                                apply_fault_action!(action);
+                                break;
+                            }
+
+                            if let Err(e) = tokio::fs::write(&metadata_path, bytes).await {
+                                panic!("failed to write epoch metadata file {e}");
+                            }
+
+                            if self.current_epoch > 0 {
+                                let previous_epoch_path = self.base_path.join((self.current_epoch - 1).to_string());
+                                failpoint!("backup.before_epoch_delete");
+                                if check_disk_fault!() {
+                                    break;
+                                }
+                                if let Err(e) = fs::remove_dir_all(previous_epoch_path) {
+                                    warn!("failed to delete old epoch {e}");
+                                }
+                            }
+                            failpoint!("backup.after_checkpoint_complete");
+
+                        }
+                        LogControlMessage::Flush(on_complete) => {
+                            // drain queue to sync log with gateway state
+                            while let Ok(((buffer, _), _)) = endpoint.writes.try_recv() {
+                                if let Err(e) = write_buffer_to_disk(&buffer,self.file.as_mut().unwrap(), &mut self.current_logfile_offset).await {
+                                    warn!("failed to write buffer {e}");
+                                    return;
+                                }
+                            }
+                            self.sync_and_ack().await;
+                            let _ = on_complete.send(());
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl GenericDiskBasedLogWriter {
+    pub fn new(base_path: PathBuf, skip_backup_write: bool) -> Self {
+        Self {
+            base_path,
+            current_epoch: 0,
+            file: None,
+            pending_acks: Vec::new(),
+            skip_backup_write,
+            current_disk_request_start: 0,
+            current_logfile_offset: 0,
+            pending_disk_requests: VecDeque::new(),
+        }
+    }
+
+    async fn recover_epoch(&mut self, file: PathBuf, sink: &mut RecoverySink<'_>) -> Result<()> {
+        let file = match OpenOptions::new().read(true).write(true).open(file) {
             Ok(file) => file,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(e) => return Err(e.into()),
         };
 
-        let mut closed = false;
         let last_valid_offset = {
             let reader = BufReader::with_capacity(1024 * 1024, &file);
             let mut deserializer = serde_cbor::Deserializer::from_reader(reader);
@@ -176,43 +232,13 @@ impl LogManager {
 
             // Loop through logfile and deserialize buffers
             loop {
-                let result = TupleBuffer::deserialize(&mut deserializer);
-
-                match result {
+                match TupleBuffer::deserialize(&mut deserializer) {
                     Ok(buffer) => {
                         last_valid_offset = deserializer.byte_offset();
-
-                        closed = closed || buffer.closing;
-
                         // We need to reconstruct the SND state from the log
-                        let snd_res = if !buffer.closing {
-                            snd_state.process(buffer)
-                        } else {
-                            SNDResult::Deduplicated(buffer) // = ignore
-                        };
-
-                        let ok = match snd_res {
-                            SNDResult::Buffered(buffer, _) => Ok(()),
-                            SNDResult::PassThroughSingle(buffer, _) => {
-                                let engine_res = self.buffer_queue.send(buffer).await;
-                                engine_res
-                            }
-                            SNDResult::PassThroughBuffered(_, buffers, _) => {
-                                let mut engine_res = Ok(());
-                                for b in buffers {
-                                    engine_res = self.buffer_queue.send(b).await;
-                                    if engine_res.is_err() {
-                                        break;
-                                    }
-                                }
-                                engine_res
-                            }
-                            SNDResult::Deduplicated(buffer) => Ok(()),
-                        };
-
-                        if ok.is_err() {
-                            // TODO ??
-                            return Ok(true);
+                        if sink.replay_buffer(buffer).await.is_err() {
+                            // engine is gone, the sink reports the channel as closed
+                            return Ok(());
                         }
                     }
 
@@ -229,111 +255,11 @@ impl LogManager {
         };
 
         // trim file to last *complete* TupleBuffer, truncating possible incomplete writes from a previous crash
-        let result = file.set_len(last_valid_offset as u64);
-
-        if let Err(e) = result {
+        if let Err(e) = file.set_len(last_valid_offset as u64) {
             panic!("error trying to read trim backup log \n {e}")
         }
 
-        Ok(closed)
-    }
-
-    pub fn start(mut self) {
-        tokio::spawn(async move {
-            self.run().await;
-        });
-    }
-
-    pub async fn run(&mut self) {
-        fs::create_dir_all(&self.base_path).expect("failed to create parent dirs");
-        self.get_current_logfile().await;
-
-        self.flush_interval
-            .set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        self.flush_interval.tick().await;
-
-        loop {
-            tokio::select! {
-                _ = self.cancellation_token.cancelled() => {
-                    break;
-                }
-                Some(((buffer, ack_tx), lwm)) = self.writer_rx.recv() => {
-                    let sequence = buffer.sequence();
-
-                    // Push write to OS without forcing to disk immediately
-                    if let Err(e) = write_buffer_to_disk(&buffer, self.file.as_mut().unwrap(), &mut self.current_logfile_offset).await {
-                        warn!("failed to write buffer {e}");
-                        return;
-                    }
-                    self.pending_acks.push((sequence, ack_tx, lwm, buffer.closing));
-                    self.pace_writer().await;
-                }
-
-                _ = self.flush_interval.tick() => {
-                    // flush_interval many milliseconds elapsed since last flush
-                    self.sync_and_ack().await;
-                }
-
-                // process control messages from gateway
-                Some(message) = self.writer_control_rx.recv() => {
-                    match message {
-                        LogControlMessage::StartCheckpoint => {
-                            self.sync_and_ack().await;
-                            self.current_epoch += 1;
-                            self.get_current_logfile().await;
-                            let _ = self.writer_backchannel_tx.send(LogBackchannelMessage::LogfileClosed(self.current_epoch));
-                        }
-                        LogControlMessage::CompleteCheckpoint(barriers) => {
-                            if self.skip_backup_write{
-                                continue
-                            }
-                            failpoint!("backup.before_checkpoint_complete");
-                            let mut bytes = serde_cbor::to_vec(&barriers).expect("failed to serialize barriers");
-                            let barriers_path = self.base_path.join(self.current_epoch.to_string()).join("barriers.bin");
-                            if check_disk_fault!() {
-                                break;
-                            }
-
-                            if let (Some(action)) = deferred_failpoint!("backup.during_checkpoint_complete") {
-                                bytes.truncate(bytes.len() / 2);
-                                tokio::fs::write(&barriers_path, bytes).await;
-                                assert_eq!(action, FaultAction::Crash);
-                                apply_fault_action!(action);
-                                break;
-                            }
-
-                            if let Err(e) = tokio::fs::write(&barriers_path, bytes).await {
-                                panic!("failed to write barriers file {e}");
-                            }
-
-                            if self.current_epoch > 0 {
-                                let previous_epoch_path = self.base_path.join((self.current_epoch - 1).to_string());
-                                failpoint!("backup.before_epoch_delete");
-                                if check_disk_fault!() {
-                                    break;
-                                }
-                                if let Err(e) = fs::remove_dir_all(previous_epoch_path) {
-                                    warn!("failed to delete old epoch {e}");
-                                }
-                            }
-                            failpoint!("backup.after_checkpoint_complete");
-
-                        }
-                        LogControlMessage::FlushAll(on_complete) => {
-                            // drain queue to sync log with gateway state
-                            while let Ok(((buffer, _), _)) = self.writer_rx.try_recv() {
-                                if let Err(e) = write_buffer_to_disk(&buffer,self.file.as_mut().unwrap(), &mut self.current_logfile_offset).await {
-                                    warn!("failed to write buffer {e}");
-                                    return;
-                                }
-                            }
-                            self.sync_and_ack().await;
-                            on_complete.send(());
-                        }
-                    }
-                }
-            }
-        }
+        Ok(())
     }
 
     async fn get_current_logfile(&mut self) {
@@ -354,7 +280,7 @@ impl LogManager {
         let file = match TokioOpenOptions::new()
             .create(true)
             .append(true)
-            .open(dir.join("log.bin"))
+            .open(dir.join(LOG_FILE))
             .await
         {
             Ok(file) => file,

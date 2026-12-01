@@ -52,6 +52,7 @@ pub enum RegionStrategy {
     DeduplicateOnly,
     BackupOnly,
     ZeroStateCheckpointing,
+    StatefulCheckpointing,
 }
 
 #[derive(Clone)]
@@ -65,18 +66,6 @@ pub struct ReceiverChannelFTOptions {
 }
 
 impl ReceiverChannelFTOptions {
-    pub fn backup_enabled(&self) -> bool {
-        self.is_region_bridge
-            && matches!(
-                self.region_strategy,
-                RegionStrategy::BackupOnly | RegionStrategy::ZeroStateCheckpointing
-            )
-    }
-
-    pub fn checkpointing_enabled(&self) -> bool {
-        self.is_region_bridge && self.region_strategy == RegionStrategy::ZeroStateCheckpointing
-    }
-
     pub fn checkpoint_interval(&self) -> Duration {
         Duration::from_millis(self.checkpoint_interval_ms)
     }

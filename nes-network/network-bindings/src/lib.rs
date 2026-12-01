@@ -67,6 +67,7 @@ pub mod ffi {
         DeduplicateOnly,
         BackupOnly,
         ZeroStateCheckpointing,
+        StatefulCheckpointing,
     }
 
     pub struct NetworkSourceFTOptions {
@@ -402,6 +403,7 @@ fn register_receiver_channel(
         deduplicate: ffi_ft_options.deduplicate,
         region_strategy: match ffi_ft_options.region_strategy {
             ffi::FTRegionStrategy::ZeroStateCheckpointing => RegionStrategy::ZeroStateCheckpointing,
+            ffi::FTRegionStrategy::StatefulCheckpointing => RegionStrategy::StatefulCheckpointing,
             ffi::FTRegionStrategy::BackupOnly => RegionStrategy::BackupOnly,
             ffi::FTRegionStrategy::DeduplicateOnly => RegionStrategy::DeduplicateOnly,
             _ => panic!("Unknown FTRegionStrategy"),

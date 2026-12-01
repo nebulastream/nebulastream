@@ -15,7 +15,7 @@ use super::control::*;
 use crate::failpoint;
 use crate::protocol::*;
 use crate::receiver::ReceiverChannelFTOptions;
-use crate::receiver::gateway::{LogManager, ReceiverGatewayHandle, GatewayControlMessage};
+use crate::receiver::gateway::{GatewayControlMessage, ReceiverGatewayHandle};
 use futures::SinkExt;
 use std::sync::Arc;
 use std::time::Duration;
