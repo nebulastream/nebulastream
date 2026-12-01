@@ -89,10 +89,33 @@ jobs:
       number_of_commits: ${{ github.event.pull_request.commits || -1 }}
     secrets: inherit
 
-  nix-build:
+  nix-cache-publish:
     needs: [ smoke-tests ]
+    name: "Prepare Nix Build Cache"
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/main')
+    uses: ./.github/workflows/nix-cache-publish.yml
+    secrets:
+      NIX_R2_READ_ACCESS_KEY: ${{ secrets.NIX_R2_READ_ACCESS_KEY }}
+      NIX_R2_READ_SECRET_KEY: ${{ secrets.NIX_R2_READ_SECRET_KEY }}
+      NIX_R2_ACCESS_KEY: ${{ secrets.NIX_R2_ACCESS_KEY }}
+      NIX_R2_SECRET_KEY: ${{ secrets.NIX_R2_SECRET_KEY }}
+      NIX_CACHE_SIGNING_KEY: ${{ secrets.NIX_CACHE_SIGNING_KEY }}
+
+  nix-build:
+    needs: [ smoke-tests, nix-cache-publish ]
+    if: >-
+      !cancelled() && needs.smoke-tests.result == 'success' &&
+      (needs.nix-cache-publish.result == 'success' || needs.nix-cache-publish.result == 'skipped')
     name: "Run Nix Build"
     uses: ./.github/workflows/nix-build.yml
-    secrets: inherit
+    secrets:
+      NIX_R2_READ_ACCESS_KEY: ${{ secrets.NIX_R2_READ_ACCESS_KEY }}
+      NIX_R2_READ_SECRET_KEY: ${{ secrets.NIX_R2_READ_SECRET_KEY }}
+      SCCACHE_CACHE_BUCKET: ${{ secrets.SCCACHE_CACHE_BUCKET }}
+      SCCACHE_CACHE_ENDPOINT: ${{ secrets.SCCACHE_CACHE_ENDPOINT }}
+      SCCACHE_CACHE_ACCESS_KEY: ${{ secrets.SCCACHE_CACHE_ACCESS_KEY }}
+      SCCACHE_CACHE_SECRET_KEY: ${{ secrets.SCCACHE_CACHE_SECRET_KEY }}
     with:
       head_sha: ${{ github.event.pull_request.head.sha || github.sha }}
