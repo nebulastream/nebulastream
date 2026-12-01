@@ -13,7 +13,8 @@
 # TensorRT FP16, steps 3-5 in 120:30 windows (the settings of the M4 long run). Each set (comma-separated, e.g. v2s,v2m)
 # writes /data-ssd/lukas/kaggle-nfl/m4/m5_<SET with + for ,>/ and appends "SET score unweighted wall_seconds" to
 # /data-ssd/lukas/kaggle-nfl/m5/results/ensemble_scores.txt.
-# M5_STITCHED replaces the input (another stitch_inputs.py directory), M5_PREFIX prefixes the run names.
+# M5_STITCHED replaces the input (another stitch_inputs.py directory), M5_PREFIX prefixes the run names, M5_SET_MAPPER replaces
+# the mapper's options.
 # Usage: run_m5_ensemble.sh SET [SET ...]
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -26,7 +27,7 @@ for set in "$@"; do
         M4_DET2_RESIZE=1 MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=68719476736 MALLOC_TOP_PAD_=1073741824 \
         NES_ONNXRUNTIME_ARENA_SHRINK=0 NES_TENSORRT_FP16=1 NES_ONNXRUNTIME_TENSORRT=1 \
         NES_TENSORRT_CACHE=/data-ssd/lukas/kaggle-nfl/m5/trt-cache-nes M4_ONNX_DIR=${M4_ONNX_DIR:-/data-ssd/lukas/kaggle-nfl/m5/onnx-m5} \
-        M4_SET_DET1="$S" M4_SET_DET2="$S" M4_SET_MAPPER="$S" \
+        M4_SET_DET1="$S" M4_SET_DET2="$S" M4_SET_MAPPER="${M5_SET_MAPPER:-$S}" \
         "$here/run_m4_gpu_trace.sh" "$name" > "/data-ssd/lukas/kaggle-nfl/m4/${name}_runner.txt" 2>&1
     wall=$(awk '{for(i=1;i<=NF;i++) if($i=="wall") print $(i+1)}' "/data-ssd/lukas/kaggle-nfl/m4/$name/stitched_all/time")
     score=$(cd "$here" && uv run -q score_submission.py /data-ssd/lukas/kaggle-nfl/scorer/nfl-helmet-assignment-getting-started-guide.ipynb \

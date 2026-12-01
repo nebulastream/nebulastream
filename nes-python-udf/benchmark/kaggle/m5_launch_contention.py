@@ -7,6 +7,7 @@
 # (disable_synchronize_execution_providers, outputs on the GPU), waiting for the stream after each call. Prints the median
 # time until Run returns (the host time of the launches) and until the stream is done, per thread count.
 # M5_MODEL=mapper runs the mapper (FP32, 24 boxes) of DIR/mapper.onnx instead of DIR/det2.onnx.
+# M5_DEVICE_LOCK=1 lets one thread at a time call Run per GPU (a mutex per GPU around the asynchronous Run, which only launches).
 # M5_CUDA_GRAPH=1 enables trt_cuda_graph_enable: the inputs then stay in fixed GPU buffers, and Run replays a captured graph.
 # Usage: m5_launch_contention.py MODEL_DIR CACHE "1,3,6,9" [GPUS] [CALLS]
 import ctypes, os, sys, threading, time
@@ -22,6 +23,8 @@ directory, cache, counts = sys.argv[1], sys.argv[2], [int(x) for x in sys.argv[3
 gpus = int(sys.argv[4]) if len(sys.argv) > 4 else 3
 calls = int(sys.argv[5]) if len(sys.argv) > 5 else 60
 graph = os.environ.get("M5_CUDA_GRAPH", "0") == "1"
+device_lock = os.environ.get("M5_DEVICE_LOCK", "0") == "1"
+locks = [threading.Lock() for _ in range(gpus)]
 mapper = os.environ.get("M5_MODEL", "det2") == "mapper"
 model_file = "mapper.onnx" if mapper else "det2.onnx"
 profiles = open(os.path.join(directory, model_file + ".trt-profiles")).read().split()
@@ -86,7 +89,13 @@ for count in counts:
         rt.cudaSetDevice(device)
         barrier.wait()
         for _ in range(calls):
-            t0 = time.perf_counter(); session.run_with_iobinding(binding, options); t1 = time.perf_counter()
+            t0 = time.perf_counter()
+            if device_lock:
+                with locks[device]:
+                    session.run_with_iobinding(binding, options)
+            else:
+                session.run_with_iobinding(binding, options)
+            t1 = time.perf_counter()
             rt.cudaStreamSynchronize(stream); t2 = time.perf_counter()
             host[index].append(t1 - t0); total[index].append(t2 - t0)
 
@@ -96,5 +105,5 @@ for count in counts:
     for t in threads: t.join()
     wall = time.perf_counter() - start
     h = np.median([x for xs in host for x in xs[5:]]) * 1e3; d = np.median([x for xs in total for x in xs[5:]]) * 1e3
-    print(f"result,model={model_file},graph={int(graph)},threads={count},gpus={gpus},run_ms={h:.2f},done_ms={d:.2f},calls_per_s={count * calls / wall:.1f}", flush=True)
+    print(f"result,model={model_file},graph={int(graph)},lock={int(device_lock)},threads={count},gpus={gpus},run_ms={h:.2f},done_ms={d:.2f},calls_per_s={count * calls / wall:.1f}", flush=True)
     del sessions

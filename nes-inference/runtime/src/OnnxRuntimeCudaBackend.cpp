@@ -132,6 +132,18 @@ bool tensorRtFp16(const std::filesystem::path& model)
     return environmentNumber("NES_TENSORRT_FP16", 0) != 0 && !std::filesystem::exists(model.string() + ".trt-fp32");
 }
 
+/// Prototype: with NES_TENSORRT_CUDA_GRAPH=1, the TensorRT sessions capture their kernel launches in a CUDA graph and replay it.
+/// TensorRT sets kernel attributes (cuFuncSetAttribute) during each enqueue, which takes a lock of the GPU's CUDA context that the
+/// launches of all other sessions on that GPU take as well: with several sessions per GPU, the launches wait for each other (the
+/// mapper's throughput on one GPU fell from 154 to 109 calls/s with 2 to 7 sessions). A replay is one launch. ONNX Runtime 1.22
+/// gives correct results only for the input shape of a session's first graph, so each session keeps one input shape.
+bool tensorRtCudaGraph()
+{
+    static const bool enabled = useTensorRt() && environmentNumber("NES_TENSORRT_CUDA_GRAPH", 0) != 0;
+    return enabled;
+}
+
+
 /// Prototype: the GPUs that the session pools spread over, NES_ONNXRUNTIME_DEVICES (e.g. "0,1"; default "0"). The k-th
 /// session of a model's pool runs on the (k mod n)-th device.
 const std::vector<std::string>& gpuDevices()
@@ -200,6 +212,8 @@ struct CudaRuntime
     static constexpr int NOT_READY = 600;
     static constexpr unsigned STREAM_NON_BLOCKING = 1;
     static constexpr unsigned EVENT_DISABLE_TIMING = 2;
+    static constexpr int STREAM_CAPTURE_MODE_THREAD_LOCAL = 1;
+    static constexpr int MEMCPY_HOST_TO_DEVICE = 1;
     static constexpr int MEMCPY_DEVICE_TO_HOST = 2;
 
     int (*setDevice)(int) = nullptr;
@@ -212,6 +226,10 @@ struct CudaRuntime
     int (*memcpyAsync)(void*, const void*, size_t, int, void*) = nullptr;
     int (*mallocHost)(void**, size_t) = nullptr;
     int (*freeHost)(void*) = nullptr;
+    int (*malloc)(void**, size_t) = nullptr;
+    int (*free)(void*) = nullptr;
+    int (*streamSynchronize)(void*) = nullptr;
+    int (*threadExchangeStreamCaptureMode)(int*) = nullptr;
     const char* (*getErrorString)(int) = nullptr;
 
     static const CudaRuntime& get()
@@ -244,6 +262,10 @@ struct CudaRuntime
             bind(loaded.memcpyAsync, "cudaMemcpyAsync");
             bind(loaded.mallocHost, "cudaMallocHost");
             bind(loaded.freeHost, "cudaFreeHost");
+            bind(loaded.malloc, "cudaMalloc");
+            bind(loaded.free, "cudaFree");
+            bind(loaded.streamSynchronize, "cudaStreamSynchronize");
+            bind(loaded.threadExchangeStreamCaptureMode, "cudaThreadExchangeStreamCaptureMode");
             bind(loaded.getErrorString, "cudaGetErrorString");
             return loaded;
         }();
@@ -255,6 +277,21 @@ struct CudaRuntime
         if (error != SUCCESS)
         {
             throw InferenceRuntimeFailure("CUDA {} failed: {}", what, getErrorString(error));
+        }
+    }
+
+    /// ONNX Runtime captures a graph in CUDA's global capture mode: while one thread captures, a call of any other thread in the
+    /// default (global) mode that is not allowed during a capture (e.g. cudaMalloc) fails, and so does the capture ("operation not
+    /// permitted when stream is capturing"). A thread in thread-local mode ignores the captures of other threads. Each thread that
+    /// uses CUDA graphs switches once.
+    void ignoreOtherThreadsCaptures() const
+    {
+        thread_local bool switched = false;
+        if (!switched)
+        {
+            int mode = STREAM_CAPTURE_MODE_THREAD_LOCAL;
+            check(threadExchangeStreamCaptureMode(&mode), "cudaThreadExchangeStreamCaptureMode");
+            switched = true;
         }
     }
 };
@@ -370,6 +407,7 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
         , shrinkArena(environmentNumber("NES_ONNXRUNTIME_ARENA_SHRINK", 1) != 0)
         , profiles(useTensorRt() ? tensorRtProfiles(path) : std::vector<std::string>{})
         , fp16(useTensorRt() && tensorRtFp16(path))
+        , cudaGraph(tensorRtCudaGraph())
     {
         /// One session to check and match the tensors; it becomes the first session of the pool.
         pool.push_back(createPooled(0, {}, false));
@@ -420,13 +458,58 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
             std::cerr << "[OnnxCuda] " << path.filename().string() << ": runs " << runs.load() << ", sessions " << pool.size()
                       << ", runs with new shapes for their session " << reshapes.load() << ", mean wait for session/lock "
                       << static_cast<double>(waitNs.load()) / runs.load() / 1e6 << " ms, mean Run "
-                      << static_cast<double>(runNs.load()) / runs.load() / 1e6 << " ms\n";
+                      << static_cast<double>(runNs.load()) / runs.load() / 1e6 << " ms";
+            if (cudaGraph)
+            {
+                std::cerr << ", CUDA graphs: sessions replaced for a new shape " << graphReplacements.load();
+            }
+            std::cerr << "\n";
         }
     }
     mutable std::atomic<uint64_t> runs{0};
     mutable std::atomic<uint64_t> reshapes{0};
     mutable std::atomic<uint64_t> waitNs{0};
     mutable std::atomic<uint64_t> runNs{0};
+    mutable std::atomic<uint64_t> graphReplacements{0};
+
+    /// With CUDA graphs, an input whose values TensorRT reads on the host (a shape tensor such as det2's hw, INT32 or INT64) stays
+    /// in host memory, and its values are part of the session's shapes.
+    [[nodiscard]] bool hostInput(const size_t index) const
+    {
+        return inputs.at(index).type == TensorElementType::I32 || inputs.at(index).type == TensorElementType::I64;
+    }
+
+    /// With CUDA graphs: the buffers that a session's graph reads its inputs from and writes its outputs to, bound once; GPU
+    /// memory, except for the host inputs.
+    struct Graph
+    {
+        std::vector<int64_t> shapes;
+        std::vector<void*> deviceMemory;
+        std::vector<std::vector<std::byte>> hostMemory;
+        std::vector<Ort::Value> inputs;
+        std::vector<Ort::Value> outputs;
+        Ort::IoBinding binding{nullptr};
+        /// The threads that ran the session. ONNX Runtime's TensorRT provider creates an execution context for each thread at the
+        /// thread's first run of the session, which must not be a capture: CUDA does not allow the context's allocations there.
+        std::vector<std::thread::id> threads;
+
+        Graph() = default;
+        Graph(const Graph&) = delete;
+        Graph& operator=(const Graph&) = delete;
+        Graph(Graph&&) = delete;
+        Graph& operator=(Graph&&) = delete;
+        ~Graph()
+        {
+            /// The values do not own their memory.
+            binding = Ort::IoBinding(nullptr);
+            inputs.clear();
+            outputs.clear();
+            for (auto* memory : deviceMemory)
+            {
+                CudaRuntime::get().free(memory);
+            }
+        }
+    };
 
     /// A session of the pool. ONNX Runtime plans the convolutions of a session again whenever its input shape differs from the
     /// shape of its previous run (with det2's per-frame sizes, most frames did), so the pool keeps a session per input shape.
@@ -439,12 +522,16 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
         std::vector<int64_t> shapes;
         bool inUse = false;
         uint64_t lastUse = 0;
-        /// The GPU and, with asynchronous inference, the CUDA stream of the session's providers (else nullptr).
+        /// The GPU and, with asynchronous inference or CUDA graphs, the CUDA stream of the session's providers (else nullptr).
         int device = 0;
         void* stream = nullptr;
+        /// The session's place in the pool, which picks its GPU.
+        size_t index = 0;
+        /// With CUDA graphs, after the session's first run.
+        std::unique_ptr<Graph> graph;
 
-        PooledSession(Ort::Session session, std::vector<int64_t> shapes, const bool inUse, const int device, void* stream)
-            : session(std::move(session)), shapes(std::move(shapes)), inUse(inUse), device(device), stream(stream)
+        PooledSession(Ort::Session session, std::vector<int64_t> shapes, const bool inUse, const int device, void* stream, const size_t index)
+            : session(std::move(session)), shapes(std::move(shapes)), inUse(inUse), device(device), stream(stream), index(index)
         {
         }
         PooledSession(const PooledSession&) = delete;
@@ -453,6 +540,7 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
         PooledSession& operator=(PooledSession&&) = delete;
         ~PooledSession()
         {
+            graph.reset();
             if (stream != nullptr)
             {
                 /// The session's providers use the stream until the session is gone.
@@ -468,7 +556,7 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
         const auto& device = gpuDevices()[index % gpuDevices().size()];
         const int deviceNumber = std::stoi(device);
         void* stream = nullptr;
-        if (asyncInference())
+        if (asyncInference() || cudaGraph)
         {
             const auto& cuda = CudaRuntime::get();
             cuda.check(cuda.setDevice(deviceNumber), "cudaSetDevice");
@@ -476,7 +564,11 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
         }
         try
         {
-            return std::make_unique<PooledSession>(createSession(index, stream), std::move(shapes), inUse, deviceNumber, stream);
+            if (cudaGraph)
+            {
+                CudaRuntime::get().ignoreOtherThreadsCaptures();
+            }
+            return std::make_unique<PooledSession>(createSession(index, stream), std::move(shapes), inUse, deviceNumber, stream, index);
         }
         catch (...)
         {
@@ -610,6 +702,11 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
                 trtKeys.insert(trtKeys.end(), {"trt_profile_min_shapes", "trt_profile_opt_shapes", "trt_profile_max_shapes"});
                 trtValues.insert(trtValues.end(), {profiles[0].c_str(), profiles[1].c_str(), profiles[2].c_str()});
             }
+            if (cudaGraph)
+            {
+                trtKeys.push_back("trt_cuda_graph_enable");
+                trtValues.push_back("1");
+            }
             Ort::ThrowOnError(Ort::GetApi().UpdateTensorRTProviderOptions(tensorRt, trtKeys.data(), trtValues.data(), trtKeys.size()));
             if (stream != nullptr)
             {
@@ -634,6 +731,8 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
     /// TensorRT's optimization profile (min, opt, max), if the model has one.
     std::vector<std::string> profiles;
     bool fp16;
+    /// Whether the TensorRT sessions replay CUDA graphs (tensorRtCudaGraph).
+    bool cudaGraph;
 
     mutable std::mutex poolMutex;
     mutable std::condition_variable poolFree;
@@ -653,10 +752,13 @@ public:
         , model(dynamic_cast<const OnnxCudaSharedModel&>(this->owner->implementation()))
         , memory(Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault))
     {
-        if (model.shrinkArena)
+        /// A captured graph keeps using the memory of its capture: no shrinking with CUDA graphs.
+        if (model.shrinkArena && !model.cudaGraph)
         {
             runOptions.AddConfigEntry("memory.enable_memory_arena_shrinkage", "gpu:0");
         }
+        /// ONNX Runtime captures a graph at a session's first run, unless the run's graph id is -1.
+        skipCapture.AddConfigEntry("gpu_graph_id", "-1");
         inputValues.resize(model.inputs.size());
         inputShapes.resize(model.inputs.size());
         inputNames = model.inputNames | std::views::transform([](const std::string& name) { return name.c_str(); }) | std::ranges::to<std::vector>();
@@ -684,6 +786,24 @@ public:
             shapes.insert(shapes.end(), shape.begin(), shape.end());
             shapes.push_back(-1);
         }
+        if (model.cudaGraph)
+        {
+            /// A graph replays the shapes it captured, which a shape tensor's values determine.
+            for (size_t index = 0; index < inputValues.size(); ++index)
+            {
+                if (model.hostInput(index))
+                {
+                    const auto info = inputValues[index].GetTensorTypeAndShapeInfo();
+                    for (size_t element = 0; element < info.GetElementCount(); ++element)
+                    {
+                        shapes.push_back(info.GetElementType() == ONNX_TENSOR_ELEMENT_DATA_TYPE_INT32
+                                             ? inputValues[index].GetTensorData<int32_t>()[element]
+                                             : inputValues[index].GetTensorData<int64_t>()[element]);
+                    }
+                    shapes.push_back(-2);
+                }
+            }
+        }
         const auto waitStart = std::chrono::steady_clock::now();
         auto& pooled = model.acquire(shapes);
         try
@@ -694,8 +814,15 @@ public:
                 serialized = std::unique_lock(serializeMutex());
             }
             const auto runStart = std::chrono::steady_clock::now();
-            outputs = pooled.session.Run(
-                runOptions, inputNames.data(), inputValues.data(), inputValues.size(), outputNames.data(), outputNames.size());
+            if (model.cudaGraph)
+            {
+                runGraph(pooled, shapes);
+            }
+            else
+            {
+                outputs = pooled.session.Run(
+                    runOptions, inputNames.data(), inputValues.data(), inputValues.size(), outputNames.data(), outputNames.size());
+            }
             const auto runEnd = std::chrono::steady_clock::now();
             ++model.runs;
             model.waitNs += std::chrono::duration_cast<std::chrono::nanoseconds>(runStart - waitStart).count();
@@ -711,6 +838,10 @@ public:
 
     [[nodiscard]] std::span<const std::byte> getOutput(const size_t index) override
     {
+        if (model.cudaGraph)
+        {
+            return hostOutputs.at(index);
+        }
         const auto& output = outputs.at(index);
         const auto info = output.GetTensorTypeAndShapeInfo();
         const auto bytes = info.GetElementCount() * onnxElementSize(info.GetElementType());
@@ -718,10 +849,115 @@ public:
     }
 
 private:
+    /// A run with CUDA graphs. The session's first run does not capture (graph id -1) and gives the shapes of the outputs, for which
+    /// it allocates the GPU buffers that the graph writes to. ONNX Runtime captures the graph at the next run, with these buffers
+    /// bound; a thread's first run of the session does not capture either (Graph::threads). Later runs copy the inputs into the graph's buffers on the session's stream, replay the graph, and copy the outputs back.
+    void runGraph(OnnxCudaSharedModel::PooledSession& pooled, const std::vector<int64_t>& shapes)
+    {
+        const auto& cuda = CudaRuntime::get();
+        cuda.ignoreOtherThreadsCaptures();
+        cuda.check(cuda.setDevice(pooled.device), "cudaSetDevice");
+        if (pooled.graph && pooled.graph->shapes != shapes)
+        {
+            /// The pool gave this session to new shapes: ONNX Runtime cannot capture a second graph in it correctly, so it needs a
+            /// new session.
+            pooled.graph.reset();
+            pooled.session = Ort::Session(nullptr);
+            pooled.session = model.createSession(pooled.index, pooled.stream);
+            ++model.graphReplacements;
+        }
+        hostOutputs.resize(model.outputNames.size());
+        if (!pooled.graph)
+        {
+            auto regular = pooled.session.Run(
+                skipCapture, inputNames.data(), inputValues.data(), inputValues.size(), outputNames.data(), outputNames.size());
+            auto graph = std::make_unique<OnnxCudaSharedModel::Graph>();
+            graph->shapes = shapes;
+            graph->binding = Ort::IoBinding(pooled.session);
+            const Ort::MemoryInfo gpuMemory("Cuda", OrtDeviceAllocator, pooled.device, OrtMemTypeDefault);
+            const auto hostMemory = Ort::MemoryInfo::CreateCpu(OrtDeviceAllocator, OrtMemTypeDefault);
+            const auto allocate = [&](const size_t bytes)
+            {
+                void* memory = nullptr;
+                cuda.check(cuda.malloc(&memory, std::max<size_t>(bytes, 1)), "cudaMalloc");
+                graph->deviceMemory.push_back(memory);
+                return memory;
+            };
+            graph->hostMemory.reserve(inputValues.size());
+            for (size_t index = 0; index < inputValues.size(); ++index)
+            {
+                const auto info = inputValues[index].GetTensorTypeAndShapeInfo();
+                const auto shape = info.GetShape();
+                const auto bytes = info.GetElementCount() * onnxElementSize(info.GetElementType());
+                if (model.hostInput(index))
+                {
+                    const auto* data = static_cast<const std::byte*>(inputValues[index].GetTensorRawData());
+                    auto& copy = graph->hostMemory.emplace_back(data, data + bytes);
+                    graph->inputs.push_back(Ort::Value::CreateTensor(hostMemory, copy.data(), bytes, shape.data(), shape.size(), info.GetElementType()));
+                }
+                else
+                {
+                    graph->inputs.push_back(
+                        Ort::Value::CreateTensor(gpuMemory, allocate(bytes), bytes, shape.data(), shape.size(), info.GetElementType()));
+                }
+                graph->binding.BindInput(inputNames[index], graph->inputs.back());
+            }
+            for (size_t index = 0; index < regular.size(); ++index)
+            {
+                const auto info = regular[index].GetTensorTypeAndShapeInfo();
+                const auto shape = info.GetShape();
+                const auto bytes = info.GetElementCount() * onnxElementSize(info.GetElementType());
+                graph->outputs.push_back(
+                    Ort::Value::CreateTensor(gpuMemory, allocate(bytes), bytes, shape.data(), shape.size(), info.GetElementType()));
+                graph->binding.BindOutput(outputNames[index], graph->outputs.back());
+                const auto* data = static_cast<const std::byte*>(regular[index].GetTensorRawData());
+                hostOutputs[index].assign(data, data + bytes);
+            }
+            graph->threads.push_back(std::this_thread::get_id());
+            pooled.graph = std::move(graph);
+            return;
+        }
+        auto& graph = *pooled.graph;
+        for (size_t index = 0; index < inputValues.size(); ++index)
+        {
+            if (!model.hostInput(index))
+            {
+                const auto info = inputValues[index].GetTensorTypeAndShapeInfo();
+                const auto bytes = info.GetElementCount() * onnxElementSize(info.GetElementType());
+                cuda.check(cuda.memcpyAsync(graph.inputs[index].GetTensorMutableRawData(), inputValues[index].GetTensorRawData(), bytes,
+                    CudaRuntime::MEMCPY_HOST_TO_DEVICE, pooled.stream), "cudaMemcpyAsync");
+            }
+        }
+        if (std::ranges::contains(graph.threads, std::this_thread::get_id()))
+        {
+            pooled.session.Run(runOptions, graph.binding);
+        }
+        else
+        {
+            pooled.session.Run(skipCapture, graph.binding);
+            graph.threads.push_back(std::this_thread::get_id());
+        }
+        for (size_t index = 0; index < graph.outputs.size(); ++index)
+        {
+            const auto info = graph.outputs[index].GetTensorTypeAndShapeInfo();
+            const auto bytes = info.GetElementCount() * onnxElementSize(info.GetElementType());
+            hostOutputs[index].resize(bytes);
+            if (bytes > 0)
+            {
+                cuda.check(cuda.memcpyAsync(hostOutputs[index].data(), graph.outputs[index].GetTensorRawData(), bytes,
+                    CudaRuntime::MEMCPY_DEVICE_TO_HOST, pooled.stream), "cudaMemcpyAsync");
+            }
+        }
+        cuda.check(cuda.streamSynchronize(pooled.stream), "cudaStreamSynchronize");
+    }
+
     std::shared_ptr<const SharedInferenceModel> owner;
     const OnnxCudaSharedModel& model;
     Ort::MemoryInfo memory;
     Ort::RunOptions runOptions;
+    Ort::RunOptions skipCapture;
+    /// With CUDA graphs: the outputs of the last run, copied from the GPU.
+    std::vector<std::vector<std::byte>> hostOutputs;
     std::vector<Ort::Value> inputValues;
     std::vector<std::vector<int64_t>> inputShapes;
     std::vector<const char*> inputNames;
@@ -935,7 +1171,8 @@ std::unique_ptr<RuntimeBackend> OnnxCudaSharedModel::createBackend(std::shared_p
 
 std::unique_ptr<AsyncInference> AsyncInference::createOnnxCuda(std::shared_ptr<const SharedInferenceModel> model, const size_t calls)
 {
-    if (!asyncInference())
+    /// A CUDA graph replay waits for the GPU in Run, so models with graphs run on several threads instead.
+    if (!asyncInference() || dynamic_cast<const OnnxCudaSharedModel&>(model->implementation()).cudaGraph)
     {
         return nullptr;
     }
