@@ -2732,11 +2732,10 @@ name = "server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "axum",
  "clap",
  "coordinator_bridge",
  "http_api",
- "model",
+ "serde_json",
  "tokio",
 ]
 

@@ -14,15 +14,23 @@
 
 use anyhow::Context;
 use clap::{Parser, ValueEnum};
-use coordinator_bridge::{CatalogBackend, WorkerMode, coded, make_planner_from_setup, start};
-use http_api::router;
-use model::statement::Statement;
+use coordinator_bridge::{
+    CatalogBackend, WorkerMode, coded, make_planner_from_setup, register_embedded_worker, start,
+};
+use http_api::serve;
 use std::net::SocketAddr;
+use std::time::Duration;
 use tokio::net::TcpListener;
+use tokio::runtime::Runtime;
+use tokio::signal::unix::{SignalKind, signal};
 
 unsafe extern "C" {
     fn coordinator_enable_debug_logging();
 }
+
+/// Chosen without measurement.
+/// Together with the 5 seconds for requests in flight it stays below the 10 second wait of `docker stop`.
+const BLOCKING_TASK_GRACE: Duration = Duration::from_secs(3);
 
 #[derive(Parser)]
 #[command(name = "nes-coordinator")]
@@ -45,7 +53,7 @@ struct Args {
 }
 
 /// The values of `--catalog`.
-/// The bridge's `CatalogBackend` and `WorkerMode` are shared cxx enums, for which cxx generates a struct with constants.
+/// The bridge's `CatalogBackend` and `WorkerMode` are shared cxx enums, and cxx generates a struct with constants for each.
 /// clap can derive `ValueEnum` only for a Rust enum, so each of the two options has a separate enum here.
 #[derive(Clone, Copy, ValueEnum)]
 enum CatalogArg {
@@ -81,10 +89,18 @@ pub extern "C" fn coordinator_main() -> i32 {
     }
 }
 
-#[tokio::main]
-async fn run(args: &Args) -> anyhow::Result<()> {
+fn run(args: &Args) -> anyhow::Result<()> {
+    let runtime = Runtime::new().context("failed to create the runtime")?;
+    let result = runtime.block_on(start_and_serve(args));
+    // A dropped runtime waits without limit for blocking tasks, which here are planner calls and calls into the embedded worker.
+    // The timeout bounds that wait, so a call that hangs cannot keep the process alive.
+    runtime.shutdown_timeout(BLOCKING_TASK_GRACE);
+    result
+}
+
+async fn start_and_serve(args: &Args) -> anyhow::Result<()> {
     // The port is bound before starting the coordinator.
-    // A second instance that someone starts by mistake on the same address then exits,
+    // A mistaken second instance on the same address then exits,
     // before the coordinator attempts to reconcile queries that are already running/managed by the other coordinator.
     let listener = TcpListener::bind(args.listen)
         .await
@@ -100,23 +116,28 @@ async fn run(args: &Args) -> anyhow::Result<()> {
     };
     let client = start(catalog_backend, worker_mode, planner).await?;
     if worker_mode == WorkerMode::Embedded {
-        // The address is the planner's default host in embedded mode (`embeddedDefaultHost`),
-        // so a source or sink without a host is placed on this worker.
-        // Nothing listens on either address, because the worker runs in this process.
-        // After a restart, a persistent catalog already holds the worker, hence IF NOT EXISTS.
-        let sql = "CREATE WORKER IF NOT EXISTS 'localhost:8080' SET ('localhost:9090' AS DATA)";
-        client
-            .send(Statement::Sql(sql.into()))
+        register_embedded_worker(&client, serde_json::Value::Null)
             .await
             .context("failed to register the embedded worker")?;
     }
-    let app = router(client);
+    // The handlers are installed here and not inside the shutdown future.
+    // A SIGTERM that arrives before that future is first polled would otherwise kill the process.
+    let mut terminate = signal(SignalKind::terminate()).context("failed to listen for SIGTERM")?;
+    let mut interrupt = signal(SignalKind::interrupt()).context("failed to listen for SIGINT")?;
 
-    // The test helpers parse this line to learn the address when the kernel chose the port.
-    // The coordinator prints it after startup has finished, so the line also tells them that it is ready.
-    // It is written with one call, so that a reader never sees a part of it.
+    // The test helpers parse the address from this line when the kernel chose the port.
+    // The coordinator prints it after startup has finished, so the line also signals readiness to them.
+    // It is written with one call, so that a reader never receives a part of it.
     let ready = format!("listening on http://{}\n", listener.local_addr()?);
     eprint!("{ready}");
-    axum::serve(listener, app).await?;
+    // A signal ends only the HTTP server, which first finishes the requests in flight.
+    // The coordinator stops no query: one on the embedded worker ends with the process, and one on a remote worker keeps running.
+    serve(listener, client, async move {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
+        }
+    })
+    .await?;
     Ok(())
 }

@@ -24,8 +24,7 @@ workspace = true
 [dependencies]
 coordinator_bridge.workspace = true
 http_api.workspace = true
-model.workspace = true
 anyhow.workspace = true
-axum.workspace = true
 clap.workspace = true
-tokio.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["signal"] }

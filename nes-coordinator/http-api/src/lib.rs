@@ -12,23 +12,59 @@
     limitations under the License.
 */
 
-//! The HTTP routes of `nes-coordinator`.
+//! The HTTP routes of `nes-coordinator` and the loop that serves them.
 //!
 //! They are a separate crate, so that cargo can run unit tests for them:
 //!
 //! ```text
 //! nes-coordinator      C++ `main`
-//! └── server           options, startup        links the C++ bridge, builds only through CMake
-//!     └── http_api     routes, error replies   links no C++, `cargo test` builds it
+//! └── server           options, startup, signals        links the C++ bridge, builds only through CMake
+//!     └── http_api     routes, error replies, serving   links no C++, `cargo test` builds it
 //! ```
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use model::error::{CodedError, ErrorCode};
 use model::statement::{Statement, StatementResult};
 use request_handler::Client;
+use std::io;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::net::TcpListener;
+use tokio::sync::Notify;
+use tokio::time::sleep;
+
+/// Chosen without measurement.
+/// `docker stop` waits 10 seconds before it kills the container, and this value is below that.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
+
+/// Serves the HTTP API on `listener` until `shutdown` completes, then finishes the requests in flight.
+///
+/// A request that is still open after the grace period is cut off,
+/// because a client that never finishes its request would otherwise keep the process alive.
+pub async fn serve(
+    listener: TcpListener,
+    client: Client,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> io::Result<()> {
+    let stopping = Arc::new(Notify::new());
+    let server = axum::serve(listener, router(client)).with_graceful_shutdown({
+        let stopping = stopping.clone();
+        async move {
+            shutdown.await;
+            stopping.notify_one();
+        }
+    });
+    tokio::select! {
+        result = server.into_future() => result,
+        () = async {
+            stopping.notified().await;
+            sleep(SHUTDOWN_GRACE).await;
+        } => Ok(()),
+    }
+}
 
 /// The routes of the coordinator's HTTP API:
 ///
@@ -37,10 +73,14 @@ use request_handler::Client;
 ///                200   the result of the statement as JSON, e.g. {"Workers":[{"host_addr":"localhost:8080", ...}]}
 ///                400   {"code":2000,"msg":"invalid query syntax"}
 ///                500   {"code":9999,"msg":"coordinator shut down"}
+/// GET  /health   200   with an empty body
 /// ```
-pub fn router(client: Client) -> Router {
+fn router(client: Client) -> Router {
     Router::new()
         .route("/sql", post(handle_sql))
+        // A reply only shows that the process serves requests.
+        // The handler does not check the coordinator behind it.
+        .route("/health", get(|| async { StatusCode::OK }))
         .with_state(client)
 }
 
@@ -67,7 +107,7 @@ fn error_reply(error: &anyhow::Error) -> (StatusCode, Json<CodedError>) {
         .downcast_ref::<CodedError>()
         .map_or(ErrorCode::UnknownException, |failure| failure.code);
     // No layer classified a failure with the unknown code, so it is a server error.
-    // Every other code is a client error, including the few that the client did not cause (catalog unavailable).
+    // Every other code is a client error, including the few with another cause than the client (catalog unavailable).
     let status = if code == ErrorCode::UnknownException {
         StatusCode::INTERNAL_SERVER_ERROR
     } else {
@@ -85,6 +125,10 @@ mod tests {
     use axum::http::header::CONTENT_TYPE;
     use axum::response::Response;
     use serde_json::{Value, json};
+    use tokio::io::AsyncWriteExt;
+    use tokio::net::TcpStream;
+    use tokio::sync::oneshot;
+    use tokio::time::timeout;
     use tower::ServiceExt;
 
     async fn post_sql(
@@ -108,7 +152,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sql_reply_is_the_statement_result_as_json() {
+    async fn health_is_ok() {
+        let (sender, _receiver) = async_channel::bounded(1);
+        let request = Request::get("/health").body(Body::empty()).unwrap();
+        let response = router(Client::new(sender)).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn sql_replies_statement_result() {
         let (response, statement) =
             post_sql("SHOW WORKERS", Ok(StatementResult::Workers(Vec::new()))).await;
         assert!(matches!(statement, Statement::Sql(sql) if sql == "SHOW WORKERS"));
@@ -118,7 +170,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn failed_sql_reply_is_the_coded_error_as_json() {
+    async fn failed_sql_replies_coded_error() {
         let failure = anyhow!(CodedError::new(ErrorCode::InvalidQuerySyntax, "near SELEC"));
         let (response, _) = post_sql("SELEC", Err(failure)).await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
@@ -130,7 +182,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sql_without_a_coordinator_is_an_internal_error() {
+    async fn no_coordinator_is_internal_error() {
         let (sender, receiver) = async_channel::bounded(1);
         drop(receiver);
         let request = Request::post("/sql")
@@ -144,8 +196,30 @@ mod tests {
         );
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn shutdown_skips_half_sent_request() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (sender, _receiver) = async_channel::bounded(1);
+        let (stop, stopped) = oneshot::channel::<()>();
+        let server = tokio::spawn(serve(listener, Client::new(sender), async {
+            let _ = stopped.await;
+        }));
+        let mut stalled = TcpStream::connect(address).await.unwrap();
+        stalled.write_all(b"POST /sql HTTP/1.1\r\n").await.unwrap();
+        sleep(Duration::from_millis(1)).await;
+
+        stop.send(()).unwrap();
+        // The clock is paused, so the hour takes no real time and only bounds the test.
+        timeout(Duration::from_secs(3600), server)
+            .await
+            .expect("the server should stop while a client has sent half a request")
+            .unwrap()
+            .unwrap();
+    }
+
     #[test]
-    fn coded_failure_is_a_bad_request() {
+    fn coded_failure_is_bad_request() {
         let error = Err::<(), _>(CodedError::new(ErrorCode::InvalidQuerySyntax, "near SELEC"))
             .context("failed to plan the statement")
             .unwrap_err();
@@ -156,7 +230,7 @@ mod tests {
     }
 
     #[test]
-    fn failure_without_a_code_is_an_internal_error() {
+    fn uncoded_failure_is_internal_error() {
         let (status, Json(reply)) = error_reply(&anyhow!("coordinator shut down"));
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(reply.code, ErrorCode::UnknownException);
@@ -164,7 +238,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_code_is_an_internal_error() {
+    fn unknown_code_is_internal_error() {
         let error = anyhow!(CodedError::new(
             ErrorCode::UnknownException,
             "std::bad_alloc"

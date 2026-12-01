@@ -517,9 +517,14 @@ nes_coordinator_start() {
   export NES_COORDINATOR_URL="$url"
 }
 
+# Sends the signal (SIGTERM by default) and fails when the coordinator does not exit with status 0.
+# The tests have no other check of the shutdown, so the status must not be ignored.
+# NOTE: bats takes only the status of the last command of a teardown,
+# so a teardown that calls this function has to return its status.
 nes_coordinator_stop() {
   [ -n "${NES_COORDINATOR_PID:-}" ] || return 0
-  kill -TERM "$NES_COORDINATOR_PID" 2>/dev/null || true
+  local signal="${1:-TERM}"
+  kill "-$signal" "$NES_COORDINATOR_PID" 2>/dev/null || true
   local deadline=$((SECONDS + 10))
   while kill -0 "$NES_COORDINATOR_PID" 2>/dev/null; do
     if ((SECONDS >= deadline)); then
@@ -528,8 +533,10 @@ nes_coordinator_stop() {
     fi
     sleep 0.1
   done
-  wait "$NES_COORDINATOR_PID" 2>/dev/null || true
+  local status=0
+  wait "$NES_COORDINATOR_PID" 2>/dev/null || status=$?
   unset NES_COORDINATOR_PID
+  [ "$status" -eq 0 ] || fail "nes-coordinator exited with status $status after SIG$signal: $(cat nes-coordinator.err)"
 }
 
 # Prints the reply and fails when the coordinator rejects the statement.
