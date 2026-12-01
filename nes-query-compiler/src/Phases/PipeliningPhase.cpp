@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include <AsOfJoin/AsOfJoinPhysicalOperator.hpp>
 #include <DataTypes/UnboundField.hpp>
 #include <DataTypes/UnboundSchema.hpp>
 #include <Identifiers/Identifier.hpp>
@@ -37,6 +38,7 @@
 #include <Runtime/Execution/OperatorHandler.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
+#include <StreamTableJoin/StreamTableJoinPhysicalOperator.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Strings.hpp>
 #include <EmitOperatorHandler.hpp>
@@ -365,7 +367,19 @@ void buildPipelineRecursively(
         pipelineMap.emplace(opId, newPipeline);
         currentPipeline->addSuccessor(newPipeline, currentPipeline);
         const auto newPipelinePtr = currentPipeline->getSuccessors().back();
-        recurseIntoChildren(opWrapper, newPipelinePtr, pipelineMap, PipelinePolicy::Continue, configuredBufferSize, mergePoints);
+        /// A stream-table or ASOF join releases waiting stream rows while it holds its state lock; the operators after it
+        /// would run under that lock too and block every other buffer of the join meanwhile. The join's output therefore goes
+        /// to an emit, and the operators after it run in a pipeline of their own.
+        const auto& physicalOperator = opWrapper->getPhysicalOperator();
+        const bool breakAfter = physicalOperator.tryGet<StreamTableJoinPhysicalOperator>().has_value()
+            or physicalOperator.tryGet<AsOfJoinPhysicalOperator>().has_value();
+        recurseIntoChildren(
+            opWrapper,
+            newPipelinePtr,
+            pipelineMap,
+            breakAfter ? PipelinePolicy::ForceNew : PipelinePolicy::Continue,
+            configuredBufferSize,
+            mergePoints);
         return;
     }
 
@@ -504,7 +518,8 @@ void buildPipelineRecursively(
         if (policy != PipelinePolicy::ForceNewClosed and prevOpWrapper
             and prevOpWrapper->getPipelineLocation() != PhysicalOperatorWrapper::PipelineLocation::EMIT)
         {
-            addDefaultEmit(currentPipeline, *opWrapper, configuredBufferSize);
+            /// The emit writes what the previous operator produces, which the scan of the new pipeline reads (its input schema).
+            addDefaultEmit(currentPipeline, *prevOpWrapper, configuredBufferSize);
         }
         const auto newPipeline = std::make_shared<Pipeline>(opWrapper->getPhysicalOperator());
         if (auto handlerId = opWrapper->getHandlerId())
