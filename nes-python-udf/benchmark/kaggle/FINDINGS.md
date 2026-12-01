@@ -1778,3 +1778,42 @@ The ensemble as K_mat runs it (`M5_OVERVIEW.md`):
 - With 3 GPUs, S and S+M are faster than the video rate (59.94) on file input; S+M+L is not.
 
 ![Score and throughput of the ensemble](results/m5_ensemble_scores.png)
+
+### M5: an asynchronous inference source, and why its thread blocks (2026-12-01)
+
+**The asynchronous source** (commits b09697ba00, e0a4c945c7): one thread per GPU model drives all its calls. Each session has its own CUDA stream. A call binds the inputs, runs the model with `disable_synchronize_execution_providers`, enqueues the copies of the outputs to pinned memory and records an event. The thread polls the events. It takes a new buffer only while fewer than THREADS buffers wait or are done (without this bound, det1 ran ahead until the unpooled memory was full). It gives the same rows as the synchronous path on 3 videos (30,087 rows) and the same score on 24 videos.
+
+**End to end, S+M+L on 24 videos** (`stitched_24`, 11,102 frames, 3 A100s; `run_m5_ensemble.sh` with `M5_STITCHED`; score 0.9370–0.9371 in all runs):
+
+| Inference | Wall time | Mean Run of det2 / mapper |
+|---|---|---|
+| synchronous, 3 threads and 3 sessions per model | 337 s | – |
+| synchronous, 6 threads and 6 sessions per model | 471 s | – |
+| asynchronous, 3 calls per model | 413 s | 16–22 ms / 26 ms |
+| asynchronous, 6 calls per model | 449 s | – |
+| asynchronous, 3 calls, 128 instead of 64 CPUs | 428 s | – |
+| asynchronous, 3 calls, one launching thread per GPU (`NES_INFERENCE_DEVICE_LOCK=1`) | 493 s | 10–13 ms / 17 ms |
+
+Isolated, Run returns after 3.7 ms (det2 v2s) and 4.9 ms (mapper). In NES it took 4–5 times as long, also with twice the CPUs.
+
+**Why the thread blocks.** Stack samples of the asynchronous threads during a run (gdb, 12 samples) show:
+- In 35% of the samples, the thread waits for a write lock in `libcuda` inside `cuFuncSetAttribute`. TensorRT calls it during each enqueue, in all seven models.
+- In others, the thread waits for the read lock of the same lock inside `cuLaunchKernel`.
+
+The lock belongs to the GPU's CUDA context, not to the process (`m5_launch_contention.py`, `results/m5_launch_contention.txt`):
+- det2 with one session on each of 3 GPUs: 3.7 ms per Run, the same as one session alone.
+- 3 sessions on one GPU: 12.2 ms. 3 sessions on each of 3 GPUs: 13.5 ms.
+- The mapper's throughput on one GPU falls when more sessions launch on it (154 calls/s with 2, 109 with 7).
+
+In the M5 query, seven models (det1, three det2, three mappers in the three chains) have a session on each GPU, so seven threads launch on each GPU.
+
+![Mapper throughput on one GPU against the sessions that launch on it](results/m5_launch_contention.png)
+
+**What helps and what does not:**
+- **One launching thread per GPU** (a mutex per GPU around the asynchronous Run, commit f495ac71fa, off by default): Run takes 10–13 ms (det2) and 17 ms (mapper) instead of 16–26 ms. The threads now wait for the mutex instead, and the run takes 493 s. The holder of the mutex spends its time in TensorRT's own code and in `cuLaunchKernel` (10 stack samples). The enqueue itself is host-bound: about 90 ms of launch work per frame for the seven models, so about 30 ms per GPU. This matches the 33 frames/s of the synchronous run. The pipeline is limited by kernel launches, not by the GPUs (about 48% busy).
+- **CUDA graphs** (`trt_cuda_graph_enable`): a replay is one launch. Isolated, the mapper reaches 188 calls/s with 7 sessions on one GPU, and its throughput does not fall. ONNX Runtime 1.22 gives correct outputs only for the input shape of a session's first graph, so each box count of the mapper needs its own session (about 420 MiB each). With one session per box count, the outputs are identical to the runs without graphs (`m5_mapper_graphs.py`). In NES the prototype (commit 1ca1d0270e, reverted in 66c74795fc) failed:
+  1. ONNX Runtime captures at a session's first run, unless the run has `gpu_graph_id` -1.
+  2. The TensorRT provider creates an execution context for each thread at its first run of a session; that run must not be a capture.
+  3. ONNX Runtime captures in CUDA's global mode. Thread-local capture mode on the other threads stops their calls from failing, but session creations and destructions on the same GPU still invalidate the captures (CUDA error 901). A lock that keeps captures apart from session creations made the run wait for the creations (6% of the output after 12 minutes).
+
+Graphs would work in NES only if all sessions and graphs exist before the first frame (for example, one mapper session per box count from 1 to 30 on each GPU, about 12.6 GB per GPU) and no session is created or replaced during the query.

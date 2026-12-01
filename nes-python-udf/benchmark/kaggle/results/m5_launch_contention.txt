@@ -1,0 +1,21 @@
+# m5_launch_contention.py, A100-PCIE-40GB, TensorRT 10.9 via ONNX Runtime 1.22, commits f9f27bc2c1..f495ac71fa
+# model sessions_per_gpu gpus variant calls_per_s run_ms (host time until Run returns, median)
+det2_v2s 1 3 plain 47.7 3.70
+det2_v2s 1 3 plain_3threads 138.9 3.74
+det2_v2s 2 3 plain 155.1 6.80
+det2_v2s 3 3 plain 157.5 13.47
+det2_v2s 1 1 plain 47.4 3.65
+det2_v2s 2 1 plain 52.4 6.08
+det2_v2s 3 1 plain 53.8 12.17
+mapper_fp32 1 1 plain 114.0 4.88
+mapper_fp32 2 1 plain 153.8 11.87
+mapper_fp32 4 1 plain 120.4 31.11
+mapper_fp32 7 1 plain 108.6 59.87
+mapper_fp32 1 1 device_lock 117.2 4.88
+mapper_fp32 2 1 device_lock 145.4 11.02
+mapper_fp32 4 1 device_lock 126.0 7.89
+mapper_fp32 7 1 device_lock 123.6 7.67
+mapper_fp32 1 1 cuda_graph 141.7 6.25
+mapper_fp32 2 1 cuda_graph 172.1 10.83
+mapper_fp32 4 1 cuda_graph 190.1 20.38
+mapper_fp32 7 1 cuda_graph 188.4 36.37
