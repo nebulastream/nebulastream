@@ -46,6 +46,9 @@
 #include <SingleNodeWorkerConfiguration.hpp>
 #include <WorkerStatus.hpp>
 #include <scope_guard.hpp>
+#ifdef NES_EVENT_TRACE_ENABLED
+    #include <Util/EventTrace.hpp>
+#endif
 
 extern void initNetworkServices(const std::string& connectionAddr, const NES::Host& host, const NES::NetworkOptions& options);
 
@@ -60,6 +63,19 @@ SingleNodeWorker::SingleNodeWorker(const SingleNodeWorkerConfiguration& configur
     : listener(std::make_shared<CompositeStatisticListener>()), configuration(configuration)
 {
     NES_INFO("Starting SingleNodeWorker {}", host.getRawValue());
+    const auto& eventTrace = configuration.workerConfiguration.eventTrace;
+#ifdef NES_EVENT_TRACE_ENABLED
+    EventTrace::setQueryFilter(eventTrace.query);
+    if (eventTrace.enabled)
+    {
+        EventTrace::setRecording(true);
+    }
+#else
+    if (eventTrace.enabled)
+    {
+        throw InvalidConfigParameter("worker.event_trace.enabled needs a build with -DNES_EVENT_TRACE_BACKENDS");
+    }
+#endif
     if (configuration.enableGoogleEventTrace)
     {
         auto googleTracePrinter = std::make_shared<GoogleEventTracePrinter>(
