@@ -174,7 +174,8 @@ jobs:
       NES_DEBUG_TUPLE_BUFFER_LEAKS: "ON"
     tests: [systest, docker]
 
-  # Compiles the code behind NES_EVENT_TRACE_ENABLED, which builds without a trace backend leave out.
+  # Compiles the code behind NES_EVENT_TRACE_ENABLED, which builds without a trace backend leave out, and records the event trace
+  # in the compiler systests.
   - name: "{arch} {stdlib} {build_type} event trace itt (unit+systest)"
     arch: x64
     stdlib: libcxx
