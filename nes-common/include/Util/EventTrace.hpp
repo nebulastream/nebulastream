@@ -86,6 +86,12 @@ constexpr uint64_t channelTag(std::string_view channelId) noexcept
     return hash == 0 ? 1 : hash;
 }
 
+/// Identifies a query in the statistic events below: the same hash of its printed QueryId.
+constexpr uint64_t queryTag(std::string_view printedQueryId) noexcept
+{
+    return channelTag(printedQueryId);
+}
+
 /// Nanoseconds on the steady clock. All event times use it.
 inline uint64_t now() noexcept
 {
@@ -201,6 +207,117 @@ struct NetRecv
     uint64_t received = 0;
 };
 
+/// Statistic events of the worker and the query engine, recorded for every query, traced or not. They are what the statistic
+/// listener sees (see QueryEngineStatisticListener.hpp and SystemEventListener.hpp). `query` is queryTag() of the QueryId and
+/// `thread` the WorkerThreadId of the event.
+struct SystemSubmitQuery
+{
+    static constexpr std::string_view name = "system submit query";
+    static constexpr Category category = Category::Other;
+    uint64_t query = 0;
+};
+
+struct SystemStartQuery
+{
+    static constexpr std::string_view name = "system start query";
+    static constexpr Category category = Category::Other;
+    uint64_t query = 0;
+};
+
+struct SystemStopQuery
+{
+    static constexpr std::string_view name = "system stop query";
+    static constexpr Category category = Category::Other;
+    uint64_t query = 0;
+};
+
+struct QueryStarted
+{
+    static constexpr std::string_view name = "query start";
+    static constexpr Category category = Category::Other;
+    uint64_t query = 0;
+    uint64_t thread = 0;
+};
+
+struct QueryStopRequested
+{
+    static constexpr std::string_view name = "query stop request";
+    static constexpr Category category = Category::Other;
+    uint64_t query = 0;
+    uint64_t thread = 0;
+};
+
+/// `failed` is 1 if the query failed, 0 if it stopped.
+struct QueryStopped
+{
+    static constexpr std::string_view name = "query stop";
+    static constexpr Category category = Category::Other;
+    uint64_t query = 0;
+    uint64_t thread = 0;
+    uint64_t failed = 0;
+};
+
+struct PipelineStarted
+{
+    static constexpr std::string_view name = "pipeline start";
+    static constexpr Category category = Category::Other;
+    uint64_t query = 0;
+    uint64_t pipeline = 0;
+    uint64_t thread = 0;
+};
+
+struct PipelineStopped
+{
+    static constexpr std::string_view name = "pipeline stop";
+    static constexpr Category category = Category::Other;
+    uint64_t query = 0;
+    uint64_t pipeline = 0;
+    uint64_t thread = 0;
+};
+
+struct TaskStarted
+{
+    static constexpr std::string_view name = "task start";
+    static constexpr Category category = Category::Other;
+    uint64_t query = 0;
+    uint64_t pipeline = 0;
+    uint64_t task = 0;
+    uint64_t tuples = 0;
+    uint64_t thread = 0;
+};
+
+struct TaskCompleted
+{
+    static constexpr std::string_view name = "task complete";
+    static constexpr Category category = Category::Other;
+    uint64_t query = 0;
+    uint64_t pipeline = 0;
+    uint64_t task = 0;
+    uint64_t thread = 0;
+};
+
+struct TaskEmitted
+{
+    static constexpr std::string_view name = "task emit";
+    static constexpr Category category = Category::Other;
+    uint64_t query = 0;
+    uint64_t fromPipeline = 0;
+    uint64_t toPipeline = 0;
+    uint64_t task = 0;
+    uint64_t tuples = 0;
+    uint64_t thread = 0;
+};
+
+struct TaskExpired
+{
+    static constexpr std::string_view name = "task expired";
+    static constexpr Category category = Category::Other;
+    uint64_t query = 0;
+    uint64_t pipeline = 0;
+    uint64_t task = 0;
+    uint64_t thread = 0;
+};
+
 /// A sample of a CounterUpdater.
 struct CounterSample
 {
@@ -223,7 +340,19 @@ using EventTypes = std::tuple<
     Emit,
     NetSend,
     NetRecv,
-    CounterSample>;
+    CounterSample,
+    SystemSubmitQuery,
+    SystemStartQuery,
+    SystemStopQuery,
+    QueryStarted,
+    QueryStopRequested,
+    QueryStopped,
+    PipelineStarted,
+    PipelineStopped,
+    TaskStarted,
+    TaskCompleted,
+    TaskEmitted,
+    TaskExpired>;
 
 namespace detail
 {

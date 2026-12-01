@@ -34,14 +34,9 @@ struct SingleNodeWorkerConfiguration
     SingleNodeWorkerConfiguration() = delete;
 
     SingleNodeWorkerConfiguration(
-        std::string dataAddress,
-        std::string grpcAddressUri,
-        bool enableGoogleEventTrace,
-        WorkerConfiguration workerConfiguration,
-        LogLevel logLevel)
+        std::string dataAddress, std::string grpcAddressUri, WorkerConfiguration workerConfiguration, LogLevel logLevel)
         : dataAddress(std::move(dataAddress))
         , grpcAddressUri(std::move(grpcAddressUri))
-        , enableGoogleEventTrace(enableGoogleEventTrace)
         , workerConfiguration(std::move(workerConfiguration))
         , logLevel(logLevel)
     {
@@ -52,9 +47,6 @@ struct SingleNodeWorkerConfiguration
 
     /// GRPC Server Address URI. By default, it binds to any address and listens on port 8080
     std::string grpcAddressUri;
-
-    /// Enable Google Event Trace logging (Chrome tracing format)
-    bool enableGoogleEventTrace;
 
     WorkerConfiguration workerConfiguration;
     LogLevel logLevel;
