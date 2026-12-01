@@ -30,6 +30,8 @@ M4_STITCHED=DIR runs the long input of stitch_inputs.py (all videos, one segment
 M5_MODELS=v2s,v2m,... runs K_mat's ensemble (milestone M5): one stage-2 detector per name (M5_DET2_DIR/onnx-det2-NAME/det2.onnx,
 default KAGGLE_DIR/m5; implies M4_DET2_RESIZE=1), each with its own mapper call on its helmets; steps 3-5 get packs with one
 part per detector (assign_ensemble). M4_SET_DET2 applies to every detector.
+M5_DET2_GRID=1 uses the detectors of m5_det2_grid.py (onnx-det2-NAME-grid), which take gh and gw (stage2_gh, stage2_gw) instead
+of the shape tensor hw.
 Usage: python3 gen_m4_test.py KAGGLE_DIR GAME_PLAY VIEW [MAX_FRAMES]"""
 
 import os
@@ -178,10 +180,12 @@ FRAMES = ("SELECT fno, view, pixels AS frame FROM (SELECT frame AS number, image
     else f"SELECT number + UINT64(1) AS fno, pixels AS frame FROM (SELECT frame AS number, image AS pixels FROM frames{limit})"
 ensemble = [m for m in os.environ.get("M5_MODELS", "").split(",") if m]
 det2_dir = os.environ.get("M5_DET2_DIR", f"{kaggle}/m5")
+# M5_DET2_GRID=1: the detectors of m5_det2_grid.py (onnx-det2-NAME-grid), which take gh and gw instead of the shape tensor hw.
+det2_grid = os.environ.get("M5_DET2_GRID") == "1"
 if ensemble:
     det2_resize = True
     DET2_INPUT = f"SELECT fno{V}, frame, hw, helmet_size"
-    DET2_INPUTS = "frame VARSIZED, hw VARSIZED"
+    DET2_INPUTS = "frame VARSIZED, gh VARSIZED, gw VARSIZED" if det2_grid else "frame VARSIZED, hw VARSIZED"
 
 
 def ensemble_models():
@@ -192,8 +196,9 @@ def ensemble_models():
     kept = []
     for i, name in enumerate(ensemble):
         cols = "".join(f", h{j}" for j in range(i))
+        grid = ", ASSERT_NOT_NULL(stage2_gh(hw)) AS gh, ASSERT_NOT_NULL(stage2_gw(hw)) AS gw" if det2_grid else ""
         query = f"""(SELECT fno{V}, frame, hw, helmet_size{cols}, helmets7(offsets, centers, hw) AS h{i}
- FROM MODEL_INFERENCE(det2_{name}, (SELECT fno{V}, frame, hw, helmet_size{cols} FROM {query})))"""
+ FROM MODEL_INFERENCE(det2_{name}, (SELECT fno{V}, frame, hw{grid}, helmet_size{cols} FROM {query})))"""
     hs = "".join(f", h{j}" for j in range(len(ensemble)))
     for i in range(len(ensemble)):
         done = "".join(f", loc{j}, sim{j}, team{j}" for j in range(i))
@@ -274,7 +279,7 @@ else:
     VIEW_SOURCE = ""
 
 if ensemble:
-    DET2_MODELS = "".join(f"""CREATE MODEL det2_{name} ('{det2_dir}/onnx-det2-{name}/det2.onnx')
+    DET2_MODELS = "".join(f"""CREATE MODEL det2_{name} ('{det2_dir}/onnx-det2-{name}{"-grid" if det2_grid else ""}/det2.onnx')
 INPUT ({DET2_INPUTS})
 OUTPUT (centers VARSIZED, offsets VARSIZED){settings['DET2']};
 
@@ -326,6 +331,8 @@ CREATE FUNCTION frame_axis (t_ms UINT64 NOT NULL, snap_ms UINT64 NOT NULL) RETUR
 CREATE FUNCTION player_key (play INT64 NOT NULL, player VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_udfs.player_key';
 CREATE FUNCTION player_key_loop (play INT64 NOT NULL, player VARSIZED NOT NULL, loop UINT64 NOT NULL) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_udfs.player_key_loop';
 CREATE FUNCTION stage2_hw (boxes VARSIZED NOT NULL BYTES, scores VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_detection.stage2_hw';
+CREATE FUNCTION stage2_gh (hw VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_detection.stage2_gh';
+CREATE FUNCTION stage2_gw (hw VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_detection.stage2_gw';
 CREATE FUNCTION map_size (boxes VARSIZED NOT NULL BYTES, scores VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_detection.map_size';
 CREATE FUNCTION resize_bicubic (frame VARSIZED NOT NULL BYTES, hw VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_detection.resize_bicubic';
 CREATE FUNCTION helmets7 (offsets VARSIZED NOT NULL BYTES, centers VARSIZED NOT NULL BYTES, hw VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.helmets7';

@@ -236,6 +236,18 @@ def stage2_hw(boxes_bytes, scores_bytes):
     return hw.tobytes()
 
 
+def stage2_gh(hw_bytes):
+    """det2 without a shape tensor (m5_det2_grid.py): uint8 zeros [h / 64], whose length gives det2 the height h of hw."""
+    hw = np.frombuffer(hw_bytes, dtype=np.int32)
+    return np.zeros(int(hw[0]) // 64, dtype=np.uint8).tobytes()
+
+
+def stage2_gw(hw_bytes):
+    """det2 without a shape tensor (m5_det2_grid.py): uint8 zeros [w / 64], whose length gives det2 the width w of hw."""
+    hw = np.frombuffer(hw_bytes, dtype=np.int32)
+    return np.zeros(int(hw[1]) // 64, dtype=np.uint8).tobytes()
+
+
 def stage2_hw_code(boxes_bytes, scores_bytes) -> int:
     """The input size of stage 2 as stage2_hw computes it, as one number: h * 100000 + w (for measurements)."""
     mean_normal, _ = _stage1_sizes(boxes_bytes, scores_bytes)
