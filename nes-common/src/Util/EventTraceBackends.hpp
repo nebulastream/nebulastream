@@ -17,12 +17,28 @@
 
 #ifdef NES_EVENT_TRACE_ENABLED
     #include <cstdint>
+    #include <string>
     #include <string_view>
     #include <Util/EventTrace.hpp>
 #endif
 
 /// The backends behind Util/EventTrace.hpp. EventTrace.cpp forwards every call to each backend that is compiled in.
 /// counterCreated and counterDestroyed are called with the sampler's lock held, so they never run concurrently.
+
+#ifdef NES_EVENT_TRACE_RING
+namespace NES::EventTrace::Ring
+{
+/// Constructs the backend's state. The sampler calls it before it starts, so the state is destroyed after the sampler at exit.
+void init();
+/// Creates the files on the first call, when recording turns on.
+void start();
+void setFilePrefix(std::string prefix);
+void record(uint16_t type, Kind kind, const void* payload, uint32_t size) noexcept;
+void writePlan(std::string_view plan);
+void counterCreated(uint64_t id, std::string_view name);
+void counterDestroyed(uint64_t id);
+}
+#endif
 
 #ifdef NES_EVENT_TRACE_ITT
 namespace NES::EventTrace::Itt

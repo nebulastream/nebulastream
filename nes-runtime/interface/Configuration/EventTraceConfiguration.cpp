@@ -36,17 +36,22 @@ const ConfigField<std::string> QUERY{
     Identifier::parse("query"),
     "Records per-buffer events only for queries whose printed QueryId contains this text. Empty selects every query.",
     std::string{}};
+
+const ConfigField<std::string> PREFIX{
+    Identifier::parse("prefix"),
+    "Path prefix of the files of the ring backend, <prefix>.<pid>.bin and <prefix>.<pid>.plan.",
+    std::string{"nes-event-trace"}};
 /// NOLINTEND(bugprone-throwing-static-initialization)
 
 }
 
 Schema<QualifiedErasedConfigField, Ordered> EventTraceConfiguration::getConfigSchema()
 {
-    return createConfigSchema(Identifier::parse("event_trace"), ENABLED, QUERY);
+    return createConfigSchema(Identifier::parse("event_trace"), ENABLED, QUERY, PREFIX);
 }
 
 EventTraceConfiguration EventTraceConfiguration::fromConfig(const InstantiatedConfig& config)
 {
-    return {config.get(ENABLED), config.get(QUERY)};
+    return {config.get(ENABLED), config.get(QUERY), config.get(PREFIX)};
 }
 }
