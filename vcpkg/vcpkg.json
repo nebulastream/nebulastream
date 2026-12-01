@@ -32,6 +32,15 @@
         }
       ]
     },
+    "image": {
+      "description": "enables the image functions (IMAGE_*): OpenCV core and imgproc",
+      "dependencies": [
+        {
+          "name": "opencv4",
+          "default-features": false
+        }
+      ]
+    },
     "kafka": {
       "description": "enables the kafka sink",
       "dependencies": [
@@ -93,6 +102,7 @@
   "default-features": [
     "mqtt",
     "kafka",
-    "video"
+    "video",
+    "image"
   ]
 }
