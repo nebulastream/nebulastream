@@ -13,7 +13,9 @@ import nes.calcite.proto.Worker;
  * Plans queries with every planner step in detail (a graph per step, the plan after each rule) and writes them as JSON,
  * for render_steps.py. Topology: worker localhost:8181 -> worker localhost:8282 (workers are named by their gRPC address),
  * the sink on localhost:8282. events has one physical source (on localhost:8181), events2 two (one on each worker),
- * textStream (id, data VARSIZED) one on localhost:8181.
+ * textStream (id, data VARSIZED) one on localhost:8181, flowers (p1, p2 FLOAT32, ts) one on localhost:8181. The model iris
+ * reads p1 and p2 and appends setosa and virginica (MODEL_INFERENCE); the source types File and Generator allow inline
+ * sources, e.g. TABLE(FILE(schema => ..., file_path => ..., format => 'CSV', host => 'localhost:8181')).
  *
  * A query prefixed with "finite: " is planned with finite inputs (joins and aggregations without a window get a GLOBAL
  * window).
@@ -105,6 +107,17 @@ public class DumpSteps {
                 .addFields(Field.newBuilder().setName("id").setType(FieldType.UINT64))
                 .addFields(Field.newBuilder().setName("data").setType(FieldType.VARSIZED))
                 .addPhysicalSources(PhysicalSource.newBuilder().setId(4).setHost("localhost:8181").addAllFieldNames(List.of("ID", "DATA"))))
+            .addSources(nes.calcite.proto.Source.newBuilder().setName("flowers")
+                .addFields(Field.newBuilder().setName("p1").setType(FieldType.FLOAT32))
+                .addFields(Field.newBuilder().setName("p2").setType(FieldType.FLOAT32))
+                .addFields(Field.newBuilder().setName("ts").setType(FieldType.UINT64))
+                .addPhysicalSources(PhysicalSource.newBuilder().setId(5).setHost("localhost:8181").addAllFieldNames(List.of("P1", "P2", "TS"))))
+            .addModels(nes.calcite.proto.Model.newBuilder().setName("iris")
+                .addInputs(Field.newBuilder().setName("p1").setType(FieldType.FLOAT32)).addInputs(Field.newBuilder().setName("p2").setType(FieldType.FLOAT32))
+                .addOutputs(Field.newBuilder().setName("setosa").setType(FieldType.FLOAT32)).addOutputs(Field.newBuilder().setName("virginica").setType(FieldType.FLOAT32)))
+            .addSourceTypes(nes.calcite.proto.SourceType.newBuilder().setName("File").addOptions("FILE_PATH"))
+            .addSourceTypes(nes.calcite.proto.SourceType.newBuilder().setName("Generator").addOptions("GENERATOR_SCHEMA").addOptions("SEED"))
+            .addFormatOptions("TYPE").addFormatOptions("FIELD_DELIMITER")
             .addTopology(Worker.newBuilder().setHost("localhost:8181").addDownstream("localhost:8282"))
             .addTopology(Worker.newBuilder().setHost("localhost:8282"))
             .setSinkHost("localhost:8282").setDetailedSteps(true);
