@@ -1,0 +1,58 @@
+# name: calcite/LateralJoin.test
+# description: LATERAL joins (decorrelated by Calcite's RelDecorrelator): an aggregation per row, a correlated join, and a
+#   LEFT JOIN LATERAL with a row for every outer row
+# groups: [Calcite]
+
+CREATE LOGICAL SOURCE events(id UINT64 NOT NULL, val UINT64 NOT NULL, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR events TYPE File;
+ATTACH INLINE
+1,10,1000
+2,25,1100
+3,40,1200
+1,35,1500
+2,5,2000
+3,60,2100
+4,15,2500
+
+CREATE LOGICAL SOURCE events2(id UINT64 NOT NULL, val UINT64 NOT NULL, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR events2 TYPE File;
+ATTACH INLINE
+1,20,1000
+2,30,1300
+1,50,1700
+3,10,2000
+2,45,2200
+5,70,2600
+
+# Per row of events: the sum and count of the smaller values of the same id in events2 (NULL and 0 if there are none).
+SELECT e.id, e.val, s.total, s.n FROM events e, LATERAL (SELECT SUM(f.val) AS total, COUNT(*) AS n FROM events2 f WHERE f.id = e.id AND f.val < e.val) s INTO File();
+----
+1,10,NULL,0
+2,25,NULL,0
+3,40,10,1
+1,35,20,1
+2,5,NULL,0
+3,60,10,1
+4,15,NULL,0
+
+# Per row of events: each larger value of the same id in events2.
+SELECT e.id, e.val, s.val2 FROM events e CROSS JOIN LATERAL (SELECT f.val AS val2 FROM events2 f WHERE f.id = e.id AND f.val > e.val) s INTO File();
+----
+1,10,20
+1,10,50
+2,25,30
+2,25,45
+1,35,50
+2,5,30
+2,5,45
+
+# Per row of events: the largest value of the same id in events2, NULL for an id that events2 lacks.
+SELECT e.id, s.mx FROM events e LEFT JOIN LATERAL (SELECT MAX(f.val) AS mx FROM events2 f WHERE f.id = e.id) s ON TRUE INTO File();
+----
+1,50
+2,45
+3,10
+1,50
+2,45
+3,10
+4,NULL
