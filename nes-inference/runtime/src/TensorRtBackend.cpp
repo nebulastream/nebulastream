@@ -299,7 +299,9 @@ public:
         if (Gpu::environmentNumber("NES_ONNXRUNTIME_STATS", 0) != 0 && runs > 0)
         {
             std::cerr << "[TensorRT] " << name << ": runs " << runs << ", contexts " << contexts << ", mean submit "
-                      << static_cast<double>(submitNs) / static_cast<double>(runs) / 1e6 << " ms\n";
+                      << static_cast<double>(submitNs) / static_cast<double>(runs) / 1e6 << " ms, of it after the launch mutex "
+                      << static_cast<double>(lockedNs) / static_cast<double>(runs) / 1e6 << " ms, enqueue and output copies "
+                      << static_cast<double>(enqueueNs) / static_cast<double>(runs) / 1e6 << " ms\n";
         }
     }
 
@@ -339,6 +341,7 @@ public:
         {
             launching = std::unique_lock(Gpu::deviceLaunchMutex(engine.device));
         }
+        const auto locked = std::chrono::steady_clock::now();
         cuda.check(cuda.setDevice(engine.device), "cudaSetDevice");
         auto& context = contextFor(slot, key, shapes);
         for (size_t index = 0; index < inputs.size(); ++index)
@@ -357,6 +360,7 @@ public:
             slot.hostOutputs[index].reserve(context.outputBytes[index]);
             context.context->setTensorAddress(outputNames[index].c_str(), slot.deviceOutputs[index].data);
         }
+        const auto beforeEnqueue = std::chrono::steady_clock::now();
         if (!context.context->enqueueV3(static_cast<cudaStream_t>(slot.stream)))
         {
             throw InferenceRuntimeFailure("TensorRT could not enqueue '{}'", name);
@@ -370,6 +374,9 @@ public:
             }
         }
         cuda.check(cuda.eventRecord(slot.event, slot.stream), "cudaEventRecord");
+        const auto enqueued = std::chrono::steady_clock::now();
+        lockedNs += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(enqueued - locked).count());
+        enqueueNs += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(enqueued - beforeEnqueue).count());
         slot.outputBytes = context.outputBytes;
         slot.busy = true;
         ++runs;
@@ -504,6 +511,9 @@ private:
     size_t nextSlot = 0;
     uint64_t runs = 0;
     uint64_t submitNs = 0;
+    /// From taking the launch mutex (or from the start without it) to the end of the submit, and the enqueue with the output copies.
+    uint64_t lockedNs = 0;
+    uint64_t enqueueNs = 0;
 };
 
 }
