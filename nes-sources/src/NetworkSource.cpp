@@ -66,6 +66,8 @@ FTRegionStrategy toFTRegionStrategy(const RegionStrategy strategy)
             return FTRegionStrategy::BackupOnly;
         case RegionStrategy::ZERO_STATE_CHECKPOINTING:
             return FTRegionStrategy::ZeroStateCheckpointing;
+        case RegionStrategy::STATEFUL_CHECKPOINTING:
+            return FTRegionStrategy::StatefulCheckpointing;
     }
     throw std::runtime_error("unknown ft region strategy");
 }

@@ -25,6 +25,7 @@ enum class RegionStrategy
     DEDUPLICATE_ONLY,
     BACKUP_ONLY,
     ZERO_STATE_CHECKPOINTING,
+    STATEFUL_CHECKPOINTING,
 };
 
 inline std::string toString(const RegionStrategy strategy)
@@ -37,6 +38,8 @@ inline std::string toString(const RegionStrategy strategy)
             return "BACKUP_ONLY";
         case RegionStrategy::ZERO_STATE_CHECKPOINTING:
             return "ZERO_STATE_CHECKPOINTING";
+        case RegionStrategy::STATEFUL_CHECKPOINTING:
+            return "STATEFUL_CHECKPOINTING";
     }
 }
 
@@ -53,6 +56,10 @@ inline RegionStrategy fromString(const std::string& name)
     if (name == "ZERO_STATE_CHECKPOINTING")
     {
         return RegionStrategy::ZERO_STATE_CHECKPOINTING;
+    }
+    if (name == "STATEFUL_CHECKPOINTING")
+    {
+        return RegionStrategy::STATEFUL_CHECKPOINTING;
     }
     throw std::runtime_error("unknown ft region strategy");
 }
