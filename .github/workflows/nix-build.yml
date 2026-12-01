@@ -30,7 +30,7 @@ permissions:
 jobs:
   nix-build:
     name: "Nix Build"
-    timeout-minutes: 90
+    timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 180 || 90 }}
     runs-on: [ ubuntu-latest ]
     steps:
       - name: Checkout repository
@@ -41,10 +41,11 @@ jobs:
           submodules: recursive
 
       - uses: DeterminateSystems/nix-installer-action@main
-      - uses: DeterminateSystems/magic-nix-cache-action@main
         with:
-          use-flakehub: false
-          use-gha-cache: true
+          extra-conf: |
+            extra-substituters = https://pub-765e7361810848cb90feb9903f8e8aa0.r2.dev
+            extra-trusted-public-keys = nebulastream-nix-cache-1:0k2QeaWAe1l2i89ZAbNP2P/GcAVgByHsydccIZU3z2s=
+            fallback = true
 
       - uses: ./.github/steps/setup-sccache
         with:
