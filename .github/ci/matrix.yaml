@@ -169,6 +169,17 @@ jobs:
       NES_ENABLE_PYTHON_UDFS: "OFF"
     tests: [unit, systest]
 
+  # Compiles the code behind NES_EVENT_TRACE_ENABLED, which builds without a trace backend leave out.
+  - name: "{arch} {stdlib} {build_type} event trace itt (unit+systest)"
+    arch: x64
+    stdlib: libcxx
+    build_type: RelWithDebInfo
+    sanitizer: none
+    runner: github-x64
+    cmake_flags:
+      NES_EVENT_TRACE_BACKENDS: itt
+    tests: [unit, systest]
+
   # Validates a full build without compiler-cache assistance. Keep this on the
   # self-hosted runner because every translation unit must be compiled locally.
   - name: "{arch} {stdlib} {build_type} clean build (unit+systest+docker)"

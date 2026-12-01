@@ -21,6 +21,7 @@
 #include <string>
 #include <string_view>
 #include <variant>
+#include <Configuration/EventTraceConfiguration.hpp>
 #include <Configurations/ConfigField.hpp>
 #include <Configurations/ConfigLiteral.hpp>
 #include <Configurations/Enums/EnumWrapper.hpp>
@@ -286,7 +287,8 @@ Schema<QualifiedErasedConfigField, Ordered> WorkerConfiguration::getConfigSchema
             PYTHON_UDF_NUMBA_PYTHON,
             PYTHON_UDF_COMPILE_CACHE,
             PYTHON_UDF_COMPILE_CACHE_MEGABYTES,
-            PYTHON_UDF_INLINE_CALLS));
+            PYTHON_UDF_INLINE_CALLS),
+        EventTraceConfiguration::getConfigSchema());
 }
 
 WorkerConfiguration WorkerConfiguration::fromConfig(const InstantiatedConfig& config)
@@ -301,6 +303,7 @@ WorkerConfiguration WorkerConfiguration::fromConfig(const InstantiatedConfig& co
         config.get(DEFAULT_MAX_INFLIGHT_BUFFERS),
         config.get(DUMP_COMPILATION_RESULT),
         config.get(DUMP_GRAPH),
+        EventTraceConfiguration::fromConfig(config),
         config.get(PYTHON_UDF_VENV),
         config.get(PYTHON_UDF_PROCESSES),
         config.get(PYTHON_UDF_PROCESS_VENV),

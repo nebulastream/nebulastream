@@ -34,6 +34,7 @@
 #include <Sources/Source.hpp>
 #include <Sources/SourceReturnType.hpp>
 #include <Time/Timestamp.hpp>
+#include <Util/EventTrace.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Strings.hpp>
 #include <cpptrace/from_current.hpp>
@@ -123,7 +124,10 @@ SourceImplementationTermination dataSourceThreadRoutine(
 
     const bool requiresMetadata = !source.addsMetadata();
     const bool providesBuffers = source.providesBuffers();
-    while (backpressureListener.wait(stopToken), !stopToken.stop_requested())
+    while (NES_EVENT_SOURCE_BEGIN(SourceBackpressure),
+           backpressureListener.wait(stopToken),
+           NES_EVENT_SOURCE_END(SourceBackpressure),
+           !stopToken.stop_requested())
     {
         /// 4 Things that could happen:
         /// 1. Happy Path: Source produces a tuple buffer and emit is called. The loop continues.
@@ -136,9 +140,20 @@ SourceImplementationTermination dataSourceThreadRoutine(
 
         if (providesBuffers)
         {
-            auto buffer = source.nextBuffer(stopToken);
+            /// The source waits for data and fills the buffer in one call, see the fill span below.
+            NES_EVENT_SOURCE_BEGIN(SourceFill);
+            auto buffer = [&]
+            {
+                SCOPE_FAIL
+                {
+                    NES_EVENT_SOURCE_END(SourceFill);
+                };
+                return source.nextBuffer(stopToken);
+            }();
             if (!buffer)
             {
+                NES_EVENT_SOURCE_END(SourceFill);
+                NES_EVENT(EventTrace::sourceState.traced = false);
                 return {
                     stopToken.stop_requested() ? SourceImplementationTermination::StopRequested
                                                : SourceImplementationTermination::EndOfStream};
@@ -147,13 +162,25 @@ SourceImplementationTermination dataSourceThreadRoutine(
             continue;
         }
 
+        NES_EVENT_SOURCE_BEGIN(SourceBufferWait);
         auto emptyBuffer = getBufferUnlessStopped(*bufferProvider, stopToken);
+        NES_EVENT_SOURCE_END(SourceBufferWait);
         if (!emptyBuffer)
         {
             return {SourceImplementationTermination::StopRequested};
         }
 
-        const auto fillTupleResult = source.fillTupleBuffer(*emptyBuffer, stopToken);
+        /// The fill span ends when the engine receives the emitted buffer, see EventTrace::sourceEmitted.
+        NES_EVENT_SOURCE_BEGIN(SourceFill);
+        const auto fillTupleResult = [&]
+        {
+            /// A failed fill emits no buffer, so sourceEmitted does not end the span.
+            SCOPE_FAIL
+            {
+                NES_EVENT_SOURCE_END(SourceFill);
+            };
+            return source.fillTupleBuffer(*emptyBuffer, stopToken);
+        }();
 
         if (!fillTupleResult.isEoS())
         {
@@ -177,6 +204,9 @@ SourceImplementationTermination dataSourceThreadRoutine(
         }
         else
         {
+            NES_EVENT_SOURCE_END(SourceFill);
+            /// The watermark buffer that follows EoS has no fill span, so sourceEmitted must not end one for it.
+            NES_EVENT(EventTrace::sourceState.traced = false);
             if (stopToken.stop_requested())
             {
                 return {SourceImplementationTermination::StopRequested};

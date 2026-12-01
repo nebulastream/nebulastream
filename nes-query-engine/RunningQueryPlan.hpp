@@ -91,6 +91,8 @@ struct RunningQueryPlanNode
     /// "<query>-<pipeline>", the log context of the tasks of the pipeline. Formatting it for every task costs a worker thread a tenth
     /// of its time when buffers are small.
     std::string taskLogContext;
+    /// Set from the event trace's query filter (EventTrace::setQueryFilter) when the pipeline is created.
+    std::atomic_bool traced = false;
 
     std::atomic_bool requiresTermination = false;
     std::atomic<ssize_t> pendingTasks = 0;

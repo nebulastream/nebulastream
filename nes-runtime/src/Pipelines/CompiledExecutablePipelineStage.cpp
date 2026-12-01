@@ -20,6 +20,7 @@
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <Interface/NautilusBuffer.hpp>
@@ -30,6 +31,7 @@
 #include <cpptrace/from_current.hpp>
 #include <cpptrace/from_current_macros.hpp>
 #include <fmt/format.h>
+#include <nautilus/Executable.hpp>
 #include <nautilus/inline.hpp> /// NOLINT(misc-include-cleaner) anchors the inlining plugin, whose LLVM hook links in registered bitcode
 #include <nautilus/val_ptr.hpp>
 #include <CompilationContext.hpp>
@@ -142,14 +144,15 @@ void CompiledExecutablePipelineStage::start(PipelineExecutionContext& pipelineEx
         compiledModule = module.compile();
         compilationCtx.resolveAfterCompilation(*compiledModule);
         compiledPipelineFunction = compiledModule->getFunction<PipelineSignature>(std::string{PIPELINE_FUNCTION_NAME});
-        /// compile() leaves the machine code to the JIT's first lookup of a symbol, which the first execute() would do: under
-        /// nautilus' process-wide JIT lock, so a large module (one with a big Python UDF linked in) would generate its code
-        /// while running tasks of every query wait for that lock (M4: about 4 s with all sources idle). Looking the pipeline
-        /// function up here generates the code of the whole module before the sources start.
-        if (const auto* executable = compiledModule->getExecutable(); executable != nullptr)
+        /// The JIT generates machine code on the first symbol lookup, and getFunction() defers that lookup to the first call.
+        /// Looking the function up here keeps code generation out of the first execute(), where a buffer would wait for it.
+        /// Without it, the code of a large module (one with a big Python UDF) is generated under the process-wide lock of the JIT,
+        /// while tasks of every query wait for that lock.
+        /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) the executable is owned non-const by the module
+        if (auto* executable = const_cast<nautilus::compiler::Executable*>(compiledModule->getExecutable());
+            executable != nullptr && executable->hasInvocableFunctionPtr())
         {
-            /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) the lookup is not const in nautilus' interface
-            static_cast<void>(const_cast<nautilus::compiler::Executable*>(executable)->getInvocableFunctionPtr(std::string{PIPELINE_FUNCTION_NAME}));
+            std::ignore = executable->getInvocableFunctionPtr(std::string{PIPELINE_FUNCTION_NAME});
         }
 
         /// Surface nautilus' per-compilation statistics (tracing/IR/backend timings, generated code size).

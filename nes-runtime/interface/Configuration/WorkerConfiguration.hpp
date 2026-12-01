@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <string>
 #include <utility>
+#include <Configuration/EventTraceConfiguration.hpp>
 #include <Configurations/ConfigField.hpp>
 #include <Configurations/InstantiatedConfigValue.hpp>
 #include <Schema/Schema.hpp>
@@ -45,6 +46,7 @@ struct WorkerConfiguration
         uint64_t defaultMaxInflightBuffers,
         DumpMode::Options dumpQueryCompilationIR,
         bool dumpGraph,
+        EventTraceConfiguration eventTrace,
         std::string pythonUdfVenv,
         uint64_t pythonUdfProcesses = 0,
         std::string pythonUdfProcessVenv = {},
@@ -64,6 +66,7 @@ struct WorkerConfiguration
         , defaultMaxInflightBuffers(defaultMaxInflightBuffers)
         , dumpQueryCompilationIR(dumpQueryCompilationIR)
         , dumpGraph(dumpGraph)
+        , eventTrace(std::move(eventTrace))
         , pythonUdfVenv(std::move(pythonUdfVenv))
         , pythonUdfProcesses(pythonUdfProcesses)
         , pythonUdfProcessVenv(std::move(pythonUdfProcessVenv))
@@ -100,6 +103,8 @@ struct WorkerConfiguration
     DumpMode::Options dumpQueryCompilationIR;
 
     bool dumpGraph;
+
+    EventTraceConfiguration eventTrace;
 
     /// Path to a `python -m venv` directory (created from the same CPython build the Python UDF bridge links against)
     /// whose site-packages is added to the embedded interpreter. Empty (the default) leaves the Python UDF bridges'
