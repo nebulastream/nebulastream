@@ -1817,3 +1817,32 @@ In the M5 query, seven models (det1, three det2, three mappers in the three chai
   3. ONNX Runtime captures in CUDA's global mode. Thread-local capture mode on the other threads stops their calls from failing, but session creations and destructions on the same GPU still invalidate the captures (CUDA error 901). A lock that keeps captures apart from session creations made the run wait for the creations (6% of the output after 12 minutes).
 
 Graphs would work in NES only if all sessions and graphs exist before the first frame (for example, one mapper session per box count from 1 to 30 on each GPU, about 12.6 GB per GPU) and no session is created or replaced during the query.
+
+### M5: why a launch takes longer in NES than in isolation (2026-12-01)
+
+Even with one launching thread per GPU (`NES_INFERENCE_DEVICE_LOCK=1`), Run took 10–13 ms (det2) and 17 ms (mapper) in NES, against 3.7 ms and 4.9 ms isolated. perf (`perf record` and `perf stat` on the asynchronous threads) shows that this time is spent on the CPU, not waiting: about 2 s of Run per second over the 7 threads, and about the same in CPU samples inside Run.
+
+Four causes, each measured in isolation with `m5_launch_contention.py`:
+
+1. **det2 frees GPU memory in every run.** With the host shape tensor hw, TensorRT allocates 512 bytes (`cuMemAlloc`) and frees them (`cuMemFree`) in each enqueue (gdb breakpoints). `cuMemFree` waits until all work on the GPU is done, including the kernels of other sessions. With one thread and 3 det2 v2s sessions on one GPU, Run takes 20.1 ms; with the sessions on 3 GPUs, 3.9 ms. The mapper does not allocate per run (6.7 ms with 3 sessions on one GPU). `m5_det2_grid.py` replaces hw by two inputs gh and gw, whose lengths are h/64 and w/64 (hw is a multiple of 64). Then Run takes 2.4 ms with 3 sessions on one GPU. The outputs agree with the original within FP16 noise (`check_m5_det2_grid.py`, `results/det2_grid_check.txt`). `gen_m4_test.py` uses these detectors with `M5_DET2_GRID=1`.
+2. **A changed input shape costs CPU time in TensorRT.** The mapper with a box count that changes at every call: 12.7 ms per Run instead of 4.9 ms. In NES, the box count of a mapper session changes in 68% of the runs (3 sessions per mapper). The grid detectors get the same cost: their input shapes change in about 38% of the runs. With hw, det2 did not get this cost (3.7 ms with changing hw values).
+3. **A thread that sleeps between runs launches more slowly.** det2 v2s, one thread: 3.7 ms when it waits for the GPU by spinning (`cudaStreamSynchronize`), 5.6 ms when it polls with sleeps. Spin loops on all CPUs do not change this, so idle virtual CPUs (KVM without a cpuidle driver) are not the cause. The asynchronous threads in NES ran at 1.3 GHz effective (cycles per CPU time) at IPC 1.0, the isolated test at 1.9 GHz.
+4. **Threads that launch on the same GPU block each other** (previous section).
+
+More idle sessions on a GPU do not slow a launch (0, 6 or 20 idle det2 sessions: 3.8 ms). One thread that launches on three GPUs in turn is as fast as one thread per GPU (3.9 ms).
+
+**End to end, S+M+L on 24 videos** (asynchronous, 3 calls per model):
+
+| Variant | Wall time | Score | Mean Run det1 / det2 / mapper |
+|---|---|---|---|
+| as before | 413 s | 0.9370 | 11 / 16–22 / 26 ms |
+| 45 mapper sessions (mapper shape changes 7600 → 150) | 641 s | 0.9371 | 13 / 17–25 / 21–24 ms |
+| grid detectors | 546 s | 0.9334 | 9 / 11–17 / 23 ms |
+| grid detectors, 24 sessions per detector, 45 per mapper, mutex per GPU | out of GPU memory after about 1,000 frames | – | 4.4 / 6–10 / 13–15 ms |
+
+- Each fix removes its cost, but the variants are slower end to end. More sessions means that many sessions are created during the run.
+- A det2 session keeps its own activation memory (about 1.6 GB at 1600×2880), so a session per input shape does not fit into 40 GB.
+- With the grid detectors, the score is 0.0036 lower. The engines differ (FP16), and one run per variant does not show how much of this is noise.
+- In the last run, before it ran out of memory, the cleanest launch times were still about twice the isolated times (det2 6–10 ms against 3.7 ms, mapper 13–15 ms against 4.9 ms). Cause 3 explains part of this. The rest is not explained.
+
+ONNX Runtime keeps one TensorRT execution context per session, and with it its own weights and activation memory. A context per input shape that shares the engine's weights and one activation buffer would remove causes 1, 2 and 4 without the memory cost. That needs the TensorRT API directly (an own backend), not ONNX Runtime's TensorRT provider.
