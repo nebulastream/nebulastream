@@ -3,10 +3,12 @@
 # package's headers still on the vcpkg include path, both copies of the nautilus headers get included.
 ARG DEV_IMAGE
 FROM ${DEV_IMAGE}
+# The vcpkg architecture of DEV_IMAGE: x64 or arm64.
+ARG ARCH=x64
 USER root
 RUN cd /vcpkg/installed \
     && list=$(ls vcpkg/info/nautilus_*.list) \
     && grep -v '/$' "$list" | xargs rm -f \
     && rm -f "$list" \
-    && find x64-linux-none-libcxx/include/nautilus x64-linux-none-libcxx/share/nautilus -depth -type d -empty -delete 2>/dev/null; \
-    test ! -e x64-linux-none-libcxx/include/nautilus/val.hpp
+    && find ${ARCH}-linux-none-libcxx/include/nautilus ${ARCH}-linux-none-libcxx/share/nautilus -depth -type d -empty -delete 2>/dev/null; \
+    test ! -e ${ARCH}-linux-none-libcxx/include/nautilus/val.hpp

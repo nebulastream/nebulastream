@@ -45,8 +45,8 @@ Only build the targets you need: `--target nes-single-node-worker` keeps a plugi
 
 ## Prerequisites
 
-- x86-64 Linux with Docker and BuildKit. The scripts use the x64 vcpkg triplet. asmjit has an arm64 backend, but nothing
-  here was tried on arm64.
+- Linux (or a Linux VM such as Colima) with Docker and BuildKit, x86-64 or arm64. `ARCH` (x64 or arm64) selects the vcpkg
+  triplet and defaults to the Docker server's architecture. The measurements below are from x86-64.
 - Memory: builds run with a 48 GB container limit and link one executable at a time. The large systests need about 44 GB.
 - Disk: the development images are about 6 GB each, the large systest data several GB.
 - The standard development image is pulled from Docker Hub. Its tag is the hash of `docker/dependency` at this commit; if

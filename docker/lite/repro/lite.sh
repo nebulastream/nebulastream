@@ -26,6 +26,7 @@
 # Environment:
 #   FLAVOR      lite (default); charite, which needs a checkout of prototype/lite-worker-charite; or standard, the regular
 #               MLIR and OpenVINO build, as a baseline
+#   ARCH        x64 or arm64 (the vcpkg architecture names; default: the architecture of the Docker server)
 #   DEV_IMAGE   the standard development image the lite images derive from
 #   BUILD_DIR   build directory below the repository root (default: cmake-build-lite, -lite-charite or -standard)
 #   TESTS       ON or OFF: configure tests, and for ON the large systests too (default: ON for lite and standard)
@@ -36,7 +37,17 @@ set -euo pipefail
 REPO=$(git rev-parse --show-toplevel)
 cd "$REPO"
 FLAVOR=${FLAVOR:-lite}
-DEV_IMAGE=${DEV_IMAGE:-nebulastream/nes-development:52245cedbf8ef5bebeee83a5e7107714a210a9ca39ae9bfbeb164559a2f34043-x64-libcxx-none}
+case "$(docker version --format '{{.Server.Arch}}')" in
+    amd64) default_arch=x64 ;;
+    arm64) default_arch=arm64 ;;
+    *) default_arch=unknown ;;
+esac
+ARCH=${ARCH:-$default_arch}
+case "$ARCH" in
+    x64|arm64) ;;
+    *) echo "ARCH must be x64 or arm64, got '$ARCH'" >&2; exit 2 ;;
+esac
+DEV_IMAGE=${DEV_IMAGE:-nebulastream/nes-development:52245cedbf8ef5bebeee83a5e7107714a210a9ca39ae9bfbeb164559a2f34043-$ARCH-libcxx-none}
 TAG=${DEV_IMAGE##*:}
 TAG=${TAG:0:8}
 LITE_DEV_IMAGE=nebulastream/nes-development:lite-$TAG
@@ -71,7 +82,7 @@ command=${1:-}
 case "$command" in
     dev-images)
         docker pull "$DEV_IMAGE"
-        docker build --build-arg "DEV_IMAGE=$DEV_IMAGE" -t "$LITE_DEV_IMAGE" -f docker/lite/DevelopmentLite.dockerfile docker/lite
+        docker build --build-arg "DEV_IMAGE=$DEV_IMAGE" --build-arg "ARCH=$ARCH" -t "$LITE_DEV_IMAGE" -f docker/lite/DevelopmentLite.dockerfile docker/lite
         if [ "$FLAVOR" = charite ]; then
             docker build --build-arg "LITE_DEV_IMAGE=$LITE_DEV_IMAGE" -t "$CHARITE_DEV_IMAGE" \
                 -f docker/lite/DevelopmentLiteCharite.dockerfile docker/lite
@@ -89,7 +100,7 @@ case "$command" in
         for patch in vcpkg/vcpkg-registry/ports/nautilus/*.patch; do
             patch -d "$NAUTILUS/src" -p1 -s < "$patch"
         done
-        in_container "$DEV_IMAGE" bash docker/lite/build-nautilus-lite.sh "$CONTAINER_REPO/$NAUTILUS" "$CONTAINER_REPO"
+        in_container "$DEV_IMAGE" env "ARCH=$ARCH" bash docker/lite/build-nautilus-lite.sh "$CONTAINER_REPO/$NAUTILUS" "$CONTAINER_REPO"
         ;;
     configure)
         # The large systests download several GB of test data when the test-data target is built.
@@ -110,7 +121,7 @@ case "$command" in
         case "$FLAVOR" in
             lite) dockerfile=docker/lite/WorkerLite.dockerfile; tag=nebulastream/nes-worker:lite ;;
             charite) dockerfile=docker/lite/WorkerLiteCharite.dockerfile; tag=nebulastream/nes-worker:lite-charite ;;
-            *) echo "the standard flavor has no image here; CI publishes nebulastream/nes-worker:latest-x64" >&2; exit 2 ;;
+            *) echo "the standard flavor has no image here; CI publishes nebulastream/nes-worker:latest-$ARCH" >&2; exit 2 ;;
         esac
         docker build --build-arg "LIB_IMAGE=$BUILD_IMAGE" -t "$tag" -f "$dockerfile" "$BUILD_DIR/nes-single-node-worker"
         ;;
