@@ -6,8 +6,9 @@
 # Each thread owns one det2 session (TensorRT FP16, its own stream, GPU = thread mod GPUS) and runs CALLS asynchronous calls
 # (disable_synchronize_execution_providers, outputs on the GPU), waiting for the stream after each call. Prints the median
 # time until Run returns (the host time of the launches) and until the stream is done, per thread count.
+# M5_MODEL=mapper runs the mapper (FP32, 24 boxes) of DIR/mapper.onnx instead of DIR/det2.onnx.
 # M5_CUDA_GRAPH=1 enables trt_cuda_graph_enable: the inputs then stay in fixed GPU buffers, and Run replays a captured graph.
-# Usage: m5_launch_contention.py DET2_DIR CACHE "1,3,6,9" [GPUS] [CALLS]
+# Usage: m5_launch_contention.py MODEL_DIR CACHE "1,3,6,9" [GPUS] [CALLS]
 import ctypes, os, sys, threading, time
 import numpy as np
 import tensorrt_libs
@@ -21,9 +22,18 @@ directory, cache, counts = sys.argv[1], sys.argv[2], [int(x) for x in sys.argv[3
 gpus = int(sys.argv[4]) if len(sys.argv) > 4 else 3
 calls = int(sys.argv[5]) if len(sys.argv) > 5 else 60
 graph = os.environ.get("M5_CUDA_GRAPH", "0") == "1"
-profiles = open(os.path.join(directory, "det2.onnx.trt-profiles")).read().split()
-frame = np.random.default_rng(0).integers(0, 256, (1, 720, 1280, 3), dtype=np.uint8)
-hw = np.array([1600, 2880], np.int32)
+mapper = os.environ.get("M5_MODEL", "det2") == "mapper"
+model_file = "mapper.onnx" if mapper else "det2.onnx"
+profiles = open(os.path.join(directory, model_file + ".trt-profiles")).read().split()
+rng = np.random.default_rng(0)
+frame = rng.integers(0, 256, (1, 720, 1280, 3), dtype=np.uint8)
+if mapper:
+    corners = rng.uniform(0, 600, (1, 24, 2)).astype(np.float32)
+    feeds = {"boxes": np.concatenate([corners, corners + 20], axis=-1), "frame": frame, "helmet_size": np.array([[0.02]], np.float32)}
+    host_inputs = set()
+else:
+    feeds = {"frame": frame, "hw": np.array([1600, 2880], np.int32)}
+    host_inputs = {"hw"}  # a shape tensor: its values are read on the host
 
 
 def make(index):
@@ -31,27 +41,32 @@ def make(index):
     rt.cudaSetDevice(device)
     _, stream = rt.cudaStreamCreateWithFlags(1)
     trt = {"device_id": str(device), "trt_engine_cache_enable": "True", "trt_engine_cache_path": cache,
-           "trt_timing_cache_enable": "True", "trt_timing_cache_path": cache, "trt_fp16_enable": "True",
+           "trt_timing_cache_enable": "True", "trt_timing_cache_path": cache, "trt_fp16_enable": "False" if mapper else "True",
            "trt_max_workspace_size": str(8 << 30), "trt_profile_min_shapes": profiles[0], "trt_profile_opt_shapes": profiles[1],
            "trt_profile_max_shapes": profiles[2], "user_compute_stream": str(int(stream)),
            "trt_cuda_graph_enable": "True" if graph else "False"}
     cuda = {"device_id": str(device), "user_compute_stream": str(int(stream))}
-    session = ort.InferenceSession(os.path.join(directory, "det2.onnx"),
+    session = ort.InferenceSession(os.path.join(directory, model_file),
                                    providers=[("TensorrtExecutionProvider", trt), ("CUDAExecutionProvider", cuda)])
     binding = session.io_binding()
     if graph:
         # A captured graph reads its inputs from the addresses of the capture: fixed GPU buffers (hw is a shape tensor: host).
-        inputs = ort.OrtValue.ortvalue_from_numpy(frame, "cuda", device)
-        binding.bind_ortvalue_input("frame", inputs)
-        binding.bind_cpu_input("hw", hw)
+        inputs = {}
+        for key, value in feeds.items():
+            if key in host_inputs:
+                binding.bind_cpu_input(key, value)
+            else:
+                inputs[key] = ort.OrtValue.ortvalue_from_numpy(value, "cuda", device)
+                binding.bind_ortvalue_input(key, inputs[key])
         outputs = {o.name: None for o in session.get_outputs()}
-        session.run_with_iobinding(binding)  # shapes of the outputs
-        for name, value in zip(outputs, binding.get_outputs()):
-            outputs[name] = ort.OrtValue.ortvalue_from_shape_and_type(value.shape(), np.float32 if value.data_type() == "tensor(float)" else np.float16, "cuda", device)
+        probe = session.run(None, feeds)  # shapes of the outputs
+        for name, value in zip(outputs, probe):
+            outputs[name] = ort.OrtValue.ortvalue_from_shape_and_type(value.shape, value.dtype, "cuda", device)
             binding.bind_ortvalue_output(name, outputs[name])
         state = (inputs, outputs)
     else:
-        binding.bind_cpu_input("frame", frame); binding.bind_cpu_input("hw", hw)
+        for key, value in feeds.items():
+            binding.bind_cpu_input(key, value)
         for o in session.get_outputs():
             binding.bind_output(o.name, "cuda", device)
         state = None
@@ -81,5 +96,5 @@ for count in counts:
     for t in threads: t.join()
     wall = time.perf_counter() - start
     h = np.median([x for xs in host for x in xs[5:]]) * 1e3; d = np.median([x for xs in total for x in xs[5:]]) * 1e3
-    print(f"result,graph={int(graph)},threads={count},gpus={gpus},run_ms={h:.2f},done_ms={d:.2f},calls_per_s={count * calls / wall:.1f}", flush=True)
+    print(f"result,model={model_file},graph={int(graph)},threads={count},gpus={gpus},run_ms={h:.2f},done_ms={d:.2f},calls_per_s={count * calls / wall:.1f}", flush=True)
     del sessions
