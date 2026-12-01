@@ -18,3 +18,9 @@ add_e2e_test(
     NAME coordinator-offline-test
     BATS_FILE tests/offline.bats
 )
+
+add_e2e_test(
+    NAME coordinator-distributed-test
+    BATS_FILE tests/distributed.bats
+    DOCKER_COMPOSE
+)
