@@ -34,3 +34,11 @@ result,det_v2xl,768,1408,1,54.12
 result,det_v2xl,768,1408,4,54.13
 result,det_v2xl,1600,2880,1,15.61
 result,det_v2xl,1600,2880,4,15.43
+det_v2xl_int8 at 768x1408: offsets shape (1, 384, 704, 4), largest difference to TensorFlow 2.393e+01, mean 3.542e+00, value range 3.240e+01
+det_v2xl_int8 at 768x1408: centers shape (1, 384, 704, 1), largest difference to TensorFlow 4.156e-02, mean 4.628e-04, value range 4.206e-02
+det_v2xl_int8 at 1600x2880: offsets shape (1, 800, 1440, 4), largest difference to TensorFlow 2.033e+01, mean 2.012e+00, value range 3.103e+01
+det_v2xl_int8 at 1600x2880: centers shape (1, 800, 1440, 1), largest difference to TensorFlow 3.284e-02, mean 3.108e-04, value range 3.737e-02
+result,det_v2xl_int8,768,1408,1,30.82
+result,det_v2xl_int8,768,1408,4,30.93
+result,det_v2xl_int8,1600,2880,1,8.14
+result,det_v2xl_int8,1600,2880,4,8.13

@@ -17,6 +17,8 @@ It compares the outputs with TensorFlow's outputs in det2_resize_check.npz (offs
 second on one GPU at each check size (Endzone 768x1408, Sideline 1600x2880), with 1 and with 4 threads that share the
 session. Inputs are in host memory, as in the NES ONNX operator. Prints one CSV line per measurement:
 result,MODEL,H,W,THREADS,FRAMES_PER_SECOND
+M5_QDQ=1: the model has Q/DQ nodes (m5_det2_qdq.py), explicit INT8.
+M5_INT8_TABLE=FILE: INT8 (with FP16 fallback) with the TensorRT calibration cache FILE in CACHE_DIR.
 Usage: uv run m5_det2_speed.py MODEL_NAME DET2.onnx CHECK.npz CACHE_DIR [SECONDS]"""
 
 import ctypes
@@ -44,6 +46,11 @@ options = {"trt_engine_cache_enable": "True", "trt_engine_cache_path": cache, "t
            "trt_timing_cache_path": cache, "trt_fp16_enable": "True", "trt_max_workspace_size": str(8 << 30),
            "trt_profile_min_shapes": profile(192, 320), "trt_profile_opt_shapes": profile(1600, 2880),
            "trt_profile_max_shapes": profile(2240, 3968)}
+if os.environ.get("M5_INT8_TABLE"):  # INT8 with FP16 fallback, TensorRT calibration cache (m5_det2_calibrate.py) in CACHE_DIR
+    options.update({"trt_int8_enable": "True", "trt_int8_calibration_table_name": os.environ["M5_INT8_TABLE"],
+                    "trt_int8_use_native_calibration_table": "True"})
+if os.environ.get("M5_QDQ") == "1":  # a model with Q/DQ nodes (m5_det2_qdq.py)
+    options["trt_int8_enable"] = "True"
 start = time.perf_counter()
 session = ort.InferenceSession(path, providers=[("TensorrtExecutionProvider", options), ("CUDAExecutionProvider", {})])
 print(f"{name}: session created in {time.perf_counter() - start:.0f} s", flush=True)

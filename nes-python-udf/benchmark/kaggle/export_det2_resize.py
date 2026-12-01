@@ -20,7 +20,8 @@ and the rest normalized, y first, then x, each tap added in float32 in the same 
 Checks it against tf.image.resize(method="bicubic") on random frames, writes OUT_DIR/det2.onnx, and writes test inputs
 (random frames, hw, TensorFlow's resize of them) to OUT_DIR/det2_resize_check.npz for check_det2_resize.py.
 DET2_BACKBONE (effv2s, effv2m, effv2l or effv2xl; default effv2s, the single-model detector) picks the stage-2 detector of
-K_mat's ensemble (weights det_v2s ... det_v2xl). The check file also holds TensorFlow's outputs of det2 (with
+K_mat's ensemble (weights det_v2s ... det_v2xl). DET2_BATCH=1 exports frame as uint8 [B, 720, 1280, 3] (one hw for all
+frames of a batch). The check file also holds TensorFlow's outputs of det2 (with
 TensorFlow's resize) for its test inputs.
 Usage: uv run export_det2_resize.py OUT_DIR"""
 
@@ -97,6 +98,17 @@ def resize_weights(in_size, out_size):
     return indices, [w * one_over for w in weights]
 
 
+def resize_bicubic_gather_batch(frame, hw):
+    """frame uint8 [B, 720, 1280, 3], hw int32 [2] → float32 [B, h, w, 3]: each frame as resize_bicubic_gather."""
+    values = tf.reshape(tf.cast(frame, tf.float32) / 255.0, [-1, 720, 1280 * 3])
+    y_index, y_weight = resize_weights(720, hw[0])
+    taps = [y_weight[t][None, :, None] * tf.gather(values, y_index[t], axis=1) for t in range(4)]
+    columns = tf.reshape(((taps[0] + taps[1]) + taps[2]) + taps[3], tf.stack([-1, hw[0], 1280, 3]))
+    x_index, x_weight = resize_weights(1280, hw[1])
+    taps = [x_weight[t][None, None, :, None] * tf.gather(columns, x_index[t], axis=2) for t in range(4)]
+    return ((taps[0] + taps[1]) + taps[2]) + taps[3]
+
+
 def resize_bicubic_gather(frame, hw):
     """frame uint8 [1, 720, 1280, 3], hw int32 [2] → float32 [1, h, w, 3]: frame / 255, resized as resize_bicubic."""
     values = tf.reshape(tf.cast(frame, tf.float32) / 255.0, [720, 1280 * 3])
@@ -116,6 +128,10 @@ for h, w in ((1600, 2880), (768, 1408), (320, 512), (2240, 3968)):
     actual = resize_bicubic_gather(tf.constant(frame), tf.constant([h, w], tf.int32)).numpy()
     print(f"resize to {h}x{w}: max difference to tf.image.resize bicubic {np.max(np.abs(expected - actual)):.3e}, "
           f"values different {np.count_nonzero(expected != actual)} of {expected.size}", flush=True)
+    frames = np.concatenate([frame, rng.integers(0, 256, (1, 720, 1280, 3), dtype=np.uint8)])
+    batch = resize_bicubic_gather_batch(tf.constant(frames), tf.constant([h, w], tf.int32)).numpy()
+    print(f"batched resize to {h}x{w}: values different from the single resize {np.count_nonzero(batch[:1] != actual)}",
+          flush=True)
 
 # ----- det2 with the resize -----
 weights = f"{KAGGLE}/weights/model/weights"
@@ -126,9 +142,14 @@ l_det_heatmap.load_weights(f"{weights}/det_{backbone.replace('eff', '')}/final_w
 print(f"det2: {backbone}, {l_det_heatmap.count_params() / 1e6:.1f} M parameters", flush=True)
 
 
-@tf.function(input_signature=[tf.TensorSpec([1, 720, 1280, 3], tf.uint8, name="frame"), tf.TensorSpec([2], tf.int32, name="hw")])
+batched = os.environ.get("DET2_BATCH", "0") == "1"
+
+
+@tf.function(input_signature=[tf.TensorSpec([None if batched else 1, 720, 1280, 3], tf.uint8, name="frame"),
+                              tf.TensorSpec([2], tf.int32, name="hw")])
 def det2(frame, hw):
-    offsets, centers = l_det_heatmap(resize_bicubic_gather(frame, hw))
+    image = resize_bicubic_gather_batch(frame, hw) if batched else resize_bicubic_gather(frame, hw)
+    offsets, centers = l_det_heatmap(image)
     return {"offsets": offsets, "centers": centers}
 
 

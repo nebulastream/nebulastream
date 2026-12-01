@@ -1716,3 +1716,37 @@ with 4 threads on one session. Log: `results/m5_det2_speed.txt`.
   fewer models (e.g. S+M: 3.4 GPUs at Sideline size), or the ensemble only on every k-th frame.
 
 ![Frames per second of each detector, and A100s for all four at the video rate](results/m5_det2_speed.png)
+
+### M5: batching, smaller inputs and INT8 for the detectors (2026-12-01)
+
+**Batching** (`m5_det2_batch.py`, det_v2xl exported with `DET2_BATCH=1`, one TensorRT FP16 engine for batch 1-8, one thread,
+`results/m5_det2_batch.txt`): batch 8 gives 1.10× the frames per second at Sideline size (15.6 → 17.1) and 1.23× at
+Endzone size (52 → 64). One frame already fills the A100 at these sizes. Each frame's outputs in a batch are bit-identical
+to its outputs alone.
+
+![det_v2xl frames per second by batch size](results/m5_det2_batch.png)
+
+**Accuracy against labels** (`m5_eval_set.py`: 240 frames of 6 training plays, both views, 20 per video, 4657 labelled
+helmets; the input size per frame is the pipeline's stage2_hw from det1; `m5_det2_accuracy.py`: stage2_boxes, then average
+precision at IoU 0.35; `results/m5_det2_accuracy.txt`). The detectors may have seen these videos in training, so the
+absolute values are optimistic; the comparison between variants holds.
+- The pipeline's input size changes per frame (it scales the frame so that helmets are about 25 px): 320x576 to 1920x3392,
+  mean 809x1465. At these sizes one frame takes 13.3 (v2s), 14.2 (v2m), 18.3 (v2l) and 23.8 ms (v2xl) with one thread,
+  including the copies and the change of the input size between frames. The 1600x2880 of the speed measurement above is
+  near the largest size; the mean frame is 3.9× smaller.
+- At full scale all four have nearly the same AP: 0.974 (v2s), 0.976 (v2m), 0.978 (v2l), 0.978 (v2xl).
+- A smaller input loses accuracy fast: v2xl at scale 0.9 0.964, 0.8 0.935, 0.7 0.854, 0.6 0.664, 0.5 0.246. The time
+  per frame drops less than the pixel count (scale 0.8: 0.64× the pixels, 0.81× the time).
+- Sum of the four at full scale: 69.6 ms per frame, so 4.2 A100s for the ensemble's detectors at 59.94 frames/s (not
+  10, as the fixed Sideline size suggested). det1 and the mapper come on top.
+
+**INT8** (det_v2xl): TensorRT 10.9 cannot build the implicit INT8 engine (calibration cache from TensorRT's entropy
+calibrator, `m5_det2_calibrate.py`, 240 frames of 10 other plays at 896x1600): "Could not find any implementation" for the
+stem convolution behind the resize, also with the stem's ranges removed or the stem forced to FP32.
+Explicit quantization instead (`m5_det2_qdq.py`: Q/DQ before the 458 convolutions after the stem with the calibrated scales,
+per-channel weights): AP 0.975 at full scale (FP16 0.978), but slower: 42.3 ms per frame (FP16 23.8), 8.1 frames/s at
+1600x2880 (FP16 15.6). Q/DQ only at the convolution inputs leaves the SiLU, the squeeze-excitation and the residual adds
+outside the INT8 kernels, so TensorRT adds conversions. A placement that TensorRT can fuse (e.g. NVIDIA Model Optimizer)
+is not tried.
+
+![Average precision against GPU time per frame](results/m5_det2_accuracy.png)
