@@ -1670,3 +1670,26 @@ Checked: a file of the 1× video has all 509 frames and decodes without errors; 
 all 509 frames.
 
 ![A frame of the live video](results/m4_live_frame300.png)
+
+### M4 live: why the video froze (2026-12-01)
+
+Watching the live video (stitched input) with ffplay, it froze for seconds at a time. Per-frame sink trace
+(`NES_VIDEO_SINK_TRACE`), 12 stitched videos, a client that reads at the video rate (`ffmpeg -re`):
+- The analysis itself stopped: det1, det2 and the mapper were idle at the same moments, 26.6 s in 24 gaps over 100 s.
+  Without the live branch the same input had no gaps; more memory (256 GB) and a client without backpressure did not change
+  them.
+- An off-CPU profile showed why: on average 8 of 32 worker threads waited for the Video sink's lock (it encoded inline,
+  under one lock) and 6 for the lock of the join that attaches the boxes to the pixel frames (a release ran the operators
+  after the join, `draw_boxes`, for a whole window while holding the lock). At peaks no worker thread was left for the
+  pipelines that feed the models.
+
+Fixes: the sink only queues buffers (64) in `execute` and an encoder thread orders, encodes (4 slice threads) and writes
+them; a full queue backpressures like the TCP sink. The stream-table and ASOF joins end their pipeline with an emit, so the
+operators after them run in their own tasks, outside the join's lock. That exposed a bug in the pipelining phase: a forced
+new pipeline got an emit with the output schema of the operator after the break instead of the one before it.
+
+Same measurement after the fixes: player stalls from 8 (14.2 s, up to 4.8 s) to 2 (1.1 s, both in the first 320 frames);
+the remaining mapper pauses are backpressure from the viewer (the query runs ahead of the video). The frames still reach the
+sink 4-7 s after the mapper: a frame waits for its steps window (150 frames) and for steps 3-5 over it.
+
+![Arrival at the sink and playback, after the fixes](results/m4_live_latency_fixed.png)

@@ -15,7 +15,11 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <stop_token>
 #include <cstddef>
+#include <cstdio>
 #include <cstdint>
 #include <expected>
 #include <map>
@@ -33,6 +37,7 @@
 #include <Runtime/TupleBuffer.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
+#include <Sinks/BackpressureHandler.hpp>
 #include <Sinks/Sink.hpp>
 #include <Sinks/SinkDescriptor.hpp>
 #include <Util/Logger/Formatter.hpp>
@@ -69,8 +74,10 @@ struct VideoSinkConfig
 /// Encodes the frames of a query as a video (MPEG-4 Part 2) and writes it to a file or streams it to a viewer.
 ///
 /// The sink takes NATIVE buffers. Its first VARSIZED field is the frame: WIDTH x HEIGHT pixels in RGB24, row by row. Worker
-/// threads hand buffers over in any order; the sink restores the order of the query's sequence numbers (and chunk numbers),
-/// so the video shows the frames in the order of the input. The sink expects one origin.
+/// threads only put the buffers into a bounded queue; an encoder thread restores the order of the query's sequence numbers
+/// (and chunk numbers), so the video shows the frames in the order of the input, and converts, encodes and writes them. A
+/// full queue backpressures the query (like the TCP sink: the buffer is retried and the sources pause), so no worker thread
+/// waits for encoding or for the viewer. The sink expects one origin.
 ///
 /// For a network URL that listens (e.g. tcp://...?listen=1), a background thread waits for a viewer. Frames that come while
 /// no viewer is connected are dropped; a new viewer starts with a key frame. When the viewer disconnects, the sink waits for
@@ -103,6 +110,9 @@ private:
         std::optional<uint64_t> lastChunk;
     };
 
+    /// Runs on the encoder thread.
+    void encodeLoop(const std::stop_token& stopToken);
+    void takeInOrder(const TupleBuffer& buffer);
     /// Expects `mutex` to be held.
     void encodeBuffer(const TupleBuffer& buffer);
     void encodeFrame(const std::byte* rgb, size_t size);
@@ -112,9 +122,19 @@ private:
     void openOutput();
 
     VideoSinkConfig config;
+    BackpressureHandler backpressureHandler;
     size_t tupleSize{0};
     size_t imageOffset{0};
 
+    /// Buffers handed over by the worker threads, at most `inputCapacity`.
+    std::mutex inputMutex;
+    std::condition_variable_any inputReady;
+    std::deque<TupleBuffer> input;
+    size_t inputCapacity;
+    bool inputClosed{false};
+    std::jthread encoderThread;
+
+    /// The encoder state and the output; held by the encoder thread while it encodes and by the opener when it sets the output.
     std::mutex mutex;
     std::optional<OriginId> origin;
     uint64_t nextSequence;
@@ -133,6 +153,8 @@ private:
     std::pair<std::atomic_bool, std::atomic_bool> openState{false, false};
     std::jthread opener;
 
+    /// NES_VIDEO_SINK_TRACE=FILE: one line per frame (number, monotonic time) when it reaches the encoder.
+    std::FILE* trace{nullptr};
     uint64_t framesReceived{0};
     uint64_t framesEncoded{0};
     uint64_t framesDropped{0};

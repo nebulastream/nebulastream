@@ -16,6 +16,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <expected>
 #include <limits>
@@ -108,6 +111,11 @@ std::string avError(const int code)
 
 /// Aborts a blocking open (e.g. waiting for a viewer) when the sink stops. Once the output is open, FFmpeg also calls this
 /// during writes; those must not abort, or the end of the video (the last packets and the trailer) is lost on stop.
+/// Buffers (usually one frame each) that wait for the encoder thread before the sink backpressures the query: about 1 s of
+/// video at 60 frames per second, enough to absorb the frames of a window that arrive at once.
+constexpr size_t INPUT_CAPACITY = 64;
+constexpr auto BACKPRESSURE_RETRY_INTERVAL = std::chrono::milliseconds(10);
+
 int interruptCallback(void* opaque)
 {
     const auto* const state = static_cast<const std::pair<std::atomic_bool, std::atomic_bool>*>(opaque);
@@ -143,7 +151,11 @@ std::expected<VideoSinkConfig, Exception> VideoSinkConfig::fromConfig(const Inst
 }
 
 VideoSink::VideoSink(BackpressureController backpressureController, const VideoSinkConfig& config, const SinkDescriptor& sinkDescriptor)
-    : Sink(std::move(backpressureController)), config(config), nextSequence(SequenceNumber::INITIAL)
+    : Sink(std::move(backpressureController))
+    , config(config)
+    , backpressureHandler(sinkDescriptor.getBackpressureUpperThreshold(), sinkDescriptor.getBackpressureLowerThreshold())
+    , inputCapacity(INPUT_CAPACITY)
+    , nextSequence(SequenceNumber::INITIAL)
 {
     /// The row layout of NATIVE buffers: the fields one after the other, each with a leading null byte if it is nullable.
     std::optional<size_t> image;
@@ -165,6 +177,11 @@ VideoSink::VideoSink(BackpressureController backpressureController, const VideoS
 
 VideoSink::~VideoSink()
 {
+    if (encoderThread.joinable())
+    {
+        encoderThread.request_stop();
+        encoderThread.join();
+    }
     openState.first = true;
     if (opener.joinable())
     {
@@ -193,6 +210,8 @@ void VideoSink::start(PipelineExecutionContext&)
     encoder->bit_rate = static_cast<int64_t>(config.bitRate);
     encoder->gop_size = static_cast<int>(config.keyFrameInterval);
     encoder->max_b_frames = 0; /// A live stream: every packet can be shown as soon as it arrives.
+    encoder->thread_count = 4;
+    encoder->thread_type = FF_THREAD_SLICE;
     if (const int result = avcodec_open2(encoder, codec, nullptr); result < 0)
     {
         throw UnknownSinkType("VideoSink: cannot open the MPEG-4 encoder: {}", avError(result));
@@ -217,7 +236,12 @@ void VideoSink::start(PipelineExecutionContext&)
         nullptr,
         nullptr,
         nullptr);
+    if (const char* path = std::getenv("NES_VIDEO_SINK_TRACE"); path != nullptr) /// NOLINT(concurrency-mt-unsafe)
+    {
+        trace = std::fopen(path, "w"); /// NOLINT(cppcoreguidelines-owning-memory)
+    }
     startOpener();
+    encoderThread = std::jthread([this](const std::stop_token& stopToken) { encodeLoop(stopToken); });
     NES_INFO("VideoSink started: {}", *this);
 }
 
@@ -270,9 +294,56 @@ void VideoSink::openOutput()
     NES_INFO("VideoSink: writing to {}", config.url);
 }
 
-void VideoSink::execute(const TupleBuffer& inputTupleBuffer, PipelineExecutionContext&)
+void VideoSink::execute(const TupleBuffer& inputTupleBuffer, PipelineExecutionContext& pec)
 {
     PRECONDITION(inputTupleBuffer, "Invalid input buffer in VideoSink.");
+    auto currentBuffer = std::optional{inputTupleBuffer};
+    while (currentBuffer)
+    {
+        bool accepted = false;
+        {
+            const std::scoped_lock lock(inputMutex);
+            if (input.size() < inputCapacity)
+            {
+                input.push_back(*currentBuffer);
+                accepted = true;
+            }
+        }
+        if (!accepted)
+        {
+            /// The encoder (or the viewer behind it) is behind: retry the buffer later and let the sources pause.
+            if (const auto retry = backpressureHandler.onFull(*currentBuffer, backpressureController))
+            {
+                pec.repeatTask(*retry, BACKPRESSURE_RETRY_INTERVAL);
+            }
+            return;
+        }
+        inputReady.notify_one();
+        currentBuffer = backpressureHandler.onSuccess(*currentBuffer, backpressureController);
+    }
+}
+
+void VideoSink::encodeLoop(const std::stop_token& stopToken)
+{
+    while (true)
+    {
+        TupleBuffer buffer;
+        {
+            std::unique_lock lock(inputMutex);
+            inputReady.wait(lock, stopToken, [this] { return !input.empty() || inputClosed; });
+            if (input.empty())
+            {
+                return; /// closed (stop) or a stop request, with nothing left
+            }
+            buffer = std::move(input.front());
+            input.pop_front();
+        }
+        takeInOrder(buffer);
+    }
+}
+
+void VideoSink::takeInOrder(const TupleBuffer& inputTupleBuffer)
+{
     const std::scoped_lock lock(mutex);
     if (!origin)
     {
@@ -280,7 +351,8 @@ void VideoSink::execute(const TupleBuffer& inputTupleBuffer, PipelineExecutionCo
     }
     if (inputTupleBuffer.getOriginId() != *origin)
     {
-        throw UnknownSinkType("VideoSink: expects the frames of one origin, but got origins {} and {}", *origin, inputTupleBuffer.getOriginId());
+        NES_ERROR("VideoSink: expects the frames of one origin, but got origins {} and {}; dropping a buffer", *origin, inputTupleBuffer.getOriginId());
+        return;
     }
     /// Restore the order of the sequence numbers: a sequence is complete once its last chunk and all chunks before it arrived.
     auto& sequence = pending[inputTupleBuffer.getSequenceNumber().getRawValue()];
@@ -311,6 +383,15 @@ void VideoSink::encodeBuffer(const TupleBuffer& buffer)
     for (uint64_t row = 0; row < buffer.getNumberOfTuples(); ++row)
     {
         ++framesReceived;
+        if (trace != nullptr)
+        {
+            /// NES_VIDEO_SINK_TRACE: when each frame (in order) reached the encoder, on the monotonic clock of the inference trace.
+            std::fprintf(
+                trace,
+                "%lu %.6f\n",
+                framesReceived,
+                std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
+        }
         VariableSizedAccess access;
         std::memcpy(&access, rows + (row * tupleSize) + imageOffset, sizeof(access));
         const auto image = TupleBufferRef::loadAssociatedVarSizedValue(buffer, access);
@@ -399,6 +480,17 @@ void VideoSink::closeOutput(const bool writeTrailer)
 
 void VideoSink::stop(PipelineExecutionContext&)
 {
+    INVARIANT(backpressureHandler.empty(), "VideoSink: buffers wait for a retry at stop");
+    /// The encoder thread encodes what is queued, then ends.
+    {
+        const std::scoped_lock lock(inputMutex);
+        inputClosed = true;
+    }
+    inputReady.notify_all();
+    if (encoderThread.joinable())
+    {
+        encoderThread.join();
+    }
     /// A viewer that never connected must not keep the query from ending.
     openState.first = true;
     if (opener.joinable())
@@ -421,6 +513,11 @@ void VideoSink::stop(PipelineExecutionContext&)
         writePackets();
     }
     closeOutput(true);
+    if (trace != nullptr)
+    {
+        std::fclose(trace); /// NOLINT(cppcoreguidelines-owning-memory)
+        trace = nullptr;
+    }
     NES_INFO("VideoSink completed: {} frames received, {} encoded, {} dropped", framesReceived, framesEncoded, framesDropped);
 }
 
