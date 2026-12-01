@@ -802,5 +802,74 @@ TEST_F(DistributedPlanningTest, MultiplePhysicalSources)
     ASSERT_EQ(sourcePlans.size(), 4);
 }
 
+TEST_F(DistributedPlanningTest, DeploymentWithCycle)
+{
+    const auto prepared = loadAndBind(
+        R"(
+        CREATE WORKER 'node1:8080' SET ('node1:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node2:8080' AS "DOWNSTREAM");
+        CREATE WORKER 'node2:8080' SET ('node2:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node3:8080' AS "DOWNSTREAM");
+        CREATE WORKER 'node3:8080' SET ('node3:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node4:8080' AS "DOWNSTREAM");
+        CREATE WORKER 'node4:8080' SET ('node4:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node1:8080' AS "DOWNSTREAM");
+        CREATE LOGICAL SOURCE stream (ts UINT64 NOT NULL);
+        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('node1:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('node3:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+        )",
+        "SELECT * FROM stream WHERE ts > 100 INTO sink");
+
+    const auto plan = prepared.optimize();
+
+    const auto plan1 = plan.at(Host{"node1:8080"});
+    const auto plan2 = plan.at(Host{"node2:8080"});
+    const auto plan3 = plan.at(Host{"node3:8080"});
+
+    ASSERT_TRUE(plan1.size() == 1);
+    ASSERT_EQ(plan1.at(0).getRootOperators().size(), 1);
+    auto plan1op0 = plan1.at(0).getRootOperators().at(0);
+    ASSERT_TRUE(plan1op0.tryGetAs<SinkLogicalOperator>());
+    auto plan1op1 = plan1op0.getChildren().at(0);
+    ASSERT_TRUE(plan1op1.tryGetAs<SelectionLogicalOperator>());
+    auto plan1op2 = plan1op1.getChildren().at(0);
+    ASSERT_TRUE(plan1op2.tryGetAs<SourceDescriptorLogicalOperator>());
+
+
+    ASSERT_TRUE(plan2.size() == 1);
+    ASSERT_EQ(plan2.at(0).getRootOperators().size(), 1);
+    auto plan2op0 = plan2.at(0).getRootOperators().at(0);
+    ASSERT_TRUE(plan2op0.tryGetAs<SinkLogicalOperator>());
+    auto plan2op1 = plan2op0.getChildren().at(0);
+    ASSERT_TRUE(plan2op1.tryGetAs<SourceDescriptorLogicalOperator>());
+
+    ASSERT_TRUE(plan3.size() == 1);
+    ASSERT_EQ(plan3.at(0).getRootOperators().size(), 1);
+    auto plan3op0 = plan3.at(0).getRootOperators().at(0);
+    ASSERT_TRUE(plan3op0.tryGetAs<SinkLogicalOperator>());
+    auto plan3op1 = plan3op0.getChildren().at(0);
+    ASSERT_TRUE(plan3op1.tryGetAs<SourceDescriptorLogicalOperator>());
+
+    ASSERT_FALSE(plan.contains(Host{"node4:8080"}));
+}
+
+TEST_F(DistributedPlanningTest, DeploymentWithFullyConnectedGraph)
+{
+    const auto prepared = loadAndBind(
+        R"(
+        CREATE WORKER 'node1:8080' SET ('node1:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node2:8080' AS "DOWNSTREAM", 'node3:8080' AS "DOWNSTREAM", 'node4:8080' AS "DOWNSTREAM");
+        CREATE WORKER 'node2:8080' SET ('node2:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node3:8080' AS "DOWNSTREAM", 'node4:8080' AS "DOWNSTREAM", 'node1:8080' AS "DOWNSTREAM");
+        CREATE WORKER 'node3:8080' SET ('node3:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node4:8080' AS "DOWNSTREAM", 'node1:8080' AS "DOWNSTREAM", 'node2:8080' AS "DOWNSTREAM");
+        CREATE WORKER 'node4:8080' SET ('node4:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node1:8080' AS "DOWNSTREAM", 'node2:8080' AS "DOWNSTREAM", 'node3:8080' AS "DOWNSTREAM");
+        CREATE LOGICAL SOURCE stream (ts UINT64 NOT NULL);
+        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('node1:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('node3:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+        )",
+        "SELECT * FROM stream WHERE ts > 100 INTO sink");
+
+    const auto plan = prepared.optimize();
+
+    ASSERT_TRUE(plan.contains(Host{"node1:8080"}));
+    ASSERT_TRUE(plan.contains(Host{"node3:8080"}));
+    ASSERT_FALSE(plan.contains(Host{"node2:8080"}));
+    ASSERT_FALSE(plan.contains(Host{"node4:8080"}));
+}
+
 ///NOLINTEND(bugprone-unchecked-optional-access, readability-identifier-length)
 }

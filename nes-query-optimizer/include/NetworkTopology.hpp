@@ -15,7 +15,8 @@
 #pragma once
 
 #include <cstddef>
-#include <cstdint>
+#include <map>
+#include <optional>
 #include <ostream>
 #include <unordered_map>
 #include <utility>
@@ -28,17 +29,15 @@
 namespace NES
 {
 
-/// Implements a directed acyclic graph (DAG).
+/// Implements a network graph.
 /// For each node, stores upstream and downstream nodes, enabling traversal in both directions.
 /// Provides utility methods, such as retrieving paths between two nodes.
 class NetworkTopology
 {
     struct Node
     {
-        using Id = Host;
-
-        std::vector<Id> upstreamNodes;
-        std::vector<Id> downstreamNodes;
+        std::vector<Host> upstreamNodes;
+        std::vector<Host> downstreamNodes;
 
         friend std::ostream& operator<<(std::ostream& os, const Node& node)
         {
@@ -49,50 +48,31 @@ class NetworkTopology
         }
     };
 
-    std::unordered_map<Node::Id, Node> dag;
+    std::unordered_map<Host, Node> graph;
+    std::map<Host, std::map<Host, std::optional<Host>>> prev;
 
 public:
-    using NodeId = Node::Id;
+    [[nodiscard]] std::vector<Host> getUpstreamNodesOf(const Host& node) const;
+    [[nodiscard]] std::vector<Host> getDownstreamNodesOf(const Host& node) const;
 
-    /// Represents a path of directly connected nodes in the topology
-    struct Path
-    {
-        std::vector<NodeId> path;
+    /// @return the shortest path from `src` to `dest` in NetworkTopology,
+    /// an empty list if no such path exists.
+    [[nodiscard]] std::vector<Host> getPath(const Host& src, const Host& dest) const;
 
-        auto operator<=>(const Path& other) const = default;
-        friend std::ostream& operator<<(std::ostream& os, const Path& path);
+    /// @return true if a path exists from host `src` to Host `dest`
+    [[nodiscard]] bool hasPath(const Host& src, const Host& dest) const;
 
-        [[nodiscard]] auto begin() const { return path.begin(); }
+    /// @return the distance between `src` and `dest` if path exists, `std::nullopt` otherwise
+    [[nodiscard]] std::optional<float> getDistance(const Host& src, const Host& dest) const;
 
-        [[nodiscard]] auto end() const { return path.end(); }
-    };
+    [[nodiscard]] size_t size() const { return graph.size(); }
 
-    /// Upstream --> from the DAG sink to the DAG source
-    /// Downstream --> from the DAG source to the DAG sink
-    enum Direction : uint8_t
-    {
-        Upstream,
-        Downstream
-    };
+    [[nodiscard]] auto begin() const { return graph.cbegin(); }
 
-    [[nodiscard]] static constexpr Direction reverse(Direction direction) { return direction == Upstream ? Downstream : Upstream; }
+    [[nodiscard]] auto end() const { return graph.cend(); }
 
-    [[nodiscard]] std::vector<NodeId> getUpstreamNodesOf(const NodeId& node) const;
-    [[nodiscard]] std::vector<NodeId> getDownstreamNodesOf(const NodeId& node) const;
+    [[nodiscard]] bool contains(const Host& id) const { return graph.contains(id); }
 
-    /// Return the set of all possible paths from source to dest in the given direction
-    [[nodiscard]] std::vector<Path> findPaths(const NodeId& src, const NodeId& dest, Direction direction) const;
-
-    [[nodiscard]] size_t size() const { return dag.size(); }
-
-    [[nodiscard]] auto begin() const { return dag.cbegin(); }
-
-    [[nodiscard]] auto end() const { return dag.cend(); }
-
-    [[nodiscard]] bool contains(const NodeId& id) const { return dag.contains(id); }
-
-    static NetworkTopology create(const std::vector<NodeId>& nodes, const std::vector<std::pair<NodeId, NodeId>>& edges);
+    static NetworkTopology create(const std::vector<Host>& nodes, const std::vector<std::pair<Host, Host>>& edges);
 };
-
-void renderTopology(const NetworkTopology& graph, std::ostream& os);
 }

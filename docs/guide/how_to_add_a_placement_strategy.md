@@ -133,10 +133,10 @@ Recommended behavior:
 - Throw `PlacementFailure` for user-facing infeasibility.
 - Use `PRECONDITION` or `INVARIANT` for internal bugs.
 
-`BottomUpOperatorPlacer` follows by building a placement map from `OperatorId` to `NetworkTopology::NodeId`, then recursively attaching `PlacementTrait` to every operator:
+`BottomUpOperatorPlacer` follows by building a placement map from `OperatorId` to `Host`, then recursively attaching `PlacementTrait` to every operator:
 
 ```c++
-LogicalOperator addPlacementTrait(const LogicalOperator& op, const std::unordered_map<OperatorId, NetworkTopology::NodeId>& placement)
+LogicalOperator addPlacementTrait(const LogicalOperator& op, const std::unordered_map<OperatorId, Host>& placement)
 {
     auto oldTraitSet = op.getTraitSet();
     USED_IN_DEBUG auto addedTrait = oldTraitSet.tryInsert(PlacementTrait(placement.at(op.getId())));
@@ -164,7 +164,7 @@ A simple strategy can be structured as:
 1. Read a topology snapshot from the worker catalog.
 2. Validate source and sink hosts.
 3. Iterate over the plan with `BFSRange(logicalPlan.getRootOperators().front())`.
-4. Choose a `NetworkTopology::NodeId` for each operator.
+4. Choose a `Host` for each operator.
 5. Attach placement traits recursively.
 
 ## 5. Testing
