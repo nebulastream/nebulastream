@@ -13,7 +13,11 @@ The CLI writes the same JSON for the queries of a topology file: nes-cli -t <top
 With --systest, for the requests of a systest run (DumpSteps.java --requests): one page per test file and an index.
 uv run render_steps.py --systest <steps.json> <nes-systests directory> <out directory>
 
---viz <viz-standalone.js> first puts viz.js into the pages (otherwise they load it from a CDN).
+--viz <viz-standalone.js> first puts viz.js into the pages (otherwise they load it from a CDN). --titles <file> (after
+--viz) gives each query a title and a group, one "group | title" line per query, for the overview at the top.
+
+Each step that is no rule program explains how it works and what it does (STEP_HOW); each rule step shows its HEP
+program, read from Planner.java next to this script (PROGRAMS).
 
 The queries are formatted (sqlparse) and highlighted (Pygments): uv installs both (the script metadata above).
 """
@@ -27,7 +31,7 @@ import sys
 import sqlparse
 from pygments import highlight
 from pygments.formatters import HtmlFormatter
-from pygments.lexers import SqlLexer
+from pygments.lexers import JavaLexer, SqlLexer
 
 EXAMPLES_INTRO = """<h1>Calcite planner steps</h1>
 <p>Each query is planned by <code>Planner.plan</code> with <code>detailed_steps</code>. Every step shows the plan after it,
@@ -72,6 +76,12 @@ pre { background: #f9fafb; padding: .6rem; border-radius: 6px; overflow-x: auto;
 .nav button { margin-right: .3rem; }
 .legend span { display: inline-block; padding: .1rem .5rem; border-radius: 4px; margin-right: .4rem; border: 1px solid #9ca3af; font-size: .85rem; }
 .error { color: #b91c1c; white-space: pre-wrap; }
+.how { background: #eff6ff; border-left: 3px solid #60a5fa; padding: .2rem .8rem; margin: .4rem 0 .8rem; font-size: .9rem; } .how p { margin: .3rem 0; } .how ul { margin: .2rem 0 .2rem 1.2rem; padding-left: .8rem; }
+details.program { margin: .4rem 0 .8rem; } details.program > summary { cursor: pointer; color: #374151; font-size: .9rem; }
+.program-note { color: #6b7280; font-size: .85rem; margin: .3rem 0; } pre.java { background: #f8fafc; border: 1px solid #e5e7eb; font-size: .82rem; }
+nav.overview { columns: 2; column-gap: 3rem; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: .4rem 1.2rem .8rem; }
+nav.overview h2 { column-span: all; border: 0; margin: .6rem 0 0; padding: 0; } nav.overview h3 { font-size: .95rem; margin: .8rem 0 .2rem; break-after: avoid; }
+nav.overview ol { margin: 0; padding-left: 1.6rem; } nav.overview li { margin: .1rem 0; }
 .badge { display: inline-block; font-size: .7rem; font-weight: 600; padding: 0 .35rem; border-radius: 4px; margin-right: .35rem; vertical-align: middle; }
 .badge.calcite { background: #e0e7ff; color: #3730a3; border: 1px solid #a5b4fc; }
 .badge.ours { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
@@ -269,6 +279,97 @@ def rule_badge(rule):
     return '<span class="badge %s">%s</span>' % (("ours", "ours") if rule.get("ours") else ("calcite", "Calcite"))
 
 
+# How each step that is no rule program works and what it does (shown above its graphs), by step name.
+PASS = "Our pass: walks every operator once (RelHomogeneousShuttle) and rewrites the expressions in it (RexShuttle). Not a rule: nothing matches a pattern, nothing fires twice."
+CALLED = "Calcite class, called once by our code. Not a rule."
+STEP_HOW = {
+    "converted from SQL": ("Calcite: SqlToRelConverter, called once.",
+        "Turns the validated SQL into a tree of logical operators (RelNodes). On the way, convertlets (StandardConvertletTable) rewrite some calls, e.g. SQRT(x) becomes POWER(x, 0.5)."),
+    "decorrelated": (CALLED + " (RelDecorrelator)",
+        "Turns correlated subqueries, whose inner query refers to the outer row, into joins and aggregations."),
+    "unused fields trimmed": (CALLED + " (RelFieldTrimmer)",
+        "Removes the fields that no operator above uses: projections right above the sources, unused aggregates dropped. An operator whose row got narrower is marked, even if its label looks the same."),
+    "implicit casts made explicit": (PASS, [
+        "Makes Calcite's implicit type conversions explicit, as casts, so that every call matches a Substrait function signature (u64 * u64) and the engine computes in the types Calcite derived:",
+        "Each CASE result gets the type of the CASE.",
+        "An untyped NULL (as in NULL < NULL) gets a type.",
+        "POWER(x, 0.5), which Calcite made of SQRT(x), becomes SQRT(x) again.",
+        "ABS of an unsigned value becomes the value itself.",
+        "The operands of unsigned arithmetic and comparisons are cast to the type the operation computes in, e.g. val * 2 becomes val * CAST(2 AS BIGINT UNSIGNED)."]),
+    "watermark assigners added after the sources": ("Our pass (Watermarks.assign).",
+        "Puts a watermark assigner directly after each source that a window reads, so that every row of the source, also one a later filter drops, advances the watermark."),
+    "operators placed on workers": ("Our algorithm (Placement): an integer linear program, solved with ojAlgo.", [
+        "Picks a worker for every operator. Variables: x[o][w] = 1 if operator o runs on worker w. Constraints:",
+        "Each operator runs on exactly one worker.",
+        "A physical source runs on its own worker, the sink on the sink's worker.",
+        "A worker runs at most max_operators operators; sources and the sink do not count.",
+        "TUMBLE/HOP (and column projections above it) runs on its consumer's worker and does not count: the join above it assigns the windows.",
+        "An operator sends its rows only to its own worker or to a worker downstream of it.",
+        "Goal: minimize the cost of the cuts. A cut is an operator whose consumer runs on another worker; it costs (1024 + the bytes it sends) \u00d7 the hops between the two workers. The bytes are Calcite's estimate: row count \u00d7 average row size (cardinalities).",
+        "Then each cut becomes a network sink and a network source, along the shortest path; the result is one plan per worker."]),
+    "converted to physical operators": ("Calcite's VolcanoPlanner, with our operators and converter rules.",
+        "Converts each logical operator (convention NONE) into NebulaStream's physical operators (convention NES), almost one to one. A window join becomes a JoinBuild per side and a JoinProbe."),
+    "pipelines formed": ("Our pass (Pipelines.finish), the last one over the physical operators.",
+        "The pipeline boundaries follow from the operator types: a Scan or a probe starts a pipeline, an Emit or a build ends one. This pass resolves the two helper operators that are no engine operators: UnionAll (the operators above it are copied into the pipeline of each input) and Retain (the Emit that ends the pipeline keeps only the retained fields). Afterwards every pipeline is final."),
+    "memory layouts chosen": ("Our pass (Layouts.assign).",
+        "Gives each edge between pipelines a memory layout (rows or columns), which its Emit writes and its Scan reads. A source or sink on the edge fixes the layout to its own format."),
+}
+
+
+# The HEP program of each rule step, read from the planner's source next to this script (programs()).
+PLANNER_JAVA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "main", "java", "nes", "calcite", "Planner.java")
+
+
+def programs(planner_java):
+    """Step name -> (program name, its comment, its definition), read from Planner.java; empty without it."""
+    if not os.path.exists(planner_java):
+        return {}
+    source = open(planner_java).read()
+    defined = {}
+    for m in re.finditer(r"((?:[ \t]*///[^\n]*\n)*)[ \t]*private static final HepProgram (\w+) = (HepProgram\.builder\(\).*?\.build\(\));", source, re.S):
+        comment = " ".join(line.strip().removeprefix("///").strip() for line in m.group(1).splitlines())
+        defined[m.group(2)] = (comment if len(m.group(1).splitlines()) <= 4 else "", m.group(3))
+    steps = {}
+    for m in re.finditer(r'steps\.rules\(\s*"([^"]+)",\s*"[^"]*",\s*(HepProgram\.builder\(\).*?\.build\(\)|\w+)', source, re.S):
+        name, program = m.group(1), m.group(2)
+        if program in defined:
+            steps[name] = (program,) + defined[program]
+        else:
+            steps[name] = ("inline", "", program)
+    return steps
+
+
+def code(definition):
+    lines = definition.splitlines()
+    indent = min((len(l) - len(l.lstrip()) for l in lines[1:] if l.strip()), default=0)
+    text = "\n".join([lines[0]] + [l[indent - 4:] if len(l) >= indent - 4 else l for l in lines[1:]])
+    text = text.replace("org.apache.calcite.plan.hep.", "").replace("nes.calcite.rules.", "")
+    return highlight(text, JavaLexer(), HtmlFormatter(nowrap=True))
+
+
+PROGRAMS = programs(PLANNER_JAVA)
+
+
+def how_html(step):
+    """The step's How/What box and its HEP program, if it has them."""
+    parts = []
+    if step["name"] in STEP_HOW:
+        kind, what = STEP_HOW[step["name"]]
+        if isinstance(what, list):
+            items = [x for x in what[1:] if not x.startswith(("Goal:", "Then "))]
+            after = [x for x in what[1:] if x.startswith(("Goal:", "Then "))]
+            what = (html.escape(what[0]) + "<ul>" + "".join("<li>%s</li>" % html.escape(item) for item in items) + "</ul>"
+                    + "".join("<p>%s</p>" % html.escape(x).replace("Goal:", "<b>Goal:</b>", 1) for x in after))
+        else:
+            what = html.escape(what)
+        parts.append('<div class="how"><p><b>How:</b> %s</p><p><b>What:</b> %s</p></div>' % (html.escape(kind), what))
+    if step["name"] in PROGRAMS:
+        name, comment, definition = PROGRAMS[step["name"]]
+        parts.append('<details class="program" open><summary>HEP program <code>%s</code></summary>%s<pre class="java">%s</pre></details>' % (
+            html.escape(name), '<p class="program-note">%s</p>' % html.escape(comment) if comment else "", code(definition)))
+    return "".join(parts)
+
+
 def step_html(step, previous, last):
     """previous: the step before (its plan is this step's input), or None for the first step."""
     rules = step["rules"]
@@ -282,6 +383,7 @@ def step_html(step, previous, last):
     parts = ['<details class="step%s"%s><summary>%s%s<span class="meta">%s</span></summary><div class="body">' % (
         " same" if same else "", " open" if last else "", origin_badge(origin) if origin else "", html.escape(step["name"]),
         html.escape(", ".join(meta)))]
+    parts.append(how_html(step))
     if origin:
         parts.append('<p class="origin">%s</p>' % html.escape(origin))
     before_label = 'input <span class="of">(after &ldquo;%s&rdquo;)</span>' % html.escape(previous["name"]) if previous else "input"
@@ -322,7 +424,10 @@ def query_html(title, query):
     section = ['<h2 id="%s">%s</h2><code class="sql">%s</code>' % (html.escape(title.replace(" ", "-")), html.escape(title),
                                                                      sql_html(query["sql"]))]
     if query["error"]:
-        section.append('<p class="error">%s</p>' % html.escape(query["error"]))
+        first, _, rest = query["error"].partition("\n")
+        section.append('<p class="error"><b>Planning stopped:</b> %s</p>' % html.escape(first))
+        if rest:
+            section.append('<details class="error-plan"><summary>plan at the error</summary><pre>%s</pre></details>' % html.escape(rest))
     previous = None
     for i, step in enumerate(query["steps"]):
         section.append(step_html(step, previous, i == len(query["steps"]) - 1))
@@ -336,16 +441,35 @@ viz_script = VIZ_CDN
 
 def page(title, intro, sections):
     body = "\n".join(sections)
-    return (PAGE.replace("@@VIZ@@", viz_script).replace("@@SQL_STYLE@@", SQL_FORMATTER.get_style_defs("code.sql"))
+    return (PAGE.replace("@@VIZ@@", viz_script).replace("@@SQL_STYLE@@", SQL_FORMATTER.get_style_defs("code.sql") + "\n" + HtmlFormatter().get_style_defs("pre.java"))
             .replace("@@TITLE@@", html.escape(title)).replace("@@INTRO@@", intro).replace("@@CONTENT@@", content_script(body))
             .replace("@@SECTIONS@@", body))
 
 
-def examples(steps_json, out_html):
+def examples(steps_json, out_html, titles_file=None):
+    """titles_file: one "group | title" line per query, in order; without it, the overview shows each query's start."""
     queries = json.load(open(steps_json))
-    sections = [query_html("Query %d" % n, query) for n, query in enumerate(queries, 1)]
+    if titles_file:
+        titles = [[part.strip() for part in line.split("|", 1)] for line in open(titles_file) if line.strip()]
+        if len(titles) != len(queries):
+            sys.exit("%s has %d titles for %d queries" % (titles_file, len(titles), len(queries)))
+    else:
+        titles = [["Queries", " ".join(q["sql"].split())[:100] + ("\u2026" if len(q["sql"]) > 100 else "")] for q in queries]
+    overview, group = ['<nav class="overview"><h2>Queries</h2>'], None
+    for n, (g, t) in enumerate(titles, 1):
+        if g != group:
+            overview.append(("</ol>" if group is not None else "") + '<h3>%s</h3><ol start="%d">' % (html.escape(g), n))
+            group = g
+        overview.append('<li><a href="#Query-%d">%s</a></li>' % (n, html.escape(t)))
+    overview.append("</ol></nav>")
+    sections = []
+    for n, (query, (g, t)) in enumerate(zip(queries, titles), 1):
+        section = query_html("Query %d" % n, query)
+        if titles_file:
+            section = section.replace(">Query %d</h2>" % n, ">Query %d: %s</h2>" % (n, html.escape(t)), 1)
+        sections.append(section)
     with open(out_html, "w") as out:
-        out.write(page("Calcite planner steps", EXAMPLES_INTRO, sections))
+        out.write(page("Calcite planner steps", EXAMPLES_INTRO + "".join(overview), sections))
 
 
 def file_key(relative):
@@ -451,7 +575,11 @@ def main():
     if sys.argv[1] == "--systest":
         systest(sys.argv[2], sys.argv[3], sys.argv[4])
     else:
-        examples(sys.argv[1], sys.argv[2])
+        titles = None
+        if sys.argv[1] == "--titles":  # a title (and group) per query, for the overview
+            titles = sys.argv[2]
+            del sys.argv[1:3]
+        examples(sys.argv[1], sys.argv[2], titles)
 
 
 if __name__ == "__main__":
