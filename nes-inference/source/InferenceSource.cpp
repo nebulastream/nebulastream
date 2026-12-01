@@ -489,6 +489,15 @@ void InferenceSource::runAsync(const std::stop_token& stopToken)
                     {
                         break;
                     }
+                    {
+                        /// As the threads of the synchronous path: no new buffer while `threads` results wait for the next
+                        /// pipeline, so that a fast model does not pile up buffers before a slower one.
+                        const std::scoped_lock lock(mutex);
+                        if (results.size() + pending.size() >= config.threads)
+                        {
+                            break;
+                        }
+                    }
                     auto popped = (*channel)->tryPop();
                     if (!popped.buffer)
                     {
@@ -529,7 +538,12 @@ void InferenceSource::runAsync(const std::stop_token& stopToken)
             }
             if (!progress)
             {
-                if (calls.empty() && pending.empty())
+                bool resultsFull = false;
+                {
+                    const std::scoped_lock lock(mutex);
+                    resultsFull = results.size() >= config.threads;
+                }
+                if (calls.empty() && pending.empty() && !resultsFull)
                 {
                     /// Nothing in flight: wait for the next buffer.
                     auto popped = (*channel)->pop(stopToken);

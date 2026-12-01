@@ -27,7 +27,7 @@ rm -rf "$out" && mkdir -p "$out"
 nvidia-smi --query-gpu=timestamp,utilization.gpu,memory.used --format=csv,noheader -l 1 > "$out/gpu.txt" 2>&1 &
 sampler=$!
 NES_ONNXRUNTIME_STATS=1 NES_INFERENCE_TRACE_DIR=$out/trace M4_ONNX_DIR=${M4_ONNX_DIR:-/data-ssd/lukas/kaggle-nfl/m2/onnx-m4-noloop} \
-    M4_CPUS=64-127 M4_MEMORY_BYTES=${M4_MEMORY_BYTES:-68719476736} \
+    M4_CPUS=${M4_CPUS:-64-127} M4_MEMORY_BYTES=${M4_MEMORY_BYTES:-68719476736} \
     M4_SET_DET1="${M4_SET_DET1:-'GPU' AS DEVICE, $threads AS THREADS}" \
     M4_SET_DET2="${M4_SET_DET2:-'GPU' AS DEVICE, $threads AS THREADS}" \
     M4_SET_MAPPER="${M4_SET_MAPPER:-'GPU' AS DEVICE, $threads AS THREADS}" \
