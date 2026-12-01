@@ -1598,7 +1598,13 @@ class EnsembleState:
 
     def add_frame(self, frame: int, helmets: List[Helmets], simmats, players, xy):
         for i in range(len(self.states)):
-            self.states[i].add_frame(frame, helmets[i], simmats[i], list(players), xy.copy())
+            state = self.states[i]
+            try:
+                state.add_frame(frame, helmets[i], simmats[i], list(players), xy.copy())
+            except ValueError as error:
+                raise ValueError(f"detector {i}, step {state.step} / {state.tracker.step}: {error}")
+            except IndexError as error:
+                raise IndexError(f"detector {i}, step {state.step} / {state.tracker.step}: {error}")
 
     def finish(self):
         """The submission rows (frame, left, width, top, height, label), as VideoState.finish."""
@@ -1608,7 +1614,10 @@ class EnsembleState:
         trackers = [state.tracker for state in self.states]
         rows = []
         for frame in range(first.start_frame, first.frames[-1] + 1):
-            boxes, labels = ensemble_reassign(trackers, frame)
+            try:
+                boxes, labels = ensemble_reassign(trackers, frame)
+            except ValueError as error:
+                raise ValueError(f"fusion of frame {frame}: {error}")
             seen = set()
             for i in range(len(boxes)):
                 b = boxes[i]

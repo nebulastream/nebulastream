@@ -1696,8 +1696,9 @@ sink 4-7 s after the mapper: a frame waits for its steps window (150 frames) and
 
 ## M5: the ensemble of four detectors (2026-12-01)
 
-K_mat's final solution runs four stage-2 detectors (EfficientNetV2 S, M, L, XL) per frame. Their boxes are fused per frame
-(weighted box fusion), each model gets its own tracker, and a last fusion combines the four tracks. M4 used only det_v2s.
+K_mat's final solution runs four stage-2 detectors (EfficientNetV2 S, M, L, XL) per frame. Each detector has its own mapper
+call, registration and tracker; the per-frame box fusion in his code is commented out. After the last frame,
+wbf_ensemble_reassign_player_label fuses the four trackers (boxes and player votes). M4 used only det_v2s. Overview: M5_OVERVIEW.md.
 
 ### M5: speed of the four detectors on one GPU (2026-12-01)
 

@@ -13,14 +13,15 @@
 # TensorRT FP16, steps 3-5 in 120:30 windows (the settings of the M4 long run). Each set (comma-separated, e.g. v2s,v2m)
 # writes /data-ssd/lukas/kaggle-nfl/m4/m5_<SET with + for ,>/ and appends "SET score unweighted wall_seconds" to
 # /data-ssd/lukas/kaggle-nfl/m5/results/ensemble_scores.txt.
+# M5_STITCHED replaces the input (another stitch_inputs.py directory), M5_PREFIX prefixes the run names.
 # Usage: run_m5_ensemble.sh SET [SET ...]
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 # The sessions of a model go to the GPUs in turn: 3 sessions use all three GPUs.
 S="'GPU' AS DEVICE, 3 AS THREADS, 3 AS SESSIONS"
 for set in "$@"; do
-    name=m5_${set//,/+}
-    M5_MODELS=$set M4_STITCHED=/data-ssd/lukas/kaggle-nfl/m4/stitched_all1 M4_RUN_VIDEO=stitched_all M4_STEPS_WINDOW=120:30 \
+    name=m5_${M5_PREFIX:-}${set//,/+}
+    M5_MODELS=$set M4_STITCHED=${M5_STITCHED:-/data-ssd/lukas/kaggle-nfl/m4/stitched_all1} M4_RUN_VIDEO=stitched_all M4_STEPS_WINDOW=120:30 \
         NES_ONNXRUNTIME_DEVICES=${NES_ONNXRUNTIME_DEVICES:-0,1,2} M4_EXTRA="--worker.unpooled_memory_fraction=0.9" M4_MEMORY_BYTES=68719476736 \
         M4_DET2_RESIZE=1 MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=68719476736 MALLOC_TOP_PAD_=1073741824 \
         NES_ONNXRUNTIME_ARENA_SHRINK=0 NES_TENSORRT_FP16=1 NES_ONNXRUNTIME_TENSORRT=1 \

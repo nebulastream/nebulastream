@@ -17,8 +17,9 @@ Inputs, in `/data-ssd/lukas/kaggle-nfl/`:
 Per play and view, in frame order:
 
 1. **Detect helmets.** Stage 1 detects at 704×1280. A running mean of the helmet size over the last ~20 frames
-   (`HelmetSizeHist`) sets the zoom of stage 2, which detects again on the zoomed frame. The submission averages 4
-   detectors (weighted box fusion); the notebook's single-model mode uses one.
+   (`HelmetSizeHist`) sets the zoom of stage 2, which detects again on the zoomed frame. The submission runs 4
+   detectors, each with its own steps 2-4; step 5 fuses their trackers (see M5_OVERVIEW.md); the notebook's single-model
+   mode uses one.
 2. **Map and team features.** The map model gives, for each box, the player's position on the field as seen from the
    camera. The team model gives a 128-value embedding for each box.
 3. **Register (ICP).** A 4-parameter fit (shift x/y, rotation, zoom) matches the box positions to the tracking positions
