@@ -17,10 +17,9 @@
 use crate::ml_model;
 use crate::query;
 use crate::query::query_fragment;
-use crate::request::Watched;
 use crate::sink;
 use crate::source::{logical, physical};
-use crate::statement::StatementResult;
+use crate::statement::{StatementResult, Watched};
 use crate::worker;
 use sea_orm::Iden;
 use std::fmt;

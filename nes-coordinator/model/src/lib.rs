@@ -45,7 +45,7 @@
 //! [`statement::ParsedStatement`] is the enum of typed coordinator operations.
 //! [`statement::ParsedStatement::execute_with`] runs one operation inside a transaction
 //! and returns a [`statement::StatementResult`].
-//! A [`request::Request`] holds a [`request::Statement`], which is an operation or raw SQL.
+//! A [`request::Request`] holds a [`statement::Statement`], which is an operation or raw SQL.
 //! Statements on queries can also state when the request should reply.
 //!
 //! # CRUD operations
