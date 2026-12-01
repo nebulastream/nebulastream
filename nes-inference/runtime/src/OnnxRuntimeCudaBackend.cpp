@@ -24,6 +24,7 @@
 #include <condition_variable>
 #include <iostream>
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -264,6 +265,22 @@ struct CudaRuntime
 bool asyncInference()
 {
     static const bool enabled = environmentNumber("NES_INFERENCE_ASYNC", 1) != 0;
+    return enabled;
+}
+
+/// Prototype: with NES_INFERENCE_DEVICE_LOCK=1, one asynchronous inference at a time enqueues its work per GPU. TensorRT sets kernel
+/// attributes (cuFuncSetAttribute) during each enqueue, which takes a lock of the GPU's CUDA context exclusively, while each launch
+/// takes it shared: with several threads launching on one GPU, they wait for each other in the driver, and the throughput falls
+/// (mapper on one GPU, 2 to 7 sessions: 154 to 109 calls/s). With this mutex, the threads take turns instead (124 calls/s with 7).
+std::mutex& deviceLaunchMutex(const int device)
+{
+    static std::array<std::mutex, 64> mutexes;
+    return mutexes.at(static_cast<size_t>(device));
+}
+
+bool deviceLaunchLock()
+{
+    static const bool enabled = environmentNumber("NES_INFERENCE_DEVICE_LOCK", 0) != 0;
     return enabled;
 }
 
@@ -801,6 +818,11 @@ public:
         const auto& cuda = CudaRuntime::get();
         try
         {
+            std::unique_lock<std::mutex> launching;
+            if (deviceLaunchLock())
+            {
+                launching = std::unique_lock(deviceLaunchMutex(pooled->device));
+            }
             const auto runStart = std::chrono::steady_clock::now();
             cuda.check(cuda.setDevice(pooled->device), "cudaSetDevice");
             Ort::IoBinding binding(pooled->session);
