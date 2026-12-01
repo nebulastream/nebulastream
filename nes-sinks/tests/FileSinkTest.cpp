@@ -16,14 +16,14 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <utility>
-#include <DataTypes/DataType.hpp>
-#include <DataTypes/DataTypeProvider.hpp>
-#include <DataTypes/UnboundField.hpp>
+#include <Configurations/ConfigLiteral.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
+#include <Identifiers/QualifiedIdentifier.hpp>
 #include <Runtime/Allocator/NesDefaultMemoryAllocator.hpp>
 #include <Runtime/BufferManager.hpp>
 #include <Runtime/Execution/OperatorHandler.hpp>
@@ -31,6 +31,7 @@
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Sinks/FileSink.hpp>
+#include <Sinks/SinkConfigSchema.hpp>
 #include <Sinks/SinkDescriptor.hpp>
 #include <gtest/gtest.h>
 #include <BackpressureChannel.hpp>
@@ -80,12 +81,23 @@ protected:
 
     static SinkDescriptor makeDescriptor()
     {
-        const Schema<UnqualifiedUnboundField, Ordered> schema{
-            {Identifier::parse("id"), DataTypeProvider::provideDataType(DataType::Type::UINT64)}};
-        const std::unordered_map<Identifier, std::string> sinkConfig{
-            {Identifier::parse("FILE_PATH"), "/dev/null"}, {Identifier::parse("OUTPUT_FORMAT"), "CSV"}};
-        return SinkDescriptor::createAnonymous(INITIAL_SINK_ID, Identifier::parse("File"), schema, Host{"localhost"}, sinkConfig, {})
-            .value();
+        const auto configSchema = SinkConfigSchema::create(Identifier::parse("File"), Identifier::parse("CSV"));
+        if (!configSchema)
+        {
+            throw std::runtime_error("no config schema for the File sink");
+        }
+        const Schema<LiteralConfigValue, Ordered> values{
+            LiteralConfigValue{QualifiedIdentifier::parse("file_path"), "/dev/null"},
+            LiteralConfigValue{QualifiedIdentifier::parse("host"), "localhost"},
+            LiteralConfigValue{QualifiedIdentifier::parse("OUTPUT_FORMATTER.TYPE"), "CSV"}};
+        auto resolved = configSchema->resolveConfigs(values);
+        if (!resolved)
+        {
+            throw std::runtime_error("cannot resolve the File sink config");
+        }
+        auto [general, schema, plugin, formatter] = std::move(*resolved);
+        return SinkDescriptor::createAnonymous(
+            INITIAL_SINK_ID, std::move(schema), std::move(general), std::move(plugin), std::move(formatter));
     }
 
     TupleBuffer makeContentBuffer() const
