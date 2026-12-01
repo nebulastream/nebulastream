@@ -137,6 +137,77 @@ def assign_video(state):
     return "\n".join(out)
 
 
+def pack_one(data):
+    """The first part of a pack (milestone M5, one part per detector of the ensemble): int32 length, then the bytes."""
+    header = np.zeros(1, dtype=np.int32)
+    header[0] = np.int32(len(data))
+    return header.tobytes() + data
+
+
+def pack_add(packed, data):
+    """The pack with one more part (pack_one)."""
+    return packed + pack_one(data)
+
+
+def _unpack(packed):
+    parts = []
+    offset = 0
+    while offset < len(packed):
+        n = int(np.frombuffer(packed[offset:offset + 4], dtype=np.int32)[0])
+        parts.append(packed[offset + 4:offset + 4 + n])
+        offset += 4 + n
+    return parts
+
+
+def run_ensemble(view: str, frames, helmets, locations, simmats, teamvecs, trackings):
+    """Steps 3-5 of the ensemble (kaggle_tracking.EnsembleState) over the frames (all lists in frame order); helmets,
+    locations, simmats and teamvecs are packs (pack_one, pack_add) with one part per detector. The submission rows."""
+    count = len(_unpack(helmets[0])) if len(frames) > 0 else 1
+    state = kt.EnsembleState(view, count)
+    if len(frames) > 0:
+        state.set_start_frame(frames[0])
+    for r in range(len(frames)):
+        h_parts = _unpack(helmets[r])
+        l_parts = _unpack(locations[r])
+        s_parts = _unpack(simmats[r])
+        t_parts = _unpack(teamvecs[r])
+        players, xy = _tracking(trackings[r])
+        hs = []
+        sims = []
+        for m in range(count):
+            h = _f32(h_parts[m]).reshape(-1, 7)
+            n = h.shape[0]
+            hs.append(kt.Helmets(h[:, 0].copy(), h[:, 1].copy(), h[:, 2].copy(), h[:, 3].copy(), h[:, 4].copy(),
+                                 h[:, 5].copy(), h[:, 6].copy(), _f32(l_parts[m]).reshape(n, 2),
+                                 _f32(t_parts[m]).reshape(n, 128), np.zeros(n)))
+            sims.append(_f32(s_parts[m]).reshape(n, n))
+        try:
+            state.add_frame(frames[r], hs, sims, players, xy)
+        except ValueError as error:
+            raise ValueError(f"frame {frames[r]} (window {frames[0]}-{frames[len(frames) - 1]}): {error}")
+        except IndexError as error:
+            raise IndexError(f"frame {frames[r]} (window {frames[0]}-{frames[len(frames) - 1]}): {error}")
+    return state.finish()
+
+
+def assign_ensemble(state):
+    """assign_video for the ensemble: helmets, location, simmat and teamvec are packs with one part per detector."""
+    rows = state.rows
+    fnos = rows.fno
+    order = sorted(range(len(fnos)), key=lambda i: int(fnos[i]))
+    frames = [int(fnos[i]) for i in order]
+    helmets = [rows.helmets[i] for i in order]
+    locations = [rows.location[i] for i in order]
+    simmats = [rows.simmat[i] for i in order]
+    teamvecs = [rows.teamvec[i] for i in order]
+    trackings = [rows.tracking[i] for i in order]
+    view = rows.view[0]
+    out = []
+    for row in run_ensemble(view, frames, helmets, locations, simmats, teamvecs, trackings):
+        out.append(f"{row[0]},{row[1]},{row[2]},{row[3]},{row[4]},{row[5]}")
+    return "\n".join(out)
+
+
 _HEX = "0123456789abcdef"
 
 

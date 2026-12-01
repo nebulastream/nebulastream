@@ -27,6 +27,9 @@ M4_JOIN_TIME=1 joins the frames with the tracking table per frame (TIME clause) 
 M4_LIVE=URL sends the video with the boxes drawn in to the Video sink at URL (e.g. tcp://0.0.0.0:9999?listen=1) instead of the
 submission rows.
 M4_STITCHED=DIR runs the long input of stitch_inputs.py (all videos, one segment per video and loop; implies M4_JOIN_TIME).
+M5_MODELS=v2s,v2m,... runs K_mat's ensemble (milestone M5): one stage-2 detector per name (M5_DET2_DIR/onnx-det2-NAME/det2.onnx,
+default KAGGLE_DIR/m5; implies M4_DET2_RESIZE=1), each with its own mapper call on its helmets; steps 3-5 get packs with one
+part per detector (assign_ensemble). M4_SET_DET2 applies to every detector.
 Usage: python3 gen_m4_test.py KAGGLE_DIR GAME_PLAY VIEW [MAX_FRAMES]"""
 
 import os
@@ -173,7 +176,41 @@ dump_inputs = os.environ.get("M4_DUMP_INPUTS") == "1"
 FRAMES = ("SELECT fno, view, pixels AS frame FROM (SELECT frame AS number, image AS pixels FROM frames{limit})\n"
           "                     INNER JOIN TABLE (SELECT frame AS m_frame, fno, view FROM frame_meta) ON number = m_frame TIME(number, m_frame)").format(limit=limit) if stitched \
     else f"SELECT number + UINT64(1) AS fno, pixels AS frame FROM (SELECT frame AS number, image AS pixels FROM frames{limit})"
-MODELS = f"""MODEL_INFERENCE(mapper,
+ensemble = [m for m in os.environ.get("M5_MODELS", "").split(",") if m]
+det2_dir = os.environ.get("M5_DET2_DIR", f"{kaggle}/m5")
+if ensemble:
+    det2_resize = True
+    DET2_INPUT = f"SELECT fno{V}, frame, hw, helmet_size"
+    DET2_INPUTS = "frame VARSIZED, hw VARSIZED"
+
+
+def ensemble_models():
+    """The ensemble per frame: det1, then det2 of each detector (its helmets as h<i>), then the mapper on each detector's
+    helmets (loc<i>, sim<i>, team<i>), then the packs."""
+    query = f"""(SELECT fno{V}, frame, ASSERT_NOT_NULL(stage2_hw(boxes, scores)) AS hw, ASSERT_NOT_NULL(map_size(boxes, scores)) AS helmet_size
+ FROM MODEL_INFERENCE(det1, ({FRAMES})))"""
+    kept = []
+    for i, name in enumerate(ensemble):
+        cols = "".join(f", h{j}" for j in range(i))
+        query = f"""(SELECT fno{V}, frame, hw, helmet_size{cols}, helmets7(offsets, centers, hw) AS h{i}
+ FROM MODEL_INFERENCE(det2_{name}, (SELECT fno{V}, frame, hw, helmet_size{cols} FROM {query})))"""
+    hs = "".join(f", h{j}" for j in range(len(ensemble)))
+    for i in range(len(ensemble)):
+        done = "".join(f", loc{j}, sim{j}, team{j}" for j in range(i))
+        query = f"""(SELECT fno{V}, frame, helmet_size{hs}{done}, location AS loc{i}, simmat AS sim{i}, teamvec AS team{i}
+ FROM MODEL_INFERENCE(mapper{i}, (SELECT fno{V}, frame, helmet_size{hs}{done}, ASSERT_NOT_NULL(mapper_boxes7(h{i})) AS boxes FROM {query})))"""
+
+    def pack(prefix):
+        expression = f"pack_one({prefix}0)"
+        for j in range(1, len(ensemble)):
+            expression = f"pack_add({expression}, {prefix}{j})"
+        return expression
+
+    return (f"(SELECT fno{V}, {pack('h')} AS helmets, {pack('loc')} AS location, {pack('sim')} AS simmat, "
+            f"{pack('team')} AS teamvec\n FROM {query})")
+
+
+MODELS = ensemble_models() if ensemble else f"""MODEL_INFERENCE(mapper,
   (SELECT fno{V}, frame, helmet_size, helmets, ASSERT_NOT_NULL(mapper_boxes7(helmets)) AS boxes
    FROM (SELECT fno{V}, frame, helmet_size, helmets7(offsets, centers, hw) AS helmets
          FROM MODEL_INFERENCE(det2,
@@ -182,6 +219,7 @@ MODELS = f"""MODEL_INFERENCE(mapper,
                   FROM MODEL_INFERENCE(det1,
                     ({FRAMES}))))))))"""
 
+ASSIGN = "assign_ensemble" if ensemble else "assign_video"
 VIEW_COLUMN = "view" if stitched else f"VARSIZED('{view}') AS view"
 SEG_COLUMN = f", fno / UINT64({SEGMENT_FRAMES}) AS seg" if stitched else ""
 # M4_LIVE=URL: instead of the submission rows, the video with the boxes drawn in goes to the Video sink at URL (e.g.
@@ -197,7 +235,7 @@ SELECT fno, draw_boxes(image, b_boxes, UINT64(1280), UINT64(720)) AS image
 FROM (SELECT fno, image, fno + UINT64(100000) AS v_ts FROM ({VIEW_FRAMES}))
 INNER JOIN TABLE (SELECT b_frame, b_boxes, b_frame + UINT64(100000) AS b_ts
                   FROM frame_boxes(
-                    (SELECT assign_video(fno, view, helmets, location, simmat, teamvec, packed) AS sub, start, "END" AS wend, UINT64({WARM}) AS warm
+                    (SELECT {ASSIGN}(fno, view, helmets, location, simmat, teamvec, packed) AS sub, start, "END" AS wend, UINT64({WARM}) AS warm
                      FROM (SELECT fno, fno + UINT64(100000) AS ts, {VIEW_COLUMN}{SEG_COLUMN}, helmets, location, simmat, teamvec, packed
                            FROM (SELECT fno{V}, helmets, location, simmat, teamvec{STREAM_TS} FROM {MODELS})
                            INNER JOIN TABLE {TRACKING}
@@ -215,7 +253,7 @@ ON fno = t_frame
 """ if dump_inputs else f"""# {STEPS_COMMENT}
 SELECT sub_frame, label, box_left, box_width, box_top, box_height
 FROM explode_submission(
-  (SELECT start, assign_video(fno, view, helmets, location, simmat, teamvec, packed) AS sub
+  (SELECT start, {ASSIGN}(fno, view, helmets, location, simmat, teamvec, packed) AS sub
    FROM (SELECT fno, fno + UINT64(100000) AS ts, {VIEW_COLUMN}{SEG_COLUMN}, helmets, location, simmat, teamvec, packed
          FROM (SELECT fno{V}, helmets, location, simmat, teamvec{STREAM_TS} FROM {MODELS})
          INNER JOIN TABLE {TRACKING}
@@ -235,6 +273,25 @@ else:
     SINK = "file()"
     VIEW_SOURCE = ""
 
+if ensemble:
+    DET2_MODELS = "".join(f"""CREATE MODEL det2_{name} ('{det2_dir}/onnx-det2-{name}/det2.onnx')
+INPUT ({DET2_INPUTS})
+OUTPUT (centers VARSIZED, offsets VARSIZED){settings['DET2']};
+
+""" for name in ensemble) + "".join(f"""CREATE MODEL mapper{i} ('{onnx}/mapper')
+INPUT (boxes VARSIZED, frame VARSIZED, helmet_size VARSIZED)
+OUTPUT (location VARSIZED, simmat VARSIZED, teamvec VARSIZED){settings['MAPPER']};
+
+""" for i in range(len(ensemble)))
+else:
+    DET2_MODELS = f"""CREATE MODEL det2 ('{onnx}/det2.onnx')
+INPUT ({DET2_INPUTS})
+OUTPUT (centers VARSIZED, offsets VARSIZED){settings['DET2']};
+
+CREATE MODEL mapper ('{onnx}/mapper')
+INPUT (boxes VARSIZED, frame VARSIZED, helmet_size VARSIZED)
+OUTPUT (location VARSIZED, simmat VARSIZED, teamvec VARSIZED){settings['MAPPER']};
+"""
 TRACKING_SEG = ", seg UINT64 NOT NULL" if stitched else ""
 FRAME_META = f"""# Per frame of the stitched video: its number on the frame axis, its play and its view (stitch_inputs.py).
 CREATE LOGICAL SOURCE frame_meta(frame UINT64 NOT NULL, fno UINT64 NOT NULL, play INT64 NOT NULL, view VARSIZED NOT NULL);
@@ -262,13 +319,7 @@ CREATE MODEL det1 ('{onnx}/det1.onnx')
 INPUT (frame VARSIZED)
 OUTPUT (boxes VARSIZED, scores VARSIZED){settings['DET1']};
 
-CREATE MODEL det2 ('{onnx}/det2.onnx')
-INPUT ({DET2_INPUTS})
-OUTPUT (centers VARSIZED, offsets VARSIZED){settings['DET2']};
-
-CREATE MODEL mapper ('{onnx}/mapper')
-INPUT (boxes VARSIZED, frame VARSIZED, helmet_size VARSIZED)
-OUTPUT (location VARSIZED, simmat VARSIZED, teamvec VARSIZED){settings['MAPPER']};
+{DET2_MODELS}
 
 CREATE FUNCTION iso_ms (time VARSIZED NOT NULL) RETURNS UINT64 EXECUTION INLINE ENTRYPOINT 'kaggle_udfs.iso_ms';
 CREATE FUNCTION frame_axis (t_ms UINT64 NOT NULL, snap_ms UINT64 NOT NULL) RETURNS UINT64 EXECUTION INLINE ENTRYPOINT 'kaggle_udfs.frame_axis';
@@ -281,6 +332,9 @@ CREATE FUNCTION helmets7 (offsets VARSIZED NOT NULL BYTES, centers VARSIZED NOT 
 CREATE FUNCTION mapper_boxes7 (helmets VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.mapper_boxes7';
 CREATE AGGREGATE FUNCTION pack_tracking (player VARSIZED NOT NULL, x FLOAT64 NOT NULL, y FLOAT64 NOT NULL) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.pack_tracking';
 CREATE AGGREGATE FUNCTION assign_video (fno UINT64 NOT NULL, view VARSIZED NOT NULL, helmets VARSIZED NOT NULL BYTES, location VARSIZED NOT NULL BYTES, simmat VARSIZED NOT NULL BYTES, teamvec VARSIZED NOT NULL BYTES, tracking VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.assign_video';
+CREATE AGGREGATE FUNCTION assign_ensemble (fno UINT64 NOT NULL, view VARSIZED NOT NULL, helmets VARSIZED NOT NULL BYTES, location VARSIZED NOT NULL BYTES, simmat VARSIZED NOT NULL BYTES, teamvec VARSIZED NOT NULL BYTES, tracking VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.assign_ensemble';
+CREATE FUNCTION pack_one (data VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.pack_one';
+CREATE FUNCTION pack_add (packed VARSIZED NOT NULL BYTES, data VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.pack_add';
 CREATE FUNCTION hex_bytes (data VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.hex_bytes';
 CREATE FUNCTION frame_boxes (sub VARSIZED NOT NULL, start UINT64 NOT NULL, wend UINT64 NOT NULL, warm UINT64 NOT NULL) RETURNS TABLE (b_frame UINT64 NOT NULL, b_boxes VARSIZED NOT NULL) EXECUTION INLINE ENTRYPOINT 'kaggle_m4.frame_boxes';
 CREATE FUNCTION draw_boxes (image VARSIZED NOT NULL BYTES, boxes VARSIZED NOT NULL, width UINT64 NOT NULL, height UINT64 NOT NULL) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.draw_boxes';

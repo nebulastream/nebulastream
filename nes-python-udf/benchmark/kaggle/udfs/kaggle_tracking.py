@@ -1049,8 +1049,9 @@ class Tracker:
         self.hist[0] = HistEntry(assigned_player, current_boxes, frame, new_track_id, player_feature, lost_ids,
                                  lost_boxes)
 
-    def reassign(self, frame: int):
-        """wbf_ensemble_reassign_player_label with this tracker only: (boxes, labels) of the frame."""
+    def player_scores(self, frame: int):
+        """The vote of wbf_ensemble_reassign_player_label for this tracker: the labels in the order of their first
+        appearance, and per label the score of each box of the frame (zero where the box's track never had the label)."""
         track_ids = self.box_to_id[frame]
         num_box = len(track_ids)
         labels = []
@@ -1082,6 +1083,12 @@ class Tracker:
                 if p not in scores_by_label:
                     scores_by_label[p] = np.zeros(num_box)
                 scores_by_label[p][box_idx] = s
+        return labels, scores_by_label
+
+    def reassign(self, frame: int):
+        """wbf_ensemble_reassign_player_label with this tracker only: (boxes, labels) of the frame."""
+        num_box = len(self.box_to_id[frame])
+        labels, scores_by_label = self.player_scores(frame)
         cost = np.zeros((num_box, len(labels)))
         for j in range(len(labels)):
             if labels[j] in scores_by_label:
@@ -1467,4 +1474,151 @@ class VideoState:
                 seen.add(key)
                 rows.append((frame, key[0], key[1], key[2], key[3], labels[i]))
         self.total_seconds += time.time() - started
+        return rows
+
+
+# ------------------------------------------------------------------------------------------------------------ ensemble
+def wbf_hangarian(list_boxes: List[np.ndarray[np.float32, 2]], list_scores: List[np.ndarray[np.float32, 1]],
+                  list_others: List[np.ndarray[float, 2]], iou_thresh: float):
+    """wbf_hangarian of Tracker.py, mode "average", equal model weights: fuses the boxes of the models in model order
+    (the Hungarian matching on IoU against the boxes fused so far). Returns boxes (float32 [K, 4]), confidences [K] and
+    the fused rows of `others` (float64 [K, L]).
+    His code ran with NumPy 1 (value-based casting): a float64 scalar with a float32 array computes in float32, so the boxes
+    stay float32 and their arithmetic is float32. The confidences are a float32 array until the first box is appended
+    (np.append with a float64 value makes it float64); `conf_f32` tracks that."""
+    n = len(list_boxes)
+    weight = 1.0 / float(n)  # np.ones(n) / np.sum(np.ones(n))
+    w32 = F32(weight)
+    fusion_boxes = list_boxes[0].copy()
+    conf = (list_scores[0] * w32).astype(np.float64)
+    conf_f32 = True
+    others = list_others[0] * weight
+    for m in range(1, n):
+        boxes = list_boxes[m]
+        scores = list_scores[m]
+        other = list_others[m]
+        num_b1 = boxes.shape[0]
+        ious = iou_matrix(fusion_boxes, boxes)
+        b0_idx, b1_idx = _lsa_max(ious)
+        assigned = set()
+        for j in range(len(b1_idx)):
+            assigned.add(int(b1_idx[j]))
+        appended_boxes = []
+        appended_conf = []
+        appended_others = []
+        for j in range(len(b0_idx)):
+            argmax = int(b0_idx[j])
+            k = int(b1_idx[j])
+            add_score = float(scores[k]) * weight
+            if float(ious[argmax, k]) > iou_thresh:
+                f_conf = float(conf[argmax])
+                new_conf = f_conf + add_score
+                new_box = ((fusion_boxes[argmax] * F32(f_conf)) + (boxes[k] * F32(add_score))) / F32(new_conf)
+                fusion_boxes[argmax] = new_box
+                conf[argmax] = float(F32(new_conf)) if conf_f32 else new_conf
+                others[argmax] = others[argmax] + other[k] * weight
+            else:
+                appended_boxes.append(boxes[k])
+                appended_conf.append(add_score)
+                appended_others.append(other[k] * weight)
+                conf_f32 = False  # from here on his confidences are float64
+        for k in range(num_b1):  # the boxes without a partner, in increasing index (his set difference)
+            if k not in assigned:
+                appended_boxes.append(boxes[k])
+                appended_conf.append(float(scores[k]) * weight)
+                appended_others.append(other[k] * weight)
+        if len(appended_boxes) > 0:
+            # His code appends one box at a time; the boxes above the threshold only change rows that existed before
+            # this model, so appending after the loop gives the same rows in the same order.
+            fusion_boxes = np.concatenate([fusion_boxes, np.stack(appended_boxes).astype(np.float32)], axis=0)
+            conf = np.concatenate([conf, np.array(appended_conf, dtype=np.float64)])
+            conf_f32 = False
+            others = np.concatenate([others, np.stack(appended_others)], axis=0)
+    return fusion_boxes, conf, others
+
+
+def ensemble_reassign(trackers: List[Tracker], frame: int, wbf_iou: float = 0.45):
+    """wbf_ensemble_reassign_player_label of Tracker.py: the vote of each tracker for the boxes of the frame, the boxes of
+    all trackers fused by wbf_hangarian with the votes, then the Hungarian assignment of labels to the fused boxes.
+    Returns (boxes, labels) of the boxes with a non-zero vote."""
+    all_labels = []
+    seen = set()
+    votes = []
+    for trk in trackers:
+        labels, scores = trk.player_scores(frame)
+        for label in labels:
+            if label not in seen:
+                seen.add(label)
+                all_labels.append(label)
+        votes.append(scores)
+    list_boxes = []
+    list_scores = []
+    list_others = []
+    for i in range(len(trackers)):
+        trk = trackers[i]
+        num_box = len(trk.box_to_id[frame])
+        matrix = np.zeros((num_box, len(all_labels)))
+        for j in range(len(all_labels)):
+            if all_labels[j] in votes[i]:
+                matrix[:, j] = votes[i][all_labels[j]]
+        list_boxes.append(trk.box_history[frame])
+        list_scores.append(trk.box_history_conf[frame])
+        list_others.append(matrix)
+    out_boxes = []
+    out_labels = []
+    if len(all_labels) == 0:
+        return out_boxes, out_labels
+    boxes, _, cost = wbf_hangarian(list_boxes, list_scores, list_others, wbf_iou)
+    pred_idx, players_idx = _lsa_max(cost)
+    for i in range(len(pred_idx)):
+        if cost[pred_idx[i], players_idx[i]] != 0:
+            out_boxes.append(boxes[pred_idx[i]])
+            out_labels.append(all_labels[players_idx[i]])
+    return out_boxes, out_labels
+
+
+class EnsembleState:
+    """The ensemble of test_predict_ensemble_batch: one VideoState (mapping, registration, tracker) per detector, fed with
+    that detector's helmets, frame by frame and detector by detector as his loop; the states share one random stream
+    (TensorFlow's global generator in his code). finish() fuses the trackers per frame (ensemble_reassign). With one
+    detector it is VideoState."""
+
+    view: str
+    states: List[VideoState]
+
+    def __init__(self, view: str, count: int, seed: int = 111):
+        self.view = view
+        self.states = [VideoState(view, seed) for _ in range(count)]
+        for i in range(1, count):
+            self.states[i].rng = self.states[0].rng
+
+    def set_start_frame(self, frame: int):
+        for state in self.states:
+            state.start_frame = frame
+
+    def add_frame(self, frame: int, helmets: List[Helmets], simmats, players, xy):
+        for i in range(len(self.states)):
+            self.states[i].add_frame(frame, helmets[i], simmats[i], list(players), xy.copy())
+
+    def finish(self):
+        """The submission rows (frame, left, width, top, height, label), as VideoState.finish."""
+        if len(self.states) == 1:
+            return self.states[0].finish()
+        first = self.states[0]
+        trackers = [state.tracker for state in self.states]
+        rows = []
+        for frame in range(first.start_frame, first.frames[-1] + 1):
+            boxes, labels = ensemble_reassign(trackers, frame)
+            seen = set()
+            for i in range(len(boxes)):
+                b = boxes[i]
+                top = float(b[0])
+                left = float(b[1])
+                height = float(b[2] - b[0])
+                width = float(b[3] - b[1])
+                key = (int(np.rint(left)), int(np.rint(width)), int(np.rint(top)), int(np.rint(height)))
+                if key in seen:
+                    continue
+                seen.add(key)
+                rows.append((frame, key[0], key[1], key[2], key[3], labels[i]))
         return rows
