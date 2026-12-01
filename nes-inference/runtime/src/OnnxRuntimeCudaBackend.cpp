@@ -80,7 +80,8 @@ bool serializeRuns()
 }
 
 /// Prototype: with NES_ONNXRUNTIME_TENSORRT=1, GPU sessions run on ONNX Runtime's TensorRT provider (subgraphs TensorRT cannot
-/// take stay on the CUDA provider). NES_TENSORRT_FP16=1 allows half precision. Engines and timing caches go to
+/// take stay on the CUDA provider). NES_TENSORRT_FP16=1 allows half precision (not for a model with `<model>.trt-fp32`, see
+/// tensorRtFp16). Engines and timing caches go to
 /// NES_TENSORRT_CACHE (default ~/.cache/nes/tensorrt); they depend on the GPU and the TensorRT version.
 bool useTensorRt()
 {
@@ -118,6 +119,14 @@ std::vector<std::string> tensorRtProfiles(const std::filesystem::path& model)
         throw CannotLoadModel("'{}.trt-profiles' needs three lines (min, opt, max), it has {}", model.string(), lines.size());
     }
     return lines;
+}
+
+/// Half precision for a model on TensorRT: NES_TENSORRT_FP16=1, unless the file `<model>.trt-fp32` exists next to the model.
+/// A model whose results overflow or underflow in half precision (e.g. a normalization by a sum of small weights) keeps
+/// single precision this way while the other models of the query use half precision.
+bool tensorRtFp16(const std::filesystem::path& model)
+{
+    return environmentNumber("NES_TENSORRT_FP16", 0) != 0 && !std::filesystem::exists(model.string() + ".trt-fp32");
 }
 
 /// Prototype: the GPUs that the session pools spread over, NES_ONNXRUNTIME_DEVICES (e.g. "0,1"; default "0"). The k-th
@@ -282,6 +291,7 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
         , maxSessions(sessions > 0 ? sessions : std::max<size_t>(1, environmentNumber("NES_ONNXRUNTIME_MAX_SESSIONS", 32)))
         , shrinkArena(environmentNumber("NES_ONNXRUNTIME_ARENA_SHRINK", 1) != 0)
         , profiles(useTensorRt() ? tensorRtProfiles(path) : std::vector<std::string>{})
+        , fp16(useTensorRt() && tensorRtFp16(path))
     {
         /// One session to check and match the tensors; it becomes the first session of the pool.
         pool.push_back(std::make_unique<PooledSession>(PooledSession{.session = createSession(0), .shapes = {}, .inUse = false, .lastUse = 0}));
@@ -448,7 +458,7 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
                 tensorRt, [](OrtTensorRTProviderOptionsV2* owned) { Ort::GetApi().ReleaseTensorRTProviderOptions(owned); });
             const auto cache = tensorRtCache();
             std::filesystem::create_directories(cache);
-            const auto fp16 = environmentNumber("NES_TENSORRT_FP16", 0) != 0 ? "1" : "0";
+            const auto* const halfPrecision = fp16 ? "1" : "0";
             const auto workspace = std::to_string(size_t{8} << 30U);
             std::vector<const char*> trtKeys{
                 "device_id",
@@ -458,7 +468,7 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
                 "trt_timing_cache_path",
                 "trt_fp16_enable",
                 "trt_max_workspace_size"};
-            std::vector<const char*> trtValues{device.c_str(), "1", cache.c_str(), "1", cache.c_str(), fp16, workspace.c_str()};
+            std::vector<const char*> trtValues{device.c_str(), "1", cache.c_str(), "1", cache.c_str(), halfPrecision, workspace.c_str()};
             if (!profiles.empty())
             {
                 trtKeys.insert(trtKeys.end(), {"trt_profile_min_shapes", "trt_profile_opt_shapes", "trt_profile_max_shapes"});
@@ -483,6 +493,7 @@ struct OnnxCudaSharedModel final : SharedInferenceModel::Impl
     bool shrinkArena;
     /// TensorRT's optimization profile (min, opt, max), if the model has one.
     std::vector<std::string> profiles;
+    bool fp16;
 
     mutable std::mutex poolMutex;
     mutable std::condition_variable poolFree;
