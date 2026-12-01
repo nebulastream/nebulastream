@@ -38,6 +38,7 @@
 #include <Runtime/QueryTerminationType.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <Util/AtomicState.hpp>
+#include <Util/EventTrace.hpp>
 #include <fmt/format.h>
 #include <folly/MPMCQueue.h>
 #include <DelayedTaskSubmitter.hpp>
@@ -315,6 +316,9 @@ public:
         TaskCallback callback,
         const PipelineExecutionContext::ContinuationPolicy continuationPolicy) override
     {
+        NES_EVENT(
+            const EventTrace::Scope enqueue(
+                node->traced, EventTrace::Enqueue{.key = EventTrace::keyOf(buffer), .pipeline = node->id.getRawValue()}));
         [[maybe_unused]] auto updatedCount = node->pendingTasks.fetch_add(1) + 1;
         ENGINE_LOG_DEBUG("Increasing number of pending tasks on pipeline {}-{} to {}", qid, node->id, updatedCount);
         auto [complete, failure, success] = std::move(callback).take();
@@ -496,6 +500,10 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
     const auto taskId = TaskId(pool.taskIdCounter++);
     if (auto pipeline = task.pipeline.lock())
     {
+        /// Ends before the execution span begins, so the two do not overlap.
+        NES_EVENT(
+            std::optional<EventTrace::Scope<EventTrace::Dispatch>> dispatch; dispatch.emplace(
+                pipeline->traced, EventTrace::Dispatch{.key = EventTrace::keyOf(task.buf), .pipeline = pipeline->id.getRawValue()}));
         ENGINE_LOG_DEBUG("Handle Task for {}-{}. Tuples: {}", task.queryId, pipeline->id, task.buf.getNumberOfTuples());
         std::optional<std::pair<TupleBuffer, std::chrono::milliseconds>> requiresTaskRepetition;
         DefaultPEC pec(
@@ -507,13 +515,22 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
             {
                 ENGINE_LOG_DEBUG(
                     "Task emitted tuple buffer {}-{}. Tuples: {}", task.queryId, task.pipelineId, tupleBuffer.getNumberOfTuples());
+                NES_EVENT(if (pipeline->traced) {
+                    EventTrace::instant(
+                        EventTrace::Emit{
+                            .output = EventTrace::keyOf(tupleBuffer),
+                            .input = EventTrace::keyOf(task.buf),
+                            .pipeline = pipeline->id.getRawValue()});
+                });
                 return std::ranges::all_of(
                     pipeline->successors,
                     [&](const auto& successor)
                     {
+                        /// The listener runs after emitWork, so it does not delay the enqueue of this successor.
+                        const bool emitted = pool.emitWork(task.queryId, successor, tupleBuffer, TaskCallback{}, continuationPolicy);
                         pool.statistic->onEvent(
                             TaskEmit{id, task.queryId, pipeline->id, successor->id, taskId, tupleBuffer.getNumberOfTuples()});
-                        return pool.emitWork(task.queryId, successor, tupleBuffer, TaskCallback{}, continuationPolicy);
+                        return emitted;
                     });
             },
             [&](const TupleBuffer& tupleBuffer, std::chrono::milliseconds duration)
@@ -524,7 +541,17 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
 
         );
         pool.statistic->onEvent(TaskExecutionStart{WorkerThread::id, task.queryId, pipeline->id, taskId, task.buf.getNumberOfTuples()});
-        pipeline->stage->execute(task.buf, pec);
+        NES_EVENT(dispatch.reset());
+        {
+            NES_EVENT(
+                EventTrace::currentTaskTraced = pipeline->traced; const EventTrace::Scope execution(
+                    pipeline->traced,
+                    EventTrace::Exec{
+                        .key = EventTrace::keyOf(task.buf),
+                        .pipeline = pipeline->id.getRawValue(),
+                        .tuples = task.buf.getNumberOfTuples()}));
+            pipeline->stage->execute(task.buf, pec);
+        }
 
         if (requiresTaskRepetition)
         {
@@ -776,7 +803,10 @@ void ThreadPool::addThread(const Host& host)
             const WorkerThread worker{*this, false};
             while (!stopToken.stop_requested())
             {
-                if (auto task = taskQueue.getNextTaskBlocking(stopToken))
+                NES_EVENT(EventTrace::begin(EventTrace::TaskQueueWait{}));
+                auto task = taskQueue.getNextTaskBlocking(stopToken);
+                NES_EVENT(EventTrace::end(EventTrace::TaskQueueWait{}));
+                if (task)
                 {
                     handleTask(worker, std::move(*task));
                 }

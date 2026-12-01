@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <expected>
 #include <string>
+#include <Configuration/EventTraceConfiguration.hpp>
 #include <Configurations/ConfigField.hpp>
 #include <Configurations/ConfigLiteral.hpp>
 #include <Configurations/Enums/EnumWrapper.hpp>
@@ -141,7 +142,8 @@ Schema<QualifiedErasedConfigField, Ordered> WorkerConfiguration::getConfigSchema
         BUFFER_ALIGNMENT_IN_BYTES,
         DEFAULT_MAX_INFLIGHT_BUFFERS,
         DUMP_COMPILATION_RESULT,
-        DUMP_GRAPH);
+        DUMP_GRAPH,
+        EventTraceConfiguration::getConfigSchema());
 }
 
 WorkerConfiguration WorkerConfiguration::fromConfig(const InstantiatedConfig& config)
@@ -155,6 +157,7 @@ WorkerConfiguration WorkerConfiguration::fromConfig(const InstantiatedConfig& co
         config.get(BUFFER_ALIGNMENT_IN_BYTES),
         config.get(DEFAULT_MAX_INFLIGHT_BUFFERS),
         config.get(DUMP_COMPILATION_RESULT),
-        config.get(DUMP_GRAPH)};
+        config.get(DUMP_GRAPH),
+        EventTraceConfiguration::fromConfig(config)};
 }
 }
