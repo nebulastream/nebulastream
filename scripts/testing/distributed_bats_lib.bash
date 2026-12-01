@@ -29,6 +29,9 @@
 #     docker_nes_cli, wait_until_status [--require-healthy <regex>]
 #                                            (used by cli/MQTT* suites)
 #
+#   nes-coordinator as a local process:
+#     nes_coordinator_start, nes_coordinator_stop, nes_coordinator_sql
+#
 #   Layer-2 callers pass the client binary path to nes_distributed_setup_file
 #   (e.g. "$NES_CLI") plus a suite name when more than one suite drives that
 #   binary; see nes_derive_image_names. Testdata is the directory containing the
@@ -467,4 +470,63 @@ nes_offline_setup() {
   cp -r "$(dirname "$BATS_TEST_FILENAME")" "$TMP_DIR"
   cd "$TMP_DIR" || exit
   echo "# Using TEST_DIR: $TMP_DIR" >&3
+}
+
+# ---------------------------------------------------------------------------
+# nes-coordinator as a local process in the current directory.
+#
+# NOTE: Call nes_coordinator_start and nes_coordinator_stop directly and not under `run`.
+# `run` executes its command in a subshell, so the variables that the start exports are lost,
+# and `wait` only knows the children of its own shell.
+# ---------------------------------------------------------------------------
+
+# Starts nes-coordinator with the given arguments and returns once it is ready.
+# Exports the process id and the address that the coordinator printed:
+#   NES_COORDINATOR_PID=48213
+#   NES_COORDINATOR_URL=http://127.0.0.1:41873
+nes_coordinator_start() {
+  nes_require_env NES_COORDINATOR
+  # Port 0 lets the kernel choose a free port, so tests that run in parallel do not collide.
+  # bats waits until every process that holds its reporting pipe (file descriptor 3) has exited.
+  # `3>&-` closes the pipe for the coordinator, so a coordinator that outlives its test does not block the run.
+  "$NES_COORDINATOR" --listen 127.0.0.1:0 "$@" >nes-coordinator.out 2>nes-coordinator.err 3>&- &
+  export NES_COORDINATOR_PID=$!
+  local deadline=$((SECONDS + 30)) url=
+  while true; do
+    url=$(sed -n 's/^listening on \(http:\/\/[^[:space:]]*\)$/\1/p' nes-coordinator.err | head -n 1)
+    [ -n "$url" ] && break
+    if ! kill -0 "$NES_COORDINATOR_PID" 2>/dev/null; then
+      local status=0
+      wait "$NES_COORDINATOR_PID" || status=$?
+      unset NES_COORDINATOR_PID
+      fail "nes-coordinator exited with status $status before it listened: $(cat nes-coordinator.err)"
+      return 1
+    fi
+    if ((SECONDS >= deadline)); then
+      fail "timed out waiting for nes-coordinator to listen: $(cat nes-coordinator.err)"
+      return 1
+    fi
+    sleep 0.1
+  done
+  export NES_COORDINATOR_URL="$url"
+}
+
+nes_coordinator_stop() {
+  [ -n "${NES_COORDINATOR_PID:-}" ] || return 0
+  kill -TERM "$NES_COORDINATOR_PID" 2>/dev/null || true
+  local deadline=$((SECONDS + 10))
+  while kill -0 "$NES_COORDINATOR_PID" 2>/dev/null; do
+    if ((SECONDS >= deadline)); then
+      kill -KILL "$NES_COORDINATOR_PID" 2>/dev/null || true
+      break
+    fi
+    sleep 0.1
+  done
+  wait "$NES_COORDINATOR_PID" 2>/dev/null || true
+  unset NES_COORDINATOR_PID
+}
+
+# Prints the reply and fails when the coordinator rejects the statement.
+nes_coordinator_sql() {
+  curl -sS --max-time 30 --fail-with-body --data-binary "$1" "$NES_COORDINATOR_URL/sql"
 }

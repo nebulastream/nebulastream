@@ -19,6 +19,7 @@ add_rust_cargo_test(request_handler)
 
 add_subdirectory(sql-planner)
 add_subdirectory(bridge)
+add_subdirectory(server)
 
 # The simulation tests compile the coordinator crates against the deterministic madsim runtime, selected by the madsim cfg.
 # They run after the Rust tests of the coordinator crates, because all cargo invocations share one target directory.

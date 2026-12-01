@@ -26,9 +26,10 @@ members = [
     "nes-coordinator/request-handler",
     "nes-coordinator/simulation",
     "nes-coordinator/bridge",
+    "nes-coordinator/server",
     "nes-frontend/nebucli",
 ]
-# The bridge and nebucli link against C++ libraries, so they only build through CMake.
+# The bridge, the server and nebucli link against C++ libraries, so they only build through CMake.
 # A plain cargo build or cargo test skips them.
 default-members = [
     "nes-network/network",
@@ -69,6 +70,7 @@ ahash = "0.8"
 anyhow = "1.0"
 async-channel = "2.3.1"
 async-trait = "0.1"
+axum = { version = "0.7", default-features = false, features = ["http1", "json", "tokio"] }
 clap = { version = "4", features = ["derive"] }
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock", "serde"] }
 cxx = "1.0.194"
