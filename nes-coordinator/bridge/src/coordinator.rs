@@ -24,8 +24,7 @@ use model::error::{CodedError, ErrorCode};
 use model::identifier::QueryId;
 use model::query::query_state::QueryState;
 use model::query::{GetQuery, Model as Query};
-use model::request::{Statement, Until, Wait};
-use model::statement::StatementResult;
+use model::statement::{Statement, StatementResult, Until, Wait};
 use request_handler::{Client, EarlyTermination, WaitTimeout};
 use tokio::runtime::{Handle, Runtime};
 use tokio_util::sync::CancellationToken;
@@ -189,7 +188,7 @@ pub(crate) struct Coordinator {
 /// Opens the catalog and starts the coordinator with the C++ planner on the current Tokio runtime.
 /// The coordinator runs until the caller has dropped every clone of the returned client.
 pub async fn start(
-    state_backend: StateBackend,
+    backend: ffi::CatalogBackend,
     mode: WorkerMode,
     planner: cxx::UniquePtr<PlannerBridge>,
 ) -> Result<Client> {
@@ -200,6 +199,10 @@ pub async fn start(
     let launcher: Option<Arc<dyn EmbeddedWorkerLauncher>> = match mode {
         WorkerMode::Embedded => Some(Arc::new(BridgeWorkerLauncher)),
         _ => None,
+    };
+    let state_backend = match backend {
+        ffi::CatalogBackend::Sqlite => StateBackend::Sqlite,
+        _ => StateBackend::Memory,
     };
     let db = Database::open(state_backend).await?;
     let planner = Arc::new(FfiSqlPlanner {
@@ -216,15 +219,11 @@ pub(crate) fn start_coordinator(
     mode: WorkerMode,
     planner: cxx::UniquePtr<PlannerBridge>,
 ) -> Result<Box<Coordinator>, String> {
-    let state_backend = match backend {
-        ffi::CatalogBackend::Sqlite => StateBackend::Sqlite,
-        _ => StateBackend::Memory,
-    };
     let runtime = Runtime::new()
         .context("failed to create coordinator runtime")
         .map_err(|error| format!("{error:#}"))?;
     let client = runtime
-        .block_on(start(state_backend, mode, planner))
+        .block_on(start(backend, mode, planner))
         .map_err(|error| format!("{error:#}"))?;
     Ok(Box::new(Coordinator {
         client,

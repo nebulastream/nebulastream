@@ -15,13 +15,11 @@ mod start;
 
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand};
-use coordinator_bridge::{WorkerMode, coded};
+use coordinator_bridge::{CatalogBackend, WorkerMode, coded};
 use futures::future::join_all;
-use model::database::StateBackend;
 use model::identifier::QueryId;
 use model::query::{GetQuery, QueryWithFragments, StopQuery};
-use model::request::Statement;
-use model::statement::{ParsedStatement, StatementResult};
+use model::statement::{ParsedStatement, Statement, StatementResult};
 use model::worker::GetWorker;
 use model::worker::endpoint::NetworkAddr;
 use request_handler::Client;
@@ -126,7 +124,7 @@ fn run_inner() -> anyhow::Result<()> {
     let runtime = Runtime::new().context("failed to create coordinator runtime")?;
     runtime.block_on(async {
         // Every invocation is a new process, so the catalog is on disk, where `stop` and `status` find the queries of an earlier `start`.
-        let client = coordinator_bridge::start(StateBackend::Sqlite, mode, planner).await?;
+        let client = coordinator_bridge::start(CatalogBackend::Sqlite, mode, planner).await?;
         run_command(&client, cli.command, setup, cli.embedded).await
     })
 }
