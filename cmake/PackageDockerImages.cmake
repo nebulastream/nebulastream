@@ -29,19 +29,28 @@ add_custom_target(package-docker-runtime-base
 add_dependencies(package-docker-images-all package-docker-runtime-base)
 
 function(nes_add_docker_image IMAGE TARGET)
-    if (IMAGE STREQUAL "nes-cli")
+    cmake_parse_arguments(PARSE_ARGV 2 ARG "STATE_VOLUME" "" "ENTRYPOINT_ARGUMENTS")
+    if (ARG_STATE_VOLUME)
         # The runtime base runs as the unprivileged nes user; the volume must be created as root and owned by nes.
         set(STATE "USER root\nRUN install -d -o nes -g nes /state\nUSER 10000:10000\nVOLUME /state\nENV XDG_STATE_HOME=/state\n")
     else ()
         set(STATE "")
     endif ()
 
+    # ENTRYPOINT_ARGUMENTS become fixed arguments of the ENTRYPOINT:
+    #   nes_add_docker_image(nes-coordinator nes-coordinator ENTRYPOINT_ARGUMENTS --listen 0.0.0.0:7373)
+    #   -> ENTRYPOINT ["/usr/bin/nes-coordinator", "--listen", "0.0.0.0:7373"]
+    set(ENTRYPOINT "\"/usr/bin/$<TARGET_FILE_NAME:${TARGET}>\"")
+    foreach (ARGUMENT IN LISTS ARG_ENTRYPOINT_ARGUMENTS)
+        string(APPEND ENTRYPOINT ", \"${ARGUMENT}\"")
+    endforeach ()
+
     set(DOCKERFILE "$<TARGET_FILE_DIR:${TARGET}>/${TARGET}.dockerfile")
     string(CONCAT DOCKERFILE_CONTENT
         "FROM ${NES_RUNTIME_BASE_IMAGE}\n"
         "${STATE}"
         "COPY $<TARGET_FILE_NAME:${TARGET}> /usr/bin/$<TARGET_FILE_NAME:${TARGET}>\n"
-        "ENTRYPOINT [\"/usr/bin/$<TARGET_FILE_NAME:${TARGET}>\"]\n"
+        "ENTRYPOINT [${ENTRYPOINT}]\n"
     )
     file(GENERATE OUTPUT "${DOCKERFILE}" CONTENT "${DOCKERFILE_CONTENT}")
     file(GENERATE OUTPUT "${DOCKERFILE}.dockerignore"
@@ -59,7 +68,10 @@ function(nes_add_docker_image IMAGE TARGET)
     add_dependencies(package-docker-images-all package-docker-${IMAGE})
 endfunction()
 
-nes_add_docker_image(nes-cli nes-cli)
+nes_add_docker_image(nes-cli nes-cli STATE_VOLUME)
 nes_add_docker_image(nes-repl nes-repl)
 nes_add_docker_image(nes-repl-embedded nes-repl-embedded)
 nes_add_docker_image(nes-worker nes-single-node-worker)
+# The binary listens on loopback by default, which nothing outside the container can reach.
+# The address is in the ENTRYPOINT and not in a default CMD, because the first argument of `docker run` replaces a CMD.
+nes_add_docker_image(nes-coordinator nes-coordinator STATE_VOLUME ENTRYPOINT_ARGUMENTS --listen 0.0.0.0:7373)
