@@ -31,6 +31,7 @@
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Sources/Source.hpp>
+#include <Util/EventTrace.hpp>
 #include <mqtt/client.h>
 #include <ErrorHandling.hpp>
 #include <PayloadStash.hpp>
@@ -86,6 +87,8 @@ private:
     std::unique_ptr<mqtt::client> client;
 
     PayloadStash payloadStash;
+    /// When the source received the message whose remainder is in payloadStash.
+    NES_EVENT(uint64_t stashReceived = 0;)
 
     void writePayloadToBuffer(std::string_view payload, TupleBuffer& tb, size_t& tbOffset);
 };

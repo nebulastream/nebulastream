@@ -88,6 +88,8 @@ struct RunningQueryPlanNode
     PipelineId id;
     /// The query of the pipeline, which its work tasks do not hold themselves, see WorkTask
     QueryId queryId = INVALID_QUERY_ID;
+    /// Set from the event trace's query filter (EventTrace::setQueryFilter) when the pipeline is created.
+    std::atomic_bool traced = false;
 
     std::atomic_bool requiresTermination = false;
     std::atomic<ssize_t> pendingTasks = 0;
