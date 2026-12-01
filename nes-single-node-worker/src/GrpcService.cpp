@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cstddef>
 #include <exception>
+#include <optional>
 #include <string>
 #include <utility>
 #include <Identifiers/Identifiers.hpp>
@@ -148,6 +149,19 @@ grpc::Status GRPCServer::StopQuery(grpc::ServerContext* context, const StopQuery
         {
             const auto queryId = QueryPlanSerializationUtil::deserializeQueryId(request->queryid());
             getValueOrThrow(delegate.stopQuery(queryId));
+            return grpc::Status::OK;
+        },
+        context);
+}
+
+grpc::Status GRPCServer::SetEventTracing(grpc::ServerContext* context, const SetEventTracingRequest* request, google::protobuf::Empty*)
+{
+    return tryWithDefaultHandling(
+        [&]
+        {
+            const auto queryId
+                = request->has_queryid() ? std::optional{QueryPlanSerializationUtil::deserializeQueryId(request->queryid())} : std::nullopt;
+            getValueOrThrow(delegate.setTracing(queryId, request->enabled()));
             return grpc::Status::OK;
         },
         context);

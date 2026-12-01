@@ -14,10 +14,10 @@
 mod start;
 
 use anyhow::{Context, bail};
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use coordinator_bridge::{CatalogBackend, WorkerMode, coded};
 use futures::future::join_all;
-use model::identifier::QueryId;
+use model::identifier::{QueryFragmentId, QueryId};
 use model::query::{GetQuery, QueryWithFragments, StopQuery};
 use model::statement::{ParsedStatement, Statement, StatementResult};
 use model::worker::GetWorker;
@@ -79,11 +79,23 @@ enum Command {
         wait: Option<u64>,
         query_ids: Vec<i64>,
     },
+    /// Turn tracing of the given running queries on or off; turning a query on also turns recording of the event trace on on its
+    /// workers. Without queries, turn recording on or off on all workers. Needs workers built with NES_EVENT_TRACE_BACKENDS.
+    Trace {
+        state: TraceState,
+        query_ids: Vec<i64>,
+    },
     /// Print query plans without executing
     Dump {
         #[arg(trailing_var_arg = true)]
         queries: Vec<String>,
     },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum TraceState {
+    On,
+    Off,
 }
 
 pub fn run() -> anyhow::Result<()> {
@@ -117,7 +129,10 @@ fn run_inner() -> anyhow::Result<()> {
                 coordinator_bridge::make_planner(&options.to_string(), mode).map_err(coded)?,
             )
         }
-        // `stop` and `status` plan no SQL, but the coordinator does not start without a planner, so they get a default one.
+        Command::Trace { .. } if cli.embedded => {
+            bail!("trace needs remote workers, because embedded workers stop with this process")
+        }
+        // `stop`, `status` and `trace` plan no SQL, but the coordinator does not start without a planner, so they get a default one.
         _ => (
             None,
             coordinator_bridge::make_planner("{}", mode).map_err(coded)?,
@@ -234,6 +249,9 @@ async fn run_command(
                 .collect();
             println!("{}", serde_json::to_string_pretty(&output)?);
         }
+        Command::Trace { state, query_ids } => {
+            trace(client, matches!(state, TraceState::On), query_ids).await?;
+        }
         Command::Dump { queries } => {
             // EXPLAIN plans a query against the catalog, so the catalog needs the sources and sinks of the setup file.
             let file_queries = start::send_setup(client, setup.unwrap(), embedded).await?;
@@ -251,6 +269,70 @@ async fn run_command(
         }
     }
 
+    Ok(())
+}
+
+async fn trace(client: &Client, enabled: bool, query_ids: Vec<i64>) -> anyhow::Result<()> {
+    let state = if enabled { "on" } else { "off" };
+    let targets: Vec<(NetworkAddr, Option<QueryFragmentId>)> = if query_ids.is_empty() {
+        match client
+            .send(Statement::Parsed(ParsedStatement::GetWorker(
+                GetWorker::all(),
+            )))
+            .await?
+        {
+            StatementResult::Workers(workers) => workers
+                .into_iter()
+                .map(|worker| (worker.host_addr, None))
+                .collect(),
+            _ => Vec::new(),
+        }
+    } else {
+        let req = GetQuery::all()
+            .with_ids(query_ids.iter().copied().map(QueryId::new).collect())
+            .with_fragments();
+        let StatementResult::Queries(queries) = client
+            .send(Statement::Parsed(ParsedStatement::GetQuery(req)))
+            .await?
+        else {
+            bail!("no queries with ids {query_ids:?}");
+        };
+        for id in &query_ids {
+            if !queries.iter().any(|q| *q.query.id == *id) {
+                bail!("no query with id {id}");
+            }
+        }
+        queries
+            .into_iter()
+            .flat_map(|q| q.fragments)
+            .map(|fragment| (fragment.host_addr, Some(fragment.id)))
+            .collect()
+    };
+
+    let errors: Vec<_> = join_all(
+        targets
+            .into_iter()
+            .map(|(addr, fragment)| controller::set_event_tracing(addr, fragment, enabled)),
+    )
+    .await
+    .into_iter()
+    .filter_map(Result::err)
+    .collect();
+    if !errors.is_empty() {
+        let reasons: Vec<_> = errors.iter().map(|err| format!("{err:#}")).collect();
+        bail!(
+            "{} trace request(s) failed: {}",
+            errors.len(),
+            reasons.join("; ")
+        );
+    }
+    if query_ids.is_empty() {
+        println!("all workers: event trace recording {state}");
+    } else {
+        for id in query_ids {
+            println!("{id}: tracing {state}");
+        }
+    }
     Ok(())
 }
 

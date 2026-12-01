@@ -109,6 +109,7 @@ EXCEPTION(QueryUnregistrationFailed, 5004, "query unregistration call failed")
 EXCEPTION(QueryStatusFailed, 5005, "query status call failed")
 EXCEPTION(QueryWaitTimeout, 5006, "timed out waiting for a query to reach the requested state")
 EXCEPTION(QueryWaitCancelled, 5007, "the wait for a query was cancelled")
+EXCEPTION(EventTracingFailed, 5008, "tracing call failed")
 
 /// 6XXX Errors reading or writing the coordinator's catalog
 EXCEPTION(CatalogUnavailable, 6000, "catalog is unavailable")

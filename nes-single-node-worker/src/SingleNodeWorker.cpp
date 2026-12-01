@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <Identifiers/Identifiers.hpp>
@@ -48,14 +49,64 @@
 #include <WorkerStatus.hpp>
 #include <scope_guard.hpp>
 #ifdef NES_EVENT_TRACE_ENABLED
+    #include <algorithm>
+    #include <mutex>
+    #include <sstream>
+    #include <vector>
+    #include <Sources/SourceHandle.hpp>
     #include <Util/EventTrace.hpp>
     #include <EventTraceStatisticListener.hpp>
+    #include <ExecutablePipelineStage.hpp>
 #endif
 
 extern void initNetworkServices(const std::string& connectionAddr, const NES::Host& host, const NES::NetworkOptions& options);
 
 namespace NES
 {
+
+#ifdef NES_EVENT_TRACE_ENABLED
+namespace
+{
+/// One line per source and pipeline: `<kind> <id> <comma separated successor ids or -> <description>`. The description of a
+/// pipeline lists its operators separated by tabs.
+std::string tracePlan(const ExecutableQueryPlan& plan)
+{
+    auto successorIds = [](const std::vector<std::weak_ptr<ExecutablePipeline>>& successors)
+    {
+        std::string ids;
+        for (const auto& successor : successors)
+        {
+            if (const auto pipeline = successor.lock())
+            {
+                ids += (ids.empty() ? "" : ",") + std::to_string(pipeline->id.getRawValue());
+            }
+        }
+        return ids.empty() ? std::string("-") : ids;
+    };
+    auto operators = [](const ExecutablePipelineStage& stage)
+    {
+        std::string text;
+        for (const auto& line : stage.describeOperators())
+        {
+            text += (text.empty() ? "" : "\t") + line;
+        }
+        return text;
+    };
+
+    std::stringstream out;
+    out << "query " << plan.queryId << '\n';
+    for (const auto& [source, successors] : plan.sources)
+    {
+        out << "source " << source->getSourceId() << ' ' << successorIds(successors) << ' ' << *source << '\n';
+    }
+    for (const auto& pipeline : plan.pipelines)
+    {
+        out << "pipeline " << pipeline->id << ' ' << successorIds(pipeline->successors) << ' ' << operators(*pipeline->stage) << '\n';
+    }
+    return out.str();
+}
+}
+#endif
 
 SingleNodeWorker::~SingleNodeWorker()
 {
@@ -75,6 +126,7 @@ SingleNodeWorker::SingleNodeWorker(const SingleNodeWorkerConfiguration& configur
 #ifdef NES_EVENT_TRACE_ENABLED
     listener->addListener(std::make_shared<EventTraceStatisticListener>());
     EventTrace::setQueryFilter(eventTrace.query);
+    EventTrace::setFilePrefix(eventTrace.prefix);
     if (eventTrace.enabled)
     {
         EventTrace::setRecording(true);
@@ -149,6 +201,14 @@ std::expected<QueryId, Exception> SingleNodeWorker::startQuery(LogicalPlan plan)
         listener->onEvent(StartQuerySystemEvent{queryId});
         auto executableQueryPlan = ExecutableQueryPlan::instantiate(*result, *sourceProvider);
         NES_INFO("Starting {}:\n{}", executableQueryPlan->queryId, *executableQueryPlan);
+#ifdef NES_EVENT_TRACE_ENABLED
+        {
+            /// Kept until the query ends, because recording can be turned on while it runs.
+            const std::scoped_lock lock(tracePlansMutex);
+            tracePlans.insert_or_assign(executableQueryPlan->queryId, TracePlan{.text = tracePlan(*executableQueryPlan)});
+        }
+        writeTracePlans();
+#endif
         queryEngine->start(std::move(executableQueryPlan));
         return queryId;
     }
@@ -174,6 +234,69 @@ std::expected<void, Exception> SingleNodeWorker::stopQuery(QueryId queryId) noex
         return std::unexpected{wrapExternalException()};
     }
     std::unreachable();
+}
+
+std::expected<void, Exception> SingleNodeWorker::setTracing(std::optional<QueryId> queryId, bool enabled) noexcept
+{
+    CPPTRACE_TRY
+    {
+#ifdef NES_EVENT_TRACE_ENABLED
+        if (queryId.has_value())
+        {
+            /// Turning a query on also turns recording on, so its events are recorded.
+            /// Turning it off leaves recording on for the other queries.
+            queryEngine->setTraced(*queryId, enabled);
+            if (enabled && !EventTrace::isRecording())
+            {
+                EventTrace::setRecording(true);
+            }
+        }
+        else
+        {
+            EventTrace::setRecording(enabled);
+        }
+        writeTracePlans();
+        return {};
+#else
+        throw NotImplemented("Tracing needs a build with -DNES_EVENT_TRACE_BACKENDS");
+#endif
+    }
+    CPPTRACE_CATCH(...)
+    {
+        return std::unexpected{wrapExternalException()};
+    }
+    std::unreachable();
+}
+
+/// NOLINTNEXTLINE(readability-convert-member-functions-to-static) the trace backends are chosen at build time
+void SingleNodeWorker::writeTracePlans()
+{
+#ifdef NES_EVENT_TRACE_ENABLED
+    const std::scoped_lock lock(tracePlansMutex);
+    std::erase_if(
+        tracePlans,
+        [this](const auto& entry)
+        {
+            const auto log = queryLog->getLogForQuery(entry.first);
+            return !log.has_value()
+                || std::ranges::any_of(
+                    *log,
+                    [](const QueryStatusChange& change)
+                    { return change.state == QueryStatus::Stopped || change.state == QueryStatus::Failed; });
+        });
+    if (!EventTrace::isRecording())
+    {
+        return;
+    }
+    for (auto& [queryId, plan] : tracePlans)
+    {
+        if (!plan.written)
+        {
+            EventTrace::writePlan(plan.text);
+            plan.written = true;
+        }
+    }
+#endif
 }
 
 WorkerStatus SingleNodeWorker::getStatus(std::chrono::system_clock::time_point after) const
