@@ -67,6 +67,7 @@ SingleNodeWorker::SingleNodeWorker(const SingleNodeWorkerConfiguration& configur
 #ifdef NES_EVENT_TRACE_ENABLED
     listener->addListener(std::make_shared<EventTraceStatisticListener>());
     EventTrace::setQueryFilter(eventTrace.query);
+    EventTrace::setFilePrefix(eventTrace.prefix);
     if (eventTrace.enabled)
     {
         EventTrace::setRecording(true);
@@ -156,6 +157,27 @@ std::expected<void, Exception> SingleNodeWorker::stopQuery(QueryId queryId) noex
     {
         PRECONDITION(queryId != INVALID_QUERY_ID, "QueryId must be not invalid!");
         nodeEngine->stopQuery(queryId);
+        return {};
+    }
+    CPPTRACE_CATCH(...)
+    {
+        return std::unexpected{wrapExternalException()};
+    }
+    std::unreachable();
+}
+
+std::expected<void, Exception> SingleNodeWorker::setTracing(std::optional<QueryId> queryId, bool enabled) noexcept
+{
+    CPPTRACE_TRY
+    {
+        if (queryId.has_value())
+        {
+            nodeEngine->setTracing(*queryId, enabled);
+        }
+        else
+        {
+            nodeEngine->setRecording(enabled);
+        }
         return {};
     }
     CPPTRACE_CATCH(...)

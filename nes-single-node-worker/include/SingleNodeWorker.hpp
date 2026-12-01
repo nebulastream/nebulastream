@@ -72,6 +72,9 @@ public:
     /// @param queryId identifies the registered query
     std::expected<void, Exception> stopQuery(QueryId queryId) noexcept;
 
+    /// Turns tracing of a running query on or off, or without a query, recording of the event trace for the whole worker.
+    std::expected<void, Exception> setTracing(std::optional<QueryId> queryId, bool enabled) noexcept;
+
     /// Summary structure for query.
     [[nodiscard]] std::expected<LocalQueryStatusSnapshot, Exception> getQueryStatus(QueryId queryId) const noexcept;
     [[nodiscard]] WorkerStatus getWorkerStatus(std::chrono::system_clock::time_point after) const;

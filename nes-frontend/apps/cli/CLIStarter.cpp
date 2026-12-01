@@ -786,6 +786,36 @@ void doStop(NES::QueryStatementHandler& queryStatementHandler, const std::vector
     std::cout << rfl::json::write(result, rfl::json::pretty) << '\n';
 }
 
+void throwFirst(std::vector<NES::Exception> exceptions)
+{
+    for (const auto& exception : exceptions | std::views::drop(1))
+    {
+        NES_ERROR("{}", exception.what());
+    }
+    throw std::move(exceptions.front());
+}
+
+void doTrace(NES::QueryManager& queryManager, const std::vector<NES::DistributedQueryId>& queries, bool enabled)
+{
+    if (queries.empty())
+    {
+        if (auto result = queryManager.setRecording(enabled); !result)
+        {
+            throwFirst(std::move(result.error()));
+        }
+        std::cout << fmt::format("all workers: event trace recording {}\n", enabled ? "on" : "off");
+        return;
+    }
+    for (const auto& query : queries)
+    {
+        if (auto result = queryManager.setTracing(query, enabled); !result)
+        {
+            throwFirst(std::move(result.error()));
+        }
+        std::cout << fmt::format("{}: tracing {}\n", query, enabled ? "on" : "off");
+    }
+}
+
 void doQueryManagement(const argparse::ArgumentParser& program, const argparse::ArgumentParser& subcommand)
 {
     const auto topologyConfig = getTopologyPath(program);
@@ -828,6 +858,10 @@ void doQueryManagement(const argparse::ArgumentParser& program, const argparse::
     else if (program.is_subcommand_used("status"))
     {
         doStatus(queryHandler, topologyHandler, queries);
+    }
+    else if (program.is_subcommand_used("trace"))
+    {
+        doTrace(*queryManager, queries, subcommand.get<std::string>("state") == "on");
     }
     else
     {
@@ -929,15 +963,24 @@ int main(int argc, char** argv)
         ArgumentParser statusQuery("status");
         statusQuery.add_argument("queryId").nargs(argparse::nargs_pattern::any);
 
+        ArgumentParser traceQuery("trace");
+        traceQuery.add_description(
+            "Turns tracing of the given running queries on or off; turning a query on also turns recording of the event trace on "
+            "on its workers. Without queries, turns recording on or off on all workers. Needs workers built with "
+            "NES_EVENT_TRACE_BACKENDS.");
+        traceQuery.add_argument("state").choices("on", "off");
+        traceQuery.add_argument("queryId").nargs(argparse::nargs_pattern::any);
+
         ArgumentParser dump("dump");
         dump.add_argument("queries").nargs(argparse::nargs_pattern::any);
 
         program.add_subparser(startQuery);
         program.add_subparser(stopQuery);
         program.add_subparser(statusQuery);
+        program.add_subparser(traceQuery);
         program.add_subparser(dump);
 
-        std::vector<std::reference_wrapper<ArgumentParser>> queryManagementSubcommands{stopQuery, statusQuery};
+        std::vector<std::reference_wrapper<ArgumentParser>> queryManagementSubcommands{stopQuery, statusQuery, traceQuery};
         std::vector<std::reference_wrapper<ArgumentParser>> querySubmissionCommands{startQuery, dump};
 
         try
