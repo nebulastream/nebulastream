@@ -1180,9 +1180,14 @@ dependencies = [
 name = "http_api"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "async-channel",
  "axum",
  "model",
  "request_handler",
+ "serde_json",
+ "tokio",
+ "tower 0.5.3",
 ]
 
 [[package]]

@@ -21,4 +21,11 @@ workspace = true
 [dependencies]
 model.workspace = true
 request_handler.workspace = true
+anyhow.workspace = true
 axum.workspace = true
+
+[dev-dependencies]
+async-channel.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tower.workspace = true
