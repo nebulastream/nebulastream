@@ -10,6 +10,7 @@ one CMake target per executable plus `package-docker-images-all`, which builds a
 | `package-docker-nes-repl`         | `nebulastream/nes-repl`                           | `nes-repl`               |
 | `package-docker-nes-repl-embedded`| `nebulastream/nes-repl-embedded`                  | `nes-repl-embedded`      |
 | `package-docker-nes-worker`       | `nebulastream/nes-worker`                         | `nes-single-node-worker` |
+| `package-docker-nes-coordinator`  | `nebulastream/nes-coordinator`                    | `nes-coordinator`        |
 
 Every image target is named after the image it builds.
 
