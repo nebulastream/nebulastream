@@ -19,6 +19,9 @@ ResizeBicubic with half-pixel centers: the keys table of 1025 entries for a = -0
 and the rest normalized, y first, then x, each tap added in float32 in the same order) with Gather instead of loops.
 Checks it against tf.image.resize(method="bicubic") on random frames, writes OUT_DIR/det2.onnx, and writes test inputs
 (random frames, hw, TensorFlow's resize of them) to OUT_DIR/det2_resize_check.npz for check_det2_resize.py.
+DET2_BACKBONE (effv2s, effv2m, effv2l or effv2xl; default effv2s, the single-model detector) picks the stage-2 detector of
+K_mat's ensemble (weights det_v2s ... det_v2xl). The check file also holds TensorFlow's outputs of det2 (with
+TensorFlow's resize) for its test inputs.
 Usage: uv run export_det2_resize.py OUT_DIR"""
 
 import os
@@ -116,9 +119,11 @@ for h, w in ((1600, 2880), (768, 1408), (320, 512), (2240, 3968)):
 
 # ----- det2 with the resize -----
 weights = f"{KAGGLE}/weights/model/weights"
-l_det_heatmap, _, _ = nb.build_detection_model((None, None, 3), minimum_stride=2, is_train=False, backbone="effv2s",
+backbone = os.environ.get("DET2_BACKBONE", "effv2s")
+l_det_heatmap, _, _ = nb.build_detection_model((None, None, 3), minimum_stride=2, is_train=False, backbone=backbone,
                                                from_scratch=True, include_nms=False, return_heatmap=True)
-l_det_heatmap.load_weights(f"{weights}/det_v2s/final_weights.h5")
+l_det_heatmap.load_weights(f"{weights}/det_{backbone.replace('eff', '')}/final_weights.h5")
+print(f"det2: {backbone}, {l_det_heatmap.count_params() / 1e6:.1f} M parameters", flush=True)
 
 
 @tf.function(input_signature=[tf.TensorSpec([1, 720, 1280, 3], tf.uint8, name="frame"), tf.TensorSpec([2], tf.int32, name="hw")])
@@ -138,6 +143,10 @@ for index, (h, w) in enumerate(((768, 1408), (1600, 2880))):
     frame = rng.integers(0, 256, (1, 720, 1280, 3), dtype=np.uint8)
     checks[f"frame{index}"] = frame
     checks[f"hw{index}"] = np.array([h, w], np.int32)
-    checks[f"image{index}"] = tf.image.resize(tf.cast(frame, tf.float32) / 255.0, (h, w), method="bicubic").numpy().reshape(1, -1)
+    image = tf.image.resize(tf.cast(frame, tf.float32) / 255.0, (h, w), method="bicubic")
+    checks[f"image{index}"] = image.numpy().reshape(1, -1)
+    offsets, centers = l_det_heatmap(image)
+    checks[f"offsets{index}"] = offsets.numpy()
+    checks[f"centers{index}"] = centers.numpy()
 np.savez(f"{out_dir}/det2_resize_check.npz", **checks)
 print(f"{out_dir}/det2_resize_check.npz written")
