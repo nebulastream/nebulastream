@@ -26,7 +26,7 @@ use madsim::rand::{Rng, thread_rng};
 use model::identifier::QueryId;
 use model::query::GetQuery;
 use model::query::query_state::QueryState;
-use model::request::{Until, Wait, Watched};
+use model::statement::{Until, Wait, Watched};
 use std::collections::BTreeSet;
 use std::time::Duration;
 use tokio::time::Instant;
