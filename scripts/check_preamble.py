@@ -92,6 +92,7 @@ INGORED_ENDINGS = {
     "html",
     "scss",
     "mp4",
+    "nut",
 }
 
 VENDORED_FILES = {

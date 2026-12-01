@@ -1,0 +1,84 @@
+# name: sources/VideoNut.test
+# description: The Video source reads an MJPEG stream in the NUT container, as the Pong demo streams it over tcp://. The clip
+# has 10 frames of 32x16 at 30 fps, written with a time base of 1/30 and pts = frame id 0..9. NUT stores the time base as
+# 1/61440 and pts = frame id * 2048; PTS_TIME_BASE 1/30 gives the frame ids back, without rounding.
+# groups: [Sources, Video]
+
+# FORMAT is an SQL keyword, so the key is quoted.
+CREATE LOGICAL SOURCE nut_frames(frame UINT64 NOT NULL, pts INT64 NOT NULL, ts UINT64 NOT NULL, width UINT32 NOT NULL, height UINT32 NOT NULL, image VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR nut_frames TYPE Video SET(
+       'NATIVE' AS INPUT_FORMATTER."TYPE",
+       'TESTDATA/small/video/pts_32x16_30fps.nut' AS VIDEO_SOURCE.URL,
+       'nut' AS VIDEO_SOURCE."FORMAT",
+       'probesize=32;analyzeduration=0' AS VIDEO_SOURCE.OPTIONS,
+       '1/30' AS VIDEO_SOURCE.PTS_TIME_BASE,
+       'bgr24' AS VIDEO_SOURCE.PIXEL_FORMAT
+);
+
+# PTS in 1/30: the frame ids; TS in ms is rounded; bgr24: 32 * 16 * 3 bytes per frame
+SELECT frame, pts, ts, width, height, OCTET_LENGTH(image) AS n FROM nut_frames
+INTO file();
+----
+0 0 0 32 16 1536
+1 1 33 32 16 1536
+2 2 67 32 16 1536
+3 3 100 32 16 1536
+4 4 133 32 16 1536
+5 5 167 32 16 1536
+6 6 200 32 16 1536
+7 7 233 32 16 1536
+8 8 267 32 16 1536
+9 9 300 32 16 1536
+
+CREATE LOGICAL SOURCE nut_raw_pts(frame UINT64 NOT NULL, pts INT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR nut_raw_pts TYPE Video SET(
+       'NATIVE' AS INPUT_FORMATTER."TYPE",
+       'TESTDATA/small/video/pts_32x16_30fps.nut' AS VIDEO_SOURCE.URL
+);
+
+# Without PTS_TIME_BASE, PTS is in the stream's time base (1/61440); the container format is probed
+SELECT frame, pts FROM nut_raw_pts
+INTO file();
+----
+0 0
+1 2048
+2 4096
+3 6144
+4 8192
+5 10240
+6 12288
+7 14336
+8 16384
+9 18432
+
+# The frame id is the event time: tumbling windows of 5 frames
+SELECT start, end, COUNT(frame) AS n FROM nut_frames
+WINDOW TUMBLING(pts, SIZE 5 MS)
+INTO file();
+----
+0 5 5
+5 10 5
+
+CREATE LOGICAL SOURCE nut_nobuffer(frame UINT64 NOT NULL, pts INT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR nut_nobuffer TYPE Video SET(
+       'NATIVE' AS INPUT_FORMATTER."TYPE",
+       'TESTDATA/small/video/pts_32x16_30fps.nut' AS VIDEO_SOURCE.URL,
+       'nut' AS VIDEO_SOURCE."FORMAT",
+       'probesize=32;analyzeduration=0;fflags=nobuffer' AS VIDEO_SOURCE.OPTIONS,
+       '1/30' AS VIDEO_SOURCE.PTS_TIME_BASE
+);
+
+# fflags=nobuffer drops the packets that ffmpeg reads while it analyzes the stream: here the first frame (pts 0). The source
+# counts FRAME over the frames it decodes, so PTS, not FRAME, identifies a frame of the producer.
+SELECT frame, pts FROM nut_nobuffer
+INTO file();
+----
+0 1
+1 2
+2 3
+3 4
+4 5
+5 6
+6 7
+7 8
+8 9

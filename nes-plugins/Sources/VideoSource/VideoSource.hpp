@@ -44,8 +44,16 @@ namespace NES
 
 struct VideoSourceConfig
 {
-    /// What ffmpeg opens: a file path or a stream URL (rtsp://, rtmp://, udp://, http(s):// with HLS, ...).
+    /// What ffmpeg opens: a file path or a stream URL (rtsp://, rtmp://, udp://, tcp://, http(s):// with HLS, ...).
     std::string url;
+    /// The container format, e.g. "nut" (a demuxer name of av_find_input_format); empty lets ffmpeg probe the input.
+    std::string format;
+    /// ffmpeg options for opening the input, "key=value" pairs separated by ';',
+    /// e.g. "probesize=32;analyzeduration=0;fflags=nobuffer"; empty for none.
+    std::string options;
+    /// The time base of the PTS field as num/den, e.g. {1, 30}; {0, 0} keeps the stream's own time base.
+    int64_t ptsTimeBaseNum{};
+    int64_t ptsTimeBaseDen{};
     /// The pixel format of the IMAGE field: "rgb24", "bgr24" or "gray".
     std::string pixelFormat;
     /// The size of the IMAGE field; 0 keeps the size of the video (both 0) or its aspect ratio (one 0).
@@ -63,6 +71,10 @@ struct VideoSourceConfig
 /// tuples; no input formatter). The logical source declares any of these fields, by name and in any order:
 ///   FRAME   integer   the number of the decoded frame, from 0 (counts skipped frames too, see EVERY_NTH)
 ///   TS      integer   the frame's presentation time in ms, from the stream's timestamps (event time for windows)
+///   PTS     integer   the frame's presentation timestamp, without rounding to ms: in the stream's time base, or rescaled
+///                     into PTS_TIME_BASE. A producer that writes pts = frame id in a time base of 1/fps gets its frame id
+///                     back with PTS_TIME_BASE 1/fps, also when the container stores another time base (NUT stores 1/fps
+///                     as at least 1/48000, e.g. 1/61440 with pts = frame id * 2048 for 30 fps).
 ///   WIDTH   integer   the width of IMAGE in pixels
 ///   HEIGHT  integer   the height of IMAGE in pixels
 ///   IMAGE   VARSIZED  the pixels, row after row, without padding: HEIGHT * WIDTH * channels bytes
@@ -98,6 +110,7 @@ private:
     {
         Frame,
         Ts,
+        Pts,
         Width,
         Height,
         Image
@@ -132,6 +145,7 @@ private:
     uint64_t decodedFrames = 0;
     uint64_t currentFrame = 0;
     int64_t currentTimestampMs = 0;
+    int64_t currentPts = 0;
     bool draining = false;
     bool finished = false;
     /// Set while a read may block, so that ffmpeg's interrupt callback can see a stop request.

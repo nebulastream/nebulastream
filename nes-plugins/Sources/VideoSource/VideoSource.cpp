@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -26,16 +27,20 @@
 #include <ostream>
 #include <stop_token>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
 
-extern "C"
-{
+extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/avutil.h>
+#include <libavutil/dict.h>
 #include <libavutil/error.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/mathematics.h>
 #include <libavutil/pixfmt.h>
+#include <libavutil/rational.h>
 #include <libswscale/swscale.h>
 }
 
@@ -62,7 +67,7 @@ namespace
 /// NOLINTBEGIN(bugprone-throwing-static-initialization)
 const ConfigField<std::optional<std::string>> URL{
     Identifier::parse("URL"),
-    "The video file or stream to read: a path or a URL that ffmpeg opens (rtsp://, rtmp://, udp://, http://, ...).",
+    "The video file or stream to read: a path or a URL that ffmpeg opens (rtsp://, rtmp://, udp://, tcp://, http://, ...).",
     [](const ConfigLiteral& literal) -> std::expected<std::optional<std::string>, Exception>
     {
         if (std::holds_alternative<std::monostate>(literal))
@@ -71,6 +76,27 @@ const ConfigField<std::optional<std::string>> URL{
         }
         return NES::tryGetOr<std::string>(literal, expectedType<std::string>());
     }};
+
+const ConfigField<std::string> FORMAT{
+    Identifier::parse("FORMAT"),
+    "The container format of the input, as an ffmpeg demuxer name (e.g. nut, mp4, matroska); empty probes the input. "
+    "Naming it saves the probing, which over a stream otherwise waits for data.",
+    [](const ConfigLiteral& literal) { return NES::tryGetOr<std::string>(literal, expectedType<std::string>()); },
+    std::string{}};
+
+const ConfigField<std::string> OPTIONS{
+    Identifier::parse("OPTIONS"),
+    "ffmpeg options for opening the input: key=value pairs separated by ';', for example "
+    "'probesize=32;analyzeduration=0;fflags=nobuffer' to start a live stream without a probing delay.",
+    [](const ConfigLiteral& literal) { return NES::tryGetOr<std::string>(literal, expectedType<std::string>()); },
+    std::string{}};
+
+const ConfigField<std::string> PTS_TIME_BASE{
+    Identifier::parse("PTS_TIME_BASE"),
+    "The time base of the PTS field as num/den, e.g. 1/30: PTS is rescaled exactly from the stream's time base into it. "
+    "Empty keeps the stream's time base.",
+    [](const ConfigLiteral& literal) { return NES::tryGetOr<std::string>(literal, expectedType<std::string>()); },
+    std::string{}};
 
 const ConfigField<std::string> PIXEL_FORMAT{
     Identifier::parse("PIXEL_FORMAT"),
@@ -105,7 +131,54 @@ const ConfigField<uint32_t> DECODER_THREADS{
     [](const ConfigLiteral& literal)
     { return NES::tryGetOr<int64_t>(literal, expectedType<int64_t>()).and_then(narrowConfigValue<int64_t, uint32_t, 256, 0>); },
     1};
+
 /// NOLINTEND(bugprone-throwing-static-initialization)
+
+/// Parses OPTIONS into an ffmpeg dictionary; the caller frees it with av_dict_free.
+std::expected<AVDictionary*, int> parseOptions(const std::string& options)
+{
+    AVDictionary* dictionary = nullptr;
+    if (options.empty())
+    {
+        return dictionary;
+    }
+    if (const auto error = av_dict_parse_string(&dictionary, options.c_str(), "=", ";", 0); error < 0)
+    {
+        av_dict_free(&dictionary);
+        return std::unexpected{error};
+    }
+    return dictionary;
+}
+
+/// Parses a time base "num/den" with positive integers; nullopt if it is not one.
+std::optional<AVRational> parseTimeBase(const std::string& text)
+{
+    const auto slash = text.find('/');
+    if (slash == std::string::npos || slash == 0 || slash + 1 == text.size())
+    {
+        return std::nullopt;
+    }
+    const auto parsePositive = [](const std::string_view digits) -> std::optional<int>
+    {
+        int value = 0;
+        const auto* const first = std::to_address(digits.begin());
+        const auto* const last = std::to_address(digits.end());
+        const auto [end, error] = std::from_chars(first, last, value);
+        if (error != std::errc{} || end != last || value <= 0)
+        {
+            return std::nullopt;
+        }
+        return value;
+    };
+    const std::string_view view{text};
+    const auto num = parsePositive(view.substr(0, slash));
+    const auto den = parsePositive(view.substr(slash + 1));
+    if (!num.has_value() || !den.has_value())
+    {
+        return std::nullopt;
+    }
+    return AVRational{.num = *num, .den = *den};
+}
 
 std::string describe(const int error)
 {
@@ -179,7 +252,8 @@ void storeInteger(std::byte* address, const DataType::Type type, const T value)
 
 Schema<QualifiedErasedConfigField, Ordered> VideoSource::getConfigSchema()
 {
-    return createConfigSchema(Identifier::parse("VIDEO_SOURCE"), URL, PIXEL_FORMAT, WIDTH, HEIGHT, EVERY_NTH, DECODER_THREADS);
+    return createConfigSchema(
+        Identifier::parse("VIDEO_SOURCE"), URL, FORMAT, OPTIONS, PTS_TIME_BASE, PIXEL_FORMAT, WIDTH, HEIGHT, EVERY_NTH, DECODER_THREADS);
 }
 
 std::expected<VideoSourceConfig, Exception> VideoSourceConfig::fromConfig(const InstantiatedConfig& config)
@@ -192,11 +266,42 @@ std::expected<VideoSourceConfig, Exception> VideoSourceConfig::fromConfig(const 
     const auto pixelFormat = config.get(PIXEL_FORMAT);
     if (pixelFormat != "rgb24" && pixelFormat != "bgr24" && pixelFormat != "gray")
     {
-        return std::unexpected{
-            InvalidConfigParameter("VideoSource: PIXEL_FORMAT must be rgb24, bgr24 or gray, not '{}'", pixelFormat)};
+        return std::unexpected{InvalidConfigParameter("VideoSource: PIXEL_FORMAT must be rgb24, bgr24 or gray, not '{}'", pixelFormat)};
+    }
+    const auto format = config.get(FORMAT);
+    if (!format.empty() && av_find_input_format(format.c_str()) == nullptr)
+    {
+        return std::unexpected{InvalidConfigParameter("VideoSource: FORMAT '{}' is not a container format that ffmpeg reads", format)};
+    }
+    const auto options = config.get(OPTIONS);
+    const auto parsedOptions = parseOptions(options);
+    if (!parsedOptions.has_value())
+    {
+        return std::unexpected{InvalidConfigParameter(
+            "VideoSource: OPTIONS must be key=value pairs separated by ';', but '{}' is not: {}",
+            options,
+            describe(parsedOptions.error()))};
+    }
+    AVDictionary* dictionary = *parsedOptions;
+    av_dict_free(&dictionary);
+    const auto ptsTimeBaseText = config.get(PTS_TIME_BASE);
+    AVRational ptsTimeBase{.num = 0, .den = 0};
+    if (!ptsTimeBaseText.empty())
+    {
+        const auto parsed = parseTimeBase(ptsTimeBaseText);
+        if (!parsed.has_value())
+        {
+            return std::unexpected{InvalidConfigParameter(
+                "VideoSource: PTS_TIME_BASE must be num/den with positive integers, e.g. 1/30, not '{}'", ptsTimeBaseText)};
+        }
+        ptsTimeBase = *parsed;
     }
     return VideoSourceConfig{
         .url = *url,
+        .format = format,
+        .options = options,
+        .ptsTimeBaseNum = ptsTimeBase.num,
+        .ptsTimeBaseDen = ptsTimeBase.den,
         .pixelFormat = pixelFormat,
         .width = config.get(WIDTH),
         .height = config.get(HEIGHT),
@@ -225,6 +330,10 @@ VideoSource::VideoSource(const VideoSourceConfig& config, const SourceDescriptor
         {
             column = Column::Ts;
         }
+        else if (name == Identifier::parse("PTS") && isInteger(type))
+        {
+            column = Column::Pts;
+        }
         else if (name == Identifier::parse("WIDTH") && isInteger(type))
         {
             column = Column::Width;
@@ -240,7 +349,7 @@ VideoSource::VideoSource(const VideoSourceConfig& config, const SourceDescriptor
         if (!column.has_value())
         {
             throw InvalidConfigParameter(
-                "VideoSource: field {} ({}) is none of FRAME, TS, WIDTH, HEIGHT (integers) and IMAGE (VARSIZED)", name, type);
+                "VideoSource: field {} ({}) is none of FRAME, TS, PTS, WIDTH, HEIGHT (integers) and IMAGE (VARSIZED)", name, type);
         }
         fields.push_back(Field{.column = *column, .type = type, .offset = tupleSize});
         tupleSize += type.getSizeInBytesWithNull();
@@ -267,17 +376,39 @@ void VideoSource::open(std::shared_ptr<AbstractBufferProvider> provider)
     bufferProvider = std::move(provider);
     if (tupleSize == 0 || bufferProvider->getBufferSize() < tupleSize)
     {
-        throw InvalidConfigParameter(
-            "VideoSource: a tuple has {} bytes, but a buffer {}", tupleSize, bufferProvider->getBufferSize());
+        throw InvalidConfigParameter("VideoSource: a tuple has {} bytes, but a buffer {}", tupleSize, bufferProvider->getBufferSize());
     }
 
     formatContext = avformat_alloc_context();
     formatContext->interrupt_callback.callback = &interruptCallback;
     formatContext->interrupt_callback.opaque = static_cast<void*>(&activeStopToken);
-    if (const auto error = avformat_open_input(&formatContext, config.url.c_str(), nullptr, nullptr); error < 0)
+    const AVInputFormat* inputFormat = nullptr;
+    if (!config.format.empty())
+    {
+        inputFormat = av_find_input_format(config.format.c_str());
+        if (inputFormat == nullptr)
+        {
+            throw CannotOpenSource("VideoSource: ffmpeg has no demuxer for the format {}", config.format);
+        }
+    }
+    auto parsedOptions = parseOptions(config.options);
+    if (!parsedOptions.has_value())
+    {
+        throw CannotOpenSource("VideoSource: cannot parse the OPTIONS '{}': {}", config.options, describe(parsedOptions.error()));
+    }
+    AVDictionary* options = *parsedOptions;
+    const auto opened = avformat_open_input(&formatContext, config.url.c_str(), inputFormat, &options);
+    /// avformat_open_input leaves the options that nothing consumed in the dictionary.
+    for (const AVDictionaryEntry* entry = av_dict_get(options, "", nullptr, AV_DICT_IGNORE_SUFFIX); entry != nullptr;
+         entry = av_dict_get(options, "", entry, AV_DICT_IGNORE_SUFFIX))
+    {
+        NES_WARNING("VideoSource: ffmpeg did not use the option {}={} for {}", entry->key, entry->value, config.url);
+    }
+    av_dict_free(&options);
+    if (opened < 0)
     {
         formatContext = nullptr;
-        throw CannotOpenSource("VideoSource: cannot open {}: {}", config.url, describe(error));
+        throw CannotOpenSource("VideoSource: cannot open {}: {}", config.url, describe(opened));
     }
     if (const auto error = avformat_find_stream_info(formatContext, nullptr); error < 0)
     {
@@ -313,11 +444,13 @@ void VideoSource::open(std::shared_ptr<AbstractBufferProvider> provider)
     }
     else if (outputWidth == 0)
     {
-        outputWidth = std::max<uint32_t>(1, static_cast<uint32_t>(uint64_t{sourceWidth} * outputHeight / std::max<uint32_t>(1, sourceHeight)));
+        outputWidth
+            = std::max<uint32_t>(1, static_cast<uint32_t>(uint64_t{sourceWidth} * outputHeight / std::max<uint32_t>(1, sourceHeight)));
     }
     else if (outputHeight == 0)
     {
-        outputHeight = std::max<uint32_t>(1, static_cast<uint32_t>(uint64_t{sourceHeight} * outputWidth / std::max<uint32_t>(1, sourceWidth)));
+        outputHeight
+            = std::max<uint32_t>(1, static_cast<uint32_t>(uint64_t{sourceHeight} * outputWidth / std::max<uint32_t>(1, sourceWidth)));
     }
     NES_DEBUG(
         "VideoSource opened {}: {} {}x{}, emitting {} {}x{}",
@@ -360,6 +493,7 @@ Source::FillTupleBufferResult VideoSource::fillTupleBuffer(TupleBuffer& /*tupleB
     throw NotImplemented("VideoSource provides its own buffers (nextBuffer)");
 }
 
+/// NOLINTNEXTLINE(readability-function-cognitive-complexity) ffmpeg's receive/send loop: every call has its own error and retry case
 bool VideoSource::decodeNextFrame(const std::stop_token& stopToken)
 {
     activeStopToken = &stopToken;
@@ -376,8 +510,17 @@ bool VideoSource::decodeNextFrame(const std::stop_token& stopToken)
                 continue;
             }
             currentFrame = index;
-            const auto timestamp = frame->best_effort_timestamp;
+            const auto timestamp = frame->pts != AV_NOPTS_VALUE ? frame->pts : frame->best_effort_timestamp;
             const auto timeBase = formatContext->streams[streamIndex]->time_base;
+            /// Without timestamps in the stream, PTS counts the decoded frames.
+            currentPts = timestamp != AV_NOPTS_VALUE ? timestamp : static_cast<int64_t>(index);
+            if (timestamp != AV_NOPTS_VALUE && config.ptsTimeBaseDen != 0)
+            {
+                currentPts = av_rescale_q(
+                    timestamp,
+                    timeBase,
+                    AVRational{.num = static_cast<int>(config.ptsTimeBaseNum), .den = static_cast<int>(config.ptsTimeBaseDen)});
+            }
             if (timestamp != AV_NOPTS_VALUE)
             {
                 currentTimestampMs = av_rescale_q(timestamp, timeBase, AVRational{1, 1000});
@@ -454,6 +597,9 @@ void VideoSource::writeTuple(TupleBuffer& buffer, const uint64_t tupleIndex)
             case Column::Ts:
                 storeInteger(address, field.type.type, currentTimestampMs);
                 break;
+            case Column::Pts:
+                storeInteger(address, field.type.type, currentPts);
+                break;
             case Column::Width:
                 storeInteger(address, field.type.type, outputWidth);
                 break;
@@ -484,7 +630,8 @@ void VideoSource::writeTuple(TupleBuffer& buffer, const uint64_t tupleIndex)
                 {
                     throw CannotReadFromSource("VideoSource: cannot convert the frames of {} to {}", config.url, config.pixelFormat);
                 }
-                std::array<uint8_t*, 4> destination{reinterpret_cast<uint8_t*>(child->getAvailableMemoryArea().data()), nullptr, nullptr, nullptr};
+                std::array<uint8_t*, 4> destination{
+                    reinterpret_cast<uint8_t*>(child->getAvailableMemoryArea().data()), nullptr, nullptr, nullptr};
                 std::array<int, 4> destinationStride{static_cast<int>(rowBytes), 0, 0, 0};
                 sws_scale(scaler, frame->data, frame->linesize, 0, frame->height, destination.data(), destinationStride.data());
                 const auto index = buffer.storeChildBuffer(*child);
@@ -522,6 +669,12 @@ std::ostream& VideoSource::toString(std::ostream& str) const
 {
     str << "\nVideoSource(";
     str << "\n  url: " << config.url;
+    str << "\n  format: " << (config.format.empty() ? "probe" : config.format);
+    str << "\n  options: " << config.options;
+    if (config.ptsTimeBaseDen != 0)
+    {
+        str << "\n  ptsTimeBase: " << config.ptsTimeBaseNum << "/" << config.ptsTimeBaseDen;
+    }
     str << "\n  pixelFormat: " << config.pixelFormat;
     str << "\n  size: " << config.width << "x" << config.height;
     str << "\n  everyNth: " << config.everyNth;
