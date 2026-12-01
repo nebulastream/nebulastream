@@ -21,7 +21,7 @@ use model::identifier::QueryId;
 use model::query::QueryWithFragments;
 use model::query::query_fragment::QueryFragmentState;
 use model::query::query_state::QueryState;
-use model::request::Watched;
+use model::statement::Watched;
 use model::worker::WorkerState;
 use model::worker::endpoint::NetworkAddr;
 use std::collections::{BTreeSet, HashMap};
