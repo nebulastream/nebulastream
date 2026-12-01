@@ -7,7 +7,7 @@ battery. If a change fights one of these, it is usually wrong.
 ### generator-is-truth — the data generator
 
 One seeded generator (`generate_rows`) is the **single source of all test data**. It adapts
-to whatever schema the config under test declares (`parse_source_schema`) —
+to whatever schema the config under test declares, as the engine binds it (the harness's `BIND` reply) —
 never hardcoding column names, types, counts, or data
 characteristics (value size, nullability, the absence of delimiters) — so a new
 valid config just works. The rows it generates are *both* the input the connector
@@ -26,6 +26,12 @@ is fed and the read-back oracle, so the two can never drift apart, and there are
 A connector's test surface is entirely in its `conn-test/` directory,
 which it registers with `add_conn_test`. The framework stays connector-agnostic;
 adding or changing one connector must not require edits to framework code.
+A loader's client libraries are declared in the connector's `conn-test/pyproject.toml`;
+the only shared file that a new connector changes is `uv.lock`, which uv generates.
+
+ConnTest covers connectors that are plugins, in `nes-plugins/<Kind>/<Name>/`.
+A connector with an external dependency is a plugin by convention, and the uv workspace relies on it:
+its members are `nes-plugins/*/*/conn-test`, and `add_conn_test` rejects a `conn-test/` directory anywhere else.
 
 > Anti-pattern: special-casing a named connector inside the runner, or reaching
 > out of the plugin dir to make one connector work.
@@ -82,15 +88,15 @@ and the battery never goes flaky.
 
 **Data (replay).** A fixed seed, and no wall-clock or unseeded randomness in generation or compare.
 A failure replays from its pytest id, which carries N (e.g.
-`round_trip_n_buffers-<Name>-basic-N100`).
+`transfer_n_buffers-<Name>-basic-N100`).
 
 **Control (synchronization).** A scenario advances by **handshakes, never by
 sleeping**: each control step is one request/reply with the C++ harness, and each
 side effect is acked by its component (a broker ack, a completed write, a
 readiness probe). The source stop is a deterministic quota (see
 `externally-bounded`). The layered timeouts — a per-step harness watchdog
-(`--step-timeout-ms`), a global framework deadline (`_GLOBAL_DEADLINE_S`), and
-bounded loader waits — exist **only as stall-breakers**; a firing timeout is always
+(30 s), a global framework deadline per test (120 s), and
+bounded loader waits — exist **only as stall-breakers**, so they are constants, not settings; a firing timeout is always
 a *failure*, never an expected outcome or a synchronization mechanism. Where an
 external system has no completion signal, a bounded wait is the backstop, but
 correctness is decided by the **content compare, not the clock**.
@@ -111,6 +117,11 @@ connector genuinely signals one (a source that legitimately ends before the quot
 returns `eos:true` from `FILL`), but never *required* and never *manufactured*. See
 `deterministic` (the quota is the stop) and `generator-is-truth` (the data is
 only data).
+
+A sink's end is its stop: `STOP` returns once the sink has delivered what it holds,
+and the loader reads back only after that, so no marker in the data is needed there either.
+A loader whose backend cannot tell when the last record has arrived writes its own end marker to the backend after `STOP`, outside the generated data, and reads up to it.
+A row count cannot end the read-back, because it would end a case without rows at once, and a record that the sink must not deliver would go unseen.
 
 > Anti-pattern: "fixing" a never-ending source by injecting an EoS/sentinel into
 > the generated data and waiting for it in `SourceSession`; making a test pass by

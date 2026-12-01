@@ -21,37 +21,35 @@
 /// so CLOSE then OPEN never relies on reopening in place.
 /// The reply shapes are defined in `conntest_runner/protocol.py`.
 
-#include <chrono>
-#include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <optional>
+
+#include <Runtime/AbstractBufferProvider.hpp>
+#include <SessionOptions.hpp>
 
 namespace NES::ConnTest
 {
 
-inline constexpr std::size_t DEFAULT_SOURCE_BUFFER_SIZE = 4096;
-inline constexpr std::size_t DEFAULT_SOURCE_BUFFER_COUNT = 8;
-inline constexpr std::chrono::milliseconds DEFAULT_SOURCE_STEP_TIMEOUT{30'000};
-
-/// The harness exits with this code after a source did not stop within the step timeout, see runSourceSession.
-inline constexpr int SOURCE_STUCK_EXIT_CODE = 3;
+inline constexpr BufferSize DEFAULT_SOURCE_BUFFER_SIZE{4096U};
+inline constexpr BufferCount DEFAULT_SOURCE_BUFFER_COUNT{8U};
 
 class ControlChannel;
 
 struct SourceSessionOptions
 {
     std::filesystem::path configFile; ///< --config=
-    std::size_t bufferSize{DEFAULT_SOURCE_BUFFER_SIZE}; ///< --buffer-size=
-    std::size_t bufferCount{DEFAULT_SOURCE_BUFFER_COUNT}; ///< --buffer-count=
-    std::chrono::milliseconds stepTimeout{DEFAULT_SOURCE_STEP_TIMEOUT}; ///< --step-timeout-ms=
+    BufferSize bufferSize{DEFAULT_SOURCE_BUFFER_SIZE}; ///< --buffer-size=
+    BufferCount bufferCount{DEFAULT_SOURCE_BUFFER_COUNT}; ///< --buffer-count=
     /// --observed-path=: each FILL overwrites this file with the bytes that the source delivered during that step.
     /// The runner reads it back and compares the rows with the ones it seeded.
     std::optional<std::filesystem::path> observedPath;
 };
 
 /// Returns false on a channel error and true when the channel reaches EOF.
+/// Every OPEN's source takes its buffers from the pool, which the caller makes from the flags before the session starts.
 /// When a source does not stop within the step timeout, its thread still uses the session,
-/// so the harness replies with a StepTimeout error and exits with SOURCE_STUCK_EXIT_CODE without unwinding.
-bool runSourceSession(const SourceSessionOptions& options, ControlChannel& channel);
+/// so the harness replies with a StepTimeout error and exits with STUCK_EXIT_CODE without unwinding.
+bool runSourceSession(const SourceSessionOptions& options, std::shared_ptr<AbstractBufferProvider> pool, ControlChannel& channel);
 
 }

@@ -21,8 +21,14 @@
 #include <utility>
 #include <vector>
 
+#include <DataTypes/DataType.hpp>
+#include <DataTypes/UnboundField.hpp>
+#include <Identifiers/Identifier.hpp>
+#include <Schema/Schema.hpp>
+#include <Schema/SchemaFwd.hpp>
 #include <ErrorHandling.hpp>
 
+#include <magic_enum/magic_enum.hpp>
 #include <rfl/json/write.hpp>
 /// The yyjson write flags. vcpkg installs yyjson on its own, while a reflect-cpp built with its bundled dependencies (Nix) ships it inside rfl.
 /// The same check as in rfl/json/write.hpp.
@@ -43,12 +49,34 @@ struct OkReply
     std::string phase;
 };
 
+struct BoundColumn
+{
+    std::string name;
+    std::string type;
+    bool nullable = false;
+};
+
+struct BindReply
+{
+    bool ok = true;
+    std::string phase;
+    std::vector<BoundColumn> schema;
+    std::int64_t step_timeout_ms = STEP_TIMEOUT.count(); /// NOLINT(readability-identifier-naming): the member name is the JSON key
+};
+
 struct FillReply
 {
     bool ok = true;
     std::string phase;
     bool eos = false;
     std::vector<std::int64_t> partial_read_ms; /// NOLINT(readability-identifier-naming): the member name is the JSON key
+};
+
+struct LoadReply
+{
+    bool ok = true;
+    std::string phase = "load";
+    std::uint64_t n_buffers = 0; /// NOLINT(readability-identifier-naming): the member name is the JSON key
 };
 
 struct ErrorReply
@@ -110,6 +138,22 @@ std::string okReply(const std::string_view phase)
     return write(OkReply{.phase = std::string{phase}});
 }
 
+std::string bindReply(const Schema<UnqualifiedUnboundField, Ordered>& schema)
+{
+    std::vector<BoundColumn> columns;
+    columns.reserve(schema.size());
+    for (const auto& field : schema)
+    {
+        const Identifier& name = field.getFullyQualifiedName();
+        columns.push_back(
+            BoundColumn{
+                .name = name.asCanonicalString(),
+                .type = std::string{magic_enum::enum_name(field.getDataType().type)},
+                .nullable = field.getDataType().nullable});
+    }
+    return write(BindReply{.phase = "bind", .schema = std::move(columns)});
+}
+
 std::string fillReply(const std::string_view phase, const bool eos, const std::vector<std::chrono::milliseconds>& partialReads)
 {
     std::vector<std::int64_t> partialReadMs;
@@ -119,6 +163,11 @@ std::string fillReply(const std::string_view phase, const bool eos, const std::v
         partialReadMs.push_back(duration.count());
     }
     return write(FillReply{.phase = std::string{phase}, .eos = eos, .partial_read_ms = std::move(partialReadMs)});
+}
+
+std::string loadReply(const std::uint64_t numberOfBuffers)
+{
+    return write(LoadReply{.n_buffers = numberOfBuffers});
 }
 
 }
