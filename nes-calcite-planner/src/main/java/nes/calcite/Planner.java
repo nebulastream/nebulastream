@@ -427,7 +427,7 @@ public final class Planner {
             : steps.add("converted from SQL", "Calcite: SqlToRelConverter", root.rel);
         optimized = steps.rules("subqueries removed", "rules: Calcite's, selected by us", REMOVE_SUBQUERIES, optimized);
         /// After the subqueries are removed: rules do not look into subqueries, which may call table functions, too.
-        optimized = steps.rules("table functions rewritten (MODEL_INFERENCE, anonymous sources)",
+        optimized = steps.rules("table functions rewritten",
             "rules: ours (ModelInference, AnonymousSources)", MODEL_INFERENCE, optimized);
         /// The plan reads the physical sources: all later steps (e.g. the trimming, the pushdown of filters) see each of them.
         optimized = steps.rules("sources expanded per physical source", "rules: ours (NesLogical.EXPAND_SOURCES)", EXPAND_SOURCES,
@@ -465,13 +465,13 @@ public final class Planner {
             optimized = steps.add("async calls lifted into async stages", "ours: AsyncLifting", lifted);
         }
         AsyncLifting.rejectUnlifted(optimized);
-        optimized = steps.rules("window aggregations lowered for the placement", "rules: ours (NesLogical.LOWER_WINDOWS)",
+        optimized = steps.rules("window aggregations lowered", "rules: ours (NesLogical.LOWER_WINDOWS)",
             LOWER_WINDOWS, optimized);
         rejectUnsupported(optimized, finiteInputs);
         optimized = typeCaseResults(optimized);
         optimized = typeUntypedNulls(optimized);
         optimized = NesFunctions.normalize(optimized);
-        optimized = steps.add("types made explicit for NebulaStream", "ours: Planner.typeCaseResults, typeUntypedNulls, Unsigned.prepare", Unsigned.prepare(optimized));
+        optimized = steps.add("implicit casts made explicit", "ours: passes over every expression (Planner.typeCaseResults, typeUntypedNulls, NesFunctions.normalize, Unsigned.prepare)", Unsigned.prepare(optimized));
         root = root.withRel(optimized);
         root = resultRow(root, steps);
         root = sourceTimeTypes(root, steps);
@@ -633,18 +633,18 @@ public final class Planner {
         /// Projections and filters go below the unions of physical sources, so that each source's rows shrink where it runs.
         RelNode logical = steps.rules("filters and projections pushed into each physical source", "rules: Calcite's, selected by us",
             PUSH_INTO_SOURCES, root.project());
-        logical = steps.add("watermark assigners after the sources", "ours: Watermarks.assign", Watermarks.assign(logical));
+        logical = steps.add("watermark assigners added after the sources", "ours: Watermarks.assign", Watermarks.assign(logical));
         List<Placement.Part> parts = topology.isEmpty()
             ? List.of(new Placement.Part(null, logical, null, null, null))
             : Placement.place(logical, topology, sinkHost, network);
         if (!topology.isEmpty()) {
-            steps.add("placed on workers (Placement)", "ours: Placement (ILP with ojAlgo)", logicalParts(parts), false);
+            steps.add("operators placed on workers", "ours: Placement (ILP with ojAlgo)", logicalParts(parts), false);
         }
         /// Each async stage: a producer part that hands its rows off, and an Async source in its place, on its worker.
         List<Placement.Part> split = AsyncStages.split(parts);
         if (split.size() != parts.size()) {
             parts = split;
-            steps.add("async stages split into handoff and source (AsyncStages)", "ours: AsyncStages.split", logicalParts(parts), false);
+            steps.add("async stages split into handoff and source", "ours: AsyncStages.split", logicalParts(parts), false);
         }
 
         /// A worker that only forwards a channel needs no planning; all other parts are planned at once.
@@ -696,11 +696,11 @@ public final class Planner {
             planned.stream().map(Placement.Part::host).toList(),
             /// Each part's end, drawn as its sink: the query's Sink (no channel), or a channel's (Network, Handoff).
             planned.stream().map(part -> new PlanGraph.Output(part.channel(), part.downstreamHost())).toList());
-        steps.add("physical operators (Calcite's choice, with Retain and UnionAll)", "Calcite: VolcanoPlanner, with our operators and converter rules (NesPhysical)", graphParts(fragments), false, converted);
+        steps.add("converted to physical operators", "Calcite: VolcanoPlanner, with our operators and converter rules (NesPhysical)", graphParts(fragments), false, converted);
         fragments = fragments.stream().map(f -> new Placement.Fragment(f.host(), Pipelines.finish(f.root()))).toList();
-        steps.add("pipelines (Pipelines.finish)", "ours: Pipelines.finish", graphParts(fragments), true);
+        steps.add("pipelines formed", "ours: Pipelines.finish", graphParts(fragments), true);
         Layouts.assign(fragments, sinkFormat, layoutPolicy);
-        steps.add("memory layouts (Layouts)", "ours: Layouts.assign", graphParts(fragments), true);
+        steps.add("memory layouts chosen", "ours: Layouts.assign", graphParts(fragments), true);
         return fragments;
     }
 

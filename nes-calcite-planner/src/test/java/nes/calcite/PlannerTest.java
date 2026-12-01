@@ -64,7 +64,7 @@ class PlannerTest {
 
         /// The optimized plan, before the placement and the physical operators.
         String optimized() {
-            return response.getStepsList().stream().filter(step -> step.getName().equals("watermark assigners after the sources"))
+            return response.getStepsList().stream().filter(step -> step.getName().equals("watermark assigners added after the sources"))
                 .findFirst().orElseThrow().getPlan();
         }
 
@@ -555,7 +555,7 @@ class PlannerTest {
         /// With room for one on each worker, the projection runs on cloud: edge sends the filtered rows.
         PlanResponse placed = respond(PlanRequest.newBuilder().addAllFunctions(Planner.TEST_FUNCTIONS).setSql(sql).addAllSources(sources)
             .addAllTopology(List.of(worker("edge", 1, "cloud"), worker("cloud", 1))).setSinkHost("cloud").build());
-        String placement = placed.getStepsList().stream().filter(step -> step.getName().startsWith("placed")).findFirst().orElseThrow().getPlan();
+        String placement = placed.getStepsList().stream().filter(step -> step.getName().equals("operators placed on workers")).findFirst().orElseThrow().getPlan();
         assertTrue(placement.matches("(?s)on cloud, into the sink:\nLogicalProject.*on edge, to cloud:\nLogicalFilter.*"), placement);
     }
 
@@ -577,7 +577,7 @@ class PlannerTest {
             () -> respond(PlanRequest.newBuilder().addAllFunctions(Planner.TEST_FUNCTIONS).setSql(sql).addSources(frames).addSources(tracking)
                 .addAllTopology(List.of(worker("camera", 0, "cloud"), worker("tracker", 0, "cloud"), worker("cloud", 0)))
                 .setSinkHost("cloud").setFiniteInputs(true).build()));
-        String placement = placed.getStepsList().stream().filter(step -> step.getName().startsWith("placed")).findFirst().orElseThrow().getPlan();
+        String placement = placed.getStepsList().stream().filter(step -> step.getName().equals("operators placed on workers")).findFirst().orElseThrow().getPlan();
         String cloud = placement.substring(0, placement.indexOf("\non ", placement.indexOf("on cloud")));
         assertTrue(cloud.startsWith("on cloud, into the sink:") && cloud.contains("LogicalJoin"), placement);
     }
