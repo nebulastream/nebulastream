@@ -23,8 +23,8 @@ workspace = true
 
 [dependencies]
 coordinator_bridge.workspace = true
+http_api.workspace = true
 model.workspace = true
-request_handler.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 clap.workspace = true

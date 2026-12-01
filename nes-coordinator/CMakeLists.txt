@@ -16,6 +16,7 @@ add_rust_cargo_test(model)
 add_rust_cargo_test(migration)
 add_rust_cargo_test(controller)
 add_rust_cargo_test(request_handler)
+add_rust_cargo_test(http_api)
 
 add_subdirectory(sql-planner)
 add_subdirectory(bridge)
@@ -36,7 +37,7 @@ if (NES_ENABLES_TESTS)
     set_tests_properties(rust-coordinator-simulation PROPERTIES
             ENVIRONMENT "RUSTUP_TOOLCHAIN=${Rust_TOOLCHAIN};RUSTC=${_nes_rustc_for_sim};PROTOC=$<TARGET_FILE:protobuf::protoc>;RUSTFLAGS=--cfg madsim --cfg tokio_unstable"
             LABELS "rust"
-            DEPENDS "rust-request_handler"
+            DEPENDS "rust-http_api"
             RUN_SERIAL TRUE
     )
 endif ()

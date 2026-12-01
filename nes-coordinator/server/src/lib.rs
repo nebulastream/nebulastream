@@ -13,14 +13,10 @@
 */
 
 use anyhow::Context;
-use axum::extract::State;
-use axum::http::StatusCode;
-use axum::routing::post;
-use axum::{Json, Router};
 use clap::{Parser, ValueEnum};
 use coordinator_bridge::{CatalogBackend, WorkerMode, coded, make_planner_from_setup, start};
-use model::statement::{Statement, StatementResult};
-use request_handler::Client;
+use http_api::router;
+use model::statement::Statement;
 use std::net::SocketAddr;
 use tokio::net::TcpListener;
 
@@ -114,9 +110,7 @@ async fn run(args: &Args) -> anyhow::Result<()> {
             .await
             .context("failed to register the embedded worker")?;
     }
-    let app = Router::new()
-        .route("/sql", post(handle_sql))
-        .with_state(client);
+    let app = router(client);
 
     // The test helpers parse this line to learn the address when the kernel chose the port.
     // The coordinator prints it after startup has finished, so the line also tells them that it is ready.
@@ -125,15 +119,4 @@ async fn run(args: &Args) -> anyhow::Result<()> {
     eprint!("{ready}");
     axum::serve(listener, app).await?;
     Ok(())
-}
-
-async fn handle_sql(
-    State(client): State<Client>,
-    sql: String,
-) -> Result<Json<StatementResult>, (StatusCode, String)> {
-    client
-        .send(Statement::Sql(sql))
-        .await
-        .map(Json)
-        .map_err(|err| (StatusCode::BAD_REQUEST, format!("{err:#}")))
 }

@@ -1164,6 +1164,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "http_api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "model",
+ "request_handler",
+]
+
+[[package]]
 name = "httparse"
 version = "1.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2721,8 +2730,8 @@ dependencies = [
  "axum",
  "clap",
  "coordinator_bridge",
+ "http_api",
  "model",
- "request_handler",
  "tokio",
 ]
 
