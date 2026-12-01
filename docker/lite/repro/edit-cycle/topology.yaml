@@ -1,0 +1,22 @@
+# Topology for edit-cycle.sh: one worker and a generator source. The query names its TCP sink inline.
+workers:
+  - host: nes-worker:8080
+
+logical:
+  - name: STREAM
+    schema:
+      - name: ID
+        type: UINT64
+      - name: VALUE
+        type: UINT64
+
+physical:
+  - logical: STREAM
+    type: Generator
+    host: nes-worker:8080
+    parser_config:
+      type: CSV
+    source_config:
+      seed: "1"
+      stop_generator_when_sequence_finishes: "ALL"
+      generator_schema: "SEQUENCE UINT64 1 5 1, SEQUENCE UINT64 10 50 10"

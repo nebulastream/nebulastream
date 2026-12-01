@@ -1,0 +1,19 @@
+--- a/nes-plugins/Sinks/TCPSink/TCPChannel.cpp	2026-12-01 13:10:13.277012371 +0100
++++ b/nes-plugins/Sinks/TCPSink/TCPChannel.cpp	2026-12-01 13:10:13.294012577 +0100
+@@ -27,6 +27,7 @@
+ #include <span>
+ #include <stop_token>
+ #include <string>
++#include <string_view>
+ #include <unordered_map>
+ #include <utility>
+ #include <variant>
+@@ -456,6 +457,8 @@
+                         NES_WARNING(
+                             "Failed to set the TCP user timeout of TCPChannel to {}:{}: {}", host, port, getErrorMessageFromERRNO());
+                     }
++                    constexpr std::string_view marker = "EDIT-CYCLE-MARKER sent by the edited TCPSink\n";
++                    (void)::send(connected->socket.get(), marker.data(), marker.size(), MSG_NOSIGNAL);
+                     return std::move(connected->socket);
+                 }
+                 if (std::holds_alternative<Stopped>(result))
