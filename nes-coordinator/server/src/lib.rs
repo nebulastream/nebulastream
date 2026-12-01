@@ -39,14 +39,18 @@ struct Args {
     #[arg(long, value_enum, default_value_t = CatalogArg::Sqlite)]
     catalog: CatalogArg,
 
+    /// Whether we run with a single embedded worker or (multiple) remote workers
+    #[arg(long, value_enum, default_value_t = WorkerModeArg::Embedded)]
+    worker_mode: WorkerModeArg,
+
     /// Enable debug logging
     #[arg(short = 'd', long)]
     debug: bool,
 }
 
 /// The values of `--catalog`.
-/// The bridge's `CatalogBackend` is a shared cxx enum, for which cxx generates a struct with constants.
-/// clap can derive `ValueEnum` only for a Rust enum, so the option has a separate enum here.
+/// The bridge's `CatalogBackend` and `WorkerMode` are shared cxx enums, for which cxx generates a struct with constants.
+/// clap can derive `ValueEnum` only for a Rust enum, so each of the two options has a separate enum here.
 #[derive(Clone, Copy, ValueEnum)]
 enum CatalogArg {
     #[value(
@@ -54,6 +58,14 @@ enum CatalogArg {
     )]
     Sqlite,
     Memory,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum WorkerModeArg {
+    #[value(help = "One worker inside the coordinator process, registered at startup")]
+    Embedded,
+    #[value(help = "Remote worker processes, registered with CREATE WORKER")]
+    Remote,
 }
 
 #[unsafe(no_mangle)]
@@ -81,21 +93,27 @@ async fn run(args: &Args) -> anyhow::Result<()> {
     let listener = TcpListener::bind(args.listen)
         .await
         .with_context(|| format!("failed to bind {}", args.listen))?;
-    let planner = make_planner_from_setup("", WorkerMode::Embedded).map_err(coded)?;
+    let worker_mode = match args.worker_mode {
+        WorkerModeArg::Embedded => WorkerMode::Embedded,
+        WorkerModeArg::Remote => WorkerMode::Remote,
+    };
+    let planner = make_planner_from_setup("", worker_mode).map_err(coded)?;
     let catalog_backend = match args.catalog {
         CatalogArg::Sqlite => CatalogBackend::Sqlite,
         CatalogArg::Memory => CatalogBackend::Memory,
     };
-    let client = start(catalog_backend, WorkerMode::Embedded, planner).await?;
-    // The address is the planner's default host in embedded mode (`embeddedDefaultHost`),
-    // so a source or sink without a host is placed on this worker.
-    // Nothing listens on either address, because the worker runs in this process.
-    // After a restart, a persistent catalog already holds the worker, hence IF NOT EXISTS.
-    let sql = "CREATE WORKER IF NOT EXISTS 'localhost:8080' SET ('localhost:9090' AS DATA)";
-    client
-        .send(Statement::Sql(sql.into()))
-        .await
-        .context("failed to register the embedded worker")?;
+    let client = start(catalog_backend, worker_mode, planner).await?;
+    if worker_mode == WorkerMode::Embedded {
+        // The address is the planner's default host in embedded mode (`embeddedDefaultHost`),
+        // so a source or sink without a host is placed on this worker.
+        // Nothing listens on either address, because the worker runs in this process.
+        // After a restart, a persistent catalog already holds the worker, hence IF NOT EXISTS.
+        let sql = "CREATE WORKER IF NOT EXISTS 'localhost:8080' SET ('localhost:9090' AS DATA)";
+        client
+            .send(Statement::Sql(sql.into()))
+            .await
+            .context("failed to register the embedded worker")?;
+    }
     let app = Router::new()
         .route("/sql", post(handle_sql))
         .with_state(client);

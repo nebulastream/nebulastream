@@ -16,14 +16,24 @@ source "$NES_BATS_LIB"
 
 setup_file() {
   nes_require_env NES_COORDINATOR
+  nes_require_env NES_WORKER
   nes_require_env NES_TEST_TMP_DIR
   nes_require_executable "$NES_COORDINATOR"
+  nes_require_executable "$NES_WORKER"
   echo "# Using NES_COORDINATOR: $NES_COORDINATOR" >&3
+  echo "# Using NES_WORKER: $NES_WORKER" >&3
 }
 
 setup() { nes_offline_setup; }
 
-teardown() { nes_coordinator_stop; }
+teardown() {
+  nes_coordinator_stop
+  # The test kills the worker with SIGKILL,
+  # because no test depends on how the worker shuts down and a graceful stop would need a wait with a timeout.
+  if [ -n "${WORKER_PID:-}" ]; then
+    kill -KILL "$WORKER_PID" 2>/dev/null || true
+  fi
+}
 
 query_completed() {
   [ "$(nes_coordinator_sql 'SHOW QUERIES' | jq -r '.Queries[0].query.state')" = "Completed" ]
@@ -56,6 +66,33 @@ query_completed() {
   run nes_coordinator_sql 'SHOW WORKERS'
   assert_success
   assert_json_equal '["localhost:8080"]' "$(echo "$output" | jq '[.Workers[].host_addr]')"
+}
+
+@test "a query runs to completion on a remote worker" {
+  # Port 0 lets the kernel choose a free port, and the worker logs the port that it got:
+  #   Server listening on port 41237 (configured address: 127.0.0.1:0)
+  "$NES_WORKER" -- --grpc=127.0.0.1:0 >worker.out 2>&1 3>&- &
+  WORKER_PID=$!
+  wait_until grep -q 'Server listening on port [0-9][0-9]* ' singleNodeWorker.log
+  local worker
+  worker="127.0.0.1:$(sed -n 's/.*Server listening on port \([0-9][0-9]*\) .*/\1/p' singleNodeWorker.log)"
+
+  nes_coordinator_start --worker-mode remote
+  run nes_coordinator_sql 'SHOW WORKERS'
+  assert_success
+  assert_json_equal '[]' "$(echo "$output" | jq '[.Workers[].host_addr]')"
+
+  # The test starts the worker without a data address, so nothing listens on the address that it registers here.
+  # That is enough, because one worker runs the whole query and no data crosses the network.
+  nes_coordinator_sql "CREATE WORKER '$worker' SET ('127.0.0.1:9090' AS DATA)"
+  printf '1\n2\n3\n' >input.csv
+  nes_coordinator_sql 'CREATE LOGICAL SOURCE demo(value UINT64)'
+  nes_coordinator_sql "CREATE PHYSICAL SOURCE FOR demo TYPE File SET('$PWD/input.csv' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER.\"TYPE\", '$worker' AS \"SOURCE\".\"HOST\")"
+  nes_coordinator_sql "CREATE SINK result(value UINT64) TYPE File SET('$PWD/output.csv' AS FILE_SINK.FILE_PATH, 'CSV' AS OUTPUT_FORMATTER.\"TYPE\", '$worker' AS \"SINK\".\"HOST\")"
+  nes_coordinator_sql 'SELECT value FROM demo INTO result'
+
+  wait_until query_completed
+  [ "$(tail -n +2 output.csv | tr '\n' ' ')" = "1 2 3 " ]
 }
 
 @test "a memory catalog is empty after a restart" {
