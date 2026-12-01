@@ -87,6 +87,13 @@ public:
 
     /// For a model compiled with SharedInferenceModel::compileOnnxCuda; at most `calls` calls at the same time.
     static std::unique_ptr<AsyncInference> createOnnxCuda(std::shared_ptr<const SharedInferenceModel> model, size_t calls);
+
+    /// Directly on TensorRT (prototype, without ONNX Runtime), for the engine file `plan` (m5_build_trt_plans.py), whose tensors are
+    /// matched to the registered model's `inputs` and `outputs` by name (else by position). One engine per GPU; at most `calls`
+    /// calls at the same time, which spread over the GPUs. TensorRT is loaded at the first call from NES_TENSORRT_LIBRARY (default
+    /// libnvinfer.so.10 from the library path).
+    static std::unique_ptr<AsyncInference> createTensorRt(
+        const std::filesystem::path& plan, const std::vector<TensorSpec>& inputs, const std::vector<TensorSpec>& outputs, size_t calls);
 };
 
 /// Wraps the inference runtime. Owns the compiled model, its input/output byte

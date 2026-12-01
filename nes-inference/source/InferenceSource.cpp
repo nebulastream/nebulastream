@@ -235,12 +235,23 @@ void InferenceSource::open(std::shared_ptr<AbstractBufferProvider> provider)
     {
         NES_WARNING("Model '{}' has no ONNX file and runs on the CPU", config.model);
     }
-    const auto shared = onGpu ? SharedInferenceModel::compileOnnxCuda(modelPath, *compiled, config.sessions) : SharedInferenceModel::compile(*compiled, config.threads);
     /// On the GPU, one thread drives up to `threads` inferences at the same time (NES_INFERENCE_ASYNC=0: one thread per inference).
     const bool varSized = (inputs.empty() || inputs.front().varSized) && (outputs.empty() || outputs.front().varSized);
-    if (onGpu && varSized)
+    /// Prototype: with NES_INFERENCE_TENSORRT=1, a model with a TensorRT engine file `<model>.onnx.plan` runs directly on TensorRT.
+    const std::filesystem::path plan(modelPath.string() + ".plan");
+    const char* direct = std::getenv("NES_INFERENCE_TENSORRT"); /// NOLINT(concurrency-mt-unsafe)
+    std::shared_ptr<const SharedInferenceModel> shared;
+    if (onGpu && varSized && direct != nullptr && std::string_view(direct) == "1" && std::filesystem::is_regular_file(plan))
     {
-        asyncInference = AsyncInference::createOnnxCuda(shared, config.threads);
+        asyncInference = AsyncInference::createTensorRt(plan, compiled->getInputs(), compiled->getOutputs(), config.threads);
+    }
+    else
+    {
+        shared = onGpu ? SharedInferenceModel::compileOnnxCuda(modelPath, *compiled, config.sessions) : SharedInferenceModel::compile(*compiled, config.threads);
+        if (onGpu && varSized)
+        {
+            asyncInference = AsyncInference::createOnnxCuda(shared, config.threads);
+        }
     }
     if (!asyncInference)
     {
