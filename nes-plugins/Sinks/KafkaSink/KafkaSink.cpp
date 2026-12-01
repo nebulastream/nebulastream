@@ -14,7 +14,6 @@
 
 #include <KafkaSink.hpp>
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -63,10 +62,9 @@ using OwnedPayload = std::unique_ptr<void, MallocDeleter>;
 std::pair<OwnedPayload, size_t> serializePayload(const TupleBuffer& buffer)
 {
     const size_t payloadSize = getTotalContentLength(buffer);
-
-    /// malloc(0) may return nullptr, which librdkafka would produce as a *null* message rather than an
-    /// empty one; always allocate at least one byte so an empty buffer keeps producing an empty message.
-    OwnedPayload payload{std::malloc(std::max<size_t>(payloadSize, 1))}; /// NOLINT(cppcoreguidelines-no-malloc)
+    /// malloc(0) may return nullptr, which librdkafka would produce as a null message.
+    PRECONDITION(payloadSize > 0, "KafkaSink produces no message for a buffer without content");
+    OwnedPayload payload{std::malloc(payloadSize)}; /// NOLINT(cppcoreguidelines-no-malloc)
     if (not payload)
     {
         throw CannotWriteToSink("KafkaSink failed to allocate {} bytes for the outgoing message", payloadSize);
@@ -257,6 +255,13 @@ void KafkaSink::execute(const TupleBuffer& inputTupleBuffer, PipelineExecutionCo
     if (const auto error = deliveryReportCallback.error.load(); error != RdKafka::ERR_NO_ERROR)
     {
         throw CannotWriteToSink("KafkaSink delivery to brokers {} failed: {}", bootstrapServers, RdKafka::err2str(error));
+    }
+
+    /// A query also emits buffers without tuples, for example for the final watermark.
+    /// A consumer would receive an empty message as an empty record.
+    if (getTotalContentLength(inputTupleBuffer) == 0)
+    {
+        return;
     }
 
     auto currentBuffer = std::optional{inputTupleBuffer};
