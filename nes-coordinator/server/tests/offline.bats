@@ -27,16 +27,23 @@ setup_file() {
 setup() { nes_offline_setup; }
 
 teardown() {
-  nes_coordinator_stop
+  # bats takes only the status of the last command of a teardown, so the teardown returns the status of the stop at the end.
+  local status=0
+  nes_coordinator_stop || status=$?
   # The test kills the worker with SIGKILL,
   # because no test depends on how the worker shuts down and a graceful stop would need a wait with a timeout.
   if [ -n "${WORKER_PID:-}" ]; then
     kill -KILL "$WORKER_PID" 2>/dev/null || true
   fi
+  return "$status"
 }
 
 query_completed() {
   [ "$(nes_coordinator_sql 'SHOW QUERIES' | jq -r '.Queries[0].query.state')" = "Completed" ]
+}
+
+query_running() {
+  [ "$(nes_coordinator_sql 'SHOW QUERIES' | jq -r '.Queries[0].query.state')" = "Running" ]
 }
 
 @test "nes-coordinator shows help" {
@@ -104,6 +111,24 @@ query_completed() {
   run nes_coordinator_sql 'SHOW LOGICAL SOURCES'
   assert_success
   assert_json_equal '[]' "$(echo "$output" | jq '[.LogicalSource[].name]')"
+}
+
+@test "--debug writes debug messages to the log" {
+  nes_coordinator_start --catalog memory --debug
+  nes_coordinator_stop
+
+  grep -qF '[D]' nes-coordinator.log
+}
+
+@test "SIGINT shuts the coordinator down while a query runs on the embedded worker" {
+  nes_coordinator_start --catalog memory
+  nes_coordinator_sql 'CREATE LOGICAL SOURCE endless(value UINT64)'
+  nes_coordinator_sql "CREATE PHYSICAL SOURCE FOR endless TYPE Generator SET('ALL' AS GENERATOR_SOURCE.STOP_GENERATOR_WHEN_SEQUENCE_FINISHES, 'CSV' AS INPUT_FORMATTER.\"TYPE\", 1 AS GENERATOR_SOURCE.SEED, 'SEQUENCE UINT64 0 10000000000 1' AS GENERATOR_SOURCE.GENERATOR_SCHEMA)"
+  nes_coordinator_sql "SELECT value FROM endless INTO Void('NATIVE' AS OUTPUT_FORMATTER.\"TYPE\")"
+  wait_until query_running
+
+  # bash starts a background process with SIGINT ignored, so the coordinator only exits if it installed a handler.
+  nes_coordinator_stop INT
 }
 
 @test "a second instance on the same address fails to start" {

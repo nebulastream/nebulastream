@@ -26,6 +26,5 @@ coordinator_bridge.workspace = true
 http_api.workspace = true
 model.workspace = true
 anyhow.workspace = true
-axum.workspace = true
 clap.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["signal"] }
