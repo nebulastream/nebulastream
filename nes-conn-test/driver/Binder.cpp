@@ -18,25 +18,45 @@
 #include <expected>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
 
-#include <Identifiers/Identifiers.hpp>
+#include <CharStream.h>
+#include <Token.h>
+#include <Configurations/ConfigField.hpp>
+#include <Configurations/ConfigLiteral.hpp>
+#include <Identifiers/QualifiedIdentifier.hpp>
 #include <SQLQueryParser/AntlrSQLQueryParser.hpp>
 #include <SQLQueryParser/StatementBinder.hpp>
+#include <Schema/Schema.hpp>
+#include <Schema/SchemaFwd.hpp>
+#include <Sinks/SinkCatalog.hpp>
+#include <Sinks/SinkDescriptor.hpp>
 #include <Sources/SourceCatalog.hpp>
 #include <Sources/SourceDescriptor.hpp>
+#include <Statements/StatementHandler.hpp>
+#include <Util/Pointers.hpp>
 #include <Util/Strings.hpp>
+#include <misc/Interval.h>
 #include <ErrorHandling.hpp>
 #include <Reply.hpp>
 
 #include <fmt/format.h>
+#include <fmt/ranges.h>
+#include <magic_enum/magic_enum.hpp>
 
 namespace NES::ConnTest
 {
+
+std::optional<ConnectorKind> parseConnectorKind(const std::string_view text)
+{
+    return magic_enum::enum_cast<ConnectorKind>(text, magic_enum::case_insensitive);
+}
+
 namespace
 {
 
@@ -76,6 +96,13 @@ std::expected<BoundStatementContexts, Exception> parseProgram(const std::string&
     }
 }
 
+/// The statement as it is written in the config.
+std::string writtenText(const AntlrSQLParser::StatementContext& statement)
+{
+    const auto* start = statement.getStart();
+    return start->getInputStream()->getText(antlr4::misc::Interval{start->getStartIndex(), statement.getStop()->getStopIndex()});
+}
+
 }
 
 std::expected<SourceDescriptor, ErrorInfo> bindSourceStatements(const std::string& sql)
@@ -86,10 +113,14 @@ std::expected<SourceDescriptor, ErrorInfo> bindSourceStatements(const std::strin
         return bindError("parsing the SQL", statements.error());
     }
 
-    auto sourceCatalog = std::make_shared<SourceCatalog>();
-    const StatementBinder binder(
-        sourceCatalog, [](auto&& ctx) { return NES::AntlrSQLQueryParser::bindLogicalQueryPlan(std::forward<decltype(ctx)>(ctx)); });
-
+    auto sourceCatalogHandle = SourceCatalog::create();
+    auto sourceCatalog = copyPtr(sourceCatalogHandle);
+    /// Connectors read their endpoint from config and conn-test does no placement, so a statement without a host gets any valid one,
+    /// as in the REPL with a single worker. Placement defaults now belong to the binder, not the statement handler.
+    const Schema<ConfigFieldDefault, Ordered> defaults{
+        ConfigFieldDefault{QualifiedIdentifier::parse("SOURCE.HOST"), ConfigLiteral{std::string{"localhost"}}}};
+    const StatementBinder binder(sourceCatalog, defaults);
+    SourceStatementHandler handler{sourceCatalog};
     std::optional<SourceDescriptor> physicalDescriptor;
     for (const auto& statementContext : *statements)
     {
@@ -98,31 +129,24 @@ std::expected<SourceDescriptor, ErrorInfo> bindSourceStatements(const std::strin
         {
             return bindError("binding a statement", bound.error());
         }
-        if (auto* logical = std::get_if<CreateLogicalSourceStatement>(&*bound))
+        if (const auto* logical = std::get_if<CreateLogicalSourceStatement>(&*bound))
         {
-            if (!sourceCatalog->addLogicalSource(logical->name, logical->schema))
+            if (const auto created = handler(*logical); !created.has_value())
             {
-                return bindError("creating the logical source", fmt::format("failed: {} is declared twice", logical->name));
+                return bindError("creating the logical source", created.error());
             }
             continue;
         }
-        if (auto* phys = std::get_if<CreatePhysicalSourceStatement>(&*bound))
+        if (const auto* phys = std::get_if<CreatePhysicalSourceStatement>(&*bound))
         {
-            const auto logicalSource = sourceCatalog->getLogicalSource(phys->attachedTo);
-            if (!logicalSource)
-            {
-                return bindError("creating the physical source", fmt::format("failed: no logical source {}", phys->attachedTo));
-            }
             try
             {
-                /// Connectors read their endpoint from config and conn-test does no placement, so a missing host can stay invalid.
-                auto created = sourceCatalog->addPhysicalSource(
-                    *logicalSource, phys->sourceType, phys->host.value_or(Host{Host::INVALID}), phys->sourceConfig, phys->parserConfig);
+                auto created = handler(*phys);
                 if (!created.has_value())
                 {
                     return bindError("creating the physical source", created.error());
                 }
-                physicalDescriptor.emplace(std::move(*created));
+                physicalDescriptor.emplace(std::move(created->created));
             }
             catch (const Exception& ex)
             {
@@ -136,6 +160,67 @@ std::expected<SourceDescriptor, ErrorInfo> bindSourceStatements(const std::strin
         return bindError("creating the physical source", "failed: the config has no CREATE PHYSICAL SOURCE statement");
     }
     return std::move(*physicalDescriptor);
+}
+
+std::expected<SinkDescriptor, ErrorInfo> bindSinkStatements(const std::string& sql)
+{
+    const auto statements = parseProgram(sql);
+    if (not statements)
+    {
+        return bindError("parsing the SQL", statements.error());
+    }
+    /// The harness runs one sink per session, so it rejects a config with more than one statement.
+    if (statements->size() != 1)
+    {
+        auto detail = fmt::format("failed: expected a single CREATE SINK statement, but the config has {}", statements->size());
+        if (not statements->empty())
+        {
+            detail += fmt::format(
+                ": {}",
+                fmt::join(*statements | std::views::transform([](const auto& statement) { return writtenText(*statement.get()); }), "; "));
+        }
+        return bindError("creating the sink", detail);
+    }
+
+    /// The binder needs a source catalog, even though a sink config declares no source.
+    /// The harness runs the sink in its own process and ignores placement, so any host works.
+    auto sourceCatalog = SourceCatalog::create();
+    const Schema<ConfigFieldDefault, Ordered> defaults{
+        ConfigFieldDefault{QualifiedIdentifier::parse("SINK.HOST"), ConfigLiteral{std::string{"localhost"}}}};
+    const StatementBinder binder(copyPtr(sourceCatalog), defaults);
+    auto bound = binder.bind(statements->front().get());
+    if (!bound.has_value())
+    {
+        return bindError("binding a statement", bound.error());
+    }
+    const auto* sink = std::get_if<CreateSinkStatement>(&*bound);
+    if (sink == nullptr)
+    {
+        return bindError("creating the sink", "failed: the statement is not a CREATE SINK");
+    }
+    try
+    {
+        SinkStatementHandler handler{std::make_shared<SinkCatalog>()};
+        auto created = handler(*sink);
+        if (!created.has_value())
+        {
+            return bindError("creating the sink", created.error());
+        }
+        if (toUpperCase(created->created.getFormatType()) != "JSON")
+        {
+            return bindError(
+                "checking the output format",
+                fmt::format(
+                    "failed: the sink receives JSONL, so its OUTPUT_FORMATTER.TYPE must be 'JSON', not '{}'",
+                    created->created.getFormatType()));
+        }
+        return std::move(created->created);
+    }
+    catch (const Exception& ex)
+    {
+        /// Some connectors validate their config here by throwing, not by returning an error.
+        return bindError("creating the sink", ex);
+    }
 }
 
 }
