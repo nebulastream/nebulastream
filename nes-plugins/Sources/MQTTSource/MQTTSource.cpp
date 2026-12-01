@@ -39,6 +39,7 @@
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Sources/Source.hpp>
+#include <Util/EventTrace.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/UUID.hpp>
 #include <Util/Variant.hpp>
@@ -190,6 +191,7 @@ Source::FillTupleBufferResult MQTTSource::fillTupleBuffer(NES::TupleBuffer& tupl
     /// If there is a stashed payload, consume it first
     if (!payloadStash.empty())
     {
+        NES_EVENT(if (EventTrace::sourceState.firstData == 0) { EventTrace::sourceState.firstData = stashReceived; });
         payload = payloadStash.consume(tbSize);
         writePayloadToBuffer(payload, tupleBuffer, tbOffset);
     }
@@ -237,6 +239,9 @@ Source::FillTupleBufferResult MQTTSource::fillTupleBuffer(NES::TupleBuffer& tupl
             continue;
         }
 
+        NES_EVENT(const auto received = EventTrace::now(); if (EventTrace::sourceState.firstData == 0) {
+            EventTrace::sourceState.firstData = received;
+        });
         const auto& receivedPayload = message->get_payload();
         if (logMessages)
         {
@@ -253,6 +258,8 @@ Source::FillTupleBufferResult MQTTSource::fillTupleBuffer(NES::TupleBuffer& tupl
             payload = receivedPayload;
             writePayloadToBuffer(payload, tupleBuffer, tbOffset);
         }
+        /// The stash is empty before each message, so a stash now holds the remainder of this message.
+        NES_EVENT(if (!payloadStash.empty()) { stashReceived = received; });
     }
     return FillTupleBufferResult::withBytes(std::min(tbOffset, tbSize));
 }

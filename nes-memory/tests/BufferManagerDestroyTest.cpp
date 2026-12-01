@@ -32,6 +32,10 @@ protected:
     static constexpr NES::BufferAlignment BUFFER_ALIGNMENT{64};
     static constexpr double UNPOOLED_MEMORY_FRACTION = 0.9;
     static constexpr size_t TOTAL_MEMORY_IN_BYTES = 10 * static_cast<size_t>(NUM_BUFFERS) * BUFFER_SIZE;
+
+    /// The death tests must not fork from a process with other threads, e.g. the event trace sampler, because a mutex held by
+    /// another thread stays locked in the child.
+    void SetUp() override { GTEST_FLAG_SET(death_test_style, "threadsafe"); }
 };
 
 /// Happy path: get a buffer, release it, then destroy() succeeds without error.

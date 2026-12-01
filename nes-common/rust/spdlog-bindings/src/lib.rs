@@ -195,9 +195,10 @@ where
 
 /// Only these crates log below warn, so the debug and trace logs of dependencies do not clutter the NES logs.
 /// A list of the dependencies to limit would miss each new dependency that logs.
-const NES_CRATES: [&str; 11] = [
+const NES_CRATES: [&str; 12] = [
     "controller",
     "coordinator_bridge",
+    "event_trace",
     "migration",
     "model",
     "nebucli",
