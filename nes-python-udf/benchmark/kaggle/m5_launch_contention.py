@@ -7,6 +7,8 @@
 # (disable_synchronize_execution_providers, outputs on the GPU), waiting for the stream after each call. Prints the median
 # time until Run returns (the host time of the launches) and until the stream is done, per thread count.
 # M5_MODEL=mapper runs the mapper (FP32, 24 boxes) of DIR/mapper.onnx instead of DIR/det2.onnx.
+# M5_VARY=1 changes the input shape at every call, as in the pipeline: det2 cycles hw through neighbouring sizes, the mapper
+# cycles its box count (not with M5_CUDA_GRAPH).
 # M5_DEVICE_LOCK=1 lets one thread at a time call Run per GPU (a mutex per GPU around the asynchronous Run, which only launches).
 # M5_CUDA_GRAPH=1 enables trt_cuda_graph_enable: the inputs then stay in fixed GPU buffers, and Run replays a captured graph.
 # Usage: m5_launch_contention.py MODEL_DIR CACHE "1,3,6,9" [GPUS] [CALLS]
@@ -24,6 +26,8 @@ gpus = int(sys.argv[4]) if len(sys.argv) > 4 else 3
 calls = int(sys.argv[5]) if len(sys.argv) > 5 else 60
 graph = os.environ.get("M5_CUDA_GRAPH", "0") == "1"
 device_lock = os.environ.get("M5_DEVICE_LOCK", "0") == "1"
+poll = os.environ.get("M5_POLL", "0") == "1"
+vary = os.environ.get("M5_VARY", "0") == "1"  # wait for the stream by polling with sleeps (no spinning CPU in the counts)
 locks = [threading.Lock() for _ in range(gpus)]
 mapper = os.environ.get("M5_MODEL", "det2") == "mapper"
 model_file = "mapper.onnx" if mapper else "det2.onnx"
@@ -76,7 +80,20 @@ def make(index):
     options = ort.RunOptions(); options.add_run_config_entry("disable_synchronize_execution_providers", "1")
     for _ in range(3):  # engine load, capture, warm-up
         session.run_with_iobinding(binding, options); rt.cudaStreamSynchronize(stream)
-    return session, binding, options, stream, device, state
+    variants = []
+    if vary and not graph:
+        # One binding per input shape, bound once, so that a call only switches bindings.
+        shapes = [{"hw": np.array(hw, np.int32)} for hw in ((1600, 2880), (1664, 2944), (1536, 2752), (1600, 2880), (1664, 2944))] if not mapper \
+            else [{"boxes": np.concatenate([c, c + 20], axis=-1)} for c in (rng.uniform(0, 600, (1, k, 2)).astype(np.float32) for k in (24, 20, 27, 22, 25))]
+        for change in shapes:
+            variant = session.io_binding()
+            for key, value in {**feeds, **change}.items():
+                variant.bind_cpu_input(key, value)
+            for o in session.get_outputs():
+                variant.bind_output(o.name, "cuda", device)
+            session.run_with_iobinding(variant, options); rt.cudaStreamSynchronize(stream)
+            variants.append(variant)
+    return session, binding, options, stream, device, state, variants
 
 
 for count in counts:
@@ -85,10 +102,12 @@ for count in counts:
     barrier = threading.Barrier(count)
 
     def work(index):
-        session, binding, options, stream, device, _ = sessions[index]
+        session, binding, options, stream, device, _, variants = sessions[index]
         rt.cudaSetDevice(device)
         barrier.wait()
-        for _ in range(calls):
+        for call in range(calls):
+            if variants:
+                binding = variants[call % len(variants)]
             t0 = time.perf_counter()
             if device_lock:
                 with locks[device]:
@@ -96,7 +115,12 @@ for count in counts:
             else:
                 session.run_with_iobinding(binding, options)
             t1 = time.perf_counter()
-            rt.cudaStreamSynchronize(stream); t2 = time.perf_counter()
+            if poll:
+                while rt.cudaStreamQuery(stream)[0] == rt.cudaError_t.cudaErrorNotReady:
+                    time.sleep(0.0005)
+            else:
+                rt.cudaStreamSynchronize(stream)
+            t2 = time.perf_counter()
             host[index].append(t1 - t0); total[index].append(t2 - t0)
 
     start = time.perf_counter()
@@ -105,5 +129,5 @@ for count in counts:
     for t in threads: t.join()
     wall = time.perf_counter() - start
     h = np.median([x for xs in host for x in xs[5:]]) * 1e3; d = np.median([x for xs in total for x in xs[5:]]) * 1e3
-    print(f"result,model={model_file},graph={int(graph)},lock={int(device_lock)},threads={count},gpus={gpus},run_ms={h:.2f},done_ms={d:.2f},calls_per_s={count * calls / wall:.1f}", flush=True)
+    print(f"result,model={model_file},graph={int(graph)},lock={int(device_lock)},vary={int(vary)},threads={count},gpus={gpus},run_ms={h:.2f},done_ms={d:.2f},calls_per_s={count * calls / wall:.1f}", flush=True)
     del sessions
