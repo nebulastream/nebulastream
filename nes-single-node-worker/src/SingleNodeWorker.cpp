@@ -15,27 +15,33 @@
 #include <SingleNodeWorker.hpp>
 
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 #include <unistd.h>
 #include <Identifiers/Identifiers.hpp>
 #include <Identifiers/NESStrongType.hpp>
-#include <Identifiers/NESStrongTypeFormat.hpp>
-#include <Listeners/QueryLog.hpp>
+#include <Identifiers/NESStrongTypeFormat.hpp> /// NOLINT(misc-include-cleaner) Public fmt formatter specializations for the strong identifiers used by fmt::format.
+#include <Listeners/QueryLog.hpp> /// NOLINT(misc-include-cleaner) Public QueryLog declaration required by NodeEngine query-log API use.
 #include <Plans/LogicalPlan.hpp>
 #include <Runtime/NodeEngineBuilder.hpp>
+#include <Serialization/QueryPlanSerializationUtil.hpp>
 
 #include <Util/DumpMode.hpp>
-#include <Util/Logger/Logger.hpp>
+#include <Util/Logger/Logger.hpp> /// NOLINT(misc-include-cleaner) Public Logger facade declares LogContext.
 #include <Util/PlanRenderer.hpp>
 #include <Util/Pointers.hpp>
+#include <Util/Reflection.hpp>
+#include <Util/Reflection/SharedPointerDeserializationState.hpp>
+#include <Util/Reflection/SharedPointerSerializationState.hpp>
 #include <Util/UUID.hpp>
-#include <cpptrace/from_current.hpp>
+#include <cpptrace/from_current.hpp> /// NOLINT(misc-include-cleaner) Public header declares CPPTRACE_TRY and CPPTRACE_CATCH.
 #include <fmt/format.h>
+#include <CompiledQueryPlan.hpp>
 #include <CompositeStatisticListener.hpp>
 #include <ErrorHandling.hpp>
 #include <GoogleEventTracePrinter.hpp>
@@ -88,36 +94,17 @@ SingleNodeWorker::SingleNodeWorker(const SingleNodeWorkerConfiguration& configur
 
 std::expected<QueryId, Exception> SingleNodeWorker::startQuery(LogicalPlan plan) noexcept
 {
+    /// NOLINTNEXTLINE(misc-include-cleaner) CPPTRACE_TRY is declared by public cpptrace/from_current.hpp.
     CPPTRACE_TRY
     {
-        /// Check if the plan already has a local query ID, generate one if needed
-        /// but preserve the distributed query ID if present
-        if (plan.getQueryId().getLocalQueryId() == INVALID_LOCAL_QUERY_ID)
+        auto result = startQueries(std::vector<LogicalPlan>{std::move(plan)});
+        if (!result)
         {
-            auto localId = LocalQueryId(generateUUID());
-            if (plan.getQueryId().isDistributed())
-            {
-                plan.setQueryId(QueryId::create(localId, plan.getQueryId().getDistributedQueryId()));
-            }
-            else
-            {
-                plan.setQueryId(QueryId::createLocal(localId));
-            }
+            return std::unexpected(result.error());
         }
-
-        const LogContext context("queryId", plan.getQueryId());
-
-        const auto planStr = explain(plan, ExplainVerbosity::Debug);
-        NES_INFO("Registering query {} with plan:\n{}", plan.getQueryId(), planStr);
-        listener->onEvent(SubmitQuerySystemEvent{plan.getQueryId(), planStr});
-        const DumpMode dumpMode(configuration.workerConfiguration.dumpQueryCompilationIR, configuration.workerConfiguration.dumpGraph);
-        auto request = std::make_unique<QueryCompilation::QueryCompilationRequest>(plan);
-        request->dumpCompilationResult = dumpMode;
-        auto result = compiler->compileQuery(std::move(request));
-        INVARIANT(result, "expected successful query compilation or exception, but got nothing");
-        nodeEngine->startQuery(plan.getQueryId(), std::move(result));
-        return plan.getQueryId();
+        return result->front();
     }
+    /// NOLINTNEXTLINE(misc-include-cleaner) CPPTRACE_CATCH is declared by public cpptrace/from_current.hpp.
     CPPTRACE_CATCH(...)
     {
         return std::unexpected(wrapExternalException());
@@ -125,14 +112,93 @@ std::expected<QueryId, Exception> SingleNodeWorker::startQuery(LogicalPlan plan)
     std::unreachable();
 }
 
+std::expected<std::vector<QueryId>, Exception> SingleNodeWorker::startQueries(std::vector<LogicalPlan> plans) noexcept
+{
+    std::vector<QueryId> successfullyStarted;
+    /// NOLINTNEXTLINE(misc-include-cleaner) CPPTRACE_TRY is declared by public cpptrace/from_current.hpp.
+    CPPTRACE_TRY
+    {
+        /// Clone the entire batch before compiling: logical plans may share mutable runtime
+        /// configuration with their callers, but every execution needs fresh pointees.
+        /// Separate contexts retain cross-plan identity without reusing original objects.
+        const ReflectionContext serializationContext{std::make_shared<SharedPointerSerializationState>()};
+        const auto sharedObjects = std::make_shared<SharedPointerDeserializationState>();
+        const ReflectionContext executionContext{sharedObjects};
+        std::vector<LogicalPlan> executionPlans;
+        executionPlans.reserve(plans.size());
+        for (const auto& plan : plans)
+        {
+            const auto serialized = QueryPlanSerializationUtil::serializeQueryPlan(plan, serializationContext);
+            executionPlans.emplace_back(QueryPlanSerializationUtil::deserializeQueryPlan(serialized, executionContext));
+        }
+
+        std::vector<std::unique_ptr<CompiledQueryPlan>> compiledPlans;
+        std::vector<QueryId> queryIds;
+        compiledPlans.reserve(plans.size());
+        queryIds.reserve(plans.size());
+        for (auto& plan : executionPlans)
+        {
+            /// Check if the plan already has a local query ID, generate one if needed
+            /// but preserve the distributed query ID if present
+            if (plan.getQueryId().getLocalQueryId() == INVALID_LOCAL_QUERY_ID)
+            {
+                auto localId = LocalQueryId(generateUUID());
+                if (plan.getQueryId().isDistributed())
+                {
+                    plan.setQueryId(QueryId::create(localId, plan.getQueryId().getDistributedQueryId()));
+                }
+                else
+                {
+                    plan.setQueryId(QueryId::createLocal(localId));
+                }
+            }
+
+            /// NOLINTNEXTLINE(misc-include-cleaner) LogContext is declared by public Util/Logger/Logger.hpp.
+            const LogContext context("queryId", plan.getQueryId());
+
+            const auto planStr = explain(plan, ExplainVerbosity::Debug);
+            NES_INFO("Registering query {} with plan:\n{}", plan.getQueryId(), planStr);
+            listener->onEvent(SubmitQuerySystemEvent{plan.getQueryId(), planStr});
+            const DumpMode dumpMode(configuration.workerConfiguration.dumpQueryCompilationIR, configuration.workerConfiguration.dumpGraph);
+            auto request = std::make_unique<QueryCompilation::QueryCompilationRequest>(plan);
+            request->dumpCompilationResult = dumpMode;
+            auto result = compiler->compileQuery(std::move(request));
+            INVARIANT(result, "expected successful query compilation or exception, but got nothing");
+            queryIds.push_back(plan.getQueryId());
+            compiledPlans.push_back(std::move(result));
+        }
+        auto preparedPlans = nodeEngine->prepareQueries(std::move(compiledPlans));
+        nodeEngine->startQueries(std::move(preparedPlans), successfullyStarted);
+        return queryIds;
+    }
+    /// NOLINTNEXTLINE(misc-include-cleaner) CPPTRACE_CATCH is declared by public cpptrace/from_current.hpp.
+    CPPTRACE_CATCH(...)
+    {
+        auto initiatingError = wrapExternalException();
+        /// The stop wrapper is noexcept and reports cleanup failure through its expected result.
+        for (const auto& queryId : successfullyStarted)
+        {
+            auto stopResult = stopQuery(queryId);
+            if (!stopResult)
+            {
+                NES_WARNING("Could not stop query {} during deployment rollback: {}", queryId, stopResult.error().what());
+            }
+        }
+        return std::unexpected(std::move(initiatingError));
+    }
+    std::unreachable();
+}
+
 std::expected<void, Exception> SingleNodeWorker::stopQuery(QueryId queryId) noexcept
 {
+    /// NOLINTNEXTLINE(misc-include-cleaner) CPPTRACE_TRY is declared by public cpptrace/from_current.hpp.
     CPPTRACE_TRY
     {
         PRECONDITION(queryId != INVALID_QUERY_ID, "QueryId must be not invalid!");
         nodeEngine->stopQuery(queryId);
         return {};
     }
+    /// NOLINTNEXTLINE(misc-include-cleaner) CPPTRACE_CATCH is declared by public cpptrace/from_current.hpp.
     CPPTRACE_CATCH(...)
     {
         return std::unexpected{wrapExternalException()};
@@ -142,6 +208,7 @@ std::expected<void, Exception> SingleNodeWorker::stopQuery(QueryId queryId) noex
 
 std::expected<LocalQueryStatusSnapshot, Exception> SingleNodeWorker::getQueryStatus(QueryId queryId) const noexcept
 {
+    /// NOLINTNEXTLINE(misc-include-cleaner) CPPTRACE_TRY is declared by public cpptrace/from_current.hpp.
     CPPTRACE_TRY
     {
         auto status = nodeEngine->getQueryLog()->getQueryStatus(queryId);
@@ -151,6 +218,7 @@ std::expected<LocalQueryStatusSnapshot, Exception> SingleNodeWorker::getQuerySta
         }
         return status.value();
     }
+    /// NOLINTNEXTLINE(misc-include-cleaner) CPPTRACE_CATCH is declared by public cpptrace/from_current.hpp.
     CPPTRACE_CATCH(...)
     {
         return std::unexpected(wrapExternalException());

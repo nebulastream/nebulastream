@@ -18,6 +18,7 @@
 
 #include <chrono>
 #include <memory>
+#include <vector>
 #include <Identifiers/Identifiers.hpp>
 #include <Listeners/QueryLog.hpp>
 #include <Plans/LogicalPlan.hpp>
@@ -38,6 +39,7 @@ class GRPCQuerySubmissionBackend final : public QuerySubmissionBackend
 public:
     explicit GRPCQuerySubmissionBackend(WorkerConfig config);
     [[nodiscard]] std::expected<QueryId, Exception> start(LogicalPlan) override;
+    [[nodiscard]] std::expected<std::vector<QueryId>, Exception> startQueries(std::vector<LogicalPlan>) override;
     std::expected<void, Exception> stop(QueryId) override;
     [[nodiscard]] std::expected<LocalQueryStatusSnapshot, Exception> status(QueryId) const override;
     [[nodiscard]] std::expected<WorkerStatus, Exception> workerStatus(std::chrono::system_clock::time_point after) const override;
