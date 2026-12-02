@@ -84,7 +84,11 @@ HashMapSlice::getOrCreateHashMapBufferRef(AbstractBufferProvider& bufferProvider
         /// allocate buffers for the hash maps
         const auto neededBufferSize
             = ChainedHashMap::calculateBufferSize(hashMapConfig.numberOfBuckets, hashMapConfig.bloomFilterMemAreaSize());
-        auto childBuffer = getBuffer(neededBufferSize, bufferProvider);
+        /// A hash map that fits a pooled buffer takes one. Allocated unpooled, the small, long-lived hash map would share
+        /// the worker thread's current unpooled chunk with short-lived allocations and keep the whole chunk alive for as
+        /// long as the slice lives.
+        auto childBuffer = neededBufferSize <= bufferProvider.getBufferSize() ? bufferProvider.getBufferBlocking()
+                                                                              : getBuffer(neededBufferSize, bufferProvider);
         /// initialize chained hash map i
         ChainedHashMap::init(childBuffer, hashMapConfig);
         hashMapBuffers[pos] = childBuffer;

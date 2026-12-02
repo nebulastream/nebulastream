@@ -169,7 +169,10 @@ LoweringRuleResultSubgraph LowerToPhysicalWindowedAggregation::apply(LogicalOper
         keySize += loweredFunctionType.getSizeInBytesWithNull();
     }
     const auto entrySize = sizeof(ChainedHashMapEntry) + keySize + valueSize;
-    const auto numberOfBuckets = conf.numberOfPartitions;
+    /// Without grouping keys, the aggregation has exactly one group, so a single bucket suffices. The hash map then fits a
+    /// pooled buffer: with number_of_partitions buckets it would be allocated unpooled for every slice and worker thread,
+    /// which adds up when windows overlap a lot (a long window with a short slide keeps many slices alive).
+    const auto numberOfBuckets = boundGroupingKeys.empty() ? uint64_t{1} : conf.numberOfPartitions;
     const auto pageSize = conf.pageSize;
 
     const auto fieldKeyNames
