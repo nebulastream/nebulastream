@@ -27,6 +27,12 @@ build --linkopt=-fuse-ld=mold --host_linkopt=-fuse-ld=mold
 # Log exceptions with a stack trace (NES_LOG_WITH_STACKTRACE, ON by default in CMake).
 build --copt=-DNES_LOG_WITH_STACKTRACE
 
+# grpc's layering check assumes BoringSSL's targets; with OpenSSL's, one of its targets fails it.
+build --features=-layering_check --host_features=-layering_check
+# grpc with OpenSSL (BoringSSL's module is OpenSSL too: third_party/boringssl_as_openssl).
+build --@grpc//third_party:grpc_use_openssl=true
+# curl (librdkafka's) with OpenSSL, as librdkafka itself: with BoringSSL, its headers shadow OpenSSL's.
+build --@curl//:ssl_lib=openssl
 # Static linking, as CMake's static libraries (Rust's allocator shim cannot be a shared library on its own).
 build --dynamic_mode=off
 # Headers of the dependencies are system headers (-isystem), as vcpkg's in CMake: their warnings are not ours.

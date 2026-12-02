@@ -10,4 +10,41 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# Casting text to a Unix timestamp, in Rust (nes-rust-timestamp-bindings and the crate nes_rust_timestamp in CMake).
+
+load("@crates//:defs.bzl", "all_crate_deps")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//bazel:cxx_bridge.bzl", "cxx_bridge")
+
+package(default_visibility = ["//visibility:public"])
+
 exports_files(["Cargo.toml"])
+
+rust_library(
+    name = "nes_rust_timestamp",
+    srcs = ["src/cast_to_unix_timestamp.rs"],
+    edition = "2024",
+    deps = all_crate_deps(normal = True),
+)
+
+rust_test(
+    name = "nes_rust_timestamp_test",
+    crate = ":nes_rust_timestamp",
+    edition = "2024",
+)
+
+cxx_bridge(
+    name = "bridge",
+    src = "src/cast_to_unix_timestamp.rs",
+    include_dir = "nes-rust-timestamp-bindings",
+)
+
+cc_library(
+    name = "nes-rust-timestamp-bindings",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":bridge",
+        ":nes_rust_timestamp",
+    ],
+)

@@ -10,4 +10,53 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# The network layer for C++ (nes-network-bindings and the crate nes_network_bindings in CMake).
+
+load("@crates//:defs.bzl", "all_crate_deps")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_rust//rust:defs.bzl", "rust_library")
+load("//bazel:cxx_bridge.bzl", "cxx_bridge")
+
+package(default_visibility = ["//visibility:public"])
+
 exports_files(["Cargo.toml"])
+
+rust_library(
+    name = "nes_network_bindings",
+    srcs = glob(["src/**/*.rs"]),
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    deps = all_crate_deps(normal = True) + ["//nes-network/network:nes_network"],
+)
+
+# NetworkBindings.hpp: the C++ side that the bridge declares (include!("NetworkBindings.hpp")).
+cc_library(
+    name = "headers",
+    hdrs = ["include/NetworkBindings.hpp"],
+    strip_include_prefix = "include",
+    # The headers of these libraries only: they include this directory themselves.
+    deps = [
+        "//nes-common",
+        "//nes-memory:nes-memory_headers_include",
+        "//nes-network/interface:nes-network-interface_headers",
+        "@cxx_header",
+    ],
+)
+
+cxx_bridge(
+    name = "bridge",
+    src = "src/lib.rs",
+    include_dir = "nes-network-bindings",
+    deps = [":headers"],
+)
+
+cc_library(
+    name = "nes-network-bindings",
+    srcs = ["src/NetworkBindings.cpp"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":bridge",
+        ":headers",
+        ":nes_network_bindings",
+    ],
+)

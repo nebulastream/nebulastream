@@ -17,6 +17,8 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_rust//rust:defs.bzl", "rust_library")
 load("//bazel:cxx_bridge.bzl", "cxx_bridge")
 
+package(default_visibility = ["//visibility:public"])
+
 exports_files(["Cargo.toml"])
 
 rust_library(
@@ -47,7 +49,6 @@ cxx_bridge(
 cc_library(
     name = "nes-logger-bindings",
     srcs = ["src/LoggerBindings.cpp"],
-    visibility = ["//nes-common:__pkg__"],
     deps = [
         ":bridge",
         ":headers",

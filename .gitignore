@@ -66,3 +66,4 @@ scripts/__pycache__
 # Bazel
 /bazel-*
 /user.bazelrc
+__pycache__/

@@ -42,13 +42,26 @@ register_toolchains("@llvm_toolchain//:all")
 # --- C++ libraries ----------------------------------------------------------------------------------------------
 bazel_dep(name = "fmt", version = "12.2.0.bcr.1")
 bazel_dep(name = "spdlog", version = "1.17.0")
-bazel_dep(name = "cpptrace", version = "1.0.4.bcr.1")
 bazel_dep(name = "magic_enum", version = "0.9.8")
 bazel_dep(name = "yaml-cpp", version = "0.9.0.bcr.1")
 bazel_dep(name = "boost.url", version = "1.92.0")
 bazel_dep(name = "boost.core", version = "1.92.0")
 bazel_dep(name = "libuuid", version = "2.42.4")
 bazel_dep(name = "reflect-cpp", version = "0.25.0")
+bazel_dep(name = "zlib", version = "1.3.2.bcr.3")
+bazel_dep(name = "simdjson", version = "4.6.9")
+bazel_dep(name = "paho.mqtt.cpp", version = "1.5.2")
+# paho.mqtt.cpp's paho.mqtt.c and its cmake_configure_file in versions that Bazel 9 can load.
+bazel_dep(name = "paho.mqtt.c", version = "1.3.16")
+bazel_dep(name = "cmake_configure_file", version = "0.2.0")
+bazel_dep(name = "librdkafka", version = "2.14.2")
+# librdkafka's curl, visible for its TLS setting in .bazelrc.
+bazel_dep(name = "curl", version = "8.12.0.bcr.1")
+bazel_dep(name = "boost.algorithm", version = "1.92.0")
+bazel_dep(name = "boost.asio", version = "1.92.0")
+bazel_dep(name = "boost.scope", version = "1.92.0")
+bazel_dep(name = "antlr4-cpp-runtime", version = "4.13.2.bcr.2")
+bazel_dep(name = "openssl", version = "3.5.9.bcr.1")
 bazel_dep(name = "googletest", version = "1.17.0.bcr.2")
 # Newer than vcpkg's (protobuf 33.4, grpc 1.76.0): their dependencies in those versions use C++ rules that Bazel 9 removed.
 # protobuf 36.2 is also the protobuf-java of the Calcite planner (4.36.2, which substrait-java needs).
@@ -56,8 +69,7 @@ bazel_dep(name = "protobuf", version = "36.2")
 bazel_dep(name = "grpc", version = "1.85.4")
 bazel_dep(name = "c-ares", version = "1.34.9.bcr.1")
 
-# cpptrace's libunwind and libdwarf in versions that Bazel 9 can load (the registry's folly brought them before).
-bazel_dep(name = "libunwind", version = "1.8.3")
+# cpptrace's libdwarf in a version that Bazel 9 can load.
 bazel_dep(name = "libdwarf", version = "2.2.0.bcr.1")
 
 # grpc's dependencies (envoy, xds) bring rules_go and gazelle in versions that Bazel 9 cannot load; these versions can.
@@ -188,4 +200,84 @@ http_archive(
     patches = ["//vcpkg/vcpkg-registry/ports/folly:0001-Folly-Patch.patch"],
     strip_prefix = "folly-c47d0c778950043cbbc6af7fde616e9aeaf054ca",
     urls = ["https://github.com/facebook/folly/archive/c47d0c778950043cbbc6af7fde616e9aeaf054ca.tar.gz"],
+)
+
+# nautilus, as its vcpkg port (vcpkg/vcpkg-registry/ports/nautilus): its commit, its patches, a build file generated from
+# its CMake build with the port's options (bazel/tools/nautilus_build.py).
+http_archive(
+    name = "nautilus",
+    build_file = "//third_party:nautilus.BUILD",
+    integrity = "sha512-KsnbS3G4ZEwmxopfDga1sR3+Ma2lFUf7h8wf929d0s6pY9VY9YNvOWHghonJ4bHRrPBr3eq4FYFIERNNCw04fQ==",
+    patch_args = ["-p1"],
+    patches = [
+        "//vcpkg/vcpkg-registry/ports/nautilus:0001-fmt-fix.patch",
+        "//vcpkg/vcpkg-registry/ports/nautilus:0002-move-function-wrapper.patch",
+        "//vcpkg/vcpkg-registry/ports/nautilus:0003-inlining-clang-22-arm64.patch",
+    ],
+    strip_prefix = "nautilus-bee5f2723c63a815e40c85f3fa81a7a96399ed28",
+    urls = ["https://github.com/nebulastream/nautilus/archive/bee5f2723c63a815e40c85f3fa81a7a96399ed28.tar.gz"],
+)
+
+# LLVM and MLIR for nautilus, prebuilt by NebulaStream (docker/dependency/Dependency.dockerfile: LLVM_VERSION).
+http_archive(
+    name = "nes_llvm",
+    build_file = "//third_party:nes_llvm.BUILD",
+    sha256 = "305b0732ebbc4068dbb7c8066c8d613b2bbd2daf9a91b1a82fc9bb1d1b8a9791",
+    type = "tar.zst",
+    urls = ["https://github.com/nebulastream/clang-binaries/releases/download/vmlir-22-clang22-v2/nes-llvm-22-clang22-v2-x64-none-libstdcxx.tar.zstd"],
+)
+
+# OpenVINO, the official build of vcpkg's version (2025.3.0).
+http_archive(
+    name = "openvino",
+    build_file = "//third_party:openvino.BUILD",
+    sha256 = "de0d5e16b161efea013a5c017e3b2bce1191ca009a1947d392ccab8ed9d0f6e4",
+    strip_prefix = "openvino_toolkit_ubuntu24_2025.3.0.19807.44526285f24_x86_64",
+    urls = ["https://storage.openvinotoolkit.org/repositories/openvino/packages/2025.3/linux/openvino_toolkit_ubuntu24_2025.3.0.19807.44526285f24_x86_64.tgz"],
+)
+
+# argparse 3.2 (header-only): the registry's 3.2.0 uses C++ rules that Bazel 9 removed.
+http_archive(
+    name = "argparse",
+    build_file = "//third_party:argparse.BUILD",
+    integrity = "sha512-g7665v0CLHKbxYmUKiq6fWAZSKk+/zwXA1KIWrlaMPx9D/FaL0L8k17mwtsY9KcOzYVaRa9fNzg/d3RScfAdeA==",
+    strip_prefix = "argparse-3.2",
+    urls = ["https://github.com/p-ranav/argparse/archive/v3.2.tar.gz"],
+)
+
+# The ANTLR tool, for the SQL parser (nes-sql-parser/CMakeLists.txt: the same jar and checksum).
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+http_file(
+    name = "antlr4_tool",
+    downloaded_file_path = "antlr-4.13.2-complete.jar",
+    sha256 = "eae2dfa119a64327444672aff63e9ec35a20180dc5b8090b7a6ab85125df4d76",
+    urls = ["https://www.antlr.org/download/antlr-4.13.2-complete.jar"],
+)
+
+# libcuckoo (header-only), at the commit of vcpkg's port.
+http_archive(
+    name = "libcuckoo",
+    build_file = "//third_party:libcuckoo.BUILD",
+    integrity = "sha512-XDbr9gR6+z+pgASdwuOLjjREPUDP97qbfuH6i3j/PdkrLQo0ZmenHuxtC/yRezCAyIMUb5doHyD3HOYY6sPzfw==",
+    strip_prefix = "libcuckoo-ea8c36c65bf9cf83aaf6b0db971248c6ae3686cf",
+    urls = ["https://github.com/efficient/libcuckoo/archive/ea8c36c65bf9cf83aaf6b0db971248c6ae3686cf.tar.gz"],
+)
+
+# OpenSSL in BoringSSL's place (third_party/boringssl_as_openssl), as vcpkg builds everything with OpenSSL.
+bazel_dep(name = "boringssl", version = "0.0.0")
+local_path_override(
+    module_name = "boringssl",
+    path = "third_party/boringssl_as_openssl",
+)
+
+# cpptrace, as its vcpkg port (vcpkg/vcpkg-registry/ports/cpptrace): its version, its patch, its backends.
+http_archive(
+    name = "cpptrace",
+    build_file = "//third_party:cpptrace.BUILD",
+    integrity = "sha512-6I7d283UI9Se062wLPcFgO46VgZdtNgcpp0/n22bZKwnc0hCyjttj/RaVIwlkAqI+XnjnXd69CKhU+WG0mrFtQ==",
+    patch_args = ["-p1"],
+    patches = ["//vcpkg/vcpkg-registry/ports/cpptrace:0001-bump-cxx-std.patch"],
+    strip_prefix = "cpptrace-1.0.4",
+    urls = ["https://github.com/jeremy-rifkin/cpptrace/archive/v1.0.4.tar.gz"],
 )

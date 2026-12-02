@@ -5,15 +5,23 @@ CMake stays the build of record until Bazel builds and tests everything.
 
 ## What Bazel builds today
 
+Everything that the systests need, and their tests:
+
 | Target | What it is |
 |---|---|
-| `//nes-common`, `//nes-common:nes-schema`, `//nes-common:nes-test-util` | nes-common, with its Rust logging bindings |
-| `//nes-common:all` (tests) | the 17 unit tests of nes-common, one test per file |
-| `//grpc` | the protobuf messages and the worker's gRPC service (nes-grpc) |
-| `//nes-calcite-planner:planner`, `:nes-calcite-planner_deploy.jar` | the Calcite planner and its self-contained jar |
-| `//nes-calcite-planner:PlannerTest` | the planner's JUnit tests |
-| `//nes-calcite-planner:native_library` | the planner as a native library (GraalVM native-image), for nes-calcite |
-| `//nes-calcite-planner:native_library_test` | plans a query through the C interface of the native library |
+| `//nes-systests/systest` | the systest runner with the embedded engine, all components and plugins |
+| `//nes-common:all` (tests) | the unit tests of nes-common, one test per file |
+| `//nes-calcite-planner:PlannerTest`, `:native_library_test` | the planner's tests, and a test of its native library |
+| `//nes-physical-operators/rust/cast-to-unix-timestamp:nes_rust_timestamp_test` | a Rust crate's tests |
+
+Run the systests from the repository root (the binary finds the test files and test data by relative paths):
+
+```bash
+bazel build --config=release //nes-systests/systest
+bazel-bin/nes-systests/systest/systest -t nes-systests/calcite
+```
+
+Its logs and result files go to `bazel-systest/`.
 
 ## Use
 
@@ -53,9 +61,27 @@ build --disk_cache=/path/to/bazel-cache/disk
 | `MODULE.bazel` | the toolchains and all dependencies, with versions |
 | `MODULE.bazel.lock`, `maven_install.json`, `Cargo.lock` | the resolved versions; commit them |
 | `.bazelrc` | the compiler flags and warnings of `CMakeLists.txt`, the configs |
-| `bazel/` | build settings, `BuildInfo.hpp`, the cxx bridge generator, the native-image rule |
-| `third_party/` | build files of the libraries that the Bazel Central Registry does not have |
+| `bazel/` | build settings, `BuildInfo.hpp`, registries, the cxx bridge generator, the native-image rule |
+| `bazel/tools/` | the migration scripts: BUILD files from the CMake build |
+| `third_party/` | build files of the libraries that the Bazel Central Registry does not have, or not as we need them |
 | `<component>/BUILD.bazel` | the targets of a component |
+
+## BUILD files from the CMake build
+
+While both build systems exist, the BUILD files of the C++ components come from the CMake build:
+
+```bash
+mkdir -p cmake-build-release-libstdcxx-none/.cmake/api/v1/query && touch cmake-build-release-libstdcxx-none/.cmake/api/v1/query/codemodel-v2
+cmake --preset nes-release-libstdcxx-none                       # writes the target graph
+python3 bazel/tools/cmake_to_bazel.py cmake-build-release-libstdcxx-none systest
+```
+
+The script writes, for every library that the given targets need, a `cc_library` with its sources, a header library per
+include directory, and its dependencies, between the `GENERATED` markers of the component's `BUILD.bazel`. Targets
+outside the markers stay. A registry (`create_runtime_registry`, `add_registry_entry`) becomes `nes_registry` and
+`nes_registry_entry` (`bazel/registry.bzl`), which generate the same C++ as the CMake functions. CMake links a plugin into
+its component, which Bazel cannot without a cycle: a binary depends on the plugins and the registries' glue libraries.
+`bazel/tools/nautilus_build.py` writes `third_party/nautilus.BUILD` the same way from a CMake configuration of nautilus.
 
 ## Dependencies
 
@@ -74,11 +100,17 @@ build --disk_cache=/path/to/bazel-cache/disk
 - grpc (1.85.4) and protobuf (36.2) are newer than in vcpkg. Their older versions need C++ rules that Bazel 9 removed.
   protobuf 36.2 is also the protobuf-java version of the planner.
 - Bazel links with mold. The `ld.lld` of the official LLVM release needs `libxml2.so.2`, which Ubuntu 26.04 does not have.
+- OpenSSL is the only TLS library, as in vcpkg: grpc and paho ask for BoringSSL, whose module is OpenSSL here
+  (`third_party/boringssl_as_openssl`).
+- cpptrace unwinds with libgcc, as vcpkg's. The registry's cpptrace uses libunwind, whose `_Unwind_*` functions replace
+  libgcc's; exceptions then cannot unwind through the code that nautilus compiles.
+- OpenVINO is the official shared build of vcpkg's version; LLVM and MLIR are NebulaStream's prebuilt archive.
+- The nautilus inlining pass (a compiler plugin, `cmake/NautilusInlining.cmake`) is not applied yet.
 - Each test file is a test of its own. CMake combines the unit tests into `nes-unit-tests`.
 
 ## Next steps
 
-1. The other C++ components, bottom up: nes-data-types, nes-memory, nes-configurations, and so on.
-2. The code generation of the plugin registries (CMake: `add_custom_command`).
-3. nautilus and LLVM/MLIR, OpenVINO, paho-mqtt and librdkafka.
-4. The systests and CI.
+1. The unit tests of the other components (`cmake_to_bazel.py ... nes-unit-tests`).
+2. The nautilus inlining pass, and OpenVINO's plugins next to its library (the inference systests).
+3. The single-node worker, the frontend and the other binaries.
+4. CI.
