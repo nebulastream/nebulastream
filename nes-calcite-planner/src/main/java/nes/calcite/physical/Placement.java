@@ -156,31 +156,39 @@ public final class Placement {
      * another worker once per worker, however many consumers there run.
      */
     private record Cutter(Map<RelNode, Integer> placed, List<Worker> topology, List<String> hosts, List<Part> parts, Channel channels,
-                          Map<RelNode, RelNode> cut, Map<RelNode, Map<Integer, RelNode>> sent) {
+                          Map<RelNode, Boolean> crosses) {
         Cutter(Map<RelNode, Integer> placed, List<Worker> topology, List<String> hosts, List<Part> parts, Channel channels) {
-            this(placed, topology, hosts, parts, channels, new IdentityHashMap<>(), new IdentityHashMap<>());
+            this(placed, topology, hosts, parts, channels, new IdentityHashMap<>());
         }
 
         /**
          * A copy of the node in which each input that runs on another worker is the receiving end of a cut; the parts that
-         * send them are added.
+         * send them are added. The physical plan has a copy of a shared subplan per consumer, so a shared subplan with a
+         * cut in it is cut once per consumer too: the engine receives each channel with one source. A subplan without a
+         * cut stays shared.
          */
         RelNode cut(RelNode node) {
-            RelNode done = cut.get(node);
-            if (done != null) {
-                return done;
+            if (!crosses(node)) {
+                return node;
             }
             List<RelNode> inputs = new ArrayList<>();
             for (RelNode input : node.getInputs()) {
                 RelNode below = cut(input);
                 int from = placed.get(input);
                 int to = placed.get(node);
-                inputs.add(from == to ? below : sent.computeIfAbsent(input, i -> new java.util.HashMap<>())
-                    .computeIfAbsent(to, t -> send(below, path(topology, hosts, from, t), parts, channels)));
+                inputs.add(from == to ? below : send(below, path(topology, hosts, from, to), parts, channels));
             }
-            RelNode copy = inputs.isEmpty() ? node : node.copy(node.getTraitSet(), inputs);
-            cut.put(node, copy);
-            return copy;
+            return node.copy(node.getTraitSet(), inputs);
+        }
+
+        /** Whether the subplan of the node runs on more than one worker. */
+        private boolean crosses(RelNode node) {
+            Boolean known = crosses.get(node);
+            if (known == null) {
+                known = node.getInputs().stream().anyMatch(input -> !placed.get(input).equals(placed.get(node)) || crosses(input));
+                crosses.put(node, known);
+            }
+            return known;
         }
     }
 

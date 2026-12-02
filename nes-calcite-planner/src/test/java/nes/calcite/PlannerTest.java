@@ -583,6 +583,19 @@ class PlannerTest {
     }
 
     @Test
+    void eachChannelHasOneReceiver() throws Exception {
+        /// Two DISTINCT aggregations read s1 twice (Calcite joins two aggregations of it), and the shared read of s1 is cut
+        /// for each: the engine registers a channel once, so each consumer needs its own.
+        Planned planned = planned(request("SELECT COUNT(DISTINCT val), SUM(DISTINCT id) FROM s1",
+            List.of(onHosts(withPhysicalSources(stream("s1"), 11), "edge"))).toBuilder().setFiniteInputs(true)
+            .addAllTopology(List.of(worker("edge", 0, "cloud"), worker("cloud", 0))).setSinkHost("cloud").build());
+        List<String> channels = planned.all(PlannerTest::isNetworkSource).stream()
+            .map(source -> source.getSource().getAnonymous().getSourceOptionsOrThrow("channel")).toList();
+        assertEquals(2, channels.size(), planned.explain());
+        assertEquals(channels.size(), new java.util.HashSet<>(channels).size(), planned.explain());
+    }
+
+    @Test
     void windowRowsFromAnotherWorkerKeepTheirWatermarks() throws Exception {
         /// The join of s1 and s2 runs on edge, the join of its result with s3 on cloud (room for it and the projection above it only). The
         /// joined rows reach cloud with the watermarks of the first join; an assigner on their event times there would raise the watermark too early.
