@@ -18,9 +18,7 @@
 #include <optional>
 #include <ranges>
 #include <set>
-#include <string_view>
 #include <typeindex>
-#include <typeinfo>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -40,6 +38,7 @@
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Traits/FieldMappingTrait.hpp>
+#include <Traits/Trait.hpp>
 #include <Traits/TraitSet.hpp>
 #include <ErrorHandling.hpp>
 #include <PlanRuleRegistry.hpp>
@@ -114,18 +113,6 @@ std::unordered_map<Field, QualifiedIdentifier> reprojecterMapping(
     return mapping;
 }
 
-std::unordered_map<Field, QualifiedIdentifier>
-sourceDescriptorMapping(const TypedLogicalOperator<SourceDescriptorLogicalOperator>& logicalOperator)
-{
-    std::unordered_map<Field, QualifiedIdentifier> mapping;
-    for (const auto& field : logicalOperator->getOutputSchema())
-    {
-        auto [_, success] = mapping.try_emplace(field, field.getLastName());
-        PRECONDITION(success, "Duplicate field name in output schema");
-    }
-    return mapping;
-}
-
 std::unordered_map<Field, QualifiedIdentifier> sinkMapping()
 {
     return {};
@@ -179,7 +166,7 @@ defaultMapping(const LogicalOperator& logicalOperator, const std::vector<Logical
     return mapping;
 }
 
-PlanVisitor<>::UpResult decideFieldMappings(const LogicalOperator& logicalOperator, const std::vector<LogicalOperator>& children)
+LogicalOperator decideFieldMappings(const LogicalOperator& logicalOperator, const std::vector<LogicalOperator>& children)
 {
     const auto mapping = [&]
     {
@@ -187,9 +174,15 @@ PlanVisitor<>::UpResult decideFieldMappings(const LogicalOperator& logicalOperat
         {
             return reprojecterMapping((*reprojecter.value())->getAccessedFieldsForOutput(), logicalOperator.getOutputSchema());
         }
-        if (const auto& sourceOp = logicalOperator.tryGetAs<SourceDescriptorLogicalOperator>())
+        if (logicalOperator.tryGetAs<SourceDescriptorLogicalOperator>())
         {
-            return sourceDescriptorMapping(sourceOp.value());
+            std::unordered_map<Field, QualifiedIdentifier> materialized;
+            for (const auto& field : logicalOperator->getOutputSchema())
+            {
+                auto [_, success] = materialized.try_emplace(field, field.getLastName());
+                PRECONDITION(success, "Duplicate field name in output schema");
+            }
+            return materialized;
         }
         if (logicalOperator.tryGetAs<SinkLogicalOperator>())
         {
@@ -201,12 +194,17 @@ PlanVisitor<>::UpResult decideFieldMappings(const LogicalOperator& logicalOperat
     FieldMappingTrait fieldMappingTrait{
         mapping | std::views::transform([](const auto& pair) { return std::pair{pair.first.unbound(), pair.second}; })
         | std::ranges::to<std::unordered_map<UnqualifiedUnboundField, QualifiedIdentifier>>()};
-    auto traitSet = logicalOperator->getTraitSet();
-    const auto success = tryInsert(traitSet, std::move(fieldMappingTrait));
-    /// If there is a good reason why we would want to run this multiple times we can also disable this check and replace the trait instance.
-    PRECONDITION(success, "Field mapping trait already set");
+    auto traitSet = TraitSet{
+        logicalOperator->getTraitSet()
+        | std::views::filter([](const Trait& trait) { return trait.getTypeInfo() != typeid(FieldMappingTrait); })};
+    traitSet.insert(std::move(fieldMappingTrait));
     return logicalOperator.withTraitSet(std::move(traitSet)).withChildren(children);
 }
+}
+
+LogicalOperator DecideFieldMappings::withInferredFieldMapping(LogicalOperator op)
+{
+    return decideFieldMappings(op, op.getChildren());
 }
 
 /// NOLINTNEXTLINE(readability-convert-member-functions-to-static)

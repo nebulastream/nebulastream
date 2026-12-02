@@ -111,6 +111,23 @@ protected:
     SinkDescriptor sinkDescriptor;
 };
 
+TEST_F(DecideFieldMappingsTest, RefreshesMappingsAfterAProjectionSchemaChanges)
+{
+    const auto source = DecideFieldMappings::withInferredFieldMapping(SourceDescriptorLogicalOperator::create(sourceDescriptor));
+    const auto field = source.getOutputSchema().getFieldByName(Identifier::parse("attribute_a")).value();
+    const auto first = DecideFieldMappings::withInferredFieldMapping(
+        ProjectionLogicalOperator::create(
+            source, {{Identifier::parse("old_alias"), FieldAccessLogicalFunction{field}}}, ProjectionLogicalOperator::Asterisk{false}));
+    const auto changed = DecideFieldMappings::withInferredFieldMapping(
+        ProjectionLogicalOperator::create(
+            source, {{Identifier::parse("new_alias"), FieldAccessLogicalFunction{field}}}, ProjectionLogicalOperator::Asterisk{false})
+            .withTraitSet(first.getTraitSet()));
+    const auto newField = changed.getOutputSchema().getFieldByName(Identifier::parse("new_alias")).value();
+    EXPECT_TRUE(changed.getTraitSet().get<FieldMappingTrait>()->getMapping(newField.unbound()).has_value());
+    EXPECT_EQ(
+        changed.getTraitSet().get<FieldMappingTrait>()->getMapping(newField.unbound()).value(), QualifiedIdentifier::parse("new_alias"));
+}
+
 TEST_F(DecideFieldMappingsTest, TestNoCollisions)
 {
     const auto sourceDescriptorLogicalOperator = SourceDescriptorLogicalOperator::create(sourceDescriptor);
