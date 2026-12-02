@@ -82,7 +82,7 @@ struct RunningQueryPlanNode
     void fail(Exception exception) const;
 
     PipelineId id;
-    /// Set from the event trace's query filter (EventTrace::setQueryFilter) when the pipeline is created.
+    /// Starts from the event trace's query filter and can be changed while the query runs, see RunningQueryPlan::setTraced.
     std::atomic_bool traced = false;
 
     std::atomic_bool requiresTermination = false;
@@ -136,6 +136,9 @@ struct RunningQueryPlan final
     /// 1. Not notify any listeners. `onDestruction` will not be called.
     /// 2. Pipelines are not terminated, just destroyed.
     static std::unique_ptr<ExecutableQueryPlan> dispose(std::unique_ptr<RunningQueryPlan> runningQueryPlan);
+
+    /// Turns tracing of all pipelines on or off. Buffers in flight are only partially traced.
+    void setTraced(bool traced);
 
     /// Destroying a RunningQueryPlan will:
     /// 1. Will invoke listeners!

@@ -14,6 +14,9 @@
 
 #pragma once
 #include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
 #include <Identifiers/Identifiers.hpp>
 #include <Listeners/QueryLog.hpp>
 #include <Listeners/SystemEventListener.hpp>
@@ -51,6 +54,12 @@ public:
     /// Termination will happen asynchronously, thus the query might very well be running for an indeterminate time after this method has
     /// been called.
     void stopQuery(QueryId queryId);
+    /// Turns tracing of a running query on or off. Turning it on also turns recording on, so the query's events are recorded;
+    /// turning it off leaves recording on for the other queries. Throws NotImplemented if no trace backend is compiled in.
+    void setTracing(QueryId queryId, bool enabled);
+    /// Turns recording of the event trace on or off for the whole process; turning it on writes the plans of the running queries.
+    /// Throws NotImplemented if no trace backend is compiled in.
+    void setRecording(bool enabled);
 
     [[nodiscard]] std::shared_ptr<BufferManager> getBufferManager() { return bufferManager; }
 
@@ -65,5 +74,18 @@ private:
     std::shared_ptr<SystemEventListener> systemEventListener;
     std::unique_ptr<QueryEngine> queryEngine;
     std::unique_ptr<SourceProvider> sourceProvider;
+
+    /// Plan of a started query for the event trace, written once while recording is on.
+    struct TracePlan
+    {
+        std::string text;
+        bool written = false;
+    };
+
+    /// Writes the plans that are not written yet while recording is on, and forgets the plans of queries that ended.
+    void writeTracePlans();
+
+    std::mutex tracePlansMutex;
+    std::unordered_map<QueryId, TracePlan> tracePlans;
 };
 }

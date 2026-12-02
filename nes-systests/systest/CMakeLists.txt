@@ -142,7 +142,7 @@ set(SYSTEST_JOIN_TOTAL_MEMORY_BYTES 805306368) # 614 MiB pooled + 154 MiB unpool
 set(SYSTEST_JOIN_UNPOOLED_FRACTION 0.2)
 # Builds with an event trace backend record the event trace in the compiler systests.
 if (NES_EVENT_TRACE_BACKENDS)
-    set(SYSTEST_EVENT_TRACE_ARGS --worker.event_trace.enabled=true)
+    set(SYSTEST_EVENT_TRACE_ARGS --worker.event_trace.enabled=true --worker.event_trace.prefix=${CMAKE_CURRENT_BINARY_DIR}/event_trace/systest)
 endif ()
 
 # Add code coverage if enabled
