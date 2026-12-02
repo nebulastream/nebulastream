@@ -1296,7 +1296,7 @@ TEST_F(StatementBinderTest, WindowParametersRejectOverflowingAndZeroValues)
         const auto query = fmt::format("SELECT SUM(a) AS s FROM (SELECT * FROM s1) WINDOW {} INTO sink", window);
         try
         {
-            AntlrSQLQueryParser::createLogicalQueryPlanFromSQLString(query);
+            static_cast<void>(AntlrSQLQueryParser::QueryBinder{}.createLogicalQueryPlanFromSQLString(query));
             ADD_FAILURE() << "expected InvalidQuerySyntax for " << window;
         }
         catch (const Exception& exception)
@@ -1312,7 +1312,7 @@ TEST_F(StatementBinderTest, ThresholdMinimumCountRejectsOverflow)
     const std::string query = "SELECT SUM(a) AS s FROM (SELECT * FROM s1) WINDOW THRESHOLD(a > 1, 99999999999) INTO sink";
     try
     {
-        AntlrSQLQueryParser::createLogicalQueryPlanFromSQLString(query);
+        static_cast<void>(AntlrSQLQueryParser::QueryBinder{}.createLogicalQueryPlanFromSQLString(query));
         ADD_FAILURE() << "expected InvalidQuerySyntax";
     }
     catch (const Exception& exception)
@@ -1327,7 +1327,7 @@ TEST_F(StatementBinderTest, ThresholdMinimumCountRejectsZero)
     const std::string query = "SELECT SUM(a) AS s FROM (SELECT * FROM s1) WINDOW THRESHOLD(a > 1, 0) INTO sink";
     try
     {
-        AntlrSQLQueryParser::createLogicalQueryPlanFromSQLString(query);
+        static_cast<void>(AntlrSQLQueryParser::QueryBinder{}.createLogicalQueryPlanFromSQLString(query));
         ADD_FAILURE() << "expected InvalidQuerySyntax";
     }
     catch (const Exception& exception)
@@ -1348,7 +1348,7 @@ TEST_F(StatementBinderTest, WindowParametersAcceptBoundaryValues)
           "SLIDING(ts, SIZE 2147483647 MS, ADVANCE BY 2147483647 MS)"})
     {
         const auto query = fmt::format("SELECT SUM(a) AS s FROM (SELECT * FROM s1) WINDOW {} INTO sink", window);
-        EXPECT_NO_THROW(AntlrSQLQueryParser::createLogicalQueryPlanFromSQLString(query)) << window;
+        EXPECT_NO_THROW(static_cast<void>(AntlrSQLQueryParser::QueryBinder{}.createLogicalQueryPlanFromSQLString(query))) << window;
     }
 }
 
@@ -1363,7 +1363,7 @@ TEST_F(StatementBinderTest, SlidingWindowSizeAndAdvanceByAreValidatedIndependent
         const auto query = fmt::format("SELECT SUM(a) AS s FROM (SELECT * FROM s1) WINDOW {} INTO sink", window);
         try
         {
-            AntlrSQLQueryParser::createLogicalQueryPlanFromSQLString(query);
+            static_cast<void>(AntlrSQLQueryParser::QueryBinder{}.createLogicalQueryPlanFromSQLString(query));
             ADD_FAILURE() << "expected InvalidQuerySyntax for " << window;
         }
         catch (const Exception& exception)
@@ -1380,7 +1380,7 @@ TEST_F(StatementBinderTest, ThresholdMinimumCountAcceptsBoundaryValues)
     for (const auto* minimumCount : {"1", "2", "2147483647"})
     {
         const auto query = fmt::format("SELECT SUM(a) AS s FROM (SELECT * FROM s1) WINDOW THRESHOLD(a > 1, {}) INTO sink", minimumCount);
-        EXPECT_NO_THROW(AntlrSQLQueryParser::createLogicalQueryPlanFromSQLString(query)) << minimumCount;
+        EXPECT_NO_THROW(static_cast<void>(AntlrSQLQueryParser::QueryBinder{}.createLogicalQueryPlanFromSQLString(query))) << minimumCount;
     }
 }
 
