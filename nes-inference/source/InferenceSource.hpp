@@ -20,6 +20,7 @@
 #include <deque>
 #include <exception>
 #include <expected>
+#include <list>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -40,6 +41,7 @@
 #include <Sources/SourceDescriptor.hpp>
 #include <ErrorHandling.hpp>
 #include <InferenceChannel.hpp>
+#include <InferenceLaunchThread.hpp>
 #include <InferenceRuntime.hpp>
 
 namespace NES
@@ -111,9 +113,9 @@ private:
 
     /// Takes buffers from the channel and runs the model on them until the channel ends or the source stops.
     void run(size_t index, const std::stop_token& stopToken);
-    /// The one inference thread of a model on the GPU with asynchronous inference (AsyncInference): submits the rows of the
-    /// buffers while sessions are free, polls the calls, and passes each buffer on once all its rows are done.
-    void runAsync(const std::stop_token& stopToken);
+    /// One turn of a model on the GPU with asynchronous inference (AsyncInference), on the launch thread: finishes the ready calls,
+    /// passes on each buffer whose rows are all done, and submits rows while sessions are free. Does not wait.
+    InferenceLaunchThread::StepResult stepAsync();
     void inferBuffer(InferenceRuntime& runtime, TupleBuffer& buffer) const;
 
     InferenceSourceConfig config;
@@ -126,6 +128,29 @@ private:
     std::vector<InferenceRuntime> runtimes;
     std::unique_ptr<AsyncInference> asyncInference;
     std::vector<std::jthread> threads;
+    /// With asynchronous inference: the launch thread that runs `stepAsync`, and the state of the step.
+    std::shared_ptr<InferenceLaunchThread> launchThread;
+    std::optional<size_t> launchStep;
+    /// A buffer whose rows are being inferred; std::list keeps it in place while others come and go.
+    struct PendingBuffer
+    {
+        TupleBuffer buffer;
+        uint64_t nextRow = 0;
+        size_t outstanding = 0;
+        double waitStart = 0;
+        double taken = 0;
+        size_t queued = 0;
+    };
+    struct AsyncCall
+    {
+        size_t id;
+        std::list<PendingBuffer>::iterator owner;
+        uint64_t row;
+    };
+    std::list<PendingBuffer> pendingBuffers;
+    std::vector<AsyncCall> asyncCalls;
+    bool channelEnded = false;
+    double asyncWaitStart = 0;
 
     /// The trace (NES_INFERENCE_TRACE_DIR): per buffer, when a thread started to wait for it, got it, and ended its inference,
     /// with its rows and the buffers left in the channel; and per result, when it was ready and when it was passed on.
@@ -153,6 +178,8 @@ private:
     std::deque<TupleBuffer> results;
     std::deque<double> resultReadyTimes;
     size_t endedThreads = 0;
+    /// The inference threads, or 1 for the step of the launch thread; the results end once all of them have ended.
+    size_t workers = 0;
     std::exception_ptr failure;
 };
 

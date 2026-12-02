@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <stop_token>
@@ -102,6 +103,7 @@ void InferenceChannel::Lease::release()
 
 InferenceChannel::PushResult InferenceChannel::tryPush(const TupleBuffer& buffer)
 {
+    std::function<void()> notify;
     {
         const std::scoped_lock lock(mutex);
         if (consumerGone)
@@ -114,8 +116,13 @@ InferenceChannel::PushResult InferenceChannel::tryPush(const TupleBuffer& buffer
             return PushResult::FULL;
         }
         queue.push_back(buffer);
+        notify = listener;
     }
     available.notify_one();
+    if (notify)
+    {
+        notify();
+    }
     return PushResult::PUSHED;
 }
 
@@ -153,11 +160,23 @@ void InferenceChannel::setCapacity(const size_t buffers)
 
 void InferenceChannel::close()
 {
+    std::function<void()> notify;
     {
         const std::scoped_lock lock(mutex);
         closed = true;
+        notify = listener;
     }
     available.notify_all();
+    if (notify)
+    {
+        notify();
+    }
+}
+
+void InferenceChannel::setListener(std::function<void()> newListener)
+{
+    const std::scoped_lock lock(mutex);
+    listener = std::move(newListener);
 }
 
 }

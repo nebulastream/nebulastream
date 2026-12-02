@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -98,6 +99,9 @@ public:
 
     /// Opens the channel for `buffers` queued buffers; until then, it is full. The source calls it once, when it opens.
     void setCapacity(size_t buffers);
+    /// Called after each push and on close, outside the lock of the channel: a source without a waiting thread of its own learns of
+    /// new buffers. The source sets it when it opens; it must stay callable until the lease ends, even after a new listener is set.
+    void setListener(std::function<void()> listener);
 
 private:
     std::mutex mutex;
@@ -109,6 +113,7 @@ private:
     /// Changed under the lock of the registry, see Lease.
     bool sourceAttached = false;
     std::atomic<uint64_t> refused{0};
+    std::function<void()> listener;
 };
 
 }

@@ -17,7 +17,7 @@ add_library(nes-inference-channel STATIC InferenceChannel.cpp)
 target_link_libraries(nes-inference-channel PUBLIC nes-memory PRIVATE nes-common)
 target_include_directories(nes-inference-channel PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
-add_library(inference_source_plugin_library STATIC InferenceSource.cpp)
+add_library(inference_source_plugin_library STATIC InferenceSource.cpp InferenceLaunchThread.cpp)
 target_link_libraries(inference_source_plugin_library
         PRIVATE nes-sources nes-nautilus nes-inference
         PUBLIC nes-inference-channel nes-inference-runtime)

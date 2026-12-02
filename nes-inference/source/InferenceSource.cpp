@@ -57,6 +57,7 @@
 #include <ErrorHandling.hpp>
 #include <Inference.hpp>
 #include <InferenceChannel.hpp>
+#include <InferenceLaunchThread.hpp>
 #include <InferenceRuntime.hpp>
 
 namespace NES
@@ -64,6 +65,12 @@ namespace NES
 
 namespace
 {
+/// Seconds on the steady clock, the same in all sources of a process.
+double traceNow()
+{
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 /// A list of positions; a single position arrives as a number.
 std::expected<std::string, Exception> positionList(const ConfigLiteral& literal)
 {
@@ -271,9 +278,22 @@ void InferenceSource::open(std::shared_ptr<AbstractBufferProvider> provider)
     (*channel)->setCapacity(config.threads * BUFFERS_PER_THREAD);
     if (asyncInference)
     {
-        threads.emplace_back([this](const std::stop_token& stopToken) { runAsync(stopToken); });
+        /// One launch thread drives the models of all sources (NES_INFERENCE_LAUNCH_THREADS=per-model: one per source).
+        workers = 1;
+        asyncWaitStart = traceDirectory ? traceNow() : 0.0;
+        launchThread = InferenceLaunchThread::acquire();
+        (*channel)->setListener(
+            [weak = std::weak_ptr(launchThread)]
+            {
+                if (const auto thread = weak.lock())
+                {
+                    thread->wake();
+                }
+            });
+        launchStep = launchThread->add([this] { return stepAsync(); });
         return;
     }
+    workers = config.threads;
     threads.reserve(config.threads);
     for (size_t index = 0; index < runtimes.size(); ++index)
     {
@@ -289,6 +309,14 @@ void InferenceSource::close()
     }
     /// Joins the threads before the channel, the runtimes and the results they use go away.
     threads.clear();
+    if (launchStep)
+    {
+        launchThread->remove(*launchStep);
+        launchStep.reset();
+    }
+    launchThread.reset();
+    asyncCalls.clear();
+    pendingBuffers.clear();
     asyncInference.reset();
     if (traceDirectory && channel)
     {
@@ -302,15 +330,6 @@ void InferenceSource::close()
     }
     const std::scoped_lock lock(mutex);
     results.clear();
-}
-
-namespace
-{
-/// Seconds on the steady clock, the same in all sources of a process.
-double traceNow()
-{
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
 }
 
 void InferenceSource::writeTrace()
@@ -403,181 +422,124 @@ void InferenceSource::run(const size_t index, const std::stop_token& stopToken)
     resultReady.notify_all();
 }
 
-void InferenceSource::runAsync(const std::stop_token& stopToken)
+InferenceLaunchThread::StepResult InferenceSource::stepAsync()
 {
-    /// A buffer whose rows are being inferred; std::list keeps it in place while others come and go.
-    struct Pending
-    {
-        TupleBuffer buffer;
-        uint64_t nextRow = 0;
-        size_t outstanding = 0;
-        double waitStart = 0;
-        double taken = 0;
-        size_t queued = 0;
-    };
-    struct Call
-    {
-        size_t id;
-        std::list<Pending>::iterator owner;
-        uint64_t row;
-    };
-    std::list<Pending> pending;
-    std::vector<Call> calls;
-    bool ended = false;
-    double waitStart = traceDirectory ? traceNow() : 0.0;
-
     const auto rowAddress = [this](TupleBuffer& buffer, const uint64_t row)
     { return buffer.getAvailableMemoryArea<std::byte>().data() + (row * tupleSize); };
     const auto value = [](std::byte* record, const FieldSlot& slot) { return record + slot.offset + (slot.nullable ? 1 : 0); };
 
+    bool progress = false;
     try
     {
-        while (!stopToken.stop_requested())
+        /// Finished calls: write their outputs into their rows.
+        for (auto call = asyncCalls.begin(); call != asyncCalls.end();)
         {
-            bool progress = false;
-            /// Finished calls: write their outputs into their rows.
-            for (auto call = calls.begin(); call != calls.end();)
+            if (!asyncInference->ready(call->id))
             {
-                if (!asyncInference->ready(call->id))
-                {
-                    ++call;
-                    continue;
-                }
-                auto& buffer = call->owner->buffer;
-                std::byte* const record = rowAddress(buffer, call->row);
-                for (size_t index = 0; index < outputs.size(); ++index)
-                {
-                    const auto& slot = outputs[index];
-                    if (slot.nullable)
-                    {
-                        *(record + slot.offset) = std::byte{0};
-                    }
-                    const auto access = TupleBufferRef::writeVarSized(buffer, *bufferProvider, asyncInference->output(call->id, index));
-                    std::memcpy(value(record, slot), &access, sizeof(access));
-                }
-                asyncInference->finish(call->id);
-                --call->owner->outstanding;
-                call = calls.erase(call);
-                progress = true;
+                ++call;
+                continue;
             }
-            /// Buffers whose rows are all done go on, in the order they end.
-            for (auto entry = pending.begin(); entry != pending.end();)
+            auto& buffer = call->owner->buffer;
+            std::byte* const record = rowAddress(buffer, call->row);
+            for (size_t index = 0; index < outputs.size(); ++index)
             {
-                if (entry->outstanding > 0 || entry->nextRow < entry->buffer.getNumberOfTuples())
+                const auto& slot = outputs[index];
+                if (slot.nullable)
                 {
-                    ++entry;
-                    continue;
+                    *(record + slot.offset) = std::byte{0};
                 }
+                const auto access = TupleBufferRef::writeVarSized(buffer, *bufferProvider, asyncInference->output(call->id, index));
+                std::memcpy(value(record, slot), &access, sizeof(access));
+            }
+            asyncInference->finish(call->id);
+            --call->owner->outstanding;
+            call = asyncCalls.erase(call);
+            progress = true;
+        }
+        /// Buffers whose rows are all done go on, in the order they end.
+        for (auto entry = pendingBuffers.begin(); entry != pendingBuffers.end();)
+        {
+            if (entry->outstanding > 0 || entry->nextRow < entry->buffer.getNumberOfTuples())
+            {
+                ++entry;
+                continue;
+            }
+            if (traceDirectory)
+            {
+                tracedBuffers[0].push_back(
+                    {.thread = 0,
+                     .waitStart = entry->waitStart,
+                     .taken = entry->taken,
+                     .inferred = traceNow(),
+                     .rows = entry->buffer.getNumberOfTuples(),
+                     .queued = entry->queued});
+            }
+            {
+                const std::scoped_lock lock(mutex);
+                results.push_back(std::move(entry->buffer));
                 if (traceDirectory)
                 {
-                    tracedBuffers[0].push_back(
-                        {.thread = 0,
-                         .waitStart = entry->waitStart,
-                         .taken = entry->taken,
-                         .inferred = traceNow(),
-                         .rows = entry->buffer.getNumberOfTuples(),
-                         .queued = entry->queued});
+                    resultReadyTimes.push_back(traceNow());
                 }
-                {
-                    const std::scoped_lock lock(mutex);
-                    results.push_back(std::move(entry->buffer));
-                    if (traceDirectory)
-                    {
-                        resultReadyTimes.push_back(traceNow());
-                    }
-                }
-                resultReady.notify_one();
-                entry = pending.erase(entry);
-                progress = true;
             }
-            /// New calls while sessions are free: the next rows of the pending buffers, then new buffers from the channel.
-            while (true)
+            resultReady.notify_one();
+            entry = pendingBuffers.erase(entry);
+            progress = true;
+        }
+        /// New calls while sessions are free: the next rows of the pending buffers, then new buffers from the channel.
+        while (true)
+        {
+            auto open = std::ranges::find_if(
+                pendingBuffers, [](const PendingBuffer& entry) { return entry.nextRow < entry.buffer.getNumberOfTuples(); });
+            if (open == pendingBuffers.end())
             {
-                auto open = std::ranges::find_if(pending, [](const Pending& entry) { return entry.nextRow < entry.buffer.getNumberOfTuples(); });
-                if (open == pending.end())
-                {
-                    if (ended)
-                    {
-                        break;
-                    }
-                    {
-                        /// As the threads of the synchronous path: no new buffer while `threads` results wait for the next
-                        /// pipeline, so that a fast model does not pile up buffers before a slower one.
-                        const std::scoped_lock lock(mutex);
-                        if (results.size() + pending.size() >= config.threads)
-                        {
-                            break;
-                        }
-                    }
-                    auto popped = (*channel)->tryPop();
-                    if (!popped.buffer)
-                    {
-                        ended = popped.ended;
-                        break;
-                    }
-                    pending.push_back(
-                        {.buffer = std::move(*popped.buffer),
-                         .waitStart = waitStart,
-                         .taken = traceDirectory ? traceNow() : 0.0,
-                         .queued = popped.queued});
-                    waitStart = traceDirectory ? traceNow() : 0.0;
-                    progress = true;
-                    continue;
-                }
-                std::byte* const record = rowAddress(open->buffer, open->nextRow);
-                std::vector<std::span<const std::byte>> data;
-                data.reserve(inputs.size());
-                for (const auto& slot : inputs)
-                {
-                    VariableSizedAccess access;
-                    std::memcpy(&access, value(record, slot), sizeof(access));
-                    data.push_back(TupleBufferRef::loadAssociatedVarSizedValue(open->buffer, access));
-                }
-                const auto id = asyncInference->trySubmit(data);
-                if (!id)
+                if (channelEnded)
                 {
                     break;
                 }
-                calls.push_back({.id = *id, .owner = open, .row = open->nextRow});
-                ++open->nextRow;
-                ++open->outstanding;
+                {
+                    /// As the threads of the synchronous path: no new buffer while `threads` results wait for the next
+                    /// pipeline, so that a fast model does not pile up buffers before a slower one. nextBuffer wakes the launch
+                    /// thread when it takes a result.
+                    const std::scoped_lock lock(mutex);
+                    if (results.size() + pendingBuffers.size() >= config.threads)
+                    {
+                        break;
+                    }
+                }
+                auto popped = (*channel)->tryPop();
+                if (!popped.buffer)
+                {
+                    channelEnded = popped.ended;
+                    break;
+                }
+                pendingBuffers.push_back(
+                    {.buffer = std::move(*popped.buffer),
+                     .waitStart = asyncWaitStart,
+                     .taken = traceDirectory ? traceNow() : 0.0,
+                     .queued = popped.queued});
+                asyncWaitStart = traceDirectory ? traceNow() : 0.0;
                 progress = true;
+                continue;
             }
-            if (ended && pending.empty() && calls.empty())
+            std::byte* const record = rowAddress(open->buffer, open->nextRow);
+            std::vector<std::span<const std::byte>> data;
+            data.reserve(inputs.size());
+            for (const auto& slot : inputs)
+            {
+                VariableSizedAccess access;
+                std::memcpy(&access, value(record, slot), sizeof(access));
+                data.push_back(TupleBufferRef::loadAssociatedVarSizedValue(open->buffer, access));
+            }
+            const auto id = asyncInference->trySubmit(data);
+            if (!id)
             {
                 break;
             }
-            if (!progress)
-            {
-                bool resultsFull = false;
-                {
-                    const std::scoped_lock lock(mutex);
-                    resultsFull = results.size() >= config.threads;
-                }
-                if (calls.empty() && pending.empty() && !resultsFull)
-                {
-                    /// Nothing in flight: wait for the next buffer.
-                    auto popped = (*channel)->pop(stopToken);
-                    if (popped.buffer)
-                    {
-                        pending.push_back(
-                            {.buffer = std::move(*popped.buffer),
-                             .waitStart = waitStart,
-                             .taken = traceDirectory ? traceNow() : 0.0,
-                             .queued = popped.queued});
-                        waitStart = traceDirectory ? traceNow() : 0.0;
-                    }
-                    else
-                    {
-                        ended = popped.ended;
-                    }
-                }
-                else
-                {
-                    /// Calls in flight: check them again shortly (a GPU inference takes milliseconds).
-                    std::this_thread::sleep_for(std::chrono::microseconds(100));
-                }
-            }
+            asyncCalls.push_back({.id = *id, .owner = open, .row = open->nextRow});
+            ++open->nextRow;
+            ++open->outstanding;
+            progress = true;
         }
     }
     catch (...)
@@ -590,13 +552,18 @@ void InferenceSource::runAsync(const std::stop_token& stopToken)
             }
         }
         resultReady.notify_all();
-        return;
+        return {.progress = true, .inFlight = false, .done = true};
     }
+    if (channelEnded && pendingBuffers.empty() && asyncCalls.empty())
     {
-        const std::scoped_lock lock(mutex);
-        ++endedThreads;
+        {
+            const std::scoped_lock lock(mutex);
+            ++endedThreads;
+        }
+        resultReady.notify_all();
+        return {.progress = true, .inFlight = false, .done = true};
     }
-    resultReady.notify_all();
+    return {.progress = progress, .inFlight = !asyncCalls.empty(), .done = false};
 }
 
 void InferenceSource::inferBuffer(InferenceRuntime& runtime, TupleBuffer& buffer) const
@@ -654,7 +621,7 @@ void InferenceSource::inferBuffer(InferenceRuntime& runtime, TupleBuffer& buffer
 std::optional<TupleBuffer> InferenceSource::nextBuffer(const std::stop_token& stopToken)
 {
     std::unique_lock lock(mutex);
-    resultReady.wait(lock, stopToken, [this] { return !results.empty() || failure || endedThreads == threads.size(); });
+    resultReady.wait(lock, stopToken, [this] { return !results.empty() || failure || endedThreads == workers; });
     if (failure)
     {
         std::rethrow_exception(failure);
@@ -666,6 +633,10 @@ std::optional<TupleBuffer> InferenceSource::nextBuffer(const std::stop_token& st
     auto buffer = std::move(results.front());
     results.pop_front();
     resultSpace.notify_one();
+    if (launchThread)
+    {
+        launchThread->wake();
+    }
     if (traceDirectory && !resultReadyTimes.empty())
     {
         tracedResults.emplace_back(resultReadyTimes.front(), traceNow());
