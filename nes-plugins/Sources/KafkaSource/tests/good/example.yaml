@@ -38,9 +38,10 @@ sinks:
         type: UINT64
     type: File
     config:
-      output_format: CSV
       file_path: out.csv
       append: true
+    parser_config:
+      type: CSV
 
 logical:
   - name: SENSORS
