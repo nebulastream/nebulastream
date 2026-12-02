@@ -62,6 +62,9 @@ build --disk_cache=/path/to/bazel-cache/disk
 - **C++:** from the [Bazel Central Registry](https://registry.bazel.build), at the version of `vcpkg/vcpkg.json` where
   the registry has it. Add a `bazel_dep` to `MODULE.bazel`. A library that the registry does not have gets an
   `http_archive` in `MODULE.bazel` and a build file in `third_party/`.
+- **A library cut down by a patch:** folly is the example. `MODULE.bazel` fetches the commit of the vcpkg port and
+  applies its patch (`vcpkg/vcpkg-registry/ports/folly/0001-Folly-Patch.patch`). `third_party/folly.BUILD` compiles
+  the sources that the patched CMake build compiles, and exports only the headers that the port installs.
 - **Rust:** the crates of `Cargo.toml` and `Cargo.lock`. A cxx bridge is a `cxx_bridge` target
   (`bazel/cxx_bridge.bzl`).
 - **Java:** the artifacts of `maven.install` in `MODULE.bazel`. After a change, run `bazel run @maven//:pin`.
@@ -77,5 +80,5 @@ build --disk_cache=/path/to/bazel-cache/disk
 
 1. The other C++ components, bottom up: nes-data-types, nes-memory, nes-configurations, and so on.
 2. The code generation of the plugin registries (CMake: `add_custom_command`).
-3. nautilus and LLVM/MLIR, folly's newer API, OpenVINO, paho-mqtt and librdkafka.
+3. nautilus and LLVM/MLIR, OpenVINO, paho-mqtt and librdkafka.
 4. The systests and CI.
