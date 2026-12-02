@@ -32,6 +32,8 @@ default KAGGLE_DIR/m5; implies M4_DET2_RESIZE=1), each with its own mapper call 
 part per detector (assign_ensemble). M4_SET_DET2 applies to every detector.
 M5_DET2_GRID=1 uses the detectors of m5_det2_grid.py (onnx-det2-NAME-grid), which take gh and gw (stage2_gh, stage2_gw) instead
 of the shape tensor hw.
+M5_MAPPER_SPLIT=1 runs the ensemble's mapper in two models (m5_mapper_split.py, KAGGLE_DIR/m5/onnx-mapper-split): the part without the
+boxes once per frame, and the rest (head) once per detector.
 M5_DET2_LADDER=1 gives det2 one of a few input sizes (stage2_hw_ladder) instead of the exact size of stage2_hw.
 Usage: python3 gen_m4_test.py KAGGLE_DIR GAME_PLAY VIEW [MAX_FRAMES]"""
 
@@ -185,6 +187,8 @@ det2_dir = os.environ.get("M5_DET2_DIR", f"{kaggle}/m5")
 det2_grid = os.environ.get("M5_DET2_GRID") == "1"
 # M5_DET2_LADDER=1: det2's input size from stage2_hw_ladder (few sizes) instead of stage2_hw.
 stage2_hw_function = "stage2_hw_ladder" if os.environ.get("M5_DET2_LADDER") == "1" else "stage2_hw"
+# M5_MAPPER_SPLIT=1: the part of the mapper that does not depend on the boxes is a model of its own, called once per frame.
+mapper_split = os.environ.get("M5_MAPPER_SPLIT") == "1"
 if ensemble:
     det2_resize = True
     DET2_INPUT = f"SELECT fno{V}, frame, hw, helmet_size"
@@ -203,10 +207,15 @@ def ensemble_models():
         query = f"""(SELECT fno{V}, frame, hw, helmet_size{cols}, helmets7(offsets, centers, hw) AS h{i}
  FROM MODEL_INFERENCE(det2_{name}, (SELECT fno{V}, frame, hw{grid}, helmet_size{cols} FROM {query})))"""
     hs = "".join(f", h{j}" for j in range(len(ensemble)))
+    shared = ""
+    if mapper_split:
+        shared = ", map_xy, map_rgb"
+        query = f"""(SELECT fno{V}, frame, helmet_size{hs}, map_xy, map_rgb
+ FROM MODEL_INFERENCE(mapper_shared, (SELECT fno{V}, frame, helmet_size{hs} FROM {query})))"""
     for i in range(len(ensemble)):
         done = "".join(f", loc{j}, sim{j}, team{j}" for j in range(i))
-        query = f"""(SELECT fno{V}, frame, helmet_size{hs}{done}, location AS loc{i}, simmat AS sim{i}, teamvec AS team{i}
- FROM MODEL_INFERENCE(mapper{i}, (SELECT fno{V}, frame, helmet_size{hs}{done}, ASSERT_NOT_NULL(mapper_boxes7(h{i})) AS boxes FROM {query})))"""
+        query = f"""(SELECT fno{V}, frame, helmet_size{shared}{hs}{done}, location AS loc{i}, simmat AS sim{i}, teamvec AS team{i}
+ FROM MODEL_INFERENCE(mapper{i}, (SELECT fno{V}, frame, helmet_size{shared}{hs}{done}, ASSERT_NOT_NULL(mapper_boxes7(h{i})) AS boxes FROM {query})))"""
 
     def pack(prefix):
         expression = f"pack_one({prefix}0)"
@@ -286,8 +295,12 @@ if ensemble:
 INPUT ({DET2_INPUTS})
 OUTPUT (centers VARSIZED, offsets VARSIZED){settings['DET2']};
 
-""" for name in ensemble) + "".join(f"""CREATE MODEL mapper{i} ('{onnx}/mapper')
-INPUT (boxes VARSIZED, frame VARSIZED, helmet_size VARSIZED)
+""" for name in ensemble) + (f"""CREATE MODEL mapper_shared ('{kaggle}/m5/onnx-mapper-split/shared.onnx')
+INPUT (frame VARSIZED, helmet_size VARSIZED)
+OUTPUT (map_xy VARSIZED, map_rgb VARSIZED){settings['MAPPER']};
+
+""" if mapper_split else "") + "".join(f"""CREATE MODEL mapper{i} ('{f"{kaggle}/m5/onnx-mapper-split/head.onnx" if mapper_split else f"{onnx}/mapper"}')
+INPUT ({"frame VARSIZED, boxes VARSIZED, helmet_size VARSIZED, map_xy VARSIZED, map_rgb VARSIZED" if mapper_split else "boxes VARSIZED, frame VARSIZED, helmet_size VARSIZED"})
 OUTPUT (location VARSIZED, simmat VARSIZED, teamvec VARSIZED){settings['MAPPER']};
 
 """ for i in range(len(ensemble)))

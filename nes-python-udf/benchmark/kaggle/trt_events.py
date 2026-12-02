@@ -7,7 +7,7 @@ events, infer = [], []
 for path in glob.glob(os.path.join(trace, "trt-events-*.csv")):
     model = os.path.basename(path).split("-")[2].split(".")[0]
     events += [(float(r["time"]), model, r["kind"], float(r["ms"]), r["shape"]) for r in csv.DictReader(open(path))]
-for path in glob.glob(os.path.join(trace, "mapper-*.csv"))[:1]:
+for path in (glob.glob(os.path.join(trace, "mapper-*.csv")) + glob.glob(os.path.join(trace, "head.onnx-*.csv")))[:1]:
     infer = [(float(r["end"]), int(r["rows"])) for r in csv.DictReader(open(path)) if r["kind"] == "infer"]
 start = min([e[0] for e in events] + [t for t, _ in infer])
 kinds = ["context", "first-run", "capture", "recapture", "grow-device", "grow-host"]
