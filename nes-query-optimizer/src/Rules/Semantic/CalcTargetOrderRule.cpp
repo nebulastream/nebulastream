@@ -26,8 +26,10 @@
 #include <vector>
 
 #include <DataTypes/UnboundField.hpp>
+#include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Operators/Reorderer.hpp>
+#include <Operators/Sinks/AnonymousSinkLogicalOperator.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Rules/Barriers/SemanticAnalysisBarrier.hpp>
@@ -43,6 +45,7 @@
 #include <Sinks/SinkDescriptor.hpp>
 #include <Util/Overloaded.hpp>
 #include <Util/Variant.hpp>
+#include <fmt/format.h>
 #include <ErrorHandling.hpp>
 #include <PlanRuleRegistry.hpp>
 
@@ -70,43 +73,23 @@ bool hasOrder(const LogicalOperator& rootNode)
 }
 }
 
-CalcTargetOrderRule::Visitor::UpResult CalcTargetOrderRule::calcTargetOrder(
-    LogicalOperator op, std::vector<LogicalOperator> children, std::unordered_map<LogicalOperator, Schema<Field, Ordered>> upContexts)
+Schema<Field, Ordered> CalcTargetOrderRule::calculateOutputOrder(
+    const LogicalOperator& op, const std::unordered_map<LogicalOperator, Schema<Field, Ordered>>& childOrders)
 {
-    op = op.withChildren(children);
-
-    if (auto sinkOp = op.tryGetAs<SinkLogicalOperator>())
+    if (op.tryGetAs<SinkLogicalOperator>() || op.tryGetAs<AnonymousSinkLogicalOperator>())
     {
-        const auto& sink = sinkOp.value();
-
-        /// avoid overwrite sink orders if they are predefined
-        if (hasOrder(op))
-        {
-            return {op, {}};
-        }
-
-        PRECONDITION(children.size() == 1, "Sinks can only have one child");
-
-        const auto newTargetSchema
-            = upContexts.at(children.at(0)) | RangeUnbinder{} | std::ranges::to<Schema<UnqualifiedUnboundField, Ordered>>();
-        auto sinkDescriptorOpt = sink->getSinkDescriptor();
-        PRECONDITION(sinkDescriptorOpt.has_value(), "Sink operator must have a descriptor to infer target schema order");
-        const auto oldDescriptor = NES::get<AnonymousSinkDescriptor>(sinkDescriptorOpt->getUnderlying());
-        auto newAnonymousSinkDescriptor = SinkDescriptor{oldDescriptor.withSchemaOrder(newTargetSchema)};
-        auto newSinkRoot = sink->withSinkDescriptor(newAnonymousSinkDescriptor);
-
-        return {newSinkRoot, {}};
+        return {};
     }
 
     if (auto reorderer = op.tryGetAs<Reorderer>())
     {
-        auto schema
-            = reorderer.value()->get().getOrderedOutputSchema([&upContexts](const LogicalOperator& child) { return upContexts.at(child); });
-        return {op, schema};
+        return reorderer.value()->get().getOrderedOutputSchema([&childOrders](const LogicalOperator& child)
+                                                               { return childOrders.at(child); });
     }
 
+    const auto children = op.getChildren();
     /// the unordered map above does not maintain the order of the children, so we have to go through them again
-    const auto orderedBoundInputSchema = children | std::views::transform([&](const auto& child) { return upContexts.at(child); })
+    const auto orderedBoundInputSchema = children | std::views::transform([&](const auto& child) { return childOrders.at(child); })
         | std::views::join | std::ranges::to<Schema<Field, Ordered>>();
 
     std::vector<Field> outputOrder;
@@ -138,9 +121,46 @@ CalcTargetOrderRule::Visitor::UpResult CalcTargetOrderRule::calcTargetOrder(
         outputOrder.push_back(field);
     }
 
-    auto schema = std::move(outputOrder) | std::ranges::to<Schema<Field, Ordered>>();
+    return std::move(outputOrder) | std::ranges::to<Schema<Field, Ordered>>();
+}
 
-    return {op, schema};
+Schema<Field, Ordered> CalcTargetOrderRule::calculateOutputOrder(const LogicalOperator& op, const Schema<Field, Ordered>& childOrder)
+{
+    const auto children = op.getChildren();
+    PRECONDITION(children.size() == 1, "Single-child calculateOutputOrder expects unary operator, got {} children", children.size());
+    return calculateOutputOrder(op, std::unordered_map<LogicalOperator, Schema<Field, Ordered>>{{children.at(0), childOrder}});
+}
+
+CalcTargetOrderRule::Visitor::UpResult CalcTargetOrderRule::calcTargetOrder(
+    LogicalOperator op, std::vector<LogicalOperator> children, std::unordered_map<LogicalOperator, Schema<Field, Ordered>> upContexts)
+{
+    op = op.withChildren(children);
+
+    if (auto sinkOp = op.tryGetAs<SinkLogicalOperator>())
+    {
+        const auto& sink = sinkOp.value();
+
+        /// avoid overwrite sink orders if they are predefined
+        if (hasOrder(op))
+        {
+            return {op, {}};
+        }
+
+        PRECONDITION(children.size() == 1, "Sinks can only have one child");
+
+        const auto newTargetSchema
+            = upContexts.at(children.at(0)) | RangeUnbinder{} | std::ranges::to<Schema<UnqualifiedUnboundField, Ordered>>();
+        auto sinkDescriptorOpt = sink->getSinkDescriptor();
+        PRECONDITION(sinkDescriptorOpt.has_value(), "Sink operator must have a descriptor to infer target schema order");
+        const auto oldDescriptor = NES::get<AnonymousSinkDescriptor>(sinkDescriptorOpt->getUnderlying());
+        auto newAnonymousSinkDescriptor = SinkDescriptor{oldDescriptor.withSchemaOrder(newTargetSchema)};
+        auto newSinkRoot = sink->withSinkDescriptor(newAnonymousSinkDescriptor);
+
+        return {newSinkRoot, {}};
+    }
+
+    auto schema = calculateOutputOrder(op, upContexts);
+    return {op, std::move(schema)};
 }
 
 /// NOLINTNEXTLINE(readability-convert-member-functions-to-static)
