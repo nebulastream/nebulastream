@@ -1,0 +1,49 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# LLVM and MLIR, built from source with LLVM's own Bazel build (@llvm-project, MODULE.bazel): the libraries that nautilus
+# and nes-nautilus link in the CMake build (CMake name in the comment).
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+cc_library(
+    name = "llvm_mlir",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@llvm-project//llvm:ExecutionEngine",  # LLVMExecutionEngine
+        "@llvm-project//llvm:JITLink",  # LLVMJITLink
+        "@llvm-project//llvm:OrcDebugging",  # LLVMOrcDebugging
+        "@llvm-project//llvm:OrcJIT",  # LLVMOrcJIT
+        "@llvm-project//llvm:OrcTargetProcess",  # LLVMOrcTargetProcess
+        "@llvm-project//llvm:X86AsmParser",  # LLVMX86AsmParser
+        "@llvm-project//llvm:X86CodeGen",  # LLVMX86CodeGen
+        "@llvm-project//llvm:X86Disassembler",  # LLVMX86Disassembler
+        "@llvm-project//llvm:X86Info",  # LLVMX86Info
+        "@llvm-project//llvm:X86UtilsAndDesc",  # LLVMX86Desc
+        "@llvm-project//mlir:BuiltinToLLVMIRTranslation",  # MLIRBuiltinToLLVMIRTranslation
+        "@llvm-project//mlir:ExecutionEngine",  # MLIRExecutionEngine
+        "@llvm-project//mlir:ExecutionEngineUtils",  # MLIRExecutionEngineUtils
+        "@llvm-project//mlir:FuncExtensions",  # MLIRFuncAllExtensions
+        "@llvm-project//mlir:FuncToLLVM",  # MLIRFuncToLLVM
+        "@llvm-project//mlir:IR",  # MLIRIR
+        "@llvm-project//mlir:LLVMDialect",  # MLIRLLVMDialect
+        "@llvm-project//mlir:LLVMIRTransforms",  # MLIRLLVMIRTransforms
+        "@llvm-project//mlir:LLVMToLLVMIRTranslation",  # MLIRLLVMToLLVMIRTranslation
+        "@llvm-project//mlir:MathDialect",  # MLIRMathDialect
+        "@llvm-project//mlir:MathToLLVM",  # MLIRMathToLLVM
+        "@llvm-project//mlir:ReconcileUnrealizedCasts",  # MLIRReconcileUnrealizedCasts
+        "@llvm-project//mlir:SCFDialect",  # MLIRSCFDialect
+        "@llvm-project//mlir:SCFToControlFlow",  # MLIRSCFToControlFlow
+        "@llvm-project//mlir:ToLLVMIRTranslation",  # MLIRTargetLLVMIRExport
+        "@llvm-project//mlir:Transforms",  # MLIRTransforms
+    ],
+)

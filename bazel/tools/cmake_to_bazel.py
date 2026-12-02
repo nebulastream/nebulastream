@@ -100,7 +100,7 @@ EXTERNAL = {
     "GTest::gmock": ["@googletest//:gtest"],
     "replxx::replxx": ["@replxx"],
 }
-EXTERNAL_PREFIXES = {"MLIR": ["@nes_llvm//:llvm_mlir"], "LLVM": ["@nes_llvm//:llvm_mlir"]}
+EXTERNAL_PREFIXES = {"MLIR": ["//third_party/llvm:llvm_mlir"], "LLVM": ["//third_party/llvm:llvm_mlir"]}
 # Link entries that are plain linker flags or files.
 LINK_FLAGS = {"dl": "-ldl", "pthread": "-pthread", "rt": "-lrt", "m": "-lm"}
 # Defines of the CMake build that do not apply: OpenVINO is the shared official build, there is no inlining pass yet.

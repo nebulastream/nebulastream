@@ -34,10 +34,45 @@ llvm.toolchain(
     sha256 = {"": "ff32497b6801267ee427bc69cdaeecfb2d19578af8c2a942e864c45215f9a2ac"},
     urls = {"": ["https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.2/LLVM-22.1.2-Linux-X64.tar.xz"]},
     strip_prefix = {"": "LLVM-22.1.2-Linux-X64"},
+    # Link with mold from its release archive (@mold, below), as the CMake build and the CI images: the ld.lld of the
+    # official LLVM release needs libxml2.so.2, which Ubuntu 26.04 does not have. -B makes clang find ld.mold there.
+    extra_link_flags = {"": [
+        "-fuse-ld=mold",
+        "-Bexternal/+http_archive+mold/bin",
+    ]},
+    extra_linker_files = "@mold//:files",
 )
 use_repo(llvm, "llvm_toolchain")
 
 register_toolchains("@llvm_toolchain//:all")
+
+# The C and C++ base of the toolchain (glibc, libstdc++, kernel headers): Ubuntu 26.04's packages, as on the development
+# images, from Ubuntu's snapshot service. Builds then do not depend on the host's libraries and headers.
+deb_sysroot = use_repo_rule("//bazel:sysroot.bzl", "deb_sysroot")
+
+llvm.sysroot(
+    name = "llvm_toolchain",
+    label = "@sysroot_linux_x86_64//:sysroot",
+    targets = ["linux-x86_64"],
+)
+
+deb_sysroot(
+    name = "sysroot_linux_x86_64",
+    packages = {
+        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/g/gcc-15/libgcc-15-dev_15.2.0-16ubuntu1_amd64.deb": "sha512-dqIrZYWph9Cx+j+woNfpB/gl51JR6eelF2dLZ62y6jIV4Q4lCTjsQmKWNAoJbUJcDbF20WrBqoiW5v5D0eNSdg==",
+        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/g/gcc-15/libstdc%2b%2b-15-dev_15.2.0-16ubuntu1_amd64.deb": "sha512-9rqFR88fj+v07M4V2avhLrNG1+1Tz7GDLO5kXeynmQtzwsk4TwM6EMrcN9BysP4wlyRHW0fDnyLXeXaPr0oRZQ==",
+        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/g/gcc-16/libatomic1_16-20260322-1ubuntu1_amd64.deb": "sha512-gz2hSDqAiJqi4x876HS0UcnXVsPjie8T2R7Gx3Iz73puh1/4u00VHIMFYgBu7PRR4BbphUvWg74LMCiq2H3/Kw==",
+        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/g/gcc-16/libgcc-s1_16-20260322-1ubuntu1_amd64.deb": "sha512-o06T8lPKkL0zHF7uVjvm68wU2/CBR+grlHn5cv5WbIMmO2RONIdXrxhT+GY8uMojSeLAE+Sgyg4+o9YxKXV2sg==",
+        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/g/gcc-16/libstdc%2b%2b6_16-20260322-1ubuntu1_amd64.deb": "sha512-hNcqiHBreJconEShNO1NJwGPVLsomBSwow6CQYLQJhtKB+Xm/P82posYcNdR0D9v9T00Xu/hdyMfaXacW61gfQ==",
+        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/g/glibc/libc6-dev_2.43-2ubuntu2.7_amd64.deb": "sha512-pX4R8STVXdkFT8MfV9vAXIg+xQGBGhQWR5DcrnI8sTsEWanJwayLZSo1AgraEjuHuYRRGNzjmKAtKhOUbg8m7w==",
+        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/g/glibc/libc6_2.43-2ubuntu2.7_amd64.deb": "sha512-rMa7fKtJ4B1C2UxWPoWLGoOU216C30XNp8F9LrvicEpfiejvdm/CaStkdHtRHAb/xxQ3F9WrycOi+b1RTTswxg==",
+        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/l/linux/linux-libc-dev_7.0.0-44.44_amd64.deb": "sha512-SJwqMFIdYijnZLU3xRzB4lZhmaNrfBRLzQycXknVEzp1FaojT3BHjJL9oMwj3bU5y+T1GatFTUnbav0BMTl+CA==",
+        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/libx/libxcrypt/libcrypt-dev_4.5.1-1_amd64.deb": "sha512-Erb5smRqVKm8ZReOustd+F92lxpjxEZbAqzg64emmpsjTCqIGWpXaHlOc4MdggST81Og/ATaCyyNhGHPZ2Qfeg==",
+        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/libx/libxcrypt/libcrypt1_4.5.1-1_amd64.deb": "sha512-m6I5yrMjhu0qZCMD4Nk1XI6hnl6Bx6g6sLMnnPJahyE/zbQvx0QQDOnBxb0j2krX09UVyhNrWhiF7EBnI9GFoA==",
+        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/z/zlib/zlib1g-dev_1.3.dfsg%2breally1.3.1-1ubuntu3.2_amd64.deb": "sha512-gg868xfUjbLUEBjg9XyoNdv0bmmJLTG+Q7TZ6vXEegQopHuNuWHPLVJTK4sJjlxgtWef3PBwJcQhhiCiVZc2qg==",
+        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/z/zlib/zlib1g_1.3.dfsg%2breally1.3.1-1ubuntu3.2_amd64.deb": "sha512-H0C2ZAE6kdJ3MCRG/1NIs/cz5GgKeWVtwGiCMppjO/3+ivj92TJxONEmMn9hzGuW/k4KHf3nQWFXUahbBvllZQ==",
+    },
+)
 
 # --- C++ libraries ----------------------------------------------------------------------------------------------
 bazel_dep(name = "fmt", version = "12.2.0.bcr.1")
@@ -218,14 +253,6 @@ http_archive(
     urls = ["https://github.com/nebulastream/nautilus/archive/bee5f2723c63a815e40c85f3fa81a7a96399ed28.tar.gz"],
 )
 
-# LLVM and MLIR for nautilus, prebuilt by NebulaStream (docker/dependency/Dependency.dockerfile: LLVM_VERSION).
-http_archive(
-    name = "nes_llvm",
-    build_file = "//third_party:nes_llvm.BUILD",
-    sha256 = "305b0732ebbc4068dbb7c8066c8d613b2bbd2daf9a91b1a82fc9bb1d1b8a9791",
-    type = "tar.zst",
-    urls = ["https://github.com/nebulastream/clang-binaries/releases/download/vmlir-22-clang22-v2/nes-llvm-22-clang22-v2-x64-none-libstdcxx.tar.zstd"],
-)
 
 # OpenVINO, the official build of vcpkg's version (2025.3.0).
 http_archive(
@@ -280,4 +307,40 @@ http_archive(
     patches = ["//vcpkg/vcpkg-registry/ports/cpptrace:0001-bump-cxx-std.patch"],
     strip_prefix = "cpptrace-1.0.4",
     urls = ["https://github.com/jeremy-rifkin/cpptrace/archive/v1.0.4.tar.gz"],
+)
+
+# LLVM and MLIR 22.1.8 from source, with LLVM's own Bazel build (utils/bazel): the version of NebulaStream's prebuilt
+# archive (github.com/nebulastream/clang-binaries, vmlir-22-clang22-v2), for nautilus's MLIR backend.
+http_archive(
+    name = "llvm-raw",
+    build_file_content = "# empty",
+    sha256 = "ad18b70e287954c3d62bc7e0b86e7b7af2adf87bcfce21c15fe717f101d7aace",
+    strip_prefix = "llvm-project-llvmorg-22.1.8",
+    urls = ["https://github.com/llvm/llvm-project/archive/refs/tags/llvmorg-22.1.8.tar.gz"],
+)
+
+llvm_configure = use_repo_rule("@llvm-raw//utils/bazel:configure.bzl", "llvm_configure")
+
+# As the prebuilt archive: the X86 target only.
+llvm_configure(
+    name = "llvm-project",
+    targets = ["X86"],
+)
+
+# The repository names that LLVM's build files use for zlib and zstd (zlib-ng newer than LLVM's 2.0.7, which Bazel 9 cannot load).
+bazel_dep(name = "zlib-ng", version = "2.3.3.bcr.2", repo_name = "llvm_zlib")
+bazel_dep(name = "zstd", version = "1.5.7", repo_name = "llvm_zstd")
+# Rules that LLVM's build files load, under the names they use.
+bazel_dep(name = "rules_python", version = "2.5.2")
+bazel_dep(name = "rules_shell", version = "0.10.0")
+bazel_dep(name = "apple_support", version = "2.13.0", repo_name = "build_bazel_apple_support")
+
+# mold, the linker of the C++ toolchain (llvm.toolchain above); the version of the CI images (docker/dependency).
+http_archive(
+    name = "mold",
+    build_file_content = """filegroup(name = "files", srcs = glob(["bin/*"]), visibility = ["//visibility:public"])
+exports_files(["bin/mold"])""",
+    sha256 = "a3696680d99e692970590a178bc3a33d78d60d1c6dc9db7a11b557b02b751f5d",
+    strip_prefix = "mold-2.41.0-x86_64-linux",
+    urls = ["https://github.com/rui314/mold/releases/download/v2.41.0/mold-2.41.0-x86_64-linux.tar.gz"],
 )

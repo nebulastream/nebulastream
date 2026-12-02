@@ -19,13 +19,53 @@ package(default_visibility = ["//visibility:public"])
 
 cc_library(
     name = "nes-common",
-    srcs = glob(["src/**/*.cpp"]),
+    srcs = glob(["src/**/*.cpp"], exclude = ["src/Version.cpp"]),
     hdrs = glob([
         "include/**/*.hpp",
         "include/**/*.inc",
     ]),
     strip_include_prefix = "include",
-    implementation_deps = ["//bazel:build_info"],
+    implementation_deps = [":version"],
+    deps = [
+        "//bazel:defines",
+        "//grpc",
+        "//nes-common/rust/spdlog-bindings:nes-logger-bindings",
+        "@boost.core",
+        "@boost.url",
+        "@cpptrace",
+        "@fmt",
+        "@folly",
+        "@libuuid//:uuid",
+        "@magic_enum",
+        "@nameof",
+        "@reflect-cpp",
+        "@scope_guard",
+        "@spdlog",
+        "@yaml-cpp",
+    ],
+)
+
+# Version.cpp alone with the build info (BuildInfo.hpp): a stamped build recompiles this file only.
+cc_library(
+    name = "version",
+    srcs = ["src/Version.cpp"],
+    hdrs = ["include/Version.hpp"],
+    strip_include_prefix = "include",
+    implementation_deps = [
+        ":headers",
+        "//bazel:build_info",
+    ],
+    alwayslink = True,
+)
+
+# The headers of nes-common without its sources, for :version (which nes-common itself depends on).
+cc_library(
+    name = "headers",
+    hdrs = glob([
+        "include/**/*.hpp",
+        "include/**/*.inc",
+    ]),
+    strip_include_prefix = "include",
     deps = [
         "//bazel:defines",
         "//grpc",

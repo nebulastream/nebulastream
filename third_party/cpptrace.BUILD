@@ -26,7 +26,10 @@ cc_library(
         "include/cpptrace/*.hpp",
         "include/ctrace/*.h",
     ]),
-    copts = ["-w"],
+    copts = [
+        "-w",
+        "-std=c++20",  # as its CMake build
+    ],
     defines = ["CPPTRACE_STATIC_DEFINE"],
     includes = ["include"],
     linkopts = ["-ldl"],

@@ -100,6 +100,7 @@ cc_library(
         "-fno-threadsafe-statics",
         "-fpermissive",
         "-fvisibility=hidden",
+        "-std=c++20",
         "-w",
     ],
     defines = [
@@ -427,6 +428,7 @@ cc_library(
     hdrs = glob(["nautilus/include/**/*.h", "nautilus/include/**/*.hpp", "nautilus/include/**/*.inc", "nautilus/include/**/*.def", "nautilus/include/nautilus/**/*.h", "nautilus/include/nautilus/**/*.hpp", "nautilus/include/nautilus/**/*.inc", "nautilus/include/nautilus/**/*.def", "nautilus/src/**/*.h", "nautilus/src/**/*.hpp", "nautilus/src/**/*.inc", "nautilus/src/**/*.def", "third_party/asmjit/src/**/*.h", "third_party/asmjit/src/**/*.hpp", "third_party/asmjit/src/**/*.inc", "third_party/asmjit/src/**/*.def", "third_party/dyncall/dyncall/**/*.h", "third_party/dyncall/dyncall/**/*.hpp", "third_party/dyncall/dyncall/**/*.inc", "third_party/dyncall/dyncall/**/*.def", "third_party/dyncall/dyncallback/**/*.h", "third_party/dyncall/dyncallback/**/*.hpp", "third_party/dyncall/dyncallback/**/*.inc", "third_party/dyncall/dyncallback/**/*.def"], allow_empty = True) + [":config"],
     copts = [
         "-fpermissive",
+        "-std=gnu++20",
     ],
     defines = [
         "ASMJIT_NO_DEPRECATED",
@@ -450,7 +452,7 @@ cc_library(
         ":dyncallback",
         "@fmt",
         "@spdlog",
-        "@nes_llvm//:llvm_mlir",
+        "@@//third_party/llvm:llvm_mlir",
         ":nautilus_1",
     ],
 
@@ -599,6 +601,7 @@ cc_library(
     copts = [
         "-fno-rtti",
         "-fpermissive",
+        "-std=gnu++20",
     ],
     defines = [
         "ASMJIT_NO_DEPRECATED",
@@ -622,7 +625,7 @@ cc_library(
         ":dyncallback",
         "@fmt",
         "@spdlog",
-        "@nes_llvm//:llvm_mlir",
+        "@@//third_party/llvm:llvm_mlir",
     ],
 
     textual_hdrs = glob(["nautilus/src/nautilus/compiler/backends/mlir/*.h", "nautilus/src/nautilus/compiler/backends/mlir/*.c", "nautilus/src/nautilus/compiler/backends/mlir/*.S", "nautilus/src/nautilus/compiler/backends/mlir/*.inc", "nautilus/src/nautilus/compiler/backends/mlir/*.def", "nautilus/src/nautilus/compiler/backends/mlir/debug/*.h", "nautilus/src/nautilus/compiler/backends/mlir/debug/*.c", "nautilus/src/nautilus/compiler/backends/mlir/debug/*.S", "nautilus/src/nautilus/compiler/backends/mlir/debug/*.inc", "nautilus/src/nautilus/compiler/backends/mlir/debug/*.def", "nautilus/src/nautilus/compiler/backends/mlir/jit/*.h", "nautilus/src/nautilus/compiler/backends/mlir/jit/*.c", "nautilus/src/nautilus/compiler/backends/mlir/jit/*.S", "nautilus/src/nautilus/compiler/backends/mlir/jit/*.inc", "nautilus/src/nautilus/compiler/backends/mlir/jit/*.def"], exclude = [
@@ -659,6 +662,7 @@ cc_library(
     hdrs = glob(["nautilus/include/**/*.h", "nautilus/include/**/*.hpp", "nautilus/include/**/*.inc", "nautilus/include/**/*.def", "nautilus/src/**/*.h", "nautilus/src/**/*.hpp", "nautilus/src/**/*.inc", "nautilus/src/**/*.def", "plugins/std/include/**/*.h", "plugins/std/include/**/*.hpp", "plugins/std/include/**/*.inc", "plugins/std/include/**/*.def", "plugins/std/include/nautilus/**/*.h", "plugins/std/include/nautilus/**/*.hpp", "plugins/std/include/nautilus/**/*.inc", "plugins/std/include/nautilus/**/*.def", "plugins/std/src/**/*.h", "plugins/std/src/**/*.hpp", "plugins/std/src/**/*.inc", "plugins/std/src/**/*.def"], allow_empty = True),
     copts = [
         "-fpermissive",
+        "-std=gnu++20",
     ],
     defines = [
         "COMPILER_IS_SMART_WITH_CONSTEXPR",
@@ -673,7 +677,7 @@ cc_library(
 
     deps = [
         ":nautilus",
-        "@nes_llvm//:llvm_mlir",
+        "@@//third_party/llvm:llvm_mlir",
     ],
 
     textual_hdrs = glob(["plugins/std/src/*.h", "plugins/std/src/*.c", "plugins/std/src/*.S", "plugins/std/src/*.inc", "plugins/std/src/*.def"], exclude = [
@@ -706,6 +710,7 @@ cc_library(
     copts = [
         "-fpermissive",
         "-fvisibility=default",
+        "-std=gnu++20",
     ],
     defines = [
         "COMPILER_IS_SMART_WITH_CONSTEXPR",
@@ -722,7 +727,7 @@ cc_library(
     deps = [
         ":nautilus",
         "@fmt",
-        "@nes_llvm//:llvm_mlir",
+        "@@//third_party/llvm:llvm_mlir",
     ],
 
     textual_hdrs = glob(["plugins/inlining/src/*.h", "plugins/inlining/src/*.c", "plugins/inlining/src/*.S", "plugins/inlining/src/*.inc", "plugins/inlining/src/*.def"], exclude = [

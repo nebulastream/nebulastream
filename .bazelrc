@@ -17,13 +17,14 @@ build --incompatible_strict_action_env
 build --repo_env=CC=clang
 
 # --- C++ -----------------------------------------------------------------------------------------------------------
-build --cxxopt=-std=c++23 --host_cxxopt=-std=c++23
+# C++23 for our code. Dependencies use the toolchain's C++17 (LLVM is C++17 code, and C++23 breaks it with libstdc++ 15)
+# or set their own standard (third_party/*.BUILD). (Per-file options reach the main repository's files only.)
+# Our sources (labels //...) and the sources we generate (bazel-out/<config>/bin/, outside external/).
+build --per_file_copt='^//.*\.(cc|cpp|cxx)$,^bazel-out/[^/]+/bin/(?!external/).*\.(cc|cpp|cxx)$@-std=c++23'
+build --host_per_file_copt='^//.*\.(cc|cpp|cxx)$,^bazel-out/[^/]+/bin/(?!external/).*\.(cc|cpp|cxx)$@-std=c++23'
 build --copt=-fno-omit-frame-pointer
 build --copt=-fPIC
 build --copt=-march=x86-64 --copt=-mtune=generic
-# Link with mold, as the CMake build (cmake/UseMold.cmake) and the CI images: the ld.lld of the official LLVM release
-# needs libxml2.so.2, which Ubuntu 26.04 does not have.
-build --linkopt=-fuse-ld=mold --host_linkopt=-fuse-ld=mold
 # Log exceptions with a stack trace (NES_LOG_WITH_STACKTRACE, ON by default in CMake).
 build --copt=-DNES_LOG_WITH_STACKTRACE
 

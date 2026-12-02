@@ -160,7 +160,10 @@ cc_library(
         exclude = PUBLIC_HEADERS,
     ),
     hdrs = PUBLIC_HEADERS + [":folly_config"],
-    copts = ["-w"],
+    copts = [
+        "-w",
+        "-std=c++23",  # as its CMake build
+    ],
     includes = ["."],
     linkopts = ["-pthread"],
     visibility = ["//visibility:public"],

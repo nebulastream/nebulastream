@@ -38,9 +38,9 @@ TARGETS = {
     "asmjit": ("asmjit", []),
     "dyncall_s": ("dyncall", []),
     "dyncallback_s": ("dyncallback", []),
-    "nautilus": ("nautilus", ["@fmt", "@spdlog", "@nes_llvm//:llvm_mlir"]),
-    "nautilus-std": ("nautilus-std", ["@nes_llvm//:llvm_mlir"]),
-    "nautilus-inlining": ("nautilus-inlining", ["@fmt", "@nes_llvm//:llvm_mlir"]),
+    "nautilus": ("nautilus", ["@fmt", "@spdlog", "@@//third_party/llvm:llvm_mlir"]),
+    "nautilus-std": ("nautilus-std", ["@@//third_party/llvm:llvm_mlir"]),
+    "nautilus-inlining": ("nautilus-inlining", ["@fmt", "@@//third_party/llvm:llvm_mlir"]),
 }
 
 
@@ -63,7 +63,9 @@ def main():
             includes = [os.path.relpath(i["path"], source_root) for i in group.get("includes", []) if i["path"].startswith(source_root)]
             flags = " ".join(f["fragment"] for f in group.get("compileCommandFragments", [])).split()
             defines = sorted({d["define"] for d in group.get("defines", [])} | {f[2:] for f in flags if f.startswith("-D") and f != "-DNDEBUG"})
-            copts = sorted({f for f in flags if f in KEEP_FLAGS} | ({"-w"} if "-w" in flags else set()))
+            # The last -std of the CMake flags: nautilus's own language standard (Bazel's default for dependencies is C++17).
+            standard = [f for f in flags if f.startswith("-std=")][-1:]
+            copts = sorted({f for f in flags if f in KEEP_FLAGS} | ({"-w"} if "-w" in flags else set()) | set(standard))
             groups.append((srcs, includes, defines, copts))
         includes = sorted({i for g in groups for i in g[1]} | set(EXTRA_INCLUDES.get(cmake_name, [])))
         hdrs = 'glob([%s], allow_empty = True)' % ", ".join('"%s/**/*.%s"' % (i, e) for i in includes for e in HEADERS)

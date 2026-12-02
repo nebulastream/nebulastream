@@ -78,12 +78,14 @@ genrule(
     srcs = [":build_info_template"],
     outs = ["generated/BuildInfo.hpp"],
     cmd = """
-        commit=$$(sed -n 's/^STABLE_GIT_COMMIT //p' bazel-out/stable-status.txt)
-        timestamp=$$(sed -n 's/^BUILD_TIMESTAMP //p' bazel-out/volatile-status.txt)
+        commit=$$(sed -n 's/^STABLE_GIT_COMMIT //p' bazel-out/stable-status.txt 2>/dev/null || true)
+        timestamp=$$(sed -n 's/^BUILD_TIMESTAMP //p' bazel-out/volatile-status.txt 2>/dev/null || true)
         sed -e "s|@NES_BUILD_GIT_SHA@@NES_BUILD_GIT_DIRTY@|$${commit:-unknown}|" \\
             -e "s|@NES_BUILD_TIMESTAMP@|$$(date -u -d @$${timestamp:-0} '+%Y-%m-%d %H:%M:%S %z')|" $< > $@
     """,
-    stamp = 1,
+    # Stamped (git commit, time) only with --stamp, as is Bazel's convention: otherwise the header is the same in every
+    # build, and the actions that depend on it come from the cache.
+    stamp = -1,
 )
 
 cc_library(

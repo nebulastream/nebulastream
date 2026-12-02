@@ -10,7 +10,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""native-image --shared (GraalVM): a Java jar as a native library, as nes-calcite/CMakeLists.txt builds the planner."""
+"""native-image --shared (GraalVM): a Java jar as a native library, as nes-calcite/CMakeLists.txt builds the planner.
+
+native-image compiles and links with the C++ toolchain's compiler (not the host's gcc).
+"""
+
+load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cc_toolchain", "use_cc_toolchain")
 
 def _native_shared_library_impl(ctx):
     name = ctx.attr.library_name
@@ -22,16 +27,21 @@ def _native_shared_library_impl(ctx):
         "graal_isolate_dynamic.h",
     ]]
     native_image = ctx.file._native_image
+    cc_toolchain = find_cc_toolchain(ctx)
     ctx.actions.run_shell(
         outputs = [library] + headers,
-        inputs = depset([ctx.file.jar], transitive = [ctx.attr._graalvm[DefaultInfo].files]),
+        inputs = depset([ctx.file.jar], transitive = [ctx.attr._graalvm[DefaultInfo].files, cc_toolchain.all_files]),
         command = """
             set -e
             out=$(pwd)/{out_dir}
             # native-image keeps its caches and temporary files in HOME.
             export HOME=$(mktemp -d)
-            {native_image} --shared --silent -cp {jar} -o "$out/{name}"
+            {native_image} --shared --silent -cp {jar} -o "$out/{name}" \\
+                --native-compiler-path="$(pwd)/{compiler}" \\
+                --native-compiler-options=-fuse-ld=mold --native-compiler-options=-B"$(pwd)/{mold}"
         """.format(
+            compiler = cc_toolchain.compiler_executable,
+            mold = ctx.file._mold.dirname,
             out_dir = library.dirname,
             native_image = native_image.path,
             jar = ctx.file.jar.path,
@@ -56,5 +66,8 @@ native_shared_library = rule(
         "library_name": attr.string(mandatory = True, doc = "The file name without .so, e.g. libnes-calcite-planner."),
         "_graalvm": attr.label(default = "@graalvm//:files"),
         "_native_image": attr.label(default = "@graalvm//:native_image", allow_single_file = True),
+        "_mold": attr.label(default = "@mold//:bin/mold", allow_single_file = True),
     },
+    toolchains = use_cc_toolchain(),
+    fragments = ["cpp"],
 )

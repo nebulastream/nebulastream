@@ -34,8 +34,10 @@ bazel build //nes-common              # one target
 bazel test //nes-common:all --config=asan
 ```
 
-Bazel downloads every tool itself: clang (LLVM 22.1.2), the Rust nightly, a JDK, GraalVM and all libraries. The host
-needs only `mold`, `gcc` (native-image links with it) and libstdc++. These are in the development images.
+Bazel downloads every tool itself: clang (LLVM 22.1.2), the mold linker, a sysroot with glibc and libstdc++ (Ubuntu
+26.04's packages), the Rust nightly, a JDK, GraalVM and all libraries. GraalVM's native-image compiles with the same
+clang. The host needs bazelisk and a shell, nothing else: builds do not depend on the host's compilers, libraries or
+headers, so different machines can share a cache (`--disk_cache`, `--remote_cache`).
 
 The build types and sanitizers of the CMake presets are configs (see `.bazelrc`):
 
@@ -64,6 +66,7 @@ build --disk_cache=/path/to/bazel-cache/disk
 | `bazel/` | build settings, `BuildInfo.hpp`, registries, the cxx bridge generator, the native-image rule |
 | `bazel/tools/` | the migration scripts: BUILD files from the CMake build |
 | `third_party/` | build files of the libraries that the Bazel Central Registry does not have, or not as we need them |
+| `bazel/sysroot.bzl` | the sysroot of the toolchain, from Debian packages |
 | `<component>/BUILD.bazel` | the targets of a component |
 
 ## BUILD files from the CMake build
@@ -99,12 +102,17 @@ its component, which Bazel cannot without a cycle: a binary depends on the plugi
 
 - grpc (1.85.4) and protobuf (36.2) are newer than in vcpkg. Their older versions need C++ rules that Bazel 9 removed.
   protobuf 36.2 is also the protobuf-java version of the planner.
-- Bazel links with mold. The `ld.lld` of the official LLVM release needs `libxml2.so.2`, which Ubuntu 26.04 does not have.
+- Bazel links with mold, from its release archive, as part of the toolchain. The `ld.lld` of the official LLVM release
+  needs `libxml2.so.2`, which Ubuntu 26.04 does not have.
+- The toolchain compiles and links against a sysroot (`bazel/sysroot.bzl`) of pinned Ubuntu 26.04 packages from
+  snapshot.ubuntu.com, not against the host's `/usr/include` and `/usr/lib`.
+- LLVM and MLIR (22.1.8, the version of NebulaStream's prebuilt archive) are built from source with LLVM's own Bazel
+  build; `third_party/llvm` lists the libraries that the CMake build links. LLVM compiles as C++17, our code as C++23.
 - OpenSSL is the only TLS library, as in vcpkg: grpc and paho ask for BoringSSL, whose module is OpenSSL here
   (`third_party/boringssl_as_openssl`).
 - cpptrace unwinds with libgcc, as vcpkg's. The registry's cpptrace uses libunwind, whose `_Unwind_*` functions replace
   libgcc's; exceptions then cannot unwind through the code that nautilus compiles.
-- OpenVINO is the official shared build of vcpkg's version; LLVM and MLIR are NebulaStream's prebuilt archive.
+- OpenVINO is the official shared build of vcpkg's version.
 - The nautilus inlining pass (a compiler plugin, `cmake/NautilusInlining.cmake`) is not applied yet.
 - Each test file is a test of its own. CMake combines the unit tests into `nes-unit-tests`.
 
