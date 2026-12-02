@@ -17,6 +17,7 @@ add_subdirectory(ComparisonFunctions)
 add_source_files(nes-logical-operators
         LogicalFunctionRegistry.cpp
         LogicalFunctionProvider.cpp
+        ModelLogicalFunction.cpp
         OperatorAsScalarLogicalFunction.cpp
         OperatorsAsScalarFunctionsRegistry.cpp
         ConstantValueLogicalFunction.cpp
@@ -35,6 +36,7 @@ add_source_files(nes-logical-operators
 )
 
 
+add_unreflection_entry(LogicalFunction Model)
 add_unreflection_entry(LogicalFunction OperatorAsScalar)
 add_unreflection_entry(LogicalFunction ConstantValue)
 add_unreflection_entry(LogicalFunction FieldAccess)
