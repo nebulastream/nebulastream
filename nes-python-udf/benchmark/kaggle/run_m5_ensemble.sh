@@ -9,28 +9,26 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Milestone M5: the ensemble over all 120 training videos (stitched once, M4_STITCHED), one run per detector set, three GPUs,
-# TensorRT FP16, steps 3-5 in 120:30 windows (the settings of the M4 long run). Each set (comma-separated, e.g. v2s,v2m)
-# writes /data-ssd/lukas/kaggle-nfl/m4/m5_<SET with + for ,>/ and appends "SET score unweighted wall_seconds" to
-# /data-ssd/lukas/kaggle-nfl/m5/results/ensemble_scores.txt.
-# M5_STITCHED replaces the input (another stitch_inputs.py directory), M5_PREFIX prefixes the run names, M5_SET_MAPPER replaces
-# the mapper's options.
-# Usage: run_m5_ensemble.sh SET [SET ...]
+# Milestone M5: the ensemble (gen_m4_test.py with M5_MODELS) on the GPUs over the stitched training videos, with steps 3-5 in 120:30
+# windows and 3 calls per model at the same time. The first run builds the TensorRT engines (minutes per model), later runs take them
+# from NES's model cache. Writes /data-ssd/lukas/kaggle-nfl/m4/m5_NAME (log, time, submission) and appends
+# "NAME MODELS score unweighted wall_seconds" to /data-ssd/lukas/kaggle-nfl/m5/results/runs.txt.
+# INPUT is a directory of stitch_inputs.py (default: all 120 videos once, /data-ssd/lukas/kaggle-nfl/m4/stitched_all1).
+# Usage: run_m5_ensemble.sh NAME [MODELS] [INPUT]   (e.g. run_m5_ensemble.sh test v2s,v2m)
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-# The sessions of a model go to the GPUs in turn: 3 sessions use all three GPUs. M5_SET replaces the model options.
-S="${M5_SET:-'GPU' AS DEVICE, 3 AS THREADS, 3 AS SESSIONS}"
-for set in "$@"; do
-    name=m5_${M5_PREFIX:-}${set//,/+}
-    M5_MODELS=$set M4_STITCHED=${M5_STITCHED:-/data-ssd/lukas/kaggle-nfl/m4/stitched_all1} M4_RUN_VIDEO=stitched_all M4_STEPS_WINDOW=120:30 \
-        NES_ONNXRUNTIME_DEVICES=${NES_ONNXRUNTIME_DEVICES:-0,1,2} M4_EXTRA="--worker.unpooled_memory_fraction=0.9" M4_MEMORY_BYTES=68719476736 \
-        M4_DET2_RESIZE=1 MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=68719476736 MALLOC_TOP_PAD_=1073741824 \
-        NES_ONNXRUNTIME_ARENA_SHRINK=0 NES_TENSORRT_FP16=1 NES_ONNXRUNTIME_TENSORRT=1 \
-        NES_TENSORRT_CACHE=/data-ssd/lukas/kaggle-nfl/m5/trt-cache-nes M4_ONNX_DIR=${M4_ONNX_DIR:-/data-ssd/lukas/kaggle-nfl/m5/onnx-m5} \
-        M4_SET_DET1="$S" M4_SET_DET2="$S" M4_SET_MAPPER="${M5_SET_MAPPER:-$S}" \
-        "$here/run_m4_gpu_trace.sh" "$name" > "/data-ssd/lukas/kaggle-nfl/m4/${name}_runner.txt" 2>&1
-    wall=$(awk '{for(i=1;i<=NF;i++) if($i=="wall") print $(i+1)}' "/data-ssd/lukas/kaggle-nfl/m4/$name/stitched_all/time")
-    score=$(cd "$here" && uv run -q score_submission.py /data-ssd/lukas/kaggle-nfl/scorer/nfl-helmet-assignment-getting-started-guide.ipynb \
-        /data-ssd/lukas/kaggle-nfl/competition/train_labels.csv "/data-ssd/lukas/kaggle-nfl/m4/$name/nes_stitched_all.csv" 2>&1 | tail -1)
-    echo "$set $(echo "$score" | awk '{print $6, $9}') $wall" >> /data-ssd/lukas/kaggle-nfl/m5/results/ensemble_scores.txt
-done
+kaggle=/data-ssd/lukas/kaggle-nfl
+name=$1; models=${2:-v2s,v2m}; input=${3:-$kaggle/m4/stitched_all1}
+out=$kaggle/m4/m5_$name
+eval "$(cd "$here" && uv run -q tensorrt_env.py)"
+rm -rf "$out" && mkdir -p "$out"
+# The frames are large unpooled buffers: glibc must not map and unmap memory for each of them.
+export MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=68719476736 MALLOC_TOP_PAD_=1073741824
+M5_MODELS=$models M4_GPU=3 M4_STITCHED=$input M4_STEPS_WINDOW=120:30 M4_CPUS=${M4_CPUS:-64-127} M4_MEMORY_BYTES=68719476736 \
+    M4_EXTRA="--worker.unpooled_memory_fraction=0.9 ${M4_EXTRA:-}" \
+    "$here/run_m4_videos.sh" "$here/../../../cmake-build-relwithdebinfo-libstdcxx-none" "$kaggle" "$out" stitched_all | tee "$out/run.log"
+wall=$(awk '{for(i=1;i<=NF;i++) if($i=="wall") print $(i+1)}' "$out/stitched_all/time")
+[ -s "$out/nes_stitched_all.csv" ] || { echo "no submission, see $out/stitched_all/systest.log"; exit 1; }
+score=$(cd "$here" && uv run -q score_submission.py $kaggle/scorer/nfl-helmet-assignment-getting-started-guide.ipynb \
+    $kaggle/competition/train_labels.csv "$out/nes_stitched_all.csv" 2>&1 | tail -1)
+echo "$name $models $(echo "$score" | awk '{print $6, $9}') $wall" | tee -a $kaggle/m5/results/runs.txt
