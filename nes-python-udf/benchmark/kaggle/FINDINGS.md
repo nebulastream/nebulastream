@@ -1972,3 +1972,18 @@ With graphs, the per-GPU mutex no longer helps (293 s without, 297 s with).
 - The elapsed time of a call in the pipeline (21-77 ms) is no measure of its cost: the calls on a GPU share it. det1, with the same work for every frame, takes 22 to 44 ms.
 - **The mapper's share is 20-41%** of the GPU time, and does not depend on the det2 size. About half of its convolutions (183 of 355) depend only on the frame and the helmet size, which are the same for the three mapper calls of a frame. The GPU time of that part is not measured.
 - For 60 frames/s on three GPUs, a frame may take 50 ms. With the measured 7% on top, det2 may then have 1.4 megapixels on average.
+
+### M5: the mapper in two models, so that its image part runs once per frame (2026-12-02)
+
+The ensemble calls the mapper three times per frame, with the same frame and helmet size but other boxes. `m5_mapper_split.py` cuts the ONNX model where the boxes come in: `shared.onnx` (frame, helmet size; 183 convolutions) and `head.onnx` (frame, boxes, helmet size and two tensors of the shared part, 1×128×224×2 and 1×16×128×224, 2.1 MB together; 172 convolutions). Both as FP32 TensorRT engines in `/data-ssd/lukas/kaggle-nfl/m5/onnx-mapper-split`. `m5_mapper_split_check.py` compares them with the full engine on one A100 (3 streams, 20 boxes, two rounds):
+
+| Per frame | GPU time |
+|---|---|
+| Three calls of the full mapper (now) | 16.3 ms |
+| One call of the shared part and three of the head | 8.9-9.0 ms |
+| Alone: full / shared / head, one call | 4.6-4.8 / 2.9-3.0 / 2.2-2.4 ms |
+
+- It saves 7.3-7.5 ms per frame (45-46% of the mappers).
+- The outputs on the 240 evaluation frames are not bit-identical, but close: the largest difference is 1e-4 for the location (values up to 1.8), 8e-4 for the similarity (up to 1) and 2e-4 for the team vector (up to 0.3). The effect on the submission and the score is not measured.
+- Estimate for the pipeline: it needs 55.8 ms of GPU time per frame on average after the setup (53.8 frames/s on three GPUs). 7.4 ms less, with the 7% that the pipeline needs on top, gives about 48 ms, so about 63 frames/s on average. Phases with a large det2 input stay slower (39 to about 43 frames/s at 2.8 megapixels). Not measured in NES.
+- In this measurement the tensors between the parts stay on the GPU. As two NES model operators, they would go through the host: about 2 MB back once and to the GPU three times per frame.
