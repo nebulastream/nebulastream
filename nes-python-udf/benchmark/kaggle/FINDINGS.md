@@ -1957,3 +1957,18 @@ With graphs, the per-GPU mutex no longer helps (293 s without, 297 s with).
 - 11,098-11,102 of 11,102 frames per model are read directly. Small inputs (box lists, sizes) are still copied.
 - The wall time does not change: in the steady state the launch thread was not the limit.
 - The dip at 75-100 s stays (14 frames/s, thread at 93%, 85% of the time in setup of new shapes).
+
+### M5: what the GPUs do in the steady state (Nsight Systems, 2026-12-02)
+
+**Setup** (commit a26fe32115 of the inference code, all 120 videos, one shared launch thread, graphs, `M5_PREFIX=nsys_all1_`): Nsight Systems 2026.5.2 from NVIDIA's redistributable archive, unpacked in `/data-ssd/lukas/nsight/nsys-2026.5.2`. `nsys_capture.sh` recorded 15 s at 300, 600 and 840 s: the CUDA graph runs and copies, and the hardware counters of all GPUs. Reports in `/data-ssd/lukas/kaggle-nfl/m5/nsys/all1`; `nsys_gpu.py` (counters, overlap), `m5_isolated.py` (each model alone on one GPU), `plot_m5_gpu_budget.py`. The run took 1079 s (1083 s without the profiler).
+
+![GPU time per frame](results/m5_gpu_budget.png)
+
+- **After 300 s, the run averages 53.8 frames/s.** The video rate of 59.94 is not reached on average, although no contexts are created any more. The rate follows the input size of det2: 79, 58 and 39 frames/s at 0.8, 1.5 and 2.8 megapixels.
+- **The GPUs are never idle**, and 5 to 7 calls run on each at the same time in 83-87% of the time. The compute units have work 97-99% of the time (SMs Active).
+- **The models' own GPU time explains the rate.** Alone on a GPU (3 streams): det1 3.9 ms, mapper 4.7-5.4 ms (10-30 boxes), det2 S / M / L about 0.4 + 3.9, 0.8 + 5.8 and 1.6 + 8.7 ms per megapixel. The sum per frame is 7-8% below the measured time in all three captures. So there is little left to gain in scheduling.
+- **All GPUs run at their power limit** (250 W, also the maximum) in every sample after the setup. The clock is 1080-1210 MHz instead of 1410.
+- DRAM (18-24% read, 19-21% write), PCIe (19-21% to the GPU, 4-5% back) and the matrix units (Tensor Active 19-23%) are not full.
+- The elapsed time of a call in the pipeline (21-77 ms) is no measure of its cost: the calls on a GPU share it. det1, with the same work for every frame, takes 22 to 44 ms.
+- **The mapper's share is 20-41%** of the GPU time, and does not depend on the det2 size. About half of its convolutions (183 of 355) depend only on the frame and the helmet size, which are the same for the three mapper calls of a frame. The GPU time of that part is not measured.
+- For 60 frames/s on three GPUs, a frame may take 50 ms. With the measured 7% on top, det2 may then have 1.4 megapixels on average.
