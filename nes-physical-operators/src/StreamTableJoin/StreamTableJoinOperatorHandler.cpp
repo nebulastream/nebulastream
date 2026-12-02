@@ -40,7 +40,8 @@ StreamTableJoinOperatorHandler::StreamTableJoinOperatorHandler(
     const std::vector<OriginId>& tableOrigins,
     const std::vector<OriginId>& inputOrigins,
     TableIndexFactory pendingTreeFactory,
-    TableIndexFactory tableIndexFactory)
+    TableIndexFactory tableIndexFactory,
+    const uint64_t maxWatermarkGap)
     : tableIndexFactory(std::move(tableIndexFactory))
     , pendingTreeFactory(std::move(pendingTreeFactory))
     , tableOrigins(tableOrigins)
@@ -48,16 +49,38 @@ StreamTableJoinOperatorHandler::StreamTableJoinOperatorHandler(
     , outputWatermarks(inputOrigins)
 {
     PRECONDITION(!this->tableOrigins.empty(), "Stream-table join requires at least one table origin");
+    if (maxWatermarkGap > 0 && inputOrigins.size() > 1)
+    {
+        watermarkGapThrottle.emplace(inputOrigins, maxWatermarkGap);
+        throttleWatermarks = std::make_unique<MultiOriginWatermarkProcessor>(inputOrigins);
+        voterOrigin = inputOrigins.front();
+    }
 }
 
 StreamTableJoinOperatorHandler::~StreamTableJoinOperatorHandler() = default;
 
-void StreamTableJoinOperatorHandler::start(PipelineExecutionContext&)
+void StreamTableJoinOperatorHandler::start(PipelineExecutionContext& pipelineExecutionContext)
 {
+    if (watermarkGapThrottle)
+    {
+        const std::scoped_lock lock(throttleLifetimeMutex);
+        if (startedPipelines++ == 0)
+        {
+            watermarkGapThrottle->start(pipelineExecutionContext.newInternalBackpressureVoter(voterOrigin));
+        }
+    }
 }
 
 void StreamTableJoinOperatorHandler::stop(QueryTerminationType, PipelineExecutionContext&)
 {
+    if (watermarkGapThrottle)
+    {
+        const std::scoped_lock lock(throttleLifetimeMutex);
+        if (startedPipelines > 0 && --startedPipelines == 0)
+        {
+            watermarkGapThrottle->stop();
+        }
+    }
 }
 
 void StreamTableJoinOperatorHandler::lock()
@@ -216,7 +239,8 @@ StreamTableJoinOperatorHandler::updateTableWatermark(const Timestamp watermark, 
     /// Table buffers without a watermark (no TIME clause) still count as progress at watermark zero: the processor needs every
     /// sequence number to apply the infinite watermark of the source's end-of-stream buffer.
     const auto progress = watermark == Timestamp{Timestamp::INVALID_VALUE} ? Timestamp{Timestamp::INITIAL_VALUE} : watermark;
-    currentTableWatermark = tableWatermarks.updateWatermark(progress, sequenceData, originId);
+    currentTableWatermark = tableWatermarks.updateWatermark(progress, sequenceData, originId).global;
+    updateThrottle(progress, sequenceData, originId);
     if (currentTableWatermark == Timestamp{Timestamp::INFINITE_VALUE})
     {
         tableSealed.store(true, std::memory_order_release);
@@ -229,6 +253,37 @@ Timestamp StreamTableJoinOperatorHandler::getTableWatermark() const
     return currentTableWatermark;
 }
 
+void StreamTableJoinOperatorHandler::updateStreamWatermark(const Timestamp watermark, const SequenceData sequenceData, const OriginId originId)
+{
+    updateThrottle(
+        watermark == Timestamp{Timestamp::INVALID_VALUE} ? Timestamp{Timestamp::INITIAL_VALUE} : watermark, sequenceData, originId);
+}
+
+void StreamTableJoinOperatorHandler::updateThrottle(const Timestamp watermark, const SequenceData sequenceData, const OriginId originId)
+{
+    if (!watermarkGapThrottle)
+    {
+        return;
+    }
+    const auto update = throttleWatermarks->updateWatermark(watermark, sequenceData, originId);
+    /// As in WindowBasedOperatorHandler: exactly one update observes each rise of the minimal watermark.
+    const auto newValue = update.global.getRawValue();
+    auto highest = highestThrottleWatermark.load();
+    bool advancedGlobal = false;
+    while (newValue > highest)
+    {
+        if (highestThrottleWatermark.compare_exchange_weak(highest, newValue))
+        {
+            advancedGlobal = true;
+            break;
+        }
+    }
+    if (watermarkGapThrottle->mayChangeVotes(originId, update.origin, update.global, update.originAdvanced, advancedGlobal))
+    {
+        watermarkGapThrottle->onWatermarksMoved(*throttleWatermarks);
+    }
+}
+
 Timestamp
 StreamTableJoinOperatorHandler::updateOutputWatermark(const Timestamp watermark, const SequenceData sequenceData, const OriginId originId)
 {
@@ -236,7 +291,7 @@ StreamTableJoinOperatorHandler::updateOutputWatermark(const Timestamp watermark,
     {
         return outputWatermarks.getCurrentWatermark();
     }
-    return outputWatermarks.updateWatermark(watermark, sequenceData, originId);
+    return outputWatermarks.updateWatermark(watermark, sequenceData, originId).global;
 }
 
 bool StreamTableJoinOperatorHandler::isTableOrigin(const OriginId originId) const

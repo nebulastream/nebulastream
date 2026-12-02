@@ -618,6 +618,23 @@ void StreamTableJoinPhysicalOperator::close(ExecutionContext& executionCtx, Reco
         {
             invoke(unlockHandler, handler);
         }
+        invoke(
+            +[](OperatorHandler* ptr,
+                const Timestamp watermark,
+                const SequenceNumber sequenceNumber,
+                const ChunkNumber chunkNumber,
+                const bool lastChunk,
+                const OriginId originId)
+            {
+                dynamic_cast<StreamTableJoinOperatorHandler&>(*ptr).updateStreamWatermark(
+                    watermark, SequenceData{sequenceNumber, chunkNumber, lastChunk}, originId);
+            },
+            handler,
+            recordBuffer.getWatermarkTs(),
+            recordBuffer.getSequenceNumber(),
+            recordBuffer.getChunkNumber(),
+            recordBuffer.isLastChunk(),
+            recordBuffer.getOriginId());
         /// Chunk number and last-chunk flag come last: pending rows of this buffer may be emitted later (see closeStreamChunk).
         setStreamChunkForClose(executionCtx, operatorHandlerId, recordBuffer);
         closeChild(executionCtx, recordBuffer);
@@ -635,6 +652,11 @@ void StreamTableJoinPhysicalOperator::terminate(ExecutionContext& executionCtx) 
     RecordBuffer eosBuffer{executionCtx.allocateBuffer()};
     releasePending(executionCtx, nautilus::val<Timestamp>{Timestamp{Timestamp::INVALID_VALUE}}, nautilus::val<bool>{true}, eosBuffer);
     invoke(unlockHandler, handler);
+    invoke(
+        +[](OperatorHandler* ptr, PipelineExecutionContext* pipelineCtx)
+        { dynamic_cast<StreamTableJoinOperatorHandler&>(*ptr).stop(QueryTerminationType::Graceful, *pipelineCtx); },
+        handler,
+        executionCtx.pipelineContext);
     terminateChild(executionCtx);
 }
 
@@ -665,6 +687,12 @@ void StreamTableJoinPhysicalOperator::setup(ExecutionContext& executionCtx, Comp
     {
         tableTimeFunction->setup(compilationContext);
     }
+    /// Starts the handler, which starts its watermark-gap throttle (if any) before the first buffer of this pipeline.
+    invoke(
+        +[](OperatorHandler* ptr, PipelineExecutionContext* pipelineCtx)
+        { dynamic_cast<StreamTableJoinOperatorHandler&>(*ptr).start(*pipelineCtx); },
+        executionCtx.getGlobalOperatorHandler(operatorHandlerId),
+        executionCtx.pipelineContext);
     PhysicalOperatorConcept::setup(executionCtx, compilationContext);
 }
 

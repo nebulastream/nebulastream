@@ -15,9 +15,11 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <vector>
@@ -29,6 +31,7 @@
 #include <Sequencing/SequenceData.hpp>
 #include <Time/Timestamp.hpp>
 #include <Watermark/MultiOriginWatermarkProcessor.hpp>
+#include <Watermark/WatermarkGapThrottle.hpp>
 
 namespace NES
 {
@@ -50,12 +53,18 @@ public:
 
     /// With a `tableIndexFactory`, the table is kept in that index instead of a paged vector. `pendingTreeFactory` creates the B-tree
     /// for pending stream rows.
+    /// With a `maxWatermarkGap` other than 0, a `WatermarkGapThrottle` votes for backpressure on the input origins (stream and table)
+    /// that run more than the gap ahead of the slowest. Stream rows wait in the join until the table watermark passes them, so a
+    /// stream that runs ahead of the table fills the pending rows. Only for joins whose inputs both have event time (a TIME clause):
+    /// without it the table watermark jumps from zero to infinity, and the throttle would hold the stream until the table ends.
     StreamTableJoinOperatorHandler(
         const std::vector<OriginId>& tableOrigins,
         const std::vector<OriginId>& inputOrigins,
         TableIndexFactory pendingTreeFactory,
         ///NOLINTNEXTLINE(fuchsia-default-arguments-declarations)
-        TableIndexFactory tableIndexFactory = {});
+        TableIndexFactory tableIndexFactory = {},
+        ///NOLINTNEXTLINE(fuchsia-default-arguments-declarations)
+        uint64_t maxWatermarkGap = 0);
     ~StreamTableJoinOperatorHandler() override;
 
     void start(PipelineExecutionContext& pipelineExecutionContext) override;
@@ -94,6 +103,8 @@ public:
     /// The watermark of all inputs (stream and table), in sequence order. The ASOF join compacts its right state with it.
     [[nodiscard]] Timestamp updateOutputWatermark(Timestamp watermark, SequenceData sequenceData, OriginId originId);
     [[nodiscard]] Timestamp getTableWatermark() const;
+    /// Reports the watermark of a stream buffer to the throttle (once per stream input chunk). Does nothing without a throttle.
+    void updateStreamWatermark(Timestamp watermark, SequenceData sequenceData, OriginId originId);
     [[nodiscard]] bool isTableOrigin(OriginId originId) const;
 
     /// Output sequencing. The join emits its output under the origin and sequence number of the stream buffer that each row comes from,
@@ -133,6 +144,22 @@ private:
     MultiOriginWatermarkProcessor tableWatermarks;
     MultiOriginWatermarkProcessor outputWatermarks;
     Timestamp currentTableWatermark{Timestamp::INITIAL_VALUE};
+
+    /// Feeds the watermark of every input origin (stream and table) to the throttle.
+    void updateThrottle(Timestamp watermark, SequenceData sequenceData, OriginId originId);
+    /// Set with a `maxWatermarkGap` other than 0 and several input origins.
+    std::optional<WatermarkGapThrottle> watermarkGapThrottle;
+    /// The watermarks of all input origins, in the order of `inputOrigins` (as the throttle tracks them). Only with a throttle.
+    std::unique_ptr<MultiOriginWatermarkProcessor> throttleWatermarks;
+    /// The largest minimal watermark over all input origins that an update has seen, so that one update sees each rise.
+    std::atomic<uint64_t> highestThrottleWatermark{0};
+    /// The origin that the throttle's voter names as its output origin: the join has none of its own (it emits under the stream
+    /// buffer's origin), and the backpressure manager only uses it to record the waits of the voter.
+    OriginId voterOrigin{INVALID_ORIGIN_ID};
+    /// The stream and the table input pipelines both start and stop the handler: the first start starts the throttle, the last stop
+    /// stops it, so a table that ends early does not stop the throttle while the stream still runs.
+    std::mutex throttleLifetimeMutex;
+    size_t startedPipelines{0};
 
     /// Output sequencing state of the stream sequences that still expect an emission. Sealed probes run without the state lock, so it
     /// has a lock of its own.

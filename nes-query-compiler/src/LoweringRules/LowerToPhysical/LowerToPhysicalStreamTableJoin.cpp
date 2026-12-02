@@ -60,6 +60,7 @@
 #include <Util/Overloaded.hpp>
 #include <Util/SchemaFactory.hpp>
 #include <Watermark/TimeFunction.hpp>
+#include <Watermark/WatermarkGapThrottle.hpp>
 #include <WindowTypes/Measures/TimeCharacteristic.hpp>
 #include <ErrorHandling.hpp>
 #include <LoweringRuleRegistry.hpp>
@@ -120,6 +121,8 @@ LoweringRuleResultSubgraph LowerToPhysicalStreamTableJoin::apply(LogicalOperator
 
     std::unique_ptr<TimeFunction> streamTimeFunction;
     std::unique_ptr<TimeFunction> tableTimeFunction;
+    /// The throttle needs event time on both inputs (see StreamTableJoinOperatorHandler).
+    uint64_t maxWatermarkGap = 0;
     if (const auto characteristics = join->getTimeCharacteristics(); characteristics.has_value())
     {
         using BoundCharacteristics = std::array<Windowing::BoundTimeCharacteristic, 2>;
@@ -139,6 +142,7 @@ LoweringRuleResultSubgraph LowerToPhysicalStreamTableJoin::apply(LogicalOperator
                     }},
                 characteristic);
         };
+        maxWatermarkGap = watermarkGapFor(conf.maxWatermarkGapInMs, {bound[0], bound[1]});
         streamTimeFunction = lowerTimeFunction(bound[0], *children[0].getTraitSet().get<FieldMappingTrait>());
         tableTimeFunction = lowerTimeFunction(bound[1], *children[1].getTraitSet().get<FieldMappingTrait>());
     }
@@ -155,7 +159,8 @@ LoweringRuleResultSubgraph LowerToPhysicalStreamTableJoin::apply(LogicalOperator
         tableOrigins,
         std::move(inputOrigins),
         createBTreeIndexFactory(pendingRows.entryLayout->getSizeInBytes()),
-        tableIndex ? createHashMapIndexFactory(tableIndex->hashMapConfig) : StreamTableJoinOperatorHandler::TableIndexFactory{});
+        tableIndex ? createHashMapIndexFactory(tableIndex->hashMapConfig) : StreamTableJoinOperatorHandler::TableIndexFactory{},
+        maxWatermarkGap);
 
 
     auto streamWrapper = std::make_shared<PhysicalOperatorWrapper>(
