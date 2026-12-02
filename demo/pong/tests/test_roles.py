@@ -1,0 +1,195 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Each --nes x --nes-score combination starts the right queries, in pipe order, and configures the game (plan §4.9).
+Uses a fake SDK, so no Docker is needed."""
+
+import itertools
+import types
+
+import pytest
+
+import pong
+
+
+class FakeQuery:
+    def __init__(self, log, qid, sql):
+        self.log, self.id, self.sql = log, qid, sql
+
+    def wait(self, until, timeout=None):
+        self.log.append(("wait", self.id))
+
+    def status(self):
+        return types.SimpleNamespace(state="Running")
+
+
+class FakeNES:
+    def __init__(self, log, **kw):
+        self.log = log
+        self.kw = kw
+        self.sources, self.sinks = [], []
+        self._cluster = types.SimpleNamespace(sinks=[])
+
+    def source(self, name, schema, type, *, parser=None, config=None):
+        self.sources.append((name, schema, type, parser, config))
+
+    def sink(self, name, type, schema, *, config=None):
+        s = types.SimpleNamespace(name=name, type=type, schema=schema, config=config, parser_config={})
+        self.sinks.append(s)
+        self._cluster.sinks.append(s)
+        return s
+
+    def query(self, sql):
+        q = FakeQuery(self.log, f"q{len([x for x in self.log if x[0] == 'start'])}", sql)
+        self.log.append(("start", q.id, sql))
+        return q
+
+    def close(self):
+        self.log.append(("close",))
+
+
+def fake_sdk(log):
+    sdk = types.SimpleNamespace()
+    sdk.NES = types.SimpleNamespace(embedded=lambda **kw: FakeNES(log, **kw))
+    return sdk
+
+
+def started(role, score):
+    log = []
+    cfg = pong.Config(nes=role, nes_score=score)
+    driver = pong.NesDriver(cfg, "tcp://host.docker.internal:27000", sdk=fake_sdk(log))
+    driver._run()
+    assert driver.ready.is_set(), driver.error
+    return driver, log
+
+
+EXPECTED = {
+    "monitor": {"Q1a", "Q1b", "Q1c", "Q2", "Q2b", "Q3"},
+    "referee": {"Q1a", "Q1b", "Q1c", "Q2", "Q2b", "Q3", "Q5"},
+    "player": {"Q1a", "Q1b", "Q1c", "Q2", "Q2b", "Q3", "Q6"},
+    "both": {"Q1a", "Q1b", "Q1c", "Q2", "Q2b", "Q3", "Q5", "Q6"},
+}
+
+
+@pytest.mark.parametrize("role, score", list(itertools.product(EXPECTED, pong.SCORE_MODES)))
+def test_queries_per_role(role, score):
+    driver, log = started(role, score)
+    expected = EXPECTED[role] | ({"Q7"} if score == "read" else {"Q8"} if score == "count" else set())
+    assert set(driver.handles) == expected
+    sqls = {name: q.sql for name, q in driver.handles.items()}
+    assert ("IMAGE_READ_7SEG" in sqls["Q1a"]) == (score == "read")
+    assert sqls["Q1a"].endswith("INTO blobs_pipe") and "FROM blobs " in sqls["Q1b"] and sqls["Q1b"].endswith("INTO feat_pipe")
+    assert sqls["Q2"].endswith("INTO hist_pipe")
+
+
+def test_start_order_waits_for_producers():
+    """Every query of a stage is Running before the next stage starts: Q1a -> Q1b -> Q1c, Q2 -> the rest."""
+    driver, log = started("both", "count")
+    order = [(e[0], e[1]) for e in log if e[0] in ("start", "wait")]
+    ids = {q.id: name for name, q in driver.handles.items()}
+    named = [(kind, ids[qid]) for kind, qid in order]
+    assert named[:4] == [("start", "Q1a"), ("wait", "Q1a"), ("start", "Q1b"), ("wait", "Q1b")]
+    assert {n for k, n in named[4:6]} == {"Q1c", "Q2"} and all(k == "start" for k, _ in named[4:6])
+    assert {n for k, n in named[6:8]} == {"Q1c", "Q2"} and all(k == "wait" for k, _ in named[6:8])
+    assert all(n not in ("Q1a", "Q1b", "Q1c", "Q2") for _, n in named[8:])
+
+
+def test_catalog():
+    driver, _ = started("both", "off")
+    nes = driver.nes
+    (name, schema, typ, parser, config), *pipes = nes.sources
+    assert (name, typ, parser) == ("video", "Video", {"TYPE": "NATIVE"})
+    assert config["URL"] == "tcp://host.docker.internal:27000" and config["FORMAT"] == "nut" and config["PTS_TIME_BASE"] == "1/30"
+    tcp = [s for s in nes.sinks if s.type == "TCP"]
+    ports = {s.name: s.config["SOCKET_PORT"] for s in tcp}
+    assert ports == {"features_out": 27100, "events_out": 27101, "stats_out": 27102, "score_out": 27103, "cmd_award": 27200, "cmd_p2": 27201}
+    assert all(s.parser_config == {"TYPE": "JSON"} and s.config["SOCKET_HOST"] == "host.docker.internal" for s in tcp)
+    assert [p[0] for p in pipes] == ["blobs", "feat", "hist"]
+
+
+@pytest.mark.parametrize("score", pong.SCORE_MODES)
+def test_pipes_carry_native_tuples_with_matching_schemas(score):
+    """A pipe hands its tuple buffers on as they are: the sink must not format them (NATIVE), and the source reads them
+    with the sink's fields, in the sink's order."""
+    driver, _ = started("both", score)
+    nes = driver.nes
+    sinks = {s.name: s for s in nes.sinks if s.type == "Pipe"}
+    for name, schema, typ, parser, config in nes.sources[1:]:
+        sink = sinks[f"{name}_pipe"]
+        assert typ == "Pipe" and parser == {"TYPE": "NATIVE"} and sink.parser_config == {"TYPE": "NATIVE"}
+        assert config == sink.config == {"PIPE_NAME": name}
+        assert list(schema.items()) == list(sink.schema.items())
+
+
+def test_q8_counts_from_frame_zero():
+    """NES opens sliding windows at time 0 at the earliest, so Q8 shifts the time by its horizon and back; otherwise the
+    first count would arrive only after the whole horizon."""
+    q = pong.NesQueries(pong.Config(nes="both", nes_score="count"))
+    h = q.Q8_HORIZON_S * q.fps
+    sql = q.q8_score_count()
+    assert f"frame + INT64({h}) AS t" in sql and f"SLIDING(t, SIZE {h} MS, ADVANCE BY {q.Q8_ADVANCE_FRAMES} MS)" in sql
+    assert sql.startswith(f"SELECT end - UINT64({h}) AS frame") and sql.endswith("INTO score_out")
+
+
+def test_file_url_has_no_stream_options():
+    src = pong.NesQueries(pong.Config()).video_source("/workdir/video.nut")
+    assert "FORMAT" not in src["config"] and "OPTIONS" not in src["config"]
+
+
+@pytest.mark.parametrize("role, score, referee, p2_external, shows_nes_score", [
+    ("off", "off", "internal", False, False),
+    ("monitor", "count", "internal", False, False),  # the monitor never affects the game, not even its display
+    ("referee", "off", "external", False, False),
+    ("player", "count", "internal", True, True),
+    ("both", "count", "external", True, True),
+    ("both", "read", "external", True, False),
+])
+def test_game_configuration(role, score, referee, p2_external, shows_nes_score):
+    cfg = pong.Config(nes=role, nes_score=score, viewer=False, clock="fast", p2="ai", quiet=True)
+    app = pong.App(cfg, with_nes=role != "off", with_net=False)
+    assert app.state.referee_mode == referee
+    assert (app.state.p2.mode == "external") == p2_external
+    assert app.role["display_nes_score"] == shows_nes_score
+
+
+def test_nes_score_is_displayed_only_when_interactive():
+    cfg = pong.Config(nes="both", nes_score="count", viewer=False, clock="fast", quiet=True, wait_nes=False)
+    app = pong.App(cfg, with_nes=True, with_net=False)
+    app.with_nes = False  # do not start a container
+    app.start()
+    app._on_nes_record("score", {"frame": 10, "score1": 3, "score2": 4}, 0)
+    app.tick()
+    assert app.nes_score_shown == (3, 4)
+    img = app.renderer.img
+    assert pong.read_seven_segment(img, cfg.geo.score_rect(1), 2, 84) == 3
+    assert pong.read_seven_segment(img, cfg.geo.score_rect(2), 2, 84) == 4
+    assert app.state.score1 == 0  # the truth stays the game's own
+    app.close()
+
+
+def test_nes_player_drives_p2_and_ignores_older_decisions():
+    cfg = pong.Config(nes="player", viewer=False, clock="fast", quiet=True, wait_nes=False)
+    app = pong.App(cfg, with_nes=True, with_net=False)
+    app._on_nes_record("cmd_p2", {"ref_frame": 5, "action": 1}, 0)
+    app._on_nes_record("cmd_p2", {"ref_frame": 4, "action": -1}, 0)  # out of order: ignored
+    snap = app.inputs[2].snapshot()
+    assert (snap.action, snap.seq, snap.source, snap.ref_frame) == (1, 5, "nes", 5)
+    app.tick()
+    assert app.state.p2.action == 1 and app.state.p2.source == "external" and app.state.p2.input_seq == 5
+
+
+def test_award_from_nes_becomes_a_command():
+    cfg = pong.Config(nes="referee", viewer=False, clock="fast", quiet=True, wait_nes=False)
+    app = pong.App(cfg, with_nes=True, with_net=False)
+    app._on_nes_record("cmd_award", {"ref_frame": 0, "player": 2}, 0)
+    app.tick()
+    assert app.state.score2 == 1

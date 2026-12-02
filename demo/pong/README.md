@@ -1,0 +1,182 @@
+# Pong × NebulaStream
+
+A test bed for NebulaStream's video processing. `pong.py` plays Pong, renders every frame, and streams the frames as
+video to NebulaStream. NebulaStream finds the ball and the paddles in the pixels, derives events (goals, paddle hits,
+wall bounces), and can close the loop: as the referee it awards points, and as player 2 it moves the right paddle.
+Because the script knows the true game state, it measures how well NebulaStream does (`eval`).
+
+Everything on the NES side is general-purpose: image functions, bit unpacking, a video source, ASOF self-joins over
+pipes. Pong exists in NES only as the SQL that the script sends (`NesQueries` in `pong.py`).
+
+```
+pong.py ──NUT/MJPEG over TCP──► Video source
+                                 └─ Q1a  IMAGE_* chain per object ─► pipe blobs
+                                    Q1b  BITS unpacking            ─► pipe feat ─► Q1c ──► features   :27100
+                                    Q2   feat ASOF JOIN feat (×3)   ─► pipe hist
+                                         ├─ Q2b goal / paddle_hit / wall_bounce   ──► events     :27101
+                                         ├─ Q3  stats per 10 s (tumbling window)   ──► stats      :27102
+                                         ├─ Q5  referee: award_point               ──► cmd_award  :27200
+                                         ├─ Q6  player 2: predicted intercept      ──► cmd_p2     :27201
+                                         └─ Q7 score read (7-segment) | Q8 score count ──► score  :27103
+```
+
+## Requirements
+
+- Docker (Docker Desktop or Colima; on Linux the SDK needs `host.docker.internal`, see below).
+- [uv](https://docs.astral.sh/uv/). The script declares its dependencies inline (PEP 723): numpy, PyAV, pygame-ce and
+  the `nebulastream` SDK from TestPyPI.
+- A NES image with the Pong-relevant plugins (Video source, `IMAGE_*`, `BITS`, `REFLECT`, Pipe). The script uses the
+  published `nebulastream/pong:0.1.0` for linux/arm64 and linux/amd64 (85 MB download; 289 MB on disk on arm64, 221 MB
+  on amd64), and Docker pulls it on the first run. `--image` or `$NES_IMAGE` selects another image, such as one built
+  locally (next section).
+
+## Building the NES image
+
+Only needed to change NES or to run on another architecture. Run a locally built image with
+`--image nebulastream/pong:dev`.
+
+1. A development image with ffmpeg (Video source) and OpenCV (image functions), on top of a regular development image.
+   `<tag>` is that of main's dependencies, `<hash>-libcxx-none` with `<hash>` from `scripts/hash_dependencies.sh` on
+   main (the branch changes `vcpkg/`, so its own hash has no published image). `ARCH` is `arm64` or `x64`. The local
+   tag is deliberately outside the `nebulastream/` namespace, so that it cannot be pushed to CI's repositories:
+
+   ```
+   docker build -f docker/pong/DevelopmentPong.dockerfile \
+       --build-arg DEV_IMAGE=nebulastream/nes-development:<tag> --build-arg ARCH=arm64 \
+       -t nes-pong-development:local .
+   ```
+
+2. In that image, configure and build the worker and the CLI (any release-like build type; the demo was measured with
+   `RelWithDebInfo` and the default MLIR backend):
+
+   ```
+   cmake -S . -B <build> -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNES_ENABLE_INFERENCE=OFF -DENABLE_LARGE_TESTS=OFF
+   cmake --build <build> --target nes-single-node-worker nes-cli
+   ```
+
+3. Package them in the SDK's image layout (`docker/pong/Pong.dockerfile`: the two stripped binaries and their shared
+   libraries on a scratch base, uid 10000, entrypoint `nes-single-node-worker`):
+
+   ```
+   mkdir -p ctx && cp <build>/nes-single-node-worker/nes-single-node-worker <build>/nes-frontend/apps/nes-cli ctx/
+   docker build -f docker/pong/Pong.dockerfile --build-arg LIB_IMAGE=nes-pong-development:local \
+       -t nebulastream/pong:dev ctx
+   ```
+
+   The arm64 image is 289 MB, the amd64 image 221 MB.
+
+4. To publish (push access to the `nebulastream` Docker Hub organization), push the image under an architecture tag,
+   point the version tag at every architecture pushed so far, and pin the version in `pong.py` (`DEFAULT_IMAGE`):
+
+   ```
+   docker tag nebulastream/pong:dev nebulastream/pong:<version>-<arch>
+   docker push nebulastream/pong:<version>-<arch>
+   docker buildx imagetools create -t nebulastream/pong:<version> \
+       nebulastream/pong:<version>-arm64 nebulastream/pong:<version>-amd64
+   ```
+
+   Never push the development image from step 1: its tag lies in CI's `nebulastream/nes-development` repository.
+
+## Running
+
+```
+uv run pong.py                                   # game + NES (both roles) + viewer
+uv run pong.py demo --nes both --nes-score count # NES referees, plays P2, and keeps the score shown on screen
+uv run pong.py play                              # the game alone, keyboard
+uv run pong.py record --out runs/x --clock fast --duration 300
+uv run pong.py replay runs/x --nes monitor --nes-score read   # NES analyzes a recording, then eval
+uv run pong.py eval runs/x                       # truth vs. NES metrics of a run directory
+uv run pong.py golden --out testdata             # golden frames for the NES image-function gtests
+```
+
+`--no-viewer` runs headless; `--record DIR` also writes a run directory during a demo. Keys in the window: W/S and
+Up/Down move the paddles (in `auto` mode a key takes over from the AI), 1/2 award a point, R resets the ball, P pauses,
+N toggles the NES panel, Esc quits. `uv run pong.py --help` lists the rest.
+
+### What NES does: `--nes` and `--nes-score`
+
+| `--nes` | Queries | NES affects the game |
+|---|---|---|
+| `off` | none | – |
+| `monitor` | Q1–Q3 | never: its results appear only in the NES panel and in eval |
+| `referee` | Q1–Q3, Q5 | the game has an external referee and waits for NES's `award_point` |
+| `player` | Q1–Q3, Q6 | NES alone drives paddle 2 (no AI fallback) |
+| `both` (default) | Q1–Q3, Q5, Q6 | both |
+
+| `--nes-score` | NES does |
+|---|---|
+| `off` (default) | nothing |
+| `read` | reads both scores from the 7-segment band with `IMAGE_READ_7SEG` (Q7) |
+| `count` | counts its own goals (Q8); with an interactive role, the game displays NES's count |
+
+### Ports
+
+The script listens on `--port-base` (default **27000**) plus fixed offsets: video +0, inputs +1/+2, features +100,
+events +101, stats +102, score +103, commands +200/+201. NES connects to them from its container through
+`host.docker.internal`. The default is not 7000 as first planned, because the macOS AirPlay receiver listens there.
+
+## NES functionality the demo uses
+
+| Addition | What it is |
+|---|---|
+| `IMAGE_FROM_RAW(raw, w, h, format)` | wraps raw pixels (1 = bgr24, 2 = hsv24, 3 = gray8) as an image value: a VARSIZED with a 24-byte header (`NIMG`, size, origin, format) |
+| `IMAGE_CROP(img, x0, y0, x1, y1)` | crop; keeps the origin, so later coordinates stay in the original image's space |
+| `IMAGE_BGR2HSV(img)`, `IMAGE_IN_RANGE(img, lo×3, hi×3)`, `IMAGE_MORPH_OPEN(img, k)` | color conversion, thresholding to a mask, morphological opening (OpenCV) |
+| `IMAGE_LARGEST_BLOB(img, minArea, maxArea)` | UINT64: bit 0 found, bits 1–16 and 17–32 the centroid × 4, bits 33–56 the area |
+| `IMAGE_READ_7SEG(img, x0, y0, x1, y1, digits, threshold)` | INT64: the number shown by a row of 7-segment digits, −1 if a digit is unreadable |
+| `BITS(value, offset, width)` | extracts a bit field (unpacks `IMAGE_LARGEST_BLOB`) |
+| `REFLECT(v, lo, hi)` | folds a value into `[lo, hi]` like a ball bouncing between two walls (NES as player 2) |
+| Video source: `PTS`, `FORMAT`, `OPTIONS`, `PTS_TIME_BASE` | the frame id travels as the PTS; `FORMAT nut` and probe options make a TCP stream start immediately |
+| Video source: frame memory backpressure | a file or a fast stream no longer fails the query when the worker's unpooled memory runs out: the source keeps at most 16 frames in flight and waits for memory |
+| Keyless window aggregations: one hash bucket, pooled | an aggregation without `GROUP BY` uses a single bucket, and a slice's hash map takes a pooled buffer when it fits. Before, every slice pinned a whole unpooled chunk of its worker thread; with image functions on the same threads that exhausted the memory after ~130 frames |
+
+## Results (Apple Silicon, Colima, 2026-12-01)
+
+| Run | Positions (p99) | Goals | Latency | Score |
+|---|---|---|---|---|
+| replay, 120 s, `monitor` + `read` | ball 0.66 px, paddles 0 px | 6/6, 1 frame | – | exact on every frame |
+| replay, 180 s with 30 `reset_ball`s, `monitor` + `count` | ball 0.65 px | 8/8, 1 frame; no false goals | – | 34 of 5390 frames differ (the window advance) |
+| live, 10 min AI vs. AI, `monitor` + `read` (I1) | ball 0.66 px, paddles 0 px | 29/29, 1 frame | – | exact on every frame |
+| live, 10 min AI vs. NES, `both` + `count` (I2) | ball 0.66 px, paddles 0 px | 25/25, 1 frame; NES awarded every point | goal → awarded 2 frames (p50 = p99); NES player p50 1, p99 1 frame | final 0:25 equals truth; 69 of 17950 frames differ, update delay p50 5, max 9 frames |
+
+In I2, NES as player 2 returned every ball: the default AI misses on purpose (`--aim-error-px 45`), NES's predicted
+intercept doesn't. No video frames were dropped and no tick was late in any run.
+
+The Q1a chain (crop, HSV, threshold, opening, blob for three objects, plus two score reads) costs 1.15 ms per 640×480
+frame on one thread (`image-ops-test`).
+
+## Tests
+
+```
+uv run --no-project --with pytest --with numpy --with av python -m pytest demo/pong/tests -q
+PONG_NES_IMAGE=nebulastream/pong:dev uv run --no-project --with pytest --with numpy --with av --with pygame-ce \
+    --with "nebulastream==0.1.0.dev1" --index https://test.pypi.org/simple/ --index-strategy unsafe-best-match \
+    python -m pytest demo/pong/tests/test_integration.py      # 60 s live run against the image
+```
+
+On the NES side:
+
+- gtests: `image-ops-test` (golden frames from `testdata/`, raw and after MJPEG q85) and `image-logical-function-test`;
+- systests: `function/Bits.test`, `function/Reflect.test`, `function/image/Image.test` (each `IMAGE_*` function on
+  small inline images), `function/image/ImagePong.test` (Q1a's chain on a lossless recording through the Video
+  source), `operator/join/AsOfJoinPongRules.test` (Q2's ASOF history and Q2b's event rules on crafted scenes, including
+  a ball that vanishes mid-field) and `windows/SlidingWindowRunningCount.test` (Q8's running count on the same scenes).
+
+`testdata/` is regenerated with `pong.py golden --out testdata`, and the systests' expected values with the scripts in
+`systests/` (each names its command). The expected values come from numpy/OpenCV or a Python version of the rules,
+not from NES.
+
+## Known limitations and follow-ups
+
+- **Q8 is a stand-in for a cumulative window.** NES has no running aggregate, so Q8 uses a sliding window as long as
+  the game. NES opens sliding windows at time 0 at the earliest, so the query shifts the time by the window size to
+  get a count from frame 0 on. The slice store keeps each open window's slice list, which grows with
+  (size / advance)², so the window is bounded to 10 minutes (10-frame advance, about 80 MB). In a longer game, goals
+  older than 10 minutes drop out of the count. A cumulative window in NES would replace it.
+- **Pipe consumers that start late miss frames.** A query that joins a running pipe starts at its next buffer. The
+  queries start in pipe order, and `replay` holds the video back until all of them run; in a live game, the first
+  frames can reach only some of the queries.
+- **NES's TCP source and sinks don't reconnect cleanly**: a restart of the script means restarting the queries, and
+  sinks may resend after a reconnect (the script deduplicates by frame).
+- Not done yet: a lite (asmjit, no LLVM/MLIR) variant of the image and Q4 (input-to-motion latency).
+- The `nebulastream` SDK is on TestPyPI only.
