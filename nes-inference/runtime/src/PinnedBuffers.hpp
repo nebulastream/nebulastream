@@ -34,11 +34,13 @@ public:
     /// Smaller values are copied: that is cheap, and a buffer of their own is not worth it. From this size on, UnpooledChunksManager
     /// gives each buffer a chunk of its own.
     static constexpr size_t MIN_BYTES = 1024 * 1024;
+    /// The most memory that the pool pins.
+    static constexpr size_t MAX_PINNED_BYTES = size_t{8} << 30U;
 
     static std::shared_ptr<PinnedBuffers> acquire();
 
-    /// A buffer of at least `bytes`, or nothing if `bytes` is below MIN_BYTES or the pinned memory would exceed
-    /// NES_INFERENCE_PINNED_BYTES (default 8 GiB; 0: never). The caller then copies.
+    /// A buffer of at least `bytes`, or nothing if `bytes` is below MIN_BYTES or the pool would exceed
+    /// MAX_PINNED_BYTES. The caller then copies.
     std::optional<TupleBuffer> tryGet(size_t bytes);
 
     /// Whether `data` is in a buffer of this pool.
@@ -47,7 +49,6 @@ public:
     PinnedBuffers();
 
 private:
-    size_t limit;
     std::shared_ptr<PinnedMemoryResource> memory;
     UnpooledChunksManager chunks;
 };

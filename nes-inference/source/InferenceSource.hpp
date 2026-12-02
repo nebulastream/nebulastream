@@ -57,13 +57,11 @@ struct InferenceSourceConfig
     /// declared fields.
     std::string inputs;
     std::string outputs;
-    /// Number of concurrent inferences: inference threads, and streams of the one compiled model.
+    /// Number of concurrent inferences. On the CPU: inference threads, and streams of the one compiled model. On the GPU: calls at the
+    /// same time, which spread over the GPUs; one launch thread drives them.
     uint64_t threads = 1;
-    /// CPU (OpenVINO) or GPU (prototype: ONNX Runtime with CUDA, for a model registered from an .onnx file or with an .onnx file of the
-    /// same name next to it; others stay on the CPU).
+    /// CPU (OpenVINO) or GPU (TensorRT).
     std::string device = "CPU";
-    /// On the GPU: most ONNX Runtime sessions of the model, one per input shape in use; 0 for the default.
-    uint64_t sessions = 0;
 
     static std::expected<InferenceSourceConfig, Exception> fromConfig(const InstantiatedConfig& config);
 };
@@ -114,7 +112,7 @@ private:
     /// Takes buffers from the channel and runs the model on them until the channel ends or the source stops.
     void run(size_t index, const std::stop_token& stopToken);
     /// One turn of a model on the GPU with asynchronous inference (AsyncInference), on the launch thread: finishes the ready calls,
-    /// passes on each buffer whose rows are all done, and submits rows while sessions are free. Does not wait.
+    /// passes on each buffer whose rows are all done, and submits rows while call slots are free. Does not wait.
     InferenceLaunchThread::StepResult stepAsync();
     void inferBuffer(InferenceRuntime& runtime, TupleBuffer& buffer) const;
 
@@ -137,9 +135,6 @@ private:
         TupleBuffer buffer;
         uint64_t nextRow = 0;
         size_t outstanding = 0;
-        double waitStart = 0;
-        double taken = 0;
-        size_t queued = 0;
     };
     struct AsyncCall
     {
@@ -150,23 +145,6 @@ private:
     std::list<PendingBuffer> pendingBuffers;
     std::vector<AsyncCall> asyncCalls;
     bool channelEnded = false;
-    double asyncWaitStart = 0;
-
-    /// The trace (NES_INFERENCE_TRACE_DIR): per buffer, when a thread started to wait for it, got it, and ended its inference,
-    /// with its rows and the buffers left in the channel; and per result, when it was ready and when it was passed on.
-    struct TracedBuffer
-    {
-        size_t thread;
-        double waitStart;
-        double taken;
-        double inferred;
-        uint64_t rows;
-        size_t queued;
-    };
-    std::optional<std::string> traceDirectory;
-    std::vector<std::vector<TracedBuffer>> tracedBuffers;
-    std::vector<std::pair<double, double>> tracedResults;
-    void writeTrace();
 
     std::mutex mutex;
     std::condition_variable_any resultReady;
@@ -176,7 +154,6 @@ private:
     /// travels upstream instead of results piling up here).
     std::condition_variable_any resultSpace;
     std::deque<TupleBuffer> results;
-    std::deque<double> resultReadyTimes;
     size_t endedThreads = 0;
     /// The inference threads, or 1 for the step of the launch thread; the results end once all of them have ended.
     size_t workers = 0;

@@ -112,7 +112,6 @@ InferenceChannel::PushResult InferenceChannel::tryPush(const TupleBuffer& buffer
         }
         if (queue.size() >= capacity)
         {
-            refused.fetch_add(1, std::memory_order_relaxed);
             return PushResult::FULL;
         }
         queue.push_back(buffer);
@@ -134,7 +133,7 @@ InferenceChannel::Popped InferenceChannel::pop(const std::stop_token& stopToken)
     {
         auto buffer = std::move(queue.front());
         queue.pop_front();
-        return {.buffer = std::move(buffer), .ended = false, .queued = queue.size()};
+        return {.buffer = std::move(buffer), .ended = false};
     }
     return {.buffer = std::nullopt, .ended = closed || consumerGone};
 }
@@ -146,7 +145,7 @@ InferenceChannel::Popped InferenceChannel::tryPop()
     {
         auto buffer = std::move(queue.front());
         queue.pop_front();
-        return {.buffer = std::move(buffer), .ended = false, .queued = queue.size()};
+        return {.buffer = std::move(buffer), .ended = false};
     }
     return {.buffer = std::nullopt, .ended = closed || consumerGone};
 }

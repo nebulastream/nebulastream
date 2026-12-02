@@ -15,12 +15,6 @@
 #include <InferenceSource.hpp>
 
 #include <cstddef>
-#include <fmt/format.h>
-#include <unistd.h>
-#include <system_error>
-#include <fstream>
-#include <cstdlib>
-#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <exception>
@@ -65,12 +59,6 @@ namespace NES
 
 namespace
 {
-/// Seconds on the steady clock, the same in all sources of a process.
-double traceNow()
-{
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
-
 /// A list of positions; a single position arrives as a number.
 std::expected<std::string, Exception> positionList(const ConfigLiteral& literal)
 {
@@ -96,7 +84,7 @@ const ConfigField<std::string> OUTPUTS{
     Identifier::parse("OUTPUTS"), "Comma-separated positions of the model's output fields among the fields of the buffers", positionList};
 const ConfigField<uint64_t> THREADS{
     Identifier::parse("THREADS"),
-    "Number of concurrent inferences: inference threads, and streams of the one compiled model",
+    "Number of concurrent inferences: inference threads on the CPU, calls at the same time on the GPU",
     [](const ConfigLiteral& literal) -> std::expected<uint64_t, Exception>
     {
         return NES::tryGetOr<int64_t>(literal, expectedType<int64_t>())
@@ -112,7 +100,7 @@ const ConfigField<uint64_t> THREADS{
     }};
 const ConfigField<std::string> DEVICE{
     Identifier::parse("DEVICE"),
-    "Where the model runs: CPU (OpenVINO) or GPU (ONNX Runtime with CUDA, for models from .onnx files)",
+    "Where the model runs: CPU (OpenVINO) or GPU (TensorRT)",
     [](const ConfigLiteral& literal) -> std::expected<std::string, Exception>
     {
         return NES::tryGetOr<std::string>(literal, expectedType<std::string>())
@@ -128,24 +116,6 @@ const ConfigField<std::string> DEVICE{
     },
     std::string{"CPU"},
     "CPU"};
-const ConfigField<uint64_t> SESSIONS{
-    Identifier::parse("SESSIONS"),
-    "On the GPU: most ONNX Runtime sessions of the model, one per input shape in use; 0 for the default",
-    [](const ConfigLiteral& literal) -> std::expected<uint64_t, Exception>
-    {
-        return NES::tryGetOr<int64_t>(literal, expectedType<int64_t>())
-            .and_then(
-                [](const int64_t value) -> std::expected<uint64_t, Exception>
-                {
-                    if (value < 0)
-                    {
-                        return std::unexpected{InvalidConfigParameter("An inference source cannot have {} sessions", value)};
-                    }
-                    return static_cast<uint64_t>(value);
-                });
-    },
-    uint64_t{0},
-    "0"};
 /// NOLINTEND(bugprone-throwing-static-initialization,cert-err58-cpp)
 
 std::vector<uint64_t> parsePositions(const std::string& list)
@@ -173,7 +143,7 @@ constexpr size_t BUFFERS_PER_THREAD = 1;
 
 Schema<QualifiedErasedConfigField, Ordered> InferenceSource::getConfigSchema()
 {
-    return createConfigSchema(Identifier::parse("INFERENCE_SOURCE"), CHANNEL, MODEL, INPUTS, OUTPUTS, THREADS, DEVICE, SESSIONS);
+    return createConfigSchema(Identifier::parse("INFERENCE_SOURCE"), CHANNEL, MODEL, INPUTS, OUTPUTS, THREADS, DEVICE);
 }
 
 std::expected<InferenceSourceConfig, Exception> InferenceSourceConfig::fromConfig(const InstantiatedConfig& config)
@@ -184,8 +154,7 @@ std::expected<InferenceSourceConfig, Exception> InferenceSourceConfig::fromConfi
         .inputs = config.get(INPUTS),
         .outputs = config.get(OUTPUTS),
         .threads = config.get(THREADS),
-        .device = config.get(DEVICE),
-        .sessions = config.get(SESSIONS)};
+        .device = config.get(DEVICE)};
 }
 
 InferenceSource::InferenceSource(const InferenceSourceConfig& config, const SourceDescriptor& sourceDescriptor) : config(config)
@@ -230,38 +199,14 @@ void InferenceSource::open(std::shared_ptr<AbstractBufferProvider> provider)
     {
         throw CannotLoadModel("Failed to compile model '{}': {}", config.model, compiled.error().message);
     }
-    /// On the GPU, the model's ONNX file: the registered file, or for a model registered from another format (a TensorFlow
-    /// SavedModel directory), an ONNX file of the same name next to it. Without one, the model runs on the CPU.
-    std::filesystem::path modelPath(config.model);
-    if (modelPath.extension() != ".onnx")
+    if (config.device == "GPU")
     {
-        modelPath = std::filesystem::path(modelPath.string() + ".onnx");
-    }
-    const bool onGpu = config.device == "GPU" && std::filesystem::is_regular_file(modelPath);
-    if (config.device == "GPU" && !onGpu)
-    {
-        NES_WARNING("Model '{}' has no ONNX file and runs on the CPU", config.model);
-    }
-    /// On the GPU, one thread drives up to `threads` inferences at the same time (NES_INFERENCE_ASYNC=0: one thread per inference).
-    const bool varSized = (inputs.empty() || inputs.front().varSized) && (outputs.empty() || outputs.front().varSized);
-    /// Prototype: with NES_INFERENCE_TENSORRT=1, a model with a TensorRT engine file `<model>.onnx.plan` runs directly on TensorRT.
-    const std::filesystem::path plan(modelPath.string() + ".plan");
-    const char* direct = std::getenv("NES_INFERENCE_TENSORRT"); /// NOLINT(concurrency-mt-unsafe)
-    std::shared_ptr<const SharedInferenceModel> shared;
-    if (onGpu && varSized && direct != nullptr && std::string_view(direct) == "1" && std::filesystem::is_regular_file(plan))
-    {
-        asyncInference = AsyncInference::createTensorRt(plan, compiled->getInputs(), compiled->getOutputs(), config.threads);
+        asyncInference = AsyncInference::createTensorRt(
+            std::filesystem::path(config.model + ".plan"), compiled->getInputs(), compiled->getOutputs(), config.threads);
     }
     else
     {
-        shared = onGpu ? SharedInferenceModel::compileOnnxCuda(modelPath, *compiled, config.sessions) : SharedInferenceModel::compile(*compiled, config.threads);
-        if (onGpu && varSized)
-        {
-            asyncInference = AsyncInference::createOnnxCuda(shared, config.threads);
-        }
-    }
-    if (!asyncInference)
-    {
+        const auto shared = SharedInferenceModel::compile(*compiled, config.threads);
         runtimes.resize(config.threads);
         for (auto& runtime : runtimes)
         {
@@ -269,18 +214,12 @@ void InferenceSource::open(std::shared_ptr<AbstractBufferProvider> provider)
         }
     }
 
-    if (const char* trace = std::getenv("NES_INFERENCE_TRACE_DIR"); trace != nullptr && *trace != '\0') /// NOLINT(concurrency-mt-unsafe)
-    {
-        traceDirectory = trace;
-        tracedBuffers.resize(asyncInference ? 1 : config.threads);
-    }
     channel.emplace(config.channel, InferenceChannel::Role::SOURCE);
     (*channel)->setCapacity(config.threads * BUFFERS_PER_THREAD);
     if (asyncInference)
     {
-        /// One launch thread drives the models of all sources (NES_INFERENCE_LAUNCH_THREADS=per-model: one per source).
+        /// One launch thread drives the models of all sources.
         workers = 1;
-        asyncWaitStart = traceDirectory ? traceNow() : 0.0;
         launchThread = InferenceLaunchThread::acquire();
         (*channel)->setListener(
             [weak = std::weak_ptr(launchThread)]
@@ -320,11 +259,6 @@ void InferenceSource::close()
     asyncInference.reset();
     asyncCalls.clear();
     pendingBuffers.clear();
-    if (traceDirectory && channel)
-    {
-        writeTrace();
-        traceDirectory.reset();
-    }
     if (channel)
     {
         channel->release();
@@ -334,35 +268,11 @@ void InferenceSource::close()
     results.clear();
 }
 
-void InferenceSource::writeTrace()
-{
-    std::error_code error;
-    std::filesystem::create_directories(*traceDirectory, error);
-    const auto stem = std::filesystem::path(config.model).filename().string();
-    const auto path = std::filesystem::path(*traceDirectory) / fmt::format("{}-{}-{}.csv", stem, ::getpid(), fmt::ptr(this));
-    std::ofstream out(path);
-    out << "kind,thread,start,end,rows,queued\n";
-    for (const auto& perThread : tracedBuffers)
-    {
-        for (const auto& traced : perThread)
-        {
-            out << fmt::format("wait,{},{:.6f},{:.6f},0,{}\n", traced.thread, traced.waitStart, traced.taken, traced.queued);
-            out << fmt::format("infer,{},{:.6f},{:.6f},{},0\n", traced.thread, traced.taken, traced.inferred, traced.rows);
-        }
-    }
-    for (const auto& [ready, passed] : tracedResults)
-    {
-        out << fmt::format("result,0,{:.6f},{:.6f},0,0\n", ready, passed);
-    }
-    out << fmt::format("refused,0,0,0,{},0\n", (*channel)->refusedPushes());
-}
-
 void InferenceSource::run(const size_t index, const std::stop_token& stopToken)
 {
     auto& runtime = runtimes[index];
     while (!stopToken.stop_requested())
     {
-        const auto waitStart = traceDirectory ? traceNow() : 0.0;
         {
             std::unique_lock lock(mutex);
             resultSpace.wait(lock, stopToken, [this] { return results.size() < config.threads || failure; });
@@ -380,7 +290,6 @@ void InferenceSource::run(const size_t index, const std::stop_token& stopToken)
             }
             continue;
         }
-        const auto taken = traceDirectory ? traceNow() : 0.0;
         try
         {
             inferBuffer(runtime, *popped.buffer);
@@ -397,23 +306,9 @@ void InferenceSource::run(const size_t index, const std::stop_token& stopToken)
             resultReady.notify_all();
             return;
         }
-        if (traceDirectory)
-        {
-            tracedBuffers[index].push_back(
-                {.thread = index,
-                 .waitStart = waitStart,
-                 .taken = taken,
-                 .inferred = traceNow(),
-                 .rows = popped.buffer->getNumberOfTuples(),
-                 .queued = popped.queued});
-        }
         {
             const std::scoped_lock lock(mutex);
             results.push_back(std::move(*popped.buffer));
-            if (traceDirectory)
-            {
-                resultReadyTimes.push_back(traceNow());
-            }
         }
         resultReady.notify_one();
     }
@@ -469,29 +364,15 @@ InferenceLaunchThread::StepResult InferenceSource::stepAsync()
                 ++entry;
                 continue;
             }
-            if (traceDirectory)
-            {
-                tracedBuffers[0].push_back(
-                    {.thread = 0,
-                     .waitStart = entry->waitStart,
-                     .taken = entry->taken,
-                     .inferred = traceNow(),
-                     .rows = entry->buffer.getNumberOfTuples(),
-                     .queued = entry->queued});
-            }
             {
                 const std::scoped_lock lock(mutex);
                 results.push_back(std::move(entry->buffer));
-                if (traceDirectory)
-                {
-                    resultReadyTimes.push_back(traceNow());
-                }
             }
             resultReady.notify_one();
             entry = pendingBuffers.erase(entry);
             progress = true;
         }
-        /// New calls while sessions are free: the next rows of the pending buffers, then new buffers from the channel.
+        /// New calls while call slots are free: the next rows of the pending buffers, then new buffers from the channel.
         while (true)
         {
             auto open = std::ranges::find_if(
@@ -518,12 +399,7 @@ InferenceLaunchThread::StepResult InferenceSource::stepAsync()
                     channelEnded = popped.ended;
                     break;
                 }
-                pendingBuffers.push_back(
-                    {.buffer = std::move(*popped.buffer),
-                     .waitStart = asyncWaitStart,
-                     .taken = traceDirectory ? traceNow() : 0.0,
-                     .queued = popped.queued});
-                asyncWaitStart = traceDirectory ? traceNow() : 0.0;
+                pendingBuffers.push_back({.buffer = std::move(*popped.buffer)});
                 progress = true;
                 continue;
             }
@@ -641,11 +517,6 @@ std::optional<TupleBuffer> InferenceSource::nextBuffer(const std::stop_token& st
     if (launchThread)
     {
         launchThread->wake();
-    }
-    if (traceDirectory && !resultReadyTimes.empty())
-    {
-        tracedResults.emplace_back(resultReadyTimes.front(), traceNow());
-        resultReadyTimes.pop_front();
     }
     return buffer;
 }

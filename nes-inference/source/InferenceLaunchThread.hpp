@@ -30,9 +30,6 @@ namespace NES
 /// function that does the work that is possible now without a wait (finish ready calls, pass on done buffers, submit new rows) and
 /// returns. The thread calls the steps in turn. If no step made progress, it sleeps shortly while calls are on the GPU, else it waits
 /// for `wake` (a new buffer in a channel, space for results) for at most a millisecond.
-///
-/// By default, all sources of the process share one thread (`shared`). With NES_INFERENCE_LAUNCH_THREADS=per-model, each source
-/// gets a thread of its own (`dedicated`).
 class InferenceLaunchThread
 {
 public:
@@ -47,7 +44,7 @@ public:
     };
     using Step = std::function<StepResult()>;
 
-    /// The thread of all sources, or a new one for one source (NES_INFERENCE_LAUNCH_THREADS=per-model).
+    /// The one thread that all sources of the process share. It ends with the last source that uses it.
     static std::shared_ptr<InferenceLaunchThread> acquire();
 
     InferenceLaunchThread();

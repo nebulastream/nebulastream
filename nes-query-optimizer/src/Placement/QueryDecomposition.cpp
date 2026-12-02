@@ -74,7 +74,6 @@ struct DecompositionContext
     const QueryOptimizerNetworkConfiguration& config;
     UdfProcessLayout udfProcessLayout;
     uint64_t inferenceThreads;
-    InferenceDevice inferenceDevice;
     SharedPtr<const SourceCatalog> sourceCatalog;
     SharedPtr<const SinkCatalog> sinkCatalog;
     SharedPtr<const WorkerCatalog> workerCatalog;
@@ -351,15 +350,15 @@ LogicalOperator splitOutOfProcessUdfOperator(DecompositionContext& context, cons
     return SourceDescriptorLogicalOperator::create(sourceDescriptor.value())->withTraitSet(std::move(sourceTraitSet));
 }
 
-/// Where a model operator runs: as the model asks (CREATE MODEL ... SET (... AS DEVICE, ... AS THREADS)), else as the optimizer's
-/// defaults say (optimizer.inference_threads and optimizer.inference_device). With 0 threads, it stays in its pipeline.
+/// Where a model operator runs: as the model asks (CREATE MODEL ... SET (... AS DEVICE, ... AS THREADS)), else on the CPU on
+/// optimizer.inference_threads threads. With 0 threads, it stays in its pipeline.
 ModelExecution executionOf(const DecompositionContext& context, const RegisteredModel& model)
 {
     if (model.getExecution().threads > 0)
     {
         return model.getExecution();
     }
-    return ModelExecution{.device = std::string{magic_enum::enum_name(context.inferenceDevice)}, .threads = context.inferenceThreads};
+    return ModelExecution{.threads = context.inferenceThreads};
 }
 
 /// Replaces a model operator by an `Inference` sink and source on its node, when the model runs on inference threads of its own
@@ -406,8 +405,7 @@ LogicalOperator splitInferModelOperator(DecompositionContext& context, const Typ
         {Identifier::parse("outputs"), positions(model.getSchema().outputs)},
         {Identifier::parse("threads"), std::to_string(execution.threads)},
         /// The source keeps the worker's default limit of buffers that no pipeline has taken yet (worker.default_max_inflight_buffers).
-        {Identifier::parse("device"), execution.device},
-        {Identifier::parse("sessions"), std::to_string(execution.sessions)}};
+        {Identifier::parse("device"), execution.device}};
     const auto sourceDescriptor = context.sourceCatalog->getAnonymousSource(
         InferenceType, fields, Host(node.getRawValue()), {{InputFormatterDescriptor::TYPE_FIELD.getName(), "NATIVE"}}, sourceConfig);
     INVARIANT(sourceDescriptor.has_value(), "Invalid source descriptor config for an inference source");
@@ -450,8 +448,7 @@ DistributedLogicalPlan QueryDecomposer::decompose(
     const LogicalPlan& placedPlan,
     const QueryOptimizerNetworkConfiguration& configuration,
     const UdfProcessLayout udfProcessLayout,
-    const uint64_t inferenceThreads,
-    const InferenceDevice inferenceDevice)
+    const uint64_t inferenceThreads)
 {
     PRECONDITION(placedPlan.getRootOperators().size() == 1, "BUG: query decomposition requires a single root operator");
     PRECONDITION(
@@ -464,7 +461,6 @@ DistributedLogicalPlan QueryDecomposer::decompose(
         .config = configuration,
         .udfProcessLayout = udfProcessLayout,
         .inferenceThreads = inferenceThreads,
-        .inferenceDevice = inferenceDevice,
         .sourceCatalog = copyPtr(sourceCatalog),
         .sinkCatalog = copyPtr(sinkCatalog),
         .workerCatalog = copyPtr(workerCatalog)};

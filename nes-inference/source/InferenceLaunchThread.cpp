@@ -16,11 +16,9 @@
 
 #include <chrono>
 #include <cstddef>
-#include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <stop_token>
-#include <string_view>
 #include <utility>
 #include <Thread.hpp>
 
@@ -29,11 +27,6 @@ namespace NES
 
 std::shared_ptr<InferenceLaunchThread> InferenceLaunchThread::acquire()
 {
-    const char* mode = std::getenv("NES_INFERENCE_LAUNCH_THREADS"); /// NOLINT(concurrency-mt-unsafe)
-    if (mode != nullptr && std::string_view(mode) == "per-model")
-    {
-        return std::make_shared<InferenceLaunchThread>();
-    }
     /// The thread lives while a source uses it: it ends with the last query that runs a model on the GPU.
     static std::mutex mutex;
     static std::weak_ptr<InferenceLaunchThread> shared;

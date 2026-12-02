@@ -40,14 +40,6 @@ enum class UdfProcessLayout : uint8_t
     HYBRID
 };
 
-/// Where the model operators that run on inference threads of their own (inference_threads > 0) run: on the CPU (OpenVINO), or on
-/// the GPU (prototype: ONNX Runtime with CUDA, for models registered from .onnx files).
-enum class InferenceDevice : uint8_t
-{
-    CPU,
-    GPU
-};
-
 struct QueryOptimizerConfiguration
 {
     static Schema<QualifiedErasedConfigField, Ordered> getConfigSchema();
@@ -58,13 +50,11 @@ struct QueryOptimizerConfiguration
         StreamJoinStrategy joinStrategy,
         QueryOptimizerNetworkConfiguration network,
         UdfProcessLayout udfProcessLayout = UdfProcessLayout::ARROW,
-        uint64_t inferenceThreads = 0,
-        InferenceDevice inferenceDevice = InferenceDevice::CPU)
+        uint64_t inferenceThreads = 0)
         : joinStrategy(joinStrategy)
         , network(network)
         , udfProcessLayout(udfProcessLayout)
         , inferenceThreads(inferenceThreads)
-        , inferenceDevice(inferenceDevice)
     {
     }
 
@@ -74,7 +64,6 @@ struct QueryOptimizerConfiguration
     /// With 0, a model operator runs in its pipeline, on the worker threads. Otherwise the plan is cut at each model operator into an
     /// `Inference` sink and source, and the source runs the model on this many threads of its own, with one compiled model.
     uint64_t inferenceThreads;
-    InferenceDevice inferenceDevice;
 
     static QueryOptimizerConfiguration fromConfig(const InstantiatedConfig& config);
 };

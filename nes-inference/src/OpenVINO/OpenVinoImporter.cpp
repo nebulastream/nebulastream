@@ -89,20 +89,11 @@ std::expected<std::vector<std::byte>, ImportError> readBinaryFile(const std::fil
     return bytes;
 }
 
-/// The cache of converted models (the OpenVINO IR that ovc writes): NES_MODEL_IMPORT_CACHE names its directory, or "off"
-/// disables it; the default is $XDG_CACHE_HOME/nes/openvino-import or ~/.cache/nes/openvino-import.
+/// The cache of converted models (the OpenVINO IR that ovc writes): $XDG_CACHE_HOME/nes/openvino-import or
+/// ~/.cache/nes/openvino-import.
 std::optional<std::filesystem::path> importCacheDirectory()
 {
     /// NOLINTBEGIN(concurrency-mt-unsafe) read-only environment access
-    if (const char* configured = std::getenv("NES_MODEL_IMPORT_CACHE"); configured != nullptr)
-    {
-        const std::string_view value{configured};
-        if (value.empty() || value == "off" || value == "0")
-        {
-            return std::nullopt;
-        }
-        return std::filesystem::path{value};
-    }
     if (const char* xdg = std::getenv("XDG_CACHE_HOME"); xdg != nullptr && *xdg != '\0')
     {
         return std::filesystem::path{xdg} / "nes" / "openvino-import";

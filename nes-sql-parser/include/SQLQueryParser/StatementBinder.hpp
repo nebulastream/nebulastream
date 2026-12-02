@@ -171,8 +171,6 @@ struct CreateModelStatement
     /// of its operator, on the worker threads).
     std::string device = "CPU";
     uint64_t threads = 0;
-    /// SET (n AS SESSIONS): most ONNX Runtime sessions of a model on the GPU, one per input shape in use (0: the default).
-    uint64_t sessions = 0;
 };
 
 struct ShowModelsStatement

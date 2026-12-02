@@ -28,7 +28,7 @@
 
 #include <Runtime/TupleBuffer.hpp>
 #include <Runtime/UnpooledChunksManager.hpp>
-#include "GpuCommon.hpp"
+#include "CudaRuntime.hpp"
 
 namespace NES::Gpu
 {
@@ -36,7 +36,6 @@ namespace NES::Gpu
 namespace
 {
 constexpr size_t BUFFER_ALIGNMENT = 64;
-constexpr size_t DEFAULT_LIMIT = size_t{8} << 30U;
 }
 
 /// Pinned host memory (cudaMallocHost) that is kept for reuse, at most `limit` bytes in total. `allocate` returns nullptr above the
@@ -147,9 +146,7 @@ std::shared_ptr<PinnedBuffers> PinnedBuffers::acquire()
 }
 
 PinnedBuffers::PinnedBuffers()
-    : limit(environmentNumber("NES_INFERENCE_PINNED_BYTES", DEFAULT_LIMIT))
-    , memory(std::make_shared<PinnedMemoryResource>(limit))
-    , chunks(memory, std::numeric_limits<size_t>::max())
+    : memory(std::make_shared<PinnedMemoryResource>(MAX_PINNED_BYTES)), chunks(memory, std::numeric_limits<size_t>::max())
 {
 }
 
@@ -160,7 +157,7 @@ bool PinnedBuffers::contains(const void* data) const
 
 std::optional<TupleBuffer> PinnedBuffers::tryGet(const size_t bytes)
 {
-    if (bytes < MIN_BYTES || bytes > limit)
+    if (bytes < MIN_BYTES)
     {
         return std::nullopt;
     }

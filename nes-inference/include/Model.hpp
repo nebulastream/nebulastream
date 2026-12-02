@@ -258,14 +258,11 @@ struct
 
 /// Where a model runs (CREATE MODEL ... SET (... AS DEVICE, ... AS THREADS)). With threads = 0, the model operator runs in its
 /// pipeline, on the worker threads (on the CPU). With threads > 0, it runs on that many threads of its own, on the CPU (OpenVINO)
-/// or on the GPU (prototype: ONNX Runtime with CUDA).
+/// or with that many calls at the same time on the GPU (TensorRT).
 struct ModelExecution
 {
     std::string device = "CPU";
     uint64_t threads = 0;
-    /// On the GPU: most ONNX Runtime sessions, one per input shape in use; 0 for the default. A model with fixed input shapes
-    /// never needs more sessions than threads.
-    uint64_t sessions = 0;
 
     bool operator==(const ModelExecution&) const = default;
 };

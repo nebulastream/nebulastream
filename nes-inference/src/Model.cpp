@@ -73,7 +73,6 @@ struct
     std::optional<Schema<UnqualifiedUnboundField, Ordered>> outputs;
     std::optional<std::string> device;
     std::optional<uint64_t> threads;
-    std::optional<uint64_t> sessions;
 };
 }
 
@@ -287,13 +286,12 @@ Reflected Reflector<RegisteredModel>::operator()(const RegisteredModel& model, c
             .inputs = std::make_optional(model.getSchema().inputs),
             .outputs = std::make_optional(model.getSchema().outputs),
             .device = std::make_optional(model.getExecution().device),
-            .threads = std::make_optional(model.getExecution().threads),
-            .sessions = std::make_optional(model.getExecution().sessions)});
+            .threads = std::make_optional(model.getExecution().threads)});
 }
 
 RegisteredModel Unreflector<RegisteredModel>::operator()(const Reflected& rfl, const ReflectionContext& context) const
 {
-    auto [name, path, imported, inputs, outputs, device, threads, sessions] = context.unreflect<detail::ReflectedRegisteredModel>(rfl);
+    auto [name, path, imported, inputs, outputs, device, threads] = context.unreflect<detail::ReflectedRegisteredModel>(rfl);
     if (!name.has_value() || !path.has_value() || !imported.has_value() || !inputs.has_value() || !outputs.has_value())
     {
         throw CannotDeserialize("Failed to deserialize RegisteredModel");
@@ -307,7 +305,7 @@ RegisteredModel Unreflector<RegisteredModel>::operator()(const Reflected& rfl, c
         std::filesystem::path(std::move(path).value()),
         context.unreflect<ImportedModel>(imported.value()),
         std::move(schema),
-        ModelExecution{.device = device.value_or("CPU"), .threads = threads.value_or(0), .sessions = sessions.value_or(0)}};
+        ModelExecution{.device = device.value_or("CPU"), .threads = threads.value_or(0)}};
 }
 
 RegisteredModel RegisteredModel::create(std::string name, std::filesystem::path path, ModelSchema schema, ModelExecution execution)

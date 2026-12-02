@@ -12,50 +12,40 @@
     limitations under the License.
 */
 
-/// Prototype: asynchronous inferences directly on TensorRT, without ONNX Runtime. TensorRT is not part of the build: it is loaded
-/// with dlopen at the first use (NES_TENSORRT_LIBRARY, default libnvinfer.so.10), and only its API headers are in the tree
-/// (thirdparty/tensorrt, version 10.9.0, the version of the library).
+/// Asynchronous inferences on TensorRT. TensorRT is not part of the build: it is loaded with dlopen from libnvinfer.so.10 on the library
+/// path at the first use, and only its API headers are in the tree (thirdparty/tensorrt, version 10.9.0, the version of the library).
 ///
-/// Why not ONNX Runtime's TensorRT provider: an ONNX Runtime session has one TensorRT execution context with its own copy of the
-/// weights and its own activation memory. A context whose input shape changes plans again on the CPU (the mapper: 12.7 instead of
-/// 4.9 ms per run), and a session per shape does not fit into the GPU's memory. Here, all contexts of a GPU share one engine (its
-/// weights), and the contexts of a call slot share the slot's activation memory: a slot keeps one context per input shape, which
-/// gets its shape once.
+/// All contexts of a GPU share one engine (its weights), and the contexts of a call slot share the slot's activation memory. A context
+/// whose input shape changes plans again on the CPU, so a slot keeps one context per input shape, which gets its shape once.
 ///
-/// With NES_TENSORRT_CUDA_GRAPH=1, a context's second run captures its enqueue in a CUDA graph (thread-local capture mode, so that
-/// the other threads are not affected), and later runs replay the graph with one launch instead of one launch per kernel. A graph
-/// keeps the addresses of its capture: when a buffer of the slot moves, the slot's contexts capture again.
+/// The second run of a context captures its enqueue in a CUDA graph (thread-local capture mode, so that the other threads are not
+/// affected), and later runs replay the graph with one launch instead of one launch per kernel. A graph keeps the addresses of its
+/// capture: when a buffer of the slot moves, the slot's contexts capture again.
 
 #include <NvInfer.h>
 
 #include <algorithm>
-#include <atomic>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
-#include <iostream>
 #include <iterator>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
-#include <system_error>
 #include <utility>
 #include <vector>
 
 #include <dlfcn.h>
-#include <unistd.h>
 
+#include <Util/Logger/Logger.hpp>
 #include <ErrorHandling.hpp>
 #include <InferenceRuntime.hpp>
 #include <Model.hpp>
-#include "GpuCommon.hpp"
+#include "CudaRuntime.hpp"
 #include "PinnedBuffers.hpp"
 
 namespace NES
@@ -69,9 +59,13 @@ class Logger final : public nvinfer1::ILogger
 {
     void log(const Severity severity, const char* message) noexcept override
     {
-        if (severity <= Severity::kWARNING)
+        if (severity <= Severity::kERROR)
         {
-            std::cerr << "[TensorRT] " << message << '\n';
+            NES_ERROR("TensorRT: {}", message);
+        }
+        else if (severity == Severity::kWARNING)
+        {
+            NES_WARNING("TensorRT: {}", message);
         }
     }
 };
@@ -82,9 +76,8 @@ nvinfer1::IRuntime& tensorRtRuntime()
     static Logger logger;
     static nvinfer1::IRuntime* const runtime = []
     {
-        const char* configured = std::getenv("NES_TENSORRT_LIBRARY"); /// NOLINT(concurrency-mt-unsafe)
-        const std::string library = configured != nullptr ? configured : "libnvinfer.so.10";
-        void* handle = dlopen(library.c_str(), RTLD_NOW | RTLD_GLOBAL);
+        constexpr auto* library = "libnvinfer.so.10";
+        void* handle = dlopen(library, RTLD_NOW | RTLD_GLOBAL);
         if (handle == nullptr)
         {
             throw CannotLoadModel("Cannot load TensorRT from '{}': {}", library, dlerror()); /// NOLINT(concurrency-mt-unsafe)
@@ -194,11 +187,10 @@ public:
             throw CannotLoadModel("Cannot read the TensorRT engine '{}'", plan.string());
         }
         const auto& cuda = CudaRuntime::get();
-        const auto& devices = Gpu::gpuDevices();
-        const auto used = std::min(devices.size(), std::max<size_t>(calls, 1));
-        for (size_t index = 0; index < used; ++index)
+        int devices = 0;
+        cuda.check(cuda.getDeviceCount(&devices), "cudaGetDeviceCount");
+        for (int device = 0; device < std::min(devices, static_cast<int>(calls)); ++device)
         {
-            const int device = std::stoi(devices[index]);
             cuda.check(cuda.setDevice(device), "cudaSetDevice");
             auto* engine = tensorRtRuntime().deserializeCudaEngine(data.data(), data.size());
             if (engine == nullptr)
@@ -206,6 +198,10 @@ public:
                 throw CannotLoadModel("TensorRT cannot load the engine '{}' on GPU {}", plan.string(), device);
             }
             engines.push_back({device, engine});
+        }
+        if (engines.empty())
+        {
+            throw CannotLoadModel("No GPU for the TensorRT engine '{}'", plan.string());
         }
         const auto& engine = *engines.front().engine;
         std::vector<std::string> engineInputs;
@@ -252,10 +248,6 @@ public:
         activationBytes = static_cast<size_t>(engine.getDeviceMemorySizeV2());
 
         slots.resize(std::max<size_t>(calls, 1));
-        if (const char* trace = std::getenv("NES_INFERENCE_TRACE_DIR"); trace != nullptr && *trace != '\0') /// NOLINT(concurrency-mt-unsafe)
-        {
-            eventDirectory = trace;
-        }
         for (size_t index = 0; index < slots.size(); ++index)
         {
             auto& slot = slots[index];
@@ -270,8 +262,12 @@ public:
             slot.hostOutputs.resize(outputNames.size(), Buffer{.pinnedHost = true});
             slot.pinnedOutputs.resize(outputNames.size());
         }
-        std::cerr << "[TensorRT] " << name << ": " << engines.size() << " GPUs, " << slots.size() << " call slots, activation memory "
-                  << activationBytes / (1 << 20) << " MiB per slot\n";
+        NES_INFO(
+            "TensorRT engine {}: {} GPUs, {} call slots, {} MiB of activation memory per slot",
+            name,
+            engines.size(),
+            slots.size(),
+            activationBytes / (1U << 20U));
     }
 
     TensorRtAsyncInference(const TensorRtAsyncInference&) = delete;
@@ -282,7 +278,6 @@ public:
     ~TensorRtAsyncInference() override
     {
         const auto& cuda = CudaRuntime::get();
-        size_t contexts = 0;
         for (auto& slot : slots)
         {
             if (slot.stream == nullptr)
@@ -291,7 +286,6 @@ public:
             }
             cuda.setDevice(engines[slot.engine].device);
             cuda.streamSynchronize(slot.stream);
-            contexts += slot.contexts.size();
             for (auto& context : slot.contexts)
             {
                 if (context.graph != nullptr)
@@ -316,16 +310,6 @@ public:
             cuda.setDevice(engine.device);
             delete engine.engine; /// NOLINT(cppcoreguidelines-owning-memory)
         }
-        if (Gpu::environmentNumber("NES_ONNXRUNTIME_STATS", 0) != 0 && runs > 0)
-        {
-            std::cerr << "[TensorRT] " << name << ": runs " << runs << ", contexts " << contexts << ", mean submit "
-                      << static_cast<double>(submitNs) / static_cast<double>(runs) / 1e6 << " ms, of it after the launch mutex "
-                      << static_cast<double>(lockedNs) / static_cast<double>(runs) / 1e6 << " ms, enqueue and output copies "
-                      << static_cast<double>(enqueueNs) / static_cast<double>(runs) / 1e6 << " ms, CUDA graph captures " << captures << ", inputs direct "
-                      << directInputs << ", copied " << copiedInputs << ", outputs direct "
-                      << directOutputs << ", copied " << copiedOutputs << "\n";
-        }
-        writeEvents();
     }
 
     std::optional<size_t> trySubmit(const std::span<const std::span<const std::byte>> inputs) override
@@ -349,7 +333,6 @@ public:
         auto& slot = slots[*free];
         const auto& engine = engines[slot.engine];
         const auto& cuda = CudaRuntime::get();
-        const auto start = std::chrono::steady_clock::now();
 
         std::vector<nvinfer1::Dims> shapes;
         std::vector<int64_t> key;
@@ -359,32 +342,18 @@ public:
             key.insert(key.end(), shapes.back().d, shapes.back().d + shapes.back().nbDims);
             key.push_back(-1);
         }
-        std::unique_lock<std::mutex> launching;
-        if (Gpu::deviceLaunchLock())
-        {
-            launching = std::unique_lock(Gpu::deviceLaunchMutex(engine.device));
-        }
-        const auto locked = std::chrono::steady_clock::now();
         cuda.check(cuda.setDevice(engine.device), "cudaSetDevice");
         auto& context = contextFor(slot, key, shapes);
-        const auto prepared = std::chrono::steady_clock::now();
-        const auto generationBefore = slot.generation;
-        bool hostGrew = false;
         for (size_t index = 0; index < inputs.size(); ++index)
         {
             const auto bytes = inputs[index].size();
             /// The GPU reads an input from a buffer of inputBuffers directly; the caller keeps it until the call is ready.
             const void* source = inputs[index].data();
-            if (pinnedBuffers->contains(source))
+            if (!pinnedBuffers->contains(source))
             {
-                ++directInputs;
-            }
-            else
-            {
-                hostGrew = slot.hostInputs[index].reserve(bytes) || hostGrew;
+                slot.hostInputs[index].reserve(bytes);
                 std::memcpy(slot.hostInputs[index].data, source, bytes);
                 source = slot.hostInputs[index].data;
-                ++copiedInputs;
             }
             if (slot.deviceInputs[index].reserve(bytes))
             {
@@ -402,22 +371,12 @@ public:
             }
             /// The GPU writes a large output directly into a buffer for the next pipeline (takeOutput).
             slot.pinnedOutputs[index] = pinnedBuffers->tryGet(context.outputBytes[index]);
-            if (slot.pinnedOutputs[index])
+            if (!slot.pinnedOutputs[index])
             {
-                ++directOutputs;
-            }
-            else
-            {
-                hostGrew = slot.hostOutputs[index].reserve(context.outputBytes[index]) || hostGrew;
-                ++copiedOutputs;
+                slot.hostOutputs[index].reserve(context.outputBytes[index]);
             }
             context.context->setTensorAddress(outputNames[index].c_str(), slot.deviceOutputs[index].data);
         }
-        if (hostGrew || slot.generation != generationBefore)
-        {
-            logEvent(prepared, slot.generation != generationBefore ? "grow-device" : "grow-host", slot, key);
-        }
-        const auto beforeEnqueue = std::chrono::steady_clock::now();
         enqueue(slot, context);
         for (size_t index = 0; index < outputNames.size(); ++index)
         {
@@ -428,13 +387,8 @@ public:
             }
         }
         cuda.check(cuda.eventRecord(slot.event, slot.stream), "cudaEventRecord");
-        const auto enqueued = std::chrono::steady_clock::now();
-        lockedNs += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(enqueued - locked).count());
-        enqueueNs += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(enqueued - beforeEnqueue).count());
         slot.outputBytes = context.outputBytes;
         slot.busy = true;
-        ++runs;
-        submitNs += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count());
         return free;
     }
 
@@ -474,8 +428,8 @@ private:
         std::vector<int64_t> key;
         nvinfer1::IExecutionContext* context = nullptr;
         std::vector<size_t> outputBytes;
-        /// With CUDA graphs: the runs so far, and the captured graph with the slot's generation at its capture.
-        size_t enqueues = 0;
+        /// Whether the context ran once, and the graph captured after that with the slot's generation at its capture.
+        bool ran = false;
         void* graph = nullptr;
         uint64_t generation = 0;
     };
@@ -505,34 +459,22 @@ private:
         }
     };
 
-    static bool cudaGraphs()
-    {
-        static const bool enabled = Gpu::environmentNumber("NES_TENSORRT_CUDA_GRAPH", 0) != 0;
-        return enabled;
-    }
-
     void enqueue(Slot& slot, Context& context)
     {
         const auto& cuda = CudaRuntime::get();
         auto* const stream = static_cast<cudaStream_t>(slot.stream);
-        if (!cudaGraphs() || context.enqueues++ == 0)
+        if (!context.ran)
         {
-            /// Without graphs; with graphs, the first run lets TensorRT finish its setup outside a capture.
-            const auto start = std::chrono::steady_clock::now();
+            /// The first run lets TensorRT finish its setup outside a capture.
             if (!context.context->enqueueV3(stream))
             {
                 throw InferenceRuntimeFailure("TensorRT could not enqueue '{}'", name);
             }
-            if (context.enqueues == 1)
-            {
-                logEvent(start, "first-run", slot, context.key);
-            }
+            context.ran = true;
             return;
         }
         if (context.graph == nullptr || context.generation != slot.generation)
         {
-            const auto start = std::chrono::steady_clock::now();
-            const char* const kind = context.graph == nullptr ? "capture" : "recapture";
             if (context.graph != nullptr)
             {
                 cuda.check(cuda.graphExecDestroy(context.graph), "cudaGraphExecDestroy");
@@ -550,8 +492,6 @@ private:
             cuda.check(cuda.graphInstantiate(&context.graph, graph, 0), "cudaGraphInstantiate");
             cuda.check(cuda.graphDestroy(graph), "cudaGraphDestroy");
             context.generation = slot.generation;
-            ++captures;
-            logEvent(start, kind, slot, context.key);
         }
         cuda.check(cuda.graphLaunch(context.graph, slot.stream), "cudaGraphLaunch");
     }
@@ -596,7 +536,6 @@ private:
         {
             return *found;
         }
-        const auto start = std::chrono::steady_clock::now();
         auto* context = engines[slot.engine].engine->createExecutionContext(nvinfer1::ExecutionContextAllocationStrategy::kUSER_MANAGED);
         if (context == nullptr)
         {
@@ -626,59 +565,7 @@ private:
             created.outputBytes.push_back(elementCount(dims) * outputSizes[index]);
         }
         slot.contexts.push_back(std::move(created));
-        logEvent(start, "context", slot, key);
         return slot.contexts.back();
-    }
-
-    /// With NES_INFERENCE_TRACE_DIR: the setup work on the launch thread, written to `trt-events-<model>-<pid>-<this>.csv` at the end.
-    struct Event
-    {
-        double time;
-        const char* kind;
-        size_t slot;
-        std::string shape;
-        uint64_t nanoseconds;
-    };
-    std::optional<std::filesystem::path> eventDirectory;
-    std::vector<Event> events;
-    void logEvent(
-        const std::chrono::steady_clock::time_point start, const char* kind, const Slot& slot, const std::vector<int64_t>& key)
-    {
-        if (!eventDirectory)
-        {
-            return;
-        }
-        const auto end = std::chrono::steady_clock::now();
-        std::string shape;
-        for (const auto extent : key)
-        {
-            shape += extent < 0 ? std::string("|") : (shape.empty() || shape.back() == '|' ? "" : "x") + std::to_string(extent);
-        }
-        events.push_back(
-            {.time = std::chrono::duration<double>(start.time_since_epoch()).count(),
-             .kind = kind,
-             .slot = static_cast<size_t>(&slot - slots.data()),
-             .shape = std::move(shape),
-             .nanoseconds = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count())});
-    }
-    void writeEvents() const
-    {
-        if (!eventDirectory || events.empty())
-        {
-            return;
-        }
-        std::error_code error;
-        std::filesystem::create_directories(*eventDirectory, error);
-        std::ofstream out(
-            *eventDirectory
-            / ("trt-events-" + std::filesystem::path(name).filename().string() + "-" + std::to_string(::getpid()) + "-"
-               + std::to_string(reinterpret_cast<uintptr_t>(this)) + ".csv"));
-        out << "time,kind,slot,shape,ms\n";
-        for (const auto& event : events)
-        {
-            out << std::fixed << event.time << ',' << event.kind << ',' << event.slot << ',' << event.shape << ','
-                << static_cast<double>(event.nanoseconds) / 1e6 << '\n';
-        }
     }
 
     std::string name;
@@ -690,18 +577,8 @@ private:
     std::vector<size_t> outputSizes;
     size_t activationBytes = 0;
     std::shared_ptr<Gpu::PinnedBuffers> pinnedBuffers = Gpu::PinnedBuffers::acquire();
-    uint64_t directInputs = 0;
-    uint64_t copiedInputs = 0;
-    uint64_t directOutputs = 0;
-    uint64_t copiedOutputs = 0;
     std::vector<Slot> slots;
     size_t nextSlot = 0;
-    uint64_t runs = 0;
-    uint64_t submitNs = 0;
-    /// From taking the launch mutex (or from the start without it) to the end of the submit, and the enqueue with the output copies.
-    uint64_t lockedNs = 0;
-    uint64_t captures = 0;
-    uint64_t enqueueNs = 0;
 };
 
 }

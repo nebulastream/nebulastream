@@ -289,12 +289,10 @@ public:
 
         std::string device = "CPU";
         uint64_t threads = 0;
-        uint64_t sessions = 0;
         if (modelDefAST->optionsClause() != nullptr)
         {
             static const auto DeviceKey = Identifier::parse("DEVICE");
             static const auto ThreadsKey = Identifier::parse("THREADS");
-            static const auto SessionsKey = Identifier::parse("SESSIONS");
             for (const auto& [key, value] : bindConfigOptionsWithDuplicates(modelDefAST->optionsClause()->options->namedConfigExpression()))
             {
                 const auto* literal = std::get_if<Literal>(&value);
@@ -317,27 +315,14 @@ public:
                     }
                     threads = *count;
                 }
-                else if (single && *std::ranges::begin(key) == SessionsKey)
-                {
-                    const auto* count = literal != nullptr ? std::get_if<uint64_t>(literal) : nullptr;
-                    if (count == nullptr || *count == 0)
-                    {
-                        throw InvalidConfigParameter("Model option SESSIONS must be a positive integer");
-                    }
-                    sessions = *count;
-                }
                 else
                 {
-                    throw InvalidConfigParameter("Unknown model option {}; a model takes DEVICE, THREADS and SESSIONS", key);
+                    throw InvalidConfigParameter("Unknown model option {}; a model takes DEVICE and THREADS", key);
                 }
             }
             if (device == "GPU" && threads == 0)
             {
                 throw InvalidConfigParameter("A model on the GPU runs on threads of its own: set THREADS to at least 1");
-            }
-            if (sessions > 0 && device != "GPU")
-            {
-                throw InvalidConfigParameter("Model option SESSIONS applies to a model on the GPU ('GPU' AS DEVICE)");
             }
         }
 
@@ -347,8 +332,7 @@ public:
             .inputs = std::move(inputSchemaExp).value(),
             .outputs = std::move(outputSchemaExp).value(),
             .device = std::move(device),
-            .threads = threads,
-            .sessions = sessions};
+            .threads = threads};
     }
 
     CreateFunctionStatement bindCreateFunctionStatement(AntlrSQLParser::CreateFunctionDefinitionContext* functionDefAST) const
