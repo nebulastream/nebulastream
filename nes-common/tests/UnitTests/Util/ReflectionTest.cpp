@@ -13,8 +13,11 @@
 */
 
 
+/// NOLINTBEGIN(readability-magic-numbers) Numeric values are fixture data in these tests.
+#include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -24,10 +27,14 @@
 #include <vector>
 #include <Util/Reflection.hpp>
 #include <gtest/gtest.h>
+#include <rfl/Generic.hpp>
+#include <rfl/json/write.hpp>
+#include <ErrorHandling.hpp>
 
 namespace NES
 {
-
+namespace
+{
 /// Inner type that uses context to determine deserialization behavior
 struct InnerData
 {
@@ -42,8 +49,11 @@ struct OuterData
     InnerData inner;
     int count;
 };
+}
 
 namespace detail
+{
+namespace
 {
 /// We need the helper struct here even though the InnerData struct is reflectable,
 /// so that we can overwrite the Unreflector for the InnerData without causing endless recursion
@@ -54,12 +64,16 @@ struct ReflectedInnerData
 };
 
 }
+}
 
+namespace
+{
 /// Configuration struct to pass through context
 struct InnerDataDeserializationConfig
 {
     bool includeOptionalField;
 };
+}
 
 template <>
 struct Reflector<InnerData>
@@ -286,5 +300,249 @@ TEST(ReflectionTest, VariantWithUnsigned32BitAboveIntMax)
     EXPECT_EQ(std::get<uint32_t>(deserialized), 3000000000U);
 }
 
+namespace
+{
+/// Movable, non-default-constructible channel-like configuration.
+struct MovableChannelConfig
+{
+    explicit MovableChannelConfig(size_t capacity) : capacity(capacity) { }
+
+    MovableChannelConfig(const MovableChannelConfig&) = delete;
+    MovableChannelConfig& operator=(const MovableChannelConfig&) = delete;
+    MovableChannelConfig(MovableChannelConfig&&) = default;
+    MovableChannelConfig& operator=(MovableChannelConfig&&) = delete;
+    ~MovableChannelConfig() = default;
+
+    size_t capacity;
+};
+}
+
+template <>
+struct Reflector<MovableChannelConfig>
+{
+    Reflected operator()(const MovableChannelConfig& value, const ReflectionContext& ctx) const { return ctx.reflect(value.capacity); }
+};
+
+template <>
+struct Unreflector<MovableChannelConfig>
+{
+    MovableChannelConfig operator()(const Reflected& value, const ReflectionContext& ctx) const
+    {
+        return MovableChannelConfig{ctx.unreflect<size_t>(value)};
+    }
+};
+
+namespace
+{
+struct SharedPointerCycle
+{
+    std::shared_ptr<SharedPointerCycle> next;
+};
+}
+
+TEST(ReflectionTest, SharedPointerIdentityAcrossCopiesChildrenAndReversedPlans)
+{
+    const auto serializationState = std::make_shared<SharedPointerSerializationState>();
+    const ReflectionContext writer{serializationState};
+    const auto original = std::make_shared<MovableChannelConfig>(32);
+    const auto first = writer.reflect(original);
+    const auto& copy = writer;
+    const auto second = copy.with(17).reflect(original);
+    const auto distinct = writer.reflect(std::make_shared<MovableChannelConfig>(32));
+    EXPECT_EQ(serializationState->getDefinitions().size(), 2);
+
+    const auto deserializationState = std::make_shared<SharedPointerDeserializationState>(*serializationState);
+    const ReflectionContext reader{deserializationState};
+    const auto restoredSecond = reader.with(19).unreflect<std::shared_ptr<MovableChannelConfig>>(second);
+    const auto restoredFirst = reader.unreflect<std::shared_ptr<MovableChannelConfig>>(first);
+    EXPECT_EQ(restoredFirst, restoredSecond);
+    EXPECT_NE(restoredFirst, original);
+    EXPECT_EQ(restoredFirst->capacity, 32);
+    EXPECT_NE(reader.unreflect<std::shared_ptr<MovableChannelConfig>>(distinct), restoredFirst);
+    const auto fresh = ReflectionContext{std::make_shared<SharedPointerDeserializationState>(*serializationState)}
+                           .unreflect<std::shared_ptr<MovableChannelConfig>>(first);
+    EXPECT_NE(fresh, restoredFirst);
+    restoredFirst->capacity = 64;
+    EXPECT_EQ(fresh->capacity, 32);
+    const auto constView = reader.unreflect<std::shared_ptr<const MovableChannelConfig>>(first);
+    EXPECT_EQ(constView, restoredFirst);
+    EXPECT_EQ(rfl::json::write(*writer.reflect(std::shared_ptr<const MovableChannelConfig>{original})), rfl::json::write(*first));
+}
+
+TEST(ReflectionTest, SharedPointerConstructionCallbackRunsOnceForRepeatedDefinitions)
+{
+    const auto writerState = std::make_shared<SharedPointerSerializationState>();
+    const auto wire = ReflectionContext{writerState}.reflect(std::make_shared<int>(23));
+    const auto id = ReflectionContext{}.unreflect<int64_t>(wire);
+    SharedPointerDeserializationState state{*writerState};
+    size_t constructions = 0;
+    const auto first = state.resolve<int>(
+        id,
+        [&constructions](const Reflected& definition)
+        {
+            ++constructions;
+            return std::make_shared<int>(ReflectionContext{}.unreflect<int>(definition));
+        });
+    const auto second = state.resolve<int>(
+        id,
+        [&constructions](const Reflected&)
+        {
+            ++constructions;
+            return std::make_shared<int>(99);
+        });
+    EXPECT_EQ(first, second);
+    EXPECT_EQ(*second, 23);
+    EXPECT_EQ(constructions, 1);
+}
+
+TEST(ReflectionTest, SharedPointerNullAndOwningCaches)
+{
+    const auto serializationState = std::make_shared<SharedPointerSerializationState>();
+    const auto deserializationState = std::make_shared<SharedPointerDeserializationState>();
+    const ReflectionContext context{serializationState, deserializationState};
+    EXPECT_TRUE(context.reflect(std::shared_ptr<int>{}).isEmpty());
+    EXPECT_EQ(context.unreflect<std::shared_ptr<int>>(Reflected{}), nullptr);
+    auto original = std::make_shared<int>(42);
+    const std::weak_ptr<int> serializedOwner = original;
+    const auto wire = context.reflect(original);
+    deserializationState->addDefinitions(serializationState->getDefinitions());
+    original.reset();
+    EXPECT_FALSE(serializedOwner.expired());
+    auto restored = context.unreflect<std::shared_ptr<int>>(wire);
+    const std::weak_ptr<int> deserializedOwner = restored;
+    restored.reset();
+    EXPECT_FALSE(deserializedOwner.expired());
+    EXPECT_EQ(context.unreflect<std::shared_ptr<int>>(wire), deserializedOwner.lock());
+}
+
+TEST(ReflectionTest, SharedPointerConflictingDefinitionsAndTypes)
+{
+    const auto writerState = std::make_shared<SharedPointerSerializationState>();
+    const ReflectionContext writer{writerState};
+    auto original = std::make_shared<int>(1);
+    const auto wire = writer.reflect(original);
+    *original = 2;
+    /// Repeated reflection of an already-registered pointer hits the identity cache without re-reflecting.
+    EXPECT_EQ(rfl::json::write(*writer.reflect(original)), rfl::json::write(*wire));
+
+    /// Independent writers start at id 1, so conflicting definitions for the same id must be rejected.
+    const auto conflictingWriterState = std::make_shared<SharedPointerSerializationState>();
+    static_cast<void>(ReflectionContext{conflictingWriterState}.reflect(std::make_shared<int>(2)));
+    const auto readerState = std::make_shared<SharedPointerDeserializationState>(*writerState);
+    const ReflectionContext reader{readerState};
+    EXPECT_EQ(*reader.unreflect<std::shared_ptr<int>>(wire), 1);
+    EXPECT_THROW(readerState->addDefinitions(conflictingWriterState->getDefinitions()), Exception);
+    EXPECT_THROW(static_cast<void>(reader.unreflect<std::shared_ptr<double>>(wire)), Exception);
+    EXPECT_THROW(static_cast<void>(reader.unreflect<std::shared_ptr<int>>(reader.reflect(99))), Exception);
+    EXPECT_THROW(static_cast<void>(reader.unreflect<std::shared_ptr<int>>(reader.reflect(0))), Exception);
+
+    /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) same-address alias tests pointee-type rejection
+    const auto otherType = std::shared_ptr<const unsigned int>(original, reinterpret_cast<const unsigned int*>(original.get()));
+    EXPECT_THROW(static_cast<void>(writer.reflect(otherType)), Exception);
+}
+
+TEST(ReflectionTest, SharedPointerCyclesAreRejectedAndFailureDoesNotPoisonContext)
+{
+    const auto serializationState = std::make_shared<SharedPointerSerializationState>();
+    const auto deserializationState = std::make_shared<SharedPointerDeserializationState>();
+    const ReflectionContext context{serializationState, deserializationState};
+    auto cycle = std::make_shared<SharedPointerCycle>();
+    cycle->next = cycle;
+    EXPECT_THROW(static_cast<void>(context.reflect(cycle)), Exception);
+    cycle->next.reset();
+    const auto validWire = context.reflect(cycle);
+
+    /// Finite malicious side-table: definition 1 references its own id.
+    const auto cyclicState = std::make_shared<SharedPointerDeserializationState>();
+    cyclicState->addDefinitions(std::unordered_map<int64_t, std::string>{{1, R"({"next":1})"}});
+    const ReflectionContext cyclicReader{cyclicState};
+    EXPECT_THROW(
+        static_cast<void>(cyclicReader.unreflect<std::shared_ptr<SharedPointerCycle>>(Reflected{rfl::Generic{int64_t{1}}})), Exception);
+    EXPECT_TRUE(cyclicState->getObjects<SharedPointerCycle>().empty());
+
+    deserializationState->addDefinitions(serializationState->getDefinitions());
+    EXPECT_NO_THROW(static_cast<void>(context.unreflect<std::shared_ptr<SharedPointerCycle>>(validWire)));
+}
+
+TEST(ReflectionTest, WithRetainsAddsAndOverridesTypedContextEntries)
+{
+    const ReflectionContext parent{InnerDataDeserializationConfig{true}};
+    const auto input = parent.reflect(InnerData{.value = "channel", .optionalField = 7});
+    const auto child = parent.with(123);
+    EXPECT_EQ(ReflectionContext{}.with(InnerDataDeserializationConfig{true}).unreflect<InnerData>(input).optionalField, 7);
+    EXPECT_EQ(child.unreflect<InnerData>(input).optionalField, 7);
+    EXPECT_EQ(child.with().unreflect<InnerData>(input).optionalField, 7);
+    EXPECT_FALSE(child.with(InnerDataDeserializationConfig{false}).unreflect<InnerData>(input).optionalField.has_value());
+    EXPECT_EQ(parent.unreflect<InnerData>(input).optionalField, 7);
+}
+
+namespace
+{
+struct ValidatedSharedConfig
+{
+    int validationCalls = 0;
+
+    [[maybe_unused]] void validate() { ++validationCalls; }
+};
+}
+
+TEST(ReflectionTest, SharedPointerContextRequiresTheCorrectInjectedState)
+{
+    const auto serializationState = std::make_shared<SharedPointerSerializationState>();
+    const auto deserializationState = std::make_shared<SharedPointerDeserializationState>();
+    const auto pointer = std::make_shared<int>(9);
+    EXPECT_THROW(static_cast<void>(ReflectionContext{}.reflect(pointer)), Exception);
+    EXPECT_THROW(static_cast<void>(ReflectionContext{}.reflect(std::shared_ptr<int>{})), Exception);
+    EXPECT_THROW(static_cast<void>(ReflectionContext{}.unreflect<std::shared_ptr<int>>(Reflected{})), Exception);
+    EXPECT_THROW(static_cast<void>(ReflectionContext{deserializationState}.reflect(pointer)), Exception);
+    EXPECT_THROW(static_cast<void>(ReflectionContext{serializationState}.unreflect<std::shared_ptr<int>>(Reflected{})), Exception);
+}
+
+TEST(ReflectionTest, DeserializationEnumerationDoesNotInvokeDomainValidation)
+{
+    const auto writerState = std::make_shared<SharedPointerSerializationState>();
+    const ReflectionContext writer{writerState};
+    const auto source = std::make_shared<ValidatedSharedConfig>();
+    const auto wire = writer.reflect(source);
+    EXPECT_EQ(source->validationCalls, 0);
+
+    std::weak_ptr<ValidatedSharedConfig> lifetime;
+    auto deserializationState = std::make_shared<SharedPointerDeserializationState>(*writerState);
+    {
+        const ReflectionContext reader{deserializationState};
+        auto decoded = reader.unreflect<std::shared_ptr<ValidatedSharedConfig>>(wire);
+        lifetime = decoded;
+        const auto child = reader.with(42);
+        EXPECT_EQ(child.unreflect<std::shared_ptr<ValidatedSharedConfig>>(wire), decoded);
+        EXPECT_EQ(decoded->validationCalls, 0);
+        const auto objects = deserializationState->getObjects<ValidatedSharedConfig>();
+        ASSERT_EQ(objects.size(), 1);
+        EXPECT_EQ(objects.front(), decoded);
+        const auto constObjects = deserializationState->getObjects<const ValidatedSharedConfig>();
+        ASSERT_EQ(constObjects.size(), 1);
+        EXPECT_EQ(constObjects.front(), decoded);
+        EXPECT_TRUE(deserializationState->getObjects<int>().empty());
+
+        const auto plainWire = writer.reflect(std::make_shared<int>(7));
+        deserializationState->addDefinitions(writerState->getDefinitions());
+        EXPECT_EQ(*reader.unreflect<std::shared_ptr<int>>(plainWire), 7);
+        EXPECT_EQ(deserializationState->getObjects<int>().size(), 1);
+        decoded.reset();
+        EXPECT_FALSE(lifetime.expired());
+    }
+    EXPECT_FALSE(lifetime.expired());
+    EXPECT_EQ(source->validationCalls, 0);
+    deserializationState.reset();
+    EXPECT_TRUE(lifetime.expired());
+    const auto freshState = std::make_shared<SharedPointerDeserializationState>(*writerState);
+    const ReflectionContext fresh{freshState};
+    const auto freshDecoded = fresh.unreflect<std::shared_ptr<ValidatedSharedConfig>>(wire);
+    EXPECT_NE(freshDecoded, lifetime.lock());
+    EXPECT_EQ(freshDecoded->validationCalls, 0);
+    EXPECT_EQ(freshState->getObjects<ValidatedSharedConfig>().size(), 1);
+}
+
 ///NOLINTEND(bugprone-unchecked-optional-access)
 }
+
+/// NOLINTEND(readability-magic-numbers)

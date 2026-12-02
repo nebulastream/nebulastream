@@ -33,8 +33,10 @@
 #include <Identifiers/Identifiers.hpp>
 #include <Identifiers/QualifiedIdentifier.hpp>
 #include <Operators/LogicalOperator.hpp>
+#include <Operators/SelectionLogicalOperator.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
+#include <Operators/UnionLogicalOperator.hpp>
 #include <Operators/Windows/JoinLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Schema/Schema.hpp>
@@ -306,6 +308,38 @@ TEST_F(JoinLogicalOperatorTest, ReflectionRoundTripPreservesOuterJoinTypes)
         EXPECT_EQ(joins[0]->getJoinType(), joinType);
         EXPECT_NE(joins[0]->getJoinType(), JoinLogicalOperator::JoinType::INNER_JOIN);
     }
+}
+
+TEST_F(JoinLogicalOperatorTest, ReflectionRoundTripPreservesSharedOperatorAndFieldProducerIdentity)
+{
+    const auto sharedSource = makeSource("shared_src", createLeftSchema());
+    const auto idField = sharedSource->getOutputSchema().getFieldByName(Identifier::parse("left_id")).value();
+    const auto valueField = sharedSource->getOutputSchema().getFieldByName(Identifier::parse("left_value")).value();
+
+    const auto leftBranch = SelectionLogicalOperator::create(
+        sharedSource, EqualsLogicalFunction{FieldAccessLogicalFunction{idField}, FieldAccessLogicalFunction{valueField}});
+    const auto rightBranch = SelectionLogicalOperator::create(
+        sharedSource, EqualsLogicalFunction{FieldAccessLogicalFunction{valueField}, FieldAccessLogicalFunction{idField}});
+    const auto merged = UnionLogicalOperator::create({leftBranch, rightBranch});
+    const auto sinkDescriptor = createSinkDescriptor(Identifier::parse("diamond_sink"), createLeftSchema());
+    const auto sinkOp = SinkLogicalOperator::create(merged, sinkDescriptor);
+    const LogicalPlan plan{QueryId{1}, {sinkOp}};
+
+    const auto serialized = QueryPlanSerializationUtil::serializeQueryPlan(plan);
+    const auto restored = QueryPlanSerializationUtil::deserializeQueryPlan(serialized);
+
+    const auto unions = getOperatorByType<UnionLogicalOperator>(restored);
+    ASSERT_EQ(unions.size(), 1U);
+    const auto branches = unions.front()->getChildren();
+    ASSERT_EQ(branches.size(), 2U);
+    const auto restoredLeft = branches[0].getAs<SelectionLogicalOperator>();
+    const auto restoredRight = branches[1].getAs<SelectionLogicalOperator>();
+    EXPECT_EQ(restoredLeft->getChild(), restoredRight->getChild());
+    EXPECT_EQ(restoredLeft->getChild().getId(), sharedSource.getId());
+
+    const auto leftPredicate = restoredLeft->getPredicate().getAs<EqualsLogicalFunction>();
+    const auto leftAccessed = leftPredicate->getChildren().front().getAs<FieldAccessLogicalFunction>()->getField();
+    EXPECT_EQ(leftAccessed.getProducedBy(), restoredLeft->getChild());
 }
 
 /// NOLINTEND(bugprone-unchecked-optional-access)
