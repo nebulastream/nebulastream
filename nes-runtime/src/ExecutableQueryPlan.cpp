@@ -20,7 +20,11 @@
 #include <iterator>
 #include <memory>
 #include <ostream>
+#include <ranges>
+#include <sstream>
+#include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -40,23 +44,45 @@ namespace NES
 
 std::ostream& operator<<(std::ostream& os, const ExecutableQueryPlan& instantiatedQueryPlan)
 {
+    std::unordered_set<PipelineId> printed;
     std::function<void(const std::weak_ptr<ExecutablePipeline>&, size_t)> printNode
-        = [&os, &printNode](const std::weak_ptr<ExecutablePipeline>& weakPipeline, size_t indent)
+        = [&os, &printNode, &printed](const std::weak_ptr<ExecutablePipeline>& weakPipeline, size_t depth)
     {
-        auto pipeline = weakPipeline.lock();
-        os << std::string(indent * 4, ' ') << *pipeline->stage << "(" << pipeline->id << ")" << '\n';
+        const auto pipeline = weakPipeline.lock();
+        const std::string indent(depth * 2, ' ');
+        os << indent << "pipeline " << pipeline->id;
+        if (!printed.insert(pipeline->id).second)
+        {
+            os << " (see above)\n";
+            return;
+        }
+        std::stringstream stage;
+        stage << *pipeline->stage;
+        const auto lines = std::views::split(stage.str(), '\n') | std::ranges::to<std::vector<std::string>>();
+        if (lines.size() == 1)
+        {
+            os << ": " << lines.front() << '\n';
+        }
+        else
+        {
+            os << '\n';
+            for (const auto& line : lines)
+            {
+                os << indent << "  " << line << '\n';
+            }
+        }
         for (const auto& successor : pipeline->successors)
         {
-            printNode(successor, indent + 1);
+            printNode(successor, depth + 1);
         }
     };
 
     for (const auto& [source, successors] : instantiatedQueryPlan.sources)
     {
-        os << *source << '\n';
+        os << "  " << *source << '\n';
         for (const auto& successor : successors)
         {
-            printNode(successor, 1);
+            printNode(successor, 2);
         }
     }
     return os;

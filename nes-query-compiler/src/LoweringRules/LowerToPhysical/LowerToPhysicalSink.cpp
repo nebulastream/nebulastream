@@ -89,7 +89,7 @@ LoweringRuleResultSubgraph LowerToPhysicalSink::apply(LogicalOperator logicalOpe
                 auto physicalFunction = std::ranges::begin(fieldAccesses)->second;
                 auto physicalOperator = MapPhysicalOperator(std::ranges::begin(fieldAccesses)->first, physicalFunction);
                 return std::make_shared<PhysicalOperatorWrapper>(
-                    physicalOperator,
+                    PhysicalOperator{physicalOperator, describe(logicalOperator)},
                     inputSchemaWithRedirections,
                     inputSchema,
                     memoryLayoutType,
@@ -102,7 +102,7 @@ LoweringRuleResultSubgraph LowerToPhysicalSink::apply(LogicalOperator logicalOpe
             {
                 auto physicalOperator = MapPhysicalOperator(fieldName, function);
                 currentChild = std::make_shared<PhysicalOperatorWrapper>(
-                    physicalOperator,
+                    PhysicalOperator{physicalOperator, describe(logicalOperator)},
                     inputSchemaWithRedirections,
                     inputSchema,
                     memoryLayoutType,
@@ -120,7 +120,7 @@ LoweringRuleResultSubgraph LowerToPhysicalSink::apply(LogicalOperator logicalOpe
 
     auto physicalOperator = SinkPhysicalOperator(sinkDescriptorOpt.value()); /// NOLINT(bugprone-unchecked-optional-access)
     auto wrapper = std::make_shared<PhysicalOperatorWrapper>(
-        physicalOperator,
+        PhysicalOperator{physicalOperator, describe(logicalOperator)},
         inputSchema,
         outputSchema,
         memoryLayoutType,

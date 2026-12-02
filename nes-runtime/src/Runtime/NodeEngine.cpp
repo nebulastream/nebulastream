@@ -60,7 +60,9 @@ void NodeEngine::startQuery(QueryId queryId, std::unique_ptr<CompiledQueryPlan> 
     PRECONDITION(queryId != INVALID_QUERY_ID, "QueryId must be not invalid!");
     PRECONDITION(queryLog->getLogForQuery(queryId).has_value(), "Query {} must be in the query log before it is started", queryId);
     systemEventListener->onEvent(StartQuerySystemEvent(std::move(queryId)));
-    queryEngine->start(ExecutableQueryPlan::instantiate(*compiledQueryPlan, *sourceProvider));
+    auto executableQueryPlan = ExecutableQueryPlan::instantiate(*compiledQueryPlan, *sourceProvider);
+    NES_INFO("Starting {}:\n{}", executableQueryPlan->queryId, *executableQueryPlan);
+    queryEngine->start(std::move(executableQueryPlan));
 }
 
 void NodeEngine::stopQuery(QueryId queryId)

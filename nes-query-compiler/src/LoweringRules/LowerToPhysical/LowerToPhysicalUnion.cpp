@@ -64,7 +64,9 @@ LoweringRuleResultSubgraph LowerToPhysicalUnion::apply(LogicalOperator logicalOp
                            };
 
                            return std::make_shared<PhysicalOperatorWrapper>(
-                               UnionRenamePhysicalOperator{extractNames(childOutputSchema), extractNames(outputSchema)},
+                               PhysicalOperator{
+                                   UnionRenamePhysicalOperator{extractNames(childOutputSchema), extractNames(outputSchema)},
+                                   describe(logicalOperator)},
                                childOutputSchema,
                                outputSchema,
                                memoryLayoutType,
@@ -74,7 +76,7 @@ LoweringRuleResultSubgraph LowerToPhysicalUnion::apply(LogicalOperator logicalOp
         | std::ranges::to<std::vector>();
 
     const auto wrapper = std::make_shared<PhysicalOperatorWrapper>(
-        UnionPhysicalOperator(),
+        PhysicalOperator{UnionPhysicalOperator(), describe(logicalOperator)},
         outputSchema,
         outputSchema,
         memoryLayoutType,

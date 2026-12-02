@@ -101,7 +101,12 @@ public:
             std::move(descriptor.value()), /// NOLINT(bugprone-unchecked-optional-access)
             OriginId(nextOriginId++));
         return std::make_shared<PhysicalOperatorWrapper>(
-            PhysicalOperator{sourceOp}, schema, schema, MemoryLayoutType::ROW_LAYOUT, MemoryLayoutType::ROW_LAYOUT, PipelineLocation::SCAN);
+            PhysicalOperator{sourceOp, OperatorDescription{"test source"}},
+            schema,
+            schema,
+            MemoryLayoutType::ROW_LAYOUT,
+            MemoryLayoutType::ROW_LAYOUT,
+            PipelineLocation::SCAN);
     }
 
     std::shared_ptr<PhysicalOperatorWrapper> makeSinkWrapper(const std::string& outputFormat)
@@ -126,7 +131,7 @@ public:
         /// The real sink lowering (LowerToPhysicalSink) places sinks as INTERMEDIATE; the pipelining
         /// phase identifies them via the operator type, not the pipeline location.
         return std::make_shared<PhysicalOperatorWrapper>(
-            PhysicalOperator{sinkOp},
+            PhysicalOperator{sinkOp, OperatorDescription{"test sink"}},
             schema,
             schema,
             MemoryLayoutType::ROW_LAYOUT,
@@ -143,7 +148,7 @@ public:
     {
         auto schema = createSchema();
         return std::make_shared<PhysicalOperatorWrapper>(
-            PhysicalOperator{UnionPhysicalOperator()},
+            PhysicalOperator{UnionPhysicalOperator(), OperatorDescription{"test union"}},
             schema,
             schema,
             MemoryLayoutType::ROW_LAYOUT,
@@ -158,7 +163,7 @@ public:
     {
         auto schema = createSchema();
         return std::make_shared<PhysicalOperatorWrapper>(
-            PhysicalOperator{UnionPhysicalOperator()},
+            PhysicalOperator{UnionPhysicalOperator(), OperatorDescription{"test union"}},
             schema,
             schema,
             MemoryLayoutType::ROW_LAYOUT,

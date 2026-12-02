@@ -16,8 +16,10 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <Interface/NautilusBuffer.hpp>
@@ -107,7 +109,19 @@ void CompiledExecutablePipelineStage::stop(PipelineExecutionContext& pipelineExe
 
 std::ostream& CompiledExecutablePipelineStage::toString(std::ostream& os) const
 {
-    return os << "CompiledExecutablePipelineStage()";
+    std::string_view separator;
+    std::optional<OperatorDescription> previousDescription;
+    for (std::optional<PhysicalOperator> op = pipeline->getRootOperator(); op.has_value(); op = op->getChild())
+    {
+        os << separator << op->getName();
+        if (op->getDescription() != previousDescription)
+        {
+            os << ": " << op->getDescription();
+        }
+        previousDescription = op->getDescription();
+        separator = "\n";
+    }
+    return os;
 }
 
 void CompiledExecutablePipelineStage::start(PipelineExecutionContext& pipelineExecutionContext)
