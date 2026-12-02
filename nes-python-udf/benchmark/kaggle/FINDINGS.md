@@ -1897,3 +1897,25 @@ With graphs, the per-GPU mutex no longer helps (293 s without, 297 s with).
 - perf of the launch thread in 75–100 s: 70% of its time is in `contextFor`, i.e. TensorRT creating an execution context for an input shape that the slot has not seen. With one thread per model, only that model waits. With the shared thread, all seven wait.
 - Per run: det2 creates about 240 contexts and 570 graph captures per model size, the mapper about 87 contexts and 140 captures (each shape once per slot, 3 slots). det1 has 3 of each.
 - In the same window, the H.264 decoder thread runs at 100% CPU.
+
+### M5: the launch thread over a long run, and a ladder of det2 sizes (2026-12-02)
+
+**Long run** (commit 62f787f834, all 120 videos, 52,141 frames, one shared launch thread, graphs, `M5_PREFIX=all1_launch_shared_62f787f834_`; `trt_events.py`, `sample_launch.sh`): 1083 s, score 0.9516.
+
+![Launch thread over the run](results/m5_launch_timeline.png)
+
+- The setup of new shapes is a one-time cost. 1001 contexts in total: 696 in the first 2 minutes, 977 in the first 4, none after 8. det2 has 246 contexts per model here and 241–245 on 24 videos.
+- The mappers are the larger part: 261 contexts of 131 ms (34 s). The detectors: 737 contexts of 17 ms (13 s). First runs, captures and buffer growth add 25 s, of which 8 s are graphs captured again because a buffer of the slot grew.
+- In the steady state the thread uses 60–65% of a core. In the perf sample at 660 s, 72% of its samples are `memmove`: about 54% copy the outputs from pinned memory into the NES buffer (`writeVarSized`), about 18% copy the frame into pinned memory (`trySubmit`).
+
+**Ladder** (commit ed589653ab, `M5_DET2_LADDER=1`, 24 videos, shared thread, one run): det2's height is one of 11 fixed sizes.
+
+| | Exact sizes | Ladder |
+|---|---|---|
+| det2 shapes / contexts | 83 / 737 (120 videos) | 10 / 90 |
+| det1 start to mapper end | 277–282 s | 265 s |
+| Score | 0.9482–0.9483 | 0.9417 |
+
+- The wall time of the ladder run (452 s) includes 141 s for 17 Codon compiles, because the UDF module had changed. The other runs loaded the UDFs from the cache.
+- The ladder does not remove the dip at 75–100 s: 16 frames/s, with 14 s of mapper contexts in that window.
+- The score is 0.0066 lower.
