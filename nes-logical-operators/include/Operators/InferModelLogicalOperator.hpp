@@ -23,6 +23,7 @@
 #include <vector>
 
 #include <DataTypes/UnboundField.hpp>
+#include <Functions/LogicalFunction.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
@@ -38,19 +39,27 @@
 
 namespace NES
 {
+struct OperatorFunctionRegistryEntry;
 
-/// ML inference operator that evaluates a model over the child's matching output
-/// fields and appends the model's output fields to the output schema. Holds a
-/// `RegisteredModel` — which bundles the imported model and the validated
-/// field schema so the two cannot drift. Compilation to executable bytecode is
-/// deferred to worker-side lowering (`LowerToPhysicalInferModel`).
+/// ML inference operator that evaluates a model over its input argument expressions
+/// (defaulting to matching child fields for table-valued `MODEL_INFERENCE`) and appends
+/// the model's output fields to the output schema. Holds a `RegisteredModel` — which bundles
+/// the imported model and the validated field schema so the two cannot drift. Compilation to
+/// executable bytecode is deferred to worker-side lowering (`LowerToPhysicalInferModel`).
 class InferModelLogicalOperator : public Reorderer, public ManagedByOperator
 {
 public:
     InferModelLogicalOperator(WeakLogicalOperator self, RegisteredModel model);
     InferModelLogicalOperator(WeakLogicalOperator self, RegisteredModel model, LogicalOperator child);
+    InferModelLogicalOperator(
+        WeakLogicalOperator self, RegisteredModel model, LogicalOperator child, std::vector<LogicalFunction> inputArguments);
+
+    [[nodiscard]] static TypedLogicalOperator<InferModelLogicalOperator>
+    create(LogicalOperator child, RegisteredModel model, std::vector<LogicalFunction> inputArguments);
+    [[nodiscard]] static OperatorFunctionRegistryEntry functionSyntax();
 
     [[nodiscard]] const RegisteredModel& getModel() const;
+    [[nodiscard]] const std::vector<LogicalFunction>& getInputArguments() const;
 
     [[nodiscard]] bool operator==(const InferModelLogicalOperator& rhs) const;
 
@@ -79,6 +88,7 @@ private:
 
     static constexpr std::string_view NAME = "InferModel";
     RegisteredModel model;
+    std::vector<LogicalFunction> inputArguments;
 
     std::optional<LogicalOperator> child;
     TraitSet traitSet;
@@ -107,6 +117,7 @@ struct ReflectedInferModelLogicalOperator
 {
     LogicalOperator child;
     Reflected model;
+    std::vector<LogicalFunction> inputArguments;
 };
 }
 

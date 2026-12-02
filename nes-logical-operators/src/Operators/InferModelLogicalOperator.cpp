@@ -27,9 +27,14 @@
 
 #include <fmt/format.h>
 #include <fmt/ranges.h>
+#include <folly/hash/Hash.h>
 
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/UnboundField.hpp>
+#include <Functions/LogicalFunction.hpp>
+#include <Functions/ModelLogicalFunction.hpp>
+#include <Functions/UnboundFieldAccessLogicalFunction.hpp>
+#include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
@@ -37,24 +42,154 @@
 #include <Schema/Field.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
+#include <Serialization/LogicalFunctionReflection.hpp>
 #include <Traits/TraitSet.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/Reflection.hpp>
 #include <ErrorHandling.hpp>
 #include <Model.hpp>
+#include <OperatorFunctionRegistry.hpp>
 
 namespace NES
 {
+namespace
+{
+std::vector<LogicalFunction> defaultModelInputArguments(const RegisteredModel& model)
+{
+    return model.getSchema().inputs
+        | std::views::transform(
+               [](const UnqualifiedUnboundField& field) -> LogicalFunction
+               { return UnboundFieldAccessLogicalFunction{field.getFullyQualifiedName()}; })
+        | std::ranges::to<std::vector>();
+}
+
+void validateModelInputArguments(const RegisteredModel& model, const std::vector<LogicalFunction>& arguments)
+{
+    const auto& modelInputs = model.getSchema().inputs;
+    if (arguments.size() != modelInputs.size())
+    {
+        throw CannotInferSchema("Model '{}' expects {} input arguments, got {}", model.getName(), modelInputs.size(), arguments.size());
+    }
+    size_t index = 0;
+    for (const auto& modelInput : modelInputs)
+    {
+        const auto& argument = arguments.at(index++);
+        const auto argType = argument.getDataType();
+        if (argType.nullable)
+        {
+            throw CannotInferSchema(
+                "Input '{}' for model '{}' is nullable, but model inputs must not be nullable",
+                modelInput.getFullyQualifiedName(),
+                model.getName());
+        }
+        if (argType.type != modelInput.getDataType().type)
+        {
+            throw CannotInferSchema(
+                "Type mismatch for model input '{}': argument '{}' has type {}, model expects {}",
+                modelInput.getFullyQualifiedName(),
+                argument.explain(ExplainVerbosity::Short),
+                argType,
+                modelInput.getDataType());
+        }
+    }
+}
+
+const RegisteredModel& unpackScalarModelCall(const std::vector<LogicalFunction>& args)
+{
+    if (args.empty())
+    {
+        throw InvalidQuerySyntax("INFER_MODEL requires a model argument");
+    }
+    const auto modelArg = args.front().tryGetAs<ModelLogicalFunction>();
+    if (!modelArg)
+    {
+        throw InvalidQuerySyntax("INFER_MODEL model argument must be resolved before type inference");
+    }
+    const auto& model = modelArg.value()->getModel();
+    if (model.getSchema().outputs.size() != 1U)
+    {
+        throw InvalidQuerySyntax(
+            "Model '{}' has {} output fields; scalar INFER_MODEL requires a model with exactly 1 output field",
+            model.getName(),
+            model.getSchema().outputs.size());
+    }
+    if (args.size() - 1U != model.getSchema().inputs.size())
+    {
+        throw InvalidQuerySyntax(
+            "Model '{}' expects {} input arguments, got {}", model.getName(), model.getSchema().inputs.size(), args.size() - 1U);
+    }
+    return model;
+}
+}
 
 InferModelLogicalOperator::InferModelLogicalOperator(WeakLogicalOperator self, RegisteredModel model)
-    : ManagedByOperator(std::move(self)), model(std::move(model))
+    : ManagedByOperator(std::move(self)), model(std::move(model)), inputArguments(defaultModelInputArguments(this->model))
 {
 }
 
 InferModelLogicalOperator::InferModelLogicalOperator(WeakLogicalOperator self, RegisteredModel model, LogicalOperator child)
-    : ManagedByOperator(std::move(self)), model(std::move(model)), child(std::move(child))
+    : ManagedByOperator(std::move(self))
+    , model(std::move(model))
+    , inputArguments(defaultModelInputArguments(this->model))
+    , child(std::move(child))
 {
     inferLocalSchema();
+}
+
+InferModelLogicalOperator::InferModelLogicalOperator(
+    WeakLogicalOperator self, RegisteredModel model, LogicalOperator child, std::vector<LogicalFunction> inputArguments)
+    : ManagedByOperator(std::move(self)), model(std::move(model)), inputArguments(std::move(inputArguments)), child(std::move(child))
+{
+    inferLocalSchema();
+}
+
+TypedLogicalOperator<InferModelLogicalOperator>
+InferModelLogicalOperator::create(LogicalOperator child, RegisteredModel model, std::vector<LogicalFunction> inputArguments)
+{
+    return TypedLogicalOperator<InferModelLogicalOperator>{std::move(model), std::move(child), std::move(inputArguments)};
+}
+
+OperatorFunctionRegistryEntry InferModelLogicalOperator::functionSyntax()
+{
+    return {
+        .inferResultName = [](const std::vector<LogicalFunction>& args) -> std::optional<Identifier>
+        {
+            if (args.empty())
+            {
+                return std::nullopt;
+            }
+            const auto modelArg = args.front().tryGetAs<ModelLogicalFunction>();
+            if (!modelArg || modelArg.value()->getModel().getSchema().outputs.size() != 1U)
+            {
+                return std::nullopt;
+            }
+            return modelArg.value()->getModel().getSchema().outputs.begin()->getFullyQualifiedName();
+        },
+        .inferResultType = [](const std::vector<LogicalFunction>& args) -> DataType
+        {
+            const auto& model = unpackScalarModelCall(args);
+            const std::vector<LogicalFunction> modelInputs(args.begin() + 1, args.end());
+            validateModelInputArguments(model, modelInputs);
+            return model.getSchema().outputs.begin()->getDataType();
+        },
+        .createOperator = [](LogicalOperator child, const std::vector<LogicalFunction>& args) -> LogicalOperator
+        {
+            const auto& model = unpackScalarModelCall(args);
+            return LogicalOperator{create(std::move(child), model, std::vector<LogicalFunction>(args.begin() + 1, args.end()))};
+        },
+        .getArgumentsFromOperator = [](const LogicalOperator& op) -> std::optional<std::vector<LogicalFunction>>
+        {
+            const auto inferModel = op.tryGetAs<InferModelLogicalOperator>();
+            if (!inferModel || inferModel.value()->getModel().getSchema().outputs.size() != 1U)
+            {
+                return std::nullopt;
+            }
+            std::vector<LogicalFunction> arguments;
+            arguments.reserve(1U + inferModel.value()->getInputArguments().size());
+            arguments.emplace_back(ModelLogicalFunction{inferModel.value()->getModel()});
+            std::ranges::copy(inferModel.value()->getInputArguments(), std::back_inserter(arguments));
+            return arguments;
+        }};
 }
 
 /// NOLINTNEXTLINE(readability-convert-member-functions-to-static) — satisfies LogicalOperatorConcept, cannot be static
@@ -68,22 +203,28 @@ const RegisteredModel& InferModelLogicalOperator::getModel() const
     return model;
 }
 
+const std::vector<LogicalFunction>& InferModelLogicalOperator::getInputArguments() const
+{
+    return inputArguments;
+}
+
 bool InferModelLogicalOperator::operator==(const InferModelLogicalOperator& rhs) const
 {
-    return model == rhs.model && getOutputSchema() == rhs.getOutputSchema() && getTraitSet() == rhs.getTraitSet();
+    return model == rhs.model && std::ranges::equal(inputArguments, rhs.inputArguments, StructuralFunctionEqual{})
+        && outputSchema == rhs.outputSchema && getTraitSet() == rhs.getTraitSet();
 }
 
 /// NOLINTNEXTLINE(readability-convert-member-functions-to-static) — satisfies LogicalOperatorConcept, cannot be static
 std::string InferModelLogicalOperator::explain(ExplainVerbosity verbosity, OperatorId opId) const
 {
-    const auto inputNames = model.getSchema().inputs
-        | std::views::transform([](const UnqualifiedUnboundField& field) { return fmt::format("{}", field.getFullyQualifiedName()); });
+    const auto explainedInputs
+        = inputArguments | std::views::transform([verbosity](const LogicalFunction& arg) { return arg.explain(verbosity); });
     if (verbosity == ExplainVerbosity::Debug)
     {
         return fmt::format(
-            "INFER_MODEL(opId: {}, inputFields: [{}], traitSet: {})", opId, fmt::join(inputNames, ", "), traitSet.explain(verbosity));
+            "INFER_MODEL(opId: {}, inputFields: [{}], traitSet: {})", opId, fmt::join(explainedInputs, ", "), traitSet.explain(verbosity));
     }
-    return fmt::format("INFER_MODEL(inputFields: [{}])", fmt::join(inputNames, ", "));
+    return fmt::format("INFER_MODEL(inputFields: [{}])", fmt::join(explainedInputs, ", "));
 }
 
 void InferModelLogicalOperator::inferLocalSchema()
@@ -91,28 +232,17 @@ void InferModelLogicalOperator::inferLocalSchema()
     PRECONDITION(child.has_value(), "InferModel requires a child for local schema inference");
     const auto childOutput = child->getOutputSchema();
 
-    const auto& modelInputs = model.getSchema().inputs;
-    const auto& modelOutputs = model.getSchema().outputs;
-
-    /// Verify the child's schema contains a matching, non-nullable, same-typed field for every model input.
-    for (const auto& modelInput : modelInputs)
+    TypeInferenceContext context{childOutput};
+    std::vector<LogicalFunction> inferredInputs;
+    inferredInputs.reserve(inputArguments.size());
+    for (const auto& argument : inputArguments)
     {
-        const auto field = childOutput[modelInput.getFullyQualifiedName()];
-        if (!field.has_value())
-        {
-            throw CannotInferSchema("Field '{}' not found in input schema", modelInput.getFullyQualifiedName());
-        }
-        if (field->getDataType().nullable)
-        {
-            throw CannotInferSchema("Field '{}' is nullable, but model inputs must not be nullable", modelInput.getFullyQualifiedName());
-        }
-        if (field->getDataType().type != modelInput.getDataType().type)
-        {
-            throw CannotInferSchema(
-                "Type mismatch for field '{}': schema has a different type than model expects", modelInput.getFullyQualifiedName());
-        }
+        inferredInputs.push_back(context.inferType(argument));
     }
+    validateModelInputArguments(model, inferredInputs);
+    inputArguments = std::move(inferredInputs);
 
+    const auto& modelOutputs = model.getSchema().outputs;
     auto outputFields = childOutput | RangeUnbinder{} | std::ranges::to<std::vector>();
     std::ranges::copy(modelOutputs, std::back_inserter(outputFields));
     auto outputSchemaOrCollisions = Schema<UnqualifiedUnboundField, Unordered>::tryCreateCollisionFree(outputFields);
@@ -205,19 +335,26 @@ LogicalOperator InferModelLogicalOperator::getChild() const
 Reflected Reflector<TypedLogicalOperator<InferModelLogicalOperator>>::operator()(
     const TypedLogicalOperator<InferModelLogicalOperator>& op, const ReflectionContext& context) const
 {
-    return context.reflect(detail::ReflectedInferModelLogicalOperator{.child = op->getChild(), .model = context.reflect(op->getModel())});
+    return context.reflect(
+        detail::ReflectedInferModelLogicalOperator{
+            .child = op->getChild(), .model = context.reflect(op->getModel()), .inputArguments = op->getInputArguments()});
 }
 
 TypedLogicalOperator<InferModelLogicalOperator>
 Unreflector<TypedLogicalOperator<InferModelLogicalOperator>>::operator()(const Reflected& rfl, const ReflectionContext& context) const
 {
-    auto [child, model] = context.unreflect<detail::ReflectedInferModelLogicalOperator>(rfl);
-    return TypedLogicalOperator<InferModelLogicalOperator>{context.unreflect<RegisteredModel>(model), std::move(child)};
+    auto [child, model, inputArguments] = context.unreflect<detail::ReflectedInferModelLogicalOperator>(rfl);
+    return InferModelLogicalOperator::create(std::move(child), context.unreflect<RegisteredModel>(model), std::move(inputArguments));
 }
 
 }
 
 std::size_t std::hash<NES::InferModelLogicalOperator>::operator()(const NES::InferModelLogicalOperator& op) const noexcept
 {
-    return std::hash<std::string>{}(op.getModel().getName());
+    size_t hash = std::hash<std::string>{}(op.getModel().getName());
+    for (const auto& arg : op.getInputArguments())
+    {
+        hash = folly::hash::hash_combine(hash, NES::StructuralFunctionHash{}(arg));
+    }
+    return hash;
 }

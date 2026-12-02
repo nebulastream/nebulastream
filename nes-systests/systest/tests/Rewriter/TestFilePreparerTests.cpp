@@ -151,6 +151,14 @@ TEST_F(PrefixNamesTest, PreservesAFunctionNamedLikeADeclaredName)
     EXPECT_EQ(prefix("SELECT ABS(x) FROM abs", names), "SELECT ABS(x) FROM BENCHMARK_D_NEXMARK_ABS");
 }
 
+TEST_F(PrefixNamesTest, PrefixesTheModelArgumentOfScalarInferModel)
+{
+    const auto names = declareAll({"iris", "stream", "f1"});
+    EXPECT_EQ(
+        prefix("SELECT INFER_MODEL(iris, f1, f2) FROM stream", names),
+        "SELECT INFER_MODEL(BENCHMARK_D_NEXMARK_IRIS, f1, f2) FROM BENCHMARK_D_NEXMARK_STREAM");
+}
+
 /// A renamed column would break the match between the query output and the declared sink schema.
 TEST_F(PrefixNamesTest, PreservesAColumnNamedLikeADeclaredName)
 {

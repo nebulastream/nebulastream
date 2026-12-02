@@ -19,6 +19,7 @@
 #include <atomic>
 #include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -31,21 +32,36 @@
 
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/UnboundField.hpp>
+#include <Functions/ArithmeticalFunctions/AddLogicalFunction.hpp>
+#include <Functions/ConstantValueLogicalFunction.hpp>
+#include <Functions/FieldAccessLogicalFunction.hpp>
+#include <Functions/LogicalFunction.hpp>
+#include <Functions/LogicalFunctionProvider.hpp>
+#include <Functions/ModelLogicalFunction.hpp>
+#include <Functions/OperatorCallLogicalFunction.hpp>
+#include <Functions/UnboundFieldAccessLogicalFunction.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Operators/InferModelLogicalOperator.hpp>
 #include <Operators/InferModelNameLogicalOperator.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
+#include <Schema/Field.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
+#include <Serialization/LogicalFunctionReflection.hpp>
+#include <Serialization/LogicalOperatorReflection.hpp>
 #include <Sources/LogicalSource.hpp>
 #include <Sources/SourceDescriptor.hpp>
 #include <Traits/TraitSet.hpp>
 #include <Util/PlanRenderer.hpp>
+#include <Util/Reflection.hpp>
+#include <Util/Reflection/SharedPointerDeserializationState.hpp>
+#include <Util/Reflection/SharedPointerSerializationState.hpp>
 #include <ErrorHandling.hpp>
 #include <Model.hpp>
 
+#ifdef INFERENCE_TEST_DATA
 namespace NES
 {
 
@@ -228,6 +244,71 @@ TEST_F(InferModelLogicalOperatorTest, NameVariantBasicProperties)
     });
 }
 
+TEST_F(InferModelLogicalOperatorTest, ExplicitInputArgumentsAndReflectionRoundTrip)
+{
+    auto source = makeSourceWithSchema(
+        "src", Schema<UnqualifiedUnboundField, Ordered>{UnqualifiedUnboundField{Identifier::parse("raw_val"), DataType::Type::FLOAT32}});
+    const LogicalFunction expr = AddLogicalFunction{
+        UnboundFieldAccessLogicalFunction{Identifier::parse("raw_val")},
+        ConstantValueLogicalFunction{DataType{DataType::Type::FLOAT32, DataType::NULLABLE::NOT_NULLABLE}, "2.0"}};
+
+    const auto singleOutputModel = defaultModel();
+    const auto op = InferModelLogicalOperator::create(LogicalOperator{source}, singleOutputModel, {expr});
+    ASSERT_EQ(op->getInputArguments().size(), 1U);
+    EXPECT_TRUE(op->getInputArguments().front().tryGetAs<AddLogicalFunction>().has_value());
+    EXPECT_TRUE(op->getOutputSchema().contains(Identifier::parse("raw_val")));
+    EXPECT_TRUE(op->getOutputSchema().contains(Identifier::parse("prediction")));
+
+    const auto writerState = std::make_shared<SharedPointerSerializationState>();
+    const auto reflected = ReflectionContext{writerState}.reflect(std::pair{LogicalOperator{op}, LogicalOperator{op}});
+    const ReflectionContext reader{std::make_shared<SharedPointerDeserializationState>(*writerState)};
+    const auto [restoredFirst, restoredSecond] = reader.unreflect<std::pair<LogicalOperator, LogicalOperator>>(reflected);
+    EXPECT_EQ(restoredFirst, restoredSecond);
+    const auto restoredInfer = restoredFirst.getAs<InferModelLogicalOperator>();
+    EXPECT_EQ(restoredInfer->getModel(), op->getModel());
+    ASSERT_EQ(restoredInfer->getInputArguments().size(), 1U);
+    EXPECT_TRUE(restoredInfer->getInputArguments().front().tryGetAs<AddLogicalFunction>().has_value());
+    EXPECT_EQ(*restoredInfer, *InferModelLogicalOperator::create(LogicalOperator{source}, singleOutputModel, {expr}));
+    const auto rawField = source->getOutputSchema()[Identifier::parse("raw_val")].value();
+    EXPECT_NE(
+        *restoredInfer,
+        *InferModelLogicalOperator::create(LogicalOperator{source}, singleOutputModel, {FieldAccessLogicalFunction{rawField}}));
+}
+
+TEST_F(InferModelLogicalOperatorTest, ScalarFunctionSyntaxInfersOutputNameAndRejectsMultiOutputModels)
+{
+    auto source = makeSourceWithSchema(
+        "src", Schema<UnqualifiedUnboundField, Ordered>{UnqualifiedUnboundField{Identifier::parse("x"), DataType::Type::FLOAT32}});
+    const auto model = defaultModel();
+
+    const auto unresolvedCall = LogicalFunctionProvider::provide(
+        "INFER_MODEL",
+        {UnboundFieldAccessLogicalFunction{Identifier::parse("my_model")}, UnboundFieldAccessLogicalFunction{Identifier::parse("x")}});
+    EXPECT_FALSE(unresolvedCall.getAs<OperatorCallLogicalFunction>()->tryGetOutputName().has_value());
+
+    const auto resolvedCall = LogicalFunctionProvider::provide(
+        "INFER_MODEL", {ModelLogicalFunction{model}, UnboundFieldAccessLogicalFunction{Identifier::parse("x")}});
+    ASSERT_EQ(resolvedCall.getAs<OperatorCallLogicalFunction>()->tryGetOutputName(), Identifier::parse("prediction"));
+
+    const auto typedCall = resolvedCall.withInferredDataType(source->getOutputSchema());
+    EXPECT_EQ(typedCall.getDataType(), DataType(DataType::Type::FLOAT32, DataType::NULLABLE::NOT_NULLABLE));
+    const auto loweredOp = typedCall.getAs<OperatorCallLogicalFunction>()->toLogicalOperator(LogicalOperator{source});
+    EXPECT_TRUE(loweredOp.tryGetAs<InferModelLogicalOperator>().has_value());
+    EXPECT_TRUE(loweredOp.getOutputSchema().contains(Identifier::parse("prediction")));
+
+    const auto multiOutModel = loadModel(
+        "tiny_1_to_2.onnx",
+        Schema<UnqualifiedUnboundField, Ordered>{UnqualifiedUnboundField{Identifier::parse("in_0"), DataType::Type::FLOAT32}},
+        Schema<UnqualifiedUnboundField, Ordered>{
+            UnqualifiedUnboundField{Identifier::parse("out_0"), DataType::Type::FLOAT32},
+            UnqualifiedUnboundField{Identifier::parse("out_1"), DataType::Type::FLOAT32}});
+    const auto invalidCall = LogicalFunctionProvider::provide(
+        "INFER_MODEL", {ModelLogicalFunction{multiOutModel}, UnboundFieldAccessLogicalFunction{Identifier::parse("x")}});
+    EXPECT_FALSE(invalidCall.getAs<OperatorCallLogicalFunction>()->tryGetOutputName().has_value());
+    ASSERT_EXCEPTION_ERRORCODE((void)invalidCall.withInferredDataType(source->getOutputSchema()), NES::ErrorCode::InvalidQuerySyntax);
+}
+
 /// NOLINTEND(readability-magic-numbers, bugprone-unchecked-optional-access)
 
 }
+#endif

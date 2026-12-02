@@ -1,0 +1,50 @@
+# name: inference/InferModelScalarFunction.test
+# description: Scalar INFER_MODEL function syntax for single-output ML models
+# groups: [Inference]
+
+CREATE LOGICAL SOURCE stream(f1 FLOAT32 NOT NULL, f2 FLOAT32 NOT NULL, f3 FLOAT32 NOT NULL, f4 FLOAT32 NOT NULL, f5 FLOAT32 NOT NULL);
+CREATE PHYSICAL SOURCE FOR stream TYPE File;
+ATTACH INLINE
+2.0,45.0,1.0,0.0,10.0
+
+CREATE MODEL inspections ('model/inspections.onnx')
+INPUT (a FLOAT32, b FLOAT32, c FLOAT32, d FLOAT32, e FLOAT32)
+OUTPUT (score FLOAT32);
+
+CREATE MODEL iris ('model/iris.onnx')
+INPUT (p1 FLOAT32, p2 FLOAT32, p3 FLOAT32, p4 FLOAT32)
+OUTPUT (setosa FLOAT32, versicolor FLOAT32, virginica FLOAT32);
+
+CREATE SINK unaliased(score FLOAT32 NOT NULL) TYPE File;
+CREATE SINK aliasedExpr(f1 FLOAT32 NOT NULL, pred FLOAT32 NOT NULL) TYPE File;
+CREATE SINK filtered(f1 FLOAT32 NOT NULL) TYPE File;
+
+# Unaliased scalar INFER_MODEL adopts the model's declared output field name (`score`)
+# even when the input stream column names (`f1`..`f5`) differ from the model's input names (`a`..`e`).
+SELECT INFER_MODEL(inspections, f1, f2, f3, f4, f5) FROM stream
+INTO unaliased;
+----
+2.55389
+
+# Aliased scalar INFER_MODEL with an arithmetic expression argument and case-insensitive model identifier.
+SELECT f1, INFER_MODEL(INSPECTIONS, f1 + FLOAT32(0.0), f2, f3, f4, f5) AS pred FROM stream
+INTO aliasedExpr;
+----
+2.0,2.55389
+
+# Scalar INFER_MODEL inside WHERE / BETWEEN (syntactic sugar sharing the call node).
+SELECT f1 FROM stream
+WHERE INFER_MODEL(inspections, f1, f2, f3, f4, f5) BETWEEN FLOAT32(2.5) AND FLOAT32(2.6)
+INTO filtered;
+----
+2.0
+
+# Multi-output models must be rejected in scalar INFER_MODEL syntax.
+SELECT INFER_MODEL(iris, f1, f2, f3, f4) AS pred FROM stream INTO FILE();
+----
+ERROR 2000
+
+# Unknown model names must fail with UnknownModelName.
+SELECT INFER_MODEL(does_not_exist, f1, f2, f3, f4, f5) AS pred FROM stream INTO FILE();
+----
+ERROR 2040

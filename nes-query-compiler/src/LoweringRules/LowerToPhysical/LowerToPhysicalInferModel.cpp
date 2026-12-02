@@ -22,11 +22,15 @@
 
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/UnboundField.hpp>
+#include <Functions/FunctionProvider.hpp>
+#include <Functions/LogicalFunction.hpp>
+#include <Functions/PhysicalFunction.hpp>
 #include <Identifiers/QualifiedIdentifier.hpp>
 #include <LoweringRules/AbstractLoweringRule.hpp>
 #include <Operators/InferModelLogicalOperator.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Schema/Schema.hpp>
+#include <Traits/FieldMappingTrait.hpp>
 #include <Traits/MemoryLayoutTypeTrait.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/SchemaFactory.hpp>
@@ -56,25 +60,34 @@ LoweringRuleResultSubgraph LowerToPhysicalInferModel::apply(LogicalOperator logi
     }
     auto model = std::move(*compiled);
 
-    /// Create the physical operator. Both input and output field names come from the model's
-    /// declared schema. The runtime `record.read` lookup matches by canonical identifier text,
-    /// and `withInferredSchema` already verified the child carries fields with these names.
-    /// The operator owns its own thread-local runtime pool; no OperatorHandler needed.
-    const auto toIdList = [](const auto& fields)
-    {
-        return fields
-            | std::views::transform([](const UnqualifiedUnboundField& field)
-                                    { return static_cast<QualifiedIdentifier>(field.getFullyQualifiedName()); })
-            | std::ranges::to<std::vector>();
-    };
+    const auto childFieldMapping = inferModelOp.get().getChild().getTraitSet().tryGet<FieldMappingTrait>();
+    PRECONDITION(childFieldMapping.has_value(), "Expected a field mapping trait on InferModel child");
+    const auto fieldMapping = logicalOperator.getTraitSet().tryGet<FieldMappingTrait>();
+    PRECONDITION(fieldMapping.has_value(), "Expected a field mapping trait on InferModel");
+
+    auto inputFunctions = inferModelOp.get().getInputArguments()
+        | std::views::transform(
+                              [&childFieldMapping](const LogicalFunction& argument) -> PhysicalFunction
+                              { return QueryCompilation::FunctionProvider::lowerFunction(argument, *childFieldMapping.value()); })
+        | std::ranges::to<std::vector>();
+
     /// VARSIZED is the bulk-byte escape hatch: the validator in `ModelCatalog::registerModel` enforces
     /// that a VARSIZED side has exactly one field, so checking the first field is sufficient.
     const auto& modelInputs = inferModelOp.get().getModel().getSchema().inputs;
     const auto& modelOutputs = inferModelOp.get().getModel().getSchema().outputs;
+    auto outputFieldNames = modelOutputs
+        | std::views::transform(
+                                [&fieldMapping](const UnqualifiedUnboundField& field) -> QualifiedIdentifier
+                                {
+                                    auto mapped = fieldMapping.value()->getMapping(field);
+                                    PRECONDITION(mapped.has_value(), "InferModel output '{}' was not in field mapping", field);
+                                    return std::move(*mapped);
+                                })
+        | std::ranges::to<std::vector>();
     const bool varsizedInput = modelInputs.size() > 0 && modelInputs.begin()->getDataType().isType(DataType::Type::VARSIZED);
     const bool varsizedOutput = modelOutputs.size() > 0 && modelOutputs.begin()->getDataType().isType(DataType::Type::VARSIZED);
-    auto physicalOperator
-        = InferModelPhysicalOperator(std::move(model), toIdList(modelInputs), toIdList(modelOutputs), varsizedInput, varsizedOutput);
+    auto physicalOperator = InferModelPhysicalOperator(
+        std::move(model), std::move(inputFunctions), std::move(outputFieldNames), varsizedInput, varsizedOutput);
 
     NES_DEBUG("Lowering InferModel operator for model '{}' to InferModelPhysicalOperator", inferModelOp.get().getModel().getName())
 
