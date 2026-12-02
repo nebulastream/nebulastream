@@ -22,6 +22,8 @@
 #include <unordered_map>
 #include <utility>
 #include <Configurations/ConfigLiteral.hpp>
+#include <DataTypes/DataType.hpp>
+#include <DataTypes/UnboundField.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Identifiers/QualifiedIdentifier.hpp>
@@ -98,9 +100,11 @@ protected:
         {
             throw std::runtime_error("cannot resolve the File sink config");
         }
-        auto [general, schema, plugin, formatter] = std::move(*resolved);
-        return SinkDescriptor::createAnonymous(
-            INITIAL_SINK_ID, std::move(schema), std::move(general), std::move(plugin), std::move(formatter));
+        auto [general, unusedSchema, plugin, formatter] = std::move(*resolved);
+        /// The FileSink constructor requires an ordered schema, which the resolved config does not carry without a SCHEMA field.
+        const AnonymousSinkSchema orderedSchema = std::make_shared<const Schema<UnqualifiedUnboundField, Ordered>>(
+            Schema<UnqualifiedUnboundField, Ordered>{UnqualifiedUnboundField{Identifier::parse("id"), DataType::Type::UINT64}});
+        return SinkDescriptor::createAnonymous(INITIAL_SINK_ID, orderedSchema, std::move(general), std::move(plugin), std::move(formatter));
     }
 
     TupleBuffer makeContentBuffer() const
