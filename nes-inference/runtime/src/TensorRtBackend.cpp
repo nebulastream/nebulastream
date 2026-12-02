@@ -33,6 +33,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -43,10 +44,12 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 #include <dlfcn.h>
+#include <unistd.h>
 
 #include <ErrorHandling.hpp>
 #include <InferenceRuntime.hpp>
@@ -247,6 +250,10 @@ public:
         activationBytes = static_cast<size_t>(engine.getDeviceMemorySizeV2());
 
         slots.resize(std::max<size_t>(calls, 1));
+        if (const char* trace = std::getenv("NES_INFERENCE_TRACE_DIR"); trace != nullptr && *trace != '\0') /// NOLINT(concurrency-mt-unsafe)
+        {
+            eventDirectory = trace;
+        }
         for (size_t index = 0; index < slots.size(); ++index)
         {
             auto& slot = slots[index];
@@ -313,6 +320,7 @@ public:
                       << static_cast<double>(lockedNs) / static_cast<double>(runs) / 1e6 << " ms, enqueue and output copies "
                       << static_cast<double>(enqueueNs) / static_cast<double>(runs) / 1e6 << " ms, CUDA graph captures " << captures << "\n";
         }
+        writeEvents();
     }
 
     std::optional<size_t> trySubmit(const std::span<const std::span<const std::byte>> inputs) override
@@ -354,10 +362,13 @@ public:
         const auto locked = std::chrono::steady_clock::now();
         cuda.check(cuda.setDevice(engine.device), "cudaSetDevice");
         auto& context = contextFor(slot, key, shapes);
+        const auto prepared = std::chrono::steady_clock::now();
+        const auto generationBefore = slot.generation;
+        bool hostGrew = false;
         for (size_t index = 0; index < inputs.size(); ++index)
         {
             const auto bytes = inputs[index].size();
-            slot.hostInputs[index].reserve(bytes);
+            hostGrew = slot.hostInputs[index].reserve(bytes) || hostGrew;
             if (slot.deviceInputs[index].reserve(bytes))
             {
                 ++slot.generation;
@@ -373,8 +384,12 @@ public:
             {
                 ++slot.generation;
             }
-            slot.hostOutputs[index].reserve(context.outputBytes[index]);
+            hostGrew = slot.hostOutputs[index].reserve(context.outputBytes[index]) || hostGrew;
             context.context->setTensorAddress(outputNames[index].c_str(), slot.deviceOutputs[index].data);
+        }
+        if (hostGrew || slot.generation != generationBefore)
+        {
+            logEvent(prepared, slot.generation != generationBefore ? "grow-device" : "grow-host", slot, key);
         }
         const auto beforeEnqueue = std::chrono::steady_clock::now();
         enqueue(slot, context);
@@ -459,14 +474,21 @@ private:
         if (!cudaGraphs() || context.enqueues++ == 0)
         {
             /// Without graphs; with graphs, the first run lets TensorRT finish its setup outside a capture.
+            const auto start = std::chrono::steady_clock::now();
             if (!context.context->enqueueV3(stream))
             {
                 throw InferenceRuntimeFailure("TensorRT could not enqueue '{}'", name);
+            }
+            if (context.enqueues == 1)
+            {
+                logEvent(start, "first-run", slot, context.key);
             }
             return;
         }
         if (context.graph == nullptr || context.generation != slot.generation)
         {
+            const auto start = std::chrono::steady_clock::now();
+            const char* const kind = context.graph == nullptr ? "capture" : "recapture";
             if (context.graph != nullptr)
             {
                 cuda.check(cuda.graphExecDestroy(context.graph), "cudaGraphExecDestroy");
@@ -485,6 +507,7 @@ private:
             cuda.check(cuda.graphDestroy(graph), "cudaGraphDestroy");
             context.generation = slot.generation;
             ++captures;
+            logEvent(start, kind, slot, context.key);
         }
         cuda.check(cuda.graphLaunch(context.graph, slot.stream), "cudaGraphLaunch");
     }
@@ -529,6 +552,7 @@ private:
         {
             return *found;
         }
+        const auto start = std::chrono::steady_clock::now();
         auto* context = engines[slot.engine].engine->createExecutionContext(nvinfer1::ExecutionContextAllocationStrategy::kUSER_MANAGED);
         if (context == nullptr)
         {
@@ -558,7 +582,59 @@ private:
             created.outputBytes.push_back(elementCount(dims) * outputSizes[index]);
         }
         slot.contexts.push_back(std::move(created));
+        logEvent(start, "context", slot, key);
         return slot.contexts.back();
+    }
+
+    /// With NES_INFERENCE_TRACE_DIR: the setup work on the launch thread, written to `trt-events-<model>-<pid>-<this>.csv` at the end.
+    struct Event
+    {
+        double time;
+        const char* kind;
+        size_t slot;
+        std::string shape;
+        uint64_t nanoseconds;
+    };
+    std::optional<std::filesystem::path> eventDirectory;
+    std::vector<Event> events;
+    void logEvent(
+        const std::chrono::steady_clock::time_point start, const char* kind, const Slot& slot, const std::vector<int64_t>& key)
+    {
+        if (!eventDirectory)
+        {
+            return;
+        }
+        const auto end = std::chrono::steady_clock::now();
+        std::string shape;
+        for (const auto extent : key)
+        {
+            shape += extent < 0 ? std::string("|") : (shape.empty() || shape.back() == '|' ? "" : "x") + std::to_string(extent);
+        }
+        events.push_back(
+            {.time = std::chrono::duration<double>(start.time_since_epoch()).count(),
+             .kind = kind,
+             .slot = static_cast<size_t>(&slot - slots.data()),
+             .shape = std::move(shape),
+             .nanoseconds = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count())});
+    }
+    void writeEvents() const
+    {
+        if (!eventDirectory || events.empty())
+        {
+            return;
+        }
+        std::error_code error;
+        std::filesystem::create_directories(*eventDirectory, error);
+        std::ofstream out(
+            *eventDirectory
+            / ("trt-events-" + std::filesystem::path(name).filename().string() + "-" + std::to_string(::getpid()) + "-"
+               + std::to_string(reinterpret_cast<uintptr_t>(this)) + ".csv"));
+        out << "time,kind,slot,shape,ms\n";
+        for (const auto& event : events)
+        {
+            out << std::fixed << event.time << ',' << event.kind << ',' << event.slot << ',' << event.shape << ','
+                << static_cast<double>(event.nanoseconds) / 1e6 << '\n';
+        }
     }
 
     std::string name;
