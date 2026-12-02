@@ -15,9 +15,7 @@
 #include <Placement/QueryDecomposition.hpp>
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
-#include <optional>
 #include <ranges>
 #include <string>
 #include <unordered_map>
@@ -31,11 +29,12 @@
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
+#include <Rules/PlanVisitor.hpp>
+#include <Schema/Schema.hpp>
 #include <Sinks/SinkCatalog.hpp>
+#include <Sources/SourceCatalog.hpp>
 #include <Sources/SourceDescriptor.hpp>
 #include <Traits/FieldOrderingTrait.hpp>
-#include <Traits/MemoryLayoutTypeTrait.hpp>
-#include <Traits/OutputOriginIdsTrait.hpp>
 #include <Traits/PlacementTrait.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Pointers.hpp>
@@ -47,7 +46,6 @@
 #include <QueryId.hpp>
 #include <QueryOptimizerNetworkConfiguration.hpp>
 #include <WorkerCatalog.hpp>
-#include <WorkerConfig.hpp>
 
 namespace NES
 {
@@ -136,8 +134,6 @@ Bridge connect(const DecompositionContext& context, const NetworkChannel& channe
         orderedUpstreamSchema, Identifier::parse("Network"), Host(channel.upstreamNode.getRawValue()), sinkConfig, {});
     INVARIANT(networkSinkDescriptor.has_value(), "Invalid sink descriptor config for network sink");
 
-    auto outputOriginIds = channel.upstreamOp.getTraitSet().get<OutputOriginIdsTrait>();
-    auto memoryLayout = channel.upstreamOp.getTraitSet().get<MemoryLayoutTypeTrait>();
     const auto ts = channel.upstreamOp.getTraitSet()
         | std::views::filter([](const auto& trait) { return trait.getTypeInfo() != typeid(PlacementTrait); }) | std::ranges::to<TraitSet>();
     auto upstreamTs = ts;
@@ -148,7 +144,7 @@ Bridge connect(const DecompositionContext& context, const NetworkChannel& channe
 
     return Bridge{
         SourceDescriptorLogicalOperator::create(networkSourceDescriptor)->withTraitSet(downstreamTs),
-        SinkLogicalOperator::create(channel.upstreamOp, networkSinkDescriptor.value())->withTraitSet(upstreamTs).withInferredSchema()};
+        SinkLogicalOperator::create(channel.upstreamOp, networkSinkDescriptor.value())->withTraitSet(upstreamTs)};
 }
 
 LogicalOperator createNetworkChannel(
@@ -184,39 +180,31 @@ LogicalOperator createNetworkChannel(
     return currentOp;
 }
 
-LogicalOperator decomposePlanRecursive(DecompositionContext& context, const LogicalOperator& op);
-
 NetworkTopology::NodeId getPlacementFor(const LogicalOperator& op)
 {
     auto placementTrait = op.getTraitSet().get<PlacementTrait>();
     return placementTrait->onNode;
 }
 
-LogicalOperator assignOperator(DecompositionContext& context, const LogicalOperator& op, const LogicalOperator& child)
+LogicalOperator decomposeFragment(DecompositionContext& context, const LogicalOperator& fragmentRoot)
 {
-    auto assignedChild = decomposePlanRecursive(context, child);
+    PlanVisitor<> visitor{
+        [&context](const LogicalOperator& op, const std::vector<LogicalOperator>& children) -> PlanVisitor<>::UpResult
+        {
+            const auto opNode = getPlacementFor(op);
+            std::vector<LogicalOperator> assignedChildren;
+            assignedChildren.reserve(children.size());
+            for (const auto& child : children)
+            {
+                const auto childNode = getPlacementFor(child);
+                assignedChildren.emplace_back(opNode == childNode ? child : createNetworkChannel(context, child, childNode, opNode));
+            }
+            return op.withChildren(std::move(assignedChildren));
+        }};
 
-    const auto opNode = getPlacementFor(op);
-    const auto childNode = getPlacementFor(child);
-
-    if (opNode == childNode)
-    {
-        return assignedChild;
-    }
-    return createNetworkChannel(context, assignedChild, childNode, opNode);
-}
-
-LogicalOperator decomposePlanRecursive(DecompositionContext& context, const LogicalOperator& op)
-{
-    std::vector<LogicalOperator> assignedChildren;
-    assignedChildren.reserve(op.getChildren().size());
-
-    for (const auto& child : op.getChildren())
-    {
-        assignedChildren.emplace_back(assignOperator(context, op, child));
-    }
-
-    return op.withChildren({std::move(assignedChildren)});
+    auto decomposed = visitor.apply(LogicalPlan{INVALID_QUERY_ID, {fragmentRoot}});
+    INVARIANT(decomposed.getRootOperators().size() == 1, "Decomposed fragment must retain its single root");
+    return decomposed.getRootOperators().front();
 }
 }
 
@@ -226,12 +214,14 @@ QueryDecomposer::QueryDecomposer(
 {
 }
 
-DistributedLogicalPlan QueryDecomposer::decompose(const LogicalPlan& placedPlan, const QueryOptimizerNetworkConfiguration& configuration)
+DistributedLogicalPlan QueryDecomposer::decompose(
+    const LogicalPlan& placedFragments, const LogicalPlan& globalPlan, const QueryOptimizerNetworkConfiguration& configuration) const
 {
-    PRECONDITION(placedPlan.getRootOperators().size() == 1, "BUG: query decomposition requires a single root operator");
     PRECONDITION(
         std::ranges::all_of(
-            BFSRange(placedPlan.getRootOperators().front()), [](const auto& op) { return hasTrait<PlacementTrait>(op.getTraitSet()); }),
+            placedFragments.getRootOperators(),
+            [](const auto& root)
+            { return std::ranges::all_of(BFSRange(root), [](const auto& op) { return hasTrait<PlacementTrait>(op.getTraitSet()); }); }),
         "BUG: query decomposition requires placement of all operators");
 
     DecompositionContext context{
@@ -241,8 +231,11 @@ DistributedLogicalPlan QueryDecomposer::decompose(const LogicalPlan& placedPlan,
         .sinkCatalog = copyPtr(sinkCatalog),
         .workerCatalog = copyPtr(workerCatalog)};
 
-    auto root = decomposePlanRecursive(context, placedPlan.getRootOperators().front()).withInferredSchema();
-    context.addPlanToNode(root, getPlacementFor(root));
+    for (const auto& fragmentRoot : placedFragments.getRootOperators())
+    {
+        auto root = decomposeFragment(context, fragmentRoot);
+        context.addPlanToNode(root, getPlacementFor(root));
+    }
 
     for (const auto& [node, plans] : context.plansByNode)
     {
@@ -252,7 +245,7 @@ DistributedLogicalPlan QueryDecomposer::decompose(const LogicalPlan& placedPlan,
         }
     }
 
-    return {std::move(context.plansByNode), placedPlan};
+    return {std::move(context.plansByNode), globalPlan};
 }
 
 }
