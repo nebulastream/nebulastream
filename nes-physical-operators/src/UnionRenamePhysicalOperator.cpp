@@ -16,7 +16,7 @@
 
 #include <cstddef>
 #include <optional>
-#include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 #include <Identifiers/QualifiedIdentifier.hpp>
@@ -33,30 +33,20 @@ void UnionRenamePhysicalOperator::execute(ExecutionContext& ctx, Record& record)
     Record outputRecord;
     for (nautilus::static_val<size_t> i = 0; i < outputFields.size(); ++i)
     {
-        outputRecord.write(outputFields.at(i), record.read(identifierMap.at(outputFields.at(i))));
+        outputRecord.write(outputFields.at(i), record.read(inputFields.at(i)));
     }
     executeChild(ctx, outputRecord);
 }
 
 UnionRenamePhysicalOperator::UnionRenamePhysicalOperator(
-    const std::vector<QualifiedIdentifier>& inputFields, std::vector<QualifiedIdentifier> outputFields)
-    : outputFields(std::move(outputFields))
+    std::vector<QualifiedIdentifier> inputFields, std::vector<QualifiedIdentifier> outputFields)
+    : inputFields(std::move(inputFields)), outputFields(std::move(outputFields))
 {
-    INVARIANT(inputFields.size() == this->outputFields.size(), "Input and output fields must have the same size");
-
-    for (const auto& inputField : inputFields)
-    {
-        for (const auto& outputField : this->outputFields)
-        {
-            if (inputField == outputField)
-            {
-                PRECONDITION(!identifierMap.contains(inputField), "Input field cannot be mapped twice");
-                identifierMap.emplace(outputField, inputField);
-            }
-        }
-    }
-
-    INVARIANT(identifierMap.size() == inputFields.size(), "All input fields must be mapped");
+    INVARIANT(this->inputFields.size() == this->outputFields.size(), "Input and output fields must have the same size");
+    const std::unordered_set<QualifiedIdentifier> uniqueInputs(this->inputFields.begin(), this->inputFields.end());
+    PRECONDITION(uniqueInputs.size() == this->inputFields.size(), "Input field cannot be mapped twice");
+    const std::unordered_set<QualifiedIdentifier> uniqueOutputs(this->outputFields.begin(), this->outputFields.end());
+    PRECONDITION(uniqueOutputs.size() == this->outputFields.size(), "Output field cannot be written twice");
 }
 
 std::optional<PhysicalOperator> UnionRenamePhysicalOperator::getChild() const

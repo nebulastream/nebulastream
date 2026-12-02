@@ -21,4 +21,5 @@ add_subdirectory(Rules)
 add_subdirectory(Util)
 
 add_nes_optimizer_test(PlanRewriteUtilsTest PlanRewriteUtilsTest.cpp)
+add_nes_optimizer_test(QueryDecompositionTest QueryDecompositionTest.cpp)
 add_nes_optimizer_test(network-topology-test NetworkTopologyTest.cpp)

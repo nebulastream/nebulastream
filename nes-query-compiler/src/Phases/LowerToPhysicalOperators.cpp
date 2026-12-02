@@ -17,6 +17,7 @@
 #include <memory>
 #include <ranges>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 #include <LoweringRules/AbstractLoweringRule.hpp>
@@ -36,6 +37,9 @@ namespace NES::LowerToPhysicalOperators
 
 namespace
 {
+/// LogicalOperator::operator== and std::hash<LogicalOperator> compare underlying instance pointer identity (not OperatorId).
+using LoweredOperatorMap = std::unordered_map<LogicalOperator, LoweringRuleResultSubgraph::SubGraphRoot>;
+
 std::unique_ptr<AbstractLoweringRule>
 resolveLoweringRule(const LogicalOperator& logicalOperator, const LoweringRuleRegistryArguments& registryArgument)
 {
@@ -74,9 +78,14 @@ resolveLoweringRule(const LogicalOperator& logicalOperator, const LoweringRuleRe
 }
 }
 
-LoweringRuleResultSubgraph::SubGraphRoot
-lowerOperatorRecursively(const LogicalOperator& logicalOperator, const LoweringRuleRegistryArguments& registryArgument)
+LoweringRuleResultSubgraph::SubGraphRoot lowerOperatorRecursively(
+    const LogicalOperator& logicalOperator, const LoweringRuleRegistryArguments& registryArgument, LoweredOperatorMap& memoized)
 {
+    if (const auto cached = memoized.find(logicalOperator); cached != memoized.end())
+    {
+        return cached->second;
+    }
+
     /// Try to resolve lowering rule for the current logical operator
     const auto rule = resolveLoweringRule(logicalOperator, registryArgument);
 
@@ -97,8 +106,11 @@ lowerOperatorRecursively(const LogicalOperator& logicalOperator, const LoweringR
                 logicalOperator.getChildren().size() == 1,
                 "Empty lowering results of operators with multiple keys are not supported for {}",
                 logicalOperator);
-            return lowerOperatorRecursively(logicalOperator.getChildren()[0], registryArgument);
+            auto bypassed = lowerOperatorRecursively(logicalOperator.getChildren()[0], registryArgument, memoized);
+            memoized.emplace(logicalOperator, bypassed);
+            return bypassed;
         }
+        memoized.emplace(logicalOperator, LoweringRuleResultSubgraph::SubGraphRoot{});
         return {};
     }
     /// We embed the subgraph into the resulting plan of physical operator wrappers
@@ -112,23 +124,25 @@ lowerOperatorRecursively(const LogicalOperator& logicalOperator, const LoweringR
 
     std::ranges::for_each(
         std::views::zip(children, leaves),
-        [&registryArgument](const auto& zippedPair)
+        [&registryArgument, &memoized](const auto& zippedPair)
         {
             const auto& [child, leaf] = zippedPair;
-            auto rootNodeOfLoweredChild = lowerOperatorRecursively(child, registryArgument);
+            auto rootNodeOfLoweredChild = lowerOperatorRecursively(child, registryArgument, memoized);
             leaf->addChild(rootNodeOfLoweredChild);
         });
+    memoized.emplace(logicalOperator, root);
     return root;
 }
 
 PhysicalPlan apply(const LogicalPlan& queryPlan, const QueryExecutionConfiguration& conf) /// NOLINT
 {
     const auto registryArgument = LoweringRuleRegistryArguments{conf};
+    LoweredOperatorMap memoized;
     std::vector<std::shared_ptr<PhysicalOperatorWrapper>> newRootOperators;
     newRootOperators.reserve(queryPlan.getRootOperators().size());
     for (const auto& logicalRoot : queryPlan.getRootOperators())
     {
-        newRootOperators.push_back(lowerOperatorRecursively(logicalRoot, registryArgument));
+        newRootOperators.push_back(lowerOperatorRecursively(logicalRoot, registryArgument, memoized));
     }
 
     INVARIANT(not newRootOperators.empty(), "Plan must have at least one root operator");
