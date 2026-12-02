@@ -1346,7 +1346,8 @@ TEST_F(StatementBinderTest, JoinOnClauseBuildsAddAndSubKeyExpressions)
         const auto query = fmt::format(
             "SELECT * FROM (SELECT * FROM s1) INNER JOIN (SELECT * FROM s2) ON {} = s2key WINDOW TUMBLING(SIZE 1000 MS) INTO sink",
             expression);
-        const auto joins = getOperatorByType<JoinLogicalOperator>(AntlrSQLQueryParser::createLogicalQueryPlanFromSQLString(query));
+        const auto plan = AntlrSQLQueryParser::QueryBinder{}.createLogicalQueryPlanFromSQLString(query);
+        const auto joins = getOperatorByType<JoinLogicalOperator>(plan);
         if (joins.size() != 1)
         {
             throw std::runtime_error(fmt::format("expected exactly one join for {}", expression));
@@ -1368,7 +1369,8 @@ TEST_F(StatementBinderTest, JoinOnClauseBuildsCastAndFunctionCallKeyExpressions)
     {
         const auto query = fmt::format(
             "SELECT * FROM (SELECT * FROM s1) INNER JOIN (SELECT * FROM s2) ON {} WINDOW TUMBLING(SIZE 1000 MS) INTO sink", onClause);
-        const auto joins = getOperatorByType<JoinLogicalOperator>(AntlrSQLQueryParser::createLogicalQueryPlanFromSQLString(query));
+        const auto plan = AntlrSQLQueryParser::QueryBinder{}.createLogicalQueryPlanFromSQLString(query);
+        const auto joins = getOperatorByType<JoinLogicalOperator>(plan);
         if (joins.size() != 1)
         {
             throw std::runtime_error(fmt::format("expected exactly one join for {}", onClause));
