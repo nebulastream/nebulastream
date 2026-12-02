@@ -14,142 +14,80 @@
 
 #include <Serialization/QueryPlanSerializationUtil.hpp>
 
-#include <functional>
+#include <cstdint>
 #include <memory>
-#include <ranges>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include <Identifiers/Identifiers.hpp>
-#include <Iterators/BFSIterator.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
-#include <Serialization/ReflectedOperator.hpp>
-#include <Util/Logger/Logger.hpp>
+#include <Serialization/LogicalOperatorReflection.hpp>
 #include <Util/Reflection.hpp>
-#include <cpptrace/from_current.hpp>
+#include <Util/Reflection/SharedPointerDeserializationState.hpp>
+#include <Util/Reflection/SharedPointerSerializationState.hpp>
 #include <rfl/Generic.hpp>
-#include <rfl/json/read.hpp>
-#include <rfl/json/write.hpp>
 #include <ErrorHandling.hpp>
 #include <SerializableQueryId.pb.h>
 #include <SerializableQueryPlan.pb.h>
-
-#include <Serialization/OperatorMapping.hpp>
 
 namespace NES
 {
 
 SerializableQueryPlan QueryPlanSerializationUtil::serializeQueryPlan(const LogicalPlan& queryPlan)
 {
+    return serializeQueryPlan(queryPlan, ReflectionContext{std::make_shared<SharedPointerSerializationState>()});
+}
+
+SerializableQueryPlan QueryPlanSerializationUtil::serializeQueryPlan(const LogicalPlan& queryPlan, const ReflectionContext& context)
+{
     INVARIANT(queryPlan.getRootOperators().size() == 1, "Query plan should currently have only one root operator");
-    auto rootOperator = queryPlan.getRootOperators().front();
+    const auto rootOperator = queryPlan.getRootOperators().front();
 
     SerializableQueryPlan serializableQueryPlan;
     if (queryPlan.getQueryId().isValid())
     {
         *serializableQueryPlan.mutable_queryid() = serializeQueryId(queryPlan.getQueryId());
     }
-    /// Serialize Query Plan operators
-    std::set<OperatorId> alreadySerialized;
-    for (auto itr : BFSRange(rootOperator))
+    const auto sharedPointerState = context.tryGet<std::shared_ptr<SharedPointerSerializationState>>();
+    if (!sharedPointerState || !*sharedPointerState)
     {
-        if (alreadySerialized.contains(itr.getId()))
-        {
-            /// Skip rest of the steps as the operator is already serialized
-            continue;
-        }
-        alreadySerialized.insert(itr.getId());
-        NES_TRACE("QueryPlan: Inserting operator in collection of already visited node.");
-
-        auto childrenIds = itr->getChildren() | std::views::transform([](const auto& child) { return child->getOperatorId(); })
-            | std::ranges::to<std::vector>();
-        const ReflectedOperator reflectedOperator{
-            .type = std::string{itr->getName()},
-            .operatorId = itr->getOperatorId(),
-            .childrenIds = std::move(childrenIds),
-            .config = itr->reflect(ReflectionContext{}),
-            .traitSet = itr->getTraitSet()};
-
-        const auto serializedString = rfl::json::write(*ReflectionContext{}.reflect(reflectedOperator));
-        serializableQueryPlan.add_reflectedoperators(serializedString);
+        throw CannotSerialize("Shared pointer serialization state must not be null");
     }
-
-    /// Serialize the root operator ids
-    auto rootOperatorId = rootOperator.getId();
-    serializableQueryPlan.add_rootoperatorids(rootOperatorId.getRawValue());
+    const auto rootRefId = context.unreflect<int64_t>(context.reflect(rootOperator));
+    for (const auto& [id, serializedValue] : (*sharedPointerState)->getDefinitions())
+    {
+        serializableQueryPlan.mutable_sharedobjects()->emplace(id, serializedValue);
+    }
+    serializableQueryPlan.add_rootoperatorids(rootRefId);
     return serializableQueryPlan;
 }
 
 LogicalPlan QueryPlanSerializationUtil::deserializeQueryPlan(const SerializableQueryPlan& serializedQueryPlan)
 {
-    std::vector<Exception> deserializeExceptions;
+    return deserializeQueryPlan(serializedQueryPlan, ReflectionContext{std::make_shared<SharedPointerDeserializationState>()});
+}
 
-    std::unordered_map<OperatorId, ReflectedOperator> reflectedOperators;
-    for (const auto& reflectedOp : serializedQueryPlan.reflectedoperators())
+LogicalPlan
+QueryPlanSerializationUtil::deserializeQueryPlan(const SerializableQueryPlan& serializedQueryPlan, const ReflectionContext& context)
+{
+    const auto sharedPointerState = context.tryGet<std::shared_ptr<SharedPointerDeserializationState>>();
+    if (!sharedPointerState || !*sharedPointerState)
     {
-        CPPTRACE_TRY
-        {
-            auto parsed = rfl::json::read<rfl::Generic>(reflectedOp);
-            if (!parsed.has_value())
-            {
-                throw CannotDeserialize(parsed.error().what());
-            }
-
-            auto reflectedOperator = ReflectionContext{}.unreflect<ReflectedOperator>(*parsed);
-            reflectedOperators.emplace(reflectedOperator.operatorId, reflectedOperator);
-        }
-        CPPTRACE_CATCH(...)
-        {
-            deserializeExceptions.push_back(wrapExternalException());
-        }
+        throw CannotDeserialize("Shared pointer deserialization state must not be null");
     }
+    (*sharedPointerState)->addDefinitions(serializedQueryPlan.sharedobjects());
 
-    if (!deserializeExceptions.empty())
-    {
-        std::string msgs;
-        for (auto& deserExc : deserializeExceptions)
-        {
-            msgs += '\n';
-            msgs += deserExc.what();
-            msgs += deserExc.trace().to_string(true);
-        }
-        throw CannotDeserialize(
-            "Deserialization of {} out of {} operators failed! Encountered Errors:{}",
-            deserializeExceptions.size(),
-            serializedQueryPlan.reflectedoperators_size(),
-            msgs);
-    }
-
-    const auto reflectedPlan = std::make_shared<ReflectedPlan>(reflectedOperators);
-    const auto operatorMapping = std::static_pointer_cast<OperatorMapping>(reflectedPlan);
-    const auto reflectionContext = ReflectionContext{reflectedPlan, operatorMapping};
-
-    /// 3) Build root-operators
     if (serializedQueryPlan.rootoperatorids().empty())
     {
         throw CannotDeserialize("Query Plan has no root operator(s)!");
     }
     std::vector<LogicalOperator> rootOperators;
-    for (auto rootId : serializedQueryPlan.rootoperatorids())
+    rootOperators.reserve(static_cast<size_t>(serializedQueryPlan.rootoperatorids_size()));
+    for (const auto rootId : serializedQueryPlan.rootoperatorids())
     {
-        if (const auto foundOperator = reflectedOperators.find(OperatorId{rootId}); foundOperator != reflectedOperators.end())
-        {
-            if (auto buildOp = reflectedPlan->getOperator(OperatorId{rootId}, reflectionContext))
-            {
-                rootOperators.push_back(std::move(buildOp).value());
-            }
-            else
-            {
-                throw CannotDeserialize("Could not create root operator {}", rootId);
-            }
-        }
-        else
-        {
-            throw CannotDeserialize("Unknown rootOperatorId {}", rootId);
-        }
+        rootOperators.push_back(context.unreflect<LogicalOperator>(Reflected{rfl::Generic{rootId}}));
     }
 
     if (rootOperators.size() != 1)
@@ -176,7 +114,6 @@ LogicalPlan QueryPlanSerializationUtil::deserializeQueryPlan(const SerializableQ
 
     rootOperators = std::vector<LogicalOperator>{sink};
 
-    /// 4) Finalize plan
     auto queryId = INVALID_QUERY_ID;
     if (serializedQueryPlan.has_queryid())
     {
