@@ -1919,3 +1919,22 @@ With graphs, the per-GPU mutex no longer helps (293 s without, 297 s with).
 - The wall time of the ladder run (452 s) includes 141 s for 17 Codon compiles, because the UDF module had changed. The other runs loaded the UDFs from the cache.
 - The ladder does not remove the dip at 75–100 s: 16 frames/s, with 14 s of mapper contexts in that window.
 - The score is 0.0066 lower.
+
+### M5: the GPU writes large outputs directly into NES buffers (2026-12-02)
+
+**Change** (commit c588e34f2e): outputs of at least 1 MiB go from the GPU into a tuple buffer in pinned memory, which the source attaches to the row. `NES_INFERENCE_PINNED_BYTES=0` gives the copy as before. Smaller outputs are copied.
+
+**Measurement** (24 videos, S+M+L, one shared launch thread, graphs, same build, one run per mode; `M5_PREFIX=e2e24_out_direct_` and `e2e24_out_copy_`, thread samples in `/data-ssd/lukas/kaggle-nfl/m5/output-{direct,copy}-24`):
+
+| | Direct | Copy |
+|---|---|---|
+| Wall time | 307 s | 315 s |
+| Launch thread, 125-150 s (68 frames/s in both) | 59% of a core | 72% |
+| Launch thread, 225-250 s (60 and 58 frames/s) | 47% | 62% |
+| Score | 0.9482 | 0.9483 |
+
+- The result rows are identical (24 videos, and 29,988 rows on the small input).
+- The wall times are inside the spread of earlier runs with the copy (309-315 s), so this is no proven speedup.
+- The thread saves 13-15 points of a core. The perf sample of the long run had suggested about 32 (54% of 60%). The outputs below 1 MiB are still copied: 32% of det2's outputs, half of det1's, and all of the mapper's. How much of the gap they explain is not measured.
+- The dip at 75-100 s stays (15 frames/s in both): the thread is at 97-98%, with setup of new shapes for 77-83% of the time.
+- The input side is unchanged: the emit before the sink writes the frame into unpinned memory, and the launch thread copies it into pinned memory.
