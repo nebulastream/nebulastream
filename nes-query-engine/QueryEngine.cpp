@@ -971,7 +971,14 @@ void QueryCatalog::start(
     };
 
     const auto startTimestamp = std::chrono::system_clock::now();
-    const auto state = this->queryStates.at(queryId);
+    /// The engine's destructor clears the catalog before it stops the worker threads, so a queued start can find no slot.
+    const auto found = this->queryStates.find(queryId);
+    if (found == this->queryStates.end())
+    {
+        ENGINE_LOG_INFO("Query {} is not started, because the query engine is shutting down", queryId);
+        return;
+    }
+    const auto state = found->second;
     if (state->is<Terminated>())
     {
         ENGINE_LOG_INFO("Query {} was stopped before its start was executed and is not started", queryId);
