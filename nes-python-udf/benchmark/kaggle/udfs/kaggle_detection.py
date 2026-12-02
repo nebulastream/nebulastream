@@ -236,6 +236,17 @@ def stage2_hw(boxes_bytes, scores_bytes):
     return hw.tobytes()
 
 
+def stage2_hw_max(boxes_bytes, scores_bytes, max_pixels):
+    """stage2_hw with at most `max_pixels` pixels (M5_DET2_MAX_PIXELS): a frame with smaller helmets is zoomed less. Frames below the
+    limit keep the size of stage2_hw."""
+    mean_normal, _ = _stage1_sizes(boxes_bytes, scores_bytes)
+    rate = np.float32(min(25.0 / mean_normal, float(np.sqrt(float(max_pixels) / (720.0 * 1280.0)))))
+    hw = np.zeros(2, dtype=np.int32)
+    hw[0] = np.int32(64.0 * float(np.floor(np.float32(rate * np.float32(720.0)) / np.float32(64.0))))
+    hw[1] = np.int32(64.0 * float(np.floor(np.float32(rate * np.float32(1280.0)) / np.float32(64.0))))
+    return hw.tobytes()
+
+
 # Heights of stage2_hw_ladder, 17-29% apart (multiples of 64, within det2's profile 192..2240).
 _LADDER_HEIGHTS = [256, 320, 384, 448, 576, 704, 896, 1152, 1408, 1792, 2240]
 
