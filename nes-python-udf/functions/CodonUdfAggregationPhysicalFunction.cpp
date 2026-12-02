@@ -299,7 +299,7 @@ AggregationPhysicalFunctionRegistryReturnType CodonUdfAggregationPhysicalFunctio
     const auto& udf = *arguments.udf;
     const auto compiled = udf.getCompiled().has_value()
         ? *udf.getCompiled()
-        : compilePythonAggregateUdf(fmt::format("__nes_python_aggregate_udf_lowered_{}", udf.getName()), udf, arguments.importPaths);
+        : compilePythonAggregateUdf(fmt::format("__nes_python_aggregate_udf_lowered_{}", udf.getName()), udf, withImportPaths(udf.getModulePaths(), arguments.importPaths));
     const auto lowerTypes = aggregateUdfLowerArgumentTypes(udf.getArgTypes());
     std::vector<PhysicalFunction> columns;
     for (size_t index = 0; index < lowerTypes.size(); ++index)

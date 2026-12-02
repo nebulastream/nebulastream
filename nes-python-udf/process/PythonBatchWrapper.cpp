@@ -861,8 +861,19 @@ generatePythonBatchWrapper(const ArrowBufferRef& layout, const std::vector<UdfPr
 {
     const auto& fields = layout.getFields();
 
+    std::vector<std::string> importPaths;
+    for (const auto& call : calls)
+    {
+        for (const auto& path : call.importPaths)
+        {
+            if (const auto literal = pythonString(path); !std::ranges::contains(importPaths, literal))
+            {
+                importPaths.push_back(literal);
+            }
+        }
+    }
     std::string program = "import importlib, os, struct, sys, traceback\n\n"
-                          "sys.path[:0] = [path for path in os.environ.get(\"NES_UDF_PATH\", \"\").split(\":\") if path]\n\n\n"
+        + fmt::format("sys.path[:0] = [{}]\n\n\n", fmt::join(importPaths, ", ")) +
                           "def _define_udfs():\n"
                           "    namespace = globals()\n"
                           "    exec(_UDF_SOURCE, namespace)\n\n\n";

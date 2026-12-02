@@ -47,11 +47,11 @@ struct PythonProcessSourceConfig
     static std::expected<PythonProcessSourceConfig, Exception> fromConfig(const InstantiatedConfig& config);
 };
 
-/// Starts the pipeline behind an out-of-process UDF operator, and owns its processes: the python of NES_UDF_PROCESS_VENV
-/// (worker.python_udf.process_venv) or else of the worker's venv if one is configured, otherwise python3 on the PATH. Each process has a
-/// GIL of its own, so the source starts several of them, as many as NES_UDF_PROCESSES says (worker.python_udf.processes), so that no
-/// worker thread ever waits for Python. How batches reach the processes depends on the protocol NES_UDF_PROCESS_PROTOCOL names
-/// (worker.python_udf.process_protocol), see UdfProcessProtocol: over their sockets for ARROW_IPC and RAW_BUFFERS, see
+/// Starts the pipeline behind an out-of-process UDF operator, and owns its processes: the python of
+/// worker.python_udf.process_venv or else of the worker's venv if one is configured, otherwise python3 on the PATH. Each process has a
+/// GIL of its own, so the source starts several of them, as many as worker.python_udf.processes says, so that no
+/// worker thread ever waits for Python. How batches reach the processes depends on the protocol
+/// worker.python_udf.process_protocol, see UdfProcessProtocol: over their sockets for ARROW_IPC and RAW_BUFFERS, see
 /// PythonProcessSocketSource, and through shared memory for SHARED_MEMORY and SHARED_MEMORY_ZERO_COPY, see PythonProcessShmSource.
 class PythonProcessSource final : public Source
 {

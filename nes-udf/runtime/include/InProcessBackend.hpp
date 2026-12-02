@@ -64,6 +64,8 @@ public:
         std::string entrypoint;
         std::string source;
         std::string functionName;
+        /// Directories of the modules of the UDF, separated by colons.
+        std::string importPaths;
         std::vector<int> argTypeCodes;
         /// For each argument, if the function receives it as bytes; the bridge gets this as UDF_AS_BYTES in the type code.
         std::vector<bool> bytesArguments;

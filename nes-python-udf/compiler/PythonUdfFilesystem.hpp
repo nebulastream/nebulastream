@@ -16,6 +16,7 @@
 
 #include <string>
 #include <vector>
+#include <UdfModulePaths.hpp>
 
 namespace NES
 {
@@ -43,6 +44,6 @@ CodonCompilationResult compileWithCodon(
     const std::string& sourcePath,
     const std::string& source,
     const std::string& entrySymbol,
-    const std::vector<std::string>& importPaths,
+    const UdfModulePaths& modulePaths,
     bool pythonCompat);
 }

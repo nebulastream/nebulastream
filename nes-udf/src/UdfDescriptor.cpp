@@ -14,6 +14,7 @@
 
 #include <UdfDescriptor.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -93,6 +94,18 @@ std::optional<UdfExecution> parseUdfExecution(const std::string_view execution)
     return std::nullopt;
 }
 
+UdfModulePaths withImportPaths(UdfModulePaths paths, const std::vector<std::string>& more)
+{
+    for (const auto& path : more)
+    {
+        if (!std::ranges::contains(paths.imports, path))
+        {
+            paths.imports.push_back(path);
+        }
+    }
+    return paths;
+}
+
 UdfDescriptor UdfDescriptor::fromSource(
     std::string name,
     std::filesystem::path path,
@@ -131,6 +144,9 @@ struct ReflectedUdfDescriptor
     std::optional<std::vector<std::string>> returnColumnNames;
     std::optional<std::vector<DataType>> returnColumnTypes;
     std::optional<bool> aggregate;
+    std::optional<std::vector<std::string>> importPaths;
+    std::optional<std::vector<std::string>> libraryPaths;
+    std::optional<std::vector<std::string>> overlayPaths;
 };
 
 constexpr std::string_view base64Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -229,7 +245,10 @@ Reflected Reflector<UdfDescriptor>::operator()(const UdfDescriptor& descriptor, 
                 descriptor.getReturnColumns() | std::views::transform(&UdfReturnColumn::name) | std::ranges::to<std::vector>()),
             .returnColumnTypes = std::make_optional(
                 descriptor.getReturnColumns() | std::views::transform(&UdfReturnColumn::type) | std::ranges::to<std::vector>()),
-            .aggregate = std::make_optional(descriptor.isAggregateFunction())});
+            .aggregate = std::make_optional(descriptor.isAggregateFunction()),
+            .importPaths = std::make_optional(descriptor.getModulePaths().imports),
+            .libraryPaths = std::make_optional(descriptor.getModulePaths().libraries),
+            .overlayPaths = std::make_optional(descriptor.getModulePaths().overlays)});
 }
 
 UdfDescriptor Unreflector<UdfDescriptor>::operator()(const Reflected& rfl, const ReflectionContext& context) const
@@ -282,7 +301,11 @@ UdfDescriptor Unreflector<UdfDescriptor>::operator()(const Reflected& rfl, const
         reflected.pythonCompat.value_or(false),
         std::move(reflected.argNames).value_or(std::vector<std::string>{}),
         std::move(returnColumns),
-        reflected.aggregate.value_or(false)};
+        reflected.aggregate.value_or(false),
+        UdfModulePaths{
+            .imports = std::move(reflected.importPaths).value_or(std::vector<std::string>{}),
+            .libraries = std::move(reflected.libraryPaths).value_or(std::vector<std::string>{}),
+            .overlays = std::move(reflected.overlayPaths).value_or(std::vector<std::string>{})}};
 }
 
 }

@@ -66,6 +66,7 @@
 #include <QueryOptimizerConfiguration.hpp>
 #include <Repl.hpp>
 #include <Thread.hpp>
+#include <PythonUdfSettings.hpp>
 #include <UdfCatalog.hpp>
 #include <Version.hpp>
 #include <WorkerCatalog.hpp>
@@ -179,8 +180,13 @@ int main(int argc, char** argv)
         program.add_argument("--udf-import-path")
             .append()
             .default_value(std::vector<std::string>{})
-            .help("A directory in which INLINE Python UDFs find the modules they import, besides NES_UDF_PATH. May be repeated. "
-                  "The UDFs are compiled when they are registered (CREATE FUNCTION).");
+            .help("A directory in which Python UDFs find the modules they import, after the IMPORT_PATHS of the UDF. May be repeated. "
+                  "INLINE UDFs are compiled when they are registered (CREATE FUNCTION), the others need the directory on the worker.");
+#ifndef EMBED_ENGINE
+        program.add_argument("--udf-numba-python")
+            .default_value(std::string{})
+            .help("The Python executable of an environment with Numba, which the REPL needs to compile UDFs with COMPILER NUMBA");
+#endif
         program.add_argument("-f").default_value("TEXT").choices("TEXT", "JSON").help("Output format");
         /// Worker/optimizer config in one schema: the frontend optimizer config
         /// (optimizer.*) and, with the embedded engine, the worker subtree.
@@ -276,6 +282,15 @@ int main(int argc, char** argv)
         }
         const auto queryOptimizerConfig = workerOptimizerConfig->queryOptimizer;
 
+
+        /// CREATE FUNCTION compiles INLINE UDFs in this process.
+#ifdef EMBED_ENGINE
+        NES::setPythonUdfSettings(workerOptimizerConfig->worker.workerConfiguration.getPythonUdfSettings());
+#else
+        NES::PythonUdfSettings udfSettings;
+        udfSettings.numbaPython = program.get<std::string>("--udf-numba-python");
+        NES::setPythonUdfSettings(std::move(udfSettings));
+#endif
 
         auto sourceCatalog = std::make_shared<NES::SourceCatalog>();
         auto sinkCatalog = std::make_shared<NES::SinkCatalog>();

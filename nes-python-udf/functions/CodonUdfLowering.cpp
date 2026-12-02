@@ -60,7 +60,7 @@ PhysicalFunction CodonUdfLowering::createCodon(UdfLoweringRegistryArguments argu
         source.body,
         arguments.inputTypes,
         arguments.outputType,
-        codonImportPaths(arguments.importPaths),
+        withImportPaths(udf.getModulePaths(), arguments.importPaths),
         udf.getBytesArguments(),
         arguments.inputTypes | std::views::transform([](const DataType& type) { return type.nullable; }) | std::ranges::to<std::vector>(),
         udf.getPythonCompat());

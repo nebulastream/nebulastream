@@ -42,8 +42,8 @@ Run (from the repository; `--data` is the cases directory, because the test atta
 
 ```
 ML=nes-python-udf/benchmark/ml
-NES_UDF_PATH=$ML/cases/chain_detect_classify:$ML/lib:$ML/generated \
-  <build>/nes-systests/systest/systest -t $ML/cases/chain_detect_classify/query.test --data $ML/cases \
+<build>/nes-systests/systest/systest -t $ML/cases/chain_detect_classify/query.test \
+  --udf-import-path $ML/cases/chain_detect_classify --udf-import-path $ML/lib --udf-import-path $ML/generated --data $ML/cases \
   --workingDir /tmp/ch2-systest/work -c nes-python-udf/benchmark/harness/single-node.yaml -- \
   --worker.query_engine.number_of_worker_threads=1 --worker.python_udf.venv=/data-ssd/lukas/nes-ml-venv-314
 ```

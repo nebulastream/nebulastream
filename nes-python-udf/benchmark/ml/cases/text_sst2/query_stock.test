@@ -3,8 +3,10 @@
 # dynamic sequence length, logits as output; no wrapper for NES). One VARSIZED field per tensor; the token ids are not
 # padded, the size of the field sets the sequence length of each inference. The fields and functions are those of model.json.
 # Run (from the repository):
-#   NES_UDF_PATH=nes-python-udf/benchmark/ml/cases/text_sst2:nes-python-udf/benchmark/ml/lib:nes-python-udf/benchmark/ml/generated \
 #   <build>/nes-systests/systest/systest -t nes-python-udf/benchmark/ml/cases/text_sst2/query_stock.test \
+#   --udf-import-path nes-python-udf/benchmark/ml/cases/text_sst2 \
+#   --udf-import-path nes-python-udf/benchmark/ml/lib \
+#   --udf-import-path nes-python-udf/benchmark/ml/generated \
 #   --data nes-python-udf/benchmark/ml/cases --workingDir <tmp> -c nes-python-udf/benchmark/harness/single-node.yaml
 # groups: [PythonUDF, Inference, CompilerOnly]
 

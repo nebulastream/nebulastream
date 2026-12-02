@@ -35,7 +35,7 @@ CompiledInlineUdf CodonUdfCompiler::createCodon(UdfCompilerRegistryArguments arg
     if (udf.isAggregateFunction())
     {
         return compilePythonAggregateUdf(
-            fmt::format("__nes_python_aggregate_udf_registered_{}", nextRegisteredUdfId.fetch_add(1)), udf, arguments.importPaths);
+            fmt::format("__nes_python_aggregate_udf_registered_{}", nextRegisteredUdfId.fetch_add(1)), udf, udf.getModulePaths());
     }
     /// One compile serves every call, so the entry point takes every argument as nullable and returns a nullable result. The
     /// body receives the arguments as declared: Optional only if declared nullable; NULL for a NOT NULL parameter gives NULL.
@@ -55,7 +55,7 @@ CompiledInlineUdf CodonUdfCompiler::createCodon(UdfCompilerRegistryArguments arg
             source.body,
             argumentTypes,
             udf.getReturnColumns(),
-            codonImportPaths(arguments.importPaths),
+            udf.getModulePaths(),
             udf.getBytesArguments(),
             bodyNullable,
             udf.getPythonCompat());
@@ -68,7 +68,7 @@ CompiledInlineUdf CodonUdfCompiler::createCodon(UdfCompilerRegistryArguments arg
         source.body,
         argumentTypes,
         returnType,
-        codonImportPaths(arguments.importPaths),
+        udf.getModulePaths(),
         udf.getBytesArguments(),
         bodyNullable,
         udf.getPythonCompat());

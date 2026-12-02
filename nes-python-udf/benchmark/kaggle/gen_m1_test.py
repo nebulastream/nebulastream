@@ -12,7 +12,7 @@
 
 """Writes the systest of milestone M1 for one video: the NES query that aligns the tracking with the frames, and as its
 expected result the rows of reference_alignment.py. The test goes to queries/generated/ (not committed: it holds the
-reference rows and absolute paths). Run it with NES_UDF_PATH pointing to udfs/.
+reference rows and absolute paths). Run it with --udf-import-path udfs (systest).
 Usage: python3 gen_m1_test.py KAGGLE_DIR GAME_PLAY VIEW REFERENCE.csv"""
 
 import os

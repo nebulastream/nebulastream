@@ -608,10 +608,10 @@ functions:
 Each function entry requires:
 - `name` - Identifier used to call the function in queries
 - `entrypoint` - `module.function`. For `INLINE`, the frontend compiles the function when it registers it and looks up the
-  module in the directories of `--udf-import-path` and `NES_UDF_PATH`; later changes to the module take effect when the
+  module in the directories of `--udf-import-path`; later changes to the module take effect when the
   function is registered again. Compiled functions are kept in an on-disk cache and reused while the source, the modules
-  it imports and the NES binaries are unchanged; `NES_UDF_CACHE=0` turns it off and `NES_UDF_CACHE_DIR` sets its
-  directory (default `$XDG_CACHE_HOME/nebulastream/udf-cache`).
+  it imports and the NES binaries are unchanged. The cache is in `$XDG_CACHE_HOME/nebulastream/udf-cache`; for an embedded worker,
+  `worker.python_udf.compile_cache` turns it off and `worker.python_udf.compile_cache_megabytes` limits its size.
 - `args` - Ordered list of arguments with name and type (names are documentation only; arguments match by position). As
   in a schema, an argument is NOT NULL unless it sets `nullable: true`. A function receives a nullable argument as `None`
   for NULL (`Optional[T]` for `INLINE`). For NULL in a NOT NULL argument, the result is NULL and the function does not run,
@@ -619,13 +619,26 @@ Each function entry requires:
 - `returns` - Return type (a UDF result is always nullable)
 
 Each entry may also set:
-- `execution` - Where the function runs. `INLINE` compiles the entrypoint module into the query pipeline with Codon. In SQL, `EXECUTION INLINE COMPILER NUMBA` compiles it with Numba instead; the frontend then needs `NES_NUMBA_PYTHON`, the Python executable of an environment with Numba. `EXECUTION INLINE COMPILER CODON PYTHON_COMPAT` compiles a Codon UDF with the CPython semantics that cost time (integer `//` and `%` round down, checked float math); see the design document.
+- `execution` - Where the function runs. `INLINE` compiles the entrypoint module into the query pipeline with Codon. In SQL, `EXECUTION INLINE COMPILER NUMBA` compiles it with Numba instead; the frontend then needs the Python executable of an environment with Numba (`--udf-numba-python` of `nes-repl`, `worker.python_udf.numba_python` with an embedded worker). `EXECUTION INLINE COMPILER CODON PYTHON_COMPAT` compiles a Codon UDF with the CPython semantics that cost time (integer `//` and `%` round down, checked float math); see the design document.
   `IN_PROCESS`, the default, runs it in the CPython interpreter embedded in the worker. `OUT_OF_PROCESS` runs it
-  in a separate Python process: `$NES_UDF_VENV/bin/python` if `NES_UDF_VENV` is set, `python3` otherwise. Modules are imported
-  from the directories in `NES_UDF_PATH`.
+  in a separate Python process: the python of `worker.python_udf.process_venv` or else of `worker.python_udf.venv`, `python3`
+  without them. The worker imports the modules from the directories of `--udf-import-path`, which must exist on its machine.
 - `language` - The language of the function. `PYTHON`, the default, is the only one.
 
 See `design/20260708_Scalar_UDF_Support.md` for the UDF model.
+
+**Where a function finds its modules**
+
+```sql
+CREATE FUNCTION parse_host (url VARSIZED) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'web_udfs.parse_host'
+SET ('/opt/udfs:/opt/shared' AS IMPORT_PATHS, '/usr/lib/python3.14' AS LIBRARY_PATHS, '/opt/overlays' AS OVERLAY_PATHS);
+```
+
+Each option is a list of directories, separated by `:`. They belong to the function and travel with it to the worker.
+- `IMPORT_PATHS` - The directories of your modules, searched before the ones of `--udf-import-path`. They work for every `EXECUTION`.
+  The functions that run `IN_PROCESS` share one Python interpreter, so two modules of the same name do not work there.
+- `LIBRARY_PATHS` - Directories of pure-Python libraries that a Codon function can import, for example the standard library of CPython.
+- `OVERLAY_PATHS` - Replacements for parts of these libraries that Codon cannot compile, see `nes-python-udf/codon-overlays/README.md`.
 
 **Table-valued functions**
 

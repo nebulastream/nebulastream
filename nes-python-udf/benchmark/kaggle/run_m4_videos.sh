@@ -39,7 +39,7 @@ run_one() {
     local test
     test=$(python3 "$here/gen_m4_test.py" "$kaggle" "$game_play" "$view")
     local start=$(date +%s.%N)
-    (cd "$here" && NES_UDF_PATH=$here/udfs taskset -c "$cpus" ${M4_WRAP:-} "$build/nes-systests/systest/systest" -t "$test" \
+    (cd "$here" && taskset -c "$cpus" ${M4_WRAP:-} "$build/nes-systests/systest/systest" -t "$test" --udf-import-path "$here/udfs" \
         --query-timeout 3600 --clusterConfig "$dir/topology.yaml" --workingDir "$dir/work" -- \
         --worker.python_udf.venv="$build/nes-systests/systest/udf-process-venv" \
         --worker.default_query_execution.execution_mode="${M4_EXECUTION_MODE:-COMPILER}" \

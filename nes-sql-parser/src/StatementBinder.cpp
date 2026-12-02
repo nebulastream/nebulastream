@@ -15,6 +15,7 @@
 #include <SQLQueryParser/StatementBinder.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -476,6 +477,38 @@ public:
                     column->nullableDefinition() == nullptr ? DataType::NULLABLE::IS_NULLABLE : DataType::NULLABLE::NOT_NULLABLE)});
         }
 
+        UdfModulePaths modulePaths;
+        if (functionDefAST->optionsClause() != nullptr)
+        {
+            static const std::array options{
+                std::pair{Identifier::parse("IMPORT_PATHS"), &UdfModulePaths::imports},
+                std::pair{Identifier::parse("LIBRARY_PATHS"), &UdfModulePaths::libraries},
+                std::pair{Identifier::parse("OVERLAY_PATHS"), &UdfModulePaths::overlays}};
+            for (const auto& [key, value] : bindConfigOptionsWithDuplicates(functionDefAST->optionsClause()->options->namedConfigExpression()))
+            {
+                const auto option = std::ranges::find_if(
+                    options, [&](const auto& candidate) { return key.size() == 1 && *std::ranges::begin(key) == candidate.first; });
+                if (option == options.end())
+                {
+                    throw InvalidConfigParameter(
+                        "Unknown function option {}; a function takes IMPORT_PATHS, LIBRARY_PATHS and OVERLAY_PATHS", key);
+                }
+                const auto* literal = std::get_if<Literal>(&value);
+                const auto* text = literal != nullptr ? std::get_if<std::string>(literal) : nullptr;
+                if (text == nullptr || text->empty())
+                {
+                    throw InvalidConfigParameter("Function option {} must be a text with directories, separated by ':'", key);
+                }
+                for (const auto directory : std::views::split(*text, ':'))
+                {
+                    if (!directory.empty())
+                    {
+                        (modulePaths.*(option->second)).emplace_back(std::string_view(directory));
+                    }
+                }
+            }
+        }
+
         return CreateFunctionStatement{
             .name = fmt::format("{}", functionName),
             .path = path,
@@ -490,7 +523,8 @@ public:
             .language = language,
             .compiler = std::move(compiler),
             .pythonCompat = pythonCompat,
-            .aggregate = functionDefAST->aggregate != nullptr};
+            .aggregate = functionDefAST->aggregate != nullptr,
+            .modulePaths = std::move(modulePaths)};
     }
 
     Statement bindCreateStatement(AntlrSQLParser::CreateStatementContext* createAST) const

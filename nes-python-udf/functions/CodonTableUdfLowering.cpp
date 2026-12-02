@@ -53,7 +53,7 @@ TableUdfLoweringRegistryReturnType CodonTableUdfLowering::createCodon(TableUdfLo
         source.body,
         argumentTypes,
         udf.getReturnColumns(),
-        codonImportPaths(arguments.importPaths),
+        withImportPaths(udf.getModulePaths(), arguments.importPaths),
         udf.getBytesArguments(),
         bodyNullable,
         udf.getPythonCompat());

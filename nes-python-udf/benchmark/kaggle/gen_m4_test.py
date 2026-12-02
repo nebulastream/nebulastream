@@ -13,7 +13,7 @@
 """Writes the systest of milestone M4 for one video: the whole pipeline (single model) as one NES query, from the video and
 the tracking file to the submission rows. The expected result is a placeholder: m4_submission.py turns the result file
 into a submission and score_submission.py scores it. The test goes to queries/generated/ (not committed: absolute paths).
-Run it with NES_UDF_PATH pointing to udfs/. M4_ONNX_DIR sets the directory of the models (default KAGGLE_DIR/m2/onnx). With M4_DET2_RESIZE=1,
+Run it with --udf-import-path udfs (systest). M4_ONNX_DIR sets the directory of the models (default KAGGLE_DIR/m2/onnx). With M4_DET2_RESIZE=1,
 det2 takes the frame and hw and resizes on its own (export_det2_resize.py); the UDF resize_bicubic is not used.
 M4_VIDEO replaces the video file (both Video sources), e.g. the video concatenated several times for throughput runs.
 M4_STEPS_WINDOW=C:W runs steps 3-5 in sliding windows of W + C frames advancing by C (instead of one window per video):

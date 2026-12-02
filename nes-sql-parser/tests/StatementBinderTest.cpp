@@ -1181,6 +1181,30 @@ TEST_F(StatementBinderTest, BindCreateModel)
 }
 #endif
 
+TEST_F(StatementBinderTest, BindCreateFunctionOptions)
+{
+    if (!isUdfBridgeShipped(InProcessBridge))
+    {
+        GTEST_SKIP() << "UDF bridge " << InProcessBridge << " is not part of this build";
+    }
+    const std::string function = "CREATE FUNCTION to_euro (amount FLOAT64) RETURNS FLOAT64 EXECUTION INLINE ENTRYPOINT 'currency.to_euro'";
+    const auto withoutOptions = binder->parseAndBindSingle(function);
+    ASSERT_TRUE(withoutOptions.has_value()) << withoutOptions.error().what();
+    EXPECT_EQ(std::get<CreateFunctionStatement>(*withoutOptions).modulePaths, UdfModulePaths{});
+
+    const auto withOptions
+        = binder->parseAndBindSingle(function + " SET ('/udfs:/more' AS IMPORT_PATHS, '/lib' AS LIBRARY_PATHS, '/overlay' AS OVERLAY_PATHS)");
+    ASSERT_TRUE(withOptions.has_value()) << withOptions.error().what();
+    EXPECT_EQ(
+        std::get<CreateFunctionStatement>(*withOptions).modulePaths,
+        (UdfModulePaths{.imports = {"/udfs", "/more"}, .libraries = {"/lib"}, .overlays = {"/overlay"}}));
+
+    for (const auto* options : {"'/udfs' AS PATHS", "3 AS IMPORT_PATHS", "'' AS IMPORT_PATHS"})
+    {
+        EXPECT_FALSE(binder->parseAndBindSingle(fmt::format("{} SET ({})", function, options)).has_value()) << options;
+    }
+}
+
 TEST_F(StatementBinderTest, BindCreateModelOptions)
 {
     const std::string model = "CREATE MODEL mapper ('mapper.onnx') INPUT (boxes VARSIZED) OUTPUT (location VARSIZED)";

@@ -992,7 +992,7 @@ namespace
 CompiledInlineUdf compileCodonUdfSource(
     const std::string& symbol,
     const std::function<std::string()>& createSource,
-    const std::vector<std::string>& importPaths,
+    const UdfModulePaths& modulePaths,
     const bool pythonCompat,
     const std::function<void(llvm::Module&)>& addInterpreterEntry)
 {
@@ -1004,7 +1004,7 @@ CompiledInlineUdf compileCodonUdfSource(
     {
         loadCodonPlugins();
         const auto source = createSource();
-        const auto cacheKey = CodonCompileCache::key(source, symbol, importPaths, pythonCompat, codonPluginLibraries());
+        const auto cacheKey = CodonCompileCache::key(source, symbol, modulePaths, pythonCompat, codonPluginLibraries());
         if (cacheKey)
         {
             if (auto cached = CodonCompileCache::lookup(*cacheKey))
@@ -1023,7 +1023,7 @@ CompiledInlineUdf compileCodonUdfSource(
         const auto sourceDirectory = pythonUdfSourceDirectory();
         std::filesystem::create_directories(sourceDirectory);
         const auto sourcePath = (sourceDirectory / fmt::format("{:016x}.py", std::hash<std::string>{}(source))).string();
-        const auto codonResult = compileWithCodon(sourcePath, source, symbol, importPaths, pythonCompat);
+        const auto codonResult = compileWithCodon(sourcePath, source, symbol, modulePaths, pythonCompat);
         const auto& codonBitcode = codonResult.llvmBitcode;
 
         llvm::LLVMContext llvmContext;
@@ -1093,7 +1093,7 @@ CompiledInlineUdf compilePythonUdf(
     const std::string& body,
     const std::vector<DataType>& argumentTypes,
     const DataType& returnType,
-    const std::vector<std::string>& importPaths,
+    const UdfModulePaths& modulePaths,
     const std::vector<uint64_t>& bytesArguments,
     const std::vector<bool>& bodyNullable,
     const bool pythonCompat)
@@ -1101,7 +1101,7 @@ CompiledInlineUdf compilePythonUdf(
     return compileCodonUdfSource(
         symbol,
         [&] { return createPythonUdfSource(symbol, parameterNames, body, argumentTypes, returnType, bytesArguments, bodyNullable); },
-        importPaths,
+        modulePaths,
         pythonCompat,
         [&](llvm::Module& module) { addPythonUdfInterpreterAdapter(module, symbol, argumentTypes, returnType); });
 }
@@ -1112,7 +1112,7 @@ CompiledInlineUdf compilePythonTableUdf(
     const std::string& body,
     const std::vector<DataType>& argumentTypes,
     const std::vector<UdfReturnColumn>& columns,
-    const std::vector<std::string>& importPaths,
+    const UdfModulePaths& modulePaths,
     const std::vector<uint64_t>& bytesArguments,
     const std::vector<bool>& bodyNullable,
     const bool pythonCompat)
@@ -1120,7 +1120,7 @@ CompiledInlineUdf compilePythonTableUdf(
     return compileCodonUdfSource(
         symbol,
         [&] { return createPythonTableUdfSource(symbol, parameterNames, body, argumentTypes, columns, bytesArguments, bodyNullable); },
-        importPaths,
+        modulePaths,
         pythonCompat,
         {});
 }
@@ -1179,7 +1179,7 @@ std::vector<DataType> aggregateUdfLowerArgumentTypes(const std::vector<DataType>
 /// argument's type), for a VARSIZED argument the concatenated values and n + 1 int64 offsets (a list of str, or of bytes
 /// for a BYTES argument), and the number of rows. The generated body builds the state object, `state.rows.<argument>`, and
 /// calls the ENTRYPOINT function with it.
-CompiledInlineUdf compilePythonAggregateUdf(const std::string& symbol, const UdfDescriptor& udf, const std::vector<std::string>& importPaths)
+CompiledInlineUdf compilePythonAggregateUdf(const std::string& symbol, const UdfDescriptor& udf, const UdfModulePaths& modulePaths)
 {
     const auto entrypoint = splitEntrypoint(udf.getEntrypoint());
     INVARIANT(entrypoint.has_value(), "Aggregate UDF '{}' has no 'module.function' entry point", udf.getName());
@@ -1249,7 +1249,7 @@ CompiledInlineUdf compilePythonAggregateUdf(const std::string& symbol, const Udf
             return createPythonUdfSource(
                 symbol, parameterNames, body, lowerTypes, returnType, bytesArguments, bodyNullable, moduleSource);
         },
-        codonImportPaths(importPaths),
+        modulePaths,
         udf.getPythonCompat(),
         [&](llvm::Module& module) { addPythonUdfInterpreterAdapter(module, symbol, lowerTypes, returnType); });
 }
@@ -1278,35 +1278,6 @@ InlineUdfSource codonUdfSource(const UdfDescriptor& descriptor, const std::vecto
         entrypoint->second,
         fmt::join(entryArguments, ", "));
     return call;
-}
-
-/// Where Codon looks for the ENTRYPOINT module: the configured python_udf_import_paths plus NES_UDF_PATH, the module
-/// search path the CPython bridge uses, so a single directory of UDF modules serves every backend.
-std::vector<std::string> codonImportPaths(const std::vector<std::string>& configured)
-{
-    auto paths = configured;
-    const auto* const udfPath = std::getenv("NES_UDF_PATH"); /// NOLINT(concurrency-mt-unsafe)
-    if (udfPath == nullptr)
-    {
-        return paths;
-    }
-    const std::string_view remaining{udfPath};
-    size_t begin = 0;
-    while (begin <= remaining.size())
-    {
-        const auto end = remaining.find(':', begin);
-        const auto directory = std::string{remaining.substr(begin, end == std::string_view::npos ? std::string_view::npos : end - begin)};
-        if (!directory.empty() && std::ranges::find(paths, directory) == paths.end())
-        {
-            paths.push_back(directory);
-        }
-        if (end == std::string_view::npos)
-        {
-            break;
-        }
-        begin = end + 1;
-    }
-    return paths;
 }
 
 }

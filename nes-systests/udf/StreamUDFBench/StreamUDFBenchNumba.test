@@ -1,7 +1,7 @@
 # name: udf/StreamUDFBench/StreamUDFBenchNumba.test
 # description: Each UDFBench scalar UDF, unchanged, as an INLINE UDF compiled with Numba (COMPILER NUMBA), in the queries of
 # StreamUDFBenchScalarUdfs.test, with the results of its OUT_OF_PROCESS section. Entry points as for Codon:
-# udfbench_scalar_inline.py. Needs NES_NUMBA_PYTHON (an environment with Numba).
+# udfbench_scalar_inline.py. Needs worker.python_udf.numba_python (an environment with Numba).
 # groups: [StreamUDFBench, large, Numba]
 
 CREATE LOGICAL SOURCE artifacts(id VARSIZED, title VARSIZED, publisher VARSIZED, journal VARSIZED, date VARSIZED, year INT32,

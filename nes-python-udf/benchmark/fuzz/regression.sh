@@ -57,6 +57,6 @@ mapfile -t urllib < "$FUZZ/cases/urllib.cases"
 run real-udfs-codon "${real[@]}"
 run diff-codon-compat "${diff[@]}"
 run repros-codon "$FUZZ"/repros/*.py
-NES_CODON_PYTHON_PATH="$PWD/$FUZZ/pylib:/usr/lib/python3.14" \
-    NES_CODON_PYTHON_OVERLAYS="$PWD/nes-python-udf/codon-overlays/cpython-3.14" run urllib-codon "${urllib[@]}"
+run urllib-codon --library-path "$PWD/$FUZZ/pylib" --library-path /usr/lib/python3.14 \
+    --overlay-path "$PWD/nes-python-udf/codon-overlays/cpython-3.14" "${urllib[@]}"
 run benchmark-codon "$BENCHMARK"/*.py

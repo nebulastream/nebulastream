@@ -24,6 +24,7 @@
 #include <Schema/SchemaFwd.hpp>
 #include <QueryOptimizerConfiguration.hpp>
 #include <WorkerConfig.hpp>
+#include <PythonUdfSettings.hpp>
 
 namespace NES
 {
@@ -96,5 +97,9 @@ struct SystestConfiguration final
     /// the starter (which overwrites this from the `--` section), and the config structs are not
     /// default-initialized to their defaults.
     QueryOptimizerConfiguration queryOptimizerConfig = defaultConfiguration<QueryOptimizerConfiguration>();
+    /// Directories of Python UDF modules, besides the ones of the systests.
+    std::vector<std::string> udfImportPaths;
+    /// The worker options of Python UDFs. The systest process compiles INLINE UDFs itself.
+    PythonUdfSettings pythonUdfSettings;
 };
 }

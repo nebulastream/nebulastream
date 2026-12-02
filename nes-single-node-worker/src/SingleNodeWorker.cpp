@@ -41,6 +41,7 @@
 #include <ErrorHandling.hpp>
 #include <GoogleEventTracePrinter.hpp>
 #include <NetworkOptions.hpp>
+#include <PythonUdfSettings.hpp>
 #include <QueryCompiler.hpp>
 #include <QueryId.hpp>
 #include <QueryStatus.hpp>
@@ -60,25 +61,8 @@ SingleNodeWorker::SingleNodeWorker(const SingleNodeWorkerConfiguration& configur
     : listener(std::make_shared<CompositeStatisticListener>()), configuration(configuration)
 {
     NES_INFO("Starting SingleNodeWorker {}", host.getRawValue());
-    /// Opt-in venv for third-party Python packages (e.g. onnxruntime) a Python UDF bridge's embedded
-    /// interpreter can't otherwise see. Unset (the default) leaves system-local Python untouched.
-    if (const auto& venv = configuration.workerConfiguration.pythonUdfVenv; !venv.empty())
-    {
-        /// NOLINTNEXTLINE(concurrency-mt-unsafe,misc-include-cleaner)
-        setenv("NES_UDF_VENV", venv.c_str(), /*overwrite=*/1);
-    }
-    /// How many processes the source of an OUT_OF_PROCESS UDF operator starts, each with a GIL of its own.
     const auto& workerConfiguration = configuration.workerConfiguration;
-    const auto udfProcesses = workerConfiguration.pythonUdfProcesses != 0 ? workerConfiguration.pythonUdfProcesses
-                                                                          : workerConfiguration.queryEngine.numberOfWorkerThreads;
-    /// NOLINTNEXTLINE(concurrency-mt-unsafe,misc-include-cleaner)
-    setenv("NES_UDF_PROCESSES", std::to_string(udfProcesses).c_str(), /*overwrite=*/1);
-    /// NOLINTNEXTLINE(concurrency-mt-unsafe,misc-include-cleaner)
-    setenv("NES_UDF_PROCESS_VENV", workerConfiguration.pythonUdfProcessVenv.c_str(), /*overwrite=*/1);
-    /// NOLINTNEXTLINE(concurrency-mt-unsafe,misc-include-cleaner)
-    setenv("NES_UDF_PROCESS_PROTOCOL", workerConfiguration.pythonUdfProcessProtocol.c_str(), /*overwrite=*/1);
-    /// NOLINTNEXTLINE(concurrency-mt-unsafe,misc-include-cleaner)
-    setenv("NES_UDF_PROCESS_CPUS", workerConfiguration.pythonUdfProcessCpus.c_str(), /*overwrite=*/1);
+    setPythonUdfSettings(workerConfiguration.getPythonUdfSettings());
     /// PyPy reads the size of its nursery from its environment when it starts. Without the option, a value in the environment of
     /// the worker stays in effect.
     if (const auto& nursery = workerConfiguration.pythonUdfProcessNursery; !nursery.empty())

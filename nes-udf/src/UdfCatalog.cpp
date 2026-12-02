@@ -46,7 +46,8 @@ void UdfCatalog::registerUdf(
     const bool pythonCompat,
     std::vector<std::string> argNames,
     std::vector<UdfReturnColumn> returnColumns,
-    const bool aggregate)
+    const bool aggregate,
+    UdfModulePaths modulePaths)
 {
     if (!argNames.empty() && argNames.size() != argTypes.size())
     {
@@ -103,6 +104,11 @@ void UdfCatalog::registerUdf(
         {
             throw NES::InvalidStatement("UDF '{}': an aggregate function needs ENTRYPOINT 'module.lower', not a body", name);
         }
+    }
+    if ((!modulePaths.libraries.empty() || !modulePaths.overlays.empty())
+        && (execution != UdfExecution::Inline || language != UdfLanguage::Python || compiler != "Codon"))
+    {
+        throw NES::InvalidStatement("UDF '{}': LIBRARY_PATHS and OVERLAY_PATHS need EXECUTION INLINE with COMPILER CODON", name);
     }
     if (source.has_value() && source->parameterNames.size() != argTypes.size())
     {
@@ -168,14 +174,15 @@ void UdfCatalog::registerUdf(
         pythonCompat,
         std::move(argNames),
         std::move(returnColumns),
-        aggregate};
+        aggregate,
+        withImportPaths(std::move(modulePaths), importPaths)};
     /// Compiled once here instead of for each call in a query. A build without Python UDFs has no compiler; the worker then
     /// reports that it cannot execute the UDF.
     if (execution == UdfExecution::Inline && language == UdfLanguage::Python)
     {
         if (const auto compile = UdfCompilerRegistry::instance().find(compiler))
         {
-            descriptor.compiled = (*compile)(UdfCompilerRegistryArguments{.udf = descriptor, .importPaths = importPaths});
+            descriptor.compiled = (*compile)(UdfCompilerRegistryArguments{.udf = descriptor});
         }
         else if (compiler != "Codon")
         {

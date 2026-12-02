@@ -41,7 +41,7 @@ class UdfCatalog
 public:
     UdfCatalog() = default;
 
-    /// `importPaths`: where the compiler of Inline UDFs looks for the modules they import, besides NES_UDF_PATH.
+    /// `importPaths`: directories of modules for all UDFs, after the ones of the UDF itself (UdfModulePaths).
     explicit UdfCatalog(std::vector<std::string> importPaths) : importPaths(std::move(importPaths)) { }
 
     /// Applies to UDFs registered from now on.
@@ -82,7 +82,9 @@ public:
         std::vector<UdfReturnColumn> returnColumns = {},
         /// CREATE AGGREGATE FUNCTION: the entry point is the `lower` of an aggregate UDF.
         /// NOLINTNEXTLINE(fuchsia-default-arguments-declarations)
-        bool aggregate = false);
+        bool aggregate = false,
+        /// NOLINTNEXTLINE(fuchsia-default-arguments-declarations)
+        UdfModulePaths modulePaths = {});
     void removeUdf(const std::string& udfName);
     [[nodiscard]] bool hasUdf(const std::string& udfName) const;
     [[nodiscard]] std::vector<std::string> getUdfNames() const;

@@ -399,9 +399,10 @@ def main():
             for query in queries:
                 file.write(query["sql"] + "\n----\n\n")
 
-        environment = dict(os.environ, NES_UDF_PATH=":".join([modules, os.path.join(HERE, "lib"), os.path.join(HERE, "generated")]),
-                           HF_HUB_OFFLINE="1")
-        command = [os.path.join(arguments.build, "nes-systests/systest/systest"), "-t", test, "--data", arguments.data,
+        environment = dict(os.environ, HF_HUB_OFFLINE="1")
+        import_paths = [argument for directory in (modules, os.path.join(HERE, "lib"), os.path.join(HERE, "generated"))
+                        for argument in ("--udf-import-path", directory)]
+        command = [os.path.join(arguments.build, "nes-systests/systest/systest"), "-t", test, *import_paths, "--data", arguments.data,
                    "--workingDir", os.path.join(run_dir, "work"), "--log-path", os.path.join(run_dir, "log.txt"),
                    "-b", "--benchmark-rounds", "1", "-c", os.path.join(HERE, "..", "harness", "single-node.yaml"), "--",
                    "--worker.query_engine.number_of_worker_threads=1", f"--worker.python_udf.venv={arguments.venv}"]

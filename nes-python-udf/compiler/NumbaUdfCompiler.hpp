@@ -21,7 +21,7 @@ namespace NES
 {
 
 /// Compiles Inline Python UDFs declared with COMPILER NUMBA when the catalog registers them: runs
-/// numba/python/nes_numba_compile.py with the Python of NES_NUMBA_PYTHON (an environment with Numba), which emits LLVM bitcode
+/// numba/python/nes_numba_compile.py with the Python of PythonUdfSettings::numbaPython (an environment with Numba), which emits LLVM bitcode
 /// with the ABI of the Codon entry, and finishes it like a Codon UDF (finishNumbaUdf).
 struct NumbaUdfCompiler
 {

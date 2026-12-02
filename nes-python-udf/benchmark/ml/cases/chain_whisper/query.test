@@ -12,8 +12,10 @@
 # Expected results: the port chain in CPython with onnxruntime, and verbatim_udf.transcribe in CPython (prepare.py
 # prints both; they are the same).
 # Run (from the repository, see NOTES.md):
-#   NES_UDF_PATH=nes-python-udf/benchmark/ml/cases/chain_whisper:nes-python-udf/benchmark/ml/lib:nes-python-udf/benchmark/ml/generated \
 #   <build>/nes-systests/systest/systest -t nes-python-udf/benchmark/ml/cases/chain_whisper/query.test \
+#   --udf-import-path nes-python-udf/benchmark/ml/cases/chain_whisper \
+#   --udf-import-path nes-python-udf/benchmark/ml/lib \
+#   --udf-import-path nes-python-udf/benchmark/ml/generated \
 #   --data $ML_MODELS/chain_whisper/data --workingDir <tmp> -c nes-python-udf/benchmark/harness/single-node.yaml -- \
 #   --worker.query_engine.number_of_worker_threads=1 --worker.python_udf.venv=/data-ssd/lukas/nes-ml-venv-314
 # groups: [PythonUdf, Inference]

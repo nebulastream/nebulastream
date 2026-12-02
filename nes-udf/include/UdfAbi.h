@@ -125,11 +125,17 @@ enum UdfStatus /// NOLINT(performance-enum-size) C has no fixed underlying enum 
 typedef struct UdfInstance UdfInstance;
 typedef struct UdfStageInstance UdfStageInstance;
 
+/// Names the environment whose packages the UDFs may use (for the Python bridge, a venv), or "" for none. Optional; called once, before
+/// any other function.
+void set_udf_environment(const char* environment);
+
 /// Prepare a UDF for execution. `entrypoint` identifies the function inside the
 /// `.so` (for the Python bridge, a "module.function" string). `arg_type_codes`
-/// has `argc` entries; `return_type_code` is a single UdfTypeCode. Returns the
+/// has `argc` entries; `return_type_code` is a single UdfTypeCode. `import_paths` are the directories of
+/// the modules of the UDF, separated by ':'. Returns the
 /// UDF on success, or NULL with *errormessage set.
-UdfInstance* initialize_udf(const char* entrypoint, int argc, const int* arg_type_codes, int return_type_code, char** errormessage);
+UdfInstance* initialize_udf(
+    const char* entrypoint, const char* import_paths, int argc, const int* arg_type_codes, int return_type_code, char** errormessage);
 
 /// Prepare a UDF for execution from literal source rather than an importable module. `source` is
 /// executed in a fresh, anonymous namespace (private to this one handle); `function_name` names the
@@ -138,7 +144,13 @@ UdfInstance* initialize_udf(const char* entrypoint, int argc, const int* arg_typ
 /// return, and handle contract as initialize_udf. Optional: a bridge that never serves inline UDFs may
 /// omit it.
 UdfInstance* initialize_udf_from_source(
-    const char* source, const char* function_name, int argc, const int* arg_type_codes, int return_type_code, char** errormessage);
+    const char* source,
+    const char* function_name,
+    const char* import_paths,
+    int argc,
+    const int* arg_type_codes,
+    int return_type_code,
+    char** errormessage);
 
 /// Execute the UDF for a single row.
 ///   arg_values[i]      -> the i-th argument value; for UDF_VARSIZED it points at

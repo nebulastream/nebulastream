@@ -39,6 +39,7 @@
 #include <llvm/Support/xxhash.h>
 #include <CodonCacheIdentity.hpp>
 #include <PythonUdfFilesystem.hpp>
+#include <PythonUdfSettings.hpp>
 #include <UdfDescriptor.hpp>
 
 namespace NES::CodonCompileCache
@@ -48,7 +49,7 @@ namespace
 {
 
 /// Bumped when the entry format or the meaning of a key changes.
-constexpr std::string_view formatVersion = "nes-codon-compile-cache-2";
+constexpr std::string_view formatVersion = "nes-codon-compile-cache-3";
 constexpr std::string_view entryMagic = "NESCCC1\n";
 /// Stands for the entry point name in the hashed source.
 constexpr std::string_view symbolPlaceholder = "\x01nes-udf-symbol\x01";
@@ -56,8 +57,6 @@ constexpr std::string_view symbolPlaceholder = "\x01nes-udf-symbol\x01";
 /// Environment variables that change what Codon compiles or where it looks for modules.
 constexpr std::array environmentInputs{
     "NES_CODON_DEBUG",
-    "NES_CODON_PYTHON_PATH",
-    "NES_CODON_PYTHON_OVERLAYS",
 };
 
 std::string getEnvironment(const char* name)
@@ -66,18 +65,8 @@ std::string getEnvironment(const char* name)
     return value == nullptr ? std::string{} : std::string{value};
 }
 
-bool enabled()
-{
-    const auto value = getEnvironment("NES_UDF_CACHE");
-    return value != "0" && value != "off" && value != "OFF";
-}
-
 std::filesystem::path directory()
 {
-    if (auto value = getEnvironment("NES_UDF_CACHE_DIR"); !value.empty())
-    {
-        return value;
-    }
     if (auto xdg = getEnvironment("XDG_CACHE_HOME"); !xdg.empty())
     {
         return std::filesystem::path{xdg} / "nebulastream" / "udf-cache";
@@ -91,21 +80,7 @@ std::filesystem::path directory()
 
 uintmax_t maximumBytes()
 {
-    constexpr uintmax_t defaultMegabytes = 4096;
-    const auto value = getEnvironment("NES_UDF_CACHE_MAX_MB");
-    uintmax_t megabytes = defaultMegabytes;
-    if (!value.empty())
-    {
-        try
-        {
-            megabytes = std::stoull(value);
-        }
-        catch (const std::exception&)
-        {
-            megabytes = defaultMegabytes;
-        }
-    }
-    return megabytes * 1024 * 1024;
+    return uintmax_t{getPythonUdfSettings().compileCacheMegabytes} * 1024 * 1024;
 }
 
 std::string hashHex(std::string_view data)
@@ -242,11 +217,11 @@ void evict()
 std::optional<std::string> key(
     const std::string& source,
     const std::string& symbol,
-    const std::vector<std::string>& importPaths,
+    const UdfModulePaths& modulePaths,
     const bool pythonCompat,
     const std::vector<std::string>& libraries)
 {
-    if (!enabled())
+    if (!getPythonUdfSettings().compileCache)
     {
         return std::nullopt;
     }
@@ -264,9 +239,13 @@ std::optional<std::string> key(
         input += fmt::format("{}={}\n", name, getEnvironment(name));
     }
     input += fmt::format("python_compat={}\n", pythonCompat);
-    for (const auto& importPath : importPaths)
+    for (const auto* const directories : {&modulePaths.imports, &modulePaths.libraries, &modulePaths.overlays})
     {
-        writeField(input, std::filesystem::absolute(importPath).lexically_normal().string());
+        input += fmt::format("directories={}\n", directories->size());
+        for (const auto& directory : *directories)
+        {
+            writeField(input, std::filesystem::absolute(directory).lexically_normal().string());
+        }
     }
     /// The entry point name counts the UDFs of a process; lowering renames it anyway.
     auto normalized = source;

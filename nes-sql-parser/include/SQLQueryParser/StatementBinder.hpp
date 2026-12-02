@@ -216,6 +216,8 @@ struct CreateFunctionStatement
     bool pythonCompat = false;
     /// CREATE AGGREGATE FUNCTION: an aggregate UDF whose entry point is its `lower`.
     bool aggregate = false;
+    /// SET ('dir:dir' AS IMPORT_PATHS, ... AS LIBRARY_PATHS, ... AS OVERLAY_PATHS)
+    UdfModulePaths modulePaths{};
 };
 
 struct ShowFunctionsStatement

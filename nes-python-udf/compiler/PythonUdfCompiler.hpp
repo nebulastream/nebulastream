@@ -62,7 +62,7 @@ void loadCodonPlugins();
     const std::string& body,
     const std::vector<DataType>& argumentTypes,
     const DataType& returnType,
-    const std::vector<std::string>& importPaths,
+    const UdfModulePaths& modulePaths,
     const std::vector<uint64_t>& bytesArguments,
     const std::vector<bool>& bodyNullable,
     bool pythonCompat);
@@ -91,7 +91,7 @@ using PythonTableUdfEntryPoint = int8_t (*)(void* arguments, int8_t** rows, int6
     const std::string& body,
     const std::vector<DataType>& argumentTypes,
     const std::vector<UdfReturnColumn>& columns,
-    const std::vector<std::string>& importPaths,
+    const UdfModulePaths& modulePaths,
     const std::vector<uint64_t>& bytesArguments,
     const std::vector<bool>& bodyNullable,
     bool pythonCompat);
@@ -103,13 +103,10 @@ using PythonTableUdfEntryPoint = int8_t (*)(void* arguments, int8_t** rows, int6
 /// Compiles the `lower` of an aggregate UDF (CREATE AGGREGATE FUNCTION): the ENTRYPOINT function receives a state object whose
 /// `rows` hold the argument rows of a group and window as columns. The entry point takes aggregateUdfLowerArgumentTypes.
 [[nodiscard]] CompiledInlineUdf
-compilePythonAggregateUdf(const std::string& symbol, const UdfDescriptor& udf, const std::vector<std::string>& importPaths);
+compilePythonAggregateUdf(const std::string& symbol, const UdfDescriptor& udf, const UdfModulePaths& modulePaths);
 
 /// A UDF named by its entry point, expressed as the inline function the Codon path compiles: the ENTRYPOINT module is
 /// imported and called from a generated body.
 [[nodiscard]] InlineUdfSource codonUdfSource(const UdfDescriptor& descriptor, const std::vector<DataType>& inputTypes);
-
-/// Where Codon looks for imported modules: `configured` plus NES_UDF_PATH.
-[[nodiscard]] std::vector<std::string> codonImportPaths(const std::vector<std::string>& configured);
 
 }

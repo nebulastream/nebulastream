@@ -7,8 +7,10 @@
 # format_objects rounds the scores to 2 digits and the boxes to whole pixels, so that the result does not depend on the
 # last bits of the inference backend. Expected rows: expected/query.jsonl (prepare.py, the port chain with onnxruntime).
 # Run (from the repository, see NOTES.md):
-#   NES_UDF_PATH=nes-python-udf/benchmark/ml/cases/chain_detect_classify:nes-python-udf/benchmark/ml/lib:nes-python-udf/benchmark/ml/generated \
 #   <build>/nes-systests/systest/systest -t nes-python-udf/benchmark/ml/cases/chain_detect_classify/query.test \
+#   --udf-import-path nes-python-udf/benchmark/ml/cases/chain_detect_classify \
+#   --udf-import-path nes-python-udf/benchmark/ml/lib \
+#   --udf-import-path nes-python-udf/benchmark/ml/generated \
 #   --data nes-python-udf/benchmark/ml/cases --workingDir <tmp> -c nes-python-udf/benchmark/harness/single-node.yaml -- \
 #   --worker.query_engine.number_of_worker_threads=1 --worker.python_udf.venv=<venv>
 # groups: [PythonUdf, Inference]

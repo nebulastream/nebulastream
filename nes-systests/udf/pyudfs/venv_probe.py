@@ -10,7 +10,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""`inflection` lives only in the venv (see NES_UDF_VENV), never system-wide."""
+"""`inflection` lives only in the venv (see worker.python_udf.venv), never system-wide."""
 
 import inflection
 

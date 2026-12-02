@@ -12,11 +12,15 @@
     limitations under the License.
 */
 
+#include <PythonUdfSettings.hpp>
+#include <UdfCompilerRegistry.hpp>
+#include <UdfModulePaths.hpp>
 #include <UdfCatalog.hpp>
 
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -55,6 +59,7 @@ protected:
     std::filesystem::path libPath;
     std::filesystem::path moduleDirectory;
     std::filesystem::path cacheDirectory;
+    std::optional<std::string> formerCacheHome;
 
     void SetUp() override
     {
@@ -70,9 +75,13 @@ protected:
         std::ofstream{moduleDirectory / "pkg" / "__init__.py"} << "";
         std::ofstream{moduleDirectory / "pkg" / "discount.py"} << module;
         /// Each test has its own Codon compile cache, so that tests do not reuse each other's compiles.
-        cacheDirectory = moduleDirectory / "cache";
-        ::setenv("NES_UDF_CACHE_DIR", cacheDirectory.c_str(), 1); /// NOLINT(concurrency-mt-unsafe)
-        ::unsetenv("NES_UDF_CACHE"); /// NOLINT(concurrency-mt-unsafe)
+        cacheDirectory = moduleDirectory / "nebulastream" / "udf-cache";
+        if (const char* cache = std::getenv("XDG_CACHE_HOME"); cache != nullptr) /// NOLINT(concurrency-mt-unsafe)
+        {
+            formerCacheHome = cache;
+        }
+        ::setenv("XDG_CACHE_HOME", moduleDirectory.c_str(), 1); /// NOLINT(concurrency-mt-unsafe)
+        setPythonUdfSettings({});
     }
 
     void TearDown() override
@@ -80,8 +89,15 @@ protected:
         std::error_code errorCode;
         std::filesystem::remove(libPath, errorCode);
         std::filesystem::remove_all(moduleDirectory, errorCode);
-        ::unsetenv("NES_UDF_CACHE_DIR"); /// NOLINT(concurrency-mt-unsafe)
-        ::unsetenv("NES_UDF_CACHE"); /// NOLINT(concurrency-mt-unsafe)
+        if (formerCacheHome)
+        {
+            ::setenv("XDG_CACHE_HOME", formerCacheHome->c_str(), 1); /// NOLINT(concurrency-mt-unsafe)
+        }
+        else
+        {
+            ::unsetenv("XDG_CACHE_HOME"); /// NOLINT(concurrency-mt-unsafe)
+        }
+        setPythonUdfSettings({});
     }
 
     /// Registers `discount.apply_discount` in a new catalog with `importPaths`. Returns the pipeline bitcode and whether
@@ -453,11 +469,106 @@ TEST_F(UdfCatalogTest, CodonCompileCacheNoticesAModuleThatAppearsEarlierInTheImp
 
 TEST_F(UdfCatalogTest, CodonCompileCacheCanBeTurnedOff)
 {
-    ::setenv("NES_UDF_CACHE", "0", 1); /// NOLINT(concurrency-mt-unsafe)
+    PythonUdfSettings settings;
+    settings.compileCache = false;
+    setPythonUdfSettings(settings);
     compileDiscount({moduleDirectory.string()});
     const auto [second, secondCached] = compileDiscount({moduleDirectory.string()});
     EXPECT_FALSE(secondCached);
     EXPECT_EQ(cacheEntries(), 0U);
+}
+
+/// The paths of a UDF come before the ones of the catalog, and travel with the descriptor to the worker.
+TEST_F(UdfCatalogTest, ModulePathsTravelWithTheUdf)
+{
+    UdfCatalog catalog{{"/catalog", "/shared"}};
+    catalog.registerUdf(
+        "to_euro",
+        libPath,
+        "currency.to_euro",
+        {dt(DataType::Type::FLOAT64)},
+        dt(DataType::Type::FLOAT64),
+        UdfExecution::InProcess,
+        std::nullopt,
+        UdfLanguage::Python,
+        {},
+        "Codon",
+        false,
+        {},
+        {},
+        false,
+        UdfModulePaths{.imports = {"/udf", "/shared"}, .libraries = {}, .overlays = {}});
+    const auto descriptor = catalog.load("to_euro");
+    EXPECT_EQ(descriptor.getModulePaths().imports, (std::vector<std::string>{"/udf", "/shared", "/catalog"}));
+    const ReflectionContext context;
+    EXPECT_EQ(context.unreflect<UdfDescriptor>(context.reflect(descriptor)), descriptor);
+}
+
+/// Only Codon reads pure-Python libraries and overlays.
+TEST_F(UdfCatalogTest, LibraryPathsNeedCodon)
+{
+    UdfCatalog catalog;
+    const auto registerWith = [&](const UdfExecution execution, const std::string& compiler)
+    {
+        catalog.registerUdf(
+            "discount",
+            libPath,
+            "discount.apply_discount",
+            {dt(DataType::Type::FLOAT64)},
+            dt(DataType::Type::FLOAT64),
+            execution,
+            std::nullopt,
+            UdfLanguage::Python,
+            {},
+            compiler,
+            false,
+            {},
+            {},
+            false,
+            UdfModulePaths{.imports = {}, .libraries = {"/usr/lib/python3"}, .overlays = {}});
+    };
+    EXPECT_THROW(registerWith(UdfExecution::InProcess, "Codon"), Exception);
+    EXPECT_THROW(registerWith(UdfExecution::Inline, "Numba"), Exception);
+}
+
+/// UDFs with different library directories do not see each other's libraries, although the Codon compiler stays alive in between.
+TEST_F(UdfCatalogTest, LibraryPathsApplyToTheirUdfOnly)
+{
+    if (!UdfCompilerRegistry::instance().find("Codon"))
+    {
+        GTEST_SKIP() << "No Codon compiler in this build";
+    }
+    for (const auto* const version : {"1", "2"})
+    {
+        std::filesystem::create_directories(moduleDirectory / "library" / version);
+        std::ofstream{moduleDirectory / "library" / version / "nes_test_library.py"} << "def factor() -> float:\n    return " << version << ".5\n";
+    }
+    std::ofstream{moduleDirectory / "scaled.py"} << "import nes_test_library\ndef scale(x: float) -> float:\n    return x * nes_test_library.factor()\n";
+    const auto compileWith = [&](const std::vector<std::string>& libraries)
+    {
+        UdfCatalog catalog{{moduleDirectory.string()}};
+        catalog.registerUdf(
+            "scale",
+            {},
+            "scaled.scale",
+            {dt(DataType::Type::FLOAT64)},
+            dt(DataType::Type::FLOAT64),
+            UdfExecution::Inline,
+            std::nullopt,
+            UdfLanguage::Python,
+            {},
+            "Codon",
+            false,
+            {},
+            {},
+            false,
+            UdfModulePaths{.imports = {}, .libraries = libraries, .overlays = {}});
+        return catalog.load("scale").getCompiled()->pipelineBitcode; /// NOLINT(bugprone-unchecked-optional-access)
+    };
+    const auto first = compileWith({(moduleDirectory / "library" / "1").string()});
+    const auto second = compileWith({(moduleDirectory / "library" / "2").string()});
+    EXPECT_NE(first, second);
+    EXPECT_THROW(compileWith({}), Exception);
 }
 
 TEST(UdfEntrypointTest, SplitsAtTheLastDot)

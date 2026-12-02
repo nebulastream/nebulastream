@@ -18,7 +18,7 @@ include_directories(tests/include)
 # Add interface library
 add_library(nes-runtime-interface interface/Configuration/WorkerConfiguration.cpp)
 target_include_directories(nes-runtime-interface PUBLIC interface)
-target_link_libraries(nes-runtime-interface PUBLIC nes-configurations nes-query-engine-interface nes-query-compiler-interface nes-network-interface)
+target_link_libraries(nes-runtime-interface PUBLIC nes-configurations nes-query-engine-interface nes-query-compiler-interface nes-network-interface nes-udf)
 
 # Set Sources and Headers
 add_subdirectory(src)

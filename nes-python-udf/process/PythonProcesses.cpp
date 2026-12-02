@@ -45,6 +45,7 @@
 #include <Runtime/TupleBuffer.hpp>
 #include <CpuPinning.hpp>
 #include <ErrorHandling.hpp>
+#include <PythonUdfSettings.hpp>
 #include <PythonBatchWrapper.hpp>
 
 extern char** environ; /// NOLINT(readability-redundant-declaration) not declared by every libc
@@ -216,24 +217,20 @@ _serve()
 
 std::string pythonExecutable()
 {
-    /// Set by the worker from worker.python_udf.process_venv and worker.python_udf.venv
-    for (const auto* const variable : {"NES_UDF_PROCESS_VENV", "NES_UDF_VENV"})
+    const auto settings = getPythonUdfSettings();
+    if (const auto& venv = settings.processVenv.empty() ? settings.venv : settings.processVenv; !venv.empty())
     {
-        if (const auto* const venv = std::getenv(variable); venv != nullptr && *venv != '\0') /// NOLINT(concurrency-mt-unsafe)
-        {
-            return (std::filesystem::path{venv} / "bin" / "python").string();
-        }
+        return (std::filesystem::path{venv} / "bin" / "python").string();
     }
     return "python3";
 }
 
-/// Pins a process to the next CPU of NES_UDF_PROCESS_CPUS, which the worker sets from worker.python_udf.process_cpus. Without it, the
+/// Pins a process to the next CPU of worker.python_udf.process_cpus. Without it, the
 /// process gets the CPUs of the worker back, as it starts with the ones of the source thread that started it.
 void pin(const pid_t pid)
 {
     static std::atomic<size_t> started{0};
-    const auto* const list = std::getenv("NES_UDF_PROCESS_CPUS"); /// NOLINT(concurrency-mt-unsafe)
-    const auto cpus = CpuPinning::parseCpuList(list == nullptr ? "" : list).value_or(std::vector<int>{});
+    const auto cpus = CpuPinning::parseCpuList(getPythonUdfSettings().processCpus).value_or(std::vector<int>{});
     if (cpus.empty() || !CpuPinning::pinProcess(pid, cpus[started.fetch_add(1) % cpus.size()]))
     {
         CpuPinning::unpinProcess(pid);
@@ -243,9 +240,7 @@ void pin(const pid_t pid)
 
 UdfProcessProtocol protocol()
 {
-    /// Set by the worker from worker.python_udf.process_protocol
-    const auto* const name = std::getenv("NES_UDF_PROCESS_PROTOCOL"); /// NOLINT(concurrency-mt-unsafe)
-    const std::string_view protocol = name == nullptr ? "" : name;
+    const auto protocol = getPythonUdfSettings().processProtocol;
     if (protocol == "RAW_BUFFERS")
     {
         return UdfProcessProtocol::RAW_BUFFERS;
@@ -263,17 +258,7 @@ UdfProcessProtocol protocol()
 
 size_t numberOfProcesses()
 {
-    /// Set by the worker from worker.python_udf.processes, or its number of worker threads
-    if (const auto* const processes = std::getenv("NES_UDF_PROCESSES"); processes != nullptr) /// NOLINT(concurrency-mt-unsafe)
-    {
-        size_t number = 0;
-        if (const auto [end, error] = std::from_chars(processes, processes + std::strlen(processes), number);
-            error == std::errc{} && *end == '\0' && number > 0)
-        {
-            return number;
-        }
-    }
-    return 1;
+    return std::max<size_t>(getPythonUdfSettings().processes, 1);
 }
 
 namespace

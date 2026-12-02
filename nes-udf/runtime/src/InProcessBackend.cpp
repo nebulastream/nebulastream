@@ -37,6 +37,7 @@
 #include <UdfAbi.h>
 #include <DataTypes/DataType.hpp>
 #include <ErrorHandling.hpp>
+#include <PythonUdfSettings.hpp>
 #include <UdfBackend.hpp>
 #include <UdfDescriptor.hpp>
 
@@ -52,8 +53,9 @@ namespace
 /// Fixed-width scalar slot; a VARSIZED argument slot instead holds a pointer to the content bytes.
 constexpr std::size_t SLOT_BYTES = 8;
 
-using InitializeUdfFn = UdfInstance* (*)(const char*, int, const int*, int, char**);
-using InitializeUdfFromSourceFn = UdfInstance* (*)(const char*, const char*, int, const int*, int, char**);
+using SetUdfEnvironmentFn = void (*)(const char*);
+using InitializeUdfFn = UdfInstance* (*)(const char*, const char*, int, const int*, int, char**);
+using InitializeUdfFromSourceFn = UdfInstance* (*)(const char*, const char*, const char*, int, const int*, int, char**);
 using ExecuteUdfRowFn = int (*)(UdfInstance*, const void* const*, const long long*, const int*, void*, char**, long long*, int*, char**);
 using ExecuteUdfBatchFn = int (*)(UdfInstance*, ArrowArray*, ArrowArray*, char**);
 using EnterUdfRowFn = int (*)(int);
@@ -128,6 +130,10 @@ BridgeLibrary resolve(void* handle, const std::filesystem::path& bridgePath)
             "UDF library '{}' does not export the required symbols "
             "initialize_udf/execute_udf_row/execute_udf_batch/enter_udf_row/exit_udf_row/cleanup_udf",
             bridgePath.string());
+    }
+    if (auto* const setEnvironment = reinterpret_cast<SetUdfEnvironmentFn>(dlsym(handle, "set_udf_environment")); setEnvironment != nullptr)
+    {
+        setEnvironment(getPythonUdfSettings().venv.c_str());
     }
     return library;
 }
@@ -295,6 +301,7 @@ UdfInstance* InProcessBackend::initialize(const BridgeLibrary& bridge) const
         handle = reinterpret_cast<InitializeUdfFromSourceFn>(bridge.initializeFromSource)(
             definition.source.c_str(),
             definition.functionName.c_str(),
+            definition.importPaths.c_str(),
             argCount,
             argTypeCodes.data(),
             definition.returnTypeCode,
@@ -303,7 +310,7 @@ UdfInstance* InProcessBackend::initialize(const BridgeLibrary& bridge) const
     else
     {
         handle = reinterpret_cast<InitializeUdfFn>(bridge.initialize)(
-            definition.entrypoint.c_str(), argCount, argTypeCodes.data(), definition.returnTypeCode, &errorMessage);
+            definition.entrypoint.c_str(), definition.importPaths.c_str(), argCount, argTypeCodes.data(), definition.returnTypeCode, &errorMessage);
     }
     if (handle == nullptr)
     {
@@ -650,6 +657,7 @@ std::shared_ptr<UdfBackend> UdfBackend::create(const UdfDescriptor& descriptor, 
     InProcessBackend::Definition definition;
     definition.bridgePath = descriptor.getPath();
     definition.entrypoint = descriptor.getEntrypoint();
+    definition.importPaths = fmt::format("{}", fmt::join(descriptor.getModulePaths().imports, ":"));
     definition.argTypeCodes = descriptor.getArgTypes() | std::views::transform([](const auto& type) { return toUdfTypeCode(type.type); })
         | std::ranges::to<std::vector>();
     definition.bytesArguments = std::views::iota(uint64_t{0}, static_cast<uint64_t>(descriptor.getArgTypes().size()))

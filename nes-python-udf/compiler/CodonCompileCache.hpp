@@ -33,9 +33,8 @@ namespace NES
 /// CPython library modules, overlays) with a hash of its content, or as absent. An entry is used only if each listed
 /// file is unchanged and each absent file is still absent.
 ///
-/// NES_UDF_CACHE=0 turns the cache off. NES_UDF_CACHE_DIR sets the directory (default:
-/// $XDG_CACHE_HOME/nebulastream/udf-cache or ~/.cache/nebulastream/udf-cache). NES_UDF_CACHE_MAX_MB limits its size
-/// (default 4096); the least recently used entries are removed first.
+/// It is in $XDG_CACHE_HOME/nebulastream/udf-cache or ~/.cache/nebulastream/udf-cache. PythonUdfSettings turn it off or limit its size;
+/// the least recently used entries are removed first.
 namespace CodonCompileCache
 {
 
@@ -44,7 +43,7 @@ namespace CodonCompileCache
 std::optional<std::string> key(
     const std::string& source,
     const std::string& symbol,
-    const std::vector<std::string>& importPaths,
+    const UdfModulePaths& modulePaths,
     bool pythonCompat,
     const std::vector<std::string>& libraries);
 

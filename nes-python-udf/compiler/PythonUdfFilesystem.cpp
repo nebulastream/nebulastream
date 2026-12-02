@@ -32,6 +32,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <utility>
 #include <vector>
 #include <NESCodonPlugin/Registry.hpp>
@@ -106,72 +107,25 @@ std::vector<std::string> splitIntoLines(const std::string_view source)
     return lines;
 }
 
-/// The directories of pure-Python libraries that Codon UDFs may import from (NES_CODON_PYTHON_PATH, ':'-separated, e.g.
-/// CPython's standard library): searched after Codon's stdlib, the plugins and the UDF import paths.
-std::vector<std::string> pythonLibraryPaths()
-{
-    std::vector<std::string> paths;
-    const char* value = std::getenv("NES_CODON_PYTHON_PATH"); /// NOLINT(concurrency-mt-unsafe)
-    if (value == nullptr)
-    {
-        return paths;
-    }
-    std::string_view rest{value};
-    while (!rest.empty())
-    {
-        const auto end = rest.find(':');
-        if (const auto path = rest.substr(0, end); !path.empty())
-        {
-            paths.emplace_back(path);
-        }
-        rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
-    }
-    return paths;
-}
-
-/// Directories of overlays for modules of the pure-Python libraries (NES_CODON_PYTHON_OVERLAYS, ':'-separated): an
-/// overlay at the same relative path as a library module replaces some of its top-level definitions. A last resort for
-/// code that does not fit Codon's types or that is native in CPython; see nes-python-udf/codon-overlays/README.md.
-std::vector<std::string> pythonOverlayPaths()
-{
-    std::vector<std::string> paths;
-    const char* value = std::getenv("NES_CODON_PYTHON_OVERLAYS"); /// NOLINT(concurrency-mt-unsafe)
-    if (value == nullptr)
-    {
-        return paths;
-    }
-    std::string_view rest{value};
-    while (!rest.empty())
-    {
-        const auto end = rest.find(':');
-        if (const auto path = rest.substr(0, end); !path.empty())
-        {
-            paths.emplace_back(path);
-        }
-        rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
-    }
-    return paths;
-}
-
 class PythonUdfFilesystem final : public codon::ast::ResourceFilesystem
 {
 public:
-    PythonUdfFilesystem(const std::string& argv0, const std::string& module0, const std::vector<std::string>& importPaths)
-        : ResourceFilesystem(argv0, module0, !importPaths.empty())
+    PythonUdfFilesystem(const std::string& argv0, const std::string& module0, const UdfModulePaths& modulePaths)
+        : ResourceFilesystem(argv0, module0, !modulePaths.imports.empty())
     {
-        for (const auto& importPath : importPaths)
+        for (const auto& importPath : modulePaths.imports)
         {
             add_search_path(importPath);
             udfDirectories.push_back(std::filesystem::absolute(importPath).lexically_normal());
         }
         /// Pure-Python libraries (e.g. CPython's standard library) after the UDF import paths, so that Codon's stdlib and
         /// the plugins come first and a library module fills in what they lack (urllib.parse, base64, ...).
-        for (const auto& libraryPath : pythonLibraryPaths())
+        for (const auto& libraryPath : modulePaths.libraries)
         {
             add_search_path(libraryPath);
             pythonLibraryDirectories.push_back(std::filesystem::absolute(libraryPath).lexically_normal());
         }
-        for (const auto& overlayPath : pythonOverlayPaths())
+        for (const auto& overlayPath : modulePaths.overlays)
         {
             overlayDirectories.push_back(std::filesystem::absolute(overlayPath).lexically_normal());
         }
@@ -674,8 +628,11 @@ class PersistentCodonCompiler
 {
 public:
     /// `pyNumerics`: Codon's Python numerics (PYTHON_COMPAT), a compiler option that the stdlib sees as __py_numerics__.
-    explicit PersistentCodonCompiler(const bool pyNumerics)
-        : compiler(
+    /// `base`: the library and overlay directories, which are the same for all UDFs of the compiler, because its base state can hold
+    /// modules from them. It has no import paths.
+    PersistentCodonCompiler(const bool pyNumerics, UdfModulePaths base)
+        : base(std::move(base))
+        , compiler(
               new codon::Compiler( /// NOLINT(cppcoreguidelines-owning-memory)
                   "nes-worker",
                   codon::Compiler::Mode::JIT,
@@ -683,7 +640,7 @@ public:
                   false,
                   pyNumerics,
                   false,
-                  std::make_shared<PythonUdfFilesystem>("nes-worker", "", std::vector<std::string>{})),
+                  std::make_shared<PythonUdfFilesystem>("nes-worker", "", this->base)),
               &deleteCodonCompiler)
     {
         auto* cache = compiler->getCache();
@@ -727,11 +684,11 @@ public:
         const std::string& sourcePath,
         const std::string& source,
         const std::string& entrySymbol,
-        const std::vector<std::string>& importPaths)
+        const UdfModulePaths& modulePaths)
     {
         auto* cache = compiler->getCache();
         auto* irModule = compiler->getModule();
-        auto filesystem = std::make_shared<PythonUdfFilesystem>("nes-worker", sourcePath, importPaths);
+        auto filesystem = std::make_shared<PythonUdfFilesystem>("nes-worker", sourcePath, modulePaths);
         cache->fs = filesystem;
 
         /// Restores the state after the stdlib, also when the UDF does not compile.
@@ -866,7 +823,7 @@ private:
     {
         auto* cache = compiler->getCache();
         const auto file = fmt::format("<nes-codon-base-{}>", baseInitializers.size());
-        cache->fs = std::make_shared<PythonUdfFilesystem>("nes-worker", file, std::vector<std::string>{});
+        cache->fs = std::make_shared<PythonUdfFilesystem>("nes-worker", file, base);
         std::string source;
         for (const auto& module : modules)
         {
@@ -1181,6 +1138,7 @@ private:
         return initializer;
     }
 
+    UdfModulePaths base;
     std::unique_ptr<codon::Compiler, decltype(&deleteCodonCompiler)> compiler;
     /// The base state: the stdlib, and the modules that earlier UDFs imported (extendBase). Its LLVM module, the functions
     /// that run its top-level code, and its IR nodes, IR types, imports and type checker state.
@@ -1200,7 +1158,7 @@ CodonCompilationResult compileWithCodon(
     const std::string& sourcePath,
     const std::string& generatedSource,
     const std::string& entrySymbol,
-    const std::vector<std::string>& importPaths,
+    const UdfModulePaths& modulePaths,
     const bool pythonCompat)
 {
     codon::ir::setNativeOptimizationEnabled(false);
@@ -1225,14 +1183,16 @@ CodonCompilationResult compileWithCodon(
     }
     sourceFile.close();
 
-    /// Created at the first UDF of each numerics mode, after the plugins are loaded: the mode is fixed when Codon parses
-    /// the stdlib. The caller holds the Codon compiler mutex.
-    static std::array<std::unique_ptr<PersistentCodonCompiler>, 2> persistent;
-    auto& compiler = persistent.at(pythonCompat ? 1 : 0);
+    /// One per numerics mode and set of library and overlay directories, created at its first UDF, after the plugins are loaded: the mode
+    /// is fixed when Codon parses the stdlib. The caller holds the Codon compiler mutex.
+    using Key = std::tuple<bool, std::vector<std::string>, std::vector<std::string>>;
+    static std::map<Key, std::unique_ptr<PersistentCodonCompiler>> persistent;
+    auto& compiler = persistent[Key{pythonCompat, modulePaths.libraries, modulePaths.overlays}];
     if (!compiler)
     {
-        compiler = std::make_unique<PersistentCodonCompiler>(pythonCompat);
+        compiler = std::make_unique<PersistentCodonCompiler>(
+            pythonCompat, UdfModulePaths{.imports = {}, .libraries = modulePaths.libraries, .overlays = modulePaths.overlays});
     }
-    return compiler->compile(sourcePath, source, entrySymbol, importPaths);
+    return compiler->compile(sourcePath, source, entrySymbol, modulePaths);
 }
 }

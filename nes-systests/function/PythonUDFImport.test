@@ -1,5 +1,6 @@
 # name: function/PythonUDFImport.test
-# description: Imports a user-provided Codon module from a configured Python UDF search path
+# description: Imports user-provided modules from the directory that the UDF names (IMPORT_PATHS), also one that has the name of a
+# module on the import paths of all UDFs
 # groups: [Function, PythonUDF, CompilerOnly]
 
 
@@ -13,7 +14,7 @@ CREATE SINK sink(result UINT64 NOT NULL) TYPE File;
 CREATE FUNCTION udf_1 (a UINT64) RETURNS UINT64 EXECUTION INLINE AS $python$
     from udf_helpers import add_bonus
     return add_bonus(a)
-$python$;
+$python$ SET ('TESTDATA/python_udf' AS IMPORT_PATHS);
 
 SELECT udf_1(a) AS result
 FROM numbers
@@ -24,7 +25,7 @@ INTO file();
 CREATE FUNCTION udf_2 (a UINT64) RETURNS UINT64 EXECUTION INLINE AS $python$
     from currency import add_bonus
     return add_bonus(a)
-$python$;
+$python$ SET ('TESTDATA/python_udf' AS IMPORT_PATHS);
 
 SELECT udf_2(a) AS result
 FROM numbers

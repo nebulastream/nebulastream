@@ -11,6 +11,7 @@
 # limitations under the License.
 
 add_library(nes-udf
+        src/PythonUdfSettings.cpp
         src/UdfCatalog.cpp
         src/UdfDescriptor.cpp
         src/UdfBridgeRegistry.cpp

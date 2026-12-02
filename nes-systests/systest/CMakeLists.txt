@@ -104,7 +104,7 @@ target_compile_definitions(nes-systest-lib PUBLIC
         TEST_CONFIGURATION_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../configs"
 )
 
-# The binder puts nes-systests/udf/pyudfs on NES_UDF_PATH, where Codon and the Python bridges look up the ENTRYPOINT
+# The binder puts nes-systests/udf/pyudfs on the import paths of all UDFs, where Codon and the Python bridges look up the ENTRYPOINT
 # modules of catalog UDFs.
 if (NES_ENABLE_PYTHON_UDFS)
     target_compile_definitions(nes-systest-lib PUBLIC SYSTEST_PY_UDF_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../udf/pyudfs")

@@ -27,8 +27,6 @@ struct UdfCompilerRegistryArguments
 {
     /// The UDF to compile, as the catalog registers it.
     UdfDescriptor udf;
-    /// Where the compiler looks for the modules that the UDF imports, besides NES_UDF_PATH.
-    std::vector<std::string> importPaths;
 };
 
 using UdfCompilerRegistryReturnType = CompiledInlineUdf;

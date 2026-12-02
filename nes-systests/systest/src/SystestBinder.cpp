@@ -14,7 +14,6 @@
 
 #include <SystestBinder.hpp>
 
-#include <cstdlib> /// NOLINT(misc-include-cleaner) getenv
 #include <expected>
 #include <filesystem>
 #include <memory>
@@ -54,6 +53,7 @@
 #include <QueryId.hpp>
 #include <QueryOptimizer.hpp>
 #include <QueryOptimizerConfiguration.hpp>
+#include <PythonUdfSettings.hpp>
 #include <UdfCatalog.hpp>
 #include <WorkerCatalog.hpp>
 
@@ -96,6 +96,21 @@ void throwOnError(std::expected<T, Exception> result)
 
 }
 
+namespace
+{
+/// Where the UDFs of all tests find their modules: the UDFs of the systests (nes-systests/udf/pyudfs) and the directories of the caller.
+std::vector<std::string> udfImportPaths(const SystestConfiguration& config)
+{
+    std::vector<std::string> paths;
+    if (!std::string_view{SYSTEST_PY_UDF_PATH}.empty())
+    {
+        paths.emplace_back(SYSTEST_PY_UDF_PATH);
+    }
+    paths.append_range(config.udfImportPaths);
+    return paths;
+}
+}
+
 struct SystestBinder::Impl
 {
     explicit Impl(const SystestConfiguration& config)
@@ -103,8 +118,7 @@ struct SystestBinder::Impl
         , sourceCatalog{std::make_shared<SourceCatalog>()}
         , sinkCatalog{std::make_shared<SinkCatalog>()}
         , modelCatalog{std::make_shared<ModelCatalog>()}
-        /// The frontend setting for the modules that Inline UDFs import: the test data's python_udf directory.
-        , udfCatalog{std::make_shared<UdfCatalog>(std::vector<std::string>{(std::filesystem::path{config.testDataDir} / "python_udf").string()})}
+        , udfCatalog{std::make_shared<UdfCatalog>(udfImportPaths(config))}
         , workerCatalog{std::make_shared<WorkerCatalog>()}
         , sourceHandler{sourceCatalog, RequireHostConfig{}}
         , sinkHandler{sinkCatalog, RequireHostConfig{}}
@@ -119,6 +133,7 @@ struct SystestBinder::Impl
               modelCatalog,
               udfCatalog}
     {
+        setPythonUdfSettings(config.pythonUdfSettings);
         for (const auto& [host, data, maxOperators, downstream, workerConfig] : config.clusterConfig.workers)
         {
             workerCatalog->addWorker(host, data, maxOperators, downstream, workerConfig);
@@ -137,21 +152,6 @@ struct SystestBinder::Impl
         for (const auto& udfName : udfCatalog->getUdfNames())
         {
             udfCatalog->removeUdf(udfName);
-        }
-        /// Make the Python UDF modules (nes-systests/udf/pyudfs) importable by the Python bridge. Directories that the caller
-        /// already put on NES_UDF_PATH stay on it, after pyudfs (benchmarks keep their UDF modules outside the repository).
-        if (!std::string_view{SYSTEST_PY_UDF_PATH}.empty())
-        {
-            /// NOLINTNEXTLINE(concurrency-mt-unsafe)
-            const char* existing = std::getenv("NES_UDF_PATH");
-            std::string path{SYSTEST_PY_UDF_PATH};
-            if (existing != nullptr && *existing != '\0' && !std::string_view{existing}.starts_with(SYSTEST_PY_UDF_PATH))
-            {
-                path += ":";
-                path += existing;
-            }
-            /// NOLINTNEXTLINE(concurrency-mt-unsafe,misc-include-cleaner)
-            setenv("NES_UDF_PATH", path.c_str(), /*overwrite=*/1);
         }
         BoundTestFile bound;
         for (const auto& [sql, expectedError] : std::views::zip(setupSql, expectedErrors))

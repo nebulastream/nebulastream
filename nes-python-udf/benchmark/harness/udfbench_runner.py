@@ -10,7 +10,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """Runs the UDFBench scalar UDFs with nes-python-udf-runner: the INLINE UDF without the query engine, on the tiny data held in
-memory, with Codon and with Numba (needs NES_NUMBA_PYTHON). The signatures and entry points come from
+memory, with Codon and with Numba (needs --numba-python). The signatures and entry points come from
 benchmark/UdfBenchCodonNumba.test, the source and argument columns of each UDF from udfbench_numba/udfs.py.
 
 Per UDF and compiler it appends the runner's JSON line (compile and JIT time, ns per row of the first round and the best and
@@ -69,6 +69,7 @@ def main():
     parser.add_argument("--build", default=os.path.join(REPOSITORY, "cmake-build-relwithdebinfo-libstdcxx-none"))
     parser.add_argument("--compilers", default="Codon,Numba")
     parser.add_argument("--udfs", help="comma-separated UDF names (default: all)")
+    parser.add_argument("--numba-python", default="", help="the Python of an environment with Numba")
     parser.add_argument("--rounds", type=int, default=3, help="timed rounds after the first")
     parser.add_argument("--python-compat", action="store_true",
                         help="compile Codon UDFs as COMPILER CODON PYTHON_COMPAT; recorded in each line")
@@ -94,6 +95,8 @@ def main():
                        *udf_arguments, "--input", data, "--rounds", str(arguments.rounds), "--output", output]
             if compiler == "Codon":
                 command += ["--python-compat", "1" if arguments.python_compat else "0"]
+            else:
+                command += ["--numba-python", arguments.numba_python]
             completed = subprocess.run(command, capture_output=True, text=True)
             lines = [line for line in completed.stdout.splitlines() if line.startswith("{")]
             record = json.loads(lines[-1]) if lines else {"error": completed.stderr.strip()[-500:]}

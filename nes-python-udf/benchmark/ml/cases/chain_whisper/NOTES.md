@@ -97,7 +97,7 @@ the feature extractor raise ValueError, so query.test does not use it.
 
 ## Query in NES (query.test)
 
-Both queries pass: `2 queries passed, 0 failed`. NES_UDF_PATH = this directory : ML/lib : ML/generated. Data:
+Both queries pass: `2 queries passed, 0 failed`. `--udf-import-path` for this directory, ML/lib and ML/generated. Data:
 `$ML_MODELS/chain_whisper/data/chain_whisper/clips.csv` (9 rows, written by prepare.py). Venv:
 /data-ssd/lukas/nes-ml-venv-314.
 

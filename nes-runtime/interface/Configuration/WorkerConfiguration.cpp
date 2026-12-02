@@ -233,6 +233,25 @@ const ConfigField<std::string> PYTHON_UDF_PROCESS_NURSERY{
     },
     std::string{},
     "the default of PyPy"};
+
+const ConfigField<std::string> PYTHON_UDF_NUMBA_PYTHON{
+    Identifier::parse("numba_python"),
+    "The Python executable of an environment with Numba, which INLINE UDFs with COMPILER NUMBA need. Default: none",
+    [](const ConfigLiteral& literal) { return tryGetOr<std::string>(literal, expectedType<std::string>()); },
+    std::string{}};
+
+const ConfigField<bool> PYTHON_UDF_COMPILE_CACHE{
+    Identifier::parse("compile_cache"),
+    "Keep compiled INLINE UDFs in $XDG_CACHE_HOME/nebulastream/udf-cache (or ~/.cache/nebulastream/udf-cache) and reuse them while their "
+    "source and the modules they import are unchanged",
+    true};
+
+const ConfigField<uint64_t> PYTHON_UDF_COMPILE_CACHE_MEGABYTES{
+    Identifier::parse("compile_cache_megabytes"),
+    "Size limit of the compile cache in MB. The least recently used UDFs are removed first",
+    [](const ConfigLiteral& literal)
+    { return tryGetOr<int64_t>(literal, expectedType<uint64_t>()).and_then(narrowConfigValue<int64_t, uint64_t>); },
+    uint64_t{4096}};
 /// NOLINTEND(bugprone-throwing-static-initialization)
 
 }
@@ -257,7 +276,10 @@ Schema<QualifiedErasedConfigField, Ordered> WorkerConfiguration::getConfigSchema
             PYTHON_UDF_PROCESS_VENV,
             PYTHON_UDF_PROCESS_PROTOCOL,
             PYTHON_UDF_PROCESS_CPUS,
-            PYTHON_UDF_PROCESS_NURSERY));
+            PYTHON_UDF_PROCESS_NURSERY,
+            PYTHON_UDF_NUMBA_PYTHON,
+            PYTHON_UDF_COMPILE_CACHE,
+            PYTHON_UDF_COMPILE_CACHE_MEGABYTES));
 }
 
 WorkerConfiguration WorkerConfiguration::fromConfig(const InstantiatedConfig& config)
@@ -277,6 +299,22 @@ WorkerConfiguration WorkerConfiguration::fromConfig(const InstantiatedConfig& co
         config.get(PYTHON_UDF_PROCESS_VENV),
         config.get(PYTHON_UDF_PROCESS_PROTOCOL),
         config.get(PYTHON_UDF_PROCESS_CPUS),
-        config.get(PYTHON_UDF_PROCESS_NURSERY)};
+        config.get(PYTHON_UDF_PROCESS_NURSERY),
+        config.get(PYTHON_UDF_NUMBA_PYTHON),
+        config.get(PYTHON_UDF_COMPILE_CACHE),
+        config.get(PYTHON_UDF_COMPILE_CACHE_MEGABYTES)};
+}
+
+PythonUdfSettings WorkerConfiguration::getPythonUdfSettings() const
+{
+    return {
+        .venv = pythonUdfVenv,
+        .processes = pythonUdfProcesses != 0 ? pythonUdfProcesses : queryEngine.numberOfWorkerThreads,
+        .processVenv = pythonUdfProcessVenv,
+        .processProtocol = pythonUdfProcessProtocol,
+        .processCpus = pythonUdfProcessCpus,
+        .numbaPython = pythonUdfNumbaPython,
+        .compileCache = pythonUdfCompileCache,
+        .compileCacheMegabytes = pythonUdfCompileCacheMegabytes};
 }
 }

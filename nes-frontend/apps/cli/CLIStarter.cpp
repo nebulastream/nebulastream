@@ -918,8 +918,8 @@ int main(int argc, char** argv)
         program.add_argument("--udf-import-path")
             .append()
             .default_value(std::vector<std::string>{})
-            .help("A directory in which INLINE Python UDFs find the modules they import, besides NES_UDF_PATH. May be repeated. "
-                  "The UDFs are compiled when they are registered (CREATE FUNCTION).");
+            .help("A directory in which Python UDFs find the modules they import, after the IMPORT_PATHS of the UDF. May be repeated. "
+                  "INLINE UDFs are compiled when they are registered (CREATE FUNCTION), the others need the directory on the worker.");
         program.add_argument("-t").help(
             "Path to the topology file, or '-' to read from stdin. "
             "Resolution order: 1) -t flag, 2) NES_TOPOLOGY_FILE env, 3) topology.yaml/topology.yml in working directory");

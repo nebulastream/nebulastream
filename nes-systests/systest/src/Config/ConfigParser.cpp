@@ -97,6 +97,10 @@ void configureArgumentParser(ArgumentParser& program)
     program.add_argument("-l", "--list").flag().help("list all discovered tests and test groups");
     program.add_argument("--log-path").help("set the logging path");
     program.add_argument("-d", "--debug").flag().help("dump the query plan and enable debug logging");
+    program.add_argument("--udf-import-path")
+        .append()
+        .default_value(std::vector<std::string>{})
+        .help("a directory in which Python UDFs find the modules they import, besides the ones of the systests; may be repeated");
     program.add_argument("--data").help("path to the directory where input CSV files are stored");
     program.add_argument("-w", "--workerConfig").help("load worker config file (.yaml)");
     program.add_argument("-q", "--queryCompilerConfig").help("load query compiler config file (.yaml)");
@@ -583,6 +587,7 @@ void validateWorkerOptimizerConfig(NES::SystestConfiguration& config)
         std::cerr << "Invalid worker/optimizer configuration arguments: " << fmt::format("{}", workerOptimizerConfig.error()) << '\n';
         std::exit(EXIT_FAILURE); ///NOLINT(concurrency-mt-unsafe)
     }
+    config.pythonUdfSettings = workerOptimizerConfig->worker.workerConfiguration.getPythonUdfSettings();
     config.queryOptimizerConfig = std::move(workerOptimizerConfig)->queryOptimizer;
 }
 
@@ -617,6 +622,7 @@ SystestConfiguration parseConfig(const int argc, const char** argv)
     applyBenchmarkMode(program, config);
     applyDebugMode(program);
     applyInputLocations(program, config);
+    config.udfImportPaths = program.get<std::vector<std::string>>("--udf-import-path");
     applyTestLocations(program, config);
     applyGroupSelection(program, config);
     applyExecutionOptions(program, config);

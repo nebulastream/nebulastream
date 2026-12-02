@@ -31,7 +31,7 @@ run_one() {
         "$repo/nes-systests/configs/topologies/single-node.yaml" > "$dir/topology.yaml"
     local test
     test=$(python3 "$here/gen_stage2_sizes_test.py" "$kaggle" "${video%_*}" "${video##*_}")
-    (cd "$here" && NES_UDF_PATH=$here/udfs taskset -c "$cpus" "$build/nes-systests/systest/systest" -t "$test" \
+    (cd "$here" && taskset -c "$cpus" "$build/nes-systests/systest/systest" -t "$test" --udf-import-path "$here/udfs" \
         --clusterConfig "$dir/topology.yaml" --workingDir "$dir/work" -- \
         --worker.python_udf.venv="$build/nes-systests/systest/udf-process-venv" \
         --worker.default_query_execution.execution_mode=INTERPRETER \

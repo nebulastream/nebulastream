@@ -25,6 +25,7 @@
 #include <QueryEngineConfiguration.hpp>
 #include <QueryExecutionConfiguration.hpp>
 #include <WorkerNetworkConfiguration.hpp>
+#include <PythonUdfSettings.hpp>
 
 namespace NES
 {
@@ -49,7 +50,10 @@ struct WorkerConfiguration
         std::string pythonUdfProcessVenv = {},
         std::string pythonUdfProcessProtocol = "ARROW_IPC",
         std::string pythonUdfProcessCpus = {},
-        std::string pythonUdfProcessNursery = {})
+        std::string pythonUdfProcessNursery = {},
+        std::string pythonUdfNumbaPython = {},
+        bool pythonUdfCompileCache = true,
+        uint64_t pythonUdfCompileCacheMegabytes = 4096)
         : queryEngine(queryEngine)
         , defaultQueryExecution(defaultQueryExecution)
         , network(network)
@@ -65,6 +69,9 @@ struct WorkerConfiguration
         , pythonUdfProcessProtocol(std::move(pythonUdfProcessProtocol))
         , pythonUdfProcessCpus(std::move(pythonUdfProcessCpus))
         , pythonUdfProcessNursery(std::move(pythonUdfProcessNursery))
+        , pythonUdfNumbaPython(std::move(pythonUdfNumbaPython))
+        , pythonUdfCompileCache(pythonUdfCompileCache)
+        , pythonUdfCompileCacheMegabytes(pythonUdfCompileCacheMegabytes)
     {
     }
 
@@ -114,6 +121,16 @@ struct WorkerConfiguration
     /// which is 4 MB. A process writes through its nursery again and again, so the nurseries of all processes that share a level 3
     /// cache must fit in that cache. If they do not fit, each process becomes up to three times slower. CPython ignores the value.
     std::string pythonUdfProcessNursery;
+
+    /// The Python executable of an environment with Numba, for INLINE UDFs with COMPILER NUMBA.
+    std::string pythonUdfNumbaPython;
+
+    /// Whether the compiled INLINE UDFs are kept on disk, and how much of them.
+    bool pythonUdfCompileCache;
+    uint64_t pythonUdfCompileCacheMegabytes;
+
+    /// The options of python_udf for the code that runs and compiles the UDFs.
+    [[nodiscard]] PythonUdfSettings getPythonUdfSettings() const;
 
     static WorkerConfiguration fromConfig(const InstantiatedConfig& config);
 };

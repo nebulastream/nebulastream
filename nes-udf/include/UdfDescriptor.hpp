@@ -25,6 +25,7 @@
 
 #include <DataTypes/DataType.hpp>
 #include <Util/Reflection.hpp>
+#include <UdfModulePaths.hpp>
 
 namespace NES
 {
@@ -118,6 +119,7 @@ class UdfDescriptor
     /// Set for an aggregate UDF (CREATE AGGREGATE FUNCTION): NES keeps the argument rows of each group and window, and the
     /// entry point is `lower`, which gets them once per group and window and returns `returnType`.
     bool aggregate;
+    UdfModulePaths modulePaths;
 
     UdfDescriptor(
         std::string name,
@@ -134,7 +136,8 @@ class UdfDescriptor
         bool pythonCompat = false,
         std::vector<std::string> argNames = {},
         std::vector<UdfReturnColumn> returnColumns = {},
-        bool aggregate = false)
+        bool aggregate = false,
+        UdfModulePaths modulePaths = {})
         : name(std::move(name))
         , path(std::move(path))
         , entrypoint(std::move(entrypoint))
@@ -150,6 +153,7 @@ class UdfDescriptor
         , argNames(std::move(argNames))
         , returnColumns(std::move(returnColumns))
         , aggregate(aggregate)
+        , modulePaths(std::move(modulePaths))
     {
     }
 
@@ -212,6 +216,8 @@ public:
 
     /// True for a UDF created with CREATE AGGREGATE FUNCTION: it is called in the SELECT list of a windowed aggregation.
     [[nodiscard]] bool isAggregateFunction() const { return aggregate; }
+
+    [[nodiscard]] const UdfModulePaths& getModulePaths() const { return modulePaths; }
 
     bool operator==(const UdfDescriptor&) const = default;
 };

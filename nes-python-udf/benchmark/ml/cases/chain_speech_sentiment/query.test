@@ -11,7 +11,7 @@
 # digits, so that the result does not depend on the last bits of the inference backend.
 # Rows: the 5 LibriSpeech clips and the 1 s silence clip of cases/audio_wav2vec2 (16 kHz), as written by prepare.py to
 # $ML_MODELS/chain_speech_sentiment/data/chain_speech_sentiment/clips.csv (run systest with --data on its parent
-# directory and NES_UDF_PATH=<this directory>:ML/lib:ML/generated, see NOTES.md).
+# directory and --udf-import-path for this directory, ML/lib and ML/generated, see NOTES.md).
 # Expected results: the port chain in CPython with onnxruntime (prepare.py prints them).
 # groups: [PythonUdf, Inference]
 

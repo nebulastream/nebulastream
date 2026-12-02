@@ -48,6 +48,8 @@ struct UdfProcessCall
     std::optional<std::string> body;
     std::vector<std::string> parameterNames;
     std::vector<UdfProcessArgument> arguments;
+    /// Directories of the modules of the UDF.
+    std::vector<std::string> importPaths{};
 };
 
 [[nodiscard]] std::string serializeUdfProcessCalls(const std::vector<UdfProcessCall>& calls);

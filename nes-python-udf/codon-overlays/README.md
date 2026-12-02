@@ -1,11 +1,11 @@
 # Codon overlays for pure-Python libraries
 
 Codon UDFs can import pure-Python libraries, e.g. CPython's standard library, from the directories in
-`NES_CODON_PYTHON_PATH`. Most library code compiles as it is; missing Python features are fixed in the Codon fork.
+its option `LIBRARY_PATHS` (`CREATE FUNCTION ... SET ('/usr/lib/python3.14' AS LIBRARY_PATHS)`). Most library code compiles as it is; missing Python features are fixed in the Codon fork.
 An overlay is the last resort, for code that is native in CPython or that does not fit Codon's static types (for
 example an object whose method is replaced per object).
 
-`NES_CODON_PYTHON_OVERLAYS` (':'-separated) names overlay directories. When Codon loads a library module, NES looks
+The option `OVERLAY_PATHS` (':'-separated) names overlay directories. When Codon loads a library module, NES looks
 for a file at the same path relative to an overlay directory, e.g. `cpython-3.14/ipaddress.py` for
 `/usr/lib/python3.14/ipaddress.py`. Codon merges its top-level statements into the module before type checking:
 

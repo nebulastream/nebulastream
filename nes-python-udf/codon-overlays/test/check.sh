@@ -4,7 +4,7 @@
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$(mktemp)
-NES_CODON_PYTHON_PATH=$HERE/lib NES_CODON_PYTHON_OVERLAYS=$HERE/ov "$1/nes-python-udf/benchmark/runner/nes-python-udf-runner" \
+"$1/nes-python-udf/benchmark/runner/nes-python-udf-runner" --library-path "$HERE/lib" --overlay-path "$HERE/ov" \
   --compiler Codon --entrypoint o1.udf --import-path "$HERE/udf" --returns VARSIZED --input "$HERE/rows.tsv" --rounds 0 \
   --arg column:0:VARSIZED --output "$OUT" > /dev/null
 diff "$OUT" "$HERE/expected.txt" && echo "overlay merge: ok"

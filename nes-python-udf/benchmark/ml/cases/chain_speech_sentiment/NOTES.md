@@ -65,8 +65,8 @@ Run (from the repository root, after prepare.py):
 
 ```bash
 ML=nes-python-udf/benchmark/ml BUILD=cmake-build-relwithdebinfo-libstdcxx-none
-NES_UDF_PATH=$PWD/$ML/cases/chain_speech_sentiment:$PWD/$ML/lib:$PWD/$ML/generated \
-  $BUILD/nes-systests/systest/systest -t $ML/cases/chain_speech_sentiment/query.test \
+$BUILD/nes-systests/systest/systest -t $ML/cases/chain_speech_sentiment/query.test \
+  --udf-import-path $PWD/$ML/cases/chain_speech_sentiment --udf-import-path $PWD/$ML/lib --udf-import-path $PWD/$ML/generated \
   --data /data-ssd/lukas/nes-ml-models/chain_speech_sentiment/data --workingDir /tmp/chain-speech-sentiment \
   -c nes-python-udf/benchmark/harness/single-node.yaml -- --worker.query_engine.number_of_worker_threads=1 \
   --worker.python_udf.venv=/data-ssd/lukas/nes-ml-venv-314

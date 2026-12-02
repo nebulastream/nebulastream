@@ -39,10 +39,10 @@ constexpr size_t BUFFERS_PER_PROCESS = 256;
 /// How long a source waits for a buffer before it checks for a stop request.
 constexpr auto BUFFER_WAIT = std::chrono::milliseconds(25);
 
-/// The protocol of NES_UDF_PROCESS_PROTOCOL, which the worker sets from worker.python_udf.process_protocol.
+/// The protocol of worker.python_udf.process_protocol.
 [[nodiscard]] UdfProcessProtocol protocol();
 
-/// NES_UDF_PROCESSES, which the worker sets from worker.python_udf.processes or its number of worker threads; 1 without it.
+/// worker.python_udf.processes, or the number of worker threads.
 [[nodiscard]] size_t numberOfProcesses();
 
 /// A Python process and the socket to it, which is its file descriptor 3.
@@ -57,7 +57,7 @@ struct Process
 /// NES_UDF_SHARED_PROCESSES=1: the UDF operators of the worker share its processes instead of starting their own.
 [[nodiscard]] bool sharedProcesses();
 
-/// Starts a Python process that runs `program`: the python of NES_UDF_PROCESS_VENV or else NES_UDF_VENV, otherwise python3 on the
+/// Starts a Python process that runs `program`: the python of worker.python_udf.process_venv or else venv, otherwise python3 on the
 /// PATH. `sharedFd` and `poolFd`, if not -1, become the file descriptors 4 and 5 of the process. Does not wait for the program to start.
 /// With sharedProcesses() and a `sharedFd`, no process starts: the host process `index` of the worker, which starts on first use, runs
 /// the program next to the ones of the other UDF operators, and the socket of the result is one of the operator alone.

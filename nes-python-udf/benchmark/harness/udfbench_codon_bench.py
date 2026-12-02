@@ -10,7 +10,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """Runs benchmark/UdfBenchCodonNumba.test (UDFBench scalar UDFs as INLINE, Codon), or with --test UdfBenchNumba.test the same
-with Numba (COMPILER NUMBA; needs NES_NUMBA_PYTHON), and writes per UDF:
+with Numba (COMPILER NUMBA; needs --numba-python), and writes per UDF:
 
 - the compile time of CREATE FUNCTION (the frontend's "Compiled ... with Codon in" line with its phases, or "... with Numba
   in"), in the order of the test, so the first Codon UDF also loads the Codon stdlib;
@@ -53,6 +53,7 @@ def main():
     parser.add_argument("--experiment", required=True)
     parser.add_argument("--build", default=os.path.join(REPOSITORY, "cmake-build-relwithdebinfo-libstdcxx-none"))
     parser.add_argument("--rounds", type=int, default=2)
+    parser.add_argument("--numba-python", default="", help="the Python of an environment with Numba")
     parser.add_argument("--query-timeout", type=int, default=1200, help="seconds; stem on the x10 data takes minutes")
     parser.add_argument("--scratch", required=True, help="directory for the systest working directory and output")
     parser.add_argument("--test", default=TEST, help="the benchmark test (default: UdfBenchCodonNumba.test); for "
@@ -92,7 +93,8 @@ def run(arguments):
     command = [os.path.join(arguments.build, "nes-systests/systest/systest"), "-t", arguments.test, "--data", DATA,
                "--workingDir", run_dir + "/work", "--log-path", run_dir + "/log.txt", "-b", "--benchmark-rounds",
                str(arguments.rounds), "--query-timeout", str(arguments.query_timeout), "-c", os.path.join(HARNESS, "single-node.yaml"), "--",
-               "--worker.query_engine.number_of_worker_threads=1"]
+               "--worker.query_engine.number_of_worker_threads=1",
+               *([f"--worker.python_udf.numba_python={arguments.numba_python}"] if arguments.numba_python else [])]
     started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     with open(run_dir + "/out.txt", "w") as output:
         return_code = subprocess.run(command, stdout=output, stderr=subprocess.STDOUT).returncode

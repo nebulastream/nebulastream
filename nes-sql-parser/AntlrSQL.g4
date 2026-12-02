@@ -90,7 +90,8 @@ createFunctionDefinition: aggregate=AGGREGATE? FUNCTION udfName=identifier '(' (
                           RETURNS (returnType=typeDefinition | TABLE '(' functionReturnColumn (',' functionReturnColumn)* ')')
                           (LANGUAGE language=identifier)?
                           (EXECUTION execution=identifier (COMPILER compiler=identifier pythonCompat=PYTHON_COMPAT?)?)?
-                          (ENTRYPOINT entrypoint=STRING | AS body=PYTHON_BODY);
+                          (ENTRYPOINT entrypoint=STRING | AS body=PYTHON_BODY)
+                          optionsClause?;
 /// A VARSIZED or CHAR argument followed by BYTES reaches the function as raw bytes instead of a str.
 functionArgField: name=identifier typeDefinition nullableDefinition? (representation=identifier)?;
 /// A column of a table-valued UDF (RETURNS TABLE); nullable unless declared NOT NULL.

@@ -254,7 +254,8 @@ LogicalOperator splitOutOfProcessUdfOperator(DecompositionContext& context, cons
             .entrypoint = descriptor.getEntrypoint(),
             .body = std::nullopt,
             .parameterNames = {},
-            .arguments = {}};
+            .arguments = {},
+            .importPaths = descriptor.getModulePaths().imports};
         if (const auto& source = descriptor.getSource())
         {
             description.body = source->body;

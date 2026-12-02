@@ -1,6 +1,6 @@
 # name: udf/NumbaInline.test
 # description: INLINE UDFs compiled with Numba (COMPILER NUMBA): bodies and an entry point, integer and string arguments and
-# results, ASCII and other text, NULL for a NOT NULL argument, and a Numba and a Codon UDF in one query. Needs NES_NUMBA_PYTHON.
+# results, ASCII and other text, NULL for a NOT NULL argument, and a Numba and a Codon UDF in one query. Needs worker.python_udf.numba_python.
 # groups: [Numba]
 
 CREATE LOGICAL SOURCE words(id INT64 NOT NULL, w VARSIZED);

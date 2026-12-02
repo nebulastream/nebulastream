@@ -33,6 +33,7 @@
 #include <ErrorHandling.hpp>
 #include <PythonUdfCompiler.hpp>
 #include <UdfCompilerRegistry.hpp>
+#include <PythonUdfSettings.hpp>
 #include <UdfDescriptor.hpp>
 
 namespace NES
@@ -144,12 +145,12 @@ CompiledInlineUdf NumbaUdfCompiler::createNumba(UdfCompilerRegistryArguments arg
     auto returnType = udf.getReturnType();
     returnType.nullable = true;
 
-    /// NOLINTNEXTLINE(concurrency-mt-unsafe)
-    const auto* const python = std::getenv("NES_NUMBA_PYTHON");
-    if (python == nullptr || *python == '\0')
+    const auto python = getPythonUdfSettings().numbaPython;
+    if (python.empty())
     {
         throw QueryCompilerError(
-            "Numba UDF '{}': COMPILER NUMBA needs NES_NUMBA_PYTHON, the Python executable of an environment with Numba", udf.getName());
+            "Numba UDF '{}': COMPILER NUMBA needs worker.python_udf.numba_python, the Python executable of an environment with Numba",
+            udf.getName());
     }
     const auto directory = std::filesystem::temp_directory_path() / fmt::format("nes-numba-{}-{}", ::getpid(), id);
     std::filesystem::create_directories(directory);
@@ -169,7 +170,7 @@ CompiledInlineUdf NumbaUdfCompiler::createNumba(UdfCompilerRegistryArguments arg
             jsonList(typeNames),
             fmt::join(bodyNullable, ", "),
             jsonString(magic_enum::enum_name(returnType.type)),
-            jsonList(codonImportPaths(arguments.importPaths)));
+            jsonList(udf.getModulePaths().imports));
     }
     const auto start = std::chrono::steady_clock::now();
     const auto command = fmt::format(

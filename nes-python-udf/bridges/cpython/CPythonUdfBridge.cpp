@@ -16,7 +16,7 @@
  * One .so serves all Python UDFs; ENTRYPOINT is a "module.function" string resolved per UDF.
  * Embeds CPython, which has a GIL: init once, release it, and bracket every entry point in
  * PyGILState_Ensure/Release. Batches reach Python through pyarrow, which must be importable (from
- * NES_UDF_VENV). A Python exception becomes UDF_ERROR; a hard failure (segfault, os._exit) is not
+ * the venv of set_udf_environment). A Python exception becomes UDF_ERROR; a hard failure (segfault, os._exit) is not
  * contained here -- that's the job of the out-of-process backend.
  */
 
@@ -26,6 +26,7 @@
 #include <dlfcn.h>
 #include <pthread.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
@@ -101,6 +102,7 @@ struct UdfCtx
     std::string entrypoint; /* "module.function", or empty for a UDF from source */
     std::string source;
     std::string functionName;
+    std::string importPaths; /* directories of the modules of the UDF, separated by ':' */
     std::vector<int> argTypes;
     std::vector<char> bytesParameters; /* for each argument, if a VARSIZED or CHAR value stays raw bytes (declared with BYTES) */
     std::vector<char> notNullParameters; /* for each argument, if it is declared NOT NULL: None in it gives None without a call */
@@ -193,11 +195,14 @@ char* dupString(const std::string& text)
     return copy;
 }
 
-/* Puts the venv and the UDF modules on sys.path of the current interpreter. GIL held. */
-void addSearchPaths()
+/* Set once by set_udf_environment, before the interpreter starts. */
+std::string g_environment;
+
+/* Puts the packages of the venv on sys.path of the current interpreter. GIL held. */
+void addEnvironment()
 {
     /* Opt-in venv for third-party packages (e.g. onnxruntime) not on the system Python's site-packages.
-     * NES_UDF_VENV names a `python -m venv` directory; unset (the default) leaves the embedded interpreter
+     * set_udf_environment names a `python -m venv` directory; "" (the default) leaves the embedded interpreter
      * exactly as if this code did not exist -- system-local Python and its own site-packages only.
      *
      * A `python -m venv` names its one version-specific dir after whichever interpreter created it (e.g.
@@ -206,10 +211,10 @@ void addSearchPaths()
      * CPython minor built the bridge. A *compiled* extension inside the venv still needs a matching ABI;
      * scanning does not (and cannot) relax that -- it only stops an unrelated version-number mismatch from
      * hiding an otherwise-portable pure-Python package. */
-    if (const char* venv = std::getenv("NES_UDF_VENV"); venv != nullptr && *venv != '\0')
+    if (!g_environment.empty())
     {
         std::error_code errorCode;
-        for (const auto& entry : std::filesystem::directory_iterator(std::filesystem::path(venv) / "lib", errorCode))
+        for (const auto& entry : std::filesystem::directory_iterator(std::filesystem::path(g_environment) / "lib", errorCode))
         {
             if (errorCode || !entry.is_directory() || !entry.path().filename().string().starts_with("python"))
             {
@@ -225,33 +230,34 @@ void addSearchPaths()
             break;
         }
     }
+}
 
-    /* Make the UDF modules importable. NES_UDF_PATH holds the dirs containing them, separated by ':' as Codon
-     * (codonImportPaths) and the UDF processes read it. Inserted last so they end up frontmost, in their order -- a
-     * user's own UDF module always shadows a same-named venv package. */
-    const char* env = std::getenv("NES_UDF_PATH");
-    const std::string path = (env != nullptr && *env != '\0') ? env : ".";
-    if (PyObject* sysPath = PySys_GetObject("path"))
+/* Puts the directories `paths` (separated by ':'; none means the working directory) on sys.path of the current interpreter, unless they are
+ * on it: at the front and in their order, so that the modules of a UDF shadow same-named packages of the venv. sys.path and the imported
+ * modules belong to the interpreter, so UDFs with different directories still share them. GIL held. */
+void addImportPaths(const std::string& paths)
+{
+    PyObject* sysPath = PySys_GetObject("path"); /* borrowed */
+    if (sysPath == nullptr)
     {
-        Py_ssize_t position = 0;
-        size_t begin = 0;
-        while (begin <= path.size())
-        {
-            const auto end = path.find(':', begin);
-            const auto directory = path.substr(begin, end == std::string::npos ? std::string::npos : end - begin);
-            if (!directory.empty())
-            {
-                PyObject* entry = PyUnicode_FromString(directory.c_str());
-                PyList_Insert(sysPath, position++, entry);
-                Py_DECREF(entry);
-            }
-            if (end == std::string::npos)
-            {
-                break;
-            }
-            begin = end + 1;
-        }
+        return;
     }
+    const std::string all = paths.empty() ? "." : paths;
+    Py_ssize_t position = 0;
+    for (size_t begin = 0; begin <= all.size();)
+    {
+        const auto end = std::min(all.find(':', begin), all.size());
+        if (PyObject* entry = end > begin ? PyUnicode_FromString(all.substr(begin, end - begin).c_str()) : nullptr; entry != nullptr)
+        {
+            if (PySequence_Contains(sysPath, entry) == 0)
+            {
+                PyList_Insert(sysPath, position++, entry);
+            }
+            Py_DECREF(entry);
+        }
+        begin = end + 1;
+    }
+    PyErr_Clear();
 }
 
 void initPythonOnce()
@@ -288,7 +294,7 @@ void initPythonOnce()
         PyEval_SaveThread(); /* release the GIL so PyGILState_Ensure works from any thread */
     }
     const PyGILState_STATE gil = PyGILState_Ensure();
-    addSearchPaths();
+    addEnvironment();
     g_pyReady = true;
     PyGILState_Release(gil);
 }
@@ -340,7 +346,7 @@ bool enterIsolated()
             PyGILState_Release(gil);
             return false;
         }
-        addSearchPaths();
+        addEnvironment();
         PyEval_SaveThread();
         PyEval_RestoreThread(main);
         PyGILState_Release(gil);
@@ -543,6 +549,7 @@ UdfInstance* registerCallable(PyObject* function, UdfCtx description, char** err
  * if that fails. GIL held. */
 PyObject* loadCallable(const UdfCtx& ctx)
 {
+    addImportPaths(ctx.importPaths);
     if (!ctx.entrypoint.empty())
     {
         const auto dot = ctx.entrypoint.rfind('.');
@@ -830,7 +837,13 @@ int writeResult(
 
 }
 
-extern "C" UdfInstance* initialize_udf(const char* entrypoint, int argc, const int* arg_type_codes, int return_type_code, char** errormessage)
+extern "C" void set_udf_environment(const char* environment)
+{
+    g_environment = environment != nullptr ? environment : "";
+}
+
+extern "C" UdfInstance* initialize_udf(
+    const char* entrypoint, const char* import_paths, int argc, const int* arg_type_codes, int return_type_code, char** errormessage)
 {
     if (errormessage != nullptr)
     {
@@ -859,6 +872,8 @@ extern "C" UdfInstance* initialize_udf(const char* entrypoint, int argc, const i
         return nullptr;
     }
 
+    const std::string importPaths = import_paths != nullptr ? import_paths : "";
+    addImportPaths(importPaths);
     PyObject* module = PyImport_ImportModule(full.substr(0, dot).c_str());
     if (module == nullptr)
     {
@@ -874,6 +889,7 @@ extern "C" UdfInstance* initialize_udf(const char* entrypoint, int argc, const i
 
     UdfCtx description;
     description.entrypoint = full;
+    description.importPaths = importPaths;
     setArgumentTypes(description, arg_type_codes, argc);
     description.returnType = return_type_code;
     UdfInstance* const udf = registerCallable(function, std::move(description), errormessage);
@@ -882,7 +898,13 @@ extern "C" UdfInstance* initialize_udf(const char* entrypoint, int argc, const i
 }
 
 extern "C" UdfInstance* initialize_udf_from_source(
-    const char* source, const char* function_name, int argc, const int* arg_type_codes, int return_type_code, char** errormessage)
+    const char* source,
+    const char* function_name,
+    const char* import_paths,
+    int argc,
+    const int* arg_type_codes,
+    int return_type_code,
+    char** errormessage)
 {
     if (errormessage != nullptr)
     {
@@ -901,6 +923,8 @@ extern "C" UdfInstance* initialize_udf_from_source(
 
     const std::string sourceText = (source != nullptr) ? source : "";
     const std::string funcName = (function_name != nullptr) ? function_name : "";
+    const std::string importPaths = import_paths != nullptr ? import_paths : "";
+    addImportPaths(importPaths);
 
     /* Executed in a fresh dict rather than imported as a module: each inline UDF gets its own private
      * namespace, so same-named helpers defined by two different inline UDF bodies never collide. */
@@ -936,6 +960,7 @@ extern "C" UdfInstance* initialize_udf_from_source(
     UdfCtx description;
     description.source = sourceText;
     description.functionName = funcName;
+    description.importPaths = importPaths;
     setArgumentTypes(description, arg_type_codes, argc);
     description.returnType = return_type_code;
     UdfInstance* const udf = registerCallable(function, std::move(description), errormessage);

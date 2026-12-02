@@ -360,7 +360,8 @@ std::expected<CreateFunctionStatementResult, Exception> UdfStatementHandler::ope
             statement.pythonCompat,
             statement.argNames,
             statement.returnColumns,
-            statement.aggregate);
+            statement.aggregate,
+            statement.modulePaths);
     }
     catch (const Exception& e)
     {

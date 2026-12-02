@@ -14,7 +14,7 @@ x10 data, one worker thread, with nautilus_perf so that perf resolves the genera
 
 Usage: udf_perf_profile.py --udf NAME --compiler codon|numba --out DIR. Writes DIR/<udf>-<compiler>.report.txt (the hottest
 symbols of the worker thread by DSO) and DIR/<udf>-<compiler>.annotate.txt (the machine code of the hottest generated function), and keeps the perf
-data. Numba needs NES_NUMBA_PYTHON.
+data. Numba needs --numba-python.
 """
 
 import argparse
@@ -47,6 +47,7 @@ def main():
     parser.add_argument("--udf", required=True)
     parser.add_argument("--compiler", choices=["codon", "numba"], required=True)
     parser.add_argument("--out", required=True)
+    parser.add_argument("--numba-python", default="", help="the Python of an environment with Numba")
     parser.add_argument("--build", default=os.path.join(REPOSITORY, "cmake-build-relwithdebinfo-libstdcxx-none"))
     arguments = parser.parse_args()
     os.makedirs(arguments.out, exist_ok=True)
@@ -58,7 +59,8 @@ def main():
         subprocess.run(["perf", "record", "-k", "1", "-F", "2999", "-o", data, "--",
                         os.path.join(arguments.build, "nes-systests/systest/systest"), "-t", test, "--data", "/dev/shm/streamudfbench-data",
                         "--workingDir", work, "--query-timeout", "1200", "-c", os.path.join(HARNESS, "single-node.yaml"), "--",
-                        "--worker.query_engine.number_of_worker_threads=1", "--worker.default_query_execution.nautilus_perf=true"],
+                        "--worker.query_engine.number_of_worker_threads=1", "--worker.default_query_execution.nautilus_perf=true",
+                        *([f"--worker.python_udf.numba_python={arguments.numba_python}"] if arguments.numba_python else [])],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     finally:
         os.remove(test)

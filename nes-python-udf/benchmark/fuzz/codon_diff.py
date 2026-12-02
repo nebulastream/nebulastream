@@ -351,10 +351,13 @@ def run_nes(options, header, module, work, rows_tsv, out_path):
         command += ["--arg", f"column:{index}:{kind}"]
     if options.compiler == "Codon":
         command += ["--python-compat", "1" if options.python_compat else "0"]
-    environment = dict(os.environ)
+        for path in options.library_path:
+            command += ["--library-path", path]
+        for path in options.overlay_path:
+            command += ["--overlay-path", path]
     if options.compiler == "Numba":
-        environment["NES_NUMBA_PYTHON"] = options.numba_python
-    return subprocess.run(command, capture_output=True, text=True, timeout=options.timeout, env=environment), command
+        command += ["--numba-python", options.numba_python]
+    return subprocess.run(command, capture_output=True, text=True, timeout=options.timeout), command
 
 
 BABELFISH_WRAPPER = r'''
@@ -635,7 +638,9 @@ def main():
     parser.add_argument("--max-diffs", type=int, default=50)
     parser.add_argument("--build", default=os.path.join(REPOSITORY, "cmake-build-relwithdebinfo-libstdcxx-none"))
     parser.add_argument("--compiler", default="Codon", choices=sorted(TARGETS))
-    parser.add_argument("--numba-python", default=os.environ.get("NES_NUMBA_PYTHON"), help="Python with Numba (Numba)")
+    parser.add_argument("--numba-python", default=None, help="Python with Numba (Numba)")
+    parser.add_argument("--library-path", action="append", default=[], help="directory of pure-Python libraries (Codon, LIBRARY_PATHS)")
+    parser.add_argument("--overlay-path", action="append", default=[], help="directory of overlays for them (Codon, OVERLAY_PATHS)")
     parser.add_argument("--babelfish", default="/data-ssd/lukas/babelfish", help="Babelfish checkout (Babelfish)")
     parser.add_argument("--java", default="/home/lukas-ldap.linux/tools/graalvm/bin/java", help="GraalVM 25 java (Babelfish)")
     parser.add_argument("--lpython", default=None, help="the lpython binary (LPython)")
