@@ -21,6 +21,7 @@
 #include <string>
 #include <utility>
 #include <UnicodeTables.hpp>
+#include <NESCodonPlugin/ShortText.hpp>
 #include <simdutf.h>
 #include <utf8proc.h>
 
@@ -313,16 +314,26 @@ extern "C" int64_t nes_unicode_normalize(const uint8_t* data, const int64_t size
 
 extern "C" int64_t nes_unicode_count(const uint8_t* data, const int64_t size)
 {
-    return static_cast<int64_t>(simdutf::count_utf8(reinterpret_cast<const char*>(data), static_cast<size_t>(size)));
+    const auto* text = reinterpret_cast<const char*>(data);
+    const auto length = static_cast<size_t>(size);
+    return static_cast<int64_t>(
+        length <= NESCodonPlugin::ShortTextSize ? NESCodonPlugin::countShortCodePoints(text, length) : simdutf::count_utf8(text, length));
 }
 
 extern "C" int64_t nes_unicode_is_ascii(const uint8_t* data, const int64_t size)
 {
-    return simdutf::validate_ascii(reinterpret_cast<const char*>(data), static_cast<size_t>(size)) ? 1 : 0;
+    const auto* text = reinterpret_cast<const char*>(data);
+    const auto length = static_cast<size_t>(size);
+    return (length <= NESCodonPlugin::ShortTextSize ? NESCodonPlugin::isShortAscii(text, length) : simdutf::validate_ascii(text, length)) ? 1 : 0;
 }
 
 extern "C" int64_t nes_unicode_offset(const uint8_t* data, const int64_t size, const int64_t index)
 {
+    if (static_cast<size_t>(size) <= NESCodonPlugin::ShortTextSize
+        && NESCodonPlugin::isShortAscii(reinterpret_cast<const char*>(data), static_cast<size_t>(size)))
+    {
+        return index >= 0 && index < size ? index : size;
+    }
     constexpr int64_t Block = 256;
     int64_t offset = 0;
     int64_t count = 0;

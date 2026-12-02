@@ -16,11 +16,17 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <NESCodonPlugin/ShortText.hpp>
 #include <simdutf.h>
 
 extern "C" int64_t nes_compat_valid_utf8(const char* data, const int64_t size)
 {
-    return simdutf::validate_utf8(data, static_cast<size_t>(size)) ? 1 : 0;
+    const auto length = static_cast<size_t>(size);
+    if (length <= NESCodonPlugin::ShortTextSize && NESCodonPlugin::isShortAscii(data, length))
+    {
+        return 1;
+    }
+    return simdutf::validate_utf8(data, length) ? 1 : 0;
 }
 
 extern "C" int64_t nes_compat_valid_ascii(const char* data, const int64_t size)

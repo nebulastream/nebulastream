@@ -97,7 +97,7 @@ public:
         static std::atomic<uint64_t> next{1};
         std::atomic_ref<uint64_t> generation{descriptor->generation};
         auto current = generation.load(std::memory_order_acquire);
-        if (current == 0)
+        if (current == 0) [[unlikely]]
         {
             const auto fresh = next.fetch_add(1);
             current = generation.compare_exchange_strong(current, fresh) ? fresh : current;
@@ -292,12 +292,9 @@ void installModuleStateFaultHandler()
         });
 }
 
-ModuleInstance& moduleInstance(ModuleInstance::Descriptor* descriptor)
+/// The instance of another module than at the last call on this thread, or a new one.
+[[gnu::noinline]] ModuleInstance& findModuleInstance(ModuleInstance::Descriptor* descriptor)
 {
-    if (lastModuleInstance != nullptr && lastModuleInstance->isInstanceOf(descriptor))
-    {
-        return *lastModuleInstance;
-    }
     for (size_t index = 0; index < threadModuleInstanceCount; ++index)
     {
         if (threadModuleInstances[index]->isInstanceOf(descriptor))
@@ -331,6 +328,16 @@ ModuleInstance& moduleInstance(ModuleInstance::Descriptor* descriptor)
     threadModuleInstances[threadModuleInstanceCount++] = instance;
     lastModuleInstance = instance;
     return *instance;
+}
+
+/// Each function of a UDF that uses module-level state calls this, so the usual case is inlined.
+[[gnu::always_inline]] inline ModuleInstance& moduleInstance(ModuleInstance::Descriptor* descriptor)
+{
+    if (auto* last = lastModuleInstance; last != nullptr && last->isInstanceOf(descriptor)) [[likely]]
+    {
+        return *last;
+    }
+    return findModuleInstance(descriptor);
 }
 
 /// The memory of one UDF call, for Codon (seq_alloc) and for Numba's runtime (NRT): a region of the thread that
@@ -405,6 +412,16 @@ public:
     /// in total, large blocks up to MaxSpareBytes; the others are freed).
     void reset()
     {
+        if (large.empty() && chunks.size() <= 1)
+        {
+            /// The usual case: the last call fitted into the first chunk.
+            if (!chunks.empty())
+            {
+                ASAN_POISON_MEMORY_REGION(chunks.front().memory, chunks.front().size);
+            }
+            offset = 0;
+            return;
+        }
         for (auto& block : large)
         {
             if (spareBytes + block.size <= MaxSpareBytes)
@@ -827,9 +844,32 @@ bool isPythonSpace(const char32_t c)
 
 /// The text of a number as Python's int() and float() read it, in the ASCII form that std::from_chars reads: without
 /// surrounding whitespace, a leading '+' and the '_' between digits, and with Unicode decimal digits as ASCII digits.
-/// Empty if the text is not valid UTF-8 or has a '_' that is not between two digits.
-std::optional<std::string> pythonNumberText(const std::string_view text)
+/// Empty if the text is not valid UTF-8, has a '_' that is not between two digits, or has the signs "+-".
+/// The result is a part of the text, or of the buffer if a character had to change.
+std::optional<std::string_view> pythonNumberText(const std::string_view text, std::string& buffer)
 {
+    if (std::ranges::all_of(text, [](const char c) { return static_cast<unsigned char>(c) < 0x80 && c != '_'; }))
+    {
+        size_t begin = 0;
+        size_t end = text.size();
+        while (begin < end && isPythonSpace(static_cast<char32_t>(text[begin])))
+        {
+            ++begin;
+        }
+        while (end > begin && isPythonSpace(static_cast<char32_t>(text[end - 1])))
+        {
+            --end;
+        }
+        if (begin < end && text[begin] == '+')
+        {
+            ++begin;
+            if (begin < end && text[begin] == '-')
+            {
+                return std::nullopt;
+            }
+        }
+        return text.substr(begin, end - begin);
+    }
     std::u32string codePoints;
     for (size_t i = 0; i < text.size();)
     {
@@ -860,9 +900,13 @@ std::optional<std::string> pythonNumberText(const std::string_view text)
     if (begin < end && codePoints[begin] == U'+')
     {
         ++begin;
+        if (begin < end && codePoints[begin] == U'-')
+        {
+            return std::nullopt;
+        }
     }
     const auto isDigitLike = [](const char32_t c) { return c < 0x80 ? std::isalnum(static_cast<int>(c)) != 0 : true; };
-    std::string result;
+    buffer.clear();
     for (size_t i = begin; i < end; ++i)
     {
         const auto c = codePoints[i];
@@ -876,7 +920,7 @@ std::optional<std::string> pythonNumberText(const std::string_view text)
         }
         if (c < 0x80)
         {
-            result.push_back(static_cast<char>(c));
+            buffer.push_back(static_cast<char>(c));
             continue;
         }
         const auto zero = std::ranges::upper_bound(UnicodeDigitZeros, c);
@@ -884,9 +928,9 @@ std::optional<std::string> pythonNumberText(const std::string_view text)
         {
             return std::nullopt;
         }
-        result.push_back(static_cast<char>('0' + (c - *(zero - 1))));
+        buffer.push_back(static_cast<char>('0' + (c - *(zero - 1))));
     }
-    return result;
+    return buffer;
 }
 
 template <typename T>
@@ -1218,7 +1262,8 @@ extern "C" __attribute__((visibility("default"), used)) int64_t seq_int_from_str
 {
     int64_t result = 0;
     *end = string.data;
-    const auto text = pythonNumberText(std::string_view{string.data, static_cast<size_t>(string.length)});
+    std::string buffer;
+    const auto text = pythonNumberText(std::string_view{string.data, static_cast<size_t>(string.length)}, buffer);
     if (text.has_value() && !text->empty())
     {
         const auto conversion = std::from_chars(text->data(), text->data() + text->size(), result, base);
@@ -1263,7 +1308,8 @@ extern "C" __attribute__((visibility("default"), used)) double seq_float_from_st
 {
     double result = 0.0;
     *end = string.data;
-    const auto text = pythonNumberText(std::string_view{string.data, static_cast<size_t>(string.length)});
+    std::string buffer;
+    const auto text = pythonNumberText(std::string_view{string.data, static_cast<size_t>(string.length)}, buffer);
     if (text.has_value() && !text->empty())
     {
         const auto conversion = std::from_chars(text->data(), text->data() + text->size(), result, std::chars_format::general);
@@ -1273,7 +1319,7 @@ extern "C" __attribute__((visibility("default"), used)) double seq_float_from_st
             if (conversion.ec == std::errc::result_out_of_range)
             {
                 /// from_chars leaves the result as it was; Python gives inf or 0.0 with the sign, as strtod does.
-                result = std::strtod(text->c_str(), nullptr);
+                result = std::strtod(std::string{*text}.c_str(), nullptr);
             }
             *end = string.data + string.length;
         }

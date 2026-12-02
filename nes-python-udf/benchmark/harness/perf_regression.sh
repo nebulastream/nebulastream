@@ -32,7 +32,21 @@ HARNESS=$BENCHMARK/harness
 SCRATCH=${TMPDIR:-/tmp}/nes-perf-regression/$EXPERIMENT
 mkdir -p "$SCRATCH"
 
+# Waits until the other processes use fewer than 2 CPUs (over 5 s): a build next to a run makes its times useless.
+wait_until_idle() {
+    local before after
+    while :; do
+        before=$(awk '/^cpu /{print $2+$3+$4+$7+$8}' /proc/stat)
+        sleep 5
+        after=$(awk '/^cpu /{print $2+$3+$4+$7+$8}' /proc/stat)
+        [ $(( (after - before) / 5 )) -lt $(( 2 * $(getconf CLK_TCK) )) ] && return
+        echo "   $(date -u +%T): other processes use $(( (after - before) / 5 / $(getconf CLK_TCK) )) CPUs, waiting"
+        sleep 25
+    done
+}
+
 for part in "$@"; do
+    wait_until_idle
     echo "== $part, load $(cut -d' ' -f1 /proc/loadavg), $(date -u +%T)"
     case $part in
     runner)
