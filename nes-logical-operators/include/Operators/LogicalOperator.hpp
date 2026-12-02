@@ -302,8 +302,9 @@ struct TypedLogicalOperator
 
 private:
     friend class QueryPlanSerializationUtil;
-    friend class OperatorSerializationUtil;
-    friend class ReflectedPlan;
+    friend struct Reflector<TypedLogicalOperator<detail::ErasedLogicalOperator>>;
+    friend struct Unreflector<TypedLogicalOperator<detail::ErasedLogicalOperator>>;
+    friend struct Unreflector<std::shared_ptr<const detail::ErasedLogicalOperator>>;
 
     template <typename FriendChecked>
     friend struct TypedLogicalOperator;
@@ -524,18 +525,16 @@ private:
 
     [[nodiscard]] std::optional<const DynamicBase*> getImpl() const override
     {
-        if constexpr (std::is_base_of_v<DynamicBase, OperatorType>)
+        if constexpr (requires() { static_cast<const DynamicBase*>(&impl); })
         {
-            if constexpr (requires() { static_cast<const DynamicBase*>(&impl); })
-            {
-                return static_cast<const DynamicBase*>(&impl);
-            }
-            else if constexpr (requires() {
-                                   { impl.getDynamicBase() } -> std::same_as<const DynamicBase*>;
-                               })
-            {
-                return impl.getDynamicBase();
-            }
+            return static_cast<const DynamicBase*>(&impl);
+        }
+        else if constexpr (requires() {
+                               { impl.getDynamicBase() } -> std::same_as<const DynamicBase*>;
+                           })
+        {
+            /// An explicit view is needed only when multiple Castable bases make conversion ambiguous.
+            return impl.getDynamicBase();
         }
         else
         {
@@ -544,15 +543,6 @@ private:
     }
 };
 }
-
-template <>
-struct Reflector<NES::detail::ErasedLogicalOperator>
-{
-    Reflected operator()(const NES::detail::ErasedLogicalOperator& op, const ReflectionContext& context) const
-    {
-        return op.reflect(context);
-    }
-};
 
 inline std::ostream& operator<<(std::ostream& os, const LogicalOperator& op)
 {

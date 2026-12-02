@@ -14,27 +14,54 @@
 
 #include <Serialization/LogicalFunctionReflection.hpp>
 
+#include <cstdint>
+#include <memory>
+#include <utility>
+
 #include <Functions/LogicalFunction.hpp>
+#include <Util/Reflection.hpp>
 #include <ErrorHandling.hpp>
 #include <LogicalFunctionUnreflectionRegistry.hpp>
 
 namespace NES
 {
+Unreflector<std::shared_ptr<const detail::ErasedLogicalFunction>>::Unreflector(ContextType state) : state(std::move(state))
+{
+}
+
+std::shared_ptr<const detail::ErasedLogicalFunction>
+Unreflector<std::shared_ptr<const detail::ErasedLogicalFunction>>::operator()(const Reflected& data, const ReflectionContext& context) const
+{
+    if (!state)
+    {
+        throw CannotDeserialize("Shared pointer deserialization state must not be null");
+    }
+    if (data.isEmpty())
+    {
+        return nullptr;
+    }
+    const auto id = context.unreflect<int64_t>(data);
+    return state->resolve<detail::ErasedLogicalFunction>(
+        id,
+        [&context](const Reflected& definition)
+        {
+            auto [name, functionData] = context.unreflect<detail::ReflectedLogicalFunction>(definition);
+            auto logicalFunction = LogicalFunctionUnreflectionRegistry::instance().unreflect(name, functionData, context);
+            if (!logicalFunction.has_value())
+            {
+                throw CannotDeserialize("Failed to unreflect logical function of type {}", name);
+            }
+            return std::const_pointer_cast<detail::ErasedLogicalFunction>(std::move(logicalFunction).value().self);
+        });
+}
+
 Reflected Reflector<TypedLogicalFunction<>>::operator()(const TypedLogicalFunction<>& function, const ReflectionContext& context) const
 {
-    return context.reflect(
-        detail::ReflectedLogicalFunction{.functionType = std::string{function.getType()}, .functionConfig = function->reflect(context)});
+    return context.reflect(function.self);
 }
 
 TypedLogicalFunction<> Unreflector<TypedLogicalFunction<>>::operator()(const Reflected& rfl, const ReflectionContext& context) const
 {
-    auto [name, data] = context.unreflect<detail::ReflectedLogicalFunction>(rfl);
-
-    auto logicalFunction = LogicalFunctionUnreflectionRegistry::instance().unreflect(name, data, context);
-    if (!logicalFunction.has_value())
-    {
-        throw CannotDeserialize("Failed to unreflect logical function of type {}", name);
-    }
-    return logicalFunction.value();
+    return TypedLogicalFunction<>{context.unreflect<std::shared_ptr<const detail::ErasedLogicalFunction>>(rfl)};
 }
 }

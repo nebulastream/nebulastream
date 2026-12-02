@@ -27,7 +27,7 @@
 #include <Functions/LogicalFunction.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Operators/LogicalOperator.hpp>
-#include <Serialization/ReflectedOperator.hpp>
+#include <Serialization/LogicalOperatorReflection.hpp>
 #include <Traits/Trait.hpp>
 #include <Traits/TraitSet.hpp>
 #include <Util/PlanRenderer.hpp>
@@ -125,9 +125,6 @@ struct Reflector<TypedLogicalOperator<ProjectionLogicalOperator>>
 template <>
 struct Unreflector<TypedLogicalOperator<ProjectionLogicalOperator>>
 {
-    using ContextType = std::shared_ptr<ReflectedPlan>;
-    ContextType plan;
-    explicit Unreflector(ContextType operatorMapping);
     TypedLogicalOperator<ProjectionLogicalOperator> operator()(const Reflected& reflected, const ReflectionContext& context) const;
 };
 
@@ -145,7 +142,7 @@ namespace NES::detail
 {
 struct ReflectedProjectionLogicalOperator
 {
-    OperatorId operatorId{OperatorId::INVALID};
+    LogicalOperator child;
     bool asterisk;
     std::vector<ProjectionLogicalOperator::UnboundProjection> projections;
 };
