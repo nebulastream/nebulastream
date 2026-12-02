@@ -264,6 +264,8 @@ struct TypedLogicalFunction
         std::unreachable();
     }
 
+    [[nodiscard]] explicit operator bool() const noexcept { return self != nullptr; }
+
     [[nodiscard]] std::string explain(ExplainVerbosity verbosity) const { return self->explain(verbosity); };
 
     [[nodiscard]] DataType getDataType() const { return self->getDataType(); };
@@ -291,6 +293,10 @@ struct TypedLogicalFunction
     [[nodiscard]] bool operator==(const LogicalFunction& other) const { return self->equals(*other.self); };
 
 private:
+    friend struct Reflector<TypedLogicalFunction<detail::ErasedLogicalFunction>>;
+    friend struct Unreflector<TypedLogicalFunction<detail::ErasedLogicalFunction>>;
+    friend struct Unreflector<std::shared_ptr<const detail::ErasedLogicalFunction>>;
+
     template <typename FriendChecked>
     friend struct TypedLogicalFunction;
 

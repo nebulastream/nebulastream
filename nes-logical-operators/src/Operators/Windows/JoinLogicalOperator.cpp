@@ -341,27 +341,24 @@ JoinTimeCharacteristic JoinLogicalOperator::getJoinTimeCharacteristics() const
 Reflected Reflector<TypedLogicalOperator<JoinLogicalOperator>>::operator()(
     const TypedLogicalOperator<JoinLogicalOperator>& op, const ReflectionContext& context) const
 {
+    const auto [leftChild, rightChild] = op->getBothChildren();
     return context.reflect(
         detail::ReflectedJoinLogicalOperator{
-            .operatorId = op.getId(),
+            .leftChild = leftChild,
+            .rightChild = rightChild,
             .joinFunction = op->getJoinFunction(),
             .windowType = op->getWindowType(),
             .timestampFields = op->getJoinTimeCharacteristics(),
             .joinType = op->getJoinType()});
 }
 
-Unreflector<TypedLogicalOperator<JoinLogicalOperator>>::Unreflector(ContextType operatorMapping) : plan(std::move(operatorMapping))
-{
-}
-
 TypedLogicalOperator<JoinLogicalOperator>
 Unreflector<TypedLogicalOperator<JoinLogicalOperator>>::operator()(const Reflected& reflected, const ReflectionContext& context) const
 {
-    auto [operatorId, joinFunction, windowType, timestampFields, joinType]
+    auto [leftChild, rightChild, joinFunction, windowType, timestampFields, joinType]
         = context.unreflect<detail::ReflectedJoinLogicalOperator>(reflected);
-    auto foundChildren = plan->getChildrenFor(operatorId, context);
     return JoinLogicalOperator::create(
-        std::array{foundChildren.at(0), foundChildren.at(1)}, std::move(joinFunction), windowType, joinType, std::move(timestampFields));
+        std::array{std::move(leftChild), std::move(rightChild)}, std::move(joinFunction), windowType, joinType, std::move(timestampFields));
 }
 
 }

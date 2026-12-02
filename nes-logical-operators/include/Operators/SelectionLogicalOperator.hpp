@@ -30,7 +30,7 @@
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
-#include <Serialization/ReflectedOperator.hpp>
+#include <Serialization/LogicalOperatorReflection.hpp>
 #include <Traits/Trait.hpp>
 #include <Traits/TraitSet.hpp>
 #include <Util/PlanRenderer.hpp>
@@ -84,7 +84,7 @@ namespace detail
 {
 struct ReflectedSelectionLogicalOperator
 {
-    OperatorId operatorId{OperatorId::INVALID};
+    LogicalOperator child;
     LogicalFunction predicate;
 };
 }
@@ -98,9 +98,6 @@ struct Reflector<TypedLogicalOperator<SelectionLogicalOperator>>
 template <>
 struct Unreflector<TypedLogicalOperator<SelectionLogicalOperator>>
 {
-    using ContextType = std::shared_ptr<ReflectedPlan>;
-    ContextType plan;
-    explicit Unreflector(ContextType operatorMapping);
     TypedLogicalOperator<SelectionLogicalOperator> operator()(const Reflected& rfl, const ReflectionContext& context) const;
 };
 

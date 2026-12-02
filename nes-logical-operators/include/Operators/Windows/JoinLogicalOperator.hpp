@@ -37,7 +37,7 @@
 #include <Schema/Field.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
-#include <Serialization/ReflectedOperator.hpp>
+#include <Serialization/LogicalOperatorReflection.hpp>
 #include <Traits/Trait.hpp>
 #include <Traits/TraitSet.hpp>
 #include <Util/PlanRenderer.hpp>
@@ -165,9 +165,6 @@ struct Reflector<TypedLogicalOperator<JoinLogicalOperator>>
 template <>
 struct Unreflector<TypedLogicalOperator<JoinLogicalOperator>>
 {
-    using ContextType = std::shared_ptr<ReflectedPlan>;
-    ContextType plan;
-    explicit Unreflector(ContextType operatorMapping);
     TypedLogicalOperator<JoinLogicalOperator> operator()(const Reflected& reflected, const ReflectionContext& context) const;
 };
 
@@ -175,7 +172,8 @@ namespace detail
 {
 struct ReflectedJoinLogicalOperator
 {
-    OperatorId operatorId{OperatorId::INVALID};
+    LogicalOperator leftChild;
+    LogicalOperator rightChild;
     LogicalFunction joinFunction;
     Windowing::TimeBasedWindowType windowType;
     JoinTimeCharacteristic timestampFields;

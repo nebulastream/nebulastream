@@ -24,7 +24,7 @@
 
 #include <Identifiers/Identifiers.hpp>
 #include <Operators/LogicalOperator.hpp>
-#include <Serialization/ReflectedOperator.hpp>
+#include <Serialization/LogicalOperatorReflection.hpp>
 #include <Traits/TraitSet.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/Reflection.hpp>
@@ -92,9 +92,6 @@ struct Reflector<TypedLogicalOperator<UnionLogicalOperator>>
 template <>
 struct Unreflector<TypedLogicalOperator<UnionLogicalOperator>>
 {
-    using ContextType = std::shared_ptr<ReflectedPlan>;
-    ContextType plan;
-    explicit Unreflector(ContextType operatorMapping);
     TypedLogicalOperator<UnionLogicalOperator> operator()(const Reflected&, const ReflectionContext&) const;
 };
 

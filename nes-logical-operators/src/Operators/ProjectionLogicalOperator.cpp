@@ -324,24 +324,14 @@ Reflected Reflector<TypedLogicalOperator<ProjectionLogicalOperator>>::operator()
         | std::views::transform([](const auto& projection) { return std::pair{projection.first.getLastName(), projection.second}; })
         | std::ranges::to<std::vector>();
     return context.reflect(
-        detail::ReflectedProjectionLogicalOperator{.operatorId = op.getId(), .asterisk = op->hasAsterisk(), .projections = projections});
-}
-
-Unreflector<TypedLogicalOperator<ProjectionLogicalOperator>>::Unreflector(ContextType operatorMapping) : plan(std::move(operatorMapping))
-{
+        detail::ReflectedProjectionLogicalOperator{.child = op->getChild(), .asterisk = op->hasAsterisk(), .projections = projections});
 }
 
 TypedLogicalOperator<ProjectionLogicalOperator>
 Unreflector<TypedLogicalOperator<ProjectionLogicalOperator>>::operator()(const Reflected& reflected, const ReflectionContext& context) const
 {
-    auto [id, asterisk, projections] = context.unreflect<detail::ReflectedProjectionLogicalOperator>(reflected);
-    auto children = plan->getChildrenFor(id, context);
-    if (children.size() != 1)
-    {
-        throw CannotDeserialize("ProjectionLogicalOperator must have exactly one child, but got {}", children.size());
-    }
-
-    return ProjectionLogicalOperator::create(children.at(0), std::move(projections), ProjectionLogicalOperator::Asterisk(asterisk));
+    auto [child, asterisk, projections] = context.unreflect<detail::ReflectedProjectionLogicalOperator>(reflected);
+    return ProjectionLogicalOperator::create(std::move(child), std::move(projections), ProjectionLogicalOperator::Asterisk(asterisk));
 }
 
 }

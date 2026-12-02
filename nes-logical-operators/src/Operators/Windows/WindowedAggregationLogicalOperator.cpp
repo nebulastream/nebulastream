@@ -422,28 +422,19 @@ Reflected Reflector<TypedLogicalOperator<WindowedAggregationLogicalOperator>>::o
 {
     return context.reflect(
         detail::ReflectedWindowAggregationLogicalOperator{
-            .operatorId = op.getId(),
+            .child = op->getChild(),
             .windowType = op->getWindowType(),
             .groupingKeys = op->getGroupingKeysWithName(),
             .aggregations = op->getWindowAggregation(),
             .timestampField = op->getCharacteristic()});
 }
 
-Unreflector<TypedLogicalOperator<WindowedAggregationLogicalOperator>>::Unreflector(ContextType plan) : plan(std::move(plan))
-{
-}
-
 TypedLogicalOperator<WindowedAggregationLogicalOperator> Unreflector<TypedLogicalOperator<WindowedAggregationLogicalOperator>>::operator()(
     const Reflected& reflected, const ReflectionContext& context) const
 {
-    auto [id, windowType, keys, aggregations, timestampField]
+    auto [child, windowType, keys, aggregations, timestampField]
         = context.unreflect<detail::ReflectedWindowAggregationLogicalOperator>(reflected);
-    auto children = plan->getChildrenFor(id, context);
-    if (children.size() != 1)
-    {
-        throw CannotDeserialize("WindowedAggregationLogicalOperator must have exactly one child, but got {}", children.size());
-    }
-    return WindowedAggregationLogicalOperator::create(children.at(0), keys, aggregations, windowType, timestampField);
+    return WindowedAggregationLogicalOperator::create(std::move(child), keys, aggregations, windowType, timestampField);
 }
 
 }
