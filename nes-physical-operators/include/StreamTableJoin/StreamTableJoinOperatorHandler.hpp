@@ -177,4 +177,27 @@ private:
     std::mutex sequenceMutex;
     std::map<std::pair<OriginId, SequenceNumber>, StreamSequenceState> streamSequences;
 };
+
+/// Holds the state lock of a StreamTableJoinOperatorHandler. Compiled code keeps it in a `nautilus::val<StateLockGuard>`: Nautilus
+/// runs the destructor at the end of the scope and also when an invoke throws (e.g. an allocation fails while the lock is held), so
+/// an exception never leaves the lock held. `acquire` and `release` change the state for code that holds the lock only in a part of
+/// the scope. Both do nothing if the guard is already in that state.
+class StateLockGuard
+{
+public:
+    StateLockGuard(OperatorHandler* handler, bool acquireNow);
+    ~StateLockGuard();
+    StateLockGuard(const StateLockGuard&) = delete;
+    StateLockGuard(StateLockGuard&&) = delete;
+    StateLockGuard& operator=(const StateLockGuard&) = delete;
+    StateLockGuard& operator=(StateLockGuard&&) = delete;
+
+    /// Free functions for `nautilus::invoke`.
+    static void acquire(StateLockGuard* guard);
+    static void release(StateLockGuard* guard) noexcept;
+
+private:
+    StreamTableJoinOperatorHandler* handler;
+    bool held = false;
+};
 }

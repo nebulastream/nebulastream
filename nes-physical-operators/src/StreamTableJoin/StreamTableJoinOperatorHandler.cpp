@@ -93,6 +93,38 @@ void StreamTableJoinOperatorHandler::unlock()
     stateMutex.unlock();
 }
 
+StateLockGuard::StateLockGuard(OperatorHandler* handler, const bool acquireNow)
+    : handler(&dynamic_cast<StreamTableJoinOperatorHandler&>(*handler))
+{
+    if (acquireNow)
+    {
+        acquire(this);
+    }
+}
+
+StateLockGuard::~StateLockGuard()
+{
+    release(this);
+}
+
+void StateLockGuard::acquire(StateLockGuard* guard)
+{
+    if (!guard->held)
+    {
+        guard->handler->lock();
+        guard->held = true;
+    }
+}
+
+void StateLockGuard::release(StateLockGuard* guard) noexcept
+{
+    if (guard->held)
+    {
+        guard->held = false;
+        guard->handler->unlock();
+    }
+}
+
 TupleBuffer* StreamTableJoinOperatorHandler::getTableBufferIfExists()
 {
     return tableBuffer.has_value() ? &tableBuffer.value() : nullptr;

@@ -52,22 +52,13 @@
 #include <static.hpp>
 #include <val_arith.hpp>
 #include <val_bool.hpp>
+#include <val_std.hpp>
 
 namespace NES
 {
 
 namespace
 {
-void lockHandler(OperatorHandler* handler)
-{
-    dynamic_cast<StreamTableJoinOperatorHandler&>(*handler).lock();
-}
-
-void unlockHandler(OperatorHandler* handler)
-{
-    dynamic_cast<StreamTableJoinOperatorHandler&>(*handler).unlock();
-}
-
 TupleBuffer* getTableBuffer(OperatorHandler* handler, AbstractBufferProvider* bufferProvider, const uint64_t tupleSize)
 {
     return dynamic_cast<StreamTableJoinOperatorHandler&>(*handler).getOrCreateTableBuffer(bufferProvider, tupleSize);
@@ -552,7 +543,7 @@ void StreamTableJoinPhysicalOperator::close(ExecutionContext& executionCtx, Reco
         {
             tableTimeFunction->open(executionCtx, recordBuffer);
         }
-        invoke(lockHandler, handler);
+        nautilus::val<StateLockGuard> stateLock{handler, nautilus::val<bool>{true}};
         /// The table state must exist before the watermark can seal the table: sealed probes read it without the lock.
         const auto tableState = getTableState(executionCtx);
         const auto numberOfRecords = recordBuffer.getNumRecords();
@@ -588,7 +579,7 @@ void StreamTableJoinPhysicalOperator::close(ExecutionContext& executionCtx, Reco
             releasePending(
                 executionCtx, tableWatermark, tableWatermark == nautilus::val<Timestamp>{Timestamp{Timestamp::INFINITE_VALUE}}, recordBuffer);
         }
-        invoke(unlockHandler, handler);
+        invoke(StateLockGuard::release, &stateLock);
     }
     else
     {
@@ -601,9 +592,9 @@ void StreamTableJoinPhysicalOperator::close(ExecutionContext& executionCtx, Reco
         /// Otherwise the lock is held for the whole buffer, which keeps the table watermark stable while its rows are processed.
         const auto sealed = invoke(isTableSealed, handler);
         nautilus::val<Timestamp> tableWatermark{Timestamp{Timestamp::INFINITE_VALUE}};
+        nautilus::val<StateLockGuard> stateLock{handler, !sealed};
         if (!sealed)
         {
-            invoke(lockHandler, handler);
             tableWatermark = nautilus::val<Timestamp>{invoke(
                 +[](OperatorHandler* ptr) { return dynamic_cast<StreamTableJoinOperatorHandler&>(*ptr).getTableWatermark().getRawValue(); },
                 handler)};
@@ -614,10 +605,7 @@ void StreamTableJoinPhysicalOperator::close(ExecutionContext& executionCtx, Reco
             auto record = streamInputBufferRef->readRecord(streamInputFields, recordBuffer, recordIndex);
             processStreamRecord(executionCtx, record, tableWatermark);
         }
-        if (!sealed)
-        {
-            invoke(unlockHandler, handler);
-        }
+        invoke(StateLockGuard::release, &stateLock);
         invoke(
             +[](OperatorHandler* ptr,
                 const Timestamp watermark,
@@ -646,12 +634,12 @@ void StreamTableJoinPhysicalOperator::terminate(ExecutionContext& executionCtx) 
     /// Rows still pending (the table never sealed, e.g. a table source failed to send its final watermark) are emitted under their
     /// stream sequences, so the operators after the join see every sequence complete.
     const auto handler = executionCtx.getGlobalOperatorHandler(operatorHandlerId);
-    invoke(lockHandler, handler);
+    nautilus::val<StateLockGuard> stateLock{handler, nautilus::val<bool>{true}};
     executionCtx.currentTs = nautilus::val<Timestamp>{Timestamp{Timestamp::INITIAL_VALUE}};
     /// Termination has no input buffer; the operators after the join get an empty one for their open and close.
     RecordBuffer eosBuffer{executionCtx.allocateBuffer()};
     releasePending(executionCtx, nautilus::val<Timestamp>{Timestamp{Timestamp::INVALID_VALUE}}, nautilus::val<bool>{true}, eosBuffer);
-    invoke(unlockHandler, handler);
+    invoke(StateLockGuard::release, &stateLock);
     invoke(
         +[](OperatorHandler* ptr, PipelineExecutionContext* pipelineCtx)
         { dynamic_cast<StreamTableJoinOperatorHandler&>(*ptr).stop(QueryTerminationType::Graceful, *pipelineCtx); },

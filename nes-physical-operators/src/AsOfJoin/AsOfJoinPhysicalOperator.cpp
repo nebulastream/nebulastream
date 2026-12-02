@@ -48,6 +48,7 @@
 #include <fmt/format.h>
 #include <nautilus/select.hpp>
 #include <nautilus/val_ptr.hpp>
+#include <nautilus/val_std.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
 #include <PhysicalOperator.hpp>
@@ -61,16 +62,6 @@ namespace NES
 
 namespace
 {
-void lockHandler(OperatorHandler* handler)
-{
-    dynamic_cast<StreamTableJoinOperatorHandler&>(*handler).lock();
-}
-
-void unlockHandler(OperatorHandler* handler)
-{
-    dynamic_cast<StreamTableJoinOperatorHandler&>(*handler).unlock();
-}
-
 TupleBuffer* getRightTree(OperatorHandler* handler, AbstractBufferProvider* bufferProvider)
 {
     return dynamic_cast<StreamTableJoinOperatorHandler&>(*handler).getOrCreateTableIndex(bufferProvider);
@@ -499,7 +490,7 @@ void AsOfJoinPhysicalOperator::close(ExecutionContext& executionCtx, RecordBuffe
     if (isRight)
     {
         rightTimeFunction->open(executionCtx, recordBuffer);
-        invoke(lockHandler, handler);
+        nautilus::val<StateLockGuard> stateLock{handler, nautilus::val<bool>{true}};
         /// The right state must exist before the watermark can seal it: sealed probes read it without the lock.
         const auto rightState = getRightState(executionCtx);
         for (nautilus::val<uint64_t> recordIndex = 0; recordIndex < numberOfRecords; recordIndex = recordIndex + nautilus::val<uint64_t>{1})
@@ -532,7 +523,7 @@ void AsOfJoinPhysicalOperator::close(ExecutionContext& executionCtx, RecordBuffe
                 executionCtx, rightWatermark, rightWatermark == nautilus::val<Timestamp>{Timestamp{Timestamp::INFINITE_VALUE}}, recordBuffer);
         }
         compactRightState(executionCtx, updateInputWatermark(handler, recordBuffer));
-        invoke(unlockHandler, handler);
+        invoke(StateLockGuard::release, &stateLock);
     }
     else
     {
@@ -542,9 +533,9 @@ void AsOfJoinPhysicalOperator::close(ExecutionContext& executionCtx, RecordBuffe
         /// probed without the lock. Otherwise the lock is held for the whole buffer.
         const auto sealed = invoke(isRightSealed, handler);
         nautilus::val<Timestamp> rightWatermark{Timestamp{Timestamp::INFINITE_VALUE}};
+        nautilus::val<StateLockGuard> stateLock{handler, !sealed};
         if (!sealed)
         {
-            invoke(lockHandler, handler);
             rightWatermark = nautilus::val<Timestamp>{invoke(getRightWatermark, handler)};
         }
         for (nautilus::val<uint64_t> recordIndex = 0; recordIndex < numberOfRecords; recordIndex = recordIndex + nautilus::val<uint64_t>{1})
@@ -552,12 +543,9 @@ void AsOfJoinPhysicalOperator::close(ExecutionContext& executionCtx, RecordBuffe
             auto record = leftInputBufferRef->readRecord(leftInputFields, recordBuffer, recordIndex);
             processLeftRecord(executionCtx, record, rightWatermark);
         }
-        if (sealed)
-        {
-            invoke(lockHandler, handler);
-        }
+        invoke(StateLockGuard::acquire, &stateLock);
         compactRightState(executionCtx, updateInputWatermark(handler, recordBuffer));
-        invoke(unlockHandler, handler);
+        invoke(StateLockGuard::release, &stateLock);
         /// Chunk number and last-chunk flag come last: pending rows of this buffer may be emitted later (see closeStreamChunk).
         setStreamChunkForClose(executionCtx, operatorHandlerId, recordBuffer);
         closeChild(executionCtx, recordBuffer);
@@ -568,12 +556,12 @@ void AsOfJoinPhysicalOperator::terminate(ExecutionContext& executionCtx) const
 {
     /// Rows still pending are emitted under their left sequences, so the operators after the join see every sequence complete.
     const auto handler = executionCtx.getGlobalOperatorHandler(operatorHandlerId);
-    invoke(lockHandler, handler);
+    nautilus::val<StateLockGuard> stateLock{handler, nautilus::val<bool>{true}};
     executionCtx.currentTs = nautilus::val<Timestamp>{Timestamp{Timestamp::INITIAL_VALUE}};
     /// Termination has no input buffer; the operators after the join get an empty one for their open and close.
     RecordBuffer eosBuffer{executionCtx.allocateBuffer()};
     releasePending(executionCtx, nautilus::val<Timestamp>{Timestamp{Timestamp::INVALID_VALUE}}, nautilus::val<bool>{true}, eosBuffer);
-    invoke(unlockHandler, handler);
+    invoke(StateLockGuard::release, &stateLock);
     terminateChild(executionCtx);
 }
 
