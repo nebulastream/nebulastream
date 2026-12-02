@@ -84,5 +84,38 @@ TEST_F(PlanRewriteUtilsTest, testReplaceFieldAccesses)
     ASSERT_EQ(fieldAccess3->getField().getProducedBy(), op3);
 }
 
+TEST_F(PlanRewriteUtilsTest, PreservesSharedFunctionSubDagAndReusesUnchangedBranches)
+{
+    auto op1 = utils.createSource("first", {"a"});
+    auto op2 = utils.createSource("second", {"b"});
+    auto op1New = utils.createSource("first_new", {"a"});
+
+    const std::unordered_map<Field, Field> fields
+        = {{op1.getOutputSchema().getFieldByName(Identifier::parse("a")).value(),
+            op1New.getOutputSchema().getFieldByName(Identifier::parse("a")).value()}};
+
+    const LogicalFunction sharedRewritten = GreaterLogicalFunction{
+        FieldAccessLogicalFunction{op1.getOutputSchema().getFieldByName(Identifier::parse("a")).value()},
+        ConstantValueLogicalFunction{DataType{DataType::Type::UINT64, DataType::NULLABLE::IS_NULLABLE}, "0"}};
+    const LogicalFunction sharedUnchanged = EqualsLogicalFunction{
+        FieldAccessLogicalFunction{op2.getOutputSchema().getFieldByName(Identifier::parse("b")).value()},
+        ConstantValueLogicalFunction{DataType{DataType::Type::UINT64, DataType::NULLABLE::IS_NULLABLE}, "1"}};
+
+    const LogicalFunction root = AndLogicalFunction{AndLogicalFunction{sharedRewritten, sharedRewritten}, sharedUnchanged};
+
+    const auto rewritten = replaceFieldAccesses(root, fields);
+    const auto rewrittenPair = rewritten.getChildren().at(0);
+    const auto rewrittenLeft = rewrittenPair.getChildren().at(0);
+    const auto rewrittenRight = rewrittenPair.getChildren().at(1);
+    const auto rewrittenUnchanged = rewritten.getChildren().at(1);
+
+    /// Both references to the rewritten sub-DAG must resolve to the exact same LogicalFunction instance.
+    EXPECT_EQ(rewrittenLeft, rewrittenRight);
+    EXPECT_EQ(rewrittenLeft.getChildren().at(0).getAs<FieldAccessLogicalFunction>()->getField().getProducedBy(), op1New);
+
+    /// Subtrees with no matching field replacements must retain their original instance without cloning.
+    EXPECT_EQ(rewrittenUnchanged, sharedUnchanged);
+}
+
 /// NOLINTEND(bugprone-unchecked-optional-access)
 }
