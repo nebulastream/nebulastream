@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 #include <Identifiers/Identifiers.hpp>
+#include <Sources/SourceHandle.hpp>
 #include <folly/Synchronized.h>
 #include <BackpressureManager.hpp>
 #include <Callback.hpp>
@@ -155,7 +156,7 @@ private:
     {
         Internal(
             std::vector<std::shared_ptr<QueryLifetimeListener>> listeners,
-            std::unordered_map<OriginId, std::shared_ptr<RunningSource>> sources,
+            std::unordered_map<SourceInstanceId, std::shared_ptr<RunningSource>> sources,
             std::vector<std::weak_ptr<RunningQueryPlanNode>> pipelines,
             std::unique_ptr<ExecutableQueryPlan> qep,
             CallbackOwner all_pipelines_expired,
@@ -176,7 +177,7 @@ private:
         /// all potentially used members are still alive.
         /// The order of destruction is bottom up.
         std::vector<std::shared_ptr<QueryLifetimeListener>> listeners;
-        std::unordered_map<OriginId, std::shared_ptr<RunningSource>> sources;
+        std::unordered_map<SourceInstanceId, std::shared_ptr<RunningSource>> sources;
         std::vector<std::weak_ptr<RunningQueryPlanNode>> pipelines;
         std::unique_ptr<ExecutableQueryPlan> qep;
         bool stopping = false;
@@ -192,7 +193,7 @@ private:
     explicit RunningQueryPlan(CallbackOwner allPipelinesExpired, CallbackOwner pipelineSetupDone)
         : internal(Internal(
               std::vector<std::shared_ptr<QueryLifetimeListener>>{},
-              std::unordered_map<OriginId, std::shared_ptr<RunningSource>>{},
+              std::unordered_map<SourceInstanceId, std::shared_ptr<RunningSource>>{},
               std::vector<std::weak_ptr<RunningQueryPlanNode>>{},
               nullptr,
               std::move(allPipelinesExpired),

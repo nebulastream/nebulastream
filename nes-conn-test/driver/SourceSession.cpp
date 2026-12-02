@@ -34,6 +34,7 @@
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include <Identifiers/Identifiers.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
@@ -215,7 +216,7 @@ private:
         /// The in-flight limit is not enforced here; the bounded queue applies the backpressure.
         handle = std::make_unique<SourceHandle>(
             std::move(listener),
-            NES::OriginId(1),
+            std::vector<NES::OriginId>{NES::OriginId(1)},
             NES::SourceRuntimeConfiguration{options.bufferCount.getRawValue()},
             pool,
             std::move(wrapped));
@@ -248,8 +249,7 @@ private:
     /// EoS and errors bypass the queue, because the error alternative is not default-constructible and cannot be a queue element.
     SourceReturnType::EmitFunction makeEmitFunction()
     {
-        return
-            [this](NES::OriginId, SourceReturnType::SourceReturnType ret, const std::stop_token& stopToken) -> SourceReturnType::EmitResult
+        return [this](SourceReturnType::SourceReturnType ret, const std::stop_token& stopToken) -> SourceReturnType::EmitResult
         {
             if (auto* data = std::get_if<SourceReturnType::Data>(&ret))
             {

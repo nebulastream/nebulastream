@@ -160,7 +160,8 @@ struct ExpectStats
 class QueryStatusListener final : public AbstractQueryStatusListener
 {
 public:
-    MOCK_METHOD(bool, logSourceTermination, (QueryId, OriginId, QueryTerminationType, std::chrono::system_clock::time_point), (override));
+    MOCK_METHOD(
+        bool, logSourceTermination, (QueryId, SourceInstanceId, QueryTerminationType, std::chrono::system_clock::time_point), (override));
     MOCK_METHOD(bool, logQueryFailure, (QueryId, Exception, std::chrono::system_clock::time_point), (override));
     MOCK_METHOD(bool, logQueryStatusChange, (QueryId, QueryStatus, std::chrono::system_clock::time_point), (override));
 };
@@ -185,8 +186,8 @@ struct TestWorkEmitter : WorkEmitter
 
 struct TestQueryLifetimeController : QueryLifetimeController
 {
-    MOCK_METHOD(void, initializeSourceFailure, (QueryId, OriginId, std::weak_ptr<RunningSource>, Exception), (override));
-    MOCK_METHOD(void, initializeSourceStop, (QueryId, OriginId, std::weak_ptr<RunningSource>), (override));
+    MOCK_METHOD(void, initializeSourceFailure, (QueryId, SourceInstanceId, std::weak_ptr<RunningSource>, Exception), (override));
+    MOCK_METHOD(void, initializeSourceStop, (QueryId, SourceInstanceId, std::weak_ptr<RunningSource>), (override));
 };
 
 template <template <typename> class FutType, typename T>
@@ -493,7 +494,7 @@ struct QueryPlanBuilder
     struct TestPlanCtrl
     {
         std::unique_ptr<ExecutableQueryPlan> query;
-        std::unordered_map<identifier_t, OriginId> sourceIds;
+        std::unordered_map<identifier_t, SourceInstanceId> sourceInstanceIds;
         std::unordered_map<identifier_t, PipelineId> pipelineIds;
 
         std::unordered_map<identifier_t, std::shared_ptr<TestSourceControl>> sourceCtrls;
@@ -549,7 +550,7 @@ struct TestingHarness
     std::unordered_map<QueryId, std::shared_future<void>> queryRunningFutures;
     std::unordered_map<std::shared_ptr<SourceDescriptor>, std::unique_ptr<SourceHandle>> unusedSources;
 
-    std::unordered_map<QueryPlanBuilder::identifier_t, OriginId> sourceIds;
+    std::unordered_map<QueryPlanBuilder::identifier_t, SourceInstanceId> sourceInstanceIds;
     std::unordered_map<QueryPlanBuilder::identifier_t, PipelineId> pipelineIds;
 
     /// Constructs a new builder to create a new query. Once building the query plan is done it is submitted to the `addNewQuery` method.

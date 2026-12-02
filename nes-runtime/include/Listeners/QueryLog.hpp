@@ -22,6 +22,7 @@
 #include <Identifiers/Identifiers.hpp>
 #include <Listeners/AbstractQueryStatusListener.hpp>
 #include <Runtime/QueryTerminationType.hpp>
+#include <Sources/SourceHandle.hpp>
 #include <folly/Synchronized.h>
 #include <ErrorHandling.hpp>
 #include <QueryStatus.hpp>
@@ -54,9 +55,8 @@ struct QueryLog : AbstractQueryStatusListener
     using Log = std::vector<QueryStatusChange>;
     using QueryStatusLog = std::unordered_map<QueryId, std::vector<QueryStatusChange>>;
 
-    /// TODO #241: we should use the new unique sourceId/hash once implemented here instead
     bool logSourceTermination(
-        QueryId queryId, OriginId sourceId, QueryTerminationType, std::chrono::system_clock::time_point timestamp) override;
+        QueryId queryId, SourceInstanceId sourceInstanceId, QueryTerminationType, std::chrono::system_clock::time_point timestamp) override;
     bool logQueryFailure(QueryId queryId, Exception exception, std::chrono::system_clock::time_point timestamp) override;
     bool logQueryStatusChange(QueryId queryId, QueryStatus status, std::chrono::system_clock::time_point timestamp) override;
 

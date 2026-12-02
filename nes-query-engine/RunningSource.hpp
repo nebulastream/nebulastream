@@ -55,7 +55,7 @@ public:
     RunningSource& operator=(RunningSource&& other) noexcept = delete;
 
     ~RunningSource();
-    [[nodiscard]] OriginId getOriginId() const;
+    [[nodiscard]] SourceInstanceId getSourceInstanceId() const;
 
     bool attemptUnregister();
     void fail(Exception exception) const;
