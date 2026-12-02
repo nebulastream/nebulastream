@@ -1881,3 +1881,19 @@ With graphs, the per-GPU mutex no longer helps (293 s without, 297 s with).
 - 6 call slots per model are slower (337 s with graphs): each call waits longer at the same throughput. The GPUs are 57–63% busy (nvidia-smi).
 - The direct engines give a higher score than ONNX Runtime's (0.9483 against 0.9370, with the same grid detectors 0.9334 on ONNX Runtime). The engines differ: ONNX Runtime optimizes the graph before TensorRT and its engines are separate builds. One run per backend; the cause is not known. A run on all 120 videos would show whether the difference stays.
 - GPU memory: at most 15 GB per GPU (det2 needs about 1.6 GB of activation memory per slot).
+
+### M5: one launch thread for all models (2026-12-02)
+
+**Change** (commit dbf65345a2; the thread name comes with the commit of this entry): the seven asynchronous inference sources no longer have a thread each. Each source is a step that does not wait, and one process-wide thread (`InferenceLaunch`) runs the steps in turn. `NES_INFERENCE_LAUNCH_THREADS=per-model` gives each source its own thread again (same code).
+
+**Measurement**: S+M+L, TensorRT direct with CUDA graphs, 24 videos (`run_m5_ensemble.sh`, `M5_STITCHED=stitched_24`, `NES_INFERENCE_TENSORRT=1 NES_TENSORRT_CUDA_GRAPH=1 M5_DET2_GRID=1`):
+
+| Launch threads | Wall time | Score |
+|---|---|---|
+| one per model (7) | 293 s | 0.9483 |
+| one shared | 315 s, 309 s, 312 s | 0.9482–0.9483 |
+
+- Same rows (208,773). The shared thread is as fast in most 25 s windows (59–69 frames/s). It is slower only where all runs dip: 75–100 s (15 against 27 frames/s) and 175–200 s (28 against 42).
+- perf of the launch thread in 75–100 s: 70% of its time is in `contextFor`, i.e. TensorRT creating an execution context for an input shape that the slot has not seen. With one thread per model, only that model waits. With the shared thread, all seven wait.
+- Per run: det2 creates about 240 contexts and 570 graph captures per model size, the mapper about 87 contexts and 140 captures (each shape once per slot, 3 slots). det1 has 3 of each.
+- In the same window, the H.264 decoder thread runs at 100% CPU.

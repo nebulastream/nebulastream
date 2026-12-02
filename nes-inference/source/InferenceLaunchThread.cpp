@@ -22,6 +22,7 @@
 #include <stop_token>
 #include <string_view>
 #include <utility>
+#include <Thread.hpp>
 
 namespace NES
 {
@@ -86,6 +87,7 @@ void InferenceLaunchThread::wake()
 
 void InferenceLaunchThread::run(const std::stop_token& stopToken)
 {
+    Thread::setThreadName("InferenceLaunch");
     while (!stopToken.stop_requested())
     {
         bool progress = false;
