@@ -179,6 +179,28 @@ public final class NesFunctions {
                     call = (org.apache.calcite.rex.RexCall) rexBuilder.makeCall(call.getType(), SqlStdOperatorTable.OCTET_LENGTH,
                         List.of(cast.getOperands().get(0)));
                 }
+                /// The difference of two timestamps as a number (Calcite's TIMESTAMPDIFF: Reinterpret(ts1 - ts2), an interval in
+                /// milliseconds) has no Substrait function: it is the difference of their milliseconds (UNIX_MILLIS).
+                if (call.getKind() == SqlKind.REINTERPRET && operands.get(0) instanceof org.apache.calcite.rex.RexCall minus
+                    && minus.getKind() == SqlKind.MINUS
+                    && org.apache.calcite.sql.type.SqlTypeFamily.INTERVAL_DAY_TIME.contains(minus.getType())
+                    && minus.getOperands().stream().allMatch(o -> o.getType().getSqlTypeName() == org.apache.calcite.sql.type.SqlTypeName.TIMESTAMP)
+                    && org.apache.calcite.sql.type.SqlTypeUtil.isExactNumeric(call.getType())) {
+                    List<org.apache.calcite.rex.RexNode> millis = minus.getOperands().stream()
+                        .map(o -> rexBuilder.makeCall(SqlLibraryOperators.UNIX_MILLIS, o)).toList();
+                    return rexBuilder.makeAbstractCast(call.getType(),
+                        rexBuilder.makeCall(SqlStdOperatorTable.MINUS, millis.get(0), millis.get(1)), false);
+                }
+                /// Calcite's integer division (/INT, e.g. from TIMESTAMPDIFF) has no Substrait function: it is the division
+                /// of the operands cast to its integer result type, which truncates as /INT does.
+                if (call.getOperator() == SqlStdOperatorTable.DIVIDE_INTEGER) {
+                    org.apache.calcite.rel.type.RelDataTypeFactory types = rexBuilder.getTypeFactory();
+                    org.apache.calcite.rel.type.RelDataType result = call.getType();
+                    List<org.apache.calcite.rex.RexNode> cast = operands.stream().map(operand -> operand.getType().getSqlTypeName()
+                        == result.getSqlTypeName() ? operand : rexBuilder.makeAbstractCast(
+                            types.createTypeWithNullability(result, operand.getType().isNullable()), operand, false)).toList();
+                    return rexBuilder.makeCall(result, SqlStdOperatorTable.DIVIDE, cast);
+                }
                 if (call.getOperator() == SqlStdOperatorTable.ABS && Unsigned.isUnsigned(operands.get(0).getType())) {
                     return rexBuilder.makeAbstractCast(call.getType(), operands.get(0), false);
                 }

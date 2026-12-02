@@ -295,6 +295,8 @@ STEP_HOW = {
         "An untyped NULL (as in NULL < NULL) gets a type.",
         "POWER(x, 0.5), which Calcite made of SQRT(x), becomes SQRT(x) again.",
         "ABS of an unsigned value becomes the value itself.",
+        "The difference of two timestamps (TIMESTAMPDIFF) becomes the difference of their milliseconds, UNIX_MILLIS(a) - UNIX_MILLIS(b).",
+        "Integer division (/INT) becomes a division of the operands cast to its integer type.",
         "The operands of unsigned arithmetic and comparisons are cast to the type the operation computes in, e.g. val * 2 becomes val * CAST(2 AS BIGINT UNSIGNED)."]),
     "watermark assigners added after the sources": ("Our pass (Watermarks.assign).",
         "Puts a watermark assigner directly after each source that a window reads, so that every row of the source, also one a later filter drops, advances the watermark."),

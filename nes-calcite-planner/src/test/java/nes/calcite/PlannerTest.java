@@ -933,6 +933,13 @@ class PlannerTest {
         }
     }
 
+    @Test
+    void timestampDifference() throws Exception {
+        /// TIMESTAMPDIFF: Calcite's Reinterpret(ts1 - ts2) and /INT become UNIX_MILLIS(ts1) - UNIX_MILLIS(ts2) and a division.
+        Planned planned = plan("SELECT TIMESTAMPDIFF(SECOND, TIMESTAMP_MILLIS(val), TIMESTAMP_MILLIS(id)) AS d FROM s1");
+        planned.one(PhysicalOperator::hasMap);
+    }
+
     private static final String T1 = "TABLE(TUMBLE(TABLE s1, DESCRIPTOR(ts), INTERVAL '1' SECOND))";
     private static final String T2 = "TABLE(TUMBLE(TABLE s2, DESCRIPTOR(ts), INTERVAL '1' SECOND))";
 
