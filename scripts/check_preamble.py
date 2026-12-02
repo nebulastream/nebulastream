@@ -73,6 +73,7 @@ INGORED_ENDINGS = {
     "xml",
     "yaml",
     "zip",
+    "gz",
     "bin",
     "sql",
     "nesql",

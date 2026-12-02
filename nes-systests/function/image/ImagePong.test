@@ -1,0 +1,37 @@
+# name: function/image/ImagePong.test
+# description: The Pong demo's ingest chain (queries Q1a and Q1b in one query) on a lossless clip of frames that pong.py
+# renders: the Video source, IMAGE_FROM_RAW, the IMAGE_* blob chain per object, IMAGE_READ_7SEG on the score band and
+# BITS to unpack. Expected values come from OpenCV in Python. Frames: center, near_p1, near_p2, top_wall, no_ball, ball_over_band_edge.
+# groups: [Function, FunctionImage, Video]
+
+CREATE LOGICAL SOURCE pong_video(pts INT64 NOT NULL, width UINT32 NOT NULL, height UINT32 NOT NULL, image VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR pong_video TYPE Video SET(
+       'NATIVE' AS INPUT_FORMATTER."TYPE",
+       'TESTDATA/small/video/pong_640x480_ffv1.nut' AS VIDEO_SOURCE.URL,
+       'nut' AS VIDEO_SOURCE."FORMAT",
+       '1/30' AS VIDEO_SOURCE.PTS_TIME_BASE,
+       'bgr24' AS VIDEO_SOURCE.PIXEL_FORMAT
+);
+
+CREATE SINK features(frame INT64 NOT NULL, ball_found UINT64 NOT NULL, ball_x FLOAT64 NOT NULL, ball_y FLOAT64 NOT NULL, p1_found UINT64 NOT NULL, p1_y FLOAT64 NOT NULL, p2_found UINT64 NOT NULL, p2_y FLOAT64 NOT NULL, s1 INT64 NOT NULL, s2 INT64 NOT NULL) TYPE File;
+
+SELECT frame,
+       BITS(ball, 0, 1) AS ball_found, BITS(ball, 1, 16) / 4.0 + 0.5 AS ball_x, BITS(ball, 17, 16) / 4.0 + 0.5 AS ball_y,
+       BITS(p1, 0, 1) AS p1_found, BITS(p1, 17, 16) / 4.0 + 0.5 AS p1_y,
+       BITS(p2, 0, 1) AS p2_found, BITS(p2, 17, 16) / 4.0 + 0.5 AS p2_y,
+       s1, s2
+FROM (SELECT frame,
+             IMAGE_LARGEST_BLOB(IMAGE_MORPH_OPEN(IMAGE_IN_RANGE(IMAGE_BGR2HSV(IMAGE_CROP(img, 0, 40, 640, 480)), 20, 100, 100, 40, 255, 255), 3), 20, 400) AS ball,
+             IMAGE_LARGEST_BLOB(IMAGE_MORPH_OPEN(IMAGE_IN_RANGE(IMAGE_BGR2HSV(IMAGE_CROP(img, 15, 40, 45, 480)), 80, 100, 100, 100, 255, 255), 3), 200, 1400) AS p1,
+             IMAGE_LARGEST_BLOB(IMAGE_MORPH_OPEN(IMAGE_IN_RANGE(IMAGE_BGR2HSV(IMAGE_CROP(img, 595, 40, 625, 480)), 140, 100, 100, 160, 255, 255), 3), 200, 1400) AS p2,
+             IMAGE_READ_7SEG(img, 260, 6, 300, 34, 2, 84) AS s1,
+             IMAGE_READ_7SEG(img, 340, 6, 380, 34, 2, 84) AS s2
+      FROM (SELECT pts AS frame, IMAGE_FROM_RAW(image, width, height, 1) AS img FROM pong_video))
+INTO features;
+----
+0 1 320.0 260.0 1 260.0 1 260.0 0 0
+1 1 41.0 100.0 1 95.0 1 400.0 7 12
+2 1 599.0 451.0 1 75.0 1 445.0 45 9
+3 1 200.0 45.0 1 440.0 1 80.0 88 99
+4 0 0.5 0.5 1 300.0 1 200.0 31 6
+5 1 500.0 46.0 1 180.0 1 330.0 23 50
