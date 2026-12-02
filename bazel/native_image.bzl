@@ -1,0 +1,60 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""native-image --shared (GraalVM): a Java jar as a native library, as nes-calcite/CMakeLists.txt builds the planner."""
+
+def _native_shared_library_impl(ctx):
+    name = ctx.attr.library_name
+    library = ctx.actions.declare_file("native/" + name + ".so")
+    headers = [ctx.actions.declare_file("native/" + h) for h in [
+        name + ".h",
+        name + "_dynamic.h",
+        "graal_isolate.h",
+        "graal_isolate_dynamic.h",
+    ]]
+    native_image = ctx.file._native_image
+    ctx.actions.run_shell(
+        outputs = [library] + headers,
+        inputs = depset([ctx.file.jar], transitive = [ctx.attr._graalvm[DefaultInfo].files]),
+        command = """
+            set -e
+            out=$(pwd)/{out_dir}
+            # native-image keeps its caches and temporary files in HOME.
+            export HOME=$(mktemp -d)
+            {native_image} --shared --silent -cp {jar} -o "$out/{name}"
+        """.format(
+            out_dir = library.dirname,
+            native_image = native_image.path,
+            jar = ctx.file.jar.path,
+            name = name,
+        ),
+        mnemonic = "NativeImage",
+        progress_message = "Compiling %{label} into a native library (GraalVM native-image)",
+        # About 1.5 minutes and 9 GB of memory (nes-calcite/CMakeLists.txt).
+        execution_requirements = {"resources:memory": "9216"},
+        use_default_shell_env = True,
+    )
+    return [
+        DefaultInfo(files = depset([library])),
+        OutputGroupInfo(headers = depset(headers)),
+    ]
+
+native_shared_library = rule(
+    implementation = _native_shared_library_impl,
+    doc = "The jar as a native shared library; its headers are the output group 'headers'.",
+    attrs = {
+        "jar": attr.label(allow_single_file = [".jar"], mandatory = True),
+        "library_name": attr.string(mandatory = True, doc = "The file name without .so, e.g. libnes-calcite-planner."),
+        "_graalvm": attr.label(default = "@graalvm//:files"),
+        "_native_image": attr.label(default = "@graalvm//:native_image", allow_single_file = True),
+    },
+)

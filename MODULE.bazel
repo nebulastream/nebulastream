@@ -52,7 +52,8 @@ bazel_dep(name = "libuuid", version = "2.42.4")
 bazel_dep(name = "reflect-cpp", version = "0.25.0")
 bazel_dep(name = "googletest", version = "1.17.0.bcr.2")
 # Newer than vcpkg's (protobuf 33.4, grpc 1.76.0): their dependencies in those versions use C++ rules that Bazel 9 removed.
-bazel_dep(name = "protobuf", version = "34.1")
+# protobuf 36.2 is also the protobuf-java of the Calcite planner (4.36.2, which substrait-java needs).
+bazel_dep(name = "protobuf", version = "36.2")
 bazel_dep(name = "grpc", version = "1.85.4")
 bazel_dep(name = "c-ares", version = "1.34.9.bcr.1")
 
@@ -141,4 +142,36 @@ http_archive(
     integrity = "sha512-3qflmRdRipV/hpvY1FXRoRi6+JQ2gFaSW/PC0x66iqA65CYOPm6kAdMddgQJHrExXN/jSHuJfNjNEnXQGxs7+Q==",
     strip_prefix = "scope_guard-0.9.1",
     urls = ["https://github.com/Neargye/scope_guard/archive/v0.9.1.tar.gz"],
+)
+
+# --- Java: the Calcite planner (nes-calcite-planner/pom.xml) ------------------------------------------------------
+bazel_dep(name = "rules_java", version = "9.9.0")
+bazel_dep(name = "rules_jvm_external", version = "7.2")
+
+maven = use_extension("@rules_jvm_external//:extensions.bzl", "maven")
+maven.install(
+    artifacts = [
+        "com.google.protobuf:protobuf-java:4.36.2",
+        "io.substrait:isthmus:0.107.1",
+        "org.graalvm.sdk:nativeimage:25.5.5.0.3",
+        "org.ojalgo:ojalgo:57.7.0",
+        "org.slf4j:slf4j-nop:2.0.17",
+        # Tests (JUnit 6 through its console launcher).
+        "org.junit.jupiter:junit-jupiter:6.1.3",
+        "org.junit.platform:junit-platform-console-standalone:6.1.3",
+    ],
+    fail_if_repin_required = True,
+    # bazel run @maven//:pin after a change of the artifacts.
+    lock_file = "//:maven_install.json",
+    repositories = ["https://repo1.maven.org/maven2"],
+)
+use_repo(maven, "maven")
+
+# GraalVM, for native-image (the planner as a native library); the release of the development image.
+http_archive(
+    name = "graalvm",
+    build_file = "//third_party:graalvm.BUILD",
+    sha256 = "c6438dee6c3ade2220d40b7ccdcad24b512d30e233e61bb4fc70519522de34ef",
+    strip_prefix = "graalvm-community-25.5.5.0.3+1.1",
+    urls = ["https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.5.5.0.3/graalvm-community-jdk-25i5-25.0.5.0.3_linux-x64_bin.tar.gz"],
 )

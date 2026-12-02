@@ -39,6 +39,10 @@ build --@rules_rust//rust/toolchain/channel=nightly
 # Rust code linked by the C++ linker: the allocator symbols of recent rustc are mangled (needs a nightly).
 build --@rules_rust//rust/settings:experimental_use_allocator_libraries_with_mangled_symbols=true
 
+# --- Java: Bazel's JDK 25 (as GraalVM 25), compiling for Java 21 (pom.xml) --------------------------------------
+build --java_runtime_version=remotejdk_25 --tool_java_runtime_version=remotejdk_25
+build --java_language_version=21 --tool_java_language_version=21
+
 # --- Build types, as the CMake build types -----------------------------------------------------------------------
 # Debug (the default): all log levels.
 build --//bazel:log_level=TRACE

@@ -1,0 +1,153 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# The Calcite planner (pom.xml): a Java library, a self-contained jar, and the native library that nes-calcite calls.
+
+load("@protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_cc//cc:cc_import.bzl", "cc_import")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_java//java:java_binary.bzl", "java_binary")
+load("@rules_java//java:java_library.bzl", "java_library")
+load("@rules_java//java:java_test.bzl", "java_test")
+load("//bazel:native_image.bzl", "native_shared_library")
+
+package(default_visibility = ["//visibility:public"])
+
+# The planner's requests and responses, for C++ (nes-calcite).
+proto_library(
+    name = "planner_proto",
+    srcs = ["src/main/proto/nes_calcite_planner.proto"],
+    strip_import_prefix = "src/main/proto",
+    deps = ["//nes-calcite:substrait_proto"],
+)
+
+cc_proto_library(
+    name = "planner_cc_proto",
+    deps = [":planner_proto"],
+)
+
+# Java code of our proto only: it imports Substrait's protos, whose classes come with substrait-java (io.substrait:protobuf).
+genrule(
+    name = "planner_proto_java",
+    srcs = [
+        "src/main/proto/nes_calcite_planner.proto",
+        "//nes-calcite:substrait_protos",
+        "@protobuf//:well_known_protos",
+    ],
+    outs = ["nes_calcite_planner_proto.srcjar"],
+    cmd = """
+        # The include directory of the well-known types (google/protobuf/*.proto).
+        for f in $(locations @protobuf//:well_known_protos); do
+            case $$f in */google/protobuf/any.proto) wkt=$${f%/google/protobuf/any.proto};; esac
+        done
+        $(execpath @protobuf//:protoc) -Ines-calcite-planner/src/main/proto -Ines-calcite/proto -I$$wkt \\
+            --java_out=$(@D)/nes_calcite_planner_proto.jar nes-calcite-planner/src/main/proto/nes_calcite_planner.proto
+        mv $(@D)/nes_calcite_planner_proto.jar $@
+    """,
+    tools = ["@protobuf//:protoc"],
+)
+
+java_library(
+    name = "planner",
+    srcs = glob(["src/main/java/**/*.java"]) + [":planner_proto_java"],
+    javacopts = ["--release=21"],
+    resource_strip_prefix = "nes-calcite-planner/src/main/resources",
+    resources = glob(["src/main/resources/**"]),
+    runtime_deps = ["@maven//:org_slf4j_slf4j_nop"],
+    deps = [
+        "@maven//:com_google_protobuf_protobuf_java",
+        "@maven//:io_substrait_core",
+        "@maven//:io_substrait_isthmus",
+        "@maven//:io_substrait_protobuf",
+        "@maven//:org_apache_calcite_avatica_avatica_core",
+        "@maven//:org_apache_calcite_calcite_core",
+        "@maven//:org_apache_calcite_calcite_linq4j",
+        "@maven//:org_checkerframework_checker_qual",
+        "@maven//:org_ojalgo_ojalgo",
+        ":nativeimage_sdk",
+    ],
+)
+
+# @CEntryPoint for the native library: only for compiling (provided in pom.xml), native-image brings its own copy.
+java_library(
+    name = "nativeimage_sdk",
+    neverlink = True,
+    exports = ["@maven//:org_graalvm_sdk_nativeimage"],
+)
+
+# The self-contained jar (the shaded jar of pom.xml): nes-calcite-planner_deploy.jar. It plans saved requests:
+# java -jar nes-calcite-planner_deploy.jar <request.pb>...
+java_binary(
+    name = "nes-calcite-planner",
+    main_class = "nes.calcite.NativePlanner",
+    runtime_deps = [":planner"],
+)
+
+# The planner as a native library (native-image --shared), called in-process by nes-calcite.
+native_shared_library(
+    name = "native",
+    jar = ":nes-calcite-planner_deploy.jar",
+    library_name = "libnes-calcite-planner",
+)
+
+cc_import(
+    name = "native_import",
+    shared_library = ":native",
+)
+
+cc_library(
+    name = "native_library",
+    hdrs = [":native_headers"],
+    strip_include_prefix = "native",
+    deps = [":native_import"],
+)
+
+filegroup(
+    name = "native_headers",
+    srcs = [":native"],
+    output_group = "headers",
+)
+
+java_test(
+    name = "PlannerTest",
+    srcs = glob(["src/test/java/**/*.java"]),
+    args = [
+        "execute",
+        "--select-class=nes.calcite.PlannerTest",
+        "--fail-if-no-tests",
+        "--disable-banner",
+    ],
+    javacopts = ["--release=21"],
+    main_class = "org.junit.platform.console.ConsoleLauncher",
+    use_testrunner = False,
+    deps = [
+        ":planner",
+        "@maven//:com_google_protobuf_protobuf_java",
+        "@maven//:io_substrait_protobuf",
+        "@maven//:org_junit_jupiter_junit_jupiter_api",
+        "@maven//:org_junit_platform_junit_platform_console_standalone",
+    ],
+    runtime_deps = ["@maven//:org_graalvm_sdk_nativeimage"],
+)
+
+# The native library from C++, as nes-calcite calls it: plans a query through nes_calcite_plan.
+cc_test(
+    name = "native_library_test",
+    srcs = ["native/NativeLibraryTest.cpp"],
+    deps = [
+        ":native_library",
+        ":planner_cc_proto",
+        "@googletest//:gtest_main",
+    ],
+)
