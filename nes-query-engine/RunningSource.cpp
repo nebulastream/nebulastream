@@ -28,6 +28,7 @@
 #include <vector>
 #include <Identifiers/Identifiers.hpp>
 #include <Sources/SourceReturnType.hpp>
+#include <Util/EventTrace.hpp>
 #include <Util/Overloaded.hpp>
 #include <EngineLogger.hpp>
 #include <ErrorHandling.hpp>
@@ -59,11 +60,17 @@ SourceReturnType::EmitFunction emitFunction(
             Overloaded{
                 [&](const SourceReturnType::Data& data)
                 {
+                    NES_EVENT(EventTrace::sourceEmitted(EventTrace::keyOf(data.buffer), successors));
                     for (const auto& successor : successors)
                     {
                         {
                             /// release the semaphore in case the source wants to terminate
                             const std::stop_callback callback(stopToken, [&]() { availableBuffer->release(); });
+                            NES_EVENT(
+                                const EventTrace::Scope inFlightWait(
+                                    successor->traced,
+                                    EventTrace::SourceInFlightWait{
+                                        .key = EventTrace::keyOf(data.buffer), .pipeline = successor->id.getRawValue()}));
                             availableBuffer->acquire();
                             if (stopToken.stop_requested())
                             {

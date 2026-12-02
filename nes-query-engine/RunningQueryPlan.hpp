@@ -82,6 +82,8 @@ struct RunningQueryPlanNode
     void fail(Exception exception) const;
 
     PipelineId id;
+    /// Set from the event trace's query filter (EventTrace::setQueryFilter) when the pipeline is created.
+    std::atomic_bool traced = false;
 
     std::atomic_bool requiresTermination = false;
     std::atomic<ssize_t> pendingTasks = 0;

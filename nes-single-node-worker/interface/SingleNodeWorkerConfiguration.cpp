@@ -79,26 +79,17 @@ const ConfigField<LogLevel> LOG_LEVEL{
     static_cast<LogLevel>(NES_COMPILE_TIME_LOG_LEVEL),
     std::string{magic_enum::enum_name(static_cast<LogLevel>(NES_COMPILE_TIME_LOG_LEVEL))}};
 
-const ConfigField<bool> ENABLE_GOOGLE_EVENT_TRACE{
-    Identifier::parse("enable_event_trace"),
-    "Enable Google Event Trace logging that generates Chrome tracing compatible JSON files for performance analysis.",
-    false};
 /// NOLINTEND(bugprone-throwing-static-initialization)
 
 }
 
 Schema<QualifiedErasedConfigField, Ordered> SingleNodeWorkerConfiguration::getConfigSchema()
 {
-    return createConfigSchema(DATA_ADDRESS, GRPC_ADDRESS_URI, LOG_LEVEL, ENABLE_GOOGLE_EVENT_TRACE, WorkerConfiguration::getConfigSchema());
+    return createConfigSchema(DATA_ADDRESS, GRPC_ADDRESS_URI, LOG_LEVEL, WorkerConfiguration::getConfigSchema());
 }
 
 SingleNodeWorkerConfiguration SingleNodeWorkerConfiguration::fromConfig(const InstantiatedConfig& config)
 {
-    return {
-        config.get(DATA_ADDRESS),
-        config.get(GRPC_ADDRESS_URI),
-        config.get(ENABLE_GOOGLE_EVENT_TRACE),
-        WorkerConfiguration::fromConfig(config),
-        config.get(LOG_LEVEL)};
+    return {config.get(DATA_ADDRESS), config.get(GRPC_ADDRESS_URI), WorkerConfiguration::fromConfig(config), config.get(LOG_LEVEL)};
 }
 }
