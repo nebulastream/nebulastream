@@ -235,6 +235,10 @@ NES::getTestSource(BackpressureListener backpressureListener, OriginId originId,
     SourceRuntimeConfiguration runtimeConfig{DEFAULT_NUMBER_OF_LOCAL_BUFFERS};
 
     auto sourceHandle = std::make_unique<SourceHandle>(
-        std::move(backpressureListener), std::move(originId), std::move(runtimeConfig), std::move(bufferPool), std::move(testSource));
+        std::move(backpressureListener),
+        std::vector<OriginId>{originId},
+        std::move(runtimeConfig),
+        std::move(bufferPool),
+        std::move(testSource));
     return {std::move(sourceHandle), ctrl};
 }

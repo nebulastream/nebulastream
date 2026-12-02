@@ -188,7 +188,7 @@ QueryPlanBuilder::TestPlanCtrl QueryPlanBuilder::build(QueryId queryId, std::sha
     std::vector<std::pair<std::unique_ptr<SourceHandle>, std::vector<std::weak_ptr<ExecutablePipeline>>>> sources;
 
     std::vector<std::shared_ptr<ExecutablePipeline>> pipelines;
-    std::unordered_map<identifier_t, OriginId> sourceIds;
+    std::unordered_map<identifier_t, SourceInstanceId> sourceInstanceIds;
     std::unordered_map<identifier_t, PipelineId> pipelineIds;
 
     std::unordered_map<identifier_t, ExecutablePipelineStage*> stages;
@@ -247,14 +247,14 @@ QueryPlanBuilder::TestPlanCtrl QueryPlanBuilder::build(QueryId queryId, std::sha
         std::ranges::transform(forwardRelations.at(source.first), std::back_inserter(successors), getOrCreatePipeline);
         const auto sourceId = std::get<SourceDescriptor>(source.second).sourceId;
         auto [s, ctrl] = getTestSource(backpressure->getListener(sourceId), sourceId, bm);
-        sourceIds.emplace(source.first, s->getSourceId());
+        sourceInstanceIds.emplace(source.first, s->getSourceInstanceId());
         sources.emplace_back(std::move(s), std::move(successors));
         sourceCtrls[source.first] = ctrl;
     }
 
     return {
         .query = std::make_unique<ExecutableQueryPlan>(queryId, std::move(pipelines), std::move(sources), backpressure),
-        .sourceIds = sourceIds,
+        .sourceInstanceIds = sourceInstanceIds,
         .pipelineIds = pipelineIds,
         .sourceCtrls = sourceCtrls,
         .sinkCtrls = sinkCtrls,
@@ -296,8 +296,9 @@ std::unique_ptr<ExecutableQueryPlan> TestingHarness::addNewQuery(QueryPlanBuilde
     lastOriginIdCounter = builder.originIdCounter;
     lastPipelineIdCounter = builder.pipelineIdCounter;
     /// NOLINTNEXTLINE
-    auto [plan, pSourceIds, pPipelineIds, pSourceCtrls, pSinkCtrls, pPipelineCtrls, pStages] = std::move(builder).build(queryId, bm);
-    sourceIds.insert(pSourceIds.begin(), pSourceIds.end());
+    auto [plan, pSourceInstanceIds, pPipelineIds, pSourceCtrls, pSinkCtrls, pPipelineCtrls, pStages]
+        = std::move(builder).build(queryId, bm);
+    sourceInstanceIds.insert(pSourceInstanceIds.begin(), pSourceInstanceIds.end());
     pipelineIds.insert(pPipelineIds.begin(), pPipelineIds.end());
     sourceControls.insert(pSourceCtrls.begin(), pSourceCtrls.end());
     sinkControls.insert(pSinkCtrls.begin(), pSinkCtrls.end());
@@ -364,7 +365,7 @@ void TestingHarness::expectQueryStatusEvents(const QueryId& id, std::initializer
 
 void TestingHarness::expectSourceTermination(QueryId queryId, QueryPlanBuilder::identifier_t source, QueryTerminationType type)
 {
-    EXPECT_CALL(*status, logSourceTermination(queryId, sourceIds.at(source), type, ::testing::_)).WillOnce(::testing::Return(true));
+    EXPECT_CALL(*status, logSourceTermination(queryId, sourceInstanceIds.at(source), type, ::testing::_)).WillOnce(::testing::Return(true));
 }
 
 void TestingHarness::start()

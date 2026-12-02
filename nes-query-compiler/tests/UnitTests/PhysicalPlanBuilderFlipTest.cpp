@@ -84,7 +84,7 @@ public:
         auto descriptor = PhysicalSourceBuilder{std::move(generalConfig), std::move(pluginConfig), std::move(inputFormatterDescriptor)}
                               .build(PhysicalSourceId{1}, *logicalSource.getSchema(), std::nullopt)
                               .value();
-        auto sourceOp = SourceDescriptorPhysicalOperator(std::move(descriptor), OriginId(nextOriginId++));
+        auto sourceOp = SourceDescriptorPhysicalOperator(std::move(descriptor), {OriginId(nextOriginId++)});
         return std::make_shared<PhysicalOperatorWrapper>(
             PhysicalOperator{sourceOp}, schema, schema, MemoryLayoutType::ROW_LAYOUT, MemoryLayoutType::ROW_LAYOUT, PipelineLocation::SCAN);
     }
