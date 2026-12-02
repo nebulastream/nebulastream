@@ -83,8 +83,7 @@ TEST_F(DecideFieldOrderTest, SingleSink)
 
 TEST_F(DecideFieldOrderTest, MultiSink)
 {
-    /// BEFORE (Sink1, Sink2) < Select < Source
-    /// AFTER: (Sink1 < Projection1, Sink2 < Projection2) < Select Source
+    /// BEFORE & AFTER: (Sink1, Sink2) < Select < Source
 
     auto source = utils.createSource("multiSink", {"a", "b"});
     auto select = SelectionLogicalOperator::create(
@@ -98,26 +97,38 @@ TEST_F(DecideFieldOrderTest, MultiSink)
 
     const auto result = DecideFieldOrder{}.apply(plan);
 
-
     auto op00 = result.getRootOperators().at(0);
     ASSERT_TRUE(op00.tryGetAs<SinkLogicalOperator>());
     auto op01 = op00.getChildren().at(0);
-    ASSERT_TRUE(op01.tryGetAs<ProjectionLogicalOperator>());
-    auto op02 = op01.getChildren().at(0);
-    ASSERT_TRUE(op02.tryGetAs<SelectionLogicalOperator>());
+    ASSERT_TRUE(op01.tryGetAs<SelectionLogicalOperator>());
 
     auto op10 = result.getRootOperators().at(1);
     ASSERT_TRUE(op10.tryGetAs<SinkLogicalOperator>());
     auto op11 = op10.getChildren().at(0);
-    ASSERT_TRUE(op11.tryGetAs<ProjectionLogicalOperator>());
-    auto op12 = op11.getChildren().at(0);
-    ASSERT_TRUE(op12.tryGetAs<SelectionLogicalOperator>());
+    ASSERT_TRUE(op11.tryGetAs<SelectionLogicalOperator>());
 
-    ASSERT_FALSE(op11 == op01);
-    ASSERT_TRUE(op12 == op02);
+    EXPECT_EQ(op01, op11);
+    assertOrderedFieldsIncludeAllOutputFields(op01);
 
-    auto op3 = op12.getChildren().at(0);
-    ASSERT_TRUE(op3.tryGetAs<SourceDescriptorLogicalOperator>());
+    auto op2 = op01.getChildren().at(0);
+    ASSERT_TRUE(op2.tryGetAs<SourceDescriptorLogicalOperator>());
+    assertOrderedFieldsIncludeAllOutputFields(op2);
+}
+
+TEST_F(DecideFieldOrderTest, SingleReorderedSinkOverSourceAndEmptyProjectionKeepsTruthfulOrder)
+{
+    auto source = utils.createSource("reorderedDirect", {"a", "b"});
+    auto emptyProj = ProjectionLogicalOperator::create(source, {}, ProjectionLogicalOperator::Asterisk{true});
+    auto sink = utils.createSink(emptyProj, "reorderedSink", {"b", "a"});
+    auto plan = utils.createPlan(sink);
+
+    const auto result = DecideFieldOrder{}.apply(plan);
+    const auto annotatedProj = result.getRootOperators().at(0).getChildren().at(0);
+    const auto annotatedSource = annotatedProj.getChildren().at(0);
+
+    const auto expectedOrder = annotatedSource.getAs<SourceDescriptorLogicalOperator>()->getSourceDescriptor().getSchema();
+    EXPECT_EQ(annotatedSource.getTraitSet().get<FieldOrderingTrait>()->getOrderedFields(), expectedOrder);
+    EXPECT_EQ(annotatedProj.getTraitSet().get<FieldOrderingTrait>()->getOrderedFields(), expectedOrder);
 }
 }
 

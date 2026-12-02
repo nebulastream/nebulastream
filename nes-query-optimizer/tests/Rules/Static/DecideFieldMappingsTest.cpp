@@ -40,6 +40,7 @@
 #include <Operators/ProjectionLogicalOperator.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
+#include <Operators/UnionLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
@@ -110,6 +111,23 @@ protected:
     SourceDescriptor sourceDescriptor;
     SinkDescriptor sinkDescriptor;
 };
+
+TEST_F(DecideFieldMappingsTest, RefreshesMappingsAfterAProjectionSchemaChanges)
+{
+    const auto source = DecideFieldMappings::withInferredFieldMapping(SourceDescriptorLogicalOperator::create(sourceDescriptor));
+    const auto field = source.getOutputSchema().getFieldByName(Identifier::parse("attribute_a")).value();
+    const auto first = DecideFieldMappings::withInferredFieldMapping(
+        ProjectionLogicalOperator::create(
+            source, {{Identifier::parse("old_alias"), FieldAccessLogicalFunction{field}}}, ProjectionLogicalOperator::Asterisk{false}));
+    const auto changed = DecideFieldMappings::withInferredFieldMapping(
+        ProjectionLogicalOperator::create(
+            source, {{Identifier::parse("new_alias"), FieldAccessLogicalFunction{field}}}, ProjectionLogicalOperator::Asterisk{false})
+            .withTraitSet(first.getTraitSet()));
+    const auto newField = changed.getOutputSchema().getFieldByName(Identifier::parse("new_alias")).value();
+    EXPECT_TRUE(changed.getTraitSet().get<FieldMappingTrait>()->getMapping(newField.unbound()).has_value());
+    EXPECT_EQ(
+        changed.getTraitSet().get<FieldMappingTrait>()->getMapping(newField.unbound()).value(), QualifiedIdentifier::parse("new_alias"));
+}
 
 TEST_F(DecideFieldMappingsTest, TestNoCollisions)
 {
@@ -335,6 +353,75 @@ TEST_F(DecideFieldMappingsTest, RenameProjectionShouldBeReportedAsAccessed)
     const auto projectionFromPlan = plan.getRootOperators().at(0)->getChildren().at(0).tryGetAs<ProjectionLogicalOperator>().value();
     EXPECT_TRUE(projectionFromPlan->getAccessedFieldsForOutput().contains(
         projectionFromPlan->getOutputSchema()[Identifier::parse("renamed_a")].value()));
+}
+
+TEST_F(DecideFieldMappingsTest, DiamondUnionNormalizesDivergentBranchMappings)
+{
+    const auto sharedSource = SourceDescriptorLogicalOperator::create(sourceDescriptor);
+    const auto srcFieldA = sharedSource.getOutputSchema().getFieldByName(Identifier::parse("attribute_a")).value();
+    const auto srcFieldB = sharedSource.getOutputSchema().getFieldByName(Identifier::parse("attribute_b")).value();
+    const auto srcFieldC = sharedSource.getOutputSchema().getFieldByName(Identifier::parse("attribute_c")).value();
+
+    /// Branch A redirects attribute_a -> attribute_a.new via write-read conflict
+    const auto branchA = ProjectionLogicalOperator::create(
+        sharedSource,
+        {{Identifier::parse("attribute_a"),
+          AddLogicalFunction{
+              FieldAccessLogicalFunction{srcFieldA},
+              ConstantValueLogicalFunction{DataTypeProvider::provideDataType(DataType::Type::UINT64), "1"}}},
+         {Identifier::parse("attribute_b"),
+          AddLogicalFunction{FieldAccessLogicalFunction{srcFieldB}, FieldAccessLogicalFunction{srcFieldA}}},
+         {Identifier::parse("attribute_c"), FieldAccessLogicalFunction{srcFieldC}}},
+        ProjectionLogicalOperator::Asterisk{false});
+
+    /// Branch B redirects attribute_b -> attribute_b.new via write-read conflict
+    const auto branchB = ProjectionLogicalOperator::create(
+        sharedSource,
+        {{Identifier::parse("attribute_a"),
+          AddLogicalFunction{FieldAccessLogicalFunction{srcFieldA}, FieldAccessLogicalFunction{srcFieldB}}},
+         {Identifier::parse("attribute_b"),
+          AddLogicalFunction{
+              FieldAccessLogicalFunction{srcFieldB},
+              ConstantValueLogicalFunction{DataTypeProvider::provideDataType(DataType::Type::UINT64), "2"}}},
+         {Identifier::parse("attribute_c"), FieldAccessLogicalFunction{srcFieldC}}},
+        ProjectionLogicalOperator::Asterisk{false});
+
+    const auto unionOp = UnionLogicalOperator::create({branchA, branchB});
+    const auto sinkOp = SinkLogicalOperator::create(unionOp, sinkDescriptor);
+    const LogicalPlan plan{QueryId{1}, {sinkOp}};
+
+    const auto annotated = DecideFieldMappings{}.apply(plan);
+    const auto annotatedUnion = annotated.getRootOperators().at(0).getChildren().at(0);
+    const auto annotatedBranchA = annotatedUnion.getChildren().at(0);
+    const auto annotatedBranchB = annotatedUnion.getChildren().at(1);
+
+    /// Shared source pointer identity across the diamond must remain intact
+    EXPECT_EQ(annotatedBranchA.getChildren().at(0), annotatedBranchB.getChildren().at(0));
+
+    const auto mapA = annotatedBranchA.getTraitSet().get<FieldMappingTrait>();
+    EXPECT_EQ(
+        mapA->getMapping(annotatedBranchA.getOutputSchema().getFieldByName(Identifier::parse("attribute_a"))->unbound()).value(),
+        QualifiedIdentifier::create(Identifier::parse("attribute_a"), Identifier::parse("new")));
+    EXPECT_EQ(
+        mapA->getMapping(annotatedBranchA.getOutputSchema().getFieldByName(Identifier::parse("attribute_b"))->unbound()).value(),
+        QualifiedIdentifier::create(Identifier::parse("attribute_b")));
+
+    const auto mapB = annotatedBranchB.getTraitSet().get<FieldMappingTrait>();
+    EXPECT_EQ(
+        mapB->getMapping(annotatedBranchB.getOutputSchema().getFieldByName(Identifier::parse("attribute_a"))->unbound()).value(),
+        QualifiedIdentifier::create(Identifier::parse("attribute_a")));
+    EXPECT_EQ(
+        mapB->getMapping(annotatedBranchB.getOutputSchema().getFieldByName(Identifier::parse("attribute_b"))->unbound()).value(),
+        QualifiedIdentifier::create(Identifier::parse("attribute_b"), Identifier::parse("new")));
+
+    /// Union normalizes all output fields back to canonical names regardless of branch-local .new redirections
+    const auto mapUnion = annotatedUnion.getTraitSet().get<FieldMappingTrait>();
+    for (const auto* name : {"attribute_a", "attribute_b", "attribute_c"})
+    {
+        const auto id = Identifier::parse(name);
+        EXPECT_EQ(
+            mapUnion->getMapping(annotatedUnion.getOutputSchema().getFieldByName(id)->unbound()).value(), QualifiedIdentifier::create(id));
+    }
 }
 }
 

@@ -17,14 +17,19 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <utility>
 #include <vector>
 
 #include <DataTypes/UnboundField.hpp>
+#include <Identifiers/QualifiedIdentifier.hpp>
 #include <LoweringRules/AbstractLoweringRule.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/UnionLogicalOperator.hpp>
+#include <Schema/Field.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
+#include <Traits/FieldMappingTrait.hpp>
+#include <Traits/FieldOrderingTrait.hpp>
 #include <Traits/MemoryLayoutTypeTrait.hpp>
 #include <Util/SchemaFactory.hpp>
 #include <ErrorHandling.hpp>
@@ -49,28 +54,50 @@ LoweringRuleResultSubgraph LowerToPhysicalUnion::apply(LogicalOperator logicalOp
     PRECONDITION(memoryLayoutTypeTrait.has_value(), "Expected a memory layout type trait");
     const auto memoryLayoutType = memoryLayoutTypeTrait.value()->memoryLayout;
 
+    const auto unionFieldOrdering = traitSet.get<FieldOrderingTrait>();
+    const auto unionFieldMapping = traitSet.get<FieldMappingTrait>();
     const auto outputSchema = createPhysicalOutputSchema(traitSet);
 
-    auto renames = unionChildren
+    auto renames
+        = unionChildren
         | std::views::transform(
-                       [&](const auto& childOperator)
-                       {
-                           const auto childTraitSet = childOperator->getTraitSet();
-                           const auto childOutputSchema = createPhysicalOutputSchema(childTraitSet);
-                           constexpr auto extractNames = [](const Schema<QualifiedUnboundField, Ordered>& schema)
-                           {
-                               return schema | std::views::transform([](const auto& field) { return field.getFullyQualifiedName(); })
-                                   | std::ranges::to<std::vector>();
-                           };
+              [&](const LogicalOperator& childOperator)
+              {
+                  const auto childTraitSet = childOperator.getTraitSet();
+                  const auto childFieldMapping = childTraitSet.get<FieldMappingTrait>();
+                  const auto childOutputSchema = createPhysicalOutputSchema(childTraitSet);
+                  const auto childLogicalSchema = childOperator.getOutputSchema();
 
-                           return std::make_shared<PhysicalOperatorWrapper>(
-                               UnionRenamePhysicalOperator{extractNames(childOutputSchema), extractNames(outputSchema)},
-                               childOutputSchema,
-                               outputSchema,
-                               memoryLayoutType,
-                               memoryLayoutType,
-                               PhysicalOperatorWrapper::PipelineLocation::INTERMEDIATE);
-                       })
+                  std::vector<QualifiedIdentifier> inputFields;
+                  std::vector<QualifiedIdentifier> outputFields;
+                  inputFields.reserve(unionFieldOrdering->getOrderedFields().size());
+                  outputFields.reserve(unionFieldOrdering->getOrderedFields().size());
+                  for (const auto& orderedField : unionFieldOrdering->getOrderedFields())
+                  {
+                      const auto childLogicalField = childLogicalSchema.getFieldByName(orderedField.getFullyQualifiedName());
+                      INVARIANT(childLogicalField.has_value(), "Union child schema missing field {}", orderedField.getFullyQualifiedName());
+                      const auto inputPhysicalField = childFieldMapping->getMapping(childLogicalField->unbound());
+                      const auto outputPhysicalField = unionFieldMapping->getMapping(orderedField);
+                      INVARIANT(
+                          inputPhysicalField.has_value(),
+                          "Child FieldMappingTrait missing mapping for {}",
+                          orderedField.getFullyQualifiedName());
+                      INVARIANT(
+                          outputPhysicalField.has_value(),
+                          "Union FieldMappingTrait missing mapping for {}",
+                          orderedField.getFullyQualifiedName());
+                      inputFields.push_back(*inputPhysicalField);
+                      outputFields.push_back(*outputPhysicalField);
+                  }
+
+                  return std::make_shared<PhysicalOperatorWrapper>(
+                      UnionRenamePhysicalOperator{std::move(inputFields), std::move(outputFields)},
+                      childOutputSchema,
+                      outputSchema,
+                      memoryLayoutType,
+                      memoryLayoutType,
+                      PhysicalOperatorWrapper::PipelineLocation::INTERMEDIATE);
+              })
         | std::ranges::to<std::vector>();
 
     const auto wrapper = std::make_shared<PhysicalOperatorWrapper>(

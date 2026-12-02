@@ -510,5 +510,228 @@ TEST_F(PipeliningPhaseFanOutTest, FanInMergePointUnchanged)
     EXPECT_EQ(countOperators<EmitPhysicalOperator>(*mergedSuccessors[0]), 1U);
 }
 
+/// Regression (1.4): two fusible INTERMEDIATE branches converging on a custom-emit merge point
+/// (PipelineLocation::EMIT, e.g. window slice creation / join build) must both close with a default emit
+/// and feed ONE shared [Scan -> CustomEmit] pipeline rather than fusing and duplicating the EMIT subgraph.
+TEST_F(PipeliningPhaseFanOutTest, CustomEmitMergePointIsNotDuplicated)
+{
+    auto src = makeSourceWrapper();
+    auto branchA = makeIntermediateWrapper();
+    auto branchB = makeIntermediateWrapper();
+    auto emitMerge = makeEmitWrapper();
+    auto downstream = makeIntermediateWrapper();
+    auto sink = makeSinkWrapper("CSV");
+
+    branchA->addChild(src);
+    branchB->addChild(src);
+    emitMerge->addChild(branchA);
+    emitMerge->addChild(branchB);
+    downstream->addChild(emitMerge);
+    sink->addChild(downstream);
+
+    const auto plan = pipeline(sink);
+
+    ASSERT_EQ(plan->getPipelines().size(), 1U);
+    const auto sourcePipeline = plan->getPipelines().at(0);
+    ASSERT_EQ(sourcePipeline->getSuccessors().size(), 2U);
+
+    const auto branchPipelineA = sourcePipeline->getSuccessors().at(0);
+    const auto branchPipelineB = sourcePipeline->getSuccessors().at(1);
+    EXPECT_NE(branchPipelineA.get(), branchPipelineB.get());
+
+    for (const auto& branchPipeline : {branchPipelineA, branchPipelineB})
+    {
+        EXPECT_TRUE(branchPipeline->getRootOperator().tryGet<ScanPhysicalOperator>());
+        EXPECT_EQ(countOperators<UnionPhysicalOperator>(*branchPipeline), 1U)
+            << "custom EMIT merge point must not be fused into either predecessor branch";
+        EXPECT_EQ(countOperators<EmitPhysicalOperator>(*branchPipeline), 1U)
+            << "each predecessor branch must close with its own default emit";
+        ASSERT_EQ(branchPipeline->getSuccessors().size(), 1U);
+    }
+
+    const auto emitMergePipeline = branchPipelineA->getSuccessors().at(0);
+    EXPECT_EQ(emitMergePipeline.get(), branchPipelineB->getSuccessors().at(0).get())
+        << "both branches must converge on the exact same custom-EMIT pipeline instance";
+    EXPECT_TRUE(emitMergePipeline->getRootOperator().tryGet<ScanPhysicalOperator>());
+    EXPECT_EQ(countOperators<UnionPhysicalOperator>(*emitMergePipeline), 1U);
+    EXPECT_EQ(countOperators<EmitPhysicalOperator>(*emitMergePipeline), 0U)
+        << "custom EMIT closes its own pipeline without a default EmitPhysicalOperator";
+    ASSERT_EQ(emitMergePipeline->getSuccessors().size(), 1U);
+
+    const auto downstreamPipeline = emitMergePipeline->getSuccessors().at(0);
+    EXPECT_TRUE(downstreamPipeline->getRootOperator().tryGet<ScanPhysicalOperator>());
+    EXPECT_EQ(countOperators<UnionPhysicalOperator>(*downstreamPipeline), 1U);
+    EXPECT_EQ(countOperators<EmitPhysicalOperator>(*downstreamPipeline), 1U);
+}
+
+/// Regression (1.4): when the first predecessor arriving at a merge point closes its pipeline with a default emit,
+/// that emit must read prevOpWrapper's output schema (matching mergeOp's input schema), NOT mergeOp's output schema.
+/// Here mergeOp fuses directly into a custom EMIT operator and therefore has no outputSchema of its own (std::nullopt):
+/// passing *opWrapper instead of *prevOpWrapper to addDefaultEmit would trip the missing-output-schema invariant.
+TEST_F(PipeliningPhaseFanOutTest, SchemaChangingMergePointEmitsPredecessorOutputSchema)
+{
+    const auto schema = createSchema();
+    auto src = makeSourceWrapper();
+    auto branchA = makeIntermediateWrapper();
+    auto branchB = makeIntermediateWrapper();
+    auto mergeOp = std::make_shared<PhysicalOperatorWrapper>(
+        PhysicalOperator{UnionPhysicalOperator()}, schema, MemoryLayoutType::ROW_LAYOUT, PipelineLocation::INTERMEDIATE);
+    auto customEmit = makeEmitWrapper();
+    auto sink = makeSinkWrapper("CSV");
+
+    branchA->addChild(src);
+    branchB->addChild(src);
+    mergeOp->addChild(branchA);
+    mergeOp->addChild(branchB);
+    customEmit->addChild(mergeOp);
+    sink->addChild(customEmit);
+
+    const auto plan = pipeline(sink);
+    ASSERT_EQ(plan->getPipelines().size(), 1U);
+    const auto sourcePipeline = plan->getPipelines().at(0);
+    ASSERT_EQ(sourcePipeline->getSuccessors().size(), 2U);
+
+    const auto branchPipelineA = sourcePipeline->getSuccessors().at(0);
+    const auto branchPipelineB = sourcePipeline->getSuccessors().at(1);
+    EXPECT_EQ(countOperators<EmitPhysicalOperator>(*branchPipelineA), 1U);
+    EXPECT_EQ(countOperators<EmitPhysicalOperator>(*branchPipelineB), 1U);
+    ASSERT_EQ(branchPipelineA->getSuccessors().size(), 1U);
+    ASSERT_EQ(branchPipelineB->getSuccessors().size(), 1U);
+    EXPECT_EQ(branchPipelineA->getSuccessors().at(0).get(), branchPipelineB->getSuccessors().at(0).get());
+}
+
+/// When a NATIVE sink sits directly after a fan-out point and its output schema is reordered relative to its input
+/// schema (inputSchema != outputSchema), it cannot consume the shared native fan-out emit buffer directly; an
+/// intermediate [Scan(inputSchema) -> DefaultEmit(outputSchema)] reorder pipeline must be inserted.
+TEST_F(PipeliningPhaseFanOutTest, FanOutIntoNativeSinkWithReorderedSchemaInsertsReorderPipeline)
+{
+    const auto inputSchema = createSchema();
+    const Schema<UnqualifiedUnboundField, Ordered> reorderedSchema{
+        {Identifier::parse("value"), DataTypeProvider::provideDataType(DataType::Type::UINT64)},
+        {Identifier::parse("id"), DataTypeProvider::provideDataType(DataType::Type::UINT64)}};
+
+    auto src = makeSourceWrapper();
+    auto sharedF = makeIntermediateWrapper();
+    auto reorderedBranch = std::make_shared<PhysicalOperatorWrapper>(
+        PhysicalOperator{UnionPhysicalOperator()},
+        inputSchema,
+        reorderedSchema,
+        MemoryLayoutType::ROW_LAYOUT,
+        MemoryLayoutType::ROW_LAYOUT,
+        PipelineLocation::INTERMEDIATE);
+
+    auto [generalConfig, sinkSchema, pluginSinkConfig, outputFormatterDescriptor]
+        = SinkConfigSchema::create(Identifier::parse("Print"), Identifier::parse("NATIVE"))
+              .value()
+              .resolveConfigs(
+                  Schema<LiteralConfigValue, Ordered>{
+                      LiteralConfigValue{QualifiedIdentifier::parse("SINK.HOST"), "localhost"},
+                      LiteralConfigValue{QualifiedIdentifier::parse("OUTPUT_FORMATTER.TYPE"), "NATIVE"}})
+              .value();
+    auto descriptor = SinkDescriptor::createAnonymous(
+        INITIAL_SINK_ID,
+        std::make_shared<const Schema<UnqualifiedUnboundField, Ordered>>(reorderedSchema),
+        std::move(generalConfig),
+        std::move(pluginSinkConfig),
+        std::move(outputFormatterDescriptor));
+    auto reorderedNativeSink = std::make_shared<PhysicalOperatorWrapper>(
+        PhysicalOperator{SinkPhysicalOperator(descriptor)},
+        inputSchema,
+        reorderedSchema,
+        MemoryLayoutType::ROW_LAYOUT,
+        MemoryLayoutType::ROW_LAYOUT,
+        PipelineLocation::INTERMEDIATE);
+
+    sharedF->addChild(src);
+    reorderedBranch->addChild(sharedF);
+    reorderedNativeSink->addChild(sharedF);
+    reorderedNativeSink->addChild(reorderedBranch);
+
+    const auto plan = pipeline(reorderedNativeSink);
+
+    ASSERT_EQ(plan->getPipelines().size(), 1U);
+    const auto sourcePipeline = plan->getPipelines().at(0);
+    ASSERT_EQ(sourcePipeline->getSuccessors().size(), 1U);
+
+    const auto sharedPipeline = sourcePipeline->getSuccessors().at(0);
+    EXPECT_EQ(countOperators<EmitPhysicalOperator>(*sharedPipeline), 1U);
+    ASSERT_EQ(sharedPipeline->getSuccessors().size(), 2U);
+
+    const auto reorderPipeline = sharedPipeline->getSuccessors().at(0);
+    const auto branchPipeline = sharedPipeline->getSuccessors().at(1);
+    EXPECT_TRUE(reorderPipeline->isOperatorPipeline())
+        << "a NATIVE sink with outputSchema != inputSchema must get a reorder scan/emit pipeline after fan-out";
+    EXPECT_TRUE(reorderPipeline->getRootOperator().tryGet<ScanPhysicalOperator>());
+    EXPECT_EQ(countOperators<EmitPhysicalOperator>(*reorderPipeline), 1U);
+    ASSERT_EQ(reorderPipeline->getSuccessors().size(), 1U);
+    EXPECT_TRUE(reorderPipeline->getSuccessors().at(0)->isSinkPipeline());
+
+    ASSERT_EQ(branchPipeline->getSuccessors().size(), 1U);
+    EXPECT_EQ(branchPipeline->getSuccessors().at(0).get(), reorderPipeline->getSuccessors().at(0).get());
+}
+
+/// When a NATIVE source feeds a NATIVE sink directly whose output schema order differs from the source schema order,
+/// raw buffer forwarding would swap columns; PipeliningPhase must insert a [Scan -> DefaultEmit] reorder pipeline.
+TEST_F(PipeliningPhaseFanOutTest, NativeSourceIntoReorderedNativeSinkInsertsReorderPipeline)
+{
+    const auto inputSchema = createSchema();
+    const Schema<UnqualifiedUnboundField, Ordered> reorderedSchema{
+        {Identifier::parse("value"), DataTypeProvider::provideDataType(DataType::Type::UINT64)},
+        {Identifier::parse("id"), DataTypeProvider::provideDataType(DataType::Type::UINT64)}};
+
+    const Schema<LiteralConfigValue, Ordered> sourceValues{
+        LiteralConfigValue{QualifiedIdentifier::parse("FILE_SOURCE.FILE_PATH"), "/dev/null"},
+        LiteralConfigValue{QualifiedIdentifier::parse("SOURCE.HOST"), "localhost"},
+        LiteralConfigValue{QualifiedIdentifier::parse("INPUT_FORMATTER.TYPE"), "NATIVE"}};
+    auto sourceConfigSchema = SourceConfigSchema::create(Identifier::parse("File"), Identifier::parse("NATIVE")).value();
+    auto [generalSourceConfig, pluginSourceConfig, inputFormatterDescriptor, declaredSchema]
+        = sourceConfigSchema.resolveConfigs(sourceValues).value();
+    auto sourceDescriptor
+        = PhysicalSourceBuilder{std::move(generalSourceConfig), std::move(pluginSourceConfig), std::move(inputFormatterDescriptor)}
+              .build(PhysicalSourceId{static_cast<int64_t>(nextOriginId)}, inputSchema, Identifier::parse("native_src"))
+              .value();
+    auto nativeSource = std::make_shared<PhysicalOperatorWrapper>(
+        PhysicalOperator{SourceDescriptorPhysicalOperator(std::move(sourceDescriptor), OriginId(nextOriginId++))},
+        inputSchema,
+        inputSchema,
+        MemoryLayoutType::ROW_LAYOUT,
+        MemoryLayoutType::ROW_LAYOUT,
+        PipelineLocation::SCAN);
+
+    auto [generalSinkConfig, sinkSchema, pluginSinkConfig, outputFormatterDescriptor]
+        = SinkConfigSchema::create(Identifier::parse("Print"), Identifier::parse("NATIVE"))
+              .value()
+              .resolveConfigs(
+                  Schema<LiteralConfigValue, Ordered>{
+                      LiteralConfigValue{QualifiedIdentifier::parse("SINK.HOST"), "localhost"},
+                      LiteralConfigValue{QualifiedIdentifier::parse("OUTPUT_FORMATTER.TYPE"), "NATIVE"}})
+              .value();
+    auto sinkDescriptor = SinkDescriptor::createAnonymous(
+        INITIAL_SINK_ID,
+        std::make_shared<const Schema<UnqualifiedUnboundField, Ordered>>(reorderedSchema),
+        std::move(generalSinkConfig),
+        std::move(pluginSinkConfig),
+        std::move(outputFormatterDescriptor));
+    auto reorderedNativeSink = std::make_shared<PhysicalOperatorWrapper>(
+        PhysicalOperator{SinkPhysicalOperator(sinkDescriptor)},
+        inputSchema,
+        reorderedSchema,
+        MemoryLayoutType::ROW_LAYOUT,
+        MemoryLayoutType::ROW_LAYOUT,
+        PipelineLocation::INTERMEDIATE);
+    reorderedNativeSink->addChild(nativeSource);
+
+    const auto plan = pipeline(reorderedNativeSink);
+    ASSERT_EQ(plan->getPipelines().size(), 1U);
+    const auto sourcePipeline = plan->getPipelines().at(0);
+    ASSERT_EQ(sourcePipeline->getSuccessors().size(), 1U);
+    const auto reorderPipeline = sourcePipeline->getSuccessors().at(0);
+    EXPECT_TRUE(reorderPipeline->isOperatorPipeline());
+    EXPECT_TRUE(reorderPipeline->getRootOperator().tryGet<ScanPhysicalOperator>());
+    EXPECT_EQ(countOperators<EmitPhysicalOperator>(*reorderPipeline), 1U);
+    ASSERT_EQ(reorderPipeline->getSuccessors().size(), 1U);
+    EXPECT_TRUE(reorderPipeline->getSuccessors().at(0)->isSinkPipeline());
+}
+
 }
 }
