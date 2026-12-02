@@ -344,7 +344,8 @@ def compare_split(reference, codon, labels):
 # (CompletedProcess, command), or (None, reason) if it cannot run the case at all.
 def run_nes(options, header, module, work, rows_tsv, out_path):
     command = [options.runner, "--compiler", options.compiler, "--entrypoint", f"{module}.{header['entry']}", "--import-path",
-               work, "--returns", header["returns"], "--input", rows_tsv, "--rounds", "0", "--escaped", "1", "--output", out_path]
+               work, "--returns", header["returns"], "--input", rows_tsv, "--rounds", "0", "--escaped", "1", "--output", out_path,
+               "--compile-cache", "0"]  # so that compile_ms is the time of a compile
     for path in header["import_paths"]:
         command += ["--import-path", path]
     for index, kind in enumerate(header["args"]):

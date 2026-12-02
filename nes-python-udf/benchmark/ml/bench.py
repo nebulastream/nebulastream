@@ -24,7 +24,9 @@ CPython repeats rounds over the rows until a time budget is used up (at least 1 
 the median ns per row. The number of Codon rounds comes from the first-round time in E128 (about 3 s of rounds).
 Compile time and import time are reported apart, not in the per-row time.
 
-Usage: bench.py [--stages pre,post] [--verbatim-codon] BUILD_DIR RESULTS.jsonl [CASE_DIR...]
+With --codon-only, the two CPython times are left out (to compare two builds).
+
+Usage: bench.py [--stages pre,post] [--codon-only] [--verbatim-codon] BUILD_DIR RESULTS.jsonl [CASE_DIR...]
 (source env.sh first; the cases must be prepared)
 """
 import json
@@ -106,7 +108,7 @@ def codon(build, path, header, rounds):
                 file.write("\t".join(codon_diff.format_input(v, t) for v, t in zip(row, header["args"])) + "\n")
         command = [runner, "--compiler", "Codon", "--entrypoint", f"{module}.{header['entry']}", "--import-path", work,
                    "--returns", header["returns"], "--input", rows_tsv, "--rounds", str(rounds), "--escaped", "1",
-                   "--output", os.path.join(work, "out"), "--python-compat", "1"]
+                   "--output", os.path.join(work, "out"), "--python-compat", "1", "--compile-cache", "0"]
         for import_path in header["import_paths"]:
             command += ["--import-path", import_path]
         for index, kind in enumerate(header["args"]):
@@ -138,6 +140,9 @@ def main():
     if arguments[0] == "--stages":
         stages = tuple(arguments[1].split(","))
         arguments = arguments[2:]
+    codon_only = arguments[0] == "--codon-only"
+    if codon_only:
+        arguments = arguments[1:]
     verbatim_codon = arguments[0] == "--verbatim-codon"
     if verbatim_codon:
         arguments = arguments[1:]
@@ -152,9 +157,10 @@ def main():
                 per_round_s = FIRST_ROUND_NS.get((record["case"], stage), 1e9) * record["rows"] / 1e9
                 rounds = max(3, min(50, int(3.0 / max(per_round_s, 1e-6))))
                 record["codon"] = codon(build, port, header, rounds)
-                record["cpython_port"] = cpython(port, header, 3.0)
                 verbatim = os.path.join(case, f"verbatim_{stage}.py")
-                record["cpython_verbatim"] = cpython(verbatim, codon_diff.parse_case(verbatim), 3.0)
+                if not codon_only:
+                    record["cpython_port"] = cpython(port, header, 3.0)
+                    record["cpython_verbatim"] = cpython(verbatim, codon_diff.parse_case(verbatim), 3.0)
                 if verbatim_codon:
                     record["codon_verbatim"] = codon(build, verbatim, codon_diff.parse_case(verbatim), rounds)
                 out.write(json.dumps(record) + "\n")

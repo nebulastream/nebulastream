@@ -14,7 +14,7 @@ for rep in range(3):
         for mode in ("0", "1"):
             for name, runner in (("old", old), ("new", new)):
                 cmd = [runner, "--compiler", "Codon", "--entrypoint", f"kernels.{k}", "--import-path", "nes-python-udf/benchmark/numerics",
-                       "--returns", R.get(k, "FLOAT64"), "--input", data, "--rounds", "5", "--output", out, "--python-compat", mode]
+                       "--returns", R.get(k, "FLOAT64"), "--input", data, "--rounds", "5", "--output", out, "--python-compat", mode, "--compile-cache", "0"]
                 for c in cols.split(","): cmd += ["--arg", "column:" + C[c]]
                 p = subprocess.run(cmd, capture_output=True, text=True)
                 line = [l for l in p.stdout.splitlines() if l.startswith("{")]

@@ -405,7 +405,8 @@ def main():
         command = [os.path.join(arguments.build, "nes-systests/systest/systest"), "-t", test, *import_paths, "--data", arguments.data,
                    "--workingDir", os.path.join(run_dir, "work"), "--log-path", os.path.join(run_dir, "log.txt"),
                    "-b", "--benchmark-rounds", "1", "-c", os.path.join(HERE, "..", "harness", "single-node.yaml"), "--",
-                   "--worker.query_engine.number_of_worker_threads=1", f"--worker.python_udf.venv={arguments.venv}"]
+                   "--worker.query_engine.number_of_worker_threads=1", f"--worker.python_udf.venv={arguments.venv}",
+                   "--worker.python_udf.compile_cache=false"]
         started = time.time()
         with open(os.path.join(run_dir, "out.txt"), "w") as output:
             return_code = subprocess.run(command, env=environment, stdout=output, stderr=subprocess.STDOUT).returncode

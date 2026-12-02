@@ -52,7 +52,7 @@ def main():
             output = os.path.join(arguments.scratch, f"{kernel}-{mode}.out")
             command = [runner, "--compiler", "Codon", "--entrypoint", f"kernels.{kernel}", "--import-path", HERE,
                        "--returns", returns, "--input", data, "--rounds", str(arguments.rounds), "--output", output,
-                "--python-compat", "1" if mode == "py" else "0"]
+                "--python-compat", "1" if mode == "py" else "0", "--compile-cache", "0"]
             for column in columns.split(","):
                 index, kind = COLUMNS[column]
                 command += ["--arg", f"column:{index}:{kind}"]

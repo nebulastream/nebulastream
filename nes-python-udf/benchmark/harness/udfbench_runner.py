@@ -92,7 +92,8 @@ def main():
         for compiler in compilers:
             output = os.path.join(arguments.scratch, f"{name}-{compiler}.out")
             command = [runner, "--compiler", compiler, "--entrypoint", entrypoint, "--import-path", UDF_PATH, "--returns", returns,
-                       *udf_arguments, "--input", data, "--rounds", str(arguments.rounds), "--output", output]
+                       *udf_arguments, "--input", data, "--rounds", str(arguments.rounds), "--output", output,
+                       "--compile-cache", "0"]
             if compiler == "Codon":
                 command += ["--python-compat", "1" if arguments.python_compat else "0"]
             else:

@@ -93,7 +93,7 @@ def run(arguments):
     command = [os.path.join(arguments.build, "nes-systests/systest/systest"), "-t", arguments.test, "--data", DATA,
                "--workingDir", run_dir + "/work", "--log-path", run_dir + "/log.txt", "-b", "--benchmark-rounds",
                str(arguments.rounds), "--query-timeout", str(arguments.query_timeout), "-c", os.path.join(HARNESS, "single-node.yaml"), "--",
-               "--worker.query_engine.number_of_worker_threads=1",
+               "--worker.query_engine.number_of_worker_threads=1", "--worker.python_udf.compile_cache=false",
                *([f"--worker.python_udf.numba_python={arguments.numba_python}"] if arguments.numba_python else [])]
     started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     with open(run_dir + "/out.txt", "w") as output:
