@@ -71,6 +71,8 @@ TEST_F(BufferManagerDestroyTest, DestroyWithoutAcquiringBuffers)
 /// Leak detection: get a buffer, do NOT release it, call destroy() -> INVARIANT fires (terminate).
 TEST_F(BufferManagerDestroyTest, DestroyDetectsSingleLeak)
 {
+    /// The tests before this one start the logger thread. A death test that forks could then wait on a thread that the child does not have.
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
     ASSERT_DEATH_DEBUG(
         {
             auto bm = BufferManager::create(
@@ -88,6 +90,8 @@ TEST_F(BufferManagerDestroyTest, DestroyDetectsSingleLeak)
 /// Multiple leaks: acquire multiple buffers, release none, call destroy() -> INVARIANT fires.
 TEST_F(BufferManagerDestroyTest, DestroyDetectsMultipleLeaks)
 {
+    /// The tests before this one start the logger thread. A death test that forks could then wait on a thread that the child does not have.
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
     ASSERT_DEATH_DEBUG(
         {
             auto bm = BufferManager::create(

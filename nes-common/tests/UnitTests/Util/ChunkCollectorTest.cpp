@@ -75,6 +75,8 @@ TEST(ChunkCollectorTest, MultipleChunksOutOfOrder)
 TEST(CheckChunkCollector, MultipleTimesLastChunkSet)
 {
     SKIP_IF_TSAN();
+    /// The tests before this one start the logger thread. A death test that forks could then wait on a thread that the child does not have.
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
 
     ChunkCollector sequence;
     EXPECT_EQ(sequence.collect({INITIAL<SequenceNumber>, INITIAL<ChunkNumber>, false}, Timestamp(2)), std::nullopt);
