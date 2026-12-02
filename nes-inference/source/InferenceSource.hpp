@@ -43,6 +43,7 @@
 #include <InferenceChannel.hpp>
 #include <InferenceLaunchThread.hpp>
 #include <InferenceRuntime.hpp>
+#include <Model.hpp>
 
 namespace NES
 {
@@ -62,6 +63,9 @@ struct InferenceSourceConfig
     uint64_t threads = 1;
     /// CPU (OpenVINO) or GPU (TensorRT).
     std::string device = "CPU";
+    /// For the engine that TensorRT builds from an .onnx file, see ModelExecution.
+    std::string precision = "FP32";
+    std::string shapes;
 
     static std::expected<InferenceSourceConfig, Exception> fromConfig(const InstantiatedConfig& config);
 };
@@ -108,6 +112,10 @@ private:
         bool nullable;
         bool varSized;
     };
+
+    [[nodiscard]] CompiledModel importedModel() const;
+    /// The model on the GPU, for `threads` calls at the same time.
+    [[nodiscard]] std::unique_ptr<AsyncInference> openOnGpu() const;
 
     /// Takes buffers from the channel and runs the model on them until the channel ends or the source stops.
     void run(size_t index, const std::stop_token& stopToken);

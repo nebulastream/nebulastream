@@ -116,6 +116,30 @@ const ConfigField<std::string> DEVICE{
     },
     std::string{"CPU"},
     "CPU"};
+const ConfigField<std::string> PRECISION{
+    Identifier::parse("PRECISION"),
+    "On the GPU: the precision of the TensorRT engine that is built from an .onnx file, FP32 or FP16",
+    [](const ConfigLiteral& literal) -> std::expected<std::string, Exception>
+    {
+        return NES::tryGetOr<std::string>(literal, expectedType<std::string>())
+            .and_then(
+                [](std::string value) -> std::expected<std::string, Exception>
+                {
+                    if (value != "FP32" && value != "FP16")
+                    {
+                        return std::unexpected{InvalidConfigParameter("The precision of a model is FP32 or FP16, not {}", value)};
+                    }
+                    return value;
+                });
+    },
+    std::string{"FP32"},
+    "FP32"};
+const ConfigField<std::string> SHAPES{
+    Identifier::parse("SHAPES"),
+    "On the GPU: the shapes of the dynamic inputs of an .onnx file, 'tensor:smallest,typical,largest;...'",
+    [](const ConfigLiteral& literal) { return NES::tryGetOr<std::string>(literal, expectedType<std::string>()); },
+    std::string{},
+    ""};
 /// NOLINTEND(bugprone-throwing-static-initialization,cert-err58-cpp)
 
 std::vector<uint64_t> parsePositions(const std::string& list)
@@ -143,7 +167,7 @@ constexpr size_t BUFFERS_PER_THREAD = 1;
 
 Schema<QualifiedErasedConfigField, Ordered> InferenceSource::getConfigSchema()
 {
-    return createConfigSchema(Identifier::parse("INFERENCE_SOURCE"), CHANNEL, MODEL, INPUTS, OUTPUTS, THREADS, DEVICE);
+    return createConfigSchema(Identifier::parse("INFERENCE_SOURCE"), CHANNEL, MODEL, INPUTS, OUTPUTS, THREADS, DEVICE, PRECISION, SHAPES);
 }
 
 std::expected<InferenceSourceConfig, Exception> InferenceSourceConfig::fromConfig(const InstantiatedConfig& config)
@@ -154,7 +178,9 @@ std::expected<InferenceSourceConfig, Exception> InferenceSourceConfig::fromConfi
         .inputs = config.get(INPUTS),
         .outputs = config.get(OUTPUTS),
         .threads = config.get(THREADS),
-        .device = config.get(DEVICE)};
+        .device = config.get(DEVICE),
+        .precision = config.get(PRECISION),
+        .shapes = config.get(SHAPES)};
 }
 
 InferenceSource::InferenceSource(const InferenceSourceConfig& config, const SourceDescriptor& sourceDescriptor) : config(config)
@@ -186,9 +212,8 @@ Source::FillTupleBufferResult InferenceSource::fillTupleBuffer(TupleBuffer&, con
     throw NotImplemented("The inference source provides its own buffers");
 }
 
-void InferenceSource::open(std::shared_ptr<AbstractBufferProvider> provider)
+CompiledModel InferenceSource::importedModel() const
 {
-    bufferProvider = std::move(provider);
     auto imported = importModelCached(config.model);
     if (!imported)
     {
@@ -199,14 +224,42 @@ void InferenceSource::open(std::shared_ptr<AbstractBufferProvider> provider)
     {
         throw CannotLoadModel("Failed to compile model '{}': {}", config.model, compiled.error().message);
     }
+    return std::move(*compiled);
+}
+
+std::unique_ptr<AsyncInference> InferenceSource::openOnGpu() const
+{
+    const std::filesystem::path model(config.model);
+    if (model.extension() == ".plan")
+    {
+        /// The names of the tensors are only in the engine: its tensors map to the fields by position.
+        return AsyncInference::createTensorRt(
+            model, std::vector<TensorSpec>(inputs.size()), std::vector<TensorSpec>(outputs.size()), {}, config.threads);
+    }
+    TensorRtOptions options{.fp16 = config.precision == "FP16", .shapes = {}};
+    if (!config.shapes.empty())
+    {
+        auto shapes = parseShapeRanges(config.shapes);
+        if (!shapes)
+        {
+            throw InvalidConfigParameter("Model option SHAPES: {}", shapes.error());
+        }
+        options.shapes = std::move(*shapes);
+    }
+    const auto imported = importedModel();
+    return AsyncInference::createTensorRt(model, imported.getInputs(), imported.getOutputs(), options, config.threads);
+}
+
+void InferenceSource::open(std::shared_ptr<AbstractBufferProvider> provider)
+{
+    bufferProvider = std::move(provider);
     if (config.device == "GPU")
     {
-        asyncInference = AsyncInference::createTensorRt(
-            std::filesystem::path(config.model + ".plan"), compiled->getInputs(), compiled->getOutputs(), config.threads);
+        asyncInference = openOnGpu();
     }
     else
     {
-        const auto shared = SharedInferenceModel::compile(*compiled, config.threads);
+        const auto shared = SharedInferenceModel::compile(importedModel(), config.threads);
         runtimes.resize(config.threads);
         for (auto& runtime : runtimes)
         {

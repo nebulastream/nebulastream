@@ -1181,6 +1181,34 @@ TEST_F(StatementBinderTest, BindCreateModel)
 }
 #endif
 
+TEST_F(StatementBinderTest, BindCreateModelOptions)
+{
+    const std::string model = "CREATE MODEL mapper ('mapper.onnx') INPUT (boxes VARSIZED) OUTPUT (location VARSIZED)";
+    const auto onCpu = binder->parseAndBindSingle(model + " SET (4 AS THREADS)");
+    ASSERT_TRUE(onCpu.has_value()) << onCpu.error().what();
+    EXPECT_EQ(std::get<CreateModelStatement>(*onCpu).device, "CPU");
+    EXPECT_EQ(std::get<CreateModelStatement>(*onCpu).threads, 4);
+
+    const auto onGpu = binder->parseAndBindSingle(
+        model + " SET ('GPU' AS DEVICE, 3 AS THREADS, 'FP16' AS PRECISION, 'boxes:1x1x4,1x22x4,1x128x4' AS SHAPES)");
+    ASSERT_TRUE(onGpu.has_value()) << onGpu.error().what();
+    EXPECT_EQ(std::get<CreateModelStatement>(*onGpu).device, "GPU");
+    EXPECT_EQ(std::get<CreateModelStatement>(*onGpu).threads, 3);
+    EXPECT_EQ(std::get<CreateModelStatement>(*onGpu).precision, "FP16");
+    EXPECT_EQ(std::get<CreateModelStatement>(*onGpu).shapes, "boxes:1x1x4,1x22x4,1x128x4");
+
+    for (const auto* options :
+         {"'TPU' AS DEVICE",
+          "'GPU' AS DEVICE",
+          "'GPU' AS DEVICE, 3 AS THREADS, 'INT8' AS PRECISION",
+          "'GPU' AS DEVICE, 3 AS THREADS, 3 AS SESSIONS",
+          "4 AS THREADS, 'FP16' AS PRECISION",
+          "'boxes:1x1x4,1x22x4,1x128x4' AS SHAPES"})
+    {
+        EXPECT_FALSE(binder->parseAndBindSingle(fmt::format("{} SET ({})", model, options)).has_value()) << options;
+    }
+}
+
 TEST_F(StatementBinderTest, BindCreateModelRejectsBackendClause)
 {
     const std::string modelPath = std::string(INFERENCE_TEST_DATA) + "/tiny_identity.onnx";

@@ -16,7 +16,8 @@ add_library(nes-inference-runtime
         src/InferenceRuntime.cpp
         src/OpenVinoRuntimeBackend.cpp
         src/PinnedBuffers.cpp
-        src/TensorRtBackend.cpp)
+        src/TensorRtBackend.cpp
+        src/TensorRtEngine.cpp)
 target_include_directories(nes-inference-runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 # Prototype GPU backend: ONNX Runtime's API headers (1.22.0, MIT); the library itself is loaded at runtime (dlopen).
 # Prototype direct TensorRT backend: TensorRT's API headers (10.9.0, Apache 2.0) and a stub for the two CUDA types they use; the

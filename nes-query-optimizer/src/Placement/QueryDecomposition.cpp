@@ -398,14 +398,19 @@ LogicalOperator splitInferModelOperator(DecompositionContext& context, const Typ
     context.addPlanToNode(
         SinkLogicalOperator::create(child, sinkDescriptor.value())->withTraitSet(std::move(sinkTraitSet)).withInferredSchema(), node);
 
-    const std::unordered_map<Identifier, std::string> sourceConfig{
+    std::unordered_map<Identifier, std::string> sourceConfig{
         {Identifier::parse("channel"), channel},
         {Identifier::parse("model"), model.getPath().string()},
         {Identifier::parse("inputs"), positions(model.getSchema().inputs)},
         {Identifier::parse("outputs"), positions(model.getSchema().outputs)},
         {Identifier::parse("threads"), std::to_string(execution.threads)},
         /// The source keeps the worker's default limit of buffers that no pipeline has taken yet (worker.default_max_inflight_buffers).
-        {Identifier::parse("device"), execution.device}};
+        {Identifier::parse("device"), execution.device},
+        {Identifier::parse("precision"), execution.precision}};
+    if (!execution.shapes.empty())
+    {
+        sourceConfig.emplace(Identifier::parse("shapes"), execution.shapes);
+    }
     const auto sourceDescriptor = context.sourceCatalog->getAnonymousSource(
         InferenceType, fields, Host(node.getRawValue()), {{InputFormatterDescriptor::TYPE_FIELD.getName(), "NATIVE"}}, sourceConfig);
     INVARIANT(sourceDescriptor.has_value(), "Invalid source descriptor config for an inference source");

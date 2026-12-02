@@ -55,6 +55,14 @@ private:
     std::unique_ptr<Impl> impl;
 };
 
+/// How TensorRT builds an engine from an .onnx file.
+struct TensorRtOptions
+{
+    bool fp16 = false;
+    /// For the inputs with a dynamic extent.
+    std::vector<ShapeRange> shapes;
+};
+
 /// Inferences of a model on the GPU that one thread drives without waiting for the GPU (TensorRT): a call
 /// copies the inputs, enqueues the model and the copy of the outputs to pinned host memory on the stream of a free call slot, and
 /// returns; the caller polls the call and reads the outputs once it is ready. A slot runs one call at a time.
@@ -85,11 +93,15 @@ public:
     /// Frees the call's slot.
     virtual void finish(size_t call) = 0;
 
-    /// For the TensorRT engine file `plan`, whose tensors are matched to the registered model's `inputs` and `outputs` by name (else by
-    /// position). One engine per GPU that CUDA shows (CUDA_VISIBLE_DEVICES); at most `calls` calls at the same time, which spread over
-    /// the GPUs. TensorRT is loaded at the first call from the library path (libnvinfer.so.10).
+    /// For a model file: a TensorRT engine (.plan), or an .onnx file, from which TensorRT builds an engine with `options` (see
+    /// loadTensorRtEngine). The engine's tensors are matched to the model's `inputs` and `outputs` by name, else by position. One engine per
+    /// GPU that CUDA shows (CUDA_VISIBLE_DEVICES); at most `calls` calls at the same time, which spread over the GPUs.
     static std::unique_ptr<AsyncInference> createTensorRt(
-        const std::filesystem::path& plan, const std::vector<TensorSpec>& inputs, const std::vector<TensorSpec>& outputs, size_t calls);
+        const std::filesystem::path& model,
+        const std::vector<TensorSpec>& inputs,
+        const std::vector<TensorSpec>& outputs,
+        const TensorRtOptions& options,
+        size_t calls);
 };
 
 /// Wraps the inference runtime. Owns the compiled model, its input/output byte

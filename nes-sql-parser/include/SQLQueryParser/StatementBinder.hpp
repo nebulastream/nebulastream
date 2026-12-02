@@ -168,9 +168,13 @@ struct CreateModelStatement
     Schema<UnqualifiedUnboundField, Ordered> inputs;
     Schema<UnqualifiedUnboundField, Ordered> outputs;
     /// SET ('CPU' | 'GPU' AS DEVICE, n AS THREADS): where the model runs, and on how many threads of its own (0: in the pipeline
-    /// of its operator, on the worker threads).
+    /// of its operator, on the worker threads). On the GPU: the number of its calls at the same time.
     std::string device = "CPU";
     uint64_t threads = 0;
+    /// SET ('FP32' | 'FP16' AS PRECISION, 'tensor:smallest,typical,largest;...' AS SHAPES): for the TensorRT engine that NES builds from an
+    /// .onnx file on the GPU, see ModelExecution.
+    std::string precision = "FP32";
+    std::string shapes{};
 };
 
 struct ShowModelsStatement

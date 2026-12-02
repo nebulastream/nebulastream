@@ -12,8 +12,8 @@
     limitations under the License.
 */
 
-/// Asynchronous inferences on TensorRT. TensorRT is not part of the build: it is loaded with dlopen from libnvinfer.so.10 on the library
-/// path at the first use, and only its API headers are in the tree (thirdparty/tensorrt, version 10.9.0, the version of the library).
+/// Asynchronous inferences on TensorRT. TensorRT is not part of the build: it is loaded with dlopen from the library path at the first
+/// use (TensorRtEngine.cpp), and only its API headers are in the tree (thirdparty/tensorrt, version 10.9.0, the version of the library).
 ///
 /// All contexts of a GPU share one engine (its weights), and the contexts of a call slot share the slot's activation memory. A context
 /// whose input shape changes plans again on the CPU, so a slot keeps one context per input shape, which gets its shape once.
@@ -29,7 +29,6 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <functional>
 #include <iterator>
 #include <memory>
@@ -39,14 +38,13 @@
 #include <utility>
 #include <vector>
 
-#include <dlfcn.h>
-
 #include <Util/Logger/Logger.hpp>
 #include <ErrorHandling.hpp>
 #include <InferenceRuntime.hpp>
 #include <Model.hpp>
 #include "CudaRuntime.hpp"
 #include "PinnedBuffers.hpp"
+#include "TensorRtEngine.hpp"
 
 namespace NES
 {
@@ -54,49 +52,6 @@ namespace NES
 namespace
 {
 using Gpu::CudaRuntime;
-
-class Logger final : public nvinfer1::ILogger
-{
-    void log(const Severity severity, const char* message) noexcept override
-    {
-        if (severity <= Severity::kERROR)
-        {
-            NES_ERROR("TensorRT: {}", message);
-        }
-        else if (severity == Severity::kWARNING)
-        {
-            NES_WARNING("TensorRT: {}", message);
-        }
-    }
-};
-
-/// The process's TensorRT runtime, created at the first use.
-nvinfer1::IRuntime& tensorRtRuntime()
-{
-    static Logger logger;
-    static nvinfer1::IRuntime* const runtime = []
-    {
-        constexpr auto* library = "libnvinfer.so.10";
-        void* handle = dlopen(library, RTLD_NOW | RTLD_GLOBAL);
-        if (handle == nullptr)
-        {
-            throw CannotLoadModel("Cannot load TensorRT from '{}': {}", library, dlerror()); /// NOLINT(concurrency-mt-unsafe)
-        }
-        using Create = void* (*)(void*, int32_t);
-        auto* const create = reinterpret_cast<Create>(dlsym(handle, "createInferRuntime_INTERNAL")); /// NOLINT
-        if (create == nullptr)
-        {
-            throw CannotLoadModel("'{}' has no createInferRuntime_INTERNAL", library);
-        }
-        auto* const created = static_cast<nvinfer1::IRuntime*>(create(&logger, NV_TENSORRT_VERSION));
-        if (created == nullptr)
-        {
-            throw CannotLoadModel("'{}' cannot create a runtime of TensorRT version {}", library, NV_TENSORRT_VERSION);
-        }
-        return created;
-    }();
-    return *runtime;
-}
 
 size_t elementSize(const nvinfer1::DataType type)
 {
@@ -177,15 +132,14 @@ class TensorRtAsyncInference final : public AsyncInference
 {
 public:
     TensorRtAsyncInference(
-        const std::filesystem::path& plan, const std::vector<TensorSpec>& inputs, const std::vector<TensorSpec>& outputs, const size_t calls)
-        : name(plan.filename().string())
+        const std::filesystem::path& model,
+        const std::vector<TensorSpec>& inputs,
+        const std::vector<TensorSpec>& outputs,
+        const TensorRtOptions& options,
+        const size_t calls)
+        : name(model.filename().string())
     {
-        std::ifstream file(plan, std::ios::binary);
-        const std::vector<char> data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-        if (data.empty())
-        {
-            throw CannotLoadModel("Cannot read the TensorRT engine '{}'", plan.string());
-        }
+        const auto data = loadTensorRtEngine(model, inputs, options);
         const auto& cuda = CudaRuntime::get();
         int devices = 0;
         cuda.check(cuda.getDeviceCount(&devices), "cudaGetDeviceCount");
@@ -195,13 +149,13 @@ public:
             auto* engine = tensorRtRuntime().deserializeCudaEngine(data.data(), data.size());
             if (engine == nullptr)
             {
-                throw CannotLoadModel("TensorRT cannot load the engine '{}' on GPU {}", plan.string(), device);
+                throw CannotLoadModel("TensorRT cannot load the engine '{}' on GPU {}", model.string(), device);
             }
             engines.push_back({device, engine});
         }
         if (engines.empty())
         {
-            throw CannotLoadModel("No GPU for the TensorRT engine '{}'", plan.string());
+            throw CannotLoadModel("No GPU for the TensorRT engine '{}'", model.string());
         }
         const auto& engine = *engines.front().engine;
         std::vector<std::string> engineInputs;
@@ -215,7 +169,7 @@ public:
                 throw CannotLoadModel(
                     "TensorRT engine '{}' has the shape tensor '{}', whose values TensorRT needs on the host; it frees GPU memory in every "
                     "run (m5_det2_grid.py removes such an input)",
-                    plan.string(),
+                    model.string(),
                     tensor);
             }
         }
@@ -224,7 +178,7 @@ public:
             if (registered.size() != available.size())
             {
                 throw CannotLoadModel(
-                    "TensorRT engine '{}' has {} {}, the registered model {}", plan.string(), available.size(), what, registered.size());
+                    "TensorRT engine '{}' has {} {}, the registered model {}", model.string(), available.size(), what, registered.size());
             }
             std::vector<std::string> matched;
             for (size_t index = 0; index < registered.size(); ++index)
@@ -584,9 +538,13 @@ private:
 }
 
 std::unique_ptr<AsyncInference> AsyncInference::createTensorRt(
-    const std::filesystem::path& plan, const std::vector<TensorSpec>& inputs, const std::vector<TensorSpec>& outputs, const size_t calls)
+    const std::filesystem::path& model,
+    const std::vector<TensorSpec>& inputs,
+    const std::vector<TensorSpec>& outputs,
+    const TensorRtOptions& options,
+    const size_t calls)
 {
-    return std::make_unique<TensorRtAsyncInference>(plan, inputs, outputs, calls);
+    return std::make_unique<TensorRtAsyncInference>(model, inputs, outputs, options, calls);
 }
 
 }

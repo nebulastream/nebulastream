@@ -289,10 +289,15 @@ public:
 
         std::string device = "CPU";
         uint64_t threads = 0;
+        std::string precision = "FP32";
+        std::string shapes;
         if (modelDefAST->optionsClause() != nullptr)
         {
             static const auto DeviceKey = Identifier::parse("DEVICE");
             static const auto ThreadsKey = Identifier::parse("THREADS");
+            static const auto PrecisionKey = Identifier::parse("PRECISION");
+            static const auto ShapesKey = Identifier::parse("SHAPES");
+            bool hasEngineOptions = false;
             for (const auto& [key, value] : bindConfigOptionsWithDuplicates(modelDefAST->optionsClause()->options->namedConfigExpression()))
             {
                 const auto* literal = std::get_if<Literal>(&value);
@@ -315,14 +320,39 @@ public:
                     }
                     threads = *count;
                 }
+                else if (single && *std::ranges::begin(key) == PrecisionKey)
+                {
+                    const auto* text = literal != nullptr ? std::get_if<std::string>(literal) : nullptr;
+                    if (text == nullptr || (*text != "FP32" && *text != "FP16"))
+                    {
+                        throw InvalidConfigParameter("Model option PRECISION must be 'FP32' or 'FP16'");
+                    }
+                    precision = *text;
+                    hasEngineOptions = true;
+                }
+                else if (single && *std::ranges::begin(key) == ShapesKey)
+                {
+                    const auto* text = literal != nullptr ? std::get_if<std::string>(literal) : nullptr;
+                    if (text == nullptr || text->empty())
+                    {
+                        throw InvalidConfigParameter("Model option SHAPES must be a text 'tensor:smallest,typical,largest;...'");
+                    }
+                    shapes = *text;
+                    hasEngineOptions = true;
+                }
                 else
                 {
-                    throw InvalidConfigParameter("Unknown model option {}; a model takes DEVICE and THREADS", key);
+                    throw InvalidConfigParameter(
+                        "Unknown model option {}; a model takes DEVICE, THREADS, and on the GPU PRECISION and SHAPES", key);
                 }
             }
             if (device == "GPU" && threads == 0)
             {
-                throw InvalidConfigParameter("A model on the GPU runs on threads of its own: set THREADS to at least 1");
+                throw InvalidConfigParameter("A model on the GPU needs THREADS, the number of its calls at the same time, of at least 1");
+            }
+            if (device != "GPU" && hasEngineOptions)
+            {
+                throw InvalidConfigParameter("The model options PRECISION and SHAPES apply to a model on the GPU ('GPU' AS DEVICE)");
             }
         }
 
@@ -332,7 +362,9 @@ public:
             .inputs = std::move(inputSchemaExp).value(),
             .outputs = std::move(outputSchemaExp).value(),
             .device = std::move(device),
-            .threads = threads};
+            .threads = threads,
+            .precision = std::move(precision),
+            .shapes = std::move(shapes)};
     }
 
     CreateFunctionStatement bindCreateFunctionStatement(AntlrSQLParser::CreateFunctionDefinitionContext* functionDefAST) const
