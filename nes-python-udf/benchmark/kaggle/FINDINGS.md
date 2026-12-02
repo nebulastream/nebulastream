@@ -2044,3 +2044,21 @@ S+M (`run_m5_ensemble.sh v2s,v2m`) with the split mapper, all 120 videos, no lim
 - The score loses 0.0069, more than the 0.0024 of the earlier runs on ONNX Runtime. The unweighted score and the labels do not get worse, so the loss is in the few impact helmets, which weigh more in the score.
 - The GPUs are still full (99%), because the run reads the file as fast as it can.
 - With the setup of the first minutes, a live source falls up to 20 s behind at the start and is caught up later.
+
+### M5: the GPU inference without options (2026-12-02)
+
+The measurements settled the options, so NES has one GPU path (commits 5745c1ce03, e4b8b3e60e, b6a80078cc): TensorRT with CUDA graphs, one launch thread, pinned inputs and outputs. ONNX Runtime and all `NES_ONNXRUNTIME_*`, `NES_TENSORRT_*` and `NES_INFERENCE_*` variables are gone, also the traces that `trt_events.py`, `trace_rate.py`, `plot_inference_trace.py` and the rate plots read. These scripts still read the recorded runs; commit f0f65c32c4 is the last one that can record new ones. The same holds for the switches of the query generator (`M4_SET_*`, `M5_DET2_GRID`, `M5_MAPPER_SPLIT`, `M5_DET2_LADDER`, `M5_DET2_MAX_PIXELS`) and `run_m4_gpu_trace.sh`.
+
+NES now builds the engine of an `.onnx` file itself, with the options `PRECISION` and `SHAPES` of `CREATE MODEL`, and keeps it in `~/.cache/nes/tensorrt-engine`. `run_m5_ensemble.sh NAME [MODELS] [INPUT]` runs the ensemble, its results are in `/data-ssd/lukas/kaggle-nfl/m5/results/runs.txt`.
+
+S+M, all 120 videos, three A100s:
+
+| | Before the cleanup | The same `.plan` files | Engines built by NES |
+|---|---|---|---|
+| Wall time | 637 s | 626 s | 627 s |
+| Score, impacts weighted / all helmets equal | 0.9443 / 0.9389 | 0.9440 / 0.9389 | 0.9441 / 0.9393 |
+| Rows | 1,025,402 | identical | 1,025,598, 13% of the rows differ |
+
+- **The score depends on the order of the rows:** identical rows give 0.9443 and 0.9440. Differences of about 0.0003 between runs are therefore noise, also the 0.0004 of the split mapper.
+- The engines that NES built differ from the former ones: TensorRT measures the kernels in each build and can choose others.
+- NES built them one after the other: det1 448 s, det2 S 416 s, det2 M 479 s, the shared part of the mapper 114 s and its head 114 s.
