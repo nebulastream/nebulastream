@@ -154,7 +154,10 @@ void dumpRequest(const nes::calcite::PlanRequest& request)
     auto name = requestLabel;
     std::ranges::replace_if(name, [](const char c) { return c == '/' or c == ' '; }, '_');
     std::ofstream file(std::filesystem::path(directory) / (name + ".pb"), std::ios::binary | std::ios::trunc);
-    request.SerializeToOstream(&file);
+    if (not request.SerializeToOstream(&file))
+    {
+        NES_WARNING("Could not dump the planner request to {}", directory);
+    }
 }
 }
 
@@ -679,7 +682,8 @@ void bindSources(
         }
         physical.mutable_source()->set_physical_source_id(
             physicalSources[reference.physical_source_index()].getPhysicalSourceId().getRawValue());
-        detail->PackFrom(physical);
+        const bool packed = detail->PackFrom(physical);
+        INVARIANT(packed, "the physical operator of a stored plan cannot be packed again");
     }
     if (rel.has_extension_single())
     {
