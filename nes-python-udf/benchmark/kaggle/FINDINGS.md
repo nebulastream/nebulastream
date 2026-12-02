@@ -2006,3 +2006,20 @@ The ensemble calls the mapper three times per frame, with the same frame and hel
 - The average is just above the video rate (59.94), but long scenes with large det2 inputs stay below it. If the frames from 15,000 on arrived at 59.94 frames/s, the pipeline would fall behind by up to 22 s (about 1,300 frames, 3.7 GB of pixels) and be 7.5 s behind at the end. With the full mapper, it would be up to 74 s behind and not recover. Computed from the measured completion times (a live source gives no frames ahead of time), no live test.
 - The score is 0.0004 lower. Two runs with the full mapper both give 0.9516, so this may be an effect of the split's small differences in the outputs. One run only.
 - The launch thread uses 28% of a core between 300 and 900 s.
+
+### M5: a limit for det2's input size (2026-12-02)
+
+`M5_DET2_MAX_PIXELS=N` (`stage2_hw_max`): a frame whose helmets are so small that det2 would get more than N pixels is zoomed less; all other frames keep their size. Split mapper, one shared launch thread, graphs, three A100s, one run each (`m5_cap_compare.py`; `e2e24_cap*`, `all1_split_`, `all1_split_cap3_`).
+
+| | No limit | 4 megapixels | 3 megapixels |
+|---|---|---|---|
+| 24 videos: score | 0.9479 | 0.9422 | 0.9414 |
+| 24 videos: second half / slowest 500 frames of it | 59.7 / 20.6 frames/s | 69.3 / 41.1 | 72.4 / 46.1 |
+| 120 videos: score | 0.9512 | – | 0.9437 |
+| 120 videos: frames/s from frame 15,000 | 61.0 | – | 67.0 |
+| 120 videos: largest backlog of a live source at 59.94 frames/s (computed) | 22.1 s | – | 3.7 s (220 frames), 0 at the end |
+| 120 videos: labelled helmets found / with the right label (mean of the videos) | 98.4% / 93.1% | – | 98.2% / 92.8% |
+
+- With 3 megapixels, the pipeline keeps up with a live source with a buffer of about 4 s. The slowest scenes still run below 60 frames/s.
+- The price is 0.0075 of the score. It comes from Sideline videos with small helmets: 8 of 120 videos lose more than 1 percentage point of the right labels, the worst 9 points (57594_000923, 95% to 87%). On the 3-video input, 2 megapixels gave 0.8433 instead of 0.9877.
+- For comparison, the ensemble without its largest detector (S+M) scored 0.0024 below S+M+L in the earlier runs on ONNX Runtime (0.9441 and 0.9465, `results/m5_ensemble_scores.txt`). By the isolated times, the L detector is 47% of det2's cost per megapixel, and its mapper call goes away as well. Estimate for S+M with the split mapper: about 100 frames/s at the mean input size, and 60 frames/s up to about 3.6 megapixels. Not run on the current backend.
