@@ -32,6 +32,7 @@ default KAGGLE_DIR/m5; implies M4_DET2_RESIZE=1), each with its own mapper call 
 part per detector (assign_ensemble). M4_SET_DET2 applies to every detector.
 M5_DET2_GRID=1 uses the detectors of m5_det2_grid.py (onnx-det2-NAME-grid), which take gh and gw (stage2_gh, stage2_gw) instead
 of the shape tensor hw.
+M5_DET2_LADDER=1 gives det2 one of a few input sizes (stage2_hw_ladder) instead of the exact size of stage2_hw.
 Usage: python3 gen_m4_test.py KAGGLE_DIR GAME_PLAY VIEW [MAX_FRAMES]"""
 
 import os
@@ -182,6 +183,8 @@ ensemble = [m for m in os.environ.get("M5_MODELS", "").split(",") if m]
 det2_dir = os.environ.get("M5_DET2_DIR", f"{kaggle}/m5")
 # M5_DET2_GRID=1: the detectors of m5_det2_grid.py (onnx-det2-NAME-grid), which take gh and gw instead of the shape tensor hw.
 det2_grid = os.environ.get("M5_DET2_GRID") == "1"
+# M5_DET2_LADDER=1: det2's input size from stage2_hw_ladder (few sizes) instead of stage2_hw.
+stage2_hw_function = "stage2_hw_ladder" if os.environ.get("M5_DET2_LADDER") == "1" else "stage2_hw"
 if ensemble:
     det2_resize = True
     DET2_INPUT = f"SELECT fno{V}, frame, hw, helmet_size"
@@ -191,7 +194,7 @@ if ensemble:
 def ensemble_models():
     """The ensemble per frame: det1, then det2 of each detector (its helmets as h<i>), then the mapper on each detector's
     helmets (loc<i>, sim<i>, team<i>), then the packs."""
-    query = f"""(SELECT fno{V}, frame, ASSERT_NOT_NULL(stage2_hw(boxes, scores)) AS hw, ASSERT_NOT_NULL(map_size(boxes, scores)) AS helmet_size
+    query = f"""(SELECT fno{V}, frame, ASSERT_NOT_NULL({stage2_hw_function}(boxes, scores)) AS hw, ASSERT_NOT_NULL(map_size(boxes, scores)) AS helmet_size
  FROM MODEL_INFERENCE(det1, ({FRAMES})))"""
     kept = []
     for i, name in enumerate(ensemble):
@@ -220,7 +223,7 @@ MODELS = ensemble_models() if ensemble else f"""MODEL_INFERENCE(mapper,
    FROM (SELECT fno{V}, frame, helmet_size, helmets7(offsets, centers, hw) AS helmets
          FROM MODEL_INFERENCE(det2,
            ({DET2_INPUT}
-            FROM (SELECT fno{V}, frame, ASSERT_NOT_NULL(stage2_hw(boxes, scores)) AS hw, ASSERT_NOT_NULL(map_size(boxes, scores)) AS helmet_size
+            FROM (SELECT fno{V}, frame, ASSERT_NOT_NULL({stage2_hw_function}(boxes, scores)) AS hw, ASSERT_NOT_NULL(map_size(boxes, scores)) AS helmet_size
                   FROM MODEL_INFERENCE(det1,
                     ({FRAMES}))))))))"""
 
@@ -331,6 +334,7 @@ CREATE FUNCTION frame_axis (t_ms UINT64 NOT NULL, snap_ms UINT64 NOT NULL) RETUR
 CREATE FUNCTION player_key (play INT64 NOT NULL, player VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_udfs.player_key';
 CREATE FUNCTION player_key_loop (play INT64 NOT NULL, player VARSIZED NOT NULL, loop UINT64 NOT NULL) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_udfs.player_key_loop';
 CREATE FUNCTION stage2_hw (boxes VARSIZED NOT NULL BYTES, scores VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_detection.stage2_hw';
+CREATE FUNCTION stage2_hw_ladder (boxes VARSIZED NOT NULL BYTES, scores VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_detection.stage2_hw_ladder';
 CREATE FUNCTION stage2_gh (hw VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_detection.stage2_gh';
 CREATE FUNCTION stage2_gw (hw VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_detection.stage2_gw';
 CREATE FUNCTION map_size (boxes VARSIZED NOT NULL BYTES, scores VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_detection.map_size';

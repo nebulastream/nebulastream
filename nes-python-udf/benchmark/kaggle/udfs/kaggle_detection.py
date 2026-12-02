@@ -236,6 +236,26 @@ def stage2_hw(boxes_bytes, scores_bytes):
     return hw.tobytes()
 
 
+# Heights of stage2_hw_ladder, 17-29% apart (multiples of 64, within det2's profile 192..2240).
+_LADDER_HEIGHTS = [256, 320, 384, 448, 576, 704, 896, 1152, 1408, 1792, 2240]
+
+
+def stage2_hw_ladder(boxes_bytes, scores_bytes):
+    """stage2_hw with few sizes (M5_DET2_LADDER=1): the height of the ladder nearest to 25 / mean helmet size * 720 on a log
+    scale (at most about 13% off between two steps), and the width 64 * ((height * 1280 / 720) // 64). TensorRT then needs one execution context
+    and CUDA graph per ladder step instead of one per size."""
+    mean_normal, _ = _stage1_sizes(boxes_bytes, scores_bytes)
+    target = float(np.float32(25.0 / mean_normal)) * 720.0
+    best = _LADDER_HEIGHTS[0]
+    for height in _LADDER_HEIGHTS:
+        if abs(np.log(float(height) / target)) < abs(np.log(float(best) / target)):
+            best = height
+    hw = np.zeros(2, dtype=np.int32)
+    hw[0] = np.int32(best)
+    hw[1] = np.int32(64 * ((best * 1280 // 720) // 64))
+    return hw.tobytes()
+
+
 def stage2_gh(hw_bytes):
     """det2 without a shape tensor (m5_det2_grid.py): uint8 zeros [h / 64], whose length gives det2 the height h of hw."""
     hw = np.frombuffer(hw_bytes, dtype=np.int32)
