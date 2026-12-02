@@ -1,0 +1,144 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""NebulaStream, built with Bazel (work in progress, next to the CMake build).
+
+The dependencies come from the Bazel Central Registry (https://registry.bazel.build) where it has them, and from
+third_party/ otherwise. Versions follow vcpkg/vcpkg.json where the registry has the same version.
+"""
+
+module(name = "nebulastream")
+
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
+bazel_dep(name = "rules_cc", version = "0.2.29")
+
+# --- C++ toolchain: the clang of the CMake build, hermetic ------------------------------------------------------
+bazel_dep(name = "toolchains_llvm", version = "1.13.0")
+
+llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
+llvm.toolchain(
+    name = "llvm_toolchain",
+    llvm_version = "22.1.2",
+    # libstdc++ of the host, as the CMake presets *-libstdcxx-*.
+    stdlib = {"": "stdc++"},
+    sha256 = {"": "ff32497b6801267ee427bc69cdaeecfb2d19578af8c2a942e864c45215f9a2ac"},
+    urls = {"": ["https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.2/LLVM-22.1.2-Linux-X64.tar.xz"]},
+    strip_prefix = {"": "LLVM-22.1.2-Linux-X64"},
+)
+use_repo(llvm, "llvm_toolchain")
+
+register_toolchains("@llvm_toolchain//:all")
+
+# --- C++ libraries ----------------------------------------------------------------------------------------------
+bazel_dep(name = "fmt", version = "12.2.0.bcr.1")
+bazel_dep(name = "spdlog", version = "1.17.0")
+bazel_dep(name = "cpptrace", version = "1.0.4.bcr.1")
+bazel_dep(name = "magic_enum", version = "0.9.8")
+bazel_dep(name = "yaml-cpp", version = "0.9.0.bcr.1")
+bazel_dep(name = "folly", version = "2026.08.31.00")
+bazel_dep(name = "boost.url", version = "1.92.0")
+bazel_dep(name = "boost.core", version = "1.92.0")
+bazel_dep(name = "libuuid", version = "2.42.4")
+bazel_dep(name = "reflect-cpp", version = "0.25.0")
+bazel_dep(name = "googletest", version = "1.17.0.bcr.2")
+# Newer than vcpkg's (protobuf 33.4, grpc 1.76.0): their dependencies in those versions use C++ rules that Bazel 9 removed.
+bazel_dep(name = "protobuf", version = "34.1")
+bazel_dep(name = "grpc", version = "1.85.4")
+bazel_dep(name = "c-ares", version = "1.34.9.bcr.1")
+
+# grpc's dependencies (envoy, xds) bring rules_go and gazelle in versions that Bazel 9 cannot load; these versions can.
+bazel_dep(name = "rules_go", version = "0.65.0")
+bazel_dep(name = "gazelle", version = "0.54.0")
+
+# --- C++ libraries that the registry does not have (build files in third_party/), at vcpkg's versions -------------
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+
+http_archive(
+    name = "nameof",
+    build_file = "//third_party:nameof.BUILD",
+    integrity = "sha512-hFAEyDmoZa9Jt1LW8Gie9hMPNIFAsi9vZo+ObKn7S/LreMvMzJ4B0U3VJqHBb6T6n482s7cIWjAumziAy8RbXg==",
+    strip_prefix = "nameof-0.10.5",
+    urls = ["https://github.com/Neargye/nameof/archive/v0.10.5.tar.gz"],
+)
+
+# --- Rust ---------------------------------------------------------------------------------------------------------
+bazel_dep(name = "rules_rust", version = "0.75.0")
+
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
+rust.toolchain(
+    edition = "2024",
+    # rust-toolchain.toml asks for "nightly"; this is the nightly of rustc 1.101.0-nightly (2026-10-20).
+    versions = ["nightly/2026-10-21"],
+)
+use_repo(rust, "rust_toolchains")
+
+register_toolchains("@rust_toolchains//:all")
+
+crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
+
+# The crates of the Cargo workspace (Cargo.toml), as Cargo.lock pins them.
+crate.from_cargo(
+    name = "crates",
+    cargo_lockfile = "//:Cargo.lock",
+    manifests = [
+        "//:Cargo.toml",
+        "//nes-common/rust/spdlog-bindings:Cargo.toml",
+        "//nes-network/network:Cargo.toml",
+        "//nes-network/network-bindings:Cargo.toml",
+        "//nes-physical-operators/rust/cast-to-unix-timestamp:Cargo.toml",
+    ],
+)
+use_repo(crate, "crates")
+
+# The code generator of the cxx bridges (bazel/cxxbridge), with cxx-gen in the version of the cxx crate in Cargo.lock.
+crate.spec(
+    package = "cxx-gen",
+    repositories = ["cxxbridge"],
+    version = "=0.7.197",
+)
+crate.spec(
+    package = "proc-macro2",
+    repositories = ["cxxbridge"],
+    version = "=1.0.106",
+)
+crate.from_specs(name = "cxxbridge")
+use_repo(crate, "cxxbridge")
+
+# rust/cxx.h, the header of the cxx crate (its C++ part is compiled by the crate's build script).
+http_archive(
+    name = "cxx_header",
+    build_file_content = """
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+cc_library(
+    name = "cxx_header",
+    hdrs = ["include/cxx.h"],
+    include_prefix = "rust",
+    strip_include_prefix = "include",
+    visibility = ["//visibility:public"],
+)
+""",
+    sha256 = "00424da159cc5adcb4eeea7e7b5cb1d96df41f5fa695ec596922181bdc36232a",
+    strip_prefix = "cxx-1.0.197",
+    type = "tar.gz",
+    urls = ["https://static.crates.io/crates/cxx/cxx-1.0.197.crate"],
+)
+
+http_archive(
+    name = "scope_guard",
+    build_file = "//third_party:scope_guard.BUILD",
+    integrity = "sha512-3qflmRdRipV/hpvY1FXRoRi6+JQ2gFaSW/PC0x66iqA65CYOPm6kAdMddgQJHrExXN/jSHuJfNjNEnXQGxs7+Q==",
+    strip_prefix = "scope_guard-0.9.1",
+    urls = ["https://github.com/Neargye/scope_guard/archive/v0.9.1.tar.gz"],
+)
