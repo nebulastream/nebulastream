@@ -1,0 +1,33 @@
+# name: function/Reflect.test
+# description: REFLECT(value, lo, hi) folds a value into [lo, hi] by mirroring it at the bounds
+# groups: [Function, FunctionReflect]
+
+CREATE LOGICAL SOURCE positions(id INT32 NOT NULL, v FLOAT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR positions TYPE File;
+ATTACH INLINE
+1,50.0
+2,40.0
+3,480.0
+4,-1000.0
+5,2000.0
+6,45.0
+7,475.0
+8,905.0
+9,1335.5
+
+CREATE SINK folded(id INT32 NOT NULL, walls FLOAT64 NOT NULL, empty_range FLOAT64 NOT NULL, integers FLOAT64 NOT NULL) TYPE File;
+
+# Inside the range, mirrored once at each wall, several ranges out on both sides (-1000, 2000, 905 = one full period
+# past 45), an empty range (hi <= lo gives lo), and integer arguments
+SELECT id, REFLECT(v, 45, 475) AS walls, REFLECT(v, 10, 10) AS empty_range, REFLECT(id, 0, 3) AS integers
+FROM positions INTO folded;
+----
+1,50.0,10.0,1.0
+2,50.0,10.0,2.0
+3,470.0,10.0,3.0
+4,230.0,10.0,2.0
+5,280.0,10.0,1.0
+6,45.0,10.0,0.0
+7,475.0,10.0,1.0
+8,45.0,10.0,2.0
+9,474.5,10.0,3.0

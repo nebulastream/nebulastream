@@ -1,0 +1,32 @@
+# name: function/Bits.test
+# description: BITS(value, offset, width) extracts a bit field as UINT64
+# groups: [Function, FunctionBits]
+
+CREATE LOGICAL SOURCE packed(id INT32 NOT NULL, v UINT64 NOT NULL, s INT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR packed TYPE File;
+ATTACH INLINE
+1,850642863067,-1
+2,0,-2
+3,18446744073709551615,9223372036854775807
+
+CREATE SINK fields(id INT32 NOT NULL, found UINT64 NOT NULL, cx4 UINT64 NOT NULL, cy4 UINT64 NOT NULL, area UINT64 NOT NULL, cx FLOAT64 NOT NULL) TYPE File;
+
+# The fields of a packed IMAGE_LARGEST_BLOB result: found (bit 0), cx * 4 (bits 1-16), cy * 4 (bits 17-32), area (33-56)
+SELECT id, BITS(v, 0, 1) AS found, BITS(v, 1, 16) AS cx4, BITS(v, 17, 16) AS cy4, BITS(v, 33, 24) AS area, BITS(v, 1, 16) / 4.0 AS cx
+FROM packed INTO fields;
+----
+1,1,493,1826,99,123.25
+2,0,0,0,0,0.0
+3,1,65535,65535,16777215,16383.75
+
+CREATE SINK edges(id INT32 NOT NULL, low_byte UINT64 NOT NULL, top_nibble UINT64 NOT NULL, all_bits UINT64 NOT NULL, past_end UINT64 NOT NULL, zero_width UINT64 NOT NULL, negative_offset UINT64 NOT NULL) TYPE File;
+
+# Signed values are taken as their 64-bit two's complement; a field that runs past bit 63 takes what is left;
+# an offset >= 64, a width <= 0 or a negative offset give 0
+SELECT id, BITS(s, 0, 8) AS low_byte, BITS(s, 60, 8) AS top_nibble, BITS(s, 0, 64) AS all_bits, BITS(s, 64, 1) AS past_end,
+       BITS(s, 3, 0) AS zero_width, BITS(s, 0 - 1, 4) AS negative_offset
+FROM packed INTO edges;
+----
+1,255,15,18446744073709551615,0,0,0
+2,254,15,18446744073709551614,0,0,0
+3,255,7,9223372036854775807,0,0,0
