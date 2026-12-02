@@ -81,6 +81,7 @@ struct CudaRuntime
     static constexpr int NOT_READY = 600;
     static constexpr unsigned STREAM_NON_BLOCKING = 1;
     static constexpr unsigned EVENT_DISABLE_TIMING = 2;
+    static constexpr int STREAM_CAPTURE_MODE_THREAD_LOCAL = 1;
     static constexpr int MEMCPY_HOST_TO_DEVICE = 1;
     static constexpr int MEMCPY_DEVICE_TO_HOST = 2;
 
@@ -97,6 +98,12 @@ struct CudaRuntime
     int (*malloc)(void**, size_t) = nullptr;
     int (*free)(void*) = nullptr;
     int (*streamSynchronize)(void*) = nullptr;
+    int (*streamBeginCapture)(void*, int) = nullptr;
+    int (*streamEndCapture)(void*, void**) = nullptr;
+    int (*graphInstantiate)(void**, void*, unsigned long long) = nullptr;
+    int (*graphLaunch)(void*, void*) = nullptr;
+    int (*graphDestroy)(void*) = nullptr;
+    int (*graphExecDestroy)(void*) = nullptr;
     const char* (*getErrorString)(int) = nullptr;
 
     static const CudaRuntime& get()
@@ -132,6 +139,12 @@ struct CudaRuntime
             bind(loaded.malloc, "cudaMalloc");
             bind(loaded.free, "cudaFree");
             bind(loaded.streamSynchronize, "cudaStreamSynchronize");
+            bind(loaded.streamBeginCapture, "cudaStreamBeginCapture");
+            bind(loaded.streamEndCapture, "cudaStreamEndCapture");
+            bind(loaded.graphInstantiate, "cudaGraphInstantiate");
+            bind(loaded.graphLaunch, "cudaGraphLaunch");
+            bind(loaded.graphDestroy, "cudaGraphDestroy");
+            bind(loaded.graphExecDestroy, "cudaGraphExecDestroy");
             bind(loaded.getErrorString, "cudaGetErrorString");
             return loaded;
         }();

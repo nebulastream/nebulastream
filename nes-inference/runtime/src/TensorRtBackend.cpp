@@ -21,6 +21,10 @@
 /// 4.9 ms per run), and a session per shape does not fit into the GPU's memory. Here, all contexts of a GPU share one engine (its
 /// weights), and the contexts of a call slot share the slot's activation memory: a slot keeps one context per input shape, which
 /// gets its shape once.
+///
+/// With NES_TENSORRT_CUDA_GRAPH=1, a context's second run captures its enqueue in a CUDA graph (thread-local capture mode, so that
+/// the other threads are not affected), and later runs replay the graph with one launch instead of one launch per kernel. A graph
+/// keeps the addresses of its capture: when a buffer of the slot moves, the slot's contexts capture again.
 
 #include <NvInfer.h>
 
@@ -136,17 +140,19 @@ struct Buffer
     size_t capacity = 0;
     bool pinnedHost = false;
 
-    void reserve(const size_t bytes)
+    /// Whether the buffer moved.
+    bool reserve(const size_t bytes)
     {
         if (bytes <= capacity)
         {
-            return;
+            return false;
         }
         release();
         const auto size = std::max<size_t>(bytes + bytes / 4, 256);
         const auto& cuda = CudaRuntime::get();
         cuda.check(pinnedHost ? cuda.mallocHost(&data, size) : cuda.malloc(&data, size), pinnedHost ? "cudaMallocHost" : "cudaMalloc");
         capacity = size;
+        return true;
     }
 
     void release()
@@ -278,6 +284,10 @@ public:
             contexts += slot.contexts.size();
             for (auto& context : slot.contexts)
             {
+                if (context.graph != nullptr)
+                {
+                    cuda.graphExecDestroy(context.graph);
+                }
                 delete context.context; /// NOLINT(cppcoreguidelines-owning-memory) TensorRT objects are deleted with delete
             }
             for (auto* buffers : {&slot.deviceInputs, &slot.hostInputs, &slot.deviceOutputs, &slot.hostOutputs})
@@ -301,7 +311,7 @@ public:
             std::cerr << "[TensorRT] " << name << ": runs " << runs << ", contexts " << contexts << ", mean submit "
                       << static_cast<double>(submitNs) / static_cast<double>(runs) / 1e6 << " ms, of it after the launch mutex "
                       << static_cast<double>(lockedNs) / static_cast<double>(runs) / 1e6 << " ms, enqueue and output copies "
-                      << static_cast<double>(enqueueNs) / static_cast<double>(runs) / 1e6 << " ms\n";
+                      << static_cast<double>(enqueueNs) / static_cast<double>(runs) / 1e6 << " ms, CUDA graph captures " << captures << "\n";
         }
     }
 
@@ -348,7 +358,10 @@ public:
         {
             const auto bytes = inputs[index].size();
             slot.hostInputs[index].reserve(bytes);
-            slot.deviceInputs[index].reserve(bytes);
+            if (slot.deviceInputs[index].reserve(bytes))
+            {
+                ++slot.generation;
+            }
             std::memcpy(slot.hostInputs[index].data, inputs[index].data(), bytes);
             cuda.check(cuda.memcpyAsync(slot.deviceInputs[index].data, slot.hostInputs[index].data, bytes, CudaRuntime::MEMCPY_HOST_TO_DEVICE,
                 slot.stream), "cudaMemcpyAsync");
@@ -356,15 +369,15 @@ public:
         }
         for (size_t index = 0; index < outputNames.size(); ++index)
         {
-            slot.deviceOutputs[index].reserve(context.outputBytes[index]);
+            if (slot.deviceOutputs[index].reserve(context.outputBytes[index]))
+            {
+                ++slot.generation;
+            }
             slot.hostOutputs[index].reserve(context.outputBytes[index]);
             context.context->setTensorAddress(outputNames[index].c_str(), slot.deviceOutputs[index].data);
         }
         const auto beforeEnqueue = std::chrono::steady_clock::now();
-        if (!context.context->enqueueV3(static_cast<cudaStream_t>(slot.stream)))
-        {
-            throw InferenceRuntimeFailure("TensorRT could not enqueue '{}'", name);
-        }
+        enqueue(slot, context);
         for (size_t index = 0; index < outputNames.size(); ++index)
         {
             if (context.outputBytes[index] > 0)
@@ -410,6 +423,10 @@ private:
         std::vector<int64_t> key;
         nvinfer1::IExecutionContext* context = nullptr;
         std::vector<size_t> outputBytes;
+        /// With CUDA graphs: the runs so far, and the captured graph with the slot's generation at its capture.
+        size_t enqueues = 0;
+        void* graph = nullptr;
+        uint64_t generation = 0;
     };
 
     struct Slot
@@ -425,7 +442,52 @@ private:
         std::vector<Context> contexts;
         std::vector<size_t> outputBytes;
         bool busy = false;
+        /// Counts the moves of the slot's GPU buffers (graphs captured before a move are stale).
+        uint64_t generation = 0;
     };
+
+    static bool cudaGraphs()
+    {
+        static const bool enabled = Gpu::environmentNumber("NES_TENSORRT_CUDA_GRAPH", 0) != 0;
+        return enabled;
+    }
+
+    void enqueue(Slot& slot, Context& context)
+    {
+        const auto& cuda = CudaRuntime::get();
+        auto* const stream = static_cast<cudaStream_t>(slot.stream);
+        if (!cudaGraphs() || context.enqueues++ == 0)
+        {
+            /// Without graphs; with graphs, the first run lets TensorRT finish its setup outside a capture.
+            if (!context.context->enqueueV3(stream))
+            {
+                throw InferenceRuntimeFailure("TensorRT could not enqueue '{}'", name);
+            }
+            return;
+        }
+        if (context.graph == nullptr || context.generation != slot.generation)
+        {
+            if (context.graph != nullptr)
+            {
+                cuda.check(cuda.graphExecDestroy(context.graph), "cudaGraphExecDestroy");
+                context.graph = nullptr;
+            }
+            cuda.check(cuda.streamBeginCapture(slot.stream, CudaRuntime::STREAM_CAPTURE_MODE_THREAD_LOCAL), "cudaStreamBeginCapture");
+            const bool enqueued = context.context->enqueueV3(stream);
+            void* graph = nullptr;
+            cuda.check(cuda.streamEndCapture(slot.stream, &graph), "cudaStreamEndCapture");
+            if (!enqueued)
+            {
+                cuda.graphDestroy(graph);
+                throw InferenceRuntimeFailure("TensorRT could not enqueue '{}' in a CUDA graph capture", name);
+            }
+            cuda.check(cuda.graphInstantiate(&context.graph, graph, 0), "cudaGraphInstantiate");
+            cuda.check(cuda.graphDestroy(graph), "cudaGraphDestroy");
+            context.generation = slot.generation;
+            ++captures;
+        }
+        cuda.check(cuda.graphLaunch(context.graph, slot.stream), "cudaGraphLaunch");
+    }
 
     /// The extents of input `index` for `bytes` bytes: the engine's shape, with its one dynamic extent (-1) from the size.
     [[nodiscard]] nvinfer1::Dims resolve(const size_t index, const size_t bytes) const
@@ -513,6 +575,7 @@ private:
     uint64_t submitNs = 0;
     /// From taking the launch mutex (or from the start without it) to the end of the submit, and the enqueue with the output copies.
     uint64_t lockedNs = 0;
+    uint64_t captures = 0;
     uint64_t enqueueNs = 0;
 };
 
