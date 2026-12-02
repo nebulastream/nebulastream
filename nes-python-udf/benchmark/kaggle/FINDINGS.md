@@ -1846,3 +1846,38 @@ More idle sessions on a GPU do not slow a launch (0, 6 or 20 idle det2 sessions:
 - In the last run, before it ran out of memory, the cleanest launch times were still about twice the isolated times (det2 6–10 ms against 3.7 ms, mapper 13–15 ms against 4.9 ms). Cause 3 explains part of this. The rest is not explained.
 
 ONNX Runtime keeps one TensorRT execution context per session, and with it its own weights and activation memory. A context per input shape that shares the engine's weights and one activation buffer would remove causes 1, 2 and 4 without the memory cost. That needs the TensorRT API directly (an own backend), not ONNX Runtime's TensorRT provider.
+
+### M5: a direct TensorRT backend (2026-12-02)
+
+**The backend** (commits 1480252c86, bf054afa22; `NES_INFERENCE_TENSORRT=1`): a GPU model with an engine file `<model>.onnx.plan` runs on TensorRT without ONNX Runtime, in the asynchronous inference source.
+- `m5_build_trt_plans.py` builds the engines with TensorRT 10.9 (Python), with the profiles of `<model>.trt-profiles`, FP16 except for models with `<model>.trt-fp32` (the mapper). NES loads `libnvinfer.so.10` with dlopen; the TensorRT headers are in `nes-inference/runtime/thirdparty/tensorrt`.
+- NES deserializes one engine per GPU. Each call slot (THREADS of them, spread over the GPUs) has a stream, an event, activation memory and input and output buffers.
+- A slot keeps one execution context per input shape. A context shares the engine's weights and the slot's activation memory, and gets its shape once. So no context plans again, and no run frees memory (det2 runs the grid version of `m5_det2_grid.py`; an engine with a host shape tensor is refused).
+- With `NES_TENSORRT_CUDA_GRAPH=1`, a context's second run captures the enqueue in a CUDA graph (thread-local capture mode), and later runs replay it with one launch. A graph is captured again when a buffer of its slot moves. On 3 videos, the rows are identical with and without graphs (29,989 rows).
+
+**Launch times in NES** (mean per call, 24 videos):
+
+| Backend | det1 enqueue | det2 S / M / L enqueue | mapper enqueue |
+|---|---|---|---|
+| ONNX Runtime, per-GPU mutex (time in Run) | 4.4 ms | 10 / 12 / 13 ms | 17 ms |
+| TensorRT direct, per-GPU mutex | 3.7 ms | 4.3 / 5.3 / 7.0 ms | 7.0 ms |
+| TensorRT direct with CUDA graphs | 0.1 ms | 0.6–1.0 ms | 0.4 ms |
+
+With graphs, the per-GPU mutex no longer helps (293 s without, 297 s with).
+
+**Throughput**, S+M+L on 24 videos (11,102 frames), 3 call slots per model (`results/m5_ensemble_scores.txt`, `trace_rate.py`):
+
+| Backend | Wall time | Frames/s after the warm-up (25 s windows) | Score |
+|---|---|---|---|
+| ONNX Runtime, synchronous, 3 threads | 337 s | – | 0.9371 |
+| ONNX Runtime, asynchronous | 413 s | 33–41 | 0.9370 |
+| TensorRT direct, per-GPU mutex | 328 s | 41–53 | 0.9483 |
+| TensorRT direct with CUDA graphs | 293 s | 42–67, mostly 56–67 | 0.9483 |
+
+![Frames per second over the run for the GPU backends](results/m5_backend_rate.png)
+
+- With graphs, the pipeline reaches about the video rate (59.94) in most windows. All backends dip in the same windows (75–100 s, 175–200 s); this depends on the input.
+- The first ~50 s run at 2–16 frames/s in all backends (start of the query, the first contexts and captures). On 24 videos this warm-up is a large part of the wall time.
+- 6 call slots per model are slower (337 s with graphs): each call waits longer at the same throughput. The GPUs are 57–63% busy (nvidia-smi).
+- The direct engines give a higher score than ONNX Runtime's (0.9483 against 0.9370, with the same grid detectors 0.9334 on ONNX Runtime). The engines differ: ONNX Runtime optimizes the graph before TensorRT and its engines are separate builds. One run per backend; the cause is not known. A run on all 120 videos would show whether the difference stays.
+- GPU memory: at most 15 GB per GPU (det2 needs about 1.6 GB of activation memory per slot).
