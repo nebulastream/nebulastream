@@ -15,6 +15,7 @@
 #include <tuple>
 #include <DataTypes/DataType.hpp>
 #include <Functions/ConstantValueLogicalFunction.hpp>
+#include <Functions/LogicalFunction.hpp>
 #include <Functions/VectorFunctions/CosSimLogicalFunction.hpp>
 #include <Schema/Field.hpp>
 #include <Schema/Schema.hpp>
@@ -48,16 +49,16 @@ TEST_F(CosSimLogicalFunctionTest, InfersFloat64AndNullabilityForVarsizedInputs)
     const ConstantValueLogicalFunction nonNullVec{DataType{DataType::Type::VARSIZED, DataType::NULLABLE::NOT_NULLABLE}, "@@@@"};
     const ConstantValueLogicalFunction nullableVec{DataType{DataType::Type::VARSIZED, DataType::NULLABLE::IS_NULLABLE}, "@@@@"};
 
-    const auto nonNullResult = CosSimLogicalFunction{nonNullVec, nonNullVec}.withInferredDataType(emptySchema);
+    const auto nonNullResult = TypeInferenceContext{emptySchema}.inferType(CosSimLogicalFunction{nonNullVec, nonNullVec});
     EXPECT_EQ(nonNullResult.getDataType(), (DataType{DataType::Type::FLOAT64, DataType::NULLABLE::NOT_NULLABLE}));
 
-    const auto rightNullResult = CosSimLogicalFunction{nonNullVec, nullableVec}.withInferredDataType(emptySchema);
+    const auto rightNullResult = TypeInferenceContext{emptySchema}.inferType(CosSimLogicalFunction{nonNullVec, nullableVec});
     EXPECT_EQ(rightNullResult.getDataType(), (DataType{DataType::Type::FLOAT64, DataType::NULLABLE::IS_NULLABLE}));
 
-    const auto leftNullResult = CosSimLogicalFunction{nullableVec, nonNullVec}.withInferredDataType(emptySchema);
+    const auto leftNullResult = TypeInferenceContext{emptySchema}.inferType(CosSimLogicalFunction{nullableVec, nonNullVec});
     EXPECT_EQ(leftNullResult.getDataType(), (DataType{DataType::Type::FLOAT64, DataType::NULLABLE::IS_NULLABLE}));
 
-    const auto bothNullResult = CosSimLogicalFunction{nullableVec, nullableVec}.withInferredDataType(emptySchema);
+    const auto bothNullResult = TypeInferenceContext{emptySchema}.inferType(CosSimLogicalFunction{nullableVec, nullableVec});
     EXPECT_EQ(bothNullResult.getDataType(), (DataType{DataType::Type::FLOAT64, DataType::NULLABLE::IS_NULLABLE}));
 }
 
@@ -79,9 +80,11 @@ TEST_F(CosSimLogicalFunctionTest, ThrowsForInvalidInputsAndArity)
     const ConstantValueLogicalFunction numInput{DataType{DataType::Type::FLOAT64, DataType::NULLABLE::NOT_NULLABLE}, "1.0"};
 
     ASSERT_EXCEPTION_ERRORCODE(
-        (std::ignore = CosSimLogicalFunction{vecInput, numInput}.withInferredDataType(emptySchema)), ErrorCode::CannotInferStamp);
+        (std::ignore = TypeInferenceContext{emptySchema}.inferType(CosSimLogicalFunction{vecInput, numInput})),
+        ErrorCode::CannotInferStamp);
     ASSERT_EXCEPTION_ERRORCODE(
-        (std::ignore = CosSimLogicalFunction{numInput, vecInput}.withInferredDataType(emptySchema)), ErrorCode::CannotInferStamp);
+        (std::ignore = TypeInferenceContext{emptySchema}.inferType(CosSimLogicalFunction{numInput, vecInput})),
+        ErrorCode::CannotInferStamp);
 
     ASSERT_EXCEPTION_ERRORCODE(
         (std::ignore = CosSimLogicalFunction::createCOSINE_SIMILARITY(LogicalFunctionRegistryArguments{.children = {}})),

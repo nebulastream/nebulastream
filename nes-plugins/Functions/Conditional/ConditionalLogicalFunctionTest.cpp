@@ -57,6 +57,7 @@ TEST(ConditionalLogicalFunctionTest, SerializeDeserializeRoundtrip)
     const auto reflected = ReflectionContext{writerState}.reflect(original);
     const ReflectionContext reader{std::make_shared<SharedPointerDeserializationState>(*writerState)};
     const auto deserialized = reader.unreflect<LogicalFunction>(reflected);
+    EXPECT_NE(original, deserialized);
     EXPECT_TRUE(*original == *deserialized);
 }
 

@@ -22,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 #include <DataTypes/DataType.hpp>
@@ -37,6 +38,8 @@
 
 namespace NES
 {
+
+class TypeInferenceContext;
 
 namespace detail
 {
@@ -70,7 +73,7 @@ concept LogicalFunctionConcept = requires(
     ExplainVerbosity verbosity,
     std::vector<LogicalFunction> children,
     DataType dataType,
-    Schema<Field, Unordered> schema,
+    TypeInferenceContext& typeInferenceContext,
     const ReflectionContext& context,
     const T& rhs) {
     /// Returns a string representation of the function
@@ -85,8 +88,8 @@ concept LogicalFunctionConcept = requires(
     /// Creates a new function with the given children
     { thisFunction.withChildren(children) } -> std::convertible_to<T>;
 
-    /// Creates a new function with inferred data type based on input schema
-    { thisFunction.withInferredDataType(schema) } -> std::same_as<LogicalFunction>;
+    /// Creates a new function with inferred data type using the type inference context
+    { thisFunction.withInferredDataType(typeInferenceContext) } -> std::same_as<LogicalFunction>;
 
     /// Returns the type of the function
     { thisFunction.getType() } -> std::convertible_to<std::string_view>;
@@ -107,14 +110,14 @@ struct ErasedLogicalFunction
 
     [[nodiscard]] virtual std::string explain(ExplainVerbosity verbosity) const = 0;
     [[nodiscard]] virtual DataType getDataType() const = 0;
-    [[nodiscard]] virtual LogicalFunction withInferredDataType(const Schema<Field, Unordered>& schema) const = 0;
+    [[nodiscard]] virtual LogicalFunction withInferredDataType(TypeInferenceContext& context) const = 0;
     [[nodiscard]] virtual std::vector<LogicalFunction> getChildren() const = 0;
     [[nodiscard]] virtual LogicalFunction withChildren(const std::vector<LogicalFunction>& children) const = 0;
     [[nodiscard]] virtual std::string_view getType() const = 0;
     [[nodiscard]] virtual Reflected reflect(const ReflectionContext& context) const = 0;
     [[nodiscard]] virtual bool equals(const ErasedLogicalFunction& other) const = 0;
 
-    friend bool operator==(const ErasedLogicalFunction& lhs, const ErasedLogicalFunction& rhs) { return lhs.equals(rhs); }
+    friend bool operator==(const ErasedLogicalFunction& lhs, const ErasedLogicalFunction& rhs) { return &lhs == &rhs || lhs.equals(rhs); }
 
 private:
     template <typename T>
@@ -165,40 +168,22 @@ struct TypedLogicalFunction
     ///@brief Alternative to operator*
     [[nodiscard]] const Checked& get() const
     {
+        PRECONDITION(self != nullptr, "Cannot dereference an empty TypedLogicalFunction");
         if constexpr (std::is_same_v<NES::detail::ErasedLogicalFunction, Checked>)
         {
-            return *std::dynamic_pointer_cast<const NES::detail::ErasedLogicalFunction>(self);
+            return *self;
         }
         else
         {
-            return std::dynamic_pointer_cast<const NES::detail::FunctionModel<Checked>>(self)->impl;
+            const auto* casted = dynamic_cast<const NES::detail::FunctionModel<Checked>*>(self.get());
+            PRECONDITION(casted != nullptr, "Stored function model does not match Checked type");
+            return casted->impl;
         }
     }
 
-    const Checked& operator*() const
-    {
-        if constexpr (std::is_same_v<NES::detail::ErasedLogicalFunction, Checked>)
-        {
-            return *std::dynamic_pointer_cast<const NES::detail::ErasedLogicalFunction>(self);
-        }
-        else
-        {
-            return std::dynamic_pointer_cast<const NES::detail::FunctionModel<Checked>>(self)->impl;
-        }
-    }
+    const Checked& operator*() const { return get(); }
 
-    const Checked* operator->() const
-    {
-        if constexpr (std::is_same_v<NES::detail::ErasedLogicalFunction, Checked>)
-        {
-            return std::dynamic_pointer_cast<const NES::detail::ErasedLogicalFunction>(self).get();
-        }
-        else
-        {
-            auto casted = std::dynamic_pointer_cast<const NES::detail::FunctionModel<Checked>>(self);
-            return &casted->impl;
-        }
-    }
+    const Checked* operator->() const { return &get(); }
 
     /// Attempts to get the underlying function as type T.
     /// @tparam T The type to try to get the function as.
@@ -270,10 +255,7 @@ struct TypedLogicalFunction
 
     [[nodiscard]] DataType getDataType() const { return self->getDataType(); };
 
-    [[nodiscard]] LogicalFunction withInferredDataType(const Schema<Field, Unordered>& schema) const
-    {
-        return self->withInferredDataType(schema);
-    };
+    [[nodiscard]] LogicalFunction withInferredDataType(TypeInferenceContext& context) const;
 
     [[nodiscard]] std::vector<LogicalFunction> getChildren() const { return self->getChildren(); };
 
@@ -284,15 +266,20 @@ struct TypedLogicalFunction
 
     [[nodiscard]] std::string_view getType() const { return self->getType(); };
 
+    /// Identity comparison: two wrappers are equal if they refer to the same underlying function instance,
+    /// analogous to comparing pointers.
+    /// Compare dereferenced functions (`*lhs == *rhs`) for structural equality.
     [[nodiscard]] bool operator==(const TypedLogicalFunction& other) const
     requires(!std::is_same_v<Checked, NES::detail::ErasedLogicalFunction>)
     {
-        return self->equals(*other.self);
+        return self == other.self;
     };
 
-    [[nodiscard]] bool operator==(const LogicalFunction& other) const { return self->equals(*other.self); };
+    [[nodiscard]] bool operator==(const LogicalFunction& other) const { return self == other.self; };
 
 private:
+    friend class TypeInferenceContext;
+    friend struct std::hash<TypedLogicalFunction>;
     friend struct Reflector<TypedLogicalFunction<detail::ErasedLogicalFunction>>;
     friend struct Unreflector<TypedLogicalFunction<detail::ErasedLogicalFunction>>;
     friend struct Unreflector<std::shared_ptr<const detail::ErasedLogicalFunction>>;
@@ -330,23 +317,18 @@ struct FunctionModel : ErasedLogicalFunction
 
     [[nodiscard]] FunctionType get() const { return impl; }
 
-    [[nodiscard]] LogicalFunction withInferredDataType(const Schema<Field, Unordered>& schema) const override
+    [[nodiscard]] LogicalFunction withInferredDataType(TypeInferenceContext& context) const override
     {
-        return impl.withInferredDataType(schema);
-    }
-
-    [[nodiscard]] bool operator==(const LogicalFunction& other) const
-    {
-        if (auto ptr = dynamic_cast<const FunctionModel*>(&other))
-        {
-            return impl.operator==(ptr->impl);
-        }
-        return false;
+        return impl.withInferredDataType(context);
     }
 
     [[nodiscard]] bool equals(const ErasedLogicalFunction& other) const override
     {
-        if (auto ptr = dynamic_cast<const FunctionModel*>(&other))
+        if (this == &other)
+        {
+            return true;
+        }
+        if (const auto* ptr = dynamic_cast<const FunctionModel*>(&other))
         {
             return impl.operator==(ptr->impl);
         }
@@ -376,15 +358,39 @@ inline std::ostream& operator<<(std::ostream& os, const LogicalFunction& lfn)
     return os << lfn.explain(ExplainVerbosity::Debug);
 }
 
+/// Compares and hashes functions by structure instead of by instance, for containers that merge equal functions.
+/// The hash covers only the function type, so all functions of one type share a bucket.
+struct StructuralFunctionHash
+{
+    /// TODO #1658: implement proper structural hashing for logical functions
+    std::size_t operator()(const LogicalFunction& lfn) const noexcept { return lfn ? std::hash<std::string_view>{}(lfn.getType()) : 0; }
+};
+
+struct StructuralFunctionEqual
+{
+    bool operator()(const LogicalFunction& lhs, const LogicalFunction& rhs) const
+    {
+        if (!lhs || !rhs)
+        {
+            return !lhs && !rhs;
+        }
+        return *lhs == *rhs;
+    }
+};
+
 }
 
+/// Hash is identity-based (the wrapped instance), consistent with the identity operator==.
+/// Use StructuralFunctionHash/StructuralFunctionEqual for structural container semantics.
 namespace std
 {
-/// TODO #1658 implement proper hash hashing for logical functions
 template <>
 struct hash<NES::LogicalFunction>
 {
-    std::size_t operator()(const NES::LogicalFunction& lfn) const noexcept { return std::hash<std::string_view>{}(lfn.getType()); }
+    std::size_t operator()(const NES::LogicalFunction& lfn) const noexcept
+    {
+        return std::hash<std::shared_ptr<const NES::detail::ErasedLogicalFunction>>{}(lfn.self);
+    }
 };
 
 /// NOLINTBEGIN(cert-dcl58-cpp)
@@ -393,11 +399,52 @@ struct hash<NES::TypedLogicalFunction<FunctionType>>
 {
     std::size_t operator()(const NES::TypedLogicalFunction<FunctionType>& function) const noexcept
     {
-        return std::hash<FunctionType>{}(*function);
+        return std::hash<std::shared_ptr<const NES::detail::ErasedLogicalFunction>>{}(function.self);
     }
 };
 
 /// NOLINTEND(cert-dcl58-cpp)
+}
+
+namespace NES
+{
+/// Context threaded through LogicalFunction::withInferredDataType to preserve shared DAG nodes.
+/// Caches each inferred function by pointer identity so that shared children (e.g. from BETWEEN, IN,
+/// or IS NAN desugaring) map to the same inferred LogicalFunction instance instead of being duplicated.
+class TypeInferenceContext
+{
+public:
+    explicit TypeInferenceContext(Schema<Field, Unordered> schema) : schema(std::move(schema)) { }
+
+    [[nodiscard]] const Schema<Field, Unordered>& getSchema() const { return schema; }
+
+    [[nodiscard]] LogicalFunction inferType(const LogicalFunction& function)
+    {
+        PRECONDITION(function.self != nullptr, "Cannot infer data type of an empty LogicalFunction");
+        if (const auto it = inferredFunctions.find(function); it != inferredFunctions.end())
+        {
+            return it->second;
+        }
+        auto inferred = function.self->withInferredDataType(*this);
+        inferredFunctions.emplace(function, inferred);
+        /// Calling type inference on an inferred function is always guaranteed to have the same output type and structurally equals function,
+        /// So there is also no reason to not memoize results as well.
+        /// Not doing so could split function dags if someone calls type inference on some child function,
+        /// and then uses the inferred function multple times as an input to other functions, and then call type inference.
+        inferredFunctions.try_emplace(inferred, inferred);
+        return inferred;
+    }
+
+private:
+    Schema<Field, Unordered> schema;
+    std::unordered_map<LogicalFunction, LogicalFunction> inferredFunctions;
+};
+
+template <typename Checked>
+LogicalFunction TypedLogicalFunction<Checked>::withInferredDataType(TypeInferenceContext& context) const
+{
+    return context.inferType(*this);
+}
 }
 
 FMT_OSTREAM(NES::LogicalFunction);

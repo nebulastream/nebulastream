@@ -131,7 +131,7 @@ BoundTimeCharacteristic TimeCharacteristicWrapper::withInferredSchema(const Sche
                     { return BoundTimeCharacteristic{ingestionTimeCharacteristic}; },
                     [&](const UnboundEventTimeCharacteristic& unboundEventTimeCharacteristic)
                     {
-                        const auto erasedFieldAccess = unboundEventTimeCharacteristic.field.withInferredDataType(schema);
+                        const auto erasedFieldAccess = TypeInferenceContext{schema}.inferType(unboundEventTimeCharacteristic.field);
                         const auto fieldAccessOpt = erasedFieldAccess.tryGetAs<FieldAccessLogicalFunction>();
 
                         return BoundTimeCharacteristic{
@@ -139,7 +139,7 @@ BoundTimeCharacteristic TimeCharacteristicWrapper::withInferredSchema(const Sche
                     },
                     [&](const BoundEventTimeCharacteristic& boundEventTimeCharacteristic)
                     {
-                        const auto erasedFieldAccess = boundEventTimeCharacteristic.field.withInferredDataType(schema);
+                        const auto erasedFieldAccess = TypeInferenceContext{schema}.inferType(boundEventTimeCharacteristic.field);
                         const auto fieldAccessOpt = erasedFieldAccess.tryGetAs<FieldAccessLogicalFunction>();
 
                         return BoundTimeCharacteristic{
@@ -185,11 +185,13 @@ std::hash<NES::Windowing::IngestionTimeCharacteristic>::operator()(const NES::Wi
 std::size_t std::hash<NES::Windowing::UnboundEventTimeCharacteristic>::operator()(
     const NES::Windowing::UnboundEventTimeCharacteristic& timeCharacteristic) const noexcept
 {
-    return folly::hash::hash_combine(timeCharacteristic.field, timeCharacteristic.unit);
+    const auto fieldHash = timeCharacteristic.field ? std::hash<NES::UnboundFieldAccessLogicalFunction>{}(*timeCharacteristic.field) : 0;
+    return folly::hash::hash_combine(fieldHash, timeCharacteristic.unit);
 }
 
 std::size_t std::hash<NES::Windowing::BoundEventTimeCharacteristic>::operator()(
     const NES::Windowing::BoundEventTimeCharacteristic& timeCharacteristic) const noexcept
 {
-    return folly::hash::hash_combine(timeCharacteristic.field, timeCharacteristic.unit);
+    const auto fieldHash = timeCharacteristic.field ? std::hash<NES::FieldAccessLogicalFunction>{}(*timeCharacteristic.field) : 0;
+    return folly::hash::hash_combine(fieldHash, timeCharacteristic.unit);
 }

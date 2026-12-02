@@ -147,7 +147,8 @@ auto inputSchema = children
                 | std::views::join 
                 | std::ranges::to<Schema<Field, Unordered>>();
 
-auto newPredicate = predicate.withInferredDataType(inputSchema)
+TypeInferenceContext context{inputSchema};
+auto newPredicate = context.inferType(predicate);
 ```
 
 At the moment, we always use `Schema<Field, Unordered>::tryCreateCollisionFree(inputFields)` instead of the range constructor to catch unintended collisions early, but this will change in the future.

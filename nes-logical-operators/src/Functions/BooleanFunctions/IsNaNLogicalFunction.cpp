@@ -45,7 +45,7 @@ IsNaNLogicalFunction::IsNaNLogicalFunction(LogicalFunction child)
 
 bool IsNaNLogicalFunction::operator==(const IsNaNLogicalFunction& rhs) const
 {
-    return rhs.getChildren().size() == 1 and this->child == rhs.getChildren()[0];
+    return *this->child == *rhs.child;
 }
 
 std::string IsNaNLogicalFunction::explain(ExplainVerbosity verbosity) const
@@ -53,9 +53,9 @@ std::string IsNaNLogicalFunction::explain(ExplainVerbosity verbosity) const
     return fmt::format("ISNAN({})", child.explain(verbosity));
 }
 
-LogicalFunction IsNaNLogicalFunction::withInferredDataType(const Schema<Field, Unordered>& schema) const
+LogicalFunction IsNaNLogicalFunction::withInferredDataType(TypeInferenceContext& context) const
 {
-    const auto inferredChild = child.withInferredDataType(schema);
+    const auto inferredChild = context.inferType(child);
     if (not inferredChild.getDataType().isNumeric())
     {
         throw CannotInferStamp("IS NaN expects a numeric input function but got {}", inferredChild.getDataType());
@@ -73,7 +73,7 @@ LogicalFunction IsNaNLogicalFunction::withInferredDataType(const Schema<Field, U
             inferredChild.getDataType().nullable ? DataType::NULLABLE::IS_NULLABLE : DataType::NULLABLE::NOT_NULLABLE};
         return ConstantValueLogicalFunction{trueDataType, "false"};
     }
-    return NegateLogicalFunction{EqualsLogicalFunction{inferredChild, inferredChild}}.withInferredDataType(schema);
+    return NegateLogicalFunction{EqualsLogicalFunction{inferredChild, inferredChild}}.withInferredDataType(context);
 }
 
 DataType IsNaNLogicalFunction::getDataType() const
