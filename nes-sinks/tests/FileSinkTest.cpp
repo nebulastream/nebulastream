@@ -13,6 +13,7 @@
 */
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -75,8 +76,10 @@ private:
 class FileSinkTest : public testing::Test
 {
 protected:
-    std::shared_ptr<BufferManager> bufferManager
-        = BufferManager::create(4096, 0.0, BufferAlignment{64}, 256, std::make_shared<NesDefaultMemoryAllocator>());
+    static constexpr uint32_t BUFFER_SIZE = 4096;
+    static constexpr size_t NUMBER_OF_BUFFERS = 256;
+    std::shared_ptr<BufferManager> bufferManager = BufferManager::create(
+        BUFFER_SIZE * NUMBER_OF_BUFFERS, 0.0, BufferAlignment{64}, BUFFER_SIZE, std::make_shared<NesDefaultMemoryAllocator>());
     StubPipelineContext context{bufferManager};
 
     static SinkDescriptor makeDescriptor()
