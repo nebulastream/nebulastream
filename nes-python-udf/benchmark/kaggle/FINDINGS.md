@@ -2023,3 +2023,24 @@ The ensemble calls the mapper three times per frame, with the same frame and hel
 - With 3 megapixels, the pipeline keeps up with a live source with a buffer of about 4 s. The slowest scenes still run below 60 frames/s.
 - The price is 0.0075 of the score. It comes from Sideline videos with small helmets: 8 of 120 videos lose more than 1 percentage point of the right labels, the worst 9 points (57594_000923, 95% to 87%). On the 3-video input, 2 megapixels gave 0.8433 instead of 0.9877.
 - For comparison, the ensemble without its largest detector (S+M) scored 0.0024 below S+M+L in the earlier runs on ONNX Runtime (0.9441 and 0.9465, `results/m5_ensemble_scores.txt`). By the isolated times, the L detector is 47% of det2's cost per megapixel, and its mapper call goes away as well. Estimate for S+M with the split mapper: about 100 frames/s at the mean input size, and 60 frames/s up to about 3.6 megapixels. Not run on the current backend.
+
+### M5: the ensemble with two detectors, faster than the video (2026-12-02)
+
+S+M (`run_m5_ensemble.sh v2s,v2m`) with the split mapper, all 120 videos, no limit for det2's input, one shared launch thread, graphs, three A100s (`M5_PREFIX=all1_split_`, commit 0c338aed2e), against S+M+L:
+
+| | S+M+L | S+M+L, 3 megapixels | S+M |
+|---|---|---|---|
+| Frames/s from frame 15,000 | 61.0 | 67.0 | 97.8 |
+| Range over blocks of 2,000 frames | 50-81 | not computed | 83-120 |
+| Slowest 500 frames in the second half | 25.6 | 41.3 | 45.2 |
+| Largest live backlog at 59.94 frames/s from frame 15,000 (computed) | 22.1 s | 3.7 s | 2.8 s (165 frames), 0 at the end |
+| The same from frame 0, with the setup | 41.1 s | not computed | 20.2 s, 0 at the end |
+| Wall time | 955 s | 884 s | 637 s |
+| Score (impacts weigh more) | 0.9512 | 0.9437 | 0.9443 |
+| Score, all helmets equal | 0.9383 | 0.9350 | 0.9389 |
+| Helmets with the right label, mean of the videos | 93.1% | 92.8% | 93.2% |
+
+- **Lukas chose S+M (2026-12-02)** to show that NES supports the ensemble above the video rate.
+- The score loses 0.0069, more than the 0.0024 of the earlier runs on ONNX Runtime. The unweighted score and the labels do not get worse, so the loss is in the few impact helmets, which weigh more in the score.
+- The GPUs are still full (99%), because the run reads the file as fast as it can.
+- With the setup of the first minutes, a live source falls up to 20 s behind at the start and is caught up later.
