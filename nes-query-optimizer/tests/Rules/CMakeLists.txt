@@ -14,3 +14,8 @@ add_subdirectory(Static)
 
 add_nes_optimizer_test(RuleManagerTest RuleManagerTest.cpp)
 add_nes_optimizer_test(PlanVisitorTest PlanVisitorTest.cpp)
+if (ENABLE_INFERENCE_TESTS)
+    add_nes_optimizer_test(InferModelResolutionRuleTest InferModelResolutionRuleTest.cpp)
+    target_link_libraries(InferModelResolutionRuleTest nes-inference nes-grpc)
+    target_compile_definitions(InferModelResolutionRuleTest PRIVATE INFERENCE_TEST_DATA="${CMAKE_SOURCE_DIR}/nes-inference/tests/testdata")
+endif ()
