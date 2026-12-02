@@ -717,6 +717,22 @@ OUTPUT (setosa FLOAT32, versicolor FLOAT32, virginica FLOAT32);
     - PaddlePaddle
 - Only `FLOAT32` tensor element types are currently supported.
 
+**Where a model runs:** by default on the worker threads. `SET` changes that:
+
+```sql
+CREATE MODEL detector ('/path/to/detector.onnx')
+INPUT (frame VARSIZED, boxes VARSIZED)
+OUTPUT (scores VARSIZED)
+SET ('GPU' AS DEVICE, 3 AS THREADS, 'FP16' AS PRECISION, 'boxes:1x1x4,1x22x4,1x128x4' AS SHAPES);
+```
+
+- `THREADS`: the number of threads of its own on the CPU, or of calls at the same time on the GPU (required there).
+- `DEVICE`: `'CPU'` (default) or `'GPU'`. A model on the GPU is an `.onnx` file, or a TensorRT engine (`.plan`), and its fields are
+  `VARSIZED`. The first query with an `.onnx` file builds an engine, which can take minutes. Later queries take it from a cache.
+- `PRECISION` (GPU, `.onnx`): `'FP32'` (default) or `'FP16'`, which is faster, but not exact enough for every model.
+- `SHAPES` (GPU, `.onnx`): for each input with a dynamic extent, its smallest, typical and largest shape as
+  `tensor:smallest,typical,largest`, with `;` between the inputs.
+
 **Using a model in a query:**
 
 ```sql

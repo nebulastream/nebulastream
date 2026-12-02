@@ -6,7 +6,8 @@ current implementation.
 
 ## Overview
 
-NebulaStream relies on [OpenVINO](https://docs.openvino.ai/2025/index.html) for model inference.
+NebulaStream relies on [OpenVINO](https://docs.openvino.ai/2025/index.html) for model inference on the CPU, and on
+TensorRT for models on a GPU (see [Threads of their own, and the GPU](#threads-of-their-own-and-the-gpu)).
 Models are converted into the OpenVINO Intermediate Representation (IR) — an XML topology plus a
 binary weights blob — and executed by the OpenVINO runtime on the CPU device.
 For every query that contains a `MODEL_INFERENCE(...)` table-valued function,
@@ -17,7 +18,7 @@ Everything backend-specific lives in the `nes-inference` module. The logical
 and physical operators (`InferModelLogicalOperator`,
 `InferModelPhysicalOperator`) and the per-runtime wrapper (`InferenceRuntime`)
 carry only generic concepts (imported payload, compiled payload, input/output
-shapes). OpenVINO is the only backend today, but the abstractions allow for extensibility:
+shapes). In the pipeline of the operator, OpenVINO is the only backend today, but the abstractions allow for extensibility:
 
 - `RuntimeBackend` (`nes-inference/runtime/include/RuntimeBackend.hpp`) is the
   abstract execution interface; `OpenVinoRuntimeBackend` is its only
@@ -182,6 +183,55 @@ There are no batch optimizations. Each tuple is fed in and read out
 individually, even though OpenVINO supports batched inputs in principle —
 this is the most obvious place to optimize next.
 
+## Threads of their own, and the GPU
+
+By default, a model runs in the pipeline of its operator, on the worker threads. With the option `THREADS` (or
+`--optimizer.inference_threads` for all models), it runs on threads of its own, and with `DEVICE` on a GPU:
+
+```sql
+CREATE MODEL on_cpu ('model.onnx') INPUT (...) OUTPUT (...) SET (4 AS THREADS);
+CREATE MODEL on_gpu ('model.onnx') INPUT (...) OUTPUT (...)
+SET ('GPU' AS DEVICE, 3 AS THREADS, 'FP16' AS PRECISION, 'boxes:1x1x4,1x22x4,1x128x4' AS SHAPES);
+```
+
+`QueryDecomposition` cuts the plan at the operator into an `Inference` sink and an `Inference` source on the same node. The sink hands
+each buffer to the source through an `InferenceChannel`, without a copy. The source runs the model on the rows, writes the outputs into
+their slots of the same buffer and passes the buffer on. A full channel lets the sink vote for backpressure.
+
+- **On the CPU**, the source has `THREADS` inference threads. They share one OpenVINO model that is compiled for as many streams.
+- **On the GPU**, one launch thread (`InferenceLaunchThread`) drives the models of all sources in the process. `THREADS` is the number of
+  calls of the model at the same time. They spread over all GPUs that CUDA shows (`CUDA_VISIBLE_DEVICES` selects them). The thread enqueues
+  the calls and polls them, it does not wait for the GPU.
+
+### TensorRT
+
+The file of a model on the GPU is one of:
+
+- **A `.plan` file**, a serialized TensorRT engine. NES reads it when the query starts. Its tensors map to the declared fields by
+  position.
+- **An `.onnx` file.** The worker builds the engine when the query starts, with the ONNX parser and the builder of TensorRT. This can take
+  minutes. The engine goes into `$XDG_CACHE_HOME/nes/tensorrt-engine` (or `~/.cache/nes/tensorrt-engine`), under the content of the file,
+  the options, the TensorRT version and the GPU type, as an engine runs only with those. `PRECISION` is `'FP32'` (the default) or `'FP16'`,
+  which is faster, but values can overflow or underflow. `SHAPES` gives the smallest, the typical and the largest shape of each
+  input with a dynamic extent, as `tensor:smallest,typical,largest`, with `;` between the inputs.
+
+All fields must be `VARSIZED`, one per tensor. The model file must be reachable by the worker, unlike for a model on the CPU.
+
+TensorRT is not part of the build. NES loads `libnvinfer.so.10`, `libnvonnxparser.so.10` (only to build an engine) and
+`libcudart.so.12` from the library path. The API headers in `nes-inference/runtime/thirdparty/tensorrt` are of TensorRT 10.9, so the
+libraries must be too. The Python package `tensorrt-cu12-libs==10.9.0.34` contains them.
+
+A call works as follows (`TensorRtBackend.cpp`):
+
+- Each call slot keeps one execution context per input shape, as a new shape costs milliseconds of CPU time. All contexts of a GPU share
+  the engine's weights.
+- The second run of a context is captured in a CUDA graph, and later runs replay it with one launch.
+- Inputs and outputs of at least 1 MiB are not copied on the host: they are in buffers of pinned memory (`PinnedBuffers`, at most 8 GiB),
+  which the GPU reads and writes. The `Inference` sink names that pool as the provider of its input buffers, and the pipeline in front
+  writes the values into it.
+- TensorRT reads the values of a shape tensor on the host in each run and frees GPU memory for it, which waits for the whole GPU. NES
+  refuses an engine with such an input.
+
 ## Constraints and known limitations
 
 ### From the importer
@@ -206,22 +256,22 @@ this is the most obvious place to optimize next.
 
 | Setting                                | Implication                                                                                                                          |
 |----------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------|
-| device `CPU`                           | No GPU/NPU targets. The vcpkg OpenVINO port is built with the `cpu` and `ir` features only.                                           |
+| device `CPU`                           | OpenVINO runs on the CPU only. The vcpkg OpenVINO port is built with the `cpu` and `ir` features only.                                |
 | `ExecutionMode::ACCURACY`              | OpenVINO will not trade numerical accuracy for speed (no implicit bf16/fp16 downcasting on capable CPUs).                             |
 | `PerformanceMode::LATENCY`             | Optimizes single-request latency rather than throughput; combined with one `InferRequest` per worker thread, NES owns the parallelism. |
 | shared `ov::Core` behind a mutex       | Model loading is serialized across worker threads, and compiled models are cached so each distinct model is compiled once per process. Only setup is affected — `infer()` runs unsynchronized. |
 
 ### Other operational caveats
 
-- Conversion is not cached. Registering the same model file twice under
-  different names runs `ovc` twice. Compilation *is* cached, but only within a
-  process and for the process lifetime — the cache has no eviction, so a worker
+- Converted models are cached on disk in `$XDG_CACHE_HOME/nes/openvino-import` (or
+  `~/.cache/nes/openvino-import`), under the content of the model and the version of `ovc`. The cache has no eviction.
+  Compiled models are cached within a process and for the process lifetime, so a worker
   that loads many distinct models keeps every compiled model alive.
 - `ovc` is version-pinned (see `expectedOpenVinoVersion`) and its
   `--version` output is checked at startup; a mismatch disables model
   import.
 - Model files must be reachable by the process that handles `CREATE MODEL`,
-  not by the workers. The catalog ships the converted IR, not the original
+  not by the workers (except for models with `THREADS` or on the GPU, whose source reads the file again). The catalog ships the converted IR, not the original
   ONNX, across the wire.
 
 ## Glossary
