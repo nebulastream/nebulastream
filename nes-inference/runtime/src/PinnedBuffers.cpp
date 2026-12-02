@@ -17,13 +17,13 @@
 #include <algorithm>
 #include <bit>
 #include <cstddef>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
 #include <memory_resource>
 #include <mutex>
 #include <optional>
-#include <unordered_map>
 #include <vector>
 
 #include <Runtime/TupleBuffer.hpp>
@@ -37,6 +37,7 @@ namespace
 {
 constexpr size_t BUFFER_ALIGNMENT = 64;
 constexpr size_t DEFAULT_LIMIT = size_t{8} << 30U;
+}
 
 /// Pinned host memory (cudaMallocHost) that is kept for reuse, at most `limit` bytes in total. `allocate` returns nullptr above the
 /// limit, which UnpooledChunksManager passes on as "no buffer". Buffers are released on any thread; only `allocate` and the
@@ -52,6 +53,18 @@ public:
     PinnedMemoryResource& operator=(PinnedMemoryResource&&) = delete;
 
     ~PinnedMemoryResource() override { freeUnused(); }
+
+    [[nodiscard]] bool contains(const void* data) const
+    {
+        const std::scoped_lock lock(mutex);
+        const auto next = sizes.upper_bound(data);
+        if (next == sizes.begin())
+        {
+            return false;
+        }
+        const auto& [block, size] = *std::prev(next);
+        return static_cast<const std::byte*>(data) < static_cast<const std::byte*>(block) + size;
+    }
 
 private:
     /// Sizes in steps of a quarter of their power of two, so that outputs of similar size use the same blocks.
@@ -113,12 +126,11 @@ private:
     [[nodiscard]] bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override { return this == &other; }
 
     size_t limit;
-    std::mutex mutex;
+    mutable std::mutex mutex;
     size_t pinned = 0;
-    std::unordered_map<void*, size_t> sizes;
+    std::map<const void*, size_t> sizes;
     std::map<size_t, std::vector<void*>> unused;
 };
-}
 
 std::shared_ptr<PinnedBuffers> PinnedBuffers::acquire()
 {
@@ -136,8 +148,14 @@ std::shared_ptr<PinnedBuffers> PinnedBuffers::acquire()
 
 PinnedBuffers::PinnedBuffers()
     : limit(environmentNumber("NES_INFERENCE_PINNED_BYTES", DEFAULT_LIMIT))
-    , chunks(std::make_shared<PinnedMemoryResource>(limit), std::numeric_limits<size_t>::max())
+    , memory(std::make_shared<PinnedMemoryResource>(limit))
+    , chunks(memory, std::numeric_limits<size_t>::max())
 {
+}
+
+bool PinnedBuffers::contains(const void* data) const
+{
+    return memory->contains(data);
 }
 
 std::optional<TupleBuffer> PinnedBuffers::tryGet(const size_t bytes)

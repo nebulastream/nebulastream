@@ -188,6 +188,7 @@ struct DefaultPEC final : PipelineExecutionContext
     std::function<bool(const TupleBuffer& tb, ContinuationPolicy)> handler;
     std::function<void(const TupleBuffer& tb, std::chrono::milliseconds duration)> repeatHandler;
     std::shared_ptr<AbstractBufferProvider> bm;
+    std::shared_ptr<AbstractBufferProvider> outputProvider;
     size_t numberOfThreads;
     WorkerThreadId threadId;
     PipelineId pipelineId;
@@ -252,6 +253,24 @@ struct DefaultPEC final : PipelineExecutionContext
     {
         PRECONDITION(!wasRepeated, "A task should terminate after repeating");
         return bm;
+    }
+
+    [[nodiscard]] AbstractBufferProvider* getOutputBufferProvider() const override
+    {
+        PRECONDITION(!wasRepeated, "A task should terminate after repeating");
+        return outputProvider ? outputProvider.get() : bm.get();
+    }
+
+    /// Takes the provider that one of the next stages asks for. All of them get the same buffers.
+    void useInputBufferProviderOf(const std::vector<std::shared_ptr<RunningQueryPlanNode>>& successors)
+    {
+        for (const auto& successor : successors)
+        {
+            if ((outputProvider = successor->stage->getInputBufferProvider(bm)))
+            {
+                return;
+            }
+        }
     }
 
     [[nodiscard]] PipelineId getPipelineId() const override
@@ -508,6 +527,7 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
             }
 
         );
+        pec.useInputBufferProviderOf(pipeline->successors);
         pool.statistic->onEvent(
             TaskExecutionStart{WorkerThread::id, pipeline->queryId, pipeline->id, taskId, task.buf.getNumberOfTuples()});
         pipeline->stage->execute(task.buf, pec);

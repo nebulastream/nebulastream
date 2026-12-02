@@ -23,13 +23,15 @@
 namespace NES::Gpu
 {
 
-/// Tuple buffers in pinned host memory, into which the GPU writes the outputs of a model. The source attaches such a buffer to its
-/// row, so the outputs are not copied on the host. All models of the process share one pool, which lives as long as a model or a
+class PinnedMemoryResource;
+
+/// Tuple buffers in pinned host memory. The GPU writes the outputs of a model into them, and the source attaches such a buffer to its
+/// row. The pipeline in front of a model writes the inputs into them, and the GPU reads them there. Neither is copied once more. All models of the process share one pool, which lives as long as a model or a
 /// buffer uses it. Pinning is slow, so the memory of a released buffer stays pinned for the next one.
 class PinnedBuffers
 {
 public:
-    /// Smaller outputs are copied: that is cheap, and a buffer of their own is not worth it. From this size on, UnpooledChunksManager
+    /// Smaller values are copied: that is cheap, and a buffer of their own is not worth it. From this size on, UnpooledChunksManager
     /// gives each buffer a chunk of its own.
     static constexpr size_t MIN_BYTES = 1024 * 1024;
 
@@ -39,10 +41,14 @@ public:
     /// NES_INFERENCE_PINNED_BYTES (default 8 GiB; 0: never). The caller then copies.
     std::optional<TupleBuffer> tryGet(size_t bytes);
 
+    /// Whether `data` is in a buffer of this pool.
+    [[nodiscard]] bool contains(const void* data) const;
+
     PinnedBuffers();
 
 private:
     size_t limit;
+    std::shared_ptr<PinnedMemoryResource> memory;
     UnpooledChunksManager chunks;
 };
 

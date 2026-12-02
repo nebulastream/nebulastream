@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -76,9 +77,13 @@ public:
     AsyncInference& operator=(AsyncInference&&) = delete;
     virtual ~AsyncInference() = default;
 
-    /// Starts an inference on `inputs` (the raw bytes of each input tensor, in the order of the model's inputs). They only need to
-    /// stay valid until the call returns. Returns the call's id, or nothing if no session or call slot is free.
+    /// Starts an inference on `inputs` (the raw bytes of each input tensor, in the order of the model's inputs). They must stay valid
+    /// and unchanged until the call is ready: the GPU may read an input from a buffer of `inputBuffers` directly. Returns the call's
+    /// id, or nothing if no session or call slot is free.
     [[nodiscard]] virtual std::optional<size_t> trySubmit(std::span<const std::span<const std::byte>> inputs) = 0;
+    /// Gives buffers of at least the given size from which the GPU reads an input without a copy on the host (or nothing, e.g. for a
+    /// small size). Usable from any thread, also after this object is gone. Empty if the backend has none.
+    [[nodiscard]] virtual std::function<std::optional<TupleBuffer>(size_t)> inputBuffers() { return {}; }
     /// Whether the call's outputs are in host memory.
     [[nodiscard]] virtual bool ready(size_t call) = 0;
     /// The raw bytes of output `index` of a ready call, valid until finish.

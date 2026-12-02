@@ -17,11 +17,13 @@
 #include <atomic>
 #include <chrono>
 #include <expected>
+#include <memory>
 #include <ostream>
 #include <string>
 #include <string_view>
 #include <Configurations/ConfigField.hpp>
 #include <Configurations/InstantiatedConfigValue.hpp>
+#include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
@@ -59,6 +61,10 @@ public:
 
     void stop(PipelineExecutionContext&) override;
     void execute(const TupleBuffer& inputTupleBuffer, PipelineExecutionContext& pipelineExecutionContext) override;
+
+    /// Large values go directly into memory that the model reads (pinned memory for a model on the GPU), if the source offers it.
+    [[nodiscard]] std::shared_ptr<AbstractBufferProvider>
+    getInputBufferProvider(const std::shared_ptr<AbstractBufferProvider>& general) const override;
 
     static Schema<QualifiedErasedConfigField, Ordered> getConfigSchema();
 

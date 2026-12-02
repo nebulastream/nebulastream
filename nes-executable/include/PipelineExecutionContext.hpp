@@ -58,6 +58,9 @@ public:
     [[nodiscard]] virtual WorkerThreadId getWorkerThreadId() const = 0;
     [[nodiscard]] virtual uint64_t getNumberOfWorkerThreads() const = 0;
     [[nodiscard]] virtual std::shared_ptr<AbstractBufferProvider> getBufferManager() const = 0;
+    /// For the variable-sized values of the buffers that the pipeline emits: the provider the next stage asks for
+    /// (ExecutablePipelineStage::getInputBufferProvider), else the general one. Valid as long as the context.
+    [[nodiscard]] virtual AbstractBufferProvider* getOutputBufferProvider() const { return getBufferManager().get(); }
     [[nodiscard]] virtual PipelineId getPipelineId() const = 0;
 
     /// Returns a new external voter of the backpressure manager of the running query.

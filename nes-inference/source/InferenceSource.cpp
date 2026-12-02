@@ -290,6 +290,7 @@ void InferenceSource::open(std::shared_ptr<AbstractBufferProvider> provider)
                     thread->wake();
                 }
             });
+        (*channel)->setInputBuffers(asyncInference->inputBuffers());
         launchStep = launchThread->add([this] { return stepAsync(); });
         return;
     }
@@ -315,9 +316,10 @@ void InferenceSource::close()
         launchStep.reset();
     }
     launchThread.reset();
+    /// Waits for the calls on the GPU, which may still read the pending buffers.
+    asyncInference.reset();
     asyncCalls.clear();
     pendingBuffers.clear();
-    asyncInference.reset();
     if (traceDirectory && channel)
     {
         writeTrace();

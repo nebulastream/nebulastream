@@ -37,6 +37,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <iterator>
 #include <memory>
@@ -320,7 +321,8 @@ public:
             std::cerr << "[TensorRT] " << name << ": runs " << runs << ", contexts " << contexts << ", mean submit "
                       << static_cast<double>(submitNs) / static_cast<double>(runs) / 1e6 << " ms, of it after the launch mutex "
                       << static_cast<double>(lockedNs) / static_cast<double>(runs) / 1e6 << " ms, enqueue and output copies "
-                      << static_cast<double>(enqueueNs) / static_cast<double>(runs) / 1e6 << " ms, CUDA graph captures " << captures << ", outputs direct "
+                      << static_cast<double>(enqueueNs) / static_cast<double>(runs) / 1e6 << " ms, CUDA graph captures " << captures << ", inputs direct "
+                      << directInputs << ", copied " << copiedInputs << ", outputs direct "
                       << directOutputs << ", copied " << copiedOutputs << "\n";
         }
         writeEvents();
@@ -371,13 +373,24 @@ public:
         for (size_t index = 0; index < inputs.size(); ++index)
         {
             const auto bytes = inputs[index].size();
-            hostGrew = slot.hostInputs[index].reserve(bytes) || hostGrew;
+            /// The GPU reads an input from a buffer of inputBuffers directly; the caller keeps it until the call is ready.
+            const void* source = inputs[index].data();
+            if (pinnedBuffers->contains(source))
+            {
+                ++directInputs;
+            }
+            else
+            {
+                hostGrew = slot.hostInputs[index].reserve(bytes) || hostGrew;
+                std::memcpy(slot.hostInputs[index].data, source, bytes);
+                source = slot.hostInputs[index].data;
+                ++copiedInputs;
+            }
             if (slot.deviceInputs[index].reserve(bytes))
             {
                 ++slot.generation;
             }
-            std::memcpy(slot.hostInputs[index].data, inputs[index].data(), bytes);
-            cuda.check(cuda.memcpyAsync(slot.deviceInputs[index].data, slot.hostInputs[index].data, bytes, CudaRuntime::MEMCPY_HOST_TO_DEVICE,
+            cuda.check(cuda.memcpyAsync(slot.deviceInputs[index].data, source, bytes, CudaRuntime::MEMCPY_HOST_TO_DEVICE,
                 slot.stream), "cudaMemcpyAsync");
             context.context->setTensorAddress(inputNames[index].c_str(), slot.deviceInputs[index].data);
         }
@@ -423,6 +436,11 @@ public:
         ++runs;
         submitNs += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count());
         return free;
+    }
+
+    std::function<std::optional<TupleBuffer>(size_t)> inputBuffers() override
+    {
+        return [buffers = pinnedBuffers](const size_t bytes) { return buffers->tryGet(bytes); };
     }
 
     bool ready(const size_t call) override
@@ -672,6 +690,8 @@ private:
     std::vector<size_t> outputSizes;
     size_t activationBytes = 0;
     std::shared_ptr<Gpu::PinnedBuffers> pinnedBuffers = Gpu::PinnedBuffers::acquire();
+    uint64_t directInputs = 0;
+    uint64_t copiedInputs = 0;
     uint64_t directOutputs = 0;
     uint64_t copiedOutputs = 0;
     std::vector<Slot> slots;

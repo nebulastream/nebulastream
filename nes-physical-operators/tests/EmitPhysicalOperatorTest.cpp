@@ -32,11 +32,16 @@
 #include <utility>
 #include <vector>
 #include <DataTypes/DataType.hpp>
+#include <DataTypes/VarVal.hpp>
+#include <DataTypes/VariableSizedData.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Identifiers/NESStrongType.hpp>
+#include <Identifiers/QualifiedIdentifier.hpp>
 #include <Interface/BufferRef/LowerSchemaProvider.hpp>
 #include <Interface/BufferRef/RowTupleBufferRef.hpp>
+#include <Interface/BufferRef/TupleBufferRef.hpp>
 #include <Interface/NautilusBuffer.hpp>
+#include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/Allocator/NesDefaultMemoryAllocator.hpp>
@@ -91,6 +96,11 @@ class EmitPhysicalOperatorTest : public Testing::BaseUnitTest
 
         [[nodiscard]] std::shared_ptr<AbstractBufferProvider> getBufferManager() const override { return bufferManager; }
 
+        [[nodiscard]] AbstractBufferProvider* getOutputBufferProvider() const override
+        {
+            return outputProvider ? outputProvider.get() : bufferManager.get();
+        }
+
         [[nodiscard]] PipelineId getPipelineId() const override { return PipelineId(1); }
 
         std::unordered_map<OperatorHandlerId, std::shared_ptr<OperatorHandler>>& getOperatorHandlers() override
@@ -113,6 +123,7 @@ class EmitPhysicalOperatorTest : public Testing::BaseUnitTest
         ///NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members) lifetime is ensured by the `run` method.
         folly::Synchronized<std::vector<TupleBuffer>>& buffers;
         std::shared_ptr<BufferManager> bufferManager;
+        std::shared_ptr<AbstractBufferProvider> outputProvider;
         std::unordered_map<OperatorHandlerId, std::shared_ptr<OperatorHandler>>* operatorHandlers = nullptr;
     };
 
@@ -141,6 +152,7 @@ public:
     void run(const std::function<void(ExecutionContext&, RecordBuffer&)>& test, TupleBuffer buffer)
     {
         MockedPipelineContext pec{buffers, bm};
+        pec.outputProvider = outputProvider;
         pec.setOperatorHandlers(handlers);
         Arena arena(bm);
 
@@ -249,6 +261,8 @@ public:
         BUFFER_ALIGNMENT,
         POOLED_BUFFER_SIZE,
         std::make_shared<NesDefaultMemoryAllocator>());
+    /// The provider that the next stage asks for, if any.
+    std::shared_ptr<AbstractBufferProvider> outputProvider;
     std::unordered_map<OperatorHandlerId, std::shared_ptr<OperatorHandler>> handlers;
 
     std::random_device rd;
@@ -270,6 +284,63 @@ TEST_F(EmitPhysicalOperatorTest, BasicTest)
     checkBufferAt(0, SequenceNumber::INITIAL, ChunkNumber::INITIAL, true);
     checkForDups();
     checkLastChunks();
+}
+
+/// A variable-sized value that does not fit into a pooled buffer takes its memory from the provider that the next stage asks for.
+TEST_F(EmitPhysicalOperatorTest, LargeValueUsesProviderOfNextStage)
+{
+    outputProvider = BufferManager::create(
+        TOTAL_MEMORY_IN_BYTES,
+        UNPOOLED_MEMORY_FRACTION,
+        BUFFER_ALIGNMENT,
+        POOLED_BUFFER_SIZE,
+        std::make_shared<NesDefaultMemoryAllocator>());
+    const auto field = Identifier::parse("A_FIELD");
+    const auto schema = Schema<QualifiedUnboundField, Ordered>{QualifiedUnboundField{field, DataType::Type::VARSIZED}};
+    EmitPhysicalOperator emit{
+        OperatorHandlerId(0), LowerSchemaProvider::lowerSchema(POOLED_BUFFER_SIZE, schema, MemoryLayoutType::ROW_LAYOUT)};
+    handlers.insert_or_assign(OperatorHandlerId(0), std::make_shared<EmitOperatorHandler>());
+    std::vector<int8_t> value(size_t{4} * POOLED_BUFFER_SIZE);
+    std::ranges::generate(value, [next = 0]() mutable { return static_cast<int8_t>(next++); });
+
+    run(
+        [&](auto& executionContext, auto& recordBuffer)
+        {
+            emit.open(executionContext, recordBuffer);
+            Record record;
+            record.write(
+                QualifiedIdentifier{field},
+                VarVal{VariableSizedData{nautilus::val<int8_t*>{value.data()}, nautilus::val<uint64_t>{value.size()}}});
+            emit.execute(executionContext, record);
+            emit.close(executionContext, recordBuffer);
+        },
+        createBuffer(SequenceNumber::INITIAL, ChunkNumber::INITIAL, true));
+
+    checkNumberOfBuffers(1);
+    EXPECT_EQ(outputProvider->getNumOfUnpooledBuffers(), 1);
+    EXPECT_EQ(bm->getNumOfUnpooledBuffers(), 0);
+    const auto child = buffers.rlock()->at(0).loadChildBuffer(ChildBufferIndex{0});
+    EXPECT_TRUE(std::ranges::equal(child.getAvailableMemoryArea<int8_t>().first(value.size()), value));
+}
+
+/// A buffer attached as a value is not copied, and a value written after it does not overwrite it.
+TEST_F(EmitPhysicalOperatorTest, AttachedValueKeepsItsBytes)
+{
+    auto parent = bm->getBufferBlocking();
+    auto attached = bm->getBufferBlocking();
+    const auto* const memory = attached.getAvailableMemoryArea().data();
+    std::ranges::fill(attached.getAvailableMemoryArea().first(100), std::byte{1});
+
+    const auto first = TupleBufferRef::attachVarSized(parent, std::move(attached), 100);
+    const std::vector<std::byte> bytes(50, std::byte{2});
+    const auto second = TupleBufferRef::writeVarSized(parent, *bm, bytes);
+
+    const auto firstValue = TupleBufferRef::loadAssociatedVarSizedValue(parent, first);
+    const auto secondValue = TupleBufferRef::loadAssociatedVarSizedValue(parent, second);
+    EXPECT_EQ(firstValue.data(), memory);
+    EXPECT_EQ(firstValue.size(), 100);
+    EXPECT_TRUE(std::ranges::all_of(firstValue, [](const std::byte byte) { return byte == std::byte{1}; }));
+    EXPECT_TRUE(std::ranges::equal(secondValue, bytes));
 }
 
 TEST_F(EmitPhysicalOperatorTest, ChunkNumberTest)

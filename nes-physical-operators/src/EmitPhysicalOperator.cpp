@@ -23,6 +23,7 @@
 #include <Interface/NESStrongTypeRef.hpp>
 #include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
+#include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/Execution/OperatorHandler.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <nautilus/val.hpp>
@@ -31,6 +32,7 @@
 #include <ExecutionContext.hpp>
 #include <OperatorState.hpp>
 #include <PhysicalOperator.hpp>
+#include <PipelineExecutionContext.hpp>
 #include <function.hpp>
 #include <val_ptr.hpp>
 
@@ -40,18 +42,25 @@ namespace NES
 class EmitState : public OperatorState
 {
 public:
-    explicit EmitState(const RecordBuffer& resultBuffer) : resultBuffer(resultBuffer), bufferMemoryArea(resultBuffer.getMemArea()) { }
+    EmitState(const RecordBuffer& resultBuffer, const nautilus::val<AbstractBufferProvider*>& outputProvider)
+        : resultBuffer(resultBuffer), bufferMemoryArea(resultBuffer.getMemArea()), outputProvider(outputProvider)
+    {
+    }
 
     nautilus::val<uint64_t> outputIndex = 0;
     RecordBuffer resultBuffer;
     nautilus::val<int8_t*> bufferMemoryArea;
+    /// For the variable-sized values: the next stage may want them in memory of its own.
+    nautilus::val<AbstractBufferProvider*> outputProvider;
 };
 
 void EmitPhysicalOperator::open(ExecutionContext& ctx, RecordBuffer&) const
 {
     /// initialize state variable and create new buffer
     const RecordBuffer resultBuffer{ctx.allocateBuffer()};
-    auto emitState = std::make_unique<EmitState>(resultBuffer);
+    const auto outputProvider
+        = nautilus::invoke(+[](const PipelineExecutionContext* pec) { return pec->getOutputBufferProvider(); }, ctx.pipelineContext);
+    auto emitState = std::make_unique<EmitState>(resultBuffer, outputProvider);
     ctx.setLocalOperatorState(id, std::move(emitState));
 }
 
@@ -63,7 +72,7 @@ void EmitPhysicalOperator::execute(ExecutionContext& ctx, Record& record) const
     /// emit a tuple twice. Once in the execute() and then again in close(). This happens only for buffers that are filled
     /// to the brim, i.e., have no more space left.
     auto writeResult
-        = bufferRef->writeRecord(emitState->outputIndex, emitState->resultBuffer, record, ctx.pipelineMemoryProvider.bufferProvider);
+        = bufferRef->writeRecord(emitState->outputIndex, emitState->resultBuffer, record, emitState->outputProvider);
     /// An unsuccessful writeResult means, that the current record buffer is filled up completely and needs to be emitted first.
     /// We emit and create a new record buffer
     if (!writeResult.successful)
@@ -75,7 +84,7 @@ void EmitPhysicalOperator::execute(ExecutionContext& ctx, Record& record) const
 
         /// This write record call should succeed since a newly allocated tuple buffer should be able to store at least one record
         writeResult
-            = bufferRef->writeRecord(emitState->outputIndex, emitState->resultBuffer, record, ctx.pipelineMemoryProvider.bufferProvider);
+            = bufferRef->writeRecord(emitState->outputIndex, emitState->resultBuffer, record, emitState->outputProvider);
     }
     emitState->outputIndex = emitState->outputIndex + writeResult.writtenRecords;
 }
