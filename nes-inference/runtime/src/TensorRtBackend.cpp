@@ -55,6 +55,7 @@
 #include <InferenceRuntime.hpp>
 #include <Model.hpp>
 #include "GpuCommon.hpp"
+#include "PinnedBuffers.hpp"
 
 namespace NES
 {
@@ -266,6 +267,7 @@ public:
             slot.hostInputs.resize(inputNames.size(), Buffer{.pinnedHost = true});
             slot.deviceOutputs.resize(outputNames.size());
             slot.hostOutputs.resize(outputNames.size(), Buffer{.pinnedHost = true});
+            slot.pinnedOutputs.resize(outputNames.size());
         }
         std::cerr << "[TensorRT] " << name << ": " << engines.size() << " GPUs, " << slots.size() << " call slots, activation memory "
                   << activationBytes / (1 << 20) << " MiB per slot\n";
@@ -318,7 +320,8 @@ public:
             std::cerr << "[TensorRT] " << name << ": runs " << runs << ", contexts " << contexts << ", mean submit "
                       << static_cast<double>(submitNs) / static_cast<double>(runs) / 1e6 << " ms, of it after the launch mutex "
                       << static_cast<double>(lockedNs) / static_cast<double>(runs) / 1e6 << " ms, enqueue and output copies "
-                      << static_cast<double>(enqueueNs) / static_cast<double>(runs) / 1e6 << " ms, CUDA graph captures " << captures << "\n";
+                      << static_cast<double>(enqueueNs) / static_cast<double>(runs) / 1e6 << " ms, CUDA graph captures " << captures << ", outputs direct "
+                      << directOutputs << ", copied " << copiedOutputs << "\n";
         }
         writeEvents();
     }
@@ -384,7 +387,17 @@ public:
             {
                 ++slot.generation;
             }
-            hostGrew = slot.hostOutputs[index].reserve(context.outputBytes[index]) || hostGrew;
+            /// The GPU writes a large output directly into a buffer for the next pipeline (takeOutput).
+            slot.pinnedOutputs[index] = pinnedBuffers->tryGet(context.outputBytes[index]);
+            if (slot.pinnedOutputs[index])
+            {
+                ++directOutputs;
+            }
+            else
+            {
+                hostGrew = slot.hostOutputs[index].reserve(context.outputBytes[index]) || hostGrew;
+                ++copiedOutputs;
+            }
             context.context->setTensorAddress(outputNames[index].c_str(), slot.deviceOutputs[index].data);
         }
         if (hostGrew || slot.generation != generationBefore)
@@ -397,7 +410,7 @@ public:
         {
             if (context.outputBytes[index] > 0)
             {
-                cuda.check(cuda.memcpyAsync(slot.hostOutputs[index].data, slot.deviceOutputs[index].data, context.outputBytes[index],
+                cuda.check(cuda.memcpyAsync(slot.hostOutput(index), slot.deviceOutputs[index].data, context.outputBytes[index],
                     CudaRuntime::MEMCPY_DEVICE_TO_HOST, slot.stream), "cudaMemcpyAsync");
             }
         }
@@ -426,8 +439,13 @@ public:
 
     std::span<const std::byte> output(const size_t call, const size_t index) override
     {
-        const auto& slot = slots.at(call);
-        return {static_cast<const std::byte*>(slot.hostOutputs.at(index).data), slot.outputBytes.at(index)};
+        auto& slot = slots.at(call);
+        return {static_cast<const std::byte*>(slot.hostOutput(index)), slot.outputBytes.at(index)};
+    }
+
+    std::optional<TupleBuffer> takeOutput(const size_t call, const size_t index) override
+    {
+        return std::exchange(slots.at(call).pinnedOutputs.at(index), std::nullopt);
     }
 
     void finish(const size_t call) override { slots.at(call).busy = false; }
@@ -454,11 +472,19 @@ private:
         std::vector<Buffer> hostInputs;
         std::vector<Buffer> deviceOutputs;
         std::vector<Buffer> hostOutputs;
+        /// The target of a large output in place of hostOutputs, until the caller takes it.
+        std::vector<std::optional<TupleBuffer>> pinnedOutputs;
         std::vector<Context> contexts;
         std::vector<size_t> outputBytes;
         bool busy = false;
         /// Counts the moves of the slot's GPU buffers (graphs captured before a move are stale).
         uint64_t generation = 0;
+
+        void* hostOutput(const size_t index)
+        {
+            auto& pinned = pinnedOutputs.at(index);
+            return pinned ? pinned->getAvailableMemoryArea().data() : hostOutputs.at(index).data;
+        }
     };
 
     static bool cudaGraphs()
@@ -645,6 +671,9 @@ private:
     std::vector<size_t> inputSizes;
     std::vector<size_t> outputSizes;
     size_t activationBytes = 0;
+    std::shared_ptr<Gpu::PinnedBuffers> pinnedBuffers = Gpu::PinnedBuffers::acquire();
+    uint64_t directOutputs = 0;
+    uint64_t copiedOutputs = 0;
     std::vector<Slot> slots;
     size_t nextSlot = 0;
     uint64_t runs = 0;

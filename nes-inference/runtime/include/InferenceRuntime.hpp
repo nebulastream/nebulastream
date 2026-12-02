@@ -21,6 +21,7 @@
 #include <span>
 #include <string>
 #include <vector>
+#include <Runtime/TupleBuffer.hpp>
 
 #include <Model.hpp>
 
@@ -82,6 +83,9 @@ public:
     [[nodiscard]] virtual bool ready(size_t call) = 0;
     /// The raw bytes of output `index` of a ready call, valid until finish.
     [[nodiscard]] virtual std::span<const std::byte> output(size_t call, size_t index) = 0;
+    /// Output `index` of a ready call as a buffer that the GPU wrote into, for the caller to keep: the output is the first
+    /// output(call, index).size() bytes. Nothing if the backend has the output only in memory of its own (then copy it).
+    [[nodiscard]] virtual std::optional<TupleBuffer> takeOutput(size_t /*call*/, size_t /*index*/) { return std::nullopt; }
     /// Frees the call's slot and its session.
     virtual void finish(size_t call) = 0;
 

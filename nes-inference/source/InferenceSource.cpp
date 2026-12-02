@@ -448,7 +448,10 @@ InferenceLaunchThread::StepResult InferenceSource::stepAsync()
                 {
                     *(record + slot.offset) = std::byte{0};
                 }
-                const auto access = TupleBufferRef::writeVarSized(buffer, *bufferProvider, asyncInference->output(call->id, index));
+                const auto output = asyncInference->output(call->id, index);
+                auto taken = asyncInference->takeOutput(call->id, index);
+                const auto access = taken ? TupleBufferRef::attachVarSized(buffer, std::move(*taken), output.size())
+                                          : TupleBufferRef::writeVarSized(buffer, *bufferProvider, output);
                 std::memcpy(value(record, slot), &access, sizeof(access));
             }
             asyncInference->finish(call->id);

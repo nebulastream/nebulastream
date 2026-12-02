@@ -16,6 +16,7 @@ add_library(nes-inference-runtime
         src/InferenceRuntime.cpp
         src/OpenVinoRuntimeBackend.cpp
         src/OnnxRuntimeCudaBackend.cpp
+        src/PinnedBuffers.cpp
         src/TensorRtBackend.cpp)
 target_include_directories(nes-inference-runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 # Prototype GPU backend: ONNX Runtime's API headers (1.22.0, MIT); the library itself is loaded at runtime (dlopen).
@@ -24,6 +25,6 @@ target_include_directories(nes-inference-runtime SYSTEM PRIVATE ${CMAKE_CURRENT_
 # library itself is loaded at runtime (dlopen).
 target_include_directories(nes-inference-runtime SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/tensorrt)
 target_link_libraries(nes-inference-runtime
-        PUBLIC nes-inference
+        PUBLIC nes-inference nes-memory
         PRIVATE nes-common ${CMAKE_DL_LIBS})
 target_link_openvino_runtime(nes-inference-runtime)

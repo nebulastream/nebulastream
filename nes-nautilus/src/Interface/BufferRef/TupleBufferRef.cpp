@@ -104,6 +104,15 @@ VariableSizedAccess TupleBufferRef::writeVarSized(
     return VariableSizedAccess{childBufferIndex, VariableSizedAccess::Size{totalVarSizedLength}};
 }
 
+VariableSizedAccess TupleBufferRef::attachVarSized(TupleBuffer& tupleBuffer, TupleBuffer value, const uint64_t size)
+{
+    PRECONDITION(value.getAvailableMemoryArea().size() >= size, "The buffer must be larger than its variable sized value");
+    /// The used bytes: writeVarSized appends the next value behind them if there is space.
+    value.setNumberOfTuples(size);
+    const auto childBufferIndex = tupleBuffer.storeChildBuffer(value);
+    return VariableSizedAccess{childBufferIndex, VariableSizedAccess::Size{size}};
+}
+
 std::span<std::byte>
 TupleBufferRef::loadAssociatedVarSizedValue(const TupleBuffer& tupleBuffer, const VariableSizedAccess variableSizedAccess) noexcept
 {
