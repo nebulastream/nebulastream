@@ -1938,3 +1938,22 @@ With graphs, the per-GPU mutex no longer helps (293 s without, 297 s with).
 - The thread saves 13-15 points of a core. The perf sample of the long run had suggested about 32 (54% of 60%). The outputs below 1 MiB are still copied: 32% of det2's outputs, half of det1's, and all of the mapper's. How much of the gap they explain is not measured.
 - The dip at 75-100 s stays (15 frames/s in both): the thread is at 97-98%, with setup of new shapes for 77-83% of the time.
 - The input side is unchanged: the emit before the sink writes the frame into unpinned memory, and the launch thread copies it into pinned memory.
+
+### M5: the GPU reads frames directly from the buffers of the pipeline in front (2026-12-02)
+
+**Change** (commit a26fe32115): the emit in front of an `Inference` sink writes values of at least 1 MiB into the pinned pool of the model, and the GPU reads them there. The launch thread no longer copies the frames.
+
+**Measurement** (24 videos, S+M+L, one shared launch thread, graphs, one run each; `M5_PREFIX=e2e24_in_direct_`, thread samples in `/data-ssd/lukas/kaggle-nfl/m5/input-direct-24`; the first two columns are the runs of the section above, on commit c588e34f2e):
+
+| | Both copied | Outputs direct | Outputs and frames direct |
+|---|---|---|---|
+| Launch thread, 125-150 s (68-69 frames/s) | 72% of a core | 59% | 37% |
+| Launch thread, 225-250 s (57-60 frames/s) | 62% | 47% | 28% |
+| Launch thread, CPU time of the whole run | 189 s | 157 s | 123 s |
+| Wall time | 315 s | 307 s | 311 s |
+| Score | 0.9483 | 0.9482 | 0.9483 |
+
+- The result rows are identical (208,773), also on the small input (29,988).
+- 11,098-11,102 of 11,102 frames per model are read directly. Small inputs (box lists, sizes) are still copied.
+- The wall time does not change: in the steady state the launch thread was not the limit.
+- The dip at 75-100 s stays (14 frames/s, thread at 93%, 85% of the time in setup of new shapes).
