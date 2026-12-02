@@ -774,11 +774,6 @@ std::string codonPluginPath(const std::string& builtPath)
 /// The directory of the generated UDF sources, which the debug information of the compiled UDFs refers to.
 std::filesystem::path pythonUdfSourceDirectory()
 {
-    /// NOLINTNEXTLINE(concurrency-mt-unsafe)
-    if (const char* directory = std::getenv("NES_PYTHON_UDF_SOURCE_DIR"); directory != nullptr && *directory != '\0')
-    {
-        return directory;
-    }
     return std::filesystem::temp_directory_path() / "nes-python-udf-sources";
 }
 
@@ -1046,10 +1041,7 @@ CompiledInlineUdf compileCodonUdfSource(
         {
             addInterpreterEntry(*pipelineModule);
         }
-        if (std::getenv("NES_TMP_NO_ISOLATE") == nullptr) // TMP A/B switch
-        {
-            isolateCodonModuleState(*pipelineModule);
-        }
+        isolateCodonModuleState(*pipelineModule);
         auto interpreterModule = addInterpreterEntry ? llvm::CloneModule(*pipelineModule) : nullptr;
         internalizePythonUdfModule(*pipelineModule, symbol);
         validatePythonUdfModule(*pipelineModule, symbol);

@@ -56,11 +56,8 @@ constexpr std::string_view symbolPlaceholder = "\x01nes-udf-symbol\x01";
 /// Environment variables that change what Codon compiles or where it looks for modules.
 constexpr std::array environmentInputs{
     "NES_CODON_DEBUG",
-    "NES_CODON_DISABLED_PASSES",
-    "NES_CODON_FRESH_COMPILER",
     "NES_CODON_PYTHON_PATH",
     "NES_CODON_PYTHON_OVERLAYS",
-    "NES_TMP_NO_ISOLATE",
 };
 
 std::string getEnvironment(const char* name)

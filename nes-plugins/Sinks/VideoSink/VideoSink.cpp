@@ -235,10 +235,6 @@ void VideoSink::start(PipelineExecutionContext& pec)
         nullptr,
         nullptr,
         nullptr);
-    if (const char* path = std::getenv("NES_VIDEO_SINK_TRACE"); path != nullptr) /// NOLINT(concurrency-mt-unsafe)
-    {
-        trace = std::fopen(path, "w"); /// NOLINT(cppcoreguidelines-owning-memory)
-    }
     startOpener();
     encoderThread = std::jthread([this](const std::stop_token& stopToken) { encodeLoop(stopToken); });
     NES_INFO("VideoSink started: {}", *this);
@@ -382,15 +378,6 @@ void VideoSink::encodeBuffer(const TupleBuffer& buffer)
     for (uint64_t row = 0; row < buffer.getNumberOfTuples(); ++row)
     {
         ++framesReceived;
-        if (trace != nullptr)
-        {
-            /// NES_VIDEO_SINK_TRACE: when each frame (in order) reached the encoder, on the monotonic clock of the inference trace.
-            std::fprintf(
-                trace,
-                "%lu %.6f\n",
-                framesReceived,
-                std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
-        }
         VariableSizedAccess access;
         std::memcpy(&access, rows + (row * tupleSize) + imageOffset, sizeof(access));
         const auto image = TupleBufferRef::loadAssociatedVarSizedValue(buffer, access);
@@ -512,11 +499,6 @@ void VideoSink::stop(PipelineExecutionContext&)
         writePackets();
     }
     closeOutput(true);
-    if (trace != nullptr)
-    {
-        std::fclose(trace); /// NOLINT(cppcoreguidelines-owning-memory)
-        trace = nullptr;
-    }
     NES_INFO("VideoSink completed: {} frames received, {} encoded, {} dropped", framesReceived, framesEncoded, framesDropped);
 }
 

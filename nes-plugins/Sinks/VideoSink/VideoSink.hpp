@@ -152,8 +152,6 @@ private:
     std::pair<std::atomic_bool, std::atomic_bool> openState{false, false};
     std::jthread opener;
 
-    /// NES_VIDEO_SINK_TRACE=FILE: one line per frame (number, monotonic time) when it reaches the encoder.
-    std::FILE* trace{nullptr};
     uint64_t framesReceived{0};
     uint64_t framesEncoded{0};
     uint64_t framesDropped{0};

@@ -649,29 +649,6 @@ void finishCodonModule(
 /// its own module. The base state is the stdlib, and the stdlib and plugin modules that earlier UDFs imported, e.g. numpy:
 /// after a UDF, the compiler imports these into the base state (extendBase), so later UDFs do not parse and type check
 /// them again.
-///
-/// NES_CODON_FRESH_COMPILER=1 compiles each UDF with a new compiler instead.
-/// NES_CODON_DISABLED_PASSES: Codon IR passes to leave out, comma-separated keys (e.g. core-numpy-fusion).
-std::vector<std::string> codonDisabledPasses()
-{
-    std::vector<std::string> passes;
-    /// NOLINTNEXTLINE(concurrency-mt-unsafe)
-    if (const char* list = std::getenv("NES_CODON_DISABLED_PASSES"))
-    {
-        std::string_view rest{list};
-        while (!rest.empty())
-        {
-            const auto comma = rest.find(',');
-            if (const auto key = rest.substr(0, comma); !key.empty())
-            {
-                passes.emplace_back(key);
-            }
-            rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
-        }
-    }
-    return passes;
-}
-
 /// The file accesses of a compile, without the generated source, which the compile cache identifies by its content.
 std::vector<CodonFileAccess> fileAccessList(
     const std::map<std::string, bool>& udfAccesses, const std::map<std::string, bool>& baseAccesses, const std::string& sourcePath)
@@ -702,7 +679,7 @@ public:
               new codon::Compiler( /// NOLINT(cppcoreguidelines-owning-memory)
                   "nes-worker",
                   codon::Compiler::Mode::JIT,
-                  codonDisabledPasses(),
+                  std::vector<std::string>{},
                   false,
                   pyNumerics,
                   false,
@@ -1248,65 +1225,14 @@ CodonCompilationResult compileWithCodon(
     }
     sourceFile.close();
 
-    /// NOLINTNEXTLINE(concurrency-mt-unsafe)
-    if (const char* fresh = std::getenv("NES_CODON_FRESH_COMPILER"); fresh == nullptr || std::string_view{fresh} != "1")
+    /// Created at the first UDF of each numerics mode, after the plugins are loaded: the mode is fixed when Codon parses
+    /// the stdlib. The caller holds the Codon compiler mutex.
+    static std::array<std::unique_ptr<PersistentCodonCompiler>, 2> persistent;
+    auto& compiler = persistent.at(pythonCompat ? 1 : 0);
+    if (!compiler)
     {
-        /// Created at the first UDF of each numerics mode, after the plugins are loaded: the mode is fixed when Codon parses
-        /// the stdlib. The caller holds the Codon compiler mutex.
-        static std::array<std::unique_ptr<PersistentCodonCompiler>, 2> persistent;
-        auto& compiler = persistent.at(pythonCompat ? 1 : 0);
-        if (!compiler)
-        {
-            compiler = std::make_unique<PersistentCodonCompiler>(pythonCompat);
-        }
-        return compiler->compile(sourcePath, source, entrySymbol, importPaths);
+        compiler = std::make_unique<PersistentCodonCompiler>(pythonCompat);
     }
-
-    auto filesystem = std::make_shared<PythonUdfFilesystem>("nes-worker", sourcePath, importPaths);
-
-    const std::unique_ptr<codon::Compiler, decltype(&deleteCodonCompiler)> compilerOwner{
-        new codon::Compiler( /// NOLINT(cppcoreguidelines-owning-memory)
-            "nes-worker",
-            codon::Compiler::Mode::RELEASE,
-            codonDisabledPasses(),
-            false,
-            pythonCompat,
-            false,
-            filesystem),
-        &deleteCodonCompiler};
-    auto& compiler = *compilerOwner;
-    compiler.getLLVMVisitor()->setDebug(true);
-    const auto parseStart = std::chrono::steady_clock::now();
-    if (auto error = compiler.parseCode(sourcePath, source))
-    {
-        throw std::runtime_error("Could not parse Python UDF: " + llvm::toString(std::move(error)));
-    }
-    const auto compileStart = std::chrono::steady_clock::now();
-    if (auto error = compiler.compile())
-    {
-        throw std::runtime_error("Could not compile Python UDF: " + llvm::toString(std::move(error)));
-    }
-    auto& llvmModule = *compiler.getLLVMVisitor()->getModule();
-    finishCodonModule(llvmModule, findCodonInitializer(llvmModule), *compiler.getCache(), *filesystem, sourcePath, source, entrySymbol);
-    const auto optimizeStart = std::chrono::steady_clock::now();
-    auto optimizationOptions = codon::ir::LLVMOptimizationOptions::release();
-    optimizationOptions.preserveDebugInfo = true;
-    compiler.getLLVMVisitor()->optimizeLLVM(optimizationOptions);
-    const auto optimizeEnd = std::chrono::steady_clock::now();
-
-    const auto* module = compiler.getLLVMVisitor()->getModule();
-    if (module == nullptr)
-    {
-        throw std::runtime_error("Codon did not create an LLVM module");
-    }
-    llvm::SmallVector<char, 0> bitcode;
-    llvm::raw_svector_ostream bitcodeStream(bitcode);
-    llvm::WriteBitcodeToFile(*module, bitcodeStream);
-    return {
-        .llvmBitcode = {bitcode.data(), bitcode.size()},
-        .parseMilliseconds = elapsedMilliseconds(parseStart, compileStart),
-        .compileMilliseconds = elapsedMilliseconds(compileStart, optimizeStart),
-        .optimizeMilliseconds = elapsedMilliseconds(optimizeStart, optimizeEnd),
-        .fileAccesses = fileAccessList(filesystem->fileAccesses(), {}, sourcePath)};
+    return compiler->compile(sourcePath, source, entrySymbol, importPaths);
 }
 }
