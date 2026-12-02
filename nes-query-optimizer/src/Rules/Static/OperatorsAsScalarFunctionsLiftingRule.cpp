@@ -29,6 +29,7 @@
 #include <Functions/ConstantValueLogicalFunction.hpp>
 #include <Functions/FieldAccessLogicalFunction.hpp>
 #include <Functions/LogicalFunction.hpp>
+#include <Functions/ModelLogicalFunction.hpp>
 #include <Functions/OperatorAsScalarLogicalFunction.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Iterators/BFSIterator.hpp>
@@ -92,7 +93,8 @@ bool containsOperatorAsScalar(const LogicalFunction& function)
 
 bool isPlainArgument(const LogicalFunction& argument)
 {
-    return argument.tryGetAs<FieldAccessLogicalFunction>().has_value() || argument.tryGetAs<ConstantValueLogicalFunction>().has_value();
+    return argument.tryGetAs<FieldAccessLogicalFunction>().has_value() || argument.tryGetAs<ConstantValueLogicalFunction>().has_value()
+        || argument.tryGetAs<ModelLogicalFunction>().has_value();
 }
 
 FieldAccessLogicalFunction accessOutput(const LogicalOperator& op, const Identifier& name)
