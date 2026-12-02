@@ -14,7 +14,9 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <expected>
 #include <memory>
 #include <optional>
@@ -125,11 +127,15 @@ private:
 
     /// Reads packets and decodes until a frame to emit is in `frame`; false at the end of the video.
     bool decodeNextFrame(const std::stop_token& stopToken);
-    void writeTuple(TupleBuffer& buffer, uint64_t tupleIndex);
+    void writeTuple(TupleBuffer& buffer, uint64_t tupleIndex, std::optional<TupleBuffer> image);
 
     VideoSourceConfig config;
     std::vector<Field> fields;
     uint64_t tupleSize = 0;
+    bool hasImageColumn = false;
+    /// The images of the frames that the queries still hold (see nextBuffer).
+    static constexpr size_t MAX_FRAMES_IN_FLIGHT = 16;
+    std::deque<TupleBuffer> framesInFlight;
     std::shared_ptr<AbstractBufferProvider> bufferProvider;
 
     AVFormatContext* formatContext = nullptr;

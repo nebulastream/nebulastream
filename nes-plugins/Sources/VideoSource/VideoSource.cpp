@@ -29,6 +29,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 extern "C" {
@@ -353,6 +354,7 @@ VideoSource::VideoSource(const VideoSourceConfig& config, const SourceDescriptor
         }
         fields.push_back(Field{.column = *column, .type = type, .offset = tupleSize});
         tupleSize += type.getSizeInBytesWithNull();
+        hasImageColumn = hasImageColumn || *column == Column::Image;
     }
     if (config.pixelFormat == "gray")
     {
@@ -578,7 +580,7 @@ bool VideoSource::decodeNextFrame(const std::stop_token& stopToken)
     return false;
 }
 
-void VideoSource::writeTuple(TupleBuffer& buffer, const uint64_t tupleIndex)
+void VideoSource::writeTuple(TupleBuffer& buffer, const uint64_t tupleIndex, std::optional<TupleBuffer> image)
 {
     auto* const tuple = buffer.getAvailableMemoryArea().data() + (tupleIndex * tupleSize);
     for (const auto& field : fields)
@@ -609,11 +611,8 @@ void VideoSource::writeTuple(TupleBuffer& buffer, const uint64_t tupleIndex)
             case Column::Image: {
                 const auto rowBytes = static_cast<uint64_t>(outputWidth) * channels;
                 const auto imageBytes = rowBytes * outputHeight;
-                auto child = bufferProvider->getUnpooledBuffer(imageBytes);
-                if (!child.has_value())
-                {
-                    throw BufferAllocationFailure("VideoSource: no buffer of {} bytes for a frame", imageBytes);
-                }
+                auto& child = image;
+                INVARIANT(child.has_value(), "VideoSource: the frame's image buffer was not allocated");
                 scaler = sws_getCachedContext(
                     scaler,
                     frame->width,
@@ -630,8 +629,7 @@ void VideoSource::writeTuple(TupleBuffer& buffer, const uint64_t tupleIndex)
                 {
                     throw CannotReadFromSource("VideoSource: cannot convert the frames of {} to {}", config.url, config.pixelFormat);
                 }
-                std::array<uint8_t*, 4> destination{
-                    reinterpret_cast<uint8_t*>(child->getAvailableMemoryArea().data()), nullptr, nullptr, nullptr};
+                std::array<uint8_t*, 4> destination{child->getAvailableMemoryArea<uint8_t>().data(), nullptr, nullptr, nullptr};
                 std::array<int, 4> destinationStride{static_cast<int>(rowBytes), 0, 0, 0};
                 sws_scale(scaler, frame->data, frame->linesize, 0, frame->height, destination.data(), destinationStride.data());
                 const auto index = buffer.storeChildBuffer(*child);
@@ -660,7 +658,38 @@ std::optional<TupleBuffer> VideoSource::nextBuffer(const std::stop_token& stopTo
         }
         buffer = bufferProvider->getBufferWithTimeout(std::chrono::milliseconds(25));
     }
-    writeTuple(*buffer, 0);
+    /// The image goes into an unpooled child buffer, from the budget that the queries' own unpooled allocations (e.g. the
+    /// results of image functions) share. A file decodes faster than queries take the frames, so the source bounds the
+    /// frames in flight: it keeps a reference to every image it emitted until the queries have released theirs, and
+    /// waits while MAX_FRAMES_IN_FLIGHT are out. It also waits, instead of failing the query, while the budget is used up.
+    std::optional<TupleBuffer> image;
+    if (hasImageColumn)
+    {
+        while (true)
+        {
+            std::erase_if(framesInFlight, [](const TupleBuffer& frame) { return frame.getReferenceCounter() == 1; });
+            if (framesInFlight.size() < MAX_FRAMES_IN_FLIGHT)
+            {
+                break;
+            }
+            if (stopToken.stop_requested())
+            {
+                return std::nullopt;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        const auto imageBytes = static_cast<uint64_t>(outputWidth) * channels * outputHeight;
+        while (!(image = bufferProvider->getUnpooledBuffer(imageBytes)).has_value())
+        {
+            if (stopToken.stop_requested())
+            {
+                return std::nullopt;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        framesInFlight.push_back(*image);
+    }
+    writeTuple(*buffer, 0, std::move(image));
     buffer->setNumberOfTuples(1);
     return buffer;
 }
