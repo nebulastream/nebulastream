@@ -44,7 +44,7 @@
 #include <Schema/Field.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
-#include <Serialization/ReflectedOperator.hpp>
+#include <Serialization/LogicalOperatorReflection.hpp>
 #include <Serialization/WindowAggregationLogicalFunctionReflection.hpp>
 #include <Traits/Trait.hpp>
 #include <Traits/TraitSet.hpp>
@@ -171,9 +171,6 @@ struct Reflector<TypedLogicalOperator<WindowedAggregationLogicalOperator>>
 template <>
 struct Unreflector<TypedLogicalOperator<WindowedAggregationLogicalOperator>>
 {
-    using ContextType = std::shared_ptr<ReflectedPlan>;
-    ContextType plan;
-    explicit Unreflector(ContextType plan);
     TypedLogicalOperator<WindowedAggregationLogicalOperator> operator()(const Reflected& reflected, const ReflectionContext& context) const;
 };
 
@@ -197,7 +194,7 @@ namespace NES::detail
 {
 struct ReflectedWindowAggregationLogicalOperator
 {
-    OperatorId operatorId{OperatorId::INVALID};
+    LogicalOperator child;
     Windowing::TimeBasedWindowType windowType;
     WindowedAggregationLogicalOperator::GroupingKeyType groupingKeys;
     std::vector<WindowedAggregationLogicalOperator::ProjectedAggregation> aggregations;

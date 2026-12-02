@@ -21,7 +21,7 @@ import "SerializableQueryId.proto";
 The serializable wrapper definition for query plan
  */
 message SerializableQueryPlan{
-  repeated string reflectedOperators = 1;
-  repeated uint64 rootOperatorIds = 2;
-  optional SerializableQueryId queryId = 3;
+  repeated int64 rootOperatorIds = 1;
+  optional SerializableQueryId queryId = 2;
+  map<int64, string> sharedObjects = 3;
 }

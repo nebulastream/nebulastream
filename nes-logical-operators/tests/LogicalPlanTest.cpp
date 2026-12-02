@@ -13,15 +13,19 @@
 */
 
 #include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <ranges>
 #include <sstream>
-
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
-#include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
+#include <rfl/Generic.hpp>
+#include <rfl/json/read.hpp>
+#include <rfl/json/write.hpp>
 
 #include <Configurations/ConfigLiteral.hpp>
 #include <Identifiers/Identifier.hpp>
@@ -31,7 +35,9 @@
 #include <DataTypes/DataTypeProvider.hpp>
 #include <DataTypes/UnboundField.hpp>
 #include <Debug/DebugHelpers.hpp>
+#include <Functions/ConstantValueLogicalFunction.hpp>
 #include <Functions/FieldAccessLogicalFunction.hpp>
+#include <Functions/LogicalFunction.hpp>
 #include <Functions/UnboundFieldAccessLogicalFunction.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Identifiers/NESStrongType.hpp>
@@ -44,11 +50,17 @@
 #include <Plans/LogicalPlan.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
+#include <Serialization/LogicalFunctionReflection.hpp>
 #include <Sources/LogicalSource.hpp>
 #include <Sources/SourceConfigSchema.hpp>
 #include <Sources/SourceDescriptor.hpp>
 #include <Traits/Trait.hpp>
+#include <Traits/TraitSet.hpp>
 #include <Util/Reflection.hpp>
+#include <Util/Reflection/SharedPointerDeserializationState.hpp>
+#include <Util/Reflection/SharedPointerSerializationState.hpp>
+#include <BaseUnitTest.hpp>
+#include <ErrorHandling.hpp>
 
 
 using namespace NES;
@@ -250,3 +262,30 @@ TEST_F(LogicalPlanTest, DebugViewBuildsLabeledTree)
     ASSERT_EQ(planView.roots[0].children[0].children.size(), 1);
     EXPECT_EQ(planView.roots[0].children[0].children[0].op, "SOURCE(SENSORS)");
 }
+
+/// NOLINTBEGIN(bugprone-unchecked-optional-access)
+TEST_F(LogicalPlanTest, LogicalFunctionIdentityDecodeRejectsUnknownFunctionType)
+{
+    const LogicalFunction function = ConstantValueLogicalFunction{DataTypeProvider::provideDataType(DataType::Type::UINT64), "1"};
+
+    const auto writerState = std::make_shared<SharedPointerSerializationState>();
+    const auto encoded = ReflectionContext{writerState}.reflect(function);
+    const auto rootId = ReflectionContext{}.unreflect<int64_t>(encoded);
+
+    auto definitions = writerState->getDefinitions();
+    auto parsed = rfl::json::read<rfl::Generic>(definitions.at(rootId));
+    ASSERT_TRUE(parsed.has_value());
+    auto* object = std::get_if<rfl::Generic::Object>(&parsed->variant());
+    ASSERT_NE(object, nullptr);
+    (*object)["functionType"] = rfl::Generic{"UNREGISTERED_LOGICAL_FUNCTION"};
+    definitions.at(rootId) = rfl::json::write(*parsed);
+
+    const auto unknownState = std::make_shared<SharedPointerDeserializationState>();
+    unknownState->addDefinitions(definitions);
+    const ReflectionContext unknownReader{unknownState};
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(unknownReader.unreflect<LogicalFunction>(encoded)), ErrorCode::CannotDeserialize);
+    EXPECT_TRUE(unknownState->getObjects<detail::ErasedLogicalFunction>().empty());
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(unknownReader.unreflect<LogicalFunction>(encoded)), ErrorCode::CannotDeserialize);
+}
+
+/// NOLINTEND(bugprone-unchecked-optional-access)

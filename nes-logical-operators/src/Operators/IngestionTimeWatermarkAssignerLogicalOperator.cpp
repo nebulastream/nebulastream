@@ -147,24 +147,14 @@ std::vector<LogicalOperator> IngestionTimeWatermarkAssignerLogicalOperator::getC
 Reflected Reflector<TypedLogicalOperator<IngestionTimeWatermarkAssignerLogicalOperator>>::operator()(
     const TypedLogicalOperator<IngestionTimeWatermarkAssignerLogicalOperator>& op, const ReflectionContext& context) const
 {
-    return context.reflect(op.getId());
-}
-
-Unreflector<TypedLogicalOperator<IngestionTimeWatermarkAssignerLogicalOperator>>::Unreflector(ContextType operatorMapping)
-    : plan(std::move(operatorMapping))
-{
+    return context.reflect(op->getChild());
 }
 
 TypedLogicalOperator<IngestionTimeWatermarkAssignerLogicalOperator>
 Unreflector<TypedLogicalOperator<IngestionTimeWatermarkAssignerLogicalOperator>>::operator()(
     const Reflected& reflected, const ReflectionContext& context) const
 {
-    auto children = plan->getChildrenFor(context.unreflect<OperatorId>(reflected), context);
-    if (children.size() != 1)
-    {
-        throw CannotDeserialize("IngestionTimeWatermarkAssignerLogicalOperator requires exactly one child, but got {}", children.size());
-    }
-    return IngestionTimeWatermarkAssignerLogicalOperator::create(children.at(0));
+    return IngestionTimeWatermarkAssignerLogicalOperator::create(context.unreflect<LogicalOperator>(reflected));
 }
 
 LogicalOperator IngestionTimeWatermarkAssignerLogicalOperator::getChild() const
