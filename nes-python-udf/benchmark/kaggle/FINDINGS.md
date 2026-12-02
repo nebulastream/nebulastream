@@ -1987,3 +1987,22 @@ The ensemble calls the mapper three times per frame, with the same frame and hel
 - The outputs on the 240 evaluation frames are not bit-identical, but close: the largest difference is 1e-4 for the location (values up to 1.8), 8e-4 for the similarity (up to 1) and 2e-4 for the team vector (up to 0.3). The effect on the submission and the score is not measured.
 - Estimate for the pipeline: it needs 55.8 ms of GPU time per frame on average after the setup (53.8 frames/s on three GPUs). 7.4 ms less, with the 7% that the pipeline needs on top, gives about 48 ms, so about 63 frames/s on average. Phases with a large det2 input stay slower (39 to about 43 frames/s at 2.8 megapixels). Not measured in NES.
 - In this measurement the tensors between the parts stay on the GPU. As two NES model operators, they would go through the host: about 2 MB back once and to the GPU three times per frame.
+
+### M5: the split mapper in NES (2026-12-02)
+
+`M5_MAPPER_SPLIT=1` (commit fc7d8f0355): the model `mapper_shared` runs once per frame, and the three mapper calls use the head. Its two outputs go through NES buffers. All 120 videos, one shared launch thread, graphs, three A100s (`M5_PREFIX=all1_split_`), against the run with the full mapper and both host copies removed (`nsys_all1_`, recorded with Nsight, which did not slow it down):
+
+| | Full mapper | Split mapper |
+|---|---|---|
+| Frames/s from frame 15,000 to the end (setup done) | 54.1 | 61.0 |
+| Range over blocks of 4,000 frames from frame 12,000 | 45-62 | 49-72 |
+| Wall time | 1079 s | 955 s |
+| Score | 0.9516 | 0.9512 |
+| Score, small input (3 videos) | 0.9878-0.9879 | 0.9877 |
+
+![Frames per second](results/m5_split_rate.png)
+
+- On the same frames, the split is 10-16% faster in every block. The estimate from the isolated models was 63 frames/s on average.
+- The average is just above the video rate (59.94), but long scenes with large det2 inputs stay below it. If the frames from 15,000 on arrived at 59.94 frames/s, the pipeline would fall behind by up to 22 s (about 1,300 frames, 3.7 GB of pixels) and be 7.5 s behind at the end. With the full mapper, it would be up to 74 s behind and not recover. Computed from the measured completion times (a live source gives no frames ahead of time), no live test.
+- The score is 0.0004 lower. Two runs with the full mapper both give 0.9516, so this may be an effect of the split's small differences in the outputs. One run only.
+- The launch thread uses 28% of a core between 300 and 900 s.
