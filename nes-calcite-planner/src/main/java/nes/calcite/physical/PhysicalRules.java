@@ -465,7 +465,8 @@ public final class PhysicalRules {
             WindowState window = new WindowState(spec);
             RelNode assigner = watermarked(cluster, traits, aggregate.getInput(), spec.getTimeField());
             RelNode build = new WindowBuild(cluster, traits, assigner, window, spec.getTimeField(),
-                spec.getGroupKeysList(), arguments, probeRowType);
+                spec.getGroupKeysList(), arguments, spec.getAggregatesList().stream().map(WindowAggregate.Aggregate::getInputs).toList(),
+                probeRowType);
             Assignments casts = new Assignments(new WindowProbe(cluster, traits, List.of(build), window, probeRowType));
             List<Integer> fields = new ArrayList<>();
             List<RelDataTypeField> probeFields = probeRowType.getFieldList();

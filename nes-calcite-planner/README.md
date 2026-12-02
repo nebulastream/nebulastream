@@ -57,8 +57,11 @@ GROUP BY window_start, window_end, id
 FROM TABLE(HOP(TABLE s1, DESCRIPTOR(ts), INTERVAL '10' SECOND, INTERVAL '1' MINUTE))
 ```
 
-The aggregation must group by `window_start` and/or `window_end`. It can use SUM, COUNT, COUNT(*), MIN, MAX and AVG,
-without DISTINCT or FILTER. A `WHERE` on non-window columns is allowed. Window offsets and the deprecated
+The aggregation must group by `window_start` and/or `window_end`. The engine computes SUM, COUNT, COUNT(*), MIN, MAX,
+AVG and the aggregations of `PlanRequest.functions`; Calcite rewrites DISTINCT and FILTER into those. The planner plans
+any other aggregation too (e.g. ARRAY_AGG, WITHIN GROUP), as it plans ASOF joins and types without an engine type
+(ARRAY, ROW), so that such a query goes through every step; the engine rejects it. A `WHERE` on non-window columns is
+allowed. Window offsets and the deprecated
 `GROUP BY TUMBLE(...)` syntax are not supported.
 
 ## Joins, subqueries, CTEs

@@ -86,10 +86,6 @@ public final class GlobalWindowRules {
                     outputs.add(aggCall.rexList.get(0));
                     continue;
                 }
-                String function = WindowAggregateRule.toFunction(aggCall);
-                if (function == null || (aggCall.getArgList().isEmpty() && !function.equals("COUNT"))) {
-                    return;
-                }
                 if (aggCall.getAggregation().getKind() == SqlKind.SUM0 && agg.getGroupSet().isEmpty()) {
                     /// Our SUM yields NULL for an empty input, which only an aggregation without GROUP BY sees: a SUM, and
                     /// 0 instead of its NULL above.

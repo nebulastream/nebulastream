@@ -121,10 +121,11 @@ public final class JoinRules {
 
     /**
      * A join that the rules can convert: its sides, window, and the rest of its condition (without the window equality)
-     * over [left stored row..., right stored row...]; output[i]: the probe column of join column i.
+     * over [left stored row..., right stored row...], an ASOF join's match condition over the same row (else null);
+     * output[i]: the probe column of join column i.
      */
     record Analysis(Side left, Side right, WindowJoin.Type type, WindowAggregate.Kind kind, long sizeMs, long slideMs,
-                    RexNode condition, int[] output) {
+                    RexNode condition, RexNode matchCondition, int[] output) {
         boolean hasKeys() {
             return condition != null && !JoinInfo.of(stored(left), stored(right), condition).leftKeys.isEmpty();
         }
@@ -183,6 +184,8 @@ public final class JoinRules {
             case LEFT -> WindowJoin.Type.LEFT;
             case RIGHT -> WindowJoin.Type.RIGHT;
             case FULL -> WindowJoin.Type.FULL;
+            case ASOF -> WindowJoin.Type.ASOF;
+            case LEFT_ASOF -> WindowJoin.Type.LEFT_ASOF;
             default -> null;
         };
         if (type == null) {
@@ -192,22 +195,25 @@ public final class JoinRules {
         Side left = side(join.getLeft(), mq);
         Side right = side(join.getRight(), mq);
         int leftWidth = join.getLeft().getRowType().getFieldCount();
+        RexNode match = join instanceof org.apache.calcite.rel.core.AsofJoin asof ? asof.getMatchCondition() : null;
         if (left.window == null && right.window == null) {
             if (!finiteInputs) {
                 return null;
             }
             /// GLOBAL: the stored rows are the inputs and their constant times.
-            RexNode condition = join.getCondition().isAlwaysTrue() ? null : join.getCondition().accept(new RexShuttle() {
+            RexShuttle toStored = new RexShuttle() {
                 @Override
                 public RexNode visitInputRef(RexInputRef ref) {
                     return ref.getIndex() < leftWidth ? ref : new RexInputRef(ref.getIndex() + 1, ref.getType());
                 }
-            });
+            };
+            RexNode condition = join.getCondition().isAlwaysTrue() ? null : join.getCondition().accept(toStored);
             int[] output = new int[join.getRowType().getFieldCount()];
             for (int i = 0; i < output.length; i++) {
                 output[i] = 2 + (i < leftWidth ? i : i + 1);
             }
-            return new Analysis(left, right, type, WindowAggregate.Kind.GLOBAL, 0, 0, condition, output);
+            return new Analysis(left, right, type, WindowAggregate.Kind.GLOBAL, 0, 0, condition,
+                match == null ? null : match.accept(toStored), output);
         }
         if (left.window == null || right.window == null || !left.window.sameWindow(right.window)) {
             return null;
@@ -219,6 +225,9 @@ public final class JoinRules {
             int column = i < leftWidth ? i : i - leftWidth;
             windowColumn[i] = side.windowColumn[column];
             storedColumn[i] = side == left ? side.stored[column] : left.storedWidth + side.stored[column];
+        }
+        if (match != null && RelOptUtil.InputFinder.bits(match).asList().stream().anyMatch(i -> windowColumn[i] >= 0)) {
+            return null;
         }
         boolean joinsOnWindow = false;
         List<RexNode> remaining = new ArrayList<>();
@@ -234,19 +243,21 @@ public final class JoinRules {
         if (!joinsOnWindow) {
             return null;
         }
-        RexNode condition = remaining.isEmpty() ? null : RexUtil.composeConjunction(join.getCluster().getRexBuilder(), remaining)
-            .accept(new RexShuttle() {
-                @Override
-                public RexNode visitInputRef(RexInputRef ref) {
-                    return new RexInputRef(storedColumn[ref.getIndex()], ref.getType());
-                }
-            });
+        RexShuttle toStored = new RexShuttle() {
+            @Override
+            public RexNode visitInputRef(RexInputRef ref) {
+                return new RexInputRef(storedColumn[ref.getIndex()], ref.getType());
+            }
+        };
+        RexNode condition = remaining.isEmpty() ? null
+            : RexUtil.composeConjunction(join.getCluster().getRexBuilder(), remaining).accept(toStored);
         int[] output = new int[windowColumn.length];
         for (int i = 0; i < output.length; i++) {
             output[i] = windowColumn[i] >= 0 ? windowColumn[i] : 2 + storedColumn[i];
         }
         WindowColumns.Window window = left.window;
-        return new Analysis(left, right, type, window.kind(), window.sizeMs(), window.slideMs(), condition, output);
+        return new Analysis(left, right, type, window.kind(), window.sizeMs(), window.slideMs(), condition,
+            match == null ? null : match.accept(toStored), output);
     }
 
     /**
@@ -355,7 +366,8 @@ public final class JoinRules {
 
         /// The probe's row: START, END, the left stored row, the right stored row (nullable for the side an outer join pads).
         boolean leftNullable = analysis.type == WindowJoin.Type.RIGHT || analysis.type == WindowJoin.Type.FULL;
-        boolean rightNullable = analysis.type == WindowJoin.Type.LEFT || analysis.type == WindowJoin.Type.FULL;
+        boolean rightNullable = analysis.type == WindowJoin.Type.LEFT || analysis.type == WindowJoin.Type.FULL
+            || analysis.type == WindowJoin.Type.LEFT_ASOF;
         RelDataType windowType = global ? types.createSqlType(SqlTypeName.BIGINT) : windowType(join, analysis);
         RelDataTypeFactory.Builder probeRow = types.builder().add("START", windowType).add("END", windowType);
         for (RelDataTypeField field : left.getRowType().getFieldList()) {
@@ -405,6 +417,7 @@ public final class JoinRules {
             }
         };
         residual = residual.stream().map(r -> r.accept(toStored)).toList();
+        RexNode matchCondition = analysis.matchCondition == null ? null : analysis.matchCondition.accept(toStored);
         if (hash) {
             List<RexNode> equalities = new ArrayList<>();
             for (int i = 0; i < leftKeys.size(); i++) {
@@ -434,7 +447,8 @@ public final class JoinRules {
         JoinState state = new JoinState(spec, leftStored, rightStored, leftKeys, rightKeys);
         RelNode leftBuild = new JoinBuild(cluster, traits, left, state, false, leftTime, all(left));
         RelNode rightBuild = new JoinBuild(cluster, traits, right, state, true, rightTime, all(right));
-        RelNode probe = new JoinProbe(cluster, traits, List.of(leftBuild, rightBuild), state, condition, residual, probeRowType);
+        RelNode probe = new JoinProbe(cluster, traits, List.of(leftBuild, rightBuild), state, condition, residual, matchCondition,
+            probeRowType);
 
         /// The Join's row: each column from the probe (a window column from START or END), cast where its type differs
         /// (e.g. the window columns of the side an outer join pads, which Calcite types nullable).

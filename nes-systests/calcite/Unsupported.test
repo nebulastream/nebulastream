@@ -37,3 +37,14 @@ NULL
 SELECT COUNT(*) FROM t WHERE a > 100 INTO File();
 ----
 0
+
+# The planner plans what the engine does not have yet, and the engine rejects it: an aggregation it lacks (with a result
+# type it lacks) ...
+SELECT ARRAY_AGG(a ORDER BY b) FROM t INTO File();
+----
+ERROR 2008
+
+# ... and an ASOF join.
+SELECT x.a, y.b FROM t x ASOF JOIN t y MATCH_CONDITION x.b >= y.b ON x.a = y.a INTO File();
+----
+ERROR 2008

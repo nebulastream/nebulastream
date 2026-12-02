@@ -114,11 +114,12 @@ public final class NesWindowAggregate extends Aggregate {
         List<String> names = getRowType().getFieldNames();
         for (int i = 0; i < aggCalls.size(); i++) {
             AggregateCall call = aggCalls.get(i);
-            String function1 = WindowAggregateRule.toFunction(call);
-            if (function1 == null) {
-                throw new IllegalStateException("NebulaStream has no aggregation for " + call);
+            WindowAggregate.Aggregate.Builder aggregate = WindowAggregate.Aggregate.newBuilder()
+                .setFunction(WindowAggregateRule.toFunction(call));
+            nes.calcite.proto.AggregationInputs inputs = WindowAggregateRule.inputs(call);
+            if (!inputs.equals(nes.calcite.proto.AggregationInputs.getDefaultInstance())) {
+                aggregate.setInputs(inputs);
             }
-            WindowAggregate.Aggregate.Builder aggregate = WindowAggregate.Aggregate.newBuilder().setFunction(function1);
             if (!call.getArgList().isEmpty()) {
                 aggregate.setField(call.getArgList().get(0));
             }

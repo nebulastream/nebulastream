@@ -768,6 +768,7 @@ public final class Planner {
             case TIMESTAMP_MS -> typeFactory.createSqlType(SqlTypeName.TIMESTAMP, 3);
             case FIELD_TYPE_UNSPECIFIED, UNRECOGNIZED -> throw new IllegalArgumentException(
                 "Field " + name + " has no type");
+            case UNSUPPORTED -> throw new IllegalArgumentException("Field " + name + " has no type of the engine");
         };
     }
 

@@ -31,6 +31,9 @@ enum FieldType {
   // Event-time field (milliseconds), appears in Substrait as precision_timestamp<3>. Fields used in DESCRIPTOR(...)
   // are treated as TIMESTAMP_MS automatically, because TUMBLE/HOP only accept timestamps.
   TIMESTAMP_MS = 14;
+  // A type the engine does not have (yet), e.g. ARRAY or ROW; only in operator schemas (PhysicalOperator.Field), whose
+  // unsupported_type names it. The planner plans with it; the engine rejects the operator.
+  UNSUPPORTED = 15;
 }
 
 message Field {
@@ -286,6 +289,24 @@ message RuleApplication {
 //   group_keys..., window_start, window_end, aggregates...
 // A GLOBAL window has no window_start and window_end columns. The engine's probe emits window_start, window_end,
 // group_keys..., aggregates... (and a COUNT(*) if the aggregation has no aggregate); the physical plan reorders them.
+// The parts of an aggregation call besides its function and first argument, which the engine does not support (yet). The
+// planner keeps them, so that a plan with such a call still goes through every step; the engine rejects the aggregation.
+message AggregationInputs {
+  message SortField {
+    uint32 field = 1;
+    bool descending = 2;
+    bool nulls_first = 3;
+  }
+  // The arguments after the first, in order.
+  repeated uint32 more_fields = 1;
+  // WITHIN GROUP (ORDER BY ...): the order in which the aggregation sees its rows.
+  repeated SortField order = 2;
+  // DISTINCT: each value counts once.
+  bool distinct = 3;
+  // FILTER (WHERE ...): a BOOLEAN field; only rows where it is true count.
+  optional uint32 filter_field = 4;
+}
+
 message WindowAggregate {
   enum Kind {
     TUMBLING = 0;
@@ -306,6 +327,8 @@ message WindowAggregate {
     bool nullable = 4;
     // The name of the result column, as Calcite names it (e.g. an alias of the query).
     string name = 5;
+    // The parts of the call that only some aggregations take (see AggregationInputs).
+    AggregationInputs inputs = 6;
   }
 
   Kind kind = 1;
@@ -329,6 +352,10 @@ message WindowJoin {
     LEFT = 1;
     RIGHT = 2;
     FULL = 3;
+    // For each left row, the right row with equal keys that satisfies the match condition (JoinProbe.match_condition)
+    // and is closest; LEFT_ASOF also emits a left row without one. The engine has no ASOF join yet.
+    ASOF = 4;
+    LEFT_ASOF = 5;
   }
 
   // HASH_JOIN if the join has at least one leftField = rightField key; NESTED_LOOP_JOIN otherwise.
@@ -357,6 +384,8 @@ message PhysicalOperator {
     string name = 1;
     FieldType type = 2;
     bool nullable = 3;
+    // The SQL type of an UNSUPPORTED field, e.g. VARCHAR ARRAY.
+    string unsupported_type = 4;
   }
   // Source: a source of the engine, a pipeline of its own: a physical source of the catalog, or an anonymous source (one in
   // FROM, or the receiving end of a channel). Its rows have the given origin; those of a channel keep the origins, sequence
@@ -415,6 +444,8 @@ message PhysicalOperator {
     string function = 1;
     optional uint32 field = 2;
     bool include_nulls = 3;
+    // As WindowAggregate.Aggregate.inputs, with fields of the build's input.
+    AggregationInputs inputs = 4;
   }
   // The window of a WindowBuild and its WindowProbe, which share its state (the handler).
   message Window {
@@ -490,6 +521,8 @@ message PhysicalOperator {
     repeated uint64 input_origin_ids = 3;
     substrait.Expression condition = 4;
     repeated substrait.Expression residual = 5;
+    // ASOF and LEFT_ASOF: the match condition, over the stored rows as the condition.
+    substrait.Expression match_condition = 6;
   }
 
   // InferModel: runs the model on each row: reads its inputs from input_fields (positions in its input, in the model's

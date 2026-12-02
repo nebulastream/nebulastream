@@ -1,7 +1,6 @@
 package nes.calcite.rules;
 
 import org.apache.calcite.plan.RelRule;
-import nes.calcite.sql.NesFunctions;
 import nes.calcite.logical.NesWindowAggregate;
 import java.util.ArrayList;
 import java.util.List;
@@ -113,20 +112,28 @@ public final class WindowAggregateRule extends RelRule<RuleConfig> {
                 outputs.add(aggCall.rexList.get(0));
                 continue;
             }
-            String function = toFunction(aggCall);
-            if (function == null || (aggCall.getArgList().isEmpty() && !function.equals("COUNT"))) {
-                return;
-            }
-            List<Integer> arguments = List.of();
-            if (!aggCall.getArgList().isEmpty()) {
-                Integer column = mapColumn(exprs.get(aggCall.getArgList().get(0)), sourceWidth, below);
-                if (column == null || column < 0) {
+            /// Its arguments, FILTER and WITHIN GROUP fields as columns of the lower Project (none a window column).
+            List<RexNode> columns = exprs;
+            java.util.function.Function<Integer, Integer> map = field -> {
+                Integer column = mapColumn(columns.get(field), sourceWidth, below);
+                return column == null || column < 0 ? null : column;
+            };
+            List<Integer> arguments = aggCall.getArgList().stream().map(map).toList();
+            Integer filterColumn = aggCall.filterArg < 0 ? Integer.valueOf(-1) : map.apply(aggCall.filterArg);
+            List<org.apache.calcite.rel.RelFieldCollation> order = new ArrayList<>();
+            for (org.apache.calcite.rel.RelFieldCollation collation : aggCall.getCollation().getFieldCollations()) {
+                Integer column = map.apply(collation.getFieldIndex());
+                if (column == null) {
                     return;
                 }
-                arguments = List.of(column);
+                order.add(collation.withFieldIndex(column));
+            }
+            if (arguments.contains(null) || filterColumn == null) {
+                return;
             }
             outputs.add(new int[] {aggCalls.size()});
-            aggCalls.add(aggCall.withArgList(arguments));
+            aggCalls.add(aggCall.withArgList(arguments).withFilter(filterColumn)
+                .withCollation(org.apache.calcite.rel.RelCollations.of(order)));
         }
 
         RelBuilder builder = call.builder();
@@ -231,17 +238,35 @@ public final class WindowAggregateRule extends RelRule<RuleConfig> {
         return index;
     }
 
-    /** The name of our aggregation, or null if the engine has none for the call. */
+    /**
+     * The name of the aggregation, as the engine's registry knows it: SUM, COUNT, MIN, MAX, AVG, a function of
+     * PlanRequest.functions, or else Calcite's name (e.g. ARRAY_AGG). The planner lowers every aggregation into a window;
+     * the engine rejects one it does not have, as it rejects the parts in inputs(call).
+     */
     public static String toFunction(AggregateCall call) {
-        if (call.isDistinct() || call.isApproximate() || call.hasFilter() || call.getArgList().size() > 1
-            || !call.getCollation().getFieldCollations().isEmpty()) {
-            return null;
-        }
         return switch (call.getAggregation().getKind()) {
             case SUM, SUM0 -> "SUM";
             case COUNT, MIN, MAX, AVG -> call.getAggregation().getKind().name();
-            default -> call.getAggregation() instanceof NesFunctions.Aggregation ? call.getAggregation().getName() : null;
+            default -> call.getAggregation().getName();
         };
+    }
+
+    /**
+     * The parts of the call besides its function and first argument: further arguments, WITHIN GROUP, DISTINCT, FILTER.
+     * An approximate call (APPROX_COUNT_DISTINCT) is computed exactly.
+     */
+    public static nes.calcite.proto.AggregationInputs inputs(AggregateCall call) {
+        nes.calcite.proto.AggregationInputs.Builder inputs = nes.calcite.proto.AggregationInputs.newBuilder()
+            .setDistinct(call.isDistinct());
+        call.getArgList().stream().skip(1).forEach(inputs::addMoreFields);
+        for (org.apache.calcite.rel.RelFieldCollation collation : call.getCollation().getFieldCollations()) {
+            inputs.addOrderBuilder().setField(collation.getFieldIndex()).setDescending(collation.direction.isDescending())
+                .setNullsFirst(collation.nullDirection == org.apache.calcite.rel.RelFieldCollation.NullDirection.FIRST);
+        }
+        if (call.hasFilter()) {
+            inputs.setFilterField(call.filterArg);
+        }
+        return inputs.build();
     }
 
     private static RelNode strip(RelNode node) {

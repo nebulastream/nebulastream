@@ -934,6 +934,30 @@ class PlannerTest {
     }
 
     @Test
+    void aggregationsTheEngineLacksStillPlan() throws Exception {
+        /// Every aggregation becomes a window; the engine rejects what it lacks (here ARRAY_AGG and its ordering). A FILTER
+        /// needs nothing: Calcite moves it into the argument (SUM(CASE WHEN val > 1 THEN val END)).
+        PhysicalOperator.WindowBuild build = windowBuild(planFinite(
+            "SELECT id, ARRAY_AGG(val ORDER BY ts DESC) AS vs, SUM(val) FILTER (WHERE val > 1) AS f FROM s1 GROUP BY id"));
+        assertEquals(Kind.GLOBAL, build.getWindow().getKind());
+        PhysicalOperator.WindowAggregation arrayAgg = build.getAggregations(0);
+        assertEquals("ARRAY_AGG", arrayAgg.getFunction());
+        assertEquals(1, arrayAgg.getInputs().getOrderCount());
+        assertTrue(arrayAgg.getInputs().getOrder(0).getDescending());
+        assertFalse(build.getAggregations(1).hasInputs());
+        /// The ARRAY result has no engine type.
+        assertTrue(build.getProbeSchemaList().stream().anyMatch(field -> field.getType() == FieldType.UNSUPPORTED
+            && field.getUnsupportedType().contains("ARRAY")));
+    }
+
+    @Test
+    void asofJoinStillPlans() throws Exception {
+        Planned planned = planFinite("SELECT a.id, b.val FROM s1 a ASOF JOIN s2 b MATCH_CONDITION a.ts >= b.ts ON a.id = b.id");
+        assertEquals(WindowJoin.Type.ASOF, join(planned).getType());
+        assertTrue(planned.one(PhysicalOperator::hasJoinProbe).getJoinProbe().hasMatchCondition());
+    }
+
+    @Test
     void timestampDifference() throws Exception {
         /// TIMESTAMPDIFF: Calcite's Reinterpret(ts1 - ts2) and /INT become UNIX_MILLIS(ts1) - UNIX_MILLIS(ts2) and a division.
         Planned planned = plan("SELECT TIMESTAMPDIFF(SECOND, TIMESTAMP_MILLIS(val), TIMESTAMP_MILLIS(id)) AS d FROM s1");

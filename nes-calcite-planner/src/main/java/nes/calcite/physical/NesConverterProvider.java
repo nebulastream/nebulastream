@@ -279,8 +279,14 @@ public final class NesConverterProvider extends ConverterProvider {
         }
 
         private static List<PhysicalOperator.Field> fields(RelDataType rowType) {
-            return rowType.getFieldList().stream().map(field -> PhysicalOperator.Field.newBuilder().setName(field.getName())
-                .setType(fieldType(field.getType())).setNullable(field.getType().isNullable()).build()).toList();
+            return rowType.getFieldList().stream().map(field -> {
+                PhysicalOperator.Field.Builder result = PhysicalOperator.Field.newBuilder().setName(field.getName())
+                    .setType(fieldType(field.getType())).setNullable(field.getType().isNullable());
+                if (result.getType() == FieldType.UNSUPPORTED) {
+                    result.setUnsupportedType(field.getType().getFullTypeString());
+                }
+                return result.build();
+            }).toList();
         }
 
         private static FieldType fieldType(RelDataType type) {
@@ -299,7 +305,8 @@ public final class NesConverterProvider extends ConverterProvider {
                 case CHAR -> type.getPrecision() == 1 ? FieldType.CHAR : FieldType.VARSIZED;
                 case VARCHAR, VARBINARY, BINARY -> FieldType.VARSIZED; // bytes are variable-sized data to us, as text is
                 case TIMESTAMP -> FieldType.TIMESTAMP_MS;
-                default -> throw new UnsupportedOperationException("no field type for " + type.getFullTypeString());
+                /// The engine rejects it (e.g. ARRAY, ROW, DECIMAL), so that the plan still goes through every step.
+                default -> FieldType.UNSUPPORTED;
             };
         }
     }

@@ -460,21 +460,24 @@ public final class NesPhysical {
     /**
      * Starts a pipeline: emits the joined rows of each closed window, from the state its JoinBuilds (its inputs) filled:
      * window start, window end, the left side's columns, the right side's. The condition and residual read [left stored
-     * row..., right stored row...]; for a hash join the condition compares the keys.
+     * row..., right stored row...]; for a hash join the condition compares the keys. An ASOF join's match condition reads
+     * the same row (else null).
      */
     public static final class JoinProbe extends AbstractRelNode implements NesOperator {
         final JoinState join;
         final RexNode condition;
         final List<RexNode> residual;
+        final RexNode matchCondition;
         private List<RelNode> inputs;
 
         JoinProbe(RelOptCluster cluster, RelTraitSet traits, List<RelNode> inputs, JoinState join, RexNode condition,
-                  List<RexNode> residual, RelDataType rowType) {
+                  List<RexNode> residual, RexNode matchCondition, RelDataType rowType) {
             super(cluster, traits);
             this.inputs = new ArrayList<>(inputs);
             this.join = join;
             this.condition = condition;
             this.residual = List.copyOf(residual);
+            this.matchCondition = matchCondition;
             this.rowType = rowType;
         }
 
@@ -501,11 +504,14 @@ public final class NesPhysical {
                 serialization.expression(condition, probe::setCondition);
             }
             residual.forEach(expression -> serialization.expression(expression, probe::addResidual));
+            if (matchCondition != null) {
+                serialization.expression(matchCondition, probe::setMatchCondition);
+            }
         }
 
         @Override
         public RelNode copy(RelTraitSet traitSet, List<RelNode> inputs) {
-            return new JoinProbe(getCluster(), traitSet, inputs, join, condition, residual, rowType);
+            return new JoinProbe(getCluster(), traitSet, inputs, join, condition, residual, matchCondition, rowType);
         }
 
         @Override
@@ -517,7 +523,7 @@ public final class NesPhysical {
             return pw.item("join", System.identityHashCode(join) % 1000).item("type", spec.getType())
                 .item("implementation", spec.getImplementation()).item("kind", spec.getKind()).item("size", spec.getSizeMs())
                 .itemIf("condition", condition, condition != null).itemIf("residual", residual, !residual.isEmpty())
-                .item("fields", rowType.getFieldNames());
+                .itemIf("match", matchCondition, matchCondition != null).item("fields", rowType.getFieldNames());
         }
     }
 
@@ -793,22 +799,26 @@ public final class NesPhysical {
 
     /**
      * Ends a pipeline: adds each row to the state of its window. Fields are positions in its input: the event time, the
-     * group keys, and per aggregation its argument (-1: none, COUNT(*)). The probe's row type names the keys and results.
+     * group keys, and per aggregation its argument (-1: none, COUNT(*)) and its other inputs (AggregationInputs, which
+     * the engine rejects). The probe's row type names the keys and results.
      */
     static final class WindowBuild extends SingleRel implements NesOperator {
         final WindowState window;
         public final int timeField;
         final List<Integer> keyFields;
         final List<Integer> aggregationFields;
+        final List<nes.calcite.proto.AggregationInputs> aggregationInputs;
         final RelDataType probeRowType;
 
         WindowBuild(RelOptCluster cluster, RelTraitSet traits, RelNode input, WindowState window, int timeField,
-                    List<Integer> keyFields, List<Integer> aggregationFields, RelDataType probeRowType) {
+                    List<Integer> keyFields, List<Integer> aggregationFields, List<nes.calcite.proto.AggregationInputs> aggregationInputs,
+                    RelDataType probeRowType) {
             super(cluster, traits, input);
             this.window = window;
             this.timeField = timeField;
             this.keyFields = List.copyOf(keyFields);
             this.aggregationFields = List.copyOf(aggregationFields);
+            this.aggregationInputs = List.copyOf(aggregationInputs);
             this.probeRowType = probeRowType;
         }
 
@@ -816,7 +826,19 @@ public final class NesPhysical {
         public NesOperator over(NesOperator input, int[] fields) {
             return new WindowBuild(getCluster(), traitSet, input, window, fields[timeField],
                 keyFields.stream().map(field -> fields[field]).toList(),
-                aggregationFields.stream().map(field -> field < 0 ? field : fields[field]).toList(), probeRowType);
+                aggregationFields.stream().map(field -> field < 0 ? field : fields[field]).toList(),
+                aggregationInputs.stream().map(inputs -> remap(inputs, fields)).toList(), probeRowType);
+        }
+
+        /** The inputs with field i at fields[i]. */
+        private static nes.calcite.proto.AggregationInputs remap(nes.calcite.proto.AggregationInputs inputs, int[] fields) {
+            nes.calcite.proto.AggregationInputs.Builder remapped = inputs.toBuilder().clearMoreFields().clearOrder();
+            inputs.getMoreFieldsList().forEach(field -> remapped.addMoreFields(fields[field]));
+            inputs.getOrderList().forEach(order -> remapped.addOrder(order.toBuilder().setField(fields[order.getField()])));
+            if (inputs.hasFilterField()) {
+                remapped.setFilterField(fields[inputs.getFilterField()]);
+            }
+            return remapped.build();
         }
 
         /** Its aggregations: per aggregation the function and its argument; COUNT(*) counts its time field, NULLs included. */
@@ -830,7 +852,11 @@ public final class NesPhysical {
                 } else {
                     aggregation.setField(timeField).setIncludeNulls(true);
                 }
-                result.add(aggregation.build());
+                if (aggregationInputs.get(i).equals(nes.calcite.proto.AggregationInputs.getDefaultInstance())) {
+                    result.add(aggregation.build());
+                } else {
+                    result.add(aggregation.setInputs(aggregationInputs.get(i)).build());
+                }
             }
             return result;
         }
@@ -843,7 +869,8 @@ public final class NesPhysical {
 
         @Override
         public RelNode copy(RelTraitSet traitSet, List<RelNode> inputs) {
-            return new WindowBuild(getCluster(), traitSet, inputs.get(0), window, timeField, keyFields, aggregationFields, probeRowType);
+            return new WindowBuild(getCluster(), traitSet, inputs.get(0), window, timeField, keyFields, aggregationFields, aggregationInputs,
+                probeRowType);
         }
 
         @Override

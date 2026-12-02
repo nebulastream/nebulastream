@@ -369,6 +369,18 @@ private:
             {
                 throw UnsupportedQuery("unknown window aggregation {}", name);
             }
+            /// The planner keeps these parts of a call, so that the plan goes through every step; no aggregation takes them yet.
+            const auto& inputs = aggregation.inputs();
+            if (inputs.more_fields_size() > 0 or inputs.order_size() > 0 or inputs.distinct() or inputs.has_filter_field())
+            {
+                throw UnsupportedQuery(
+                    "window aggregation {} with {} is not supported",
+                    name,
+                    inputs.more_fields_size() > 0 ? "more than one argument"
+                        : inputs.order_size() > 0 ? "WITHIN GROUP (ORDER BY ...)"
+                        : inputs.distinct()       ? "DISTINCT"
+                                                  : "FILTER (WHERE ...)");
+            }
             result.push_back((*factory)(AggregationPhysicalFunctionRegistryArguments{
                 .inputType = argument.getDataType(),
                 .resultType = output.getDataType(),
@@ -443,6 +455,9 @@ private:
                 return JoinType::OUTER_RIGHT_JOIN;
             case nes::calcite::WindowJoin::FULL:
                 return JoinType::OUTER_FULL_JOIN;
+            case nes::calcite::WindowJoin::ASOF:
+            case nes::calcite::WindowJoin::LEFT_ASOF:
+                throw UnsupportedQuery("ASOF joins are not supported");
             default:
                 return hasCondition ? JoinType::INNER_JOIN : JoinType::CARTESIAN_PRODUCT;
         }
@@ -1109,6 +1124,10 @@ private:
             | std::views::transform(
                    [](const auto& field)
                    {
+                       if (field.type() == nes::calcite::UNSUPPORTED)
+                       {
+                           throw UnsupportedQuery("the type {} of field {} is not supported", field.unsupported_type(), field.name());
+                       }
                        return QualifiedUnboundField(
                            fieldName(field.name()),
                            DataTypeProvider::provideDataType(
