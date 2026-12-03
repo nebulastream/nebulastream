@@ -19,6 +19,10 @@ add_source_files(nes-sources
         SourceRegistry.cpp
         SourceConfigRegistry.cpp
         SourceConfigSchemaRegistry.cpp
+        SharedRuntimeValues.cpp
+        AsyncCallGraph.cpp
+        AsyncInputAccessor.cpp
+        AsyncHandoffLayout.cpp
         LogicalSource.cpp
         SourceCatalog.cpp
         FileSource.cpp

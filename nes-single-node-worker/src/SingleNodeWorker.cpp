@@ -23,6 +23,7 @@
 #include <utility>
 #include <vector>
 #include <unistd.h>
+#include <Async/HandoffChannel.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Identifiers/NESStrongType.hpp>
 #include <Identifiers/NESStrongTypeFormat.hpp> /// NOLINT(misc-include-cleaner) Public fmt formatter specializations for the strong identifiers used by fmt::format.
@@ -168,6 +169,12 @@ std::expected<std::vector<QueryId>, Exception> SingleNodeWorker::startQueries(st
             compiledPlans.push_back(std::move(result));
         }
         auto preparedPlans = nodeEngine->prepareQueries(std::move(compiledPlans));
+        /// Preparation takes channel endpoints. Validate only after every plan has been
+        /// prepared; on failure, RAII destroys the prepared plans without starting them.
+        for (const auto& channel : sharedObjects->getObjects<HandoffChannel>())
+        {
+            channel->validate();
+        }
         nodeEngine->startQueries(std::move(preparedPlans), successfullyStarted);
         return queryIds;
     }

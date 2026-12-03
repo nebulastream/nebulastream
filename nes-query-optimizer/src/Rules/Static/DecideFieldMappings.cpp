@@ -27,6 +27,7 @@
 #include <DataTypes/UnboundField.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/QualifiedIdentifier.hpp>
+#include <Operators/AsynchronousOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Operators/Reprojecter.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
@@ -174,8 +175,9 @@ LogicalOperator decideFieldMappings(const LogicalOperator& logicalOperator, cons
         {
             return reprojecterMapping((*reprojecter.value())->getAccessedFieldsForOutput(), logicalOperator.getOutputSchema());
         }
-        if (logicalOperator.tryGetAs<SourceDescriptorLogicalOperator>())
+        if (logicalOperator.tryGetAs<SourceDescriptorLogicalOperator>() || logicalOperator.tryGetAs<AsynchronousOperator>())
         {
+            /// Async operators materialize a new row, rather than forwarding a child's physical aliases.
             std::unordered_map<Field, QualifiedIdentifier> materialized;
             for (const auto& field : logicalOperator->getOutputSchema())
             {

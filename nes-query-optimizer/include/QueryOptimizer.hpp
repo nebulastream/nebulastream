@@ -20,6 +20,7 @@
 #include <Phases/RuleBasedOptimizer.hpp>
 #include <Placement/QueryDecomposition.hpp>
 #include <Plans/LogicalPlan.hpp>
+#include <Rules/Static/AsyncOperatorDecompositionRule.hpp>
 #include <Sinks/SinkCatalog.hpp>
 #include <Sources/SourceCatalog.hpp>
 #include <Util/Pointers.hpp>
@@ -47,6 +48,7 @@ public:
         const std::shared_ptr<const ModelCatalog>& modelCatalog)
         : ruleBasedOptimization(defaultQueryOptimization, sourceCatalog, sinkCatalog, modelCatalog)
         , operatorPlacement(workerCatalog)
+        , asyncOperatorDecomposition(defaultQueryOptimization.async, sourceCatalog, sinkCatalog)
         , queryDecomposer(workerCatalog, sourceCatalog, sinkCatalog)
         , networkConfiguration(defaultQueryOptimization.network) { };
 
@@ -55,6 +57,7 @@ public:
 private:
     RuleBasedOptimizer ruleBasedOptimization;
     OperatorPlacer operatorPlacement;
+    AsyncOperatorDecompositionRule asyncOperatorDecomposition;
     QueryDecomposer queryDecomposer;
     QueryOptimizerNetworkConfiguration networkConfiguration;
 };

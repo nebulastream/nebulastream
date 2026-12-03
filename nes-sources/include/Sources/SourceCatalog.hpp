@@ -168,6 +168,10 @@ public:
         const std::unordered_map<Identifier, std::string>& descriptorConfig,
         const std::unordered_map<Identifier, std::string>& parserConfig);
 
+    /// Builds an anonymous source from a typed builder, bypassing configuration-literal parsing.
+    [[nodiscard]] std::expected<SourceDescriptor, Exception>
+    getAnonymousSource(PhysicalSourceBuilder builder, Schema<UnqualifiedUnboundField, Ordered> schema) const;
+
     /// Transitional map-based anonymous-source API, see addPhysicalSource.
     [[nodiscard]] std::optional<SourceDescriptor> getAnonymousSource(
         const Identifier& sourceType,
