@@ -1,0 +1,97 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Rust toolchains with a sanitized standard library, built from source (bazel/rust_std.bzl): Bazel selects them under
+# --config=asan and --config=tsan (//bazel:sanitizer), before the toolchains of rules_rust (MODULE.bazel). They use
+# the tools of the nightly that rules_rust downloads; only the standard library and the sanitizer flag differ.
+
+load("@rules_rust//rust:toolchain.bzl", "rust_stdlib_filegroup", "rust_toolchain")
+load("//bazel:rust_std.bzl", "rust_std")
+
+TOOLS = "@rust_linux_x86_64__x86_64-unknown-linux-gnu__nightly_tools//"
+
+[
+    (
+        config_setting(
+            name = "sanitizer_" + sanitizer,
+            flag_values = {"//bazel:sanitizer": sanitizer},
+        ),
+        rust_std(
+            name = "std_" + sanitizer,
+            cargo = TOOLS + ":cargo",
+            host_std = TOOLS + ":rust_std-x86_64-unknown-linux-gnu",
+            rust_lld = TOOLS + ":rust-lld",
+            rust_src = "@rust_src//:library",
+            rustc = TOOLS + ":rustc",
+            rustc_files = TOOLS + ":rustc_lib",
+            rustflags = ["-Zsanitizer=" + sanitizer],
+        ),
+        rust_stdlib_filegroup(
+            name = "rust_std_" + sanitizer,
+            srcs = [":std_" + sanitizer],
+        ),
+        # As the generated rust_toolchain of rules_rust's nightly (its repository's BUILD.bazel).
+        rust_toolchain(
+            name = "rust_toolchain_" + sanitizer,
+            binary_ext = "",
+            cargo = TOOLS + ":cargo",
+            cargo_clippy = TOOLS + ":cargo_clippy_bin",
+            channel = "nightly",
+            clippy_driver = TOOLS + ":clippy_driver_bin",
+            default_edition = "2024",
+            dylib_ext = ".so",
+            exec_triple = "x86_64-unknown-linux-gnu",
+            extra_rustc_flags = ["-Zsanitizer=" + sanitizer],
+            iso_date = "2026-10-21",
+            linker = TOOLS + ":rust-lld",
+            linker_type = "direct",
+            llvm_cov = TOOLS + ":llvm_cov_bin",
+            llvm_lib = TOOLS + ":llvm_lib",
+            llvm_profdata = TOOLS + ":llvm_profdata_bin",
+            rust_doc = TOOLS + ":rustdoc",
+            rust_objcopy = TOOLS + ":rust-objcopy",
+            rust_std = ":rust_std_" + sanitizer,
+            rustc = TOOLS + ":rustc",
+            # Without the prebuilt std's metadata (bazel/rust_tools.bzl).
+            rustc_lib = "@rustc_libraries//:rustc_lib",
+            rustfmt = TOOLS + ":rustfmt_bin",
+            staticlib_ext = ".a",
+            stdlib_linkflags = [
+                "-ldl",
+                "-lpthread",
+            ],
+            target_triple = "x86_64-unknown-linux-gnu",
+            version = "1.101.0",
+        ),
+        toolchain(
+            name = "rust_" + sanitizer,
+            exec_compatible_with = [
+                "@platforms//cpu:x86_64",
+                "@platforms//os:linux",
+            ],
+            target_compatible_with = [
+                "@platforms//cpu:x86_64",
+                "@platforms//os:linux",
+            ],
+            target_settings = [
+                ":sanitizer_" + sanitizer,
+                "@rules_rust//rust/toolchain/channel:nightly",
+            ],
+            toolchain = ":rust_toolchain_" + sanitizer,
+            toolchain_type = "@rules_rust//rust:toolchain",
+        ),
+    )
+    for sanitizer in [
+        "address",
+        "thread",
+    ]
+]

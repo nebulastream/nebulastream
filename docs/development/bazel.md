@@ -1,0 +1,177 @@
+# Building with Bazel (work in progress)
+
+NebulaStream moves from CMake and vcpkg to [Bazel](https://bazel.build). Bazel grows next to the CMake build, and
+CMake stays the build of record until Bazel builds and tests everything.
+
+## What Bazel builds today
+
+Everything that the systests need, and their tests:
+
+| Target | What it is |
+|---|---|
+| `//nes-systests/systest` | the systest runner with the embedded engine, all components and plugins |
+| `//nes-common:all` (tests) | the unit tests of nes-common, one test per file |
+| `//nes-<component>/...` (tests) | the unit tests of the components (from CMake's nes-unit-tests), one per CMake test |
+| `//nes-coordinator/<crate>:<crate>_test`, `//nes-physical-operators/rust/cast-to-unix-timestamp:nes_rust_timestamp_test` | the tests of the Rust crates |
+| `//nes-single-node-worker`, `//nes-frontend/nebucli:nes-cli`, `//nes-frontend/repl:nes-repl` | the worker, the CLI and the REPL |
+
+Every systest file is a test of its own, `//nes-systests:<path without .test>`. Its groups (`# groups: [...]`) are its
+tags; the tests of the group `large` are manual (their data is not in the repository). With `--config=remote`, the
+Buildbarn workers run them in parallel, and Bazel caches the results:
+
+```bash
+bazel test --config=remote --config=release //nes-systests/...
+bazel test --config=remote --config=release --test_tag_filters=Join //nes-systests/...
+bazel test --config=remote --config=release //nes-systests:operator/join/FullOuterJoin
+```
+
+The log of each test is in `bazel-testlogs/nes-systests/<path>/test.outputs/`. The inference tests run `ovc`, OpenVINO's
+model converter, from the pinned wheel of the images (`bazel/python`).
+
+The bats tests of the CMake build (`add_e2e_test`) are `nes_bats_test` targets (`bazel/bats.bzl`), with bats, its
+libraries and jq at the versions of the development image. Those that start Docker Compose stacks are tagged `docker`:
+they are manual and run on the machine that runs Bazel, with its Docker (the workers have neither Docker nor network)
+and `NES_RUNTIME_BASE_IMAGE` from its environment:
+
+```bash
+bazel test --config=remote --config=release //...                                  # with the offline bats tests
+bazel test --config=release --test_tag_filters=docker //...                       # the Docker Compose tests
+```
+
+The systest binary also runs on its own, from the repository root (it finds the test files and test data by relative
+paths); its logs and result files go to `bazel-systest/`:
+
+```bash
+bazel build --config=release //nes-systests/systest
+bazel-bin/nes-systests/systest/systest -t nes-systests/operator
+```
+
+## Use
+
+Install [bazelisk](https://github.com/bazelbuild/bazelisk) as `bazel`. It downloads the Bazel version of
+`.bazelversion`. Then:
+
+```bash
+bazel test //...                      # build everything, run all tests
+bazel build //nes-common              # one target
+bazel test //nes-common:all --config=asan
+```
+
+Bazel downloads every tool itself: clang (LLVM 22.1.2), the mold linker, a sysroot with glibc 2.28, the Rust nightly
+and a JDK (for the ANTLR tool). It builds all libraries from source, the C++ standard library too (libc++, libc++abi and libunwind
+of LLVM 22.1.8). The binaries run on every Linux with glibc 2.28 or newer (RHEL 8, Debian 10, Ubuntu 20.04). The host needs bazelisk and a shell, nothing else: builds do not depend on the host's compilers, libraries or
+headers, so different machines can share a cache (`--disk_cache`, `--remote_cache`).
+
+The build types and sanitizers of the CMake presets are configs (see `.bazelrc`):
+
+| CMake | Bazel |
+|---|---|
+| `CMAKE_BUILD_TYPE=Debug` | (default) |
+| `RelWithDebInfo`, `Release`, `Benchmark` | `--config=relwithdebinfo`, `--config=release`, `--config=benchmark` |
+| `NES_SANITIZER=address`, `undefined`, `thread` | `--config=asan`, `--config=ubsan`, `--config=tsan` |
+| `NES_LOG_LEVEL=...` | `--//bazel:log_level=...` |
+
+The sanitizers reach all C and C++ code, the libraries and libc++ included. Under ASan and TSan, Rust code is
+instrumented too, with Rust's standard library built from source with the same sanitizer (as CMake's `-Zbuild-std`):
+`bazel/rust_std.bzl` builds it from the nightly's `rust-src`, and `bazel/rust` has the toolchains that use it. The
+tests use the CI's settings: the TSan suppressions of `.github/.env/tsan_suppressions.txt`, and no leak detection under
+ASan. A test with a sanitizer report fails:
+
+```bash
+bazel test --config=remote --config=release --config=tsan //nes-systests/...
+```
+
+Put personal settings (cache and download directories) in `user.bazelrc` in the repository root. Git ignores it.
+For example:
+
+```
+common --repository_cache=/path/to/bazel-cache/repository
+build --disk_cache=/path/to/bazel-cache/disk
+```
+
+## Layout
+
+| File | Content |
+|---|---|
+| `MODULE.bazel` | the toolchains and all dependencies, with versions |
+| `MODULE.bazel.lock`, `Cargo.lock` | the resolved versions; commit them |
+| `.bazelrc` | the compiler flags and warnings of `CMakeLists.txt`, the configs |
+| `bazel/` | build settings, `BuildInfo.hpp`, registries, the cxx bridge generator |
+| `bazel/tools/` | the migration scripts: BUILD files from the CMake build |
+| `third_party/` | build files of the libraries that the Bazel Central Registry does not have, or not as we need them |
+| `bazel/sysroot.bzl` | the sysroot of the toolchain (glibc 2.28, conda-forge's packages) |
+| `bazel/unwind.bzl`, `third_party/libcxx` | the C++ runtime from the LLVM sources: libunwind in the toolchain, libc++ and libc++abi in every link |
+| `bazel/mold.bzl` | mold, started with its own loader and libraries (`@mold_runtime`) |
+| `<component>/BUILD.bazel` | the targets of a component |
+
+## BUILD files from the CMake build
+
+While both build systems exist, the BUILD files of the C++ components come from the CMake build:
+
+```bash
+mkdir -p cmake-build-release-libstdcxx-none/.cmake/api/v1/query && touch cmake-build-release-libstdcxx-none/.cmake/api/v1/query/codemodel-v2
+cmake --preset nes-release-libstdcxx-none                       # writes the target graph
+python3 bazel/tools/cmake_to_bazel.py cmake-build-release-libstdcxx-none systest nes-unit-tests \
+    nes-single-node-worker nes-cli nes-repl nes-repl-embedded
+```
+
+The script writes, for every library that the given targets need, a `cc_library` with its sources, a header library per
+include directory, and its dependencies, between the `GENERATED` markers of the component's `BUILD.bazel`. Targets
+outside the markers stay. A registry (`create_runtime_registry`, `add_registry_entry`) becomes `nes_registry` and
+`nes_registry_entry` (`bazel/registry.bzl`), which generate the same C++ as the CMake functions. CMake links a plugin into
+its component, which Bazel cannot without a cycle: a binary depends on the plugins and the registries' glue libraries.
+The unit tests (`nes-unit-tests`) become one `cc_test` per CMake test target (`add_nes_test`), so that Bazel runs and
+caches each on its own; libraries that link `nes-test-util` are `testonly`. Paths of the CMake build in a test's defines
+(test data) become paths relative to the workspace, and their directories the test's data. The tests of nes-common are
+hand-written. `bazel/tools/nautilus_build.py` writes `third_party/nautilus.BUILD` the same way from a CMake configuration of nautilus.
+
+## Dependencies
+
+- **C++:** from the [Bazel Central Registry](https://registry.bazel.build), at the version of `vcpkg/vcpkg.json` where
+  the registry has it. Add a `bazel_dep` to `MODULE.bazel`. A library that the registry does not have gets an
+  `http_archive` in `MODULE.bazel` and a build file in `third_party/`.
+- **A library cut down by a patch:** folly is the example. `MODULE.bazel` fetches the commit of the vcpkg port and
+  applies its patch (`vcpkg/vcpkg-registry/ports/folly/0001-Folly-Patch.patch`). `third_party/folly.BUILD` compiles
+  the sources that the patched CMake build compiles, and exports only the headers that the port installs.
+- **Rust:** the crates of `Cargo.toml` and `Cargo.lock`. A cxx bridge is a `cxx_bridge` target
+  (`bazel/cxx_bridge.bzl`).
+- **Rust crates of the Cargo workspace:** a hand-written `BUILD.bazel` per crate (`rust_library`, `rust_test`, a
+  `cargo_build_script` for a `build.rs`), with `all_crate_deps()` and `aliases()` from `@crates`; add the crate's
+  `Cargo.toml` to `crate.from_cargo` in `MODULE.bazel`. Two workspace crates must not use one dependency name for
+  different crates (crate_universe rejects it): the coordinator crates therefore depend on `madsim-tokio` under that
+  name and call it `tokio` in their crate roots (`extern crate madsim_tokio as tokio`). Build scripts that run protoc
+  use `bazel/protoc.bzl`.
+
+## Differences to the CMake build
+
+- grpc (1.85.4) and protobuf (36.2) are newer than in vcpkg. Their older versions need C++ rules that Bazel 9 removed.
+- Bazel links with mold, from its release archive, as part of the toolchain. The `ld.lld` of the official LLVM release
+  needs `libxml2.so.2`, which Ubuntu 26.04 does not have. mold itself needs `libatomic.so.1` and `libgcc_s.so.1`: it
+  starts with the loader and libraries of pinned Ubuntu 26.04 packages (`@mold_runtime`), on every host and worker.
+- The toolchain compiles and links against a sysroot (`bazel/sysroot.bzl`) with glibc 2.28 and the Linux 4.18 headers
+  (conda-forge's packages), not against the host's `/usr/include` and `/usr/lib`. The sysroot has no GCC: the
+  compiler runtime is compiler-rt from the LLVM release.
+- The C++ standard library is libc++ (as the CMake presets `*-libcxx-*`), built from the LLVM sources with libc++abi.
+  The unwinder is LLVM's libunwind, built from source when Bazel fetches it (`bazel/unwind.bzl`): Rust's prebuilt
+  standard library links it as `-lgcc_s`. LLVM registers the frames of JIT-compiled code for this unwinder
+  (`third_party/llvm/0003-*.patch`).
+- LLVM and MLIR (22.1.8, the version of NebulaStream's prebuilt archive) are built from source with LLVM's own Bazel
+  build; `third_party/llvm` lists the libraries that the CMake build links. Two small patches let LLVM 22 compile as
+  C++23 with libstdc++ 15 (`third_party/llvm/*.patch`; one is a backport from LLVM main).
+- OpenSSL is the only TLS library, as in vcpkg: grpc and paho ask for BoringSSL, whose module is OpenSSL here
+  (`third_party/boringssl_as_openssl`).
+- cpptrace unwinds with the toolchain's unwinder, as vcpkg's. The registry's cpptrace brings nongnu libunwind, whose
+  `_Unwind_*` functions replace the toolchain's; exceptions then cannot unwind through the code that nautilus compiles.
+- OpenVINO (vcpkg's version and configuration: CPU plugin, IR frontend, static) is built from source with its own CMake
+  build (`rules_foreign_cc`, `third_party/openvino.BUILD`). This is one action: the cache stores it as a whole, and one
+  worker builds it.
+- The nautilus inlining pass (a compiler plugin, `cmake/NautilusInlining.cmake`) is not applied yet.
+- Each unit test is a test of its own. CMake combines them into `nes-unit-tests`.
+
+## Next steps
+
+1. The nautilus inlining pass.
+2. CI.
+3. The coordinator's deterministic simulation (`bazel test --config=madsim //nes-coordinator/simulation`): crate_universe
+   drops the dependencies that madsim's crates declare for `cfg(madsim)`, so it does not build yet.
+4. OpenVINO with BUILD files instead of its CMake build, so that its compilation is distributed and cached per file.

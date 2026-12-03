@@ -90,11 +90,16 @@ INGORED_ENDINGS = {
     "pdiparams",
     "gitkeep",
     "gitattributes",
+    "bazelversion",
+    "j2",
     "html",
     "scss",
 }
 
 VENDORED_FILES = {
+    # pip's requirement files of the Bazel build (ovc for the inference systests): a list and its generated lock.
+    "bazel/python/requirements.in",
+    "bazel/python/requirements_lock.txt",
     # TensorFlow SavedModel checkpoint shards have no usable suffix (`.index`,
     # `.data-00000-of-00001`); they are binary fixtures for ModelLoaderTest.
     "nes-inference/tests/testdata/tiny_savedmodel/variables/variables.index",
@@ -142,7 +147,7 @@ if __name__ == "__main__":
                 if not re.match(pattern, content, re.DOTALL):
                     print(f'{COLOR_RED_BOLD}Error{COLOR_RESET}: file lacks license preamble followed by #pragma once: {filename}:1')
                     result = False
-        elif filename.endswith("CMakeLists.txt") or suffix == "cmake":
+        elif filename.endswith("CMakeLists.txt") or suffix in {"cmake", "bazel", "bzl", "BUILD", "bazelrc"} or (suffix == "yml" and not filename.startswith(".github")):
             with open(filename, "r", encoding="utf-8") as fp:
                 content = fp.read()
                 if not content.startswith(license_text_cmake):

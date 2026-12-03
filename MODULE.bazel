@@ -1,0 +1,529 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""NebulaStream, built with Bazel (work in progress, next to the CMake build).
+
+The dependencies come from the Bazel Central Registry (https://registry.bazel.build) where it has them, and from
+third_party/ otherwise. Versions follow vcpkg/vcpkg.json where the registry has the same version.
+"""
+
+module(name = "nebulastream")
+
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
+bazel_dep(name = "rules_cc", version = "0.2.29")
+# CMake builds inside Bazel, with Bazel's toolchain: OpenVINO (third_party/openvino.BUILD).
+bazel_dep(name = "rules_foreign_cc", version = "0.17.0")
+
+# --- C++ toolchain: the clang of the CMake build, hermetic ------------------------------------------------------
+bazel_dep(name = "toolchains_llvm", version = "1.13.0")
+
+llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
+llvm.toolchain(
+    name = "llvm_toolchain",
+    llvm_version = "22.1.2",
+    # No C++ standard library from the toolchain: libc++, libc++abi and libunwind come from the LLVM sources
+    # (//third_party/libcxx). Their headers are on every C++ include path; .bazelrc links the libraries into every binary.
+    stdlib = {"": "libc"},
+    extra_cxx_flags = {"": [
+        "-nostdinc++",
+        "-cxx-isystem",
+        "external/+new_local_repository+libcxx_config",
+        "-cxx-isystem",
+        "external/+http_archive+llvm-raw/libcxx/include",
+        "-cxx-isystem",
+        "external/+http_archive+llvm-raw/libcxxabi/include",
+    ]},
+    extra_compiler_files = "//third_party/libcxx:headers",
+    sha256 = {"": "ff32497b6801267ee427bc69cdaeecfb2d19578af8c2a942e864c45215f9a2ac"},
+    urls = {"": ["https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.2/LLVM-22.1.2-Linux-X64.tar.xz"]},
+    strip_prefix = {"": "LLVM-22.1.2-Linux-X64"},
+    # Link with mold from its release archive (@mold, below), as the CMake build and the CI images: the ld.lld of the
+    # official LLVM release needs libxml2.so.2, which Ubuntu 26.04 does not have. -B makes clang find ld.mold there.
+    # The compiler's runtime (builtins, crtbegin/crtend) is compiler-rt from the LLVM release; the unwinder is LLVM's
+    # libunwind, built from source (@llvm_unwind, below).
+    extra_link_flags = {"": [
+        "-fuse-ld=mold",
+        "-Bexternal/+mold_linker+mold/bin",
+        "-rtlib=compiler-rt",
+        "-unwindlib=libunwind",
+        "-Lexternal/+unwind_library+llvm_unwind",
+    ]},
+    extra_linker_files = "//bazel:linker_files",
+)
+use_repo(llvm, "llvm_toolchain", "llvm_toolchain_llvm")
+
+register_toolchains("@llvm_toolchain//:all")
+
+# The C base of the toolchain (glibc and the Linux headers): glibc 2.28 (RHEL 8, Debian 10, Ubuntu 20.04; manylinux_2_28),
+# from conda-forge's sysroot packages. The binaries run on every Linux with glibc 2.28 or newer, and builds do not depend
+# on the host's libraries and headers.
+conda_sysroot = use_repo_rule("//bazel:sysroot.bzl", "conda_sysroot")
+
+llvm.sysroot(
+    name = "llvm_toolchain",
+    label = "@sysroot_linux_x86_64//:sysroot",
+    targets = ["linux-x86_64"],
+)
+
+conda_sysroot(
+    name = "sysroot_linux_x86_64",
+    packages = {
+        "https://conda.anaconda.org/conda-forge/noarch/sysroot_linux-64-2.28-he3f20f0_9.conda": "e2c4c08188bc543756ce2cf596b9547a241398b0ddce1cef77aa93847f22a97e",
+        "https://conda.anaconda.org/conda-forge/noarch/kernel-headers_linux-64-4.18.0-he073ed8_9.conda": "41557eeadf641de6aeae49486cef30d02a6912d8da98585d687894afd65b356a",
+    },
+)
+
+# libc++'s configuration (third_party/libcxx/include) as a repository: tools that run outside the execution root (CMake
+# builds, rules_foreign_cc) make paths into external/ absolute, not paths into the main repository.
+new_local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.bzl", "new_local_repository")
+
+new_local_repository(
+    name = "libcxx_config",
+    build_file_content = """filegroup(
+    name = "headers",
+    srcs = ["__assertion_handler", "__config_site"],
+    visibility = ["//visibility:public"],
+)""",
+    path = "third_party/libcxx/include",
+)
+
+# The groups of the systest files, the tags of their test targets (nes-systests/BUILD.bazel).
+systest_index = use_repo_rule("//bazel:systest_index.bzl", "systest_index")
+
+systest_index(name = "systest_index")
+
+# LLVM's libunwind from the LLVM sources (@llvm-raw, below), built with the toolchain's clang when Bazel fetches it: the
+# unwinder of every C++ and Rust link (bazel/unwind.bzl explains why it is not an ordinary target).
+unwind_library = use_repo_rule("//bazel:unwind.bzl", "unwind_library")
+
+unwind_library(
+    name = "llvm_unwind",
+    ar = "@llvm_toolchain_llvm//:bin/llvm-ar",
+    clang = "@llvm_toolchain_llvm//:bin/clang",
+    libunwind_cmake = "@llvm-raw//:libunwind/CMakeLists.txt",
+    sysroot = "@sysroot_linux_x86_64//:BUILD.bazel",
+)
+
+# --- C++ libraries ----------------------------------------------------------------------------------------------
+bazel_dep(name = "fmt", version = "12.2.0.bcr.1")
+bazel_dep(name = "spdlog", version = "1.17.0")
+bazel_dep(name = "magic_enum", version = "0.9.8")
+bazel_dep(name = "yaml-cpp", version = "0.9.0.bcr.1")
+bazel_dep(name = "boost.url", version = "1.92.0")
+bazel_dep(name = "boost.core", version = "1.92.0")
+bazel_dep(name = "libuuid", version = "2.42.4")
+bazel_dep(name = "reflect-cpp", version = "0.25.0")
+# As vcpkg builds it: without REFLECT_CPP_C_ARRAYS_OR_INHERITANCE (the module defines it; see the patch).
+single_version_override(
+    module_name = "reflect-cpp",
+    patch_strip = 1,
+    patches = ["//third_party/reflect-cpp:0001-no-c-arrays-or-inheritance.patch"],
+)
+bazel_dep(name = "zlib", version = "1.3.2.bcr.3")
+bazel_dep(name = "simdjson", version = "4.6.9")
+# The LP solver of the query optimizer.
+bazel_dep(name = "highs", version = "1.11.0")
+bazel_dep(name = "nlohmann_json", version = "3.12.0.bcr.2")
+bazel_dep(name = "paho.mqtt.cpp", version = "1.5.2")
+# paho.mqtt.cpp's paho.mqtt.c and its cmake_configure_file in versions that Bazel 9 can load.
+bazel_dep(name = "paho.mqtt.c", version = "1.3.16")
+bazel_dep(name = "cmake_configure_file", version = "0.2.0")
+bazel_dep(name = "librdkafka", version = "2.14.2")
+# librdkafka's curl, visible for its TLS setting in .bazelrc.
+bazel_dep(name = "curl", version = "8.12.0.bcr.1")
+bazel_dep(name = "boost.algorithm", version = "1.92.0")
+bazel_dep(name = "boost.asio", version = "1.92.0")
+bazel_dep(name = "boost.scope", version = "1.92.0")
+bazel_dep(name = "antlr4-cpp-runtime", version = "4.13.2.bcr.2")
+bazel_dep(name = "openssl", version = "3.5.9.bcr.1")
+bazel_dep(name = "googletest", version = "1.17.0.bcr.2")
+# Newer than vcpkg's (protobuf 33.4, grpc 1.76.0): their dependencies in those versions use C++ rules that Bazel 9 removed.
+bazel_dep(name = "protobuf", version = "36.2")
+bazel_dep(name = "grpc", version = "1.85.4")
+bazel_dep(name = "c-ares", version = "1.34.9.bcr.1")
+
+# cpptrace's libdwarf in a version that Bazel 9 can load.
+bazel_dep(name = "libdwarf", version = "2.2.0.bcr.1")
+
+# grpc's dependencies (envoy, xds) bring rules_go and gazelle in versions that Bazel 9 cannot load; these versions can.
+bazel_dep(name = "rules_go", version = "0.65.0")
+bazel_dep(name = "gazelle", version = "0.54.0")
+
+# --- C++ libraries that the registry does not have (build files in third_party/), at vcpkg's versions -------------
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+
+http_archive(
+    name = "nameof",
+    build_file = "//third_party:nameof.BUILD",
+    integrity = "sha512-hFAEyDmoZa9Jt1LW8Gie9hMPNIFAsi9vZo+ObKn7S/LreMvMzJ4B0U3VJqHBb6T6n482s7cIWjAumziAy8RbXg==",
+    strip_prefix = "nameof-0.10.5",
+    urls = ["https://github.com/Neargye/nameof/archive/v0.10.5.tar.gz"],
+)
+
+# --- Rust ---------------------------------------------------------------------------------------------------------
+bazel_dep(name = "rules_rust", version = "0.75.0")
+
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
+rust.toolchain(
+    edition = "2024",
+    # rust-toolchain.toml asks for "nightly"; this is the nightly of rustc 1.101.0-nightly (2026-10-20).
+    versions = ["nightly/2026-10-21"],
+)
+use_repo(rust, "rust_linux_x86_64__x86_64-unknown-linux-gnu__nightly_tools", "rust_toolchains")
+
+# First the toolchains with a sanitized standard library (--config=asan|tsan, bazel/rust), then rules_rust's.
+register_toolchains("//bazel/rust:all")
+
+register_toolchains("@rust_toolchains//:all")
+
+# rustc's libraries without the prebuilt std, for those toolchains (bazel/rust_tools.bzl).
+rustc_libraries = use_repo_rule("//bazel:rust_tools.bzl", "rustc_libraries")
+
+rustc_libraries(
+    name = "rustc_libraries",
+    tools_build_file = "@rust_linux_x86_64__x86_64-unknown-linux-gnu__nightly_tools//:BUILD.bazel",
+)
+
+# The sources of the nightly's standard library, with its vendored dependencies: bazel/rust builds a sanitized std from
+# them, as CMake's -Zbuild-std.
+http_archive(
+    name = "rust_src",
+    build_file_content = """filegroup(
+    name = "library",
+    srcs = glob(["library/**"]),
+    visibility = ["//visibility:public"],
+)""",
+    sha256 = "c9cd4078b5b64c1431d5271b28235526d1f256a09f940fb7c214b0785075cb5e",
+    strip_prefix = "rust-src-nightly/rust-src/lib/rustlib/src/rust",
+    urls = ["https://static.rust-lang.org/dist/2026-10-21/rust-src-nightly.tar.xz"],
+)
+
+crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
+
+# The crates of the Cargo workspace (Cargo.toml), as Cargo.lock pins them.
+crate.from_cargo(
+    name = "crates",
+    cargo_lockfile = "//:Cargo.lock",
+    manifests = [
+        "//:Cargo.toml",
+        "//nes-common/rust/spdlog-bindings:Cargo.toml",
+        "//nes-network/network:Cargo.toml",
+        "//nes-network/network-bindings:Cargo.toml",
+        "//nes-physical-operators/rust/cast-to-unix-timestamp:Cargo.toml",
+        "//nes-coordinator/bridge:Cargo.toml",
+        "//nes-coordinator/controller:Cargo.toml",
+        "//nes-coordinator/migration:Cargo.toml",
+        "//nes-coordinator/model:Cargo.toml",
+        "//nes-coordinator/request-handler:Cargo.toml",
+        "//nes-coordinator/simulation:Cargo.toml",
+        "//nes-frontend/nebucli:Cargo.toml",
+    ],
+)
+use_repo(crate, "crates")
+
+# The code generator of the cxx bridges (bazel/cxxbridge), with cxx-gen in the version of the cxx crate in Cargo.lock.
+crate.spec(
+    package = "cxx-gen",
+    repositories = ["cxxbridge"],
+    version = "=0.7.197",
+)
+crate.spec(
+    package = "proc-macro2",
+    repositories = ["cxxbridge"],
+    version = "=1.0.106",
+)
+crate.from_specs(name = "cxxbridge")
+use_repo(crate, "cxxbridge")
+
+# rust/cxx.h, the header of the cxx crate (its C++ part is compiled by the crate's build script).
+http_archive(
+    name = "cxx_header",
+    build_file_content = """
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+cc_library(
+    name = "cxx_header",
+    hdrs = ["include/cxx.h"],
+    include_prefix = "rust",
+    strip_include_prefix = "include",
+    visibility = ["//visibility:public"],
+)
+""",
+    sha256 = "00424da159cc5adcb4eeea7e7b5cb1d96df41f5fa695ec596922181bdc36232a",
+    strip_prefix = "cxx-1.0.197",
+    type = "tar.gz",
+    urls = ["https://static.crates.io/crates/cxx/cxx-1.0.197.crate"],
+)
+
+http_archive(
+    name = "scope_guard",
+    build_file = "//third_party:scope_guard.BUILD",
+    integrity = "sha512-3qflmRdRipV/hpvY1FXRoRi6+JQ2gFaSW/PC0x66iqA65CYOPm6kAdMddgQJHrExXN/jSHuJfNjNEnXQGxs7+Q==",
+    strip_prefix = "scope_guard-0.9.1",
+    urls = ["https://github.com/Neargye/scope_guard/archive/v0.9.1.tar.gz"],
+)
+
+# --- Java: the runtime of the ANTLR tool (nes-sql-parser) ---------------------------------------------------------
+bazel_dep(name = "rules_java", version = "9.9.0")
+
+# folly, cut down as the vcpkg port (vcpkg/vcpkg-registry/ports/folly): its commit, its patch, a build file of our own.
+http_archive(
+    name = "folly",
+    build_file = "//third_party:folly.BUILD",
+    integrity = "sha512-102wnPwUB6FqW3eykRp+WZw9vEd8FRc+RjWwch5JahCo1er2sEWyjU5WFjppT2amO/ChB0IBk9J/GP8QaBNuUw==",
+    patch_args = ["-p1"],
+    patches = ["//vcpkg:vcpkg-registry/ports/folly/0001-Folly-Patch.patch"],
+    strip_prefix = "folly-c47d0c778950043cbbc6af7fde616e9aeaf054ca",
+    urls = ["https://github.com/facebook/folly/archive/c47d0c778950043cbbc6af7fde616e9aeaf054ca.tar.gz"],
+)
+
+# nautilus, as its vcpkg port (vcpkg/vcpkg-registry/ports/nautilus): its commit, its patches, a build file generated from
+# its CMake build with the port's options (bazel/tools/nautilus_build.py).
+http_archive(
+    name = "nautilus",
+    build_file = "//third_party:nautilus.BUILD",
+    integrity = "sha512-KsnbS3G4ZEwmxopfDga1sR3+Ma2lFUf7h8wf929d0s6pY9VY9YNvOWHghonJ4bHRrPBr3eq4FYFIERNNCw04fQ==",
+    patch_args = ["-p1"],
+    patches = [
+        "//vcpkg:vcpkg-registry/ports/nautilus/0001-fmt-fix.patch",
+        "//vcpkg:vcpkg-registry/ports/nautilus/0002-move-function-wrapper.patch",
+        "//vcpkg:vcpkg-registry/ports/nautilus/0003-inlining-clang-22-arm64.patch",
+    ],
+    strip_prefix = "nautilus-bee5f2723c63a815e40c85f3fa81a7a96399ed28",
+    urls = ["https://github.com/nebulastream/nautilus/archive/bee5f2723c63a815e40c85f3fa81a7a96399ed28.tar.gz"],
+)
+
+
+# OpenVINO from source (third_party/openvino.BUILD), the version of vcpkg/vcpkg.json: with the submodules that the CPU
+# plugin and the IR frontend build (as the vcpkg port, which fetches oneDNN and mlas; pugixml, xbyak and nlohmann_json
+# from OpenVINO's submodules instead of vcpkg's ports), and the port's patches.
+archive_with_submodules = use_repo_rule("//bazel:git_archive.bzl", "archive_with_submodules")
+
+archive_with_submodules(
+    name = "openvino",
+    build_file = "//third_party:openvino.BUILD",
+    patches = {
+        "//vcpkg:vcpkg-registry/ports/openvino/fix-clang19-stringify.patch": ".",
+        "//vcpkg:vcpkg-registry/ports/openvino/fix-libcxx.patch": ".",
+        "//vcpkg:vcpkg-registry/ports/openvino/fix-types-libcxx.patch": ".",
+        "//vcpkg:vcpkg-registry/ports/openvino/guard-docs-and-template-extension.patch": ".",
+        "//vcpkg:vcpkg-registry/ports/openvino/multimap-first-entry.patch": ".",
+        "//vcpkg:vcpkg-registry/ports/openvino/no-sigaltstack.patch": ".",
+        "//vcpkg:vcpkg-registry/ports/openvino/vm-cache-topology.patch": ".",
+        "//vcpkg:vcpkg-registry/ports/openvino/disable-onednn-jit-traces.patch": "src/plugins/intel_cpu/thirdparty/onednn",
+        "//vcpkg:vcpkg-registry/ports/openvino/onednn-multimap-first-entry.patch": "src/plugins/intel_cpu/thirdparty/onednn",
+    },
+    sha256 = "969a1b881ad0103dd522b5b09738434261d1158ebb23acb000eafef55268f7be",
+    strip_prefix = "openvino-2025.3.0",
+    submodules = {
+        "src/plugins/intel_cpu/thirdparty/onednn": [
+            "https://github.com/openvinotoolkit/oneDNN/archive/3d7a6f1d068d8ae08f189aa4baa93d177bc07507.tar.gz",
+            "354fa9c44a6feaea06230082e1b9f53ea853836a29e4030320ba8e480357614b",
+            "oneDNN-3d7a6f1d068d8ae08f189aa4baa93d177bc07507",
+        ],
+        "src/plugins/intel_cpu/thirdparty/mlas": [
+            "https://github.com/openvinotoolkit/mlas/archive/d1bc25ec4660cddd87804fcf03b2411b5dfb2e94.tar.gz",
+            "0a44fbfd4b13e8609d66ddac4b11a27c90c1074cde5244c91ad197901666004c",
+            "mlas-d1bc25ec4660cddd87804fcf03b2411b5dfb2e94",
+        ],
+        "thirdparty/pugixml": [
+            "https://github.com/zeux/pugixml/archive/ee86beb30e4973f5feffe3ce63bfa4fbadf72f38.tar.gz",
+            "51c102d4187fac99daa38af281b0772c5e6c586f65004cdc63f8f2e011a21492",
+            "pugixml-ee86beb30e4973f5feffe3ce63bfa4fbadf72f38",
+        ],
+        "thirdparty/xbyak": [
+            "https://github.com/herumi/xbyak/archive/0d67fd1530016b7c56f3cd74b3fca920f4c3e2b4.tar.gz",
+            "18aa05ac8e4bd5f5cb52c5481b86ba02cac395ad8cdbec6fe5acac94ad546dc8",
+            "xbyak-0d67fd1530016b7c56f3cd74b3fca920f4c3e2b4",
+        ],
+        "thirdparty/json/nlohmann_json": [
+            "https://github.com/nlohmann/json/archive/9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03.tar.gz",
+            "0dbc5e40a01ff142e7e68c03e85247a4dcede2f592d12d3677dee3664d17975a",
+            "json-9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03",
+        ],
+    },
+    url = "https://github.com/openvinotoolkit/openvino/archive/refs/tags/2025.3.0.tar.gz",
+)
+
+# replxx, the version of vcpkg's port (the REPL's line editing): the registry does not have it.
+http_archive(
+    name = "replxx",
+    build_file = "//third_party:replxx.BUILD",
+    integrity = "sha512-W4fTtTqZ6tAKH/DuehWLEzOURmgtpjCYlkPbfUfUh31dl8RpVNxRzSgsgTDGKk/tXOdNc9GTaQoVGP75dMi0lw==",
+    strip_prefix = "replxx-release-0.0.4",
+    urls = ["https://github.com/AmokHuginnsson/replxx/archive/release-0.0.4.tar.gz"],
+)
+
+# bats and the libraries of the bats tests, and jq: the versions of the development image
+# (docker/dependency/Development.dockerfile, Ubuntu 26.04's packages), for bazel/bats.bzl.
+archive_with_submodules(
+    name = "bats",
+    build_file = "//third_party:bats.BUILD",
+    sha256 = "a85e12b8828271a152b338ca8109aa23493b57950987c8e6dff97ba492772ff3",
+    strip_prefix = "bats-core-1.13.0",
+    submodules = {
+        "lib/bats-assert": [
+            "https://github.com/bats-core/bats-assert/archive/refs/tags/v2.2.4.tar.gz",
+            "e305df20c4c36cba4570e10f1cd824efb1ae71d88b5ef474550781ebee04192f",
+            "bats-assert-2.2.4",
+        ],
+        "lib/bats-file": [
+            "https://github.com/bats-core/bats-file/archive/refs/tags/v0.4.0.tar.gz",
+            "9b69043241f3af1c2d251f89b4fcafa5df3f05e97b89db18d7c9bdf5731bb27a",
+            "bats-file-0.4.0",
+        ],
+        "lib/bats-support": [
+            "https://github.com/bats-core/bats-support/archive/refs/tags/v0.3.0.tar.gz",
+            "7815237aafeb42ddcc1b8c698fc5808026d33317d8701d5ec2396e9634e2918f",
+            "bats-support-0.3.0",
+        ],
+    },
+    url = "https://github.com/bats-core/bats-core/archive/refs/tags/v1.13.0.tar.gz",
+)
+
+http_file(
+    name = "jq",
+    downloaded_file_path = "jq",
+    executable = True,
+    sha256 = "020468de7539ce70ef1bceaf7cde2e8c4f2ca6c3afb84642aabc5c97d9fc2a0d",
+    urls = ["https://github.com/jqlang/jq/releases/download/jq-1.8.1/jq-linux-amd64"],
+)
+
+# rapidcheck at the commit of vcpkg's port: the registry's module uses C++ rules that Bazel 9 removed.
+http_archive(
+    name = "rapidcheck",
+    build_file = "//third_party:rapidcheck.BUILD",
+    integrity = "sha512-efHoaaPFX2LTYJzEs6Vpd/cgw+rPXheSqjqb1auQqgdzcbwJAtbDFQOIX568xjPtJCrmmVhmy0b9Eq/fQlUA4w==",
+    patch_args = ["-p1"],
+    patches = ["//third_party/rapidcheck:0001-missing-includes.patch"],
+    strip_prefix = "rapidcheck-ff6af6fc683159deb51c543b065eba14dfcf329b",
+    urls = ["https://github.com/emil-e/rapidcheck/archive/ff6af6fc683159deb51c543b065eba14dfcf329b.tar.gz"],
+)
+
+# argparse 3.2 (header-only): the registry's 3.2.0 uses C++ rules that Bazel 9 removed.
+http_archive(
+    name = "argparse",
+    build_file = "//third_party:argparse.BUILD",
+    integrity = "sha512-g7665v0CLHKbxYmUKiq6fWAZSKk+/zwXA1KIWrlaMPx9D/FaL0L8k17mwtsY9KcOzYVaRa9fNzg/d3RScfAdeA==",
+    strip_prefix = "argparse-3.2",
+    urls = ["https://github.com/p-ranav/argparse/archive/v3.2.tar.gz"],
+)
+
+# The ANTLR tool, for the SQL parser (nes-sql-parser/CMakeLists.txt: the same jar and checksum).
+
+http_file(
+    name = "antlr4_tool",
+    downloaded_file_path = "antlr-4.13.2-complete.jar",
+    sha256 = "eae2dfa119a64327444672aff63e9ec35a20180dc5b8090b7a6ab85125df4d76",
+    urls = ["https://www.antlr.org/download/antlr-4.13.2-complete.jar"],
+)
+
+# libcuckoo (header-only), at the commit of vcpkg's port.
+http_archive(
+    name = "libcuckoo",
+    build_file = "//third_party:libcuckoo.BUILD",
+    integrity = "sha512-XDbr9gR6+z+pgASdwuOLjjREPUDP97qbfuH6i3j/PdkrLQo0ZmenHuxtC/yRezCAyIMUb5doHyD3HOYY6sPzfw==",
+    strip_prefix = "libcuckoo-ea8c36c65bf9cf83aaf6b0db971248c6ae3686cf",
+    urls = ["https://github.com/efficient/libcuckoo/archive/ea8c36c65bf9cf83aaf6b0db971248c6ae3686cf.tar.gz"],
+)
+
+# OpenSSL in BoringSSL's place (third_party/boringssl_as_openssl), as vcpkg builds everything with OpenSSL.
+bazel_dep(name = "boringssl", version = "0.0.0")
+local_path_override(
+    module_name = "boringssl",
+    path = "third_party/boringssl_as_openssl",
+)
+
+# cpptrace, as its vcpkg port (vcpkg/vcpkg-registry/ports/cpptrace): its version, its patch, its backends.
+http_archive(
+    name = "cpptrace",
+    build_file = "//third_party:cpptrace.BUILD",
+    integrity = "sha512-6I7d283UI9Se062wLPcFgO46VgZdtNgcpp0/n22bZKwnc0hCyjttj/RaVIwlkAqI+XnjnXd69CKhU+WG0mrFtQ==",
+    patch_args = ["-p1"],
+    patches = ["//vcpkg:vcpkg-registry/ports/cpptrace/0001-bump-cxx-std.patch"],
+    strip_prefix = "cpptrace-1.0.4",
+    urls = ["https://github.com/jeremy-rifkin/cpptrace/archive/v1.0.4.tar.gz"],
+)
+
+# LLVM and MLIR 22.1.8 from source, with LLVM's own Bazel build (utils/bazel): the version of NebulaStream's prebuilt
+# archive (github.com/nebulastream/clang-binaries, vmlir-22-clang22-v2), for nautilus's MLIR backend.
+http_archive(
+    name = "llvm-raw",
+    # The C++ runtime (libc++, libc++abi, libunwind); LLVM and MLIR come from @llvm-project.
+    build_file = "//third_party/llvm:llvm-raw.BUILD",
+    patch_args = ["-p1"],
+    patches = [
+        "//third_party/llvm:0001-SuccIterator-default-constructor.patch",
+        "//third_party/llvm:0002-indexed-accessor-iterator-default-constructor.patch",
+        "//third_party/llvm:0003-linux-libunwind-frame-registration.patch",
+    ],
+    sha256 = "ad18b70e287954c3d62bc7e0b86e7b7af2adf87bcfce21c15fe717f101d7aace",
+    strip_prefix = "llvm-project-llvmorg-22.1.8",
+    urls = ["https://github.com/llvm/llvm-project/archive/refs/tags/llvmorg-22.1.8.tar.gz"],
+)
+
+llvm_configure = use_repo_rule("@llvm-raw//utils/bazel:configure.bzl", "llvm_configure")
+
+# As the prebuilt archive: the X86 target only.
+llvm_configure(
+    name = "llvm-project",
+    targets = ["X86"],
+)
+
+# The repository names that LLVM's build files use for zlib and zstd (zlib-ng newer than LLVM's 2.0.7, which Bazel 9 cannot load).
+bazel_dep(name = "zlib-ng", version = "2.3.3.bcr.2", repo_name = "llvm_zlib")
+bazel_dep(name = "zstd", version = "1.5.7", repo_name = "llvm_zstd")
+# Rules that LLVM's build files load, under the names they use.
+bazel_dep(name = "rules_python", version = "2.5.2")
+
+# Python 3.13 and the pinned wheels of bazel/python (ovc for the inference systests), as the images' venv.
+python = use_extension("@rules_python//python/extensions:python.bzl", "python")
+python.toolchain(
+    is_default = True,
+    python_version = "3.13",
+)
+
+pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
+pip.parse(
+    hub_name = "nes_pip",
+    python_version = "3.13",
+    requirements_lock = "//bazel/python:requirements_lock.txt",
+)
+use_repo(pip, "nes_pip")
+bazel_dep(name = "rules_shell", version = "0.10.0")
+bazel_dep(name = "apple_support", version = "2.13.0", repo_name = "build_bazel_apple_support")
+
+# mold, the linker of the C++ toolchain (llvm.toolchain above); the version of the CI images (docker/dependency).
+mold_linker = use_repo_rule("//bazel:mold.bzl", "mold_linker")
+
+mold_linker(
+    name = "mold",
+    sha256 = "a3696680d99e692970590a178bc3a33d78d60d1c6dc9db7a11b557b02b751f5d",
+    strip_prefix = "mold-2.41.0-x86_64-linux",
+    url = "https://github.com/rui314/mold/releases/download/v2.41.0/mold-2.41.0-x86_64-linux.tar.gz",
+)
+
+# The loader and libraries that mold runs with (bazel/mold.bzl): Ubuntu 26.04's, from Ubuntu's snapshot service. Only
+# mold's runtime: the binaries of the build link against the sysroot above.
+deb_sysroot = use_repo_rule("//bazel:sysroot.bzl", "deb_sysroot")
+
+deb_sysroot(
+    name = "mold_runtime",
+    packages = {
+        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/g/gcc-16/libatomic1_16-20260322-1ubuntu1_amd64.deb": "sha512-gz2hSDqAiJqi4x876HS0UcnXVsPjie8T2R7Gx3Iz73puh1/4u00VHIMFYgBu7PRR4BbphUvWg74LMCiq2H3/Kw==",
+        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/g/gcc-16/libgcc-s1_16-20260322-1ubuntu1_amd64.deb": "sha512-o06T8lPKkL0zHF7uVjvm68wU2/CBR+grlHn5cv5WbIMmO2RONIdXrxhT+GY8uMojSeLAE+Sgyg4+o9YxKXV2sg==",
+        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/g/glibc/libc6_2.43-2ubuntu2.7_amd64.deb": "sha512-rMa7fKtJ4B1C2UxWPoWLGoOU216C30XNp8F9LrvicEpfiejvdm/CaStkdHtRHAb/xxQ3F9WrycOi+b1RTTswxg==",
+    },
+)
