@@ -141,3 +141,20 @@ query_running() {
   assert_output --partial 'failed to bind'
   [ ! -e second-state ]
 }
+
+@test "an invalid optimizer option fails the start" {
+  run "$NES_COORDINATOR" --catalog memory --listen 127.0.0.1:0 -- --optimizer.join_strategy=INVALID
+  [ "$status" -eq 1 ]
+  assert_output --partial 'Invalid join strategy'
+}
+
+@test "worker options reach the embedded worker" {
+  run "$NES_COORDINATOR" --catalog memory --listen 127.0.0.1:0 -- --worker.no_such_option=1
+  [ "$status" -eq 1 ]
+  assert_output --partial 'failed to register the embedded worker'
+
+  nes_coordinator_start --catalog memory -- --worker.query_engine.number_of_worker_threads=2
+  run nes_coordinator_sql 'SHOW WORKERS'
+  assert_success
+  assert_json_equal '{"WORKER.QUERY_ENGINE.NUMBER_OF_WORKER_THREADS":"2"}' "$(echo "$output" | jq '.Workers[0].config')"
+}

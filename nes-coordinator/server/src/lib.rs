@@ -12,12 +12,13 @@
     limitations under the License.
 */
 
-use anyhow::Context;
+use anyhow::{Context, bail};
 use clap::{Parser, ValueEnum};
 use coordinator_bridge::{
-    CatalogBackend, WorkerMode, coded, make_planner_from_setup, register_embedded_worker, start,
+    CatalogBackend, WorkerMode, coded, make_planner, register_embedded_worker, split_options, start,
 };
 use http_api::serve;
+use serde_json::Value;
 use std::net::SocketAddr;
 use std::time::Duration;
 use tokio::net::TcpListener;
@@ -50,6 +51,11 @@ struct Args {
     /// Enable debug logging
     #[arg(short = 'd', long)]
     debug: bool,
+
+    /// Optimizer and embedded worker options, e.g.
+    /// `-- --optimizer.join_strategy=HASH_JOIN --worker.query_engine.number_of_worker_threads=4`
+    #[arg(last = true, value_name = "--NAME=VALUE")]
+    options: Vec<String>,
 }
 
 /// The values of `--catalog`.
@@ -109,14 +115,23 @@ async fn start_and_serve(args: &Args) -> anyhow::Result<()> {
         WorkerModeArg::Embedded => WorkerMode::Embedded,
         WorkerModeArg::Remote => WorkerMode::Remote,
     };
-    let planner = make_planner_from_setup("", worker_mode).map_err(coded)?;
+    let options = split_options(&args.options).map_err(coded)?;
+    let worker_options: Value = serde_json::from_str(&options.worker)?;
+    if worker_mode == WorkerMode::Remote
+        && worker_options
+            .as_object()
+            .is_some_and(|options| !options.is_empty())
+    {
+        bail!("worker options require --worker-mode embedded");
+    }
+    let planner = make_planner(&options.optimizer, worker_mode).map_err(coded)?;
     let catalog_backend = match args.catalog {
         CatalogArg::Sqlite => CatalogBackend::Sqlite,
         CatalogArg::Memory => CatalogBackend::Memory,
     };
     let client = start(catalog_backend, worker_mode, planner).await?;
     if worker_mode == WorkerMode::Embedded {
-        register_embedded_worker(&client, serde_json::Value::Null)
+        register_embedded_worker(&client, worker_options)
             .await
             .context("failed to register the embedded worker")?;
     }

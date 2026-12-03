@@ -25,7 +25,8 @@ use model::format::ResultTable;
 use model::identifier::QueryId;
 use model::query::query_state::QueryState;
 use model::query::{GetQuery, Model as Query};
-use model::statement::{Statement, StatementResult, Until, Wait};
+use model::statement::{ParsedStatement, Statement, StatementResult, Until, Wait};
+use model::worker::CreateWorker;
 use request_handler::{Client, EarlyTermination, WaitTimeout};
 use tokio::runtime::{Handle, Runtime};
 use tokio_util::sync::CancellationToken;
@@ -51,6 +52,11 @@ pub(crate) mod ffi {
     struct ResolvedSourceConfig {
         source_config: String,
         parser_config: String,
+    }
+
+    struct SplitOptions {
+        optimizer: String,
+        worker: String,
     }
 
     enum CatalogBackend {
@@ -120,6 +126,8 @@ pub(crate) mod ffi {
         type PlannerBridge = crate::planner::ffi::PlannerBridge;
 
         fn make_planner(options_json: &str, mode: WorkerMode) -> Result<UniquePtr<PlannerBridge>>;
+
+        fn split_options(arguments: &Vec<String>) -> Result<SplitOptions>;
 
         fn resolve_setup_source(
             source_type: &str,
@@ -214,9 +222,28 @@ pub async fn start(
 }
 
 const EMBEDDED_WORKER_HOST: &str = "localhost:8080";
+const EMBEDDED_WORKER_DATA: &str = "localhost:9090";
 
 pub(crate) fn embedded_worker_host() -> String {
     EMBEDDED_WORKER_HOST.to_owned()
+}
+
+/// Registers the worker of this process at the planner's default host, so the planner places a source or sink without a host on it.
+/// Nothing listens on either address.
+/// A persistent catalog keeps the worker of an earlier session, and `config` then has no effect.
+pub async fn register_embedded_worker(client: &Client, config: serde_json::Value) -> Result<()> {
+    let worker = CreateWorker {
+        host_addr: EMBEDDED_WORKER_HOST.parse().map_err(anyhow::Error::msg)?,
+        data_addr: EMBEDDED_WORKER_DATA.parse().map_err(anyhow::Error::msg)?,
+        max_operators: None,
+        peers: Vec::new(),
+        config,
+        if_not_exists: true,
+    };
+    client
+        .send(Statement::Parsed(ParsedStatement::CreateWorker(worker)))
+        .await?;
+    Ok(())
 }
 
 pub(crate) fn start_coordinator(
