@@ -949,10 +949,16 @@ ML suite; the repros have one new ok case, `min_int_float_signs`.
 |---|---|---|---|
 | Short UDFs without the engine (`extractid`, `extractyear`, `log_10`) | E151: up to 3.3x slower than E87 | code point counts, `int(str)` with Python's grammar, and the module state lookup in each call | fixed in a14e2ccbfc, except `extractyear/month/day` 1.4-1.7x (about 50 ns per call, the Python grammar of `int()`) |
 | `addnoise` (`random.gauss`) | 74 -> 219 ns alone, 2634 -> 2889 ns in a query | `Random.gauss_next` is in the module state, which NES restores before each call: the second number is thrown away, and a 4 KB page is copied back | fixed in the Codon fork 573b23c, see E154 |
-| `np.array([price, 1.0])` with a nullable `price` | compiled at E57, now "cannot coerce types 'float' and 'Optional[float]'" | `CREATE FUNCTION` compiles once with the declared types, so an argument without NOT NULL is an `Optional`, also for a NOT NULL column; the fork then makes an array of `Optional` | open: repro `min_np_array_optional`; `PythonUdfLogisticScoreLarge.test` declares NOT NULL |
+| `np.array([price, 1.0])` with a nullable `price` | compiled at E57, now "cannot coerce types 'float' and 'Optional[float]'" | `CREATE FUNCTION` compiles once with the declared types, so an argument without NOT NULL is an `Optional`, also for a NOT NULL column; the fork then makes an array of `Optional` | known limit, not a bug to fix (see below); repro `min_np_array_optional`; `PythonUdfLogisticScoreLarge.test` declares NOT NULL |
 | `StreamUDFBenchScalar.test` query 8 | failed on a NULL list | the inline entry points no longer check for None, and the test was not adapted (it needs the large data, so no run showed it) | fixed (6baa82fec2) |
 | `PythonUDF.test` | expected `3.14443` | the fork now prints floats as CPython | fixed (6baa82fec2) |
 | `int("+-5")` | gave -5, CPython raises | sign parsed twice | fixed in a14e2ccbfc |
+
+**Known limit: `np.array` with a nullable value** (decided 2026-12-03). `np.array([p, 1.0])` does not compile when `p` is nullable. NumPy
+makes an object array of a None, and the arithmetic on it raises a TypeError, so such a UDF works only without NULL values. Declare the
+argument NOT NULL, or use one of these, which compile and give CPython's result for values that are not NULL: `if p is None: return None`
+before it, `np.array([float(p), 1.0])`, `np.array([p, 1.0], dtype=np.float64)`. The one correct program that does not compile is
+`if p is None: p = 0.0` before `np.array([p, 1.0])`: `p` stays an `Optional` after the assignment; `float(p)` avoids it.
 
 **Speed, new time / old time (geometric mean)**
 
