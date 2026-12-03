@@ -32,8 +32,10 @@ pong.py ──NUT/MJPEG over TCP──► Video source
 
 ## Building the NES image
 
-Only needed to change NES or to run on another architecture. Run a locally built image with
-`--image nebulastream/pong:dev`.
+Only needed to change NES or to run on another architecture. There are two variants: the lite image, whose worker
+compiles queries with nautilus' asmjit backend and needs no LLVM/MLIR, and the MLIR image (the published `0.1.0`).
+They give the same results: `replay` of the same recording finds the same features, events and score, event for
+event. Run a locally built image with `--image nebulastream/pong:lite-dev` (or `:dev` for MLIR).
 
 1. A development image with ffmpeg (Video source) and OpenCV (image functions), on top of a regular development image.
    `<tag>` is that of main's dependencies, `<hash>-libcxx-none` with `<hash>` from `scripts/hash_dependencies.sh` on
@@ -46,18 +48,27 @@ Only needed to change NES or to run on another architecture. Run a locally built
        -t nes-pong-development:local .
    ```
 
-2. In that image, configure and build the worker and the CLI (any release-like build type; the demo was measured with
-   `RelWithDebInfo` and the default MLIR backend):
+2. The lite image, `nebulastream/pong:lite-dev`:
+
+   ```
+   docker/pong/build-lite.sh
+   ```
+
+   The script derives a development image without vcpkg's nautilus package (`nes-pong-lite-development:local`),
+   builds nautilus without its MLIR backend, configures NES with `-DNES_NAUTILUS_BACKEND=asmjit` against it, builds
+   the worker and the CLI, and packages them like step 3. Its nautilus is newer than the one that NES's vcpkg port
+   pins, whose asmjit backend miscompiles on arm64, and carries two more arm64 fixes (`docker/pong/nautilus-patches/`,
+   nebulastream/nautilus#602); both go once the port has them. `docker/pong/build-lite.sh help` lists the steps and
+   options. The arm64 image is 172 MB.
+
+3. The MLIR image, `nebulastream/pong:dev`: in the development image of step 1, configure and build the worker and the
+   CLI (any release-like build type; the demo was measured with `RelWithDebInfo`), then package them in the SDK's image
+   layout (`docker/pong/Pong.dockerfile`: the two stripped binaries and their shared libraries on a scratch base, uid
+   10000, entrypoint `nes-single-node-worker`):
 
    ```
    cmake -S . -B <build> -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNES_ENABLE_INFERENCE=OFF -DENABLE_LARGE_TESTS=OFF
    cmake --build <build> --target nes-single-node-worker nes-cli
-   ```
-
-3. Package them in the SDK's image layout (`docker/pong/Pong.dockerfile`: the two stripped binaries and their shared
-   libraries on a scratch base, uid 10000, entrypoint `nes-single-node-worker`):
-
-   ```
    mkdir -p ctx && cp <build>/nes-single-node-worker/nes-single-node-worker <build>/nes-frontend/apps/nes-cli ctx/
    docker build -f docker/pong/Pong.dockerfile --build-arg LIB_IMAGE=nes-pong-development:local \
        -t nebulastream/pong:dev ctx
@@ -69,13 +80,13 @@ Only needed to change NES or to run on another architecture. Run a locally built
    point the version tag at every architecture pushed so far, and pin the version in `pong.py` (`DEFAULT_IMAGE`):
 
    ```
-   docker tag nebulastream/pong:dev nebulastream/pong:<version>-<arch>
+   docker tag nebulastream/pong:lite-dev nebulastream/pong:<version>-<arch>
    docker push nebulastream/pong:<version>-<arch>
    docker buildx imagetools create -t nebulastream/pong:<version> \
        nebulastream/pong:<version>-arm64 nebulastream/pong:<version>-amd64
    ```
 
-   Never push the development image from step 1: its tag lies in CI's `nebulastream/nes-development` repository.
+   Push only `nebulastream/pong` tags; the development images stay local.
 
 ## Running
 
@@ -179,5 +190,5 @@ not from NES.
   reach only some of the queries.
 - **NES's TCP source and sinks don't reconnect cleanly**: a restart of the script means restarting the queries, and
   sinks may resend after a reconnect (the script deduplicates by frame).
-- Not done yet: a lite (asmjit, no LLVM/MLIR) variant of the image and Q4 (input-to-motion latency).
+- Not done yet: Q4 (input-to-motion latency).
 - The `nebulastream` SDK is on TestPyPI only.

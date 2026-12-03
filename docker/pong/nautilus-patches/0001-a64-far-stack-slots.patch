@@ -1,0 +1,216 @@
+Fix A64 stack accesses beyond the encodable offset in large frames.
+
+nebulastream/nautilus PR #602, commit 663ac8af (vendored asmjit). Drop once the nautilus that NES uses contains it.
+
+diff --git a/third_party/asmjit/src/asmjit/arm/a64rapass.cpp b/third_party/asmjit/src/asmjit/arm/a64rapass.cpp
+index 227a290f..2e5a463f 100644
+--- a/third_party/asmjit/src/asmjit/arm/a64rapass.cpp
++++ b/third_party/asmjit/src/asmjit/arm/a64rapass.cpp
+@@ -639,6 +639,183 @@ Error ARMRAPass::buildCFG() noexcept {
+ // a64::ARMRAPass - Rewrite
+ // ========================
+ 
++// [Nautilus] Stack slots get their final offsets only once the frame is laid out, after register allocation. An A64
++// load or store encodes its offset either as an unsigned 12-bit immediate scaled by the access size or as a signed
++// 9-bit immediate, so in a large frame a slot can be out of reach of `[sp, #offset]` (an 8-byte slot beyond 32760
++// bytes, a 4-byte slot beyond 16380). Upstream AsmJit then fails to encode the access with kErrorInvalidDisplacement.
++// `legalizeStackMemOffset()` computes such an address into a register first.
++
++// Whether `inst` can encode the fixed `offset` of its memory operand.
++static bool isEncodableMemOffset(const InstNode* inst, int64_t offset) noexcept {
++  bool fitsSigned9 = offset >= -256 && offset <= 255;
++  uint32_t accessSize = 0;
++
++  switch (inst->realId()) {
++    case Inst::kIdLdrb:
++    case Inst::kIdLdrsb:
++    case Inst::kIdStrb:
++      accessSize = 1;
++      break;
++
++    case Inst::kIdLdrh:
++    case Inst::kIdLdrsh:
++    case Inst::kIdStrh:
++      accessSize = 2;
++      break;
++
++    case Inst::kIdLdrsw:
++      accessSize = 4;
++      break;
++
++    case Inst::kIdLdr:
++    case Inst::kIdLdr_v:
++    case Inst::kIdStr:
++    case Inst::kIdStr_v:
++      if (inst->op(0).isReg())
++        accessSize = inst->op(0).as<BaseReg>().size();
++      break;
++
++    case Inst::kIdLdur:
++    case Inst::kIdLdurb:
++    case Inst::kIdLdurh:
++    case Inst::kIdLdursb:
++    case Inst::kIdLdursh:
++    case Inst::kIdLdursw:
++    case Inst::kIdLdur_v:
++    case Inst::kIdStur:
++    case Inst::kIdSturb:
++    case Inst::kIdSturh:
++    case Inst::kIdStur_v:
++      return fitsSigned9;
++
++    default:
++      // The register allocator only accesses stack slots with the loads and stores above. For anything else, only
++      // assume the offset that every addressing mode can encode.
++      return offset == 0;
++  }
++
++  if (fitsSigned9)
++    return true;
++
++  return accessSize != 0 && offset >= 0 &&
++         uint64_t(offset) % accessSize == 0 &&
++         uint64_t(offset) / accessSize <= 0xFFFu;
++}
++
++static bool isGpLoad(InstId instId) noexcept {
++  switch (instId) {
++    case Inst::kIdLdr:
++    case Inst::kIdLdrb:
++    case Inst::kIdLdrh:
++    case Inst::kIdLdrsb:
++    case Inst::kIdLdrsh:
++    case Inst::kIdLdrsw:
++    case Inst::kIdLdur:
++    case Inst::kIdLdurb:
++    case Inst::kIdLdurh:
++    case Inst::kIdLdursb:
++    case Inst::kIdLdursh:
++    case Inst::kIdLdursw:
++      return true;
++
++    default:
++      return false;
++  }
++}
++
++// Makes the stack access `inst->op(memIndex)` encodable if its offset is out of range, by adding the offset to the
++// base in a temporary register. Instructions emitted here are not visited by `_rewrite()` again (they only use
++// physical registers anyway).
++static Error legalizeStackMemOffset(Compiler* cc, InstNode* inst, uint32_t memIndex) noexcept {
++  Mem& mem = inst->op(memIndex).as<Mem>();
++  int64_t offset = mem.offset();
++
++  if (isEncodableMemOffset(inst, offset))
++    return kErrorOk;
++
++  if (mem.hasIndex() || !mem.isFixedOffset())
++    return DebugUtils::errored(kErrorInvalidDisplacement);
++
++  uint32_t baseId = mem.baseId();
++  const Operand& op0 = inst->op(0);
++
++  // A load into a general purpose register overwrites its destination anyway, so the destination holds the address.
++  // Otherwise (stores, vector loads) the address goes into a register the instruction does not use, which is saved
++  // below SP for the duration of the access: no register is free for certain at this point, and the frame has no
++  // slot set aside for it.
++  uint32_t tmpId = BaseReg::kIdBad;
++  bool preserveTmp = false;
++
++  if (memIndex == 1 && isGpLoad(inst->realId()) && op0.isReg() && op0.as<BaseReg>().group() == RegGroup::kGp &&
++      op0.id() < Gp::kIdSp) {
++    tmpId = op0.id();
++  }
++  else {
++    uint32_t usedRegs = baseId < 32u ? Support::bitMask(baseId) : 0u;
++    for (uint32_t i = 0; i < inst->opCount(); i++) {
++      const Operand& op = inst->op(i);
++      if (op.isReg() && op.as<BaseReg>().group() == RegGroup::kGp && op.id() < 32u)
++        usedRegs |= Support::bitMask(op.id());
++    }
++
++    // The intra-procedure-call scratch registers first; x18 is the platform register and must not be touched.
++    static constexpr uint8_t kTmpCandidates[] = { 17, 16, 15, 14 };
++    for (uint32_t candidate : kTmpCandidates) {
++      if (!(usedRegs & Support::bitMask(candidate))) {
++        tmpId = candidate;
++        break;
++      }
++    }
++
++    if (tmpId == BaseReg::kIdBad)
++      return DebugUtils::errored(kErrorInvalidDisplacement);
++
++    preserveTmp = true;
++    if (baseId == Gp::kIdSp)
++      offset += 16;
++  }
++
++  InstId arithInstId = offset < 0 ? Inst::kIdSub : Inst::kIdAdd;
++  uint64_t absOffset = offset < 0 ? Support::neg(uint64_t(offset)) : uint64_t(offset);
++
++  if (absOffset > 0xFFFFFFu)
++    return DebugUtils::errored(kErrorInvalidDisplacement);
++
++  GpX tmp(tmpId);
++  GpX base(baseId);
++
++  cc->_setCursor(inst->prev());
++  if (preserveTmp)
++    ASMJIT_PROPAGATE(cc->emit(Inst::kIdStr, tmp, ptr_pre(sp, -16)));
++
++  // ADD / SUB encode a 12-bit immediate, optionally shifted left by 12: add the high part, and the low part only if
++  // the access itself cannot encode it.
++  uint64_t hiOffset = absOffset & 0xFFF000u;
++  uint64_t loOffset = absOffset & 0xFFFu;
++  int64_t remainingOffset = offset;
++
++  if (hiOffset != 0) {
++    ASMJIT_PROPAGATE(cc->emit(arithInstId, tmp, base, Imm(hiOffset)));
++    base = tmp;
++    remainingOffset = offset < 0 ? -int64_t(loOffset) : int64_t(loOffset);
++  }
++
++  if (!isEncodableMemOffset(inst, remainingOffset)) {
++    ASMJIT_PROPAGATE(cc->emit(arithInstId, tmp, base, Imm(loOffset)));
++    remainingOffset = 0;
++  }
++
++  mem._setBase(sp.type(), tmpId);
++  mem.setOffset(remainingOffset);
++
++  if (preserveTmp) {
++    cc->_setCursor(inst);
++    ASMJIT_PROPAGATE(cc->emit(Inst::kIdLdr, tmp, ptr_post(sp, 16)));
++  }
++
++  return kErrorOk;
++}
++
+ ASMJIT_FAVOR_SPEED Error ARMRAPass::_rewrite(BaseNode* first, BaseNode* stop) noexcept {
+   uint32_t virtCount = cc()->_vRegArray.size();
+ 
+@@ -700,6 +877,7 @@ ASMJIT_FAVOR_SPEED Error ARMRAPass::_rewrite(BaseNode* first, BaseNode* stop) no
+       }
+ 
+       // Rewrite stack slot addresses.
++      uint32_t stackMemIndex = Globals::kNotFound; // [Nautilus]
+       for (i = 0; i < opCount; i++) {
+         Operand& op = operands[i];
+         if (op.isMem()) {
+@@ -719,10 +897,15 @@ ASMJIT_FAVOR_SPEED Error ARMRAPass::_rewrite(BaseNode* first, BaseNode* stop) no
+             mem._setBase(_sp.type(), slot->baseRegId());
+             mem.clearRegHome();
+             mem.addOffsetLo32(offset);
++            stackMemIndex = i;
+           }
+         }
+       }
+ 
++      // [Nautilus] The slot's offset may be too large for the instruction (`loadAddressOf()` is handled below).
++      if (stackMemIndex != Globals::kNotFound && inst->realId() != Inst::kIdAdr)
++        ASMJIT_PROPAGATE(legalizeStackMemOffset(cc(), inst, stackMemIndex));
++
+       // Rewrite `loadAddressOf()` construct.
+       if (inst->realId() == Inst::kIdAdr && inst->opCount() == 2 && inst->op(1).isMem()) {
+         BaseMem mem = inst->op(1).as<BaseMem>();

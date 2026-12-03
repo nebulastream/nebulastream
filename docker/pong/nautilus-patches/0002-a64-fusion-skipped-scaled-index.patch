@@ -1,0 +1,37 @@
+Fix A64 address fusion reading skipped scaled indices from the frame.
+
+nebulastream/nautilus PR #602, commit 3897df26. Drop once the nautilus that NES uses contains it.
+
+diff --git a/nautilus/src/nautilus/compiler/backends/asmjit/A64LoweringProvider.cpp b/nautilus/src/nautilus/compiler/backends/asmjit/A64LoweringProvider.cpp
+index e0014bd4..6a06e2e9 100644
+--- a/nautilus/src/nautilus/compiler/backends/asmjit/A64LoweringProvider.cpp
++++ b/nautilus/src/nautilus/compiler/backends/asmjit/A64LoweringProvider.cpp
+@@ -528,7 +528,12 @@ void AsmJitLoweringProvider::LoweringContext::computeFusionUses(const ir::Functi
+ 		for (const auto* op : block->getOperations()) {
+ 			const auto* load = ir::dyn_cast<ir::LoadOperation>(op);
+ 			const auto* store = ir::dyn_cast<ir::StoreOperation>(op);
+-			const auto parts = ir::dyn_cast<ir::AddOperation>(op) != nullptr ? matchAddress(op) : std::nullopt;
++			// A reassociated add never emits itself: its inner add emits nothing
++			// and its outer one reads the remaining operands as registers (see
++			// emitReassociated), so neither can absorb a skipped scaling or cast.
++			const bool reassociated = reassociations_.contains(op) || reassociatedInners_.contains(op);
++			const auto parts =
++			    ir::dyn_cast<ir::AddOperation>(op) != nullptr && !reassociated ? matchAddress(op) : std::nullopt;
+ 			const auto scaled = matchScaled(op);
+ 			for (const auto* in : op->getInputs()) {
+ 				uint8_t allowed = 0;
+@@ -1452,10 +1457,12 @@ void AsmJitLoweringProvider::LoweringContext::visitAdd(ir::AddOperation* op, Reg
+ 			return;
+ 		}
+ 		// A scaled index whose scaling was skipped, or a widened 32-bit index
+-		// whose cast was skipped: one shifted- or extended-register add.
++		// whose cast was skipped: one shifted- or extended-register add. A
++		// skipped scaling can have a shift of zero (`x * 1`, `x << 0`), so test
++		// for the skip itself: the index is then the scaling's input.
+ 		if (parts->offset != nullptr) {
+ 			const auto [indexOp, shift] = addressIndex(*parts);
+-			if (shift != 0 || isDeferredAddressPart(indexOp)) {
++			if (indexOp != parts->offset || isDeferredAddressPart(indexOp)) {
+ 				auto base = gpOperand(parts->base, frame);
+ 				auto index = indexOperand(indexOp, frame);
+ 				if (index.extended && shift <= 4) {

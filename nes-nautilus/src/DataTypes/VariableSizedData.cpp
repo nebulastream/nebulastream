@@ -83,7 +83,9 @@ nautilus::val<bool> VariableSizedData::operator==(const VariableSizedData& rhs) 
     {
         const auto varSizedData = getContent();
         const auto rhsVarSizedData = rhs.getContent();
-        result = nautilus::memcmp(varSizedData, rhsVarSizedData, size) == 0;
+        /// Newer nautilus versions declare memcmp for val<const void*> as well as for val<void*>; the content pointer
+        /// converts to both, so it is passed as val<void*>, which every version accepts.
+        result = nautilus::memcmp(nautilus::val<void*>(varSizedData), nautilus::val<void*>(rhsVarSizedData), size) == 0;
     }
     return result;
 }
