@@ -25,7 +25,6 @@
 #include <OutputFormatters/OutputFormatterUtil.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
-#include <rapidcheck/shrink/Shrink.h>
 #include <ValueSerializerRegistry.hpp>
 #include <function.hpp>
 #include <val_arith.hpp>
