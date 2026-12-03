@@ -23,6 +23,13 @@ def _archive_with_submodules_impl(rctx):
         result = rctx.execute(["patch", "-p1", "--forward", "--batch", "-d", directory, "-i", str(rctx.path(patch))])
         if result.return_code != 0:
             fail("cannot apply {} in {}:\n{}{}".format(patch, directory, result.stdout, result.stderr))
+    # Bazel files of the sources (e.g. nlohmann_json's) would make their directories packages of their own, which the
+    # root package's glob(["**"]) leaves out.
+    result = rctx.execute(["find", ".", "-mindepth", "2", "(", "-name", "BUILD", "-o", "-name", "BUILD.bazel", "-o",
+                           "-name", "WORKSPACE", "-o", "-name", "WORKSPACE.bazel", "-o", "-name", "MODULE.bazel", ")",
+                           "-delete"])
+    if result.return_code != 0:
+        fail("cannot remove the Bazel files of the sources: " + result.stderr)
     rctx.file("BUILD.bazel", rctx.read(rctx.attr.build_file))
 
 archive_with_submodules = repository_rule(
