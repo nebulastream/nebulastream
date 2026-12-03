@@ -26,6 +26,7 @@
 #include <ostream>
 #include <stop_token>
 #include <string>
+#include <system_error>
 
 #include <Configurations/ConfigField.hpp>
 #include <Configurations/ConfigLiteral.hpp>
@@ -76,6 +77,14 @@ FileSource::FileSource(const FileSourceConfig& config) : filePath(config.filePat
 
 void FileSource::open(std::shared_ptr<AbstractBufferProvider>)
 {
+    std::error_code error;
+    const auto status = std::filesystem::status(filePath, error);
+    if (std::filesystem::exists(status) && !std::filesystem::is_regular_file(status)
+        && !std::filesystem::equivalent(filePath, "/dev/null", error))
+    {
+        throw CannotOpenSource("Expected a regular file: {}", filePath);
+    }
+
     this->inputFile = std::ifstream(this->filePath, std::ios::binary);
     if (not this->inputFile)
     {

@@ -183,12 +183,12 @@ private:
         std::unique_ptr<NES::Source> inner;
         try
         {
-            const auto sourceFactory = NES::SourceRegistry::instance().find(descriptor->getSourceType().asCanonicalString());
-            if (!sourceFactory)
+            const auto sourceEntry = NES::SourceRegistry::instance().find(descriptor->getSourceType().asCanonicalString());
+            if (!sourceEntry)
             {
                 throw UnknownSourceType("unknown source descriptor type: {}", descriptor->getSourceType());
             }
-            inner = (*sourceFactory)(*descriptor);
+            inner = sourceEntry->create(*descriptor);
         }
         catch (const Exception& ex)
         {

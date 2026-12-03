@@ -29,6 +29,7 @@
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Sources/LogicalSource.hpp>
+#include <Sources/SourceBoundedness.hpp>
 #include <Util/Any.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/Reflection.hpp>
@@ -67,6 +68,12 @@ const Schema<UnqualifiedUnboundField, Ordered>& SourceDescriptor::getSchema() co
 const Identifier& SourceDescriptor::getSourceType() const
 {
     return pluginSourceConfig.getType();
+}
+
+SourceBoundedness SourceDescriptor::getBoundedness() const
+{
+    const auto entry = SourceConfigRegistry::instance().find(getSourceType().asCanonicalString());
+    return entry && entry->boundedness ? entry->boundedness(getPluginData()) : SourceBoundedness::Unknown;
 }
 
 InputFormatterDescriptor SourceDescriptor::getInputFormatterDescriptor() const

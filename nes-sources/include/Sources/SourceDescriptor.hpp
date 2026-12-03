@@ -35,6 +35,7 @@
 #include <Identifiers/Identifiers.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
+#include <Sources/SourceBoundedness.hpp>
 #include <Util/Any.hpp>
 #include <Util/Logger/Formatter.hpp>
 #include <Util/Logger/Logger.hpp>
@@ -88,6 +89,7 @@ public:
     friend std::ostream& operator<<(std::ostream& out, const SourceDescriptor& descriptor);
 
     [[nodiscard]] const Identifier& getSourceType() const;
+    [[nodiscard]] SourceBoundedness getBoundedness() const;
     [[nodiscard]] const Identifier& getInputFormatType() const;
     [[nodiscard]] InputFormatterDescriptor getInputFormatterDescriptor() const;
 
