@@ -12,7 +12,8 @@
 
 """How steps 3-5 scale with the threads of one free-threaded CPython: each thread runs one window of the recording (kaggle_m4.run_video).
 A line per thread count with the seconds until all are done and the CPU seconds per window. Without waiting between the threads, the
-seconds stay the same. Usage: python3.14t ft_scaling.py THREADS[,THREADS...] [counters]   (counters: with kaggle_tracking.PROFILING)"""
+seconds stay the same. Usage: python3.14t ft_scaling.py THREADS[,THREADS...] [counters] [numpy]   (counters: with kaggle_tracking.PROFILING, numpy:
+with the functions of kaggle_numpy)"""
 
 import base64
 import json
@@ -28,6 +29,7 @@ import kaggle_tracking  # noqa: E402
 
 kaggle_tracking.PROFILING = "counters" in sys.argv[2:]
 sys.path.insert(0, os.path.join(here, "cases"))
+if "numpy" in sys.argv[2:]: import kaggle_numpy  # noqa: E402
 import window_replay  # noqa: E402
 
 line = json.loads(open(os.path.join(here, "cases/generated/window_replay_inputs.jsonl")).readline())
