@@ -506,7 +506,7 @@ class Generator:
                     deps.append("//%s:%s-%s-%s" % (self.package_of(owner), owner["name"], rname, r["suffix"]))
         attrs = ['    name = "%s",' % t["name"]]
         # Test utilities: what links nes-test-util (testonly, hand-written) may only be used by tests.
-        if kind == "cc_library" and "nes-test-util" in self.link_closure(t["name"]):
+        if kind in ("cc_library", "cc_binary") and "nes-test-util" in self.link_closure(t["name"]):
             attrs.append("    testonly = True,")
         attrs.append('    srcs = %s + glob(["**/*.hpp", "**/*.h", "**/*.inc"], allow_empty = True),' % fmt(sorted(srcs), 4))
         # Bazel tokenizes defines like a shell: quotes in values need backslashes.

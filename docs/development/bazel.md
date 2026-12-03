@@ -38,6 +38,11 @@ bazel test --config=remote --config=release //...                               
 bazel test --config=release --test_tag_filters=docker //...                       # the Docker Compose tests
 ```
 
+The connection tests (nes-conn-test) are `nes_conn_test` targets of the connectors' packages (`bazel/conn_test.bzl`),
+as `add_conn_test`: `conntest-<Name>-configs` runs like any test, the battery `conntest-<Name>` is tagged `docker` (and
+needs `NES_DEV_IMAGE`). `//nes-conn-test:conntest-runner-tests` runs the runner's own tests with the Python packages of
+`uv.lock`; after a change of `uv.lock`, export them again (the command is in `MODULE.bazel`).
+
 The systest binary also runs on its own, from the repository root (it finds the test files and test data by relative
 paths); its logs and result files go to `bazel-systest/`:
 
@@ -112,7 +117,7 @@ While both build systems exist, the BUILD files of the C++ components come from 
 mkdir -p cmake-build-release-libstdcxx-none/.cmake/api/v1/query && touch cmake-build-release-libstdcxx-none/.cmake/api/v1/query/codemodel-v2
 cmake --preset nes-release-libstdcxx-none                       # writes the target graph
 python3 bazel/tools/cmake_to_bazel.py cmake-build-release-libstdcxx-none systest nes-unit-tests \
-    nes-single-node-worker nes-cli nes-repl nes-repl-embedded
+    nes-single-node-worker nes-cli nes-repl nes-repl-embedded conntest-harness conntest-config-test
 ```
 
 The script writes, for every library that the given targets need, a `cc_library` with its sources, a header library per
