@@ -16,6 +16,7 @@ native-image compiles and links with the C++ toolchain's compiler (not the host'
 """
 
 load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cc_toolchain", "use_cc_toolchain")
+load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 
 def _native_shared_library_impl(ctx):
     name = ctx.attr.library_name
@@ -28,23 +29,35 @@ def _native_shared_library_impl(ctx):
     ]]
     native_image = ctx.file._native_image
     cc_toolchain = find_cc_toolchain(ctx)
+    # native-image links -lz: zlib from source (@zlib), as libz.a in a directory on the library path.
+    zlib = [
+        library.pic_static_library or library.static_library
+        for linker_input in ctx.attr._zlib[CcInfo].linking_context.linker_inputs.to_list()
+        for library in linker_input.libraries
+    ][0]
     ctx.actions.run_shell(
         outputs = [library] + headers,
-        inputs = depset([ctx.file.jar], transitive = [ctx.attr._graalvm[DefaultInfo].files, cc_toolchain.all_files]),
+        inputs = depset([ctx.file.jar, ctx.file._unwind, zlib], transitive = [ctx.attr._graalvm[DefaultInfo].files, cc_toolchain.all_files]),
         command = """
             set -e
             out=$(pwd)/{out_dir}
             # native-image keeps its caches and temporary files in HOME.
             export HOME=$(mktemp -d)
+            mkdir -p "$HOME/zlib" && ln -s "$(pwd)/{zlib}" "$HOME/zlib/libz.a"
             {native_image} --shared --silent -cp {jar} -o "$out/{name}" \\
                 --native-compiler-path="$(pwd)/{compiler}" \\
                 --native-compiler-options=--sysroot="$(pwd)/{sysroot}" \\
-                --native-compiler-options=-fuse-ld=mold --native-compiler-options=-B"$(pwd)/{mold}"
+                --native-compiler-options=-fuse-ld=mold --native-compiler-options=-B"$(pwd)/{mold}" \\
+                --native-compiler-options=-rtlib=compiler-rt --native-compiler-options=-unwindlib=libunwind \\
+                --native-compiler-options=-L"$(pwd)/{unwind}" --native-compiler-options=-L"$HOME/zlib"
         """.format(
             compiler = cc_toolchain.compiler_executable,
             mold = ctx.file._mold.dirname,
             # native-image runs the compiler itself, without the flags of the toolchain: it would use the host's headers.
             sysroot = cc_toolchain.sysroot,
+            # As the toolchain's links (MODULE.bazel): compiler-rt and LLVM's libunwind, as the sysroot has no libgcc.
+            unwind = ctx.file._unwind.dirname,
+            zlib = zlib.path,
             out_dir = library.dirname,
             native_image = native_image.path,
             jar = ctx.file.jar.path,
@@ -70,6 +83,8 @@ native_shared_library = rule(
         "_graalvm": attr.label(default = "@graalvm//:files"),
         "_native_image": attr.label(default = "@graalvm//:native_image", allow_single_file = True),
         "_mold": attr.label(default = "@mold//:bin/mold", allow_single_file = True),
+        "_zlib": attr.label(default = "@zlib"),
+        "_unwind": attr.label(default = "@llvm_unwind//:libunwind.a", allow_single_file = True),
     },
     toolchains = use_cc_toolchain(),
     fragments = ["cpp"],

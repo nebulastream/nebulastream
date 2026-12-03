@@ -73,6 +73,8 @@ def _unwind_library_impl(rctx):
     srcs = ["libunwind.a", "libgcc_s.so"],
     visibility = ["//visibility:public"],
 )
+
+exports_files(["libunwind.a", "libgcc_s.so"])
 """)
 
 unwind_library = repository_rule(

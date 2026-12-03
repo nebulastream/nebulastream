@@ -51,7 +51,7 @@ llvm.toolchain(
     # libunwind, built from source (@llvm_unwind, below).
     extra_link_flags = {"": [
         "-fuse-ld=mold",
-        "-Bexternal/+http_archive+mold/bin",
+        "-Bexternal/+mold_linker+mold/bin",
         "-rtlib=compiler-rt",
         "-unwindlib=libunwind",
         "-Lexternal/+unwind_library+llvm_unwind",
@@ -362,11 +362,24 @@ bazel_dep(name = "rules_shell", version = "0.10.0")
 bazel_dep(name = "apple_support", version = "2.13.0", repo_name = "build_bazel_apple_support")
 
 # mold, the linker of the C++ toolchain (llvm.toolchain above); the version of the CI images (docker/dependency).
-http_archive(
+mold_linker = use_repo_rule("//bazel:mold.bzl", "mold_linker")
+
+mold_linker(
     name = "mold",
-    build_file_content = """filegroup(name = "files", srcs = glob(["bin/*"]), visibility = ["//visibility:public"])
-exports_files(["bin/mold"])""",
     sha256 = "a3696680d99e692970590a178bc3a33d78d60d1c6dc9db7a11b557b02b751f5d",
     strip_prefix = "mold-2.41.0-x86_64-linux",
-    urls = ["https://github.com/rui314/mold/releases/download/v2.41.0/mold-2.41.0-x86_64-linux.tar.gz"],
+    url = "https://github.com/rui314/mold/releases/download/v2.41.0/mold-2.41.0-x86_64-linux.tar.gz",
+)
+
+# The loader and libraries that mold runs with (bazel/mold.bzl): Ubuntu 26.04's, from Ubuntu's snapshot service. Only
+# mold's runtime: the binaries of the build link against the sysroot above.
+deb_sysroot = use_repo_rule("//bazel:sysroot.bzl", "deb_sysroot")
+
+deb_sysroot(
+    name = "mold_runtime",
+    packages = {
+        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/g/gcc-16/libatomic1_16-20260322-1ubuntu1_amd64.deb": "sha512-gz2hSDqAiJqi4x876HS0UcnXVsPjie8T2R7Gx3Iz73puh1/4u00VHIMFYgBu7PRR4BbphUvWg74LMCiq2H3/Kw==",
+        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/g/gcc-16/libgcc-s1_16-20260322-1ubuntu1_amd64.deb": "sha512-o06T8lPKkL0zHF7uVjvm68wU2/CBR+grlHn5cv5WbIMmO2RONIdXrxhT+GY8uMojSeLAE+Sgyg4+o9YxKXV2sg==",
+        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/g/glibc/libc6_2.43-2ubuntu2.7_amd64.deb": "sha512-rMa7fKtJ4B1C2UxWPoWLGoOU216C30XNp8F9LrvicEpfiejvdm/CaStkdHtRHAb/xxQ3F9WrycOi+b1RTTswxg==",
+    },
 )
