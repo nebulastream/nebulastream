@@ -20,6 +20,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include <Codecs/DecoderDescriptor.hpp>
 #include <DataTypes/UnboundField.hpp>
 #include <Functions/FieldAccessLogicalFunction.hpp>
 #include <Functions/LogicalFunction.hpp>
@@ -102,6 +103,9 @@ public:
         Windowing::TimeCharacteristic rightCharacteristic);
 
     static LogicalPlan addInferModel(Identifier modelName, const LogicalPlan& childPlan);
+
+    /// The plan must read a source, whose bytes the decoder decodes before the source's input formatter parses them.
+    static LogicalPlan addDecoder(DecoderDescriptor decoder, const LogicalPlan& sourcePlan);
 
     static LogicalPlan addSink(Identifier sinkName, const LogicalPlan& queryPlan);
     static LogicalPlan addAnonymousSink(

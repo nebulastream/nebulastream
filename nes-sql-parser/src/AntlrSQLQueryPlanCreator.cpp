@@ -33,6 +33,7 @@
 #include <AntlrSQLParser.h>
 #include <ParserRuleContext.h>
 #include <AntlrSQLParser/AntlrSQLHelper.hpp>
+#include <Codecs/DecoderDescriptor.hpp>
 #include <Configurations/ConfigField.hpp>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/DataTypeProvider.hpp>
@@ -814,18 +815,26 @@ void AntlrSQLQueryPlanCreator::exitPrimaryQuery(AntlrSQLParser::PrimaryQueryCont
         {
             return std::move(helpers.top().queryPlans[0]);
         }
-        if (!helpers.top().getSource().has_value())
+        auto sourcePlan = [&]
         {
-            const auto anonymousSourceConfig = helpers.top().getAnonymousSourceConfig();
-            if (!anonymousSourceConfig.has_value())
+            if (!helpers.top().getSource().has_value())
             {
-                throw InvalidQuerySyntax("Neither named source or anonymous source specified");
+                const auto anonymousSourceConfig = helpers.top().getAnonymousSourceConfig();
+                if (!anonymousSourceConfig.has_value())
+                {
+                    throw InvalidQuerySyntax("Neither named source or anonymous source specified");
+                }
+                auto [generalConfig, pluginSourceConfig, pluginInputFormatterConfig, schema] = anonymousSourceConfig.value();
+                return LogicalPlanBuilder::createLogicalPlan(
+                    std::move(generalConfig), std::move(pluginSourceConfig), std::move(pluginInputFormatterConfig), std::move(schema));
             }
-            auto [generalConfig, pluginSourceConfig, pluginInputFormatterConfig, schema] = anonymousSourceConfig.value();
-            return LogicalPlanBuilder::createLogicalPlan(
-                std::move(generalConfig), std::move(pluginSourceConfig), std::move(pluginInputFormatterConfig), std::move(schema));
+            return LogicalPlanBuilder::createLogicalPlan(helpers.top().getSource().value());
+        }();
+        if (const auto& decoder = helpers.top().decoder)
+        {
+            return LogicalPlanBuilder::addDecoder(*decoder, sourcePlan);
         }
-        return LogicalPlanBuilder::createLogicalPlan(helpers.top().getSource().value());
+        return sourcePlan;
     }();
 
     for (auto whereExpr = helpers.top().getWhereClauses().rbegin(); whereExpr != helpers.top().getWhereClauses().rend(); ++whereExpr)
@@ -1557,6 +1566,24 @@ LogicalPlan buildModelInferencePlan(AntlrSQLParser::ModelInferenceSourceContext*
 
     return LogicalPlanBuilder::addInferModel(std::move(modelName), childPlan);
 }
+}
+
+/// The input has been processed: a source name or an inline source set the query's source, which the decoder reads.
+void AntlrSQLQueryPlanCreator::exitDecoderSource(AntlrSQLParser::DecoderSourceContext* context)
+{
+    if (dynamic_cast<AntlrSQLParser::DecodedRelationContext*>(context->input) != nullptr)
+    {
+        throw InvalidQuerySyntax("A source can have only one decoder, but got {}", context->getText());
+    }
+    if (dynamic_cast<AntlrSQLParser::NamedSourceContext*>(context->input) == nullptr
+        and dynamic_cast<AntlrSQLParser::AnonymousDefinedSourceContext*>(context->input) == nullptr)
+    {
+        throw InvalidQuerySyntax(
+            "A decoder reads the bytes of a source, so its input must be a source name or an inline source, but got {}",
+            context->input->getText());
+    }
+    helpers.top().decoder = unwrapOrThrow(DecoderDescriptor::create(bindIdentifier(context->decoder)));
+    AntlrSQLBaseListener::exitDecoderSource(context);
 }
 
 void AntlrSQLQueryPlanCreator::exitModelInferenceRelation(AntlrSQLParser::ModelInferenceRelationContext* context)

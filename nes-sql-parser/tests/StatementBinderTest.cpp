@@ -119,6 +119,21 @@ TEST_F(StatementBinderTest, AnonymousSinkWithoutHostIsRejected)
     EXPECT_TRUE(std::string{statement.error().what()}.contains("SINK.HOST"));
 }
 
+TEST_F(StatementBinderTest, DecoderOfUnknownTypeIsRejected)
+{
+    const auto statement = binder->parseAndBindSingle("SELECT * FROM BROTLI(inputStream) INTO outputStream");
+    ASSERT_FALSE(statement.has_value());
+    EXPECT_EQ(statement.error().code(), ErrorCode::UnknownPluginType);
+}
+
+/// A decoder reads the bytes of a source, but a subquery outputs tuples.
+TEST_F(StatementBinderTest, DecoderOfSubqueryIsRejected)
+{
+    const auto statement = binder->parseAndBindSingle("SELECT * FROM ZSTD((SELECT * FROM inputStream)) INTO outputStream");
+    ASSERT_FALSE(statement.has_value());
+    EXPECT_EQ(statement.error().code(), ErrorCode::InvalidQuerySyntax);
+}
+
 TEST_F(StatementBinderTest, BindQueryWithNegativeTypedFloatLiteralInWherePredicate)
 {
     const std::string queryString = "SELECT a FROM inputStream WHERE b > FLOAT64(-0.5) AND b < FLOAT64(0.5) INTO outputStream";

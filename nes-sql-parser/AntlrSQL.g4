@@ -173,6 +173,7 @@ relationPrimary
     | inlineTable                             #inlineTableDefault2
     | anonymousSource                         #anonymousDefinedSource
     | modelInferenceSource                    #modelInferenceRelation
+    | decoderSource                           #decodedRelation
     ;
 
 modelInferenceSource
@@ -187,6 +188,12 @@ modelInferenceInput
 
 anonymousSource
     : type=identifier '(' parameters=namedConfigExpressionSeq ')'
+    ;
+
+/// A decoder as a table function, which reads the bytes of a source before the source's input formatter parses them.
+/// Example: `ZSTD(stream)` or `ZSTD(File(...))`. The parser rejects every input but a source name or an inline source.
+decoderSource
+    : decoder=identifier '(' input=relationPrimary ')'
     ;
 
 schema: SCHEMA schemaDefinition
