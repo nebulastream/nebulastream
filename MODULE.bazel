@@ -501,7 +501,15 @@ pip.parse(
     python_version = "3.13",
     requirements_lock = "//bazel/python:requirements_lock.txt",
 )
-use_repo(pip, "nes_pip")
+
+# The Python packages of the connection tests' runner (nes-conn-test): uv.lock, exported with
+# uv export --frozen --all-packages --no-emit-workspace --no-header --format requirements-txt --python 3.13
+pip.parse(
+    hub_name = "conntest_pip",
+    python_version = "3.13",
+    requirements_lock = "//bazel/python:conntest_requirements_lock.txt",
+)
+use_repo(pip, "conntest_pip", "nes_pip")
 bazel_dep(name = "rules_shell", version = "0.10.0")
 bazel_dep(name = "apple_support", version = "2.13.0", repo_name = "build_bazel_apple_support")
 

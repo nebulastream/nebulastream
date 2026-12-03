@@ -111,6 +111,7 @@ filegroup(
 # The runner of the systest targets (nes-systests/BUILD.bazel).
 exports_files([
     "protoc_with_wkt.sh",
+    "run_pytest.py",
     "run_bats.sh",
     "run_systest.sh",
 ])

@@ -100,6 +100,7 @@ VENDORED_FILES = {
     # pip's requirement files of the Bazel build (ovc for the inference systests): a list and its generated lock.
     "bazel/python/requirements.in",
     "bazel/python/requirements_lock.txt",
+    "bazel/python/conntest_requirements_lock.txt",
     # TensorFlow SavedModel checkpoint shards have no usable suffix (`.index`,
     # `.data-00000-of-00001`); they are binary fixtures for ModelLoaderTest.
     "nes-inference/tests/testdata/tiny_savedmodel/variables/variables.index",
