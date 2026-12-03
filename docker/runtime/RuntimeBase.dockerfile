@@ -9,6 +9,10 @@ FROM ubuntu:26.04
 ARG LLVM_TOOLCHAIN_VERSION=22
 ARG GRPC_HEALTH_PROBE_VERSION=v0.4.52
 
+# One interruption of the Ubuntu archive fails every image build that runs at that moment.
+# apt retries a failed download 10 times instead of 3, waiting from 1 s up to 30 s, which covers about 3 minutes instead of 7 s.
+RUN echo 'Acquire::Retries "10";' > /etc/apt/apt.conf.d/80-retries
+
 RUN apt update -y && apt install curl wget gpg -y \
     && curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /etc/apt/keyrings/llvm-snapshot.gpg \
     && chmod a+r /etc/apt/keyrings/llvm-snapshot.gpg \
@@ -18,7 +22,9 @@ RUN apt update -y && apt install curl wget gpg -y \
     && apt install -y libc++1 libc++abi1 \
     && apt clean && rm -rf /var/lib/apt/lists/*
 
-RUN wget -qO/bin/grpc_health_probe https://github.com/grpc-ecosystem/grpc-health-probe/releases/download/${GRPC_HEALTH_PROBE_VERSION}/grpc_health_probe-linux-$(dpkg --print-architecture) \
+# GitHub sometimes rejects the download link of a release asset (HTTP 618, `jwt:expired`), and a retry gets a new link.
+# wget and plain `--retry` do not retry an unknown status, so this needs curl's `--retry-all-errors`.
+RUN curl -fsSL --retry 5 --retry-all-errors -o /bin/grpc_health_probe https://github.com/grpc-ecosystem/grpc-health-probe/releases/download/${GRPC_HEALTH_PROBE_VERSION}/grpc_health_probe-linux-$(dpkg --print-architecture) \
     && chmod +x /bin/grpc_health_probe
 
 # Install the OpenVINO converter for ML inference model import at runtime.
