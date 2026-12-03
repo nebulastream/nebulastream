@@ -10,9 +10,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Generates the systests for the Pong demo's rules: Q2 + Q2b (ASOF self-join history, event rules) and Q8 (running goal
-count with the shifted sliding window), on a crafted feature sequence. Expected values come from a Python version of
-the rules, which also checks the scenes' intended events.
+"""Generates the systests for the Pong demo's rules: Q2 + Q2b (ASOF self-join history, event rules), Q8 (running goal
+count with the shifted sliding window) and Q4 (reaction times), on crafted feature sequences. Expected values come from a
+Python version of the rules (for Q4, pong.Reactions), which also checks the scenes' intended results.
 
 Run from the repository root: `uv run --no-project --with numpy --with av python demo/pong/systests/gen_rules.py`.
 """
@@ -25,6 +25,10 @@ sys.path.insert(0, str(REPO / "demo" / "pong"))
 import pong  # noqa: E402
 
 GAP = 4  # absent frames between scenes, so that no rule sees two scenes at once
+FEAT_DDL = (
+    "CREATE LOGICAL SOURCE feat(frame INT64 NOT NULL, ball_found UINT64 NOT NULL, ball_x FLOAT64 NOT NULL, ball_y FLOAT64 NOT NULL, "
+    "p1_found UINT64 NOT NULL, p1_y FLOAT64 NOT NULL, p2_found UINT64 NOT NULL, p2_y FLOAT64 NOT NULL);"
+)
 
 
 def scenes():
@@ -88,10 +92,68 @@ def reference_events(rows, q):
     return out
 
 
+def reaction_scenes():
+    """Scenes for Q4, as feature rows. The ball moves 10 px a frame, a paddle 12 px; between scenes the ball is gone."""
+    rows = []
+    pad = {1: 240.0, 2: 240.0}
+
+    def add(x, d1=0, d2=0):
+        pad[1] += d1
+        pad[2] += d2
+        rows.append({"frame": len(rows), "ball_found": int(x is not None), "ball_x": float(x if x is not None else 0.5), "ball_y": 240.0,
+                     "p1_found": 1, "p1_y": pad[1], "p2_found": 1, "p2_y": pad[2]})
+
+    def gap(n=6):
+        for _ in range(n):
+            add(None)
+
+    def rally(right, left, moves=None):
+        """The ball moves right for `right` frames, then left for `left`: the turn toward P1 is the first left frame.
+        `moves` maps a frame offset from that turn to (d1, d2)."""
+        moves = moves or {}
+        xs = [300 + 10 * i for i in range(right)] + [300 + 10 * (right - 1) - 10 * k for k in range(1, left + 1)]
+        for i, x in enumerate(xs):
+            add(x, *moves.get(i - right, (0, 0)))
+
+    gap()
+    # A: P1 starts 3 frames after the turn toward it: a reaction of 3.
+    rally(8, 10, {k: (12, 0) for k in (3, 4, 5)})
+    gap()
+    # B: a serve toward P2 (shown for 3 frames, then moving right); P2 starts after 4 frames: a reaction of 4. P1 starts
+    # too, but the ball moves away from it: no reaction.
+    for i in range(14):
+        add(320 + 10 * max(0, i - 2), -12 if i in (5, 6) else 0, 12 if i in (7, 8, 9) else 0)  # the turn is frame 3
+    gap()
+    # C: P1 is still moving at the turn toward it, stops, starts again: no reaction.
+    rally(8, 12, {k: (-12, 0) for k in (-2, -1, 0, 6, 7)})
+    gap()
+    # D: P1 starts after 2 frames, stops and starts again: only the first start is a reaction (2).
+    rally(8, 12, {k: (12, 0) for k in (2, 3, 7, 8)})
+    gap()
+    # E: the ball turns back toward P2 before P1 moves; P1 starts later: no reaction. P2 starts 5 frames after the turn
+    # toward it: a reaction of 5.
+    xs = [300 + 10 * i for i in range(8)] + [370 - 10 * k for k in range(1, 5)] + [330 + 10 * k for k in range(1, 12)]
+    for i, x in enumerate(xs):
+        turn_p2 = 12  # the first frame moving right again
+        add(x, -12 if i in (14, 15) else 0, -12 if i in (turn_p2 + 5, turn_p2 + 6) else 0)
+    gap()
+    # F: the ball leaves the field before P1 moves; P1 starts after that: no reaction.
+    rally(8, 4)
+    add(None)
+    add(None, 12)
+    add(None, 12)
+    gap()
+    # G: P2 hits a ball it did not move for and starts back in the frame of the turn: no reaction for P2 (before the
+    # fix it paired with the turn toward P2 at the scene's start). P1 reacts after 3 frames.
+    rally(8, 10, {0: (0, -12), 1: (0, -12), 3: (-12, 0), 4: (-12, 0)})
+    gap()
+    assert all(60 <= r[f"p{p}_y"] <= 420 for r in rows for p in (1, 2))
+    return rows
+
+
 def feat_source(rows):
     lines = [
-        "CREATE LOGICAL SOURCE feat(frame INT64 NOT NULL, ball_found UINT64 NOT NULL, ball_x FLOAT64 NOT NULL, ball_y FLOAT64 NOT NULL, "
-        "p1_found UINT64 NOT NULL, p1_y FLOAT64 NOT NULL, p2_found UINT64 NOT NULL, p2_y FLOAT64 NOT NULL);",
+        FEAT_DDL,
         "CREATE PHYSICAL SOURCE FOR feat TYPE File;",
         "ATTACH INLINE",
     ]
@@ -170,6 +232,37 @@ def main():
     )
     (REPO / "nes-systests/windows/SlidingWindowRunningCount.test").write_text(count)
     print("q8 rows", len(expected))
+
+    # Q4 over Q2, on its own scenes.
+    rrows = reaction_scenes()
+    reactions = pong.reactions(rrows)
+    assert [(r["player"], r["frames"]) for r in reactions] == [(1, 3), (2, 4), (1, 2), (2, 5), (1, 3)], reactions
+    q4 = q.q4_reaction().replace("FROM hist", f"FROM ({q2})").replace("INTO reaction_out", "INTO reaction")
+    reaction = "\n".join(
+        [
+            "# name: operator/join/AsOfJoinPongReaction.test",
+            "# description: The Pong demo's reaction times (pong.py, query Q4 over Q2's history): the frames from the ball turning",
+            "# toward a player, while their paddle stands still, to the paddle's first start. Each start looks up its player's",
+            "# latest event with an equality ASOF join, in a UNION of both players. Crafted scenes: reactions after a rally and",
+            "# a serve, a paddle moving at the turn, a second start, a turn away, the ball leaving, a start in the turn's own frame.",
+            "# Generated, with a Python version of the definition as the reference.",
+            "# groups: [Join, StreamTableJoin, Union, Conditional]",
+            "",
+            FEAT_DDL,
+            "CREATE PHYSICAL SOURCE FOR feat TYPE File;",
+            "ATTACH INLINE",
+            *[f"{r['frame']},{r['ball_found']},{r['ball_x']},{r['ball_y']},1,{r['p1_y']},1,{r['p2_y']}" for r in rrows],
+            "",
+            "CREATE SINK reaction(player INT64 NOT NULL, turn_frame INT64 NOT NULL, frame INT64 NOT NULL, frames INT64 NOT NULL) TYPE File;",
+            "",
+            q4 + ";",
+            "----",
+            *[f"{r['player']} {r['turn_frame']} {r['frame']} {r['frames']}" for r in reactions],
+            "",
+        ]
+    )
+    (REPO / "nes-systests/operator/join/AsOfJoinPongReaction.test").write_text(reaction)
+    print("q4 reactions", reactions)
 
 
 main()

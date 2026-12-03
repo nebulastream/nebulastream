@@ -16,6 +16,7 @@ pong.py ──JSON over TCP──► TCP sources loc_ball, loc_p1, loc_p2 (only 
                                     Q2   feat ASOF JOIN feat (×3)   ─► pipe hist
                                          ├─ Q2b goal / paddle_hit / wall_bounce   ──► events     :27101
                                          ├─ Q3  stats per 10 s (tumbling window)   ──► stats      :27102
+                                         ├─ Q4  reaction times (ASOF JOIN hist)    ──► reaction   :27104
                                          ├─ Q5  referee: award_point               ──► cmd_award  :27200
                                          ├─ Q6  player 2: predicted intercept      ──► cmd_p2     :27201
                                          └─ Q7 score read (7-segment) | Q8 score count ──► score  :27103
@@ -110,16 +111,35 @@ N toggles the NES panel, Esc quits. `uv run pong.py --help` lists the rest.
 | `--nes` | Queries | NES affects the game |
 |---|---|---|
 | `off` | none | – |
-| `monitor` | Q1–Q3 | never: its results appear only in the NES panel and in eval |
-| `referee` | Q1–Q3, Q5 | the game has an external referee and waits for NES's `award_point` |
-| `player` | Q1–Q3, Q6 | NES alone drives paddle 2 (no AI fallback) |
-| `both` (default) | Q1–Q3, Q5, Q6 | both |
+| `monitor` | Q1–Q4 | never: its results appear only in the NES panel and in eval |
+| `referee` | Q1–Q4, Q5 | the game has an external referee and waits for NES's `award_point` |
+| `player` | Q1–Q4, Q6 | NES alone drives paddle 2 (no AI fallback) |
+| `both` (default) | Q1–Q4, Q5, Q6 | both |
 
 | `--nes-score` | NES does |
 |---|---|
 | `off` (default) | nothing |
 | `read` | reads both scores from the 7-segment band with `IMAGE_READ_7SEG` (Q7) |
 | `count` | counts its own goals (Q8); with an interactive role, the game displays NES's count |
+
+### Reaction times (Q4)
+
+Q4 measures how fast each player reacts: the time from the ball turning toward them to their paddle starting to
+move. A turn is the first frame that shows the ball moving toward the player again, after the other paddle's hit or
+on a serve; a start is the first frame that shows the paddle moving after a frame in which it stood still. A
+reaction is the first start after a turn at which the paddle stood still. An earlier start, a turn away or the ball
+leaving the field in between ends the turn's chance, so that a paddle returning to the center after its own hit, or
+after a goal, is no reaction. Q4 sends `{player, turn_frame, frame, frames}` per reaction; the panel shows each
+player's latest one next to the truth's, and `eval` compares them with the truth (`Reactions` in `pong.py`, the same
+definition over the true positions) and reports how many frames after the start NES's result arrived.
+
+SQL has no state that remembers a player's latest event, so a start looks it up with an ASOF join over `hist`: every
+`hist` row is on the right side, so that the watermark passes each frame, but only events carry the key that a start
+asks for (`ON one = e_key`). Turns are timed at 2 × frame and starts at 2 × frame + 1, so that a start does not find
+itself and does find a turn of its own frame.
+
+The AI reacts in 3 or 4 frames (`--reaction-ms 100`, plus up to a frame for where in a frame the hit falls), NES as
+player 2 in 1: it sees the turn in its frame, and its command moves the paddle in the next.
 
 ### Objects as location streams: `--nes-locations`
 
@@ -146,7 +166,7 @@ position error of a streamed object is the round trip of its own location.
 ### Ports
 
 The script listens on `--port-base` (default **27000**) plus fixed offsets: video +0, inputs +1/+2, location streams
-+3 (ball), +4 (p1), +5 (p2), features +100, events +101, stats +102, score +103, commands +200/+201. NES connects to them from its container through
++3 (ball), +4 (p1), +5 (p2), features +100, events +101, stats +102, score +103, reactions +104, commands +200/+201. NES connects to them from its container through
 `host.docker.internal`. The default is not 7000 as first planned, because the macOS AirPlay receiver listens there.
 
 ## NES functionality the demo uses
@@ -176,6 +196,10 @@ The script listens on `--port-base` (default **27000**) plus fixed offsets: vide
 In I2, NES as player 2 returned every ball: the default AI misses on purpose (`--aim-error-px 45`), NES's predicted
 intercept doesn't. No video frames were dropped and no tick was late in any run.
 
+Q4 (2026-12-03): a replay of a 180 s AI vs. AI recording found 121 of 121 reactions, each to the frame of the truth's,
+from the video as well as with every object streamed; live, 60 s of AI vs. NES, 46 of 46, each arriving one frame
+after the start (p99).
+
 The Q1a chain (crop, HSV, threshold, opening, blob for three objects, plus two score reads) costs 1.15 ms per 640×480
 frame on one thread (`image-ops-test`).
 
@@ -194,7 +218,8 @@ On the NES side:
 - systests: `function/Bits.test`, `function/Reflect.test`, `function/image/Image.test` (each `IMAGE_*` function on
   small inline images), `function/image/ImagePong.test` (Q1a's chain on a lossless recording through the Video
   source), `operator/join/AsOfJoinPongRules.test` (Q2's ASOF history and Q2b's event rules on crafted scenes, including
-  a ball that vanishes mid-field) and `windows/SlidingWindowRunningCount.test` (Q8's running count on the same scenes).
+  a ball that vanishes mid-field), `windows/SlidingWindowRunningCount.test` (Q8's running count on the same scenes) and
+  `operator/join/AsOfJoinPongReaction.test` (Q4 over Q2 on scenes for each case of the definition).
 
 `testdata/` is regenerated with `pong.py golden --out testdata`, and the systests' expected values with the scripts in
 `systests/` (each names its command). The expected values come from numpy/OpenCV or a Python version of the rules,
@@ -213,5 +238,7 @@ not from NES.
   reach only some of the queries.
 - **NES's TCP source and sinks don't reconnect cleanly**: a restart of the script means restarting the queries, and
   sinks may resend after a reconnect (the script deduplicates by frame).
-- Not done yet: Q4 (input-to-motion latency).
+- **NES doesn't read the players' inputs.** The script publishes each paddle's input (ports +1/+2), but no query reads
+  it: NES sees a paddle only in the video or in its location stream. A paddle position derived from the inputs would
+  need a running sum that stops at the field's edges, which NES cannot express.
 - The `nebulastream` SDK is on TestPyPI only.

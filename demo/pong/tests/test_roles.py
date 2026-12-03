@@ -77,10 +77,10 @@ def started(role, score, locations=()):
 
 
 EXPECTED = {
-    "monitor": {"Q1a", "Q1b", "Q1c", "Q2", "Q2b", "Q3"},
-    "referee": {"Q1a", "Q1b", "Q1c", "Q2", "Q2b", "Q3", "Q5"},
-    "player": {"Q1a", "Q1b", "Q1c", "Q2", "Q2b", "Q3", "Q6"},
-    "both": {"Q1a", "Q1b", "Q1c", "Q2", "Q2b", "Q3", "Q5", "Q6"},
+    "monitor": {"Q1a", "Q1b", "Q1c", "Q2", "Q2b", "Q3", "Q4"},
+    "referee": {"Q1a", "Q1b", "Q1c", "Q2", "Q2b", "Q3", "Q4", "Q5"},
+    "player": {"Q1a", "Q1b", "Q1c", "Q2", "Q2b", "Q3", "Q4", "Q6"},
+    "both": {"Q1a", "Q1b", "Q1c", "Q2", "Q2b", "Q3", "Q4", "Q5", "Q6"},
 }
 
 
@@ -125,7 +125,7 @@ def test_catalog():
     assert config["URL"] == "tcp://host.docker.internal:27000" and config["FORMAT"] == "nut" and config["PTS_TIME_BASE"] == "1/30"
     tcp = [s for s in nes.sinks if s.type == "TCP"]
     ports = {s.name: s.config["SOCKET_PORT"] for s in tcp}
-    assert ports == {"features_out": 27100, "events_out": 27101, "stats_out": 27102, "score_out": 27103, "cmd_award": 27200, "cmd_p2": 27201}
+    assert ports == {"features_out": 27100, "events_out": 27101, "stats_out": 27102, "score_out": 27103, "reaction_out": 27104, "cmd_award": 27200, "cmd_p2": 27201}
     assert all(s.parser_config == {"TYPE": "JSON"} and s.config["SOCKET_HOST"] == "host.docker.internal" for s in tcp)
     assert [p[0] for p in pipes] == ["blobs", "feat", "hist"]
 

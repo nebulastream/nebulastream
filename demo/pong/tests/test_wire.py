@@ -27,7 +27,7 @@ import pong
 def test_port_map():
     cfg = pong.Config()
     assert {k: cfg.port(k) for k in pong.PORT_OFFSETS} == {
-        "video": 27000, "input_p1": 27001, "input_p2": 27002, "loc_ball": 27003, "loc_p1": 27004, "loc_p2": 27005, "features": 27100, "events": 27101, "stats": 27102, "score": 27103,
+        "video": 27000, "input_p1": 27001, "input_p2": 27002, "loc_ball": 27003, "loc_p1": 27004, "loc_p2": 27005, "features": 27100, "events": 27101, "stats": 27102, "score": 27103, "reaction": 27104,
         "cmd_award": 27200, "cmd_p2": 27201,
     }
 
@@ -182,7 +182,8 @@ def test_load_run_matches_every_nes_input(tmp_path):
     with open(tmp_path / "truth.jsonl", "w") as f:
         for frame in range(n + 1):
             # The input that refers to frame r is applied on frame r + 1.
-            f.write(json.dumps({"kind": "state", "frame": frame, "score1": 0, "score2": 0, "p2_input_seq": frame - 1}) + "\n")
+            f.write(json.dumps({"kind": "state", "frame": frame, "score1": 0, "score2": 0, "p2_input_seq": frame - 1, "ball_visible": False,
+                                "ball_x": 320.0, "ball_y": 260.0, "p1_y": 260.0, "p2_y": 260.0}) + "\n")
     with open(tmp_path / "nes.jsonl", "w") as f:
         for ref in range(n):
             f.write(json.dumps({"stream": "cmd_p2", "rec": {"ref_frame": ref, "action": 1}}) + "\n")

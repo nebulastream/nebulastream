@@ -95,10 +95,14 @@ PORT_OFFSETS = {
     "events": 101,
     "stats": 102,
     "score": 103,
+    "reaction": 104,
     "cmd_award": 200,
     "cmd_p2": 201,
 }
 """The wire contract's port map (plan §4.2): port = --port-base + offset. The script listens on all of them."""
+
+NES_STREAMS = ("features", "events", "stats", "score", "reaction", "cmd_award", "cmd_p2")
+"""What NES sends the script, one TCP sink each."""
 
 LOCATION_OBJECTS = ("ball", "p1", "p2")
 """The objects that --nes-locations can take out of the video for NES; p1 is the left paddle, p2 the right one."""
@@ -1439,6 +1443,7 @@ class NesQueries:
                 "WINDOW_START": "UINT64", "WINDOW_END": "UINT64", "HITS1": "INT64", "HITS2": "INT64", "GOALS1": "INT64",
                 "GOALS2": "INT64", "SPEED_SUM": "FLOAT64", "SPEED_N": "INT64", "SPEED_MAX": "FLOAT64"}),
             tcp("score_out", "score", score_cols),
+            tcp("reaction_out", "reaction", {"PLAYER": "INT64", "TURN_FRAME": "INT64", "FRAME": "INT64", "FRAMES": "INT64"}),
             tcp("cmd_award", "cmd_award", {"REF_FRAME": "INT64", "PLAYER": "INT64"}),
             tcp("cmd_p2", "cmd_p2", {"REF_FRAME": "INT64", "ACTION": "INT64"}),
             # NATIVE: the pipe carries the tuple buffers themselves, and its sources read them with the NATIVE format.
@@ -1453,9 +1458,9 @@ class NesQueries:
         feat = self.feature_schema()
         hist = {
             **feat,
-            "A_T": "INT64", "A_FOUND": "UINT64", "A_X": "FLOAT64", "A_Y": "FLOAT64",
+            "A_T": "INT64", "A_FOUND": "UINT64", "A_X": "FLOAT64", "A_Y": "FLOAT64", "A_P1_Y": "FLOAT64", "A_P2_Y": "FLOAT64",
             **({"A_S1": "INT64", "A_S2": "INT64"} if score else {}),
-            "B_T": "INT64", "B_FOUND": "UINT64", "B_X": "FLOAT64", "B_Y": "FLOAT64",
+            "B_T": "INT64", "B_FOUND": "UINT64", "B_X": "FLOAT64", "B_Y": "FLOAT64", "B_P1_Y": "FLOAT64", "B_P2_Y": "FLOAT64",
             "D_T": "INT64", "D_FOUND": "UINT64", "D_X": "FLOAT64",
         }
         blobs = {"FRAME": "INT64", **{obj.upper(): "UINT64" for obj in self.detected()}, **score}
@@ -1560,16 +1565,19 @@ class NesQueries:
         return "SELECT * FROM feat INTO features_out"
 
     def q2_history(self) -> str:
-        """The current frame with the ball of the three frames before it: ASOF picks the right row with the greatest
+        """The current frame with the ball of the three frames before it, and the paddles of the two before it: ASOF picks the right row with the greatest
         time <= the left time, so shifting the right side by +k pairs frame f with frame f-k. The columns are listed so
         that they match the hist pipe's schema."""
         score = self.cfg.nes_score == "read"
-        a_cols = "frame + 1 AS a_t, ball_found AS a_found, ball_x AS a_x, ball_y AS a_y" + (", s1 AS a_s1, s2 AS a_s2" if score else "")
+        a_cols = "frame + 1 AS a_t, ball_found AS a_found, ball_x AS a_x, ball_y AS a_y, p1_y AS a_p1_y, p2_y AS a_p2_y" + (
+            ", s1 AS a_s1, s2 AS a_s2" if score else ""
+        )
         cols = ", ".join(name.lower() for name in self.pipe_schemas()["hist"])
         return (
             f"SELECT {cols} FROM (SELECT * FROM feat) "
             f"ASOF JOIN (SELECT {a_cols} FROM feat) TIME(frame, a_t) "
-            "ASOF JOIN (SELECT frame + 2 AS b_t, ball_found AS b_found, ball_x AS b_x, ball_y AS b_y FROM feat) TIME(frame, b_t) "
+            "ASOF JOIN (SELECT frame + 2 AS b_t, ball_found AS b_found, ball_x AS b_x, ball_y AS b_y, p1_y AS b_p1_y, p2_y AS b_p2_y FROM feat) "
+            "TIME(frame, b_t) "
             "ASOF JOIN (SELECT frame + 3 AS d_t, ball_found AS d_found, ball_x AS d_x FROM feat) TIME(frame, d_t) "
             "INTO hist_pipe"
         )
@@ -1624,6 +1632,45 @@ class NesQueries:
             f"FROM hist WINDOW TUMBLING(frame, SIZE {10 * self.fps} MS) INTO stats_out"
         )
 
+    # Q4's rules over a hist row, as in reactions().
+
+    def rule_toward(self, player: int) -> str:
+        """The first frame that shows the ball moving toward `player` again (after the other paddle's hit, or a serve)."""
+        closer, back = ("<", ">=") if player == 1 else (">", "<=")
+        return f"(ball_found = 1 AND a_found = 1 AND ball_x {closer} a_x AND (b_found = 0 OR a_x {back} b_x))"
+
+    def rule_moving(self, player: int, frame: str = "") -> str:
+        """The paddle moved into this frame, or with frame="a_", into the frame before."""
+        before = {"": "a_", "a_": "b_"}[frame]
+        return f"ABS({frame}p{player}_y - {before}p{player}_y) > {F1(REACTION_MOVE_PX)}"
+
+    def rule_start(self, player: int) -> str:
+        return f"(p{player}_found = 1 AND {self.rule_moving(player)} AND NOT ({self.rule_moving(player, 'a_')}))"
+
+    def q4_reaction(self) -> str:
+        """Reaction times (reactions()): the frames from a turn toward a player, at which their paddle stood still, to
+        the paddle's first start after it. A start looks up the player's latest event with an ASOF join on the time in
+        half frames: a turn of either direction or the ball leaving the field at 2 * frame, a start at 2 * frame + 1, so
+        that a start does not see itself and does see a turn of its own frame. Every hist row is on the join's right
+        side, so that the watermark passes each frame, but only events have the key that a start asks for (ON one = e_key);
+        the other rows can never match. The doubled time stays in Q4, which writes no pipe."""
+        event = f"({self.rule_toward(1)} OR {self.rule_toward(2)} OR (ball_found = 0 AND a_found = 1))"
+
+        def part(p: int) -> str:
+            start = self.rule_start(p)
+            events = (
+                f"SELECT frame * {I1(2)} + Conditional({event}, {I1(0)}, {I1(1)}) AS e_t, "
+                f"Conditional({event} OR {start}, {I1(1)}, {I1(0)}) AS e_key, frame AS e_frame, "
+                f"Conditional({self.rule_toward(p)} AND NOT ({self.rule_moving(p)}), {I1(1)}, {I1(0)}) AS e_counts FROM hist"
+            )
+            return (
+                f"SELECT {I1(p)} AS player, e_frame AS turn_frame, frame, frame - e_frame AS frames "
+                f"FROM (SELECT frame, frame * {I1(2)} AS t, {I1(1)} AS one FROM hist WHERE {start}) "
+                f"ASOF JOIN ({events}) ON one = e_key TIME(t, e_t) WHERE e_counts = 1"
+            )
+
+        return f"{part(1)} UNION {part(2)} INTO reaction_out"
+
     def q5_referee(self) -> str:
         return (
             f"SELECT frame AS ref_frame, Conditional(b_x < {self.g.center_x}, {I1(2)}, {I1(1)}) AS player "
@@ -1676,7 +1723,7 @@ class NesQueries:
             [("Q1b", self.q1b_unpack())],
             [("Q1c", self.q1c_features()), ("Q2", self.q2_history())],
         ]
-        last = [("Q2b", self.q2b_events()), ("Q3", self.q3_stats())]
+        last = [("Q2b", self.q2b_events()), ("Q3", self.q3_stats()), ("Q4", self.q4_reaction())]
         if role in ("referee", "both"):
             last.append(("Q5", self.q5_referee()))
         if role in ("player", "both"):
@@ -1963,6 +2010,62 @@ def percentile(values: Sequence[float], q: float) -> float | None:
     return float(np.percentile(np.asarray(values, dtype=float), q)) if values else None
 
 
+REACTION_MOVE_PX = 2.0
+"""A paddle moves between two frames if its center moves more than this (it moves 12 px a frame at 360 px/s and 30 fps;
+detection noise stays below 1 px)."""
+
+
+class Reactions:
+    """Q4's definition of a reaction, in Python, fed one frame at a time: the truth side of eval, and the reference for
+    Q4's SQL. A row is a frame with frame, ball_found, ball_x, p1_found, p1_y, p2_found, p2_y.
+
+    A turn toward a player is the first frame that shows the ball moving toward them again: after the other player's
+    paddle hit, or on a serve. A start is the first frame that shows a paddle moving after a frame in which it did not
+    move. A reaction is the first start after a turn toward its player at which their paddle did not move: the frames
+    from the turn to the start. Any other event in between ends the turn's chance: an earlier start, a turn away from
+    the player, or the ball leaving the field. A turn in the same frame as a start comes first, and does not count,
+    because the paddle moves in that frame."""
+
+    def __init__(self) -> None:
+        self.last: dict[int, tuple[str, int, bool]] = {}  # player -> (kind, frame, the turn counts)
+        self.a: dict[str, Any] | None = None
+        self.b: dict[str, Any] | None = None
+
+    def feed(self, row: dict[str, Any]) -> list[dict[str, int]]:
+        out = []
+        a, b = self.a, self.b
+        if a is not None and b is not None:
+            f = row["frame"]
+            seen = row["ball_found"] and a["ball_found"]
+            back = not b["ball_found"]
+            toward = {1: seen and row["ball_x"] < a["ball_x"] and (back or a["ball_x"] >= b["ball_x"]),
+                      2: seen and row["ball_x"] > a["ball_x"] and (back or a["ball_x"] <= b["ball_x"])}
+            event = toward[1] or toward[2] or (a["ball_found"] and not row["ball_found"])
+            for p in (1, 2):
+                y = f"p{p}_y"
+                moving = abs(row[y] - a[y]) > REACTION_MOVE_PX
+                if event:
+                    self.last[p] = ("turn", f, toward[p] and not moving)
+                if row[f"p{p}_found"] and moving and abs(a[y] - b[y]) <= REACTION_MOVE_PX:
+                    kind, turn, counts = self.last.get(p, ("", -1, False))
+                    if kind == "turn" and counts:
+                        out.append({"player": p, "turn_frame": turn, "frame": f, "frames": f - turn})
+                    self.last[p] = ("start", f, False)
+        self.a, self.b = row, a
+        return out
+
+
+def reactions(rows: Iterable[dict[str, Any]]) -> list[dict[str, int]]:
+    tracker = Reactions()
+    return [r for row in rows for r in tracker.feed(row)]
+
+
+def truth_row(state: dict[str, Any]) -> dict[str, Any]:
+    """A truth state as a row that Reactions reads."""
+    return {"frame": state["frame"], "ball_found": state["ball_visible"], "ball_x": state["ball_x"], "p1_found": True,
+            "p1_y": state["p1_y"], "p2_found": True, "p2_y": state["p2_y"]}
+
+
 class Evaluator:
     """Compares NES with the truth (plan §9), live (demo) or from a recording (eval).
 
@@ -1977,9 +2080,10 @@ class Evaluator:
 
     GOAL_WINDOW = 5
 
-    def __init__(self, geo: Geometry, keep: int | None = None):
+    def __init__(self, geo: Geometry, keep: int | None = None, fps: int = 30):
         self.geo = geo
         self.keep = keep
+        self.fps = fps
         self.truth: dict[int, dict[str, Any]] = {}
         self.features: dict[int, dict[str, Any]] = {}
         self.last_truth_frame = -1
@@ -2006,6 +2110,9 @@ class Evaluator:
         self.video_dropped = 0
         self.late_ticks = 0
         self.stats: list[dict[str, Any]] = []
+        self.truth_reactor = Reactions()
+        self.truth_reactions: list[dict[str, int]] = []
+        self.nes_reactions: list[dict[str, int]] = []  # with recv_frame: the frame the game was at when it arrived
         self.received: collections.Counter[str] = collections.Counter()
         self._goal_cache: tuple[float | None, float | None, list[int]] | None = None
 
@@ -2015,6 +2122,7 @@ class Evaluator:
         f = rec["frame"]
         self.truth[f] = rec
         self.last_truth_frame = f
+        self.truth_reactions += self.truth_reactor.feed(truth_row(rec))
         if not self.truth_scores or self.truth_scores[-1][1:] != (rec["score1"], rec["score2"]):
             self.truth_scores.append((f, rec["score1"], rec["score2"]))
         while self.pending_inputs and rec["p2_input_seq"] >= self.pending_inputs[0]:
@@ -2049,7 +2157,7 @@ class Evaluator:
 
     # --- NES -----------------------------------------------------------------------------------------------------
 
-    def on_nes(self, stream: str, rec: dict[str, Any]) -> None:
+    def on_nes(self, stream: str, rec: dict[str, Any], recv_frame: int | None = None) -> None:
         self.received[stream] += 1
         if stream == "features":
             f = int(rec["frame"])
@@ -2083,6 +2191,22 @@ class Evaluator:
             self.nes_score.append((f, int(rec["score1"]), int(rec["score2"])))
         elif stream == "stats":
             self.stats.append(rec)
+        elif stream == "reaction":
+            r = {k: int(rec[k]) for k in ("player", "turn_frame", "frame", "frames")}
+            self.nes_reactions.append({**r, "recv_frame": recv_frame if recv_frame is not None else -1})
+
+    def reaction_match(self) -> tuple[list[tuple[dict[str, int], dict[str, int]]], int, int]:
+        """Pairs NES's reactions with the truth's: same player, and turns at most two frames apart (NES sees a turn
+        a frame late when the ball has barely moved). Returns the pairs (NES, truth) and both counts."""
+        free = {(r["player"], r["turn_frame"]): r for r in self.truth_reactions}
+        pairs = []
+        for n in self.nes_reactions:
+            for d in (0, -1, 1, -2, 2):
+                t = free.pop((n["player"], n["turn_frame"] + d), None)
+                if t is not None:
+                    pairs.append((n, t))
+                    break
+        return pairs, len(self.nes_reactions), len(self.truth_reactions)
 
     def _score_features(self, f: int) -> None:
         t, n = self.truth[f], self.features[f]
@@ -2185,6 +2309,24 @@ class Evaluator:
             "transport": {"video_dropped": self.video_dropped, "late_ticks": self.late_ticks, "duplicates": dict(self.duplicates),
                           "received": dict(self.received)},
             "stats_windows": len(self.stats),
+            "reactions": self.reaction_summary(),
+        }
+
+    def reaction_summary(self) -> dict[str, Any]:
+        def pct(xs: Sequence[float]) -> dict[str, Any]:
+            return {"n": len(xs), "p50": percentile(xs, 50), "p99": percentile(xs, 99), "max": max(xs) if xs else None}
+
+        pairs, nes, truth = self.reaction_match()
+        ms = 1000 / self.fps
+        return {
+            "truth": truth,
+            "nes": nes,
+            "precision": len(pairs) / nes if nes else None,
+            "recall": len(pairs) / truth if truth else None,
+            "truth_ms": pct([r["frames"] * ms for r in self.truth_reactions]),
+            "nes_ms": pct([r["frames"] * ms for r in self.nes_reactions]),
+            "nes_minus_truth_frames": pct([n["frames"] - t["frames"] for n, t in pairs]),
+            "reported_after_start_frames": pct([r["recv_frame"] - r["frame"] for r in self.nes_reactions if r["recv_frame"] >= 0]),
         }
 
     def panel_lines(self) -> list[str]:
@@ -2204,6 +2346,14 @@ class Evaluator:
             f"NES events: goals {self.nes_events[1]}  paddle hits {self.nes_events[2]}  wall bounces {self.nes_events[3]}"
             f"   received {dict(self.received)}",
         ]
+        if self.nes_reactions or self.truth_reactions:
+            ms = 1000 / self.fps
+
+            def latest(rs: list[dict[str, int]], p: int) -> str:
+                r = next((r for r in reversed(rs) if r["player"] == p), None)
+                return "-" if r is None else f"{r['frames'] * ms:.0f} ms"
+
+            lines.append("reaction  " + "   ".join(f"P{p} NES {latest(self.nes_reactions, p)} truth {latest(self.truth_reactions, p)}" for p in (1, 2)))
         if self.nes_score:
             f, s1, s2 = max(self.nes_score)
             t = self.truth.get(self.last_truth_frame)
@@ -2237,6 +2387,11 @@ def format_summary(s: dict[str, Any]) -> str:
         lines.append(f"score: {sc['differ']} of {sc['frames']} frames differ; delay {p(sc['delay_frames'], ' fr')}")
     lines.append(f"transport: {s['transport']}")
     lines.append(f"stats windows: {s['stats_windows']}")
+    r = s.get("reactions")
+    if r and (r["truth"] or r["nes"]):
+        lines.append(f"reactions: truth {r['truth']}  NES {r['nes']}  precision {_pct(r['precision'])}  recall {_pct(r['recall'])}")
+        lines.append(f"  reaction time truth {p(r['truth_ms'], ' ms')}  NES {p(r['nes_ms'], ' ms')}")
+        lines.append(f"  NES - truth {p(r['nes_minus_truth_frames'], ' fr')}  reported after the start {p(r['reported_after_start_frames'], ' fr')}")
     return "\n".join(lines)
 
 
@@ -2306,6 +2461,7 @@ def load_run(run_dir: Path, ev: Evaluator) -> dict[str, Any]:
     """Feeds a run directory into an Evaluator (truth first, then everything NES sent). Returns meta.json."""
     meta = json.loads((run_dir / "meta.json").read_text())
     ev.located = tuple(meta.get("nes_locations", ()))
+    ev.fps = meta.get("fps", ev.fps)
     pending: list[dict[str, Any]] = []
     state: dict[str, Any] | None = None
     with open(run_dir / "truth.jsonl") as f:
@@ -2331,7 +2487,7 @@ def load_run(run_dir: Path, ev: Evaluator) -> dict[str, Any]:
                     ref_frame = int(rec["rec"]["ref_frame"])
                     if not seqs or ref_frame > seqs[-1]:
                         seqs.append(ref_frame)
-                ev.on_nes(rec["stream"], rec["rec"])
+                ev.on_nes(rec["stream"], rec["rec"], rec.get("recv_frame"))
         if seqs:
             frames = sorted(ev.truth)
             i = 0
@@ -2430,7 +2586,7 @@ class App:
         self.commands: queue.Queue[dict[str, Any]] = queue.Queue()
         self.scheduled = sorted((parse_command_text(c) for c in cfg.commands), key=lambda c: c.get("at_frame", 0))
         self.nes_records: queue.Queue[tuple[str, dict[str, Any], int]] = queue.Queue()
-        self.eval = Evaluator(g, keep=cfg.fps * 60)
+        self.eval = Evaluator(g, keep=cfg.fps * 60, fps=cfg.fps)
         self.eval.located = cfg.nes_locations
         self.panel = NesPanel(cfg)
         self.nes_score_shown: tuple[int, int] = (0, 0)
@@ -2468,7 +2624,7 @@ class App:
                 out = OutStream(f"loc_{obj}", cfg.port(f"loc_{obj}"), cfg.bind, maxlen=600)
                 self.servers.append(out.start())
                 self.location_out[obj] = out
-            for stream in ("features", "events", "stats", "score", "cmd_award", "cmd_p2"):
+            for stream in NES_STREAMS:
                 self.servers.append(InStream(stream, cfg.port(stream), self._on_nes_record, cfg.bind).start())
             log(f"listening on ports {cfg.port_base}+{sorted(PORT_OFFSETS.values())}")
         if self.with_nes:
@@ -2597,7 +2753,7 @@ class App:
                 self.recorder.nes(stream, self.cfg.port(stream), rec, recv_ts, frame)
             if stream == "cmd_p2":
                 self.eval.on_nes_input(int(rec.get("ref_frame", -1)))
-            self.eval.on_nes(stream, rec)
+            self.eval.on_nes(stream, rec, frame)
             if stream == "score" and self.role["display_nes_score"] and self.eval.nes_score:
                 _, s1, s2 = max(self.eval.nes_score)
                 self.nes_score_shown = (s1, s2)
@@ -2746,7 +2902,7 @@ def replay(cfg: Config, run_dir: Path, paced: bool, timeout: float) -> int:
             counts[stream] += 1
             out.write(json.dumps({"stream": stream, "port": cfg.port(stream), "recv_ts_us": recv_ts_us, "recv_frame": -1, "rec": rec}) + "\n")
 
-    servers: list[TcpServer] = [InStream(s, cfg.port(s), on_record, cfg.bind).start() for s in ("features", "events", "stats", "score", "cmd_award", "cmd_p2")]
+    servers: list[TcpServer] = [InStream(s, cfg.port(s), on_record, cfg.bind).start() for s in NES_STREAMS]
     video = FileVideoServer(run_dir / "video.nut", cfg.port("video"), cfg.bind, paced)
     servers.append(video.start())
     if cfg.nes_locations:
@@ -2785,7 +2941,7 @@ def replay(cfg: Config, run_dir: Path, paced: bool, timeout: float) -> int:
             s.close()
         with lock:
             out.close()
-    ev = Evaluator(cfg.geo)
+    ev = Evaluator(cfg.geo, fps=cfg.fps)
     load_run(run_dir, ev)
     print(format_summary(ev.summary()))
     return 0
