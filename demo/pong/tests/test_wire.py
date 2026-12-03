@@ -27,7 +27,7 @@ import pong
 def test_port_map():
     cfg = pong.Config()
     assert {k: cfg.port(k) for k in pong.PORT_OFFSETS} == {
-        "video": 27000, "input_p1": 27001, "input_p2": 27002, "features": 27100, "events": 27101, "stats": 27102, "score": 27103,
+        "video": 27000, "input_p1": 27001, "input_p2": 27002, "loc_ball": 27003, "loc_p1": 27004, "loc_p2": 27005, "features": 27100, "events": 27101, "stats": 27102, "score": 27103,
         "cmd_award": 27200, "cmd_p2": 27201,
     }
 

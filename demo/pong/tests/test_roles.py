@@ -14,6 +14,7 @@
 Uses a fake SDK, so no Docker is needed."""
 
 import itertools
+import json
 import types
 
 import pytest
@@ -66,9 +67,9 @@ def fake_sdk(log):
     return sdk
 
 
-def started(role, score):
+def started(role, score, locations=()):
     log = []
-    cfg = pong.Config(nes=role, nes_score=score)
+    cfg = pong.Config(nes=role, nes_score=score, nes_locations=locations)
     driver = pong.NesDriver(cfg, "tcp://host.docker.internal:27000", sdk=fake_sdk(log))
     driver._run()
     assert driver.ready.is_set(), driver.error
@@ -141,6 +142,47 @@ def test_pipes_carry_native_tuples_with_matching_schemas(score):
         assert typ == "Pipe" and parser == {"TYPE": "NATIVE"} and sink.parser_config == {"TYPE": "NATIVE"}
         assert config == sink.config == {"PIPE_NAME": name}
         assert list(schema.items()) == list(sink.schema.items())
+
+
+LOCATION_SETS = [subset for n in range(1, 4) for subset in itertools.combinations(pong.LOCATION_OBJECTS, n)]
+
+
+@pytest.mark.parametrize("locations", LOCATION_SETS)
+@pytest.mark.parametrize("score", ("off", "read"))
+def test_located_objects_come_from_their_streams(locations, score):
+    """--nes-locations: NES reads each hidden object from a TCP source with JSON instead of finding it in the video. Q1a
+    looks only for the other objects, and Q1b joins the location streams in, so the features keep their schema."""
+    driver, _ = started("both", score, locations)
+    nes = driver.nes
+    sources = {name: (schema, typ, parser, config) for name, schema, typ, parser, config in nes.sources}
+    for obj in pong.LOCATION_OBJECTS:
+        located = obj in locations
+        assert (f"loc_{obj}" in sources) == located
+        assert (f") AS {obj}" in driver.handles["Q1a"].sql) != located
+        assert (f"FROM loc_{obj})" in driver.handles["Q1b"].sql) == located
+        # The time stays the frame (the pipe hands Q1b's watermark on to Q2 and later); the key keeps seals unmatched.
+        assert (f"ON seal = {obj}_seal TIME(frame, {obj}_t)" in driver.handles["Q1b"].sql) == located
+    for obj in locations:
+        schema, typ, parser, config = sources[f"loc_{obj}"]
+        assert (typ, parser) == ("TCP", {"TYPE": "JSON"})
+        assert config == {"SOCKET_HOST": "host.docker.internal", "SOCKET_PORT": 27000 + pong.PORT_OFFSETS[f"loc_{obj}"], "FLUSH_INTERVAL_MS": 0}
+        # The lines that the script sends have exactly the source's fields.
+        for line in pong.location_lines(TRUTH, obj, pong.Geometry()).splitlines():
+            assert set(json.loads(line)) == set(schema)
+    detected = [obj for obj in pong.LOCATION_OBJECTS if obj not in locations]
+    blobs = sources["blobs"][0]
+    assert list(blobs) == ["FRAME", *(obj.upper() for obj in detected), *(("S1", "S2") if score == "read" else ())]
+    assert sources["feat"][0] == pong.NesQueries(pong.Config(nes_score=score)).feature_schema()
+    q1b = driver.handles["Q1b"].sql
+    assert q1b.startswith("SELECT " + ", ".join(name.lower() for name in sources["feat"][0]) + " FROM (SELECT frame")
+
+
+def test_without_any_detection_ingest_reads_only_the_frame_ids():
+    driver, _ = started("monitor", "off", pong.LOCATION_OBJECTS)
+    assert driver.handles["Q1a"].sql == "SELECT PTS AS frame FROM video INTO blobs_pipe"
+
+
+TRUTH = {"frame": 7, "ball_visible": False, "ball_x": 12.5, "ball_y": 30.0, "p1_y": 100.25, "p2_y": 200.0}
 
 
 def test_q8_counts_from_frame_zero():

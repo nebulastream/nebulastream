@@ -11,7 +11,8 @@ pipes. Pong exists in NES only as the SQL that the script sends (`NesQueries` in
 ```
 pong.py ──NUT/MJPEG over TCP──► Video source
                                  └─ Q1a  IMAGE_* chain per object ─► pipe blobs
-                                    Q1b  BITS unpacking            ─► pipe feat ─► Q1c ──► features   :27100
+pong.py ──JSON over TCP──► TCP sources loc_ball, loc_p1, loc_p2 (only with --nes-locations)
+                                    Q1b  BITS unpacking, ASOF JOIN loc_* ─► pipe feat ─► Q1c ──► features   :27100
                                     Q2   feat ASOF JOIN feat (×3)   ─► pipe hist
                                          ├─ Q2b goal / paddle_hit / wall_bounce   ──► events     :27101
                                          ├─ Q3  stats per 10 s (tumbling window)   ──► stats      :27102
@@ -120,10 +121,32 @@ N toggles the NES panel, Esc quits. `uv run pong.py --help` lists the rest.
 | `read` | reads both scores from the 7-segment band with `IMAGE_READ_7SEG` (Q7) |
 | `count` | counts its own goals (Q8); with an interactive role, the game displays NES's count |
 
+### Objects as location streams: `--nes-locations`
+
+`--nes-locations ball,p1,p2` (any subset; `p1` is the left paddle, `p2` the right one) leaves those objects out of the
+video that NES receives, and sends NES their locations as streams instead. NES cannot see them in the pixels: the frame
+shows the field where they are. Each object has its own stream of JSON lines with the object's center
+(`{"FRAME":…,"SEAL":0,"FOUND":…,"X":…,"Y":…}`, the coordinates that NES's detection reports; `FOUND` is 0 while the ball
+is off the field), which NES reads with a TCP source. Q1a then detects only the objects still in the video, and Q1b
+joins the location streams in (ASOF join), so the features have the same schema and every later query is unchanged.
+Without a detected object the video still sets the pace: its frame ids are what the location streams join on.
+
+After each frame's line comes a seal line, the same with `"SEAL":1`. An ASOF join emits a row only once the other
+side's watermark, the latest time it has seen, is past the row's time; with one line per frame, each frame would wait
+for the next frame's line, one frame (33 ms) of latency. Q1b gives a seal line the next frame's time (frame + seal), so
+it moves the watermark past the frame at once, and matches only lines with `SEAL` 0 (`ON seal = …`), so a seal line is
+never taken as a location. The time stays the frame: the pipe hands Q1b's watermark on to every query that reads
+`feat`.
+
+The window shows the whole game; the NES panel shows the frame that NES received, with the streamed objects' boxes in
+green. A recording made with the flag (`demo --record` or `record`) has the objects left out of its video and the mode
+in `meta.json`, and `replay` serves the location streams from `truth.jsonl`, in step with the video. In `eval`, the
+position error of a streamed object is the round trip of its own location.
+
 ### Ports
 
-The script listens on `--port-base` (default **27000**) plus fixed offsets: video +0, inputs +1/+2, features +100,
-events +101, stats +102, score +103, commands +200/+201. NES connects to them from its container through
+The script listens on `--port-base` (default **27000**) plus fixed offsets: video +0, inputs +1/+2, location streams
++3 (ball), +4 (p1), +5 (p2), features +100, events +101, stats +102, score +103, commands +200/+201. NES connects to them from its container through
 `host.docker.internal`. The default is not 7000 as first planned, because the macOS AirPlay receiver listens there.
 
 ## NES functionality the demo uses

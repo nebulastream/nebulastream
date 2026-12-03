@@ -72,7 +72,7 @@ import threading
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterable, Iterator, Sequence
+from typing import Any, Callable, Collection, Iterable, Iterator, Sequence
 
 import numpy as np
 
@@ -88,6 +88,9 @@ PORT_OFFSETS = {
     "video": 0,
     "input_p1": 1,
     "input_p2": 2,
+    "loc_ball": 3,
+    "loc_p1": 4,
+    "loc_p2": 5,
     "features": 100,
     "events": 101,
     "stats": 102,
@@ -96,6 +99,9 @@ PORT_OFFSETS = {
     "cmd_p2": 201,
 }
 """The wire contract's port map (plan §4.2): port = --port-base + offset. The script listens on all of them."""
+
+LOCATION_OBJECTS = ("ball", "p1", "p2")
+"""The objects that --nes-locations can take out of the video for NES; p1 is the left paddle, p2 the right one."""
 
 NES_ROLES = ("off", "monitor", "referee", "player", "both")
 SCORE_MODES = ("off", "read", "count")
@@ -211,6 +217,7 @@ class Config:
     seed: int = 42
     nes: str = "off"
     nes_score: str = "off"
+    nes_locations: tuple[str, ...] = ()  # in LOCATION_OBJECTS order: left out of NES's video, sent as location streams
     image: str = DEFAULT_IMAGE
     p1: str = "auto"
     p2: str = "auto"
@@ -361,6 +368,26 @@ def truth_record(state: GameState, ts_us: int) -> dict[str, Any]:
         "rally_hits": state.rally_hits,
         "referee_mode": state.referee_mode,
     }
+
+
+def location_record(truth: dict[str, Any], obj: str, geo: Geometry) -> dict[str, Any]:
+    """Where `obj` is in a frame, for its location stream (--nes-locations): its center in the frame's pixel
+    coordinates, as NES's detection reports it, and whether it is on the field (FOUND). It is derived from the frame's
+    truth record, so that a replay sends the same records as the live game."""
+    if obj == "ball":
+        return {"FRAME": truth["frame"], "FOUND": int(truth["ball_visible"]), "X": truth["ball_x"], "Y": truth["ball_y"]}
+    p = int(obj[1])
+    return {"FRAME": truth["frame"], "FOUND": 1, "X": geo.paddle_x(p), "Y": truth[f"{obj}_y"]}
+
+
+def location_lines(truth: dict[str, Any], obj: str, geo: Geometry) -> bytes:
+    """What a location stream sends per frame, with the source's field names as keys: the frame's location_record
+    (SEAL 0), then a seal line (SEAL 1). Q1b's ASOF join emits a frame only once the stream's watermark, the latest time
+    it has seen, is past the frame; with the record alone, each frame would wait for the next frame's record. The seal
+    line's time is the next frame's (Q1b: frame + seal), which moves the watermark past the frame at once. The join only
+    matches lines with SEAL 0, so a seal line is never taken for the next frame's location."""
+    rec = location_record(truth, obj, geo)
+    return json_line({**rec, "SEAL": 0}) + json_line({**rec, "SEAL": 1})
 
 
 def event(kind: str, **fields: Any) -> dict[str, Any]:
@@ -886,16 +913,19 @@ class Renderer:
                 sx0, sy0, sx1, sy1 = self.segments[seg]
                 self.img[y0 + sy0:y0 + sy1, dx + sx0:dx + sx1] = DIGIT_COLOR
 
-    def render(self, state: GameState, score: tuple[int, int] | None = None) -> np.ndarray:
-        """Returns the internal buffer; it is overwritten by the next call (copy it to keep it)."""
+    def render(self, state: GameState, score: tuple[int, int] | None = None, hidden: Collection[str] = ()) -> np.ndarray:
+        """Returns the internal buffer; it is overwritten by the next call (copy it to keep it). The objects in `hidden`
+        (LOCATION_OBJECTS) are left out, so the frame shows the field behind them."""
         g = self.geo
         np.copyto(self.img, self.base)
         s1, s2 = score if score is not None else (state.score1, state.score2)
         self._digits(int(s1), g.score_rect(1))
         self._digits(int(s2), g.score_rect(2))
-        self._rect(g.paddle_x(1), state.p1.y, g.paddle_w, g.paddle_h, P1_COLOR)
-        self._rect(g.paddle_x(2), state.p2.y, g.paddle_w, g.paddle_h, P2_COLOR)
-        if state.ball.visible:
+        if "p1" not in hidden:
+            self._rect(g.paddle_x(1), state.p1.y, g.paddle_w, g.paddle_h, P1_COLOR)
+        if "p2" not in hidden:
+            self._rect(g.paddle_x(2), state.p2.y, g.paddle_w, g.paddle_h, P2_COLOR)
+        if state.ball.visible and "ball" not in hidden:
             # The ball never covers the score band: it is clipped to the field like everything else that moves.
             self._rect(state.ball.x, state.ball.y, g.ball, g.ball, BALL_COLOR)
         return self.img
@@ -1375,6 +1405,21 @@ class NesQueries:
             "config": config,
         }
 
+    def location_sources(self, host: str) -> list[dict[str, Any]]:
+        """One TCP source per --nes-locations object, reading the script's location stream (location_lines) as JSON
+        lines. FLUSH_INTERVAL_MS 0 hands every line on as it arrives; the default holds a partial buffer for 100 ms,
+        and Q1b's join would wait for it."""
+        return [
+            {
+                "name": f"loc_{obj}",
+                "schema": {"FRAME": "INT64", "SEAL": "INT64", "FOUND": "UINT64", "X": "FLOAT64", "Y": "FLOAT64"},
+                "type": "TCP",
+                "parser": {"TYPE": "JSON"},
+                "config": {"SOCKET_HOST": host, "SOCKET_PORT": self.cfg.port(f"loc_{obj}"), "FLUSH_INTERVAL_MS": 0},
+            }
+            for obj in self.cfg.nes_locations
+        ]
+
     def sinks(self, host: str) -> list[dict[str, Any]]:
         def tcp(name: str, stream: str, schema: dict[str, str]) -> dict[str, Any]:
             return {
@@ -1413,7 +1458,8 @@ class NesQueries:
             "B_T": "INT64", "B_FOUND": "UINT64", "B_X": "FLOAT64", "B_Y": "FLOAT64",
             "D_T": "INT64", "D_FOUND": "UINT64", "D_X": "FLOAT64",
         }
-        return {"blobs": {"FRAME": "INT64", "BALL": "UINT64", "P1": "UINT64", "P2": "UINT64", **score}, "feat": feat, "hist": hist}
+        blobs = {"FRAME": "INT64", **{obj.upper(): "UINT64" for obj in self.detected()}, **score}
+        return {"blobs": blobs, "feat": feat, "hist": hist}
 
     def pipe_sources(self) -> list[dict[str, Any]]:
         return [
@@ -1460,13 +1506,21 @@ class NesQueries:
             f"{lo[0]}, {lo[1]}, {lo[2]}, {hi[0]}, {hi[1]}, {hi[2]}), {p['kernel']}), {p['area'][0]}, {p['area'][1]}) AS {obj}"
         )
 
+    def detected(self) -> list[str]:
+        """The objects that NES finds in the video: all but those it gets as location streams."""
+        return [obj for obj in LOCATION_OBJECTS if obj not in self.cfg.nes_locations]
+
     def q1a_ingest(self) -> str:
         g = self.g
-        cols = ["frame", *(self._blob(obj, p) for obj, p in self.blob_params().items())]
+        params = self.blob_params()
+        cols = ["frame", *(self._blob(obj, params[obj]) for obj in self.detected())]
         if self.cfg.nes_score == "read":
             for p in (1, 2):
                 x0, y0, x1, y1 = g.score_rect(p)
                 cols.append(f"IMAGE_READ_7SEG(img, {x0}, {y0}, {x1}, {y1}, 2, {self.score_threshold()}) AS s{p}")
+        if cols == ["frame"]:
+            # Everything comes from location streams: the video only carries the frame ids that the rest joins on.
+            return "SELECT PTS AS frame FROM video INTO blobs_pipe"
         return (
             f"SELECT {', '.join(cols)} "
             f"FROM (SELECT PTS AS frame, IMAGE_FROM_RAW(IMAGE, WIDTH, HEIGHT, 1) AS img FROM video) "
@@ -1474,20 +1528,33 @@ class NesQueries:
         )
 
     def q1b_unpack(self) -> str:
+        """Unpacks the blobs that Q1a found into features. The objects that NES gets as location streams are joined
+        in instead: an ASOF join on the frame picks the location record of the same frame, and the seal lines
+        (location_lines) only move the join's watermark, because the join matches SEAL 0 only. The time stays the
+        frame: the pipe hands the join's watermark on to every query that reads feat."""
         # Blob centroids are pixel indices; +0.5 moves them to the script's coordinates (pixel i spans [i, i+1)).
-        cols = [
-            "frame",
-            "BITS(ball, 0, 1) AS ball_found",
-            "BITS(ball, 1, 16) / 4.0 + 0.5 AS ball_x",
-            "BITS(ball, 17, 16) / 4.0 + 0.5 AS ball_y",
-            "BITS(p1, 0, 1) AS p1_found",
-            "BITS(p1, 17, 16) / 4.0 + 0.5 AS p1_y",
-            "BITS(p2, 0, 1) AS p2_found",
-            "BITS(p2, 17, 16) / 4.0 + 0.5 AS p2_y",
-        ]
+        unpack = {
+            "ball": ["BITS(ball, 0, 1) AS ball_found", "BITS(ball, 1, 16) / 4.0 + 0.5 AS ball_x", "BITS(ball, 17, 16) / 4.0 + 0.5 AS ball_y"],
+            "p1": ["BITS(p1, 0, 1) AS p1_found", "BITS(p1, 17, 16) / 4.0 + 0.5 AS p1_y"],
+            "p2": ["BITS(p2, 0, 1) AS p2_found", "BITS(p2, 17, 16) / 4.0 + 0.5 AS p2_y"],
+        }
+        cols = ["frame", *(c for obj in self.detected() for c in unpack[obj])]
         if self.cfg.nes_score == "read":
             cols += ["s1", "s2"]
-        return f"SELECT {', '.join(cols)} FROM blobs INTO feat_pipe"
+        if not self.cfg.nes_locations:
+            return f"SELECT {', '.join(cols)} FROM blobs INTO feat_pipe"
+        located = {
+            "ball": "found AS ball_found, x AS ball_x, y AS ball_y",
+            "p1": "found AS p1_found, y AS p1_y",
+            "p2": "found AS p2_found, y AS p2_y",
+        }
+        joins = "".join(
+            f"ASOF JOIN (SELECT frame + seal AS {obj}_t, seal AS {obj}_seal, {located[obj]} FROM loc_{obj}) "
+            f"ON seal = {obj}_seal TIME(frame, {obj}_t) "
+            for obj in self.cfg.nes_locations
+        )
+        feat = ", ".join(name.lower() for name in self.feature_schema())
+        return f"SELECT {feat} FROM (SELECT {', '.join(cols)}, INT64(0) AS seal FROM blobs) {joins}INTO feat_pipe"
 
     def q1c_features(self) -> str:
         return "SELECT * FROM feat INTO features_out"
@@ -1683,6 +1750,8 @@ class NesDriver:
         self.nes = sdk.NES.embedded(image=cfg.image, workdir=self.workdir)
         src = self.queries.video_source(self.video_url)
         self.nes.source(src["name"], src["schema"], src["type"], parser=src["parser"], config=src["config"])
+        for loc in self.queries.location_sources(cfg.nes_host):
+            self.nes.source(loc["name"], loc["schema"], loc["type"], parser=loc["parser"], config=loc["config"])
         for pipe in self.queries.pipe_sources():
             self.nes.source(pipe["name"], pipe["schema"], pipe["type"], parser=pipe["parser"], config=pipe["config"])
         for sink in self.queries.sinks(cfg.nes_host):
@@ -1797,7 +1866,7 @@ def draw_box(img: np.ndarray, x0: float, y0: float, x1: float, y1: float, color:
 
 class NesPanel:
     """What NES found, beside the game (plan §5.13): the frame NES analyzed most recently with only NES's detections
-    drawn on it (red boxes), NES's latest events, NES's score next to the truth score, and live metrics. NES output never appears in the game area itself (except NES's score with --nes-score count in an
+    drawn on it (red boxes; green for the objects that NES gets as location streams, which its frame leaves out), NES's latest events, NES's score next to the truth score, and live metrics. NES output never appears in the game area itself (except NES's score with --nes-score count in an
     interactive role)."""
 
     def __init__(self, cfg: Config, keep_frames: int = 90):
@@ -1819,13 +1888,14 @@ class NesPanel:
         feat = ev.features.get(f) if f is not None else None
         if feat is not None and f in self.frames:
             np.copyto(self.img, self.frames[f])
+            color = {obj: (0, 200, 0) if obj in self.cfg.nes_locations else (0, 0, 255) for obj in LOCATION_OBJECTS}
             if feat.get("ball_found"):
                 r = g.ball / 2 + 6
-                draw_box(self.img, feat["ball_x"] - r, feat["ball_y"] - r, feat["ball_x"] + r, feat["ball_y"] + r, (0, 0, 255), 2)
+                draw_box(self.img, feat["ball_x"] - r, feat["ball_y"] - r, feat["ball_x"] + r, feat["ball_y"] + r, color["ball"], 2)
             for p in (1, 2):
                 if feat.get(f"p{p}_found"):
                     y, x = feat[f"p{p}_y"], g.paddle_x(p)
-                    draw_box(self.img, x - 11, y - g.paddle_h / 2 - 6, x + 11, y + g.paddle_h / 2 + 6, (0, 0, 255), 2)
+                    draw_box(self.img, x - 11, y - g.paddle_h / 2 - 6, x + 11, y + g.paddle_h / 2 + 6, color[f"p{p}"], 2)
         else:
             self.img[:] = 20
         lines = [status]
@@ -1915,6 +1985,7 @@ class Evaluator:
         self.last_truth_frame = -1
         self.latest_feature_frame: int | None = None
         self.err: dict[str, list[float]] = {"ball": [], "p1": [], "p2": []}
+        self.located: tuple[str, ...] = ()  # the objects NES got as location streams instead of finding them
         self.ball_invisible_frames = 0
         self.ball_false_positives = 0
         self.ball_visible_frames = 0
@@ -2096,6 +2167,7 @@ class Evaluator:
         return {
             "frames": self.last_truth_frame + 1,
             "positions": {k: pct(v) for k, v in self.err.items()},
+            "located": list(self.located),
             "ball_missed_rate": self.ball_missed / self.ball_visible_frames if self.ball_visible_frames else None,
             "ball_false_positive_rate": self.ball_false_positives / self.ball_invisible_frames if self.ball_invisible_frames else None,
             "goals": {
@@ -2152,7 +2224,7 @@ def format_summary(s: dict[str, Any]) -> str:
 
     lines = [f"frames: {s['frames']}"]
     for k, v in s["positions"].items():
-        lines.append(f"position error {k:4}: {p(v, ' px')}")
+        lines.append(f"position error {k:4}: {p(v, ' px')}" + ("  (from its location stream)" if k in s.get("located", ()) else ""))
     lines.append(f"ball missed rate: {_pct(s['ball_missed_rate'])}   ball false positive rate: {_pct(s['ball_false_positive_rate'])}")
     g = s["goals"]
     lines.append(f"goals: truth {g['truth']}  NES {g['nes']}  precision {_pct(g['precision'])}  recall {_pct(g['recall'])}  delay {p(g['delay_frames'], ' fr')}")
@@ -2221,6 +2293,7 @@ def run_meta(cfg: Config, encoder: VideoEncoder | None = None) -> dict[str, Any]
         "pix_fmt": encoder.pix_fmt if encoder else None,
         "nes": cfg.nes,
         "nes_score": cfg.nes_score,
+        "nes_locations": list(cfg.nes_locations),
         "image": cfg.image if cfg.nes != "off" else None,
         "p1": cfg.p1,
         "p2": cfg.p2,
@@ -2232,6 +2305,7 @@ def run_meta(cfg: Config, encoder: VideoEncoder | None = None) -> dict[str, Any]
 def load_run(run_dir: Path, ev: Evaluator) -> dict[str, Any]:
     """Feeds a run directory into an Evaluator (truth first, then everything NES sent). Returns meta.json."""
     meta = json.loads((run_dir / "meta.json").read_text())
+    ev.located = tuple(meta.get("nes_locations", ()))
     pending: list[dict[str, Any]] = []
     state: dict[str, Any] | None = None
     with open(run_dir / "truth.jsonl") as f:
@@ -2357,6 +2431,7 @@ class App:
         self.scheduled = sorted((parse_command_text(c) for c in cfg.commands), key=lambda c: c.get("at_frame", 0))
         self.nes_records: queue.Queue[tuple[str, dict[str, Any], int]] = queue.Queue()
         self.eval = Evaluator(g, keep=cfg.fps * 60)
+        self.eval.located = cfg.nes_locations
         self.panel = NesPanel(cfg)
         self.nes_score_shown: tuple[int, int] = (0, 0)
         self.nes_p2_last_ref = -1
@@ -2364,6 +2439,7 @@ class App:
         self.video: VideoOut | None = None
         self.input_out: dict[int, OutStream | None] = {1: None, 2: None}
         self.publishers = {p: InputPublisher(None) for p in (1, 2)}
+        self.location_out: dict[str, OutStream] = {}
         self.with_net = with_net
         self.recorder = Recorder(cfg.record, run_meta(cfg, self.encoder), self.encoder) if cfg.record else None
         self.driver: NesDriver | None = None
@@ -2388,6 +2464,10 @@ class App:
                 self.servers.append(out.start())
                 self.input_out[p] = out
                 self.publishers[p].out = out
+            for obj in cfg.nes_locations:
+                out = OutStream(f"loc_{obj}", cfg.port(f"loc_{obj}"), cfg.bind, maxlen=600)
+                self.servers.append(out.start())
+                self.location_out[obj] = out
             for stream in ("features", "events", "stats", "score", "cmd_award", "cmd_p2"):
                 self.servers.append(InStream(stream, cfg.port(stream), self._on_nes_record, cfg.bind).start())
             log(f"listening on ports {cfg.port_base}+{sorted(PORT_OFFSETS.values())}")
@@ -2466,7 +2546,7 @@ class App:
             ai.observe(s, events)
 
         shown = self.nes_score_shown if self.role["display_nes_score"] else None
-        img = self.renderer.render(s, shown)
+        img = self.renderer.render(s, shown, hidden=cfg.nes_locations)
         for ef in self.encoder.encode(img, s.frame, ts):
             if self.video is not None:
                 self.video.put(ef)
@@ -2479,6 +2559,8 @@ class App:
             self.publishers[p].publish(s.frame, ts, s.paddle(p).action, source, ref)
 
         rec = truth_record(s, ts)
+        for obj, out in self.location_out.items():
+            out.put(location_lines(rec, obj, g))
         self.truth_hash.update(json.dumps(rec, sort_keys=True).encode())
         if self.recorder is not None:
             self.recorder.truth(rec, events)
@@ -2488,7 +2570,9 @@ class App:
                 if ev["kind"] in ("score_changed", "command_rejected", "mode_changed") or (ev["kind"] == "command_applied" and ev["cmd"] != "award_point"):
                     log(f"frame {s.frame}: {ev}")
         if self.viewer is not None:
-            self.panel.keep_frame(s.frame, img)
+            self.panel.keep_frame(s.frame, img)  # the frame as NES gets it
+            if cfg.nes_locations:
+                img = self.renderer.render(s, shown)  # the window shows everything
             panel, lines = self.panel.compose(self.eval, self._status_line()) if self.viewer.show_panel else (None, [])
             self.viewer.show(img, panel, [self._game_line(), *lines], KEY_HELP)
         s.frame += 1
@@ -2521,7 +2605,8 @@ class App:
     def _nes_readiness(self) -> None:
         if not self.waiting_for_nes or self.driver is None:
             return
-        if self.driver.ready.is_set():
+        # A location stream drops what it gets before NES connects, so the game also waits for every location source.
+        if self.driver.ready.is_set() and all(out.connected for out in self.location_out.values()):
             self.waiting_for_nes = False
             log("NES is running; the game starts")
             self.commands.put({"cmd": "resume", "cmd_id": "nes-ready"})
@@ -2619,6 +2704,15 @@ class App:
                 print(format_summary(self.eval.summary(settle_frames=0)))
 
 
+def parse_locations(spec: str) -> tuple[str, ...]:
+    """--nes-locations: a comma-separated subset of LOCATION_OBJECTS, returned in LOCATION_OBJECTS order."""
+    names = {name.strip() for name in spec.split(",") if name.strip()}
+    unknown = names - set(LOCATION_OBJECTS)
+    if unknown:
+        raise argparse.ArgumentTypeError(f"unknown object(s) {', '.join(sorted(unknown))}; choose from {', '.join(LOCATION_OBJECTS)}")
+    return tuple(obj for obj in LOCATION_OBJECTS if obj in names)
+
+
 def _parse_player(spec: str) -> tuple[str, str | None]:
     """`ai`, `external`, `auto` or `bot:<kind>` (a bot drives the paddle in external mode)."""
     if spec.startswith("bot:"):
@@ -2636,6 +2730,8 @@ def replay(cfg: Config, run_dir: Path, paced: bool, timeout: float) -> int:
     meta = json.loads((run_dir / "meta.json").read_text())
     cfg.geo = Geometry(**meta["geometry"])
     cfg.fps = meta["fps"]
+    # The recording's video leaves these objects out, so NES has to get them as location streams.
+    cfg.nes_locations = tuple(meta.get("nes_locations", ()))
     if cfg.nes == "off":
         cfg.nes = "monitor"
     nes_path = run_dir / "nes.jsonl"
@@ -2653,6 +2749,12 @@ def replay(cfg: Config, run_dir: Path, paced: bool, timeout: float) -> int:
     servers: list[TcpServer] = [InStream(s, cfg.port(s), on_record, cfg.bind).start() for s in ("features", "events", "stats", "score", "cmd_award", "cmd_p2")]
     video = FileVideoServer(run_dir / "video.nut", cfg.port("video"), cfg.bind, paced)
     servers.append(video.start())
+    if cfg.nes_locations:
+        with open(run_dir / "truth.jsonl") as f:
+            states = [rec for rec in map(json.loads, f) if rec["kind"] == "state"]
+        for obj in cfg.nes_locations:
+            frames = [location_lines(rec, obj, cfg.geo) for rec in states]
+            servers.append(FileLocationServer(obj, frames, cfg.port(f"loc_{obj}"), cfg.bind, video).start())
     driver = NesDriver(cfg, f"tcp://{cfg.nes_host}:{cfg.port('video')}", workdir=run_dir)
     driver._run()
     video.go.set()
@@ -2733,6 +2835,30 @@ class FileVideoServer(TcpServer):
                 self.sent += 1
             out.close()
             src.close()
+
+
+class FileLocationServer(TcpServer):
+    """Serves an object's location stream in a replay (--nes-locations): `frames` holds each frame's location_lines,
+    derived from truth.jsonl. A frame's lines go out once the video frame has gone out, so the stream keeps step with
+    the video, paced or not. The connection stays open after the last frame, as the live game's does."""
+
+    def __init__(self, obj: str, frames: list[bytes], port: int, bind: str, video: FileVideoServer):
+        super().__init__(f"loc_{obj}", port, bind)
+        self.frames, self.video = frames, video
+
+    def on_connect(self, conn: socket.socket) -> None:
+        threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+
+    def _serve(self, conn: socket.socket) -> None:
+        with contextlib.suppress(OSError):
+            sent = 0
+            while sent < len(self.frames) and not self.stopping.is_set():
+                ready = min(self.video.sent, len(self.frames))
+                if ready > sent:
+                    conn.sendall(b"".join(self.frames[sent:ready]))
+                    sent = ready
+                else:
+                    time.sleep(0.001)
 
 
 GOLDEN_CASES = [
@@ -2841,6 +2967,10 @@ def build_parser() -> argparse.ArgumentParser:
         if live:
             sp.add_argument("--no-viewer", dest="viewer", action="store_false", help="run headless")
             sp.add_argument("--record", type=Path, help="also write a run directory")
+        if nes or not live:
+            sp.add_argument("--nes-locations", type=parse_locations, default=(), metavar="OBJECTS",
+                            help="leave these objects out of the video for NES and send NES their locations as streams "
+                                 "instead: a comma-separated subset of ball,p1,p2 (p1 is the left paddle)")
         if nes:
             sp.add_argument("--nes", choices=NES_ROLES, default="both", help="what NES does (default both)")
             sp.add_argument("--nes-score", choices=SCORE_MODES, default="off", help="read: digits from the pixels; count: NES counts goals")
@@ -2879,7 +3009,7 @@ def config_from_args(a: argparse.Namespace) -> Config:
     w, _, h = getattr(a, "size", "640x480").partition("x")
     cfg = Config(geo=Geometry(width=int(w), height=int(h)))
     for key in ("fps", "codec", "jpeg_quality", "port_base", "bind", "seed", "p1", "p2", "referee", "net", "duration", "commands",
-                "reaction_ms", "aim_error_px", "quiet", "viewer", "record", "nes", "nes_score", "image", "nes_host", "nes_workdir",
+                "reaction_ms", "aim_error_px", "quiet", "viewer", "record", "nes", "nes_score", "nes_locations", "image", "nes_host", "nes_workdir",
                 "nes_panel", "wait_nes", "clock"):
         if hasattr(a, key):
             setattr(cfg, key, getattr(a, key))
