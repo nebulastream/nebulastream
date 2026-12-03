@@ -104,7 +104,6 @@ public:
     JoinLogicalOperator::JoinType joinType = JoinLogicalOperator::JoinType::INNER_JOIN;
 
     /// Utility variables to keep state between enter/exit parser function calls.
-    size_t opBoolean{}; ///anonymous token enum in AntlrSQLLexer.h
     std::string opValue;
     std::optional<std::variant<Windowing::UnboundTimeCharacteristic, std::array<Windowing::UnboundTimeCharacteristic, 2>>> windowTimestamp;
 

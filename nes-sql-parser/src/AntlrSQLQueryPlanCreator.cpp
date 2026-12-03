@@ -574,13 +574,6 @@ void AntlrSQLQueryPlanCreator::exitWhereClause(AntlrSQLParser::WhereClauseContex
     AntlrSQLBaseListener::exitWhereClause(context);
 }
 
-void AntlrSQLQueryPlanCreator::enterComparisonOperator(AntlrSQLParser::ComparisonOperatorContext* context)
-{
-    auto opTokenType = context->getStart()->getType();
-    helpers.top().opBoolean = opTokenType;
-    AntlrSQLBaseListener::enterComparisonOperator(context);
-}
-
 void AntlrSQLQueryPlanCreator::exitArithmeticBinary(AntlrSQLParser::ArithmeticBinaryContext* context)
 {
     if (helpers.empty())
@@ -852,7 +845,8 @@ void AntlrSQLQueryPlanCreator::exitPrimaryQuery(AntlrSQLParser::PrimaryQueryCont
     }
 
     auto windowTypeOpt = helpers.top().windowType;
-    if (windowTypeOpt.has_value() && helpers.top().joinKeyRelationHelper.empty())
+    auto* const query = dynamic_cast<AntlrSQLParser::QueryPrimaryDefaultContext*>(context->queryPrimary());
+    if (windowTypeOpt.has_value() && query != nullptr && query->querySpecification()->windowedAggregationClause() != nullptr)
     {
         const auto currentWindowTimestampOpt = helpers.top().windowTimestamp;
         if (!currentWindowTimestampOpt.has_value()
@@ -1111,6 +1105,7 @@ void AntlrSQLQueryPlanCreator::exitHavingClause(AntlrSQLParser::HavingClauseCont
 
 void AntlrSQLQueryPlanCreator::exitComparison(AntlrSQLParser::ComparisonContext* context)
 {
+    const auto opTokenType = context->comparisonOperator()->getStart()->getType();
     if (helpers.top().isJoinRelation)
     {
         if (helpers.top().joinKeyRelationHelper.size() < 2)
@@ -1122,7 +1117,7 @@ void AntlrSQLQueryPlanCreator::exitComparison(AntlrSQLParser::ComparisonContext*
         helpers.top().joinKeyRelationHelper.pop_back();
         const auto leftFunction = helpers.top().joinKeyRelationHelper.back();
         helpers.top().joinKeyRelationHelper.pop_back();
-        const auto function = createFunctionFromOpBoolean(leftFunction, rightFunction, helpers.top().opBoolean);
+        const auto function = createFunctionFromOpBoolean(leftFunction, rightFunction, opTokenType);
         helpers.top().joinKeyRelationHelper.push_back(function);
     }
     else
@@ -1136,7 +1131,7 @@ void AntlrSQLQueryPlanCreator::exitComparison(AntlrSQLParser::ComparisonContext*
         const auto leftFunction = helpers.top().functionBuilder.back();
         helpers.top().functionBuilder.pop_back();
 
-        const auto function = createFunctionFromOpBoolean(leftFunction, rightFunction, helpers.top().opBoolean);
+        const auto function = createFunctionFromOpBoolean(leftFunction, rightFunction, opTokenType);
         helpers.top().functionBuilder.push_back(function);
     }
     AntlrSQLBaseListener::exitComparison(context);

@@ -1,0 +1,38 @@
+# name: operator/join/StreamTableJoinComposition.test
+# description: Check table join predicates and windowed aggregation over joined rows
+# groups: [Join, StreamTableJoin]
+
+CREATE LOGICAL SOURCE events(event_key UINT64 NOT NULL, event_ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR events TYPE File;
+ATTACH INLINE
+7,100
+8,110
+
+CREATE LOGICAL SOURCE lookup(lookup_key UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR lookup TYPE File SET('BOUNDED' AS "SOURCE".BOUNDEDNESS);
+ATTACH INLINE
+7
+8
+
+SELECT event_key, lookup_key
+FROM (SELECT * FROM events)
+JOIN TABLE (SELECT * FROM lookup) ON (event_key = UINT64(7)) = (lookup_key <> UINT64(7))
+INTO File();
+----
+7 8
+8 7
+
+SELECT SUM(event_key) AS total
+FROM (SELECT * FROM events)
+JOIN TABLE (SELECT * FROM lookup) ON event_key = lookup_key
+WINDOW TUMBLING(event_ts, SIZE 100 MS)
+INTO File();
+----
+15
+
+SELECT event_key, lookup_key
+FROM (SELECT * FROM events)
+JOIN TABLE (SELECT * FROM lookup) ON event_key
+INTO File();
+----
+ERROR 2003
