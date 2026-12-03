@@ -14,17 +14,23 @@
 
 #include <Functions/ConditionalPhysicalFunction.hpp>
 
+#include <cstdint>
 #include <iterator>
+#include <span>
 #include <utility>
 #include <vector>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
+#include <DataTypes/VariableSizedData.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <nautilus/val_arith.hpp>
+#include <nautilus/val_bool.hpp>
+#include <nautilus/val_ptr.hpp>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <PhysicalFunctionRegistry.hpp>
-#include <static.hpp>
+#include <Util.hpp>
 
 namespace NES
 {
@@ -50,6 +56,52 @@ VarVal withDeclaredType(const VarVal& value, const DataType& resultType)
 {
     return value.customVisit([&]<typename T>(const T& raw) { return VarVal{raw, resultType.nullable, value.isNull()}; });
 }
+
+/// The variable that every branch assigns its result to, of the declared type; its initial value is never read.
+VarVal resultVariable(const DataType& resultType)
+{
+    switch (resultType.type)
+    {
+        case DataType::Type::BOOLEAN:
+            return VarVal{nautilus::val<bool>{false}};
+        case DataType::Type::CHAR:
+            return VarVal{nautilus::val<char>{0}};
+        case DataType::Type::VARSIZED:
+            return VarVal{VariableSizedData{nautilus::val<int8_t*>{nullptr}, nautilus::val<uint64_t>{0}}};
+        default:
+            return createNautilusConstValue(0, resultType.type);
+    }
+}
+
+/// Assigns the result of the first branch whose condition holds to `result`, or the default result if none holds, as a chain of
+/// if/else. Each branch assigns to the same variable instead of returning a value of its own: the tracer merges the paths after a
+/// branch only where they hold the same live values, so with a value per branch, everything that the query does after the
+/// expression would be traced once per branch, and every further CASE WHEN in the pipeline would double the trace again.
+void assignFirstMatch(
+    const std::span<const WhenThenPhysicalFunction> whenThens,
+    const PhysicalFunction& elseCase,
+    const DataType& resultType,
+    VarVal& result,
+    const Record& record,
+    ArenaRef& arena)
+{
+    if (whenThens.empty())
+    {
+        result = withDeclaredType(elseCase.execute(record, arena), resultType);
+        return;
+    }
+    const auto& [when, then] = whenThens.front();
+    /// A condition that is null is not true, so it does not select its branch. Converting the
+    /// condition to a bool already accounts for that.
+    if (when.execute(record, arena))
+    {
+        result = withDeclaredType(then.execute(record, arena), resultType);
+    }
+    else
+    {
+        assignFirstMatch(whenThens.subspan(1), elseCase, resultType, result, record, arena);
+    }
+}
 }
 
 ConditionalPhysicalFunction::ConditionalPhysicalFunction(
@@ -58,21 +110,11 @@ ConditionalPhysicalFunction::ConditionalPhysicalFunction(
 {
 }
 
-/// Every branch returns from inside the loop, and the loop is unrolled while the query is traced, so every branch adds an exit
-/// to the trace. At 100 branches that is about 2.7 times the IR blocks of a variant with a single exit. That is fine for the
-/// branch counts that queries use in practice, but nesting multiplies them, so this may need optimizing later.
 VarVal ConditionalPhysicalFunction::execute(const Record& record, ArenaRef& arena) const
 {
-    for (const auto& [when, then] : nautilus::static_iterable(whenThens))
-    {
-        /// A condition that is null is not true, so it does not select its branch. Converting the
-        /// condition to a bool already accounts for that.
-        if (when.execute(record, arena))
-        {
-            return withDeclaredType(then.execute(record, arena), resultType);
-        }
-    }
-    return withDeclaredType(elseCase.execute(record, arena), resultType);
+    auto result = resultVariable(resultType);
+    assignFirstMatch(whenThens, elseCase, resultType, result, record, arena);
+    return result;
 }
 
 PhysicalFunctionRegistryReturnType ConditionalPhysicalFunction::createConditional(PhysicalFunctionRegistryArguments arguments)
