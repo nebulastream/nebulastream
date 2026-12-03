@@ -948,7 +948,7 @@ ML suite; the repros have one new ok case, `min_int_float_signs`.
 | What | Now against before | Cause | State |
 |---|---|---|---|
 | Short UDFs without the engine (`extractid`, `extractyear`, `log_10`) | E151: up to 3.3x slower than E87 | code point counts, `int(str)` with Python's grammar, and the module state lookup in each call | fixed in a14e2ccbfc, except `extractyear/month/day` 1.4-1.7x (about 50 ns per call, the Python grammar of `int()`) |
-| `addnoise` (`random.gauss`) | 74 -> 219 ns alone, 2634 -> 2889 ns in a query | `Random.gauss_next` is in the module state, which NES restores before each call: the second number is thrown away, and a 4 KB page is copied back | open: keep the number next to the generator state in the fork's `random.codon` |
+| `addnoise` (`random.gauss`) | 74 -> 219 ns alone, 2634 -> 2889 ns in a query | `Random.gauss_next` is in the module state, which NES restores before each call: the second number is thrown away, and a 4 KB page is copied back | fixed in the Codon fork 573b23c, see E154 |
 | `np.array([price, 1.0])` with a nullable `price` | compiled at E57, now "cannot coerce types 'float' and 'Optional[float]'" | `CREATE FUNCTION` compiles once with the declared types, so an argument without NOT NULL is an `Optional`, also for a NOT NULL column; the fork then makes an array of `Optional` | open: repro `min_np_array_optional`; `PythonUdfLogisticScoreLarge.test` declares NOT NULL |
 | `StreamUDFBenchScalar.test` query 8 | failed on a NULL list | the inline entry points no longer check for None, and the test was not adapted (it needs the large data, so no run showed it) | fixed (6baa82fec2) |
 | `PythonUDF.test` | expected `3.14443` | the fork now prints floats as CPython | fixed (6baa82fec2) |
@@ -987,3 +987,31 @@ query out (`--shapes pre,e2e`).
 
 **Not repeated:** the NUMA, pinning and process-count studies (E01 to E51), the PyPy-only, LPython, Babelfish, HiPy and free-threading
 experiments: they measured other systems or settings that later work did not change.
+
+## E154: the number that `random.gauss` keeps is not reset before a UDF call (2026-12-03)
+
+`random.gauss` makes two numbers at a time and keeps the second one for its next call (`gauss_next`). It was a field of the `Random` object,
+in the module state that NES restores before each call. The fork (573b23c, `stdlib/random.codon`) now keeps it in the generator's memory
+(`nes_udf_random_state`), which NES does not restore.
+
+- NES 39508419cc (before) and 52d4f93a03 (after), relwithdebinfo, compiled mode, boost off, compile cache off.
+- Commands: `udfbench_runner.py --compilers Codon --udfs addnoise,extractid,log_10` with and without `--python-compat`,
+  `udfbench_codon_bench.py --rounds 3 --udfs addnoise,extractid`, `fuzz/regression.sh BUILD E154`. Raw: `results/E154-*`.
+
+**It was also a wrong result, not only slow.** E151 to E153 did not find this, because no case compared random numbers with CPython. With
+`random.seed` at module level, the sequence was not CPython's (only the first number of each pair). When the module called `random.gauss`
+once while it loaded, every UDF call returned the same number. New repros: `min_random_gauss_sequence` and `min_random_gauss_at_import`
+(diff before, ok after), `min_random_gauss_seed_in_call` and `min_random_gauss_instance` (ok before and after).
+
+| `addnoise`, ns per row | Before | After |
+|---|---|---|
+| alone, PYTHON_COMPAT | 209.5 | 87.7 |
+| alone, C numerics | 181.8 | 83.7 |
+| in a query, 1 worker | 2840 | 2691 |
+
+The controls `extractid` and `log_10` changed by at most 4%. E87 had 74 ns alone, E76 2634 ns in a query: the rest is the cost of entering a
+call, which all UDFs have.
+
+Regression: no status and no checksum changed against E152 in the real UDFs, differential cases, repros, urllib and benchmark sets.
+Systests `CodonFunctionLocalImport` (10) and `StreamUDFBenchScalarUdfs` (76) pass. In the fork, the 12 tests of `random` and `numpy.random`
+pass. The ML suite was not repeated: the change is only in `random.codon`.
