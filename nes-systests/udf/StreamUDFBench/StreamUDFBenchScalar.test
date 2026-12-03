@@ -364,11 +364,11 @@ INTO Checksum();
 48448 1347170503
 
 # --- EXECUTION INLINE ---
-CREATE FUNCTION extractyear_inline (arg VARSIZED) RETURNS INT64 EXECUTION INLINE ENTRYPOINT 'StreamUDFBench.udfbench_scalar_inline.extractyear';
-CREATE FUNCTION extractmonth_inline (arg VARSIZED) RETURNS INT64 EXECUTION INLINE ENTRYPOINT 'StreamUDFBench.udfbench_scalar_inline.extractmonth';
-CREATE FUNCTION extractday_inline (arg VARSIZED) RETURNS INT64 EXECUTION INLINE ENTRYPOINT 'StreamUDFBench.udfbench_scalar_inline.extractday';
-CREATE FUNCTION cleandate_inline (pubdate VARSIZED) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'StreamUDFBench.udfbench_scalar_inline.cleandate';
-CREATE FUNCTION jsoncount_inline (jval VARSIZED) RETURNS INT64 EXECUTION INLINE ENTRYPOINT 'StreamUDFBench.udfbench_scalar_inline.jsoncount';
+CREATE FUNCTION extractyear_inline (arg VARSIZED NOT NULL) RETURNS INT64 EXECUTION INLINE ENTRYPOINT 'StreamUDFBench.udfbench_scalar_inline.extractyear';
+CREATE FUNCTION extractmonth_inline (arg VARSIZED NOT NULL) RETURNS INT64 EXECUTION INLINE ENTRYPOINT 'StreamUDFBench.udfbench_scalar_inline.extractmonth';
+CREATE FUNCTION extractday_inline (arg VARSIZED NOT NULL) RETURNS INT64 EXECUTION INLINE ENTRYPOINT 'StreamUDFBench.udfbench_scalar_inline.extractday';
+CREATE FUNCTION cleandate_inline (pubdate VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'StreamUDFBench.udfbench_scalar_inline.cleandate';
+CREATE FUNCTION jsoncount_inline (jval VARSIZED NOT NULL) RETURNS INT64 EXECUTION INLINE ENTRYPOINT 'StreamUDFBench.udfbench_scalar_inline.jsoncount';
 
 # Q1: extract year, month and day from the artifact date with three scalar UDFs (per row, no window)
 SELECT id, extractyear_inline(date) AS year, extractmonth_inline(date) AS month, extractday_inline(date) AS "DAY"
