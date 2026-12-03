@@ -137,6 +137,9 @@ public:
 
     [[nodiscard]] std::unique_ptr<RawBufferIndex> indexTuples(std::string_view bytes, FieldIndex tupleStart) const override;
 
+    /// Each JSON object is on a line of its own, and a line break inside a JSON string is escaped, so every line break ends a tuple.
+    static bool canFindTupleStart(const SIMDJSONInputFormatterConfig&) { return true; }
+
     [[nodiscard]] std::string_view getTupleDelimitingBytes() const override { return {&tupleDelimiter, 1}; }
 
     [[nodiscard]] std::string_view getFieldDelimitingBytes() const override { return ""; }

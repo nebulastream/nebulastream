@@ -220,6 +220,9 @@ public:
     enum class PipelineLocation : uint8_t
     {
         SCAN, /// pipeline scan
+        /// Scan of a pipeline that the source thread runs on its source's buffers in stream order.
+        /// The pipeline ends after the scan, so the operators above it run on the worker threads.
+        SOURCE_THREAD_SCAN,
         EMIT, /// pipeline emit
         INTERMEDIATE, /// neither of them, intermediate operator
     };

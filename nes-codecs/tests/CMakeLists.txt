@@ -14,3 +14,6 @@
 add_library(nes-codecs-test-utils INTERFACE)
 target_include_directories(nes-codecs-test-utils INTERFACE Util)
 target_link_libraries(nes-codecs-test-utils INTERFACE nes-codecs nes-memory)
+
+add_nes_test(chained-decoder-test ChainedDecoderTest.cpp)
+target_link_libraries(chained-decoder-test nes-codecs-test-utils)

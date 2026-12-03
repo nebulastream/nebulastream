@@ -109,6 +109,9 @@ public:
 
     [[nodiscard]] std::unique_ptr<RawBufferIndex> indexTuples(std::string_view bytes, FieldIndex tupleStart) const override;
 
+    /// The indexer does not support tuple delimiters in quoted fields, so every tuple delimiter ends a tuple.
+    static bool canFindTupleStart(const CSVInputFormatterConfig&) { return true; }
+
     [[nodiscard]] std::string_view getTupleDelimitingBytes() const override { return {&tupleDelimiter, SIZE_OF_TUPLE_DELIMITER}; }
 
     [[nodiscard]] std::string_view getFieldDelimitingBytes() const override { return {&fieldDelimiter, SIZE_OF_FIELD_DELIMITER}; }

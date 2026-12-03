@@ -1,0 +1,156 @@
+# name: formatter/SequentialExecution.test
+# description: The sequential input formatter, which the source thread runs, produces the same tuples as the parallel one
+# groups: [Formatter, Decoders]
+
+# Small buffers make many tuples span two raw buffers.
+# The parallel formatter joins them after formatting, the sequential one keeps the unfinished tuple until the next buffer.
+GlobalConfiguration worker.default_query_execution.operator_buffer_size: [512]
+
+CREATE LOGICAL SOURCE parallelCsv(field_1 UINT64 NOT NULL, field_2 UINT64 NOT NULL, field_3 UINT64 NOT NULL, field_4 UINT64 NOT NULL, field_5 UINT64 NOT NULL, field_6 UINT64 NOT NULL, field_7 UINT64 NOT NULL, field_8 UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR parallelCsv TYPE File SET('PARALLEL' AS INPUT_FORMATTER.EXECUTION);
+ATTACH FILE small/200x8-rows-fields.csv
+
+CREATE LOGICAL SOURCE sequentialCsv(field_1 UINT64 NOT NULL, field_2 UINT64 NOT NULL, field_3 UINT64 NOT NULL, field_4 UINT64 NOT NULL, field_5 UINT64 NOT NULL, field_6 UINT64 NOT NULL, field_7 UINT64 NOT NULL, field_8 UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR sequentialCsv TYPE File SET('SEQUENTIAL' AS INPUT_FORMATTER.EXECUTION);
+ATTACH FILE small/200x8-rows-fields.csv
+
+# The source thread runs the decoder and then the formatter on the decoder's output.
+CREATE LOGICAL SOURCE sequentialCompressed(field_1 UINT64 NOT NULL, field_2 UINT64 NOT NULL, field_3 UINT64 NOT NULL, field_4 UINT64 NOT NULL, field_5 UINT64 NOT NULL, field_6 UINT64 NOT NULL, field_7 UINT64 NOT NULL, field_8 UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR sequentialCompressed TYPE File SET('SEQUENTIAL' AS INPUT_FORMATTER.EXECUTION);
+ATTACH FILE small/codecs/200x8-rows-fields.csv.zst
+
+# Each physical source has its own formatter, so one logical source can combine both executions.
+CREATE LOGICAL SOURCE mixed(field_1 UINT64 NOT NULL, field_2 UINT64 NOT NULL, field_3 UINT64 NOT NULL, field_4 UINT64 NOT NULL, field_5 UINT64 NOT NULL, field_6 UINT64 NOT NULL, field_7 UINT64 NOT NULL, field_8 UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR mixed TYPE File SET('SEQUENTIAL' AS INPUT_FORMATTER.EXECUTION);
+ATTACH FILE small/200x8-rows-fields.csv
+CREATE PHYSICAL SOURCE FOR mixed TYPE File SET('PARALLEL' AS INPUT_FORMATTER.EXECUTION);
+ATTACH FILE small/200x8-rows-fields.csv
+
+CREATE LOGICAL SOURCE parallelJson(id UINT64 NOT NULL, name VARSIZED NOT NULL, value UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR parallelJson TYPE File SET('JSON' AS INPUT_FORMATTER."TYPE", 'PARALLEL' AS INPUT_FORMATTER.EXECUTION);
+ATTACH INLINE
+{"ID":1, "NAME":"sensor_001_x", "VALUE":10}
+{"ID":2, "NAME":"sensor_002_xx", "VALUE":20}
+{"ID":3, "NAME":"sensor_003_xxx", "VALUE":30}
+{"ID":4, "NAME":"sensor_004_xxxx", "VALUE":40}
+{"ID":5, "NAME":"sensor_005_xxxxx", "VALUE":50}
+{"ID":6, "NAME":"sensor_006_xxxxxx", "VALUE":60}
+{"ID":7, "NAME":"sensor_007_", "VALUE":70}
+{"ID":8, "NAME":"sensor_008_x", "VALUE":80}
+{"ID":9, "NAME":"sensor_009_xx", "VALUE":90}
+{"ID":10, "NAME":"sensor_010_xxx", "VALUE":100}
+{"ID":11, "NAME":"sensor_011_xxxx", "VALUE":110}
+{"ID":12, "NAME":"sensor_012_xxxxx", "VALUE":120}
+{"ID":13, "NAME":"sensor_013_xxxxxx", "VALUE":130}
+{"ID":14, "NAME":"sensor_014_", "VALUE":140}
+{"ID":15, "NAME":"sensor_015_x", "VALUE":150}
+{"ID":16, "NAME":"sensor_016_xx", "VALUE":160}
+{"ID":17, "NAME":"sensor_017_xxx", "VALUE":170}
+{"ID":18, "NAME":"sensor_018_xxxx", "VALUE":180}
+{"ID":19, "NAME":"sensor_019_xxxxx", "VALUE":190}
+{"ID":20, "NAME":"sensor_020_xxxxxx", "VALUE":200}
+{"ID":21, "NAME":"sensor_021_", "VALUE":210}
+{"ID":22, "NAME":"sensor_022_x", "VALUE":220}
+{"ID":23, "NAME":"sensor_023_xx", "VALUE":230}
+{"ID":24, "NAME":"sensor_024_xxx", "VALUE":240}
+{"ID":25, "NAME":"sensor_025_xxxx", "VALUE":250}
+{"ID":26, "NAME":"sensor_026_xxxxx", "VALUE":260}
+{"ID":27, "NAME":"sensor_027_xxxxxx", "VALUE":270}
+{"ID":28, "NAME":"sensor_028_", "VALUE":280}
+{"ID":29, "NAME":"sensor_029_x", "VALUE":290}
+{"ID":30, "NAME":"sensor_030_xx", "VALUE":300}
+{"ID":31, "NAME":"sensor_031_xxx", "VALUE":310}
+{"ID":32, "NAME":"sensor_032_xxxx", "VALUE":320}
+{"ID":33, "NAME":"sensor_033_xxxxx", "VALUE":330}
+{"ID":34, "NAME":"sensor_034_xxxxxx", "VALUE":340}
+{"ID":35, "NAME":"sensor_035_", "VALUE":350}
+{"ID":36, "NAME":"sensor_036_x", "VALUE":360}
+{"ID":37, "NAME":"sensor_037_xx", "VALUE":370}
+{"ID":38, "NAME":"sensor_038_xxx", "VALUE":380}
+{"ID":39, "NAME":"sensor_039_xxxx", "VALUE":390}
+{"ID":40, "NAME":"sensor_040_xxxxx", "VALUE":400}
+
+CREATE LOGICAL SOURCE sequentialJson(id UINT64 NOT NULL, name VARSIZED NOT NULL, value UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR sequentialJson TYPE File SET('JSON' AS INPUT_FORMATTER."TYPE", 'SEQUENTIAL' AS INPUT_FORMATTER.EXECUTION);
+ATTACH INLINE
+{"ID":1, "NAME":"sensor_001_x", "VALUE":10}
+{"ID":2, "NAME":"sensor_002_xx", "VALUE":20}
+{"ID":3, "NAME":"sensor_003_xxx", "VALUE":30}
+{"ID":4, "NAME":"sensor_004_xxxx", "VALUE":40}
+{"ID":5, "NAME":"sensor_005_xxxxx", "VALUE":50}
+{"ID":6, "NAME":"sensor_006_xxxxxx", "VALUE":60}
+{"ID":7, "NAME":"sensor_007_", "VALUE":70}
+{"ID":8, "NAME":"sensor_008_x", "VALUE":80}
+{"ID":9, "NAME":"sensor_009_xx", "VALUE":90}
+{"ID":10, "NAME":"sensor_010_xxx", "VALUE":100}
+{"ID":11, "NAME":"sensor_011_xxxx", "VALUE":110}
+{"ID":12, "NAME":"sensor_012_xxxxx", "VALUE":120}
+{"ID":13, "NAME":"sensor_013_xxxxxx", "VALUE":130}
+{"ID":14, "NAME":"sensor_014_", "VALUE":140}
+{"ID":15, "NAME":"sensor_015_x", "VALUE":150}
+{"ID":16, "NAME":"sensor_016_xx", "VALUE":160}
+{"ID":17, "NAME":"sensor_017_xxx", "VALUE":170}
+{"ID":18, "NAME":"sensor_018_xxxx", "VALUE":180}
+{"ID":19, "NAME":"sensor_019_xxxxx", "VALUE":190}
+{"ID":20, "NAME":"sensor_020_xxxxxx", "VALUE":200}
+{"ID":21, "NAME":"sensor_021_", "VALUE":210}
+{"ID":22, "NAME":"sensor_022_x", "VALUE":220}
+{"ID":23, "NAME":"sensor_023_xx", "VALUE":230}
+{"ID":24, "NAME":"sensor_024_xxx", "VALUE":240}
+{"ID":25, "NAME":"sensor_025_xxxx", "VALUE":250}
+{"ID":26, "NAME":"sensor_026_xxxxx", "VALUE":260}
+{"ID":27, "NAME":"sensor_027_xxxxxx", "VALUE":270}
+{"ID":28, "NAME":"sensor_028_", "VALUE":280}
+{"ID":29, "NAME":"sensor_029_x", "VALUE":290}
+{"ID":30, "NAME":"sensor_030_xx", "VALUE":300}
+{"ID":31, "NAME":"sensor_031_xxx", "VALUE":310}
+{"ID":32, "NAME":"sensor_032_xxxx", "VALUE":320}
+{"ID":33, "NAME":"sensor_033_xxxxx", "VALUE":330}
+{"ID":34, "NAME":"sensor_034_xxxxxx", "VALUE":340}
+{"ID":35, "NAME":"sensor_035_", "VALUE":350}
+{"ID":36, "NAME":"sensor_036_x", "VALUE":360}
+{"ID":37, "NAME":"sensor_037_xx", "VALUE":370}
+{"ID":38, "NAME":"sensor_038_xxx", "VALUE":380}
+{"ID":39, "NAME":"sensor_039_xxxx", "VALUE":390}
+{"ID":40, "NAME":"sensor_040_xxxxx", "VALUE":400}
+
+CREATE SINK allFields(field_1 UINT64 NOT NULL, field_2 UINT64 NOT NULL, field_3 UINT64 NOT NULL, field_4 UINT64 NOT NULL, field_5 UINT64 NOT NULL, field_6 UINT64 NOT NULL, field_7 UINT64 NOT NULL, field_8 UINT64 NOT NULL) TYPE File;
+CREATE SINK twoFields(field_1 UINT64 NOT NULL, field_8 UINT64 NOT NULL) TYPE File;
+CREATE SINK jsonFields(id UINT64 NOT NULL, name VARSIZED NOT NULL, value UINT64 NOT NULL) TYPE File;
+
+SELECT * FROM sequentialCsv INTO allFields;
+====
+SELECT * FROM parallelCsv INTO allFields;
+
+# The operators above the formatter run on the worker threads, on the tuples that the source thread emits.
+SELECT field_1, field_8 FROM sequentialCsv WHERE field_1 > 196 INTO twoFields;
+----
+197 1970000000
+198 1980000000
+199 1990000000
+
+SELECT * FROM ZSTD(sequentialCompressed) INTO allFields;
+====
+SELECT * FROM parallelCsv INTO allFields;
+
+SELECT field_1, field_8 FROM mixed WHERE field_1 > 197 INTO twoFields;
+----
+198 1980000000
+198 1980000000
+199 1990000000
+199 1990000000
+
+# The names are variable-sized, so the sequential formatter writes them to buffers of the source's pool.
+SELECT * FROM sequentialJson INTO jsonFields;
+====
+SELECT * FROM parallelJson INTO jsonFields;
+
+# The plan states the execution, which the source decides when it is created.
+EXPLAIN (OPTIMIZED) FORMAT TEXT SELECT field_1, field_8 FROM sequentialCsv WHERE field_1 > 197 INTO twoFields;
+----
+== Optimized Global Plan ==
+SINK(TWOFIELDS)
+  SELECTION(FIELD_1 > 197)
+    INPUT_FORMATTER(CSV, SEQUENTIAL, fields: [FIELD_1, FIELD_8])
+      SOURCE(SEQUENTIALCSV)
+==END==

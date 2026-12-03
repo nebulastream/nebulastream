@@ -341,6 +341,23 @@ void buildPipelineRecursively(
         return;
     }
 
+    /// Case 1a: Scan that the source thread runs, i.e., an input formatter that formats the source's buffers in stream order.
+    /// Its pipeline holds only the scan and an emit, so the operators above it run on the worker threads, as after a NATIVE source.
+    if (opWrapper->getPipelineLocation() == PhysicalOperatorWrapper::PipelineLocation::SOURCE_THREAD_SCAN)
+    {
+        INVARIANT(currentPipeline->isSourcePipeline(), "The source thread can only run a scan that follows its source or its decoder");
+        const auto newPipeline = std::make_shared<Pipeline>(opWrapper->getPhysicalOperator());
+        pipelineMap.emplace(opId, newPipeline);
+        currentPipeline->setSourceThreadPipeline(newPipeline);
+        addDefaultEmit(newPipeline, *opWrapper, configuredBufferSize);
+        for (const auto& child : opWrapper->getChildren())
+        {
+            buildPipelineRecursively(
+                child, opWrapper, newPipeline, pipelineMap, PipelinePolicy::ForceNewClosed, configuredBufferSize, mergePoints);
+        }
+        return;
+    }
+
     /// Case 1: Custom Scan
     if (opWrapper->getPipelineLocation() == PhysicalOperatorWrapper::PipelineLocation::SCAN)
     {

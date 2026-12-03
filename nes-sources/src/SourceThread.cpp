@@ -105,14 +105,14 @@ struct DecodingStopped
 class SourceDecoderContext final : public DecoderContext
 {
 public:
-    SourceDecoderContext(AbstractBufferProvider& bufferProvider, const std::stop_token& stopToken, const EmitFn& emitFn)
-        : bufferProvider(bufferProvider), stopToken(stopToken), emitFn(emitFn)
+    SourceDecoderContext(std::shared_ptr<AbstractBufferProvider> bufferProvider, const std::stop_token& stopToken, const EmitFn& emitFn)
+        : bufferProvider(std::move(bufferProvider)), stopToken(stopToken), emitFn(emitFn)
     {
     }
 
     TupleBuffer allocateBuffer() override
     {
-        if (auto buffer = getBufferUnlessStopped(bufferProvider, stopToken))
+        if (auto buffer = getBufferUnlessStopped(*bufferProvider, stopToken))
         {
             return std::move(*buffer);
         }
@@ -128,9 +128,11 @@ public:
         }
     }
 
+    [[nodiscard]] std::shared_ptr<AbstractBufferProvider> getBufferProvider() const override { return bufferProvider; }
+
 private:
+    std::shared_ptr<AbstractBufferProvider> bufferProvider;
     /// NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members) the source thread's routine outlives the context
-    AbstractBufferProvider& bufferProvider;
     const std::stop_token& stopToken;
     const EmitFn& emitFn;
     /// NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
@@ -145,7 +147,7 @@ SourceImplementationTermination dataSourceThreadRoutine(
     const EmitFn& emit)
 {
     source.open(bufferProvider);
-    SourceDecoderContext decoderContext{*bufferProvider, stopToken, emit};
+    SourceDecoderContext decoderContext{bufferProvider, stopToken, emit};
     SCOPE_SUCCESS
     {
         source.close();

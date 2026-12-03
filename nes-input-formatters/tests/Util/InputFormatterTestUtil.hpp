@@ -173,8 +173,10 @@ std::pair<BackpressureController, std::unique_ptr<SourceHandle>> createFileSourc
 
 /// Resolves the literal values against the formatter's declared config schema and instantiates
 /// the formatter-defined config struct via the config registries.
-InputFormatterDescriptor
-provideInputFormatterDescriptor(const std::string& type, const std::vector<std::pair<std::string, std::string>>& values);
+InputFormatterDescriptor provideInputFormatterDescriptor(
+    const std::string& type,
+    const std::vector<std::pair<std::string, std::string>>& values,
+    InputFormatterExecutionOption execution = InputFormatterExecutionOption::AUTO);
 
 /// Waits until source reached EoS
 void waitForSource(const std::vector<TupleBuffer>& resultBuffers, size_t numExpectedBuffers);

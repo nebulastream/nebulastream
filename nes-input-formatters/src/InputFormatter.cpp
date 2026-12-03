@@ -65,6 +65,8 @@ struct IndexPhaseResult
     RawBufferIndex* leadingSpanningTupleRawBufferIndex = nullptr;
     RawBufferIndex* trailingSpanningTupleRawBufferIndex = nullptr;
     RawBufferIndex* rawBufferIndex = nullptr;
+    /// The bytes that the raw buffer index refers to: the raw buffer, or for the sequential formatter, the buffer behind an unfinished tuple.
+    std::span<const char> indexedBytes;
 };
 
 static_assert(std::is_standard_layout_v<IndexPhaseResult>, "IndexPhaseResult must have a standard layout for safe usage of offsetof");
@@ -180,7 +182,9 @@ public:
     /// Only a format whose tuple delimiter never occurs inside a tuple runs in parallel, so the first tuple starts after that delimiter.
     static IndexResult indexRawBuffer(InputFormatIndexer& indexer, const TupleBuffer& tupleBuffer)
     {
-        const std::string_view bytes{tupleBuffer.getAvailableMemoryArea<char>().data(), tupleBuffer.getNumberOfTuples()};
+        const auto rawBytes = tupleBuffer.getAvailableMemoryArea<char>().first(tupleBuffer.getNumberOfTuples());
+        tlIndexPhaseResult.indexedBytes = rawBytes;
+        const std::string_view bytes{rawBytes.data(), rawBytes.size()};
         const auto tupleDelimiter = indexer.getTupleDelimitingBytes();
         const auto firstTupleDelimiter = bytes.find(tupleDelimiter);
         if (firstTupleDelimiter == std::string_view::npos)
@@ -345,6 +349,35 @@ IndexPhaseResult* indexLeadingSpanningTupleAndBufferProxy(
     return IndexPhaseResultBuilder::finalizeLeadingIndexPhase();
 }
 
+/// Indexes the buffer, appended to the tuple that the previous buffer left unfinished.
+/// The source thread calls it for the buffers of one source in stream order, so it needs no synchronization.
+void indexSequentiallyProxy(const TupleBuffer* tupleBuffer, const InputFormatIndexer* indexer, SequentialIndexState* state)
+{
+    IndexPhaseResultBuilder::startBuildingIndex();
+    auto& bytes = state->bytes;
+    const auto delimiter = indexer->getTupleDelimitingBytes();
+    if (bytes.empty())
+    {
+        /// The stream begins with a tuple, which the sequential step expects after a tuple delimiter.
+        bytes.assign(delimiter.begin(), delimiter.end());
+    }
+    else
+    {
+        /// Keep the tuple delimiter in front of the unfinished tuple, and drop the tuples that the last call indexed.
+        bytes.erase(
+            bytes.begin() + static_cast<std::ptrdiff_t>(delimiter.size()),
+            bytes.begin() + static_cast<std::ptrdiff_t>(state->startOfUnfinishedTuple));
+    }
+    const auto buffer = tupleBuffer->getAvailableMemoryArea<char>().first(tupleBuffer->getNumberOfTuples());
+    bytes.insert(bytes.end(), buffer.begin(), buffer.end());
+
+    auto index = indexer->indexTuples({bytes.data(), bytes.size()}, delimiter.size());
+    state->startOfUnfinishedTuple = index->getTupleDelimiterOffsets().last + delimiter.size();
+    INVARIANT(state->startOfUnfinishedTuple <= bytes.size(), "The last tuple delimiter must be part of the indexed bytes");
+    assignRawBufferIndex(std::move(index));
+    tlIndexPhaseResult.indexedBytes = std::span<const char>{bytes};
+}
+
 void parseLeadingRecord(
     ExecutionContext& executionCtx,
     const std::function<void(ExecutionContext& executionCtx, Record& record)>& executeChild,
@@ -374,25 +407,19 @@ void parseLeadingRecord(
 
 void parseRecordsInRawBuffer(
     ExecutionContext& executionCtx,
-    const RecordBuffer& recordBuffer,
     const std::function<void(ExecutionContext& executionCtx, Record& record)>& executeChild,
     const nautilus::val<IndexPhaseResult*>& indexPhaseResult,
     const std::vector<Record::RecordFieldIdentifier>& projections,
     const InputFormatIndexer& indexer,
     const TupleBufferRef& bufferRef)
 {
+    const nautilus::val<int8_t*> bytes = *getMemberPtrWithOffset<int8_t>(indexPhaseResult, offsetof(IndexPhaseResult, indexedBytes));
     nautilus::val<uint64_t> bufferRecordIdx = 0;
     auto rawBufferIndexVal = *getMemberWithOffset<RawBufferIndex*>(indexPhaseResult, offsetof(IndexPhaseResult, rawBufferIndex));
     while (getIndexPhaseResult()->rawBufferIndex->hasNext(bufferRecordIdx, rawBufferIndexVal))
     {
         auto record = getIndexPhaseResult()->rawBufferIndex->readSpanningRecord(
-            projections,
-            recordBuffer.getMemArea(),
-            bufferRecordIdx,
-            indexer,
-            rawBufferIndexVal,
-            bufferRef,
-            executionCtx.pipelineMemoryProvider.arena);
+            projections, bytes, bufferRecordIdx, indexer, rawBufferIndexVal, bufferRef, executionCtx.pipelineMemoryProvider.arena);
         executeChild(executionCtx, record);
         bufferRecordIdx += 1;
     }
@@ -435,6 +462,14 @@ void parseTrailingRecord(
 
 }
 
+InputFormatter::InputFormatter(std::unique_ptr<InputFormatIndexer> inputFormatIndexer, std::shared_ptr<TupleBufferRef> memoryProvider)
+    : TupleBufferRef(*memoryProvider)
+    , inputFormatIndexer(std::move(inputFormatIndexer))
+    , projections(memoryProvider->getAllFieldNames())
+    , memoryProvider(std::move(memoryProvider))
+{
+}
+
 std::vector<DataType> InputFormatter::getAllDataTypes() const
 {
     INVARIANT(false, "unsupported operation on InputFormatter");
@@ -460,7 +495,13 @@ std::vector<Record::RecordFieldIdentifier> InputFormatter::getAllFieldNames() co
     std::unreachable();
 }
 
-nautilus::val<bool> InputFormatter::indexBuffer(const RecordBuffer& recordBuffer, const ArenaRef& arenaRef) const
+ParallelInputFormatter::ParallelInputFormatter(
+    std::unique_ptr<InputFormatIndexer> inputFormatIndexer, std::shared_ptr<TupleBufferRef> memoryProvider)
+    : InputFormatter(std::move(inputFormatIndexer), std::move(memoryProvider)), sequenceShredder(std::make_unique<SequenceShredder>())
+{
+}
+
+nautilus::val<bool> ParallelInputFormatter::indexBuffer(const RecordBuffer& recordBuffer, const ArenaRef& arenaRef) const
 {
     setDefaultRawBufferIndicesForTracing(*this->inputFormatIndexer);
     /// index raw tuple buffer, resolve and index spanning tuples(SequenceShredder) and return pointers to resolved spanning tuples, if exist
@@ -479,7 +520,7 @@ nautilus::val<bool> InputFormatter::indexBuffer(const RecordBuffer& recordBuffer
     return {true};
 }
 
-void InputFormatter::readBuffer(
+void ParallelInputFormatter::readBuffer(
     ExecutionContext& executionCtx,
     const RecordBuffer& recordBuffer,
     const std::function<void(ExecutionContext& executionCtx, Record& record)>& executeChild)
@@ -502,7 +543,7 @@ void InputFormatter::readBuffer(
     /// a buffer that delimits tuples may contain multiple complete tuples
     /// determining the offset of a tuple may require parsing the prior tuple
     parseRecordsInRawBuffer(
-        executionCtx, recordBuffer, executeChild, indexPhaseResult, this->projections, *this->inputFormatIndexer, *this->memoryProvider);
+        executionCtx, executeChild, indexPhaseResult, this->projections, *this->inputFormatIndexer, *this->memoryProvider);
 
     /// a buffer that delimits tuples usually forms a spanning tuple that continues in the next buffer
     /// determining the offset of the start of that tuple may require parsing all prior records in the raw buffer
@@ -517,11 +558,44 @@ void InputFormatter::readBuffer(
         *this->memoryProvider);
 }
 
-std::ostream& InputFormatter::toString(std::ostream& os) const
+std::ostream& ParallelInputFormatter::toString(std::ostream& os) const
 {
     /// Not using fmt::format, because it fails during build, trying to pass sequenceShredder as a const value
     os << "InputFormatter(inputFormatIndexer: " << *inputFormatIndexer << ", sequenceShredder: " << *sequenceShredder << ")\n";
     return os;
+}
+
+SequentialInputFormatter::SequentialInputFormatter(
+    std::unique_ptr<InputFormatIndexer> inputFormatIndexer, std::shared_ptr<TupleBufferRef> memoryProvider)
+    : InputFormatter(std::move(inputFormatIndexer), std::move(memoryProvider)), state(std::make_unique<SequentialIndexState>())
+{
+}
+
+nautilus::val<bool> SequentialInputFormatter::indexBuffer(const RecordBuffer& recordBuffer, const ArenaRef&) const
+{
+    setDefaultRawBufferIndicesForTracing(*this->inputFormatIndexer);
+    invoke(
+        indexSequentiallyProxy,
+        recordBuffer.getReference(),
+        nautilus::val<const InputFormatIndexer*>(this->inputFormatIndexer.get()),
+        nautilus::val<SequentialIndexState*>(this->state.get()));
+    return {true};
+}
+
+void SequentialInputFormatter::readBuffer(
+    ExecutionContext& executionCtx,
+    const RecordBuffer&,
+    const std::function<void(ExecutionContext& executionCtx, Record& record)>& executeChild)
+{
+    /// The indexed bytes continue the unfinished tuple of the previous buffer, so no tuple spans them.
+    const nautilus::val<IndexPhaseResult*> indexPhaseResult = nautilus::invoke(getIndexPhaseResult);
+    parseRecordsInRawBuffer(
+        executionCtx, executeChild, indexPhaseResult, this->projections, *this->inputFormatIndexer, *this->memoryProvider);
+}
+
+std::ostream& SequentialInputFormatter::toString(std::ostream& os) const
+{
+    return os << "InputFormatter(inputFormatIndexer: " << *inputFormatIndexer << ", sequential)\n";
 }
 
 }

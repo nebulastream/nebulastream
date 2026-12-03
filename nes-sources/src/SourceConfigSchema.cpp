@@ -14,7 +14,6 @@
 
 #include <Sources/SourceConfigSchema.hpp>
 
-#include <any>
 #include <array>
 #include <expected>
 #include <optional>
@@ -22,7 +21,6 @@
 #include <ranges>
 #include <tuple>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include <Configurations/ConfigField.hpp>
@@ -149,7 +147,7 @@ SourceConfigSchema::resolveConfigs(const Schema<LiteralConfigValue, Ordered>& va
     {
         if (inputFormatterType == Identifier::parse("NATIVE"))
         {
-            return InputFormatterDescriptor{inputFormatterType, ExplicitAny{std::any{std::monostate{}}}};
+            return InputFormatterDescriptor::native();
         }
         const auto inputFormatterRegistryEntry = InputFormatterConfigRegistry::instance().find(inputFormatterType.asCanonicalString());
         if (not inputFormatterRegistryEntry.has_value())
@@ -162,7 +160,8 @@ SourceConfigSchema::resolveConfigs(const Schema<LiteralConfigValue, Ordered>& va
         {
             return std::unexpected{instantiatedInputFormatterConfig.error()};
         }
-        return InputFormatterDescriptor{inputFormatterType, std::move(instantiatedInputFormatterConfig).value()};
+        return InputFormatterDescriptor::create(
+            inputFormatterType, std::move(instantiatedInputFormatterConfig).value(), config.get(InputFormatterDescriptor::EXECUTION));
     }();
     if (!formatDescriptor.has_value())
     {

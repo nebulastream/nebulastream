@@ -47,6 +47,8 @@ public:
 
     TupleBuffer allocateBuffer() override { return bufferManager->getBufferBlocking(); }
 
+    [[nodiscard]] std::shared_ptr<AbstractBufferProvider> getBufferProvider() const override { return bufferManager; }
+
     void emit(TupleBuffer decoded) override
     {
         const auto bytes = decoded.getAvailableMemoryArea<std::byte>().first(decoded.getNumberOfTuples());

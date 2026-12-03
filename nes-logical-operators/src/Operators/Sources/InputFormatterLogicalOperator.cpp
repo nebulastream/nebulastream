@@ -40,6 +40,7 @@
 #include <Util/Reflection.hpp>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
+#include <magic_enum/magic_enum.hpp>
 #include <ErrorHandling.hpp>
 #include <InputFormatterDescriptor.hpp>
 
@@ -90,25 +91,28 @@ std::string_view InputFormatterLogicalOperator::getName() const noexcept
 
 std::string InputFormatterLogicalOperator::explain(ExplainVerbosity verbosity, OperatorId id) const
 {
-    /// `INPUT_FORMATTER(CSV, fields: [ID, VALUE])` parses two fields, `INPUT_FORMATTER(CSV)` parses all of them.
+    /// `INPUT_FORMATTER(CSV, PARALLEL, fields: [ID, VALUE])` parses two fields, `INPUT_FORMATTER(CSV, PARALLEL)` parses all of them.
     const auto fields
         = parsedFields.transform([](const auto& fields) { return fmt::format(", fields: [{}]", fmt::join(fields, ", ")); }).value_or("");
+    const auto execution = fmt::format(", {}", magic_enum::enum_name(descriptor.getExecution()));
     if (verbosity == ExplainVerbosity::Debug)
     {
         return fmt::format(
-            "INPUT_FORMATTER(opId: {}, type: {}{}, traitSet: {})",
+            "INPUT_FORMATTER(opId: {}, type: {}{}{}, traitSet: {})",
             id,
             descriptor.getInputFormatterType(),
+            execution,
             fields,
             traitSet.explain(verbosity));
     }
-    return fmt::format("INPUT_FORMATTER({}{})", descriptor.getInputFormatterType(), fields);
+    return fmt::format("INPUT_FORMATTER({}{}{})", descriptor.getInputFormatterType(), execution, fields);
 }
 
 bool InputFormatterLogicalOperator::operator==(const InputFormatterLogicalOperator& rhs) const
 {
     /// The type-erased formatter config is not comparable.
-    return descriptor.getInputFormatterType() == rhs.descriptor.getInputFormatterType() && parsedFields == rhs.parsedFields
+    return descriptor.getInputFormatterType() == rhs.descriptor.getInputFormatterType()
+        && descriptor.getExecution() == rhs.descriptor.getExecution() && parsedFields == rhs.parsedFields
         && outputSchema == rhs.outputSchema && traitSet == rhs.traitSet;
 }
 

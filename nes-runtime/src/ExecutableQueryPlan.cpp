@@ -24,8 +24,11 @@
 #include <utility>
 #include <variant>
 #include <vector>
+#include <Codecs/ChainedDecoder.hpp>
+#include <Codecs/Decoder.hpp>
 #include <Codecs/DecoderProvider.hpp>
 #include <Identifiers/Identifiers.hpp>
+#include <Pipelines/PipelineStageDecoder.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Sinks/SinkProvider.hpp>
 #include <Sources/SourceHandle.hpp>
@@ -92,10 +95,23 @@ ExecutableQueryPlan::instantiate(CompiledQueryPlan& compiledQueryPlan, const Sou
     }
 
 
-    for (auto [originId, operatorId, descriptor, decoderDescriptor, successors] : compiledQueryPlan.sources)
+    for (auto [originId, operatorId, descriptor, decoderDescriptor, sourceThreadPipeline, successors] : compiledQueryPlan.sources)
     {
         std::ranges::copy(instantiatedSinksWithSourcePredecessor[operatorId], std::back_inserter(successors));
-        auto decoder = decoderDescriptor ? provideDecoder(*decoderDescriptor) : nullptr;
+        std::unique_ptr<Decoder> decoder = decoderDescriptor ? provideDecoder(*decoderDescriptor) : nullptr;
+        if (sourceThreadPipeline)
+        {
+            auto formatter = std::make_unique<PipelineStageDecoder>(sourceThreadPipeline->id, std::move(sourceThreadPipeline->stage));
+            /// The formatter parses the decoded bytes, so it runs after the decoder.
+            if (decoder)
+            {
+                decoder = std::make_unique<ChainedDecoder>(std::move(decoder), std::move(formatter));
+            }
+            else
+            {
+                decoder = std::move(formatter);
+            }
+        }
         instantiatedSources.emplace_back(
             sourceProvider.lower(originId, backpressureListener, descriptor, std::move(decoder)), std::move(successors));
     }

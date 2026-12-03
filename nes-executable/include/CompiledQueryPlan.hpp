@@ -48,6 +48,9 @@ struct CompiledQueryPlan
         SourceDescriptor descriptor;
         /// Set if the source thread runs a decoder on the bytes that the source reads.
         std::optional<DecoderDescriptor> decoder;
+        /// Set if the source's input formatter runs sequentially: the source thread runs this pipeline on the decoded bytes.
+        /// The source emits the pipeline's output, so the successors below consume it.
+        std::shared_ptr<ExecutablePipeline> sourceThreadPipeline;
 
         /// Sources do not have any predecessors
         std::vector<std::weak_ptr<ExecutablePipeline>> successors;

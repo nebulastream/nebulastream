@@ -14,12 +14,15 @@
 
 #pragma once
 
+#include <cstdint>
+#include <expected>
 #include <ostream>
 #include <string>
 #include <string_view>
 
 #include <Configurations/ConfigField.hpp>
 #include <Configurations/ConfigLiteral.hpp>
+#include <Configurations/Enums/EnumWrapper.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
@@ -27,9 +30,29 @@
 #include <Util/Logger/Formatter.hpp>
 #include <Util/ReflectionFwd.hpp>
 #include <Util/Variant.hpp>
+#include <ErrorHandling.hpp>
 
 namespace NES
 {
+
+/// How the input formatter of a source runs.
+/// PARALLEL formats the buffers of one source on all worker threads, in any order, and joins tuples that span buffers afterwards.
+/// It needs a format in which a tuple's start can be found without the bytes before it, e.g. after a CSV line break.
+/// SEQUENTIAL formats them in the source thread, in stream order, and keeps an unfinished tuple until the next buffer completes it.
+enum class InputFormatterExecution : uint8_t
+{
+    PARALLEL,
+    SEQUENTIAL,
+};
+
+/// The execution that a source's configuration requests.
+/// AUTO runs a format in parallel if the format allows it, and sequentially otherwise.
+enum class InputFormatterExecutionOption : uint8_t
+{
+    AUTO,
+    PARALLEL,
+    SEQUENTIAL,
+};
 
 /// Describes a configured input formatter instance: its type name plus the formatter-defined
 /// config struct (e.g. CSVInputFormatterConfig), type-erased. The config is produced by the
@@ -39,7 +62,13 @@ namespace NES
 class InputFormatterDescriptor final
 {
 public:
-    explicit InputFormatterDescriptor(Identifier inputFormatterType, ExplicitAny config);
+    /// Decides the execution when the source is created, so that the plan states it and a wrong option fails the statement.
+    /// Fails if the option is PARALLEL, but the format cannot find where a tuple starts.
+    static std::expected<InputFormatterDescriptor, Exception>
+    create(Identifier inputFormatterType, ExplicitAny config, InputFormatterExecutionOption execution);
+
+    /// NATIVE data are tuples already, so no formatter runs on them and the execution does not matter.
+    static InputFormatterDescriptor native();
 
     friend std::ostream& operator<<(std::ostream& out, const InputFormatterDescriptor& inputFormatterDescriptor);
 
@@ -49,6 +78,8 @@ public:
     [[nodiscard]] bool isNative() const;
 
     [[nodiscard]] const ExplicitAny& getConfig() const;
+
+    [[nodiscard]] InputFormatterExecution getExecution() const;
 
     /// NOLINTNEXTLINE(bugprone-throwing-static-initialization) - process aborts anyway if config schema setup throws at startup
     static inline auto TYPE_FIELD = ConfigField<Identifier>{
@@ -62,16 +93,39 @@ public:
         Identifier::parse("VALUE_DESERIALIZERS"), "Per-field value deserializer overrides", std::string{}};
 
     /// NOLINTNEXTLINE(bugprone-throwing-static-initialization)
-    static inline Schema<QualifiedErasedConfigField, Ordered> configSchema
-        = createConfigSchema(Identifier::parse("INPUT_FORMATTER"), TYPE_FIELD);
+    static inline const ConfigField<InputFormatterExecutionOption> EXECUTION{
+        Identifier::parse("EXECUTION"),
+        "One of AUTO, PARALLEL or SEQUENTIAL: whether the worker threads format the source's buffers in parallel, "
+        "or the source thread formats them in stream order. AUTO chooses PARALLEL if the format allows it.",
+        [](const ConfigLiteral& literal)
+        {
+            return tryGetOr<std::string>(literal, expectedType<std::string>())
+                .and_then(
+                    [](const std::string& value) -> std::expected<InputFormatterExecutionOption, Exception>
+                    {
+                        if (const auto execution = EnumWrapper{value}.asEnum<InputFormatterExecutionOption>())
+                        {
+                            return execution.value();
+                        }
+                        return std::unexpected{InvalidConfigParameter("Expected AUTO, PARALLEL or SEQUENTIAL, got {}", value)};
+                    });
+        },
+        InputFormatterExecutionOption::AUTO,
+        "AUTO"};
 
+    /// NOLINTNEXTLINE(bugprone-throwing-static-initialization)
+    static inline Schema<QualifiedErasedConfigField, Ordered> configSchema
+        = createConfigSchema(Identifier::parse("INPUT_FORMATTER"), TYPE_FIELD, EXECUTION);
 
 private:
+    InputFormatterDescriptor(Identifier inputFormatterType, ExplicitAny config, InputFormatterExecution execution);
+
     friend struct Unreflector<InputFormatterDescriptor>;
     friend struct Reflector<InputFormatterDescriptor>;
 
     Identifier inputFormatterType;
     ExplicitAny config;
+    InputFormatterExecution execution;
 };
 
 template <>

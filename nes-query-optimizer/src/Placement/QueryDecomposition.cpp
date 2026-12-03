@@ -26,7 +26,6 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include <Configurations/ConfigLiteral.hpp>
@@ -118,7 +117,7 @@ Bridge connect(const DecompositionContext& context, const NetworkChannel& channe
         throw InvalidConfigParameter("{}", resolvedSourceConfig.error());
     }
     auto networkSourceConfig = unwrapOrThrow(NetworkSourceConfig::fromConfig(InstantiatedConfig{std::move(resolvedSourceConfig).value()}));
-    auto inputFormatterConfig = InputFormatterDescriptor{Identifier::parse("NATIVE"), ExplicitAny{std::any{std::monostate{}}}};
+    auto inputFormatterConfig = InputFormatterDescriptor::native();
 
     auto sinkConfigValues = std::vector<LiteralConfigValue>{
         {QualifiedIdentifier::create(Identifier::parse("channel")), channel.id.getRawValue()},

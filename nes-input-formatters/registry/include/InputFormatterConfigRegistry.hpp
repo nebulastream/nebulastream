@@ -33,6 +33,8 @@ struct InputFormatterConfigEntry
     std::function<std::expected<ExplicitAny, Exception>(const InstantiatedConfig&)> instantiate;
     std::function<Reflected(const ExplicitAny&, const ReflectionContext&)> reflect;
     std::function<ExplicitAny(const Reflected&, const ReflectionContext&)> unreflect;
+    /// Whether the format with this config can run in parallel, which decides the execution AUTO when the source is created.
+    std::function<bool(const ExplicitAny&)> canFindTupleStart;
 };
 
 class InputFormatterConfigRegistry
@@ -44,7 +46,8 @@ public:
 
 /// ConfigStruct must provide `static ConfigStruct fromConfig(const InstantiatedConfig&)` and be
 /// reflectable/unreflectable.
-template <typename ConfigStruct>
+/// IndexerImpl must provide `static bool canFindTupleStart(const ConfigStruct&)`.
+template <typename ConfigStruct, typename IndexerImpl>
 InputFormatterConfigEntry makeInputFormatterConfigEntry()
 {
     return InputFormatterConfigEntry{
@@ -57,6 +60,7 @@ InputFormatterConfigEntry makeInputFormatterConfigEntry()
         = [](const ExplicitAny& config, const ReflectionContext& context) { return context.reflect(config.getAs<const ConfigStruct&>()); },
         .unreflect = [](const Reflected& data, const ReflectionContext& context)
         { return ExplicitAny{std::any{context.unreflect<ConfigStruct>(data)}}; },
+        .canFindTupleStart = [](const ExplicitAny& config) { return IndexerImpl::canFindTupleStart(config.getAs<const ConfigStruct&>()); },
     };
 }
 

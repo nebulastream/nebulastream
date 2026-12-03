@@ -34,6 +34,8 @@ target_include_directories(nes-input-formatters PUBLIC
 # By convention the plugin provides a class ${name}InputFormatIndexer with a static getConfigSchema()
 # and a static create(const ${name}InputFormatterConfig&, const TupleBufferRef&), and a config struct
 # ${name}InputFormatterConfig with a static fromConfig(const InstantiatedConfig&).
+# The class also provides a static canFindTupleStart(const ${name}InputFormatterConfig&),
+# because a source decides whether its formatter runs in parallel before any schema or buffer layout is known.
 create_runtime_registry(InputFormatIndexer nes-input-formatters
         ENTRY_TEMPLATE "makeInputFormatterFactory<\${PLUGIN_NAME}InputFormatIndexer, \${PLUGIN_NAME}InputFormatterConfig>()"
         HEADER_TEMPLATE "\${PLUGIN_NAME}InputFormatIndexer.hpp"
@@ -43,7 +45,7 @@ create_runtime_registry(InputFormatterConfigSchema nes-input-formatters
         HEADER_TEMPLATE "\${PLUGIN_NAME}InputFormatIndexer.hpp"
         INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/private ${CMAKE_CURRENT_SOURCE_DIR}/include/InputFormatterProvider)
 create_runtime_registry(InputFormatterConfig nes-input-formatters
-        ENTRY_TEMPLATE "makeInputFormatterConfigEntry<\${PLUGIN_NAME}InputFormatterConfig>()"
+        ENTRY_TEMPLATE "makeInputFormatterConfigEntry<\${PLUGIN_NAME}InputFormatterConfig, \${PLUGIN_NAME}InputFormatIndexer>()"
         HEADER_TEMPLATE "\${PLUGIN_NAME}InputFormatIndexer.hpp"
         INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/private ${CMAKE_CURRENT_SOURCE_DIR}/include/InputFormatterProvider)
 

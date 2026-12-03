@@ -15,6 +15,9 @@
 
 #pragma once
 
+#include <memory>
+
+#include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
 
 namespace NES
@@ -35,9 +38,13 @@ public:
     /// Waits until one is free; if a stop is requested meanwhile, it throws, which ends the current decode call.
     [[nodiscard]] virtual TupleBuffer allocateBuffer() = 0;
 
-    /// Passes decoded output into the query, in stream order.
+    /// Passes decoded output on, in stream order: to the next decoder of a chain, or into the query.
     /// Waits for space in the query; if a stop is requested meanwhile, it throws, which ends the current decode call.
     virtual void emit(TupleBuffer decoded) = 0;
+
+    /// The pool that the source's buffers come from, for a decoder that also needs buffers of other sizes.
+    /// A compiled pipeline needs it for its arena and for the variable-sized values of its output.
+    [[nodiscard]] virtual std::shared_ptr<AbstractBufferProvider> getBufferProvider() const = 0;
 };
 
 /// Converts encoded input into decoded output that a following decoder, a function or an operator processes.

@@ -69,6 +69,11 @@ std::string pipelineToString(const Pipeline& pipeline, uint16_t indent)
     fmt::format_to(
         std::back_inserter(buf), "{}  Operator chain:\n{}", indentStr, operatorChainToString(pipeline.getRootOperator(), indent + 4));
 
+    if (const auto& sourceThreadPipeline = pipeline.getSourceThreadPipeline())
+    {
+        fmt::format_to(std::back_inserter(buf), "{}  Pipeline in Source Thread:\n", indentStr);
+        fmt::format_to(std::back_inserter(buf), "{}", pipelineToString(*sourceThreadPipeline, indent + 4));
+    }
     for (const auto& succ : pipeline.getSuccessors())
     {
         fmt::format_to(std::back_inserter(buf), "{}  Successor Pipeline:\n", indentStr);
@@ -202,6 +207,19 @@ std::ostream& operator<<(std::ostream& os, const Pipeline& p)
 {
     os << pipelineToString(p, 0);
     return os;
+}
+
+const std::shared_ptr<Pipeline>& Pipeline::getSourceThreadPipeline() const
+{
+    return sourceThreadPipeline;
+}
+
+void Pipeline::setSourceThreadPipeline(std::shared_ptr<Pipeline> pipeline)
+{
+    PRECONDITION(isSourcePipeline(), "Only a source thread can run a pipeline on its source's buffers");
+    PRECONDITION(successorPipelines.empty(), "The pipeline in the source thread must be the only consumer of its source");
+    PRECONDITION(pipeline->isOperatorPipeline(), "The source thread can only run an operator pipeline");
+    sourceThreadPipeline = std::move(pipeline);
 }
 
 std::optional<ExecutionConfiguration> Pipeline::getExecutionConfiguration() const

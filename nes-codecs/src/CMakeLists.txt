@@ -11,6 +11,7 @@
 # limitations under the License.
 
 add_source_files(nes-codecs
+        ChainedDecoder.cpp
         DecoderDescriptor.cpp
         DecoderProvider.cpp
         DecoderRegistry.cpp

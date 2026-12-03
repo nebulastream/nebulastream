@@ -62,9 +62,17 @@ void LowerToCompiledQueryPlanPhase::processSource(const std::shared_ptr<Pipeline
     /// Convert logical source descriptor to actual source descriptor
     const auto sourceOperator = pipeline->getRootOperator().get<SourceDescriptorPhysicalOperator>();
 
-    std::vector<std::weak_ptr<ExecutablePipeline>> executableSuccessorPipelines;
+    const auto& pipelineInSourceThread = pipeline->getSourceThreadPipeline();
+    std::shared_ptr<ExecutablePipeline> sourceThreadPipeline;
+    if (pipelineInSourceThread)
+    {
+        sourceThreadPipeline = ExecutablePipeline::create(pipelineInSourceThread->getPipelineId(), getStage(pipelineInSourceThread), {});
+    }
+    /// The source emits the output of the pipeline in its thread, so that pipeline's successors consume the source.
+    const auto& consumers = pipelineInSourceThread ? pipelineInSourceThread->getSuccessors() : pipeline->getSuccessors();
 
-    for (const auto& successor : pipeline->getSuccessors())
+    std::vector<std::weak_ptr<ExecutablePipeline>> executableSuccessorPipelines;
+    for (const auto& successor : consumers)
     {
         if (auto executableSuccessor = processSuccessor(sourceOperator.id, successor))
         {
@@ -82,6 +90,7 @@ void LowerToCompiledQueryPlanPhase::processSource(const std::shared_ptr<Pipeline
         sourceOperator.id,
         sourceOperator.getDescriptor(),
         std::move(decoder),
+        std::move(sourceThreadPipeline),
         std::move(executableSuccessorPipelines));
 }
 

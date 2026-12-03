@@ -15,14 +15,17 @@
 #include <InputFormatterDescriptor.hpp>
 
 #include <any>
+#include <expected>
 #include <ostream>
 #include <string>
 #include <utility>
+#include <variant>
 
 #include <Identifiers/Identifier.hpp>
 #include <Util/Any.hpp>
 #include <Util/Reflection.hpp>
 #include <fmt/format.h>
+#include <magic_enum/magic_enum.hpp>
 #include <ErrorHandling.hpp>
 #include <InputFormatterConfigRegistry.hpp>
 
@@ -37,6 +40,7 @@ struct ReflectedInputFormatterDescriptor
     /// The formatter-defined config struct, reflected by the formatter's InputFormatterConfigRegistry
     /// entry; empty for formats without a config (NATIVE).
     Reflected config;
+    InputFormatterExecution execution{InputFormatterExecution::PARALLEL};
 };
 }
 
@@ -55,14 +59,60 @@ const ExplicitAny& InputFormatterDescriptor::getConfig() const
     return config;
 }
 
-InputFormatterDescriptor::InputFormatterDescriptor(Identifier inputFormatterType, ExplicitAny config)
-    : inputFormatterType(std::move(inputFormatterType)), config(std::move(config))
+InputFormatterExecution InputFormatterDescriptor::getExecution() const
 {
+    return execution;
+}
+
+InputFormatterDescriptor::InputFormatterDescriptor(Identifier inputFormatterType, ExplicitAny config, InputFormatterExecution execution)
+    : inputFormatterType(std::move(inputFormatterType)), config(std::move(config)), execution(execution)
+{
+}
+
+std::expected<InputFormatterDescriptor, Exception>
+InputFormatterDescriptor::create(Identifier inputFormatterType, ExplicitAny config, const InputFormatterExecutionOption execution)
+{
+    const auto configEntry = InputFormatterConfigRegistry::instance().find(inputFormatterType.asCanonicalString());
+    if (not configEntry.has_value())
+    {
+        return std::unexpected{UnknownInputFormatterType(
+            "The input formatter type '{}' is not registered. If it is a plugin, make sure you activated it.", inputFormatterType)};
+    }
+    const bool canRunInParallel = configEntry->canFindTupleStart(config);
+    switch (execution)
+    {
+        case InputFormatterExecutionOption::AUTO:
+            return InputFormatterDescriptor{
+                std::move(inputFormatterType),
+                std::move(config),
+                canRunInParallel ? InputFormatterExecution::PARALLEL : InputFormatterExecution::SEQUENTIAL};
+        case InputFormatterExecutionOption::PARALLEL:
+            if (not canRunInParallel)
+            {
+                return std::unexpected{InvalidConfigParameter(
+                    "The input formatter {} cannot run in parallel, because it cannot find where a tuple starts. Use the SEQUENTIAL "
+                    "execution.",
+                    inputFormatterType)};
+            }
+            return InputFormatterDescriptor{std::move(inputFormatterType), std::move(config), InputFormatterExecution::PARALLEL};
+        case InputFormatterExecutionOption::SEQUENTIAL:
+            return InputFormatterDescriptor{std::move(inputFormatterType), std::move(config), InputFormatterExecution::SEQUENTIAL};
+    }
+    std::unreachable();
+}
+
+InputFormatterDescriptor InputFormatterDescriptor::native()
+{
+    return InputFormatterDescriptor{
+        Identifier::parse("NATIVE"), ExplicitAny{std::any{std::monostate{}}}, InputFormatterExecution::PARALLEL};
 }
 
 std::ostream& operator<<(std::ostream& out, const InputFormatterDescriptor& inputFormatterDescriptor)
 {
-    return out << fmt::format("InputFormatterDescriptor(type: {})", inputFormatterDescriptor.getInputFormatterType());
+    return out << fmt::format(
+               "InputFormatterDescriptor(type: {}, execution: {})",
+               inputFormatterDescriptor.getInputFormatterType(),
+               magic_enum::enum_name(inputFormatterDescriptor.getExecution()));
 }
 
 Reflected Reflector<InputFormatterDescriptor>::operator()(
@@ -71,7 +121,10 @@ Reflected Reflector<InputFormatterDescriptor>::operator()(
     if (inputFormatterDescriptor.isNative())
     {
         return context.reflect(
-            ReflectedInputFormatterDescriptor{.inputFormatterType = inputFormatterDescriptor.inputFormatterType, .config = Reflected{}});
+            ReflectedInputFormatterDescriptor{
+                .inputFormatterType = inputFormatterDescriptor.inputFormatterType,
+                .config = Reflected{},
+                .execution = inputFormatterDescriptor.execution});
     }
 
     const auto configEntry = InputFormatterConfigRegistry::instance().find(inputFormatterDescriptor.inputFormatterType.asCanonicalString());
@@ -83,7 +136,8 @@ Reflected Reflector<InputFormatterDescriptor>::operator()(
     return context.reflect(
         ReflectedInputFormatterDescriptor{
             .inputFormatterType = inputFormatterDescriptor.inputFormatterType,
-            .config = configEntry->reflect(inputFormatterDescriptor.config, context)});
+            .config = configEntry->reflect(inputFormatterDescriptor.config, context),
+            .execution = inputFormatterDescriptor.execution});
 }
 
 InputFormatterDescriptor Unreflector<InputFormatterDescriptor>::operator()(const Reflected& rfl, const ReflectionContext& context) const
@@ -92,7 +146,10 @@ InputFormatterDescriptor Unreflector<InputFormatterDescriptor>::operator()(const
 
     if (reflectedInputFormatterDescriptor.config.isEmpty())
     {
-        return InputFormatterDescriptor{std::move(reflectedInputFormatterDescriptor.inputFormatterType), ExplicitAny{std::any{}}};
+        return InputFormatterDescriptor{
+            std::move(reflectedInputFormatterDescriptor.inputFormatterType),
+            ExplicitAny{std::any{}},
+            reflectedInputFormatterDescriptor.execution};
     }
 
     const auto configEntry
@@ -106,7 +163,8 @@ InputFormatterDescriptor Unreflector<InputFormatterDescriptor>::operator()(const
 
     return InputFormatterDescriptor{
         std::move(reflectedInputFormatterDescriptor.inputFormatterType),
-        ExplicitAny{configEntry->unreflect(reflectedInputFormatterDescriptor.config, context)}};
+        ExplicitAny{configEntry->unreflect(reflectedInputFormatterDescriptor.config, context)},
+        reflectedInputFormatterDescriptor.execution};
 }
 
 }

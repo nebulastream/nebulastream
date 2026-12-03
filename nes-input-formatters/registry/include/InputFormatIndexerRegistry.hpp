@@ -51,7 +51,12 @@ InputFormatterFactoryFn makeInputFormatterFactory()
     {
         auto config = descriptor.getConfig().getAs<ConfigStruct>();
         auto indexer = IndexerImpl::create(std::move(config), *memoryProvider);
-        return std::make_unique<InputFormatter>(std::move(indexer), std::move(memoryProvider));
+        if (descriptor.getExecution() == InputFormatterExecution::SEQUENTIAL)
+        {
+            return std::unique_ptr<InputFormatter>{
+                std::make_unique<SequentialInputFormatter>(std::move(indexer), std::move(memoryProvider))};
+        }
+        return std::unique_ptr<InputFormatter>{std::make_unique<ParallelInputFormatter>(std::move(indexer), std::move(memoryProvider))};
     };
 }
 

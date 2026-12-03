@@ -54,6 +54,11 @@ struct Pipeline
     [[nodiscard]] bool isOperatorPipeline() const;
     [[nodiscard]] bool isSinkPipeline() const;
 
+    /// Set on a source pipeline whose source thread runs a pipeline on the source's buffers, in stream order.
+    /// The engine does not schedule that pipeline, and its successors consume the source's output.
+    [[nodiscard]] const std::shared_ptr<Pipeline>& getSourceThreadPipeline() const;
+    void setSourceThreadPipeline(std::shared_ptr<Pipeline> pipeline);
+
     void appendOperator(const PhysicalOperator& newOp);
     void prependOperator(const PhysicalOperator& newOp);
 
@@ -86,6 +91,7 @@ private:
     std::unordered_map<OperatorHandlerId, std::shared_ptr<OperatorHandler>> operatorHandlers;
     std::vector<std::shared_ptr<Pipeline>> successorPipelines;
     std::vector<std::weak_ptr<Pipeline>> predecessorPipelines;
+    std::shared_ptr<Pipeline> sourceThreadPipeline;
 };
 }
 

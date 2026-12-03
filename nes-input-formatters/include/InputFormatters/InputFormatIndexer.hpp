@@ -37,6 +37,10 @@ namespace NES
 /// The offsets allow the InputFormatIndexerTask to parse only the fields that it needs to for the particular query.
 /// @Note All InputFormatIndexer implementations must be thread-safe. NebulaStream's query engine concurrently executes InputFormatIndexerTasks.
 ///       Thus, the InputFormatIndexerTask calls the interface functions of the InputFormatIndexer concurrently.
+///
+/// A source formats its buffers in parallel only if its format can find where a tuple starts in bytes that begin anywhere in the stream.
+/// That holds if the tuple delimiter never occurs inside a tuple, which is not true of CSV with line breaks in quoted fields.
+/// Each indexer states it in a static function of its config, because a source decides its execution before its schema is known.
 class InputFormatIndexer
 {
 public:

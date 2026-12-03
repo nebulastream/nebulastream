@@ -153,8 +153,8 @@ std::pair<BackpressureController, std::unique_ptr<SourceHandle>> createFileSourc
     return {std::move(backpressureController), sourceProvider.lower(OriginId{1}, backpressureListener, sourceDescriptor)};
 }
 
-InputFormatterDescriptor
-provideInputFormatterDescriptor(const std::string& type, const std::vector<std::pair<std::string, std::string>>& values)
+InputFormatterDescriptor provideInputFormatterDescriptor(
+    const std::string& type, const std::vector<std::pair<std::string, std::string>>& values, const InputFormatterExecutionOption execution)
 {
     std::vector<LiteralConfigValue> literals;
     literals.reserve(values.size());
@@ -171,7 +171,9 @@ provideInputFormatterDescriptor(const std::string& type, const std::vector<std::
     INVARIANT(configEntry.has_value(), "Input formatter type {} has no InputFormatterConfig registry entry", type);
     auto instantiatedConfig = configEntry->instantiate(InstantiatedConfig{std::move(resolvedConfig).value()});
     INVARIANT(instantiatedConfig.has_value(), "Could not instantiate config for input formatter type {}", type);
-    return InputFormatterDescriptor{Identifier::parse(type), std::move(instantiatedConfig).value()};
+    auto descriptor = InputFormatterDescriptor::create(Identifier::parse(type), std::move(instantiatedConfig).value(), execution);
+    INVARIANT(descriptor.has_value(), "Invalid execution for input formatter type {}: {}", type, descriptor.error());
+    return std::move(descriptor).value();
 }
 
 void waitForSource(const std::vector<TupleBuffer>& resultBuffers, const size_t numExpectedBuffers)

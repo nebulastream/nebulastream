@@ -25,6 +25,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -45,10 +46,12 @@
 #include <Util/Logger/LogLevel.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
+#include <fmt/format.h>
 #include <gtest/gtest.h>
 #include <BaseUnitTest.hpp>
 #include <ErrorHandling.hpp>
 #include <FileUtil.hpp>
+#include <InputFormatterDescriptor.hpp>
 #include <InputFormatterTestUtil.hpp>
 #include <QueryExecutionConfiguration.hpp>
 #include <TestTaskQueue.hpp>
@@ -168,6 +171,7 @@ public:
         size_t numberOfThreads;
         size_t sizeOfRawBuffers;
         bool isCompiled;
+        InputFormatterExecutionOption execution = InputFormatterExecutionOption::AUTO;
     };
 
     struct SetupResult
@@ -315,8 +319,8 @@ public:
             {
                 inputFormatterConfig.emplace_back("FIELD_DELIMITER", "|");
             }
-            const auto parserConfiguration
-                = InputFormatterTestUtil::provideInputFormatterDescriptor(testConfig.formatterType, inputFormatterConfig);
+            const auto parserConfiguration = InputFormatterTestUtil::provideInputFormatterDescriptor(
+                testConfig.formatterType, inputFormatterConfig, testConfig.execution);
             auto testStage = InputFormatterTestUtil::createInputFormatter(
                 parserConfiguration,
                 setupResult.schema,
@@ -461,6 +465,34 @@ TEST_F(SmallFilesTest, testSpaceCraftTelemetryData)
          .numberOfThreads = 8,
          .sizeOfRawBuffers = 2,
          .isCompiled = true});
+}
+
+/// The sequential formatter must produce the same tuples as the parallel one, from buffers that it gets in stream order.
+/// One thread processes the buffers in the order in which the source read them, as the source thread does.
+TEST_F(SmallFilesTest, testAllFilesSequentially)
+{
+    for (const auto& [testFileName, formatterType, sizeOfRawBuffers] : std::vector<std::tuple<std::string, std::string, size_t>>{
+             {"TwoIntegerColumns", "JSON", 128},
+             {"Bimbo", "JSON", 128},
+             {"Food", "JSON", 128},
+             {"Spacecraft_Telemetry", "JSON", 128},
+             {"TwoIntegerColumns", "CSV", 16},
+             {"Bimbo", "CSV", 2},
+             {"Food", "CSV", 2},
+             {"Spacecraft_Telemetry", "CSV", 2}})
+    {
+        SCOPED_TRACE(fmt::format("{} as {}", testFileName, formatterType));
+        runTest(
+            {.testFileName = testFileName,
+             .formatterType = formatterType,
+             .fileEnding = formatterType,
+             .hasSpanningTuples = true,
+             .numberOfIterations = 1,
+             .numberOfThreads = 1,
+             .sizeOfRawBuffers = sizeOfRawBuffers,
+             .isCompiled = true,
+             .execution = InputFormatterExecutionOption::SEQUENTIAL});
+    }
 }
 
 }

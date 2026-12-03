@@ -28,6 +28,7 @@
 #include <Traits/MemoryLayoutTypeTrait.hpp>
 #include <Util/SchemaFactory.hpp>
 #include <ErrorHandling.hpp>
+#include <InputFormatterDescriptor.hpp>
 #include <InputFormatterProvider.hpp>
 #include <PhysicalOperator.hpp>
 #include <ScanPhysicalOperator.hpp>
@@ -51,15 +52,17 @@ LoweringRuleResultSubgraph LowerToPhysicalInputFormatter::apply(LogicalOperator 
     auto parsedFields = outputSchema | std::views::transform([](const auto& field) { return field.getFullyQualifiedName(); })
         | std::ranges::to<std::vector<QualifiedIdentifier>>();
 
+    const auto& descriptor = formatter->getDescriptor();
     const auto wrapper = std::make_shared<PhysicalOperatorWrapper>(
-        ScanPhysicalOperator(provideInputFormatter(formatter->getDescriptor(), sourceLayout), std::move(parsedFields)),
+        ScanPhysicalOperator(provideInputFormatter(descriptor, sourceLayout), std::move(parsedFields)),
         createPhysicalOutputSchema(formatter->getChild().getTraitSet()),
         outputSchema,
         memoryLayoutType,
         memoryLayoutType,
         std::nullopt,
         std::nullopt,
-        PhysicalOperatorWrapper::PipelineLocation::SCAN);
+        descriptor.getExecution() == InputFormatterExecution::SEQUENTIAL ? PhysicalOperatorWrapper::PipelineLocation::SOURCE_THREAD_SCAN
+                                                                         : PhysicalOperatorWrapper::PipelineLocation::SCAN);
     return {.root = wrapper, .leaves = {wrapper}};
 }
 
