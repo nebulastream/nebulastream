@@ -14,8 +14,6 @@
 # and a pytest runner that sequences it against external services.
 # Each connector registers its tests with add_conn_test in cmake/macros.cmake.
 if (NES_ENABLES_TESTS)
-    # Deferred to the end of the configure step, after every connector has called add_conn_test.
-    cmake_language(DEFER DIRECTORY ${CMAKE_SOURCE_DIR} CALL write_conn_test_connectors)
 
     # Source plugins link into nes-sources and sink plugins into nes-sinks, so a new connector needs no edit here.
     add_library(conntest-binder STATIC
@@ -53,7 +51,7 @@ if (NES_ENABLES_TESTS)
             argparse::argparse
             Boost::headers
     )
-    # The runner expects the binary at <build-dir>/nes-conn-test/conntest-harness.
+    # The runner's --build-dir expects the binary at <build-dir>/nes-conn-test/conntest-harness.
     set_target_properties(conntest-harness PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
     # add_conn_test registers one ctest instance per connector.
@@ -65,7 +63,7 @@ if (NES_ENABLES_TESTS)
     # They import every registered loader, so a venv that uv creates needs every connector's dependencies.
     if (ENABLE_CONN_TESTS)
         add_test(NAME conntest-runner-tests
-                COMMAND ${UV_EXECUTABLE} run --frozen --all-packages pytest tests --build-dir=${CMAKE_BINARY_DIR}
+                COMMAND ${UV_EXECUTABLE} run --frozen --all-packages pytest tests --harness=$<TARGET_FILE:conntest-harness>
                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/runner
         )
         set_tests_properties(conntest-runner-tests PROPERTIES LABELS "ConnTest")

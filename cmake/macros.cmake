@@ -203,7 +203,8 @@ endfunction()
 
 # Adds the connection tests of the connector whose conn-test/ directory is next to the caller.
 # The battery is added only with uv (ENABLE_CONN_TESTS) and Docker (ENABLE_DOCKER_TESTS).
-# The runner finds a connector only through this call.
+# The runner finds the connectors itself, every nes-plugins/<Kind>/<Name>/conn-test with a loader.py; this call adds their
+# tests and checks the directory.
 # The directory must be nes-plugins/<Kind>/<Name>/conn-test, the glob of the root pyproject.toml's uv workspace,
 # so that uv installs the loader's dependencies (see nes-conn-test/core_design_principles.md, plugin-isolation).
 #
@@ -217,6 +218,11 @@ function(add_conn_test)
         message(FATAL_ERROR "add_conn_test(${ARG_PLUGIN}): ${CMAKE_CURRENT_SOURCE_DIR}/conn-test/loader.py does not exist")
     endif ()
     file(RELATIVE_PATH _conn_test_dir ${PROJECT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/conn-test)
+    # The runner finds the connectors in the repo and takes a connector's name from its directory.
+    get_filename_component(_plugin_dir_name ${CMAKE_CURRENT_SOURCE_DIR} NAME)
+    if (NOT _plugin_dir_name STREQUAL ARG_PLUGIN)
+        message(FATAL_ERROR "add_conn_test(${ARG_PLUGIN}): the connector must be the plugin of its directory, ${_plugin_dir_name}")
+    endif ()
     if (NOT _conn_test_dir MATCHES "^nes-plugins/(Sources|Sinks)/[^/]+/conn-test$")
         message(FATAL_ERROR "add_conn_test(${ARG_PLUGIN}): ${_conn_test_dir} is not nes-plugins/<Sources|Sinks>/<Name>/conn-test; "
                 "connection tests cover source and sink plugins, and only those directories are members of the uv workspace")
@@ -231,13 +237,6 @@ function(add_conn_test)
     if (NOT NES_ENABLES_TESTS)
         return()
     endif ()
-    get_property(_registered GLOBAL PROPERTY NES_CONN_TEST_CONNECTORS)
-    if ("${ARG_PLUGIN}" IN_LIST _registered)
-        message(FATAL_ERROR "add_conn_test(${ARG_PLUGIN}): a connector of this name is already registered")
-    endif ()
-    set_property(GLOBAL APPEND PROPERTY NES_CONN_TEST_CONNECTORS ${ARG_PLUGIN})
-    set_property(GLOBAL APPEND PROPERTY NES_CONN_TEST_KINDS ${_kind})
-    set_property(GLOBAL APPEND PROPERTY NES_CONN_TEST_DIRS ${_conn_test_dir})
     # The connector's committed configs must bind unmodified.
     # This needs no external service, so it runs wherever the unit tests run.
     add_test(NAME conntest-${ARG_PLUGIN}-configs COMMAND conntest-config-test)
@@ -250,21 +249,8 @@ function(add_conn_test)
     add_test(NAME conntest-${ARG_PLUGIN}
             COMMAND ${PROJECT_SOURCE_DIR}/nes-conn-test/runner/conntest run
                     --plugin ${ARG_PLUGIN}
-                    --build-dir ${CMAKE_BINARY_DIR}
+                    --harness $<TARGET_FILE:conntest-harness>
     )
     set_tests_properties(conntest-${ARG_PLUGIN} PROPERTIES LABELS "ConnTest;DockerCompose")
 endfunction()
 
-# Writes the connectors that called add_conn_test to <build>/nes-conn-test/connectors.txt for the runner.
-# The runner takes a connector's kind from here, so that the kind is derived in one place.
-# One line per connector, with its kind and its directory relative to the repo root: `TCPSource source nes-plugins/Sources/TCPSource/conn-test`.
-function(write_conn_test_connectors)
-    get_property(_names GLOBAL PROPERTY NES_CONN_TEST_CONNECTORS)
-    get_property(_kinds GLOBAL PROPERTY NES_CONN_TEST_KINDS)
-    get_property(_dirs GLOBAL PROPERTY NES_CONN_TEST_DIRS)
-    set(_content "")
-    foreach (_name _kind _dir IN ZIP_LISTS _names _kinds _dirs)
-        string(APPEND _content "${_name} ${_kind} ${_dir}\n")
-    endforeach ()
-    file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/nes-conn-test/connectors.txt CONTENT "${_content}")
-endfunction()

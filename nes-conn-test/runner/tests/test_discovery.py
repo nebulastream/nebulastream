@@ -60,16 +60,13 @@ _SINK_LOADER = (
 _COMPOSE_ONE_SERVICE = 'services:\n  {service}:\n    image: busybox:1.36\n    expose: ["1234"]\n'
 
 
-# These run against the connectors that the build registered, but name none of them,
-# because the framework must stay plugin-agnostic. With no connector registered, they check nothing.
+# These run against the connectors of the repo, but name none of them,
+# because the framework must stay plugin-agnostic. With no connector, they check nothing.
 
 
 @pytest.fixture
-def registered(request: pytest.FixtureRequest, repo_root: Path) -> dict[str, RegisteredConnector]:
-    build_dir = request.config.getoption("--build-dir")
-    if build_dir is None:
-        pytest.skip("no --build-dir given")
-    return registered_connectors(Path(build_dir), repo_root)
+def registered(repo_root: Path) -> dict[str, RegisteredConnector]:
+    return registered_connectors(repo_root)
 
 
 def test_every_registered_connector_loads(registered: dict[str, RegisteredConnector]) -> None:
@@ -248,12 +245,17 @@ def test_a_loader_of_the_other_kind_fails_discovery(tmp_path: Path, loader: str,
         _discover_with(tmp_path, scenarios_py=_SCN.format(""), loader=loader, kind=kind)
 
 
-def test_registered_connectors_have_the_kind_that_cmake_wrote(tmp_path: Path) -> None:
-    listing = tmp_path / "nes-conn-test" / "connectors.txt"
-    listing.parent.mkdir()
-    listing.write_text("TCPSink sink nes-plugins/Sinks/TCPSink/conn-test\n", encoding="utf-8")
-    connector = registered_connectors(tmp_path, Path("/repo"))["TCPSink"]
-    assert (connector.kind, connector.conn_test_dir) == (Kind.SINK, Path("/repo/nes-plugins/Sinks/TCPSink/conn-test"))
+def test_registered_connectors_have_the_kind_of_their_directory(tmp_path: Path) -> None:
+    for group, name in (("Sinks", "TCPSink"), ("Sources", "TCPSource")):
+        (tmp_path / "nes-plugins" / group / name / "conn-test").mkdir(parents=True)
+        (tmp_path / "nes-plugins" / group / name / "conn-test" / "loader.py").write_text("", encoding="utf-8")
+    # A plugin without a conn-test directory is no connector.
+    (tmp_path / "nes-plugins" / "Sinks" / "VoidSink").mkdir()
+    connectors = registered_connectors(tmp_path)
+    assert {name: (c.kind, c.conn_test_dir) for name, c in connectors.items()} == {
+        "TCPSink": (Kind.SINK, tmp_path / "nes-plugins/Sinks/TCPSink/conn-test"),
+        "TCPSource": (Kind.SOURCE, tmp_path / "nes-plugins/Sources/TCPSource/conn-test"),
+    }
 
 
 def _constructors(module: ModuleType) -> set[str]:
