@@ -42,19 +42,13 @@
 namespace NES
 {
 
-std::unique_ptr<RawBufferIndex> SIMDJSONInputFormatIndexer::indexRawBuffer(const std::string_view rawBuffer) const
+std::unique_ptr<RawBufferIndex> SIMDJSONInputFormatIndexer::indexTuples(const std::string_view rawBuffer, const FieldIndex tupleStart) const
 {
+    PRECONDITION(tupleStart >= DELIMITER_SIZE, "A tuple delimiter must precede the first tuple");
     auto rawBufferIndex = std::make_unique<SIMDJSONRawBufferIndex>();
 
-    const auto offsetOfFirstTuple = static_cast<FieldIndex>(rawBuffer.find(TUPLE_DELIMITER));
-
-    /// If the buffer does not contain a delimiter, set the 'offsetOfFirstTuple' to a value larger than the buffer size to tell
-    /// the InputFormatter that there was no tuple delimiter in the buffer and return
-    if (offsetOfFirstTuple == static_cast<FieldIndex>(std::string::npos))
-    {
-        rawBufferIndex->markNoTupleDelimiters();
-        return rawBufferIndex;
-    }
+    /// The offset of the tuple delimiter before the first tuple.
+    const auto offsetOfFirstTuple = static_cast<FieldIndex>(tupleStart - DELIMITER_SIZE);
 
     const auto numberOfIndexableBytes = rawBuffer.size() > simdjson::SIMDJSON_PADDING ? rawBuffer.size() - simdjson::SIMDJSON_PADDING : 0;
     const auto indexableRawBuffer = rawBuffer.substr(0, numberOfIndexableBytes);

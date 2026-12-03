@@ -107,7 +107,7 @@ public:
 
     ~CSVInputFormatIndexer() override = default;
 
-    [[nodiscard]] std::unique_ptr<RawBufferIndex> indexRawBuffer(std::string_view rawBuffer) const override;
+    [[nodiscard]] std::unique_ptr<RawBufferIndex> indexTuples(std::string_view bytes, FieldIndex tupleStart) const override;
 
     [[nodiscard]] std::string_view getTupleDelimitingBytes() const override { return {&tupleDelimiter, SIZE_OF_TUPLE_DELIMITER}; }
 

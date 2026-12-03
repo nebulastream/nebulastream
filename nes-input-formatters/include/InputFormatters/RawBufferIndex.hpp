@@ -40,7 +40,7 @@ struct TupleDelimiterOffsets
     FieldIndex last{};
 };
 
-/// Created by 'InputFormatIndexer::indexRawBuffer'. Represents an indexed view over a raw buffer that the
+/// Created by the sequential step of an InputFormatIndexer. Represents an indexed view over a raw buffer that the
 /// InputFormatter can iterate over.
 class RawBufferIndex
 {

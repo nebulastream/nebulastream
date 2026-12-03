@@ -105,24 +105,15 @@ void initializeIndexFunctionForTuple(
 namespace NES
 {
 
-std::unique_ptr<RawBufferIndex> CSVInputFormatIndexer::indexRawBuffer(const std::string_view rawBuffer) const
+std::unique_ptr<RawBufferIndex> CSVInputFormatIndexer::indexTuples(const std::string_view rawBuffer, const FieldIndex tupleStart) const
 {
+    PRECONDITION(tupleStart >= SIZE_OF_TUPLE_DELIMITER, "A tuple delimiter must precede the first tuple");
     auto fieldOffsets = std::make_unique<FieldOffsetRawBufferIndex>();
 
     fieldOffsets->startSetup(this->numberOfFields);
 
-    const auto offsetOfFirstTupleDelimiter = static_cast<FieldIndex>(rawBuffer.find(this->tupleDelimiter));
-
-    /// If the buffer does not contain a delimiter, set the 'offsetOfFirstTupleDelimiter' to a value larger than the buffer size to tell
-    /// the InputFormatIndexerTask that there was no tuple delimiter in the buffer and return
-    if (offsetOfFirstTupleDelimiter == static_cast<FieldIndex>(std::string::npos))
-    {
-        fieldOffsets->markNoTupleDelimiters();
-        return fieldOffsets;
-    }
-
-    /// If the buffer contains at least one delimiter, check if it contains more and index all tuples between the tuple delimiters
-    auto startIdxOfNextTuple = offsetOfFirstTupleDelimiter + SIZE_OF_TUPLE_DELIMITER;
+    /// Index all tuples between the tuple delimiters
+    auto startIdxOfNextTuple = static_cast<size_t>(tupleStart);
     size_t endIdxOfNextTuple = rawBuffer.find(this->tupleDelimiter, startIdxOfNextTuple);
 
     while (endIdxOfNextTuple != std::string::npos)
@@ -149,7 +140,7 @@ std::unique_ptr<RawBufferIndex> CSVInputFormatIndexer::indexRawBuffer(const std:
     }
     /// Since 'endIdxOfNextTuple == std::string::npos', we use the startIdx to determine the offset of the last tuple
     const auto offsetOfLastTupleDelimiter = static_cast<FieldIndex>(startIdxOfNextTuple - SIZE_OF_TUPLE_DELIMITER);
-    fieldOffsets->markWithTupleDelimiters(offsetOfFirstTupleDelimiter, offsetOfLastTupleDelimiter);
+    fieldOffsets->markWithTupleDelimiters(tupleStart - SIZE_OF_TUPLE_DELIMITER, offsetOfLastTupleDelimiter);
     return fieldOffsets;
 }
 

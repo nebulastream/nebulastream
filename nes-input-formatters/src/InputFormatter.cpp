@@ -149,9 +149,11 @@ void assignRawBufferIndex(std::unique_ptr<RawBufferIndex> rawBufferIndex)
 /// readSpanningRecord and cast the indexer to the wrong type.
 void setDefaultRawBufferIndicesForTracing(const InputFormatIndexer& indexer)
 {
-    assignLeadingRawBufferIndex(indexer.indexRawBuffer({}));
-    assignTrailingRawBufferIndex(indexer.indexRawBuffer({}));
-    assignRawBufferIndex(indexer.indexRawBuffer({}));
+    /// A tuple delimiter alone holds no tuple, which is the cheapest input that yields the indexer's type of RawBufferIndex.
+    const auto delimiter = indexer.getTupleDelimitingBytes();
+    assignLeadingRawBufferIndex(indexer.indexTuples(delimiter, delimiter.size()));
+    assignTrailingRawBufferIndex(indexer.indexTuples(delimiter, delimiter.size()));
+    assignRawBufferIndex(indexer.indexTuples(delimiter, delimiter.size()));
 }
 
 /// Builds an index during the indexing phase (open()), which the parsing phase (readBuffer()) requires for accessing specific fields.
@@ -174,9 +176,25 @@ public:
         tlOwnedRawBufferIndices = OwnedRawBufferIndices{};
     }
 
+    /// Indexes the tuples of the buffer from its first tuple delimiter on.
+    /// Only a format whose tuple delimiter never occurs inside a tuple runs in parallel, so the first tuple starts after that delimiter.
     static IndexResult indexRawBuffer(InputFormatIndexer& indexer, const TupleBuffer& tupleBuffer)
     {
-        auto result = indexer.indexRawBuffer({tupleBuffer.getAvailableMemoryArea<char>().data(), tupleBuffer.getNumberOfTuples()});
+        const std::string_view bytes{tupleBuffer.getAvailableMemoryArea<char>().data(), tupleBuffer.getNumberOfTuples()};
+        const auto tupleDelimiter = indexer.getTupleDelimitingBytes();
+        const auto firstTupleDelimiter = bytes.find(tupleDelimiter);
+        if (firstTupleDelimiter == std::string_view::npos)
+        {
+            /// All bytes of the buffer belong to one tuple, which starts in an earlier buffer and ends in a later one.
+            constexpr auto noTupleDelimiter = std::numeric_limits<FieldIndex>::max();
+            tlIndexPhaseResult.offsetOfLastTupleInRawBuffer = noTupleDelimiter;
+            tlIndexPhaseResult.hasTupleDelimiter = false;
+            return {
+                .offsetOfFirstTupleDelimiter = noTupleDelimiter,
+                .offsetOfLastTupleDelimiter = noTupleDelimiter,
+                .hasTupleDelimiter = false};
+        }
+        auto result = indexer.indexTuples(bytes, static_cast<FieldIndex>(firstTupleDelimiter + tupleDelimiter.size()));
         const auto [offsetOfFirstTupleDelimiter, offsetOfLastTupleDelimiter] = result->getTupleDelimiterOffsets();
         assignRawBufferIndex(std::move(result));
 
@@ -202,9 +220,11 @@ public:
         allocateForTrailingSpanningTuple(arenaRef, sizeOfTrailingSpanningTuple);
         const auto trailingSpanningTupleBuffers = std::span(stagedBuffers);
         processSpanningTuple(trailingSpanningTupleBuffers, tlIndexPhaseResult.trailingSpanningTuple, indexer);
-        assignTrailingRawBufferIndex(indexer.indexRawBuffer(
+        /// The spanning tuple begins with a tuple delimiter, so the tuple starts right after it.
+        assignTrailingRawBufferIndex(indexer.indexTuples(
             {reinterpret_cast<const char*>(tlIndexPhaseResult.trailingSpanningTuple.data()),
-             tlIndexPhaseResult.trailingSpanningTuple.size()}));
+             tlIndexPhaseResult.trailingSpanningTuple.size()},
+            indexer.getTupleDelimitingBytes().size()));
     }
 
     static void constructAndIndexLeadingSpanningTuple(
@@ -218,9 +238,9 @@ public:
         }
         allocateForLeadingSpanningTuple(arenaRef, sizeOfLeadingSpanningTuple);
         processSpanningTuple(leadingSpanningTupleBuffers, tlIndexPhaseResult.leadingSpanningTuple, indexer);
-        assignLeadingRawBufferIndex(indexer.indexRawBuffer(
-            {reinterpret_cast<const char*>(tlIndexPhaseResult.leadingSpanningTuple.data()),
-             tlIndexPhaseResult.leadingSpanningTuple.size()}));
+        assignLeadingRawBufferIndex(indexer.indexTuples(
+            {reinterpret_cast<const char*>(tlIndexPhaseResult.leadingSpanningTuple.data()), tlIndexPhaseResult.leadingSpanningTuple.size()},
+            indexer.getTupleDelimitingBytes().size()));
     }
 
     static size_t

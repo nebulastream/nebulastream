@@ -25,6 +25,7 @@
 
 #include <DataTypes/DataType.hpp>
 #include <Interface/Record.hpp>
+#include <Util/Logger/Formatter.hpp>
 #include <ErrorHandling.hpp>
 #include <RawBufferIndex.hpp>
 
@@ -42,7 +43,12 @@ public:
     explicit InputFormatIndexer() = default;
     virtual ~InputFormatIndexer() = default;
 
-    [[nodiscard]] virtual std::unique_ptr<RawBufferIndex> indexRawBuffer(std::string_view rawBuffer) const = 0;
+    /// Indexes the tuples of `bytes` from `tupleStart` on, which is where a tuple starts.
+    /// The tuple delimiter before `tupleStart` is part of `bytes`: the parallel path finds one, the sequential path writes one in front.
+    /// The index ends with the last tuple that `bytes` complete, and the delimiter after that tuple is its last tuple delimiter.
+    /// The bytes after it begin a tuple that later bytes of the stream complete.
+    /// For CSV, `indexTuples("\n1,2\n3,4\n5,", 1)` indexes `1,2` and `3,4`, and `5,` remains.
+    [[nodiscard]] virtual std::unique_ptr<RawBufferIndex> indexTuples(std::string_view bytes, FieldIndex tupleStart) const = 0;
 
     [[nodiscard]] virtual std::string_view getTupleDelimitingBytes() const = 0;
     [[nodiscard]] virtual std::string_view getFieldDelimitingBytes() const = 0;
@@ -75,3 +81,5 @@ protected:
     std::unordered_map<Record::RecordFieldIdentifier, std::string> fieldDeserializerTypes;
 };
 }
+
+FMT_OSTREAM(NES::InputFormatIndexer);
