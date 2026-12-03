@@ -249,6 +249,23 @@ function(_target_link_rust_impl exe_target)
         string(APPEND extern_lines "extern crate ${crate};\n")
     endforeach ()
 
+    # The umbrella is its own workspace, so it does not use the patch table of the repository.
+    # Without that table, cargo cannot use the forks in the copied lock file and resolves the patched crates again from crates.io.
+    # An online build then locks a crates.io version.
+    # The offline vendor directory of the development image does not have that version, so every later offline build fails.
+    file(READ "${PROJECT_SOURCE_DIR}/Cargo.toml" root_manifest)
+    set(patch_table "")
+    string(FIND "${root_manifest}" "\n[patch.crates-io]\n" patch_start)
+    if (NOT patch_start EQUAL -1)
+        math(EXPR patch_start "${patch_start} + 1")
+        string(SUBSTRING "${root_manifest}" ${patch_start} -1 patch_table)
+        # The table ends at the next table header, or at the end of the file.
+        string(FIND "${patch_table}" "\n[" patch_end)
+        if (NOT patch_end EQUAL -1)
+            string(SUBSTRING "${patch_table}" 0 ${patch_end} patch_table)
+        endif ()
+    endif ()
+
     # Pin the CXX version to match the cxxbridge CLI that generated the C++ bridge code.
     # All workspaces MUST use the same CXX version (enforced by Cargo.lock alignment).
     file(WRITE "${umbrella_dir}/Cargo.toml"
@@ -265,7 +282,8 @@ crate-type = [\"staticlib\"]
 
 [dependencies]
 cxx = \"=${NES_CXX_VERSION}\"
-${dep_lines}")
+${dep_lines}
+${patch_table}")
 
     file(WRITE "${umbrella_dir}/.cargo/config.toml"
             "[build]
