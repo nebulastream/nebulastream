@@ -536,6 +536,8 @@ _gap = 0.0
 # PythonProcesses::start; a process of its own has the shared memory as file descriptor 4 and the pool as 5.
 _shared = mmap.mmap(globals().get("_SHARED_FD", 4), 0)
 _ring = (len(_shared) - _CONTROL) // 2
+# Small records stay in the first part of a ring, see SMALL_PART in PythonProcessShmSource.cpp
+_SMALL_PART = 4 << 20
 # Aligned uint64 words, which a memoryview reads and writes with single loads and stores
 _control = memoryview(_shared)[:_CONTROL].cast("Q")
 _requests = memoryview(_shared)[_CONTROL:_CONTROL + _ring]
@@ -606,10 +608,11 @@ def _await_space(tail, needed):
 
 def _reserve(tail, record):
     # The tail and position of an answer of `record` bytes once there is room for it, after the end of the ring if it does not fit there
-    if record > _ring:
-        raise SystemExit("an answer of " + str(record) + " bytes does not fit the shared memory of " + str(_ring) + " bytes")
+    if record > _ring // 2:
+        raise SystemExit("an answer of " + str(record) + " bytes does not fit the shared memory, which takes up to " + str(_ring // 2) + " bytes")
     position = tail % _ring
-    skip = _ring - position if _ring - position < record else 0
+    leaves_small_part = position + record > _SMALL_PART and record <= _SMALL_PART and record <= position
+    skip = _ring - position if _ring - position < record or leaves_small_part else 0
     _await_space(tail, skip + record)
     if skip:
         struct.pack_into("<Q", _answers, position, _WRAP)

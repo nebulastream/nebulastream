@@ -65,10 +65,6 @@ namespace
 /// How long the source waits for its processes and the channel before it checks for a stop request.
 constexpr int POLL_INTERVAL_MS = 100;
 
-/// Batches a process has been sent and not answered yet: the one it works on, and the ones that wait in its socket, so that it
-/// rarely runs dry and has to be woken. More than 4 did not help.
-constexpr size_t MAX_IN_FLIGHT = 4;
-
 /// The pieces of a batch per sendmsg.
 constexpr size_t MAX_IOVECS = 64;
 
@@ -163,7 +159,7 @@ bool PythonProcessSocketSource::feedProcesses()
     for (auto& process : processes)
     {
         /// The next batch goes out once the one before it is sent whole, so that it waits in the socket while the process works.
-        while (process->inFlight.size() < MAX_IN_FLIGHT && process->sending.empty())
+        while (process->inFlight.size() < process->batches.limit() && process->sending.empty())
         {
             auto [input, ended] = channel->tryPop();
             if (!input)
@@ -177,6 +173,7 @@ bool PythonProcessSocketSource::feedProcesses()
                 results.push_back({.input = std::move(*input), .output = std::nullopt});
                 continue;
             }
+            process->batches.sent(process->inFlight.empty(), BatchesInFlight::Clock::now());
             const auto& sent = process->inFlight.emplace_back(std::move(*input));
             if (protocol == UdfProcessProtocol::RAW_BUFFERS)
             {
@@ -451,6 +448,7 @@ bool PythonProcessSocketSource::finishStep(Process& process, const std::stop_tok
             }
             results.push_back({.input = std::move(process.inFlight.front()), .output = std::exchange(process.output, std::nullopt)});
             process.inFlight.pop_front();
+            process.batches.answered(BatchesInFlight::Clock::now());
             expect(process, Step::STATUS, firstWord);
             return true;
     }

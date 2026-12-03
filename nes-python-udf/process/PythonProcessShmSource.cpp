@@ -67,8 +67,15 @@ namespace
 {
 /// The layout of the shared memory, see UdfProcessProtocol::SHARED_MEMORY.
 constexpr size_t CONTROL_SIZE = 4096;
-/// Large enough for many batches of pooled buffers in flight, and for a batch with large VARSIZED values.
-constexpr size_t RING_SIZE = size_t{4} * 1024 * 1024;
+/// Large enough for batches with large VARSIZED values, such as video frames and the outputs of models, which are not in the pool. The
+/// memory of a ring exists only once a record was written there.
+constexpr size_t RING_SIZE = size_t{128} * 1024 * 1024;
+/// A record may wait until the ring is empty, and then continues at its start if it does not fit at its end. So it always fits only if it is
+/// not larger than half of the ring.
+constexpr size_t MAX_RECORD = RING_SIZE / 2;
+/// Records that fit into the first part of the ring stay there, so that small batches use the same memory again and again, which is in the
+/// caches. Enough for many batches of pooled buffers in flight. The same number is in SHARED_MEMORY_RUNTIME.
+constexpr size_t SMALL_PART = size_t{4} * 1024 * 1024;
 constexpr size_t MEMORY_SIZE = CONTROL_SIZE + (2 * RING_SIZE);
 constexpr uint64_t WRAP = ~uint64_t{0};
 
@@ -102,9 +109,6 @@ constexpr size_t ANSWER_HEADER_SIZE = 4 * sizeof(uint64_t);
 /// The value areas a process holds at most: the one it writes into and the ones it moves on to when that is full, before the answer
 /// that tells the source to give it another arrives.
 constexpr size_t MAX_VALUE_AREAS = 3;
-
-/// Batches a process has been sent and not answered yet. Sending one costs no system call, so more of them only cost buffers.
-constexpr size_t MAX_IN_FLIGHT = 8;
 
 /// How long the source spins when there is nothing to do before it sleeps, and how long it sleeps at most, which bounds a missed
 /// wake-up, see SHARED_MEMORY_RUNTIME.
@@ -298,7 +302,7 @@ bool PythonProcessShmSource::feedProcesses()
     {
         bool sentToProcess = false;
         bool drained = false;
-        while (process->inFlight.size() < MAX_IN_FLIGHT)
+        while (process->inFlight.size() < process->batches.limit())
         {
             if (!takeInput())
             {
@@ -329,14 +333,18 @@ bool PythonProcessShmSource::feedProcesses()
 
 std::byte* PythonProcessShmSource::reserveRequest(Process& process, const size_t record)
 {
-    if (record > RING_SIZE)
+    if (record > MAX_RECORD)
     {
         throw UdfExecutionError(
-            "A batch of {} bytes does not fit the shared memory of a UDF process, whose rings hold {} bytes", record, RING_SIZE);
+            "A batch of {} bytes does not fit the shared memory of a UDF process, which takes batches of up to {} bytes. Use another "
+            "worker.python_udf.process_protocol, such as ARROW_IPC",
+            record,
+            MAX_RECORD);
     }
     auto* const ring = requestRing(process.memory);
     auto position = process.requestTail % RING_SIZE;
-    const auto skip = RING_SIZE - position < record ? RING_SIZE - position : 0;
+    const bool leavesSmallPart = position + record > SMALL_PART && record <= SMALL_PART && record <= position;
+    const auto skip = RING_SIZE - position < record || leavesSmallPart ? RING_SIZE - position : 0;
     const auto head = word(process.memory, Word::REQUEST_HEAD).load(std::memory_order_acquire);
     if (RING_SIZE - (process.requestTail - head) < skip + record)
     {
@@ -394,6 +402,7 @@ bool PythonProcessShmSource::sendCopy(Process& process, const TupleBuffer& input
         cursor += sizeof(uint64_t) + paddedSize(buffer.size());
     }
     publishRequest(process, record);
+    process.batches.sent(process.inFlight.empty(), BatchesInFlight::Clock::now());
     process.inFlight.push_back({.input = input});
     return true;
 }
@@ -466,6 +475,7 @@ bool PythonProcessShmSource::sendInPlace(Process& process, const TupleBuffer& in
         entry += IN_PLACE_REQUEST_ENTRY_SIZE;
     }
     publishRequest(process, record);
+    process.batches.sent(process.inFlight.empty(), BatchesInFlight::Clock::now());
     process.inFlight.push_back({.input = input});
     return true;
 }
@@ -535,6 +545,7 @@ bool PythonProcessShmSource::receiveAnswers(Process& process, const std::stop_to
 
         results.push_back({.input = std::move(flight.input), .output = std::move(output)});
         process.inFlight.pop_front();
+        process.batches.answered(BatchesInFlight::Clock::now());
         process.answerHead += recordSize;
         word(process.memory, Word::ANSWER_HEAD).store(process.answerHead, std::memory_order_release);
         received = true;

@@ -34,6 +34,7 @@
 #include <Sources/SourceDescriptor.hpp>
 #include <nanoarrow/nanoarrow.hpp>
 #include <ArrowBatches.hpp>
+#include <BatchesInFlight.hpp>
 #include <PythonBatchWrapper.hpp>
 #include <PythonProcessChannel.hpp>
 #include <PythonProcesses.hpp>
@@ -76,6 +77,9 @@ public:
 
 private:
     /// A batch a process has been sent and not answered yet.
+    /// Batches a process has been sent and not answered yet. Sending one costs no system call, so more of them only cost buffers.
+    static constexpr size_t MAX_IN_FLIGHT = 8;
+
     struct InFlight
     {
         TupleBuffer input;
@@ -87,6 +91,7 @@ private:
         PythonProcesses::Process handle;
         std::byte* memory = nullptr;
         std::deque<InFlight> inFlight;
+        BatchesInFlight batches{MAX_IN_FLIGHT};
         /// SHARED_MEMORY_ZERO_COPY with VARSIZED results: the buffers of the pool the process was given for their values, the one it
         /// writes into first. Each answer whose values are in one becomes its owner too, so it lives on after the process moved on.
         std::deque<TupleBuffer> valueAreas;

@@ -12,3 +12,5 @@
 
 add_nes_test(python-process-channel-test PythonProcessChannelTest.cpp)
 target_link_libraries(python-process-channel-test nes-python-process-channel)
+add_nes_test(batches-in-flight-test BatchesInFlightTest.cpp)
+target_link_libraries(batches-in-flight-test nes-python-process-channel)

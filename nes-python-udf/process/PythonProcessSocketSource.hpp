@@ -38,6 +38,7 @@
 #include <Sources/SourceDescriptor.hpp>
 #include <nanoarrow/nanoarrow.hpp>
 #include <nanoarrow/nanoarrow_ipc.hpp>
+#include <BatchesInFlight.hpp>
 #include <PythonBatchWrapper.hpp>
 #include <PythonProcessChannel.hpp>
 #include <UdfProcessCall.hpp>
@@ -93,6 +94,10 @@ private:
     };
 
     /// A Python process, with the batches it has been sent and what it still has to send and read of them.
+    /// Batches a process has been sent and not answered yet: the one it works on, and the ones that wait in its socket, so that it
+    /// rarely runs dry and has to be woken. More than 4 did not help.
+    static constexpr size_t MAX_IN_FLIGHT = 4;
+
     struct Process
     {
         pid_t pid = -1;
@@ -102,6 +107,7 @@ private:
 
         /// Sent or being sent, oldest first; the process answers them in this order.
         std::deque<TupleBuffer> inFlight;
+        BatchesInFlight batches{MAX_IN_FLIGHT};
 
         /// The rest of the batch being sent. The pieces point into the input buffer, which `inFlight` holds, or into what follows.
         std::vector<std::span<const std::byte>> sending;
