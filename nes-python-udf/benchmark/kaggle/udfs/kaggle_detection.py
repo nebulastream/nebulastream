@@ -299,12 +299,34 @@ def decode_boxes(offsets_bytes, centers_bytes, hw_bytes):
     return boxes, scores
 
 
+def decode_candidates(offsets_bytes, centers_bytes, hw_bytes):
+    """decode_boxes for the cells that soft-NMS keeps (score > 0.08), in the same order. A frame has up to 2 million cells and about a
+    hundred candidates; a loop over all cells takes seconds in CPython."""
+    hw = np.frombuffer(hw_bytes, dtype=np.int32)
+    width = int(hw[1]) // 2
+    offsets = np.frombuffer(offsets_bytes, dtype=np.float32).reshape((-1, 4))
+    scores = np.frombuffer(centers_bytes, dtype=np.float32)
+    cells = np.nonzero(scores > np.float32(0.08))[0]
+    boxes = np.zeros((len(cells), 4), dtype=np.float32)
+    kept = np.zeros(len(cells), dtype=np.float32)
+    for r in range(len(cells)):
+        k = int(cells[r])
+        anchor_h = np.float32(2 * (k // width) + 1)
+        anchor_w = np.float32(2 * (k % width) + 1)
+        boxes[r, 0] = np.float32(anchor_h - offsets[k, 0])
+        boxes[r, 1] = np.float32(anchor_w - offsets[k, 1])
+        boxes[r, 2] = np.float32(offsets[k, 2] + anchor_h)
+        boxes[r, 3] = np.float32(offsets[k, 3] + anchor_w)
+        kept[r] = scores[k]
+    return boxes, kept
+
+
 def stage2_boxes(offsets_bytes, centers_bytes, hw_bytes):
     """The helmets of a frame (float32 [K, 5] bytes: top, left, bottom, right, conf): the boxes of det2 (decode_boxes),
     soft-NMS of stage 2 (score > 0.08, at most 30), scaled to the frame, then the clean-up of run_detection_ensemble_batch:
     sorted by conf (descending), without boxes whose rounded (left, width, top, height) repeats an earlier one, and without
     boxes whose rounded height or width is not above 1."""
-    boxes, scores = decode_boxes(offsets_bytes, centers_bytes, hw_bytes)
+    boxes, scores = decode_candidates(offsets_bytes, centers_bytes, hw_bytes)
     return helmets_from_boxes(boxes, scores, np.frombuffer(hw_bytes, dtype=np.int32))
 
 

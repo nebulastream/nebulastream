@@ -208,6 +208,53 @@ def assign_ensemble(state):
     return "\n".join(out)
 
 
+def collect_window(state):
+    """The rows of a window of assign_ensemble as one value, in frame order: a pack (pack_one) with the view, the frame numbers (int64), and
+    helmets, location, simmat, teamvec and tracking of each frame. Aggregate UDFs exist only as INLINE; with this one,
+    assign_window does the work of assign_ensemble as a scalar UDF, which has all three executions."""
+    rows = state.rows
+    fnos = rows.fno
+    order = sorted(range(len(fnos)), key=lambda i: int(fnos[i]))
+    numbers = np.zeros(len(order), dtype=np.int64)
+    for r in range(len(order)):
+        numbers[r] = int(fnos[order[r]])
+    parts = [rows.view[0].encode(), numbers.tobytes()]
+    for i in order:
+        parts.append(rows.helmets[i])
+        parts.append(rows.location[i])
+        parts.append(rows.simmat[i])
+        parts.append(rows.teamvec[i])
+        parts.append(rows.tracking[i])
+    # The fork of Codon has no bytes.join.
+    packed = np.zeros(sum(4 + len(part) for part in parts), dtype=np.uint8)
+    offset = 0
+    for part in parts:
+        n = len(part)
+        header = np.zeros(1, dtype=np.int32)
+        header[0] = np.int32(n)
+        packed[offset:offset + 4] = np.frombuffer(header.tobytes(), dtype=np.uint8)
+        packed[offset + 4:offset + 4 + n] = np.frombuffer(part, dtype=np.uint8)
+        offset += 4 + n
+    return packed.tobytes()
+
+
+def assign_window(window):
+    """assign_ensemble on the rows that collect_window packed."""
+    parts = _unpack(window)
+    view = parts[0].decode()
+    frames = [int(number) for number in np.frombuffer(parts[1], dtype=np.int64)]
+    count = len(frames)
+    helmets = [parts[2 + 5 * r] for r in range(count)]
+    locations = [parts[3 + 5 * r] for r in range(count)]
+    simmats = [parts[4 + 5 * r] for r in range(count)]
+    teamvecs = [parts[5 + 5 * r] for r in range(count)]
+    trackings = [parts[6 + 5 * r] for r in range(count)]
+    out = []
+    for row in run_ensemble(view, frames, helmets, locations, simmats, teamvecs, trackings):
+        out.append(f"{row[0]},{row[1]},{row[2]},{row[3]},{row[4]},{row[5]}")
+    return "\n".join(out)
+
+
 _HEX = "0123456789abcdef"
 
 

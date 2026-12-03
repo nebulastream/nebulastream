@@ -19,6 +19,8 @@
 # M4_EXTRA holds more systest options, e.g. --optimizer.inference_threads=32. M4_WRAP is a command line that runs systest,
 # e.g. "perf record -o FILE --" (with OUT_DIR as the working directory of a relative FILE). M4_EXECUTION_MODE is COMPILER (default;
 # for every measurement) or INTERPRETER (only for correctness checks).
+# M4_VENV is the Python environment of the UDFs that are not INLINE (default: the one of the systests, without numpy and scipy).
+# M4_SAMPLES=FILE writes progress, CPU and memory once per second (sample_udf_run.py).
 # Usage: run_m4_videos.sh BUILD_DIR KAGGLE_DIR OUT_DIR GAME_PLAY_VIEW...   (e.g. 57583_000082_Endzone)
 
 set -u
@@ -38,10 +40,11 @@ run_one() {
         "$repo/nes-systests/configs/topologies/single-node.yaml" > "$dir/topology.yaml"
     local test
     test=$(python3 "$here/gen_m4_test.py" "$kaggle" "$game_play" "$view")
+    [ -n "${M4_SAMPLES:-}" ] && python3 "$here/sample_udf_run.py" "$dir" "$M4_SAMPLES" &
     local start=$(date +%s.%N)
     (cd "$here" && taskset -c "$cpus" ${M4_WRAP:-} "$build/nes-systests/systest/systest" -t "$test" --udf-import-path "$here/udfs" \
         --query-timeout 3600 --clusterConfig "$dir/topology.yaml" --workingDir "$dir/work" -- \
-        --worker.python_udf.venv="$build/nes-systests/systest/udf-process-venv" \
+        --worker.python_udf.venv="${M4_VENV:-$build/nes-systests/systest/udf-process-venv}" \
         --worker.default_query_execution.execution_mode="${M4_EXECUTION_MODE:-COMPILER}" \
         --worker.total_memory_in_bytes="${M4_MEMORY_BYTES:-34359738368}" --worker.query_engine.number_of_worker_threads="${M4_THREADS:-32}" \
         ${M4_EXTRA:-}) > "$dir/systest.log" 2>&1

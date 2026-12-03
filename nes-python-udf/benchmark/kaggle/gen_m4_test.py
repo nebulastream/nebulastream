@@ -30,6 +30,9 @@ M5_MODELS=v2s,v2m runs K_mat's ensemble (milestone M5): det1 (KAGGLE_DIR/m5/onnx
 (KAGGLE_DIR/m5/onnx-det2-NAME-grid, m5_det2_grid.py, which takes its input size as the lengths of gh and gw), and the mapper in two
 models (KAGGLE_DIR/m5/onnx-mapper-split, m5_mapper_split.py): the part without the boxes once per frame, and the head once per
 detector. Steps 3-5 get packs with one part per detector (assign_ensemble).
+M5_UDF_EXECUTION=INLINE|IN_PROCESS|OUT_OF_PROCESS (ensemble only) gives all scalar UDFs this execution. Steps 3-5 are then a small aggregate
+that collects the window (collect_window) and a scalar UDF that does the work (assign_window), because aggregate and table UDFs are
+always INLINE. Without it, all UDFs are INLINE and steps 3-5 are one aggregate.
 M4_GPU=N runs the models of the ensemble on the GPU, with N calls of each at the same time.
 Usage: python3 gen_m4_test.py KAGGLE_DIR GAME_PLAY VIEW [MAX_FRAMES]"""
 
@@ -233,6 +236,9 @@ MODELS = ensemble_models() if ensemble else f"""MODEL_INFERENCE(mapper,
                     ({FRAMES}))))))))"""
 
 ASSIGN = "assign_ensemble" if ensemble else "assign_video"
+udf_execution = os.environ.get("M5_UDF_EXECUTION")
+if udf_execution and not ensemble:
+    sys.exit("M5_UDF_EXECUTION needs the models of the ensemble (M5_MODELS)")
 VIEW_COLUMN = "view" if stitched else f"VARSIZED('{view}') AS view"
 SEG_COLUMN = f", fno / UINT64({SEGMENT_FRAMES}) AS seg" if stitched else ""
 # M4_LIVE=URL: instead of the submission rows, the video with the boxes drawn in goes to the Video sink at URL (e.g.
@@ -266,12 +272,12 @@ ON fno = t_frame
 """ if dump_inputs else f"""# {STEPS_COMMENT}
 SELECT sub_frame, label, box_left, box_width, box_top, box_height
 FROM explode_submission(
-  (SELECT start, {ASSIGN}(fno, view, helmets, location, simmat, teamvec, packed) AS sub
+  (SELECT start, {"ASSERT_NOT_NULL(assign_window(win)) AS sub FROM (SELECT start, collect_window" if udf_execution else ASSIGN}(fno, view, helmets, location, simmat, teamvec, packed) AS {"win" if udf_execution else "sub"}
    FROM (SELECT fno, fno + UINT64(100000) AS ts, {VIEW_COLUMN}{SEG_COLUMN}, helmets, location, simmat, teamvec, packed
          FROM (SELECT fno{V}, helmets, location, simmat, teamvec{STREAM_TS} FROM {MODELS})
          INNER JOIN TABLE {TRACKING}
          ON fno = t_frame{JOIN_TIME})
-   {STEPS_WINDOW})){STEPS_FILTER}
+   {STEPS_WINDOW}){")" if udf_execution else ""}){STEPS_FILTER}
 """)
 RESULT = "" if live else "0 placeholder\n"  # the Video sink writes no result file
 if live:
@@ -363,6 +369,19 @@ CREATE FUNCTION explode_submission (sub VARSIZED NOT NULL) RETURNS TABLE (sub_fr
 ----
 {RESULT}"""
 
-path = os.path.join(out_dir, name + ".test")
+if udf_execution:
+    arguments = "fno UINT64 NOT NULL, view VARSIZED NOT NULL, " + ", ".join(
+        f"{column} VARSIZED NOT NULL BYTES" for column in ("helmets", "location", "simmat", "teamvec", "tracking"))
+    window_udfs = f"""CREATE AGGREGATE FUNCTION collect_window ({arguments}) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.collect_window';
+CREATE FUNCTION assign_window (win VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.assign_window';
+"""
+    test = test.replace("CREATE FUNCTION pack_one ", window_udfs + "CREATE FUNCTION pack_one ", 1)
+    # The query does not use these; as INLINE UDFs they would only cost compile time.
+    unused = ("assign_video", "assign_ensemble", "hex_bytes", "resize_bicubic", "frame_boxes", "draw_boxes")
+    lines = [line for line in test.split("\n") if not line.startswith(tuple(f"CREATE {kind}{f}" for kind in ("FUNCTION ", "AGGREGATE FUNCTION ") for f in unused))]
+    test = "\n".join(line.replace("EXECUTION INLINE", f"EXECUTION {udf_execution}")
+                     if line.startswith("CREATE FUNCTION") and "RETURNS TABLE" not in line else line for line in lines)
+
+path = os.path.join(out_dir, name + (f"_{udf_execution.lower()}" if udf_execution else "") + ".test")
 open(path, "w").write(test)
 print(path)
