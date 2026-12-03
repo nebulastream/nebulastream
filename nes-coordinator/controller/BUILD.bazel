@@ -1,0 +1,57 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# The coordinator's controller of the workers (crate controller; add_rust_cargo_test(controller) in CMake).
+
+load("@crates//:defs.bzl", "aliases", "all_crate_deps")
+load("@rules_rust//cargo:defs.bzl", "cargo_build_script")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//bazel:protoc.bzl", "PROTOC_DATA", "PROTOC_ENV", "PROTOC_TOOLS")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["Cargo.toml"])
+
+# The worker's gRPC service (tonic-build on ../../grpc/SingleNodeWorkerRPCService.proto).
+cargo_build_script(
+    name = "build_script",
+    # The dependencies under the names of Cargo.toml (renames such as tonic-build = { package = "madsim-tonic-build" }).
+    aliases = aliases(build = True),
+    srcs = ["build.rs"],
+    build_script_env = PROTOC_ENV,
+    data = PROTOC_DATA + ["//grpc:protos"],
+    edition = "2024",
+    tools = PROTOC_TOOLS,
+    deps = all_crate_deps(build = True),
+)
+
+rust_library(
+    name = "controller",
+    aliases = aliases(),
+    srcs = glob(["src/**/*.rs"]),
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    proc_macro_deps = all_crate_deps(proc_macro = True),
+    deps = all_crate_deps(normal = True) + [
+        ":build_script",
+        "//nes-coordinator/model",
+    ],
+)
+
+rust_test(
+    name = "controller_test",
+    aliases = aliases(normal = True, normal_dev = True),
+    crate = ":controller",
+    edition = "2024",
+    proc_macro_deps = all_crate_deps(proc_macro_dev = True),
+    deps = all_crate_deps(normal_dev = True),
+)

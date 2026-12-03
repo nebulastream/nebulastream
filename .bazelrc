@@ -1,0 +1,100 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# NebulaStream's Bazel settings. The C++ flags are those of the CMake build (CMakeLists.txt).
+
+common --enable_bzlmod
+build --incompatible_strict_action_env
+build --repo_env=CC=clang
+
+# --- C++ -----------------------------------------------------------------------------------------------------------
+# C++23 with GNU extensions for everything, as CMake (CMAKE_CXX_EXTENSIONS is on by default). LLVM 22 needs two patches for it (third_party/llvm/*.patch); folly, nautilus
+# and cpptrace use the standard of their CMake builds (their build files in third_party/ set it).
+build --cxxopt=-std=gnu++23 --host_cxxopt=-std=gnu++23
+build --copt=-fno-omit-frame-pointer
+build --copt=-fPIC
+build --copt=-march=x86-64 --copt=-mtune=generic
+# Log exceptions with a stack trace (NES_LOG_WITH_STACKTRACE, ON by default in CMake).
+build --copt=-DNES_LOG_WITH_STACKTRACE
+
+# grpc's layering check assumes BoringSSL's targets; with OpenSSL's, one of its targets fails it.
+build --features=-layering_check --host_features=-layering_check
+# grpc with OpenSSL (BoringSSL's module is OpenSSL too: third_party/boringssl_as_openssl).
+build --@grpc//third_party:grpc_use_openssl=true
+# curl (librdkafka's) with OpenSSL, as librdkafka itself: with BoringSSL, its headers shadow OpenSSL's.
+build --@curl//:ssl_lib=openssl
+# The C++ standard library in every executable and shared library: libc++, libc++abi and libunwind, built from the LLVM
+# sources (third_party/libcxx; the toolchain has none of its own, MODULE.bazel).
+build --@rules_cc//:link_extra_libs=//third_party/libcxx:runtime
+# Static linking, as CMake's static libraries (Rust's allocator shim cannot be a shared library on its own).
+build --dynamic_mode=off
+# Headers of the dependencies are system headers (-isystem), as vcpkg's in CMake: their warnings are not ours.
+build --features=external_include_paths --host_features=external_include_paths
+# Our warnings apply to our code only (the per_file_copt below), not to the dependencies.
+build --per_file_copt=^//nes-.*@-Wall,-Wconstant-conversion,-Wbitwise-instead-of-logical,-Wextra,-pedantic,-Wno-null-character,-Wno-dollar-in-identifier-extension,-Werror=extra,-Werror=exceptions,-Werror=all,-Werror=integer-overflow,-Werror=return-type,-Werror=return-stack-address,-Werror=delete-non-virtual-dtor,-Werror=deprecated,-Werror=writable-strings,-Werror=array-bounds,-Werror=ignored-qualifiers,-Werror=sign-compare,-Wno-deprecated-copy-with-dtor,-Wno-unused-variable,-Wno-unused-but-set-variable,-Wno-deprecated-declarations,-Wno-invalid-offsetof,-Wno-nullability-extension,-Wno-c2y-extensions
+
+# --- Rust: the nightly toolchain of MODULE.bazel (rust-toolchain.toml asks for nightly) -------------------------
+build --@rules_rust//rust/toolchain/channel=nightly
+# Rust code linked by the C++ linker: the allocator symbols of recent rustc are mangled (needs a nightly).
+build --@rules_rust//rust/settings:experimental_use_allocator_libraries_with_mangled_symbols=true
+
+# --- Java: Bazel's JDK 25, for the ANTLR tool (nes-sql-parser) -----------------------------------------------------
+build --java_runtime_version=remotejdk_25 --tool_java_runtime_version=remotejdk_25
+build --java_language_version=21 --tool_java_language_version=21
+
+# --- The coordinator's deterministic simulation (nes-coordinator/simulation), as CMake's rust-coordinator-simulation --
+# Every crate with --cfg madsim (madsim's tokio, tonic and time) and tokio's unstable API.
+build:madsim --@rules_rust//rust/settings:extra_rustc_flag=--cfg=madsim
+build:madsim --@rules_rust//rust/settings:extra_rustc_flag=--cfg=tokio_unstable
+
+# --- Python: py_binary tools start with the hermetic interpreter, not the host's python3 -------------------------
+# The default bootstrap is a '#!/usr/bin/env python3' script; the Buildbarn runner image has no python3.
+build --@rules_python//python/config_settings:bootstrap_impl=script
+
+# --- Build types, as the CMake build types -----------------------------------------------------------------------
+# Debug (the default): all log levels.
+build --//bazel:log_level=TRACE
+build:release --compilation_mode=opt --copt=-DNO_ASSERT --//bazel:log_level=ERROR --//bazel:build_type=Release
+build:relwithdebinfo --compilation_mode=opt --copt=-g --//bazel:log_level=WARN --//bazel:build_type=RelWithDebInfo
+build:benchmark --compilation_mode=opt --copt=-DNO_ASSERT --copt=-march=native --copt=-mtune=native --copt=-DNES_BENCHMARKS_NATIVE_MODE=1 --//bazel:log_level=LEVEL_NONE --//bazel:build_type=Benchmark
+
+# --- Sanitizers --------------------------------------------------------------------------------------------------
+build:asan --copt=-fsanitize=address --linkopt=-fsanitize=address --//bazel:sanitizer=address
+build:ubsan --copt=-fsanitize=undefined --copt=-fno-sanitize=alignment --linkopt=-fsanitize=undefined --linkopt=-fno-sanitize=alignment --//bazel:sanitizer=undefined
+# Stack traces are prohibitively slow under TSAN (see CMakeLists.txt).
+build:tsan --copt=-fsanitize=thread --linkopt=-fsanitize=thread --copt=-UNES_LOG_WITH_STACKTRACE --//bazel:sanitizer=thread
+# Rust code is instrumented too (-Zsanitizer), with a standard library built from source with the same sanitizer:
+# the toolchains of bazel/rust, which --//bazel:sanitizer selects (as CMake's -Zbuild-std, cmake/EnableRust.cmake).
+# The suppressions of the CI's TSan runs, for the tests (a test with a TSan warning fails).
+test:tsan --test_env=TSAN_OPTIONS=suppressions=.github/.env/tsan_suppressions.txt
+# Without leak detection under ASan, as the CI (.github/.env/test-address.env).
+test:asan --test_env=ASAN_OPTIONS=detect_leaks=0
+
+test --test_output=errors
+
+# The git commit for BuildInfo.hpp; only stamped targets (stamp = 1) read it.
+build --workspace_status_command=bazel/workspace_status.sh
+
+# --- Buildbarn (bazel/buildbarn) ------------------------------------------------------------------------------------
+# --config=remote: the actions run on the workers; --config=remote-cache: they run locally, results are shared. The endpoint
+# is set in user.bazelrc, e.g.:
+#   build:remote --remote_executor=grpc://<frontend>:8980
+#   build:remote-cache --remote_cache=grpc://<frontend>:8980
+build:remote --extra_execution_platforms=//bazel/platforms:remote_linux_x86_64
+build:remote --jobs=256
+build:remote --remote_timeout=3600
+# Download only the outputs of the requested targets (e.g. the systest binary), not every intermediate file.
+build:remote --remote_download_toplevel
+build:remote-cache --remote_timeout=3600
+
+# Personal settings (caches, download directories): user.bazelrc, not in git.
+try-import %workspace%/user.bazelrc

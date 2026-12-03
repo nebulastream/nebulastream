@@ -1,0 +1,41 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# The deterministic simulation of the coordinator (rust-coordinator-simulation in CMake): every crate built with
+# --cfg madsim, which replaces tokio, tonic and time with madsim's simulation. Manual, with its own config:
+#
+#   bazel test --config=madsim //nes-coordinator/simulation
+
+load("@crates//:defs.bzl", "aliases", "all_crate_deps")
+load("@rules_rust//rust:defs.bzl", "rust_test")
+
+exports_files(["Cargo.toml"])
+
+rust_test(
+    name = "simulation",
+    aliases = aliases(normal = True, normal_dev = True),
+    srcs = glob(["tests/simulation/**/*.rs"]),
+    crate_root = "tests/simulation/main.rs",
+    # The configurations of the trials, found through CARGO_MANIFEST_DIR: relative to the runfiles tree, where the test runs.
+    data = glob(["tests/simulation/configs/**"]),
+    edition = "2024",
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+    rustc_env = {"CARGO_MANIFEST_DIR": "nes-coordinator/simulation"},
+    # A harness of its own (libtest-mimic, harness = false in Cargo.toml).
+    use_libtest_harness = False,
+    tags = ["manual"],
+    deps = all_crate_deps(normal = True, normal_dev = True) + [
+        "//nes-coordinator/controller",
+        "//nes-coordinator/model",
+        "//nes-coordinator/request-handler:request_handler",
+    ],
+)

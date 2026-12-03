@@ -1,0 +1,2 @@
+# ovc, OpenVINO's model converter, for the inference systests: the version of the images (docker/dependency/Development.dockerfile).
+openvino==2025.3.0

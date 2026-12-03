@@ -1,0 +1,116 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Build settings, as the options of the CMake build, and the code that depends on them.
+
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load(":build_info.bzl", "build_info_template")
+
+package(default_visibility = ["//visibility:public"])
+
+LOG_LEVELS = ["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "LEVEL_NONE"]
+
+# NES_LOG_LEVEL: log calls below this level are compiled out.
+string_flag(
+    name = "log_level",
+    build_setting_default = "TRACE",
+    values = LOG_LEVELS,
+)
+
+# CMAKE_BUILD_TYPE, for the build info (the flags themselves are set by the configs in .bazelrc).
+string_flag(
+    name = "build_type",
+    build_setting_default = "Debug",
+    values = ["Debug", "RelWithDebInfo", "Release", "Benchmark"],
+)
+
+# Sanitizer, for the build info and the Rust toolchains with a sanitized standard library (bazel/rust; the flags are set
+# by --config=asan|ubsan|tsan). Not for the exec configuration: the tools of the build stay uninstrumented.
+string_flag(
+    name = "sanitizer",
+    build_setting_default = "none",
+    scope = "target",
+    values = ["none", "address", "undefined", "thread"],
+)
+
+[
+    config_setting(
+        name = "log_level_" + level.lower(),
+        flag_values = {":log_level": level},
+    )
+    for level in LOG_LEVELS
+]
+
+# The compile definitions of the build settings, for every NebulaStream target.
+cc_library(
+    name = "defines",
+    defines = select({
+        ":log_level_trace": ["NES_LOGLEVEL_TRACE"],
+        ":log_level_debug": ["NES_LOGLEVEL_DEBUG"],
+        ":log_level_info": ["NES_LOGLEVEL_INFO"],
+        ":log_level_warn": ["NES_LOGLEVEL_WARN"],
+        ":log_level_error": ["NES_LOGLEVEL_ERROR"],
+        ":log_level_level_none": ["NES_LOGLEVEL_NONE"],
+    }),
+)
+
+# BuildInfo.hpp (cmake/templates/BuildInfo.hpp.in): the settings, then the git commit and the time of the build.
+build_info_template(
+    name = "build_info_template",
+    build_type = ":build_type",
+    # The version of llvm.toolchain in MODULE.bazel.
+    compiler = "Clang 22.1.2",
+    log_level = ":log_level",
+    sanitizer = ":sanitizer",
+    template = "//cmake:templates/BuildInfo.hpp.in",
+)
+
+genrule(
+    name = "build_info_header",
+    srcs = [":build_info_template"],
+    outs = ["generated/BuildInfo.hpp"],
+    cmd = """
+        commit=$$(sed -n 's/^STABLE_GIT_COMMIT //p' bazel-out/stable-status.txt 2>/dev/null || true)
+        timestamp=$$(sed -n 's/^BUILD_TIMESTAMP //p' bazel-out/volatile-status.txt 2>/dev/null || true)
+        sed -e "s|@NES_BUILD_GIT_SHA@@NES_BUILD_GIT_DIRTY@|$${commit:-unknown}|" \\
+            -e "s|@NES_BUILD_TIMESTAMP@|$$(date -u -d @$${timestamp:-0} '+%Y-%m-%d %H:%M:%S %z')|" $< > $@
+    """,
+    # Stamped (git commit, time) only with --stamp, as is Bazel's convention: otherwise the header is the same in every
+    # build, and the actions that depend on it come from the cache.
+    stamp = -1,
+)
+
+cc_library(
+    name = "build_info",
+    hdrs = [":build_info_header"],
+    strip_include_prefix = "generated",
+)
+
+# The files of the toolchain's links (llvm.toolchain in MODULE.bazel): mold with its runtime (bazel/mold.bzl), and LLVM's
+# libunwind (bazel/unwind.bzl).
+filegroup(
+    name = "linker_files",
+    srcs = [
+        "@llvm_unwind//:files",
+        "@mold//:files",
+        "@mold_runtime//:sysroot",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# The runner of the systest targets (nes-systests/BUILD.bazel).
+exports_files([
+    "protoc_with_wkt.sh",
+    "run_bats.sh",
+    "run_systest.sh",
+])
