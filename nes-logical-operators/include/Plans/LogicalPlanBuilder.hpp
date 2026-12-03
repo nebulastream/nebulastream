@@ -101,6 +101,8 @@ public:
         Windowing::TimeCharacteristic leftCharacteristic,
         Windowing::TimeCharacteristic rightCharacteristic);
 
+    static LogicalPlan addStreamTableJoin(const LogicalPlan& streamPlan, const LogicalPlan& tablePlan, const LogicalFunction& joinFunction);
+
     static LogicalPlan addInferModel(Identifier modelName, const LogicalPlan& childPlan);
 
     static LogicalPlan addSink(Identifier sinkName, const LogicalPlan& queryPlan);

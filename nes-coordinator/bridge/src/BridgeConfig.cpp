@@ -150,8 +150,7 @@ ResolvedSourceConfig resolve_setup_source(rust::Str sourceType, rust::Str host, 
     {
         throw InvalidConfigParameter("A physical source attached to a logical source cannot specify its own schema");
     }
-    const CatalogConfig::ResolvedSourceOptions resolved{
-        .maxInflightBuffers = general.maxInflightBuffers, .pluginSourceConfig = std::move(plugin)};
+    const auto resolved = CatalogConfig::ResolvedSourceOptions::create(general, std::move(plugin));
     return {
         .source_config = rfl::json::write(*ReflectionContext{}.reflect(resolved)),
         .parser_config = rfl::json::write(*ReflectionContext{}.reflect(formatter))};

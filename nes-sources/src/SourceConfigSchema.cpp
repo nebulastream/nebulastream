@@ -67,6 +67,7 @@ std::expected<SourceDescriptor, Exception> PhysicalSourceBuilder::build(
         std::move(schema),
         this->generalSourceConfig.host,
         this->generalSourceConfig.maxInflightBuffers,
+        this->generalSourceConfig.boundedness,
         std::move(this->sourcePluginConfig),
         std::move(this->inputFormatterPluginConfig),
         std::move(logicalSourceName)};
@@ -180,7 +181,8 @@ SourceConfigSchema::resolveConfigs(const Schema<LiteralConfigValue, Ordered>& va
     auto maxFlightInBuffers = config.get(SourceDescriptor::MAX_INFLIGHT_BUFFERS);
 
     return std::make_tuple(
-        GeneralSourceConfig{.host = hostOpt, .maxInflightBuffers = maxFlightInBuffers},
+        GeneralSourceConfig{
+            .host = hostOpt, .maxInflightBuffers = maxFlightInBuffers, .boundedness = config.get(SourceDescriptor::BOUNDEDNESS)},
         std::move(pluginSourceConfig),
         std::move(formatDescriptor).value(),
         std::move(schema));
