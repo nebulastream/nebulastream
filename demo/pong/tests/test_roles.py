@@ -22,11 +22,14 @@ import pong
 
 
 class FakeQuery:
-    def __init__(self, log, qid, sql):
+    def __init__(self, log, qid, sql, local=("Running",)):
         self.log, self.id, self.sql = log, qid, sql
+        self.local = list(local)  # the local (worker) state that each wait() sees in turn; the last one stays
 
     def wait(self, until, timeout=None):
         self.log.append(("wait", self.id))
+        state = self.local.pop(0) if len(self.local) > 1 else self.local[0]
+        return types.SimpleNamespace(state="Running", local=[{"query_status": state}])
 
     def status(self):
         return types.SimpleNamespace(state="Running")
@@ -101,6 +104,16 @@ def test_start_order_waits_for_producers():
     assert {n for k, n in named[4:6]} == {"Q1c", "Q2"} and all(k == "start" for k, _ in named[4:6])
     assert {n for k, n in named[6:8]} == {"Q1c", "Q2"} and all(k == "wait" for k, _ in named[6:8])
     assert all(n not in ("Q1a", "Q1b", "Q1c", "Q2") for _, n in named[8:])
+
+
+def test_waits_until_the_query_runs_on_its_worker():
+    """The query's state says Running while its worker still compiles it (local state Started). The driver waits for
+    the local state, because a pipe consumer receives data only from when its source started on."""
+    log = []
+    pong.wait_running(FakeQuery(log, "q0", "", local=["Started", "Started", "Running"]), timeout=5)
+    assert log == [("wait", "q0")] * 3
+    with pytest.raises(TimeoutError):
+        pong.wait_running(FakeQuery(log, "q1", "", local=["Started"]), timeout=0.2)
 
 
 def test_catalog():

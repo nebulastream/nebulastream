@@ -1696,7 +1696,8 @@ class NesDriver:
                 self.handles[name] = q
                 started.append((name, q))
             for name, q in started:
-                q.wait(until={"Running"}, timeout=120)
+                self.status = f"waiting for {name}"
+                wait_running(q, timeout=120)
         log("NES queries running:", ", ".join(f"{n}={q.id}" for n, q in self.handles.items()))
 
     def query_states(self) -> dict[str, str]:
@@ -1735,6 +1736,22 @@ def add_sink(nes: Any, sdk: Any, sink: dict[str, Any]) -> None:
     if sink["parser"]:
         target = next(x for x in nes._cluster.sinks if x.name == s.name)
         target.parser_config = {str(k): str(v) for k, v in sink["parser"].items()}
+
+
+def wait_running(query: Any, timeout: float) -> None:
+    """Waits until the query runs on its worker. The query's state says Running as soon as the worker has accepted it
+    (its local state is then Started); only the local state Running means that its pipelines are compiled and its
+    sources started. A pipe consumer receives data only from when its source started on, so a replay whose video
+    starts earlier loses the first frames in the consumers that compile slowest."""
+    deadline = time.monotonic() + timeout
+    while True:
+        status = query.wait(until={"Running"}, timeout=max(deadline - time.monotonic(), 0.0))
+        local = [row.get("query_status") for row in status.local]
+        if local and all(state == "Running" for state in local):
+            return
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"query {query.id} is not yet running on its worker after {timeout}s: {local}")
+        time.sleep(0.1)
 
 
 def _patch_sdk_host_gateway(sdk: Any) -> None:

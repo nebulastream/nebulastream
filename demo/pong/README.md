@@ -174,8 +174,9 @@ not from NES.
   (size / advance)², so the window is bounded to 10 minutes (10-frame advance, about 80 MB). In a longer game, goals
   older than 10 minutes drop out of the count. A cumulative window in NES would replace it.
 - **Pipe consumers that start late miss frames.** A query that joins a running pipe starts at its next buffer. The
-  queries start in pipe order, and `replay` holds the video back until all of them run; in a live game, the first
-  frames can reach only some of the queries.
+  queries start in pipe order, each stage once the previous one runs on the worker (its pipelines compiled, its
+  sources started), and `replay` holds the video back until all of them run; in a live game, the first frames can
+  reach only some of the queries.
 - **NES's TCP source and sinks don't reconnect cleanly**: a restart of the script means restarting the queries, and
   sinks may resend after a reconnect (the script deduplicates by frame).
 - Not done yet: a lite (asmjit, no LLVM/MLIR) variant of the image and Q4 (input-to-motion latency).
