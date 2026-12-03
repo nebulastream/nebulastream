@@ -38,10 +38,13 @@ def _native_shared_library_impl(ctx):
             export HOME=$(mktemp -d)
             {native_image} --shared --silent -cp {jar} -o "$out/{name}" \\
                 --native-compiler-path="$(pwd)/{compiler}" \\
+                --native-compiler-options=--sysroot="$(pwd)/{sysroot}" \\
                 --native-compiler-options=-fuse-ld=mold --native-compiler-options=-B"$(pwd)/{mold}"
         """.format(
             compiler = cc_toolchain.compiler_executable,
             mold = ctx.file._mold.dirname,
+            # native-image runs the compiler itself, without the flags of the toolchain: it would use the host's headers.
+            sysroot = cc_toolchain.sysroot,
             out_dir = library.dirname,
             native_image = native_image.path,
             jar = ctx.file.jar.path,

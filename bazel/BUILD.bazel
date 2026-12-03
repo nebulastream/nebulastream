@@ -93,3 +93,13 @@ cc_library(
     hdrs = [":build_info_header"],
     strip_include_prefix = "generated",
 )
+
+# The files of the toolchain's links (llvm.toolchain in MODULE.bazel): mold, and LLVM's libunwind (bazel/unwind.bzl).
+filegroup(
+    name = "linker_files",
+    srcs = [
+        "@llvm_unwind//:files",
+        "@mold//:files",
+    ],
+    visibility = ["//visibility:public"],
+)

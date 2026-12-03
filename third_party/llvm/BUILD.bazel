@@ -15,7 +15,7 @@
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 
-exports_files(glob(["*.patch"]))
+exports_files(glob(["*.patch"]) + ["llvm-raw.BUILD"])
 
 cc_library(
     name = "llvm_mlir",

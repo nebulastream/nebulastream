@@ -1,0 +1,34 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# The C++ standard library of every C++ target: libc++, libc++abi and libunwind from the LLVM sources
+# (third_party/llvm/llvm-raw.BUILD), on the glibc of the sysroot (MODULE.bazel).
+
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+package(default_visibility = ["//visibility:public"])
+
+# The headers that the toolchain puts on the include path of every C++ compilation (llvm.toolchain in MODULE.bazel):
+# libc++'s configuration (include/), then libc++'s and libc++abi's headers.
+filegroup(
+    name = "headers",
+    srcs = glob(["include/*"]) + ["@llvm-raw//:cxx_headers"],
+)
+
+# The libraries that every executable and shared library links (--@rules_cc//:link_extra_libs in .bazelrc).
+cc_library(
+    name = "runtime",
+    deps = [
+        "@llvm-raw//:cxx",
+        "@llvm-raw//:cxx_experimental",
+    ],
+)

@@ -32,6 +32,9 @@ build --features=-layering_check --host_features=-layering_check
 build --@grpc//third_party:grpc_use_openssl=true
 # curl (librdkafka's) with OpenSSL, as librdkafka itself: with BoringSSL, its headers shadow OpenSSL's.
 build --@curl//:ssl_lib=openssl
+# The C++ standard library in every executable and shared library: libc++, libc++abi and libunwind, built from the LLVM
+# sources (third_party/libcxx; the toolchain has none of its own, MODULE.bazel).
+build --@rules_cc//:link_extra_libs=//third_party/libcxx:runtime
 # Static linking, as CMake's static libraries (Rust's allocator shim cannot be a shared library on its own).
 build --dynamic_mode=off
 # Headers of the dependencies are system headers (-isystem), as vcpkg's in CMake: their warnings are not ours.
@@ -47,6 +50,10 @@ build --@rules_rust//rust/settings:experimental_use_allocator_libraries_with_man
 # --- Java: Bazel's JDK 25 (as GraalVM 25), compiling for Java 21 (pom.xml) --------------------------------------
 build --java_runtime_version=remotejdk_25 --tool_java_runtime_version=remotejdk_25
 build --java_language_version=21 --tool_java_language_version=21
+
+# --- Python: py_binary tools start with the hermetic interpreter, not the host's python3 -------------------------
+# The default bootstrap is a '#!/usr/bin/env python3' script; the Buildbarn runner image has no python3.
+build --@rules_python//python/config_settings:bootstrap_impl=script
 
 # --- Build types, as the CMake build types -----------------------------------------------------------------------
 # Debug (the default): all log levels.

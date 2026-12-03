@@ -29,26 +29,43 @@ llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
 llvm.toolchain(
     name = "llvm_toolchain",
     llvm_version = "22.1.2",
-    # libstdc++ of the host, as the CMake presets *-libstdcxx-*.
-    stdlib = {"": "stdc++"},
+    # No C++ standard library from the toolchain: libc++, libc++abi and libunwind come from the LLVM sources
+    # (//third_party/libcxx). Their headers are on every C++ include path; .bazelrc links the libraries into every binary.
+    stdlib = {"": "libc"},
+    extra_cxx_flags = {"": [
+        "-nostdinc++",
+        "-cxx-isystem",
+        "third_party/libcxx/include",
+        "-cxx-isystem",
+        "external/+http_archive+llvm-raw/libcxx/include",
+        "-cxx-isystem",
+        "external/+http_archive+llvm-raw/libcxxabi/include",
+    ]},
+    extra_compiler_files = "//third_party/libcxx:headers",
     sha256 = {"": "ff32497b6801267ee427bc69cdaeecfb2d19578af8c2a942e864c45215f9a2ac"},
     urls = {"": ["https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.2/LLVM-22.1.2-Linux-X64.tar.xz"]},
     strip_prefix = {"": "LLVM-22.1.2-Linux-X64"},
     # Link with mold from its release archive (@mold, below), as the CMake build and the CI images: the ld.lld of the
     # official LLVM release needs libxml2.so.2, which Ubuntu 26.04 does not have. -B makes clang find ld.mold there.
+    # The compiler's runtime (builtins, crtbegin/crtend) is compiler-rt from the LLVM release; the unwinder is LLVM's
+    # libunwind, built from source (@llvm_unwind, below).
     extra_link_flags = {"": [
         "-fuse-ld=mold",
         "-Bexternal/+http_archive+mold/bin",
+        "-rtlib=compiler-rt",
+        "-unwindlib=libunwind",
+        "-Lexternal/+unwind_library+llvm_unwind",
     ]},
-    extra_linker_files = "@mold//:files",
+    extra_linker_files = "//bazel:linker_files",
 )
-use_repo(llvm, "llvm_toolchain")
+use_repo(llvm, "llvm_toolchain", "llvm_toolchain_llvm")
 
 register_toolchains("@llvm_toolchain//:all")
 
-# The C and C++ base of the toolchain (glibc, libstdc++, kernel headers): Ubuntu 26.04's packages, as on the development
-# images, from Ubuntu's snapshot service. Builds then do not depend on the host's libraries and headers.
-deb_sysroot = use_repo_rule("//bazel:sysroot.bzl", "deb_sysroot")
+# The C base of the toolchain (glibc and the Linux headers): glibc 2.28 (RHEL 8, Debian 10, Ubuntu 20.04; manylinux_2_28),
+# from conda-forge's sysroot packages. The binaries run on every Linux with glibc 2.28 or newer, and builds do not depend
+# on the host's libraries and headers.
+conda_sysroot = use_repo_rule("//bazel:sysroot.bzl", "conda_sysroot")
 
 llvm.sysroot(
     name = "llvm_toolchain",
@@ -56,22 +73,24 @@ llvm.sysroot(
     targets = ["linux-x86_64"],
 )
 
-deb_sysroot(
+conda_sysroot(
     name = "sysroot_linux_x86_64",
     packages = {
-        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/g/gcc-15/libgcc-15-dev_15.2.0-16ubuntu1_amd64.deb": "sha512-dqIrZYWph9Cx+j+woNfpB/gl51JR6eelF2dLZ62y6jIV4Q4lCTjsQmKWNAoJbUJcDbF20WrBqoiW5v5D0eNSdg==",
-        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/g/gcc-15/libstdc%2b%2b-15-dev_15.2.0-16ubuntu1_amd64.deb": "sha512-9rqFR88fj+v07M4V2avhLrNG1+1Tz7GDLO5kXeynmQtzwsk4TwM6EMrcN9BysP4wlyRHW0fDnyLXeXaPr0oRZQ==",
-        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/g/gcc-16/libatomic1_16-20260322-1ubuntu1_amd64.deb": "sha512-gz2hSDqAiJqi4x876HS0UcnXVsPjie8T2R7Gx3Iz73puh1/4u00VHIMFYgBu7PRR4BbphUvWg74LMCiq2H3/Kw==",
-        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/g/gcc-16/libgcc-s1_16-20260322-1ubuntu1_amd64.deb": "sha512-o06T8lPKkL0zHF7uVjvm68wU2/CBR+grlHn5cv5WbIMmO2RONIdXrxhT+GY8uMojSeLAE+Sgyg4+o9YxKXV2sg==",
-        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/g/gcc-16/libstdc%2b%2b6_16-20260322-1ubuntu1_amd64.deb": "sha512-hNcqiHBreJconEShNO1NJwGPVLsomBSwow6CQYLQJhtKB+Xm/P82posYcNdR0D9v9T00Xu/hdyMfaXacW61gfQ==",
-        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/g/glibc/libc6-dev_2.43-2ubuntu2.7_amd64.deb": "sha512-pX4R8STVXdkFT8MfV9vAXIg+xQGBGhQWR5DcrnI8sTsEWanJwayLZSo1AgraEjuHuYRRGNzjmKAtKhOUbg8m7w==",
-        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/g/glibc/libc6_2.43-2ubuntu2.7_amd64.deb": "sha512-rMa7fKtJ4B1C2UxWPoWLGoOU216C30XNp8F9LrvicEpfiejvdm/CaStkdHtRHAb/xxQ3F9WrycOi+b1RTTswxg==",
-        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/l/linux/linux-libc-dev_7.0.0-44.44_amd64.deb": "sha512-SJwqMFIdYijnZLU3xRzB4lZhmaNrfBRLzQycXknVEzp1FaojT3BHjJL9oMwj3bU5y+T1GatFTUnbav0BMTl+CA==",
-        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/libx/libxcrypt/libcrypt-dev_4.5.1-1_amd64.deb": "sha512-Erb5smRqVKm8ZReOustd+F92lxpjxEZbAqzg64emmpsjTCqIGWpXaHlOc4MdggST81Og/ATaCyyNhGHPZ2Qfeg==",
-        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/libx/libxcrypt/libcrypt1_4.5.1-1_amd64.deb": "sha512-m6I5yrMjhu0qZCMD4Nk1XI6hnl6Bx6g6sLMnnPJahyE/zbQvx0QQDOnBxb0j2krX09UVyhNrWhiF7EBnI9GFoA==",
-        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/z/zlib/zlib1g-dev_1.3.dfsg%2breally1.3.1-1ubuntu3.2_amd64.deb": "sha512-gg868xfUjbLUEBjg9XyoNdv0bmmJLTG+Q7TZ6vXEegQopHuNuWHPLVJTK4sJjlxgtWef3PBwJcQhhiCiVZc2qg==",
-        "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/z/zlib/zlib1g_1.3.dfsg%2breally1.3.1-1ubuntu3.2_amd64.deb": "sha512-H0C2ZAE6kdJ3MCRG/1NIs/cz5GgKeWVtwGiCMppjO/3+ivj92TJxONEmMn9hzGuW/k4KHf3nQWFXUahbBvllZQ==",
+        "https://conda.anaconda.org/conda-forge/noarch/sysroot_linux-64-2.28-he3f20f0_9.conda": "e2c4c08188bc543756ce2cf596b9547a241398b0ddce1cef77aa93847f22a97e",
+        "https://conda.anaconda.org/conda-forge/noarch/kernel-headers_linux-64-4.18.0-he073ed8_9.conda": "41557eeadf641de6aeae49486cef30d02a6912d8da98585d687894afd65b356a",
     },
+)
+
+# LLVM's libunwind from the LLVM sources (@llvm-raw, below), built with the toolchain's clang when Bazel fetches it: the
+# unwinder of every C++ and Rust link (bazel/unwind.bzl explains why it is not an ordinary target).
+unwind_library = use_repo_rule("//bazel:unwind.bzl", "unwind_library")
+
+unwind_library(
+    name = "llvm_unwind",
+    ar = "@llvm_toolchain_llvm//:bin/llvm-ar",
+    clang = "@llvm_toolchain_llvm//:bin/clang",
+    libunwind_cmake = "@llvm-raw//:libunwind/CMakeLists.txt",
+    sysroot = "@sysroot_linux_x86_64//:BUILD.bazel",
 )
 
 # --- C++ libraries ----------------------------------------------------------------------------------------------
@@ -313,11 +332,13 @@ http_archive(
 # archive (github.com/nebulastream/clang-binaries, vmlir-22-clang22-v2), for nautilus's MLIR backend.
 http_archive(
     name = "llvm-raw",
-    build_file_content = "# empty",
+    # The C++ runtime (libc++, libc++abi, libunwind); LLVM and MLIR come from @llvm-project.
+    build_file = "//third_party/llvm:llvm-raw.BUILD",
     patch_args = ["-p1"],
     patches = [
         "//third_party/llvm:0001-SuccIterator-default-constructor.patch",
         "//third_party/llvm:0002-indexed-accessor-iterator-default-constructor.patch",
+        "//third_party/llvm:0003-linux-libunwind-frame-registration.patch",
     ],
     sha256 = "ad18b70e287954c3d62bc7e0b86e7b7af2adf87bcfce21c15fe717f101d7aace",
     strip_prefix = "llvm-project-llvmorg-22.1.8",

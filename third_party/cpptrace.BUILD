@@ -10,9 +10,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# cpptrace, as the vcpkg port (vcpkg/vcpkg-registry/ports/cpptrace) configures it: libgcc's unwinder, libdwarf for
-# symbols, cxxabi for demangling. (The registry's cpptrace unwinds with libunwind, whose _Unwind_* replace libgcc's:
-# exceptions then cannot unwind through the frames that nautilus's JIT registers with libgcc.)
+# cpptrace, as the vcpkg port (vcpkg/vcpkg-registry/ports/cpptrace) configures it: the toolchain's unwinder (_Unwind_*),
+# libdwarf for symbols, cxxabi for demangling. (The registry's cpptrace links nongnu libunwind, whose _Unwind_* replace
+# the toolchain's: exceptions then cannot unwind through the frames that nautilus's JIT registers.) No _dl_find_object:
+# it needs glibc 2.35, the sysroot has 2.28 (dladdr1 instead).
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 
@@ -37,7 +38,7 @@ cc_library(
         "CPPTRACE_UNWIND_WITH_UNWIND",
         "CPPTRACE_GET_SYMBOLS_WITH_LIBDWARF",
         "CPPTRACE_DEMANGLE_WITH_CXXABI",
-        "CPPTRACE_HAS_DL_FIND_OBJECT",
+        "CPPTRACE_HAS_DLADDR1",
     ],
     visibility = ["//visibility:public"],
     deps = [
