@@ -16,3 +16,5 @@ nes-inference/tests/testdata/tiny_savedmodel/variables/* binary
 
 # The conn-test configs are NebulaStream SQL, so GitHub highlights them as SQL.
 *.nesql linguist-language=SQL
+*.zst binary
+*.lz4 binary
