@@ -137,3 +137,47 @@ impl<B: LogBackend> AttachedLog<B> {
         closed
     }
 }
+
+/// Hook for benchmarking the disk log writer outside of a gateway (see `examples/disk_log_bench.rs`).
+/// Not part of the public API.
+#[doc(hidden)]
+pub mod bench {
+    use super::{GenericDiskBasedLogWriter, LogBackend, LogBackendHandle, log_channel};
+    use crate::protocol::{DataChannelResponse, TupleBuffer};
+    use std::future::Future;
+    use std::path::PathBuf;
+    use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+    use tokio_util::sync::CancellationToken;
+
+    /// Feeds buffers into a real [`GenericDiskBasedLogWriter`] the same way a gateway does.
+    pub struct BenchLogWriter {
+        handle: LogBackendHandle,
+        ack_tx: UnboundedSender<(DataChannelResponse, bool)>,
+    }
+
+    impl BenchLogWriter {
+        /// Returns the writer handle, the writer's event loop (to be polled by the caller) and the
+        /// receiver of the acknowledgements the writer sends once buffers are durable.
+        pub fn new(
+            base_path: PathBuf,
+            cancellation_token: CancellationToken,
+        ) -> (Self, impl Future<Output = ()> + Send, UnboundedReceiver<(DataChannelResponse, bool)>) {
+            // the gateway control channel is unused by the benchmark (epochs are never ended)
+            let (gateway_tx, _) = unbounded_channel();
+            let (handle, endpoint) = log_channel(gateway_tx);
+            let (ack_tx, ack_rx) = unbounded_channel();
+            let run = GenericDiskBasedLogWriter::new(base_path, false).run(endpoint, cancellation_token);
+            (Self { handle, ack_tx }, run, ack_rx)
+        }
+
+        pub fn append(&self, buffer: TupleBuffer) {
+            self.handle.append((buffer, self.ack_tx.clone()), 0);
+        }
+
+        /// Simulates a completed checkpoint: starts a new log epoch and deletes the previous one.
+        pub fn rotate_epoch(&self) {
+            self.handle.end_epoch();
+            self.handle.complete_epoch(Vec::new());
+        }
+    }
+}

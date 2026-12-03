@@ -20,3 +20,6 @@ pub mod receiver;
 pub mod sender;
 mod util;
 pub mod fault_testing;
+
+#[doc(hidden)]
+pub use receiver::gateway::log_backend::bench as log_bench;
