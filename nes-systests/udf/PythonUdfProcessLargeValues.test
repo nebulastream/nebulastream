@@ -1,0 +1,73 @@
+# name: udf/PythonUdfProcessLargeValues.test
+# description: Large VARSIZED values (up to 3 MB) through several OUT_OF_PROCESS UDF operators, which read them or only pass them on. With
+# worker.python_udf.process_protocol=SHARED_MEMORY_ZERO_COPY, they stay where they are in shared memory.
+# groups: [PythonUdf, PythonUdfProcess]
+
+CREATE LOGICAL SOURCE sizes(id INT64 NOT NULL, n INT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR sizes TYPE File;
+ATTACH INLINE
+1,10
+2,70000
+3,0
+4,300000
+5,3000000
+6,65536
+7,200
+8,1000000
+
+CREATE FUNCTION make_text (i INT64, n INT64) RETURNS VARSIZED EXECUTION OUT_OF_PROCESS AS $python$
+    return ("".join(chr(97 + (k * 7 + i) % 26) for k in range(min(n, 182))) * (n // 182 + 1))[:n]
+$python$;
+CREATE FUNCTION checksum (text VARSIZED) RETURNS INT64 EXECUTION OUT_OF_PROCESS AS $python$
+    import zlib
+    return zlib.crc32(text.encode())
+$python$;
+CREATE FUNCTION plus_one (x INT64) RETURNS INT64 EXECUTION OUT_OF_PROCESS AS $python$
+    return x + 1
+$python$;
+
+# An operator that reads the value
+SELECT id, checksum(v) AS c FROM (SELECT id, make_text(id, n) AS v FROM sizes) INTO FILE();
+----
+1,2767328749
+2,989460793
+3,0
+4,723115729
+5,1233117540
+6,337416820
+7,2434117246
+8,1748503689
+
+# Two operators that only pass the value on, then one that reads it
+SELECT k, checksum(v) AS c FROM (SELECT plus_one(j) AS k, v FROM (SELECT plus_one(id) AS j, v FROM (SELECT id, make_text(id, n) AS v FROM sizes))) INTO FILE();
+----
+3,2767328749
+4,989460793
+5,0
+6,723115729
+7,1233117540
+8,337416820
+9,2434117246
+10,1748503689
+
+# The value is read twice by operators one after the other
+SELECT checksum(v) + plus_one(c) AS total FROM (SELECT v, checksum(v) AS c FROM (SELECT make_text(id, n) AS v FROM sizes)) INTO FILE();
+----
+5534657499
+1978921587
+1
+1446231459
+2466235081
+674833641
+4868234493
+3497007379
+
+# One row per batch: the emit takes over the buffer of the value instead of copying it
+SELECT k, checksum(v) AS c FROM (SELECT plus_one(j) AS k, v FROM (SELECT plus_one(id) AS j, v FROM (SELECT id, make_text(id, n) AS v FROM sizes WHERE id = INT64(5)))) INTO FILE();
+----
+7,1233117540
+
+# The same with a second large value in the row, and both read at the end
+SELECT k, checksum(v) AS c, checksum(w) AS d FROM (SELECT plus_one(id) AS k, v, w FROM (SELECT id, v, make_text(id + INT64(1), n) AS w FROM (SELECT id, n, make_text(id, n) AS v FROM sizes WHERE id = INT64(5)))) INTO FILE();
+----
+6,1233117540,3978975320

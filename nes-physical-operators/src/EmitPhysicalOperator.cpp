@@ -42,8 +42,11 @@ namespace NES
 class EmitState : public OperatorState
 {
 public:
-    EmitState(const RecordBuffer& resultBuffer, const nautilus::val<AbstractBufferProvider*>& outputProvider)
-        : resultBuffer(resultBuffer), bufferMemoryArea(resultBuffer.getMemArea()), outputProvider(outputProvider)
+    EmitState(
+        const RecordBuffer& resultBuffer,
+        const nautilus::val<AbstractBufferProvider*>& outputProvider,
+        const nautilus::val<TupleBuffer*>& input)
+        : resultBuffer(resultBuffer), bufferMemoryArea(resultBuffer.getMemArea()), outputProvider(outputProvider), input(input)
     {
     }
 
@@ -52,15 +55,17 @@ public:
     nautilus::val<int8_t*> bufferMemoryArea;
     /// For the variable-sized values: the next stage may want them in memory of its own.
     nautilus::val<AbstractBufferProvider*> outputProvider;
+    /// The buffer that the pipeline reads, from which a layout may take over large values.
+    nautilus::val<TupleBuffer*> input;
 };
 
-void EmitPhysicalOperator::open(ExecutionContext& ctx, RecordBuffer&) const
+void EmitPhysicalOperator::open(ExecutionContext& ctx, RecordBuffer& recordBuffer) const
 {
     /// initialize state variable and create new buffer
     const RecordBuffer resultBuffer{ctx.allocateBuffer()};
     const auto outputProvider
         = nautilus::invoke(+[](const PipelineExecutionContext* pec) { return pec->getOutputBufferProvider(); }, ctx.pipelineContext);
-    auto emitState = std::make_unique<EmitState>(resultBuffer, outputProvider);
+    auto emitState = std::make_unique<EmitState>(resultBuffer, outputProvider, recordBuffer.getReference());
     ctx.setLocalOperatorState(id, std::move(emitState));
 }
 
@@ -134,7 +139,8 @@ void EmitPhysicalOperator::emitRecordBuffer(
     const nautilus::val<uint64_t>& numRecords,
     const nautilus::val<bool>& potentialLastChunk) const
 {
-    bufferRef->finalize(recordBuffer, numRecords, ctx.pipelineMemoryProvider.bufferProvider);
+    const auto* const emitState = dynamic_cast<EmitState*>(ctx.getLocalState(id));
+    bufferRef->finalize(recordBuffer, numRecords, ctx.pipelineMemoryProvider.bufferProvider, emitState->input);
     recordBuffer.setNumRecords(numRecords);
     recordBuffer.setWatermarkTs(ctx.watermarkTs);
     recordBuffer.setOriginId(ctx.originId);

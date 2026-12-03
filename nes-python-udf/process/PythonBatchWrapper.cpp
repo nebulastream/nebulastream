@@ -529,7 +529,10 @@ _WRAP = 0xFFFFFFFFFFFFFFFF
 _SPIN_SECONDS = 50e-6
 # A process spins longer while requests come in short gaps, up to this long, so that it does not need to be woken for each
 _MAX_SPIN_SECONDS = 2e-4
+# A process that stays idle sleeps longer and longer, as hundreds of them may wait for work. The worker wakes it; the time only limits how
+# late a process notices a request if the wake-up was missed.
 _SLEEP_SECONDS = 1e-3
+_MAX_SLEEP_SECONDS = 5e-2
 _gap = 0.0
 
 # A host process that serves several UDF operators sets _SHARED_FD, _POOL and _HOSTED before it runs this program, see
@@ -589,11 +592,15 @@ def _await_request(head):
             continue
         if now < deadline:
             continue
+        sleep = _SLEEP_SECONDS
         _control[_PROCESS_SLEEPS] = 1
-        if _control[_REQUEST_TAIL] == head:
-            readable, _, _ = select.select([sock], [], [], _SLEEP_SECONDS)
-            if readable and not _woken():
-                return False
+        while _control[_REQUEST_TAIL] == head:
+            readable, _, _ = select.select([sock], [], [], sleep)
+            if readable:
+                if not _woken():
+                    return False
+                break
+            sleep = min(2 * sleep, _MAX_SLEEP_SECONDS)
         _control[_PROCESS_SLEEPS] = 0
         deadline = None
     _gap += (min(time.perf_counter() - started, 10 * _MAX_SPIN_SECONDS) - _gap) / 8

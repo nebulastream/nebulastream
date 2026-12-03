@@ -91,11 +91,13 @@ public:
         const nautilus::val<AbstractBufferProvider*>& bufferProvider) const = 0;
 
     /// Completes a buffer after its last record was written and before it is passed on. Layouts that need a pass over all records,
-    /// such as the contiguous VARSIZED values of Arrow, do it here; the values written into the records are still valid.
+    /// such as the contiguous VARSIZED values of Arrow, do it here; the values written into the records are still valid. `input` is the
+    /// buffer that the pipeline reads, or nullptr: a layout may take over its child buffers instead of copying values from them.
     virtual void finalize(
         const RecordBuffer& /*recordBuffer*/,
         const nautilus::val<uint64_t>& /*numberOfRecords*/,
-        const nautilus::val<AbstractBufferProvider*>& /*bufferProvider*/) const
+        const nautilus::val<AbstractBufferProvider*>& /*bufferProvider*/,
+        const nautilus::val<TupleBuffer*>& /*input*/) const
     {
     }
 

@@ -21,3 +21,5 @@ target_link_libraries(buffer-manager-destroy-test nes-memory)
 
 add_nes_test(child-buffer-tests ChildBufferTests.cpp)
 target_link_libraries(child-buffer-tests nes-memory)
+add_nes_test(shared-memory-allocator-test SharedMemoryAllocatorTest.cpp)
+target_link_libraries(shared-memory-allocator-test nes-memory)

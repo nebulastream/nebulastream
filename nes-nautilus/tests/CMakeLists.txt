@@ -44,3 +44,6 @@ target_link_libraries(TestTupleBufferTest nes-nautilus-test-util)
 
 add_nes_unit_test(bloom-filter-unit-tests "UnitTests/BloomFilterTest.cpp")
 target_link_libraries(bloom-filter-unit-tests nes-nautilus-test-util)
+
+add_nes_unit_test(arrow-buffer-ref-unit-tests "UnitTests/ArrowBufferRefTest.cpp")
+target_link_libraries(arrow-buffer-ref-unit-tests nes-nautilus-test-util)

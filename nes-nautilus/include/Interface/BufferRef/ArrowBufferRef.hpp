@@ -112,7 +112,8 @@ public:
     void finalize(
         const RecordBuffer& recordBuffer,
         const nautilus::val<uint64_t>& numberOfRecords,
-        const nautilus::val<AbstractBufferProvider*>& bufferProvider) const override;
+        const nautilus::val<AbstractBufferProvider*>& bufferProvider,
+        const nautilus::val<TupleBuffer*>& input) const override;
 
     [[nodiscard]] const std::vector<Field>& getFields() const { return fields; }
 
@@ -125,8 +126,13 @@ public:
     /// The start of a region, nullptr if the buffer has none. Child buffers stay alive as long as the buffer does.
     [[nodiscard]] static const std::byte* resolve(const TupleBuffer& buffer, Location location);
 
-    /// Copies the VARSIZED values of the first `numberOfRecords` records into Arrow `binary` columns and writes the header.
-    void finalizeBuffer(TupleBuffer& buffer, AbstractBufferProvider& bufferProvider, uint64_t numberOfRecords) const;
+    /// Makes Arrow `binary` columns of the VARSIZED values of the first `numberOfRecords` records and writes the header. It copies the
+    /// values, except if the only value of a column is large and is in a child buffer of `input`: then the buffer gets that child, too.
+    void finalizeBuffer(
+        TupleBuffer& buffer, AbstractBufferProvider& bufferProvider, uint64_t numberOfRecords, const TupleBuffer* input = nullptr) const;
+
+    /// Smaller values are cheaper to copy than to share, and would keep a child buffer with many values alive.
+    static constexpr uint64_t SHARED_VALUE_SIZE = uint64_t{64} * 1024;
 
 private:
     [[nodiscard]] uint64_t headerPosition(size_t field, Region region) const;

@@ -366,7 +366,7 @@ void UDFMapBatchPhysicalOperator::processBatch(ExecutionContext& ctx) const
 {
     auto* const state = dynamic_cast<UdfBatchState*>(ctx.getLocalState(id));
     const auto bufferProvider = ctx.pipelineMemoryProvider.bufferProvider;
-    batch->layout->finalize(state->batch, state->numberOfRecords, bufferProvider);
+    batch->layout->finalize(state->batch, state->numberOfRecords, bufferProvider, nautilus::val<TupleBuffer*>{nullptr});
     nautilus::invoke(
         runUdfs,
         nautilus::val<const Batch*>(batch.get()),

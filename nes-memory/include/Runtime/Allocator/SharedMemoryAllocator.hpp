@@ -15,18 +15,26 @@
 #pragma once
 
 #include <cstddef>
+#include <map>
 #include <memory_resource>
+#include <mutex>
 #include <optional>
+#include <set>
+#include <utility>
 
 namespace NES
 {
 
-/// A memory resource whose every allocation is a memfd mapped shared, so that another process the file descriptor is passed to can map
-/// the same memory, such as the processes of out-of-process UDFs reading and writing pool buffers in place.
+/// A memory resource of shared memory (memfd), which another process can map if it gets the file descriptor, such as the processes of
+/// out-of-process UDFs, which read and write the buffers of the worker in place.
+///
+/// The allocations come from one area, so that a process maps all of them at once: the buffer pool, and the unpooled buffers of large
+/// VARSIZED values. The area is address space; its pages take memory once they are used, and stay for the next allocation.
+/// An allocation that does not fit into the area gets a mapping of its own.
 class SharedMemoryAllocator final : public std::pmr::memory_resource
 {
 public:
-    /// An allocation: its memfd, which stays open while it lives, and where it is mapped in this process.
+    /// Shared memory: its memfd, and where it is mapped in this process.
     struct Mapping
     {
         int fd;
@@ -36,13 +44,33 @@ public:
         [[nodiscard]] bool contains(const void* address, size_t length) const;
     };
 
-    /// The first allocation that is still alive, of any SharedMemoryAllocator: the arena of the buffer pool built on it.
-    [[nodiscard]] static std::optional<Mapping> primary();
+    /// `areaSize` is the size of the area. With 0, each allocation is a mapping of its own.
+    explicit SharedMemoryAllocator(size_t areaSize = 0);
+    ~SharedMemoryAllocator() override;
+
+    SharedMemoryAllocator(const SharedMemoryAllocator&) = delete;
+    SharedMemoryAllocator& operator=(const SharedMemoryAllocator&) = delete;
+    SharedMemoryAllocator(SharedMemoryAllocator&&) = delete;
+    SharedMemoryAllocator& operator=(SharedMemoryAllocator&&) = delete;
+
+    /// The shared memory, of any SharedMemoryAllocator of the process, that contains `address`.
+    [[nodiscard]] static std::optional<Mapping> containing(const void* address);
+    /// Whether the process has shared memory of a SharedMemoryAllocator.
+    [[nodiscard]] static bool inUse();
 
 private:
     void* do_allocate(size_t bytes, size_t alignment) override;
     void do_deallocate(void* p, size_t bytes, size_t alignment) override;
     bool do_is_equal(const memory_resource& other) const noexcept override { return this == &other; }
+
+    /// The free ranges of the area by offset, and by size, then offset.
+    std::mutex mutex;
+    std::optional<Mapping> area;
+    std::map<size_t, size_t> freeByOffset;
+    std::set<std::pair<size_t, size_t>> freeBySize;
+
+    void addFree(size_t offset, size_t size);
+    void removeFree(std::map<size_t, size_t>::iterator range);
 };
 
 }

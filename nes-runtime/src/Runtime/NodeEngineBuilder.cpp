@@ -42,7 +42,8 @@ NodeEngineBuilder::NodeEngineBuilder(const WorkerConfiguration& workerConfigurat
 
 std::unique_ptr<NodeEngine> NodeEngineBuilder::build(const Host& host)
 {
-    /// Processes of out-of-process UDFs read and write the buffers of the pool in place, without copying them, if it is shared memory.
+    /// Processes of out-of-process UDFs read and write the buffers in place, without copying them, if they are shared memory. The area has
+    /// twice the size of the memory budget, so that large buffers of different sizes find room; only used pages take memory.
     const bool sharedPool = workerConfiguration.pythonUdfProcessProtocol == "SHARED_MEMORY_ZERO_COPY";
     const auto createBufferManager = [&]
     {
@@ -51,7 +52,7 @@ std::unique_ptr<NodeEngine> NodeEngineBuilder::build(const Host& host)
             workerConfiguration.unpooledMemoryFraction,
             NES::BufferAlignment{static_cast<uint32_t>(workerConfiguration.bufferAlignmentInBytes)},
             static_cast<uint32_t>(workerConfiguration.defaultQueryExecution.operatorBufferSize),
-            sharedPool ? std::shared_ptr<std::pmr::memory_resource>{std::make_shared<SharedMemoryAllocator>()}
+            sharedPool ? std::shared_ptr<std::pmr::memory_resource>{std::make_shared<SharedMemoryAllocator>(2 * workerConfiguration.totalMemoryInBytes)}
                        : std::shared_ptr<std::pmr::memory_resource>{std::make_shared<NesDefaultMemoryAllocator>()});
     };
     std::shared_ptr<BufferManager> bufferManager;

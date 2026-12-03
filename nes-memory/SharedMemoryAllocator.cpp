@@ -18,8 +18,11 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstring>
+#include <iterator>
+#include <map>
 #include <mutex>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include <unistd.h>
@@ -52,20 +55,31 @@ bool SharedMemoryAllocator::Mapping::contains(const void* address, const size_t 
     return begin >= base && length <= size && begin - base <= static_cast<std::ptrdiff_t>(size - length);
 }
 
-std::optional<SharedMemoryAllocator::Mapping> SharedMemoryAllocator::primary()
+std::optional<SharedMemoryAllocator::Mapping> SharedMemoryAllocator::containing(const void* address)
 {
     auto& [mutex, live] = mappings();
     const std::scoped_lock lock(mutex);
-    if (live.empty())
-    {
-        return std::nullopt;
-    }
-    return live.front();
+    const auto mapping = std::ranges::find_if(live, [&](const Mapping& candidate) { return candidate.contains(address, 1); });
+    return mapping == live.end() ? std::nullopt : std::optional{*mapping};
 }
 
-void* SharedMemoryAllocator::do_allocate(const size_t bytes, [[maybe_unused]] const size_t alignment)
+bool SharedMemoryAllocator::inUse()
 {
-    INVARIANT(alignment <= static_cast<size_t>(sysconf(_SC_PAGESIZE)), "A shared mapping is only page aligned, not to {}", alignment);
+    auto& [mutex, live] = mappings();
+    const std::scoped_lock lock(mutex);
+    return !live.empty();
+}
+
+namespace
+{
+size_t roundToPages(const size_t bytes)
+{
+    static const auto pageSize = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+    return (bytes + pageSize - 1) / pageSize * pageSize;
+}
+
+SharedMemoryAllocator::Mapping map(const size_t bytes)
+{
     const int fd = memfd_create("nes-buffers", MFD_CLOEXEC);
     if (fd < 0)
     {
@@ -87,24 +101,106 @@ void* SharedMemoryAllocator::do_allocate(const size_t bytes, [[maybe_unused]] co
     /// always). Every UDF process that maps this memory gets a page fault for each page it touches first; with 2 MiB pages these are
     /// 512 times fewer than with 4 KiB pages (E53, E54). Without that setting the call has no effect, so its result is ignored.
     madvise(memory, bytes, MADV_HUGEPAGE);
+    const SharedMemoryAllocator::Mapping mapping{.fd = fd, .base = static_cast<std::byte*>(memory), .size = bytes};
     auto& [mutex, live] = mappings();
     const std::scoped_lock lock(mutex);
-    live.push_back({.fd = fd, .base = static_cast<std::byte*>(memory), .size = bytes});
-    return memory;
+    live.push_back(mapping);
+    return mapping;
+}
+
+void unmap(std::byte* base)
+{
+    size_t size = 0;
+    {
+        auto& [mutex, live] = mappings();
+        const std::scoped_lock lock(mutex);
+        const auto mapping = std::ranges::find(live, base, &SharedMemoryAllocator::Mapping::base);
+        INVARIANT(mapping != live.end(), "The shared memory to free does not exist");
+        size = mapping->size;
+        ::close(mapping->fd);
+        live.erase(mapping);
+    }
+    munmap(base, size);
+}
+}
+
+SharedMemoryAllocator::SharedMemoryAllocator(const size_t areaSize)
+{
+    if (areaSize > 0)
+    {
+        area = map(roundToPages(areaSize));
+        addFree(0, area->size);
+    }
+}
+
+SharedMemoryAllocator::~SharedMemoryAllocator()
+{
+    if (area)
+    {
+        unmap(area->base);
+    }
+}
+
+void SharedMemoryAllocator::addFree(const size_t offset, const size_t size)
+{
+    freeByOffset.emplace(offset, size);
+    freeBySize.emplace(size, offset);
+}
+
+void SharedMemoryAllocator::removeFree(const std::map<size_t, size_t>::iterator range)
+{
+    freeBySize.erase({range->second, range->first});
+    freeByOffset.erase(range);
+}
+
+void* SharedMemoryAllocator::do_allocate(const size_t bytes, [[maybe_unused]] const size_t alignment)
+{
+    INVARIANT(alignment <= static_cast<size_t>(sysconf(_SC_PAGESIZE)), "A shared mapping is only page aligned, not to {}", alignment);
+    const auto size = roundToPages(bytes);
+    if (area)
+    {
+        const std::scoped_lock lock(mutex);
+        /// The smallest range that is large enough, and of those the first, so that the same pages are used again.
+        if (const auto best = freeBySize.lower_bound({size, 0}); best != freeBySize.end())
+        {
+            const auto [rangeSize, offset] = *best;
+            removeFree(freeByOffset.find(offset));
+            if (rangeSize > size)
+            {
+                addFree(offset + size, rangeSize - size);
+            }
+            return area->base + offset;
+        }
+    }
+    return map(size).base;
 }
 
 void SharedMemoryAllocator::do_deallocate(void* p, const size_t bytes, size_t)
 {
+    if (!area || !area->contains(p, 1))
     {
-        auto& [mutex, live] = mappings();
-        const std::scoped_lock lock(mutex);
-        if (const auto mapping = std::ranges::find(live, static_cast<std::byte*>(p), &Mapping::base); mapping != live.end())
+        unmap(static_cast<std::byte*>(p));
+        return;
+    }
+    const std::scoped_lock lock(mutex);
+    auto offset = static_cast<size_t>(static_cast<std::byte*>(p) - area->base);
+    auto size = roundToPages(bytes);
+    /// Joins the range with the free ranges next to it.
+    if (const auto next = freeByOffset.find(offset + size); next != freeByOffset.end())
+    {
+        size += next->second;
+        removeFree(next);
+    }
+    if (const auto after = freeByOffset.lower_bound(offset); after != freeByOffset.begin())
+    {
+        if (const auto previous = std::prev(after); previous->first + previous->second == offset)
         {
-            ::close(mapping->fd);
-            live.erase(mapping);
+            offset = previous->first;
+            size += previous->second;
+            removeFree(previous);
         }
     }
-    munmap(p, bytes);
+    addFree(offset, size);
 }
 
 }

@@ -33,6 +33,7 @@
 #include <Interface/RecordBuffer.hpp>
 #include <Interface/RecordLayoutUtil.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
+#include <Runtime/Allocator/SharedMemoryAllocator.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <ErrorHandling.hpp>
 #include <function.hpp>
@@ -99,6 +100,29 @@ void writeBit(
     VarVal{nautilus::select(bit, withBitSet, withBitCleared)}.writeToMemory(byteAddress);
 }
 
+/// The child buffer of `input`, and the offset in it, of the only value in `pending` that is not empty. Nothing if there are several values,
+/// if the value is elsewhere, or if it is outside of the shared memory that the processes of UDFs map while the copy would be in it.
+std::optional<std::pair<ChildBufferIndex, uint32_t>>
+findShareable(const TupleBuffer& input, const std::vector<PendingValue>& pending, const uint64_t total)
+{
+    const auto value = std::ranges::find_if(pending, [](const PendingValue& candidate) { return candidate.size > 0; });
+    if (value == pending.end() || value->size != total || (SharedMemoryAllocator::inUse() && !SharedMemoryAllocator::containing(value->data)))
+    {
+        return std::nullopt;
+    }
+    for (uint32_t index = 0; index < input.getNumberOfChildBuffers(); ++index)
+    {
+        const auto area = input.withChildBuffer(
+            ChildBufferIndex{index}, [](const TupleBufferView view) { return std::span<const std::byte>{view.getAvailableMemoryArea()}; });
+        if (value->data >= area.data() && value->data + value->size <= area.data() + area.size()
+            && static_cast<uint64_t>(value->data - area.data()) <= std::numeric_limits<uint32_t>::max())
+        {
+            return std::pair{ChildBufferIndex{index}, static_cast<uint32_t>(value->data - area.data())};
+        }
+    }
+    return std::nullopt;
+}
+
 TupleBuffer allocateValues(AbstractBufferProvider& bufferProvider, const uint64_t size)
 {
     if (size <= bufferProvider.getBufferSize())
@@ -153,7 +177,8 @@ const std::byte* ArrowBufferRef::resolve(const TupleBuffer& buffer, const Locati
         [&](const TupleBufferView child) { return child.getAvailableMemoryArea().subspan(location.offset).data(); });
 }
 
-void ArrowBufferRef::finalizeBuffer(TupleBuffer& buffer, AbstractBufferProvider& bufferProvider, const uint64_t numberOfRecords) const
+void ArrowBufferRef::finalizeBuffer(
+    TupleBuffer& buffer, AbstractBufferProvider& bufferProvider, const uint64_t numberOfRecords, const TupleBuffer* input) const
 {
     constexpr Location none{.buffer = Location::NO_BUFFER, .offset = 0};
     for (size_t index = 0; index < fields.size(); ++index)
@@ -194,24 +219,32 @@ void ArrowBufferRef::finalizeBuffer(TupleBuffer& buffer, AbstractBufferProvider&
             throw CannotAllocateBuffer("The {} bytes of VARSIZED field {} exceed the int32 offsets of Arrow binary", total, field.name);
         }
 
+        const auto shared = input != nullptr && total >= SHARED_VALUE_SIZE ? findShareable(*input, pending, total) : std::nullopt;
+
         /// The offsets take the first 4 * (numberOfRecords + 1) bytes of the 16 * capacity the pointers took, which were copied above.
         std::vector<int32_t> offsets{0};
         offsets.reserve(numberOfRecords + 1);
         std::optional<TupleBuffer> values;
-        if (total > 0)
+        if (total > 0 && !shared)
         {
             values = allocateValues(bufferProvider, total);
         }
         for (const auto& value : pending)
         {
-            if (value.size > 0)
+            if (value.size > 0 && !shared)
             {
                 std::memcpy(values->getAvailableMemoryArea().subspan(static_cast<size_t>(offsets.back())).data(), value.data, value.size);
             }
             offsets.push_back(offsets.back() + static_cast<int32_t>(value.size));
         }
         std::memcpy(data.data(), offsets.data(), offsets.size() * sizeof(int32_t));
-        if (values.has_value())
+        if (shared)
+        {
+            auto child = input->loadChildBuffer(shared->first);
+            const auto childIndex = buffer.storeChildBuffer(child);
+            setLocation(buffer, index, Region::VALUES, {.buffer = childIndex.getRawValue() + 1, .offset = shared->second});
+        }
+        else if (values.has_value())
         {
             values->setNumberOfTuples(total);
             const auto childIndex = buffer.storeChildBuffer(*values);
@@ -400,15 +433,17 @@ TupleBufferRef::WriteRecordResult ArrowBufferRef::writeRecord(
 void ArrowBufferRef::finalize(
     const RecordBuffer& recordBuffer,
     const nautilus::val<uint64_t>& numberOfRecords,
-    const nautilus::val<AbstractBufferProvider*>& bufferProvider) const
+    const nautilus::val<AbstractBufferProvider*>& bufferProvider,
+    const nautilus::val<TupleBuffer*>& input) const
 {
     invoke(
-        +[](const ArrowBufferRef* layout, TupleBuffer* buffer, AbstractBufferProvider* provider, const uint64_t records)
-        { layout->finalizeBuffer(*buffer, *provider, records); },
+        +[](const ArrowBufferRef* layout, TupleBuffer* buffer, AbstractBufferProvider* provider, const uint64_t records, TupleBuffer* input)
+        { layout->finalizeBuffer(*buffer, *provider, records, input); },
         nautilus::val<const ArrowBufferRef*>{this},
         recordBuffer.getReference(),
         bufferProvider,
-        numberOfRecords);
+        numberOfRecords,
+        input);
 }
 
 std::vector<Record::RecordFieldIdentifier> ArrowBufferRef::getAllFieldNames() const

@@ -189,12 +189,19 @@ void PythonProcessShmSource::open(std::shared_ptr<AbstractBufferProvider> provid
         LowerSchemaProvider::lowerSchemaToArrow(bufferProvider->getBufferSize(), Schema<QualifiedUnboundField, Ordered>{schema}, rowFields));
     INVARIANT(layout != nullptr, "lowerSchemaToArrow must return an ArrowBufferRef");
     arrowSchema = makeArrowSchema(*layout);
+    for (const auto& argument : calls | std::views::transform(&UdfProcessCall::arguments) | std::views::join)
+    {
+        if (argument.field && !std::ranges::contains(argumentFields, *argument.field))
+        {
+            argumentFields.push_back(*argument.field);
+        }
+    }
     varSizedResults = std::ranges::any_of(
         calls, [&](const UdfProcessCall& call) { return layout->getFields().at(call.resultField).type.type == DataType::Type::VARSIZED; });
 
     if (zeroCopy)
     {
-        pool = SharedMemoryAllocator::primary();
+        pool = SharedMemoryAllocator::containing(bufferProvider->getBufferBlocking().getAvailableMemoryArea().data());
         if (!pool)
         {
             throw CannotLoadUdf("SHARED_MEMORY_ZERO_COPY needs a worker whose buffer pool is shared memory");
@@ -416,13 +423,31 @@ bool PythonProcessShmSource::sendInPlace(Process& process, const TupleBuffer& in
     {
         throw UdfExecutionError("A batch for a UDF process is outside the shared buffer pool");
     }
-    /// Only the children outside the pool travel in the ring, such as large VARSIZED values in unpooled buffers.
+    /// The process needs only the children with the arguments of its UDFs. The other fields stay in the worker, as the input goes on as the
+    /// output. Of the children it needs, only those outside of the shared memory travel in the ring.
     const auto numberOfChildren = input.getNumberOfChildBuffers();
+    std::vector<bool> read(numberOfChildren, false);
+    for (const auto field : argumentFields)
+    {
+        for (const auto region : {ArrowBufferRef::Region::VALIDITY, ArrowBufferRef::Region::DATA, ArrowBufferRef::Region::VALUES})
+        {
+            if (const auto location = layout->getLocation(input, field, region);
+                location.buffer != ArrowBufferRef::Location::NO_BUFFER && location.buffer != ArrowBufferRef::Location::MAIN_BUFFER)
+            {
+                read.at(location.buffer - 1) = true;
+            }
+        }
+    }
     std::vector<std::span<const std::byte>> children;
     children.reserve(numberOfChildren);
     uint64_t inlineSize = 0;
     for (uint32_t index = 0; index < numberOfChildren; ++index)
     {
+        if (!read[index])
+        {
+            children.emplace_back();
+            continue;
+        }
         /// The input keeps its children alive.
         const auto& child = children.emplace_back(input.withChildBuffer(
             ChildBufferIndex{index}, [](const TupleBufferView view) { return std::span<const std::byte>{view.getAvailableMemoryArea()}; }));
@@ -461,7 +486,11 @@ bool PythonProcessShmSource::sendInPlace(Process& process, const TupleBuffer& in
     uint64_t inlineOffset = 0;
     for (const auto& child : children)
     {
-        if (pool->contains(child.data(), child.size()))
+        if (child.empty())
+        {
+            store(entry, 0);
+        }
+        else if (pool->contains(child.data(), child.size()))
         {
             store(entry, static_cast<uint64_t>(child.data() - pool->base));
         }

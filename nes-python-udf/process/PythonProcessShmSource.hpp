@@ -139,6 +139,8 @@ private:
     std::vector<UdfProcessCall> calls;
     /// Positions of the fields in the row region of the batches, see ArrowBufferRef.
     std::vector<uint64_t> rowFields;
+    /// The fields of the batch that the UDFs read.
+    std::vector<uint64_t> argumentFields;
     /// Whether a call returns VARSIZED values, which need value areas.
     bool varSizedResults = false;
     Schema<UnqualifiedUnboundField, Ordered> schema;
