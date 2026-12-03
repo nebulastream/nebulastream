@@ -15,8 +15,10 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <variant>
 #include <vector>
+#include <Codecs/DecoderDescriptor.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Sinks/SinkDescriptor.hpp>
 #include <Sources/SourceDescriptor.hpp>
@@ -44,6 +46,8 @@ struct CompiledQueryPlan
         OriginId originId;
         OperatorId operatorId;
         SourceDescriptor descriptor;
+        /// Set if the source thread runs a decoder on the bytes that the source reads.
+        std::optional<DecoderDescriptor> decoder;
 
         /// Sources do not have any predecessors
         std::vector<std::weak_ptr<ExecutablePipeline>> successors;

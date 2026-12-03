@@ -22,6 +22,7 @@
 #include <utility>
 #include <variant>
 #include <vector>
+#include <Codecs/DecoderDescriptor.hpp>
 #include <Configuration/WorkerConfiguration.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Pipelines/CompiledExecutablePipelineStage.hpp>
@@ -29,6 +30,7 @@
 #include <Util/DumpMode.hpp>
 #include <Util/ExecutionConfiguration.hpp>
 #include <CompiledQueryPlan.hpp>
+#include <DecoderPhysicalOperator.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutablePipelineStage.hpp>
 #include <Pipeline.hpp>
@@ -69,8 +71,18 @@ void LowerToCompiledQueryPlanPhase::processSource(const std::shared_ptr<Pipeline
             executableSuccessorPipelines.emplace_back(*executableSuccessor);
         }
     }
+    std::optional<DecoderDescriptor> decoder;
+    if (const auto decoderOperator = sourceOperator.getChild())
+    {
+        INVARIANT(not decoderOperator->getChild().has_value(), "A source has at most one decoder");
+        decoder = decoderOperator->get<DecoderPhysicalOperator>().getDescriptor();
+    }
     sources.emplace_back(
-        sourceOperator.getOriginId(), sourceOperator.id, sourceOperator.getDescriptor(), std::move(executableSuccessorPipelines));
+        sourceOperator.getOriginId(),
+        sourceOperator.id,
+        sourceOperator.getDescriptor(),
+        std::move(decoder),
+        std::move(executableSuccessorPipelines));
 }
 
 void LowerToCompiledQueryPlanPhase::processSink(const Predecessor& predecessor, const std::shared_ptr<Pipeline>& pipeline)

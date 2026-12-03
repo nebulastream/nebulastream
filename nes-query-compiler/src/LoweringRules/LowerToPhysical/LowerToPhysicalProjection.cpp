@@ -30,6 +30,7 @@
 #include <LoweringRules/AbstractLoweringRule.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/ProjectionLogicalOperator.hpp>
+#include <Operators/Sources/DecoderLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Schema/Binder.hpp>
 #include <Schema/Schema.hpp>
@@ -57,7 +58,7 @@ NES::ScanPhysicalOperator createScanOperator(
 {
     const auto sourceDescriptorOpt = [&]
     {
-        if (const auto sourceOp = projectionOp->getChild().tryGetAs<NES::SourceDescriptorLogicalOperator>())
+        if (const auto sourceOp = NES::findUnformattedSource(projectionOp->getChild()))
         {
             return std::optional{sourceOp.value()->getSourceDescriptor()};
         }
@@ -102,10 +103,10 @@ LoweringRuleResultSubgraph LowerToPhysicalProjection::apply(LogicalOperator proj
 
     std::shared_ptr<PhysicalOperatorWrapper> child;
     std::shared_ptr<PhysicalOperatorWrapper> leaf;
-    /// Create a scan if this projection was placed directly after the source.
+    /// Create a scan if this projection was placed directly after the source or the source's decoders.
     /// Any other projection does not receive a scan here, otherwise we might create an unnecessary pipeline.
     /// Scans needed for UNION are inserted in the Pipelining-Phase already.
-    if (projection->getChild().tryGetAs<SourceDescriptorLogicalOperator>())
+    if (findUnformattedSource(projection->getChild()))
     {
         auto scan = createScanOperator(projection, bufferSize, inputSchema, memoryLayoutType);
         auto scanWrapper = std::make_shared<PhysicalOperatorWrapper>(

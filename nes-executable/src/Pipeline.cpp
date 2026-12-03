@@ -31,6 +31,7 @@
 #include <fmt/base.h>
 #include <fmt/format.h>
 #include <magic_enum/magic_enum.hpp>
+#include <DecoderPhysicalOperator.hpp>
 #include <ErrorHandling.hpp>
 #include <PhysicalOperator.hpp>
 #include <SinkPhysicalOperator.hpp>
@@ -131,7 +132,10 @@ PhysicalOperator appendOperatorHelper(const PhysicalOperator& op, const Physical
 
 void Pipeline::appendOperator(const PhysicalOperator& newOp)
 {
-    PRECONDITION(not(isSourcePipeline() or isSinkPipeline()), "Cannot add new operator to source or sink pipeline");
+    /// The source thread runs the decoders of its source, so they are the only operators in a source pipeline.
+    PRECONDITION(
+        not isSinkPipeline() and (not isSourcePipeline() or newOp.tryGet<DecoderPhysicalOperator>().has_value()),
+        "Cannot add new operator to source or sink pipeline");
     setRootOperator(appendOperatorHelper(getRootOperator(), newOp));
 }
 

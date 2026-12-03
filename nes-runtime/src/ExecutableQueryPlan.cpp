@@ -24,6 +24,7 @@
 #include <utility>
 #include <variant>
 #include <vector>
+#include <Codecs/DecoderProvider.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Sinks/SinkProvider.hpp>
@@ -91,10 +92,12 @@ ExecutableQueryPlan::instantiate(CompiledQueryPlan& compiledQueryPlan, const Sou
     }
 
 
-    for (auto [originId, operatorId, descriptor, successors] : compiledQueryPlan.sources)
+    for (auto [originId, operatorId, descriptor, decoderDescriptor, successors] : compiledQueryPlan.sources)
     {
         std::ranges::copy(instantiatedSinksWithSourcePredecessor[operatorId], std::back_inserter(successors));
-        instantiatedSources.emplace_back(sourceProvider.lower(originId, backpressureListener, descriptor), std::move(successors));
+        auto decoder = decoderDescriptor ? provideDecoder(*decoderDescriptor) : nullptr;
+        instantiatedSources.emplace_back(
+            sourceProvider.lower(originId, backpressureListener, descriptor, std::move(decoder)), std::move(successors));
     }
 
 

@@ -30,6 +30,7 @@
 #include <Iterators/BFSIterator.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
+#include <Operators/Sources/DecoderLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Traits/PlacementTrait.hpp>
@@ -51,7 +52,8 @@ namespace
 {
 size_t operatorCapacityDemand(const LogicalOperator& op)
 {
-    if (op.tryGetAs<SourceDescriptorLogicalOperator>())
+    /// A source's decoders run in the source's thread.
+    if (findUnformattedSource(op))
     {
         return 0;
     }
@@ -296,12 +298,12 @@ void addCapacityConstraints(PlacementModel& model, const LogicalPlan& logicalPla
     }
 }
 
-/// Constraint: Fix source operators to their host nodes
+/// Constraint: Fix source operators and their decoders to their host nodes
 void addSourcePlacementConstraints(PlacementModel& model, const LogicalPlan& logicalPlan)
 {
     for (const LogicalOperator& op : BFSRange(logicalPlan.getRootOperators().front()))
     {
-        if (auto sourceOperator = op.tryGetAs<SourceDescriptorLogicalOperator>())
+        if (auto sourceOperator = findUnformattedSource(op))
         {
             auto placement = sourceOperator->get().getSourceDescriptor().getHost();
             const size_t var = model.operatorPlacementMatrix.at({op.getId(), placement});

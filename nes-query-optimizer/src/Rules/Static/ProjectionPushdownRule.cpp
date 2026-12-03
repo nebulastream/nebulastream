@@ -38,6 +38,7 @@
 #include <Operators/ProjectionLogicalOperator.hpp>
 #include <Operators/SelectionLogicalOperator.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
+#include <Operators/Sources/DecoderLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Operators/UnionLogicalOperator.hpp>
 #include <Operators/Windows/JoinLogicalOperator.hpp>
@@ -114,8 +115,8 @@ Visitor::DownResult pushBeyondSink(const TypedLogicalOperator<SinkLogicalOperato
     return {.operatorContext = {}, .downContexts = {{op->getChild(), required}}};
 }
 
-Visitor::DownResult
-pushBeyondSource(const TypedLogicalOperator<SourceDescriptorLogicalOperator>& op, const std::unordered_set<Field>& required)
+/// The operator is a source or the topmost decoder of one: a projection is only possible after the input formatter, which follows it.
+Visitor::DownResult pushBeyondSource(const LogicalOperator& op, const std::unordered_set<Field>& required)
 {
     /// Recursion stop. Add projection if required is a strict subset of output schema.
 
@@ -449,9 +450,9 @@ Visitor::DownResult projectionPushdown(const LogicalOperator& op, const std::vec
     {
         return pushBeyondSink(sinkOp.value());
     }
-    if (auto sourceOp = op.tryGetAs<SourceDescriptorLogicalOperator>())
+    if (findUnformattedSource(op))
     {
-        return pushBeyondSource(sourceOp.value(), required);
+        return pushBeyondSource(op, required);
     }
     if (auto selectionOp = op.tryGetAs<SelectionLogicalOperator>())
     {
@@ -513,15 +514,16 @@ Visitor::UpResult rebuildPlan(LogicalOperator op, std::vector<LogicalOperator> c
 
         return newOp;
     }
-    if (op.tryGetAs<SourceDescriptorLogicalOperator>())
+    if (findUnformattedSource(op))
     {
+        const auto source = children.empty() ? op : op.withChildren(children);
         if (!std::holds_alternative<std::vector<ProjectionLogicalOperator::UnboundProjection>>(context.context))
         {
-            return op;
+            return source;
         }
         auto projections = std::get<std::vector<ProjectionLogicalOperator::UnboundProjection>>(context.context);
         LogicalOperator newSource
-            = TypedLogicalOperator<ProjectionLogicalOperator>{op, projections, ProjectionLogicalOperator::Asterisk{false}};
+            = TypedLogicalOperator<ProjectionLogicalOperator>{source, projections, ProjectionLogicalOperator::Asterisk{false}};
         return newSource;
     }
     return op.withChildren(children);

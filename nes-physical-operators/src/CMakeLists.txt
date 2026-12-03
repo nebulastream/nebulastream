@@ -22,6 +22,7 @@ add_source_files(nes-physical-operators
         ScanPhysicalOperator.cpp
         HashMapSlice.cpp
         SourceDescriptorPhysicalOperator.cpp
+        DecoderPhysicalOperator.cpp
         SinkPhysicalOperator.cpp
         WindowBasedOperatorHandler.cpp
         WindowBuildPhysicalOperator.cpp

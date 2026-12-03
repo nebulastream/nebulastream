@@ -39,6 +39,7 @@
 #include <Schema/SchemaFwd.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Strings.hpp>
+#include <DecoderPhysicalOperator.hpp>
 #include <EmitOperatorHandler.hpp>
 #include <EmitPhysicalOperator.hpp>
 #include <ErrorHandling.hpp>
@@ -346,6 +347,21 @@ void buildPipelineRecursively(
             }
         }
         currentPipeline->addSuccessor(it->second, currentPipeline);
+        return;
+    }
+
+    /// Case 0: Decoder. The source thread runs the decoder, so it joins its source's pipeline.
+    if (opWrapper->getPhysicalOperator().tryGet<DecoderPhysicalOperator>())
+    {
+        INVARIANT(currentPipeline->isSourcePipeline(), "A decoder must follow its source");
+        currentPipeline->appendOperator(opWrapper->getPhysicalOperator());
+        pipelineMap.emplace(opId, currentPipeline);
+        /// The decoder outputs the source's bytes, so the next operators start their pipelines as if they followed the source.
+        for (const auto& child : opWrapper->getChildren())
+        {
+            buildPipelineRecursively(
+                child, nullptr, currentPipeline, pipelineMap, PipelinePolicy::ForceNew, configuredBufferSize, mergePoints);
+        }
         return;
     }
 
