@@ -3,8 +3,8 @@
 ```mermaid
 flowchart LR
     subgraph host["Host or CI job"]
-        ctest["ctest"] --> cli["conntest CLI"]
-        registry[("build/nes-conn-test/connectors.txt")]
+        ctest["ctest or bazel test"] --> cli["conntest CLI"]
+        registry[("nes-plugins/&lt;Sources|Sinks&gt;/*/conn-test")]
     end
 
     subgraph project["Compose project, one per connector"]
@@ -20,7 +20,7 @@ flowchart LR
         service["the connector's service<br/>broker or database, from its compose.yaml"]
     end
 
-    cli -- "reads the connectors that called add_conn_test" --> registry
+    cli -- "finds the connectors in the repo" --> registry
     cli -- "docker compose up, then run" --> project
     pytest -- "BIND, OPEN, FILL, CLOSE or<br/>BIND, LOAD, START, WRITE, STOP<br/>one JSON reply each" --> harness
     pytest -- "rows to seed, or<br/>a read-back of a sink's rows" --> loader

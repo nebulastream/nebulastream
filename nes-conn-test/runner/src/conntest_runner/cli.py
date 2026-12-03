@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import re
 import subprocess
 import sys
 import uuid
@@ -37,6 +36,9 @@ _RUNNER_DIR = Path(__file__).resolve().parents[2]
 _REPO_ROOT = _RUNNER_DIR.parents[1]
 _RUNNER_COMPOSE = _RUNNER_DIR / "runner.compose.yaml"
 _TOXIPROXY_COMPOSE = _RUNNER_DIR / "toxiproxy.compose.yaml"
+
+# Where the runner container sees the harness binary (runner.compose.yaml mounts it there).
+_CONTAINER_HARNESS = "/opt/conntest/conntest-harness"
 
 # pytest's exit code for "no tests collected".
 # A user selector that deselects every test of one connector is not a failure.
@@ -62,11 +64,16 @@ def _die(msg: str) -> NoReturn:
     raise SystemExit(2)
 
 
-def _connectors(build_dir: Path) -> dict[str, RegisteredConnector]:
-    try:
-        return registered_connectors(build_dir, _REPO_ROOT)
-    except FileNotFoundError as e:
-        _die(str(e))
+def _connectors() -> dict[str, RegisteredConnector]:
+    return registered_connectors(_REPO_ROOT)
+
+
+def _harness(args: argparse.Namespace) -> Path:
+    """The harness binary: --harness, or where a CMake build dir (--build-dir) puts it."""
+    harness = Path(args.harness) if args.harness else Path(args.build_dir) / "nes-conn-test" / "conntest-harness"
+    if not harness.is_file():
+        _die(f"conntest-harness not built at {harness}; build the conntest-harness target")
+    return harness.resolve()
 
 
 def _resolve_image(explicit: str | None) -> str:
@@ -88,35 +95,31 @@ def _resolve_image(explicit: str | None) -> str:
     _die("cannot determine the development image; pass --image or set NES_DEV_IMAGE")
 
 
-def _configured_source_dir(build_dir: Path) -> str:
-    """The repo path that the harness was built against."""
-    cache = build_dir / "CMakeCache.txt"
-    if not cache.is_file():
-        _die(f"{build_dir} is not a configured CMake build dir (no CMakeCache.txt)")
-    match = re.search(r"^CMAKE_HOME_DIRECTORY:[^=]*=(.*)$", cache.read_text(encoding="utf-8"), re.MULTILINE)
-    if match is None:
-        _die(f"no CMAKE_HOME_DIRECTORY in {cache}")
-    return match.group(1).strip()
+def _host_path(path: Path) -> str:
+    """The path of a file for the docker daemon: inside the repo, relative to ``HOST_NEBULASTREAM_ROOT``, which gives the
+    repo's path on the docker host when this process runs in a container that mounts the repo elsewhere."""
+    host_root = os.environ.get("HOST_NEBULASTREAM_ROOT")
+    if host_root:
+        try:
+            return str(Path(host_root) / path.relative_to(_REPO_ROOT))
+        except ValueError:
+            pass
+    return str(path)
 
 
-def _compose_env(image: str, build_dir: Path) -> tuple[dict[str, str], str]:
-    """The runner mounts the repo at the path that the build was configured against, so compiled-in paths resolve.
+def _compose_env(image: str, harness: Path) -> dict[str, str]:
+    """The runner mounts the repo at the path that this process sees, and the harness binary at _CONTAINER_HARNESS.
 
-    The mount source must be a path that the docker daemon can see.
-    ``HOST_NEBULASTREAM_ROOT`` gives it when this container mounts the repo at a different path.
+    The harness needs no file of the build dir: CMake's and Bazel's harness run alike.
     """
-    container_repo = _configured_source_dir(build_dir)
-    try:
-        build_rel = build_dir.resolve().relative_to(_REPO_ROOT)
-    except ValueError:
-        _die(f"build dir {build_dir} must be inside the repo {_REPO_ROOT}")
     env = os.environ.copy()
     env["HOST_NEBULASTREAM_ROOT"] = os.environ.get("HOST_NEBULASTREAM_ROOT") or str(_REPO_ROOT)
-    env["CONNTEST_CONTAINER_REPO"] = container_repo
+    env["CONNTEST_CONTAINER_REPO"] = str(_REPO_ROOT)
+    env["CONNTEST_HARNESS"] = _host_path(harness)
     env["CONNTEST_DEV_IMAGE"] = image
     env["CONNTEST_HOST_UID"] = str(os.getuid())
     env["CONNTEST_HOST_GID"] = str(os.getgid())
-    return env, f"{container_repo}/{build_rel.as_posix()}"
+    return env
 
 
 def _data_services(base: list[str], env: dict[str, str]) -> list[str]:
@@ -131,7 +134,6 @@ def _run_connector(
     connector: RegisteredConnector,
     *,
     env: dict[str, str],
-    build_dir: str,
     pytest_args: list[str],
 ) -> int:
     conn_test_dir = connector.conn_test_dir
@@ -148,7 +150,7 @@ def _run_connector(
             rc = subprocess.run([*base, "up", "-d", "--wait", *services], env=env, check=False).returncode
         if rc == 0:
             _log(f"{plugin}: running pytest in the runner")
-            args = ["conformance/test_conformance.py", "-v", f"--build-dir={build_dir}", *pytest_args]
+            args = ["conformance/test_conformance.py", "-v", f"--harness={_CONTAINER_HARNESS}", *pytest_args]
             run = [
                 *base,
                 *("run", "--rm", "-T", "--no-deps"),
@@ -171,18 +173,19 @@ def _run_connector(
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
-    connectors = _connectors(Path(args.build_dir))
+    connectors = _connectors()
     if args.plugin is not None:
         if args.plugin not in connectors:
-            _die(f"--plugin {args.plugin!r} has no add_conn_test; registered: {', '.join(connectors) or 'none'}")
+            _die(f"--plugin {args.plugin!r} has no conn-test directory; registered: {', '.join(connectors) or 'none'}")
         connectors = {args.plugin: connectors[args.plugin]}
     image = _resolve_image(args.image)
-    env, build_dir = _compose_env(image, Path(args.build_dir).absolute())
-    _log(f"runner image {image}, build dir {build_dir}")
+    harness = _harness(args)
+    env = _compose_env(image, harness)
+    _log(f"runner image {image}, harness {harness}")
     failed = [
         plugin
         for plugin, connector in connectors.items()
-        if _run_connector(plugin, connector, env=env, build_dir=build_dir, pytest_args=args.pytest_args) != 0
+        if _run_connector(plugin, connector, env=env, pytest_args=args.pytest_args) != 0
     ]
     if failed:
         _log(f"failed: {', '.join(failed)}")
@@ -191,7 +194,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
 
 def _cmd_list(args: argparse.Namespace) -> int:
-    for plugin, connector in _connectors(Path(args.build_dir)).items():
+    for plugin, connector in _connectors().items():
         names = dict.fromkeys(s.name for s in read_plugin_scenarios(connector.conn_test_dir))
         print(f"{plugin}: {', '.join(names)}")
     return 0
@@ -204,12 +207,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="conntest", description="run the connection-test battery")
     sub = parser.add_subparsers(dest="cmd", required=True)
     run = sub.add_parser("run", help="run the battery (all connectors, or one); `-- ARGS` go to pytest")
-    run.add_argument("--build-dir", required=True, help="CMake build dir holding nes-conn-test/conntest-harness")
+    harness = run.add_mutually_exclusive_group(required=True)
+    harness.add_argument("--harness", help="the conntest-harness binary (CMake's or Bazel's)")
+    harness.add_argument("--build-dir", help="CMake build dir holding nes-conn-test/conntest-harness")
     run.add_argument("--plugin", default=None, help="only this connector, e.g. TCPSource")
     run.add_argument("--image", default=None, help="development image for the runner container")
     run.set_defaults(func=_cmd_run)
     listing = sub.add_parser("list", help="list the connectors and their scenarios")
-    listing.add_argument("--build-dir", required=True, help="CMake build dir holding nes-conn-test/connectors.txt")
     listing.set_defaults(func=_cmd_list)
 
     args = parser.parse_args(own)

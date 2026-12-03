@@ -36,7 +36,8 @@ ctest calls the runner's CLI, which can also be used directly, e.g. to pass argu
 ```bash
 ./nes-conn-test/runner/conntest run --build-dir <build> --plugin <Name>
 ./nes-conn-test/runner/conntest run --build-dir <build> --plugin <Name> -- -k transfer
-./nes-conn-test/runner/conntest list --build-dir <build>
+./nes-conn-test/runner/conntest run --harness <path to conntest-harness> --plugin <Name>   # any build system's harness
+./nes-conn-test/runner/conntest list
 ```
 
 Inside the development container, the runner reuses that container's image.
@@ -123,8 +124,8 @@ and one line in the connector's `CMakeLists.txt`:
 add_conn_test(PLUGIN <Name>)
 ```
 
-The runner finds a connector only through this call, which records it in `<build>/nes-conn-test/connectors.txt`.
-The call also records whether the connector is a source or a sink, from its directory under `nes-plugins`, and the loader must subclass the matching base class.
+The call adds the connector's tests to CMake; the runner finds the connector itself, through its `conn-test/loader.py`.
+A connector is a source or a sink by its directory under `nes-plugins`, and the loader must subclass the matching base class.
 A loader's client library goes into `dependencies` in its `conn-test/pyproject.toml`, followed by `uv lock` at the repo root.
 The new `uv.lock` is part of the dependency hash, like a vcpkg change.
 
