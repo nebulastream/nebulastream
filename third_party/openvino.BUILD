@@ -14,6 +14,7 @@
 # (vcpkg/vcpkg-registry/ports/openvino) with the features of vcpkg/vcpkg.json: the CPU plugin and the IR frontend,
 # static, without threading library (THREADING=SEQ).
 
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_foreign_cc//foreign_cc:defs.bzl", "cmake")
 
 filegroup(
@@ -24,8 +25,23 @@ filegroup(
     ),
 )
 
-cmake(
+# What OpenVINO's installed CMake configuration (runtime/cmake/OpenVINOTargets.cmake) gives its users.
+cc_library(
     name = "openvino",
+    defines = [
+        "OPENVINO_STATIC_LIBRARY",
+        "OV_THREAD=OV_THREAD_SEQ",
+    ],
+    linkopts = [
+        "-ldl",
+        "-lpthread",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [":openvino_cmake"],
+)
+
+cmake(
+    name = "openvino_cmake",
     build_args = ["-j"],
     build_data = [
         "@@//third_party/libcxx:cxx_archive",
@@ -79,8 +95,24 @@ cmake(
     },
     generate_args = ["-GNinja"],
     lib_source = ":srcs",
+    out_data_dirs = ["runtime/cmake"],
     out_include_dir = "runtime/include",
     out_lib_dir = "runtime/lib/intel64",
-    out_static_libs = ["libopenvino.a"],
-    visibility = ["//visibility:public"],
+    # The installed libraries (OpenVINOTargets-release.cmake), users before their dependencies. The runtime and the
+    # plugins need each other (static plugin registration); mold resolves the cycle.
+    out_static_libs = [
+        "libopenvino_intel_cpu_plugin.a",
+        "libopenvino_auto_plugin.a",
+        "libopenvino_ir_frontend.a",
+        "libopenvino_snippets.a",
+        "libopenvino.a",
+        "libopenvino_common_translators.a",
+        "libopenvino_reference.a",
+        "libopenvino_shape_inference.a",
+        "libopenvino_onednn_cpu.a",
+        "libmlas.a",
+        "libopenvino_itt.a",
+        "libopenvino_util.a",
+        "libpugixml.a",
+    ],
 )
