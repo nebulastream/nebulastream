@@ -929,3 +929,61 @@ in INTERPRETER and COMPILER mode (logs in /data-ssd/lukas/kaggle-nfl/m3/E150).
 - Compile time (runner compile_ms, median of the cases ok in both runs): diff cases 2.50 -> 2.14 s (the level before
   E119), UDFBench 4.09 -> 3.90 s (the E120 step is still partly there), ML suite 12.2 -> 10.7 s (E147 -> E150).
   Chart: /data-ssd/lukas/kaggle-nfl/m3/plots/compile_time_history.png.
+
+## E151, E152, E153: all relevant experiments again, to find regressions (2026-12-02/03)
+
+Question: did the Codon and Python UDF changes since the old experiments make something wrong or slower?
+
+- E151: NES cb5224b536 to 77780c7c93, before the fixes. E152 and E153: NES a14e2ccbfc, with the fixes. E153 repeats the parts of E152 that
+  ran while another build used the CPUs. relwithdebinfo, compiled mode, compile cache off, boost off (2.12 GHz).
+- Scripts: `fuzz/regression.sh`, `ml/run.sh`, `ml/e2e_bench.py`, and the new `harness/perf_regression.sh BUILD EXPERIMENT PART...`. It waits
+  until other processes use fewer than 2 CPUs. `harness/compare_experiments.py OLD NEW` compares two result files.
+- Chart: `results/E153-regression.png` (`harness/regression_plot.py`): time now / time in the earlier experiment, per UDF or query.
+
+**Correctness.** No state and no checksum changed against E150 in the real UDFs, differential cases, repros, urllib, UDFBench and the
+ML suite; the repros have one new ok case, `min_int_float_signs`.
+
+**Regressions found**
+
+| What | Now against before | Cause | State |
+|---|---|---|---|
+| Short UDFs without the engine (`extractid`, `extractyear`, `log_10`) | E151: up to 3.3x slower than E87 | code point counts, `int(str)` with Python's grammar, and the module state lookup in each call | fixed in a14e2ccbfc, except `extractyear/month/day` 1.4-1.7x (about 50 ns per call, the Python grammar of `int()`) |
+| `addnoise` (`random.gauss`) | 74 -> 219 ns alone, 2634 -> 2889 ns in a query | `Random.gauss_next` is in the module state, which NES restores before each call: the second number is thrown away, and a 4 KB page is copied back | open: keep the number next to the generator state in the fork's `random.codon` |
+| `np.array([price, 1.0])` with a nullable `price` | compiled at E57, now "cannot coerce types 'float' and 'Optional[float]'" | `CREATE FUNCTION` compiles once with the declared types, so an argument without NOT NULL is an `Optional`, also for a NOT NULL column; the fork then makes an array of `Optional` | open: repro `min_np_array_optional`; `PythonUdfLogisticScoreLarge.test` declares NOT NULL |
+| `StreamUDFBenchScalar.test` query 8 | failed on a NULL list | the inline entry points no longer check for None, and the test was not adapted (it needs the large data, so no run showed it) | fixed (6baa82fec2) |
+| `PythonUDF.test` | expected `3.14443` | the fork now prints floats as CPython | fixed (6baa82fec2) |
+| `int("+-5")` | gave -5, CPython raises | sign parsed twice | fixed in a14e2ccbfc |
+
+**Speed, new time / old time (geometric mean)**
+
+| Group | Ratio | Against |
+|---|---|---|
+| UDFBench with Codon, UDF alone | 1.12 (median 1.02) | E87 |
+| UDFBench with Codon, in queries, 1 worker | 0.99 | E76, E77 |
+| UDFBench with Numba, alone and in queries | 0.99, 0.99 | E78, E76 |
+| UDF processes with shared memory | 1.02 | E57, E52 |
+| ML pre and post UDFs with Codon | 0.82 | E138 |
+| ML pipelines end to end (pre, model, post; 23 models) | 0.91 (median 0.96) | E134, E136, E140, E146, E148, E149 |
+| Compile time of UDFBench, ML UDFs | 0.83, 0.80 | E76/E77, E138 |
+
+The NFL query (kaggle): 120 videos in 630 s, score 0.9441 (before: 627 s, 0.9441); small input 0.9764 (0.9765).
+
+**Not caused by NES: queries without a UDF and cheap INLINE queries are slower than the records of E54 to E61** (native scan 290 -> 133 M
+rows/s, `inc_inline` with 16 workers 42 -> 65 ns per row). `/sys/kernel/mm/transparent_hugepage/shmem_enabled` is `never` since the last
+reboot and was `advise` then, so the buffer pool has 4 KB pages and the first touch of an 8 GB pool costs about 1.5 s per query. An A/B of
+the E57 commit (3f19db4f1a) and this one under today's setting gives 0.98 to 1.10 for native scans and 0.79 to 1.07 for the
+CSV queries without a UDF. The first four queries of `PythonUdfInline.test` (8 GB pool, pinned): 0.85 to 0.88 with 16 workers and 0.94 to
+0.99 with 1 worker (`results/E152-ab-e57.txt`). Set it to `advise` before a comparison with these records.
+
+**Systests.** All UDF and inference tests with their large inputs (the UDFBench tiny files and Nexmark `bid_653M.csv`). The large-input
+tests run in compiled mode only, the others in both modes. Still failing, and not caused by these changes: the two Iris tests (numpy and
+iree are not in the venv), and the CPython query of `PythonUdfLogisticScoreLarge.test`, which needs longer than the 300 s limit of systest
+(18 M rows at 13 us; the E57 build is as fast). `worker-offline-test` fails in the relwithdebinfo preset, because it looks for INFO lines
+and the preset compiles with WARN.
+
+**Found on the way.** A CSV row of about 14 MB (the segformer output in base64) spans more buffers than the `SequenceShredder` has slots
+(sequence number 1024 "out of range"). The task then repeats forever, the query does not end, and later queries do not start. E140 left this
+query out (`--shapes pre,e2e`).
+
+**Not repeated:** the NUMA, pinning and process-count studies (E01 to E51), the PyPy-only, LPython, Babelfish, HiPy and free-threading
+experiments: they measured other systems or settings that later work did not change.

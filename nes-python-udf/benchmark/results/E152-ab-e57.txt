@@ -1,0 +1,136 @@
+e57	1	native_inc pool8G	6.94
+e57	1	native_inc pool1G	4.19
+e57	1	native_inc unused9 pool8G	14.29
+e57	1	break only pool8G	13.63
+e57	1	csv q1 w16 pool8G	48.80
+e57	1	csv q1 w1 pool8G	222.77
+e57	1	csv q1 w16 pool1G	40.73
+e57	1	csv q1 w1 pool1G	198.57
+e57	1	csv q2 w16 pool8G	47.70
+e57	1	csv q2 w1 pool8G	233.60
+e57	1	csv q2 w16 pool1G	41.83
+e57	1	csv q2 w1 pool1G	218.30
+e57	1	csv q3 w16 pool8G	49.97
+e57	1	csv q3 w1 pool8G	316.47
+e57	1	csv q3 w16 pool1G	44.60
+e57	1	csv q3 w1 pool1G	274.57
+new	1	native_inc pool8G	7.32
+new	1	native_inc pool1G	4.51
+new	1	native_inc unused9 pool8G	14.33
+new	1	break only pool8G	13.19
+new	1	csv q1 w16 pool8G	46.77
+new	1	csv q1 w1 pool8G	215.23
+new	1	csv q1 w16 pool1G	38.90
+new	1	csv q1 w1 pool1G	212.43
+new	1	csv q2 w16 pool8G	47.13
+new	1	csv q2 w1 pool8G	238.93
+new	1	csv q2 w16 pool1G	40.23
+new	1	csv q2 w1 pool1G	220.77
+new	1	csv q3 w16 pool8G	50.00
+new	1	csv q3 w1 pool8G	320.67
+new	1	csv q3 w16 pool1G	47.47
+new	1	csv q3 w1 pool1G	290.10
+e57	2	native_inc pool8G	6.82
+e57	2	native_inc pool1G	3.99
+e57	2	native_inc unused9 pool8G	14.27
+e57	2	break only pool8G	13.48
+e57	2	csv q1 w16 pool8G	59.70
+e57	2	csv q1 w1 pool8G	200.00
+e57	2	csv q1 w16 pool1G	43.43
+e57	2	csv q1 w1 pool1G	197.43
+e57	2	csv q2 w16 pool8G	47.40
+e57	2	csv q2 w1 pool8G	235.37
+e57	2	csv q2 w16 pool1G	46.03
+e57	2	csv q2 w1 pool1G	224.73
+e57	2	csv q3 w16 pool8G	51.50
+e57	2	csv q3 w1 pool8G	313.83
+e57	2	csv q3 w16 pool1G	47.10
+e57	2	csv q3 w1 pool1G	277.17
+new	2	native_inc pool8G	7.53
+new	2	native_inc pool1G	4.76
+new	2	native_inc unused9 pool8G	14.36
+new	2	break only pool8G	13.39
+new	2	csv q1 w16 pool8G	57.17
+new	2	csv q1 w1 pool8G	240.27
+new	2	csv q1 w16 pool1G	39.10
+new	2	csv q1 w1 pool1G	207.43
+new	2	csv q2 w16 pool8G	46.53
+new	2	csv q2 w1 pool8G	236.17
+new	2	csv q2 w16 pool1G	42.30
+new	2	csv q2 w1 pool1G	238.30
+new	2	csv q3 w16 pool8G	48.80
+new	2	csv q3 w1 pool8G	323.93
+new	2	csv q3 w16 pool1G	45.00
+new	2	csv q3 w1 pool1G	289.63
+e57	3	native_inc pool8G	6.81
+e57	3	native_inc pool1G	4.27
+e57	3	native_inc unused9 pool8G	14.28
+e57	3	break only pool8G	13.45
+e57	3	csv q1 w16 pool8G	58.97
+e57	3	csv q1 w1 pool8G	208.50
+e57	3	csv q1 w16 pool1G	40.53
+e57	3	csv q1 w1 pool1G	204.53
+e57	3	csv q2 w16 pool8G	48.37
+e57	3	csv q2 w1 pool8G	233.67
+e57	3	csv q2 w16 pool1G	40.40
+e57	3	csv q2 w1 pool1G	218.53
+e57	3	csv q3 w16 pool8G	49.80
+e57	3	csv q3 w1 pool8G	320.57
+e57	3	csv q3 w16 pool1G	45.33
+e57	3	csv q3 w1 pool1G	278.13
+new	3	native_inc pool8G	7.25
+new	3	native_inc pool1G	4.60
+new	3	native_inc unused9 pool8G	14.30
+new	3	break only pool8G	13.25
+new	3	csv q1 w16 pool8G	46.33
+new	3	csv q1 w1 pool8G	223.03
+new	3	csv q1 w16 pool1G	39.07
+new	3	csv q1 w1 pool1G	207.50
+new	3	csv q2 w16 pool8G	47.63
+new	3	csv q2 w1 pool8G	237.43
+new	3	csv q2 w16 pool1G	40.70
+new	3	csv q2 w1 pool1G	225.43
+new	3	csv q3 w16 pool8G	48.63
+new	3	csv q3 w1 pool8G	327.97
+new	3	csv q3 w16 pool1G	44.50
+new	3	csv q3 w1 pool1G	275.23
+e57	1	inc_inline w16 pool8G	64.53
+e57	1	upper_inline w16 pool8G	73.30
+e57	1	lcg_inline w16 pool8G	82.17
+e57	1	chunks_inline w16 pool8G	95.33
+new	1	inc_inline w16 pool8G	53.53
+new	1	upper_inline w16 pool8G	59.63
+new	1	lcg_inline w16 pool8G	75.43
+new	1	chunks_inline w16 pool8G	76.53
+e57	2	inc_inline w16 pool8G	61.27
+e57	2	upper_inline w16 pool8G	76.97
+e57	2	lcg_inline w16 pool8G	86.10
+e57	2	chunks_inline w16 pool8G	88.27
+new	2	inc_inline w16 pool8G	51.90
+new	2	upper_inline w16 pool8G	63.03
+new	2	lcg_inline w16 pool8G	70.20
+new	2	chunks_inline w16 pool8G	72.80
+e57	3	inc_inline w16 pool8G	60.50
+e57	3	upper_inline w16 pool8G	73.93
+e57	3	lcg_inline w16 pool8G	82.90
+e57	3	chunks_inline w16 pool8G	85.17
+new	3	inc_inline w16 pool8G	53.70
+new	3	upper_inline w16 pool8G	64.90
+new	3	lcg_inline w16 pool8G	72.70
+new	3	chunks_inline w16 pool8G	74.83
+e57	1	inc_inline w1 pool8G	306.33
+e57	1	upper_inline w1 pool8G	457.53
+e57	1	lcg_inline w1 pool8G	787.17
+e57	1	chunks_inline w1 pool8G	702.57
+new	1	inc_inline w1 pool8G	307.87
+new	1	upper_inline w1 pool8G	434.13
+new	1	lcg_inline w1 pool8G	781.33
+new	1	chunks_inline w1 pool8G	633.63
+e57	2	inc_inline w1 pool8G	309.60
+e57	2	upper_inline w1 pool8G	466.30
+e57	2	lcg_inline w1 pool8G	792.67
+e57	2	chunks_inline w1 pool8G	699.07
+new	2	inc_inline w1 pool8G	304.40
+new	2	upper_inline w1 pool8G	437.60
+new	2	lcg_inline w1 pool8G	784.57
+new	2	chunks_inline w1 pool8G	739.43
