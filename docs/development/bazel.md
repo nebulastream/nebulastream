@@ -34,8 +34,9 @@ bazel build //nes-common              # one target
 bazel test //nes-common:all --config=asan
 ```
 
-Bazel downloads every tool itself: clang (LLVM 22.1.2), the mold linker, a sysroot with glibc and libstdc++ (Ubuntu
-26.04's packages), the Rust nightly, a JDK, GraalVM and all libraries. GraalVM's native-image compiles with the same
+Bazel downloads every tool itself: clang (LLVM 22.1.2), the mold linker, a sysroot with glibc 2.28, the Rust nightly,
+a JDK and GraalVM. It builds all libraries from source, the C++ standard library too (libc++, libc++abi and libunwind
+of LLVM 22.1.8). The binaries run on every Linux with glibc 2.28 or newer (RHEL 8, Debian 10, Ubuntu 20.04). GraalVM's native-image compiles with the same
 clang. The host needs bazelisk and a shell, nothing else: builds do not depend on the host's compilers, libraries or
 headers, so different machines can share a cache (`--disk_cache`, `--remote_cache`).
 
@@ -66,7 +67,9 @@ build --disk_cache=/path/to/bazel-cache/disk
 | `bazel/` | build settings, `BuildInfo.hpp`, registries, the cxx bridge generator, the native-image rule |
 | `bazel/tools/` | the migration scripts: BUILD files from the CMake build |
 | `third_party/` | build files of the libraries that the Bazel Central Registry does not have, or not as we need them |
-| `bazel/sysroot.bzl` | the sysroot of the toolchain, from Debian packages |
+| `bazel/sysroot.bzl` | the sysroot of the toolchain (glibc 2.28, conda-forge's packages) |
+| `bazel/unwind.bzl`, `third_party/libcxx` | the C++ runtime from the LLVM sources: libunwind in the toolchain, libc++ and libc++abi in every link |
+| `bazel/mold.bzl` | mold, started with its own loader and libraries (`@mold_runtime`) |
 | `<component>/BUILD.bazel` | the targets of a component |
 
 ## BUILD files from the CMake build
@@ -103,23 +106,32 @@ its component, which Bazel cannot without a cycle: a binary depends on the plugi
 - grpc (1.85.4) and protobuf (36.2) are newer than in vcpkg. Their older versions need C++ rules that Bazel 9 removed.
   protobuf 36.2 is also the protobuf-java version of the planner.
 - Bazel links with mold, from its release archive, as part of the toolchain. The `ld.lld` of the official LLVM release
-  needs `libxml2.so.2`, which Ubuntu 26.04 does not have.
-- The toolchain compiles and links against a sysroot (`bazel/sysroot.bzl`) of pinned Ubuntu 26.04 packages from
-  snapshot.ubuntu.com, not against the host's `/usr/include` and `/usr/lib`.
+  needs `libxml2.so.2`, which Ubuntu 26.04 does not have. mold itself needs `libatomic.so.1` and `libgcc_s.so.1`: it
+  starts with the loader and libraries of pinned Ubuntu 26.04 packages (`@mold_runtime`), on every host and worker.
+- The toolchain compiles and links against a sysroot (`bazel/sysroot.bzl`) with glibc 2.28 and the Linux 4.18 headers
+  (conda-forge's packages), not against the host's `/usr/include` and `/usr/lib`. The sysroot has no GCC: the
+  compiler runtime is compiler-rt from the LLVM release.
+- The C++ standard library is libc++ (as the CMake presets `*-libcxx-*`), built from the LLVM sources with libc++abi.
+  The unwinder is LLVM's libunwind, built from source when Bazel fetches it (`bazel/unwind.bzl`): Rust's prebuilt
+  standard library links it as `-lgcc_s`. LLVM registers the frames of JIT-compiled code for this unwinder
+  (`third_party/llvm/0003-*.patch`).
 - LLVM and MLIR (22.1.8, the version of NebulaStream's prebuilt archive) are built from source with LLVM's own Bazel
   build; `third_party/llvm` lists the libraries that the CMake build links. Two small patches let LLVM 22 compile as
   C++23 with libstdc++ 15 (`third_party/llvm/*.patch`; one is a backport from LLVM main).
 - OpenSSL is the only TLS library, as in vcpkg: grpc and paho ask for BoringSSL, whose module is OpenSSL here
   (`third_party/boringssl_as_openssl`).
-- cpptrace unwinds with libgcc, as vcpkg's. The registry's cpptrace uses libunwind, whose `_Unwind_*` functions replace
-  libgcc's; exceptions then cannot unwind through the code that nautilus compiles.
-- OpenVINO is the official shared build of vcpkg's version.
+- cpptrace unwinds with the toolchain's unwinder, as vcpkg's. The registry's cpptrace brings nongnu libunwind, whose
+  `_Unwind_*` functions replace the toolchain's; exceptions then cannot unwind through the code that nautilus compiles.
+- OpenVINO (vcpkg's version and configuration: CPU plugin, IR frontend, static) is built from source with its own CMake
+  build (`rules_foreign_cc`, `third_party/openvino.BUILD`). This is one action: the cache stores it as a whole, and one
+  worker builds it.
 - The nautilus inlining pass (a compiler plugin, `cmake/NautilusInlining.cmake`) is not applied yet.
 - Each test file is a test of its own. CMake combines the unit tests into `nes-unit-tests`.
 
 ## Next steps
 
 1. The unit tests of the other components (`cmake_to_bazel.py ... nes-unit-tests`).
-2. The nautilus inlining pass, and OpenVINO's plugins next to its library (the inference systests).
+2. The nautilus inlining pass.
 3. The single-node worker, the frontend and the other binaries.
 4. CI.
+5. OpenVINO with BUILD files instead of its CMake build, so that its compilation is distributed and cached per file.
