@@ -52,7 +52,7 @@ impl Arbitrary for CreateWorker {
 }
 
 impl CreateWorker {
-    pub(crate) fn topology_dag(nodes: impl Into<SizeRange>) -> BoxedStrategy<Vec<CreateWorker>> {
+    pub(crate) fn topology(nodes: impl Into<SizeRange>) -> BoxedStrategy<Vec<CreateWorker>> {
         vec((option::of(0..=1024i32), any::<u32>()), nodes)
             .prop_map(|rows| {
                 // The addresses start at .2, because the coordinator has .1.
@@ -66,10 +66,14 @@ impl CreateWorker {
                         host_addr: at(i, endpoint::DEFAULT_HOST_PORT),
                         data_addr: at(i, endpoint::DEFAULT_DATA_PORT),
                         max_operators,
-                        // Bit j of the link mask links this worker to worker j.
-                        // Links only point to later workers, so the topology has no cycles.
-                        peers: (i + 1..rows.len())
-                            .filter(|j| links >> j & 1 == 1)
+                        // Each worker draws a 32-bit mask, and bit j of the mask links the worker to worker j.
+                        // E.g. the mask 0b0101 links a worker to workers 0 and 2.
+                        // A mask needs no strategy that depends on the number of workers, unlike a random subset of their addresses.
+                        // Proptest shrinks the mask toward 0, i.e. toward a topology without links.
+                        // A shift by 32 or more overflows, so the strategy supports at most 32 workers.
+                        // The catalog rejects a link from a worker to itself, so the worker skips its own bit.
+                        peers: (0..rows.len())
+                            .filter(|&j| j != i && links >> j & 1 == 1)
                             .map(|j| at(j, endpoint::DEFAULT_HOST_PORT))
                             .collect(),
                         config: Default::default(),
