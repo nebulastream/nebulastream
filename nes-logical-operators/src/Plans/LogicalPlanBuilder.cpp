@@ -41,6 +41,7 @@
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/AnonymousSourceLogicalOperator.hpp>
 #include <Operators/Sources/SourceNameLogicalOperator.hpp>
+#include <Operators/StreamTableJoinLogicalOperator.hpp>
 #include <Operators/UnionLogicalOperator.hpp>
 #include <Operators/Windows/Aggregations/WindowAggregationLogicalFunction.hpp>
 #include <Operators/Windows/JoinLogicalOperator.hpp>
@@ -162,6 +163,12 @@ LogicalPlan LogicalPlanBuilder::addJoin(
         leftLogicalPlan,
         rightLogicalPlan);
     return leftLogicalPlan;
+}
+
+LogicalPlan
+LogicalPlanBuilder::addStreamTableJoin(const LogicalPlan& streamPlan, const LogicalPlan& tablePlan, const LogicalFunction& joinFunction)
+{
+    return addBinaryOperatorAndUpdateSource(StreamTableJoinLogicalOperator::create(joinFunction), streamPlan, tablePlan);
 }
 
 LogicalPlan LogicalPlanBuilder::addInferModel(Identifier modelName, const LogicalPlan& childPlan)

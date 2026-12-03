@@ -18,10 +18,12 @@
 
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
+#include <rfl/Generic.hpp>
 
 #include <Configurations/ConfigLiteral.hpp>
 #include <Identifiers/Identifier.hpp>
@@ -66,6 +68,7 @@ public:
                         auto logicalSource = LogicalSource{Identifier::parse("Source"), dummySchema};
                         const Schema<LiteralConfigValue, Ordered> values{
                             LiteralConfigValue{QualifiedIdentifier::parse("file_path"), "/dev/null"},
+                            LiteralConfigValue{QualifiedIdentifier::parse("boundedness"), "BOUNDED"},
                             LiteralConfigValue{QualifiedIdentifier::parse("host"), "localhost"},
                             LiteralConfigValue{QualifiedIdentifier::parse("type"), "CSV"},
                             LiteralConfigValue{QualifiedIdentifier::parse("tuple_delimiter"), "\n"},
@@ -90,6 +93,23 @@ protected:
     TypedLogicalOperator<SourceDescriptorLogicalOperator> sourceOp2;
     TypedLogicalOperator<SelectionLogicalOperator> selectionOp;
 };
+
+TEST_F(LogicalPlanTest, SourceDescriptorBoundednessSurvivesReflection)
+{
+    const ReflectionContext context;
+    const auto reflected = context.reflect(sourceOp2->getSourceDescriptor());
+    EXPECT_EQ(context.unreflect<SourceDescriptor>(reflected).getBoundedness(), SourceBoundedness::Bounded);
+
+    rfl::Generic::Object beforeBoundedness;
+    for (const auto& [key, value] : std::get<rfl::Generic::Object>(reflected->variant()))
+    {
+        if (key != "boundedness")
+        {
+            beforeBoundedness[key] = value;
+        }
+    }
+    EXPECT_EQ(context.unreflect<SourceDescriptor>(Reflected{std::move(beforeBoundedness)}).getBoundedness(), SourceBoundedness::Unknown);
+}
 
 TEST_F(LogicalPlanTest, SingleRootConstructor)
 {

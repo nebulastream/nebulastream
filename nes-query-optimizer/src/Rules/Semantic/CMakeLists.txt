@@ -14,6 +14,7 @@ add_source_files(nes-query-optimizer
         AnonymousSinkBindingRule.cpp
         AnonymousSourceBindingRule.cpp
         LogicalSourceExpansionRule.cpp
+        ValidateStreamTableJoinInputsRule.cpp
         TypeInferenceRule.cpp
         SinkBindingRule.cpp
         InferModelResolutionRule.cpp
@@ -23,6 +24,7 @@ add_source_files(nes-query-optimizer
 add_registry_entry(PlanRule AnonymousSinkBindingRule KEY AnonymousSinkBinding)
 add_registry_entry(PlanRule AnonymousSourceBindingRule KEY AnonymousSourceBinding)
 add_registry_entry(PlanRule LogicalSourceExpansionRule KEY LogicalSourceExpansion)
+add_registry_entry(PlanRule ValidateStreamTableJoinInputsRule KEY ValidateStreamTableJoinInputs)
 add_registry_entry(PlanRule TypeInferenceRule KEY TypeInference)
 add_registry_entry(PlanRule SinkBindingRule KEY SinkBinding)
 add_registry_entry(PlanRule InferModelResolutionRule KEY InferModelResolution)

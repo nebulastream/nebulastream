@@ -39,6 +39,7 @@ struct GeneralSourceConfig
 {
     Host host;
     std::optional<size_t> maxInflightBuffers;
+    SourceBoundedness boundedness = SourceBoundedness::Unknown;
     bool operator==(const GeneralSourceConfig&) const = default;
 
     friend std::ostream& operator<<(std::ostream& os, const GeneralSourceConfig& config);

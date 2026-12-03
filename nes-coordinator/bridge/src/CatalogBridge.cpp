@@ -63,8 +63,7 @@ SourceDescriptor CatalogBridge::createAnonymousSource(
     PluginSourceConfiguration pluginConfig,
     InputFormatterDescriptor formatter)
 {
-    CatalogConfig::ResolvedSourceOptions sourceOptions{
-        .maxInflightBuffers = generalConfig.maxInflightBuffers, .pluginSourceConfig = std::move(pluginConfig)};
+    auto sourceOptions = CatalogConfig::ResolvedSourceOptions::create(generalConfig, std::move(pluginConfig));
 
     const auto sourceType = sourceOptions.pluginSourceConfig.getType().getOriginalString();
     const auto [id, hostAddr] = Bridge::create_anonymous_source(

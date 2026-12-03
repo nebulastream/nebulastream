@@ -22,6 +22,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 
 #include <DataTypes/UnboundField.hpp>
 #include <Identifiers/Identifier.hpp>
@@ -34,6 +35,7 @@
 #include <Util/Reflection.hpp>
 #include <Util/Strings.hpp>
 #include <fmt/format.h>
+#include <rfl/Generic.hpp>
 #include <ErrorHandling.hpp>
 #include <InputFormatterDescriptor.hpp>
 #include <SourceConfigRegistry.hpp>
@@ -46,6 +48,7 @@ SourceDescriptor::SourceDescriptor(
     Schema<UnqualifiedUnboundField, Ordered> schema,
     Host host,
     const std::optional<size_t> maxInflightBuffers,
+    const SourceBoundedness boundedness,
     PluginSourceConfiguration pluginData,
     InputFormatterDescriptor inputFormatterDescriptor,
     std::optional<Identifier> logicalSourceName)
@@ -53,6 +56,7 @@ SourceDescriptor::SourceDescriptor(
     , schema(std::move(schema))
     , host(std::move(host))
     , maxInflightBuffers(maxInflightBuffers)
+    , boundedness(boundedness)
     , pluginSourceConfig(std::move(pluginData))
     , inputFormatterDescriptor(std::move(inputFormatterDescriptor))
     , logicalSourceName(std::move(logicalSourceName))
@@ -67,6 +71,11 @@ const Schema<UnqualifiedUnboundField, Ordered>& SourceDescriptor::getSchema() co
 const Identifier& SourceDescriptor::getSourceType() const
 {
     return pluginSourceConfig.getType();
+}
+
+SourceBoundedness SourceDescriptor::getBoundedness() const
+{
+    return boundedness;
 }
 
 InputFormatterDescriptor SourceDescriptor::getInputFormatterDescriptor() const
@@ -165,6 +174,7 @@ Reflected Reflector<SourceDescriptor>::operator()(const SourceDescriptor& source
         .schema = sourceDescriptor.schema,
         .host = sourceDescriptor.host,
         .maxInflightBuffers = sourceDescriptor.maxInflightBuffers,
+        .boundedness = sourceDescriptor.boundedness,
         .pluginSourceConfig = sourceDescriptor.pluginSourceConfig,
         .inputFormatterDescriptor = sourceDescriptor.inputFormatterDescriptor,
         .logicalSourceName = sourceDescriptor.logicalSourceName};
@@ -174,13 +184,23 @@ Reflected Reflector<SourceDescriptor>::operator()(const SourceDescriptor& source
 
 SourceDescriptor Unreflector<SourceDescriptor>::operator()(const Reflected& rfl, const ReflectionContext& context) const
 {
-    auto reflectedSourceDescriptor = context.unreflect<detail::ReflectedSourceDescriptor>(rfl);
+    auto reflectedSourceDescriptor = [&]
+    {
+        if (const auto* fields = std::get_if<rfl::Generic::Object>(&rfl->variant()); fields && fields->count("boundedness") == 0)
+        {
+            auto withDefault = *fields;
+            withDefault["boundedness"] = *context.reflect(SourceBoundedness::Unknown);
+            return context.unreflect<detail::ReflectedSourceDescriptor>(Reflected{std::move(withDefault)});
+        }
+        return context.unreflect<detail::ReflectedSourceDescriptor>(rfl);
+    }();
 
     return SourceDescriptor{
         PhysicalSourceId{reflectedSourceDescriptor.physicalSourceId},
         std::move(reflectedSourceDescriptor.schema),
         std::move(reflectedSourceDescriptor.host),
         reflectedSourceDescriptor.maxInflightBuffers,
+        reflectedSourceDescriptor.boundedness,
         std::move(reflectedSourceDescriptor.pluginSourceConfig),
         std::move(reflectedSourceDescriptor.inputFormatterDescriptor),
         std::move(reflectedSourceDescriptor.logicalSourceName)};

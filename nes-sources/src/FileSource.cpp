@@ -14,8 +14,7 @@
 
 #include <FileSource.hpp>
 
-#include <cerrno>
-#include <cstring>
+#include <cstddef>
 #include <expected>
 #include <filesystem>
 #include <format>
@@ -85,14 +84,14 @@ void FileSource::open(std::shared_ptr<AbstractBufferProvider>)
 
 void FileSource::close()
 {
-    this->inputFile.close();
+    inputFile.close();
 }
 
 Source::FillTupleBufferResult FileSource::fillTupleBuffer(TupleBuffer& tupleBuffer, const std::stop_token&)
 {
-    this->inputFile.read(
+    inputFile.read(
         tupleBuffer.getAvailableMemoryArea<std::istream::char_type>().data(), static_cast<std::streamsize>(tupleBuffer.getBufferSize()));
-    const auto numBytesRead = this->inputFile.gcount();
+    const auto numBytesRead = static_cast<size_t>(inputFile.gcount());
     this->totalNumBytesRead += numBytesRead;
     if (numBytesRead == 0)
     {

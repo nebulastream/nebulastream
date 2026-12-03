@@ -22,6 +22,7 @@
 #include <OutputFormatters/OutputFormatterDescriptor.hpp>
 #include <Sinks/SinkConfigSchema.hpp>
 #include <Sinks/SinkDescriptor.hpp>
+#include <Sources/SourceConfigSchema.hpp>
 #include <Sources/SourceDescriptor.hpp>
 #include <Util/Reflection.hpp>
 #include <rfl/Generic.hpp>
@@ -34,7 +35,14 @@ namespace NES::CatalogConfig
 
 struct ResolvedSourceOptions
 {
+    static ResolvedSourceOptions create(const GeneralSourceConfig& general, PluginSourceConfiguration plugin)
+    {
+        return {
+            .maxInflightBuffers = general.maxInflightBuffers, .boundedness = general.boundedness, .pluginSourceConfig = std::move(plugin)};
+    }
+
     std::optional<size_t> maxInflightBuffers;
+    SourceBoundedness boundedness;
     PluginSourceConfiguration pluginSourceConfig;
 };
 
