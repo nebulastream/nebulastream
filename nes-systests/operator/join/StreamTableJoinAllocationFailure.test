@@ -1,0 +1,31 @@
+# name: operator/join/StreamTableJoinAllocationFailure.test
+# description: Fail a table join state allocation and continue running queries on the worker
+# groups: [Join, StreamTableJoin]
+
+GlobalConfiguration worker.total_memory_in_bytes: [102400000]
+GlobalConfiguration worker.unpooled_memory_fraction: [0.0000001]
+GlobalConfiguration worker.query_engine.number_of_worker_threads: [4]
+
+CREATE LOGICAL SOURCE events(event_key UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR events TYPE File;
+ATTACH INLINE
+7
+8
+
+CREATE LOGICAL SOURCE lookup(lookup_key UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR lookup TYPE File SET('BOUNDED' AS "SOURCE".BOUNDEDNESS);
+ATTACH INLINE
+7
+8
+
+SELECT event_key, lookup_key
+FROM (SELECT * FROM events)
+JOIN TABLE (SELECT * FROM lookup) ON event_key = lookup_key
+INTO File();
+----
+ERROR 3000
+
+SELECT lookup_key FROM lookup INTO File();
+----
+7
+8

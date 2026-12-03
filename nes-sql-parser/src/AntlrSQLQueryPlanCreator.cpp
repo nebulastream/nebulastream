@@ -302,6 +302,26 @@ void validateSourceQualifiers(const AntlrSQLHelper& helper)
     }
 }
 
+LogicalPlan buildPrimaryQueryInput(AntlrSQLHelper& helper)
+{
+    if (!helper.queryPlans.empty())
+    {
+        return std::move(helper.queryPlans.front());
+    }
+    if (const auto source = helper.getSource(); source.has_value())
+    {
+        return LogicalPlanBuilder::createLogicalPlan(source.value());
+    }
+    const auto& anonymousSourceConfig = helper.getAnonymousSourceConfig();
+    if (!anonymousSourceConfig.has_value())
+    {
+        throw InvalidQuerySyntax("Neither named source or anonymous source specified");
+    }
+    auto [generalConfig, pluginSourceConfig, pluginInputFormatterConfig, schema] = anonymousSourceConfig.value();
+    return LogicalPlanBuilder::createLogicalPlan(
+        std::move(generalConfig), std::move(pluginSourceConfig), std::move(pluginInputFormatterConfig), std::move(schema));
+}
+
 void validateAggregatedSelectList(AntlrSQLHelper& helper)
 {
     const auto isAvailableAfterAggregation = [&helper](const Identifier& field)
@@ -574,13 +594,6 @@ void AntlrSQLQueryPlanCreator::exitWhereClause(AntlrSQLParser::WhereClauseContex
     AntlrSQLBaseListener::exitWhereClause(context);
 }
 
-void AntlrSQLQueryPlanCreator::enterComparisonOperator(AntlrSQLParser::ComparisonOperatorContext* context)
-{
-    auto opTokenType = context->getStart()->getType();
-    helpers.top().opBoolean = opTokenType;
-    AntlrSQLBaseListener::enterComparisonOperator(context);
-}
-
 void AntlrSQLQueryPlanCreator::exitArithmeticBinary(AntlrSQLParser::ArithmeticBinaryContext* context)
 {
     if (helpers.empty())
@@ -810,25 +823,7 @@ void AntlrSQLQueryPlanCreator::enterPrimaryQuery(AntlrSQLParser::PrimaryQueryCon
 void AntlrSQLQueryPlanCreator::exitPrimaryQuery(AntlrSQLParser::PrimaryQueryContext* context)
 {
     validateSourceQualifiers(helpers.top());
-    LogicalPlan queryPlan = [&]
-    {
-        if (not helpers.top().queryPlans.empty())
-        {
-            return std::move(helpers.top().queryPlans[0]);
-        }
-        if (!helpers.top().getSource().has_value())
-        {
-            const auto anonymousSourceConfig = helpers.top().getAnonymousSourceConfig();
-            if (!anonymousSourceConfig.has_value())
-            {
-                throw InvalidQuerySyntax("Neither named source or anonymous source specified");
-            }
-            auto [generalConfig, pluginSourceConfig, pluginInputFormatterConfig, schema] = anonymousSourceConfig.value();
-            return LogicalPlanBuilder::createLogicalPlan(
-                std::move(generalConfig), std::move(pluginSourceConfig), std::move(pluginInputFormatterConfig), std::move(schema));
-        }
-        return LogicalPlanBuilder::createLogicalPlan(helpers.top().getSource().value());
-    }();
+    auto queryPlan = buildPrimaryQueryInput(helpers.top());
 
     for (auto whereExpr = helpers.top().getWhereClauses().rbegin(); whereExpr != helpers.top().getWhereClauses().rend(); ++whereExpr)
     {
@@ -852,7 +847,8 @@ void AntlrSQLQueryPlanCreator::exitPrimaryQuery(AntlrSQLParser::PrimaryQueryCont
     }
 
     auto windowTypeOpt = helpers.top().windowType;
-    if (windowTypeOpt.has_value() && helpers.top().joinKeyRelationHelper.empty())
+    auto* const query = dynamic_cast<AntlrSQLParser::QueryPrimaryDefaultContext*>(context->queryPrimary());
+    if (windowTypeOpt.has_value() && query != nullptr && query->querySpecification()->windowedAggregationClause() != nullptr)
     {
         const auto currentWindowTimestampOpt = helpers.top().windowTimestamp;
         if (!currentWindowTimestampOpt.has_value()
@@ -1111,6 +1107,7 @@ void AntlrSQLQueryPlanCreator::exitHavingClause(AntlrSQLParser::HavingClauseCont
 
 void AntlrSQLQueryPlanCreator::exitComparison(AntlrSQLParser::ComparisonContext* context)
 {
+    const auto opTokenType = context->comparisonOperator()->getStart()->getType();
     if (helpers.top().isJoinRelation)
     {
         if (helpers.top().joinKeyRelationHelper.size() < 2)
@@ -1122,7 +1119,7 @@ void AntlrSQLQueryPlanCreator::exitComparison(AntlrSQLParser::ComparisonContext*
         helpers.top().joinKeyRelationHelper.pop_back();
         const auto leftFunction = helpers.top().joinKeyRelationHelper.back();
         helpers.top().joinKeyRelationHelper.pop_back();
-        const auto function = createFunctionFromOpBoolean(leftFunction, rightFunction, helpers.top().opBoolean);
+        const auto function = createFunctionFromOpBoolean(leftFunction, rightFunction, opTokenType);
         helpers.top().joinKeyRelationHelper.push_back(function);
     }
     else
@@ -1136,7 +1133,7 @@ void AntlrSQLQueryPlanCreator::exitComparison(AntlrSQLParser::ComparisonContext*
         const auto leftFunction = helpers.top().functionBuilder.back();
         helpers.top().functionBuilder.pop_back();
 
-        const auto function = createFunctionFromOpBoolean(leftFunction, rightFunction, helpers.top().opBoolean);
+        const auto function = createFunctionFromOpBoolean(leftFunction, rightFunction, opTokenType);
         helpers.top().functionBuilder.push_back(function);
     }
     AntlrSQLBaseListener::exitComparison(context);

@@ -27,7 +27,7 @@ add_source_files(nes-query-compiler
 
 add_registry_entry(LoweringRule NLJoin)
 add_registry_entry(LoweringRule HashJoin)
-add_registry_entry(LoweringRule NestedLoopStreamTableJoin KEY StreamTableJoin)
+add_registry_entry(LoweringRule NestedLoopStreamTableJoin)
 add_registry_entry(LoweringRule Selection)
 add_registry_entry(LoweringRule Projection)
 add_registry_entry(LoweringRule WindowedAggregation)
