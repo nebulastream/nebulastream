@@ -62,7 +62,7 @@ cc_library(
         "//nes-data-types",
         "//nes-data-types:nes-data-types_headers_include",
         "//nes-data-types:nes-data-types_headers_registry_include",
-        "//nes-executable:nes-executable_headers",
+        "//nes-executable",
         "//nes-executable:nes-executable_headers_include",
         "//nes-input-formatters:nes-input-formatters_headers_include_InputFormatterProvider",
         "//nes-input-formatters:nes-input-formatters_headers_registry_include",

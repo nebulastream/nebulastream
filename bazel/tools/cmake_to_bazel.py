@@ -18,6 +18,9 @@ Reads the CMake File API reply (cmake_file_api.py) and writes, for every library
 cc_library into the BUILD.bazel of its source directory, between the GENERATED markers; the rest of the file stays.
 Registries (create_runtime_registry, add_registry_entry) become nes_registry and nes_registry_entry
 (bazel/registry.bzl), from the calls in the CMakeLists.txt files.
+
+The unit tests (target nes-unit-tests): CMake compiles every test (add_nes_test) as an object library and links them
+into one binary. Here every test becomes a cc_test of its own, which Bazel runs and caches on its own.
 """
 import collections
 import os
@@ -61,6 +64,10 @@ INCLUDE_DIRS = {
     "nes-calcite/native": "//nes-calcite-planner:native_library",
 }
 
+# The combined test binary of CMake (one cc_test per test instead), and the directories whose tests are hand-written.
+COMBINED_TESTS = "nes-unit-tests"
+MANUAL_TEST_PACKAGES = ("nes-common",)
+
 # External headers that a target includes without linking their library (in CMake, all of vcpkg's headers are visible).
 INCLUDED_ONLY = {}
 
@@ -98,6 +105,8 @@ EXTERNAL = {
     "nlohmann_json::nlohmann_json": ["@nlohmann_json//:json"],
     "GTest::gtest": ["@googletest//:gtest"],
     "GTest::gmock": ["@googletest//:gtest"],
+    "rapidcheck": ["@rapidcheck"],
+    "rapidcheck_gtest": ["@rapidcheck//:rapidcheck_gtest"],
     "replxx::replxx": ["@replxx"],
 }
 EXTERNAL_PREFIXES = {"MLIR": ["//third_party/llvm:llvm_mlir"], "LLVM": ["//third_party/llvm:llvm_mlir"]}
@@ -145,6 +154,21 @@ class Generator:
         self.write_files = "--dry-run" not in sys.argv
         self.closures = {}
         self.back_edges = collections.defaultdict(set)
+        self.tests = self.test_targets()
+
+    def test_targets(self):
+        """The tests of the combined test binary: its object libraries that no other target links (the others are
+        test utilities)."""
+        combined = self.names.get(COMBINED_TESTS)
+        if combined is None:
+            return set()
+        objects = {n for n in cmake_file_api.link_names(combined)
+                   if n in self.names and self.names[n]["type"] == "OBJECT_LIBRARY"}
+        linked = set()
+        for t in self.targets.values():
+            if t["name"] != COMBINED_TESTS:
+                linked |= set(cmake_file_api.link_names(t)) | set(cmake_file_api.link_names(t, interface=True))
+        return objects - linked
 
     def is_glue(self, t):
         return any(t["name"] == "%s-%s-%s" % (r["owner"], name, r["suffix"]) for name, r in self.registries.items())
@@ -154,6 +178,10 @@ class Generator:
             t = self.targets[i]
             if t["type"] in ("STATIC_LIBRARY", "OBJECT_LIBRARY", "INTERFACE_LIBRARY", "EXECUTABLE") \
                     and t["name"] not in MANUAL and not self.is_glue(t) and not t["name"].startswith("_cargo") and "@synth" not in t["name"]:
+                if t["name"] == COMBINED_TESTS:
+                    continue
+                if t["name"] in self.tests and self.package_of(t).startswith(MANUAL_TEST_PACKAGES):
+                    continue
                 yield t
 
     def package_of(self, t):
@@ -287,6 +315,7 @@ class Generator:
         packages = sorted({self.package_of(t) for t in libs})
         self.packages = packages
         files = collections.defaultdict(list)
+        self.data_groups = collections.defaultdict(dict)
         # Binaries last: they collect the plugins of the edges that the libraries drop.
         for t in sorted(libs, key=lambda t: t["type"] == "EXECUTABLE"):
             files[self.package_of(t)].append(self.target(t, packages))
@@ -301,11 +330,57 @@ class Generator:
             if r["owner"] in (x["name"] for x in libs):
                 owner = self.names[r["owner"]]
                 files[self.package_of(owner)].append(self.registry(name, r, owner, packages))
+        # The test data of tests in other packages (data_label()).
+        for owner, groups in sorted(self.data_groups.items()):
+            if owner not in packages:
+                self.report["test data in packages without generated targets"].append("%s: %s" % (owner, sorted(groups.values())))
+                continue
+            for name, sub in sorted(groups.items()):
+                files[owner].append('filegroup(\n    name = "%s",\n    srcs = glob(["%s/**"]),\n    visibility = ["//visibility:public"],\n)\n' % (name, sub))
         self.write_registries(libs)
         return files
 
+    def path_define(self, define):
+        """A define whose value is an absolute path of the CMake build, as a path relative to the workspace (tests run
+        in the runfiles tree, which has the workspace's layout), and the directory that the test reads, if any. Paths
+        in the build directory become their source directory where CMake copies one, else stay output paths."""
+        m = re.match(r'^([A-Za-z_][A-Za-z0-9_]*)="(/[^"]*)"$', define)
+        if not m:
+            return define, None
+        name, value = m.groups()
+        trailing = "/" if value.endswith("/") else ""
+        path = value.rstrip("/")
+        if path == self.build or path.startswith(self.build + "/"):
+            path = os.path.relpath(path, self.build)
+        elif path.startswith(ROOT + "/"):
+            path = os.path.relpath(path, ROOT)
+        else:
+            return define, None
+        return '%s="%s%s"' % (name, path, trailing), path if os.path.isdir(os.path.join(ROOT, path)) else None
+
+    def package_containing(self, path):
+        """The Bazel package of a path: the closest directory above it with a BUILD file (or a generated one)."""
+        d = path
+        while d and d != ".":
+            if d in self.packages or os.path.isfile(os.path.join(ROOT, d, "BUILD.bazel")):
+                return d
+            d = os.path.dirname(d)
+        return ""
+
+    def data_label(self, directory, here):
+        """A label for the files of a directory: a glob in the test's own package, else a filegroup in the package that
+        contains the directory (written there, see generate())."""
+        owner = self.package_containing(directory)
+        sub = directory[len(owner) + 1:] if owner else directory
+        if owner == here:
+            return 'glob(["%s/**"])' % sub
+        name = "data_" + re.sub(r"[^A-Za-z0-9]+", "_", sub)
+        self.data_groups[owner][name] = sub
+        return '"%s"' % label(owner, name, here)
+
     def target(self, t, packages):
         here = self.package_of(t)
+        data_dirs = []
         srcs, generated = [], []
         for s in t.get("sources", []):
             p = rel(os.path.join(self.paths["source"], s["path"]))
@@ -327,6 +402,10 @@ class Generator:
                 for old, new in DEFINE_VALUES.items():
                     if define.startswith(old + "="):
                         define = old + "=" + new
+                if t["name"] in self.tests:
+                    define, directory = self.path_define(define)
+                    if directory and directory not in data_dirs:
+                        data_dirs.append(directory)
                 defines.add(define)
             for f in " ".join(x["fragment"] for x in group.get("compileCommandFragments", [])).split():
                 # Bazel has no nautilus inlining pass yet (cmake/NautilusInlining.cmake falls back the same way).
@@ -348,8 +427,8 @@ class Generator:
             pattern = ", ".join('"%s**/*.%s"' % (sub + "/" if sub else "", e) for e in HEADER_EXTENSIONS)
             lines.append('cc_library(\n    name = "%s",\n    hdrs = glob([%s], allow_empty = True),\n    strip_include_prefix = "%s",\n    visibility = ["//visibility:public"],\n)\n'
                          % (hname, pattern, sub if sub else "."))
-        kind = "cc_binary" if t["type"] == "EXECUTABLE" else "cc_library"
-        if kind == "cc_binary":
+        kind = "cc_test" if t["name"] in self.tests else "cc_binary" if t["type"] == "EXECUTABLE" else "cc_library"
+        if kind in ("cc_binary", "cc_test"):
             # The linker flags of the executable (e.g. -rdynamic: nautilus's compiled code calls back into the binary,
             # and its exceptions unwind through it).
             for fragment in t.get("link", {}).get("commandFragments", []):
@@ -366,6 +445,9 @@ class Generator:
                     owner = self.names[r["owner"]]
                     deps.append("//%s:%s-%s-%s" % (self.package_of(owner), owner["name"], rname, r["suffix"]))
         attrs = ['    name = "%s",' % t["name"]]
+        # Test utilities: what links nes-test-util (testonly, hand-written) may only be used by tests.
+        if kind == "cc_library" and "nes-test-util" in self.link_closure(t["name"]):
+            attrs.append("    testonly = True,")
         attrs.append('    srcs = %s + glob(["**/*.hpp", "**/*.h", "**/*.inc"], allow_empty = True),' % fmt(sorted(srcs), 4))
         # Bazel tokenizes defines like a shell: quotes in values need backslashes.
         if local := sorted(d.replace('"', '\\"') for d in defines):
@@ -376,6 +458,11 @@ class Generator:
             self.report["extra flags"].append("%s: %s" % (t["name"], sorted(copts)))
         if linkopts:
             attrs.append("    linkopts = %s," % fmt(list(dict.fromkeys(linkopts)), 4))
+        if data_dirs:
+            data = [self.data_label(d, here) for d in data_dirs]
+            globs = [d for d in data if d.startswith("glob(")]
+            labels = [d for d in data if not d.startswith("glob(")]
+            attrs.append("    data = %s," % " + ".join(globs + (["[%s]" % ", ".join(labels)] if labels else [])))
         attrs.append("    deps = %s," % fmt(sorted(set([":" + h for h, _ in header_libs] + deps + ["//bazel:defines"])), 4))
         if kind == "cc_library":
             attrs.append('    visibility = ["//visibility:public"],')
@@ -580,11 +667,17 @@ def write(files):
         path = os.path.join(ROOT, package, "BUILD.bazel")
         old = open(path).read() if os.path.exists(path) else ""
         block = "%s\n\n%s\n%s\n" % (BEGIN, "\n".join(chunks), END)
+        test_load = 'load("@rules_cc//cc:cc_test.bzl", "cc_test")\n'
         if BEGIN in old:
-            new = old[:old.index(BEGIN)] + block + old[old.index(END) + len(END) + 1:]
+            prefix = old[:old.index(BEGIN)]
+            if "cc_test(" in block and "cc_test.bzl" not in prefix:
+                prefix = prefix.replace('load("@rules_cc//cc:cc_library.bzl", "cc_library")\n',
+                                        'load("@rules_cc//cc:cc_library.bzl", "cc_library")\n' + test_load, 1)
+            new = prefix + block + old[old.index(END) + len(END) + 1:]
         else:
             header = open(os.path.join(ROOT, "CMakeLists.txt")).read().split("limitations under the License.")[0] + "limitations under the License.\n\n"
             loads = ('load("@rules_cc//cc:cc_binary.bzl", "cc_binary")\nload("@rules_cc//cc:cc_library.bzl", "cc_library")\n'
+                     + (test_load if "cc_test(" in block else "") +
                      'load("//bazel:registry.bzl", "nes_registry", "nes_registry_entry")\n\n')
             new = (old + "\n" if old else header + loads) + block
         open(path, "w").write(new)

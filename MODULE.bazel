@@ -369,6 +369,17 @@ archive_with_submodules(
     url = "https://github.com/openvinotoolkit/openvino/archive/refs/tags/2025.3.0.tar.gz",
 )
 
+# rapidcheck at the commit of vcpkg's port: the registry's module uses C++ rules that Bazel 9 removed.
+http_archive(
+    name = "rapidcheck",
+    build_file = "//third_party:rapidcheck.BUILD",
+    integrity = "sha512-efHoaaPFX2LTYJzEs6Vpd/cgw+rPXheSqjqb1auQqgdzcbwJAtbDFQOIX568xjPtJCrmmVhmy0b9Eq/fQlUA4w==",
+    patch_args = ["-p1"],
+    patches = ["//third_party/rapidcheck:0001-missing-includes.patch"],
+    strip_prefix = "rapidcheck-ff6af6fc683159deb51c543b065eba14dfcf329b",
+    urls = ["https://github.com/emil-e/rapidcheck/archive/ff6af6fc683159deb51c543b065eba14dfcf329b.tar.gz"],
+)
+
 # argparse 3.2 (header-only): the registry's 3.2.0 uses C++ rules that Bazel 9 removed.
 http_archive(
     name = "argparse",

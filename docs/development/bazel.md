@@ -101,7 +101,7 @@ While both build systems exist, the BUILD files of the C++ components come from 
 ```bash
 mkdir -p cmake-build-release-libstdcxx-none/.cmake/api/v1/query && touch cmake-build-release-libstdcxx-none/.cmake/api/v1/query/codemodel-v2
 cmake --preset nes-release-libstdcxx-none                       # writes the target graph
-python3 bazel/tools/cmake_to_bazel.py cmake-build-release-libstdcxx-none systest
+python3 bazel/tools/cmake_to_bazel.py cmake-build-release-libstdcxx-none systest nes-unit-tests
 ```
 
 The script writes, for every library that the given targets need, a `cc_library` with its sources, a header library per
@@ -109,7 +109,10 @@ include directory, and its dependencies, between the `GENERATED` markers of the 
 outside the markers stay. A registry (`create_runtime_registry`, `add_registry_entry`) becomes `nes_registry` and
 `nes_registry_entry` (`bazel/registry.bzl`), which generate the same C++ as the CMake functions. CMake links a plugin into
 its component, which Bazel cannot without a cycle: a binary depends on the plugins and the registries' glue libraries.
-`bazel/tools/nautilus_build.py` writes `third_party/nautilus.BUILD` the same way from a CMake configuration of nautilus.
+The unit tests (`nes-unit-tests`) become one `cc_test` per CMake test target (`add_nes_test`), so that Bazel runs and
+caches each on its own; libraries that link `nes-test-util` are `testonly`. Paths of the CMake build in a test's defines
+(test data) become paths relative to the workspace, and their directories the test's data. The tests of nes-common are
+hand-written. `bazel/tools/nautilus_build.py` writes `third_party/nautilus.BUILD` the same way from a CMake configuration of nautilus.
 
 ## Dependencies
 
@@ -148,12 +151,11 @@ its component, which Bazel cannot without a cycle: a binary depends on the plugi
   build (`rules_foreign_cc`, `third_party/openvino.BUILD`). This is one action: the cache stores it as a whole, and one
   worker builds it.
 - The nautilus inlining pass (a compiler plugin, `cmake/NautilusInlining.cmake`) is not applied yet.
-- Each test file is a test of its own. CMake combines the unit tests into `nes-unit-tests`.
+- Each unit test is a test of its own. CMake combines them into `nes-unit-tests`.
 
 ## Next steps
 
-1. The unit tests of the other components (`cmake_to_bazel.py ... nes-unit-tests`).
-2. The nautilus inlining pass.
-3. The single-node worker, the frontend and the other binaries.
-4. CI.
-5. OpenVINO with BUILD files instead of its CMake build, so that its compilation is distributed and cached per file.
+1. The nautilus inlining pass.
+2. The single-node worker, the frontend and the other binaries.
+3. CI.
+4. OpenVINO with BUILD files instead of its CMake build, so that its compilation is distributed and cached per file.

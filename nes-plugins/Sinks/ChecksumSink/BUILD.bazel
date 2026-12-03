@@ -28,9 +28,6 @@ cc_library(
     srcs = [
         "ChecksumSink.cpp",
     ] + glob(["**/*.hpp", "**/*.h", "**/*.inc"], allow_empty = True),
-    linkopts = [
-        "-ldl",
-    ],
     deps = [
         "//bazel:defines",
         "//grpc",

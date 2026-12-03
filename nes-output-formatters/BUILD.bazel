@@ -68,7 +68,6 @@ cc_library(
         "//nes-memory",
         "//nes-memory:nes-memory_headers_include",
         "//nes-nautilus:nes-nautilus_headers_include",
-        "//nes-nautilus:nes-nautilus_headers_tests_include",
         "//nes-plugins/OutputFormatters/JSONOutputFormatter/Serializers:json_value_serializer_plugin_headers",
         "//nes-plugins/OutputFormatters/JSONOutputFormatter:json_output_formatter_plugin_headers",
         "//nes-plugins/OutputFormatters/JSONOutputFormatter:json_output_formatter_plugin_headers_include",

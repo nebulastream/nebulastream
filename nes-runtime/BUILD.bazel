@@ -194,4 +194,10 @@ cc_library(
     visibility = ["//visibility:public"],
 )
 
+filegroup(
+    name = "data_tests_testData",
+    srcs = glob(["tests/testData/**"]),
+    visibility = ["//visibility:public"],
+)
+
 # END GENERATED
