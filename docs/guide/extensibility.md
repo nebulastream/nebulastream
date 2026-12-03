@@ -85,21 +85,7 @@ directory with the registry headers — e.g., `SourceRegistry.hpp`:
 namespace NES
 {
 
-using SourceRegistryReturnType = std::unique_ptr<Source>; /// <-- this type is produced by the registry entries
-struct SourceRegistryArguments /// <-- passed to an entry to construct the appropriate type
-{
-    SourceDescriptor sourceDescriptor;
-};
-
-using SourceFactoryFn = std::function<SourceRegistryReturnType(SourceRegistryArguments)>;
-
-/// Creates the registry entry for a source implementation.
-template <typename SourceImpl>
-SourceFactoryFn makeSourceFactory()
-{
-    return [](SourceRegistryArguments arguments) -> SourceRegistryReturnType
-    { return std::make_unique<SourceImpl>(arguments.sourceDescriptor); };
-}
+using SourceFactoryFn = std::function<std::unique_ptr<Source>(const SourceDescriptor&)>;
 
 class SourceRegistry : public RuntimeRegistry<SourceRegistry, std::string, SourceFactoryFn, /*CaseSensitive*/ false>
 {
@@ -109,16 +95,13 @@ public:
 
 }
 ```
-This specifies the entry type (a factory `std::function`), the arguments an entry receives, and
-how an entry is expressed for a plugin type — either a factory template like `makeSourceFactory`
-(when construction is uniform over the plugin type) or a static member on the plugin class (when
-per-plugin logic is needed, e.g. `&AddLogicalFunction::createAdd`).
+`makeSourceFactory` builds the factory from the connector and its typed config. Boundedness comes from the resolved config: a config type can provide `static SourceBoundedness boundedness(const Config&)` through `SourceConfigRegistry`. A source without this hook has `Unknown` boundedness. Other registries can use a static member on the plugin class for per-plugin logic (e.g. `&AddLogicalFunction::createAdd`).
 
 The component declares the registry once in its `CMakeLists.txt`:
 ```cmake
 create_runtime_registry(Source nes-sources
-        ENTRY_TEMPLATE "makeSourceFactory<${PLUGIN_NAME}Source>()"
-        HEADER_TEMPLATE "${PLUGIN_NAME}Source.hpp")
+        ENTRY_TEMPLATE "makeSourceFactory<\${PLUGIN_NAME}Source, \${PLUGIN_NAME}SourceConfig>()"
+        HEADER_TEMPLATE "\${PLUGIN_NAME}Source.hpp")
 ```
 and every `add_registry_entry(Source <name>)` generates a small glue translation unit that
 describes the entry (an `EntryProvision`, see `nes-common/include/Plugins/PluginDescriptor.hpp`).

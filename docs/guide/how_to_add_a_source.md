@@ -81,7 +81,7 @@ We will look into the construction/validation more closely in the next section.
 
 ## 3. Validation & Construction
 During lowering of a query plan that uses a source, NebulaStream will ask the `SourceRegistry` for an instance of our source.
-The registry entry is a factory that the build generates from the entry template declared in `nes-sources/CMakeLists.txt`; for `add_registry_entry(Source MQTT)` it expands to `makeSourceFactory<MQTTSource>()` (see `SourceRegistry.hpp`).
+The build generates the source factory. For `add_registry_entry(Source MQTT)`, the template in `nes-sources/CMakeLists.txt` expands to `makeSourceFactory<MQTTSource, MQTTSourceConfig>()` (see `SourceRegistry.hpp`). A connector can report boundedness through a static `boundedness(const Config&)` method on its typed config, as `FileSourceConfig` does.
 For this to work, the MQTT source needs to have a constructor that takes a `SourceDescriptor` as an argument, which contains all the configuration parameters passed from the frontend.
 Example constructor usage:
 ```c++
