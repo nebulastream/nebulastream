@@ -26,8 +26,8 @@ use model::query;
 use model::sink::{CreateAnonymousSink, GetSink};
 use model::source::logical::GetLogicalSource;
 use model::source::physical::{CreateAnonymousSource, GetPhysicalSource};
+use model::worker::Entity as WorkerEntity;
 use model::worker::network_link::Entity as NetworkLinkEntity;
-use model::worker::{DesiredWorkerState, GetWorker};
 use sea_orm::{ColumnTrait, DatabaseTransaction, EntityTrait, QueryFilter};
 use serde_json::{Map, Value as Json, from_value, json};
 use std::collections::HashSet;
@@ -215,10 +215,7 @@ pub(crate) fn get_placement_topology(
     cx: &PlanningTransaction,
 ) -> Result<ffi::PlacementTopology, String> {
     cx.execute(async |txn| {
-        let workers = GetWorker::all()
-            .with_desired_state(DesiredWorkerState::Active)
-            .execute(txn)
-            .await?;
+        let workers = WorkerEntity::get_placeable(txn).await?;
         let hosts: HashSet<_> = workers.iter().map(|worker| &worker.host_addr).collect();
         let links = NetworkLinkEntity::find()
             .all(txn)

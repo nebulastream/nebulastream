@@ -162,6 +162,16 @@ impl Entity {
             .all(conn)
             .await
     }
+
+    /// Every worker targeted as `Active` that the controller has not marked `Unreachable`.
+    /// A `Pending` worker is okay, as we are currently establishing a connection to that worker.
+    pub async fn get_placeable(conn: &impl ConnectionTrait) -> Result<Vec<Model>, DbErr> {
+        Entity::find()
+            .filter(Column::DesiredState.eq(DesiredWorkerState::Active))
+            .filter(Column::CurrentState.ne(WorkerState::Unreachable))
+            .all(conn)
+            .await
+    }
 }
 
 #[cfg(test)]
@@ -180,8 +190,11 @@ mod tests {
         self, CreateWorker, DesiredWorkerState, DropWorker, GetWorker, GetWorkerStatus,
         WorkerState, WorkerTransition, network_link,
     };
-    use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
+    use proptest::collection::vec;
+    use proptest::sample::select;
+    use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
     use std::collections::{HashMap, HashSet};
+    use strum::IntoEnumIterator;
     use test_strategy::proptest;
 
     #[proptest(async = "tokio")]
@@ -241,6 +254,28 @@ mod tests {
 
         finish_removal(&db, target.clone()).await;
         assert!(managed().await.iter().all(|w| w.host_addr != target));
+    }
+
+    #[proptest(async = "tokio")]
+    async fn placeable_workers(
+        #[strategy(CreateWorker::topology_dag(1..=16))] workers: Vec<CreateWorker>,
+        #[strategy(vec((select(WorkerState::iter().collect::<Vec<_>>()), select(DesiredWorkerState::iter().collect::<Vec<_>>())), 16))]
+        states: Vec<(WorkerState, DesiredWorkerState)>,
+    ) {
+        let db = Database::for_test().await;
+        let mut expected = HashSet::new();
+        for (w, &(current, desired)) in workers.iter().zip(&states) {
+            let mut row: worker::ActiveModel = w.execute(&db).await.unwrap().into();
+            row.current_state = Set(current);
+            row.desired_state = Set(desired);
+            row.update(&db).await.unwrap();
+            if desired == DesiredWorkerState::Active && current != WorkerState::Unreachable {
+                expected.insert(w.host_addr.clone());
+            }
+        }
+        let placeable = worker::Entity::get_placeable(&db).await.unwrap();
+        let placeable: HashSet<_> = placeable.into_iter().map(|w| w.host_addr).collect();
+        assert_eq!(placeable, expected);
     }
 
     #[proptest(async = "tokio")]
