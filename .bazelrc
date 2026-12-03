@@ -66,5 +66,17 @@ test --test_output=errors
 # The git commit for BuildInfo.hpp; only stamped targets (stamp = 1) read it.
 build --workspace_status_command=bazel/workspace_status.sh
 
+# --- Buildbarn (bazel/buildbarn) ------------------------------------------------------------------------------------
+# --config=remote: the actions run on the workers; --config=remote-cache: they run locally, results are shared. The endpoint
+# is set in user.bazelrc, e.g.:
+#   build:remote --remote_executor=grpc://<frontend>:8980
+#   build:remote-cache --remote_cache=grpc://<frontend>:8980
+build:remote --extra_execution_platforms=//bazel/platforms:remote_linux_x86_64
+build:remote --jobs=256
+build:remote --remote_timeout=3600
+# Download only the outputs of the requested targets (e.g. the systest binary), not every intermediate file.
+build:remote --remote_download_toplevel
+build:remote-cache --remote_timeout=3600
+
 # Personal settings (caches, download directories): user.bazelrc, not in git.
 try-import %workspace%/user.bazelrc

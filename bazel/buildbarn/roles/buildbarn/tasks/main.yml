@@ -1,0 +1,56 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+- name: Directories
+  ansible.builtin.file:
+    path: "{{ bb_root }}/{{ item.path }}"
+    state: directory
+    mode: "{{ item.mode }}"
+  loop: "{{ (bb_directories_storage if 'storage' in bb_roles else []) + (bb_directories_worker if 'workers' in bb_roles else []) + [{'path': 'config', 'mode': '0755'}] }}"
+  vars:
+    bb_directories_storage:
+      - {path: storage-cas, mode: "0700"}
+      - {path: storage-cas/persistent_state, mode: "0700"}
+      - {path: storage-cms, mode: "0700"}
+      - {path: storage-cms/persistent_state, mode: "0700"}
+      - {path: storage-ac, mode: "0700"}
+      - {path: storage-ac/persistent_state, mode: "0700"}
+      - {path: storage-fsac, mode: "0700"}
+      - {path: storage-fsac/persistent_state, mode: "0700"}
+    bb_directories_worker:
+      - {path: worker, mode: "0777"}
+      - {path: worker/build, mode: "0777"}
+      - {path: worker/cache, mode: "0700"}
+      - {path: runner-bin, mode: "0755"}
+
+- name: Configuration
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ bb_root }}/config/{{ item }}"
+    mode: "0644"
+  loop:
+    - common.libsonnet
+    - topology.libsonnet
+    - frontend.jsonnet
+    - storage.jsonnet
+    - scheduler.jsonnet
+    - worker.jsonnet
+    - runner.jsonnet
+    - docker-compose.yml
+  register: bb_config
+
+- name: Start the services of this host
+  ansible.builtin.command:
+    cmd: docker compose --project-name buildbarn --file {{ bb_root }}/config/docker-compose.yml up --detach --remove-orphans {{ '--force-recreate' if bb_config.changed else '' }}
+  register: bb_up
+  tags: [start]
+  changed_when: "'Started' in bb_up.stderr or 'Recreated' in bb_up.stderr or 'Created' in bb_up.stderr"

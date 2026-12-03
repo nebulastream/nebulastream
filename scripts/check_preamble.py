@@ -89,6 +89,7 @@ INGORED_ENDINGS = {
     "gitkeep",
     "gitattributes",
     "bazelversion",
+    "j2",
     "html",
     "scss",
 }
@@ -141,7 +142,7 @@ if __name__ == "__main__":
                 if not re.match(pattern, content, re.DOTALL):
                     print(f'{COLOR_RED_BOLD}Error{COLOR_RESET}: file lacks license preamble followed by #pragma once: {filename}:1')
                     result = False
-        elif filename.endswith("CMakeLists.txt") or suffix in {"cmake", "bazel", "bzl", "BUILD", "bazelrc"}:
+        elif filename.endswith("CMakeLists.txt") or suffix in {"cmake", "bazel", "bzl", "BUILD", "bazelrc"} or (suffix == "yml" and not filename.startswith(".github")):
             with open(filename, "r", encoding="utf-8") as fp:
                 content = fp.read()
                 if not content.startswith(license_text_cmake):
