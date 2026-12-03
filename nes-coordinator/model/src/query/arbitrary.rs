@@ -58,7 +58,7 @@ impl Arbitrary for CreateQueryWithRefs {
             vec(any::<u8>(), 0..8),
         );
         (
-            CreateWorker::topology_dag(1..=MAX_WORKERS),
+            CreateWorker::topology(1..=MAX_WORKERS),
             vec(placement, 1..=MAX_NUM_FRAGMENTS),
             any::<CreateLogicalSource>(),
             select(ConnectorKind::iter().collect::<Vec<_>>()),

@@ -211,7 +211,7 @@ mod tests {
 
     #[proptest(async = "tokio")]
     async fn data_addr_unique(
-        #[strategy(CreateWorker::topology_dag(2))] mut workers: Vec<CreateWorker>,
+        #[strategy(CreateWorker::topology(2))] mut workers: Vec<CreateWorker>,
     ) {
         workers[1].data_addr = workers[0].data_addr.clone();
         let db = Database::for_test().await;
@@ -233,7 +233,7 @@ mod tests {
 
     #[proptest(async = "tokio")]
     async fn managed_workers(
-        #[strategy(CreateWorker::topology_dag(2..=32))] workers: Vec<CreateWorker>,
+        #[strategy(CreateWorker::topology(2..=32))] workers: Vec<CreateWorker>,
     ) {
         let db = Database::for_test().await;
         for w in &workers {
@@ -258,7 +258,7 @@ mod tests {
 
     #[proptest(async = "tokio")]
     async fn placeable_workers(
-        #[strategy(CreateWorker::topology_dag(1..=16))] workers: Vec<CreateWorker>,
+        #[strategy(CreateWorker::topology(1..=16))] workers: Vec<CreateWorker>,
         #[strategy(vec((select(WorkerState::iter().collect::<Vec<_>>()), select(DesiredWorkerState::iter().collect::<Vec<_>>())), 16))]
         states: Vec<(WorkerState, DesiredWorkerState)>,
     ) {
