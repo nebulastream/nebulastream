@@ -75,20 +75,6 @@ public:
         , numberOfFields(fieldNames.size())
         , nullValues({""})
     {
-        deserializerTypes[DataType::Type::UINT8] = "DefaultUINT8";
-        deserializerTypes[DataType::Type::UINT16] = "DefaultUINT16";
-        deserializerTypes[DataType::Type::UINT32] = "DefaultUINT32";
-        deserializerTypes[DataType::Type::UINT64] = "DefaultUINT64";
-        deserializerTypes[DataType::Type::INT8] = "DefaultINT8";
-        deserializerTypes[DataType::Type::INT16] = "DefaultINT16";
-        deserializerTypes[DataType::Type::INT32] = "DefaultINT32";
-        deserializerTypes[DataType::Type::INT64] = "DefaultINT64";
-        deserializerTypes[DataType::Type::FLOAT32] = "DefaultF32";
-        deserializerTypes[DataType::Type::FLOAT64] = "DefaultF64";
-        deserializerTypes[DataType::Type::BOOLEAN] = "DefaultBOOL";
-        deserializerTypes[DataType::Type::CHAR] = "DefaultCHAR";
-        deserializerTypes[DataType::Type::VARSIZED] = "DefaultVARSIZED";
-
         /// Override the datatype defaults for the fields that the user configured a deserializer for
         fieldDeserializerTypes = parseValueDeserializerOverrides(deserializerOverrides, fieldNames);
     }

@@ -53,9 +53,9 @@ public:
     /// NOLINTNEXTLINE(readability-identifier-naming)
     static LogicalFunctionRegistryReturnType createOCTET_LENGTH(LogicalFunctionRegistryArguments arguments);
     [[nodiscard]] static std::expected<NESType, Exception> inferResultType(const NESType& input);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return logicalFunctionFunctor<&OctetLengthLogicalFunction::createOCTET_LENGTH, &OctetLengthLogicalFunction::inferResultType>(NAME);
+        return logicalFunctionTypeConstructor<&OctetLengthLogicalFunction::createOCTET_LENGTH, &OctetLengthLogicalFunction::inferResultType>(NAME);
     }
 
 private:

@@ -116,14 +116,14 @@ struct ModelBackendNESType
     }
 };
 
-struct ModelBackendFunctor
+struct ModelBackendTypeConstructor
 {
     Identifier backendName;
     ModelFactoryFn factory;
 
     [[nodiscard]] const ModelFactoryFn& getRegistryEntry() const noexcept { return factory; }
     [[nodiscard]] static ExpectedNESTypeArguments getExpectedArguments() { return ExpectedNESTypeArguments{}; }
-    bool operator==(const ModelBackendFunctor& other) const { return backendName == other.backendName; }
+    bool operator==(const ModelBackendTypeConstructor& other) const { return backendName == other.backendName; }
 
     [[nodiscard]] std::expected<NESType, Exception> instantiate(const NESTypeParameters&) const
     {
@@ -256,9 +256,9 @@ std::vector<NamedNESParametrizedTypeClass> ModelRegistry::getParametrizedTypeCla
     return {NamedNESParametrizedTypeClass::constant(QualifiedIdentifier::parse("ML_MODEL"), mlModelTypeClass())};
 }
 
-NESFunctor makeModelFunctor(const std::string_view key, ModelFactoryFn factory)
+NESTypeConstructor makeModelTypeConstructor(const std::string_view key, ModelFactoryFn factory)
 {
-    return NESFunctor{ModelBackendFunctor{.backendName = Identifier::parse(std::string{key}), .factory = std::move(factory)}};
+    return NESTypeConstructor{ModelBackendTypeConstructor{.backendName = Identifier::parse(std::string{key}), .factory = std::move(factory)}};
 }
 
 }

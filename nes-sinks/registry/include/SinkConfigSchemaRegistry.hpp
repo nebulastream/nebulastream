@@ -80,6 +80,6 @@ public:
     }
 };
 
-NESFunctor makeSinkConfigSchemaFunctor(std::string_view sinkTypeName, SinkConfigSchemaProviderFn provider);
+NESTypeConstructor makeSinkConfigSchemaTypeConstructor(std::string_view sinkTypeName, SinkConfigSchemaProviderFn provider);
 
 }

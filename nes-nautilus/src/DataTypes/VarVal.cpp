@@ -22,6 +22,7 @@
 #include <variant>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/DataTypesUtil.hpp>
+#include <DataTypes/NautilusPhysicalTypeTrait.hpp>
 #include <DataTypes/VariableSizedData.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <nautilus/select.hpp>
@@ -115,53 +116,29 @@ VarVal::operator bool() const
     return retValue;
 }
 
+VarVal VarVal::castToType(const NESType& type) const
+{
+    ensureNautilusPhysicalTypeTraitsRegistered();
+    if (const auto* trait = type.tryGetTypeTrait<NautilusPhysicalTypeTrait>(); trait != nullptr && trait->castFrom)
+    {
+        return trait->castFrom(*this);
+    }
+    throw UnknownDataType("Not supporting casting to NESType '{}'.", type);
+}
+
 VarVal VarVal::castToType(const DataType::Type type) const
 {
-    switch (type)
-    {
-        case DataType::Type::CHAR: {
-            return {getRawValueAs<nautilus::val<char>>(), nullable, null};
-        }
-        case DataType::Type::BOOLEAN: {
-            return {getRawValueAs<nautilus::val<bool>>(), nullable, null};
-        }
-        case DataType::Type::INT8: {
-            return {getRawValueAs<nautilus::val<int8_t>>(), nullable, null};
-        }
-        case DataType::Type::INT16: {
-            return {getRawValueAs<nautilus::val<int16_t>>(), nullable, null};
-        }
-        case DataType::Type::INT32: {
-            return {getRawValueAs<nautilus::val<int32_t>>(), nullable, null};
-        }
-        case DataType::Type::INT64: {
-            return {getRawValueAs<nautilus::val<int64_t>>(), nullable, null};
-        }
-        case DataType::Type::UINT8: {
-            return {getRawValueAs<nautilus::val<uint8_t>>(), nullable, null};
-        }
-        case DataType::Type::UINT16: {
-            return {getRawValueAs<nautilus::val<uint16_t>>(), nullable, null};
-        }
-        case DataType::Type::UINT32: {
-            return {getRawValueAs<nautilus::val<uint32_t>>(), nullable, null};
-        }
-        case DataType::Type::UINT64: {
-            return {getRawValueAs<nautilus::val<uint64_t>>(), nullable, null};
-        }
-        case DataType::Type::FLOAT32: {
-            return {getRawValueAs<nautilus::val<float>>(), nullable, null};
-        }
-        case DataType::Type::FLOAT64: {
-            return {getRawValueAs<nautilus::val<double>>(), nullable, null};
-        }
-        case DataType::Type::VARSIZED: {
-            return {getRawValueAs<VariableSizedData>(), nullable, null};
-        }
-        case DataType::Type::UNDEFINED:
-            throw UnknownDataType("Not supporting reading {} data type from memory.", magic_enum::enum_name(type));
-    }
-    std::unreachable();
+    return castToType(DataType{type, DataType::NULLABLE::NOT_NULLABLE}.toNESType());
+}
+
+VarVal VarVal::readNonNullableVarValFromMemory(const nautilus::val<int8_t*>& memRef, const NESType& type)
+{
+    ensureNautilusPhysicalTypeTraitsRegistered();
+    const auto* trait = type.tryGetTypeTrait<NautilusPhysicalTypeTrait>();
+    PRECONDITION(
+        trait == nullptr || not trait->isNullable,
+        "This function can only be called if the data type is not nullable. Please use readVarValFromMemory instead!");
+    return VarVal::readVarValFromMemory(memRef, type, nautilus::val<bool>(false));
 }
 
 VarVal VarVal::readNonNullableVarValFromMemory(const nautilus::val<int8_t*>& memRef, const DataType type)
@@ -173,51 +150,19 @@ VarVal VarVal::readNonNullableVarValFromMemory(const nautilus::val<int8_t*>& mem
     return VarVal::readVarValFromMemory(memRef, type, nautilus::val<bool>(false));
 }
 
+VarVal VarVal::readVarValFromMemory(const nautilus::val<int8_t*>& memRef, const NESType& type, const nautilus::val<bool>& null)
+{
+    ensureNautilusPhysicalTypeTraitsRegistered();
+    if (const auto* trait = type.tryGetTypeTrait<NautilusPhysicalTypeTrait>(); trait != nullptr && trait->readFromMemory)
+    {
+        return trait->readFromMemory(memRef, trait->isNullable, null);
+    }
+    throw UnknownDataType("Not supporting reading NESType '{}' from memory.", type);
+}
+
 VarVal VarVal::readVarValFromMemory(const nautilus::val<int8_t*>& memRef, const DataType type, const nautilus::val<bool>& null)
 {
-    switch (type.type)
-    {
-        case DataType::Type::BOOLEAN: {
-            return {readValueFromMemRef<bool>(memRef), type.nullable, null};
-        }
-        case DataType::Type::INT8: {
-            return {readValueFromMemRef<int8_t>(memRef), type.nullable, null};
-        }
-        case DataType::Type::INT16: {
-            return {readValueFromMemRef<int16_t>(memRef), type.nullable, null};
-        }
-        case DataType::Type::INT32: {
-            return {readValueFromMemRef<int32_t>(memRef), type.nullable, null};
-        }
-        case DataType::Type::INT64: {
-            return {readValueFromMemRef<int64_t>(memRef), type.nullable, null};
-        }
-        case DataType::Type::CHAR: {
-            return {readValueFromMemRef<char>(memRef), type.nullable, null};
-        }
-        case DataType::Type::UINT8: {
-            return {readValueFromMemRef<uint8_t>(memRef), type.nullable, null};
-        }
-        case DataType::Type::UINT16: {
-            return {readValueFromMemRef<uint16_t>(memRef), type.nullable, null};
-        }
-        case DataType::Type::UINT32: {
-            return {readValueFromMemRef<uint32_t>(memRef), type.nullable, null};
-        }
-        case DataType::Type::UINT64: {
-            return {readValueFromMemRef<uint64_t>(memRef), type.nullable, null};
-        }
-        case DataType::Type::FLOAT32: {
-            return {readValueFromMemRef<float>(memRef), type.nullable, null};
-        }
-        case DataType::Type::FLOAT64: {
-            return {readValueFromMemRef<double>(memRef), type.nullable, null};
-        }
-        case DataType::Type::VARSIZED:
-        case DataType::Type::UNDEFINED:
-            throw UnknownDataType("Not supporting reading {} data type from memory.", magic_enum::enum_name(type.type));
-    }
-    std::unreachable();
+    return readVarValFromMemory(memRef, type.toNESType(), null);
 }
 
 VarVal VarVal::select(const nautilus::val<bool>& condition, const VarVal& trueValue, const VarVal& falseValue)

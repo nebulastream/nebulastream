@@ -31,7 +31,7 @@
 #
 # create_runtime_registry(<name> <target>
 #     ENTRY_TEMPLATE <expr>
-#     [FUNCTOR_TEMPLATE <expr>]       # optional NESFunctor expression wrapping ENTRY_TEMPLATE
+#     [TYPE_CONSTRUCTOR_TEMPLATE <expr>]       # optional NESTypeConstructor expression wrapping ENTRY_TEMPLATE
 #     [REGISTRY_CLASS <class>]        # defaults to ${name}Registry
 #     [REGISTRY_HEADER <header>]      # defaults to ${REGISTRY_CLASS}.hpp
 #     [HEADER_TEMPLATE <header>]      # per-plugin header to #include; supports ${PLUGIN_NAME}
@@ -50,7 +50,7 @@
 function(create_runtime_registry name target)
     # PARSE_ARGV (not ${ARGN}) so that ENTRY_TEMPLATE values containing semicolons
     # (C++ statements) survive argument parsing without being split as lists.
-    cmake_parse_arguments(PARSE_ARGV 2 ARG "" "ENTRY_TEMPLATE;FUNCTOR_TEMPLATE;REGISTRY_CLASS;REGISTRY_HEADER;HEADER_TEMPLATE;GLUE_SUFFIX" "EXTRA_INCLUDES;INCLUDE_DIRS")
+    cmake_parse_arguments(PARSE_ARGV 2 ARG "" "ENTRY_TEMPLATE;TYPE_CONSTRUCTOR_TEMPLATE;REGISTRY_CLASS;REGISTRY_HEADER;HEADER_TEMPLATE;GLUE_SUFFIX" "EXTRA_INCLUDES;INCLUDE_DIRS")
 
     if(NOT TARGET ${target})
         message(FATAL_ERROR "create_runtime_registry(${name} ${target}): target '${target}' does not exist. Call add_library(${target}) before create_runtime_registry().")
@@ -155,7 +155,7 @@ const auto collected${name}Registry = [] {
     set_property(GLOBAL PROPERTY "${name}_RUNTIME_REGISTRY_CLASS" "${ARG_REGISTRY_CLASS}")
     set_property(GLOBAL PROPERTY "${name}_RUNTIME_REGISTRY_HEADER" "${ARG_REGISTRY_HEADER}")
     set_property(GLOBAL PROPERTY "${name}_RUNTIME_REGISTRY_ENTRY_TEMPLATE" "${ARG_ENTRY_TEMPLATE}")
-    set_property(GLOBAL PROPERTY "${name}_RUNTIME_REGISTRY_FUNCTOR_TEMPLATE" "${ARG_FUNCTOR_TEMPLATE}")
+    set_property(GLOBAL PROPERTY "${name}_RUNTIME_REGISTRY_TYPE_CONSTRUCTOR_TEMPLATE" "${ARG_TYPE_CONSTRUCTOR_TEMPLATE}")
     set_property(GLOBAL PROPERTY "${name}_RUNTIME_REGISTRY_HEADER_TEMPLATE" "${ARG_HEADER_TEMPLATE}")
     set_property(GLOBAL PROPERTY "${name}_RUNTIME_REGISTRY_EXTRA_INCLUDES" "${ARG_EXTRA_INCLUDES}")
 endfunction()
@@ -262,15 +262,15 @@ endfunction()
 # Renders the EntryProvision expression shared by the built-in and dynamic glue shapes.
 # Placeholders (${REGISTRY_CLASS}, ${KEY}, ${PLUGIN_NAME}) are substituted by the caller;
 # ${indent} is prepended to the continuation lines.
-function(_runtime_registry_render_entry_provision out_var entry_template functor_template optional_literal indent)
-    if(functor_template)
-        set(functor_expr "${functor_template}")
+function(_runtime_registry_render_entry_provision out_var entry_template type_constructor_template optional_literal indent)
+    if(type_constructor_template)
+        set(type_constructor_expr "${type_constructor_template}")
     else()
-        set(functor_expr "makeDefaultNullaryRegistryFunctor<\${REGISTRY_CLASS}>(\${REGISTRY_CLASS}::EntryType{${entry_template}})")
+        set(type_constructor_expr "makeDefaultNullaryRegistryTypeConstructor<\${REGISTRY_CLASS}>(\${REGISTRY_CLASS}::EntryType{${entry_template}})")
     endif()
     set(${out_var}
 "EntryProvision{
-${indent}    .correspondingFunctor = NamedNESFunctor{QualifiedIdentifier::parse(\"\${KEY}\"), ${functor_expr}},
+${indent}    .correspondingTypeConstructor = NamedNESTypeConstructor{QualifiedIdentifier::parse(\"\${KEY}\"), ${type_constructor_expr}},
 ${indent}    .registryName = QualifiedIdentifier::parse(\"\${REGISTRY_CLASS}\"),
 ${indent}    .optional = ${optional_literal}}" PARENT_SCOPE)
 endfunction()
@@ -283,7 +283,7 @@ function(_add_registry_entry_impl registry plugin_name registry_key header_overr
     get_property(registry_class GLOBAL PROPERTY "${registry}_RUNTIME_REGISTRY_CLASS")
     get_property(registry_header GLOBAL PROPERTY "${registry}_RUNTIME_REGISTRY_HEADER")
     get_property(entry_template GLOBAL PROPERTY "${registry}_RUNTIME_REGISTRY_ENTRY_TEMPLATE")
-    get_property(functor_template GLOBAL PROPERTY "${registry}_RUNTIME_REGISTRY_FUNCTOR_TEMPLATE")
+    get_property(type_constructor_template GLOBAL PROPERTY "${registry}_RUNTIME_REGISTRY_TYPE_CONSTRUCTOR_TEMPLATE")
     get_property(header_template GLOBAL PROPERTY "${registry}_RUNTIME_REGISTRY_HEADER_TEMPLATE")
     get_property(extra_includes GLOBAL PROPERTY "${registry}_RUNTIME_REGISTRY_EXTRA_INCLUDES")
 
@@ -300,7 +300,7 @@ function(_add_registry_entry_impl registry plugin_name registry_key header_overr
         string(APPEND includes "\n#include <${include_path}>")
     endif()
 
-    _runtime_registry_render_entry_provision(entry_provision "${entry_template}" "${functor_template}" "${optional_literal}" "    ")
+    _runtime_registry_render_entry_provision(entry_provision "${entry_template}" "${type_constructor_template}" "${optional_literal}" "    ")
 
     # Disambiguate the generated TU and its collector symbol by the registry key rather than
     # the plugin name: the key is unique within a registry, which lets a single C++ type
@@ -343,3 +343,38 @@ const auto collected_${registry_key_identifier}_\${REGISTRY} = [] {
     file(WRITE ${glue_path} "${glue_content}")
     target_sources(${glue_lib} PRIVATE "${glue_path}")
 endfunction()
+
+# Attaches a hand-written plugin describer source file (which registers external TypeTraits,
+# derived trait rules, or custom provisions into BuiltinPlugins) to `target` using the same
+# WHOLE_ARCHIVE + COMPILE_ONLY glue pattern as create_runtime_registry, so static linkers keep
+# its collector TU alive without creating link cycles.
+#
+# add_plugin_describer(<name> <target> SOURCES <file>...)
+function(add_plugin_describer name target)
+    cmake_parse_arguments(PARSE_ARGV 2 ARG "" "" "SOURCES;INCLUDE_DIRS")
+
+    if(NOT TARGET ${target})
+        message(FATAL_ERROR "add_plugin_describer(${name} ${target}): target '${target}' does not exist.")
+    endif()
+    if(NOT ARG_SOURCES)
+        message(FATAL_ERROR "add_plugin_describer(${name} ${target}): SOURCES must be provided.")
+    endif()
+
+    set(glue_lib "${target}-${name}-describer")
+    add_library(${glue_lib} STATIC ${ARG_SOURCES})
+    set_target_properties(${glue_lib} PROPERTIES LINKER_LANGUAGE CXX)
+    if(ARG_INCLUDE_DIRS)
+        target_include_directories(${glue_lib} PRIVATE ${ARG_INCLUDE_DIRS})
+    endif()
+
+    get_target_property(owner_type ${target} TYPE)
+    if(owner_type STREQUAL "EXECUTABLE")
+        target_link_libraries(${glue_lib} PRIVATE $<COMPILE_ONLY:${target}> $<COMPILE_ONLY:nes-common>)
+        target_link_libraries(${target} PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,${glue_lib}>)
+    else()
+        target_link_libraries(${glue_lib} PRIVATE $<COMPILE_ONLY:${target}> $<COMPILE_ONLY:nes-common>)
+        add_dependencies(${glue_lib} ${target})
+        target_link_libraries(${target} INTERFACE $<LINK_LIBRARY:WHOLE_ARCHIVE,${glue_lib}>)
+    endif()
+endfunction()
+

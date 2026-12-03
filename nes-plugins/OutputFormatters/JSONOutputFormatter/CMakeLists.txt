@@ -13,9 +13,13 @@
 include(${PROJECT_SOURCE_DIR}/cmake/RuntimeRegistrationUtil.cmake)
 
 # One implementation library serving all registries this plugin participates in.
-add_library(json_output_formatter_plugin STATIC JSONOutputFormatter.cpp)
+add_library(json_output_formatter_plugin STATIC
+        JSONOutputFormatter.cpp
+        JSONValueSerializerTypeTraits.cpp)
 target_link_libraries(json_output_formatter_plugin PRIVATE nes-output-formatters)
 target_include_directories(json_output_formatter_plugin PUBLIC include ${CMAKE_CURRENT_SOURCE_DIR})
+add_plugin_describer(JSONValueSerializerTypeTraits json_output_formatter_plugin
+        SOURCES JSONValueSerializerTypeTraitsPlugin.cpp)
 
 find_package(simdjson CONFIG REQUIRED)
 target_link_libraries(json_output_formatter_plugin PRIVATE simdjson::simdjson)

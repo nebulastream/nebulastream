@@ -65,7 +65,7 @@ constexpr auto MqttSink = "MQTTSink";
 /// Sink type that writes a checksum over its rows instead of the rows.
 constexpr auto ChecksumSink = "ChecksumSink";
 
-/// Table-valued operator & model functor names.
+/// Table-valued operator & model type constructor names.
 constexpr auto ModelInference = "MODEL_INFERENCE";
 constexpr auto OpenVinoModel = "OPENVINO_MODEL";
 

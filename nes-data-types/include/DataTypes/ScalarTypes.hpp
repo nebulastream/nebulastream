@@ -56,7 +56,7 @@ struct BooleanType
 
     [[nodiscard]] static NESType makeNESType();
     [[nodiscard]] static NESValue createValue(bool value);
-    [[nodiscard]] static NESFunctor functor();
+    [[nodiscard]] static NESTypeConstructor typeConstructor();
 };
 
 struct CharType
@@ -69,7 +69,7 @@ struct CharType
 
     [[nodiscard]] static NESType makeNESType();
     [[nodiscard]] static NESValue createValue(char value);
-    [[nodiscard]] static NESFunctor functor();
+    [[nodiscard]] static NESTypeConstructor typeConstructor();
 };
 
 struct Int8Type
@@ -82,7 +82,7 @@ struct Int8Type
 
     [[nodiscard]] static NESType makeNESType();
     [[nodiscard]] static NESValue createValue(int8_t value);
-    [[nodiscard]] static NESFunctor functor();
+    [[nodiscard]] static NESTypeConstructor typeConstructor();
 };
 
 struct Int16Type
@@ -95,7 +95,7 @@ struct Int16Type
 
     [[nodiscard]] static NESType makeNESType();
     [[nodiscard]] static NESValue createValue(int16_t value);
-    [[nodiscard]] static NESFunctor functor();
+    [[nodiscard]] static NESTypeConstructor typeConstructor();
 };
 
 struct Int32Type
@@ -108,7 +108,7 @@ struct Int32Type
 
     [[nodiscard]] static NESType makeNESType();
     [[nodiscard]] static NESValue createValue(int32_t value);
-    [[nodiscard]] static NESFunctor functor();
+    [[nodiscard]] static NESTypeConstructor typeConstructor();
 };
 
 struct Int64Type
@@ -121,7 +121,7 @@ struct Int64Type
 
     [[nodiscard]] static NESType makeNESType();
     [[nodiscard]] static NESValue createValue(int64_t value);
-    [[nodiscard]] static NESFunctor functor();
+    [[nodiscard]] static NESTypeConstructor typeConstructor();
 };
 
 struct UInt8Type
@@ -134,7 +134,7 @@ struct UInt8Type
 
     [[nodiscard]] static NESType makeNESType();
     [[nodiscard]] static NESValue createValue(uint8_t value);
-    [[nodiscard]] static NESFunctor functor();
+    [[nodiscard]] static NESTypeConstructor typeConstructor();
 };
 
 struct UInt16Type
@@ -147,7 +147,7 @@ struct UInt16Type
 
     [[nodiscard]] static NESType makeNESType();
     [[nodiscard]] static NESValue createValue(uint16_t value);
-    [[nodiscard]] static NESFunctor functor();
+    [[nodiscard]] static NESTypeConstructor typeConstructor();
 };
 
 struct UInt32Type
@@ -160,7 +160,7 @@ struct UInt32Type
 
     [[nodiscard]] static NESType makeNESType();
     [[nodiscard]] static NESValue createValue(uint32_t value);
-    [[nodiscard]] static NESFunctor functor();
+    [[nodiscard]] static NESTypeConstructor typeConstructor();
 };
 
 struct UInt64Type
@@ -173,7 +173,7 @@ struct UInt64Type
 
     [[nodiscard]] static NESType makeNESType();
     [[nodiscard]] static NESValue createValue(uint64_t value);
-    [[nodiscard]] static NESFunctor functor();
+    [[nodiscard]] static NESTypeConstructor typeConstructor();
 };
 
 struct Float32Type
@@ -186,7 +186,7 @@ struct Float32Type
 
     [[nodiscard]] static NESType makeNESType();
     [[nodiscard]] static NESValue createValue(float value);
-    [[nodiscard]] static NESFunctor functor();
+    [[nodiscard]] static NESTypeConstructor typeConstructor();
 };
 
 struct Float64Type
@@ -199,7 +199,7 @@ struct Float64Type
 
     [[nodiscard]] static NESType makeNESType();
     [[nodiscard]] static NESValue createValue(double value);
-    [[nodiscard]] static NESFunctor functor();
+    [[nodiscard]] static NESTypeConstructor typeConstructor();
 };
 
 struct VarSizedType
@@ -212,7 +212,7 @@ struct VarSizedType
 
     [[nodiscard]] static NESType makeNESType();
     [[nodiscard]] static NESValue createValue(std::string value);
-    [[nodiscard]] static NESFunctor functor();
+    [[nodiscard]] static NESTypeConstructor typeConstructor();
 };
 
 struct UndefinedType
@@ -223,7 +223,7 @@ struct UndefinedType
     bool operator==(const UndefinedType&) const = default;
 
     [[nodiscard]] static NESType makeNESType();
-    [[nodiscard]] static NESFunctor functor();
+    [[nodiscard]] static NESTypeConstructor typeConstructor();
 };
 
 /// Instantiated `OPTIONAL(INNER_TYPE)` algebraic type constructor wrapping `innerType` with nullability.
@@ -233,12 +233,13 @@ struct OptionalType
 
     bool operator==(const OptionalType& other) const = default;
     [[nodiscard]] const NESType& getInnerType() const noexcept { return innerType; }
+    [[nodiscard]] std::string toString() const;
     [[nodiscard]] std::expected<ExplicitAny, Exception> construct(const NESValueParameters& params) const;
     [[nodiscard]] bool equalsValue(const ExplicitAny& lhs, const ExplicitAny& rhs) const;
 
     [[nodiscard]] static NESType make(NESType innerType);
     [[nodiscard]] static NESValue createNullValue(NESType innerType);
-    [[nodiscard]] static NESFunctor functor();
+    [[nodiscard]] static NESTypeConstructor typeConstructor();
 };
 
 /// Helpers for inspecting and conditionally wrapping `OptionalType` on scalar `NESType`s.

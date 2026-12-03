@@ -13,8 +13,15 @@
 */
 
 #include <Traits/Trait.hpp>
+#include <TraitUnreflectionRegistry.hpp>
 
 namespace NES
 {
+
+TraitUnreflectionRegistry& TraitUnreflectionRegistry::instance()
+{
+    static TraitUnreflectionRegistry inst;
+    return inst;
+}
 
 }

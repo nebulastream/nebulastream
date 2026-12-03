@@ -50,9 +50,9 @@ public:
 
     static LogicalFunctionRegistryReturnType createFloor(LogicalFunctionRegistryArguments arguments);
     [[nodiscard]] static std::expected<NESType, Exception> inferResultType(const NESType& input);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return logicalFunctionFunctor<&FloorLogicalFunction::createFloor, &FloorLogicalFunction::inferResultType>(NAME);
+        return logicalFunctionTypeConstructor<&FloorLogicalFunction::createFloor, &FloorLogicalFunction::inferResultType>(NAME);
     }
 
 private:

@@ -49,9 +49,9 @@ public:
 
     static AggregationLogicalFunctionRegistryReturnType create(AggregationLogicalFunctionRegistryArguments arguments);
     [[nodiscard]] static std::expected<NESType, Exception> inferAggregateType(const NESType& input);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return aggregationLogicalFunctionFunctor<
+        return aggregationLogicalFunctionTypeConstructor<
             &MaxAggregationLogicalFunction::create,
             &MaxAggregationLogicalFunction::inferAggregateType>(NAME);
     }

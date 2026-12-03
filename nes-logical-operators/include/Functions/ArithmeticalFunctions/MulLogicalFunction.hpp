@@ -50,9 +50,9 @@ public:
 
     static LogicalFunctionRegistryReturnType createMul(LogicalFunctionRegistryArguments arguments);
     [[nodiscard]] static std::expected<NESType, Exception> inferResultType(const NESType& left, const NESType& right);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return logicalFunctionFunctor<&MulLogicalFunction::createMul, &MulLogicalFunction::inferResultType>(NAME);
+        return logicalFunctionTypeConstructor<&MulLogicalFunction::createMul, &MulLogicalFunction::inferResultType>(NAME);
     }
 
 private:

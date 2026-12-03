@@ -71,23 +71,23 @@ public:
     [[nodiscard]] static std::expected<NESType, Exception> inferResultType(const NESType& input);
 
     /// NOLINTNEXTLINE(readability-identifier-naming)
-    [[nodiscard]] static NESFunctor functorDay_Of()
+    [[nodiscard]] static NESTypeConstructor typeConstructorDay_Of()
     {
-        return logicalFunctionFunctor<
+        return logicalFunctionTypeConstructor<
             &ExtractFromTimestampLogicalFunction::createDay_Of,
             &ExtractFromTimestampLogicalFunction::inferResultType>("Day_Of");
     }
     /// NOLINTNEXTLINE(readability-identifier-naming)
-    [[nodiscard]] static NESFunctor functorMonth_Of()
+    [[nodiscard]] static NESTypeConstructor typeConstructorMonth_Of()
     {
-        return logicalFunctionFunctor<
+        return logicalFunctionTypeConstructor<
             &ExtractFromTimestampLogicalFunction::createMonth_Of,
             &ExtractFromTimestampLogicalFunction::inferResultType>("Month_Of");
     }
     /// NOLINTNEXTLINE(readability-identifier-naming)
-    [[nodiscard]] static NESFunctor functorYear_Of()
+    [[nodiscard]] static NESTypeConstructor typeConstructorYear_Of()
     {
-        return logicalFunctionFunctor<
+        return logicalFunctionTypeConstructor<
             &ExtractFromTimestampLogicalFunction::createYear_Of,
             &ExtractFromTimestampLogicalFunction::inferResultType>("Year_Of");
     }

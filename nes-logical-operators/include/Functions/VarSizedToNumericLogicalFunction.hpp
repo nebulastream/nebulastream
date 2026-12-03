@@ -50,9 +50,9 @@ public:
     [[nodiscard]] std::string explain(ExplainVerbosity verbosity) const;
 
     static LogicalFunctionRegistryReturnType createVarSizedToNumeric(LogicalFunctionRegistryArguments arguments);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return internalLogicalFunctionFunctor<&VarSizedToNumericLogicalFunction::createVarSizedToNumeric>(NAME);
+        return internalLogicalFunctionTypeConstructor<&VarSizedToNumericLogicalFunction::createVarSizedToNumeric>(NAME);
     }
 
 private:

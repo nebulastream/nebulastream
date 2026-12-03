@@ -50,9 +50,9 @@ public:
 
     static LogicalFunctionRegistryReturnType createDiv(LogicalFunctionRegistryArguments arguments);
     [[nodiscard]] static std::expected<NESType, Exception> inferResultType(const NESType& left, const NESType& right);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return logicalFunctionFunctor<&DivLogicalFunction::createDiv, &DivLogicalFunction::inferResultType>(NAME);
+        return logicalFunctionTypeConstructor<&DivLogicalFunction::createDiv, &DivLogicalFunction::inferResultType>(NAME);
     }
 
 private:

@@ -50,9 +50,9 @@ public:
 
     static LogicalFunctionRegistryReturnType createMod(LogicalFunctionRegistryArguments arguments);
     [[nodiscard]] static std::expected<NESType, Exception> inferResultType(const NESType& left, const NESType& right);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return logicalFunctionFunctor<&ModuloLogicalFunction::createMod, &ModuloLogicalFunction::inferResultType>(NAME);
+        return logicalFunctionTypeConstructor<&ModuloLogicalFunction::createMod, &ModuloLogicalFunction::inferResultType>(NAME);
     }
 
 private:

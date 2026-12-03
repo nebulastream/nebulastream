@@ -50,9 +50,9 @@ public:
 
     static LogicalFunctionRegistryReturnType createAbs(LogicalFunctionRegistryArguments arguments);
     [[nodiscard]] static std::expected<NESType, Exception> inferResultType(const NESType& input);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return logicalFunctionFunctor<&AbsoluteLogicalFunction::createAbs, &AbsoluteLogicalFunction::inferResultType>(NAME);
+        return logicalFunctionTypeConstructor<&AbsoluteLogicalFunction::createAbs, &AbsoluteLogicalFunction::inferResultType>(NAME);
     }
 
 private:

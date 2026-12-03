@@ -65,9 +65,9 @@ public:
 
     static LogicalFunctionRegistryReturnType createConditional(LogicalFunctionRegistryArguments arguments);
     [[nodiscard]] static std::expected<NESType, Exception> inferResultType(std::span<const NESType> args);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return logicalFunctionFunctor<&ConditionalLogicalFunction::createConditional, &ConditionalLogicalFunction::inferResultType>(NAME);
+        return logicalFunctionTypeConstructor<&ConditionalLogicalFunction::createConditional, &ConditionalLogicalFunction::inferResultType>(NAME);
     }
 
 private:

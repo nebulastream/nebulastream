@@ -24,6 +24,7 @@
 #include <Interface/PagedVector/PagedVectorRef.hpp>
 #include <Interface/Record.hpp>
 #include <Plugins/PluginDescriptor.hpp>
+#include <Types/NESType.hpp>
 #include <Util/RuntimeRegistry.hpp>
 
 namespace NES
@@ -39,6 +40,8 @@ struct AggregationPhysicalFunctionRegistryArguments
     Record::RecordFieldIdentifier resultFieldIdentifier;
     std::optional<std::shared_ptr<PagedVectorTupleLayout>> tupleLayout;
     bool includeNullValues;
+    std::optional<NESType> inputNESType = std::nullopt;
+    std::optional<NESType> resultNESType = std::nullopt;
 };
 
 using AggregationPhysicalFunctionFn

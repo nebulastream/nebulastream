@@ -20,6 +20,12 @@
 
 namespace NES
 {
+LogicalFunctionUnreflectionRegistry& LogicalFunctionUnreflectionRegistry::instance()
+{
+    static LogicalFunctionUnreflectionRegistry inst;
+    return inst;
+}
+
 Reflected Reflector<TypedLogicalFunction<>>::operator()(const TypedLogicalFunction<>& function, const ReflectionContext& context) const
 {
     return context.reflect(

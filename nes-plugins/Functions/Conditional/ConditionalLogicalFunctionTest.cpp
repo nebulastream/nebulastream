@@ -100,7 +100,7 @@ TEST(ConditionalLogicalFunctionTest, TypeLevelInferenceSupportsCustomScalarTypes
     const auto vec2f = NESType{CustomVec2fType{}}.withTypeTrait(ScalarTypeTrait{});
     const auto optVec2f = OptionalType::make(vec2f);
 
-    const auto inferredExp = ConditionalLogicalFunction::functor().instantiate(
+    const auto inferredExp = ConditionalLogicalFunction::typeConstructor().instantiate(
         NESTypeParameters::fromTypes({BooleanType::makeNESType(), optVec2f, vec2f}));
     ASSERT_TRUE(inferredExp.has_value());
     ASSERT_NE(inferredExp->tryGetTypeTrait<LogicalFunctionTypeTrait>(), nullptr);
@@ -108,11 +108,11 @@ TEST(ConditionalLogicalFunctionTest, TypeLevelInferenceSupportsCustomScalarTypes
 
     /// Mismatched branch type or non-boolean condition fails cleanly via std::expected
     EXPECT_FALSE(
-        ConditionalLogicalFunction::functor()
+        ConditionalLogicalFunction::typeConstructor()
             .instantiate(NESTypeParameters::fromTypes({Int32Type::makeNESType(), vec2f, vec2f}))
             .has_value());
     EXPECT_FALSE(
-        ConditionalLogicalFunction::functor()
+        ConditionalLogicalFunction::typeConstructor()
             .instantiate(NESTypeParameters::fromTypes({BooleanType::makeNESType(), Int32Type::makeNESType(), vec2f}))
             .has_value());
 }

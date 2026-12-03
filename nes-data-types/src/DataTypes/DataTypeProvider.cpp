@@ -39,12 +39,12 @@ std::optional<DataType> tryProvideDataType(const std::string& type, const DataTy
     {
         return std::nullopt;
     }
-    const auto functorOpt = DataTypeRegistry::instance().find(typeNameExp.value());
-    if (!functorOpt.has_value())
+    const auto typeConstructorOpt = DataTypeRegistry::instance().find(typeNameExp.value());
+    if (!typeConstructorOpt.has_value())
     {
         return std::nullopt;
     }
-    auto nesTypeExp = functorOpt->instantiate(NESTypeParameters{});
+    auto nesTypeExp = typeConstructorOpt->instantiate(NESTypeParameters{});
     if (!nesTypeExp.has_value())
     {
         return std::nullopt;

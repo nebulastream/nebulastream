@@ -49,9 +49,9 @@ public:
 
     static LogicalFunctionRegistryReturnType createCeil(LogicalFunctionRegistryArguments arguments);
     [[nodiscard]] static std::expected<NESType, Exception> inferResultType(const NESType& input);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return logicalFunctionFunctor<&CeilLogicalFunction::createCeil, &CeilLogicalFunction::inferResultType>(NAME);
+        return logicalFunctionTypeConstructor<&CeilLogicalFunction::createCeil, &CeilLogicalFunction::inferResultType>(NAME);
     }
 
 private:

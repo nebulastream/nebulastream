@@ -153,6 +153,16 @@ bool NESType::equalsValue(const ExplicitAny& lhs, const ExplicitAny& rhs) const
     return self->equalsValue(lhs, rhs);
 }
 
+std::string NESType::toString() const
+{
+    return self->toString();
+}
+
+std::ostream& operator<<(std::ostream& os, const NESType& obj)
+{
+    return os << obj.toString();
+}
+
 NamedNESType::NamedNESType(QualifiedIdentifier name, NESType underlying)
     : name(std::move(name)), underlying(std::move(underlying))
 {
@@ -328,13 +338,13 @@ NamedNESTypeParameter::NamedNESTypeParameter(NESValue val, QualifiedIdentifier n
 {
 }
 
-NamedNESTypeParameter::NamedNESTypeParameter(QualifiedIdentifier name, NESFunctor functor)
-    : value(std::move(functor)), name(std::move(name))
+NamedNESTypeParameter::NamedNESTypeParameter(QualifiedIdentifier name, NESTypeConstructor typeConstructor)
+    : value(std::move(typeConstructor)), name(std::move(name))
 {
 }
 
-NamedNESTypeParameter::NamedNESTypeParameter(NESFunctor functor, QualifiedIdentifier name)
-    : value(std::move(functor)), name(std::move(name))
+NamedNESTypeParameter::NamedNESTypeParameter(NESTypeConstructor typeConstructor, QualifiedIdentifier name)
+    : value(std::move(typeConstructor)), name(std::move(name))
 {
 }
 
@@ -358,9 +368,9 @@ bool NamedNESTypeParameter::isValue() const noexcept
     return std::holds_alternative<NESValue>(value);
 }
 
-bool NamedNESTypeParameter::isFunctor() const noexcept
+bool NamedNESTypeParameter::isTypeConstructor() const noexcept
 {
-    return std::holds_alternative<NESFunctor>(value);
+    return std::holds_alternative<NESTypeConstructor>(value);
 }
 
 const NESType* NamedNESTypeParameter::tryGetType() const noexcept
@@ -373,9 +383,9 @@ const NESValue* NamedNESTypeParameter::tryGetValue() const noexcept
     return std::get_if<NESValue>(&value);
 }
 
-const NESFunctor* NamedNESTypeParameter::tryGetFunctor() const noexcept
+const NESTypeConstructor* NamedNESTypeParameter::tryGetTypeConstructor() const noexcept
 {
-    return std::get_if<NESFunctor>(&value);
+    return std::get_if<NESTypeConstructor>(&value);
 }
 
 const NamedNESTypeParameter::Element& NamedNESTypeParameter::getUnderlying() const noexcept
@@ -427,13 +437,13 @@ NESTypeParameters NESTypeParameters::fromValues(std::vector<NESValue> values)
     return NESTypeParameters{std::move(elements)};
 }
 
-NESTypeParameters NESTypeParameters::fromFunctors(std::vector<NESFunctor> functors)
+NESTypeParameters NESTypeParameters::fromTypeConstructors(std::vector<NESTypeConstructor> typeConstructors)
 {
     std::vector<Element> elements;
-    elements.reserve(functors.size());
-    for (auto& functor : functors)
+    elements.reserve(typeConstructors.size());
+    for (auto& typeConstructor : typeConstructors)
     {
-        elements.emplace_back(std::move(functor));
+        elements.emplace_back(std::move(typeConstructor));
     }
     return NESTypeParameters{std::move(elements)};
 }
@@ -501,13 +511,13 @@ std::optional<NESValue> NESTypeParameters::getValueAt(const size_t index) const
     return std::nullopt;
 }
 
-std::optional<NESFunctor> NESTypeParameters::getFunctorAt(const size_t index) const
+std::optional<NESTypeConstructor> NESTypeParameters::getTypeConstructorAt(const size_t index) const
 {
     if (const auto elem = at(index); elem.has_value())
     {
-        if (const auto* functor = std::get_if<NESFunctor>(&*elem))
+        if (const auto* typeConstructor = std::get_if<NESTypeConstructor>(&*elem))
         {
-            return *functor;
+            return *typeConstructor;
         }
     }
     return std::nullopt;
@@ -540,11 +550,11 @@ std::optional<NESValue> NESTypeParameters::getValueByName(const QualifiedIdentif
     return std::nullopt;
 }
 
-std::optional<NESFunctor> NESTypeParameters::getFunctorByName(const QualifiedIdentifier& name) const
+std::optional<NESTypeConstructor> NESTypeParameters::getTypeConstructorByName(const QualifiedIdentifier& name) const
 {
-    if (const auto found = getByName(name); found.has_value() && found->isFunctor())
+    if (const auto found = getByName(name); found.has_value() && found->isTypeConstructor())
     {
-        return *found->tryGetFunctor();
+        return *found->tryGetTypeConstructor();
     }
     return std::nullopt;
 }
@@ -735,13 +745,13 @@ NESParameterId::NESParameterId(const NESOptionalTypeParameter& param) noexcept
 }
 
 /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) - a parameter instance's identity is its address
-NESParameterId::NESParameterId(const NESFunctorParameter& param) noexcept
+NESParameterId::NESParameterId(const NESTypeConstructorParameter& param) noexcept
     : parameterAddress(reinterpret_cast<uintptr_t>(std::addressof(param)))
 {
 }
 
 /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) - a parameter instance's identity is its address
-NESParameterId::NESParameterId(const NESOptionalFunctorParameter& param) noexcept
+NESParameterId::NESParameterId(const NESOptionalTypeConstructorParameter& param) noexcept
     : parameterAddress(reinterpret_cast<uintptr_t>(std::addressof(param)))
 {
 }
@@ -802,18 +812,18 @@ NESOptionalTypeParameter::NESOptionalTypeParameter(
 {
 }
 
-NESFunctorParameter::NESFunctorParameter(Identifier name, std::string description)
+NESTypeConstructorParameter::NESTypeConstructorParameter(Identifier name, std::string description)
     : name(std::move(name))
     , description(std::move(description))
-    , validator([](const NESFunctor& f) -> std::expected<NESFunctor, Exception> { return f; })
+    , validator([](const NESTypeConstructor& f) -> std::expected<NESTypeConstructor, Exception> { return f; })
     , defaultSupplier(std::nullopt)
 {
 }
 
-NESFunctorParameter::NESFunctorParameter(
+NESTypeConstructorParameter::NESTypeConstructorParameter(
     Identifier name,
     std::string description,
-    std::function<std::expected<NESFunctor, Exception>(const NESFunctor&)> validator)
+    std::function<std::expected<NESTypeConstructor, Exception>(const NESTypeConstructor&)> validator)
     : name(std::move(name))
     , description(std::move(description))
     , validator(std::move(validator))
@@ -821,33 +831,33 @@ NESFunctorParameter::NESFunctorParameter(
 {
 }
 
-NESFunctorParameter::NESFunctorParameter(Identifier name, std::string description, NESFunctor defaultFunctor)
+NESTypeConstructorParameter::NESTypeConstructorParameter(Identifier name, std::string description, NESTypeConstructor defaultTypeConstructor)
     : name(std::move(name))
     , description(std::move(description))
-    , validator([](const NESFunctor& f) -> std::expected<NESFunctor, Exception> { return f; })
-    , defaultSupplier([d = std::move(defaultFunctor)] { return d; })
+    , validator([](const NESTypeConstructor& f) -> std::expected<NESTypeConstructor, Exception> { return f; })
+    , defaultSupplier([d = std::move(defaultTypeConstructor)] { return d; })
 {
 }
 
-NESFunctorParameter::NESFunctorParameter(Identifier name, std::string description, std::function<NESFunctor()> defaultSupplier)
+NESTypeConstructorParameter::NESTypeConstructorParameter(Identifier name, std::string description, std::function<NESTypeConstructor()> defaultSupplier)
     : name(std::move(name))
     , description(std::move(description))
-    , validator([](const NESFunctor& f) -> std::expected<NESFunctor, Exception> { return f; })
+    , validator([](const NESTypeConstructor& f) -> std::expected<NESTypeConstructor, Exception> { return f; })
     , defaultSupplier(std::move(defaultSupplier))
 {
 }
 
-NESOptionalFunctorParameter::NESOptionalFunctorParameter(Identifier name, std::string description)
+NESOptionalTypeConstructorParameter::NESOptionalTypeConstructorParameter(Identifier name, std::string description)
     : name(std::move(name))
     , description(std::move(description))
-    , validator([](const NESFunctor& f) -> std::expected<NESFunctor, Exception> { return f; })
+    , validator([](const NESTypeConstructor& f) -> std::expected<NESTypeConstructor, Exception> { return f; })
 {
 }
 
-NESOptionalFunctorParameter::NESOptionalFunctorParameter(
+NESOptionalTypeConstructorParameter::NESOptionalTypeConstructorParameter(
     Identifier name,
     std::string description,
-    std::function<std::expected<NESFunctor, Exception>(const NESFunctor&)> validator)
+    std::function<std::expected<NESTypeConstructor, Exception>(const NESTypeConstructor&)> validator)
     : name(std::move(name))
     , description(std::move(description))
     , validator(std::move(validator))
@@ -947,18 +957,18 @@ std::optional<NESType> InstantiatedNESTypeParameters::get(const NESOptionalTypeP
     return std::nullopt;
 }
 
-NESFunctor InstantiatedNESTypeParameters::get(const NESFunctorParameter& param) const
+NESTypeConstructor InstantiatedNESTypeParameters::get(const NESTypeConstructorParameter& param) const
 {
     const auto* raw = findRaw(NESParameterId{param});
-    PRECONDITION(raw != nullptr, "Could not find instantiated functor for parameter '{}'", param.getName());
-    return raw->getAs<NESFunctor>();
+    PRECONDITION(raw != nullptr, "Could not find instantiated type constructor for parameter '{}'", param.getName());
+    return raw->getAs<NESTypeConstructor>();
 }
 
-std::optional<NESFunctor> InstantiatedNESTypeParameters::get(const NESOptionalFunctorParameter& param) const
+std::optional<NESTypeConstructor> InstantiatedNESTypeParameters::get(const NESOptionalTypeConstructorParameter& param) const
 {
     if (const auto* raw = findRaw(NESParameterId{param}))
     {
-        return raw->getAs<NESFunctor>();
+        return raw->getAs<NESTypeConstructor>();
     }
     return std::nullopt;
 }
@@ -977,7 +987,7 @@ ExpectedNESTypeArguments::ExpectedNESTypeArguments(Schema<QualifiedErasedNESType
         {
             PRECONDITION(
                 !seenOptional,
-                "Required functor parameter '{}' cannot follow an optional parameter",
+                "Required type constructor parameter '{}' cannot follow an optional parameter",
                 param.getFullyQualifiedName());
         }
     }
@@ -1011,7 +1021,7 @@ std::expected<InstantiatedNESTypeParameters, Exception> ExpectedNESTypeArguments
         if (passed.size() < static_cast<size_t>(requiredCount) || passed.size() > expectedParameters.size())
         {
             return std::unexpected{TypeInferenceException(
-                "Functor expects between {} and {} argument(s), but got {}", requiredCount, expectedParameters.size(), passed.size())};
+                "Type constructor expects between {} and {} argument(s), but got {}", requiredCount, expectedParameters.size(), passed.size())};
         }
 
         for (size_t i = 0; i < expectedParameters.size(); ++i)
@@ -1040,7 +1050,7 @@ std::expected<InstantiatedNESTypeParameters, Exception> ExpectedNESTypeArguments
     INVARIANT(namedSchema != nullptr, "Expected named NESTypeParameters");
     if (const auto dup = findDuplicateFieldName(*namedSchema); dup.has_value())
     {
-        return std::unexpected{TypeInferenceException("Duplicate named parameter '{}' passed to functor", *dup)};
+        return std::unexpected{TypeInferenceException("Duplicate named parameter '{}' passed to type constructor", *dup)};
     }
 
     std::unordered_set<NESParameterId, detail::NESParameterIdHash> matchedIds;
@@ -1056,12 +1066,12 @@ std::expected<InstantiatedNESTypeParameters, Exception> ExpectedNESTypeArguments
         if (!targetOpt.has_value())
         {
             return std::unexpected{
-                TypeInferenceException("Unknown named argument '{}' passed to functor", passedParam.getFullyQualifiedName())};
+                TypeInferenceException("Unknown named argument '{}' passed to type constructor", passedParam.getFullyQualifiedName())};
         }
         if (!matchedIds.insert(targetOpt->getOriginalParameterId()).second)
         {
             return std::unexpected{
-                TypeInferenceException("Duplicate named parameter '{}' passed to functor", targetOpt->getFullyQualifiedName())};
+                TypeInferenceException("Duplicate named parameter '{}' passed to type constructor", targetOpt->getFullyQualifiedName())};
         }
         auto applied = targetOpt->apply(passedParam.getUnderlying());
         if (!applied.has_value())
@@ -1291,24 +1301,24 @@ std::expected<InstantiatedNESValueParameters, Exception> ExpectedNESValueArgumen
     return InstantiatedNESValueParameters{Schema<InstantiatedNESValueParameter, Ordered>{std::move(instantiated)}};
 }
 
-/// --- NESFunctor & NamedNESFunctor ---
+/// --- NESTypeConstructor & NamedNESTypeConstructor ---
 
-std::expected<NESType, Exception> NESFunctor::instantiate(const NESTypeParameters& params) const
+std::expected<NESType, Exception> NESTypeConstructor::instantiate(const NESTypeParameters& params) const
 {
     return self->instantiateRaw(params);
 }
 
-std::expected<NESType, Exception> NESFunctor::instantiate() const
+std::expected<NESType, Exception> NESTypeConstructor::instantiate() const
 {
     return instantiate(NESTypeParameters{});
 }
 
-const std::optional<ExpectedNESTypeArguments>& NESFunctor::getExpectedArguments() const noexcept
+const std::optional<ExpectedNESTypeArguments>& NESTypeConstructor::getExpectedArguments() const noexcept
 {
     return self->getExpectedArguments();
 }
 
-bool NESFunctor::operator==(const NESFunctor& other) const
+bool NESTypeConstructor::operator==(const NESTypeConstructor& other) const
 {
     if (self == other.self)
     {
@@ -1317,39 +1327,39 @@ bool NESFunctor::operator==(const NESFunctor& other) const
     return self->equals(*other.self);
 }
 
-NamedNESFunctor::NamedNESFunctor(QualifiedIdentifier name, NESFunctor underlyingFunctor)
-    : name(std::move(name)), underlyingFunctor(std::move(underlyingFunctor))
+NamedNESTypeConstructor::NamedNESTypeConstructor(QualifiedIdentifier name, NESTypeConstructor underlyingTypeConstructor)
+    : name(std::move(name)), underlyingTypeConstructor(std::move(underlyingTypeConstructor))
 {
 }
 
-const QualifiedIdentifier& NamedNESFunctor::getFullyQualifiedName() const
+const QualifiedIdentifier& NamedNESTypeConstructor::getFullyQualifiedName() const
 {
     return name;
 }
 
-const NESFunctor& NamedNESFunctor::getUnderlyingFunctor() const
+const NESTypeConstructor& NamedNESTypeConstructor::getUnderlyingTypeConstructor() const
 {
-    return underlyingFunctor;
+    return underlyingTypeConstructor;
 }
 
-std::expected<NESType, Exception> NamedNESFunctor::instantiate(const NESTypeParameters& params) const
+std::expected<NESType, Exception> NamedNESTypeConstructor::instantiate(const NESTypeParameters& params) const
 {
-    return underlyingFunctor.instantiate(params);
+    return underlyingTypeConstructor.instantiate(params);
 }
 
-std::expected<NESType, Exception> NamedNESFunctor::instantiate() const
+std::expected<NESType, Exception> NamedNESTypeConstructor::instantiate() const
 {
-    return underlyingFunctor.instantiate();
+    return underlyingTypeConstructor.instantiate();
 }
 
-bool NamedNESFunctor::operator==(const NamedNESFunctor& other) const
+bool NamedNESTypeConstructor::operator==(const NamedNESTypeConstructor& other) const
 {
-    return name == other.name && underlyingFunctor == other.underlyingFunctor;
+    return name == other.name && underlyingTypeConstructor == other.underlyingTypeConstructor;
 }
 
-std::ostream& operator<<(std::ostream& os, const NamedNESFunctor& obj)
+std::ostream& operator<<(std::ostream& os, const NamedNESTypeConstructor& obj)
 {
-    return os << fmt::format("NamedNESFunctor({})", obj.name);
+    return os << fmt::format("NamedNESTypeConstructor({})", obj.name);
 }
 
 }

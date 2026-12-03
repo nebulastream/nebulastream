@@ -205,9 +205,9 @@ struct OptionalLegacyDataTypeTrait
 };
 
 template <typename ConcreteScalarType>
-struct NullaryScalarFunctor
+struct NullaryScalarTypeConstructor
 {
-    bool operator==(const NullaryScalarFunctor&) const = default;
+    bool operator==(const NullaryScalarTypeConstructor&) const = default;
 
     [[nodiscard]] static ExpectedNESTypeArguments getExpectedArguments() { return ExpectedNESTypeArguments{}; }
 
@@ -216,7 +216,7 @@ struct NullaryScalarFunctor
         if (!params.empty())
         {
             return std::unexpected{TypeInferenceException(
-                "Scalar data type functor '{}' expects 0 type parameters (use OPTIONAL(...) for nullability), but got {}",
+                "Scalar data type type constructor '{}' expects 0 type parameters (use OPTIONAL(...) for nullability), but got {}",
                 ConcreteScalarType::NAME,
                 params.size())};
         }
@@ -230,9 +230,9 @@ const NESTypeParameter INNER_TYPE{
     "Scalar type wrapped with nullability",
     &DataTypeRegistry::scalarDataTypeClass};
 
-struct OptionalFunctor
+struct OptionalTypeConstructor
 {
-    bool operator==(const OptionalFunctor&) const = default;
+    bool operator==(const OptionalTypeConstructor&) const = default;
 
     [[nodiscard]] static ExpectedNESTypeArguments getExpectedArguments()
     {
@@ -274,9 +274,9 @@ NESValue BooleanType::createValue(const bool value)
     return NESValue::create(makeNESType(), value);
 }
 
-NESFunctor BooleanType::functor()
+NESTypeConstructor BooleanType::typeConstructor()
 {
-    return NESFunctor{NullaryScalarFunctor<BooleanType>{}};
+    return NESTypeConstructor{NullaryScalarTypeConstructor<BooleanType>{}};
 }
 
 /// CharType
@@ -311,9 +311,9 @@ NESValue CharType::createValue(const char value)
     return NESValue::create(makeNESType(), value);
 }
 
-NESFunctor CharType::functor()
+NESTypeConstructor CharType::typeConstructor()
 {
-    return NESFunctor{NullaryScalarFunctor<CharType>{}};
+    return NESTypeConstructor{NullaryScalarTypeConstructor<CharType>{}};
 }
 
 /// Signed integer types
@@ -335,9 +335,9 @@ NESFunctor CharType::functor()
     { \
         return NESValue::create(makeNESType(), value); \
     } \
-    NESFunctor StructName::functor() \
+    NESTypeConstructor StructName::typeConstructor() \
     { \
-        return NESFunctor{NullaryScalarFunctor<StructName>{}}; \
+        return NESTypeConstructor{NullaryScalarTypeConstructor<StructName>{}}; \
     }
 
 NES_DEFINE_SIGNED_INT_SCALAR_TYPE(Int8Type, int8_t, INT8)
@@ -366,9 +366,9 @@ NES_DEFINE_SIGNED_INT_SCALAR_TYPE(Int64Type, int64_t, INT64)
     { \
         return NESValue::create(makeNESType(), value); \
     } \
-    NESFunctor StructName::functor() \
+    NESTypeConstructor StructName::typeConstructor() \
     { \
-        return NESFunctor{NullaryScalarFunctor<StructName>{}}; \
+        return NESTypeConstructor{NullaryScalarTypeConstructor<StructName>{}}; \
     }
 
 NES_DEFINE_UNSIGNED_INT_SCALAR_TYPE(UInt8Type, uint8_t, UINT8)
@@ -399,9 +399,9 @@ NESValue Float32Type::createValue(const float value)
     return NESValue::create(makeNESType(), value);
 }
 
-NESFunctor Float32Type::functor()
+NESTypeConstructor Float32Type::typeConstructor()
 {
-    return NESFunctor{NullaryScalarFunctor<Float32Type>{}};
+    return NESTypeConstructor{NullaryScalarTypeConstructor<Float32Type>{}};
 }
 
 std::expected<double, Exception> Float64Type::construct(const NESValueParameters& params) const
@@ -424,9 +424,9 @@ NESValue Float64Type::createValue(const double value)
     return NESValue::create(makeNESType(), value);
 }
 
-NESFunctor Float64Type::functor()
+NESTypeConstructor Float64Type::typeConstructor()
 {
-    return NESFunctor{NullaryScalarFunctor<Float64Type>{}};
+    return NESTypeConstructor{NullaryScalarTypeConstructor<Float64Type>{}};
 }
 
 /// VarSizedType
@@ -457,9 +457,9 @@ NESValue VarSizedType::createValue(std::string value)
     return NESValue::create(makeNESType(), std::move(value));
 }
 
-NESFunctor VarSizedType::functor()
+NESTypeConstructor VarSizedType::typeConstructor()
 {
-    return NESFunctor{NullaryScalarFunctor<VarSizedType>{}};
+    return NESTypeConstructor{NullaryScalarTypeConstructor<VarSizedType>{}};
 }
 
 /// UndefinedType
@@ -471,9 +471,9 @@ NESType UndefinedType::makeNESType()
     return instance;
 }
 
-NESFunctor UndefinedType::functor()
+NESTypeConstructor UndefinedType::typeConstructor()
 {
-    return NESFunctor{NullaryScalarFunctor<UndefinedType>{}};
+    return NESTypeConstructor{NullaryScalarTypeConstructor<UndefinedType>{}};
 }
 
 /// OptionalType
@@ -499,6 +499,11 @@ bool OptionalType::equalsValue(const ExplicitAny& lhs, const ExplicitAny& rhs) c
         return lhsNull && rhsNull;
     }
     return innerType.equalsValue(lhs, rhs);
+}
+
+std::string OptionalType::toString() const
+{
+    return fmt::format("OPTIONAL({})", innerType);
 }
 
 NESType OptionalType::make(NESType innerType)
@@ -546,9 +551,9 @@ NESValue OptionalType::createNullValue(NESType innerType)
     return NESValue::create(make(std::move(innerType)), std::monostate{});
 }
 
-NESFunctor OptionalType::functor()
+NESTypeConstructor OptionalType::typeConstructor()
 {
-    return NESFunctor{OptionalFunctor{}};
+    return NESTypeConstructor{OptionalTypeConstructor{}};
 }
 
 bool isOptionalNESType(const NESType& type) noexcept

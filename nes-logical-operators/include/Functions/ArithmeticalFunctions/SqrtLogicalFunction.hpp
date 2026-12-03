@@ -50,9 +50,9 @@ public:
 
     static LogicalFunctionRegistryReturnType createSqrt(LogicalFunctionRegistryArguments arguments);
     [[nodiscard]] static std::expected<NESType, Exception> inferResultType(const NESType& input);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return logicalFunctionFunctor<&SqrtLogicalFunction::createSqrt, &SqrtLogicalFunction::inferResultType>(NAME);
+        return logicalFunctionTypeConstructor<&SqrtLogicalFunction::createSqrt, &SqrtLogicalFunction::inferResultType>(NAME);
     }
 
 private:

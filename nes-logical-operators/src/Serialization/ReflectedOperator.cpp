@@ -30,6 +30,12 @@
 namespace NES
 {
 
+LogicalOperatorUnreflectionRegistry& LogicalOperatorUnreflectionRegistry::instance()
+{
+    static LogicalOperatorUnreflectionRegistry inst;
+    return inst;
+}
+
 ReflectedPlan::ReflectedPlan(std::unordered_map<OperatorId, ReflectedOperator> operators) : reflectedOperators(std::move(operators))
 {
     this->operatorsToChildren = this->reflectedOperators

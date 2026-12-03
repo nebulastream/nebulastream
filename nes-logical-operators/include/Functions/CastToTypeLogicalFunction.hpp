@@ -50,9 +50,9 @@ public:
     [[nodiscard]] std::string explain(ExplainVerbosity verbosity) const;
 
     static LogicalFunctionRegistryReturnType createCastToType(const LogicalFunctionRegistryArguments& arguments);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return internalLogicalFunctionFunctor<&CastToTypeLogicalFunction::createCastToType>(NAME);
+        return internalLogicalFunctionTypeConstructor<&CastToTypeLogicalFunction::createCastToType>(NAME);
     }
 
 private:

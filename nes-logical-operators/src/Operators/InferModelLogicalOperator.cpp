@@ -133,13 +133,13 @@ struct ModelInferenceNESType
     }
 };
 
-struct ModelInferenceFunctor
+struct ModelInferenceTypeConstructor
 {
     std::string key;
     LogicalOperatorFn factory;
 
     [[nodiscard]] const LogicalOperatorFn& getRegistryEntry() const noexcept { return factory; }
-    bool operator==(const ModelInferenceFunctor& other) const { return key == other.key; }
+    bool operator==(const ModelInferenceTypeConstructor& other) const { return key == other.key; }
 
     [[nodiscard]] std::expected<NESType, Exception> instantiate(const NESTypeParameters& typeParams) const
     {
@@ -157,9 +157,9 @@ struct ModelInferenceFunctor
 };
 }
 
-NESFunctor InferModelLogicalOperator::functorOf(const std::string_view key)
+NESTypeConstructor InferModelLogicalOperator::typeConstructorOf(const std::string_view key)
 {
-    return NESFunctor{ModelInferenceFunctor{.key = std::string{key}, .factory = &InferModelLogicalOperator::create}};
+    return NESTypeConstructor{ModelInferenceTypeConstructor{.key = std::string{key}, .factory = &InferModelLogicalOperator::create}};
 }
 
 /// NOLINTNEXTLINE(readability-convert-member-functions-to-static) — satisfies LogicalOperatorConcept, cannot be static

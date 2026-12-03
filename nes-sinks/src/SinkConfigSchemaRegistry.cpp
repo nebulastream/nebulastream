@@ -202,14 +202,14 @@ struct AnonymousSinkNESType
     }
 };
 
-struct SinkConfigSchemaFunctor
+struct SinkConfigSchemaTypeConstructor
 {
     Identifier sinkType;
     SinkConfigSchemaProviderFn schemaProvider;
 
     [[nodiscard]] const SinkConfigSchemaProviderFn& getRegistryEntry() const noexcept { return schemaProvider; }
     [[nodiscard]] static ExpectedNESTypeArguments getExpectedArguments() { return ExpectedNESTypeArguments{}; }
-    bool operator==(const SinkConfigSchemaFunctor& other) const { return sinkType == other.sinkType; }
+    bool operator==(const SinkConfigSchemaTypeConstructor& other) const { return sinkType == other.sinkType; }
 
     [[nodiscard]] std::expected<NESType, Exception> instantiate(const NESTypeParameters&) const
     {
@@ -219,9 +219,9 @@ struct SinkConfigSchemaFunctor
 };
 }
 
-NESFunctor makeSinkConfigSchemaFunctor(const std::string_view sinkTypeName, SinkConfigSchemaProviderFn provider)
+NESTypeConstructor makeSinkConfigSchemaTypeConstructor(const std::string_view sinkTypeName, SinkConfigSchemaProviderFn provider)
 {
-    return NESFunctor{SinkConfigSchemaFunctor{
+    return NESTypeConstructor{SinkConfigSchemaTypeConstructor{
         .sinkType = Identifier::parse(std::string{sinkTypeName}),
         .schemaProvider = std::move(provider)}};
 }

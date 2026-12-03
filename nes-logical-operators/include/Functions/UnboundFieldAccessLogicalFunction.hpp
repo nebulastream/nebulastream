@@ -59,9 +59,9 @@ public:
     [[nodiscard]] std::string explain(ExplainVerbosity verbosity) const;
 
     static LogicalFunctionRegistryReturnType createUnboundFieldAccess(LogicalFunctionRegistryArguments arguments);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return internalLogicalFunctionFunctor<&UnboundFieldAccessLogicalFunction::createUnboundFieldAccess>(NAME);
+        return internalLogicalFunctionTypeConstructor<&UnboundFieldAccessLogicalFunction::createUnboundFieldAccess>(NAME);
     }
 
 private:

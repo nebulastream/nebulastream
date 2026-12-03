@@ -41,9 +41,9 @@ namespace NES
 namespace
 {
 /// NOLINTBEGIN(bugprone-throwing-static-initialization)
-const NESFunctorParameter FUNCTION{
+const NESTypeConstructorParameter FUNCTION{
     Identifier::parse("FUNCTION"),
-    "Binary function functor required to be closed over the constrained type"};
+    "Binary function type constructor required to be closed over the constrained type"};
 
 const NESTypeParameter INPUT_TYPE{
     Identifier::parse("INPUT_TYPE"),
@@ -140,7 +140,7 @@ NESType makeExpressionNESType(
 
 struct ClosedBinaryFunctionTypeClass
 {
-    NESFunctor functionFunctor;
+    NESTypeConstructor functionTypeConstructor;
     bool operator==(const ClosedBinaryFunctionTypeClass&) const = default;
 
     [[nodiscard]] bool validate(const NESType& candidate) const
@@ -149,7 +149,7 @@ struct ClosedBinaryFunctionTypeClass
         {
             return false;
         }
-        const auto instantiatedExp = functionFunctor.instantiate(NESTypeParameters::fromTypes({candidate, candidate}));
+        const auto instantiatedExp = functionTypeConstructor.instantiate(NESTypeParameters::fromTypes({candidate, candidate}));
         if (!instantiatedExp.has_value())
         {
             return false;
@@ -178,7 +178,7 @@ struct ClosedBinaryParametrizedTypeClass
     }
 };
 
-struct LogicalFunctionFunctor
+struct LogicalFunctionTypeConstructor
 {
     std::shared_ptr<const int> identityToken;
     bool sqlCallable = true;
@@ -188,7 +188,7 @@ struct LogicalFunctionFunctor
 
     [[nodiscard]] const LogicalFunctionFn& getRegistryEntry() const noexcept { return factory; }
 
-    bool operator==(const LogicalFunctionFunctor& other) const
+    bool operator==(const LogicalFunctionTypeConstructor& other) const
     {
         return identityToken == other.identityToken;
     }
@@ -347,9 +347,9 @@ NESTypeClass LogicalFunctionRegistry::logicalFunctionTypeClass()
     return NESTypeClass::forTypeTrait<LogicalFunctionTypeTrait>() || DataTypeRegistry::scalarDataTypeClass();
 }
 
-NESTypeClass LogicalFunctionRegistry::closedBinaryFunctionTypeClass(NESFunctor functionFunctor)
+NESTypeClass LogicalFunctionRegistry::closedBinaryFunctionTypeClass(NESTypeConstructor functionTypeConstructor)
 {
-    return NESTypeClass{ClosedBinaryFunctionTypeClass{.functionFunctor = std::move(functionFunctor)}};
+    return NESTypeClass{ClosedBinaryFunctionTypeClass{.functionTypeConstructor = std::move(functionTypeConstructor)}};
 }
 
 std::vector<NamedNESParametrizedTypeClass> LogicalFunctionRegistry::getParametrizedTypeClasses()
@@ -363,13 +363,13 @@ std::vector<NamedNESParametrizedTypeClass> LogicalFunctionRegistry::getParametri
 
 namespace detail
 {
-NESFunctor makeLogicalFunctionFunctorImpl(
+NESTypeConstructor makeLogicalFunctionTypeConstructorImpl(
     LogicalFunctionFn factory,
     LogicalFunctionTypeInference typeInference,
     const bool sqlCallable,
     const std::string_view diagnosticName)
 {
-    return NESFunctor{LogicalFunctionFunctor{
+    return NESTypeConstructor{LogicalFunctionTypeConstructor{
         .identityToken = std::make_shared<const int>(0),
         .sqlCallable = sqlCallable,
         .diagnosticName = std::string{diagnosticName},

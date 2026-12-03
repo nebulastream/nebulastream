@@ -49,7 +49,7 @@ LoweringRuleResultSubgraph LowerToPhysicalInferModel::apply(LogicalOperator logi
     /// lowering so the coordinator only ships the imported IR across the wire. The
     /// schema and signature travel with the `ImportedModel` and are propagated by
     /// `compileModel`, so no extra wiring is needed here.
-    auto compiled = compileModel(inferModelOp.get().getModel().getImported());
+    auto compiled = compile`Model(inferModelOp.get().getModel().getImported());
     if (!compiled)
     {
         throw CannotLoadModel("Failed to compile model during lowering: {}", compiled.error().message);

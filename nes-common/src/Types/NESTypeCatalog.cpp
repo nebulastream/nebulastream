@@ -14,24 +14,64 @@
 
 #include <Types/NESTypeCatalog.hpp>
 
+#include <algorithm>
+#include <cstddef>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <ranges>
 #include <shared_mutex>
+#include <typeindex>
+#include <utility>
 #include <vector>
 
 #include <Identifiers/QualifiedIdentifier.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Types/NESType.hpp>
+#include <Util/Any.hpp>
 
 namespace NES
 {
+
+namespace
+{
+constexpr size_t MAX_DERIVED_TRAIT_RECURSION_DEPTH = 32;
+thread_local size_t derivedTraitRecursionDepth = 0;
+
+struct RecursionDepthGuard
+{
+    RecursionDepthGuard() noexcept { ++derivedTraitRecursionDepth; }
+    ~RecursionDepthGuard() noexcept { --derivedTraitRecursionDepth; }
+    RecursionDepthGuard(const RecursionDepthGuard&) = delete;
+    RecursionDepthGuard& operator=(const RecursionDepthGuard&) = delete;
+};
+}
+
+namespace detail
+{
+const ExplicitAny* tryFindExternalTypeTrait(const NESType& type, const std::type_index traitType) noexcept
+{
+    return NESTypeCatalog::instance().tryFindExternalTypeTrait(type, traitType);
+}
+}
 
 NESTypeCatalog& NESTypeCatalog::instance()
 {
     static NESTypeCatalog inst;
     return inst;
+}
+
+void NESTypeCatalog::invalidateDerivedCacheLocked(const std::type_index traitType)
+{
+    if (const auto cacheIt = derivedTraitCacheByTypeIndex.find(traitType); cacheIt != derivedTraitCacheByTypeIndex.end())
+    {
+        for (auto& entry : cacheIt->second)
+        {
+            retiredTraitEntries.push_back(std::move(entry));
+        }
+        cacheIt->second.clear();
+    }
 }
 
 bool NESTypeCatalog::registerTypeClass(const NamedNESParametrizedTypeClass& typeClass)
@@ -46,42 +86,193 @@ bool NESTypeCatalog::registerTypeClass(const NamedNESParametrizedTypeClass& type
     return true;
 }
 
-bool NESTypeCatalog::registerFunctor(
-    const QualifiedIdentifier& registryName, const NamedNESFunctor& functor, const bool exposeToSqlScope)
+bool NESTypeCatalog::registerTypeConstructor(
+    const QualifiedIdentifier& registryName, const NamedNESTypeConstructor& typeConstructor, const bool exposeToSqlScope)
 {
     std::unique_lock lock{mutex};
-    const auto& functorName = functor.getFullyQualifiedName();
-    if (exposeToSqlScope && sqlExposedFunctors.contains(functorName))
+    const auto& typeConstructorName = typeConstructor.getFullyQualifiedName();
+    if (exposeToSqlScope && sqlExposedTypeConstructors.contains(typeConstructorName))
     {
         return false;
     }
 
-    auto& regMap = functorsByRegistry[registryName];
-    if (!regMap.try_emplace(functorName, functor).second)
+    auto& regMap = typeConstructorsByRegistry[registryName];
+    if (!regMap.try_emplace(typeConstructorName, typeConstructor).second)
     {
         return false;
     }
 
     if (exposeToSqlScope)
     {
-        sqlExposedFunctors.emplace(functorName, functor);
+        sqlExposedTypeConstructors.emplace(typeConstructorName, typeConstructor);
     }
     return true;
 }
 
-bool NESTypeCatalog::unregisterSqlFunctor(const QualifiedIdentifier& functorName)
+bool NESTypeCatalog::registerExternalTypeTrait(
+    const NESType& targetType, const std::type_index traitType, ExplicitAny traitValue, const bool allowOverride)
 {
     std::unique_lock lock{mutex};
-    return sqlExposedFunctors.erase(functorName) > 0;
+    auto& entries = externalTraitsByTypeIndex[traitType];
+    for (auto& entry : entries)
+    {
+        if (entry->targetType == targetType)
+        {
+            if (!allowOverride)
+            {
+                return false;
+            }
+            retiredTraitEntries.push_back(std::move(entry));
+            entry = std::make_unique<ExternalTraitEntry>(ExternalTraitEntry{.targetType = targetType, .traitValue = std::move(traitValue)});
+            invalidateDerivedCacheLocked(traitType);
+            return true;
+        }
+    }
+    entries.push_back(
+        std::make_unique<ExternalTraitEntry>(ExternalTraitEntry{.targetType = targetType, .traitValue = std::move(traitValue)}));
+    invalidateDerivedCacheLocked(traitType);
+    return true;
 }
 
-bool NESTypeCatalog::unregisterFunctor(const QualifiedIdentifier& registryName, const QualifiedIdentifier& functorName)
+bool NESTypeCatalog::registerExternalTypeTraitRule(
+    QualifiedIdentifier ruleName, const std::type_index traitType, ExternalTypeTraitRuleFn resolver)
 {
     std::unique_lock lock{mutex};
-    sqlExposedFunctors.erase(functorName);
-    if (const auto regIt = functorsByRegistry.find(registryName); regIt != functorsByRegistry.end())
+    auto& rules = externalTraitRulesByTypeIndex[traitType];
+    const auto existing = std::ranges::find_if(
+        rules, [&ruleName](const ExternalTraitRuleEntry& entry) { return entry.ruleName == ruleName; });
+    if (existing != rules.end())
     {
-        return regIt->second.erase(functorName) > 0;
+        return false;
+    }
+    rules.push_back(ExternalTraitRuleEntry{.ruleName = std::move(ruleName), .resolver = std::move(resolver)});
+    invalidateDerivedCacheLocked(traitType);
+    return true;
+}
+
+const ExplicitAny* NESTypeCatalog::tryFindExternalTypeTrait(const NESType& type, const std::type_index traitType) const noexcept
+{
+    try
+    {
+        std::vector<ExternalTypeTraitRuleFn> candidateRules;
+        {
+            std::shared_lock lock{mutex};
+            if (const auto exactIt = externalTraitsByTypeIndex.find(traitType); exactIt != externalTraitsByTypeIndex.end())
+            {
+                for (const auto& entry : exactIt->second)
+                {
+                    if (entry->targetType == type)
+                    {
+                        return &entry->traitValue;
+                    }
+                }
+            }
+            if (const auto cacheIt = derivedTraitCacheByTypeIndex.find(traitType); cacheIt != derivedTraitCacheByTypeIndex.end())
+            {
+                for (const auto& entry : cacheIt->second)
+                {
+                    if (entry->targetType == type)
+                    {
+                        return &entry->traitValue;
+                    }
+                }
+            }
+            if (const auto rulesIt = externalTraitRulesByTypeIndex.find(traitType);
+                rulesIt != externalTraitRulesByTypeIndex.end() && !rulesIt->second.empty())
+            {
+                candidateRules.reserve(rulesIt->second.size());
+                for (const auto& rule : rulesIt->second)
+                {
+                    candidateRules.push_back(rule.resolver);
+                }
+            }
+        }
+
+        if (candidateRules.empty() || derivedTraitRecursionDepth >= MAX_DERIVED_TRAIT_RECURSION_DEPTH)
+        {
+            return nullptr;
+        }
+
+        const RecursionDepthGuard depthGuard{};
+        for (const auto& rule : candidateRules)
+        {
+            if (auto resolved = rule(type); resolved.has_value())
+            {
+                std::unique_lock lock{mutex};
+                auto& cache = derivedTraitCacheByTypeIndex[traitType];
+                for (const auto& existing : cache)
+                {
+                    if (existing->targetType == type)
+                    {
+                        return &existing->traitValue;
+                    }
+                }
+                cache.push_back(
+                    std::make_unique<ExternalTraitEntry>(ExternalTraitEntry{.targetType = type, .traitValue = std::move(*resolved)}));
+                return &cache.back()->traitValue;
+            }
+        }
+        return nullptr;
+    }
+    catch (...)
+    {
+        return nullptr;
+    }
+}
+
+bool NESTypeCatalog::unregisterExternalTypeTrait(const NESType& targetType, const std::type_index traitType)
+{
+    std::unique_lock lock{mutex};
+    const auto it = externalTraitsByTypeIndex.find(traitType);
+    if (it == externalTraitsByTypeIndex.end())
+    {
+        return false;
+    }
+    auto& entries = it->second;
+    for (auto entryIt = entries.begin(); entryIt != entries.end(); ++entryIt)
+    {
+        if ((*entryIt)->targetType == targetType)
+        {
+            retiredTraitEntries.push_back(std::move(*entryIt));
+            entries.erase(entryIt);
+            invalidateDerivedCacheLocked(traitType);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool NESTypeCatalog::unregisterExternalTypeTraitRule(const QualifiedIdentifier& ruleName, const std::type_index traitType)
+{
+    std::unique_lock lock{mutex};
+    const auto it = externalTraitRulesByTypeIndex.find(traitType);
+    if (it == externalTraitRulesByTypeIndex.end())
+    {
+        return false;
+    }
+    auto& rules = it->second;
+    const auto erased = std::erase_if(rules, [&ruleName](const ExternalTraitRuleEntry& entry) { return entry.ruleName == ruleName; });
+    if (erased > 0)
+    {
+        invalidateDerivedCacheLocked(traitType);
+        return true;
+    }
+    return false;
+}
+
+bool NESTypeCatalog::unregisterSqlTypeConstructor(const QualifiedIdentifier& typeConstructorName)
+{
+    std::unique_lock lock{mutex};
+    return sqlExposedTypeConstructors.erase(typeConstructorName) > 0;
+}
+
+bool NESTypeCatalog::unregisterTypeConstructor(const QualifiedIdentifier& registryName, const QualifiedIdentifier& typeConstructorName)
+{
+    std::unique_lock lock{mutex};
+    sqlExposedTypeConstructors.erase(typeConstructorName);
+    if (const auto regIt = typeConstructorsByRegistry.find(registryName); regIt != typeConstructorsByRegistry.end())
+    {
+        return regIt->second.erase(typeConstructorName) > 0;
     }
     return false;
 }
@@ -108,13 +299,13 @@ std::vector<NamedNESParametrizedTypeClass> NESTypeCatalog::getAllTypeClasses() c
     return typeClasses | std::views::values | std::ranges::to<std::vector>();
 }
 
-std::optional<NamedNESFunctor>
-NESTypeCatalog::findFunctorInRegistry(const QualifiedIdentifier& registryName, const QualifiedIdentifier& functorName) const
+std::optional<NamedNESTypeConstructor>
+NESTypeCatalog::findTypeConstructorInRegistry(const QualifiedIdentifier& registryName, const QualifiedIdentifier& typeConstructorName) const
 {
     std::shared_lock lock{mutex};
-    if (const auto regIt = functorsByRegistry.find(registryName); regIt != functorsByRegistry.end())
+    if (const auto regIt = typeConstructorsByRegistry.find(registryName); regIt != typeConstructorsByRegistry.end())
     {
-        if (const auto fnIt = regIt->second.find(functorName); fnIt != regIt->second.end())
+        if (const auto fnIt = regIt->second.find(typeConstructorName); fnIt != regIt->second.end())
         {
             return fnIt->second;
         }
@@ -122,36 +313,36 @@ NESTypeCatalog::findFunctorInRegistry(const QualifiedIdentifier& registryName, c
     return std::nullopt;
 }
 
-std::vector<NamedNESFunctor> NESTypeCatalog::getFunctorsInRegistry(const QualifiedIdentifier& registryName) const
+std::vector<NamedNESTypeConstructor> NESTypeCatalog::getTypeConstructorsInRegistry(const QualifiedIdentifier& registryName) const
 {
     std::shared_lock lock{mutex};
-    if (const auto regIt = functorsByRegistry.find(registryName); regIt != functorsByRegistry.end())
+    if (const auto regIt = typeConstructorsByRegistry.find(registryName); regIt != typeConstructorsByRegistry.end())
     {
         return regIt->second | std::views::values | std::ranges::to<std::vector>();
     }
     return {};
 }
 
-std::optional<NamedNESFunctor> NESTypeCatalog::findSqlFunctor(const QualifiedIdentifier& functorName) const
+std::optional<NamedNESTypeConstructor> NESTypeCatalog::findSqlTypeConstructor(const QualifiedIdentifier& typeConstructorName) const
 {
     std::shared_lock lock{mutex};
-    if (const auto it = sqlExposedFunctors.find(functorName); it != sqlExposedFunctors.end())
+    if (const auto it = sqlExposedTypeConstructors.find(typeConstructorName); it != sqlExposedTypeConstructors.end())
     {
         return it->second;
     }
     return std::nullopt;
 }
 
-std::vector<NamedNESFunctor> NESTypeCatalog::getAllSqlFunctors() const
+std::vector<NamedNESTypeConstructor> NESTypeCatalog::getAllSqlTypeConstructors() const
 {
     std::shared_lock lock{mutex};
-    return sqlExposedFunctors | std::views::values | std::ranges::to<std::vector>();
+    return sqlExposedTypeConstructors | std::views::values | std::ranges::to<std::vector>();
 }
 
-Schema<NamedNESFunctor, Unordered> NESTypeCatalog::getSqlFunctorSchema() const
+Schema<NamedNESTypeConstructor, Unordered> NESTypeCatalog::getSqlTypeConstructorSchema() const
 {
     std::shared_lock lock{mutex};
-    return sqlExposedFunctors | std::views::values | std::ranges::to<Schema<NamedNESFunctor, Unordered>>();
+    return sqlExposedTypeConstructors | std::views::values | std::ranges::to<Schema<NamedNESTypeConstructor, Unordered>>();
 }
 
 }

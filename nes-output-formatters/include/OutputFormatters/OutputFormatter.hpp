@@ -16,6 +16,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <unordered_map>
@@ -25,6 +26,8 @@
 #include <DataTypes/VarVal.hpp>
 #include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
+#include <OutputFormatters/ValueSerializerTypeTraits.hpp>
+#include <Types/NESType.hpp>
 #include <magic_enum/magic_enum.hpp>
 
 #include <Runtime/AbstractBufferProvider.hpp>
@@ -68,26 +71,44 @@ public:
 
     friend std::ostream& operator<<(std::ostream& os, const OutputFormatter& obj);
 
-    /// Get the serializer type for a specific field. The datatype of the field determines the default, which the user may
-    /// override for this particular field.
-    [[nodiscard]] const std::string& getSerializerType(const Record::RecordFieldIdentifier& fieldName, const DataType::Type& dataType) const
+    /// Get the serializer type for a specific field using its `NESType`.
+    /// Resolution order: per-field override -> format-specific trait hook -> `DefaultValueSerializerTypeTrait`.
+    [[nodiscard]] std::string
+    getSerializerType(const Record::RecordFieldIdentifier& fieldName, const NESType& nesType) const
     {
         if (const auto it = fieldSerializerTypes.find(fieldName); it != fieldSerializerTypes.end())
         {
             return it->second;
         }
-        if (const auto it = serializerTypes.find(dataType); it != serializerTypes.end())
+        if (auto formatSpecific = tryResolveFormatSpecificSerializerType(nesType); formatSpecific.has_value())
         {
-            return it->second;
+            return std::move(*formatSpecific);
         }
-        throw UnknownValueSerializerType("No ValueSerializer configured for DataType {}.", magic_enum::enum_name(dataType));
+        ensureDefaultValueSerializerTypeTraitsRegistered();
+        if (const auto* defaultTrait = nesType.tryGetTypeTrait<DefaultValueSerializerTypeTrait>())
+        {
+            return defaultTrait->serializerKey;
+        }
+        throw UnknownValueSerializerType("No ValueSerializer configured for field '{}' of type '{}'.", fieldName, nesType);
+    }
+
+    /// Legacy overload delegating through `DataType::toNESType()`.
+    [[nodiscard]] std::string
+    getSerializerType(const Record::RecordFieldIdentifier& fieldName, const DataType::Type& dataType) const
+    {
+        return getSerializerType(fieldName, DataType{dataType, DataType::NULLABLE::NOT_NULLABLE}.toNESType());
     }
 
 protected:
+    /// Format-specific hook for formatters (e.g. JSON) whose types require specialized serializers.
+    /// Returns `std::nullopt` to fall back to `DefaultValueSerializerTypeTrait`.
+    [[nodiscard]] virtual std::optional<std::string> tryResolveFormatSpecificSerializerType(const NESType&) const
+    {
+        return std::nullopt;
+    }
+
     /// Identifiers of the fields of the output schema
     std::vector<Record::RecordFieldIdentifier> fieldNames;
-    /// Stores the default serializer for each datatype.
-    std::unordered_map<DataType::Type, std::string> serializerTypes;
     /// Stores the serializer type that the user configured for a specific field. Takes precedence over the datatype default.
     std::unordered_map<Record::RecordFieldIdentifier, std::string> fieldSerializerTypes;
 };

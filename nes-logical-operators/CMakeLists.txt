@@ -46,24 +46,37 @@ target_link_libraries(nes-logical-operators PUBLIC nes-schema nes-sources nes-si
 # Runtime registries: entries are static create members on the plugin classes.
 create_runtime_registry(AggregationLogicalFunction nes-logical-operators
         ENTRY_TEMPLATE "&\${PLUGIN_NAME}AggregationLogicalFunction::create"
-        FUNCTOR_TEMPLATE "\${PLUGIN_NAME}AggregationLogicalFunction::functor()"
+        TYPE_CONSTRUCTOR_TEMPLATE "\${PLUGIN_NAME}AggregationLogicalFunction::typeConstructor()"
         HEADER_TEMPLATE "\${PLUGIN_NAME}AggregationLogicalFunction.hpp")
 
 create_runtime_registry(LogicalOperator nes-logical-operators
         ENTRY_TEMPLATE "&\${PLUGIN_NAME}LogicalOperator::create"
-        FUNCTOR_TEMPLATE "\${PLUGIN_NAME}LogicalOperator::functorOf(\"\${KEY}\")"
+        TYPE_CONSTRUCTOR_TEMPLATE "\${PLUGIN_NAME}LogicalOperator::typeConstructorOf(\"\${KEY}\")"
         HEADER_TEMPLATE "\${PLUGIN_NAME}LogicalOperator.hpp")
 
 create_runtime_registry(Model nes-logical-operators
         ENTRY_TEMPLATE "&\${PLUGIN_NAME}::create"
-        FUNCTOR_TEMPLATE "makeModelFunctor(\"\${KEY}\", &\${PLUGIN_NAME}::create)"
+        TYPE_CONSTRUCTOR_TEMPLATE "makeModelTypeConstructor(\"\${KEY}\", &\${PLUGIN_NAME}::create)"
         HEADER_TEMPLATE "\${PLUGIN_NAME}.hpp")
 
 # Name + Key based registry for logical functions, one logical function might want to register itself for multiple keys
 # For example, ExtractFromTimestampLogicalFunction as Day_Of, Month_Of and Year_Of
 create_runtime_registry(LogicalFunction nes-logical-operators
         ENTRY_TEMPLATE "&\${PLUGIN_NAME}LogicalFunction::create\${KEY}"
-        FUNCTOR_TEMPLATE "([]<typename FnT = \${PLUGIN_NAME}LogicalFunction>() { if constexpr (requires { FnT::functor\${KEY}(); }) { return FnT::functor\${KEY}(); } else { return FnT::functor(); } })()"
+        TYPE_CONSTRUCTOR_TEMPLATE "([]<typename FnT = \${PLUGIN_NAME}LogicalFunction>() { if constexpr (requires { FnT::typeConstructor\${KEY}(); }) { return FnT::typeConstructor\${KEY}(); } else { return FnT::typeConstructor(); } })()"
         HEADER_TEMPLATE "\${PLUGIN_NAME}LogicalFunction.hpp")
+
+create_runtime_registry(UnaryWindowType nes-logical-operators
+        ENTRY_TEMPLATE "BuiltinWindowTypeConstructors::make\${PLUGIN_NAME}()"
+        TYPE_CONSTRUCTOR_TEMPLATE "BuiltinWindowTypeConstructors::make\${PLUGIN_NAME}()"
+        REGISTRY_HEADER "WindowTypeRegistry.hpp")
+
+create_runtime_registry(BinaryWindowType nes-logical-operators
+        ENTRY_TEMPLATE "BuiltinWindowTypeConstructors::make\${PLUGIN_NAME}()"
+        TYPE_CONSTRUCTOR_TEMPLATE "BuiltinWindowTypeConstructors::make\${PLUGIN_NAME}()"
+        REGISTRY_HEADER "WindowTypeRegistry.hpp")
+
+add_plugin_describer(BinderTargetTraits nes-logical-operators
+        SOURCES src/Plans/BinderTargetTraits.cpp)
 
 add_tests_if_enabled(tests)

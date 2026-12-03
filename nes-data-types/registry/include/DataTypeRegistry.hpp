@@ -25,10 +25,10 @@
 namespace NES
 {
 
-/// Registry of scalar type constructors (`NESFunctor`s), including each concrete scalar type
-/// (`BooleanType`, `Int32Type`, `VarSizedType`, ...) and parameterized algebraic functors (`OptionalType`, etc.).
+/// Registry of scalar type constructors (`NESTypeConstructor`s), including each concrete scalar type
+/// (`BooleanType`, `Int32Type`, `VarSizedType`, ...) and parameterized algebraic type constructors (`OptionalType`, etc.).
 /// Exposes `ScalarDatatype`, `NumericDatatype`, `IntegerDatatype`, and `FloatDatatype` type classes.
-class DataTypeRegistry : public RuntimeRegistry<DataTypeRegistry, QualifiedIdentifier, NESFunctor, /*CaseSensitive*/ false>
+class DataTypeRegistry : public RuntimeRegistry<DataTypeRegistry, QualifiedIdentifier, NESTypeConstructor, /*CaseSensitive*/ false>
 {
 public:
     static constexpr bool EXPOSE_TO_SQL_SCOPE = true;

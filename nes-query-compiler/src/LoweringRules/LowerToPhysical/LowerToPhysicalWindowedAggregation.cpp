@@ -100,18 +100,22 @@ getAggregationPhysicalFunctions(const WindowedAggregationLogicalOperator& logica
 
         auto physicalInputType = fieldAccessFunction->getDataType();
         auto physicalFinalType = descriptor.function->getAggregateType();
+        auto inputNESType = physicalInputType.toNESType();
+        auto resultNESType = physicalFinalType.toNESType();
         auto aggregationInputFunction = QueryCompilation::FunctionProvider::lowerFunction(
             fieldAccessFunction, *logicalOperator.getChild().getTraitSet().get<FieldMappingTrait>());
         const auto resultFieldIdentifier = descriptor.name;
         auto name = descriptor.function->getName();
 
-        auto aggregationArguments = AggregationPhysicalFunctionRegistryArguments(
-            std::move(physicalInputType),
-            std::move(physicalFinalType),
-            std::move(aggregationInputFunction),
-            resultFieldIdentifier,
-            tupleLayout,
-            descriptor.function.shallIncludeNullValues());
+        auto aggregationArguments = AggregationPhysicalFunctionRegistryArguments{
+            .inputType = std::move(physicalInputType),
+            .resultType = std::move(physicalFinalType),
+            .inputFunction = std::move(aggregationInputFunction),
+            .resultFieldIdentifier = resultFieldIdentifier,
+            .tupleLayout = tupleLayout,
+            .includeNullValues = descriptor.function.shallIncludeNullValues(),
+            .inputNESType = std::move(inputNESType),
+            .resultNESType = std::move(resultNESType)};
         if (const auto aggregationFactory = AggregationPhysicalFunctionRegistry::instance().find(std::string{name}))
         {
             aggregationPhysicalFunctions.push_back((*aggregationFactory)(std::move(aggregationArguments)));

@@ -14,4 +14,10 @@ add_source_files(nes-logical-operators
         TimeBasedWindowType.cpp
         SlidingWindow.cpp
         TumblingWindow.cpp
+        WindowTypeRegistry.cpp
 )
+
+add_registry_entry(UnaryWindowType UnaryTumbling KEY TUMBLING HEADER WindowTypeRegistry.hpp)
+add_registry_entry(UnaryWindowType UnarySliding KEY SLIDING HEADER WindowTypeRegistry.hpp)
+add_registry_entry(BinaryWindowType BinaryTumbling KEY TUMBLING HEADER WindowTypeRegistry.hpp)
+add_registry_entry(BinaryWindowType BinarySliding KEY SLIDING HEADER WindowTypeRegistry.hpp)

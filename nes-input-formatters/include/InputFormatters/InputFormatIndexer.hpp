@@ -15,6 +15,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -25,8 +26,10 @@
 
 #include <DataTypes/DataType.hpp>
 #include <Interface/Record.hpp>
+#include <Types/NESType.hpp>
 #include <ErrorHandling.hpp>
 #include <RawBufferIndex.hpp>
+#include <ValueDeserializerTypeTraits.hpp>
 
 namespace NES
 {
@@ -48,29 +51,46 @@ public:
     [[nodiscard]] virtual std::string_view getFieldDelimitingBytes() const = 0;
     [[nodiscard]] virtual const std::vector<std::string>& getNullValues() const = 0;
 
-    /// Get the deserializer type for a specific field. The datatype of the field determines the default, which the user may
-    /// override for this particular field.
-    [[nodiscard]] const std::string&
-    getDeserializerType(const Record::RecordFieldIdentifier& fieldName, const DataType::Type& dataType) const
+    /// Get the deserializer type for a specific field using its `NESType`.
+    /// Resolution order: per-field override -> format-specific trait hook -> `DefaultValueDeserializerTypeTrait`.
+    [[nodiscard]] std::string
+    getDeserializerType(const Record::RecordFieldIdentifier& fieldName, const NESType& nesType) const
     {
         if (const auto it = fieldDeserializerTypes.find(fieldName); it != fieldDeserializerTypes.end())
         {
             return it->second;
         }
-        if (const auto it = deserializerTypes.find(dataType); it != deserializerTypes.end())
+        if (auto formatSpecific = tryResolveFormatSpecificDeserializerType(nesType); formatSpecific.has_value())
         {
-            return it->second;
+            return std::move(*formatSpecific);
         }
-        throw UnknownValueDeserializerType("No ValueDeserializer configured for DataType {}", magic_enum::enum_name(dataType));
+        ensureDefaultValueDeserializerTypeTraitsRegistered();
+        if (const auto* defaultTrait = nesType.tryGetTypeTrait<DefaultValueDeserializerTypeTrait>())
+        {
+            return defaultTrait->deserializerKey;
+        }
+        throw UnknownValueDeserializerType("No ValueDeserializer configured for field '{}' of type '{}'", fieldName, nesType);
+    }
+
+    /// Legacy overload delegating through `DataType::toNESType()`.
+    [[nodiscard]] std::string
+    getDeserializerType(const Record::RecordFieldIdentifier& fieldName, const DataType::Type& dataType) const
+    {
+        return getDeserializerType(fieldName, DataType{dataType, DataType::NULLABLE::NOT_NULLABLE}.toNESType());
     }
 
     friend std::ostream& operator<<(std::ostream& out, const InputFormatIndexer& indexer);
 
 protected:
+    /// Format-specific hook for indexers (e.g. JSON) whose types require specialized deserializers.
+    /// Returns `std::nullopt` to fall back to `DefaultValueDeserializerTypeTrait`.
+    [[nodiscard]] virtual std::optional<std::string> tryResolveFormatSpecificDeserializerType(const NESType&) const
+    {
+        return std::nullopt;
+    }
+
     /// Implemented by children of InputFormatIndexer. Called by '<<'. Allows to use '<<' on abstract InputFormatIndexer.
     [[nodiscard]] virtual std::ostream& toString(std::ostream& str) const = 0;
-    /// Stores the default deserializer type for each datatype.
-    std::unordered_map<DataType::Type, std::string> deserializerTypes;
     /// Stores the deserializer type that the user configured for a specific field. Takes precedence over the datatype default.
     std::unordered_map<Record::RecordFieldIdentifier, std::string> fieldDeserializerTypes;
 };

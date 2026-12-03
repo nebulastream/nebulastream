@@ -51,9 +51,9 @@ public:
 
     static LogicalFunctionRegistryReturnType createLessEquals(LogicalFunctionRegistryArguments arguments);
     [[nodiscard]] static std::expected<NESType, Exception> inferResultType(const NESType& left, const NESType& right);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return logicalFunctionFunctor<&LessEqualsLogicalFunction::createLessEquals, &LessEqualsLogicalFunction::inferResultType>(NAME);
+        return logicalFunctionTypeConstructor<&LessEqualsLogicalFunction::createLessEquals, &LessEqualsLogicalFunction::inferResultType>(NAME);
     }
 
 private:

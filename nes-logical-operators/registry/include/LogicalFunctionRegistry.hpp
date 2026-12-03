@@ -76,13 +76,13 @@ public:
 
     static LogicalFunctionRegistry& instance();
     static NESTypeClass logicalFunctionTypeClass();
-    static NESTypeClass closedBinaryFunctionTypeClass(NESFunctor functionFunctor);
+    static NESTypeClass closedBinaryFunctionTypeClass(NESTypeConstructor functionTypeConstructor);
     static std::vector<NamedNESParametrizedTypeClass> getParametrizedTypeClasses();
 };
 
 namespace detail
 {
-[[nodiscard]] NESFunctor makeLogicalFunctionFunctorImpl(
+[[nodiscard]] NESTypeConstructor makeLogicalFunctionTypeConstructorImpl(
     LogicalFunctionFn factory,
     LogicalFunctionTypeInference typeInference,
     bool sqlCallable,
@@ -90,17 +90,17 @@ namespace detail
 }
 
 template <auto CreateFn, auto InferResultFn>
-[[nodiscard]] NESFunctor logicalFunctionFunctor(std::string_view diagnosticName = {})
+[[nodiscard]] NESTypeConstructor logicalFunctionTypeConstructor(std::string_view diagnosticName = {})
 {
-    static const NESFunctor instance = detail::makeLogicalFunctionFunctorImpl(
+    static const NESTypeConstructor instance = detail::makeLogicalFunctionTypeConstructorImpl(
         LogicalFunctionFn{CreateFn}, LogicalFunctionTypeInference{InferResultFn}, /*sqlCallable*/ true, diagnosticName);
     return instance;
 }
 
 template <auto CreateFn>
-[[nodiscard]] NESFunctor internalLogicalFunctionFunctor(std::string_view diagnosticName = {})
+[[nodiscard]] NESTypeConstructor internalLogicalFunctionTypeConstructor(std::string_view diagnosticName = {})
 {
-    static const NESFunctor instance = detail::makeLogicalFunctionFunctorImpl(
+    static const NESTypeConstructor instance = detail::makeLogicalFunctionTypeConstructorImpl(
         LogicalFunctionFn{CreateFn}, LogicalFunctionTypeInference{std::monostate{}}, /*sqlCallable*/ false, diagnosticName);
     return instance;
 }

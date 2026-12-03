@@ -11,6 +11,7 @@
 # limitations under the License.
 
 add_source_files(nes-query-compiler
+        LowerToPhysicalJoin.cpp
         LowerToPhysicalNLJoin.cpp
         LowerToPhysicalHashJoin.cpp
         LowerToPhysicalSelection.cpp
@@ -24,6 +25,7 @@ add_source_files(nes-query-compiler
         LowerToPhysicalInferModel.cpp
 )
 
+add_registry_entry(LoweringRule Join)
 add_registry_entry(LoweringRule NLJoin)
 add_registry_entry(LoweringRule HashJoin)
 add_registry_entry(LoweringRule Selection)

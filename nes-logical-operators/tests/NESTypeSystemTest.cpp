@@ -74,7 +74,7 @@ public:
     }
 };
 
-TEST_F(NESTypeSystemTest, BuiltinRegistriesExposeExpectedTypeClassesAndCollisionFreeSqlFunctors)
+TEST_F(NESTypeSystemTest, BuiltinRegistriesExposeExpectedTypeClassesAndCollisionFreeSqlTypeConstructors)
 {
     const auto& catalog = NESTypeCatalog::instance();
 
@@ -113,30 +113,30 @@ TEST_F(NESTypeSystemTest, BuiltinRegistriesExposeExpectedTypeClassesAndCollision
         EXPECT_TRUE(catalog.findTypeClass(QualifiedIdentifier::parse(tcName)).has_value()) << "Missing type class: " << tcName;
     }
 
-    /// Flyweight copy-equality on SQL functor schema and individual functors
-    const auto schema1 = catalog.getSqlFunctorSchema();
+    /// Flyweight copy-equality on SQL type constructor schema and individual type constructors
+    const auto schema1 = catalog.getSqlTypeConstructorSchema();
     const auto schema2 = schema1;
     EXPECT_EQ(schema1, schema2);
-    const auto i32Functor = catalog.findSqlFunctor(QualifiedIdentifier::parse("INT32"));
-    ASSERT_TRUE(i32Functor.has_value());
-    const auto i32FunctorCopy = *i32Functor;
-    EXPECT_EQ(*i32Functor, i32FunctorCopy);
+    const auto i32TypeConstructor = catalog.findSqlTypeConstructor(QualifiedIdentifier::parse("INT32"));
+    ASSERT_TRUE(i32TypeConstructor.has_value());
+    const auto i32TypeConstructorCopy = *i32TypeConstructor;
+    EXPECT_EQ(*i32TypeConstructor, i32TypeConstructorCopy);
 
-    /// Default nullary registry functors instantiate equal NESTypes across repeated calls
-    const auto planRuleFunctors = catalog.getFunctorsInRegistry(QualifiedIdentifier::parse("PlanRuleRegistry"));
-    ASSERT_FALSE(planRuleFunctors.empty());
-    const auto ruleT1 = planRuleFunctors.front().instantiate();
-    const auto ruleT2 = planRuleFunctors.front().instantiate();
+    /// Default nullary registry type constructors instantiate equal NESTypes across repeated calls
+    const auto planRuleTypeConstructors = catalog.getTypeConstructorsInRegistry(QualifiedIdentifier::parse("PlanRuleRegistry"));
+    ASSERT_FALSE(planRuleTypeConstructors.empty());
+    const auto ruleT1 = planRuleTypeConstructors.front().instantiate();
+    const auto ruleT2 = planRuleTypeConstructors.front().instantiate();
     ASSERT_TRUE(ruleT1.has_value());
     ASSERT_TRUE(ruleT2.has_value());
     EXPECT_EQ(*ruleT1, *ruleT2);
 
-    /// DataTypeProvider::tryProvideDataType preserves non-throwing std::nullopt contract on malformed and functor-only inputs
+    /// DataTypeProvider::tryProvideDataType preserves non-throwing std::nullopt contract on malformed and type constructor-only inputs
     EXPECT_FALSE(DataTypeProvider::tryProvideDataType("").has_value());
     EXPECT_FALSE(DataTypeProvider::tryProvideDataType("NOT A VALID IDENTIFIER").has_value());
     EXPECT_FALSE(DataTypeProvider::tryProvideDataType("OPTIONAL").has_value());
 
-    /// Verify renamed collision-free SQL functors (*Source, *Sink, DataTypes + OPTIONAL, Aggregations, Models, TVFs)
+    /// Verify renamed collision-free SQL type constructors (*Source, *Sink, DataTypes + OPTIONAL, Aggregations, Models, TVFs)
     for (const auto* sqlName :
          {"INT32",
           "UINT64",
@@ -155,16 +155,16 @@ TEST_F(NESTypeSystemTest, BuiltinRegistriesExposeExpectedTypeClassesAndCollision
           "OPENVINO_MODEL",
           "MODEL_INFERENCE"})
     {
-        EXPECT_TRUE(catalog.findSqlFunctor(QualifiedIdentifier::parse(sqlName)).has_value()) << "Missing SQL functor: " << sqlName;
+        EXPECT_TRUE(catalog.findSqlTypeConstructor(QualifiedIdentifier::parse(sqlName)).has_value()) << "Missing SQL type constructor: " << sqlName;
     }
 
     /// Each scalar data type has its own C++ NESType struct, and nullability is modeled via OptionalType
-    const auto int32Functor = catalog.findSqlFunctor(QualifiedIdentifier::parse("INT32")).value();
-    const auto int8Functor = catalog.findSqlFunctor(QualifiedIdentifier::parse("INT8")).value();
-    const auto optionalFunctor = catalog.findSqlFunctor(QualifiedIdentifier::parse("OPTIONAL")).value();
-    const auto baseInt32 = int32Functor.instantiate().value();
-    const auto baseInt8 = int8Functor.instantiate().value();
-    const auto optInt32 = optionalFunctor.instantiate(NESTypeParameters::fromTypes({baseInt32})).value();
+    const auto int32TypeConstructor = catalog.findSqlTypeConstructor(QualifiedIdentifier::parse("INT32")).value();
+    const auto int8TypeConstructor = catalog.findSqlTypeConstructor(QualifiedIdentifier::parse("INT8")).value();
+    const auto optionalTypeConstructor = catalog.findSqlTypeConstructor(QualifiedIdentifier::parse("OPTIONAL")).value();
+    const auto baseInt32 = int32TypeConstructor.instantiate().value();
+    const auto baseInt8 = int8TypeConstructor.instantiate().value();
+    const auto optInt32 = optionalTypeConstructor.instantiate(NESTypeParameters::fromTypes({baseInt32})).value();
     EXPECT_NE(baseInt32, optInt32);
     EXPECT_NE(baseInt32, baseInt8);
     ASSERT_NE(baseInt32.tryGetAs<Int32Type>(), nullptr);
@@ -195,8 +195,8 @@ TEST_F(NESTypeSystemTest, BuiltinRegistriesExposeExpectedTypeClassesAndCollision
     EXPECT_NE(*optNullVal, *optFortyTwoVal);
 
     /// OPTIONAL rejects non-ScalarDatatype arguments such as FileSource
-    const auto fileSourceType = catalog.findSqlFunctor(QualifiedIdentifier::parse("FileSource"))->instantiate().value();
-    EXPECT_FALSE(optionalFunctor.instantiate(NESTypeParameters::fromTypes({fileSourceType})).has_value());
+    const auto fileSourceType = catalog.findSqlTypeConstructor(QualifiedIdentifier::parse("FileSource"))->instantiate().value();
+    EXPECT_FALSE(optionalTypeConstructor.instantiate(NESTypeParameters::fromTypes({fileSourceType})).has_value());
 }
 
 TEST_F(NESTypeSystemTest, ClosedBinaryFunctionValidatesBuiltInAndCustomPluginTypes)
@@ -205,11 +205,11 @@ TEST_F(NESTypeSystemTest, ClosedBinaryFunctionValidatesBuiltInAndCustomPluginTyp
     ASSERT_TRUE(closedBinaryParam.has_value());
     ASSERT_TRUE(closedBinaryParam->getExpectedArguments().has_value());
 
-    const auto addFunctor = NESTypeCatalog::instance().findSqlFunctor(QualifiedIdentifier::parse("Add"));
-    ASSERT_TRUE(addFunctor.has_value());
-    EXPECT_EQ(AddLogicalFunction::functor(), addFunctor->getUnderlyingFunctor());
+    const auto addTypeConstructor = NESTypeCatalog::instance().findSqlTypeConstructor(QualifiedIdentifier::parse("Add"));
+    ASSERT_TRUE(addTypeConstructor.has_value());
+    EXPECT_EQ(AddLogicalFunction::typeConstructor(), addTypeConstructor->getUnderlyingTypeConstructor());
 
-    /// Passing a string or type instead of a NESFunctor is rejected
+    /// Passing a string or type instead of a NESTypeConstructor is rejected
     EXPECT_FALSE(
         closedBinaryParam->instantiate(NESTypeClassParameters{NESTypeParameters::fromValues({VarSizedType::createValue("Add")})})
             .has_value());
@@ -220,14 +220,14 @@ TEST_F(NESTypeSystemTest, ClosedBinaryFunctionValidatesBuiltInAndCustomPluginTyp
             .has_value());
 
     const auto addClosedExp
-        = closedBinaryParam->instantiate(NESTypeClassParameters{NESTypeParameters::fromFunctors({addFunctor->getUnderlyingFunctor()})});
+        = closedBinaryParam->instantiate(NESTypeClassParameters{NESTypeParameters::fromTypeConstructors({addTypeConstructor->getUnderlyingTypeConstructor()})});
     ASSERT_TRUE(addClosedExp.has_value());
     const auto& addClosed = *addClosedExp;
 
     /// Named instantiation with FUNCTION := Add produces an equal NESTypeClass
     const auto addClosedNamedExp = closedBinaryParam->instantiate(NESTypeClassParameters{NESTypeParameters::named(
         Schema<NamedNESTypeParameter, Ordered>{
-            NamedNESTypeParameter{QualifiedIdentifier::parse("FUNCTION"), addFunctor->getUnderlyingFunctor()}})});
+            NamedNESTypeParameter{QualifiedIdentifier::parse("FUNCTION"), addTypeConstructor->getUnderlyingTypeConstructor()}})});
     ASSERT_TRUE(addClosedNamedExp.has_value());
     EXPECT_EQ(*addClosedNamedExp, addClosed);
 
@@ -238,20 +238,20 @@ TEST_F(NESTypeSystemTest, ClosedBinaryFunctionValidatesBuiltInAndCustomPluginTyp
     EXPECT_FALSE(addClosed.validate(DataType{DataType::Type::VARSIZED, DataType::NULLABLE::NOT_NULLABLE}.toNESType()));
     EXPECT_FALSE(addClosed.validate(DataType{DataType::Type::BOOLEAN, DataType::NULLABLE::NOT_NULLABLE}.toNESType()));
 
-    /// Sum functor instantiation over INT32 succeeds, over VARSIZED fails cleanly via std::expected
-    const auto sumFunctor = NESTypeCatalog::instance().findSqlFunctor(QualifiedIdentifier::parse("Sum"));
-    ASSERT_TRUE(sumFunctor.has_value());
-    EXPECT_EQ(SumAggregationLogicalFunction::functor(), sumFunctor->getUnderlyingFunctor());
+    /// Sum type constructor instantiation over INT32 succeeds, over VARSIZED fails cleanly via std::expected
+    const auto sumTypeConstructor = NESTypeCatalog::instance().findSqlTypeConstructor(QualifiedIdentifier::parse("Sum"));
+    ASSERT_TRUE(sumTypeConstructor.has_value());
+    EXPECT_EQ(SumAggregationLogicalFunction::typeConstructor(), sumTypeConstructor->getUnderlyingTypeConstructor());
     EXPECT_TRUE(
-        sumFunctor->instantiate(NESTypeParameters::fromTypes({DataType{DataType::Type::INT32, DataType::NULLABLE::NOT_NULLABLE}.toNESType()}))
+        sumTypeConstructor->instantiate(NESTypeParameters::fromTypes({DataType{DataType::Type::INT32, DataType::NULLABLE::NOT_NULLABLE}.toNESType()}))
             .has_value());
     EXPECT_FALSE(
-        sumFunctor
+        sumTypeConstructor
             ->instantiate(NESTypeParameters::fromTypes({DataType{DataType::Type::VARSIZED, DataType::NULLABLE::NOT_NULLABLE}.toNESType()}))
             .has_value());
 
-    /// Custom scalar type `Vec2f` and custom binary function functor `VecAdd(Vec2f, Vec2f) -> Vec2f`
-    /// passed directly as a higher-kinded NESFunctor without needing catalog string lookup
+    /// Custom scalar type `Vec2f` and custom binary function type constructor `VecAdd(Vec2f, Vec2f) -> Vec2f`
+    /// passed directly as a higher-kinded NESTypeConstructor without needing catalog string lookup
     struct Vec2fNESType
     {
         bool operator==(const Vec2fNESType&) const = default;
@@ -260,10 +260,10 @@ TEST_F(NESTypeSystemTest, ClosedBinaryFunctionValidatesBuiltInAndCustomPluginTyp
     EXPECT_TRUE(DataTypeRegistry::scalarDataTypeClass().validate(vec2fType));
     EXPECT_FALSE(vec2fType.hasTypeTrait<LegacyDataTypeTrait>());
 
-    struct VecAddFunctor
+    struct VecAddTypeConstructor
     {
         NESType targetType;
-        bool operator==(const VecAddFunctor&) const = default;
+        bool operator==(const VecAddTypeConstructor&) const = default;
 
         [[nodiscard]] std::expected<NESType, Exception> instantiate(const NESTypeParameters& params) const
         {
@@ -274,9 +274,9 @@ TEST_F(NESTypeSystemTest, ClosedBinaryFunctionValidatesBuiltInAndCustomPluginTyp
             return std::unexpected{TypeInferenceException("VecAdd only defined on (Vec2f, Vec2f)")};
         }
     };
-    const NESFunctor vecAddFunctor{VecAddFunctor{.targetType = vec2fType}};
+    const NESTypeConstructor vecAddTypeConstructor{VecAddTypeConstructor{.targetType = vec2fType}};
 
-    const auto vecAddClosedExp = closedBinaryParam->instantiate(NESTypeClassParameters{NESTypeParameters::fromFunctors({vecAddFunctor})});
+    const auto vecAddClosedExp = closedBinaryParam->instantiate(NESTypeClassParameters{NESTypeParameters::fromTypeConstructors({vecAddTypeConstructor})});
     ASSERT_TRUE(vecAddClosedExp.has_value());
     EXPECT_TRUE(vecAddClosedExp->validate(vec2fType));
     EXPECT_FALSE(vecAddClosedExp->validate(DataType{DataType::Type::INT64, DataType::NULLABLE::NOT_NULLABLE}.toNESType()));
@@ -293,12 +293,12 @@ TEST_F(NESTypeSystemTest, ClosedBinaryFunctionValidatesBuiltInAndCustomPluginTyp
     /// Direct pure type-level expression instantiation (positional & named) without dummy AST/Schema probing
     const auto i32Type = Int32Type::makeNESType();
     const auto i64Type = Int64Type::makeNESType();
-    const auto addI32I64Pos = AddLogicalFunction::functor().instantiate(NESTypeParameters::fromTypes({i32Type, i64Type}));
-    const auto addI32I64Named = AddLogicalFunction::functor().instantiate(NESTypeParameters::named(
+    const auto addI32I64Pos = AddLogicalFunction::typeConstructor().instantiate(NESTypeParameters::fromTypes({i32Type, i64Type}));
+    const auto addI32I64Named = AddLogicalFunction::typeConstructor().instantiate(NESTypeParameters::named(
         Schema<NamedNESTypeParameter, Ordered>{
             NamedNESTypeParameter{QualifiedIdentifier::parse("LEFT_TYPE"), i32Type},
             NamedNESTypeParameter{QualifiedIdentifier::parse("RIGHT_TYPE"), i64Type}}));
-    const auto addI64I64 = AddLogicalFunction::functor().instantiate(NESTypeParameters::fromTypes({i64Type, i64Type}));
+    const auto addI64I64 = AddLogicalFunction::typeConstructor().instantiate(NESTypeParameters::fromTypes({i64Type, i64Type}));
     ASSERT_TRUE(addI32I64Pos.has_value());
     ASSERT_TRUE(addI32I64Named.has_value());
     ASSERT_TRUE(addI64I64.has_value());
@@ -312,7 +312,7 @@ TEST_F(NESTypeSystemTest, ClosedBinaryFunctionValidatesBuiltInAndCustomPluginTyp
     ASSERT_NE(addExprValExp->tryGetAs<LogicalFunction>(), nullptr);
     EXPECT_TRUE(addExprValExp->getAs<LogicalFunction>().tryGetAs<AddLogicalFunction>().has_value());
 
-    const auto absOptI8 = AbsoluteLogicalFunction::functor().instantiate(NESTypeParameters::named(
+    const auto absOptI8 = AbsoluteLogicalFunction::typeConstructor().instantiate(NESTypeParameters::named(
         Schema<NamedNESTypeParameter, Ordered>{
             NamedNESTypeParameter{QualifiedIdentifier::parse("INPUT_TYPE"), OptionalType::make(Int8Type::makeNESType())}}));
     ASSERT_TRUE(absOptI8.has_value());
@@ -322,17 +322,17 @@ TEST_F(NESTypeSystemTest, ClosedBinaryFunctionValidatesBuiltInAndCustomPluginTyp
 
     /// Polymorphic built-in functions (`Equals`, `IsNull`, `Count`) work over custom non-DataType `Vec2f` directly
     const auto optVec2f = OptionalType::make(vec2fType);
-    const auto eqVec = EqualsLogicalFunction::functor().instantiate(NESTypeParameters::fromTypes({vec2fType, optVec2f}));
+    const auto eqVec = EqualsLogicalFunction::typeConstructor().instantiate(NESTypeParameters::fromTypes({vec2fType, optVec2f}));
     ASSERT_TRUE(eqVec.has_value());
     EXPECT_EQ(
         eqVec->tryGetTypeTrait<LogicalFunctionTypeTrait>()->resultScalarType,
         OptionalType::make(BooleanType::makeNESType()));
 
-    const auto isNullVec = IsNullCheckLogicalFunction::functor().instantiate(NESTypeParameters::fromTypes({optVec2f}));
+    const auto isNullVec = IsNullCheckLogicalFunction::typeConstructor().instantiate(NESTypeParameters::fromTypes({optVec2f}));
     ASSERT_TRUE(isNullVec.has_value());
     EXPECT_EQ(isNullVec->tryGetTypeTrait<LogicalFunctionTypeTrait>()->resultScalarType, BooleanType::makeNESType());
 
-    const auto countVec = CountAggregationLogicalFunction::functor().instantiate(NESTypeParameters::fromTypes({vec2fType}));
+    const auto countVec = CountAggregationLogicalFunction::typeConstructor().instantiate(NESTypeParameters::fromTypes({vec2fType}));
     ASSERT_TRUE(countVec.has_value());
     EXPECT_EQ(countVec->tryGetTypeTrait<AggregationLogicalFunctionTypeTrait>()->resultScalarType, UInt64Type::makeNESType());
 }
@@ -375,15 +375,15 @@ TEST_F(NESTypeSystemTest, PolymorphicModelInferenceAcceptsAlternativeMockIreeBac
     const auto mockModelVal = NESValue::create(mockIreeModelType, MockIreeModelPayload{.modelPath = "/tmp/iree.vmfb", .schema = mockSchema});
     EXPECT_TRUE(ModelRegistry::mlModelTypeClass().validate(mockModelVal.getType()));
 
-    const auto modelInferenceFunctor = NESTypeCatalog::instance().findSqlFunctor(QualifiedIdentifier::parse("MODEL_INFERENCE"));
-    ASSERT_TRUE(modelInferenceFunctor.has_value());
+    const auto modelInferenceTypeConstructor = NESTypeCatalog::instance().findSqlTypeConstructor(QualifiedIdentifier::parse("MODEL_INFERENCE"));
+    ASSERT_TRUE(modelInferenceTypeConstructor.has_value());
 
     const auto sourceOp = LogicalOperator{SourceNameLogicalOperator::create(Identifier::parse("input_stream"))};
     const auto streamVal = makeLogicalOperatorValue(sourceOp);
 
     /// Both type-level instantiation and value-level construction succeed polymorphically!
     const auto instantiatedTypeExp
-        = modelInferenceFunctor->instantiate(NESTypeParameters::fromTypes({mockModelVal.getType(), streamVal.getType()}));
+        = modelInferenceTypeConstructor->instantiate(NESTypeParameters::fromTypes({mockModelVal.getType(), streamVal.getType()}));
     ASSERT_TRUE(instantiatedTypeExp.has_value());
 
     const auto constructedOpValExp = instantiatedTypeExp->construct(NESValueParameters::positional({mockModelVal, streamVal}));
@@ -395,7 +395,7 @@ TEST_F(NESTypeSystemTest, PolymorphicModelInferenceAcceptsAlternativeMockIreeBac
     /// Passing a non-model (e.g. an integer) to MODEL_INFERENCE fails the ML_MODEL type class constraint
     const auto badIntVal = Int64Type::createValue(123);
     const auto rejectedTypeExp
-        = modelInferenceFunctor->instantiate(NESTypeParameters::fromTypes({badIntVal.getType(), streamVal.getType()}));
+        = modelInferenceTypeConstructor->instantiate(NESTypeParameters::fromTypes({badIntVal.getType(), streamVal.getType()}));
     EXPECT_FALSE(rejectedTypeExp.has_value());
 }
 

@@ -21,8 +21,8 @@ set_target_properties(nes-data-types PROPERTIES LINKER_LANGUAGE CXX)
 
 # Runtime registry: each scalar type and algebraic type constructor provides its own C++ `<Name>Type` class.
 create_runtime_registry(DataType nes-data-types
-        ENTRY_TEMPLATE "\${PLUGIN_NAME}Type::functor()"
-        FUNCTOR_TEMPLATE "\${PLUGIN_NAME}Type::functor()"
+        ENTRY_TEMPLATE "\${PLUGIN_NAME}Type::typeConstructor()"
+        TYPE_CONSTRUCTOR_TEMPLATE "\${PLUGIN_NAME}Type::typeConstructor()"
         EXTRA_INCLUDES "DataTypes/ScalarTypes.hpp")
 
 add_subdirectory(src)

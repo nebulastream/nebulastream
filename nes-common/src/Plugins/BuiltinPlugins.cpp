@@ -29,7 +29,8 @@ BuiltinPlugins& BuiltinPlugins::instance()
 
 PluginDescriptor BuiltinPlugins::describe() const
 {
-    PluginDescriptor descriptor{.name = "builtin", .registries = {}, .entries = {}};
+    PluginDescriptor descriptor{
+        .name = "builtin", .registries = {}, .entries = {}, .externalTraits = {}, .externalTraitRules = {}};
     for (const auto& describer : describers)
     {
         describer(descriptor);

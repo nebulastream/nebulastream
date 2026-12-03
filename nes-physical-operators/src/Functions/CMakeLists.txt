@@ -12,6 +12,7 @@
 
 add_source_files(nes-physical-operators
         PhysicalFunctionRegistry.cpp
+        ConstantLoweringTypeTraits.cpp
         FunctionProvider.cpp
         FieldAccessPhysicalFunction.cpp
         ConstantValueVariableSizePhysicalFunction.cpp

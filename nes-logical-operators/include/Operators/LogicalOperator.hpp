@@ -559,7 +559,7 @@ inline std::ostream& operator<<(std::ostream& os, const LogicalOperator& op)
     return os << op.explain(ExplainVerbosity::Short);
 }
 
-/// Hash/equality functors that defer to the dereferenced operator, like hashing/comparing through a pointer.
+/// Hash/equality type constructors that defer to the dereferenced operator, like hashing/comparing through a pointer.
 /// Structural comparison is single-node: it considers the operator's own state, not its id or its children.
 /// Use these for containers that should deduplicate structurally-identical operators regardless of instance identity.
 struct StructuralOperatorHash
