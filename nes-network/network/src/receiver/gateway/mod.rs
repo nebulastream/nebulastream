@@ -9,7 +9,7 @@
 
 mod backup_trimming;
 mod deduplicating;
-mod log_backend;
+pub(crate) mod log_backend;
 mod logging;
 mod progress;
 mod stateful_checkpoint;
