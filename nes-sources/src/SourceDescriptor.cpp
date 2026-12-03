@@ -69,6 +69,12 @@ const Identifier& SourceDescriptor::getSourceType() const
     return pluginSourceConfig.getType();
 }
 
+SourceBoundedness SourceDescriptor::getBoundedness() const
+{
+    const auto entry = SourceConfigRegistry::instance().find(getSourceType().asCanonicalString());
+    return entry ? entry->getBoundedness(getPluginData()) : SourceBoundedness::Unknown;
+}
+
 InputFormatterDescriptor SourceDescriptor::getInputFormatterDescriptor() const
 {
     return inputFormatterDescriptor;

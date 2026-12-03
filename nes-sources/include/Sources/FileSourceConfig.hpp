@@ -16,6 +16,8 @@
 
 #include <expected>
 #include <filesystem>
+#include <Sources/SourceDescriptor.hpp>
+#include <Util/ReflectionFwd.hpp>
 #include <ErrorHandling.hpp>
 
 namespace NES
@@ -26,7 +28,19 @@ class InstantiatedConfig;
 struct FileSourceConfig
 {
     std::filesystem::path filePath;
+    bool bounded{false};
 
     static std::expected<FileSourceConfig, Exception> fromConfig(const InstantiatedConfig& config);
+
+    [[nodiscard]] SourceBoundedness getBoundedness() const noexcept
+    {
+        return bounded ? SourceBoundedness::Bounded : SourceBoundedness::Unknown;
+    }
+};
+
+template <>
+struct Unreflector<FileSourceConfig>
+{
+    FileSourceConfig operator()(const Reflected& data, const ReflectionContext& context) const;
 };
 }

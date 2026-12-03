@@ -14,8 +14,7 @@
 
 #include <FileSource.hpp>
 
-#include <cerrno>
-#include <cstring>
+#include <cstddef>
 #include <expected>
 #include <filesystem>
 #include <format>
@@ -26,6 +25,7 @@
 #include <ostream>
 #include <stop_token>
 #include <string>
+#include <variant>
 
 #include <Configurations/ConfigField.hpp>
 #include <Configurations/ConfigLiteral.hpp>
@@ -37,8 +37,11 @@
 #include <Schema/SchemaFwd.hpp>
 #include <Sources/FileSourceConfig.hpp>
 #include <Sources/Source.hpp>
+#include <Sources/SourceDescriptor.hpp>
 #include <Util/Files.hpp>
+#include <Util/Reflection.hpp>
 #include <Util/Variant.hpp>
+#include <rfl/Generic.hpp>
 #include <ErrorHandling.hpp>
 
 namespace NES
@@ -67,7 +70,31 @@ Schema<QualifiedErasedConfigField, Ordered> FileSource::getConfigSchema()
 
 std::expected<FileSourceConfig, Exception> FileSourceConfig::fromConfig(const InstantiatedConfig& config)
 {
-    return FileSourceConfig{.filePath = config.get(FILE_PATH)};
+    return FileSourceConfig{
+        .filePath = config.get(FILE_PATH), .bounded = config.get(SourceDescriptor::BOUNDEDNESS) == SourceBoundedness::Bounded};
+}
+
+FileSourceConfig Unreflector<FileSourceConfig>::operator()(const Reflected& data, const ReflectionContext& context) const
+{
+    const auto* fields = std::get_if<rfl::Generic::Object>(&data->variant());
+    if (fields == nullptr)
+    {
+        throw CannotDeserialize("Expected an object for FileSourceConfig");
+    }
+
+    const auto path = fields->get("filePath");
+    if (!path)
+    {
+        throw CannotDeserialize("Missing field 'filePath' for FileSourceConfig");
+    }
+    auto bounded = fields->get("bounded");
+    if (!bounded)
+    {
+        bounded = fields->get("snapshot");
+    }
+    return FileSourceConfig{
+        .filePath = context.unreflect<std::filesystem::path>(Reflected{path.value()}),
+        .bounded = bounded.has_value() && context.unreflect<bool>(Reflected{bounded.value()})};
 }
 
 FileSource::FileSource(const FileSourceConfig& config) : filePath(config.filePath)
@@ -85,14 +112,14 @@ void FileSource::open(std::shared_ptr<AbstractBufferProvider>)
 
 void FileSource::close()
 {
-    this->inputFile.close();
+    inputFile.close();
 }
 
 Source::FillTupleBufferResult FileSource::fillTupleBuffer(TupleBuffer& tupleBuffer, const std::stop_token&)
 {
-    this->inputFile.read(
+    inputFile.read(
         tupleBuffer.getAvailableMemoryArea<std::istream::char_type>().data(), static_cast<std::streamsize>(tupleBuffer.getBufferSize()));
-    const auto numBytesRead = this->inputFile.gcount();
+    const auto numBytesRead = static_cast<size_t>(inputFile.gcount());
     this->totalNumBytesRead += numBytesRead;
     if (numBytesRead == 0)
     {

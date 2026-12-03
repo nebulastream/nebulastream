@@ -15,11 +15,13 @@
 #pragma once
 
 #include <any>
+#include <concepts>
 #include <expected>
 #include <functional>
 #include <string>
 
 #include <Configurations/InstantiatedConfigValue.hpp>
+#include <Sources/SourceDescriptor.hpp>
 #include <Util/Any.hpp>
 #include <Util/Reflection.hpp>
 #include <Util/RuntimeRegistry.hpp>
@@ -35,6 +37,7 @@ struct SourceConfigEntry
     /// Reflect/Unreflect the type erased config type
     std::function<Reflected(const ExplicitAny&, const ReflectionContext&)> reflect;
     std::function<ExplicitAny(const Reflected&, const ReflectionContext&)> unreflect;
+    std::function<SourceBoundedness(const ExplicitAny&)> getBoundedness;
 };
 
 class SourceConfigRegistry : public RuntimeRegistry<SourceConfigRegistry, std::string, SourceConfigEntry, /*CaseSensitive*/ false>
@@ -58,6 +61,17 @@ SourceConfigEntry makeSourceConfigEntry()
         = [](const ExplicitAny& config, const ReflectionContext& context) { return context.reflect(config.getAs<ConfigStruct>()); },
         .unreflect = [](const Reflected& data, const ReflectionContext& context)
         { return ExplicitAny{std::any{context.unreflect<ConfigStruct>(data)}}; },
+        .getBoundedness =
+            [](const ExplicitAny& config)
+        {
+            if constexpr (requires(const ConfigStruct& typed) {
+                              { typed.getBoundedness() } -> std::same_as<SourceBoundedness>;
+                          })
+            {
+                return config.getAs<const ConfigStruct&>().getBoundedness();
+            }
+            return SourceBoundedness::Unknown;
+        },
     };
 }
 
