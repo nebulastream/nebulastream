@@ -1,0 +1,11 @@
+Backport of llvm/llvm-project bad300bda1 (STLExtras.h part): a default constructor for indexed_accessor_range_base::iterator.
+--- a/llvm/include/llvm/ADT/STLExtras.h	2026-12-03 08:24:35.332069556 +0000
++++ b/llvm/include/llvm/ADT/STLExtras.h	2026-12-03 08:24:35.362607813 +0000
+@@ -1219,6 +1219,7 @@
+   class iterator : public indexed_accessor_iterator<iterator, BaseT, T,
+                                                     PointerT, ReferenceT> {
+   public:
++    iterator() : iterator::indexed_accessor_iterator(nullptr, 0) {}
+     // Index into this iterator, invoking a static method on the derived type.
+     ReferenceT operator*() const {
+       return DerivedT::dereference_iterator(this->getBase(), this->getIndex());

@@ -1,0 +1,123 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# nes-common (and nes-schema, nes-test-util): the base library of NebulaStream.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+# The exception definitions, which the Rust coordinator's model generates its error codes from (its build.rs).
+exports_files(["include/ExceptionDefinitions.inc"])
+
+cc_library(
+    name = "nes-common",
+    srcs = glob(["src/**/*.cpp"], exclude = ["src/Version.cpp"]),
+    hdrs = glob([
+        "include/**/*.hpp",
+        "include/**/*.inc",
+    ]),
+    strip_include_prefix = "include",
+    implementation_deps = [":version"],
+    deps = [
+        "//bazel:defines",
+        "//grpc",
+        "//nes-common/rust/spdlog-bindings:nes-logger-bindings",
+        "@boost.core",
+        "@boost.url",
+        "@cpptrace",
+        "@fmt",
+        "@folly",
+        "@libuuid//:uuid",
+        "@magic_enum",
+        "@nameof",
+        "@reflect-cpp",
+        "@scope_guard",
+        "@spdlog",
+        "@yaml-cpp",
+    ],
+)
+
+# Version.cpp alone with the build info (BuildInfo.hpp): a stamped build recompiles this file only.
+cc_library(
+    name = "version",
+    srcs = ["src/Version.cpp"],
+    hdrs = ["include/Version.hpp"],
+    strip_include_prefix = "include",
+    implementation_deps = [
+        ":headers",
+        "//bazel:build_info",
+    ],
+    alwayslink = True,
+)
+
+# The headers of nes-common without its sources, for :version (which nes-common itself depends on).
+cc_library(
+    name = "headers",
+    hdrs = glob([
+        "include/**/*.hpp",
+        "include/**/*.inc",
+    ]),
+    strip_include_prefix = "include",
+    deps = [
+        "//bazel:defines",
+        "//grpc",
+        "//nes-common/rust/spdlog-bindings:nes-logger-bindings",
+        "@boost.core",
+        "@boost.url",
+        "@cpptrace",
+        "@fmt",
+        "@folly",
+        "@libuuid//:uuid",
+        "@magic_enum",
+        "@nameof",
+        "@reflect-cpp",
+        "@scope_guard",
+        "@spdlog",
+        "@yaml-cpp",
+    ],
+)
+
+# Schema is meant for the logical and frontend layers only (see CMakeLists.txt), so it is a target of its own.
+cc_library(
+    name = "nes-schema",
+    hdrs = glob(["schema/include/**/*.hpp"]),
+    strip_include_prefix = "schema/include",
+    deps = [":nes-common"],
+)
+
+cc_library(
+    name = "nes-test-util",
+    testonly = True,
+    srcs = glob(["tests/Util/src/*.cpp"]),
+    hdrs = glob(["tests/Util/include/*.hpp"]),
+    strip_include_prefix = "tests/Util/include",
+    deps = [
+        ":nes-common",
+        "@googletest//:gtest",
+    ],
+)
+
+# One test per file (CMake combines them into nes-unit-tests).
+[
+    cc_test(
+        name = src.split("/")[-1].removesuffix(".cpp"),
+        srcs = [src],
+        deps = [
+            ":nes-common",
+            ":nes-test-util",
+            "@googletest//:gtest",
+        ],
+    )
+    for src in glob(["tests/UnitTests/**/*Test.cpp"])
+]

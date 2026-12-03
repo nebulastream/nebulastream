@@ -1,0 +1,83 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# The SQL parser: ANTLR's lexer, parser and listeners for AntlrSQL.g4, and our code on them.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_java//java:java_binary.bzl", "java_binary")
+load("@rules_java//java:java_import.bzl", "java_import")
+
+package(default_visibility = ["//visibility:public"])
+
+java_import(
+    name = "antlr4_tool_jar",
+    jars = ["@antlr4_tool//file"],
+)
+
+java_binary(
+    name = "antlr4",
+    main_class = "org.antlr.v4.Tool",
+    runtime_deps = [":antlr4_tool_jar"],
+)
+
+ANTLR_OUTPUTS = [
+    "generated/AntlrSQL%s.%s" % (part, ext)
+    for part in ["Lexer", "Parser", "Listener", "BaseListener"]
+    for ext in ["h", "cpp"]
+]
+
+# As antlr4_generate(NES_SQL_PARSER AntlrSQL.g4 BOTH -listener) in CMake.
+genrule(
+    name = "antlr_sql",
+    srcs = ["AntlrSQL.g4"],
+    outs = ANTLR_OUTPUTS,
+    cmd = "$(execpath :antlr4) -Dlanguage=Cpp -listener -no-visitor -Xexact-output-dir -o $(RULEDIR)/generated $<",
+    tools = [":antlr4"],
+)
+
+cc_library(
+    name = "antlr_sql_generated",
+    srcs = [f for f in ANTLR_OUTPUTS if f.endswith(".cpp")],
+    hdrs = [f for f in ANTLR_OUTPUTS if f.endswith(".h")],
+    copts = ["-w"],
+    strip_include_prefix = "generated",
+    deps = [
+        "//nes-common",
+        "@antlr4-cpp-runtime",
+    ],
+)
+
+cc_library(
+    name = "nes-sql-parser",
+    srcs = glob(["src/**/*.cpp", "private/**/*.hpp"]),
+    hdrs = glob(["include/**/*.hpp"]),
+    strip_include_prefix = "include",
+    implementation_deps = [":private_headers"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":antlr_sql_generated",
+        "//bazel:defines",
+        "//nes-common",
+        "//nes-common:nes-schema",
+        "//nes-input-formatters",
+        "//nes-sinks",
+        "//nes-sources",
+        "@antlr4-cpp-runtime",
+    ],
+)
+
+cc_library(
+    name = "private_headers",
+    hdrs = glob(["private/**/*.hpp"]),
+    strip_include_prefix = "private",
+)
