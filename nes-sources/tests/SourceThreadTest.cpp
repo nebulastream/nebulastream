@@ -14,6 +14,7 @@
 
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <concepts>
 #include <cstddef>
@@ -25,10 +26,14 @@
 #include <ranges>
 #include <source_location>
 #include <stop_token>
+#include <string>
+#include <string_view>
+#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
 #include <unistd.h>
+#include <Codecs/Decoder.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Identifiers/NESStrongType.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
@@ -44,6 +49,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <BaseUnitTest.hpp>
+#include <ErrorHandling.hpp>
 #include <SourceThread.hpp>
 #include <TestSource.hpp>
 #include <nameof.hpp>
@@ -92,6 +98,56 @@ protected:
 private:
     Timestamp watermark;
     bool emitted = false;
+};
+
+std::vector<std::byte> toBytes(std::string_view text)
+{
+    return text | std::views::transform([](const char character) { return static_cast<std::byte>(character); })
+        | std::ranges::to<std::vector>();
+}
+
+std::string toString(const TupleBuffer& buffer)
+{
+    const auto bytes = buffer.getAvailableMemoryArea<char>().first(buffer.getNumberOfTuples());
+    return {bytes.begin(), bytes.end()};
+}
+
+/// Appends its tag to a copy of every input, so the output shows that a buffer passed the decoder.
+/// At the end of the stream, it emits its tag in upper case: the decoder `a` decodes `x` as `xa` and flushes `A`.
+class TaggingDecoder final : public Decoder
+{
+public:
+    explicit TaggingDecoder(const char tag) : tag(tag) { }
+
+    void decode(const TupleBuffer& encoded, DecoderContext& context) override
+    {
+        const auto input = encoded.getAvailableMemoryArea<std::byte>().first(encoded.getNumberOfTuples());
+        auto decoded = context.allocateBuffer();
+        const auto output = decoded.getAvailableMemoryArea<std::byte>();
+        std::ranges::copy(input, output.begin());
+        output[input.size()] = static_cast<std::byte>(tag);
+        decoded.setNumberOfTuples(input.size() + 1);
+        context.emit(std::move(decoded));
+    }
+
+    void flush(DecoderContext& context) override
+    {
+        auto decoded = context.allocateBuffer();
+        decoded.getAvailableMemoryArea<char>()[0] = static_cast<char>(std::toupper(tag));
+        decoded.setNumberOfTuples(1);
+        context.emit(std::move(decoded));
+    }
+
+private:
+    char tag;
+};
+
+class FailingDecoder final : public Decoder
+{
+public:
+    void decode(const TupleBuffer&, DecoderContext&) override { throw CannotDecodeSourceData("corrupt input"); }
+
+    void flush(DecoderContext&) override { }
 };
 
 }
@@ -563,5 +619,125 @@ TEST_F(SourceThreadTest, StopDuringBackpressure)
     EXPECT_TRUE(control->wasDestroyed());
 }
 
+TEST_F(SourceThreadTest, DecoderRunsAndFlushesAtEndOfStream)
+{
+    auto bm = BufferManager::create(
+        TOTAL_MEMORY_IN_BYTES,
+        UNPOOLED_MEMORY_FRACTION,
+        BUFFER_ALIGNMENT,
+        POOLED_BUFFER_SIZE,
+        std::make_shared<NesDefaultMemoryAllocator>());
+    auto [backpressureController, backpressureListener] = createBackpressureChannel();
+    RecordingEmitFunction recorder(*bm);
+    auto control = std::make_shared<TestSourceControl>();
+    control->injectData(toBytes("x"), 1);
+    control->injectData(toBytes("y"), 1);
+    control->injectEoS();
+    {
+        SourceThread sourceThread(
+            backpressureListener,
+            INITIAL<OriginId>,
+            bm,
+            std::make_unique<TestSource>(INITIAL<OriginId>, control),
+            std::make_unique<TaggingDecoder>('a'));
+        verify_non_blocking_start(
+            sourceThread,
+            [&](const OriginId originId, SourceReturnType::SourceReturnType ret, const std::stop_token&)
+            {
+                recorder(originId, std::move(ret));
+                return SourceReturnType::EmitResult::SUCCESS;
+            });
+        wait_for_emits(recorder, 5);
+        verify_non_blocking_stop(sourceThread);
+    }
+
+    /// The data, the flush, the final watermark and the end of stream.
+    verify_number_of_emits(recorder, 5);
+    verify_final_watermark(recorder);
+    verify_last_event<SourceReturnType::EoS>(recorder);
+    const auto events = recorder.recordedEmits.lock();
+    const auto decoded = std::views::take(*events, 3)
+        | std::views::transform([](const auto& event) { return toString(std::get<SourceReturnType::Data>(event).buffer); })
+        | std::ranges::to<std::vector>();
+    EXPECT_THAT(decoded, ::testing::ElementsAre("xa", "ya", "A"));
+}
+
+TEST_F(SourceThreadTest, DecoderFailureFailsTheSource)
+{
+    auto bm = BufferManager::create(
+        TOTAL_MEMORY_IN_BYTES,
+        UNPOOLED_MEMORY_FRACTION,
+        BUFFER_ALIGNMENT,
+        POOLED_BUFFER_SIZE,
+        std::make_shared<NesDefaultMemoryAllocator>());
+    auto [backpressureController, backpressureListener] = createBackpressureChannel();
+    RecordingEmitFunction recorder(*bm);
+    auto control = std::make_shared<TestSourceControl>();
+    control->injectData(toBytes("x"), 1);
+    {
+        SourceThread sourceThread(
+            backpressureListener,
+            INITIAL<OriginId>,
+            bm,
+            std::make_unique<TestSource>(INITIAL<OriginId>, control),
+            std::make_unique<FailingDecoder>());
+        verify_non_blocking_start(
+            sourceThread,
+            [&](const OriginId originId, SourceReturnType::SourceReturnType ret, const std::stop_token&)
+            {
+                recorder(originId, std::move(ret));
+                return SourceReturnType::EmitResult::SUCCESS;
+            });
+        wait_for_emits(recorder, 1);
+        verify_non_blocking_stop(sourceThread);
+    }
+
+    verify_number_of_emits(recorder, 1);
+    verify_last_event<SourceReturnType::Error>(recorder);
+    EXPECT_TRUE(control->wasClosed());
+}
+
+/// The query rejects a buffer once it is stopping, which ends the decode call that emits it.
+TEST_F(SourceThreadTest, StopWhileDecoderEmits)
+{
+    auto bm = BufferManager::create(
+        TOTAL_MEMORY_IN_BYTES,
+        UNPOOLED_MEMORY_FRACTION,
+        BUFFER_ALIGNMENT,
+        POOLED_BUFFER_SIZE,
+        std::make_shared<NesDefaultMemoryAllocator>());
+    auto [backpressureController, backpressureListener] = createBackpressureChannel();
+    RecordingEmitFunction recorder(*bm);
+    auto control = std::make_shared<TestSourceControl>();
+    control->injectData(toBytes("x"), 1);
+    control->injectData(toBytes("y"), 1);
+    {
+        SourceThread sourceThread(
+            backpressureListener,
+            INITIAL<OriginId>,
+            bm,
+            std::make_unique<TestSource>(INITIAL<OriginId>, control),
+            std::make_unique<TaggingDecoder>('a'));
+        verify_non_blocking_start(
+            sourceThread,
+            [&](const OriginId originId, SourceReturnType::SourceReturnType ret, const std::stop_token& stopToken)
+            {
+                recorder(originId, std::move(ret));
+                /// Like the query engine when its in-flight limit is reached: the emit waits until the source is stopped.
+                while (not stopToken.stop_requested())
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+                return SourceReturnType::EmitResult::STOP_REQUESTED;
+            });
+        wait_for_emits(recorder, 1);
+        verify_non_blocking_stop(sourceThread);
+    }
+
+    /// The second buffer is never decoded, and stopping is no error.
+    verify_number_of_emits(recorder, 1);
+    verify_last_event<SourceReturnType::Data>(recorder);
+    EXPECT_TRUE(control->wasClosed());
+}
 
 }

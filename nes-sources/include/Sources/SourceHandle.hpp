@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cstddef>
 #include <memory>
+#include <Codecs/Decoder.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Sources/Source.hpp>
 #include <Sources/SourceReturnType.hpp>
@@ -50,6 +51,15 @@ public:
         SourceRuntimeConfiguration configuration,
         std::shared_ptr<AbstractBufferProvider> bufferPool,
         std::unique_ptr<Source> sourceImplementation);
+
+    /// The source thread runs the decoder on the bytes that the source reads, before it emits them.
+    explicit SourceHandle(
+        BackpressureListener backpressureListener,
+        OriginId originId,
+        SourceRuntimeConfiguration configuration,
+        std::shared_ptr<AbstractBufferProvider> bufferPool,
+        std::unique_ptr<Source> sourceImplementation,
+        std::unique_ptr<Decoder> decoder);
 
     ~SourceHandle();
 

@@ -16,6 +16,7 @@
 #include <memory>
 #include <string>
 
+#include <Codecs/Decoder.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Sources/SourceDescriptor.hpp>
@@ -40,6 +41,13 @@ public:
     /// Returning a shared pointer, because sources may be shared by multiple executable query plans (qeps).
     [[nodiscard]] std::unique_ptr<SourceHandle>
     lower(OriginId originId, BackpressureListener backpressureListener, const SourceDescriptor& sourceDescriptor) const;
+
+    /// The source thread runs the decoder on the bytes that the source reads.
+    [[nodiscard]] std::unique_ptr<SourceHandle> lower(
+        OriginId originId,
+        BackpressureListener backpressureListener,
+        const SourceDescriptor& sourceDescriptor,
+        std::unique_ptr<Decoder> decoder) const;
 
     [[nodiscard]] bool contains(const std::string& sourceType) const;
 };

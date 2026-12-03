@@ -100,6 +100,7 @@ EXCEPTION(FormattingError, 4003, "error during formatting")
 EXCEPTION(CannotOpenSink, 4004, "failed to open a sink")
 EXCEPTION(CannotWriteToSink, 4005, "failed to write to a sink")
 EXCEPTION(CannotReadFromSource, 4006, "failed to read from a source")
+EXCEPTION(CannotDecodeSourceData, 4007, "cannot decode source data")
 
 /// 5XXX API errors
 EXCEPTION(QueryNotFound, 5000, "query is not registered")

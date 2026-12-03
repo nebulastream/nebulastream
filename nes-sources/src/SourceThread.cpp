@@ -27,6 +27,7 @@
 #include <tuple>
 #include <utility>
 #include <variant>
+#include <Codecs/Decoder.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
@@ -47,10 +48,12 @@ SourceThread::SourceThread(
     BackpressureListener backpressureListener,
     OriginId originId,
     std::shared_ptr<AbstractBufferProvider> poolProvider,
-    std::unique_ptr<Source> sourceImplementation)
+    std::unique_ptr<Source> sourceImplementation,
+    std::unique_ptr<Decoder> decoder)
     : originId(originId)
     , localBufferManager(std::move(poolProvider))
     , sourceImplementation(std::move(sourceImplementation))
+    , decoder(std::move(decoder))
     , backpressureListener(std::move(backpressureListener))
 {
     PRECONDITION(this->localBufferManager, "Invalid buffer manager");
@@ -89,16 +92,60 @@ void addBufferMetaData(OriginId originId, SequenceNumber sequenceNumber, TupleBu
         buffer.isLastChunk());
 }
 
-using EmitFn = std::function<void(TupleBuffer&&, bool addBufferMetadata)>;
+/// Returns false if a stop was requested while the buffer waited for space in the query.
+using EmitFn = std::function<bool(TupleBuffer&&, bool addBufferMetadata)>;
+
+/// Ends a decode call that waits for a buffer or for space in the query once a stop is requested.
+/// It unwinds the decoder, which then needs neither to check for a stop nor to return a status from every call.
+struct DecodingStopped
+{
+};
+
+/// Gives the decoder buffers from the source's pool and passes its output into the query.
+class SourceDecoderContext final : public DecoderContext
+{
+public:
+    SourceDecoderContext(AbstractBufferProvider& bufferProvider, const std::stop_token& stopToken, const EmitFn& emitFn)
+        : bufferProvider(bufferProvider), stopToken(stopToken), emitFn(emitFn)
+    {
+    }
+
+    TupleBuffer allocateBuffer() override
+    {
+        if (auto buffer = getBufferUnlessStopped(bufferProvider, stopToken))
+        {
+            return std::move(*buffer);
+        }
+        throw DecodingStopped{};
+    }
+
+    /// Decoded buffers are new buffers, so they always get the source's metadata.
+    void emit(TupleBuffer decoded) override
+    {
+        if (not emitFn(std::move(decoded), true))
+        {
+            throw DecodingStopped{};
+        }
+    }
+
+private:
+    /// NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members) the source thread's routine outlives the context
+    AbstractBufferProvider& bufferProvider;
+    const std::stop_token& stopToken;
+    const EmitFn& emitFn;
+    /// NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
+};
 
 SourceImplementationTermination dataSourceThreadRoutine(
     const std::stop_token& stopToken,
     BackpressureListener backpressureListener,
     Source& source,
+    Decoder* decoder,
     std::shared_ptr<AbstractBufferProvider> bufferProvider,
     const EmitFn& emit)
 {
     source.open(bufferProvider);
+    SourceDecoderContext decoderContext{*bufferProvider, stopToken, emit};
     SCOPE_SUCCESS
     {
         source.close();
@@ -138,13 +185,38 @@ SourceImplementationTermination dataSourceThreadRoutine(
             /// The source read in raw bytes, thus we don't know the number of tuples yet.
             /// The InputFormatter expects that the source set the number of bytes this way and uses it to determine the number of tuples.
             emptyBuffer->setNumberOfTuples(fillTupleResult.getNumberOfBytes());
-            emit(std::move(*emptyBuffer), requiresMetadata);
+            if (decoder == nullptr)
+            {
+                emit(std::move(*emptyBuffer), requiresMetadata);
+            }
+            else
+            {
+                try
+                {
+                    decoder->decode(*emptyBuffer, decoderContext);
+                }
+                catch (const DecodingStopped&)
+                {
+                    return {SourceImplementationTermination::StopRequested};
+                }
+            }
         }
         else
         {
             if (stopToken.stop_requested())
             {
                 return {SourceImplementationTermination::StopRequested};
+            }
+            if (decoder != nullptr)
+            {
+                try
+                {
+                    decoder->flush(decoderContext);
+                }
+                catch (const DecodingStopped&)
+                {
+                    return {SourceImplementationTermination::StopRequested};
+                }
             }
 
             return {SourceImplementationTermination::EndOfStream};
@@ -158,6 +230,7 @@ void dataSourceThread(
     BackpressureListener backpressureListener,
     std::promise<SourceImplementationTermination> result,
     Source* source,
+    Decoder* decoder,
     SourceReturnType::EmitFunction emit,
     const OriginId originId,
     ///NOLINTNEXTLINE(performance-unnecessary-value-param) `jthread` does not allow references
@@ -174,14 +247,15 @@ void dataSourceThread(
         {
             sequenceNumberGenerator = std::max(sequenceNumberGenerator, static_cast<size_t>(buffer.getSequenceNumber().getRawValue() + 1));
         }
-        emit(originId, SourceReturnType::Data{std::move(buffer)}, stopToken);
+        return emit(originId, SourceReturnType::Data{std::move(buffer)}, stopToken) == SourceReturnType::EmitResult::SUCCESS;
     };
 
 
     cpptrace::try_catch(
         [&]()
         {
-            const auto termination = dataSourceThreadRoutine(stopToken, std::move(backpressureListener), *source, bufferProvider, dataEmit);
+            const auto termination
+                = dataSourceThreadRoutine(stopToken, std::move(backpressureListener), *source, decoder, bufferProvider, dataEmit);
             if (termination.result == SourceImplementationTermination::EndOfStream)
             {
                 /// A stop request must be able to interrupt every wait of the source thread, as the owner joins it after requesting stop.
@@ -234,6 +308,7 @@ bool SourceThread::start(SourceReturnType::EmitFunction&& emitFunction)
         backpressureListener,
         std::move(terminationPromise),
         sourceImplementation.get(),
+        decoder.get(),
         std::move(emitFunction),
         originId,
         localBufferManager);
