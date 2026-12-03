@@ -125,6 +125,7 @@ bazel_dep(name = "libuuid", version = "2.42.4")
 bazel_dep(name = "reflect-cpp", version = "0.25.0")
 bazel_dep(name = "zlib", version = "1.3.2.bcr.3")
 bazel_dep(name = "simdjson", version = "4.6.9")
+bazel_dep(name = "nlohmann_json", version = "3.12.0.bcr.2")
 bazel_dep(name = "paho.mqtt.cpp", version = "1.5.2")
 # paho.mqtt.cpp's paho.mqtt.c and its cmake_configure_file in versions that Bazel 9 can load.
 bazel_dep(name = "paho.mqtt.c", version = "1.3.16")
@@ -153,6 +154,7 @@ bazel_dep(name = "gazelle", version = "0.54.0")
 
 # --- C++ libraries that the registry does not have (build files in third_party/), at vcpkg's versions -------------
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
 
 
 http_archive(
@@ -369,6 +371,50 @@ archive_with_submodules(
     url = "https://github.com/openvinotoolkit/openvino/archive/refs/tags/2025.3.0.tar.gz",
 )
 
+# replxx, the version of vcpkg's port (the REPL's line editing): the registry does not have it.
+http_archive(
+    name = "replxx",
+    build_file = "//third_party:replxx.BUILD",
+    integrity = "sha512-W4fTtTqZ6tAKH/DuehWLEzOURmgtpjCYlkPbfUfUh31dl8RpVNxRzSgsgTDGKk/tXOdNc9GTaQoVGP75dMi0lw==",
+    strip_prefix = "replxx-release-0.0.4",
+    urls = ["https://github.com/AmokHuginnsson/replxx/archive/release-0.0.4.tar.gz"],
+)
+
+# bats and the libraries of the bats tests, and jq: the versions of the development image
+# (docker/dependency/Development.dockerfile, Ubuntu 26.04's packages), for bazel/bats.bzl.
+archive_with_submodules(
+    name = "bats",
+    build_file = "//third_party:bats.BUILD",
+    sha256 = "a85e12b8828271a152b338ca8109aa23493b57950987c8e6dff97ba492772ff3",
+    strip_prefix = "bats-core-1.13.0",
+    submodules = {
+        "lib/bats-assert": [
+            "https://github.com/bats-core/bats-assert/archive/refs/tags/v2.2.4.tar.gz",
+            "e305df20c4c36cba4570e10f1cd824efb1ae71d88b5ef474550781ebee04192f",
+            "bats-assert-2.2.4",
+        ],
+        "lib/bats-file": [
+            "https://github.com/bats-core/bats-file/archive/refs/tags/v0.4.0.tar.gz",
+            "9b69043241f3af1c2d251f89b4fcafa5df3f05e97b89db18d7c9bdf5731bb27a",
+            "bats-file-0.4.0",
+        ],
+        "lib/bats-support": [
+            "https://github.com/bats-core/bats-support/archive/refs/tags/v0.3.0.tar.gz",
+            "7815237aafeb42ddcc1b8c698fc5808026d33317d8701d5ec2396e9634e2918f",
+            "bats-support-0.3.0",
+        ],
+    },
+    url = "https://github.com/bats-core/bats-core/archive/refs/tags/v1.13.0.tar.gz",
+)
+
+http_file(
+    name = "jq",
+    downloaded_file_path = "jq",
+    executable = True,
+    sha256 = "020468de7539ce70ef1bceaf7cde2e8c4f2ca6c3afb84642aabc5c97d9fc2a0d",
+    urls = ["https://github.com/jqlang/jq/releases/download/jq-1.8.1/jq-linux-amd64"],
+)
+
 # rapidcheck at the commit of vcpkg's port: the registry's module uses C++ rules that Bazel 9 removed.
 http_archive(
     name = "rapidcheck",
@@ -390,7 +436,6 @@ http_archive(
 )
 
 # The ANTLR tool, for the SQL parser (nes-sql-parser/CMakeLists.txt: the same jar and checksum).
-http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
 
 http_file(
     name = "antlr4_tool",

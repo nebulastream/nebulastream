@@ -41,6 +41,7 @@ filegroup(
             "testdata/large/**",
         ],
     ),
+    visibility = ["//nes-systests/systest:__pkg__"],
 )
 
 [

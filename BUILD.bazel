@@ -10,9 +10,32 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+load("//bazel:bats.bzl", "nes_bats_test")
+
 exports_files([
     "Cargo.toml",
     "Cargo.lock",
     # The TSan suppressions, test data of the systests (nes-systests/BUILD.bazel, .bazelrc).
     ".github/.env/tsan_suppressions.txt",
 ])
+
+# The shared library of the bats tests (bazel/bats.bzl).
+exports_files(["scripts/testing/distributed_bats_lib.bash"])
+
+# Checks the Docker identities that the library derives for every bats suite (CMakeLists.txt, add_e2e_test).
+nes_bats_test(
+    name = "bats-lib-test",
+    bats_file = "scripts/testing/tests/bats_lib.bats",
+    data = [
+        "//nes-frontend/apps:cli/tests/distributed.bats",
+        "//nes-frontend/apps:cli/tests/offline.bats",
+        "//nes-frontend/apps:repl/tests/distributed.bats",
+        "//nes-frontend/apps:repl/tests/embedded.bats",
+        "//nes-plugins/Sinks/KafkaSink:tests/distributed.bats",
+        "//nes-plugins/Sinks/MQTTSink:tests/distributed.bats",
+        "//nes-plugins/Sinks/TCPSink/tests:distributed.bats",
+        "//nes-plugins/Sources/MQTTSource:tests/distributed.bats",
+        "//nes-single-node-worker:tests/offline.bats",
+        "//nes-systests/systest:remote-test/distributed.bats",
+    ],
+)

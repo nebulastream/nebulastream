@@ -464,7 +464,8 @@ class Generator:
             labels = [d for d in data if not d.startswith("glob(")]
             attrs.append("    data = %s," % " + ".join(globs + (["[%s]" % ", ".join(labels)] if labels else [])))
         attrs.append("    deps = %s," % fmt(sorted(set([":" + h for h, _ in header_libs] + deps + ["//bazel:defines"])), 4))
-        if kind == "cc_library":
+        # Binaries too: tests run them (bazel/bats.bzl, nes-systests/BUILD.bazel).
+        if kind in ("cc_library", "cc_binary"):
             attrs.append('    visibility = ["//visibility:public"],')
         lines.append("%s(\n%s\n)\n" % (kind, "\n".join(attrs)))
         return "\n".join(lines)

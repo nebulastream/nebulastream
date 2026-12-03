@@ -109,4 +109,7 @@ filegroup(
 )
 
 # The runner of the systest targets (nes-systests/BUILD.bazel).
-exports_files(["run_systest.sh"])
+exports_files([
+    "run_bats.sh",
+    "run_systest.sh",
+])

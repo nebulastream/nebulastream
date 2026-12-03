@@ -27,6 +27,16 @@ bazel test --config=remote --config=release //nes-systests:operator/join/FullOut
 The log of each test is in `bazel-testlogs/nes-systests/<path>/test.outputs/`. The inference tests run `ovc`, OpenVINO's
 model converter, from the pinned wheel of the images (`bazel/python`).
 
+The bats tests of the CMake build (`add_e2e_test`) are `nes_bats_test` targets (`bazel/bats.bzl`), with bats, its
+libraries and jq at the versions of the development image. Those that start Docker Compose stacks are tagged `docker`:
+they are manual and run on the machine that runs Bazel, with its Docker (the workers have neither Docker nor network)
+and `NES_RUNTIME_BASE_IMAGE` from its environment:
+
+```bash
+bazel test --config=remote --config=release //...                                  # with the offline bats tests
+bazel test --config=release --test_tag_filters=docker //...                       # the Docker Compose tests
+```
+
 The systest binary also runs on its own, from the repository root (it finds the test files and test data by relative
 paths); its logs and result files go to `bazel-systest/`:
 
@@ -101,7 +111,8 @@ While both build systems exist, the BUILD files of the C++ components come from 
 ```bash
 mkdir -p cmake-build-release-libstdcxx-none/.cmake/api/v1/query && touch cmake-build-release-libstdcxx-none/.cmake/api/v1/query/codemodel-v2
 cmake --preset nes-release-libstdcxx-none                       # writes the target graph
-python3 bazel/tools/cmake_to_bazel.py cmake-build-release-libstdcxx-none systest nes-unit-tests
+python3 bazel/tools/cmake_to_bazel.py cmake-build-release-libstdcxx-none systest nes-unit-tests \
+    nes-single-node-worker nes-cli nes-repl nes-repl-embedded
 ```
 
 The script writes, for every library that the given targets need, a `cc_library` with its sources, a header library per
@@ -156,6 +167,5 @@ hand-written. `bazel/tools/nautilus_build.py` writes `third_party/nautilus.BUILD
 ## Next steps
 
 1. The nautilus inlining pass.
-2. The single-node worker, the frontend and the other binaries.
-3. CI.
-4. OpenVINO with BUILD files instead of its CMake build, so that its compilation is distributed and cached per file.
+2. CI.
+3. OpenVINO with BUILD files instead of its CMake build, so that its compilation is distributed and cached per file.
