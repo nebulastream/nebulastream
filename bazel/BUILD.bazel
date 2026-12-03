@@ -34,10 +34,12 @@ string_flag(
     values = ["Debug", "RelWithDebInfo", "Release", "Benchmark"],
 )
 
-# Sanitizer, for the build info (the flags are set by --config=asan|ubsan|tsan).
+# Sanitizer, for the build info and the Rust toolchains with a sanitized standard library (bazel/rust; the flags are set
+# by --config=asan|ubsan|tsan). Not for the exec configuration: the tools of the build stay uninstrumented.
 string_flag(
     name = "sanitizer",
     build_setting_default = "none",
+    scope = "target",
     values = ["none", "address", "undefined", "thread"],
 )
 

@@ -61,6 +61,16 @@ The build types and sanitizers of the CMake presets are configs (see `.bazelrc`)
 | `NES_SANITIZER=address`, `undefined`, `thread` | `--config=asan`, `--config=ubsan`, `--config=tsan` |
 | `NES_LOG_LEVEL=...` | `--//bazel:log_level=...` |
 
+The sanitizers reach all C and C++ code, the libraries and libc++ included. Under ASan and TSan, Rust code is
+instrumented too, with Rust's standard library built from source with the same sanitizer (as CMake's `-Zbuild-std`):
+`bazel/rust_std.bzl` builds it from the nightly's `rust-src`, and `bazel/rust` has the toolchains that use it. The
+tests use the CI's settings: the TSan suppressions of `.github/.env/tsan_suppressions.txt`, and no leak detection under
+ASan. A test with a sanitizer report fails:
+
+```bash
+bazel test --config=remote --config=release --config=tsan //nes-systests/...
+```
+
 Put personal settings (cache and download directories) in `user.bazelrc` in the repository root. Git ignores it.
 For example:
 

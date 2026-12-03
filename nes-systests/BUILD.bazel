@@ -46,7 +46,9 @@ filegroup(
 [
     sh_test(
         name = test_file.removesuffix(".test"),
-        size = "large",
+        # Not size = "large": Bazel matches a test's size like a tag, and "large" is a group (--test_tag_filters=-large).
+        size = "medium",
+        timeout = "long",
         srcs = ["//bazel:run_systest.sh"],
         args = [
             "$(rootpath %s)" % test_file,

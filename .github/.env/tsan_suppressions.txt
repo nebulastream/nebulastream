@@ -19,3 +19,8 @@ race:__shared_weak_count
 race:__assoc_state
 race:__assoc_sub_state
 
+
+# The Calcite planner is a GraalVM native image (nes-calcite-planner): TSAN cannot instrument it. Its own threads
+# (e.g. ojAlgo's daemon threads) synchronize in code that TSAN does not see.
+race:libnes-calcite-planner.so
+thread:libnes-calcite-planner.so
