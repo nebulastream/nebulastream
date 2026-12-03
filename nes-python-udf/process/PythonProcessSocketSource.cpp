@@ -134,7 +134,10 @@ void PythonProcessSocketSource::open(std::shared_ptr<AbstractBufferProvider> pro
             {.pid = process->pid, .socket = process->socket},
             std::as_bytes(std::span{message->data, static_cast<size_t>(message->size_bytes)}));
     }
-    channel->setCapacity(PythonProcesses::BUFFERS_PER_PROCESS * processes.size());
+    channel->setCapacity(
+        {.buffers = PythonProcesses::BUFFERS_PER_PROCESS * processes.size(),
+         .bytes = PythonProcesses::BYTES_PER_PROCESS * processes.size(),
+         .buffersRegardlessOfBytes = PythonProcesses::LARGE_BUFFERS_PER_PROCESS * processes.size()});
 }
 
 void PythonProcessSocketSource::close()

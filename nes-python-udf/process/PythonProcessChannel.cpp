@@ -118,6 +118,20 @@ void PythonProcessChannel::notify() const
     [[maybe_unused]] const auto written = ::write(eventFd, &one, sizeof(one));
 }
 
+namespace
+{
+/// The memory that `buffer` keeps alive: its own and that of its child buffers.
+uint64_t bytesOf(const TupleBuffer& buffer)
+{
+    uint64_t bytes = buffer.getBufferSize();
+    for (uint32_t index = 0; index < buffer.getNumberOfChildBuffers(); ++index)
+    {
+        bytes += buffer.withChildBuffer(ChildBufferIndex{index}, [](const auto& child) { return child.getBufferSize(); });
+    }
+    return bytes;
+}
+}
+
 PythonProcessChannel::PushResult PythonProcessChannel::tryPush(const TupleBuffer& buffer)
 {
     if (consumerGone.load(std::memory_order_relaxed))
@@ -126,8 +140,20 @@ PythonProcessChannel::PushResult PythonProcessChannel::tryPush(const TupleBuffer
     }
     /// Before the source opened, a buffer stays with the sink, whose pending retry also holds back a graceful stop.
     auto* const open = openQueue.load(std::memory_order_acquire);
-    if (open == nullptr || !open->write(buffer))
+    if (open == nullptr)
     {
+        return PushResult::FULL;
+    }
+    const auto bytes = bytesOf(buffer);
+    if (queuedBytes.fetch_add(bytes, std::memory_order_relaxed) + bytes > capacityInBytes
+        && open->sizeGuess() >= static_cast<ssize_t>(buffersRegardlessOfBytes))
+    {
+        queuedBytes.fetch_sub(bytes, std::memory_order_relaxed);
+        return PushResult::FULL;
+    }
+    if (!open->write(buffer))
+    {
+        queuedBytes.fetch_sub(bytes, std::memory_order_relaxed);
         return PushResult::FULL;
     }
     /// Orders the push before the checks, against the source setting its flags and checking the queue in the opposite order.
@@ -154,6 +180,7 @@ PythonProcessChannel::Popped PythonProcessChannel::tryPop()
     TupleBuffer buffer;
     if (open->read(buffer))
     {
+        queuedBytes.fetch_sub(bytesOf(buffer), std::memory_order_relaxed);
         return {.buffer = std::move(buffer), .ended = false};
     }
     /// The queue looks empty: a push from now on wakes the source. Closed is read before the queue is checked again, so that the
@@ -164,15 +191,18 @@ PythonProcessChannel::Popped PythonProcessChannel::tryPop()
     if (open->read(buffer))
     {
         sourceWaiting.store(false, std::memory_order_relaxed);
+        queuedBytes.fetch_sub(bytesOf(buffer), std::memory_order_relaxed);
         return {.buffer = std::move(buffer), .ended = false};
     }
     return {.buffer = std::nullopt, .ended = wasClosed};
 }
 
-void PythonProcessChannel::setCapacity(const size_t buffers)
+void PythonProcessChannel::setCapacity(const Capacity& capacity)
 {
     PRECONDITION(queue == nullptr, "The capacity of a UDF process channel is set once");
-    queue = std::make_unique<folly::MPMCQueue<TupleBuffer>>(buffers);
+    capacityInBytes = capacity.bytes;
+    buffersRegardlessOfBytes = capacity.buffersRegardlessOfBytes;
+    queue = std::make_unique<folly::MPMCQueue<TupleBuffer>>(capacity.buffers);
     openQueue.store(queue.get(), std::memory_order_release);
 }
 

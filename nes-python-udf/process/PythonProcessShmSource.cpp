@@ -235,7 +235,10 @@ void PythonProcessShmSource::open(std::shared_ptr<AbstractBufferProvider> provid
     {
         PythonProcesses::awaitStart(process->handle);
     }
-    channel->setCapacity(PythonProcesses::BUFFERS_PER_PROCESS * processes.size());
+    channel->setCapacity(
+        {.buffers = PythonProcesses::BUFFERS_PER_PROCESS * processes.size(),
+         .bytes = PythonProcesses::BYTES_PER_PROCESS * processes.size(),
+         .buffersRegardlessOfBytes = PythonProcesses::LARGE_BUFFERS_PER_PROCESS * processes.size()});
 }
 
 void PythonProcessShmSource::close()

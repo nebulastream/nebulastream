@@ -96,9 +96,21 @@ public:
     /// No further buffers will be pushed.
     void close();
 
-    /// Creates the queue, which holds `buffers` before the sink has to retry; until then, the channel is full. The source calls it
+    struct Capacity
+    {
+        /// The channel is full when it holds this many buffers,
+        size_t buffers;
+        /// or when it holds this many bytes, child buffers included,
+        uint64_t bytes;
+        /// but not before it holds this many buffers, so that large buffers do not starve the processes.
+        size_t buffersRegardlessOfBytes;
+    };
+
+    /// Creates the queue, which holds `capacity` before the sink has to retry; until then, the channel is full. The source calls it
     /// once, when it opens, with what its processes take in the retry interval of the sink, so that they do not run dry while it waits.
-    void setCapacity(size_t buffers);
+    /// The limit in bytes matters for large VARSIZED values: the sink slows the sources down only when the channel is full, and thousands
+    /// of buffers with a video frame each exhaust the memory of the worker before that.
+    void setCapacity(const Capacity& capacity);
 
 private:
     void notify() const;
@@ -107,6 +119,10 @@ private:
 
     int eventFd = -1;
     std::unique_ptr<folly::MPMCQueue<TupleBuffer>> queue;
+    uint64_t capacityInBytes = 0;
+    size_t buffersRegardlessOfBytes = 0;
+    /// The bytes of the buffers in the queue. Concurrent pushes may exceed the limit by one buffer each.
+    std::atomic<uint64_t> queuedBytes{0};
     /// `queue` once it exists.
     std::atomic<folly::MPMCQueue<TupleBuffer>*> openQueue{nullptr};
     /// The source found the channel empty and waits for `notifier`; only then does a push write to it.

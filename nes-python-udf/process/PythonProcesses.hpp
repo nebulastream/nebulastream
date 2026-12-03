@@ -35,6 +35,10 @@ namespace NES::PythonProcesses
 /// while the sink waits to retry. One process takes up to ~100k small batches per second, about 100 per millisecond. Covering a
 /// longer interval instead needs ~1000 per process for 10 ms, which with many processes exhausted the buffer pool.
 constexpr size_t BUFFERS_PER_PROCESS = 256;
+/// The same limit in bytes, for buffers with large VARSIZED values, such as images: 256 buffers of 64 KB.
+constexpr uint64_t BYTES_PER_PROCESS = 16ULL << 20;
+/// What the channel holds per process even if the buffers are larger than that: one to take next, and one that follows it.
+constexpr size_t LARGE_BUFFERS_PER_PROCESS = 2;
 
 /// How long a source waits for a buffer before it checks for a stop request.
 constexpr auto BUFFER_WAIT = std::chrono::milliseconds(25);
