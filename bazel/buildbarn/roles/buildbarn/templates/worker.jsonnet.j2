@@ -1,0 +1,45 @@
+// A worker: fetches the inputs of actions into its build directory and lets its runner execute them.
+local common = import 'common.libsonnet';
+local topology = import 'topology.libsonnet';
+
+{
+  blobstore: {
+    actionCache: topology.actionCache,
+    contentAddressableStorage: {
+      chunkStorage: topology.chunkStorage,
+      chunkMappingStorage: topology.chunkMappingStorage,
+      cdcParameterCache: topology.cdcParameterCache,
+    },
+  },
+  maximumMessageSizeBytes: common.maximumMessageSizeBytes,
+  scheduler: { address: topology.scheduler + ':{{ bb_scheduler_worker_port }}' },
+  global: common.global({{ bb_diagnostics_ports.worker }}),
+  buildDirectories: [{
+    native: {
+      buildDirectoryPath: '/worker/build',
+      cacheDirectoryPath: '/worker/cache',
+      maximumCacheFileCount: 1000000,
+      maximumCacheSizeBytes: {{ bb_worker_cache_gib }} * 1024 * 1024 * 1024,
+      cacheReplacementPolicy: 'LEAST_RECENTLY_USED',
+    },
+    runners: [{
+      endpoint: { address: 'unix:///worker/runner' },
+      concurrency: {{ bb_worker_concurrency }},
+      platform: {
+        // Bazel's execution platform has the same properties (//bazel/platforms:remote_linux_x86_64).
+        properties: [
+          { name: 'OSFamily', value: 'linux' },
+          { name: 'container-image', value: 'docker://{{ bb_runner_image }}' },
+        ],
+      },
+      workerId: { hostname: '{{ inventory_hostname }}' },
+    }],
+  }],
+  inputDownloadConcurrency: 32,
+  outputUploadConcurrency: 32,
+  directoryCache: {
+    maximumCount: 100000,
+    maximumSizeBytes: 100 * 1024 * 1024,
+    cacheReplacementPolicy: 'LEAST_RECENTLY_USED',
+  },
+}

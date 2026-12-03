@@ -1,0 +1,46 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Defaults of the Buildbarn deployment (bazel/buildbarn/site.yml). Override them in the inventory (any level).
+
+# Images: the versions of github.com/buildbarn/bb-deployments (docker-compose, 2026-11-02).
+bb_storage_image: ghcr.io/buildbarn/bb-storage:20261102T091443Z-ca3d8b4
+bb_scheduler_image: ghcr.io/buildbarn/bb-scheduler:20261102T094740Z-c9ba98c
+bb_worker_image: ghcr.io/buildbarn/bb-worker:20261102T094740Z-c9ba98c
+bb_runner_installer_image: ghcr.io/buildbarn/bb-runner-installer:20261102T094740Z-c9ba98c
+
+# The environment of every action. The build is hermetic (its toolchain and sysroot are inputs of the actions), so a
+# plain Ubuntu is enough; Bazel's execution platform (//bazel/platforms:remote_linux_x86_64) names the same image.
+bb_runner_image: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+
+# Where a host keeps Buildbarn's configuration and data: next to its Docker root (e.g. /data-2/docker -> /data-2/buildbarn).
+bb_root: "{{ (hostvars[inventory_hostname]['docker-root'] | default('/var/lib/docker')) | dirname }}/buildbarn"
+
+# The address under which the other hosts reach this one.
+bb_address: "{{ ansible_host | default(inventory_hostname) }}"
+
+# Ports (all services use the host's network).
+bb_frontend_port: 8980
+bb_storage_port: 8981
+bb_scheduler_client_port: 8982
+bb_scheduler_worker_port: 8983
+bb_scheduler_queue_port: 8984
+bb_diagnostics_ports: {frontend: 9980, storage: 9981, scheduler: 9982, worker: 9983}
+
+# Storage per storage host, in GiB: the content-addressable storage (inputs and outputs of actions) and the action cache.
+bb_storage_cas_gib: 300
+bb_storage_ac_gib: 2
+
+# Worker: its local file cache in GiB, and how many actions it runs at once (default: the cores, at most one action per
+# 3 GiB of memory; GraalVM's native-image takes about 9 GiB, an LLVM compile up to 2 GiB).
+bb_worker_cache_gib: 50
+bb_worker_concurrency: "{{ [ansible_processor_vcpus, (ansible_memtotal_mb // 3072)] | min }}"
