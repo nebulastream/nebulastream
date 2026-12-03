@@ -152,6 +152,7 @@ relation
 
 joinRelation
     : (joinType) JOIN right=relationPrimary joinCriteria? windowClause
+    | (joinType) JOIN TABLE right=relationPrimary joinCriteria
     | NATURAL joinType JOIN right=relationPrimary windowClause
     ;
 

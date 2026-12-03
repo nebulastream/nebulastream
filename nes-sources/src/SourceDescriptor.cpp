@@ -46,6 +46,7 @@ SourceDescriptor::SourceDescriptor(
     Schema<UnqualifiedUnboundField, Ordered> schema,
     Host host,
     const std::optional<size_t> maxInflightBuffers,
+    const SourceBoundedness boundedness,
     PluginSourceConfiguration pluginData,
     InputFormatterDescriptor inputFormatterDescriptor,
     std::optional<Identifier> logicalSourceName)
@@ -53,6 +54,7 @@ SourceDescriptor::SourceDescriptor(
     , schema(std::move(schema))
     , host(std::move(host))
     , maxInflightBuffers(maxInflightBuffers)
+    , boundedness(boundedness)
     , pluginSourceConfig(std::move(pluginData))
     , inputFormatterDescriptor(std::move(inputFormatterDescriptor))
     , logicalSourceName(std::move(logicalSourceName))
@@ -67,6 +69,11 @@ const Schema<UnqualifiedUnboundField, Ordered>& SourceDescriptor::getSchema() co
 const Identifier& SourceDescriptor::getSourceType() const
 {
     return pluginSourceConfig.getType();
+}
+
+SourceBoundedness SourceDescriptor::getBoundedness() const
+{
+    return boundedness;
 }
 
 InputFormatterDescriptor SourceDescriptor::getInputFormatterDescriptor() const
@@ -165,6 +172,7 @@ Reflected Reflector<SourceDescriptor>::operator()(const SourceDescriptor& source
         .schema = sourceDescriptor.schema,
         .host = sourceDescriptor.host,
         .maxInflightBuffers = sourceDescriptor.maxInflightBuffers,
+        .boundedness = sourceDescriptor.boundedness,
         .pluginSourceConfig = sourceDescriptor.pluginSourceConfig,
         .inputFormatterDescriptor = sourceDescriptor.inputFormatterDescriptor,
         .logicalSourceName = sourceDescriptor.logicalSourceName};
@@ -181,6 +189,7 @@ SourceDescriptor Unreflector<SourceDescriptor>::operator()(const Reflected& rfl,
         std::move(reflectedSourceDescriptor.schema),
         std::move(reflectedSourceDescriptor.host),
         reflectedSourceDescriptor.maxInflightBuffers,
+        reflectedSourceDescriptor.boundedness,
         std::move(reflectedSourceDescriptor.pluginSourceConfig),
         std::move(reflectedSourceDescriptor.inputFormatterDescriptor),
         std::move(reflectedSourceDescriptor.logicalSourceName)};
