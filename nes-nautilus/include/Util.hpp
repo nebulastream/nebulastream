@@ -80,6 +80,10 @@ void logProxy(const char* message, LogLevel logLevel);
 
 VarVal createNautilusMinValue(DataType::Type physicalType);
 VarVal createNautilusMaxValue(DataType::Type physicalType);
+/// A null value of the given type.
+/// Useful for things such as null fields of an outer join.
+/// Its raw value is zero, or an empty VARSIZED value, but code must not read the raw value of a null.
+VarVal createNautilusNullValue(DataType::Type physicalType);
 
 template <typename T>
 static VarVal createNautilusConstValue(T value, DataType::Type physicalType)

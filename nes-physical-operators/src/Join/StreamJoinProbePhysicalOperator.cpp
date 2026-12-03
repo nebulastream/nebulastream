@@ -20,7 +20,6 @@
 #include <vector>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
-#include <DataTypes/VariableSizedData.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Interface/Record.hpp>
@@ -31,9 +30,9 @@
 #include <Runtime/Execution/OperatorHandler.hpp>
 #include <Schema/Schema.hpp>
 #include <Time/Timestamp.hpp>
-#include <magic_enum/magic_enum.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
+#include <Util.hpp>
 #include <WindowProbePhysicalOperator.hpp>
 #include <static.hpp>
 #include <val_arith.hpp>
@@ -41,48 +40,6 @@
 
 namespace NES
 {
-
-namespace
-{
-/// Returns a typed null VarVal for the given DataType. Used in NULL-fill record construction
-/// for outer join unmatched tuples.
-VarVal makeNullVarVal(const DataType& dataType)
-{
-    const auto nullFlag = nautilus::val<bool>{true};
-    switch (dataType.type)
-    {
-        case DataType::Type::BOOLEAN:
-            return {nautilus::val<bool>{false}, true, nullFlag};
-        case DataType::Type::INT8:
-            return {nautilus::val<int8_t>{0}, true, nullFlag};
-        case DataType::Type::INT16:
-            return {nautilus::val<int16_t>{0}, true, nullFlag};
-        case DataType::Type::INT32:
-            return {nautilus::val<int32_t>{0}, true, nullFlag};
-        case DataType::Type::INT64:
-            return {nautilus::val<int64_t>{0}, true, nullFlag};
-        case DataType::Type::UINT8:
-            return {nautilus::val<uint8_t>{0}, true, nullFlag};
-        case DataType::Type::UINT16:
-            return {nautilus::val<uint16_t>{0}, true, nullFlag};
-        case DataType::Type::UINT32:
-            return {nautilus::val<uint32_t>{0}, true, nullFlag};
-        case DataType::Type::UINT64:
-            return {nautilus::val<uint64_t>{0}, true, nullFlag};
-        case DataType::Type::FLOAT32:
-            return {nautilus::val<float>{0}, true, nullFlag};
-        case DataType::Type::FLOAT64:
-            return {nautilus::val<double>{0}, true, nullFlag};
-        case DataType::Type::CHAR:
-            return {nautilus::val<char>{0}, true, nullFlag};
-        case DataType::Type::VARSIZED:
-            return {VariableSizedData(nautilus::val<int8_t*>{nullptr}, nautilus::val<uint64_t>{0}), true, nullFlag};
-        case DataType::Type::UNDEFINED:
-            throw UnknownDataType("Cannot null-fill field of type {}", magic_enum::enum_name(dataType.type));
-    }
-    std::unreachable();
-}
-} /// anonymous namespace
 
 StreamJoinProbePhysicalOperator::StreamJoinProbePhysicalOperator(
     const OperatorHandlerId operatorHandlerId, PhysicalFunction joinFunction, WindowMetaData windowMetaData, JoinSchema joinSchema)
@@ -144,7 +101,7 @@ Record StreamJoinProbePhysicalOperator::createNullFilledJoinedRecord(
     const std::vector<QualifiedUnboundField> nullSideFields(nullSideSchema.begin(), nullSideSchema.end());
     for (const auto& field : nautilus::static_iterable(nullSideFields))
     {
-        auto nullVal = makeNullVarVal(field.getDataType());
+        auto nullVal = createNautilusNullValue(field.getDataType().type);
         joinedRecord.write(field.getFullyQualifiedName(), nullVal);
     }
 
