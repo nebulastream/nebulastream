@@ -23,6 +23,6 @@ path = "src/lib.rs"
 [lints]
 
 [dependencies]
-tokio = { version = "0.2", package = "madsim-tokio", features = ["rt", "rt-multi-thread", "sync", "macros", "time"] }
+madsim-tokio = { version = "0.2", features = ["rt", "rt-multi-thread", "sync", "macros", "time"] }
 sea-orm.workspace = true
 sea-orm-migration.workspace = true
