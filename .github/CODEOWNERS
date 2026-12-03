@@ -45,7 +45,7 @@
 
 ## Everything that crosses a node boundary: placement, transport, and the wire format between them.
 /grpc/ @nebulastream/Distributed
-/nes-distributed/ @nebulastream/Distributed
+/nes-coordinator/ @nebulastream/Distributed
 /nes-network/ @nebulastream/Distributed
 
 /nes-plugins/ @nebulastream/Plugins
