@@ -314,6 +314,11 @@ http_archive(
 http_archive(
     name = "llvm-raw",
     build_file_content = "# empty",
+    patch_args = ["-p1"],
+    patches = [
+        "//third_party/llvm:0001-SuccIterator-default-constructor.patch",
+        "//third_party/llvm:0002-indexed-accessor-iterator-default-constructor.patch",
+    ],
     sha256 = "ad18b70e287954c3d62bc7e0b86e7b7af2adf87bcfce21c15fe717f101d7aace",
     strip_prefix = "llvm-project-llvmorg-22.1.8",
     urls = ["https://github.com/llvm/llvm-project/archive/refs/tags/llvmorg-22.1.8.tar.gz"],

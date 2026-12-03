@@ -107,7 +107,8 @@ its component, which Bazel cannot without a cycle: a binary depends on the plugi
 - The toolchain compiles and links against a sysroot (`bazel/sysroot.bzl`) of pinned Ubuntu 26.04 packages from
   snapshot.ubuntu.com, not against the host's `/usr/include` and `/usr/lib`.
 - LLVM and MLIR (22.1.8, the version of NebulaStream's prebuilt archive) are built from source with LLVM's own Bazel
-  build; `third_party/llvm` lists the libraries that the CMake build links. LLVM compiles as C++17, our code as C++23.
+  build; `third_party/llvm` lists the libraries that the CMake build links. Two small patches let LLVM 22 compile as
+  C++23 with libstdc++ 15 (`third_party/llvm/*.patch`; one is a backport from LLVM main).
 - OpenSSL is the only TLS library, as in vcpkg: grpc and paho ask for BoringSSL, whose module is OpenSSL here
   (`third_party/boringssl_as_openssl`).
 - cpptrace unwinds with libgcc, as vcpkg's. The registry's cpptrace uses libunwind, whose `_Unwind_*` functions replace

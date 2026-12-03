@@ -17,11 +17,9 @@ build --incompatible_strict_action_env
 build --repo_env=CC=clang
 
 # --- C++ -----------------------------------------------------------------------------------------------------------
-# C++23 for our code. Dependencies use the toolchain's C++17 (LLVM is C++17 code, and C++23 breaks it with libstdc++ 15)
-# or set their own standard (third_party/*.BUILD). (Per-file options reach the main repository's files only.)
-# Our sources (labels //...) and the sources we generate (bazel-out/<config>/bin/, outside external/).
-build --per_file_copt='^//.*\.(cc|cpp|cxx)$,^bazel-out/[^/]+/bin/(?!external/).*\.(cc|cpp|cxx)$@-std=c++23'
-build --host_per_file_copt='^//.*\.(cc|cpp|cxx)$,^bazel-out/[^/]+/bin/(?!external/).*\.(cc|cpp|cxx)$@-std=c++23'
+# C++23 for everything (as CMakeLists.txt). LLVM 22 needs two patches for it (third_party/llvm/*.patch); folly, nautilus
+# and cpptrace use the standard of their CMake builds (their build files in third_party/ set it).
+build --cxxopt=-std=c++23 --host_cxxopt=-std=c++23
 build --copt=-fno-omit-frame-pointer
 build --copt=-fPIC
 build --copt=-march=x86-64 --copt=-mtune=generic
