@@ -40,6 +40,7 @@
 #include <Util/PlanRenderer.hpp>
 #include <Util/SchemaFactory.hpp>
 #include <Util/Strings.hpp>
+#include <fmt/format.h>
 #include <ErrorHandling.hpp>
 #include <InputFormatterProvider.hpp>
 #include <LoweringRuleRegistry.hpp>
@@ -49,7 +50,7 @@
 
 namespace
 {
-NES::ScanPhysicalOperator createScanOperator(
+NES::PhysicalOperator createScanOperator(
     const NES::TypedLogicalOperator<NES::ProjectionLogicalOperator>& projectionOp,
     const size_t bufferSize,
     const NES::Schema<NES::QualifiedUnboundField, NES::Ordered>& inputSchema,
@@ -73,12 +74,14 @@ NES::ScanPhysicalOperator createScanOperator(
     {
         if (sourceDescriptorOpt.value().getInputFormatType() != NES::Identifier::parse("NATIVE"))
         {
-            return NES::ScanPhysicalOperator(
-                provideInputFormatter(sourceDescriptorOpt.value().getInputFormatterDescriptor(), memoryProvider),
-                std::move(inputFieldNames));
+            return {
+                NES::ScanPhysicalOperator(
+                    provideInputFormatter(sourceDescriptorOpt.value().getInputFormatterDescriptor(), memoryProvider),
+                    std::move(inputFieldNames)),
+                NES::OperatorDescription{fmt::format("{}", sourceDescriptorOpt.value().getInputFormatType())}};
         }
     }
-    return NES::ScanPhysicalOperator(memoryProvider, std::move(inputFieldNames));
+    return {NES::ScanPhysicalOperator(memoryProvider, std::move(inputFieldNames)), NES::OperatorDescription{"NATIVE"}};
 }
 
 }
@@ -130,9 +133,13 @@ LoweringRuleResultSubgraph LowerToPhysicalProjection::apply(LogicalOperator proj
         auto physicalFunction
             = QueryCompilation::FunctionProvider::lowerFunction(function, *projection->getChild()->getTraitSet().get<FieldMappingTrait>());
         auto physicalOperator = MapPhysicalOperator(std::move(targetName).value(), physicalFunction);
+        const auto explainedFunction = function.explain(ExplainVerbosity::Short);
+        const auto printedField = fmt::format("{}", fieldName.getLastName());
+        const auto description
+            = printedField == explainedFunction ? explainedFunction : fmt::format("{} as {}", explainedFunction, printedField);
 
         child = std::make_shared<PhysicalOperatorWrapper>(
-            physicalOperator,
+            PhysicalOperator{physicalOperator, OperatorDescription{description}},
             inputSchema,
             outputSchema,
             memoryLayoutType,

@@ -124,16 +124,20 @@ PhysicalOperator createScanOperator(
                 = prevPipeline.getRootOperator().get<SourceDescriptorPhysicalOperator>().getDescriptor().getSchema();
             const auto sourceMemoryProvider
                 = LowerSchemaProvider::lowerSchema(configuredBufferSize, sourceLogicalSchema, memoryLayout.value());
-            return ScanPhysicalOperator(
-                provideInputFormatter(inputFormatterConfig, sourceMemoryProvider),
-                inputSchema.value() | std::views::transform([](const auto& field) { return field.getFullyQualifiedName(); })
-                    | std::ranges::to<std::vector>());
+            return {
+                ScanPhysicalOperator(
+                    provideInputFormatter(inputFormatterConfig, sourceMemoryProvider),
+                    inputSchema.value() | std::views::transform([](const auto& field) { return field.getFullyQualifiedName(); })
+                        | std::ranges::to<std::vector>()),
+                OperatorDescription{fmt::format("{}", inputFormatterConfig.getInputFormatterType())}};
         }
     }
-    return ScanPhysicalOperator(
-        memoryProvider,
-        *inputSchema | std::views::transform([](const auto& field) { return field.getFullyQualifiedName(); })
-            | std::ranges::to<std::vector>());
+    return {
+        ScanPhysicalOperator(
+            memoryProvider,
+            *inputSchema | std::views::transform([](const auto& field) { return field.getFullyQualifiedName(); })
+                | std::ranges::to<std::vector>()),
+        OperatorDescription{"NATIVE"}};
 }
 
 /// Creates a new pipeline that contains a scan followed by the wrappedOpAfterScan. The newly created pipeline is a successor of the prevPipeline
@@ -183,7 +187,7 @@ void addDefaultEmit(
     /// Create an operator handler for the emit
     const OperatorHandlerId operatorHandlerIndex = getNextOperatorHandlerId();
     pipeline->getOperatorHandlers().emplace(operatorHandlerIndex, std::make_shared<EmitOperatorHandler>());
-    pipeline->appendOperator(EmitPhysicalOperator(operatorHandlerIndex, bufferRef));
+    pipeline->appendOperator({EmitPhysicalOperator(operatorHandlerIndex, bufferRef), OperatorDescription{"NATIVE"}});
 }
 
 /// Helper functions to add an emit operator that also performs output formatting. A sink should follow such emit operators at all times, since
@@ -206,7 +210,9 @@ void addOutputFormattingEmit(
     /// Create an operator handler for the emit
     const OperatorHandlerId operatorHandlerIndex = getNextOperatorHandlerId();
     pipeline->getOperatorHandlers().emplace(operatorHandlerIndex, std::make_shared<EmitOperatorHandler>());
-    pipeline->appendOperator(EmitPhysicalOperator(operatorHandlerIndex, bufferRef));
+    pipeline->appendOperator(
+        {EmitPhysicalOperator(operatorHandlerIndex, bufferRef),
+         OperatorDescription{fmt::format("{}", outputFormatterDescriptor.getOutputFormatterType())}});
 }
 
 /// Returns the pipeline a sink must hang off when it is reached from a fan-out point whose pipeline is already
@@ -450,7 +456,7 @@ void buildPipelineRecursively(
                     "Formatting pipelines are expected to have shape ScanPhysicalOperator -> EmitPhysicalOperator");
                 pipelineMap[emitOperator.value().getId()] = sourcePipeline;
 
-                const auto sinkPipeline = std::make_shared<Pipeline>(*sink);
+                const auto sinkPipeline = std::make_shared<Pipeline>(opWrapper->getPhysicalOperator());
                 sourcePipeline->addSuccessor(sinkPipeline, sourcePipeline);
                 auto sinkPipelinePtr = sourcePipeline->getSuccessors().back();
                 pipelineMap.emplace(opId, sinkPipelinePtr);
@@ -461,7 +467,7 @@ void buildPipelineRecursively(
         {
             const auto sinkPredecessor
                 = makeSinkPredecessorAfterFanOut(currentPipeline, *opWrapper, *sink, pipelineMap, configuredBufferSize);
-            const auto sinkPipeline = std::make_shared<Pipeline>(*sink);
+            const auto sinkPipeline = std::make_shared<Pipeline>(opWrapper->getPhysicalOperator());
             sinkPredecessor->addSuccessor(sinkPipeline, sinkPredecessor);
             pipelineMap.emplace(opId, sinkPredecessor->getSuccessors().back());
             return;
@@ -478,7 +484,7 @@ void buildPipelineRecursively(
                 addOutputFormattingEmit(currentPipeline, *prevOpWrapper, configuredBufferSize, sinkOutputFormatterDescriptor);
             }
         }
-        const auto newPipeline = std::make_shared<Pipeline>(*sink);
+        const auto newPipeline = std::make_shared<Pipeline>(opWrapper->getPhysicalOperator());
         currentPipeline->addSuccessor(newPipeline, currentPipeline);
         auto newPipelinePtr = currentPipeline->getSuccessors().back();
         pipelineMap.emplace(opId, newPipelinePtr);

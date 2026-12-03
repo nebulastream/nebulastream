@@ -86,7 +86,12 @@ public:
                               .value();
         auto sourceOp = SourceDescriptorPhysicalOperator(std::move(descriptor), OriginId(nextOriginId++));
         return std::make_shared<PhysicalOperatorWrapper>(
-            PhysicalOperator{sourceOp}, schema, schema, MemoryLayoutType::ROW_LAYOUT, MemoryLayoutType::ROW_LAYOUT, PipelineLocation::SCAN);
+            PhysicalOperator{sourceOp, OperatorDescription{"test source"}},
+            schema,
+            schema,
+            MemoryLayoutType::ROW_LAYOUT,
+            MemoryLayoutType::ROW_LAYOUT,
+            PipelineLocation::SCAN);
     }
 
     /// Creates a PhysicalOperatorWrapper holding a SinkPhysicalOperator.
@@ -109,7 +114,12 @@ public:
             std::move(outputFormatterDescriptor));
         auto sinkOp = SinkPhysicalOperator(descriptor);
         return std::make_shared<PhysicalOperatorWrapper>(
-            PhysicalOperator{sinkOp}, schema, schema, MemoryLayoutType::ROW_LAYOUT, MemoryLayoutType::ROW_LAYOUT, PipelineLocation::EMIT);
+            PhysicalOperator{sinkOp, OperatorDescription{"test sink"}},
+            schema,
+            schema,
+            MemoryLayoutType::ROW_LAYOUT,
+            MemoryLayoutType::ROW_LAYOUT,
+            PipelineLocation::EMIT);
     }
 
     /// Creates a PhysicalOperatorWrapper holding a UnionPhysicalOperator.
@@ -118,7 +128,7 @@ public:
         auto schema = createSchema();
         auto unionOp = UnionPhysicalOperator();
         return std::make_shared<PhysicalOperatorWrapper>(
-            PhysicalOperator{unionOp},
+            PhysicalOperator{unionOp, OperatorDescription{"test union"}},
             schema,
             schema,
             MemoryLayoutType::ROW_LAYOUT,
