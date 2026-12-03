@@ -20,7 +20,7 @@ publish = false
 model = { workspace = true, features = ["testing"] }
 controller.workspace = true
 request_handler.workspace = true
-tokio = { version = "0.2", package = "madsim-tokio", features = ["rt", "rt-multi-thread", "sync", "macros", "time"] }
+madsim-tokio = { version = "0.2", features = ["rt", "rt-multi-thread", "sync", "macros", "time"] }
 tonic = { version = "0.5.1", package = "madsim-tonic" }
 tokio-real.workspace = true
 async-channel.workspace = true

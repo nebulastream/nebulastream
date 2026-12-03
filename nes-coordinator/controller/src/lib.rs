@@ -18,6 +18,11 @@
 //! The loops are level-triggered: a periodic tick re-reads the catalog, so a missed wake-up only delays the reaction until the next tick.
 //! Watch channels coalesce change signals into wake-ups, which lower latency.
 
+// madsim's facade of tokio (Cargo.toml: madsim-tokio): tokio itself, or madsim's simulation under --cfg madsim. Named
+// tokio here, as a rename in Cargo.toml would: a dependency called tokio would collide with the real tokio of other
+// workspace crates in Bazel's crate_universe.
+extern crate madsim_tokio as tokio;
+
 use crate::config::{EMBEDDED_STATUS_INTERVAL, POLL_INTERVAL, REMOTE_STATUS_INTERVAL};
 use crate::worker_client::in_process::{self, EmbeddedWorkerLauncher};
 use crate::worker_client::remote;

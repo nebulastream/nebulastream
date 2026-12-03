@@ -20,7 +20,7 @@ workspace = true
 
 [dependencies]
 model.workspace = true
-tokio = { version = "0.2", package = "madsim-tokio", features = ["rt", "rt-multi-thread", "sync", "macros", "time"] }
+madsim-tokio = { version = "0.2", features = ["rt", "rt-multi-thread", "sync", "macros", "time"] }
 tracing.workspace = true
 tonic = { version = "0.5.1", package = "madsim-tonic" }
 prost.workspace = true
