@@ -32,6 +32,9 @@ rust_test(
     name = "nes_rust_timestamp_test",
     crate = ":nes_rust_timestamp",
     edition = "2024",
+    # rustc links this test, not cc_binary: it does not get the C++ runtime of every C++ link (link_extra_libs in
+    # .bazelrc), which the cxx crate's C++ code needs.
+    deps = ["//third_party/libcxx:runtime"],
 )
 
 cxx_bridge(
