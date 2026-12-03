@@ -67,6 +67,14 @@ build:asan --copt=-fsanitize=address --linkopt=-fsanitize=address --//bazel:sani
 build:ubsan --copt=-fsanitize=undefined --copt=-fno-sanitize=alignment --linkopt=-fsanitize=undefined --linkopt=-fno-sanitize=alignment --//bazel:sanitizer=undefined
 # Stack traces are prohibitively slow under TSAN (see CMakeLists.txt).
 build:tsan --copt=-fsanitize=thread --linkopt=-fsanitize=thread --copt=-UNES_LOG_WITH_STACKTRACE --//bazel:sanitizer=thread
+# Rust code too (ours and the crates'; nightly's -Zsanitizer), not only C and C++: --copt does not reach rustc. Rust's
+# prebuilt standard library is not instrumented; rustc refuses to mix the two unless the mismatch is allowed.
+# Not for TSan yet: it would see the instrumented crates but not the synchronization inside the prebuilt std (false
+# races in tokio and friends). CMake builds std itself for this (-Zbuild-std, cmake/EnableRust.cmake).
+build:asan --@rules_rust//rust/settings:extra_rustc_flag=-Zsanitizer=address
+build:asan --@rules_rust//rust/settings:extra_rustc_flag=-Cunsafe-allow-abi-mismatch=sanitizer
+# The suppressions of the CI's TSan runs, for the tests (a test with a TSan warning fails).
+test:tsan --test_env=TSAN_OPTIONS=suppressions=.github/.env/tsan_suppressions.txt
 
 test --test_output=errors
 

@@ -10,4 +10,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-exports_files(["Cargo.toml", "Cargo.lock"])
+exports_files([
+    "Cargo.toml",
+    "Cargo.lock",
+    # The TSan suppressions, test data of the systests (nes-systests/BUILD.bazel, .bazelrc).
+    ".github/.env/tsan_suppressions.txt",
+])

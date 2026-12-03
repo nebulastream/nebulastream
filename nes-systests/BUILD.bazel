@@ -1,0 +1,71 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Every systest file is a test: //nes-systests:<path without .test>, e.g. //nes-systests:operator/join/FullOuterJoin.
+# Its groups ("# groups: [...]") are its tags. Bazel runs the tests in parallel, with --config=remote on the
+# Buildbarn workers, and caches their results:
+#
+#   bazel test --config=remote --config=release //nes-systests/...
+#   bazel test --config=remote --config=release --test_tag_filters=Join,-CompilationIntensive //nes-systests/...
+#
+# The tests of the group "large" are manual (their data is not in the repository): name them to run them.
+
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("@systest_index//:groups.bzl", "SYSTEST_GROUPS")
+
+# The worker options of the CI's systest runs.
+WORKER_OPTIONS = [
+    "--worker.query_engine.number_of_worker_threads=4",
+    "--worker.default_query_execution.execution_mode=COMPILER",
+    "--worker.total_memory_in_bytes=805306368",
+    "--worker.unpooled_memory_fraction=0.8333333",
+]
+
+# Everything that the test files refer to: test data, configurations, stored plans.
+filegroup(
+    name = "data",
+    srcs = glob(
+        ["**"],
+        exclude = [
+            "BUILD.bazel",
+            "systest/**",
+            "testdata/large/**",
+        ],
+    ),
+)
+
+[
+    sh_test(
+        name = test_file.removesuffix(".test"),
+        size = "large",
+        srcs = ["//bazel:run_systest.sh"],
+        args = [
+            "$(rootpath %s)" % test_file,
+            "--",
+        ] + WORKER_OPTIONS,
+        data = [
+            test_file,
+            ":data",
+            "//:.github/.env/tsan_suppressions.txt",
+            "//bazel/python:ovc",
+            "//nes-systests/systest",
+        ],
+        tags = ["systest"] + SYSTEST_GROUPS.get(test_file, []) + (["manual"] if "large" in SYSTEST_GROUPS.get(test_file, []) else []),
+    )
+    for test_file in glob(
+        ["**/*.test"],
+        exclude = [
+            "systest/**",
+            "testdata/**",
+        ],
+    )
+]

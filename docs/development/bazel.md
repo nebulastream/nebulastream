@@ -14,14 +14,26 @@ Everything that the systests need, and their tests:
 | `//nes-calcite-planner:PlannerTest`, `:native_library_test` | the planner's tests, and a test of its native library |
 | `//nes-physical-operators/rust/cast-to-unix-timestamp:nes_rust_timestamp_test` | a Rust crate's tests |
 
-Run the systests from the repository root (the binary finds the test files and test data by relative paths):
+Every systest file is a test of its own, `//nes-systests:<path without .test>`. Its groups (`# groups: [...]`) are its
+tags; the tests of the group `large` are manual (their data is not in the repository). With `--config=remote`, the
+Buildbarn workers run them in parallel, and Bazel caches the results:
+
+```bash
+bazel test --config=remote --config=release //nes-systests/...
+bazel test --config=remote --config=release --test_tag_filters=Join //nes-systests/...
+bazel test --config=remote --config=release //nes-systests:operator/join/FullOuterJoin
+```
+
+The log of each test is in `bazel-testlogs/nes-systests/<path>/test.outputs/`. The inference tests run `ovc`, OpenVINO's
+model converter, from the pinned wheel of the images (`bazel/python`).
+
+The systest binary also runs on its own, from the repository root (it finds the test files and test data by relative
+paths); its logs and result files go to `bazel-systest/`:
 
 ```bash
 bazel build --config=release //nes-systests/systest
 bazel-bin/nes-systests/systest/systest -t nes-systests/calcite
 ```
-
-Its logs and result files go to `bazel-systest/`.
 
 ## Use
 

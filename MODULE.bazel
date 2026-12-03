@@ -97,6 +97,11 @@ new_local_repository(
     path = "third_party/libcxx/include",
 )
 
+# The groups of the systest files, the tags of their test targets (nes-systests/BUILD.bazel).
+systest_index = use_repo_rule("//bazel:systest_index.bzl", "systest_index")
+
+systest_index(name = "systest_index")
+
 # LLVM's libunwind from the LLVM sources (@llvm-raw, below), built with the toolchain's clang when Bazel fetches it: the
 # unwinder of every C++ and Rust link (bazel/unwind.bzl explains why it is not an ordinary target).
 unwind_library = use_repo_rule("//bazel:unwind.bzl", "unwind_library")
@@ -415,6 +420,21 @@ bazel_dep(name = "zlib-ng", version = "2.3.3.bcr.2", repo_name = "llvm_zlib")
 bazel_dep(name = "zstd", version = "1.5.7", repo_name = "llvm_zstd")
 # Rules that LLVM's build files load, under the names they use.
 bazel_dep(name = "rules_python", version = "2.5.2")
+
+# Python 3.13 and the pinned wheels of bazel/python (ovc for the inference systests), as the images' venv.
+python = use_extension("@rules_python//python/extensions:python.bzl", "python")
+python.toolchain(
+    is_default = True,
+    python_version = "3.13",
+)
+
+pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
+pip.parse(
+    hub_name = "nes_pip",
+    python_version = "3.13",
+    requirements_lock = "//bazel/python:requirements_lock.txt",
+)
+use_repo(pip, "nes_pip")
 bazel_dep(name = "rules_shell", version = "0.10.0")
 bazel_dep(name = "apple_support", version = "2.13.0", repo_name = "build_bazel_apple_support")
 
