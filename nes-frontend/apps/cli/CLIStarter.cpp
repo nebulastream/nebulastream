@@ -59,6 +59,7 @@
 #include <Util/Logger/Logger.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
 #include <Util/Pointers.hpp>
+#include <Util/Ranges.hpp>
 #include <Util/Signal.hpp>
 #include <Util/Strings.hpp>
 #include <argparse/argparse.hpp>
@@ -844,7 +845,7 @@ void writePlannerSteps(
     const NES::QueryOptimizerConfiguration& optimizer)
 {
     std::vector<RenderedQuery> rendered;
-    for (const auto& [index, query] : queries | std::views::enumerate)
+    for (const auto& [index, query] : queries | NES::views::enumerate)
     {
         RenderedQuery entry{.label = fmt::format("Query {}", index + 1), .sql = query, .logical = false, .error = {}, .steps = {}};
         try
