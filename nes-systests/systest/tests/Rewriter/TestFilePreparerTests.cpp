@@ -123,6 +123,7 @@ public:
                 .name = "testkey",
                 .workingDir = "/work",
                 .testDataDir = "/data",
+                .testFileDir = testFilePath.parent_path(),
                 .sourceHost = Host{"localhost:8080"},
                 .sinkHost = Host{"localhost:8080"}});
     }
