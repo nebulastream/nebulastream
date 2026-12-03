@@ -21,6 +21,8 @@ module(name = "nebulastream")
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "rules_cc", version = "0.2.29")
+# CMake builds inside Bazel, with Bazel's toolchain: OpenVINO (third_party/openvino.BUILD).
+bazel_dep(name = "rules_foreign_cc", version = "0.17.0")
 
 # --- C++ toolchain: the clang of the CMake build, hermetic ------------------------------------------------------
 bazel_dep(name = "toolchains_llvm", version = "1.13.0")
@@ -35,7 +37,7 @@ llvm.toolchain(
     extra_cxx_flags = {"": [
         "-nostdinc++",
         "-cxx-isystem",
-        "third_party/libcxx/include",
+        "external/+new_local_repository+libcxx_config",
         "-cxx-isystem",
         "external/+http_archive+llvm-raw/libcxx/include",
         "-cxx-isystem",
@@ -79,6 +81,20 @@ conda_sysroot(
         "https://conda.anaconda.org/conda-forge/noarch/sysroot_linux-64-2.28-he3f20f0_9.conda": "e2c4c08188bc543756ce2cf596b9547a241398b0ddce1cef77aa93847f22a97e",
         "https://conda.anaconda.org/conda-forge/noarch/kernel-headers_linux-64-4.18.0-he073ed8_9.conda": "41557eeadf641de6aeae49486cef30d02a6912d8da98585d687894afd65b356a",
     },
+)
+
+# libc++'s configuration (third_party/libcxx/include) as a repository: tools that run outside the execution root (CMake
+# builds, rules_foreign_cc) make paths into external/ absolute, not paths into the main repository.
+new_local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.bzl", "new_local_repository")
+
+new_local_repository(
+    name = "libcxx_config",
+    build_file_content = """filegroup(
+    name = "headers",
+    srcs = ["__assertion_handler", "__config_site"],
+    visibility = ["//visibility:public"],
+)""",
+    path = "third_party/libcxx/include",
 )
 
 # LLVM's libunwind from the LLVM sources (@llvm-raw, below), built with the toolchain's clang when Bazel fetches it: the
@@ -273,13 +289,54 @@ http_archive(
 )
 
 
-# OpenVINO, the official build of vcpkg's version (2025.3.0).
-http_archive(
+# OpenVINO from source (third_party/openvino.BUILD), the version of vcpkg/vcpkg.json: with the submodules that the CPU
+# plugin and the IR frontend build (as the vcpkg port, which fetches oneDNN and mlas; pugixml, xbyak and nlohmann_json
+# from OpenVINO's submodules instead of vcpkg's ports), and the port's patches.
+archive_with_submodules = use_repo_rule("//bazel:git_archive.bzl", "archive_with_submodules")
+
+archive_with_submodules(
     name = "openvino",
     build_file = "//third_party:openvino.BUILD",
-    sha256 = "de0d5e16b161efea013a5c017e3b2bce1191ca009a1947d392ccab8ed9d0f6e4",
-    strip_prefix = "openvino_toolkit_ubuntu24_2025.3.0.19807.44526285f24_x86_64",
-    urls = ["https://storage.openvinotoolkit.org/repositories/openvino/packages/2025.3/linux/openvino_toolkit_ubuntu24_2025.3.0.19807.44526285f24_x86_64.tgz"],
+    patches = {
+        "//vcpkg/vcpkg-registry/ports/openvino:fix-clang19-stringify.patch": ".",
+        "//vcpkg/vcpkg-registry/ports/openvino:fix-libcxx.patch": ".",
+        "//vcpkg/vcpkg-registry/ports/openvino:fix-types-libcxx.patch": ".",
+        "//vcpkg/vcpkg-registry/ports/openvino:guard-docs-and-template-extension.patch": ".",
+        "//vcpkg/vcpkg-registry/ports/openvino:multimap-first-entry.patch": ".",
+        "//vcpkg/vcpkg-registry/ports/openvino:no-sigaltstack.patch": ".",
+        "//vcpkg/vcpkg-registry/ports/openvino:disable-onednn-jit-traces.patch": "src/plugins/intel_cpu/thirdparty/onednn",
+        "//vcpkg/vcpkg-registry/ports/openvino:onednn-multimap-first-entry.patch": "src/plugins/intel_cpu/thirdparty/onednn",
+    },
+    sha256 = "969a1b881ad0103dd522b5b09738434261d1158ebb23acb000eafef55268f7be",
+    strip_prefix = "openvino-2025.3.0",
+    submodules = {
+        "src/plugins/intel_cpu/thirdparty/onednn": [
+            "https://github.com/openvinotoolkit/oneDNN/archive/3d7a6f1d068d8ae08f189aa4baa93d177bc07507.tar.gz",
+            "354fa9c44a6feaea06230082e1b9f53ea853836a29e4030320ba8e480357614b",
+            "oneDNN-3d7a6f1d068d8ae08f189aa4baa93d177bc07507",
+        ],
+        "src/plugins/intel_cpu/thirdparty/mlas": [
+            "https://github.com/openvinotoolkit/mlas/archive/d1bc25ec4660cddd87804fcf03b2411b5dfb2e94.tar.gz",
+            "0a44fbfd4b13e8609d66ddac4b11a27c90c1074cde5244c91ad197901666004c",
+            "mlas-d1bc25ec4660cddd87804fcf03b2411b5dfb2e94",
+        ],
+        "thirdparty/pugixml": [
+            "https://github.com/zeux/pugixml/archive/ee86beb30e4973f5feffe3ce63bfa4fbadf72f38.tar.gz",
+            "51c102d4187fac99daa38af281b0772c5e6c586f65004cdc63f8f2e011a21492",
+            "pugixml-ee86beb30e4973f5feffe3ce63bfa4fbadf72f38",
+        ],
+        "thirdparty/xbyak": [
+            "https://github.com/herumi/xbyak/archive/0d67fd1530016b7c56f3cd74b3fca920f4c3e2b4.tar.gz",
+            "18aa05ac8e4bd5f5cb52c5481b86ba02cac395ad8cdbec6fe5acac94ad546dc8",
+            "xbyak-0d67fd1530016b7c56f3cd74b3fca920f4c3e2b4",
+        ],
+        "thirdparty/json/nlohmann_json": [
+            "https://github.com/nlohmann/json/archive/9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03.tar.gz",
+            "0dbc5e40a01ff142e7e68c03e85247a4dcede2f592d12d3677dee3664d17975a",
+            "json-9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03",
+        ],
+    },
+    url = "https://github.com/openvinotoolkit/openvino/archive/refs/tags/2025.3.0.tar.gz",
 )
 
 # argparse 3.2 (header-only): the registry's 3.2.0 uses C++ rules that Bazel 9 removed.

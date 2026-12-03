@@ -18,10 +18,13 @@ load("@rules_cc//cc:defs.bzl", "cc_library")
 package(default_visibility = ["//visibility:public"])
 
 # The headers that the toolchain puts on the include path of every C++ compilation (llvm.toolchain in MODULE.bazel):
-# libc++'s configuration (include/), then libc++'s and libc++abi's headers.
+# libc++'s configuration (include/, as the repository @libcxx_config: MODULE.bazel), then libc++'s and libc++abi's headers.
 filegroup(
     name = "headers",
-    srcs = glob(["include/*"]) + ["@llvm-raw//:cxx_headers"],
+    srcs = [
+        "@libcxx_config//:headers",
+        "@llvm-raw//:cxx_headers",
+    ],
 )
 
 # The libraries that every executable and shared library links (--@rules_cc//:link_extra_libs in .bazelrc).
@@ -32,3 +35,17 @@ cc_library(
         "@llvm-raw//:cxx_experimental",
     ],
 )
+
+# The archives of the runtime, for builds outside Bazel (CMake: third_party/openvino.BUILD).
+[
+    filegroup(
+        name = name + "_archive",
+        srcs = ["@llvm-raw//:" + name],
+        output_group = "archive",
+    )
+    for name in [
+        "cxx",
+        "cxx_experimental",
+        "cxxabi",
+    ]
+]
