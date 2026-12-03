@@ -41,6 +41,8 @@ struct PythonUdfSettings
     /// Whether compiled INLINE UDFs are kept on disk, and how much of them.
     bool compileCache = true;
     uint64_t compileCacheMegabytes = 4096;
+    /// Whether a scalar INLINE UDF may be inlined into the pipeline (false only for measurements).
+    bool inlineCalls = true;
 
     bool operator==(const PythonUdfSettings&) const = default;
 };

@@ -24,7 +24,7 @@ eval "$(cd "$here" && uv run -q tensorrt_env.py)"
 rm -rf "$out" && mkdir -p "$out"
 # The frames are large unpooled buffers: glibc must not map and unmap memory for each of them.
 export MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=68719476736 MALLOC_TOP_PAD_=1073741824
-M5_MODELS=$models M4_GPU=3 M4_STITCHED=$input M4_STEPS_WINDOW=120:30 M4_CPUS=${M4_CPUS:-64-127} M4_MEMORY_BYTES=68719476736 \
+M5_MODELS=$models M4_GPU=3 M4_STITCHED=$input M4_STEPS_WINDOW=120:30 M4_CPUS=${M4_CPUS:-64-127} M4_MEMORY_BYTES=${M4_MEMORY_BYTES:-68719476736} \
     M4_EXTRA="--worker.unpooled_memory_fraction=0.9 ${M4_EXTRA:-}" \
     "$here/run_m4_videos.sh" "$here/../../../cmake-build-relwithdebinfo-libstdcxx-none" "$kaggle" "$out" stitched_all | tee "$out/run.log"
 wall=$(awk '{for(i=1;i<=NF;i++) if($i=="wall") print $(i+1)}' "$out/stitched_all/time")

@@ -177,6 +177,7 @@ function(_collect_rust_libs_recursive target)
 endfunction()
 
 # Recursively collect every EXECUTABLE target defined under a source directory.
+# A shared library with the property NES_LINK_RUST, which another program loads, counts as one.
 # BUILDSYSTEM_TARGETS never contains IMPORTED/ALIAS targets, so they are naturally
 # excluded. UTILITY/library targets are filtered out by the TYPE check.
 function(_nes_collect_executables dir out_var)
@@ -184,7 +185,8 @@ function(_nes_collect_executables dir out_var)
     get_property(targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
     foreach (t IN LISTS targets)
         get_target_property(type ${t} TYPE)
-        if (type STREQUAL "EXECUTABLE")
+        get_target_property(links_rust ${t} NES_LINK_RUST)
+        if (type STREQUAL "EXECUTABLE" OR links_rust)
             list(APPEND result "${t}")
         endif ()
     endforeach ()

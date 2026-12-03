@@ -82,6 +82,7 @@
 #include <NumbaRuntime.hpp>
 #include <PythonUdfCompiler.hpp>
 #include <PythonUdfRuntime.hpp>
+#include <PythonUdfSettings.hpp>
 #include <UDFPhysicalOperator.hpp>
 #include <UdfBridgeRegistry.hpp>
 #include <function.hpp>
@@ -130,7 +131,8 @@ std::string writeBitcode(const llvm::Module& module)
 
 /// The bitcode of a compiled UDF with its entry point `from` renamed to `to`, after checking that it uses only what this
 /// worker provides.
-std::string renameEntryPoint(const std::string& bitcode, const std::string& from, const std::string& to, const InlineUdfRuntime runtime)
+std::string renameEntryPoint(
+    const std::string& bitcode, const std::string& from, const std::string& to, const InlineUdfRuntime runtime, const bool inlineCalls = true)
 {
     llvm::LLVMContext context;
     auto parsed = llvm::parseBitcodeFile(llvm::MemoryBufferRef{llvm::StringRef{bitcode.data(), bitcode.size()}, from}, context);
@@ -145,6 +147,11 @@ std::string renameEntryPoint(const std::string& bitcode, const std::string& from
         throw QueryCompilerError("The compiled Python UDF has no entry point '{}'", from);
     }
     entryPoint->setName(to);
+    if (!inlineCalls)
+    {
+        entryPoint->removeFnAttr(llvm::Attribute::AlwaysInline);
+        entryPoint->addFnAttr(llvm::Attribute::NoInline);
+    }
     /// Checked again here: the frontend that compiled it may come from another build.
     if (runtime == InlineUdfRuntime::Numba)
     {
@@ -570,7 +577,7 @@ PythonPhysicalFunction::PythonPhysicalFunction(
         loadCodonPlugins();
     }
     /// Each call gets its own entry points, so that several calls of one UDF can be part of one pipeline.
-    llvmBitcode = renameEntryPoint(compiled.pipelineBitcode, compiled.symbol, symbolName, runtime);
+    llvmBitcode = renameEntryPoint(compiled.pipelineBitcode, compiled.symbol, symbolName, runtime, getPythonUdfSettings().inlineCalls);
     interpreterLlvmBitcode
         = renameEntryPoint(compiled.interpreterBitcode, interpreterSymbolName(compiled.symbol), interpreterSymbolName(symbolName), runtime);
 }

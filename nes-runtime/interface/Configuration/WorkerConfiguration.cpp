@@ -252,6 +252,12 @@ const ConfigField<uint64_t> PYTHON_UDF_COMPILE_CACHE_MEGABYTES{
     [](const ConfigLiteral& literal)
     { return tryGetOr<int64_t>(literal, expectedType<uint64_t>()).and_then(narrowConfigValue<int64_t, uint64_t>); },
     uint64_t{4096}};
+
+const ConfigField<bool> PYTHON_UDF_INLINE_CALLS{
+    Identifier::parse("inline_calls"),
+    "Let the compiler inline the code of scalar INLINE UDFs into the pipeline. Only for measurements: with false, the pipeline calls the "
+    "same compiled code as a function, which shows what inlining gains",
+    true};
 /// NOLINTEND(bugprone-throwing-static-initialization)
 
 }
@@ -279,7 +285,8 @@ Schema<QualifiedErasedConfigField, Ordered> WorkerConfiguration::getConfigSchema
             PYTHON_UDF_PROCESS_NURSERY,
             PYTHON_UDF_NUMBA_PYTHON,
             PYTHON_UDF_COMPILE_CACHE,
-            PYTHON_UDF_COMPILE_CACHE_MEGABYTES));
+            PYTHON_UDF_COMPILE_CACHE_MEGABYTES,
+            PYTHON_UDF_INLINE_CALLS));
 }
 
 WorkerConfiguration WorkerConfiguration::fromConfig(const InstantiatedConfig& config)
@@ -302,7 +309,8 @@ WorkerConfiguration WorkerConfiguration::fromConfig(const InstantiatedConfig& co
         config.get(PYTHON_UDF_PROCESS_NURSERY),
         config.get(PYTHON_UDF_NUMBA_PYTHON),
         config.get(PYTHON_UDF_COMPILE_CACHE),
-        config.get(PYTHON_UDF_COMPILE_CACHE_MEGABYTES)};
+        config.get(PYTHON_UDF_COMPILE_CACHE_MEGABYTES),
+        config.get(PYTHON_UDF_INLINE_CALLS)};
 }
 
 PythonUdfSettings WorkerConfiguration::getPythonUdfSettings() const
@@ -315,6 +323,7 @@ PythonUdfSettings WorkerConfiguration::getPythonUdfSettings() const
         .processCpus = pythonUdfProcessCpus,
         .numbaPython = pythonUdfNumbaPython,
         .compileCache = pythonUdfCompileCache,
-        .compileCacheMegabytes = pythonUdfCompileCacheMegabytes};
+        .compileCacheMegabytes = pythonUdfCompileCacheMegabytes,
+        .inlineCalls = pythonUdfInlineCalls};
 }
 }

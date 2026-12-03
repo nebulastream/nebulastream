@@ -53,7 +53,8 @@ struct WorkerConfiguration
         std::string pythonUdfProcessNursery = {},
         std::string pythonUdfNumbaPython = {},
         bool pythonUdfCompileCache = true,
-        uint64_t pythonUdfCompileCacheMegabytes = 4096)
+        uint64_t pythonUdfCompileCacheMegabytes = 4096,
+        bool pythonUdfInlineCalls = true)
         : queryEngine(queryEngine)
         , defaultQueryExecution(defaultQueryExecution)
         , network(network)
@@ -72,6 +73,7 @@ struct WorkerConfiguration
         , pythonUdfNumbaPython(std::move(pythonUdfNumbaPython))
         , pythonUdfCompileCache(pythonUdfCompileCache)
         , pythonUdfCompileCacheMegabytes(pythonUdfCompileCacheMegabytes)
+        , pythonUdfInlineCalls(pythonUdfInlineCalls)
     {
     }
 
@@ -128,6 +130,9 @@ struct WorkerConfiguration
     /// Whether the compiled INLINE UDFs are kept on disk, and how much of them.
     bool pythonUdfCompileCache;
     uint64_t pythonUdfCompileCacheMegabytes;
+
+    /// Whether scalar INLINE UDFs may be inlined into the pipeline; false only for measurements.
+    bool pythonUdfInlineCalls;
 
     /// The options of python_udf for the code that runs and compiles the UDFs.
     [[nodiscard]] PythonUdfSettings getPythonUdfSettings() const;

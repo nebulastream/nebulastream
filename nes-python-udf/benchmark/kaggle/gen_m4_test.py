@@ -33,10 +33,12 @@ detector. Steps 3-5 get packs with one part per detector (assign_ensemble).
 M5_UDF_EXECUTION=INLINE|IN_PROCESS|OUT_OF_PROCESS (ensemble only) gives all scalar UDFs this execution. Steps 3-5 are then a small aggregate
 that collects the window (collect_window) and a scalar UDF that does the work (assign_window), because aggregate and table UDFs are
 always INLINE. Without it, all UDFs are INLINE and steps 3-5 are one aggregate.
+M5_UDF_COMPILED=1 (with IN_PROCESS or OUT_OF_PROCESS): the Python functions run the code that Codon compiled (udfs/compiled_udfs.py).
 M4_GPU=N runs the models of the ensemble on the GPU, with N calls of each at the same time.
 Usage: python3 gen_m4_test.py KAGGLE_DIR GAME_PLAY VIEW [MAX_FRAMES]"""
 
 import os
+import re
 import sys
 
 kaggle, game_play, view = sys.argv[1:4]
@@ -379,6 +381,9 @@ CREATE FUNCTION assign_window (win VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXE
     # The query does not use these; as INLINE UDFs they would only cost compile time.
     unused = ("assign_video", "assign_ensemble", "hex_bytes", "resize_bicubic", "frame_boxes", "draw_boxes")
     lines = [line for line in test.split("\n") if not line.startswith(tuple(f"CREATE {kind}{f}" for kind in ("FUNCTION ", "AGGREGATE FUNCTION ") for f in unused))]
+    if os.environ.get("M5_UDF_COMPILED") == "1":
+        lines = [re.sub(r"ENTRYPOINT '[a-z0-9_]+\.", "ENTRYPOINT 'compiled_udfs.", line)
+                 if line.startswith("CREATE FUNCTION") and "RETURNS TABLE" not in line else line for line in lines]
     test = "\n".join(line.replace("EXECUTION INLINE", f"EXECUTION {udf_execution}")
                      if line.startswith("CREATE FUNCTION") and "RETURNS TABLE" not in line else line for line in lines)
 
