@@ -1,0 +1,9 @@
+// The runner: executes the commands of the actions, in the image bb_runner_image, without network.
+{
+  buildDirectoryPath: '/worker/build',
+  global: {},
+  grpcServers: [{
+    listenPaths: ['/worker/runner'],
+    authenticationPolicy: { allow: {} },
+  }],
+}

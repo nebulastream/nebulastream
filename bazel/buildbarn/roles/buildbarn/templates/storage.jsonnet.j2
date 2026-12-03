@@ -1,0 +1,58 @@
+// One shard of the content-addressable storage and the action cache, on local disk.
+local common = import 'common.libsonnet';
+
+local GiB = 1024 * 1024 * 1024;
+local MiB = 1024 * 1024;
+
+// A local store in files under dir: blocks of the given total size, and the index of their keys.
+local store(dir, blocksBytes, keyMapBytes, newBlocks) = {
+  keyLocationMap: {
+    onBlockDevice: { file: { path: dir + '/key_location_map', sizeBytes: keyMapBytes } },
+    maximumGetAttempts: 16,
+    maximumPutAttempts: 64,
+  },
+  oldBlocks: 8,
+  currentBlocks: 24,
+  newBlocks: newBlocks,
+  blocksOnBlockDevice: {
+    source: { file: { path: dir + '/blocks', sizeBytes: blocksBytes } },
+    spareBlocks: 3,
+  },
+  persistent: { stateDirectoryPath: dir + '/persistent_state', minimumEpochInterval: '300s' },
+};
+
+{
+  grpcServers: [{
+    listenAddresses: [':{{ bb_storage_port }}'],
+    authenticationPolicy: { allow: {} },
+  }],
+  maximumMessageSizeBytes: common.maximumMessageSizeBytes,
+  global: common.global({{ bb_diagnostics_ports.storage }}),
+  supportedCompressors: ['ZSTD'],
+  contentAddressableStorageServer: {
+    contentAddressableStorage: {
+      chunkStorage: {
+        'local': store('/storage-cas', {{ bb_storage_cas_gib }} * GiB, std.max(64 * MiB, {{ bb_storage_cas_gib }} * 16 * MiB), 3) + {
+          chunkingParameters: { minChunkSizeBytes: 256 * 1024, horizonSizeBytes: 8 * 256 * 1024 },
+        },
+      },
+      chunkMappingStorage: {
+        'local': store('/storage-cms', std.max(64 * MiB, {{ bb_storage_cas_gib }} * MiB), 16 * MiB, 1),
+      },
+    },
+    getAuthorizer: { allow: {} },
+    putAuthorizer: { allow: {} },
+    findMissingAuthorizer: { allow: {} },
+    maximumChunkCount: 100000,
+  },
+  actionCache: {
+    backend: { 'local': store('/storage-ac', {{ bb_storage_ac_gib }} * GiB, 64 * MiB, 1) },
+    getAuthorizer: { allow: {} },
+    putAuthorizer: { allow: {} },
+  },
+  fileSystemAccessCache: {
+    backend: { 'local': store('/storage-fsac', 256 * MiB, 16 * MiB, 1) },
+    getAuthorizer: { allow: {} },
+    putAuthorizer: { allow: {} },
+  },
+}
