@@ -30,6 +30,7 @@
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Iterators/BFSIterator.hpp>
+#include <Operators/AsynchronousOperator.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Operators/ProjectionLogicalOperator.hpp>
@@ -159,6 +160,7 @@ TEST_F(OperatorsAsScalarFunctionsLiftingRuleTest, SynchronousOperatorIsDiscovere
     EXPECT_EQ(schema[Identifier::parse("result")]->getDataType(), INTEGER);
     for (const auto& op : BFSRange(lowered.getRootOperators().front()))
     {
+        EXPECT_FALSE(op.tryGetAs<AsynchronousOperator>());
         if (const auto project = op.tryGetAs<ProjectionLogicalOperator>())
         {
             for (const auto& [name, expression] : project.value()->getProjections())

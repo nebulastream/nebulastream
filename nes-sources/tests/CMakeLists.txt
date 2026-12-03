@@ -20,4 +20,25 @@ function(add_nes_source_test)
     target_link_libraries(${TARGET_NAME} nes-sources-test-utils)
 endfunction()
 
+add_nes_unit_test(async-input-accessor-test AsyncInputAccessorTest.cpp)
+target_link_libraries(async-input-accessor-test nes-sources reflectcpp::reflectcpp)
+add_nes_unit_test(shared-runtime-values-test SharedRuntimeValuesTest.cpp)
+target_link_libraries(shared-runtime-values-test nes-sources reflectcpp::reflectcpp)
+target_include_directories(shared-runtime-values-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Util)
+add_nes_unit_test(async-call-graph-test AsyncCallGraphTest.cpp)
+target_link_libraries(async-call-graph-test nes-sources reflectcpp::reflectcpp)
+target_include_directories(async-call-graph-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Util)
+
+add_nes_test(async-graph-execution-test AsyncGraphExecutionTest.cpp)
+target_include_directories(async-graph-execution-test PRIVATE ../private ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(async-graph-execution-test nes-sources)
+
+add_nes_test(async-source-value-test AsyncSourceValueTest.cpp)
+target_include_directories(async-source-value-test PRIVATE ../private)
+target_link_libraries(async-source-value-test nes-sources nes-nautilus reflectcpp::reflectcpp)
+
+add_nes_test(async-source-output-test AsyncSourceOutputTest.cpp)
+target_include_directories(async-source-output-test PRIVATE ../private)
+target_link_libraries(async-source-output-test nes-sources nes-nautilus)
+
 add_nes_source_test(source-thread-test SourceThreadTest.cpp)

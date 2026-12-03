@@ -14,7 +14,10 @@
 
 #include <OptimizerTestUtils.hpp>
 
+#include <memory>
 #include <string>
+#include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -29,6 +32,7 @@
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
+#include <OutputFormatters/OutputFormatterDescriptor.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
@@ -37,7 +41,11 @@
 #include <Sources/LogicalSource.hpp>
 #include <Sources/SourceConfigSchema.hpp>
 #include <Sources/SourceDescriptor.hpp>
+#include <Catalog.hpp>
 #include <ErrorHandling.hpp>
+#include <InputFormatterDescriptor.hpp>
+#include <Model.hpp>
+#include <NetworkTopology.hpp>
 
 namespace NES
 {
@@ -162,5 +170,55 @@ LogicalPlan OptimizerTestUtils::createPlan(LogicalOperator sink)
 LogicalPlan OptimizerTestUtils::createPlan(std::vector<LogicalOperator> sinks)
 {
     return LogicalPlan{INVALID_QUERY_ID, std::move(sinks)};
+}
+
+namespace
+{
+class TestOptimizerCatalog final : public Catalog
+{
+public:
+    [[nodiscard]] std::unordered_set<SourceDescriptor> resolveSource(const Identifier&) const override { throw TestException(); }
+
+    SourceDescriptor createAnonymousSource(
+        ConnectorKind,
+        Schema<UnqualifiedUnboundField, Ordered> schema,
+        GeneralSourceConfig generalConfig,
+        PluginSourceConfiguration pluginConfig,
+        InputFormatterDescriptor formatter) override
+    {
+        auto built = PhysicalSourceBuilder{std::move(generalConfig), std::move(pluginConfig), std::move(formatter)}.build(
+            PhysicalSourceId{nextSourceId++}, std::move(schema));
+        INVARIANT(built.has_value(), "Failed to build anonymous test source: {}", built.error());
+        return std::move(*built);
+    }
+
+    [[nodiscard]] SinkDescriptor getSinkDescriptor(const Identifier&) const override { throw TestException(); }
+
+    SinkDescriptor createAnonymousSink(
+        ConnectorKind,
+        AnonymousSinkSchema schema,
+        GeneralSinkConfig generalConfig,
+        PluginSinkConfiguration pluginConfig,
+        OutputFormatterDescriptor formatter) override
+    {
+        return SinkDescriptor::createAnonymous(
+            SinkId{nextSinkId++}, std::move(schema), std::move(generalConfig), std::move(pluginConfig), std::move(formatter));
+    }
+
+    [[nodiscard]] PlacementTopology getPlacementTopology() const override { return {}; }
+
+    [[nodiscard]] RegisteredModel getModel(std::string_view) const override { throw TestException(); }
+
+    [[nodiscard]] bool containsQuery(const Identifier&) const override { return false; }
+
+private:
+    PhysicalSourceId::Underlying nextSourceId = INITIAL_PHYSICAL_SOURCE_ID.getRawValue();
+    SinkId::Underlying nextSinkId = INITIAL_SINK_ID.getRawValue();
+};
+}
+
+std::shared_ptr<Catalog> OptimizerTestUtils::createCatalog()
+{
+    return std::make_shared<TestOptimizerCatalog>();
 }
 }

@@ -11,6 +11,8 @@
 # limitations under the License.
 
 add_source_files(nes-logical-operators
+        AsyncLoweringContext.cpp
+        AsyncOperatorLoweringRegistry.cpp
         LogicalOperatorRegistry.cpp
         LogicalOperator.cpp
         SelectionLogicalOperator.cpp

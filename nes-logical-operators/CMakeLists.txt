@@ -59,6 +59,11 @@ create_runtime_registry(OperatorsAsScalarFunctions nes-logical-operators
         ENTRY_TEMPLATE "\${PLUGIN_NAME}LogicalOperator::AsScalarFunction{}"
         HEADER_TEMPLATE "\${PLUGIN_NAME}LogicalOperator.hpp")
 
+# Concrete lowering steps for ordinary operators marked as asynchronous.
+create_runtime_registry(AsyncOperatorLowering nes-logical-operators
+        ENTRY_TEMPLATE "makeAsyncOperatorLowering<\${PLUGIN_NAME}LogicalOperator>()"
+        HEADER_TEMPLATE "\${PLUGIN_NAME}LogicalOperator.hpp")
+
 # Name + Key based registry for logical functions, one logical function might want to register itself for multiple keys
 # For example, ExtractFromTimestampLogicalFunction as Day_Of, Month_Of and Year_Of
 create_runtime_registry(LogicalFunction nes-logical-operators
