@@ -24,7 +24,8 @@ is fed and the read-back oracle, so the two can never drift apart, and there are
 ### plugin-isolation
 
 A connector's test surface is entirely in its `conn-test/` directory,
-which it registers with `add_conn_test`. The framework stays connector-agnostic;
+which the runner finds through its `loader.py`; `add_conn_test` adds the connector's tests to CMake.
+The framework stays connector-agnostic;
 adding or changing one connector must not require edits to framework code.
 A loader's client libraries are declared in the connector's `conn-test/pyproject.toml`;
 the only shared file that a new connector changes is `uv.lock`, which uv generates.

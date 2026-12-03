@@ -4,7 +4,7 @@
 flowchart LR
     subgraph host["Host or CI job"]
         ctest["ctest"] --> cli["conntest CLI"]
-        registry[("build/nes-conn-test/connectors.txt")]
+        registry[("nes-plugins/&lt;Sources|Sinks&gt;/*/conn-test")]
     end
 
     subgraph project["Compose project, one per connector"]
@@ -20,7 +20,7 @@ flowchart LR
         service["the connector's service<br/>broker or database, from its compose.yaml"]
     end
 
-    cli -- "reads the connectors that called add_conn_test" --> registry
+    cli -- "finds the connectors in the repo" --> registry
     cli -- "docker compose up, then run" --> project
     pytest -- "BIND, OPEN, FILL, CLOSE or<br/>BIND, LOAD, START, WRITE, STOP<br/>one JSON reply each" --> harness
     pytest -- "rows to seed, or<br/>a read-back of a sink's rows" --> loader
@@ -32,7 +32,7 @@ flowchart LR
 
 ## Components
 
-- **The CLI** (`runner/src/conntest_runner/cli.py`) runs each registered connector in its own compose project.
+- **The CLI** (`runner/src/conntest_runner/cli.py`) runs each connector that it finds in the repo in its own compose project.
   It starts the connector's service, if the connector has a `compose.yaml`,
   runs pytest in a runner container on the same network, prints the logs on failure, and removes the project.
 - **The runner** (`runner/`) is the pytest battery.
