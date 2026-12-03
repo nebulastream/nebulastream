@@ -13,6 +13,7 @@
 */
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 #include <DataTypes/UnboundField.hpp>
@@ -28,6 +29,7 @@
 #include <Sinks/SinkDescriptor.hpp>
 #include <Sources/LogicalSource.hpp>
 #include <Sources/SourceDescriptor.hpp>
+#include <Catalog.hpp>
 
 namespace NES
 {
@@ -55,5 +57,6 @@ public:
     LogicalPlan createPlan(LogicalOperator sink);
     LogicalPlan createPlan(std::vector<LogicalOperator> sink);
     SinkDescriptor createSinkDescriptor(const Identifier& sinkName, const Schema<UnqualifiedUnboundField, Ordered>& schema);
+    static std::shared_ptr<Catalog> createCatalog();
 };
 }
