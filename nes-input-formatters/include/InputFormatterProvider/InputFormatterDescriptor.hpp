@@ -45,6 +45,9 @@ public:
 
     [[nodiscard]] const Identifier& getInputFormatterType() const;
 
+    /// NATIVE data are tuples already, so a source in this format needs no input formatter.
+    [[nodiscard]] bool isNative() const;
+
     [[nodiscard]] const ExplicitAny& getConfig() const;
 
     /// NOLINTNEXTLINE(bugprone-throwing-static-initialization) - process aborts anyway if config schema setup throws at startup

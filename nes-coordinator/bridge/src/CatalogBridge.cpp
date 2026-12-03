@@ -15,11 +15,9 @@
 #include <CatalogBridge.hpp>
 
 #include <cstddef>
-#include <iterator>
 #include <string>
 #include <string_view>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -48,12 +46,11 @@
 
 namespace NES
 {
-std::unordered_set<SourceDescriptor> CatalogBridge::resolveSource(const Identifier& name) const
+std::vector<ResolvedSource> CatalogBridge::resolveSource(const Identifier& name) const
 {
     const auto sqlName = name.getOriginalString();
-    auto descriptors = CatalogConfig::fromJson<std::vector<SourceDescriptor>>(
+    return CatalogConfig::fromJson<std::vector<ResolvedSource>>(
         std::string{Bridge::resolve_source(cx, rust::Str{sqlName.data(), sqlName.size()})});
-    return {std::make_move_iterator(descriptors.begin()), std::make_move_iterator(descriptors.end())};
 }
 
 SourceDescriptor CatalogBridge::createAnonymousSource(
@@ -77,7 +74,7 @@ SourceDescriptor CatalogBridge::createAnonymousSource(
     generalConfig.host = Host{std::string{hostAddr}};
 
     return unwrapOrThrow(
-        PhysicalSourceBuilder{std::move(generalConfig), std::move(sourceOptions.pluginSourceConfig), std::move(formatter)}.build(
+        PhysicalSourceBuilder{std::move(generalConfig), std::move(sourceOptions.pluginSourceConfig)}.build(
             PhysicalSourceId{id}, std::move(schema)));
 }
 

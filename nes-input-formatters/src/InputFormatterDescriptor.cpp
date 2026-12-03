@@ -45,6 +45,11 @@ const Identifier& InputFormatterDescriptor::getInputFormatterType() const
     return inputFormatterType;
 }
 
+bool InputFormatterDescriptor::isNative() const
+{
+    return inputFormatterType == Identifier::parse("NATIVE");
+}
+
 const ExplicitAny& InputFormatterDescriptor::getConfig() const
 {
     return config;
@@ -63,7 +68,7 @@ std::ostream& operator<<(std::ostream& out, const InputFormatterDescriptor& inpu
 Reflected Reflector<InputFormatterDescriptor>::operator()(
     const InputFormatterDescriptor& inputFormatterDescriptor, const ReflectionContext& context) const
 {
-    if (inputFormatterDescriptor.getInputFormatterType() == Identifier::parse("NATIVE"))
+    if (inputFormatterDescriptor.isNative())
     {
         return context.reflect(
             ReflectedInputFormatterDescriptor{.inputFormatterType = inputFormatterDescriptor.inputFormatterType, .config = Reflected{}});

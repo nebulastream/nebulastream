@@ -30,7 +30,7 @@
 #include <Iterators/BFSIterator.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
-#include <Operators/Sources/DecoderLogicalOperator.hpp>
+#include <Operators/Sources/InputFormatterLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Traits/PlacementTrait.hpp>
@@ -53,7 +53,8 @@ namespace
 size_t operatorCapacityDemand(const LogicalOperator& op)
 {
     /// A source's decoders run in the source's thread.
-    if (findUnformattedSource(op))
+    /// Its input formatter is the scan of the pipeline that follows, and a scan takes no capacity of its own.
+    if (findOwningSource(op))
     {
         return 0;
     }
@@ -298,12 +299,13 @@ void addCapacityConstraints(PlacementModel& model, const LogicalPlan& logicalPla
     }
 }
 
-/// Constraint: Fix source operators and their decoders to their host nodes
+/// Constraint: Fix source operators, their decoders and their input formatters to their host nodes.
+/// Query decomposition gives a network source the NATIVE format, so the bytes before an input formatter must not cross a network channel.
 void addSourcePlacementConstraints(PlacementModel& model, const LogicalPlan& logicalPlan)
 {
     for (const LogicalOperator& op : BFSRange(logicalPlan.getRootOperators().front()))
     {
-        if (auto sourceOperator = findUnformattedSource(op))
+        if (auto sourceOperator = findOwningSource(op))
         {
             auto placement = sourceOperator->get().getSourceDescriptor().getHost();
             const size_t var = model.operatorPlacementMatrix.at({op.getId(), placement});

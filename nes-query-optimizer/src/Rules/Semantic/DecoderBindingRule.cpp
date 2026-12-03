@@ -21,6 +21,7 @@
 
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/Sources/DecoderLogicalOperator.hpp>
+#include <Operators/Sources/InputFormatterLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Operators/UnionLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
@@ -36,8 +37,10 @@ namespace NES
 
 namespace
 {
-/// The input is what the source rules made from the decoder's source: a union over physical sources, or one physical source.
+/// The input is what the source rules made from the decoder's source:
+/// a union over physical sources, or one physical source, each below its input formatter.
 /// Each physical source gets a decoder of its own, because each source thread decodes the bytes of its own source.
+/// The decoder goes directly below the formatter, which parses the decoded bytes.
 LogicalOperator decodeEachSource(const TypedLogicalOperator<DecoderLogicalOperator>& decoder, const LogicalOperator& input)
 {
     if (input.tryGetAs<UnionLogicalOperator>())
@@ -47,9 +50,15 @@ LogicalOperator decodeEachSource(const TypedLogicalOperator<DecoderLogicalOperat
             | std::views::transform([&decoder](const LogicalOperator& child) { return decodeEachSource(decoder, child); })
             | std::ranges::to<std::vector>());
     }
+    if (const auto formatter = input.tryGetAs<InputFormatterLogicalOperator>())
+    {
+        return input.withChildrenUnsafe({DecoderLogicalOperator::create(decoder->getDecoderDescriptor(), formatter.value()->getChild())});
+    }
     if (input.tryGetAs<SourceDescriptorLogicalOperator>())
     {
-        return DecoderLogicalOperator::create(decoder->getDecoderDescriptor(), input);
+        throw QueryInvalid(
+            "The decoder {} decodes bytes for an input formatter, but its source has the NATIVE format, whose buffers already hold tuples",
+            decoder->getDecoderDescriptor().getType());
     }
     throw QueryInvalid(
         "The decoder {} reads the bytes of a source, so its input must be a source, but it is {}",

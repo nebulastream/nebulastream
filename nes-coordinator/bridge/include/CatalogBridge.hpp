@@ -15,7 +15,7 @@
 #pragma once
 
 #include <string_view>
-#include <unordered_set>
+#include <vector>
 
 #include <DataTypes/UnboundField.hpp>
 #include <Identifiers/Identifier.hpp>
@@ -46,7 +46,7 @@ class CatalogBridge final : public Catalog
 public:
     explicit CatalogBridge(const Bridge::PlanningTransaction& cx) : cx{cx} { }
 
-    [[nodiscard]] std::unordered_set<SourceDescriptor> resolveSource(const Identifier& name) const override;
+    [[nodiscard]] std::vector<ResolvedSource> resolveSource(const Identifier& name) const override;
     SourceDescriptor createAnonymousSource(
         ConnectorKind kind,
         Schema<UnqualifiedUnboundField, Ordered> schema,

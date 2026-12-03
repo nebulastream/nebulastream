@@ -20,6 +20,7 @@ add_source_files(nes-query-compiler
         LowerToPhysicalSink.cpp
         LowerToPhysicalSource.cpp
         LowerToPhysicalDecoder.cpp
+        LowerToPhysicalInputFormatter.cpp
         LowerToPhysicalIngestionTimeWatermarkAssigner.cpp
         LowerToPhysicalEventTimeWatermarkAssigner.cpp
         LowerToPhysicalInferModel.cpp
@@ -34,6 +35,7 @@ add_registry_entry(LoweringRule Union)
 add_registry_entry(LoweringRule Sink)
 add_registry_entry(LoweringRule Source KEY SourceDescriptor)
 add_registry_entry(LoweringRule Decoder)
+add_registry_entry(LoweringRule InputFormatter)
 add_registry_entry(LoweringRule IngestionTimeWatermarkAssigner)
 add_registry_entry(LoweringRule EventTimeWatermarkAssigner)
 add_registry_entry(LoweringRule InferModel)

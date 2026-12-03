@@ -47,10 +47,7 @@ struct GeneralSourceConfig
 class PhysicalSourceBuilder
 {
 public:
-    PhysicalSourceBuilder(
-        GeneralSourceConfig generalSourceConfig,
-        PluginSourceConfiguration sourcePluginConfig,
-        InputFormatterDescriptor inputFormatterPluginConfig);
+    PhysicalSourceBuilder(GeneralSourceConfig generalSourceConfig, PluginSourceConfiguration sourcePluginConfig);
     std::expected<SourceDescriptor, Exception> build(
         PhysicalSourceId physicalSourceId,
         Schema<UnqualifiedUnboundField, Ordered> schema,
@@ -64,7 +61,6 @@ public:
 private:
     GeneralSourceConfig generalSourceConfig;
     PluginSourceConfiguration sourcePluginConfig;
-    InputFormatterDescriptor inputFormatterPluginConfig;
     bool wasCalled = false;
 };
 

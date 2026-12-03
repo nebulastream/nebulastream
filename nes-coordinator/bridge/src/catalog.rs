@@ -61,7 +61,8 @@ pub(crate) mod ffi {
         #[derive(ExternType)]
         type PlanningTransaction;
 
-        /// A JSON array with one object per physical source, each in the reflected form of the C++ source descriptor.
+        /// A JSON array with one object per physical source, in the reflected form of the C++ `ResolvedSource`:
+        /// `{"descriptor": <source descriptor>, "inputFormatter": <input formatter descriptor>}`.
         fn resolve_source(cx: &PlanningTransaction, name: &str) -> Result<String>;
         /// One JSON object in the reflected form of the C++ sink descriptor.
         fn get_sink_descriptor(cx: &PlanningTransaction, name: &str) -> Result<String>;
@@ -128,7 +129,7 @@ pub(crate) fn resolve_source(cx: &PlanningTransaction, name: &str) -> Result<Str
                     format!("logical source '{name}' not found"),
                 )
             })?;
-        let descriptors = GetPhysicalSource::all()
+        let sources = GetPhysicalSource::all()
             .with_logical_source(logical.name.clone())
             .execute(txn)
             .await?
@@ -139,15 +140,19 @@ pub(crate) fn resolve_source(cx: &PlanningTransaction, name: &str) -> Result<Str
                 descriptor.insert("physicalSourceId".to_string(), json!(*source.id));
                 descriptor.insert("schema".to_string(), logical.schema.clone());
                 descriptor.insert("host".to_string(), json!(source.host_addr.to_string()));
-                descriptor.insert("inputFormatterDescriptor".to_string(), source.parser_config);
                 descriptor.insert(
                     "logicalSourceName".to_string(),
                     json!(logical.name.to_sql()),
                 );
-                Ok(Json::Object(descriptor))
+                // The input formatter is not part of the source's descriptor:
+                // the optimizer places it as an operator of its own.
+                Ok(json!({
+                    "descriptor": descriptor,
+                    "inputFormatter": source.parser_config,
+                }))
             })
             .collect::<anyhow::Result<_>>()?;
-        Ok(Json::Array(descriptors).to_string())
+        Ok(Json::Array(sources).to_string())
     })
 }
 

@@ -15,6 +15,7 @@ add_source_files(nes-logical-operators
         SourceNameLogicalOperator.cpp
         AnonymousSourceLogicalOperator.cpp
         DecoderLogicalOperator.cpp
+        InputFormatterLogicalOperator.cpp
 )
 
 
@@ -22,3 +23,4 @@ add_unreflection_entry(LogicalOperator SourceDescriptor)
 add_unreflection_entry(LogicalOperator AnonymousSource)
 add_unreflection_entry(LogicalOperator SourceName)
 add_unreflection_entry(LogicalOperator Decoder)
+add_unreflection_entry(LogicalOperator InputFormatter)

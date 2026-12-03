@@ -146,7 +146,7 @@ std::pair<BackpressureController, std::unique_ptr<SourceHandle>> createFileSourc
     const auto configSchema = unwrapOrThrow(SourceConfigSchema::create(Identifier::parse("File"), Identifier::parse("CSV")));
     auto [generalConfig, pluginConfig, formatter, declaredSchema] = unwrapOrThrow(configSchema.resolveConfigs(values));
     const auto sourceDescriptor = unwrapOrThrow(
-        PhysicalSourceBuilder{std::move(generalConfig), std::move(pluginConfig), std::move(formatter)}.build(
+        PhysicalSourceBuilder{std::move(generalConfig), std::move(pluginConfig)}.build(
             PhysicalSourceId{1}, schema, Identifier::parse("TestSource")));
     auto [backpressureController, backpressureListener] = createBackpressureChannel();
     const SourceProvider sourceProvider(numberOfRequiredSourceBuffers, std::move(sourceBufferPool));

@@ -39,6 +39,7 @@
 #include <Operators/SelectionLogicalOperator.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/DecoderLogicalOperator.hpp>
+#include <Operators/Sources/InputFormatterLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Operators/UnionLogicalOperator.hpp>
 #include <Operators/Windows/JoinLogicalOperator.hpp>
@@ -115,7 +116,8 @@ Visitor::DownResult pushBeyondSink(const TypedLogicalOperator<SinkLogicalOperato
     return {.operatorContext = {}, .downContexts = {{op->getChild(), required}}};
 }
 
-/// The operator is a source or the topmost decoder of one: a projection is only possible after the input formatter, which follows it.
+/// The operator is an input formatter, or a NATIVE source or the topmost decoder of one.
+/// A projection cannot go further down, because no operator below it outputs fields.
 Visitor::DownResult pushBeyondSource(const LogicalOperator& op, const std::unordered_set<Field>& required)
 {
     /// Recursion stop. Add projection if required is a strict subset of output schema.
@@ -450,7 +452,7 @@ Visitor::DownResult projectionPushdown(const LogicalOperator& op, const std::vec
     {
         return pushBeyondSink(sinkOp.value());
     }
-    if (findUnformattedSource(op))
+    if (op.tryGetAs<InputFormatterLogicalOperator>() or findUnformattedSource(op))
     {
         return pushBeyondSource(op, required);
     }
@@ -513,6 +515,17 @@ Visitor::UpResult rebuildPlan(LogicalOperator op, std::vector<LogicalOperator> c
             windowedAggregation->getCharacteristic()};
 
         return newOp;
+    }
+    if (const auto formatter = op.tryGetAs<InputFormatterLogicalOperator>())
+    {
+        const auto* projections = std::get_if<std::vector<ProjectionLogicalOperator::UnboundProjection>>(&context.context);
+        if (projections == nullptr)
+        {
+            return children.empty() ? op : op.withChildren(children);
+        }
+        /// The formatter parses only the required fields, so it needs no projection above it.
+        LogicalOperator narrowed = formatter.value()->withParsedFields(*projections | std::views::keys | std::ranges::to<std::vector>());
+        return children.empty() ? narrowed : narrowed.withChildren(children);
     }
     if (findUnformattedSource(op))
     {

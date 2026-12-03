@@ -19,8 +19,8 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
-#include <unordered_set>
 #include <variant>
+#include <vector>
 
 #include <DataTypes/UnboundField.hpp>
 #include <Identifiers/Identifier.hpp>
@@ -62,6 +62,14 @@ struct Limited
 
 using Capacity = std::variant<CapacityKind::Unlimited, CapacityKind::Limited>;
 
+/// A physical source and the input formatter that parses its bytes.
+/// The catalog stores the formatter with the physical source, but the optimizer places it as an operator of its own.
+struct ResolvedSource
+{
+    SourceDescriptor descriptor;
+    InputFormatterDescriptor inputFormatter;
+};
+
 struct WorkerInfo
 {
     std::string dataAddress;
@@ -84,7 +92,9 @@ public:
     virtual ~Catalog() = default;
 
     /// Source catalog
-    [[nodiscard]] virtual std::unordered_set<SourceDescriptor> resolveSource(const Identifier& name) const = 0;
+    [[nodiscard]] virtual std::vector<ResolvedSource> resolveSource(const Identifier& name) const = 0;
+    /// The catalog stores the formatter with the source, but the returned descriptor does not hold it:
+    /// the caller places the formatter as an operator of its own.
     virtual SourceDescriptor createAnonymousSource(
         ConnectorKind kind,
         Schema<UnqualifiedUnboundField, Ordered> schema,

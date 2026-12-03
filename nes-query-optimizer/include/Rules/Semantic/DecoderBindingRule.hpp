@@ -28,8 +28,9 @@ namespace NES
 {
 
 /// A query applies a decoder to a logical or an inline source, but the decoder reads the bytes of each physical source.
-/// After the source rules, this rule moves every decoder below the union over the physical sources and puts one decoder above each of them.
-/// Example: for a logical source with two physical sources, `Decoder(Union(Source1, Source2))` becomes `Union(Decoder(Source1), Decoder(Source2))`.
+/// After the source rules, this rule moves every decoder below the union over the physical sources and below their input formatters.
+/// Example: for a logical source with two physical sources,
+/// `Decoder(Union(Formatter(Source1), Formatter(Source2)))` becomes `Union(Formatter(Decoder(Source1)), Formatter(Decoder(Source2)))`.
 class DecoderBindingRule
 {
 public:
