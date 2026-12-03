@@ -45,10 +45,11 @@ std::vector<OriginId> combineOrigins(std::vector<OriginId> streamOrigins, const 
 }
 
 NestedLoopStreamTableJoinOperatorHandler::NestedLoopStreamTableJoinOperatorHandler(
-    const OriginId outputOriginId, std::vector<OriginId> streamOrigins, std::vector<OriginId> tableOrigins)
+    const OriginId outputOriginId, std::vector<OriginId> streamOrigins, std::vector<OriginId> tableOrigins, const uint64_t pageSize)
     : outputOriginId(outputOriginId)
     , streamOrigins(std::move(streamOrigins))
     , tableOrigins(std::move(tableOrigins))
+    , pageSize(pageSize)
     , tableWatermarks(this->tableOrigins)
     , outputWatermarks(combineOrigins(this->streamOrigins, this->tableOrigins))
 {
@@ -81,14 +82,14 @@ void NestedLoopStreamTableJoinOperatorHandler::stop(QueryTerminationType, Pipeli
 }
 
 TupleBuffer NestedLoopStreamTableJoinOperatorHandler::createRowBatch(
-    AbstractBufferProvider& bufferProvider, const uint64_t tupleSize, const uint64_t inlineRows)
+    AbstractBufferProvider& bufferProvider, const uint64_t tupleSize, const uint64_t inlineRows) const
 {
     auto buffer = bufferProvider.getUnpooledBuffer(PagedVector::getMainBufferSize() + (inlineRows * tupleSize));
     if (!buffer.has_value())
     {
         throw BufferAllocationFailure("Could not allocate stream-table join state buffer");
     }
-    PagedVector::init(buffer.value(), bufferProvider.getBufferSize(), tupleSize, inlineRows != 0);
+    PagedVector::init(buffer.value(), pageSize, tupleSize, inlineRows != 0);
     return std::move(buffer.value());
 }
 

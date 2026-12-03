@@ -14,6 +14,7 @@
 
 #include <LoweringRules/LowerToPhysical/LowerToPhysicalNestedLoopStreamTableJoin.hpp>
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -104,11 +105,17 @@ LoweringRuleResultSubgraph LowerToPhysicalNestedLoopStreamTableJoin::apply(Logic
 
     auto streamTupleLayout = std::make_shared<DefaultPagedVectorTupleLayout>(streamSchema);
     auto tableTupleLayout = std::make_shared<DefaultPagedVectorTupleLayout>(tableSchema);
+    const auto minimumPageSize = std::max(streamTupleLayout->getMinimumPageSize(), tableTupleLayout->getMinimumPageSize());
+    if (conf.pageSize < minimumPageSize)
+    {
+        throw QueryCompilerError(
+            "JOIN TABLE needs a page size of at least {} bytes, but the configured page size is {}.", minimumPageSize, conf.pageSize);
+    }
     auto streamInputBufferRef = LowerSchemaProvider::lowerSchema(conf.operatorBufferSize, streamSchema, memoryLayout);
     auto tableInputBufferRef = LowerSchemaProvider::lowerSchema(conf.operatorBufferSize, tableSchema, memoryLayout);
     const auto handlerId = getNextOperatorHandlerId();
-    auto handler
-        = std::make_shared<NestedLoopStreamTableJoinOperatorHandler>(outputOrigin, std::move(streamOrigins), std::move(tableOrigins));
+    auto handler = std::make_shared<NestedLoopStreamTableJoinOperatorHandler>(
+        outputOrigin, std::move(streamOrigins), std::move(tableOrigins), conf.pageSize);
 
     const auto wrapInput = [memoryLayout](const auto& schema)
     {

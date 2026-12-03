@@ -38,13 +38,13 @@ class NestedLoopStreamTableJoinOperatorHandler final : public OperatorHandler
 {
 public:
     NestedLoopStreamTableJoinOperatorHandler(
-        OriginId outputOriginId, std::vector<OriginId> streamOrigins, std::vector<OriginId> tableOrigins);
+        OriginId outputOriginId, std::vector<OriginId> streamOrigins, std::vector<OriginId> tableOrigins, uint64_t pageSize);
     ~NestedLoopStreamTableJoinOperatorHandler() override;
 
     void start(PipelineExecutionContext& pipelineExecutionContext) override;
     void stop(QueryTerminationType terminationType, PipelineExecutionContext& pipelineExecutionContext) override;
 
-    static TupleBuffer createRowBatch(AbstractBufferProvider& bufferProvider, uint64_t tupleSize, uint64_t inlineRows);
+    TupleBuffer createRowBatch(AbstractBufferProvider& bufferProvider, uint64_t tupleSize, uint64_t inlineRows) const;
     TupleBuffer& tablePartition(WorkerThreadId worker, AbstractBufferProvider& bufferProvider, uint64_t tupleSize);
     [[nodiscard]] const TupleBuffer* getCompleteTable() const;
     [[nodiscard]] bool isTableComplete() const;
@@ -87,6 +87,7 @@ private:
     const OriginId outputOriginId;
     const std::vector<OriginId> streamOrigins;
     const std::vector<OriginId> tableOrigins;
+    const uint64_t pageSize;
     std::optional<InternalBackpressureVoter> tableLoadVoter;
     MultiOriginWatermarkProcessor tableWatermarks;
     MultiOriginWatermarkProcessor outputWatermarks;

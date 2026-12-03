@@ -26,6 +26,7 @@
 
 #include <fmt/format.h>
 
+#include <DataTypes/DataType.hpp>
 #include <DataTypes/UnboundField.hpp>
 #include <Functions/LogicalFunction.hpp>
 #include <Identifiers/Identifiers.hpp>
@@ -82,6 +83,10 @@ void StreamTableJoinLogicalOperator::inferLocalSchema()
     }
 
     joinFunction = joinFunction.withInferredDataType(inputSchema.value());
+    if (not joinFunction.getDataType().isType(DataType::Type::BOOLEAN))
+    {
+        throw CannotInferSchema("the stream-table join ON expression is not a valid predicate");
+    }
 
     const auto outputFields
         = inputFields | std::views::transform([](const Field& field) { return field.unbound(); }) | std::ranges::to<std::vector>();

@@ -179,11 +179,15 @@ void NestedLoopStreamTableJoinPhysicalOperator::open(ExecutionContext& execution
         else
         {
             invoke(
-                +[](AbstractBufferProvider* buffers, uint64_t size, uint64_t rows, TupleBuffer* out)
-                { *out = JoinHandler::createRowBatch(*buffers, size, rows); },
+                +[](OperatorHandler* ptr, AbstractBufferProvider* buffers, uint64_t size, const TupleBuffer* input, TupleBuffer* out)
+                {
+                    *out = dynamic_cast<JoinHandler&>(*ptr).createRowBatch(*buffers, size, input->getNumberOfTuples());
+                    out->setCreationTimestampInMS(input->getCreationTimestampInMS());
+                },
+                handler,
                 provider,
                 nautilus::val<uint64_t>{getSizeInBytes(streamTupleLayout->getSchema())},
-                count,
+                recordBuffer.getReference(),
                 streamBatch.asArg());
             PagedVectorRef batch{BorrowedNautilusBuffer::from(streamBatch.asArg()), streamTupleLayout};
             readRows(*streamInputBufferRef, streamInputFields, [&](const Record& row) { batch.pushBack(row, provider); });
@@ -251,7 +255,30 @@ void NestedLoopStreamTableJoinPhysicalOperator::probeReleasedBatches(ExecutionCo
     for (nautilus::val<uint64_t> index = 0; index < count; ++index)
     {
         const auto batch = invoke(+[](const Batches* batches, uint64_t batchIndex) { return &batches->at(batchIndex); }, &pending, index);
-        probeBatch(executionCtx, PagedVectorRef{BorrowedNautilusBuffer::from(batch), streamTupleLayout});
+        const auto borrowed = BorrowedNautilusBuffer::from(batch);
+        RecordBuffer streamBuffer{borrowed};
+        const PagedVectorRef rows{borrowed, streamTupleLayout};
+        const nautilus::val<ChunkNumber> chunk{ChunkNumber::INITIAL + index};
+        if (index + 1 == count)
+        {
+            executionCtx.currentTs = streamBuffer.getCreatingTs();
+            executionCtx.chunkNumber = chunk;
+            probeBatch(executionCtx, rows);
+        }
+        else
+        {
+            ExecutionContext chunkCtx{executionCtx.pipelineContext, executionCtx.pipelineMemoryProvider.arena.getArena()};
+            chunkCtx.originId = outputOriginId;
+            chunkCtx.sequenceNumber = executionCtx.sequenceNumber;
+            chunkCtx.chunkNumber = chunk;
+            chunkCtx.lastChunk = false;
+            chunkCtx.currentTs = streamBuffer.getCreatingTs();
+            chunkCtx.watermarkTs = executionCtx.watermarkTs;
+            openChild(chunkCtx, streamBuffer);
+            probeBatch(chunkCtx, rows);
+            chunkCtx.watermarkTs = executionCtx.watermarkTs;
+            closeChild(chunkCtx, streamBuffer);
+        }
     }
 }
 

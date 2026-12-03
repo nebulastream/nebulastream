@@ -34,6 +34,7 @@
 #include <Operators/SelectionLogicalOperator.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
+#include <Operators/StreamTableJoinLogicalOperator.hpp>
 #include <Operators/UnionLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Rules/Barriers/FixedPlanStructureBarrier.hpp>
@@ -233,6 +234,31 @@ Visitor::DownResult pushBeyondIngestionTimeWatermarkAssigner(
     return {.operatorContext = std::move(operatorContext), .downContexts = std::move(pushed)};
 }
 
+Visitor::DownResult
+pushBeyondStreamTableJoin(const TypedLogicalOperator<StreamTableJoinLogicalOperator>& op, const RequiredWatermarkAssigners& context)
+{
+    const auto stream = op->getStreamChild();
+    const auto streamSchema = stream.getOutputSchema();
+    auto pushed = getChildContexts(op, {});
+    auto& streamAssigners = pushed.at(stream);
+    streamAssigners.ingestionTime = context.ingestionTime;
+    RequiredWatermarkAssigners toApply{};
+    for (const auto& [onField, unit] : context.eventTime)
+    {
+        if (const auto streamField = streamSchema.getFieldByName(onField.getLastName()); streamField.has_value())
+        {
+            streamAssigners.eventTime.emplace_back(streamField.value(), unit);
+        }
+        else
+        {
+            toApply.eventTime.emplace_back(onField, unit);
+        }
+    }
+
+    OperatorContext operatorContext{.toApply = std::move(toApply), .pushed = pushed};
+    return {.operatorContext = std::move(operatorContext), .downContexts = std::move(pushed)};
+}
+
 Visitor::DownResult pushBeyondDefault(const LogicalOperator& op, RequiredWatermarkAssigners context)
 {
     /// Implements default behavior if operator is not explicitly handled.
@@ -275,6 +301,10 @@ Visitor::DownResult watermarkAssignerPushdown(const LogicalOperator& op, const s
     else if (const auto projOp = op.tryGetAs<ProjectionLogicalOperator>())
     {
         downResult = pushBeyondProjection(projOp.value(), context);
+    }
+    else if (const auto streamTableJoin = op.tryGetAs<StreamTableJoinLogicalOperator>())
+    {
+        downResult = pushBeyondStreamTableJoin(streamTableJoin.value(), context);
     }
     else
     {

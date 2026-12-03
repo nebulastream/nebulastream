@@ -22,6 +22,7 @@
 #include <Functions/ArithmeticalFunctions/MulLogicalFunction.hpp>
 #include <Functions/BooleanFunctions/EqualsLogicalFunction.hpp>
 #include <Functions/ConstantValueLogicalFunction.hpp>
+#include <Functions/FieldAccessLogicalFunction.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Operators/EventTimeWatermarkAssignerLogicalOperator.hpp>
 #include <Operators/IngestionTimeWatermarkAssignerLogicalOperator.hpp>
@@ -31,6 +32,7 @@
 #include <Operators/SelectionLogicalOperator.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
+#include <Operators/StreamTableJoinLogicalOperator.hpp>
 #include <Operators/UnionLogicalOperator.hpp>
 #include <Operators/Windows/JoinLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
@@ -334,6 +336,66 @@ TEST_F(WatermarkAssignerPushdownRuleTest, Breakers)
     ASSERT_TRUE(leftOp0.tryGetAs<SourceDescriptorLogicalOperator>());
     auto rightOp0 = op2.getChildren().at(1);
     ASSERT_TRUE(rightOp0.tryGetAs<SourceDescriptorLogicalOperator>());
+}
+
+TEST_F(WatermarkAssignerPushdownRuleTest, StreamTableJoinPushesIngestionTimeOnlyToStream)
+{
+    const auto stream = utils.createSource("stream", {"stream_key"});
+    const auto table = utils.createSource("table", {"table_key"});
+    const auto join = StreamTableJoinLogicalOperator::create(
+        {stream, table},
+        EqualsLogicalFunction{
+            FieldAccessLogicalFunction{stream.getOutputSchema().getFieldByName(Identifier::parse("stream_key")).value()},
+            FieldAccessLogicalFunction{table.getOutputSchema().getFieldByName(Identifier::parse("table_key")).value()}});
+    const auto assigner = IngestionTimeWatermarkAssignerLogicalOperator::create(join);
+    const auto sink = utils.createSink(assigner, "streamTableIngestion", {"stream_key", "table_key"});
+    const auto pushed = WatermarkAssignerPushdownRule{}.apply(utils.createPlan(sink));
+
+    const auto pushedJoin = pushed.getRootOperators().at(0).getChildren().at(0).tryGetAs<StreamTableJoinLogicalOperator>();
+    ASSERT_TRUE(pushedJoin.has_value());
+    const auto inputAssigner = pushedJoin.value()->getStreamChild().tryGetAs<IngestionTimeWatermarkAssignerLogicalOperator>();
+    ASSERT_TRUE(inputAssigner.has_value());
+    EXPECT_TRUE(inputAssigner.value()->getChild().tryGetAs<SourceDescriptorLogicalOperator>());
+    EXPECT_TRUE(pushedJoin.value()->getTableChild().tryGetAs<SourceDescriptorLogicalOperator>());
+}
+
+TEST_F(WatermarkAssignerPushdownRuleTest, StreamTableJoinPushesOnlyStreamEventTime)
+{
+    const auto streamTime = Identifier::parse("stream_ts");
+    const auto tableTime = Identifier::parse("table_ts");
+    const auto stream = utils.createSource("stream", {"stream_ts"});
+    const auto table = utils.createSource("table", {"table_ts"});
+    const auto join = StreamTableJoinLogicalOperator::create(
+        {stream, table},
+        EqualsLogicalFunction{
+            FieldAccessLogicalFunction{stream.getOutputSchema().getFieldByName(streamTime).value()},
+            FieldAccessLogicalFunction{table.getOutputSchema().getFieldByName(tableTime).value()}});
+    const auto streamAssigner = EventTimeWatermarkAssignerLogicalOperator::create(
+        join, FieldAccessLogicalFunction{join.getOutputSchema().getFieldByName(streamTime).value()}, Windowing::TimeUnit{1});
+    const auto tableAssigner = EventTimeWatermarkAssignerLogicalOperator::create(
+        streamAssigner,
+        FieldAccessLogicalFunction{streamAssigner.getOutputSchema().getFieldByName(tableTime).value()},
+        Windowing::TimeUnit{2});
+    const auto sink = utils.createSink(tableAssigner, "streamTableJoin", {"stream_ts", "table_ts"});
+    const auto pushed = WatermarkAssignerPushdownRule{}.apply(utils.createPlan(sink));
+
+    const auto belowSink = pushed.getRootOperators().at(0).getChildren().at(0);
+    const auto outputAssigner = belowSink.tryGetAs<EventTimeWatermarkAssignerLogicalOperator>();
+    ASSERT_TRUE(outputAssigner.has_value());
+    const auto pushedJoin = outputAssigner.value()->getChild().tryGetAs<StreamTableJoinLogicalOperator>();
+    ASSERT_TRUE(pushedJoin.has_value());
+    EXPECT_EQ(
+        outputAssigner.value()->getOnField().getAs<FieldAccessLogicalFunction>()->getField(),
+        pushedJoin.value().getOutputSchema().getFieldByName(tableTime).value());
+    EXPECT_EQ(outputAssigner.value()->getUnit(), Windowing::TimeUnit{2});
+
+    const auto inputAssigner = pushedJoin.value()->getStreamChild().tryGetAs<EventTimeWatermarkAssignerLogicalOperator>();
+    ASSERT_TRUE(inputAssigner.has_value());
+    EXPECT_EQ(
+        inputAssigner.value()->getOnField().getAs<FieldAccessLogicalFunction>()->getField(),
+        inputAssigner.value()->getChild().getOutputSchema().getFieldByName(streamTime).value());
+    EXPECT_EQ(inputAssigner.value()->getUnit(), Windowing::TimeUnit{1});
+    EXPECT_TRUE(pushedJoin.value()->getTableChild().tryGetAs<SourceDescriptorLogicalOperator>());
 }
 
 TEST_F(WatermarkAssignerPushdownRuleTest, WithoutWatermarkAssigner)

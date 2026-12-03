@@ -31,6 +31,7 @@
 #include <Interface/BufferRef/LowerSchemaProvider.hpp>
 #include <Interface/BufferRef/TupleBufferRef.hpp>
 #include <Interface/NautilusBuffer.hpp>
+#include <Interface/PagedVector/PagedVector.hpp>
 #include <Interface/PagedVector/PagedVectorRef.hpp>
 #include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
@@ -135,27 +136,24 @@ enum class TableEndOpens : uint8_t
     AfterStreamEndCloses,
 };
 
-void checkCloseOrder(const StreamCloseOrder streamCloseOrder, const TableEndOpens tableEndOpens)
+struct JoinExecution
 {
     const OriginId streamOrigin{1};
     const OriginId tableOrigin{2};
     const OriginId outputOrigin{3};
-    const std::vector inputs{streamOrigin, tableOrigin};
+    const std::vector<OriginId> inputs{streamOrigin, tableOrigin};
     JoinPipelineContext pipeline{inputs, {.sourcesOfOrigins = {{outputOrigin, inputs}}, .inputsOfOrigins = {{outputOrigin, inputs}}}};
-    const auto joinHandlerId = getNextOperatorHandlerId();
-    const auto emitHandlerId = getNextOperatorHandlerId();
-    pipeline.handlers.emplace(
-        joinHandlerId,
-        std::make_shared<NestedLoopStreamTableJoinOperatorHandler>(outputOrigin, std::vector{streamOrigin}, std::vector{tableOrigin}));
-    pipeline.handlers.emplace(emitHandlerId, std::make_shared<EmitOperatorHandler>());
+    const OperatorHandlerId joinHandlerId = getNextOperatorHandlerId();
 
     const QualifiedUnboundField streamField{Identifier::parse("stream_key"), DataType::Type::UINT32};
     const QualifiedUnboundField tableField{Identifier::parse("table_key"), DataType::Type::UINT32};
     const Schema<QualifiedUnboundField, Ordered> streamSchema{streamField};
     const Schema<QualifiedUnboundField, Ordered> tableSchema{tableField};
     const Schema<QualifiedUnboundField, Ordered> outputSchema{streamField, tableField};
-    const auto streamRef = LowerSchemaProvider::lowerSchema(BUFFER_SIZE, streamSchema, MemoryLayoutType::ROW_LAYOUT);
-    const auto tableRef = LowerSchemaProvider::lowerSchema(BUFFER_SIZE, tableSchema, MemoryLayoutType::ROW_LAYOUT);
+    const std::shared_ptr<TupleBufferRef> streamRef
+        = LowerSchemaProvider::lowerSchema(BUFFER_SIZE, streamSchema, MemoryLayoutType::ROW_LAYOUT);
+    const std::shared_ptr<TupleBufferRef> tableRef
+        = LowerSchemaProvider::lowerSchema(BUFFER_SIZE, tableSchema, MemoryLayoutType::ROW_LAYOUT);
     NestedLoopStreamTableJoinPhysicalOperator join{
         joinHandlerId,
         ConstantBooleanValueFunction{true},
@@ -166,32 +164,50 @@ void checkCloseOrder(const StreamCloseOrder streamCloseOrder, const TableEndOpen
         {},
         {},
         outputOrigin};
-    join.setChild(
-        EmitPhysicalOperator{emitHandlerId, LowerSchemaProvider::lowerSchema(BUFFER_SIZE, outputSchema, MemoryLayoutType::ROW_LAYOUT)});
-
     Arena arena{pipeline.buffers};
     ExecutionContext lifecycleCtx{&pipeline, &arena};
-    auto engine = TestUtils::makeEngine(TestUtils::EngineMode::Interpreter);
-    auto module = engine.createModule();
-    CompilationContext compilationCtx{module};
-    join.setup(lifecycleCtx, compilationCtx);
 
-    const auto streamGate = pipeline.backpressure.getListener(streamOrigin);
-    EXPECT_TRUE(streamGate.isBlocked());
-    EXPECT_FALSE(pipeline.backpressure.getListener(tableOrigin).isBlocked());
-    const auto writeRow = [&](RecordBuffer& input, const TupleBufferRef& ref, const QualifiedUnboundField& field)
+    JoinExecution()
+    {
+        const auto emitHandlerId = getNextOperatorHandlerId();
+        pipeline.handlers.emplace(
+            joinHandlerId,
+            std::make_shared<NestedLoopStreamTableJoinOperatorHandler>(
+                outputOrigin, std::vector{streamOrigin}, std::vector{tableOrigin}, BUFFER_SIZE));
+        pipeline.handlers.emplace(emitHandlerId, std::make_shared<EmitOperatorHandler>());
+        join.setChild(
+            EmitPhysicalOperator{emitHandlerId, LowerSchemaProvider::lowerSchema(BUFFER_SIZE, outputSchema, MemoryLayoutType::ROW_LAYOUT)});
+        auto engine = TestUtils::makeEngine(TestUtils::EngineMode::Interpreter);
+        auto module = engine.createModule();
+        CompilationContext compilationCtx{module};
+        join.setup(lifecycleCtx, compilationCtx);
+    }
+
+    void writeRow(RecordBuffer& input) const
     {
         constexpr uint32_t joinKey = 42;
+        const bool stream = input.getOriginId() == streamOrigin;
+        const auto& field = stream ? streamField : tableField;
+        const auto& ref = stream ? streamRef : tableRef;
         Record row;
         row.write(field.getFullyQualifiedName(), VarVal(joinKey));
         nautilus::val<uint64_t> index = 0;
-        ASSERT_TRUE(ref.writeRecord(index, input, row, lifecycleCtx.pipelineMemoryProvider.bufferProvider).successful);
+        ASSERT_TRUE(ref->writeRecord(index, input, row, lifecycleCtx.pipelineMemoryProvider.bufferProvider).successful);
         input.setNumRecords(1);
-    };
+    }
+
+    void checkCloseOrder(StreamCloseOrder streamCloseOrder, TableEndOpens tableEndOpens);
+};
+
+void JoinExecution::checkCloseOrder(const StreamCloseOrder streamCloseOrder, const TableEndOpens tableEndOpens)
+{
+    const auto streamGate = pipeline.backpressure.getListener(streamOrigin);
+    EXPECT_TRUE(streamGate.isBlocked());
+    EXPECT_FALSE(pipeline.backpressure.getListener(tableOrigin).isBlocked());
     constexpr Timestamp finiteWatermark{100};
     auto streamBuffer = pipeline.inputBuffer(streamOrigin, INITIAL_SEQ_NUMBER, finiteWatermark);
     RecordBuffer streamData{BorrowedNautilusBuffer::from(&streamBuffer)};
-    writeRow(streamData, *streamRef, streamField);
+    writeRow(streamData);
     ExecutionContext streamDataCtx{&pipeline, &arena};
     join.open(streamDataCtx, streamData);
     if (streamCloseOrder == StreamCloseOrder::BeforeTableCompletion)
@@ -201,7 +217,7 @@ void checkCloseOrder(const StreamCloseOrder streamCloseOrder, const TableEndOpen
 
     auto tableBuffer = pipeline.inputBuffer(tableOrigin, INITIAL_SEQ_NUMBER, finiteWatermark);
     RecordBuffer tableData{BorrowedNautilusBuffer::from(&tableBuffer)};
-    writeRow(tableData, *tableRef, tableField);
+    writeRow(tableData);
     ExecutionContext tableDataCtx{&pipeline, &arena};
     join.open(tableDataCtx, tableData);
     join.close(tableDataCtx, tableData);
@@ -261,17 +277,90 @@ void checkCloseOrder(const StreamCloseOrder streamCloseOrder, const TableEndOpen
 
 TEST_F(NestedLoopStreamTableJoinPhysicalOperatorTest, PublishesEOSWhenInputsCloseInReverseOrder)
 {
-    checkCloseOrder(StreamCloseOrder::BeforeTableCompletion, TableEndOpens::BeforeStreamEnd);
+    JoinExecution{}.checkCloseOrder(StreamCloseOrder::BeforeTableCompletion, TableEndOpens::BeforeStreamEnd);
 }
 
 TEST_F(NestedLoopStreamTableJoinPhysicalOperatorTest, PublishesEOSOnClosingBufferWhenTableEndOpensLast)
 {
-    checkCloseOrder(StreamCloseOrder::BeforeTableCompletion, TableEndOpens::AfterStreamEndCloses);
+    JoinExecution{}.checkCloseOrder(StreamCloseOrder::BeforeTableCompletion, TableEndOpens::AfterStreamEndCloses);
 }
 
 TEST_F(NestedLoopStreamTableJoinPhysicalOperatorTest, JoinsStreamBufferExactlyOnceWhenTableCompletesBeforeEnqueue)
 {
-    checkCloseOrder(StreamCloseOrder::AfterTableCompletion, TableEndOpens::BeforeStreamEnd);
+    JoinExecution{}.checkCloseOrder(StreamCloseOrder::AfterTableCompletion, TableEndOpens::BeforeStreamEnd);
+}
+
+TEST_F(NestedLoopStreamTableJoinPhysicalOperatorTest, PreservesIngestionTimesAndAdvancesWatermarkBeforeStreamEnd)
+{
+    JoinExecution run;
+    const auto process = [&](OriginId origin, SequenceNumber sequence, Timestamp creationTime, Timestamp watermark)
+    {
+        auto buffer = run.pipeline.inputBuffer(origin, sequence, watermark);
+        buffer.setCreationTimestampInMS(creationTime);
+        RecordBuffer input{BorrowedNautilusBuffer::from(&buffer)};
+        if (watermark != Timestamp{Timestamp::INFINITE_VALUE})
+        {
+            run.writeRow(input);
+        }
+        ExecutionContext ctx{&run.pipeline, &run.arena};
+        run.join.open(ctx, input);
+        run.join.close(ctx, input);
+    };
+    constexpr Timestamp first{100};
+    constexpr Timestamp second{1100};
+    constexpr Timestamp tableArrival{2000};
+    constexpr Timestamp tableEnd{2200};
+    constexpr Timestamp live{3100};
+    constexpr SequenceNumber next{SequenceNumber::INITIAL + 1};
+    process(run.streamOrigin, INITIAL_SEQ_NUMBER, first, first);
+    process(run.streamOrigin, next, second, second);
+    process(run.tableOrigin, INITIAL_SEQ_NUMBER, tableArrival, Timestamp{Timestamp::INVALID_VALUE});
+    const auto& output = run.pipeline.output;
+    for (const auto& buffer : output)
+    {
+        EXPECT_EQ(buffer.getNumberOfTuples(), 0);
+        EXPECT_EQ(buffer.getWatermark(), Timestamp{Timestamp::INITIAL_VALUE});
+    }
+
+    const auto beforeRelease = output.size();
+    process(run.tableOrigin, next, tableEnd, Timestamp{Timestamp::INFINITE_VALUE});
+    ASSERT_EQ(output.size(), beforeRelease + 2);
+    const auto& firstBatch = output.at(beforeRelease);
+    EXPECT_EQ(firstBatch.getNumberOfTuples(), 1);
+    EXPECT_EQ(firstBatch.getCreationTimestampInMS(), first);
+    EXPECT_EQ(firstBatch.getWatermark(), Timestamp{Timestamp::INITIAL_VALUE});
+    EXPECT_EQ(output.back().getNumberOfTuples(), 1);
+    EXPECT_EQ(output.back().getCreationTimestampInMS(), second);
+    EXPECT_EQ(output.back().getWatermark(), second);
+
+    process(run.streamOrigin, SequenceNumber{SequenceNumber::INITIAL + 2}, live, live);
+    EXPECT_EQ(output.back().getNumberOfTuples(), 1);
+    EXPECT_EQ(output.back().getCreationTimestampInMS(), live);
+    const MultiOriginWatermarkProcessor downstream({run.outputOrigin});
+    for (const auto& buffer : output)
+    {
+        const auto update = downstream.updateWatermark(
+            buffer.getWatermark(), {buffer.getSequenceNumber(), buffer.getChunkNumber(), buffer.isLastChunk()}, buffer.getOriginId());
+        EXPECT_EQ(update.global, buffer.getWatermark());
+    }
+    EXPECT_EQ(downstream.getCurrentWatermark(), live);
+    run.join.terminate(run.lifecycleCtx);
+}
+
+TEST_F(NestedLoopStreamTableJoinPhysicalOperatorTest, UsesConfiguredPageSizeForTableAndQueuedStreamRows)
+{
+    constexpr uint64_t bufferSize = 256;
+    constexpr uint64_t tupleSize = 249;
+    constexpr uint64_t pageSize = 258;
+    const auto buffers = TestUtils::createBufferManager(bufferSize, TestUtils::pooledBufferCountFor(bufferSize));
+    const NestedLoopStreamTableJoinOperatorHandler handler{OriginId{3}, {OriginId{1}}, {OriginId{2}}, pageSize};
+    for (const uint64_t inlineRows : {0U, 1U})
+    {
+        const auto batch = handler.createRowBatch(*buffers, tupleSize, inlineRows);
+        const auto rows = PagedVector::load(batch);
+        EXPECT_EQ(rows.getPageBufferSize(), pageSize);
+        EXPECT_EQ(rows.getPageCapacity(), 1U);
+    }
 }
 
 TEST_F(NestedLoopStreamTableJoinPhysicalOperatorTest, HoldsStreamButNotSharedTableSourceUntilStop)
@@ -286,7 +375,7 @@ TEST_F(NestedLoopStreamTableJoinPhysicalOperatorTest, HoldsStreamButNotSharedTab
         sources,
         {.sourcesOfOrigins = {{tableOnSharedSource, {sharedSource}}, {outputOrigin, sources}},
          .inputsOfOrigins = {{outputOrigin, {stream, sharedSource, table, tableOnSharedSource}}}}};
-    NestedLoopStreamTableJoinOperatorHandler handler{outputOrigin, {stream, sharedSource}, {table, tableOnSharedSource}};
+    NestedLoopStreamTableJoinOperatorHandler handler{outputOrigin, {stream, sharedSource}, {table, tableOnSharedSource}, BUFFER_SIZE};
 
     handler.start(pipeline);
     EXPECT_FALSE(pipeline.backpressure.getListener(table).isBlocked());
