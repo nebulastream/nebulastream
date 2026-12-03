@@ -76,6 +76,9 @@ class Profile:
 
 
 PROFILE = Profile()
+# The counters are off, because all threads of a free-threaded CPython would wait for the lock of the one object. Set it to True for
+# time_recording (kaggle_frames.py).
+PROFILING = False
 
 
 # ----------------------------------------------------------------------------------------------------- small helpers
@@ -83,8 +86,9 @@ def _lsa_cols(cost) -> np.ndarray:
     """linear_sum_assignment(cost)[1] of a float32 cost matrix (tf_linear_sum_assignment_batch)."""
     started = time.time()
     cols = linear_sum_assignment(cost.astype(np.float64))[1]
-    PROFILE.lsa_seconds += time.time() - started
-    PROFILE.lsa_calls += 1
+    if PROFILING:
+        PROFILE.lsa_seconds += time.time() - started
+        PROFILE.lsa_calls += 1
     return cols
 
 
@@ -92,8 +96,9 @@ def _solve(a, b):
     """x = a^-1 b for a small square float32 matrix, Gaussian elimination with partial pivoting in float32."""
     started = time.time()
     x = _solve_impl(a, b)
-    PROFILE.solve_seconds += time.time() - started
-    PROFILE.solve_calls += 1
+    if PROFILING:
+        PROFILE.solve_seconds += time.time() - started
+        PROFILE.solve_calls += 1
     return x
 
 
@@ -255,7 +260,8 @@ def make_icp_inputs(rng: Stream, targets, sources, confidence, targets_team, sou
     started = time.time()
     result = _make_icp_inputs(rng, targets, sources, confidence, targets_team, sources_team, num_trial, is_sideline,
                               team_provided, params, confidence_threshold, team_weight)
-    PROFILE.inputs_seconds += time.time() - started
+    if PROFILING:
+        PROFILE.inputs_seconds += time.time() - started
     return result
 
 
@@ -445,7 +451,8 @@ def icp_fitting(targets, sources, conf_mask, cost2, l2_penalty, num_iter: int, k
 def icp_final(targets, sources, conf_mask, cost2, k, rz, tx, ty, num_harddrop: int, num_softdrop: int) -> IcpBatch:
     started = time.time()
     result = _icp_final(targets, sources, conf_mask, cost2, k, rz, tx, ty, num_harddrop, num_softdrop)
-    PROFILE.final_seconds += time.time() - started
+    if PROFILING:
+        PROFILE.final_seconds += time.time() - started
     return result
 
 
@@ -516,7 +523,8 @@ def _icp_final(targets, sources, conf_mask, cost2, k, rz, tx, ty, num_harddrop: 
 def random_icp_fitting(inputs: IcpInputs, cost, num_fitting_iter: int, num_harddrop: int, num_softdrop: int) -> IcpResult:
     started = time.time()
     result = _random_icp_fitting(inputs, cost, num_fitting_iter, num_harddrop, num_softdrop)
-    PROFILE.fit_seconds += time.time() - started
+    if PROFILING:
+        PROFILE.fit_seconds += time.time() - started
     return result
 
 

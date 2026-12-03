@@ -73,7 +73,7 @@ def run_recording(recording: bytes, view: str) -> str:
 
 def time_recording(recording: bytes, view: str, rounds: int) -> str:
     """Runs the recording `rounds` times; per round the seconds of steps 3-5, of the registration and of its parts
-    (kaggle_tracking.PROFILE; the final hard step and the assignments are part of the fit)."""
+    (kaggle_tracking.PROFILE, zero unless kaggle_tracking.PROFILING is True; the final hard step and the assignments are part of the fit)."""
     out = []
     for _ in range(rounds):
         kt.PROFILE.reset()
