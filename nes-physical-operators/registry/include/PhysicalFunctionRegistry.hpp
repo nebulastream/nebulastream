@@ -15,11 +15,13 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 #include <DataTypes/DataType.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Plugins/PluginDescriptor.hpp>
+#include <Types/NESType.hpp>
 #include <Util/RuntimeRegistry.hpp>
 
 namespace NES
@@ -32,6 +34,8 @@ struct PhysicalFunctionRegistryArguments
     std::vector<PhysicalFunction> childFunctions;
     std::vector<DataType> inputTypes;
     DataType outputType;
+    std::vector<NESType> inputNESTypes = {};
+    std::optional<NESType> outputNESType = std::nullopt;
 };
 
 using PhysicalFunctionFn = std::function<PhysicalFunctionRegistryReturnType(PhysicalFunctionRegistryArguments)>;

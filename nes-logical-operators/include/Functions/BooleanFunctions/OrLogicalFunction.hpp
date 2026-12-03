@@ -50,9 +50,9 @@ public:
 
     static LogicalFunctionRegistryReturnType createOr(LogicalFunctionRegistryArguments arguments);
     [[nodiscard]] static std::expected<NESType, Exception> inferResultType(const NESType& left, const NESType& right);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return logicalFunctionFunctor<&OrLogicalFunction::createOr, &OrLogicalFunction::inferResultType>(NAME);
+        return logicalFunctionTypeConstructor<&OrLogicalFunction::createOr, &OrLogicalFunction::inferResultType>(NAME);
     }
 
 private:

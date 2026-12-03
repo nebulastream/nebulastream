@@ -25,6 +25,8 @@ using TraitUnreflectionRegistryReturnType = Trait;
 
 class TraitUnreflectionRegistry : public UnreflectionRegistry<TraitUnreflectionRegistry, std::string, TraitUnreflectionRegistryReturnType>
 {
+public:
+    static TraitUnreflectionRegistry& instance();
 };
 
 }

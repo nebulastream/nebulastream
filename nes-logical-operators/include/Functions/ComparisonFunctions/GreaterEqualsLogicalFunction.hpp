@@ -50,9 +50,9 @@ public:
 
     static LogicalFunctionRegistryReturnType createGreaterEquals(LogicalFunctionRegistryArguments arguments);
     [[nodiscard]] static std::expected<NESType, Exception> inferResultType(const NESType& left, const NESType& right);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return logicalFunctionFunctor<&GreaterEqualsLogicalFunction::createGreaterEquals, &GreaterEqualsLogicalFunction::inferResultType>(
+        return logicalFunctionTypeConstructor<&GreaterEqualsLogicalFunction::createGreaterEquals, &GreaterEqualsLogicalFunction::inferResultType>(
             NAME);
     }
 

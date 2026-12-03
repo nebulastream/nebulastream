@@ -53,7 +53,7 @@ public:
     InferModelLogicalOperator(WeakLogicalOperator self, RegisteredModel model, LogicalOperator child);
 
     static std::expected<LogicalOperator, Exception> create(const NESValueParameters& params);
-    static NESFunctor functorOf(std::string_view key);
+    static NESTypeConstructor typeConstructorOf(std::string_view key);
 
     [[nodiscard]] const RegisteredModel& getModel() const;
 

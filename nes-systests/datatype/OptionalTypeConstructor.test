@@ -1,5 +1,5 @@
-# name: datatype/OptionalTypeFunctor.test
-# description: End-to-end tests for OPTIONAL(T) type functor in schemas, casts, and curried value constructors
+# name: datatype/OptionalTypeTypeConstructor.test
+# description: End-to-end tests for OPTIONAL(T) type type constructor in schemas, casts, and curried value constructors
 # groups: [DataTypes, Parser]
 
 CREATE LOGICAL SOURCE src(

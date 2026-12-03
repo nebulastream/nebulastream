@@ -13,9 +13,14 @@
 include(${PROJECT_SOURCE_DIR}/cmake/RuntimeRegistrationUtil.cmake)
 
 # One implementation library serving all registries this plugin participates in.
-add_library(json_input_format_indexer_plugin_library STATIC SIMDJSONInputFormatIndexer.cpp SIMDJSONRawBufferIndex.cpp)
+add_library(json_input_format_indexer_plugin_library STATIC
+        SIMDJSONInputFormatIndexer.cpp
+        SIMDJSONRawBufferIndex.cpp
+        JSONValueDeserializerTypeTraits.cpp)
 target_link_libraries(json_input_format_indexer_plugin_library PRIVATE nes-input-formatters)
 target_include_directories(json_input_format_indexer_plugin_library PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/)
+add_plugin_describer(JSONValueDeserializerTypeTraits json_input_format_indexer_plugin_library
+        SOURCES JSONValueDeserializerTypeTraitsPlugin.cpp)
 link_plugin_library(nes-input-formatters json_input_format_indexer_plugin_library)
 
 find_package(simdjson CONFIG REQUIRED)

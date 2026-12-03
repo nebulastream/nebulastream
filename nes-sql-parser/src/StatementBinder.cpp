@@ -86,6 +86,7 @@
 #include <Operators/Windows/JoinLogicalOperator.hpp>
 #include <Operators/Windows/WindowedAggregationLogicalOperator.hpp>
 #include <OutputFormatters/OutputFormatterDescriptor.hpp>
+#include <Plans/BinderTargetTraits.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Plans/LogicalPlanBuilder.hpp>
 #include <Schema/Schema.hpp>
@@ -106,9 +107,7 @@
 #include <Util/Variant.hpp>
 #include <WindowTypes/Measures/TimeCharacteristic.hpp>
 #include <WindowTypes/Measures/TimeMeasure.hpp>
-#include <WindowTypes/Types/SlidingWindow.hpp>
 #include <WindowTypes/Types/TimeBasedWindowType.hpp>
-#include <WindowTypes/Types/TumblingWindow.hpp>
 #include <AggregationLogicalFunctionRegistry.hpp>
 #include <DataTypeRegistry.hpp>
 #include <ErrorHandling.hpp>
@@ -121,6 +120,7 @@
 #include <ParserUtil.hpp>
 #include <SinkConfigSchemaRegistry.hpp>
 #include <SourceConfigSchemaRegistry.hpp>
+#include <WindowTypeRegistry.hpp>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
@@ -149,53 +149,11 @@ public:
     }
 };
 
-struct TimeInterval
-{
-    Windowing::TimeMeasure measure;
-    bool operator==(const TimeInterval& other) const = default;
-};
-
-struct UnaryWindowDefinition
-{
-    Windowing::TimeBasedWindowType windowType;
-    Windowing::UnboundTimeCharacteristic timeCharacteristic;
-};
-
-struct BinaryWindowDefinition
-{
-    Windowing::TimeBasedWindowType windowType;
-    std::array<Windowing::UnboundTimeCharacteristic, 2> timeCharacteristics;
-};
-
-struct TimeIntervalNESType
-{
-    using ValueType = TimeInterval;
-    bool operator==(const TimeIntervalNESType&) const = default;
-};
-
 struct SchemaValueNESType
 {
     using ValueType = Schema<UnqualifiedUnboundField, Ordered>;
     bool operator==(const SchemaValueNESType&) const = default;
 };
-
-template <NESTypeConcept WindowNESType>
-struct NullaryWindowFunctor
-{
-    bool operator==(const NullaryWindowFunctor&) const = default;
-    [[nodiscard]] static ExpectedNESTypeArguments getExpectedArguments() { return ExpectedNESTypeArguments{}; }
-
-    [[nodiscard]] static std::expected<NESType, Exception> instantiate(const NESTypeParameters&)
-    {
-        return NESType{WindowNESType{}};
-    }
-};
-
-NESValue makeTimeIntervalValue(TimeInterval interval)
-{
-    static const NESType intervalType{TimeIntervalNESType{}};
-    return NESValue::create(intervalType, interval);
-}
 
 NESValue makeSchemaNESValue(Schema<UnqualifiedUnboundField, Ordered> schema)
 {
@@ -216,244 +174,7 @@ NESValue makeScalarLiteralNESValue(Literal lit)
         std::move(lit));
 }
 
-std::expected<TypedLogicalFunction<UnboundFieldAccessLogicalFunction>, Exception>
-extractTimestampField(const NESValue& val, const std::string_view windowKind)
-{
-    if (const auto* fn = val.tryGetAs<LogicalFunction>())
-    {
-        if (const auto unbound = fn->tryGetAs<UnboundFieldAccessLogicalFunction>())
-        {
-            return *unbound;
-        }
-    }
-    return std::unexpected{InvalidQuerySyntax("{} window timestamp argument must be a field identifier", windowKind)};
-}
-
-struct UnaryTumblingWindowNESType
-{
-    bool operator==(const UnaryTumblingWindowNESType&) const = default;
-
-    [[nodiscard]] static std::expected<UnaryWindowDefinition, Exception> construct(const NESValueParameters& params)
-    {
-        if (params.isNamed())
-        {
-            return std::unexpected{InvalidQuerySyntax("TUMBLING window does not accept named arguments")};
-        }
-        if (params.size() == 1)
-        {
-            const auto arg0 = params.at(0).value();
-            const auto* sizePtr = arg0.tryGetAs<TimeInterval>();
-            if (sizePtr == nullptr)
-            {
-                return std::unexpected{InvalidQuerySyntax("TUMBLING(interval) expects a time interval")};
-            }
-            return UnaryWindowDefinition{
-                .windowType = Windowing::TimeBasedWindowType{Windowing::TumblingWindow{sizePtr->measure}},
-                .timeCharacteristic = Windowing::IngestionTimeCharacteristic{}};
-        }
-        if (params.size() == 2)
-        {
-            auto tsExp = extractTimestampField(params.at(0).value(), "Unary TUMBLING");
-            if (!tsExp.has_value())
-            {
-                return std::unexpected{tsExp.error()};
-            }
-            const auto arg1 = params.at(1).value();
-            const auto* sizePtr = arg1.tryGetAs<TimeInterval>();
-            if (sizePtr == nullptr)
-            {
-                return std::unexpected{InvalidQuerySyntax("TUMBLING(timestamp, interval) expects a time interval")};
-            }
-            return UnaryWindowDefinition{
-                .windowType = Windowing::TimeBasedWindowType{Windowing::TumblingWindow{sizePtr->measure}},
-                .timeCharacteristic = Windowing::UnboundEventTimeCharacteristic{.field = *tsExp}};
-        }
-        return std::unexpected{
-            InvalidQuerySyntax("Unary TUMBLING window expects 1 or 2 arguments, got {}", params.size())};
-    }
-};
-
-struct UnarySlidingWindowNESType
-{
-    bool operator==(const UnarySlidingWindowNESType&) const = default;
-
-    [[nodiscard]] static std::expected<UnaryWindowDefinition, Exception> construct(const NESValueParameters& params)
-    {
-        if (params.isNamed())
-        {
-            return std::unexpected{InvalidQuerySyntax("SLIDING window does not accept named arguments")};
-        }
-        if (params.size() == 2)
-        {
-            const auto arg0 = params.at(0).value();
-            const auto arg1 = params.at(1).value();
-            const auto* sizePtr = arg0.tryGetAs<TimeInterval>();
-            const auto* slidePtr = arg1.tryGetAs<TimeInterval>();
-            if (sizePtr == nullptr || slidePtr == nullptr)
-            {
-                return std::unexpected{InvalidQuerySyntax("SLIDING(size, advance) expects two time intervals")};
-            }
-            return UnaryWindowDefinition{
-                .windowType = Windowing::TimeBasedWindowType{Windowing::SlidingWindow(sizePtr->measure, slidePtr->measure)},
-                .timeCharacteristic = Windowing::IngestionTimeCharacteristic{}};
-        }
-        if (params.size() == 3)
-        {
-            auto tsExp = extractTimestampField(params.at(0).value(), "Unary SLIDING");
-            if (!tsExp.has_value())
-            {
-                return std::unexpected{tsExp.error()};
-            }
-            const auto arg1 = params.at(1).value();
-            const auto arg2 = params.at(2).value();
-            const auto* sizePtr = arg1.tryGetAs<TimeInterval>();
-            const auto* slidePtr = arg2.tryGetAs<TimeInterval>();
-            if (sizePtr == nullptr || slidePtr == nullptr)
-            {
-                return std::unexpected{
-                    InvalidQuerySyntax("SLIDING(timestamp, size, advance) expects two time intervals")};
-            }
-            return UnaryWindowDefinition{
-                .windowType = Windowing::TimeBasedWindowType{Windowing::SlidingWindow(sizePtr->measure, slidePtr->measure)},
-                .timeCharacteristic = Windowing::UnboundEventTimeCharacteristic{.field = *tsExp}};
-        }
-        return std::unexpected{
-            InvalidQuerySyntax("Unary SLIDING window expects 2 or 3 arguments, got {}", params.size())};
-    }
-};
-
-struct BinaryTumblingWindowNESType
-{
-    bool operator==(const BinaryTumblingWindowNESType&) const = default;
-
-    [[nodiscard]] static std::expected<BinaryWindowDefinition, Exception> construct(const NESValueParameters& params)
-    {
-        if (params.isNamed())
-        {
-            return std::unexpected{InvalidQuerySyntax("Join TUMBLING window does not accept named arguments")};
-        }
-        if (params.size() == 1)
-        {
-            const auto arg0 = params.at(0).value();
-            const auto* sizePtr = arg0.tryGetAs<TimeInterval>();
-            if (sizePtr == nullptr)
-            {
-                return std::unexpected{InvalidQuerySyntax("BINARY_WINDOW TUMBLING(interval) expects a time interval")};
-            }
-            return BinaryWindowDefinition{
-                .windowType = Windowing::TimeBasedWindowType{Windowing::TumblingWindow{sizePtr->measure}},
-                .timeCharacteristics
-                = {Windowing::IngestionTimeCharacteristic{}, Windowing::IngestionTimeCharacteristic{}}};
-        }
-        if (params.size() == 3)
-        {
-            auto leftTsExp = extractTimestampField(params.at(0).value(), "Binary TUMBLING");
-            if (!leftTsExp.has_value())
-            {
-                return std::unexpected{leftTsExp.error()};
-            }
-            auto rightTsExp = extractTimestampField(params.at(1).value(), "Binary TUMBLING");
-            if (!rightTsExp.has_value())
-            {
-                return std::unexpected{rightTsExp.error()};
-            }
-            const auto arg2 = params.at(2).value();
-            const auto* sizePtr = arg2.tryGetAs<TimeInterval>();
-            if (sizePtr == nullptr)
-            {
-                return std::unexpected{
-                    InvalidQuerySyntax("BINARY_WINDOW TUMBLING(ts1, ts2, interval) expects a time interval")};
-            }
-            return BinaryWindowDefinition{
-                .windowType = Windowing::TimeBasedWindowType{Windowing::TumblingWindow{sizePtr->measure}},
-                .timeCharacteristics = {
-                    Windowing::UnboundEventTimeCharacteristic{.field = *leftTsExp},
-                    Windowing::UnboundEventTimeCharacteristic{.field = *rightTsExp}}};
-        }
-        return std::unexpected{
-            InvalidQuerySyntax("Join TUMBLING window expects 1 or 3 arguments, got {}", params.size())};
-    }
-};
-
-struct BinarySlidingWindowNESType
-{
-    bool operator==(const BinarySlidingWindowNESType&) const = default;
-
-    [[nodiscard]] static std::expected<BinaryWindowDefinition, Exception> construct(const NESValueParameters& params)
-    {
-        if (params.isNamed())
-        {
-            return std::unexpected{InvalidQuerySyntax("Join SLIDING window does not accept named arguments")};
-        }
-        if (params.size() == 2)
-        {
-            const auto arg0 = params.at(0).value();
-            const auto arg1 = params.at(1).value();
-            const auto* sizePtr = arg0.tryGetAs<TimeInterval>();
-            const auto* slidePtr = arg1.tryGetAs<TimeInterval>();
-            if (sizePtr == nullptr || slidePtr == nullptr)
-            {
-                return std::unexpected{
-                    InvalidQuerySyntax("BINARY_WINDOW SLIDING(size, advance) expects two time intervals")};
-            }
-            return BinaryWindowDefinition{
-                .windowType = Windowing::TimeBasedWindowType{Windowing::SlidingWindow(sizePtr->measure, slidePtr->measure)},
-                .timeCharacteristics
-                = {Windowing::IngestionTimeCharacteristic{}, Windowing::IngestionTimeCharacteristic{}}};
-        }
-        if (params.size() == 4)
-        {
-            auto leftTsExp = extractTimestampField(params.at(0).value(), "Binary SLIDING");
-            if (!leftTsExp.has_value())
-            {
-                return std::unexpected{leftTsExp.error()};
-            }
-            auto rightTsExp = extractTimestampField(params.at(1).value(), "Binary SLIDING");
-            if (!rightTsExp.has_value())
-            {
-                return std::unexpected{rightTsExp.error()};
-            }
-            const auto arg2 = params.at(2).value();
-            const auto arg3 = params.at(3).value();
-            const auto* sizePtr = arg2.tryGetAs<TimeInterval>();
-            const auto* slidePtr = arg3.tryGetAs<TimeInterval>();
-            if (sizePtr == nullptr || slidePtr == nullptr)
-            {
-                return std::unexpected{
-                    InvalidQuerySyntax("BINARY_WINDOW SLIDING(ts1, ts2, size, advance) expects two time intervals")};
-            }
-            return BinaryWindowDefinition{
-                .windowType = Windowing::TimeBasedWindowType{Windowing::SlidingWindow(sizePtr->measure, slidePtr->measure)},
-                .timeCharacteristics = {
-                    Windowing::UnboundEventTimeCharacteristic{.field = *leftTsExp},
-                    Windowing::UnboundEventTimeCharacteristic{.field = *rightTsExp}}};
-        }
-        return std::unexpected{
-            InvalidQuerySyntax("Join SLIDING window expects 2 or 4 arguments, got {}", params.size())};
-    }
-};
-
-NESFunctor makeUnaryTumblingFunctor()
-{
-    return NESFunctor{NullaryWindowFunctor<UnaryTumblingWindowNESType>{}};
-}
-
-NESFunctor makeUnarySlidingFunctor()
-{
-    return NESFunctor{NullaryWindowFunctor<UnarySlidingWindowNESType>{}};
-}
-
-NESFunctor makeBinaryTumblingFunctor()
-{
-    return NESFunctor{NullaryWindowFunctor<BinaryTumblingWindowNESType>{}};
-}
-
-NESFunctor makeBinarySlidingFunctor()
-{
-    return NESFunctor{NullaryWindowFunctor<BinarySlidingWindowNESType>{}};
-}
-
-using ScopeSymbol = std::variant<NESValue, NESFunctor>;
+using ScopeSymbol = std::variant<NESValue, NESTypeConstructor>;
 
 }
 
@@ -741,11 +462,11 @@ public:
     NestedScope buildRootScope() const
     {
         std::vector<NamedScopeEntry> entries;
-        const auto& sqlFunctors = NESTypeCatalog::instance().getAllSqlFunctors();
-        entries.reserve(sqlFunctors.size() + 8);
-        for (const auto& namedFunctor : sqlFunctors)
+        const auto& sqlTypeConstructors = NESTypeCatalog::instance().getAllSqlTypeConstructors();
+        entries.reserve(sqlTypeConstructors.size() + 8);
+        for (const auto& namedTypeConstructor : sqlTypeConstructors)
         {
-            entries.emplace_back(namedFunctor.getFullyQualifiedName(), namedFunctor.getUnderlyingFunctor());
+            entries.emplace_back(namedTypeConstructor.getFullyQualifiedName(), namedTypeConstructor.getUnderlyingTypeConstructor());
         }
         if (modelCatalog != nullptr)
         {
@@ -761,7 +482,7 @@ public:
                     continue;
                 }
                 const auto modelQid = QualifiedIdentifier::create(*modelIdExp);
-                /// Catalog models override only if no built-in SQL functor owns the same identifier.
+                /// Catalog models override only if no built-in SQL type constructor owns the same identifier.
                 const auto existing = std::ranges::find_if(
                     entries, [&modelQid](const NamedScopeEntry& entry) { return entry.getFullyQualifiedName() == modelQid; });
                 if (existing == entries.end())
@@ -775,16 +496,24 @@ public:
 
     static NestedScope withUnaryWindowScope(const NestedScope& baseScope)
     {
-        return baseScope.push(Schema<NamedScopeEntry, Unordered>{
-            NamedScopeEntry{QualifiedIdentifier::parse("TUMBLING"), makeUnaryTumblingFunctor()},
-            NamedScopeEntry{QualifiedIdentifier::parse("SLIDING"), makeUnarySlidingFunctor()}});
+        std::vector<NamedScopeEntry> entries;
+        for (const auto& namedTc
+             : NESTypeCatalog::instance().getTypeConstructorsInRegistry(QualifiedIdentifier::parse("UnaryWindowTypeRegistry")))
+        {
+            entries.emplace_back(namedTc.getFullyQualifiedName(), namedTc.getUnderlyingTypeConstructor());
+        }
+        return baseScope.push(Schema<NamedScopeEntry, Unordered>{std::move(entries)});
     }
 
     static NestedScope withBinaryWindowScope(const NestedScope& baseScope)
     {
-        return baseScope.push(Schema<NamedScopeEntry, Unordered>{
-            NamedScopeEntry{QualifiedIdentifier::parse("TUMBLING"), makeBinaryTumblingFunctor()},
-            NamedScopeEntry{QualifiedIdentifier::parse("SLIDING"), makeBinarySlidingFunctor()}});
+        std::vector<NamedScopeEntry> entries;
+        for (const auto& namedTc
+             : NESTypeCatalog::instance().getTypeConstructorsInRegistry(QualifiedIdentifier::parse("BinaryWindowTypeRegistry")))
+        {
+            entries.emplace_back(namedTc.getFullyQualifiedName(), namedTc.getUnderlyingTypeConstructor());
+        }
+        return baseScope.push(Schema<NamedScopeEntry, Unordered>{std::move(entries)});
     }
 
     Identifier bindIdentifier(std::string identifier) const
@@ -893,23 +622,23 @@ public:
         std::unreachable();
     }
 
-    NESFunctor bindNESFunctor(AntlrSQLParser::TypeDefinitionContext* typeDefAST) const
+    NESTypeConstructor bindNESTypeConstructor(AntlrSQLParser::TypeDefinitionContext* typeDefAST) const
     {
         if (auto* const builtinAST = dynamic_cast<AntlrSQLParser::BuiltinTypeDefinitionContext*>(typeDefAST))
         {
             if (!builtinAST->typeParameter().empty())
             {
                 throw TypeInferenceException(
-                    "Parameter expects an unapplied functor, but received instantiated type '{}'", typeDefAST->getText());
+                    "Parameter expects an unapplied type constructor, but received instantiated type '{}'", typeDefAST->getText());
             }
             bool translated = false;
             const auto normalized = normalizeBuiltinDataTypeName(builtinAST->DATA_TYPE()->getText(), &translated);
-            const auto functorOpt = NESTypeCatalog::instance().findSqlFunctor(QualifiedIdentifier::create(Identifier::parse(normalized)));
-            if (!functorOpt.has_value())
+            const auto typeConstructorOpt = NESTypeCatalog::instance().findSqlTypeConstructor(QualifiedIdentifier::create(Identifier::parse(normalized)));
+            if (!typeConstructorOpt.has_value())
             {
                 throw UnknownDataType("{}", typeDefAST->getText());
             }
-            return functorOpt->getUnderlyingFunctor();
+            return typeConstructorOpt->getUnderlyingTypeConstructor();
         }
 
         auto* const customAST = dynamic_cast<AntlrSQLParser::CustomTypeDefinitionContext*>(typeDefAST);
@@ -917,20 +646,20 @@ public:
         if (!customAST->typeParameter().empty())
         {
             throw TypeInferenceException(
-                "Parameter expects an unapplied functor, but received instantiated type '{}'", typeDefAST->getText());
+                "Parameter expects an unapplied type constructor, but received instantiated type '{}'", typeDefAST->getText());
         }
-        const auto functorName = bindIdentifier(customAST->identifier());
-        const auto functorOpt = NESTypeCatalog::instance().findSqlFunctor(QualifiedIdentifier::create(functorName));
-        if (!functorOpt.has_value())
+        const auto typeConstructorName = bindIdentifier(customAST->identifier());
+        const auto typeConstructorOpt = NESTypeCatalog::instance().findSqlTypeConstructor(QualifiedIdentifier::create(typeConstructorName));
+        if (!typeConstructorOpt.has_value())
         {
             throw UnknownDataType("{}", typeDefAST->getText());
         }
-        return functorOpt->getUnderlyingFunctor();
+        return typeConstructorOpt->getUnderlyingTypeConstructor();
     }
 
     NESTypeParameters bindTypeParameterList(
         const std::vector<AntlrSQLParser::TypeParameterContext*>& paramASTs,
-        const NamedNESFunctor& functor) const
+        const NamedNESTypeConstructor& typeConstructor) const
     {
         if (paramASTs.empty())
         {
@@ -941,10 +670,10 @@ public:
         const bool allNamed = std::ranges::all_of(paramASTs, [](const auto* p) { return p->name != nullptr; });
         if (anyNamed && !allNamed)
         {
-            throw InvalidQuerySyntax("Cannot mix positional and named type parameters in '{}'", functor.getFullyQualifiedName());
+            throw InvalidQuerySyntax("Cannot mix positional and named type parameters in '{}'", typeConstructor.getFullyQualifiedName());
         }
 
-        const auto& expectedArgs = functor.getUnderlyingFunctor().getExpectedArguments();
+        const auto& expectedArgs = typeConstructor.getUnderlyingTypeConstructor().getExpectedArguments();
 
         const auto bindSingleElement = [this](
                                            AntlrSQLParser::TypeParameterContext* paramAST,
@@ -953,9 +682,9 @@ public:
         {
             if (auto* const nestedTypeAST = paramAST->typeDefinition())
             {
-                if (expectedKind == QualifiedErasedNESTypeParameter::Kind::FunctorParameter)
+                if (expectedKind == QualifiedErasedNESTypeParameter::Kind::TypeConstructorParameter)
                 {
-                    return bindNESFunctor(nestedTypeAST);
+                    return bindNESTypeConstructor(nestedTypeAST);
                 }
                 return bindNESType(nestedTypeAST);
             }
@@ -991,7 +720,7 @@ public:
             if (!namedSchemaExp.has_value())
             {
                 throw InvalidConfigParameter(
-                    "Duplicate named type parameter in '{}'", functor.getFullyQualifiedName());
+                    "Duplicate named type parameter in '{}'", typeConstructor.getFullyQualifiedName());
             }
             return NESTypeParameters::named(std::move(*namedSchemaExp));
         }
@@ -1019,8 +748,8 @@ public:
         {
             bool translated = false;
             const auto normalized = normalizeBuiltinDataTypeName(builtinAST->DATA_TYPE()->getText(), &translated);
-            const auto functorOpt = NESTypeCatalog::instance().findSqlFunctor(QualifiedIdentifier::create(Identifier::parse(normalized)));
-            if (!functorOpt.has_value())
+            const auto typeConstructorOpt = NESTypeCatalog::instance().findSqlTypeConstructor(QualifiedIdentifier::create(Identifier::parse(normalized)));
+            if (!typeConstructorOpt.has_value())
             {
                 if (translated)
                 {
@@ -1028,7 +757,7 @@ public:
                 }
                 throw UnknownDataType("{}", typeDefAST->getText());
             }
-            auto instantiated = functorOpt->instantiate(bindTypeParameterList(builtinAST->typeParameter(), *functorOpt));
+            auto instantiated = typeConstructorOpt->instantiate(bindTypeParameterList(builtinAST->typeParameter(), *typeConstructorOpt));
             if (!instantiated.has_value())
             {
                 throw std::move(instantiated).error();
@@ -1040,13 +769,13 @@ public:
         INVARIANT(customAST != nullptr, "Unknown TypeDefinitionContext subclass");
 
         const auto typeName = bindIdentifier(customAST->identifier());
-        const auto functorOpt = NESTypeCatalog::instance().findSqlFunctor(QualifiedIdentifier::create(typeName));
-        if (!functorOpt.has_value())
+        const auto typeConstructorOpt = NESTypeCatalog::instance().findSqlTypeConstructor(QualifiedIdentifier::create(typeName));
+        if (!typeConstructorOpt.has_value())
         {
             throw UnknownDataType("{}", typeDefAST->getText());
         }
 
-        auto instantiated = functorOpt->instantiate(bindTypeParameterList(customAST->typeParameter(), *functorOpt));
+        auto instantiated = typeConstructorOpt->instantiate(bindTypeParameterList(customAST->typeParameter(), *typeConstructorOpt));
         if (!instantiated.has_value())
         {
             throw std::move(instantiated).error();
@@ -1066,8 +795,8 @@ public:
 
     Schema<UnqualifiedUnboundField, Ordered> bindSchema(AntlrSQLParser::SchemaDefinitionContext* schemaDefAST) const
     {
-        const auto optionalFunctorOpt = NESTypeCatalog::instance().findSqlFunctor(QualifiedIdentifier::parse("OPTIONAL"));
-        INVARIANT(optionalFunctorOpt.has_value(), "Built-in OPTIONAL functor must be registered in NESTypeCatalog");
+        const auto optionalTypeConstructorOpt = NESTypeCatalog::instance().findSqlTypeConstructor(QualifiedIdentifier::parse("OPTIONAL"));
+        INVARIANT(optionalTypeConstructorOpt.has_value(), "Built-in OPTIONAL type constructor must be registered in NESTypeCatalog");
 
         std::vector<UnqualifiedUnboundField> fields{};
         for (auto* const column : schemaDefAST->columnDefinition())
@@ -1083,7 +812,7 @@ public:
             }
             if (!hasNotNullClause && !isExplicitlyOptional)
             {
-                auto optExp = optionalFunctorOpt->instantiate(NESTypeParameters::fromTypes({std::move(nesType)}));
+                auto optExp = optionalTypeConstructorOpt->instantiate(NESTypeParameters::fromTypes({std::move(nesType)}));
                 if (!optExp.has_value())
                 {
                     throw std::move(optExp).error();
@@ -2004,16 +1733,16 @@ public:
         {
             bool translated = false;
             const auto normalized = normalizeBuiltinDataTypeName(dtArg->dataType->getText(), &translated);
-            const auto functorOpt = NESTypeCatalog::instance().findSqlFunctor(QualifiedIdentifier::create(Identifier::parse(normalized)));
-            if (!functorOpt.has_value())
+            const auto typeConstructorOpt = NESTypeCatalog::instance().findSqlTypeConstructor(QualifiedIdentifier::create(Identifier::parse(normalized)));
+            if (!typeConstructorOpt.has_value())
             {
                 throw UnknownDataType("{}", dtArg->getText());
             }
-            if (expectedKind == QualifiedErasedNESTypeParameter::Kind::FunctorParameter)
+            if (expectedKind == QualifiedErasedNESTypeParameter::Kind::TypeConstructorParameter)
             {
-                return functorOpt->getUnderlyingFunctor();
+                return typeConstructorOpt->getUnderlyingTypeConstructor();
             }
-            auto instExp = functorOpt->instantiate(NESTypeParameters{});
+            auto instExp = typeConstructorOpt->instantiate(NESTypeParameters{});
             if (!instExp.has_value())
             {
                 throw std::move(instExp).error();
@@ -2024,19 +1753,19 @@ public:
         {
             if (auto* const callExpr = dynamic_cast<AntlrSQLParser::FunctionCallScalarExpressionContext*>(scalarArg->openScalarExpression()))
             {
-                if (expectedKind == QualifiedErasedNESTypeParameter::Kind::FunctorParameter)
+                if (expectedKind == QualifiedErasedNESTypeParameter::Kind::TypeConstructorParameter)
                 {
                     if (auto* const refAST = dynamic_cast<AntlrSQLParser::FunctionReferenceContext*>(callExpr->functionCall()))
                     {
                         const auto foundOpt = scope.find(QualifiedIdentifier::create(bindIdentifier(refAST->identifier())));
-                        if (!foundOpt.has_value() || !std::holds_alternative<NESFunctor>(*foundOpt))
+                        if (!foundOpt.has_value() || !std::holds_alternative<NESTypeConstructor>(*foundOpt))
                         {
                             throw UnknownDataType("{}", refAST->getText());
                         }
-                        return std::get<NESFunctor>(*foundOpt);
+                        return std::get<NESTypeConstructor>(*foundOpt);
                     }
                     throw TypeInferenceException(
-                        "Parameter expects an unapplied functor, but received '{}'", callExpr->getText());
+                        "Parameter expects an unapplied type constructor, but received '{}'", callExpr->getText());
                 }
                 if (auto nestedType = tryBindFunctionCallAsNESType(callExpr->functionCall(), scope); nestedType.has_value())
                 {
@@ -2055,11 +1784,11 @@ public:
         {
             const auto id = bindIdentifier(refAST->identifier());
             const auto foundOpt = scope.find(QualifiedIdentifier::create(id));
-            if (!foundOpt.has_value() || !std::holds_alternative<NESFunctor>(*foundOpt))
+            if (!foundOpt.has_value() || !std::holds_alternative<NESTypeConstructor>(*foundOpt))
             {
                 return std::nullopt;
             }
-            auto instExp = std::get<NESFunctor>(*foundOpt).instantiate(NESTypeParameters{});
+            auto instExp = std::get<NESTypeConstructor>(*foundOpt).instantiate(NESTypeParameters{});
             if (!instExp.has_value())
             {
                 throw std::move(instExp).error();
@@ -2069,12 +1798,12 @@ public:
         if (auto* const dtCallAST = dynamic_cast<AntlrSQLParser::DataTypeFunctionCallContext*>(typeCallAST))
         {
             const auto normalized = normalizeBuiltinDataTypeName(dtCallAST->dataType->getText());
-            const auto functorOpt = NESTypeCatalog::instance().findSqlFunctor(QualifiedIdentifier::create(Identifier::parse(normalized)));
-            if (!functorOpt.has_value())
+            const auto typeConstructorOpt = NESTypeCatalog::instance().findSqlTypeConstructor(QualifiedIdentifier::create(Identifier::parse(normalized)));
+            if (!typeConstructorOpt.has_value())
             {
                 throw UnknownDataType("{}", dtCallAST->dataType->getText());
             }
-            const auto& expectedArgs = functorOpt->getUnderlyingFunctor().getExpectedArguments();
+            const auto& expectedArgs = typeConstructorOpt->getUnderlyingTypeConstructor().getExpectedArguments();
             const auto& argASTs = dtCallAST->functionCallArgument();
             std::vector<NESTypeParameters::Element> posParams;
             posParams.reserve(argASTs.size());
@@ -2090,7 +1819,7 @@ public:
                 }
                 posParams.push_back(bindFunctionArgumentAsTypeParameter(argASTs[i], scope, expectedKind));
             }
-            auto instExp = functorOpt->instantiate(NESTypeParameters{std::move(posParams)});
+            auto instExp = typeConstructorOpt->instantiate(NESTypeParameters{std::move(posParams)});
             if (!instExp.has_value())
             {
                 throw std::move(instExp).error();
@@ -2105,11 +1834,11 @@ public:
                 return std::nullopt;
             }
             const auto foundOpt = scope.find(QualifiedIdentifier::create(bindIdentifier(innerRef->identifier())));
-            if (!foundOpt.has_value() || !std::holds_alternative<NESFunctor>(*foundOpt))
+            if (!foundOpt.has_value() || !std::holds_alternative<NESTypeConstructor>(*foundOpt))
             {
                 return std::nullopt;
             }
-            auto instExp = std::get<NESFunctor>(*foundOpt).instantiate(NESTypeParameters{});
+            auto instExp = std::get<NESTypeConstructor>(*foundOpt).instantiate(NESTypeParameters{});
             if (!instExp.has_value())
             {
                 throw std::move(instExp).error();
@@ -2124,12 +1853,12 @@ public:
                 return std::nullopt;
             }
             const auto foundOpt = scope.find(QualifiedIdentifier::create(bindIdentifier(innerRef->identifier())));
-            if (!foundOpt.has_value() || !std::holds_alternative<NESFunctor>(*foundOpt))
+            if (!foundOpt.has_value() || !std::holds_alternative<NESTypeConstructor>(*foundOpt))
             {
                 return std::nullopt;
             }
-            const auto& calleeFunctor = std::get<NESFunctor>(*foundOpt);
-            const auto& expectedArgs = calleeFunctor.getExpectedArguments();
+            const auto& calleeTypeConstructor = std::get<NESTypeConstructor>(*foundOpt);
+            const auto& expectedArgs = calleeTypeConstructor.getExpectedArguments();
             const auto& argASTs = posCall->functionCallArgument();
             std::vector<NESTypeParameters::Element> posParams;
             posParams.reserve(argASTs.size());
@@ -2145,7 +1874,7 @@ public:
                 }
                 posParams.push_back(bindFunctionArgumentAsTypeParameter(argASTs[i], scope, expectedKind));
             }
-            auto instExp = calleeFunctor.instantiate(NESTypeParameters{std::move(posParams)});
+            auto instExp = calleeTypeConstructor.instantiate(NESTypeParameters{std::move(posParams)});
             if (!instExp.has_value())
             {
                 throw std::move(instExp).error();
@@ -2160,12 +1889,12 @@ public:
                 return std::nullopt;
             }
             const auto foundOpt = scope.find(QualifiedIdentifier::create(bindIdentifier(innerRef->identifier())));
-            if (!foundOpt.has_value() || !std::holds_alternative<NESFunctor>(*foundOpt))
+            if (!foundOpt.has_value() || !std::holds_alternative<NESTypeConstructor>(*foundOpt))
             {
                 return std::nullopt;
             }
-            const auto& calleeFunctor = std::get<NESFunctor>(*foundOpt);
-            const auto& expectedArgs = calleeFunctor.getExpectedArguments();
+            const auto& calleeTypeConstructor = std::get<NESTypeConstructor>(*foundOpt);
+            const auto& expectedArgs = calleeTypeConstructor.getExpectedArguments();
             std::vector<NamedNESTypeParameter> namedParams;
             namedParams.reserve(namedCall->namedFunctionCallArgument().size());
             for (auto* const namedArgAST : namedCall->namedFunctionCallArgument())
@@ -2188,7 +1917,7 @@ public:
             {
                 throw InvalidConfigParameter("Duplicate named type parameter in '{}'", innerRef->getText());
             }
-            auto instExp = calleeFunctor.instantiate(NESTypeParameters::named(std::move(*namedSchemaExp)));
+            auto instExp = calleeTypeConstructor.instantiate(NESTypeParameters::named(std::move(*namedSchemaExp)));
             if (!instExp.has_value())
             {
                 throw std::move(instExp).error();
@@ -2217,7 +1946,7 @@ public:
         const auto fnId = bindIdentifier(refAST->identifier());
         const auto fnQid = QualifiedIdentifier::create(fnId);
         const auto foundOpt = scope.find(fnQid);
-        if (!foundOpt.has_value() || !std::holds_alternative<NESFunctor>(*foundOpt))
+        if (!foundOpt.has_value() || !std::holds_alternative<NESTypeConstructor>(*foundOpt))
         {
             auto registeredNamesAggregation
                 = AggregationLogicalFunctionRegistry::instance().getRegisteredNames() | std::ranges::to<std::vector>();
@@ -2228,8 +1957,8 @@ public:
                 fmt::join(registeredNamesAggregation, ", "));
         }
 
-        const auto& functor = std::get<NESFunctor>(*foundOpt);
-        if (const auto& expectedArgs = functor.getExpectedArguments(); expectedArgs.has_value() && !expectedArgs->empty())
+        const auto& typeConstructor = std::get<NESTypeConstructor>(*foundOpt);
+        if (const auto& expectedArgs = typeConstructor.getExpectedArguments(); expectedArgs.has_value() && !expectedArgs->empty())
         {
             if (namedValues != nullptr)
             {
@@ -2247,7 +1976,7 @@ public:
                         namedTypeParams.emplace_back(nv.getFullyQualifiedName(), nv.getValue().getType());
                     }
                 }
-                auto instExp = functor.instantiate(NESTypeParameters::named(Schema<NamedNESTypeParameter, Ordered>{std::move(namedTypeParams)}));
+                auto instExp = typeConstructor.instantiate(NESTypeParameters::named(Schema<NamedNESTypeParameter, Ordered>{std::move(namedTypeParams)}));
                 if (!instExp.has_value())
                 {
                     throw std::move(instExp).error();
@@ -2269,7 +1998,7 @@ public:
                     posTypeParams.emplace_back(positionalValues[i].getType());
                 }
             }
-            auto instExp = functor.instantiate(NESTypeParameters{std::move(posTypeParams)});
+            auto instExp = typeConstructor.instantiate(NESTypeParameters{std::move(posTypeParams)});
             if (!instExp.has_value())
             {
                 throw std::move(instExp).error();
@@ -2277,7 +2006,7 @@ public:
             return *instExp;
         }
 
-        auto instExp = functor.instantiate(NESTypeParameters{});
+        auto instExp = typeConstructor.instantiate(NESTypeParameters{});
         if (!instExp.has_value())
         {
             throw std::move(instExp).error();
@@ -2379,12 +2108,12 @@ public:
         if (auto* const dtCallAST = dynamic_cast<AntlrSQLParser::DataTypeFunctionCallContext*>(callAST))
         {
             const auto normalized = normalizeBuiltinDataTypeName(dtCallAST->dataType->getText());
-            const auto functorOpt = NESTypeCatalog::instance().findSqlFunctor(QualifiedIdentifier::create(Identifier::parse(normalized)));
-            if (!functorOpt.has_value())
+            const auto typeConstructorOpt = NESTypeCatalog::instance().findSqlTypeConstructor(QualifiedIdentifier::create(Identifier::parse(normalized)));
+            if (!typeConstructorOpt.has_value())
             {
                 throw UnknownDataType("{}", dtCallAST->dataType->getText());
             }
-            auto dtNesTypeExp = functorOpt->instantiate(NESTypeParameters{});
+            auto dtNesTypeExp = typeConstructorOpt->instantiate(NESTypeParameters{});
             if (!dtNesTypeExp.has_value())
             {
                 throw std::move(dtNesTypeExp).error();
@@ -2458,9 +2187,7 @@ public:
             if (dynamic_cast<AntlrSQLParser::FunctionReferenceContext*>(posCallAST->callee) == nullptr)
             {
                 const auto calleeType = resolveCalleeToInstantiatedType(posCallAST->callee, scope, {}, nullptr);
-                const bool expectsConstantLiterals = !calleeType.hasTypeTrait<LogicalFunctionTypeTrait>()
-                    && !calleeType.hasTypeTrait<AggregationLogicalFunctionTypeTrait>()
-                    && !calleeType.hasTypeTrait<LogicalOperatorTypeTrait>();
+                const bool expectsConstantLiterals = !calleeType.hasTypeTrait<SqlExpressionArgumentsTypeTrait>();
                 auto* const argQueryState = expectsConstantLiterals ? nullptr : queryState;
                 std::vector<NESValue> argValues;
                 argValues.reserve(posCallAST->functionCallArgument().size());
@@ -2486,9 +2213,8 @@ public:
                 argValues.push_back(bindFunctionArgumentValue(argAST, scope, queryState, childMode));
             }
             const auto calleeType = resolveCalleeToInstantiatedType(posCallAST->callee, scope, argValues, nullptr);
-            if (queryState != nullptr
-                && (calleeType.hasTypeTrait<LogicalFunctionTypeTrait>()
-                    || calleeType.hasTypeTrait<AggregationLogicalFunctionTypeTrait>()))
+            if (const auto* exprArgsTrait = calleeType.tryGetTypeTrait<SqlExpressionArgumentsTypeTrait>();
+                queryState != nullptr && exprArgsTrait != nullptr && exprArgsTrait->treatBareIdentifiersAsFieldAccess)
             {
                 for (size_t i = 0; i < argValues.size(); ++i)
                 {
@@ -2878,22 +2604,17 @@ public:
             }
 
             const auto val = bindFunctionCall(callAST, scope, /*queryState=*/nullptr, ScalarClauseMode::Where);
-            if (const auto* boundAnonSource = val.tryGetAs<BoundAnonymousSource>())
+            if (const auto* streamTrait = val.getType().tryGetTypeTrait<RelationalStreamTypeTrait>())
             {
-                auto resolvedExp = boundAnonSource->resolve(defaultConfigValues, configTransformations);
-                if (!resolvedExp.has_value())
+                auto planExp = streamTrait->toLogicalPlan(
+                    val,
+                    BinderResolutionContext{
+                        .defaultConfigValues = defaultConfigValues, .configTransformations = configTransformations});
+                if (!planExp.has_value())
                 {
-                    throw std::move(resolvedExp).error();
+                    throw std::move(planExp).error();
                 }
-                auto& [generalConfig, pluginConfig, inputFormatter, schema] = *resolvedExp;
-                return {
-                    LogicalPlanBuilder::createLogicalPlan(
-                        std::move(generalConfig), std::move(pluginConfig), std::move(inputFormatter), std::move(schema)),
-                    std::nullopt};
-            }
-            if (const auto* op = val.tryGetAs<LogicalOperator>())
-            {
-                return {LogicalPlan{QueryId::invalid(), {*op}}, std::nullopt};
+                return {std::move(*planExp), std::nullopt};
             }
             throw InvalidQuerySyntax(
                 "FROM expression '{}' does not evaluate to a relational stream or source", callAST->getText());
@@ -2940,12 +2661,20 @@ public:
         dummyWindowState.isJoinQuery = true;
         const auto binaryWinScope = withBinaryWindowScope(scope);
         const auto val = bindFunctionCall(binaryWindowAST->functionCall(), binaryWinScope, &dummyWindowState, ScalarClauseMode::Window);
-        const auto* defPtr = val.tryGetAs<BinaryWindowDefinition>();
-        if (defPtr == nullptr)
+        if (const auto* windowTrait = val.getType().tryGetTypeTrait<BinaryWindowTypeTrait>())
         {
-            throw InvalidQuerySyntax("Invalid binary join window specification: {}", binaryWindowAST->getText());
+            auto defExp = windowTrait->extractDefinition(val);
+            if (!defExp.has_value())
+            {
+                throw std::move(defExp).error();
+            }
+            return std::move(*defExp);
         }
-        return *defPtr;
+        if (const auto* defPtr = val.tryGetAs<BinaryWindowDefinition>())
+        {
+            return *defPtr;
+        }
+        throw InvalidQuerySyntax("Invalid binary join window specification: {}", binaryWindowAST->getText());
     }
 
     LogicalPlan
@@ -2997,12 +2726,20 @@ public:
     {
         const auto unaryWinScope = withUnaryWindowScope(scope);
         const auto val = bindFunctionCall(windowAST->functionCall(), unaryWinScope, &queryState, ScalarClauseMode::Window);
-        const auto* defPtr = val.tryGetAs<UnaryWindowDefinition>();
-        if (defPtr == nullptr)
+        if (const auto* windowTrait = val.getType().tryGetTypeTrait<UnaryWindowTypeTrait>())
         {
-            throw InvalidQuerySyntax("Invalid window specification: {}", windowAST->getText());
+            auto defExp = windowTrait->extractDefinition(val);
+            if (!defExp.has_value())
+            {
+                throw std::move(defExp).error();
+            }
+            return std::move(*defExp);
         }
-        return *defPtr;
+        if (const auto* defPtr = val.tryGetAs<UnaryWindowDefinition>())
+        {
+            return *defPtr;
+        }
+        throw InvalidQuerySyntax("Invalid window specification: {}", windowAST->getText());
     }
 
     static void validateSourceQualifiers(const QueryBindState& state)
@@ -3284,20 +3021,18 @@ public:
         }
 
         const auto val = bindFunctionCall(firstSinkCall, scope, /*queryState=*/nullptr, ScalarClauseMode::Where);
-        if (const auto* boundAnonSink = val.tryGetAs<BoundAnonymousSink>())
+        if (const auto* sinkTrait = val.getType().tryGetTypeTrait<SinkTargetTypeTrait>())
         {
-            auto resolvedExp = boundAnonSink->resolve(defaultConfigValues, configTransformations);
-            if (!resolvedExp.has_value())
+            auto planExp = sinkTrait->attachToPlan(
+                val,
+                std::move(queryPlan),
+                BinderResolutionContext{
+                    .defaultConfigValues = defaultConfigValues, .configTransformations = configTransformations});
+            if (!planExp.has_value())
             {
-                throw std::move(resolvedExp).error();
+                throw std::move(planExp).error();
             }
-            auto& [generalSinkConfig, sinkSchema, pluginSinkConfig, outputFormatterDescriptor] = *resolvedExp;
-            return LogicalPlanBuilder::addAnonymousSink(
-                std::move(sinkSchema),
-                std::move(generalSinkConfig),
-                std::move(pluginSinkConfig),
-                std::move(outputFormatterDescriptor),
-                queryPlan);
+            return std::move(*planExp);
         }
         throw InvalidQuerySyntax("INTO target '{}' does not evaluate to a sink", firstSinkCall->getText());
     }

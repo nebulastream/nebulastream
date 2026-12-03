@@ -114,20 +114,6 @@ CSVOutputFormatter::CSVOutputFormatter(const std::vector<Record::RecordFieldIden
     , tupleDelimiter(config.tupleDelimiter)
     , quoteStrings(config.quoteStrings)
 {
-    serializerTypes[DataType::Type::UINT8] = "DefaultUINT8";
-    serializerTypes[DataType::Type::UINT16] = "DefaultUINT16";
-    serializerTypes[DataType::Type::UINT32] = "DefaultUINT32";
-    serializerTypes[DataType::Type::UINT64] = "DefaultUINT64";
-    serializerTypes[DataType::Type::INT8] = "DefaultINT8";
-    serializerTypes[DataType::Type::INT16] = "DefaultINT16";
-    serializerTypes[DataType::Type::INT32] = "DefaultINT32";
-    serializerTypes[DataType::Type::INT64] = "DefaultINT64";
-    serializerTypes[DataType::Type::FLOAT32] = "DefaultF32";
-    serializerTypes[DataType::Type::FLOAT64] = "DefaultF64";
-    serializerTypes[DataType::Type::BOOLEAN] = "DefaultBOOL";
-    serializerTypes[DataType::Type::CHAR] = "DefaultCHAR";
-    serializerTypes[DataType::Type::VARSIZED] = "DefaultVARSIZED";
-
     /// Override the datatype defaults for the fields that the user configured a serializer for
     fieldSerializerTypes = parseValueSerializerOverrides(config.valueSerializers, this->fieldNames);
 }
@@ -169,7 +155,7 @@ nautilus::val<uint64_t> CSVOutputFormatter::writeFormattedValue(
                 bufferProvider,
                 written,
                 currentRemainingSize,
-                getSerializerType(fieldNames.at(fieldIndex), fieldType.type),
+                getSerializerType(fieldNames.at(fieldIndex), fieldType.toNESType()),
                 quoteStrings);
         }
     }
@@ -182,7 +168,7 @@ nautilus::val<uint64_t> CSVOutputFormatter::writeFormattedValue(
             bufferProvider,
             written,
             currentRemainingSize,
-            getSerializerType(fieldNames.at(fieldIndex), fieldType.type),
+            getSerializerType(fieldNames.at(fieldIndex), fieldType.toNESType()),
             quoteStrings);
     }
 

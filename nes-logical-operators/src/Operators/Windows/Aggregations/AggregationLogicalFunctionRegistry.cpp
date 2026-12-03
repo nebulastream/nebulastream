@@ -39,11 +39,12 @@ struct AggregationNESType
     std::optional<NESType> instantiatedInputType;
     std::optional<NESType> inferredResultType;
     AggregationLogicalFunctionFn factory;
+    bool acceptsAsterisk = false;
 
     bool operator==(const AggregationNESType& other) const
     {
         return aggregationName == other.aggregationName && instantiatedInputType == other.instantiatedInputType
-            && inferredResultType == other.inferredResultType;
+            && inferredResultType == other.inferredResultType && acceptsAsterisk == other.acceptsAsterisk;
     }
 
     [[nodiscard]] std::expected<BoundAggregationCall, Exception> construct(const NESValueParameters& params) const
@@ -61,10 +62,10 @@ struct AggregationNESType
         const auto argVal = params.at(0).value();
         if (argVal.tryGetAs<AsteriskTag>() != nullptr)
         {
-            if (aggregationName != Identifier::parse("COUNT"))
+            if (!acceptsAsterisk)
             {
                 return std::unexpected{InvalidQuerySyntax(
-                    "Star argument (*) is only supported for COUNT(*), not {}()", aggregationName)};
+                    "Star argument (*) is not supported for aggregation function {}()", aggregationName)};
             }
             return BoundAggregationCall{
                 .aggregationName = aggregationName,
@@ -89,16 +90,24 @@ NESType makeAggregationNESType(
     Identifier aggName,
     std::optional<NESType> instantiatedInput,
     std::optional<NESType> inferredResult,
-    AggregationLogicalFunctionFn factory)
+    AggregationLogicalFunctionFn factory,
+    const bool acceptsAsterisk)
 {
-    return NESType{AggregationNESType{
-                       .aggregationName = aggName,
-                       .instantiatedInputType = std::move(instantiatedInput),
-                       .inferredResultType = inferredResult,
-                       .factory = std::move(factory)}}
-        .withTypeTrait(AggregationLogicalFunctionTypeTrait{
-            .aggregationName = aggName,
-            .resultScalarType = std::move(inferredResult)});
+    auto type = NESType{AggregationNESType{
+                            .aggregationName = aggName,
+                            .instantiatedInputType = std::move(instantiatedInput),
+                            .inferredResultType = inferredResult,
+                            .factory = std::move(factory),
+                            .acceptsAsterisk = acceptsAsterisk}}
+                    .withTypeTrait(AggregationLogicalFunctionTypeTrait{
+                        .aggregationName = aggName,
+                        .resultScalarType = std::move(inferredResult),
+                        .acceptsAsterisk = acceptsAsterisk});
+    if (acceptsAsterisk)
+    {
+        type = type.withTypeTrait(WildcardAggregationTypeTrait{});
+    }
+    return type;
 }
 
 /// NOLINTNEXTLINE(bugprone-throwing-static-initialization)
@@ -107,17 +116,18 @@ const NESOptionalTypeParameter INPUT_TYPE{
     "Input scalar type aggregated over the window",
     &DataTypeRegistry::scalarDataTypeClass};
 
-struct AggregationLogicalFunctionFunctor
+struct AggregationLogicalFunctionTypeConstructor
 {
     Identifier aggregationName;
     AggregationTypeInferenceFn inferAggregateType;
     AggregationLogicalFunctionFn factory;
+    bool acceptsAsterisk = false;
 
     [[nodiscard]] const AggregationLogicalFunctionFn& getRegistryEntry() const noexcept { return factory; }
 
-    bool operator==(const AggregationLogicalFunctionFunctor& other) const
+    bool operator==(const AggregationLogicalFunctionTypeConstructor& other) const
     {
-        return aggregationName == other.aggregationName;
+        return aggregationName == other.aggregationName && acceptsAsterisk == other.acceptsAsterisk;
     }
 
     [[nodiscard]] std::expected<NESType, Exception> instantiate(const NESTypeParameters& typeParams) const
@@ -130,14 +140,14 @@ struct AggregationLogicalFunctionFunctor
         const auto argTypeOpt = resolvedExp->get(INPUT_TYPE);
         if (!argTypeOpt.has_value())
         {
-            return makeAggregationNESType(aggregationName, std::nullopt, std::nullopt, factory);
+            return makeAggregationNESType(aggregationName, std::nullopt, std::nullopt, factory, acceptsAsterisk);
         }
         auto inferredExp = inferAggregateType(*argTypeOpt);
         if (!inferredExp.has_value())
         {
             return std::unexpected{std::move(inferredExp).error()};
         }
-        return makeAggregationNESType(aggregationName, *argTypeOpt, std::move(*inferredExp), factory);
+        return makeAggregationNESType(aggregationName, *argTypeOpt, std::move(*inferredExp), factory, acceptsAsterisk);
     }
 };
 }
@@ -180,15 +190,17 @@ std::vector<NamedNESParametrizedTypeClass> AggregationLogicalFunctionRegistry::g
 
 namespace detail
 {
-NESFunctor makeAggregationLogicalFunctionFunctorImpl(
+NESTypeConstructor makeAggregationLogicalFunctionTypeConstructorImpl(
     const std::string_view key,
     AggregationLogicalFunctionFn factory,
-    AggregationTypeInferenceFn inferAggregateType)
+    AggregationTypeInferenceFn inferAggregateType,
+    const bool acceptsAsterisk)
 {
-    return NESFunctor{AggregationLogicalFunctionFunctor{
+    return NESTypeConstructor{AggregationLogicalFunctionTypeConstructor{
         .aggregationName = Identifier::parse(std::string{key}),
         .inferAggregateType = inferAggregateType,
-        .factory = std::move(factory)}};
+        .factory = std::move(factory),
+        .acceptsAsterisk = acceptsAsterisk}};
 }
 }
 

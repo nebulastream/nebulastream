@@ -219,14 +219,14 @@ struct AnonymousSourceNESType
     }
 };
 
-struct SourceConfigSchemaFunctor
+struct SourceConfigSchemaTypeConstructor
 {
     Identifier sourceType;
     SourceConfigSchemaProviderFn schemaProvider;
 
     [[nodiscard]] const SourceConfigSchemaProviderFn& getRegistryEntry() const noexcept { return schemaProvider; }
     [[nodiscard]] static ExpectedNESTypeArguments getExpectedArguments() { return ExpectedNESTypeArguments{}; }
-    bool operator==(const SourceConfigSchemaFunctor& other) const { return sourceType == other.sourceType; }
+    bool operator==(const SourceConfigSchemaTypeConstructor& other) const { return sourceType == other.sourceType; }
 
     [[nodiscard]] std::expected<NESType, Exception> instantiate(const NESTypeParameters&) const
     {
@@ -236,9 +236,9 @@ struct SourceConfigSchemaFunctor
 };
 }
 
-NESFunctor makeSourceConfigSchemaFunctor(const std::string_view sourceTypeName, SourceConfigSchemaProviderFn provider)
+NESTypeConstructor makeSourceConfigSchemaTypeConstructor(const std::string_view sourceTypeName, SourceConfigSchemaProviderFn provider)
 {
-    return NESFunctor{SourceConfigSchemaFunctor{
+    return NESTypeConstructor{SourceConfigSchemaTypeConstructor{
         .sourceType = Identifier::parse(std::string{sourceTypeName}),
         .schemaProvider = std::move(provider)}};
 }

@@ -13,12 +13,14 @@
 */
 
 #include <JSONOutputFormatter.hpp>
+#include <JSONValueSerializerTypeTraits.hpp>
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <ranges>
 #include <string>
@@ -98,22 +100,18 @@ JSONOutputFormatter::JSONOutputFormatter(
     , canonicalFieldNames(
           fieldNames | std::views::transform([](const auto& id) { return fmt::format("{}", id); }) | std::ranges::to<std::vector>())
 {
-    serializerTypes[DataType::Type::UINT8] = "DefaultUINT8";
-    serializerTypes[DataType::Type::UINT16] = "DefaultUINT16";
-    serializerTypes[DataType::Type::UINT32] = "DefaultUINT32";
-    serializerTypes[DataType::Type::UINT64] = "DefaultUINT64";
-    serializerTypes[DataType::Type::INT8] = "DefaultINT8";
-    serializerTypes[DataType::Type::INT16] = "DefaultINT16";
-    serializerTypes[DataType::Type::INT32] = "DefaultINT32";
-    serializerTypes[DataType::Type::INT64] = "DefaultINT64";
-    serializerTypes[DataType::Type::FLOAT32] = "JSONF32";
-    serializerTypes[DataType::Type::FLOAT64] = "JSONF64";
-    serializerTypes[DataType::Type::BOOLEAN] = "DefaultBOOL";
-    serializerTypes[DataType::Type::CHAR] = "JSONCHAR";
-    serializerTypes[DataType::Type::VARSIZED] = "JSONVARSIZED";
-
     /// Override the datatype defaults for the fields that the user configured a serializer for
     fieldSerializerTypes = parseValueSerializerOverrides(config.valueSerializers, this->fieldNames);
+}
+
+std::optional<std::string> JSONOutputFormatter::tryResolveFormatSpecificSerializerType(const NESType& nesType) const
+{
+    ensureJSONValueSerializerTypeTraitsRegistered();
+    if (const auto* jsonTrait = nesType.tryGetTypeTrait<JSONValueSerializerTypeTrait>())
+    {
+        return jsonTrait->serializerKey;
+    }
+    return std::nullopt;
 }
 
 nautilus::val<uint64_t> JSONOutputFormatter::writeFormattedValue(
@@ -168,7 +166,7 @@ nautilus::val<uint64_t> JSONOutputFormatter::writeFormattedValue(
                 bufferProvider,
                 written,
                 currentRemainingSize,
-                getSerializerType(fieldNames.at(fieldIndex), fieldType.type));
+                getSerializerType(fieldNames.at(fieldIndex), fieldType.toNESType()));
         }
     }
     else
@@ -180,7 +178,7 @@ nautilus::val<uint64_t> JSONOutputFormatter::writeFormattedValue(
             bufferProvider,
             written,
             currentRemainingSize,
-            getSerializerType(fieldNames.at(fieldIndex), fieldType.type));
+            getSerializerType(fieldNames.at(fieldIndex), fieldType.toNESType()));
     }
 
     /// Either write a , or a }\n depending on if this is the last value of the record

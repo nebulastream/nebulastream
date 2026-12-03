@@ -1303,7 +1303,7 @@ TEST_F(StatementBinderTest, BindPolymorphicIreeModelBackendInSqlQuery)
 
     const NESValueParameter<std::string> IREE_PATH{Identifier::parse("PATH"), "Path to IREE model"};
 
-    auto ireeFunctor = makeModelFunctor(
+    auto ireeTypeConstructor = makeModelTypeConstructor(
         "IREE_MODEL_SQL_TEST",
         [ireeModelType, &IREE_PATH](const NESValueParameters& params) -> std::expected<NESValue, Exception>
         {
@@ -1315,18 +1315,18 @@ TEST_F(StatementBinderTest, BindPolymorphicIreeModelBackendInSqlQuery)
             return NESValue::create(ireeModelType, SqlIreeModel{.path = resolved->get(IREE_PATH)});
         });
 
-    struct FunctorUnregisterGuard
+    struct TypeConstructorUnregisterGuard
     {
         QualifiedIdentifier registry;
         QualifiedIdentifier name;
-        ~FunctorUnregisterGuard() { NESTypeCatalog::instance().unregisterFunctor(registry, name); }
+        ~TypeConstructorUnregisterGuard() { NESTypeCatalog::instance().unregisterTypeConstructor(registry, name); }
     };
 
     const auto regName = QualifiedIdentifier::parse("ModelRegistry");
     const auto fnName = QualifiedIdentifier::parse("IREE_MODEL_SQL_TEST");
-    ASSERT_TRUE(NESTypeCatalog::instance().registerFunctor(
-        regName, NamedNESFunctor{fnName, std::move(ireeFunctor)}, /*exposeToSqlScope=*/true));
-    const FunctorUnregisterGuard cleanup{.registry = regName, .name = fnName};
+    ASSERT_TRUE(NESTypeCatalog::instance().registerTypeConstructor(
+        regName, NamedNESTypeConstructor{fnName, std::move(ireeTypeConstructor)}, /*exposeToSqlScope=*/true));
+    const TypeConstructorUnregisterGuard cleanup{.registry = regName, .name = fnName};
 
     const std::string sql = R"(
         SELECT *
@@ -1389,7 +1389,7 @@ TEST_F(StatementBinderTest, ModelNamesCaseSensitivityDropModelAndNoColumnShadowi
         Exception);
 }
 
-TEST_F(StatementBinderTest, CurriedParameterizedScalarFunctorInSql)
+TEST_F(StatementBinderTest, CurriedParameterizedScalarTypeConstructorInSql)
 {
     struct TestFixedArrayNESType
     {
@@ -1429,12 +1429,12 @@ TEST_F(StatementBinderTest, CurriedParameterizedScalarFunctorInSql)
         DataTypeRegistry::integerDataTypeClass(),
         &tryExtractSignedInteger};
 
-    struct TestFixedArrayFunctor
+    struct TestFixedArrayTypeConstructor
     {
         const NESTypeParameter* elemParam;
         const NESNonTypeParameter<int64_t>* sizeParam;
 
-        bool operator==(const TestFixedArrayFunctor& other) const = default;
+        bool operator==(const TestFixedArrayTypeConstructor& other) const = default;
 
         [[nodiscard]] ExpectedNESTypeArguments getExpectedArguments() const
         {
@@ -1449,22 +1449,22 @@ TEST_F(StatementBinderTest, CurriedParameterizedScalarFunctorInSql)
         }
     };
 
-    struct FunctorUnregisterGuard
+    struct TypeConstructorUnregisterGuard
     {
         QualifiedIdentifier registry;
         QualifiedIdentifier name;
-        ~FunctorUnregisterGuard() { NESTypeCatalog::instance().unregisterFunctor(registry, name); }
+        ~TypeConstructorUnregisterGuard() { NESTypeCatalog::instance().unregisterTypeConstructor(registry, name); }
     };
 
-    NESFunctor fixedArrayFunctor{TestFixedArrayFunctor{.elemParam = &ELEMENT_TYPE, .sizeParam = &SIZE}};
+    NESTypeConstructor fixedArrayTypeConstructor{TestFixedArrayTypeConstructor{.elemParam = &ELEMENT_TYPE, .sizeParam = &SIZE}};
 
     const auto regName = QualifiedIdentifier::parse("DataTypeRegistry");
     const auto fnName = QualifiedIdentifier::parse("TEST_FIXED_ARRAY");
-    ASSERT_TRUE(NESTypeCatalog::instance().registerFunctor(
-        regName, NamedNESFunctor{fnName, std::move(fixedArrayFunctor)}, /*exposeToSqlScope=*/true));
-    const FunctorUnregisterGuard cleanup{.registry = regName, .name = fnName};
+    ASSERT_TRUE(NESTypeCatalog::instance().registerTypeConstructor(
+        regName, NamedNESTypeConstructor{fnName, std::move(fixedArrayTypeConstructor)}, /*exposeToSqlScope=*/true));
+    const TypeConstructorUnregisterGuard cleanup{.registry = regName, .name = fnName};
 
-    /// Curried positional and named functor calls in SELECT, plus OPTIONAL(...) and custom parameterized typeDefinitions
+    /// Curried positional and named type constructor calls in SELECT, plus OPTIONAL(...) and custom parameterized typeDefinitions
     const auto curriedPos = binder->parseAndBindSingle("SELECT TEST_FIXED_ARRAY(INT32, 3)(10, 20, 30) AS arr FROM src INTO s");
     ASSERT_TRUE(curriedPos.has_value()) << curriedPos.error().what();
 
@@ -1496,16 +1496,16 @@ TEST_F(StatementBinderTest, CurriedParameterizedScalarFunctorInSql)
     const auto nonNullRejectsNull = binder->parseAndBindSingle("SELECT INT32(NULL) AS x FROM src INTO s");
     EXPECT_FALSE(nonNullRejectsNull.has_value());
 
-    /// Higher-kinded NESFunctorParameter in SQL type definitions and curried expressions
-    const NESFunctorParameter WRAPPER_FUNCTOR{Identifier::parse("WRAPPER"), "Unary type functor to apply"};
+    /// Higher-kinded NESTypeConstructorParameter in SQL type definitions and curried expressions
+    const NESTypeConstructorParameter WRAPPER_TYPE_CONSTRUCTOR{Identifier::parse("WRAPPER"), "Unary type type constructor to apply"};
     const NESTypeParameter INNER_ELEM{Identifier::parse("INNER_TYPE"), "Inner scalar type", &DataTypeRegistry::scalarDataTypeClass};
 
-    struct TestApplyFunctor
+    struct TestApplyTypeConstructor
     {
-        const NESFunctorParameter* wrapperParam;
+        const NESTypeConstructorParameter* wrapperParam;
         const NESTypeParameter* innerParam;
 
-        bool operator==(const TestApplyFunctor&) const = default;
+        bool operator==(const TestApplyTypeConstructor&) const = default;
 
         [[nodiscard]] ExpectedNESTypeArguments getExpectedArguments() const
         {
@@ -1518,15 +1518,15 @@ TEST_F(StatementBinderTest, CurriedParameterizedScalarFunctorInSql)
         }
     };
 
-    const auto applyName = QualifiedIdentifier::parse("TEST_APPLY_FUNCTOR");
-    ASSERT_TRUE(NESTypeCatalog::instance().registerFunctor(
+    const auto applyName = QualifiedIdentifier::parse("TEST_APPLY_TYPE_CONSTRUCTOR");
+    ASSERT_TRUE(NESTypeCatalog::instance().registerTypeConstructor(
         regName,
-        NamedNESFunctor{applyName, NESFunctor{TestApplyFunctor{.wrapperParam = &WRAPPER_FUNCTOR, .innerParam = &INNER_ELEM}}},
+        NamedNESTypeConstructor{applyName, NESTypeConstructor{TestApplyTypeConstructor{.wrapperParam = &WRAPPER_TYPE_CONSTRUCTOR, .innerParam = &INNER_ELEM}}},
         /*exposeToSqlScope=*/true));
-    const FunctorUnregisterGuard cleanupApply{.registry = regName, .name = applyName};
+    const TypeConstructorUnregisterGuard cleanupApply{.registry = regName, .name = applyName};
 
     const auto higherOrderSchema = binder->parseAndBindSingle(
-        "CREATE LOGICAL SOURCE ho_src(x TEST_APPLY_FUNCTOR(OPTIONAL, INT32), y TEST_APPLY_FUNCTOR(OPTIONAL AS WRAPPER, INT64 AS INNER_TYPE))");
+        "CREATE LOGICAL SOURCE ho_src(x TEST_APPLY_TYPE_CONSTRUCTOR(OPTIONAL, INT32), y TEST_APPLY_TYPE_CONSTRUCTOR(OPTIONAL AS WRAPPER, INT64 AS INNER_TYPE))");
     ASSERT_TRUE(higherOrderSchema.has_value()) << higherOrderSchema.error().what();
     const auto& hoFields = std::get<CreateLogicalSourceStatement>(*higherOrderSchema).schema;
     EXPECT_TRUE(hoFields.getFieldByName(Identifier::parse("X"))->getDataType().nullable);
@@ -1535,12 +1535,12 @@ TEST_F(StatementBinderTest, CurriedParameterizedScalarFunctorInSql)
     EXPECT_EQ(hoFields.getFieldByName(Identifier::parse("Y"))->getDataType().type, DataType::Type::INT64);
 
     const auto higherOrderCurried = binder->parseAndBindSingle(
-        "SELECT TEST_APPLY_FUNCTOR(OPTIONAL, INT32)(NULL) AS a, TEST_APPLY_FUNCTOR(OPTIONAL AS WRAPPER, INT32 AS INNER_TYPE)(42) AS b FROM src INTO s");
+        "SELECT TEST_APPLY_TYPE_CONSTRUCTOR(OPTIONAL, INT32)(NULL) AS a, TEST_APPLY_TYPE_CONSTRUCTOR(OPTIONAL AS WRAPPER, INT32 AS INNER_TYPE)(42) AS b FROM src INTO s");
     ASSERT_TRUE(higherOrderCurried.has_value()) << higherOrderCurried.error().what();
 
-    /// Passing an already-instantiated type OPTIONAL(INT32) where an unapplied functor is expected fails
-    EXPECT_FALSE(binder->parseAndBindSingle("CREATE LOGICAL SOURCE bad_ho(x TEST_APPLY_FUNCTOR(OPTIONAL(INT32), INT32))").has_value());
-    EXPECT_FALSE(binder->parseAndBindSingle("SELECT TEST_APPLY_FUNCTOR(OPTIONAL(INT32), INT32)(42) AS a FROM src INTO s").has_value());
+    /// Passing an already-instantiated type OPTIONAL(INT32) where an unapplied type constructor is expected fails
+    EXPECT_FALSE(binder->parseAndBindSingle("CREATE LOGICAL SOURCE bad_ho(x TEST_APPLY_TYPE_CONSTRUCTOR(OPTIONAL(INT32), INT32))").has_value());
+    EXPECT_FALSE(binder->parseAndBindSingle("SELECT TEST_APPLY_TYPE_CONSTRUCTOR(OPTIONAL(INT32), INT32)(42) AS a FROM src INTO s").has_value());
 }
 
 ///NOLINTEND(bugprone-unchecked-optional-access)

@@ -50,9 +50,9 @@ public:
 
     static LogicalFunctionRegistryReturnType createEquals(LogicalFunctionRegistryArguments arguments);
     [[nodiscard]] static std::expected<NESType, Exception> inferResultType(const NESType& left, const NESType& right);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return logicalFunctionFunctor<&EqualsLogicalFunction::createEquals, &EqualsLogicalFunction::inferResultType>(NAME);
+        return logicalFunctionTypeConstructor<&EqualsLogicalFunction::createEquals, &EqualsLogicalFunction::inferResultType>(NAME);
     }
 
 private:

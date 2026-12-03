@@ -34,7 +34,7 @@ create_runtime_registry(Sink nes-sinks
 
 create_runtime_registry(SinkConfigSchema nes-sinks
         ENTRY_TEMPLATE "[] { return \${PLUGIN_NAME}::getConfigSchema(); }"
-        FUNCTOR_TEMPLATE "makeSinkConfigSchemaFunctor(\"\${KEY}\", [] { return \${PLUGIN_NAME}::getConfigSchema(); })"
+        TYPE_CONSTRUCTOR_TEMPLATE "makeSinkConfigSchemaTypeConstructor(\"\${KEY}\", [] { return \${PLUGIN_NAME}::getConfigSchema(); })"
         HEADER_TEMPLATE "\${PLUGIN_NAME}.hpp")
 
 create_runtime_registry(SinkConfig nes-sinks

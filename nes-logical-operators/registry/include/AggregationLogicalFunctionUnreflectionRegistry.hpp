@@ -28,6 +28,8 @@ class AggregationLogicalFunctionUnreflectionRegistry : public UnreflectionRegist
                                                            std::string,
                                                            AggregationLogicalFunctionUnreflectionRegistryReturnType>
 {
+public:
+    static AggregationLogicalFunctionUnreflectionRegistry& instance();
 };
 
 }

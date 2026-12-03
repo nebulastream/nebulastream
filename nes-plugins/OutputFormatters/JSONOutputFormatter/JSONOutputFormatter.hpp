@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -77,6 +78,9 @@ public:
     std::ostream& toString(std::ostream& os) const override { return os << *this; }
 
     friend std::ostream& operator<<(std::ostream& out, const JSONOutputFormatter& format);
+
+protected:
+    [[nodiscard]] std::optional<std::string> tryResolveFormatSpecificSerializerType(const NESType& nesType) const override;
 
 private:
     std::vector<std::string> canonicalFieldNames;

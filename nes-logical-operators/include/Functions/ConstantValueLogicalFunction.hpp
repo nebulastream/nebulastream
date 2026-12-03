@@ -64,9 +64,9 @@ public:
     [[nodiscard]] std::string explain(ExplainVerbosity verbosity) const;
 
     static LogicalFunctionRegistryReturnType createConstantValue(LogicalFunctionRegistryArguments arguments);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return internalLogicalFunctionFunctor<&ConstantValueLogicalFunction::createConstantValue>(NAME);
+        return internalLogicalFunctionTypeConstructor<&ConstantValueLogicalFunction::createConstantValue>(NAME);
     }
 
 private:

@@ -127,6 +127,6 @@ public:
     static std::vector<NamedNESParametrizedTypeClass> getParametrizedTypeClasses();
 };
 
-NESFunctor makeModelFunctor(std::string_view key, ModelFactoryFn factory);
+NESTypeConstructor makeModelTypeConstructor(std::string_view key, ModelFactoryFn factory);
 
 }

@@ -58,7 +58,9 @@ class VarVal
 public:
     /// Construct a VarVal object from memory
     static VarVal readNonNullableVarValFromMemory(const nautilus::val<int8_t*>& memRef, DataType type);
+    static VarVal readNonNullableVarValFromMemory(const nautilus::val<int8_t*>& memRef, const NESType& type);
     static VarVal readVarValFromMemory(const nautilus::val<int8_t*>& memRef, DataType type, const nautilus::val<bool>& null);
+    static VarVal readVarValFromMemory(const nautilus::val<int8_t*>& memRef, const NESType& type, const nautilus::val<bool>& null);
     static VarVal select(const nautilus::val<bool>& condition, const VarVal& trueValue, const VarVal& falseValue);
 
     /// Construct a VarVal object for example via VarVal(32)
@@ -144,6 +146,7 @@ public:
 
     /// Casts the underlying value to the provided type. castToType() or getRawValueAs<T>() should be the only way how the underlying value can be accessed.
     [[nodiscard]] VarVal castToType(DataType::Type type) const;
+    [[nodiscard]] VarVal castToType(const NESType& type) const;
 
     template <typename T>
     VarVal customVisit(T t) const

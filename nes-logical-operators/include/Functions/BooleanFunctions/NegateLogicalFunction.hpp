@@ -51,9 +51,9 @@ public:
 
     static LogicalFunctionRegistryReturnType createNegate(LogicalFunctionRegistryArguments arguments);
     [[nodiscard]] static std::expected<NESType, Exception> inferResultType(const NESType& input);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return logicalFunctionFunctor<&NegateLogicalFunction::createNegate, &NegateLogicalFunction::inferResultType>(NAME);
+        return logicalFunctionTypeConstructor<&NegateLogicalFunction::createNegate, &NegateLogicalFunction::inferResultType>(NAME);
     }
 
 private:

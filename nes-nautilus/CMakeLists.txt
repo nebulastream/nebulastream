@@ -12,6 +12,8 @@
 
 include_directories(tests/include)
 
+include(${PROJECT_SOURCE_DIR}/cmake/RuntimeRegistrationUtil.cmake)
+
 # Set Sources and Headers
 add_subdirectory(src)
 get_source(nes-nautilus NES_NAUTILUS_SOURCE_FILES)
@@ -19,6 +21,8 @@ get_source(nes-nautilus NES_NAUTILUS_SOURCE_FILES)
 # Add Library
 add_library(nes-nautilus ${NES_NAUTILUS_SOURCE_FILES})
 target_link_libraries(nes-nautilus PUBLIC nes-schema nes-memory nes-output-formatters)
+add_plugin_describer(NautilusPhysicalTypeTraits nes-nautilus
+        SOURCES src/DataTypes/NautilusPhysicalTypeTraitsPlugin.cpp)
 nautilus_inline(nes-nautilus)
 
 add_tests_if_enabled(tests)

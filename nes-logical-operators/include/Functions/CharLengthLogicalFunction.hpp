@@ -53,9 +53,9 @@ public:
     /// NOLINTNEXTLINE(readability-identifier-naming)
     static LogicalFunctionRegistryReturnType createCHAR_LENGTH(LogicalFunctionRegistryArguments arguments);
     [[nodiscard]] static std::expected<NESType, Exception> inferResultType(const NESType& input);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return logicalFunctionFunctor<&CharLengthLogicalFunction::createCHAR_LENGTH, &CharLengthLogicalFunction::inferResultType>(NAME);
+        return logicalFunctionTypeConstructor<&CharLengthLogicalFunction::createCHAR_LENGTH, &CharLengthLogicalFunction::inferResultType>(NAME);
     }
 
 private:

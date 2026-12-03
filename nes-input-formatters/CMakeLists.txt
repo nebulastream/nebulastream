@@ -56,6 +56,9 @@ add_subdirectory(src)
 get_source(nes-input-formatters NES_SOURCE_PARSERS_SOURCE_FILES)
 target_sources(nes-input-formatters PRIVATE ${NES_SOURCE_PARSERS_SOURCE_FILES})
 
+add_plugin_describer(DefaultValueDeserializerTypeTraits nes-input-formatters
+        SOURCES src/ValueDeserializers/DefaultValueDeserializerTypeTraitsPlugin.cpp)
+
 # 'Public' provider library, only exposing the provider and the TupleBufferRef
 add_library(nes-input-formatter-provider src/InputFormatterProvider.cpp)
 target_link_libraries(nes-input-formatter-provider PUBLIC nes-memory nes-executable PRIVATE nes-input-formatters)

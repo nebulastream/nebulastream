@@ -51,9 +51,9 @@ public:
 
     static LogicalFunctionRegistryReturnType createConcat(LogicalFunctionRegistryArguments arguments);
     [[nodiscard]] static std::expected<NESType, Exception> inferResultType(const NESType& left, const NESType& right);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return logicalFunctionFunctor<&ConcatLogicalFunction::createConcat, &ConcatLogicalFunction::inferResultType>(NAME);
+        return logicalFunctionTypeConstructor<&ConcatLogicalFunction::createConcat, &ConcatLogicalFunction::inferResultType>(NAME);
     }
 
 private:

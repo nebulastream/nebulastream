@@ -60,9 +60,16 @@ struct AggregationLogicalFunctionTypeTrait
 {
     Identifier aggregationName;
     std::optional<NESType> resultScalarType;
+    bool acceptsAsterisk = false;
 };
 
-/// Value representation produced when an aggregation functor (`SUM`, `COUNT`, `AVG`, etc.) is applied
+/// Optional marker trait attached to aggregation `NESType`s that accept a wildcard `(*)` argument (e.g. `COUNT(*)`).
+struct WildcardAggregationTypeTrait
+{
+    bool operator==(const WildcardAggregationTypeTrait&) const = default;
+};
+
+/// Value representation produced when an aggregation type constructor (`SUM`, `COUNT`, `AVG`, etc.) is applied
 /// to an argument in SQL. Preserves compound child expressions so the query binder can desugar them
 /// into pre-aggregation projections uniformly for both built-in and plugin aggregations.
 struct BoundAggregationCall
@@ -97,17 +104,18 @@ public:
 
 namespace detail
 {
-[[nodiscard]] NESFunctor makeAggregationLogicalFunctionFunctorImpl(
+[[nodiscard]] NESTypeConstructor makeAggregationLogicalFunctionTypeConstructorImpl(
     std::string_view key,
     AggregationLogicalFunctionFn factory,
-    AggregationTypeInferenceFn inferAggregateType);
+    AggregationTypeInferenceFn inferAggregateType,
+    bool acceptsAsterisk = false);
 }
 
-template <auto CreateFn, auto InferAggregateFn>
-[[nodiscard]] NESFunctor aggregationLogicalFunctionFunctor(std::string_view name)
+template <auto CreateFn, auto InferAggregateFn, bool AcceptsAsterisk = false>
+[[nodiscard]] NESTypeConstructor aggregationLogicalFunctionTypeConstructor(std::string_view name)
 {
-    static const NESFunctor instance = detail::makeAggregationLogicalFunctionFunctorImpl(
-        name, AggregationLogicalFunctionFn{CreateFn}, AggregationTypeInferenceFn{InferAggregateFn});
+    static const NESTypeConstructor instance = detail::makeAggregationLogicalFunctionTypeConstructorImpl(
+        name, AggregationLogicalFunctionFn{CreateFn}, AggregationTypeInferenceFn{InferAggregateFn}, AcceptsAsterisk);
     return instance;
 }
 

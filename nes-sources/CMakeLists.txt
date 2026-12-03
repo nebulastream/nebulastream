@@ -36,7 +36,7 @@ create_runtime_registry(Source nes-sources
 
 create_runtime_registry(SourceConfigSchema nes-sources
         ENTRY_TEMPLATE "[] { return \${PLUGIN_NAME}::getConfigSchema(); }"
-        FUNCTOR_TEMPLATE "makeSourceConfigSchemaFunctor(\"\${KEY}\", [] { return \${PLUGIN_NAME}::getConfigSchema(); })"
+        TYPE_CONSTRUCTOR_TEMPLATE "makeSourceConfigSchemaTypeConstructor(\"\${KEY}\", [] { return \${PLUGIN_NAME}::getConfigSchema(); })"
         HEADER_TEMPLATE "\${PLUGIN_NAME}.hpp"
         INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/private)
 

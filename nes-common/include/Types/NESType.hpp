@@ -23,6 +23,9 @@
 #include <optional>
 #include <ostream>
 #include <span>
+#include <sstream>
+#include <string>
+#include <string_view>
 #include <type_traits>
 #include <typeindex>
 #include <unordered_map>
@@ -35,6 +38,7 @@
 #include <Schema/SchemaFwd.hpp>
 #include <Util/Any.hpp>
 #include <Util/Logger/Formatter.hpp>
+#include <nameof.hpp>
 #include <ErrorHandling.hpp>
 
 namespace NES
@@ -61,16 +65,16 @@ class NESParametrizedTypeClass;
 class NamedNESParametrizedTypeClass;
 class NESTypeParameter;
 class NESOptionalTypeParameter;
-class NESFunctorParameter;
-class NESOptionalFunctorParameter;
+class NESTypeConstructorParameter;
+class NESOptionalTypeConstructorParameter;
 template <typename T>
 class NESNonTypeParameter;
 class QualifiedErasedNESTypeParameter;
 class ExpectedNESTypeArguments;
 class InstantiatedNESTypeParameter;
 class InstantiatedNESTypeParameters;
-class NESFunctor;
-class NamedNESFunctor;
+class NESTypeConstructor;
+class NamedNESTypeConstructor;
 
 namespace detail
 {
@@ -109,6 +113,23 @@ concept HasCustomEqualsValue = requires(const T& self, const ExplicitAny& lhs, c
     { self.equalsValue(lhs, rhs) } -> std::convertible_to<bool>;
 };
 
+template <typename T>
+concept HasToString = requires(const T& self) {
+    { self.toString() } -> std::convertible_to<std::string_view>;
+} || requires(const T& self) {
+    { self.toString() } -> std::convertible_to<std::string>;
+};
+
+template <typename T>
+concept HasOstreamOutput = requires(std::ostream& os, const T& self) {
+    { os << self } -> std::same_as<std::ostream&>;
+};
+
+template <typename T>
+concept HasTypeName = requires {
+    { T::NAME } -> std::convertible_to<std::string_view>;
+};
+
 template <
     typename T,
     bool IsRawConstructible = RawConstructibleNESTypeImpl<T>,
@@ -144,6 +165,7 @@ struct ErasedNESType
     [[nodiscard]] virtual std::expected<ExplicitAny, Exception> constructRaw(const NESValueParameters& params) const = 0;
     [[nodiscard]] virtual bool equals(const ErasedNESType& other) const = 0;
     [[nodiscard]] virtual bool equalsValue(const ExplicitAny& lhs, const ExplicitAny& rhs) const = 0;
+    [[nodiscard]] virtual std::string toString() const = 0;
 };
 
 template <typename T>
@@ -159,6 +181,11 @@ struct NESValueImpl;
 template <typename T>
 concept NESTypeConcept
     = (!std::same_as<std::remove_cvref_t<T>, NESType>) && std::equality_comparable<std::remove_cvref_t<T>>;
+
+namespace detail
+{
+[[nodiscard]] const ExplicitAny* tryFindExternalTypeTrait(const NESType& type, std::type_index traitType) noexcept;
+}
 
 /// A fully instantiated type (comparable to a fully instantiated template in C++).
 /// For example, `FixedSizeArray<VARCHAR, 5>`, `DataType(INT32, NOT_NULLABLE)`, or `OpenVinoModel`.
@@ -191,13 +218,16 @@ public:
     [[nodiscard]] const std::remove_cvref_t<TypeTrait>* tryGetTypeTrait() const noexcept
     {
         using CleanTypeTrait = std::remove_cvref_t<TypeTrait>;
-        if (typeTraits == nullptr)
+        if (typeTraits != nullptr)
         {
-            return nullptr;
+            if (const auto it = typeTraits->find(std::type_index{typeid(CleanTypeTrait)}); it != typeTraits->end())
+            {
+                return it->second.tryGetAs<CleanTypeTrait>();
+            }
         }
-        if (const auto it = typeTraits->find(std::type_index{typeid(CleanTypeTrait)}); it != typeTraits->end())
+        if (const auto* external = detail::tryFindExternalTypeTrait(*this, std::type_index{typeid(CleanTypeTrait)}))
         {
-            return it->second.tryGetAs<CleanTypeTrait>();
+            return external->tryGetAs<CleanTypeTrait>();
         }
         return nullptr;
     }
@@ -216,6 +246,8 @@ public:
 
     [[nodiscard]] bool operator==(const NESType& other) const;
     [[nodiscard]] bool equalsValue(const ExplicitAny& lhs, const ExplicitAny& rhs) const;
+    [[nodiscard]] std::string toString() const;
+    friend std::ostream& operator<<(std::ostream& os, const NESType& obj);
 };
 
 /// A type with an explicit name, considered NOT equal to a type with the same structure but a different name.
@@ -309,41 +341,41 @@ public:
 
 namespace detail
 {
-struct ErasedNESFunctor
+struct ErasedNESTypeConstructor
 {
-    virtual ~ErasedNESFunctor() = default;
+    virtual ~ErasedNESTypeConstructor() = default;
     [[nodiscard]] virtual std::expected<NESType, Exception> instantiateRaw(const NESTypeParameters& params) const = 0;
     [[nodiscard]] virtual const std::optional<ExpectedNESTypeArguments>& getExpectedArguments() const noexcept = 0;
     [[nodiscard]] virtual const ExplicitAny* tryGetRegistryEntry() const noexcept = 0;
-    [[nodiscard]] virtual bool equals(const ErasedNESFunctor& other) const = 0;
+    [[nodiscard]] virtual bool equals(const ErasedNESTypeConstructor& other) const = 0;
 };
 
 template <typename T>
-concept RawFunctorImpl = requires(const std::remove_cvref_t<T>& self, const NESTypeParameters& params) {
+concept RawTypeConstructorImpl = requires(const std::remove_cvref_t<T>& self, const NESTypeParameters& params) {
     { self.instantiate(params) } -> std::same_as<std::expected<NESType, Exception>>;
 };
 
 template <typename T>
-concept SchemaFunctorImpl = requires(const std::remove_cvref_t<T>& self, const InstantiatedNESTypeParameters& params) {
+concept SchemaTypeConstructorImpl = requires(const std::remove_cvref_t<T>& self, const InstantiatedNESTypeParameters& params) {
     self.getExpectedArguments();
     { self.instantiate(params) } -> std::same_as<std::expected<NESType, Exception>>;
 };
 }
 
 template <typename T>
-concept NESFunctorConcept = (!std::same_as<std::remove_cvref_t<T>, NESFunctor>)
+concept NESTypeConstructorConcept = (!std::same_as<std::remove_cvref_t<T>, NESTypeConstructor>)
     && std::equality_comparable<std::remove_cvref_t<T>>
-    && (detail::RawFunctorImpl<T> || detail::SchemaFunctorImpl<T>);
+    && (detail::RawTypeConstructorImpl<T> || detail::SchemaTypeConstructorImpl<T>);
 
 /// A type constructor (possibly nullary).
 /// Example: `FixedSizeArray` taking `(ELEMENT_TYPE: ScalarDatatype, SIZE: IntegerDatatype)`, or nullary `OPENVINO_MODEL`.
-class NESFunctor
+class NESTypeConstructor
 {
-    std::shared_ptr<const detail::ErasedNESFunctor> self;
+    std::shared_ptr<const detail::ErasedNESTypeConstructor> self;
 
 public:
-    template <NESFunctorConcept T>
-    explicit NESFunctor(T functorImpl);
+    template <NESTypeConstructorConcept T>
+    explicit NESTypeConstructor(T typeConstructorImpl);
 
     [[nodiscard]] std::expected<NESType, Exception> instantiate(const NESTypeParameters& params) const;
     [[nodiscard]] std::expected<NESType, Exception> instantiate() const;
@@ -355,29 +387,29 @@ public:
     template <typename EntryT>
     [[nodiscard]] const std::remove_cvref_t<EntryT>* tryGetRegistryEntryAs() const noexcept;
 
-    [[nodiscard]] bool operator==(const NESFunctor& other) const;
+    [[nodiscard]] bool operator==(const NESTypeConstructor& other) const;
 };
 
-class NamedNESFunctor
+class NamedNESTypeConstructor
 {
     QualifiedIdentifier name;
-    NESFunctor underlyingFunctor;
+    NESTypeConstructor underlyingTypeConstructor;
 
 public:
-    NamedNESFunctor(QualifiedIdentifier name, NESFunctor underlyingFunctor);
+    NamedNESTypeConstructor(QualifiedIdentifier name, NESTypeConstructor underlyingTypeConstructor);
 
     [[nodiscard]] const QualifiedIdentifier& getFullyQualifiedName() const;
-    [[nodiscard]] const NESFunctor& getUnderlyingFunctor() const;
+    [[nodiscard]] const NESTypeConstructor& getUnderlyingTypeConstructor() const;
     [[nodiscard]] std::expected<NESType, Exception> instantiate(const NESTypeParameters& params) const;
     [[nodiscard]] std::expected<NESType, Exception> instantiate() const;
-    [[nodiscard]] bool operator==(const NamedNESFunctor& other) const;
-    friend std::ostream& operator<<(std::ostream& os, const NamedNESFunctor& obj);
+    [[nodiscard]] bool operator==(const NamedNESTypeConstructor& other) const;
+    friend std::ostream& operator<<(std::ostream& os, const NamedNESTypeConstructor& obj);
 };
 
 class NamedNESTypeParameter
 {
 public:
-    using Element = std::variant<NESType, NESValue, NESFunctor>;
+    using Element = std::variant<NESType, NESValue, NESTypeConstructor>;
 
 private:
     Element value;
@@ -388,23 +420,23 @@ public:
     NamedNESTypeParameter(NESType type, QualifiedIdentifier name);
     NamedNESTypeParameter(QualifiedIdentifier name, NESValue val);
     NamedNESTypeParameter(NESValue val, QualifiedIdentifier name);
-    NamedNESTypeParameter(QualifiedIdentifier name, NESFunctor functor);
-    NamedNESTypeParameter(NESFunctor functor, QualifiedIdentifier name);
+    NamedNESTypeParameter(QualifiedIdentifier name, NESTypeConstructor typeConstructor);
+    NamedNESTypeParameter(NESTypeConstructor typeConstructor, QualifiedIdentifier name);
     NamedNESTypeParameter(QualifiedIdentifier name, Element param);
 
     [[nodiscard]] const QualifiedIdentifier& getFullyQualifiedName() const;
     [[nodiscard]] bool isType() const noexcept;
     [[nodiscard]] bool isValue() const noexcept;
-    [[nodiscard]] bool isFunctor() const noexcept;
+    [[nodiscard]] bool isTypeConstructor() const noexcept;
     [[nodiscard]] const NESType* tryGetType() const noexcept;
     [[nodiscard]] const NESValue* tryGetValue() const noexcept;
-    [[nodiscard]] const NESFunctor* tryGetFunctor() const noexcept;
+    [[nodiscard]] const NESTypeConstructor* tryGetTypeConstructor() const noexcept;
     [[nodiscard]] const Element& getUnderlying() const noexcept;
     [[nodiscard]] bool operator==(const NamedNESTypeParameter& other) const;
     friend std::ostream& operator<<(std::ostream& os, const NamedNESTypeParameter& obj);
 };
 
-/// Positional or named type/non-type/higher-kinded functor arguments passed to a `NESFunctor` or `NESParametrizedTypeClass`.
+/// Positional or named type/non-type/higher-kinded type constructor arguments passed to a `NESTypeConstructor` or `NESParametrizedTypeClass`.
 class NESTypeParameters
 {
 public:
@@ -421,7 +453,7 @@ public:
 
     static NESTypeParameters fromTypes(std::vector<NESType> types);
     static NESTypeParameters fromValues(std::vector<NESValue> values);
-    static NESTypeParameters fromFunctors(std::vector<NESFunctor> functors);
+    static NESTypeParameters fromTypeConstructors(std::vector<NESTypeConstructor> typeConstructors);
     static NESTypeParameters named(Schema<NamedNESTypeParameter, Ordered> params);
 
     [[nodiscard]] bool isNamed() const noexcept;
@@ -431,11 +463,11 @@ public:
     [[nodiscard]] std::optional<Element> at(size_t index) const;
     [[nodiscard]] std::optional<NESType> getTypeAt(size_t index) const;
     [[nodiscard]] std::optional<NESValue> getValueAt(size_t index) const;
-    [[nodiscard]] std::optional<NESFunctor> getFunctorAt(size_t index) const;
+    [[nodiscard]] std::optional<NESTypeConstructor> getTypeConstructorAt(size_t index) const;
     [[nodiscard]] std::optional<NamedNESTypeParameter> getByName(const QualifiedIdentifier& name) const;
     [[nodiscard]] std::optional<NESType> getTypeByName(const QualifiedIdentifier& name) const;
     [[nodiscard]] std::optional<NESValue> getValueByName(const QualifiedIdentifier& name) const;
-    [[nodiscard]] std::optional<NESFunctor> getFunctorByName(const QualifiedIdentifier& name) const;
+    [[nodiscard]] std::optional<NESTypeConstructor> getTypeConstructorByName(const QualifiedIdentifier& name) const;
     [[nodiscard]] const Schema<NamedNESTypeParameter, Ordered>* tryGetNamedSchema() const noexcept;
     [[nodiscard]] const std::vector<Element>* tryGetPositional() const noexcept;
 
@@ -560,8 +592,8 @@ public:
     [[nodiscard]] bool operator==(const NESTypeClassParameters& other) const = default;
 };
 
-/// Address-based identity of a declared `NESTypeParameter`, `NESOptionalTypeParameter`, `NESFunctorParameter`,
-/// `NESOptionalFunctorParameter`, `NESNonTypeParameter<T>`, or `NESValueParameter<T>` instance (mirroring `ConfigFieldId` in
+/// Address-based identity of a declared `NESTypeParameter`, `NESOptionalTypeParameter`, `NESTypeConstructorParameter`,
+/// `NESOptionalTypeConstructorParameter`, `NESNonTypeParameter<T>`, or `NESValueParameter<T>` instance (mirroring `ConfigFieldId` in
 /// `nes-configurations`). Parameter declarations are non-copyable and non-movable so each declaration's address uniquely identifies it.
 class NESParameterId
 {
@@ -570,8 +602,8 @@ class NESParameterId
 public:
     explicit NESParameterId(const NESTypeParameter& param) noexcept;
     explicit NESParameterId(const NESOptionalTypeParameter& param) noexcept;
-    explicit NESParameterId(const NESFunctorParameter& param) noexcept;
-    explicit NESParameterId(const NESOptionalFunctorParameter& param) noexcept;
+    explicit NESParameterId(const NESTypeConstructorParameter& param) noexcept;
+    explicit NESParameterId(const NESOptionalTypeConstructorParameter& param) noexcept;
 
     template <typename T>
     /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) - a parameter instance's identity is its address
@@ -601,7 +633,7 @@ struct NESParameterIdHash
 }
 
 /// Declares a single formal type parameter (`typename T` constrained by a `NESTypeClass`, optionally with a default `NESType`).
-/// Declared once per plugin/functor and passed directly to `InstantiatedNESTypeParameters::get(PARAM)`.
+/// Declared once per plugin/type constructor and passed directly to `InstantiatedNESTypeParameters::get(PARAM)`.
 class NESTypeParameter
 {
     Identifier name;
@@ -653,62 +685,62 @@ public:
     [[nodiscard]] const std::function<NESTypeClass()>& getConstraintSupplier() const noexcept { return constraintSupplier; }
 };
 
-/// Declares a higher-kinded formal functor parameter (`template <...> typename F`), allowing functors and parameterized
-/// type classes (e.g. `ClosedBinaryFunction(Add)`) to accept unapplied `NESFunctor`s directly via `params.get(PARAM) -> NESFunctor`.
-class NESFunctorParameter
+/// Declares a higher-kinded formal type constructor parameter (`template <...> typename F`), allowing type constructors and parameterized
+/// type classes (e.g. `ClosedBinaryFunction(Add)`) to accept unapplied `NESTypeConstructor`s directly via `params.get(PARAM) -> NESTypeConstructor`.
+class NESTypeConstructorParameter
 {
     Identifier name;
     std::string description;
-    std::function<std::expected<NESFunctor, Exception>(const NESFunctor&)> validator;
-    std::optional<std::function<NESFunctor()>> defaultSupplier;
+    std::function<std::expected<NESTypeConstructor, Exception>(const NESTypeConstructor&)> validator;
+    std::optional<std::function<NESTypeConstructor()>> defaultSupplier;
 
 public:
-    NESFunctorParameter(Identifier name, std::string description);
-    NESFunctorParameter(
+    NESTypeConstructorParameter(Identifier name, std::string description);
+    NESTypeConstructorParameter(
         Identifier name,
         std::string description,
-        std::function<std::expected<NESFunctor, Exception>(const NESFunctor&)> validator);
-    NESFunctorParameter(Identifier name, std::string description, NESFunctor defaultFunctor);
-    NESFunctorParameter(Identifier name, std::string description, std::function<NESFunctor()> defaultSupplier);
+        std::function<std::expected<NESTypeConstructor, Exception>(const NESTypeConstructor&)> validator);
+    NESTypeConstructorParameter(Identifier name, std::string description, NESTypeConstructor defaultTypeConstructor);
+    NESTypeConstructorParameter(Identifier name, std::string description, std::function<NESTypeConstructor()> defaultSupplier);
 
-    NESFunctorParameter(const NESFunctorParameter&) = delete;
-    NESFunctorParameter(NESFunctorParameter&&) noexcept = delete;
-    NESFunctorParameter& operator=(const NESFunctorParameter&) = delete;
-    NESFunctorParameter& operator=(NESFunctorParameter&&) noexcept = delete;
-    ~NESFunctorParameter() = default;
+    NESTypeConstructorParameter(const NESTypeConstructorParameter&) = delete;
+    NESTypeConstructorParameter(NESTypeConstructorParameter&&) noexcept = delete;
+    NESTypeConstructorParameter& operator=(const NESTypeConstructorParameter&) = delete;
+    NESTypeConstructorParameter& operator=(NESTypeConstructorParameter&&) noexcept = delete;
+    ~NESTypeConstructorParameter() = default;
 
     [[nodiscard]] const Identifier& getName() const noexcept { return name; }
     [[nodiscard]] std::string_view getDescription() const noexcept { return description; }
-    [[nodiscard]] const std::function<std::expected<NESFunctor, Exception>(const NESFunctor&)>& getValidator() const noexcept
+    [[nodiscard]] const std::function<std::expected<NESTypeConstructor, Exception>(const NESTypeConstructor&)>& getValidator() const noexcept
     {
         return validator;
     }
-    [[nodiscard]] const std::optional<std::function<NESFunctor()>>& getDefaultSupplier() const noexcept { return defaultSupplier; }
+    [[nodiscard]] const std::optional<std::function<NESTypeConstructor()>>& getDefaultSupplier() const noexcept { return defaultSupplier; }
 };
 
-/// Declares an optional higher-kinded functor parameter with no default, yielding `std::optional<NESFunctor>` from `params.get(PARAM)`.
-class NESOptionalFunctorParameter
+/// Declares an optional higher-kinded type constructor parameter with no default, yielding `std::optional<NESTypeConstructor>` from `params.get(PARAM)`.
+class NESOptionalTypeConstructorParameter
 {
     Identifier name;
     std::string description;
-    std::function<std::expected<NESFunctor, Exception>(const NESFunctor&)> validator;
+    std::function<std::expected<NESTypeConstructor, Exception>(const NESTypeConstructor&)> validator;
 
 public:
-    NESOptionalFunctorParameter(Identifier name, std::string description);
-    NESOptionalFunctorParameter(
+    NESOptionalTypeConstructorParameter(Identifier name, std::string description);
+    NESOptionalTypeConstructorParameter(
         Identifier name,
         std::string description,
-        std::function<std::expected<NESFunctor, Exception>(const NESFunctor&)> validator);
+        std::function<std::expected<NESTypeConstructor, Exception>(const NESTypeConstructor&)> validator);
 
-    NESOptionalFunctorParameter(const NESOptionalFunctorParameter&) = delete;
-    NESOptionalFunctorParameter(NESOptionalFunctorParameter&&) noexcept = delete;
-    NESOptionalFunctorParameter& operator=(const NESOptionalFunctorParameter&) = delete;
-    NESOptionalFunctorParameter& operator=(NESOptionalFunctorParameter&&) noexcept = delete;
-    ~NESOptionalFunctorParameter() = default;
+    NESOptionalTypeConstructorParameter(const NESOptionalTypeConstructorParameter&) = delete;
+    NESOptionalTypeConstructorParameter(NESOptionalTypeConstructorParameter&&) noexcept = delete;
+    NESOptionalTypeConstructorParameter& operator=(const NESOptionalTypeConstructorParameter&) = delete;
+    NESOptionalTypeConstructorParameter& operator=(NESOptionalTypeConstructorParameter&&) noexcept = delete;
+    ~NESOptionalTypeConstructorParameter() = default;
 
     [[nodiscard]] const Identifier& getName() const noexcept { return name; }
     [[nodiscard]] std::string_view getDescription() const noexcept { return description; }
-    [[nodiscard]] const std::function<std::expected<NESFunctor, Exception>(const NESFunctor&)>& getValidator() const noexcept
+    [[nodiscard]] const std::function<std::expected<NESTypeConstructor, Exception>(const NESTypeConstructor&)>& getValidator() const noexcept
     {
         return validator;
     }
@@ -735,7 +767,7 @@ std::expected<T, Exception> defaultExtractFromNESValue(const NESValue& val, cons
 }
 
 /// Declares a single formal non-type value parameter (`T V` constrained by a `NESTypeClass` and lowered via `factory`).
-/// Declared once per plugin/functor and passed directly to `InstantiatedNESTypeParameters::get(PARAM) -> T`.
+/// Declared once per plugin/type constructor and passed directly to `InstantiatedNESTypeParameters::get(PARAM) -> T`.
 template <typename T = NESValue>
 class NESNonTypeParameter
 {
@@ -817,8 +849,8 @@ public:
     [[nodiscard]] const std::optional<std::function<T()>>& getDefaultSupplier() const noexcept { return defaultSupplier; }
 };
 
-/// Type-erased view of a `NESTypeParameter`, `NESOptionalTypeParameter`, `NESFunctorParameter`,
-/// `NESOptionalFunctorParameter`, or `NESNonTypeParameter<T>` stored in `Schema`.
+/// Type-erased view of a `NESTypeParameter`, `NESOptionalTypeParameter`, `NESTypeConstructorParameter`,
+/// `NESOptionalTypeConstructorParameter`, or `NESNonTypeParameter<T>` stored in `Schema`.
 class QualifiedErasedNESTypeParameter
 {
 public:
@@ -826,7 +858,7 @@ public:
     {
         TypeParameter,
         ValueParameter,
-        FunctorParameter,
+        TypeConstructorParameter,
     };
 
 private:
@@ -864,7 +896,7 @@ public:
     friend std::ostream& operator<<(std::ostream& os, const QualifiedErasedNESTypeParameter& obj);
 };
 
-/// Single instantiated type/non-type/functor parameter entry in `Schema<InstantiatedNESTypeParameter, Ordered>`.
+/// Single instantiated type/non-type/type constructor parameter entry in `Schema<InstantiatedNESTypeParameter, Ordered>`.
 class InstantiatedNESTypeParameter
 {
     QualifiedIdentifier name;
@@ -881,7 +913,7 @@ public:
     friend std::ostream& operator<<(std::ostream& os, const InstantiatedNESTypeParameter& obj);
 };
 
-/// Validated, typed parameter map handed to functor and parameterized type-class `instantiate(...)` implementations,
+/// Validated, typed parameter map handed to type constructor and parameterized type-class `instantiate(...)` implementations,
 /// providing type-safe lookup directly via the declared parameter objects (`params.get(ELEMENT_TYPE)`, `params.get(SIZE)`).
 class InstantiatedNESTypeParameters
 {
@@ -893,8 +925,8 @@ public:
 
     [[nodiscard]] NESType get(const NESTypeParameter& param) const;
     [[nodiscard]] std::optional<NESType> get(const NESOptionalTypeParameter& param) const;
-    [[nodiscard]] NESFunctor get(const NESFunctorParameter& param) const;
-    [[nodiscard]] std::optional<NESFunctor> get(const NESOptionalFunctorParameter& param) const;
+    [[nodiscard]] NESTypeConstructor get(const NESTypeConstructorParameter& param) const;
+    [[nodiscard]] std::optional<NESTypeConstructor> get(const NESOptionalTypeConstructorParameter& param) const;
 
     template <typename T>
     [[nodiscard]] T get(const NESNonTypeParameter<T>& param) const
@@ -940,8 +972,8 @@ constexpr bool IsNESNonTypeParameter<NESNonTypeParameter<R>> = true;
 template <typename C>
 concept NESTypeSchemaComponent = std::same_as<std::remove_cvref_t<C>, NESTypeParameter>
     || std::same_as<std::remove_cvref_t<C>, NESOptionalTypeParameter>
-    || std::same_as<std::remove_cvref_t<C>, NESFunctorParameter>
-    || std::same_as<std::remove_cvref_t<C>, NESOptionalFunctorParameter>
+    || std::same_as<std::remove_cvref_t<C>, NESTypeConstructorParameter>
+    || std::same_as<std::remove_cvref_t<C>, NESOptionalTypeConstructorParameter>
     || IsNESNonTypeParameter<std::remove_cvref_t<C>>
     || std::same_as<std::remove_cvref_t<C>, ExpectedNESTypeArguments>;
 
@@ -955,7 +987,7 @@ inline std::string_view describeTypeArgumentKind(const NESTypeParameters::Elemen
     {
         return "value";
     }
-    return "functor";
+    return "type constructor";
 }
 
 inline std::vector<QualifiedErasedNESTypeParameter>
@@ -1023,51 +1055,51 @@ collectErasedTypeParameters(const std::optional<Identifier>& prefix, const NESOp
 }
 
 inline std::vector<QualifiedErasedNESTypeParameter>
-collectErasedTypeParameters(const std::optional<Identifier>& prefix, const NESFunctorParameter& param)
+collectErasedTypeParameters(const std::optional<Identifier>& prefix, const NESTypeConstructorParameter& param)
 {
     const QualifiedIdentifier fqName = prefix.has_value() ? QualifiedIdentifier{QualifiedIdentifier::create(*prefix, param.getName())}
                                                           : QualifiedIdentifier{QualifiedIdentifier::create(param.getName())};
     return {QualifiedErasedNESTypeParameter{
         fqName,
         NESParameterId{param},
-        QualifiedErasedNESTypeParameter::Kind::FunctorParameter,
+        QualifiedErasedNESTypeParameter::Kind::TypeConstructorParameter,
         &NESTypeClass::any,
         [validator = param.getValidator(), fqName](const NESTypeParameters::Element& arg) -> std::expected<ExplicitAny, Exception>
         {
-            const auto* functorPtr = std::get_if<NESFunctor>(&arg);
-            if (functorPtr == nullptr)
+            const auto* typeConstructorPtr = std::get_if<NESTypeConstructor>(&arg);
+            if (typeConstructorPtr == nullptr)
             {
                 return std::unexpected{TypeInferenceException(
-                    "Parameter '{}' expects a functor argument, but received a {}", fqName, describeTypeArgumentKind(arg))};
+                    "Parameter '{}' expects a type constructor argument, but received a {}", fqName, describeTypeArgumentKind(arg))};
             }
-            return validator(*functorPtr).transform([](NESFunctor&& f) { return ExplicitAny::create(std::move(f)); });
+            return validator(*typeConstructorPtr).transform([](NESTypeConstructor&& f) { return ExplicitAny::create(std::move(f)); });
         },
         param.getDefaultSupplier().transform(
-            [](std::function<NESFunctor()> sup) -> std::function<ExplicitAny()>
+            [](std::function<NESTypeConstructor()> sup) -> std::function<ExplicitAny()>
             { return [sup = std::move(sup)] { return ExplicitAny::create(sup()); }; }),
         /*optionalWithoutDefault=*/false,
         std::string{param.getDescription()}}};
 }
 
 inline std::vector<QualifiedErasedNESTypeParameter>
-collectErasedTypeParameters(const std::optional<Identifier>& prefix, const NESOptionalFunctorParameter& param)
+collectErasedTypeParameters(const std::optional<Identifier>& prefix, const NESOptionalTypeConstructorParameter& param)
 {
     const QualifiedIdentifier fqName = prefix.has_value() ? QualifiedIdentifier{QualifiedIdentifier::create(*prefix, param.getName())}
                                                           : QualifiedIdentifier{QualifiedIdentifier::create(param.getName())};
     return {QualifiedErasedNESTypeParameter{
         fqName,
         NESParameterId{param},
-        QualifiedErasedNESTypeParameter::Kind::FunctorParameter,
+        QualifiedErasedNESTypeParameter::Kind::TypeConstructorParameter,
         &NESTypeClass::any,
         [validator = param.getValidator(), fqName](const NESTypeParameters::Element& arg) -> std::expected<ExplicitAny, Exception>
         {
-            const auto* functorPtr = std::get_if<NESFunctor>(&arg);
-            if (functorPtr == nullptr)
+            const auto* typeConstructorPtr = std::get_if<NESTypeConstructor>(&arg);
+            if (typeConstructorPtr == nullptr)
             {
                 return std::unexpected{TypeInferenceException(
-                    "Parameter '{}' expects a functor argument, but received a {}", fqName, describeTypeArgumentKind(arg))};
+                    "Parameter '{}' expects a type constructor argument, but received a {}", fqName, describeTypeArgumentKind(arg))};
             }
-            return validator(*functorPtr).transform([](NESFunctor&& f) { return ExplicitAny::create(std::move(f)); });
+            return validator(*typeConstructorPtr).transform([](NESTypeConstructor&& f) { return ExplicitAny::create(std::move(f)); });
         },
         std::nullopt,
         /*optionalWithoutDefault=*/true,
@@ -1648,6 +1680,28 @@ struct NESTypeModel final : ErasedNESType
             return false;
         }
     }
+
+    [[nodiscard]] std::string toString() const override
+    {
+        if constexpr (HasToString<T>)
+        {
+            return std::string{impl.toString()};
+        }
+        else if constexpr (HasOstreamOutput<T>)
+        {
+            std::ostringstream oss;
+            oss << impl;
+            return oss.str();
+        }
+        else if constexpr (HasTypeName<T>)
+        {
+            return std::string{std::string_view{T::NAME}};
+        }
+        else
+        {
+            return std::string{nameof::nameof_short_type<T>()};
+        }
+    }
 };
 }
 
@@ -1681,8 +1735,8 @@ concept HasRegistryEntry = requires(const T& self) {
     self.getRegistryEntry();
 };
 
-template <NESFunctorConcept T>
-struct NESFunctorModel final : ErasedNESFunctor
+template <NESTypeConstructorConcept T>
+struct NESTypeConstructorModel final : ErasedNESTypeConstructor
 {
     T impl;
     std::optional<ExpectedNESTypeArguments> expectedArguments;
@@ -1715,7 +1769,7 @@ struct NESFunctorModel final : ErasedNESFunctor
         }
     }
 
-    explicit NESFunctorModel(T impl)
+    explicit NESTypeConstructorModel(T impl)
         : impl(std::move(impl))
         , expectedArguments(extractExpectedArguments(this->impl))
         , registryEntry(extractRegistryEntry(this->impl))
@@ -1724,7 +1778,7 @@ struct NESFunctorModel final : ErasedNESFunctor
 
     [[nodiscard]] std::expected<NESType, Exception> instantiateRaw(const NESTypeParameters& params) const override
     {
-        if constexpr (SchemaFunctorImpl<T>)
+        if constexpr (SchemaTypeConstructorImpl<T>)
         {
             auto resolvedExp = expectedArguments->resolve(params);
             if (!resolvedExp.has_value())
@@ -1757,9 +1811,9 @@ struct NESFunctorModel final : ErasedNESFunctor
         return registryEntry.has_value() ? &*registryEntry : nullptr;
     }
 
-    [[nodiscard]] bool equals(const ErasedNESFunctor& other) const override
+    [[nodiscard]] bool equals(const ErasedNESTypeConstructor& other) const override
     {
-        if (const auto* otherModel = dynamic_cast<const NESFunctorModel<T>*>(&other))
+        if (const auto* otherModel = dynamic_cast<const NESTypeConstructorModel<T>*>(&other))
         {
             return impl == otherModel->impl;
         }
@@ -1768,19 +1822,19 @@ struct NESFunctorModel final : ErasedNESFunctor
 };
 }
 
-template <NESFunctorConcept T>
-NESFunctor::NESFunctor(T functorImpl)
-    : self(std::make_shared<detail::NESFunctorModel<std::remove_cvref_t<T>>>(std::move(functorImpl)))
+template <NESTypeConstructorConcept T>
+NESTypeConstructor::NESTypeConstructor(T typeConstructorImpl)
+    : self(std::make_shared<detail::NESTypeConstructorModel<std::remove_cvref_t<T>>>(std::move(typeConstructorImpl)))
 {
 }
 
 template <typename T>
-const std::remove_cvref_t<T>* NESFunctor::tryGetAs() const noexcept
+const std::remove_cvref_t<T>* NESTypeConstructor::tryGetAs() const noexcept
 {
     using CleanT = std::remove_cvref_t<T>;
-    if constexpr (NESFunctorConcept<CleanT>)
+    if constexpr (NESTypeConstructorConcept<CleanT>)
     {
-        if (const auto* model = dynamic_cast<const detail::NESFunctorModel<CleanT>*>(self.get()))
+        if (const auto* model = dynamic_cast<const detail::NESTypeConstructorModel<CleanT>*>(self.get()))
         {
             return &model->impl;
         }
@@ -1789,10 +1843,10 @@ const std::remove_cvref_t<T>* NESFunctor::tryGetAs() const noexcept
 }
 
 template <typename EntryT>
-const std::remove_cvref_t<EntryT>* NESFunctor::tryGetRegistryEntryAs() const noexcept
+const std::remove_cvref_t<EntryT>* NESTypeConstructor::tryGetRegistryEntryAs() const noexcept
 {
     using CleanEntryT = std::remove_cvref_t<EntryT>;
-    if constexpr (std::same_as<CleanEntryT, NESFunctor>)
+    if constexpr (std::same_as<CleanEntryT, NESTypeConstructor>)
     {
         return this;
     }
@@ -1897,14 +1951,23 @@ struct std::hash<NES::InstantiatedNESValueParameter>
 };
 
 template <>
-struct std::hash<NES::NamedNESFunctor>
+struct std::hash<NES::NamedNESTypeConstructor>
 {
-    size_t operator()(const NES::NamedNESFunctor& val) const noexcept
+    size_t operator()(const NES::NamedNESTypeConstructor& val) const noexcept
     {
         return std::hash<NES::QualifiedIdentifier>{}(val.getFullyQualifiedName());
     }
 };
 /// NOLINTEND(cert-dcl58-cpp)
+
+template <>
+struct fmt::formatter<NES::NESType> : fmt::formatter<std::string_view>
+{
+    auto format(const NES::NESType& type, fmt::format_context& ctx) const -> decltype(ctx.out())
+    {
+        return fmt::formatter<std::string_view>::format(type.toString(), ctx);
+    }
+};
 
 FMT_OSTREAM(NES::NamedNESType);
 FMT_OSTREAM(NES::NamedNESValue);
@@ -1916,4 +1979,4 @@ FMT_OSTREAM(NES::QualifiedErasedNESTypeParameter);
 FMT_OSTREAM(NES::InstantiatedNESTypeParameter);
 FMT_OSTREAM(NES::QualifiedErasedNESValueParameter);
 FMT_OSTREAM(NES::InstantiatedNESValueParameter);
-FMT_OSTREAM(NES::NamedNESFunctor);
+FMT_OSTREAM(NES::NamedNESTypeConstructor);

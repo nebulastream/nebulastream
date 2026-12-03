@@ -26,6 +26,8 @@ using LogicalFunctionUnreflectionRegistryReturnType = LogicalFunction;
 class LogicalFunctionUnreflectionRegistry
     : public UnreflectionRegistry<LogicalFunctionUnreflectionRegistry, std::string, LogicalFunctionUnreflectionRegistryReturnType>
 {
+public:
+    static LogicalFunctionUnreflectionRegistry& instance();
 };
 
 }

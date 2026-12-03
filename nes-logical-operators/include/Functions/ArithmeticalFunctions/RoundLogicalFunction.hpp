@@ -50,9 +50,9 @@ public:
 
     static LogicalFunctionRegistryReturnType createRound(LogicalFunctionRegistryArguments arguments);
     [[nodiscard]] static std::expected<NESType, Exception> inferResultType(const NESType& input);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return logicalFunctionFunctor<&RoundLogicalFunction::createRound, &RoundLogicalFunction::inferResultType>(NAME);
+        return logicalFunctionTypeConstructor<&RoundLogicalFunction::createRound, &RoundLogicalFunction::inferResultType>(NAME);
     }
 
 private:

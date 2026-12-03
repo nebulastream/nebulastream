@@ -12,6 +12,7 @@
 
 add_source_files(nes-output-formatters
         DefaultValueSerializers.cpp
+        DefaultValueSerializerTypeTraits.cpp
         ValueSerializerRegistry.cpp
 )
 

@@ -79,7 +79,9 @@ void logProxy(const char* message, LogLevel logLevel);
 
 
 VarVal createNautilusMinValue(DataType::Type physicalType);
+VarVal createNautilusMinValue(const NESType& type);
 VarVal createNautilusMaxValue(DataType::Type physicalType);
+VarVal createNautilusMaxValue(const NESType& type);
 
 template <typename T>
 static VarVal createNautilusConstValue(T value, DataType::Type physicalType)

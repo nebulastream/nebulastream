@@ -20,6 +20,12 @@
 
 namespace NES
 {
+AggregationLogicalFunctionUnreflectionRegistry& AggregationLogicalFunctionUnreflectionRegistry::instance()
+{
+    static AggregationLogicalFunctionUnreflectionRegistry inst;
+    return inst;
+}
+
 Reflected Reflector<TypedWindowAggregationLogicalFunction<>>::operator()(
     const TypedWindowAggregationLogicalFunction<>& function, const ReflectionContext& context) const
 {

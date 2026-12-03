@@ -51,9 +51,9 @@ public:
 
     static LogicalFunctionRegistryReturnType createPow(LogicalFunctionRegistryArguments arguments);
     [[nodiscard]] static std::expected<NESType, Exception> inferResultType(const NESType& left, const NESType& right);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return logicalFunctionFunctor<&PowLogicalFunction::createPow, &PowLogicalFunction::inferResultType>(NAME);
+        return logicalFunctionTypeConstructor<&PowLogicalFunction::createPow, &PowLogicalFunction::inferResultType>(NAME);
     }
 
 private:

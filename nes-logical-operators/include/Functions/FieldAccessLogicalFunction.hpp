@@ -60,9 +60,9 @@ public:
     [[nodiscard]] std::string explain(ExplainVerbosity verbosity) const;
 
     static LogicalFunctionRegistryReturnType createFieldAccess(LogicalFunctionRegistryArguments arguments);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return internalLogicalFunctionFunctor<&FieldAccessLogicalFunction::createFieldAccess>(NAME);
+        return internalLogicalFunctionTypeConstructor<&FieldAccessLogicalFunction::createFieldAccess>(NAME);
     }
 
 private:

@@ -81,9 +81,9 @@ public:
         return entries.try_emplace(internalKey(name), std::move(entry)).second;
     }
 
-    [[nodiscard]] bool addFunctor(const KeyTypeT& name, NamedNESFunctor functor)
+    [[nodiscard]] bool addTypeConstructor(const KeyTypeT& name, NamedNESTypeConstructor typeConstructor)
     {
-        return functors.try_emplace(internalKey(name), std::move(functor)).second;
+        return typeConstructors.try_emplace(internalKey(name), std::move(typeConstructor)).second;
     }
 
     [[nodiscard]] bool contains(const KeyTypeT& name) const { return entries.contains(internalKey(name)); }
@@ -98,9 +98,9 @@ public:
         return std::nullopt;
     }
 
-    [[nodiscard]] std::optional<NamedNESFunctor> findFunctor(const KeyTypeT& name) const
+    [[nodiscard]] std::optional<NamedNESTypeConstructor> findTypeConstructor(const KeyTypeT& name) const
     {
-        if (const auto it = functors.find(internalKey(name)); it != functors.end())
+        if (const auto it = typeConstructors.find(internalKey(name)); it != typeConstructors.end())
         {
             return it->second;
         }
@@ -115,17 +115,17 @@ public:
         return names;
     }
 
-    [[nodiscard]] std::vector<NamedNESFunctor> getRegisteredFunctors() const
+    [[nodiscard]] std::vector<NamedNESTypeConstructor> getRegisteredTypeConstructors() const
     {
-        std::vector<NamedNESFunctor> result;
-        result.reserve(functors.size());
-        std::ranges::transform(functors, std::back_inserter(result), [](const auto& entry) { return entry.second; });
+        std::vector<NamedNESTypeConstructor> result;
+        result.reserve(typeConstructors.size());
+        std::ranges::transform(typeConstructors, std::back_inserter(result), [](const auto& entry) { return entry.second; });
         return result;
     }
 
 private:
     std::unordered_map<KeyTypeT, EntryTypeT> entries;
-    std::unordered_map<KeyTypeT, NamedNESFunctor> functors;
+    std::unordered_map<KeyTypeT, NamedNESTypeConstructor> typeConstructors;
 
     friend ConcreteRegistry;
 };

@@ -69,8 +69,8 @@ add_library(nes-common ${NES_COMMON_SOURCE_FILES}
 # Version.cpp includes <BuildInfo.hpp> from the active configuration's generated directory.
 target_include_directories(nes-common PRIVATE "${NES_BUILD_INFO_DIR}/$<CONFIG>")
 
-find_package(cpptrace   CONFIG REQUIRED)
-find_package(fmt        CONFIG REQUIRED)
+find_package(cpptrace   CONFIG REQUIRED GLOBAL)
+find_package(fmt        CONFIG REQUIRED GLOBAL)
 find_package(libcuckoo  CONFIG REQUIRED)
 find_package(magic_enum CONFIG REQUIRED)
 find_package(spdlog     CONFIG REQUIRED)
@@ -83,6 +83,7 @@ find_package(PkgConfig)
 pkg_check_modules(uuid REQUIRED IMPORTED_TARGET GLOBAL uuid)
 
 target_link_libraries(nes-common PUBLIC nes-grpc cpptrace::cpptrace fmt::fmt libcuckoo::libcuckoo magic_enum::magic_enum spdlog::spdlog yaml-cpp::yaml-cpp folly::folly Boost::url PkgConfig::uuid reflectcpp::reflectcpp nes-logger-bindings)
+target_link_libraries(nes-common PRIVATE ${CMAKE_DL_LIBS})
 target_link_rust_lib(nes-common spdlog_bindings)
 
 add_subdirectory(rust/spdlog-bindings)

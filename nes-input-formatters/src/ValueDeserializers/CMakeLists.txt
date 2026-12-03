@@ -10,7 +10,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-add_source_files(nes-input-formatters ValueDeserializerRegistry.cpp DefaultValueDeserializers.cpp)
+add_source_files(nes-input-formatters ValueDeserializerRegistry.cpp DefaultValueDeserializers.cpp DefaultValueDeserializerTypeTraits.cpp)
 
 add_registry_entry(ValueDeserializer DefaultINT8)
 add_registry_entry(ValueDeserializer DefaultINT16)

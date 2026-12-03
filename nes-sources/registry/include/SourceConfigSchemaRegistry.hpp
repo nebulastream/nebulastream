@@ -81,6 +81,6 @@ public:
     }
 };
 
-NESFunctor makeSourceConfigSchemaFunctor(std::string_view sourceTypeName, SourceConfigSchemaProviderFn provider);
+NESTypeConstructor makeSourceConfigSchemaTypeConstructor(std::string_view sourceTypeName, SourceConfigSchemaProviderFn provider);
 
 }

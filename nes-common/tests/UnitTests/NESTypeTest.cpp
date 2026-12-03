@@ -103,12 +103,12 @@ struct ExactNESTypeClass
     [[nodiscard]] bool validate(const NESType& candidate) const { return candidate == expected; }
 };
 
-struct FixedSizeArrayFunctor
+struct FixedSizeArrayTypeConstructor
 {
     const NESTypeParameter* elementTypeParam;
     const NESNonTypeParameter<int64_t>* sizeParam;
 
-    bool operator==(const FixedSizeArrayFunctor& other) const = default;
+    bool operator==(const FixedSizeArrayTypeConstructor& other) const = default;
 
     [[nodiscard]] ExpectedNESTypeArguments getExpectedArguments() const
     {
@@ -162,7 +162,7 @@ TEST_F(NESTypeTest, FlyweightTypeEqualityTypeTraitsAndValueConstruction)
     EXPECT_FALSE(badConstruct.has_value());
 }
 
-TEST_F(NESTypeTest, TypeClassCombinatorsAndParameterizedArrayFunctor)
+TEST_F(NESTypeTest, TypeClassCombinatorsAndParameterizedArrayTypeConstructor)
 {
     const auto scalarClass = NESTypeClass::forTypeTrait<SampleTypeTrait>();
     const auto otherClass = NESTypeClass::forTypeTrait<OtherTypeTrait>();
@@ -183,22 +183,22 @@ TEST_F(NESTypeTest, TypeClassCombinatorsAndParameterizedArrayFunctor)
     const NESTypeParameter ELEMENT_TYPE{Identifier::parse("ELEMENT_TYPE"), "Array element type", scalarClass};
     const NESNonTypeParameter<int64_t> SIZE{Identifier::parse("SIZE"), "Array element count", positiveSizeClass};
 
-    const NESFunctor fixedSizeArrayFunctor{
-        FixedSizeArrayFunctor{.elementTypeParam = &ELEMENT_TYPE, .sizeParam = &SIZE}};
+    const NESTypeConstructor fixedSizeArrayTypeConstructor{
+        FixedSizeArrayTypeConstructor{.elementTypeParam = &ELEMENT_TYPE, .sizeParam = &SIZE}};
 
     const auto size5 = NESValue::create(intLiteralType, int64_t{5});
-    const auto arr5Exp = fixedSizeArrayFunctor.instantiate(NESTypeParameters{{elemType, size5}});
+    const auto arr5Exp = fixedSizeArrayTypeConstructor.instantiate(NESTypeParameters{{elemType, size5}});
     ASSERT_TRUE(arr5Exp.has_value());
     EXPECT_TRUE(scalarClass.validate(*arr5Exp));
 
     /// Nested array-of-array works because FixedSizeArray itself carries SampleTypeTrait!
     const auto size2 = NESValue::create(intLiteralType, int64_t{2});
-    const auto nestedArrExp = fixedSizeArrayFunctor.instantiate(NESTypeParameters{{*arr5Exp, size2}});
+    const auto nestedArrExp = fixedSizeArrayTypeConstructor.instantiate(NESTypeParameters{{*arr5Exp, size2}});
     ASSERT_TRUE(nestedArrExp.has_value());
     EXPECT_NE(*arr5Exp, *nestedArrExp);
 
     /// Rejects non-scalar element type via ExpectedNESTypeArguments constraint
-    const auto rejectedExp = fixedSizeArrayFunctor.instantiate(NESTypeParameters{{nonScalarType, size5}});
+    const auto rejectedExp = fixedSizeArrayTypeConstructor.instantiate(NESTypeParameters{{nonScalarType, size5}});
     EXPECT_FALSE(rejectedExp.has_value());
 }
 
@@ -211,21 +211,21 @@ TEST_F(NESTypeTest, FlyweightCopyEqualityAndDuplicateNamedParameterRejection)
         bool operator==(const NonComparablePayloadType&) const = default;
     };
 
-    struct SimpleFunctor
+    struct SimpleTypeConstructor
     {
         int id = 7;
-        bool operator==(const SimpleFunctor&) const = default;
+        bool operator==(const SimpleTypeConstructor&) const = default;
         [[nodiscard]] static std::expected<NESType, Exception> instantiate(const NESTypeParameters&)
         {
             return NESType{UnconstructibleIntNESType{.bits = 32}};
         }
     };
 
-    const NESFunctor functor{SimpleFunctor{.id = 7}};
-    const auto functorCopy = functor;
-    EXPECT_EQ(functor, functorCopy);
-    ASSERT_NE(functor.tryGetAs<SimpleFunctor>(), nullptr);
-    EXPECT_EQ(functor.tryGetAs<SimpleFunctor>()->id, 7);
+    const NESTypeConstructor typeConstructor{SimpleTypeConstructor{.id = 7}};
+    const auto typeConstructorCopy = typeConstructor;
+    EXPECT_EQ(typeConstructor, typeConstructorCopy);
+    ASSERT_NE(typeConstructor.tryGetAs<SimpleTypeConstructor>(), nullptr);
+    EXPECT_EQ(typeConstructor.tryGetAs<SimpleTypeConstructor>()->id, 7);
 
     const auto tc = NESTypeClass::forTypeTrait<SampleTypeTrait>();
     const auto tcCopy = tc;
@@ -275,30 +275,177 @@ TEST_F(NESTypeTest, FlyweightCopyEqualityAndDuplicateNamedParameterRejection)
     EXPECT_EQ(resolvedTypeOnlyA->get(PARAM_A), intType);
     EXPECT_FALSE(resolvedTypeOnlyA->get(PARAM_B).has_value());
 
-    /// Higher-kinded NESFunctorParameter and NESOptionalFunctorParameter resolution
-    const NESFunctor altFunctor{SimpleFunctor{.id = 42}};
-    const NESFunctorParameter FUNCTOR_REQ{Identifier::parse("F"), "Required functor"};
-    const NESFunctorParameter FUNCTOR_DEF{Identifier::parse("G"), "Defaulted functor", altFunctor};
-    const NESOptionalFunctorParameter FUNCTOR_OPT{Identifier::parse("H"), "Optional functor"};
-    const auto expectedFunctors = createExpectedNESTypeArguments(FUNCTOR_REQ, FUNCTOR_DEF, FUNCTOR_OPT);
+    /// Higher-kinded NESTypeConstructorParameter and NESOptionalTypeConstructorParameter resolution
+    const NESTypeConstructor altTypeConstructor{SimpleTypeConstructor{.id = 42}};
+    const NESTypeConstructorParameter TYPE_CONSTRUCTOR_REQ{Identifier::parse("F"), "Required type constructor"};
+    const NESTypeConstructorParameter TYPE_CONSTRUCTOR_DEF{Identifier::parse("G"), "Defaulted type constructor", altTypeConstructor};
+    const NESOptionalTypeConstructorParameter TYPE_CONSTRUCTOR_OPT{Identifier::parse("H"), "Optional type constructor"};
+    const auto expectedTypeConstructors = createExpectedNESTypeArguments(TYPE_CONSTRUCTOR_REQ, TYPE_CONSTRUCTOR_DEF, TYPE_CONSTRUCTOR_OPT);
 
-    EXPECT_FALSE(expectedFunctors.resolve(NESTypeParameters::fromTypes({intType})).has_value());
-    EXPECT_FALSE(expectedFunctors.resolve(NESTypeParameters::fromValues({v1})).has_value());
+    EXPECT_FALSE(expectedTypeConstructors.resolve(NESTypeParameters::fromTypes({intType})).has_value());
+    EXPECT_FALSE(expectedTypeConstructors.resolve(NESTypeParameters::fromValues({v1})).has_value());
 
-    const auto resolvedFunctorDefaults = expectedFunctors.resolve(NESTypeParameters::fromFunctors({functor}));
-    ASSERT_TRUE(resolvedFunctorDefaults.has_value());
-    EXPECT_EQ(resolvedFunctorDefaults->get(FUNCTOR_REQ), functor);
-    EXPECT_EQ(resolvedFunctorDefaults->get(FUNCTOR_DEF), altFunctor);
-    EXPECT_FALSE(resolvedFunctorDefaults->get(FUNCTOR_OPT).has_value());
+    const auto resolvedTypeConstructorDefaults = expectedTypeConstructors.resolve(NESTypeParameters::fromTypeConstructors({typeConstructor}));
+    ASSERT_TRUE(resolvedTypeConstructorDefaults.has_value());
+    EXPECT_EQ(resolvedTypeConstructorDefaults->get(TYPE_CONSTRUCTOR_REQ), typeConstructor);
+    EXPECT_EQ(resolvedTypeConstructorDefaults->get(TYPE_CONSTRUCTOR_DEF), altTypeConstructor);
+    EXPECT_FALSE(resolvedTypeConstructorDefaults->get(TYPE_CONSTRUCTOR_OPT).has_value());
 
-    const auto resolvedNamedFunctors = expectedFunctors.resolve(NESTypeParameters::named(Schema<NamedNESTypeParameter, Ordered>{
-        NamedNESTypeParameter{QualifiedIdentifier::parse("F"), functor},
-        NamedNESTypeParameter{QualifiedIdentifier::parse("H"), altFunctor}}));
-    ASSERT_TRUE(resolvedNamedFunctors.has_value());
-    EXPECT_EQ(resolvedNamedFunctors->get(FUNCTOR_REQ), functor);
-    EXPECT_EQ(resolvedNamedFunctors->get(FUNCTOR_DEF), altFunctor);
-    ASSERT_TRUE(resolvedNamedFunctors->get(FUNCTOR_OPT).has_value());
-    EXPECT_EQ(*resolvedNamedFunctors->get(FUNCTOR_OPT), altFunctor);
+    const auto resolvedNamedTypeConstructors = expectedTypeConstructors.resolve(NESTypeParameters::named(Schema<NamedNESTypeParameter, Ordered>{
+        NamedNESTypeParameter{QualifiedIdentifier::parse("F"), typeConstructor},
+        NamedNESTypeParameter{QualifiedIdentifier::parse("H"), altTypeConstructor}}));
+    ASSERT_TRUE(resolvedNamedTypeConstructors.has_value());
+    EXPECT_EQ(resolvedNamedTypeConstructors->get(TYPE_CONSTRUCTOR_REQ), typeConstructor);
+    EXPECT_EQ(resolvedNamedTypeConstructors->get(TYPE_CONSTRUCTOR_DEF), altTypeConstructor);
+    ASSERT_TRUE(resolvedNamedTypeConstructors->get(TYPE_CONSTRUCTOR_OPT).has_value());
+    EXPECT_EQ(*resolvedNamedTypeConstructors->get(TYPE_CONSTRUCTOR_OPT), altTypeConstructor);
+}
+
+TEST_F(NESTypeTest, ExternalTypeTraitsDerivedRulesPointerStabilityAndRecursionGuard)
+{
+    struct ExternalCostTrait
+    {
+        int cost = 0;
+    };
+
+    struct RecursiveLoopTrait
+    {
+        int depth = 0;
+    };
+
+    struct WrapperNESType
+    {
+        NESType inner;
+        bool operator==(const WrapperNESType&) const = default;
+    };
+
+    auto& catalog = NESTypeCatalog::instance();
+    const auto baseType = NESType{UnconstructibleIntNESType{.bits = 128}};
+    const auto wrappedOnce = NESType{WrapperNESType{.inner = baseType}};
+    const auto wrappedTwice = NESType{WrapperNESType{.inner = wrappedOnce}};
+
+    const auto costClass = NESTypeClass::forTypeTrait<ExternalCostTrait>();
+    EXPECT_FALSE(baseType.hasTypeTrait<ExternalCostTrait>());
+    EXPECT_FALSE(costClass.validate(baseType));
+
+    /// 1. Exact external trait registration makes the type satisfy `NESTypeClass::forTypeTrait<T>()`.
+    ASSERT_TRUE(catalog.registerExternalTypeTrait<ExternalCostTrait>(baseType, ExternalCostTrait{.cost = 10}));
+    EXPECT_FALSE(catalog.registerExternalTypeTrait<ExternalCostTrait>(baseType, ExternalCostTrait{.cost = 20}, /*allowOverride=*/false));
+    const auto* exactPtr = baseType.tryGetTypeTrait<ExternalCostTrait>();
+    ASSERT_NE(exactPtr, nullptr);
+    EXPECT_EQ(exactPtr->cost, 10);
+    EXPECT_TRUE(costClass.validate(baseType));
+
+    /// 2. Intrinsic traits always take precedence over external traits on the same type.
+    const auto intrinsicType = baseType.withTypeTrait(ExternalCostTrait{.cost = 999});
+    ASSERT_NE(intrinsicType.tryGetTypeTrait<ExternalCostTrait>(), nullptr);
+    EXPECT_EQ(intrinsicType.tryGetTypeTrait<ExternalCostTrait>()->cost, 999);
+
+    /// 3. Derived external trait rule lifts `ExternalCostTrait` recursively over `WrapperNESType`.
+    const auto liftRuleName = QualifiedIdentifier::parse("Test.LiftExternalCost");
+    ASSERT_TRUE(catalog.registerExternalTypeTraitRule<ExternalCostTrait>(
+        liftRuleName,
+        [](const NESType& candidate) -> std::optional<ExternalCostTrait>
+        {
+            const auto* wrapped = candidate.tryGetAs<WrapperNESType>();
+            if (wrapped == nullptr)
+            {
+                return std::nullopt;
+            }
+            const auto* innerTrait = wrapped->inner.tryGetTypeTrait<ExternalCostTrait>();
+            if (innerTrait == nullptr)
+            {
+                return std::nullopt;
+            }
+            return ExternalCostTrait{.cost = innerTrait->cost + 1};
+        }));
+
+    const auto* wrappedTwicePtr = wrappedTwice.tryGetTypeTrait<ExternalCostTrait>();
+    ASSERT_NE(wrappedTwicePtr, nullptr);
+    EXPECT_EQ(wrappedTwicePtr->cost, 12);
+    EXPECT_TRUE(costClass.validate(wrappedTwice));
+
+    /// 4. Overriding and unregistering retires old entries without dangling previously returned pointers.
+    ASSERT_TRUE(catalog.registerExternalTypeTrait<ExternalCostTrait>(baseType, ExternalCostTrait{.cost = 50}, /*allowOverride=*/true));
+    EXPECT_EQ(exactPtr->cost, 10);
+    EXPECT_EQ(wrappedTwicePtr->cost, 12);
+    ASSERT_NE(wrappedTwice.tryGetTypeTrait<ExternalCostTrait>(), nullptr);
+    EXPECT_EQ(wrappedTwice.tryGetTypeTrait<ExternalCostTrait>()->cost, 52);
+
+    /// 5. A self-recursive derived rule terminates safely via the thread-local recursion depth guard.
+    const auto loopRuleName = QualifiedIdentifier::parse("Test.SelfLoop");
+    ASSERT_TRUE(catalog.registerExternalTypeTraitRule<RecursiveLoopTrait>(
+        loopRuleName,
+        [](const NESType& candidate) -> std::optional<RecursiveLoopTrait>
+        {
+            if (const auto* inner = candidate.tryGetTypeTrait<RecursiveLoopTrait>())
+            {
+                return RecursiveLoopTrait{.depth = inner->depth + 1};
+            }
+            return std::nullopt;
+        }));
+    EXPECT_EQ(baseType.tryGetTypeTrait<RecursiveLoopTrait>(), nullptr);
+
+    /// Clean up test-scoped traits and rules.
+    EXPECT_TRUE(catalog.unregisterExternalTypeTraitRule(loopRuleName, std::type_index{typeid(RecursiveLoopTrait)}));
+    EXPECT_TRUE(catalog.unregisterExternalTypeTraitRule(liftRuleName, std::type_index{typeid(ExternalCostTrait)}));
+    EXPECT_TRUE(catalog.unregisterExternalTypeTrait<ExternalCostTrait>(baseType));
+    EXPECT_FALSE(baseType.hasTypeTrait<ExternalCostTrait>());
+    EXPECT_FALSE(wrappedTwice.hasTypeTrait<ExternalCostTrait>());
+}
+
+namespace
+{
+struct CustomToStringType
+{
+    int width = 0;
+    static constexpr std::string_view NAME = "IGNORED_WHEN_TO_STRING_EXISTS";
+    bool operator==(const CustomToStringType&) const = default;
+    [[nodiscard]] std::string toString() const { return fmt::format("CUSTOM({})", width); }
+};
+
+struct StreamableOnlyType
+{
+    int scale = 0;
+    bool operator==(const StreamableOnlyType&) const = default;
+    friend std::ostream& operator<<(std::ostream& os, const StreamableOnlyType& obj)
+    {
+        return os << "STREAM(" << obj.scale << ")";
+    }
+};
+
+struct StaticNameOnlyType
+{
+    static constexpr std::string_view NAME = "STATIC_NAMED";
+    bool operator==(const StaticNameOnlyType&) const = default;
+};
+
+struct BareStructType
+{
+    bool operator==(const BareStructType&) const = default;
+};
+}
+
+TEST_F(NESTypeTest, FmtFormatterAndOstreamSupport)
+{
+    const NESType toStringType{CustomToStringType{.width = 16}};
+    const NESType streamableType{StreamableOnlyType{.scale = 3}};
+    const NESType staticNamedType{StaticNameOnlyType{}};
+    const NESType bareType{BareStructType{}};
+
+    EXPECT_EQ(fmt::format("{}", toStringType), "CUSTOM(16)");
+    EXPECT_EQ(fmt::format("{}", streamableType), "STREAM(3)");
+    EXPECT_EQ(fmt::format("{}", staticNamedType), "STATIC_NAMED");
+    EXPECT_EQ(fmt::format("{}", bareType), "BareStructType");
+
+    /// Standard string format specifiers (alignment, width, truncation) work via `fmt::formatter<std::string_view>`.
+    EXPECT_EQ(fmt::format("{:>14}", toStringType), "    CUSTOM(16)");
+    EXPECT_EQ(fmt::format("{:.6}", staticNamedType), "STATIC");
+
+    /// `operator<<` matches `toString()`.
+    std::ostringstream oss;
+    oss << toStringType << "|" << staticNamedType;
+    EXPECT_EQ(oss.str(), "CUSTOM(16)|STATIC_NAMED");
 }
 
 }

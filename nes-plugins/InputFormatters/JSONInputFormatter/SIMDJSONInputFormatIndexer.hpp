@@ -36,6 +36,7 @@
 #include <Util/Strings.hpp>
 #include <ErrorHandling.hpp>
 #include <InputFormatIndexer.hpp>
+#include <JSONValueDeserializerTypeTraits.hpp>
 #include <RawBufferIndex.hpp>
 #include <ValueDeserializerUtil.hpp>
 #include <static.hpp>
@@ -86,22 +87,6 @@ public:
         , fieldDataTypes(std::move(fieldDataTypes))
         , nullValues({})
     {
-        deserializerTypes[DataType::Type::UINT8] = "DefaultUINT8";
-        deserializerTypes[DataType::Type::UINT16] = "DefaultUINT16";
-        deserializerTypes[DataType::Type::UINT32] = "DefaultUINT32";
-        deserializerTypes[DataType::Type::UINT64] = "DefaultUINT64";
-        deserializerTypes[DataType::Type::INT8] = "DefaultINT8";
-        deserializerTypes[DataType::Type::INT16] = "DefaultINT16";
-        deserializerTypes[DataType::Type::INT32] = "DefaultINT32";
-        deserializerTypes[DataType::Type::INT64] = "DefaultINT64";
-        deserializerTypes[DataType::Type::FLOAT32] = "DefaultF32";
-        deserializerTypes[DataType::Type::FLOAT64] = "DefaultF64";
-        deserializerTypes[DataType::Type::BOOLEAN] = "DefaultBOOL";
-        /// The raw JSON text of a string is not its value, it still carries the JSON escape sequences. Only the JSON deserializers
-        /// decode them, the default ones would hand the escape sequences through to the record verbatim.
-        deserializerTypes[DataType::Type::CHAR] = "JSONCHAR";
-        deserializerTypes[DataType::Type::VARSIZED] = "JSONVARSIZED";
-
         /// Override the datatype defaults for the fields that the user configured a deserializer for
         fieldDeserializerTypes = parseValueDeserializerOverrides(deserializerOverrides, this->fieldNamesOutput);
     }
@@ -161,6 +146,16 @@ public:
     }
 
 protected:
+    [[nodiscard]] std::optional<std::string> tryResolveFormatSpecificDeserializerType(const NESType& nesType) const override
+    {
+        ensureJSONValueDeserializerTypeTraitsRegistered();
+        if (const auto* jsonTrait = nesType.tryGetTypeTrait<JSONValueDeserializerTypeTrait>())
+        {
+            return jsonTrait->deserializerKey;
+        }
+        return std::nullopt;
+    }
+
     [[nodiscard]] std::ostream& toString(std::ostream& str) const override;
 
 private:

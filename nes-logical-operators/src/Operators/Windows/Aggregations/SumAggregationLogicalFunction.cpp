@@ -101,7 +101,7 @@ std::expected<NESType, Exception> SumAggregationLogicalFunction::inferAggregateT
         }
         return input;
     }();
-    const auto addableConstraint = LogicalFunctionRegistry::closedBinaryFunctionTypeClass(AddLogicalFunction::functor());
+    const auto addableConstraint = LogicalFunctionRegistry::closedBinaryFunctionTypeClass(AddLogicalFunction::typeConstructor());
     if (addableConstraint.validate(widenedType))
     {
         return widenedType;

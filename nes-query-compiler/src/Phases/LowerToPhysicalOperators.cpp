@@ -22,9 +22,6 @@
 #include <LoweringRules/AbstractLoweringRule.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
-#include <Traits/JoinImplementationTypeTrait.hpp>
-#include <Traits/Trait.hpp>
-#include <Traits/TraitSet.hpp>
 #include <ErrorHandling.hpp>
 #include <LoweringRuleRegistry.hpp>
 #include <PhysicalOperator.hpp>
@@ -40,32 +37,6 @@ std::unique_ptr<AbstractLoweringRule>
 resolveLoweringRule(const LogicalOperator& logicalOperator, const LoweringRuleRegistryArguments& registryArgument)
 {
     const auto logicalOperatorName = logicalOperator.getName();
-    if (logicalOperatorName == "Join")
-    {
-        const auto traitSet = logicalOperator.getTraitSet();
-        const auto implementationTraitOpt = getTrait<JoinImplementationTypeTrait>(traitSet);
-        PRECONDITION(implementationTraitOpt.has_value(), "Join operator must have an implementation type trait");
-        switch (const auto& implementationTrait = implementationTraitOpt.value(); implementationTrait->implementationType)
-        {
-            case JoinImplementation::HASH_JOIN: {
-                if (const auto rule = LoweringRuleRegistry::instance().find(std::string("HashJoin")))
-                {
-                    return (*rule)(registryArgument);
-                }
-                throw UnknownOptimizerRule("Lowering rule for logical operator '{}' can't be resolved", logicalOperator.getName());
-            }
-            case JoinImplementation::NESTED_LOOP_JOIN: {
-                if (const auto rule = LoweringRuleRegistry::instance().find(std::string("NLJoin")))
-                {
-                    return (*rule)(registryArgument);
-                }
-                throw UnknownOptimizerRule("Lowering rule for logical operator '{}' can't be resolved", logicalOperator.getName());
-            }
-            case JoinImplementation::CHOICELESS: {
-                throw UnknownOptimizerRule("ImplementationTrait cannot be choiceless for join", logicalOperator.getName());
-            }
-        }
-    }
     if (const auto rule = LoweringRuleRegistry::instance().find(std::string(logicalOperatorName)))
     {
         return (*rule)(registryArgument);

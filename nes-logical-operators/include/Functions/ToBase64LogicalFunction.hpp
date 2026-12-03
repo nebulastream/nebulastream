@@ -57,9 +57,9 @@ public:
     /// NOLINTNEXTLINE(readability-identifier-naming)
     static LogicalFunctionRegistryReturnType createTO_BASE64(LogicalFunctionRegistryArguments arguments);
     [[nodiscard]] static std::expected<NESType, Exception> inferResultType(const NESType& input);
-    [[nodiscard]] static NESFunctor functor()
+    [[nodiscard]] static NESTypeConstructor typeConstructor()
     {
-        return logicalFunctionFunctor<&ToBase64LogicalFunction::createTO_BASE64, &ToBase64LogicalFunction::inferResultType>(NAME);
+        return logicalFunctionTypeConstructor<&ToBase64LogicalFunction::createTO_BASE64, &ToBase64LogicalFunction::inferResultType>(NAME);
     }
 
 private:
