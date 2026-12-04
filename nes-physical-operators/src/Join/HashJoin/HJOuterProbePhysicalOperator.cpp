@@ -129,7 +129,8 @@ void HJOuterProbePhysicalOperator::performNullFillProbe(
                 for (auto outerIt = outerPagedVector.begin(); outerIt != outerPagedVector.end(); ++outerIt)
                 {
                     const auto outerRecord = *outerIt;
-                    auto nullRecord = createNullFilledJoinedRecord(outerRecord, windowStart, windowEnd, outerFields, nullSideSchema);
+                    auto nullRecord
+                        = createNullFilledJoinedRecord(outerRecord, windowStart, windowEnd, outerFields, nullSideSchema, executionCtx);
                     executeChild(executionCtx, nullRecord);
                 }
             }

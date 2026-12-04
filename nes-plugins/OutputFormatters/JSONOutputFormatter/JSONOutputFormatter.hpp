@@ -58,7 +58,10 @@ class JSONOutputFormatter : public OutputFormatter
 public:
     static constexpr std::string_view NAME = "JSON";
 
-    explicit JSONOutputFormatter(const std::vector<Record::RecordFieldIdentifier>& fieldNames, const JSONOutputFormatterConfig& config);
+    explicit JSONOutputFormatter(
+        const std::vector<Record::RecordFieldIdentifier>& fieldNames,
+        const std::vector<DataType>& fieldTypes,
+        const JSONOutputFormatterConfig& config);
 
     [[nodiscard]] nautilus::val<uint64_t> writeFormattedValue(
         const VarVal& value,

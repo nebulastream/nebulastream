@@ -20,6 +20,7 @@
 #include <ranges>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <DataTypes/DataTypeProvider.hpp>
 #include <Util/Logger/Logger.hpp>
@@ -134,6 +135,11 @@ DataType::DataType(const Type type, const NULLABLE nullable, std::optional<std::
 {
 }
 
+DataType::DataType(const Type type, const NULLABLE nullable)
+    : type(type), nullable(nullable == NULLABLE::IS_NULLABLE), typeName(std::nullopt)
+{
+}
+
 DataType::DataType(const Type type, const NULLABLE nullable, std::string typeName, std::vector<std::pair<std::string, DataType>> fields)
     : type(type), nullable(nullable == NULLABLE::IS_NULLABLE), typeName(std::move(typeName)), fields(std::move(fields))
 {
@@ -141,10 +147,22 @@ DataType::DataType(const Type type, const NULLABLE nullable, std::string typeNam
     {
         throw DifferentFieldTypeExpected("The fields DataType constructor is for STRUCT only, but got: {}", magic_enum::enum_name(type));
     }
+    /// We do not allow nullable subfield types at the moment. Check all types in fields for nullability.
+    for (const auto& [fieldName, fieldType] : this->fields)
+    {
+        if (fieldType.nullable)
+        {
+            throw DifferentFieldTypeExpected(
+                "Field {} {} of STRUCT data type {} is nullable. We do not allow nullable subfields of STRUCTs at the moment.",
+                fieldName,
+                fieldType,
+                *this->typeName);
+        }
+    }
 }
 
 /// NOLINTBEGIN(readability-magic-numbers)
-uint32_t DataType::getSizeInBytesWithoutNull() const
+size_t DataType::getSizeInBytesWithoutNull() const
 {
     switch (this->type)
     {
@@ -248,6 +266,7 @@ bool DataType::isFlat() const
             return true;
         }
     }
+    std::unreachable();
 }
 
 DataType::NULLABLE DataType::joinNullable(const DataType& otherDataType) const
@@ -345,7 +364,11 @@ DataType Unreflector<DataType>::operator()(const Reflected& rfl, const Reflectio
     const auto nullableEnum = reflected.nullable ? DataType::NULLABLE::IS_NULLABLE : DataType::NULLABLE::NOT_NULLABLE;
     if (reflected.type == DataType::Type::STRUCT)
     {
-        /// STRUCT types are always named, we can access the typeName without hasValue check.
+        /// STRUCT types are always named, so a missing name means that the input is malformed.
+        if (not reflected.typeName.has_value())
+        {
+            throw CannotDeserialize("Encountered a STRUCT data type without a type name");
+        }
         return DataType{reflected.type, nullableEnum, *reflected.typeName, reflected.fields};
     }
     return DataType{reflected.type, nullableEnum, reflected.typeName};

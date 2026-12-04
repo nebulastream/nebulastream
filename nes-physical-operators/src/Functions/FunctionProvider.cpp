@@ -115,6 +115,10 @@ PhysicalFunction FunctionProvider::lowerConstantFunction(const ConstantValueLogi
         case DataType::Type::VARSIZED: {
             return ConstantValueVariableSizePhysicalFunction(reinterpret_cast<const int8_t*>(stringValue.c_str()), stringValue.size());
         };
+        case DataType::Type::STRUCT: {
+            /// Will be implemented with follow-up PR.
+            throw UnknownPhysicalType("STRUCT types cannot appear as constant values yet.");
+        };
         case DataType::Type::UNDEFINED: {
             throw UnknownPhysicalType("the UNKNOWN type is not supported");
         };

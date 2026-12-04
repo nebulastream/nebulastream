@@ -373,7 +373,9 @@ Schema<UnqualifiedUnboundField, Ordered> bindSchema(AntlrSQLParser::SchemaDefini
 
 DataType bindDataType(AntlrSQLParser::TypeDefinitionContext* typeDefAST, const DataType::NULLABLE isNullable)
 {
-    std::string dataTypeText = typeDefAST->getText();
+    auto* const typeNameToken = typeDefAST->DATA_TYPE() != nullptr ? typeDefAST->DATA_TYPE() : typeDefAST->IDENTIFIER();
+    INVARIANT(typeNameToken != nullptr, "typeDefinition must carry either a DATA_TYPE or an IDENTIFIER token");
+    std::string dataTypeText = typeNameToken->getText();
 
     bool translated = false;
     bool isUnsigned = false;

@@ -18,6 +18,7 @@
 #include <memory>
 #include <utility>
 #include <vector>
+
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <DataTypes/VariableSizedData.hpp>
@@ -26,6 +27,7 @@
 #include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
 #include <Interface/TimestampRef.hpp>
+#include <Interface/VarsizedResolver.hpp>
 #include <Join/StreamJoinUtil.hpp>
 #include <Operators/Windows/WindowMetaData.hpp>
 #include <Runtime/Execution/OperatorHandler.hpp>
@@ -46,7 +48,7 @@ namespace
 {
 /// Returns a typed null VarVal for the given DataType. Used in NULL-fill record construction
 /// for outer join unmatched tuples.
-VarVal makeNullVarVal(const DataType& dataType)
+VarVal makeNullVarVal(const DataType& dataType, ExecutionContext& executionCtx)
 {
     const auto nullFlag = nautilus::val<bool>{true};
     switch (dataType.type)
@@ -77,6 +79,13 @@ VarVal makeNullVarVal(const DataType& dataType)
             return {nautilus::val<char>{0}, true, nullFlag};
         case DataType::Type::VARSIZED:
             return {VariableSizedData(nautilus::val<int8_t*>{nullptr}, nautilus::val<uint64_t>{0}), true, nullFlag};
+        case DataType::Type::STRUCT: {
+            /// Allocate space for the struct and fill it with 0.
+            const nautilus::val<int8_t*> buffer = executionCtx.allocateMemory(dataType.getSizeInBytesWithoutNull());
+            nautilus::memset(buffer, 0, dataType.getSizeInBytesWithoutNull());
+            const StructData structData{buffer, dataType.fields, false, inlineVarSizedLoader(), inlineVarSizedStore()};
+            return VarVal{structData, true, nullFlag};
+        }
         case DataType::Type::UNDEFINED:
             throw UnknownDataType("Cannot null-fill field of type {}", magic_enum::enum_name(dataType.type));
     }
@@ -126,7 +135,8 @@ Record StreamJoinProbePhysicalOperator::createNullFilledJoinedRecord(
     const nautilus::val<Timestamp>& windowStart,
     const nautilus::val<Timestamp>& windowEnd,
     const std::vector<Record::RecordFieldIdentifier>& preservedProjections,
-    const Schema<QualifiedUnboundField, Ordered>& nullSideSchema) const
+    const Schema<QualifiedUnboundField, Ordered>& nullSideSchema,
+    ExecutionContext& executionCtx) const
 {
     Record joinedRecord;
 
@@ -144,7 +154,7 @@ Record StreamJoinProbePhysicalOperator::createNullFilledJoinedRecord(
     const std::vector<QualifiedUnboundField> nullSideFields(nullSideSchema.begin(), nullSideSchema.end());
     for (const auto& field : nautilus::static_iterable(nullSideFields))
     {
-        auto nullVal = makeNullVarVal(field.getDataType());
+        auto nullVal = makeNullVarVal(field.getDataType(), executionCtx);
         joinedRecord.write(field.getFullyQualifiedName(), nullVal);
     }
 

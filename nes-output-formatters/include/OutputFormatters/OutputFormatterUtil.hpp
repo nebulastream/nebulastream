@@ -19,13 +19,18 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <memory>
+#include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include <DataTypes/DataType.hpp>
+#include <Identifiers/Identifier.hpp>
 #include <Identifiers/QualifiedIdentifier.hpp>
 #include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
@@ -99,13 +104,59 @@ struct ValueSerializerConfig
     bool quoted;
 };
 
+namespace detail
+{
+/// Resolve a potentially nested subfield name for a STRUCT data type. If a subfield by this name exists, return void.
+/// Otherwise, return an error message as string.
+[[nodiscard]] inline std::expected<void, std::string>
+resolveSubfieldPath(const DataType& fieldType, const std::span<const Identifier> subfieldPath)
+{
+    const DataType* currentType = &fieldType;
+    for (const auto& subfieldName : subfieldPath)
+    {
+        if (currentType->type != DataType::Type::STRUCT)
+        {
+            return std::unexpected{
+                fmt::format("'{}' is not a subfield, because its parent is of non-STRUCT type {}", subfieldName, *currentType)};
+        }
+        /// Subfield names are stored as plain strings, parse them to compare them with SQL identifier semantics.
+        const auto subfield = std::ranges::find_if(
+            currentType->fields,
+            [&subfieldName](const auto& nameAndType)
+            {
+                const auto parsedName = Identifier::tryParse(nameAndType.first);
+                return parsedName.has_value() and parsedName.value() == subfieldName;
+            });
+        if (subfield == currentType->fields.end())
+        {
+            return std::unexpected{fmt::format(
+                "'{}' is not a subfield of {}. Known subfields: {}",
+                subfieldName,
+                *currentType,
+                fmt::join(currentType->fields | std::views::keys, ", "))};
+        }
+        currentType = &subfield->second;
+    }
+    return {};
+}
+}
+
 /// Resolves the serializer that the user configured for individual fields against the fields of the output schema.
 /// The function expects the overrides string to be formatted like this: [FIELD-NAME]:[SERIALIZER-KEY],...
-/// Throws an InvalidConfigParameter for a malformed entry or an entry that names no field of the output schema.
-[[nodiscard]] inline std::unordered_map<Record::RecordFieldIdentifier, std::string>
-parseValueSerializerOverrides(const std::string& overrides, const std::vector<Record::RecordFieldIdentifier>& fieldNames)
+/// A subfield of a STRUCT field is named by appending its path of subfield names: [FIELD-NAME].[SUBFIELD]...:[SERIALIZER-KEY].
+/// The returned map is keyed by the configured name, i.e., by the field name plus the subfield path.
+/// fieldTypes[i] is the data type of fieldNames[i], it is used to verify the subfield paths.
+/// Throws an InvalidConfigParameter for a malformed entry, an entry that names no (sub)field of the output schema, or an ambiguous entry.
+[[nodiscard]] inline std::unordered_map<Record::RecordFieldIdentifier, std::string> parseValueSerializerOverrides(
+    const std::string& overrides, const std::vector<Record::RecordFieldIdentifier>& fieldNames, const std::vector<DataType>& fieldTypes)
 {
+    PRECONDITION(
+        fieldNames.size() == fieldTypes.size(),
+        "No. fields ({}) must be equal to no. data types ({})",
+        fieldNames.size(),
+        fieldTypes.size());
     std::unordered_map<Record::RecordFieldIdentifier, std::string> serializerTypes;
+    /// Ignore the commas within quoted field names.
     for (const auto& entry : splitOnMultipleDelimiters(overrides, {','}, {'"'}))
     {
         const auto separator = entry.find(':');
@@ -122,14 +173,51 @@ parseValueSerializerOverrides(const std::string& overrides, const std::vector<Re
                 escapeSpecialCharacters(entry),
                 configuredName.error().what());
         }
-        /// Ignoring an entry that names no field of the output schema would hide a typo until someone wonders why the configured
+        /// The configured name is a field name, optionally followed by a path of subfields if the field type is a STRUCT:
+        /// [FIELD-NAME].[SUBFIELD].[SUBFIELD]...
+        /// As field names may be qualified themselves, every field whose name is a prefix of the configured name is a candidate and we
+        /// might find ambiguous identifiers in the mapping. In this case, we need to throw an error.
+        const std::span<const Identifier> configuredParts{configuredName->begin(), configuredName->end()};
+        size_t numberOfMatches = 0;
+        std::vector<std::string> subfieldErrors;
+        for (const auto& [fieldName, fieldType] : std::views::zip(fieldNames, fieldTypes))
+        {
+            if (fieldName.size() > configuredParts.size() or not std::ranges::equal(fieldName, configuredParts.first(fieldName.size())))
+            {
+                continue;
+            }
+            if (const auto resolved = detail::resolveSubfieldPath(fieldType, configuredParts.subspan(fieldName.size()));
+                resolved.has_value())
+            {
+                ++numberOfMatches;
+            }
+            else
+            {
+                subfieldErrors.push_back(fmt::format("field '{}': {}", fieldName, resolved.error()));
+            }
+        }
+        /// Ignoring an entry that names no (sub)field of the output schema would hide a typo until someone wonders why the configured
         /// serializer never ran.
-        if (std::ranges::find(fieldNames, configuredName.value()) == fieldNames.end())
+        if (numberOfMatches == 0 and not subfieldErrors.empty())
+        {
+            throw InvalidConfigParameter(
+                "VALUE_SERIALIZERS configures a serializer for '{}', which names no subfield of the output schema: {}",
+                configuredName.value(),
+                fmt::join(subfieldErrors, "; "));
+        }
+        if (numberOfMatches == 0)
         {
             throw InvalidConfigParameter(
                 "VALUE_SERIALIZERS configures a serializer for the field '{}', which is not part of the output schema. Known fields: {}",
                 configuredName.value(),
                 fmt::join(fieldNames, ", "));
+        }
+        if (numberOfMatches > 1)
+        {
+            throw InvalidConfigParameter(
+                "VALUE_SERIALIZERS entry '{}' is ambiguous, it names {} (sub)fields of the output schema",
+                escapeSpecialCharacters(entry),
+                numberOfMatches);
         }
         serializerTypes[configuredName.value()] = std::string{trimWhiteSpaces(entry.substr(separator + 1))};
     }

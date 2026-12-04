@@ -24,27 +24,26 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
-#include <utility>
 #include <vector>
-
-#include <DataTypes/DataType.hpp>
-#include <DataTypes/VarVal.hpp>
-#include <DataTypes/VariableSizedData.hpp>
-#include <Interface/Record.hpp>
-#include <Interface/RecordBuffer.hpp>
-#include <OutputFormatters/OutputFormatter.hpp>
-#include <OutputFormatters/OutputFormatterUtil.hpp>
-#include <fmt/format.h>
-#include <std/cstring.h>
 
 #include <Configurations/ConfigField.hpp>
 #include <Configurations/InstantiatedConfigValue.hpp>
+#include <DataTypes/DataType.hpp>
+#include <DataTypes/VarVal.hpp>
+#include <DataTypes/VariableSizedData.hpp>
+#include <Identifiers/QualifiedIdentifier.hpp>
+#include <Interface/Record.hpp>
+#include <Interface/RecordBuffer.hpp>
+#include <OutputFormatters/OutputFormatter.hpp>
 #include <OutputFormatters/OutputFormatterDescriptor.hpp>
+#include <OutputFormatters/OutputFormatterUtil.hpp>
 #include <OutputFormatters/ValueSerializer.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
+#include <fmt/format.h>
+#include <std/cstring.h>
 #include <ErrorHandling.hpp>
 #include <OutputFormatterRegistry.hpp>
 #include <function.hpp>
@@ -81,19 +80,25 @@ void writeValue(
     const nautilus::val<AbstractBufferProvider*>& bufferProvider,
     nautilus::val<uint64_t>& written,
     nautilus::val<uint64_t>& currentRemainingSize,
-    const std::string& serializerType)
+    const std::string& serializerType,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+    const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+    const DataType& fieldType,
+    const QualifiedIdentifier& fieldName)
 {
-    const ValueSerializerConfig config{.quoted = true};
+    constexpr ValueSerializerConfig config{.quoted = true};
     const std::unique_ptr<ValueSerializer> valueSerializer = provideValueSerializer(serializerType, config);
-    const nautilus::val<uint64_t> amountWritten
-        = valueSerializer->serializeAndWrite(value, currentRemainingSize, recordBuffer, bufferProvider, fieldPointer);
+    const nautilus::val<uint64_t> amountWritten = valueSerializer->serializeAndWrite(
+        value, currentRemainingSize, recordBuffer, bufferProvider, fieldPointer, fieldSerde, defaultSerde, fieldType, fieldName);
     written += amountWritten;
     currentRemainingSize -= amountWritten;
 }
 }
 
 JSONOutputFormatter::JSONOutputFormatter(
-    const std::vector<Record::RecordFieldIdentifier>& fieldNames, const JSONOutputFormatterConfig& config)
+    const std::vector<Record::RecordFieldIdentifier>& fieldNames,
+    const std::vector<DataType>& fieldTypes,
+    const JSONOutputFormatterConfig& config)
     : OutputFormatter(fieldNames)
     , canonicalFieldNames(
           fieldNames | std::views::transform([](const auto& id) { return fmt::format("{}", id); }) | std::ranges::to<std::vector>())
@@ -111,9 +116,10 @@ JSONOutputFormatter::JSONOutputFormatter(
     serializerTypes[DataType::Type::BOOLEAN] = "DefaultBOOL";
     serializerTypes[DataType::Type::CHAR] = "JSONCHAR";
     serializerTypes[DataType::Type::VARSIZED] = "JSONVARSIZED";
+    serializerTypes[DataType::Type::STRUCT] = "JSONSTRUCT";
 
     /// Override the datatype defaults for the fields that the user configured a serializer for
-    fieldSerializerTypes = parseValueSerializerOverrides(config.valueSerializers, this->fieldNames);
+    fieldSerializerTypes = parseValueSerializerOverrides(config.valueSerializers, this->fieldNames, fieldTypes);
 }
 
 nautilus::val<uint64_t> JSONOutputFormatter::writeFormattedValue(
@@ -168,7 +174,11 @@ nautilus::val<uint64_t> JSONOutputFormatter::writeFormattedValue(
                 bufferProvider,
                 written,
                 currentRemainingSize,
-                getSerializerType(fieldNames.at(fieldIndex), fieldType.type));
+                getSerializerType(fieldNames.at(fieldIndex), fieldType.type),
+                fieldSerializerTypes,
+                serializerTypes,
+                fieldType,
+                fieldNames.at(fieldIndex));
         }
     }
     else
@@ -180,7 +190,11 @@ nautilus::val<uint64_t> JSONOutputFormatter::writeFormattedValue(
             bufferProvider,
             written,
             currentRemainingSize,
-            getSerializerType(fieldNames.at(fieldIndex), fieldType.type));
+            getSerializerType(fieldNames.at(fieldIndex), fieldType.type),
+            fieldSerializerTypes,
+            serializerTypes,
+            fieldType,
+            fieldNames.at(fieldIndex));
     }
 
     /// Either write a , or a }\n depending on if this is the last value of the record
@@ -222,6 +236,6 @@ std::unique_ptr<OutputFormatter> JSONOutputFormatter::provideFormatter(OutputFor
 {
     /// The config struct is empty, but the getAs still validates that the descriptor was built for this formatter.
     const auto& config = arguments.descriptor.getConfig().getAs<JSONOutputFormatterConfig>();
-    return std::make_unique<JSONOutputFormatter>(std::move(arguments.fieldNames), config);
+    return std::make_unique<JSONOutputFormatter>(arguments.fieldNames, arguments.fieldTypes, config);
 }
 }

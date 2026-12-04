@@ -18,6 +18,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <DataTypes/DataType.hpp>
 #include <Interface/Record.hpp>
 #include <OutputFormatters/OutputFormatter.hpp>
 #include <OutputFormatters/OutputFormatterDescriptor.hpp>
@@ -31,6 +32,7 @@ using OutputFormatterRegistryReturnType = std::unique_ptr<OutputFormatter>;
 struct OutputFormatterRegistryArguments
 {
     std::vector<Record::RecordFieldIdentifier> fieldNames;
+    std::vector<DataType> fieldTypes;
     OutputFormatterDescriptor descriptor;
 };
 

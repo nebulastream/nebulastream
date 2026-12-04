@@ -23,71 +23,71 @@ namespace NES
 {
 DataTypeRegistryReturnType provideBOOLEANDataType(const DataTypeRegistryArguments arguments)
 {
-    return DataType{DataType::Type::BOOLEAN, arguments.nullable, std::nullopt};
+    return DataType{DataType::Type::BOOLEAN, arguments.nullable};
 }
 
 DataTypeRegistryReturnType provideCHARDataType(const DataTypeRegistryArguments arguments)
 {
-    return DataType{DataType::Type::CHAR, arguments.nullable, std::nullopt};
+    return DataType{DataType::Type::CHAR, arguments.nullable};
 }
 
 DataTypeRegistryReturnType provideFLOAT32DataType(const DataTypeRegistryArguments arguments)
 {
-    return DataType{DataType::Type::FLOAT32, arguments.nullable, std::nullopt};
+    return DataType{DataType::Type::FLOAT32, arguments.nullable};
 }
 
 DataTypeRegistryReturnType provideFLOAT64DataType(const DataTypeRegistryArguments arguments)
 {
-    return DataType{DataType::Type::FLOAT64, arguments.nullable, std::nullopt};
+    return DataType{DataType::Type::FLOAT64, arguments.nullable};
 }
 
 DataTypeRegistryReturnType provideINT8DataType(const DataTypeRegistryArguments arguments)
 {
-    return DataType{DataType::Type::INT8, arguments.nullable, std::nullopt};
+    return DataType{DataType::Type::INT8, arguments.nullable};
 }
 
 DataTypeRegistryReturnType provideINT16DataType(const DataTypeRegistryArguments arguments)
 {
-    return DataType{DataType::Type::INT16, arguments.nullable, std::nullopt};
+    return DataType{DataType::Type::INT16, arguments.nullable};
 }
 
 DataTypeRegistryReturnType provideINT32DataType(const DataTypeRegistryArguments arguments)
 {
-    return DataType{DataType::Type::INT32, arguments.nullable, std::nullopt};
+    return DataType{DataType::Type::INT32, arguments.nullable};
 }
 
 DataTypeRegistryReturnType provideINT64DataType(const DataTypeRegistryArguments arguments)
 {
-    return DataType{DataType::Type::INT64, arguments.nullable, std::nullopt};
+    return DataType{DataType::Type::INT64, arguments.nullable};
 }
 
 DataTypeRegistryReturnType provideUINT8DataType(const DataTypeRegistryArguments arguments)
 {
-    return DataType{DataType::Type::UINT8, arguments.nullable, std::nullopt};
+    return DataType{DataType::Type::UINT8, arguments.nullable};
 }
 
 DataTypeRegistryReturnType provideUINT16DataType(const DataTypeRegistryArguments arguments)
 {
-    return DataType{DataType::Type::UINT16, arguments.nullable, std::nullopt};
+    return DataType{DataType::Type::UINT16, arguments.nullable};
 }
 
 DataTypeRegistryReturnType provideUINT32DataType(const DataTypeRegistryArguments arguments)
 {
-    return DataType{DataType::Type::UINT32, arguments.nullable, std::nullopt};
+    return DataType{DataType::Type::UINT32, arguments.nullable};
 }
 
 DataTypeRegistryReturnType provideUINT64DataType(const DataTypeRegistryArguments arguments)
 {
-    return DataType{DataType::Type::UINT64, arguments.nullable, std::nullopt};
+    return DataType{DataType::Type::UINT64, arguments.nullable};
 }
 
 DataTypeRegistryReturnType provideUNDEFINEDDataType(const DataTypeRegistryArguments arguments)
 {
-    return DataType{DataType::Type::UNDEFINED, arguments.nullable, std::nullopt};
+    return DataType{DataType::Type::UNDEFINED, arguments.nullable};
 }
 
 DataTypeRegistryReturnType provideVARSIZEDDataType(const DataTypeRegistryArguments arguments)
 {
-    return DataType{DataType::Type::VARSIZED, arguments.nullable, std::nullopt};
+    return DataType{DataType::Type::VARSIZED, arguments.nullable};
 }
 }

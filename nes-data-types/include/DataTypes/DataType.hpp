@@ -58,8 +58,9 @@ struct DataType final
     };
 
     DataType();
-    /// Constructor for named leaf types. The name is decided by the plugin that registers this leaf type. May be unnamed as well.
+    /// Constructors for named leaf types. The name is decided by the plugin that registers this leaf type. May be unnamed as well.
     DataType(Type type, NULLABLE nullable, std::optional<std::string> typeName);
+    DataType(Type type, NULLABLE nullable);
     /// Constructor for the STRUCT variant. Besides name and nullable, it obtains the underlying fields as vector.
     DataType(Type type, NULLABLE nullable, std::string typeName, std::vector<std::pair<std::string, DataType>> fields);
 
@@ -125,7 +126,7 @@ struct DataType final
     [[nodiscard]] uint32_t getSizeInBytesWithNull() const;
 
     /// Provides the raw underlying size. This means the raw data type without any additional space, e.g., for null-handling
-    [[nodiscard]] uint32_t getSizeInBytesWithoutNull() const;
+    [[nodiscard]] size_t getSizeInBytesWithoutNull() const;
 
     /// Determines common data type for this and other data type. Returns @Type::UNDEFINED if it cannot find a common type.
     /// example usage a binary arithmetical function: 'const auto commonStamp = left->getStamp().join(right->getStamp());'
@@ -145,7 +146,6 @@ struct DataType final
     /// Only meaningful if Type == STRUCT
     std::vector<std::pair<std::string, DataType>> fields;
 };
-
 
 namespace detail
 {

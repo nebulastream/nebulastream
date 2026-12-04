@@ -16,20 +16,32 @@
 
 #include <cmath>
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <simdjson.h>
+#include <magic_enum/magic_enum.hpp>
+
+#include <DataTypes/DataType.hpp>
+#include <DataTypes/StructData.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <DataTypes/VariableSizedData.hpp>
+#include <Identifiers/Identifier.hpp>
+#include <Identifiers/QualifiedIdentifier.hpp>
+#include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
 #include <OutputFormatters/OutputFormatterUtil.hpp>
+#include <OutputFormatters/ValueSerializer.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <Util/Strings.hpp>
+#include <ErrorHandling.hpp>
 #include <ValueSerializerRegistry.hpp>
 #include <function.hpp>
+#include <static.hpp>
 #include <val_arith.hpp>
 #include <val_ptr.hpp>
 
@@ -84,6 +96,21 @@ uint64_t serializeFloat(
     return writeValueToBuffer(
         serializedValue.data(), serializedValue.size(), remainingSpace, tupleBuffer, bufferProvider, bufferStartingAddress);
 }
+
+/// Write the delimiting bracket / comma + the field-name of a struct's field
+uint64_t writeStructFieldPrefix(
+    const bool isFirstField,
+    const char* fieldIdentifier,
+    const uint64_t remainingSpace,
+    TupleBuffer* buffer,
+    AbstractBufferProvider* bufferProvider,
+    int8_t* bufferAddress)
+{
+    std::string out = isFirstField ? std::string("{\"") : std::string(",\"");
+    out += fieldIdentifier;
+    out += "\":";
+    return writeValueToBuffer(out.data(), out.size(), remainingSpace, buffer, bufferProvider, bufferAddress);
+}
 }
 
 namespace NES
@@ -93,7 +120,11 @@ nautilus::val<uint64_t> JSONCHARValueSerializer::serializeAndWrite(
     const nautilus::val<uint64_t>& remainingSize,
     const RecordBuffer& recordBuffer,
     const nautilus::val<AbstractBufferProvider*>& bufferProvider,
-    const nautilus::val<int8_t*>& startingAddress) const
+    const nautilus::val<int8_t*>& startingAddress,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     const auto castedVal = value.getRawValueAs<nautilus::val<char>>();
     return nautilus::invoke(
@@ -105,7 +136,11 @@ nautilus::val<uint64_t> JSONVARSIZEDValueSerializer::serializeAndWrite(
     const nautilus::val<uint64_t>& remainingSize,
     const RecordBuffer& recordBuffer,
     const nautilus::val<AbstractBufferProvider*>& bufferProvider,
-    const nautilus::val<int8_t*>& startingAddress) const
+    const nautilus::val<int8_t*>& startingAddress,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     const auto castedVal = value.getRawValueAs<VariableSizedData>();
     return nautilus::invoke(
@@ -123,7 +158,11 @@ nautilus::val<uint64_t> JSONF32ValueSerializer::serializeAndWrite(
     const nautilus::val<uint64_t>& remainingSize,
     const RecordBuffer& recordBuffer,
     const nautilus::val<AbstractBufferProvider*>& bufferProvider,
-    const nautilus::val<int8_t*>& startingAddress) const
+    const nautilus::val<int8_t*>& startingAddress,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     const auto castedVal = value.getRawValueAs<nautilus::val<float>>();
     return nautilus::invoke(
@@ -135,7 +174,11 @@ nautilus::val<uint64_t> JSONF64ValueSerializer::serializeAndWrite(
     const nautilus::val<uint64_t>& remainingSize,
     const RecordBuffer& recordBuffer,
     const nautilus::val<AbstractBufferProvider*>& bufferProvider,
-    const nautilus::val<int8_t*>& startingAddress) const
+    const nautilus::val<int8_t*>& startingAddress,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     const auto castedVal = value.getRawValueAs<nautilus::val<double>>();
     return nautilus::invoke(
@@ -145,6 +188,78 @@ nautilus::val<uint64_t> JSONF64ValueSerializer::serializeAndWrite(
         remainingSize,
         recordBuffer.getReference(),
         bufferProvider);
+}
+
+nautilus::val<uint64_t> JSONSTRUCTValueSerializer::serializeAndWrite(
+    const VarVal& value,
+    const nautilus::val<uint64_t>& remainingSize,
+    const RecordBuffer& recordBuffer,
+    const nautilus::val<AbstractBufferProvider*>& bufferProvider,
+    const nautilus::val<int8_t*>& startingAddress,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+    const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+    const DataType& fieldType,
+    const QualifiedIdentifier& fieldName) const
+{
+    const auto structData = value.getRawValueAs<StructData>();
+    nautilus::val<uint64_t> bytesWritten{0};
+
+    for (nautilus::static_val<uint64_t> i = 0; i < structData.getNumFields(); ++i)
+    {
+        /// Get subfield name from fieldType, because the field name out of the structdata value does not survive the trace.
+        const auto& [subFieldName, subFieldType] = fieldType.fields.at(i);
+
+        /// Try to create the serializer for this subfield
+        constexpr ValueSerializerConfig config{.quoted = true};
+        const QualifiedIdentifier subFieldIdentifier = fieldName + Identifier::parse(subFieldName);
+        /// Check if there is a specific serde configured for this subfield. If not, result to the default for this type.
+        std::string serdeKey;
+        if (const auto it = fieldSerde.find(subFieldIdentifier); it != fieldSerde.end())
+        {
+            serdeKey = it->second;
+        }
+        else if (const auto it2 = defaultSerde.find(subFieldType.type); it2 != defaultSerde.end())
+        {
+            serdeKey = it2->second;
+        }
+        else
+        {
+            throw UnknownValueSerializerType("No ValueSerializer configured for DataType {}", magic_enum::enum_name(subFieldType.type));
+        }
+        const std::unique_ptr<ValueSerializer> subFieldSerializer = provideValueSerializer(serdeKey, config);
+
+        /// Write either the delimiting curly bracket or a comma + the subfield name
+        bytesWritten += nautilus::invoke(
+            JSONValueSerializer::writeStructFieldPrefix,
+            nautilus::val<uint64_t>{i} == nautilus::val<uint64_t>{0},
+            nautilus::val<const char*>{subFieldName.c_str()},
+            remainingSize - bytesWritten,
+            recordBuffer.getReference(),
+            bufferProvider,
+            startingAddress + bytesWritten);
+
+        /// Serializer the subfield value and write
+        bytesWritten += subFieldSerializer->serializeAndWrite(
+            structData.at(i),
+            remainingSize - bytesWritten,
+            recordBuffer,
+            bufferProvider,
+            startingAddress + bytesWritten,
+            fieldSerde,
+            defaultSerde,
+            subFieldType,
+            subFieldIdentifier);
+    }
+    /// Write closing bracket and return the number of bytes that were written into main buffer memory
+    bytesWritten += nautilus::invoke(
+        writeValueToBuffer,
+        nautilus::val<const char*>("}"),
+        nautilus::val<size_t>{1},
+        remainingSize - bytesWritten,
+        recordBuffer.getReference(),
+        bufferProvider,
+        startingAddress + bytesWritten);
+    return bytesWritten;
 }
 
 ValueSerializerRegistryReturnType JSONCHARValueSerializer::provideSerializer(ValueSerializerRegistryArguments)
@@ -165,5 +280,10 @@ ValueSerializerRegistryReturnType JSONF32ValueSerializer::provideSerializer(Valu
 ValueSerializerRegistryReturnType JSONF64ValueSerializer::provideSerializer(ValueSerializerRegistryArguments)
 {
     return std::make_unique<JSONF64ValueSerializer>();
+}
+
+ValueSerializerRegistryReturnType JSONSTRUCTValueSerializer::provideSerializer(ValueSerializerRegistryArguments)
+{
+    return std::make_unique<JSONSTRUCTValueSerializer>();
 }
 }
