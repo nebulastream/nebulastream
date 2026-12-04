@@ -500,6 +500,12 @@ pip.parse(
     hub_name = "nes_pip",
     python_version = "3.13",
     requirements_lock = "//bazel/python:requirements_lock.txt",
+    # The wheels of the platform that the tests run on (Linux x86_64, also on the remote workers) and of the host, e.g. a
+    # Mac that builds with --config=remote: rules_python resolves the host's only, by default.
+    target_platforms = [
+        "linux_x86_64",
+        "{os}_{arch}",
+    ],
 )
 
 # The Python packages of the connection tests' runner (nes-conn-test): uv.lock, exported with
@@ -508,6 +514,12 @@ pip.parse(
     hub_name = "conntest_pip",
     python_version = "3.13",
     requirements_lock = "//bazel/python:conntest_requirements_lock.txt",
+    # The wheels of the platform that the tests run on (Linux x86_64, also on the remote workers) and of the host, e.g. a
+    # Mac that builds with --config=remote: rules_python resolves the host's only, by default.
+    target_platforms = [
+        "linux_x86_64",
+        "{os}_{arch}",
+    ],
 )
 use_repo(pip, "conntest_pip", "nes_pip")
 bazel_dep(name = "rules_shell", version = "0.10.0")
