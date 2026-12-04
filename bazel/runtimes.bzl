@@ -181,7 +181,8 @@ def _llvm_runtimes_impl(rctx):
         fail("cannot compile LLVM's runtimes for {}:\n{}{}".format(target, result.stdout, result.stderr))
 
     def archive(name, objects):
-        result = rctx.execute([ar, "rcsD", name] + objects)
+        # The GNU format on every host: llvm-ar's default is the host's (BSD's on macOS).
+        result = rctx.execute([ar, "--format=gnu", "rcsD", name] + objects)
         if result.return_code != 0:
             fail("cannot archive {}: {}".format(name, result.stderr))
 
