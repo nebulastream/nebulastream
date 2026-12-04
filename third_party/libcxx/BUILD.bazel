@@ -43,17 +43,3 @@ cc_library(
         "@llvm-raw//:cxx_experimental",
     ],
 )
-
-# The archives of the runtime, for builds outside Bazel (CMake: third_party/openvino.BUILD).
-[
-    filegroup(
-        name = name + "_archive",
-        srcs = ["@llvm-raw//:" + name],
-        output_group = "archive",
-    )
-    for name in [
-        "cxx",
-        "cxx_experimental",
-        "cxxabi",
-    ]
-]
