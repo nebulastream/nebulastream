@@ -65,8 +65,14 @@ jobs:
           esac
           install_dir="$RUNNER_TEMP/sccache"
           mkdir -p "$install_dir"
-          curl -fsSL "https://github.com/mozilla/sccache/releases/download/v${version}/sccache-v${version}-${target}.tar.gz" \
-            | tar xz -C "$install_dir" --strip-components=1 "sccache-v${version}-${target}/sccache"
+          # GitHub sometimes rejects the download link of a release asset (HTTP 618, `jwt:expired`), and a retry gets a new link.
+          # Plain `--retry` does not retry an unknown status, so this needs `--retry-all-errors`.
+          # The archive is written to a file, not piped into tar, so that a retry after a broken transfer starts the file over.
+          archive="$RUNNER_TEMP/sccache.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors -o "$archive" \
+            "https://github.com/mozilla/sccache/releases/download/v${version}/sccache-v${version}-${target}.tar.gz"
+          tar xzf "$archive" -C "$install_dir" --strip-components=1 "sccache-v${version}-${target}/sccache"
+          rm "$archive"
           chmod +x "$install_dir/sccache"
           echo "SCCACHE_BIN=$install_dir/sccache" >> "$GITHUB_ENV"
           "$install_dir/sccache" --version
