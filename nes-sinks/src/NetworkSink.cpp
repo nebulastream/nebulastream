@@ -137,7 +137,14 @@ void NetworkSink::stop(PipelineExecutionContext& pec)
         return;
     }
 
-    if (!closed)
+    if (closed)
+    {
+        if (const auto dropped = backpressureHandler.discard(); dropped > 0)
+        {
+            NES_WARNING("NetworkSink drops {} undelivered buffers for channel {}", dropped, channelId);
+        }
+    }
+    else
     {
         INVARIANT(backpressureHandler.empty(), "BackpressureHandler is not empty");
 
