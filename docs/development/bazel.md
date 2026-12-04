@@ -143,6 +143,19 @@ caches each on its own; libraries that link `nes-test-util` are `testonly`. Path
 (test data) become paths relative to the workspace, and their directories the test's data. The tests of nes-common are
 hand-written. `bazel/tools/nautilus_build.py` writes `third_party/nautilus.BUILD` the same way from a CMake configuration of nautilus.
 
+OpenVINO's BUILD file comes from its CMake configurations for x86_64 and aarch64, in the same way:
+
+```bash
+bazel/tools/openvino_configure.sh /tmp/ov-work    # configures the sources of @openvino, builds nothing
+python3 bazel/tools/openvino_build.py /tmp/ov-work/openvino /tmp/ov-work/build-x86_64 /tmp/ov-work/build-aarch64
+```
+
+`openvino_build.py` writes `third_party/openvino/BUILD.openvino.bazel`: a `cc_library` per compile group of each CMake
+target (sources with the same flags, e.g. the CPU plugin's kernels for AVX2 and AVX-512), with the include directories
+in CMake's order as `-I` flags. It also writes the files that the CMake build generates (the plugin registry, the CPU
+plugin's dispatchers, oneDNN's configuration) to `third_party/openvino/generated/<architecture>/`. Rerun both after a
+change of OpenVINO's version, patches or options.
+
 ## Dependencies
 
 - **C++:** from the [Bazel Central Registry](https://registry.bazel.build), at the version of `vcpkg/vcpkg.json` where
@@ -180,9 +193,8 @@ hand-written. `bazel/tools/nautilus_build.py` writes `third_party/nautilus.BUILD
   (`third_party/boringssl_as_openssl`).
 - cpptrace unwinds with the toolchain's unwinder, as vcpkg's. The registry's cpptrace brings nongnu libunwind, whose
   `_Unwind_*` functions replace the toolchain's; exceptions then cannot unwind through the code that nautilus compiles.
-- OpenVINO (vcpkg's version and configuration: CPU plugin, IR frontend, static) is built from source with its own CMake
-  build (`rules_foreign_cc`, `third_party/openvino.BUILD`). This is one action: the cache stores it as a whole, and one
-  worker builds it.
+- OpenVINO (vcpkg's version and configuration: CPU plugin, IR frontend, static) is built from source with BUILD files
+  that `bazel/tools/openvino_build.py` generates from its CMake configuration (see "BUILD files from the CMake build").
 - The nautilus inlining pass (a compiler plugin, `cmake/NautilusInlining.cmake`) is not applied yet.
 - Each unit test is a test of its own. CMake combines them into `nes-unit-tests`.
 
@@ -192,4 +204,3 @@ hand-written. `bazel/tools/nautilus_build.py` writes `third_party/nautilus.BUILD
 2. CI.
 3. The coordinator's deterministic simulation (`bazel test --config=madsim //nes-coordinator/simulation`): crate_universe
    drops the dependencies that madsim's crates declare for `cfg(madsim)`, so it does not build yet.
-4. OpenVINO with BUILD files instead of its CMake build, so that its compilation is distributed and cached per file.
