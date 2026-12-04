@@ -469,7 +469,9 @@ struct Unreflector<T>
                         /// wrap-around cast, which is how uint64_t values above INT64_MAX round-trip.
                         if constexpr (sizeof(T) < sizeof(int64_t))
                         {
-                            if (!std::in_range<T>(value))
+                            /// std::in_range is ill-formed for plain char, which Unreflector<char> instantiates.
+                            if (value < static_cast<int64_t>(std::numeric_limits<T>::min())
+                                || value > static_cast<int64_t>(std::numeric_limits<T>::max()))
                             {
                                 throw CannotDeserialize(
                                     "Failed to unreflect integral type {}, value {} is out of range", NAMEOF_TYPE(T), value);
