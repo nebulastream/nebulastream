@@ -60,6 +60,7 @@ TupleBuffer deepCopyBuffer(const TupleBuffer& buffer, AbstractBufferProvider& pr
     copiedBuffer.setOriginId(buffer.getOriginId());
     copiedBuffer.setNumberOfTuples(buffer.getNumberOfTuples());
     copiedBuffer.setOriginEpoch(buffer.getOriginEpoch());
+    copiedBuffer.setCheckpointStamp(buffer.getCheckpointStamp());
     copiedBuffer.setBarriers(std::vector(buffer.getBarriers()));
 
     for (size_t childIdx = 0; childIdx < buffer.getNumberOfChildBuffers(); ++childIdx)

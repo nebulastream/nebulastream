@@ -43,6 +43,9 @@ pub mod ffi {
         number_of_tuples: u64,
         watermark: u64,
         last_chunk: bool,
+        checkpoint_epoch: u64,
+        checkpoint_epoch_ts: u64,
+        last_in_epoch: bool,
         barriers: Vec<String>,
         trace: Vec<String>,
     }
@@ -463,6 +466,9 @@ fn receive_buffer(
             origin_epoch: buffer.origin_epoch as u64,
             number_of_tuples: buffer.number_of_tuples as u64,
             last_chunk: buffer.last_chunk,
+            checkpoint_epoch: buffer.checkpoint.0,
+            checkpoint_epoch_ts: buffer.checkpoint.1,
+            last_in_epoch: buffer.checkpoint.2,
             barriers: buffer.barriers,
             trace: buffer.trace,
         });
@@ -550,6 +556,7 @@ fn send_buffer(
         number_of_tuples: metadata.number_of_tuples,
         watermark: metadata.watermark,
         last_chunk: metadata.last_chunk,
+        checkpoint: (metadata.checkpoint_epoch, metadata.checkpoint_epoch_ts, metadata.last_in_epoch),
         closing: false,
         data: Vec::from(data),
         child_buffers: children.iter().map(|bytes| Vec::from(*bytes)).collect(),

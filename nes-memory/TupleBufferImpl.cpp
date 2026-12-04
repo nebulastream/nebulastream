@@ -306,6 +306,16 @@ void BufferControlBlock::setOriginEpoch(Epoch epoch)
     this->originEpoch = epoch;
 }
 
+[[nodiscard]] CheckpointStamp BufferControlBlock::getCheckpointStamp() const noexcept
+{
+    return checkpointStamp;
+}
+
+void BufferControlBlock::setCheckpointStamp(CheckpointStamp checkpointStamp)
+{
+    this->checkpointStamp = checkpointStamp;
+}
+
 [[nodiscard]] const std::vector<std::string>& BufferControlBlock::getBarriers() const noexcept
 {
     return barriers;

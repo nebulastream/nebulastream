@@ -139,6 +139,7 @@ pub struct TupleBuffer {
     pub origin_epoch: u64,
     pub number_of_tuples: u64,
     pub last_chunk: bool,
+    pub checkpoint: (u64, u64, bool),
     #[serde(with = "serde_bytes")]
     pub data: Vec<u8>,
     pub child_buffers: Vec<Vec<u8>>,

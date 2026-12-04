@@ -183,6 +183,16 @@ void TupleBuffer::setOriginEpoch(Epoch epoch) noexcept
     return controlBlock->getOriginEpoch();
 }
 
+void TupleBuffer::setCheckpointStamp(CheckpointStamp checkpointStamp) noexcept
+{
+    controlBlock->setCheckpointStamp(checkpointStamp);
+}
+
+[[nodiscard]] CheckpointStamp TupleBuffer::getCheckpointStamp() const noexcept
+{
+    return controlBlock->getCheckpointStamp();
+}
+
 [[nodiscard]] const std::vector<std::string>& TupleBuffer::getBarriers() const noexcept
 {
     return controlBlock->getBarriers();

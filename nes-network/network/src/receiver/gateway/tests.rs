@@ -27,6 +27,7 @@ fn chunk(sequence_number: u64, chunk_number: u64, last_chunk: bool) -> TupleBuff
         origin_epoch: 0,
         number_of_tuples: 0,
         last_chunk,
+        checkpoint: (0, 0, false),
         data: vec![sequence_number as u8],
         child_buffers: vec![],
         closing: false,

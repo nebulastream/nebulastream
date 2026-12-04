@@ -105,6 +105,8 @@ public:
     void setLastChunk(bool lastChunk);
     [[nodiscard]] Epoch getOriginEpoch() const noexcept;
     void setOriginEpoch(Epoch epoch);
+    [[nodiscard]] CheckpointStamp getCheckpointStamp() const noexcept;
+    void setCheckpointStamp(CheckpointStamp checkpointStamp);
     [[nodiscard]] const std::vector<std::string>& getBarriers() const noexcept;
     void setBarriers(std::vector<std::string> barriers);
     [[nodiscard]] std::vector<std::string>& getTrace() noexcept;
@@ -130,6 +132,7 @@ private:
     ChunkNumber chunkNumber = INVALID_CHUNK_NUMBER;
     bool lastChunk = true;
     Epoch originEpoch = INVALID_EPOCH;
+    CheckpointStamp checkpointStamp{0, 0, false};
     std::vector<std::string> barriers;
     std::vector<std::string> trace;
     Timestamp creationTimestamp = Timestamp(Timestamp::INITIAL_VALUE);

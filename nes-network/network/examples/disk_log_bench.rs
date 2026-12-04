@@ -344,6 +344,7 @@ fn writer_thread(
         origin_epoch: 0,
         number_of_tuples: payload as u64 / 8,
         last_chunk: true,
+        checkpoint: (0, 0, false),
         data: (0..payload).map(|i| (i * 31 % 251) as u8).collect(),
         child_buffers: vec![],
         closing: false,
