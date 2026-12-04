@@ -39,6 +39,7 @@
 #include <vector>
 
 #include <Util/Logger/Logger.hpp>
+#include <Util/EventTrace.hpp>
 #include <ErrorHandling.hpp>
 #include <InferenceRuntime.hpp>
 #include <Model.hpp>
@@ -208,7 +209,8 @@ public:
             slot.engine = index % engines.size();
             cuda.check(cuda.setDevice(engines[slot.engine].device), "cudaSetDevice");
             cuda.check(cuda.streamCreateWithFlags(&slot.stream, CudaRuntime::STREAM_NON_BLOCKING), "cudaStreamCreateWithFlags");
-            cuda.check(cuda.eventCreateWithFlags(&slot.event, CudaRuntime::EVENT_DISABLE_TIMING), "cudaEventCreateWithFlags");
+            cuda.check(cuda.eventCreateWithFlags(&slot.event, CudaRuntime::EVENT_DEFAULT), "cudaEventCreateWithFlags");
+            cuda.check(cuda.eventCreateWithFlags(&slot.startEvent, CudaRuntime::EVENT_DEFAULT), "cudaEventCreateWithFlags");
             slot.activation.reserve(activationBytes);
             slot.deviceInputs.resize(inputNames.size());
             slot.hostInputs.resize(inputNames.size(), Buffer{.pinnedHost = true});
@@ -257,6 +259,7 @@ public:
             }
             slot.activation.release();
             cuda.eventDestroy(slot.event);
+            cuda.eventDestroy(slot.startEvent);
             cuda.streamDestroy(slot.stream);
         }
         for (auto& engine : engines)
@@ -298,6 +301,11 @@ public:
         }
         cuda.check(cuda.setDevice(engine.device), "cudaSetDevice");
         auto& context = contextFor(slot, key, shapes);
+        slot.timed = false;
+        NES_EVENT(if (EventTrace::isRecording()) {
+            cuda.check(cuda.eventRecord(slot.startEvent, slot.stream), "cudaEventRecord");
+            slot.timed = true;
+        })
         for (size_t index = 0; index < inputs.size(); ++index)
         {
             const auto bytes = inputs[index].size();
@@ -363,6 +371,20 @@ public:
         return true;
     }
 
+    std::optional<uint64_t> gpuNanoseconds(const size_t call) override
+    {
+        const auto& slot = slots.at(call);
+        if (!slot.timed)
+        {
+            return std::nullopt;
+        }
+        const auto& cuda = CudaRuntime::get();
+        float milliseconds = 0;
+        cuda.check(cuda.eventElapsedTime(&milliseconds, slot.startEvent, slot.event), "cudaEventElapsedTime");
+        constexpr double NANOSECONDS_PER_MILLISECOND = 1e6;
+        return static_cast<uint64_t>(std::max(0.0, static_cast<double>(milliseconds) * NANOSECONDS_PER_MILLISECOND));
+    }
+
     std::span<const std::byte> output(const size_t call, const size_t index) override
     {
         auto& slot = slots.at(call);
@@ -393,6 +415,9 @@ private:
         size_t engine = 0;
         void* stream = nullptr;
         void* event = nullptr;
+        /// Before the first copy of a call that is `timed`, see gpuNanoseconds.
+        void* startEvent = nullptr;
+        bool timed = false;
         Buffer activation;
         std::vector<Buffer> deviceInputs;
         std::vector<Buffer> hostInputs;

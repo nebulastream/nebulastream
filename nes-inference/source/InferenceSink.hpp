@@ -69,12 +69,13 @@ public:
     static Schema<QualifiedErasedConfigField, Ordered> getConfigSchema();
 
 protected:
-    std::ostream& toString(std::ostream& os) const override { return os << "InferenceSink"; }
+    std::ostream& toString(std::ostream& os) const override { return os << "InferenceSink(channelId: " << channelId << ")"; }
 
 private:
     /// Once the source has stopped: drops what is still to be handed over and releases the query's sources.
     void dropRemaining(const TupleBuffer& buffer);
 
+    std::string channelId;
     InferenceChannel::Lease channel;
     /// Several worker threads may run `execute` at once.
     std::atomic<bool> consumerGone = false;

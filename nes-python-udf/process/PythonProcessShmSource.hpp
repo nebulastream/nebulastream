@@ -83,6 +83,8 @@ private:
     struct InFlight
     {
         TupleBuffer input;
+        /// When it was sent, if it is traced, otherwise 0.
+        uint64_t submitted = 0;
     };
 
     /// A process with its shared memory and the batches it has been sent and not answered yet, oldest first.
@@ -98,6 +100,7 @@ private:
         /// The bytes of the request ring this source published, and of the answer ring it took.
         uint64_t requestTail = 0;
         uint64_t answerHead = 0;
+        size_t index = 0;
     };
 
     /// A batch with its answer, or without one if it had no rows.
@@ -105,6 +108,8 @@ private:
     {
         TupleBuffer input;
         std::optional<TupleBuffer> output;
+        /// When it was complete, if it is traced, otherwise 0.
+        uint64_t finished = 0;
     };
 
     /// Takes batches from the channel for processes with room for them; returns whether it sent any. Sets `channelEnded`.
@@ -132,6 +137,7 @@ private:
     /// The next batch with its answer; nullopt at the end of the stream or on a stop request.
     std::optional<Result> nextResult(const std::stop_token& stopToken);
 
+    std::string channelId;
     PythonProcessChannel::Lease channel;
     bool zeroCopy;
     /// SHARED_MEMORY_ZERO_COPY: the pool of the worker, which the processes map.

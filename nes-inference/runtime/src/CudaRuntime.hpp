@@ -31,7 +31,7 @@ struct CudaRuntime
     static constexpr int SUCCESS = 0;
     static constexpr int NOT_READY = 600;
     static constexpr unsigned STREAM_NON_BLOCKING = 1;
-    static constexpr unsigned EVENT_DISABLE_TIMING = 2;
+    static constexpr unsigned EVENT_DEFAULT = 0;
     static constexpr int STREAM_CAPTURE_MODE_THREAD_LOCAL = 1;
     static constexpr int MEMCPY_HOST_TO_DEVICE = 1;
     static constexpr int MEMCPY_DEVICE_TO_HOST = 2;
@@ -44,6 +44,7 @@ struct CudaRuntime
     int (*eventDestroy)(void*) = nullptr;
     int (*eventRecord)(void*, void*) = nullptr;
     int (*eventQuery)(void*) = nullptr;
+    int (*eventElapsedTime)(float*, void*, void*) = nullptr;
     int (*memcpyAsync)(void*, const void*, size_t, int, void*) = nullptr;
     int (*mallocHost)(void**, size_t) = nullptr;
     int (*freeHost)(void*) = nullptr;
@@ -85,6 +86,7 @@ struct CudaRuntime
             bind(loaded.eventDestroy, "cudaEventDestroy");
             bind(loaded.eventRecord, "cudaEventRecord");
             bind(loaded.eventQuery, "cudaEventQuery");
+            bind(loaded.eventElapsedTime, "cudaEventElapsedTime");
             bind(loaded.memcpyAsync, "cudaMemcpyAsync");
             bind(loaded.mallocHost, "cudaMallocHost");
             bind(loaded.freeHost, "cudaFreeHost");

@@ -85,6 +85,9 @@ public:
     [[nodiscard]] virtual std::function<std::optional<TupleBuffer>(size_t)> inputBuffers() { return {}; }
     /// Whether the call's outputs are in host memory.
     [[nodiscard]] virtual bool ready(size_t call) = 0;
+    /// From the start of the copies of a ready call to the GPU until its outputs were in host memory, on the clock of the GPU. Nothing
+    /// if the backend did not measure it: it measures calls that were submitted while the event trace records.
+    [[nodiscard]] virtual std::optional<uint64_t> gpuNanoseconds(size_t /*call*/) { return std::nullopt; }
     /// The raw bytes of output `index` of a ready call, valid until finish.
     [[nodiscard]] virtual std::span<const std::byte> output(size_t call, size_t index) = 0;
     /// Output `index` of a ready call as a buffer that the GPU wrote into, for the caller to keep: the output is the first

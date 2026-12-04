@@ -81,6 +81,8 @@ private:
     {
         /// 1, or 0 and a failure follows.
         STATUS,
+        /// When the process began and ended to work on the batch, on the steady clock.
+        TIMES,
         /// The length of the failure message, and the message.
         FAILURE_LENGTH,
         FAILURE_MESSAGE,
@@ -107,6 +109,10 @@ private:
 
         /// Sent or being sent, oldest first; the process answers them in this order.
         std::deque<TupleBuffer> inFlight;
+        /// Per batch in flight when it was handed over, if it is traced, otherwise 0.
+        std::deque<uint64_t> submitted;
+        std::array<uint64_t, 2> times{};
+        size_t index = 0;
         BatchesInFlight batches{MAX_IN_FLIGHT};
 
         /// The rest of the batch being sent. The pieces point into the input buffer, which `inFlight` holds, or into what follows.
@@ -134,8 +140,9 @@ private:
     {
         TupleBuffer input;
         std::optional<TupleBuffer> output;
+        /// When it was complete, if it is traced, otherwise 0.
+        uint64_t finished = 0;
     };
-
 
     /// Takes batches from the channel for processes with room for one; false once the channel ended.
     bool feedProcesses();
@@ -156,6 +163,7 @@ private:
     void finishIpcBatch(Process& process) const;
     void setDecoderSchema(Process& process, const ArrowSchema& received) const;
 
+    std::string channelId;
     PythonProcessChannel::Lease channel;
     std::vector<UdfProcessCall> calls;
     UdfProcessProtocol protocol;

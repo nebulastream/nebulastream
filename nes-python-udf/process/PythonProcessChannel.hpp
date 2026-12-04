@@ -21,6 +21,7 @@
 #include <optional>
 #include <string>
 #include <Runtime/TupleBuffer.hpp>
+#include <Util/EventTrace.hpp>
 #include <folly/MPMCQueue.h>
 
 namespace NES
@@ -92,6 +93,9 @@ public:
     Popped tryPop();
     /// An eventfd for poll, readable after `tryPop` found the channel empty and a buffer or the end arrived since. Reading it resets it.
     [[nodiscard]] int notifier() const { return eventFd; }
+
+    /// The trace of the buffers on their way through the operator; set by the lease that creates the channel.
+    NES_EVENT(std::optional<EventTrace::HandoffTrace> trace;)
 
     /// No further buffers will be pushed.
     void close();

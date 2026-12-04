@@ -48,6 +48,7 @@
 #include <Sources/SourceDescriptor.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Strings.hpp>
+#include <Util/EventTrace.hpp>
 #include <ErrorHandling.hpp>
 #include <Inference.hpp>
 #include <InferenceChannel.hpp>
@@ -343,6 +344,11 @@ void InferenceSource::run(const size_t index, const std::stop_token& stopToken)
             }
             continue;
         }
+        uint64_t began = 0;
+        NES_EVENT({
+            (*channel)->trace->taken(EventTrace::keyOf(*popped.buffer));
+            began = (*channel)->trace->time();
+        })
         try
         {
             inferBuffer(runtime, *popped.buffer);
@@ -360,8 +366,14 @@ void InferenceSource::run(const size_t index, const std::stop_token& stopToken)
             return;
         }
         {
+            uint64_t finished = 0;
+            NES_EVENT({
+                finished = (*channel)->trace->time();
+                (*channel)->trace->answered(EventTrace::keyOf(*popped.buffer), index, began, began, finished);
+                finished = (*channel)->trace->time();
+            })
             const std::scoped_lock lock(mutex);
-            results.push_back(std::move(*popped.buffer));
+            results.push_back({.buffer = std::move(*popped.buffer), .finished = finished});
         }
         resultReady.notify_one();
     }
@@ -390,6 +402,17 @@ InferenceLaunchThread::StepResult InferenceSource::stepAsync()
                 continue;
             }
             auto& buffer = call->owner->buffer;
+            NES_EVENT(if (call->submitted != 0) {
+                /// The GPU reports how long it was busy with the call, not when. The call ended at most one poll ago.
+                const auto ended = EventTrace::now();
+                const auto busy = asyncInference->gpuNanoseconds(call->id);
+                (*channel)->trace->answered(
+                    EventTrace::keyOf(buffer),
+                    call->id,
+                    call->submitted,
+                    busy ? std::max(call->submitted, ended - std::min(*busy, ended)) : 0,
+                    busy ? ended : 0);
+            })
             std::byte* const record = rowAddress(buffer, call->row);
             for (size_t index = 0; index < outputs.size(); ++index)
             {
@@ -418,8 +441,10 @@ InferenceLaunchThread::StepResult InferenceSource::stepAsync()
                 continue;
             }
             {
+                uint64_t finished = 0;
+                NES_EVENT(finished = (*channel)->trace->time();)
                 const std::scoped_lock lock(mutex);
-                results.push_back(std::move(entry->buffer));
+                results.push_back({.buffer = std::move(entry->buffer), .finished = finished});
             }
             resultReady.notify_one();
             entry = pendingBuffers.erase(entry);
@@ -452,6 +477,7 @@ InferenceLaunchThread::StepResult InferenceSource::stepAsync()
                     channelEnded = popped.ended;
                     break;
                 }
+                NES_EVENT((*channel)->trace->taken(EventTrace::keyOf(*popped.buffer));)
                 pendingBuffers.push_back({.buffer = std::move(*popped.buffer)});
                 progress = true;
                 continue;
@@ -465,12 +491,14 @@ InferenceLaunchThread::StepResult InferenceSource::stepAsync()
                 std::memcpy(&access, value(record, slot), sizeof(access));
                 data.push_back(TupleBufferRef::loadAssociatedVarSizedValue(open->buffer, access));
             }
+            uint64_t submitted = 0;
+            NES_EVENT(submitted = (*channel)->trace->time();)
             const auto id = asyncInference->trySubmit(data);
             if (!id)
             {
                 break;
             }
-            asyncCalls.push_back({.id = *id, .owner = open, .row = open->nextRow});
+            asyncCalls.push_back({.id = *id, .owner = open, .row = open->nextRow, .submitted = submitted});
             ++open->nextRow;
             ++open->outstanding;
             progress = true;
@@ -564,8 +592,9 @@ std::optional<TupleBuffer> InferenceSource::nextBuffer(const std::stop_token& st
     {
         return std::nullopt;
     }
-    auto buffer = std::move(results.front());
+    auto [buffer, finished] = std::move(results.front());
     results.pop_front();
+    NES_EVENT(EventTrace::sourceState.handoffFinished = finished;)
     resultSpace.notify_one();
     if (launchThread)
     {
@@ -576,7 +605,7 @@ std::optional<TupleBuffer> InferenceSource::nextBuffer(const std::stop_token& st
 
 std::ostream& InferenceSource::toString(std::ostream& str) const
 {
-    return str << "InferenceSource(model: " << config.model << ", threads: " << config.threads << ", device: " << config.device << ")";
+    return str << "InferenceSource(channelId: " << config.channel << ", model: " << config.model << ", threads: " << config.threads << ", device: " << config.device << ")";
 }
 
 }

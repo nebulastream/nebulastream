@@ -25,6 +25,7 @@
 #include <stop_token>
 #include <string>
 #include <Runtime/TupleBuffer.hpp>
+#include <Util/EventTrace.hpp>
 
 namespace NES
 {
@@ -87,6 +88,9 @@ public:
 
     /// pop without waiting: a buffer if one is queued, else the end if the channel is closed and drained, else neither.
     Popped tryPop();
+
+    /// The trace of the buffers on their way through the operator; set by the lease that creates the channel.
+    NES_EVENT(std::optional<EventTrace::HandoffTrace> trace;)
 
     /// No further buffers will be pushed.
     void close();

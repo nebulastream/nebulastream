@@ -53,6 +53,7 @@ InferenceChannel::Lease::Lease(std::string id, const Role role) : id(std::move(i
     if (registered == nullptr)
     {
         registered = std::make_shared<InferenceChannel>();
+        NES_EVENT(registered->trace.emplace(this->id);)
     }
     channel = registered;
     if (role == Role::SOURCE)

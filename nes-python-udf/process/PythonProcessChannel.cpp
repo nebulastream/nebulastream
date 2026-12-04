@@ -59,6 +59,7 @@ PythonProcessChannel::Lease::Lease(std::string id, const Role role) : id(std::mo
     if (registered == nullptr)
     {
         registered = std::make_shared<PythonProcessChannel>();
+        NES_EVENT(registered->trace.emplace(this->id);)
     }
     channel = registered;
     if (role == Role::SOURCE)

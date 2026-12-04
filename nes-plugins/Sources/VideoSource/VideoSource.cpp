@@ -52,6 +52,7 @@ extern "C"
 #include <Sources/Source.hpp>
 #include <Sources/SourceDescriptor.hpp>
 #include <Util/Logger/Logger.hpp>
+#include <Util/EventTrace.hpp>
 #include <ErrorHandling.hpp>
 
 namespace NES
@@ -294,6 +295,7 @@ void VideoSource::open(std::shared_ptr<AbstractBufferProvider> provider)
     {
         throw CannotOpenSource("VideoSource: cannot set up the decoder for {}: {}", config.url, describe(error));
     }
+    NES_EVENT(codecContext->flags |= AV_CODEC_FLAG_COPY_OPAQUE;)
     codecContext->thread_count = static_cast<int>(config.decoderThreads);
     if (const auto error = avcodec_open2(codecContext, decoder, nullptr); error < 0)
     {
@@ -376,6 +378,9 @@ bool VideoSource::decodeNextFrame(const std::stop_token& stopToken)
                 continue;
             }
             currentFrame = index;
+            NES_EVENT(if (frame->opaque != nullptr) {
+                EventTrace::sourceState.firstData = reinterpret_cast<uintptr_t>(frame->opaque); /// NOLINT
+            })
             const auto timestamp = frame->best_effort_timestamp;
             const auto timeBase = formatContext->streams[streamIndex]->time_base;
             if (timestamp != AV_NOPTS_VALUE)
@@ -422,6 +427,9 @@ bool VideoSource::decodeNextFrame(const std::stop_token& stopToken)
         }
         if (packet->stream_index == streamIndex)
         {
+            /// The decoder gives the time to the frame of the packet, which comes out only after the packets of later frames, as the
+            /// decoder reorders frames and works on several at once.
+            NES_EVENT(packet->opaque = reinterpret_cast<void*>(EventTrace::now());) /// NOLINT
             const auto sent = avcodec_send_packet(codecContext, packet);
             if (sent < 0 && sent != AVERROR(EAGAIN))
             {

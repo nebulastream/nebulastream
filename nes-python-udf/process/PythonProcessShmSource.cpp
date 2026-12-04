@@ -53,6 +53,7 @@
 #include <fmt/format.h>
 #include <ArrowBatches.hpp>
 #include <Util/Strings.hpp>
+#include <Util/EventTrace.hpp>
 #include <ErrorHandling.hpp>
 #include <PythonBatchWrapper.hpp>
 #include <PythonProcessChannel.hpp>
@@ -104,7 +105,8 @@ enum class Where : uint64_t
     VALUE_AREA = 1,
     INLINE = 2,
 };
-constexpr size_t ANSWER_HEADER_SIZE = 4 * sizeof(uint64_t);
+/// [record size][status][rows or message length][body size or calls][began][ended], the last two on the steady clock
+constexpr size_t ANSWER_HEADER_SIZE = 6 * sizeof(uint64_t);
 
 /// The value areas a process holds at most: the one it writes into and the ones it moves on to when that is full, before the answer
 /// that tells the source to give it another arrives.
@@ -159,7 +161,8 @@ void spinPause()
 
 PythonProcessShmSource::PythonProcessShmSource(
     const PythonProcessSourceConfig& config, const SourceDescriptor& sourceDescriptor, const UdfProcessProtocol protocol)
-    : channel(config.channel, PythonProcessChannel::Role::SOURCE)
+    : channelId(config.channel)
+    , channel(config.channel, PythonProcessChannel::Role::SOURCE)
     , zeroCopy(protocol == UdfProcessProtocol::SHARED_MEMORY_ZERO_COPY)
     , calls(deserializeUdfProcessCalls(config.calls))
     , rowFields(
@@ -178,7 +181,7 @@ PythonProcessShmSource::~PythonProcessShmSource()
 
 std::ostream& PythonProcessShmSource::toString(std::ostream& str) const
 {
-    return str << "PythonProcessShmSource(calls: " << calls.size() << ", processes: " << processes.size() << ", zero copy: " << zeroCopy
+    return str << "PythonProcessShmSource(channelId: " << channelId << ", calls: " << calls.size() << ", processes: " << processes.size() << ", zero copy: " << zeroCopy
                << ")";
 }
 
@@ -214,6 +217,7 @@ void PythonProcessShmSource::open(std::shared_ptr<AbstractBufferProvider> provid
     for (size_t index = 0; index < PythonProcesses::numberOfProcesses(); ++index)
     {
         auto& process = *processes.emplace_back(std::make_unique<Process>());
+        process.index = index;
         const int file = memfd_create("nes-udf-process", MFD_CLOEXEC);
         if (file < 0)
         {
@@ -290,11 +294,16 @@ bool PythonProcessShmSource::takeInput()
             channelEnded = ended;
             return false;
         }
+        uint64_t finished = 0;
+        NES_EVENT({
+            channel->trace->taken(EventTrace::keyOf(*input));
+            finished = channel->trace->time();
+        })
         /// An empty buffer still carries its sequence and chunk number and the watermark.
         if (input->getNumberOfTuples() == 0)
         {
             auto output = zeroCopy ? input : std::nullopt;
-            results.push_back({.input = std::move(*input), .output = std::move(output)});
+            results.push_back({.input = std::move(*input), .output = std::move(output), .finished = finished});
             continue;
         }
         unsent = std::move(input);
@@ -388,6 +397,8 @@ bool PythonProcessShmSource::sendCopy(Process& process, const TupleBuffer& input
     const auto buffers = arrowBuffersOf(input, *layout);
     const auto bodySize = rawBodySize(buffers);
     const auto record = REQUEST_HEADER_SIZE + bodySize;
+    uint64_t submitted = 0;
+    NES_EVENT(submitted = channel->trace->time();)
     auto* cursor = reserveRequest(process, record);
     if (cursor == nullptr)
     {
@@ -410,7 +421,7 @@ bool PythonProcessShmSource::sendCopy(Process& process, const TupleBuffer& input
     }
     publishRequest(process, record);
     process.batches.sent(process.inFlight.empty(), BatchesInFlight::Clock::now());
-    process.inFlight.push_back({.input = input});
+    process.inFlight.push_back({.input = input, .submitted = submitted});
     return true;
 }
 
@@ -459,6 +470,8 @@ bool PythonProcessShmSource::sendInPlace(Process& process, const TupleBuffer& in
     {
         return false;
     }
+    uint64_t submitted = 0;
+    NES_EVENT(submitted = channel->trace->time();)
     /// VARSIZED results need room for their values, a buffer of the pool if there is one free. A process gets them ahead of time, so
     /// that it rarely runs out before the source learns that it moved on to the next.
     std::optional<TupleBuffer> valueArea;
@@ -505,7 +518,7 @@ bool PythonProcessShmSource::sendInPlace(Process& process, const TupleBuffer& in
     }
     publishRequest(process, record);
     process.batches.sent(process.inFlight.empty(), BatchesInFlight::Clock::now());
-    process.inFlight.push_back({.input = input});
+    process.inFlight.push_back({.input = input, .submitted = submitted});
     return true;
 }
 
@@ -572,7 +585,17 @@ bool PythonProcessShmSource::receiveAnswers(Process& process, const std::stop_to
             receiveCopy(flight, std::span{record, recordSize}, *output);
         }
 
-        results.push_back({.input = std::move(flight.input), .output = std::move(output)});
+        uint64_t finished = 0;
+        NES_EVENT({
+            channel->trace->answered(
+                EventTrace::keyOf(flight.input),
+                process.index,
+                flight.submitted,
+                load(record + (4 * sizeof(uint64_t))),
+                load(record + (5 * sizeof(uint64_t))));
+            finished = channel->trace->time();
+        })
+        results.push_back({.input = std::move(flight.input), .output = std::move(output), .finished = finished});
         process.inFlight.pop_front();
         process.batches.answered(BatchesInFlight::Clock::now());
         process.answerHead += recordSize;
@@ -816,6 +839,7 @@ std::optional<PythonProcessShmSource::Result> PythonProcessShmSource::nextResult
     }
     auto result = std::move(results.front());
     results.pop_front();
+    NES_EVENT(EventTrace::sourceState.handoffFinished = result.finished;)
     return result;
 }
 
@@ -842,7 +866,7 @@ Source::FillTupleBufferResult PythonProcessShmSource::fillTupleBuffer(TupleBuffe
     {
         return FillTupleBufferResult::eos();
     }
-    auto& [input, output] = *result;
+    auto& [input, output, finished] = *result;
     if (output)
     {
         tupleBuffer = std::move(*output);

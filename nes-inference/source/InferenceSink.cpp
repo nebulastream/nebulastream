@@ -29,6 +29,7 @@
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Sinks/Sink.hpp>
+#include <Util/EventTrace.hpp>
 #include <ErrorHandling.hpp>
 #include <InferenceChannel.hpp>
 #include <PipelineExecutionContext.hpp>
@@ -56,7 +57,7 @@ std::expected<InferenceSinkConfig, Exception> InferenceSinkConfig::fromConfig(co
 }
 
 InferenceSink::InferenceSink(const InferenceSinkConfig& config)
-    : channel(config.channel, InferenceChannel::Role::SINK)
+    : channelId(config.channel), channel(config.channel, InferenceChannel::Role::SINK)
 {
 }
 
@@ -125,9 +126,11 @@ void InferenceSink::execute(const TupleBuffer& inputTupleBuffer, PipelineExecuti
     auto currentBuffer = std::optional(inputTupleBuffer);
     while (currentBuffer)
     {
+        NES_EVENT(const auto sending = channel->trace->sending();)
         switch (channel->tryPush(*currentBuffer))
         {
             case InferenceChannel::PushResult::PUSHED:
+                NES_EVENT(channel->trace->sent(EventTrace::keyOf(*currentBuffer), sending);)
                 currentBuffer = backpressureHandler.onSuccess(*currentBuffer);
                 break;
             case InferenceChannel::PushResult::FULL:

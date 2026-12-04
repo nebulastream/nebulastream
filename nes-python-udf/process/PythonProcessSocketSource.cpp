@@ -50,6 +50,7 @@
 #include <nanoarrow/nanoarrow_ipc.h>
 #include <nanoarrow/nanoarrow_ipc.hpp>
 #include <ArrowBatches.hpp>
+#include <Util/EventTrace.hpp>
 #include <ErrorHandling.hpp>
 #include <PythonBatchWrapper.hpp>
 #include <PythonProcessChannel.hpp>
@@ -73,7 +74,8 @@ constexpr std::array<std::byte, 8> PADDING{};
 
 PythonProcessSocketSource::PythonProcessSocketSource(
     const PythonProcessSourceConfig& config, const SourceDescriptor& sourceDescriptor, const UdfProcessProtocol protocol)
-    : channel(config.channel, PythonProcessChannel::Role::SOURCE)
+    : channelId(config.channel)
+    , channel(config.channel, PythonProcessChannel::Role::SOURCE)
     , calls(deserializeUdfProcessCalls(config.calls))
     , protocol(protocol)
     , schema(sourceDescriptor.getSchema())
@@ -88,7 +90,7 @@ PythonProcessSocketSource::~PythonProcessSocketSource()
 
 std::ostream& PythonProcessSocketSource::toString(std::ostream& str) const
 {
-    return str << "PythonProcessSocketSource(calls: " << calls.size() << ", processes: " << processes.size() << ")";
+    return str << "PythonProcessSocketSource(channelId: " << channelId << ", calls: " << calls.size() << ", processes: " << processes.size() << ")";
 }
 
 void PythonProcessSocketSource::open(std::shared_ptr<AbstractBufferProvider> provider)
@@ -104,6 +106,7 @@ void PythonProcessSocketSource::open(std::shared_ptr<AbstractBufferProvider> pro
     for (size_t index = 0; index < PythonProcesses::numberOfProcesses(); ++index)
     {
         auto& process = *processes.emplace_back(std::make_unique<Process>());
+        process.index = index;
         const auto started = PythonProcesses::start(program);
         process.pid = started.pid;
         process.socket = started.socket;
@@ -167,12 +170,16 @@ bool PythonProcessSocketSource::feedProcesses()
                 channelEnded = ended;
                 return !ended;
             }
+            NES_EVENT(channel->trace->taken(EventTrace::keyOf(*input));)
+            uint64_t now = 0;
+            NES_EVENT(now = channel->trace->time();)
             /// An empty buffer still carries its sequence and chunk number and the watermark.
             if (input->getNumberOfTuples() == 0)
             {
-                results.push_back({.input = std::move(*input), .output = std::nullopt});
+                results.push_back({.input = std::move(*input), .output = std::nullopt, .finished = now});
                 continue;
             }
+            process->submitted.push_back(now);
             process->batches.sent(process->inFlight.empty(), BatchesInFlight::Clock::now());
             const auto& sent = process->inFlight.emplace_back(std::move(*input));
             if (protocol == UdfProcessProtocol::RAW_BUFFERS)
@@ -366,7 +373,13 @@ bool PythonProcessSocketSource::finishStep(Process& process, const std::stop_tok
             {
                 expect(process, Step::FAILURE_LENGTH, firstWord);
             }
-            else if (protocol == UdfProcessProtocol::RAW_BUFFERS)
+            else
+            {
+                expect(process, Step::TIMES, std::as_writable_bytes(std::span{process.times}));
+            }
+            return true;
+        case Step::TIMES:
+            if (protocol == UdfProcessProtocol::RAW_BUFFERS)
             {
                 expect(process, Step::RAW_HEADER, std::as_writable_bytes(std::span{process.words}));
             }
@@ -446,8 +459,24 @@ bool PythonProcessSocketSource::finishStep(Process& process, const std::stop_tok
             {
                 finishIpcBatch(process);
             }
-            results.push_back({.input = std::move(process.inFlight.front()), .output = std::exchange(process.output, std::nullopt)});
+        {
+            uint64_t finished = 0;
+            NES_EVENT({
+                channel->trace->answered(
+                    EventTrace::keyOf(process.inFlight.front()),
+                    process.index,
+                    process.submitted.front(),
+                    process.times[0],
+                    process.times[1]);
+                finished = channel->trace->time();
+            })
+            results.push_back(
+                {.input = std::move(process.inFlight.front()),
+                 .output = std::exchange(process.output, std::nullopt),
+                 .finished = finished});
+        }
             process.inFlight.pop_front();
+            process.submitted.pop_front();
             process.batches.answered(BatchesInFlight::Clock::now());
             expect(process, Step::STATUS, firstWord);
             return true;
@@ -588,8 +617,9 @@ Source::FillTupleBufferResult PythonProcessSocketSource::fillTupleBuffer(TupleBu
         }
     }
 
-    auto [input, output] = std::move(results.front());
+    auto [input, output, finished] = std::move(results.front());
     results.pop_front();
+    NES_EVENT(EventTrace::sourceState.handoffFinished = finished;)
     if (output)
     {
         tupleBuffer = std::move(*output);

@@ -255,6 +255,65 @@ struct NetQueued
     uint64_t channel = 0;
 };
 
+/// An operator that works outside the worker threads (OUT_OF_PROCESS UDFs, models on inference threads or a GPU) has a sink and a source
+/// with a channel between them, whose id has the tag `channel`, see channelTag(). The buffers keep their key. The sink put the buffer
+/// into the channel; `sent` is just before, as the source may take it at once.
+struct HandoffSend
+{
+    static constexpr std::string_view name = "handoff send";
+    static constexpr Category category = Category::Other;
+    Key key;
+    uint64_t channel = 0;
+    uint64_t sent = 0;
+};
+
+/// The source side of the operator took the buffer out of the channel.
+struct HandoffTake
+{
+    static constexpr std::string_view name = "handoff take";
+    static constexpr Category category = Category::Other;
+    Key key;
+    uint64_t channel = 0;
+};
+
+/// The answer to a batch (UDF process) or a row (model) of the buffer was taken from `lane`, the number of the process, inference thread
+/// or call slot. The call was handed over at `submitted` and worked on from `began` to `ended`, or 0 if unknown.
+struct HandoffCall
+{
+    static constexpr std::string_view name = "handoff call";
+    static constexpr Category category = Category::Other;
+    Key key;
+    uint64_t channel = 0;
+    uint64_t lane = 0;
+    uint64_t submitted = 0;
+    uint64_t began = 0;
+    uint64_t ended = 0;
+};
+
+/// The source of the operator hands the buffer, complete since `finished`, to `pipeline`.
+struct HandoffReturn
+{
+    static constexpr std::string_view name = "handoff return";
+    static constexpr Category category = Category::Other;
+    Key key;
+    uint64_t pipeline = 0;
+    uint64_t finished = 0;
+};
+
+/// What the task with the input buffer `key` spent on IN_PROCESS UDFs since it began: `calls` of rows or batches, `waited` ns for the
+/// interpreter (the GIL) and `ran` ns in it. Recorded before each emit and at the end of the task, as one event per call would cost
+/// more than a cheap UDF.
+struct UdfCalls
+{
+    static constexpr std::string_view name = "udf calls";
+    static constexpr Category category = Category::Other;
+    Key key;
+    uint64_t pipeline = 0;
+    uint64_t calls = 0;
+    uint64_t waited = 0;
+    uint64_t ran = 0;
+};
+
 /// Statistic events of the worker and the query engine, recorded for every query, traced or not. They are what the statistic
 /// listener sees (see QueryEngineStatisticListener.hpp and SystemEventListener.hpp). `query` is queryTag() of the QueryId and
 /// `thread` the WorkerThreadId of the event.
@@ -405,7 +464,12 @@ using EventTypes = std::tuple<
     TaskStarted,
     TaskCompleted,
     TaskEmitted,
-    TaskExpired>;
+    TaskExpired,
+    HandoffSend,
+    HandoffTake,
+    HandoffCall,
+    HandoffReturn,
+    UdfCalls>;
 
 namespace detail
 {
@@ -548,6 +612,85 @@ void writePlan(std::string_view plan);
 /// Set by the worker thread for the task it executes, for code that runs inside a pipeline without knowing its query.
 inline thread_local bool currentTaskTraced = false; /// NOLINT(cppcoreguidelines-avoid-non-const-global-variables) per thread
 
+/// What the current task spent on IN_PROCESS UDFs, see UdfCalls.
+struct UdfTime
+{
+    uint64_t calls = 0;
+    uint64_t waited = 0;
+    uint64_t ran = 0;
+};
+
+inline thread_local UdfTime currentUdfTime; /// NOLINT(cppcoreguidelines-avoid-non-const-global-variables) per thread
+
+/// Records currentUdfTime, if the task called UDFs.
+inline void udfTimeSpent(const Key& key, const uint64_t pipeline) noexcept
+{
+    if (const auto& spent = currentUdfTime; spent.calls != 0)
+    {
+        instant(UdfCalls{.key = key, .pipeline = pipeline, .calls = spent.calls, .waited = spent.waited, .ran = spent.ran});
+    }
+}
+
+/// The trace of the channel of an operator that works outside the worker threads, see HandoffSend. The channel has one.
+class HandoffTrace
+{
+public:
+    explicit HandoffTrace(std::string_view channelId) : channel(channelTag(channelId)) { }
+
+    /// Before the sink pushes a buffer. Pass the result to `sent` if the push succeeded.
+    [[nodiscard]] uint64_t sending() noexcept
+    {
+        if (!currentTaskTraced || !isRecording())
+        {
+            if (traced.load(std::memory_order_relaxed))
+            {
+                traced.store(false, std::memory_order_relaxed);
+            }
+            return 0;
+        }
+        if (!traced.load(std::memory_order_relaxed))
+        {
+            traced.store(true, std::memory_order_relaxed);
+        }
+        return now();
+    }
+
+    void sent(const Key& key, const uint64_t time) const noexcept
+    {
+        if (time != 0)
+        {
+            instant(HandoffSend{.key = key, .channel = channel, .sent = time});
+        }
+    }
+
+    /// Whether the source side records events: the query was traced when the sink pushed its last buffer.
+    [[nodiscard]] bool enabled() const noexcept { return isRecording() && traced.load(std::memory_order_relaxed); }
+
+    /// The time if the source side records events, otherwise 0.
+    [[nodiscard]] uint64_t time() const noexcept { return enabled() ? now() : 0; }
+
+    void taken(const Key& key) const noexcept
+    {
+        if (enabled())
+        {
+            instant(HandoffTake{.key = key, .channel = channel});
+        }
+    }
+
+    /// `submitted` is the `time` at which the call was handed over.
+    void answered(const Key& key, uint64_t lane, uint64_t submitted, uint64_t began, uint64_t ended) const noexcept
+    {
+        if (submitted != 0 && enabled())
+        {
+            instant(HandoffCall{.key = key, .channel = channel, .lane = lane, .submitted = submitted, .began = began, .ended = ended});
+        }
+    }
+
+private:
+    uint64_t channel;
+    std::atomic<bool> traced{false};
+};
+
 /// State of the source thread. The buffer's key is only known once the buffer is emitted, so the fill span ends with it when the
 /// source emits the buffer.
 struct SourceState
@@ -559,6 +702,8 @@ struct SourceState
     uint64_t firstData = 0;
     uint64_t arrived = 0;
     bool networkSource = false;
+    /// Set by the source of an operator that works outside the worker threads: when the buffer it emits next was complete, or 0.
+    uint64_t handoffFinished = 0;
 };
 
 inline thread_local SourceState sourceState; /// NOLINT(cppcoreguidelines-avoid-non-const-global-variables) per source thread
@@ -569,6 +714,18 @@ template <typename Successors>
 void sourceEmitted(const Key& key, const Successors& successors) noexcept
 {
     auto& state = sourceState;
+    if (state.handoffFinished != 0)
+    {
+        /// The operator knows from its sink whether the query is traced, also for its first buffer.
+        for (const auto& successor : successors)
+        {
+            if (successor->traced)
+            {
+                instant(HandoffReturn{.key = key, .pipeline = successor->id.getRawValue(), .finished = state.handoffFinished});
+            }
+        }
+        state.handoffFinished = 0;
+    }
     if (state.traced)
     {
         if (state.networkSource)

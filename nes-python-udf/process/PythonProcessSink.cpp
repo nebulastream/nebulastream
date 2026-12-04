@@ -27,6 +27,7 @@
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Sinks/Sink.hpp>
+#include <Util/EventTrace.hpp>
 #include <ErrorHandling.hpp>
 #include <PipelineExecutionContext.hpp>
 #include <PythonProcessChannel.hpp>
@@ -54,7 +55,7 @@ std::expected<PythonProcessSinkConfig, Exception> PythonProcessSinkConfig::fromC
 }
 
 PythonProcessSink::PythonProcessSink(const PythonProcessSinkConfig& config)
-    : channel(config.channel, PythonProcessChannel::Role::SINK)
+    : channelId(config.channel), channel(config.channel, PythonProcessChannel::Role::SINK)
 {
 }
 
@@ -74,9 +75,11 @@ void PythonProcessSink::execute(const TupleBuffer& inputTupleBuffer, PipelineExe
     auto currentBuffer = std::optional(inputTupleBuffer);
     while (currentBuffer)
     {
+        NES_EVENT(const auto sending = channel->trace->sending();)
         switch (channel->tryPush(*currentBuffer))
         {
             case PythonProcessChannel::PushResult::PUSHED:
+                NES_EVENT(channel->trace->sent(EventTrace::keyOf(*currentBuffer), sending);)
                 currentBuffer = backpressureHandler.onSuccess(*currentBuffer);
                 break;
             case PythonProcessChannel::PushResult::FULL:

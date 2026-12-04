@@ -521,6 +521,7 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
                 ENGINE_LOG_DEBUG(
                     "Task emitted tuple buffer {}-{}. Tuples: {}", pipeline->queryId, task.pipelineId, tupleBuffer.getNumberOfTuples());
                 NES_EVENT(if (pipeline->traced) {
+                    EventTrace::udfTimeSpent(EventTrace::keyOf(task.buf), pipeline->id.getRawValue());
                     EventTrace::instant(
                         EventTrace::Emit{
                             .output = EventTrace::keyOf(tupleBuffer),
@@ -550,13 +551,16 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
         NES_EVENT(dispatch.reset());
         {
             NES_EVENT(
-                EventTrace::currentTaskTraced = pipeline->traced; const EventTrace::Scope execution(
+                EventTrace::currentTaskTraced = pipeline->traced; EventTrace::currentUdfTime = {}; const EventTrace::Scope execution(
                     pipeline->traced,
                     EventTrace::Exec{
                         .key = EventTrace::keyOf(task.buf),
                         .pipeline = pipeline->id.getRawValue(),
                         .tuples = task.buf.getNumberOfTuples()}));
             pipeline->stage->execute(task.buf, pec);
+            NES_EVENT(if (EventTrace::currentTaskTraced) {
+                EventTrace::udfTimeSpent(EventTrace::keyOf(task.buf), pipeline->id.getRawValue());
+            });
         }
 
         if (requiresTaskRepetition)

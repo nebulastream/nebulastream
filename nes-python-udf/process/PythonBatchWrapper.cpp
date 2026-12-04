@@ -439,12 +439,14 @@ def _main():
             batch = reader.read_next_batch()
         except StopIteration:
             return
+        began = time.monotonic_ns()
         try:
             result = _process_batch(batch)
         except Exception as error:
             _failure(error)
             continue
-        output.write(struct.pack("<Q", 1))
+        # The times are on the clock of the event trace of the worker, see EventTrace::HandoffCall
+        output.write(struct.pack("<QQQ", 1, began, time.monotonic_ns()))
         if writer is None:
             writer = pa.ipc.new_stream(output, result.schema)
         writer.write_batch(result)
@@ -489,6 +491,7 @@ def _main():
         body = memoryview(reader.read(size))
         if len(body) < size:
             return
+        began = time.monotonic_ns()
         buffers = []
         position = 0
         while position < size:
@@ -501,7 +504,7 @@ def _main():
             _failure(error)
             continue
         # One write per answer, which the worker then reads with one call
-        sock.sendall(struct.pack("<QQQ", 1, rows, len(payload)) + payload)
+        sock.sendall(struct.pack("<QQQQQ", 1, began, time.monotonic_ns(), rows, len(payload)) + payload)
 
 
 try:
@@ -520,7 +523,7 @@ _main()
 /// SHARED_MEMORY_COPY or SHARED_MEMORY_IN_PLACE follow, then SHARED_MEMORY_START.
 constexpr std::string_view SHARED_MEMORY_COMMON = R"(
 
-import mmap, select, time
+import mmap, select
 
 _CONTROL = 4096
 # Words of the control block, each on a cache line of its own
@@ -635,12 +638,12 @@ def _publish(tail):
 
 
 def _failed(tail, error):
-    # [record size][0][message length][0][message, padded to 8 bytes]
+    # [record size][0][message length][0][0][0][message, padded to 8 bytes]
     message = "".join(traceback.format_exception_only(type(error), error)).strip().encode()
-    record = 32 + (len(message) + 7) // 8 * 8
+    record = 48 + (len(message) + 7) // 8 * 8
     tail, position = _reserve(tail, record)
-    struct.pack_into("<QQQQ", _answers, position, record, 0, len(message), 0)
-    _answers[position + 32:position + 32 + len(message)] = message
+    struct.pack_into("<QQQQQQ", _answers, position, record, 0, len(message), 0, 0, 0)
+    _answers[position + 48:position + 48 + len(message)] = message
     return _publish(tail + record)
 
 
@@ -652,14 +655,15 @@ def _bytes(buffer):
 /// SHARED_MEMORY: the columns travel in the rings, framed as in RAW_BUFFERS.
 constexpr std::string_view SHARED_MEMORY_COPY = R"(
 
-def _answer(tail, rows, buffers):
-    # [record size][1][rows][body size], then the body
+def _answer(tail, rows, buffers, began):
+    # [record size][1][rows][body size][began][ended], then the body
+    ended = time.monotonic_ns()
     pieces = [_bytes(buffer) for buffer in buffers]
     size = sum(8 + (view.nbytes + 7) // 8 * 8 for view in pieces)
-    record = 32 + size
+    record = 48 + size
     tail, position = _reserve(tail, record)
-    struct.pack_into("<QQQQ", _answers, position, record, 1, rows, size)
-    offset = position + 32
+    struct.pack_into("<QQQQQQ", _answers, position, record, 1, rows, size, began, ended)
+    offset = position + 48
     for view in pieces:
         struct.pack_into("<Q", _answers, offset, view.nbytes)
         _answers[offset + 8:offset + 8 + view.nbytes] = view
@@ -680,6 +684,7 @@ def _step():
         _control[_REQUEST_HEAD] = _head
         return True
     rows, size = struct.unpack_from("<QQ", _requests, position + 8)
+    began = time.monotonic_ns()
     # The buffers stay in the ring, which the worker reuses only after the answer, as the unchanged columns go back from there
     body = _requests[position + 24:position + 24 + size]
     buffers = []
@@ -689,7 +694,7 @@ def _step():
         buffers.append(body[offset + 8:offset + 8 + length])
         offset += 8 + (length + 7) // 8 * 8
     try:
-        _tail = _answer(_tail, rows, _process_batch(rows, buffers))
+        _tail = _answer(_tail, rows, _process_batch(rows, buffers), began)
     except Exception as error:
         _tail = _failed(_tail, error)
     _head = head + record
@@ -703,7 +708,7 @@ def _step():
 /// where the columns are from the header of the buffer, see ArrowBufferRef; the generated _process_batch only looks up the columns
 /// that its UDFs read or write. A value area is a buffer of the pool for VARSIZED results, used after the ones before it are full; a
 /// size of 0 means that the request brings none.
-/// The results go into their columns in the batch, see _place_fixed and the like. An answer is [record size][1][rows][count], then per
+/// The results go into their columns in the batch, see _place_fixed and the like. An answer is [record size][1][rows][count][began][ended], then per
 /// call [nulls][where][offset][length]: whether the bitmap holds NULLs, and where the VARSIZED values are: 0 for none, 1 for `offset`
 /// in the pool, 2 for `offset` behind the entries, if they fit no value area.
 /// _HEADER, the header of a buffer, precedes it: per field [buffer][offset] as uint32 for its validity, data and values, see
@@ -788,7 +793,8 @@ def _place_binary(r, validity, offsets):
     return (nulls,) + _values(b"".join(values))
 
 
-def _answer(tail, rows, placed):
+def _answer(tail, rows, placed, began):
+    ended = time.monotonic_ns()
     inline = []
     inline_size = 0
     entries = []
@@ -798,10 +804,10 @@ def _answer(tail, rows, placed):
             inline.append(data)
             inline_size += (length + 7) // 8 * 8
         entries.append((1 if nulls else 0, where, offset, length))
-    record = 32 + 32 * len(entries) + inline_size
+    record = 48 + 32 * len(entries) + inline_size
     tail, position = _reserve(tail, record)
-    struct.pack_into("<QQQQ", _answers, position, record, 1, rows, len(entries))
-    offset = position + 32
+    struct.pack_into("<QQQQQQ", _answers, position, record, 1, rows, len(entries), began, ended)
+    offset = position + 48
     for entry in entries:
         struct.pack_into("<QQQQ", _answers, offset, *entry)
         offset += 32
@@ -823,6 +829,7 @@ def _step():
         _head = head + _ring - position
         _control[_REQUEST_HEAD] = _head
         return True
+    began = time.monotonic_ns()
     rows, children, area, area_size, main = struct.unpack_from("<QQQQQ", _requests, position + 8)
     if area_size:
         _areas.append((area, area_size))
@@ -833,7 +840,7 @@ def _step():
         offset, _ = struct.unpack_from("<QQ", _requests, entries + 16 * index)
         bases.append((_requests, inline + offset - _INLINE) if offset & _INLINE else (_pool, offset))
     try:
-        _tail = _answer(_tail, rows, _process_batch(rows, bases))
+        _tail = _answer(_tail, rows, _process_batch(rows, bases), began)
     except Exception as error:
         _tail = _failed(_tail, error)
     _head = head + record
@@ -882,7 +889,7 @@ generatePythonBatchWrapper(const ArrowBufferRef& layout, const std::vector<UdfPr
             }
         }
     }
-    std::string program = "import importlib, os, struct, sys, traceback\n\n"
+    std::string program = "import importlib, os, struct, sys, time, traceback\n\n"
         + fmt::format("sys.path[:0] = [{}]\n\n\n", fmt::join(importPaths, ", ")) +
                           "def _define_udfs():\n"
                           "    namespace = globals()\n"

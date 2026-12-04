@@ -149,6 +149,8 @@ private:
         size_t id;
         std::list<PendingBuffer>::iterator owner;
         uint64_t row;
+        /// When it was submitted, if it is traced, otherwise 0.
+        uint64_t submitted = 0;
     };
     std::list<PendingBuffer> pendingBuffers;
     std::vector<AsyncCall> asyncCalls;
@@ -161,7 +163,14 @@ private:
     /// the inference threads stop as well, so the channel fills and the sink in front sees it full (backpressure
     /// travels upstream instead of results piling up here).
     std::condition_variable_any resultSpace;
-    std::deque<TupleBuffer> results;
+    /// A buffer with the outputs of the model.
+    struct Result
+    {
+        TupleBuffer buffer;
+        /// When it was complete, if it is traced, otherwise 0.
+        uint64_t finished = 0;
+    };
+    std::deque<Result> results;
     size_t endedThreads = 0;
     /// The inference threads, or 1 for the step of the launch thread; the results end once all of them have ended.
     size_t workers = 0;

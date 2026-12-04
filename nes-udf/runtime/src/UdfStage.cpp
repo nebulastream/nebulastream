@@ -23,6 +23,7 @@
 #include <vector>
 
 #include <DataTypes/DataType.hpp>
+#include <Util/EventTrace.hpp>
 #include <ErrorHandling.hpp>
 #include <InProcessBackend.hpp>
 #include <UdfAbi.h>
@@ -37,13 +38,30 @@ namespace NES
 
 namespace
 {
-/// Leaves the bridge's row scope even if a UDF throws.
+/// Leaves the bridge's row scope even if a UDF throws. If the task is traced, adds the wait for the interpreter and the time in it to
+/// EventTrace::currentUdfTime.
 class RowScope
 {
 public:
-    explicit RowScope(UdfBackend& backend) : backend(backend), state(backend.enterRow()) { }
+    explicit RowScope(UdfBackend& backend) : backend(backend)
+    {
+        NES_EVENT(const bool traced = EventTrace::currentTaskTraced && EventTrace::isRecording();
+                  const auto waiting = traced ? EventTrace::now() : 0;)
+        state = backend.enterRow();
+        NES_EVENT(if (traced) {
+            entered = EventTrace::now();
+            EventTrace::currentUdfTime.waited += entered - waiting;
+        })
+    }
 
-    ~RowScope() { backend.exitRow(state); }
+    ~RowScope()
+    {
+        backend.exitRow(state);
+        NES_EVENT(if (entered != 0) {
+            ++EventTrace::currentUdfTime.calls;
+            EventTrace::currentUdfTime.ran += EventTrace::now() - entered;
+        })
+    }
 
     RowScope(const RowScope&) = delete;
     RowScope& operator=(const RowScope&) = delete;
@@ -52,7 +70,8 @@ public:
 
 private:
     UdfBackend& backend;
-    int state;
+    int state = 0;
+    NES_EVENT(uint64_t entered = 0;)
 };
 }
 
