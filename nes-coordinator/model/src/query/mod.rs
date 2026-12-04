@@ -263,6 +263,65 @@ mod tests {
     }
 
     #[proptest(async = "tokio")]
+    async fn drop_state_filter_keeps_active_query(mut req: CreateQueryWithRefs) {
+        let db = Database::for_test().await;
+        let (created, fragments) = setup(&db, &mut req).await;
+        walk_all(&fragments, QueryFragmentState::Running, &db).await;
+        let by_id = GetQuery::all().with_id(created.id);
+
+        let dropped = DropQuery::all()
+            .with_filters(by_id.clone().with_states(QueryState::TERMINAL))
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(dropped.is_empty());
+        let rows = by_id.with_fragments().execute(&db).await.unwrap();
+        let [row] = rows.as_slice() else {
+            panic!("an active query must stay");
+        };
+        assert!(!row.query.dropped);
+        assert!(
+            row.fragments
+                .iter()
+                .all(|f| f.desired_state == DesiredQueryFragmentState::Completed)
+        );
+    }
+
+    #[proptest(async = "tokio")]
+    async fn drop_state_filter_deletes_terminated_query(
+        mut req: CreateQueryWithRefs,
+        name: Identifier,
+    ) {
+        let db = Database::for_test().await;
+        req.query.name = Some(name.clone());
+        let (_, fragments) = setup(&db, &mut req).await;
+        walk_all(&fragments, QueryFragmentState::Stopped, &db).await;
+        let by_name = GetQuery::all().with_name(name);
+
+        let dropped = DropQuery::all()
+            .with_filters(by_name.clone().with_states(QueryState::TERMINAL))
+            .execute(&db)
+            .await
+            .unwrap();
+        assert_eq!(dropped.len(), 1);
+        // The catalog deletes a terminated query when it is dropped, so the name is free.
+        assert!(by_name.execute(&db).await.unwrap().is_empty());
+    }
+
+    #[proptest(async = "tokio")]
+    async fn get_matches_any_of_the_states(mut req: CreateQueryWithRefs) {
+        let db = Database::for_test().await;
+        let (_, fragments) = setup(&db, &mut req).await;
+        let pending = GetQuery::all().with_states([QueryState::Pending]);
+        let terminal = GetQuery::all().with_states(QueryState::TERMINAL);
+        assert_eq!(pending.execute(&db).await.unwrap().len(), 1);
+        assert!(terminal.execute(&db).await.unwrap().is_empty());
+        walk_all(&fragments, QueryFragmentState::Completed, &db).await;
+        assert!(pending.execute(&db).await.unwrap().is_empty());
+        assert_eq!(terminal.execute(&db).await.unwrap().len(), 1);
+    }
+
+    #[proptest(async = "tokio")]
     async fn timestamp_derivation(mut req: CreateQueryWithRefs) {
         let db = Database::for_test().await;
         let (_, fragments) = setup(&db, &mut req).await;
@@ -441,10 +500,7 @@ mod tests {
             ..GetQuery::all()
         };
         assert_eq!(by_name.execute(&db).await.unwrap()[0].query, second.query);
-        let failed = GetQuery {
-            state: Some(QueryState::Failed),
-            ..GetQuery::all()
-        };
+        let failed = GetQuery::all().with_states([QueryState::Failed]);
         let failed = failed.execute(&db).await.unwrap();
         assert_eq!((failed.len(), failed[0].query.id), (1, first.id));
 
