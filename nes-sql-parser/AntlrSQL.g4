@@ -95,10 +95,9 @@ nullableDefinition: NOT NULLTOKEN;
 
 fromQuery: AS query;
 
-dropStatement: DROP dropSubject dropSelection;
-dropSubject: dropQuery | dropSource | dropSink | dropWorker | dropModel;
+dropStatement: DROP QUERY querySelection | DROP dropSubject dropSelection;
+dropSubject: dropSource | dropSink | dropWorker | dropModel;
 dropModel: MODEL;
-dropQuery: QUERY;
 dropSource: dropLogicalSourceSubject | dropPhysicalSourceSubject;
 dropLogicalSourceSubject: LOGICAL SOURCE;
 dropPhysicalSourceSubject: PHYSICAL SOURCE;
@@ -108,11 +107,14 @@ dropSink: SINK;
 dropSelection: WHERE dropFilter | ALL;
 dropFilter: attr=strictIdentifier EQ value=constant;
 
-stopStatement: STOP QUERY dropSelection;
+stopStatement: STOP QUERY querySelection;
 
-showStatement: SHOW showSubject (WHERE showFilter)?;
-showSubject: QUERIES #showQueriesSubject
-    | LOGICAL SOURCES #showLogicalSourcesSubject
+querySelection: WHERE queryFilter | ALL;
+queryFilter: queryCondition (AND queryCondition)*;
+queryCondition: attr=strictIdentifier (EQ values+=constant | IN '(' values+=constant (',' values+=constant)* ')');
+
+showStatement: SHOW QUERIES (WHERE queryFilter)? | SHOW showSubject (WHERE showFilter)?;
+showSubject: LOGICAL SOURCES #showLogicalSourcesSubject
     | PHYSICAL SOURCES (FOR logicalSourceName=strictIdentifier)? #showPhysicalSourcesSubject
     | SINKS #showSinksSubject
     | MODELS #showModelsSubject

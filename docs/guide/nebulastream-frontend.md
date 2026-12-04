@@ -184,6 +184,21 @@ SHOW QUERIES;
 -- Returns: []
 ```
 
+`SHOW QUERIES`, `STOP QUERY` and `DROP QUERY` select queries by `ID`, `NAME` and `STATE`.
+`AND` combines several conditions, and each attribute can occur once:
+
+```sql
+-- Drop the query only if it has terminated
+DROP QUERY WHERE NAME = 'myQuery' AND STATE IN ('Completed', 'Stopped', 'Failed');
+
+-- Show the failed queries
+SHOW QUERIES WHERE STATE = 'Failed';
+```
+
+A state is one of `Pending`, `Started`, `Running`, `Completed`, `Stopped` and `Failed`, in any case.
+A query has terminated if it is `Completed`, `Stopped` or `Failed`.
+Only `STATE` supports `IN`.
+
 **Expected Response Structure:**
 
 ```json

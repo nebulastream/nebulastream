@@ -621,18 +621,18 @@ TEST_F(StatementBinderTest, BindShowQueries)
 {
     const auto all = binder->parseAndBindSingle("SHOW QUERIES");
     ASSERT_TRUE(all.has_value());
-    ASSERT_FALSE(std::get<ShowQueriesStatement>(*all).id.has_value());
-    ASSERT_FALSE(std::get<ShowQueriesStatement>(*all).name.has_value());
+    ASSERT_FALSE(std::get<ShowQueriesStatement>(*all).conditions.id.has_value());
+    ASSERT_FALSE(std::get<ShowQueriesStatement>(*all).conditions.name.has_value());
 
     const auto byId = binder->parseAndBindSingle("SHOW QUERIES WHERE ID = 7");
     ASSERT_TRUE(byId.has_value());
-    ASSERT_EQ(std::get<ShowQueriesStatement>(*byId).id, QueryId{7});
-    ASSERT_FALSE(std::get<ShowQueriesStatement>(*byId).name.has_value());
+    ASSERT_EQ(std::get<ShowQueriesStatement>(*byId).conditions.id, QueryId{7});
+    ASSERT_FALSE(std::get<ShowQueriesStatement>(*byId).conditions.name.has_value());
 
     const auto byName = binder->parseAndBindSingle("SHOW QUERIES WHERE NAME = 'someQuery'");
     ASSERT_TRUE(byName.has_value());
-    ASSERT_EQ(std::get<ShowQueriesStatement>(*byName).name, Identifier::parse("someQuery"));
-    ASSERT_FALSE(std::get<ShowQueriesStatement>(*byName).id.has_value());
+    ASSERT_EQ(std::get<ShowQueriesStatement>(*byName).conditions.name, Identifier::parse("someQuery"));
+    ASSERT_FALSE(std::get<ShowQueriesStatement>(*byName).conditions.id.has_value());
 }
 
 TEST_F(StatementBinderTest, BindShowWorkers)
@@ -724,11 +724,11 @@ TEST_F(StatementBinderTest, BindDropQuery)
     const auto byId = binder->parseAndBindSingle("DROP QUERY WHERE ID = 42");
     ASSERT_TRUE(byId.has_value());
     ASSERT_TRUE(std::holds_alternative<DropQueryStatement>(*byId));
-    ASSERT_EQ(std::get<DropQueryStatement>(*byId).queries, QuerySelection::of(QueryId{42}));
+    ASSERT_EQ(std::get<DropQueryStatement>(*byId).queries, QuerySelection::of(QueryConditions{.id = QueryId{42}}));
 
     const auto byName = binder->parseAndBindSingle("DROP QUERY WHERE NAME = 'someQuery'");
     ASSERT_TRUE(byName.has_value());
-    ASSERT_EQ(std::get<DropQueryStatement>(*byName).queries, QuerySelection::of(Identifier::parse("someQuery")));
+    ASSERT_EQ(std::get<DropQueryStatement>(*byName).queries, QuerySelection::of(QueryConditions{.name = Identifier::parse("someQuery")}));
 
     const auto all = binder->parseAndBindSingle("DROP QUERY ALL");
     ASSERT_TRUE(all.has_value());
@@ -744,11 +744,61 @@ TEST_F(StatementBinderTest, BindStopQuery)
     const auto byId = binder->parseAndBindSingle("STOP QUERY WHERE ID = 42");
     ASSERT_TRUE(byId.has_value());
     ASSERT_TRUE(std::holds_alternative<StopQueryStatement>(*byId));
-    ASSERT_EQ(std::get<StopQueryStatement>(*byId).queries, QuerySelection::of(QueryId{42}));
+    ASSERT_EQ(std::get<StopQueryStatement>(*byId).queries, QuerySelection::of(QueryConditions{.id = QueryId{42}}));
 
     const auto all = binder->parseAndBindSingle("STOP QUERY ALL");
     ASSERT_TRUE(all.has_value());
     ASSERT_TRUE(std::get<StopQueryStatement>(*all).queries.selectsAll());
+}
+
+TEST_F(StatementBinderTest, BindQueryConditions)
+{
+    const std::vector<std::pair<std::string, QueryConditions>> filters{
+        {"STATE = 'Running'", {.states = {{"Running"}}}},
+        {"STATE = 'sToPpEd'", {.states = {{"Stopped"}}}},
+        {"STATE IN ('failed')", {.states = {{"Failed"}}}},
+        {"NAME = 'someQuery' AND STATE IN ('Completed', 'STOPPED', 'failed')",
+         {.name = Identifier::parse("someQuery"), .states = {{"Completed", "Stopped", "Failed"}}}},
+        {"STATE = 'FAILED' AND ID = 42 AND NAME = 'q'", {.id = QueryId{42}, .name = Identifier::parse("q"), .states = {{"Failed"}}}}};
+    for (const auto& [filter, expected] : filters)
+    {
+        const auto drop = binder->parseAndBindSingle("DROP QUERY WHERE " + filter);
+        ASSERT_TRUE(drop.has_value()) << filter;
+        EXPECT_EQ(std::get<DropQueryStatement>(*drop).queries, QuerySelection::of(expected)) << filter;
+
+        const auto stop = binder->parseAndBindSingle("STOP QUERY WHERE " + filter);
+        ASSERT_TRUE(stop.has_value()) << filter;
+        EXPECT_EQ(std::get<StopQueryStatement>(*stop).queries, QuerySelection::of(expected)) << filter;
+
+        const auto show = binder->parseAndBindSingle("SHOW QUERIES WHERE " + filter);
+        ASSERT_TRUE(show.has_value()) << filter;
+        EXPECT_EQ(std::get<ShowQueriesStatement>(*show).conditions, expected) << filter;
+    }
+
+    for (const std::string filter :
+         {"STATE = 'Terminated'",
+          "STATE = 1",
+          "STATE IN ()",
+          "STATE IN ('Running', 'Terminated')",
+          "STATE IN ('Running', 1)",
+          "ID IN (1, 2)",
+          "NAME IN ('a', 'b')",
+          "HOST = 'localhost:8080'",
+          "ID = 1 AND ID = 2",
+          "STATE = 'Running' AND STATE = 'Failed'",
+          "ID = 1 AND",
+          "ID = 1 OR ID = 2"})
+    {
+        for (const std::string statement : {"DROP QUERY WHERE ", "STOP QUERY WHERE ", "SHOW QUERIES WHERE "})
+        {
+            const auto rejected = binder->parseAndBindSingle(statement + filter);
+            ASSERT_FALSE(rejected.has_value()) << statement << filter;
+            EXPECT_EQ(rejected.error().code(), ErrorCode::InvalidQuerySyntax) << statement << filter;
+        }
+    }
+
+    /// Only queries support more than one condition.
+    ASSERT_FALSE(binder->parseAndBindSingle("DROP SINK WHERE NAME = 'a' AND NAME = 'b'").has_value());
 }
 
 TEST_F(StatementBinderTest, ExplainStatement)
