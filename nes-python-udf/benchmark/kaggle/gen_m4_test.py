@@ -49,7 +49,7 @@ stitched = os.environ.get("M4_STITCHED")
 SEGMENT_FRAMES = 120000  # as stitch_inputs.py
 if stitched:
     tracking = f"{stitched}/tracking.csv"
-    video = f"{stitched}/stitched.mp4"
+    video = os.environ.get("M4_VIDEO") or f"{stitched}/stitched.mp4"
 else:
     game_key, play_id = (int(part) for part in game_play.split("_"))
     play = game_key * 1000000 + play_id
