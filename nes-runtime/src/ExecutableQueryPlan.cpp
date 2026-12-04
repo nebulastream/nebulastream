@@ -95,22 +95,30 @@ ExecutableQueryPlan::instantiate(CompiledQueryPlan& compiledQueryPlan, const Sou
     }
 
 
-    for (auto [originId, operatorId, descriptor, decoderDescriptor, sourceThreadPipeline, successors] : compiledQueryPlan.sources)
+    for (auto [originId, operatorId, descriptor, decoderDescriptors, sourceThreadPipeline, successors] : compiledQueryPlan.sources)
     {
         std::ranges::copy(instantiatedSinksWithSourcePredecessor[operatorId], std::back_inserter(successors));
-        std::unique_ptr<Decoder> decoder = decoderDescriptor ? provideDecoder(*decoderDescriptor) : nullptr;
-        if (sourceThreadPipeline)
+        /// The source thread runs one decoder, so the decoders of a source run as one chain, in decoding order.
+        /// The formatter parses the decoded bytes, so it runs after the decoders.
+        std::unique_ptr<Decoder> decoder;
+        const auto append = [&decoder](std::unique_ptr<Decoder> next)
         {
-            auto formatter = std::make_unique<PipelineStageDecoder>(sourceThreadPipeline->id, std::move(sourceThreadPipeline->stage));
-            /// The formatter parses the decoded bytes, so it runs after the decoder.
             if (decoder)
             {
-                decoder = std::make_unique<ChainedDecoder>(std::move(decoder), std::move(formatter));
+                decoder = std::make_unique<ChainedDecoder>(std::move(decoder), std::move(next));
             }
             else
             {
-                decoder = std::move(formatter);
+                decoder = std::move(next);
             }
+        };
+        for (const auto& decoderDescriptor : decoderDescriptors)
+        {
+            append(provideDecoder(decoderDescriptor));
+        }
+        if (sourceThreadPipeline)
+        {
+            append(std::make_unique<PipelineStageDecoder>(sourceThreadPipeline->id, std::move(sourceThreadPipeline->stage)));
         }
         instantiatedSources.emplace_back(
             sourceProvider.lower(originId, backpressureListener, descriptor, std::move(decoder)), std::move(successors));

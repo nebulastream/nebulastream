@@ -79,17 +79,16 @@ void LowerToCompiledQueryPlanPhase::processSource(const std::shared_ptr<Pipeline
             executableSuccessorPipelines.emplace_back(*executableSuccessor);
         }
     }
-    std::optional<DecoderDescriptor> decoder;
-    if (const auto decoderOperator = sourceOperator.getChild())
+    std::vector<DecoderDescriptor> decoders;
+    for (auto decoder = sourceOperator.getChild(); decoder.has_value(); decoder = decoder->getChild())
     {
-        INVARIANT(not decoderOperator->getChild().has_value(), "A source has at most one decoder");
-        decoder = decoderOperator->get<DecoderPhysicalOperator>().getDescriptor();
+        decoders.push_back(decoder->get<DecoderPhysicalOperator>().getDescriptor());
     }
     sources.emplace_back(
         sourceOperator.getOriginId(),
         sourceOperator.id,
         sourceOperator.getDescriptor(),
-        std::move(decoder),
+        std::move(decoders),
         std::move(sourceThreadPipeline),
         std::move(executableSuccessorPipelines));
 }

@@ -124,8 +124,9 @@ public:
     /// Flag set while parsing a MODEL_INFERENCE TVF source to suppress identifier capture as FROM source
     bool isModelInference = false;
 
-    /// Set by a decoder table function in FROM, which decodes the bytes of the query's source.
-    std::optional<DecoderDescriptor> decoder;
+    /// The decoder table functions in FROM, which decode the bytes of the query's source, in decoding order.
+    /// `ZSTD(LZ4(stream))` decodes with LZ4 first, so it is `[LZ4, ZSTD]`.
+    std::vector<DecoderDescriptor> decoders;
 
     [[nodiscard]] std::vector<LogicalFunction>& getWhereClauses();
     [[nodiscard]] std::vector<LogicalFunction>& getHavingClauses();

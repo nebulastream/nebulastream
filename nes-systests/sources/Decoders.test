@@ -10,6 +10,11 @@ CREATE LOGICAL SOURCE lz4Compressed(field_1 UINT64 NOT NULL, field_2 UINT64 NOT 
 CREATE PHYSICAL SOURCE FOR lz4Compressed TYPE File;
 ATTACH FILE small/codecs/200x8-rows-fields.csv.lz4
 
+# The CSV compressed with LZ4 and then with zstd.
+CREATE LOGICAL SOURCE compressedTwice(field_1 UINT64 NOT NULL, field_2 UINT64 NOT NULL, field_3 UINT64 NOT NULL, field_4 UINT64 NOT NULL, field_5 UINT64 NOT NULL, field_6 UINT64 NOT NULL, field_7 UINT64 NOT NULL, field_8 UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR compressedTwice TYPE File;
+ATTACH FILE small/codecs/200x8-rows-fields.csv.lz4.zst
+
 CREATE LOGICAL SOURCE plain(field_1 UINT64 NOT NULL, field_2 UINT64 NOT NULL, field_3 UINT64 NOT NULL, field_4 UINT64 NOT NULL, field_5 UINT64 NOT NULL, field_6 UINT64 NOT NULL, field_7 UINT64 NOT NULL, field_8 UINT64 NOT NULL);
 CREATE PHYSICAL SOURCE FOR plain TYPE File;
 ATTACH FILE small/200x8-rows-fields.csv
@@ -246,7 +251,13 @@ SELECT * FROM ZSTD(plain) INTO allFields;
 ----
 ERROR 4007
 
-# A source can have one decoder.
-SELECT * FROM ZSTD(LZ4(zstdCompressed)) INTO allFields;
+# The inner decoder reads the source's bytes and the outer one its output, so zstd decodes first.
+SELECT * FROM LZ4(ZSTD(compressedTwice)) WHERE field_1 > 197 INTO allFields;
 ----
-ERROR 2000
+198 1980 19800 198000 1980000 19800000 198000000 1980000000
+199 1990 19900 199000 1990000 19900000 199000000 1990000000
+
+# The outermost layer is zstd, which LZ4 cannot decode.
+SELECT * FROM ZSTD(LZ4(compressedTwice)) INTO allFields;
+----
+ERROR 4007

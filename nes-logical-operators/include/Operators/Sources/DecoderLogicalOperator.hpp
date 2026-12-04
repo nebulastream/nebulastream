@@ -40,7 +40,8 @@ namespace NES
 {
 
 /// Decodes the bytes of a source, such as decompressing them, before the input formatter parses them into tuples.
-/// A query applies it to a source, and after source expansion its child is a physical source.
+/// A query applies it to a source, and after source expansion its child is a physical source or the decoder before it in decoding order.
+/// Example: `ZSTD(LZ4(stream))` becomes `Decoder(ZSTD) <- Decoder(LZ4) <- Source`, which decompresses LZ4 frames first.
 /// The output schema is the source's: the bytes still encode the source's tuples.
 /// The source thread runs the decoder, so it is placed and pipelined with its source.
 class DecoderLogicalOperator final : public ManagedByOperator
@@ -86,7 +87,7 @@ private:
 };
 
 /// The source whose bytes the operator outputs, before any input formatter: the operator itself if it is a source,
-/// or the source below a decoder. Empty for every other operator, whose output is tuples.
+/// or the source below a chain of decoders. Empty for every other operator, whose output is tuples.
 [[nodiscard]] std::optional<TypedLogicalOperator<SourceDescriptorLogicalOperator>> findUnformattedSource(const LogicalOperator& op);
 
 namespace detail

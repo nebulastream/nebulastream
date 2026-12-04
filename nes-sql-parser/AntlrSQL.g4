@@ -191,7 +191,8 @@ anonymousSource
     ;
 
 /// A decoder as a table function, which reads the bytes of a source before the source's input formatter parses them.
-/// Example: `ZSTD(stream)` or `ZSTD(File(...))`. The parser rejects every input but a source name or an inline source.
+/// Example: `ZSTD(stream)`, `ZSTD(File(...))` or `ZSTD(LZ4(stream))`, which decodes with LZ4 first.
+/// The parser rejects every input but a source name, an inline source or another decoder.
 decoderSource
     : decoder=identifier '(' input=relationPrimary ')'
     ;

@@ -830,9 +830,9 @@ void AntlrSQLQueryPlanCreator::exitPrimaryQuery(AntlrSQLParser::PrimaryQueryCont
             }
             return LogicalPlanBuilder::createLogicalPlan(helpers.top().getSource().value());
         }();
-        if (const auto& decoder = helpers.top().decoder)
+        for (const auto& decoder : helpers.top().decoders)
         {
-            return LogicalPlanBuilder::addDecoder(*decoder, sourcePlan);
+            sourcePlan = LogicalPlanBuilder::addDecoder(decoder, sourcePlan);
         }
         return sourcePlan;
     }();
@@ -1569,20 +1569,18 @@ LogicalPlan buildModelInferencePlan(AntlrSQLParser::ModelInferenceSourceContext*
 }
 
 /// The input has been processed: a source name or an inline source set the query's source, which the decoder reads.
+/// An inner decoder exits first, so the decoders are collected in decoding order.
 void AntlrSQLQueryPlanCreator::exitDecoderSource(AntlrSQLParser::DecoderSourceContext* context)
 {
-    if (dynamic_cast<AntlrSQLParser::DecodedRelationContext*>(context->input) != nullptr)
-    {
-        throw InvalidQuerySyntax("A source can have only one decoder, but got {}", context->getText());
-    }
     if (dynamic_cast<AntlrSQLParser::NamedSourceContext*>(context->input) == nullptr
-        and dynamic_cast<AntlrSQLParser::AnonymousDefinedSourceContext*>(context->input) == nullptr)
+        and dynamic_cast<AntlrSQLParser::AnonymousDefinedSourceContext*>(context->input) == nullptr
+        and dynamic_cast<AntlrSQLParser::DecodedRelationContext*>(context->input) == nullptr)
     {
         throw InvalidQuerySyntax(
-            "A decoder reads the bytes of a source, so its input must be a source name or an inline source, but got {}",
+            "A decoder reads the bytes of a source, so its input must be a source name, an inline source or another decoder, but got {}",
             context->input->getText());
     }
-    helpers.top().decoder = unwrapOrThrow(DecoderDescriptor::create(bindIdentifier(context->decoder)));
+    helpers.top().decoders.push_back(unwrapOrThrow(DecoderDescriptor::create(bindIdentifier(context->decoder))));
     AntlrSQLBaseListener::exitDecoderSource(context);
 }
 

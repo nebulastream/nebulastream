@@ -326,13 +326,13 @@ void buildPipelineRecursively(
         return;
     }
 
-    /// Case 0: Decoder. The source thread runs the decoder, so it joins its source's pipeline.
+    /// Case 0: Decoder. The source thread runs the decoders, so they join their source's pipeline.
     if (opWrapper->getPhysicalOperator().tryGet<DecoderPhysicalOperator>())
     {
-        INVARIANT(currentPipeline->isSourcePipeline(), "A decoder must follow its source");
+        INVARIANT(currentPipeline->isSourcePipeline(), "A decoder must follow its source or another decoder of the source");
         currentPipeline->appendOperator(opWrapper->getPhysicalOperator());
         pipelineMap.emplace(opId, currentPipeline);
-        /// The decoder outputs the source's bytes, so the next operators start their pipelines as if they followed the source.
+        /// The decoders output the source's bytes, so the next operators start their pipelines as if they followed the source.
         for (const auto& child : opWrapper->getChildren())
         {
             buildPipelineRecursively(
@@ -345,7 +345,7 @@ void buildPipelineRecursively(
     /// Its pipeline holds only the scan and an emit, so the operators above it run on the worker threads, as after a NATIVE source.
     if (opWrapper->getPipelineLocation() == PhysicalOperatorWrapper::PipelineLocation::SOURCE_THREAD_SCAN)
     {
-        INVARIANT(currentPipeline->isSourcePipeline(), "The source thread can only run a scan that follows its source or its decoder");
+        INVARIANT(currentPipeline->isSourcePipeline(), "The source thread can only run a scan that follows its source or its decoders");
         const auto newPipeline = std::make_shared<Pipeline>(opWrapper->getPhysicalOperator());
         pipelineMap.emplace(opId, newPipeline);
         currentPipeline->setSourceThreadPipeline(newPipeline);

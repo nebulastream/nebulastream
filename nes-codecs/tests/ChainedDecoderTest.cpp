@@ -87,4 +87,13 @@ TEST_F(ChainedDecoderTest, SecondDecoderReadsTheOutputOfTheFirst)
     EXPECT_EQ(decode(chain, "xy"), "xabyabAbB");
 }
 
+/// A chain is a decoder, so a chain of three decoders is a chain of a chain and a decoder.
+TEST_F(ChainedDecoderTest, ChainsNest)
+{
+    ChainedDecoder chain{
+        std::make_unique<ChainedDecoder>(std::make_unique<TaggingDecoder>('a'), std::make_unique<TaggingDecoder>('b')),
+        std::make_unique<TaggingDecoder>('c')};
+    EXPECT_EQ(decode(chain, "x"), "xabcAbcBcC");
+}
+
 }

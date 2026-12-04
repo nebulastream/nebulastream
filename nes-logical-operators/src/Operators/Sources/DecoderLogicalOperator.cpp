@@ -145,11 +145,12 @@ Schema<Field, Unordered> DecoderLogicalOperator::getOutputSchema() const
 
 std::optional<TypedLogicalOperator<SourceDescriptorLogicalOperator>> findUnformattedSource(const LogicalOperator& op)
 {
-    if (const auto decoder = op.tryGetAs<DecoderLogicalOperator>())
+    auto current = op;
+    while (const auto decoder = current.tryGetAs<DecoderLogicalOperator>())
     {
-        return decoder.value()->getChild().tryGetAs<SourceDescriptorLogicalOperator>();
+        current = decoder.value()->getChild();
     }
-    return op.tryGetAs<SourceDescriptorLogicalOperator>();
+    return current.tryGetAs<SourceDescriptorLogicalOperator>();
 }
 
 Reflected Reflector<TypedLogicalOperator<DecoderLogicalOperator>>::operator()(
