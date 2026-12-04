@@ -180,7 +180,8 @@ cc_test(
     linkopts = [
         "-ldl",
     ],
-    data = ["//nes-inference/tests:data_testdata"],
+    data = ["//nes-inference/tests:data_testdata", "//bazel/python:ovc"],
+    env = {"PATH": "bazel/python:/usr/local/bin:/usr/bin:/bin"},
     deps = [
         "//bazel:defines",
         "//grpc",
