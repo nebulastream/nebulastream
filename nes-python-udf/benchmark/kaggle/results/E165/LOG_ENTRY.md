@@ -1,7 +1,6 @@
 # E165: Where the latency of the ensemble query is (event trace), and what recording costs
 
-Status: not yet in the shared log (https://claude.ai/artifact/FbNXQThUuqEZEQQNNkEDJK), which was not reachable on 2026-12-04. Copy it there
-as a row of the index and a section.
+Also in the shared log: https://claude.ai/artifact/FbNXQThUuqEZEQQNNkEDJK
 
 Index row: E165 | 2026-12-04 | Latency trace of the ensemble query, per UDF execution | All three keep up with the live video, but a window takes
 9.4 s INLINE and 16–17 s in CPython. Nearly all of the difference is the tracking UDF.
@@ -19,12 +18,12 @@ version of the UDFs. Out of process: SHARED_MEMORY_ZERO_COPY, HYBRID, one proces
 
 | Execution | Recording | Frames/s | CPU seconds per frame |
 |---|---|---|---|
-| INLINE | off / on | 77.0 / 78.6 | 0.092 / 0.092 |
-| OUT_OF_PROCESS | off / on | 76.9 / 79.7 | 0.226 / 0.223 |
-| IN_PROCESS, free-threaded | on | 61.4 | 0.200 |
+| INLINE | off / on | 82.7 / 83.1 | 0.088 / 0.089 |
+| OUT_OF_PROCESS | off / on | 86.1 / 85.5 | 0.214 / 0.211 |
+| IN_PROCESS, free-threaded | on | 66.9 | 0.190 |
 
-No cost that one run can show. E164, the build without the trace, has 77.4 (INLINE, 32 threads) and 77–79 (OUT_OF_PROCESS, 16) with the same
-formula (11,102 frames / time from the first to the last result). The numbers in the section of E164 use another interval and are higher.
+No cost that one run can show. Frames/s as in E164 (rates.py); E164, the build without the trace, has 82.9 (INLINE, 32 threads) and 84.4 to 86.7
+(OUT_OF_PROCESS, 16 threads).
 A trace has 270 to 510 MB. 1316 to 1328 result buffers per run have a complete chain, none is incomplete.
 
 ## Latency with the live video (recording on, one run each)

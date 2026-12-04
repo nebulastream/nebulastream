@@ -1,0 +1,8 @@
+E164_24_inline            82.9 frames/s    7.5 CPUs  0.090 CPU s/frame
+E164_24_npshm_w16_r1      86.7 frames/s   18.1 CPUs  0.209 CPU s/frame
+E164_24_npshm_w16_r2      84.4 frames/s   18.1 CPUs  0.215 CPU s/frame
+E165_inline_off           82.7 frames/s    7.3 CPUs  0.088 CPU s/frame
+E165_inline_on            83.1 frames/s    7.4 CPUs  0.089 CPU s/frame
+E165_oop_off              86.1 frames/s   18.4 CPUs  0.214 CPU s/frame
+E165_oop_on               85.5 frames/s   18.0 CPUs  0.211 CPU s/frame
+E165_ft_on                66.9 frames/s   12.7 CPUs  0.190 CPU s/frame
