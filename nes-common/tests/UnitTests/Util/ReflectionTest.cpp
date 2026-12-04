@@ -24,6 +24,7 @@
 #include <vector>
 #include <Util/Reflection.hpp>
 #include <gtest/gtest.h>
+#include <BaseUnitTest.hpp>
 #include <ErrorHandling.hpp>
 
 namespace NES
@@ -275,29 +276,18 @@ TEST(ReflectionTest, Unsigned32BitAboveIntMax)
     EXPECT_EQ(deserialized, unsignedInput);
 }
 
-#define EXPECT_CANNOT_DESERIALIZE(expression) \
-    try \
-    { \
-        expression; \
-        ADD_FAILURE() << "Expected CannotDeserialize, but nothing was thrown"; \
-    } \
-    catch (const Exception& exception) \
-    { \
-        EXPECT_EQ(exception.code(), ErrorCode::CannotDeserialize); \
-    }
-
 TEST(ReflectionTest, NarrowIntegerOutOfRangeThrows)
 {
     const ReflectionContext context{};
-    EXPECT_CANNOT_DESERIALIZE((void)context.unreflect<int8_t>(context.reflect(int64_t{1000})));
-    EXPECT_CANNOT_DESERIALIZE((void)context.unreflect<int8_t>(context.reflect(int64_t{128})));
-    EXPECT_CANNOT_DESERIALIZE((void)context.unreflect<int8_t>(context.reflect(int64_t{-129})));
-    EXPECT_CANNOT_DESERIALIZE((void)context.unreflect<uint8_t>(context.reflect(int64_t{256})));
-    EXPECT_CANNOT_DESERIALIZE((void)context.unreflect<uint8_t>(context.reflect(int64_t{-1})));
-    EXPECT_CANNOT_DESERIALIZE((void)context.unreflect<uint32_t>(context.reflect(int64_t{-1})));
-    EXPECT_CANNOT_DESERIALIZE((void)context.unreflect<uint32_t>(context.reflect(int64_t{1} << 32)));
-    EXPECT_CANNOT_DESERIALIZE((void)context.unreflect<int32_t>(context.reflect(int64_t{1} << 40)));
-    EXPECT_CANNOT_DESERIALIZE((void)context.unreflect<int32_t>(context.reflect(-(int64_t{1} << 32))));
+    ASSERT_EXCEPTION_ERRORCODE((void)context.unreflect<int8_t>(context.reflect(int64_t{1000})), ErrorCode::CannotDeserialize);
+    ASSERT_EXCEPTION_ERRORCODE((void)context.unreflect<int8_t>(context.reflect(int64_t{128})), ErrorCode::CannotDeserialize);
+    ASSERT_EXCEPTION_ERRORCODE((void)context.unreflect<int8_t>(context.reflect(int64_t{-129})), ErrorCode::CannotDeserialize);
+    ASSERT_EXCEPTION_ERRORCODE((void)context.unreflect<uint8_t>(context.reflect(int64_t{256})), ErrorCode::CannotDeserialize);
+    ASSERT_EXCEPTION_ERRORCODE((void)context.unreflect<uint8_t>(context.reflect(int64_t{-1})), ErrorCode::CannotDeserialize);
+    ASSERT_EXCEPTION_ERRORCODE((void)context.unreflect<uint32_t>(context.reflect(int64_t{-1})), ErrorCode::CannotDeserialize);
+    ASSERT_EXCEPTION_ERRORCODE((void)context.unreflect<uint32_t>(context.reflect(int64_t{1} << 32)), ErrorCode::CannotDeserialize);
+    ASSERT_EXCEPTION_ERRORCODE((void)context.unreflect<int32_t>(context.reflect(int64_t{1} << 40)), ErrorCode::CannotDeserialize);
+    ASSERT_EXCEPTION_ERRORCODE((void)context.unreflect<int32_t>(context.reflect(-(int64_t{1} << 32))), ErrorCode::CannotDeserialize);
 }
 
 TEST(ReflectionTest, NarrowIntegerInRangeRoundTrips)
