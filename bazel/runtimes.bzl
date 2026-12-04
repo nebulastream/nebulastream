@@ -125,6 +125,9 @@ def _llvm_runtimes_impl(rctx):
         "-ffile-prefix-map=%s=llvm-project" % llvm,
         "-ffile-prefix-map=%s=sysroot" % sysroot,
         "-ffile-prefix-map=%s=." % rctx.path("."),
+        # clang's builtin headers (stddef.h, ...): in the installation of the host's clang, by its real path.
+        "-ffile-prefix-map=%s=llvm" % clang.realpath.dirname.dirname,
+        "-ffile-prefix-map=%s=llvm" % clang.dirname.dirname,
     ]
 
     # The compile commands, one script each, run in parallel below.
