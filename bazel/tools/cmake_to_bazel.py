@@ -123,7 +123,9 @@ EXTERNAL_PREFIXES = {"MLIR": ["//third_party/llvm:llvm_mlir"], "LLVM": ["//third
 LINK_FLAGS = {"dl": "-ldl", "pthread": "-pthread", "rt": "-lrt", "m": "-lm"}
 # Defines of the CMake build that do not apply: OpenVINO is the shared official build, there is no inlining pass yet.
 DROPPED_DEFINES = {"OPENVINO_STATIC_LIBRARY", "OV_THREAD=OV_THREAD_SEQ", "_GLIBCXX_USE_CXX11_ABI=1"}
-# Defines with paths of the CMake build: paths relative to the workspace, where the systests run (bazel/systest.sh).
+# Defines with paths in the CMake build directory: paths relative to the workspace, where the systests run
+# (bazel/systest.sh). Paths in the source tree become relative paths instead (path_define), e.g. the systest unit tests'
+# own SYSTEST_DATA_DIR (nes-systests/systest/tests/testdata/).
 DEFINE_VALUES = {
     "NES_NAUTILUS_INLINING_ACTIVE": "false",
     "PATH_TO_BINARY_DIR": '"bazel-systest"',
@@ -455,13 +457,14 @@ class Generator:
                 define = d["define"]
                 if define.startswith(GLOBAL_DEFINE_PREFIXES) or define in DROPPED_DEFINES or define.endswith("_EXPORTS"):
                     continue
+                in_build = '="%s' % self.build in define
+                define, directory = self.path_define(define)
                 for old, new in DEFINE_VALUES.items():
-                    if define.startswith(old + "="):
-                        define = old + "=" + new
-                if t["name"] in self.tests:
-                    define, directory = self.path_define(define)
-                    if directory and directory not in data_dirs:
-                        data_dirs.append(directory)
+                    # The fixed value, unless the define names another directory of the source tree.
+                    if define.startswith(old + "=") and (in_build or directory is None or define == old + "=" + new):
+                        define, directory = old + "=" + new, None
+                if t["name"] in self.tests and directory and directory not in data_dirs:
+                    data_dirs.append(directory)
                 defines.add(define)
             for f in " ".join(x["fragment"] for x in group.get("compileCommandFragments", [])).split():
                 # Bazel has no nautilus inlining pass yet (cmake/NautilusInlining.cmake falls back the same way).
@@ -488,6 +491,7 @@ class Generator:
             lines.append('cc_library(\n    name = "%s",\n    hdrs = glob([%s], allow_empty = True),\n    include_prefix = "%s",\n    strip_include_prefix = ".",\n    visibility = ["//visibility:public"],\n)\n'
                          % (hname, pattern, prefix))
         kind = "cc_test" if t["name"] in self.tests else "cc_binary" if t["type"] == "EXECUTABLE" else "cc_library"
+        data_labels = []
         if kind in ("cc_binary", "cc_test"):
             # The linker flags of the executable (e.g. -rdynamic: nautilus's compiled code calls back into the binary,
             # and its exceptions unwind through it).
@@ -504,6 +508,12 @@ class Generator:
                 if r["owner"] in closure_names:
                     owner = self.names[r["owner"]]
                     deps.append("//%s:%s-%s-%s" % (self.package_of(owner), owner["name"], rname, r["suffix"]))
+        # Tests of model import (they link nes-inference themselves) run ovc, OpenVINO's converter, which NES finds in PATH (OpenVinoImporter.cpp); the
+        # images have it installed (bazel/python:ovc). Tests run in the runfiles tree, so the relative PATH entry works.
+        test_env = {}
+        if kind == "cc_test" and "nes-inference" in cmake_file_api.link_names(t):
+            data_labels.append("//bazel/python:ovc")
+            test_env["PATH"] = "bazel/python:/usr/local/bin:/usr/bin:/bin"
         attrs = ['    name = "%s",' % t["name"]]
         # Test utilities: what links nes-test-util (testonly, hand-written) may only be used by tests.
         if kind in ("cc_library", "cc_binary") and "nes-test-util" in self.link_closure(t["name"]):
@@ -518,11 +528,13 @@ class Generator:
             self.report["extra flags"].append("%s: %s" % (t["name"], sorted(copts)))
         if linkopts:
             attrs.append("    linkopts = %s," % fmt(list(dict.fromkeys(linkopts)), 4))
-        if data_dirs:
-            data = [self.data_label(d, here) for d in data_dirs]
+        if data_dirs or data_labels:
+            data = [self.data_label(d, here) for d in data_dirs] + ['"%s"' % l for l in data_labels]
             globs = [d for d in data if d.startswith("glob(")]
             labels = [d for d in data if not d.startswith("glob(")]
             attrs.append("    data = %s," % " + ".join(globs + (["[%s]" % ", ".join(labels)] if labels else [])))
+        if test_env:
+            attrs.append("    env = {%s}," % ", ".join('"%s": "%s"' % kv for kv in sorted(test_env.items())))
         attrs.append("    deps = %s," % fmt(sorted(set([":" + h for h, _ in header_libs] + deps + ["//bazel:defines"])), 4))
         # Binaries too: tests run them (bazel/bats.bzl, nes-systests/BUILD.bazel).
         if kind in ("cc_library", "cc_binary"):

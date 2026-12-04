@@ -487,7 +487,10 @@ filegroup(
     srcs = glob(
         ["runner/**"],
         exclude = ["runner/**/__pycache__/**"],
-    ),
+    ) + [
+        # The error codes, which the runner parses (runner/src/conntest_runner/protocol.py).
+        "//nes-common:include/ExceptionDefinitions.inc",
+    ],
     visibility = ["//visibility:public"],
 )
 
