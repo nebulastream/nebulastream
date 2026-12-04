@@ -39,14 +39,9 @@ void PagedVector::Page::init(TupleBuffer buffer)
     new (buffer.getAvailableMemoryArea<Header>().data()) Header(0);
 }
 
-PagedVector::Page PagedVector::Page::load(TupleBuffer buffer)
+PagedVector::Page PagedVector::Page::load(const TupleBufferView buffer)
 {
-    return Page(std::move(buffer));
-}
-
-uint64_t PagedVector::Page::getHeaderSize()
-{
-    return sizeof(Header);
+    return Page(buffer);
 }
 
 size_t PagedVector::Page::getCumulativeSum() const
@@ -74,12 +69,6 @@ void PagedVector::init(TupleBuffer buffer, uint64_t pageBufferSize, uint64_t tup
     }
 }
 
-PagedVector PagedVector::load(const TupleBuffer& buffer)
-{
-    PagedVector pagedVector(buffer);
-    return pagedVector;
-}
-
 void PagedVector::updateCumulativeSumLastItem() const
 {
     if (getNumberOfPages() == 0)
@@ -87,16 +76,8 @@ void PagedVector::updateCumulativeSumLastItem() const
         return;
     }
     const auto lastPageIndex = getNumberOfPages() - 1;
-    uint64_t penultimateCumulativeSum = 0;
-    if (lastPageIndex >= 1)
-    {
-        auto childBuffer = buffer.loadChildBuffer(getPageChildIndex(lastPageIndex - 1));
-        const Page penultimatePage = Page::load(childBuffer);
-        penultimateCumulativeSum = penultimatePage.getCumulativeSum();
-    }
-    auto lastBuffer = buffer.loadChildBuffer(getPageChildIndex(lastPageIndex));
-    Page lastPage = Page::load(lastBuffer);
-    lastPage.setCumulativeSum(lastPage.getNumberOfTuples() + penultimateCumulativeSum);
+    const uint64_t penultimateCumulativeSum = lastPageIndex >= 1 ? getCumulativeSum(lastPageIndex - 1) : 0;
+    withPage(lastPageIndex, [&](Page lastPage) { lastPage.setCumulativeSum(lastPage.getNumberOfTuples() + penultimateCumulativeSum); });
 }
 
 void PagedVector::updateCumulativeSumAllPages() const
@@ -105,10 +86,13 @@ void PagedVector::updateCumulativeSumAllPages() const
     const uint64_t totalPages = getNumberOfPages();
     for (uint64_t i = 0; i < totalPages; i++)
     {
-        auto pageBuffer = buffer.loadChildBuffer(getPageChildIndex(i));
-        Page page = Page::load(pageBuffer);
-        page.setCumulativeSum(page.getNumberOfTuples() + curCumulativeSum);
-        curCumulativeSum = page.getCumulativeSum();
+        curCumulativeSum = withPage(
+            i,
+            [&](Page page)
+            {
+                page.setCumulativeSum(page.getNumberOfTuples() + curCumulativeSum);
+                return page.getCumulativeSum();
+            });
     }
 }
 
@@ -123,9 +107,9 @@ void PagedVector::copyPagesFrom(AbstractBufferProvider& bufferProvider, const Pa
 
     for (uint64_t pageIdx = 0; pageIdx < numPagesToCopy; ++pageIdx)
     {
-        auto sourcePage = other.buffer.loadChildBuffer(other.getPageChildIndex(pageIdx));
+        auto sourcePage = other.buffer->loadChildBuffer(other.getPageChildIndex(pageIdx));
         auto destPage = deepCopyBuffer(sourcePage, bufferProvider);
-        std::ignore = buffer.storeChildBuffer(destPage);
+        std::ignore = buffer->storeChildBuffer(destPage);
         header().numPages++;
     }
     header().numRecords += other.header().numRecords;
@@ -142,8 +126,8 @@ void PagedVector::movePagesFrom(PagedVector& other)
     const uint64_t numPages = other.getNumberOfPages();
     for (uint64_t i = 0; i < numPages; ++i)
     {
-        auto otherPageBuffer = other.buffer.loadChildBuffer(other.getPageChildIndex(i));
-        std::ignore = buffer.storeChildBuffer(otherPageBuffer);
+        auto otherPageBuffer = other.buffer->loadChildBuffer(other.getPageChildIndex(i));
+        std::ignore = buffer->storeChildBuffer(otherPageBuffer);
         header().numPages++;
     }
     header().numRecords += other.header().numRecords;
@@ -165,9 +149,9 @@ void PagedVector::addNewPage(AbstractBufferProvider* bufferProvider, const uint6
     if (getNumberOfPages() == 0)
     {
         /// The children of the main buffer so far belong to the inline records.
-        header().firstPageChildIndex = buffer.getNumberOfChildBuffers();
+        header().firstPageChildIndex = buffer->getNumberOfChildBuffers();
     }
-    std::ignore = buffer.storeChildBuffer(page);
+    std::ignore = buffer->storeChildBuffer(page);
     header().numPages++;
 }
 
@@ -183,8 +167,7 @@ void PagedVector::appendPageIfFull(AbstractBufferProvider* bufferProvider)
     auto numPages = getNumberOfPages();
     if (numPages > 0)
     {
-        auto lastPage = buffer.loadChildBuffer(getPageChildIndex(numPages - 1));
-        if (lastPage.getNumberOfTuples() < getPageCapacity())
+        if (withPage(numPages - 1, [](const Page lastPage) { return lastPage.getNumberOfTuples(); }) < getPageCapacity())
         {
             return;
         }
@@ -209,19 +192,12 @@ size_t PagedVector::getPageIndex(uint64_t recordIndex) const
     /// so for it we recompute the effective cumSum from penultimate + current numTuples.
     const auto effectiveCumulativeSum = [this, numPages](uint64_t pageIdx) -> uint64_t
     {
-        const auto pageBuffer = buffer.loadChildBuffer(getPageChildIndex(pageIdx));
-        const Page page = Page::load(pageBuffer);
         if (pageIdx + 1 < numPages)
         {
-            return page.getCumulativeSum();
+            return getCumulativeSum(pageIdx);
         }
-        uint64_t penultimateCumulativeSum = 0;
-        if (pageIdx > 0)
-        {
-            const auto penultimateBuffer = buffer.loadChildBuffer(getPageChildIndex(pageIdx - 1));
-            penultimateCumulativeSum = Page::load(penultimateBuffer).getCumulativeSum();
-        }
-        return penultimateCumulativeSum + page.getNumberOfTuples();
+        const uint64_t penultimateCumulativeSum = pageIdx > 0 ? getCumulativeSum(pageIdx - 1) : 0;
+        return penultimateCumulativeSum + withPage(pageIdx, [](const Page page) { return page.getNumberOfTuples(); });
     };
 
     const auto pageRange = std::views::iota(uint64_t{0}, numPages);
@@ -231,61 +207,15 @@ size_t PagedVector::getPageIndex(uint64_t recordIndex) const
     return *it;
 }
 
-uint64_t PagedVector::getTotalNumberOfRecords() const
-{
-    PRECONDITION(getStatus() == VALID_PV, "Paged Vector must be valid for accessing total number of records.");
-    return header().numRecords;
-}
-
 void PagedVector::incrementNumberOfRecords()
 {
     header().numRecords++;
 }
 
-uint64_t PagedVector::getStatus() const
+uint64_t PagedVector::getCumulativeSum(const uint64_t pageIndex) const
 {
-    return header().status;
-}
-
-uint64_t PagedVector::getNumberOfPages() const
-{
-    PRECONDITION(getStatus() == VALID_PV, "Paged Vector must be valid for accessing total number of records.");
-    return header().numPages;
-}
-
-uint64_t PagedVector::getPageBufferSize() const
-{
-    return header().pageBufferSize;
-}
-
-uint64_t PagedVector::getTupleSize() const
-{
-    return header().tupleSize;
-}
-
-uint64_t PagedVector::getPageCapacity() const
-{
-    return header().pageCapacity;
-}
-
-uint64_t PagedVector::getInlineCapacity() const
-{
-    return header().inlineCapacity;
-}
-
-ChildBufferIndex PagedVector::getPageChildIndex(const uint64_t pageIndex) const
-{
-    return ChildBufferIndex{static_cast<uint32_t>(header().firstPageChildIndex + pageIndex)};
-}
-
-int8_t* PagedVector::getRecordAddress(const TupleBuffer& page, const uint64_t indexInPage) const
-{
-    /// The main buffer has the header of the paged vector in front of its records, the pages the header of a page.
-    const auto* const pageStart = page.getAvailableMemoryArea<>().data();
-    const auto* const mainStart = buffer.getAvailableMemoryArea<>().data();
-    const uint64_t headerSize = pageStart == mainStart ? sizeof(Header) : Page::getHeaderSize();
-    /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-bounds-pointer-arithmetic)
-    return reinterpret_cast<int8_t*>(const_cast<std::byte*>(pageStart)) + headerSize + (header().tupleSize * indexInPage);
+    PRECONDITION(pageIndex + 1 < getNumberOfPages(), "The cumulative sum of the last page is stale.");
+    return withPage(pageIndex, [](const Page page) { return page.getCumulativeSum(); });
 }
 
 bool PagedVector::isEmpty() const
