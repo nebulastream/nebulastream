@@ -1,0 +1,43 @@
+origin 4: 22203 frames, decode ms p50 30
+   frames from      0: late by   0.00 to   0.07 s
+   frames from   1387: late by   0.00 to   0.05 s
+   frames from   2774: late by   0.00 to   0.05 s
+   frames from   4161: late by   0.00 to   0.05 s
+   frames from   5548: late by   0.00 to   0.05 s
+   frames from   6935: late by   0.00 to   0.05 s
+   frames from   8322: late by   0.00 to   0.05 s
+   frames from   9709: late by   0.00 to   0.05 s
+   frames from  11096: late by  -0.00 to   0.05 s
+   frames from  12483: late by   0.00 to   0.05 s
+   frames from  13870: late by   0.00 to   0.05 s
+   frames from  15257: late by   0.00 to   0.05 s
+   frames from  16644: late by  -0.00 to   0.05 s
+   frames from  18031: late by  -0.00 to   0.05 s
+   frames from  19418: late by  -0.00 to   0.05 s
+   frames from  20805: late by  -0.00 to   0.05 s
+   frames from  22192: late by  -0.01 to   0.02 s
+origin 2: 22203 frames, decode ms p50 28
+   frames from      0: late by   0.00 to  11.85 s
+   frames from   1387: late by  10.14 to  15.58 s
+   frames from   2774: late by   1.46 to  10.53 s
+   frames from   4161: late by   0.00 to   1.47 s
+   frames from   5548: late by   0.00 to   6.15 s
+   frames from   6935: late by   0.00 to   5.58 s
+   frames from   8322: late by   0.00 to   0.05 s
+   frames from   9709: late by   0.00 to   0.05 s
+   frames from  11096: late by   0.00 to   0.05 s
+   frames from  12483: late by   0.00 to   0.05 s
+   frames from  13870: late by  -0.00 to   0.06 s
+   frames from  15257: late by  -0.00 to   0.05 s
+   frames from  16644: late by  -0.00 to   2.88 s
+   frames from  18031: late by  -0.00 to   2.28 s
+   frames from  19418: late by  -0.00 to   0.07 s
+   frames from  20805: late by  -0.00 to   0.05 s
+   frames from  22192: late by  -0.00 to   0.02 s
+216 of 216 windows
+from arrival to result       p50  13.8  p90  19.9  max  25.8 s
+frame late on arrival        p50   0.0  p90   6.6  max  15.4 s
+from when due to result      p50  14.5  p90  23.8  max  29.7 s
+161 windows whose last frame was not late
+from when due to result      p50  13.7  p90  19.6  max  25.8 s
+PARTS {"late": 1.7635105488413871, "rest": 0.28965658333333444, "tracking": 13.266379083333332, "total": 15.319546215508055, "p50": 14.517430184428385, "p90": 23.813011494673187}

@@ -3,12 +3,12 @@
 # ///
 # E165: how late the frames of the live video arrived at the query, from the "source fill" events of a trace. A frame that arrives late waited
 # in the socket because the query did not read, and that wait is not in the latency of its chain. Usage: lateness.py TRACE.bin
-import struct, sys
+import os, struct, sys
 import av
 import numpy as np
 
 # The packets of the video are in decoding order, which differs from the order of the frames (B-frames). A frame is due when its packet is.
-video = av.open("/data-ssd/lukas/kaggle-nfl/m4/stitched_24/stitched.mp4")
+video = av.open(os.environ.get("VIDEO", "/data-ssd/lukas/kaggle-nfl/m4/stitched_24/stitched.mp4"))
 pts = [p.pts for p in video.demux(video.streams.video[0]) if p.dts is not None]
 packet_of = np.empty(len(pts) + 1); packet_of[0] = 0; packet_of[1:][:] = sorted(range(len(pts)), key=pts.__getitem__)
 
