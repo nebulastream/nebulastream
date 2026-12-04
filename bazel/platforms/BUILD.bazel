@@ -25,3 +25,14 @@ platform(
     },
     visibility = ["//visibility:public"],
 )
+
+# The target platform of --config=arm64: Linux on 64-bit ARM, cross-compiled on x86_64 (the toolchain's aarch64 sysroot
+# and runtimes, MODULE.bazel).
+platform(
+    name = "linux_aarch64",
+    constraint_values = [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:linux",
+    ],
+    visibility = ["//visibility:public"],
+)

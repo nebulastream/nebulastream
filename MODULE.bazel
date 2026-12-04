@@ -49,15 +49,36 @@ llvm.toolchain(
     strip_prefix = {"": "LLVM-22.1.2-Linux-X64"},
     # Link with mold from its release archive (@mold, below), as the CMake build and the CI images: the ld.lld of the
     # official LLVM release needs libxml2.so.2, which Ubuntu 26.04 does not have. -B makes clang find ld.mold there.
-    # The compiler's runtime (builtins, crtbegin/crtend) is compiler-rt from the LLVM release; the unwinder is LLVM's
-    # libunwind, built from source (@llvm_unwind, below).
-    extra_link_flags = {"": [
-        "-fuse-ld=mold",
-        "-Bexternal/+mold_linker+mold/bin",
-        "-rtlib=compiler-rt",
-        "-unwindlib=libunwind",
-        "-Lexternal/+unwind_library+llvm_unwind",
-    ]},
+    # The compiler's runtime (builtins, crtbegin/crtend) of x86_64 is compiler-rt from the LLVM release; the unwinder is
+    # LLVM's libunwind, built from source (@llvm_runtimes_x86_64, below).
+    # The runtimes for other targets (aarch64) come from the LLVM sources too: the toolchain takes them as the target's
+    # toolchain root (llvm.target_toolchain_root, below).
+    extra_link_flags = {
+        "linux-x86_64": [
+            "-fuse-ld=mold",
+            "-Bexternal/+mold_linker+mold/bin",
+            "-rtlib=compiler-rt",
+            "-unwindlib=libunwind",
+            "-Lexternal/+llvm_runtimes+llvm_runtimes_x86_64",
+        ],
+        "linux-aarch64": [
+            "-fuse-ld=mold",
+            "-Bexternal/+mold_linker+mold/bin",
+            "-rtlib=compiler-rt",
+            "-unwindlib=libunwind",
+            "-Lexternal/+llvm_runtimes+llvm_runtimes_aarch64",
+        ],
+    },
+    # The baseline of each architecture, as the CMake build (no -march=native outside of --config=benchmark).
+    extra_compile_flags = {
+        "linux-x86_64": [
+            "-march=x86-64",
+            "-mtune=generic",
+        ],
+        "linux-aarch64": [
+            "-march=armv8-a",
+        ],
+    },
     extra_linker_files = "//bazel:linker_files",
 )
 use_repo(llvm, "llvm_toolchain", "llvm_toolchain_llvm")
@@ -83,6 +104,21 @@ conda_sysroot(
     },
 )
 
+llvm.sysroot(
+    name = "llvm_toolchain",
+    label = "@sysroot_linux_aarch64//:sysroot",
+    targets = ["linux-aarch64"],
+)
+
+conda_sysroot(
+    name = "sysroot_linux_aarch64",
+    packages = {
+        "https://conda.anaconda.org/conda-forge/noarch/sysroot_linux-aarch64-2.28-ha02d93b_9.conda": "1f1af11f72e9958b5f583bc1414a23e7a8df5df3b9a5e5640bcfd15d326b2ee2",
+        "https://conda.anaconda.org/conda-forge/noarch/kernel-headers_linux-aarch64-4.18.0-h05a177a_9.conda": "5d224bf4df9bac24e69de41897c53756108c5271a0e5d2d2f66fd4e2fbc1d84b",
+    },
+    strip_prefix = "aarch64-conda-linux-gnu/sysroot",
+)
+
 # libc++'s configuration (third_party/libcxx/include) as a repository: tools that run outside the execution root (CMake
 # builds, rules_foreign_cc) make paths into external/ absolute, not paths into the main repository.
 new_local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.bzl", "new_local_repository")
@@ -102,16 +138,43 @@ systest_index = use_repo_rule("//bazel:systest_index.bzl", "systest_index")
 
 systest_index(name = "systest_index")
 
-# LLVM's libunwind from the LLVM sources (@llvm-raw, below), built with the toolchain's clang when Bazel fetches it: the
-# unwinder of every C++ and Rust link (bazel/unwind.bzl explains why it is not an ordinary target).
-unwind_library = use_repo_rule("//bazel:unwind.bzl", "unwind_library")
+# LLVM's runtimes from the LLVM sources (@llvm-raw, below), built with the toolchain's clang when Bazel fetches them
+# (bazel/runtimes.bzl explains why they are not ordinary targets): libunwind, the unwinder of every C++ and Rust link,
+# and for aarch64 also compiler-rt, which the LLVM release has for x86_64 only.
+llvm_runtimes = use_repo_rule("//bazel:runtimes.bzl", "llvm_runtimes")
 
-unwind_library(
-    name = "llvm_unwind",
+llvm_runtimes(
+    name = "llvm_runtimes_x86_64",
     ar = "@llvm_toolchain_llvm//:bin/llvm-ar",
     clang = "@llvm_toolchain_llvm//:bin/clang",
-    libunwind_cmake = "@llvm-raw//:libunwind/CMakeLists.txt",
+    llvm_sources = "@llvm-raw//:libunwind/CMakeLists.txt",
     sysroot = "@sysroot_linux_x86_64//:BUILD.bazel",
+    target = "x86_64-unknown-linux-gnu",
+)
+
+llvm_runtimes(
+    name = "llvm_runtimes_aarch64",
+    ar = "@llvm_toolchain_llvm//:bin/llvm-ar",
+    clang = "@llvm_toolchain_llvm//:bin/clang",
+    clang_include = "@llvm_toolchain_llvm//:lib/clang/22/include/stddef.h",
+    compiler_rt = True,
+    llvm_sources = "@llvm-raw//:libunwind/CMakeLists.txt",
+    sysroot = "@sysroot_linux_aarch64//:BUILD.bazel",
+    target = "aarch64-unknown-linux-gnu",
+)
+
+# aarch64: the resource directory (compiler-rt) and the builtin headers from @llvm_runtimes_aarch64; the files of its
+# links, as the x86_64 links' (//bazel:linker_files).
+llvm.target_toolchain_root(
+    name = "llvm_toolchain",
+    label = "@llvm_runtimes_aarch64//:BUILD.bazel",
+    targets = ["linux-aarch64"],
+)
+
+llvm.extra_linker_files(
+    name = "llvm_toolchain",
+    label = "//bazel:linker_files_aarch64",
+    targets = ["linux-aarch64"],
 )
 
 # --- C++ libraries ----------------------------------------------------------------------------------------------
@@ -179,6 +242,8 @@ rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
 rust.toolchain(
     edition = "2024",
     # rust-toolchain.toml asks for "nightly"; this is the nightly of rustc 1.101.0-nightly (2026-10-20).
+    # The standard library for aarch64 too (--config=arm64).
+    extra_target_triples = ["aarch64-unknown-linux-gnu"],
     versions = ["nightly/2026-10-21"],
 )
 use_repo(rust, "rust_linux_x86_64__x86_64-unknown-linux-gnu__nightly_tools", "rust_toolchains")
@@ -476,10 +541,13 @@ http_archive(
 
 llvm_configure = use_repo_rule("@llvm-raw//utils/bazel:configure.bzl", "llvm_configure")
 
-# As the prebuilt archive: the X86 target only.
+# The targets that NebulaStream builds for (the JIT compiles for the machine that it runs on).
 llvm_configure(
     name = "llvm-project",
-    targets = ["X86"],
+    targets = [
+        "AArch64",
+        "X86",
+    ],
 )
 
 # The repository names that LLVM's build files use for zlib and zstd (zlib-ng newer than LLVM's 2.0.7, which Bazel 9 cannot load).
@@ -547,3 +615,21 @@ deb_sysroot(
         "https://snapshot.ubuntu.com/ubuntu/20261202T000000Z/pool/main/g/glibc/libc6_2.43-2ubuntu2.7_amd64.deb": "sha512-rMa7fKtJ4B1C2UxWPoWLGoOU216C30XNp8F9LrvicEpfiejvdm/CaStkdHtRHAb/xxQ3F9WrycOi+b1RTTswxg==",
     },
 )
+
+# --- Docker images (docker/BUILD.bazel) ---------------------------------------------------------------------------
+bazel_dep(name = "rules_oci", version = "2.3.5")
+bazel_dep(name = "rules_pkg", version = "1.3.0")
+
+oci = use_extension("@rules_oci//oci:extensions.bzl", "oci")
+
+# The base of the CMake build's images (docker/runtime/RuntimeBase.dockerfile), for amd64 and arm64.
+oci.pull(
+    name = "nes_runtime_base",
+    digest = "sha256:fe433568dbdc1130d0391129f0a96305a45870da0743eca7e99da112e6004093",
+    image = "docker.io/nebulastream/nes-runtime-base",
+    platforms = [
+        "linux/amd64",
+        "linux/arm64",
+    ],
+)
+use_repo(oci, "nes_runtime_base", "nes_runtime_base_linux_amd64", "nes_runtime_base_linux_arm64")

@@ -86,6 +86,19 @@ ASan. A test with a sanitizer report fails:
 bazel test --config=remote --config=release --config=tsan //nes-systests/...
 ```
 
+`--config=arm64` builds for Linux on 64-bit ARM on an x86_64 machine. The toolchain has an aarch64 sysroot (glibc
+2.28), and `bazel/runtimes.bzl` builds compiler-rt and libunwind for aarch64 from the LLVM sources. The binaries do not
+run on the build machine: build them, do not test them. `//docker:nes-single-node-worker` is the worker's image (the
+binary on `nes-runtime-base`, as the CMake build's image), for the architecture of the build:
+
+```bash
+bazel run --config=arm64 //docker:nes-single-node-worker_load    # load the arm64 image into Docker
+bazel build --config=arm64 //docker:nes-single-node-worker_load --output_groups=+tarball    # or: docker load < tarball
+```
+
+On aarch64, OpenVINO has no CPU plugin: ARM's CPU plugin needs the Compute Library, which builds with SCons. Inference
+queries therefore find no device on aarch64.
+
 Put personal settings (cache and download directories) in `user.bazelrc` in the repository root. Git ignores it.
 For example:
 
@@ -105,7 +118,7 @@ build --disk_cache=/path/to/bazel-cache/disk
 | `bazel/tools/` | the migration scripts: BUILD files from the CMake build |
 | `third_party/` | build files of the libraries that the Bazel Central Registry does not have, or not as we need them |
 | `bazel/sysroot.bzl` | the sysroot of the toolchain (glibc 2.28, conda-forge's packages) |
-| `bazel/unwind.bzl`, `third_party/libcxx` | the C++ runtime from the LLVM sources: libunwind in the toolchain, libc++ and libc++abi in every link |
+| `bazel/runtimes.bzl`, `third_party/libcxx` | the C++ runtime from the LLVM sources: libunwind (and compiler-rt for aarch64) in the toolchain, libc++ and libc++abi in every link |
 | `bazel/mold.bzl` | mold, started with its own loader and libraries (`@mold_runtime`) |
 | `<component>/BUILD.bazel` | the targets of a component |
 
@@ -155,9 +168,9 @@ hand-written. `bazel/tools/nautilus_build.py` writes `third_party/nautilus.BUILD
   starts with the loader and libraries of pinned Ubuntu 26.04 packages (`@mold_runtime`), on every host and worker.
 - The toolchain compiles and links against a sysroot (`bazel/sysroot.bzl`) with glibc 2.28 and the Linux 4.18 headers
   (conda-forge's packages), not against the host's `/usr/include` and `/usr/lib`. The sysroot has no GCC: the
-  compiler runtime is compiler-rt from the LLVM release.
+  compiler runtime is compiler-rt, from the LLVM release for x86_64 and from the LLVM sources for aarch64.
 - The C++ standard library is libc++ (as the CMake presets `*-libcxx-*`), built from the LLVM sources with libc++abi.
-  The unwinder is LLVM's libunwind, built from source when Bazel fetches it (`bazel/unwind.bzl`): Rust's prebuilt
+  The unwinder is LLVM's libunwind, built from source when Bazel fetches it (`bazel/runtimes.bzl`): Rust's prebuilt
   standard library links it as `-lgcc_s`. LLVM registers the frames of JIT-compiled code for this unwinder
   (`third_party/llvm/0003-*.patch`).
 - LLVM and MLIR (22.1.8, the version of NebulaStream's prebuilt archive) are built from source with LLVM's own Bazel

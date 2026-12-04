@@ -22,7 +22,7 @@ build --repo_env=CC=clang
 build --cxxopt=-std=gnu++23 --host_cxxopt=-std=gnu++23
 build --copt=-fno-omit-frame-pointer
 build --copt=-fPIC
-build --copt=-march=x86-64 --copt=-mtune=generic
+# -march and -mtune: per architecture, in the toolchain (MODULE.bazel, llvm.toolchain).
 # Log exceptions with a stack trace (NES_LOG_WITH_STACKTRACE, ON by default in CMake).
 build --copt=-DNES_LOG_WITH_STACKTRACE
 
@@ -83,6 +83,13 @@ test --test_output=errors
 
 # The git commit for BuildInfo.hpp; only stamped targets (stamp = 1) read it.
 build --workspace_status_command=bazel/workspace_status.sh
+
+# --- Cross compilation --------------------------------------------------------------------------------------------
+# --config=arm64: binaries for Linux on 64-bit ARM, built on x86_64 (the tools of the build stay x86_64). The binaries
+# do not run on the build machine: build them, do not test them.
+build:arm64 --platforms=//bazel/platforms:linux_aarch64
+# Outputs of their own (bazel-out/aarch64-*), next to the x86_64 outputs.
+build:arm64 --experimental_platform_in_output_dir
 
 # --- Buildbarn (bazel/buildbarn) ------------------------------------------------------------------------------------
 # --config=remote: the actions run on the workers; --config=remote-cache: they run locally, results are shared. The endpoint

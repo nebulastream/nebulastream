@@ -33,6 +33,11 @@ EXTRA_INCLUDES = {"asmjit": ["third_party/asmjit/src"], "nautilus": ["nautilus/i
 # dyncall includes its sibling directories (../portasm, ../autovar).
 DYNCALL_DIRS = ["third_party/dyncall/portasm", "third_party/dyncall/autovar", "third_party/dyncall/dyncall"]
 EXTRA_TEXTUAL_DIRS = {"dyncall_s": DYNCALL_DIRS, "dyncallback_s": DYNCALL_DIRS}
+# Sources that the CMake build picks by CMAKE_SYSTEM_PROCESSOR (nautilus/src/nautilus/compiler/backends/amsjit): the x86_64
+# file of the configuration and its aarch64 counterpart. Bazel selects by the target platform.
+AMSJIT = "nautilus/src/nautilus/compiler/backends/amsjit/"
+ARCH_SOURCES = {AMSJIT + "X64LoweringProvider.cpp": AMSJIT + "A64LoweringProvider.cpp",
+                AMSJIT + "X64PostRAPeepholePass.cpp": AMSJIT + "A64PostRAPeepholePass.cpp"}
 # The CMake targets NebulaStream needs, their Bazel names and their dependencies outside nautilus.
 TARGETS = {
     "asmjit": ("asmjit", []),
@@ -78,14 +83,15 @@ def main():
             parts.append((part, srcs, defines, copts))
         for n, (part, srcs, defines, copts) in enumerate(parts):
             out.append("cc_library(\n    name = \"%s\",\n    srcs = %s,\n    hdrs = %s,\n    copts = %s,\n    defines = %s,\n    includes = %s,\n"
-                       % (part, fmt(srcs), hdrs + (' + [":config"]' if cmake_name == "nautilus" else ""), fmt(copts), fmt(defines),
+                       % (part, fmt_srcs(srcs), hdrs + (' + [":config"]' if cmake_name == "nautilus" else ""), fmt(copts), fmt(defines),
                           fmt(includes)))
             part_deps = deps + [":%s" % p[0] for p in parts[1:]] if n == 0 else deps
             out.append("    deps = %s,\n" % fmt(part_deps))
             # Files that the sources include from their own directory (dyncall includes per-architecture .c and .S).
             src_dirs = sorted({os.path.dirname(f) for f in srcs} | set(EXTRA_TEXTUAL_DIRS.get(cmake_name, [])))
             out.append("    textual_hdrs = glob([%s], exclude = %s, allow_empty = True),\n" % (
-                ", ".join('"%s/*.%s"' % (d, e) for d in src_dirs for e in ["h", "c", "S", "inc", "def"]), fmt(srcs)))
+                ", ".join('"%s/*.%s"' % (d, e) for d in src_dirs for e in ["h", "c", "S", "inc", "def"]),
+                fmt(sorted(set(srcs) | {ARCH_SOURCES[f] for f in srcs if f in ARCH_SOURCES}))))
             if n > 0:
                 out.append('    visibility = ["//visibility:private"],\n')
             out.append("    linkstatic = True,\n)\n")
@@ -96,6 +102,17 @@ def fmt(items):
     if not items:
         return "[]"
     return "[\n" + "".join("        %r,\n" % i for i in items).replace("'", '"') + "    ]"
+
+
+def fmt_srcs(srcs):
+    x86_64 = [f for f in srcs if f in ARCH_SOURCES]
+    common = fmt([f for f in srcs if f not in ARCH_SOURCES])
+    if not x86_64:
+        return common
+    return common + """ + select({
+        "@platforms//cpu:aarch64": %s,
+        "//conditions:default": %s,
+    })""" % (fmt([ARCH_SOURCES[f] for f in x86_64]).replace("\n", "\n    "), fmt(x86_64).replace("\n", "\n    "))
 
 
 # nautilus/include/nautilus/common/config.h.in with the port's options (CMake: configure_file).
