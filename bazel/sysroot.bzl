@@ -20,25 +20,38 @@ _BUILD = """filegroup(
 )
 """
 
+def _relative(path, start):
+    # The path of path relative to the directory start; both relative to the same root, without "..". (In Starlark, not
+    # realpath -m: the hosts' tools differ, e.g. macOS has BSD's.)
+    parts = [p for p in path.split("/") if p and p != "."]
+    base = [p for p in start.split("/") if p and p != "."]
+    common = 0
+    for i in range(min(len(parts), len(base))):
+        if parts[i] != base[i]:
+            break
+        common = i + 1
+    return "/".join([".."] * (len(base) - common) + parts[common:]) or "."
+
 def _relative_linker_scripts(rctx):
     # glibc's linker scripts (libc.so, libm.so, ...) name absolute paths (/lib64/libc.so.6). In the sandbox, the linker
     # does not see the script as part of the sysroot and would take the host's files: make the paths relative to the
     # script (mold resolves them from the script's directory).
-    result = rctx.execute(["sh", "-c", """
-        for script in $(grep -lI '^GROUP\\|^INPUT' usr/lib64/*.so 2>/dev/null); do
-            dir=$(dirname "$script")
-            for path in $(grep -o '/[^ )]*' "$script" | sort -u); do
-                case "$path" in
-                    /lib*|/usr/*)
-                        relative=$(realpath -m -s --relative-to="$dir" ".$path")
-                        sed -i "s|[[:space:]]$path\\([[:space:])]\\)| $relative\\1|g" "$script"
-                        ;;
-                esac
-            done
-        done
-    """])
-    if result.return_code != 0:
-        fail("cannot rewrite the linker scripts: " + result.stderr)
+    directory = rctx.path("usr/lib64")
+    if not directory.exists:
+        return
+    for entry in directory.readdir():
+        if not entry.basename.endswith(".so") or entry.is_dir or entry.realpath.basename != entry.basename:
+            continue
+        content = rctx.read(entry)
+        if content[1:4] == "ELF" or not ("GROUP" in content or "INPUT" in content):
+            continue
+        words = [w for w in content.replace("(", " ").replace(")", " ").replace("\t", " ").replace("\n", " ").split(" ") if w]
+        for word in words:
+            if word.startswith("/lib") or word.startswith("/usr/"):
+                relative = _relative(word, "usr/lib64")
+                for end in [" ", ")", "\n"]:
+                    content = content.replace(" " + word + end, " " + relative + end)
+        rctx.file(entry, content, executable = False)
 
 def _conda_sysroot_impl(rctx):
     # A .conda package is a zip with pkg-*.tar.zst inside; conda-forge's sysroot packages keep the tree in
@@ -74,19 +87,22 @@ def _deb_sysroot_impl(rctx):
         rctx.extract(data[0], output = ".")
     rctx.delete("_debs")
     # Absolute symbolic links (e.g. libgcc_s.so -> /usr/lib/...) point into the host: make them relative to the sysroot.
-    result = rctx.execute(["sh", "-c", """
-        find . -type l | while read -r link; do
-            target=$(readlink "$link")
-            case "$target" in
-                /*) ln -sfn "$(realpath -m --relative-to="$(dirname "$link")" ".$target")" "$link" ;;
-            esac
-        done
-        # The merged /usr of current distributions: the linker scripts (libc.so) refer to /lib64/ld-linux-x86-64.so.2.
-        # (No lib -> usr/lib: clang would find GCC through it and derive header paths that the sandbox does not have.)
-        [ -e lib64 ] || ln -s usr/lib64 lib64
-    """])
+    result = rctx.execute(["sh", "-c", 'find . -type l | while read -r link; do printf "%s\\t%s\\n" "$link" "$(readlink "$link")"; done'])
     if result.return_code != 0:
-        fail("cannot prepare the sysroot: " + result.stderr)
+        fail("cannot list the symbolic links: " + result.stderr)
+    for line in result.stdout.splitlines():
+        link, target = line.split("\t")
+        if target.startswith("/"):
+            directory = link.rsplit("/", 1)[0]
+            result = rctx.execute(["ln", "-sfn", _relative(target, directory), link])
+            if result.return_code != 0:
+                fail("cannot relink {}: {}".format(link, result.stderr))
+
+    # The merged /usr of current distributions: the linker scripts (libc.so) refer to /lib64/ld-linux-x86-64.so.2.
+    # (No lib -> usr/lib: clang would find GCC through it and derive header paths that the sandbox does not have.)
+    if not rctx.path("lib64").exists:
+        # (ln, not rctx.symlink: that makes the link absolute.)
+        rctx.execute(["ln", "-s", "usr/lib64", "lib64"])
     rctx.file("BUILD.bazel", _BUILD)
 
 deb_sysroot = repository_rule(
