@@ -1,10 +1,16 @@
 # /// script
-# dependencies = ["numpy"]
+# dependencies = ["numpy", "av"]
 # ///
 # E165: how late the frames of the live video arrived at the query, from the "source fill" events of a trace. A frame that arrives late waited
 # in the socket because the query did not read, and that wait is not in the latency of its chain. Usage: lateness.py TRACE.bin
 import struct, sys
+import av
 import numpy as np
+
+# The packets of the video are in decoding order, which differs from the order of the frames (B-frames). A frame is due when its packet is.
+video = av.open("/data-ssd/lukas/kaggle-nfl/m4/stitched_24/stitched.mp4")
+pts = [p.pts for p in video.demux(video.streams.video[0]) if p.dts is not None]
+packet_of = np.empty(len(pts) + 1); packet_of[0] = 0; packet_of[1:][:] = sorted(range(len(pts)), key=pts.__getitem__)
 
 data = memoryview(open(sys.argv[1], "rb").read())
 at = 96
@@ -35,7 +41,7 @@ while at < len(data):
         at += size
 for origin, rows in frames.items():
     rows = np.array(sorted(rows))
-    late = rows[:, 1] - rows[:, 0] / 59.94
+    late = rows[:, 1] - packet_of[rows[:, 0].astype(int)] / 59.94
     late -= np.percentile(late, 1)
     print(f"origin {origin}: {len(rows)} frames, decode ms p50 {np.median(rows[:,2]-rows[:,1])*1e3:.0f}")
     for begin in range(0, len(rows), max(1, len(rows) // 16)):
@@ -61,14 +67,14 @@ if len(sys.argv) > 2:
 
     # The report's times count from the start of its first chain, which is the arrival of one of the frames
     base = max(times, key=lambda first: sum(frame_at(first + start) is not None for start in starts[:12]))
-    origin_start = {o: np.percentile([first - sequence / 59.94 for sequence, first, _ in rows], 1) for o, rows in frames.items()}
+    origin_start = {o: np.percentile([first - packet_of[sequence] / 59.94 for sequence, first, _ in rows], 1) for o, rows in frames.items()}
     chain, late, total, position, matched, origins = [], [], [], [], [], []
     for start in sorted(windows):
         found = frame_at(base + start / 1e3)
         if found is None:
             continue
         first, sequence, origin = found
-        chain.append(windows[start]); late.append(first - sequence / 59.94 - origin_start[origin])
+        chain.append(windows[start]); late.append(first - packet_of[sequence] / 59.94 - origin_start[origin])
         total.append(chain[-1] + late[-1]); position.append(sequence); matched.append(start); origins.append(origin)
     if len(sys.argv) > 4:
         json.dump({str(start): [int(q), float(l), int(o)] for start, q, l, o in zip(matched, position, late, origins)}, open(sys.argv[4], "w"))  # WINDOWS

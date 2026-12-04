@@ -1,0 +1,171 @@
+    48.610 ms  source fill
+     0.000 ms  untraced
+     0.000 ms  source in-flight wait
+     0.001 ms  untraced
+     0.006 ms  enqueue P2 compiled pipeline
+     0.002 ms  dispatch P2 compiled pipeline
+     0.000 ms  untraced
+     0.368 ms  exec P2 compiled pipeline
+     0.000 ms  untraced
+     0.004 ms  enqueue P3 compiled pipeline
+     0.008 ms  queue P3 compiled pipeline
+     0.001 ms  dispatch P3 compiled pipeline
+     0.000 ms  untraced
+     0.398 ms  exec P3 compiled pipeline
+     0.000 ms  untraced
+     0.003 ms  enqueue P4 compiled pipeline
+     0.008 ms  queue P4 compiled pipeline
+     0.003 ms  dispatch P4 compiled pipeline
+     0.000 ms  untraced
+     0.534 ms  exec P4 compiled pipeline
+     0.000 ms  untraced
+     0.017 ms  enqueue P5 InferenceSink
+     0.009 ms  queue P5 InferenceSink
+     0.001 ms  dispatch P5 InferenceSink
+     0.000 ms  untraced
+     0.001 ms  exec P5 InferenceSink
+    15.000 ms  model channel P5
+     0.002 ms  model slot wait P5
+     5.910 ms  model start wait P5
+    12.925 ms  model run P5
+     0.004 ms  model answer wait P5
+     0.110 ms  model finish P5
+     8.339 ms  model result queue P5
+     0.000 ms  untraced
+     0.000 ms  source in-flight wait
+     0.000 ms  untraced
+     0.001 ms  enqueue P9 compiled pipeline
+     2.692 ms  queue P9 compiled pipeline
+     0.005 ms  dispatch P9 compiled pipeline
+     0.000 ms  untraced
+     2.581 ms  exec P9 compiled pipeline
+     0.001 ms  untraced
+     0.019 ms  enqueue P10 InferenceSink
+     0.038 ms  queue P10 InferenceSink
+     0.001 ms  dispatch P10 InferenceSink
+     0.000 ms  untraced
+     0.001 ms  exec P10 InferenceSink
+    21.146 ms  model backpressure P10 InferenceSink
+    32.961 ms  model channel P10
+     0.002 ms  model slot wait P10
+    26.020 ms  model start wait P10
+     5.700 ms  model run P10
+     0.004 ms  model answer wait P10
+     0.617 ms  model finish P10
+     0.175 ms  model result queue P10
+     0.002 ms  untraced
+     0.000 ms  source in-flight wait
+     0.003 ms  untraced
+     0.004 ms  enqueue P12 compiled pipeline
+     2.527 ms  queue P12 compiled pipeline
+     0.004 ms  dispatch P12 compiled pipeline
+     0.000 ms  untraced
+     2.393 ms  exec P12 compiled pipeline
+     0.001 ms  untraced
+     0.027 ms  enqueue P13 InferenceSink
+     0.026 ms  queue P13 InferenceSink
+     0.003 ms  dispatch P13 InferenceSink
+     0.001 ms  untraced
+     0.001 ms  exec P13 InferenceSink
+    22.686 ms  model channel P13
+     0.004 ms  model slot wait P13
+     4.216 ms  model start wait P13
+    19.252 ms  model run P13
+     0.006 ms  model answer wait P13
+     0.826 ms  model finish P13
+     0.102 ms  model result queue P13
+     0.000 ms  untraced
+     0.000 ms  source in-flight wait
+     0.000 ms  untraced
+     0.001 ms  enqueue P15 compiled pipeline
+     3.243 ms  queue P15 compiled pipeline
+     0.005 ms  dispatch P15 compiled pipeline
+     0.000 ms  untraced
+     1.290 ms  exec P15 compiled pipeline
+     0.000 ms  untraced
+     0.001 ms  enqueue P16 InferenceSink
+     0.002 ms  queue P16 InferenceSink
+     0.001 ms  dispatch P16 InferenceSink
+     0.000 ms  untraced
+     0.000 ms  exec P16 InferenceSink
+    31.148 ms  model channel P16
+     0.002 ms  model slot wait P16
+     0.115 ms  model start wait P16
+    12.450 ms  model run P16
+     0.005 ms  model answer wait P16
+     0.055 ms  model finish P16
+     0.107 ms  model result queue P16
+     0.001 ms  untraced
+     0.000 ms  source in-flight wait
+     0.001 ms  untraced
+     0.023 ms  enqueue P18 compiled pipeline
+     0.025 ms  queue P18 compiled pipeline
+     0.002 ms  dispatch P18 compiled pipeline
+     0.000 ms  untraced
+     0.721 ms  exec P18 compiled pipeline
+     0.000 ms  untraced
+     0.005 ms  enqueue P19 InferenceSink
+     0.026 ms  queue P19 InferenceSink
+     0.001 ms  dispatch P19 InferenceSink
+     0.000 ms  untraced
+     0.001 ms  exec P19 InferenceSink
+     0.126 ms  model channel P19
+     0.004 ms  model slot wait P19
+    13.527 ms  model start wait P19
+    10.596 ms  model run P19
+     0.005 ms  model answer wait P19
+     0.007 ms  model finish P19
+     0.060 ms  model result queue P19
+     0.001 ms  untraced
+     0.000 ms  source in-flight wait
+     0.000 ms  untraced
+     0.004 ms  enqueue P21 compiled pipeline
+     0.233 ms  queue P21 compiled pipeline
+     0.001 ms  dispatch P21 compiled pipeline
+     0.000 ms  untraced
+     0.978 ms  exec P21 compiled pipeline
+     0.000 ms  untraced
+     0.001 ms  enqueue P22 InferenceSink
+     0.036 ms  queue P22 InferenceSink
+     0.001 ms  dispatch P22 InferenceSink
+     0.000 ms  untraced
+     0.000 ms  exec P22 InferenceSink
+     0.121 ms  model channel P22
+     0.003 ms  model slot wait P22
+    19.465 ms  model start wait P22
+    13.645 ms  model run P22
+     0.004 ms  model answer wait P22
+     0.037 ms  model finish P22
+     0.062 ms  model result queue P22
+     0.000 ms  untraced
+     0.000 ms  source in-flight wait
+     0.000 ms  untraced
+     0.001 ms  enqueue P24 compiled pipeline
+     0.383 ms  queue P24 compiled pipeline
+     0.001 ms  dispatch P24 compiled pipeline
+     0.000 ms  untraced
+     0.051 ms  exec P24 compiled pipeline
+     0.000 ms  untraced
+     0.004 ms  enqueue P25 compiled pipeline
+     0.022 ms  queue P25 compiled pipeline
+     0.001 ms  dispatch P25 compiled pipeline
+     0.000 ms  untraced
+     0.033 ms  exec P25 compiled pipeline
+     0.000 ms  untraced
+     0.002 ms  enqueue P26 compiled pipeline
+     0.004 ms  queue P26 compiled pipeline
+     0.001 ms  dispatch P26 compiled pipeline
+     0.000 ms  untraced
+     0.047 ms  exec P26 compiled pipeline
+     0.000 ms  untraced
+     0.003 ms  enqueue P27 compiled pipeline
+     0.017 ms  queue P27 compiled pipeline
+     0.003 ms  dispatch P27 compiled pipeline
+     0.000 ms  untraced
+  5458.268 ms  exec P27 compiled pipeline
+     0.001 ms  untraced
+     0.011 ms  enqueue P28 FileSink
+     0.050 ms  queue P28 FileSink
+     0.001 ms  dispatch P28 FileSink
+     0.000 ms  untraced
+     0.022 ms  exec P28 FileSink

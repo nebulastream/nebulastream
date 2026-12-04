@@ -1,0 +1,8 @@
+11102 packets, 59.94 frames/s, codec h264, B-frames held back by the decoder (has_b_frames): True
+packet position minus display position, in frames: {-3: 2450, -2: 44, -1: 540, 0: 2540, 1: 3078, 2: 2450}
+decoder threads 1: a frame comes out 2.00 packets after its own (mean), at 59.94/s that is 33 ms; max 5
+decoder threads 2: a frame comes out 3.00 packets after its own (mean), at 59.94/s that is 50 ms; max 6
+decoder threads 4: a frame comes out 5.00 packets after its own (mean), at 59.94/s that is 83 ms; max 8
+decoder threads 8: a frame comes out 9.00 packets after its own (mean), at 59.94/s that is 150 ms; max 12
+decoder threads 0: a frame comes out 17.00 packets after its own (mean), at 59.94/s that is 284 ms; max 20
+E165_live_inline calm frames, ms at 5/50/95%: late against the own packet: 0.0 9.8 34.2 | as computed before: 0.0 66.7 95.1 | arrival to emit: 5.3 29.7 110.4

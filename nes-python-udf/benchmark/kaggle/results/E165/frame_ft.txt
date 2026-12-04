@@ -1,0 +1,185 @@
+    82.001 ms  source fill
+     0.000 ms  untraced
+     0.000 ms  source in-flight wait
+     0.001 ms  untraced
+     0.006 ms  enqueue P2 compiled pipeline
+     0.361 ms  queue P2 compiled pipeline
+     0.007 ms  dispatch P2 compiled pipeline
+     0.000 ms  untraced
+     0.517 ms  exec P2 compiled pipeline
+     0.001 ms  untraced
+     0.002 ms  enqueue P3 compiled pipeline
+     0.069 ms  queue P3 compiled pipeline
+     0.002 ms  dispatch P3 compiled pipeline
+     0.000 ms  untraced
+     0.402 ms  exec P3 compiled pipeline
+     0.001 ms  untraced
+     0.004 ms  enqueue P4 compiled pipeline
+     0.012 ms  queue P4 compiled pipeline
+     0.004 ms  dispatch P4 compiled pipeline
+     0.000 ms  untraced
+     0.530 ms  exec P4 compiled pipeline
+     0.000 ms  untraced
+     0.013 ms  enqueue P5 InferenceSink
+     0.044 ms  queue P5 InferenceSink
+     0.002 ms  dispatch P5 InferenceSink
+     0.000 ms  untraced
+     0.001 ms  exec P5 InferenceSink
+     0.149 ms  model channel P5
+     0.001 ms  model slot wait P5
+     0.095 ms  model start wait P5
+     4.752 ms  model run P5
+     0.007 ms  model answer wait P5
+     0.157 ms  model finish P5
+     0.107 ms  model result queue P5
+     0.001 ms  untraced
+     0.000 ms  source in-flight wait
+     0.001 ms  untraced
+     0.052 ms  enqueue P9 compiled pipeline
+     0.012 ms  queue P9 compiled pipeline
+     0.006 ms  dispatch P9 compiled pipeline
+     0.000 ms  untraced
+     0.538 ms  exec P9 compiled pipeline
+     0.007 ms  UDF interpreter wait P9 compiled pipeline
+    28.467 ms  UDF calls P9 compiled pipeline
+     0.001 ms  untraced
+     0.009 ms  enqueue P10 InferenceSink
+     0.065 ms  queue P10 InferenceSink
+     0.002 ms  dispatch P10 InferenceSink
+     0.000 ms  untraced
+     0.001 ms  exec P10 InferenceSink
+     0.096 ms  model channel P10
+     0.003 ms  model slot wait P10
+     0.070 ms  model start wait P10
+     5.028 ms  model run P10
+     0.005 ms  model answer wait P10
+     0.127 ms  model finish P10
+     0.058 ms  model result queue P10
+     0.001 ms  untraced
+     0.000 ms  source in-flight wait
+     0.000 ms  untraced
+     0.004 ms  enqueue P12 compiled pipeline
+     2.038 ms  queue P12 compiled pipeline
+     0.004 ms  dispatch P12 compiled pipeline
+     0.000 ms  untraced
+     1.506 ms  exec P12 compiled pipeline
+     0.003 ms  UDF interpreter wait P12 compiled pipeline
+     4.880 ms  UDF calls P12 compiled pipeline
+     0.002 ms  untraced
+     0.051 ms  enqueue P13 InferenceSink
+     0.024 ms  queue P13 InferenceSink
+     0.001 ms  dispatch P13 InferenceSink
+     0.000 ms  untraced
+     0.000 ms  exec P13 InferenceSink
+     0.137 ms  model channel P13
+     0.003 ms  model slot wait P13
+     0.058 ms  model start wait P13
+     7.241 ms  model run P13
+     0.005 ms  model answer wait P13
+     0.113 ms  model finish P13
+     0.096 ms  model result queue P13
+     0.001 ms  untraced
+     0.000 ms  source in-flight wait
+     0.001 ms  untraced
+     0.016 ms  enqueue P15 compiled pipeline
+     0.044 ms  queue P15 compiled pipeline
+     0.009 ms  dispatch P15 compiled pipeline
+     0.000 ms  untraced
+     0.514 ms  exec P15 compiled pipeline
+     0.004 ms  UDF interpreter wait P15 compiled pipeline
+    11.469 ms  UDF calls P15 compiled pipeline
+     0.001 ms  untraced
+     0.031 ms  enqueue P16 InferenceSink
+     0.023 ms  queue P16 InferenceSink
+     0.003 ms  dispatch P16 InferenceSink
+     0.000 ms  untraced
+     0.002 ms  exec P16 InferenceSink
+     0.043 ms  model channel P16
+     0.002 ms  model slot wait P16
+     0.069 ms  model start wait P16
+    12.254 ms  model run P16
+     0.005 ms  model answer wait P16
+     0.033 ms  model finish P16
+     0.073 ms  model result queue P16
+     0.001 ms  untraced
+     0.001 ms  source in-flight wait
+     0.001 ms  untraced
+     0.015 ms  enqueue P18 compiled pipeline
+     0.037 ms  queue P18 compiled pipeline
+     0.004 ms  dispatch P18 compiled pipeline
+     0.000 ms  untraced
+     0.936 ms  exec P18 compiled pipeline
+     0.002 ms  UDF interpreter wait P18 compiled pipeline
+     0.123 ms  UDF calls P18 compiled pipeline
+     0.000 ms  untraced
+     0.005 ms  enqueue P19 InferenceSink
+     0.027 ms  queue P19 InferenceSink
+     0.001 ms  dispatch P19 InferenceSink
+     0.000 ms  untraced
+     0.001 ms  exec P19 InferenceSink
+     0.145 ms  model channel P19
+     0.002 ms  model slot wait P19
+     0.076 ms  model start wait P19
+     2.979 ms  model run P19
+     0.004 ms  model answer wait P19
+     0.006 ms  model finish P19
+     0.135 ms  model result queue P19
+     0.001 ms  untraced
+     0.001 ms  source in-flight wait
+     0.001 ms  untraced
+     0.002 ms  enqueue P21 compiled pipeline
+     1.671 ms  queue P21 compiled pipeline
+     0.004 ms  dispatch P21 compiled pipeline
+     0.000 ms  untraced
+     0.835 ms  exec P21 compiled pipeline
+     0.002 ms  UDF interpreter wait P21 compiled pipeline
+     0.086 ms  UDF calls P21 compiled pipeline
+     0.000 ms  untraced
+     0.006 ms  enqueue P22 InferenceSink
+     0.034 ms  queue P22 InferenceSink
+     0.001 ms  dispatch P22 InferenceSink
+     0.000 ms  untraced
+     0.001 ms  exec P22 InferenceSink
+     0.050 ms  model channel P22
+     0.003 ms  model slot wait P22
+     0.245 ms  model start wait P22
+     3.135 ms  model run P22
+     0.007 ms  model answer wait P22
+     0.034 ms  model finish P22
+     0.112 ms  model result queue P22
+     0.001 ms  untraced
+     0.012 ms  source in-flight wait
+     0.002 ms  untraced
+     0.013 ms  enqueue P24 compiled pipeline
+     0.038 ms  queue P24 compiled pipeline
+     0.005 ms  dispatch P24 compiled pipeline
+     0.000 ms  untraced
+     0.084 ms  exec P24 compiled pipeline
+     0.008 ms  UDF interpreter wait P24 compiled pipeline
+     0.194 ms  UDF calls P24 compiled pipeline
+     0.000 ms  untraced
+     0.005 ms  enqueue P25 compiled pipeline
+     0.053 ms  queue P25 compiled pipeline
+     0.002 ms  dispatch P25 compiled pipeline
+     0.000 ms  untraced
+     0.051 ms  exec P25 compiled pipeline
+     0.005 ms  untraced
+     0.002 ms  enqueue P26 compiled pipeline
+     0.005 ms  queue P26 compiled pipeline
+     0.001 ms  dispatch P26 compiled pipeline
+     0.000 ms  untraced
+     0.114 ms  exec P26 compiled pipeline
+     0.000 ms  untraced
+     0.003 ms  enqueue P27 compiled pipeline
+     0.021 ms  queue P27 compiled pipeline
+     0.002 ms  dispatch P27 compiled pipeline
+     0.000 ms  untraced
+    17.476 ms  exec P27 compiled pipeline
+     0.007 ms  UDF interpreter wait P27 compiled pipeline
+ 15229.323 ms  UDF calls P27 compiled pipeline
+     0.001 ms  untraced
+     0.029 ms  enqueue P28 FileSink
+     0.022 ms  queue P28 FileSink
+     0.004 ms  dispatch P28 FileSink
+     0.000 ms  untraced
+     0.045 ms  exec P28 FileSink

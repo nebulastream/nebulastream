@@ -1,6 +1,6 @@
 
-When the query keeps up with the live video | Inline (Codon), 8 threads | 38 windows | before the tracking 186 ms, of it waiting 66, tracking 5710, all 5897
-   Frame waits until the query reads it                       0.0      52.0
+When the query keeps up with the live video | Inline (Codon), 8 threads | 38 windows | before the tracking 140 ms, of it waiting 20, tracking 5710, all 5851
+   Frame waits until the query reads it                       0.0       6.1
    Video source: decoder holds and decodes the frame         55.9       0.0
    Join with the video segments, prepare the image            1.4       1.7
    Model: helmet detector, stage 1                            8.7       1.3
@@ -19,8 +19,8 @@ When the query keeps up with the live video | Inline (Codon), 8 threads | 38 win
    Tracking UDF: registration, tracker, assignment         5710.3       0.0
    Write the result                                           0.1       0.1
 
-When the query keeps up with the live video | In process (free-threaded CPython), 16 threads | 46 windows | before the tracking 231 ms, of it waiting 74, tracking 13385, all 13616
-   Frame waits until the query reads it                       0.0      57.1
+When the query keeps up with the live video | In process (free-threaded CPython), 16 threads | 46 windows | before the tracking 184 ms, of it waiting 27, tracking 13385, all 13569
+   Frame waits until the query reads it                       0.0      10.0
    Video source: decoder holds and decodes the frame         50.7       0.0
    Join with the video segments, prepare the image            1.4       1.0
    Model: helmet detector, stage 1                            9.0       1.8
@@ -39,8 +39,8 @@ When the query keeps up with the live video | In process (free-threaded CPython)
    Tracking UDF: registration, tracker, assignment        13385.0       0.0
    Write the result                                           0.0       0.1
 
-When the query keeps up with the live video | Separate processes (CPython, shared memory), 16 threads | 46 windows | before the tracking 261 ms, of it waiting 89, tracking 11582, all 11843
-   Frame waits until the query reads it                       0.0      55.3
+When the query keeps up with the live video | Separate processes (CPython, shared memory), 16 threads | 46 windows | before the tracking 215 ms, of it waiting 43, tracking 11582, all 11797
+   Frame waits until the query reads it                       0.0       9.4
    Video source: decoder holds and decodes the frame         53.5       0.0
    Join with the video segments, prepare the image            2.1       0.4
    Model: helmet detector, stage 1                            7.8       1.3
@@ -59,8 +59,8 @@ When the query keeps up with the live video | Separate processes (CPython, share
    Tracking UDF: registration, tracker, assignment        11580.4       1.9
    Write the result                                           0.0       0.1
 
-When model calls stall on new image sizes, and while the query catches up | Inline (Codon), 8 threads | 59 windows | before the tracking 6264 ms, of it waiting 6108, tracking 5844, all 12108
-   Frame waits until the query reads it                       0.0    5786.9
+When model calls stall on new image sizes, and while the query catches up | Inline (Codon), 8 threads | 59 windows | before the tracking 6215 ms, of it waiting 6059, tracking 5844, all 12059
+   Frame waits until the query reads it                       0.0    5737.8
    Video source: decoder holds and decodes the frame         51.5       0.0
    Join with the video segments, prepare the image            1.9      26.4
    Model: helmet detector, stage 1                           12.6      71.2
@@ -79,8 +79,8 @@ When model calls stall on new image sizes, and while the query catches up | Inli
    Tracking UDF: registration, tracker, assignment         5843.7       0.0
    Write the result                                           0.0       0.1
 
-When model calls stall on new image sizes, and while the query catches up | In process (free-threaded CPython), 16 threads | 62 windows | before the tracking 6083 ms, of it waiting 5901, tracking 13363, all 19446
-   Frame waits until the query reads it                       0.0    5607.9
+When model calls stall on new image sizes, and while the query catches up | In process (free-threaded CPython), 16 threads | 62 windows | before the tracking 6037 ms, of it waiting 5854, tracking 13363, all 19399
+   Frame waits until the query reads it                       0.0    5561.4
    Video source: decoder holds and decodes the frame         47.1       0.0
    Join with the video segments, prepare the image            2.0      25.9
    Model: helmet detector, stage 1                           12.9      61.6
@@ -99,8 +99,8 @@ When model calls stall on new image sizes, and while the query catches up | In p
    Tracking UDF: registration, tracker, assignment        13362.5       0.0
    Write the result                                           0.1       0.1
 
-When model calls stall on new image sizes, and while the query catches up | Separate processes (CPython, shared memory), 16 threads | 60 windows | before the tracking 7461 ms, of it waiting 7256, tracking 12042, all 19503
-   Frame waits until the query reads it                       0.0    3981.9
+When model calls stall on new image sizes, and while the query catches up | Separate processes (CPython, shared memory), 16 threads | 60 windows | before the tracking 7418 ms, of it waiting 7214, tracking 12042, all 19461
+   Frame waits until the query reads it                       0.0    3939.7
    Video source: decoder holds and decodes the frame         41.9       0.0
    Join with the video segments, prepare the image            3.1       1.7
    Model: helmet detector, stage 1                           13.2      47.7

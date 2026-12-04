@@ -1,0 +1,380 @@
+    43.686 ms  source fill
+     0.000 ms  untraced
+     0.000 ms  source in-flight wait
+     0.001 ms  untraced
+     0.002 ms  enqueue P2 compiled pipeline
+    64.003 ms  queue P2 compiled pipeline
+     0.002 ms  dispatch P2 compiled pipeline
+     0.000 ms  untraced
+     0.737 ms  exec P2 compiled pipeline
+     0.001 ms  untraced
+     0.002 ms  enqueue P3 compiled pipeline
+     0.021 ms  queue P3 compiled pipeline
+     0.002 ms  dispatch P3 compiled pipeline
+     0.000 ms  untraced
+     0.952 ms  exec P3 compiled pipeline
+     0.000 ms  untraced
+     0.001 ms  enqueue P4 compiled pipeline
+     0.014 ms  queue P4 compiled pipeline
+     0.004 ms  dispatch P4 compiled pipeline
+     0.000 ms  untraced
+    48.498 ms  exec P4 compiled pipeline
+     0.001 ms  untraced
+     0.011 ms  enqueue P5 InferenceSink
+     0.084 ms  queue P5 InferenceSink
+     0.001 ms  dispatch P5 InferenceSink
+     0.000 ms  untraced
+     0.001 ms  exec P5 InferenceSink
+   289.988 ms  model backpressure P5 InferenceSink
+    33.718 ms  model channel P5
+     0.002 ms  model slot wait P5
+     8.992 ms  model start wait P5
+    13.062 ms  model run P5
+     0.008 ms  model answer wait P5
+     0.183 ms  model finish P5
+     0.084 ms  model result queue P5
+     0.001 ms  untraced
+     0.001 ms  source in-flight wait
+     0.001 ms  untraced
+     0.003 ms  enqueue P9 compiled pipeline
+     0.113 ms  queue P9 compiled pipeline
+     0.003 ms  dispatch P9 compiled pipeline
+     0.000 ms  untraced
+     1.448 ms  exec P9 compiled pipeline
+     0.001 ms  untraced
+     0.006 ms  enqueue P10 PythonProcessSink
+     0.025 ms  queue P10 PythonProcessSink
+     0.001 ms  dispatch P10 PythonProcessSink
+     0.000 ms  untraced
+     0.001 ms  exec P10 PythonProcessSink
+     0.060 ms  UDF process channel P10
+     0.002 ms  UDF process slot wait P10
+     0.111 ms  UDF process start wait P10
+    14.937 ms  UDF process run P10
+     0.181 ms  UDF process answer wait P10
+     0.001 ms  UDF process finish P10
+     0.007 ms  UDF process result queue P10
+     0.001 ms  untraced
+     0.001 ms  source in-flight wait
+     0.003 ms  untraced
+     0.011 ms  enqueue P12 compiled pipeline
+     0.015 ms  queue P12 compiled pipeline
+     0.003 ms  dispatch P12 compiled pipeline
+     0.000 ms  untraced
+     0.335 ms  exec P12 compiled pipeline
+     0.001 ms  untraced
+     0.005 ms  enqueue P13 PythonProcessSink
+     0.050 ms  queue P13 PythonProcessSink
+     0.001 ms  dispatch P13 PythonProcessSink
+     0.000 ms  untraced
+     0.001 ms  exec P13 PythonProcessSink
+     2.773 ms  UDF process channel P13
+     0.005 ms  UDF process slot wait P13
+     0.165 ms  UDF process start wait P13
+     0.170 ms  UDF process run P13
+     0.097 ms  UDF process answer wait P13
+     0.000 ms  UDF process finish P13
+     0.034 ms  UDF process result queue P13
+     0.001 ms  untraced
+     0.001 ms  source in-flight wait
+     0.001 ms  untraced
+     0.027 ms  enqueue P15 compiled pipeline
+     0.011 ms  dispatch P15 compiled pipeline
+     0.000 ms  untraced
+     1.108 ms  exec P15 compiled pipeline
+     0.002 ms  untraced
+     0.028 ms  enqueue P16 InferenceSink
+     0.033 ms  queue P16 InferenceSink
+     0.002 ms  dispatch P16 InferenceSink
+     0.000 ms  untraced
+     0.002 ms  exec P16 InferenceSink
+    12.850 ms  model backpressure P16 InferenceSink
+   151.948 ms  model channel P16
+     0.004 ms  model slot wait P16
+     0.085 ms  model start wait P16
+    21.530 ms  model run P16
+     0.009 ms  model answer wait P16
+     0.007 ms  model finish P16
+     0.068 ms  model result queue P16
+     0.001 ms  untraced
+     0.000 ms  source in-flight wait
+     0.001 ms  untraced
+     0.005 ms  enqueue P18 compiled pipeline
+     0.005 ms  queue P18 compiled pipeline
+     0.005 ms  dispatch P18 compiled pipeline
+     0.000 ms  untraced
+     3.496 ms  exec P18 compiled pipeline
+     0.002 ms  untraced
+     0.014 ms  enqueue P19 PythonProcessSink
+     0.002 ms  dispatch P19 PythonProcessSink
+     0.000 ms  untraced
+     0.001 ms  exec P19 PythonProcessSink
+     0.065 ms  UDF process channel P19
+     0.002 ms  UDF process slot wait P19
+    19.351 ms  UDF process start wait P19
+    10.648 ms  UDF process run P19
+     0.186 ms  UDF process answer wait P19
+     0.001 ms  UDF process finish P19
+     0.009 ms  UDF process result queue P19
+     0.001 ms  untraced
+     0.001 ms  source in-flight wait
+     0.003 ms  untraced
+     0.007 ms  enqueue P21 compiled pipeline
+     0.003 ms  dispatch P21 compiled pipeline
+     0.000 ms  untraced
+     0.867 ms  exec P21 compiled pipeline
+     0.001 ms  untraced
+     0.006 ms  enqueue P22 PythonProcessSink
+     0.013 ms  queue P22 PythonProcessSink
+     0.006 ms  dispatch P22 PythonProcessSink
+     0.000 ms  untraced
+     0.001 ms  exec P22 PythonProcessSink
+   874.126 ms  UDF process channel P22
+     0.001 ms  UDF process slot wait P22
+     1.891 ms  UDF process start wait P22
+     0.054 ms  UDF process run P22
+  1235.321 ms  UDF process answer wait P22
+     0.000 ms  UDF process finish P22
+     0.009 ms  UDF process result queue P22
+     0.000 ms  untraced
+     0.000 ms  source in-flight wait
+     0.000 ms  untraced
+     0.001 ms  enqueue P24 compiled pipeline
+     3.643 ms  queue P24 compiled pipeline
+     0.003 ms  dispatch P24 compiled pipeline
+     0.000 ms  untraced
+     5.220 ms  exec P24 compiled pipeline
+     0.004 ms  untraced
+     0.014 ms  enqueue P25 InferenceSink
+     0.164 ms  queue P25 InferenceSink
+     0.011 ms  dispatch P25 InferenceSink
+     0.001 ms  untraced
+     0.012 ms  exec P25 InferenceSink
+   472.260 ms  model backpressure P25 InferenceSink
+    36.642 ms  model channel P25
+     0.003 ms  model slot wait P25
+   142.939 ms  model start wait P25
+    29.703 ms  model run P25
+     0.005 ms  model answer wait P25
+     0.018 ms  model finish P25
+     0.083 ms  model result queue P25
+     0.001 ms  untraced
+     0.000 ms  source in-flight wait
+     0.002 ms  untraced
+     0.003 ms  enqueue P27 compiled pipeline
+     2.935 ms  queue P27 compiled pipeline
+     0.003 ms  dispatch P27 compiled pipeline
+     0.000 ms  untraced
+     3.016 ms  exec P27 compiled pipeline
+     0.002 ms  untraced
+     0.005 ms  enqueue P28 PythonProcessSink
+     0.119 ms  queue P28 PythonProcessSink
+     0.001 ms  dispatch P28 PythonProcessSink
+     0.000 ms  untraced
+     0.001 ms  exec P28 PythonProcessSink
+     0.084 ms  UDF process channel P28
+     0.005 ms  UDF process slot wait P28
+     0.294 ms  UDF process start wait P28
+    13.477 ms  UDF process run P28
+     0.143 ms  UDF process answer wait P28
+     0.001 ms  UDF process finish P28
+     0.004 ms  UDF process result queue P28
+     0.001 ms  untraced
+     0.001 ms  source in-flight wait
+     0.001 ms  untraced
+     0.007 ms  enqueue P30 compiled pipeline
+     0.040 ms  queue P30 compiled pipeline
+     0.006 ms  dispatch P30 compiled pipeline
+     0.000 ms  untraced
+     0.752 ms  exec P30 compiled pipeline
+     0.001 ms  untraced
+     0.002 ms  enqueue P31 InferenceSink
+     0.035 ms  queue P31 InferenceSink
+     0.002 ms  dispatch P31 InferenceSink
+     0.000 ms  untraced
+     0.000 ms  exec P31 InferenceSink
+     2.547 ms  model channel P31
+     0.001 ms  model slot wait P31
+   135.694 ms  model start wait P31
+    14.077 ms  model run P31
+     0.005 ms  model answer wait P31
+     0.089 ms  model finish P31
+     0.124 ms  model result queue P31
+     0.000 ms  untraced
+     0.000 ms  source in-flight wait
+     0.000 ms  untraced
+     0.001 ms  enqueue P33 compiled pipeline
+     4.922 ms  queue P33 compiled pipeline
+     0.002 ms  dispatch P33 compiled pipeline
+     0.000 ms  untraced
+     2.748 ms  exec P33 compiled pipeline
+     0.006 ms  untraced
+     0.011 ms  enqueue P34 PythonProcessSink
+     0.062 ms  queue P34 PythonProcessSink
+     0.003 ms  dispatch P34 PythonProcessSink
+     0.000 ms  untraced
+     0.001 ms  exec P34 PythonProcessSink
+     0.331 ms  UDF process channel P34
+     0.004 ms  UDF process slot wait P34
+     0.198 ms  UDF process start wait P34
+     0.201 ms  UDF process run P34
+     0.091 ms  UDF process answer wait P34
+     0.001 ms  UDF process finish P34
+     0.004 ms  UDF process result queue P34
+     0.001 ms  untraced
+     0.001 ms  source in-flight wait
+     0.002 ms  untraced
+     0.023 ms  enqueue P36 compiled pipeline
+     0.011 ms  dispatch P36 compiled pipeline
+     0.000 ms  untraced
+     2.749 ms  exec P36 compiled pipeline
+     0.002 ms  untraced
+     0.040 ms  enqueue P37 InferenceSink
+     0.009 ms  queue P37 InferenceSink
+     0.001 ms  dispatch P37 InferenceSink
+     0.000 ms  untraced
+     0.000 ms  exec P37 InferenceSink
+     8.977 ms  model channel P37
+     0.004 ms  model slot wait P37
+    20.214 ms  model start wait P37
+    14.960 ms  model run P37
+     0.004 ms  model answer wait P37
+     0.023 ms  model finish P37
+     0.080 ms  model result queue P37
+     0.000 ms  untraced
+     0.000 ms  source in-flight wait
+     0.000 ms  untraced
+     0.001 ms  enqueue P39 compiled pipeline
+     0.303 ms  queue P39 compiled pipeline
+     0.002 ms  dispatch P39 compiled pipeline
+     0.000 ms  untraced
+     1.668 ms  exec P39 compiled pipeline
+     0.001 ms  untraced
+     0.002 ms  enqueue P40 PythonProcessSink
+     0.052 ms  queue P40 PythonProcessSink
+     0.002 ms  dispatch P40 PythonProcessSink
+     0.000 ms  untraced
+     0.001 ms  exec P40 PythonProcessSink
+     0.059 ms  UDF process channel P40
+     0.002 ms  UDF process slot wait P40
+     0.080 ms  UDF process start wait P40
+     0.172 ms  UDF process run P40
+     0.067 ms  UDF process answer wait P40
+     0.001 ms  UDF process finish P40
+     0.002 ms  UDF process result queue P40
+     0.000 ms  untraced
+     0.001 ms  source in-flight wait
+     0.001 ms  untraced
+     0.002 ms  enqueue P42 compiled pipeline
+     1.602 ms  queue P42 compiled pipeline
+     0.008 ms  dispatch P42 compiled pipeline
+     0.000 ms  untraced
+     1.490 ms  exec P42 compiled pipeline
+     0.001 ms  untraced
+     0.057 ms  enqueue P43 InferenceSink
+     0.023 ms  queue P43 InferenceSink
+     0.005 ms  dispatch P43 InferenceSink
+     0.000 ms  untraced
+     0.001 ms  exec P43 InferenceSink
+   143.363 ms  model channel P43
+     0.005 ms  model slot wait P43
+     6.642 ms  model start wait P43
+    17.057 ms  model run P43
+     0.006 ms  model answer wait P43
+     0.024 ms  model finish P43
+     0.104 ms  model result queue P43
+     0.001 ms  untraced
+     0.000 ms  source in-flight wait
+     0.001 ms  untraced
+     0.002 ms  enqueue P45 compiled pipeline
+     0.350 ms  queue P45 compiled pipeline
+     0.010 ms  dispatch P45 compiled pipeline
+     0.000 ms  untraced
+     1.560 ms  exec P45 compiled pipeline
+     0.001 ms  untraced
+     0.004 ms  enqueue P46 PythonProcessSink
+     0.104 ms  queue P46 PythonProcessSink
+     0.002 ms  dispatch P46 PythonProcessSink
+     0.000 ms  untraced
+     0.002 ms  exec P46 PythonProcessSink
+     0.081 ms  UDF process channel P46
+     0.002 ms  UDF process slot wait P46
+     0.004 ms  UDF process start wait P46
+     0.152 ms  UDF process run P46
+     0.199 ms  UDF process answer wait P46
+     0.000 ms  UDF process finish P46
+     0.002 ms  UDF process result queue P46
+     0.000 ms  untraced
+     0.000 ms  source in-flight wait
+     0.001 ms  untraced
+     0.002 ms  enqueue P48 compiled pipeline
+     3.578 ms  queue P48 compiled pipeline
+     0.004 ms  dispatch P48 compiled pipeline
+     0.000 ms  untraced
+     0.864 ms  exec P48 compiled pipeline
+     0.001 ms  untraced
+     0.020 ms  enqueue P49 PythonProcessSink
+     0.015 ms  queue P49 PythonProcessSink
+     0.003 ms  dispatch P49 PythonProcessSink
+     0.000 ms  untraced
+     0.001 ms  exec P49 PythonProcessSink
+     0.061 ms  UDF process channel P49
+     0.004 ms  UDF process slot wait P49
+     0.168 ms  UDF process start wait P49
+     0.424 ms  UDF process run P49
+     0.113 ms  UDF process answer wait P49
+     0.000 ms  UDF process finish P49
+     0.020 ms  UDF process result queue P49
+     0.001 ms  untraced
+     0.001 ms  source in-flight wait
+     0.001 ms  untraced
+     0.005 ms  enqueue P94 compiled pipeline
+     0.005 ms  queue P94 compiled pipeline
+     0.006 ms  dispatch P94 compiled pipeline
+     0.000 ms  untraced
+     0.471 ms  exec P94 compiled pipeline
+     0.001 ms  untraced
+     0.023 ms  enqueue P95 compiled pipeline
+     0.018 ms  queue P95 compiled pipeline
+     0.008 ms  dispatch P95 compiled pipeline
+     0.000 ms  untraced
+     0.532 ms  exec P95 compiled pipeline
+     0.009 ms  untraced
+     0.025 ms  enqueue P96 compiled pipeline
+     0.005 ms  queue P96 compiled pipeline
+     0.004 ms  dispatch P96 compiled pipeline
+     0.000 ms  untraced
+     0.396 ms  exec P96 compiled pipeline
+     0.001 ms  untraced
+     0.004 ms  enqueue P97 compiled pipeline
+     0.100 ms  queue P97 compiled pipeline
+     0.003 ms  dispatch P97 compiled pipeline
+     0.000 ms  untraced
+    57.295 ms  exec P97 compiled pipeline
+     0.002 ms  untraced
+     0.027 ms  enqueue P98 PythonProcessSink
+     0.065 ms  queue P98 PythonProcessSink
+     0.004 ms  dispatch P98 PythonProcessSink
+     0.000 ms  untraced
+     0.001 ms  exec P98 PythonProcessSink
+     0.048 ms  UDF process channel P98
+     0.002 ms  UDF process slot wait P98
+     0.703 ms  UDF process start wait P98
+ 11725.630 ms  UDF process run P98
+     0.258 ms  UDF process answer wait P98
+     0.001 ms  UDF process finish P98
+     0.004 ms  UDF process result queue P98
+     0.000 ms  untraced
+     0.001 ms  source in-flight wait
+     0.001 ms  untraced
+     0.017 ms  enqueue P107 compiled pipeline
+     0.034 ms  queue P107 compiled pipeline
+     0.002 ms  dispatch P107 compiled pipeline
+     0.000 ms  untraced
+     2.497 ms  exec P107 compiled pipeline
+     0.001 ms  untraced
+     0.001 ms  enqueue P108 FileSink
+     0.072 ms  queue P108 FileSink
+     0.001 ms  dispatch P108 FileSink
+     0.000 ms  untraced
+     0.067 ms  exec P108 FileSink

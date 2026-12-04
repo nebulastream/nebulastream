@@ -1,43 +1,43 @@
 origin 4: 11101 frames, decode ms p50 30
-   frames from      0: late by   0.00 to   0.14 s
-   frames from    693: late by   0.00 to   0.11 s
-   frames from   1386: late by   0.00 to   0.12 s
-   frames from   2079: late by  -0.00 to   0.12 s
-   frames from   2772: late by  -0.00 to   0.12 s
-   frames from   3465: late by  -0.00 to   0.14 s
-   frames from   4158: late by  -0.00 to   0.11 s
-   frames from   4851: late by   0.00 to   0.12 s
-   frames from   5544: late by  -0.00 to   0.11 s
-   frames from   6237: late by  -0.00 to   0.12 s
-   frames from   6930: late by  -0.00 to   0.12 s
-   frames from   7623: late by  -0.00 to   0.11 s
-   frames from   8316: late by  -0.00 to   0.12 s
-   frames from   9009: late by  -0.00 to   0.12 s
-   frames from   9702: late by  -0.00 to   0.12 s
-   frames from  10395: late by  -0.00 to   0.11 s
-   frames from  11088: late by   0.00 to   0.10 s
+   frames from      0: late by   0.00 to   0.07 s
+   frames from    693: late by   0.00 to   0.03 s
+   frames from   1386: late by   0.00 to   0.05 s
+   frames from   2079: late by  -0.00 to   0.05 s
+   frames from   2772: late by   0.00 to   0.05 s
+   frames from   3465: late by  -0.00 to   0.05 s
+   frames from   4158: late by   0.00 to   0.05 s
+   frames from   4851: late by  -0.00 to   0.05 s
+   frames from   5544: late by   0.00 to   0.05 s
+   frames from   6237: late by  -0.00 to   0.05 s
+   frames from   6930: late by  -0.00 to   0.05 s
+   frames from   7623: late by  -0.00 to   0.05 s
+   frames from   8316: late by  -0.00 to   0.05 s
+   frames from   9009: late by  -0.00 to   0.05 s
+   frames from   9702: late by  -0.00 to   0.05 s
+   frames from  10395: late by  -0.00 to   0.05 s
+   frames from  11088: late by  -0.01 to   0.02 s
 origin 2: 11101 frames, decode ms p50 27
-   frames from      0: late by   0.02 to   6.55 s
-   frames from    693: late by   3.01 to   6.10 s
-   frames from   1386: late by   2.47 to  13.08 s
-   frames from   2079: late by   6.87 to  11.50 s
-   frames from   2772: late by   1.68 to   6.90 s
-   frames from   3465: late by   0.00 to   1.74 s
-   frames from   4158: late by   0.00 to   0.14 s
-   frames from   4851: late by  -0.00 to   0.18 s
-   frames from   5544: late by  -0.00 to   0.17 s
-   frames from   6237: late by  -0.00 to   4.01 s
-   frames from   6930: late by   0.00 to   3.81 s
-   frames from   7623: late by  -0.00 to   0.12 s
-   frames from   8316: late by  -0.00 to   0.14 s
-   frames from   9009: late by  -0.00 to   0.12 s
-   frames from   9702: late by  -0.00 to   0.13 s
-   frames from  10395: late by  -0.00 to   0.11 s
-   frames from  11088: late by  -0.00 to   0.10 s
+   frames from      0: late by   0.02 to   6.47 s
+   frames from    693: late by   2.95 to   6.02 s
+   frames from   1386: late by   2.47 to  13.02 s
+   frames from   2079: late by   6.84 to  11.45 s
+   frames from   2772: late by   1.67 to   6.83 s
+   frames from   3465: late by   0.00 to   1.66 s
+   frames from   4158: late by   0.00 to   0.06 s
+   frames from   4851: late by   0.00 to   0.10 s
+   frames from   5544: late by   0.00 to   0.08 s
+   frames from   6237: late by   0.00 to   3.93 s
+   frames from   6930: late by   0.00 to   3.74 s
+   frames from   7623: late by  -0.00 to   0.05 s
+   frames from   8316: late by  -0.00 to   0.06 s
+   frames from   9009: late by  -0.00 to   0.05 s
+   frames from   9702: late by  -0.00 to   0.05 s
+   frames from  10395: late by  -0.00 to   0.05 s
+   frames from  11088: late by  -0.00 to   0.02 s
 106 of 106 windows
 from arrival to result       p50  13.6  p90  21.1  max  26.9 s
-frame late on arrival        p50   0.1  p90   7.1  max  12.9 s
-from when due to result      p50  14.3  p90  25.6  max  31.1 s
+frame late on arrival        p50   0.0  p90   7.0  max  12.8 s
+from when due to result      p50  14.2  p90  25.6  max  31.0 s
 64 windows whose last frame was not late
-from when due to result      p50  11.9  p90  17.1  max  23.4 s
-PARTS {"late": 2.2779255062646455, "rest": 2.1166104905660372, "tracking": 11.78435963207547, "total": 16.178895628906155, "p50": 14.308604386378098, "p90": 25.58970822376514}
+from when due to result      p50  11.8  p90  17.1  max  23.4 s
+PARTS {"late": 2.234092021301962, "rest": 2.1166104905660372, "tracking": 11.78435963207547, "total": 16.13506214394347, "p50": 14.241174402836235, "p90": 25.589786606827058}
