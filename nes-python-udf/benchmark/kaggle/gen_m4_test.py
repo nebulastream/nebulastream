@@ -185,6 +185,16 @@ else:
     STEPS_FILTER = ""
     STEPS_COMMENT = "Steps 3-5 run in one aggregate per video (one window holds all frames), in frame order."
 
+# M4_SLICES=S:W:N:H (ensemble): steps 3-5 in two levels (udfs/kaggle_slices.py). Slices of S frames with W warm-up frames do the registration, and windows of N
+# frames (a multiple of S) that advance by S run the tracker and the vote over it. A window gives the rows of one slice: the last one that has H slices after it.
+slices = os.environ.get("M4_SLICES")
+if slices:
+    if not steps_window or not os.environ.get("M5_MODELS") or os.environ.get("M5_UDF_EXECUTION") != "INLINE":
+        sys.exit("M4_SLICES needs M4_STEPS_WINDOW (not used then), M5_MODELS and M5_UDF_EXECUTION=INLINE")
+    SLICE, SLICE_WARM, COMBINED, AHEAD = (int(x) for x in slices.split(":"))
+    if COMBINED % SLICE != 0 or AHEAD * SLICE >= COMBINED:
+        sys.exit("M4_SLICES: N must be a multiple of S and more than H * S")
+
 dump_inputs = os.environ.get("M4_DUMP_INPUTS") == "1"
 
 # Per frame, the models and the code between them (as milestone M2, with the 7 helmet columns of the notebook).
@@ -282,6 +292,25 @@ FROM explode_submission(
          ON fno = t_frame{JOIN_TIME})
    {STEPS_WINDOW}){")" if udf_execution else ""}){STEPS_FILTER}
 """)
+if slices and not live and not dump_inputs:
+    # The result of a window aggregation has the start of its window as watermark, and a window closes when the watermark is past its end. So the windows of the
+    # second level use the start of the slice minus 2 S as time: they close when their last slice comes.
+    OUTER = f"""# Steps 3-5 in slices of {SLICE} frames with {SLICE_WARM} warm-up frames, combined over {COMBINED} frames ({AHEAD} slices after the one that gives rows).
+SELECT sub_frame, label, box_left, box_width, box_top, box_height
+FROM explode_submission(
+  (SELECT ASSERT_NOT_NULL(combine_slices(slices, c_start + UINT64({COMBINED + SLICE_WARM + SLICE - AHEAD * SLICE}), c_start + UINT64({COMBINED + SLICE_WARM + 2 * SLICE - AHEAD * SLICE}))) AS sub
+   FROM (SELECT start AS c_start, collect_slices(s_start, part) AS slices
+         FROM (SELECT seg, s_start, s_start - UINT64({2 * SLICE}) AS s_ts, ASSERT_NOT_NULL(register_slice(win, s_start + UINT64({SLICE_WARM}))) AS part
+               FROM (SELECT seg, start AS s_start, collect_window(fno, view, helmets, location, simmat, teamvec, packed) AS win
+                     FROM (SELECT fno, fno + UINT64(100000) AS ts, {VIEW_COLUMN}{SEG_COLUMN or ", UINT64(0) AS seg"}, helmets, location, simmat, teamvec, packed
+                           FROM (SELECT fno{V}, helmets, location, simmat, teamvec{STREAM_TS} FROM {MODELS})
+                           INNER JOIN TABLE {TRACKING}
+                           ON fno = t_frame{JOIN_TIME})
+                     GROUP BY seg
+                     WINDOW SLIDING(ts, SIZE {SLICE + SLICE_WARM} MS, ADVANCE BY {SLICE} MS)))
+         GROUP BY seg
+         WINDOW SLIDING(s_ts, SIZE {COMBINED} MS, ADVANCE BY {SLICE} MS))))
+"""
 RESULT = "" if live else "0 placeholder\n"  # the Video sink writes no result file
 if live:
     OUTER = LIVE
@@ -377,6 +406,12 @@ if udf_execution:
         f"{column} VARSIZED NOT NULL BYTES" for column in ("helmets", "location", "simmat", "teamvec", "tracking"))
     window_udfs = f"""CREATE AGGREGATE FUNCTION collect_window ({arguments}) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.collect_window';
 CREATE FUNCTION assign_window (win VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.assign_window';
+"""
+    if slices:
+        window_udfs = window_udfs.split("\n")[0] + """
+CREATE FUNCTION register_slice (win VARSIZED NOT NULL BYTES, first UINT64 NOT NULL) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_slices.register_slice';
+CREATE AGGREGATE FUNCTION collect_slices (s_start UINT64 NOT NULL, part VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_slices.collect_slices';
+CREATE FUNCTION combine_slices (slices VARSIZED NOT NULL BYTES, first UINT64 NOT NULL, last UINT64 NOT NULL) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_slices.combine_slices';
 """
     test = test.replace("CREATE FUNCTION pack_one ", window_udfs + "CREATE FUNCTION pack_one ", 1)
     # The query does not use these; as INLINE UDFs they would only cost compile time.

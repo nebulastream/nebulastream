@@ -1,0 +1,49 @@
+# /// script
+# dependencies = ["matplotlib", "numpy"]
+# ///
+# E167: latency in the second pass of the live video for each window C:W of run_live.sh, against 120:30 (E166_inline*). A window closes when its last frame
+# has come, so a kept frame waits up to C frames for it; "frame" adds that wait to the latency of its window. Draws windows.png. Usage: compare.py C:W ...
+import csv, json, re, sys
+import matplotlib; matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+TRACES, M5 = "/data-ssd/lukas/kaggle-nfl/traces", "/data-ssd/lukas/kaggle-nfl/m5/results"; FPS = 59.94
+
+
+def cpus(run):
+    rows = list(csv.DictReader(open(f"{M5}/samples_{run}.csv"))); end = float(rows[-1]["seconds"])
+    a, b = (min(rows, key=lambda x: abs(float(x["seconds"]) - end + before)) for before in (190, 30))
+    used = lambda x: float(x["worker_cpu_s"]) + float(x["children_cpu_s"])
+    return (used(b) - used(a)) / (float(b["seconds"]) - float(a["seconds"]))
+
+
+rows = []
+for window in sys.argv[1:]:
+    chunk, warm = (int(x) for x in window.split(":")); run = "E166_inline" if window == "120:30" else f"E167_{chunk}_{warm}"
+    late = json.load(open(f"../E166/windows_inline.json" if window == "120:30" else f"windows_{chunk}_{warm}.json"))
+    data = json.load(open(f"{TRACES}/{run}/report/analysis.json"))["data"]; stages, windows = data["stages"], {}
+    for chain in data["chains"]:
+        if chain[1] not in windows or sum(s[2] for s in chain[5]) > sum(s[2] for s in windows[chain[1]][5]): windows[chain[1]] = chain
+    parts = []
+    for start, chain in windows.items():
+        if str(start) not in late or late[str(start)][0] < 11102 + chunk + warm: continue
+        track = sum(s[2] for s in chain[5] if re.search(r"exec P27\b", stages[s[0]])) / 1e6
+        parts.append((max(late[str(start)][1], 0), sum(s[2] for s in chain[5]) / 1e6 - track, track))
+    p = np.array(parts); total = p.sum(axis=1)
+    frame = (total[:, None] + np.arange(chunk)[None, :] / FPS).ravel()
+    score = [l.split() for l in open(f"{M5}/runs.txt") if l.split()[0] == run][-1][2]
+    print(f"{window:>6} {len(p):4} windows | window s: mean {total.mean():5.2f} p50 {np.median(total):5.2f} p99 {np.percentile(total, 99):5.2f} max {total.max():5.2f} | tracking {p[:, 2].mean():5.2f}"
+          f", other {p[:, 1].mean():5.3f}, late {p[:, 0].mean():5.3f} | frame s: mean {frame.mean():5.2f} p99 {np.percentile(frame, 99):5.2f} | CPUs {cpus(run):4.1f} | score {score}")
+    rows.append((window, chunk, warm, p, (chunk - 1) / 2 / FPS, cpus(run), score))
+fig, ax = plt.subplots(figsize=(8.5, .6 * len(rows) + 1.6), dpi=170)
+colors = ["#9aa5b1", "#3b7dd8", "#d9774f"]
+for y, (window, chunk, warm, p, wait, used, score) in enumerate(rows):
+    left = 0
+    for value, color in zip((wait, (p[:, 0] + p[:, 1]).mean(), p[:, 2].mean()), colors):
+        ax.barh(y, value, left=left, color=color, height=.55); left += value
+    ax.text(left + .1, y, f"{left:.1f} s   ({used:.1f} CPUs, score {float(score):.3f})", va="center", fontsize=9.5)
+ax.set_yticks(range(len(rows)), [f"{r[1]} frames + {r[2]} warm-up" for r in rows]); ax.invert_yaxis(); ax.set_xlim(0, max(r[4] + r[3].sum(axis=1).mean() for r in rows) * 1.45)
+ax.set_xlabel("Mean latency per frame in the steady state, in seconds"); ax.set_title("Live video: latency by the window of the tracking UDF (inline)", loc="left", fontsize=10.5)
+ax.legend([plt.Rectangle((0, 0), 1, 1, color=c) for c in colors], ["Wait for the end of the window", "Decoding, models, other steps", "Tracking UDF"], loc="upper center", bbox_to_anchor=(.4, -.6 / len(rows) - .12), ncol=3, frameon=False, fontsize=9)
+for s in ("top", "right", "left"): ax.spines[s].set_visible(False)
+ax.tick_params(axis="y", length=0); fig.savefig("windows.png", bbox_inches="tight")
