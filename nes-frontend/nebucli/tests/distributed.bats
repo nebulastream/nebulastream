@@ -16,6 +16,10 @@ bats_require_minimum_version 1.5.0
 
 source "$NES_BATS_LIB"
 
+# Copies the test directory into and out of a Docker volume. CI pulls this exact image when it prepares the runner
+# (.github/workflows/build_and_test.yml), so the test does not depend on Docker Hub. Change both together.
+VOLUME_HELPER_IMAGE=alpine:3.24.4
+
 setup_file() {
   # Clean up leaked containers and networks from previous crashed runs
   for net in $(docker network ls --filter label=nes-test=distributed-cli -q 2>/dev/null); do
@@ -107,7 +111,7 @@ setup() {
   echo "# Using TEST_DIR: $TMP_DIR" >&3
 
   volume=$(docker volume create)
-  volume_host_container=$(docker run -d --rm -v $volume:/data alpine sleep infinite)
+  volume_host_container=$(docker run -d --rm -v $volume:/data $VOLUME_HELPER_IMAGE sleep infinite)
   docker cp . $volume_host_container:/data
   docker stop -t0 $volume_host_container
   export TEST_VOLUME=$volume
@@ -115,7 +119,7 @@ setup() {
 }
 
 sync_workdir() {
-  volume_host_container=$(docker run -d --rm -v $TEST_VOLUME:/data alpine sleep infinite)
+  volume_host_container=$(docker run -d --rm -v $TEST_VOLUME:/data $VOLUME_HELPER_IMAGE sleep infinite)
   docker cp $volume_host_container:/data/. .
   docker stop -t0 $volume_host_container
 }
