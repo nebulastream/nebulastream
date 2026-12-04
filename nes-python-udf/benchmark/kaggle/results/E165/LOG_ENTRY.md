@@ -37,7 +37,9 @@ Per window, from when its last frame was due in the video until its result. "Lat
 | IN_PROCESS, free-threaded | 16 | 16.4 | 25.0 | 17.0 | 3.2 | 13.3 | 0.4 |
 
 - The tracking UDF (assign_window) works on one window in one call on one thread, so more threads do not make it faster.
-- The frames fall behind by up to 15 s in two parts of the video (frames 0 to 3500 and 6300 to 7600), and the query catches up later. All three
-  executions do so at the same places. Probably the models are the limit there, as the scenes with many helmets need more of them; not checked.
+- The frames fall behind by up to 15 s in two parts of the video (frames 0 to 3500 and 6300 to 7600), and the query catches up later. Cause: the one
+  thread that launches all model calls stalls for up to 10 of 15 s, because TensorRT creates an execution context for each new input shape
+  (launch_stalls.py, calls.py). The GPUs are not the limit there. Without these parts, the steps before the tracking take 0.19 s (INLINE), 0.23 s
+  (IN_PROCESS) and 0.26 s (OUT_OF_PROCESS), see waterfall_normal.png. steps.txt mixes both situations.
 - The wait of a frame for the end of its window (up to 2 s) is not included.
 - The GPU reports how long it was busy with a call, not when; the trace places the call so that it ends when the poll finds it ready.

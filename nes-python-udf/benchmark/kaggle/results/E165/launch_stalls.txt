@@ -1,0 +1,51 @@
+## inline
+threads {18: 133245} | longest silences with calls under way (at s: ms, calls): 119.3: 297, 16; 40.7: 255, 6; 18.7: 251, 12; 0.0: 204, 1; 51.8: 162, 11; 34.6: 161, 11; 85.6: 155, 6; 5.7: 152, 14
+15 s bin:   stalled s   stalls   GPU busy, sum of the calls / 3 GPUs   submit to GPU start, mean ms
+     0        10.4      117                 0.81                           46.9
+    15         5.7       82                 2.13                           20.2
+    30        10.2      112                 1.18                           39.6
+    45         2.2       27                 2.89                            5.6
+    60         0.9       28                 1.41                            2.6
+    75         0.5        4                 0.86                            1.1
+    90         0.2        3                 1.28                            1.8
+   105         6.4      130                 1.73                           21.9
+   120         0.1        5                 2.03                            3.4
+   135         0.1        1                 1.42                            0.8
+   150         0.0        0                 0.87                            0.2
+   165         0.0        0                 0.86                            0.1
+   180         0.0        0                 0.31                            0.3
+stalls 36.7 s, inside a submission 36.6 s; per model (pipeline: stalls, median ms): P5: 26, 25, P10: 157, 40, P13: 123, 30, P16: 10, 27, P19: 90, 130, P22: 100, 129
+## oop
+threads {34: 133269} | longest silences with calls under way (at s: ms, calls): 61.5: 530, 2; 60.6: 508, 6; 35.2: 501, 7; 17.3: 445, 15; 117.2: 440, 16; 48.3: 436, 9; 10.3: 346, 16
+15 s bin:   stalled s   stalls   GPU busy, sum of the calls / 3 GPUs   submit to GPU start, mean ms
+     0        10.8      142                 0.84                           48.1
+    15         7.3      131                 2.16                           21.8
+    30        11.7      135                 0.86                           62.6
+    45         1.8       26                 3.24                            6.1
+    60         2.8       31                 1.65                            4.4
+    75         0.5       10                 0.87                            0.7
+    90         0.5        8                 1.41                            2.3
+   105         5.9      128                 1.90                           21.2
+   120         0.1        5                 1.62                            2.6
+   135         0.2        2                 1.52                            1.2
+   150         0.0        0                 0.91                            0.2
+   165         0.0        1                 0.88                            0.2
+   180         0.1        5                 0.33                            0.6
+stalls 41.5 s, inside a submission 41.4 s; per model (pipeline: stalls, median ms): P5: 6, 34, P16: 196, 33, P25: 224, 25, P31: 6, 27, P37: 94, 131, P43: 91, 132
+## ft
+threads {26: 133245} | longest silences with calls under way (at s: ms, calls): 41.5: 424, 18; 63.6: 303, 2; 19.7: 280, 16; 86.0: 269, 9; 0.0: 214, 1; 9.0: 203, 14; 41.0: 203, 13; 115.1: 197, 16; 6.0: 161, 16; 2.4: 158, 7; 6.2: 149, 14
+15 s bin:   stalled s   stalls   GPU busy, sum of the calls / 3 GPUs   submit to GPU start, mean ms
+     0        10.2      110                 0.81                           43.8
+    15         5.8       88                 2.14                           21.9
+    30        10.6      120                 1.04                           46.4
+    45         1.8       27                 2.95                            5.2
+    60         2.1       45                 1.57                            3.4
+    75         0.5        4                 0.88                            1.0
+    90         0.2        3                 1.44                            1.7
+   105         6.1      129                 1.79                           21.6
+   120         0.2        5                 1.74                            2.4
+   135         0.2        4                 1.53                            1.5
+   150         0.0        0                 0.91                            0.2
+   165         0.0        0                 0.89                            0.2
+   180         0.0        0                 0.31                            0.3
+stalls 37.7 s, inside a submission 37.3 s; per model (pipeline: stalls, median ms): P5: 34, 33, P10: 156, 37, P13: 147, 30, P16: 7, 29, P19: 99, 128, P22: 89, 130

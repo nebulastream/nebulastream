@@ -1,0 +1,120 @@
+
+When the query keeps up with the live video | Inline (Codon), 8 threads | 38 windows | before the tracking 186 ms, of it waiting 66, tracking 5710, all 5897
+   Frame waits until the query reads it                       0.0      52.0
+   Video source: decoder holds and decodes the frame         55.9       0.0
+   Join with the video segments, prepare the image            1.4       1.7
+   Model: helmet detector, stage 1                            8.7       1.3
+   UDFs: size of the second image                             2.6       0.7
+   Model: detector, stage 2, model S                         10.2       2.5
+   UDFs: helmets of model S                                   2.7       0.2
+   Model: detector, stage 2, model M                         13.9       2.6
+   UDFs: helmets of model M                                   1.4       0.6
+   Model: field mapper, shared part                           7.6       1.1
+   UDF: boxes for head 1                                      1.1       0.4
+   Model: field mapper, head 1                                6.6       0.6
+   UDF: boxes for head 2                                      1.0       0.4
+   Model: field mapper, head 2                                7.1       1.5
+   UDFs: pack the results of the frame                        0.1       0.3
+   Join with the player tracking, collect the window          0.2       0.0
+   Tracking UDF: registration, tracker, assignment         5710.3       0.0
+   Write the result                                           0.1       0.1
+
+When the query keeps up with the live video | In process (free-threaded CPython), 16 threads | 46 windows | before the tracking 231 ms, of it waiting 74, tracking 13385, all 13616
+   Frame waits until the query reads it                       0.0      57.1
+   Video source: decoder holds and decodes the frame         50.7       0.0
+   Join with the video segments, prepare the image            1.4       1.0
+   Model: helmet detector, stage 1                            9.0       1.8
+   UDFs: size of the second image                            23.0       0.9
+   Model: detector, stage 2, model S                         10.7       1.8
+   UDFs: helmets of model S                                  12.6       0.5
+   Model: detector, stage 2, model M                         14.8       4.8
+   UDFs: helmets of model M                                  11.5       0.8
+   Model: field mapper, shared part                           7.9       0.7
+   UDF: boxes for head 1                                      1.1       0.7
+   Model: field mapper, head 1                                6.5       1.1
+   UDF: boxes for head 2                                      1.1       0.8
+   Model: field mapper, head 2                                5.9       1.3
+   UDFs: pack the results of the frame                        0.3       0.8
+   Join with the player tracking, collect the window          0.2       0.1
+   Tracking UDF: registration, tracker, assignment        13385.0       0.0
+   Write the result                                           0.0       0.1
+
+When the query keeps up with the live video | Separate processes (CPython, shared memory), 16 threads | 46 windows | before the tracking 261 ms, of it waiting 89, tracking 11582, all 11843
+   Frame waits until the query reads it                       0.0      55.3
+   Video source: decoder holds and decodes the frame         53.5       0.0
+   Join with the video segments, prepare the image            2.1       0.4
+   Model: helmet detector, stage 1                            7.8       1.3
+   UDFs: size of the second image                            18.8       1.2
+   Model: detector, stage 2, model S                         10.2      13.2
+   UDFs: helmets of model S                                  23.7       2.1
+   Model: detector, stage 2, model M                         14.2       7.1
+   UDFs: helmets of model M                                  10.5       1.4
+   Model: field mapper, shared part                           7.5       2.1
+   UDF: boxes for head 1                                      3.2       0.6
+   Model: field mapper, head 1                                7.2       1.8
+   UDF: boxes for head 2                                      3.5       0.6
+   Model: field mapper, head 2                                6.4       0.7
+   UDFs: pack the results of the frame                        2.5       1.2
+   Join with the player tracking, collect the window          0.7       0.1
+   Tracking UDF: registration, tracker, assignment        11580.4       1.9
+   Write the result                                           0.0       0.1
+
+When model calls stall on new image sizes, and while the query catches up | Inline (Codon), 8 threads | 59 windows | before the tracking 6264 ms, of it waiting 6108, tracking 5844, all 12108
+   Frame waits until the query reads it                       0.0    5786.9
+   Video source: decoder holds and decodes the frame         51.5       0.0
+   Join with the video segments, prepare the image            1.9      26.4
+   Model: helmet detector, stage 1                           12.6      71.2
+   UDFs: size of the second image                             3.5      18.3
+   Model: detector, stage 2, model S                         16.3      53.8
+   UDFs: helmets of model S                                   3.6       8.8
+   Model: detector, stage 2, model M                         22.3      55.8
+   UDFs: helmets of model M                                   1.8       1.7
+   Model: field mapper, shared part                          14.8      25.4
+   UDF: boxes for head 1                                      1.3       2.0
+   Model: field mapper, head 1                               12.8      27.5
+   UDF: boxes for head 2                                      1.1       2.0
+   Model: field mapper, head 2                               12.3      26.8
+   UDFs: pack the results of the frame                        0.2       0.9
+   Join with the player tracking, collect the window          0.2       0.1
+   Tracking UDF: registration, tracker, assignment         5843.7       0.0
+   Write the result                                           0.0       0.1
+
+When model calls stall on new image sizes, and while the query catches up | In process (free-threaded CPython), 16 threads | 62 windows | before the tracking 6083 ms, of it waiting 5901, tracking 13363, all 19446
+   Frame waits until the query reads it                       0.0    5607.9
+   Video source: decoder holds and decodes the frame         47.1       0.0
+   Join with the video segments, prepare the image            2.0      25.9
+   Model: helmet detector, stage 1                           12.9      61.6
+   UDFs: size of the second image                            20.7      20.1
+   Model: detector, stage 2, model S                         16.1      35.1
+   UDFs: helmets of model S                                  13.8      14.7
+   Model: detector, stage 2, model M                         21.2      49.9
+   UDFs: helmets of model M                                  10.6       5.5
+   Model: field mapper, shared part                          12.5      25.6
+   UDF: boxes for head 1                                      1.2       3.8
+   Model: field mapper, head 1                               11.0      23.9
+   UDF: boxes for head 2                                      1.2       3.5
+   Model: field mapper, head 2                               11.5      19.8
+   UDFs: pack the results of the frame                        0.3       3.3
+   Join with the player tracking, collect the window          0.2       0.1
+   Tracking UDF: registration, tracker, assignment        13362.5       0.0
+   Write the result                                           0.1       0.1
+
+When model calls stall on new image sizes, and while the query catches up | Separate processes (CPython, shared memory), 16 threads | 60 windows | before the tracking 7461 ms, of it waiting 7256, tracking 12042, all 19503
+   Frame waits until the query reads it                       0.0    3981.9
+   Video source: decoder holds and decodes the frame         41.9       0.0
+   Join with the video segments, prepare the image            3.1       1.7
+   Model: helmet detector, stage 1                           13.2      47.7
+   UDFs: size of the second image                            24.7     585.0
+   Model: detector, stage 2, model S                         16.0     322.7
+   UDFs: helmets of model S                                  20.4    1615.1
+   Model: detector, stage 2, model M                         20.5     593.3
+   UDFs: helmets of model M                                  17.9      40.0
+   Model: field mapper, shared part                          13.1      22.5
+   UDF: boxes for head 1                                      3.8       1.1
+   Model: field mapper, head 1                               10.8      21.4
+   UDF: boxes for head 2                                      4.2       1.2
+   Model: field mapper, head 2                               11.6      20.3
+   UDFs: pack the results of the frame                        2.7       2.0
+   Join with the player tracking, collect the window          0.7       0.1
+   Tracking UDF: registration, tracker, assignment        12032.5       9.9
+   Write the result                                           0.0       0.0

@@ -62,14 +62,16 @@ if len(sys.argv) > 2:
     # The report's times count from the start of its first chain, which is the arrival of one of the frames
     base = max(times, key=lambda first: sum(frame_at(first + start) is not None for start in starts[:12]))
     origin_start = {o: np.percentile([first - sequence / 59.94 for sequence, first, _ in rows], 1) for o, rows in frames.items()}
-    chain, late, total, position = [], [], [], []
+    chain, late, total, position, matched, origins = [], [], [], [], [], []
     for start in sorted(windows):
         found = frame_at(base + start / 1e3)
         if found is None:
             continue
         first, sequence, origin = found
         chain.append(windows[start]); late.append(first - sequence / 59.94 - origin_start[origin])
-        total.append(chain[-1] + late[-1]); position.append(sequence)
+        total.append(chain[-1] + late[-1]); position.append(sequence); matched.append(start); origins.append(origin)
+    if len(sys.argv) > 4:
+        json.dump({str(start): [int(q), float(l), int(o)] for start, q, l, o in zip(matched, position, late, origins)}, open(sys.argv[4], "w"))  # WINDOWS
     show = lambda name, values: print(f"{name:28} p50 {np.median(values):5.1f}  p90 {np.percentile(values, 90):5.1f}  max {np.max(values):5.1f} s")
     print(f"{len(total)} of {len(windows)} windows")
     show("from arrival to result", chain); show("frame late on arrival", late); show("from when due to result", total)
