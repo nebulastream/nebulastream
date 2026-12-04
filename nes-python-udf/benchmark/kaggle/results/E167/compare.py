@@ -25,12 +25,16 @@ for window in sys.argv[1:]:
     late = json.load(open("../E166/windows_inline.json" if window == "120:30" else f"../{run[:4]}/windows_{run[5:]}.json"))
     data = json.load(open(f"{TRACES}/{run}/report/analysis.json"))["data"]; stages, windows = data["stages"], {}
     for chain in data["chains"]:
-        if chain[1] not in windows or sum(s[2] for s in chain[5]) > sum(s[2] for s in windows[chain[1]][5]): windows[chain[1]] = chain
-    parts = []
-    for start, chain in windows.items():
-        if str(start) not in late or late[str(start)][0] < 11102 + max(chunk, combined) + warm: continue
+        key = int(chain[4].split("/")[1])
+        if key not in windows or sum(s[2] for s in chain[5]) > sum(s[2] for s in windows[key][5]): windows[key] = chain
+    parts, before = [], {}
+    for key, chain in sorted(windows.items()):
+        # With slices, a slow slice holds back the windows after it. They come together, and their chains start at the last frame of the slow slice. The last
+        # frames of these windows come later, by one slice each.
+        held = before.get(chain[1], 0); before[chain[1]] = held + 1
+        if str(chain[1]) not in late or late[str(chain[1])][0] < 11102 + max(chunk, combined) + warm: continue
         track = sum(s[2] for s in chain[5] if re.search(r"exec P27\b|exec P28\b" if combined else r"exec P27\b", stages[s[0]])) / 1e6
-        parts.append((max(late[str(start)][1], 0), sum(s[2] for s in chain[5]) / 1e6 - track, track))
+        parts.append((max(late[str(chain[1])][1], 0), sum(s[2] for s in chain[5]) / 1e6 - track, track - (held * chunk / FPS if combined else 0)))
     p = np.array(parts); total = p.sum(axis=1)
     frame = (total[:, None] + (np.arange(chunk)[None, :] + ahead * chunk) / FPS).ravel()
     score, unweighted = [l.split() for l in open(f"{M5}/runs.txt") if l.split()[0] == run][-1][2:4]
