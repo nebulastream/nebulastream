@@ -1,0 +1,5 @@
+120:30  106 windows | window s: mean  6.29 p50  5.91 p99 14.48 max 15.95 | tracking  6.07, other 0.140, late 0.079 | frame s: mean  7.28 p99 16.16 | CPUs  5.7 | score 0.9390
+ 60:30  201 windows | window s: mean  4.25 p50  3.82 p99 10.13 max 14.64 | tracking  4.03, other 0.142, late 0.077 | frame s: mean  4.74 p99 10.91 | CPUs  6.6 | score 0.9382
+ 60:10  209 windows | window s: mean  3.43 p50  2.99 p99  8.75 max 11.33 | tracking  3.21, other 0.141, late 0.077 | frame s: mean  3.92 p99  9.30 | CPUs  5.8 | score 0.9393
+ 30:30  390 windows | window s: mean  3.38 p50  2.92 p99  8.46 max 10.36 | tracking  3.13, other 0.155, late 0.096 | frame s: mean  3.63 p99  8.82 | CPUs  8.9 | score 0.9377
+ 30:10  383 windows | window s: mean  2.43 p50  2.00 p99  5.94 max  6.55 | tracking  2.20, other 0.149, late 0.080 | frame s: mean  2.67 p99  6.25 | CPUs  6.7 | score 0.9417
