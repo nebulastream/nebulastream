@@ -27,9 +27,4 @@ add_registry_entry(SourceConfig Kafka)
 
 add_tests_if_enabled(tests)
 
-add_e2e_test(
-    NAME kafka-source-test
-    BATS_FILE tests/distributed.bats
-    DOCKER_COMPOSE
-    JOBS 1
-)
+add_conn_test(PLUGIN KafkaSource)
