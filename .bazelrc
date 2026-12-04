@@ -42,6 +42,8 @@ build --features=external_include_paths --host_features=external_include_paths
 # LLVM and MLIR optimized in every build, as CMake's (NebulaStream's prebuilt LLVM archive is a release build, also for
 # CMake's Debug builds): they compile every query at run time, unoptimized many times slower.
 build --per_file_copt=external/.llvm_configure.llvm-project/.*@-O2
+# OpenVINO too, as before with its CMake build (CMAKE_BUILD_TYPE=Release): it runs the models of the inference queries.
+build --per_file_copt=external/.archive_with_submodules.openvino/.*@-O2
 
 # Our warnings apply to our code only (the per_file_copt below), not to the dependencies.
 build --per_file_copt=^//nes-.*@-Wall,-Wconstant-conversion,-Wbitwise-instead-of-logical,-Wextra,-pedantic,-Wno-null-character,-Wno-dollar-in-identifier-extension,-Werror=extra,-Werror=exceptions,-Werror=all,-Werror=integer-overflow,-Werror=return-type,-Werror=return-stack-address,-Werror=delete-non-virtual-dtor,-Werror=deprecated,-Werror=writable-strings,-Werror=array-bounds,-Werror=ignored-qualifiers,-Werror=sign-compare,-Wno-deprecated-copy-with-dtor,-Wno-unused-variable,-Wno-unused-but-set-variable,-Wno-deprecated-declarations,-Wno-invalid-offsetof,-Wno-nullability-extension,-Wno-c2y-extensions
