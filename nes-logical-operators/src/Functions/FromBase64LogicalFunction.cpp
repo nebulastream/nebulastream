@@ -122,7 +122,7 @@ LogicalFunctionRegistryReturnType FromBase64LogicalFunction::createFROM_BASE64(L
 {
     if (arguments.children.empty())
     {
-        throw CannotDeserialize("FROM_BASE64 requires one argument");
+        throw InvalidQuerySyntax("FROM_BASE64 requires one argument");
     }
     return FromBase64LogicalFunction(arguments.children.back());
 }
