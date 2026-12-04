@@ -66,12 +66,7 @@ uint64_t loadPageForEntryProxy(const TupleBuffer* pagedVectorBuffer, const uint6
     }
     const auto pageIdx = pagedVector.getPageIndex(entryPos);
     *outPageBuffer = pagedVectorBuffer->loadChildBuffer(pagedVector.getPageChildIndex(pageIdx));
-    uint64_t prevCumulativeSum = 0;
-    if (pageIdx > 0)
-    {
-        const auto prevPageBuffer = pagedVectorBuffer->loadChildBuffer(pagedVector.getPageChildIndex(pageIdx - 1));
-        prevCumulativeSum = PagedVector::Page::load(prevPageBuffer).getCumulativeSum();
-    }
+    const uint64_t prevCumulativeSum = pageIdx > 0 ? pagedVector.getCumulativeSum(pageIdx - 1) : 0;
     return (entryPos - inlineCapacity) - prevCumulativeSum;
 }
 

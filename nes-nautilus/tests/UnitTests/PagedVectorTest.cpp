@@ -817,5 +817,20 @@ TEST(PagedVectorTest, oversizedVarSizedThrowsWhenUnpooledUnavailable)
     ASSERT_EXCEPTION_ERRORCODE(pagedVector.pushBack(record), ErrorCode::BufferAllocationFailure);
 }
 
+TEST(PagedVectorTest, loadTakesNoReference)
+{
+    constexpr uint64_t bufferSize = 4096;
+    const auto bufferManager = TestUtils::createBufferManager(bufferSize, TestUtils::pooledBufferCountFor(bufferSize));
+    /// NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+    auto mainBuffer = bufferManager->getUnpooledBuffer(PagedVector::getMainBufferSize()).value();
+    PagedVector::init(mainBuffer, bufferSize, sizeof(uint64_t), false);
+    const auto referenceCountBefore = mainBuffer.getReferenceCounter();
+
+    const auto pagedVector = PagedVector::load(mainBuffer);
+
+    EXPECT_EQ(pagedVector.getTotalNumberOfRecords(), 0);
+    EXPECT_EQ(mainBuffer.getReferenceCounter(), referenceCountBefore);
+}
+
 
 }
