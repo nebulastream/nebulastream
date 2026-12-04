@@ -29,7 +29,7 @@ impl DeduplicatingGateway {
                 },
                 entry = self.gateway.input_rx.recv() => {
                     let Some(entry) = entry else { break };
-                    if self.gateway.handle_buffer(entry, None, |_| {}, |_| {}).await.is_err() {
+                    if self.gateway.handle_buffer(entry, None, |_, _| {}, |_| {}).await.is_err() {
                         self.gateway.close();
                         return;
                     }

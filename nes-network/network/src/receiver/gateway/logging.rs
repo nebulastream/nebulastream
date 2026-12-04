@@ -44,7 +44,7 @@ impl<B: LogBackend> LoggingGateway<B> {
                 entry = self.gateway.input_rx.recv() => {
                     let Some(entry) = entry else { break };
                     let log = Some(self.log.handle());
-                    if self.gateway.handle_buffer(entry, log, |_| {}, |_| {}).await.is_err() {
+                    if self.gateway.handle_buffer(entry, log, |_, _| {}, |_| {}).await.is_err() {
                         self.gateway.close();
                         return;
                     }

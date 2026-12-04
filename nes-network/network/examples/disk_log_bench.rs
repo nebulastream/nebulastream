@@ -36,8 +36,7 @@ usage: disk_log_bench [options]
   -d, --duration S       measured seconds                           (default 10)
   -w, --warmup S         warmup seconds excluded from the result    (default 2)
   -b, --buffer-size B    payload bytes per buffer, k/m suffix ok    (default 64k)
-  -i, --inflight B       max unacked bytes over all writers, split  (default 1g)
-                         evenly between the writers, k/m/g ok
+  -i, --inflight B       max unacked bytes per writer, k/m/g ok     (default 400m)
   -l, --limit B          max disk space per target, k/m/g ok        (default 50% of free space)
       --keep            do not delete the written logs afterwards";
 
@@ -75,7 +74,7 @@ fn parse_args() -> Args {
         duration: 10,
         warmup: 2,
         buffer_size: 64 << 10,
-        inflight: 1 << 30, // total, divided between the writers
+        inflight: 400 << 20,
         limit: None,
         keep: false,
     };
@@ -397,11 +396,10 @@ fn main() {
     let targets: Vec<PathBuf> = args.paths.iter().map(|p| resolve_target(p)).collect();
 
     println!(
-        "writers={} buffer={}B inflight={}MiB total, {}MiB/writer warmup={}s duration={}s",
+        "writers={} buffer={}B inflight/writer={}MiB warmup={}s duration={}s",
         args.writers,
         args.buffer_size,
         args.inflight >> 20,
-        (args.inflight / args.writers as u64) >> 20,
         args.warmup,
         args.duration
     );
@@ -414,7 +412,6 @@ fn main() {
     let mut run_dirs = vec![];
     // distinct block devices backing the targets (several targets may share one)
     let mut devices: Vec<String> = vec![];
-    let inflight_per_writer = (args.inflight / args.writers as u64).max(1);
     // per target: (epoch budget, inflight limit) of each of its writers
     let mut writer_limits = vec![];
     for (t, target) in targets.iter().enumerate() {
@@ -442,8 +439,8 @@ fn main() {
         // a writer holds at most its current epoch, the previous one until its deletion is processed and
         // writes racing the rotation (bounded by the inflight window), so each gets a third of its share
         let epoch_budget = (limit / writers / 3).max(1);
-        let inflight = inflight_per_writer.min(epoch_budget);
-        if inflight < inflight_per_writer {
+        let inflight = args.inflight.min(epoch_budget);
+        if inflight < args.inflight {
             println!("target {t}: inflight/writer reduced to {}MiB to respect the disk limit", inflight >> 20);
         }
         println!(

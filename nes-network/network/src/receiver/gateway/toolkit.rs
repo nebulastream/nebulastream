@@ -96,7 +96,7 @@ impl GenericGateway {
         &mut self,
         (mut buffer, ack_tx): TupleBufferAndChannel,
         log: Option<&LogBackendHandle>,
-        mut on_forward: impl FnMut(&mut TupleBuffer) + Send,
+        mut on_forward: impl FnMut(&mut TupleBuffer, bool) + Send,
         mut on_drop: impl FnMut(&TupleBuffer) + Send,
     ) -> Result<(), GatewayClosed> {
         buffer.append_trace(&self.host.to_string(), "gateway_receive");
@@ -132,18 +132,20 @@ impl GenericGateway {
             SNDResult::PassThroughSingle(buffer, lwm) => match log {
                 Some(log) => {
                     let logged = buffer.clone();
-                    self.forward(buffer, &mut on_forward).await?;
+                    self.forward(buffer, true, &mut on_forward).await?;
                     log.append((logged, ack_tx), lwm);
                 }
                 None => {
                     let (sequence, closing) = (buffer.sequence(), buffer.closing);
-                    self.forward(buffer, &mut on_forward).await?;
+                    self.forward(buffer, true, &mut on_forward).await?;
                     let _ = ack_tx.send((AckData(sequence, lwm), closing));
                 }
             },
             SNDResult::PassThroughBuffered(buffer, released, lwm) => {
                 for released in released {
-                    self.forward(released, &mut on_forward).await?;
+                    let released_cn = released.chunk_number;
+                    // Important assumption in stateful checkpoint gatway: last chunk is also last in this loop
+                    self.forward(released, released_cn == buffer.chunk_number, &mut on_forward).await?;
                 }
                 persist_or_ack(log, buffer, ack_tx, lwm);
             }
@@ -154,9 +156,10 @@ impl GenericGateway {
     async fn forward(
         &mut self,
         mut buffer: TupleBuffer,
-        on_forward: &mut impl FnMut(&mut TupleBuffer),
+        is_last_in_sn: bool,
+        on_forward: &mut impl FnMut(&mut TupleBuffer, bool),
     ) -> Result<(), GatewayClosed> {
-        on_forward(&mut buffer);
+        on_forward(&mut buffer, is_last_in_sn);
         self.data_queue.send(buffer).await.map_err(|_| GatewayClosed)
     }
 

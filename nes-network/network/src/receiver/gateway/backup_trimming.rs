@@ -163,7 +163,7 @@ impl<B: LogBackend> BackupTrimmingGateway<B> {
                     let log = Some(self.log.handle());
                     let result = self
                         .gateway
-                        .handle_buffer(entry, log, |buffer| barriers.inject(buffer), |_| {})
+                        .handle_buffer(entry, log, |buffer, _| barriers.inject(buffer), |_| {})
                         .await;
                     if result.is_err() {
                         self.gateway.close();

@@ -74,7 +74,7 @@ async fn handle_buffer_deduplicates_and_acks() {
             .handle_buffer(
                 (buffer(sequence), ack_tx.clone()),
                 None,
-                |b| seen.push(b.sequence_number),
+                |b, _| seen.push(b.sequence_number),
                 |b| dropped.push(b.sequence_number),
             )
             .await
@@ -93,7 +93,7 @@ async fn handle_buffer_without_deduplication_passes_everything() {
     let (mut gateway, data_rx) = generic(false);
     let (ack_tx, mut ack_rx) = unbounded_channel();
     for sequence in [1, 1] {
-        gateway.handle_buffer((buffer(sequence), ack_tx.clone()), None, |_| {}, |_| {}).await.unwrap();
+        gateway.handle_buffer((buffer(sequence), ack_tx.clone()), None, |_, _| {}, |_| {}).await.unwrap();
     }
     assert_eq!(forwarded(&data_rx), vec![(1, 1), (1, 1)]);
     assert_eq!(acks(&mut ack_rx), vec![(1, 0), (1, 0)]);
@@ -104,9 +104,9 @@ async fn handle_buffer_holds_back_incomplete_chunks() {
     let (mut gateway, data_rx) = generic(true);
     let (ack_tx, mut ack_rx) = unbounded_channel();
 
-    gateway.handle_buffer((chunk(1, 2, true), ack_tx.clone()), None, |_| {}, |_| {}).await.unwrap();
+    gateway.handle_buffer((chunk(1, 2, true), ack_tx.clone()), None, |_, _| {}, |_| {}).await.unwrap();
     assert_eq!(forwarded(&data_rx), vec![]);
-    gateway.handle_buffer((chunk(1, 1, false), ack_tx.clone()), None, |_| {}, |_| {}).await.unwrap();
+    gateway.handle_buffer((chunk(1, 1, false), ack_tx.clone()), None, |_, _| {}, |_| {}).await.unwrap();
     assert_eq!(forwarded(&data_rx), vec![(1, 2), (1, 1)]);
     assert_eq!(acks(&mut ack_rx), vec![(1, 0), (1, 1)]);
 }
