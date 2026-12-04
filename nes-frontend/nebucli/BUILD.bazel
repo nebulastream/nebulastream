@@ -209,7 +209,6 @@ rust_library(
 nes_bats_test(
     name = "offline-cli-test",
     bats_file = "tests/offline.bats",
-    data = glob(["tests/**"], exclude = ["tests/offline.bats"]),
     env = {
         "NEBULASTREAM": "$(rootpath //nes-single-node-worker)",
         "NES_CLI_TESTDATA": "nes-frontend/nebucli/tests",
@@ -219,7 +218,6 @@ nes_bats_test(
 nes_bats_test(
     name = "distributed-cli-test",
     bats_file = "tests/distributed.bats",
-    data = glob(["tests/**"], exclude = ["tests/distributed.bats"]),
     docker = True,
     env = {
         "NEBULASTREAM": "$(rootpath //nes-single-node-worker)",

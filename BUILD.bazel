@@ -33,5 +33,9 @@ nes_bats_test(
         "//nes-frontend/repl:tests/embedded.bats",
         "//nes-single-node-worker:tests/offline.bats",
         "//nes-systests/systest:remote-test/distributed.bats",
+        # The suites' compose scripts, for their network labels.
+        "//nes-frontend/nebucli:tests/util/create_compose.sh",
+        "//nes-frontend/repl:tests/util/create_compose.sh",
+        "//nes-systests/systest:remote-test/create_compose.sh",
     ],
 )

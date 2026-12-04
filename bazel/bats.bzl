@@ -39,13 +39,11 @@ def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verb
         jobs: bats parallelism (JOBS)
         flags: the flags of bats
         env: more environment variables (EXTRA_ENV); values may use $(rootpath ...)
-        data: more test data (may include bats_file, e.g. through a glob)
+        data: more test data (the bats file's directory is always included: the suites' setup copies it)
         tags: more tags
         **kwargs: further attributes of the sh_test
     """
 
-    # For bats-lib-test, which checks the suites of all bats files.
-    native.exports_files([bats_file], visibility = ["//visibility:public"])
     test_env = {variable: "$(rootpath %s)" % label for variable, label in BINARIES.items()}
     test_env.update({
         "NES_BATS_LIB": "$(rootpath %s)" % BATS_LIB,
@@ -53,6 +51,15 @@ def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verb
         "NES_JQ": "$(rootpath @jq//file)",
     })
     test_env.update(env)
+
+    # The directory of the bats file, with the suite's test files (nes_offline_setup copies it, as add_e2e_test runs in
+    # the source tree), and the given data; each file once.
+    directory = bats_file.rpartition("/")[0]
+    files = [bats_file] + (native.glob([directory + "/**"], exclude = [bats_file], allow_empty = True) if directory else [])
+
+    # For bats-lib-test, which checks the suites of all bats files and their compose scripts.
+    native.exports_files(files, visibility = ["//visibility:public"])
+    files += [d for d in data if d not in files]
     sh_test(
         name = name,
         size = "medium",
@@ -62,14 +69,13 @@ def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verb
         env = test_env,
         # The Docker tests use the host's Docker and its runtime image (NES_RUNTIME_BASE_IMAGE, as the CMake build).
         env_inherit = ["DOCKER_HOST", "HOME", "NES_RUNTIME_BASE_IMAGE"] if docker else [],
-        data = [
-            bats_file,
+        data = files + [
             BATS_LIB,
             "@bats",
             "@bats//:bin/bats",
             "@jq//file",
             "//bazel/python:ovc",
-        ] + BINARIES.values() + [d for d in data if d != bats_file],
+        ] + BINARIES.values(),
         tags = tags + (["docker", "manual", "local", "requires-network"] if docker else []),
         **kwargs
     )
