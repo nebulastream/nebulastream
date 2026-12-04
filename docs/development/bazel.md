@@ -93,7 +93,7 @@ config (a platform transition, `docker/BUILD.bazel`), so that their load scripts
 
 ```bash
 bazel run //docker:nes-single-node-worker_arm64_load    # load the arm64 image into Docker
-bazel build //docker:nes-single-node-worker_arm64_load --output_groups=+tarball    # or: docker load < tarball
+bazel build //docker:nes-single-node-worker_arm64_tarball    # or: docker load < tarball
 ```
 
 On aarch64, OpenVINO has no CPU plugin: ARM's CPU plugin needs the Compute Library, which builds with SCons. Inference
