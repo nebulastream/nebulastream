@@ -88,12 +88,12 @@ bazel test --config=remote --config=release --config=tsan //nes-systests/...
 
 `--config=arm64` builds for Linux on 64-bit ARM on an x86_64 machine. The toolchain has an aarch64 sysroot (glibc
 2.28), and `bazel/runtimes.bzl` builds compiler-rt and libunwind for aarch64 from the LLVM sources. The binaries do not
-run on the build machine: build them, do not test them. `//docker:nes-single-node-worker` is the worker's image (the
-binary on `nes-runtime-base`, as the CMake build's image), for the architecture of the build:
+run on the build machine: build them, do not test them. The worker's images for amd64 and arm64 build without the
+config (a platform transition, `docker/BUILD.bazel`), so that their load scripts run on the host, also on a Mac:
 
 ```bash
-bazel run --config=arm64 //docker:nes-single-node-worker_load    # load the arm64 image into Docker
-bazel build --config=arm64 //docker:nes-single-node-worker_load --output_groups=+tarball    # or: docker load < tarball
+bazel run //docker:nes-single-node-worker_arm64_load    # load the arm64 image into Docker
+bazel build //docker:nes-single-node-worker_arm64_load --output_groups=+tarball    # or: docker load < tarball
 ```
 
 On aarch64, OpenVINO has no CPU plugin: ARM's CPU plugin needs the Compute Library, which builds with SCons. Inference
