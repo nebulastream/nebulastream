@@ -431,7 +431,6 @@ cc_binary(
 nes_bats_test(
     name = "worker-offline-test",
     bats_file = "tests/offline.bats",
-    data = glob(["tests/**"], exclude = ["tests/offline.bats"]),
     env = {"NES_WORKER_TESTDATA": "nes-single-node-worker/tests"},
     flags = [
         "-x",

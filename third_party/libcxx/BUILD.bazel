@@ -30,6 +30,14 @@ filegroup(
 # The libraries that every executable and shared library links (--@rules_cc//:link_extra_libs in .bazelrc).
 cc_library(
     name = "runtime",
+    # The exception handling of the runtime in the dynamic symbol table: code that the JIT compiles (nautilus) finds
+    # symbols there. With the CMake build's shared libc++, its library exports them.
+    linkopts = [
+        "-Wl,--export-dynamic-symbol=_Unwind_*",
+        "-Wl,--export-dynamic-symbol=__gxx_personality_v0",
+        "-Wl,--export-dynamic-symbol=__cxa_*",
+        "-Wl,--export-dynamic-symbol=_ZSt9terminatev",
+    ],
     deps = [
         "@llvm-raw//:cxx",
         "@llvm-raw//:cxx_experimental",
