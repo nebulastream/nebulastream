@@ -289,7 +289,15 @@ void KafkaSink::stop(PipelineExecutionContext& pec)
     {
         return;
     }
-    INVARIANT(backpressureHandler.empty(), "BackpressureHandler is not empty");
+    const auto deliveryError = deliveryReportCallback.error.load();
+    if (deliveryError != RdKafka::ERR_NO_ERROR)
+    {
+        if (const auto dropped = backpressureHandler.discard(); dropped > 0)
+        {
+            NES_WARNING("KafkaSink drops {} undelivered buffers for topic {}", dropped, topic);
+        }
+    }
+    INVARIANT(deliveryError != RdKafka::ERR_NO_ERROR || backpressureHandler.empty(), "BackpressureHandler is not empty");
 
     producer->poll(0);
     if (producer->outq_len() > 0)
