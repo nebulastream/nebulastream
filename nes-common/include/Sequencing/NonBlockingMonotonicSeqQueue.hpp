@@ -48,6 +48,9 @@ namespace NES::Sequencing
 ///
 /// GetCurrentValue will return the following sequence of current values:
 /// [<1,T1>,<2,T2>,<2,T2>,<2,T2>,<2,T2>,<4,T6>,<7,T7>]
+///
+/// The current value never decreases: a sequence number with a smaller value than its predecessor keeps the predecessor's value. E.g. an
+/// empty buffer after a watermark assigner has the watermark zero, which says nothing about the progress of the stream.
 template <class T, uint64_t BlockSize = 8192>
 class NonBlockingMonotonicSeqQueue
 {
@@ -175,6 +178,17 @@ private:
         currentBlock->log[seqIndexInBlock].seq.store(seq, std::memory_order::release);
     }
 
+    /// Raises the value of `next` to the value of `current`, the slot before it, if that is larger. `current` is (or was) the current slot, so its
+    /// own value is final. This happens before `currentSeq` moves to `next`; threads that do it at the same time do the same.
+    static void raiseTo(Container& next, const Container& current)
+    {
+        const auto lowest = current.value.load();
+        auto value = next.value.load();
+        while (value < lowest && !next.value.compare_exchange_weak(value, lowest))
+        {
+        }
+    }
+
     /// @brief This method shifts tries to shift the current value.
     /// To this end, it checks if the next expected sequence number (currentSeq + 1) is already inserted.
     /// If the next sequence number is available it replaces the currentSeq with the next one.
@@ -206,6 +220,7 @@ private:
                     auto& value = nextBlock->log[0];
                     if (value.seq.load(std::memory_order::acquire) == nextSeqNumber)
                     {
+                        raiseTo(value, currentBlock->log[currentSequenceNumber % BlockSize]);
                         /// Modify currentSeq and head
                         if (std::atomic_compare_exchange_weak(&currentSeq, &currentSequenceNumber, nextSeqNumber))
                         {
@@ -222,6 +237,7 @@ private:
                 auto& value = currentBlock->log[seqIndexInBlock];
                 if (value.seq == nextSeqNumber)
                 {
+                    raiseTo(value, currentBlock->log[currentSequenceNumber % BlockSize]);
                     /// the next sequence number is still in the current block thus we only have to exchange the currentSeq.
                     advanced |= std::atomic_compare_exchange_weak(&currentSeq, &currentSequenceNumber, nextSeqNumber);
                     continue;

@@ -450,4 +450,21 @@ TEST_F(NonBlockingMonotonicSeqQueueTest, simpleInsertionsWithSingleChunks)
     EXPECT_EQ(watermarkProcessor.getCurrentValue(), sequenceData[3].timestamp.getRawValue());
 }
 
+/// A smaller value (e.g. the watermark zero of an empty buffer) does not decrease the current value, also across the blocks of the queue.
+TEST_F(NonBlockingMonotonicSeqQueueTest, currentValueNeverDecreases)
+{
+    auto watermarkProcessor = Sequencing::NonBlockingMonotonicSeqQueue<uint64_t, 4>();
+    uint64_t expected = 0;
+    for (uint64_t pair = 0; pair < 10; ++pair)
+    {
+        /// The empty buffer comes first, so the second call moves over both sequence numbers.
+        const auto previous = expected;
+        watermarkProcessor.emplace({SequenceNumber(2 * pair + 2), INITIAL_CHUNK_NUMBER, true}, 0);
+        EXPECT_EQ(watermarkProcessor.getCurrentValue(), previous);
+        expected = 100 + pair;
+        watermarkProcessor.emplace({SequenceNumber(2 * pair + 1), INITIAL_CHUNK_NUMBER, true}, expected);
+        EXPECT_EQ(watermarkProcessor.getCurrentValue(), expected);
+    }
+}
+
 }
