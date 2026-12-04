@@ -1,0 +1,9 @@
+inline_t32_r1 30:10:120:1  381 windows | window s: mean  2.73 p50  2.33 p99  5.79 max  6.28 | tracking  2.49, other 0.142, late 0.096 | frame s: mean  3.47 p99  6.63 | CPUs  6.9 | score 0.9439 unweighted 0.9320
+inline_t32_r2 30:10:120:1  381 windows | window s: mean  2.72 p50  2.31 p99  5.78 max  6.23 | tracking  2.49, other 0.143, late 0.091 | frame s: mean  3.46 p99  6.60 | CPUs  6.9 | score 0.9439 unweighted 0.9320
+ft_t32_r1 30:10:120:1  381 windows | window s: mean  5.73 p50  5.41 p99  9.68 max 10.18 | tracking  5.47, other 0.168, late 0.093 | frame s: mean  6.47 p99 10.57 | CPUs 15.1 | score 0.9444 unweighted 0.9334
+ft_t32_r2 30:10:120:1  381 windows | window s: mean  5.66 p50  5.27 p99  9.49 max 10.10 | tracking  5.40, other 0.167, late 0.100 | frame s: mean  6.41 p99 10.31 | CPUs 14.9 | score 0.9443 unweighted 0.9332
+oop_t32_r1 30:10:120:1  381 windows | window s: mean 12.49 p50  9.28 p99 35.41 max 37.27 | tracking 12.17, other 0.278, late 0.042 | frame s: mean 13.23 p99 36.61 | CPUs 17.0 | score 0.9444 unweighted 0.9333
+oop_t32_r2 30:10:120:1  374 windows | window s: mean 11.96 p50  8.84 p99 32.77 max 34.18 | tracking 11.66, other 0.283, late 0.018 | frame s: mean 12.70 p99 33.80 | CPUs 16.9 | score 0.9444 unweighted 0.9334
+oop_t32_r3 30:10:120:1  381 windows | window s: mean  5.35 p50  4.77 p99 11.58 max 13.96 | tracking  4.99, other 0.329, late 0.030 | frame s: mean  6.10 p99 12.38 | CPUs 16.1 | score 0.9444 unweighted 0.9334
+oop_t32_r4 30:10:120:1  381 windows | window s: mean  5.37 p50  4.77 p99 11.94 max 13.17 | tracking  4.99, other 0.335, late 0.040 | frame s: mean  6.11 p99 12.79 | CPUs 16.2 | score 0.9444 unweighted 0.9333
+inline_r1 15:10:120:2  748 windows | window s: mean  1.96 p50  1.69 p99  4.71 max  5.67 | tracking  1.72, other 0.144, late 0.097 | frame s: mean  2.57 p99  5.38 | CPUs  8.5 | score 0.9352 unweighted 0.9312
