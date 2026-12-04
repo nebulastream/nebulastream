@@ -118,3 +118,15 @@ SELECT start, end, SUM(inputValue2) AS sumValue FROM (
 16000 18000 68
 18000 20000 76
 20000 22000 62
+
+# The outer window has another time than the window start of the inner one (tenths of it). The watermark of the inner window measures its start, so the outer
+# window needs its own watermark. Without it, it fails with "Out-of-order timestamps".
+SELECT start, end, SUM(value) AS sumValue FROM (
+    SELECT value, window_start / UINT64(10) AS tenths FROM (
+        SELECT start AS window_start, SUM(value) AS value FROM stream WINDOW TUMBLING(timestamp, size 1 sec)
+    )
+) WINDOW TUMBLING(tenths, size 1 sec) INTO sinkStreamNonKeyed;
+----
+0 1000 60
+1000 2000 145
+2000 3000 41

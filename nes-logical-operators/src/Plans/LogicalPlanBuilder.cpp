@@ -253,6 +253,7 @@ std::optional<Identifier> timeFieldName(const LogicalFunction& function)
 /// a window join, which got their assigners when they were built).
 /// - An assigner on another field does not count: its watermark measures another time (e.g. the tracking time of a join's
 ///   TIME clause, when the window after it groups by a frame number), and the window would compare its own timestamps with it.
+/// - For the same reason, a window aggregation counts only for a window on its window start (also renamed), the watermark of its output.
 /// - The table side of a stream-table join or the right side of an ASOF join does not carry watermarks to the join's output:
 ///   the output keeps the stream (left) side's watermark; the other side only decides when stream rows are probed.
 bool watermarksReach(const LogicalOperator& op, const std::optional<Identifier>& timeField)
@@ -265,7 +266,25 @@ bool watermarksReach(const LogicalOperator& op, const std::optional<Identifier>&
     {
         return not timeField.has_value();
     }
-    if (op.tryGetAs<WindowedAggregationLogicalOperator>() or op.tryGetAs<JoinLogicalOperator>())
+    if (const auto aggregation = op.tryGetAs<WindowedAggregationLogicalOperator>())
+    {
+        return not timeField.has_value()
+            or aggregation.value()->getWindowStartField().getFullyQualifiedName() == QualifiedIdentifierBase<1>{*timeField};
+    }
+    if (const auto projection = op.tryGetAs<ProjectionLogicalOperator>(); projection.has_value() and timeField.has_value())
+    {
+        /// A renamed field is the same time. This must not get an assigner after a window aggregation: many of its buffers are empty, and an
+        /// assigner gives these the watermark zero, so that the watermark would go back.
+        for (const auto& [name, function] : projection.value()->getUnboundProjections())
+        {
+            if (name == *timeField)
+            {
+                const auto original = timeFieldName(function);
+                return original.has_value() and watermarksReach(projection.value()->getChild(), original);
+            }
+        }
+    }
+    if (op.tryGetAs<JoinLogicalOperator>())
     {
         return true;
     }
