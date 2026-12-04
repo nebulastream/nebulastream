@@ -315,8 +315,6 @@ cc_library(
         "nautilus/src/nautilus/compiler/backends/NativeClosure.cpp",
         "nautilus/src/nautilus/compiler/backends/amsjit/AsmJitCompilationBackend.cpp",
         "nautilus/src/nautilus/compiler/backends/amsjit/AsmJitExecutable.cpp",
-        "nautilus/src/nautilus/compiler/backends/amsjit/X64LoweringProvider.cpp",
-        "nautilus/src/nautilus/compiler/backends/amsjit/X64PostRAPeepholePass.cpp",
         "nautilus/src/nautilus/compiler/backends/amsjit/intrinsics/AsmJitBackendIntrinsic.cpp",
         "nautilus/src/nautilus/compiler/backends/mlir/JITCompiler.cpp",
         "nautilus/src/nautilus/compiler/backends/mlir/LLVMBackendHooks.cpp",
@@ -424,7 +422,16 @@ cc_library(
         "nautilus/src/nautilus/tracing/tag/SourceLocationResolver.cpp",
         "nautilus/src/nautilus/tracing/tag/Tag.cpp",
         "nautilus/src/nautilus/tracing/tag/TagRecorder.cpp",
-    ],
+    ] + select({
+        "@platforms//cpu:aarch64": [
+            "nautilus/src/nautilus/compiler/backends/amsjit/A64LoweringProvider.cpp",
+            "nautilus/src/nautilus/compiler/backends/amsjit/A64PostRAPeepholePass.cpp",
+        ],
+        "//conditions:default": [
+            "nautilus/src/nautilus/compiler/backends/amsjit/X64LoweringProvider.cpp",
+            "nautilus/src/nautilus/compiler/backends/amsjit/X64PostRAPeepholePass.cpp",
+        ],
+    }),
     hdrs = glob(["nautilus/include/**/*.h", "nautilus/include/**/*.hpp", "nautilus/include/**/*.inc", "nautilus/include/**/*.def", "nautilus/include/nautilus/**/*.h", "nautilus/include/nautilus/**/*.hpp", "nautilus/include/nautilus/**/*.inc", "nautilus/include/nautilus/**/*.def", "nautilus/src/**/*.h", "nautilus/src/**/*.hpp", "nautilus/src/**/*.inc", "nautilus/src/**/*.def", "third_party/asmjit/src/**/*.h", "third_party/asmjit/src/**/*.hpp", "third_party/asmjit/src/**/*.inc", "third_party/asmjit/src/**/*.def", "third_party/dyncall/dyncall/**/*.h", "third_party/dyncall/dyncall/**/*.hpp", "third_party/dyncall/dyncall/**/*.inc", "third_party/dyncall/dyncall/**/*.def", "third_party/dyncall/dyncallback/**/*.h", "third_party/dyncall/dyncallback/**/*.hpp", "third_party/dyncall/dyncallback/**/*.inc", "third_party/dyncall/dyncallback/**/*.def"], allow_empty = True) + [":config"],
     copts = [
         "-fpermissive",
@@ -471,6 +478,8 @@ cc_library(
         "nautilus/src/nautilus/compiler/backends/CompilationBackend.cpp",
         "nautilus/src/nautilus/compiler/backends/Executable.cpp",
         "nautilus/src/nautilus/compiler/backends/NativeClosure.cpp",
+        "nautilus/src/nautilus/compiler/backends/amsjit/A64LoweringProvider.cpp",
+        "nautilus/src/nautilus/compiler/backends/amsjit/A64PostRAPeepholePass.cpp",
         "nautilus/src/nautilus/compiler/backends/amsjit/AsmJitCompilationBackend.cpp",
         "nautilus/src/nautilus/compiler/backends/amsjit/AsmJitExecutable.cpp",
         "nautilus/src/nautilus/compiler/backends/amsjit/X64LoweringProvider.cpp",
