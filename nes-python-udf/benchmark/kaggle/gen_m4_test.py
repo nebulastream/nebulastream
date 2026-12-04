@@ -189,9 +189,10 @@ else:
 # frames (a multiple of S) that advance by S run the tracker and the vote over it. A window gives the rows of one slice: the last one that has H slices after it.
 slices = os.environ.get("M4_SLICES")
 if slices:
-    if not steps_window or not os.environ.get("M5_MODELS") or os.environ.get("M5_UDF_EXECUTION") != "INLINE":
-        sys.exit("M4_SLICES needs M4_STEPS_WINDOW (not used then), M5_MODELS and M5_UDF_EXECUTION=INLINE")
+    if not steps_window or not os.environ.get("M5_MODELS") or not os.environ.get("M5_UDF_EXECUTION"):
+        sys.exit("M4_SLICES needs M4_STEPS_WINDOW (not used then), M5_MODELS and M5_UDF_EXECUTION")
     SLICE, SLICE_WARM, COMBINED, AHEAD = (int(x) for x in slices.split(":"))
+    SLICE_SPLIT = os.environ.get("M5_UDF_EXECUTION") != "INLINE"
     if COMBINED % SLICE != 0 or AHEAD * SLICE >= COMBINED:
         sys.exit("M4_SLICES: N must be a multiple of S and more than H * S")
 
@@ -293,6 +294,10 @@ FROM explode_submission(
    {STEPS_WINDOW}){")" if udf_execution else ""}){STEPS_FILTER}
 """)
 if slices and not live and not dump_inputs:
+    # Table UDFs exist only as INLINE: with another execution, register_slice is a scalar UDF, and slice_rows makes the rows of register_rows.
+    SLICE_ROWS = (f"slice_rows((SELECT seg, s_start, UINT64({SLICE}) AS s_size, ASSERT_NOT_NULL(register_slice(win, s_start + UINT64({SLICE_WARM}))) AS slice_part\n"
+                  f"                     FROM (SELECT seg, start AS s_start, ") if SLICE_SPLIT else \
+        f"register_rows((SELECT seg, start AS s_start, UINT64({SLICE_WARM}) AS s_warm, UINT64({SLICE}) AS s_size, "
     # register_rows gives the time of a slice (its start + 2) and an empty row past the end of the window, so a window closes when its last slice comes.
     OUTER = f"""# Steps 3-5 in slices of {SLICE} frames with {SLICE_WARM} warm-up frames, combined over {COMBINED} frames ({AHEAD} slices after the one that gives rows).
 SELECT sub_frame, label, box_left, box_width, box_top, box_height
@@ -300,13 +305,13 @@ FROM explode_submission(
   (SELECT ASSERT_NOT_NULL(combine_slices(slices, c_start + UINT64({COMBINED + SLICE_WARM - SLICE - AHEAD * SLICE}), c_start + UINT64({COMBINED + SLICE_WARM - AHEAD * SLICE}))) AS sub
    FROM (SELECT start AS c_start, collect_slices(s_ts, part) AS slices
          FROM (SELECT seg, s_ts, part
-               FROM register_rows((SELECT seg, start AS s_start, UINT64({SLICE_WARM}) AS s_warm, UINT64({SLICE}) AS s_size, collect_window(fno, view, helmets, location, simmat, teamvec, packed) AS win
+               FROM {SLICE_ROWS}collect_window(fno, view, helmets, location, simmat, teamvec, packed) AS win
                      FROM (SELECT fno, fno + UINT64(100000) AS ts, {VIEW_COLUMN}{SEG_COLUMN or ", UINT64(0) AS seg"}, helmets, location, simmat, teamvec, packed
                            FROM (SELECT fno{V}, helmets, location, simmat, teamvec{STREAM_TS} FROM {MODELS})
                            INNER JOIN TABLE {TRACKING}
                            ON fno = t_frame{JOIN_TIME})
                      GROUP BY seg
-                     WINDOW SLIDING(ts, SIZE {SLICE + SLICE_WARM} MS, ADVANCE BY {SLICE} MS))))
+                     WINDOW SLIDING(ts, SIZE {SLICE + SLICE_WARM} MS, ADVANCE BY {SLICE} MS)){")" if SLICE_SPLIT else ""}))
          GROUP BY seg
          WINDOW SLIDING(s_ts, SIZE {COMBINED} MS, ADVANCE BY {SLICE} MS))))
 """
@@ -412,6 +417,9 @@ CREATE FUNCTION register_rows (win VARSIZED NOT NULL BYTES, s_start UINT64 NOT N
 CREATE AGGREGATE FUNCTION collect_slices (s_ts UINT64 NOT NULL, part VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_slices.collect_slices';
 CREATE FUNCTION combine_slices (slices VARSIZED NOT NULL BYTES, first UINT64 NOT NULL, last UINT64 NOT NULL) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_slices.combine_slices';
 """
+        if SLICE_SPLIT:
+            window_udfs = re.sub("CREATE FUNCTION register_rows .*", """CREATE FUNCTION register_slice (win VARSIZED NOT NULL BYTES, first UINT64 NOT NULL) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_slices.register_slice';
+CREATE FUNCTION slice_rows (slice_part VARSIZED NOT NULL BYTES, s_start UINT64 NOT NULL, s_size UINT64 NOT NULL) RETURNS TABLE (s_ts UINT64 NOT NULL, part VARSIZED NOT NULL) EXECUTION INLINE ENTRYPOINT 'kaggle_slice_rows.slice_rows';""", window_udfs)
     test = test.replace("CREATE FUNCTION pack_one ", window_udfs + "CREATE FUNCTION pack_one ", 1)
     # The query does not use these; as INLINE UDFs they would only cost compile time.
     unused = ("assign_video", "assign_ensemble", "hex_bytes", "resize_bicubic", "frame_boxes", "draw_boxes")

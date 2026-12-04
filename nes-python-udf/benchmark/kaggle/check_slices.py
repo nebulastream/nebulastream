@@ -8,6 +8,7 @@ import csv, os, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "udfs"))
 import kaggle_m4 as km
 import kaggle_slices as ks
+if os.environ.get("M5_UDF_NUMPY") == "1": import kaggle_numpy  # noqa: F401  (the functions written for NumPy, as CPython runs them in the query)
 import numpy as np
 
 first, last = (int(x) for x in sys.argv[1:3]) if len(sys.argv) > 2 else (200, 349)

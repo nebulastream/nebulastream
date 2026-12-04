@@ -24,6 +24,7 @@ from scipy.optimize import linear_sum_assignment
 
 import kaggle_detection as kd
 import kaggle_m4
+import kaggle_slices
 import kaggle_tracking as kt
 import kaggle_udfs
 
@@ -197,3 +198,5 @@ mapper_boxes7 = kaggle_m4.mapper_boxes7
 assign_window = kaggle_m4.assign_window
 pack_one = kaggle_m4.pack_one
 pack_add = kaggle_m4.pack_add
+register_slice = kaggle_slices.register_slice
+combine_slices = kaggle_slices.combine_slices
