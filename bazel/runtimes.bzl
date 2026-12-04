@@ -103,13 +103,29 @@ def _shell_quote(s):
     return "'" + s.replace("'", "'\\''") + "'"
 
 def _llvm_runtimes_impl(rctx):
-    clang = rctx.path(rctx.attr.clang)
-    ar = rctx.path(rctx.attr.ar)
+    # Repository rules run on the host: on macOS, the clang of LLVM's macOS release, of the same version as the
+    # toolchain's (the toolchain's clang is a Linux binary).
+    if rctx.os.name.startswith("mac"):
+        if not rctx.attr.clang_macos:
+            fail("no clang for macOS hosts")
+        clang = rctx.path(rctx.attr.clang_macos)
+        ar = rctx.path(rctx.attr.ar_macos)
+    else:
+        clang = rctx.path(rctx.attr.clang)
+        ar = rctx.path(rctx.attr.ar)
     sysroot = rctx.path(rctx.attr.sysroot).dirname
     llvm = rctx.path(rctx.attr.llvm_sources).dirname.dirname
     target = rctx.attr.target
     arch = target.split("-")[0]
-    common = ["--target=" + target, "--sysroot=" + str(sysroot), "-Wno-unused-command-line-argument"]
+    common = [
+        "--target=" + target,
+        "--sysroot=" + str(sysroot),
+        "-Wno-unused-command-line-argument",
+        # The same objects on every host (the paths of the sources are in the debug information).
+        "-ffile-prefix-map=%s=llvm-project" % llvm,
+        "-ffile-prefix-map=%s=sysroot" % sysroot,
+        "-ffile-prefix-map=%s=." % rctx.path("."),
+    ]
 
     # The compile commands, one script each, run in parallel below.
     commands = []
@@ -157,7 +173,7 @@ def _llvm_runtimes_impl(rctx):
     rctx.file("obj/crt/.keep", "")
     for i, command in enumerate(commands):
         rctx.file("obj/commands/%d.sh" % i, command + "\n", executable = False)
-    result = rctx.execute(["sh", "-c", "ls obj/commands/*.sh | xargs -P \"$(nproc)\" -n 1 sh"])
+    result = rctx.execute(["sh", "-c", "ls obj/commands/*.sh | xargs -P \"$(getconf _NPROCESSORS_ONLN)\" -n 1 sh"])
     if result.return_code != 0:
         fail("cannot compile LLVM's runtimes for {}:\n{}{}".format(target, result.stdout, result.stderr))
 
@@ -233,7 +249,10 @@ llvm_runtimes = repository_rule(
     doc = "LLVM's runtimes for a target, compiled with the toolchain's clang against the sysroot (see the file's documentation).",
     attrs = {
         "ar": attr.label(mandatory = True, allow_single_file = True),
+        "ar_macos": attr.label(allow_single_file = True),
         "clang": attr.label(mandatory = True, allow_single_file = True),
+        # The clang and ar of hosts with macOS.
+        "clang_macos": attr.label(allow_single_file = True),
         # A file in lib/clang/<version>/include of the LLVM release, for the builtin headers.
         "clang_include": attr.label(allow_single_file = True),
         # Build compiler-rt too, for a target whose runtimes the LLVM release does not have.
