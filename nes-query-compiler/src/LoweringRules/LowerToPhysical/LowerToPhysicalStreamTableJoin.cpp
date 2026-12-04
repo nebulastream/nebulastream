@@ -164,7 +164,7 @@ LoweringRuleResultSubgraph LowerToPhysicalStreamTableJoin::apply(LogicalOperator
 
 
     auto streamWrapper = std::make_shared<PhysicalOperatorWrapper>(
-        StreamTableJoinInputPhysicalOperator{},
+        PhysicalOperator{StreamTableJoinInputPhysicalOperator{}, describe(logicalOperator)},
         streamSchema,
         streamSchema,
         memoryLayout,
@@ -174,7 +174,7 @@ LoweringRuleResultSubgraph LowerToPhysicalStreamTableJoin::apply(LogicalOperator
         PhysicalOperatorWrapper::PipelineLocation::INTERMEDIATE);
 
     auto tableWrapper = std::make_shared<PhysicalOperatorWrapper>(
-        StreamTableJoinInputPhysicalOperator{},
+        PhysicalOperator{StreamTableJoinInputPhysicalOperator{}, describe(logicalOperator)},
         tableSchema,
         tableSchema,
         memoryLayout,
@@ -184,7 +184,7 @@ LoweringRuleResultSubgraph LowerToPhysicalStreamTableJoin::apply(LogicalOperator
         PhysicalOperatorWrapper::PipelineLocation::INTERMEDIATE);
 
     auto joinWrapper = std::make_shared<PhysicalOperatorWrapper>(
-        StreamTableJoinPhysicalOperator{
+        PhysicalOperator{StreamTableJoinPhysicalOperator{
             handlerId,
             std::move(physicalJoinFunction),
             std::move(tableIndex),
@@ -194,7 +194,7 @@ LoweringRuleResultSubgraph LowerToPhysicalStreamTableJoin::apply(LogicalOperator
             std::move(streamTupleLayout),
             std::move(tableTupleLayout),
             std::move(streamTimeFunction),
-            std::move(tableTimeFunction)},
+            std::move(tableTimeFunction)}, describe(logicalOperator)},
         outputSchema,
         outputSchema,
         memoryLayout,

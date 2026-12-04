@@ -68,7 +68,7 @@ LoweringRuleResultSubgraph LowerToPhysicalUDF::apply(LogicalOperator logicalOper
     const auto physicalOutputSchema = createPhysicalOutputSchema(logicalOperator.getTraitSet());
     const auto physicalInputSchema = createPhysicalOutputSchema(udfOperator.get().getChildren().at(0).getTraitSet());
     const auto wrapper = std::make_shared<PhysicalOperatorWrapper>(
-        physicalOperator,
+        PhysicalOperator{physicalOperator, describe(logicalOperator)},
         physicalInputSchema,
         physicalOutputSchema,
         memoryLayoutType,

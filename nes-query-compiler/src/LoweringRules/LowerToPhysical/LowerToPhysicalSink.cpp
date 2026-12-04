@@ -141,12 +141,12 @@ LoweringRuleResultSubgraph LowerToPhysicalSink::apply(LogicalOperator logicalOpe
         const auto batchSchema = Schema<QualifiedUnboundField, Ordered>{traitSet.get<FieldOrderingTrait>()->getOrderedFields()};
         const auto handlerId = getNextOperatorHandlerId();
         auto emit = std::make_shared<PhysicalOperatorWrapper>(
-            EmitPhysicalOperator(
+            PhysicalOperator{EmitPhysicalOperator(
                 handlerId,
                 LowerSchemaProvider::lowerSchemaToArrow(
                     conf.operatorBufferSize,
                     batchSchema,
-                    hasTrait<RowFieldsTrait>(traitSet) ? traitSet.get<RowFieldsTrait>()->positions : std::vector<uint64_t>{})),
+                    hasTrait<RowFieldsTrait>(traitSet) ? traitSet.get<RowFieldsTrait>()->positions : std::vector<uint64_t>{})), OperatorDescription{"ARROW"}},
             inputSchemaWithRedirections,
             batchSchema,
             memoryLayoutType,
@@ -165,7 +165,7 @@ LoweringRuleResultSubgraph LowerToPhysicalSink::apply(LogicalOperator logicalOpe
         const auto batchSchema = Schema<QualifiedUnboundField, Ordered>{traitSet.get<FieldOrderingTrait>()->getOrderedFields()};
         const auto handlerId = getNextOperatorHandlerId();
         auto emit = std::make_shared<PhysicalOperatorWrapper>(
-            EmitPhysicalOperator(handlerId, LowerSchemaProvider::lowerSchema(conf.operatorBufferSize, batchSchema, MemoryLayoutType::ROW_LAYOUT)),
+            PhysicalOperator{EmitPhysicalOperator(handlerId, LowerSchemaProvider::lowerSchema(conf.operatorBufferSize, batchSchema, MemoryLayoutType::ROW_LAYOUT)), OperatorDescription{"NATIVE"}},
             inputSchemaWithRedirections,
             batchSchema,
             memoryLayoutType,

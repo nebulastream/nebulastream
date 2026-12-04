@@ -79,13 +79,13 @@ LoweringRuleResultSubgraph LowerToPhysicalSource::apply(LogicalOperator logicalO
     if (source->getSourceDescriptor().getSourceType() == PythonProcessType)
     {
         auto scan = std::make_shared<PhysicalOperatorWrapper>(
-            ScanPhysicalOperator(
+            PhysicalOperator{ScanPhysicalOperator(
                 LowerSchemaProvider::lowerSchemaToArrow(
                     conf.operatorBufferSize,
                     outputSchema,
                     hasTrait<RowFieldsTrait>(traitSet) ? traitSet.get<RowFieldsTrait>()->positions : std::vector<uint64_t>{}),
                 outputSchema | std::views::transform([](const auto& field) { return field.getFullyQualifiedName(); })
-                    | std::ranges::to<std::vector>()),
+                    | std::ranges::to<std::vector>()), OperatorDescription{"ARROW"}},
             outputSchema,
             outputSchema,
             MemoryLayoutType::ARROW_LAYOUT,

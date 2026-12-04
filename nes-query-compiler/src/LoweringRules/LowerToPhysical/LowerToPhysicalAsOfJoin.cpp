@@ -142,7 +142,7 @@ LoweringRuleResultSubgraph LowerToPhysicalAsOfJoin::apply(LogicalOperator logica
         .entryLayout = std::move(entryLayout),
         .sortKeyLayout = std::make_shared<DefaultBTreeTupleLayout>(Schema<QualifiedUnboundField, Ordered>{sortFields})};
     auto leftWrapper = std::make_shared<PhysicalOperatorWrapper>(
-        AsOfJoinInputPhysicalOperator{},
+        PhysicalOperator{AsOfJoinInputPhysicalOperator{}, describe(logicalOperator)},
         leftSchema,
         leftSchema,
         memoryLayout,
@@ -151,7 +151,7 @@ LoweringRuleResultSubgraph LowerToPhysicalAsOfJoin::apply(LogicalOperator logica
         handler,
         PhysicalOperatorWrapper::PipelineLocation::INTERMEDIATE);
     auto rightWrapper = std::make_shared<PhysicalOperatorWrapper>(
-        AsOfJoinInputPhysicalOperator{},
+        PhysicalOperator{AsOfJoinInputPhysicalOperator{}, describe(logicalOperator)},
         rightSchema,
         rightSchema,
         memoryLayout,
@@ -161,7 +161,7 @@ LoweringRuleResultSubgraph LowerToPhysicalAsOfJoin::apply(LogicalOperator logica
         PhysicalOperatorWrapper::PipelineLocation::INTERMEDIATE);
 
     const auto joinWrapper = std::make_shared<PhysicalOperatorWrapper>(
-        AsOfJoinPhysicalOperator{
+        PhysicalOperator{AsOfJoinPhysicalOperator{
             handlerId,
             std::move(index),
             std::move(pendingRows),
@@ -170,7 +170,7 @@ LoweringRuleResultSubgraph LowerToPhysicalAsOfJoin::apply(LogicalOperator logica
             std::move(leftTupleLayout),
             std::move(rightTupleLayout),
             std::move(leftTimeFunction),
-            std::move(rightTimeFunction)},
+            std::move(rightTimeFunction)}, describe(logicalOperator)},
         outputSchema,
         outputSchema,
         memoryLayout,

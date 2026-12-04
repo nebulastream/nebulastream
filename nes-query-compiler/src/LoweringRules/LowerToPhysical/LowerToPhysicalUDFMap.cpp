@@ -132,7 +132,7 @@ LoweringRuleResultSubgraph LowerToPhysicalUDFMap::apply(LogicalOperator logicalO
         const auto handlerId = getNextOperatorHandlerId();
         const auto batch = LowerSchemaProvider::lowerSchemaToArrow(conf.operatorBufferSize, outputSchema, rowFields);
         auto emit = std::make_shared<PhysicalOperatorWrapper>(
-            EmitPhysicalOperator(handlerId, batch),
+            PhysicalOperator{EmitPhysicalOperator(handlerId, batch), OperatorDescription{"ARROW"}},
             inputSchema,
             outputSchema,
             memoryLayoutType,
@@ -141,10 +141,10 @@ LoweringRuleResultSubgraph LowerToPhysicalUDFMap::apply(LogicalOperator logicalO
             std::make_shared<EmitOperatorHandler>(),
             PhysicalOperatorWrapper::PipelineLocation::EMIT);
         auto scan = std::make_shared<PhysicalOperatorWrapper>(
-            ScanPhysicalOperator(
+            PhysicalOperator{ScanPhysicalOperator(
                 batch,
                 outputSchema | std::views::transform([](const auto& field) { return field.getFullyQualifiedName(); })
-                    | std::ranges::to<std::vector>()),
+                    | std::ranges::to<std::vector>()), OperatorDescription{"ARROW"}},
             outputSchema,
             outputSchema,
             MemoryLayoutType::ARROW_LAYOUT,
@@ -173,7 +173,7 @@ LoweringRuleResultSubgraph LowerToPhysicalUDFMap::apply(LogicalOperator logicalO
     {
         if (conf.inProcessUdfCalls == InProcessUdfCalls::BATCH)
         {
-            return UDFMapBatchPhysicalOperator(
+            return PhysicalOperator{UDFMapBatchPhysicalOperator(
                 std::move(arguments),
                 results
                     | std::views::transform([](const auto& result)
@@ -185,9 +185,9 @@ LoweringRuleResultSubgraph LowerToPhysicalUDFMap::apply(LogicalOperator logicalO
                     conf.operatorBufferSize, batchFields | std::ranges::to<Schema<QualifiedUnboundField, Ordered>>())),
                 outputSchema | std::views::transform([](const auto& field) { return field.getFullyQualifiedName(); })
                     | std::ranges::to<std::vector>(),
-                conf.inProcessUdfFusion);
+                conf.inProcessUdfFusion), describe(logicalOperator)};
         }
-        return UDFMapPhysicalOperator(
+        return PhysicalOperator{UDFMapPhysicalOperator(
             arguments
                 | std::views::transform(
                     [](const auto& argument)
@@ -196,7 +196,7 @@ LoweringRuleResultSubgraph LowerToPhysicalUDFMap::apply(LogicalOperator logicalO
             std::move(results),
             descriptors,
             interpreter,
-            conf.inProcessUdfFusion);
+            conf.inProcessUdfFusion), describe(logicalOperator)};
     }();
 
     const auto wrapper = std::make_shared<PhysicalOperatorWrapper>(
