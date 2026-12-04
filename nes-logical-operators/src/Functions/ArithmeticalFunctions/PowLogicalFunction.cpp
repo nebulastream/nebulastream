@@ -102,7 +102,7 @@ LogicalFunctionRegistryReturnType PowLogicalFunction::createPow(LogicalFunctionR
 {
     if (arguments.children.size() != 2)
     {
-        throw CannotDeserialize("Function requires exactly two children, but got {}", arguments.children.size());
+        throw InvalidQuerySyntax("Function requires exactly two children, but got {}", arguments.children.size());
     }
     return PowLogicalFunction(arguments.children[0], arguments.children[1]);
 }
