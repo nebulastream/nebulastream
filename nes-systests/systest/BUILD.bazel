@@ -370,7 +370,7 @@ cc_binary(
 nes_bats_test(
     name = "systest-remote-test",
     bats_file = "remote-test/distributed.bats",
-    data = ["//nes-systests:data"] + glob(["remote-test/**"], exclude = ["remote-test/distributed.bats"]),
+    data = ["//nes-systests:data"],
     docker = True,
     env = {"DATADIR": "nes-systests/testdata"},
 )
