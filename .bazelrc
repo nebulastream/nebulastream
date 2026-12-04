@@ -84,12 +84,15 @@ test --test_output=errors
 # The git commit for BuildInfo.hpp; only stamped targets (stamp = 1) read it.
 build --workspace_status_command=bazel/workspace_status.sh
 
+# Output directories named after the target platform (bazel-out/linux_aarch64-*): --config=arm64 and the images'
+# platform transitions (docker/BUILD.bazel) share their outputs, and so their cache entries (output paths are part of
+# the actions' keys). Without it, a transition gets a directory with a hash of its options, and every action runs again.
+build --experimental_platform_in_output_dir
+
 # --- Cross compilation --------------------------------------------------------------------------------------------
 # --config=arm64: binaries for Linux on 64-bit ARM, built on x86_64 (the tools of the build stay x86_64). The binaries
 # do not run on the build machine: build them, do not test them.
 build:arm64 --platforms=//bazel/platforms:linux_aarch64
-# Outputs of their own (bazel-out/aarch64-*), next to the x86_64 outputs.
-build:arm64 --experimental_platform_in_output_dir
 
 # --- Buildbarn (bazel/buildbarn) ------------------------------------------------------------------------------------
 # --config=remote: the actions run on the workers; --config=remote-cache: they run locally, results are shared. The endpoint
