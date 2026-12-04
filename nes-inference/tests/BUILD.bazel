@@ -28,7 +28,8 @@ cc_test(
     linkopts = [
         "-ldl",
     ],
-    data = glob(["testdata/**"]),
+    data = glob(["testdata/**"]) + ["//bazel/python:ovc"],
+    env = {"PATH": "bazel/python:/usr/local/bin:/usr/bin:/bin"},
     deps = [
         "//bazel:defines",
         "//grpc",
@@ -80,7 +81,8 @@ cc_test(
     linkopts = [
         "-ldl",
     ],
-    data = glob(["testdata/**"]),
+    data = glob(["testdata/**"]) + ["//bazel/python:ovc"],
+    env = {"PATH": "bazel/python:/usr/local/bin:/usr/bin:/bin"},
     deps = [
         "//bazel:defines",
         "//grpc",
@@ -130,7 +132,8 @@ cc_test(
     linkopts = [
         "-ldl",
     ],
-    data = glob(["testdata/**"]),
+    data = glob(["testdata/**"]) + ["//bazel/python:ovc"],
+    env = {"PATH": "bazel/python:/usr/local/bin:/usr/bin:/bin"},
     deps = [
         "//bazel:defines",
         "//grpc",
