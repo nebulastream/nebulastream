@@ -27,11 +27,11 @@ TEST(BatchesInFlightTest, OneBatchUntilTheFirstAnswerCameQuickly)
 {
     const BatchesInFlight::Clock::time_point start{};
     BatchesInFlight batches{8};
-    EXPECT_EQ(batches.limit(), 1);
+    EXPECT_EQ(batches.limit(start), 1);
     batches.sent(true, start);
-    EXPECT_EQ(batches.limit(), 1);
+    EXPECT_EQ(batches.limit(start), 1);
     batches.answered(start + 1ms);
-    EXPECT_EQ(batches.limit(), 8);
+    EXPECT_EQ(batches.limit(start + 1ms), 8);
 }
 
 /// The time of a batch counts from when the process starts with it, not from when it was sent.
@@ -44,9 +44,9 @@ TEST(BatchesInFlightTest, WaitingBehindAnotherBatchIsNotPartOfTheTime)
     batches.sent(true, start + 100ms);
     batches.sent(false, start + 100ms);
     batches.answered(start + 108ms);
-    EXPECT_EQ(batches.limit(), 8);
+    EXPECT_EQ(batches.limit(start + 108ms), 8);
     batches.answered(start + 116ms);
-    EXPECT_EQ(batches.limit(), 8);
+    EXPECT_EQ(batches.limit(start + 116ms), 8);
 }
 
 TEST(BatchesInFlightTest, ALongBatchLimitsTheProcessToOneAgain)
@@ -57,7 +57,19 @@ TEST(BatchesInFlightTest, ALongBatchLimitsTheProcessToOneAgain)
     batches.answered(start + 1ms);
     batches.sent(true, start + 1ms);
     batches.answered(start + 2s);
-    EXPECT_EQ(batches.limit(), 1);
+    EXPECT_EQ(batches.limit(start + 2s), 1);
+}
+
+/// For example the window after an empty one: the process answered the empty one at once, but works on this one for seconds.
+TEST(BatchesInFlightTest, NoMoreBatchesWhileALongOneRunsAfterAQuickOne)
+{
+    const BatchesInFlight::Clock::time_point start{};
+    BatchesInFlight batches{8};
+    batches.sent(true, start);
+    batches.answered(start + 1ms);
+    batches.sent(true, start + 500ms);
+    EXPECT_EQ(batches.limit(start + 501ms), 8);
+    EXPECT_EQ(batches.limit(start + 600ms), 1);
 }
 }
 }

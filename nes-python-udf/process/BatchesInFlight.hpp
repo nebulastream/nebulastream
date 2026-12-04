@@ -22,7 +22,8 @@ namespace NES
 
 /// How many batches a UDF process may hold at a time. Batches that it gets in advance keep it from running dry between short batches. With
 /// long ones they only wait behind the current batch while other processes are idle, for example if a row is a window of video frames that
-/// the UDF works on for seconds. So a process gets more than one batch only after it answered one quickly.
+/// the UDF works on for seconds. So a process gets more than one batch only after it answered one quickly, and only while its current batch
+/// may still be a quick one: one empty window between long ones must not let the next ones queue behind each other.
 class BatchesInFlight
 {
 public:
@@ -33,7 +34,7 @@ public:
 
     explicit BatchesInFlight(const size_t max) : max(max) { }
 
-    [[nodiscard]] size_t limit() const { return quick ? max : 1; }
+    [[nodiscard]] size_t limit(const Clock::time_point now) const { return quick && now - started < LONG_BATCH ? max : 1; }
 
     /// The process got a batch; `first` if it had none before, so that it starts with this one now.
     void sent(const bool first, const Clock::time_point now)

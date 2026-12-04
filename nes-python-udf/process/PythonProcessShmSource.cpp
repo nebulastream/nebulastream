@@ -318,7 +318,7 @@ bool PythonProcessShmSource::feedProcesses()
     {
         bool sentToProcess = false;
         bool drained = false;
-        while (process->inFlight.size() < process->batches.limit())
+        while (process->inFlight.size() < process->batches.limit(BatchesInFlight::Clock::now()))
         {
             if (!takeInput())
             {

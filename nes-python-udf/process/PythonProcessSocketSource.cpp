@@ -162,7 +162,7 @@ bool PythonProcessSocketSource::feedProcesses()
     for (auto& process : processes)
     {
         /// The next batch goes out once the one before it is sent whole, so that it waits in the socket while the process works.
-        while (process->inFlight.size() < process->batches.limit() && process->sending.empty())
+        while (process->inFlight.size() < process->batches.limit(BatchesInFlight::Clock::now()) && process->sending.empty())
         {
             auto [input, ended] = channel->tryPop();
             if (!input)
