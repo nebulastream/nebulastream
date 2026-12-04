@@ -96,11 +96,18 @@ def register_slice(window, first):
     return _pack(out)
 
 
+def register_rows(window, start, warm, size):
+    """register_slice as a table UDF, with the time of the rows for the window that combines the slices: first the slice, then an empty row with a time past
+    the end of that window (and before the next slice), so that the window closes at once and does not wait for the next slice."""
+    yield int(start) + 2, register_slice(window, int(start) + int(warm))
+    yield int(start) + int(size) + 1, b""
+
+
 def collect_slices(state):
-    """The slices of a window in the order of their start, as one pack."""
+    """The slices of a window in the order of their time, as one pack."""
     rows = state.rows
-    starts = rows.s_start
-    order = sorted(range(len(starts)), key=lambda i: int(starts[i]))
+    times = rows.s_ts
+    order = sorted([i for i in range(len(times)) if len(rows.part[i]) > 0], key=lambda i: int(times[i]))
     return _pack([rows.part[i] for i in order])
 
 

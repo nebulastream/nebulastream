@@ -29,7 +29,7 @@ def window(begin, end):
 class Rows: pass
 class State: pass
 def combine(slices, begin, end):
-    state = State(); state.rows = Rows(); state.rows.s_start = [s for s, _ in slices]; state.rows.part = [p for _, p in slices]
+    state = State(); state.rows = Rows(); state.rows.s_ts = [s for s, _ in slices]; state.rows.part = [p for _, p in slices]
     return ks.combine_slices(ks.collect_slices(state), begin + ks.AXIS, end + ks.AXIS)
 
 

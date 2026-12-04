@@ -293,21 +293,20 @@ FROM explode_submission(
    {STEPS_WINDOW}){")" if udf_execution else ""}){STEPS_FILTER}
 """)
 if slices and not live and not dump_inputs:
-    # The result of a window aggregation has the start of its window as watermark, and a window closes when the watermark is past its end. So the windows of the
-    # second level use the start of the slice minus 2 S as time: they close when their last slice comes.
+    # register_rows gives the time of a slice (its start + 2) and an empty row past the end of the window, so a window closes when its last slice comes.
     OUTER = f"""# Steps 3-5 in slices of {SLICE} frames with {SLICE_WARM} warm-up frames, combined over {COMBINED} frames ({AHEAD} slices after the one that gives rows).
 SELECT sub_frame, label, box_left, box_width, box_top, box_height
 FROM explode_submission(
-  (SELECT ASSERT_NOT_NULL(combine_slices(slices, c_start + UINT64({COMBINED + SLICE_WARM + SLICE - AHEAD * SLICE}), c_start + UINT64({COMBINED + SLICE_WARM + 2 * SLICE - AHEAD * SLICE}))) AS sub
-   FROM (SELECT start AS c_start, collect_slices(s_start, part) AS slices
-         FROM (SELECT seg, s_start, s_start - UINT64({2 * SLICE}) AS s_ts, ASSERT_NOT_NULL(register_slice(win, s_start + UINT64({SLICE_WARM}))) AS part
-               FROM (SELECT seg, start AS s_start, collect_window(fno, view, helmets, location, simmat, teamvec, packed) AS win
+  (SELECT ASSERT_NOT_NULL(combine_slices(slices, c_start + UINT64({COMBINED + SLICE_WARM - SLICE - AHEAD * SLICE}), c_start + UINT64({COMBINED + SLICE_WARM - AHEAD * SLICE}))) AS sub
+   FROM (SELECT start AS c_start, collect_slices(s_ts, part) AS slices
+         FROM (SELECT seg, s_ts, part
+               FROM register_rows((SELECT seg, start AS s_start, UINT64({SLICE_WARM}) AS s_warm, UINT64({SLICE}) AS s_size, collect_window(fno, view, helmets, location, simmat, teamvec, packed) AS win
                      FROM (SELECT fno, fno + UINT64(100000) AS ts, {VIEW_COLUMN}{SEG_COLUMN or ", UINT64(0) AS seg"}, helmets, location, simmat, teamvec, packed
                            FROM (SELECT fno{V}, helmets, location, simmat, teamvec{STREAM_TS} FROM {MODELS})
                            INNER JOIN TABLE {TRACKING}
                            ON fno = t_frame{JOIN_TIME})
                      GROUP BY seg
-                     WINDOW SLIDING(ts, SIZE {SLICE + SLICE_WARM} MS, ADVANCE BY {SLICE} MS)))
+                     WINDOW SLIDING(ts, SIZE {SLICE + SLICE_WARM} MS, ADVANCE BY {SLICE} MS))))
          GROUP BY seg
          WINDOW SLIDING(s_ts, SIZE {COMBINED} MS, ADVANCE BY {SLICE} MS))))
 """
@@ -409,8 +408,8 @@ CREATE FUNCTION assign_window (win VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXE
 """
     if slices:
         window_udfs = window_udfs.split("\n")[0] + """
-CREATE FUNCTION register_slice (win VARSIZED NOT NULL BYTES, first UINT64 NOT NULL) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_slices.register_slice';
-CREATE AGGREGATE FUNCTION collect_slices (s_start UINT64 NOT NULL, part VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_slices.collect_slices';
+CREATE FUNCTION register_rows (win VARSIZED NOT NULL BYTES, s_start UINT64 NOT NULL, s_warm UINT64 NOT NULL, s_size UINT64 NOT NULL) RETURNS TABLE (s_ts UINT64 NOT NULL, part VARSIZED NOT NULL) EXECUTION INLINE ENTRYPOINT 'kaggle_slices.register_rows';
+CREATE AGGREGATE FUNCTION collect_slices (s_ts UINT64 NOT NULL, part VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_slices.collect_slices';
 CREATE FUNCTION combine_slices (slices VARSIZED NOT NULL BYTES, first UINT64 NOT NULL, last UINT64 NOT NULL) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_slices.combine_slices';
 """
     test = test.replace("CREATE FUNCTION pack_one ", window_udfs + "CREATE FUNCTION pack_one ", 1)
