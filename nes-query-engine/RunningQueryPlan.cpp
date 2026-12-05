@@ -25,6 +25,8 @@
 #include <utility>
 #include <vector>
 #include <Identifiers/Identifiers.hpp>
+#include <Pipelines/CompiledExecutablePipelineStage.hpp>
+#include <Runtime/Execution/OperatorHandler.hpp>
 #include <Sources/SourceHandle.hpp>
 #include <Sources/SourceReturnType.hpp>
 #include <absl/functional/any_invocable.h>
@@ -119,6 +121,158 @@ RunningQueryPlanNode::~RunningQueryPlanNode()
     assert(!requiresTermination && "Node was destroyed without termination. This should not happen");
 }
 
+bool RunningQueryPlanNode::attempt(const TupleBuffer& buffer)
+{
+    switch (checkpointStrategy)
+    {
+        case CheckpointStrategy::NO_CHECKPOINT:
+            return true;
+        case CheckpointStrategy::ALIGNED_CHECKPOINT: {
+            const auto bufferEpoch = std::get<1>(buffer.getCheckpointStamp());
+            /// If the pipeline epoch is not set, the first buffer attempted by the pipeline sets it.
+            /// TODO: This is not fully safe for arbitrary out of order processing. If a buffer of a later epoch overtakes the buffers of
+            /// the epoch that should come next, the pipeline epoch is set to the later epoch and the earlier buffers are repeated forever.
+            auto expected = UNSET_CHECKPOINT_EPOCH;
+            if (currentCheckpointEpoch.compare_exchange_strong(expected, bufferEpoch))
+            {
+                return true;
+            }
+            return expected == bufferEpoch;
+        }
+    }
+    std::unreachable();
+}
+
+void RunningQueryPlanNode::onComplete(const TupleBuffer& buffer)
+{
+    if (!epochCompletionTracker)
+    {
+        /// Checkpointing is disabled for this pipeline.
+        return;
+    }
+    const auto [originId, epoch, timestamp, lastInEpoch] = buffer.getCheckpointStamp();
+    epochCompletionTracker->insert(originId, timestamp, lastInEpoch);
+    checkEpochCompletion();
+}
+
+void RunningQueryPlanNode::onParentStop(const uint64_t parentOriginId)
+{
+    --numberOfParentPipelines;
+    if (epochCompletionTracker)
+    {
+        /// The stopped parent no longer contributes to any epoch, so its origin id must not be counted as known either.
+        epochCompletionTracker->remove(parentOriginId);
+        /// Fewer origin ids are expected now, so the current epoch may have become complete without any further buffer.
+        checkEpochCompletion();
+    }
+}
+
+void RunningQueryPlanNode::checkEpochCompletion()
+{
+    /// Several threads may observe the completed epoch at the same time, only the one that claims it enters.
+    if (epochCompletionTracker->allComplete(expectedCheckpointOrigins()) && !epochCompletionClaimed.exchange(true))
+    {
+        if (operatorHandlers.empty())
+        {
+            /// No operator handler takes a checkpoint for this pipeline, so the epoch is completed right away.
+            startNewEpoch();
+            return;
+        }
+        for (const auto& handler : operatorHandlers)
+        {
+            handler->enqueuePendingPipeline(this, weak_from_this());
+        }
+    }
+}
+
+void RunningQueryPlanNode::onStart()
+{
+    /// Every pipeline stamps its emitted buffers with its own origin id, so each parent contributes one checkpoint origin id.
+    for (const auto& successor : successors)
+    {
+        ++successor->numberOfParentPipelines;
+    }
+    registeredWithSuccessors = true;
+
+    if (!epochCompletionTracker)
+    {
+        /// Checkpointing is disabled for this pipeline.
+        return;
+    }
+    for (const auto& handler : operatorHandlers)
+    {
+        handler->registerReferencingPipeline();
+    }
+    registeredWithHandlers = true;
+}
+
+void RunningQueryPlanNode::onStop()
+{
+    /// Only once, and only if the pipeline was counted as parent during start.
+    if (registeredWithSuccessors.exchange(false))
+    {
+        for (const auto& successor : successors)
+        {
+            successor->onParentStop(checkpointOriginId);
+        }
+    }
+
+    /// Only unregister once, and only if the pipeline was registered (it may be stopped without ever being started).
+    if (!registeredWithHandlers.exchange(false))
+    {
+        return;
+    }
+    for (const auto& handler : operatorHandlers)
+    {
+        handler->unregisterReferencingPipeline(this);
+    }
+}
+
+size_t RunningQueryPlanNode::expectedCheckpointOrigins() const
+{
+    /// Assumption: every network sink has exactly one parent pipeline, so a pipeline fed by a source sees exactly one origin id.
+    return std::max<size_t>(numberOfParentPipelines.load(), 1);
+}
+
+std::vector<std::shared_ptr<OperatorHandler>> RunningQueryPlanNode::collectOperatorHandlers(const ExecutablePipelineStage& stage)
+{
+    const auto* compiledStage = dynamic_cast<const CompiledExecutablePipelineStage*>(&stage);
+    if (compiledStage == nullptr)
+    {
+        return {};
+    }
+    return compiledStage->getOperatorHandlers() | std::views::values | std::ranges::to<std::vector>();
+}
+
+void RunningQueryPlanNode::onEpochComplete()
+{
+    /// Every referenced operator handler calls onEpochComplete after its checkpoint. Only the last call starts the new epoch.
+    if (receivedEpochCompletions.fetch_add(1) + 1 < operatorHandlers.size())
+    {
+        return;
+    }
+    receivedEpochCompletions = 0;
+    startNewEpoch();
+}
+
+void RunningQueryPlanNode::startNewEpoch()
+{
+    if (epochCompletionTracker)
+    {
+        epochCompletionTracker->reset();
+    }
+    nextCheckpointEpochTs = 0;
+    currentCheckpointEpoch = UNSET_CHECKPOINT_EPOCH;
+    /// Released last, so that no thread can claim the completion again based on the progress of the finished epoch.
+    epochCompletionClaimed = false;
+}
+
+CheckpointStamp RunningQueryPlanNode::nextCheckpointStamp()
+{
+    const auto epoch = currentCheckpointEpoch.load();
+    return CheckpointStamp{checkpointOriginId, epoch == UNSET_CHECKPOINT_EPOCH ? 0 : epoch, nextCheckpointEpochTs.fetch_add(1), false};
+}
+
 void RunningQueryPlanNode::fail(Exception exception) const
 {
     unregisterWithError(std::move(exception));
@@ -151,6 +305,7 @@ std::
         auto node = RunningQueryPlanNode::create(
             queryId,
             pipeline->id,
+            pipeline->checkpointStrategy,
             emitter,
             std::move(successors),
             std::move(pipeline->stage),

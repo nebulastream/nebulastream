@@ -14,13 +14,19 @@
 
 #pragma once
 #include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <functional>
 #include <memory>
+#include <random>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 #include <Identifiers/Identifiers.hpp>
+#include <Runtime/Execution/OperatorHandler.hpp>
 #include <Runtime/TupleBuffer.hpp>
+#include <Sequencing/EpochCompletionTracker.hpp>
 #include <Util/CheckpointStrategy.hpp>
 #include <folly/Synchronized.h>
 #include <Callback.hpp>
@@ -44,7 +50,7 @@ struct RunningQueryPlan;
 /// is terminated. Nodes in the running query plan contain forward reference counts, if the lifetime of a node ends
 /// the reference count of the successor nodes is decremented, potentially causing them to be destroyed as well.
 /// This also guarantees, that a node will always be alive if any of its predecessors is alive.
-struct RunningQueryPlanNode
+struct RunningQueryPlanNode final : CheckpointParticipant, std::enable_shared_from_this<RunningQueryPlanNode>
 {
     struct RunningQueryPlanNodeDeleter
     {
@@ -66,7 +72,7 @@ struct RunningQueryPlanNode
         CallbackRef setupCallback);
 
 
-    ~RunningQueryPlanNode();
+    ~RunningQueryPlanNode() override;
 
     RunningQueryPlanNode(
         PipelineId id,
@@ -81,10 +87,44 @@ struct RunningQueryPlanNode
         , stage(std::move(stage))
         , unregisterWithError(std::move(unregisterWithError))
         , planRef(std::move(planRef))
+        , checkpointOriginId(randomCheckpointOriginId())
+        , epochCompletionTracker(
+              checkpointStrategy == CheckpointStrategy::ALIGNED_CHECKPOINT ? std::make_unique<Sequencing::EpochCompletionTracker>() : nullptr)
+        , operatorHandlers(collectOperatorHandlers(*this->stage))
     {
     }
 
     void fail(Exception exception) const;
+
+    /// Returns true if the buffer may be processed by this pipeline now. Pipelines without checkpointing accept every buffer.
+    /// With aligned checkpointing, the buffer's checkpoint epoch has to equal the pipeline's current checkpoint epoch.
+    /// If the pipeline epoch is not set, it is set to the epoch of the buffer.
+    [[nodiscard]] bool attempt(const TupleBuffer& buffer);
+
+    /// Called once the pipeline was started. Registers the pipeline as parent of its successors and with all operator handlers it references.
+    void onStart();
+
+    /// Called by a parent pipeline when it stops. Decrements the number of parent pipelines, forgets the parent's checkpoint origin id
+    /// and re-checks whether the epoch is complete.
+    void onParentStop(uint64_t parentOriginId);
+
+    /// Number of checkpoint origin ids whose epochs have to complete before the pipeline's epoch is complete.
+    [[nodiscard]] size_t expectedCheckpointOrigins() const;
+
+    /// Called once the pipeline was stopped. Unregisters the pipeline as parent of its successors and from all operator handlers it references.
+    void onStop();
+
+    /// Called once the pipeline finished executing the buffer. Records the buffer's checkpoint stamp and detects completed epochs.
+    void onComplete(const TupleBuffer& buffer);
+
+    /// Called by every operator handler referenced by the pipeline once it took the checkpoint of the completed epoch.
+    /// The pipeline waits for one call per referenced operator handler, then starts a new epoch.
+    void onEpochComplete() override;
+
+    /// Returns the checkpoint stamp for the next buffer emitted by this pipeline: its origin id, the pipeline epoch and the next timestamp.
+    [[nodiscard]] CheckpointStamp nextCheckpointStamp();
+
+    static constexpr uint64_t UNSET_CHECKPOINT_EPOCH = std::numeric_limits<uint64_t>::max();
 
     PipelineId id;
     CheckpointStrategy checkpointStrategy;
@@ -96,6 +136,45 @@ struct RunningQueryPlanNode
 
     std::function<void(Exception)> unregisterWithError;
     CallbackRef planRef;
+
+    uint64_t checkpointOriginId;
+    /// Next checkpoint_epoch_ts this pipeline assigns to an emitted buffer. Starts at 0 in every epoch.
+    std::atomic<uint64_t> nextCheckpointEpochTs = 0;
+    /// Checkpoint epoch this pipeline currently accepts buffers of, and assigns to the buffers it emits.
+    /// UNSET_CHECKPOINT_EPOCH until the first buffer of an epoch is attempted.
+    std::atomic<uint64_t> currentCheckpointEpoch = UNSET_CHECKPOINT_EPOCH;
+    /// Tracks which checkpoint stamps of the current epoch were processed. Only exists with aligned checkpointing.
+    std::unique_ptr<Sequencing::EpochCompletionTracker> epochCompletionTracker;
+    /// Set by the single thread that detects the completion of the current epoch.
+    std::atomic_bool epochCompletionClaimed = false;
+    /// Operator handlers referenced by the pipeline (empty if the stage is not a compiled pipeline stage).
+    std::vector<std::shared_ptr<OperatorHandler>> operatorHandlers;
+    /// Number of started pipelines that emit into this pipeline. Incremented by each parent pipeline during its start.
+    std::atomic<size_t> numberOfParentPipelines = 0;
+    /// Number of onEpochComplete calls received for the completed epoch.
+    std::atomic<size_t> receivedEpochCompletions = 0;
+    /// Set while the pipeline is counted as parent by its successors.
+    std::atomic_bool registeredWithSuccessors = false;
+    /// Set while the pipeline is registered with its operator handlers.
+    std::atomic_bool registeredWithHandlers = false;
+
+private:
+    /// Resets the progress tracking of all checkpoint origin ids and unsets the pipeline epoch, so that the next buffer attempted by the
+    /// pipeline sets it.
+    void startNewEpoch();
+
+    /// Must only be called with checkpointing enabled. If the epoch is complete for all expected origin ids, exactly one caller enqueues
+    /// the pipeline at its operator handlers (or starts the new epoch right away if there are none).
+    void checkEpochCompletion();
+
+    static std::vector<std::shared_ptr<OperatorHandler>> collectOperatorHandlers(const ExecutablePipelineStage& stage);
+
+    static uint64_t randomCheckpointOriginId()
+    {
+        thread_local std::mt19937_64 generator{std::random_device{}()};
+        std::uniform_int_distribution<uint64_t> distribution(1);
+        return distribution(generator);
+    }
 };
 
 struct QueryLifetimeListener

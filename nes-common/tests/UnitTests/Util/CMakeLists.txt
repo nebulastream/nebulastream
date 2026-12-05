@@ -13,6 +13,7 @@
 add_nes_common_test(nes-common-tests
         "ThreadNamingTest.cpp"
         "NonBlockingMonotonicSeqQueueTest.cpp"
+        "EpochCompletionTrackerTest.cpp"
         "UtilFunctionTest.cpp"
         "StringUtilTest.cpp"
         "RangesTest.cpp"

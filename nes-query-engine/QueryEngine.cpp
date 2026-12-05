@@ -213,6 +213,9 @@ struct DefaultPEC final : PipelineExecutionContext
     PipelineId pipelineId;
     Epoch epoch;
 
+    /// Checkpoint stamping of emitted buffers. Enabled if checkpointStampSource is set (work tasks only).
+    RunningQueryPlanNode* checkpointStampSource = nullptr;
+
 #ifndef NO_ASSERT
     bool wasRepeated = false;
 #endif
@@ -222,6 +225,8 @@ struct DefaultPEC final : PipelineExecutionContext
         WorkerThreadId threadId,
         PipelineId pipelineId,
         Epoch epoch,
+        /// If non-null, every emitted buffer is stamped with the next checkpoint stamp of this (emitting) pipeline.
+        RunningQueryPlanNode* checkpointStampSource,
         std::shared_ptr<AbstractBufferProvider> bm,
         std::function<bool(const TupleBuffer& tb, ContinuationPolicy)> handler,
         std::function<void(const TupleBuffer& tb, std::chrono::milliseconds)> repeatHandler)
@@ -232,6 +237,7 @@ struct DefaultPEC final : PipelineExecutionContext
         , threadId(threadId)
         , pipelineId(pipelineId)
         , epoch(epoch)
+        , checkpointStampSource(checkpointStampSource)
     {
     }
 
@@ -256,6 +262,12 @@ struct DefaultPEC final : PipelineExecutionContext
     bool emitBuffer(const TupleBuffer& buffer, ContinuationPolicy policy) override
     {
         PRECONDITION(!wasRepeated, "A task should terminate after repeating");
+        if (checkpointStampSource != nullptr)
+        {
+            /// TupleBuffer copies share their control block, so stamping the copy stamps the emitted buffer.
+            TupleBuffer stamped = buffer;
+            stamped.setCheckpointStamp(checkpointStampSource->nextCheckpointStamp());
+        }
         return handler(buffer, policy);
     }
 
@@ -529,6 +541,7 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
             WorkerThread::id,
             pipeline->id,
             task.queryId.getEpoch(),
+            pipeline.get(),
             pool.bufferProvider,
             [&](const TupleBuffer& tupleBuffer, PipelineExecutionContext::ContinuationPolicy continuationPolicy)
             {
@@ -547,14 +560,21 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
             {
                 INVARIANT(!requiresTaskRepetition.has_value(), "Pipeline attempts to repeat the task multiple times");
                 requiresTaskRepetition = std::make_pair(tupleBuffer, duration);
-            }
-
-        );
+            });
         pool.statistic->onEvent(TaskExecutionStart{WorkerThread::id, task.queryId, pipeline->id, taskId, task.buf.getNumberOfTuples()});
 
         Tracing::appendTrace(task.buf, "work_task");
 
-        pipeline->stage->execute(task.buf, pec);
+        if (pipeline->attempt(task.buf))
+        {
+            pipeline->stage->execute(task.buf, pec);
+            pipeline->onComplete(task.buf);
+        }
+        else
+        {
+            /// The buffer belongs to a different checkpoint epoch than the pipeline currently accepts.
+            requiresTaskRepetition = std::make_pair(task.buf, std::chrono::milliseconds(0));
+        }
 
         if (requiresTaskRepetition)
         {
@@ -599,6 +619,7 @@ bool ThreadPool::WorkerThread::operator()(StartPipelineTask& startPipeline) cons
             WorkerThread::id,
             pipeline->id,
             startPipeline.queryId.getEpoch(),
+            nullptr,
             pool.bufferProvider,
             [](const TupleBuffer&, PipelineExecutionContext::ContinuationPolicy)
             {
@@ -617,6 +638,7 @@ bool ThreadPool::WorkerThread::operator()(StartPipelineTask& startPipeline) cons
                     "tested");
             });
         pipeline->stage->start(pec);
+        pipeline->onStart();
         pool.statistic->onEvent(PipelineStart{WorkerThread::id, startPipeline.queryId, pipeline->id});
         return true;
     }
@@ -679,6 +701,7 @@ bool ThreadPool::WorkerThread::operator()(StopPipelineTask& stopPipelineTask) co
         WorkerThread::id,
         stopPipelineTask.pipeline->id,
         stopPipelineTask.queryId.getEpoch(),
+        nullptr,
         pool.bufferProvider,
         [&](const TupleBuffer& tupleBuffer, PipelineExecutionContext::ContinuationPolicy policy)
         {
@@ -709,6 +732,10 @@ bool ThreadPool::WorkerThread::operator()(StopPipelineTask& stopPipelineTask) co
     if (!pool.terminationFlags.rlock()->at(stopPipelineTask.queryId))
     {
         stopPipelineTask.pipeline->stage->stop(pec);
+    }
+    if (!requiresTaskRepetition)
+    {
+        stopPipelineTask.pipeline->onStop();
     }
     if (requiresTaskRepetition)
     {
