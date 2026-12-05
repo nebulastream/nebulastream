@@ -1023,8 +1023,10 @@ CompiledInlineUdf compileCodonUdfSource(
         const auto sourceDirectory = pythonUdfSourceDirectory();
         std::filesystem::create_directories(sourceDirectory);
         const auto sourcePath = (sourceDirectory / fmt::format("{:016x}.py", std::hash<std::string>{}(source))).string();
+        const auto codonStart = std::chrono::steady_clock::now();
         const auto codonResult = compileWithCodon(sourcePath, source, symbol, modulePaths, pythonCompat);
         const auto& codonBitcode = codonResult.llvmBitcode;
+        const auto readStart = std::chrono::steady_clock::now();
 
         llvm::LLVMContext llvmContext;
         auto parsedModule = llvm::parseBitcodeFile(
@@ -1058,7 +1060,9 @@ CompiledInlineUdf compileCodonUdfSource(
         fmt::print(
             stderr,
             "[PythonUDF] Compiled '{}' with Codon in {:.3f} ms (mutex wait: {:.3f} ms, parse: {:.3f} ms, compile: {:.3f} "
-            "ms, LLVM optimize: {:.3f} ms, cleanup: {:.3f} ms, bitcode: {:.3f} ms; debug source: '{}')\n",
+            "ms, LLVM optimize: {:.3f} ms, cleanup: {:.3f} ms, bitcode: {:.3f} ms; debug source: '{}')\n"
+            "[PythonUDF] Phases of '{}' in ms: prepare {:.3f}, setup {:.3f}, parse {:.3f}, IR passes {:.3f}, LLVM IR {:.3f}, link {:.3f}, "
+            "LLVM optimize {:.3f}, Codon bitcode {:.3f}, restore {:.3f}, extend base {:.3f}, read bitcode {:.3f}, cleanup {:.3f}, bitcode {:.3f}\n",
             symbol,
             elapsedMilliseconds(compilationStart, compilationEnd),
             elapsedMilliseconds(mutexWaitStart, compilationStart),
@@ -1067,7 +1071,21 @@ CompiledInlineUdf compileCodonUdfSource(
             codonResult.optimizeMilliseconds,
             elapsedMilliseconds(cleanupStart, bitcodeStart),
             elapsedMilliseconds(bitcodeStart, compilationEnd),
-            sourcePath);
+            sourcePath,
+            symbol,
+            elapsedMilliseconds(compilationStart, codonStart),
+            codonResult.setupMilliseconds,
+            codonResult.parseMilliseconds,
+            codonResult.irPassesMilliseconds,
+            codonResult.llvmIrMilliseconds,
+            codonResult.linkMilliseconds,
+            codonResult.optimizeMilliseconds,
+            codonResult.bitcodeMilliseconds,
+            codonResult.restoreMilliseconds,
+            codonResult.extendBaseMilliseconds,
+            elapsedMilliseconds(readStart, cleanupStart),
+            elapsedMilliseconds(cleanupStart, bitcodeStart),
+            elapsedMilliseconds(bitcodeStart, compilationEnd));
         CompiledInlineUdf compiled{
             .symbol = symbol, .pipelineBitcode = std::move(pipelineBitcode), .interpreterBitcode = std::move(interpreterBitcode)};
         if (cacheKey)

@@ -721,7 +721,9 @@ public:
             /// uses them without reading them again, so their accesses count for it too.
             result.fileAccesses = fileAccessList(filesystem->fileAccesses(), baseAccesses, sourcePath);
             newModules = modulesBeyondBase(*filesystem);
+            const auto restoreStart = std::chrono::steady_clock::now();
             restore();
+            result.restoreMilliseconds = elapsedMilliseconds(restoreStart, std::chrono::steady_clock::now());
         }
         catch (...)
         {
@@ -730,9 +732,11 @@ public:
         }
         if (!newModules.empty())
         {
+            const auto extendStart = std::chrono::steady_clock::now();
             try
             {
                 extendBase(newModules);
+                result.extendBaseMilliseconds = elapsedMilliseconds(extendStart, std::chrono::steady_clock::now());
             }
             catch (const std::exception& exception)
             {
@@ -904,7 +908,9 @@ private:
 
         const auto compileStart = std::chrono::steady_clock::now();
         runPassesOnNewCode();
+        const auto llvmIrStart = std::chrono::steady_clock::now();
         const OwnedLlvmModule owned{compiler->getLLVMVisitor()->takeModule(compiler->getModule())};
+        const auto linkStart = std::chrono::steady_clock::now();
         auto& module = owned.module;
         const auto initializers = declareUsedBaseInitializers(*module);
         linkBase(*module, *owned.context, llvm::Linker::Flags::LinkOnlyNeeded);
@@ -926,11 +932,16 @@ private:
         optimizationOptions.preserveDebugInfo = true;
         codon::ir::optimize(module.get(), optimizationOptions);
         const auto optimizeEnd = std::chrono::steady_clock::now();
+        auto bitcode = writeBitcode(*module);
         return {
-            .llvmBitcode = writeBitcode(*module),
+            .llvmBitcode = std::move(bitcode),
             .parseMilliseconds = elapsedMilliseconds(parseStart, compileStart),
             .compileMilliseconds = elapsedMilliseconds(compileStart, optimizeStart),
-            .optimizeMilliseconds = elapsedMilliseconds(optimizeStart, optimizeEnd)};
+            .optimizeMilliseconds = elapsedMilliseconds(optimizeStart, optimizeEnd),
+            .irPassesMilliseconds = elapsedMilliseconds(compileStart, llvmIrStart),
+            .llvmIrMilliseconds = elapsedMilliseconds(llvmIrStart, linkStart),
+            .linkMilliseconds = elapsedMilliseconds(linkStart, optimizeStart),
+            .bitcodeMilliseconds = elapsedMilliseconds(optimizeEnd, std::chrono::steady_clock::now())};
     }
 
     /// In JIT mode, the top-level code of each cell sets up the vtables (RTTIType._init_vtables), which Codon allocates with
@@ -1188,11 +1199,16 @@ CodonCompilationResult compileWithCodon(
     using Key = std::tuple<bool, std::vector<std::string>, std::vector<std::string>>;
     static std::map<Key, std::unique_ptr<PersistentCodonCompiler>> persistent;
     auto& compiler = persistent[Key{pythonCompat, modulePaths.libraries, modulePaths.overlays}];
+    double setupMilliseconds = 0;
     if (!compiler)
     {
+        const auto setupStart = std::chrono::steady_clock::now();
         compiler = std::make_unique<PersistentCodonCompiler>(
             pythonCompat, UdfModulePaths{.imports = {}, .libraries = modulePaths.libraries, .overlays = modulePaths.overlays});
+        setupMilliseconds = elapsedMilliseconds(setupStart, std::chrono::steady_clock::now());
     }
-    return compiler->compile(sourcePath, source, entrySymbol, modulePaths);
+    auto result = compiler->compile(sourcePath, source, entrySymbol, modulePaths);
+    result.setupMilliseconds = setupMilliseconds;
+    return result;
 }
 }
