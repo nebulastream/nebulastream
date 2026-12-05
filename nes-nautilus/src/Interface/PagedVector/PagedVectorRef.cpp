@@ -66,18 +66,15 @@ uint64_t loadPageForEntryProxy(const TupleBuffer* pagedVectorBuffer, const uint6
     }
     const auto pageIdx = pagedVector.getPageIndex(entryPos);
     *outPageBuffer = pagedVectorBuffer->loadChildBuffer(pagedVector.getPageChildIndex(pageIdx));
-    uint64_t prevCumulativeSum = 0;
-    if (pageIdx > 0)
-    {
-        const auto prevPageBuffer = pagedVectorBuffer->loadChildBuffer(pagedVector.getPageChildIndex(pageIdx - 1));
-        prevCumulativeSum = PagedVector::Page::load(prevPageBuffer).getCumulativeSum();
-    }
+    const uint64_t prevCumulativeSum = pageIdx > 0 ? pagedVector.getCumulativeSum(pageIdx - 1) : 0;
     return (entryPos - inlineCapacity) - prevCumulativeSum;
 }
 
 /// Factory method that returns the lambda function to read a record from a given page. The pageBuffer argument is the capture variable of the page to read from.
 /// When the labda is invoked, its argument should be the memory address pointing at the beginning of a record in that page.
-auto makeVarSizedLoadFunction(const NautilusBuffer& pageBuffer)
+/// It captures a pointer, not the buffer: a captured buffer is a TupleBuffer copy, which costs a retain and a release in the generated
+/// code for every record read. The caller keeps the page alive while the record is read.
+auto makeVarSizedLoadFunction(const nautilus::val<const TupleBuffer*>& pageBuffer)
 {
     /// NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks,bugprone-exception-escape)
     return [pageBuffer](const nautilus::val<int8_t*>& fieldSlot) -> std::pair<nautilus::val<int8_t*>, nautilus::val<uint64_t>>
@@ -96,7 +93,7 @@ auto makeVarSizedLoadFunction(const NautilusBuffer& pageBuffer)
                                                      .subspan(access->getOffset().getRawOffset())
                                                      .data());
             },
-            pageBuffer.asArg(),
+            pageBuffer,
             variableSizedAccess);
         auto varSizedDataLength = invoke(
             {.modRefInfo = nautilus::ModRefInfo::Ref, .willReturn = true, .noUnwind = true},
@@ -309,7 +306,7 @@ Record PagedVectorRef::at(const nautilus::val<uint64_t>& entryPos) const
         pageBuffer.asArg(),
         entryBufferPos);
 
-    return tupleLayout->readRecord(recordAddress, makeVarSizedLoadFunction(pageBuffer));
+    return tupleLayout->readRecord(recordAddress, makeVarSizedLoadFunction(std::as_const(pageBuffer).asArg()));
 }
 
 PagedVectorRefIter PagedVectorRef::begin() const
@@ -359,7 +356,7 @@ Record PagedVectorRefIter::operator*() const
         curPage.asArg(),
         posOnPage);
     /// Read the record from the address using the lambda method from the factory
-    return tupleLayout->readRecord(recordAddress, makeVarSizedLoadFunction(curPage));
+    return tupleLayout->readRecord(recordAddress, makeVarSizedLoadFunction(std::as_const(curPage).asArg()));
 }
 
 PagedVectorRefIter& PagedVectorRefIter::operator++()
