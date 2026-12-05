@@ -1,0 +1,40 @@
+// The Bazel build of NebulaStream in a container with every external dependency (docker/bazel/Bazel.dockerfile, target
+// dev-offline): builds of a checkout with the same dependencies need no network. Building the image vendors them (a
+// long step); with a vendor image in a registry, set VENDOR_IMAGE below to pull it instead. Otherwise as
+// .devcontainer/devcontainer.json. The actions run on Buildbarn with --config=remote, through
+// the host's SSH tunnel (bazel/buildbarn/README.md): localhost:8980 in the container forwards to the host's port 8980,
+// so user.bazelrc is the same inside and outside. Docker tests use the host's Docker.
+{
+  "name": "NebulaStream (Bazel, offline)",
+  "build": {
+    "dockerfile": "../../docker/bazel/Bazel.dockerfile",
+    "context": "../..",
+    "target": "dev-offline",
+    "args": {
+      // A vendor image (target vendor), e.g. "nebulastream/nes-bazel-vendor:<tag>"; "vendor" vendors while building.
+      "VENDOR_IMAGE": "vendor"
+    },
+    // linux/amd64, as the Buildbarn workers and the vendor image (the Dockerfile explains why); on a Mac, Docker runs
+    // it with Rosetta.
+    "options": ["--platform=linux/amd64"]
+  },
+  "runArgs": ["--platform=linux/amd64"],
+  "remoteUser": "nes",
+  "updateRemoteUserUID": true,
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/nebulastream,type=bind",
+  "workspaceFolder": "/workspaces/nebulastream",
+  "mounts": [
+    // Bazel's output base, kept across rebuilds of the container.
+    "source=nes-bazel-offline-output,target=/home/nes/.cache/bazel,type=volume"
+  ],
+  "features": {
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {}
+  },
+  // Buildbarn through the host's tunnel (ssh -N -L 8980:...): the container's localhost:8980 forwards to it.
+  "postStartCommand": "nohup socat TCP-LISTEN:8980,bind=127.0.0.1,fork,reuseaddr TCP:host.docker.internal:8980 >/dev/null 2>&1 &",
+  "customizations": {
+    "jetbrains": {
+      "backend": "CLion"
+    }
+  }
+}
