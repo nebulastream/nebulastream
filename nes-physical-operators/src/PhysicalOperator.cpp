@@ -317,4 +317,14 @@ PhysicalOperatorWrapper::PipelineLocation PhysicalOperatorWrapper::getPipelineLo
     return pipelineLocation;
 }
 
+CheckpointStrategy PhysicalOperatorWrapper::getCheckpointStrategy() const
+{
+    return checkpointStrategy;
+}
+
+void PhysicalOperatorWrapper::setCheckpointStrategy(const CheckpointStrategy strategy)
+{
+    checkpointStrategy = strategy;
+}
+
 }

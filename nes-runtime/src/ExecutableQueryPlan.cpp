@@ -77,9 +77,10 @@ std::unique_ptr<ExecutableQueryPlan> ExecutableQueryPlan::instantiate(
         throw NotImplemented("Currently our execution model expects exactly one sink per query plan");
     }
 
-    auto& [pipelineId, descriptor, predecessors] = compiledQueryPlan.sinks.front();
+    auto& [pipelineId, checkpointStrategy, descriptor, predecessors] = compiledQueryPlan.sinks.front();
 
-    auto sink = ExecutablePipeline::create(pipelineId, lower(std::move(backpressureController), descriptor, sinkRuntimeConfiguration), {});
+    auto sink = ExecutablePipeline::create(
+        pipelineId, checkpointStrategy, lower(std::move(backpressureController), descriptor, sinkRuntimeConfiguration), {});
     compiledQueryPlan.pipelines.push_back(sink);
     for (const auto& predecessor : predecessors)
     {

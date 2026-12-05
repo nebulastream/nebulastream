@@ -25,10 +25,14 @@
 namespace NES
 {
 std::shared_ptr<ExecutablePipeline> ExecutablePipeline::create(
-    PipelineId id, std::unique_ptr<ExecutablePipelineStage> stage, const std::vector<std::shared_ptr<ExecutablePipeline>>& successors)
+    PipelineId id,
+    CheckpointStrategy checkpointStrategy,
+    std::unique_ptr<ExecutablePipelineStage> stage,
+    const std::vector<std::shared_ptr<ExecutablePipeline>>& successors)
 {
     return std::make_shared<ExecutablePipeline>(
         id,
+        checkpointStrategy,
         std::move(stage),
         std::views::transform(successors, [](const auto& strong) { return std::weak_ptr(strong); }) | std::ranges::to<std::vector>());
 }

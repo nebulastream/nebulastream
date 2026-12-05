@@ -204,6 +204,16 @@ std::optional<ExecutionMode> Pipeline::getExecutionMode() const
     return executionMode;
 }
 
+CheckpointStrategy Pipeline::getCheckpointStrategy() const
+{
+    return checkpointStrategy;
+}
+
+void Pipeline::setCheckpointStrategy(const CheckpointStrategy strategy)
+{
+    checkpointStrategy = strategy;
+}
+
 const PhysicalOperator& Pipeline::getRootOperator() const
 {
     return rootOperator;

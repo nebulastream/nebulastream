@@ -14,6 +14,7 @@
 #include <Phases/LowerToPhysicalOperators.hpp>
 
 #include <algorithm>
+#include <iterator>
 #include <memory>
 #include <ranges>
 #include <string>
@@ -22,9 +23,11 @@
 #include <LoweringRules/AbstractLoweringRule.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
+#include <Traits/CheckpointStrategyTrait.hpp>
 #include <Traits/JoinImplementationTypeTrait.hpp>
 #include <Traits/Trait.hpp>
 #include <Traits/TraitSet.hpp>
+#include <Util/CheckpointStrategy.hpp>
 #include <ErrorHandling.hpp>
 #include <LoweringRuleRegistry.hpp>
 #include <PhysicalOperator.hpp>
@@ -72,6 +75,25 @@ resolveLoweringRule(const LogicalOperator& logicalOperator, const LoweringRuleRe
     }
     throw UnknownOptimizerRule("Lowering rule for logical operator '{}' can't be resolved", logicalOperator.getName());
 }
+
+/// Every physical operator a logical operator is lowered into inherits the logical operator's checkpoint strategy.
+/// Operators without a CheckpointStrategyTrait (e.g. plans that never went through region assignment) do not checkpoint.
+void inheritCheckpointStrategy(const LogicalOperator& logicalOperator, const std::shared_ptr<PhysicalOperatorWrapper>& subgraphRoot)
+{
+    const auto strategy = getTrait<CheckpointStrategyTrait>(logicalOperator.getTraitSet())
+                              .transform([](const auto& trait) { return trait->strategy; })
+                              .value_or(CheckpointStrategy::NO_CHECKPOINT);
+    /// Called before the children of the logical operator are lowered and attached to the leaves,
+    /// so the subtree below subgraphRoot is exactly the subgraph produced by this operator's lowering rule.
+    std::vector<std::shared_ptr<PhysicalOperatorWrapper>> stack{subgraphRoot};
+    while (not stack.empty())
+    {
+        const auto wrapper = stack.back();
+        stack.pop_back();
+        wrapper->setCheckpointStrategy(strategy);
+        std::ranges::copy(wrapper->getChildren(), std::back_inserter(stack));
+    }
+}
 }
 
 LoweringRuleResultSubgraph::SubGraphRoot
@@ -101,6 +123,8 @@ lowerOperatorRecursively(const LogicalOperator& logicalOperator, const LoweringR
         }
         return {};
     }
+    inheritCheckpointStrategy(logicalOperator, root);
+
     /// We embed the subgraph into the resulting plan of physical operator wrappers
     auto children = logicalOperator.getChildren();
     INVARIANT(

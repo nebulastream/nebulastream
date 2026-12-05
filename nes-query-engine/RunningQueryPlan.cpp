@@ -83,6 +83,7 @@ void RunningQueryPlanNode::RunningQueryPlanNodeDeleter::operator()(RunningQueryP
 std::shared_ptr<RunningQueryPlanNode> RunningQueryPlanNode::create(
     QueryId queryId,
     PipelineId pipelineId,
+    CheckpointStrategy checkpointStrategy,
     WorkEmitter& emitter,
     std::vector<std::shared_ptr<RunningQueryPlanNode>> successors,
     std::unique_ptr<ExecutablePipelineStage> stage,
@@ -91,7 +92,7 @@ std::shared_ptr<RunningQueryPlanNode> RunningQueryPlanNode::create(
     CallbackRef setupCallback)
 {
     auto node = std::shared_ptr<RunningQueryPlanNode>(
-        new RunningQueryPlanNode(pipelineId, std::move(successors), std::move(stage), std::move(unregisterWithError), std::move(planRef)),
+        new RunningQueryPlanNode(pipelineId, checkpointStrategy, std::move(successors), std::move(stage), std::move(unregisterWithError), std::move(planRef)),
         RunningQueryPlanNodeDeleter{.emitter = emitter, .queryId = queryId});
     emitter.emitPipelineStart(
         queryId,

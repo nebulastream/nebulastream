@@ -20,6 +20,8 @@
 #include <utility>
 #include <vector>
 #include <Identifiers/Identifiers.hpp>
+#include <Runtime/TupleBuffer.hpp>
+#include <Util/CheckpointStrategy.hpp>
 #include <folly/Synchronized.h>
 #include <Callback.hpp>
 #include <ErrorHandling.hpp>
@@ -55,6 +57,7 @@ struct RunningQueryPlanNode
     static std::shared_ptr<RunningQueryPlanNode> create(
         QueryId queryId,
         PipelineId pipelineId,
+        CheckpointStrategy checkpointStrategy,
         WorkEmitter& emitter,
         std::vector<std::shared_ptr<RunningQueryPlanNode>> successors,
         std::unique_ptr<ExecutablePipelineStage> stage,
@@ -67,11 +70,13 @@ struct RunningQueryPlanNode
 
     RunningQueryPlanNode(
         PipelineId id,
+        CheckpointStrategy checkpointStrategy,
         std::vector<std::shared_ptr<RunningQueryPlanNode>> successors,
         std::unique_ptr<ExecutablePipelineStage> stage,
         std::function<void(Exception)> unregisterWithError,
         CallbackRef planRef)
         : id(id)
+        , checkpointStrategy(checkpointStrategy)
         , successors(std::move(successors))
         , stage(std::move(stage))
         , unregisterWithError(std::move(unregisterWithError))
@@ -82,6 +87,7 @@ struct RunningQueryPlanNode
     void fail(Exception exception) const;
 
     PipelineId id;
+    CheckpointStrategy checkpointStrategy;
 
     std::atomic_bool requiresTermination = false;
     std::atomic<ssize_t> pendingTasks = 0;

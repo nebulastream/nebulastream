@@ -20,6 +20,7 @@
 #include <vector>
 #include <Identifiers/Identifiers.hpp>
 #include <Runtime/Execution/OperatorHandler.hpp>
+#include <Util/CheckpointStrategy.hpp>
 #include <Util/ExecutionMode.hpp>
 #include <Util/Logger/Formatter.hpp>
 #include <PhysicalOperator.hpp>
@@ -62,6 +63,9 @@ struct Pipeline
     [[nodiscard]] std::optional<ExecutionMode> getExecutionMode() const;
     void setExecutionMode(ExecutionMode mode);
 
+    [[nodiscard]] CheckpointStrategy getCheckpointStrategy() const;
+    void setCheckpointStrategy(CheckpointStrategy strategy);
+
     [[nodiscard]] const PhysicalOperator& getRootOperator() const;
     void setRootOperator(const PhysicalOperator& op);
 
@@ -81,6 +85,7 @@ struct Pipeline
 
 private:
     std::optional<ExecutionMode> executionMode;
+    CheckpointStrategy checkpointStrategy = CheckpointStrategy::NO_CHECKPOINT;
     PhysicalOperator rootOperator;
     const PipelineId pipelineId;
     std::unordered_map<OperatorHandlerId, std::shared_ptr<OperatorHandler>> operatorHandlers;

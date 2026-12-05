@@ -20,6 +20,7 @@
 #include <Identifiers/Identifiers.hpp>
 #include <Sinks/SinkDescriptor.hpp>
 #include <Sources/SourceDescriptor.hpp>
+#include <Util/CheckpointStrategy.hpp>
 #include <ExecutablePipelineStage.hpp>
 #include <QueryId.hpp>
 
@@ -29,9 +30,13 @@ namespace NES
 struct ExecutablePipeline
 {
     static std::shared_ptr<ExecutablePipeline> create(
-        PipelineId id, std::unique_ptr<ExecutablePipelineStage> stage, const std::vector<std::shared_ptr<ExecutablePipeline>>& successors);
+        PipelineId id,
+        CheckpointStrategy checkpointStrategy,
+        std::unique_ptr<ExecutablePipelineStage> stage,
+        const std::vector<std::shared_ptr<ExecutablePipeline>>& successors);
 
     PipelineId id;
+    CheckpointStrategy checkpointStrategy;
     std::unique_ptr<ExecutablePipelineStage> stage;
     std::vector<std::weak_ptr<ExecutablePipeline>> successors;
 };
@@ -53,6 +58,7 @@ struct CompiledQueryPlan
     struct Sink
     {
         PipelineId id;
+        CheckpointStrategy checkpointStrategy;
         /// The Sink representation in the `CompiledQueryPlan` is still an abstract sink representation. During Query Instantiation
         /// the descriptor is instantiated into concrete sink implementation.
         SinkDescriptor descriptor;

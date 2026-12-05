@@ -14,6 +14,7 @@
 
 #include <Phases/PipeliningPhase.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -36,6 +37,7 @@
 #include <Runtime/Execution/OperatorHandler.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
+#include <Util/CheckpointStrategy.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Strings.hpp>
 #include <EmitOperatorHandler.hpp>
@@ -235,6 +237,53 @@ std::shared_ptr<Pipeline> makeSinkPredecessorAfterFanOut(
         emitOperator.has_value() and emitOperator->tryGet<EmitPhysicalOperator>().has_value(), "Scan operator requires an emit as child");
     pipelineMap[emitOperator.value().getId()] = formattingPipeline;
     return formattingPipeline;
+}
+
+/// Assigns every pipeline the checkpoint strategy of the operators it contains.
+/// Pipelines which only consist of operators introduced during pipelining (e.g. formatting pipelines made of a scan
+/// and an emit) inherit the strategy of their predecessor pipeline.
+void assignCheckpointStrategies(
+    const std::vector<std::shared_ptr<PhysicalOperatorWrapper>>& roots, const std::vector<std::shared_ptr<Pipeline>>& sourcePipelines)
+{
+    std::unordered_map<OperatorId, CheckpointStrategy> operatorStrategies;
+    std::function<void(const std::shared_ptr<PhysicalOperatorWrapper>&)> collect = [&](const std::shared_ptr<PhysicalOperatorWrapper>& wrapper)
+    {
+        if (operatorStrategies.emplace(wrapper->getPhysicalOperator().getId(), wrapper->getCheckpointStrategy()).second)
+        {
+            std::ranges::for_each(wrapper->getChildren(), collect);
+        }
+    };
+    std::ranges::for_each(roots, collect);
+
+    std::unordered_set<PipelineId> visited;
+    std::function<void(const std::shared_ptr<Pipeline>&, CheckpointStrategy)> assign
+        = [&](const std::shared_ptr<Pipeline>& pipeline, const CheckpointStrategy predecessorStrategy)
+    {
+        if (not visited.insert(pipeline->getPipelineId()).second)
+        {
+            return;
+        }
+        /// TODO: We assume that all operators of a pipeline share the same checkpoint strategy and simply take the first one we find.
+        /// In the future we may want to use different checkpointing protocols that cannot coexist within the same pipeline. Then
+        /// pipelining has to break pipelines between operators with different strategies (or reject such plans).
+        std::optional<CheckpointStrategy> strategy;
+        for (std::optional<PhysicalOperator> op = pipeline->getRootOperator(); op.has_value() and not strategy.has_value(); op = op->getChild())
+        {
+            if (const auto it = operatorStrategies.find(op->getId()); it != operatorStrategies.end())
+            {
+                strategy = it->second;
+            }
+        }
+        pipeline->setCheckpointStrategy(strategy.value_or(predecessorStrategy));
+        for (const auto& successor : pipeline->getSuccessors())
+        {
+            assign(successor, pipeline->getCheckpointStrategy());
+        }
+    };
+    for (const auto& sourcePipeline : sourcePipelines)
+    {
+        assign(sourcePipeline, CheckpointStrategy::NO_CHECKPOINT);
+    }
 }
 
 enum class PipelinePolicy : uint8_t
@@ -598,6 +647,8 @@ std::shared_ptr<PipelinedQueryPlan> apply(const PhysicalPlan& physicalPlan)
                 child, nullptr, rootPipeline, pipelineMap, PipelinePolicy::ForceNew, configuredBufferSize, mergePoints);
         }
     }
+
+    assignCheckpointStrategies(physicalPlan.getRootOperators(), pipelinedPlan->getSourcePipelines());
 
     NES_DEBUG("Constructed pipeline plan with {} root pipelines.\n{}", pipelinedPlan->getPipelines().size(), *pipelinedPlan);
     return pipelinedPlan;

@@ -31,6 +31,7 @@
 #include <Runtime/Execution/OperatorHandler.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
+#include <Util/CheckpointStrategy.hpp>
 #include <Util/Logger/Formatter.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <CompilationContext.hpp>
@@ -282,6 +283,10 @@ public:
     [[nodiscard]] const std::optional<OperatorHandlerId>& getHandlerId() const;
     [[nodiscard]] PipelineLocation getPipelineLocation() const;
 
+    /// Checkpoint strategy of the logical operator this wrapper was lowered from.
+    [[nodiscard]] CheckpointStrategy getCheckpointStrategy() const;
+    void setCheckpointStrategy(CheckpointStrategy strategy);
+
 private:
     PhysicalOperator physicalOperator;
     std::optional<MemoryLayoutType> inputMemoryLayoutType;
@@ -293,6 +298,7 @@ private:
     std::optional<std::shared_ptr<OperatorHandler>> handler;
     std::optional<OperatorHandlerId> handlerId;
     PipelineLocation pipelineLocation;
+    CheckpointStrategy checkpointStrategy = CheckpointStrategy::NO_CHECKPOINT;
 };
 }
 

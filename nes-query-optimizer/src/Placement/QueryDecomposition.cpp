@@ -33,10 +33,13 @@
 #include <Plans/LogicalPlan.hpp>
 #include <Sinks/SinkCatalog.hpp>
 #include <Sources/SourceDescriptor.hpp>
+#include <Traits/CheckpointStrategyTrait.hpp>
 #include <Traits/FieldOrderingTrait.hpp>
 #include <Traits/MemoryLayoutTypeTrait.hpp>
 #include <Traits/OutputOriginIdsTrait.hpp>
 #include <Traits/PlacementTrait.hpp>
+#include <Traits/TraitSet.hpp>
+#include <Util/CheckpointStrategy.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Pointers.hpp>
 #include <Util/UUID.hpp>
@@ -47,6 +50,7 @@
 #include <QueryId.hpp>
 #include <QueryOptimizerNetworkConfiguration.hpp>
 #include <RegionAssignment.hpp>
+#include <RegionStrategy.hpp>
 #include <WorkerCatalog.hpp>
 #include <WorkerConfig.hpp>
 
@@ -80,6 +84,24 @@ struct NetworkChannel
 };
 
 using Bridge = std::pair<LogicalOperator, LogicalOperator>;
+
+/// Operators in a region using stateful checkpointing take part in aligned checkpoints, all others do not checkpoint.
+CheckpointStrategy checkpointStrategyFor(const DecompositionContext& context, const NetworkTopology::NodeId& nodeId)
+{
+    const auto regionStrategy = context.regionAssignment.getStrategy(context.regionAssignment.getRegion(nodeId));
+    return regionStrategy == RegionStrategy::STATEFUL_CHECKPOINTING ? CheckpointStrategy::ALIGNED_CHECKPOINT
+                                                                    : CheckpointStrategy::NO_CHECKPOINT;
+}
+
+/// Returns the trait set with the checkpoint strategy of the region `nodeId` belongs to, replacing any previous one.
+TraitSet withCheckpointStrategyOf(const DecompositionContext& context, const TraitSet& traitSet, const NetworkTopology::NodeId& nodeId)
+{
+    auto result = traitSet
+        | std::views::filter([](const auto& trait) { return trait.getTypeInfo() != typeid(CheckpointStrategyTrait); })
+        | std::ranges::to<TraitSet>();
+    result.insert(CheckpointStrategyTrait{checkpointStrategyFor(context, nodeId)});
+    return result;
+}
 
 /// True if the node's worker-configured max-operator capacity is explicitly set to 0, i.e. the node is intended
 /// to do no operator work of its own (e.g. a pure forwarding node for a deferred input/output formatter).
@@ -227,6 +249,9 @@ Bridge connect(
 
     upstreamTs.insert(PlacementTrait{channel.upstreamNode});
     downstreamTs.insert(PlacementTrait{channel.downstreamNode});
+    /// A network channel may bridge two regions: the sink belongs to the upstream region, the source to the downstream region.
+    upstreamTs = withCheckpointStrategyOf(context, upstreamTs, channel.upstreamNode);
+    downstreamTs = withCheckpointStrategyOf(context, downstreamTs, channel.downstreamNode);
 
     return Bridge{
         SourceDescriptorLogicalOperator::create(networkSourceDescriptor)->withTraitSet(downstreamTs),
@@ -332,7 +357,8 @@ LogicalOperator decomposePlanRecursive(DecompositionContext& context, const Logi
         assignedChildren.emplace_back(assignOperator(context, op, child));
     }
 
-    return op.withChildren({std::move(assignedChildren)});
+    return op.withChildren({std::move(assignedChildren)})
+        .withTraitSet(withCheckpointStrategyOf(context, op.getTraitSet(), getPlacementFor(op)));
 }
 }
 
