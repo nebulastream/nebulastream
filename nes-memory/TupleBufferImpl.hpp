@@ -132,7 +132,7 @@ private:
     ChunkNumber chunkNumber = INVALID_CHUNK_NUMBER;
     bool lastChunk = true;
     Epoch originEpoch = INVALID_EPOCH;
-    CheckpointStamp checkpointStamp{0, 0, false};
+    CheckpointStamp checkpointStamp{0, 0, 0, false};
     std::vector<std::string> barriers;
     std::vector<std::string> trace;
     Timestamp creationTimestamp = Timestamp(Timestamp::INITIAL_VALUE);

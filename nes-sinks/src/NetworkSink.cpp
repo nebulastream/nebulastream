@@ -284,9 +284,10 @@ SendResult NetworkSink::sendBuffer(TupleBuffer& currentBuffer, const SequencingM
         .number_of_tuples = currentBuffer.getNumberOfTuples(),
         .watermark = currentBuffer.getWatermark().getRawValue(),
         .last_chunk = currentBuffer.isLastChunk(),
-        .checkpoint_epoch = std::get<0>(currentBuffer.getCheckpointStamp()),
-        .checkpoint_epoch_ts = std::get<1>(currentBuffer.getCheckpointStamp()),
-        .last_in_epoch = std::get<2>(currentBuffer.getCheckpointStamp()),
+        .checkpoint_epoch_origin_id = std::get<0>(currentBuffer.getCheckpointStamp()),
+        .checkpoint_epoch = std::get<1>(currentBuffer.getCheckpointStamp()),
+        .checkpoint_epoch_ts = std::get<2>(currentBuffer.getCheckpointStamp()),
+        .last_in_epoch = std::get<3>(currentBuffer.getCheckpointStamp()),
         .barriers = rust_barriers,
         .trace = rust_trace,};
     if (metadataOverride != nullptr)

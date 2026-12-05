@@ -8,6 +8,7 @@ use std::time::Duration;
 pub(crate) struct StatefulCheckpointGateway<B> {
     gateway: GenericGateway,
     log: AttachedLog<B>,
+    epoch_origin_id: u64,
     checkpoint_init_flag: bool,
     checkpoint_metadata: Vec<u8>,
     epoch: u64,
@@ -29,6 +30,7 @@ impl<B: LogBackend> StatefulCheckpointGateway<B> {
         Self {
             gateway,
             log: AttachedLog::new(backend, handle.control_tx.clone()),
+            epoch_origin_id: rand::random(),
             checkpoint_init_flag: false,
             checkpoint_metadata: Vec::new(),
             epoch: 0,
@@ -37,22 +39,24 @@ impl<B: LogBackend> StatefulCheckpointGateway<B> {
     }
 
     fn inject(
+        epoch_origin_id: u64,
         checkpoint_init_flag: &mut bool,
         epoch: &mut u64,
         in_epoch: &mut u64,
-        _buffer: &mut TupleBuffer,
+        buffer: &mut TupleBuffer,
         is_last_in_sn: bool,
     ) {
-        if is_last_in_sn && *checkpoint_init_flag {
+        let last_in_epoch = is_last_in_sn && *checkpoint_init_flag;
+        buffer.checkpoint = (epoch_origin_id, *epoch, *in_epoch, last_in_epoch);
+        if last_in_epoch {
             // key observation: due to is_last_in_sn being true, buffer is the top of the log right now
             // TODO capture and store SND state. At this moment, is in sync with the state of the logfile when its being closed
             *checkpoint_init_flag = false;
             *epoch += 1;
             *in_epoch = 0;
             // send flush + roll epoch to log backend queue
-            // assign buffer in_epoch and increment
         } else {
-            // assign buffer in_epoch and increment
+            *in_epoch += 1;
         }
     }
 
@@ -98,13 +102,14 @@ impl<B: LogBackend> StatefulCheckpointGateway<B> {
                     let Some(entry) = entry else { break };
                     let log = Some(self.log.handle());
 
+                    let epoch_origin_id = self.epoch_origin_id;
                     let (flag, epoch, in_epoch) = (&mut self.checkpoint_init_flag, &mut self.epoch, &mut self.in_epoch);
                     let result = self
                         .gateway
                         .handle_buffer(
                             entry,
                             log,
-                            |buffer, is_last_in_sn| Self::inject(flag, epoch, in_epoch, buffer, is_last_in_sn),
+                            |buffer, is_last_in_sn| Self::inject(epoch_origin_id, flag, epoch, in_epoch, buffer, is_last_in_sn),
                             |_| {},
                         )
                         .await;

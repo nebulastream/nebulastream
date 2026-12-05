@@ -37,7 +37,7 @@ namespace NES
 {
 class UnpooledChunksManager;
 
-using CheckpointStamp = std::tuple<uint64_t, uint64_t, bool>;
+using CheckpointStamp = std::tuple<uint64_t, uint64_t, uint64_t, bool>;
 
 /// @brief Identifies a child TupleBuffer attached to a parent TupleBuffer by its position among the parent's children.
 using ChildBufferIndex = NESStrongType<uint32_t, struct ChildBufferIndex_Tag, std::numeric_limits<uint32_t>::max(), 0>;

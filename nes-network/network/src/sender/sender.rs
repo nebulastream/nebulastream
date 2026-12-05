@@ -195,7 +195,7 @@ impl SenderChannel {
             number_of_tuples: 0,
             watermark: u64::MAX,
             last_chunk: true,
-            checkpoint: (0, 0, false),
+            checkpoint: (0, 0, 0, false),
             closing: true,
             data: Vec::new(),
             child_buffers: Vec::new(),
