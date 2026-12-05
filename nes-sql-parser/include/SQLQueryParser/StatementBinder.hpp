@@ -182,14 +182,26 @@ struct ExplainQueryStatement
     std::unordered_set<ExplainStage> explainStages = {ExplainStage::Logical, ExplainStage::Optimized, ExplainStage::Distributed};
 };
 
-struct ShowQueriesStatement
+/// The WHERE clause of SHOW QUERIES, DROP QUERY and STOP QUERY. A query matches if it fulfills every set condition:
+///     WHERE NAME = 'myQuery' AND STATE IN ('Completed', 'Failed')
+struct QueryConditions
 {
-    std::optional<QueryId> id;
-    std::optional<Identifier> name;
+    std::optional<QueryId> id = std::nullopt;
+    std::optional<Identifier> name = std::nullopt;
+    /// A query matches if it is in any of the states. They have the spelling of the Rust enum `QueryState`.
+    std::optional<std::vector<std::string>> states = std::nullopt;
+
+    bool operator==(const QueryConditions&) const = default;
 };
 
-/// DROP QUERY and STOP QUERY select their queries by id, by name, or all of them.
-using QuerySelection = Selection<std::variant<QueryId, Identifier>>;
+struct ShowQueriesStatement
+{
+    /// Without a condition, the statement shows every query.
+    QueryConditions conditions;
+};
+
+/// DROP QUERY and STOP QUERY select the queries that match the conditions, or all of them.
+using QuerySelection = Selection<QueryConditions>;
 
 struct DropQueryStatement
 {

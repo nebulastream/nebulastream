@@ -27,7 +27,8 @@ use serde::Deserialize;
 pub struct GetQuery {
     pub ids: Option<Vec<QueryId>>,
     pub name: Option<Identifier>,
-    pub state: Option<QueryState>,
+    /// Matches a query in any of the states.
+    pub states: Option<Vec<QueryState>>,
     #[serde(default)]
     pub with_fragments: bool,
 }
@@ -47,6 +48,16 @@ impl GetQuery {
         self
     }
 
+    pub fn with_name(mut self, name: Identifier) -> Self {
+        self.name = Some(name);
+        self
+    }
+
+    pub fn with_states(mut self, states: impl Into<Vec<QueryState>>) -> Self {
+        self.states = Some(states.into());
+        self
+    }
+
     pub fn with_fragments(mut self) -> Self {
         self.with_fragments = true;
         self
@@ -58,7 +69,11 @@ impl IntoCondition for GetQuery {
         Condition::all()
             .add_option(self.ids.clone().map(|ids| Column::Id.is_in(ids)))
             .add_option(self.name.clone().map(|v| Column::Name.eq(v)))
-            .add_option(self.state.map(|state| Column::State.eq(state)))
+            .add_option(
+                self.states
+                    .clone()
+                    .map(|states| Column::State.is_in(states)),
+            )
     }
 }
 

@@ -67,6 +67,17 @@ setup() {
   assert_json_equal '{"Queries":[]}' "$(echo "$results" | jq '.[0]')"
 }
 
+@test "filter queries by state" {
+  run $NES_REPL -f JSON <tests/sql-file-tests/good/filter_queries.sql
+  [ "$status" -eq 0 ]
+
+  # The query is active, so the DROP does not match it.
+  results=$(printf '%s' "$output" | jq -s '.')
+  assert_json_equal '{"DroppedQueries":[]}' "$(echo "$results" | jq '.[4]')"
+  assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[5].Queries[0].query')"
+  assert_json_equal '{"Queries":[]}' "$(echo "$results" | jq '.[6]')"
+}
+
 @test "restart on a persistent catalog keeps the embedded worker" {
   run $NES_REPL --persistent <<<"SHOW WORKERS;"
   [ "$status" -eq 0 ]
