@@ -1,0 +1,45 @@
+# name: operator/join/StreamTableJoinBoundedness.test
+# description: Accept a file-backed lookup table and reject a right input that mixes file and generator sources
+# groups: [Join, StreamTableJoin]
+
+CREATE LOGICAL SOURCE events(event_key UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR events TYPE Generator SET(
+    'ALL' AS GENERATOR_SOURCE.STOP_GENERATOR_WHEN_SEQUENCE_FINISHES,
+    1 AS GENERATOR_SOURCE.SEED,
+    'SEQUENCE UINT64 0 2 1' AS GENERATOR_SOURCE.GENERATOR_SCHEMA
+);
+
+CREATE LOGICAL SOURCE lookup(lookup_key UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR lookup TYPE File;
+ATTACH INLINE
+0
+1
+
+CREATE LOGICAL SOURCE mixed_lookup(lookup_key UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR mixed_lookup TYPE File;
+ATTACH INLINE
+0
+1
+
+CREATE PHYSICAL SOURCE FOR mixed_lookup TYPE Generator SET(
+    'ALL' AS GENERATOR_SOURCE.STOP_GENERATOR_WHEN_SEQUENCE_FINISHES,
+    1 AS GENERATOR_SOURCE.SEED,
+    'SEQUENCE UINT64 0 2 1' AS GENERATOR_SOURCE.GENERATOR_SCHEMA
+);
+
+CREATE SINK joined(event_key UINT64 NOT NULL, lookup_key UINT64 NOT NULL) TYPE File;
+
+SELECT *
+FROM (SELECT * FROM events)
+JOIN TABLE (SELECT * FROM lookup WHERE lookup_key < UINT64(2)) ON event_key = lookup_key
+INTO joined;
+----
+0 0
+1 1
+
+SELECT *
+FROM (SELECT * FROM events)
+JOIN TABLE (SELECT * FROM mixed_lookup) ON event_key = lookup_key
+INTO joined;
+----
+ERROR 2008 "JOIN TABLE requires a bounded right input"
