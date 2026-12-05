@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <tuple>
 #include <unistd.h>
 #include <Runtime/Allocator/NesDefaultMemoryAllocator.hpp>
 #include <Runtime/BufferManager.hpp>
@@ -42,7 +43,8 @@ TEST(BufferManagerAllocationTest, PoolLargerThanPhysicalMemoryThrows)
 TEST(BufferManagerAllocationTest, FailedAllocationThrows)
 {
     NesDefaultMemoryAllocator allocator;
-    ASSERT_EXCEPTION_ERRORCODE(allocator.allocate(std::numeric_limits<size_t>::max() / 2, 64), ErrorCode::CannotAllocateBuffer);
+    ASSERT_EXCEPTION_ERRORCODE(
+        std::ignore = allocator.allocate(std::numeric_limits<size_t>::max() / 2, 64), ErrorCode::CannotAllocateBuffer);
 }
 
 }
