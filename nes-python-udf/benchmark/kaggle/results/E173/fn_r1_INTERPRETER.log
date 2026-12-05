@@ -1,0 +1,308 @@
+Find the log at: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/cmake-build-relwithdebinfo-libstdcxx-none/nes-systests/SystemTest_2026-12-05_23-12-54.274847563_1762171.log
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/ToUnixTimestampConversion.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/PythonUDFBuiltinCv2Imencode.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/MonthOfExtraction.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/PythonUDFImport.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/varsized/OctetLength.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/varsized/Base64.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/varsized/CharLength.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/varsized/Cast.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/varsized/Concat.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/PythonUDFCv2WarpAffine.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/Conditional.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/PythonUDFInlineBridge.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/arithmetical/FunctionCeil.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/arithmetical/FunctionSub.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/arithmetical/FunctionMul.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/arithmetical/FunctionRound.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/arithmetical/FunctionDiv.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/arithmetical/FunctionSqrt.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/arithmetical/FunctionExp.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/arithmetical/FunctionPow.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/arithmetical/FunctionAbsolute.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/arithmetical/FunctionFloor.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/arithmetical/FunctionAdd.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/arithmetical/FunctionModulo.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/PythonUDFString.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/boolean/FunctionNotEqual.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/boolean/FunctionEqual.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/boolean/FunctionAnd.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/boolean/FunctionOr.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/boolean/FunctionIsNaN.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/comparison/FunctionLess.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/comparison/FunctionGreaterEquals.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/comparison/FunctionLessEquals.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/comparison/FunctionGreater.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/FromUnixTimestampConversion.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/PythonUDF.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/PythonUDFNullable.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/DayOfExtraction.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/PythonUDFArena.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/AssertNotNull.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/PythonUDFInterpreter.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/PythonUDFBuiltinCv2Transforms.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/YearOfExtraction.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/PythonUDFError.test
+Loading queries from test file: file:///data-ssd[PythonUDF] Compiled '__nes_python_udf_registered_0' with Codon in 8037.029 ms (mutex wait: 0.000 ms, parse: 2648.674 ms, compile: 656.188 ms, LLVM optimize: 418.692 ms, cleanup: 36.657 ms, bitcode: 27.265 ms; debug source: '/tmp/nes-python-udf-sources/8c367d10dc14a512.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_0' in ms: prepare 220.205, setup 902.203, parse 2648.674, IR passes 520.551, LLVM IR 110.709, link 24.927, LLVM optimize 418.692, Codon bitcode 13.550, restore 113.747, extend base 2954.511, read bitcode 30.510, cleanup 36.657, bitcode 27.265
+[PythonUDF] Compiled '__nes_python_udf_registered_1' with Codon in 570.667 ms (mutex wait: 0.000 ms, parse: 26.585 ms, compile: 219.625 ms, LLVM optimize: 150.912 ms, cleanup: 16.929 ms, bitcode: 26.511 ms; debug source: '/tmp/nes-python-udf-sources/0a9d1647219e6ff0.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_1' in ms: prepare 0.268, setup 0.000, parse 26.585, IR passes 37.031, LLVM IR 92.935, link 89.659, LLVM optimize 150.912, Codon bitcode 11.537, restore 67.858, extend base 0.000, read bitcode 30.390, cleanup 16.929, bitcode 26.511
+[PythonUDF] Compiled '__nes_python_udf_registered_2' with Codon in 640.080 ms (mutex wait: 0.001 ms, parse: 47.535 ms, compile: 231.580 ms, LLVM optimize: 191.976 ms, cleanup: 18.304 ms, bitcode: 30.066 ms; debug source: '/tmp/nes-python-udf-sources/207aac2f018dcd41.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_2' in ms: prepare 0.266, setup 0.000, parse 47.535, IR passes 46.445, LLVM IR 90.622, link 94.513, LLVM optimize 191.976, Codon bitcode 13.135, restore 55.773, extend base 0.000, read bitcode 32.825, cleanup 18.304, bitcode 30.066
+[PythonUDF] Compiled '__nes_python_udf_registered_3' with Codon in 1721.769 ms (mutex wait: 0.000 ms, parse: 249.823 ms, compile: 487.572 ms, LLVM optimize: 703.086 ms, cleanup: 37.464 ms, bitcode: 51.872 ms; debug source: '/tmp/nes-python-udf-sources/899d0e48b5201eba.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_3' in ms: prepare 0.296, setup 0.000, parse 249.823, IR passes 264.777, LLVM IR 119.994, link 102.802, LLVM optimize 703.086, Codon bitcode 23.082, restore 81.865, extend base 0.000, read bitcode 59.012, cleanup 37.464, bitcode 51.872
+[PythonUDF] Compiled '__nes_python_udf_registered_4' with Codon in 565.457 ms (mutex wait: 0.000 ms, parse: 21.392 ms, compile: 222.875 ms, LLVM optimize: 157.383 ms, cleanup: 17.021 ms, bitcode: 27.687 ms; debug source: '/tmp/nes-python-udf-sources/87b0213620597de8.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_4' in ms: prepare 0.276, setup 0.000, parse 21.392, IR passes 42.115, LLVM IR 91.314, link 89.445, LLVM optimize 157.383, Codon bitcode 12.448, restore 56.528, extend base 0.000, read bitcode 31.010, cleanup 17.021, bitcode 27.687
+[PythonUDF] Compiled '__nes_python_udf_registered_5' with Codon in 799.652 ms (mutex wait: 0.000 ms, parse: 43.552 ms, compile: 255.927 ms, LLVM optimize: 297.216 ms, cleanup: 19.815 ms, bitcode: 30.456 ms; debug source: '/tmp/nes-python-udf-sources/8609dc2232351351.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_5' in ms: prepare 0.274, setup 0.000, parse 43.552, IR passes 53.041, LLVM IR 108.594, link 94.293, LLVM optimize 297.216, Codon bitcode 15.422, restore 81.970, extend base 0.000, read bitcode 35.714, cleanup 19.815, bitcode 30.456
+[PythonUDF] Compiled '__nes_python_udf_registered_6' with Codon in 3674.896 ms (mutex wait: 0.000 ms, parse: 785.633 ms, compile: 856.180 ms, LLVM optimize: 995.871 ms, cleanup: 61.725 ms, bitcode: 79.746 ms; debug source: '/tmp/nes-python-udf-sources/e0fb1033ebf88465.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_6' in ms: prepare 0.248, setup 0.000, parse 785.633, IR passes 569.749, LLVM IR 175.246, link 111.185, LLVM optimize 995.871, Codon bitcode 31.394, restore 102.815, extend base 612.770, read bitcode 106.965, cleanup 61.725, bitcode 79.746
+[PythonUDF] Compiled '__nes_python_udf_registered_7' with Codon in 787.830 ms (mutex wait: 0.000 ms, parse: 27.548 ms, compile: 327.244 ms, LLVM optimize: 181.904 ms, cleanup: 26.782 ms, bitcode: 46.851 ms; debug source: '/tmp/nes-python-udf-sources/845f4ded441ee597.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_7' in ms: prepare 0.291, setup 0.000, parse 27.548, IR passes 77.643, LLVM IR 131.164, link 118.438, LLVM optimize 181.904, Codon bitcode 20.219, restore 77.993, extend base 0.000, read bitcode 47.877, cleanup 26.782, bitcode 46.851
+[PythonUDF] Compiled '__nes_python_udf_registered_8' with Codon in 646.808 ms (mutex wait: 0.001 ms, parse: 21.377 ms, compile: 279.575 ms, LLVM optimize: 158.713 ms, cleanup: 16.202 ms, bitcode: 30.550 ms; debug source: '/tmp/nes-python-udf-sources/eb7b852ddb24709d.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_8' in ms: prepare 0.332, setup 0.000, parse 21.377, IR passes 41.823, LLVM IR 123.037, link 114.715, LLVM optimize 158.713, Codon bitcode 12.909, restore 63.834, extend base 0.000, read bitcode 35.839, cleanup 16.202, bitcode 30.550
+[PythonUDF] Compiled '__nes_python_udf_registered_9' with Codon in 639.017 ms (mutex wait: 0.000 ms, parse: 21.881 ms, compile: 244.658 ms, LLVM optimize: 165.426 ms, cleanup: 21.266 ms, bitcode: 37.162 ms; debug source: '/tmp/nes-python-udf-sources/e59e8ee9f4699773.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_9' in ms: prepare 0.261, setup 0.000, parse 21.881, IR passes 34.955, LLVM IR 107.525, link 102.178, LLVM optimize 165.426, Codon bitcode 19.659, restore 63.874, extend base 0.000, read bitcode 41.478, cleanup 21.266, bitcode 37.162
+[PythonUDF] Compiled '__nes_python_udf_registered_12' with Codon in 901.229 ms (mutex wait: 0.000 ms, parse: 76.285 ms, compile: 301.002 ms, LLVM optimize: 311.821 ms, cleanup: 24.336 ms, bitcode: 39.824 ms; debug source: '/tmp/nes-python-udf-sources/2eded8a52b5e4058.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_12' in ms: prepare 0.259, setup 0.000, parse 76.285, IR passes 105.141, LLVM IR 91.839, link 104.022, LLVM optimize 311.821, Codon bitcode 16.741, restore 66.030, extend base 0.000, read bitcode 43.518, cleanup 24.336, bitcode 39.824
+[PythonUDF] Compiled '__nes_python_udf_registered_13' with Codon in 2125.490 ms (mutex wait: 0.000 ms, parse: 317.371 ms, compile: 622.789 ms, LLVM optimize: 820.890 ms, cleanup: 49.529 ms, bitcode: 69.278 ms; debug source: '/tmp/nes-python-udf-sources/9c83cea2d94d470e.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_13' in ms: prepare 0.339, setup 0.000, parse 317.371, IR passes 370.547, LLVM IR 126.024, link 126.218, LLVM optimize 820.890, Codon bitcode 27.030, restore 112.927, extend base 0.000, read bitcode 74.035, cleanup 49.529, bitcode 69.278
+[PythonUDF] Compiled '__nes_python_udf_registered_14' with Codon in 922.499 ms (mutex wait: 0.000 ms, parse: 80.894 ms, compile: 306.040 ms, LLVM optimize: 313.100 ms, cleanup: 24.560 ms, bitcode: 43.878 ms; debug source: '/tmp/nes-python-udf-sources/c04358379b09ae16.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_14' in ms: prepare 0.324, setup 0.000, parse 80.894, IR passes 111.168, LLVM IR 96.325, link 98.547, LLVM optimize 313.100, Codon bitcode 17.250, restore 69.412, extend base 0.000, read bitcode 44.773, cleanup 24.560, bitcode 43.878
+[PythonUDF] Compiled '__nes_python_udf_registered_15' with Codon in 572.063 ms (mutex wait: 0.001 ms, parse: 19.736 ms, compile: 233.413 ms, LLVM optimize: 146.099 ms, cleanup: 14.080 ms, bitcode: 27.266 ms; debug source: '/tmp/nes-python-udf-sources/6ca05a0f8d7ac9aa.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_15' in ms: prepare 0.324, setup 0.000, parse 19.736, IR passes 37.335, LLVM IR 96.444, link 99.634, LLVM optimize 146.099, Codon bitcode 10.300, restore 66.801, extend base 0.000, read bitcode 33.500, cleanup 14.080, bitcode 27.266
+[PythonUDF] Compiled '__nes_python_udf_registered_16' with Codon in 1482.636 ms (mutex wait: 0.000 ms, parse: 199.672 ms, compile: 419.698 ms, LLVM optimize: 559.362 ms, cleanup: 42.409 ms, bitcode: 62.364 ms; debug source: '/tmp/nes-python-udf-sources/394adbc5c5fc205c.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_16' in ms: prepare 0.265, setup 0.000, parse 199.672, IR passes 192.085, LLVM IR 114.355, link 113.258, LLVM optimize 559.362, Codon bitcode 24.119, restore 82.259, extend base 0.000, read bitcode 66.427, cleanup 42.409, bitcode 62.364
+[PythonUDF] Compiled '__nes_python_udf_registered_19' with Codon in 616.191 ms (mutex wait: 0.000 ms, parse: 21.379 ms, compile: 223.515 ms, LLVM optimize: 159.355 ms, cleanup: 19.725 ms, bitcode: 33.905 ms; debug source: '/tmp/nes-python-udf-sources/53cb4c29c3fda55b.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_19' in ms: prepare 0.281, setup 0.000, parse 21.379, IR passes 35.292, LLVM IR 90.564, link 97.659, LLVM optimize 159.355, Codon bitcode 15.635, restore 84.142, extend base 0.000, read bitcode 38.497, cleanup 19.725, bitcode 33.905
+[PythonUDF] Compiled '__nes_python_udf_registered_20' with Codon in 1601.441 ms (mutex wait: 0.000 ms, parse: 199.619 ms, compile: 446.861 ms, LLVM optimize: 671.342 ms, cleanup: 39.608 ms, bitcode: 56.518 ms; debug source: '/tmp/nes-python-udf-sources/8cf90026b64c9890.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_20' in ms: prepare 0.259, setup 0.000, parse 199.619, IR passes 217.426, LLVM IR 116.482, link 112.953, LLVM optimize 671.342, Codon bitcode 23.469, restore 72.441, extend base 0.000, read bitcode 63.476, cleanup 39.608, bitcode 56.518
+/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/PythonUDFCosine.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/PythonUDFFileIO.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/PythonUDFJoin.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/function/PythonUDFBuiltinCv2.test
+[1/222] function/ToUnixTimestampConversion:2................................................................ PASSED
+[2/222] function/ToUnixTimestampConversion:7................................................................ PASSED in 0.8 ms
+[3/222] function/ToUnixTimestampConversion:6................................................................ PASSED in 0.7 ms
+[4/222] function/ToUnixTimestampConversion:5................................................................ PASSED in 0.9 ms
+[5/222] function/ToUnixTimestampConversion:4................................................................ PASSED in 0.8 ms
+[6/222] function/ToUnixTimestampConversion:3................................................................ PASSED in 1.0 ms
+[7/222] function/ToUnixTimestampConversion:1................................................................ PASSED in 11.3 ms
+[8/222] function/ToUnixTimestampConversion:12............................................................... PASSED in 11.1 ms
+[9/222] function/ToUnixTimestampConversion:11............................................................... PASSED in 0.7 ms
+[10/222] function/ToUnixTimestampConversion:9................................................................ PASSED in 0.7 ms
+[11/222] function/ToUnixTimestampConversion:10............................................................... PASSED in 0.8 ms
+[12/222] function/ToUnixTimestampConversion:8................................................................ PASSED in 0.7 ms
+[13/222] function/MonthOfExtraction:1........................................................................ PASSED
+[14/222] function/varsized/OctetLength:1..................................................................... PASSED in 78.1 ms
+[15/222] function/PythonUDFImport:1.......................................................................... PASSED in 56.7 ms
+[16/222] function/MonthOfExtraction:2........................................................................ PASSED in 158.6 ms
+[17/222] function/PythonUDFImport:2.......................................................................... PASSED in 78.5 ms
+[18/222] function/PythonUDFBuiltinCv2Imencode:1.............................................................. PASSED in 158.5 ms
+[19/222] function/varsized/OctetLength:5..................................................................... PASSED
+[20/222] function/varsized/OctetLength:6..................................................................... PASSED
+[21/222] function/varsized/Base64:3.......................................................................... PASSED in 11.2 ms
+[22/222] function/varsized/Base64:1.......................................................................... PASSED in 11.1 ms
+[23/222] function/varsized/OctetLength:3..................................................................... PASSED in 31.4 ms
+[24/222] function/varsized/OctetLength:4..................................................................... PASSED in 10.8 ms
+[25/222] function/varsized/OctetLength:2..................................................................... PASSED in 31.6 ms
+[26/222] function/varsized/CharLength:3...................................................................... PASSED
+[27/222] function/varsized/CharLength:4...................................................................... PASSED
+[28/222] function/varsized/Base64:2.......................................................................... PASSED in 31.4 ms
+[29/222] function/varsized/CharLength:1...................................................................... PASSED in 11.1 ms
+[30/222] function/varsized/Cast:4............................................................................ PASSED in 10.9 ms
+[31/222] function/varsized/Cast:3............................................................................ PASSED in 10.9 ms
+[32/222] function/varsized/Cast:2............................................................................ PASSED in 11.0 ms
+[33/222] function/varsized/Cast:1............................................................................ PASSED in 31.4 ms
+[34/222] function/varsized/Base64:4.......................................................................... PASSED in 31.3 ms
+[35/222] function/varsized/CharLength:2...................................................................... PASSED in 31.4 ms
+[36/222] function/varsized/Cast:6............................................................................ PASSED in 10.9 ms
+[37/222] function/varsized/Cast:5............................................................................ PASSED in 10.8 ms
+[38/222] function/varsized/Cast:8............................................................................ PASSED in 11.2 ms
+[39/222] function/varsized/Cast:7............................................................................ PASSED in 10.8 ms
+[40/222] function/varsized/Cast:10........................................................................... PASSED in 11.0 ms
+[41/222] function/varsized/Cast:9............................................................................ PASSED in 11.0 ms
+[42/222] function/varsized/Cast:15........................................................................... PASSED in 0.8 ms
+[43/222] function/varsized/Cast:14........................................................................... PASSED in 0.8 ms
+[44/222] function/varsized/Cast:12........................................................................... PASSED in 10.9 ms
+[45/222] function/varsized/Cast:13........................................................................... PASSED in 11.0 ms
+[46/222] function/varsized/Cast:11........................................................................... PASSED in 11.3 ms
+[47/222] function/varsized/Concat:5.......................................................................... PASSED in 11.0 ms
+[48/222] function/varsized/Concat:2.......................................................................... PASSED in 11.1 ms
+[49/222] function/varsized/Concat:4.......................................................................... PASSED in 10.9 ms
+[50/222] function/varsized/Concat:3.......................................................................... PASSED in 31.5 ms
+[51/222] function/varsized/Concat:1.......................................................................... PASSED in 11.0 ms
+[52/222] function/Conditional:2.............................................................................. PASSED in 11.3 ms
+[53/222] function/Conditional:1.............................................................................. PASSED in 169.3 ms
+[54/222] function/PythonUDFCv2WarpAffine:1................................................................... PASSED in 169.8 ms
+[55/222] function/Conditional:8.............................................................................. PASSED
+[56/222] function/Conditional:9.............................................................................. PASSED
+[57/222] function/Conditional:10............................................................................. PASSED
+[58/222] function/Conditional:11............................................................................. PASSED
+[59/222] function/Conditional:5.............................................................................. PASSED in 11.0 ms
+[60/222] function/Conditional:6.............................................................................. PASSED in 11.0 ms
+[61/222] function/Conditional:7.............................................................................. PASSED in 11.0 ms
+[62/222] function/Conditional:3.............................................................................. PASSED in 31.5 ms
+[63/222] function/Conditional:13............................................................................. PASSED in 11.1 ms
+[64/222] function/Conditional:14............................................................................. PASSED in 11.0 ms
+[65/222] function/Conditional:12............................................................................. PASSED in 31.4 ms
+[66/222] function/Conditional:4.............................................................................. PASSED in 31.4 ms
+[67/222] function/arithmetical/FunctionSub:1................................................................. PASSED in 11.2 ms
+[68/222] function/arithmetical/FunctionCeil:3................................................................ PASSED in 10.9 ms
+[69/222] function/arithmetical/FunctionCeil:2................................................................ PASSED in 11.1 ms
+[70/222] function/arithmetical/FunctionCeil:1................................................................ PASSED in 11.2 ms
+[71/222] function/PythonUDFInlineBridge:1.................................................................... PASSED in 11.5 ms
+[72/222] function/arithmetical/FunctionSub:6................................................................. PASSED in 11.1 ms
+[73/222] function/arithmetical/FunctionSub:5................................................................. PASSED in 11.2 ms
+[74/222] function/arithmetical/FunctionSub:4................................................................. PASSED in 11.2 ms
+[75/222] function/arithmetical/FunctionSub:3................................................................. PASSED in 11.2 ms
+[76/222] function/arithmetical/FunctionSub:2................................................................. PASSED in 11.2 ms
+[77/222] function/arithmetical/FunctionSub:9................................................................. PASSED in 11.3 ms
+[78/222] function/arithmetical/FunctionSub:10................................................................ PASSED in 11.1 ms
+[79/222] function/arithmetical/FunctionSub:8................................................................. PASSED in 11.2 ms
+[80/222] function/arithmetical/FunctionSub:7................................................................. PASSED in 11.2 ms
+[81/222] function/arithmetical/FunctionMul:4................................................................. PASSED in 11.2 ms
+[82/222] function/arithmetical/FunctionMul:3................................................................. PASSED in 11.1 ms
+[83/222] function/arithmetical/FunctionMul:2................................................................. PASSED in 11.6 ms
+[84/222] function/arithmetical/FunctionMul:1................................................................. PASSED in 11.1 ms
+[85/222] function/arithmetical/FunctionSub:11................................................................ PASSED in 11.2 ms
+[86/222] function/arithmetical/FunctionRound:2............................................................... PASSED in 11.0 ms
+[87/222] function/arithmetical/FunctionRound:1............................................................... PASSED in 11.1 ms
+[88/222] function/arithmetical/FunctionMul:5................................................................. PASSED in 11.4 ms
+[89/222] function/arithmetical/FunctionDiv:3................................................................. PASSED in 11.2 ms
+[90/222] function/arithmetical/FunctionDiv:2................................................................. PASSED in 11.1 ms
+[91/222] function/arithmetical/FunctionDiv:1................................................................. PASSED in 31.5 ms
+[92/222] function/arithmetical/FunctionRound:4............................................................... PASSED in 11.0 ms
+[93/222] function/arithmetical/FunctionRound:3............................................................... PASSED in 11.1 ms
+[94/222] function/arithmetical/FunctionDiv:7................................................................. PASSED in 11.2 ms
+[95/222] function/arithmetical/FunctionDiv:8................................................................. PASSED in 11.3 ms
+[96/222] function/arithmetical/FunctionDiv:6................................................................. PASSED in 11.1 ms
+[97/222] function/arithmetical/FunctionDiv:5................................................................. PASSED in 11.2 ms
+[98/222] function/arithmetical/FunctionDiv:4................................................................. PASSED in 11.4 ms
+[99/222] function/arithmetical/FunctionSqrt:1................................................................ PASSED in 11.1 ms
+[100/222] function/arithmetical/FunctionDiv:11................................................................ PASSED in 11.2 ms
+[101/222] function/arithmetical/FunctionDiv:10................................................................ PASSED in 11.2 ms
+[102/222] function/arithmetical/FunctionDiv:9................................................................. PASSED in 11.4 ms
+[103/222] function/arithmetical/FunctionAbsolute:2............................................................ PASSED in 10.9 ms
+[104/222] function/arithmetical/FunctionAbsolute:1............................................................ PASSED in 11.1 ms
+[105/222] function/arithmetical/FunctionPow:1................................................................. PASSED in 11.3 ms
+[106/222] function/arithmetical/FunctionAbsolute:3............................................................ PASSED in 0.8 ms
+[107/222] function/arithmetical/FunctionExp:1................................................................. PASSED in 11.1 ms
+[108/222] function/arithmetical/FunctionFloor:1............................................................... PASSED in 11.1 ms
+[109/222] function/arithmetical/FunctionAbsolute:4............................................................ PASSED in 11.1 ms
+[110/222] function/arithmetical/FunctionAdd:1................................................................. PASSED in 11.1 ms
+[111/222] function/arithmetical/FunctionFloor:2............................................................... PASSED in 11.0 ms
+[112/222] function/arithmetical/FunctionFloor:3............................................................... PASSED in 11.0 ms
+[113/222] function/arithmetical/FunctionSqrt:2................................................................ PASSED in 42.6 ms
+[114/222] function/arithmetical/FunctionAdd:4................................................................. PASSED in 11.2 ms
+[115/222] function/arithmetical/FunctionAdd:3................................................................. PASSED in 11.2 ms
+[116/222] function/arithmetical/FunctionAdd:2................................................................. PASSED in 11.5 ms
+[117/222] function/arithmetical/FunctionFloor:4............................................................... PASSED in 31.3 ms
+[118/222] function/arithmetical/FunctionModulo:3.............................................................. PASSED in 11.2 ms
+[119/222] function/arithmetical/FunctionModulo:2.............................................................. PASSED in 11.1 ms
+[120/222] function/arithmetical/FunctionModulo:1.............................................................. PASSED in 11.0 ms
+[121/222] function/arithmetical/FunctionAdd:5................................................................. PASSED in 11.2 ms
+[122/222] function/arithmetical/FunctionModulo:8.............................................................. PASSED in 11.3 ms
+[123/222] function/arithmetical/FunctionModulo:7.............................................................. PASSED in 11.1 ms
+[124/222] function/arithmetical/FunctionModulo:6.............................................................. PASSED in 11.2 ms
+[125/222] function/arithmetical/FunctionModulo:5.............................................................. PASSED in 11.1 ms
+[126/222] function/arithmetical/FunctionModulo:4.............................................................. PASSED in 11.4 ms
+[127/222] function/boolean/FunctionNotEqual:4................................................................. PASSED in 11.2 ms
+[128/222] function/boolean/FunctionNotEqual:2................................................................. PASSED in 11.9 ms
+[129/222] function/boolean/FunctionNotEqual:3................................................................. PASSED in 11.2 ms
+[130/222] function/boolean/FunctionNotEqual:1................................................................. PASSED in 11.2 ms
+[131/222] function/arithmetical/FunctionModulo:9.............................................................. PASSED in 11.1 ms
+[132/222] function/boolean/FunctionEqual:3.................................................................... PASSED in 11.4 ms
+[133/222] function/boolean/FunctionEqual:2.................................................................... PASSED in 11.2 ms
+[134/222] function/boolean/FunctionEqual:4.................................................................... PASSED in 11.3 ms
+[135/222] function/boolean/FunctionEqual:1.................................................................... PASSED in 11.2 ms
+[136/222] function/boolean/FunctionNotEqual:5................................................................. PASSED in 11.2 ms
+[137/222] function/boolean/FunctionAnd:4...................................................................... PASSED in 11.3 ms
+[138/222] function/boolean/FunctionAnd:3...................................................................... PASSED in 11.1 ms
+[139/222] function/boolean/FunctionAnd:2...................................................................... PASSED in 11.1 ms
+[140/222] function/boolean/FunctionAnd:1...................................................................... PASSED in 11.4 ms
+[141/222] function/boolean/FunctionEqual:5.................................................................... PASSED in 11.3 ms
+[142/222] function/boolean/FunctionOr:3....................................................................... PASSED in 10.9 ms
+[143/222] function/boolean/FunctionOr:2....................................................................... PASSED in 11.1 ms
+[144/222] function/boolean/FunctionOr:1....................................................................... PASSED in 11.0 ms
+[145/222] function/boolean/FunctionAnd:5...................................................................... PASSED in 11.0 ms
+[146/222] function/boolean/FunctionIsNaN:1.................................................................... PASSED in 11.1 ms
+[147/222] function/boolean/FunctionOr:4....................................................................... PASSED in 11.4 ms
+[148/222] function/boolean/FunctionIsNaN:2.................................................................... PASSED in 11.0 ms
+[149/222] function/boolean/FunctionIsNaN:4.................................................................... PASSED in 11.1 ms
+[150/222] function/boolean/FunctionOr:5....................................................................... PASSED in 31.4 ms
+[151/222] function/boolean/FunctionIsNaN:8.................................................................... PASSED in 11.1 ms
+[152/222] function/boolean/FunctionIsNaN:5.................................................................... PASSED in 11.0 ms
+[153/222] function/boolean/FunctionIsNaN:7.................................................................... PASSED in 11.2 ms
+[154/222] function/boolean/FunctionIsNaN:6.................................................................... PASSED in 11.0 ms
+[155/222] function/boolean/FunctionIsNaN:3.................................................................... PASSED in 31.4 ms
+[156/222] function/boolean/FunctionIsNaN:13................................................................... PASSED
+[157/222] function/boolean/FunctionIsNaN:14................................................................... PASSED
+[158/222] function/boolean/FunctionIsNaN:15................................................................... PASSED
+[159/222] function/boolean/FunctionIsNaN:11................................................................... PASSED in 11.0 ms
+[160/222] function/boolean/FunctionIsNaN:10................................................................... PASSED in 11.0 ms
+[161/222] function/boolean/FunctionIsNaN:9.................................................................... PASSED in 11.0 ms
+[162/222] function/comparison/FunctionLess:2.................................................................. PASSED in 11.2 ms
+[163/222] function/comparison/FunctionLess:1.................................................................. PASSED in 11.1 ms
+[164/222] function/boolean/FunctionIsNaN:16................................................................... PASSED in 10.9 ms
+[165/222] function/comparison/FunctionLess:3.................................................................. PASSED in 11.3 ms
+[166/222] function/boolean/FunctionIsNaN:12................................................................... PASSED in 31.2 ms
+[167/222] function/comparison/FunctionLess:8.................................................................. PASSED in 11.2 ms
+[168/222] function/comparison/FunctionLess:7.................................................................. PASSED in 11.3 ms
+[169/222] function/comparison/FunctionLess:6.................................................................. PASSED in 11.2 ms
+[170/222] function/comparison/FunctionLess:5.................................................................. PASSED in 11.2 ms
+[171/222] function/comparison/FunctionLess:4.................................................................. PASSED in 11.3 ms
+[172/222] function/comparison/FunctionGreaterEquals:3......................................................... PASSED in 11.1 ms
+[173/222] function/comparison/FunctionGreaterEquals:2......................................................... PASSED in 11.2 ms
+[174/222] function/comparison/FunctionGreaterEquals:4......................................................... PASSED in 11.3 ms
+[175/222] function/comparison/FunctionGreaterEquals:1......................................................... PASSED in 11.1 ms
+[176/222] function/comparison/FunctionLess:9.................................................................. PASSED in 11.3 ms
+[177/222] function/comparison/FunctionGreaterEquals:8......................................................... PASSED in 11.2 ms
+[178/222] function/comparison/FunctionGreaterEquals:7......................................................... PASSED in 11.2 ms
+[179/222] function/comparison/FunctionGreaterEquals:6......................................................... PASSED in 11.2 ms
+[180/222] function/comparison/FunctionGreaterEquals:5......................................................... PASSED in 11.4 ms
+[181/222] function/comparison/FunctionLessEquals:4............................................................ PASSED in 11.2 ms
+[182/222] function/comparison/FunctionLessEquals:3............................................................ PASSED in 11.2 ms
+[183/222] function/comparison/FunctionLessEquals:2............................................................ PASSED in 11.3 ms
+[184/222] function/comparison/FunctionLessEquals:1............................................................ PASSED in 11.3 ms
+[185/222] function/comparison/FunctionGreaterEquals:9......................................................... PASSED in 11.2 ms
+[186/222] function/comparison/FunctionLessEquals:8............................................................ PASSED in 11.2 ms
+[187/222] function/comparison/FunctionLessEquals:7............................................................ PASSED in 11.2 ms
+[188/222] function/comparison/FunctionLessEquals:6............................................................ PASSED in 11.2 ms
+[189/222] function/comparison/FunctionLessEquals:5............................................................ PASSED in 11.5 ms
+[190/222] function/comparison/FunctionGreater:4............................................................... PASSED in 11.3 ms
+[191/222] function/comparison/FunctionGreater:3............................................................... PASSED in 11.3 ms
+[192/222] function/comparison/FunctionGreater:2............................................................... PASSED in 11.2 ms
+[193/222] function/comparison/FunctionGreater:1............................................................... PASSED in 11.3 ms
+[194/222] function/comparison/FunctionLessEquals:9............................................................ PASSED in 11.3 ms
+[195/222] function/FromUnixTimestampConversion:1.............................................................. PASSED
+[196/222] function/comparison/FunctionGreater:8............................................................... PASSED in 11.2 ms
+[197/222] function/comparison/FunctionGreater:7............................................................... PASSED in 11.2 ms
+[198/222] function/comparison/FunctionGreater:6............................................................... PASSED in 11.1 ms
+[199/222] function/comparison/FunctionGreater:5............................................................... PASSED in 11.5 ms
+[200/222] function/DayOfExtraction:1.......................................................................... PASSED
+[201/222] function/DayOfExtraction:2.......................................................................... PASSED in 11.1 ms
+[202/222] function/FromUnixTimestampConversion:3.............................................................. PASSED in 10.9 ms
+[203/222] function/comparison/FunctionGreater:9............................................................... PASSED in 11.2 ms
+[204/222] function/FromUnixTimestampConversion:2.............................................................. PASSED in 11.0 ms
+[205/222] function/YearOfExtraction:1......................................................................... PASSED
+[206/222] function/YearOfExtraction:2......................................................................... PASSED in 252.2 ms
+[207/222] function/PythonUDFInterpreter:1..................................................................... PASSED in 143.4 ms
+[208/222] function/AssertNotNull:2............................................................................ PASSED in 0.8 ms
+[209/222] function/PythonUDFBuiltinCv2Transforms:1............................................................ PASSED in 252.7 ms
+[210/222] function/AssertNotNull:1............................................................................ PASSED in 11.2 ms
+[211/222] function/PythonUDFJoin:1............................................................................ PASSED in 184.8 ms
+[212/222] function/PythonUDFCosine:1.......................................................................... PASSED in 284.6 ms
+[213/222] function/PythonUDFBuiltinCv2:1...................................................................... PASSED in 163.3 ms
+[214/222] function/PythonUDFNullable:2 [worker.dump_compilation_result=FILE].................................. PASSED in 47.3 ms
+[215/222] function/PythonUDFNullable:1 [worker.dump_compilation_result=FILE].................................. PASSED in 435.8 ms
+[216/222] function/PythonUDF:1 [worker.dump_compilation_result=FILE].......................................... PASSED in 462.6 ms
+[217/222] function/PythonUDFString:2 [worker.dump_compilation_result=FILE].................................... PASSED in 107.9 ms
+[218/222] function/PythonUDFString:1 [worker.dump_compilation_result=FILE].................................... PASSED in 169.6 ms
+[219/222] function/PythonUDFError:2 [worker.dump_compilation_result=FILE]..................................... PASSED
+[220/222] function/PythonUDFArena:1 [worker.dump_compilation_result=FILE]..................................... PASSED in 66.1 ms
+[221/222] function/PythonUDFError:1 [worker.dump_compilation_result=FILE]..................................... PASSED in 122.3 ms
+[222/222] function/PythonUDFFileIO:1 [worker.dump_compilation_result=FILE].................................... PASSED in 152.5 ms
+222 queries passed, 0 failed
+
+Total execution time: 39988 ms (39.988 seconds)

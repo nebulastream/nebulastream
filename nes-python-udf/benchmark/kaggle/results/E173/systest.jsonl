@@ -1,0 +1,18 @@
+{"name": "r1_interpreter_empty", "mode": "INTERPRETER", "commit": "591f03242b", "exit": 16, "wall_s": 149.51, "compiled": 90, "loaded": 5, "cache_mb": 93.0}
+{"name": "r1_interpreter_hit", "mode": "INTERPRETER", "commit": "591f03242b", "exit": 16, "wall_s": 55.32, "compiled": 0, "loaded": 95, "cache_mb": 93.0}
+{"name": "r1_compiler_hit", "mode": "COMPILER", "commit": "591f03242b", "exit": 16, "wall_s": 92.15, "compiled": 0, "loaded": 95, "cache_mb": 93.0}
+{"name": "r1_compiler_empty", "mode": "COMPILER", "commit": "591f03242b", "exit": 16, "wall_s": 188.49, "compiled": 90, "loaded": 5, "cache_mb": 93.0}
+{"name": "r1_compiler_hit2", "mode": "COMPILER", "commit": "591f03242b", "exit": 16, "wall_s": 93.78, "compiled": 0, "loaded": 95, "cache_mb": 93.0}
+{"name": "r2_interpreter_empty", "mode": "INTERPRETER", "commit": "591f03242b", "exit": 16, "wall_s": 151.38, "compiled": 90, "loaded": 5, "cache_mb": 93.0}
+{"name": "r2_interpreter_hit", "mode": "INTERPRETER", "commit": "591f03242b", "exit": 16, "wall_s": 54.18, "compiled": 0, "loaded": 95, "cache_mb": 93.0}
+{"name": "r2_compiler_hit", "mode": "COMPILER", "commit": "591f03242b", "exit": 16, "wall_s": 93.24, "compiled": 0, "loaded": 95, "cache_mb": 93.0}
+{"name": "r2_compiler_empty", "mode": "COMPILER", "commit": "591f03242b", "exit": 16, "wall_s": 189.75, "compiled": 90, "loaded": 5, "cache_mb": 93.0}
+{"name": "r2_compiler_hit2", "mode": "COMPILER", "commit": "591f03242b", "exit": 16, "wall_s": 92.68, "compiled": 0, "loaded": 95, "cache_mb": 93.0}
+{"name": "function_r1", "mode": "INTERPRETER", "exit": 0, "wall_s": 42.85, "passed": 222}
+{"name": "function_r1", "mode": "COMPILER", "exit": 0, "wall_s": 42.76, "passed": 222}
+{"name": "function_r2", "mode": "INTERPRETER", "exit": 0, "wall_s": 15.16, "passed": 222}
+{"name": "function_r2", "mode": "COMPILER", "exit": 0, "wall_s": 43.03, "passed": 222}
+{"name": "function_r3", "mode": "INTERPRETER", "exit": 0, "wall_s": 16.02, "passed": 222}
+{"name": "function_r3", "mode": "COMPILER", "exit": 0, "wall_s": 42.50, "passed": 222}
+{"name": "function_r4", "mode": "INTERPRETER", "exit": 0, "wall_s": 15.58, "passed": 222}
+{"name": "function_r4", "mode": "COMPILER", "exit": 0, "wall_s": 42.40, "passed": 222}
