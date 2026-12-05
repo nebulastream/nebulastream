@@ -22,7 +22,10 @@
 #include <string_view>
 #include <vector>
 
+#include <DataTypes/DataType.hpp>
 #include <DataTypes/UnboundField.hpp>
+#include <Functions/LogicalFunction.hpp>
+#include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
@@ -39,18 +42,32 @@
 namespace NES
 {
 
-/// ML inference operator that evaluates a model over the child's matching output
-/// fields and appends the model's output fields to the output schema. Holds a
-/// `RegisteredModel` — which bundles the imported model and the validated
-/// field schema so the two cannot drift. Compilation to executable bytecode is
-/// deferred to worker-side lowering (`LowerToPhysicalInferModel`).
+/// ML inference operator that evaluates a model over its input argument expressions
+/// (defaulting to matching child fields for table-valued `MODEL_INFERENCE`) and appends
+/// the model's output fields to the output schema. Holds a `RegisteredModel` — which bundles
+/// the imported model and the validated field schema so the two cannot drift. Compilation to
+/// executable bytecode is deferred to worker-side lowering (`LowerToPhysicalInferModel`).
 class InferModelLogicalOperator : public Reorderer, public ManagedByOperator
 {
 public:
+    struct AsScalarFunction
+    {
+        [[nodiscard]] std::optional<Identifier> inferResultName(const std::vector<LogicalFunction>& arguments) const;
+        [[nodiscard]] DataType inferResultType(const std::vector<LogicalFunction>& arguments) const;
+        [[nodiscard]] LogicalOperator createOperator(LogicalOperator child, const std::vector<LogicalFunction>& arguments) const;
+        [[nodiscard]] std::optional<std::vector<LogicalFunction>> getArgumentsFromOperator(const LogicalOperator& op) const;
+    };
+
     InferModelLogicalOperator(WeakLogicalOperator self, RegisteredModel model);
     InferModelLogicalOperator(WeakLogicalOperator self, RegisteredModel model, LogicalOperator child);
+    InferModelLogicalOperator(
+        WeakLogicalOperator self, RegisteredModel model, LogicalOperator child, std::vector<LogicalFunction> inputArguments);
+
+    [[nodiscard]] static TypedLogicalOperator<InferModelLogicalOperator>
+    create(LogicalOperator child, RegisteredModel model, std::vector<LogicalFunction> inputArguments);
 
     [[nodiscard]] const RegisteredModel& getModel() const;
+    [[nodiscard]] const std::vector<LogicalFunction>& getInputArguments() const;
 
     [[nodiscard]] bool operator==(const InferModelLogicalOperator& rhs) const;
 
@@ -79,6 +96,7 @@ private:
 
     static constexpr std::string_view NAME = "InferModel";
     RegisteredModel model;
+    std::vector<LogicalFunction> inputArguments;
 
     std::optional<LogicalOperator> child;
     TraitSet traitSet;
@@ -107,6 +125,7 @@ struct ReflectedInferModelLogicalOperator
 {
     LogicalOperator child;
     Reflected model;
+    std::vector<LogicalFunction> inputArguments;
 };
 }
 
