@@ -22,6 +22,7 @@
 #include <Configurations/ConfigLiteral.hpp>
 #include <Configurations/Enums/EnumWrapper.hpp>
 #include <Configurations/InstantiatedConfigValue.hpp>
+#include <Configurations/Validation/ByteAmountValidation.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
@@ -39,25 +40,28 @@ namespace NES
 namespace
 {
 
+constexpr uint64_t DEFAULT_TOTAL_MEMORY = 256ULL * 1024 * 1024;
+constexpr uint64_t DEFAULT_BUFFER_ALIGNMENT = 64;
+
 /// NOLINTBEGIN(bugprone-throwing-static-initialization)
 const ConfigField<uint64_t> TOTAL_MEMORY_IN_BYTES{
     Identifier::parse("total_memory_in_bytes"),
-    "Total memory budget in bytes for the global buffer pool (pooled + unpooled).",
+    "Total memory budget for the global buffer pool (pooled + unpooled). Accepts a number of bytes or a byte amount with a unit, "
+    "e.g., 1GiB",
     [](const ConfigLiteral& literal)
     {
-        return tryGetOr<int64_t>(literal, expectedType<uint64_t>())
-            .and_then(narrowConfigValue<int64_t, uint64_t>)
-            .and_then(
-                [](const uint64_t value) -> std::expected<uint64_t, Exception>
+        return ByteAmountValidation{ByteAmountValidation::REJECT_DECIMAL}.parse(literal).and_then(
+            [](const uint64_t value) -> std::expected<uint64_t, Exception>
+            {
+                if (value == 0)
                 {
-                    if (value == 0)
-                    {
-                        return std::unexpected{InvalidConfigParameter("total_memory_in_bytes must not be zero")};
-                    }
-                    return value;
-                });
+                    return std::unexpected{InvalidConfigParameter("total_memory_in_bytes must not be zero")};
+                }
+                return value;
+            });
     },
-    uint64_t{268435456}};
+    DEFAULT_TOTAL_MEMORY,
+    formatByteAmount(DEFAULT_TOTAL_MEMORY)};
 
 const ConfigField<float> UNPOOLED_MEMORY_FRACTION{
     Identifier::parse("unpooled_memory_fraction"),
@@ -79,22 +83,21 @@ const ConfigField<float> UNPOOLED_MEMORY_FRACTION{
 
 const ConfigField<uint64_t> BUFFER_ALIGNMENT_IN_BYTES{
     Identifier::parse("buffer_alignment_in_bytes"),
-    "Byte alignment of every buffer (power of two, <= page size).",
+    "Byte alignment of every buffer (power of two, <= page size). Accepts a number of bytes or a byte amount with a unit.",
     [](const ConfigLiteral& literal)
     {
-        return tryGetOr<int64_t>(literal, expectedType<uint64_t>())
-            .and_then(narrowConfigValue<int64_t, uint64_t>)
-            .and_then(
-                [](const uint64_t value) -> std::expected<uint64_t, Exception>
+        return ByteAmountValidation{ByteAmountValidation::REJECT_DECIMAL}.parse(literal).and_then(
+            [](const uint64_t value) -> std::expected<uint64_t, Exception>
+            {
+                if (!std::has_single_bit(value))
                 {
-                    if (!std::has_single_bit(value))
-                    {
-                        return std::unexpected{InvalidConfigParameter("Buffer alignment must be a power of two, but was: {}", value)};
-                    }
-                    return value;
-                });
+                    return std::unexpected{InvalidConfigParameter("Buffer alignment must be a power of two, but was: {}", value)};
+                }
+                return value;
+            });
     },
-    uint64_t{64}};
+    DEFAULT_BUFFER_ALIGNMENT,
+    formatByteAmount(DEFAULT_BUFFER_ALIGNMENT)};
 
 const ConfigField<uint64_t> DEFAULT_MAX_INFLIGHT_BUFFERS{
     Identifier::parse("default_max_inflight_buffers"),
