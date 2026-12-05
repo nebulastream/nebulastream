@@ -247,7 +247,7 @@ The `-t`/`--testLocations` flag accepts one or more values, each of which can be
 By default, the systest runner discovers tests in `nes-systests/` (recursively). Passing directories via `-t` replaces that default, so `-t dirA dirB` discovers in `dirA` and `dirB` only.
 
 Tests can also be filtered by group (`-g group1 group2`, `-e excludedGroup`).
-Tests can be run with specific configuration settings (`-- --worker.total_memory_in_bytes=81920000`).
+Tests can be run with specific configuration settings (`-- --worker.total_memory_in_bytes=128MiB`).
 Permanent exclusions can be configured via `--disableConfigFile` (defaulting to `${TEST_CONFIGURATION_DIR}/systest-disable.yaml`) and can be ignored per run with `--ignoreDisableConfigFile`. The disable config file understands `exclude_groups` and `disabled_test_files`.
 To measure the execution time of tests use the benchmark mode (`-b`).
 To send queries to remote workers, use remote mode (`-r` or `--remote`).

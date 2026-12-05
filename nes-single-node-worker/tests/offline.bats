@@ -161,6 +161,12 @@ worker_timeout() {
   grep "total_memory_in_bytes" singleNodeWorker.log
 }
 
+@test "worker rejects a byte unit without the B" {
+  worker_timeout 5s -- --grpc=127.0.0.1:0 --worker.total_memory_in_bytes=1Gi
+  grep "invalid config parameter" singleNodeWorker.log
+  grep "byte units end in 'B', use \"GiB\" instead of \"Gi\"" singleNodeWorker.log
+}
+
 @test "worker rejects unpooled_memory_fraction out of range" {
   # The fraction is validated to [0.0, 1.0] at config-parse time, so both bounds are rejected there.
   worker_timeout 5s -- --grpc=127.0.0.1:0 --worker.unpooled_memory_fraction=1.5
