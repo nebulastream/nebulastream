@@ -29,8 +29,8 @@ on:
         default: 128
       total_memory_in_bytes:
         type: string
-        description: "Total memory budget in bytes for the global buffer pool (pooled + unpooled)"
-        default: "34359738368"
+        description: "Total memory budget for the global buffer pool (pooled + unpooled), in bytes or with a unit, e.g., 32GiB"
+        default: "32GiB"
       enable_slice_cache:
         type: boolean
         description: "Enable slice cache for the large scale tests"
