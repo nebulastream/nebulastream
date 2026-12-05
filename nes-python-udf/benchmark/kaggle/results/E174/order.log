@@ -1,0 +1,54 @@
+run 0 small_first  wall  16.8 s | empty 1.50 empty2 0.84 numpy_small 6.96 numpy_small2 1.27 numpy_lsa 2.65 empty 0.58
+numpy_first 0 failed: 42 ms, cleanup: 29.365 ms, bitcode: 42.850 ms; debug source: '/tmp/nes-python-udf-sources/46a574056ee2bbf9.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_1' in ms: prepare 0.214, setup 0.000, parse 113.131, IR passes 136.625, LLVM IR 99.459, link 99.833, LLVM optimize 567.342, Codon bitcode 18.429, restore 73.271, extend base 0.000, read bitcode 52.316, cleanup 29.365, bitcode 42.850
+[PythonUDF] Compiled '__nes_python_udf_registered_2' with Codon in 441.312 ms (mutex wait: 0.001 ms, parse: 28.789 ms, compile: 216.106 ms, LLVM optimize: 59.867 ms, cleanup: 10.090 ms, bitcode: 17.391 ms; debug source: '/tmp/nes-python-udf-sources/857f6dae063fec4b.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_2' in ms: prepare 0.231, setup 0.000, parse 28.789, IR passes 33.768, LLVM IR 93.005, link 89.334, LLVM optimize 59.867, Codon bitcode 7.525, restore 62.268, extend base 0.000, read bitcode 21.686, cleanup 10.090, bitcode 17.391
+[PythonUDF] Compiled '__nes_python_udf_registered_3' with Codon in 656.374 ms (mutex wait: 0.001 ms, parse: 37.650 ms, compile: 225.890 ms, LLVM optimize: 261.191 ms, cleanup: 10.740 ms, bitcode: 18.914 ms; debug source: '/tmp/nes-python-udf-sources/5b3128c27fca1069.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_3' in ms: prepare 0.252, setup 0.000, parse 37.650, IR passes 44.190, LLVM IR 88.635, link 93.065, LLVM optimize 261.191, Codon bitcode 7.879, restore 54.107, extend base 0.000, read bitcode 22.618, cleanup 10.740, bitcode 18.914
+
+run 0 numpy_first  wall  13.2 s | numpy_small 7.85 numpy_small2 1.26 empty 0.44 empty2 0.66
+run 1 small_first  wall  16.9 s | empty 1.53 empty2 0.85 numpy_small 7.00 numpy_small2 1.29 numpy_lsa 2.70 empty 0.54
+numpy_first 1 failed: 957 ms, cleanup: 28.985 ms, bitcode: 41.627 ms; debug source: '/tmp/nes-python-udf-sources/46a574056ee2bbf9.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_1' in ms: prepare 0.212, setup 0.000, parse 120.595, IR passes 135.485, LLVM IR 100.264, link 99.563, LLVM optimize 561.957, Codon bitcode 18.144, restore 64.217, extend base 0.000, read bitcode 48.794, cleanup 28.985, bitcode 41.627
+[PythonUDF] Compiled '__nes_python_udf_registered_2' with Codon in 457.243 ms (mutex wait: 0.001 ms, parse: 39.540 ms, compile: 217.960 ms, LLVM optimize: 59.208 ms, cleanup: 9.714 ms, bitcode: 17.108 ms; debug source: '/tmp/nes-python-udf-sources/857f6dae063fec4b.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_2' in ms: prepare 0.226, setup 0.000, parse 39.540, IR passes 34.960, LLVM IR 93.632, link 89.369, LLVM optimize 59.208, Codon bitcode 7.218, restore 68.274, extend base 0.000, read bitcode 21.835, cleanup 9.714, bitcode 17.108
+[PythonUDF] Compiled '__nes_python_udf_registered_3' with Codon in 662.494 ms (mutex wait: 0.000 ms, parse: 37.754 ms, compile: 230.126 ms, LLVM optimize: 261.770 ms, cleanup: 10.726 ms, bitcode: 18.840 ms; debug source: '/tmp/nes-python-udf-sources/5b3128c27fca1069.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_3' in ms: prepare 0.217, setup 0.000, parse 37.754, IR passes 45.790, LLVM IR 89.646, link 94.690, LLVM optimize 261.770, Codon bitcode 8.124, restore 54.478, extend base 0.000, read bitcode 23.068, cleanup 10.726, bitcode 18.840
+
+run 1 numpy_first  wall  13.2 s | numpy_small 7.78 numpy_small2 1.24 empty 0.46 empty2 0.66
+run 2 small_first  wall  16.8 s | empty 1.54 empty2 0.85 numpy_small 6.99 numpy_small2 1.29 numpy_lsa 2.69 empty 0.56
+numpy_first 2 failed: 235 ms, cleanup: 28.598 ms, bitcode: 42.205 ms; debug source: '/tmp/nes-python-udf-sources/46a574056ee2bbf9.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_1' in ms: prepare 0.217, setup 0.000, parse 117.578, IR passes 136.001, LLVM IR 100.890, link 98.421, LLVM optimize 561.235, Codon bitcode 18.281, restore 59.098, extend base 0.000, read bitcode 48.393, cleanup 28.598, bitcode 42.205
+[PythonUDF] Compiled '__nes_python_udf_registered_2' with Codon in 458.253 ms (mutex wait: 0.000 ms, parse: 22.500 ms, compile: 233.320 ms, LLVM optimize: 59.548 ms, cleanup: 9.549 ms, bitcode: 17.271 ms; debug source: '/tmp/nes-python-udf-sources/857f6dae063fec4b.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_2' in ms: prepare 0.218, setup 0.000, parse 22.500, IR passes 48.133, LLVM IR 97.760, link 87.426, LLVM optimize 59.548, Codon bitcode 7.241, restore 70.489, extend base 0.000, read bitcode 21.514, cleanup 9.549, bitcode 17.271
+[PythonUDF] Compiled '__nes_python_udf_registered_3' with Codon in 656.122 ms (mutex wait: 0.000 ms, parse: 38.556 ms, compile: 225.421 ms, LLVM optimize: 260.175 ms, cleanup: 10.600 ms, bitcode: 18.940 ms; debug source: '/tmp/nes-python-udf-sources/5b3128c27fca1069.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_3' in ms: prepare 0.212, setup 0.000, parse 38.556, IR passes 43.232, LLVM IR 88.189, link 94.000, LLVM optimize 260.175, Codon bitcode 8.266, restore 54.244, extend base 0.000, read bitcode 22.756, cleanup 10.600, bitcode 18.940
+
+run 2 numpy_first  wall  13.1 s | numpy_small 7.77 numpy_small2 1.23 empty 0.46 empty2 0.66
+run 3 small_first  wall  16.9 s | empty 1.53 empty2 0.85 numpy_small 6.96 numpy_small2 1.35 numpy_lsa 2.71 empty 0.56
+numpy_first 3 failed: 303 ms, cleanup: 28.861 ms, bitcode: 58.215 ms; debug source: '/tmp/nes-python-udf-sources/46a574056ee2bbf9.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_1' in ms: prepare 0.213, setup 0.000, parse 111.523, IR passes 135.582, LLVM IR 100.295, link 99.092, LLVM optimize 561.303, Codon bitcode 19.907, restore 57.350, extend base 0.000, read bitcode 47.045, cleanup 28.861, bitcode 58.215
+[PythonUDF] Compiled '__nes_python_udf_registered_2' with Codon in 442.611 ms (mutex wait: 0.001 ms, parse: 29.386 ms, compile: 217.763 ms, LLVM optimize: 59.110 ms, cleanup: 9.689 ms, bitcode: 17.282 ms; debug source: '/tmp/nes-python-udf-sources/857f6dae063fec4b.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_2' in ms: prepare 0.226, setup 0.000, parse 29.386, IR passes 34.988, LLVM IR 94.065, link 88.709, LLVM optimize 59.110, Codon bitcode 7.475, restore 62.962, extend base 0.000, read bitcode 22.413, cleanup 9.689, bitcode 17.282
+[PythonUDF] Compiled '__nes_python_udf_registered_3' with Codon in 658.345 ms (mutex wait: 0.000 ms, parse: 38.012 ms, compile: 230.588 ms, LLVM optimize: 258.514 ms, cleanup: 10.652 ms, bitcode: 18.753 ms; debug source: '/tmp/nes-python-udf-sources/5b3128c27fca1069.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_3' in ms: prepare 0.206, setup 0.000, parse 38.012, IR passes 45.029, LLVM IR 90.686, link 94.873, LLVM optimize 258.514, Codon bitcode 8.041, restore 53.957, extend base 0.000, read bitcode 22.712, cleanup 10.652, bitcode 18.753
+
+run 3 numpy_first  wall  13.2 s | numpy_small 7.79 numpy_small2 1.24 empty 0.44 empty2 0.66
+run 4 small_first  wall  16.8 s | empty 1.52 empty2 0.85 numpy_small 6.97 numpy_small2 1.28 numpy_lsa 2.69 empty 0.56
+numpy_first 4 failed: .488 ms, cleanup: 30.548 ms, bitcode: 46.787 ms; debug source: '/tmp/nes-python-udf-sources/46a574056ee2bbf9.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_1' in ms: prepare 0.210, setup 0.000, parse 120.976, IR passes 135.093, LLVM IR 98.728, link 98.769, LLVM optimize 561.488, Codon bitcode 19.138, restore 64.356, extend base 0.000, read bitcode 47.009, cleanup 30.548, bitcode 46.787
+[PythonUDF] Compiled '__nes_python_udf_registered_2' with Codon in 455.784 ms (mutex wait: 0.001 ms, parse: 38.636 ms, compile: 217.127 ms, LLVM optimize: 59.136 ms, cleanup: 9.503 ms, bitcode: 17.207 ms; debug source: '/tmp/nes-python-udf-sources/857f6dae063fec4b.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_2' in ms: prepare 0.224, setup 0.000, parse 38.636, IR passes 34.913, LLVM IR 93.501, link 88.713, LLVM optimize 59.136, Codon bitcode 7.379, restore 68.794, extend base 0.000, read bitcode 21.735, cleanup 9.503, bitcode 17.207
+[PythonUDF] Compiled '__nes_python_udf_registered_3' with Codon in 656.527 ms (mutex wait: 0.000 ms, parse: 37.714 ms, compile: 224.265 ms, LLVM optimize: 259.512 ms, cleanup: 11.920 ms, bitcode: 20.337 ms; debug source: '/tmp/nes-python-udf-sources/5b3128c27fca1069.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_3' in ms: prepare 0.212, setup 0.000, parse 37.714, IR passes 43.451, LLVM IR 87.635, link 93.179, LLVM optimize 259.512, Codon bitcode 7.736, restore 54.502, extend base 0.000, read bitcode 22.786, cleanup 11.920, bitcode 20.337
+
+run 4 numpy_first  wall  13.1 s | numpy_small 7.75 numpy_small2 1.24 empty 0.46 empty2 0.66
+run 5 small_first  wall  16.7 s | empty 1.52 empty2 0.84 numpy_small 6.94 numpy_small2 1.27 numpy_lsa 2.65 empty 0.58
+numpy_first 5 failed: 980 ms, cleanup: 28.591 ms, bitcode: 41.930 ms; debug source: '/tmp/nes-python-udf-sources/46a574056ee2bbf9.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_1' in ms: prepare 0.213, setup 0.000, parse 119.988, IR passes 135.896, LLVM IR 99.730, link 97.525, LLVM optimize 543.980, Codon bitcode 18.329, restore 64.116, extend base 0.000, read bitcode 46.587, cleanup 28.591, bitcode 41.930
+[PythonUDF] Compiled '__nes_python_udf_registered_2' with Codon in 454.735 ms (mutex wait: 0.001 ms, parse: 22.398 ms, compile: 231.551 ms, LLVM optimize: 57.895 ms, cleanup: 9.236 ms, bitcode: 17.903 ms; debug source: '/tmp/nes-python-udf-sources/857f6dae063fec4b.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_2' in ms: prepare 0.260, setup 0.000, parse 22.398, IR passes 33.905, LLVM IR 109.505, link 88.140, LLVM optimize 57.895, Codon bitcode 7.380, restore 71.102, extend base 0.000, read bitcode 21.374, cleanup 9.236, bitcode 17.903
+[PythonUDF] Compiled '__nes_python_udf_registered_3' with Codon in 648.911 ms (mutex wait: 0.000 ms, parse: 37.445 ms, compile: 220.629 ms, LLVM optimize: 256.757 ms, cleanup: 10.548 ms, bitcode: 18.702 ms; debug source: '/tmp/nes-python-udf-sources/5b3128c27fca1069.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_3' in ms: prepare 0.210, setup 0.000, parse 37.445, IR passes 43.148, LLVM IR 87.382, link 90.099, LLVM optimize 256.757, Codon bitcode 9.595, restore 55.053, extend base 0.000, read bitcode 22.555, cleanup 10.548, bitcode 18.702
+
+run 5 numpy_first  wall  13.1 s | numpy_small 7.72 numpy_small2 1.22 empty 0.45 empty2 0.65
