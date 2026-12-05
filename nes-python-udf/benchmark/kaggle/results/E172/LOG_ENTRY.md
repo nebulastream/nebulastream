@@ -17,7 +17,7 @@
 
 **Results.**
 - The measurement is stable: the totals vary by 1-2 % over 5 runs, each phase by less than 3 %.
-- The grey "not listed by NES" part of the old phase chart is the stdlib setup (0.9 s) and the import of new modules into the base state (about 2.9 s with numpy). Bitcode write, read and cleanup add 3.4 s for the large UDFs.
+- The grey "not listed by NES" part of the old phase chart is the stdlib setup (0.9 s) and the import of new modules into the base state (about 2.9 s with numpy). Bitcode write, read and cleanup add 3.3 s for the large UDFs.
 - The base-state import parses and type checks the imported modules a second time (numpy: 2.66 s in the UDF, then 2.8 s in `extend base`). This only helps when the same process compiles more UDFs later. In a process that compiles one UDF, it costs about 35 % of a small numpy UDF's compile time.
 - The changes of "other compile work" in the reduction chart come from `restore` (the 7 s `removeTypes` fix) and from these unlisted steps. Those runs were single runs, so steps of about 1 s (73 -> 74 s) were within their spread. Not repeated with the old fork commits (each needs a Codon and NES rebuild).
 - Not covered: the E120 step of the UDFBench cases (history chart).
