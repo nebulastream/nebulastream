@@ -1,0 +1,36 @@
+empty          run 0 total   1.64 s rest  0.01 s jit  0.03 s | setup 0.91 parse 0.25 IR passes 0.20 LLVM optimize 0.06 extend base 0.11
+empty          run 1 total   1.57 s rest  0.01 s jit  0.03 s | setup 0.88 parse 0.23 IR passes 0.18 LLVM optimize 0.05 extend base 0.11
+empty          run 2 total   1.62 s rest  0.00 s jit  0.03 s | setup 0.90 parse 0.24 IR passes 0.19 LLVM optimize 0.06 extend base 0.12
+empty          run 3 total   1.61 s rest  0.00 s jit  0.03 s | setup 0.90 parse 0.24 IR passes 0.19 LLVM optimize 0.06 extend base 0.11
+empty          run 4 total   1.61 s rest  0.01 s jit  0.03 s | setup 0.90 parse 0.24 IR passes 0.19 LLVM optimize 0.06 extend base 0.11
+empty          run 5 total   1.63 s rest  0.00 s jit  0.03 s | setup 0.91 parse 0.24 IR passes 0.19 LLVM optimize 0.06 extend base 0.11
+numpy_small    run 0 total   7.88 s rest  0.02 s jit  0.22 s | setup 0.90 parse 2.75 IR passes 0.58 LLVM IR 0.11 LLVM optimize 0.46 restore 0.09 extend base 2.83
+numpy_small    run 1 total   7.64 s rest  0.01 s jit  0.22 s | setup 0.86 parse 2.62 IR passes 0.50 LLVM IR 0.11 LLVM optimize 0.45 restore 0.09 extend base 2.86
+numpy_small    run 2 total   7.78 s rest  0.01 s jit  0.22 s | setup 0.93 parse 2.70 IR passes 0.51 LLVM IR 0.11 LLVM optimize 0.45 restore 0.09 extend base 2.85
+numpy_small    run 3 total   7.59 s rest  0.01 s jit  0.22 s | setup 0.88 parse 2.62 IR passes 0.50 LLVM IR 0.11 LLVM optimize 0.45 restore 0.09 extend base 2.81
+numpy_small    run 4 total   7.70 s rest  0.01 s jit  0.22 s | setup 0.84 parse 2.71 IR passes 0.52 LLVM IR 0.11 LLVM optimize 0.45 restore 0.09 extend base 2.84
+numpy_small    run 5 total   7.59 s rest  0.01 s jit  0.22 s | setup 0.85 parse 2.63 IR passes 0.50 LLVM IR 0.11 LLVM optimize 0.45 restore 0.09 extend base 2.82
+numpy_lsa      run 0 total   8.19 s rest  0.02 s jit  0.37 s | setup 0.84 parse 2.76 IR passes 0.69 LLVM IR 0.13 LLVM optimize 0.71 restore 0.10 extend base 2.78
+numpy_lsa      run 1 total   8.21 s rest  0.02 s jit  0.37 s | setup 0.84 parse 2.77 IR passes 0.69 LLVM IR 0.13 LLVM optimize 0.72 restore 0.10 extend base 2.80
+numpy_lsa      run 2 total   8.32 s rest  0.02 s jit  0.38 s | setup 0.86 parse 2.82 IR passes 0.70 LLVM IR 0.13 LLVM optimize 0.73 restore 0.10 extend base 2.81
+numpy_lsa      run 3 total   8.27 s rest  0.02 s jit  0.38 s | setup 0.85 parse 2.80 IR passes 0.70 LLVM IR 0.13 LLVM optimize 0.73 restore 0.10 extend base 2.79
+numpy_lsa      run 4 total   8.32 s rest  0.02 s jit  0.38 s | setup 0.85 parse 2.82 IR passes 0.70 LLVM IR 0.13 LLVM optimize 0.73 restore 0.10 extend base 2.81
+numpy_lsa      run 5 total   8.34 s rest  0.02 s jit  0.38 s | setup 0.86 parse 2.81 IR passes 0.70 LLVM IR 0.13 LLVM optimize 0.73 restore 0.10 extend base 2.82
+import_port    run 0 total   7.16 s rest  0.01 s jit  0.19 s | setup 0.86 parse 2.59 IR passes 0.29 LLVM IR 0.09 link 0.06 LLVM optimize 0.28 restore 0.09 extend base 2.80
+import_port    run 1 total   7.14 s rest  0.01 s jit  0.18 s | setup 0.85 parse 2.59 IR passes 0.28 LLVM IR 0.09 link 0.06 LLVM optimize 0.28 restore 0.09 extend base 2.79
+import_port    run 2 total   7.17 s rest  0.01 s jit  0.19 s | setup 0.85 parse 2.59 IR passes 0.29 LLVM IR 0.09 link 0.06 LLVM optimize 0.28 restore 0.09 extend base 2.81
+import_port    run 3 total   7.21 s rest  0.01 s jit  0.18 s | setup 0.86 parse 2.62 IR passes 0.29 LLVM IR 0.09 link 0.06 LLVM optimize 0.28 restore 0.09 extend base 2.82
+import_port    run 4 total   7.18 s rest  0.01 s jit  0.18 s | setup 0.86 parse 2.60 IR passes 0.28 LLVM IR 0.09 link 0.06 LLVM optimize 0.29 restore 0.09 extend base 2.81
+import_port    run 5 total   7.11 s rest  0.01 s jit  0.18 s | setup 0.85 parse 2.55 IR passes 0.31 LLVM IR 0.09 link 0.06 LLVM optimize 0.28 restore 0.09 extend base 2.78
+whole_port     run 0 total  44.92 s rest  0.44 s jit 15.15 s | setup 0.86 parse 11.43 IR passes 11.34 LLVM IR 1.23 link 0.12 LLVM optimize 12.75 Codon bitcode 0.51 restore 0.38 extend base 3.06 read bitcode 1.03 cleanup 0.89 bitcode 0.89
+whole_port     run 1 total  44.49 s rest  0.44 s jit 14.96 s | setup 0.86 parse 11.29 IR passes 11.28 LLVM IR 1.24 link 0.12 LLVM optimize 12.54 Codon bitcode 0.51 restore 0.37 extend base 3.04 read bitcode 1.04 cleanup 0.90 bitcode 0.89
+whole_port     run 2 total  44.77 s rest  0.43 s jit 15.10 s | setup 0.86 parse 11.37 IR passes 11.32 LLVM IR 1.23 link 0.12 LLVM optimize 12.71 Codon bitcode 0.50 restore 0.38 extend base 3.05 read bitcode 1.04 cleanup 0.89 bitcode 0.87
+whole_port     run 3 total  44.85 s rest  0.44 s jit 15.12 s | setup 0.87 parse 11.38 IR passes 11.34 LLVM IR 1.23 link 0.12 LLVM optimize 12.72 Codon bitcode 0.51 restore 0.37 extend base 3.05 read bitcode 1.04 cleanup 0.89 bitcode 0.89
+whole_port     run 4 total  44.75 s rest  0.43 s jit 15.09 s | setup 0.87 parse 11.34 IR passes 11.32 LLVM IR 1.23 link 0.12 LLVM optimize 12.71 Codon bitcode 0.50 restore 0.37 extend base 3.05 read bitcode 1.04 cleanup 0.90 bitcode 0.87
+whole_port     run 5 total  44.89 s rest  0.43 s jit 15.14 s | setup 0.88 parse 11.37 IR passes 11.36 LLVM IR 1.28 link 0.12 LLVM optimize 12.71 Codon bitcode 0.51 restore 0.37 extend base 3.05 read bitcode 1.03 cleanup 0.89 bitcode 0.88
+assign_window  run 0 total  45.93 s rest  0.47 s jit 16.22 s | setup 0.86 parse 11.49 IR passes 11.62 LLVM IR 1.30 link 0.13 LLVM optimize 12.96 Codon bitcode 0.57 restore 0.38 extend base 3.05 read bitcode 1.15 cleanup 0.95 bitcode 0.98
+assign_window  run 1 total  46.48 s rest  0.47 s jit 16.53 s | setup 0.87 parse 11.58 IR passes 11.71 LLVM IR 1.34 link 0.13 LLVM optimize 13.25 Codon bitcode 0.59 restore 0.38 extend base 3.05 read bitcode 1.16 cleanup 0.96 bitcode 0.99
+assign_window  run 2 total  46.40 s rest  0.47 s jit 16.45 s | setup 0.87 parse 11.54 IR passes 11.68 LLVM IR 1.34 link 0.13 LLVM optimize 13.28 Codon bitcode 0.55 restore 0.38 extend base 3.06 read bitcode 1.15 cleanup 0.95 bitcode 1.00
+assign_window  run 3 total  46.52 s rest  0.48 s jit 16.49 s | setup 0.87 parse 11.55 IR passes 11.72 LLVM IR 1.34 link 0.13 LLVM optimize 13.27 Codon bitcode 0.57 restore 0.38 extend base 3.05 read bitcode 1.16 cleanup 0.97 bitcode 1.03
+assign_window  run 4 total  46.71 s rest  0.47 s jit 16.58 s | setup 0.87 parse 11.61 IR passes 11.74 LLVM IR 1.36 link 0.13 LLVM optimize 13.39 Codon bitcode 0.56 restore 0.38 extend base 3.07 read bitcode 1.16 cleanup 0.96 bitcode 1.01
+assign_window  run 5 total  46.03 s rest  0.47 s jit 16.24 s | setup 0.86 parse 11.49 IR passes 11.62 LLVM IR 1.33 link 0.13 LLVM optimize 13.00 Codon bitcode 0.59 restore 0.38 extend base 3.05 read bitcode 1.15 cleanup 0.95 bitcode 0.99

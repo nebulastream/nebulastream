@@ -1,0 +1,110 @@
+== E171_b_original_r1 batch 13:16:39 attempt 1 commit 6f4f4f89a9 threads 32
+E171_b_original_r1 v2s,v2m 0.9408 0.9381 197.382050011
+   other processes: 0.7 CPUs on average, over 20 CPUs for 0 s
+   ok
+== E171_b_inline_r1 batch 13:20:20 attempt 1 commit 6f4f4f89a9 threads 32
+E171_b_inline_r1 v2s,v2m 0.9391 0.9380 199.726394256
+   other processes: 0.6 CPUs on average, over 20 CPUs for 0 s
+   ok
+== E171_b_ft_r1 batch 13:24:03 attempt 1 commit 6f4f4f89a9 threads 32
+E171_b_ft_r1 v2s,v2m 0.9424 0.9379 184.800170037
+   other processes: 0.8 CPUs on average, over 20 CPUs for 0 s
+   ok
+== E171_b_oop_r1 batch 13:27:31 attempt 1 commit 6f4f4f89a9 threads 32
+E171_b_oop_r1 v2s,v2m 0.9424 0.9378 201.407080020
+   other processes: 0.8 CPUs on average, over 20 CPUs for 0 s
+   ok
+== E171_b_original_r2 batch 13:31:16 attempt 1 commit 6f4f4f89a9 threads 32
+E171_b_original_r2 v2s,v2m 0.9408 0.9380 229.794931469
+   other processes: 38.2 CPUs on average, over 20 CPUs for 115 s
+   disturbed
+== E171_b_original_r2 batch 13:37:12 attempt 2 commit 6f4f4f89a9 threads 32
+E171_b_original_r2 v2s,v2m 0.9408 0.9381 258.207039990
+   other processes: 41.8 CPUs on average, over 20 CPUs for 135 s
+   disturbed
+== E171_b_original_r2 batch 13:41:54 attempt 3 commit 6f4f4f89a9 threads 32
+E171_b_original_r2 v2s,v2m 0.9408 0.9380 197.847004399
+   other processes: 6.1 CPUs on average, over 20 CPUs for 5 s
+   disturbed
+== E171_b_original_r2 batch 13:46:55 attempt 4 commit 6f4f4f89a9 threads 32
+E171_b_original_r2 v2s,v2m 0.9408 0.9381 203.257791440
+   other processes: 2.2 CPUs on average, over 20 CPUs for 5 s
+   ok
+== E171_b_inline_r2 batch 13:50:43 attempt 1 commit 6f4f4f89a9 threads 32
+E171_b_inline_r2 v2s,v2m 0.9391 0.9381 205.372811306
+   other processes: 2.9 CPUs on average, over 20 CPUs for 10 s
+   ok
+== E171_b_ft_r2 batch 13:54:32 attempt 1 commit 6f4f4f89a9 threads 32
+E171_b_ft_r2 v2s,v2m 0.9424 0.9377 187.947331113
+   other processes: 1.5 CPUs on average, over 20 CPUs for 0 s
+   ok
+== E171_b_oop_r2 batch 13:58:06 attempt 1 commit 6f4f4f89a9 threads 32
+E171_b_oop_r2 v2s,v2m 0.9407 0.9378 247.312361618
+   other processes: 37.0 CPUs on average, over 20 CPUs for 140 s
+   disturbed
+== E171_b_oop_r2 batch 14:05:50 attempt 2 commit 6f4f4f89a9 threads 32
+E171_b_oop_r2 v2s,v2m 0.9424 0.9378 217.309053705
+   other processes: 20.7 CPUs on average, over 20 CPUs for 80 s
+   disturbed
+== E171_b_oop_r2 batch 14:17:08 attempt 3 commit 6f4f4f89a9 threads 32
+E171_b_oop_r2 v2s,v2m 0.9407 0.9377 203.938396209
+   other processes: 7.8 CPUs on average, over 20 CPUs for 25 s
+   disturbed
+== E171_b_oop_r2 batch 14:21:55 attempt 4 commit 6f4f4f89a9 threads 32
+E171_b_oop_r2 v2s,v2m 0.9406 0.9377 204.034754574
+   other processes: 3.7 CPUs on average, over 20 CPUs for 10 s
+   ok
+== E171_l_original_r1 live 14:25:44 attempt 1 commit 6f4f4f89a9 threads 32
+E171_l_original_r1 v2s,v2m 0.9391 0.9381 451.640834813
+client 1: 22204 frames at 59.94 frames/s, at most 41 ms late
+client 0: 22204 frames at 59.94 frames/s, at most 56818 ms late
+   other processes: 24.4 CPUs on average, over 20 CPUs for 145 s
+   disturbed
+== E171_l_original_r1 live 14:33:41 attempt 2 commit 6f4f4f89a9 threads 32
+E171_l_original_r1 v2s,v2m 0.9390 0.9379 453.318743072
+client 1: 22204 frames at 59.94 frames/s, at most 4 ms late
+client 0: 22204 frames at 59.94 frames/s, at most 11583 ms late
+   other processes: 2.3 CPUs on average, over 20 CPUs for 0 s
+   ok
+== E171_l_inline_r1 live 14:41:38 attempt 1 commit 6f4f4f89a9 threads 32
+E171_l_inline_r1 v2s,v2m 0.9390 0.9379 451.355504816
+client 1: 22204 frames at 59.94 frames/s, at most 4 ms late
+client 0: 22204 frames at 59.94 frames/s, at most 12971 ms late
+   other processes: 1.8 CPUs on average, over 20 CPUs for 0 s
+   ok
+== E171_l_ft_r1 live 14:49:34 attempt 1 commit 6f4f4f89a9 threads 32
+E171_l_ft_r1 v2s,v2m 0.9407 0.9377 453.486548568
+client 0: 22204 frames at 59.94 frames/s, at most 12435 ms late
+client 1: 22204 frames at 59.94 frames/s, at most 4 ms late
+   other processes: 1.5 CPUs on average, over 20 CPUs for 0 s
+   ok
+== E171_l_oop_r1 live 14:57:35 attempt 1 commit 6f4f4f89a9 threads 32
+E171_l_oop_r1 v2s,v2m 0.9407 0.9377 454.357678287
+client 0: 22204 frames at 59.94 frames/s, at most 9261 ms late
+client 1: 22204 frames at 59.94 frames/s, at most 5 ms late
+   other processes: 1.1 CPUs on average, over 20 CPUs for 0 s
+   ok
+== E171_l_original_r2 live 15:05:37 attempt 1 commit 6f4f4f89a9 threads 32
+E171_l_original_r2 v2s,v2m 0.9408 0.9380 452.735327926
+client 0: 22204 frames at 59.94 frames/s, at most 11057 ms late
+client 1: 22204 frames at 59.94 frames/s, at most 3 ms late
+   other processes: 1.1 CPUs on average, over 20 CPUs for 0 s
+   ok
+== E171_l_inline_r2 live 15:13:37 attempt 1 commit 6f4f4f89a9 threads 32
+E171_l_inline_r2 v2s,v2m 0.9391 0.9380 450.151046498
+client 0: 22204 frames at 59.94 frames/s, at most 11304 ms late
+client 1: 22204 frames at 59.94 frames/s, at most 12 ms late
+   other processes: 1.6 CPUs on average, over 20 CPUs for 0 s
+   ok
+== E171_l_ft_r2 live 15:21:32 attempt 1 commit 6f4f4f89a9 threads 32
+E171_l_ft_r2 v2s,v2m 0.9406 0.9377 452.648343458
+client 0: 22204 frames at 59.94 frames/s, at most 10515 ms late
+client 1: 22204 frames at 59.94 frames/s, at most 4 ms late
+   other processes: 2.3 CPUs on average, over 20 CPUs for 25 s
+   ok
+== E171_l_oop_r2 live 15:29:33 attempt 1 commit 6f4f4f89a9 threads 32
+E171_l_oop_r2 v2s,v2m 0.9406 0.9377 454.402089539
+client 1: 22204 frames at 59.94 frames/s, at most 5 ms late
+client 0: 22204 frames at 59.94 frames/s, at most 8417 ms late
+   other processes: 0.7 CPUs on average, over 20 CPUs for 0 s
+   ok

@@ -1,0 +1,8 @@
+E171_b_original_r1     startup   45.3 s (Codon   0.0 s) | after 10 %:  81.1 frames/s,   8.6 CPUs, 106.2 CPU ms per frame | wall  197.1 s | score 0.9408
+E171_b_original_r2     startup   45.7 s (Codon   0.0 s) | after 10 %:  76.5 frames/s,   7.7 CPUs, 100.0 CPU ms per frame | wall  202.0 s | score 0.9408
+E171_b_inline_r1       startup   39.2 s (Codon   0.0 s) | after 10 %:  74.9 frames/s,   7.4 CPUs,  98.6 CPU ms per frame | wall  199.1 s | score 0.9391
+E171_b_inline_r2       startup   44.0 s (Codon   0.0 s) | after 10 %:  75.5 frames/s,   7.7 CPUs, 101.7 CPU ms per frame | wall  204.2 s | score 0.9391
+E171_b_ft_r1           startup   18.7 s (Codon   0.0 s) | after 10 %:  76.5 frames/s,  15.9 CPUs, 207.8 CPU ms per frame | wall  184.5 s | score 0.9424
+E171_b_ft_r2           startup   19.9 s (Codon   0.0 s) | after 10 %:  76.0 frames/s,  16.0 CPUs, 210.2 CPU ms per frame | wall  186.9 s | score 0.9424
+E171_b_oop_r1          startup   50.3 s (Codon   0.0 s) | after 10 %:  83.1 frames/s,  20.0 CPUs, 241.2 CPU ms per frame | wall  200.1 s | score 0.9424
+E171_b_oop_r2          startup   50.5 s (Codon   0.0 s) | after 10 %:  92.1 frames/s,  20.9 CPUs, 226.8 CPU ms per frame | wall  202.9 s | score 0.9407
