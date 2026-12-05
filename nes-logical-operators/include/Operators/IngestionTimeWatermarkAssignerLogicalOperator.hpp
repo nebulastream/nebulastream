@@ -29,7 +29,7 @@
 #include <Schema/Field.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
-#include <Serialization/ReflectedOperator.hpp>
+#include <Serialization/LogicalOperatorReflection.hpp>
 #include <Traits/TraitSet.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/Reflection.hpp>
@@ -91,9 +91,6 @@ struct Reflector<TypedLogicalOperator<IngestionTimeWatermarkAssignerLogicalOpera
 template <>
 struct Unreflector<TypedLogicalOperator<IngestionTimeWatermarkAssignerLogicalOperator>>
 {
-    using ContextType = std::shared_ptr<ReflectedPlan>;
-    ContextType plan;
-    explicit Unreflector(ContextType operatorMapping);
     TypedLogicalOperator<IngestionTimeWatermarkAssignerLogicalOperator>
     operator()(const Reflected& reflected, const ReflectionContext& context) const;
 };

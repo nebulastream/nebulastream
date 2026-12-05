@@ -143,30 +143,18 @@ Reflected Reflector<TypedLogicalOperator<InferModelNameLogicalOperator>>::operat
     const TypedLogicalOperator<InferModelNameLogicalOperator>& op, const ReflectionContext& context) const
 {
     return context.reflect(
-        detail::ReflectedInferModelNameLogicalOperator{.operatorId = op.getId(), .modelName = std::make_optional(op->getModelName())});
-}
-
-Unreflector<TypedLogicalOperator<InferModelNameLogicalOperator>>::Unreflector(ContextType plan) : plan(std::move(plan))
-{
+        detail::ReflectedInferModelNameLogicalOperator{.child = op->getChild(), .modelName = std::make_optional(op->getModelName())});
 }
 
 TypedLogicalOperator<InferModelNameLogicalOperator>
 Unreflector<TypedLogicalOperator<InferModelNameLogicalOperator>>::operator()(const Reflected& rfl, const ReflectionContext& context) const
 {
-    auto [operatorId, modelName] = context.unreflect<detail::ReflectedInferModelNameLogicalOperator>(rfl);
-
+    auto [child, modelName] = context.unreflect<detail::ReflectedInferModelNameLogicalOperator>(rfl);
     if (!modelName.has_value())
     {
         throw CannotDeserialize("Failed to deserialize TypedLogicalOperator<InferModelNameLogicalOperator>");
     }
-
-    auto children = plan->getChildrenFor(operatorId, context);
-    if (children.size() != 1)
-    {
-        throw CannotDeserialize("InferModelNameLogicalOperator requires exactly one child, but got {}", children.size());
-    }
-
-    return TypedLogicalOperator<InferModelNameLogicalOperator>{modelName.value(), std::move(children.at(0))};
+    return TypedLogicalOperator<InferModelNameLogicalOperator>{modelName.value(), std::move(child)};
 }
 
 }

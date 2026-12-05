@@ -29,7 +29,7 @@
 #include <Schema/Field.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
-#include <Serialization/ReflectedOperator.hpp>
+#include <Serialization/LogicalOperatorReflection.hpp>
 #include <Sinks/SinkDescriptor.hpp>
 #include <Traits/Trait.hpp>
 #include <Traits/TraitSet.hpp>
@@ -83,7 +83,6 @@ private:
 
     void inferLocalSchema();
 
-    friend class OperatorSerializationUtil;
     friend struct std::hash<SinkLogicalOperator>;
 };
 
@@ -96,9 +95,6 @@ struct Reflector<TypedLogicalOperator<SinkLogicalOperator>>
 template <>
 struct Unreflector<TypedLogicalOperator<SinkLogicalOperator>>
 {
-    using ContextType = std::shared_ptr<ReflectedPlan>;
-    ContextType plan;
-    explicit Unreflector(ContextType plan);
     TypedLogicalOperator<SinkLogicalOperator> operator()(const Reflected& reflected, const ReflectionContext& context) const;
 };
 
@@ -109,7 +105,7 @@ namespace NES::detail
 {
 struct ReflectedSinkLogicalOperator
 {
-    OperatorId operatorId{OperatorId::INVALID};
+    LogicalOperator child;
     std::optional<SinkDescriptor> sinkDescriptor;
     Identifier sinkName;
 };

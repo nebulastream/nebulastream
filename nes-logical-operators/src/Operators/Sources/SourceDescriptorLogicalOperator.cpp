@@ -141,25 +141,16 @@ const detail::DynamicBase* SourceDescriptorLogicalOperator::getDynamicBase() con
     return static_cast<const OriginIdAssigner*>(this);
 }
 
-Unreflector<TypedLogicalOperator<SourceDescriptorLogicalOperator>>::Unreflector(ContextType plan) : plan(std::move(plan))
-{
-}
-
 Reflected Reflector<TypedLogicalOperator<SourceDescriptorLogicalOperator>>::operator()(
     const TypedLogicalOperator<SourceDescriptorLogicalOperator>& op, const ReflectionContext& context) const
 {
-    return context.reflect(
-        detail::ReflectedSourceDescriptorLogicalOperator{.operatorId = op.getId(), .sourceDescriptor = op->getSourceDescriptor()});
+    return context.reflect(detail::ReflectedSourceDescriptorLogicalOperator{.sourceDescriptor = op->getSourceDescriptor()});
 }
 
 TypedLogicalOperator<SourceDescriptorLogicalOperator>
 Unreflector<TypedLogicalOperator<SourceDescriptorLogicalOperator>>::operator()(const Reflected& rfl, const ReflectionContext& context) const
 {
-    auto [id, sourceDescriptor] = context.unreflect<detail::ReflectedSourceDescriptorLogicalOperator>(rfl);
-    if (const auto children = plan->getChildrenFor(id, context); !children.empty())
-    {
-        throw CannotDeserialize("SourceDescriptorLogicalOperator requires no children, but got {}", children.size());
-    }
+    auto [sourceDescriptor] = context.unreflect<detail::ReflectedSourceDescriptorLogicalOperator>(rfl);
     return SourceDescriptorLogicalOperator::create(std::move(sourceDescriptor));
 }
 
