@@ -15,6 +15,8 @@
 #include <Functions/ArithmeticalFunctions/ModuloLogicalFunction.hpp>
 
 #include <algorithm>
+#include <cstddef>
+#include <functional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -28,9 +30,11 @@
 #include <Schema/SchemaFwd.hpp>
 #include <Serialization/DataTypeSerializationUtil.hpp>
 #include <Serialization/LogicalFunctionReflection.hpp>
+#include <Util/Hash.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/Reflection.hpp>
 #include <fmt/format.h>
+#include <folly/hash/Hash.h>
 #include <ErrorHandling.hpp>
 #include <LogicalFunctionRegistry.hpp>
 
@@ -117,4 +121,9 @@ LogicalFunctionRegistryReturnType ModuloLogicalFunction::createMod(LogicalFuncti
 }
 
 
+}
+
+std::size_t std::hash<NES::ModuloLogicalFunction>::operator()(const NES::ModuloLogicalFunction& function) const noexcept
+{
+    return folly::hash::hash_combine_generic(NES::Hash{}, function.left, function.right);
 }

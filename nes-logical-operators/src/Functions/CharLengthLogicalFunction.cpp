@@ -14,6 +14,8 @@
 
 #include <Functions/CharLengthLogicalFunction.hpp>
 
+#include <cstddef>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -107,4 +109,9 @@ LogicalFunctionRegistryReturnType CharLengthLogicalFunction::createCHAR_LENGTH(L
     return CharLengthLogicalFunction(arguments.children.back());
 }
 
+}
+
+std::size_t std::hash<NES::CharLengthLogicalFunction>::operator()(const NES::CharLengthLogicalFunction& function) const noexcept
+{
+    return std::hash<NES::LogicalFunction>{}(function.child);
 }

@@ -14,7 +14,9 @@
 
 #include <Functions/ConstantValueLogicalFunction.hpp>
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -197,4 +199,9 @@ LogicalFunctionRegistryReturnType ConstantValueLogicalFunction::createConstantVa
 
 /// NOLINTEND(performance-unnecessary-value-param)
 
+}
+
+std::size_t std::hash<NES::ConstantValueLogicalFunction>::operator()(const NES::ConstantValueLogicalFunction& function) const noexcept
+{
+    return std::hash<std::string>{}(function.constantValue);
 }

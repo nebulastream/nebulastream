@@ -15,6 +15,8 @@
 #include <Functions/ArithmeticalFunctions/AbsoluteLogicalFunction.hpp>
 
 #include <algorithm>
+#include <cstddef>
+#include <functional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -148,4 +150,9 @@ LogicalFunctionRegistryReturnType AbsoluteLogicalFunction::createAbs(LogicalFunc
     return AbsoluteLogicalFunction(arguments.children[0]);
 }
 
+}
+
+std::size_t std::hash<NES::AbsoluteLogicalFunction>::operator()(const NES::AbsoluteLogicalFunction& function) const noexcept
+{
+    return std::hash<NES::LogicalFunction>{}(function.child);
 }

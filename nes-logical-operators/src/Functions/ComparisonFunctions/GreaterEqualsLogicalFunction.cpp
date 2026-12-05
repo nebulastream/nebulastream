@@ -15,6 +15,8 @@
 #include <Functions/ComparisonFunctions/GreaterEqualsLogicalFunction.hpp>
 
 #include <algorithm>
+#include <cstddef>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -27,9 +29,11 @@
 #include <Schema/SchemaFwd.hpp>
 #include <Serialization/DataTypeSerializationUtil.hpp>
 #include <Serialization/LogicalFunctionReflection.hpp>
+#include <Util/Hash.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/Reflection.hpp>
 #include <fmt/format.h>
+#include <folly/hash/Hash.h>
 #include <ErrorHandling.hpp>
 #include <LogicalFunctionRegistry.hpp>
 
@@ -112,4 +116,9 @@ LogicalFunctionRegistryReturnType GreaterEqualsLogicalFunction::createGreaterEqu
     return GreaterEqualsLogicalFunction(arguments.children[0], arguments.children[1]);
 }
 
+}
+
+std::size_t std::hash<NES::GreaterEqualsLogicalFunction>::operator()(const NES::GreaterEqualsLogicalFunction& function) const noexcept
+{
+    return folly::hash::hash_combine_generic(NES::Hash{}, function.left, function.right);
 }

@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -57,6 +59,7 @@ private:
     LogicalFunction child;
 
     friend Reflector<IsNaNLogicalFunction>;
+    friend struct std::hash<IsNaNLogicalFunction>;
 };
 
 template <>
@@ -84,3 +87,9 @@ struct ReflectedIsNaNLogicalFunction
 }
 
 FMT_OSTREAM(NES::IsNaNLogicalFunction);
+
+template <>
+struct std::hash<NES::IsNaNLogicalFunction>
+{
+    std::size_t operator()(const NES::IsNaNLogicalFunction& function) const noexcept;
+};

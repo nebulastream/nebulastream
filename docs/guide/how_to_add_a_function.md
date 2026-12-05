@@ -133,7 +133,9 @@ bool operator==(const T& other) const;
 To confirm the interface, add `static_assert(LogicalFunctionConcept<T>);`.
 
 The logical function also needs a `Reflector<T>` and an `Unreflector<T>` so a plan can be serialized and read back.
-See `ConditionalLogicalFunction.hpp` and `ConditionalLogicalFunction.cpp` for the reflection code.
+It also needs a `std::hash<T>` specialization that hashes exactly the members that `operator==` compares.
+Otherwise, equal functions can be treated as different in hash-based containers such as `std::unordered_set`.
+See `ConditionalLogicalFunction.hpp` and `ConditionalLogicalFunction.cpp` for the reflection and hash code.
 
 A physical function can be any object that defines the following method:
 

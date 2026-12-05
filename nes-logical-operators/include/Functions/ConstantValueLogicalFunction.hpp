@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -60,6 +62,7 @@ public:
 private:
     const std::string constantValue;
     DataType dataType;
+    friend struct std::hash<ConstantValueLogicalFunction>;
 };
 
 template <>
@@ -87,3 +90,9 @@ struct ReflectedConstantValueLogicalFunction
 }
 
 FMT_OSTREAM(NES::ConstantValueLogicalFunction);
+
+template <>
+struct std::hash<NES::ConstantValueLogicalFunction>
+{
+    std::size_t operator()(const NES::ConstantValueLogicalFunction& function) const noexcept;
+};

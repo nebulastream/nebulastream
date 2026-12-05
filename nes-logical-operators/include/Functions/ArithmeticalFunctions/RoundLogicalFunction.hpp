@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -55,6 +57,7 @@ private:
     LogicalFunction child;
 
     friend Reflector<RoundLogicalFunction>;
+    friend struct std::hash<RoundLogicalFunction>;
 };
 
 template <>
@@ -82,3 +85,9 @@ struct ReflectedRoundLogicalFunction
 }
 
 FMT_OSTREAM(NES::RoundLogicalFunction);
+
+template <>
+struct std::hash<NES::RoundLogicalFunction>
+{
+    std::size_t operator()(const NES::RoundLogicalFunction& function) const noexcept;
+};

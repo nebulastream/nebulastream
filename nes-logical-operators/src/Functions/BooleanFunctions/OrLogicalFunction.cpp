@@ -15,6 +15,8 @@
 #include <Functions/BooleanFunctions/OrLogicalFunction.hpp>
 
 #include <algorithm>
+#include <cstddef>
+#include <functional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -28,9 +30,11 @@
 #include <Schema/SchemaFwd.hpp>
 #include <Serialization/DataTypeSerializationUtil.hpp>
 #include <Serialization/LogicalFunctionReflection.hpp>
+#include <Util/Hash.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/Reflection.hpp>
 #include <fmt/format.h>
+#include <folly/hash/Hash.h>
 #include <ErrorHandling.hpp>
 #include <LogicalFunctionRegistry.hpp>
 
@@ -110,4 +114,9 @@ LogicalFunctionRegistryReturnType OrLogicalFunction::createOr(LogicalFunctionReg
     return OrLogicalFunction(arguments.children[0], arguments.children[1]);
 }
 
+}
+
+std::size_t std::hash<NES::OrLogicalFunction>::operator()(const NES::OrLogicalFunction& function) const noexcept
+{
+    return folly::hash::commutative_hash_combine_generic(0, NES::Hash{}, function.left, function.right);
 }

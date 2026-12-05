@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -56,6 +58,7 @@ private:
     DataType dataType;
 
     friend Reflector<LessEqualsLogicalFunction>;
+    friend struct std::hash<LessEqualsLogicalFunction>;
 };
 
 template <>
@@ -84,3 +87,9 @@ struct ReflectedLessEqualsLogicalFunction
 }
 
 FMT_OSTREAM(NES::LessEqualsLogicalFunction);
+
+template <>
+struct std::hash<NES::LessEqualsLogicalFunction>
+{
+    std::size_t operator()(const NES::LessEqualsLogicalFunction& function) const noexcept;
+};

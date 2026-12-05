@@ -15,6 +15,8 @@
 #include <Functions/ArithmeticalFunctions/RoundLogicalFunction.hpp>
 
 #include <algorithm>
+#include <cstddef>
+#include <functional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -113,4 +115,9 @@ LogicalFunctionRegistryReturnType RoundLogicalFunction::createRound(LogicalFunct
     return RoundLogicalFunction(arguments.children[0]);
 }
 
+}
+
+std::size_t std::hash<NES::RoundLogicalFunction>::operator()(const NES::RoundLogicalFunction& function) const noexcept
+{
+    return std::hash<NES::LogicalFunction>{}(function.child);
 }

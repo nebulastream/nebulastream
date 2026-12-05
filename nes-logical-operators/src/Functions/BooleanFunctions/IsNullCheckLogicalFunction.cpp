@@ -13,6 +13,8 @@
 */
 #include <Functions/BooleanFunctions/IsNullCheckLogicalFunction.hpp>
 
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -113,4 +115,9 @@ LogicalFunctionRegistryReturnType IsNullCheckLogicalFunction::createIsNull(const
     return IsNullCheckLogicalFunction(arguments.children[0]);
 }
 
+}
+
+std::size_t std::hash<NES::IsNullCheckLogicalFunction>::operator()(const NES::IsNullCheckLogicalFunction& function) const noexcept
+{
+    return std::hash<NES::LogicalFunction>{}(function.child);
 }

@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -58,6 +60,7 @@ private:
     LogicalFunction child;
 
     friend Reflector<CharLengthLogicalFunction>;
+    friend struct std::hash<CharLengthLogicalFunction>;
 };
 
 template <>
@@ -85,3 +88,9 @@ struct ReflectedCharLengthLogicalFunction
 }
 
 FMT_OSTREAM(NES::CharLengthLogicalFunction);
+
+template <>
+struct std::hash<NES::CharLengthLogicalFunction>
+{
+    std::size_t operator()(const NES::CharLengthLogicalFunction& function) const noexcept;
+};

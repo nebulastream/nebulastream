@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -57,6 +59,7 @@ private:
     LogicalFunction child;
 
     friend Reflector<IsNullCheckLogicalFunction>;
+    friend struct std::hash<IsNullCheckLogicalFunction>;
 };
 
 template <>
@@ -84,3 +87,9 @@ struct ReflectedIsNullCheckLogicalFunction
 }
 
 FMT_OSTREAM(NES::IsNullCheckLogicalFunction);
+
+template <>
+struct std::hash<NES::IsNullCheckLogicalFunction>
+{
+    std::size_t operator()(const NES::IsNullCheckLogicalFunction& function) const noexcept;
+};

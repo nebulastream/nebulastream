@@ -29,9 +29,11 @@
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Util/DynamicBase.hpp>
+#include <Util/Hash.hpp>
 #include <Util/Logger/Formatter.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/Reflection.hpp>
+#include <folly/hash/Hash.h>
 #include <ErrorHandling.hpp>
 #include <nameof.hpp>
 
@@ -113,6 +115,7 @@ struct ErasedLogicalFunction
     [[nodiscard]] virtual std::string_view getType() const = 0;
     [[nodiscard]] virtual Reflected reflect(const ReflectionContext& context) const = 0;
     [[nodiscard]] virtual bool equals(const ErasedLogicalFunction& other) const = 0;
+    [[nodiscard]] virtual std::size_t hash() const noexcept = 0;
 
     friend bool operator==(const ErasedLogicalFunction& lhs, const ErasedLogicalFunction& rhs) { return lhs.equals(rhs); }
 
@@ -294,6 +297,8 @@ private:
     template <typename FriendChecked>
     friend struct TypedLogicalFunction;
 
+    friend struct std::hash<TypedLogicalFunction>;
+
     std::shared_ptr<const NES::detail::ErasedLogicalFunction> self;
 };
 
@@ -347,6 +352,12 @@ struct FunctionModel : ErasedLogicalFunction
         return false;
     }
 
+    /// Mixes in the type, so that functions of different types over the same children do not collide.
+    [[nodiscard]] std::size_t hash() const noexcept override
+    {
+        return folly::hash::hash_combine_generic(Hash{}, impl.getType(), std::hash<FunctionType>{}(impl));
+    }
+
 private:
     template <typename T>
     friend struct TypedLogicalFunction;
@@ -374,11 +385,10 @@ inline std::ostream& operator<<(std::ostream& os, const LogicalFunction& lfn)
 
 namespace std
 {
-/// TODO #1658 implement proper hash hashing for logical functions
 template <>
 struct hash<NES::LogicalFunction>
 {
-    std::size_t operator()(const NES::LogicalFunction& lfn) const noexcept { return std::hash<std::string_view>{}(lfn.getType()); }
+    std::size_t operator()(const NES::LogicalFunction& lfn) const noexcept { return lfn.self->hash(); }
 };
 
 /// NOLINTBEGIN(cert-dcl58-cpp)

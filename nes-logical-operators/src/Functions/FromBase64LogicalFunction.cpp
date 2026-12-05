@@ -14,6 +14,8 @@
 
 #include <Functions/FromBase64LogicalFunction.hpp>
 
+#include <cstddef>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -127,4 +129,9 @@ LogicalFunctionRegistryReturnType FromBase64LogicalFunction::createFROM_BASE64(L
     return FromBase64LogicalFunction(arguments.children.back());
 }
 
+}
+
+std::size_t std::hash<NES::FromBase64LogicalFunction>::operator()(const NES::FromBase64LogicalFunction& function) const noexcept
+{
+    return std::hash<NES::LogicalFunction>{}(function.child);
 }

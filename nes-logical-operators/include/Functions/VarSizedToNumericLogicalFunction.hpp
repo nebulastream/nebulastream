@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -56,6 +58,7 @@ private:
 
     DataType targetType;
     LogicalFunction child;
+    friend struct std::hash<VarSizedToNumericLogicalFunction>;
 };
 
 namespace detail
@@ -86,3 +89,9 @@ static_assert(LogicalFunctionConcept<VarSizedToNumericLogicalFunction>);
 }
 
 FMT_OSTREAM(NES::VarSizedToNumericLogicalFunction);
+
+template <>
+struct std::hash<NES::VarSizedToNumericLogicalFunction>
+{
+    std::size_t operator()(const NES::VarSizedToNumericLogicalFunction& function) const noexcept;
+};

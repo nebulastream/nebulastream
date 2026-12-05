@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -67,6 +69,7 @@ private:
     DataType dataType;
     std::vector<WhenThenLogicalFunction> whenThens;
     LogicalFunction elseCase;
+    friend struct std::hash<ConditionalLogicalFunction>;
 };
 
 namespace detail
@@ -94,3 +97,16 @@ static_assert(LogicalFunctionConcept<ConditionalLogicalFunction>);
 }
 
 FMT_OSTREAM(NES::ConditionalLogicalFunction);
+
+/// Required by NES::Hash to hash ConditionalLogicalFunction::whenThens element by element.
+template <>
+struct std::hash<NES::WhenThenLogicalFunction>
+{
+    std::size_t operator()(const NES::WhenThenLogicalFunction& whenThen) const noexcept;
+};
+
+template <>
+struct std::hash<NES::ConditionalLogicalFunction>
+{
+    std::size_t operator()(const NES::ConditionalLogicalFunction& function) const noexcept;
+};

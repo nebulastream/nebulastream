@@ -14,6 +14,8 @@
 
 #include <Functions/CastToTypeLogicalFunction.hpp>
 
+#include <cstddef>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -123,4 +125,9 @@ Unreflector<CastToTypeLogicalFunction>::operator()(const Reflected& reflected, c
     return CastToTypeLogicalFunction{castToType, childFunction};
 }
 
+}
+
+std::size_t std::hash<NES::CastToTypeLogicalFunction>::operator()(const NES::CastToTypeLogicalFunction& function) const noexcept
+{
+    return std::hash<NES::DataType>{}(function.castToType);
 }
