@@ -30,7 +30,7 @@
 #include <Schema/Field.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
-#include <Serialization/ReflectedOperator.hpp>
+#include <Serialization/LogicalOperatorReflection.hpp>
 #include <Traits/TraitSet.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/Reflection.hpp>
@@ -94,9 +94,6 @@ struct Reflector<TypedLogicalOperator<InferModelLogicalOperator>>
 template <>
 struct Unreflector<TypedLogicalOperator<InferModelLogicalOperator>>
 {
-    using ContextType = std::shared_ptr<ReflectedPlan>;
-    ContextType plan;
-    explicit Unreflector(ContextType plan);
     TypedLogicalOperator<InferModelLogicalOperator> operator()(const Reflected& rfl, const ReflectionContext& context) const;
 };
 
@@ -108,7 +105,7 @@ namespace NES::detail
 {
 struct ReflectedInferModelLogicalOperator
 {
-    OperatorId operatorId{OperatorId::INVALID};
+    LogicalOperator child;
     Reflected model;
 };
 }

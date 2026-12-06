@@ -173,25 +173,15 @@ Reflected Reflector<TypedLogicalOperator<EventTimeWatermarkAssignerLogicalOperat
 {
     return context.reflect(
         detail::ReflectedEventTimeWatermarkAssignerLogicalOperator{
-            .operatorId = op.getId(), .onField = op->getOnField(), .timeUnit = op->getUnit()});
-}
-
-Unreflector<TypedLogicalOperator<EventTimeWatermarkAssignerLogicalOperator>>::Unreflector(ContextType operatorMapping)
-    : plan(std::move(operatorMapping))
-{
+            .child = op->getChild(), .onField = op->getOnField(), .timeUnit = op->getUnit()});
 }
 
 TypedLogicalOperator<EventTimeWatermarkAssignerLogicalOperator>
 Unreflector<TypedLogicalOperator<EventTimeWatermarkAssignerLogicalOperator>>::operator()(
     const Reflected& reflected, const ReflectionContext& context) const
 {
-    auto [id, onField, timeUnit] = context.unreflect<detail::ReflectedEventTimeWatermarkAssignerLogicalOperator>(reflected);
-    auto children = plan->getChildrenFor(id, context);
-    if (children.size() != 1)
-    {
-        throw CannotDeserialize("EventTimeWatermarkAssignerLogicalOperator requires exactly one child, but got {}", children.size());
-    }
-    return EventTimeWatermarkAssignerLogicalOperator::create(children.at(0), onField, timeUnit);
+    auto [child, onField, timeUnit] = context.unreflect<detail::ReflectedEventTimeWatermarkAssignerLogicalOperator>(reflected);
+    return EventTimeWatermarkAssignerLogicalOperator::create(std::move(child), std::move(onField), timeUnit);
 }
 
 LogicalOperator EventTimeWatermarkAssignerLogicalOperator::getChild() const
