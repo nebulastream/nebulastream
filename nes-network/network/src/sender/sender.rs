@@ -15,6 +15,7 @@
 use super::control::*;
 use crate::channel::Communication;
 use crate::protocol::*;
+use crate::receiver::RegionStrategy;
 use crate::sender::channel::{ChannelCommand, ChannelCommandQueue};
 use async_channel::TrySendError;
 use std::collections::HashMap;
@@ -39,6 +40,8 @@ pub struct SenderConfig {
     pub max_pending_acks: usize,
     /// True if this is the sender side of a bridge between FT regions 
     pub is_region_bridge: bool,
+    /// Strategy of the region this channel leaves. Only used if `is_region_bridge` is set.
+    pub region_strategy: RegionStrategy,
 }
 
 impl Default for SenderConfig {
@@ -47,6 +50,7 @@ impl Default for SenderConfig {
             sender_queue_size: 1024,
             max_pending_acks: 64,
             is_region_bridge: false,
+            region_strategy: RegionStrategy::DeduplicateOnly,
         }
     }
 }

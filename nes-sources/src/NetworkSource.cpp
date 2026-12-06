@@ -32,6 +32,7 @@
 #include <nes-network-bindings/lib.h>
 #include <rust/cxx.h>
 #include <ErrorHandling.hpp>
+#include <FTRegionStrategy.hpp>
 
 namespace NES
 {
@@ -52,25 +53,6 @@ NetworkSource::NetworkSource(const SourceDescriptor& sourceDescriptor)
 std::ostream& NetworkSource::toString(std::ostream& str) const
 {
     return str << fmt::format("NetworkSource({})", channelId);
-}
-
-namespace
-{
-FTRegionStrategy toFTRegionStrategy(const RegionStrategy strategy)
-{
-    switch (strategy)
-    {
-        case RegionStrategy::DEDUPLICATE_ONLY:
-            return FTRegionStrategy::DeduplicateOnly;
-        case RegionStrategy::BACKUP_ONLY:
-            return FTRegionStrategy::BackupOnly;
-        case RegionStrategy::ZERO_STATE_CHECKPOINTING:
-            return FTRegionStrategy::ZeroStateCheckpointing;
-        case RegionStrategy::STATEFUL_CHECKPOINTING:
-            return FTRegionStrategy::StatefulCheckpointing;
-    }
-    throw std::runtime_error("unknown ft region strategy");
-}
 }
 
 void NetworkSource::open(std::shared_ptr<AbstractBufferProvider> provider)

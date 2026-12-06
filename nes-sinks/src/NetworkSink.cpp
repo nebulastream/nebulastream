@@ -51,6 +51,7 @@
 #include <Schema/SchemaFwd.hpp>
 #include <BackpressureChannel.hpp>
 #include <ErrorHandling.hpp>
+#include <FTRegionStrategy.hpp>
 #include <PipelineExecutionContext.hpp>
 #include <SequenceWorkloadSimulator.hpp>
 
@@ -88,6 +89,7 @@ NetworkSink::NetworkSink(
     , senderQueueSize(sinkDescriptor.getFromConfig(ConfigParametersNetworkSink::SENDER_QUEUE_SIZE))
     , maxPendingAcks(sinkDescriptor.getFromConfig(ConfigParametersNetworkSink::MAX_PENDING_ACKS))
     , isRegionBridge(sinkDescriptor.getFromConfig(ConfigParametersNetworkSink::IS_REGION_BRIDGE))
+    , regionStrategy(fromString(sinkDescriptor.getFromConfig(ConfigParametersNetworkSink::REGION_STRATEGY)))
 {
     if (runtimeConfiguration.workloadSimulation.enabled)
     {
@@ -113,7 +115,7 @@ void NetworkSink::start(PipelineExecutionContext&)
         .max_pending_acks = static_cast<uint32_t>(maxPendingAcks),
         .receiver_queue_size = 0,
     };
-    auto ftOptions = NetworkSinkFTOptions{.is_region_bridge = isRegionBridge};
+    auto ftOptions = NetworkSinkFTOptions{.is_region_bridge = isRegionBridge, .region_strategy = toFTRegionStrategy(regionStrategy)};
     this->channel = register_sender_channel(*server.value(), connectionAddr, rust::String(channelId), ftOptions, options);    NES_DEBUG("Sender channel registered: {}", channelId);
 }
 

@@ -16,6 +16,7 @@ use super::SenderConfig;
 use super::channel::{ChannelCommandQueue, ChannelCommandQueueListener, create_channel_handler, DeadChannel, create_tombstone_handler};
 use crate::channel::{Channel, Communication};
 use crate::protocol::*;
+use crate::receiver::RegionStrategy;
 use crate::util::{ActiveTokens, ScopedTask};
 use futures::SinkExt;
 use std::collections::HashMap;
@@ -50,6 +51,8 @@ pub(super) struct PendingChannel {
     pub max_pending_acks: usize,
     /// True if this is the sender side of a bridge between FT regions 
     pub is_region_bridge: bool,
+    /// Strategy of the region this channel leaves. Only used if `is_region_bridge` is set.
+    pub region_strategy: RegionStrategy,
 }
 
 /// Control commands sent to the network service dispatcher.
@@ -553,6 +556,7 @@ async fn connection_handler<C: Communication + 'static>(
                     queue,
                     max_pending_acks: config.max_pending_acks,
                     is_region_bridge: config.is_region_bridge,
+                    region_strategy: config.region_strategy,
                 };
 
                 tokio::spawn(

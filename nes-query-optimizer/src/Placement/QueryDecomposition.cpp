@@ -142,6 +142,7 @@ Bridge connect(
     const bool deduplicateIntraRegion = context.config.enableSubtreeRollbacks.getValue();
     const auto downstreamRegionId = context.regionAssignment.getRegion(channel.downstreamNode);
     const auto downstreamRegionStrategy = context.regionAssignment.getStrategy(downstreamRegionId);
+    const auto upstreamRegionStrategy = context.regionAssignment.getStrategy(context.regionAssignment.getRegion(channel.upstreamNode));
 
     auto sourceConfig = std::unordered_map<Identifier, std::string>{
         {Identifier::parse("channel"), channel.id.getRawValue()},
@@ -182,7 +183,9 @@ Bridge connect(
         {Identifier::parse("bind"), upstreamData},
         {Identifier::parse("data_endpoint"), downstreamData},
         {Identifier::parse("output_format"), deferOutputFormatterToFormat.value_or(deferInputFormatting ? "RAW" : "NATIVE")},
-        {Identifier::parse("is_region_bridge"), isRegionBridge ? "true" : "false"}};
+        {Identifier::parse("is_region_bridge"), isRegionBridge ? "true" : "false"},
+        /// the sender applies the strategy of the region it leaves, the receiver the one of the region it enters
+        {Identifier::parse("region_strategy"), toString(upstreamRegionStrategy)}};
 
     if (context.config.maxPendingAcks.isExplicitlySet())
     {

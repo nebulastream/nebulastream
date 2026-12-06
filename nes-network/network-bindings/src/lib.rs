@@ -85,6 +85,7 @@ pub mod ffi {
 
     pub struct NetworkSinkFTOptions {
         is_region_bridge: bool,
+        region_strategy: FTRegionStrategy,
     }
 
     unsafe extern "C++" {
@@ -240,6 +241,7 @@ fn init_sender_service(
         sender_queue_size: options.sender_queue_size as usize,
         max_pending_acks: options.max_pending_acks as usize,
         is_region_bridge: false,
+        region_strategy: RegionStrategy::DeduplicateOnly,
     };
 
     // Validate: TCP mode allows only one service per process
@@ -389,6 +391,16 @@ fn sender_instance(
     }))
 }
 
+fn to_region_strategy(strategy: ffi::FTRegionStrategy) -> RegionStrategy {
+    match strategy {
+        ffi::FTRegionStrategy::ZeroStateCheckpointing => RegionStrategy::ZeroStateCheckpointing,
+        ffi::FTRegionStrategy::StatefulCheckpointing => RegionStrategy::StatefulCheckpointing,
+        ffi::FTRegionStrategy::BackupOnly => RegionStrategy::BackupOnly,
+        ffi::FTRegionStrategy::DeduplicateOnly => RegionStrategy::DeduplicateOnly,
+        _ => panic!("Unknown FTRegionStrategy"),
+    }
+}
+
 fn register_receiver_channel(
     receiver_service: &mut ReceiverNetworkService,
     channel_identifier: String,
@@ -405,13 +417,7 @@ fn register_receiver_channel(
     let ft_options = ReceiverChannelFTOptions {
         is_region_bridge: ffi_ft_options.is_region_bridge,
         deduplicate: ffi_ft_options.deduplicate,
-        region_strategy: match ffi_ft_options.region_strategy {
-            ffi::FTRegionStrategy::ZeroStateCheckpointing => RegionStrategy::ZeroStateCheckpointing,
-            ffi::FTRegionStrategy::StatefulCheckpointing => RegionStrategy::StatefulCheckpointing,
-            ffi::FTRegionStrategy::BackupOnly => RegionStrategy::BackupOnly,
-            ffi::FTRegionStrategy::DeduplicateOnly => RegionStrategy::DeduplicateOnly,
-            _ => panic!("Unknown FTRegionStrategy"),
-        },
+        region_strategy: to_region_strategy(ffi_ft_options.region_strategy),
         backup_path: PathBuf::from(ffi_ft_options.backup_path.clone()),
         checkpoint_interval_ms: ffi_ft_options.checkpoint_interval_ms as u64,
         skip_backup_write: ffi_ft_options.skip_backup_write,
@@ -526,6 +532,7 @@ fn register_sender_channel(
             sender_service.default_config.max_pending_acks
         },
         is_region_bridge: ffi_ft_options.is_region_bridge,
+        region_strategy: to_region_strategy(ffi_ft_options.region_strategy),
     };
 
     let connection_addr =

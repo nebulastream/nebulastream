@@ -14,6 +14,7 @@
 
 mod channel;
 mod control;
+mod strategy;
 pub mod sender;
 
 pub use sender::*;

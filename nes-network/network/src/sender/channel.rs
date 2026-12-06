@@ -30,7 +30,7 @@ use tracing::{Instrument, Span, debug, info, info_span, trace, warn};
 use crate::{apply_fault_action, deferred_failpoint, failpoint};
 
 use super::control::*;
-use super::sender::parse_barrier_token;
+use super::strategy::{AckMessage, SenderStrategy};
 pub type Result<T> = std::result::Result<T, Error>;
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 /// Status returned when the channel handler terminates.
@@ -143,13 +143,11 @@ pub(super) struct ChannelHandler<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> {
     cancellation_token: CancellationToken,
     pending_writes: VecDeque<TupleBuffer>,
     wait_for_ack: HashMap<OriginSequenceNumber, TupleBuffer>,
-    pending_barriers: HashMap<u64, Vec<(u64, String)>>, // OriginID, List of (sequence number, barrier token)
     writer: DataChannelSenderWriter<W>,
     reader: DataChannelSenderReader<R>,
     queue: ChannelCommandQueueListener,
     max_pending_acks: usize,
-    is_region_bridge: bool,
-    own_controller: NetworkServiceController,
+    strategy: Option<SenderStrategy>,
     buffers_sent: u64,
     throughput_interval: tokio::time::Interval,
 }
@@ -158,7 +156,8 @@ pub(super) struct ChannelHandler<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> {
 #[derive(Clone)]
 pub(super) struct DeadChannel {
     pending_writes: VecDeque<TupleBuffer>,
-    wait_for_ack: HashMap<OriginSequenceNumber, TupleBuffer>
+    wait_for_ack: HashMap<OriginSequenceNumber, TupleBuffer>,
+    strategy: Option<SenderStrategy>,
 }
 
 enum ErrorOrStatus {
@@ -175,21 +174,18 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
         reader: DataChannelSenderReader<R>,
         writer: DataChannelSenderWriter<W>,
         max_pending_acks: usize,
-        is_region_bridge: bool,
-        own_controller: NetworkServiceController,
+        strategy: Option<SenderStrategy>,
     ) -> Self {
         Self {
             host,
             cancellation_token,
             pending_writes: Default::default(),
             wait_for_ack: Default::default(),
-            pending_barriers: HashMap::new(),
             reader,
             writer,
             queue,
             max_pending_acks,
-            is_region_bridge,
-            own_controller,
+            strategy,
             buffers_sent: 0,
             throughput_interval: tokio::time::interval(Duration::from_secs(1)),
         }
@@ -277,45 +273,15 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
                 }
             }
             DataChannelResponse::AckData(seq, low_watermark_sn) => {
-                let ack = self.wait_for_ack.get(&seq).ok_or_else(|| {
+                let buffer = self.wait_for_ack.remove(&seq).ok_or_else(|| {
                     ErrorOrStatus::Error(
                         format!("Protocol Error. Unknown Seq {seq:?}").into(),
                     )
                 })?;
 
-                if self.is_region_bridge {
-                    // set barrier as pending
-                    for barrier in &ack.barriers {
-                        self.pending_barriers
-                            .entry(seq.0)
-                            .or_default()
-                            .push((seq.1, barrier.clone()));
-                    }
-
-                    // find barriers <= low watermark for current origin
-                    let mut ready_barriers = Vec::new();
-                    if let Some(barriers) = self.pending_barriers.get_mut(&seq.0) {
-                        let mut i = 0;
-
-                        while i < barriers.len() {
-                            if barriers[i].0 <= low_watermark_sn {
-                                ready_barriers.push(barriers.swap_remove(i).1);
-                            } else {
-                                i += 1;
-                            }
-                        }
-                    }
-
-                    // send barrier confirmations
-                    for barrier in ready_barriers {
-                        let (host, channel_id, origin_id, epoch) = parse_barrier_token(&barrier);
-                        self.own_controller
-                            .send(NetworkServiceControlCommand::SendBarrierComplete(host, channel_id, origin_id, epoch, false))
-                            .await;
-                    }
+                if let Some(strategy) = &mut self.strategy {
+                    strategy.on_ack(AckMessage { seq, low_watermark_sn }, &buffer).await;
                 }
-
-                self.wait_for_ack.remove(&seq);
                 trace!("Ack for {seq:?}");
             }
         }
@@ -351,6 +317,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
         writer: &mut DataChannelSenderWriter<W>,
         pending_writes: &mut VecDeque<TupleBuffer>,
         wait_for_ack: &mut HashMap<OriginSequenceNumber, TupleBuffer>,
+        strategy: &mut Option<SenderStrategy>,
         buffers_sent: &mut u64,
     ) -> InternalResult<()> {
         let Some(buffer) = pending_writes.front_mut() else {
@@ -372,7 +339,10 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
             Ok(()) => {
                 // feed() succeeded — now move to wait_for_ack
                 let buffer = pending_writes.pop_front().expect("BUG: was front");
-                
+                if let Some(strategy) = strategy {
+                    strategy.on_send(&buffer);
+                }
+
                 if !buffer.barriers.is_empty() {
                     if let (Some(action)) = deferred_failpoint!("sender.after_barrier_send") {
                         let _ = writer.flush().await;
@@ -475,7 +445,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
                 request = Self::read_from_software(&self.cancellation_token, &mut self.queue), if should_read_from_software => {
                     self.handle_request(request?).await?;
                 },
-                send_result = Self::send_pending(&self.host, &self.cancellation_token, &mut self.writer, &mut self.pending_writes, &mut self.wait_for_ack, &mut self.buffers_sent), if should_send_pending => {
+                send_result = Self::send_pending(&self.host, &self.cancellation_token, &mut self.writer, &mut self.pending_writes, &mut self.wait_for_ack, &mut self.strategy, &mut self.buffers_sent), if should_send_pending => {
                     send_result?;
                 },
                 _ = tokio::time::sleep(Duration::from_secs(10)) => {
@@ -569,13 +539,14 @@ async fn channel_handler(
         reader,
         writer,
         pending_channel.max_pending_acks,
-        pending_channel.is_region_bridge,
-        own_controller,
+        SenderStrategy::new(pending_channel.is_region_bridge, pending_channel.region_strategy, own_controller),
     );
 
     if let Some(channel) = previous_channel {
         handler.pending_writes = channel.pending_writes;
         handler.wait_for_ack = channel.wait_for_ack;
+        // keep the strategy state (pending barriers, epoch progress) of acknowledged buffers across reconnects
+        handler.strategy = channel.strategy;
 
         // schedule wait_for_ack buffers for retransmission
         // TODO order may not be equal to original order (probably wont matter)
@@ -588,6 +559,7 @@ async fn channel_handler(
     let dead_channel = DeadChannel {
         pending_writes: handler.pending_writes,
         wait_for_ack: handler.wait_for_ack,
+        strategy: handler.strategy,
     };
     (res, Some(dead_channel))
 }
