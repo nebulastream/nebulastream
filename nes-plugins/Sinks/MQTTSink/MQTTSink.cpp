@@ -259,18 +259,25 @@ void MQTTSink::stop(PipelineExecutionContext& pec)
     {
         return;
     }
-    INVARIANT(backpressureHandler.empty(), "BackpressureHandler is not empty");
-    if (const auto cause = *connectionCallback.lostCause.rlock(); !cause.empty())
+    const auto lostCause = *connectionCallback.lostCause.rlock();
+    const auto connectionLost = !lostCause.empty();
+    if (connectionLost)
     {
-        NES_WARNING("lost connection to broker {}: {}", serverURI, cause);
+        NES_WARNING("lost connection to broker {}: {}", serverURI, lostCause);
+        if (const auto dropped = backpressureHandler.discard(); dropped > 0)
+        {
+            NES_WARNING("MQTTSink drops {} undelivered buffers for topic {}", dropped, topic);
+        }
     }
+    INVARIANT(connectionLost || backpressureHandler.empty(), "BackpressureHandler is not empty");
     try
     {
         /// Wait for all in-flight QoS>=1 messages to be acknowledged before disconnecting.
         /// QoS 0 messages have no pending token; nothing to wait for.
+        /// After a connection loss the broker cannot acknowledge them anymore.
         for (const auto& token : client->get_pending_delivery_tokens())
         {
-            if (!token->is_complete())
+            if (!connectionLost && !token->is_complete())
             {
                 pec.repeatTask({}, BACKPRESSURE_RETRY_INTERVAL);
                 return;
