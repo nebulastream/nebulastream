@@ -1,7 +1,8 @@
 // The Bazel build of NebulaStream in a container with every external dependency (docker/bazel/Bazel.dockerfile, target
 // dev-offline): builds of a checkout with the same dependencies need no network. Building the image vendors them (a
-// long step); with a vendor image in a registry, set VENDOR_IMAGE below to pull it instead. Otherwise as
-// .devcontainer/devcontainer.json. The actions run on Buildbarn with --config=remote, through
+// long step); with a vendor image in a registry, set VENDOR_IMAGE below to pull it instead. With a disk cache image in a
+// registry too (target disk-cache), set target to "dev-offline-cached" and DISK_CACHE_IMAGE: offline builds then compile
+// only NebulaStream's code. Otherwise as .devcontainer/devcontainer.json. The actions run on Buildbarn with --config=remote, through
 // the host's SSH tunnel (bazel/buildbarn/README.md): localhost:8980 in the container forwards to the host's port 8980,
 // so user.bazelrc is the same inside and outside. Docker tests use the host's Docker.
 {
@@ -12,7 +13,9 @@
     "target": "dev-offline",
     "args": {
       // A vendor image (target vendor), e.g. "nebulastream/nes-bazel-vendor:<tag>"; "vendor" vendors while building.
-      "VENDOR_IMAGE": "vendor"
+      "VENDOR_IMAGE": "vendor",
+      // A disk cache image (target disk-cache), for the target dev-offline-cached.
+      "DISK_CACHE_IMAGE": "disk-cache"
     },
     // linux/amd64, as the Buildbarn workers and the vendor image (the Dockerfile explains why); on a Mac, Docker runs
     // it with Rosetta.
