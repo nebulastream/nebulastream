@@ -48,6 +48,8 @@ rust_library(
 
 rust_test(
     name = "model_test",
+    # Its property tests create a database per case: over 5 minutes in an unoptimized build (the CI allows 40).
+    timeout = "long",
     aliases = aliases(normal = True, normal_dev = True),
     crate = ":model",
     edition = "2024",
