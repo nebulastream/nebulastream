@@ -209,18 +209,33 @@ For the Conditional function, `execute` evaluates the conditions in order and re
 ```cpp
 VarVal ConditionalPhysicalFunction::execute(const Record& record, ArenaRef& arena) const
 {
+    auto result = createNautilusNullValue(resultType.type);
+    bool matched = false;
     for (const auto& [when, then] : nautilus::static_iterable(whenThens))
     {
-        /// A condition that is null is not true, so it does not select its branch. Converting the
-        /// condition to a bool already accounts for that.
+        /// A null condition is not true, so it does not select its branch.
+        /// Converting the condition to a bool already accounts for that.
         if (when.execute(record, arena))
         {
-            return withDeclaredType(then.execute(record, arena), resultType);
+            result = withDeclaredType(then.execute(record, arena), resultType);
+            matched = true;
+            break;
         }
     }
-    return withDeclaredType(elseCase.execute(record, arena), resultType);
+    if (not matched)
+    {
+        result = withDeclaredType(elseCase.execute(record, arena), resultType);
+    }
+    return result;
 }
 ```
+
+The branches assign their value to `result` instead of returning it, and `execute` returns `result` once, at the end.
+`result` starts as a null of the result type, which either a matching branch or the default overwrites.
+Write branching code in `execute` this way.
+If every branch returned its own value, nautilus would generate the code of everything that the query does after the function once per branch,
+so the compile time would double with every such function in a pipeline.
+[Branches in traced code](../technical/nautilus_branches.md) explains why.
 
 The child functions are themselves physical functions, so calling `execute` on a child evaluates a nested expression.
 This is how a function such as `a + CHAR_LENGTH(name)` composes at runtime.

@@ -24,6 +24,7 @@
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <PhysicalFunctionRegistry.hpp>
+#include <Util.hpp>
 #include <static.hpp>
 
 namespace NES
@@ -58,21 +59,31 @@ ConditionalPhysicalFunction::ConditionalPhysicalFunction(
 {
 }
 
-/// Every branch returns from inside the loop, and the loop is unrolled while the query is traced, so every branch adds an exit
-/// to the trace. At 100 branches that is about 2.7 times the IR blocks of a variant with a single exit. That is fine for the
-/// branch counts that queries use in practice, but nesting multiplies them, so this may need optimizing later.
 VarVal ConditionalPhysicalFunction::execute(const Record& record, ArenaRef& arena) const
 {
+    /// The branches assign to one result variable, so that nautilus can merge their paths after the expression.
+    /// Returning from inside the loop would make nautilus trace the rest of the pipeline once per branch.
+    /// docs/technical/nautilus_branches.md explains why.
+    ///
+    /// Every path assigns the result, so this null is never returned.
+    auto result = createNautilusNullValue(resultType.type);
+    bool matched = false;
     for (const auto& [when, then] : nautilus::static_iterable(whenThens))
     {
-        /// A condition that is null is not true, so it does not select its branch. Converting the
-        /// condition to a bool already accounts for that.
+        /// A null condition is not true, so it does not select its branch.
+        /// Converting the condition to a bool already accounts for that.
         if (when.execute(record, arena))
         {
-            return withDeclaredType(then.execute(record, arena), resultType);
+            result = withDeclaredType(then.execute(record, arena), resultType);
+            matched = true;
+            break;
         }
     }
-    return withDeclaredType(elseCase.execute(record, arena), resultType);
+    if (not matched)
+    {
+        result = withDeclaredType(elseCase.execute(record, arena), resultType);
+    }
+    return result;
 }
 
 PhysicalFunctionRegistryReturnType ConditionalPhysicalFunction::createConditional(PhysicalFunctionRegistryArguments arguments)

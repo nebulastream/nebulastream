@@ -17,11 +17,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <utility>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
+#include <DataTypes/VariableSizedData.hpp>
 #include <Util/Logger/LogLevel.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <magic_enum/magic_enum.hpp>
+#include <nautilus/val_arith.hpp>
+#include <nautilus/val_bool.hpp>
+#include <nautilus/val_ptr.hpp>
 #include <ErrorHandling.hpp>
 
 namespace NES
@@ -49,6 +54,43 @@ void logProxy(const char* message, const LogLevel logLevel)
             NES_TRACE("{}", message);
             break;
     }
+}
+
+VarVal createNautilusNullValue(const DataType::Type physicalType)
+{
+    const auto nullFlag = nautilus::val<bool>{true};
+    switch (physicalType)
+    {
+        case DataType::Type::BOOLEAN:
+            return {nautilus::val<bool>{false}, true, nullFlag};
+        case DataType::Type::INT8:
+            return {nautilus::val<int8_t>{0}, true, nullFlag};
+        case DataType::Type::INT16:
+            return {nautilus::val<int16_t>{0}, true, nullFlag};
+        case DataType::Type::INT32:
+            return {nautilus::val<int32_t>{0}, true, nullFlag};
+        case DataType::Type::INT64:
+            return {nautilus::val<int64_t>{0}, true, nullFlag};
+        case DataType::Type::UINT8:
+            return {nautilus::val<uint8_t>{0}, true, nullFlag};
+        case DataType::Type::UINT16:
+            return {nautilus::val<uint16_t>{0}, true, nullFlag};
+        case DataType::Type::UINT32:
+            return {nautilus::val<uint32_t>{0}, true, nullFlag};
+        case DataType::Type::UINT64:
+            return {nautilus::val<uint64_t>{0}, true, nullFlag};
+        case DataType::Type::FLOAT32:
+            return {nautilus::val<float>{0}, true, nullFlag};
+        case DataType::Type::FLOAT64:
+            return {nautilus::val<double>{0}, true, nullFlag};
+        case DataType::Type::CHAR:
+            return {nautilus::val<char>{0}, true, nullFlag};
+        case DataType::Type::VARSIZED:
+            return {VariableSizedData(nautilus::val<int8_t*>{nullptr}, nautilus::val<uint64_t>{0}), true, nullFlag};
+        case DataType::Type::UNDEFINED:
+            throw UnknownDataType("There is no null value of type {}", magic_enum::enum_name(physicalType));
+    }
+    std::unreachable();
 }
 
 VarVal createNautilusMinValue(const DataType::Type physicalType)
