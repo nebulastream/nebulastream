@@ -108,6 +108,7 @@ struct QueryFilters
 {
     std::optional<std::vector<QueryId>> ids;
     std::optional<Identifier> name;
+    std::optional<std::vector<std::string>> states;
 };
 
 struct PlannedDropQuery
@@ -168,6 +169,7 @@ struct PlannedShowQueries
     std::string_view tag = "GetQuery";
     std::optional<std::vector<QueryId>> ids;
     std::optional<Identifier> name;
+    std::optional<std::vector<std::string>> states;
 };
 
 struct PlannedShowWorkers

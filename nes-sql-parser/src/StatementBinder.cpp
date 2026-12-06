@@ -372,28 +372,6 @@ public:
         return ShowModelsStatement{.name = bindIdentifier(requireFilterValue<std::string>(filter, "NAME", "a string", "SHOW MODELS"))};
     }
 
-    ShowQueriesStatement bindShowQueriesStatement(const AntlrSQLParser::ShowFilterContext* showFilter) const
-    {
-        if (showFilter == nullptr)
-        {
-            return ShowQueriesStatement{.id = std::nullopt, .name = std::nullopt};
-        }
-
-        const auto filter = bindShowFilter(showFilter);
-        static const auto IdIdentifier = Identifier::parse("ID");
-        static const auto NameIdentifier = Identifier::parse("NAME");
-        if (filter.first == IdIdentifier)
-        {
-            return ShowQueriesStatement{.id = requireId<QueryId>(filter, "SHOW QUERIES"), .name = std::nullopt};
-        }
-        if (filter.first == NameIdentifier)
-        {
-            return ShowQueriesStatement{
-                .id = std::nullopt, .name = Identifier::parse(requireFilterValue<std::string>(filter, "NAME", "a string", "SHOW QUERIES"))};
-        }
-        throw InvalidQuerySyntax("Filter for SHOW QUERIES must be on ID or NAME attribute");
-    }
-
     static ShowWorkersStatement bindShowWorkersStatement(const AntlrSQLParser::ShowFilterContext* showFilter)
     {
         if (showFilter == nullptr)
@@ -406,6 +384,13 @@ public:
 
     Statement bindShowStatement(AntlrSQLParser::ShowStatementContext* showAST) const
     {
+        if (showAST->QUERIES() != nullptr)
+        {
+            auto* const queryFilter = showAST->queryFilter();
+            return ShowQueriesStatement{
+                .conditions = queryFilter == nullptr ? QueryConditions{} : bindQueryFilter(queryFilter, "SHOW QUERIES")};
+        }
+
         auto* showFilter = showAST->showFilter();
 
         if (const auto* logicalSourcesSubject = dynamic_cast<AntlrSQLParser::ShowLogicalSourcesSubjectContext*>(showAST->showSubject());
@@ -417,11 +402,6 @@ public:
             physicalSourcesSubject != nullptr)
         {
             return bindShowPhysicalSourcesStatement(showFilter, physicalSourcesSubject);
-        }
-        if (const auto* queriesSubject = dynamic_cast<AntlrSQLParser::ShowQueriesSubjectContext*>(showAST->showSubject());
-            queriesSubject != nullptr)
-        {
-            return bindShowQueriesStatement(showFilter);
         }
         if (const auto* sinksSubject = dynamic_cast<AntlrSQLParser::ShowSinksSubjectContext*>(showAST->showSubject());
             sinksSubject != nullptr)
@@ -508,31 +488,83 @@ public:
             = selection.transform([](const DropFilter& filter) { return requireId<PhysicalSourceId>(filter, "DROP PHYSICAL SOURCE"); })};
     }
 
-    /// DROP QUERY and STOP QUERY select their queries the same way.
-    template <typename QueryStatement>
-    static QueryStatement bindQuerySelection(const Selection<DropFilter>& selection, const std::string_view statementName)
+    /// Returns the spelling of the Rust enum `QueryState` in nes-coordinator/model, which the coordinator deserializes.
+    static std::string bindQueryState(const std::string& state, const std::string_view statementName)
     {
-        return QueryStatement{
-            .queries = selection.transform(
-                [statementName](const DropFilter& filter) -> std::variant<QueryId, Identifier>
+        static constexpr std::array<std::string_view, 6> QueryStates{"Pending", "Started", "Running", "Completed", "Stopped", "Failed"};
+        const auto* const match
+            = std::ranges::find_if(QueryStates, [&](const auto candidate) { return toUpperCase(candidate) == toUpperCase(state); });
+        if (match == QueryStates.end())
+        {
+            throw InvalidQuerySyntax(
+                "Unknown query state '{}' for {}, expected one of {}", state, statementName, fmt::join(QueryStates, ", "));
+        }
+        return std::string{*match};
+    }
+
+    static QueryConditions bindQueryFilter(AntlrSQLParser::QueryFilterContext* filterAst, const std::string_view statementName)
+    {
+        static const auto IdIdentifier = Identifier::parse("ID");
+        static const auto NameIdentifier = Identifier::parse("NAME");
+        static const auto StateIdentifier = Identifier::parse("STATE");
+
+        QueryConditions conditions;
+        const auto setOnce = [statementName](auto& condition, auto value, const std::string_view attribute)
+        {
+            if (condition.has_value())
+            {
+                throw InvalidQuerySyntax("Filter for {} has more than one condition on {}", statementName, attribute);
+            }
+            condition = std::move(value);
+        };
+        for (auto* const conditionAst : filterAst->queryCondition())
+        {
+            const auto attribute = bindIdentifier(conditionAst->attr);
+            if (attribute == StateIdentifier)
+            {
+                std::vector<std::string> states;
+                for (auto* const value : conditionAst->values)
                 {
-                    static const auto IdIdentifier = Identifier::parse("ID");
-                    static const auto NameIdentifier = Identifier::parse("NAME");
-                    if (filter.first == IdIdentifier)
-                    {
-                        return requireId<QueryId>(filter, statementName);
-                    }
-                    if (filter.first == NameIdentifier)
-                    {
-                        return Identifier::parse(requireFilterValue<std::string>(filter, "NAME", "a string", statementName));
-                    }
-                    throw InvalidQuerySyntax("Filter for {} must be on ID or NAME attribute", statementName);
-                })};
+                    const auto state = requireFilterValue<std::string>({attribute, bindLiteral(value)}, "STATE", "a string", statementName);
+                    states.push_back(bindQueryState(state, statementName));
+                }
+                setOnce(conditions.states, std::move(states), "STATE");
+                continue;
+            }
+            if (conditionAst->IN() != nullptr)
+            {
+                throw InvalidQuerySyntax("Filter for {} supports IN only on STATE attribute", statementName);
+            }
+            const std::pair<Identifier, Literal> condition{attribute, bindLiteral(conditionAst->values.front())};
+            if (attribute == IdIdentifier)
+            {
+                setOnce(conditions.id, requireId<QueryId>(condition, statementName), "ID");
+            }
+            else if (attribute == NameIdentifier)
+            {
+                const auto name = requireFilterValue<std::string>(condition, "NAME", "a string", statementName);
+                setOnce(conditions.name, Identifier::parse(name), "NAME");
+            }
+            else
+            {
+                throw InvalidQuerySyntax("Filter for {} must be on ID, NAME or STATE attribute", statementName);
+            }
+        }
+        return conditions;
+    }
+
+    static QuerySelection bindQuerySelection(AntlrSQLParser::QuerySelectionContext* selectionAst, const std::string_view statementName)
+    {
+        if (selectionAst->ALL() != nullptr)
+        {
+            return QuerySelection::all();
+        }
+        return QuerySelection::of(bindQueryFilter(selectionAst->queryFilter(), statementName));
     }
 
     static StopQueryStatement bindStopStatement(AntlrSQLParser::StopStatementContext* stopAst)
     {
-        return bindQuerySelection<StopQueryStatement>(bindDropSelection(stopAst->dropSelection()), "STOP QUERY");
+        return StopQueryStatement{.queries = bindQuerySelection(stopAst->querySelection(), "STOP QUERY")};
     }
 
     static DropSinkStatement bindDropSink(const Selection<DropFilter>& selection)
@@ -563,13 +595,14 @@ public:
 
     Statement bindDropStatement(AntlrSQLParser::DropStatementContext* dropAst) const
     {
+        if (dropAst->QUERY() != nullptr)
+        {
+            return DropQueryStatement{.queries = bindQuerySelection(dropAst->querySelection(), "DROP QUERY")};
+        }
+
         const auto selection = bindDropSelection(dropAst->dropSelection());
         auto* const subject = dropAst->dropSubject();
 
-        if (subject->dropQuery() != nullptr)
-        {
-            return bindQuerySelection<DropQueryStatement>(selection, "DROP QUERY");
-        }
         if (auto* const dropSourceAst = subject->dropSource())
         {
             if (dropSourceAst->dropLogicalSourceSubject() != nullptr)

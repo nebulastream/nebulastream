@@ -57,19 +57,12 @@ namespace NES
 namespace
 {
 /// An unset filter selects every query.
-QueryFilters deriveQueryFilters(const QuerySelection& selection)
+QueryFilters deriveQueryFilters(const QueryConditions& conditions)
 {
-    return selection.getTarget()
-        .transform(
-            [](const std::variant<QueryId, Identifier>& target)
-            {
-                return std::visit(
-                    Overloaded{
-                        [](const QueryId id) { return QueryFilters{.ids = std::vector{id}, .name = std::nullopt}; },
-                        [](const Identifier& name) { return QueryFilters{.ids = std::nullopt, .name = name}; }},
-                    target);
-            })
-        .value_or(QueryFilters{.ids = std::nullopt, .name = std::nullopt});
+    return QueryFilters{
+        .ids = conditions.id.transform([](const QueryId id) { return std::vector{id}; }),
+        .name = conditions.name,
+        .states = conditions.states};
 }
 
 /// The fragments of a placed query, and the ids of its sources and sinks.
@@ -269,16 +262,20 @@ PlanOutput SqlPlanner::plan(const std::string_view sql) const
             { return PlannedDropPhysicalSource{.id = stmt.id.getTarget(), .logicalSource = std::nullopt}; },
             [](const DropSinkStatement& stmt) -> CoordinatorStatement { return PlannedDropSink{.name = stmt.name.getTarget()}; },
             [](const DropQueryStatement& stmt) -> CoordinatorStatement
-            { return PlannedDropQuery{.filters = deriveQueryFilters(stmt.queries)}; },
+            { return PlannedDropQuery{.filters = deriveQueryFilters(stmt.queries.getTarget().value_or(QueryConditions{}))}; },
             [](const StopQueryStatement& stmt) -> CoordinatorStatement
-            { return PlannedStopQuery{.filters = deriveQueryFilters(stmt.queries)}; },
+            { return PlannedStopQuery{.filters = deriveQueryFilters(stmt.queries.getTarget().value_or(QueryConditions{}))}; },
             [](const DropWorkerStatement& smt) -> CoordinatorStatement { return PlannedDropWorker{.hostAddr = smt.host}; },
             [](const ShowLogicalSourcesStatement& stmt) -> CoordinatorStatement { return PlannedShowLogicalSources{.name = stmt.name}; },
             [](const ShowPhysicalSourcesStatement& stmt) -> CoordinatorStatement
             { return PlannedShowPhysicalSources{.id = stmt.id, .logicalSource = stmt.logicalSource}; },
             [](const ShowSinksStatement& stmt) -> CoordinatorStatement { return PlannedShowSinks{.name = stmt.name}; },
             [](const ShowQueriesStatement& stmt) -> CoordinatorStatement
-            { return PlannedShowQueries{.ids = stmt.id.transform([](const QueryId id) { return std::vector{id}; }), .name = stmt.name}; },
+            {
+                auto filters = deriveQueryFilters(stmt.conditions);
+                return PlannedShowQueries{
+                    .ids = std::move(filters.ids), .name = std::move(filters.name), .states = std::move(filters.states)};
+            },
             [](const ShowWorkersStatement& stmt) -> CoordinatorStatement { return PlannedShowWorkers{.hostAddr = stmt.host}; },
             [](const CreateModelStatement& stmt) -> CoordinatorStatement
             {
