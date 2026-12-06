@@ -39,3 +39,6 @@ nes_bats_test(
         "//nes-systests/systest:remote-test/create_compose.sh",
     ],
 )
+
+# The suppressions of the CI's TSan runs, which --config=tsan links into every binary (//bazel:tsan_suppressions).
+exports_files([".github/.env/tsan_suppressions.txt"])

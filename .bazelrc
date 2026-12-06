@@ -80,8 +80,9 @@ build:ubsan --copt=-fsanitize=undefined --copt=-fno-sanitize=alignment --linkopt
 build:tsan --copt=-fsanitize=thread --linkopt=-fsanitize=thread --copt=-UNES_LOG_WITH_STACKTRACE --//bazel:sanitizer=thread
 # Rust code is instrumented too (-Zsanitizer), with a standard library built from source with the same sanitizer:
 # the toolchains of bazel/rust, which --//bazel:sanitizer selects (as CMake's -Zbuild-std, cmake/EnableRust.cmake).
-# The suppressions of the CI's TSan runs, for the tests (a test with a TSan warning fails).
-test:tsan --test_env=TSAN_OPTIONS=suppressions=.github/.env/tsan_suppressions.txt
+# The CI's TSan suppressions are in every binary (//bazel:tsan_suppressions); a test with a TSan warning fails. The
+# coordinator's property tests with fewer cases, as the CI (.github/.env/test-thread.env).
+test:tsan --test_env=PROPTEST_CASES=32
 # Without leak detection under ASan, as the CI (.github/.env/test-address.env).
 test:asan --test_env=ASAN_OPTIONS=detect_leaks=0
 

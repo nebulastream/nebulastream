@@ -22,7 +22,7 @@ set -euo pipefail
 work=$(realpath "$1")
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 external=$(cd "$repo" && bazel info output_base)/external
-llvm=$external/toolchains_llvm++llvm+llvm_toolchain_llvm
+llvm=$external/+llvm_distribution+llvm_distribution
 
 # A copy of @openvino (the patched sources) named openvino: CMake derives a define from the directory's name.
 rm -rf "$work/openvino"
