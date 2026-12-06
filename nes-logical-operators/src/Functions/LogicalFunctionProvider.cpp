@@ -19,8 +19,10 @@
 #include <utility>
 #include <vector>
 #include <Functions/LogicalFunction.hpp>
+#include <Functions/OperatorAsScalarLogicalFunction.hpp>
 #include <ErrorHandling.hpp>
 #include <LogicalFunctionRegistry.hpp>
+#include <OperatorsAsScalarFunctionsRegistry.hpp>
 
 namespace NES::LogicalFunctionProvider
 {
@@ -35,9 +37,19 @@ LogicalFunction provide(const std::string& functionName, std::vector<LogicalFunc
 
 std::optional<LogicalFunction> tryProvide(const std::string& functionName, std::vector<LogicalFunction> arguments)
 {
-    if (const auto factory = LogicalFunctionRegistry::instance().find(functionName))
+    const auto factory = LogicalFunctionRegistry::instance().find(functionName);
+    const auto operatorAsScalar = OperatorsAsScalarFunctionsRegistry::instance().find(functionName);
+    if (factory && operatorAsScalar)
+    {
+        throw InvalidQuerySyntax("Function '{}' is ambiguous: registered as both scalar and operator function syntax", functionName);
+    }
+    if (factory)
     {
         return (*factory)(LogicalFunctionRegistryArguments{.children = std::move(arguments)});
+    }
+    if (operatorAsScalar)
+    {
+        return OperatorAsScalarLogicalFunction{functionName, std::move(arguments)};
     }
     return std::nullopt;
 }

@@ -16,12 +16,11 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <ranges>
+#include <stack>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -52,10 +51,10 @@
 #include <Functions/ComparisonFunctions/GreaterLogicalFunction.hpp>
 #include <Functions/ComparisonFunctions/LessEqualsLogicalFunction.hpp>
 #include <Functions/ComparisonFunctions/LessLogicalFunction.hpp>
-#include <Functions/ConcatLogicalFunction.hpp>
 #include <Functions/ConstantValueLogicalFunction.hpp>
 #include <Functions/LogicalFunction.hpp>
 #include <Functions/LogicalFunctionProvider.hpp>
+#include <Functions/OperatorAsScalarLogicalFunction.hpp>
 #include <Functions/UnboundFieldAccessLogicalFunction.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Iterators/BFSIterator.hpp>
@@ -1028,6 +1027,16 @@ void AntlrSQLQueryPlanCreator::exitNamedExpression(AntlrSQLParser::NamedExpressi
         /// Project onto the specified field and remove the field access from the active functions.
         helpers.top().addProjection(std::make_optional(fieldName), std::move(helpers.top().functionBuilder.back()));
         helpers.top().functionBuilder.pop_back();
+    }
+    else if (
+        context->name == nullptr and helper.functionBuilder.size() == 1 and not helper.hasUnnamedAggregation
+        and helper.functionBuilder.back().tryGetAs<OperatorAsScalarLogicalFunction>())
+    {
+        const auto call = helper.functionBuilder.back().getAs<OperatorAsScalarLogicalFunction>();
+        const auto outputName
+            = call->tryGetOutputName().value_or(Identifier::parse(fmt::format("__operator_output_{}", helper.getProjections().size())));
+        helper.addProjection(outputName, std::move(helper.functionBuilder.back()));
+        helper.functionBuilder.pop_back();
     }
     /// The user did not specify a new name (... AS THE_NAME) for the aggregation function.
     /// The aggregation's asField is already set in exitFunctionCall. Project the expression directly,
