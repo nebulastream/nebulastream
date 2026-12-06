@@ -29,7 +29,7 @@ llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
 llvm.toolchain(
     name = "llvm_toolchain",
     llvm_version = "22.1.2",
-    # The toolchain's binaries are Linux x86_64's (the release below): also on other hosts, e.g. a Mac that builds with
+    # The toolchain's binaries are Linux x86_64's (@llvm_distribution, below): also on other hosts, e.g. a Mac that builds with
     # --config=remote.
     exec_arch = "x86_64",
     exec_os = "linux",
@@ -46,9 +46,6 @@ llvm.toolchain(
         "external/+http_archive+llvm-raw/libcxxabi/include",
     ]},
     extra_compiler_files = "//third_party/libcxx:headers",
-    sha256 = {"": "ff32497b6801267ee427bc69cdaeecfb2d19578af8c2a942e864c45215f9a2ac"},
-    urls = {"": ["https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.2/LLVM-22.1.2-Linux-X64.tar.xz"]},
-    strip_prefix = {"": "LLVM-22.1.2-Linux-X64"},
     # Link with mold from its release archive (@mold, below), as the CMake build and the CI images: the ld.lld of the
     # official LLVM release needs libxml2.so.2, which Ubuntu 26.04 does not have. -B makes clang find ld.mold there.
     # The compiler's runtime (builtins, crtbegin/crtend) of x86_64 is compiler-rt from the LLVM release; the unwinder is
@@ -83,7 +80,24 @@ llvm.toolchain(
     },
     extra_linker_files = "//bazel:linker_files",
 )
-use_repo(llvm, "llvm_toolchain", "llvm_toolchain_llvm")
+use_repo(llvm, "llvm_toolchain")
+
+# The toolchain's LLVM: the part of the official release that it uses (bazel/llvm_distribution.bzl), about 1 of 12 GB.
+llvm_distribution = use_repo_rule("//bazel:llvm_distribution.bzl", "llvm_distribution")
+
+llvm_distribution(
+    name = "llvm_distribution",
+    llvm_version = "22.1.2",
+    sha256 = "ff32497b6801267ee427bc69cdaeecfb2d19578af8c2a942e864c45215f9a2ac",
+    strip_prefix = "LLVM-22.1.2-Linux-X64",
+    triple = "x86_64-unknown-linux-gnu",
+    urls = ["https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.2/LLVM-22.1.2-Linux-X64.tar.xz"],
+)
+
+llvm.toolchain_root(
+    name = "llvm_toolchain",
+    label = "@llvm_distribution//:BUILD.bazel",
+)
 
 register_toolchains("@llvm_toolchain//:all")
 
@@ -147,9 +161,9 @@ llvm_runtimes = use_repo_rule("//bazel:runtimes.bzl", "llvm_runtimes")
 
 llvm_runtimes(
     name = "llvm_runtimes_x86_64",
-    ar = "@llvm_toolchain_llvm//:bin/llvm-ar",
+    ar = "@llvm_distribution//:bin/llvm-ar",
     ar_macos = "@llvm_macos//:bin/llvm-ar",
-    clang = "@llvm_toolchain_llvm//:bin/clang",
+    clang = "@llvm_distribution//:bin/clang",
     clang_macos = "@llvm_macos//:bin/clang",
     llvm_sources = "@llvm-raw//:libunwind/CMakeLists.txt",
     sysroot = "@sysroot_linux_x86_64//:BUILD.bazel",
@@ -158,11 +172,11 @@ llvm_runtimes(
 
 llvm_runtimes(
     name = "llvm_runtimes_aarch64",
-    ar = "@llvm_toolchain_llvm//:bin/llvm-ar",
+    ar = "@llvm_distribution//:bin/llvm-ar",
     ar_macos = "@llvm_macos//:bin/llvm-ar",
-    clang = "@llvm_toolchain_llvm//:bin/clang",
+    clang = "@llvm_distribution//:bin/clang",
     clang_macos = "@llvm_macos//:bin/clang",
-    clang_include = "@llvm_toolchain_llvm//:lib/clang/22/include/stddef.h",
+    clang_include = "@llvm_distribution//:lib/clang/22/include/stddef.h",
     compiler_rt = True,
     llvm_sources = "@llvm-raw//:libunwind/CMakeLists.txt",
     sysroot = "@sysroot_linux_aarch64//:BUILD.bazel",

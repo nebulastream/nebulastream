@@ -118,6 +118,33 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+# --config=tsan: the CI's suppressions in every binary, through TSan's hook __tsan_default_suppressions (instead of
+# TSAN_OPTIONS=suppressions=<file>, whose path depends on the working directory of the test). Linked by
+# //third_party/libcxx:runtime, which every link has.
+config_setting(
+    name = "tsan",
+    flag_values = {":sanitizer": "thread"},
+)
+
+genrule(
+    name = "tsan_suppressions_source",
+    srcs = ["//:.github/.env/tsan_suppressions.txt"],
+    outs = ["generated/tsan_suppressions.cpp"],
+    cmd = """{
+        echo 'extern "C" const char* __tsan_default_suppressions();'
+        echo 'extern "C" const char* __tsan_default_suppressions() { return R"NES_TSAN('
+        cat $<
+        echo ')NES_TSAN"; }'
+    } > $@""",
+)
+
+cc_library(
+    name = "tsan_suppressions",
+    srcs = [":tsan_suppressions_source"],
+    # Nothing calls the hook: TSan's runtime looks it up.
+    alwayslink = True,
+)
+
 # The runner of the systest targets (nes-systests/BUILD.bazel).
 exports_files([
     "protoc_with_wkt.sh",
