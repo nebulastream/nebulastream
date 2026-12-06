@@ -41,5 +41,9 @@ cc_library(
     deps = [
         "@llvm-raw//:cxx",
         "@llvm-raw//:cxx_experimental",
-    ],
+    ] + select({
+        # The CI's TSan suppressions (bazel/BUILD.bazel).
+        "//bazel:tsan": ["//bazel:tsan_suppressions"],
+        "//conditions:default": [],
+    }),
 )

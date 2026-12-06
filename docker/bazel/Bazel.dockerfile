@@ -39,9 +39,10 @@ ARG VENDOR_IMAGE=vendor
 FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS tools
 
 # The tools that the build calls on the host besides Bazel's own: git (bazel/workspace_status.sh), patch
-# (bazel/git_archive.bzl). socat and ssh for the devcontainer's connection to Buildbarn (.devcontainer).
+# (bazel/git_archive.bzl), xz (bazel/llvm_distribution.bzl: tar -J). socat and ssh for the devcontainer's connection to
+# Buildbarn (.devcontainer).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl git patch socat openssh-client sudo less \
+    && apt-get install -y --no-install-recommends ca-certificates curl git patch xz-utils socat openssh-client sudo less \
     && rm -rf /var/lib/apt/lists/*
 
 ARG BAZELISK_VERSION=v1.31.0
