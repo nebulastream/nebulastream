@@ -41,6 +41,7 @@ if (ENABLE_DOCKER_TESTS)
                 NAME distributed-cli-test
                 COMMAND
                 env NES_CLI=$<TARGET_FILE:nes-cli>
+                env NES_REPL=$<TARGET_FILE:nes-repl>
                 env NES_CLI_TESTDATA=${CMAKE_CURRENT_SOURCE_DIR}/tests
                 env NEBULASTREAM=$<TARGET_FILE:nes-single-node-worker>
                 env NES_TEST_TMP_DIR=${CMAKE_BINARY_DIR}/test-tmp

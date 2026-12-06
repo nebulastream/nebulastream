@@ -14,6 +14,8 @@ bats_require_minimum_version 1.5.0
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+source "$BATS_TEST_DIRNAME/../../../scripts/testing/worker_readiness.bash"
+
 setup_file() {
   # Clean up leaked containers and networks from previous crashed runs
   for net in $(docker network ls --filter label=nes-test=distributed-cli -q 2>/dev/null); do
@@ -30,6 +32,11 @@ setup_file() {
   # Validate environment variables
   if [ -z "$NES_CLI" ]; then
     echo "ERROR: NES_CLI environment variable must be set" >&2
+    exit 1
+  fi
+
+  if [ -z "$NES_REPL" ] || [ ! -x "$NES_REPL" ]; then
+    echo "ERROR: NES_REPL must name an executable REPL" >&2
     exit 1
   fi
 
@@ -89,9 +96,10 @@ EOF
   export CLI_IMAGE="nes-cli-image-${suffix}"
   local cli_ctx=$(mktemp -d)
   cp $(realpath $NES_CLI) "$cli_ctx/nes-cli"
+  cp "$(realpath "$NES_REPL")" "$cli_ctx/nes-repl"
   docker build --load -t $CLI_IMAGE -f - "$cli_ctx" <<EOF
     FROM $NES_RUNTIME_BASE_IMAGE
-    COPY nes-cli /usr/bin
+    COPY nes-cli nes-repl /usr/bin/
 EOF
   rm -rf "$cli_ctx"
 
@@ -362,7 +370,8 @@ assert_json_contains() {
   grep "unreachable" nes-cli.log
 
   docker compose up -d --wait worker-1
-  # Now it should work
+  nes_wait_for_worker worker-1:8080 30 docker compose exec -T nes-cli nes-repl
+  # The worker is healthy and the coordinator has observed its recovery.
   run DOCKER_NES_CLI start
   [ "$status" -eq 0 ]
 }
@@ -409,12 +418,15 @@ assert_json_contains() {
   docker compose kill worker-1
   sleep 2
   docker compose up -d --wait worker-1
+  nes_wait_for_worker worker-1:8080 30 docker compose exec -T nes-cli nes-repl
 
   # Auto-recovery: worker comes back, fragments re-register and resume
   run --separate-stderr DOCKER_NES_CLI status -w 30
   [ "$status" -eq 0 ]
   QUERY_STATE=$(query_state "$QUERY_ID" "$output")
   [ "$QUERY_STATE" = "Running" ]
+  [ "$(worker_state "$QUERY_ID" "worker-1:8080" "$output")" = "Active" ]
+  [ "$(fragment_state "$QUERY_ID" "worker-1:8080" "$output")" = "Running" ]
 }
 
 @test "MQTT broker loss fails a running query" {

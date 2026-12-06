@@ -20,7 +20,7 @@
 #     nes_require_env, nes_require_executable
 #     nes_cleanup_leaked_resources, nes_build_runtime_image, nes_build_app_image
 #     assert_json_equal, assert_json_contains, wait_until
-#     assert_success_within_deadline
+#     assert_success_within_deadline, nes_wait_for_worker
 #
 #   Layer 2 — preset for the cli/repl/MQTT-style suites:
 #     nes_distributed_setup_file, nes_distributed_teardown_file
@@ -44,6 +44,8 @@ if declare -F bats_load_library >/dev/null 2>&1; then
     bats_load_library bats-assert
     bats_load_library bats-file
 fi
+
+source "$(dirname "${BASH_SOURCE[0]}")/worker_readiness.bash"
 
 # ---------------------------------------------------------------------------
 # Layer 1 — primitives
