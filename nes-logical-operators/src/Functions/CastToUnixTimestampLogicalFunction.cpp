@@ -117,7 +117,7 @@ LogicalFunctionRegistryReturnType CastToUnixTimestampLogicalFunction::createCast
 {
     if (arguments.children.size() != 1)
     {
-        throw CannotDeserialize("CastToUnixTimestampLogicalFunction requires exactly one child, but got {}", arguments.children.size());
+        throw InvalidQuerySyntax("CastToUnixTimestampLogicalFunction requires exactly one child, but got {}", arguments.children.size());
     }
     return CastToUnixTimestampLogicalFunction{arguments.children[0]};
 }

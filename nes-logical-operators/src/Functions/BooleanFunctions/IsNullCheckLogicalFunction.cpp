@@ -108,7 +108,7 @@ LogicalFunctionRegistryReturnType IsNullCheckLogicalFunction::createIsNull(const
 {
     if (arguments.children.size() != 1)
     {
-        throw CannotDeserialize("IsNullCheckLogicalFunction requires exactly one child, but got {}", arguments.children.size());
+        throw InvalidQuerySyntax("IsNullCheckLogicalFunction requires exactly one child, but got {}", arguments.children.size());
     }
     return IsNullCheckLogicalFunction(arguments.children[0]);
 }
