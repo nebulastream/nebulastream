@@ -13,6 +13,10 @@
 # NebulaStream's Bazel settings. The C++ flags are those of the CMake build (CMakeLists.txt).
 
 common --enable_bzlmod
+# With a remote cache (--config=remote), reproducible repositories (e.g. the 23.7 GB of the large systests' data, the
+# toolchain) live in it: a client downloads a file only for a local action; tests on Buildbarn read it from there.
+# Without one, Bazel fetches as always. (A startup option: it cannot depend on a config.)
+startup --experimental_remote_repo_contents_cache
 build --incompatible_strict_action_env
 build --repo_env=CC=clang
 

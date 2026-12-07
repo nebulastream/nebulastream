@@ -17,10 +17,11 @@
 #   bazel test --config=remote --config=release //nes-systests/...
 #   bazel test --config=remote --config=release --test_tag_filters=Join,-CompilationIntensive //nes-systests/...
 #
-# The tests of the group "large" are manual (their data is not in the repository): name them to run them.
+# The tests of the group "large" are manual (their data is 23.7 GB, bazel/systest_large_data.bzl): run them with
+# bazel test --config=remote --config=release //nes-systests:large, or name them.
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("@systest_index//:groups.bzl", "SYSTEST_GROUPS")
+load("@systest_index//:groups.bzl", "SYSTEST_GROUPS", "SYSTEST_LARGE_FILES")
 
 # The worker options of the CI's systest runs.
 WORKER_OPTIONS = [
@@ -28,6 +29,21 @@ WORKER_OPTIONS = [
     "--worker.default_query_execution.execution_mode=COMPILER",
     "--worker.total_memory_in_bytes=805306368",
     "--worker.unpooled_memory_fraction=0.8333333",
+]
+
+# The options of the CI's large systest runs (.github/workflows/large_test.yml, its inputs' defaults): a query may run
+# 30 minutes; the worker has 32 GB (mostly reserved, not touched).
+LARGE_SYSTEST_OPTIONS = ["--query-timeout", "1800"]
+
+LARGE_WORKER_OPTIONS = [
+    "--worker.default_query_execution.execution_mode=COMPILER",
+    "--worker.query_engine.number_of_worker_threads=4",
+    "--worker.default_query_execution.operator_buffer_size=4096",
+    "--worker.default_query_execution.page_size=4096",
+    "--worker.default_query_execution.number_of_partitions=128",
+    "--worker.total_memory_in_bytes=34359738368",
+    "--worker.unpooled_memory_fraction=0.2",
+    "--worker.default_query_execution.slice_cache.enable_slice_cache=true",
 ]
 
 # Everything that the test files refer to: test data, configurations, stored plans.
@@ -49,19 +65,25 @@ filegroup(
         name = test_file.removesuffix(".test"),
         # Not size = "large": Bazel matches a test's size like a tag, and "large" is a group (--test_tag_filters=-large).
         size = "medium",
-        timeout = "long",
+        timeout = "eternal" if test_file in SYSTEST_LARGE_FILES else "long",
         srcs = ["//bazel:run_systest.sh"],
-        args = [
-            "$(rootpath %s)" % test_file,
-            "--",
-        ] + WORKER_OPTIONS,
+        args = ["$(rootpath %s)" % test_file] + (
+            LARGE_SYSTEST_OPTIONS + ["--"] + LARGE_WORKER_OPTIONS if test_file in SYSTEST_LARGE_FILES else ["--"] + WORKER_OPTIONS
+        ),
         data = [
             test_file,
             ":data",
             "//:.github/.env/tsan_suppressions.txt",
             "//bazel/python:ovc",
             "//nes-systests/systest",
-        ],
+        ] + ["@systest_large_data//:" + path for path in SYSTEST_LARGE_FILES.get(test_file, [])],
+        # The large data files (bazel/systest_large_data.bzl) at their paths in testdata (bazel/run_systest.sh).
+        env = {
+            "NES_LARGE_FILES": " ".join([
+                "%s=$(rootpath @systest_large_data//:%s)" % (path, path)
+                for path in SYSTEST_LARGE_FILES.get(test_file, [])
+            ]),
+        },
         tags = ["systest"] + SYSTEST_GROUPS.get(test_file, []) + (["manual"] if "large" in SYSTEST_GROUPS.get(test_file, []) else []),
     )
     for test_file in glob(
@@ -72,3 +94,12 @@ filegroup(
         ],
     )
 ]
+
+# The tests of the group "large" (manual: their data is 23.7 GB, bazel/systest_large_data.bzl), in an optimized build as
+# the CI's:
+#   bazel test --config=remote --config=release //nes-systests:large
+test_suite(
+    name = "large",
+    tags = ["manual"],
+    tests = [test_file.removesuffix(".test") for test_file in sorted(SYSTEST_LARGE_FILES.keys())],
+)

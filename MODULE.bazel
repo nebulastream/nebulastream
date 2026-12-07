@@ -154,6 +154,11 @@ systest_index = use_repo_rule("//bazel:systest_index.bzl", "systest_index")
 
 systest_index(name = "systest_index")
 
+# The data of the large systests (23.7 GB from CMake's ExternalData server, by SHA-256): one repository per file, for
+# Buildbarn's cache (bazel/systest_large_data.bzl).
+systest_large_data = use_extension("//bazel:systest_large_data.bzl", "systest_large_data")
+use_repo(systest_large_data, "systest_large_data")
+
 # LLVM's runtimes from the LLVM sources (@llvm-raw, below), built with the toolchain's clang when Bazel fetches them
 # (bazel/runtimes.bzl explains why they are not ordinary targets): libunwind, the unwinder of every C++ and Rust link,
 # and for aarch64 also compiler-rt, which the LLVM release has for x86_64 only.

@@ -21,8 +21,26 @@ export PATH="$PWD/bazel/python:$PATH"
 
 test_file="$1"
 shift
+
+# The large data files (NES_LARGE_FILES: "<path in testdata>=<path in the runfiles> ..."): a data directory with the
+# repository's testdata and the large files at their paths, all as links.
+data=()
+if [ -n "${NES_LARGE_FILES:-}" ]; then
+    dir="$TEST_TMPDIR/testdata"
+    mkdir -p "$dir"
+    for entry in nes-systests/testdata/*; do
+        [ "$(basename "$entry")" = large ] || ln -s "$PWD/$entry" "$dir/"
+    done
+    for file in $NES_LARGE_FILES; do
+        mkdir -p "$dir/$(dirname "${file%%=*}")"
+        ln -s "$PWD/${file#*=}" "$dir/${file%%=*}"
+    done
+    data=(--data "$dir")
+fi
+
 exec nes-systests/systest/systest \
     -t "$test_file" \
+    "${data[@]}" \
     --workingDir="$TEST_TMPDIR/working-dir" \
     --log-path="${TEST_UNDECLARED_OUTPUTS_DIR:-$TEST_TMPDIR}/systest.log" \
     "$@"
