@@ -34,3 +34,22 @@
 - "bitcode write + read": Codon's module written as bitcode, read again by NES, and the pipeline and interpreter modules written again (15-117 ms, growing with the module).
 - "stdlib load": 0.88 s, only in the first UDF.
 - "not listed by NES": the time between NES's timers (4-24 ms).
+
+**Follow-up 1: what the bitcode holds.** One run of chart_order with the compile cache on (entries hold the final pipeline and interpreter bitcode; title and small again were cache hits). llvm-bcanalyzer and llvm-dis on the pipeline bitcode:
+
+| UDF | bitcode | metadata (debug info) | defined functions | DISubprogram | DIGlobalVariable | IR globals |
+|---|---|---|---|---|---|---|
+| small (first) | 100 KB | 91 KB | 10 | 57 | 517 | 4 |
+| numpy (first) | 455 KB | 367 KB | 96 | 323 | 1161 | 40 |
+| numpy (second) | 580 KB | 473 KB | 103 | 399 | 1779 | 40 |
+
+70-90 % of each bitcode is debug information. Each linked module (the cell and each needed base cell) brings its own DICompileUnit, and its `globals:` list keeps a DIGlobalVariable for each global of that module, also after keepOnlyWhatEntryUses removed the global. These keep their types alive (2860 DICompositeType in the second numpy UDF). So NES writes, reads and passes on debug information for globals that no longer exist, and this grows with the base state. LLVM's StripDeadDebugInfo pass (or pruning the `globals:` lists after keepOnlyWhatEntryUses) would remove it. Not tried.
+
+**Follow-up 2: re after numpy.** `re_late.test`: empty, title, numpy_small, re_udf, numpy_small2; 1 warm-up and 5 runs (`order.jsonl`, `re_late.log`).
+
+| re_udf | total | parse | base import | LLVM IR + link | O1 | restore |
+|---|---|---|---|---|---|---|
+| position 3, before numpy | 2.20 s | 454 ms | 143 ms | 92 ms | 939 ms | 54 ms |
+| position 4, after numpy | 2.27 s | 198 ms | 0 | 227 ms | 1241 ms | 89 ms |
+
+numpy imports re, so after numpy re is already in the base state: the UDF saves parse and base import, but its re code now comes from the base module, so link and O1 grow (O1 +32 %), as for the second numpy UDF. The total stays about the same. The phase chart therefore depends on the order of the UDFs.

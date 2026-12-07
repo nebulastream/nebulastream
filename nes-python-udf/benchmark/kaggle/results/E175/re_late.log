@@ -1,0 +1,6 @@
+run 0 re_late      wall  16.4 s | empty 1.61 title 0.92 numpy_small 7.26 re_udf 2.32 numpy_small2 1.35
+run 1 re_late      wall  16.1 s | empty 1.54 title 0.88 numpy_small 7.16 re_udf 2.28 numpy_small2 1.30
+run 2 re_late      wall  16.0 s | empty 1.57 title 0.89 numpy_small 7.11 re_udf 2.23 numpy_small2 1.26
+run 3 re_late      wall  16.2 s | empty 1.52 title 0.90 numpy_small 7.17 re_udf 2.30 numpy_small2 1.29
+run 4 re_late      wall  16.3 s | empty 1.60 title 0.91 numpy_small 7.19 re_udf 2.28 numpy_small2 1.37
+run 5 re_late      wall  16.0 s | empty 1.57 title 0.90 numpy_small 7.05 re_udf 2.25 numpy_small2 1.27
