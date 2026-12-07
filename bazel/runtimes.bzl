@@ -148,6 +148,15 @@ def _llvm_runtimes_impl(rctx):
         for source, flags in _UNWIND_SOURCES.items()
     ]
 
+    # libgcc_s also has __gcc_personality_v0, the personality of C code with cleanups (e.g. TSan's instrumentation): the
+    # replacement below takes it from compiler-rt.
+    builtins_dir = llvm.get_child("compiler-rt/lib/builtins")
+    # (int_util.c: its abort handler.)
+    personality_objects = [
+        compile(builtins_dir.get_child(source + ".c"), _BUILTINS_FLAGS + ["-I" + str(builtins_dir)], "obj/personality/%s.o" % source)
+        for source in ["gcc_personality_v0", "int_util"]
+    ]
+
     builtins_objects = []
     crt_objects = {}
     if rctx.attr.compiler_rt:
@@ -172,6 +181,7 @@ def _llvm_runtimes_impl(rctx):
             crt_objects[crt] = compile(builtins.get_child(crt + ".c"), _CRT_FLAGS, "obj/crt/" + crt + ".o")
 
     rctx.file("obj/unwind/.keep", "")
+    rctx.file("obj/personality/.keep", "")
     rctx.file("obj/builtins/.keep", "")
     rctx.file("obj/crt/.keep", "")
     for i, command in enumerate(commands):
@@ -187,18 +197,21 @@ def _llvm_runtimes_impl(rctx):
             fail("cannot archive {}: {}".format(name, result.stderr))
 
     archive("libunwind.a", unwind_objects)
+    archive("libgcc_personality.a", personality_objects)
 
-    # Rust's standard library: -Wl,-Bdynamic -lgcc_s. The linker searches the library path for the script's -lunwind and
-    # takes libunwind.a, statically.
-    rctx.file("libgcc_s.so", "/* GNU ld script: LLVM's libunwind (bazel/runtimes.bzl) in place of libgcc_s. */\nINPUT(-lunwind)\n")
+    # Rust's standard library: -Wl,-Bdynamic -lgcc_s. The linker searches the library path for the script's libraries
+    # and takes them statically: libunwind.a, and __gcc_personality_v0 (rustc links with -nodefaultlibs, without
+    # compiler-rt's builtins).
+    rctx.file("libgcc_s.so", "/* GNU ld script: LLVM's libunwind and compiler-rt's __gcc_personality_v0 " +
+                             "(bazel/runtimes.bzl) in place of libgcc_s. */\nINPUT(-lunwind -lgcc_personality)\n")
 
     build = """filegroup(
     name = "files",
-    srcs = ["libunwind.a", "libgcc_s.so"],
+    srcs = ["libunwind.a", "libgcc_personality.a", "libgcc_s.so"],
     visibility = ["//visibility:public"],
 )
 
-exports_files(["libunwind.a", "libgcc_s.so"])
+exports_files(["libunwind.a", "libgcc_personality.a", "libgcc_s.so"])
 """
 
     if rctx.attr.compiler_rt:
