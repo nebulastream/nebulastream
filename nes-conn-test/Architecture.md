@@ -3,7 +3,7 @@
 ```mermaid
 flowchart LR
     subgraph host["Host or CI job"]
-        ctest["ctest or bazel test"] --> cli["conntest CLI"]
+        ctest["ctest"] --> cli["conntest CLI"]
         registry[("nes-plugins/&lt;Sources|Sinks&gt;/*/conn-test")]
     end
 

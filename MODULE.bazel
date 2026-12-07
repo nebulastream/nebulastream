@@ -307,12 +307,15 @@ http_archive(
 
 crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
 
-# The crates of the Cargo workspace (Cargo.toml), as Cargo.lock pins them.
-crate.from_cargo(
-    name = "crates",
-    cargo_lockfile = "//:Cargo.lock",
+# The crates of the Cargo workspace (Cargo.toml), as Cargo.lock pins them, through a mirror of the workspace in which
+# the coordinator's madsim facades are named by their packages (bazel/cargo_workspace.bzl: crate_universe rejects two
+# dependencies named tokio).
+cargo_workspace = use_repo_rule("//bazel:cargo_workspace.bzl", "cargo_workspace")
+
+cargo_workspace(
+    name = "cargo_workspace",
+    lockfile = "//:Cargo.lock",
     manifests = [
-        "//:Cargo.toml",
         "//nes-common/rust/spdlog-bindings:Cargo.toml",
         "//nes-network/network:Cargo.toml",
         "//nes-network/network-bindings:Cargo.toml",
@@ -324,6 +327,26 @@ crate.from_cargo(
         "//nes-coordinator/request-handler:Cargo.toml",
         "//nes-coordinator/simulation:Cargo.toml",
         "//nes-frontend/nebucli:Cargo.toml",
+    ],
+    root = "//:Cargo.toml",
+)
+
+crate.from_cargo(
+    name = "crates",
+    cargo_lockfile = "@cargo_workspace//:Cargo.lock",
+    manifests = [
+        "@cargo_workspace//:Cargo.toml",
+        "@cargo_workspace//:nes-common/rust/spdlog-bindings/Cargo.toml",
+        "@cargo_workspace//:nes-network/network/Cargo.toml",
+        "@cargo_workspace//:nes-network/network-bindings/Cargo.toml",
+        "@cargo_workspace//:nes-physical-operators/rust/cast-to-unix-timestamp/Cargo.toml",
+        "@cargo_workspace//:nes-coordinator/bridge/Cargo.toml",
+        "@cargo_workspace//:nes-coordinator/controller/Cargo.toml",
+        "@cargo_workspace//:nes-coordinator/migration/Cargo.toml",
+        "@cargo_workspace//:nes-coordinator/model/Cargo.toml",
+        "@cargo_workspace//:nes-coordinator/request-handler/Cargo.toml",
+        "@cargo_workspace//:nes-coordinator/simulation/Cargo.toml",
+        "@cargo_workspace//:nes-frontend/nebucli/Cargo.toml",
     ],
 )
 use_repo(crate, "crates")

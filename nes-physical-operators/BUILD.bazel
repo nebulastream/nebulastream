@@ -81,6 +81,7 @@ cc_library(
         "src/Functions/OctetLengthPhysicalFunction.cpp",
         "src/Functions/PhysicalFunctionRegistry.cpp",
         "src/Functions/ToBase64PhysicalFunction.cpp",
+        "src/Functions/VectorFunctions/CosSimPhysicalFunction.cpp",
         "src/HashMapSlice.cpp",
         "src/Inference/InferModelPhysicalOperator.cpp",
         "src/Join/HashJoin/HJBuildPhysicalOperator.cpp",
@@ -118,6 +119,7 @@ cc_library(
         "src/Watermark/IngestionTimeWatermarkAssignerPhysicalOperator.cpp",
         "src/Watermark/MultiOriginWatermarkProcessor.cpp",
         "src/Watermark/TimeFunction.cpp",
+        "src/Watermark/WatermarkGapThrottle.cpp",
         "src/WindowBasedOperatorHandler.cpp",
         "src/WindowBuildPhysicalOperator.cpp",
         "src/WindowProbePhysicalOperator.cpp",
@@ -427,6 +429,17 @@ nes_registry_entry(
 
 nes_registry_entry(
     registry = "PhysicalFunction",
+    plugin = "CosSim",
+    key = "COSINE_SIMILARITY",
+    header = "Functions/VectorFunctions/CosSimPhysicalFunction.hpp",
+    deps = [
+        ":nes-physical-operators",
+        ":nes-physical-operators_headers_include",
+    ],
+)
+
+nes_registry_entry(
+    registry = "PhysicalFunction",
     plugin = "Absolute",
     key = "Abs",
     header = "Functions/ArithmeticalFunctions/AbsolutePhysicalFunction.hpp",
@@ -650,6 +663,7 @@ nes_registry(
         "//nes-physical-operators:AddPhysicalFunction_registration",
         "//nes-physical-operators:AndPhysicalFunction_registration",
         "//nes-physical-operators:CHAR_LENGTHPhysicalFunction_registration",
+        "//nes-physical-operators:COSINE_SIMILARITYPhysicalFunction_registration",
         "//nes-physical-operators:CastFromUnixTsPhysicalFunction_registration",
         "//nes-physical-operators:CastToTypePhysicalFunction_registration",
         "//nes-physical-operators:CastToUnixTsPhysicalFunction_registration",

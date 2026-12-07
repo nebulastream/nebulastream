@@ -13,6 +13,7 @@
 # The database migrations of the coordinator (crate migration; add_rust_cargo_test(migration) in CMake).
 
 load("@crates//:defs.bzl", "aliases", "all_crate_deps")
+load("//bazel:madsim.bzl", "madsim_aliases")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 
 package(default_visibility = ["//visibility:public"])
@@ -21,7 +22,7 @@ exports_files(["Cargo.toml"])
 
 rust_library(
     name = "migration",
-    aliases = aliases(),
+    aliases = madsim_aliases(aliases()),
     srcs = glob(
         ["src/**/*.rs"],
         exclude = ["src/main.rs"],
@@ -36,7 +37,7 @@ rust_library(
 
 rust_binary(
     name = "migration_cli",
-    aliases = aliases(),
+    aliases = madsim_aliases(aliases()),
     srcs = ["src/main.rs"],
     crate_name = "migration_cli",
     edition = "2024",
@@ -46,7 +47,7 @@ rust_binary(
 
 rust_test(
     name = "migration_test",
-    aliases = aliases(normal = True, normal_dev = True),
+    aliases = madsim_aliases(aliases(normal = True, normal_dev = True)),
     crate = ":migration",
     edition = "2024",
     proc_macro_deps = all_crate_deps(proc_macro_dev = True),

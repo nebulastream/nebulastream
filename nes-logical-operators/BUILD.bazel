@@ -70,6 +70,7 @@ cc_library(
         "src/Functions/ToBase64LogicalFunction.cpp",
         "src/Functions/UnboundFieldAccessLogicalFunction.cpp",
         "src/Functions/VarSizedToNumericLogicalFunction.cpp",
+        "src/Functions/VectorFunctions/CosSimLogicalFunction.cpp",
         "src/Operators/EventTimeWatermarkAssignerLogicalOperator.cpp",
         "src/Operators/InferModelLogicalOperator.cpp",
         "src/Operators/InferModelNameLogicalOperator.cpp",
@@ -490,6 +491,17 @@ nes_registry_entry(
 
 nes_registry_entry(
     registry = "LogicalFunction",
+    plugin = "CosSim",
+    key = "COSINE_SIMILARITY",
+    header = "Functions/VectorFunctions/CosSimLogicalFunction.hpp",
+    deps = [
+        ":nes-logical-operators",
+        ":nes-logical-operators_headers_include",
+    ],
+)
+
+nes_registry_entry(
+    registry = "LogicalFunction",
     plugin = "Absolute",
     key = "Abs",
     header = "Functions/ArithmeticalFunctions/AbsoluteLogicalFunction.hpp",
@@ -854,6 +866,17 @@ nes_registry_entry(
     plugin = "ExtractFromTimestamp",
     key = "Year_Of",
     header = "Functions/ExtractFromTimestampLogicalFunction.hpp",
+    deps = [
+        ":nes-logical-operators",
+        ":nes-logical-operators_headers_include",
+    ],
+)
+
+nes_registry_entry(
+    registry = "LogicalFunctionUnreflection",
+    plugin = "CosSim",
+    key = "COSINE_SIMILARITY",
+    header = "Functions/VectorFunctions/CosSimLogicalFunction.hpp",
     deps = [
         ":nes-logical-operators",
         ":nes-logical-operators_headers_include",
@@ -1260,6 +1283,7 @@ nes_registry(
         "//nes-logical-operators:AddLogicalFunction_registration",
         "//nes-logical-operators:AndLogicalFunction_registration",
         "//nes-logical-operators:CHAR_LENGTHLogicalFunction_registration",
+        "//nes-logical-operators:COSINE_SIMILARITYLogicalFunction_registration",
         "//nes-logical-operators:CastFromUnixTsLogicalFunction_registration",
         "//nes-logical-operators:CastToTypeLogicalFunction_registration",
         "//nes-logical-operators:CastToUnixTsLogicalFunction_registration",
@@ -1306,6 +1330,7 @@ nes_registry(
         "//nes-logical-operators:AddLogicalFunctionUnreflection_registration",
         "//nes-logical-operators:AndLogicalFunctionUnreflection_registration",
         "//nes-logical-operators:CHAR_LENGTHLogicalFunctionUnreflection_registration",
+        "//nes-logical-operators:COSINE_SIMILARITYLogicalFunctionUnreflection_registration",
         "//nes-logical-operators:CastFromUnixTsLogicalFunctionUnreflection_registration",
         "//nes-logical-operators:CastToTypeLogicalFunctionUnreflection_registration",
         "//nes-logical-operators:CastToUnixTsLogicalFunctionUnreflection_registration",
