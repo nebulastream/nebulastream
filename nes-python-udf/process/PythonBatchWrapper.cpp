@@ -103,6 +103,25 @@ std::string readArrowColumn(const size_t index, const ArrowBufferRef::Field& fie
     return fmt::format("batch.column({}).to_pylist()", index);
 }
 
+/// The Python function that turns a value of a PANDAS UDF's result into the type of `field` for the raw protocols, or None for VARSIZED
+/// and CHAR, whose writers take str and bytes.
+std::string pandasConverter(const ArrowBufferRef::Field& field)
+{
+    switch (field.type.type)
+    {
+        case DataType::Type::VARSIZED:
+        case DataType::Type::CHAR:
+            return "None";
+        case DataType::Type::BOOLEAN:
+            return "bool";
+        case DataType::Type::FLOAT32:
+        case DataType::Type::FLOAT64:
+            return "float";
+        default:
+            return "int";
+    }
+}
+
 /// A Python expression turning the list `r` of results into the Arrow array of column `index`.
 std::string arrowResultColumn(const size_t index, const ArrowBufferRef::Field& field)
 {
@@ -889,7 +908,9 @@ generatePythonBatchWrapper(const ArrowBufferRef& layout, const std::vector<UdfPr
             }
         }
     }
-    std::string program = "import importlib, os, struct, sys, time, traceback\n\n"
+    /// pandas only where a call needs it, so that the venv of a process without PANDAS UDFs needs no pandas.
+    const bool pandas = std::ranges::any_of(calls, &UdfProcessCall::pandas);
+    std::string program = std::string{"import importlib, os, struct, sys, time, traceback\n"} + (pandas ? "import pandas as pd\n" : "") + "\n"
         + fmt::format("sys.path[:0] = [{}]\n\n\n", fmt::join(importPaths, ", ")) +
                           "def _define_udfs():\n"
                           "    namespace = globals()\n"
@@ -958,6 +979,8 @@ generatePythonBatchWrapper(const ArrowBufferRef& layout, const std::vector<UdfPr
         std::vector<std::string> parameters;
         /// The column variables of NOT NULL arguments: a NULL in one of them gives a NULL result without a call.
         std::vector<std::string> notNullChecks;
+        /// A PANDAS call gets each argument as a pandas.Series of the whole batch, a constant too, and runs once.
+        std::vector<std::string> seriesArguments;
         for (const auto& [argumentIndex, argument] : std::views::enumerate(call.arguments))
         {
             if (!argument.field.has_value())
@@ -965,9 +988,25 @@ generatePythonBatchWrapper(const ArrowBufferRef& layout, const std::vector<UdfPr
                 const auto name = fmt::format("_constant_{}_{}", callIndex, argumentIndex);
                 udfs += fmt::format("{} = {}\n", name, pythonConstant(argument));
                 parameters.push_back(name);
+                seriesArguments.push_back(fmt::format("pd.Series([{}] * n)", name));
                 continue;
             }
             const auto& field = fields.at(*argument.field);
+            if (call.pandas)
+            {
+                if (!raw)
+                {
+                    seriesArguments.push_back(fmt::format("_pandas_column(batch.column({}))", *argument.field));
+                }
+                else
+                {
+                    /// VARSIZED and CHAR as str, as in the Arrow path; the binder rejects BYTES for PANDAS UDFs.
+                    const auto reader = (isVarSized(field) || field.type.type == DataType::Type::CHAR) ? readers(field).second : std::string_view{};
+                    bind(*argument.field, true);
+                    seriesArguments.push_back(fmt::format("pd.Series({})", readColumn(*argument.field, field, reader)));
+                }
+                continue;
+            }
             if (!raw)
             {
                 columns.push_back(readArrowColumn(*argument.field, field, argument.bytes));
@@ -996,7 +1035,21 @@ generatePythonBatchWrapper(const ArrowBufferRef& layout, const std::vector<UdfPr
         const auto udfCall = fmt::format("_udf_{}({})", callIndex, fmt::join(parameters, ", "));
         const auto invocation
             = notNullChecks.empty() ? udfCall : fmt::format("(None if {} else {})", fmt::join(notNullChecks, " or "), udfCall);
-        if (columns.empty())
+        if (call.pandas)
+        {
+            const auto pandasCall = fmt::format("_udf_{}({})", callIndex, fmt::join(seriesArguments, ", "));
+            if (!raw)
+            {
+                body += fmt::format(
+                    "    columns[{0}] = _pandas_result({1}, batch.schema.field({0}).type, n, {2})\n",
+                    call.resultField,
+                    pandasCall,
+                    pythonString(call.name));
+                continue;
+            }
+            body += fmt::format("    r = _pandas_list({}, n, {}, {})\n", pandasCall, pythonString(call.name), pandasConverter(result));
+        }
+        else if (columns.empty())
         {
             body += fmt::format("    r = [{} for _ in range(n)]\n", invocation);
         }

@@ -84,7 +84,10 @@ public:
         /// NOLINTNEXTLINE(fuchsia-default-arguments-declarations)
         bool aggregate = false,
         /// NOLINTNEXTLINE(fuchsia-default-arguments-declarations)
-        UdfModulePaths modulePaths = {});
+        UdfModulePaths modulePaths = {},
+        /// SET ('PANDAS' AS CALLING_CONVENTION): an IN_PROCESS or OUT_OF_PROCESS Python UDF that is called once per batch.
+        /// NOLINTNEXTLINE(fuchsia-default-arguments-declarations)
+        UdfCallingConvention callingConvention = UdfCallingConvention::Row);
     void removeUdf(const std::string& udfName);
     [[nodiscard]] bool hasUdf(const std::string& udfName) const;
     [[nodiscard]] std::vector<std::string> getUdfNames() const;

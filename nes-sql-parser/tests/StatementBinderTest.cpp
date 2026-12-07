@@ -1205,6 +1205,22 @@ TEST_F(StatementBinderTest, BindCreateFunctionOptions)
     }
 }
 
+/// CALLING_CONVENTION takes 'ROW' (the default) or 'PANDAS' in any case; the catalog checks which UDFs may use 'PANDAS'.
+TEST_F(StatementBinderTest, BindCreateFunctionCallingConvention)
+{
+    const std::string function = "CREATE FUNCTION upper (s VARSIZED) RETURNS VARSIZED EXECUTION IN_PROCESS ENTRYPOINT 'udfs.upper'";
+    const auto calling = [&](const std::string& options)
+    { return std::get<CreateFunctionStatement>(binder->parseAndBindSingle(function + options).value()).callingConvention; };
+    EXPECT_EQ(calling(""), UdfCallingConvention::Row);
+    EXPECT_EQ(calling(" SET ('PANDAS' AS CALLING_CONVENTION)"), UdfCallingConvention::Pandas);
+    EXPECT_EQ(calling(" SET ('pandas' AS CALLING_CONVENTION)"), UdfCallingConvention::Pandas);
+    EXPECT_EQ(calling(" SET ('ROW' AS CALLING_CONVENTION)"), UdfCallingConvention::Row);
+    for (const auto* options : {"'ARROW' AS CALLING_CONVENTION", "1 AS CALLING_CONVENTION"})
+    {
+        EXPECT_FALSE(binder->parseAndBindSingle(fmt::format("{} SET ({})", function, options)).has_value()) << options;
+    }
+}
+
 TEST_F(StatementBinderTest, BindCreateModelOptions)
 {
     const std::string model = "CREATE MODEL mapper ('mapper.onnx') INPUT (boxes VARSIZED) OUTPUT (location VARSIZED)";

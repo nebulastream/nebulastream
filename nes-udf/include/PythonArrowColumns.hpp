@@ -50,6 +50,49 @@ def _binary(value):
     raise TypeError("a VARSIZED UDF must return bytes or str, not " + type(value).__name__)
 
 
+# CALLING_CONVENTION 'PANDAS': a column as a pandas.Series. VARSIZED and CHAR become str (the cast validates UTF-8); numbers and
+# booleans become what pyarrow makes of them, e.g. an integer column with NULLs a float Series with NaN.
+def _pandas_column(column):
+    if pa.types.is_fixed_size_binary(column.type):
+        column = column.cast(pa.binary())
+    if pa.types.is_binary(column.type):
+        column = column.cast(pa.string())
+    return column.to_pandas()
+
+
+# The values that a PANDAS UDF returned for a batch of `rows` rows (a Series, an array or a list; None and NaN are NULL), as an
+# Arrow array of `arrow_type`.
+def _pandas_result(values, arrow_type, rows, name):
+    try:
+        count = len(values)
+    except TypeError:
+        raise TypeError("the PANDAS UDF " + name + " must return a Series, array or list, not " + type(values).__name__) from None
+    if count != rows:
+        raise ValueError("the PANDAS UDF " + name + " returned " + str(count) + " values for " + str(rows) + " rows")
+    if pa.types.is_fixed_size_binary(arrow_type):
+        return pa.array([None if v is None or v != v else _char(v) for v in values], type=arrow_type)
+    if pa.types.is_binary(arrow_type):
+        try:
+            return pa.array(values, type=pa.string(), from_pandas=True).cast(pa.binary())
+        except (pa.ArrowInvalid, pa.ArrowTypeError):
+            return pa.array([None if v is None or v != v else _binary(v) for v in values], type=arrow_type)
+    return pa.array(values, type=arrow_type, from_pandas=True)
+
+
+# As _pandas_result, but as a list for the writers of the raw protocols of the UDF process, which do not use pyarrow: None for a NULL
+# (None or NaN), and each other value through `convert` (int, float, bool), or unchanged for VARSIZED and CHAR.
+def _pandas_list(values, rows, name, convert):
+    try:
+        count = len(values)
+    except TypeError:
+        raise TypeError("the PANDAS UDF " + name + " must return a Series, array or list, not " + type(values).__name__) from None
+    if count != rows:
+        raise ValueError("the PANDAS UDF " + name + " returned " + str(count) + " values for " + str(rows) + " rows")
+    values = values.tolist() if hasattr(values, "tolist") else list(values)
+    return [None if v is None or v != v else (v if convert is None else convert(v)) for v in values]
+
+
+
 )";
 
 }

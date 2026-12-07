@@ -643,6 +643,28 @@ Each option is a list of directories, separated by `:`. They belong to the funct
 - `LIBRARY_PATHS` - Directories of pure-Python libraries that a Codon function can import, for example the standard library of CPython.
 - `OVERLAY_PATHS` - Replacements for parts of these libraries that Codon cannot compile, see `nes-python-udf/codon-overlays/README.md`.
 
+**Vectorized functions (pandas)**
+
+A Python function with `EXECUTION IN_PROCESS` or `OUT_OF_PROCESS` can take a whole batch of rows in one call:
+
+```sql
+CREATE FUNCTION upper (s VARSIZED) RETURNS VARSIZED EXECUTION IN_PROCESS ENTRYPOINT 'my_udfs.upper'
+SET ('PANDAS' AS CALLING_CONVENTION);
+```
+
+```python
+def upper(s):  # s is a pandas.Series with the values of the whole batch
+    return s.str.upper()
+```
+
+- Each argument is a `pandas.Series`, also a constant. `VARSIZED` and `CHAR` values are `str`. pandas decides the other types, for
+  example an `INT64` column with NULLs becomes a float Series with `NaN`.
+- The function returns a `Series`, a numpy array or a list with one value per row. `None` and `NaN` are NULL.
+- The function gets NULLs also in `NOT NULL` arguments of the batch: it must handle them itself.
+- The venv of `worker.python_udf.venv` must contain pandas and pyarrow.
+- Not possible with `EXECUTION INLINE`, aggregate and table-valued functions, or `BYTES` arguments.
+- `CALLING_CONVENTION 'ROW'` (the default) calls the function once per row.
+
 **Table-valued functions**
 
 A function created with `RETURNS TABLE (...)` returns any number of records per call. Use it in `FROM`, over its input:

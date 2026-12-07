@@ -109,6 +109,11 @@ enum UdfTypeCode /// NOLINT(performance-enum-size) C has no fixed underlying enu
 /// NOT NULL: for a NULL value in it, the bridge returns NULL without calling the function.
 #define UDF_NOT_NULL 512
 
+/// Set in return_type_code of initialize_udf and initialize_udf_from_source if the function is called once per batch with a
+/// pandas.Series per argument and returns a Series, array or list of the batch's length: SET ('PANDAS' AS CALLING_CONVENTION) in
+/// CREATE FUNCTION. Such a UDF runs only through execute_udf_batch, and not in a stage with other UDFs.
+#define UDF_PANDAS 1024
+
 /// Return status of execute_udf_row and execute_udf_batch. NULL-ness of a row's result is a separate out-parameter flag.
 enum UdfStatus /// NOLINT(performance-enum-size) C has no fixed underlying enum types before C23
 {

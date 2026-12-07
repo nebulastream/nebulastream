@@ -147,6 +147,7 @@ struct ReflectedUdfDescriptor
     std::optional<std::vector<std::string>> importPaths;
     std::optional<std::vector<std::string>> libraryPaths;
     std::optional<std::vector<std::string>> overlayPaths;
+    std::optional<UdfCallingConvention> callingConvention;
 };
 
 constexpr std::string_view base64Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -248,7 +249,8 @@ Reflected Reflector<UdfDescriptor>::operator()(const UdfDescriptor& descriptor, 
             .aggregate = std::make_optional(descriptor.isAggregateFunction()),
             .importPaths = std::make_optional(descriptor.getModulePaths().imports),
             .libraryPaths = std::make_optional(descriptor.getModulePaths().libraries),
-            .overlayPaths = std::make_optional(descriptor.getModulePaths().overlays)});
+            .overlayPaths = std::make_optional(descriptor.getModulePaths().overlays),
+            .callingConvention = std::make_optional(descriptor.getCallingConvention())});
 }
 
 UdfDescriptor Unreflector<UdfDescriptor>::operator()(const Reflected& rfl, const ReflectionContext& context) const
@@ -305,7 +307,8 @@ UdfDescriptor Unreflector<UdfDescriptor>::operator()(const Reflected& rfl, const
         UdfModulePaths{
             .imports = std::move(reflected.importPaths).value_or(std::vector<std::string>{}),
             .libraries = std::move(reflected.libraryPaths).value_or(std::vector<std::string>{}),
-            .overlays = std::move(reflected.overlayPaths).value_or(std::vector<std::string>{})}};
+            .overlays = std::move(reflected.overlayPaths).value_or(std::vector<std::string>{})},
+        reflected.callingConvention.value_or(UdfCallingConvention::Row)};
 }
 
 }

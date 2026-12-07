@@ -107,6 +107,7 @@ struct UdfCtx
     std::vector<char> bytesParameters; /* for each argument, if a VARSIZED or CHAR value stays raw bytes (declared with BYTES) */
     std::vector<char> notNullParameters; /* for each argument, if it is declared NOT NULL: None in it gives None without a call */
     int returnType = 0;
+    bool pandas = false; /* UDF_PANDAS: called once per batch with pandas.Series */
     PyObject* argumentSchema = nullptr; /* pa.Schema of the struct of argument columns */
     PyObject* argumentTypeList = nullptr; /* list of the argument type codes */
     PyObject* bytesParameterList = nullptr; /* bytesParameters as a list */
@@ -149,6 +150,14 @@ def _run(function, schema, types, as_bytes, result_type, arguments, result):
     del batch
     values = [function(*row) for row in zip(*columns)] if columns else [function() for _ in range(rows)]
     _result(values, result_type)._export_to_c(result)
+
+
+def _run_pandas(function, name, schema, result_type, arguments, result):
+    batch = pa.RecordBatch._import_from_c(arguments, schema)
+    columns = [_pandas_column(column) for column in batch.columns]
+    rows = batch.num_rows
+    del batch
+    _pandas_result(function(*columns), _TYPES[result_type], rows, name)._export_to_c(result)
 
 
 def _run_fused(fused, schema, types, as_bytes, result_types, arguments, result):
@@ -891,7 +900,8 @@ extern "C" UdfInstance* initialize_udf(
     description.entrypoint = full;
     description.importPaths = importPaths;
     setArgumentTypes(description, arg_type_codes, argc);
-    description.returnType = return_type_code;
+    description.returnType = return_type_code & ~UDF_PANDAS;
+    description.pandas = (return_type_code & UDF_PANDAS) != 0;
     UdfInstance* const udf = registerCallable(function, std::move(description), errormessage);
     PyGILState_Release(gil);
     return udf;
@@ -962,7 +972,8 @@ extern "C" UdfInstance* initialize_udf_from_source(
     description.functionName = funcName;
     description.importPaths = importPaths;
     setArgumentTypes(description, arg_type_codes, argc);
-    description.returnType = return_type_code;
+    description.returnType = return_type_code & ~UDF_PANDAS;
+    description.pandas = (return_type_code & UDF_PANDAS) != 0;
     UdfInstance* const udf = registerCallable(function, std::move(description), errormessage);
     PyGILState_Release(gil);
     return udf;
@@ -998,6 +1009,14 @@ extern "C" int execute_udf_row(
         if (errormessage != nullptr)
         {
             *errormessage = dupString("invalid UDF handle");
+        }
+        return UDF_ERROR;
+    }
+    if (ctx->pandas)
+    {
+        if (errormessage != nullptr)
+        {
+            *errormessage = dupString("a PANDAS UDF runs only on batches (execute_udf_batch)");
         }
         return UDF_ERROR;
     }
@@ -1087,16 +1106,27 @@ extern "C" int execute_udf_batch(UdfInstance* udf, ArrowArray* arguments, ArrowA
         }
         else
         {
-            PyObject* const returned = PyObject_CallFunction(
-                PyDict_GetItemString(g_batchNamespace, "_run"),
-                "OOOOiKK",
-                ctx->callable,
-                ctx->argumentSchema,
-                ctx->argumentTypeList,
-                ctx->bytesParameterList,
-                ctx->returnType,
-                static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(arguments)),
-                static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(result)));
+            const std::string name = ctx->entrypoint.empty() ? ctx->functionName : ctx->entrypoint;
+            PyObject* const returned = ctx->pandas
+                ? PyObject_CallFunction(
+                      PyDict_GetItemString(g_batchNamespace, "_run_pandas"),
+                      "OsOiKK",
+                      ctx->callable,
+                      name.c_str(),
+                      ctx->argumentSchema,
+                      ctx->returnType,
+                      static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(arguments)),
+                      static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(result)))
+                : PyObject_CallFunction(
+                      PyDict_GetItemString(g_batchNamespace, "_run"),
+                      "OOOOiKK",
+                      ctx->callable,
+                      ctx->argumentSchema,
+                      ctx->argumentTypeList,
+                      ctx->bytesParameterList,
+                      ctx->returnType,
+                      static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(arguments)),
+                      static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(result)));
             status = returned != nullptr ? UDF_OK : UDF_ERROR;
             if (returned == nullptr)
             {
@@ -1291,10 +1321,10 @@ extern "C" UdfStageInstance* initialize_udf_stage(int count, UdfInstance* const*
     for (int i = 0; i < count; ++i)
     {
         UdfCtx* const udf = findUdf(udfs[i]);
-        if (udf == nullptr)
+        if (udf == nullptr || udf->pandas)
         {
             delete stage;
-            *errormessage = dupString("invalid UDF handle");
+            *errormessage = dupString(udf == nullptr ? "invalid UDF handle" : "a PANDAS UDF runs alone, not in a stage with other UDFs");
             return nullptr;
         }
         stage->udfs.push_back(udf);

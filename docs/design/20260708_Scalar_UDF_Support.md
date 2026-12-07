@@ -42,6 +42,10 @@ v1 instead places a seam (`UdfBackend`) so that a v2 sidecar backend closes this
 NG2: Vectorized / batched execution is out of scope.
 v1 is scalar, one row in and one value out.
 The per-row GIL and per-row call-overhead ceilings, and the column-batch ABI that would relieve them, are deferred.
+Later addition: `SET ('PANDAS' AS CALLING_CONVENTION)` calls an IN_PROCESS or OUT_OF_PROCESS Python UDF once per batch with a
+`pandas.Series` per argument, as Flink's Pandas UDFs do (`UdfCallingConvention`, `UDF_PANDAS` in the bridge ABI). IN_PROCESS then
+always uses the batch operator (`UDFMapBatchPhysicalOperator`), and such a UDF is never fused with others. The Arrow IPC protocol of
+the UDF process hands the Arrow columns to pandas directly; the raw protocols build the Series from their per-row readers.
 
 NG3: Aggregate, table, and window UDFs are out of scope — only scalar UDFs for v1.
 

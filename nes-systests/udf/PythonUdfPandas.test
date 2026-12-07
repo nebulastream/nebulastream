@@ -1,0 +1,71 @@
+# name: udf/PythonUdfPandas.test
+# description: Python UDFs with SET ('PANDAS' AS CALLING_CONVENTION), IN_PROCESS and OUT_OF_PROCESS: each call gets a pandas.Series per
+# argument for a whole batch (a constant as a Series too) and returns a Series, array or list of the same length; None and NaN are NULL.
+# The results must equal those of the same functions called per row. Also the errors: a wrong length, a scalar instead of a Series,
+# and the executions and UDF kinds that do not take the option (an unknown value is a bind error, see StatementBinderTest). Needs pandas (PY_UDF_TEST_VENVS/udf-pandas, from
+# nes-systest-udf-test-venvs).
+# groups: [PythonUdf, PythonUdfPandas]
+
+GLOBALCONFIGURATION worker.python_udf.venv: PY_UDF_TEST_VENVS/udf-pandas
+
+CREATE LOGICAL SOURCE vals(i INT64 NOT NULL, x FLOAT64, s VARSIZED);
+CREATE PHYSICAL SOURCE FOR vals TYPE File;
+ATTACH INLINE
+1,1.5,abc
+2,,de
+3,2.0,
+
+# IN_PROCESS
+CREATE FUNCTION add_one_ip (i INT64 NOT NULL) RETURNS INT64 EXECUTION IN_PROCESS ENTRYPOINT 'pandas_udfs.add_one' SET ('PANDAS' AS CALLING_CONVENTION);
+CREATE FUNCTION scale_ip (x FLOAT64, factor FLOAT64) RETURNS FLOAT64 EXECUTION IN_PROCESS ENTRYPOINT 'pandas_udfs.scale' SET ('PANDAS' AS CALLING_CONVENTION);
+CREATE FUNCTION upper_ip (s VARSIZED) RETURNS VARSIZED EXECUTION IN_PROCESS ENTRYPOINT 'pandas_udfs.upper' SET ('PANDAS' AS CALLING_CONVENTION);
+CREATE FUNCTION is_long_ip (s VARSIZED) RETURNS BOOLEAN EXECUTION IN_PROCESS ENTRYPOINT 'pandas_udfs.is_long' SET ('PANDAS' AS CALLING_CONVENTION);
+CREATE FUNCTION as_list_ip (i INT64 NOT NULL) RETURNS INT64 EXECUTION IN_PROCESS ENTRYPOINT 'pandas_udfs.as_list' SET ('pandas' AS CALLING_CONVENTION);
+CREATE FUNCTION wrong_length_ip (i INT64 NOT NULL) RETURNS INT64 EXECUTION IN_PROCESS ENTRYPOINT 'pandas_udfs.wrong_length' SET ('PANDAS' AS CALLING_CONVENTION);
+CREATE FUNCTION not_a_series_ip (i INT64 NOT NULL) RETURNS INT64 EXECUTION IN_PROCESS ENTRYPOINT 'pandas_udfs.not_a_series' SET ('PANDAS' AS CALLING_CONVENTION);
+
+SELECT i, add_one_ip(i) AS a, scale_ip(x, FLOAT64(2.0)) AS b, upper_ip(s) AS c, is_long_ip(s) AS d, as_list_ip(i) AS e FROM vals INTO FILE();
+----
+1,2,3.0,ABC,true,10
+2,3,NULL,DE,false,20
+3,4,4.0,NULL,false,30
+
+SELECT wrong_length_ip(i) AS r FROM vals INTO FILE();
+----
+ERROR 3007
+
+SELECT not_a_series_ip(i) AS r FROM vals INTO FILE();
+----
+ERROR 3007
+
+# OUT_OF_PROCESS
+CREATE FUNCTION add_one_oop (i INT64 NOT NULL) RETURNS INT64 EXECUTION OUT_OF_PROCESS ENTRYPOINT 'pandas_udfs.add_one' SET ('PANDAS' AS CALLING_CONVENTION);
+CREATE FUNCTION scale_oop (x FLOAT64, factor FLOAT64) RETURNS FLOAT64 EXECUTION OUT_OF_PROCESS ENTRYPOINT 'pandas_udfs.scale' SET ('PANDAS' AS CALLING_CONVENTION);
+CREATE FUNCTION upper_oop (s VARSIZED) RETURNS VARSIZED EXECUTION OUT_OF_PROCESS ENTRYPOINT 'pandas_udfs.upper' SET ('PANDAS' AS CALLING_CONVENTION);
+CREATE FUNCTION is_long_oop (s VARSIZED) RETURNS BOOLEAN EXECUTION OUT_OF_PROCESS ENTRYPOINT 'pandas_udfs.is_long' SET ('PANDAS' AS CALLING_CONVENTION);
+CREATE FUNCTION as_list_oop (i INT64 NOT NULL) RETURNS INT64 EXECUTION OUT_OF_PROCESS ENTRYPOINT 'pandas_udfs.as_list' SET ('pandas' AS CALLING_CONVENTION);
+CREATE FUNCTION wrong_length_oop (i INT64 NOT NULL) RETURNS INT64 EXECUTION OUT_OF_PROCESS ENTRYPOINT 'pandas_udfs.wrong_length' SET ('PANDAS' AS CALLING_CONVENTION);
+CREATE FUNCTION not_a_series_oop (i INT64 NOT NULL) RETURNS INT64 EXECUTION OUT_OF_PROCESS ENTRYPOINT 'pandas_udfs.not_a_series' SET ('PANDAS' AS CALLING_CONVENTION);
+
+SELECT i, add_one_oop(i) AS a, scale_oop(x, FLOAT64(2.0)) AS b, upper_oop(s) AS c, is_long_oop(s) AS d, as_list_oop(i) AS e FROM vals INTO FILE();
+----
+1,2,3.0,ABC,true,10
+2,3,NULL,DE,false,20
+3,4,4.0,NULL,false,30
+
+SELECT wrong_length_oop(i) AS r FROM vals INTO FILE();
+----
+ERROR 3007
+
+SELECT not_a_series_oop(i) AS r FROM vals INTO FILE();
+----
+ERROR 3007
+
+# Only IN_PROCESS and OUT_OF_PROCESS scalar Python UDFs without BYTES take the option
+CREATE FUNCTION pandas_inline (i INT64 NOT NULL) RETURNS INT64 EXECUTION INLINE ENTRYPOINT 'pandas_udfs.add_one' SET ('PANDAS' AS CALLING_CONVENTION);
+----
+ERROR 2029
+
+CREATE FUNCTION pandas_bytes (s VARSIZED BYTES) RETURNS INT64 EXECUTION IN_PROCESS ENTRYPOINT 'pandas_udfs.add_one' SET ('PANDAS' AS CALLING_CONVENTION);
+----
+ERROR 2029

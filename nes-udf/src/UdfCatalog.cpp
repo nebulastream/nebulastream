@@ -47,7 +47,8 @@ void UdfCatalog::registerUdf(
     std::vector<std::string> argNames,
     std::vector<UdfReturnColumn> returnColumns,
     const bool aggregate,
-    UdfModulePaths modulePaths)
+    UdfModulePaths modulePaths,
+    const UdfCallingConvention callingConvention)
 {
     if (!argNames.empty() && argNames.size() != argTypes.size())
     {
@@ -109,6 +110,24 @@ void UdfCatalog::registerUdf(
         && (execution != UdfExecution::Inline || language != UdfLanguage::Python || compiler != "Codon"))
     {
         throw NES::InvalidStatement("UDF '{}': LIBRARY_PATHS and OVERLAY_PATHS need EXECUTION INLINE with COMPILER CODON", name);
+    }
+    if (callingConvention == UdfCallingConvention::Pandas)
+    {
+        /// A batch reaches Python only in these executions. A NOT NULL argument cannot skip single rows of a batch, so the function
+        /// gets the whole batch, NULLs included.
+        if (language != UdfLanguage::Python || (execution != UdfExecution::InProcess && execution != UdfExecution::OutOfProcess))
+        {
+            throw NES::InvalidStatement(
+                "UDF '{}': CALLING_CONVENTION 'PANDAS' needs a Python UDF with EXECUTION IN_PROCESS or OUT_OF_PROCESS", name);
+        }
+        if (aggregate || !returnColumns.empty())
+        {
+            throw NES::InvalidStatement("UDF '{}': CALLING_CONVENTION 'PANDAS' is for scalar UDFs, not for aggregate or table-valued ones", name);
+        }
+        if (!bytesArguments.empty())
+        {
+            throw NES::InvalidStatement("UDF '{}': CALLING_CONVENTION 'PANDAS' does not take BYTES arguments", name);
+        }
     }
     if (source.has_value() && source->parameterNames.size() != argTypes.size())
     {
@@ -175,7 +194,8 @@ void UdfCatalog::registerUdf(
         std::move(argNames),
         std::move(returnColumns),
         aggregate,
-        withImportPaths(std::move(modulePaths), importPaths)};
+        withImportPaths(std::move(modulePaths), importPaths),
+        callingConvention};
     /// Compiled once here instead of for each call in a query. A build without Python UDFs has no compiler; the worker then
     /// reports that it cannot execute the UDF.
     if (execution == UdfExecution::Inline && language == UdfLanguage::Python)

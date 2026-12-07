@@ -666,6 +666,10 @@ std::shared_ptr<UdfBackend> UdfBackend::create(const UdfDescriptor& descriptor, 
     definition.notNullArguments = descriptor.getArgTypes() | std::views::transform([](const auto& type) { return !type.nullable; })
         | std::ranges::to<std::vector<bool>>();
     definition.returnTypeCode = toUdfTypeCode(descriptor.getReturnType().type);
+    if (descriptor.getCallingConvention() == UdfCallingConvention::Pandas)
+    {
+        definition.returnTypeCode |= UDF_PANDAS;
+    }
     if (const auto& source = descriptor.getSource())
     {
         static constexpr std::string_view InlineFunctionName = "nes_inline_udf";

@@ -50,6 +50,8 @@ struct UdfProcessCall
     std::vector<UdfProcessArgument> arguments;
     /// Directories of the modules of the UDF.
     std::vector<std::string> importPaths{};
+    /// CALLING_CONVENTION 'PANDAS': called once per batch with a pandas.Series per argument (a constant as a Series of the batch's length).
+    bool pandas = false;
 };
 
 [[nodiscard]] std::string serializeUdfProcessCalls(const std::vector<UdfProcessCall>& calls);

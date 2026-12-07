@@ -169,9 +169,12 @@ LoweringRuleResultSubgraph LowerToPhysicalUDFMap::apply(LogicalOperator logicalO
         }
         std::unreachable();
     }();
+    /// A PANDAS UDF gets a whole batch, so its map runs on batches whatever in_process_udf_calls says, and its UDFs are not fused.
+    const bool pandas = std::ranges::any_of(
+        descriptors, [](const UdfDescriptor& descriptor) { return descriptor.getCallingConvention() == UdfCallingConvention::Pandas; });
     auto physicalOperator = [&]() -> PhysicalOperator
     {
-        if (conf.inProcessUdfCalls == InProcessUdfCalls::BATCH)
+        if (pandas || conf.inProcessUdfCalls == InProcessUdfCalls::BATCH)
         {
             return PhysicalOperator{UDFMapBatchPhysicalOperator(
                 std::move(arguments),
@@ -185,7 +188,7 @@ LoweringRuleResultSubgraph LowerToPhysicalUDFMap::apply(LogicalOperator logicalO
                     conf.operatorBufferSize, batchFields | std::ranges::to<Schema<QualifiedUnboundField, Ordered>>())),
                 outputSchema | std::views::transform([](const auto& field) { return field.getFullyQualifiedName(); })
                     | std::ranges::to<std::vector>(),
-                conf.inProcessUdfFusion), describe(logicalOperator)};
+                conf.inProcessUdfFusion && !pandas), describe(logicalOperator)};
         }
         return PhysicalOperator{UDFMapPhysicalOperator(
             arguments

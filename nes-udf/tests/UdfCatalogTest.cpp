@@ -565,6 +565,39 @@ TEST_F(UdfCatalogTest, LibraryPathsNeedCodon)
     EXPECT_THROW(registerWith(UdfExecution::Inline, "Numba"), Exception);
 }
 
+/// CALLING_CONVENTION 'PANDAS' is for scalar IN_PROCESS and OUT_OF_PROCESS Python UDFs without BYTES arguments, and reaches the descriptor.
+TEST_F(UdfCatalogTest, PandasCallingConventionNeedsAScalarCPythonUdf)
+{
+    UdfCatalog catalog;
+    const auto registerWith = [&](const std::string& name, const UdfExecution execution, std::vector<uint64_t> bytesArguments, const bool aggregate)
+    {
+        catalog.registerUdf(
+            name,
+            {},
+            "pandas_udfs.upper",
+            {dt(DataType::Type::VARSIZED)},
+            dt(DataType::Type::VARSIZED),
+            execution,
+            std::nullopt,
+            UdfLanguage::Python,
+            std::move(bytesArguments),
+            "Codon",
+            false,
+            {"s"},
+            {},
+            aggregate,
+            {},
+            UdfCallingConvention::Pandas);
+    };
+    registerWith("upper_in_process", UdfExecution::InProcess, {}, false);
+    registerWith("upper_out_of_process", UdfExecution::OutOfProcess, {}, false);
+    EXPECT_EQ(catalog.load("upper_in_process").getCallingConvention(), UdfCallingConvention::Pandas);
+    EXPECT_EQ(catalog.load("upper_out_of_process").getCallingConvention(), UdfCallingConvention::Pandas);
+    ASSERT_EXCEPTION_ERRORCODE(registerWith("inline", UdfExecution::Inline, {}, false), NES::ErrorCode::InvalidStatement);
+    ASSERT_EXCEPTION_ERRORCODE(registerWith("bytes", UdfExecution::InProcess, {0}, false), NES::ErrorCode::InvalidStatement);
+    ASSERT_EXCEPTION_ERRORCODE(registerWith("aggregate", UdfExecution::InProcess, {}, true), NES::ErrorCode::InvalidStatement);
+}
+
 /// UDFs with different library directories do not see each other's libraries, although the Codon compiler stays alive in between.
 TEST_F(UdfCatalogTest, LibraryPathsApplyToTheirUdfOnly)
 {

@@ -52,6 +52,14 @@ enum class UdfExecution : std::uint8_t
     OutOfProcess
 };
 
+/// How a Python UDF of EXECUTION IN_PROCESS or OUT_OF_PROCESS is called (SET ('...' AS CALLING_CONVENTION)): once per row with Python
+/// values (Row), or once per batch of rows with a pandas.Series per argument, returning a Series, array or list of the same length (Pandas).
+enum class UdfCallingConvention : std::uint8_t
+{
+    Row,
+    Pandas
+};
+
 /// The LANGUAGE and EXECUTION values of CREATE FUNCTION, in any case. Return nullopt for an unknown value.
 [[nodiscard]] std::optional<UdfLanguage> parseUdfLanguage(std::string_view language);
 [[nodiscard]] std::optional<UdfExecution> parseUdfExecution(std::string_view execution);
@@ -120,6 +128,7 @@ class UdfDescriptor
     /// entry point is `lower`, which gets them once per group and window and returns `returnType`.
     bool aggregate;
     UdfModulePaths modulePaths;
+    UdfCallingConvention callingConvention;
 
     UdfDescriptor(
         std::string name,
@@ -137,7 +146,8 @@ class UdfDescriptor
         std::vector<std::string> argNames = {},
         std::vector<UdfReturnColumn> returnColumns = {},
         bool aggregate = false,
-        UdfModulePaths modulePaths = {})
+        UdfModulePaths modulePaths = {},
+        UdfCallingConvention callingConvention = UdfCallingConvention::Row)
         : name(std::move(name))
         , path(std::move(path))
         , entrypoint(std::move(entrypoint))
@@ -154,6 +164,7 @@ class UdfDescriptor
         , returnColumns(std::move(returnColumns))
         , aggregate(aggregate)
         , modulePaths(std::move(modulePaths))
+        , callingConvention(callingConvention)
     {
     }
 
@@ -204,6 +215,9 @@ public:
 
     /// True if the UDF was created with COMPILER CODON PYTHON_COMPAT.
     [[nodiscard]] bool getPythonCompat() const { return pythonCompat; }
+
+    /// Pandas for a UDF created with SET ('PANDAS' AS CALLING_CONVENTION): called once per batch with a pandas.Series per argument.
+    [[nodiscard]] UdfCallingConvention getCallingConvention() const { return callingConvention; }
 
     /// The declared argument names; empty for a UDF defined in code without names.
     [[nodiscard]] const std::vector<std::string>& getArgNames() const { return argNames; }

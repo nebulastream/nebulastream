@@ -361,7 +361,8 @@ std::expected<CreateFunctionStatementResult, Exception> UdfStatementHandler::ope
             statement.argNames,
             statement.returnColumns,
             statement.aggregate,
-            statement.modulePaths);
+            statement.modulePaths,
+            statement.callingConvention);
     }
     catch (const Exception& e)
     {

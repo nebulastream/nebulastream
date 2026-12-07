@@ -218,6 +218,8 @@ struct CreateFunctionStatement
     bool aggregate = false;
     /// SET ('dir:dir' AS IMPORT_PATHS, ... AS LIBRARY_PATHS, ... AS OVERLAY_PATHS)
     UdfModulePaths modulePaths{};
+    /// SET ('PANDAS' AS CALLING_CONVENTION): called once per batch with a pandas.Series per argument.
+    UdfCallingConvention callingConvention = UdfCallingConvention::Row;
 };
 
 struct ShowFunctionsStatement

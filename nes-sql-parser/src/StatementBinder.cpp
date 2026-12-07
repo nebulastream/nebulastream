@@ -478,6 +478,7 @@ public:
         }
 
         UdfModulePaths modulePaths;
+        auto callingConvention = UdfCallingConvention::Row;
         if (functionDefAST->optionsClause() != nullptr)
         {
             static const std::array options{
@@ -486,12 +487,23 @@ public:
                 std::pair{Identifier::parse("OVERLAY_PATHS"), &UdfModulePaths::overlays}};
             for (const auto& [key, value] : bindConfigOptionsWithDuplicates(functionDefAST->optionsClause()->options->namedConfigExpression()))
             {
+                if (key.size() == 1 && *std::ranges::begin(key) == Identifier::parse("CALLING_CONVENTION"))
+                {
+                    const auto* literal = std::get_if<Literal>(&value);
+                    const auto* text = literal != nullptr ? std::get_if<std::string>(literal) : nullptr;
+                    if (text == nullptr || (toUpperCase(*text) != "ROW" && toUpperCase(*text) != "PANDAS"))
+                    {
+                        throw InvalidConfigParameter("Function option CALLING_CONVENTION must be 'ROW' or 'PANDAS'");
+                    }
+                    callingConvention = toUpperCase(*text) == "PANDAS" ? UdfCallingConvention::Pandas : UdfCallingConvention::Row;
+                    continue;
+                }
                 const auto option = std::ranges::find_if(
                     options, [&](const auto& candidate) { return key.size() == 1 && *std::ranges::begin(key) == candidate.first; });
                 if (option == options.end())
                 {
                     throw InvalidConfigParameter(
-                        "Unknown function option {}; a function takes IMPORT_PATHS, LIBRARY_PATHS and OVERLAY_PATHS", key);
+                        "Unknown function option {}; a function takes IMPORT_PATHS, LIBRARY_PATHS, OVERLAY_PATHS and CALLING_CONVENTION", key);
                 }
                 const auto* literal = std::get_if<Literal>(&value);
                 const auto* text = literal != nullptr ? std::get_if<std::string>(literal) : nullptr;
@@ -524,7 +536,8 @@ public:
             .compiler = std::move(compiler),
             .pythonCompat = pythonCompat,
             .aggregate = functionDefAST->aggregate != nullptr,
-            .modulePaths = std::move(modulePaths)};
+            .modulePaths = std::move(modulePaths),
+            .callingConvention = callingConvention};
     }
 
     Statement bindCreateStatement(AntlrSQLParser::CreateStatementContext* createAST) const
