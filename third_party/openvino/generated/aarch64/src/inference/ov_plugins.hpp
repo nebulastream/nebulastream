@@ -21,6 +21,8 @@
 
 
         OV_DEFINE_PLUGIN_CREATE_FUNCTION_DECLARATION(create_plugin_engine_MULTI);
+        OV_DEFINE_PLUGIN_CREATE_FUNCTION_DECLARATION(create_plugin_engine_CPU);
+            OV_DEFINE_EXTENSION_CREATE_FUNCTION_DECLARATION(create_extensions_CPU);
 
 using CreateExtensionFunc = void(std::vector<::ov::Extension::Ptr>&);
 using CreatePluginEngineFunc = void(std::shared_ptr<::ov::IPlugin>&);
@@ -47,6 +49,7 @@ using PluginsStaticRegistry = std::map<Key, Value>;
 inline const std::map<Key, Value> get_compiled_plugins_registry() {
     static const std::map<Key, Value> plugins_hpp = {
         { "MULTI", Value { create_plugin_engine_MULTI, nullptr, {} } },
+        { "CPU", Value { create_plugin_engine_CPU, create_extensions_CPU, {} } },
     };
 
     return plugins_hpp;

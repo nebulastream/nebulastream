@@ -38,7 +38,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 GENERATED = os.path.join(ROOT, "third_party", "openvino", "generated")
 # The libraries that NebulaStream links (third_party/openvino.BUILD before: OpenVINOTargets-release.cmake).
 ROOTS = ["openvino", "openvino_intel_cpu_plugin", "openvino_auto_plugin", "openvino_ir_frontend"]
-HEADERS = ("h", "hpp", "hxx", "inc", "def", "ipp", "tpp")
+HEADERS = ("h", "hpp", "hxx", "inc", "inl", "def", "ipp", "tpp", "embed")
 # Flags of the CMake build that Bazel sets itself (optimization, debug information, warnings, the toolchain's).
 DROPPED_FLAG_PREFIXES = ("-O", "-g", "-W", "-D", "-I", "-isystem", "--target", "--sysroot", "-nostdinc", "-fcolor",
                          "-fdiagnostics", "-ffile-prefix-map", "-fdebug-prefix-map", "-fmacro-prefix-map")
