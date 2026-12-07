@@ -35,7 +35,7 @@ mod ffi {
     }
 
     extern "Rust" {
-        fn initialize_logging(logger: SharedPtr<SpdLogger>);
+        fn initialize_logging(logger: SharedPtr<SpdLogger>, compiled_level: u8);
     }
 
     // C++ functions we'll call from Rust
@@ -191,7 +191,20 @@ where
     }
 }
 
-fn initialize_logging(logger: SharedPtr<ffi::SpdLogger>) {
+/// `spdlog_level` is a value of spdlog's `level::level_enum` (`spdlog/common.h`), e.g. `0` for trace, `2` for info, `6` for off.
+fn compiled_level_filter(spdlog_level: u8) -> LevelFilter {
+    match spdlog_level {
+        0 => LevelFilter::TRACE,
+        1 => LevelFilter::DEBUG,
+        2 => LevelFilter::INFO,
+        3 => LevelFilter::WARN,
+        // tracing has no level above error, so spdlog's critical becomes error.
+        4 | 5 => LevelFilter::ERROR,
+        _ => LevelFilter::OFF,
+    }
+}
+
+fn initialize_logging(logger: SharedPtr<ffi::SpdLogger>, compiled_level: u8) {
     // We want to propagate rust panics to terminate the application.
     std::panic::set_hook(Box::new(|panic_info| {
         eprintln!("panic: {panic_info}");
@@ -202,12 +215,11 @@ fn initialize_logging(logger: SharedPtr<ffi::SpdLogger>) {
     let spdlog_layer = SpdlogLayer::new(logger);
 
     // Set the subscriber globally without calling init()
-    // Workaround for a crash, not a log level choice.
     // At TRACE the registry records the spans of sea-orm and sqlx,
     // and one of them closes while it is still current on a sqlx worker thread.
     // Reading the current span afterwards fails an assertion and the process exits.
-    let subscriber =
-        tracing_subscriber::registry().with(spdlog_layer.with_filter(LevelFilter::DEBUG));
+    let filter = compiled_level_filter(compiled_level).min(LevelFilter::DEBUG);
+    let subscriber = tracing_subscriber::registry().with(spdlog_layer.with_filter(filter));
     if let Err(e) = tracing::subscriber::set_global_default(subscriber) {
         warn!("Could not initialize rust logger: {e:?}");
     }
@@ -239,5 +251,16 @@ mod tests {
             *lines.lock().unwrap(),
             ["transition from=Started to=3 name=w", "plain 1", "key=7"]
         );
+    }
+
+    #[test]
+    fn compiled_level_limits_the_filter() {
+        let filter = |spdlog_level| compiled_level_filter(spdlog_level).min(LevelFilter::DEBUG);
+        assert_eq!(filter(0), LevelFilter::DEBUG);
+        assert_eq!(filter(1), LevelFilter::DEBUG);
+        assert_eq!(filter(2), LevelFilter::INFO);
+        assert_eq!(filter(3), LevelFilter::WARN);
+        assert_eq!(filter(4), LevelFilter::ERROR);
+        assert_eq!(filter(6), LevelFilter::OFF);
     }
 }
