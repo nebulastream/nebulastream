@@ -48,6 +48,8 @@ public:
     std::expected<void, Exception> stop(QueryId) override;
     std::expected<void, Exception> terminate(QueryId) override;
     std::expected<void, Exception> resetChannels(std::vector<std::string> channels) override;
+    std::expected<void, Exception> rollEpochs(std::vector<ChannelEpochRoll> rolls) override;
+    std::expected<std::vector<ChannelCompletedEpoch>, Exception> collectEpochs(std::vector<std::string> channels) override;
     std::expected<void, Exception> registerFailpoints(std::string& config) override;
     std::expected<std::vector<std::string>, Exception> checkFailpointsTriggered() override;
     [[nodiscard]] std::expected<LocalQueryStatusSnapshot, Exception> status(QueryId) const override;

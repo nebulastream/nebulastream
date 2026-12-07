@@ -21,11 +21,47 @@ use super::sender::parse_barrier_token;
 use crate::protocol::{OriginSequenceNumber, TupleBuffer};
 use crate::receiver::RegionStrategy;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tracing::{trace, warn};
 
 type CheckpointOriginId = u64;
 type Epoch = u64;
 type EpochTimestamp = u64;
+
+/// The highest checkpoint epoch a sender channel completed, and when it was completed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CompletedEpoch {
+    pub epoch: u64,
+    /// Milliseconds since the unix epoch
+    pub completed_at_ms: u64,
+}
+
+/// Shared between a channel's strategy, which completes epochs, and the network service, which
+/// collects them for the supervisor. Survives reconnects of the channel.
+#[derive(Clone, Default)]
+pub(super) struct CompletedEpochHandle(Arc<Mutex<Option<CompletedEpoch>>>);
+
+impl CompletedEpochHandle {
+    /// Keeps the highest completed epoch; an older epoch completing late does not overwrite it.
+    fn complete(&self, epoch: Epoch) {
+        let completed_at_ms =
+            SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        let mut latest = self.0.lock().expect("BUG: nothing panics while holding this lock");
+        if latest.is_none_or(|latest| epoch > latest.epoch) {
+            *latest = Some(CompletedEpoch { epoch, completed_at_ms });
+        }
+    }
+
+    /// Marks every epoch as completed: a closed or cancelled channel does not hold back any epoch.
+    pub fn close(&self) {
+        self.complete(Epoch::MAX);
+    }
+
+    pub fn latest(&self) -> Option<CompletedEpoch> {
+        *self.0.lock().expect("BUG: nothing panics while holding this lock")
+    }
+}
 
 /// An acknowledgement received from the receiver channel: the acknowledged buffer and the receiver's
 /// low watermark sequence number for the buffer's origin.
@@ -48,6 +84,7 @@ impl SenderStrategy {
         is_region_bridge: bool,
         region_strategy: RegionStrategy,
         own_controller: NetworkServiceController,
+        completed_epoch: CompletedEpochHandle,
     ) -> Option<Self> {
         if !is_region_bridge {
             return None;
@@ -55,7 +92,7 @@ impl SenderStrategy {
         Some(match region_strategy {
             RegionStrategy::ZeroStateCheckpointing => Self::Trimming(TrimmingStrategy::new(own_controller)),
             RegionStrategy::StatefulCheckpointing => {
-                Self::StatefulCheckpoint(StatefulCheckpointStrategy::default())
+                Self::StatefulCheckpoint(StatefulCheckpointStrategy::new(completed_epoch))
             }
             RegionStrategy::DeduplicateOnly | RegionStrategy::BackupOnly => Self::NoOp(NoOpStrategy),
         })
@@ -78,6 +115,17 @@ impl SenderStrategy {
             Self::StatefulCheckpoint(strategy) => strategy.on_ack(ack, buffer),
         }
     }
+
+    /// Called once the receiver channel turned out to be tombstoned: it will never acknowledge a buffer
+    /// again. Afterwards, the strategy short circuits, and the tombstone handler acknowledges every
+    /// buffer immediately via `on_ack`.
+    pub async fn on_tombstone(&mut self) {
+        match self {
+            Self::NoOp(_) => {}
+            Self::Trimming(strategy) => strategy.on_tombstone().await,
+            Self::StatefulCheckpoint(strategy) => strategy.on_tombstone(),
+        }
+    }
 }
 
 /// Used for regions that neither trim nor checkpoint.
@@ -97,16 +145,30 @@ pub(super) struct TrimmingStrategy {
     /// Origin id -> list of (sequence number, barrier token)
     pending_barriers: HashMap<u64, Vec<(u64, String)>>,
     own_controller: NetworkServiceController,
+    /// Once tombstoned, every barrier is confirmed right away.
+    tombstoned: bool,
 }
 
 impl TrimmingStrategy {
     fn new(own_controller: NetworkServiceController) -> Self {
-        Self { pending_barriers: HashMap::new(), own_controller }
+        Self { pending_barriers: HashMap::new(), own_controller, tombstoned: false }
     }
 
     fn on_send(&mut self, _buffer: &TupleBuffer) {}
 
+    /// Confirms all pending barriers; barriers of buffers acknowledged later are confirmed in `on_ack`.
+    async fn on_tombstone(&mut self) {
+        self.tombstoned = true;
+        let pending: Vec<String> =
+            self.pending_barriers.drain().flat_map(|(_, barriers)| barriers.into_iter().map(|(_, barrier)| barrier)).collect();
+        self.confirm(pending).await;
+    }
+
     async fn on_ack(&mut self, ack: AckMessage, buffer: &TupleBuffer) {
+        if self.tombstoned {
+            self.confirm(buffer.barriers.iter().cloned()).await;
+            return;
+        }
         let (origin_id, sequence_number, _) = ack.seq;
 
         // set barrier as pending
@@ -127,8 +189,12 @@ impl TrimmingStrategy {
             }
         }
 
-        // send barrier confirmations
-        for barrier in ready_barriers {
+        self.confirm(ready_barriers).await;
+    }
+
+    /// Sends barrier confirmations
+    async fn confirm(&self, barriers: impl IntoIterator<Item = String>) {
+        for barrier in barriers {
             let (host, channel_id, origin_id, epoch) = parse_barrier_token(&barrier);
             let _ = self
                 .own_controller
@@ -141,18 +207,34 @@ impl TrimmingStrategy {
 /// Stateful checkpointing: tracks the checkpoint stamps of acknowledged buffers. An epoch is acknowledged
 /// once all of its epoch timestamps, from 0 up to the one marked last in the epoch, were acknowledged
 /// without gaps. Mirrors the query engine's `EpochCompletionTracker`.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(super) struct StatefulCheckpointStrategy {
     /// Assumption: a channel carries the buffers of exactly one parent pipeline, so exactly one checkpoint origin id.
     origin_id: Option<CheckpointOriginId>,
     /// Epochs that are not acknowledged yet. Several can be open at once, as acks lag behind the sends.
     epochs: BTreeMap<Epoch, EpochProgress>,
+    completed_epoch: CompletedEpochHandle,
+    /// Once tombstoned, all epochs count as completed and acks are ignored.
+    tombstoned: bool,
 }
 
 impl StatefulCheckpointStrategy {
+    fn new(completed_epoch: CompletedEpochHandle) -> Self {
+        Self { origin_id: None, epochs: BTreeMap::new(), completed_epoch, tombstoned: false }
+    }
+
     fn on_send(&mut self, _buffer: &TupleBuffer) {}
 
+    fn on_tombstone(&mut self) {
+        self.tombstoned = true;
+        self.epochs.clear();
+        self.completed_epoch.close();
+    }
+
     fn on_ack(&mut self, _ack: AckMessage, buffer: &TupleBuffer) {
+        if self.tombstoned {
+            return;
+        }
         // ACK messages drop the checkpoint stamp, it is taken from the buffer that waited for the ack
         let (origin_id, epoch, timestamp, last_in_epoch) = buffer.checkpoint;
         // closing buffers and buffers that were never stamped (origin id 0) do not belong to an epoch
@@ -174,7 +256,8 @@ impl StatefulCheckpointStrategy {
         if progress.is_complete() {
             self.epochs.remove(&epoch);
             trace!("Checkpoint epoch {epoch} of origin {origin_id} acknowledged");
-            // TODO confirm the acknowledged epoch to the coordinator
+            // collected by the supervisor via `NetworkService::collect_epochs`
+            self.completed_epoch.complete(epoch);
         }
     }
 }

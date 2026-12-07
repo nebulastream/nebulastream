@@ -25,6 +25,8 @@ service WorkerRPCService {
   rpc RequestStatus (WorkerStatusRequest) returns (WorkerStatusResponse) {}
   rpc RequestVersion (google.protobuf.Empty) returns (VersionResponse) {}
   rpc ResetChannels (ResetChannelsRequest) returns (google.protobuf.Empty) {}
+  rpc RollEpochs (RollEpochsRequest) returns (google.protobuf.Empty) {}
+  rpc CollectEpochs (CollectEpochsRequest) returns (CollectEpochsReply) {}
   rpc RegisterFailpoints (RegisterFailpointsRequest) returns (google.protobuf.Empty) {}
   rpc CheckFailpointsTriggered (google.protobuf.Empty) returns (CheckFailpointsTriggeredResponse) {}
 }
@@ -48,6 +50,33 @@ message StopQueryRequest {
 
 message ResetChannelsRequest {
     repeated string channels = 1;
+}
+
+/// Starts the checkpoint of the given epoch at each receiver channel (stateful checkpointing only). Idempotent.
+message RollEpochsRequest {
+    message Roll {
+        string channel = 1;
+        uint64 epoch = 2;
+    }
+    repeated Roll rolls = 1;
+}
+
+/// Collects the highest completed checkpoint epoch of each sender channel (stateful checkpointing only).
+message CollectEpochsRequest {
+    repeated string channels = 1;
+}
+
+message CollectEpochsReply {
+    message CompletedEpoch {
+        string channel = 1;
+        /// false if the channel is unknown or has not completed an epoch yet
+        bool completed = 2;
+        uint64 epoch = 3;
+        /// milliseconds since the unix epoch
+        uint64 completedAtMs = 4;
+    }
+    /// in the order of the requested channels
+    repeated CompletedEpoch epochs = 1;
 }
 
 message RegisterFailpointsRequest {

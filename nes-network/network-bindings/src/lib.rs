@@ -88,6 +88,23 @@ pub mod ffi {
         region_strategy: FTRegionStrategy,
     }
 
+    /// Request to roll the checkpoint epoch `epoch` of the receiver channel `channel`.
+    pub struct ReceiverChannelEpochRoll {
+        channel: String,
+        epoch: u64,
+    }
+
+    /// The highest completed checkpoint epoch of the sender channel `channel`. `completed` is false
+    /// if the channel is unknown or has not completed an epoch yet, `epoch` and `completed_at_ms`
+    /// are meaningless then.
+    pub struct SenderChannelCompletedEpoch {
+        channel: String,
+        completed: bool,
+        epoch: u64,
+        /// Milliseconds since the unix epoch
+        completed_at_ms: u64,
+    }
+
     unsafe extern "C++" {
         include!("NetworkBindings.hpp");
         type TupleBufferBuilder;
@@ -166,6 +183,12 @@ pub mod ffi {
         ) -> SendResult;
 
         fn reset_channels(connection_addr: String, channels: Vec<String>);
+
+        /// Batched: rolls the epoch of every given receiver channel of the receiver service at `connection_addr`.
+        fn roll_epochs(connection_addr: String, rolls: Vec<ReceiverChannelEpochRoll>) -> Result<()>;
+        /// Batched: collects the completed epoch of every given sender channel of the sender service at
+        /// `connection_addr`, in the order of `channels`.
+        fn collect_epochs(connection_addr: String, channels: Vec<String>) -> Result<Vec<SenderChannelCompletedEpoch>>;
     }
 }
 
@@ -617,4 +640,47 @@ fn reset_channels(connection_addr: String, channels: Vec<String>) {
     if let Err(e) = reset_result {
         panic!();
     }
+}
+
+fn roll_epochs(connection_addr: String, rolls: Vec<ffi::ReceiverChannelEpochRoll>) -> Result<(), String> {
+    let this_connection = ThisConnectionIdentifier::from_str(connection_addr.as_str()).map_err(|e| e.to_string())?;
+    // clone the service out, so the global lock is not held while waiting for the network service
+    let receiver = {
+        let services = SERVICES.lock().unwrap();
+        let Some((receiver, _)) = services.receivers.get(&this_connection) else {
+            // no receiver service, so there are no receiver channels to roll
+            return Ok(());
+        };
+        receiver.clone()
+    };
+    let rolls = rolls.into_iter().map(|roll| (roll.channel, roll.epoch)).collect();
+    match receiver {
+        ReceiverService::MemCom(service) => service.roll_epochs(rolls),
+        ReceiverService::Tcp(service) => service.roll_epochs(rolls),
+    }
+    .map_err(|e| e.to_string())
+}
+
+fn collect_epochs(
+    connection_addr: String,
+    channels: Vec<String>,
+) -> Result<Vec<ffi::SenderChannelCompletedEpoch>, String> {
+    let this_connection = ThisConnectionIdentifier::from_str(connection_addr.as_str()).map_err(|e| e.to_string())?;
+    let sender = SERVICES.lock().unwrap().senders.get(&this_connection).map(|(sender, _)| sender.clone());
+    let collected = match &sender {
+        Some(SenderService::MemCom(service)) => service.collect_epochs(&channels),
+        Some(SenderService::Tcp(service)) => service.collect_epochs(&channels),
+        // no sender service, so none of the channels completed an epoch
+        None => vec![None; channels.len()],
+    };
+    Ok(channels
+        .into_iter()
+        .zip(collected)
+        .map(|(channel, completed_epoch)| ffi::SenderChannelCompletedEpoch {
+            channel,
+            completed: completed_epoch.is_some(),
+            epoch: completed_epoch.map_or(0, |completed| completed.epoch),
+            completed_at_ms: completed_epoch.map_or(0, |completed| completed.completed_at_ms),
+        })
+        .collect())
 }

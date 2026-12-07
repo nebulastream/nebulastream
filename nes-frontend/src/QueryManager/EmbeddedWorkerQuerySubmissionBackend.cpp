@@ -82,6 +82,16 @@ struct ResetChannelsCommand
     std::vector<std::string> channels;
 };
 
+struct RollEpochsCommand
+{
+    std::vector<ChannelEpochRoll> rolls;
+};
+
+struct CollectEpochsQuery
+{
+    std::vector<std::string> channels;
+};
+
 struct StartQueryReply
 {
     std::expected<QueryId, Exception> reply;
@@ -117,6 +127,16 @@ struct ResetChannelsReply
     std::expected<void, Exception> reply;
 };
 
+struct RollEpochsReply
+{
+    std::expected<void, Exception> reply;
+};
+
+struct CollectEpochsReply
+{
+    std::expected<std::vector<ChannelCompletedEpoch>, Exception> reply;
+};
+
 using Request = std::variant<
     Stop,
     StartQuery,
@@ -125,7 +145,9 @@ using Request = std::variant<
     WorkerStatusQuery,
     ResetWorkerCommand,
     RegisterFailpointsCommand,
-    ResetChannelsCommand>;
+    ResetChannelsCommand,
+    RollEpochsCommand,
+    CollectEpochsQuery>;
 /// `std::monostate` first so the variant is default-constructible — needed because
 /// folly's `dequeue(T&)` writes into an existing slot. It is never actually pushed.
 using Reply = std::variant<
@@ -136,7 +158,9 @@ using Reply = std::variant<
     WorkerStatusReply,
     ResetWorkerReply,
     RegisterFailpointsReply,
-    ResetChannelsReply>;
+    ResetChannelsReply,
+    RollEpochsReply,
+    CollectEpochsReply>;
 
 template <typename F>
 auto withKillSwitch(F&& f)
@@ -208,6 +232,16 @@ public:
     std::expected<void, Exception> resetChannels(std::vector<std::string> channels)
     {
         return submit<ResetChannelsReply>(ResetChannelsCommand{std::move(channels)});
+    }
+
+    std::expected<void, Exception> rollEpochs(std::vector<ChannelEpochRoll> rolls)
+    {
+        return submit<RollEpochsReply>(RollEpochsCommand{std::move(rolls)});
+    }
+
+    std::expected<std::vector<ChannelCompletedEpoch>, Exception> collectEpochs(std::vector<std::string> channels)
+    {
+        return submit<CollectEpochsReply>(CollectEpochsQuery{std::move(channels)});
     }
 
 
@@ -284,6 +318,13 @@ private:
                     {
                         return withKillSwitch([&]
                                               { return ResetChannelsReply{.reply = worker.resetChannels(std::move(request.channels))}; });
+                    },
+                    [&](RollEpochsCommand& request) -> Reply
+                    { return withKillSwitch([&] { return RollEpochsReply{.reply = worker.rollEpochs(std::move(request.rolls))}; }); },
+                    [&](CollectEpochsQuery& request) -> Reply
+                    {
+                        return withKillSwitch([&]
+                                              { return CollectEpochsReply{.reply = worker.collectEpochs(std::move(request.channels))}; });
                     }},
                 request);
             replies.enqueue(std::move(reply));
@@ -348,6 +389,17 @@ std::expected<void, Exception> EmbeddedWorkerQuerySubmissionBackend::terminate(Q
 std::expected<void, Exception> EmbeddedWorkerQuerySubmissionBackend::resetChannels(std::vector<std::string> channels)
 {
     return channel->resetChannels(std::move(channels));
+}
+
+std::expected<void, Exception> EmbeddedWorkerQuerySubmissionBackend::rollEpochs(std::vector<ChannelEpochRoll> rolls)
+{
+    return channel->rollEpochs(std::move(rolls));
+}
+
+std::expected<std::vector<ChannelCompletedEpoch>, Exception>
+EmbeddedWorkerQuerySubmissionBackend::collectEpochs(std::vector<std::string> channels)
+{
+    return channel->collectEpochs(std::move(channels));
 }
 
 std::expected<void, Exception> EmbeddedWorkerQuerySubmissionBackend::registerFailpoints(std::string& config)

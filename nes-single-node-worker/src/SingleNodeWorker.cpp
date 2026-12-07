@@ -22,6 +22,7 @@
 #include <sstream>
 #include <string>
 #include <utility>
+#include <vector>
 #include <unistd.h>
 #include <Configurations/ConfigValuePrinter.hpp>
 #include <Identifiers/Identifiers.hpp>
@@ -246,6 +247,60 @@ std::expected<void, Exception> SingleNodeWorker::resetChannels(std::vector<std::
         }
         reset_channels(rust::String(configuration.dataAddress.getValue()), std::move(rustChannels));
         return {};
+    }
+    CPPTRACE_CATCH(...)
+    {
+        return std::unexpected(wrapExternalException());
+    }
+    std::unreachable();
+}
+
+std::expected<void, Exception> SingleNodeWorker::rollEpochs(std::vector<ChannelEpochRoll> rolls) noexcept
+{
+    CPPTRACE_TRY
+    {
+        rust::Vec<ReceiverChannelEpochRoll> rustRolls;
+        rustRolls.reserve(rolls.size());
+        for (auto& roll : rolls)
+        {
+            rustRolls.push_back(ReceiverChannelEpochRoll{.channel = rust::String(roll.channel), .epoch = roll.epoch});
+        }
+        roll_epochs(rust::String(configuration.dataAddress.getValue()), std::move(rustRolls));
+        return {};
+    }
+    CPPTRACE_CATCH(...)
+    {
+        return std::unexpected(wrapExternalException());
+    }
+    std::unreachable();
+}
+
+std::expected<std::vector<ChannelCompletedEpoch>, Exception> SingleNodeWorker::collectEpochs(std::vector<std::string> channels) noexcept
+{
+    CPPTRACE_TRY
+    {
+        rust::Vec<rust::String> rustChannels;
+        rustChannels.reserve(channels.size());
+        for (auto& channel : channels)
+        {
+            rustChannels.push_back(rust::String(channel));
+        }
+        const auto collected = collect_epochs(rust::String(configuration.dataAddress.getValue()), std::move(rustChannels));
+
+        std::vector<ChannelCompletedEpoch> epochs;
+        epochs.reserve(collected.size());
+        for (const auto& epoch : collected)
+        {
+            ChannelCompletedEpoch completedEpoch{.channel = std::string(epoch.channel), .completed = std::nullopt};
+            if (epoch.completed)
+            {
+                completedEpoch.completed = CompletedCheckpointEpoch{
+                    .epoch = epoch.epoch,
+                    .completedAt = std::chrono::system_clock::time_point(std::chrono::milliseconds(epoch.completed_at_ms))};
+            }
+            epochs.push_back(std::move(completedEpoch));
+        }
+        return epochs;
     }
     CPPTRACE_CATCH(...)
     {

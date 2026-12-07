@@ -165,6 +165,17 @@ impl<C: Communication + 'static> NetworkService<C> {
         Ok(())
     }
 
+    /// Rolls the epoch of each given channel, see `StatefulCheckpointGateway::on_roll_epoch`.
+    /// Channels without a stateful checkpointing gateway ignore this.
+    pub fn roll_epochs(self: &Arc<NetworkService<C>>, channels: Vec<(ChannelIdentifier, u64)>) -> Result<()> {
+        let (tx, rx) = oneshot::channel();
+        self.sender
+            .send_blocking(NetworkServiceControlCommand::RollEpochs(channels, tx))
+            .map_err(|_| "Networking Service was stopped")?;
+        rx.blocking_recv().map_err(|_| "Networking Service was stopped")?;
+        Ok(())
+    }
+
     pub fn shutdown(self: Arc<NetworkService<C>>) -> Result<()> {
         self.sender.close();
         let runtime = self

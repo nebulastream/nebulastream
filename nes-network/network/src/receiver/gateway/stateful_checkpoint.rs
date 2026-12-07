@@ -60,6 +60,17 @@ impl<B: LogBackend> StatefulCheckpointGateway<B> {
         }
     }
 
+    /// Starts the checkpoint of `epoch` if it is the current epoch and its checkpoint was not started
+    /// yet. Idempotent: rolling an epoch that is already rolling or was rolled before is a no-op, so
+    /// the supervisor can safely retry.
+    fn on_roll_epoch(&mut self, epoch: Epoch) {
+        if epoch != self.epoch || self.checkpoint_init_flag {
+            return;
+        }
+        // TODO the checkpoint only starts once the next tuple buffer arrives, an idle channel never rolls its epoch
+        self.checkpoint_init_flag = true;
+    }
+
     fn on_log_epoch_closed(&mut self, _: Epoch) {
         // TODO inform coordinator. This is basically the checkpoint of the log
     }
@@ -96,7 +107,7 @@ impl<B: LogBackend> StatefulCheckpointGateway<B> {
                     Some(GatewayControlMessage::RestartBarrier(origin_id, epoch)) => {
                         self.on_restart_barrier(origin_id, epoch)
                     }
-                    // TODO coordinator control message
+                    Some(GatewayControlMessage::RollEpoch(epoch)) => self.on_roll_epoch(epoch),
                 },
                 entry = self.gateway.input_rx.recv() => {
                     let Some(entry) = entry else { break };

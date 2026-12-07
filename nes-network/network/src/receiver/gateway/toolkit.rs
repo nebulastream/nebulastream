@@ -31,6 +31,8 @@ pub enum GatewayControlMessage {
     RestartBarrier(OriginId, u64),
     /// Sent by the log backend: the previous log epoch was closed, the log continues in this epoch.
     LogEpochClosed(Epoch),
+    /// Sent by the supervisor: start the checkpoint of this epoch if it is still the current one.
+    RollEpoch(Epoch),
 }
 
 #[derive(Clone)]

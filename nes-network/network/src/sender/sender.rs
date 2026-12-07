@@ -17,6 +17,7 @@ use crate::channel::Communication;
 use crate::protocol::*;
 use crate::receiver::RegionStrategy;
 use crate::sender::channel::{ChannelCommand, ChannelCommandQueue};
+use crate::sender::strategy::{CompletedEpoch, CompletedEpochHandle};
 use async_channel::TrySendError;
 use std::collections::HashMap;
 use std::marker::PhantomData;
@@ -358,6 +359,9 @@ pub(crate) async fn send_restart_barrier(this_connection: &ThisConnectionIdentif
 pub struct NetworkService<C: Communication> {
     runtime: Mutex<Option<Runtime>>,
     controller: NetworkServiceController,
+    /// Completed checkpoint epochs of every registered channel, collected by the supervisor.
+    /// Entries outlive their channel, so the last completed epoch can still be collected after a channel closed.
+    completed_epochs: Mutex<HashMap<ChannelIdentifier, CompletedEpochHandle>>,
     communication: PhantomData<C>,
 }
 impl<C: Communication + 'static> NetworkService<C> {
@@ -402,6 +406,7 @@ impl<C: Communication + 'static> NetworkService<C> {
         Arc::new(NetworkService {
             runtime: Mutex::new(Some(runtime)),
             controller,
+            completed_epochs: Default::default(),
             communication: Default::default(),
         })
     }
@@ -440,6 +445,12 @@ impl<C: Communication + 'static> NetworkService<C> {
         // Use a Rust oneshot channel (internal communication primitive) to receive
         // the data channel handle from the network service
         let (tx, rx) = oneshot::channel();
+        // a re-registered channel (e.g. after a redeployment) starts without completed epochs
+        let completed_epoch = CompletedEpochHandle::default();
+        self.completed_epochs
+            .lock()
+            .expect("BUG: Nothing should panic while holding the lock")
+            .insert(channel.clone(), completed_epoch.clone());
         let Ok(_) = self
             .controller
             .send_blocking(NetworkServiceControlCommand::RegisterChannel(
@@ -447,6 +458,7 @@ impl<C: Communication + 'static> NetworkService<C> {
                 channel,
                 tx,
                 channel_config,
+                completed_epoch,
             ))
         else {
             return Err("Network Service Closed".into());
@@ -458,6 +470,18 @@ impl<C: Communication + 'static> NetworkService<C> {
             queue: internal,
             pending_flush: Default::default(),
         })
+    }
+
+    /// Returns the highest completed checkpoint epoch of each given channel, in the same order.
+    /// `None` if the channel is unknown or has not completed an epoch yet; channels that do not use
+    /// stateful checkpointing never complete one.
+    pub fn collect_epochs(&self, channels: &[ChannelIdentifier]) -> Vec<Option<CompletedEpoch>> {
+        let completed_epochs =
+            self.completed_epochs.lock().expect("BUG: Nothing should panic while holding the lock");
+        channels
+            .iter()
+            .map(|channel| completed_epochs.get(channel).and_then(CompletedEpochHandle::latest))
+            .collect()
     }
 
     /// Shuts down the network service and all active channels.

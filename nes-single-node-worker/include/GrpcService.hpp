@@ -43,6 +43,10 @@ public:
 
     grpc::Status ResetChannels(grpc::ServerContext*, const ResetChannelsRequest*, google::protobuf::Empty*) override;
 
+    grpc::Status RollEpochs(grpc::ServerContext*, const RollEpochsRequest*, google::protobuf::Empty*) override;
+
+    grpc::Status CollectEpochs(grpc::ServerContext*, const CollectEpochsRequest*, CollectEpochsReply*) override;
+
     grpc::Status RegisterFailpoints(grpc::ServerContext*, const RegisterFailpointsRequest*, google::protobuf::Empty*) override;
 
     grpc::Status CheckFailpointsTriggered(grpc::ServerContext*, const google::protobuf::Empty*, CheckFailpointsTriggeredResponse*) override;

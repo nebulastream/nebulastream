@@ -142,6 +142,8 @@ public:
     MOCK_METHOD((std::expected<void, Exception>), stop, (QueryId), (override));
     MOCK_METHOD((std::expected<void, Exception>), terminate, (QueryId), (override));
     MOCK_METHOD((std::expected<void, Exception>), resetChannels, (std::vector<std::string>), (override));
+    MOCK_METHOD((std::expected<void, Exception>), rollEpochs, (std::vector<ChannelEpochRoll>), (override));
+    MOCK_METHOD((std::expected<std::vector<ChannelCompletedEpoch>, Exception>), collectEpochs, (std::vector<std::string>), (override));
     MOCK_METHOD((std::expected<void, Exception>), registerFailpoints, ((std::string&) ), (override));
     MOCK_METHOD((std::expected<std::vector<std::string>, Exception>), checkFailpointsTriggered, (), (override));
     MOCK_METHOD((std::expected<LocalQueryStatusSnapshot, Exception>), status, (QueryId), (const, override));

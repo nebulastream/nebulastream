@@ -539,7 +539,12 @@ async fn channel_handler(
         reader,
         writer,
         pending_channel.max_pending_acks,
-        SenderStrategy::new(pending_channel.is_region_bridge, pending_channel.region_strategy, own_controller),
+        SenderStrategy::new(
+            pending_channel.is_region_bridge,
+            pending_channel.region_strategy,
+            own_controller,
+            pending_channel.completed_epoch.clone(),
+        ),
     );
 
     if let Some(channel) = previous_channel {
@@ -629,9 +634,11 @@ pub(super) fn create_channel_handler(
                     }
                     ChannelHandlerStatus::ClosedBySoftware => {
                         info!("Channel Closed by software.");
+                        pending_channel.completed_epoch.close();
                     }
                     ChannelHandlerStatus::Cancelled => {
                         info!("Channel Closed by cancellation.");
+                        pending_channel.completed_epoch.close();
                         return;
                     }
                 }
@@ -642,12 +649,34 @@ pub(super) fn create_channel_handler(
 }
 
 
+/// Handles a channel whose receiver channel was tombstoned: buffers are thrown away, but count as
+/// acknowledged right away, so the region strategy does not hold back barriers or epochs.
 pub(super) fn create_tombstone_handler(
     pending_channel: PendingChannel,
+    previous_channel: Option<DeadChannel>,
+    own_controller: NetworkServiceController,
 ){
     tokio::spawn({
          async move {
              let queue = pending_channel.queue;
+             let mut strategy = match previous_channel {
+                 Some(ref channel) => channel.strategy.clone(),
+                 None => SenderStrategy::new(
+                     pending_channel.is_region_bridge,
+                     pending_channel.region_strategy,
+                     own_controller,
+                     pending_channel.completed_epoch.clone(),
+                 ),
+             };
+             if let Some(strategy) = &mut strategy {
+                 strategy.on_tombstone().await;
+                 // buffers of a previous connection will not be acknowledged either
+                 if let Some(channel) = previous_channel {
+                     for buffer in channel.wait_for_ack.into_values().chain(channel.pending_writes) {
+                         strategy.on_ack(tombstone_ack(&buffer), &buffer).await;
+                     }
+                 }
+             }
              loop {
 
                  let channel_control_message = match pending_channel
@@ -660,9 +689,13 @@ pub(super) fn create_tombstone_handler(
                      Some(Err(err)) => return,
                  };
 
-                 // throw away all outputs; confirm flush immediately
+                 // throw away all outputs, but acknowledge them; confirm flush immediately
                  match channel_control_message {
-                     ChannelCommand::Data(data) => {}
+                     ChannelCommand::Data(data) => {
+                         if let Some(strategy) = &mut strategy {
+                             strategy.on_ack(tombstone_ack(&data), &data).await;
+                         }
+                     }
                      ChannelCommand::Flush(done) => {
                          let _ = done.send(true);
                      }
@@ -673,4 +706,9 @@ pub(super) fn create_tombstone_handler(
              }
          }
     });
+}
+
+/// The acknowledgement a tombstoned receiver channel would have sent: everything was received.
+fn tombstone_ack(buffer: &TupleBuffer) -> AckMessage {
+    AckMessage { seq: buffer.sequence(), low_watermark_sn: u64::MAX }
 }

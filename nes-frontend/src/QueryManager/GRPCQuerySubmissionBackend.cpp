@@ -229,6 +229,68 @@ std::expected<void, Exception> GRPCQuerySubmissionBackend::resetChannels(std::ve
         "Status: {}\nMessage: {}\nDetail: {}", magic_enum::enum_name(status.error_code()), status.error_message(), status.error_details())};
 }
 
+std::expected<void, Exception> GRPCQuerySubmissionBackend::rollEpochs(std::vector<ChannelEpochRoll> rolls)
+{
+    grpc::ClientContext context;
+    RollEpochsRequest request;
+    for (auto& roll : rolls)
+    {
+        auto* serializedRoll = request.add_rolls();
+        serializedRoll->set_channel(std::move(roll.channel));
+        serializedRoll->set_epoch(roll.epoch);
+    }
+    google::protobuf::Empty response;
+
+    const auto status = stub->RollEpochs(&context, request, &response);
+    if (status.ok())
+    {
+        return {};
+    }
+    return std::unexpected{UnknownException(
+        "could not roll epochs on node {}\nStatus: {}\nMessage: {}\nDetail: {}",
+        workerConfig.host,
+        magic_enum::enum_name(status.error_code()),
+        status.error_message(),
+        status.error_details())};
+}
+
+std::expected<std::vector<ChannelCompletedEpoch>, Exception> GRPCQuerySubmissionBackend::collectEpochs(std::vector<std::string> channels)
+{
+    grpc::ClientContext context;
+    CollectEpochsRequest request;
+    for (auto& channel : channels)
+    {
+        request.add_channels(std::move(channel));
+    }
+    CollectEpochsReply response;
+
+    const auto status = stub->CollectEpochs(&context, request, &response);
+    if (!status.ok())
+    {
+        return std::unexpected{UnknownException(
+            "could not collect epochs on node {}\nStatus: {}\nMessage: {}\nDetail: {}",
+            workerConfig.host,
+            magic_enum::enum_name(status.error_code()),
+            status.error_message(),
+            status.error_details())};
+    }
+
+    std::vector<ChannelCompletedEpoch> epochs;
+    epochs.reserve(response.epochs_size());
+    for (const auto& epoch : response.epochs())
+    {
+        ChannelCompletedEpoch completedEpoch{.channel = epoch.channel(), .completed = std::nullopt};
+        if (epoch.completed())
+        {
+            completedEpoch.completed = CompletedCheckpointEpoch{
+                .epoch = epoch.epoch(),
+                .completedAt = std::chrono::system_clock::time_point(std::chrono::milliseconds(epoch.completedatms()))};
+        }
+        epochs.push_back(std::move(completedEpoch));
+    }
+    return epochs;
+}
+
 std::expected<void, Exception> GRPCQuerySubmissionBackend::registerFailpoints(std::string& config)
 {
     grpc::ClientContext context;

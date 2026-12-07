@@ -156,6 +156,8 @@ impl<B: LogBackend> BackupTrimmingGateway<B> {
                     Some(GatewayControlMessage::RestartBarrier(origin_id, epoch)) => {
                         self.on_restart_barrier(origin_id, epoch)
                     }
+                    // checkpoints are started by the timer, not the supervisor
+                    Some(GatewayControlMessage::RollEpoch(_)) => {}
                 },
                 entry = self.gateway.input_rx.recv() => {
                     let Some(entry) = entry else { break };

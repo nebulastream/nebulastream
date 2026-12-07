@@ -27,6 +27,7 @@
 #include <Plans/LogicalPlan.hpp>
 #include <QueryManager/QuerySupervisor.hpp>
 #include <Util/Pointers.hpp>
+#include <CheckpointEpochs.hpp>
 #include <DistributedLogicalPlan.hpp>
 #include <DistributedQuery.hpp>
 #include <ErrorHandling.hpp>
@@ -49,6 +50,10 @@ public:
     virtual std::expected<void, Exception> stop(QueryId) = 0;
     virtual std::expected<void, Exception> terminate(QueryId) = 0;
     virtual std::expected<void, Exception> resetChannels(std::vector<std::string> channels) = 0;
+    /// Batched: starts the checkpoint of the given epoch at each receiver channel of the worker. Idempotent, may be retried.
+    virtual std::expected<void, Exception> rollEpochs(std::vector<ChannelEpochRoll> rolls) = 0;
+    /// Batched: the highest completed checkpoint epoch of each given sender channel of the worker, in the same order.
+    virtual std::expected<std::vector<ChannelCompletedEpoch>, Exception> collectEpochs(std::vector<std::string> channels) = 0;
     virtual std::expected<void, Exception> registerFailpoints(std::string& config) = 0;
     virtual std::expected<std::vector<std::string>, Exception> checkFailpointsTriggered() = 0;
     [[nodiscard]] virtual std::expected<LocalQueryStatusSnapshot, Exception> status(QueryId) const = 0;

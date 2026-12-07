@@ -27,6 +27,7 @@
 #include <Runtime/NodeEngine.hpp>
 
 #include <Util/Pointers.hpp>
+#include <CheckpointEpochs.hpp>
 #include <CompositeStatisticListener.hpp>
 #include <ErrorHandling.hpp>
 #include <QueryCompiler.hpp>
@@ -78,5 +79,11 @@ public:
     [[nodiscard]] std::expected<WorkerStatus, Exception> getWorkerStatus(std::chrono::system_clock::time_point after) const;
 
     std::expected<void, Exception> resetChannels(std::vector<std::string> channels) noexcept;
+
+    /// Batched: starts the checkpoint of the given epoch at each of this worker's receiver channels. See ChannelEpochRoll.
+    std::expected<void, Exception> rollEpochs(std::vector<ChannelEpochRoll> rolls) noexcept;
+
+    /// Batched: the highest completed checkpoint epoch of each of the given sender channels, in the same order.
+    [[nodiscard]] std::expected<std::vector<ChannelCompletedEpoch>, Exception> collectEpochs(std::vector<std::string> channels) noexcept;
 };
 }

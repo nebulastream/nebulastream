@@ -18,3 +18,4 @@ mod strategy;
 pub mod sender;
 
 pub use sender::*;
+pub use strategy::CompletedEpoch;

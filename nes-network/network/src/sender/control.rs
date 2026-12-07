@@ -17,6 +17,7 @@ use super::channel::{ChannelCommandQueue, ChannelCommandQueueListener, create_ch
 use crate::channel::{Channel, Communication};
 use crate::protocol::*;
 use crate::receiver::RegionStrategy;
+use super::strategy::CompletedEpochHandle;
 use crate::util::{ActiveTokens, ScopedTask};
 use futures::SinkExt;
 use std::collections::HashMap;
@@ -53,6 +54,8 @@ pub(super) struct PendingChannel {
     pub is_region_bridge: bool,
     /// Strategy of the region this channel leaves. Only used if `is_region_bridge` is set.
     pub region_strategy: RegionStrategy,
+    /// Where the channel's strategy reports completed checkpoint epochs
+    pub completed_epoch: CompletedEpochHandle,
 }
 
 /// Control commands sent to the network service dispatcher.
@@ -68,6 +71,7 @@ pub(super) enum NetworkServiceControlCommand {
         ChannelIdentifier,
         oneshot::Sender<ChannelCommandQueue>,
         SenderConfig,
+        CompletedEpochHandle,
     ),
     SendBarrierComplete(ConnectionIdentifier, ChannelIdentifier, u64, u64, bool),
 }
@@ -89,6 +93,7 @@ pub(super) enum NetworkingConnectionControlCommand {
         ChannelIdentifier,
         oneshot::Sender<ChannelCommandQueue>,
         SenderConfig,
+        CompletedEpochHandle,
     ),
     /// Retry establishing a channel after a failure. This reuses the existing
     /// cancellation token and command queue from the failed attempt.
@@ -349,7 +354,7 @@ async fn attempt_channel_registration<C: Communication + 'static>(
             );
         }
         None => {
-            create_tombstone_handler(pending_channel)
+            create_tombstone_handler(pending_channel, previous_channel, own_controller)
         }
     }
 
@@ -546,7 +551,7 @@ async fn connection_handler<C: Communication + 'static>(
     let mut active_channel = ActiveTokens::default();
     while let Ok(control_message) = listener.recv().await {
         match control_message {
-            NetworkingConnectionControlCommand::RegisterChannel(channel, response, config) => {
+            NetworkingConnectionControlCommand::RegisterChannel(channel, response, config, completed_epoch) => {
                 let (sender, queue) = async_channel::bounded(config.sender_queue_size);
                 let channel_cancellation = CancellationToken::new();
 
@@ -557,6 +562,7 @@ async fn connection_handler<C: Communication + 'static>(
                     max_pending_acks: config.max_pending_acks,
                     is_region_bridge: config.is_region_bridge,
                     region_strategy: config.region_strategy,
+                    completed_epoch,
                 };
 
                 tokio::spawn(
@@ -672,7 +678,7 @@ pub(super) async fn network_sender_dispatcher(
     while let Ok(command) = control.recv().await {
         match command {
             // Consume `RegisterChannel` requests from the worker and dispatch them to a dedicated handler
-            NetworkServiceControlCommand::RegisterChannel(target_connection, channel, tx, channel_config) => {
+            NetworkServiceControlCommand::RegisterChannel(target_connection, channel, tx, channel_config, completed_epoch) => {
                 // if the new channel is on a connection, which has not yet been created, a new connection
                 // handler is created before submitting the channel registration to the connection handler
                 let (_, controller) = connections.entry(target_connection.clone()).or_insert_with(|| {
@@ -692,6 +698,7 @@ pub(super) async fn network_sender_dispatcher(
                         channel,
                         tx,
                         channel_config,
+                        completed_epoch,
                     ))
                     .await
                     // The Connection Controller should never terminate but instead attempt

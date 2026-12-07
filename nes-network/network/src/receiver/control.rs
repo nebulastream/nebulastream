@@ -40,6 +40,7 @@ pub(super) enum NetworkServiceControlCommand {
     RetryChannel(ChannelIdentifier, DataQueue, ReceiverGatewayHandle, CloseFlag, CancellationToken),
     RegisterChannel(ChannelIdentifier, DataQueue, Sender<()>, ReceiverChannelFTOptions),
     ResetChannels(Vec<ChannelIdentifier>, Sender<()>),
+    RollEpochs(Vec<(ChannelIdentifier, u64)>, Sender<()>),
 }
 pub(super) type NetworkingServiceController = async_channel::Sender<NetworkServiceControlCommand>;
 type RegisteredChannels =
@@ -495,6 +496,23 @@ pub(super) async fn create_control_socket_handler(
             Ok(NetworkServiceControlCommand::ResetChannels(channels, rx)) => {
                 state.delete_tombstones(channels).await;
                 rx.send(());
+            }
+
+            Ok(NetworkServiceControlCommand::RollEpochs(channels, rx)) => {
+                for (channel, epoch) in channels {
+                    // the gateway of a tombstoned channel is gone, there is no epoch left to roll
+                    // TODO false warning due to race condition theoretically possible here 
+                    if state.find_tombstone(&channel).await {
+                        continue;
+                    }
+                    match state.find_gateway(&channel).await {
+                        Some(gateway) => {
+                            let _ = gateway.control_tx.send(GatewayControlMessage::RollEpoch(epoch));
+                        }
+                        None => warn!("Cannot roll epoch {epoch} of unknown receiver channel {channel}"),
+                    }
+                }
+                let _ = rx.send(());
             }
 
             // A DataChannel has been ungracefully terminated, no software request nor stop request

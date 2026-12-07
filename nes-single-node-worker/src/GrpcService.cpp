@@ -307,6 +307,58 @@ grpc::Status GRPCServer::ResetChannels(grpc::ServerContext* context, const Reset
         context);
 }
 
+grpc::Status GRPCServer::RollEpochs(grpc::ServerContext* context, const RollEpochsRequest* request, google::protobuf::Empty*)
+{
+    initActiveFaultContext(host);
+    return tryWithDefaultHandling(
+        [&]
+        {
+            return withKillSwitch(
+                [&]
+                {
+                    std::vector<ChannelEpochRoll> rolls;
+                    rolls.reserve(request->rolls_size());
+                    for (const auto& roll : request->rolls())
+                    {
+                        rolls.push_back(ChannelEpochRoll{.channel = roll.channel(), .epoch = roll.epoch()});
+                    }
+                    std::shared_lock readLock(delegateMutex);
+                    getValueOrThrow(delegate.rollEpochs(std::move(rolls)));
+                    return grpc::Status::OK;
+                });
+        },
+        context);
+}
+
+grpc::Status GRPCServer::CollectEpochs(grpc::ServerContext* context, const CollectEpochsRequest* request, CollectEpochsReply* response)
+{
+    initActiveFaultContext(host);
+    return tryWithDefaultHandling(
+        [&]
+        {
+            return withKillSwitch(
+                [&]
+                {
+                    std::vector<std::string> channels{request->channels().begin(), request->channels().end()};
+                    std::shared_lock readLock(delegateMutex);
+                    for (const auto& [channel, completed] : getValueOrThrow(delegate.collectEpochs(std::move(channels))))
+                    {
+                        auto* epoch = response->add_epochs();
+                        epoch->set_channel(channel);
+                        epoch->set_completed(completed.has_value());
+                        if (completed)
+                        {
+                            epoch->set_epoch(completed->epoch);
+                            epoch->set_completedatms(
+                                std::chrono::duration_cast<std::chrono::milliseconds>(completed->completedAt.time_since_epoch()).count());
+                        }
+                    }
+                    return grpc::Status::OK;
+                });
+        },
+        context);
+}
+
 grpc::Status
 GRPCServer::RegisterFailpoints(grpc::ServerContext* context, const RegisterFailpointsRequest* request, google::protobuf::Empty*)
 {
