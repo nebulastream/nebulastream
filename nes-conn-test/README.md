@@ -34,9 +34,8 @@ Outside the development image, uv installs the dependencies, which needs network
 ctest calls the runner's CLI, which can also be used directly, e.g. to pass arguments to pytest:
 
 ```bash
-./nes-conn-test/runner/conntest run --build-dir <build> --plugin <Name>
-./nes-conn-test/runner/conntest run --build-dir <build> --plugin <Name> -- -k transfer
-./nes-conn-test/runner/conntest run --harness <path to conntest-harness> --plugin <Name>   # a harness from anywhere
+./nes-conn-test/runner/conntest run --harness <build>/nes-conn-test/conntest-harness --plugin <Name>
+./nes-conn-test/runner/conntest run --harness <build>/nes-conn-test/conntest-harness --plugin <Name> -- -k transfer
 ./nes-conn-test/runner/conntest list
 ```
 

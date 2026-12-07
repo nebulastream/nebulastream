@@ -69,8 +69,8 @@ def _connectors() -> dict[str, RegisteredConnector]:
 
 
 def _harness(args: argparse.Namespace) -> Path:
-    """The harness binary: --harness, or where a CMake build dir (--build-dir) puts it."""
-    harness = Path(args.harness) if args.harness else Path(args.build_dir) / "nes-conn-test" / "conntest-harness"
+    """The harness binary (--harness)."""
+    harness = Path(args.harness)
     if not harness.is_file():
         _die(f"conntest-harness not built at {harness}; build the conntest-harness target")
     return harness.resolve()
@@ -208,9 +208,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="conntest", description="run the connection-test battery")
     sub = parser.add_subparsers(dest="cmd", required=True)
     run = sub.add_parser("run", help="run the battery (all connectors, or one); `-- ARGS` go to pytest")
-    harness = run.add_mutually_exclusive_group(required=True)
-    harness.add_argument("--harness", help="the conntest-harness binary")
-    harness.add_argument("--build-dir", help="CMake build dir holding nes-conn-test/conntest-harness")
+    run.add_argument("--harness", required=True, help="the conntest-harness binary")
     run.add_argument("--plugin", default=None, help="only this connector, e.g. TCPSource")
     run.add_argument("--image", default=None, help="development image for the runner container")
     run.set_defaults(func=_cmd_run)
