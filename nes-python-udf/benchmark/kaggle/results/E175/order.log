@@ -1,0 +1,6 @@
+run 0 chart_order  wall  16.7 s | empty 1.56 title 0.89 re_udf 2.16 numpy_small 6.87 numpy_small2 1.25 title 0.73 empty 0.43
+run 1 chart_order  wall  16.8 s | empty 1.54 title 0.90 re_udf 2.18 numpy_small 6.91 numpy_small2 1.30 title 0.73 empty 0.44
+run 2 chart_order  wall  16.9 s | empty 1.57 title 0.91 re_udf 2.22 numpy_small 6.95 numpy_small2 1.29 title 0.73 empty 0.44
+run 3 chart_order  wall  17.0 s | empty 1.56 title 0.92 re_udf 2.22 numpy_small 7.00 numpy_small2 1.31 title 0.74 empty 0.44
+run 4 chart_order  wall  17.0 s | empty 1.58 title 0.90 re_udf 2.22 numpy_small 7.02 numpy_small2 1.30 title 0.73 empty 0.44
+run 5 chart_order  wall  16.9 s | empty 1.56 title 0.89 re_udf 2.17 numpy_small 6.99 numpy_small2 1.31 title 0.74 empty 0.45
