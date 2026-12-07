@@ -1,6 +1,6 @@
 ## E175: why later UDFs in one process need more time in the LLVM steps (2026-12-07)
 
-**Index row.** E175 | 2026-12-07 | Codon compiles in one process in the order of the earlier phase chart, with module sizes: numpy in the base state makes the base module 4x larger, so link and LLVM IR cost ~0.15 s more per UDF; the second numpy UDF optimizes 21 % more code | e4f1144ee6 | llvm_steps.png
+**Index row.** E175 | 2026-12-07 | Codon compiles in one process in the order of the earlier phase chart, with module sizes: numpy in the base state makes the base module 4x larger, so link and LLVM IR cost ~0.15 s more per UDF; the second numpy UDF optimizes 21 % more code | e4f1144ee6 | llvm_steps.png, phases.png
 
 **Question.** In the earlier chart "Codon compile time per UDF, by phase" (seven compiles in one worker), several phases were larger for a later UDF than for the first one: "IR to LLVM + link base" and "LLVM O1" of the second numpy UDF, and "IR to LLVM + link base" of the title-case and small UDFs after numpy. Why?
 
@@ -27,3 +27,5 @@
 - **Net effect:** the second numpy UDF is still 5.7 s faster than the first. Small UDFs after numpy are faster overall (type check 0.02-0.04 s instead of 0.24 s, E174), although their LLVM steps take about 0.15 s more.
 
 **Not covered.** Whether Codon can skip the re-emitted constructors (a fork change), and which base functions make the second numpy module larger.
+
+**Chart of all phases.** `phases.png` (`phases_chart.py`) draws the same seven compiles in the layout of the earlier chart "Codon compile time per UDF, by phase" (full scale and zoom to 1.6 s). "NES cleanup + state restore" holds cleanup and restore. The bitcode write and read and the time that NES does not list are in "stdlib load, other".
