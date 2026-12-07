@@ -14,12 +14,14 @@
 #include <Util/Logger/impl/NesLogger.hpp>
 
 #include <chrono>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 #include <Identifiers/NESStrongTypeFormat.hpp>
 #include <Util/Logger/LogLevel.hpp>
+#include <Util/Logger/Logger.hpp>
 #include <spdlog/async.h>
 #include <spdlog/common.h>
 #include <spdlog/details/periodic_worker.h>
@@ -55,7 +57,7 @@ public:
     [[nodiscard]] std::unique_ptr<custom_flag_formatter> clone() const override { return spdlog::details::make_unique<ThreadNameFlag>(); }
 };
 
-extern void initialize_logging(std::shared_ptr<spdlog::logger> logger);
+extern void initialize_logging(std::shared_ptr<spdlog::logger> logger, uint8_t compiledLevel);
 
 namespace NES
 {
@@ -147,7 +149,7 @@ Logger::Logger(const std::string& logFileName, const LogLevel level, const bool 
     flusher = std::make_unique<spdlog::details::periodic_worker>([this]() { impl->flush(); }, std::chrono::seconds(1));
 
     /// Enable rust logger
-    initialize_logging(impl);
+    initialize_logging(impl, static_cast<uint8_t>(toSpdlogLevel(static_cast<LogLevel>(NES_COMPILE_TIME_LOG_LEVEL))));
 }
 
 Logger::Logger() : impl(detail::createEmptyLogger())
