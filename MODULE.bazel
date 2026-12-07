@@ -538,6 +538,17 @@ http_file(
     urls = ["https://github.com/jqlang/jq/releases/download/jq-1.8.1/jq-linux-amd64"],
 )
 
+# yq for the Docker Compose suites' create_compose.sh scripts (the Firecracker VMs have none): mikefarah's static binary.
+# It evaluates their expressions as the development image's yq (Python, a jq wrapper) does; a worker's config comes out
+# as YAML instead of JSON, which the scripts only base64-encode or write to a YAML file.
+http_file(
+    name = "yq",
+    downloaded_file_path = "yq",
+    executable = True,
+    sha256 = "129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973",
+    urls = ["https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_amd64"],
+)
+
 # rapidcheck at the commit of vcpkg's port: the registry's module uses C++ rules that Bazel 9 removed.
 http_archive(
     name = "rapidcheck",

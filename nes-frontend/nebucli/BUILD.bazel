@@ -218,10 +218,19 @@ nes_bats_test(
 nes_bats_test(
     name = "distributed-cli-test",
     bats_file = "tests/distributed.bats",
+    binaries = ["NES_CLI", "NES_WORKER"],
+    # The MQTT broker of the broker-loss test.
+    data = ["//nes-plugins/Sinks/MQTTSink:conn-test"],
     docker = True,
     env = {
         "NEBULASTREAM": "$(rootpath //nes-single-node-worker)",
         "NES_CLI_TESTDATA": "nes-frontend/nebucli/tests",
     },
     jobs = 19,
+    ovc = False,
+    # 19 bats jobs, each with its own Compose stack.
+    vm_env = {
+        "VM_CPUS": "16",
+        "VM_MEMORY_MIB": "32768",
+    },
 )

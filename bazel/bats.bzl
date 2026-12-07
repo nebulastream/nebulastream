@@ -13,8 +13,14 @@
 """Bats tests, as add_e2e_test of the CMake build (cmake/macros.cmake): bats runs the file with the binaries and the
 shared library in the environment (NES_WORKER, NES_CLI, ..., NES_BATS_LIB, NES_DIR, NES_TEST_TMP_DIR).
 
-Tests with docker = True start Docker Compose stacks: the Buildbarn workers have neither Docker nor network, so they
-are manual and local (no sandbox, on the machine that runs Bazel): bazel test --test_tag_filters=docker //..."""
+Tests with docker = True start Docker Compose stacks and come in two variants, both manual (tag docker):
+
+- <name>: the Docker daemon of the machine that runs Bazel (local, no sandbox; DOCKER_HOST, HOME and
+  NES_RUNTIME_BASE_IMAGE from the environment): bazel test --test_tag_filters=docker-local //...
+- <name>-vm: Buildbarn's Firecracker workers (--config=remote), each test in a fresh VM with its own Docker daemon and
+  without network (bazel/in_vm.sh): bazel test --config=remote --test_tag_filters=docker-vm //...
+  The VM has the runtime image as nes-runtime-base:vm (the digest of oci.pull nes_runtime_base in MODULE.bazel: when
+  that changes, the VM images must be rebuilt), busybox and alpine; vm_env sets its size (VM_CPUS, VM_MEMORY_MIB)."""
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
@@ -29,7 +35,15 @@ BINARIES = {
 
 BATS_LIB = "//:scripts/testing/distributed_bats_lib.bash"
 
-def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verbose-run", "--timing"], env = {}, data = [], tags = [], **kwargs):
+# The pool of Buildbarn's Firecracker workers. The "test." prefix applies the properties to the test action only: the
+# test's build actions stay on the normal workers.
+FIRECRACKER = {
+    "test.OSFamily": "linux",
+    "test.container-image": "docker://nes-bb-runner-firecracker:1",
+    "test.firecracker": "true",
+}
+
+def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verbose-run", "--timing"], env = {}, data = [], tags = [], binaries = None, ovc = True, vm_env = {}, vm_timeout = None, **kwargs):
     """A bats test of bats_file (in the package), with the binaries and the library of add_e2e_test.
 
     Args:
@@ -41,14 +55,20 @@ def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verb
         env: more environment variables (EXTRA_ENV); values may use $(rootpath ...)
         data: more test data (the bats file's directory is always included: the suites' setup copies it)
         tags: more tags
+        binaries: the variables of BINARIES that the suite uses (default: all); the VM copies every file of the test
+        ovc: whether the test needs the OpenVINO converter (//bazel/python:ovc, with its Python runtime)
+        vm_env: more environment variables of the -vm variant (VM_CPUS, VM_MEMORY_MIB)
+        vm_timeout: the timeout of the -vm variant (default: the test's)
         **kwargs: further attributes of the sh_test
     """
 
-    test_env = {variable: "$(rootpath %s)" % label for variable, label in BINARIES.items()}
+    binaries = {variable: label for variable, label in BINARIES.items() if binaries == None or variable in binaries}
+    test_env = {variable: "$(rootpath %s)" % label for variable, label in binaries.items()}
     test_env.update({
         "NES_BATS_LIB": "$(rootpath %s)" % BATS_LIB,
         "NES_BATS": "$(rootpath @bats//:bin/bats)",
         "NES_JQ": "$(rootpath @jq//file)",
+        "NES_YQ": "$(rootpath @yq//file)",
     })
     test_env.update(env)
 
@@ -60,22 +80,42 @@ def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verb
     # For bats-lib-test, which checks the suites of all bats files and their compose scripts.
     native.exports_files(files, visibility = ["//visibility:public"])
     files += [d for d in data if d not in files]
+    data = files + [
+        BATS_LIB,
+        "@bats",
+        "@bats//:bin/bats",
+        "@jq//file",
+        "@yq//file",
+    ] + (["//bazel/python:ovc"] if ovc else []) + binaries.values()
+    args = ["$(rootpath %s)" % bats_file] + flags + (["--jobs", str(jobs)] if jobs else [])
+    timeout = kwargs.pop("timeout", "long")
     sh_test(
         name = name,
         size = "medium",
-        timeout = "long",
+        timeout = timeout,
         srcs = ["//bazel:run_bats.sh"],
-        args = ["$(rootpath %s)" % bats_file] + flags + (["--jobs", str(jobs)] if jobs else []),
-        env = test_env,
-        # The Docker tests use the host's Docker and its runtime image (NES_RUNTIME_BASE_IMAGE, as the CMake build).
+        args = args,
+        # The local Docker tests use the host's Docker and its runtime image (NES_RUNTIME_BASE_IMAGE, as the CMake
+        # build), and a copy of the runfiles without symlinks (run_bats.sh).
+        env = dict(test_env, NES_BATS_COPY_RUNFILES = "1") if docker else test_env,
         env_inherit = ["DOCKER_HOST", "HOME", "NES_RUNTIME_BASE_IMAGE"] if docker else [],
-        data = files + [
-            BATS_LIB,
-            "@bats",
-            "@bats//:bin/bats",
-            "@jq//file",
-            "//bazel/python:ovc",
-        ] + BINARIES.values(),
-        tags = tags + (["docker", "manual", "local", "requires-network"] if docker else []),
+        data = data,
+        tags = tags + (["docker", "docker-local", "manual", "local", "requires-network"] if docker else []),
         **kwargs
     )
+    if docker:
+        vm_test_env = dict(test_env)
+        vm_test_env["NES_RUNTIME_BASE_IMAGE"] = "nes-runtime-base:vm"
+        vm_test_env.update(vm_env)
+        sh_test(
+            name = name + "-vm",
+            size = "medium",
+            timeout = vm_timeout or timeout,
+            srcs = ["//bazel:in_vm.sh"],
+            args = ["$(rootpath //bazel:run_bats.sh)"] + args,
+            env = vm_test_env,
+            data = data + ["//bazel:run_bats.sh"],
+            exec_properties = FIRECRACKER,
+            tags = tags + ["docker", "docker-vm", "manual"],
+            **kwargs
+        )
