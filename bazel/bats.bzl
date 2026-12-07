@@ -43,7 +43,7 @@ FIRECRACKER = {
     "test.firecracker": "true",
 }
 
-def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verbose-run", "--timing"], env = {}, data = [], tags = [], binaries = None, ovc = True, vm_env = {}, vm_timeout = None, **kwargs):
+def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verbose-run", "--timing"], env = {}, data = [], tags = [], binaries = None, ovc = True, vm_env = {}, vm_images = [], vm_timeout = None, **kwargs):
     """A bats test of bats_file (in the package), with the binaries and the library of add_e2e_test.
 
     Args:
@@ -58,6 +58,7 @@ def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verb
         binaries: the variables of BINARIES that the suite uses (default: all); the VM copies every file of the test
         ovc: whether the test needs the OpenVINO converter (//bazel/python:ovc, with its Python runtime)
         vm_env: more environment variables of the -vm variant (VM_CPUS, VM_MEMORY_MIB)
+        vm_images: image tarballs (oci_load's tarball) that the -vm variant loads first: the VM cannot pull
         vm_timeout: the timeout of the -vm variant (default: the test's)
         **kwargs: further attributes of the sh_test
     """
@@ -106,6 +107,8 @@ def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verb
     if docker:
         vm_test_env = dict(test_env)
         vm_test_env["NES_RUNTIME_BASE_IMAGE"] = "nes-runtime-base:vm"
+        if vm_images:
+            vm_test_env["NES_DOCKER_IMAGES"] = " ".join(["$(rootpath %s)" % image for image in vm_images])
         vm_test_env.update(vm_env)
         sh_test(
             name = name + "-vm",
@@ -114,7 +117,7 @@ def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verb
             srcs = ["//bazel:in_vm.sh"],
             args = ["$(rootpath //bazel:run_bats.sh)"] + args,
             env = vm_test_env,
-            data = data + ["//bazel:run_bats.sh"],
+            data = data + ["//bazel:run_bats.sh"] + vm_images,
             exec_properties = FIRECRACKER,
             tags = tags + ["docker", "docker-vm", "manual"],
             **kwargs

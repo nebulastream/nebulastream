@@ -228,6 +228,8 @@ nes_bats_test(
     },
     jobs = 19,
     ovc = False,
+    # The MQTT broker's image: the VM cannot pull.
+    vm_images = ["//docker:eclipse-mosquitto_tarball"],
     # 19 bats jobs, each with its own Compose stack.
     vm_env = {
         "VM_CPUS": "16",

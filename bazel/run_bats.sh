@@ -47,6 +47,20 @@ export BATS_LIB_PATH="$(dirname "$(dirname "$bats")")/lib"
 # jq and yq, and ovc (bazel/python), which NES finds in PATH to import models.
 export PATH="$(dirname "$(absolute "$NES_JQ")"):$(dirname "$(absolute "$NES_YQ")"):$root/bazel/python:$PATH"
 
+# Images that the test cannot pull (the Firecracker VMs have no network): tarballs in the runfiles.
+for image in ${NES_DOCKER_IMAGES:-}; do
+    docker load -q -i "$(absolute "$image")" > /dev/null
+done
+
 bats_file="$(absolute "$1")"
 shift
-exec "$bats" "$@" "$bats_file"
+if [ -z "${NES_BATS_COPY_RUNFILES:-}" ]; then
+    exec "$bats" "$@" "$bats_file"
+fi
+# The local Docker tests: the containers write files into TEST_TMPDIR as their own users (bind mounts), which Bazel
+# then cannot delete. They go back to the test's user afterwards, through a container (the suites' alpine image).
+status=0
+"$bats" "$@" "$bats_file" || status=$?
+docker run --rm --network=none --pull=never -v "$TEST_TMPDIR:/tmp/test" alpine:latest \
+    chown -R "$(id -u):$(id -g)" /tmp/test || true
+exit $status

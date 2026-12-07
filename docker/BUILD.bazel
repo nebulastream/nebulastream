@@ -73,3 +73,20 @@ oci_image(
         ("arm64", "linux_aarch64"),
     ]
 ]
+
+# Images of the Docker bats suites for the Firecracker VMs, which cannot pull (bazel/bats.bzl vm_images): tarballs that
+# run_bats.sh loads, with the tags that the suites' compose files name.
+oci_load(
+    name = "eclipse-mosquitto_load",
+    image = "@eclipse_mosquitto_linux_amd64",
+    repo_tags = ["eclipse-mosquitto:2"],
+    tags = ["manual"],
+)
+
+filegroup(
+    name = "eclipse-mosquitto_tarball",
+    srcs = [":eclipse-mosquitto_load"],
+    output_group = "tarball",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
