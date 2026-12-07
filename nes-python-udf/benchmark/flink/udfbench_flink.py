@@ -164,6 +164,10 @@ def main():
     parser.add_argument("--udfs", help="comma-separated UDFBench names, e.g. clean,jaccard; default: all")
     parser.add_argument("--check", action="store_true")
     arguments = parser.parse_args()
+    # In thread mode, the CPython that PEMJA embeds in the TaskManager JVM does not see the venv: without PYTHONPATH it finds
+    # neither pemja nor pyflink. The JVM, which PyFlink starts below, inherits the variable.
+    import site
+    os.environ["PYTHONPATH"] = os.pathsep.join([*site.getsitepackages(), HERE, UDF_DIRECTORY, os.environ.get("PYTHONPATH", "")]).rstrip(os.pathsep)
     sys.path.insert(0, HERE)
     sources, functions, queries = parse_test(TEST)
     wanted = set(arguments.udfs.split(",")) if arguments.udfs else None
