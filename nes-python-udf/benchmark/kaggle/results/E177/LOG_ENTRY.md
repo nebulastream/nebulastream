@@ -1,0 +1,9 @@
+## E177: compile statistics file, check with the order of E175 (2026-12-07)
+
+**Index row.** E177 | 2026-12-07 | CodonCompileStats and worker.python_udf.compile_stats_path; the order of E175 again with harness/compile_order.py: same times as E176 | 4b257f9da3 | phases.png
+
+**What changed.** NES 4b257f9da3 writes one JSON line per Codon compile to worker.python_udf.compile_stats_path (runner: --compile-stats): process_index, cache_hit, total_ms, phases_ms in order (prepare, write debug source, stdlib load, parse + type check, Codon IR passes, LLVM IR, link base, link other, remove unused, LLVM O1, strip debug info, Codon bitcode write, restore, extend base, read bitcode, NES cleanup, bitcode write; a cache hit has "cache load"), unlisted_ms, module_sizes (cell, linked, used, optimized: functions and instructions), codon_ir_nodes, base_bitcode_bytes, base_cells, needed_base_cells, modules_added_to_base, pipeline/interpreter bitcode bytes, cache_key, debug_source. The Phases line and the temporary Sizes line of E175 are gone; one short line remains. Readers: harness/compile_stats.py (read, group, module_size, legacy_fields).
+
+**Check.** `harness/compile_order.py --runs 5 --import-path cases/compile --import-path udfs chart_order.test` (the order of E175), CPUs 8-11, compile cache off; chart with `harness/compile_phases_chart.py` (`phases.png`). Totals in s (mean of 5 runs, ±0.05): 1.55, 0.89, 2.18, 6.99, 1.24, 0.70, 0.40, the same as E176 (1.58, 0.90, 2.25, 7.13, 1.26, 0.70, 0.41). The first numpy compile lists the modules it added to the base state: datetime, gzip, math, nes_compat, numpy, operator, re. unlisted_ms is about 16 ms of 7.9 s.
+
+Also checked: UdfCatalogTest (29 tests, new CodonCompileStatsGoToTheFile), CodonUdf, CodonAggregateUdf, CodonTableUdf and CodonNestedUdfs systests in both modes, and udfbench_codon_bench.py with two UDFs (clean, cleandate), which now takes the compile times and all phases from the file.
