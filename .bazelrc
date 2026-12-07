@@ -126,5 +126,13 @@ build:remote --remote_timeout=3600
 build:remote --remote_download_toplevel
 build:remote-cache --remote_timeout=3600
 
+# --config=r2: read the results of Buildbarn builds from a public bucket, without access to Buildbarn (bazel/tools/
+# r2_cache_sync.py fills it). Read-only: local results stay local. The URL is set in user.bazelrc, e.g.:
+#   build:r2 --remote_cache=https://<public bucket URL>/bazel
+# The cache keys contain the execution platform: the local actions must use the one of Buildbarn.
+build:r2 --extra_execution_platforms=//bazel/platforms:remote_linux_x86_64
+build:r2 --noremote_upload_local_results
+build:r2 --remote_timeout=600
+
 # Personal settings (caches, download directories): user.bazelrc, not in git.
 try-import %workspace%/user.bazelrc
