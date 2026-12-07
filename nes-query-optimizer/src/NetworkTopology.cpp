@@ -37,14 +37,14 @@ std::ostream& operator<<(std::ostream& os, const NetworkTopology::Path& path)
     return os << fmt::format("Path [{}]", fmt::join(path.path, " -> "));
 }
 
-NetworkTopology NetworkTopology::create(const std::vector<NodeId>& nodes, const std::vector<std::pair<NodeId, NodeId>>& edges)
+NetworkTopology NetworkTopology::create(const std::vector<NodeId>& nodes, const std::vector<std::tuple<NodeId, NodeId, std::int32_t>>& edges)
 {
     NetworkTopology topology;
     for (const auto& node : nodes)
     {
         topology.dag.emplace(node, Node{.upstreamNodes = {}, .downstreamNodes = {}});
     }
-    for (const auto& [upstream, downstream] : edges)
+    for (const auto& [upstream, downstream, weight] : edges)
     {
         if (topology.dag.contains(upstream))
         {

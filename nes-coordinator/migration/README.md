@@ -71,6 +71,7 @@ erDiagram
     network_link {
         string source_host_addr PK
         string target_host_addr PK
+        integer weight
     }
 
     query {

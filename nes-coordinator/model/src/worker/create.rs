@@ -81,6 +81,7 @@ impl CreateWorker {
             network_link::ActiveModel {
                 source_host_addr: Set(self.host_addr.clone()),
                 target_host_addr: Set(peer.clone()),
+                weight: Set(1),
             }
         }))
         .on_empty_do_nothing()

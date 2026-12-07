@@ -50,6 +50,7 @@ pub(crate) mod ffi {
     struct NetworkLink {
         src_addr: String,
         dst_addr: String,
+        weight: i32,
     }
 
     struct PlacementTopology {
@@ -227,6 +228,7 @@ pub(crate) fn get_placement_topology(
             .map(|link| ffi::NetworkLink {
                 src_addr: link.source_host_addr.to_string(),
                 dst_addr: link.target_host_addr.to_string(),
+                weight: link.weight,
             })
             .collect();
 

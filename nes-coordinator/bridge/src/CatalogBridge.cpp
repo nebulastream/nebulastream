@@ -136,11 +136,11 @@ PlacementTopology CatalogBridge::getPlacementTopology() const
             = freeOperators < 0 ? Capacity{CapacityKind::Unlimited{}} : Capacity{CapacityKind::Limited{static_cast<size_t>(freeOperators)}};
         workers.emplace(host, WorkerInfo{.dataAddress = std::string{dataAddr}, .freeCapacity = capacity});
     }
-    std::vector<std::pair<Host, Host>> edges;
+    std::vector<std::tuple<Host, Host, std::int32_t>> edges;
     edges.reserve(links.size());
-    for (const auto& [source, target] : links)
+    for (const auto& [source, target, weight] : links)
     {
-        edges.emplace_back(std::string{source}, std::string{target});
+        edges.emplace_back(std::string{source}, std::string{target}, weight);
     }
     return {.graph = NetworkTopology::create(nodes, edges), .workers = std::move(workers)};
 }

@@ -18,6 +18,7 @@
 use sea_orm_migration::prelude::*;
 
 mod m20260204_185834_init;
+mod m20261207_163113_add_network_link_weight;
 
 /// Runs when the coordinator opens the catalog, to create the schema and its triggers.
 #[derive(Debug)]
@@ -61,6 +62,9 @@ pub(crate) use {drop_tables, ensure_no_tables};
 #[async_trait::async_trait]
 impl MigratorTrait for Migrator {
     fn migrations() -> Vec<Box<dyn MigrationTrait>> {
-        vec![Box::new(m20260204_185834_init::Migration)]
+        vec![
+            Box::new(m20260204_185834_init::Migration),
+            Box::new(m20261207_163113_add_network_link_weight::Migration),
+        ]
     }
 }

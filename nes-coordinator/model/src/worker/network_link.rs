@@ -28,6 +28,7 @@ pub struct Model {
     pub source_host_addr: NetworkAddr,
     #[sea_orm(primary_key, auto_increment = false)]
     pub target_host_addr: NetworkAddr,
+    pub weight: i32,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

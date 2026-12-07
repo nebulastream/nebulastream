@@ -91,7 +91,7 @@ public:
 
     [[nodiscard]] bool contains(const NodeId& id) const { return dag.contains(id); }
 
-    static NetworkTopology create(const std::vector<NodeId>& nodes, const std::vector<std::pair<NodeId, NodeId>>& edges);
+    static NetworkTopology create(const std::vector<NodeId>& nodes, const std::vector<std::tuple<NodeId, NodeId, std::int32_t>>& edges);
 };
 
 void renderTopology(const NetworkTopology& graph, std::ostream& os);
