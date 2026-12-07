@@ -16,7 +16,7 @@ import random
 import pytest
 from conftest import playing_state
 
-import pong
+from pong.game import initial_state, Phase, step
 
 DT = 1 / 30
 
@@ -28,26 +28,26 @@ def kinds(events):
 def test_step_is_pure(geo, rng):
     s = playing_state(geo, 300, 200, 300, 0)
     before = s.copy()
-    s2, _ = pong.step(s, (1, -1), rng, geo, DT)
+    s2, _ = step(s, (1, -1), rng, geo, DT)
     assert s == before
     assert s2 is not s and s2.ball.x == pytest.approx(310)
 
 
 def test_wall_reflection_top_and_bottom(geo, rng):
     s = playing_state(geo, 300, geo.ball_y_min + 2, 0.0, -300.0)
-    s2, ev = pong.step(s, (0, 0), rng, geo, DT)
+    s2, ev = step(s, (0, 0), rng, geo, DT)
     assert kinds(ev) == ["wall_bounce"] and ev[0]["wall"] == "top"
     assert s2.ball.vy == pytest.approx(300.0)
     assert s2.ball.y == pytest.approx(geo.ball_y_min + 8)  # 2 px to the wall, 10 px step: 8 px back
     s = playing_state(geo, 300, geo.ball_y_max - 1, 0.0, 300.0)
-    s2, ev = pong.step(s, (0, 0), rng, geo, DT)
+    s2, ev = step(s, (0, 0), rng, geo, DT)
     assert ev[0]["wall"] == "bottom" and s2.ball.vy < 0 and s2.ball.y <= geo.ball_y_max
 
 
 def test_paddle_hit_center_reflects_and_speeds_up(geo, rng):
     face = geo.ball_face_x(1)
     s = playing_state(geo, face + 5, geo.center_y, -300.0, 0.0)
-    s2, ev = pong.step(s, (0, 0), rng, geo, DT)
+    s2, ev = step(s, (0, 0), rng, geo, DT)
     assert kinds(ev) == ["paddle_hit"]
     assert ev[0]["player"] == 1 and ev[0]["offset"] == pytest.approx(0, abs=1e-6)
     assert s2.ball.vx == pytest.approx(315.0) and s2.ball.vy == pytest.approx(0, abs=1e-9)
@@ -59,7 +59,7 @@ def test_paddle_hit_offset_sets_angle(geo, rng):
     face = geo.ball_face_x(2)
     reach = geo.paddle_h / 2 + geo.ball / 2
     s = playing_state(geo, face - 5, geo.center_y + reach / 2, 300.0, 0.0)
-    s2, ev = pong.step(s, (0, 0), rng, geo, DT)
+    s2, ev = step(s, (0, 0), rng, geo, DT)
     assert ev[0]["player"] == 2 and ev[0]["offset"] == pytest.approx(0.5)
     angle = math.degrees(math.atan2(s2.ball.vy, -s2.ball.vx))
     assert angle == pytest.approx(30.0)
@@ -76,7 +76,7 @@ def test_no_tunneling_at_max_speed(geo, rng, player):
             s = playing_state(geo, x, geo.center_y + dy, direction * geo.ball_speed_max, 0.0)
             hit = False
             for _ in range(3):
-                s, ev = pong.step(s, (0, 0), rng, geo, DT)
+                s, ev = step(s, (0, 0), rng, geo, DT)
                 if "paddle_hit" in kinds(ev):
                     hit = True
                     break
@@ -89,7 +89,7 @@ def test_miss_is_a_goal_candidate_for_the_opponent(geo, rng):
     s = playing_state(geo, 100, 60, -600.0, 0.0, p1=geo.paddle_y_max)
     events = []
     for _ in range(30):
-        s, ev = pong.step(s, (0, 0), rng, geo, DT)
+        s, ev = step(s, (0, 0), rng, geo, DT)
         events += ev
         if "goal_candidate" in kinds(ev):
             break
@@ -101,26 +101,26 @@ def test_miss_is_a_goal_candidate_for_the_opponent(geo, rng):
 
 def test_goal_line_right(geo, rng):
     s = playing_state(geo, geo.width + 4, 200, 300.0, 0.0)
-    s2, ev = pong.step(s, (0, 0), rng, geo, DT)
+    s2, ev = step(s, (0, 0), rng, geo, DT)
     assert ev == [{"kind": "goal_candidate", "scorer": 1}]
 
 
 def test_ball_partly_out_is_no_goal_yet(geo, rng):
     s = playing_state(geo, 2, 200, -30.0, 0.0, p1=geo.paddle_y_max)
-    s2, ev = pong.step(s, (0, 0), rng, geo, DT)  # x = 1: the ball still overlaps the field
+    s2, ev = step(s, (0, 0), rng, geo, DT)  # x = 1: the ball still overlaps the field
     assert ev == [] and s2.ball.visible
 
 
 def test_paused_returns_the_same_state(geo, rng):
     s = playing_state(geo, 300, 200, 300, 0)
-    s.prev_phase, s.phase = s.phase, pong.Phase.PAUSED
-    s2, ev = pong.step(s, (1, 1), rng, geo, DT)
+    s.prev_phase, s.phase = s.phase, Phase.PAUSED
+    s2, ev = step(s, (1, 1), rng, geo, DT)
     assert s2 is s and ev == []
 
 
 def test_paddles_move_and_clamp(geo, rng):
     s = playing_state(geo, 300, 200, 0, 0, p1=geo.paddle_y_min + 3, p2=geo.center_y)
-    s2, _ = pong.step(s, (-1, 1), rng, geo, DT)
+    s2, _ = step(s, (-1, 1), rng, geo, DT)
     assert s2.p1.y == geo.paddle_y_min
     assert s2.p2.y == pytest.approx(geo.center_y + 12)
     assert (s2.p1.action, s2.p2.action) == (-1, 1)
@@ -128,13 +128,13 @@ def test_paddles_move_and_clamp(geo, rng):
 
 def test_serve_sequence(geo):
     rng = random.Random(3)
-    s = pong.initial_state(geo, rng)
+    s = initial_state(geo, rng)
     s.ball.visible = False
     s.serve_at = 1.0
     s.serve_to = 2
     visible_at = launched_at = None
     for i in range(1, 40):
-        s, ev = pong.step(s, (0, 0), rng, geo, DT)
+        s, ev = step(s, (0, 0), rng, geo, DT)
         if visible_at is None and s.ball.visible:
             visible_at = i
         if "serve" in kinds(ev):
@@ -143,7 +143,7 @@ def test_serve_sequence(geo):
             assert serve["toward"] == 2 and serve["ball_vx"] > 0
             assert abs(math.degrees(math.atan2(serve["ball_vy"], serve["ball_vx"]))) <= 30 + 1e-6
             assert math.hypot(serve["ball_vx"], serve["ball_vy"]) == pytest.approx(geo.ball_speed, abs=0.01)
-            assert s.phase is pong.Phase.PLAYING
+            assert s.phase is Phase.PLAYING
             assert "phase_changed" in kinds(ev)
             break
     assert visible_at == 15 and launched_at == 30
@@ -151,10 +151,10 @@ def test_serve_sequence(geo):
 
 def test_initial_state_shows_ball_for_one_second(geo):
     rng = random.Random(5)
-    s = pong.initial_state(geo, rng)
-    assert s.ball.visible and s.phase is pong.Phase.SERVING
+    s = initial_state(geo, rng)
+    assert s.ball.visible and s.phase is Phase.SERVING
     for i in range(1, 31):
-        s, ev = pong.step(s, (0, 0), rng, geo, DT)
+        s, ev = step(s, (0, 0), rng, geo, DT)
         assert s.ball.visible
         if i < 30:
             assert "serve" not in kinds(ev)

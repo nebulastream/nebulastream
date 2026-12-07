@@ -6,7 +6,13 @@ wall bounces), and can close the loop: as the referee it awards points, and as p
 Because the script knows the true game state, it measures how well NebulaStream does (`eval`).
 
 Everything on the NES side is general-purpose: image functions, bit unpacking, a video source, ASOF self-joins over
-pipes. Pong exists in NES only as the SQL that the script sends (`NesQueries` in `pong.py`).
+pipes. Pong exists in NES only as the SQL that the script sends (`spe/nes.py`).
+
+The game and the engine meet only in the contract, `streams.py`: what the engine is told about a run (the scene and its
+task) and the streams it reads and writes. `spe/nes.py` is NES's implementation of it, and `game.py` knows no engine.
+Every run directory shows both sides: `run.json` holds what NES was told, `deployment.sql` what it ran (its sources,
+sinks and queries, in NES SQL), `worker.log` its log. The parts that other workloads will share are in `../harness`,
+the NES adapter in `../spes` (see `../README.md`).
 
 ```
 pong.py ──NUT/MJPEG over TCP──► Video source
@@ -79,7 +85,7 @@ event. Run a locally built image with `--image nebulastream/pong:lite-dev` (or `
    The arm64 image is 289 MB, the amd64 image 221 MB.
 
 4. To publish (push access to the `nebulastream` Docker Hub organization), push the image under an architecture tag,
-   point the version tag at every architecture pushed so far, and pin the version in `pong.py` (`DEFAULT_IMAGE`):
+   point the version tag at every architecture pushed so far, and pin the version in `app.py` (`DEFAULT_IMAGE`):
 
    ```
    docker tag nebulastream/pong:lite-dev nebulastream/pong:<version>-<arch>
@@ -102,7 +108,8 @@ uv run pong.py eval runs/x                       # truth vs. NES metrics of a ru
 uv run pong.py golden --out testdata             # golden frames for the NES image-function gtests
 ```
 
-`--no-viewer` runs headless; `--record DIR` also writes a run directory during a demo. Keys in the window: W/S and
+`--no-viewer` runs headless; `--record DIR` also writes a run directory during a demo, which is NES's run directory
+too (without it, NES's is `~/.cache/pong-nes/workdir`, or `--nes-workdir`). Keys in the window: W/S and
 Up/Down move the paddles (in `auto` mode a key takes over from the AI), 1/2 award a point, R resets the ball, P pauses,
 N toggles the NES panel, Esc quits. `uv run pong.py --help` lists the rest.
 
@@ -130,7 +137,7 @@ on a serve; a start is the first frame that shows the paddle moving after a fram
 reaction is the first start after a turn at which the paddle stood still. An earlier start, a turn away or the ball
 leaving the field in between ends the turn's chance, so that a paddle returning to the center after its own hit, or
 after a goal, is no reaction. Q4 sends `{player, turn_frame, frame, frames}` per reaction; the panel shows each
-player's latest one next to the truth's, and `eval` compares them with the truth (`Reactions` in `pong.py`, the same
+player's latest one next to the truth's, and `eval` compares them with the truth (`Reactions` in `evaluation.py`, the same
 definition over the true positions) and reports how many frames after the start NES's result arrived.
 
 SQL has no state that remembers a player's latest event, so a start looks it up with an ASOF join over `hist`: every

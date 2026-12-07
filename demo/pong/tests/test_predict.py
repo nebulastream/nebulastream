@@ -14,7 +14,7 @@ import random
 
 import pytest
 
-import pong
+from pong.game import predict_intercept
 
 
 def brute_force(x, y, vx, vy, x_target, y_min, y_max, dt=1e-4):
@@ -30,13 +30,13 @@ def brute_force(x, y, vx, vy, x_target, y_min, y_max, dt=1e-4):
 
 
 def test_moving_away_is_none():
-    assert pong.predict_intercept(300, 200, -100, 50, 600, 45, 475) is None
-    assert pong.predict_intercept(300, 200, 100, 50, 40, 45, 475) is None
-    assert pong.predict_intercept(300, 200, 0, 50, 600, 45, 475) is None
+    assert predict_intercept(300, 200, -100, 50, 600, 45, 475) is None
+    assert predict_intercept(300, 200, 100, 50, 40, 45, 475) is None
+    assert predict_intercept(300, 200, 0, 50, 600, 45, 475) is None
 
 
 def test_straight_line():
-    assert pong.predict_intercept(100, 200, 100, 0, 600, 45, 475) == pytest.approx(200)
+    assert predict_intercept(100, 200, 100, 0, 600, 45, 475) == pytest.approx(200)
 
 
 @pytest.mark.parametrize("seed", range(40))
@@ -48,7 +48,7 @@ def test_matches_brute_force_with_reflections(seed):
     vx = r.choice((-1, 1)) * speed * r.uniform(0.3, 1.0)
     vy = r.uniform(-1, 1) * speed * 2
     target = 600.0 if vx > 0 else 40.0
-    got = pong.predict_intercept(x, y, vx, vy, target, y_min, y_max)
+    got = predict_intercept(x, y, vx, vy, target, y_min, y_max)
     assert got == pytest.approx(brute_force(x, y, vx, vy, target, y_min, y_max), abs=0.5)
     assert y_min <= got <= y_max
 
@@ -64,4 +64,4 @@ def test_reflect_equivalence_used_by_q6():
     for seed in range(20):
         r = random.Random(seed)
         x, y, vx, vy = r.uniform(100, 500), r.uniform(45, 475), r.uniform(5, 30), r.uniform(-30, 30)
-        assert reflect(y + vy * (600 - x) / vx, 45, 475) == pytest.approx(pong.predict_intercept(x, y, vx, vy, 600, 45, 475))
+        assert reflect(y + vy * (600 - x) / vx, 45, 475) == pytest.approx(predict_intercept(x, y, vx, vy, 600, 45, 475))

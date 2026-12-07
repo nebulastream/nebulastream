@@ -10,7 +10,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""The tests import pong.py as a module. Run them from the repository root with
+"""The tests import the pong package and the harness from demo/. Run them from the repository root with
 `uv run --no-project --with pytest --with numpy --with av python -m pytest demo/pong/tests`."""
 
 import random
@@ -19,14 +19,15 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # demo/
 
-import pong  # noqa: E402
+from pong.game import Ball, GameState, initial_state, Phase  # noqa: E402
+from pong.streams import Geometry  # noqa: E402
 
 
 @pytest.fixture
-def geo() -> pong.Geometry:
-    return pong.Geometry()
+def geo() -> Geometry:
+    return Geometry()
 
 
 @pytest.fixture
@@ -34,12 +35,12 @@ def rng() -> random.Random:
     return random.Random(1)
 
 
-def playing_state(geo: pong.Geometry, x: float, y: float, vx: float, vy: float, *, p1: float | None = None, p2: float | None = None,
-                  referee: str = "internal") -> pong.GameState:
-    s = pong.initial_state(geo, random.Random(0), referee=referee)
-    s.phase = pong.Phase.PLAYING
+def playing_state(geo: Geometry, x: float, y: float, vx: float, vy: float, *, p1: float | None = None, p2: float | None = None,
+                  referee: str = "internal") -> GameState:
+    s = initial_state(geo, random.Random(0), referee=referee)
+    s.phase = Phase.PLAYING
     s.serve_at = None
-    s.ball = pong.Ball(x, y, vx, vy, True)
+    s.ball = Ball(x, y, vx, vy, True)
     s.p1.y = geo.center_y if p1 is None else p1
     s.p2.y = geo.center_y if p2 is None else p2
     return s

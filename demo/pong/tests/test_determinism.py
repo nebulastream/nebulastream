@@ -12,12 +12,12 @@
 
 """AI vs. AI with a fixed seed and FastClock gives the same truth stream every time."""
 
-import pong
+from pong.app import App, Config
 
 
-def run(seed: int, seconds: float = 60.0) -> pong.App:
-    cfg = pong.Config(viewer=False, clock="fast", duration=seconds, seed=seed, p1="ai", p2="ai", quiet=True)
-    app = pong.App(cfg, with_nes=False, with_net=False)
+def run(seed: int, seconds: float = 60.0) -> App:
+    cfg = Config(viewer=False, clock="fast", duration=seconds, seed=seed, p1="ai", p2="ai", quiet=True)
+    app = App(cfg, with_nes=False, with_net=False)
     app.run()
     return app
 

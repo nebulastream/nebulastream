@@ -14,11 +14,13 @@
 
 Run from the repository root: `uv run --no-project --with numpy --with av python demo/pong/systests/gen_image.py`.
 """
-import base64, struct, sys, colorsys
+import base64, struct, sys
 from pathlib import Path
 import numpy as np
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import pong
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # demo/
+from pong.game import SEVEN_SEGMENT, read_seven_segment, segment_rects
+from pong.spe.nes import NesQueries
+from pong.streams import BAND_COLOR, DIGIT_COLOR, DIGIT_H, DIGIT_T, DIGIT_W
 
 def header(w, h, ox, oy, fmt):
     return b"NIMG" + struct.pack("<IIiiB3x", w, h, ox, oy, fmt)
@@ -36,16 +38,16 @@ rows.append((2, 2, 1, 1, b64(bgr.tobytes())))
 mask = np.zeros((6, 8), np.uint8); mask[1:4, 1:4] = 255; mask[3:5, 5:7] = 255; mask[0, 7] = 255
 rows.append((3, 8, 6, 3, b64(mask.tobytes())))
 # 4: bgr24 40x28 seven-segment display showing 42 (gray digits on the band color), the Pong score geometry
-disp = np.zeros((28, 40, 3), np.uint8); disp[:] = pong.BAND_COLOR
-segs = pong.segment_rects(pong.DIGIT_W, pong.DIGIT_H, pong.DIGIT_T)
+disp = np.zeros((28, 40, 3), np.uint8); disp[:] = BAND_COLOR
+segs = segment_rects(DIGIT_W, DIGIT_H, DIGIT_T)
 for i, d in enumerate((4, 2)):
-    x0 = i * (pong.DIGIT_W + pong.DIGIT_T)
-    for s in pong.SEVEN_SEGMENT[d]:
+    x0 = i * (DIGIT_W + DIGIT_T)
+    for s in SEVEN_SEGMENT[d]:
         a, b, c, e = segs[s]
-        disp[b:e, x0 + a:x0 + c] = pong.DIGIT_COLOR
+        disp[b:e, x0 + a:x0 + c] = DIGIT_COLOR
 rows.append((4, 40, 28, 1, b64(disp.tobytes())))
-threshold = pong.NesQueries.score_threshold()
-assert pong.read_seven_segment(disp, (0, 0, 40, 28), 2, threshold) == 42
+threshold = NesQueries.score_threshold()
+assert read_seven_segment(disp, (0, 0, 40, 28), 2, threshold) == 42
 
 def img(i):
     r = rows[i - 1]
@@ -146,9 +148,9 @@ w(f"       IMAGE_READ_7SEG(IMAGE_FROM_RAW(FROM_BASE64(pixels), width, height, fm
 w(f"       IMAGE_READ_7SEG(IMAGE_FROM_RAW(FROM_BASE64(pixels), width, height, fmt), 0, 0, 41, 28, 2, {threshold}) AS outside")
 w("FROM images WHERE id = 4 INTO readings;")
 w("----")
-first = pong.read_seven_segment(disp, (0, 0, 18, 28), 1, threshold)
-second = pong.read_seven_segment(disp, (22, 0, 40, 28), 1, threshold)
-shifted = pong.read_seven_segment(disp, (9, 0, 27, 28), 1, threshold)
+first = read_seven_segment(disp, (0, 0, 18, 28), 1, threshold)
+second = read_seven_segment(disp, (22, 0, 40, 28), 1, threshold)
+shifted = read_seven_segment(disp, (9, 0, 27, 28), 1, threshold)
 w(f"4,42,{first},{second},{shifted},-1")
 target = Path(__file__).resolve().parents[3] / "nes-systests/function/image/Image.test"
 target.parent.mkdir(parents=True, exist_ok=True)

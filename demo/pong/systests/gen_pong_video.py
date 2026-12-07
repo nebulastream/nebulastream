@@ -18,17 +18,19 @@ import random, sys
 from pathlib import Path
 import av, cv2, numpy as np
 REPO = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(REPO / "demo/pong"))
-import pong
+sys.path.insert(0, str(REPO / "demo"))
+from pong.app import GOLDEN_CASES
+from pong.game import Ball, initial_state, read_seven_segment, Renderer
+from pong.spe.nes import NesQueries
+from pong.streams import Geometry, Params
 
-g = pong.Geometry()
-cfg = pong.Config()
-q = pong.NesQueries(cfg)
-renderer = pong.Renderer(g)
+g = Geometry()
+q = NesQueries(Params())
+renderer = Renderer(g)
 frames = []
-for name, c in pong.GOLDEN_CASES:
-    s = pong.initial_state(g, random.Random(0))
-    s.ball = pong.Ball(*(c["ball"] or (0.0, 0.0)), visible=c["ball"] is not None)
+for name, c in GOLDEN_CASES:
+    s = initial_state(g, random.Random(0))
+    s.ball = Ball(*(c["ball"] or (0.0, 0.0)), visible=c["ball"] is not None)
     s.p1.y, s.p2.y = c["p1"], c["p2"]
     s.score1, s.score2 = c["score"]
     frames.append((name, renderer.render(s).copy(), c["score"]))
@@ -73,8 +75,8 @@ thr = q.score_threshold()
 lines = []
 for i, (name, img, score) in enumerate(frames):
     b, p1, p2 = blob(img, params["ball"]), blob(img, params["p1"]), blob(img, params["p2"])
-    s1 = pong.read_seven_segment(img, g.score_rect(1), 2, thr)
-    s2 = pong.read_seven_segment(img, g.score_rect(2), 2, thr)
+    s1 = read_seven_segment(img, g.score_rect(1), 2, thr)
+    s2 = read_seven_segment(img, g.score_rect(2), 2, thr)
     assert (s1, s2) == score
     lines.append(f"{i} {b[0]} {b[1]} {b[2]} {p1[0]} {p1[2]} {p2[0]} {p2[2]} {s1} {s2}")
 

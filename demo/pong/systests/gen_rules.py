@@ -12,7 +12,7 @@
 
 """Generates the systests for the Pong demo's rules: Q2 + Q2b (ASOF self-join history, event rules), Q8 (running goal
 count with the shifted sliding window) and Q4 (reaction times), on crafted feature sequences. Expected values come from a
-Python version of the rules (for Q4, pong.Reactions), which also checks the scenes' intended results.
+Python version of the rules (for Q4, Reactions), which also checks the scenes' intended results.
 
 Run from the repository root: `uv run --no-project --with numpy --with av python demo/pong/systests/gen_rules.py`.
 """
@@ -21,8 +21,10 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(REPO / "demo" / "pong"))
-import pong  # noqa: E402
+sys.path.insert(0, str(REPO / "demo"))
+from pong.evaluation import reactions  # noqa: E402
+from pong.spe.nes import NesQueries  # noqa: E402
+from pong.streams import Params  # noqa: E402
 
 GAP = 4  # absent frames between scenes, so that no rule sees two scenes at once
 FEAT_DDL = (
@@ -162,7 +164,7 @@ def feat_source(rows):
 
 
 def main():
-    q = pong.NesQueries(pong.Config(nes="monitor", nes_score="count"))
+    q = NesQueries(Params(role="monitor", score="count"))
     rows = scenes()
     events = reference_events(rows, q)
     kinds = [(f, k, p) for f, k, p, _, _ in events]
@@ -235,8 +237,8 @@ def main():
 
     # Q4 over Q2, on its own scenes.
     rrows = reaction_scenes()
-    reactions = pong.reactions(rrows)
-    assert [(r["player"], r["frames"]) for r in reactions] == [(1, 3), (2, 4), (1, 2), (2, 5), (1, 3)], reactions
+    expected = reactions(rrows)
+    assert [(r["player"], r["frames"]) for r in expected] == [(1, 3), (2, 4), (1, 2), (2, 5), (1, 3)], expected
     q4 = q.q4_reaction().replace("FROM hist", f"FROM ({q2})").replace("INTO reaction_out", "INTO reaction")
     reaction = "\n".join(
         [
@@ -257,12 +259,12 @@ def main():
             "",
             q4 + ";",
             "----",
-            *[f"{r['player']} {r['turn_frame']} {r['frame']} {r['frames']}" for r in reactions],
+            *[f"{r['player']} {r['turn_frame']} {r['frame']} {r['frames']}" for r in expected],
             "",
         ]
     )
     (REPO / "nes-systests/operator/join/AsOfJoinPongReaction.test").write_text(reaction)
-    print("q4 reactions", reactions)
+    print("q4 reactions", expected)
 
 
 main()

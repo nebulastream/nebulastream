@@ -15,12 +15,14 @@ import random
 import pytest
 from conftest import playing_state
 
-import pong
+from pong.app import InputPublisher
+from pong.game import AiController, Bot, clamp, LatestInput, PlayerControl
+from pong.streams import Geometry
 
 
 def make_ai(geo, player=1, **kw):
     kw.setdefault("aim_error_px", 0.0)
-    return pong.AiController(player, geo, 30, random.Random(0), **kw)
+    return AiController(player, geo, 30, random.Random(0), **kw)
 
 
 def test_ai_moves_toward_the_intercept(geo):
@@ -47,7 +49,7 @@ def test_ai_sees_the_ball_late(geo):
 
 
 def test_ai_returns_to_center_and_resamples_aim(geo):
-    ai = pong.AiController(2, geo, 30, random.Random(0), reaction_ms=0, aim_error_px=20)
+    ai = AiController(2, geo, 30, random.Random(0), reaction_ms=0, aim_error_px=20)
     s = playing_state(geo, 300, 100, -300, 0)
     ai.observe(s, [])
     assert ai.target() == geo.center_y
@@ -60,7 +62,7 @@ def test_ai_returns_to_center_and_resamples_aim(geo):
 
 
 def test_latest_input_ignores_older_seq():
-    li = pong.LatestInput()
+    li = LatestInput()
     assert li.set(1, 5, "nes", 100)
     assert not li.set(-1, 4, "nes", 200)
     assert li.snapshot().action == 1
@@ -71,8 +73,8 @@ def test_latest_input_ignores_older_seq():
 
 
 def control(geo, mode):
-    li = pong.LatestInput()
-    pc = pong.PlayerControl(1, make_ai(geo, reaction_ms=0), li, external_stale_ms=1000, takeover_ms=500)
+    li = LatestInput()
+    pc = PlayerControl(1, make_ai(geo, reaction_ms=0), li, external_stale_ms=1000, takeover_ms=500)
     s = playing_state(geo, 300, 100, -300, 0, p1=300)
     s.p1.mode = mode
     pc.ai.observe(s, [])
@@ -102,7 +104,7 @@ def test_auto_takeover_and_ai_resumes(geo):
 
 
 def test_input_publisher_change_and_heartbeat():
-    pub = pong.InputPublisher(None, heartbeat_ms=100)
+    pub = InputPublisher(None, heartbeat_ms=100)
     assert pub.publish(0, 0, 0, "ai", -1)["seq"] == 1
     assert pub.publish(1, 33_000, 0, "ai", -1) is None
     rec = pub.publish(2, 66_000, 1, "keyboard", -1)
@@ -111,10 +113,10 @@ def test_input_publisher_change_and_heartbeat():
     assert pub.publish(5, 166_000, 1, "keyboard", -1)["seq"] == 3  # heartbeat
 
 
-@pytest.mark.parametrize("kind", pong.Bot.KINDS)
+@pytest.mark.parametrize("kind", Bot.KINDS)
 def test_bots_publish_inputs(geo, kind):
-    bot = pong.Bot(kind, 1, geo, 30, random.Random(0))
-    li = pong.LatestInput()
+    bot = Bot(kind, 1, geo, 30, random.Random(0))
+    li = LatestInput()
     s = playing_state(geo, 300, 100, -300, 0, p1=300)
     actions = set()
     for i in range(120):
@@ -122,10 +124,10 @@ def test_bots_publish_inputs(geo, kind):
         snap = li.snapshot()
         assert snap.source == "bot" and snap.recv_ts_us == i * 33_333
         actions.add(snap.action)
-        s.p1.y = pong.clamp(s.p1.y + snap.action * 12, geo.paddle_y_min, geo.paddle_y_max)
+        s.p1.y = clamp(s.p1.y + snap.action * 12, geo.paddle_y_min, geo.paddle_y_max)
     assert actions & {-1, 1}
 
 
 def test_unknown_bot():
     with pytest.raises(ValueError):
-        pong.Bot("cheater", 1, pong.Geometry(), 30, random.Random(0))
+        Bot("cheater", 1, Geometry(), 30, random.Random(0))

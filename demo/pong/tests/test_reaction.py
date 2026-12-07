@@ -13,7 +13,9 @@
 """Q4, reaction times: the definition in Python (Reactions, the truth side of eval and the reference for the SQL), Q4's
 shape, and how eval pairs NES's reactions with the truth's."""
 
-import pong
+from pong.evaluation import Evaluator, reactions
+from pong.spe.nes import NesQueries
+from pong.streams import Geometry, Params
 
 
 def rows(ball, p1, p2=None):
@@ -37,46 +39,46 @@ def starts_at(frame, n=20, y=260.0):
 
 
 def test_first_start_after_a_turn_is_the_reaction():
-    assert pong.reactions(rows(rally(), starts_at(12))) == [{"player": 1, "turn_frame": 9, "frame": 12, "frames": 3}]
+    assert reactions(rows(rally(), starts_at(12))) == [{"player": 1, "turn_frame": 9, "frame": 12, "frames": 3}]
 
 
 def test_a_start_before_the_turn_is_no_reaction():
-    assert pong.reactions(rows(rally(), starts_at(5))) == []
+    assert reactions(rows(rally(), starts_at(5))) == []
 
 
 def test_a_paddle_moving_at_the_turn_does_not_count():
     p1 = [260.0 + 12 * f for f in range(11)] + [380.0] * 5 + [380.0 + 12 * k for k in range(1, 5)]  # moving until frame 10
-    assert pong.reactions(rows(rally(), p1)) == []
+    assert reactions(rows(rally(), p1)) == []
 
 
 def test_only_the_first_start_counts():
     p1 = [260.0] * 11 + [272.0, 284.0] + [284.0] * 3 + [296.0, 308.0, 320.0, 332.0]  # starts at 11, stops, starts at 16
-    assert [r["frame"] for r in pong.reactions(rows(rally(), p1))] == [11]
+    assert [r["frame"] for r in reactions(rows(rally(), p1))] == [11]
 
 
 def test_a_turn_away_ends_the_chance():
     ball = rally(30, hit=8)[:15] + [rally(30, hit=8)[14] + 10 * k for k in range(1, 16)]  # back toward P2 from frame 15
-    assert pong.reactions(rows(ball, starts_at(20, 30))) == []
+    assert reactions(rows(ball, starts_at(20, 30))) == []
 
 
 def test_the_ball_leaving_ends_the_chance():
     ball = rally()[:14] + [None] * 6
-    assert pong.reactions(rows(ball, starts_at(16))) == []
+    assert reactions(rows(ball, starts_at(16))) == []
 
 
 def test_a_start_in_the_turns_own_frame_is_no_reaction_and_ends_the_chance():
     """P2 hits a ball that it did not need to move for, and starts back to the center in the frame of the turn."""
     p2 = [260.0] * 9 + [260.0 + 12 * k for k in range(1, 12)]
-    assert [r for r in pong.reactions(rows(rally(), still(), p2)) if r["player"] == 2] == []
+    assert [r for r in reactions(rows(rally(), still(), p2)) if r["player"] == 2] == []
 
 
 def test_a_serve_is_a_turn():
     ball = [None] * 5 + [320.0, 320.0] + [320.0 - 10 * k for k in range(1, 14)]  # shown at the center, then served left
-    assert pong.reactions(rows(ball, starts_at(10))) == [{"player": 1, "turn_frame": 7, "frame": 10, "frames": 3}]
+    assert reactions(rows(ball, starts_at(10))) == [{"player": 1, "turn_frame": 7, "frame": 10, "frames": 3}]
 
 
 def test_q4_asks_each_player_for_their_latest_event():
-    q = pong.NesQueries(pong.Config(nes="monitor"))
+    q = NesQueries(Params(role="monitor"))
     sql = q.q4_reaction()
     part1, part2 = sql.removesuffix(" INTO reaction_out").split(" UNION ")
     for p, part in ((1, part1), (2, part2)):
@@ -89,7 +91,7 @@ def test_q4_asks_each_player_for_their_latest_event():
 
 
 def test_eval_pairs_nes_reactions_with_the_truth():
-    ev = pong.Evaluator(pong.Geometry(), fps=30)
+    ev = Evaluator(Geometry(), fps=30)
     ev.truth_reactions = [{"player": 1, "turn_frame": 9, "frame": 12, "frames": 3}, {"player": 2, "turn_frame": 40, "frame": 44, "frames": 4}]
     ev.on_nes("reaction", {"player": 1, "turn_frame": 10, "frame": 12, "frames": 2}, recv_frame=13)
     ev.on_nes("reaction", {"player": 1, "turn_frame": 70, "frame": 73, "frames": 3}, recv_frame=74)

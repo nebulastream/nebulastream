@@ -21,7 +21,8 @@ from pathlib import Path
 
 import pytest
 
-import pong
+from pong.app import App, Config
+from pong.evaluation import Evaluator, load_run
 
 IMAGE = os.environ.get("PONG_NES_IMAGE")
 pytestmark = pytest.mark.skipif(not IMAGE or shutil.which("docker") is None, reason="set PONG_NES_IMAGE and have Docker to run")
@@ -31,11 +32,11 @@ def demo(tmp_path: Path, role: str, score: str, seconds: float) -> dict:
     pytest.importorskip("nebulastream")
     run = Path.home() / ".cache" / "pong-nes" / "test-run"
     shutil.rmtree(run, ignore_errors=True)
-    cfg = pong.Config(nes=role, nes_score=score, image=IMAGE, viewer=False, duration=seconds, p1="ai", p2="ai", record=run, quiet=True,
+    cfg = Config(nes=role, nes_score=score, image=IMAGE, viewer=False, duration=seconds, p1="ai", p2="ai", record=run, quiet=True,
                       port_base=int(os.environ.get("PONG_PORT_BASE", "17000")))
-    pong.App(cfg, with_nes=True, with_net=True).run()
-    ev = pong.Evaluator(cfg.geo)
-    pong.load_run(run, ev)
+    App(cfg, with_nes=True, with_net=True).run()
+    ev = Evaluator(cfg.geo)
+    load_run(run, ev)
     return ev.summary(settle_frames=60)
 
 
