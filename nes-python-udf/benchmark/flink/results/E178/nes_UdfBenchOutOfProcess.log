@@ -1,0 +1,26 @@
+clean                compile      nan ms  tiny   0.644 s  x10   4.763 s       27404 ns/row
+cleandate            compile      nan ms  tiny   0.643 s  x10   4.814 s        9565 ns/row
+converttoeuro        compile      nan ms  tiny   0.201 s  x10   0.233 s        7928 ns/row
+extractclass         compile      nan ms  tiny   0.690 s  x10   5.008 s        5864 ns/row
+extractcode          compile      nan ms  tiny   0.762 s  x10   5.352 s        6233 ns/row
+extractday           compile      nan ms  tiny   0.713 s  x10   4.211 s        8022 ns/row
+extractfunder        compile      nan ms  tiny   0.753 s  x10   5.074 s        5869 ns/row
+extractid            compile      nan ms  tiny   0.698 s  x10   5.140 s        6033 ns/row
+extractmonth         compile      nan ms  tiny   0.628 s  x10   4.320 s        8468 ns/row
+extractprojectid     compile      nan ms  tiny   0.836 s  x10   6.245 s        7347 ns/row
+extractyear          compile      nan ms  tiny   0.625 s  x10   4.236 s        8281 ns/row
+filterstopwords      compile      nan ms  tiny   1.429 s  x10  12.204 s       71071 ns/row
+frequentterms        compile      nan ms  tiny   1.420 s  x10  12.373 s       72251 ns/row
+jaccard              compile      nan ms  tiny   0.412 s  x10   2.368 s       13018 ns/row
+jpack                compile      nan ms  tiny   0.984 s  x10   8.020 s       16137 ns/row
+jsoncount            compile      nan ms  tiny   0.330 s  x10   1.458 s        7502 ns/row
+jsonparse            compile      nan ms  tiny   0.348 s  x10   1.685 s        6376 ns/row
+jsort                compile      nan ms  tiny   0.469 s  x10   2.688 s       14766 ns/row
+jsortvalues          compile      nan ms  tiny   0.559 s  x10   3.474 s       19396 ns/row
+keywords             compile      nan ms  tiny   1.718 s  x10  14.905 s       86983 ns/row
+log_10               compile      nan ms  tiny   0.183 s  x10   0.170 s       -3252 ns/row
+lowerize             compile      nan ms  tiny   0.676 s  x10   4.819 s        9501 ns/row
+removeshortterms     compile      nan ms  tiny   0.536 s  x10   3.336 s       18633 ns/row
+stem                 compile      nan ms  tiny  32.588 s  x10 326.322 s     1937492 ns/row
+addnoise             compile      nan ms  tiny   0.473 s  x10   3.556 s        7070 ns/row
+return code 0
