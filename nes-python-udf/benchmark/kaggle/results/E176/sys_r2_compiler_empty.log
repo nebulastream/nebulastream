@@ -1,0 +1,759 @@
+Find the log at: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/cmake-build-relwithdebinfo-libstdcxx-none/nes-systests/SystemTest_2026-12-07_11-23-30.010649043_3916459.log
+Skipping file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/PythonUdfInlineBridgeComparison.test because it is part of the {"large"} excluded groups (from --exclude-groups)
+Skipping file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/StreamUDFBench/StreamUDFBenchScalar.test because it is part of the {"large"} excluded groups (from --exclude-groups)
+Skipping file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/StreamUDFBench/StreamUDFBenchNumba.test because it is part of the {"large"} excluded groups (from --exclude-groups)
+Skipping file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/StreamUDFBench/StreamUDFBenchScalarUdfs.test because it is part of the {"large"} excluded groups (from --exclude-groups)
+Skipping file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/CodonNestedUdfsLarge.test because it is part of the {"large"} excluded groups (from --exclude-groups)
+Skipping file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/PythonUdfBridgeComparison.test because it is part of the {"large"} excluded groups (from --exclude-groups)
+Skipping file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/PythonUDFNexmark.test because it is part of the {"large"} excluded groups (from --exclude-groups)
+Skipping file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/PythonUdfLogisticScoreLarge.test because it is part of the {"large"} excluded groups (from --exclude-groups)
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/CodonFunctionLocalImport.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/CodonAggregateUdf.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/UnicodeStr.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/PythonUdfProcessLargeValues.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/CodonJsonResult.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/CPythonUdfBridgeClause.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/UnicodeCaseMixed.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/PythonUdfVenv.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/CodonUdf.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/CodonModelPipelineTitanic.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/PythonUdfOutOfProcess.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b46[PythonUDF] Sizes of '__nes_python_udf_registered_0': Codon IR nodes 2437, base bitcode 237296 bytes, needed base cells 1 of 1; functions/instructions: cell 584/5801, linked 752/7317, kept 536/6474, after O1 33/1133; ms: base link 14.161, finish 3.147, rest of link 1.651, keep only used 1.033, O1 188.132
+[PythonUDF] Compiled '__nes_python_udf_registered_0' with Codon in 2304.160 ms (mutex wait: 0.000 ms, parse: 308.230 ms, compile: 204.048 ms, LLVM optimize: 189.165 ms, cleanup: 10.712 ms, bitcode: 11.007 ms; debug source: '/tmp/nes-python-udf-sources/8b87901543ee8874.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_0' in ms: prepare 219.621, setup 827.471, parse 308.230, IR passes 145.947, LLVM IR 39.143, link 18.958, LLVM optimize 189.165, Codon bitcode 5.652, restore 63.221, extend base 446.710, read bitcode 12.955, cleanup 10.712, bitcode 11.007
+[PythonUDF] Sizes of '__nes_python_udf_registered_1': Codon IR nodes 2438, base bitcode 596944 bytes, needed base cells 2 of 2; functions/instructions: cell 584/5814, linked 1048/11230, kept 764/9663, after O1 35/1157; ms: base link 34.351, finish 3.573, rest of link 2.082, keep only used 1.528, O1 295.684
+[PythonUDF] Compiled '__nes_python_udf_registered_1' with Codon in 569.236 ms (mutex wait: 0.000 ms, parse: 49.620 ms, compile: 125.835 ms, LLVM optimize: 297.212 ms, cleanup: 10.670 ms, bitcode: 13.297 ms; debug source: '/tmp/nes-python-udf-sources/7839d190716256cf.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_1' in ms: prepare 0.230, setup 0.000, parse 49.620, IR passes 48.228, LLVM IR 37.600, link 40.006, LLVM optimize 297.212, Codon bitcode 6.172, restore 43.021, extend base 0.000, read bitcode 14.951, cleanup 10.670, bitcode 13.297
+[PythonUDF] Sizes of '__nes_python_udf_registered_2': Codon IR nodes 2310, base bitcode 596944 bytes, needed base cells 1 of 2; functions/instructions: cell 548/5083, linked 1012/10499, kept 421/4995, after O1 20/844; ms: base link 35.909, finish 3.574, rest of link 1.606, keep only used 2.418, O1 132.777
+[PythonUDF] Compiled '__nes_python_udf_registered_2' with Codon in 336.716 ms (mutex wait: 0.000 ms, parse: 26.739 ms, compile: 108.225 ms, LLVM optimize: 135.195 ms, cleanup: 8.074 ms, bitcode: 9.896 ms; debug source: '/tmp/nes-python-udf-sources/aeb7ddc2db8e1a24.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_2' in ms: prepare 0.219, setup 0.000, parse 26.739, IR passes 32.621, LLVM IR 34.515, link 41.089, LLVM optimize 135.195, Codon bitcode 4.449, restore 25.029, extend base 0.000, read bitcode 12.084, cleanup 8.074, bitcode 9.896
+[PythonUDF] Sizes of '__nes_python_udf_registered_3': Codon IR nodes 2415, base bitcode 596944 bytes, needed base cells 2 of 2; functions/instructions: cell 576/5735, linked 1040/11151, kept 756/9584, after O1 28/1086; ms: base link 38.410, finish 3.224, rest of link 2.049, keep only used 1.462, O1 284.680
+[PythonUDF] Compiled '__nes_python_udf_registered_3' with Codon in 530.455 ms (mutex wait: 0.000 ms, parse: 44.708 ms, compile: 124.082 ms, LLVM optimize: 286.142 ms, cleanup: 10.022 ms, bitcode: 12.212 ms; debug source: '/tmp/nes-python-udf-sources/95d78997f13b065e.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_3' in ms: prepare 0.215, setup 0.000, parse 44.708, IR passes 43.497, LLVM IR 36.902, link 43.683, LLVM optimize 286.142, Codon bitcode 5.840, restore 25.691, extend base 0.000, read bitcode 14.325, cleanup 10.022, bitcode 12.212
+[PythonUDF] Sizes of '__nes_python_udf_registered_4': Codon IR nodes 2440, base bitcode 596944 bytes, needed base cells 2 of 2; functions/instructions: cell 585/5810, linked 1049/11226, kept 765/9659, after O1 35/1152; ms: base link 38.430, finish 3.618, rest of link 2.022, keep only used 1.515, O1 297.663
+[PythonUDF] Compiled '__nes_python_udf_registered_4' with Codon in 603.189 ms (mutex wait: 0.000 ms, parse: 50.603 ms, compile: 126.144 ms, LLVM optimize: 299.177 ms, cleanup: 10.762 ms, bitcode: 12.791 ms; debug source: '/tmp/nes-python-udf-sources/7d02f906741ca738.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_4' in ms: prepare 0.213, setup 0.000, parse 50.603, IR passes 44.850, LLVM IR 37.224, link 44.070, LLVM optimize 299.177, Codon bitcode 5.948, restore 74.539, extend base 0.000, read bitcode 14.938, cleanup 10.762, bitcode 12.791
+[PythonUDF] Sizes of '__nes_python_udf_registered_5': Codon IR nodes 2392, base bitcode 596944 bytes, needed base cells 2 of 2; functions/instructions: cell 567/5648, linked 1031/11064, kept 748/9543, after O1 25/1076; ms: base link 37.394, finish 3.098, rest of link 1.943, keep only used 1.491, O1 283.943
+[PythonUDF] Compiled '__nes_python_udf_registered_5' with Codon in 527.576 ms (mutex wait: 0.000 ms, parse: 44.406 ms, compile: 122.417 ms, LLVM optimize: 285.434 ms, cleanup: 9.960 ms, bitcode: 11.640 ms; debug source: '/tmp/nes-python-udf-sources/9bcfc47eca1b0b2b.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_5' in ms: prepare 0.247, setup 0.000, parse 44.406, IR passes 43.981, LLVM IR 36.001, link 42.435, LLVM optimize 285.434, Codon bitcode 5.562, restore 25.991, extend base 0.000, read bitcode 14.276, cleanup 9.960, bitcode 11.640
+[PythonUDF] Sizes of '__nes_python_udf_registered_7': Codon IR nodes 2310, base bitcode 596944 bytes, needed base cells 1 of 2; functions/instructions: cell 548/5083, linked 1012/10499, kept 421/4995, after O1 20/844; ms: base link 36.767, finish 3.548, rest of link 1.546, keep only used 2.423, O1 132.778
+[PythonUDF] Compiled '__nes_python_udf_registered_7' with Codon in 333.310 ms (mutex wait: 0.001 ms, parse: 25.477 ms, compile: 105.689 ms, LLVM optimize: 135.201 ms, cleanup: 7.841 ms, bitcode: 9.433 ms; debug source: '/tmp/nes-python-udf-sources/acb525c0d932b241.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_7' in ms: prepare 0.290, setup 0.000, parse 25.477, IR passes 30.248, LLVM IR 33.580, link 41.861, LLVM optimize 135.201, Codon bitcode 4.488, restore 26.292, extend base 0.000, read bitcode 11.775, cleanup 7.841, bitcode 9.433
+[PythonUDF] Sizes of '__nes_python_udf_registered_8': Codon IR nodes 2310, base bitcode 596944 bytes, needed base cells 1 of 2; functions/instructions: cell 545/5138, linked 1009/10554, kept 419/5056, after O1 20/891; ms: base link 37.094, finish 3.531, rest of link 1.479, keep only used 2.327, O1 145.429
+[PythonUDF] Compiled '__nes_python_udf_registered_8' with Codon in 350.402 ms (mutex wait: 0.000 ms, parse: 27.059 ms, compile: 106.388 ms, LLVM optimize: 147.756 ms, cleanup: 8.269 ms, bitcode: 10.043 ms; debug source: '/tmp/nes-python-udf-sources/ee59ae60b68d86fc.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_8' in ms: prepare 0.215, setup 0.000, parse 27.059, IR passes 31.489, LLVM IR 32.795, link 42.104, LLVM optimize 147.756, Codon bitcode 4.759, restore 26.962, extend base 0.000, read bitcode 12.402, cleanup 8.269, bitcode 10.043
+[PythonUDF] Sizes of '__nes_python_udf_registered_9': Codon IR nodes 2491, base bitcode 596944 bytes, needed base cells 1 of 2; functions/instructions: cell 594/6887, linked 1058/12303, kept 482/6868, after O1 20/951; ms: base link 39.179, finish 3.785, rest of link 1.952, keep only used 2.348, O1 212.569
+[PythonUDF] Compiled '__nes_python_udf_registered_9' with Codon in 597.854 ms (mutex wait: 0.000 ms, parse: 92.067 ms, compile: 196.565 ms, LLVM optimize: 214.917 ms, cleanup: 9.315 ms, bitcode: 11.792 ms; debug source: '/tmp/nes-python-udf-sources/0b1406aefea6508d.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_9' in ms: prepare 0.217, setup 0.000, parse 92.067, IR passes 110.434, LLVM IR 41.214, link 44.917, LLVM optimize 214.917, Codon bitcode 5.359, restore 46.196, extend base 0.000, read bitcode 13.953, cleanup 9.315, bitcode 11.792
+[PythonUDF] Sizes of '__nes_python_udf_registered_10': Codon IR nodes 2391, base bitcode 596944 bytes, needed base cells 2 of 2; functions/instructions: cell 567/5644, linked 1031/11060, kept 748/9539, after O1 25/1075; ms: base link 37.393, finish 3.292, rest of link 1.989, keep only used 1.476, O1 285.595
+[PythonUDF] Compiled '__nes_python_udf_registered_10' with Codon in 526.851 ms (mutex wait: 0.000 ms, parse: 42.095 ms, compile: 121.243 ms, LLVM optimize: 287.071 ms, cleanup: 9.813 ms, bitcode: 12.111 ms; debug source: '/tmp/nes-python-udf-sources/1db1ac239b1c6e00.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_10' in ms: prepare 0.213, setup 0.000, parse 42.095, IR passes 43.370, LLVM IR 35.200, link 42.674, LLVM optimize 287.071, Codon bitcode 5.535, restore 26.978, extend base 0.000, read bitcode 14.279, cleanup 9.813, bitcode 12.111
+[PythonUDF] Sizes of '__nes_python_aggregate_udf_registered_11': Codon IR nodes 5541, base bitcode 596944 bytes, needed base cells 1 of 2; functions/instructions: cell 1250/13034, linked 1714/18450, kept 1027/12516, after O1 86/1221; ms: base link 42.126, finish 5.261, rest of link 4.873, keep only used 3.568, O1 314.045
+[PythonUDF] Compiled '__nes_python_aggregate_udf_registered_11' with Codon in 6192.145 ms (mutex wait: 0.000 ms, parse: 2364.149 ms, compile: 479.746 ms, LLVM optimize: 317.612 ms, cleanup: 11.272 ms, bitcode: 12.247 ms; debug source: '/tmp/nes-python-udf-sources/e12d5dc91bd1385c.py')
+[PythonUDF] Phases of '__nes_python_aggregate_udf_registered_11' in ms: prepare 0.241, setup 0.000, parse 2364.149, IR passes 316.879, LLVM IR 110.607, link 52.260, LLVM optimize 317.612, Codon bitcode 6.707, restore 146.876, extend base 2822.393, read bitcode 15.158, cleanup 11.272, bitcode 12.247
+[PythonUDF] Sizes of '__nes_python_aggregate_udf_registered_12': Codon IR nodes 5262, base bitcode 1553128 bytes, needed base cells 1 of 3; functions/instructions: cell 1179/11706, linked 2403/26457, kept 445/5394, after O1 13/815; ms: base link 101.591, finish 6.721, rest of link 5.031, keep only used 9.159, O1 164.486
+[PythonUDF] Compiled '__nes_python_aggregate_udf_registered_12' with Codon in 599.025 ms (mutex wait: 0.000 ms, parse: 39.076 ms, compile: 265.420 ms, LLVM optimize: 173.644 ms, cleanup: 8.943 ms, bitcode: 10.886 ms; debug source: '/tmp/nes-python-udf-sources/cfe4e2082bb87403.py')
+[PythonUDF] Phases of '__nes_python_aggregate_udf_registered_12' in ms: prepare 0.235, setup 0.000, parse 39.076, IR passes 48.536, LLVM IR 103.542, link 113.342, LLVM optimize 173.644, Codon bitcode 4.979, restore 59.000, extend base 0.000, read bitcode 13.806, cleanup 8.943, bitcode 10.886
+[PythonUDF] Sizes of '__nes_python_aggregate_udf_registered_13': Codon IR nodes 5680, base bitcode 1553128 bytes, needed base cells 1 of 3; functions/instructions: cell 1258/15612, linked 2482/30363, kept 537/9344, after O1 19/2064; ms: base link 116.294, finish 6.910, rest of link 5.770, keep only used 8.912, O1 313.558
+[PythonUDF] Compiled '__nes_python_aggregate_udf_registered_13' with Codon in 1097.376 ms (mutex wait: 0.000 ms, parse: 173.990 ms, compile: 437.709 ms, LLVM optimize: 322.470 ms, cleanup: 16.804 ms, bitcode: 18.542 ms; debug source: '/tmp/nes-python-udf-sources/29289e8e18e1e4b2.py')
+[PythonUDF] Phases of '__nes_python_aggregate_udf_registered_13' in ms: prepare 0.232, setup 0.000, parse 173.990, IR passes 197.535, LLVM IR 111.200, link 128.974, LLVM optimize 322.470, Codon bitcode 8.468, restore 72.683, extend base 0.000, read bitcode 22.190, cleanup 16.804, bitcode 18.542
+[PythonUDF] Sizes of '__nes_python_aggregate_udf_registered_14': Codon IR nodes 5943, base bitcode 1553128 bytes, needed base cells 2 of 3; functions/instructions: cell 1328/15085, linked 2552/29836, kept 1344/18084, after O1 97/2323; ms: base link 115.483, finish 6.984, rest of link 7.354, keep only used 6.494, O1 525.431
+[PythonUDF] Compiled '__nes_python_aggregate_udf_registered_14' with Codon in 1344.641 ms (mutex wait: 0.000 ms, parse: 177.772 ms, compile: 419.369 ms, LLVM optimize: 531.925 ms, cleanup: 21.757 ms, bitcode: 26.292 ms; debug source: '/tmp/nes-python-udf-sources/6d90bce4fcc7aec0.py')
+[PythonUDF] Phases of '__nes_python_aggregate_udf_registered_14' in ms: prepare 0.243, setup 0.000, parse 177.772, IR passes 175.800, LLVM IR 113.749, link 129.820, LLVM optimize 531.925, Codon bitcode 11.251, restore 97.696, extend base 0.000, read bitcode 30.617, cleanup 21.757, bitcode 26.292
+[PythonUDF] Sizes of '__nes_python_aggregate_udf_registered_15': Codon IR nodes 5289, base bitcode 1553128 bytes, needed base cells 1 of 3; functions/instructions: cell 1188/11821, linked 2412/26572, kept 444/5408, after O1 6/156; ms: base link 102.189, finish 6.700, rest of link 4.917, keep only used 9.436, O1 158.279
+[PythonUDF] Compiled '__nes_python_aggregate_udf_registered_15' with Codon in 583.444 ms (mutex wait: 0.001 ms, parse: 48.034 ms, compile: 260.073 ms, LLVM optimize: 167.715 ms, cleanup: 3.672 ms, bitcode: 4.959 ms; debug source: '/tmp/nes-python-udf-sources/906cdfbca76604bf.py')
+[PythonUDF] Phases of '__nes_python_aggregate_udf_registered_15' in ms: prepare 0.271, setup 0.000, parse 48.034, IR passes 45.481, LLVM IR 100.786, link 113.805, LLVM optimize 167.715, Codon bitcode 2.170, restore 67.481, extend base 0.000, read bitcode 6.560, cleanup 3.672, bitcode 4.959
+[PythonUDF] Sizes of '__nes_python_aggregate_udf_registered_16': Codon IR nodes 5814, base bitcode 1553128 bytes, needed base cells 2 of 3; functions/instructions: cell 1314/14865, linked 2538/29616, kept 1422/19846, after O1 94/1843; ms: base link 115.603, finish 6.925, rest of link 7.464, keep only used 5.975, O1 620.143
+[PythonUDF] Compiled '__nes_python_aggregate_udf_registered_16' with Codon in 1368.277 ms (mutex wait: 0.000 ms, parse: 146.074 ms, compile: 423.399 ms, LLVM optimize: 626.118 ms, cleanup: 18.371 ms, bitcode: 22.471 ms; debug source: '/tmp/nes-python-udf-sources/231e08d031607db0.py')
+[PythonUDF] Phases of '__nes_python_aggregate_udf_registered_16' in ms: prepare 0.218, setup 0.000, parse 146.074, IR passes 180.612, LLVM IR 112.794, link 129.993, LLVM optimize 626.118, Codon bitcode 9.491, restore 67.702, extend base 0.000, read bitcode 26.239, cleanup 18.371, bitcode 22.471
+[PythonUDF] Sizes of '__nes_python_table_udf_registered_17': Codon IR nodes 5447, base bitcode 1553128 bytes, needed base cells 2 of 3; functions/instructions: cell 1216/12409, linked 2440/27160, kept 1317/17285, after O1 97/2019; ms: base link 109.256, finish 7.236, rest of link 6.657, keep only used 6.049, O1 475.599
+[PythonUDF] Compiled '__nes_python_table_udf_registered_17' with Codon in 1039.694 ms (mutex wait: 0.001 ms, parse: 99.485 ms, compile: 301.182 ms, LLVM optimize: 481.648 ms, cleanup: 4.157 ms, bitcode: 11.174 ms; debug source: '/tmp/nes-python-udf-sources/8f3eee950f5fe297.py')
+[PythonUDF] Phases of '__nes_python_table_udf_registered_17' in ms: prepare 0.247, setup 0.000, parse 99.485, IR passes 77.558, LLVM IR 100.475, link 123.149, LLVM optimize 481.648, Codon bitcode 9.817, restore 80.961, extend base 0.000, read bitcode 25.429, cleanup 4.157, bitcode 11.174
+[PythonUDF] Sizes of '__nes_python_udf_registered_18': Codon IR nodes 5181, base bitcode 1553128 bytes, needed base cells 1 of 3; functions/instructions: cell 1148/11291, linked 2372/26042, kept 408/4939, after O1 6/88; ms: base link 104.023, finish 6.407, rest of link 4.851, keep only used 9.423, O1 136.593
+[PythonUDF] Compiled '__nes_python_udf_registered_18' with Codon in 508.574 ms (mutex wait: 0.001 ms, parse: 24.133 ms, compile: 244.266 ms, LLVM optimize: 146.016 ms, cleanup: 2.106 ms, bitcode: 2.524 ms; debug source: '/tmp/nes-python-udf-sources/b4e545c3d77fc648.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_18' in ms: prepare 0.263, setup 0.000, parse 24.133, IR passes 33.452, LLVM IR 95.533, link 115.281, LLVM optimize 146.016, Codon bitcode 1.167, restore 63.565, extend base 0.000, read bitcode 3.398, cleanup 2.106, bitcode 2.524
+[PythonUDF] Sizes of '__nes_python_aggregate_udf_registered_19': Codon IR nodes 5882, base bitcode 1553128 bytes, needed base cells 2 of 3; functions/instructions: cell 1312/14772, linked 2536/29523, kept 1330/17784, after O1 97/2312; ms: base link 115.682, finish 6.934, rest of link 7.207, keep only used 6.399, O1 534.796
+[PythonUDF] Compiled '__nes_python_aggregate_udf_registered_19' with Codon in 1341.933 ms (mutex wait: 0.000 ms, parse: 170.918 ms, compile: 409.135 ms, LLVM optimize: 541.195 ms, cleanup: 21.862 ms, bitcode: 26.057 ms; debug source: '/tmp/nes-python-udf-sources/57b8c208e7f0445a.py')
+[PythonUDF] Phases of '__nes_python_aggregate_udf_registered_19' in ms: prepare 0.230, setup 0.000, parse 170.918, IR passes 165.380, LLVM IR 113.932, link 129.823, LLVM optimize 541.195, Codon bitcode 11.772, restore 104.216, extend base 0.000, read bitcode 30.103, cleanup 21.862, bitcode 26.057
+[PythonUDF] Sizes of '__nes_python_udf_registered_20': Codon IR nodes 5396, base bitcode 1553128 bytes, needed base cells 1 of 3; functions/instructions: cell 1205/12878, linked 2429/27629, kept 567/8519, after O1 20/2202; ms: base link 111.468, finish 7.863, rest of link 5.402, keep only used 8.469, O1 348.851
+[PythonUDF] Compiled '__nes_python_udf_registered_20' with Codon in 882.534 ms (mutex wait: 0.000 ms, parse: 72.731 ms, compile: 300.771 ms, LLVM optimize: 357.320 ms, cleanup: 15.839 ms, bitcode: 17.549 ms; debug source: '/tmp/nes-python-udf-sources/917c48cdb06a1013.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_20' in ms: prepare 0.231, setup 0.000, parse 72.731, IR passes 76.083, LLVM IR 99.955, link 124.733, LLVM optimize 357.320, Codon bitcode 8.237, restore 65.350, extend base 0.000, read bitcode 20.845, cleanup 15.839, bitcode 17.549
+[PythonUDF] Sizes of '__nes_python_udf_registered_21': Codon IR nodes 5405, base bitcode 1553128 bytes, needed base cells 1 of 3; functions/instructions: cell 1199/12884, linked 2423/27635, kept 486/6694, after O1 17/1664; ms: base link 114.225, finish 7.892, rest of link 5.297, keep only used 8.872, O1 295.221
+[PythonUDF] Compiled '__nes_python_udf_registered_21' with Codon in 830.079 ms (mutex wait: 0.000 ms, parse: 64.676 ms, compile: 291.620 ms, LLVM optimize: 304.094 ms, cleanup: 13.552 ms, bitcode: 15.116 ms; debug source: '/tmp/nes-python-udf-sources/3cb54d31394876b4.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_21' in ms: prepare 0.235, setup 0.000, parse 64.676, IR passes 67.715, LLVM IR 96.492, link 127.413, LLVM optimize 304.094, Codon bitcode 7.131, restore 90.862, extend base 0.000, read bitcode 17.825, cleanup 13.552, bitcode 15.116
+[PythonUDF] Sizes of '__nes_python_udf_registered_22': Codon IR nodes 5499, base bitcode 1553128 bytes, needed base cells 1 of 3; functions/instructions: cell 1220/14032, linked 2444/28783, kept 505/7773, after O1 14/1767; ms: base link 114.912, finish 7.868, rest of link 5.349, keep only used 8.753, O1 388.990
+[PythonUDF] Compiled '__nes_python_udf_registered_22' with Codon in 1010.450 ms (mutex wait: 0.000 ms, parse: 89.838 ms, compile: 373.332 ms, LLVM optimize: 397.743 ms, cleanup: 14.601 ms, bitcode: 16.720 ms; debug source: '/tmp/nes-python-udf-sources/5147137a2c12496e.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_22' in ms: prepare 0.226, setup 0.000, parse 89.838, IR passes 142.767, LLVM IR 102.436, link 128.129, LLVM optimize 397.743, Codon bitcode 7.831, restore 66.359, extend base 0.000, read bitcode 20.197, cleanup 14.601, bitcode 16.720
+[PythonUDF] Sizes of '__nes_python_udf_registered_23': Codon IR nodes 5575, base bitcode 1553128 bytes, needed base cells 1 of 3; functions/instructions: cell 1228/15646, linked 2452/30397, kept 587/11266, after O1 21/3101; ms: base link 115.234, finish 8.064, rest of link 6.041, keep only used 8.533, O1 401.029
+[PythonUDF] Compiled '__nes_python_udf_registered_23' with Codon in 1210.081 ms (mutex wait: 0.000 ms, parse: 156.763 ms, compile: 474.380 ms, LLVM optimize: 409.562 ms, cleanup: 20.049 ms, bitcode: 20.903 ms; debug source: '/tmp/nes-python-udf-sources/ba75cd59114fafa5.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_23' in ms: prepare 0.232, setup 0.000, parse 156.763, IR passes 237.616, LLVM IR 107.426, link 129.339, LLVM optimize 409.562, Codon bitcode 10.897, restore 67.275, extend base 0.000, read bitcode 24.495, cleanup 20.049, bitcode 20.903
+[PythonUDF] Sizes of '__nes_python_udf_registered_24': Codon IR nodes 5600, base bitcode 1553128 bytes, needed base cells 1 of 3; functions/instructions: cell 1229/15941, linked 2453/30692, kept 522/9917, after O1 21/3260; ms: base link 116.015, finish 7.992, rest of link 6.187, keep only used 8.883, O1 463.611
+[PythonUDF] Compiled '__nes_python_udf_registered_24' with Codon in 1257.050 ms (mutex wait: 0.000 ms, parse: 141.677 ms, compile: 467.911 ms, LLVM optimize: 472.493 ms, cleanup: 20.808 ms, bitcode: 22.948 ms; debug source: '/tmp/nes-python-udf-sources/c4f0ad8b6d53d7d0.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_24' in ms: prepare 0.241, setup 0.000, parse 141.677, IR passes 231.209, LLVM IR 106.509, link 130.194, LLVM optimize 472.493, Codon bitcode 10.874, restore 68.448, extend base 0.000, read bitcode 26.096, cleanup 20.808, bitcode 22.948
+[PythonUDF] Sizes of '__nes_python_udf_registered_25': Codon IR nodes 5387, base bitcode 1553128 bytes, needed base cells 1 of 3; functions/instructions: cell 1188/12803, linked 2412/27554, kept 490/6840, after O1 18/1404; ms: base link 111.384, finish 16.041, rest of link 5.300, keep only used 9.604, O1 241.943
+[PythonUDF] Compiled '__nes_python_udf_registered_25' with Codon in 818.900 ms (mutex wait: 0.000 ms, parse: 64.412 ms, compile: 315.245 ms, LLVM optimize: 251.548 ms, cleanup: 13.611 ms, bitcode: 15.719 ms; debug source: '/tmp/nes-python-udf-sources/48ce289fe0f5020d.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_25' in ms: prepare 0.261, setup 0.000, parse 64.412, IR passes 76.238, LLVM IR 106.282, link 132.725, LLVM optimize 251.548, Codon bitcode 7.139, restore 108.490, extend base 0.000, read bitcode 18.991, cleanup 13.611, bitcode 15.719
+[PythonUDF] Sizes of '__nes_python_udf_registered_26': Codon IR nodes 5810, base bitcode 1553128 bytes, needed base cells 1 of 3; functions/instructions: cell 1289/16677, linked 2513/31428, kept 646/12289, after O1 31/3929; ms: base link 115.799, finish 8.202, rest of link 6.339, keep only used 8.738, O1 614.299
+[PythonUDF] Compiled '__nes_python_udf_registered_26' with Codon in 1510.081 ms (mutex wait: 0.001 ms, parse: 177.768 ms, compile: 499.684 ms, LLVM optimize: 623.037 ms, cleanup: 28.818 ms, bitcode: 30.931 ms; debug source: '/tmp/nes-python-udf-sources/83366e6d007d8967.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_26' in ms: prepare 0.267, setup 0.000, parse 177.768, IR passes 254.122, LLVM IR 115.222, link 130.340, LLVM optimize 623.037, Codon bitcode 14.408, restore 70.997, extend base 0.000, read bitcode 35.696, cleanup 28.818, bitcode 30.931
+[PythonUDF] Sizes of '__nes_python_udf_registered_27': Codon IR nodes 6126, base bitcode 1553128 bytes, needed base cells 2 of 3; functions/instructions: cell 1359/18387, linked 2583/33138, kept 1481/23431, after O1 117/5796; ms: base link 115.902, finish 8.271, rest of link 8.769, keep only used 6.257, O1 1313.416
+[PythonUDF] Compiled '__nes_python_udf_registered_27' with Codon in 2474.789 ms (mutex wait: 0.001 ms, parse: 242.563 ms, compile: 595.192 ms, LLVM optimize: 1319.672 ms, cleanup: 46.652 ms, bitcode: 50.532 ms; debug source: '/tmp/nes-python-udf-sources/e538c5255569a539.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_27' in ms: prepare 0.273, setup 0.000, parse 242.563, IR passes 332.038, LLVM IR 130.211, link 132.942, LLVM optimize 1319.672, Codon bitcode 24.130, restore 97.453, extend base 0.000, read bitcode 59.470, cleanup 46.652, bitcode 50.532
+[PythonUDF] Sizes of '__nes_python_udf_registered_28': Codon IR nodes 5584, base bitcode 1553128 bytes, needed base cells 1 of 3; functions/instructions: cell 1238/14246, linked 2462/28997, kept 597/9816, after O1 22/3365; ms: base link 113.637, finish 8.089, rest of link 5.835, keep only used 8.869, O1 668.118
+[PythonUDF] Compiled '__nes_python_udf_registered_28' with Codon in 1342.175 ms (mutex wait: 0.000 ms, parse: 99.445 ms, compile: 364.043 ms, LLVM optimize: 676.987 ms, cleanup: 22.774 ms, bitcode: 24.995 ms; debug source: '/tmp/nes-python-udf-sources/7fedfc87da9c794e.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_28' in ms: prepare 0.353, setup 0.000, parse 99.445, IR passes 130.734, LLVM IR 105.747, link 127.561, LLVM optimize 676.987, Codon bitcode 11.821, restore 85.944, extend base 0.000, read bitcode 27.606, cleanup 22.774, bitcode 24.995
+[PythonUDF] Sizes of '__nes_python_udf_registered_29': Codon IR nodes 5465, base bitcode 1553128 bytes, needed base cells 1 of 3; functions/instructions: cell 1241/12718, linked 2465/27469, kept 523/6674, after O1 18/1283; ms: base link 115.531, finish 6.497, rest of link 5.428, keep only used 9.547, O1 209.378
+[PythonUDF] Compiled '__nes_python_udf_registered_29' with Codon in 1507.921 ms (mutex wait: 0.000 ms, parse: 103.273 ms, compile: 334.029 ms, LLVM optimize: 218.925 ms, cleanup: 12.493 ms, bitcode: 14.548 ms; debug source: '/tmp/nes-python-udf-sources/33dfd3b5a184ed78.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_29' in ms: prepare 0.282, setup 0.000, parse 103.273, IR passes 87.808, LLVM IR 118.765, link 127.456, LLVM optimize 218.925, Codon bitcode 7.801, restore 74.955, extend base 698.650, read bitcode 19.223, cleanup 12.493, bitcode 14.548
+[PythonUDF] Sizes of '__nes_python_udf_registered_30': Codon IR nodes 5473, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1237/12851, linked 2469/27644, kept 517/6781, after O1 15/1417; ms: base link 116.558, finish 6.527, rest of link 5.440, keep only used 9.278, O1 230.665
+[PythonUDF] Compiled '__nes_python_udf_registered_30' with Codon in 806.483 ms (mutex wait: 0.000 ms, parse: 70.664 ms, compile: 329.201 ms, LLVM optimize: 239.943 ms, cleanup: 15.907 ms, bitcode: 19.590 ms; debug source: '/tmp/nes-python-udf-sources/f7dc47c8fab43e42.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_30' in ms: prepare 0.272, setup 0.000, parse 70.664, IR passes 94.516, LLVM IR 106.161, link 128.525, LLVM optimize 239.943, Codon bitcode 8.323, restore 72.371, extend base 0.000, read bitcode 24.309, cleanup 15.907, bitcode 19.590
+[PythonUDF] Sizes of '__nes_python_udf_registered_31': Codon IR nodes 5505, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1242/13152, linked 2474/27945, kept 517/7020, after O1 17/1621; ms: base link 109.106, finish 6.825, rest of link 5.699, keep only used 8.950, O1 234.530
+[PythonUDF] Compiled '__nes_python_udf_registered_31' with Codon in 820.596 ms (mutex wait: 0.001 ms, parse: 84.562 ms, compile: 323.975 ms, LLVM optimize: 243.481 ms, cleanup: 16.546 ms, bitcode: 19.918 ms; debug source: '/tmp/nes-python-udf-sources/3f3b64f26a4a0927.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_31' in ms: prepare 0.256, setup 0.000, parse 84.562, IR passes 98.484, LLVM IR 103.862, link 121.630, LLVM optimize 243.481, Codon bitcode 8.949, restore 72.177, extend base 0.000, read bitcode 25.387, cleanup 16.546, bitcode 19.918
+[PythonUDF] Sizes of '__nes_python_udf_registered_32': Codon IR nodes 5463, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1239/12692, linked 2471/27485, kept 515/6612, after O1 15/1266; ms: base link 119.203, finish 6.568, rest of link 5.391, keep only used 9.385, O1 212.885
+[PythonUDF] Compiled '__nes_python_udf_registered_32' with Codon in 794.643 ms (mutex wait: 0.000 ms, parse: 67.103 ms, compile: 326.426 ms, LLVM optimize: 222.270 ms, cleanup: 14.503 ms, bitcode: 17.494 ms; debug source: '/tmp/nes-python-udf-sources/54890696be3a62fa.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_32' in ms: prepare 0.287, setup 0.000, parse 67.103, IR passes 84.234, LLVM IR 111.030, link 131.162, LLVM optimize 222.270, Codon bitcode 7.441, restore 91.266, extend base 0.000, read bitcode 22.415, cleanup 14.503, bitcode 17.494
+[PythonUDF] Sizes of '__nes_python_udf_registered_33': Codon IR nodes 5444, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1230/12665, linked 2462/27458, kept 505/6546, after O1 15/1273; ms: base link 120.551, finish 6.660, rest of link 5.367, keep only used 9.390, O1 214.565
+[PythonUDF] Compiled '__nes_python_udf_registered_33' with Codon in 765.291 ms (mutex wait: 0.000 ms, parse: 66.278 ms, compile: 317.495 ms, LLVM optimize: 223.955 ms, cleanup: 13.999 ms, bitcode: 16.815 ms; debug source: '/tmp/nes-python-udf-sources/4dd5d65b3d9d35cc.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_33' in ms: prepare 0.287, setup 0.000, parse 66.278, IR passes 82.684, LLVM IR 102.233, link 132.578, LLVM optimize 223.955, Codon bitcode 7.403, restore 71.771, extend base 0.000, read bitcode 22.156, cleanup 13.999, bitcode 16.815
+[PythonUDF] Sizes of '__nes_python_udf_registered_34': Codon IR nodes 5446, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1232/12689, linked 2464/27482, kept 516/6666, after O1 15/1275; ms: base link 120.148, finish 6.348, rest of link 5.495, keep only used 9.012, O1 215.868
+[PythonUDF] Compiled '__nes_python_udf_registered_34' with Codon in 763.538 ms (mutex wait: 0.000 ms, parse: 65.226 ms, compile: 315.459 ms, LLVM optimize: 224.880 ms, cleanup: 14.387 ms, bitcode: 16.676 ms; debug source: '/tmp/nes-python-udf-sources/9028552a3b47b1cf.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_34' in ms: prepare 0.238, setup 0.000, parse 65.226, IR passes 81.720, LLVM IR 101.749, link 131.990, LLVM optimize 224.880, Codon bitcode 7.361, restore 72.033, extend base 0.000, read bitcode 22.238, cleanup 14.387, bitcode 16.676
+[PythonUDF] Sizes of '__nes_python_udf_registered_35': Codon IR nodes 5460, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1239/12757, linked 2471/27550, kept 516/6652, after O1 15/1269; ms: base link 124.883, finish 6.545, rest of link 5.465, keep only used 9.186, O1 215.692
+[PythonUDF] Compiled '__nes_python_udf_registered_35' with Codon in 802.506 ms (mutex wait: 0.000 ms, parse: 68.637 ms, compile: 332.529 ms, LLVM optimize: 224.878 ms, cleanup: 14.057 ms, bitcode: 16.952 ms; debug source: '/tmp/nes-python-udf-sources/dce9cbad64e75ba1.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_35' in ms: prepare 0.232, setup 0.000, parse 68.637, IR passes 83.225, LLVM IR 112.412, link 136.893, LLVM optimize 224.878, Codon bitcode 7.734, restore 90.379, extend base 0.000, read bitcode 22.407, cleanup 14.057, bitcode 16.952
+[PythonUDF] Sizes of '__nes_python_udf_registered_36': Codon IR nodes 5504, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1242/13124, linked 2474/27917, kept 516/6953, after O1 17/1615; ms: base link 120.621, finish 6.668, rest of link 5.423, keep only used 8.833, O1 230.980
+[PythonUDF] Compiled '__nes_python_udf_registered_36' with Codon in 822.326 ms (mutex wait: 0.001 ms, parse: 80.429 ms, compile: 334.542 ms, LLVM optimize: 239.814 ms, cleanup: 16.176 ms, bitcode: 19.919 ms; debug source: '/tmp/nes-python-udf-sources/226361af600b52dc.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_36' in ms: prepare 0.297, setup 0.000, parse 80.429, IR passes 98.513, LLVM IR 103.317, link 132.712, LLVM optimize 239.814, Codon bitcode 8.814, restore 72.024, extend base 0.000, read bitcode 25.401, cleanup 16.176, bitcode 19.919
+[PythonUDF] Sizes of '__nes_python_udf_registered_37': Codon IR nodes 5744, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1298/15411, linked 2530/30204, kept 612/9576, after O1 26/2933; ms: base link 129.964, finish 6.550, rest of link 6.245, keep only used 9.190, O1 395.389
+[PythonUDF] Compiled '__nes_python_udf_registered_37' with Codon in 1209.480 ms (mutex wait: 0.000 ms, parse: 122.174 ms, compile: 453.107 ms, LLVM optimize: 404.579 ms, cleanup: 23.961 ms, bitcode: 28.855 ms; debug source: '/tmp/nes-python-udf-sources/4c6943d01870d5a4.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_37' in ms: prepare 0.249, setup 0.000, parse 122.174, IR passes 192.502, LLVM IR 117.847, link 142.759, LLVM optimize 404.579, Codon bitcode 12.938, restore 100.903, extend base 0.000, read bitcode 34.379, cleanup 23.961, bitcode 28.855
+[PythonUDF] Loaded '__nes_python_udf_registered_38' from the Codon compile cache in 3.825 ms (as '__nes_python_udf_registered_21', entry 296f2e0ccd5cae0ca93b32d08f2e1269)
+[PythonUDF] Loaded '__nes_python_udf_registered_39' from the Codon compile cache in 2.518 ms (as '__nes_python_udf_registered_18', entry c42b5b0aca87d2a71c4597a4e1cdcb09)
+[PythonUDF] Sizes of '__nes_python_udf_registered_40': Codon IR nodes 5298, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1177/11985, linked 2409/26778, kept 451/5741, after O1 13/1058; ms: base link 115.046, finish 6.553, rest of link 5.296, keep only used 9.601, O1 216.557
+[PythonUDF] Compiled '__nes_python_udf_registered_40' with Codon in 689.529 ms (mutex wait: 0.000 ms, parse: 42.236 ms, compile: 283.224 ms, LLVM optimize: 226.157 ms, cleanup: 9.892 ms, bitcode: 12.206 ms; debug source: '/tmp/nes-python-udf-sources/ebad3e5625ca5626.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_40' in ms: prepare 0.158, setup 0.000, parse 42.236, IR passes 54.415, LLVM IR 101.913, link 126.896, LLVM optimize 226.157, Codon bitcode 5.392, restore 72.290, extend base 0.000, read bitcode 14.312, cleanup 9.892, bitcode 12.206
+[PythonUDF] Sizes of '__nes_python_udf_registered_41': Codon IR nodes 5194, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1152/11283, linked 2384/26076, kept 418/4960, after O1 13/779; ms: base link 110.908, finish 6.429, rest of link 4.983, keep only used 9.580, O1 150.195
+[PythonUDF] Compiled '__nes_python_udf_registered_41' with Codon in 566.525 ms (mutex wait: 0.000 ms, parse: 22.643 ms, compile: 252.791 ms, LLVM optimize: 159.775 ms, cleanup: 8.401 ms, bitcode: 9.937 ms; debug source: '/tmp/nes-python-udf-sources/e0843442e770ded8.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_41' in ms: prepare 0.228, setup 0.000, parse 22.643, IR passes 34.225, LLVM IR 96.246, link 122.319, LLVM optimize 159.775, Codon bitcode 4.551, restore 70.967, extend base 0.000, read bitcode 14.326, cleanup 8.401, bitcode 9.937
+[PythonUDF] Sizes of '__nes_python_udf_registered_42': Codon IR nodes 6177, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1423/17834, linked 2655/32627, kept 774/13202, after O1 24/2852; ms: base link 131.077, finish 7.175, rest of link 7.385, keep only used 9.066, O1 509.244
+[PythonUDF] Compiled '__nes_python_udf_registered_42' with Codon in 1823.560 ms (mutex wait: 0.000 ms, parse: 262.283 ms, compile: 636.476 ms, LLVM optimize: 518.311 ms, cleanup: 27.785 ms, bitcode: 33.314 ms; debug source: '/tmp/nes-python-udf-sources/f78883922d8f7969.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_42' in ms: prepare 0.375, setup 0.000, parse 262.283, IR passes 355.957, LLVM IR 134.882, link 145.637, LLVM optimize 518.311, Codon bitcode 13.840, restore 260.573, extend base 0.000, read bitcode 38.518, cleanup 27.785, bitcode 33.314
+[PythonUDF] Sizes of '__nes_python_udf_registered_43': Codon IR nodes 6416, base bitcode 2259836 bytes, needed base cells 2 of 4; functions/instructions: cell 1458/18552, linked 2690/33345, kept 1551/23262, after O1 101/3296; ms: base link 131.273, finish 7.005, rest of link 9.112, keep only used 6.309, O1 743.309
+[PythonUDF] Compiled '__nes_python_udf_registered_43' with Codon in 2002.858 ms (mutex wait: 0.001 ms, parse: 334.222 ms, compile: 623.443 ms, LLVM optimize: 749.618 ms, cleanup: 32.482 ms, bitcode: 36.967 ms; debug source: '/tmp/nes-python-udf-sources/80c3c37ff1357b4e.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_43' in ms: prepare 0.286, setup 0.000, parse 334.222, IR passes 341.154, LLVM IR 134.898, link 147.391, LLVM optimize 749.618, Codon bitcode 15.271, restore 133.388, extend base 0.000, read bitcode 40.961, cleanup 32.482, bitcode 36.967
+[PythonUDF] Sizes of '__nes_python_udf_registered_44': Codon IR nodes 5182, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1146/11243, linked 2378/26036, kept 400/4855, after O1 10/768; ms: base link 118.189, finish 6.183, rest of link 5.788, keep only used 10.554, O1 151.271
+[PythonUDF] Compiled '__nes_python_udf_registered_44' with Codon in 613.748 ms (mutex wait: 0.000 ms, parse: 22.144 ms, compile: 293.940 ms, LLVM optimize: 161.826 ms, cleanup: 8.702 ms, bitcode: 10.136 ms; debug source: '/tmp/nes-python-udf-sources/cb35f81dde652bff.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_44' in ms: prepare 0.251, setup 0.000, parse 22.144, IR passes 46.225, LLVM IR 117.555, link 130.160, LLVM optimize 161.826, Codon bitcode 4.734, restore 72.623, extend base 0.000, read bitcode 12.974, cleanup 8.702, bitcode 10.136
+[PythonUDF] Sizes of '__nes_python_udf_registered_45': Codon IR nodes 5190, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1148/11266, linked 2380/26059, kept 498/6898, after O1 3/126; ms: base link 111.098, finish 6.190, rest of link 5.267, keep only used 8.732, O1 61.281
+[PythonUDF] Compiled '__nes_python_udf_registered_45' with Codon in 448.006 ms (mutex wait: 0.000 ms, parse: 21.290 ms, compile: 252.190 ms, LLVM optimize: 70.013 ms, cleanup: 2.623 ms, bitcode: 2.979 ms; debug source: '/tmp/nes-python-udf-sources/802626ccd457f55b.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_45' in ms: prepare 0.273, setup 0.000, parse 21.290, IR passes 33.229, LLVM IR 96.407, link 122.554, LLVM optimize 70.013, Codon bitcode 1.469, restore 71.363, extend base 0.000, read bitcode 4.079, cleanup 2.623, bitcode 2.979
+[PythonUDF] Sizes of '__nes_python_udf_registered_46': Codon IR nodes 2343, base bitcode 239340 bytes, needed base cells 1 of 1; functions/instructions: cell 548/6255, linked 716/7771, kept 506/6988, after O1 8/154; ms: base link 15.482, finish 2.419, rest of link 1.490, keep only used 0.971, O1 54.600
+[PythonUDF] Compiled '__nes_python_udf_registered_46' with Codon in 1517.071 ms (mutex wait: 0.000 ms, parse: 225.910 ms, compile: 224.649 ms, LLVM optimize: 55.571 ms, cleanup: 2.640 ms, bitcode: 3.039 ms; debug source: '/tmp/nes-python-udf-sources/5a2efc4dc646aaa0.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_46' in ms: prepare 0.261, setup 856.584, parse 225.910, IR passes 167.727, LLVM IR 37.530, link 19.392, LLVM optimize 55.571, Codon bitcode 1.597, restore 25.529, extend base 112.209, read bitcode 4.672, cleanup 2.640, bitcode 3.039
+[PythonUDF] Sizes of '__nes_python_udf_registered_47': Codon IR nodes 5383, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1189/12452, linked 2421/27245, kept 539/8022, after O1 10/899; ms: base link 123.289, finish 6.134, rest of link 5.524, keep only used 8.470, O1 253.095
+[PythonUDF] Compiled '__nes_python_udf_registered_47' with Codon in 777.296 ms (mutex wait: 0.000 ms, parse: 50.673 ms, compile: 331.671 ms, LLVM optimize: 261.565 ms, cleanup: 9.319 ms, bitcode: 10.740 ms; debug source: '/tmp/nes-python-udf-sources/34f392e4d263694b.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_47' in ms: prepare 0.248, setup 0.000, parse 50.673, IR passes 94.285, LLVM IR 102.439, link 134.947, LLVM optimize 261.565, Codon bitcode 5.142, restore 71.730, extend base 0.000, read bitcode 13.492, cleanup 9.319, bitcode 10.740
+[PythonUDF] Sizes of '__nes_python_udf_registered_48': Codon IR nodes 2615, base bitcode 321964 bytes, needed base cells 1 of 2; functions/instructions: cell 617/7765, linked 804/9393, kept 561/8386, after O1 12/1030; ms: base link 14.715, finish 2.590, rest of link 1.839, keep only used 1.129, O1 254.620
+[PythonUDF] Compiled '__nes_python_udf_registered_48' with Codon in 861.126 ms (mutex wait: 0.000 ms, parse: 243.228 ms, compile: 281.658 ms, LLVM optimize: 255.749 ms, cleanup: 10.629 ms, bitcode: 12.812 ms; debug source: '/tmp/nes-python-udf-sources/e97a5e4ddaaf93b4.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_48' in ms: prepare 0.236, setup 0.000, parse 243.228, IR passes 218.405, LLVM IR 44.110, link 19.143, LLVM optimize 255.749, Codon bitcode 5.518, restore 29.771, extend base 0.000, read bitcode 15.387, cleanup 10.629, bitcode 12.812
+[PythonUDF] Sizes of '__nes_python_udf_registered_49': Codon IR nodes 5346, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1192/12356, linked 2424/27149, kept 469/6162, after O1 12/906; ms: base link 123.872, finish 6.143, rest of link 5.190, keep only used 8.657, O1 177.510
+[PythonUDF] Compiled '__nes_python_udf_registered_49' with Codon in 653.674 ms (mutex wait: 0.000 ms, parse: 48.632 ms, compile: 285.390 ms, LLVM optimize: 186.167 ms, cleanup: 9.235 ms, bitcode: 10.961 ms; debug source: '/tmp/nes-python-udf-sources/b76258b254a3ad20.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_49' in ms: prepare 0.236, setup 0.000, parse 48.632, IR passes 52.935, LLVM IR 97.250, link 135.205, LLVM optimize 186.167, Codon bitcode 4.925, restore 72.339, extend base 0.000, read bitcode 13.616, cleanup 9.235, bitcode 10.961
+[PythonUDF] Sizes of '__nes_python_udf_registered_50': Codon IR nodes 2277, base bitcode 321964 bytes, needed base cells 1 of 2; functions/instructions: cell 521/5638, linked 708/7266, kept 473/6240, after O1 12/920; ms: base link 14.834, finish 2.364, rest of link 1.306, keep only used 1.023, O1 168.926
+[PythonUDF] Compiled '__nes_python_udf_registered_50' with Codon in 590.344 ms (mutex wait: 0.000 ms, parse: 158.905 ms, compile: 189.341 ms, LLVM optimize: 169.949 ms, cleanup: 9.167 ms, bitcode: 11.130 ms; debug source: '/tmp/nes-python-udf-sources/3ae74ee3245dcf76.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_50' in ms: prepare 0.230, setup 0.000, parse 158.905, IR passes 137.716, LLVM IR 33.122, link 18.503, LLVM optimize 169.949, Codon bitcode 4.847, restore 28.409, extend base 0.000, read bitcode 13.541, cleanup 9.167, bitcode 11.130
+[PythonUDF] Sizes of '__nes_python_table_udf_registered_51': Codon IR nodes 5478, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1230/13539, linked 2462/28332, kept 508/7299, after O1 17/1206; ms: base link 122.538, finish 7.004, rest of link 5.442, keep only used 8.906, O1 239.445
+[PythonUDF] Compiled '__nes_python_table_udf_registered_51' with Codon in 832.309 ms (mutex wait: 0.000 ms, parse: 86.302 ms, compile: 365.291 ms, LLVM optimize: 248.351 ms, cleanup: 2.585 ms, bitcode: 7.344 ms; debug source: '/tmp/nes-python-udf-sources/60a47bea6f86f214.py')
+[PythonUDF] Phases of '__nes_python_table_udf_registered_51' in ms: prepare 0.239, setup 0.000, parse 86.302, IR passes 124.888, LLVM IR 105.420, link 134.983, LLVM optimize 248.351, Codon bitcode 6.728, restore 75.233, extend base 0.000, read bitcode 17.908, cleanup 2.585, bitcode 7.344
+[PythonUDF] Loaded '__nes_python_udf_registered_52' from the Codon compile cache in 3.324 ms (as '__nes_python_udf_registered_40', entry a781bd7a7e9dbaeb7706841a8b5b9a0f)
+[PythonUDF] Sizes of '__nes_python_table_udf_registered_53': Codon IR nodes 5235, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1164/11460, linked 2396/26253, kept 420/5076, after O1 15/910; ms: base link 113.067, finish 14.297, rest of link 5.147, keep only used 10.498, O1 166.282
+[PythonUDF] Compiled '__nes_python_table_udf_registered_53' with Codon in 649.108 ms (mutex wait: 0.000 ms, parse: 29.332 ms, compile: 280.536 ms, LLVM optimize: 176.780 ms, cleanup: 2.271 ms, bitcode: 5.834 ms; debug source: '/tmp/nes-python-udf-sources/06ce2821714639ff.py')
+[PythonUDF] Phases of '__nes_python_table_udf_registered_53' in ms: prepare 0.178, setup 0.000, parse 29.332, IR passes 40.154, LLVM IR 107.871, link 132.511, LLVM optimize 176.780, Codon bitcode 4.978, restore 112.029, extend base 0.000, read bitcode 13.728, cleanup 2.271, bitcode 5.834
+[PythonUDF] Sizes of '__nes_python_table_udf_registered_54': Codon IR nodes 5303, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1191/11750, linked 2423/26543, kept 457/5431, after O1 15/910; ms: base link 118.720, finish 6.769, rest of link 5.109, keep only used 8.921, O1 166.229
+[PythonUDF] Compiled '__nes_python_table_udf_registered_54' with Codon in 616.812 ms (mutex wait: 0.000 ms, parse: 46.925 ms, compile: 270.020 ms, LLVM optimize: 175.150 ms, cleanup: 2.201 ms, bitcode: 6.112 ms; debug source: '/tmp/nes-python-udf-sources/86dd55c44ba526da.py')
+[PythonUDF] Phases of '__nes_python_table_udf_registered_54' in ms: prepare 0.257, setup 0.000, parse 46.925, IR passes 42.545, LLVM IR 96.877, link 130.598, LLVM optimize 175.150, Codon bitcode 5.292, restore 74.458, extend base 0.000, read bitcode 14.570, cleanup 2.201, bitcode 6.112
+[PythonUDF] Sizes of '__nes_python_table_udf_registered_55': Codon IR nodes 5317, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1192/11882, linked 2424/26675, kept 542/7486, after O1 15/1026; ms: base link 117.489, finish 6.868, rest of link 5.222, keep only used 8.470, O1 241.272
+[PythonUDF] Compiled '__nes_python_table_udf_registered_55' with Codon in 695.404 ms (mutex wait: 0.000 ms, parse: 45.262 ms, compile: 272.852 ms, LLVM optimize: 249.742 ms, cleanup: 2.320 ms, bitcode: 6.523 ms; debug source: '/tmp/nes-python-udf-sources/f7699283e2fe75bc.py')
+[PythonUDF] Phases of '__nes_python_table_udf_registered_55' in ms: prepare 0.269, setup 0.000, parse 45.262, IR passes 45.961, LLVM IR 97.312, link 129.579, LLVM optimize 249.742, Codon bitcode 5.588, restore 74.515, extend base 0.000, read bitcode 15.521, cleanup 2.320, bitcode 6.523
+[PythonUDF] Sizes of '__nes_python_table_udf_registered_56': Codon IR nodes 5273, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1174/11697, linked 2406/26490, kept 436/5354, after O1 12/984; ms: base link 115.003, finish 6.620, rest of link 5.056, keep only used 9.107, O1 172.953
+[PythonUDF] Compiled '__nes_python_table_udf_registered_56' with Codon in 610.753 ms (mutex wait: 0.000 ms, parse: 32.908 ms, compile: 270.931 ms, LLVM optimize: 182.060 ms, cleanup: 2.162 ms, bitcode: 6.135 ms; debug source: '/tmp/nes-python-udf-sources/35f1e8dd4b3532dd.py')
+[PythonUDF] Phases of '__nes_python_table_udf_registered_56' in ms: prepare 0.219, setup 0.000, parse 32.908, IR passes 45.211, LLVM IR 99.041, link 126.679, LLVM optimize 182.060, Codon bitcode 5.486, restore 74.256, extend base 0.000, read bitcode 14.174, cleanup 2.162, bitcode 6.135
+[PythonUDF] Sizes of '__nes_python_table_udf_registered_57': Codon IR nodes 5232, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1163/11452, linked 2395/26245, kept 513/7053, after O1 17/912; ms: base link 114.884, finish 6.855, rest of link 5.356, keep only used 8.745, O1 217.819
+[PythonUDF] Compiled '__nes_python_table_udf_registered_57' with Codon in 637.763 ms (mutex wait: 0.000 ms, parse: 28.463 ms, compile: 259.266 ms, LLVM optimize: 226.565 ms, cleanup: 2.108 ms, bitcode: 5.496 ms; debug source: '/tmp/nes-python-udf-sources/3e48f2fa4e9a71c8.py')
+[PythonUDF] Phases of '__nes_python_table_udf_registered_57' in ms: prepare 0.233, setup 0.000, parse 28.463, IR passes 37.065, LLVM IR 95.106, link 127.095, LLVM optimize 226.565, Codon bitcode 5.321, restore 74.220, extend base 0.000, read bitcode 13.330, cleanup 2.108, bitcode 5.496
+[PythonUDF] Sizes of '__nes_python_table_udf_registered_58': Codon IR nodes 5217, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1157/11391, linked 2389/26184, kept 411/5003, after O1 12/857; ms: base link 119.454, finish 6.474, rest of link 5.160, keep only used 9.075, O1 159.181
+[PythonUDF] Compiled '__nes_python_table_udf_registered_58' with Codon in 596.367 ms (mutex wait: 0.001 ms, parse: 24.015 ms, compile: 259.242 ms, LLVM optimize: 168.256 ms, cleanup: 2.001 ms, bitcode: 5.187 ms; debug source: '/tmp/nes-python-udf-sources/d4fa9a9127daf87c.py')
+[PythonUDF] Phases of '__nes_python_table_udf_registered_58' in ms: prepare 0.215, setup 0.000, parse 24.015, IR passes 33.867, LLVM IR 94.286, link 131.088, LLVM optimize 168.256, Codon bitcode 4.638, restore 97.110, extend base 0.000, read bitcode 13.121, cleanup 2.001, bitcode 5.187
+[PythonUDF] Sizes of '__nes_python_udf_registered_59': Codon IR nodes 5196, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1152/11284, linked 2384/26077, kept 408/4900, after O1 13/779; ms: base link 117.777, finish 6.634, rest of link 5.590, keep only used 9.576, O1 146.661
+[PythonUDF] Compiled '__nes_python_udf_registered_59' with Codon in 569.169 ms (mutex wait: 0.000 ms, parse: 22.853 ms, compile: 260.193 ms, LLVM optimize: 156.237 ms, cleanup: 8.206 ms, bitcode: 9.804 ms; debug source: '/tmp/nes-python-udf-sources/755379359b7aa9c0.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_59' in ms: prepare 0.277, setup 0.000, parse 22.853, IR passes 31.505, LLVM IR 98.687, link 130.001, LLVM optimize 156.237, Codon bitcode 4.563, restore 72.247, extend base 0.000, read bitcode 12.375, cleanup 8.206, bitcode 9.804
+[PythonUDF] Sizes of '__nes_python_udf_registered_60': Codon IR nodes 5196, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1152/11284, linked 2384/26077, kept 408/4900, after O1 13/779; ms: base link 113.384, finish 6.420, rest of link 5.394, keep only used 9.230, O1 145.794
+[PythonUDF] Compiled '__nes_python_udf_registered_60' with Codon in 554.460 ms (mutex wait: 0.000 ms, parse: 21.353 ms, compile: 248.840 ms, LLVM optimize: 155.024 ms, cleanup: 7.994 ms, bitcode: 9.637 ms; debug source: '/tmp/nes-python-udf-sources/34a7dd85fc4634b6.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_60' in ms: prepare 0.217, setup 0.000, parse 21.353, IR passes 30.348, LLVM IR 93.293, link 125.199, LLVM optimize 155.024, Codon bitcode 4.524, restore 72.030, extend base 0.000, read bitcode 12.306, cleanup 7.994, bitcode 9.637
+[PythonUDF] Sizes of '__nes_python_udf_registered_61': Codon IR nodes 5196, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1152/11286, linked 2384/26079, kept 408/4902, after O1 13/779; ms: base link 113.501, finish 6.451, rest of link 5.145, keep only used 9.166, O1 145.870
+[PythonUDF] Compiled '__nes_python_udf_registered_61' with Codon in 555.545 ms (mutex wait: 0.000 ms, parse: 21.168 ms, compile: 249.594 ms, LLVM optimize: 155.036 ms, cleanup: 8.020 ms, bitcode: 9.822 ms; debug source: '/tmp/nes-python-udf-sources/843a7c86eb55ea98.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_61' in ms: prepare 0.214, setup 0.000, parse 21.168, IR passes 30.247, LLVM IR 94.250, link 125.097, LLVM optimize 155.036, Codon bitcode 4.598, restore 72.121, extend base 0.000, read bitcode 12.333, cleanup 8.020, bitcode 9.822
+[PythonUDF] Sizes of '__nes_python_udf_registered_62': Codon IR nodes 5196, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1152/11284, linked 2384/26077, kept 408/4900, after O1 13/779; ms: base link 113.411, finish 6.472, rest of link 5.248, keep only used 9.217, O1 145.849
+[PythonUDF] Compiled '__nes_python_udf_registered_62' with Codon in 557.344 ms (mutex wait: 0.000 ms, parse: 21.098 ms, compile: 250.570 ms, LLVM optimize: 155.067 ms, cleanup: 8.044 ms, bitcode: 10.069 ms; debug source: '/tmp/nes-python-udf-sources/5365ca592a3ced1e.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_62' in ms: prepare 0.218, setup 0.000, parse 21.098, IR passes 30.427, LLVM IR 95.012, link 125.131, LLVM optimize 155.067, Codon bitcode 4.484, restore 72.832, extend base 0.000, read bitcode 12.281, cleanup 8.044, bitcode 10.069
+[PythonUDF] Sizes of '__nes_python_udf_registered_63': Codon IR nodes 5180, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1146/11242, linked 2378/26035, kept 410/4915, after O1 10/768; ms: base link 118.403, finish 6.147, rest of link 5.196, keep only used 9.497, O1 146.036
+[PythonUDF] Compiled '__nes_python_udf_registered_63' with Codon in 571.809 ms (mutex wait: 0.000 ms, parse: 18.026 ms, compile: 255.592 ms, LLVM optimize: 155.532 ms, cleanup: 7.975 ms, bitcode: 9.366 ms; debug source: '/tmp/nes-python-udf-sources/0d54dde5cc7b7af5.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_63' in ms: prepare 0.256, setup 0.000, parse 18.026, IR passes 30.481, LLVM IR 95.365, link 129.746, LLVM optimize 155.532, Codon bitcode 4.745, restore 84.519, extend base 0.000, read bitcode 12.323, cleanup 7.975, bitcode 9.366
+[PythonUDF] Sizes of '__nes_python_udf_registered_64': Codon IR nodes 5579, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1236/14818, linked 2468/29611, kept 593/10419, after O1 21/2168; ms: base link 122.702, finish 6.427, rest of link 6.017, keep only used 8.347, O1 354.923
+[PythonUDF] Compiled '__nes_python_udf_registered_64' with Codon in 1048.872 ms (mutex wait: 0.000 ms, parse: 117.784 ms, compile: 404.154 ms, LLVM optimize: 363.270 ms, cleanup: 16.279 ms, bitcode: 17.539 ms; debug source: '/tmp/nes-python-udf-sources/d127b2fa3b43a726.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_64' in ms: prepare 0.234, setup 0.000, parse 117.784, IR passes 161.608, LLVM IR 107.399, link 135.146, LLVM optimize 363.270, Codon bitcode 8.009, restore 76.231, extend base 0.000, read bitcode 21.170, cleanup 16.279, bitcode 17.539
+[PythonUDF] Sizes of '__nes_python_udf_registered_65': Codon IR nodes 5182, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1146/11243, linked 2378/26036, kept 400/4855, after O1 10/768; ms: base link 113.165, finish 6.076, rest of link 5.092, keep only used 9.493, O1 149.514
+[PythonUDF] Compiled '__nes_python_udf_registered_65' with Codon in 565.027 ms (mutex wait: 0.000 ms, parse: 18.863 ms, compile: 258.284 ms, LLVM optimize: 159.007 ms, cleanup: 7.997 ms, bitcode: 9.897 ms; debug source: '/tmp/nes-python-udf-sources/b4ff99c17069221b.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_65' in ms: prepare 0.243, setup 0.000, parse 18.863, IR passes 34.092, LLVM IR 99.860, link 124.333, LLVM optimize 159.007, Codon bitcode 4.432, restore 71.678, extend base 0.000, read bitcode 12.138, cleanup 7.997, bitcode 9.897
+[PythonUDF] Sizes of '__nes_python_udf_registered_66': Codon IR nodes 5544, base bitcode 2259836 bytes, needed base cells 1 of 4; functions/instructions: cell 1239/14055, linked 2471/28848, kept 595/9637, after O1 31/2790; ms: base link 122.692, finish 7.823, rest of link 5.708, keep only used 8.784, O1 481.832
+[PythonUDF] Compiled '__nes_python_udf_registered_66' with Codon in 1854.860 ms (mutex wait: 0.000 ms, parse: 152.845 ms, compile: 358.581 ms, LLVM optimize: 490.616 ms, cleanup: 17.245 ms, bitcode: 18.420 ms; debug source: '/tmp/nes-python-udf-sources/f0b1c85477d814fc.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_66' in ms: prepare 0.230, setup 0.000, parse 152.845, IR passes 113.999, LLVM IR 108.360, link 136.222, LLVM optimize 490.616, Codon bitcode 9.978, restore 92.891, extend base 665.482, read bitcode 22.110, cleanup 17.245, bitcode 18.420
+[PythonUDF] Sizes of '__nes_python_udf_registered_67': Codon IR nodes 5649, base bitcode 2354612 bytes, needed base cells 1 of 5; functions/instructions: cell 1255/14721, linked 2501/29586, kept 608/10366, after O1 29/3375; ms: base link 127.098, finish 7.893, rest of link 6.189, keep only used 8.882, O1 503.646
+[PythonUDF] Compiled '__nes_python_udf_registered_67' with Codon in 1208.317 ms (mutex wait: 0.000 ms, parse: 112.396 ms, compile: 388.770 ms, LLVM optimize: 512.529 ms, cleanup: 21.982 ms, bitcode: 24.433 ms; debug source: '/tmp/nes-python-udf-sources/d02901f01740e7fe.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_67' in ms: prepare 0.216, setup 0.000, parse 112.396, IR passes 143.131, LLVM IR 104.459, link 141.180, LLVM optimize 512.529, Codon bitcode 11.570, restore 77.536, extend base 0.000, read bitcode 29.522, cleanup 21.982, bitcode 24.433
+[PythonUDF] Sizes of '__nes_python_udf_registered_68': Codon IR nodes 6964, base bitcode 2354612 bytes, needed base cells 1 of 5; functions/instructions: cell 1518/26312, linked 2764/41177, kept 865/21916, after O1 50/8827; ms: base link 137.238, finish 8.769, rest of link 9.372, keep only used 9.785, O1 1558.219
+[PythonUDF] Compiled '__nes_python_udf_registered_68' with Codon in 3410.343 ms (mutex wait: 0.001 ms, parse: 509.762 ms, compile: 941.442 ms, LLVM optimize: 1568.004 ms, cleanup: 60.466 ms, bitcode: 69.330 ms; debug source: '/tmp/nes-python-udf-sources/1137b970978bc76e.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_68' in ms: prepare 0.243, setup 0.000, parse 509.762, IR passes 627.486, LLVM IR 158.577, link 155.379, LLVM optimize 1568.004, Codon bitcode 31.914, restore 103.222, extend base 0.000, read bitcode 76.194, cleanup 60.466, bitcode 69.330
+[PythonUDF] Sizes of '__nes_python_udf_registered_69': Codon IR nodes 5960, base bitcode 2354612 bytes, needed base cells 1 of 5; functions/instructions: cell 1291/17604, linked 2537/32469, kept 631/13131, after O1 28/4209; ms: base link 137.286, finish 8.316, rest of link 7.030, keep only used 9.291, O1 926.104
+[PythonUDF] Compiled '__nes_python_udf_registered_69' with Codon in 1914.364 ms (mutex wait: 0.001 ms, parse: 215.203 ms, compile: 509.504 ms, LLVM optimize: 935.395 ms, cleanup: 30.907 ms, bitcode: 34.857 ms; debug source: '/tmp/nes-python-udf-sources/d1200091e2d3d24e.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_69' in ms: prepare 0.319, setup 0.000, parse 215.203, IR passes 234.274, LLVM IR 122.597, link 152.632, LLVM optimize 935.395, Codon bitcode 15.363, restore 97.624, extend base 0.000, read bitcode 39.420, cleanup 30.907, bitcode 34.857
+[PythonUDF] Sizes of '__nes_python_udf_registered_70': Codon IR nodes 5464, base bitcode 2354612 bytes, needed base cells 1 of 5; functions/instructions: cell 1203/13408, linked 2449/28273, kept 543/8890, after O1 23/1788; ms: base link 126.695, finish 7.928, rest of link 6.185, keep only used 9.481, O1 367.078
+[PythonUDF] Compiled '__nes_python_udf_registered_70' with Codon in 946.975 ms (mutex wait: 0.001 ms, parse: 67.996 ms, compile: 338.375 ms, LLVM optimize: 376.559 ms, cleanup: 14.853 ms, bitcode: 16.407 ms; debug source: '/tmp/nes-python-udf-sources/42bbddc7448a2b21.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_70' in ms: prepare 0.264, setup 0.000, parse 67.996, IR passes 88.547, LLVM IR 109.020, link 140.808, LLVM optimize 376.559, Codon bitcode 7.279, restore 77.940, extend base 0.000, read bitcode 19.543, cleanup 14.853, bitcode 16.407
+[PythonUDF] Sizes of '__nes_python_udf_registered_71': Codon IR nodes 5263, base bitcode 2354612 bytes, needed base cells 1 of 5; functions/instructions: cell 1164/11636, linked 2410/26501, kept 502/7135, after O1 10/806; ms: base link 130.550, finish 6.378, rest of link 5.623, keep only used 9.487, O1 213.860
+[PythonUDF] Compiled '__nes_python_udf_registered_71' with Codon in 709.108 ms (mutex wait: 0.000 ms, parse: 25.091 ms, compile: 296.858 ms, LLVM optimize: 223.347 ms, cleanup: 9.394 ms, bitcode: 10.682 ms; debug source: '/tmp/nes-python-udf-sources/f5ada5a4adee5ff3.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_71' in ms: prepare 0.268, setup 0.000, parse 25.091, IR passes 53.450, LLVM IR 100.856, link 142.552, LLVM optimize 223.347, Codon bitcode 4.831, restore 100.374, extend base 0.000, read bitcode 13.142, cleanup 9.394, bitcode 10.682
+[PythonUDF] Sizes of '__nes_python_udf_registered_72': Codon IR nodes 5263, base bitcode 2354612 bytes, needed base cells 1 of 5; functions/instructions: cell 1164/11626, linked 2410/26491, kept 502/7125, after O1 10/799; ms: base link 123.171, finish 6.257, rest of link 5.852, keep only used 9.130, O1 210.347
+[PythonUDF] Compiled '__nes_python_udf_registered_72' with Codon in 676.208 ms (mutex wait: 0.000 ms, parse: 26.057 ms, compile: 293.315 ms, LLVM optimize: 219.477 ms, cleanup: 8.535 ms, bitcode: 10.042 ms; debug source: '/tmp/nes-python-udf-sources/bf6d88e011742bca.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_72' in ms: prepare 0.230, setup 0.000, parse 26.057, IR passes 49.135, LLVM IR 108.899, link 135.280, LLVM optimize 219.477, Codon bitcode 4.848, restore 75.049, extend base 0.000, read bitcode 12.880, cleanup 8.535, bitcode 10.042
+[PythonUDF] Loaded '__nes_python_udf_registered_73' from the Codon compile cache in 3.092 ms (as '__nes_python_udf_registered_44', entry 571bf9f39ed29c06c47eb865f4e343c2)
+[PythonUDF] Sizes of '__nes_python_udf_registered_74': Codon IR nodes 5236, base bitcode 2354612 bytes, needed base cells 1 of 5; functions/instructions: cell 1166/11402, linked 2412/26267, kept 425/5037, after O1 15/810; ms: base link 124.323, finish 6.575, rest of link 5.254, keep only used 9.477, O1 152.575
+[PythonUDF] Compiled '__nes_python_udf_registered_74' with Codon in 1209.996 ms (mutex wait: 0.000 ms, parse: 24.076 ms, compile: 264.452 ms, LLVM optimize: 162.052 ms, cleanup: 7.811 ms, bitcode: 9.172 ms; debug source: '/tmp/nes-python-udf-sources/c982874bb149a870.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_74' in ms: prepare 0.248, setup 0.000, parse 24.076, IR passes 33.404, LLVM IR 94.894, link 136.153, LLVM optimize 162.052, Codon bitcode 4.759, restore 76.794, extend base 624.565, read bitcode 11.965, cleanup 7.811, bitcode 9.172
+[PythonUDF] Sizes of '__nes_python_udf_registered_75': Codon IR nodes 5267, base bitcode 2446776 bytes, needed base cells 1 of 6; functions/instructions: cell 1182/11490, linked 2436/26389, kept 425/5024, after O1 13/787; ms: base link 137.176, finish 6.855, rest of link 6.020, keep only used 10.345, O1 156.548
+[PythonUDF] Compiled '__nes_python_udf_registered_75' with Codon in 679.142 ms (mutex wait: 0.000 ms, parse: 28.195 ms, compile: 310.502 ms, LLVM optimize: 166.893 ms, cleanup: 8.999 ms, bitcode: 10.334 ms; debug source: '/tmp/nes-python-udf-sources/2bf21f389ea4e90d.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_75' in ms: prepare 0.260, setup 0.000, parse 28.195, IR passes 46.199, LLVM IR 114.251, link 150.051, LLVM optimize 166.893, Codon bitcode 4.775, restore 106.709, extend base 0.000, read bitcode 13.261, cleanup 8.999, bitcode 10.334
+[PythonUDF] Sizes of '__nes_python_udf_registered_76': Codon IR nodes 5267, base bitcode 2446776 bytes, needed base cells 1 of 6; functions/instructions: cell 1182/11499, linked 2436/26398, kept 425/5033, after O1 6/100; ms: base link 137.617, finish 6.894, rest of link 5.603, keep only used 10.282, O1 147.671
+[PythonUDF] Compiled '__nes_python_udf_registered_76' with Codon in 607.738 ms (mutex wait: 0.000 ms, parse: 32.456 ms, compile: 286.342 ms, LLVM optimize: 157.953 ms, cleanup: 2.578 ms, bitcode: 3.037 ms; debug source: '/tmp/nes-python-udf-sources/b30acf711d07770b.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_76' in ms: prepare 0.224, setup 0.000, parse 32.456, IR passes 36.685, LLVM IR 99.543, link 150.114, LLVM optimize 157.953, Codon bitcode 1.442, restore 91.760, extend base 0.000, read bitcode 4.110, cleanup 2.578, bitcode 3.037
+[PythonUDF] Sizes of '__nes_python_udf_registered_77': Codon IR nodes 5271, base bitcode 2446776 bytes, needed base cells 1 of 6; functions/instructions: cell 1182/11483, linked 2436/26382, kept 425/5017, after O1 13/790; ms: base link 141.327, finish 6.765, rest of link 5.647, keep only used 9.643, O1 154.397
+[PythonUDF] Compiled '__nes_python_udf_registered_77' with Codon in 624.164 ms (mutex wait: 0.000 ms, parse: 31.214 ms, compile: 288.149 ms, LLVM optimize: 164.040 ms, cleanup: 8.853 ms, bitcode: 10.228 ms; debug source: '/tmp/nes-python-udf-sources/e72d9cf500384880.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_77' in ms: prepare 0.225, setup 0.000, parse 31.214, IR passes 35.648, LLVM IR 98.762, link 153.739, LLVM optimize 164.040, Codon bitcode 4.686, restore 76.589, extend base 0.000, read bitcode 13.069, cleanup 8.853, bitcode 10.228
+[PythonUDF] Sizes of '__nes_python_udf_registered_78': Codon IR nodes 5285, base bitcode 2446776 bytes, needed base cells 1 of 6; functions/instructions: cell 1186/11561, linked 2440/26460, kept 523/7080, after O1 13/838; ms: base link 135.884, finish 6.864, rest of link 5.822, keep only used 9.254, O1 214.538
+[PythonUDF] Compiled '__nes_python_udf_registered_78' with Codon in 689.637 ms (mutex wait: 0.000 ms, parse: 32.399 ms, compile: 288.718 ms, LLVM optimize: 223.792 ms, cleanup: 9.170 ms, bitcode: 11.618 ms; debug source: '/tmp/nes-python-udf-sources/1c68e0d6ae0fbb09.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_78' in ms: prepare 0.236, setup 0.000, parse 32.399, IR passes 40.983, LLVM IR 99.165, link 148.569, LLVM optimize 223.792, Codon bitcode 5.080, restore 76.394, extend base 0.000, read bitcode 13.852, cleanup 9.170, bitcode 11.618
+[PythonUDF] Sizes of '__nes_python_udf_registered_79': Codon IR nodes 5254, base bitcode 2446776 bytes, needed base cells 1 of 6; functions/instructions: cell 1173/11432, linked 2427/26331, kept 217/1929, after O1 6/86; ms: base link 136.110, finish 6.871, rest of link 5.345, keep only used 10.888, O1 41.563
+[PythonUDF] Compiled '__nes_python_udf_registered_79' with Codon in 470.322 ms (mutex wait: 0.000 ms, parse: 27.348 ms, compile: 278.659 ms, LLVM optimize: 52.452 ms, cleanup: 2.087 ms, bitcode: 2.384 ms; debug source: '/tmp/nes-python-udf-sources/e10066dee7ebe82b.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_79' in ms: prepare 0.227, setup 0.000, parse 27.348, IR passes 31.963, LLVM IR 98.371, link 148.326, LLVM optimize 52.452, Codon bitcode 1.238, restore 76.212, extend base 0.000, read bitcode 3.262, cleanup 2.087, bitcode 2.384
+[PythonUDF] Sizes of '__nes_python_udf_registered_80': Codon IR nodes 5245, base bitcode 2446776 bytes, needed base cells 1 of 6; functions/instructions: cell 1168/11414, linked 2422/26313, kept 412/4952, after O1 13/784; ms: base link 137.605, finish 6.816, rest of link 5.622, keep only used 9.666, O1 155.208
+[PythonUDF] Compiled '__nes_python_udf_registered_80' with Codon in 624.319 ms (mutex wait: 0.000 ms, parse: 25.408 ms, compile: 281.051 ms, LLVM optimize: 164.873 ms, cleanup: 8.100 ms, bitcode: 19.860 ms; debug source: '/tmp/nes-python-udf-sources/beba3e565c8cf013.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_80' in ms: prepare 0.233, setup 0.000, parse 25.408, IR passes 33.251, LLVM IR 97.756, link 150.043, LLVM optimize 164.873, Codon bitcode 4.511, restore 80.255, extend base 0.000, read bitcode 12.328, cleanup 8.100, bitcode 19.860
+[PythonUDF] Sizes of '__nes_python_udf_registered_81': Codon IR nodes 5231, base bitcode 2446776 bytes, needed base cells 1 of 6; functions/instructions: cell 1162/11373, linked 2416/26272, kept 404/4907, after O1 10/773; ms: base link 131.020, finish 6.617, rest of link 5.728, keep only used 10.159, O1 150.194
+[PythonUDF] Compiled '__nes_python_udf_registered_81' with Codon in 628.976 ms (mutex wait: 0.000 ms, parse: 24.610 ms, compile: 276.204 ms, LLVM optimize: 160.353 ms, cleanup: 7.969 ms, bitcode: 9.239 ms; debug source: '/tmp/nes-python-udf-sources/a7425d0f73ead736.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_81' in ms: prepare 0.216, setup 0.000, parse 24.610, IR passes 35.017, LLVM IR 97.822, link 143.365, LLVM optimize 160.353, Codon bitcode 4.541, restore 107.055, extend base 0.000, read bitcode 11.989, cleanup 7.969, bitcode 9.239
+[PythonUDF] Sizes of '__nes_python_udf_registered_82': Codon IR nodes 5240, base bitcode 2446776 bytes, needed base cells 1 of 6; functions/instructions: cell 1167/11391, linked 2421/26290, kept 208/1883, after O1 3/75; ms: base link 138.705, finish 6.360, rest of link 5.314, keep only used 10.913, O1 39.627
+[PythonUDF] Compiled '__nes_python_udf_registered_82' with Codon in 460.238 ms (mutex wait: 0.000 ms, parse: 23.054 ms, compile: 277.857 ms, LLVM optimize: 50.540 ms, cleanup: 1.879 ms, bitcode: 2.393 ms; debug source: '/tmp/nes-python-udf-sources/0aa6929bf942ba31.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_82' in ms: prepare 0.218, setup 0.000, parse 23.054, IR passes 30.559, LLVM IR 96.919, link 150.378, LLVM optimize 50.540, Codon bitcode 1.140, restore 74.378, extend base 0.000, read bitcode 3.085, cleanup 1.879, bitcode 2.393
+[PythonUDF] Sizes of '__nes_python_udf_registered_83': Codon IR nodes 5256, base bitcode 2446776 bytes, needed base cells 1 of 6; functions/instructions: cell 1176/11439, linked 2430/26338, kept 218/1935, after O1 3/77; ms: base link 138.538, finish 6.309, rest of link 5.499, keep only used 10.394, O1 40.745
+[PythonUDF] Compiled '__nes_python_udf_registered_83' with Codon in 467.374 ms (mutex wait: 0.000 ms, parse: 25.040 ms, compile: 280.603 ms, LLVM optimize: 51.139 ms, cleanup: 2.035 ms, bitcode: 2.575 ms; debug source: '/tmp/nes-python-udf-sources/5131213ae6fdabb2.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_83' in ms: prepare 0.229, setup 0.000, parse 25.040, IR passes 33.098, LLVM IR 97.159, link 150.347, LLVM optimize 51.139, Codon bitcode 1.330, restore 74.550, extend base 0.000, read bitcode 3.465, cleanup 2.035, bitcode 2.575
+[PythonUDF] Sizes of '__nes_python_udf_registered_84': Codon IR nodes 5274, base bitcode 2446776 bytes, needed base cells 1 of 6; functions/instructions: cell 1181/11555, linked 2435/26454, kept 422/5085, after O1 10/801; ms: base link 140.086, finish 6.689, rest of link 6.067, keep only used 9.764, O1 155.070
+[PythonUDF] Compiled '__nes_python_udf_registered_84' with Codon in 620.957 ms (mutex wait: 0.000 ms, parse: 28.879 ms, compile: 288.741 ms, LLVM optimize: 164.834 ms, cleanup: 8.435 ms, bitcode: 10.827 ms; debug source: '/tmp/nes-python-udf-sources/d4117501d9ed3d0c.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_84' in ms: prepare 0.219, setup 0.000, parse 28.879, IR passes 38.678, LLVM IR 97.221, link 152.841, LLVM optimize 164.834, Codon bitcode 4.757, restore 74.679, extend base 0.000, read bitcode 12.773, cleanup 8.435, bitcode 10.827
+[PythonUDF] Sizes of '__nes_python_udf_registered_85': Codon IR nodes 5256, base bitcode 2446776 bytes, needed base cells 1 of 6; functions/instructions: cell 1171/11469, linked 2425/26368, kept 421/5058, after O1 10/795; ms: base link 138.649, finish 6.359, rest of link 5.963, keep only used 9.842, O1 154.449
+[PythonUDF] Compiled '__nes_python_udf_registered_85' with Codon in 611.039 ms (mutex wait: 0.000 ms, parse: 24.552 ms, compile: 284.140 ms, LLVM optimize: 164.292 ms, cleanup: 8.313 ms, bitcode: 9.931 ms; debug source: '/tmp/nes-python-udf-sources/0252b36c6f7355b5.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_85' in ms: prepare 0.224, setup 0.000, parse 24.552, IR passes 35.641, LLVM IR 97.528, link 150.971, LLVM optimize 164.292, Codon bitcode 4.752, restore 74.768, extend base 0.000, read bitcode 12.782, cleanup 8.313, bitcode 9.931
+[PythonUDF] Sizes of '__nes_python_udf_registered_86': Codon IR nodes 5242, base bitcode 2446776 bytes, needed base cells 1 of 6; functions/instructions: cell 1165/11447, linked 2419/26346, kept 417/5047, after O1 10/812; ms: base link 140.344, finish 6.888, rest of link 5.603, keep only used 9.891, O1 171.253
+[PythonUDF] Compiled '__nes_python_udf_registered_86' with Codon in 639.774 ms (mutex wait: 0.000 ms, parse: 23.269 ms, compile: 287.801 ms, LLVM optimize: 181.143 ms, cleanup: 8.726 ms, bitcode: 11.021 ms; debug source: '/tmp/nes-python-udf-sources/fabe7297941295e7.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_86' in ms: prepare 0.241, setup 0.000, parse 23.269, IR passes 37.110, LLVM IR 97.857, link 152.835, LLVM optimize 181.143, Codon bitcode 5.087, restore 82.234, extend base 0.000, read bitcode 12.802, cleanup 8.726, bitcode 11.021
+[PythonUDF] Sizes of '__nes_python_udf_registered_87': Codon IR nodes 5238, base bitcode 2446776 bytes, needed base cells 1 of 6; functions/instructions: cell 1167/11382, linked 2421/26281, kept 505/6905, after O1 15/931; ms: base link 134.127, finish 6.755, rest of link 5.896, keep only used 9.208, O1 223.773
+[PythonUDF] Compiled '__nes_python_udf_registered_87' with Codon in 681.535 ms (mutex wait: 0.000 ms, parse: 23.112 ms, compile: 279.420 ms, LLVM optimize: 232.981 ms, cleanup: 9.557 ms, bitcode: 12.044 ms; debug source: '/tmp/nes-python-udf-sources/8c7c62a0c65ef1bd.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_87' in ms: prepare 0.217, setup 0.000, parse 23.112, IR passes 34.473, LLVM IR 98.168, link 146.778, LLVM optimize 232.981, Codon bitcode 5.745, restore 76.430, extend base 0.000, read bitcode 14.651, cleanup 9.557, bitcode 12.044
+[PythonUDF] Sizes of '__nes_python_udf_registered_88': Codon IR nodes 5238, base bitcode 2446776 bytes, needed base cells 1 of 6; functions/instructions: cell 1167/11391, linked 2421/26290, kept 505/6914, after O1 15/922; ms: base link 140.380, finish 6.688, rest of link 6.078, keep only used 9.337, O1 217.714
+[PythonUDF] Compiled '__nes_python_udf_registered_88' with Codon in 681.649 ms (mutex wait: 0.000 ms, parse: 23.642 ms, compile: 284.336 ms, LLVM optimize: 227.051 ms, cleanup: 9.747 ms, bitcode: 11.753 ms; debug source: '/tmp/nes-python-udf-sources/5c7010e41a1cada6.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_88' in ms: prepare 0.258, setup 0.000, parse 23.642, IR passes 34.588, LLVM IR 96.602, link 153.146, LLVM optimize 227.051, Codon bitcode 5.345, restore 76.438, extend base 0.000, read bitcode 14.769, cleanup 9.747, bitcode 11.753
+[PythonUDF] Sizes of '__nes_python_udf_registered_89': Codon IR nodes 5277, base bitcode 2446776 bytes, needed base cells 1 of 6; functions/instructions: cell 1185/11554, linked 2439/26453, kept 428/5088, after O1 13/806; ms: base link 139.309, finish 6.716, rest of link 5.674, keep only used 9.533, O1 156.042
+[PythonUDF] Compiled '__nes_python_udf_registered_89' with Codon in 623.885 ms (mutex wait: 0.001 ms, parse: 30.825 ms, compile: 284.864 ms, LLVM optimize: 165.575 ms, cleanup: 8.767 ms, bitcode: 10.760 ms; debug source: '/tmp/nes-python-udf-sources/63477b6de8949a70.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_89' in ms: prepare 0.226, setup 0.000, parse 30.825, IR passes 35.373, LLVM IR 97.792, link 151.699, LLVM optimize 165.575, Codon bitcode 4.829, restore 77.409, extend base 0.000, read bitcode 13.257, cleanup 8.767, bitcode 10.760
+[PythonUDF] Sizes of '__nes_python_udf_registered_90': Codon IR nodes 5250, base bitcode 2446776 bytes, needed base cells 1 of 6; functions/instructions: cell 1171/11547, linked 2425/26446, kept 509/7070, after O1 15/977; ms: base link 140.234, finish 6.928, rest of link 5.933, keep only used 9.610, O1 232.426
+[PythonUDF] Compiled '__nes_python_udf_registered_90' with Codon in 708.252 ms (mutex wait: 0.000 ms, parse: 30.261 ms, compile: 287.681 ms, LLVM optimize: 242.036 ms, cleanup: 10.045 ms, bitcode: 12.781 ms; debug source: '/tmp/nes-python-udf-sources/29ccfc715e6ab6ea.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_90' in ms: prepare 0.256, setup 0.000, parse 30.261, IR passes 38.008, LLVM IR 96.578, link 153.095, LLVM optimize 242.036, Codon bitcode 5.640, restore 76.339, extend base 0.000, read bitcode 15.127, cleanup 10.045, bitcode 12.781
+[PythonUDF] Sizes of '__nes_python_udf_registered_91': Codon IR nodes 5272, base bitcode 2446776 bytes, needed base cells 1 of 6; functions/instructions: cell 1185/11522, linked 2439/26421, kept 522/7041, after O1 13/819; ms: base link 139.296, finish 22.844, rest of link 5.962, keep only used 11.812, O1 214.916
+[PythonUDF] Compiled '__nes_python_udf_registered_91' with Codon in 754.428 ms (mutex wait: 0.000 ms, parse: 31.078 ms, compile: 304.080 ms, LLVM optimize: 226.727 ms, cleanup: 8.966 ms, bitcode: 10.604 ms; debug source: '/tmp/nes-python-udf-sources/d792076a6c3a2252.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_91' in ms: prepare 0.223, setup 0.000, parse 31.078, IR passes 37.188, LLVM IR 98.790, link 168.102, LLVM optimize 226.727, Codon bitcode 4.935, restore 125.863, extend base 0.000, read bitcode 13.630, cleanup 8.966, bitcode 10.604
+[PythonUDF] Sizes of '__nes_python_udf_registered_92': Codon IR nodes 5246, base bitcode 2446776 bytes, needed base cells 1 of 6; functions/instructions: cell 1169/11446, linked 2423/26345, kept 507/6969, after O1 13/812; ms: base link 139.721, finish 6.774, rest of link 6.213, keep only used 10.026, O1 213.561
+[PythonUDF] Compiled '__nes_python_udf_registered_92' with Codon in 680.905 ms (mutex wait: 0.000 ms, parse: 26.459 ms, compile: 286.508 ms, LLVM optimize: 223.587 ms, cleanup: 8.873 ms, bitcode: 10.809 ms; debug source: '/tmp/nes-python-udf-sources/273db737a606d286.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_92' in ms: prepare 0.224, setup 0.000, parse 26.459, IR passes 36.681, LLVM IR 97.118, link 152.708, LLVM optimize 223.587, Codon bitcode 4.985, restore 77.541, extend base 0.000, read bitcode 13.515, cleanup 8.873, bitcode 10.809
+[PythonUDF] Sizes of '__nes_python_udf_registered_93': Codon IR nodes 5306, base bitcode 2446776 bytes, needed base cells 1 of 6; functions/instructions: cell 1180/11975, linked 2434/26874, kept 516/7494, after O1 10/1064; ms: base link 147.943, finish 7.012, rest of link 5.951, keep only used 9.019, O1 264.756
+[PythonUDF] Compiled '__nes_python_udf_registered_93' with Codon in 760.869 ms (mutex wait: 0.000 ms, parse: 36.701 ms, compile: 306.604 ms, LLVM optimize: 273.775 ms, cleanup: 9.618 ms, bitcode: 11.307 ms; debug source: '/tmp/nes-python-udf-sources/75be3b8a9a31ba87.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_93' in ms: prepare 0.218, setup 0.000, parse 36.701, IR passes 46.781, LLVM IR 98.918, link 160.905, LLVM optimize 273.775, Codon bitcode 5.967, restore 74.647, extend base 0.000, read bitcode 13.996, cleanup 9.618, bitcode 11.307
+[PythonUDF] Sizes of '__nes_python_udf_registered_94': Codon IR nodes 5274, base bitcode 2446776 bytes, needed base cells 1 of 6; functions/instructions: cell 1182/11604, linked 2436/26503, kept 517/7119, after O1 10/873; ms: base link 138.609, finish 6.300, rest of link 6.034, keep only used 9.312, O1 221.221
+[PythonUDF] Compiled '__nes_python_udf_registered_94' with Codon in 691.325 ms (mutex wait: 0.000 ms, parse: 29.369 ms, compile: 289.551 ms, LLVM optimize: 230.533 ms, cleanup: 8.839 ms, bitcode: 10.807 ms; debug source: '/tmp/nes-python-udf-sources/b6dc67cec6b92faf.py')
+[PythonUDF] Phases of '__nes_python_udf_registered_94' in ms: prepare 0.224, setup 0.000, parse 29.369, IR passes 39.260, LLVM IR 99.348, link 150.943, LLVM optimize 230.533, Codon bitcode 4.977, restore 75.171, extend base 0.000, read bitcode 13.326, cleanup 8.839, bitcode 10.807
+[PythonUDF] Loaded '__nes_python_udf_registered_95' from the Codon compile cache in 2.533 ms (as '__nes_python_udf_registered_18', entry c42b5b0aca87d2a71c4597a4e1cdcb09)
+6dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/CodonPythonCompat.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/PythonUdfIrisClassificationIree.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/CodonTableUdf.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/CodonNestedUdfs.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/CodonNestedInUdf.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/CodonModuleInitError.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/CodonOrder.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/PythonUdfProcessBatchLayout.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/NumbaInline.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/PythonUdfNotNull.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/PythonUdfOperator.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/PythonUdfVarsizedTypes.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/CPythonUdf.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/PythonUdfIrisClassification.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/CodonUdfInOperators.test
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/udf/RealUdfsOutOfProcess.test
+[1/420] udf/CodonFunctionLocalImport:2...................................................................... PASSED in 320.1 ms
+[2/420] udf/CodonFunctionLocalImport:3...................................................................... PASSED in 319.2 ms
+[3/420] udf/CodonFunctionLocalImport:1...................................................................... PASSED in 308.4 ms
+[4/420] udf/CodonFunctionLocalImport:5...................................................................... PASSED in 262.2 ms
+[5/420] udf/CodonFunctionLocalImport:4...................................................................... PASSED in 294.2 ms
+[6/420] udf/CodonFunctionLocalImport:6...................................................................... PASSED in 273.9 ms
+[7/420] udf/CodonFunctionLocalImport:10..................................................................... PASSED in 421.6 ms
+[8/420] udf/CodonFunctionLocalImport:9...................................................................... PASSED in 560.3 ms
+[9/420] udf/CodonFunctionLocalImport:8...................................................................... PASSED in 703.9 ms
+[10/420] udf/CodonFunctionLocalImport:7...................................................................... PASSED in 295.8 ms
+[11/420] udf/CodonAggregateUdf:3............................................................................. PASSED in 594.5 ms
+[12/420] udf/CodonAggregateUdf:2............................................................................. PASSED in 1475.4 ms
+[13/420] udf/CodonAggregateUdf:1............................................................................. PASSED in 417.5 ms
+[14/420] udf/CodonAggregateUdf:7............................................................................. PASSED
+[15/420] udf/CodonAggregateUdf:8............................................................................. PASSED
+[16/420] udf/CodonAggregateUdf:9............................................................................. PASSED in 730.1 ms
+[17/420] udf/CodonAggregateUdf:5............................................................................. PASSED in 848.1 ms
+[18/420] udf/CodonAggregateUdf:4............................................................................. PASSED in 783.7 ms
+[19/420] udf/CodonAggregateUdf:6............................................................................. PASSED in 513.4 ms
+[20/420] udf/PythonUdfProcessLargeValues:2................................................................... PASSED in 536.9 ms
+[21/420] udf/PythonUdfProcessLargeValues:1................................................................... PASSED in 513.5 ms
+[22/420] udf/CodonAggregateUdf:10............................................................................ PASSED in 507.4 ms
+[23/420] udf/CodonAggregateUdf:11............................................................................ PASSED in 120.9 ms
+[24/420] udf/CodonJsonResult:2............................................................................... PASSED in 41.2 ms
+[25/420] udf/CodonJsonResult:1............................................................................... PASSED in 225.3 ms
+[26/420] udf/PythonUdfProcessLargeValues:3................................................................... PASSED in 730.5 ms
+[27/420] udf/PythonUdfProcessLargeValues:5................................................................... PASSED in 423.0 ms
+[28/420] udf/PythonUdfProcessLargeValues:4................................................................... PASSED in 505.7 ms
+[29/420] udf/CodonJsonResult:6............................................................................... PASSED in 209.8 ms
+[30/420] udf/CodonJsonResult:5............................................................................... PASSED in 390.8 ms
+[31/420] udf/CodonJsonResult:4............................................................................... PASSED in 420.9 ms
+[32/420] udf/CodonJsonResult:3............................................................................... PASSED in 394.4 ms
+[33/420] udf/CodonJsonResult:10.............................................................................. PASSED in 177.6 ms
+[34/420] udf/CodonJsonResult:9............................................................................... PASSED in 352.4 ms
+[35/420] udf/CodonJsonResult:8............................................................................... PASSED in 214.5 ms
+[36/420] udf/CodonJsonResult:7............................................................................... PASSED in 398.0 ms
+[37/420] udf/CodonUdf:1...................................................................................... PASSED in 26.7 ms
+[38/420] udf/UnicodeCaseMixed:1.............................................................................. PASSED in 112.0 ms
+[39/420] udf/CodonJsonResult:14.............................................................................. PASSED in 399.6 ms
+[40/420] udf/CodonJsonResult:12.............................................................................. PASSED in 271.3 ms
+[41/420] udf/CodonJsonResult:13.............................................................................. PASSED in 672.5 ms
+[42/420] udf/CodonJsonResult:11.............................................................................. PASSED in 445.0 ms
+[43/420] udf/CodonModelPipelineTitanic:1..................................................................... PASSED in 312.5 ms
+[44/420] udf/CodonUdf:3...................................................................................... PASSED in 12.8 ms
+[45/420] udf/CodonUdf:2...................................................................................... PASSED in 110.6 ms
+[46/420] udf/PythonUdfOutOfProcess:4......................................................................... PASSED in 231.5 ms
+[47/420] udf/PythonUdfOutOfProcess:3......................................................................... PASSED in 335.1 ms
+[48/420] udf/PythonUdfOutOfProcess:2......................................................................... PASSED in 426.1 ms
+[49/420] udf/PythonUdfOutOfProcess:1......................................................................... PASSED in 560.1 ms
+[50/420] udf/PythonUdfOutOfProcess:10........................................................................ PASSED
+[51/420] udf/PythonUdfOutOfProcess:7......................................................................... PASSED in 360.6 ms
+[52/420] udf/PythonUdfOutOfProcess:5......................................................................... PASSED in 426.5 ms
+[53/420] udf/PythonUdfOutOfProcess:6......................................................................... PASSED in 164.6 ms
+[54/420] udf/PythonUdfOutOfProcess:9......................................................................... PASSED in 333.3 ms
+[55/420] udf/PythonUdfOutOfProcess:11........................................................................ PASSED in 344.4 ms
+[56/420] udf/PythonUdfOutOfProcess:8......................................................................... PASSED in 459.1 ms
+[57/420] udf/PythonUdfOutOfProcess:14........................................................................ PASSED in 303.0 ms
+[58/420] udf/PythonUdfOutOfProcess:13........................................................................ PASSED in 309.9 ms
+[59/420] udf/PythonUdfOutOfProcess:12........................................................................ PASSED in 402.6 ms
+[60/420] udf/CodonPythonCompat:1............................................................................. PASSED in 313.6 ms
+[61/420] udf/PythonUdfOutOfProcess:16........................................................................ PASSED in 327.9 ms
+[62/420] udf/PythonUdfOutOfProcess:15........................................................................ PASSED in 586.2 ms
+[63/420] udf/PythonUdfOutOfProcess:17........................................................................ PASSED in 471.4 ms
+[64/420] udf/CodonTableUdf:1................................................................................. PASSED in 257.7 ms
+[65/420] udf/CodonPythonCompat:3............................................................................. PASSED in 68.5 ms
+[66/420] udf/CodonTableUdf:2................................................................................. PASSED in 207.8 ms
+[67/420] udf/CodonPythonCompat:2............................................................................. PASSED in 237.7 ms
+[68/420] udf/CodonTableUdf:8................................................................................. PASSED
+[69/420] udf/CodonTableUdf:9................................................................................. PASSED
+[70/420] udf/CodonTableUdf:10................................................................................ PASSED
+[71/420] udf/CodonTableUdf:11................................................................................ PASSED
+[72/420] udf/CodonTableUdf:12................................................................................ PASSED
+[73/420] udf/CodonTableUdf:6................................................................................. PASSED in 223.3 ms
+[74/420] udf/CodonTableUdf:5................................................................................. PASSED in 224.0 ms
+[75/420] udf/CodonTableUdf:4................................................................................. PASSED in 229.9 ms
+[76/420] udf/CodonTableUdf:7................................................................................. PASSED in 74.8 ms
+[77/420] udf/CodonTableUdf:3................................................................................. PASSED in 284.1 ms
+[78/420] udf/CodonNestedUdfs:3............................................................................... PASSED in 378.7 ms
+[79/420] udf/CodonNestedUdfs:2............................................................................... PASSED in 480.3 ms
+[80/420] udf/CodonNestedUdfs:1............................................................................... PASSED in 226.7 ms
+[81/420] udf/CodonModuleInitError:2.......................................................................... PASSED in 13.0 ms
+[82/420] udf/CodonModuleInitError:1.......................................................................... PASSED in 99.3 ms
+[83/420] udf/CodonNestedUdfs:4............................................................................... PASSED in 395.7 ms
+[84/420] udf/CodonNestedInUdf:1.............................................................................. PASSED in 354.1 ms
+[85/420] udf/CodonOrder:5.................................................................................... PASSED in 27.4 ms
+[86/420] udf/CodonOrder:4.................................................................................... PASSED in 87.7 ms
+[87/420] udf/CodonOrder:3.................................................................................... PASSED in 59.3 ms
+[88/420] udf/CodonOrder:2.................................................................................... PASSED in 120.8 ms
+[89/420] udf/CodonOrder:1.................................................................................... PASSED in 412.6 ms
+[90/420] udf/CodonOrder:9.................................................................................... PASSED in 144.0 ms
+[91/420] udf/CodonOrder:8.................................................................................... PASSED in 204.0 ms
+[92/420] udf/CodonOrder:7.................................................................................... PASSED in 261.5 ms
+[93/420] udf/PythonUdfProcessBatchLayout:1................................................................... PASSED in 174.8 ms
+[94/420] udf/CodonOrder:10................................................................................... PASSED in 180.2 ms
+[95/420] udf/CodonOrder:6.................................................................................... PASSED in 322.1 ms
+[96/420] udf/PythonUdfNotNull:3.............................................................................. PASSED in 108.3 ms
+[97/420] udf/PythonUdfNotNull:2.............................................................................. PASSED in 68.7 ms
+[98/420] udf/PythonUdfProcessBatchLayout:3................................................................... PASSED in 498.0 ms
+[99/420] udf/PythonUdfOperator:1............................................................................. PASSED in 13.6 ms
+[100/420] udf/PythonUdfNotNull:1.............................................................................. PASSED in 530.6 ms
+[101/420] udf/PythonUdfProcessBatchLayout:2................................................................... PASSED in 247.6 ms
+[102/420] udf/PythonUdfOperator:4............................................................................. PASSED in 90.7 ms
+[103/420] udf/PythonUdfOperator:3............................................................................. PASSED in 173.0 ms
+[104/420] udf/PythonUdfOperator:5............................................................................. PASSED in 12.9 ms
+[105/420] udf/PythonUdfOperator:2............................................................................. PASSED in 243.5 ms
+[106/420] udf/PythonUdfOperator:10............................................................................ PASSED
+[107/420] udf/PythonUdfOperator:9............................................................................. PASSED in 97.1 ms
+[108/420] udf/PythonUdfOperator:8............................................................................. PASSED in 169.6 ms
+[109/420] udf/PythonUdfOperator:6............................................................................. PASSED in 207.6 ms
+[110/420] udf/PythonUdfOperator:7............................................................................. PASSED in 200.2 ms
+[111/420] udf/PythonUdfVarsizedTypes:2........................................................................ PASSED in 163.3 ms
+[112/420] udf/PythonUdfVarsizedTypes:1........................................................................ PASSED in 244.4 ms
+[113/420] udf/PythonUdfVarsizedTypes:4........................................................................ PASSED in 255.5 ms
+[114/420] udf/PythonUdfVarsizedTypes:3........................................................................ PASSED in 255.5 ms
+[115/420] udf/PythonUdfVarsizedTypes:6........................................................................ PASSED in 258.3 ms
+[116/420] udf/PythonUdfVarsizedTypes:5........................................................................ PASSED in 256.3 ms
+[117/420] udf/PythonUdfVarsizedTypes:8........................................................................ PASSED in 254.8 ms
+[118/420] udf/PythonUdfVarsizedTypes:7........................................................................ PASSED in 257.9 ms
+[119/420] udf/PythonUdfVarsizedTypes:12....................................................................... PASSED
+[120/420] udf/PythonUdfVarsizedTypes:9........................................................................ PASSED in 249.1 ms
+[121/420] udf/PythonUdfVarsizedTypes:10....................................................................... PASSED in 256.2 ms
+[122/420] udf/PythonUdfVarsizedTypes:11....................................................................... PASSED in 171.1 ms
+[123/420] udf/PythonUdfVarsizedTypes:16....................................................................... PASSED in 134.0 ms
+[124/420] udf/PythonUdfVarsizedTypes:15....................................................................... PASSED in 157.9 ms
+[125/420] udf/PythonUdfVarsizedTypes:13....................................................................... PASSED in 181.8 ms
+[126/420] udf/PythonUdfVarsizedTypes:14....................................................................... PASSED in 250.0 ms
+[127/420] udf/PythonUdfVarsizedTypes:19....................................................................... PASSED in 481.6 ms
+[128/420] udf/PythonUdfVarsizedTypes:18....................................................................... PASSED in 431.9 ms
+[129/420] udf/PythonUdfVarsizedTypes:17....................................................................... PASSED in 340.3 ms
+[130/420] udf/PythonUdfVarsizedTypes:22....................................................................... PASSED in 329.0 ms
+[131/420] udf/PythonUdfVarsizedTypes:20....................................................................... PASSED in 336.0 ms
+[132/420] udf/PythonUdfVarsizedTypes:21....................................................................... PASSED in 326.2 ms
+[133/420] udf/PythonUdfVarsizedTypes:26....................................................................... PASSED in 326.7 ms
+[134/420] udf/PythonUdfVarsizedTypes:25....................................................................... PASSED in 425.6 ms
+[135/420] udf/PythonUdfVarsizedTypes:24....................................................................... PASSED in 329.6 ms
+[136/420] udf/PythonUdfVarsizedTypes:23....................................................................... PASSED in 482.1 ms
+[137/420] udf/PythonUdfVarsizedTypes:29....................................................................... PASSED in 306.9 ms
+[138/420] udf/PythonUdfVarsizedTypes:28....................................................................... PASSED in 320.1 ms
+[139/420] udf/PythonUdfVarsizedTypes:27....................................................................... PASSED in 449.6 ms
+[140/420] udf/PythonUdfVarsizedTypes:31....................................................................... PASSED in 251.3 ms
+[141/420] udf/PythonUdfVarsizedTypes:30....................................................................... PASSED in 340.9 ms
+[142/420] udf/PythonUdfVarsizedTypes:34....................................................................... PASSED in 129.2 ms
+[143/420] udf/PythonUdfVarsizedTypes:33....................................................................... PASSED in 259.1 ms
+[144/420] udf/PythonUdfVarsizedTypes:32....................................................................... PASSED in 470.9 ms
+[145/420] udf/PythonUdfVarsizedTypes:37....................................................................... PASSED in 278.3 ms
+[146/420] udf/PythonUdfVarsizedTypes:36....................................................................... PASSED in 117.6 ms
+[147/420] udf/PythonUdfVarsizedTypes:35....................................................................... PASSED in 195.5 ms
+[148/420] udf/PythonUdfVarsizedTypes:38....................................................................... PASSED in 283.3 ms
+[149/420] udf/PythonUdfVarsizedTypes:39....................................................................... PASSED in 287.9 ms
+[150/420] udf/PythonUdfVarsizedTypes:42....................................................................... PASSED in 138.3 ms
+[151/420] udf/PythonUdfVarsizedTypes:40....................................................................... PASSED in 314.0 ms
+[152/420] udf/PythonUdfVarsizedTypes:41....................................................................... PASSED in 221.8 ms
+[153/420] udf/PythonUdfVarsizedTypes:47....................................................................... PASSED in 45.6 ms
+[154/420] udf/PythonUdfVarsizedTypes:46....................................................................... PASSED in 129.7 ms
+[155/420] udf/PythonUdfVarsizedTypes:45....................................................................... PASSED in 37.5 ms
+[156/420] udf/PythonUdfVarsizedTypes:44....................................................................... PASSED in 165.6 ms
+[157/420] udf/PythonUdfVarsizedTypes:43....................................................................... PASSED in 273.7 ms
+[158/420] udf/PythonUdfVarsizedTypes:49....................................................................... PASSED in 268.9 ms
+[159/420] udf/PythonUdfVarsizedTypes:48....................................................................... PASSED in 268.6 ms
+[160/420] udf/PythonUdfVarsizedTypes:51....................................................................... PASSED in 232.7 ms
+[161/420] udf/PythonUdfVarsizedTypes:50....................................................................... PASSED in 298.6 ms
+[162/420] udf/PythonUdfVarsizedTypes:56....................................................................... PASSED in 106.0 ms
+[163/420] udf/PythonUdfVarsizedTypes:55....................................................................... PASSED in 150.0 ms
+[164/420] udf/PythonUdfVarsizedTypes:54....................................................................... PASSED in 262.4 ms
+[165/420] udf/PythonUdfVarsizedTypes:52....................................................................... PASSED in 277.4 ms
+[166/420] udf/PythonUdfVarsizedTypes:53....................................................................... PASSED in 285.3 ms
+[167/420] udf/PythonUdfVarsizedTypes:59....................................................................... PASSED in 276.6 ms
+[168/420] udf/PythonUdfVarsizedTypes:58....................................................................... PASSED in 432.9 ms
+[169/420] udf/PythonUdfVarsizedTypes:57....................................................................... PASSED in 269.9 ms
+[170/420] udf/PythonUdfVarsizedTypes:64....................................................................... PASSED in 51.1 ms
+[171/420] udf/PythonUdfVarsizedTypes:63....................................................................... PASSED in 180.1 ms
+[172/420] udf/PythonUdfVarsizedTypes:61....................................................................... PASSED in 404.3 ms
+[173/420] udf/PythonUdfVarsizedTypes:62....................................................................... PASSED in 149.7 ms
+[174/420] udf/PythonUdfVarsizedTypes:60....................................................................... PASSED in 356.1 ms
+[175/420] udf/PythonUdfVarsizedTypes:67....................................................................... PASSED in 148.4 ms
+[176/420] udf/PythonUdfVarsizedTypes:66....................................................................... PASSED in 57.5 ms
+[177/420] udf/PythonUdfVarsizedTypes:65....................................................................... PASSED in 161.1 ms
+[178/420] udf/CPythonUdf:4.................................................................................... PASSED in 76.2 ms
+[179/420] udf/CPythonUdf:2.................................................................................... PASSED in 256.3 ms
+[180/420] udf/CPythonUdf:1.................................................................................... PASSED in 259.0 ms
+[181/420] udf/CPythonUdf:7.................................................................................... PASSED in 76.3 ms
+[182/420] udf/CPythonUdf:6.................................................................................... PASSED in 168.9 ms
+[183/420] udf/CPythonUdf:5.................................................................................... PASSED in 178.7 ms
+[184/420] udf/CPythonUdf:3.................................................................................... PASSED in 248.9 ms
+[185/420] udf/CodonUdfInOperators:2........................................................................... PASSED in 378.5 ms
+[186/420] udf/CodonUdfInOperators:1........................................................................... PASSED in 501.0 ms
+[187/420] udf/CPythonUdf:8.................................................................................... PASSED in 558.3 ms
+[188/420] udf/RealUdfsOutOfProcess:1.......................................................................... PASSED in 166.7 ms
+[189/420] udf/RealUdfsOutOfProcess:3.......................................................................... PASSED in 307.0 ms
+[190/420] udf/RealUdfsOutOfProcess:2.......................................................................... PASSED in 279.3 ms
+[191/420] udf/CodonUdfInOperators:3........................................................................... PASSED in 212.7 ms
+[192/420] udf/RealUdfsOutOfProcess:6.......................................................................... PASSED in 439.2 ms
+[193/420] udf/RealUdfsOutOfProcess:5.......................................................................... PASSED in 344.1 ms
+[194/420] udf/RealUdfsOutOfProcess:4.......................................................................... PASSED in 335.0 ms
+[195/420] udf/RealUdfsOutOfProcess:9.......................................................................... PASSED in 480.0 ms
+[196/420] udf/RealUdfsOutOfProcess:8.......................................................................... PASSED in 456.9 ms
+[197/420] udf/RealUdfsOutOfProcess:7.......................................................................... PASSED in 426.7 ms
+[198/420] udf/RealUdfsOutOfProcess:12......................................................................... PASSED in 332.5 ms
+[199/420] udf/RealUdfsOutOfProcess:11......................................................................... PASSED in 400.5 ms
+[200/420] udf/RealUdfsOutOfProcess:10......................................................................... PASSED in 437.9 ms
+[201/420] udf/RealUdfsOutOfProcess:15......................................................................... PASSED in 328.3 ms
+[202/420] udf/RealUdfsOutOfProcess:14......................................................................... PASSED in 424.2 ms
+[203/420] udf/RealUdfsOutOfProcess:13......................................................................... PASSED in 468.5 ms
+[204/420] udf/RealUdfsOutOfProcess:18......................................................................... PASSED in 327.6 ms
+[205/420] udf/RealUdfsOutOfProcess:17......................................................................... PASSED in 430.6 ms
+[206/420] udf/RealUdfsOutOfProcess:16......................................................................... PASSED in 481.3 ms
+[207/420] udf/RealUdfsOutOfProcess:20......................................................................... PASSED in 327.7 ms
+[208/420] udf/RealUdfsOutOfProcess:19......................................................................... PASSED in 469.3 ms
+[209/420] udf/RealUdfsOutOfProcess:23......................................................................... PASSED in 467.1 ms
+[210/420] udf/RealUdfsOutOfProcess:24......................................................................... PASSED in 319.7 ms
+[211/420] udf/RealUdfsOutOfProcess:22......................................................................... PASSED in 325.9 ms
+[212/420] udf/RealUdfsOutOfProcess:21......................................................................... PASSED in 480.7 ms
+[213/420] udf/RealUdfsOutOfProcess:27......................................................................... PASSED in 393.0 ms
+[214/420] udf/RealUdfsOutOfProcess:26......................................................................... PASSED in 499.6 ms
+[215/420] udf/RealUdfsOutOfProcess:25......................................................................... PASSED in 415.4 ms
+[216/420] udf/RealUdfsOutOfProcess:30......................................................................... PASSED in 329.3 ms
+[217/420] udf/RealUdfsOutOfProcess:29......................................................................... PASSED in 417.8 ms
+[218/420] udf/RealUdfsOutOfProcess:28......................................................................... PASSED in 481.7 ms
+[219/420] udf/RealUdfsOutOfProcess:33......................................................................... PASSED in 397.6 ms
+[220/420] udf/RealUdfsOutOfProcess:32......................................................................... PASSED in 358.5 ms
+[221/420] udf/RealUdfsOutOfProcess:31......................................................................... PASSED in 326.1 ms
+[222/420] udf/RealUdfsOutOfProcess:36......................................................................... PASSED in 330.3 ms
+[223/420] udf/RealUdfsOutOfProcess:35......................................................................... PASSED in 300.5 ms
+[224/420] udf/RealUdfsOutOfProcess:34......................................................................... PASSED in 413.8 ms
+[225/420] udf/RealUdfsOutOfProcess:39......................................................................... PASSED in 321.1 ms
+[226/420] udf/RealUdfsOutOfProcess:38......................................................................... PASSED in 326.5 ms
+[227/420] udf/RealUdfsOutOfProcess:37......................................................................... PASSED in 343.7 ms
+[228/420] udf/RealUdfsOutOfProcess:42......................................................................... PASSED in 427.6 ms
+[229/420] udf/RealUdfsOutOfProcess:41......................................................................... PASSED in 322.8 ms
+[230/420] udf/RealUdfsOutOfProcess:40......................................................................... PASSED in 331.4 ms
+[231/420] udf/RealUdfsOutOfProcess:44......................................................................... PASSED in 331.6 ms
+[232/420] udf/RealUdfsOutOfProcess:43......................................................................... PASSED in 479.6 ms
+[233/420] udf/RealUdfsOutOfProcess:45......................................................................... PASSED in 327.8 ms
+[234/420] udf/RealUdfsOutOfProcess:47......................................................................... PASSED in 553.2 ms
+[235/420] udf/RealUdfsOutOfProcess:46......................................................................... PASSED in 336.3 ms
+[236/420] udf/RealUdfsOutOfProcess:50......................................................................... PASSED in 300.8 ms
+[237/420] udf/RealUdfsOutOfProcess:51......................................................................... PASSED in 332.3 ms
+[238/420] udf/RealUdfsOutOfProcess:48......................................................................... PASSED in 498.0 ms
+[239/420] udf/RealUdfsOutOfProcess:49......................................................................... PASSED in 524.6 ms
+[240/420] udf/RealUdfsOutOfProcess:54......................................................................... PASSED in 327.1 ms
+[241/420] udf/RealUdfsOutOfProcess:52......................................................................... PASSED in 481.6 ms
+[242/420] udf/RealUdfsOutOfProcess:53......................................................................... PASSED in 478.6 ms
+[243/420] udf/RealUdfsOutOfProcess:58......................................................................... PASSED in 329.6 ms
+[244/420] udf/RealUdfsOutOfProcess:57......................................................................... PASSED in 478.6 ms
+[245/420] udf/RealUdfsOutOfProcess:56......................................................................... PASSED in 440.4 ms
+[246/420] udf/RealUdfsOutOfProcess:55......................................................................... PASSED in 472.7 ms
+[247/420] udf/RealUdfsOutOfProcess:62......................................................................... PASSED in 316.6 ms
+[248/420] udf/RealUdfsOutOfProcess:61......................................................................... PASSED in 330.2 ms
+[249/420] udf/RealUdfsOutOfProcess:60......................................................................... PASSED in 477.2 ms
+[250/420] udf/RealUdfsOutOfProcess:59......................................................................... PASSED in 303.5 ms
+[251/420] udf/RealUdfsOutOfProcess:65......................................................................... PASSED in 415.0 ms
+[252/420] udf/RealUdfsOutOfProcess:64......................................................................... PASSED in 437.3 ms
+[253/420] udf/RealUdfsOutOfProcess:63......................................................................... PASSED in 481.2 ms
+[254/420] udf/RealUdfsOutOfProcess:68......................................................................... PASSED in 331.5 ms
+[255/420] udf/RealUdfsOutOfProcess:67......................................................................... PASSED in 345.0 ms
+[256/420] udf/RealUdfsOutOfProcess:66......................................................................... PASSED in 339.9 ms
+[257/420] udf/RealUdfsOutOfProcess:71......................................................................... PASSED in 321.3 ms
+[258/420] udf/RealUdfsOutOfProcess:70......................................................................... PASSED in 334.0 ms
+[259/420] udf/RealUdfsOutOfProcess:69......................................................................... PASSED in 475.4 ms
+[260/420] udf/RealUdfsOutOfProcess:73......................................................................... PASSED in 484.6 ms
+[261/420] udf/RealUdfsOutOfProcess:74......................................................................... PASSED in 329.6 ms
+[262/420] udf/RealUdfsOutOfProcess:72......................................................................... PASSED in 327.7 ms
+[263/420] udf/RealUdfsOutOfProcess:77......................................................................... PASSED in 339.2 ms
+[264/420] udf/RealUdfsOutOfProcess:76......................................................................... PASSED in 486.3 ms
+[265/420] udf/RealUdfsOutOfProcess:75......................................................................... PASSED in 429.8 ms
+[266/420] udf/RealUdfsOutOfProcess:80......................................................................... PASSED in 326.5 ms
+[267/420] udf/RealUdfsOutOfProcess:79......................................................................... PASSED in 404.6 ms
+[268/420] udf/RealUdfsOutOfProcess:78......................................................................... PASSED in 322.0 ms
+[269/420] udf/RealUdfsOutOfProcess:83......................................................................... PASSED in 411.7 ms
+[270/420] udf/RealUdfsOutOfProcess:81......................................................................... PASSED in 339.1 ms
+[271/420] udf/RealUdfsOutOfProcess:82......................................................................... PASSED in 352.7 ms
+[272/420] udf/RealUdfsOutOfProcess:87......................................................................... PASSED in 326.1 ms
+[273/420] udf/RealUdfsOutOfProcess:86......................................................................... PASSED in 436.9 ms
+[274/420] udf/RealUdfsOutOfProcess:85......................................................................... PASSED in 272.0 ms
+[275/420] udf/RealUdfsOutOfProcess:84......................................................................... PASSED in 423.5 ms
+[276/420] udf/RealUdfsOutOfProcess:90......................................................................... PASSED in 366.6 ms
+[277/420] udf/RealUdfsOutOfProcess:88......................................................................... PASSED in 338.1 ms
+[278/420] udf/RealUdfsOutOfProcess:89......................................................................... PASSED in 496.4 ms
+[279/420] udf/RealUdfsOutOfProcess:94......................................................................... PASSED in 320.8 ms
+[280/420] udf/RealUdfsOutOfProcess:91......................................................................... PASSED in 406.8 ms
+[281/420] udf/RealUdfsOutOfProcess:93......................................................................... PASSED in 301.2 ms
+[282/420] udf/RealUdfsOutOfProcess:92......................................................................... PASSED in 417.8 ms
+[283/420] udf/RealUdfsOutOfProcess:97......................................................................... PASSED in 474.2 ms
+[284/420] udf/RealUdfsOutOfProcess:95......................................................................... PASSED in 472.9 ms
+[285/420] udf/RealUdfsOutOfProcess:96......................................................................... PASSED in 479.6 ms
+[286/420] udf/RealUdfsOutOfProcess:99......................................................................... PASSED in 466.3 ms
+[287/420] udf/RealUdfsOutOfProcess:98......................................................................... PASSED in 330.2 ms
+[288/420] udf/RealUdfsOutOfProcess:100........................................................................ PASSED in 317.5 ms
+[289/420] udf/RealUdfsOutOfProcess:103........................................................................ PASSED in 320.3 ms
+[290/420] udf/RealUdfsOutOfProcess:102........................................................................ PASSED in 490.8 ms
+[291/420] udf/RealUdfsOutOfProcess:101........................................................................ PASSED in 575.3 ms
+[292/420] udf/RealUdfsOutOfProcess:105........................................................................ PASSED in 333.8 ms
+[293/420] udf/RealUdfsOutOfProcess:104........................................................................ PASSED in 297.0 ms
+[294/420] udf/RealUdfsOutOfProcess:108........................................................................ PASSED in 318.2 ms
+[295/420] udf/RealUdfsOutOfProcess:107........................................................................ PASSED in 330.8 ms
+[296/420] udf/RealUdfsOutOfProcess:106........................................................................ PASSED in 487.4 ms
+[297/420] udf/RealUdfsOutOfProcess:111........................................................................ PASSED in 341.5 ms
+[298/420] udf/RealUdfsOutOfProcess:110........................................................................ PASSED in 489.4 ms
+[299/420] udf/RealUdfsOutOfProcess:109........................................................................ PASSED in 436.1 ms
+[300/420] udf/RealUdfsOutOfProcess:115........................................................................ PASSED in 316.0 ms
+[301/420] udf/RealUdfsOutOfProcess:114........................................................................ PASSED in 308.8 ms
+[302/420] udf/RealUdfsOutOfProcess:112........................................................................ PASSED in 426.7 ms
+[303/420] udf/RealUdfsOutOfProcess:113........................................................................ PASSED in 420.6 ms
+[304/420] udf/RealUdfsOutOfProcess:118........................................................................ PASSED in 448.5 ms
+[305/420] udf/RealUdfsOutOfProcess:117........................................................................ PASSED in 434.3 ms
+[306/420] udf/RealUdfsOutOfProcess:116........................................................................ PASSED in 482.0 ms
+[307/420] udf/RealUdfsOutOfProcess:121........................................................................ PASSED in 325.3 ms
+[308/420] udf/RealUdfsOutOfProcess:120........................................................................ PASSED in 319.3 ms
+[309/420] udf/RealUdfsOutOfProcess:119........................................................................ PASSED in 340.2 ms
+[310/420] udf/RealUdfsOutOfProcess:124........................................................................ PASSED in 326.5 ms
+[311/420] udf/RealUdfsOutOfProcess:125........................................................................ PASSED in 291.5 ms
+[312/420] udf/RealUdfsOutOfProcess:123........................................................................ PASSED in 481.8 ms
+[313/420] udf/RealUdfsOutOfProcess:122........................................................................ PASSED in 328.1 ms
+[314/420] udf/RealUdfsOutOfProcess:129........................................................................ PASSED in 294.1 ms
+[315/420] udf/RealUdfsOutOfProcess:128........................................................................ PASSED in 482.1 ms
+[316/420] udf/RealUdfsOutOfProcess:127........................................................................ PASSED in 495.9 ms
+[317/420] udf/RealUdfsOutOfProcess:126........................................................................ PASSED in 438.8 ms
+[318/420] udf/RealUdfsOutOfProcess:132........................................................................ PASSED in 330.0 ms
+[319/420] udf/RealUdfsOutOfProcess:133........................................................................ PASSED in 327.6 ms
+[320/420] udf/RealUdfsOutOfProcess:131........................................................................ PASSED in 337.3 ms
+[321/420] udf/RealUdfsOutOfProcess:130........................................................................ PASSED in 326.9 ms
+[322/420] udf/RealUdfsOutOfProcess:137........................................................................ PASSED in 289.1 ms
+[323/420] udf/RealUdfsOutOfProcess:136........................................................................ PASSED in 313.3 ms
+[324/420] udf/RealUdfsOutOfProcess:135........................................................................ PASSED in 425.8 ms
+[325/420] udf/RealUdfsOutOfProcess:134........................................................................ PASSED in 576.1 ms
+[326/420] udf/RealUdfsOutOfProcess:140........................................................................ PASSED in 319.9 ms
+[327/420] udf/RealUdfsOutOfProcess:139........................................................................ PASSED in 442.9 ms
+[328/420] udf/RealUdfsOutOfProcess:138........................................................................ PASSED in 342.7 ms
+[329/420] udf/RealUdfsOutOfProcess:142........................................................................ PASSED in 426.3 ms
+[330/420] udf/RealUdfsOutOfProcess:143........................................................................ PASSED in 330.5 ms
+[331/420] udf/RealUdfsOutOfProcess:141........................................................................ PASSED in 581.6 ms
+[332/420] udf/RealUdfsOutOfProcess:146........................................................................ PASSED in 416.8 ms
+[333/420] udf/RealUdfsOutOfProcess:145........................................................................ PASSED in 504.4 ms
+[334/420] udf/RealUdfsOutOfProcess:144........................................................................ PASSED in 442.2 ms
+[335/420] udf/RealUdfsOutOfProcess:148........................................................................ PASSED in 258.8 ms
+[336/420] udf/RealUdfsOutOfProcess:147........................................................................ PASSED in 337.1 ms
+[337/420] udf/RealUdfsOutOfProcess:151........................................................................ PASSED in 316.2 ms
+[338/420] udf/RealUdfsOutOfProcess:149........................................................................ PASSED in 594.0 ms
+[339/420] udf/RealUdfsOutOfProcess:150........................................................................ PASSED in 488.4 ms
+[340/420] udf/RealUdfsOutOfProcess:154........................................................................ PASSED in 488.4 ms
+[341/420] udf/RealUdfsOutOfProcess:153........................................................................ PASSED in 439.2 ms
+[342/420] udf/RealUdfsOutOfProcess:152........................................................................ PASSED in 401.8 ms
+[343/420] udf/RealUdfsOutOfProcess:157........................................................................ PASSED in 347.6 ms
+[344/420] udf/RealUdfsOutOfProcess:156........................................................................ PASSED in 505.7 ms
+[345/420] udf/RealUdfsOutOfProcess:155........................................................................ PASSED in 494.5 ms
+[346/420] udf/RealUdfsOutOfProcess:159........................................................................ PASSED in 313.9 ms
+[347/420] udf/RealUdfsOutOfProcess:158........................................................................ PASSED in 423.6 ms
+[348/420] udf/RealUdfsOutOfProcess:161........................................................................ PASSED in 540.4 ms
+[349/420] udf/RealUdfsOutOfProcess:160........................................................................ PASSED in 543.9 ms
+[350/420] udf/RealUdfsOutOfProcess:162........................................................................ PASSED in 406.7 ms
+[351/420] udf/RealUdfsOutOfProcess:163........................................................................ PASSED in 358.7 ms
+[352/420] udf/RealUdfsOutOfProcess:164........................................................................ PASSED in 256.9 ms
+[353/420] udf/RealUdfsOutOfProcess:165........................................................................ PASSED in 295.2 ms
+[354/420] udf/RealUdfsOutOfProcess:169........................................................................ PASSED in 323.2 ms
+[355/420] udf/RealUdfsOutOfProcess:167........................................................................ PASSED in 327.5 ms
+[356/420] udf/RealUdfsOutOfProcess:166........................................................................ PASSED in 443.6 ms
+[357/420] udf/RealUdfsOutOfProcess:168........................................................................ PASSED in 457.1 ms
+[358/420] udf/RealUdfsOutOfProcess:173........................................................................ PASSED in 295.8 ms
+[359/420] udf/RealUdfsOutOfProcess:172........................................................................ PASSED in 332.6 ms
+[360/420] udf/RealUdfsOutOfProcess:171........................................................................ PASSED in 493.9 ms
+[361/420] udf/RealUdfsOutOfProcess:170........................................................................ PASSED in 323.4 ms
+[362/420] udf/RealUdfsOutOfProcess:176........................................................................ PASSED in 426.2 ms
+[363/420] udf/RealUdfsOutOfProcess:175........................................................................ PASSED in 461.6 ms
+[364/420] udf/RealUdfsOutOfProcess:174........................................................................ PASSED in 439.9 ms
+[365/420] udf/RealUdfsOutOfProcess:178........................................................................ PASSED in 289.3 ms
+[366/420] udf/RealUdfsOutOfProcess:177........................................................................ PASSED in 412.3 ms
+[367/420] udf/RealUdfsOutOfProcess:181........................................................................ PASSED in 423.0 ms
+[368/420] udf/RealUdfsOutOfProcess:180........................................................................ PASSED in 591.2 ms
+[369/420] udf/RealUdfsOutOfProcess:179........................................................................ PASSED in 604.6 ms
+[370/420] udf/RealUdfsOutOfProcess:184........................................................................ PASSED in 487.1 ms
+[371/420] udf/RealUdfsOutOfProcess:183........................................................................ PASSED in 422.6 ms
+[372/420] udf/RealUdfsOutOfProcess:182........................................................................ PASSED in 319.4 ms
+[373/420] udf/RealUdfsOutOfProcess:187........................................................................ PASSED in 482.5 ms
+[374/420] udf/RealUdfsOutOfProcess:186........................................................................ PASSED in 486.0 ms
+[375/420] udf/RealUdfsOutOfProcess:185........................................................................ PASSED in 457.2 ms
+[376/420] udf/RealUdfsOutOfProcess:189........................................................................ PASSED in 321.7 ms
+[377/420] udf/RealUdfsOutOfProcess:190........................................................................ PASSED in 430.0 ms
+[378/420] udf/RealUdfsOutOfProcess:188........................................................................ PASSED in 300.4 ms
+[379/420] udf/RealUdfsOutOfProcess:192........................................................................ PASSED in 185.8 ms
+[380/420] udf/RealUdfsOutOfProcess:191........................................................................ PASSED in 488.0 ms
+[381/420] udf/RealUdfsOutOfProcess:193........................................................................ PASSED in 323.8 ms
+Alerting for MID MID-103: Average Temperature 90
+Alerting for MID MID-101: Average Temperature 104
+[382/420] udf/RealUdfsOutOfProcess:195........................................................................ PASSED in 307.1 ms
+[383/420] udf/RealUdfsOutOfProcess:194........................................................................ PASSED in 550.5 ms
+[384/420] udf/RealUdfsOutOfProcess:198........................................................................ PASSED in 281.2 ms
+[385/420] udf/RealUdfsOutOfProcess:197........................................................................ PASSED in 368.2 ms
+[386/420] udf/RealUdfsOutOfProcess:196........................................................................ PASSED in 563.5 ms
+[387/420] udf/RealUdfsOutOfProcess:201........................................................................ PASSED in 419.6 ms
+[388/420] udf/RealUdfsOutOfProcess:199........................................................................ PASSED in 399.6 ms
+[389/420] udf/RealUdfsOutOfProcess:200........................................................................ PASSED in 333.0 ms
+[390/420] udf/RealUdfsOutOfProcess:205........................................................................ PASSED in 352.0 ms
+[391/420] udf/RealUdfsOutOfProcess:203........................................................................ PASSED in 583.4 ms
+[392/420] udf/RealUdfsOutOfProcess:204........................................................................ PASSED in 505.8 ms
+[393/420] udf/RealUdfsOutOfProcess:202........................................................................ PASSED in 459.8 ms
+[394/420] udf/RealUdfsOutOfProcess:207........................................................................ PASSED in 506.7 ms
+[395/420] udf/RealUdfsOutOfProcess:206........................................................................ PASSED in 603.2 ms
+[396/420] udf/RealUdfsOutOfProcess:208........................................................................ PASSED in 441.9 ms
+[397/420] udf/RealUdfsOutOfProcess:209........................................................................ PASSED in 287.8 ms
+[398/420] udf/RealUdfsOutOfProcess:210........................................................................ PASSED in 213.7 ms
+[399/420] udf/UnicodeStr:2 [worker.query_engine.number_of_worker_threads=1]................................... PASSED in 261.8 ms
+[400/420] udf/UnicodeStr:1 [worker.query_engine.number_of_worker_threads=1]................................... PASSED in 186.0 ms
+[401/420] udf/UnicodeStr:4 [worker.query_engine.number_of_worker_threads=1]................................... PASSED in 270.6 ms
+[402/420] udf/UnicodeStr:3 [worker.query_engine.number_of_worker_threads=1]................................... PASSED in 280.4 ms
+[403/420] udf/UnicodeStr:8 [worker.query_engine.number_of_worker_threads=1]................................... PASSED in 52.9 ms
+[404/420] udf/UnicodeStr:7 [worker.query_engine.number_of_worker_threads=1]................................... PASSED in 142.8 ms
+[405/420] udf/UnicodeStr:6 [worker.query_engine.number_of_worker_threads=1]................................... PASSED in 233.9 ms
+[406/420] udf/UnicodeStr:5 [worker.query_engine.number_of_worker_threads=1]................................... PASSED in 280.7 ms
+[407/420] udf/UnicodeStr:10 [worker.query_engine.number_of_worker_threads=1].................................. PASSED in 682.3 ms
+[408/420] udf/UnicodeStr:11 [worker.query_engine.number_of_worker_threads=1].................................. PASSED in 827.5 ms
+[409/420] udf/UnicodeStr:9 [worker.query_engine.number_of_worker_threads=1]................................... PASSED in 583.7 ms
+[410/420] udf/UnicodeStr:13 [worker.query_engine.number_of_worker_threads=1].................................. PASSED in 740.6 ms
+[411/420] udf/UnicodeStr:12 [worker.query_engine.number_of_worker_threads=1].................................. PASSED in 681.0 ms
+[412/420] udf/UnicodeStr:14 [worker.query_engine.number_of_worker_threads=1].................................. PASSED in 535.7 ms
+[413/420] udf/UnicodeStr:15 [worker.query_engine.number_of_worker_threads=1].................................. PASSED in 1271.2 ms
+[414/420] udf/UnicodeStr:16 [worker.query_engine.number_of_worker_threads=1].................................. PASSED in 643.0 ms
+[415/420] udf/UnicodeStr:17 [worker.query_engine.number_of_worker_threads=1].................................. PASSED in 2268.9 ms
+[416/420] udf/PythonUdfVenv:1 [worker.python_udf.venv=/data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/systest/../udf/small_venv] FAILED
+the query failed with an unexpected error: cannot load udf; Failed to initialize UDF 'venv_probe.camelize': ModuleNotFoundError: No module named 'inflection'
+
+[417/420] udf/PythonUdfIrisClassificationIree:1 [worker.python_udf.venv=/data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/cmake-build-relwithdebinfo-libstdcxx-none/nes-systests/systest/udf-test-venvs/iris-iree-udf] FAILED
+the query failed with an unexpected error: cannot load udf; Failed to initialize UDF 'iris_udf_iree.setosa': ModuleNotFoundError: No module named 'iree'
+
+[418/420] udf/PythonUdfIrisClassificationIree:2 [worker.python_udf.venv=/data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/cmake-build-relwithdebinfo-libstdcxx-none/nes-systests/systest/udf-test-venvs/iris-iree-udf] FAILED
+the query failed with an unexpected error: cannot load udf; Failed to initialize UDF 'iris_udf_iree.setosa': ModuleNotFoundError: No module named 'iree'
+
+[419/420] udf/PythonUdfIrisClassification:1 [worker.python_udf.venv=/data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/cmake-build-relwithdebinfo-libstdcxx-none/nes-systests/systest/udf-test-venvs/iris-onnx-udf] FAILED
+the query failed with an unexpected error: cannot load udf; Failed to initialize UDF 'iris_udf.setosa': ModuleNotFoundError: No module named 'numpy'
+
+[420/420] udf/PythonUdfIrisClassification:2 [worker.python_udf.venv=/data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/cmake-build-relwithdebinfo-libstdcxx-none/nes-systests/systest/udf-test-venvs/iris-onnx-udf] FAILED
+the query failed with an unexpected error: cannot load udf; Failed to initialize UDF 'iris_udf.setosa': ModuleNotFoundError: No module named 'numpy'
+
+415 queries passed, 6 failed, 4 skipped
+  FAIL  udf/NumbaInline: could not run: query compiler / backend throwed an error; Numba UDF 'INC_NUMBA': COMPILER NUMBA needs worker.python_udf.numba_python, the Python executable of an environment with Numba
+
+  FAIL  udf/PythonUdfVenv:1 [worker.python_udf.venv=/data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-systests/systest/../udf/small_venv]: the query failed with an unexpected error: cannot load udf; Failed to initialize UDF 'venv_probe.camelize': ModuleNotFoundError: No module named 'inflection'
+
+  FAIL  udf/PythonUdfIrisClassificationIree:1 [worker.python_udf.venv=/data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/cmake-build-relwithdebinfo-libstdcxx-none/nes-systests/systest/udf-test-venvs/iris-iree-udf]: the query failed with an unexpected error: cannot load udf; Failed to initialize UDF 'iris_udf_iree.setosa': ModuleNotFoundError: No module named 'iree'
+
+  FAIL  udf/PythonUdfIrisClassificationIree:2 [worker.python_udf.venv=/data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/cmake-build-relwithdebinfo-libstdcxx-none/nes-systests/systest/udf-test-venvs/iris-iree-udf]: the query failed with an unexpected error: cannot load udf; Failed to initialize UDF 'iris_udf_iree.setosa': ModuleNotFoundError: No module named 'iree'
+
+  FAIL  udf/PythonUdfIrisClassification:1 [worker.python_udf.venv=/data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/cmake-build-relwithdebinfo-libstdcxx-none/nes-systests/systest/udf-test-venvs/iris-onnx-udf]: the query failed with an unexpected error: cannot load udf; Failed to initialize UDF 'iris_udf.setosa': ModuleNotFoundError: No module named 'numpy'
+
+  FAIL  udf/PythonUdfIrisClassification:2 [worker.python_udf.venv=/data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/cmake-build-relwithdebinfo-libstdcxx-none/nes-systests/systest/udf-test-venvs/iris-onnx-udf]: the query failed with an unexpected error: cannot load udf; Failed to initialize UDF 'iris_udf.setosa': ModuleNotFoundError: No module named 'numpy'
+
+  SKIP  udf/NumbaInline: 4 test cases: the file's setup failed
+
+Total execution time: 166893 ms (166.893 seconds)

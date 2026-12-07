@@ -1,0 +1,6 @@
+{"note": "pipeline bitcode of the chart_order UDFs (E175/chart_order.test), from compile cache entries; before = cb549a1ab2 (E175), after = 37afb51903 (StripDeadDebugInfo + pruning, same sizes with pruning only in 3ca66a0829: entries 115581-731261 bytes)",
+ "udfs": ["small UDF", "title-case UDF", "UDF with re", "numpy UDF (first)", "numpy UDF (second)"],
+ "before_bytes": [99880, 204940, 427368, 454896, 580028],
+ "after_bytes": [39000, 135000, 344000, 264000, 302000],
+ "before_metadata_bytes": [90893, 163305, 289844, 366967, 473296],
+ "after_metadata_bytes": [30000, 95000, 211000, 180000, 202000]}

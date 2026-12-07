@@ -1,0 +1,9 @@
+round 0 whole_port     miss wall  64.31 s compile  45.68 s load  0.00 s runner compile  46.08 s jit 15.37 s cache 20.6 MB
+round 0 whole_port     hit  wall  15.91 s compile   0.00 s load  0.32 s runner compile   0.34 s jit 15.49 s cache 20.6 MB
+round 0 whole_port     hit  wall  15.67 s compile   0.00 s load  0.32 s runner compile   0.34 s jit 15.25 s cache 20.6 MB
+round 1 whole_port     miss wall  64.39 s compile  45.72 s load  0.00 s runner compile  46.12 s jit 15.38 s cache 20.6 MB
+round 1 whole_port     hit  wall  15.64 s compile   0.00 s load  0.32 s runner compile   0.33 s jit 15.23 s cache 20.6 MB
+round 1 whole_port     hit  wall  15.92 s compile   0.00 s load  0.32 s runner compile   0.33 s jit 15.51 s cache 20.6 MB
+round 2 whole_port     miss wall  64.32 s compile  45.67 s load  0.00 s runner compile  46.07 s jit 15.37 s cache 20.6 MB
+round 2 whole_port     hit  wall  15.66 s compile   0.00 s load  0.32 s runner compile   0.33 s jit 15.25 s cache 20.6 MB
+round 2 whole_port     hit  wall  15.97 s compile   0.00 s load  0.32 s runner compile   0.34 s jit 15.56 s cache 20.6 MB

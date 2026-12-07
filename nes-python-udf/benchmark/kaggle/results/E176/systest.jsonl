@@ -1,0 +1,10 @@
+{"name": "r1_interpreter_empty", "mode": "INTERPRETER", "commit": "37afb51903", "exit": 16, "wall_s": 135.74, "compiled": 90, "loaded": 5, "cache_mb": 34.0}
+{"name": "r1_interpreter_hit", "mode": "INTERPRETER", "commit": "37afb51903", "exit": 16, "wall_s": 43.48, "compiled": 0, "loaded": 95, "cache_mb": 34.0}
+{"name": "r1_compiler_hit", "mode": "COMPILER", "commit": "37afb51903", "exit": 16, "wall_s": 85.92, "compiled": 0, "loaded": 95, "cache_mb": 34.0}
+{"name": "r1_compiler_empty", "mode": "COMPILER", "commit": "37afb51903", "exit": 16, "wall_s": 174.70, "compiled": 90, "loaded": 5, "cache_mb": 34.0}
+{"name": "r1_compiler_hit2", "mode": "COMPILER", "commit": "37afb51903", "exit": 16, "wall_s": 82.07, "compiled": 0, "loaded": 95, "cache_mb": 34.0}
+{"name": "r2_interpreter_empty", "mode": "INTERPRETER", "commit": "37afb51903", "exit": 16, "wall_s": 133.32, "compiled": 90, "loaded": 5, "cache_mb": 34.0}
+{"name": "r2_interpreter_hit", "mode": "INTERPRETER", "commit": "37afb51903", "exit": 16, "wall_s": 43.12, "compiled": 0, "loaded": 95, "cache_mb": 34.0}
+{"name": "r2_compiler_hit", "mode": "COMPILER", "commit": "37afb51903", "exit": 16, "wall_s": 82.46, "compiled": 0, "loaded": 95, "cache_mb": 34.0}
+{"name": "r2_compiler_empty", "mode": "COMPILER", "commit": "37afb51903", "exit": 16, "wall_s": 172.22, "compiled": 90, "loaded": 5, "cache_mb": 34.0}
+{"name": "r2_compiler_hit2", "mode": "COMPILER", "commit": "37afb51903", "exit": 16, "wall_s": 82.60, "compiled": 0, "loaded": 95, "cache_mb": 34.0}
