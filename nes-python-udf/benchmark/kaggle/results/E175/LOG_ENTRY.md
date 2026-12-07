@@ -28,4 +28,9 @@
 
 **Not covered.** Whether Codon can skip the re-emitted constructors (a fork change), and which base functions make the second numpy module larger.
 
-**Chart of all phases.** `phases.png` (`phases_chart.py`) draws the same seven compiles in the layout of the earlier chart "Codon compile time per UDF, by phase" (full scale and zoom to 1.6 s). "NES cleanup + state restore" holds cleanup and restore. The bitcode write and read and the time that NES does not list are in "stdlib load, other".
+**Chart of all phases.** `phases.png` (`phases_chart.py`) draws the same seven compiles in the layout of the earlier chart "Codon compile time per UDF, by phase" (full scale and zoom to 1.6 s). The earlier groups are split:
+- "restore the compiler state": Codon's type-checker state goes back to the snapshot of the base state, and the IR nodes and IR types of the UDF are removed (24-160 ms; 160 ms after the first numpy UDF, which added the most).
+- "NES cleanup of the module": NES reads Codon's bitcode back, redirects stdout loads, makes the module state per pipeline, adds the interpreter entry, internalizes all symbols except the entry point and checks the remaining external symbols (4-31 ms).
+- "bitcode write + read": Codon's module written as bitcode, read again by NES, and the pipeline and interpreter modules written again (15-117 ms, growing with the module).
+- "stdlib load": 0.88 s, only in the first UDF.
+- "not listed by NES": the time between NES's timers (4-24 ms).
