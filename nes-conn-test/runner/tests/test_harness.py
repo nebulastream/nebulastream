@@ -67,8 +67,9 @@ for line in conn.makefile("rb"):
 
 
 def _fake_harness(tmp_path: Path, script: str) -> Path:
+    (tmp_path / "fake-harness.py").write_text(script, encoding="utf-8")
     fake = tmp_path / "fake-harness"
-    fake.write_text(f"#!{sys.executable}\n{script}", encoding="utf-8")
+    fake.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{tmp_path / "fake-harness.py"}" "$@"\n', encoding="utf-8")
     fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
     return fake
 
