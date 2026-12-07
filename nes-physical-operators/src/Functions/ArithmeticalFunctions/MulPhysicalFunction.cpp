@@ -14,11 +14,13 @@
 
 #include <Functions/ArithmeticalFunctions/MulPhysicalFunction.hpp>
 
+#include <string>
 #include <utility>
 #include <vector>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -42,6 +44,11 @@ PhysicalFunctionRegistryReturnType MulPhysicalFunction::createMul(PhysicalFuncti
 {
     PRECONDITION(physicalFunctionRegistryArguments.childFunctions.size() == 2, "Mul function must have exactly two child functions");
     return MulPhysicalFunction(physicalFunctionRegistryArguments.childFunctions[0], physicalFunctionRegistryArguments.childFunctions[1]);
+}
+
+std::string MulPhysicalFunction::describe() const
+{
+    return fmt::format("{} * {}", leftPhysicalFunction.describe(), rightPhysicalFunction.describe());
 }
 
 }

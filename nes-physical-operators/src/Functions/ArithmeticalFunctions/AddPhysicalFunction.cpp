@@ -13,9 +13,11 @@
 */
 #include <Functions/ArithmeticalFunctions/AddPhysicalFunction.hpp>
 
+#include <string>
 #include <utility>
 #include <DataTypes/VarVal.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -39,6 +41,11 @@ PhysicalFunctionRegistryReturnType AddPhysicalFunction::createAdd(PhysicalFuncti
 {
     PRECONDITION(physicalFunctionRegistryArguments.childFunctions.size() == 2, "Add function must have exactly two child functions");
     return AddPhysicalFunction(physicalFunctionRegistryArguments.childFunctions[0], physicalFunctionRegistryArguments.childFunctions[1]);
+}
+
+std::string AddPhysicalFunction::describe() const
+{
+    return fmt::format("{} + {}", leftPhysicalFunction.describe(), rightPhysicalFunction.describe());
 }
 
 }

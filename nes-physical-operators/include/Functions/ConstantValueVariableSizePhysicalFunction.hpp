@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
@@ -33,6 +34,7 @@ class ConstantValueVariableSizePhysicalFunction final
 public:
     explicit ConstantValueVariableSizePhysicalFunction(const int8_t* value, size_t size);
     [[nodiscard]] VarVal execute(const Record& record, ArenaRef& arena) const;
+    [[nodiscard]] std::string describe() const;
 
 private:
     std::vector<int8_t> data;

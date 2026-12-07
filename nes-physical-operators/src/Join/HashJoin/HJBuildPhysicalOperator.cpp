@@ -17,6 +17,8 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <ranges>
+#include <string>
 #include <utility>
 #include <vector>
 #include <DataTypes/UnboundSchema.hpp>
@@ -36,6 +38,8 @@
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <Time/Timestamp.hpp>
+#include <fmt/format.h>
+#include <fmt/ranges.h>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
 #include <HashMapSlice.hpp>
@@ -156,6 +160,14 @@ HJBuildPhysicalOperator::HJBuildPhysicalOperator(
     , keyFunctions(std::move(keyFunctions))
     , inlineRecords(inlineRecords)
 {
+}
+
+std::string HJBuildPhysicalOperator::describe() const
+{
+    return fmt::format(
+        "{}, keys {}",
+        StreamJoinBuildPhysicalOperator::describe(),
+        fmt::join(keyFunctions | std::views::transform([](const auto& part) { return part.describe(); }), ", "));
 }
 
 }

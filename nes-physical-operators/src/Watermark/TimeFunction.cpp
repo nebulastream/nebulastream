@@ -14,8 +14,12 @@
 
 #include <Watermark/TimeFunction.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <memory>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <DataTypes/TimeUnit.hpp>
@@ -27,6 +31,7 @@
 #include <Time/Timestamp.hpp>
 #include <Util/Overloaded.hpp>
 #include <WindowTypes/Measures/TimeCharacteristic.hpp>
+#include <fmt/format.h>
 #include <ExecutionContext.hpp>
 #include <val.hpp>
 
@@ -74,6 +79,24 @@ void IngestionTimeFunction::open(ExecutionContext& ctx, RecordBuffer& buffer) co
 nautilus::val<Timestamp> IngestionTimeFunction::getTs(ExecutionContext& ctx, Record&) const
 {
     return ctx.currentTs;
+}
+
+std::string EventTimeFunction::describe() const
+{
+    constexpr std::array<std::pair<uint64_t, std::string_view>, 5> units{
+        {{1, "ms"}, {1000, "s"}, {60000, "min"}, {3600000, "h"}, {86400000, "d"}}};
+    const auto multiplier = unit.getMillisecondsConversionMultiplier();
+    const auto* const known = std::ranges::find(units, multiplier, &std::pair<uint64_t, std::string_view>::first);
+    if (known != units.end())
+    {
+        return fmt::format("{} in {}", timestampFunction.describe(), known->second);
+    }
+    return fmt::format("{} in {} ms", timestampFunction.describe(), multiplier);
+}
+
+std::string IngestionTimeFunction::describe() const
+{
+    return "ingestion time";
 }
 
 }

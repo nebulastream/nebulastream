@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <string>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
@@ -29,6 +30,7 @@ class FromBase64PhysicalFunction final
 public:
     explicit FromBase64PhysicalFunction(PhysicalFunction childPhysicalFunction);
     [[nodiscard]] VarVal execute(const Record& record, ArenaRef& arena) const;
+    [[nodiscard]] std::string describe() const;
 
     /// NOLINTNEXTLINE(readability-identifier-naming)
     static PhysicalFunctionRegistryReturnType createFROM_BASE64(PhysicalFunctionRegistryArguments arguments);

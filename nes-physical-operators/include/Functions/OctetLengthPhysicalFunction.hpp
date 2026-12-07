@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <string>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
@@ -30,6 +31,7 @@ class OctetLengthPhysicalFunction final
 public:
     explicit OctetLengthPhysicalFunction(PhysicalFunction childPhysicalFunction);
     [[nodiscard]] VarVal execute(const Record& record, ArenaRef& arena) const;
+    [[nodiscard]] std::string describe() const;
 
     /// NOLINTNEXTLINE(readability-identifier-naming)
     static PhysicalFunctionRegistryReturnType createOCTET_LENGTH(PhysicalFunctionRegistryArguments arguments);

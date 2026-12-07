@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cstdint>
 #include <format>
+#include <string>
 #include <utility>
 
 #include <DataTypes/DataType.hpp>
@@ -24,6 +25,7 @@
 #include <DataTypes/VariableSizedData.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -73,6 +75,11 @@ PhysicalFunctionRegistryReturnType CastFromUnixTimestampPhysicalFunction::create
     PRECONDITION(arguments.childFunctions.size() == 1, "CastFromUnixTimestampPhysicalFunction must have exactly one child function");
 
     return CastFromUnixTimestampPhysicalFunction(arguments.childFunctions[0], arguments.outputType);
+}
+
+std::string CastFromUnixTimestampPhysicalFunction::describe() const
+{
+    return fmt::format("CAST_FROM_UNIX_TIMESTAMP({})", childFunction.describe());
 }
 
 }

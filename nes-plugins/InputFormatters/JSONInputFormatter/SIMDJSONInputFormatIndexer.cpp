@@ -130,4 +130,10 @@ std::expected<SIMDJSONInputFormatterConfig, Exception> SIMDJSONInputFormatterCon
         .tupleDelimiter = config.get(TUPLE_DELIMITER_FIELD),
         .valueDeserializers = config.get(InputFormatterDescriptor::VALUE_DESERIALIZERS)};
 }
+
+std::string SIMDJSONInputFormatIndexer::describe() const
+{
+    return "JSON";
+}
+
 }

@@ -16,6 +16,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -44,6 +45,9 @@ public:
     void start(PipelineExecutionContext& pipelineExecutionContext) override;
     void execute(const TupleBuffer& inputTupleBuffer, PipelineExecutionContext& pipelineExecutionContext) override;
     void stop(PipelineExecutionContext& pipelineExecutionContext) override;
+
+    /// One line per operator, from the root operator to the emit operator.
+    [[nodiscard]] std::vector<std::string> describeOperators() const override;
 
 protected:
     std::ostream& toString(std::ostream& os) const override;

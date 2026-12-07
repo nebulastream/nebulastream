@@ -15,11 +15,13 @@
 #include <Functions/ConcatPhysicalFunction.hpp>
 
 #include <cstdint>
+#include <string>
 #include <utility>
 #include <DataTypes/VarVal.hpp>
 #include <DataTypes/VariableSizedData.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <nautilus/std/cstring.h>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
@@ -68,4 +70,10 @@ PhysicalFunctionRegistryReturnType ConcatPhysicalFunction::createConcat(Physical
     PRECONDITION(physicalFunctionRegistryArguments.childFunctions.size() == 2, "Concat function must have exactly two child functions");
     return ConcatPhysicalFunction(physicalFunctionRegistryArguments.childFunctions[0], physicalFunctionRegistryArguments.childFunctions[1]);
 }
+
+std::string ConcatPhysicalFunction::describe() const
+{
+    return fmt::format("CONCAT({}, {})", leftPhysicalFunction.describe(), rightPhysicalFunction.describe());
+}
+
 }

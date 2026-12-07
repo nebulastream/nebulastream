@@ -14,9 +14,11 @@
 
 #include <Functions/FieldAccessPhysicalFunction.hpp>
 
+#include <string>
 #include <utility>
 #include <DataTypes/VarVal.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <ExecutionContext.hpp>
 
 namespace NES
@@ -29,6 +31,11 @@ FieldAccessPhysicalFunction::FieldAccessPhysicalFunction(Record::RecordFieldIden
 VarVal FieldAccessPhysicalFunction::execute(const Record& record, ArenaRef&) const
 {
     return record.read(field);
+}
+
+std::string FieldAccessPhysicalFunction::describe() const
+{
+    return fmt::format("{}", field);
 }
 
 }

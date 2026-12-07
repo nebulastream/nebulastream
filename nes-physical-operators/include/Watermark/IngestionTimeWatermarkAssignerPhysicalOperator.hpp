@@ -13,6 +13,7 @@
 */
 #pragma once
 #include <optional>
+#include <string>
 #include <Watermark/TimeFunction.hpp>
 #include <PhysicalOperator.hpp>
 
@@ -23,6 +24,7 @@ namespace NES
 class IngestionTimeWatermarkAssignerPhysicalOperator : public PhysicalOperatorConcept
 {
 public:
+    [[nodiscard]] std::string describe() const override;
     explicit IngestionTimeWatermarkAssignerPhysicalOperator(IngestionTimeFunction timeFunction);
     void open(ExecutionContext& executionCtx, RecordBuffer& recordBuffer) const override;
     void execute(ExecutionContext& ctx, Record& record) const override;

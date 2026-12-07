@@ -14,11 +14,13 @@
 
 #include <Functions/ComparisonFunctions/LessEqualsPhysicalFunction.hpp>
 
+#include <string>
 #include <utility>
 #include <vector>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -44,6 +46,11 @@ LessEqualsPhysicalFunction::createLessEquals(PhysicalFunctionRegistryArguments p
     PRECONDITION(physicalFunctionRegistryArguments.childFunctions.size() == 2, "LessEquals function must have exactly two child functions");
     return LessEqualsPhysicalFunction(
         physicalFunctionRegistryArguments.childFunctions[0], physicalFunctionRegistryArguments.childFunctions[1]);
+}
+
+std::string LessEqualsPhysicalFunction::describe() const
+{
+    return fmt::format("{} <= {}", leftPhysicalFunction.describe(), rightPhysicalFunction.describe());
 }
 
 }

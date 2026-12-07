@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <string>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/ExtractFromTimestampLogicalFunction.hpp>
@@ -32,6 +33,7 @@ class ExtractFromTimestampPhysicalFunction
 public:
     ExtractFromTimestampPhysicalFunction(TimestampUnit unit, PhysicalFunction childFunction, DataType outputType);
     [[nodiscard]] VarVal execute(const Record& record, ArenaRef& arena) const;
+    [[nodiscard]] std::string describe() const;
 
     /// NOLINTNEXTLINE(readability-identifier-naming)
     static PhysicalFunctionRegistryReturnType createDay_Of(PhysicalFunctionRegistryArguments arguments);

@@ -14,6 +14,7 @@
 #pragma once
 
 #include <optional>
+#include <string>
 #include <Interface/Record.hpp>
 #include <PhysicalOperator.hpp>
 
@@ -22,6 +23,7 @@ namespace NES
 class UnionPhysicalOperator final : public PhysicalOperatorConcept
 {
 public:
+    [[nodiscard]] std::string describe() const override;
     explicit UnionPhysicalOperator() = default;
     [[nodiscard]] std::optional<PhysicalOperator> getChild() const override;
     void setChild(PhysicalOperator child) override;

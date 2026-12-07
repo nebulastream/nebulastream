@@ -16,9 +16,11 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <Identifiers/Identifiers.hpp>
 #include <Sources/SourceDescriptor.hpp>
+#include <fmt/format.h>
 #include <PhysicalOperator.hpp>
 
 namespace NES
@@ -50,6 +52,15 @@ std::optional<PhysicalOperator> SourceDescriptorPhysicalOperator::getChild() con
 void SourceDescriptorPhysicalOperator::setChild(PhysicalOperator child)
 {
     this->child = std::move(child);
+}
+
+std::string SourceDescriptorPhysicalOperator::describe() const
+{
+    if (const auto& logicalSource = descriptor.getLogicalSourceName())
+    {
+        return fmt::format("{} {}", descriptor.getSourceType(), *logicalSource);
+    }
+    return fmt::format("{}", descriptor.getSourceType());
 }
 
 }

@@ -15,9 +15,11 @@
 #include <MapPhysicalOperator.hpp>
 
 #include <optional>
+#include <string>
 #include <utility>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <ExecutionContext.hpp>
 #include <PhysicalOperator.hpp>
 
@@ -46,6 +48,13 @@ std::optional<PhysicalOperator> MapPhysicalOperator::getChild() const
 void MapPhysicalOperator::setChild(PhysicalOperator child)
 {
     this->child = std::move(child);
+}
+
+std::string MapPhysicalOperator::describe() const
+{
+    const auto function = mapFunction.describe();
+    const auto field = fmt::format("{}", fieldToWriteTo);
+    return function == field ? field : fmt::format("{} as {}", function, field);
 }
 
 }

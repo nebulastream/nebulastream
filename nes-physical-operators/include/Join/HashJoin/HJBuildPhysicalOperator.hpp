@@ -14,6 +14,7 @@
 
 #pragma once
 #include <memory>
+#include <string>
 #include <vector>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/BufferRef/TupleBufferRef.hpp>
@@ -36,6 +37,7 @@ namespace NES
 class HJBuildPhysicalOperator : public StreamJoinBuildPhysicalOperator
 {
 public:
+    [[nodiscard]] std::string describe() const override;
     HJBuildPhysicalOperator(
         OperatorHandlerId operatorHandlerId,
         JoinBuildSideType joinBuildSide,

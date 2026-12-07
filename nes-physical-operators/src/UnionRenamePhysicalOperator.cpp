@@ -21,6 +21,8 @@
 #include <vector>
 #include <Identifiers/QualifiedIdentifier.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
+#include <fmt/ranges.h>
 #include <ErrorHandling.hpp>
 #include <PhysicalOperator.hpp>
 #include <static.hpp>
@@ -67,6 +69,11 @@ std::optional<PhysicalOperator> UnionRenamePhysicalOperator::getChild() const
 void UnionRenamePhysicalOperator::setChild(PhysicalOperator child)
 {
     this->child = std::move(child);
+}
+
+std::string UnionRenamePhysicalOperator::describe() const
+{
+    return fmt::format("{}", fmt::join(outputFields, ", "));
 }
 
 }

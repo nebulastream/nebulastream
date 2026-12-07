@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 
 #include <Interface/PagedVector/PagedVectorRef.hpp>
 #include <Join/StreamJoinUtil.hpp>
@@ -30,6 +31,7 @@ namespace NES
 class StreamJoinBuildPhysicalOperator : public WindowBuildPhysicalOperator
 {
 public:
+    [[nodiscard]] std::string describe() const override;
     StreamJoinBuildPhysicalOperator(
         OperatorHandlerId operatorHandlerId,
         JoinBuildSideType joinBuildSide,

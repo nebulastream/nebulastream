@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <string>
 #include <vector>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
@@ -40,6 +41,7 @@ class ConditionalPhysicalFunction final
 public:
     ConditionalPhysicalFunction(std::vector<WhenThenPhysicalFunction> whenThens, PhysicalFunction elseCase, DataType resultType);
     [[nodiscard]] VarVal execute(const Record& record, ArenaRef& arena) const;
+    [[nodiscard]] std::string describe() const;
 
     static PhysicalFunctionRegistryReturnType createConditional(PhysicalFunctionRegistryArguments arguments);
 
