@@ -147,23 +147,23 @@ The query keeps running, and `stop` and `status` no longer find it.
 nes-cli --help
 
 # Dump topology (validate and print parsed topology)
-nes-cli -t topology.yaml dump
-nes-cli -d -t topology.yaml dump  # With debug output
+nes-cli -s topology.yaml dump
+nes-cli -d -s topology.yaml dump  # With debug output
 
 # Start query from topology file
-nes-cli -t topology.yaml start
+nes-cli -s topology.yaml start
 
 # Start ad-hoc query (override topology query)
-nes-cli -t topology.yaml start 'SELECT * FROM GENERATOR_SOURCE INTO VOID_SINK'
+nes-cli -s topology.yaml start 'SELECT * FROM GENERATOR_SOURCE INTO VOID_SINK'
 
 # Check query status
-nes-cli -t topology.yaml status <query-id>
+nes-cli -s topology.yaml status <query-id>
 
 # Stop query
-nes-cli -t topology.yaml stop <query-id>
+nes-cli -s topology.yaml stop <query-id>
 
 # Stop multiple queries
-nes-cli -t topology.yaml stop <query-id-1> <query-id-2> <query-id-3>
+nes-cli -s topology.yaml stop <query-id-1> <query-id-2> <query-id-3>
 
 # Use environment variable for topology file
 export NES_TOPOLOGY_FILE=topology.yaml
@@ -171,17 +171,17 @@ nes-cli dump
 nes-cli start
 
 # Read topology from stdin
-cat topology.yaml | nes-cli -t - dump
-cat topology.yaml | nes-cli -t - start
-cat topology.yaml | nes-cli -t - start 'SELECT * FROM GENERATOR_SOURCE INTO VOID_SINK'
-cat topology.yaml | nes-cli -t - status <query-id>
-cat topology.yaml | nes-cli -t - stop <query-id>
+cat topology.yaml | nes-cli -s - dump
+cat topology.yaml | nes-cli -s - start
+cat topology.yaml | nes-cli -s - start 'SELECT * FROM GENERATOR_SOURCE INTO VOID_SINK'
+cat topology.yaml | nes-cli -s - status <query-id>
+cat topology.yaml | nes-cli -s - stop <query-id>
 
 # Works with Docker too
-cat topology.yaml | docker run -i nes-cli -t - start
-cat topology.yaml | docker run -i nes-cli -t - dump
-cat topology.yaml | docker run -i nes-cli -t - stop <query-id>
-cat topology.yaml | docker run -i nes-cli -t - status <query-id>
+cat topology.yaml | docker run -i nes-cli -s - start
+cat topology.yaml | docker run -i nes-cli -s - dump
+cat topology.yaml | docker run -i nes-cli -s - stop <query-id>
+cat topology.yaml | docker run -i nes-cli -s - status <query-id>
 ```
 
 **Flags:**
@@ -207,7 +207,7 @@ and sinks. The `query` field can contain 0, 1, or multiple query statements:
 - **Multiple queries**: `query: [...]` (array of strings)
 
 > [!NOTE]
-> Providing a query via the command line (e.g., `nes-cli -t topology.yaml start 'SELECT ...'`) will override any queries
+> Providing a query via the command line (e.g., `nes-cli -s topology.yaml start 'SELECT ...'`) will override any queries
 > defined in the topology file's `query` field.
 
 **Example: Single Query Topology**
@@ -340,7 +340,7 @@ For the equivalent SQL syntax and full usage examples, see the [Query API]({{< r
 **Checking Status:**
 
 ```bash
-nes-cli -t topology.yaml status <query-id>
+nes-cli -s topology.yaml status <query-id>
 ```
 
 Returns JSON array with query status information:
@@ -372,8 +372,8 @@ Returns JSON array with query status information:
 
 ```bash
 # Stop single query
-nes-cli -t topology.yaml stop <query-id>
+nes-cli -s topology.yaml stop <query-id>
 
 # Stop multiple queries
-nes-cli -t topology.yaml stop <id1> <id2> <id3>
+nes-cli -s topology.yaml stop <id1> <id2> <id3>
 ```

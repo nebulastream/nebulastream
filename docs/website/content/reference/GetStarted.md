@@ -113,7 +113,7 @@ Run the query using the following command:
     --network container:worker \
     -v "$PWD/topology.yaml:/catalog/topology.yaml:ro" \
     nebulastream/nes-cli \
-    -t /catalog/topology.yaml start
+    -s /catalog/topology.yaml start
 ```
 <!-- quick-start-submit-query:end -->
 
@@ -266,7 +266,7 @@ Run the following command to submit the query via `nes-cli`:
 
 <!-- quick-start-submit-compose-query:start -->
 ```bash
-docker compose exec -T nes-cli nes-cli -t /catalog/compose-topology.yaml start
+docker compose exec -T nes-cli nes-cli -s /catalog/compose-topology.yaml start
 ```
 <!-- quick-start-submit-compose-query:end -->
 
@@ -288,7 +288,7 @@ If you kept the query ID, check its status by replacing it with the `<query-id>`
 
 <!-- quick-start-status-compose-query:start -->
 ```bash
-docker compose exec -T nes-cli nes-cli -t /catalog/compose-topology.yaml status <query-id>
+docker compose exec -T nes-cli nes-cli -s /catalog/compose-topology.yaml status <query-id>
 ```
 <!-- quick-start-status-compose-query:end -->
 
@@ -358,7 +358,7 @@ Stop the query using `nes-cli`:
 
 <!-- quick-start-stop-compose-query:start -->
 ```bash
-docker compose exec -T nes-cli nes-cli -t /catalog/compose-topology.yaml stop <query-id>
+docker compose exec -T nes-cli nes-cli -s /catalog/compose-topology.yaml stop <query-id>
 ```
 <!-- quick-start-stop-compose-query:end -->
 
@@ -380,7 +380,7 @@ And check the status again:
 
 <!-- quick-start-status-stopped-compose-query:start -->
 ```bash
-docker compose exec -T nes-cli nes-cli -t /catalog/compose-topology.yaml status <query-id>
+docker compose exec -T nes-cli nes-cli -s /catalog/compose-topology.yaml status <query-id>
 ```
 <!-- quick-start-status-stopped-compose-query:end -->
 
