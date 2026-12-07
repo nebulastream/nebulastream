@@ -81,13 +81,17 @@ def create_source(environment, name, columns, file, table):
         f"'csv.field-delimiter' = '\\t', 'csv.disable-quote-character' = 'true', 'csv.null-literal' = '')")
 
 
-def register(environment, function, functions):
+def register(environment, function, functions, pandas=False):
     from pyflink.table import DataTypes
     from pyflink.table.udf import udf
     import flink_udfs
     entry, arguments, result = functions[function]
     kinds = {"STRING": DataTypes.STRING(), "BIGINT": DataTypes.BIGINT(), "DOUBLE": DataTypes.DOUBLE(), "INT": DataTypes.INT(),
              "BOOLEAN": DataTypes.BOOLEAN()}
+    if pandas:
+        environment.create_temporary_function(function, udf(flink_udfs.UdfBenchPandasFunction(entry), input_types=[kinds[TYPES[a]] for a in arguments],
+                                                            result_type=kinds[TYPES[result]], func_type="pandas"))
+        return
     environment.create_temporary_function(function, udf(flink_udfs.UdfBenchFunction(entry), input_types=[kinds[TYPES[a]] for a in arguments],
                                                         result_type=kinds[TYPES[result]]))
 
@@ -102,13 +106,13 @@ def flink_select(query, table, columns):
                    for part in parts)
 
 
-def run_query(mode, query, sources, functions, dataset):
+def run_query(mode, query, sources, functions, dataset, pandas=False):
     columns, file = sources[query["source"]]
     if dataset == "x10":
         file = sources[query["source"] + "_x10"][1]
     environment = make_environment(mode)
     create_source(environment, query["source"], columns, file, "src")
-    register(environment, query["function"], functions)
+    register(environment, query["function"], functions, pandas)
     select = flink_select(query, "src", columns)
     output = "id STRING" if "AS r" not in select else "id STRING, r " + TYPES[functions[query["function"]][2]]
     environment.execute_sql(f"CREATE TEMPORARY TABLE sink ({output}) WITH ('connector' = 'blackhole')")
@@ -163,6 +167,8 @@ def main():
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--udfs", help="comma-separated UDFBench names, e.g. clean,jaccard; default: all")
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--pandas", action="store_true",
+                        help="Pandas UDFs with the vectorized versions (StreamUDFBench/udfbench_pandas.py); with --udfs of these")
     arguments = parser.parse_args()
     # In thread mode, the CPython that PEMJA embeds in the TaskManager JVM does not see the venv: without PYTHONPATH it finds
     # neither pemja nor pyflink. The JVM, which PyFlink starts below, inherits the variable.
@@ -178,14 +184,14 @@ def main():
             name = functions[query["function"]][0]
             if wanted and name not in wanted:
                 continue
-            record = {"udf": name, "engine": "flink", "mode": arguments.mode, "commit": commit, "pyflink": pyflink.version.__version__,
+            record = {"udf": name, "engine": "flink-pandas" if arguments.pandas else "flink", "mode": arguments.mode, "commit": commit, "pyflink": pyflink.version.__version__,
                       "python": sys.version.split()[0], "source": query["source"], "rounds": arguments.rounds,
                       "cpus": sorted(os.sched_getaffinity(0))}
             if arguments.check:
                 record.update(check=check(query, sources, functions))
             else:
-                tiny = min(run_query(arguments.mode, query, sources, functions, "tiny") for _ in range(arguments.rounds))
-                x10 = min(run_query(arguments.mode, query, sources, functions, "x10") for _ in range(arguments.rounds))
+                tiny = min(run_query(arguments.mode, query, sources, functions, "tiny", arguments.pandas) for _ in range(arguments.rounds))
+                x10 = min(run_query(arguments.mode, query, sources, functions, "x10", arguments.pandas) for _ in range(arguments.rounds))
                 rows_tiny = rows(sources[query["source"]][1])
                 rows_x10 = rows(sources[query["source"] + "_x10"][1])
                 record.update(tiny_s=tiny, x10_s=x10, rows_tiny=rows_tiny, rows_x10=rows_x10,

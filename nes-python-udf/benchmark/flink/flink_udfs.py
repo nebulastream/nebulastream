@@ -14,3 +14,18 @@ class UdfBenchFunction(ScalarFunction):
 
     def eval(self, *args):
         return self.function(*args)
+
+
+class UdfBenchPandasFunction(ScalarFunction):
+    """A vectorized UDFBench UDF (StreamUDFBench/udfbench_pandas.py) for a Pandas UDF of PyFlink: a pandas.Series per argument."""
+
+    def __init__(self, name):
+        self.name = name
+        self.function = None
+
+    def open(self, function_context):
+        import StreamUDFBench.udfbench_pandas as vectorized
+        self.function = getattr(vectorized, self.name)
+
+    def eval(self, *args):
+        return self.function(*args)

@@ -114,6 +114,8 @@ def run(arguments):
     suffixes = {name: suffix for name, suffix in creates}
     engine = ("numba" if "COMPILER NUMBA" in test else "cpython-in-process" if "EXECUTION IN_PROCESS" in test
               else "cpython-out-of-process" if "EXECUTION OUT_OF_PROCESS" in test else "codon")
+    if "AS CALLING_CONVENTION" in test:
+        engine += "-pandas"
     baseline = not names
     if baseline:
         names = list(FILES)

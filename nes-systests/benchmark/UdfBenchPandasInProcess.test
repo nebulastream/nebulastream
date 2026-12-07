@@ -1,0 +1,132 @@
+# name: benchmark/UdfBenchPandasInProcess.test
+# description: Per-row cost of four UDFBench scalar UDFs (lowerize, extractyear, extractmonth, extractday) as IN_PROCESS with
+# CALLING_CONVENTION 'PANDAS': the vectorized versions in StreamUDFBench/udfbench_pandas.py, which give the results of the originals.
+# The queries of benchmark/UdfBenchInProcess.test for these UDFs, generated from it, on the tiny and the x10 data. Needs pandas in
+# worker.python_udf.venv (PY_UDF_TEST_VENVS/udf-pandas). The counterpart of PyFlink's Pandas UDFs in nes-python-udf/benchmark/flink.
+# Run with nes-python-udf/benchmark/harness/udfbench_codon_bench.py --test <this file>.
+# groups: [benchmark, large, PythonUdf]
+
+CREATE LOGICAL SOURCE artifacts(id VARSIZED, title VARSIZED, publisher VARSIZED, journal VARSIZED, date VARSIZED, year INT32,
+    access_mode VARSIZED, embargo_end_date VARSIZED, delayed BOOLEAN, authors INT32, source VARSIZED, abstract BOOLEAN,
+    type VARSIZED, peer_reviewed BOOLEAN, green BOOLEAN, gold BOOLEAN, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR artifacts TYPE File SET('\t' AS INPUT_FORMATTER.FIELD_DELIMITER, false AS INPUT_FORMATTER.ALLOW_COMMAS_IN_STRINGS);
+ATTACH FILE large/streamudfbench/tiny/artifacts_15M.csv
+
+CREATE LOGICAL SOURCE artifact_abstracts(id VARSIZED, abstract VARSIZED, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR artifact_abstracts TYPE File SET('\t' AS INPUT_FORMATTER.FIELD_DELIMITER, false AS INPUT_FORMATTER.ALLOW_COMMAS_IN_STRINGS);
+ATTACH FILE large/streamudfbench/tiny/artifact_abstracts_13M.csv
+
+CREATE LOGICAL SOURCE artifact_authorlists(id VARSIZED, authorlist VARSIZED, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR artifact_authorlists TYPE File SET('\t' AS INPUT_FORMATTER.FIELD_DELIMITER, false AS INPUT_FORMATTER.ALLOW_COMMAS_IN_STRINGS);
+ATTACH FILE large/streamudfbench/tiny/artifact_authorlists_4M.csv
+
+CREATE LOGICAL SOURCE artifact_charges(id VARSIZED, amount FLOAT64, currency VARSIZED, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR artifact_charges TYPE File SET('\t' AS INPUT_FORMATTER.FIELD_DELIMITER, false AS INPUT_FORMATTER.ALLOW_COMMAS_IN_STRINGS);
+ATTACH FILE large/streamudfbench/tiny/artifact_charges_32K.csv
+
+CREATE LOGICAL SOURCE projects_artifacts(id VARSIZED, artifactid VARSIZED, provenance VARSIZED, funder VARSIZED, fundinginfo VARSIZED,
+    startdate VARSIZED, enddate VARSIZED, amount VARSIZED, currency VARSIZED, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR projects_artifacts TYPE File SET('\t' AS INPUT_FORMATTER.FIELD_DELIMITER, false AS INPUT_FORMATTER.ALLOW_COMMAS_IN_STRINGS);
+ATTACH FILE large/streamudfbench/tiny/projects_artifacts_16M.csv
+
+CREATE LOGICAL SOURCE query2json(id VARSIZED, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR query2json TYPE File SET('\t' AS INPUT_FORMATTER.FIELD_DELIMITER, false AS INPUT_FORMATTER.ALLOW_COMMAS_IN_STRINGS);
+ATTACH FILE large/streamudfbench/tiny/query2json_3M.csv
+
+CREATE LOGICAL SOURCE artifacts_x10(id VARSIZED, title VARSIZED, publisher VARSIZED, journal VARSIZED, date VARSIZED, year INT32,
+    access_mode VARSIZED, embargo_end_date VARSIZED, delayed BOOLEAN, authors INT32, source VARSIZED, abstract BOOLEAN,
+    type VARSIZED, peer_reviewed BOOLEAN, green BOOLEAN, gold BOOLEAN, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR artifacts_x10 TYPE File SET('\t' AS INPUT_FORMATTER.FIELD_DELIMITER, false AS INPUT_FORMATTER.ALLOW_COMMAS_IN_STRINGS);
+ATTACH FILE x10/streamudfbench/artifacts_15M.csv
+
+CREATE LOGICAL SOURCE artifact_abstracts_x10(id VARSIZED, abstract VARSIZED, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR artifact_abstracts_x10 TYPE File SET('\t' AS INPUT_FORMATTER.FIELD_DELIMITER, false AS INPUT_FORMATTER.ALLOW_COMMAS_IN_STRINGS);
+ATTACH FILE x10/streamudfbench/artifact_abstracts_13M.csv
+
+CREATE LOGICAL SOURCE artifact_authorlists_x10(id VARSIZED, authorlist VARSIZED, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR artifact_authorlists_x10 TYPE File SET('\t' AS INPUT_FORMATTER.FIELD_DELIMITER, false AS INPUT_FORMATTER.ALLOW_COMMAS_IN_STRINGS);
+ATTACH FILE x10/streamudfbench/artifact_authorlists_4M.csv
+
+CREATE LOGICAL SOURCE artifact_charges_x10(id VARSIZED, amount FLOAT64, currency VARSIZED, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR artifact_charges_x10 TYPE File SET('\t' AS INPUT_FORMATTER.FIELD_DELIMITER, false AS INPUT_FORMATTER.ALLOW_COMMAS_IN_STRINGS);
+ATTACH FILE x10/streamudfbench/artifact_charges_32K.csv
+
+CREATE LOGICAL SOURCE projects_artifacts_x10(id VARSIZED, artifactid VARSIZED, provenance VARSIZED, funder VARSIZED, fundinginfo VARSIZED,
+    startdate VARSIZED, enddate VARSIZED, amount VARSIZED, currency VARSIZED, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR projects_artifacts_x10 TYPE File SET('\t' AS INPUT_FORMATTER.FIELD_DELIMITER, false AS INPUT_FORMATTER.ALLOW_COMMAS_IN_STRINGS);
+ATTACH FILE x10/streamudfbench/projects_artifacts_16M.csv
+
+CREATE LOGICAL SOURCE query2json_x10(id VARSIZED, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR query2json_x10 TYPE File SET('\t' AS INPUT_FORMATTER.FIELD_DELIMITER, false AS INPUT_FORMATTER.ALLOW_COMMAS_IN_STRINGS);
+ATTACH FILE x10/streamudfbench/query2json_3M.csv
+
+CREATE FUNCTION extractday_ip (arg VARSIZED NOT NULL) RETURNS INT64 EXECUTION IN_PROCESS ENTRYPOINT 'StreamUDFBench.udfbench_pandas.extractday' SET ('PANDAS' AS CALLING_CONVENTION);
+CREATE FUNCTION extractmonth_ip (arg VARSIZED NOT NULL) RETURNS INT64 EXECUTION IN_PROCESS ENTRYPOINT 'StreamUDFBench.udfbench_pandas.extractmonth' SET ('PANDAS' AS CALLING_CONVENTION);
+CREATE FUNCTION extractyear_ip (arg VARSIZED NOT NULL) RETURNS INT64 EXECUTION IN_PROCESS ENTRYPOINT 'StreamUDFBench.udfbench_pandas.extractyear' SET ('PANDAS' AS CALLING_CONVENTION);
+CREATE FUNCTION lowerize_ip (val VARSIZED NOT NULL) RETURNS VARSIZED EXECUTION IN_PROCESS ENTRYPOINT 'StreamUDFBench.udfbench_pandas.lowerize' SET ('PANDAS' AS CALLING_CONVENTION);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+SELECT id, extractday_ip(date) AS r FROM artifacts INTO Void();
+----
+
+SELECT id, extractday_ip(date) AS r FROM artifacts_x10 INTO Void();
+----
+
+
+
+
+
+SELECT id, extractmonth_ip(date) AS r FROM artifacts INTO Void();
+----
+
+SELECT id, extractmonth_ip(date) AS r FROM artifacts_x10 INTO Void();
+----
+
+
+
+SELECT id, extractyear_ip(date) AS r FROM artifacts INTO Void();
+----
+
+SELECT id, extractyear_ip(date) AS r FROM artifacts_x10 INTO Void();
+----
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+SELECT id, lowerize_ip(title) AS r FROM artifacts INTO Void();
+----
+
+SELECT id, lowerize_ip(title) AS r FROM artifacts_x10 INTO Void();
+----
+
+
+
+
+
+
