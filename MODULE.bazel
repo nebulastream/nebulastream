@@ -719,4 +719,13 @@ oci.pull(
         "linux/arm64",
     ],
 )
-use_repo(oci, "nes_runtime_base", "nes_runtime_base_linux_amd64", "nes_runtime_base_linux_arm64")
+
+# The MQTT broker of the CLI suite's broker-loss test (nes-plugins/Sinks/MQTTSink/conn-test/compose.yaml), for the
+# Firecracker VMs, which cannot pull (//docker:eclipse-mosquitto_tarball, bazel/bats.bzl vm_images).
+oci.pull(
+    name = "eclipse_mosquitto",
+    digest = "sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4",
+    image = "docker.io/library/eclipse-mosquitto",
+    platforms = ["linux/amd64"],
+)
+use_repo(oci, "eclipse_mosquitto", "eclipse_mosquitto_linux_amd64", "nes_runtime_base", "nes_runtime_base_linux_amd64", "nes_runtime_base_linux_arm64")
