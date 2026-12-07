@@ -31,6 +31,8 @@ use crate::{apply_fault_action, deferred_failpoint, failpoint};
 
 use super::control::*;
 use super::strategy::{AckMessage, SenderStrategy};
+/// Mirrors NES::INVALID_SEQ_NUMBER
+const INVALID_SEQUENCE_NUMBER: u64 = 0;
 pub type Result<T> = std::result::Result<T, Error>;
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 /// Status returned when the channel handler terminates.
@@ -202,8 +204,24 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChannelHandler<R, W> {
     ) -> InternalResult<()> {
         match channel_control_message {
             ChannelCommand::Data(mut data) => {
+                if data.is_epoch_end_marker() {
+                    if let Some(strategy) = &mut self.strategy {
+                        // Region bridge: never sent, the epoch ends at the region boundary. The marker only tells the strategy the
+                        // last checkpoint timestamp of an epoch. As an epoch only completes once all of its timestamps were
+                        // acknowledged, the marker counts as acknowledged right away.
+                        // The low watermark of the marker's (invalid) sequence number says nothing about other buffers.
+                        let ack = AckMessage { seq: data.sequence(), low_watermark_sn: INVALID_SEQUENCE_NUMBER };
+                        strategy.on_ack(ack, &data).await;
+                        return Ok(());
+                    }
+                    // Inside a region the marker is propagated to the downstream pipelines. All markers share the invalid sequence
+                    // number, so the checkpoint epoch is used as chunk number to keep their (origin, sequence, chunk) triplet unique
+                    // in wait_for_ack (assumption: one emitting pipeline per channel, so one marker per epoch).
+                    data.chunk_number = data.checkpoint.1 + 1;
+                }
 
-                if failpoint!("sender.drop_random") {
+                // markers are exempt from random drops, a lost marker would stall the epoch completion downstream
+                if !data.is_epoch_end_marker() && failpoint!("sender.drop_random") {
                     if data.closing {
                         return Ok(());
                     }
@@ -673,7 +691,7 @@ pub(super) fn create_tombstone_handler(
                  // buffers of a previous connection will not be acknowledged either
                  if let Some(channel) = previous_channel {
                      for buffer in channel.wait_for_ack.into_values().chain(channel.pending_writes) {
-                         strategy.on_ack(tombstone_ack(&buffer), &buffer).await;
+                         strategy.on_ack(local_ack(&buffer), &buffer).await;
                      }
                  }
              }
@@ -693,7 +711,7 @@ pub(super) fn create_tombstone_handler(
                  match channel_control_message {
                      ChannelCommand::Data(data) => {
                          if let Some(strategy) = &mut strategy {
-                             strategy.on_ack(tombstone_ack(&data), &data).await;
+                             strategy.on_ack(local_ack(&data), &data).await;
                          }
                      }
                      ChannelCommand::Flush(done) => {
@@ -709,6 +727,6 @@ pub(super) fn create_tombstone_handler(
 }
 
 /// The acknowledgement a tombstoned receiver channel would have sent: everything was received.
-fn tombstone_ack(buffer: &TupleBuffer) -> AckMessage {
+fn local_ack(buffer: &TupleBuffer) -> AckMessage {
     AckMessage { seq: buffer.sequence(), low_watermark_sn: u64::MAX }
 }

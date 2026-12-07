@@ -195,9 +195,16 @@ void NetworkSink::execute(const TupleBuffer& inputBuffer, PipelineExecutionConte
     }
 }
 
+void NetworkSink::processEpochEndMarker(const TupleBuffer& marker, PipelineExecutionContext& pec)
+{
+    /// Takes the same path as data buffers, so backpressure is handled alike.
+    execute(marker, pec);
+}
+
 SendResult NetworkSink::trySend(TupleBuffer& currentBuffer)
 {
-    if (!workloadSimulation)
+    /// Epoch end markers keep their invalid sequence number, the sender channel identifies them by it.
+    if (!workloadSimulation || currentBuffer.getSequenceNumber() == INVALID_SEQ_NUMBER)
     {
         return sendBuffer(currentBuffer, nullptr);
     }

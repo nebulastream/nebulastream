@@ -124,6 +124,14 @@ struct RunningQueryPlanNode final : CheckpointParticipant, std::enable_shared_fr
     /// Returns the checkpoint stamp for the next buffer emitted by this pipeline: its origin id, the pipeline epoch and the next timestamp.
     [[nodiscard]] CheckpointStamp nextCheckpointStamp();
 
+    /// Once a pipeline completed an epoch, it emits an epoch end marker to its successors: an empty buffer with an invalid sequence
+    /// number, stamped as the pipeline's last buffer of the epoch. Downstream pipelines track it for the epoch completion (attempt and
+    /// onComplete), but never execute it. Only stages that forward buffers out of the query (network sinks) handle it.
+    [[nodiscard]] bool isEpochEndMarker(const TupleBuffer& buffer) const
+    {
+        return checkpointStrategy != CheckpointStrategy::NO_CHECKPOINT && buffer.getSequenceNumber() == INVALID_SEQ_NUMBER;
+    }
+
     static constexpr uint64_t UNSET_CHECKPOINT_EPOCH = std::numeric_limits<uint64_t>::max();
 
     PipelineId id;
@@ -157,6 +165,8 @@ struct RunningQueryPlanNode final : CheckpointParticipant, std::enable_shared_fr
     std::atomic_bool registeredWithSuccessors = false;
     /// Set while the pipeline is registered with its operator handlers.
     std::atomic_bool registeredWithHandlers = false;
+    /// Emits an epoch end marker with the given stamp to the successors. Set on creation.
+    std::function<void(CheckpointStamp)> emitEpochEndMarker;
 
 private:
     /// Resets the progress tracking of all checkpoint origin ids and unsets the pipeline epoch, so that the next buffer attempted by the

@@ -41,6 +41,11 @@ public:
     /// `stop` may throw to indicate an error.
     virtual void stop(PipelineExecutionContext& pipelineExecutionContext) = 0;
 
+    /// Called instead of `execute` for checkpoint epoch end markers: empty buffers with an invalid sequence number that a pipeline
+    /// emits once it completed a checkpoint epoch. Stages must not process them like data. Only stages that forward buffers out of
+    /// the query (network sinks) have to pass them on; all other stages ignore them.
+    virtual void processEpochEndMarker(const TupleBuffer& /*marker*/, PipelineExecutionContext& /*pipelineExecutionContext*/) { }
+
     friend std::ostream& operator<<(std::ostream& os, const ExecutablePipelineStage& eps) { return eps.toString(os); }
 
 protected:

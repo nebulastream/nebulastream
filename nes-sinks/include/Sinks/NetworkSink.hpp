@@ -64,6 +64,8 @@ public:
 
     void start(PipelineExecutionContext& pipelineExecutionContext) override;
     void execute(const TupleBuffer& inputBuffer, PipelineExecutionContext& pec) override;
+    /// Hands the marker to the sender channel, which tracks it for the epoch completion but never sends it.
+    void processEpochEndMarker(const TupleBuffer& marker, PipelineExecutionContext& pec) override;
     void stop(PipelineExecutionContext& pec) override;
 
     static DescriptorConfig::Config validateAndFormat(std::unordered_map<std::string, std::string> config);

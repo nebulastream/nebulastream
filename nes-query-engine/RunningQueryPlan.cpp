@@ -96,6 +96,8 @@ std::shared_ptr<RunningQueryPlanNode> RunningQueryPlanNode::create(
     auto node = std::shared_ptr<RunningQueryPlanNode>(
         new RunningQueryPlanNode(pipelineId, checkpointStrategy, std::move(successors), std::move(stage), std::move(unregisterWithError), std::move(planRef)),
         RunningQueryPlanNodeDeleter{.emitter = emitter, .queryId = queryId});
+    node->emitEpochEndMarker = [&emitter, queryId, node = node.get()](const CheckpointStamp stamp)
+    { emitter.emitEpochEndMarker(queryId, *node, stamp); };
     emitter.emitPipelineStart(
         queryId,
         node,
@@ -257,6 +259,14 @@ void RunningQueryPlanNode::onEpochComplete()
 
 void RunningQueryPlanNode::startNewEpoch()
 {
+    /// No buffer of the completed epoch is emitted anymore: buffers of the next epoch are rejected by attempt until the epoch is unset below.
+    /// So the marker is the last buffer of the epoch, it takes the next (and last) timestamp.
+    if (emitEpochEndMarker && currentCheckpointEpoch.load() != UNSET_CHECKPOINT_EPOCH)
+    {
+        auto stamp = nextCheckpointStamp();
+        std::get<3>(stamp) = true;
+        emitEpochEndMarker(stamp);
+    }
     if (epochCompletionTracker)
     {
         epochCompletionTracker->reset();

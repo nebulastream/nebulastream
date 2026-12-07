@@ -385,6 +385,26 @@ public:
         addInternalTask(StartPipelineTask(qid, node->id, std::move(wrappedCallback), node));
     }
 
+    void emitEpochEndMarker(QueryId qid, const RunningQueryPlanNode& node, CheckpointStamp stamp) override
+    {
+        if (node.successors.empty())
+        {
+            return;
+        }
+        /// The marker carries no data. An unpooled buffer keeps it from waiting for (or competing with) data buffers of the pool.
+        auto unpooled = bufferProvider->getUnpooledBuffer(1);
+        auto marker = unpooled ? std::move(*unpooled) : bufferProvider->getBufferBlocking();
+        marker.setNumberOfTuples(0);
+        marker.setSequenceNumber(INVALID_SEQ_NUMBER);
+        marker.setCheckpointStamp(stamp);
+        ENGINE_LOG_DEBUG("Pipeline {}-{} emits the end marker of checkpoint epoch {}", qid, node.id, std::get<1>(stamp));
+        for (const auto& successor : node.successors)
+        {
+            /// TupleBuffer copies share their control block; successors only read the marker.
+            emitWork(qid, successor, marker, TaskCallback{}, PipelineExecutionContext::ContinuationPolicy::NEVER);
+        }
+    }
+
     void emitPipelineStop(QueryId qid, std::unique_ptr<RunningQueryPlanNode> node, TaskCallback callback) override
     {
         auto [complete, failure, success] = std::move(callback).take();
@@ -567,8 +587,15 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
 
         if (pipeline->attempt(task.buf))
         {
-            pipeline->stage->execute(task.buf, pec);
-            pipeline->onComplete(task.buf);
+            if (pipeline->isEpochEndMarker(task.buf))
+            {
+                /// markers are never executed; only stages that forward buffers out of the query handle them
+                pipeline->stage->processEpochEndMarker(task.buf, pec);
+            }
+            else
+            {
+                pipeline->stage->execute(task.buf, pec);
+            }
         }
         else
         {
@@ -594,6 +621,9 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
 
         pool.statistic->onEvent(TaskExecutionComplete{WorkerThread::id, task.queryId, pipeline->id, taskId});
         return true;
+    } else
+    {
+        pipeline->onComplete(task.buf);
     }
 
     ENGINE_LOG_WARNING(

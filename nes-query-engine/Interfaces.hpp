@@ -53,5 +53,7 @@ public:
     virtual void emitPipelineStart(QueryId, const std::shared_ptr<RunningQueryPlanNode>&, TaskCallback) = 0;
     virtual void emitPendingPipelineStop(QueryId, std::shared_ptr<RunningQueryPlanNode>, TaskCallback) = 0;
     virtual void emitPipelineStop(QueryId, std::unique_ptr<RunningQueryPlanNode>, TaskCallback) = 0;
+    /// Emits an epoch end marker stamped with `stamp` to all successors of `node`. See RunningQueryPlanNode::isEpochEndMarker.
+    virtual void emitEpochEndMarker(QueryId, const RunningQueryPlanNode& node, CheckpointStamp stamp) = 0;
 };
 }

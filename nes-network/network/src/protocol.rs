@@ -149,6 +149,12 @@ pub struct TupleBuffer {
 }
 
 impl TupleBuffer {
+    /// Checkpoint epoch end markers are emitted by the engine once a pipeline completed an epoch. They are identified by
+    /// an invalid sequence number (0), carry no data and are tracked for the epoch completion downstream, but never executed.
+    pub fn is_epoch_end_marker(&self) -> bool {
+        self.sequence_number == 0 && !self.closing
+    }
+
     pub fn sequence(&self) -> OriginSequenceNumber {
         (self.origin_id, self.sequence_number, self.chunk_number)
     }

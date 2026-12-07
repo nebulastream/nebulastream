@@ -112,6 +112,10 @@ impl GenericGateway {
         let snd_result = if buffer.closing {
             // closing buffers are never forwarded, only persisted and acknowledged
             SNDResult::Buffered(buffer, SequenceNumber::MIN)
+        } else if buffer.is_epoch_end_marker() {
+            // epoch end markers all share the invalid sequence number, so they bypass the SND like closing buffers.
+            // They are forwarded to the engine right away, which tracks them for the epoch completion.
+            SNDResult::PassThroughSingle(buffer, SequenceNumber::MIN)
         } else if !self.deduplicate {
             SNDResult::PassThroughSingle(buffer, SequenceNumber::MIN)
         } else {
