@@ -24,7 +24,8 @@ Usage: r2_cache_sync.py --exec-log <compact execution log> [--remote grpc://loca
 
 The execution log (--execution_log_compact_file) of a build with --config=remote names the cache key of every action.
 Its result (ActionCache) and output blobs (ByteStream) stream from Buildbarn to the bucket, without local copies; what
-the bucket has is skipped. Blobs go before the action entry that names them. --max-blob-size skips actions with a
+the bucket has is skipped, unless it is older than --refresh-after (default 1 day): the bucket's lifecycle rule deletes
+objects by age. Blobs go before the action entry that names them. --max-blob-size skips actions with a
 larger output (e.g. linked binaries): readers run them. The build must run in a fresh output base: an output base that
 built the targets before takes actions from its local action cache, and these are not in the log.
 
@@ -35,6 +36,7 @@ public URL) and exits.
 """
 import argparse
 import concurrent.futures
+import datetime
 import io
 import os
 import sys
@@ -246,17 +248,21 @@ def check(config, s3):
     s3.delete_object(Bucket=config["R2_BUCKET"], Key=key)
 
 
-def bucket_hashes(config, s3, kind):
+def bucket_hashes(config, s3, kind, refresh_after):
+    """The entries of the bucket, without those older than refresh_after: the bucket's lifecycle rule deletes objects
+    by age, so an entry that this copy uses again is written again, before the rule deletes it."""
     prefix = f"{config['R2_PREFIX']}/{kind}/"
+    oldest = datetime.datetime.now(datetime.timezone.utc) - refresh_after
     hashes = set()
     for page in s3.get_paginator("list_objects_v2").paginate(Bucket=config["R2_BUCKET"], Prefix=prefix):
-        hashes.update(item["Key"][len(prefix):] for item in page.get("Contents", []))
+        hashes.update(item["Key"][len(prefix):] for item in page.get("Contents", []) if item["LastModified"] >= oldest)
     return hashes
 
 
-def sync(config, s3, remote, digests, max_blob_size):
+def sync(config, s3, remote, digests, max_blob_size, refresh_after):
     bucket, prefix = config["R2_BUCKET"], config["R2_PREFIX"]
-    in_ac, in_cas = bucket_hashes(config, s3, "ac"), bucket_hashes(config, s3, "cas")
+    in_ac = bucket_hashes(config, s3, "ac", refresh_after)
+    in_cas = bucket_hashes(config, s3, "cas", refresh_after)
     todo = [d for d in digests if d[0] not in in_ac]
     print(f"actions: {len(digests)} in the log, {len(digests) - len(todo)} in the bucket, copying {len(todo)}", flush=True)
     lock = threading.Lock()
@@ -300,6 +306,8 @@ def main():
     parser.add_argument("--exec-log", help="compact execution log of the build (--execution_log_compact_file)")
     parser.add_argument("--remote", default="grpc://localhost:8980", help="Buildbarn's endpoint")
     parser.add_argument("--max-blob-size", type=float, default=0, help="skip actions with a larger output (MB)")
+    parser.add_argument("--refresh-after", type=float, default=1,
+                        help="write bucket entries older than this again (days; below the lifecycle rule's age)")
     parser.add_argument("--check", action="store_true", help="write and read one object, then exit")
     args = parser.parse_args()
     config = configuration()
@@ -309,7 +317,8 @@ def main():
         return
     if not args.exec_log:
         parser.error("--exec-log is required")
-    sync(config, s3, Remote(args.remote), action_digests(args.exec_log), int(args.max_blob_size * 1e6))
+    sync(config, s3, Remote(args.remote), action_digests(args.exec_log), int(args.max_blob_size * 1e6),
+         datetime.timedelta(days=args.refresh_after))
 
 
 if __name__ == "__main__":
