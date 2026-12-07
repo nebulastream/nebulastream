@@ -27,5 +27,7 @@ with open(sys.argv[1], "a", buffering=1) as out:
     while True:
         time.sleep(5); b, q, u = cpus(), processes(), time.time(); d = [(y - x) / TICK / (u - t) for x, y in zip(a, b)]
         top = sorted(((n - p.get(i, (n,))[0]) / TICK / (u - t), c) for i, (n, c) in q.items() if c and not any(o in c for o in OWN))
-        gpu = subprocess.run(["nvidia-smi", "--query-compute-apps=pid", "--format=csv,noheader"], capture_output=True, text=True).stdout.split()
-        out.write(f"{time.strftime('%H:%M:%S')},{sum(d[:64]):.1f},{sum(d[64:]):.1f},{sum(x for x, _ in top):.1f},{' | '.join(f'{x:.1f} {c.split()[0][-70:]}' for x, c in reversed(top[-3:]) if x > .3)},{len(set(gpu))}\n"); a, p, t = b, q, u
+        # Empty when nvidia-smi fails (e.g. "Driver/library version mismatch" after a driver update without reboot), not its word count.
+        smi = subprocess.run(["nvidia-smi", "--query-compute-apps=pid", "--format=csv,noheader"], capture_output=True, text=True)
+        gpus = str(len(set(smi.stdout.split()))) if smi.returncode == 0 else ""
+        out.write(f"{time.strftime('%H:%M:%S')},{sum(d[:64]):.1f},{sum(d[64:]):.1f},{sum(x for x, _ in top):.1f},{' | '.join(f'{x:.1f} {c.split()[0][-70:]}' for x, c in reversed(top[-3:]) if x > .3)},{gpus}\n"); a, p, t = b, q, u
