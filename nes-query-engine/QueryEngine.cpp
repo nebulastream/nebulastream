@@ -49,6 +49,7 @@
 #include <FaultSimulator.hpp>
 #include <Interfaces.hpp>
 #include <PipelineExecutionContext.hpp>
+#include <AdmissionEpochGate.hpp>
 #include <QueryEngineConfiguration.hpp>
 #include <QueryEngineStatisticListener.hpp>
 #include <QueryStatus.hpp>
@@ -213,7 +214,7 @@ struct DefaultPEC final : PipelineExecutionContext
     PipelineId pipelineId;
     Epoch epoch;
 
-    /// Checkpoint stamping of emitted buffers. Enabled if checkpointStampSource is set (work tasks only).
+    /// Checkpoint stamping of emitted buffers. Enabled if checkpointStampSource is set (work and stop tasks).
     RunningQueryPlanNode* checkpointStampSource = nullptr;
 
 #ifndef NO_ASSERT
@@ -330,6 +331,12 @@ public:
         TaskCallback callback,
         const PipelineExecutionContext::ContinuationPolicy continuationPolicy) override
     {
+        /// Producers (non worker threads) are blocked while their buffer belongs to a later checkpoint epoch than the admission epoch.
+        /// Checked before anything is registered for the task, so that a rejected emit leaves no trace and can simply be retried.
+        if (WorkerThread::id == INVALID<WorkerThreadId> && !admitIntoCheckpointEpoch(qid, *node, buffer))
+        {
+            return false;
+        }
         [[maybe_unused]] auto updatedCount = node->pendingTasks.fetch_add(1) + 1;
         ENGINE_LOG_DEBUG("Increasing number of pending tasks on pipeline {}-{} to {}", qid, node->id, updatedCount);
         auto [complete, failure, success] = std::move(callback).take();
@@ -373,6 +380,10 @@ public:
         }
         std::unreachable();
     }
+
+    void registerNetworkSource(QueryId qid) override { admissionGate(qid).registerSource(); }
+
+    void unregisterNetworkSource(QueryId qid) override { admissionGate(qid).unregisterSource(); }
 
     void emitPipelineStart(QueryId qid, const std::shared_ptr<RunningQueryPlanNode>& node, TaskCallback callback) override
     {
@@ -521,6 +532,39 @@ private:
     std::atomic<TaskId::Underlying> taskIdCounter;
     folly::Synchronized<std::unordered_map<QueryId, std::atomic<bool>>> terminationFlags; //Marker for queries that should be hard terminated (i.e. skip work tasks and soft-closing sinks)
 
+    /// Checkpoint alignment of the admission queue per query. Only used by stateful checkpointing queries. Created on first use and,
+    /// like the termination flags, never removed.
+    folly::Synchronized<std::unordered_map<QueryId, std::unique_ptr<AdmissionEpochGate>>> admissionGates;
+    /// Maximum time a producer blocks in emitWork for the admission epoch before it gets to check whether it should stop.
+    static constexpr std::chrono::milliseconds ADMISSION_EPOCH_WAIT{10};
+
+    AdmissionEpochGate& admissionGate(QueryId qid)
+    {
+        if (auto gates = admissionGates.rlock(); gates->contains(qid))
+        {
+            return *gates->at(qid);
+        }
+        auto gates = admissionGates.wlock();
+        auto [it, _] = gates->try_emplace(qid, std::make_unique<AdmissionEpochGate>());
+        return *it->second;
+    }
+
+    /// Only applies to stateful checkpointing (aligned) pipelines and to buffers stamped by a stateful checkpointing receiver channel.
+    bool admitIntoCheckpointEpoch(QueryId qid, const RunningQueryPlanNode& node, const TupleBuffer& buffer)
+    {
+        if (node.checkpointStrategy != CheckpointStrategy::ALIGNED_CHECKPOINT || node.isEpochEndMarker(buffer))
+        {
+            return true;
+        }
+        const auto [originId, epoch, timestamp, lastInEpoch] = buffer.getCheckpointStamp();
+        if (originId == 0)
+        {
+            /// Not stamped, i.e. not received by a network source of a stateful checkpointing region.
+            return true;
+        }
+        return admissionGate(qid).admit(originId, epoch, ADMISSION_EPOCH_WAIT);
+    }
+
     TaskQueue<Task> taskQueue;
     DelayedTaskSubmitter<> delayedTaskSubmitter;
     DelayedTaskSubmitter<> delayedAdmissionTaskSubmitter;
@@ -618,12 +662,13 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
             }
             pool.statistic->onEvent(TaskEmit{id, task.queryId, pipeline->id, pipeline->id, taskId, numberOfTuples});
         }
+        else
+        {
+            pipeline->onComplete(task.buf);
+        }
 
         pool.statistic->onEvent(TaskExecutionComplete{WorkerThread::id, task.queryId, pipeline->id, taskId});
         return true;
-    } else
-    {
-        pipeline->onComplete(task.buf);
     }
 
     ENGINE_LOG_WARNING(
@@ -731,7 +776,8 @@ bool ThreadPool::WorkerThread::operator()(StopPipelineTask& stopPipelineTask) co
         WorkerThread::id,
         stopPipelineTask.pipeline->id,
         stopPipelineTask.queryId.getEpoch(),
-        nullptr,
+        /// Buffers emitted while stopping are stamped like those of work tasks, in the pipeline's current epoch.
+        stopPipelineTask.pipeline.get(),
         pool.bufferProvider,
         [&](const TupleBuffer& tupleBuffer, PipelineExecutionContext::ContinuationPolicy policy)
         {

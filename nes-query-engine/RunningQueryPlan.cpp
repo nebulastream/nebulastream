@@ -129,18 +129,9 @@ bool RunningQueryPlanNode::attempt(const TupleBuffer& buffer)
     {
         case CheckpointStrategy::NO_CHECKPOINT:
             return true;
-        case CheckpointStrategy::ALIGNED_CHECKPOINT: {
-            const auto bufferEpoch = std::get<1>(buffer.getCheckpointStamp());
-            /// If the pipeline epoch is not set, the first buffer attempted by the pipeline sets it.
-            /// TODO: This is not fully safe for arbitrary out of order processing. If a buffer of a later epoch overtakes the buffers of
-            /// the epoch that should come next, the pipeline epoch is set to the later epoch and the earlier buffers are repeated forever.
-            auto expected = UNSET_CHECKPOINT_EPOCH;
-            if (currentCheckpointEpoch.compare_exchange_strong(expected, bufferEpoch))
-            {
-                return true;
-            }
-            return expected == bufferEpoch;
-        }
+        case CheckpointStrategy::ALIGNED_CHECKPOINT:
+            /// Buffers of a later epoch are rejected (and repeated) until the pipeline completed all earlier epochs.
+            return std::get<1>(buffer.getCheckpointStamp()) == currentCheckpointEpoch.load();
     }
     std::unreachable();
 }
@@ -174,6 +165,8 @@ void RunningQueryPlanNode::checkEpochCompletion()
     /// Several threads may observe the completed epoch at the same time, only the one that claims it enters.
     if (epochCompletionTracker->allComplete(expectedCheckpointOrigins()) && !epochCompletionClaimed.exchange(true))
     {
+        /// The pipeline completed the epoch: tell the successors right away, without waiting for the checkpoint of the operator handlers.
+        emitEpochEnd();
         if (operatorHandlers.empty())
         {
             /// No operator handler takes a checkpoint for this pipeline, so the epoch is completed right away.
@@ -257,30 +250,36 @@ void RunningQueryPlanNode::onEpochComplete()
     startNewEpoch();
 }
 
-void RunningQueryPlanNode::startNewEpoch()
+void RunningQueryPlanNode::emitEpochEnd()
 {
-    /// No buffer of the completed epoch is emitted anymore: buffers of the next epoch are rejected by attempt until the epoch is unset below.
-    /// So the marker is the last buffer of the epoch, it takes the next (and last) timestamp.
-    if (emitEpochEndMarker && currentCheckpointEpoch.load() != UNSET_CHECKPOINT_EPOCH)
+    /// Every buffer of the epoch was processed, so no further buffer of it is emitted: buffers of the next epoch are rejected by attempt
+    /// until startNewEpoch increments the epoch. So the marker is the last buffer of the epoch, it takes the next (and last) timestamp.
+    if (emitEpochEndMarker)
     {
         auto stamp = nextCheckpointStamp();
         std::get<3>(stamp) = true;
         emitEpochEndMarker(stamp);
     }
+}
+
+void RunningQueryPlanNode::startNewEpoch()
+{
+    /// The end marker of the completed epoch was already emitted when the pipeline completed the epoch (see emitEpochEnd),
+    /// not here: this runs only after all operator handlers took their checkpoint.
     if (epochCompletionTracker)
     {
         epochCompletionTracker->reset();
     }
     nextCheckpointEpochTs = 0;
-    currentCheckpointEpoch = UNSET_CHECKPOINT_EPOCH;
+    /// Every buffer emitted from now on (including those emitted by the stop task) belongs to the next epoch.
+    ++currentCheckpointEpoch;
     /// Released last, so that no thread can claim the completion again based on the progress of the finished epoch.
     epochCompletionClaimed = false;
 }
 
 CheckpointStamp RunningQueryPlanNode::nextCheckpointStamp()
 {
-    const auto epoch = currentCheckpointEpoch.load();
-    return CheckpointStamp{checkpointOriginId, epoch == UNSET_CHECKPOINT_EPOCH ? 0 : epoch, nextCheckpointEpochTs.fetch_add(1), false};
+    return CheckpointStamp{checkpointOriginId, currentCheckpointEpoch.load(), nextCheckpointEpochTs.fetch_add(1), false};
 }
 
 void RunningQueryPlanNode::fail(Exception exception) const
@@ -399,6 +398,15 @@ std::pair<std::unique_ptr<RunningQueryPlan>, CallbackRef> RunningQueryPlan::star
                 auto& internal = *lock;
 
                 ENGINE_LOG_DEBUG("Pipeline Setup Completed");
+                /// All network sources are registered before any of them starts, so that the admission epoch cannot advance before all
+                /// of them are counted.
+                for (const auto& [source, successors] : sources)
+                {
+                    if (RunningSource::takesPartInAdmissionAlignment(*source, successors))
+                    {
+                        emitter.registerNetworkSource(queryId);
+                    }
+                }
                 for (auto& [source, successors] : sources)
                 {
                     auto sourceId = source->getSourceId();

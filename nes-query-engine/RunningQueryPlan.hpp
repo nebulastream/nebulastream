@@ -98,7 +98,6 @@ struct RunningQueryPlanNode final : CheckpointParticipant, std::enable_shared_fr
 
     /// Returns true if the buffer may be processed by this pipeline now. Pipelines without checkpointing accept every buffer.
     /// With aligned checkpointing, the buffer's checkpoint epoch has to equal the pipeline's current checkpoint epoch.
-    /// If the pipeline epoch is not set, it is set to the epoch of the buffer.
     [[nodiscard]] bool attempt(const TupleBuffer& buffer);
 
     /// Called once the pipeline was started. Registers the pipeline as parent of its successors and with all operator handlers it references.
@@ -132,7 +131,8 @@ struct RunningQueryPlanNode final : CheckpointParticipant, std::enable_shared_fr
         return checkpointStrategy != CheckpointStrategy::NO_CHECKPOINT && buffer.getSequenceNumber() == INVALID_SEQ_NUMBER;
     }
 
-    static constexpr uint64_t UNSET_CHECKPOINT_EPOCH = std::numeric_limits<uint64_t>::max();
+    /// Every pipeline starts in this epoch and increments its epoch by one whenever it completed one.
+    static constexpr uint64_t INITIAL_CHECKPOINT_EPOCH = 0;
 
     PipelineId id;
     CheckpointStrategy checkpointStrategy;
@@ -149,8 +149,8 @@ struct RunningQueryPlanNode final : CheckpointParticipant, std::enable_shared_fr
     /// Next checkpoint_epoch_ts this pipeline assigns to an emitted buffer. Starts at 0 in every epoch.
     std::atomic<uint64_t> nextCheckpointEpochTs = 0;
     /// Checkpoint epoch this pipeline currently accepts buffers of, and assigns to the buffers it emits.
-    /// UNSET_CHECKPOINT_EPOCH until the first buffer of an epoch is attempted.
-    std::atomic<uint64_t> currentCheckpointEpoch = UNSET_CHECKPOINT_EPOCH;
+    /// Starts at INITIAL_CHECKPOINT_EPOCH and is incremented by startNewEpoch.
+    std::atomic<uint64_t> currentCheckpointEpoch = INITIAL_CHECKPOINT_EPOCH;
     /// Tracks which checkpoint stamps of the current epoch were processed. Only exists with aligned checkpointing.
     std::unique_ptr<Sequencing::EpochCompletionTracker> epochCompletionTracker;
     /// Set by the single thread that detects the completion of the current epoch.
@@ -169,8 +169,11 @@ struct RunningQueryPlanNode final : CheckpointParticipant, std::enable_shared_fr
     std::function<void(CheckpointStamp)> emitEpochEndMarker;
 
 private:
-    /// Resets the progress tracking of all checkpoint origin ids and unsets the pipeline epoch, so that the next buffer attempted by the
-    /// pipeline sets it.
+    /// Emits the epoch end marker to the successors. Called by the thread that claims the epoch completion, i.e. as soon as the pipeline
+    /// completed the epoch, before the operator handlers checkpoint and before the pipeline is released into the next epoch.
+    void emitEpochEnd();
+
+    /// Resets the progress tracking of all checkpoint origin ids and moves the pipeline into the next epoch.
     void startNewEpoch();
 
     /// Must only be called with checkpointing enabled. If the epoch is complete for all expected origin ids, exactly one caller enqueues

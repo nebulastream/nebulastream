@@ -132,6 +132,10 @@ std::shared_ptr<RunningSource> RunningSource::create(
     const auto maxInflightBuffers = source->getRuntimeConfiguration().inflightBufferLimit;
     auto runningSource = std::shared_ptr<RunningSource>(
         new RunningSource(successors, std::move(source), std::move(onSourceStopped), std::move(onSourceFailure)));
+    if (takesPartInAdmissionAlignment(*runningSource->source, successors))
+    {
+        runningSource->unregisterFromAdmissionAlignment = [&emitter, queryId] { emitter.unregisterNetworkSource(queryId); };
+    }
     ENGINE_LOG_DEBUG("Starting Running Source");
     {
         const std::scoped_lock lock(runningSource->mutex);
@@ -140,8 +144,26 @@ std::shared_ptr<RunningSource> RunningSource::create(
     return runningSource;
 }
 
+bool RunningSource::takesPartInAdmissionAlignment(
+    const SourceHandle& source, const std::vector<std::shared_ptr<RunningQueryPlanNode>>& successors)
+{
+    return source.isNetworkSource()
+        && std::ranges::any_of(
+               successors, [](const auto& successor) { return successor->checkpointStrategy == CheckpointStrategy::ALIGNED_CHECKPOINT; });
+}
+
+void RunningSource::leaveAdmissionAlignment()
+{
+    if (const auto unregister = std::exchange(unregisterFromAdmissionAlignment, {}))
+    {
+        unregister();
+    }
+}
+
 RunningSource::~RunningSource()
 {
+    /// The source no longer admits buffers, so the remaining sources must not wait for it at the next epoch.
+    leaveAdmissionAlignment();
     if (source)
     {
         ENGINE_LOG_DEBUG("Stopping Running Source");
@@ -158,12 +180,14 @@ bool RunningSource::attemptUnregister()
     if (result == SourceReturnType::TryStopResult::NOT_RUNNING)
     {
         /// Source was already stopped, callback was already called
+        leaveAdmissionAlignment();
         return true;
     }
     if (result != SourceReturnType::TryStopResult::SUCCESS)
     {
         return false;
     }
+    leaveAdmissionAlignment();
 
     if (onSourceStopped(std::move(this->successors)))
     {

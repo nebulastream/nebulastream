@@ -27,6 +27,7 @@
 #include <Identifiers/Identifiers.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
+#include <Sources/NetworkSource.hpp>
 #include <Sources/Source.hpp>
 #include <Sources/SourceReturnType.hpp>
 #include <Time/Timestamp.hpp>
@@ -285,6 +286,11 @@ SourceReturnType::TryStopResult SourceThread::tryStop(std::chrono::milliseconds 
 OriginId SourceThread::getOriginId() const
 {
     return this->originId;
+}
+
+bool SourceThread::isNetworkSource() const
+{
+    return dynamic_cast<const NetworkSource*>(sourceImplementation.get()) != nullptr;
 }
 
 std::ostream& operator<<(std::ostream& out, const SourceThread& sourceThread)

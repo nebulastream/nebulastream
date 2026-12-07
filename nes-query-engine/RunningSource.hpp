@@ -40,6 +40,8 @@ public:
     /// Creates and starts the underlying source implementation. As long as the RunningSource is kept alive the source will run,
     /// once the last reference to the RunningSource is destroyed the source is stopped.
     /// The onSourceStopped callback is invoked after the source has been successfully stopped.
+    /// If the source takes part in the admission epoch alignment (see takesPartInAdmissionAlignment), the caller must have registered it
+    /// with emitter.registerNetworkSource before. The RunningSource unregisters it once it stopped.
     static std::shared_ptr<RunningSource> create(
         QueryId queryId,
         std::unique_ptr<SourceHandle> source,
@@ -56,6 +58,10 @@ public:
 
     ~RunningSource();
     [[nodiscard]] OriginId getOriginId() const;
+
+    /// Network sources feeding stateful checkpointing (aligned) pipelines take part in the checkpoint alignment at the admission queue.
+    [[nodiscard]] static bool
+    takesPartInAdmissionAlignment(const SourceHandle& source, const std::vector<std::shared_ptr<RunningQueryPlanNode>>& successors);
 
     bool attemptUnregister();
     void fail(Exception exception) const;
@@ -75,6 +81,10 @@ private:
     std::unique_ptr<SourceHandle> source;
     std::function<bool(std::vector<std::shared_ptr<RunningQueryPlanNode>>&&)> onSourceStopped;
     std::function<void(Exception)> onSourceFailure;
+    /// Unregisters the source from the admission epoch alignment. Empty if it does not take part, or once it was called.
+    std::function<void()> unregisterFromAdmissionAlignment;
+
+    void leaveAdmissionAlignment();
 };
 
 }

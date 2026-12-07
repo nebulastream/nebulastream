@@ -85,6 +85,7 @@ public:
 
     /// Todo #241: Rethink use of originId for sources, use new identifier for unique identification.
     [[nodiscard]] OriginId getOriginId() const;
+    [[nodiscard]] bool isNetworkSource() const;
 
     friend std::ostream& operator<<(std::ostream& out, const SourceThread& sourceThread);
 

@@ -182,6 +182,8 @@ struct TestWorkEmitter : WorkEmitter
     MOCK_METHOD(void, emitPendingPipelineStop, (QueryId, std::shared_ptr<RunningQueryPlanNode>, TaskCallback), (override));
     MOCK_METHOD(void, emitPipelineStop, (QueryId, std::unique_ptr<RunningQueryPlanNode>, TaskCallback), (override));
     MOCK_METHOD(void, emitEpochEndMarker, (QueryId, const RunningQueryPlanNode&, CheckpointStamp), (override));
+    MOCK_METHOD(void, registerNetworkSource, (QueryId), (override));
+    MOCK_METHOD(void, unregisterNetworkSource, (QueryId), (override));
 };
 
 struct TestQueryLifetimeController : QueryLifetimeController

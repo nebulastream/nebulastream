@@ -55,5 +55,9 @@ public:
     virtual void emitPipelineStop(QueryId, std::unique_ptr<RunningQueryPlanNode>, TaskCallback) = 0;
     /// Emits an epoch end marker stamped with `stamp` to all successors of `node`. See RunningQueryPlanNode::isEpochEndMarker.
     virtual void emitEpochEndMarker(QueryId, const RunningQueryPlanNode& node, CheckpointStamp stamp) = 0;
+    /// Network sources of stateful checkpointing queries take part in the checkpoint alignment at the admission queue (see
+    /// AdmissionEpochGate). Called when such a source starts, and once it stopped.
+    virtual void registerNetworkSource(QueryId) = 0;
+    virtual void unregisterNetworkSource(QueryId) = 0;
 };
 }

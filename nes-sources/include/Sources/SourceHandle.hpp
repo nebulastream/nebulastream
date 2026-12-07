@@ -64,6 +64,9 @@ public:
     /// Todo #241: Rethink use of originId for sources, use new identifier for unique identification.
     [[nodiscard]] OriginId getSourceId() const;
 
+    /// True if the source receives its data from an upstream worker over a network channel.
+    [[nodiscard]] bool isNetworkSource() const;
+
     const SourceRuntimeConfiguration& getRuntimeConfiguration() const { return configuration; }
 
 private:

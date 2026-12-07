@@ -62,6 +62,11 @@ OriginId SourceHandle::getSourceId() const
     return this->sourceThread->getOriginId();
 }
 
+bool SourceHandle::isNetworkSource() const
+{
+    return this->sourceThread->isNetworkSource();
+}
+
 std::ostream& operator<<(std::ostream& out, const SourceHandle& sourceHandle)
 {
     return out << *sourceHandle.sourceThread;
