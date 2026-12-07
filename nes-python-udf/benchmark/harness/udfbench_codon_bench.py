@@ -61,6 +61,9 @@ def main():
     parser.add_argument("--scratch", required=True, help="directory for the systest working directory and output")
     parser.add_argument("--test", default=TEST, help="the benchmark test (default: UdfBenchCodonNumba.test); for "
                         "UdfBenchBaseline.test, the record of each source is its baseline without a UDF")
+    parser.add_argument("--cpus", default="", help="pin systest with taskset, e.g. 8-15")
+    parser.add_argument("--option", action="append", default=[],
+                        help="another worker option, e.g. --option=worker.python_udf.process_venv=DIR (repeatable)")
     parser.add_argument("--udfs", help="comma-separated UDF names: run only their CREATE FUNCTION statements and queries")
     arguments = parser.parse_args()
     if git("status", "--porcelain", "--untracked-files=no"):
@@ -78,7 +81,7 @@ def main():
 def filtered_test(path, udfs):
     """A copy of the test, in the same directory (systest needs it in the repository), with only the UDFs in udfs."""
     test = open(path).read()
-    keep = lambda line: not re.match(r"(CREATE FUNCTION|SELECT) ", line) or any(re.search(rf"\b{udf}_(inline|adapted|numba)\b", line) for udf in udfs)
+    keep = lambda line: not re.match(r"(CREATE FUNCTION|SELECT) ", line) or any(re.search(rf"\b{udf}_(inline|adapted|numba|ip|oop)\b", line) for udf in udfs)
     blocks = test.split("\n\n")
     # A query block (SELECT, ----, expected rows) goes as a whole; in other blocks, only the CREATE FUNCTION lines are filtered.
     kept = [block for block in blocks if not block.startswith("SELECT ") or keep(block.splitlines()[0])]
@@ -93,22 +96,24 @@ def run(arguments):
     run_dir = os.path.join(arguments.scratch, arguments.experiment)
     shutil.rmtree(run_dir, ignore_errors=True)
     os.makedirs(run_dir + "/work")
-    command = [os.path.join(arguments.build, "nes-systests/systest/systest"), "-t", arguments.test, "--data", DATA,
+    command = [*(["taskset", "-c", arguments.cpus] if arguments.cpus else []), os.path.join(arguments.build, "nes-systests/systest/systest"), "-t", arguments.test, "--data", DATA,
                "--workingDir", run_dir + "/work", "--log-path", run_dir + "/log.txt", "-b", "--benchmark-rounds",
                str(arguments.rounds), "--query-timeout", str(arguments.query_timeout), "-c", os.path.join(HARNESS, "single-node.yaml"), "--",
                "--worker.query_engine.number_of_worker_threads=1", "--worker.python_udf.compile_cache=false",
                f"--worker.python_udf.compile_stats_path={run_dir}/compile_stats.jsonl",
-               *([f"--worker.python_udf.numba_python={arguments.numba_python}"] if arguments.numba_python else [])]
+               *([f"--worker.python_udf.numba_python={arguments.numba_python}"] if arguments.numba_python else []),
+               *[f"--{option}" for option in arguments.option]]
     started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     with open(run_dir + "/out.txt", "w") as output:
         return_code = subprocess.run(command, stdout=output, stderr=subprocess.STDOUT).returncode
     out = open(run_dir + "/out.txt").read()
 
     test = open(arguments.test).read()
-    creates = re.findall(r"^CREATE FUNCTION (\w+)_(inline|adapted|numba) ", test, flags=re.MULTILINE)
+    creates = re.findall(r"^CREATE FUNCTION (\w+)_(inline|adapted|numba|ip|oop) ", test, flags=re.MULTILINE)
     names = [name for name, _ in creates]
     suffixes = {name: suffix for name, suffix in creates}
-    engine = "numba" if "COMPILER NUMBA" in test else "codon"
+    engine = ("numba" if "COMPILER NUMBA" in test else "cpython-in-process" if "EXECUTION IN_PROCESS" in test
+              else "cpython-out-of-process" if "EXECUTION OUT_OF_PROCESS" in test else "codon")
     baseline = not names
     if baseline:
         names = list(FILES)
