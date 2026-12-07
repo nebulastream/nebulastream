@@ -28,12 +28,12 @@
 ///       --arg column:INDEX:TYPE | --arg literal:TYPE:VALUE  (once per UDF argument, in order)
 ///       --input FILE [--delimiter TAB] [--rows N] [--rounds R] [--output FILE] [--optimize 0|1] [--escaped 0|1]
 ///       [--threads N] [--thread-repeats R]
-///       [--python-compat 0|1] [--library-path DIR ...] [--overlay-path DIR ...] [--numba-python PYTHON] [--compile-cache 0|1]
+///       [--python-compat 0|1] [--library-path DIR ...] [--overlay-path DIR ...] [--numba-python PYTHON] [--compile-cache 0|1] [--compile-stats FILE]
 /// With --escaped 1 (for differential tests), a field of the input is NULL only if it is \N, and an empty field is an empty
 /// string. --python-compat 1 compiles as COMPILER CODON PYTHON_COMPAT. Fields and the text results in --output use the escapes \\, \t, \n, \r and \xHH, and a NULL result is \N.
 /// Types are NES type names (VARSIZED, INT32, INT64, FLOAT64, ...); BYTES is a VARSIZED column that the UDF receives as bytes. An empty field of a column is NULL. --library-path
-/// and --overlay-path are the LIBRARY_PATHS and OVERLAY_PATHS of CREATE FUNCTION, --numba-python (which Numba needs) and --compile-cache the
-/// options of worker.python_udf.
+/// and --overlay-path are the LIBRARY_PATHS and OVERLAY_PATHS of CREATE FUNCTION, --numba-python (which Numba needs), --compile-cache and --compile-stats
+/// (compile_stats_path) the options of worker.python_udf.
 
 #include <algorithm>
 #include <chrono>
@@ -133,6 +133,10 @@ Options parseOptions(const int argc, char** argv)
         else if (name == "--compile-cache")
         {
             options.settings.compileCache = value != "0";
+        }
+        else if (name == "--compile-stats")
+        {
+            options.settings.compileStatsPath = value;
         }
         else if (name == "--returns")
         {

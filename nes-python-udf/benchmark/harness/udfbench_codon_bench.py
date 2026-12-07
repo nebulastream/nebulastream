@@ -12,8 +12,9 @@
 """Runs benchmark/UdfBenchCodonNumba.test (UDFBench scalar UDFs as INLINE, Codon), or with --test UdfBenchNumba.test the same
 with Numba (COMPILER NUMBA; needs --numba-python), and writes per UDF:
 
-- the compile time of CREATE FUNCTION (the frontend's "Compiled ... with Codon in" line with its phases, or "... with Numba
-  in"), in the order of the test, so the first Codon UDF also loads the Codon stdlib;
+- the compile time of CREATE FUNCTION, in the order of the test, so the first Codon UDF also loads the Codon stdlib: for Codon
+  from worker.python_udf.compile_stats_path (compile_stats.py; all phases in compile_phases_ms, the module sizes in
+  compile_module_sizes), at commits before that file from the "Compiled ... with Codon in" line; for Numba from "... with Numba in";
 - the time of the query on the tiny data and on the x10 data (best of --rounds), and the cost per row:
   (time x10 - time tiny) / (rows x10 - rows tiny), which leaves out fixed costs such as the pipeline compilation.
 
@@ -29,6 +30,8 @@ import re
 import shutil
 import subprocess
 import time
+
+import compile_stats
 
 HARNESS = os.path.dirname(os.path.abspath(__file__))
 REPOSITORY = os.path.abspath(os.path.join(HARNESS, "../../.."))
@@ -94,6 +97,7 @@ def run(arguments):
                "--workingDir", run_dir + "/work", "--log-path", run_dir + "/log.txt", "-b", "--benchmark-rounds",
                str(arguments.rounds), "--query-timeout", str(arguments.query_timeout), "-c", os.path.join(HARNESS, "single-node.yaml"), "--",
                "--worker.query_engine.number_of_worker_threads=1", "--worker.python_udf.compile_cache=false",
+               f"--worker.python_udf.compile_stats_path={run_dir}/compile_stats.jsonl",
                *([f"--worker.python_udf.numba_python={arguments.numba_python}"] if arguments.numba_python else [])]
     started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     with open(run_dir + "/out.txt", "w") as output:
@@ -110,7 +114,10 @@ def run(arguments):
         names = list(FILES)
     if engine == "numba":
         compiles = [(total, None, None, None) for total in re.findall(r"Compiled '__nes_numba_udf_registered_\d+' with Numba in ([0-9.]+) ms", out)]
+    elif os.path.exists(run_dir + "/compile_stats.jsonl"):
+        compiles = [record for record in compile_stats.read(run_dir + "/compile_stats.jsonl") if not record["cache_hit"]]
     else:
+        # A commit before the statistics file: the former log line.
         compiles = re.findall(r"Compiled '__nes_python_udf_registered_\d+' with Codon in ([0-9.]+) ms \(mutex wait: [0-9.]+ ms, "
                               r"parse: ([0-9.]+) ms, compile: ([0-9.]+) ms, LLVM optimize: ([0-9.]+) ms", out)
     statements = re.findall(r"^(SELECT .*?);\n----", test, flags=re.MULTILINE)
@@ -125,7 +132,10 @@ def run(arguments):
     for index, name in enumerate(names):
         record = dict(common, udf=None if baseline else name, source=name if baseline else None,
                       engine="nes-baseline" if baseline else engine)
-        if index < len(compiles):
+        if index < len(compiles) and isinstance(compiles[index], dict):
+            record.update(compile_stats.legacy_fields(compiles[index]), compile_phases_ms=compiles[index]["phases_ms"],
+                          compile_module_sizes=compiles[index]["module_sizes"])
+        elif index < len(compiles):
             total, parse, compile_, optimize = compiles[index]
             record["compile_ms"] = float(total)
             if parse is not None:

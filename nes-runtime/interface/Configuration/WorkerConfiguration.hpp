@@ -56,6 +56,7 @@ struct WorkerConfiguration
         std::string pythonUdfNumbaPython = {},
         bool pythonUdfCompileCache = true,
         uint64_t pythonUdfCompileCacheMegabytes = 4096,
+        std::string pythonUdfCompileStatsPath = {},
         bool pythonUdfInlineCalls = true)
         : queryEngine(queryEngine)
         , defaultQueryExecution(defaultQueryExecution)
@@ -76,6 +77,7 @@ struct WorkerConfiguration
         , pythonUdfNumbaPython(std::move(pythonUdfNumbaPython))
         , pythonUdfCompileCache(pythonUdfCompileCache)
         , pythonUdfCompileCacheMegabytes(pythonUdfCompileCacheMegabytes)
+        , pythonUdfCompileStatsPath(std::move(pythonUdfCompileStatsPath))
         , pythonUdfInlineCalls(pythonUdfInlineCalls)
     {
     }
@@ -135,6 +137,8 @@ struct WorkerConfiguration
     /// Whether the compiled INLINE UDFs are kept on disk, and how much of them.
     bool pythonUdfCompileCache;
     uint64_t pythonUdfCompileCacheMegabytes;
+    /// File for the statistics of each Codon compile (JSON lines); empty for none.
+    std::string pythonUdfCompileStatsPath;
 
     /// Whether scalar INLINE UDFs may be inlined into the pipeline; false only for measurements.
     bool pythonUdfInlineCalls;

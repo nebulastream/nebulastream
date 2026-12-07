@@ -16,6 +16,7 @@ include(${PROJECT_SOURCE_DIR}/cmake/RuntimeRegistrationUtil.cmake)
 # every binary with a UDF catalog links Codon; the worker runs it only for UDFs that do not come from the catalog.
 add_library(nes-python-udf-compiler STATIC
         CodonCompileCache.cpp
+        CodonCompileStats.cpp
         CodonModuleState.cpp
         CodonUdfCompiler.cpp
         NumbaUdfCompiler.cpp

@@ -54,6 +54,7 @@
 #include <llvm/Transforms/IPO/StripDeadPrototypes.h>
 #include <llvm/Transforms/Utils/Cloning.h>
 #include <CodonCompileCache.hpp>
+#include <CodonCompileStats.hpp>
 #include <CodonModuleState.hpp>
 #include <ErrorHandling.hpp>
 #include <PythonUdfAbi.hpp>
@@ -73,11 +74,6 @@ std::string interpreterSymbolName(const std::string& symbol)
 
 namespace
 {
-double elapsedMilliseconds(const std::chrono::steady_clock::time_point start, const std::chrono::steady_clock::time_point end)
-{
-    return std::chrono::duration<double, std::milli>{end - start}.count();
-}
-
 /// NOLINTNEXTLINE(fuchsia-default-arguments-declarations)
 std::string join(const std::vector<std::string>& values, const std::string_view delimiter = ", ")
 {
@@ -997,25 +993,34 @@ CompiledInlineUdf compileCodonUdfSource(
     const std::function<void(llvm::Module&)>& addInterpreterEntry)
 {
     static std::mutex codonCompilerMutex;
+    static uint64_t processCompiles = 0;
     const auto mutexWaitStart = std::chrono::steady_clock::now();
     const std::scoped_lock lock{codonCompilerMutex};
     const auto compilationStart = std::chrono::steady_clock::now();
+    CodonCompileStats stats;
+    stats.symbol = symbol;
+    stats.processIndex = ++processCompiles;
+    stats.pythonCompat = pythonCompat;
+    stats.mutexWaitMilliseconds = std::chrono::duration<double, std::milli>(compilationStart - mutexWaitStart).count();
+    const auto finish = [&]
+    { stats.totalMilliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compilationStart).count(); };
     try
     {
+        CodonPhaseClock clock{stats};
         loadCodonPlugins();
         const auto source = createSource();
         const auto cacheKey = CodonCompileCache::key(source, symbol, modulePaths, pythonCompat, codonPluginLibraries());
+        stats.cacheKey = cacheKey.value_or("");
         if (cacheKey)
         {
             if (auto cached = CodonCompileCache::lookup(*cacheKey))
             {
-                fmt::print(
-                    stderr,
-                    "[PythonUDF] Loaded '{}' from the Codon compile cache in {:.3f} ms (as '{}', entry {})\n",
-                    symbol,
-                    elapsedMilliseconds(compilationStart, std::chrono::steady_clock::now()),
-                    cached->symbol,
-                    *cacheKey);
+                clock.mark("cache load");
+                finish();
+                stats.cacheHit = true;
+                stats.pipelineBitcodeBytes = cached->pipelineBitcode.size();
+                stats.interpreterBitcodeBytes = cached->interpreterBitcode.size();
+                reportCodonCompileStats(stats);
                 return std::move(*cached);
             }
         }
@@ -1023,10 +1028,11 @@ CompiledInlineUdf compileCodonUdfSource(
         const auto sourceDirectory = pythonUdfSourceDirectory();
         std::filesystem::create_directories(sourceDirectory);
         const auto sourcePath = (sourceDirectory / fmt::format("{:016x}.py", std::hash<std::string>{}(source))).string();
-        const auto codonStart = std::chrono::steady_clock::now();
-        const auto codonResult = compileWithCodon(sourcePath, source, symbol, modulePaths, pythonCompat);
+        stats.debugSource = sourcePath;
+        clock.mark("prepare");
+        const auto codonResult = compileWithCodon(sourcePath, source, symbol, modulePaths, pythonCompat, stats);
         const auto& codonBitcode = codonResult.llvmBitcode;
-        const auto readStart = std::chrono::steady_clock::now();
+        CodonPhaseClock nesClock{stats};
 
         llvm::LLVMContext llvmContext;
         auto parsedModule = llvm::parseBitcodeFile(
@@ -1036,7 +1042,7 @@ CompiledInlineUdf compileCodonUdfSource(
             throw QueryCompilerError(
                 "Could not read LLVM bitcode for Python UDF '{}': {}", symbol, llvm::toString(parsedModule.takeError()));
         }
-        const auto cleanupStart = std::chrono::steady_clock::now();
+        nesClock.mark("read bitcode");
         auto pipelineModule = std::move(*parsedModule);
         replaceCodonStdoutLoads(*pipelineModule);
         if (addInterpreterEntry)
@@ -1052,40 +1058,15 @@ CompiledInlineUdf compileCodonUdfSource(
             internalizePythonUdfModule(*interpreterModule, interpreterSymbolName(symbol));
             validatePythonUdfModule(*interpreterModule, interpreterSymbolName(symbol));
         }
+        nesClock.mark("NES cleanup");
 
-        const auto bitcodeStart = std::chrono::steady_clock::now();
         auto pipelineBitcode = writeBitcode(*pipelineModule);
         auto interpreterBitcode = interpreterModule ? writeBitcode(*interpreterModule) : pipelineBitcode;
-        const auto compilationEnd = std::chrono::steady_clock::now();
-        fmt::print(
-            stderr,
-            "[PythonUDF] Compiled '{}' with Codon in {:.3f} ms (mutex wait: {:.3f} ms, parse: {:.3f} ms, compile: {:.3f} "
-            "ms, LLVM optimize: {:.3f} ms, cleanup: {:.3f} ms, bitcode: {:.3f} ms; debug source: '{}')\n"
-            "[PythonUDF] Phases of '{}' in ms: prepare {:.3f}, setup {:.3f}, parse {:.3f}, IR passes {:.3f}, LLVM IR {:.3f}, link {:.3f}, "
-            "LLVM optimize {:.3f}, Codon bitcode {:.3f}, restore {:.3f}, extend base {:.3f}, read bitcode {:.3f}, cleanup {:.3f}, bitcode {:.3f}\n",
-            symbol,
-            elapsedMilliseconds(compilationStart, compilationEnd),
-            elapsedMilliseconds(mutexWaitStart, compilationStart),
-            codonResult.parseMilliseconds,
-            codonResult.compileMilliseconds,
-            codonResult.optimizeMilliseconds,
-            elapsedMilliseconds(cleanupStart, bitcodeStart),
-            elapsedMilliseconds(bitcodeStart, compilationEnd),
-            sourcePath,
-            symbol,
-            elapsedMilliseconds(compilationStart, codonStart),
-            codonResult.setupMilliseconds,
-            codonResult.parseMilliseconds,
-            codonResult.irPassesMilliseconds,
-            codonResult.llvmIrMilliseconds,
-            codonResult.linkMilliseconds,
-            codonResult.optimizeMilliseconds,
-            codonResult.bitcodeMilliseconds,
-            codonResult.restoreMilliseconds,
-            codonResult.extendBaseMilliseconds,
-            elapsedMilliseconds(readStart, cleanupStart),
-            elapsedMilliseconds(cleanupStart, bitcodeStart),
-            elapsedMilliseconds(bitcodeStart, compilationEnd));
+        nesClock.mark("bitcode write");
+        finish();
+        stats.pipelineBitcodeBytes = pipelineBitcode.size();
+        stats.interpreterBitcodeBytes = interpreterBitcode.size();
+        reportCodonCompileStats(stats);
         CompiledInlineUdf compiled{
             .symbol = symbol, .pipelineBitcode = std::move(pipelineBitcode), .interpreterBitcode = std::move(interpreterBitcode)};
         if (cacheKey)

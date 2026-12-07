@@ -495,11 +495,6 @@ void addModuleInitializationPrologue(llvm::Module& module, const std::string& sy
     }
 }
 
-double elapsedMilliseconds(const std::chrono::steady_clock::time_point start, const std::chrono::steady_clock::time_point end)
-{
-    return std::chrono::duration<double, std::milli>{end - start}.count();
-}
-
 std::string writeBitcode(const llvm::Module& module)
 {
     llvm::SmallVector<char, 0> bitcode;
@@ -685,7 +680,8 @@ public:
         const std::string& sourcePath,
         const std::string& source,
         const std::string& entrySymbol,
-        const UdfModulePaths& modulePaths)
+        const UdfModulePaths& modulePaths,
+        CodonCompileStats& stats)
     {
         auto* cache = compiler->getCache();
         auto* irModule = compiler->getModule();
@@ -717,14 +713,14 @@ public:
         std::set<std::string> newModules;
         try
         {
-            result = compileCell(*filesystem, sourcePath, source, entrySymbol);
+            result.llvmBitcode = compileCell(*filesystem, sourcePath, source, entrySymbol, stats);
             /// The base state may hold modules that earlier UDFs imported from disk (a CPython library module); the UDF
             /// uses them without reading them again, so their accesses count for it too.
             result.fileAccesses = fileAccessList(filesystem->fileAccesses(), baseAccesses, sourcePath);
             newModules = modulesBeyondBase(*filesystem);
-            const auto restoreStart = std::chrono::steady_clock::now();
+            CodonPhaseClock clock{stats};
             restore();
-            result.restoreMilliseconds = elapsedMilliseconds(restoreStart, std::chrono::steady_clock::now());
+            clock.mark("restore");
         }
         catch (...)
         {
@@ -733,15 +729,17 @@ public:
         }
         if (!newModules.empty())
         {
-            const auto extendStart = std::chrono::steady_clock::now();
+            CodonPhaseClock clock{stats};
             try
             {
                 extendBase(newModules);
-                result.extendBaseMilliseconds = elapsedMilliseconds(extendStart, std::chrono::steady_clock::now());
+                clock.mark("extend base");
+                stats.modulesAddedToBase.assign(newModules.begin(), newModules.end());
             }
             catch (const std::exception& exception)
             {
                 restore();
+                clock.mark("extend base");
                 NES_WARNING("Could not keep the modules {} in the Codon base state: {}", fmt::join(newModules, ", "), exception.what());
             }
         }
@@ -900,56 +898,61 @@ private:
         snapshot = std::make_unique<CodonStateSnapshot>(*compiler->getCache());
     }
 
-    CodonCompilationResult compileCell(
-        const PythonUdfFilesystem& filesystem, const std::string& sourcePath, const std::string& source, const std::string& entrySymbol)
+    static CodonModuleSize moduleSize(std::string stage, const llvm::Module& module)
     {
-        const auto parseStart = std::chrono::steady_clock::now();
+        CodonModuleSize size{.stage = std::move(stage)};
+        for (const auto& function : module)
+        {
+            if (!function.isDeclaration())
+            {
+                ++size.functions;
+                size.instructions += function.getInstructionCount();
+            }
+        }
+        return size;
+    }
+
+    /// Compiles a cell and returns its bitcode; the phases and the module sizes go into `stats`.
+    std::string compileCell(
+        const PythonUdfFilesystem& filesystem,
+        const std::string& sourcePath,
+        const std::string& source,
+        const std::string& entrySymbol,
+        CodonCompileStats& stats)
+    {
+        CodonPhaseClock clock{stats};
         auto* cell = frontEnd(sourcePath, source);
         auto* cache = compiler->getCache();
+        clock.mark("parse + type check");
 
-        const auto compileStart = std::chrono::steady_clock::now();
         runPassesOnNewCode();
-        const auto llvmIrStart = std::chrono::steady_clock::now();
-        const OwnedLlvmModule owned{compiler->getLLVMVisitor()->takeModule(compiler->getModule())};
-        const auto linkStart = std::chrono::steady_clock::now();
-        auto& module = owned.module;
-        /// E175 (temporary): sizes of the module after each step and timers inside the link step.
-        const auto moduleSize = [](const llvm::Module& m)
-        {
-            size_t functions = 0, instructions = 0;
-            for (const auto& function : m)
-            {
-                if (function.isDeclaration())
-                {
-                    continue;
-                }
-                ++functions;
-                instructions += function.getInstructionCount();
-            }
-            return std::pair{functions, instructions};
-        };
-        size_t irNodes = 0;
+        clock.mark("Codon IR passes");
         for ([[maybe_unused]] const auto* node : *compiler->getModule())
         {
-            ++irNodes;
+            ++stats.codonIrNodes;
         }
-        const auto cellSize = moduleSize(*module);
+        const OwnedLlvmModule owned{compiler->getLLVMVisitor()->takeModule(compiler->getModule())};
+        auto& module = owned.module;
+        clock.mark("LLVM IR");
+        stats.moduleSizes.push_back(moduleSize("cell", *module));
+        stats.baseBitcodeBytes = baseBitcode.size();
+        stats.baseCells = baseInitializers.size();
+
         const auto initializers = declareUsedBaseInitializers(*module);
-        const auto baseLinkStart = std::chrono::steady_clock::now();
         linkBase(*module, *owned.context, llvm::Linker::Flags::LinkOnlyNeeded);
-        const auto baseLinkEnd = std::chrono::steady_clock::now();
-        const auto linkedSize = moduleSize(*module);
+        clock.mark("link base");
+        stats.moduleSizes.push_back(moduleSize("linked", *module));
         const auto cellName = codon::ir::LLVMVisitor::getNameForFunction(cell);
         const auto needed = neededBaseCells(*module, initializers, cellName, entrySymbol);
+        stats.neededBaseCells = needed.size();
         allocateVtablesPersistently(*module);
         auto* initializer = createInitializer(*module, needed, cellName);
-        const auto finishStart = std::chrono::steady_clock::now();
         finishCodonModule(*module, initializer, *cache, filesystem, sourcePath, source, entrySymbol);
+        clock.mark("link other");
 
-        const auto optimizeStart = std::chrono::steady_clock::now();
         keepOnlyWhatEntryUses(*module, entrySymbol);
-        const auto keepEnd = std::chrono::steady_clock::now();
-        const auto keptSize = moduleSize(*module);
+        clock.mark("remove unused");
+        stats.moduleSizes.push_back(moduleSize("used", *module));
         /// One O1 run, not Codon's release setting (two O3 runs): Nautilus links the UDF into the pipeline and optimizes it
         /// again with O3. The O1 run shrinks the raw Codon IR first, so that the O3 inlines and folds more; without it, UDFs
         /// that allocate per row lose up to a quarter of their throughput, and two O3 runs are slower than one O1 run
@@ -959,28 +962,13 @@ private:
         optimizationOptions.runs = 1;
         optimizationOptions.preserveDebugInfo = true;
         codon::ir::optimize(module.get(), optimizationOptions);
+        clock.mark("LLVM O1");
+        stats.moduleSizes.push_back(moduleSize("optimized", *module));
         stripDeadDebugInfo(*module);
-        const auto optimizeEnd = std::chrono::steady_clock::now();
-        const auto optimizedSize = moduleSize(*module);
-        fmt::print(
-            stderr,
-            "[PythonUDF] Sizes of '{}': Codon IR nodes {}, base bitcode {} bytes, needed base cells {} of {}; functions/instructions: cell {}/{}, "
-            "linked {}/{}, kept {}/{}, after O1 {}/{}; ms: base link {:.3f}, finish {:.3f}, rest of link {:.3f}, keep only used {:.3f}, O1 {:.3f}\n",
-            entrySymbol, irNodes, baseBitcode.size(), needed.size(), baseInitializers.size(), cellSize.first, cellSize.second,
-            linkedSize.first, linkedSize.second, keptSize.first, keptSize.second, optimizedSize.first, optimizedSize.second,
-            elapsedMilliseconds(baseLinkStart, baseLinkEnd), elapsedMilliseconds(finishStart, optimizeStart),
-            elapsedMilliseconds(linkStart, optimizeStart) - elapsedMilliseconds(baseLinkStart, baseLinkEnd) - elapsedMilliseconds(finishStart, optimizeStart),
-            elapsedMilliseconds(optimizeStart, keepEnd), elapsedMilliseconds(keepEnd, optimizeEnd));
+        clock.mark("strip debug info");
         auto bitcode = writeBitcode(*module);
-        return {
-            .llvmBitcode = std::move(bitcode),
-            .parseMilliseconds = elapsedMilliseconds(parseStart, compileStart),
-            .compileMilliseconds = elapsedMilliseconds(compileStart, optimizeStart),
-            .optimizeMilliseconds = elapsedMilliseconds(optimizeStart, optimizeEnd),
-            .irPassesMilliseconds = elapsedMilliseconds(compileStart, llvmIrStart),
-            .llvmIrMilliseconds = elapsedMilliseconds(llvmIrStart, linkStart),
-            .linkMilliseconds = elapsedMilliseconds(linkStart, optimizeStart),
-            .bitcodeMilliseconds = elapsedMilliseconds(optimizeEnd, std::chrono::steady_clock::now())};
+        clock.mark("Codon bitcode write");
+        return bitcode;
     }
 
     /// In JIT mode, the top-level code of each cell sets up the vtables (RTTIType._init_vtables), which Codon allocates with
@@ -1240,8 +1228,10 @@ CodonCompilationResult compileWithCodon(
     const std::string& generatedSource,
     const std::string& entrySymbol,
     const UdfModulePaths& modulePaths,
-    const bool pythonCompat)
+    const bool pythonCompat,
+    CodonCompileStats& stats)
 {
+    CodonPhaseClock clock{stats};
     codon::ir::setNativeOptimizationEnabled(false);
     /// NES_CODON_DEBUG passes Codon's debug flags (as CODON_DEBUG does for the codon command), e.g. "t" for the timing of
     /// each compilation phase and IR pass.
@@ -1269,16 +1259,13 @@ CodonCompilationResult compileWithCodon(
     using Key = std::tuple<bool, std::vector<std::string>, std::vector<std::string>>;
     static std::map<Key, std::unique_ptr<PersistentCodonCompiler>> persistent;
     auto& compiler = persistent[Key{pythonCompat, modulePaths.libraries, modulePaths.overlays}];
-    double setupMilliseconds = 0;
+    clock.mark("write debug source");
     if (!compiler)
     {
-        const auto setupStart = std::chrono::steady_clock::now();
         compiler = std::make_unique<PersistentCodonCompiler>(
             pythonCompat, UdfModulePaths{.imports = {}, .libraries = modulePaths.libraries, .overlays = modulePaths.overlays});
-        setupMilliseconds = elapsedMilliseconds(setupStart, std::chrono::steady_clock::now());
+        clock.mark("stdlib load");
     }
-    auto result = compiler->compile(sourcePath, source, entrySymbol, modulePaths);
-    result.setupMilliseconds = setupMilliseconds;
-    return result;
+    return compiler->compile(sourcePath, source, entrySymbol, modulePaths, stats);
 }
 }

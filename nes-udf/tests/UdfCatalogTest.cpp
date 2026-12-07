@@ -478,6 +478,40 @@ TEST_F(UdfCatalogTest, CodonCompileCacheCanBeTurnedOff)
     EXPECT_EQ(cacheEntries(), 0U);
 }
 
+/// With compile_stats_path, each compile appends one JSON line: a compile with its phases and module sizes, then a cache hit.
+TEST_F(UdfCatalogTest, CodonCompileStatsGoToTheFile)
+{
+    const auto statsPath = moduleDirectory / "compile_stats.jsonl";
+    PythonUdfSettings settings;
+    settings.compileStatsPath = statsPath.string();
+    setPythonUdfSettings(settings);
+    compileDiscount({moduleDirectory.string()});
+    const auto [second, secondCached] = compileDiscount({moduleDirectory.string()});
+    ASSERT_TRUE(secondCached);
+
+    std::ifstream file{statsPath};
+    std::vector<std::string> lines;
+    for (std::string line; std::getline(file, line);)
+    {
+        lines.push_back(line);
+    }
+    ASSERT_EQ(lines.size(), 2U);
+    const auto& compiled = lines[0];
+    EXPECT_NE(compiled.find(R"("cache_hit": false)"), std::string::npos);
+    for (const auto* phase : {R"("parse + type check": )", R"("LLVM O1": )", R"("restore": )", R"("bitcode write": )"})
+    {
+        EXPECT_NE(compiled.find(phase), std::string::npos) << phase;
+    }
+    for (const auto* stage : {R"("stage": "cell")", R"("stage": "linked")", R"("stage": "used")", R"("stage": "optimized")"})
+    {
+        EXPECT_NE(compiled.find(stage), std::string::npos) << stage;
+    }
+    EXPECT_EQ(compiled.find(R"("pipeline_bitcode_bytes": 0,)"), std::string::npos);
+    const auto& loaded = lines[1];
+    EXPECT_NE(loaded.find(R"("cache_hit": true)"), std::string::npos);
+    EXPECT_NE(loaded.find(R"("phases_ms": {"cache load": )"), std::string::npos);
+}
+
 /// The paths of a UDF come before the ones of the catalog, and travel with the descriptor to the worker.
 TEST_F(UdfCatalogTest, ModulePathsTravelWithTheUdf)
 {

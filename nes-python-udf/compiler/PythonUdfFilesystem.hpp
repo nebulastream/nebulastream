@@ -14,6 +14,8 @@
 
 #pragma once
 
+#include <CodonCompileStats.hpp>
+
 #include <string>
 #include <vector>
 #include <UdfModulePaths.hpp>
@@ -32,28 +34,17 @@ struct CodonFileAccess
 struct CodonCompilationResult
 {
     std::string llvmBitcode;
-    double parseMilliseconds;
-    double compileMilliseconds;
-    double optimizeMilliseconds;
-    /// Parts of compileMilliseconds: Codon's IR passes, the translation to LLVM IR, and the link with the base module and the rest.
-    double irPassesMilliseconds = 0;
-    double llvmIrMilliseconds = 0;
-    double linkMilliseconds = 0;
-    /// Outside of parse, compile and optimize: Codon's bitcode of the UDF, the setup of the persistent compiler (stdlib, at the first UDF),
-    /// the return to the base state, and the import of new modules into the base state.
-    double bitcodeMilliseconds = 0;
-    double setupMilliseconds = 0;
-    double restoreMilliseconds = 0;
-    double extendBaseMilliseconds = 0;
     std::vector<CodonFileAccess> fileAccesses = {};
 };
 
 /// Compiles a generated UDF source whose exported entry point is `entrySymbol`, with Codon's Python numerics if
-/// `pythonCompat` (PYTHON_COMPAT) is set and its C numerics otherwise.
+/// `pythonCompat` (PYTHON_COMPAT) is set and its C numerics otherwise. The phases from writing the debug source to the import of new
+/// modules into the base state, and the module sizes, go into `stats`.
 CodonCompilationResult compileWithCodon(
     const std::string& sourcePath,
     const std::string& source,
     const std::string& entrySymbol,
     const UdfModulePaths& modulePaths,
-    bool pythonCompat);
+    bool pythonCompat,
+    CodonCompileStats& stats);
 }

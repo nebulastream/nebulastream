@@ -612,6 +612,9 @@ Each function entry requires:
   function is registered again. Compiled functions are kept in an on-disk cache and reused while the source, the modules
   it imports and the NES binaries are unchanged. The cache is in `$XDG_CACHE_HOME/nebulastream/udf-cache`; for an embedded worker,
   `worker.python_udf.compile_cache` turns it off and `worker.python_udf.compile_cache_megabytes` limits its size.
+  For measurements, `worker.python_udf.compile_stats_path` names a file that each compile appends one JSON line to: the
+  time of each phase, the size of the LLVM module after each step and the state of the compiler
+  (`nes-python-udf/benchmark/harness/compile_stats.py` reads it).
 - `args` - Ordered list of arguments with name and type (names are documentation only; arguments match by position). As
   in a schema, an argument is NOT NULL unless it sets `nullable: true`. A function receives a nullable argument as `None`
   for NULL (`Optional[T]` for `INLINE`). For NULL in a NOT NULL argument, the result is NULL and the function does not run,

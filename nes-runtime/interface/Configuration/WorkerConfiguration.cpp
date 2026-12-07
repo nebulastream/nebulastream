@@ -254,6 +254,13 @@ const ConfigField<uint64_t> PYTHON_UDF_COMPILE_CACHE_MEGABYTES{
     { return tryGetOr<int64_t>(literal, expectedType<uint64_t>()).and_then(narrowConfigValue<int64_t, uint64_t>); },
     uint64_t{4096}};
 
+const ConfigField<std::string> PYTHON_UDF_COMPILE_STATS_PATH{
+    Identifier::parse("compile_stats_path"),
+    "A file that each compile of an INLINE Codon UDF appends its statistics to, as one JSON line: the time of each phase, the size of "
+    "the module after each step and the state of the compiler. For measurements. Default: none",
+    [](const ConfigLiteral& literal) { return tryGetOr<std::string>(literal, expectedType<std::string>()); },
+    std::string{}};
+
 const ConfigField<bool> PYTHON_UDF_INLINE_CALLS{
     Identifier::parse("inline_calls"),
     "Let the compiler inline the code of scalar INLINE UDFs into the pipeline. Only for measurements: with false, the pipeline calls the "
@@ -287,6 +294,7 @@ Schema<QualifiedErasedConfigField, Ordered> WorkerConfiguration::getConfigSchema
             PYTHON_UDF_NUMBA_PYTHON,
             PYTHON_UDF_COMPILE_CACHE,
             PYTHON_UDF_COMPILE_CACHE_MEGABYTES,
+            PYTHON_UDF_COMPILE_STATS_PATH,
             PYTHON_UDF_INLINE_CALLS),
         EventTraceConfiguration::getConfigSchema());
 }
@@ -313,6 +321,7 @@ WorkerConfiguration WorkerConfiguration::fromConfig(const InstantiatedConfig& co
         config.get(PYTHON_UDF_NUMBA_PYTHON),
         config.get(PYTHON_UDF_COMPILE_CACHE),
         config.get(PYTHON_UDF_COMPILE_CACHE_MEGABYTES),
+        config.get(PYTHON_UDF_COMPILE_STATS_PATH),
         config.get(PYTHON_UDF_INLINE_CALLS)};
 }
 
@@ -327,6 +336,7 @@ PythonUdfSettings WorkerConfiguration::getPythonUdfSettings() const
         .numbaPython = pythonUdfNumbaPython,
         .compileCache = pythonUdfCompileCache,
         .compileCacheMegabytes = pythonUdfCompileCacheMegabytes,
+        .compileStatsPath = pythonUdfCompileStatsPath,
         .inlineCalls = pythonUdfInlineCalls};
 }
 }
