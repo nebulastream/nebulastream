@@ -1,0 +1,66 @@
+# Topology:
+#
+# source-node-1 ── region-start ── region-mid ── region-end ── sink-node
+#                  \________ shared FT region _________/
+#
+# region-start/region-mid/region-end are tagged into one shared FT region (region_affinity_tag: shared), so the
+# intermediate region is a line of three nodes with one receiver bridge (at region-start) and one sender bridge (at region-end).
+# source-node-1 and sink-node are left untagged and each get their own default region.
+
+workers:
+  - host: "sink-node:8080"
+    data_address: "sink-node:9090"
+    max_operators: 0
+    config:
+      worker:
+        query_engine:
+          number_of_worker_threads: 4
+
+  - host: "region-end:8080"
+    data_address: "region-end:9090"
+    max_operators: 2
+    downstream:
+      - "sink-node:8080"
+    region_affinity_tag: shared
+    config:
+      worker:
+        query_engine:
+          number_of_worker_threads: 4
+
+  - host: "region-mid:8080"
+    data_address: "region-mid:9090"
+    max_operators: 2
+    downstream:
+      - "region-end:8080"
+    region_affinity_tag: shared
+    config:
+      worker:
+        query_engine:
+          number_of_worker_threads: 4
+
+  - host: "region-start:8080"
+    data_address: "region-start:9090"
+    max_operators: 2
+    downstream:
+      - "region-mid:8080"
+    region_affinity_tag: shared
+    config:
+      worker:
+        query_engine:
+          number_of_worker_threads: 4
+
+  - host: "source-node-1:8080"
+    data_address: "source-node-1:9090"
+    max_operators: 0
+    downstream:
+      - "region-start:8080"
+    config:
+      worker:
+        query_engine:
+          number_of_worker_threads: 4
+
+allow_source_placement:
+  - "source-node-1:8080"
+
+allow_sink_placement:
+  - "sink-node:8080"
