@@ -163,6 +163,14 @@ green. A recording made with the flag (`demo --record` or `record`) has the obje
 in `meta.json`, and `replay` serves the location streams from `truth.jsonl`, in step with the video. In `eval`, the
 position error of a streamed object is the round trip of its own location.
 
+### Video codec: `--codec`
+
+`--codec mjpeg` (the default, at `--jpeg-quality 85`) makes every frame a keyframe, so NES can start at any frame.
+`--codec libx264` sends H.264 (zerolatency, no B-frames, a keyframe every second). Its video is about 45 times smaller
+(1.4 MB instead of 64 MB for 180 s), and NES starts at the next keyframe, up to a second after it connects. Otherwise
+NES's results are the same: on the same 180 s game replayed, ball p99 0.66 px, 8 of 8 goals one frame after, and 121 of
+121 reactions to the frame; live, every result arrives one frame after its frame (p99), as with MJPEG.
+
 ### Ports
 
 The script listens on `--port-base` (default **27000**) plus fixed offsets: video +0, inputs +1/+2, location streams

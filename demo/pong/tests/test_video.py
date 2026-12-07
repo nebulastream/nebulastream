@@ -119,8 +119,58 @@ def test_recorder_writes_pngv_and_nut(tmp_path):
     assert len(states) == 60
 
 
-@pytest.mark.skipif("libx264" not in av.codecs_available, reason="no libx264 in this PyAV build")
+needs_x264 = pytest.mark.skipif("libx264" not in av.codecs_available, reason="no libx264 in this PyAV build")
+
+
+@needs_x264
 def test_h264_keyframes_every_second(geo):
     enc = pong.VideoEncoder("libx264", geo.width, geo.height, 30, 85)
     keys = [enc.encode(img, i, 0)[0].keyframe for i, img in frames(geo, 61)]
     assert keys[0] and keys[30] and keys[60] and sum(keys) == 3
+
+
+def h264_nut(geo, n: int, declared_delay: bool = False) -> bytes:
+    """A NUT stream of frames 0..n-1 in H.264. declared_delay gives the muxer stream libx264's default B-frames,
+    so that the header declares a decode delay of 2 frames, although the frames are not reordered."""
+    enc = pong.VideoEncoder("libx264", geo.width, geo.height, 30, 85)
+    buf = io.BytesIO()
+    nut = pong.NutWriter(buf, "libx264", geo.width, geo.height, 30, enc.pix_fmt)
+    if declared_delay:
+        nut.stream.codec_context.max_b_frames = 3
+    for i, img in frames(geo, n):
+        assert nut.write(enc.encode(img, i, 0)[0])
+    nut.close()
+    return buf.getvalue()
+
+
+@needs_x264
+def test_h264_nut_stream_declares_no_decode_delay(geo):
+    """With a declared decode delay, the H.264 decoder of NES holds back 2 frames (2 frames more latency, live)."""
+    c = av.open(io.BytesIO(h264_nut(geo, 8)), format="nut")
+    vs = c.streams.video[0]
+    assert not vs.codec_context.has_b_frames
+    packets = [p for p in c.demux(vs) if p.size]
+    assert [round(p.pts * vs.time_base * 30) for p in packets] == list(range(8))
+    assert all(p.dts == p.pts for p in packets)
+
+
+@needs_x264
+def test_replay_keeps_the_pts_of_a_recording_with_a_decode_delay(geo, tmp_path):
+    """The first frames of such a recording demux without DTS; re-muxing them as they come shifted every PTS."""
+    path = tmp_path / "video.nut"
+    path.write_bytes(h264_nut(geo, 8, declared_delay=True))
+    srv = pong.FileVideoServer(path, 0, "127.0.0.1", paced=False).start()
+    try:
+        srv.go.set()
+        c = socket.create_connection(("127.0.0.1", srv.port), timeout=5)
+        deadline = time.monotonic() + 5
+        while srv.sent < 8 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        srv.close()
+        data = b""
+        while chunk := c.recv(1 << 16):
+            data += chunk
+    finally:
+        srv.close()
+    _, out = demux(data)
+    assert [f for f, _ in out] == list(range(8))

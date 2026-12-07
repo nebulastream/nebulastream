@@ -999,6 +999,21 @@ class VideoEncoder:
         return out
 
 
+def add_nut_video_stream(
+    container: Any, codec_name: str, width: int, height: int, pix_fmt: str, time_base: fractions.Fraction
+) -> Any:
+    """Adds the video stream (codec_name "mjpeg" or "h264") of already encoded frames to a NUT container."""
+    stream = container.add_stream(codec_name)
+    stream.width, stream.height, stream.pix_fmt = width, height, pix_fmt
+    stream.time_base = time_base
+    # PyAV opens an encoder for the stream, and the NUT header takes its decode delay from that encoder.
+    # With libx264's default B-frames, the header would declare a delay of 2 frames, although no frame is reordered.
+    # The H.264 decoder in NES then holds back 2 frames (2 frames more latency, live),
+    # and a re-muxer that takes the DTS from the demuxer shifts every PTS (replay).
+    stream.codec_context.max_b_frames = 0
+    return stream
+
+
 class NutWriter:
     """Muxes encoded frames into a NUT stream on a file object (a socket or a file). pts = dts = frame id.
 
@@ -1012,9 +1027,8 @@ class NutWriter:
         self.fileobj = fileobj
         self.time_base = fractions.Fraction(1, fps)
         self.container = av.open(fileobj, "w", format="nut", options={"flush_packets": "1"})
-        self.stream = self.container.add_stream("mjpeg" if codec == "mjpeg" else "h264")
-        self.stream.width, self.stream.height, self.stream.pix_fmt = width, height, pix_fmt
-        self.stream.time_base = self.time_base
+        stream_codec = "mjpeg" if codec == "mjpeg" else "h264"
+        self.stream = add_nut_video_stream(self.container, stream_codec, width, height, pix_fmt, self.time_base)
         self.started = False
 
     def write(self, ef: EncodedFrame) -> bool:
@@ -2970,13 +2984,15 @@ class FileVideoServer(TcpServer):
             vs = src.streams.video[0]
             fileobj = conn.makefile("wb")
             out = av.open(fileobj, "w", format="nut", options={"flush_packets": "1"})
-            st = out.add_stream(vs.codec_context.name)
-            st.width, st.height, st.pix_fmt = vs.codec_context.width, vs.codec_context.height, vs.codec_context.pix_fmt
-            st.time_base = vs.time_base
+            cc = vs.codec_context
+            st = add_nut_video_stream(out, cc.name, cc.width, cc.height, cc.pix_fmt, vs.time_base)
             start, first = 0.0, None
             for pkt in src.demux(vs):
                 if pkt.size == 0 or pkt.pts is None:
                     continue
+                # A recording whose header declares a decode delay comes without DTS for its first frames.
+                # Neither codec reorders frames, so DTS = PTS; otherwise the muxer would shift every timestamp.
+                pkt.dts = pkt.pts
                 t = float(pkt.pts * vs.time_base)
                 if self.sent == 1:
                     self.go.wait()
