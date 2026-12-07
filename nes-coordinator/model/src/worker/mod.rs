@@ -41,7 +41,7 @@ use strum::{Display, EnumIter};
 )]
 #[sea_orm(rs_type = "String", db_type = "Text", rename_all = "PascalCase")]
 pub enum WorkerState {
-    /// Assigned at insert time and when a removed address is registered again.
+    /// Assigned at insert time, when a removed address is registered again, and in place of `Unreachable` when a coordinator starts.
     Pending,
     Active,
     Unreachable,
@@ -104,7 +104,7 @@ impl Related<query::query_fragment::Entity> for Entity {
 impl ActiveModelBehavior for ActiveModel {}
 
 /// The observed state to move a worker to.
-/// There is no variant for the initial state, since only registration assigns it.
+/// There is no variant for the initial state, since only registration and the reset at coordinator startup assign it.
 #[derive(Debug, Clone, Copy)]
 pub enum WorkerTransition {
     Active,
@@ -171,6 +171,19 @@ impl Entity {
             .filter(Column::CurrentState.ne(WorkerState::Unreachable))
             .all(conn)
             .await
+    }
+
+    /// Sets every `Unreachable` worker to `Pending`, so that placement uses it while the controller reconnects.
+    /// Otherwise a state from an earlier process keeps a worker that is back out of placement.
+    /// TODO #2499: Remove once a worker reports its state when it connects.
+    /// The worker then clears the state itself.
+    pub async fn reset_unreachable(conn: &impl ConnectionTrait) -> Result<u64, DbErr> {
+        let result = Entity::update_many()
+            .col_expr(Column::CurrentState, WorkerState::Pending.as_enum())
+            .filter(Column::CurrentState.eq(WorkerState::Unreachable))
+            .exec(conn)
+            .await?;
+        Ok(result.rows_affected)
     }
 }
 
@@ -276,6 +289,40 @@ mod tests {
         let placeable = worker::Entity::get_placeable(&db).await.unwrap();
         let placeable: HashSet<_> = placeable.into_iter().map(|w| w.host_addr).collect();
         assert_eq!(placeable, expected);
+    }
+
+    #[proptest(async = "tokio")]
+    async fn reset_unreachable(
+        #[strategy(CreateWorker::topology(1..=16))] workers: Vec<CreateWorker>,
+        #[strategy(vec(select(WorkerState::iter().collect::<Vec<_>>()), 16))] states: Vec<
+            WorkerState,
+        >,
+    ) {
+        let db = Database::for_test().await;
+        let mut expected = HashMap::new();
+        for (w, &current) in workers.iter().zip(&states) {
+            let mut row: worker::ActiveModel = w.execute(&db).await.unwrap().into();
+            row.current_state = Set(current);
+            row.update(&db).await.unwrap();
+            let reset = if current == WorkerState::Unreachable {
+                WorkerState::Pending
+            } else {
+                current
+            };
+            expected.insert(w.host_addr.clone(), reset);
+        }
+        let unreachable = states[..workers.len()]
+            .iter()
+            .filter(|&&state| state == WorkerState::Unreachable)
+            .count();
+        let reset = worker::Entity::reset_unreachable(&db).await.unwrap();
+        assert_eq!(reset, unreachable as u64);
+        let rows = worker::Entity::find().all(&db).await.unwrap();
+        let actual: HashMap<_, _> = rows
+            .into_iter()
+            .map(|w| (w.host_addr, w.current_state))
+            .collect();
+        assert_eq!(actual, expected);
     }
 
     #[proptest(async = "tokio")]

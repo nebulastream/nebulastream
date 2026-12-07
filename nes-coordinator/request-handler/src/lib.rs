@@ -43,9 +43,10 @@ use controller::worker_client::in_process::EmbeddedWorkerLauncher;
 use handler::RequestHandler;
 use model::database::Database;
 use model::request::Request;
+use model::worker;
 use std::sync::Arc;
 use tokio::sync::watch;
-use tracing::{Instrument, info_span};
+use tracing::{Instrument, info_span, warn};
 
 /// Returns once every sender of `receiver` is dropped.
 /// With a launcher the workers run in this process, otherwise they are remote.
@@ -56,6 +57,10 @@ pub async fn run(
     launcher: Option<Arc<dyn EmbeddedWorkerLauncher>>,
     receiver: async_channel::Receiver<Request>,
 ) {
+    // Before the controller and the request handler start, so that the first placement already uses the reset states.
+    if let Err(err) = worker::Entity::reset_unreachable(&db).await {
+        warn!(error = %err, "failed to reset unreachable workers");
+    }
     let (intent_tx, intent_rx) = watch::channel(());
     let (state_tx, state_rx) = watch::channel(());
 
