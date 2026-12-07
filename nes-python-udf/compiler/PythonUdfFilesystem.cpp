@@ -54,6 +54,7 @@
 #include <codon/parser/visitors/visitor.h>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
+#include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/Bitcode/BitcodeReader.h>
 #include <llvm/Bitcode/BitcodeWriter.h>
@@ -69,6 +70,7 @@
 #include <llvm/Support/MemoryBuffer.h>
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Transforms/IPO/GlobalDCE.h>
+#include <llvm/Transforms/IPO/StripSymbols.h>
 
 namespace NES
 {
@@ -958,6 +960,7 @@ private:
         optimizationOptions.runs = 1;
         optimizationOptions.preserveDebugInfo = true;
         codon::ir::optimize(module.get(), optimizationOptions);
+        stripDeadDebugInfo(*module);
         const auto optimizeEnd = std::chrono::steady_clock::now();
         const auto optimizedSize = moduleSize(*module);
         fmt::print(
@@ -1038,6 +1041,43 @@ private:
         llvm::ModulePassManager passes;
         passes.addPass(llvm::GlobalDCEPass());
         passes.run(module, moduleAnalysisManager);
+    }
+
+    /// Each linked module (the cell and each needed base cell) has a compile unit that lists the debug information of all its
+    /// globals, also of those that GlobalDCE and the optimization removed. These entries keep their types alive: up to 90 % of
+    /// the bitcode was debug information of removed globals (E175), which NES wrote, read and passed to Nautilus with each UDF.
+    static void stripDeadDebugInfo(llvm::Module& module)
+    {
+        llvm::ModuleAnalysisManager moduleAnalysisManager;
+        llvm::PassBuilder passBuilder;
+        passBuilder.registerModuleAnalyses(moduleAnalysisManager);
+        llvm::ModulePassManager passes;
+        passes.addPass(llvm::StripDeadDebugInfoPass());
+        passes.run(module, moduleAnalysisManager);
+        /// StripDeadDebugInfo keeps the entries whose global the optimization folded to a constant (mostly the stdlib's, as
+        /// "constant 0"); keep only the entries of globals that still exist.
+        llvm::SmallPtrSet<const llvm::DIGlobalVariableExpression*, 32> live;
+        for (const auto& global : module.globals())
+        {
+            llvm::SmallVector<llvm::DIGlobalVariableExpression*, 1> expressions;
+            global.getDebugInfo(expressions);
+            live.insert(expressions.begin(), expressions.end());
+        }
+        for (auto* unit : module.debug_compile_units())
+        {
+            llvm::SmallVector<llvm::Metadata*, 16> kept;
+            for (auto* expression : unit->getGlobalVariables())
+            {
+                if (live.contains(expression))
+                {
+                    kept.push_back(expression);
+                }
+            }
+            if (kept.size() != unit->getGlobalVariables().size())
+            {
+                unit->replaceGlobalVariables(llvm::MDTuple::get(module.getContext(), kept));
+            }
+        }
     }
 
     /// The functions and global variables that a module defines.
