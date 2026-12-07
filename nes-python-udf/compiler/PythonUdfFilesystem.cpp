@@ -70,7 +70,6 @@
 #include <llvm/Support/MemoryBuffer.h>
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Transforms/IPO/GlobalDCE.h>
-#include <llvm/Transforms/IPO/StripSymbols.h>
 
 namespace NES
 {
@@ -1046,16 +1045,10 @@ private:
     /// Each linked module (the cell and each needed base cell) has a compile unit that lists the debug information of all its
     /// globals, also of those that GlobalDCE and the optimization removed. These entries keep their types alive: up to 90 % of
     /// the bitcode was debug information of removed globals (E175), which NES wrote, read and passed to Nautilus with each UDF.
+    /// Each compile unit keeps only the entries of globals that still exist. LLVM's StripDeadDebugInfo would also keep those
+    /// that the optimization folded to a constant (mostly the stdlib's, as "constant 0"), and it removed no subprograms here.
     static void stripDeadDebugInfo(llvm::Module& module)
     {
-        llvm::ModuleAnalysisManager moduleAnalysisManager;
-        llvm::PassBuilder passBuilder;
-        passBuilder.registerModuleAnalyses(moduleAnalysisManager);
-        llvm::ModulePassManager passes;
-        passes.addPass(llvm::StripDeadDebugInfoPass());
-        passes.run(module, moduleAnalysisManager);
-        /// StripDeadDebugInfo keeps the entries whose global the optimization folded to a constant (mostly the stdlib's, as
-        /// "constant 0"); keep only the entries of globals that still exist.
         llvm::SmallPtrSet<const llvm::DIGlobalVariableExpression*, 32> live;
         for (const auto& global : module.globals())
         {
