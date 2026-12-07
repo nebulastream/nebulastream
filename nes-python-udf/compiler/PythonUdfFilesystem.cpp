@@ -912,16 +912,43 @@ private:
         const OwnedLlvmModule owned{compiler->getLLVMVisitor()->takeModule(compiler->getModule())};
         const auto linkStart = std::chrono::steady_clock::now();
         auto& module = owned.module;
+        /// E175 (temporary): sizes of the module after each step and timers inside the link step.
+        const auto moduleSize = [](const llvm::Module& m)
+        {
+            size_t functions = 0, instructions = 0;
+            for (const auto& function : m)
+            {
+                if (function.isDeclaration())
+                {
+                    continue;
+                }
+                ++functions;
+                instructions += function.getInstructionCount();
+            }
+            return std::pair{functions, instructions};
+        };
+        size_t irNodes = 0;
+        for ([[maybe_unused]] const auto* node : *compiler->getModule())
+        {
+            ++irNodes;
+        }
+        const auto cellSize = moduleSize(*module);
         const auto initializers = declareUsedBaseInitializers(*module);
+        const auto baseLinkStart = std::chrono::steady_clock::now();
         linkBase(*module, *owned.context, llvm::Linker::Flags::LinkOnlyNeeded);
+        const auto baseLinkEnd = std::chrono::steady_clock::now();
+        const auto linkedSize = moduleSize(*module);
         const auto cellName = codon::ir::LLVMVisitor::getNameForFunction(cell);
         const auto needed = neededBaseCells(*module, initializers, cellName, entrySymbol);
         allocateVtablesPersistently(*module);
         auto* initializer = createInitializer(*module, needed, cellName);
+        const auto finishStart = std::chrono::steady_clock::now();
         finishCodonModule(*module, initializer, *cache, filesystem, sourcePath, source, entrySymbol);
 
         const auto optimizeStart = std::chrono::steady_clock::now();
         keepOnlyWhatEntryUses(*module, entrySymbol);
+        const auto keepEnd = std::chrono::steady_clock::now();
+        const auto keptSize = moduleSize(*module);
         /// One O1 run, not Codon's release setting (two O3 runs): Nautilus links the UDF into the pipeline and optimizes it
         /// again with O3. The O1 run shrinks the raw Codon IR first, so that the O3 inlines and folds more; without it, UDFs
         /// that allocate per row lose up to a quarter of their throughput, and two O3 runs are slower than one O1 run
@@ -932,6 +959,16 @@ private:
         optimizationOptions.preserveDebugInfo = true;
         codon::ir::optimize(module.get(), optimizationOptions);
         const auto optimizeEnd = std::chrono::steady_clock::now();
+        const auto optimizedSize = moduleSize(*module);
+        fmt::print(
+            stderr,
+            "[PythonUDF] Sizes of '{}': Codon IR nodes {}, base bitcode {} bytes, needed base cells {} of {}; functions/instructions: cell {}/{}, "
+            "linked {}/{}, kept {}/{}, after O1 {}/{}; ms: base link {:.3f}, finish {:.3f}, rest of link {:.3f}, keep only used {:.3f}, O1 {:.3f}\n",
+            entrySymbol, irNodes, baseBitcode.size(), needed.size(), baseInitializers.size(), cellSize.first, cellSize.second,
+            linkedSize.first, linkedSize.second, keptSize.first, keptSize.second, optimizedSize.first, optimizedSize.second,
+            elapsedMilliseconds(baseLinkStart, baseLinkEnd), elapsedMilliseconds(finishStart, optimizeStart),
+            elapsedMilliseconds(linkStart, optimizeStart) - elapsedMilliseconds(baseLinkStart, baseLinkEnd) - elapsedMilliseconds(finishStart, optimizeStart),
+            elapsedMilliseconds(optimizeStart, keepEnd), elapsedMilliseconds(keepEnd, optimizeEnd));
         auto bitcode = writeBitcode(*module);
         return {
             .llvmBitcode = std::move(bitcode),
