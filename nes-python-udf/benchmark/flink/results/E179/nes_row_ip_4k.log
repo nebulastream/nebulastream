@@ -1,0 +1,5 @@
+extractday           compile      nan ms  tiny   0.206 s  x10   2.230 s        4642 ns/row
+extractmonth         compile      nan ms  tiny   0.207 s  x10   2.137 s        4426 ns/row
+extractyear          compile      nan ms  tiny   0.199 s  x10   2.187 s        4560 ns/row
+lowerize             compile      nan ms  tiny   0.189 s  x10   1.911 s        3949 ns/row
+return code 0
