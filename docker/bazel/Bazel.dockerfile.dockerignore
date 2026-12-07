@@ -1,14 +1,3 @@
-# The checkout without build directories, caches and personal files.
-.git
-bazel-*
-cmake-build-*
-.claude
-.idea
-.cache
-user.bazelrc
-CMakeUserPresets.json
-nightly-systest-corpus
-**/__pycache__
-# The image's own files: a change to them does not change the vendored repositories.
-docker/bazel
-.devcontainer
+# The image takes only the Bazel version from the checkout.
+*
+!.bazelversion
