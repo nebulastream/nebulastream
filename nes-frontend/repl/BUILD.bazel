@@ -390,5 +390,7 @@ nes_bats_test(
 nes_bats_test(
     name = "distributed-repl-tests",
     bats_file = "tests/distributed.bats",
+    binaries = ["NES_REPL", "NES_WORKER"],
     docker = True,
+    ovc = False,
 )

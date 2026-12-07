@@ -149,6 +149,7 @@ cc_library(
 exports_files([
     "protoc_with_wkt.sh",
     "run_pytest.py",
+    "in_vm.sh",
     "run_bats.sh",
     "run_systest.sh",
 ])

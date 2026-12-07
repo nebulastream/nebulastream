@@ -15,6 +15,15 @@
 # runfiles tree, which has the repository's layout (NES_DIR); the variables of bats.bzl hold paths in it.
 set -euo pipefail
 
+# The local Docker tests (bazel/bats.bzl): the suites copy their test files into the containers' working directory or
+# mount the runfiles tree; its symlinks point into the source tree, which the containers do not have. A copy with real
+# files instead, as the Firecracker workers' in-vm makes.
+if [ -n "${NES_BATS_COPY_RUNFILES:-}" ]; then
+    workspace=$(basename "$PWD")
+    cp -rL "$(dirname "$PWD")" "$TEST_TMPDIR/runfiles"
+    cd "$TEST_TMPDIR/runfiles/$workspace"
+fi
+
 root="$PWD"
 absolute() {
     case "$1" in
@@ -35,8 +44,8 @@ mkdir -p "$NES_TEST_TMP_DIR"
 bats="$(absolute "$NES_BATS")"
 # The libraries of bats_load_library, as the images' BATS_LIB_PATH.
 export BATS_LIB_PATH="$(dirname "$(dirname "$bats")")/lib"
-# jq, and ovc (bazel/python), which NES finds in PATH to import models.
-export PATH="$(dirname "$(absolute "$NES_JQ")"):$root/bazel/python:$PATH"
+# jq and yq, and ovc (bazel/python), which NES finds in PATH to import models.
+export PATH="$(dirname "$(absolute "$NES_JQ")"):$(dirname "$(absolute "$NES_YQ")"):$root/bazel/python:$PATH"
 
 bats_file="$(absolute "$1")"
 shift
