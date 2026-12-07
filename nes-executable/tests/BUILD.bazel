@@ -129,9 +129,9 @@ cc_library(
 )
 
 cc_test(
-    name = "backpressure-channel-test",
+    name = "backpressure-manager-test",
     srcs = [
-        "BackpressureChannelTest.cpp",
+        "BackpressureManagerTest.cpp",
     ] + glob(["**/*.hpp", "**/*.h", "**/*.inc"], allow_empty = True),
     linkopts = [
         "-ldl",

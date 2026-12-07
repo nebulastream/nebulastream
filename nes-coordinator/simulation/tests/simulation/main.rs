@@ -23,11 +23,6 @@
     )
 )]
 
-// madsim's facade of tokio (Cargo.toml: madsim-tokio): tokio itself, or madsim's simulation under --cfg madsim. Named
-// tokio here, as a rename in Cargo.toml would: a dependency called tokio would collide with the real tokio of other
-// workspace crates in Bazel's crate_universe.
-extern crate madsim_tokio as tokio;
-
 #[cfg(madsim)]
 mod config;
 #[cfg(madsim)]

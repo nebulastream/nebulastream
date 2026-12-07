@@ -33,7 +33,7 @@ cc_library(
 cc_library(
     name = "nes-executable",
     srcs = [
-        "src/BackpressureChannel.cpp",
+        "src/BackpressureManager.cpp",
         "src/CompiledQueryPlan.cpp",
         "src/Pipeline.cpp",
     ] + glob(["**/*.hpp", "**/*.h", "**/*.inc"], allow_empty = True),

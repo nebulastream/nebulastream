@@ -13,6 +13,7 @@
 # The coordinator's data model (crate model; add_rust_cargo_test(model) in CMake).
 
 load("@crates//:defs.bzl", "aliases", "all_crate_deps")
+load("//bazel:madsim.bzl", "madsim_aliases")
 load("@rules_rust//cargo:defs.bzl", "cargo_build_script")
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 
@@ -24,7 +25,7 @@ exports_files(["Cargo.toml"])
 cargo_build_script(
     name = "build_script",
     # The dependencies under the names of Cargo.toml (renames such as tonic-build = { package = "madsim-tonic-build" }).
-    aliases = aliases(build = True),
+    aliases = madsim_aliases(aliases(build = True)),
     srcs = ["build.rs"],
     data = ["//nes-common:include/ExceptionDefinitions.inc"],
     edition = "2024",
@@ -32,7 +33,7 @@ cargo_build_script(
 
 rust_library(
     name = "model",
-    aliases = aliases(),
+    aliases = madsim_aliases(aliases()),
     srcs = glob(["src/**/*.rs"]),
     crate_root = "src/lib.rs",
     # Always with the generators of the tests (feature testing): Cargo enables it for the tests of request_handler and
@@ -50,7 +51,7 @@ rust_test(
     name = "model_test",
     # Its property tests create a database per case: over 5 minutes in an unoptimized build (the CI allows 40).
     timeout = "long",
-    aliases = aliases(normal = True, normal_dev = True),
+    aliases = madsim_aliases(aliases(normal = True, normal_dev = True)),
     crate = ":model",
     edition = "2024",
     proc_macro_deps = all_crate_deps(proc_macro_dev = True),

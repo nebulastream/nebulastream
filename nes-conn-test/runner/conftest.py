@@ -30,7 +30,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         action="store",
         default=None,
         metavar="FILE",
-        help="the conntest-harness binary (of the CMake or the Bazel build)",
+        help="the conntest-harness binary",
     )
 
 

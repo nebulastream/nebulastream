@@ -16,13 +16,14 @@
 #   bazel test --config=madsim //nes-coordinator/simulation
 
 load("@crates//:defs.bzl", "aliases", "all_crate_deps")
+load("//bazel:madsim.bzl", "madsim_aliases")
 load("@rules_rust//rust:defs.bzl", "rust_test")
 
 exports_files(["Cargo.toml"])
 
 rust_test(
     name = "simulation",
-    aliases = aliases(normal = True, normal_dev = True),
+    aliases = madsim_aliases(aliases(normal = True, normal_dev = True)),
     srcs = glob(["tests/simulation/**/*.rs"]),
     crate_root = "tests/simulation/main.rs",
     # The configurations of the trials, found through CARGO_MANIFEST_DIR: relative to the runfiles tree, where the test runs.

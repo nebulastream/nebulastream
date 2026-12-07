@@ -51,7 +51,7 @@ if (NES_ENABLES_TESTS)
             argparse::argparse
             Boost::headers
     )
-    # The runner's --build-dir expects the binary at <build-dir>/nes-conn-test/conntest-harness.
+    # A fixed place in the build dir for calls of the runner by hand: <build-dir>/nes-conn-test/conntest-harness.
     set_target_properties(conntest-harness PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
     # add_conn_test registers one ctest instance per connector.

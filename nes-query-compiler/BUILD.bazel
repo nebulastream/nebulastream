@@ -62,6 +62,7 @@ cc_library(
         "src/Phases/LowerToCompiledQueryPlanPhase.cpp",
         "src/Phases/LowerToPhysicalOperators.cpp",
         "src/Phases/PipeliningPhase.cpp",
+        "src/Phases/TraceSourcesOfOrigins.cpp",
         "src/PhysicalPlanBuilder.cpp",
         "src/PipelinedQueryPlan.cpp",
         "src/QueryCompiler.cpp",

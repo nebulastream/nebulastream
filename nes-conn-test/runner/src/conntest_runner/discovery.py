@@ -334,7 +334,7 @@ def registered_connectors(repo_root: Path) -> dict[str, RegisteredConnector]:
     """The connectors: every nes-plugins/<Sources|Sinks>/<Name>/conn-test with a loader.py, the directories that
     add_conn_test accepts (cmake/macros.cmake). A connector under Sinks is a sink, one under Sources a source.
 
-    The runner finds them in the repo, so that it needs no build system's files: CMake and Bazel run it alike.
+    The runner finds them in the repo, so that it needs no file of the build dir.
     """
     connectors = {}
     for kind, group in ((Kind.SOURCE, "Sources"), (Kind.SINK, "Sinks")):

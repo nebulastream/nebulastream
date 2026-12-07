@@ -13,6 +13,7 @@
 # The coordinator's handling of requests (crate request_handler; add_rust_cargo_test(request_handler) in CMake).
 
 load("@crates//:defs.bzl", "aliases", "all_crate_deps")
+load("//bazel:madsim.bzl", "madsim_aliases")
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 
 package(default_visibility = ["//visibility:public"])
@@ -21,7 +22,7 @@ exports_files(["Cargo.toml"])
 
 rust_library(
     name = "request_handler",
-    aliases = aliases(),
+    aliases = madsim_aliases(aliases()),
     srcs = glob(["src/**/*.rs"]),
     crate_root = "src/lib.rs",
     edition = "2024",
@@ -34,7 +35,7 @@ rust_library(
 
 rust_test(
     name = "request_handler_test",
-    aliases = aliases(normal = True, normal_dev = True),
+    aliases = madsim_aliases(aliases(normal = True, normal_dev = True)),
     crate = ":request_handler",
     edition = "2024",
     proc_macro_deps = all_crate_deps(proc_macro_dev = True),
