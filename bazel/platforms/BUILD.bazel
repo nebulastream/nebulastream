@@ -27,13 +27,19 @@ platform(
 )
 
 # The target platform of --config=arm64: Linux on 64-bit ARM, cross-compiled on x86_64 (the toolchain's aarch64 sysroot
-# and runtimes, MODULE.bazel).
+# and runtimes, MODULE.bazel). The compiles run on x86_64. With --config=remote, the tests run on the ARM workers of
+# Buildbarn (--use_target_platform_for_tests): its properties must equal those workers' platform properties.
 platform(
     name = "linux_aarch64",
     constraint_values = [
         "@platforms//cpu:aarch64",
         "@platforms//os:linux",
     ],
+    exec_properties = {
+        "ISA": "aarch64",
+        "OSFamily": "linux",
+        "container-image": "docker://ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd",
+    },
     visibility = ["//visibility:public"],
 )
 
