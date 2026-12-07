@@ -73,6 +73,8 @@ private:
     folly::Synchronized<DistributedQuery>& syncDistributedQuery;
     std::jthread coordinatorThread;
     std::vector<std::jthread> regionThreads;
+    /// One stateful checkpoint coordinator per region with the stateful checkpointing strategy
+    std::vector<std::jthread> checkpointThreads;
     std::vector<std::jthread> heartbeatThreads;
     RecoveryMode recoveryMode;
 };

@@ -14,6 +14,7 @@ add_source_files(nes-query-manager-grpc
         GRPCQuerySubmissionBackend.cpp
         QueryManager.cpp
         QuerySupervisor.cpp
+        StatefulCheckpointCoordinator.cpp
         QueryManagementUtils.cpp
 )
 

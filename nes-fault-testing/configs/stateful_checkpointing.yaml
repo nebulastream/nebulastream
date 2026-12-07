@@ -1,0 +1,11 @@
+testcases:
+  # ------------------ Stateful Checkpointing Tests ---------------------
+
+  # No failures: end to end test of the stateful checkpoint synchronization on a simple tree topology
+  - mode: SYSTESTS
+    topology: ../../nes-fault-testing/topologies/merge-tree.yaml
+    queries:
+      - ../systests/join.test
+    optimizer:
+      default_ft_strategy: STATEFUL_CHECKPOINTING
+    failpoints: []

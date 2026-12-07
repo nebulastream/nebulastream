@@ -27,11 +27,13 @@ Licensed under the Apache License, Version 2.0 (the "License");
 #include <QueryManager/QueryManagementUtils.hpp>
 #include <QueryManager/QueryManager.hpp>
 #include <QueryManager/QuerySupervisor.hpp>
+#include <QueryManager/StatefulCheckpointCoordinator.hpp>
 #include <Rules/PlanVisitor.hpp>
 #include <Sinks/NetworkSink.hpp>
 #include <Sources/NetworkSource.hpp>
 #include <Util/UUID.hpp>
 #include <FaultSimulator.hpp>
+#include <RegionStrategy.hpp>
 
 namespace NES
 {
@@ -125,7 +127,13 @@ void QuerySupervisor::stopRegionSupervisors()
     {
         thread.request_stop();
     }
+    for (auto& thread : checkpointThreads)
+    {
+        thread.request_stop();
+    }
     regionThreads.clear();
+    /// joins the coordinators, which join their helper threads
+    checkpointThreads.clear();
 }
 
 void QuerySupervisor::spawnRegionSupervisors()
@@ -145,6 +153,16 @@ void QuerySupervisor::spawnRegionSupervisors()
         }
         regionThreads.emplace_back(
             [this, region, regionQueries](std::stop_token st) { regionSupervisor(st, region, *regionQueries); });
+
+        if (regions.getStrategy(region) == RegionStrategy::STATEFUL_CHECKPOINTING)
+        {
+            checkpointThreads.emplace_back(
+                [this, region, regionQueries](const std::stop_token& st)
+                {
+                    runStatefulCheckpointCoordinator(
+                        st, region, *regionQueries, [this](const Host& host) -> QuerySubmissionBackend& { return queryManager.backends.at(host); });
+                });
+        }
     }
 }
 
