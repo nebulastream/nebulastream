@@ -110,9 +110,11 @@ test --test_env=RC_PARAMS=max_success=20
 test:exhaustive --test_env=RC_PARAMS=max_success=100
 
 # --- Cross compilation --------------------------------------------------------------------------------------------
-# --config=arm64: binaries for Linux on 64-bit ARM, built on x86_64 (the tools of the build stay x86_64). The binaries
-# do not run on the build machine: build them, do not test them.
+# --config=arm64: binaries for Linux on 64-bit ARM, built on x86_64 (the tools of the build stay x86_64). They do not run
+# on the build machine: tests need --config=remote, which runs them on the ARM workers of Buildbarn.
 build:arm64 --platforms=//bazel/platforms:linux_aarch64
+# With --config=remote, the tests run on the ARM workers of Buildbarn; without it, they cannot run.
+test:arm64 --use_target_platform_for_tests
 
 # --- Buildbarn (bazel/buildbarn) ------------------------------------------------------------------------------------
 # --config=remote: the actions run on the workers; --config=remote-cache: they run locally, results are shared. The endpoint
