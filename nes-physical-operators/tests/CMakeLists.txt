@@ -37,3 +37,4 @@ endif ()
 add_nes_physical_operator_test(StreamJoinProbePhysicalOperatorTest StreamJoinProbePhysicalOperatorTest.cpp)
 
 add_nes_physical_operator_test(CosSimPhysicalFunctionTest CosSimPhysicalFunctionTest.cpp)
+add_nes_physical_operator_test(DescribePhysicalFunctionTest DescribePhysicalFunctionTest.cpp)

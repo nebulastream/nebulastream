@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <string>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
@@ -34,6 +35,7 @@ class CosSimPhysicalFunction final
 public:
     explicit CosSimPhysicalFunction(PhysicalFunction leftPhysicalFunction, PhysicalFunction rightPhysicalFunction, DataType outputType);
     [[nodiscard]] VarVal execute(const Record& record, ArenaRef& arena) const;
+    [[nodiscard]] std::string describe() const;
 
     /// NOLINTNEXTLINE(readability-identifier-naming)
     static PhysicalFunctionRegistryReturnType createCOSINE_SIMILARITY(PhysicalFunctionRegistryArguments arguments);

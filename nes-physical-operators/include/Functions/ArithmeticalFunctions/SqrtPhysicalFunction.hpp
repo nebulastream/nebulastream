@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <string>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
@@ -29,6 +30,7 @@ class SqrtPhysicalFunction final
 public:
     explicit SqrtPhysicalFunction(PhysicalFunction childFunction, DataType outputType);
     [[nodiscard]] VarVal execute(const Record& record, ArenaRef& arena) const;
+    [[nodiscard]] std::string describe() const;
 
     static PhysicalFunctionRegistryReturnType createSqrt(PhysicalFunctionRegistryArguments arguments);
 

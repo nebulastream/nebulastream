@@ -14,11 +14,13 @@
 
 #include <Functions/BooleanFunctions/OrPhysicalFunction.hpp>
 
+#include <string>
 #include <utility>
 #include <vector>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -52,6 +54,11 @@ PhysicalFunctionRegistryReturnType OrPhysicalFunction::createOr(PhysicalFunction
 {
     PRECONDITION(physicalFunctionRegistryArguments.childFunctions.size() == 2, "Or function must have exactly two child functions");
     return OrPhysicalFunction(physicalFunctionRegistryArguments.childFunctions[0], physicalFunctionRegistryArguments.childFunctions[1]);
+}
+
+std::string OrPhysicalFunction::describe() const
+{
+    return fmt::format("{} OR {}", leftPhysicalFunction.describe(), rightPhysicalFunction.describe());
 }
 
 }

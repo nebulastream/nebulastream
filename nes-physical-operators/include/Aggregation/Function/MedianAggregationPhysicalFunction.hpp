@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <string>
 
 #include <Aggregation/Function/AggregationPhysicalFunction.hpp>
 #include <DataTypes/DataType.hpp>
@@ -34,6 +35,7 @@ namespace NES
 class MedianAggregationPhysicalFunction : public AggregationPhysicalFunction
 {
 public:
+    [[nodiscard]] std::string describe() const override;
     MedianAggregationPhysicalFunction(
         DataType inputType,
         DataType resultType,

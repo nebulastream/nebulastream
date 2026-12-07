@@ -17,6 +17,7 @@
 #include <functional>
 #include <memory>
 #include <ranges>
+#include <string>
 #include <utility>
 #include <vector>
 #include <Aggregation/AggregationOperatorHandler.hpp>
@@ -30,6 +31,8 @@
 #include <Interface/Record.hpp>
 #include <SliceStore/Slice.hpp>
 #include <Time/Timestamp.hpp>
+#include <fmt/format.h>
+#include <fmt/ranges.h>
 #include <CompilationContext.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
@@ -111,6 +114,23 @@ AggregationBuildPhysicalOperator::AggregationBuildPhysicalOperator(
     , hashMapConfig(std::move(hashMapConfig))
     , keyFunctions(std::move(keyFunctions))
 {
+}
+
+std::string AggregationBuildPhysicalOperator::describe() const
+{
+    if (keyFunctions.empty())
+    {
+        return fmt::format(
+            "{}",
+            fmt::join(
+                aggregationPhysicalFunctions | std::views::transform([](const auto& aggregation) { return aggregation->describe(); }),
+                ", "));
+    }
+    return fmt::format(
+        "{} GROUP BY {}",
+        fmt::join(
+            aggregationPhysicalFunctions | std::views::transform([](const auto& aggregation) { return aggregation->describe(); }), ", "),
+        fmt::join(keyFunctions | std::views::transform([](const auto& part) { return part.describe(); }), ", "));
 }
 
 }

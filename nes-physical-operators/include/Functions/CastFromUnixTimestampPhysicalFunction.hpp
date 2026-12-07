@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <string>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
@@ -31,6 +32,7 @@ class CastFromUnixTimestampPhysicalFunction
 public:
     explicit CastFromUnixTimestampPhysicalFunction(PhysicalFunction childFunction, DataType outputType);
     [[nodiscard]] VarVal execute(const Record& record, ArenaRef& arena) const;
+    [[nodiscard]] std::string describe() const;
 
     static PhysicalFunctionRegistryReturnType createCastFromUnixTs(PhysicalFunctionRegistryArguments arguments);
 

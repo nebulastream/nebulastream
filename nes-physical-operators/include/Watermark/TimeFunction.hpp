@@ -14,6 +14,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <DataTypes/TimeUnit.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
@@ -37,6 +38,7 @@ namespace NES
 class TimeFunction
 {
 public:
+    [[nodiscard]] virtual std::string describe() const = 0;
     virtual void open(ExecutionContext& ctx, RecordBuffer& buffer) const = 0;
     virtual nautilus::val<Timestamp> getTs(ExecutionContext& ctx, Record& record) const = 0;
     virtual ~TimeFunction() = default;
@@ -48,6 +50,7 @@ public:
 class EventTimeFunction final : public TimeFunction
 {
 public:
+    [[nodiscard]] std::string describe() const override;
     explicit EventTimeFunction(PhysicalFunction timestampFunction, const Windowing::TimeUnit& unit);
     void open(ExecutionContext& ctx, RecordBuffer& buffer) const override;
     nautilus::val<Timestamp> getTs(ExecutionContext& ctx, Record& record) const override;
@@ -65,6 +68,7 @@ private:
 class IngestionTimeFunction final : public TimeFunction
 {
 public:
+    [[nodiscard]] std::string describe() const override;
     void open(ExecutionContext& ctx, RecordBuffer& buffer) const override;
     nautilus::val<Timestamp> getTs(ExecutionContext& ctx, Record& record) const override;
 

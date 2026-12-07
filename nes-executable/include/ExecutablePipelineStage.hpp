@@ -16,6 +16,11 @@
 #include <cstdint>
 #include <memory>
 #include <ostream>
+#include <ranges>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
 #include <Runtime/TupleBuffer.hpp>
 #include <PipelineExecutionContext.hpp>
 
@@ -41,9 +46,40 @@ public:
     /// `stop` may throw to indicate an error.
     virtual void stop(PipelineExecutionContext& pipelineExecutionContext) = 0;
 
+    /// The operators of the stage for the log, one line each.
+    /// The default is the text of the stage as one line.
+    [[nodiscard]] virtual std::vector<std::string> describeOperators() const
+    {
+        std::stringstream text;
+        toString(text);
+        return {toOneLine(text.str())};
+    }
+
     friend std::ostream& operator<<(std::ostream& os, const ExecutablePipelineStage& eps) { return eps.toString(os); }
 
 protected:
+    /// Joins the lines of `text` with single spaces and drops the indentation and the empty lines.
+    [[nodiscard]] static std::string toOneLine(std::string_view text)
+    {
+        std::string result;
+        for (auto line : std::views::split(text, '\n'))
+        {
+            std::string_view trimmed{line.begin(), line.end()};
+            const auto first = trimmed.find_first_not_of(" \t\r");
+            if (first == std::string_view::npos)
+            {
+                continue;
+            }
+            trimmed = trimmed.substr(first, trimmed.find_last_not_of(" \t\r") - first + 1);
+            if (!result.empty())
+            {
+                result += ' ';
+            }
+            result += trimmed;
+        }
+        return result;
+    }
+
     virtual std::ostream& toString(std::ostream& os) const = 0;
 };
 

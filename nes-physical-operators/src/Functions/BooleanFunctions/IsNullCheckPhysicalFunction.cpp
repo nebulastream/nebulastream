@@ -13,10 +13,12 @@
 */
 #include <Functions/BooleanFunctions/IsNullCheckPhysicalFunction.hpp>
 
+#include <string>
 #include <utility>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -39,6 +41,11 @@ IsNullCheckPhysicalFunction::createIsNull(PhysicalFunctionRegistryArguments phys
 {
     PRECONDITION(physicalFunctionRegistryArguments.childFunctions.size() == 1, "IsNull function must have exactly one sub-function");
     return IsNullCheckPhysicalFunction{physicalFunctionRegistryArguments.childFunctions[0]};
+}
+
+std::string IsNullCheckPhysicalFunction::describe() const
+{
+    return fmt::format("{} IS NULL", childFunction.describe());
 }
 
 }

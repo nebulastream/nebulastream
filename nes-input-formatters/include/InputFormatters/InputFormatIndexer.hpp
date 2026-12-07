@@ -39,6 +39,7 @@ namespace NES
 class InputFormatIndexer
 {
 public:
+    [[nodiscard]] virtual std::string describe() const = 0;
     explicit InputFormatIndexer() = default;
     virtual ~InputFormatIndexer() = default;
 

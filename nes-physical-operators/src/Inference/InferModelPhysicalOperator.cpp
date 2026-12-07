@@ -33,6 +33,8 @@
 #include <val_ptr.hpp>
 
 #include <Identifiers/QualifiedIdentifier.hpp>
+#include <fmt/format.h>
+#include <fmt/ranges.h>
 #include <Arena.hpp>
 #include <CompilationContext.hpp>
 #include <ExecutionContext.hpp>
@@ -183,6 +185,11 @@ std::optional<PhysicalOperator> InferModelPhysicalOperator::getChild() const
 void InferModelPhysicalOperator::setChild(PhysicalOperator newChild)
 {
     this->child = std::move(newChild);
+}
+
+std::string InferModelPhysicalOperator::describe() const
+{
+    return fmt::format("{} -> {}", fmt::join(inputFieldNames, ", "), fmt::join(outputFieldNames, ", "));
 }
 
 }

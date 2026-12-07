@@ -13,6 +13,7 @@
 */
 #pragma once
 
+#include <string>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
@@ -27,6 +28,7 @@ class FieldAccessPhysicalFunction
 public:
     explicit FieldAccessPhysicalFunction(Record::RecordFieldIdentifier field);
     [[nodiscard]] VarVal execute(const Record& record, ArenaRef& arena) const;
+    [[nodiscard]] std::string describe() const;
 
 private:
     const Record::RecordFieldIdentifier field;

@@ -15,6 +15,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <vector>
 #include <Aggregation/Function/AggregationPhysicalFunction.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMapConfig.hpp>
@@ -29,6 +30,7 @@ namespace NES
 class AggregationProbePhysicalOperator final : public WindowProbePhysicalOperator
 {
 public:
+    [[nodiscard]] std::string describe() const override;
     AggregationProbePhysicalOperator(
         ChainedHashMapConfig hashMapConfig,
         std::vector<std::shared_ptr<AggregationPhysicalFunction>> aggregationPhysicalFunctions,

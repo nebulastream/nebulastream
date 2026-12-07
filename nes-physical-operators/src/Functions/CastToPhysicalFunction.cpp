@@ -14,11 +14,14 @@
 
 #include <Functions/CastToPhysicalFunction.hpp>
 
+#include <string>
 #include <utility>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
+#include <magic_enum/magic_enum.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -42,6 +45,12 @@ CastToPhysicalFunction::createCastToType(PhysicalFunctionRegistryArguments physi
 {
     PRECONDITION(physicalFunctionRegistryArguments.childFunctions.size() == 1, "Cast function must have exactly one child functions");
     return CastToPhysicalFunction(physicalFunctionRegistryArguments.childFunctions[0], physicalFunctionRegistryArguments.outputType);
+}
+
+std::string CastToPhysicalFunction::describe() const
+{
+    return fmt::format(
+        "CAST({} AS {}{})", childFunction.describe(), magic_enum::enum_name(castToType.type), castToType.nullable ? " NULLABLE" : "");
 }
 
 }

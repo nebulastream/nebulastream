@@ -15,10 +15,12 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <type_traits>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <Arena.hpp>
 #include <ExecutionContext.hpp>
 
@@ -33,6 +35,8 @@ public:
     explicit ConstantValuePhysicalFunction(T value) : value(value) { }
 
     VarVal execute(const Record&, ArenaRef&) const { return VarVal(value); }
+
+    [[nodiscard]] std::string describe() const { return fmt::format("{}", value); }
 
 private:
     const T value;

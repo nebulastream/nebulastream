@@ -14,11 +14,13 @@
 
 #include <Functions/ArithmeticalFunctions/FloorPhysicalFunction.hpp>
 
+#include <string>
 #include <utility>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <std/cmath.h>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
@@ -54,6 +56,11 @@ PhysicalFunctionRegistryReturnType FloorPhysicalFunction::createFloor(PhysicalFu
         physicalFunctionRegistryArguments.childFunctions[0],
         physicalFunctionRegistryArguments.inputTypes[0],
         physicalFunctionRegistryArguments.outputType);
+}
+
+std::string FloorPhysicalFunction::describe() const
+{
+    return fmt::format("FLOOR({})", childFunction.describe());
 }
 
 }

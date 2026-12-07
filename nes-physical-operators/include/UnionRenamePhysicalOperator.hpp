@@ -26,6 +26,7 @@ namespace NES
 class UnionRenamePhysicalOperator final : public PhysicalOperatorConcept
 {
 public:
+    [[nodiscard]] std::string describe() const override;
     UnionRenamePhysicalOperator(const std::vector<QualifiedIdentifier>& inputFields, std::vector<QualifiedIdentifier> outputFields);
 
     [[nodiscard]] std::optional<PhysicalOperator> getChild() const override;

@@ -211,4 +211,10 @@ std::ostream& CSVInputFormatIndexer::toString(std::ostream& str) const
 {
     return str << fmt::format("CSVInputFormatIndexer()");
 }
+
+std::string CSVInputFormatIndexer::describe() const
+{
+    return "CSV";
+}
+
 }

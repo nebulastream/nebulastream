@@ -14,11 +14,13 @@
 
 #include <Functions/ArithmeticalFunctions/CeilPhysicalFunction.hpp>
 
+#include <string>
 #include <utility>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <std/cmath.h>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
@@ -55,4 +57,10 @@ PhysicalFunctionRegistryReturnType CeilPhysicalFunction::createCeil(PhysicalFunc
         physicalFunctionRegistryArguments.inputTypes[0],
         physicalFunctionRegistryArguments.outputType);
 }
+
+std::string CeilPhysicalFunction::describe() const
+{
+    return fmt::format("CEIL({})", childFunction.describe());
+}
+
 }

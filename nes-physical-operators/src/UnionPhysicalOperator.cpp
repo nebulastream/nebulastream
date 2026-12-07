@@ -15,6 +15,7 @@
 #include <UnionPhysicalOperator.hpp>
 
 #include <optional>
+#include <string>
 #include <utility>
 #include <Interface/Record.hpp>
 #include <PhysicalOperator.hpp>
@@ -36,6 +37,11 @@ std::optional<PhysicalOperator> UnionPhysicalOperator::getChild() const
 void UnionPhysicalOperator::setChild(PhysicalOperator child)
 {
     this->child = std::move(child);
+}
+
+std::string UnionPhysicalOperator::describe() const
+{
+    return {};
 }
 
 }

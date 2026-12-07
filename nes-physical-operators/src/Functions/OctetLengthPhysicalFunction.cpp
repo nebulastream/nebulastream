@@ -14,11 +14,13 @@
 
 #include <Functions/OctetLengthPhysicalFunction.hpp>
 
+#include <string>
 #include <utility>
 #include <DataTypes/VarVal.hpp>
 #include <DataTypes/VariableSizedData.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -46,4 +48,10 @@ OctetLengthPhysicalFunction::createOCTET_LENGTH(PhysicalFunctionRegistryArgument
         physicalFunctionRegistryArguments.childFunctions.size() == 1, "OCTET_LENGTH function must have exactly one child function");
     return OctetLengthPhysicalFunction(physicalFunctionRegistryArguments.childFunctions[0]);
 }
+
+std::string OctetLengthPhysicalFunction::describe() const
+{
+    return fmt::format("OCTET_LENGTH({})", childPhysicalFunction.describe());
+}
+
 }

@@ -19,6 +19,7 @@
 #include <memory>
 #include <ostream>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -60,6 +61,8 @@ struct IndexPhaseResult;
 class InputFormatter : public TupleBufferRef
 {
 public:
+    [[nodiscard]] std::string describe() const override;
+
     explicit InputFormatter(std::unique_ptr<InputFormatIndexer> inputFormatIndexer, std::shared_ptr<TupleBufferRef> memoryProvider)
         : TupleBufferRef(*memoryProvider)
         , inputFormatIndexer(std::move(inputFormatIndexer))

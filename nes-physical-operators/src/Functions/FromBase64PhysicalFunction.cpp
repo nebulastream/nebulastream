@@ -15,11 +15,13 @@
 #include <Functions/FromBase64PhysicalFunction.hpp>
 
 #include <cstdint>
+#include <string>
 #include <utility>
 #include <DataTypes/VarVal.hpp>
 #include <DataTypes/VariableSizedData.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <nautilus/function.hpp>
 #include <openssl/evp.h>
 #include <Arena.hpp>
@@ -90,4 +92,10 @@ FromBase64PhysicalFunction::createFROM_BASE64(PhysicalFunctionRegistryArguments 
     PRECONDITION(physicalFunctionRegistryArguments.childFunctions.size() == 1, "FROM_BASE64 function must have exactly one child function");
     return FromBase64PhysicalFunction(physicalFunctionRegistryArguments.childFunctions[0]);
 }
+
+std::string FromBase64PhysicalFunction::describe() const
+{
+    return fmt::format("FROM_BASE64({})", childPhysicalFunction.describe());
+}
+
 }

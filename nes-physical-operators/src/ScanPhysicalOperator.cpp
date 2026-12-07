@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -93,6 +94,11 @@ std::optional<PhysicalOperator> ScanPhysicalOperator::getChild() const
 void ScanPhysicalOperator::setChild(PhysicalOperator child)
 {
     this->child = std::move(child);
+}
+
+std::string ScanPhysicalOperator::describe() const
+{
+    return bufferRef->describe();
 }
 
 }

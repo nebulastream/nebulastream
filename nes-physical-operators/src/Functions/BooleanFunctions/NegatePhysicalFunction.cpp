@@ -13,10 +13,12 @@
 */
 #include <Functions/BooleanFunctions/NegatePhysicalFunction.hpp>
 
+#include <string>
 #include <utility>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -38,6 +40,11 @@ PhysicalFunctionRegistryReturnType NegatePhysicalFunction::createNegate(Physical
 {
     PRECONDITION(physicalFunctionRegistryArguments.childFunctions.size() == 1, "Negate function must have exactly one child function");
     return NegatePhysicalFunction(physicalFunctionRegistryArguments.childFunctions[0]);
+}
+
+std::string NegatePhysicalFunction::describe() const
+{
+    return fmt::format("NOT({})", childFunction.describe());
 }
 
 }

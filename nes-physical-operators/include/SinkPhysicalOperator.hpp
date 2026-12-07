@@ -15,6 +15,7 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <Interface/Record.hpp>
 #include <Sinks/SinkDescriptor.hpp>
 #include <PhysicalOperator.hpp>
@@ -24,6 +25,7 @@ namespace NES
 class SinkPhysicalOperator final : public PhysicalOperatorConcept
 {
 public:
+    [[nodiscard]] std::string describe() const override;
     explicit SinkPhysicalOperator(const SinkDescriptor& descriptor);
     [[nodiscard]] std::optional<PhysicalOperator> getChild() const override;
     void setChild(PhysicalOperator) override;

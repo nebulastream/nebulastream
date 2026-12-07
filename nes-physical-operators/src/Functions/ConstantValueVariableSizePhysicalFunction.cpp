@@ -18,9 +18,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <DataTypes/VarVal.hpp>
 #include <DataTypes/VariableSizedData.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <ExecutionContext.hpp>
 
 namespace NES
@@ -43,6 +45,27 @@ VarVal ConstantValueVariableSizePhysicalFunction::execute(const Record&, ArenaRe
     VariableSizedData result(const_cast<int8_t*>(data.data()), data.size());
     /// NOLINTEND(cppcoreguidelines-pro-type-const-cast) - VariableSizedData requires non-const pointer but data is not modified
     return result;
+}
+
+std::string ConstantValueVariableSizePhysicalFunction::describe() const
+{
+    /// Escapes the line breaks, so that the literal stays on one line of the log.
+    std::string text;
+    for (const auto byte : data)
+    {
+        switch (const auto character = static_cast<char>(byte))
+        {
+            case '\n':
+                text += "\\n";
+                break;
+            case '\r':
+                text += "\\r";
+                break;
+            default:
+                text += character;
+        }
+    }
+    return fmt::format("'{}'", text);
 }
 
 }

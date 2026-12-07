@@ -15,6 +15,7 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <Identifiers/Identifiers.hpp>
 #include <Sources/SourceDescriptor.hpp>
 #include <PhysicalOperator.hpp>
@@ -24,6 +25,7 @@ namespace NES
 class SourceDescriptorPhysicalOperator final : public PhysicalOperatorConcept
 {
 public:
+    [[nodiscard]] std::string describe() const override;
     explicit SourceDescriptorPhysicalOperator(SourceDescriptor descriptor, OriginId id);
     [[nodiscard]] std::optional<PhysicalOperator> getChild() const override;
     void setChild(PhysicalOperator child) override;

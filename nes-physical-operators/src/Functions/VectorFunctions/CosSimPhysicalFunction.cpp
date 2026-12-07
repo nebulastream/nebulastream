@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <utility>
 
 #include <DataTypes/DataType.hpp>
@@ -25,6 +26,7 @@
 #include <DataTypes/VariableSizedData.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <nautilus/function.hpp>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
@@ -121,6 +123,11 @@ VarVal CosSimPhysicalFunction::execute(const Record& record, ArenaRef& arena) co
         computeCosineSimilarity, leftValue.getContent(), leftValue.getSize(), rightValue.getContent(), rightValue.getSize());
 
     return VarVal{similarity, outputType.nullable, nautilus::val<bool>{false}}.castToType(outputType.type);
+}
+
+std::string CosSimPhysicalFunction::describe() const
+{
+    return fmt::format("COSINE_SIMILARITY({}, {})", leftPhysicalFunction.describe(), rightPhysicalFunction.describe());
 }
 
 /// NOLINTNEXTLINE(readability-identifier-naming)

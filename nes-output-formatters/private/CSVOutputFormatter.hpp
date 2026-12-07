@@ -47,6 +47,7 @@ namespace NES
 class CSVOutputFormatter : public OutputFormatter
 {
 public:
+    [[nodiscard]] std::string describe() const override;
     static constexpr std::string_view NAME = "CSV";
 
     explicit CSVOutputFormatter(const std::vector<Record::RecordFieldIdentifier>& fieldNames, const CSVOutputFormatterConfig& config);

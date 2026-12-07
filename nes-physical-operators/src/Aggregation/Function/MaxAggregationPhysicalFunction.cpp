@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <utility>
 #include <Aggregation/Function/AggregationPhysicalFunction.hpp>
 #include <DataTypes/DataType.hpp>
@@ -25,6 +26,7 @@
 #include <Interface/NautilusBuffer.hpp>
 #include <Interface/Record.hpp>
 #include <Runtime/TupleBuffer.hpp>
+#include <fmt/format.h>
 #include <AggregationPhysicalFunctionRegistry.hpp>
 #include <ExecutionContext.hpp>
 #include <Util.hpp>
@@ -173,6 +175,11 @@ AggregationPhysicalFunctionRegistryReturnType MaxAggregationPhysicalFunction::cr
 {
     return std::make_shared<MaxAggregationPhysicalFunction>(
         std::move(arguments.inputType), std::move(arguments.resultType), arguments.inputFunction, arguments.resultFieldIdentifier);
+}
+
+std::string MaxAggregationPhysicalFunction::describe() const
+{
+    return fmt::format("MAX({}) as {}", inputFunction.describe(), resultFieldIdentifier);
 }
 
 }

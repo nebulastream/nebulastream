@@ -14,11 +14,13 @@
 
 #include <Functions/ComparisonFunctions/GreaterEqualsPhysicalFunction.hpp>
 
+#include <string>
 #include <utility>
 #include <vector>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -45,6 +47,11 @@ GreaterEqualsPhysicalFunction::createGreaterEquals(PhysicalFunctionRegistryArgum
         physicalFunctionRegistryArguments.childFunctions.size() == 2, "GreaterEquals function must have exactly two child functions");
     return GreaterEqualsPhysicalFunction(
         physicalFunctionRegistryArguments.childFunctions[0], physicalFunctionRegistryArguments.childFunctions[1]);
+}
+
+std::string GreaterEqualsPhysicalFunction::describe() const
+{
+    return fmt::format("{} >= {}", leftPhysicalFunction.describe(), rightPhysicalFunction.describe());
 }
 
 }

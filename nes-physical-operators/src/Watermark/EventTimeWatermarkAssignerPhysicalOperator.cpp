@@ -15,6 +15,7 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
@@ -65,6 +66,11 @@ std::optional<PhysicalOperator> EventTimeWatermarkAssignerPhysicalOperator::getC
 void EventTimeWatermarkAssignerPhysicalOperator::setChild(PhysicalOperator child)
 {
     this->child = std::move(child);
+}
+
+std::string EventTimeWatermarkAssignerPhysicalOperator::describe() const
+{
+    return timeFunction.describe();
 }
 
 }

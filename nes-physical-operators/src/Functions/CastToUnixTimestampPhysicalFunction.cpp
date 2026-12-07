@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <exception>
+#include <string>
 #include <utility>
 
 #include <DataTypes/DataType.hpp>
@@ -23,6 +24,7 @@
 #include <DataTypes/VariableSizedData.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <nes-rust-timestamp-bindings/cast_to_unix_timestamp.h>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
@@ -68,6 +70,11 @@ PhysicalFunctionRegistryReturnType CastToUnixTimestampPhysicalFunction::createCa
 {
     PRECONDITION(arguments.childFunctions.size() == 1, "CastToUnixTimestampPhysicalFunction must have exactly one child function");
     return CastToUnixTimestampPhysicalFunction(arguments.childFunctions[0], arguments.outputType);
+}
+
+std::string CastToUnixTimestampPhysicalFunction::describe() const
+{
+    return fmt::format("CAST_TO_UNIX_TIMESTAMP({})", childFunction.describe());
 }
 
 }

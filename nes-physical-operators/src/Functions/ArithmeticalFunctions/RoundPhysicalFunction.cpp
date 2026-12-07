@@ -14,11 +14,13 @@
 
 #include <Functions/ArithmeticalFunctions/RoundPhysicalFunction.hpp>
 
+#include <string>
 #include <utility>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <std/cmath.h>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
@@ -55,6 +57,11 @@ PhysicalFunctionRegistryReturnType RoundPhysicalFunction::createRound(PhysicalFu
         physicalFunctionRegistryArguments.childFunctions[0],
         physicalFunctionRegistryArguments.inputTypes[0],
         physicalFunctionRegistryArguments.outputType);
+}
+
+std::string RoundPhysicalFunction::describe() const
+{
+    return fmt::format("ROUND({})", childFunction.describe());
 }
 
 }

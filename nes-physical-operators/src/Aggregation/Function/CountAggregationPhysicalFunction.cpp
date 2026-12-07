@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <utility>
 #include <Aggregation/Function/AggregationPhysicalFunction.hpp>
 #include <DataTypes/DataType.hpp>
@@ -25,6 +26,7 @@
 #include <Interface/NautilusBuffer.hpp>
 #include <Interface/Record.hpp>
 #include <Runtime/TupleBuffer.hpp>
+#include <fmt/format.h>
 #include <nautilus/std/cstring.h>
 #include <AggregationPhysicalFunctionRegistry.hpp>
 #include <ExecutionContext.hpp>
@@ -128,6 +130,11 @@ CountAggregationPhysicalFunction::create(AggregationPhysicalFunctionRegistryArgu
         arguments.inputFunction,
         arguments.resultFieldIdentifier,
         arguments.includeNullValues);
+}
+
+std::string CountAggregationPhysicalFunction::describe() const
+{
+    return fmt::format("COUNT({}) as {}", inputFunction.describe(), resultFieldIdentifier);
 }
 
 }

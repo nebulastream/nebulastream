@@ -39,6 +39,7 @@ struct ThreadLocalRuntimeWrapper;
 class InferModelPhysicalOperator final : public PhysicalOperatorConcept
 {
 public:
+    [[nodiscard]] std::string describe() const override;
     InferModelPhysicalOperator(
         CompiledModel model,
         std::vector<QualifiedIdentifier> inputFieldNames,

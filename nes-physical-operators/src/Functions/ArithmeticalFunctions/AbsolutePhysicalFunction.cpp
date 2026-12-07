@@ -16,11 +16,13 @@
 
 #include <cstdint>
 #include <limits>
+#include <string>
 #include <utility>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -80,5 +82,9 @@ PhysicalFunctionRegistryReturnType AbsolutePhysicalFunction::createAbs(PhysicalF
         physicalFunctionRegistryArguments.outputType);
 }
 
+std::string AbsolutePhysicalFunction::describe() const
+{
+    return fmt::format("ABS({})", childFunction.describe());
+}
 
 }

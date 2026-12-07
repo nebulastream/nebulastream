@@ -53,6 +53,7 @@ struct JSONOutputFormatterConfig
 class JSONOutputFormatter : public OutputFormatter
 {
 public:
+    [[nodiscard]] std::string describe() const override;
     static constexpr std::string_view NAME = "JSON";
 
     explicit JSONOutputFormatter(const std::vector<Record::RecordFieldIdentifier>& fieldNames, const JSONOutputFormatterConfig& config);

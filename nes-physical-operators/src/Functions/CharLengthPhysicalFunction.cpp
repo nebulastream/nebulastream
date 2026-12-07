@@ -15,11 +15,13 @@
 #include <Functions/CharLengthPhysicalFunction.hpp>
 
 #include <cstdint>
+#include <string>
 #include <utility>
 #include <DataTypes/VarVal.hpp>
 #include <DataTypes/VariableSizedData.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -62,4 +64,10 @@ CharLengthPhysicalFunction::createCHAR_LENGTH(PhysicalFunctionRegistryArguments 
     PRECONDITION(physicalFunctionRegistryArguments.childFunctions.size() == 1, "CHAR_LENGTH function must have exactly one child function");
     return CharLengthPhysicalFunction(physicalFunctionRegistryArguments.childFunctions[0]);
 }
+
+std::string CharLengthPhysicalFunction::describe() const
+{
+    return fmt::format("CHAR_LENGTH({})", childPhysicalFunction.describe());
+}
+
 }

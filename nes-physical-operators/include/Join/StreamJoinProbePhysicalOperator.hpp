@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
@@ -39,6 +40,7 @@ struct ExecutionContext;
 class StreamJoinProbePhysicalOperator : public WindowProbePhysicalOperator
 {
 public:
+    [[nodiscard]] std::string describe() const override;
     StreamJoinProbePhysicalOperator(
         OperatorHandlerId operatorHandlerId, PhysicalFunction joinFunction, WindowMetaData windowMetaData, JoinSchema joinSchema);
 

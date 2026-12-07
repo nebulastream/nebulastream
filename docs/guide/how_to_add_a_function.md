@@ -135,11 +135,14 @@ To confirm the interface, add `static_assert(LogicalFunctionConcept<T>);`.
 The logical function also needs a `Reflector<T>` and an `Unreflector<T>` so a plan can be serialized and read back.
 See `ConditionalLogicalFunction.hpp` and `ConditionalLogicalFunction.cpp` for the reflection code.
 
-A physical function can be any object that defines the following method:
+A physical function can be any object that defines the following methods:
 
 ```cpp
 /// Evaluate the function on a record and return the result
 VarVal execute(const Record& record, ArenaRef& arena) const;
+
+/// Return the function as one line of text for the log, such as `ID + 1`
+std::string describe() const;
 ```
 
 To confirm the interface, add `static_assert(PhysicalFunctionConcept<T>);`.

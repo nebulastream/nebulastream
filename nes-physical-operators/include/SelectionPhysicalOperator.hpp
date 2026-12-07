@@ -14,6 +14,7 @@
 #pragma once
 
 #include <optional>
+#include <string>
 #include <utility>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
@@ -26,6 +27,7 @@ namespace NES
 class SelectionPhysicalOperator final : public PhysicalOperatorConcept
 {
 public:
+    [[nodiscard]] std::string describe() const override;
     explicit SelectionPhysicalOperator(PhysicalFunction function) : function(std::move(function)) { };
     void execute(ExecutionContext& ctx, Record& record) const override;
 

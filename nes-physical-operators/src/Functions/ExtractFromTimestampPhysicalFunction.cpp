@@ -16,12 +16,15 @@
 
 #include <chrono>
 #include <cstdint>
+#include <string>
 #include <utility>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/ExtractFromTimestampLogicalFunction.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
+#include <magic_enum/magic_enum.hpp>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -111,6 +114,11 @@ PhysicalFunctionRegistryReturnType ExtractFromTimestampPhysicalFunction::createY
     PRECONDITION(
         arguments.childFunctions.size() == 1, "ExtractFromTimestampPhysicalFunction (Year_Of) must have exactly one child function");
     return ExtractFromTimestampPhysicalFunction{TimestampUnit::Year, arguments.childFunctions[0], arguments.outputType};
+}
+
+std::string ExtractFromTimestampPhysicalFunction::describe() const
+{
+    return fmt::format("EXTRACT({} FROM {})", magic_enum::enum_name(unit), childFunction.describe());
 }
 
 }

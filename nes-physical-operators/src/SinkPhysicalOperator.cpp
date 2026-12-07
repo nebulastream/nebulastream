@@ -16,8 +16,10 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <Sinks/SinkDescriptor.hpp>
+#include <fmt/format.h>
 #include <ErrorHandling.hpp>
 #include <PhysicalOperator.hpp>
 
@@ -44,6 +46,11 @@ std::optional<PhysicalOperator> SinkPhysicalOperator::getChild() const
 void SinkPhysicalOperator::setChild(PhysicalOperator)
 {
     PRECONDITION(false, "Sink has no child.");
+}
+
+std::string SinkPhysicalOperator::describe() const
+{
+    return fmt::format("{} {}", descriptor.getSinkType(), descriptor.getSinkName());
 }
 
 }

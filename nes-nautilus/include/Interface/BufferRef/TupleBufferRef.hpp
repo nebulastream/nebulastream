@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string>
 
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
@@ -47,6 +48,7 @@ protected:
     uint64_t tupleSize;
 
 public:
+    [[nodiscard]] virtual std::string describe() const = 0;
     TupleBufferRef(uint64_t capacity, uint64_t bufferSize, uint64_t tupleSize);
     virtual ~TupleBufferRef();
 

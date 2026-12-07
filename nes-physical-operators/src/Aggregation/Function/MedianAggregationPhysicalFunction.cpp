@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <utility>
 
 #include <Aggregation/Function/AggregationPhysicalFunction.hpp>
@@ -31,6 +32,7 @@
 
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
+#include <fmt/format.h>
 #include <nautilus/std/cstring.h>
 #include <AggregationPhysicalFunctionRegistry.hpp>
 #include <ErrorHandling.hpp>
@@ -316,6 +318,11 @@ MedianAggregationPhysicalFunction::create(AggregationPhysicalFunctionRegistryArg
         arguments.inputFunction,
         arguments.resultFieldIdentifier,
         arguments.tupleLayout.value());
+}
+
+std::string MedianAggregationPhysicalFunction::describe() const
+{
+    return fmt::format("MEDIAN({}) as {}", inputFunction.describe(), resultFieldIdentifier);
 }
 
 }

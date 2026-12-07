@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <Identifiers/Identifiers.hpp>
 #include <Identifiers/NESStrongType.hpp>
@@ -149,6 +150,11 @@ std::optional<PhysicalOperator> EmitPhysicalOperator::getChild() const
 void EmitPhysicalOperator::setChild(PhysicalOperator child)
 {
     this->child = std::move(child);
+}
+
+std::string EmitPhysicalOperator::describe() const
+{
+    return bufferRef->describe();
 }
 
 }

@@ -220,4 +220,9 @@ std::unique_ptr<OutputFormatter> CSVOutputFormatter::provideFormatter(OutputForm
     return std::make_unique<CSVOutputFormatter>(arguments.fieldNames, arguments.descriptor.getConfig().getAs<CSVOutputFormatterConfig>());
 }
 
+std::string CSVOutputFormatter::describe() const
+{
+    return "CSV";
+}
+
 }

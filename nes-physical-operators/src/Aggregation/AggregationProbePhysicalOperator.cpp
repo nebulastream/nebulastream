@@ -16,6 +16,8 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <ranges>
+#include <string>
 #include <utility>
 #include <vector>
 #include <Aggregation/AggregationOperatorHandler.hpp>
@@ -35,6 +37,8 @@
 #include <SliceStore/WindowSlicesStoreInterface.hpp>
 #include <Time/Timestamp.hpp>
 #include <Util/Logger/Logger.hpp>
+#include <fmt/format.h>
+#include <fmt/ranges.h>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
 #include <WindowProbePhysicalOperator.hpp>
@@ -206,4 +210,13 @@ AggregationProbePhysicalOperator::AggregationProbePhysicalOperator(
     , hashMapConfig(std::move(hashMapConfig))
 {
 }
+
+std::string AggregationProbePhysicalOperator::describe() const
+{
+    return fmt::format(
+        "{}",
+        fmt::join(
+            aggregationPhysicalFunctions | std::views::transform([](const auto& aggregation) { return aggregation->describe(); }), ", "));
+}
+
 }

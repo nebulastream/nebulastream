@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 #include <DataTypes/DataType.hpp>
 #include <Interface/BufferRef/TupleBufferRef.hpp>
@@ -53,6 +54,7 @@ class ColumnTupleBufferRef final : public TupleBufferRef
     friend class NES::LowerSchemaProvider;
 
 public:
+    [[nodiscard]] std::string describe() const override;
     ColumnTupleBufferRef(const ColumnTupleBufferRef&) = default;
     ColumnTupleBufferRef(ColumnTupleBufferRef&&) = default;
     ~ColumnTupleBufferRef() override = default;
