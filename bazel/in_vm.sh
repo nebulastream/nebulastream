@@ -18,4 +18,12 @@ if [ ! -x /usr/local/bin/in-vm ]; then
         "(--config=remote). For the local Docker daemon, run the target without the -vm suffix." >&2
     exit 1
 fi
-exec /usr/local/bin/in-vm "$@"
+status=0
+/usr/local/bin/in-vm "$@" || status=$?
+# Under bazel coverage: the profiles that run_bats.sh collected in the VM (TEST_UNDECLARED_OUTPUTS_DIR, which in-vm
+# copies back) belong to COVERAGE_DIR.
+if [ -n "${COVERAGE_DIR:-}" ] && [ -d "$TEST_UNDECLARED_OUTPUTS_DIR/profiles" ]; then
+    mv "$TEST_UNDECLARED_OUTPUTS_DIR"/profiles/* "$COVERAGE_DIR/" 2> /dev/null || true
+    rmdir "$TEST_UNDECLARED_OUTPUTS_DIR/profiles"
+fi
+exit $status
