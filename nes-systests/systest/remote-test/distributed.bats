@@ -111,7 +111,10 @@ function setup_distributed() {
 }
 
 docker_systest() {
-  docker compose exec systest systest --log-path $CONTAINER_WORKDIR/systest.log --data /data  --workingDir $CONTAINER_WORKDIR/systest-workdir "$@" >&3
+  # Compose mounts the checkout at $NES_DIR.
+  # The tests and the disable list come from the mount, not from the source paths compiled into the systest binary.
+  docker compose exec systest systest --log-path $CONTAINER_WORKDIR/systest.log --data /data  --workingDir $CONTAINER_WORKDIR/systest-workdir \
+    --testRoot $NES_DIR/nes-systests/ --disableConfigFile $NES_DIR/nes-systests/configs/systest-disable.yaml "$@" >&3
 }
 
 # Inference systests convert ONNX models with the OpenVINO converter. When `ovc` is not
