@@ -1,0 +1,4 @@
+/tmp/python-dist-3b8babf1-f628-44c2-be0b-b7a3c931fa2b/python-files/pyudfs/pyudfs/StreamUDFBench/scalar/stem.py:90: SyntaxWarning: invalid escape sequence '\g'
+  return ccy_exp.sub('\g<1>Y', word)
+{"udf": "converttoeuro", "engine": "flink", "mode": "process", "commit": "13f529ddce", "pyflink": "2.3.0", "python": "3.12.15", "source": "charges_big", "rounds": 2, "cpus": [8, 9, 10, 11, 12, 13, 14, 15], "tiny_s": 6.7256624170113355, "x10_s": 11.326083731022663, "rows_tiny": 44800, "rows_x10": 448000, "ns_per_row": 11409.775084353492}
+{"udf": "log_10", "engine": "flink", "mode": "process", "commit": "13f529ddce", "pyflink": "2.3.0", "python": "3.12.15", "source": "charges_big", "rounds": 2, "cpus": [8, 9, 10, 11, 12, 13, 14, 15], "tiny_s": 6.299125873018056, "x10_s": 10.388765721931122, "rows_tiny": 44800, "rows_x10": 448000, "ns_per_row": 10142.955974486771}
