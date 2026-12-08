@@ -1,0 +1,16 @@
+tabular_titanic        e2e  INLINE     port          0.016 ms/row  (12153/48615 rows, 0.220379685/0.787266529 s)
+tabular_titanic        e2e  IN_PROCESS verbatim      6.904 ms/row  (136/545 rows, 1.149772312/3.973669153 s)
+tabular_titanic        e2e  IN_PROCESS port          0.054 ms/row  (10352/41410 rows, 0.565394624/2.237143146 s)
+tabular_titanic: return code 0, 35 s
+text_sst2              e2e  INLINE     port         40.796 ms/row  (49/198 rows, 2.262722643/8.341384127 s)
+text_sst2              e2e  IN_PROCESS verbatim     44.175 ms/row  (49/196 rows, 2.193905421/8.687607357 s)
+text_sst2              e2e  IN_PROCESS port         57.135 ms/row  (49/196 rows, 2.661717525/11.060626507 s)
+text_sst2: return code 0, 216 s
+text_minilm            e2e  INLINE     port         22.887 ms/row  (12/51 rows, 0.269732177/1.16233503 s)
+text_minilm            e2e  IN_PROCESS verbatim     24.595 ms/row  (12/51 rows, 0.225122996/1.184325463 s)
+text_minilm            e2e  IN_PROCESS port         24.249 ms/row  (12/51 rows, 0.212776917/1.158485988 s)
+text_minilm: return code 0, 111 s
+vision_mobilenet       e2e  INLINE     port         15.402 ms/row  (8/33 rows, 0.256733297/0.641783922 s)
+vision_mobilenet       e2e  IN_PROCESS verbatim      9.575 ms/row  (33/134 rows, 0.401492648/1.368593152 s)
+vision_mobilenet       e2e  IN_PROCESS port         28.719 ms/row  (16/67 rows, 0.523380871/1.988069831 s)
+vision_mobilenet: return code 0, 62 s

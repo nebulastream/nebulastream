@@ -1,0 +1,4 @@
+text_sst2              e2e  INLINE     port         40.095 ms/row  (49/196 rows, 2.2127297/8.106659131 s)
+text_sst2              e2e  IN_PROCESS verbatim     40.622 ms/row  (48/194 rows, 2.151147014/8.082013663 s)
+text_sst2              e2e  IN_PROCESS port         41.435 ms/row  (48/194 rows, 2.12224522/8.171702331 s)
+text_sst2: return code 0, 198 s

@@ -1,0 +1,8 @@
+{"case": "tabular_titanic", "model_ms_per_row": 0.16980854703612308, "rows_input": 17, "inferences": 17634, "seconds": 3.0}
+{"case": "text_sst2", "model_ms_per_row": 41.962756972578866, "rows_input": 14, "inferences": 72, "seconds": 3.0}
+{"case": "text_minilm", "model_ms_per_row": 22.962406755759176, "rows_input": 13, "inferences": 130, "seconds": 3.0}
+{"case": "vision_mobilenet", "model_ms_per_row": 3.7665274956788273, "rows_input": 9, "inferences": 796, "seconds": 3.0}
+{"case": "tabular_titanic", "model_ms_per_row": 0.17060135297354376, "rows_input": 17, "inferences": 17410, "seconds": 3.0}
+{"case": "text_sst2", "model_ms_per_row": 42.441203632772385, "rows_input": 14, "inferences": 71, "seconds": 3.0}
+{"case": "text_minilm", "model_ms_per_row": 23.178425176928823, "rows_input": 13, "inferences": 130, "seconds": 3.0}
+{"case": "vision_mobilenet", "model_ms_per_row": 3.784759171556066, "rows_input": 9, "inferences": 792, "seconds": 3.0}
