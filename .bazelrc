@@ -67,6 +67,8 @@ build:madsim --@rules_rust//rust/settings:extra_rustc_flag=--cfg=madsim
 build:madsim --@rules_rust//rust/settings:extra_rustc_flag=--cfg=tokio_unstable
 
 # --- Python: py_binary tools start with the hermetic interpreter, not the host's python3 -------------------------
+# No implicit __init__.py files (deprecated by rules_python; it warns for every target, external ones too).
+common --incompatible_default_to_explicit_init_py
 # The default bootstrap is a '#!/usr/bin/env python3' script; the Buildbarn runner image has no python3.
 build --@rules_python//python/config_settings:bootstrap_impl=script
 

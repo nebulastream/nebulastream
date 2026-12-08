@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run --script
+#!/usr/bin/env -S uv run --quiet --script
 # /// script
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
@@ -48,9 +48,30 @@ EXCLUDES = [":!*.inc", ":!vcpkg/**"]
 SOURCES = (".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inl")
 
 
-def bazel(*args, capture=True):
-    command = [os.environ.get("BAZEL", "bazel"), *args]
-    result = subprocess.run(command, text=True, stdout=subprocess.PIPE if capture else None)
+# The internal bazel runs without progress and information: the output is clang-tidy's.
+QUIET = ["--noshow_progress", "--ui_event_filters=-info,-progress,-debug,-warning"]
+
+
+def bazel(command, *args):
+    """A quiet bazel command; its stdout and stderr."""
+    return subprocess.run([os.environ.get("BAZEL", "bazel"), command, *QUIET, *args], text=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+
+def failures(stderr):
+    """The source files that clang-tidy could not analyze, with clang's first error for each, from bazel's output; other
+    errors of bazel as they are."""
+    result, current = [], None
+    for line in stderr.splitlines():
+        line = re.sub(r"\x1b\[[0-9;]*m", "", line)
+        match = re.match(r"ERROR: .*: clang-tidy //[^ ]+: (\S+) failed", line)
+        if match:
+            current = [match.group(1), ""]
+            result.append(current)
+        elif current is not None and not current[1] and re.match(r"\S+:\d+:\d+: error: ", line):
+            current[1] = re.sub(r"^\S*?/(?:root|execroot/_main)/", "", line)
+        elif line.startswith("ERROR: ") and "clang-tidy //" not in line and "Build did NOT complete" not in line:
+            result.append([line, ""])
     return result
 
 
@@ -100,8 +121,8 @@ def targets_of(files):
 def build(targets, bazel_flags):
     """Builds the aspect for the targets; the paths of the findings files (from the Build Event Protocol)."""
     with tempfile.NamedTemporaryFile(suffix=".json") as events:
-        status = bazel("build", "--config=tidy", "--keep_going", f"--build_event_json_file={events.name}",
-                       *bazel_flags, "--", *targets, capture=False).returncode
+        result = bazel("build", "--config=tidy", "--keep_going", "--show_result=0",
+                       f"--build_event_json_file={events.name}", *bazel_flags, "--", *targets)
         files, sets = [], {}
         for line in Path(events.name).read_text().splitlines():
             event = json.loads(line)
@@ -111,7 +132,7 @@ def build(targets, bazel_flags):
             for f in named.get("files", []):
                 if f["name"].endswith(".yaml") and ".tidy/" in f["name"]:
                     files.append(Path(*f.get("pathPrefix", []), f["name"]))
-    return status, files
+    return result.returncode, failures(result.stderr), files
 
 
 def source_path(path):
@@ -160,13 +181,12 @@ def main():
         print(f"{BOLD}clang-tidy: every C++ source file of NebulaStream{RESET}")
         targets = ["//..."]
     print()
-    status, files = build(targets, args.bazel_flags)
+    status, failed, files = build(targets, args.bazel_flags)
 
-    findings, seen, missing = [], set(), 0
+    findings, seen = [], set()
     for f in files:
         # A failed clang-tidy run (--keep_going) leaves no file: the bazel output names it.
         if not f.exists():
-            missing += 1
             continue
         document = yaml.safe_load(f.read_text()) if f.stat().st_size else None
         for diagnostic in (document or {}).get("Diagnostics", []) or []:
@@ -192,8 +212,11 @@ def main():
     errors = sum(1 for x in findings if x[4])
     output.append("")
     output.append(f"{BOLD}clang-tidy: {len(findings)} findings, {errors} errors (WarningsAsErrors){RESET}")
-    if status != 0:
-        output.append(f"{RED}clang-tidy itself failed for {missing} files (e.g. a missing header): see the bazel output{RESET}")
+    if failed:
+        output.append(f"{RED}clang-tidy could not analyze {len(failed)} files:{RESET}")
+        output += [f"  {source}" + (f"\n    {error}" if error else "") for source, error in failed]
+    elif status != 0:
+        output.append(f"{RED}bazel failed (exit status {status}): run the build itself for its output{RESET}")
     print("\n".join(output))
     Path(args.report).write_text(re.sub(r"\x1b\[[0-9;]*m", "", "\n".join(output)) + "\n")
     print(f"{BOLD}clang-tidy: report written to {args.report}{RESET}")
@@ -215,7 +238,7 @@ def main():
         if args.fix:
             directory = Path(tempfile.mkdtemp())
             (directory / "fixes.yaml").write_text(yaml.safe_dump(fixes, sort_keys=False))
-            bazel("build", "@llvm_distribution//:bin/clang-apply-replacements", *args.bazel_flags, capture=False)
+            bazel("build", "@llvm_distribution//:bin/clang-apply-replacements", *args.bazel_flags)
             output_base = bazel("info", "output_base").stdout.strip()
             tool = Path(output_base) / "external/+llvm_distribution+llvm_distribution/bin/clang-apply-replacements"
             subprocess.run([str(tool), str(directory)], check=True)
