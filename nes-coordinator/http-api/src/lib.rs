@@ -27,7 +27,8 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use model::error::{CodedError, ErrorCode};
-use model::statement::{Statement, StatementResult};
+use model::format::ResultTable;
+use model::statement::Statement;
 use request_handler::Client;
 use std::io;
 use std::sync::Arc;
@@ -70,7 +71,7 @@ pub async fn serve(
 ///
 /// ```text
 /// POST /sql      body: SQL as plain text
-///                200   the result of the statement as JSON, e.g. {"Workers":[{"host_addr":"localhost:8080", ...}]}
+///                200   the result as one table, e.g. {"kind":"SHOW WORKERS","columns":[{"name":"host_addr"}, ...],"rows":[...]}
 ///                400   {"code":2000,"msg":"invalid query syntax"}
 ///                500   {"code":9999,"msg":"coordinator shut down"}
 /// GET  /health   200   with an empty body
@@ -87,11 +88,11 @@ fn router(client: Client) -> Router {
 async fn handle_sql(
     State(client): State<Client>,
     sql: String,
-) -> Result<Json<StatementResult>, (StatusCode, Json<CodedError>)> {
+) -> Result<Json<ResultTable>, (StatusCode, Json<CodedError>)> {
     client
         .send(Statement::Sql(sql))
         .await
-        .map(Json)
+        .map(|result| Json(ResultTable::from(&result)))
         .map_err(|error| error_reply(&error))
 }
 
@@ -124,6 +125,7 @@ mod tests {
     use axum::http::Request;
     use axum::http::header::CONTENT_TYPE;
     use axum::response::Response;
+    use model::statement::StatementResult;
     use serde_json::{Value, json};
     use tokio::io::AsyncWriteExt;
     use tokio::net::TcpStream;
@@ -161,12 +163,13 @@ mod tests {
 
     #[tokio::test]
     async fn sql_replies_statement_result() {
-        let (response, statement) =
-            post_sql("SHOW WORKERS", Ok(StatementResult::Workers(Vec::new()))).await;
+        let result = StatementResult::Workers(Vec::new());
+        let table = json!(ResultTable::from(&result));
+        let (response, statement) = post_sql("SHOW WORKERS", Ok(result)).await;
         assert!(matches!(statement, Statement::Sql(sql) if sql == "SHOW WORKERS"));
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()[CONTENT_TYPE], "application/json");
-        assert_eq!(json_body(response).await, json!({"Workers": []}));
+        assert_eq!(json_body(response).await, table);
     }
 
     #[tokio::test]

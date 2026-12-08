@@ -39,11 +39,11 @@ teardown() {
 }
 
 query_completed() {
-  [ "$(nes_coordinator_sql 'SHOW QUERIES' | jq -r '.Queries[0].query.state')" = "Completed" ]
+  [ "$(nes_coordinator_sql 'SHOW QUERIES' | jq -r '.rows[0].state')" = "Completed" ]
 }
 
 query_running() {
-  [ "$(nes_coordinator_sql 'SHOW QUERIES' | jq -r '.Queries[0].query.state')" = "Running" ]
+  [ "$(nes_coordinator_sql 'SHOW QUERIES' | jq -r '.rows[0].state')" = "Running" ]
 }
 
 @test "nes-coordinator shows help" {
@@ -68,11 +68,11 @@ query_running() {
   nes_coordinator_start
   run nes_coordinator_sql 'SHOW LOGICAL SOURCES'
   assert_success
-  assert_json_equal '["DEMO"]' "$(echo "$output" | jq '[.LogicalSource[].name]')"
+  assert_json_equal '["DEMO"]' "$(echo "$output" | jq '[.rows[].name]')"
 
   run nes_coordinator_sql 'SHOW WORKERS'
   assert_success
-  assert_json_equal '["localhost:8080"]' "$(echo "$output" | jq '[.Workers[].host_addr]')"
+  assert_json_equal '["localhost:8080"]' "$(echo "$output" | jq '[.rows[].host_addr]')"
 }
 
 @test "a query runs to completion on a remote worker" {
@@ -87,7 +87,7 @@ query_running() {
   nes_coordinator_start --worker-mode remote
   run nes_coordinator_sql 'SHOW WORKERS'
   assert_success
-  assert_json_equal '[]' "$(echo "$output" | jq '[.Workers[].host_addr]')"
+  assert_json_equal '[]' "$(echo "$output" | jq '[.rows[].host_addr]')"
 
   # The test starts the worker without a data address, so nothing listens on the data address of this registration.
   # That is enough, because one worker runs the whole query and no data crosses the network.
@@ -110,7 +110,7 @@ query_running() {
   nes_coordinator_start --catalog memory
   run nes_coordinator_sql 'SHOW LOGICAL SOURCES'
   assert_success
-  assert_json_equal '[]' "$(echo "$output" | jq '[.LogicalSource[].name]')"
+  assert_json_equal '[]' "$(echo "$output" | jq '[.rows[].name]')"
 }
 
 @test "--debug writes debug messages to the log" {
