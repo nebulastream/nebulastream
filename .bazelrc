@@ -66,6 +66,9 @@ build --java_language_version=21 --tool_java_language_version=21
 common --incompatible_default_to_explicit_init_py
 # The default bootstrap is a '#!/usr/bin/env python3' script; the Buildbarn runner image has no python3.
 build --@rules_python//python/config_settings:bootstrap_impl=script
+# The venv of a Python binary at its start, not as a symlink in the runfiles: the Firecracker VMs copy the runfiles
+# without symlinks, and a copied interpreter does not find its standard library.
+build --@rules_python//python/config_settings:venvs_use_declare_symlink=no
 
 # --- Build types, as the CMake build types -----------------------------------------------------------------------
 # Debug (the default): all log levels.
