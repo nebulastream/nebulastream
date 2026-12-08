@@ -102,50 +102,77 @@ SET(
 
 -- 4. Check queries (should be empty initially)
 SHOW QUERIES;
--- Returns: []
+-- Returns: {"command": "SHOW QUERIES", "columns": [...], "rows": []}
 
 -- 5. Submit a query
 SELECT TS FROM ENDLESS INTO SOMESINK;
--- Returns: [{"query_id":"<query-id>"}]
+-- Returns: {"command": "CREATE QUERY", "columns": [...], "rows": [{"id": 1, "state": "Pending", ...}]}
 
 -- 6. View running queries
 SHOW QUERIES;
--- Returns: Array with global and local query instances
--- Query statuses: "Running" | "Registered" | "Started"
+-- Returns: one row per query, see the structure below
+-- Query states: "Pending" | "Started" | "Running" | "Completed" | "Stopped" | "Failed"
 
 -- 7. Filter queries by ID
-SHOW QUERIES WHERE ID = '<query-id>';
+SHOW QUERIES WHERE ID = 1;
 
 -- 8. Drop a query
-DROP QUERY WHERE ID = '<query-id>';
+DROP QUERY WHERE ID = 1;
+-- Returns: {"command": "DROP QUERY", "columns": [...], "rows": [{"id": 1, "state": "Running", ...}]}
 
--- 9. Verify cleanup
+-- 9. Verify cleanup, once the query has stopped
 SHOW QUERIES;
--- Returns: []
+-- Returns: {"command": "SHOW QUERIES", "columns": [...], "rows": []}
 ```
 
 **Expected Response Structure:**
 
+Every statement returns one table.
+`command` is the type of the statement, `columns` lists the columns in order, and each entry of `rows` is an object with one key per column.
+A statement without a match returns the columns and no rows.
+With `-f JSON`, the REPL prints each table as one line of JSON.
+Formatted, e.g., with `jq`, the result of step 6 is:
+
 ```json
 {
-  "query_id": "amazing_stallion",
-  "query_status": "Running",
-  "running": {
-    "formatted": "2025-11-18 15:06:57.377000",
-    "since_epoch": 1763478417377000,
-    "unit": "microseconds"
-  },
-  "started": {
-    "formatted": "2025-11-18 15:06:57.369000",
-    "since_epoch": 1763478417369000,
-    "unit": "microseconds"
-  },
-  "stopped": {
-    "formatted": "1970-01-01 00:00:00.000000",
-    "since_epoch": 0,
-    "unit": "microseconds"
-  }
+  "command": "SHOW QUERIES",
+  "columns": [
+    {
+      "name": "id"
+    },
+    {
+      "name": "name"
+    },
+    {
+      "name": "state"
+    },
+    {
+      "name": "start_timestamp"
+    },
+    {
+      "name": "stop_timestamp"
+    },
+    {
+      "name": "error"
+    },
+    {
+      "name": "sql"
+    }
+  ],
+  "rows": [
+    {
+      "id": 1,
+      "name": "DF69227B-CF1C-415F-BB9F-9B75C125AFFE",
+      "state": "Running",
+      "start_timestamp": "2026-12-08T10:34:49.725Z",
+      "stop_timestamp": null,
+      "error": null,
+      "sql": "SELECT TS FROM ENDLESS INTO SOMESINK"
+    }
+  ]
 }
 ```
+
+With `-f TEXT`, the REPL prints the same columns as a text table, with the timestamps in local time and only the first 60 characters of `sql`.
 
 For distributed, multi-worker deployments, see [NebuLi: Distributed Deployment]({{< ref "Distributed" >}}).
