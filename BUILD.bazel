@@ -24,6 +24,12 @@ exports_files([
 # The shared library of the bats tests (bazel/bats.bzl).
 exports_files(["scripts/testing/distributed_bats_lib.bash"])
 
+# Coverage (bazel/tools/coverage.py): bazel run //:coverage -- [<tests>] [-- <bazel coverage flags>].
+sh_binary(
+    name = "coverage",
+    srcs = ["//bazel:coverage.sh"],
+)
+
 # clang-tidy (bazel/tools/tidy.py): bazel run //:tidy -- [--diff [BASE]] [--fix] [-- <bazel build flags>].
 sh_binary(
     name = "tidy",

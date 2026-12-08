@@ -36,6 +36,9 @@ rust_test(
     # rustc links this test, not cc_binary: it does not get the C++ runtime of every C++ link (link_extra_libs in
     # .bazelrc), which the cxx crate's C++ code needs.
     deps = ["//third_party/libcxx:runtime"],
+    # Not under bazel coverage (.bazelrc): its C++ link brings clang's profile runtime, whose profile the coverage
+    # collection of rules_rust cannot process without Rust's (the coverage toolchain of bazel/rust has none).
+    tags = ["no-coverage"],
 )
 
 cxx_bridge(

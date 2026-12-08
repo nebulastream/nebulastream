@@ -89,6 +89,20 @@ build:benchmark --compilation_mode=opt --copt=-DNO_ASSERT --copt=-march=native -
 
 test --test_output=errors
 
+# --- Coverage (bazel coverage), as the CI's CODE_COVERAGE: clang's source-based coverage of NebulaStream's C++ code ----
+# One lcov report of all tests (bazel-out/_coverage/_coverage_report.dat), converted with llvm-cov. Not the Rust crates
+# (the CI's coverage has none): rustc's coverage uses rustc's LLVM, whose profile data clang's runtime cannot read; with
+# them, the instrumentation would mix both (bazel/rust: the toolchain for coverage).
+# Instrumented: NebulaStream's C++ sources only (the toolchain's coverage feature has no compile flags, MODULE.bazel), as
+# the CI's add_code_coverage_all_targets, with atomic counters (multi-threaded code underflowed them). --instrumentation_filter
+# selects the targets of the report and of rules_rust.
+coverage --per_file_copt=^//nes-.*,-.*/rust/.*@-fprofile-instr-generate,-fcoverage-mapping,-fprofile-update=atomic
+coverage --combined_report=lcov
+# Tests whose coverage collection cannot work (tag no-coverage): Rust tests that link C++ code.
+coverage --test_tag_filters=-no-coverage
+coverage --experimental_generate_llvm_lcov
+coverage --instrumentation_filter=^//nes-,-^//nes-common/rust/spdlog-bindings:spdlog_bindings$,-^//nes-coordinator/(bridge:coordinator_bridge|controller:|migration:|model:|request-handler:|simulation:),-^//nes-frontend/nebucli:nebucli$,-^//nes-network/network:nes_network$,-^//nes-network/network-bindings:nes_network_bindings$,-^//nes-physical-operators/rust/
+
 # --- clang-tidy ------------------------------------------------------------------------------------------------------
 # The findings of every C++ source file of NebulaStream (bazel/tidy/tidy.bzl); bazel/tools/tidy.py builds and reports.
 build:tidy --aspects=//bazel/tidy:tidy.bzl%clang_tidy

@@ -28,6 +28,10 @@ bazel_dep(name = "toolchains_llvm", version = "1.13.0")
 llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
 llvm.toolchain(
     name = "llvm_toolchain",
+    # No coverage flags in the toolchain's coverage feature: Bazel enables it for every target under bazel coverage,
+    # whatever --instrumentation_filter says, and every library would be instrumented. .bazelrc adds them to
+    # NebulaStream's sources (coverage --per_file_copt); the link flags (the profile runtime) stay.
+    coverage_compile_flags = {"": []},
     llvm_version = "22.1.2",
     # The toolchain's binaries are Linux x86_64's (@llvm_distribution, below): also on other hosts, e.g. a Mac that builds with
     # --config=remote.
