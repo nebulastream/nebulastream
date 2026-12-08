@@ -50,9 +50,9 @@ rust::Box<Bridge::Coordinator> startCoordinator(const Cluster::Config& config)
             Bridge::CatalogBackend::Memory,
             config.mode,
             std::make_unique<Bridge::PlannerBridge>(config.optimizerConfig, config.mode),
-            /// The explain check compares the lines of a printed plan with the expected lines of a test.
-            /// JSON would return the plan as one string with escaped line breaks, so the comparison would fail.
-            Bridge::OutputFormat::Text);
+            /// The explain check reads the plan from the JSON table.
+            /// The text table draws a border around the plan.
+            Bridge::OutputFormat::Json);
     }
     catch (const rust::Error& error)
     {

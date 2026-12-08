@@ -64,7 +64,10 @@ pub enum ParsedStatement {
     DropMlModel(DropMlModel),
 }
 
-#[derive(Clone, Debug, serde::Serialize)]
+/// The typed reply to a statement, for callers inside the process.
+/// It does not implement `Serialize`, because a client that parses one JSON shape per variant needs a release for every new statement.
+/// A frontend prints the reply as a [`ResultTable`](crate::format::ResultTable).
+#[derive(Clone, Debug)]
 pub enum StatementResult {
     CreatedLogicalSource(logical::Model),
     CreatedPhysicalSource(physical::Model),
@@ -111,7 +114,7 @@ pub enum Until {
 
 /// A terminated query satisfies every condition, so the caller checks the states of the rows.
 /// A dropped query that was deleted has no row.
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug)]
 pub struct Watched {
     pub rows: Vec<QueryWithFragments>,
     /// The timeout passed before the condition held, and the rows are as last read.

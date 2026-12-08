@@ -23,10 +23,12 @@
 #include <string>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 #include <nes-coordinator-bridge/coordinator.h>
+#include <rfl/json/read.hpp>
 
 #include <Model/Expectation.hpp>
 #include <Model/RunnableTestFile.hpp>
@@ -85,6 +87,18 @@ Verdict checkFailed(const Bridge::StatementOutcome& outcome, const Expectation& 
     return Success{};
 }
 
+/// The JSON result of an `EXPLAIN` statement, e.g., `{"kind": "EXPLAIN", "columns": [{"name": "plan"}], "rows": [{"plan": "SINK(OUT)"}]}`.
+/// The check reads only the plan, so the other fields have no member.
+struct ExplainRow
+{
+    std::string plan;
+};
+
+struct ExplainTable
+{
+    std::vector<ExplainRow> rows;
+};
+
 /// Restores prefixed names first, e.g., `FILTER_STREAM` back to `stream`.
 Verdict checkExplain(const Bridge::StatementOutcome& outcome, const ExpectedPlan& expected, const OriginalNames& originalNames)
 {
@@ -92,12 +106,17 @@ Verdict checkExplain(const Bridge::StatementOutcome& outcome, const ExpectedPlan
     {
         return checkFailed(outcome, Expectation{expected});
     }
-    auto actual = restoreNames(std::string{outcome.result}, originalNames);
-    if (hasExplainRegexTags(expected.lines))
+    if (const auto table = rfl::json::read<ExplainTable>(std::string{outcome.result}); table and table->rows.size() == 1)
     {
-        return runCheck(ExplainRegexCheck{.expected = expected.lines, .actual = std::move(actual)});
+        auto actual = restoreNames(table->rows.front().plan, originalNames);
+        if (hasExplainRegexTags(expected.lines))
+        {
+            return runCheck(ExplainRegexCheck{.expected = expected.lines, .actual = std::move(actual)});
+        }
+        return runCheck(ExplainLinesCheck{.expected = expected.lines, .actual = std::move(actual)});
     }
-    return runCheck(ExplainLinesCheck{.expected = expected.lines, .actual = std::move(actual)});
+    return std::unexpected{
+        Mismatch{fmt::format("the result of the explain statement is not a table with one plan: {}", std::string{outcome.result})}};
 }
 
 Verdict checkRows(const RewrittenQuery& query, const ExpectedRows& expected)

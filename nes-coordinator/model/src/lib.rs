@@ -46,7 +46,7 @@
 
 pub mod database;
 pub mod error;
-mod format;
+pub mod format;
 pub mod identifier;
 pub mod ml_model;
 pub mod name;
