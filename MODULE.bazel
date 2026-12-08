@@ -279,9 +279,12 @@ rust.toolchain(
     # rust-toolchain.toml asks for "nightly"; this is the nightly of rustc 1.101.0-nightly (2026-10-20).
     # The standard library for aarch64 too (--config=arm64).
     extra_target_triples = ["aarch64-unknown-linux-gnu"],
+    # rustfmt of its own nightly, with that nightly's libraries (//:format): the nightly above has no rustfmt, and its
+    # tools repository pairs an older rustfmt with the newer librustc_driver (undefined symbols).
+    rustfmt_version = "nightly/2026-10-14",
     versions = ["nightly/2026-10-21"],
 )
-use_repo(rust, "rust_linux_x86_64__x86_64-unknown-linux-gnu__nightly_tools", "rust_toolchains")
+use_repo(rust, "rust_linux_x86_64__x86_64-unknown-linux-gnu__nightly_tools", "rust_toolchains", "rustfmt_nightly-2026-10-14__x86_64-unknown-linux-gnu_tools")
 
 # First the toolchains with a sanitized standard library (the ASan and TSan variants of the tests, bazel/rust), then
 # rules_rust's.
