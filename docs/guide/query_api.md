@@ -249,9 +249,9 @@ supported. Only standard output is ingested; standard error remains available fo
 ```sql
 CREATE PHYSICAL SOURCE FOR metrics TYPE Process SET(
   'localhost:8080' AS "SOURCE"."HOST",
-  'grep -E "^(Rss|Pss):" "/proc/$pid/smaps_rollup" | tr -s " :" "," | cut -d, -f1,2' AS "SOURCE".COMMAND,
-  1000 AS "SOURCE".REFRESH_INTERVAL_MS,
-  100 AS "SOURCE".FLUSH_INTERVAL_MS,
+  'grep -E "^(Rss|Pss):" "/proc/$pid/smaps_rollup" | tr -s " :" "," | cut -d, -f1,2' AS PROCESS_SOURCE.COMMAND,
+  1000 AS PROCESS_SOURCE.REFRESH_INTERVAL_MS,
+  100 AS PROCESS_SOURCE.FLUSH_INTERVAL_MS,
   'CSV' AS INPUT_FORMATTER."TYPE"
 );
 ```
