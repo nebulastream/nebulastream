@@ -20,6 +20,8 @@ use coordinator_bridge::{
 use http_api::serve;
 use serde_json::Value;
 use std::net::SocketAddr;
+use std::panic::resume_unwind;
+use std::thread;
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::runtime::Runtime;
@@ -86,7 +88,12 @@ pub extern "C" fn coordinator_main() -> i32 {
         // The entry point does that before it calls into Rust.
         unsafe { coordinator_enable_debug_logging() };
     }
-    match run(&args) {
+    // The runtime runs on a second thread, and the main thread waits for it in a join.
+    // Linux delivers SIGTERM to the main thread, and ThreadSanitizer runs the handler only when that thread next calls libc.
+    // A main thread inside the runtime sleeps without a libc call, so a ThreadSanitizer build would never stop.
+    // The join is a libc call, and the handler runs during it.
+    let result = thread::scope(|scope| scope.spawn(|| run(&args)).join());
+    match result.unwrap_or_else(|panic| resume_unwind(panic)) {
         Ok(()) => 0,
         Err(error) => {
             eprintln!("Error: {error:#}");
