@@ -162,8 +162,12 @@ def main():
     print()
     status, files = build(targets, args.bazel_flags)
 
-    findings, seen = [], set()
+    findings, seen, missing = [], set(), 0
     for f in files:
+        # A failed clang-tidy run (--keep_going) leaves no file: the bazel output names it.
+        if not f.exists():
+            missing += 1
+            continue
         document = yaml.safe_load(f.read_text()) if f.stat().st_size else None
         for diagnostic in (document or {}).get("Diagnostics", []) or []:
             message = diagnostic["DiagnosticMessage"]
@@ -189,7 +193,7 @@ def main():
     output.append("")
     output.append(f"{BOLD}clang-tidy: {len(findings)} findings, {errors} errors (WarningsAsErrors){RESET}")
     if status != 0:
-        output.append(f"{RED}clang-tidy itself failed for some files (e.g. a missing header): see the bazel output{RESET}")
+        output.append(f"{RED}clang-tidy itself failed for {missing} files (e.g. a missing header): see the bazel output{RESET}")
     print("\n".join(output))
     Path(args.report).write_text(re.sub(r"\x1b\[[0-9;]*m", "", "\n".join(output)) + "\n")
     print(f"{BOLD}clang-tidy: report written to {args.report}{RESET}")
