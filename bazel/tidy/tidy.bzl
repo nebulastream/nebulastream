@@ -82,11 +82,14 @@ def _flags(ctx, source, compilation_context, cc_toolchain, feature_configuration
         # The include paths of external repositories (feature external_include_paths) are system includes too.
         system_include_directories = depset(transitive = [compilation_context.system_includes, compilation_context.external_includes]),
         framework_include_directories = compilation_context.framework_includes,
-        # The target's own local_defines are not in its CcInfo.
+        # The target's own local_defines are not in its CcInfo; Bazel tokenizes them as a shell would (\" -> ").
         preprocessor_defines = depset(
             [
-                ctx.expand_make_variables("local_defines", ctx.expand_location(define, getattr(ctx.rule.attr, "data", [])), {})
+                token
                 for define in getattr(ctx.rule.attr, "local_defines", [])
+                for token in ctx.tokenize(
+                    ctx.expand_make_variables("local_defines", ctx.expand_location(define, getattr(ctx.rule.attr, "data", [])), {}),
+                )
             ],
             transitive = [compilation_context.defines, compilation_context.local_defines],
         ),
