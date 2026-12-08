@@ -12,6 +12,7 @@
 
 load("//bazel:bats.bzl", "nes_bats_test")
 load("//bazel:sanitizers.bzl", "sanitizer_variants")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 
 exports_files([
     "Cargo.toml",
@@ -22,6 +23,23 @@ exports_files([
 
 # The shared library of the bats tests (bazel/bats.bzl).
 exports_files(["scripts/testing/distributed_bats_lib.bash"])
+
+# scripts/format.sh with the tools of the build: bazel run //:format (check), bazel run //:format -- -i (fix).
+sh_binary(
+    name = "format",
+    srcs = ["//bazel:format.sh"],
+    data = [
+        "@llvm_distribution//:bin/clang-format",
+        "@rules_python//python/bin:python",
+        "@rustfmt_nightly-2026-10-14__x86_64-unknown-linux-gnu_tools//:rustfmt",
+        "@rustfmt_nightly-2026-10-14__x86_64-unknown-linux-gnu_tools//:rustfmt_bin",
+    ],
+    env = {
+        "FORMAT_CLANG_FORMAT": "$(rlocationpath @llvm_distribution//:bin/clang-format)",
+        "FORMAT_PYTHON": "$(rlocationpath @rules_python//python/bin:python)",
+        "FORMAT_RUSTFMT": "$(rlocationpath @rustfmt_nightly-2026-10-14__x86_64-unknown-linux-gnu_tools//:rustfmt_bin)",
+    },
+)
 
 # Checks the Docker identities that the library derives for every bats suite (CMakeLists.txt, add_e2e_test).
 nes_bats_test(
