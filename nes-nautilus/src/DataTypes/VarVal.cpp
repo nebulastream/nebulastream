@@ -339,81 +339,43 @@ nautilus::val<std::ostream>& operator<<(nautilus::val<std::ostream>& os, const V
             this->value); \
     }
 
-/// With div, we might have a problem if we divide by 0 even though the VarVal is null. To handle this special case,
-/// we create a custom method for this and do not use the #define for the other binary operators
+/// The divisor of / and % with a nullable operand: a zero that is not null fails, a zero that is null becomes 1 (the result is
+/// null anyway). It depends on the divisor's type only, so it is not part of the visit of both operands.
+VarVal VarVal::nonZeroDivisor(void (*onZero)()) const
+{
+    return std::visit(
+        [this, onZero]<typename T>(const T& divisor)
+        {
+            if constexpr (requires(T typed) { nautilus::select(typed == T{0}, T{1}, typed); })
+            {
+                if (divisor == T{0} and not isNull())
+                {
+                    nautilus::invoke(onZero);
+                }
+                return VarVal{nautilus::select(divisor == T{0}, T{1}, divisor), nullable, null};
+            }
+            else
+            {
+                return *this;
+            }
+        },
+        value);
+}
+
 VarVal VarVal::operator/(const VarVal& other) const
 {
-    return std::visit(
-        [leftIsNullable = this->isNullable(),
-         rightIsNullable = other.isNullable(),
-         leftIsNull = this->isNull(),
-         rightIsNull = other.isNull()]<typename LHS, typename RHS>(const LHS& lhsVal, const RHS& rhsVal)
-        {
-            if constexpr (requires(LHS l, RHS r) { l / r; })
-            {
-                if (leftIsNullable or rightIsNullable)
-                {
-                    if (rhsVal == RHS{0} and not rightIsNull)
-                    {
-                        nautilus::invoke(+[] { throw ArithmeticalError("Can not divide by zero!"); });
-                    }
-
-                    /// Using safe denominator if it is zero and rhs is null
-                    const auto safeDenominator = nautilus::select(rhsVal == RHS{0}, RHS{1}, rhsVal);
-                    using ResultType = decltype(lhsVal / rhsVal);
-                    const auto newValue = nautilus::select(leftIsNull or rightIsNull, ResultType{0}, lhsVal / safeDenominator);
-                    return VarVal{newValue, true, leftIsNull or rightIsNull};
-                }
-                return VarVal{lhsVal / rhsVal, false, false};
-            }
-            else
-            {
-                throw UnknownOperation(
-                    std::string("VarVal operation not implemented: ") + " " + +" " + typeid(LHS).name() + " " + typeid(RHS).name());
-                return VarVal{lhsVal, true, true};
-            }
-        },
-        this->value,
-        other.value);
+    return divideBy(
+        isNullable() or other.isNullable() ? other.nonZeroDivisor(+[] { throw ArithmeticalError("Can not divide by zero!"); }) : other);
 }
 
-/// With mod, we might have a problem if we modulo by 0 even though the VarVal is null. To handle this special case,
-/// we create a custom method for this and do not use the #define for the other binary operators
 VarVal VarVal::operator%(const VarVal& other) const
 {
-    return std::visit(
-        [leftIsNullable = this->isNullable(),
-         rightIsNullable = other.isNullable(),
-         leftIsNull = this->isNull(),
-         rightIsNull = other.isNull()]<typename LHS, typename RHS>(const LHS& lhsVal, const RHS& rhsVal)
-        {
-            if constexpr (requires(LHS l, RHS r) { l % r; })
-            {
-                if (leftIsNullable or rightIsNullable)
-                {
-                    if (rhsVal == RHS{0} and not rightIsNull)
-                    {
-                        nautilus::invoke(+[] { throw ArithmeticalError("Can not modulo by zero!"); });
-                    }
-
-                    /// Using safe denominator if it is zero and rhs is null
-                    const auto safeDenominator = nautilus::select(rhsVal == RHS{0}, RHS{1}, rhsVal);
-                    using ResultType = decltype(lhsVal % rhsVal);
-                    const auto newValue = nautilus::select(leftIsNull or rightIsNull, ResultType{0}, lhsVal % safeDenominator);
-                    return VarVal{newValue, true, leftIsNull or rightIsNull};
-                }
-                return VarVal{lhsVal % rhsVal, false, false};
-            }
-            else
-            {
-                throw UnknownOperation(
-                    std::string("VarVal operation not implemented: ") + " " + +" " + typeid(LHS).name() + " " + typeid(RHS).name());
-                return VarVal{lhsVal, true, true};
-            }
-        },
-        this->value,
-        other.value);
+    return moduloBy(
+        isNullable() or other.isNullable() ? other.nonZeroDivisor(+[] { throw ArithmeticalError("Can not modulo by zero!"); }) : other);
 }
+
+DEFINE_OPERATOR_VAR_VAL_BINARY(divideBy, /);
+DEFINE_OPERATOR_VAR_VAL_BINARY(moduloBy, %);
 
 /// Defining operations on VarVal. In the macro, we use std::variant and std::visit to automatically call the already
 /// existing operations on the underlying nautilus::val<> data types.

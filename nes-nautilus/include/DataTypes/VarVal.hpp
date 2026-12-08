@@ -189,6 +189,11 @@ protected:
 
     /// NOLINTEND(google-explicit-constructor)
     detail::var_val_t value;
+    /// The divisor of / and %, and the operators on it.
+    [[nodiscard]] VarVal nonZeroDivisor(void (*onZero)()) const;
+    VarVal divideBy(const VarVal& divisor) const;
+    VarVal moduloBy(const VarVal& divisor) const;
+
     nautilus::val<bool> null;
     bool nullable; /// Allows us to not run the null code parts, if the VarVal is not nullable
 };
