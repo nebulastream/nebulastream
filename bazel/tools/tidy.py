@@ -17,11 +17,11 @@
 
 """clang-tidy with Bazel, in the modes of the CMake targets (cmake/ClangTidy.cmake, scripts/tidy.sh):
 
-    bazel/tools/tidy.py                       # full: every C++ source file of NebulaStream (tidy-full)
-    bazel/tools/tidy.py --diff                # the uncommitted changes, findings in changed lines only (tidy-diff)
-    bazel/tools/tidy.py --diff origin/main    # the branch (tidy-diff-to-main)
-    bazel/tools/tidy.py --diff --fix          # and apply the fixes (tidy-diff-fix)
-    bazel/tools/tidy.py --diff -- --config=remote    # flags after -- go to bazel
+    bazel run //:tidy                         # full: every C++ source file of NebulaStream (tidy-full)
+    bazel run //:tidy -- --diff               # the uncommitted changes, findings in changed lines only (tidy-diff)
+    bazel run //:tidy -- --diff origin/main   # the branch (tidy-diff-to-main)
+    bazel run //:tidy -- --diff --fix         # and apply the fixes (tidy-diff-fix)
+    bazel run //:tidy -- --diff -- --config=remote    # flags after the second -- go to bazel build
 
 The aspect of bazel/tidy/tidy.bzl (--config=tidy) runs clang-tidy per source file and keeps every finding, cached; this
 script builds it for the targets in question and decides what counts: in full mode every finding (a header's once), in
@@ -137,7 +137,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--diff", nargs="?", const="HEAD", metavar="BASE", help="the changes against BASE (default HEAD)")
     parser.add_argument("--fix", action="store_true", help="apply the fixes of the findings")
-    parser.add_argument("--report", default="clang-tidy-report.txt", help="the output without colors")
+    parser.add_argument("--report", default="bazel-bin/clang-tidy-report.txt", help="the output without colors")
     parser.add_argument("--export-fixes", help="write the fixes of the findings (YAML)")
     parser.add_argument("bazel_flags", nargs="*", help="flags for bazel build (after --)")
     args = parser.parse_args()

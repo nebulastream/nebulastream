@@ -19,3 +19,5 @@ sh_binary(
     srcs = ["run_clang_tidy.sh"],
     visibility = ["//visibility:public"],
 )
+
+exports_files(["tidy.sh"])
