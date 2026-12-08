@@ -87,6 +87,11 @@ build:benchmark --compilation_mode=opt --copt=-DNO_ASSERT --copt=-march=native -
 
 test --test_output=errors
 
+# --- clang-tidy ------------------------------------------------------------------------------------------------------
+# The findings of every C++ source file of NebulaStream (bazel/tidy/tidy.bzl); bazel/tools/tidy.py builds and reports.
+build:tidy --aspects=//bazel/tidy:tidy.bzl%clang_tidy
+build:tidy --output_groups=clang_tidy
+
 # The git commit for BuildInfo.hpp; only stamped targets (stamp = 1) read it.
 build --workspace_status_command=bazel/workspace_status.sh
 
