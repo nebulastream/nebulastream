@@ -737,6 +737,16 @@ oci.pull(
     image = "docker.io/library/eclipse-mosquitto",
     platforms = ["linux/amd64"],
 )
+# uv of the connection tests' runner image (bazel/conntest), the version of the development image
+# (docker/dependency/Development.dockerfile).
+http_archive(
+    name = "uv_linux_x86_64",
+    build_file_content = 'exports_files(["uv"])',
+    sha256 = "3665ffb6c429c31ad6c778ac0489b7746e691acf025cf530b3510b2f9b1660ff",
+    strip_prefix = "uv-x86_64-unknown-linux-musl",
+    url = "https://github.com/astral-sh/uv/releases/download/0.9.5/uv-x86_64-unknown-linux-musl.tar.gz",
+)
+
 # The services of the connection tests (nes-plugins/Sinks/KafkaSink/conn-test/compose.yaml,
 # nes-conn-test/runner/toxiproxy.compose.yaml), for the Firecracker VMs (bazel/conn_test.bzl).
 oci.pull(

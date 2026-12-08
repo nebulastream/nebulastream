@@ -80,3 +80,18 @@ exports_files([
 
 # The sanitizer variants of the tests above (bazel/sanitizers.bzl).
 sanitizer_variants()
+
+# The uv workspace of the connection tests' runner (bazel/conn_test.bzl): `uv run` in the runner container reads them.
+filegroup(
+    name = "uv_workspace",
+    srcs = [
+        "pyproject.toml",
+        "uv.lock",
+        "//nes-plugins/Sinks/KafkaSink:conn-test",
+        "//nes-plugins/Sinks/MQTTSink:conn-test",
+        "//nes-plugins/Sinks/TCPSink:conn-test",
+        "//nes-plugins/Sources/MQTTSource:conn-test",
+        "//nes-plugins/Sources/TCPSource:conn-test",
+    ],
+    visibility = ["//visibility:public"],
+)

@@ -10,17 +10,128 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
+load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "pkg_mklink")
+load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:defs.bzl", "py_binary")
+load(":runner.bzl", "venv_files")
 
-# The battery of a connector in a Firecracker VM, without the runner container (run_conntest.py, bazel/conn_test.bzl):
-# the packages of the runner's venv (uv.lock, as //nes-conn-test:conntest-runner-tests).
+# The battery of a connector in a Firecracker VM (run_conntest.py, bazel/conn_test.bzl): `conntest run` with the
+# runner image below.
 py_binary(
     name = "run_conntest",
     srcs = ["run_conntest.py"],
     visibility = ["//visibility:public"],
-    deps = [
+)
+
+# The runner image of the connection tests (`conntest run --image`): the runtime base image, in which NES's binaries
+# run (the harness), with Python and the runner's venv (uv.lock, as @conntest_pip), and uv: the runner calls
+# `uv run --frozen --all-packages pytest` with the venv of UV_PROJECT_ENVIRONMENT, which has every package already,
+# so uv installs nothing (the Firecracker VMs have no network). The repo and the harness are mounts.
+venv_files(
+    name = "runner_venv_files",
+    packages = [
         "@conntest_pip//confluent_kafka",
         "@conntest_pip//paho_mqtt",
         "@conntest_pip//pytest",
     ],
+    python = "opt/conntest/python",
+    venv = "opt/conntest/venv",
 )
+
+write_file(
+    name = "pyvenv_cfg",
+    out = "pyvenv.cfg",
+    content = [
+        "home = /opt/conntest/python/bin",
+        "include-system-site-packages = false",
+        "",
+    ],
+)
+
+pkg_files(
+    name = "runner_venv_cfg",
+    srcs = [":pyvenv_cfg"],
+    prefix = "opt/conntest/venv",
+)
+
+# pytest's console script, as an installer writes it (the venv's packages are copied, without their scripts).
+write_file(
+    name = "pytest_script",
+    out = "pytest",
+    content = [
+        "#!/opt/conntest/venv/bin/python",
+        "import sys",
+        "from pytest import console_main",
+        "sys.exit(console_main())",
+        "",
+    ],
+)
+
+pkg_files(
+    name = "runner_venv_scripts",
+    srcs = [":pytest_script"],
+    attributes = pkg_attributes(mode = "0755"),
+    prefix = "opt/conntest/venv/bin",
+)
+
+[
+    pkg_mklink(
+        name = "runner_venv_" + name,
+        link_name = "opt/conntest/venv/bin/" + name,
+        target = "/opt/conntest/python/bin/python3",
+    )
+    for name in ["python", "python3", "python3.13"]
+]
+
+pkg_files(
+    name = "runner_uv",
+    srcs = ["@uv_linux_x86_64//:uv"],
+    attributes = pkg_attributes(mode = "0755"),
+    prefix = "usr/local/bin",
+)
+
+pkg_tar(
+    name = "runner_layer",
+    srcs = [
+        ":runner_uv",
+        ":runner_venv_cfg",
+        ":runner_venv_files",
+        ":runner_venv_python",
+        ":runner_venv_python3",
+        ":runner_venv_python3.13",
+        ":runner_venv_scripts",
+    ],
+)
+
+oci_image(
+    name = "runner_image",
+    base = "@nes_runtime_base_linux_amd64",
+    env = {
+        # The harness's profiles under bazel coverage (an instrumented build; others ignore it): relative to its
+        # working directory, the runner's directory in the mounted repo, where run_conntest.sh collects them.
+        "LLVM_PROFILE_FILE": "conntest-profiles/%h-%p-%m.profraw",
+        "UV_OFFLINE": "1",
+        "UV_PROJECT_ENVIRONMENT": "/opt/conntest/venv",
+        "UV_PYTHON_DOWNLOADS": "never",
+    },
+    tars = [":runner_layer"],
+)
+
+oci_load(
+    name = "runner_load",
+    image = ":runner_image",
+    repo_tags = ["nes-conntest-runner:bazel"],
+    tags = ["manual"],
+)
+
+filegroup(
+    name = "runner_tarball",
+    srcs = [":runner_load"],
+    output_group = "tarball",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
+
+exports_files(["run.sh"])
