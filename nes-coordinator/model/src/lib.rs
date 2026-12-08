@@ -46,7 +46,7 @@
 
 pub mod database;
 pub mod error;
-mod format;
+pub mod format;
 pub mod identifier;
 pub mod ml_model;
 pub mod name;
@@ -63,7 +63,7 @@ pub mod worker;
 
 use anyhow::Result;
 use sea_orm::entity::prelude::*;
-use sea_orm::{Condition, ConnectionTrait};
+use sea_orm::{Condition, ConnectionTrait, Iterable, QueryOrder};
 use serde::{Deserialize, Serialize};
 use strum::Display;
 
@@ -72,11 +72,16 @@ pub trait IntoCondition {
     fn to_condition(&self) -> Condition;
 }
 
+/// Reads the matching rows in the order of their primary key, because SQL guarantees no order without an `ORDER BY`.
 pub(crate) async fn get_all<E: EntityTrait>(
     filter: &impl IntoCondition,
     conn: &impl ConnectionTrait,
 ) -> Result<Vec<E::Model>, DbErr> {
-    E::find().filter(filter.to_condition()).all(conn).await
+    let select = E::find().filter(filter.to_condition());
+    E::PrimaryKey::iter()
+        .fold(select, |select, key| select.order_by_asc(key.into_column()))
+        .all(conn)
+        .await
 }
 
 pub(crate) async fn drop_all<E: EntityTrait>(
