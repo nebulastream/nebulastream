@@ -64,7 +64,9 @@ pub enum ParsedStatement {
     DropMlModel(DropMlModel),
 }
 
-#[derive(Clone, Debug, serde::Serialize)]
+/// The typed reply to a statement, for callers inside the process.
+/// Frontends can print the reply as a [`ResultTable`](crate::format::ResultTable).
+#[derive(Clone, Debug)]
 pub enum StatementResult {
     CreatedLogicalSource(logical::Model),
     CreatedPhysicalSource(physical::Model),
@@ -97,7 +99,7 @@ pub struct Wait {
     pub timeout: Option<Duration>,
 }
 
-/// The condition on the selected queries that releases the reply of a watch.
+/// The condition on the selected queries that releases a watch's reply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Until {
     /// Every query is running or has terminated.
@@ -111,7 +113,7 @@ pub enum Until {
 
 /// A terminated query satisfies every condition, so the caller checks the states of the rows.
 /// A dropped query that was deleted has no row.
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug)]
 pub struct Watched {
     pub rows: Vec<QueryWithFragments>,
     /// The timeout passed before the condition held, and the rows are as last read.
