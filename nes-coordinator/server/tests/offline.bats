@@ -156,5 +156,5 @@ query_running() {
   nes_coordinator_start --catalog memory -- --worker.query_engine.number_of_worker_threads=2
   run nes_coordinator_sql 'SHOW WORKERS'
   assert_success
-  assert_json_equal '{"WORKER.QUERY_ENGINE.NUMBER_OF_WORKER_THREADS":"2"}' "$(echo "$output" | jq '.Workers[0].config')"
+  assert_json_equal '{"WORKER.QUERY_ENGINE.NUMBER_OF_WORKER_THREADS":"2"}' "$(echo "$output" | jq '.rows[0].config')"
 }
