@@ -245,6 +245,7 @@ The `-t`/`--testLocations` flag accepts one or more values, each of which can be
 - Multiple locations at once: `-t dir1 dir2 /path/to/test.test`
 
 By default, the systest runner discovers tests in `nes-systests/` (recursively). Passing directories via `-t` replaces that default, so `-t dirA dirB` discovers in `dirA` and `dirB` only.
+Test names, and the names of their sources and sinks, are relative to that directory, the test root. `--testRoot <dir>` sets it, e.g. for a systest binary that runs outside its build tree.
 
 Tests can also be filtered by group (`-g group1 group2`, `-e excludedGroup`).
 Tests can be run with specific configuration settings (`-- --worker.total_memory_in_bytes=128MiB`).
