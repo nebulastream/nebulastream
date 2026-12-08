@@ -54,9 +54,10 @@ SANITIZERS = {
         copts = ["-fsanitize=undefined", "-fno-sanitize=alignment"],
         linkopts = ["-fsanitize=undefined", "-fno-sanitize=alignment"],
         per_file_copts = [
-            # OpenVINO without UBSan (openvino-ubsan.cmake): its CPU plugin calls JIT code through function pointers, and
-            # -fsanitize=function reads a signature before the target, outside the JIT code's page.
-            "external/.archive_with_submodules.openvino/.*@-fno-sanitize=undefined",
+            # OpenVINO without the function check: its CPU plugin calls JIT code through function pointers, and
+            # -fsanitize=function reads a signature before the target, outside the JIT code's page (a SEGV). The CI
+            # builds OpenVINO without UBSan at all (openvino-ubsan.cmake).
+            "external/.archive_with_submodules.openvino/.*@-fno-sanitize=function",
             # LLVM as with LLVM_USE_SANITIZER=Undefined (llvm-ubsan.cmake): without the vptr and function checks.
             "external/.llvm_configure.llvm-project/.*@-fno-sanitize=vptr,-fno-sanitize=function",
         ],
