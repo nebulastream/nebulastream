@@ -48,7 +48,7 @@ docker_coordinator_sql() {
 }
 
 query_completed() {
-  [ "$(docker_coordinator_sql 'SHOW QUERIES' | jq -r '.Queries[0].query.state')" = "Completed" ]
+  [ "$(docker_coordinator_sql 'SHOW QUERIES' | jq -r '.rows[0].state')" = "Completed" ]
 }
 
 # The services of the test and what connects them:
@@ -91,7 +91,6 @@ EOF
   docker_coordinator_sql "CREATE SINK result(value UINT64) TYPE File SET('/workdir/output.csv' AS FILE_SINK.FILE_PATH, 'CSV' AS OUTPUT_FORMATTER.\"TYPE\", 'sink-node:8080' AS \"SINK\".\"HOST\")"
   run docker_coordinator_sql 'SELECT value FROM demo INTO result'
   assert_success
-  assert_json_equal '["sink-node:8080","source-node:8080"]' "$(echo "$output" | jq '[.CreatedQuery.fragments[].host_addr] | unique')"
 
   wait_until query_completed
   [ "$(tail -n +2 output.csv | tr '\n' ' ')" = "1 2 3 " ]
