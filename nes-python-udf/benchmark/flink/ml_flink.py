@@ -157,6 +157,7 @@ def main():
     parser.add_argument("--max-bytes", type=float, default=300e6)
     parser.add_argument("--scratch", default="/dev/shm/flink-ml")
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--profile", action="store_true", help="e2e: time pre, model and post inside the UDF (stage_ms_per_row)")
     parser.add_argument("cases", nargs="+")
     arguments = parser.parse_args()
     # Thread mode: the CPython that PEMJA embeds in the TaskManager JVM sees the venv only through PYTHONPATH (see udfbench_flink.py).
@@ -170,7 +171,10 @@ def main():
             rows, expected, direct_s = usable_rows(case)
             line_bytes = sum(len(",".join(csv_value(case, i, v) for i, v in enumerate(r))) + 1 for r in rows) / len(rows)
             large = max(16, min(int(arguments.seconds / max(direct_s, 2e-6)), int(arguments.max_bytes / line_bytes)))
-            small = max(4, large // 4)
+            # whole multiples of the input rows, so that the rows of large - small are the inputs in equal parts (their costs differ)
+            n = len(rows)
+            large = max(4 * n, -(-large // n) * n)
+            small = max(n, large // 4 // n * n)
             data = os.path.join(arguments.scratch, case["name"], shape)
             os.makedirs(data, exist_ok=True)
             record = {"experiment": arguments.experiment, "case": case["name"], "shape": shape, "level": "port", "mode": arguments.mode,
@@ -182,14 +186,26 @@ def main():
                 write_source(case, rows, len(rows), path)
                 record.update(check=check(arguments.mode, case, rows, expected, path))
             else:
-                times = {}
+                times, profiles = {}, {}
                 for size, count in (("small", small), ("large", large)):
                     path = os.path.join(data, f"{size}.csv")
                     write_source(case, rows, count, path)
-                    times[size] = min(run_job(arguments.mode, case, path) for _ in range(arguments.rounds))
+                    for round_index in range(arguments.rounds):
+                        if arguments.profile and shape == "e2e":
+                            case["profile_path"] = os.path.join(data, f"profile_{size}_{round_index}.json")
+                        seconds = run_job(arguments.mode, case, path)
+                        if size not in times or seconds < times[size]:
+                            times[size] = seconds
+                            if case.get("profile_path"):
+                                profiles[size] = json.load(open(case["profile_path"]))
                     os.remove(path)
                 record.update(rows_small=small, rows_large=large, small_s=times["small"], large_s=times["large"],
                               ms_per_row=(times["large"] - times["small"]) * 1e3 / (large - small))
+                if profiles:
+                    # per stage as the total: (large - small) / (rows large - rows small), from the profile of the best round
+                    record.update(profile=profiles, stage_ms_per_row={
+                        stage: (profiles["large"]["stage_ns"][stage] - profiles["small"]["stage_ns"][stage]) / 1e6 / (large - small)
+                        for stage in ("pre", "model", "post")})
             with open(arguments.out, "a") as sink:
                 sink.write(json.dumps(record) + "\n")
             print(json.dumps(record), flush=True)

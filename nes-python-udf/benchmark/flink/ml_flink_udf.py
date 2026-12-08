@@ -8,6 +8,7 @@ import base64
 import importlib
 import json
 import sys
+import time
 
 import numpy as np
 from pyflink.table.udf import ScalarFunction
@@ -28,6 +29,10 @@ class MlFunction(ScalarFunction):
         self.pre_entry = getattr(self.pre, self.case["pre_entry"])
         self.post_entry = getattr(self.post, self.case["post_entry"])
         self.decode = [kind == "BYTES" for kind in self.case["args"]]
+        # --profile: nanoseconds in pre, model and post of the e2e shape, written by close() to profile_path
+        self.profile = self.case.get("profile_path")
+        self.stage_ns = {"pre": 0, "model": 0, "post": 0}
+        self.calls = 0
         if self.case["shape"] == "e2e":
             import openvino as ov
             core = ov.Core()
@@ -64,15 +69,33 @@ class MlFunction(ScalarFunction):
         if shape == "post":
             return self.post_entry(*row)
         spec = self.case["spec"]
+        t0 = time.perf_counter_ns()
         if spec:
             values = {}
             for tensor in spec["inputs"]:
                 arguments = [row[int(a[1:])] if a.startswith("$") else values[a] for a in tensor["args"]]
                 values[tensor["name"]] = getattr(self.pre, tensor["function"])(*arguments)
+            t1 = time.perf_counter_ns()
             values.update(self.infer([values[t["name"]] for t in spec["inputs"]]))
+            t2 = time.perf_counter_ns()
             arguments = [row[int(a[1:])] if a.startswith("$") else values[a] for a in spec["post"]["args"]]
-            return self.post_entry(*arguments)
-        features = self.pre_entry(*row)
-        output = next(iter(self.infer([features]).values()))
-        # the post takes the first fields of the pre's row (e.g. width and height) and then the model output, as in e2e_bench.py
-        return self.post_entry(*row[:self.case["post_extra"]], output)
+            result = self.post_entry(*arguments)
+        else:
+            features = self.pre_entry(*row)
+            t1 = time.perf_counter_ns()
+            output = next(iter(self.infer([features]).values()))
+            t2 = time.perf_counter_ns()
+            # the post takes the first fields of the pre's row (e.g. width and height) and then the model output, as in e2e_bench.py
+            result = self.post_entry(*row[:self.case["post_extra"]], output)
+        if self.profile:
+            t3 = time.perf_counter_ns()
+            self.stage_ns["pre"] += t1 - t0
+            self.stage_ns["model"] += t2 - t1
+            self.stage_ns["post"] += t3 - t2
+            self.calls += 1
+        return result
+
+    def close(self):
+        if self.profile:
+            with open(self.profile, "w") as file:
+                json.dump({"calls": self.calls, "stage_ns": self.stage_ns}, file)

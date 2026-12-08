@@ -345,7 +345,10 @@ def main():
             row_bytes = sum(len(line) + 1 for line in lines) / len(lines)
             large = int(arguments.seconds / max(seconds_per_row, 2e-6))
             large = max(16, min(large, int(arguments.max_bytes / row_bytes)))
-            counts[(shape, execution, level)] = {"small": max(4, large // 4), "large": large}
+            # whole multiples of the input rows, so that the rows of large - small are the inputs in equal parts (their costs differ)
+            n = len(lines)
+            large = max(4 * n, -(-large // n) * n)
+            counts[(shape, execution, level)] = {"small": max(n, large // 4 // n * n), "large": large}
             names = {}
             for size in ("small", "large"):
                 source = f"{shape}_{execution.lower()}_{level}_{size}"
