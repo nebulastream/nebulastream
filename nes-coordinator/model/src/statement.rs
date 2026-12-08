@@ -15,14 +15,11 @@
 use crate::Execute;
 use crate::database::Database;
 use crate::ml_model::{self, CreateMlModel, DropMlModel, GetMlModel};
-use crate::query::query_fragment;
 use crate::query::{self, CreateQuery, DropQuery, GetQuery, QueryWithFragments, StopQuery};
 use crate::sink::{self, CreateSink, DropSink, GetSink};
 use crate::source::logical::{self, CreateLogicalSource, DropLogicalSource, GetLogicalSource};
 use crate::source::physical::{self, CreatePhysicalSource, DropPhysicalSource, GetPhysicalSource};
-use crate::worker::{
-    self, CreateWorker, DropWorker, GetWorker, GetWorkerStatus, GetWorkerVersion, WorkerVersion,
-};
+use crate::worker::{self, CreateWorker, DropWorker, GetWorker, GetWorkerVersion, WorkerVersion};
 use anyhow::Result;
 use sea_orm::ConnectionTrait;
 use std::time::Duration;
@@ -42,7 +39,6 @@ pub enum Statement {
 pub enum ParsedStatement {
     CreateWorker(CreateWorker),
     GetWorker(GetWorker),
-    WorkerStatus(GetWorkerStatus),
     /// NOTE: Running it against the catalog returns an error, because the catalog does not store the versions of the workers.
     GetWorkerVersion(GetWorkerVersion),
     DropWorker(DropWorker),
@@ -88,7 +84,6 @@ pub enum StatementResult {
     Queries(Vec<QueryWithFragments>),
     Watched(Watched),
     Workers(Vec<worker::Model>),
-    WorkerStatus(worker::Model, Vec<query_fragment::Model>),
     WorkerVersions(Vec<WorkerVersion>),
     CreatedMlModel(ml_model::Model),
     DroppedMlModels(Vec<ml_model::Model>),
@@ -139,10 +134,6 @@ impl ParsedStatement {
         Ok(match self {
             Self::CreateWorker(stmt) => StatementResult::CreatedWorker(stmt.execute(conn).await?),
             Self::GetWorker(stmt) => StatementResult::Workers(stmt.execute(conn).await?),
-            Self::WorkerStatus(stmt) => {
-                let (worker, fragments) = stmt.execute(conn).await?;
-                StatementResult::WorkerStatus(worker, fragments)
-            }
             Self::GetWorkerVersion(_) => {
                 anyhow::bail!("the catalog cannot serve a worker version request")
             }

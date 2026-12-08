@@ -14,7 +14,7 @@
 
 //! Renders catalog results as fixed-width ASCII tables for the CLI's human-readable output.
 
-use crate::query::{self, query_fragment};
+use crate::query;
 use crate::source::{logical, physical};
 use crate::statement::{StatementResult, Watched};
 use crate::{ml_model, sink, worker};
@@ -206,35 +206,6 @@ fn ml_model_table(models: &[ml_model::Model]) -> Table {
     t
 }
 
-fn fragment_table(fragments: &[query_fragment::Model]) -> Table {
-    use query_fragment::Column::*;
-    let mut t = Table::new([
-        Id,
-        QueryId,
-        HostAddr,
-        NumOperators,
-        CurrentState,
-        DesiredState,
-        StartTimestamp,
-        StopTimestamp,
-        Error,
-    ]);
-    for fragment in fragments {
-        t.row(vec![
-            fragment.id.to_string(),
-            fragment.query_id.to_string(),
-            fragment.host_addr.to_string(),
-            fragment.num_operators.to_string(),
-            fragment.current_state.to_string(),
-            fragment.desired_state.to_string(),
-            opt_ts(&fragment.start_timestamp),
-            opt_ts(&fragment.stop_timestamp),
-            opt(&fragment.error),
-        ]);
-    }
-    t
-}
-
 impl fmt::Display for StatementResult {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let table = match self {
@@ -258,10 +229,6 @@ impl fmt::Display for StatementResult {
             }
             Self::Workers(rows) => worker_table(rows),
             Self::WorkerVersions(rows) => worker_version_table(rows),
-            Self::WorkerStatus(worker, fragments) => {
-                writeln!(f, "{}", worker_table(std::slice::from_ref(worker)))?;
-                fragment_table(fragments)
-            }
             Self::CreatedMlModel(model) => ml_model_table(std::slice::from_ref(model)),
             Self::DroppedMlModels(rows) | Self::MlModels(rows) => ml_model_table(rows),
         };
