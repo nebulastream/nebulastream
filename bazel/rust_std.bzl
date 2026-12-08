@@ -177,3 +177,19 @@ rust_std = rule(
     },
     toolchains = use_cc_toolchain(),
 )
+
+def _std_without_profiler_impl(ctx):
+    # Links in this package: rules_rust's rust_stdlib_filegroup derives files next to them.
+    outputs = []
+    for f in ctx.files.srcs:
+        if f.basename.endswith((".rlib", ".rmeta", ".so", ".a")) and "profiler_builtins" not in f.basename:
+            link = ctx.actions.declare_file("%s/%s" % (ctx.label.name, f.basename))
+            ctx.actions.symlink(output = link, target_file = f)
+            outputs.append(link)
+    return [DefaultInfo(files = depset(outputs))]
+
+std_without_profiler = rule(
+    implementation = _std_without_profiler_impl,
+    doc = "A prebuilt standard library without profiler_builtins (Rust's copy of LLVM's profile runtime): bazel/rust.",
+    attrs = {"srcs": attr.label_list(allow_files = True)},
+)

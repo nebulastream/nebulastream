@@ -14,6 +14,7 @@
 
 load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load(":build_info.bzl", "build_info_template")
 
 package(default_visibility = ["//visibility:public"])
@@ -149,8 +150,17 @@ cc_library(
 exports_files([
     "protoc_with_wkt.sh",
     "run_pytest.py",
+    "coverage.sh",
     "format.sh",
     "in_vm.sh",
     "run_bats.sh",
     "run_systest.sh",
 ])
+
+# The merger of a test's coverage (.bazelrc: --coverage_output_generator): Bazel's, with the sources of the headers of
+# libraries with strip_include_prefix (lcov_merger.sh).
+sh_binary(
+    name = "lcov_merger",
+    srcs = ["lcov_merger.sh"],
+    data = ["@bazel_tools//tools/test:lcov_merger"],
+)
