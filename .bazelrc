@@ -62,6 +62,8 @@ build --java_runtime_version=remotejdk_25 --tool_java_runtime_version=remotejdk_
 build --java_language_version=21 --tool_java_language_version=21
 
 # --- Python: py_binary tools start with the hermetic interpreter, not the host's python3 -------------------------
+# No implicit __init__.py files (deprecated by rules_python; it warns for every target, external ones too).
+common --incompatible_default_to_explicit_init_py
 # The default bootstrap is a '#!/usr/bin/env python3' script; the Buildbarn runner image has no python3.
 build --@rules_python//python/config_settings:bootstrap_impl=script
 
