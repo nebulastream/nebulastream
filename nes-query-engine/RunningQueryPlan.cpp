@@ -131,7 +131,7 @@ bool RunningQueryPlanNode::attempt(const TupleBuffer& buffer)
             return true;
         case CheckpointStrategy::ALIGNED_CHECKPOINT:
             /// Buffers of a later epoch are rejected (and repeated) until the pipeline completed all earlier epochs.
-            return std::get<1>(buffer.getCheckpointStamp()) == currentCheckpointEpoch.load();
+            return std::get<1>(buffer.getCheckpointStamp()) <= currentCheckpointEpoch.load();
     }
     std::unreachable();
 }
@@ -144,6 +144,10 @@ void RunningQueryPlanNode::onComplete(const TupleBuffer& buffer)
         return;
     }
     const auto [originId, epoch, timestamp, lastInEpoch] = buffer.getCheckpointStamp();
+    if (epoch != currentCheckpointEpoch.load())
+    {
+        return;
+    }
     epochCompletionTracker->insert(originId, timestamp, lastInEpoch);
     checkEpochCompletion();
 }

@@ -651,6 +651,13 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
         {
             auto [repeatedBuffer, duration] = std::move(requiresTaskRepetition).value();
             const auto numberOfTuples = repeatedBuffer.getNumberOfTuples();
+            if (!(!repeatedBuffer) && repeatedBuffer.getCheckpointStamp() != task.buf.getCheckpointStamp())
+            {
+                // TODO somewhat dirty workaround for buffers repeated by backpressure (which may not be the same buffer)
+                // should be fine because the entire epoch needs to be cleared from the backpressure handler anyway
+                pipeline->onComplete(task.buf);
+            }
+
             Task repeatedTask = WorkTask(task.queryId, pipeline->id, pipeline, std::move(repeatedBuffer), std::move(task.callback));
             if (duration.count() > 0)
             {
