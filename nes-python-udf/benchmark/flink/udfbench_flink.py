@@ -173,6 +173,10 @@ def main():
     parser.add_argument("--pandas", action="store_true",
                         help="Pandas UDFs with the vectorized versions (StreamUDFBench/udfbench_pandas.py); with --udfs of these")
     arguments = parser.parse_args()
+    if arguments.pandas and arguments.mode == "thread":
+        # PyFlink 2.3 runs Pandas UDFs in a Beam worker process also in thread mode, without a message (E179/E180 checked with
+        # /proc/self/exe in the UDF), so such a run would measure process mode.
+        parser.error("Pandas UDFs do not run in thread mode: PyFlink falls back to process mode; use --mode process")
     # In thread mode, the CPython that PEMJA embeds in the TaskManager JVM does not see the venv: without PYTHONPATH it finds
     # neither pemja nor pyflink. The JVM, which PyFlink starts below, inherits the variable.
     import site

@@ -15,9 +15,9 @@ VARIANTS = [("NES IN_PROCESS, per row (4 KB buffers)", "nes", "row_ip_4k", "#7fb
             ("NES OUT_OF_PROCESS, per row (320 KB)", "nes", "row_oop_320k", "#5cbf7d"),
             ("NES OUT_OF_PROCESS, pandas (320 KB)", "nes", "pandas_oop_320k", "#2a8a4a"),
             ("Flink thread, per row", "flink", ("thread", "flink"), "#f2b880"),
-            ("Flink thread, pandas (1,000 rows/batch)", "flink", ("thread", "flink-pandas"), "#e07b39"),
+            # No "Flink thread, pandas": PyFlink runs Pandas UDFs in process mode also when thread mode is set (see LOG_ENTRY.md).
             ("Flink process, per row", "flink", ("process", "flink"), "#e8a0a0"),
-            ("Flink process, pandas", "flink", ("process", "flink-pandas"), "#c0392b")]
+            ("Flink process, pandas (1,000 rows/batch)", "flink", ("process", "flink-pandas"), "#c0392b")]
 UDFS = ["lowerize", "extractyear", "extractmonth", "extractday"]
 
 

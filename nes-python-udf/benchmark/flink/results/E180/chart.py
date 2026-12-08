@@ -15,8 +15,9 @@ NES = [("NES INLINE (Codon)", "codon_4k", "#1f3f80"), ("NES IN_PROCESS, per row 
        ("NES IN_PROCESS, per row (72 KB)", "row_ip_72k", "#4a8fe0"), ("NES IN_PROCESS, pandas (72 KB, ~1,000 rows/call)", "pandas_ip_72k", "#1f5fb0"),
        ("NES OUT_OF_PROCESS, per row (4 KB)", "row_oop_4k", "#b9e3c6"), ("NES OUT_OF_PROCESS, per row (72 KB)", "row_oop_72k", "#5cbf7d"),
        ("NES OUT_OF_PROCESS, pandas (72 KB)", "pandas_oop_72k", "#2a8a4a")]
-FLINK = [("Flink thread, per row", ("thread", "flink"), "#f2b880"), ("Flink thread, pandas (1,000 rows/batch)", ("thread", "flink-pandas"), "#e07b39"),
-         ("Flink process, per row", ("process", "flink"), "#e8a0a0"), ("Flink process, pandas", ("process", "flink-pandas"), "#c0392b")]
+# No "Flink thread, pandas": PyFlink runs Pandas UDFs in process mode also when thread mode is set (see LOG_ENTRY.md).
+FLINK = [("Flink thread, per row", ("thread", "flink"), "#f2b880"),
+         ("Flink process, per row", ("process", "flink"), "#e8a0a0"), ("Flink process, pandas (1,000 rows/batch)", ("process", "flink-pandas"), "#c0392b")]
 UDFS = ["log_10", "converttoeuro"]
 
 values = {}
