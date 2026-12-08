@@ -22,6 +22,7 @@
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("@systest_index//:groups.bzl", "SYSTEST_GROUPS", "SYSTEST_LARGE_FILES")
+load("//bazel:sanitizers.bzl", "sanitizer_variants")
 
 # The worker options of the CI's systest runs.
 WORKER_OPTIONS = [
@@ -103,3 +104,6 @@ test_suite(
     tags = ["manual"],
     tests = [test_file.removesuffix(".test") for test_file in sorted(SYSTEST_LARGE_FILES.keys())],
 )
+
+# The sanitizer variants of the tests above (bazel/sanitizers.bzl).
+sanitizer_variants()

@@ -11,7 +11,7 @@
 # limitations under the License.
 
 # Rust toolchains with a sanitized standard library, built from source (bazel/rust_std.bzl): Bazel selects them under
-# --config=asan and --config=tsan (//bazel:sanitizer), before the toolchains of rules_rust (MODULE.bazel). They use
+# The ASan and TSan variants of the tests (//bazel:sanitizer, bazel/sanitizers.bzl), before the toolchains of rules_rust (MODULE.bazel). They use
 # the tools of the nightly that rules_rust downloads; only the standard library and the sanitizer flag differ.
 
 load("@rules_rust//rust:toolchain.bzl", "rust_stdlib_filegroup", "rust_toolchain")

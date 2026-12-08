@@ -17,6 +17,7 @@ load("//bazel:madsim.bzl", "madsim_aliases")
 load("@rules_rust//cargo:defs.bzl", "cargo_build_script")
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 load("//bazel:protoc.bzl", "PROTOC_DATA", "PROTOC_ENV", "PROTOC_TOOLS")
+load("//bazel:sanitizers.bzl", "sanitizer_variants")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -56,3 +57,6 @@ rust_test(
     proc_macro_deps = all_crate_deps(proc_macro_dev = True),
     deps = all_crate_deps(normal_dev = True),
 )
+
+# The sanitizer variants of the tests above (bazel/sanitizers.bzl).
+sanitizer_variants()

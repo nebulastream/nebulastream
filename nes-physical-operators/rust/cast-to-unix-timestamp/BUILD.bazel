@@ -16,6 +16,7 @@ load("@crates//:defs.bzl", "all_crate_deps")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 load("//bazel:cxx_bridge.bzl", "cxx_bridge")
+load("//bazel:sanitizers.bzl", "sanitizer_variants")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -51,3 +52,6 @@ cc_library(
         ":nes_rust_timestamp",
     ],
 )
+
+# The sanitizer variants of the tests above (bazel/sanitizers.bzl).
+sanitizer_variants()

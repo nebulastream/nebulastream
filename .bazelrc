@@ -78,17 +78,12 @@ build:relwithdebinfo --compilation_mode=opt --copt=-g --//bazel:log_level=WARN -
 build:benchmark --compilation_mode=opt --copt=-DNO_ASSERT --copt=-march=native --copt=-mtune=native --copt=-DNES_BENCHMARKS_NATIVE_MODE=1 --//bazel:log_level=LEVEL_NONE --//bazel:build_type=Benchmark
 
 # --- Sanitizers --------------------------------------------------------------------------------------------------
-build:asan --copt=-fsanitize=address --linkopt=-fsanitize=address --//bazel:sanitizer=address
-build:ubsan --copt=-fsanitize=undefined --copt=-fno-sanitize=alignment --linkopt=-fsanitize=undefined --linkopt=-fno-sanitize=alignment --//bazel:sanitizer=undefined
-# Stack traces are prohibitively slow under TSAN (see CMakeLists.txt).
-build:tsan --copt=-fsanitize=thread --linkopt=-fsanitize=thread --copt=-UNES_LOG_WITH_STACKTRACE --//bazel:sanitizer=thread
-# Rust code is instrumented too (-Zsanitizer), with a standard library built from source with the same sanitizer:
-# the toolchains of bazel/rust, which --//bazel:sanitizer selects (as CMake's -Zbuild-std, cmake/EnableRust.cmake).
-# The CI's TSan suppressions are in every binary (//bazel:tsan_suppressions); a test with a TSan warning fails. The
-# coordinator's property tests with fewer cases, as the CI (.github/.env/test-thread.env).
-test:tsan --test_env=PROPTEST_CASES=32
-# Without leak detection under ASan, as the CI (.github/.env/test-address.env).
-test:asan --test_env=ASAN_OPTIONS=detect_leaks=0
+# Not configs: every test has the variants <test>-asan, <test>-tsan and <test>-ubsan (bazel/sanitizers.bzl), which build
+# it with the sanitizer and the CI's environment, next to the plain test. They are manual; //bazel/sanitizers:<sanitizer>
+# runs all of them. Rust code is instrumented too (-Zsanitizer), with a standard library built from source with the
+# same sanitizer: the toolchains of bazel/rust, which //bazel:sanitizer selects (as CMake's -Zbuild-std,
+# cmake/EnableRust.cmake). The CI's TSan suppressions are in every TSan binary (//bazel:tsan_suppressions); a test with
+# a sanitizer report fails.
 
 test --test_output=errors
 

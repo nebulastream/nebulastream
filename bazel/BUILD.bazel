@@ -35,7 +35,7 @@ string_flag(
 )
 
 # Sanitizer, for the build info and the Rust toolchains with a sanitized standard library (bazel/rust; the flags are set
-# by --config=asan|ubsan|tsan). Not for the exec configuration: the tools of the build stay uninstrumented.
+# by the sanitizer variants of the tests, bazel/sanitizers.bzl). Not for the exec configuration: the tools of the build stay uninstrumented.
 string_flag(
     name = "sanitizer",
     build_setting_default = "none",
@@ -118,7 +118,7 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-# --config=tsan: the CI's suppressions in every binary, through TSan's hook __tsan_default_suppressions (instead of
+# Under TSan (the tests' TSan variants): the CI's suppressions in every binary, through TSan's hook __tsan_default_suppressions (instead of
 # TSAN_OPTIONS=suppressions=<file>, whose path depends on the working directory of the test). Linked by
 # //third_party/libcxx:runtime, which every link has.
 config_setting(
