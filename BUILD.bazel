@@ -24,6 +24,12 @@ exports_files([
 # The shared library of the bats tests (bazel/bats.bzl).
 exports_files(["scripts/testing/distributed_bats_lib.bash"])
 
+# clang-tidy (bazel/tools/tidy.py): bazel run //:tidy -- [--diff [BASE]] [--fix] [-- <bazel build flags>].
+sh_binary(
+    name = "tidy",
+    srcs = ["//bazel/tidy:tidy.sh"],
+)
+
 # scripts/format.sh with the tools of the build: bazel run //:format (check), bazel run //:format -- -i (fix).
 sh_binary(
     name = "format",
