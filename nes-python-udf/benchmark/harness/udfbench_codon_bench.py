@@ -39,7 +39,8 @@ TEST = os.path.join(REPOSITORY, "nes-systests/benchmark/UdfBenchCodonNumba.test"
 DATA = "/dev/shm/streamudfbench-data"
 FILES = {"artifacts": "artifacts_15M.csv", "artifact_abstracts": "artifact_abstracts_13M.csv",
          "artifact_authorlists": "artifact_authorlists_4M.csv", "artifact_charges": "artifact_charges_32K.csv",
-         "projects_artifacts": "projects_artifacts_16M.csv", "query2json": "query2json_3M.csv"}
+         "projects_artifacts": "projects_artifacts_16M.csv", "query2json": "query2json_3M.csv",
+         "charges_big": "artifact_charges_x100.csv"}
 
 
 def git(*arguments):

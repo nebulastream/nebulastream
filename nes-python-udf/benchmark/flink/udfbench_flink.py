@@ -167,6 +167,7 @@ def main():
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--udfs", help="comma-separated UDFBench names, e.g. clean,jaccard; default: all")
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--test", default=TEST, help="the NES benchmark test whose sources and queries to run (default: UdfBenchCodonNumba.test)")
     parser.add_argument("--pandas", action="store_true",
                         help="Pandas UDFs with the vectorized versions (StreamUDFBench/udfbench_pandas.py); with --udfs of these")
     arguments = parser.parse_args()
@@ -175,7 +176,7 @@ def main():
     import site
     os.environ["PYTHONPATH"] = os.pathsep.join([*site.getsitepackages(), HERE, UDF_DIRECTORY, os.environ.get("PYTHONPATH", "")]).rstrip(os.pathsep)
     sys.path.insert(0, HERE)
-    sources, functions, queries = parse_test(TEST)
+    sources, functions, queries = parse_test(arguments.test)
     wanted = set(arguments.udfs.split(",")) if arguments.udfs else None
     commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, cwd=HERE).stdout.strip()
     import pyflink.version

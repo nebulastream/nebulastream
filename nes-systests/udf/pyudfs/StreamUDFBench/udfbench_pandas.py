@@ -2,6 +2,7 @@
 of a whole batch and returns a Series with the result of the original scalar/<name>.py for each row. They follow the originals
 exactly, also in odd cases: an empty string gives NULL, a part that is not a number gives -1, and a string without '-' is sliced as
 the original's find/rfind of -1 slices it. benchmark/flink/check_pandas_udfs.py compares them with the originals on the data."""
+import numpy as np
 import pandas as pd
 
 
@@ -40,3 +41,24 @@ def extractmonth(arg):
 
 def extractday(arg):
     return _result(_to_int(arg.str.rsplit("-", n=1).str[-1].fillna("")), arg)
+
+
+def log_10(x):
+    # math.log10 for positive values; the original turns the exception of 0, a negative value and None into 0.0. A NULL arrives as
+    # NaN, which gives 0.0 as None does in the original (a NaN value itself would give nan there).
+    values = pd.to_numeric(x, errors="coerce").to_numpy(dtype="float64", na_value=np.nan)
+    out = np.zeros(len(values))
+    positive = values > 0
+    out[positive] = np.log10(values[positive])
+    return pd.Series(out, index=x.index)
+
+
+_EURO_EQUALS = {"EUR": 1.00, "": 1.00, "NOK": 11.59, "AUD": 1.63, "CAD": 1.44, "$": 1.09, "USD": 1.09, "GBP": 0.85, "CHF": 0.98,
+                "ZAR": 20.41, "SGD": 1.47, "INR": 89.61}
+
+
+def converttoeuro(x, y):
+    # NULL in x or y gives NULL, an unknown currency 0.0 (the original's KeyError), otherwise x divided by the rate.
+    rate = y.map(_EURO_EQUALS)
+    out = (x.astype("float64") / rate).where(rate.notna(), 0.0)
+    return out.astype("object").where(x.notna() & y.notna(), None)
