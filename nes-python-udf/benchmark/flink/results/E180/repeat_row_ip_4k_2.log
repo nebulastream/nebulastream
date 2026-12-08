@@ -1,0 +1,3 @@
+converttoeuro        compile      nan ms  tiny   0.130 s  x10   1.287 s        2870 ns/row
+log_10               compile      nan ms  tiny   0.080 s  x10   0.791 s        1764 ns/row
+return code 0

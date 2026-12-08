@@ -1,0 +1,3 @@
+converttoeuro        compile     3652 ms  tiny   0.054 s  x10   0.514 s        1142 ns/row
+log_10               compile     1374 ms  tiny   0.037 s  x10   0.347 s         770 ns/row
+return code 0

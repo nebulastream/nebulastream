@@ -1,0 +1,8 @@
+artifacts            compile      nan ms  tiny     nan s  x10     nan s         nan ns/row
+artifact_abstracts   compile      nan ms  tiny     nan s  x10     nan s         nan ns/row
+artifact_authorlists compile      nan ms  tiny     nan s  x10     nan s         nan ns/row
+artifact_charges     compile      nan ms  tiny     nan s  x10     nan s         nan ns/row
+projects_artifacts   compile      nan ms  tiny     nan s  x10     nan s         nan ns/row
+query2json           compile      nan ms  tiny     nan s  x10     nan s         nan ns/row
+charges_big          compile      nan ms  tiny   0.028 s  x10   0.277 s         618 ns/row
+return code 0
