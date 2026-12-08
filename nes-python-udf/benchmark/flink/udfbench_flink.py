@@ -45,6 +45,8 @@ def parse_test(path):
         if source.endswith("_x10"):
             continue
         call = re.search(r"(\w+)\((.*?)\)(?: AS r| >)", statement)
+        if call is None:  # a query without a UDF, e.g. of a baseline test
+            continue
         queries.append({"function": call.group(1), "source": source, "arguments": call.group(2), "select": statement})
     return sources, functions, queries
 
