@@ -11,6 +11,7 @@
 # limitations under the License.
 
 load("//bazel:bats.bzl", "nes_bats_test")
+load("//bazel:sanitizers.bzl", "sanitizer_variants")
 
 exports_files([
     "Cargo.toml",
@@ -40,5 +41,9 @@ nes_bats_test(
     ],
 )
 
-# The suppressions of the CI's TSan runs, which --config=tsan links into every binary (//bazel:tsan_suppressions).
+# The suppressions of the CI's TSan runs, which the TSan variants of the tests link into every binary
+# (//bazel:tsan_suppressions).
 exports_files([".github/.env/tsan_suppressions.txt"])
+
+# The sanitizer variants of the tests above (bazel/sanitizers.bzl).
+sanitizer_variants()
