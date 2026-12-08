@@ -13,4 +13,12 @@
 add_source_files(nes-nautilus
         VariableSizedData.cpp
         VarVal.cpp
+        VarValAdditive.cpp
+        VarValDivision.cpp
+        VarValEquality.cpp
+        VarValLess.cpp
+        VarValGreater.cpp
+        VarValLogical.cpp
+        VarValBitwise.cpp
+        VarValShift.cpp
 )

@@ -20,12 +20,14 @@
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VariableSizedData.hpp>
 #include <Util/Logger/Logger.hpp>
+#include <nautilus/select.hpp>
 #include <nautilus/std/ostream.h>
 #include <nautilus/std/sstream.h>
 #include <nautilus/std/string.h>
 #include <nautilus/val.hpp>
 #include <nautilus/val_ptr.hpp>
 #include <ErrorHandling.hpp>
+#include <nameof.hpp>
 #include <val_arith.hpp>
 #include <val_bool.hpp>
 #include <val_concepts.hpp>
@@ -189,7 +191,7 @@ protected:
 
     /// NOLINTEND(google-explicit-constructor)
     detail::var_val_t value;
-    /// The divisor of / and %, and the operators on it.
+    /// The divisor of / and % (VarValDivision.cpp), and the operators on it.
     [[nodiscard]] VarVal nonZeroDivisor(void (*onZero)()) const;
     VarVal divideBy(const VarVal& divisor) const;
     VarVal moduloBy(const VarVal& divisor) const;
@@ -215,3 +217,58 @@ static_assert(!std::is_convertible_v<int32_t, VarVal>, "Should not allow convers
 
 nautilus::val<std::ostream>& operator<<(nautilus::val<std::ostream>& os, const VarVal& varVal);
 }
+
+/// The definitions of VarVal's operators (VarVal*.cpp): std::visit calls the operation of the underlying nautilus::val<>
+/// types. They are spread over several files: in one file, compiling and clang-tidy's static analyzer took too long.
+#define DEFINE_OPERATOR_VAR_VAL_BINARY(operatorName, op) \
+    VarVal VarVal::operatorName(const VarVal& other) const \
+    { \
+        return std::visit( \
+            [leftIsNullable = this->isNullable(), \
+             rightIsNullable = other.isNullable(), \
+             leftIsNull = this->isNull(), \
+             rightIsNull = other.isNull()]<typename LHS, typename RHS>(const LHS& lhsVal, const RHS& rhsVal) \
+            { \
+                if constexpr (requires(LHS lhs, RHS rhs) { lhs op rhs; }) \
+                { \
+                    if (leftIsNullable or rightIsNullable) \
+                    { \
+                        using ResultType = decltype(lhsVal op rhsVal); \
+                        const auto newValue = nautilus::select(leftIsNull or rightIsNull, ResultType{0}, lhsVal op rhsVal); \
+                        return VarVal{newValue, true, leftIsNull or rightIsNull}; \
+                    } \
+                    return VarVal{lhsVal op rhsVal, false, false}; \
+                } \
+                else \
+                { \
+                    throw UnknownOperation("VarVal operation not implemented: {} " #op " {}", NAMEOF_TYPE(LHS), NAMEOF_TYPE(RHS)); \
+                    return VarVal{lhsVal, true, true}; \
+                } \
+            }, \
+            this->value, \
+            other.value); \
+    }
+#define DEFINE_OPERATOR_VAR_VAL_UNARY(operatorName, op) \
+    VarVal VarVal::operatorName() const \
+    { \
+        return std::visit( \
+            [isNullable = isNullable(), isNull = isNull()]<typename RHS>(const RHS& rhsVal) \
+            { \
+                if constexpr (!requires(RHS rhs) { op rhs; }) \
+                { \
+                    throw UnknownOperation("VarVal operation not implemented: " #op "{}", NAMEOF_TYPE(RHS)); \
+                    return VarVal{detail::var_val_t(rhsVal), true, false}; \
+                } \
+                else \
+                { \
+                    if (isNullable) \
+                    { \
+                        using ResultType = decltype(op rhsVal); \
+                        const auto newValue = nautilus::select(isNull, ResultType{0}, op rhsVal); \
+                        return VarVal{newValue, true, isNull}; \
+                    } \
+                    return VarVal{op rhsVal, false, false}; \
+                } \
+            }, \
+            this->value); \
+    }
