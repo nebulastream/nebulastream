@@ -198,6 +198,10 @@ void configureArgumentParser(ArgumentParser& program)
     program.add_argument("--log-path").help("set the logging path");
     program.add_argument("-d", "--debug").flag().help("dump the query plan and enable debug logging");
     program.add_argument("--data").help("path to the directory where input CSV files are stored");
+    program.add_argument("--testRoot")
+        .help(
+            "the directory that test names, and the names of their sources and sinks, are relative to; without -t, tests are "
+            "discovered in it. Default: " TEST_DISCOVER_DIR);
     program.add_argument("-w", "--workerConfig").help("load worker config file (.yaml)");
     program.add_argument("-q", "--queryCompilerConfig").help("load query compiler config file (.yaml)");
     program.add_argument("--workingDir")
@@ -321,6 +325,16 @@ void applyDebugMode(const ArgumentParser& program)
 
 void applyInputLocations(const ArgumentParser& program, NES::SystestConfiguration& config)
 {
+    if (program.is_used("--testRoot"))
+    {
+        config.testDiscoverRoot = program.get<std::string>("--testRoot");
+        if (not std::filesystem::is_directory(config.testDiscoverRoot))
+        {
+            std::cerr << "Configured test root is not a directory: " << config.testDiscoverRoot << '\n';
+            std::exit(EXIT_FAILURE); ///NOLINT(concurrency-mt-unsafe)
+        }
+    }
+
     if (program.is_used("--data"))
     {
         config.testDataDir = program.get<std::string>("--data");

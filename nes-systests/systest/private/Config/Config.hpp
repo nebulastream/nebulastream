@@ -28,7 +28,7 @@ namespace NES
 /// Note: for now we ignore/override the here specified default values with ones provided by argparse when parsing the command line
 struct SystestConfiguration final
 {
-    /// Directory that a test name is relative to. Fixed at build time.
+    /// Directory that a test name is relative to. Default: fixed at build time; --testRoot changes it.
     std::string testDiscoverRoot = TEST_DISCOVER_DIR;
     /// Directories to lookup test files in. Default: the discovery root; replaced when directories are passed via -t/--testLocations.
     std::vector<std::string> testDiscoverDirs;
