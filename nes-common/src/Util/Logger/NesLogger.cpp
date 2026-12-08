@@ -58,6 +58,7 @@ public:
 };
 
 extern void initialize_logging(std::shared_ptr<spdlog::logger> logger, uint8_t compiledLevel);
+extern void change_log_level(uint8_t spdlogLevel);
 
 namespace NES
 {
@@ -144,12 +145,13 @@ Logger::Logger(const std::string& logFileName, const LogLevel level, const bool 
 
     impl->flush_on(spdlog::level::err);
 
-    changeLogLevel(level);
-
     flusher = std::make_unique<spdlog::details::periodic_worker>([this]() { impl->flush(); }, std::chrono::seconds(1));
 
     /// Enable rust logger
     initialize_logging(impl, static_cast<uint8_t>(toSpdlogLevel(static_cast<LogLevel>(NES_COMPILE_TIME_LOG_LEVEL))));
+
+    /// The Rust logger must be initialized first, otherwise it does not receive this level.
+    changeLogLevel(level);
 }
 
 Logger::Logger() : impl(detail::createEmptyLogger())
@@ -193,6 +195,7 @@ void Logger::changeLogLevel(LogLevel newLevel)
         sink->set_level(spdNewLogLevel);
     }
     impl->set_level(spdNewLogLevel);
+    change_log_level(static_cast<uint8_t>(spdNewLogLevel));
     std::swap(newLevel, currentLogLevel);
 }
 

@@ -14,14 +14,15 @@
 use cxx::SharedPtr;
 use std::collections::HashMap;
 use std::fmt::Write;
+use std::sync::OnceLock;
 use tracing::span::Attributes;
 use tracing::warn;
 use tracing::{Event, Id, Subscriber};
-use tracing_subscriber::Layer;
-use tracing_subscriber::filter::LevelFilter;
-use tracing_subscriber::layer::Context;
+use tracing_subscriber::filter::{FilterExt, LevelFilter, Targets, filter_fn};
+use tracing_subscriber::layer::{Context, Filter};
 use tracing_subscriber::prelude::*;
 use tracing_subscriber::registry::LookupSpan;
+use tracing_subscriber::{Layer, Registry, reload};
 
 #[cxx::bridge]
 mod ffi {
@@ -36,6 +37,7 @@ mod ffi {
 
     extern "Rust" {
         fn initialize_logging(logger: SharedPtr<SpdLogger>, compiled_level: u8);
+        fn change_log_level(spdlog_level: u8);
     }
 
     // C++ functions we'll call from Rust
@@ -191,8 +193,27 @@ where
     }
 }
 
+/// Only these crates log below warn, so the debug and trace logs of dependencies do not clutter the NES logs.
+/// A list of the dependencies to limit would miss each new dependency that logs.
+const NES_CRATES: [&str; 11] = [
+    "controller",
+    "coordinator_bridge",
+    "migration",
+    "model",
+    "nebucli",
+    "nes_network",
+    "nes_network_bindings",
+    "nes_rust_timestamp",
+    "request_handler",
+    "simulation",
+    "spdlog_bindings",
+];
+
+/// spdlog's runtime level, which the C++ logger updates whenever its level changes.
+static RUNTIME_LEVEL: OnceLock<reload::Handle<LevelFilter, Registry>> = OnceLock::new();
+
 /// `spdlog_level` is a value of spdlog's `level::level_enum` (`spdlog/common.h`), e.g. `0` for trace, `2` for info, `6` for off.
-fn compiled_level_filter(spdlog_level: u8) -> LevelFilter {
+fn level_filter(spdlog_level: u8) -> LevelFilter {
     match spdlog_level {
         0 => LevelFilter::TRACE,
         1 => LevelFilter::DEBUG,
@@ -202,6 +223,25 @@ fn compiled_level_filter(spdlog_level: u8) -> LevelFilter {
         4 | 5 => LevelFilter::ERROR,
         _ => LevelFilter::OFF,
     }
+}
+
+fn targets(compiled_level: u8) -> Targets {
+    let level = level_filter(compiled_level);
+    Targets::new()
+        .with_default(level.min(LevelFilter::WARN))
+        .with_targets(NES_CRATES.map(|target| (target, level)))
+}
+
+/// Events below the runtime level are dropped here, before they are formatted.
+/// Spans are filtered only by the compile-time level,
+/// so a warning still shows the fields of the info spans around it when the runtime level is warn.
+/// tracing stores for each log statement whether it is enabled, and a reload recomputes that,
+/// so a level change also applies to the statements that already ran.
+fn filter(compiled_level: u8) -> (impl Filter<Registry>, reload::Handle<LevelFilter, Registry>) {
+    // The runtime level starts at trace, so that only the compile-time level applies until the first update.
+    let (runtime_level, handle) = reload::Layer::new(LevelFilter::TRACE);
+    let spans = filter_fn(|metadata| metadata.is_span());
+    (targets(compiled_level).and(runtime_level.or(spans)), handle)
 }
 
 fn initialize_logging(logger: SharedPtr<ffi::SpdLogger>, compiled_level: u8) {
@@ -215,20 +255,30 @@ fn initialize_logging(logger: SharedPtr<ffi::SpdLogger>, compiled_level: u8) {
     let spdlog_layer = SpdlogLayer::new(logger);
 
     // Set the subscriber globally without calling init()
-    // At TRACE the registry records the spans of sea-orm and sqlx,
-    // and one of them closes while it is still current on a sqlx worker thread.
-    // Reading the current span afterwards fails an assertion and the process exits.
-    let filter = compiled_level_filter(compiled_level).min(LevelFilter::DEBUG);
-    let subscriber = tracing_subscriber::registry().with(spdlog_layer.with_filter(filter));
-    if let Err(e) = tracing::subscriber::set_global_default(subscriber) {
-        warn!("Could not initialize rust logger: {e:?}");
+    let (log_filter, runtime_level) = filter(compiled_level);
+    let subscriber = tracing_subscriber::registry().with(spdlog_layer.with_filter(log_filter));
+    match tracing::subscriber::set_global_default(subscriber) {
+        Ok(()) => {
+            let _ = RUNTIME_LEVEL.set(runtime_level);
+        }
+        Err(e) => warn!("Could not initialize rust logger: {e:?}"),
+    }
+}
+
+fn change_log_level(spdlog_level: u8) {
+    if let Some(runtime_level) = RUNTIME_LEVEL.get() {
+        if let Err(e) = runtime_level.reload(level_filter(spdlog_level)) {
+            warn!("Could not change the rust log level: {e}");
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
     use std::sync::{Arc, Mutex};
+    use tracing::Level;
 
     struct Capture(Arc<Mutex<Vec<String>>>);
 
@@ -253,14 +303,73 @@ mod tests {
         );
     }
 
+    const TRACE: u8 = 0;
+    const WARN: u8 = 3;
+    const ERROR: u8 = 4;
+
     #[test]
-    fn compiled_level_limits_the_filter() {
-        let filter = |spdlog_level| compiled_level_filter(spdlog_level).min(LevelFilter::DEBUG);
-        assert_eq!(filter(0), LevelFilter::DEBUG);
-        assert_eq!(filter(1), LevelFilter::DEBUG);
-        assert_eq!(filter(2), LevelFilter::INFO);
-        assert_eq!(filter(3), LevelFilter::WARN);
-        assert_eq!(filter(4), LevelFilter::ERROR);
-        assert_eq!(filter(6), LevelFilter::OFF);
+    fn dependencies_log_only_warnings_and_errors() {
+        let filter = targets(TRACE);
+        assert!(filter.would_enable("request_handler::handler", &Level::TRACE));
+        assert!(!filter.would_enable("sqlx::query", &Level::INFO));
+        assert!(filter.would_enable("sqlx::query", &Level::WARN));
+        assert!(!filter.would_enable("sea_orm::database::transaction", &Level::TRACE));
+        assert!(!targets(ERROR).would_enable("sqlx::query", &Level::WARN));
+    }
+
+    /// A crate that is missing from the list logs only warnings and errors.
+    #[test]
+    fn nes_crates_match_the_workspace_members() {
+        let manifest = |dir: &Path| std::fs::read_to_string(dir.join("Cargo.toml")).unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .find(|dir| dir.join("Cargo.toml").is_file() && manifest(dir).contains("[workspace]"))
+            .unwrap();
+        let root_manifest = manifest(root);
+        let members = root_manifest
+            .split_once("\nmembers = [")
+            .unwrap()
+            .1
+            .split_once(']')
+            .unwrap()
+            .0;
+        let mut crates: Vec<String> = members
+            .split(',')
+            .map(|member| member.trim().trim_matches('"'))
+            .filter(|member| !member.is_empty())
+            .map(|member| {
+                let package = manifest(&root.join(member));
+                let name = package
+                    .lines()
+                    .find_map(|line| line.strip_prefix("name = "))
+                    .unwrap();
+                name.trim_matches('"').replace('-', "_")
+            })
+            .collect();
+        crates.sort();
+        assert_eq!(crates, NES_CRATES);
+    }
+
+    fn log_info() {
+        tracing::info!("info");
+    }
+
+    #[test]
+    fn runtime_level_drops_events_but_not_spans() {
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let (log_filter, runtime_level) = filter(TRACE);
+        let subscriber =
+            tracing_subscriber::registry().with(Capture(lines.clone()).with_filter(log_filter));
+        tracing::subscriber::with_default(subscriber, || {
+            runtime_level.reload(level_filter(WARN)).unwrap();
+            let span = tracing::info_span!("context");
+            log_info();
+            runtime_level.reload(level_filter(TRACE)).unwrap();
+            log_info();
+            runtime_level.reload(level_filter(ERROR)).unwrap();
+            log_info();
+            assert!(!span.is_disabled());
+        });
+        assert_eq!(*lines.lock().unwrap(), ["info"]);
     }
 }
