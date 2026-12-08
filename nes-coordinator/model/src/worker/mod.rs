@@ -268,6 +268,20 @@ mod tests {
     }
 
     #[proptest(async = "tokio")]
+    async fn ordered_by_address(
+        #[strategy(CreateWorker::topology(10..=32))] workers: Vec<CreateWorker>,
+    ) {
+        let db = Database::for_test().await;
+        // The test creates `192.168.1.2` before `192.168.1.10`, and the text order is the opposite.
+        for w in &workers {
+            w.execute(&db).await.unwrap();
+        }
+        let rows = GetWorker::all().execute(&db).await.unwrap();
+        assert_eq!(rows.len(), workers.len());
+        assert!(rows.is_sorted_by_key(|row| row.host_addr.to_string()));
+    }
+
+    #[proptest(async = "tokio")]
     async fn placeable_workers(
         #[strategy(CreateWorker::topology(1..=16))] workers: Vec<CreateWorker>,
         #[strategy(vec((select(WorkerState::iter().collect::<Vec<_>>()), select(DesiredWorkerState::iter().collect::<Vec<_>>())), 16))]

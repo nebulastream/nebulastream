@@ -32,39 +32,40 @@ setup() {
   run $NES_REPL -f JSON <tests/sql-file-tests/good/test_large.sql
   [ "$status" -eq 0 ]
 
-  # In JSON mode the REPL prints one pretty-printed StatementResult per statement;
-  # slurp the whole stream into an array so we can address each result by index.
+  # In JSON mode the REPL prints one result table per statement, each on one line.
+  # `jq -s` reads all of them into one array, so the test reads each result by its index.
   results=$(printf '%s' "$output" | jq -s '.')
   assert_json_equal '8' "$(echo "$results" | jq '. | length')"
 
   # In a schema, the data type [3,true] is a nullable UINT64.
-  assert_json_contains '{"CreatedLogicalSource":{"name":"ENDLESS","schema":[{"name":"TS","dataType":[3,true]}]}}' "$(echo "$results" | jq '.[0]')"
-  assert_json_contains '{"CreatedPhysicalSource":{"logical_source":"ENDLESS","host_addr":"localhost:8080","source_type":"GENERATOR","parser_config":{"inputFormatterType":"CSV"}}}' "$(echo "$results" | jq '.[1]')"
-  assert_json_contains '{"CreatedSink":{"name":"SOMESINK","host_addr":"localhost:8080","sink_type":"FILE","schema":[{"name":"TS","dataType":[3,true]}]}}' "$(echo "$results" | jq '.[2]')"
-  assert_json_equal '{"Queries":[]}' "$(echo "$results" | jq '.[3]')"
+  assert_json_contains '{"command":"CREATE LOGICAL SOURCE","rows":[{"name":"ENDLESS","schema":[{"name":"TS","dataType":[3,true]}]}]}' "$(echo "$results" | jq '.[0]')"
+  assert_json_contains '{"command":"CREATE PHYSICAL SOURCE","rows":[{"logical_source":"ENDLESS","host_addr":"localhost:8080","source_type":"GENERATOR","parser_config":{"inputFormatterType":"CSV"}}]}' "$(echo "$results" | jq '.[1]')"
+  assert_json_contains '{"command":"CREATE SINK","rows":[{"name":"SOMESINK","host_addr":"localhost:8080","sink_type":"FILE","schema":[{"name":"TS","dataType":[3,true]}]}]}' "$(echo "$results" | jq '.[2]')"
+  assert_json_equal '{"command":"SHOW QUERIES","rows":[]}' "$(echo "$results" | jq '.[3] | {command, rows}')"
 
   # SELECT ... INTO creates a query with an auto-assigned integer id.
   # No statement waits for a query to start or stop, so how far the query has got by the time each
   # result is produced depends on machine speed. Only the identity of the query is asserted here.
   # Whether it actually reaches a running and then a stopped state is covered by the on-exit tests.
-  assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[4].CreatedQuery.query')"
-  [ "$(echo "$results" | jq -r '.[4].CreatedQuery.query.state')" != "Failed" ]
+  assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[4].rows[0]')"
+  [ "$(echo "$results" | jq -r '.[4].rows[0].state')" != "Failed" ]
   # SHOW QUERIES WHERE id = 1 lists it.
-  assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[5].Queries[0].query')"
+  assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[5].rows[0]')"
   # STOP QUERY WHERE id = 1 reports the query it applied to.
-  assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[6].StoppedQueries[0]')"
-  [ "$(echo "$results" | jq -r '.[6].StoppedQueries[0].state')" != "Failed" ]
+  assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[6].rows[0]')"
+  [ "$(echo "$results" | jq -r '.[6].rows[0].state')" != "Failed" ]
   # A stopped query stays in the catalog, so the final SHOW still lists it.
-  assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[7].Queries[0].query')"
+  assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[7].rows[0]')"
 }
 
 @test "several statements on one line" {
   run $NES_REPL -f JSON <<<"SHOW QUERIES; SHOW SINKS;"
   [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 2 ]
 
   results=$(printf '%s' "$output" | jq -s '.')
   assert_json_equal '2' "$(echo "$results" | jq '. | length')"
-  assert_json_equal '{"Queries":[]}' "$(echo "$results" | jq '.[0]')"
+  assert_json_equal '{"command":"SHOW QUERIES","rows":[]}' "$(echo "$results" | jq '.[0] | {command, rows}')"
 }
 
 @test "restart on a persistent catalog keeps the embedded worker" {
@@ -78,19 +79,19 @@ setup() {
 @test "workload applied twice" {
   run $NES_REPL --persistent -f JSON <tests/sql-file-tests/good/idempotent_workload.sql
   [ "$status" -eq 0 ]
-  first=$(printf '%s' "$output" | jq -s '.[2].CreatedQuery.query.id')
+  first=$(printf '%s' "$output" | jq -s '.[2].rows[0].id')
 
   # The controller starts the query again on the new embedded worker, and the REPL can exit before the worker has executed that start.
   # The shutdown must not print an error, so the test checks stderr separately from the JSON on stdout.
   run --separate-stderr $NES_REPL --persistent -f JSON <tests/sql-file-tests/good/idempotent_workload.sql
   [ "$status" -eq 0 ]
   [ -z "$stderr" ]
-  assert_json_equal "$first" "$(printf '%s' "$output" | jq -s '.[2].CreatedQuery.query.id')"
+  assert_json_equal "$first" "$(printf '%s' "$output" | jq -s '.[2].rows[0].id')"
 
   run --separate-stderr $NES_REPL --persistent -f JSON <<<"SHOW QUERIES; SHOW PHYSICAL SOURCES; SHOW SINKS;"
   [ "$status" -eq 0 ]
   [ -z "$stderr" ]
-  assert_json_equal '[1,1,1]' "$(printf '%s' "$output" | jq -s -c 'map(to_entries[0].value | length)')"
+  assert_json_equal '[1,1,1]' "$(printf '%s' "$output" | jq -s -c 'map(.rows | length)')"
 }
 
 # The workers are this process, so every one of them reports the build the repl was linked with.
@@ -99,7 +100,7 @@ setup() {
   [ "$status" -eq 0 ]
 
   results=$(printf '%s' "$output" | jq -s '.')
-  versions=$(echo "$results" | jq '.[0].WorkerVersions')
+  versions=$(echo "$results" | jq '.[0].rows')
   assert_json_equal '1' "$(echo "$versions" | jq '. | length')"
   [ "$(echo "$versions" | jq -r '.[0].worker')" = "localhost:8080" ]
   [ "$(echo "$versions" | jq -r '.[0].error')" = "null" ]
@@ -108,8 +109,8 @@ setup() {
   [[ "$(echo "$version" | sed -n '1p')" == "nes-single-node-worker "* ]]
   echo "$version" | grep -q "commit:"
 
-  [ "$(echo "$results" | jq -r '.[1].WorkerVersions[0].worker')" = "localhost:8080" ]
-  assert_json_equal '[]' "$(echo "$results" | jq '.[2].WorkerVersions')"
+  [ "$(echo "$results" | jq -r '.[1].rows[0].worker')" = "localhost:8080" ]
+  assert_json_equal '[]' "$(echo "$results" | jq '.[2].rows')"
 }
 
 @test "launch multiple queries distributed" {
@@ -150,9 +151,7 @@ setup() {
   run $NES_REPL -f JSON <tests/sql-file-tests/good/explain_distributed.sql
   [ "$status" -eq 0 ]
 
-  # Each statement produces one pretty-printed result spanning several lines, so an output line index
-  # does not identify a statement. Collect the results into an array and index that instead. The six
-  # EXPLAIN statements are the last six.
+  # The six EXPLAIN statements are the last six.
   results=$(printf '%s' "$output" | jq -s '.')
   local n
   n=$(echo "$results" | jq 'length')
@@ -166,7 +165,7 @@ setup() {
   # `sed` inside extract_explain right-trims each line so VISUAL padding does not need to
   # live as trailing whitespace in the .bats source.
   extract_explain() {
-    echo "$results" | jq -j ".[$1].ExplainedQuery" | sed 's/[[:space:]]*$//'
+    echo "$results" | jq -j ".[$1].rows[0].plan" | sed 's/[[:space:]]*$//'
   }
 
   assert_equal "$(extract_explain "$i_logical_text")" "$(cat <<'EOF'
