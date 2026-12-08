@@ -54,13 +54,34 @@ done
 
 bats_file="$(absolute "$1")"
 shift
-if [ -z "${NES_BATS_COPY_RUNFILES:-}" ]; then
-    exec "$bats" "$@" "$bats_file"
+
+# Under bazel coverage (COVERAGE_DIR), the Docker tests: the instrumented binaries run in containers, whose working
+# directories are bind mounts of TEST_TMPDIR. A base image with a relative LLVM_PROFILE_FILE (container, process,
+# binary) makes them write their profiles there; afterwards, they go to COVERAGE_DIR (in a Firecracker VM, which has no
+# COVERAGE_DIR, to TEST_UNDECLARED_OUTPUTS_DIR/profiles: in_vm.sh moves them).
+coverage_image=""
+if [ -n "${COVERAGE_DIR:-}" ] && [ -n "${NES_RUNTIME_BASE_IMAGE:-}" ]; then
+    coverage_image="nes-runtime-base-coverage:$$"
+    printf 'FROM %s\nENV LLVM_PROFILE_FILE=%%h-%%p-%%m.profraw\n' "$NES_RUNTIME_BASE_IMAGE" \
+        | docker build -q --pull=false --network=none -t "$coverage_image" - > /dev/null
+    export NES_RUNTIME_BASE_IMAGE="$coverage_image"
 fi
-# The local Docker tests: the containers write files into TEST_TMPDIR as their own users (bind mounts), which Bazel
-# then cannot delete. They go back to the test's user afterwards, through a container (the suites' alpine image).
+
 status=0
 "$bats" "$@" "$bats_file" || status=$?
-docker run --rm --network=none --pull=never -v "$TEST_TMPDIR:/tmp/test" alpine:latest \
-    chown -R "$(id -u):$(id -g)" /tmp/test || true
+
+# The local Docker tests: the containers write files into TEST_TMPDIR as their own users (bind mounts), which Bazel
+# then cannot delete. They go back to the test's user afterwards, through a container (the suites' alpine image).
+if [ -n "${NES_BATS_COPY_RUNFILES:-}" ]; then
+    docker run --rm --network=none --pull=never -v "$TEST_TMPDIR:/tmp/test" alpine:latest \
+        chown -R "$(id -u):$(id -g)" /tmp/test || true
+fi
+
+if [ -n "$coverage_image" ]; then
+    profiles="$COVERAGE_DIR"
+    [ -d "$profiles" ] || profiles="$TEST_UNDECLARED_OUTPUTS_DIR/profiles"
+    mkdir -p "$profiles"
+    find "$TEST_TMPDIR" -name '*.profraw' -exec cp {} "$profiles/" \;
+    docker rmi -f "$coverage_image" > /dev/null || true
+fi
 exit $status
