@@ -27,6 +27,7 @@ cc_library(
     name = "nes-nautilus",
     srcs = [
         "src/Arena.cpp",
+        "src/DataTypes/VarVal.cpp",
         "src/DataTypes/VariableSizedData.cpp",
         "src/Interface/BufferRef/ColumnTupleBufferRef.cpp",
         "src/Interface/BufferRef/LowerSchemaProvider.cpp",
@@ -47,8 +48,7 @@ cc_library(
         "src/Interface/RecordLayoutUtil.cpp",
         "src/Interface/VariableSizedAccess.cpp",
         "src/Util.cpp",
-    # VarVal's operators in several files (PR #2570, a temporary patch of the overlay until merged).
-    ] + glob(["**/*.hpp", "**/*.h", "**/*.inc", "src/DataTypes/VarVal*.cpp"], allow_empty = True),
+    ] + glob(["**/*.hpp", "**/*.h", "**/*.inc"], allow_empty = True),
     linkopts = [
         "-ldl",
     ],
