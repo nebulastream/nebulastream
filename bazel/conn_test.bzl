@@ -17,12 +17,26 @@ package (nes-plugins/<Sources|Sinks>/<Name>):
   wherever the tests run, on the Buildbarn workers too.
 - conntest-<Name>: the battery against the real service, in Docker Compose (nes-conn-test/runner/conntest run). Manual
   and local, like the Docker bats tests: bazel test --test_tag_filters=docker //...; it needs NES_DEV_IMAGE (the
-  development image of the runner container), as the CMake build outside a development container."""
+  development image of the runner container), as the CMake build outside a development container.
+- conntest-<Name>-vm: the battery in a Firecracker VM (--config=remote), without the runner container: pytest runs in the
+  VM with Bazel's Python and packages (bazel/conntest/run_conntest.py), the services' images are tarballs
+  (SERVICE_IMAGES). Manual: bazel test --config=remote --test_tag_filters=docker-vm //...; bazel run //:coverage --
+  --docker includes it."""
 
 load("@bazel_skylib//rules:native_binary.bzl", "native_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//bazel:bats.bzl", "FIRECRACKER")
 
 HARNESS = "//nes-conn-test:conntest-harness"
+
+# The images of the services of the -vm variants, which cannot pull: the connector's conn-test/compose.yaml and the fault
+# proxy (nes-conn-test/runner/toxiproxy.compose.yaml), which run_conntest.py starts if a scenario needs it.
+TOXIPROXY = "//docker:toxiproxy_tarball"
+SERVICE_IMAGES = {
+    "KafkaSink": ["//docker:apache-kafka_tarball"],
+    "MQTTSink": ["//docker:eclipse-mosquitto_tarball"],
+    "MQTTSource": ["//docker:eclipse-mosquitto_tarball"],
+}
 
 def nes_conn_test(name):
     """The connection tests of the connector `name`, whose conn-test/ directory is in this package.
@@ -67,4 +81,24 @@ def nes_conn_test(name):
         # The host's Docker and the development image, as the CMake build (nes-conn-test/README.md).
         env_inherit = ["DOCKER_HOST", "HOME", "HOST_NEBULASTREAM_ROOT", "NES_DEV_IMAGE"],
         tags = ["docker", "manual", "local", "requires-network"],
+    )
+    images = SERVICE_IMAGES.get(name, []) + [TOXIPROXY]
+    sh_test(
+        name = "conntest-%s-vm" % name,
+        srcs = ["//bazel:in_vm.sh"],
+        args = [
+            "$(rootpath //bazel/conntest:run_conntest)",
+            "--plugin",
+            name,
+            "--harness",
+            "$(rootpath %s)" % HARNESS,
+        ] + ["--image=$(rootpath %s)" % image for image in images],
+        data = [
+            ":conn-test",
+            HARNESS,
+            "//bazel/conntest:run_conntest",
+            "//nes-conn-test:runner",
+        ] + images,
+        exec_properties = FIRECRACKER,
+        tags = ["docker", "docker-vm", "manual"],
     )

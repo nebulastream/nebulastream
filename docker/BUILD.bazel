@@ -90,3 +90,33 @@ filegroup(
     tags = ["manual"],
     visibility = ["//visibility:public"],
 )
+
+oci_load(
+    name = "apache-kafka_load",
+    image = "@apache_kafka_linux_amd64",
+    repo_tags = ["apache/kafka:3.8.0"],
+    tags = ["manual"],
+)
+
+filegroup(
+    name = "apache-kafka_tarball",
+    srcs = [":apache-kafka_load"],
+    output_group = "tarball",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
+
+oci_load(
+    name = "toxiproxy_load",
+    image = "@toxiproxy_linux_amd64",
+    repo_tags = ["ghcr.io/shopify/toxiproxy:2.12.0"],
+    tags = ["manual"],
+)
+
+filegroup(
+    name = "toxiproxy_tarball",
+    srcs = [":toxiproxy_load"],
+    output_group = "tarball",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
