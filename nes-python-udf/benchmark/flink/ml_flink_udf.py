@@ -1,7 +1,7 @@
 """The PyFlink UDF of the ML suite (ml_flink.py): the pre or post UDF of a case, or pre + model + post in one UDF.
 
 Flink has no MODEL_INFERENCE, so in the e2e shape the UDF runs the model itself, with OpenVINO 2025.3 and the hints of NES's
-OpenVinoRuntimeBackend (CPU, ACCURACY, LATENCY, no CPU pinning), so that the model costs the same in both systems.
+OpenVinoRuntimeBackend (CPU, ACCURACY, LATENCY, no CPU pinning) on one inference thread (NES: THREADING=SEQ), so that the model costs the same in both systems.
 Arguments of kind BYTES come as base64 text and are decoded here (NES decodes them with FROM_BASE64 in the query).
 """
 import base64
@@ -31,8 +31,10 @@ class MlFunction(ScalarFunction):
         if self.case["shape"] == "e2e":
             import openvino as ov
             core = ov.Core()
+            # NES builds OpenVINO with THREADING=SEQ (vcpkg-registry/ports/openvino), so an inference runs on one thread; the
+            # wheel uses TBB and all CPUs. One inference thread here (E181: without it, the text models ran 3x faster than in NES).
             self.model = core.compile_model(self.case["model"], "CPU", {"EXECUTION_MODE_HINT": "ACCURACY", "PERFORMANCE_HINT": "LATENCY",
-                                                                       "ENABLE_CPU_PINNING": False})
+                                                                       "ENABLE_CPU_PINNING": False, "INFERENCE_NUM_THREADS": 1})
             self.request = self.model.create_infer_request()
             self.inputs = [(port.get_any_name(), TYPES[port.get_element_type().get_type_name()], port.get_partial_shape())
                            for port in self.model.inputs]
