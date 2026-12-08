@@ -1,0 +1,15 @@
+OpenVINO's CPU plugin under UBSan: no offset to the null pointer of a memory block without memory (undefined).
+
+--- a/src/plugins/intel_cpu/src/memory_control.cpp
++++ b/src/plugins/intel_cpu/src/memory_control.cpp
+@@ -37,7 +37,9 @@
+     }
+ 
+     [[nodiscard]] void* getRawPtr() const noexcept override {
+-        return static_cast<uint8_t*>(m_pBlock->getRawPtr()) + m_offset;
++        // No offset to a null pointer (undefined): the block has no memory yet.
++        auto* base = static_cast<uint8_t*>(m_pBlock->getRawPtr());
++        return base ? base + m_offset : nullptr;
+     }
+     void setExtBuff([[maybe_unused]] void* ptr, [[maybe_unused]] size_t size) override {
+         OPENVINO_THROW("Unexpected setExtBuff call to StaticPartitionMemoryBlock");

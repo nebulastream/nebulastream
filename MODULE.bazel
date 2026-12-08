@@ -451,6 +451,7 @@ archive_with_submodules(
         "//vcpkg:vcpkg-registry/ports/openvino/onednn-multimap-first-entry.patch": "src/plugins/intel_cpu/thirdparty/onednn",
         "//vcpkg:vcpkg-registry/ports/openvino/fix-arm.patch": "src/plugins/intel_cpu/thirdparty/ComputeLibrary",
         "//third_party/openvino:acl-version-embed.patch": "src/plugins/intel_cpu/thirdparty/ComputeLibrary",
+        "//third_party/openvino:ubsan.patch": ".",
     },
     sha256 = "969a1b881ad0103dd522b5b09738434261d1158ebb23acb000eafef55268f7be",
     strip_prefix = "openvino-2025.3.0",
