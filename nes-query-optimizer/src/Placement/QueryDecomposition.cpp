@@ -15,9 +15,11 @@
 #include <Placement/QueryDecomposition.hpp>
 
 #include <algorithm>
+#include <any>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -30,17 +32,22 @@
 #include <Configurations/ConfigLiteral.hpp>
 #include <Configurations/ConfigResolution.hpp>
 #include <Configurations/InstantiatedConfigValue.hpp>
+#include <DataTypes/UnboundField.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
+#include <Identifiers/QualifiedIdentifier.hpp>
 #include <Iterators/BFSIterator.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
+#include <OutputFormatters/OutputFormatterDescriptor.hpp>
 #include <Plans/LogicalPlan.hpp>
+#include <Schema/Schema.hpp>
+#include <Schema/SchemaFwd.hpp>
 #include <Sinks/NetworkSink.hpp>
-#include <Sinks/SinkCatalog.hpp>
 #include <Sinks/SinkConfigSchema.hpp>
+#include <Sinks/SinkDescriptor.hpp>
 #include <Sources/NetworkSource.hpp>
 #include <Sources/SourceConfigSchema.hpp>
 #include <Sources/SourceDescriptor.hpp>
@@ -48,24 +55,15 @@
 #include <Traits/MemoryLayoutTypeTrait.hpp>
 #include <Traits/OutputOriginIdsTrait.hpp>
 #include <Traits/PlacementTrait.hpp>
+#include <Util/Any.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Pointers.hpp>
 #include <Util/UUID.hpp>
-#include <DistributedLogicalPlan.hpp>
+#include <Catalog.hpp>
 #include <ErrorHandling.hpp>
 #include <InputFormatterDescriptor.hpp>
 #include <NetworkTopology.hpp>
-#include <QueryId.hpp>
 #include <QueryOptimizerNetworkConfiguration.hpp>
-#include <WorkerCatalog.hpp>
-#include <WorkerConfig.hpp>
-
-#include <DataTypes/UnboundField.hpp>
-#include <Identifiers/QualifiedIdentifier.hpp>
-#include <OutputFormatters/OutputFormatterDescriptor.hpp>
-#include <Schema/Schema.hpp>
-#include <Schema/SchemaFwd.hpp>
-#include <Sources/SourceCatalog.hpp>
 
 namespace NES
 {
@@ -74,14 +72,14 @@ namespace
 {
 struct DecompositionContext
 {
-    std::unordered_map<NetworkTopology::NodeId, std::vector<LogicalPlan>> plansByNode;
+    std::unordered_map<Host, std::vector<LogicalPlan>> plansByNode;
     /// NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members) deliberate const-ref in local helper struct
     const QueryOptimizerNetworkConfiguration& config;
-    std::shared_ptr<const SourceCatalog> sourceCatalog;
-    std::shared_ptr<const SinkCatalog> sinkCatalog;
-    std::shared_ptr<const WorkerCatalog> workerCatalog;
+    std::shared_ptr<Catalog> catalog;
+    /// NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members) deliberate const-ref in local helper struct
+    const PlacementTopology& topology;
 
-    void addPlanToNode(LogicalOperator op, const NetworkTopology::NodeId& nodeId)
+    void addPlanToNode(LogicalOperator op, const Host& nodeId)
     {
         plansByNode[nodeId].emplace_back(INVALID_QUERY_ID, std::vector{std::move(op)});
     }
@@ -91,8 +89,8 @@ struct NetworkChannel
 {
     ChannelId id{ChannelId::INVALID};
     LogicalOperator upstreamOp;
-    NetworkTopology::NodeId upstreamNode;
-    NetworkTopology::NodeId downstreamNode;
+    Host upstreamNode;
+    Host downstreamNode;
 };
 
 using Bridge = std::pair<LogicalOperator, LogicalOperator>;
@@ -102,13 +100,8 @@ Bridge connect(const DecompositionContext& context, const NetworkChannel& channe
     /// Look up connection (data-plane) addresses for the upstream and downstream nodes.
     /// Network sources/sinks use the data-plane address for actual data transfer,
     /// while the Host (gRPC address) is only used for management.
-    const auto downstreamWorker = context.workerCatalog->getWorker(channel.downstreamNode);
-    INVARIANT(downstreamWorker.has_value(), "Downstream worker {} not found in catalog", channel.downstreamNode);
-    const auto upstreamWorker = context.workerCatalog->getWorker(channel.upstreamNode);
-    INVARIANT(upstreamWorker.has_value(), "Upstream worker {} not found in catalog", channel.upstreamNode);
-
-    const auto& downstreamData = downstreamWorker->dataAddress;
-    const auto& upstreamData = upstreamWorker->dataAddress;
+    const auto& downstreamData = context.topology.workers.at(channel.downstreamNode).dataAddress;
+    const auto& upstreamData = context.topology.workers.at(channel.upstreamNode).dataAddress;
 
     auto sourceConfigValues = std::vector<LiteralConfigValue>{
         {QualifiedIdentifier::create(Identifier::parse("channel")), channel.id.getRawValue()},
@@ -145,7 +138,7 @@ Bridge connect(const DecompositionContext& context, const NetworkChannel& channe
     const auto sinkConfig = Schema<LiteralConfigValue, Ordered>{std::move(sinkConfigValues)};
 
     /// The backpressure thresholds are general sink settings, applied directly to the descriptor.
-    GeneralSinkConfig generalSinkConfig{.host = Host(channel.upstreamNode.getRawValue())};
+    GeneralSinkConfig generalSinkConfig{.host = channel.upstreamNode};
     if (context.config.backpressureUpperThreshold.has_value())
     {
         generalSinkConfig.backpressureUpperThreshold = *context.config.backpressureUpperThreshold;
@@ -162,15 +155,17 @@ Bridge connect(const DecompositionContext& context, const NetworkChannel& channe
     auto networkSinkConfig = unwrapOrThrow(NetworkSinkConfig::fromConfig(InstantiatedConfig{std::move(resolvedSinkConfig).value()}));
 
     auto orderedUpstreamSchema = channel.upstreamOp->getTraitSet().get<FieldOrderingTrait>()->getOrderedFields();
-    const auto networkSourceDescriptor = context.sourceCatalog->createAnonymousSourceDescriptor(
+    const auto networkSourceDescriptor = context.catalog->createAnonymousSource(
+        ConnectorKind::Internal,
         orderedUpstreamSchema,
-        GeneralSourceConfig{.host = Host(channel.downstreamNode.getRawValue()), .maxInflightBuffers = std::nullopt},
+        GeneralSourceConfig{.host = channel.downstreamNode, .maxInflightBuffers = std::nullopt},
         PluginSourceConfiguration{Identifier::parse("Network"), ExplicitAny{std::any{std::move(networkSourceConfig)}}},
         std::move(inputFormatterConfig));
 
-    auto networkSinkDescriptor = context.sinkCatalog->createAnonymousSinkDescriptor(
+    auto networkSinkDescriptor = context.catalog->createAnonymousSink(
+        ConnectorKind::Internal,
         std::make_shared<const Schema<UnqualifiedUnboundField, Ordered>>(orderedUpstreamSchema),
-        generalSinkConfig,
+        std::move(generalSinkConfig),
         PluginSinkConfiguration{Identifier::parse("Network"), ExplicitAny{std::any{std::move(networkSinkConfig)}}},
         OutputFormatterDescriptor::native());
 
@@ -189,19 +184,14 @@ Bridge connect(const DecompositionContext& context, const NetworkChannel& channe
         SinkLogicalOperator::create(channel.upstreamOp, networkSinkDescriptor)->withTraitSet(upstreamTs).withInferredSchema()};
 }
 
-LogicalOperator createNetworkChannel(
-    DecompositionContext& context,
-    const LogicalOperator& op,
-    const NetworkTopology::NodeId& startNode,
-    const NetworkTopology::NodeId& endNode)
+LogicalOperator createNetworkChannel(DecompositionContext& context, const LogicalOperator& op, const Host& startNode, const Host& endNode)
 {
-    /// Ask the topology for a path of nodes that connects upstream and downstream, currently we use any of them
-    const auto paths = context.workerCatalog->getTopology().findPaths(startNode, endNode, NetworkTopology::Direction::Downstream);
-    if (paths.empty())
+    /// Ask the topology for the shortest path of nodes that connects upstream and downstream
+    const auto path = context.topology.graph.getPath(startNode, endNode);
+    if (path.empty())
     {
         throw PlacementFailure("No path from {} to {} found", startNode, endNode);
     }
-    const auto path = paths.front().path;
     INVARIANT(path.size() >= 2, "Path from {} to {} must contain at least 2 nodes", startNode, endNode);
 
     LogicalOperator currentOp = op;
@@ -224,7 +214,7 @@ LogicalOperator createNetworkChannel(
 
 LogicalOperator decomposePlanRecursive(DecompositionContext& context, const LogicalOperator& op);
 
-NetworkTopology::NodeId getPlacementFor(const LogicalOperator& op)
+Host getPlacementFor(const LogicalOperator& op)
 {
     auto placementTrait = op.getTraitSet().get<PlacementTrait>();
     return placementTrait->onNode;
@@ -259,12 +249,14 @@ LogicalOperator decomposePlanRecursive(DecompositionContext& context, const Logi
 }
 
 QueryDecomposer::QueryDecomposer(
-    SharedPtr<const WorkerCatalog> workerCatalog, SharedPtr<const SourceCatalog> sourceCatalog, SharedPtr<const SinkCatalog> sinkCatalog)
-    : workerCatalog(std::move(workerCatalog)), sourceCatalog(std::move(sourceCatalog)), sinkCatalog(std::move(sinkCatalog))
+    std::shared_ptr<Catalog> catalog,
+    std::reference_wrapper<const PlacementTopology> placementTopology,
+    QueryOptimizerNetworkConfiguration networkConfiguration)
+    : catalog{std::move(catalog)}, placementTopology{placementTopology}, networkConfiguration{std::move(networkConfiguration)}
 {
 }
 
-DistributedLogicalPlan QueryDecomposer::decompose(const LogicalPlan& placedPlan, const QueryOptimizerNetworkConfiguration& configuration)
+std::unordered_map<Host, std::vector<LogicalPlan>> QueryDecomposer::decompose(const LogicalPlan& placedPlan) const
 {
     PRECONDITION(placedPlan.getRootOperators().size() == 1, "BUG: query decomposition requires a single root operator");
     PRECONDITION(
@@ -273,11 +265,7 @@ DistributedLogicalPlan QueryDecomposer::decompose(const LogicalPlan& placedPlan,
         "BUG: query decomposition requires placement of all operators");
 
     DecompositionContext context{
-        .plansByNode = {},
-        .config = configuration,
-        .sourceCatalog = copyPtr(sourceCatalog),
-        .sinkCatalog = copyPtr(sinkCatalog),
-        .workerCatalog = copyPtr(workerCatalog)};
+        .plansByNode = {}, .config = networkConfiguration, .catalog = catalog, .topology = placementTopology.get()};
 
     auto root = decomposePlanRecursive(context, placedPlan.getRootOperators().front()).withInferredSchema();
     context.addPlanToNode(root, getPlacementFor(root));
@@ -290,7 +278,7 @@ DistributedLogicalPlan QueryDecomposer::decompose(const LogicalPlan& placedPlan,
         }
     }
 
-    return {std::move(context.plansByNode), placedPlan};
+    return context.plansByNode;
 }
 
 }

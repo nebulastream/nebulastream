@@ -20,12 +20,10 @@
 #include <map>
 #include <optional>
 #include <ranges>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
-#include <variant>
 #include <vector>
 #include <Identifiers/Identifiers.hpp>
 #include <Iterators/BFSIterator.hpp>
@@ -41,9 +39,9 @@
 #include <fmt/ranges.h>
 #include <highs/interfaces/highs_c_api.h>
 #include <util/HighsInt.h>
+#include <Catalog.hpp>
 #include <ErrorHandling.hpp>
 #include <NetworkTopology.hpp>
-#include <WorkerConfig.hpp>
 #include <scope_guard.hpp>
 
 namespace NES
@@ -63,7 +61,7 @@ size_t operatorCapacityDemand(const LogicalOperator& op)
     return 1;
 }
 
-LogicalOperator addPlacementTrait(const LogicalOperator& op, const std::unordered_map<OperatorId, NetworkTopology::NodeId>& placement)
+LogicalOperator addPlacementTrait(const LogicalOperator& op, const std::unordered_map<OperatorId, Host>& placement)
 {
     auto oldTraitSet = op.getTraitSet();
     /// USED_IN_DEBUG suppresses "unused variable" warnings when NO_ASSERT is defined.
@@ -109,7 +107,7 @@ constexpr void checkError(HighsInt status, void* highs)
             auto status = Highs_getModelStatus(highs);
             throw UnknownException("Highs Failed with an error: {}", MODEL_STATUS_STRINGS.at(status));
         }
-        throw UnknownException("Highs Failed with an unknown error: {}");
+        throw UnknownException("Highs Failed with an unknown error");
     }
 
     if (status == kHighsStatusWarning)
@@ -156,9 +154,6 @@ void validatePlan(const NetworkTopology& topology, const LogicalPlan& plan)
     {
         throw PlacementFailure(fmt::format("Found errors in query plan:\n{}", fmt::join(errors, "\n")));
     }
-    std::stringstream os;
-    renderTopology(topology, os);
-    NES_DEBUG("Performing Operator Placement on: {}", os.str());
 }
 
 /// Verify that every source can reach the sink via the network topology.
@@ -175,7 +170,7 @@ void validateConnectivity(const NetworkTopology& topology, const LogicalPlan& pl
     for (const auto& sourceOperator : getOperatorByType<SourceDescriptorLogicalOperator>(plan))
     {
         auto sourceHost = sourceOperator->getSourceDescriptor().getHost();
-        if (topology.findPaths(sinkHost, sourceHost, NetworkTopology::Upstream).empty())
+        if (!topology.hasPath(sourceHost, sinkHost))
         {
             errors.emplace_back(fmt::format("No path from source worker '{}' to sink worker '{}'", sourceHost, sinkHost));
         }
@@ -191,8 +186,8 @@ void validateConnectivity(const NetworkTopology& topology, const LogicalPlan& pl
 struct PlacementModel
 {
     void* highs;
-    std::map<std::pair<OperatorId, NetworkTopology::NodeId>, int> operatorPlacementMatrix;
-    std::vector<std::pair<OperatorId, NetworkTopology::NodeId>> reverseIndex;
+    std::map<std::pair<OperatorId, Host>, int> operatorPlacementMatrix;
+    std::vector<std::pair<OperatorId, Host>> reverseIndex;
 };
 
 /// Create HiGHS instance with solver options
@@ -234,7 +229,7 @@ void addPlacementVariables(PlacementModel& model, const LogicalPlan& logicalPlan
 {
     for (const LogicalOperator& op : BFSRange(logicalPlan.getRootOperators().front()))
     {
-        for (const NetworkTopology::NodeId& node : topology | std::views::keys)
+        for (const Host& node : topology | std::views::keys)
         {
             auto index = static_cast<int>(model.reverseIndex.size());
             model.operatorPlacementMatrix[{op.getId(), node}] = index;
@@ -257,7 +252,7 @@ void addExactlyOneNodeConstraint(PlacementModel& model, const LogicalPlan& logic
         index.reserve(topology.size());
         value.reserve(topology.size());
 
-        for (const NetworkTopology::NodeId& nodeId : topology | std::views::keys)
+        for (const Host& nodeId : topology | std::views::keys)
         {
             index.push_back(model.operatorPlacementMatrix.at({op.getId(), nodeId}));
             value.push_back(1.0);
@@ -267,13 +262,9 @@ void addExactlyOneNodeConstraint(PlacementModel& model, const LogicalPlan& logic
 }
 
 /// Constraint: Node capacity limits
-void addCapacityConstraints(
-    PlacementModel& model,
-    const LogicalPlan& logicalPlan,
-    const NetworkTopology& topology,
-    const std::unordered_map<NetworkTopology::NodeId, Capacity>& maxOperators)
+void addCapacityConstraints(PlacementModel& model, const LogicalPlan& logicalPlan, const PlacementTopology& placementTopology)
 {
-    for (const auto& nodeId : topology | std::views::keys)
+    for (const auto& nodeId : placementTopology.graph | std::views::keys)
     {
         std::visit(
             Overloaded{
@@ -297,7 +288,7 @@ void addCapacityConstraints(
                             value.data()),
                         model.highs);
                 }},
-            maxOperators.at(nodeId));
+            placementTopology.workers.at(nodeId).freeCapacity);
     }
 }
 
@@ -335,11 +326,11 @@ void addConnectivityConstraints(PlacementModel& model, const LogicalPlan& logica
     {
         for (const LogicalOperator& child : op.getChildren())
         {
-            for (const NetworkTopology::NodeId& nodeId1 : topology | std::views::keys)
+            for (const Host& nodeId1 : topology | std::views::keys)
             {
-                for (const NetworkTopology::NodeId& nodeId2 : topology | std::views::keys)
+                for (const Host& nodeId2 : topology | std::views::keys)
                 {
-                    if (nodeId1 != nodeId2 && topology.findPaths(nodeId1, nodeId2, NetworkTopology::Upstream).empty())
+                    if (nodeId1 != nodeId2 && !topology.hasPath(nodeId2, nodeId1))
                     {
                         /// Cannot place parent at n1 and child at n2 if no path
                         std::array<int, 2> index{
@@ -361,31 +352,30 @@ void addDistanceObjective(PlacementModel& model, const LogicalPlan& logicalPlan,
     {
         for (const auto& nodeId : topology | std::views::keys)
         {
-            size_t distanceFromSource = 0;
+            double distanceFromSource = 0;
             for (const auto& child : BFSRange(op))
             {
                 if (auto sourceOp = child.tryGetAs<SourceDescriptorLogicalOperator>())
                 {
-                    const auto placement = sourceOp->get().getSourceDescriptor().getHost();
-                    const auto paths = topology.findPaths(nodeId, placement, NetworkTopology::Upstream);
-                    if (paths.empty())
+                    const auto sourceNode = sourceOp->get().getSourceDescriptor().getHost();
+
+                    const auto dist = topology.getDistance(sourceNode, nodeId);
+                    if (!dist.has_value())
                     {
-                        /// Source is unreachable. The distance does not matter as prior constraint would rule out this placement anyways.
                         break;
                     }
-
-                    distanceFromSource += std::ranges::min(paths, {}, [](const auto& path) { return path.path.size(); }).path.size();
+                    distanceFromSource += dist.value();
                 }
             }
 
             const auto var = model.operatorPlacementMatrix.at({op.getId(), nodeId});
-            checkError(Highs_changeColCost(model.highs, var, static_cast<double>(distanceFromSource)), model.highs);
+            checkError(Highs_changeColCost(model.highs, var, distanceFromSource), model.highs);
         }
     }
 }
 
 /// Run the solver and extract the placement result
-std::optional<std::unordered_map<OperatorId, NetworkTopology::NodeId>> extractPlacement(PlacementModel& model)
+std::optional<std::unordered_map<OperatorId, Host>> extractPlacement(PlacementModel& model)
 {
     checkError(Highs_run(model.highs), model.highs);
 
@@ -399,7 +389,7 @@ std::optional<std::unordered_map<OperatorId, NetworkTopology::NodeId>> extractPl
         checkError(Highs_getSolution(model.highs, solution.data(), nullptr, nullptr, nullptr), model.highs);
         auto placement = std::views::zip(model.reverseIndex, solution)
             | std::views::filter([](const auto& placementAndSolution) { return std::get<1>(placementAndSolution) == 1.0; })
-            | std::views::keys | std::ranges::to<std::unordered_map<OperatorId, NetworkTopology::NodeId>>();
+            | std::views::keys | std::ranges::to<std::unordered_map<OperatorId, Host>>();
 
         if (modelStatus == kHighsModelStatusTimeLimit || modelStatus == kHighsModelStatusInterrupt)
         {
@@ -411,11 +401,10 @@ std::optional<std::unordered_map<OperatorId, NetworkTopology::NodeId>> extractPl
     return std::nullopt;
 }
 
-std::optional<std::unordered_map<OperatorId, NetworkTopology::NodeId>> solvePlacement(
-    const LogicalPlan& logicalPlan,
-    const NetworkTopology& topology,
-    const std::unordered_map<NetworkTopology::NodeId, Capacity>& maxOperators)
+std::optional<std::unordered_map<OperatorId, Host>>
+solvePlacement(const LogicalPlan& logicalPlan, const PlacementTopology& placementTopology)
 {
+    const auto& topology = placementTopology.graph;
     auto model = createPlacementModel();
     SCOPE_EXIT
     {
@@ -424,7 +413,7 @@ std::optional<std::unordered_map<OperatorId, NetworkTopology::NodeId>> solvePlac
 
     addPlacementVariables(model, logicalPlan, topology);
     addExactlyOneNodeConstraint(model, logicalPlan, topology);
-    addCapacityConstraints(model, logicalPlan, topology, maxOperators);
+    addCapacityConstraints(model, logicalPlan, placementTopology);
     addSourcePlacementConstraints(model, logicalPlan);
     addSinkPlacementConstraint(model, logicalPlan);
     addConnectivityConstraints(model, logicalPlan, topology);
@@ -433,18 +422,13 @@ std::optional<std::unordered_map<OperatorId, NetworkTopology::NodeId>> solvePlac
 }
 }
 
-void BottomUpOperatorPlacer::apply(LogicalPlan& logicalPlan)
+void BottomUpOperatorPlacer::apply(LogicalPlan& logicalPlan) const
 {
-    const auto topology = workerCatalog->getTopology();
-    validatePlan(topology, logicalPlan);
-    validateConnectivity(topology, logicalPlan);
+    const auto& placementTopology = topology.get();
+    validatePlan(placementTopology.graph, logicalPlan);
+    validateConnectivity(placementTopology.graph, logicalPlan);
 
-    const auto maxOperators = topology | std::views::keys
-        | std::views::transform([&](const auto& nodeId) -> std::pair<NetworkTopology::NodeId, Capacity>
-                                { return {nodeId, workerCatalog->getWorker(nodeId).value().maxOperators}; })
-        | std::ranges::to<std::unordered_map<NetworkTopology::NodeId, Capacity>>();
-
-    const auto placement = solvePlacement(logicalPlan, topology, maxOperators);
+    const auto placement = solvePlacement(logicalPlan, placementTopology);
 
     if (!placement)
     {

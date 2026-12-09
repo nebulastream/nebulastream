@@ -11,7 +11,7 @@
 # limitations under the License.
 
 # The stages of the systest pipeline, in the order they run:
-# configure, discover test files, rewrite every file up front, bind, run, and check the results.
+# configure, discover test files, rewrite every file up front, run, and check the results.
 add_subdirectory(Config)
 add_subdirectory(Discovery)
 add_subdirectory(Model)
@@ -24,6 +24,5 @@ add_source_files(nes-systest-lib
         Benchmark.cpp
         Executor.cpp
         Logging.cpp
-        SystestBinder.cpp
         WorkingDirectoryGuard.cpp
 )

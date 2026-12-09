@@ -14,7 +14,6 @@
 
 #include <KafkaSink.hpp>
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -39,7 +38,6 @@
 #include <Util/Logger/Logger.hpp>
 #include <Util/Variant.hpp>
 #include <librdkafka/rdkafkacpp.h>
-#include <BackpressureChannel.hpp>
 #include <ErrorHandling.hpp>
 #include <PipelineExecutionContext.hpp>
 
@@ -63,10 +61,9 @@ using OwnedPayload = std::unique_ptr<void, MallocDeleter>;
 std::pair<OwnedPayload, size_t> serializePayload(const TupleBuffer& buffer)
 {
     const size_t payloadSize = getTotalContentLength(buffer);
-
-    /// malloc(0) may return nullptr, which librdkafka would produce as a *null* message rather than an
-    /// empty one; always allocate at least one byte so an empty buffer keeps producing an empty message.
-    OwnedPayload payload{std::malloc(std::max<size_t>(payloadSize, 1))}; /// NOLINT(cppcoreguidelines-no-malloc)
+    /// malloc(0) may return nullptr, which librdkafka would produce as a null message.
+    PRECONDITION(payloadSize > 0, "KafkaSink produces no message for a buffer without content");
+    OwnedPayload payload{std::malloc(payloadSize)}; /// NOLINT(cppcoreguidelines-no-malloc)
     if (not payload)
     {
         throw CannotWriteToSink("KafkaSink failed to allocate {} bytes for the outgoing message", payloadSize);
@@ -160,9 +157,8 @@ std::expected<KafkaSinkConfig, Exception> KafkaSinkConfig::fromConfig(const Inst
     };
 }
 
-KafkaSink::KafkaSink(BackpressureController backpressureController, const KafkaSinkConfig& config, const SinkDescriptor& sinkDescriptor)
-    : Sink(std::move(backpressureController))
-    , bootstrapServers(config.bootstrapServers)
+KafkaSink::KafkaSink(const KafkaSinkConfig& config, const SinkDescriptor& sinkDescriptor)
+    : bootstrapServers(config.bootstrapServers)
     , topic(config.topic)
     , maxOutstandingMessages(static_cast<int32_t>(config.maxOutstandingMessages))
     , deliveryTimeoutMs(static_cast<int32_t>(config.deliveryTimeoutMs))
@@ -181,8 +177,9 @@ std::ostream& KafkaSink::toString(std::ostream& os) const
     return os;
 }
 
-void KafkaSink::start(PipelineExecutionContext&)
+void KafkaSink::start(PipelineExecutionContext& pec)
 {
+    backpressureHandler.start(pec.newExternalBackpressureVoter());
     NES_INFO("Opening KafkaSink at {} for topic {}.", bootstrapServers, topic);
     auto conf = std::unique_ptr<RdKafka::Conf>(RdKafka::Conf::create(RdKafka::Conf::CONF_GLOBAL));
 
@@ -259,17 +256,24 @@ void KafkaSink::execute(const TupleBuffer& inputTupleBuffer, PipelineExecutionCo
         throw CannotWriteToSink("KafkaSink delivery to brokers {} failed: {}", bootstrapServers, RdKafka::err2str(error));
     }
 
+    /// A query also emits buffers without tuples, for example for the final watermark.
+    /// A consumer would receive an empty message as an empty record.
+    if (getTotalContentLength(inputTupleBuffer) == 0)
+    {
+        return;
+    }
+
     auto currentBuffer = std::optional{inputTupleBuffer};
     while (currentBuffer)
     {
         switch (tryProduce(*currentBuffer))
         {
             case PublishResult::Ok: {
-                currentBuffer = backpressureHandler.onSuccess(*currentBuffer, backpressureController);
+                currentBuffer = backpressureHandler.onSuccess(*currentBuffer);
                 continue;
             }
             case PublishResult::Full: {
-                if (const auto emit = backpressureHandler.onFull(*currentBuffer, backpressureController))
+                if (const auto emit = backpressureHandler.onFull(*currentBuffer))
                 {
                     pec.repeatTask(*emit, BACKPRESSURE_RETRY_INTERVAL);
                 }

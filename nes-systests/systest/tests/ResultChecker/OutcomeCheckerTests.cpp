@@ -21,19 +21,17 @@
 
 #include <fmt/format.h>
 #include <gtest/gtest.h>
+#include <nes-coordinator-bridge/coordinator.h>
+#include <rust/cxx.h>
 
-#include <Identifiers/Identifiers.hpp>
 #include <Model/Expectation.hpp>
 #include <Model/RunnableTestFile.hpp>
 #include <Model/Verdict.hpp>
 #include <ResultChecker/OutcomeChecker.hpp>
 #include <Util/Logger/LogLevel.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
-#include <Util/UUID.hpp>
 #include <BaseUnitTest.hpp>
-#include <DistributedQuery.hpp>
 #include <ErrorHandling.hpp>
-#include <QueryStatus.hpp>
 
 namespace NES
 {
@@ -41,36 +39,31 @@ namespace NES
 namespace
 {
 
-/// One local query on one worker.
-DistributedQueryStatusSnapshot createSnapshotIn(const QueryStatus state, const std::optional<Exception>& error)
+Bridge::StatementOutcome createOutcomeOf(const Bridge::QueryStatus status, const std::optional<Exception>& error)
 {
-    LocalQueryStatusSnapshot local;
-    local.queryId = QueryId::createLocal(LocalQueryId{generateUUID()});
-    local.state = state;
-    local.metrics.error = error;
-    DistributedQueryStatusSnapshot snapshot;
-    snapshot.localStatusSnapshots[Host{"localhost:8080"}].emplace(local.queryId, local);
-    return snapshot;
-}
-
-StatementOutcome createOutcomeOf(std::expected<DistributedQueryStatusSnapshot, Exception> reached)
-{
-    return StatementOutcome{.reached = std::move(reached), .sinkOutputSchema = std::nullopt, .explained = std::nullopt};
+    rust::Vec<Bridge::BridgeError> errors;
+    if (error.has_value())
+    {
+        errors.push_back({.code = error->code(), .msg = error->what()});
+    }
+    return Bridge::StatementOutcome{
+        .errors = std::move(errors),
+        .query_id = status == Bridge::QueryStatus::NoQuery ? 0 : 1,
+        .query_status = status,
+        .execution_ms = 0,
+        .result = {}};
 }
 
 RewrittenTestCase createQueryExpecting(Expectation expectation)
 {
     return RewrittenTestCase{
         .action = RewrittenQuery{
-            .sql = "", .id = SystestQueryId{1}, .resultFile = std::nullopt, .inputFiles = {}, .expected = std::move(expectation)}};
-}
-
-StatementOutcome createExplainedOutcome(std::string plan)
-{
-    return StatementOutcome{
-        .reached = std::unexpected{InvalidQuerySyntax("an EXPLAIN never reaches a worker")},
-        .sinkOutputSchema = std::nullopt,
-        .explained = std::move(plan)};
+            .sql = "",
+            .id = SystestQueryId{1},
+            .resultFile = std::nullopt,
+            .declaredSinkSchema = std::nullopt,
+            .inputFiles = {},
+            .expected = std::move(expectation)}};
 }
 
 RewrittenTestCase createExplainExpecting(std::vector<std::string> lines)
@@ -87,21 +80,18 @@ public:
     static void SetUpTestSuite() { Logger::setupLogging("OutcomeCheckerTest.log", LogLevel::LOG_DEBUG); }
 };
 
-TEST_F(OutcomeCheckerTest, ExpectedErrorMatchesByCodeWhereverItWasRaised)
+TEST_F(OutcomeCheckerTest, ExpectedErrorMatchesByCode)
 {
     const auto expected = createQueryExpecting(ExpectedError{.code = ErrorCode::InvalidQuerySyntax, .message = std::nullopt});
 
-    const std::vector beforeWorker{createOutcomeOf(std::unexpected{InvalidQuerySyntax("rejected")})};
+    const std::vector beforeWorker{createOutcomeOf(Bridge::QueryStatus::NoQuery, InvalidQuerySyntax("rejected"))};
     EXPECT_TRUE(checkTestCase(beforeWorker, expected, {}).has_value());
-
-    const std::vector onWorker{createOutcomeOf(createSnapshotIn(QueryStatus::Failed, InvalidQuerySyntax("rejected")))};
-    EXPECT_TRUE(checkTestCase(onWorker, expected, {}).has_value());
 }
 
 TEST_F(OutcomeCheckerTest, ExpectedErrorWithAnotherCodeIsAMismatch)
 {
     const auto expected = createQueryExpecting(ExpectedError{.code = ErrorCode::InvalidQuerySyntax, .message = std::nullopt});
-    const std::vector outcomes{createOutcomeOf(createSnapshotIn(QueryStatus::Failed, QueryStatusFailed("boom")))};
+    const std::vector outcomes{createOutcomeOf(Bridge::QueryStatus::Incomplete, QueryStatusFailed("boom"))};
 
     const auto verdict = checkTestCase(outcomes, expected, {});
     ASSERT_FALSE(verdict.has_value());
@@ -111,17 +101,35 @@ TEST_F(OutcomeCheckerTest, ExpectedErrorWithAnotherCodeIsAMismatch)
 TEST_F(OutcomeCheckerTest, ExpectedErrorMessageHasToOccur)
 {
     const auto expected = createQueryExpecting(ExpectedError{.code = ErrorCode::InvalidQuerySyntax, .message = "unknown source"});
-    const std::vector matching{createOutcomeOf(createSnapshotIn(QueryStatus::Failed, InvalidQuerySyntax("unknown source stream")))};
+    const std::vector matching{createOutcomeOf(Bridge::QueryStatus::Incomplete, InvalidQuerySyntax("unknown source stream"))};
     EXPECT_TRUE(checkTestCase(matching, expected, {}).has_value());
 
-    const std::vector other{createOutcomeOf(createSnapshotIn(QueryStatus::Failed, InvalidQuerySyntax("unknown sink")))};
+    const std::vector other{createOutcomeOf(Bridge::QueryStatus::Incomplete, InvalidQuerySyntax("unknown sink"))};
     EXPECT_FALSE(checkTestCase(other, expected, {}).has_value());
 }
 
-TEST_F(OutcomeCheckerTest, AQueryThatStopsAlthoughAnErrorWasExpectedIsAMismatch)
+TEST_F(OutcomeCheckerTest, ExpectedErrorMatchesAmongSeveral)
+{
+    auto outcome = createOutcomeOf(Bridge::QueryStatus::Incomplete, QueryStatusFailed("collateral"));
+    outcome.errors.push_back({.code = ErrorCode::InvalidQuerySyntax, .msg = "rejected"});
+
+    const auto expected = createQueryExpecting(ExpectedError{.code = ErrorCode::InvalidQuerySyntax, .message = std::nullopt});
+    const std::vector outcomes{outcome};
+    EXPECT_TRUE(checkTestCase(outcomes, expected, {}).has_value());
+}
+
+TEST_F(OutcomeCheckerTest, CompletedQueryMismatchesExpectedError)
 {
     const auto expected = createQueryExpecting(ExpectedError{.code = ErrorCode::InvalidQuerySyntax, .message = std::nullopt});
-    const std::vector outcomes{createOutcomeOf(createSnapshotIn(QueryStatus::Stopped, std::nullopt))};
+    const std::vector outcomes{createOutcomeOf(Bridge::QueryStatus::Completed, std::nullopt)};
+
+    EXPECT_FALSE(checkTestCase(outcomes, expected, {}).has_value());
+}
+
+TEST_F(OutcomeCheckerTest, IncompleteQueryMismatches)
+{
+    const auto expected = createQueryExpecting(ExpectedRows{});
+    const std::vector outcomes{createOutcomeOf(Bridge::QueryStatus::Incomplete, std::nullopt)};
 
     EXPECT_FALSE(checkTestCase(outcomes, expected, {}).has_value());
 }
@@ -129,7 +137,7 @@ TEST_F(OutcomeCheckerTest, AQueryThatStopsAlthoughAnErrorWasExpectedIsAMismatch)
 TEST_F(OutcomeCheckerTest, AnUnexpectedFailureReportsTheError)
 {
     const auto expected = createQueryExpecting(ExpectedRows{});
-    const std::vector outcomes{createOutcomeOf(createSnapshotIn(QueryStatus::Failed, QueryStatusFailed("boom")))};
+    const std::vector outcomes{createOutcomeOf(Bridge::QueryStatus::Incomplete, QueryStatusFailed("boom"))};
 
     const auto verdict = checkTestCase(outcomes, expected, {});
     ASSERT_FALSE(verdict.has_value());
@@ -146,7 +154,7 @@ TEST_F(OutcomeCheckerTest, ADifferentialBlockWithAFailedHalfReportsTheFailure)
             .secondSql = "",
             .secondId = SystestQueryId{2},
             .secondResultFile = "second.csv"}};
-    const std::vector outcomes{createOutcomeOf(createSnapshotIn(QueryStatus::Failed, QueryStatusFailed("boom")))};
+    const std::vector outcomes{createOutcomeOf(Bridge::QueryStatus::Incomplete, QueryStatusFailed("boom"))};
 
     const auto verdict = checkTestCase(outcomes, block, {});
     ASSERT_FALSE(verdict.has_value());
@@ -163,7 +171,7 @@ TEST_F(OutcomeCheckerTest, OnlyAPassingVerdictCountsAsPassed)
 TEST_F(OutcomeCheckerTest, ExpectedRowsWithoutAResultFileAreAMismatch)
 {
     const auto expected = createQueryExpecting(ExpectedRows{.rows = {"1"}});
-    const std::vector outcomes{createOutcomeOf(createSnapshotIn(QueryStatus::Stopped, std::nullopt))};
+    const std::vector outcomes{createOutcomeOf(Bridge::QueryStatus::Completed, std::nullopt)};
     const auto verdict = checkTestCase(outcomes, expected, {});
     ASSERT_FALSE(verdict.has_value());
     EXPECT_NE(verdict.error().detail.find("writes no result file"), std::string::npos);
@@ -172,27 +180,7 @@ TEST_F(OutcomeCheckerTest, ExpectedRowsWithoutAResultFileAreAMismatch)
 TEST_F(OutcomeCheckerTest, NoExpectedRowsAndNoResultFilePass)
 {
     const auto expected = createQueryExpecting(ExpectedRows{});
-    const std::vector outcomes{createOutcomeOf(createSnapshotIn(QueryStatus::Stopped, std::nullopt))};
-    EXPECT_TRUE(checkTestCase(outcomes, expected, {}).has_value());
-}
-
-TEST_F(OutcomeCheckerTest, AFailureWithoutAReportedErrorIsAMismatch)
-{
-    const auto expected = createQueryExpecting(ExpectedError{.code = ErrorCode::InvalidQuerySyntax, .message = std::nullopt});
-    const std::vector outcomes{createOutcomeOf(createSnapshotIn(QueryStatus::Failed, std::nullopt))};
-    const auto verdict = checkTestCase(outcomes, expected, {});
-    ASSERT_FALSE(verdict.has_value());
-    EXPECT_NE(verdict.error().detail.find("without reporting an error"), std::string::npos);
-}
-
-TEST_F(OutcomeCheckerTest, ExpectedErrorMatchesAmongSeveralReportedErrors)
-{
-    auto snapshot = createSnapshotIn(QueryStatus::Failed, QueryStatusFailed("collateral"));
-    auto other = createSnapshotIn(QueryStatus::Failed, InvalidQuerySyntax("rejected"));
-    snapshot.localStatusSnapshots.at(Host{"localhost:8080"}).merge(other.localStatusSnapshots.at(Host{"localhost:8080"}));
-
-    const auto expected = createQueryExpecting(ExpectedError{.code = ErrorCode::InvalidQuerySyntax, .message = std::nullopt});
-    const std::vector outcomes{createOutcomeOf(std::move(snapshot))};
+    const std::vector outcomes{createOutcomeOf(Bridge::QueryStatus::Completed, std::nullopt)};
     EXPECT_TRUE(checkTestCase(outcomes, expected, {}).has_value());
 }
 
@@ -206,7 +194,7 @@ TEST_F(OutcomeCheckerTest, ADifferentialBlockWithOnlyOneOutcomeIsAMismatch)
             .secondSql = "",
             .secondId = SystestQueryId{2},
             .secondResultFile = "second.csv"}};
-    const std::vector outcomes{createOutcomeOf(createSnapshotIn(QueryStatus::Stopped, std::nullopt))};
+    const std::vector outcomes{createOutcomeOf(Bridge::QueryStatus::Completed, std::nullopt)};
     const auto verdict = checkTestCase(outcomes, block, {});
     ASSERT_FALSE(verdict.has_value());
     EXPECT_NE(verdict.error().detail.find("second half"), std::string::npos);
@@ -223,8 +211,8 @@ TEST_F(OutcomeCheckerTest, ADifferentialBlockWithAFailedSecondHalfReportsTheFail
             .secondId = SystestQueryId{2},
             .secondResultFile = "second.csv"}};
     const std::vector outcomes{
-        createOutcomeOf(createSnapshotIn(QueryStatus::Stopped, std::nullopt)),
-        createOutcomeOf(createSnapshotIn(QueryStatus::Failed, QueryStatusFailed("boom")))};
+        createOutcomeOf(Bridge::QueryStatus::Completed, std::nullopt),
+        createOutcomeOf(Bridge::QueryStatus::Incomplete, QueryStatusFailed("boom"))};
     const auto verdict = checkTestCase(outcomes, block, {});
     ASSERT_FALSE(verdict.has_value());
     EXPECT_TRUE(verdict.error().detail.contains("boom")) << verdict.error().detail;
@@ -234,7 +222,8 @@ TEST_F(OutcomeCheckerTest, ExplainRestoresThePrefixedNamesBeforeComparing)
 {
     const auto expected = createExplainExpecting({"SINK(OUT)"});
     const OriginalNames names{{"TESTKEY_OUT", "OUT"}};
-    const std::vector outcomes{createExplainedOutcome("SINK(TESTKEY_OUT)")};
+    const std::vector outcomes{Bridge::StatementOutcome{
+        .errors = {}, .query_id = 0, .query_status = Bridge::QueryStatus::NoQuery, .execution_ms = 0, .result = "SINK(TESTKEY_OUT)"}};
     EXPECT_TRUE(checkTestCase(outcomes, expected, names).has_value());
     EXPECT_FALSE(checkTestCase(outcomes, expected, {}).has_value());
 }
@@ -242,14 +231,15 @@ TEST_F(OutcomeCheckerTest, ExplainRestoresThePrefixedNamesBeforeComparing)
 TEST_F(OutcomeCheckerTest, ExplainWithAnotherPlanIsAMismatch)
 {
     const auto expected = createExplainExpecting({"SINK(OTHER)"});
-    const std::vector outcomes{createExplainedOutcome("SINK(OUT)")};
+    const std::vector outcomes{Bridge::StatementOutcome{
+        .errors = {}, .query_id = 0, .query_status = Bridge::QueryStatus::NoQuery, .execution_ms = 0, .result = "SINK(OUT)"}};
     EXPECT_FALSE(checkTestCase(outcomes, expected, {}).has_value());
 }
 
 TEST_F(OutcomeCheckerTest, AnExplainThatDidNotBindReportsTheFailure)
 {
     const auto expected = createExplainExpecting({"SINK(OUT)"});
-    const std::vector outcomes{createOutcomeOf(std::unexpected{InvalidQuerySyntax("rejected")})};
+    const std::vector outcomes{createOutcomeOf(Bridge::QueryStatus::NoQuery, InvalidQuerySyntax("rejected"))};
     const auto verdict = checkTestCase(outcomes, expected, {});
     ASSERT_FALSE(verdict.has_value());
     EXPECT_NE(verdict.error().detail.find("rejected"), std::string::npos);
@@ -258,7 +248,8 @@ TEST_F(OutcomeCheckerTest, AnExplainThatDidNotBindReportsTheFailure)
 TEST_F(OutcomeCheckerTest, ExplainWithRegexTagsMatchesByPattern)
 {
     const auto expected = createExplainExpecting({R"(<REGEX>SINK\(SINK[0-9]+\)</REGEX>)"});
-    const std::vector outcomes{createExplainedOutcome("SINK(SINK42)")};
+    const std::vector outcomes{Bridge::StatementOutcome{
+        .errors = {}, .query_id = 0, .query_status = Bridge::QueryStatus::NoQuery, .execution_ms = 0, .result = "SINK(SINK42)"}};
     EXPECT_TRUE(checkTestCase(outcomes, expected, {}).has_value());
 }
 

@@ -38,6 +38,8 @@
 # (bats injects `bats_load_library`). They are resolved via BATS_LIB_PATH, which
 # CMake's CheckTestUtilities.cmake sets after verifying they're installed.
 if declare -F bats_load_library >/dev/null 2>&1; then
+    # wait_until_status uses `run --separate-stderr`, which bats supports from 1.5.0 on.
+    bats_require_minimum_version 1.5.0
     bats_load_library bats-support
     bats_load_library bats-assert
     bats_load_library bats-file
@@ -55,6 +57,18 @@ nes_require_env() {
   fi
 }
 
+# GNU tail exits as soon as the reader of its output is gone. uutils' tail, the default
+# since Ubuntu 25.10 (which installs GNU tail as gnutail), checks that only after a second
+# without events on the followed file, and every open of or write to the file is an event.
+nes_require_gnu_tail() {
+  NES_GNU_TAIL=$(command -v gnutail || command -v tail)
+  if ! "$NES_GNU_TAIL" --version 2>/dev/null | grep -q "GNU coreutils"; then
+    echo "ERROR: the tests need GNU tail (gnutail or tail), found: $("$NES_GNU_TAIL" --version 2>&1 | head -1)" >&2
+    exit 1
+  fi
+  export NES_GNU_TAIL
+}
+
 nes_require_executable() {
   local path="$1"
   if [ ! -f "$path" ]; then
@@ -64,25 +78,6 @@ nes_require_executable() {
   if [ ! -x "$path" ]; then
     echo "ERROR: file is not executable: $path" >&2
     exit 1
-  fi
-}
-
-assert_file_line_count() {
-  local file="$1"
-  local expected="$2"
-  local flag="${3:-}"
-  assert_file_exists "$file"
-  if [ -n "$flag" ] && [ "$flag" != "--ignore-empty-lines" ]; then
-    fail "unknown assert_file_line_count flag: $flag"
-  fi
-  local actual
-  if [ "$flag" = "--ignore-empty-lines" ]; then
-    actual=$(grep -c . "$file" || true)
-  else
-    actual=$(wc -l < "$file")
-  fi
-  if [ "$actual" -ne "$expected" ]; then
-    fail "expected file $file to have $expected lines but has $actual"
   fi
 }
 
@@ -293,6 +288,7 @@ nes_distributed_setup_file() {
   nes_require_env NES_RUNTIME_BASE_IMAGE
   nes_require_executable "$NES_WORKER"
   nes_require_executable "$bin_path"
+  nes_require_gnu_tail
 
   # Per-test images use random suffixes so parallel checkouts don't collide.
   # Docker's COPY layer is content-addressed, so unchanged binaries hit cache.
@@ -372,11 +368,23 @@ setup_distributed() {
   nes_distributed_start
 }
 
+# docker compose exec ends the session when its stdin reaches EOF, even while the command
+# still runs (docker/compose#10418), and stdin is closed in bats subshells. So stdin stays
+# open, without input, until the command exits: a command cannot read input from stdin.
+nes_compose_exec() {
+  "$NES_GNU_TAIL" -f /dev/null | docker compose exec "$@"
+}
+
 docker_nes_cli() {
-  # docker compose exec v2 disconnects the session when its stdin reaches EOF
-  # (docker/compose#10418). In bats subshells stdin is closed, so we pipe from
-  # tail to keep the connection alive.
-  tail -f /dev/null | docker compose exec -T nes-cli nes-cli "$@"
+  nes_compose_exec -T nes-cli nes-cli "$@"
+}
+
+docker_nes_repl() {
+  nes_compose_exec nes-repl bash -c "nes-repl -f JSON ${ADDITIONAL_NEBULI_FLAGS} </workdir/$1"
+}
+
+newest_query_id() {
+  docker_nes_cli status | jq -r '.[].id' | tail -n 1
 }
 
 wait_until_status() {
@@ -399,9 +407,9 @@ wait_until_status() {
 
   for i in $(seq 1 80); do
     sleep 1
-    run docker_nes_cli -t "$topology_file" status "$query_id"
+    run --separate-stderr docker_nes_cli -s "$topology_file" status -w 5 "$query_id"
     [ "$status" -eq 0 ]
-    query_status=$(echo "$output" | jq -r --arg query_id "$query_id" '.[] | select(.query_id == $query_id and (has("local_query_id") | not)) | .query_status')
+    query_status=$(echo "$output" | jq -r --argjson query_id "$query_id" '.[] | select(.id == $query_id) | .state')
     if [ -n "$healthy_service_regex" ]; then
       local compose_status service health matching_services=0 unhealthy_services=
       if ! compose_status=$(docker compose ps --all --format '{{.Service}} {{.Health}}'); then

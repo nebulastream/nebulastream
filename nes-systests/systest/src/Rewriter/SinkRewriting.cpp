@@ -95,7 +95,7 @@ RewrittenSink SinkRewriter::inlined(
     {
         options.push_back(trailingOptions);
     }
-    return {.sql = Sql::sink(type, Sql::optionList(options)), .resultFile = resultFile};
+    return {.sql = Sql::sink(type, Sql::optionList(options)), .resultFile = resultFile, .declaredSchema = std::nullopt};
 }
 
 RewrittenSink
@@ -123,7 +123,10 @@ SinkRewriter::inlineSink(SqlParse& parse, AntlrSQLParser::SinkContext* sink, con
         {
             options.push_back(declaredText);
         }
-        return inlined(definition.type, declared, Sql::optionList(options), candidateResultFile);
+        auto rewritten = inlined(definition.type, declared, Sql::optionList(options), candidateResultFile);
+        /// A checksum sink writes a count and a checksum, not the declared columns.
+        rewritten.declaredSchema = Sql::sameName(definition.type, Sql::File) ? definition.boundSchema : std::nullopt;
+        return rewritten;
     }
     if (const auto* anonymous = sink->anonymousSink(); anonymous != nullptr)
     {

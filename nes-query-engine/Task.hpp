@@ -28,7 +28,6 @@
 #include <cpptrace/from_current.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutableQueryPlan.hpp>
-#include <QueryId.hpp>
 
 namespace NES
 {
@@ -130,9 +129,17 @@ struct WorkTask : BaseTask
     WorkTask(QueryId queryId, PipelineId pipelineId, std::weak_ptr<RunningQueryPlanNode> pipeline, TupleBuffer buf, TaskCallback callback);
 
     WorkTask() = default;
+
+    /// Like BaseTask, and if the task counts in the pending tasks of its pipeline, also stops counting it or fails the pipeline.
+    /// This is done here rather than in a wrapping callback, which would cost two allocations per task.
+    void complete(); /// NOLINT(bugprone-derived-method-shadowing-base-method) tasks dispatch via std::visit on the concrete type
+    void fail(Exception exception); /// NOLINT(bugprone-derived-method-shadowing-base-method)
+
     std::weak_ptr<RunningQueryPlanNode> pipeline;
     PipelineId pipelineId = INVALID<PipelineId>;
     TupleBuffer buf;
+    /// Set by ThreadPool::emitWork, which counts the task in RunningQueryPlanNode::pendingTasks
+    bool countedInPipeline = false;
 };
 
 struct StartPipelineTask : BaseTask

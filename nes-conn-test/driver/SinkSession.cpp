@@ -51,8 +51,7 @@
 #include <Sources/Source.hpp>
 #include <Sources/SourceHandle.hpp>
 #include <Util/Overloaded.hpp>
-#include <Util/UUID.hpp>
-#include <BackpressureChannel.hpp>
+#include <BackpressureManager.hpp>
 #include <Binder.hpp>
 #include <BufferPool.hpp>
 #include <CompiledQueryPlan.hpp>
@@ -62,7 +61,6 @@
 #include <QueryEngine.hpp>
 #include <QueryEngineConfiguration.hpp>
 #include <QueryEngineStatisticListener.hpp>
-#include <QueryId.hpp>
 #include <QueryStatus.hpp>
 #include <Reply.hpp>
 #include <SessionCommand.hpp>
@@ -371,22 +369,23 @@ private:
             return errorReply(harnessErrorInfo("start", "HarnessProtocol", "START while the sink is started"));
         }
         const auto& descriptor = **bound;
-        const auto& running = query.emplace(RunningQuery{.id = QueryId::createLocal(LocalQueryId(generateUUID())), .remaining = batches});
+        const auto& running = query.emplace(RunningQuery{.id = QueryId{nextQueryId++}, .remaining = batches});
         observer->reset(running.id);
         try
         {
-            auto [controller, listener] = createBackpressureChannel();
-            auto sink = ExecutablePipeline::create(SINK_PIPELINE, NES::lower(std::move(controller), descriptor), {});
+            /// The sink creates its voter in `start`, and its hard vote blocks the feed source.
+            const auto backpressure = std::make_shared<const BackpressureManager>(std::vector{INITIAL_ORIGIN_ID}, OriginMaps{});
+            auto sink = ExecutablePipeline::create(SINK_PIPELINE, NES::lower(descriptor), {});
             std::vector<ExecutableQueryPlan::SourceWithSuccessor> sources;
             sources.emplace_back(
                 std::make_unique<SourceHandle>(
-                    std::move(listener),
+                    backpressure->getListener(INITIAL_ORIGIN_ID),
                     INITIAL_ORIGIN_ID,
                     SourceRuntimeConfiguration{workerDefaults.defaultMaxInflightBuffers},
                     pool,
                     std::make_unique<FeedSource>(running.feed)),
                 std::vector<std::weak_ptr<ExecutablePipeline>>{sink});
-            engine->start(std::make_unique<ExecutableQueryPlan>(running.id, std::vector{sink}, std::move(sources)));
+            engine->start(std::make_unique<ExecutableQueryPlan>(running.id, std::vector{sink}, std::move(sources), backpressure));
         }
         catch (const Exception& ex)
         {
@@ -581,6 +580,7 @@ private:
     std::shared_ptr<QueryObserver> observer = std::make_shared<QueryObserver>();
     std::shared_ptr<BufferManager> pool;
     std::optional<RunningQuery> query;
+    QueryId::Underlying nextQueryId = INITIAL<QueryId>.getRawValue();
     /// Set once a step timed out.
     bool stuck = false;
     /// Declared last, so that the engine stops its threads before the members that they use are destroyed.

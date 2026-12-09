@@ -26,14 +26,13 @@
 #include <gtest/gtest.h>
 
 #include <Config/Config.hpp>
-#include <Identifiers/Identifiers.hpp>
 #include <Util/Logger/LogLevel.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
 #include <BaseUnitTest.hpp>
 #include <Executor.hpp>
+#include <SingleWorkerTopology.hpp>
 #include <TemporaryDirectory.hpp>
-#include <WorkerConfig.hpp>
 
 namespace
 {
@@ -73,7 +72,6 @@ public:
     static void TearDownTestSuite() { NES_DEBUG("Tear down SystestE2ETest test class."); }
 
     static constexpr std::string_view EXTENSION = ".dummy";
-    static constexpr size_t DEFAULT_WORKER_CAPACITY = 1000;
 
     /// A working directory per file, so runs do not share result files.
     static SystestConfiguration createConfigFor(const std::string_view testFile)
@@ -82,15 +80,7 @@ public:
         config.testDiscoverRoot = SYSTEST_DATA_DIR;
         config.directlySpecifiedTestFiles = fmt::format("{}/errors/{}{}", SYSTEST_DATA_DIR, testFile, EXTENSION);
         config.workingDir = fmt::format("{}/nes-systests/systest/{}", PATH_TO_BINARY_DIR, testFile);
-        config.clusterConfig = SystestClusterConfiguration{
-            .workers = {WorkerConfig{
-                .host = Host{"localhost:8080"},
-                .dataAddress = "localhost:9090",
-                .maxOperators = Capacity{CapacityKind::Limited{DEFAULT_WORKER_CAPACITY}},
-                .downstream = {},
-                .config = {}}},
-            .allowSourcePlacement = {Host{"localhost:8080"}},
-            .allowSinkPlacement = {Host{"localhost:8080"}}};
+        config.clusterConfig = Testing::singleWorkerTopology();
         return config;
     }
 };

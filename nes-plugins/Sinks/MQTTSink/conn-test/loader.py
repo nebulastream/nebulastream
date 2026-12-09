@@ -123,8 +123,9 @@ class MqttSinkLoader(SinkLoader):
         self._client.unsubscribe(target)
         rows: list[tuple[Any, ...]] = []
         for index, payload in enumerate(messages[: messages.index(marker)]):
-            # Every record ends with a newline, but the codec also accepts an empty payload or a missing final newline.
-            if not payload.endswith(b"\n"):
-                raise AssertionError(f"message {index} on the topic does not end with a newline: {payload[-80:]!r}")
+            # The codec reads an empty message as no rows, so the row comparison would miss it.
+            # The record delimiter is the output formatter's, so the loader does not check how a message ends.
+            if not payload:
+                raise AssertionError(f"the sink published an empty message as message {index} on the topic, which is an empty record")
             rows += jsonl_to_rows(schema, payload)
         return rows

@@ -1,0 +1,158 @@
+/*
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+        https://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+*/
+
+//! Reaches a worker in another process over gRPC.
+
+use super::{CallError, WorkerClient};
+use crate::config::{CONNECT_TIMEOUT, RPC_TIMEOUT};
+use anyhow::Context;
+use model::error::{CodedError, ErrorCode};
+use model::identifier::QueryFragmentId;
+use model::query::query_fragment::QueryFragmentError;
+use model::worker::endpoint::NetworkAddr;
+use tonic::transport::{Channel, Endpoint};
+use tonic::{Code, Status};
+use tracing::warn;
+use worker_rpc_service::nes::{SerializableQueryId, SerializableQueryPlan};
+use worker_rpc_service::{
+    StartQueryRequest, StopQueryRequest, WorkerStatusRequest, WorkerStatusResponse,
+};
+
+#[allow(
+    clippy::pedantic,
+    clippy::nursery,
+    clippy::result_large_err,
+    reason = "generated code"
+)]
+pub mod worker_rpc_service {
+    pub mod nes {
+        tonic::include_proto!("nes");
+    }
+    tonic::include_proto!("_");
+}
+
+impl worker_rpc_service::nes::SerializableQueryId {
+    /// `None` for the invalid id 0.
+    #[must_use]
+    pub fn get_fragment_id(&self) -> Option<i64> {
+        (self.id != 0).then_some(self.id)
+    }
+}
+
+pub use worker_rpc_service::worker_rpc_service_client::WorkerRpcServiceClient;
+
+/// The returned client stays usable after the worker went away, because its channel reconnects on the next call.
+pub(crate) async fn connect(addr: NetworkAddr) -> anyhow::Result<RemoteClient> {
+    let channel = Endpoint::from_shared(format!("http://{addr}"))?
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(RPC_TIMEOUT)
+        .connect()
+        .await
+        .inspect_err(|e| warn!(%addr, error = %e, "worker unreachable"))
+        .with_context(|| format!("failed to connect to {addr}"))?;
+    Ok(RemoteClient { channel, addr })
+}
+
+#[derive(Clone)]
+pub(crate) struct RemoteClient {
+    channel: Channel,
+    addr: NetworkAddr,
+}
+
+impl WorkerClient for RemoteClient {
+    #[tracing::instrument(level = "debug", skip(self, plan))]
+    async fn start(&self, plan: SerializableQueryPlan) -> Result<(), CallError> {
+        WorkerRpcServiceClient::new(self.channel.clone())
+            .start_query(StartQueryRequest {
+                query_plan: Some(plan),
+            })
+            .await
+            .map(|_| ())
+            .map_err(|status| classify(&self.addr, &status))
+    }
+
+    #[tracing::instrument(level = "debug", skip(self))]
+    async fn stop(&self, id: QueryFragmentId) -> Result<(), CallError> {
+        WorkerRpcServiceClient::new(self.channel.clone())
+            .stop_query(StopQueryRequest {
+                query_id: Some(SerializableQueryId { id: *id }),
+            })
+            .await
+            .map(|_| ())
+            .map_err(|status| classify(&self.addr, &status))
+    }
+
+    #[tracing::instrument(level = "debug", skip(self))]
+    async fn get_status(&self, after: u64) -> anyhow::Result<WorkerStatusResponse> {
+        Ok(WorkerRpcServiceClient::new(self.channel.clone())
+            .request_status(WorkerStatusRequest {
+                after_unix_timestamp_in_milli_seconds: after,
+            })
+            .await?
+            .into_inner())
+    }
+}
+
+fn classify(addr: &NetworkAddr, status: &Status) -> CallError {
+    warn!(?status, "rpc error");
+    match status.code() {
+        Code::AlreadyExists => CallError::AlreadyExists,
+        // `UNKNOWN` is excluded because it does not indicate whether the failure is temporary.
+        // tonic 0.12 reports a call that runs into the channel's timeout as `CANCELLED`.
+        Code::Unavailable | Code::DeadlineExceeded | Code::Aborted | Code::Cancelled => {
+            CallError::Transient(QueryFragmentError::Transport {
+                msg: format!("gRPC error at '{addr}': {status}"),
+            })
+        }
+        _ => CallError::Permanent(QueryFragmentError::Internal(CodedError::new(
+            status
+                .metadata()
+                .get("code")
+                .and_then(|code| code.to_str().ok()?.parse().ok())
+                .map_or(ErrorCode::UnknownException, ErrorCode::from_code),
+            status.message(),
+        ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codes() {
+        let addr = NetworkAddr::new("worker", 8080).unwrap();
+        for code in [Code::Unavailable, Code::DeadlineExceeded, Code::Cancelled] {
+            assert!(matches!(
+                classify(&addr, &Status::new(code, "")),
+                CallError::Transient(QueryFragmentError::Transport { .. })
+            ));
+        }
+        for status in [Status::internal("bug"), Status::unknown("unclear")] {
+            assert!(matches!(classify(&addr, &status), CallError::Permanent(_)));
+        }
+        assert!(matches!(
+            classify(&addr, &Status::already_exists("known id")),
+            CallError::AlreadyExists
+        ));
+        let mut status = Status::internal("failed");
+        let code = (ErrorCode::QueryCompilerError as u16).into();
+        status.metadata_mut().insert("code", code);
+        let CallError::Permanent(QueryFragmentError::Internal(coded)) = classify(&addr, &status)
+        else {
+            panic!("expected an internal error");
+        };
+        assert_eq!(coded.code, ErrorCode::QueryCompilerError);
+    }
+}
