@@ -35,6 +35,7 @@ jobs:
         MOLD_JOBS: 1
         SCCACHE_BUCKET: ${{ secrets.SCCACHE_CACHE_BUCKET }}
         SCCACHE_ENDPOINT: ${{ secrets.SCCACHE_CACHE_ENDPOINT }}
+        SCCACHE_WEBDAV_ENDPOINT: ${{ secrets.SCCACHE_CACHE_BUCKET == '' && 'https://ccache.lazer.lu' || '' }}
         SCCACHE_REGION: auto
         SCCACHE_S3_USE_SSL: "true"
         AWS_ACCESS_KEY_ID: ${{ secrets.SCCACHE_CACHE_ACCESS_KEY }}
