@@ -1,5 +1,5 @@
 # name: operator/join/StreamTableJoinRefresh.test
-# description: A refreshable lookup uses the bounded File's schema and configured CSV formatter
+# description: Refreshable File sources in direct scans, nested joins, and invalid queries
 # groups: [Join, StreamTableJoin]
 
 CREATE LOGICAL SOURCE events(event_key UINT64 NOT NULL);
@@ -26,17 +26,6 @@ ATTACH INLINE
 1
 
 CREATE SINK joined(event_key UINT64 NOT NULL, label VARSIZED NOT NULL) TYPE File;
-
-SELECT event_key, label
-FROM (SELECT * FROM events)
-JOIN TABLE (SELECT * FROM lookup) ON event_key = lookup_key
-INTO joined;
-----
-1 one
-1 uno
-2 two
-1 one
-1 uno
 
 SELECT event_key, label
 FROM (SELECT * FROM events)

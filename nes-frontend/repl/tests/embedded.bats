@@ -62,7 +62,7 @@ setup() {
   local mode
   for mode in COMPILER INTERPRETER; do
     mkdir "$mode"
-    bash tests/stream_table_refresh.sh "$NES_REPL" "$mode" "$PWD/$mode"
+    python3 tests/stream_table_refresh.py "$NES_REPL" "$mode" "$PWD/$mode"
   done
 }
 
