@@ -24,13 +24,6 @@ on:
 
 jobs:
   build-code-coverage-pr-branch:
-    env:
-      SCCACHE_BUCKET: ${{ secrets.SCCACHE_CACHE_BUCKET }}
-      SCCACHE_ENDPOINT: ${{ secrets.SCCACHE_CACHE_ENDPOINT }}
-      SCCACHE_REGION: auto
-      SCCACHE_S3_USE_SSL: "true"
-      AWS_ACCESS_KEY_ID: ${{ secrets.SCCACHE_CACHE_ACCESS_KEY }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.SCCACHE_CACHE_SECRET_KEY }}
     timeout-minutes: 90
     runs-on: [ self-hosted, linux, Build, "${{matrix.platform}}" ]
     strategy:
@@ -42,6 +35,12 @@ jobs:
         uses: actions/checkout@v5
         with:
           ref: ${{ inputs.head_sha }}
+      - uses: ./.github/steps/setup-sccache
+        with:
+          bucket: ${{ secrets.SCCACHE_CACHE_BUCKET }}
+          endpoint: ${{ secrets.SCCACHE_CACHE_ENDPOINT }}
+          access_key: ${{ secrets.SCCACHE_CACHE_ACCESS_KEY }}
+          secret_key: ${{ secrets.SCCACHE_CACHE_SECRET_KEY }}
       - uses: ./.github/steps/prepare-github
         name: Preparing Github Runners
         with:
