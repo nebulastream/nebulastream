@@ -21,9 +21,7 @@ jobs:
     runs-on: [ self-hosted, linux, Build, x64 ]
     container:
       image: nebulastream/nes-ci:${{ inputs.dev_image_tag }}
-      credentials:
-        username: ${{ secrets.DOCKER_USER_NAME }}
-        password: ${{ secrets.DOCKER_PULL_SECRET }}
+      credentials: ${{ secrets.DOCKER_PULL_SECRET != '' && fromJSON(format('{{"username":{0},"password":{1}}}', toJSON(secrets.DOCKER_USER_NAME), toJSON(secrets.DOCKER_PULL_SECRET))) || fromJSON('{}') }}
       options: --user root
       env:
         GH_TOKEN: ${{ github.token }}
