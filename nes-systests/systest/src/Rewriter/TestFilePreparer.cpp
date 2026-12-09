@@ -67,7 +67,8 @@ void warnNumbersNotInFile(
 
 TestFilePreparer::TestFilePreparer(const SystestConfiguration& config)
     : workingDir{config.workingDir}
-    , testDataDir{config.testDataDir}
+    /// Absolute: the workers read the files of TESTDATA and ATTACH FILE, and their working directories are not the systest's.
+    , testDataDir{std::filesystem::absolute(config.testDataDir)}
     , configDir{config.configDir}
     , keyFactory{config.testDiscoverRoot}
     , placement{choosePlacement(config.clusterConfig)}
