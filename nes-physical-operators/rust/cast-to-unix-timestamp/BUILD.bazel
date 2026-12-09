@@ -36,9 +36,18 @@ rust_test(
     # rustc links this test, not cc_binary: it does not get the C++ runtime of every C++ link (link_extra_libs in
     # .bazelrc), which the cxx crate's C++ code needs.
     deps = ["//third_party/libcxx:runtime"],
-    # Not under bazel coverage (.bazelrc): its C++ link brings clang's profile runtime, whose profile the coverage
-    # collection of rules_rust cannot process without Rust's (the coverage toolchain of bazel/rust has none).
-    tags = ["no-coverage"],
+    # Under bazel coverage, the C++ code that the test links is instrumented and writes a profile, which rules_rust's
+    # coverage collection reads with these tools. rules_rust sets them only for a toolchain with profiler_builtins,
+    # which the coverage toolchain of bazel/rust leaves out; the tools are those of the C++ toolchain, which
+    # instrumented the code. Unused outside coverage (not a select: sanitizer_variants copies env and data).
+    env = {
+        "RUST_LLVM_COV": "$(rlocationpath @llvm_distribution//:bin/llvm-cov)",
+        "RUST_LLVM_PROFDATA": "$(rlocationpath @llvm_distribution//:bin/llvm-profdata)",
+    },
+    data = [
+        "@llvm_distribution//:bin/llvm-cov",
+        "@llvm_distribution//:bin/llvm-profdata",
+    ],
 )
 
 cxx_bridge(

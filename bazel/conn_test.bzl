@@ -24,7 +24,6 @@ Both run `conntest run` as it is (bazel/conntest/run_conntest.py), with Bazel's 
 runtime base image with the runner's venv and uv) instead of the development image. Manual: bazel test --config=remote --test_tag_filters=docker-vm //...; bazel run //:coverage --
   --docker includes it."""
 
-load("@bazel_skylib//rules:native_binary.bzl", "native_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//bazel:bats.bzl", "FIRECRACKER")
 
@@ -55,11 +54,15 @@ def nes_conn_test(name):
         srcs = native.glob(["conn-test/**"]),
         visibility = ["//visibility:public"],
     )
-    native_test(
+    # An sh_test, not a native_test: under bazel coverage, Bazel reads the instrumented binaries of an sh_test's data.
+    sh_test(
         name = "conntest-%s-configs" % name,
-        src = "//nes-conn-test:conntest-config-test",
-        out = "conntest-%s-configs" % name,
-        data = [":conn-test"],
+        srcs = ["//bazel/conntest:run.sh"],
+        args = ["$(rootpath //nes-conn-test:conntest-config-test)"],
+        data = [
+            ":conn-test",
+            "//nes-conn-test:conntest-config-test",
+        ],
         env = {
             "CONNTEST_CONFIG_DIR": package + "/conn-test/configs",
             "CONNTEST_KIND": kind,
