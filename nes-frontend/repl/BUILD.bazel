@@ -395,6 +395,8 @@ nes_bats_test(
     docker = True,
     ovc = False,
     link_binaries = True,
+    # 11 tests of up to 23 s one after another; a shard repeats only the suite's setup of a few seconds.
+    shard_count = 3,
 )
 
 # The sanitizer variants of the tests above (bazel/sanitizers.bzl).
