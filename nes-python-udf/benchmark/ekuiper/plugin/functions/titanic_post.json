@@ -1,0 +1,1 @@
+{"about": {"trial": true, "author": {"name": "bench"}, "description": {"en_US": "benchmark"}}, "libs": [], "functions": [{"name": "titanic_post", "example": "titanic_post(a)", "hint": {"en_US": "benchmark"}}]}

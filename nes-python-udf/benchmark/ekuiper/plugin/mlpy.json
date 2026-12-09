@@ -1,0 +1,8 @@
+{
+  "version": "v1.0.0",
+  "language": "python",
+  "executable": "mlpy.py",
+  "sources": [],
+  "sinks": [],
+  "functions": ["ident", "titanic_pre", "titanic_post"]
+}

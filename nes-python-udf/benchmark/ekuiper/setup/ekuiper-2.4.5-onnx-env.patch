@@ -1,0 +1,51 @@
+diff --git a/extensions/impl/onnx/interpreters.go b/extensions/impl/onnx/interpreters.go
+index 8f15ff7..042b64e 100644
+--- a/extensions/impl/onnx/interpreters.go
++++ b/extensions/impl/onnx/interpreters.go
+@@ -22,8 +22,10 @@ import (
+ 	_ "image/gif"
+ 	_ "image/jpeg"
+ 	_ "image/png"
++	"os"
+ 	"path/filepath"
+ 	"runtime"
++	"strconv"
+ 	"sync"
+ 
+ 	ort "github.com/yalue/onnxruntime_go"
+@@ -98,8 +100,23 @@ func (m *interpreterManager) GetOrCreate(name string) (*InterPreter, error) {
+ 			}
+ 			return outputsNames
+ 		}()
++		// benchmark patch: ONNXRUNTIME_THREADS sets the intra- and inter-op threads (default: onnxruntime's, all cores)
++		var options *ort.SessionOptions
++		if t, convErr := strconv.Atoi(os.Getenv("ONNXRUNTIME_THREADS")); convErr == nil && t > 0 {
++			options, err = ort.NewSessionOptions()
++			if err == nil {
++				err = options.SetIntraOpNumThreads(t)
++			}
++			if err == nil {
++				err = options.SetInterOpNumThreads(t)
++			}
++			if err != nil {
++				return nil, fmt.Errorf("session options: %w", err)
++			}
++			log.Infof("onnxruntime threads: %d", t)
++		}
+ 		session, err := ort.NewDynamicAdvancedSession(mf,
+-			inputsNames, outputsNames, nil)
++			inputsNames, outputsNames, options)
+ 		if err != nil {
+ 			log.Errorf("error creating onnx network session: %s", err)
+ 			return nil, fmt.Errorf("error creating onnx network session: %w", err)
+@@ -135,6 +152,10 @@ func (m *interpreterManager) GetOrCreate(name string) (*InterPreter, error) {
+ }
+ 
+ func getDefaultSharedLibPath() string {
++	// benchmark patch: the library from ONNXRUNTIME_LIB, as /usr/local/onnx needs root
++	if p := os.Getenv("ONNXRUNTIME_LIB"); p != "" {
++		return p
++	}
+ 	// For now, we only include libraries for ARM64 darwin and x86_64 or ARM64 Linux. In the future, libraries may be added or removed.
+ 	if runtime.GOOS == "darwin" {
+ 		if runtime.GOARCH == "arm64" {
