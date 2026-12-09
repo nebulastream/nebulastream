@@ -52,7 +52,7 @@ Queries are always deployed based on the most recent topology state.
 ```sql
 -- 1. Register a worker node
 CREATE WORKER 'sink-node:8080' SET ('sink-node:9090' AS DATA);
--- Returns: [{"worker":"sink-node:8080"}]
+-- Returns: {"kind": "CREATE WORKER", "columns": [...], "rows": [{"host_addr": "sink-node:8080", "data_addr": "sink-node:9090", ...}]}
 
 -- 2. Create logical source
 CREATE LOGICAL SOURCE endless(ts UINT64);
@@ -83,7 +83,8 @@ SET(
 SELECT TS FROM ENDLESS INTO SOMESINK;
 ```
 
-Query status shows one global query status as well as potentially multiple local query statuses (one per worker).
+`SHOW QUERIES` returns one row per query with the state of the whole query.
+The result does not list the parts of the query that run on the individual workers.
 
 #### Complex Multi-Node Example (8-Node Topology)
 
@@ -116,10 +117,10 @@ INTO Print('sink-node:8080' AS "SINK"."HOST", ...);
 
 -- Verify query distribution
 SHOW QUERIES;
--- Returns: 8 total queries (2 global + 6 local instances across nodes)
+-- Returns: two rows, one per query
 
 -- Drop specific query
-DROP QUERY WHERE ID='<query-id>';
+DROP QUERY WHERE ID = 1;
 ```
 
 ---

@@ -24,30 +24,30 @@ teardown()      { nes_distributed_teardown; }
   run docker_nes_repl tests/sql-file-tests/good/test_large_distributed.sql
   [ "$status" -eq 0 ]
 
-  # The REPL prints one pretty-printed StatementResult per statement; slurp the whole
-  # stream into an array so each result can be addressed by index.
+  # The REPL prints one pretty-printed result table per statement.
+  # `jq -s` reads all of them into one array, so the test reads each result by its index.
   results=$(printf '%s' "$output" | jq -s '.')
   assert_json_equal '9' "$(echo "$results" | jq '. | length')"
 
-  assert_json_contains '{"CreatedWorker":{"host_addr":"sink-node:8080"}}' "$(echo "$results" | jq '.[0]')"
+  assert_json_contains '{"kind":"CREATE WORKER","rows":[{"host_addr":"sink-node:8080"}]}' "$(echo "$results" | jq '.[0]')"
   # In a schema, the data type [3,true] is a nullable UINT64.
-  assert_json_contains '{"CreatedLogicalSource":{"name":"ENDLESS","schema":[{"name":"TS","dataType":[3,true]}]}}' "$(echo "$results" | jq '.[1]')"
-  assert_json_contains '{"CreatedPhysicalSource":{"logical_source":"ENDLESS","host_addr":"sink-node:8080","source_type":"GENERATOR","parser_config":{"inputFormatterType":"CSV"}}}' "$(echo "$results" | jq '.[2]')"
-  assert_json_contains '{"CreatedSink":{"name":"SOMESINK","host_addr":"sink-node:8080","sink_type":"FILE","schema":[{"name":"TS","dataType":[3,true]}]}}' "$(echo "$results" | jq '.[3]')"
+  assert_json_contains '{"kind":"CREATE LOGICAL SOURCE","rows":[{"name":"ENDLESS","schema":[{"name":"TS","dataType":[3,true]}]}]}' "$(echo "$results" | jq '.[1]')"
+  assert_json_contains '{"kind":"CREATE PHYSICAL SOURCE","rows":[{"logical_source":"ENDLESS","host_addr":"sink-node:8080","source_type":"GENERATOR","parser_config":{"inputFormatterType":"CSV"}}]}' "$(echo "$results" | jq '.[2]')"
+  assert_json_contains '{"kind":"CREATE SINK","rows":[{"name":"SOMESINK","host_addr":"sink-node:8080","sink_type":"FILE","schema":[{"name":"TS","dataType":[3,true]}]}]}' "$(echo "$results" | jq '.[3]')"
   # SHOW QUERIES before any query is installed.
-  assert_json_equal '{"Queries":[]}' "$(echo "$results" | jq '.[4]')"
+  assert_json_equal '{"kind":"SHOW QUERIES","rows":[]}' "$(echo "$results" | jq '.[4] | {kind, rows}')"
   # SELECT ... INTO creates a query with an auto-assigned integer id.
   # No statement waits for a query to start or stop, so how far the query has got by the time each
   # result is produced depends on machine speed. Only the identity of the query is asserted here.
-  assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[5].CreatedQuery.query')"
-  [ "$(echo "$results" | jq -r '.[5].CreatedQuery.query.state')" != "Failed" ]
+  assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[5].rows[0]')"
+  [ "$(echo "$results" | jq -r '.[5].rows[0].state')" != "Failed" ]
   # SHOW QUERIES WHERE id = 1 lists it.
-  assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[6].Queries[0].query')"
+  assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[6].rows[0]')"
   # STOP QUERY WHERE id = 1 reports the query it applied to.
-  assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[7].StoppedQueries[0]')"
-  [ "$(echo "$results" | jq -r '.[7].StoppedQueries[0].state')" != "Failed" ]
+  assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[7].rows[0]')"
+  [ "$(echo "$results" | jq -r '.[7].rows[0].state')" != "Failed" ]
   # A stopped query stays in the catalog, so the final SHOW still lists it.
-  assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[8].Queries[0].query')"
+  assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[8].rows[0]')"
 }
 
 @test "launch multiple queries" {
@@ -59,8 +59,8 @@ teardown()      { nes_distributed_teardown; }
   # installs a query.
   results=$(printf '%s' "$output" | jq -s '.')
   assert_json_equal '7' "$(echo "$results" | jq '. | length')"
-  assert_json_equal '4' "$(echo "$results" | jq '[.[] | select(has("CreatedQuery"))] | length')"
-  assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[3].CreatedQuery.query')"
+  assert_json_equal '4' "$(echo "$results" | jq '[.[] | select(.kind == "CREATE QUERY")] | length')"
+  assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[3].rows[0]')"
 }
 
 @test "quoted identifiers and uppercase compatibility survive distributed repl" {
@@ -70,15 +70,15 @@ teardown()      { nes_distributed_teardown; }
 
   results=$(printf '%s' "$output" | jq -s '.')
   assert_json_contains \
-    '{"CreatedLogicalSource":{"name":"\"quotedSource\"","schema":[{"name":"\"mixedValue\""},{"name":"A"}]}}' \
+    '{"kind":"CREATE LOGICAL SOURCE","rows":[{"name":"\"quotedSource\"","schema":[{"name":"\"mixedValue\""},{"name":"A"}]}]}' \
     "$(echo "$results" | jq '.[1]')"
   assert_json_contains \
-    '{"CreatedPhysicalSource":{"logical_source":"\"quotedSource\""}}' \
+    '{"kind":"CREATE PHYSICAL SOURCE","rows":[{"logical_source":"\"quotedSource\""}]}' \
     "$(echo "$results" | jq '.[2]')"
   assert_json_contains \
-    '{"CreatedSink":{"name":"\"quotedSink\"","schema":[{"name":"\"projectedValue\""},{"name":"A"}]}}' \
+    '{"kind":"CREATE SINK","rows":[{"name":"\"quotedSink\"","schema":[{"name":"\"projectedValue\""},{"name":"A"}]}]}' \
     "$(echo "$results" | jq '.[3]')"
-  echo "$results" | jq -e '.[4].CreatedQuery.query.id == 1'
+  echo "$results" | jq -e '.[4].rows[0].id == 1'
 }
 
 #bats test_tags=INFERENCE
@@ -91,15 +91,15 @@ teardown()      { nes_distributed_teardown; }
   assert_json_equal '4' "$(echo "$results" | jq '. | length')"
 
   # CREATE MODEL is eagerly loaded and returns full metadata.
-  assert_json_contains '{"CreatedMlModel":{"name":"TESTMODEL","input_schema":[{"name":"F1"}],"output_schema":[{"name":"O1"}]}}' "$(echo "$results" | jq '.[0]')"
-  echo "$results" | jq -e '.[0].CreatedMlModel.path | test("tiny_identity.onnx")'
+  assert_json_contains '{"kind":"CREATE MODEL","rows":[{"name":"TESTMODEL","input_schema":[{"name":"F1"}],"output_schema":[{"name":"O1"}]}]}' "$(echo "$results" | jq '.[0]')"
+  echo "$results" | jq -e '.[0].rows[0].path | test("tiny_identity.onnx")'
   # SHOW MODELS lists the same model.
-  assert_json_contains '{"MlModels":[{"name":"TESTMODEL"}]}' "$(echo "$results" | jq '.[1]')"
-  echo "$results" | jq -e '.[1].MlModels[0].path | test("tiny_identity.onnx")'
+  assert_json_contains '{"kind":"SHOW MODELS","rows":[{"name":"TESTMODEL"}]}' "$(echo "$results" | jq '.[1]')"
+  echo "$results" | jq -e '.[1].rows[0].path | test("tiny_identity.onnx")'
   # DROP MODEL reports the dropped model.
-  assert_json_contains '{"DroppedMlModels":[{"name":"TESTMODEL"}]}' "$(echo "$results" | jq '.[2]')"
+  assert_json_contains '{"kind":"DROP MODEL","rows":[{"name":"TESTMODEL"}]}' "$(echo "$results" | jq '.[2]')"
   # SHOW MODELS after the drop is empty.
-  assert_json_equal '{"MlModels":[]}' "$(echo "$results" | jq '.[3]')"
+  assert_json_equal '{"kind":"SHOW MODELS","rows":[]}' "$(echo "$results" | jq '.[3] | {kind, rows}')"
 }
 
 # The worker is a separate process, so the coordinator requests its version over the network and the reply has
@@ -113,7 +113,7 @@ teardown()      { nes_distributed_teardown; }
   [ "$status" -eq 0 ]
 
   results=$(printf '%s' "$output" | jq -s '.')
-  versions=$(echo "$results" | jq '.[1].WorkerVersions')
+  versions=$(echo "$results" | jq '.[1].rows')
   [ "$(echo "$versions" | jq -r '.[0].worker')" = "worker-node:8080" ]
   [ "$(echo "$versions" | jq -r '.[0].version')" = "$expected" ]
   [ "$(echo "$versions" | jq -r '.[0].error')" = "null" ]
@@ -129,7 +129,7 @@ teardown()      { nes_distributed_teardown; }
   [ "$status" -eq 0 ]
 
   results=$(printf '%s' "$output" | jq -s '.')
-  versions=$(echo "$results" | jq '.[1].WorkerVersions')
+  versions=$(echo "$results" | jq '.[1].rows')
   [ "$(echo "$versions" | jq -r '.[0].worker')" = "worker-node:8080" ]
   [ "$(echo "$versions" | jq -r '.[0].version')" = "null" ]
   [ "$(echo "$versions" | jq -r '.[0].error')" != "null" ]
@@ -191,7 +191,7 @@ teardown()      { nes_distributed_teardown; }
   [ "$status" -eq 0 ]
 
   results=$(printf '%s' "$output" | jq -s '.')
-  assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[3].CreatedQuery.query')"
+  assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[3].rows[0]')"
 
   # The REPL stops the query right after it creates it, so the coordinator never sends the query to the worker.
   ! grep "Starting source with originId" worker-node/singleNodeWorker.log

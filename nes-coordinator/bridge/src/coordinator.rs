@@ -21,6 +21,7 @@ use anyhow::{Context, Result, ensure};
 use controller::worker_client::in_process::EmbeddedWorkerLauncher;
 use model::database::{Database, StateBackend};
 use model::error::{CodedError, ErrorCode};
+use model::format::ResultTable;
 use model::identifier::QueryId;
 use model::query::query_state::QueryState;
 use model::query::{GetQuery, Model as Query};
@@ -309,7 +310,9 @@ impl Coordinator {
         })
         .and_then(|result| {
             let rendered = match self.format {
-                ffi::OutputFormat::Json => serde_json::to_string_pretty(&result)?,
+                ffi::OutputFormat::Json => {
+                    serde_json::to_string_pretty(&ResultTable::from(&result))?
+                }
                 _ => result.to_string(),
             };
             let query = match &result {
