@@ -70,8 +70,13 @@ Schema<QualifiedErasedConfigField, Ordered> FileSource::getConfigSchema()
 
 std::expected<FileSourceConfig, Exception> FileSourceConfig::fromConfig(const InstantiatedConfig& config)
 {
-    return FileSourceConfig{
-        .filePath = config.get(FILE_PATH), .bounded = config.get(SourceDescriptor::BOUNDEDNESS) == SourceBoundedness::Bounded};
+    const auto bounded = config.get(SourceDescriptor::BOUNDEDNESS) == SourceBoundedness::Bounded;
+    const auto refreshable = config.get(SourceDescriptor::REFRESHABLE);
+    if (refreshable && !bounded)
+    {
+        return std::unexpected{InvalidConfigParameter("SOURCE.REFRESHABLE requires SOURCE.BOUNDEDNESS = BOUNDED")};
+    }
+    return FileSourceConfig{.filePath = config.get(FILE_PATH), .bounded = bounded, .refreshable = refreshable};
 }
 
 FileSourceConfig Unreflector<FileSourceConfig>::operator()(const Reflected& data, const ReflectionContext& context) const
@@ -92,9 +97,11 @@ FileSourceConfig Unreflector<FileSourceConfig>::operator()(const Reflected& data
     {
         bounded = fields->get("snapshot");
     }
+    const auto refreshable = fields->get("refreshable");
     return FileSourceConfig{
         .filePath = context.unreflect<std::filesystem::path>(Reflected{path.value()}),
-        .bounded = bounded.has_value() && context.unreflect<bool>(Reflected{bounded.value()})};
+        .bounded = bounded.has_value() && context.unreflect<bool>(Reflected{bounded.value()}),
+        .refreshable = refreshable.has_value() && context.unreflect<bool>(Reflected{refreshable.value()})};
 }
 
 FileSource::FileSource(const FileSourceConfig& config) : filePath(config.filePath)

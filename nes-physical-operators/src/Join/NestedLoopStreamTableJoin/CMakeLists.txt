@@ -11,5 +11,6 @@
 # limitations under the License.
 
 add_source_files(nes-physical-operators
+        RefreshableFileTable.cpp
         NestedLoopStreamTableJoinOperatorHandler.cpp
         NestedLoopStreamTableJoinPhysicalOperator.cpp)

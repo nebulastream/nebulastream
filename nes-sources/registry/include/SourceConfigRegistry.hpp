@@ -38,6 +38,7 @@ struct SourceConfigEntry
     std::function<Reflected(const ExplicitAny&, const ReflectionContext&)> reflect;
     std::function<ExplicitAny(const Reflected&, const ReflectionContext&)> unreflect;
     std::function<SourceBoundedness(const ExplicitAny&)> getBoundedness;
+    std::function<bool(const ExplicitAny&)> isRefreshable;
 };
 
 class SourceConfigRegistry : public RuntimeRegistry<SourceConfigRegistry, std::string, SourceConfigEntry, /*CaseSensitive*/ false>
@@ -71,6 +72,17 @@ SourceConfigEntry makeSourceConfigEntry()
                 return config.getAs<const ConfigStruct&>().getBoundedness();
             }
             return SourceBoundedness::Unknown;
+        },
+        .isRefreshable =
+            [](const ExplicitAny& config)
+        {
+            if constexpr (requires(const ConfigStruct& typed) {
+                              { typed.isRefreshable() } -> std::same_as<bool>;
+                          })
+            {
+                return config.getAs<const ConfigStruct&>().isRefreshable();
+            }
+            return false;
         },
     };
 }

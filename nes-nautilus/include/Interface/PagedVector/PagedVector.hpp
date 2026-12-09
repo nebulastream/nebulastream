@@ -83,6 +83,7 @@ public:
     /// records cannot be moved or copied to another vector. Child buffers of the inline records (var sized data) are children of the main
     /// buffer, in front of the pages.
     static void init(TupleBuffer buffer, uint64_t pageBufferSize, uint64_t tupleSize, bool inlineRecords);
+    static TupleBuffer createUnpooled(AbstractBufferProvider& bufferProvider, uint64_t tupleSize);
     static PagedVector load(const TupleBuffer& buffer);
 
     /// @brief Appends a new page to the pages vector if the last page is full.

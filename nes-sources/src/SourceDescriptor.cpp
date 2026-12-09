@@ -75,6 +75,12 @@ SourceBoundedness SourceDescriptor::getBoundedness() const
     return entry ? entry->getBoundedness(getPluginData()) : SourceBoundedness::Unknown;
 }
 
+bool SourceDescriptor::isRefreshable() const
+{
+    const auto entry = SourceConfigRegistry::instance().find(getSourceType().asCanonicalString());
+    return entry && entry->isRefreshable(getPluginData());
+}
+
 InputFormatterDescriptor SourceDescriptor::getInputFormatterDescriptor() const
 {
     return inputFormatterDescriptor;

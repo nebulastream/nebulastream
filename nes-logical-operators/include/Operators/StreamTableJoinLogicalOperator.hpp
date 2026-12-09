@@ -32,6 +32,7 @@
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Serialization/ReflectedOperator.hpp>
+#include <Sources/SourceDescriptor.hpp>
 #include <Traits/TraitSet.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/Reflection.hpp>
@@ -54,6 +55,7 @@ public:
     create(std::array<LogicalOperator, 2> children, LogicalFunction joinFunction);
 
     [[nodiscard]] LogicalFunction getJoinFunction() const;
+    [[nodiscard]] std::optional<SourceDescriptor> getRefreshableTableSource() const;
     [[nodiscard]] std::array<LogicalOperator, 2> getBothChildren() const;
 
     [[nodiscard]] bool operator==(const StreamTableJoinLogicalOperator& rhs) const;

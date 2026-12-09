@@ -64,6 +64,17 @@ uint64_t PagedVector::Page::getNumberOfTuples() const
     return buffer.getNumberOfTuples();
 }
 
+TupleBuffer PagedVector::createUnpooled(AbstractBufferProvider& bufferProvider, const uint64_t tupleSize)
+{
+    auto buffer = bufferProvider.getUnpooledBuffer(PagedVector::getMainBufferSize());
+    if (!buffer.has_value())
+    {
+        throw BufferAllocationFailure("Could not allocate paged vector header");
+    }
+    PagedVector::init(buffer.value(), bufferProvider.getBufferSize(), tupleSize, false);
+    return std::move(buffer.value());
+}
+
 void PagedVector::init(TupleBuffer buffer, uint64_t pageBufferSize, uint64_t tupleSize, const bool inlineRecords)
 {
     auto* const header = new (buffer.getAvailableMemoryArea<Header>().data()) Header(0, pageBufferSize, tupleSize);

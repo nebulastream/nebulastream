@@ -45,7 +45,8 @@ public:
         std::shared_ptr<PagedVectorTupleLayout> tableTupleLayout,
         std::vector<Record::RecordFieldIdentifier> streamPredicateFields,
         std::vector<Record::RecordFieldIdentifier> tablePredicateFields,
-        OriginId outputOriginId);
+        OriginId outputOriginId,
+        bool refreshable);
 
     void open(ExecutionContext& executionCtx, RecordBuffer& recordBuffer) const override;
     void close(ExecutionContext& executionCtx, RecordBuffer& recordBuffer) const override;
@@ -77,6 +78,7 @@ private:
     std::vector<Record::RecordFieldIdentifier> streamPredicateFields;
     std::vector<Record::RecordFieldIdentifier> tablePredicateFields;
     OriginId outputOriginId;
+    bool refreshable;
     std::optional<PhysicalOperator> child;
 };
 

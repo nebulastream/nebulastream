@@ -32,11 +32,14 @@
 #include <Iterators/BFSIterator.hpp>
 #include <Join/NestedLoopStreamTableJoin/NestedLoopStreamTableJoinOperatorHandler.hpp>
 #include <Join/NestedLoopStreamTableJoin/NestedLoopStreamTableJoinPhysicalOperator.hpp>
+#include <Join/NestedLoopStreamTableJoin/RefreshableFileTable.hpp>
 #include <LoweringRules/AbstractLoweringRule.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Operators/StreamTableJoinLogicalOperator.hpp>
 #include <Runtime/Execution/OperatorHandler.hpp>
+#include <Sources/FileSourceConfig.hpp>
+#include <Sources/SourceDescriptor.hpp>
 #include <Traits/FieldMappingTrait.hpp>
 #include <Traits/MemoryLayoutTypeTrait.hpp>
 #include <Traits/OutputOriginIdsTrait.hpp>
@@ -68,10 +71,7 @@ LoweringRuleResultSubgraph LowerToPhysicalNestedLoopStreamTableJoin::apply(Logic
 
     const auto streamOriginsTrait = streamChild.getTraitSet().get<OutputOriginIdsTrait>();
     const auto streamOrigins = *streamOriginsTrait | std::ranges::to<std::vector<OriginId>>();
-    const auto tableOriginsTrait = tableChild.getTraitSet().get<OutputOriginIdsTrait>();
-    const auto tableOrigins = *tableOriginsTrait | std::ranges::to<std::vector<OriginId>>();
     PRECONDITION(!streamOrigins.empty(), "Stream-table join requires a stream origin");
-    PRECONDITION(!tableOrigins.empty(), "Stream-table join requires a table origin");
 
     auto combinedMappings = join->getChildren()
         | std::views::transform([](const auto& child)
@@ -107,8 +107,25 @@ LoweringRuleResultSubgraph LowerToPhysicalNestedLoopStreamTableJoin::apply(Logic
     auto tableInputBufferRef = LowerSchemaProvider::lowerSchema(conf.operatorBufferSize, tableSchema, memoryLayout);
     const auto handlerId = getNextOperatorHandlerId();
     auto inputOrigins = streamOrigins;
-    inputOrigins.insert(inputOrigins.end(), tableOrigins.begin(), tableOrigins.end());
-    auto handler = std::make_shared<NestedLoopStreamTableJoinOperatorHandler>(tableOrigins, inputOrigins);
+    std::vector<OriginId> tableOrigins;
+    std::shared_ptr<RefreshableFileTable> fileTable;
+    if (const auto source = join->getRefreshableTableSource())
+    {
+        fileTable = std::make_shared<RefreshableFileTable>(
+            source->getPluginData().getAs<const FileSourceConfig&>().filePath,
+            RefreshableFileTable::csvLoader(
+                source->getInputFormatterDescriptor(),
+                LowerSchemaProvider::lowerSchema(conf.operatorBufferSize, source->getSchema(), memoryLayout),
+                tableTupleLayout));
+    }
+    else
+    {
+        const auto tableOriginsTrait = tableChild.getTraitSet().get<OutputOriginIdsTrait>();
+        tableOrigins = *tableOriginsTrait | std::ranges::to<std::vector<OriginId>>();
+        inputOrigins.insert(inputOrigins.end(), tableOrigins.begin(), tableOrigins.end());
+    }
+    const bool refreshable = fileTable != nullptr;
+    auto handler = std::make_shared<NestedLoopStreamTableJoinOperatorHandler>(std::move(tableOrigins), inputOrigins, std::move(fileTable));
 
     const auto wrapInput = [memoryLayout](const auto& schema)
     {
@@ -123,7 +140,11 @@ LoweringRuleResultSubgraph LowerToPhysicalNestedLoopStreamTableJoin::apply(Logic
             PhysicalOperatorWrapper::PipelineLocation::INTERMEDIATE);
     };
     auto streamWrapper = wrapInput(streamSchema);
-    auto tableWrapper = wrapInput(tableSchema);
+    std::vector inputs{streamWrapper};
+    if (!refreshable)
+    {
+        inputs.push_back(wrapInput(tableSchema));
+    }
 
     auto joinWrapper = std::make_shared<PhysicalOperatorWrapper>(
         NestedLoopStreamTableJoinPhysicalOperator{
@@ -135,7 +156,8 @@ LoweringRuleResultSubgraph LowerToPhysicalNestedLoopStreamTableJoin::apply(Logic
             std::move(tableTupleLayout),
             fieldsInPredicate(streamSchema),
             fieldsInPredicate(tableSchema),
-            outputOrigin},
+            outputOrigin,
+            refreshable},
         outputSchema,
         outputSchema,
         memoryLayout,
@@ -143,9 +165,9 @@ LoweringRuleResultSubgraph LowerToPhysicalNestedLoopStreamTableJoin::apply(Logic
         handlerId,
         handler,
         PhysicalOperatorWrapper::PipelineLocation::SCAN,
-        std::vector{streamWrapper, tableWrapper});
+        inputs);
 
-    return {.root = joinWrapper, .leaves = {streamWrapper, tableWrapper}};
+    return {.root = joinWrapper, .leaves = std::move(inputs)};
 }
 
 }

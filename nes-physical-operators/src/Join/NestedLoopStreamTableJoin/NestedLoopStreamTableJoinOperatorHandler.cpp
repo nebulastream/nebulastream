@@ -16,11 +16,13 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <memory>
 #include <utility>
 #include <vector>
 
 #include <Identifiers/Identifiers.hpp>
 #include <Interface/PagedVector/PagedVector.hpp>
+#include <Join/NestedLoopStreamTableJoin/RefreshableFileTable.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/QueryTerminationType.hpp>
 #include <Runtime/TupleBuffer.hpp>
@@ -33,10 +35,13 @@ namespace NES
 {
 
 NestedLoopStreamTableJoinOperatorHandler::NestedLoopStreamTableJoinOperatorHandler(
-    std::vector<OriginId> tableOrigins, const std::vector<OriginId>& inputOrigins)
-    : tableOrigins(std::move(tableOrigins)), tableWatermarks(this->tableOrigins), outputWatermarks(inputOrigins)
+    std::vector<OriginId> tableOrigins, const std::vector<OriginId>& inputOrigins, std::shared_ptr<RefreshableFileTable> fileTable)
+    : fileTable(std::move(fileTable))
+    , tableOrigins(std::move(tableOrigins))
+    , tableWatermarks(this->tableOrigins)
+    , outputWatermarks(inputOrigins)
 {
-    PRECONDITION(!this->tableOrigins.empty(), "Stream-table join requires at least one table origin");
+    PRECONDITION(this->fileTable || !this->tableOrigins.empty(), "Static stream-table join requires at least one table origin");
 }
 
 NestedLoopStreamTableJoinOperatorHandler::~NestedLoopStreamTableJoinOperatorHandler() = default;
@@ -59,18 +64,10 @@ void NestedLoopStreamTableJoinOperatorHandler::unlock()
     stateMutex.unlock();
 }
 
-namespace
+TupleBuffer NestedLoopStreamTableJoinOperatorHandler::pinFileTable(PipelineExecutionContext& ctx)
 {
-TupleBuffer createPagedVectorBuffer(AbstractBufferProvider& bufferProvider, const uint64_t tupleSize)
-{
-    auto buffer = bufferProvider.getUnpooledBuffer(PagedVector::getMainBufferSize());
-    if (!buffer.has_value())
-    {
-        throw BufferAllocationFailure("Could not allocate stream-table join state buffer");
-    }
-    PagedVector::init(buffer.value(), bufferProvider.getBufferSize(), tupleSize, false);
-    return std::move(buffer.value());
-}
+    PRECONDITION(fileTable, "Expected a refreshable table");
+    return fileTable->pin(ctx.getBufferManager());
 }
 
 TupleBuffer*
@@ -79,7 +76,7 @@ NestedLoopStreamTableJoinOperatorHandler::getOrCreateTableBuffer(AbstractBufferP
     PRECONDITION(bufferProvider != nullptr, "Buffer provider must not be null");
     if (!tableBuffer.has_value())
     {
-        tableBuffer.emplace(createPagedVectorBuffer(*bufferProvider, tupleSize));
+        tableBuffer.emplace(PagedVector::createUnpooled(*bufferProvider, tupleSize));
     }
     return &tableBuffer.value();
 }
@@ -90,7 +87,7 @@ NestedLoopStreamTableJoinOperatorHandler::getOrCreatePendingBuffer(AbstractBuffe
     PRECONDITION(bufferProvider != nullptr, "Buffer provider must not be null");
     if (!pendingBuffer.has_value())
     {
-        pendingBuffer.emplace(createPagedVectorBuffer(*bufferProvider, tupleSize));
+        pendingBuffer.emplace(PagedVector::createUnpooled(*bufferProvider, tupleSize));
     }
     return &pendingBuffer.value();
 }

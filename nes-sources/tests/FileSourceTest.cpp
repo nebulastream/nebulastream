@@ -48,14 +48,16 @@ TEST(FileSourceTest, LegacyConfigDefaultsToUnknown)
     const auto config = context.unreflect<FileSourceConfig>(context.reflect(legacy));
     EXPECT_EQ(config.filePath, legacy.filePath);
     EXPECT_EQ(config.getBoundedness(), SourceBoundedness::Unknown);
+    EXPECT_FALSE(config.refreshable);
 }
 
 TEST(FileSourceTest, BoundedConfigRoundTrips)
 {
     const ReflectionContext context;
-    const FileSourceConfig config{.filePath = "lookup.csv", .bounded = true};
+    const FileSourceConfig config{.filePath = "lookup.csv", .bounded = true, .refreshable = true};
     const auto roundTripped = context.unreflect<FileSourceConfig>(context.reflect(config));
     EXPECT_EQ(roundTripped.filePath, config.filePath);
+    EXPECT_TRUE(roundTripped.refreshable);
     EXPECT_EQ(roundTripped.getBoundedness(), SourceBoundedness::Bounded);
 }
 
@@ -72,6 +74,7 @@ TEST(FileSourceTest, LegacySnapshotConfigRetainsBoundedness)
     const auto config = context.unreflect<FileSourceConfig>(context.reflect(legacy));
     EXPECT_EQ(config.filePath, legacy.filePath);
     EXPECT_EQ(config.getBoundedness(), SourceBoundedness::Bounded);
+    EXPECT_FALSE(config.refreshable);
 }
 
 TEST(FileSourceTest, BoundedFileReadsUntilEof)

@@ -19,6 +19,7 @@
 #include <memory>
 #include <ostream>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -95,6 +96,9 @@ public:
         const RecordBuffer& recordBuffer,
         const std::function<void(ExecutionContext& executionCtx, Record& record)>& executeChild);
 
+    [[nodiscard]] std::string_view getTupleDelimiter() const { return inputFormatIndexer->getTupleDelimitingBytes(); }
+
+    void readDelimitedRecords(std::span<char> framedBytes, const ArenaRef& arena, const std::function<void(const Record&)>& consume) const;
 
     std::ostream& toString(std::ostream& os) const;
 

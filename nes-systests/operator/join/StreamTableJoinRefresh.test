@@ -1,0 +1,57 @@
+# name: operator/join/StreamTableJoinRefresh.test
+# description: A refreshable lookup uses the bounded File's schema and configured CSV formatter
+# groups: [Join, StreamTableJoin]
+
+CREATE LOGICAL SOURCE events(event_key UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR events TYPE File;
+ATTACH INLINE
+1
+2
+1
+
+CREATE LOGICAL SOURCE lookup(lookup_key UINT64 NOT NULL, label VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR lookup TYPE File SET(
+    'BOUNDED' AS "SOURCE".BOUNDEDNESS,
+    TRUE AS "SOURCE".REFRESHABLE,
+    '|' AS CSV_INPUT_FORMATTER.FIELD_DELIMITER
+);
+ATTACH INLINE
+1|one
+1|uno
+2|two
+
+CREATE SINK joined(event_key UINT64 NOT NULL, label VARSIZED NOT NULL) TYPE File;
+
+SELECT event_key, label
+FROM (SELECT * FROM events)
+JOIN TABLE (SELECT * FROM lookup) ON event_key = lookup_key
+INTO joined;
+----
+1 one
+1 uno
+2 two
+1 one
+1 uno
+
+SELECT event_key, label
+FROM (SELECT * FROM events)
+JOIN TABLE (SELECT * FROM lookup WHERE lookup_key > UINT64(1)) ON event_key = lookup_key
+INTO joined;
+----
+ERROR 2008 "Refreshable JOIN TABLE requires one File source without intervening operators"
+
+SELECT lookup_key AS event_key, label FROM lookup INTO joined;
+----
+1 one
+1 uno
+2 two
+
+SELECT event_key, 'x' AS label
+FROM File(
+    TRUE AS "SOURCE".REFRESHABLE,
+    'small/stream.csv' AS FILE_SOURCE.FILE_PATH,
+    'CSV' AS INPUT_FORMATTER."TYPE",
+    SCHEMA(event_key UINT64 NOT NULL) AS "SOURCE"."SCHEMA")
+INTO joined;
+----
+ERROR 1000 "SOURCE.REFRESHABLE requires SOURCE.BOUNDEDNESS = BOUNDED"

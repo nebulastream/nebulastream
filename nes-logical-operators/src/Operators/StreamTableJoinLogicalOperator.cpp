@@ -28,14 +28,18 @@
 
 #include <DataTypes/UnboundField.hpp>
 #include <Functions/LogicalFunction.hpp>
+#include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
+#include <Iterators/BFSIterator.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
+#include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Schema/Binder.hpp>
 #include <Schema/Field.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Serialization/LogicalFunctionReflection.hpp>
+#include <Sources/SourceDescriptor.hpp>
 #include <Traits/TraitSet.hpp>
 #include <Util/Hash.hpp>
 #include <Util/PlanRenderer.hpp>
@@ -93,6 +97,27 @@ void StreamTableJoinLogicalOperator::inferLocalSchema()
 LogicalFunction StreamTableJoinLogicalOperator::getJoinFunction() const
 {
     return joinFunction;
+}
+
+std::optional<SourceDescriptor> StreamTableJoinLogicalOperator::getRefreshableTableSource() const
+{
+    const auto table = getBothChildren().at(1);
+    for (const auto& op : BFSRange(table))
+    {
+        if (const auto source = op.tryGetAs<SourceDescriptorLogicalOperator>())
+        {
+            auto descriptor = source.value()->getSourceDescriptor();
+            if (descriptor.isRefreshable())
+            {
+                if (op != table || descriptor.getSourceType() != Identifier::parse("File"))
+                {
+                    throw UnsupportedQuery("Refreshable JOIN TABLE requires one File source without intervening operators");
+                }
+                return descriptor;
+            }
+        }
+    }
+    return std::nullopt;
 }
 
 std::array<LogicalOperator, 2> StreamTableJoinLogicalOperator::getBothChildren() const

@@ -15,6 +15,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <vector>
@@ -31,11 +32,13 @@ namespace NES
 {
 class AbstractBufferProvider;
 class PipelineExecutionContext;
+class RefreshableFileTable;
 
 class NestedLoopStreamTableJoinOperatorHandler final : public OperatorHandler
 {
 public:
-    NestedLoopStreamTableJoinOperatorHandler(std::vector<OriginId> tableOrigins, const std::vector<OriginId>& inputOrigins);
+    NestedLoopStreamTableJoinOperatorHandler(
+        std::vector<OriginId> tableOrigins, const std::vector<OriginId>& inputOrigins, std::shared_ptr<RefreshableFileTable> fileTable);
     ~NestedLoopStreamTableJoinOperatorHandler() override;
 
     void start(PipelineExecutionContext& pipelineExecutionContext) override;
@@ -44,6 +47,7 @@ public:
     void lock();
     void unlock();
 
+    [[nodiscard]] TupleBuffer pinFileTable(PipelineExecutionContext& ctx);
     TupleBuffer* getOrCreateTableBuffer(AbstractBufferProvider* bufferProvider, uint64_t tupleSize);
     TupleBuffer* getOrCreatePendingBuffer(AbstractBufferProvider* bufferProvider, uint64_t tupleSize);
     [[nodiscard]] TupleBuffer* getPendingBuffer();
@@ -60,6 +64,7 @@ public:
 private:
     [[nodiscard]] Timestamp inputWatermark(Timestamp watermark, OriginId originId) const;
 
+    std::shared_ptr<RefreshableFileTable> fileTable;
     std::recursive_mutex stateMutex;
     std::optional<TupleBuffer> tableBuffer;
     std::optional<TupleBuffer> pendingBuffer;

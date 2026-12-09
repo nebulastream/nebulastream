@@ -153,6 +153,10 @@ SourceConfigSchema::resolveConfigs(const Schema<LiteralConfigValue, Ordered>& va
     {
         return std::unexpected{InvalidConfigParameter("Source '{}' does not support SOURCE.BOUNDEDNESS = BOUNDED", sourceType)};
     }
+    if (config.get(SourceDescriptor::REFRESHABLE) && !sourceRegistryEntry->isRefreshable(instantiatedPluginConfig.value()))
+    {
+        return std::unexpected{InvalidConfigParameter("Source '{}' does not support SOURCE.REFRESHABLE", sourceType)};
+    }
     auto pluginSourceConfig = PluginSourceConfiguration{this->sourceType, std::move(instantiatedPluginConfig).value()};
 
     /// NATIVE forwards buffers without formatting, so it has no registry entry or formatter config.

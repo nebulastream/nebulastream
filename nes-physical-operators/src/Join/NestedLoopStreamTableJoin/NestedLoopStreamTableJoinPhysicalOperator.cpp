@@ -92,7 +92,8 @@ NestedLoopStreamTableJoinPhysicalOperator::NestedLoopStreamTableJoinPhysicalOper
     std::shared_ptr<PagedVectorTupleLayout> tableTupleLayout,
     std::vector<Record::RecordFieldIdentifier> streamPredicateFields,
     std::vector<Record::RecordFieldIdentifier> tablePredicateFields,
-    const OriginId outputOriginId)
+    const OriginId outputOriginId,
+    const bool refreshable)
     : operatorHandlerId(operatorHandlerId)
     , joinFunction(std::move(joinFunction))
     , streamInputBufferRef(std::move(streamInputBufferRef))
@@ -104,6 +105,7 @@ NestedLoopStreamTableJoinPhysicalOperator::NestedLoopStreamTableJoinPhysicalOper
     , streamPredicateFields(std::move(streamPredicateFields))
     , tablePredicateFields(std::move(tablePredicateFields))
     , outputOriginId(outputOriginId)
+    , refreshable(refreshable)
 {
 }
 
@@ -130,10 +132,29 @@ void NestedLoopStreamTableJoinPhysicalOperator::open(ExecutionContext& execution
     executionCtx.watermarkTs = initialOutputWatermark;
     executionCtx.setLocalOperatorState(id, std::make_unique<NestedLoopStreamTableJoinOutputState>(initialOutputWatermark));
 
-    if (isTable)
+    openChild(executionCtx, recordBuffer);
+    const auto numberOfRecords = recordBuffer.getNumRecords();
+    if (refreshable)
     {
-        openChild(executionCtx, recordBuffer);
-        const auto numberOfRecords = recordBuffer.getNumRecords();
+        if (numberOfRecords > 0)
+        {
+            OwnedNautilusBuffer pin;
+            invoke(
+                +[](OperatorHandler* ptr, PipelineExecutionContext* ctx, TupleBuffer* out)
+                { *out = dynamic_cast<NestedLoopStreamTableJoinOperatorHandler&>(*ptr).pinFileTable(*ctx); },
+                handler,
+                executionCtx.pipelineContext,
+                pin.asArg());
+            const PagedVectorRef snapshot{BorrowedNautilusBuffer::from(pin.asArg()), tableTupleLayout};
+            for (nautilus::val<uint64_t> index = 0; index < numberOfRecords; ++index)
+            {
+                const auto record = streamInputBufferRef->readRecord(streamInputFields, recordBuffer, index);
+                probeStreamRecord(executionCtx, snapshot, record);
+            }
+        }
+    }
+    else if (isTable)
+    {
         for (nautilus::val<uint64_t> index = 0; index < numberOfRecords; ++index)
         {
             auto record = tableInputBufferRef->readRecord(tableInputFields, recordBuffer, index);
@@ -142,8 +163,6 @@ void NestedLoopStreamTableJoinPhysicalOperator::open(ExecutionContext& execution
     }
     else
     {
-        openChild(executionCtx, recordBuffer);
-        const auto numberOfRecords = recordBuffer.getNumRecords();
         for (nautilus::val<uint64_t> index = 0; index < numberOfRecords; ++index)
         {
             auto record = streamInputBufferRef->readRecord(streamInputFields, recordBuffer, index);

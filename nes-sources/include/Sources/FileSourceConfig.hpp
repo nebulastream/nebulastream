@@ -29,6 +29,9 @@ struct FileSourceConfig
 {
     std::filesystem::path filePath;
     bool bounded{false};
+    bool refreshable{false};
+
+    [[nodiscard]] bool isRefreshable() const noexcept { return refreshable; }
 
     static std::expected<FileSourceConfig, Exception> fromConfig(const InstantiatedConfig& config);
 
