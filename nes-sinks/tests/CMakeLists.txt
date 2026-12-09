@@ -12,3 +12,6 @@
 
 add_nes_test(backpressure-handler-test BackpressureHandlerTest.cpp)
 target_link_libraries(backpressure-handler-test nes-sinks)
+
+add_nes_test(print-sink-test PrintSinkTest.cpp)
+target_link_libraries(print-sink-test nes-sinks)
