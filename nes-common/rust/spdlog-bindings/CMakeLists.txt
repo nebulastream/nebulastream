@@ -24,3 +24,5 @@ target_link_libraries(nes-logger-bindings
         PRIVATE magic_enum::magic_enum
 )
 target_include_directories(nes-logger-bindings PUBLIC include)
+
+add_rust_cargo_test(spdlog_bindings)
