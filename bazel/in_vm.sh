@@ -18,6 +18,10 @@ if [ ! -x /usr/local/bin/in-vm ]; then
         "(--config=remote). For the local Docker daemon, run the target without the -vm suffix." >&2
     exit 1
 fi
+# A sharded test (run_bats.sh selects the shard's tests in the VM): Bazel looks for the status file on the worker.
+if [ -n "${TEST_SHARD_STATUS_FILE:-}" ]; then
+    touch "$TEST_SHARD_STATUS_FILE"
+fi
 status=0
 /usr/local/bin/in-vm "$@" || status=$?
 # Under bazel coverage: the profiles that run_bats.sh collected in the VM (TEST_UNDECLARED_OUTPUTS_DIR, which in-vm

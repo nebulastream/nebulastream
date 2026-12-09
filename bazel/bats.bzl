@@ -43,12 +43,12 @@ FIRECRACKER = {
     "test.firecracker": "true",
 }
 
-def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verbose-run", "--timing"], env = {}, data = [], tags = [], binaries = None, ovc = True, vm_env = {}, vm_images = [], vm_timeout = None, **kwargs):
+def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verbose-run", "--timing"], env = {}, data = [], tags = [], binaries = None, ovc = True, vm_env = {}, vm_images = [], vm_timeout = None, shard_count = None, **kwargs):
     """A bats test of bats_file (in the package), with the binaries and the library of add_e2e_test.
 
     Args:
         name: the test's name (add_e2e_test's NAME)
-        bats_file: the bats file
+        bats_file: the bats file, or a generated one (a label ":<rule>", whose test files come with data)
         docker: whether the test starts Docker Compose stacks (DOCKER_COMPOSE)
         jobs: bats parallelism (JOBS)
         flags: the flags of bats
@@ -60,6 +60,8 @@ def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verb
         vm_env: more environment variables of the -vm variant (VM_CPUS, VM_MEMORY_MIB)
         vm_images: image tarballs (oci_load's tarball) that the -vm variant loads first: the VM cannot pull
         vm_timeout: the timeout of the -vm variant (default: the test's)
+        shard_count: shards of both variants (run_bats.sh): each runs every shard_count-th @test of the file, the
+            -vm variant each in its own VM. Each shard repeats setup_file.
         **kwargs: further attributes of the sh_test
     """
 
@@ -75,11 +77,14 @@ def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verb
 
     # The directory of the bats file, with the suite's test files (nes_offline_setup copies it, as add_e2e_test runs in
     # the source tree), and the given data; each file once.
-    directory = bats_file.rpartition("/")[0]
-    files = [bats_file] + (native.glob([directory + "/**"], exclude = [bats_file], allow_empty = True) if directory else [])
+    if bats_file.startswith(":"):
+        files = [bats_file]
+    else:
+        directory = bats_file.rpartition("/")[0]
+        files = [bats_file] + (native.glob([directory + "/**"], exclude = [bats_file], allow_empty = True) if directory else [])
 
-    # For bats-lib-test, which checks the suites of all bats files and their compose scripts.
-    native.exports_files(files, visibility = ["//visibility:public"])
+        # For bats-lib-test, which checks the suites of all bats files and their compose scripts.
+        native.exports_files(files, visibility = ["//visibility:public"])
     files += [d for d in data if d not in files]
     data = files + [
         BATS_LIB,
@@ -102,6 +107,7 @@ def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verb
         env_inherit = ["DOCKER_HOST", "HOME", "NES_RUNTIME_BASE_IMAGE"] if docker else [],
         data = data,
         tags = tags + (["docker", "docker-local", "manual", "local", "requires-network"] if docker else []),
+        shard_count = shard_count,
         **kwargs
     )
     if docker:
@@ -120,5 +126,6 @@ def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verb
             data = data + ["//bazel:run_bats.sh"] + vm_images,
             exec_properties = FIRECRACKER,
             tags = tags + ["docker", "docker-vm", "manual"],
+            shard_count = shard_count,
             **kwargs
         )

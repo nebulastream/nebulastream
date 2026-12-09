@@ -154,4 +154,5 @@ exports_files([
     "in_vm.sh",
     "run_bats.sh",
     "run_systest.sh",
+    "systest_overhead.bash",
 ])

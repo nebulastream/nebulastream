@@ -375,4 +375,28 @@ nes_bats_test(
     docker = True,
     env = {"DATADIR": "nes-systests/testdata"},
     ovc = False,
+    # The two topologies in parallel, each in its own VM.
+    shard_count = 2,
+)
+
+# The remote suite's overhead without query execution (bazel/systest_overhead.bash): its setup, helpers and steps with
+# one small query per topology. The bats file is distributed.bats up to its first test, then the timed tests.
+genrule(
+    name = "systest_remote_overhead_bats",
+    srcs = [
+        "remote-test/distributed.bats",
+        "//bazel:systest_overhead.bash",
+    ],
+    outs = ["systest-remote-overhead.bats"],
+    cmd = "awk '/^@test /{exit} {print}' $(location remote-test/distributed.bats) > $@ && cat $(location //bazel:systest_overhead.bash) >> $@",
+)
+
+nes_bats_test(
+    name = "systest-remote-overhead-test",
+    bats_file = ":systest_remote_overhead_bats",
+    binaries = ["NES_SYSTEST", "NES_WORKER"],
+    data = glob(["remote-test/**"]) + ["//nes-systests:data"],
+    docker = True,
+    env = {"DATADIR": "nes-systests/testdata"},
+    ovc = False,
 )
