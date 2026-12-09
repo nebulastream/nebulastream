@@ -44,7 +44,7 @@ namespace NES
 namespace
 {
 
-TEST(SourceRefreshableConfigTest, RequiresExplicitBoundedness)
+TEST(SourceRefreshableConfigTest, RequiresBoundedness)
 {
     const auto schema = SourceConfigSchema::create(Identifier::parse("File"), Identifier::parse("NATIVE")).value();
     const Schema<LiteralConfigValue, Ordered> values{
@@ -57,9 +57,9 @@ TEST(SourceRefreshableConfigTest, RequiresExplicitBoundedness)
 
     const auto withDefault = schema.withConfigDefaults(
         Schema<ConfigFieldDefault, Ordered>{ConfigFieldDefault{QualifiedIdentifier::parse("SOURCE.BOUNDEDNESS"), "BOUNDED"}});
-    const auto defaultResult = withDefault.resolveConfigs(values);
-    ASSERT_FALSE(defaultResult.has_value());
-    EXPECT_EQ(defaultResult.error().code(), ErrorCode::InvalidConfigParameter);
+    const auto boundedResult = withDefault.resolveConfigs(values);
+    ASSERT_TRUE(boundedResult.has_value());
+    EXPECT_TRUE(std::get<0>(boundedResult.value()).refreshable);
 }
 
 TEST(SourceRefreshableConfigTest, RejectsNonFileSources)

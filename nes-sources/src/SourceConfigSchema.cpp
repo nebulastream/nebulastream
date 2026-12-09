@@ -14,7 +14,6 @@
 
 #include <Sources/SourceConfigSchema.hpp>
 
-#include <algorithm>
 #include <any>
 #include <array>
 #include <expected>
@@ -148,14 +147,7 @@ SourceConfigSchema::resolveConfigs(const Schema<LiteralConfigValue, Ordered>& va
         {
             return std::unexpected{InvalidConfigParameter("Source '{}' does not support SOURCE.REFRESHABLE", sourceType)};
         }
-        const auto hasExplicitBoundedness = std::ranges::any_of(
-            values,
-            [&](const auto& value)
-            {
-                const auto field = configSchema.getFieldByName(value.getFullyQualifiedName());
-                return field && field->getOriginalFieldAddress() == ConfigFieldId{SourceDescriptor::BOUNDEDNESS};
-            });
-        if (boundedness != SourceBoundedness::Bounded || !hasExplicitBoundedness)
+        if (boundedness != SourceBoundedness::Bounded)
         {
             return std::unexpected{InvalidConfigParameter("SOURCE.REFRESHABLE requires SOURCE.BOUNDEDNESS = BOUNDED")};
         }
