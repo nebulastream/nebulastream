@@ -233,7 +233,7 @@ struct EmittedTask
         return executeEmittedTask(std::move(task));
     }
 
-    /// Drops the task the way a worker thread skips it (e.g., during engine termination): only the completion callback runs.
+    /// Runs only the completion callback, like a worker thread that skips the task during engine termination.
     ::testing::AssertionResult skip(KeyT stage)
     {
         Args task;
@@ -671,9 +671,6 @@ TEST_F(QueryPlanTest, RunningQueryPlanTestPartialConstruction)
     EXPECT_FALSE(srcCtrl->wasClosed());
 }
 
-/// a worker that terminates skips pending pipeline setup tasks, which drops their setup callback references
-/// without starting the pipelines. The sources must not start: their data would reach a pipeline whose stage was never started.
-/// The skipped pipeline must not be stopped, the started sink must be.
 TEST_F(QueryPlanTest, SkippedPipelineSetupDoesNotStartSources)
 {
     Testing::TestingHarness test;
@@ -714,8 +711,7 @@ TEST_F(QueryPlanTest, SkippedPipelineSetupDoesNotStartSources)
     EXPECT_FALSE(srcCtrl->wasOpened());
 }
 
-/// if every pipeline setup is skipped, releasing the never started sources ends the query. Like the query engine, the
-/// listener disposes the RunningQueryPlan when the query ends, which happens while the setup callback runs.
+/// Like the query engine, the listener disposes the RunningQueryPlan when the query ends, which happens while the setup callback runs.
 TEST_F(QueryPlanTest, SkippedSetupOfAllPipelinesEndsTheQuery)
 {
     Testing::TestingHarness test;
