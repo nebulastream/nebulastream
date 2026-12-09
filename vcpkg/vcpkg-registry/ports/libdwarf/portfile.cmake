@@ -30,6 +30,7 @@ vcpkg_from_github(
         dependencies.diff
         msvc-runtime.diff
         dwarfdump-conf.diff # no absolute paths
+        skip-symtab-for-executables.patch # the symbol table serves only the relocation of object files
 )
 
 string(COMPARE EQUAL "${VCPKG_LIBRARY_LINKAGE}" "static" BUILD_NON_SHARED)
