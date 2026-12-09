@@ -54,3 +54,63 @@ INTO window_result;
 70000 80000 1000 122354500 7000 7999
 80000 90000 1000 125354500 8000 8999
 90000 100000 1000 128354500 9000 9999
+
+# The right subquery has a window of its own, and the outer window's time field is computed after the join. Neither the
+# assigner of the right subquery nor the one on event_ts may stand in for the outer window's assigner on ts: the right side
+# carries no watermark to the join's output, and event_ts is another field. Without an assigner on ts, the outer windows
+# would close only at the end of the stream.
+# The right subquery yields one row per key, MAX(lookup_value) over all lookup rows of the key, at window start 0.
+SELECT start AS window_start,
+       "END" AS window_end,
+       COUNT(*) AS match_count,
+       SUM(t_value) AS lookup_value_sum,
+       MIN(event_id) AS first_event,
+       MAX(event_id) AS last_event
+FROM (SELECT event_id, event_ts + UINT64(0) AS ts, t_value
+      FROM (SELECT * FROM events)
+      ASOF JOIN (SELECT lookup_key AS t_key, MAX(lookup_value) AS t_value, start AS t_start
+                 FROM lookup
+                 GROUP BY lookup_key
+                 WINDOW TUMBLING(lookup_ts, SIZE 1 HOUR))
+      ON event_key = t_key
+      TIME(event_ts, t_start))
+WINDOW TUMBLING(ts, SIZE 10000 MS)
+INTO window_result;
+----
+0 10000 1000 129848500 0 999
+10000 20000 1000 129848500 1000 1999
+20000 30000 1000 129848500 2000 2999
+30000 40000 1000 129848500 3000 3999
+40000 50000 1000 129848500 4000 4999
+50000 60000 1000 129848500 5000 5999
+60000 70000 1000 129848500 6000 6999
+70000 80000 1000 129848500 7000 7999
+80000 90000 1000 129848500 8000 8999
+90000 100000 1000 129848500 9000 9999
+
+# The window after the join groups by event_id, another field than the join's time field event_ts. The window needs an
+# assigner on event_id: the join's output watermark measures event_ts, and compared with event_id the window would see
+# every row as late.
+SELECT start AS window_start,
+       "END" AS window_end,
+       COUNT(*) AS match_count,
+       SUM(lookup_value) AS lookup_value_sum,
+       MIN(event_id) AS first_event,
+       MAX(event_id) AS last_event
+FROM (SELECT event_id, lookup_value
+      FROM (SELECT * FROM events)
+      ASOF JOIN (SELECT * FROM lookup) ON event_key = lookup_key
+      TIME(event_ts, lookup_ts))
+WINDOW TUMBLING(event_id, SIZE 1000 MS)
+INTO window_result;
+----
+0 1000 952 96559204 0 999
+1000 2000 1000 104354500 1000 1999
+2000 3000 1000 107354500 2000 2999
+3000 4000 1000 110354500 3000 3999
+4000 5000 1000 113354500 4000 4999
+5000 6000 1000 116354500 5000 5999
+6000 7000 1000 119354500 6000 6999
+7000 8000 1000 122354500 7000 7999
+8000 9000 1000 125354500 8000 8999
+9000 10000 1000 128354500 9000 9999

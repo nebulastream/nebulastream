@@ -26,6 +26,7 @@
 #include <vector>
 
 #include <DataTypes/UnboundField.hpp>
+#include <Functions/FieldAccessLogicalFunction.hpp>
 #include <Functions/LogicalFunction.hpp>
 #include <Functions/UnboundFieldAccessLogicalFunction.hpp>
 #include <Identifiers/Identifier.hpp>
@@ -211,23 +212,48 @@ LogicalPlan LogicalPlanBuilder::addAnonymousSink(
 
 namespace
 {
-/// True if every path that carries watermarks from the sources to this operator passes a watermark assigner or an operator
-/// that emits watermarks itself (a window aggregation or a window join, which got their assigners when they were built).
-/// The right side of an ASOF join does not carry watermarks to the join's output:
-/// the output keeps the left side's watermark; the right side only decides when left rows are probed.
-bool watermarksReach(const LogicalOperator& op)
+/// The name of the time field that `function` reads, if it reads a field.
+std::optional<Identifier> timeFieldName(const LogicalFunction& function)
 {
-    if (op.tryGetAs<EventTimeWatermarkAssignerLogicalOperator>() or op.tryGetAs<IngestionTimeWatermarkAssignerLogicalOperator>()
-        or op.tryGetAs<WindowedAggregationLogicalOperator>() or op.tryGetAs<JoinLogicalOperator>())
+    if (const auto unbound = function.tryGetAs<UnboundFieldAccessLogicalFunction>())
+    {
+        return unbound.value()->getFieldName();
+    }
+    if (const auto bound = function.tryGetAs<FieldAccessLogicalFunction>())
+    {
+        return bound.value()->getField().getLastName();
+    }
+    return std::nullopt;
+}
+
+/// True if every path that carries watermarks from the sources to this operator passes a watermark assigner on the requested
+/// time field (`timeField`; nullopt for ingestion time) or an operator that emits watermarks itself (a window aggregation or
+/// a window join, which got their assigners when they were built).
+/// - An assigner on another field does not count: its watermark measures another time (e.g. the tracking time of a join's
+///   TIME clause, when the window after it groups by a frame number), and the window would compare its own timestamps with it.
+/// - The right side of an ASOF join does not carry watermarks to the join's output:
+///   the output keeps the left side's watermark; the right side only decides when left rows are probed.
+bool watermarksReach(const LogicalOperator& op, const std::optional<Identifier>& timeField)
+{
+    if (const auto eventTime = op.tryGetAs<EventTimeWatermarkAssignerLogicalOperator>())
+    {
+        return timeField.has_value() and timeFieldName(eventTime.value()->getOnField()) == timeField;
+    }
+    if (op.tryGetAs<IngestionTimeWatermarkAssignerLogicalOperator>())
+    {
+        return not timeField.has_value();
+    }
+    if (op.tryGetAs<WindowedAggregationLogicalOperator>() or op.tryGetAs<JoinLogicalOperator>())
     {
         return true;
     }
     if (const auto asOfJoin = op.tryGetAs<AsOfJoinLogicalOperator>())
     {
-        return watermarksReach(asOfJoin.value()->getBothChildren().at(0));
+        return watermarksReach(asOfJoin.value()->getBothChildren().at(0), timeField);
     }
     const auto children = op.getChildren();
-    return not children.empty() and std::ranges::all_of(children, [](const LogicalOperator& child) { return watermarksReach(child); });
+    return not children.empty()
+        and std::ranges::all_of(children, [&timeField](const LogicalOperator& child) { return watermarksReach(child, timeField); });
 }
 }
 
@@ -236,7 +262,18 @@ LogicalPlan LogicalPlanBuilder::checkAndAddWatermarkAssigner(LogicalPlan queryPl
     NES_TRACE("LogicalPlanBuilder: checkAndAddWatermarkAssigner for a (sub)query plan");
     /// An assigner elsewhere in the plan does not stand in for this one, e.g. one in the right subquery of an ASOF join,
     /// whose watermark does not reach the join's output.
-    if (not std::ranges::all_of(queryPlan.getRootOperators(), [](const LogicalOperator& root) { return watermarksReach(root); }))
+    const auto timeField = std::visit(
+        [](const auto& unboundBound)
+        {
+            return std::visit(
+                Overloaded{
+                    [](const Windowing::IngestionTimeCharacteristic&) -> std::optional<Identifier> { return std::nullopt; },
+                    [](const auto& eventTime) -> std::optional<Identifier> { return timeFieldName(eventTime.field); }},
+                unboundBound);
+        },
+        timeCharacteristic);
+    if (not std::ranges::all_of(
+            queryPlan.getRootOperators(), [&timeField](const LogicalOperator& root) { return watermarksReach(root, timeField); }))
     {
         return std::visit(
             [&queryPlan](const auto& unboundBound)
