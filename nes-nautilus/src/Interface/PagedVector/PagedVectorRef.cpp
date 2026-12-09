@@ -86,12 +86,15 @@ auto makeVarSizedLoadFunction(const nautilus::val<const TupleBuffer*>& pageBuffe
             {
                 INVARIANT(pageBuffer != nullptr, "Page buffer MUST NOT be null");
                 INVARIANT(access != nullptr, "VariableSizedAccess MUST NOT be null");
-                auto varSizedPage = pageBuffer->loadChildBuffer(access->getIndex());
-                /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): TupleBuffer hands out int8_t spans by design.
-                return reinterpret_cast<int8_t*>(varSizedPage /// NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks)
-                                                     .getAvailableMemoryArea<>()
-                                                     .subspan(access->getOffset().getRawOffset())
-                                                     .data());
+                /// The page holds the child buffer, so the pointer stays valid while the page is alive, without taking a reference.
+                return pageBuffer->withChildBuffer(
+                    access->getIndex(),
+                    [access](const TupleBufferView varSizedPage)
+                    {
+                        /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): TupleBuffer hands out int8_t spans by design.
+                        return reinterpret_cast<int8_t*>(
+                            varSizedPage.getAvailableMemoryArea<>().subspan(access->getOffset().getRawOffset()).data());
+                    });
             },
             pageBuffer,
             variableSizedAccess);
