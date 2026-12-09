@@ -15,17 +15,16 @@ package (nes-plugins/<Sources|Sinks>/<Name>):
 
 - conntest-<Name>-configs: the connector's committed configs bind (conntest-config-test). No external service: it runs
   wherever the tests run, on the Buildbarn workers too.
-- conntest-<Name>: the battery against the real service, in Docker Compose (nes-conn-test/runner/conntest run), with
-  the host's Docker. Manual and local, like the Docker bats tests: bazel test --test_tag_filters=docker-local //...
-- conntest-<Name>-vm: the same in a Firecracker VM (--config=remote). The VM cannot pull: the services' images are
-  tarballs too (SERVICE_IMAGES).
+- conntest-<Name>-vm: the battery against the real service, in Docker Compose (nes-conn-test/runner/conntest run), in a
+  Firecracker VM: part of //... with --config=remote, as the Docker bats tests (bazel/bats.bzl). The VM cannot pull:
+  the services' images are tarballs too (SERVICE_IMAGES).
+- conntest-<Name>: the same with the host's Docker; manual and local, like the local Docker bats tests.
 
 Both run `conntest run` as it is (bazel/conntest/run_conntest.py), with Bazel's runner image (bazel/conntest: the
-runtime base image with the runner's venv and uv) instead of the development image. Manual: bazel test --config=remote --test_tag_filters=docker-vm //...; bazel run //:coverage --
-  --docker includes it."""
+runtime base image with the runner's venv and uv) instead of the development image."""
 
-load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("//bazel:bats.bzl", "FIRECRACKER")
+load("//bazel:bats.bzl", "FIRECRACKER", "FIRECRACKER_COMPATIBLE")
+load("//bazel:tests.bzl", "sh_test")
 
 HARNESS = "//nes-conn-test:conntest-harness"
 
@@ -115,5 +114,6 @@ def nes_conn_test(name):
             "//nes-conn-test:runner",
         ] + images,
         exec_properties = FIRECRACKER,
-        tags = ["docker", "docker-vm", "manual"],
+        tags = ["docker", "docker-vm"],
+        target_compatible_with = FIRECRACKER_COMPATIBLE,
     )

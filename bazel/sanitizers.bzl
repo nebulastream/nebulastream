@@ -13,16 +13,18 @@
 """The sanitizer variants of the tests, as the CI runs every test under each sanitizer (USE_SANITIZER, .github/.env).
 
 sanitizer_variants(), at the end of a BUILD file, adds <test>-asan, <test>-tsan and <test>-ubsan for every test of the
-package that is not manual. A variant builds the test and its data with the sanitizer (a transition: compiler and
+package that is not manual and not tagged no-sanitizers (the large systests, which the CI runs without sanitizer). A variant builds the test and its data with the sanitizer (a transition: compiler and
 linker flags, and //bazel:sanitizer for the Rust toolchains with a sanitized standard library and the TSan
 suppressions), with the CI's environment of that sanitizer. The configuration of the build stays the same: a variant
-is a target, manual (//... leaves the variants out), and a test suite per sanitizer collects them: <package>:<sanitizer>
-for a package, //bazel/sanitizers:<sanitizer> for all (TEST_PACKAGES):
+is a target, part of //... as the CI runs every test under each sanitizer, and a test suite per sanitizer collects them:
+<package>:<sanitizer> for a package, //bazel/sanitizers:<sanitizer> for all (TEST_PACKAGES):
 
     bazel test --config=remote //bazel/sanitizers:asan
     bazel test --config=remote //nes-common:tsan
     bazel test --config=remote //nes-common:VersionTest-ubsan
 """
+
+load(":tests.bzl", "test_policy")
 
 _SANITIZER = str(Label("//bazel:sanitizer"))
 _COPT = "//command_line_option:copt"
@@ -31,7 +33,8 @@ _LINKOPT = "//command_line_option:linkopt"
 
 # Per variant: the value of //bazel:sanitizer, the flags of compiling and linking (as CMake's USE_SANITIZER), the
 # exceptions for dependencies (per_file_copt, as vcpkg's per-port overrides vcpkg/custom-triplets/bits/ports), and the
-# environment of the tests (.github/.env/test-<sanitizer>.env; TSan's suppressions are in every binary, //bazel:BUILD).
+# environment of the tests (.github/.env/test-<sanitizer>.env; TSan's suppressions are in every binary, //bazel:BUILD),
+# and the tags of tests without this variant.
 SANITIZERS = {
     "asan": struct(
         setting = "address",
@@ -39,6 +42,7 @@ SANITIZERS = {
         linkopts = ["-fsanitize=address"],
         per_file_copts = [],
         env = {"ASAN_OPTIONS": "detect_leaks=0"},
+        skip_tags = [],
     ),
     "tsan": struct(
         setting = "thread",
@@ -48,6 +52,8 @@ SANITIZERS = {
         per_file_copts = [],
         # The coordinator's property tests with fewer cases.
         env = {"PROPTEST_CASES": "32"},
+        # The CI runs TSan on the unit tests and systests, not on the Docker tests (.github/ci/matrix.yaml).
+        skip_tags = ["docker"],
     ),
     "ubsan": struct(
         setting = "undefined",
@@ -62,6 +68,7 @@ SANITIZERS = {
             "external/.llvm_configure.llvm-project/.*@-fno-sanitize=vptr,-fno-sanitize=function",
         ],
         env = {},
+        skip_tags = [],
     ),
 }
 
@@ -115,6 +122,9 @@ TEST_PACKAGES = [
 
 # The tag of every variant and the kinds of tests that get variants: not py_test, which runs no native code.
 VARIANT_TAG = "sanitizer"
+
+# The tag of tests without variants.
+NO_VARIANTS_TAG = "no-sanitizers"
 _KINDS = ["cc_test", "native_test", "rust_test", "sh_test"]
 
 def _sanitizer_transition_impl(settings, attr):
@@ -180,7 +190,7 @@ nes_sanitized_test = rule(
 
 # The attributes of a test that a variant keeps; the timeout at least long (900 s): the sanitizers slow the tests down
 # (the CI gives every test 1200 s).
-_KEPT = ["args", "env_inherit", "exec_properties", "flaky", "local", "shard_count", "size"]
+_KEPT = ["args", "env_inherit", "exec_properties", "flaky", "local", "shard_count", "size", "target_compatible_with"]
 _LONGER = {"eternal": "eternal", "long": "long"}
 
 def sanitizer_variants():
@@ -188,7 +198,7 @@ def sanitizer_variants():
     file, and list the package in TEST_PACKAGES)."""
     variants = {sanitizer: [] for sanitizer in SANITIZERS}
     for name, test in native.existing_rules().items():
-        if test["kind"] not in _KINDS or "manual" in test.get("tags", []):
+        if test["kind"] not in _KINDS or "manual" in test.get("tags", []) or NO_VARIANTS_TAG in test.get("tags", []):
             continue
 
         # The files that args and env refer to: the test's data and, for shell tests, its script.
@@ -196,19 +206,27 @@ def sanitizer_variants():
         if test["kind"] == "sh_test":
             data += [s for s in test.get("srcs", []) if s not in data]
         for sanitizer, settings in SANITIZERS.items():
+            if [t for t in settings.skip_tags if t in test.get("tags", [])]:
+                continue
             env = dict(test.get("env", {}))
             env.update(settings.env)
+            variant = "%s-%s" % (name, sanitizer)
+            attributes = {attribute: test[attribute] for attribute in _KEPT if test.get(attribute) not in (None, False, -1, "", [], {})}
+            attributes["tags"] = [t for t in test.get("tags", [])] + [VARIANT_TAG, sanitizer]
+            attributes["timeout"] = _LONGER.get(test.get("timeout"), "long")
+
+            # The lists of bazel/test_list.bzl by the variant's own label.
             nes_sanitized_test(
-                name = "%s-%s" % (name, sanitizer),
+                name = variant,
                 test = ":" + name,
                 sanitizer = sanitizer,
                 data = data,
                 env = env,
-                tags = [t for t in test.get("tags", [])] + ["manual", VARIANT_TAG, sanitizer],
-                timeout = _LONGER.get(test.get("timeout"), "long"),
-                **{attribute: test[attribute] for attribute in _KEPT if test.get(attribute) not in (None, False, -1, "", [], {})}
+                **test_policy(variant, attributes)
             )
-            variants[sanitizer].append(":%s-%s" % (name, sanitizer))
+            # Not a skipped variant: a suite runs its tests, manual or not.
+            if "skipped" not in test_policy(variant, {})["tags"]:
+                variants[sanitizer].append(":" + variant)
     for sanitizer, tests in variants.items():
         # Not without tests: an empty test_suite holds every test of the package.
         if tests:

@@ -13,7 +13,5 @@
 # The coordinator's simulation crate: its Cargo.toml is a member of the Cargo workspace (MODULE.bazel). Bazel does not
 # build the simulation.
 
-load("@rules_rust//rust:defs.bzl", "rust_test")
-
 exports_files(["Cargo.toml"])
 
