@@ -20,6 +20,7 @@
 #include <typeindex>
 #include <vector>
 
+#include <Identifiers/Identifier.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Rules/Rule.hpp>
@@ -96,7 +97,10 @@ public:
 private:
     std::shared_ptr<Catalog> catalog;
 
-    [[nodiscard]] LogicalOperator expandLogicalSource(const LogicalOperator& visiting, std::vector<LogicalOperator> children) const;
+    /// @param expansionStack the logical sources that are being expanded, to detect cycles between query sources
+    [[nodiscard]] LogicalPlan expandPlan(const LogicalPlan& plan, std::vector<Identifier>& expansionStack) const;
+    [[nodiscard]] LogicalOperator expandLogicalSource(
+        const LogicalOperator& visiting, std::vector<LogicalOperator> children, std::vector<Identifier>& expansionStack) const;
 };
 
 static_assert(RuleConcept<LogicalSourceExpansionRule, LogicalPlan>);

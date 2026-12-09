@@ -60,7 +60,7 @@ struct PlanningScenario
     [[nodiscard]] std::unordered_map<Host, std::vector<LogicalPlan>> optimize() const
     {
         auto fragments
-            = SqlPlanner{std::make_shared<CatalogBridge>(context->context()), defaultConfiguration<QueryOptimizerConfiguration>(), std::nullopt}
+            = SqlPlanner{std::make_shared<CatalogBridge>(context->context(), std::nullopt), defaultConfiguration<QueryOptimizerConfiguration>(), std::nullopt}
                   .plan(query)
                   .fragments;
         std::unordered_map<Host, std::vector<LogicalPlan>> plansByHost;

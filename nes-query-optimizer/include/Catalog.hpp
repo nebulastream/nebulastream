@@ -21,10 +21,12 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <variant>
+#include <vector>
 
 #include <DataTypes/UnboundField.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
+#include <Operators/LogicalOperator.hpp>
 #include <OutputFormatters/OutputFormatterDescriptor.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
@@ -85,6 +87,9 @@ public:
 
     /// Source catalog
     [[nodiscard]] virtual std::unordered_set<SourceDescriptor> resolveSource(const Identifier& name) const = 0;
+    /// The query sources of a logical source, each as the operator tree below its INTO clause.
+    /// Every call returns new operators. Empty for a name without query sources.
+    [[nodiscard]] virtual std::vector<LogicalOperator> getQuerySources(const Identifier& name) const = 0;
     virtual SourceDescriptor createAnonymousSource(
         ConnectorKind kind,
         Schema<UnqualifiedUnboundField, Ordered> schema,

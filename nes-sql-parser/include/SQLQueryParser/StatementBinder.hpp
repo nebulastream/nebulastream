@@ -35,6 +35,7 @@
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Identifiers/NESStrongType.hpp>
+#include <Operators/LogicalOperator.hpp>
 #include <OutputFormatters/OutputFormatterDescriptor.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Schema/Schema.hpp>
@@ -161,6 +162,14 @@ struct QueryStatement
     bool ifNotExists = false;
 };
 
+/// CREATE QUERY SOURCE SELECT ... INTO <logical source>
+struct CreateQuerySourceStatement
+{
+    Identifier logicalSourceName;
+    /// The query without its sink, which becomes a member of the logical source.
+    LogicalOperator fragment;
+};
+
 enum class ExplainFormat : uint8_t
 {
     Visual,
@@ -266,7 +275,8 @@ using Statement = std::variant<
     CreateModelStatement,
     ShowModelsStatement,
     DropModelStatement,
-    ShowVersionStatement>;
+    ShowVersionStatement,
+    CreateQuerySourceStatement>;
 
 class StatementBinder
 {

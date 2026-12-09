@@ -39,7 +39,7 @@ PlannedStatement PlannerBridge::plan(const PlanningTransaction& cx, const rust::
 {
     const auto defaultHost = mode == WorkerMode::Embedded ? std::optional{Host{std::string{embedded_worker_host()}}} : std::nullopt;
     const auto [statement, globalPlan, fragments]
-        = SqlPlanner{std::make_shared<CatalogBridge>(cx), config, defaultHost}.plan(std::string_view{sql});
+        = SqlPlanner{std::make_shared<CatalogBridge>(cx, defaultHost), config, defaultHost}.plan(std::string_view{sql});
 
     rust::Vec<PlannedQueryFragment> serializedFragments;
     for (const auto& [host, plan, numOperators] : fragments)

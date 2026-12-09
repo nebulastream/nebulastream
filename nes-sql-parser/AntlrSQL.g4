@@ -66,7 +66,7 @@ explainStage: identifier | LOGICAL;
 explainFormat: identifier | TEXT;
 
 createStatement: CREATE createDefinition;
-createDefinition: createLogicalSourceDefinition | createPhysicalSourceDefinition | createSinkDefinition | createWorkerDefinition | createModelDefinition | createQueryDefinition;
+createDefinition: createLogicalSourceDefinition | createPhysicalSourceDefinition | createSinkDefinition | createWorkerDefinition | createModelDefinition | createQueryDefinition | createQuerySourceDefinition;
 ifNotExists: IF NOT EXISTS;
 createLogicalSourceDefinition: LOGICAL SOURCE ifNotExists? sourceName=identifier schemaDefinition fromQuery?;
 
@@ -80,6 +80,9 @@ createSinkDefinition: SINK ifNotExists? sinkName=identifier schemaDefinition TYP
 createWorkerDefinition: WORKER ifNotExists? hostaddr=STRING optionsClause?;
 
 createQueryDefinition: QUERY ifNotExists? queryName=identifier AS query;
+
+/// A query source adds the result of the query to the logical source that its INTO clause names.
+createQuerySourceDefinition: QUERY SOURCE query;
 
 createModelDefinition: MODEL ifNotExists? modelName=identifier '(' modelPath=STRING ')'
                        INPUT '(' modelInputField (',' modelInputField)* ')'

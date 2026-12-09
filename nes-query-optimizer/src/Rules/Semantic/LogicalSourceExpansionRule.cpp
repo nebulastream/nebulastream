@@ -14,6 +14,7 @@
 
 #include <Rules/Semantic/LogicalSourceExpansionRule.hpp>
 
+#include <algorithm>
 #include <ranges>
 #include <utility>
 #include <vector>
@@ -27,6 +28,7 @@
 #include <Rules/Barriers/SemanticAnalysisBarrier.hpp>
 #include <Rules/PlanVisitor.hpp>
 #include <Util/PlanRenderer.hpp>
+#include <fmt/ranges.h>
 #include <Catalog.hpp>
 #include <ErrorHandling.hpp>
 #include <PlanRuleRegistry.hpp>
@@ -34,39 +36,62 @@
 namespace NES
 {
 
-LogicalOperator
-LogicalSourceExpansionRule::expandLogicalSource(const LogicalOperator& visiting, std::vector<LogicalOperator> children) const
+LogicalOperator LogicalSourceExpansionRule::expandLogicalSource(
+    const LogicalOperator& visiting, std::vector<LogicalOperator> children, std::vector<Identifier>& expansionStack) const
 {
     if (const auto sourceNameOperator = visiting.tryGetAs<SourceNameLogicalOperator>())
     {
-        const auto physicalSources = catalog->resolveSource(sourceNameOperator.value()->getLogicalSourceName());
-        if (physicalSources.empty())
+        const auto& logicalSourceName = sourceNameOperator.value()->getLogicalSourceName();
+        if (std::ranges::contains(expansionStack, logicalSourceName))
         {
-            throw UnknownSourceName(
-                "No physical sources present for logical source \"{}\"", sourceNameOperator.value()->getLogicalSourceName());
+            throw QueryInvalid("Query sources form a cycle: {} -> {}", fmt::join(expansionStack, " -> "), logicalSourceName);
         }
-        if (std::ranges::size(children) != 0 && std::ranges::size(physicalSources) != 1)
+
+        const auto physicalSources = catalog->resolveSource(logicalSourceName);
+        const auto fragments = catalog->getQuerySources(logicalSourceName);
+        const auto memberCount = std::ranges::size(physicalSources) + std::ranges::size(fragments);
+        if (memberCount == 0)
+        {
+            throw UnknownSourceName("No physical sources present for logical source \"{}\"", logicalSourceName);
+        }
+        if (std::ranges::size(children) != 0 && (memberCount != 1 || !fragments.empty()))
         {
             throw UnknownSourceName("LogicalSource must either have no children or only expand to one physical source");
         }
 
-        auto expandedSourceOperators = physicalSources
-            | std::views::transform([&children](const auto& entry) -> LogicalOperator
-                                    { return SourceDescriptorLogicalOperator::create(entry).withChildrenUnsafe(children); })
+        auto members = physicalSources
+            | std::views::transform(
+                           [&children](const auto& entry) -> LogicalOperator
+                           { return SourceDescriptorLogicalOperator::create(entry).withChildrenUnsafe(children); })
             | std::ranges::to<std::vector>();
 
-        return UnionLogicalOperator::create().withChildrenUnsafe(std::move(expandedSourceOperators));
+        expansionStack.push_back(logicalSourceName);
+        for (const auto& fragment : fragments)
+        {
+            const auto expanded = expandPlan(LogicalPlan(INVALID_QUERY_ID, {fragment}), expansionStack);
+            INVARIANT(expanded.getRootOperators().size() == 1, "A query source must have exactly one root");
+            members.push_back(expanded.getRootOperators().front());
+        }
+        expansionStack.pop_back();
+
+        return UnionLogicalOperator::create().withChildrenUnsafe(std::move(members));
     }
     return visiting->withChildrenUnsafe(std::move(children));
 }
 
-LogicalPlan LogicalSourceExpansionRule::apply(const LogicalPlan& queryPlan) const
+LogicalPlan LogicalSourceExpansionRule::expandPlan(const LogicalPlan& plan, std::vector<Identifier>& expansionStack) const
 {
     PlanVisitor<> visitor{
-        [this](const LogicalOperator& op, std::vector<LogicalOperator> children) -> PlanVisitor<>::UpResult
-        { return this->expandLogicalSource(op, std::move(children)); }};
+        [this, &expansionStack](const LogicalOperator& op, std::vector<LogicalOperator> children) -> PlanVisitor<>::UpResult
+        { return this->expandLogicalSource(op, std::move(children), expansionStack); }};
 
-    return visitor.apply(queryPlan);
+    return visitor.apply(plan);
+}
+
+LogicalPlan LogicalSourceExpansionRule::apply(const LogicalPlan& queryPlan) const
+{
+    std::vector<Identifier> expansionStack;
+    return expandPlan(queryPlan, expansionStack);
 }
 
 /// NOLINTNEXTLINE(readability-convert-member-functions-to-static)

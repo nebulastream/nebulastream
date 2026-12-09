@@ -357,6 +357,14 @@ impl From<&StatementResult> for ResultTable {
             R::CreatedMlModel(model) => ml_model_table("CREATE MODEL", from_ref(model)),
             R::DroppedMlModels(rows) => ml_model_table("DROP MODEL", rows),
             R::MlModels(rows) => ml_model_table("SHOW MODELS", rows),
+            R::CreatedQuerySource(model) => {
+                let mut t = Self::with_headers("CREATE QUERY SOURCE", ["logical_source", "sql"]);
+                t.row(vec![
+                    Cell::new(&model.logical_source),
+                    Cell::new(&model.sql),
+                ]);
+                t
+            }
             R::ExplainedQuery(plan) => {
                 let mut t = Self::with_headers("EXPLAIN", ["plan"]);
                 t.row(vec![Cell::new(plan)]);

@@ -53,6 +53,7 @@
 #include <CommonTokenStream.h>
 #include <Exceptions.h>
 #include <DataTypes/DataType.hpp>
+#include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Sinks/SinkDescriptor.hpp>
 #include <Sources/LogicalSource.hpp>
@@ -303,6 +304,19 @@ public:
                 .plan = queryBinder.bindLogicalQueryPlan(queryDefAST->query()),
                 .name = bindIdentifier(queryDefAST->queryName->strictIdentifier()),
                 .ifNotExists = queryDefAST->ifNotExists() != nullptr};
+        }
+        if (auto* const querySourceDefAST = createAST->createDefinition()->createQuerySourceDefinition(); querySourceDefAST != nullptr)
+        {
+            const auto plan = queryBinder.bindLogicalQueryPlan(querySourceDefAST->query());
+            const auto roots = plan.getRootOperators();
+            const auto sink = roots.size() == 1 ? roots.front().tryGetAs<SinkLogicalOperator>() : std::nullopt;
+            if (not sink.has_value())
+            {
+                throw InvalidStatement("A query source must write INTO the name of one logical source");
+            }
+            const auto children = sink.value()->getChildren();
+            INVARIANT(children.size() == 1, "A sink must have exactly one child");
+            return CreateQuerySourceStatement{.logicalSourceName = sink.value()->getSinkName(), .fragment = children.front()};
         }
         throw InvalidStatement("Unrecognized CREATE statement");
     }

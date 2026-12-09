@@ -49,6 +49,14 @@ struct PlannedCreateLogicalSource
     bool ifNotExists;
 };
 
+struct PlannedCreateQuerySource
+{
+    std::string_view tag = "CreateQuerySource";
+    Identifier logicalSource;
+    /// The whole CREATE QUERY SOURCE statement, which is bound again for every query that reads the logical source.
+    std::string sql;
+};
+
 /// A JSON object with string values.
 using ConfigObject = std::unordered_map<std::string, std::string>;
 
@@ -229,6 +237,7 @@ using CoordinatorStatement = std::variant<
     PlannedDropWorker,
     PlannedCreateModel,
     PlannedShowModels,
-    PlannedDropModel>;
+    PlannedDropModel,
+    PlannedCreateQuerySource>;
 
 }

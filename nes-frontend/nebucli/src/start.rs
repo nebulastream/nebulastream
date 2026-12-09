@@ -38,7 +38,7 @@ pub struct Setup {
     #[serde(default, alias = "logical")]
     logical_sources: Vec<LogicalSource>,
     #[serde(default, alias = "physical")]
-    physical_sources: Vec<PhysicalSource>,
+    physical_sources: Vec<PhysicalEntry>,
     #[serde(default)]
     models: Vec<Model>,
     workers: Vec<Worker>,
@@ -117,6 +117,48 @@ fn convert_schema(fields: Vec<SchemaField>) -> Result<serde_json::Value> {
 struct LogicalSource {
     name: String,
     schema: Vec<SchemaField>,
+}
+
+/// An entry of `physical` is a physical source, or a query source:
+///     - query: SELECT ... FROM ... INTO <logical source>
+enum PhysicalEntry {
+    Source(PhysicalSource),
+    Query(QuerySource),
+}
+
+impl<'de> Deserialize<'de> for PhysicalEntry {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_map(PhysicalEntryVisitor)
+    }
+}
+
+/// Converts the entry while the parser is still inside it, so that an error names the entry, such as `physical[0]`.
+struct PhysicalEntryVisitor;
+
+impl<'de> serde::de::Visitor<'de> for PhysicalEntryVisitor {
+    type Value = PhysicalEntry;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("a physical source or a query source")
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<PhysicalEntry, A::Error> {
+        use serde::de::Error;
+        let value =
+            serde_yaml::Value::deserialize(serde::de::value::MapAccessDeserializer::new(map))?;
+        if value.get("query").is_some() {
+            serde_yaml::from_value(value).map(PhysicalEntry::Query)
+        } else {
+            serde_yaml::from_value(value).map(PhysicalEntry::Source)
+        }
+        .map_err(A::Error::custom)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct QuerySource {
+    query: String,
 }
 
 #[derive(Deserialize)]
@@ -311,7 +353,15 @@ impl Setup {
             }));
         }
 
-        for physical_source in self.physical_sources {
+        let mut query_sources = Vec::new();
+        for entry in self.physical_sources {
+            let physical_source = match entry {
+                PhysicalEntry::Source(source) => source,
+                PhysicalEntry::Query(query_source) => {
+                    query_sources.push(query_source.query);
+                    continue;
+                }
+            };
             let source_type = sql_identifier(&physical_source.source_type);
             let context = || format!("physical source for {}", physical_source.logical_source);
             let source_config =
@@ -370,6 +420,13 @@ impl Setup {
         let mut stmts: Vec<Statement> = stmts.into_iter().map(Statement::Parsed).collect();
         for model in self.models {
             stmts.push(Statement::Sql(model.into_sql()));
+        }
+        // Sent as SQL, because the planner binds the query. The logical sources exist at this point.
+        for query in query_sources {
+            stmts.push(Statement::Sql(format!(
+                "CREATE QUERY SOURCE {}",
+                query.trim()
+            )));
         }
 
         Ok((stmts, self.query.into_vec()))

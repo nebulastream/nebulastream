@@ -14,11 +14,16 @@
 
 #pragma once
 
+#include <optional>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 #include <DataTypes/UnboundField.hpp>
 #include <Identifiers/Identifier.hpp>
+#include <Identifiers/Identifiers.hpp>
+#include <Operators/LogicalOperator.hpp>
 #include <OutputFormatters/OutputFormatterDescriptor.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
@@ -42,11 +47,14 @@ class CatalogBridge final : public Catalog
 {
     /// NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members) the request's transaction outlives its catalog
     const Bridge::PlanningTransaction& cx;
+    std::optional<Host> defaultHost;
 
 public:
-    explicit CatalogBridge(const Bridge::PlanningTransaction& cx) : cx{cx} { }
+    /// The default host applies to the stored query sources, as it applies to the statement that is being planned.
+    CatalogBridge(const Bridge::PlanningTransaction& cx, std::optional<Host> defaultHost) : cx{cx}, defaultHost{std::move(defaultHost)} { }
 
     [[nodiscard]] std::unordered_set<SourceDescriptor> resolveSource(const Identifier& name) const override;
+    [[nodiscard]] std::vector<LogicalOperator> getQuerySources(const Identifier& name) const override;
     SourceDescriptor createAnonymousSource(
         ConnectorKind kind,
         Schema<UnqualifiedUnboundField, Ordered> schema,
