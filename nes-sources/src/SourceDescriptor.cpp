@@ -202,11 +202,11 @@ SourceDescriptor Unreflector<SourceDescriptor>::operator()(const Reflected& rfl,
         auto withDefaults = *fields;
         if (fields->count("boundedness") == 0)
         {
-            withDefaults["boundedness"] = *context.reflect(SourceBoundedness::Unknown);
+            withDefaults.insert(std::pair{std::string{"boundedness"}, *context.reflect(SourceBoundedness::Unknown)});
         }
         if (fields->count("refreshable") == 0)
         {
-            withDefaults["refreshable"] = *context.reflect(false);
+            withDefaults.insert(std::pair{std::string{"refreshable"}, *context.reflect(false)});
         }
         return context.unreflect<detail::ReflectedSourceDescriptor>(Reflected{std::move(withDefaults)});
     }();

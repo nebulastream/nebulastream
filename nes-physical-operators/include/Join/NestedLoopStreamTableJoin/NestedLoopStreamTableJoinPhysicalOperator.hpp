@@ -47,7 +47,7 @@ public:
         std::vector<Record::RecordFieldIdentifier> streamPredicateFields,
         std::vector<Record::RecordFieldIdentifier> tablePredicateFields,
         OriginId outputOriginId,
-        bool refreshable = false);
+        bool refreshable);
 
     void setup(ExecutionContext& executionCtx, CompilationContext& compilationContext) const override;
     void terminate(ExecutionContext& executionCtx) const override;

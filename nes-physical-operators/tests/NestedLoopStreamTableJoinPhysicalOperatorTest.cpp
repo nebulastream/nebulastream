@@ -163,7 +163,8 @@ void checkCloseOrder(const StreamCloseOrder order)
     const auto emitHandlerId = getNextOperatorHandlerId();
     pipeline.handlers.emplace(
         joinHandlerId,
-        std::make_shared<NestedLoopStreamTableJoinOperatorHandler>(outputOrigin, std::vector{streamOrigin}, std::vector{tableOrigin}));
+        std::make_shared<NestedLoopStreamTableJoinOperatorHandler>(
+            outputOrigin, std::vector{streamOrigin}, std::vector{tableOrigin}, nullptr));
     pipeline.handlers.emplace(emitHandlerId, std::make_shared<EmitOperatorHandler>());
 
     const QualifiedUnboundField streamField{Identifier::parse("stream_key"), DataType::Type::UINT32};
@@ -182,7 +183,8 @@ void checkCloseOrder(const StreamCloseOrder order)
         std::make_shared<DefaultPagedVectorTupleLayout>(tableSchema),
         {},
         {},
-        outputOrigin};
+        outputOrigin,
+        false};
     join.setChild(
         EmitPhysicalOperator{emitHandlerId, LowerSchemaProvider::lowerSchema(BUFFER_SIZE, outputSchema, MemoryLayoutType::ROW_LAYOUT)});
 
@@ -282,7 +284,7 @@ TEST_F(NestedLoopStreamTableJoinPhysicalOperatorTest, HoldsStreamButNotSharedTab
         sources,
         {.sourcesOfOrigins = {{tableOnSharedSource, {sharedSource}}, {outputOrigin, sources}},
          .inputsOfOrigins = {{outputOrigin, {stream, sharedSource, table, tableOnSharedSource}}}}};
-    NestedLoopStreamTableJoinOperatorHandler handler{outputOrigin, {stream, sharedSource}, {table, tableOnSharedSource}};
+    NestedLoopStreamTableJoinOperatorHandler handler{outputOrigin, {stream, sharedSource}, {table, tableOnSharedSource}, nullptr};
 
     handler.start(pipeline);
     EXPECT_FALSE(pipeline.backpressure.getListener(table).isBlocked());

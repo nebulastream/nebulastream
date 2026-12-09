@@ -43,7 +43,7 @@ public:
         OriginId outputOriginId,
         std::vector<OriginId> streamOrigins,
         std::vector<OriginId> tableOrigins,
-        std::shared_ptr<RefreshableFileTable> fileTable = {});
+        std::shared_ptr<RefreshableFileTable> fileTable);
     ~NestedLoopStreamTableJoinOperatorHandler() override;
 
     void start(PipelineExecutionContext& pipelineExecutionContext) override;

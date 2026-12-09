@@ -110,15 +110,15 @@ TEST_F(LogicalPlanTest, SourceDescriptorOptionsSurviveReflection)
     {
         if (key != "boundedness")
         {
-            withoutBoundedness[key] = value;
+            withoutBoundedness.insert(std::pair{key, value});
         }
         if (key != "refreshable")
         {
-            withoutRefreshable[key] = value;
+            withoutRefreshable.insert(std::pair{key, value});
         }
         if (key != "boundedness" && key != "refreshable")
         {
-            withoutEither[key] = value;
+            withoutEither.insert(std::pair{key, value});
         }
     }
     const auto missingBoundedness = context.unreflect<SourceDescriptor>(Reflected{std::move(withoutBoundedness)});
