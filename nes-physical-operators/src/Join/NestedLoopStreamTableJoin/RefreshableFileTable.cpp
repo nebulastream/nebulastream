@@ -14,16 +14,18 @@
 
 #include <Join/NestedLoopStreamTableJoin/RefreshableFileTable.hpp>
 
+#include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -50,6 +52,38 @@ namespace NES
 {
 namespace
 {
+class SnapshotBufferProvider final : public AbstractBufferProvider
+{
+public:
+    explicit SnapshotBufferProvider(AbstractBufferProvider& workerBuffers) : workerBuffers(workerBuffers) { }
+
+    [[nodiscard]] BufferManagerType getBufferManagerType() const override { return workerBuffers.getBufferManagerType(); }
+
+    [[nodiscard]] size_t getBufferSize() const override { return workerBuffers.getBufferSize(); }
+
+    [[nodiscard]] size_t getNumOfPooledBuffers() const override { return 0; }
+
+    [[nodiscard]] size_t getNumOfUnpooledBuffers() const override { return workerBuffers.getNumOfUnpooledBuffers(); }
+
+    TupleBuffer getBufferBlocking() override
+    {
+        if (auto buffer = getBufferNoBlocking())
+        {
+            return std::move(*buffer);
+        }
+        throw BufferAllocationFailure("Could not allocate unpooled lookup table buffer of size {}", getBufferSize());
+    }
+
+    std::optional<TupleBuffer> getBufferNoBlocking() override { return getUnpooledBuffer(getBufferSize()); }
+
+    std::optional<TupleBuffer> getBufferWithTimeout(std::chrono::milliseconds) override { return getBufferNoBlocking(); }
+
+    std::optional<TupleBuffer> getUnpooledBuffer(size_t bufferSize) override { return workerBuffers.getUnpooledBuffer(bufferSize); }
+
+private:
+    AbstractBufferProvider& workerBuffers;
+};
+
 TupleBuffer readCsvTable(
     const int descriptor,
     const std::shared_ptr<AbstractBufferProvider>& buffers,
@@ -64,12 +98,42 @@ TupleBuffer readCsvTable(
         formatter.readDelimitedRecords(framed, ArenaRef{&scratch}, [&](const Record& row) { table.pushBack(row, buffers.get()); });
     };
 
+    constexpr size_t maxFrameSize = std::numeric_limits<FieldIndex>::max() - 1;
+    const auto pageSize = static_cast<size_t>(::getpagesize());
+    const auto maxStagingCapacity = (maxFrameSize / pageSize - 1) * pageSize;
+    const auto allocateStaging = [&](const size_t capacity)
+    {
+        if (auto buffer = buffers->getUnpooledBuffer(capacity))
+        {
+            return std::move(*buffer);
+        }
+        throw BufferAllocationFailure("Worker buffer budget could not provide {} bytes for lookup table CSV staging", capacity);
+    };
+
     const char delimiter = formatter.getTupleDelimiter().front();
-    std::string pending(1, delimiter);
-    std::vector<char> chunk(buffers->getBufferSize());
+    const auto chunkSize = buffers->getBufferSize();
+    auto capacity = std::min(chunkSize, maxStagingCapacity);
+    auto staging = allocateStaging(capacity);
+    staging.getAvailableMemoryArea<char>().front() = delimiter;
+    size_t used = 1;
     for (;;)
     {
-        const auto count = ::read(descriptor, chunk.data(), chunk.size());
+        if (used == capacity)
+        {
+            if (capacity == maxStagingCapacity)
+            {
+                throw BufferAllocationFailure("Lookup table CSV staging cannot grow beyond {} unpooled bytes", maxStagingCapacity);
+            }
+            const auto nextCapacity = capacity + std::min(capacity, maxStagingCapacity - capacity);
+            auto grown = allocateStaging(nextCapacity);
+            std::ranges::copy(staging.getAvailableMemoryArea<char>().first(used), grown.getAvailableMemoryArea<char>().begin());
+            staging = std::move(grown);
+            capacity = nextCapacity;
+        }
+
+        const auto bytes = staging.getAvailableMemoryArea<char>().first(capacity);
+        const auto remaining = bytes.subspan(used, std::min(chunkSize, capacity - used));
+        const auto count = ::read(descriptor, remaining.data(), remaining.size());
         if (count < 0 && errno == EINTR)
         {
             continue;
@@ -80,23 +144,25 @@ TupleBuffer readCsvTable(
         }
         if (count == 0)
         {
-            if (pending.size() > 1)
+            if (used > 1)
             {
-                pending.push_back(delimiter);
-                parse(pending);
+                remaining.front() = delimiter;
+                parse(bytes.first(used + 1));
             }
             break;
         }
-        const auto previousSize = pending.size();
-        const std::string_view bytes{chunk.data(), static_cast<size_t>(count)};
-        pending.append(bytes);
-        const auto last = bytes.rfind(delimiter);
-        if (last != std::string_view::npos)
+        const auto readSize = static_cast<size_t>(count);
+        const auto last = std::string_view{remaining.data(), readSize}.rfind(delimiter);
+        if (last == std::string_view::npos)
         {
-            const auto end = previousSize + last;
-            parse(std::span(pending).first(end + 1));
-            pending.erase(0, end);
+            used += readSize;
+            continue;
         }
+        const auto end = used + last;
+        parse(bytes.first(end + 1));
+        const auto suffix = bytes.subspan(end, readSize - last);
+        std::ranges::copy(suffix, bytes.begin());
+        used = suffix.size();
     }
     return rows;
 }
@@ -125,8 +191,8 @@ RefreshableFileTable::Loader RefreshableFileTable::csvLoader(
     }
     auto formatter = std::dynamic_pointer_cast<InputFormatter>(provideInputFormatter(format, std::move(bufferRef)));
     INVARIANT(formatter && formatter->getTupleDelimiter().size() == 1, "Expected a CSV input formatter");
-    return [formatter = std::move(formatter), layout = std::move(layout)](const int descriptor, const auto& buffers)
-    { return readCsvTable(descriptor, buffers, *formatter, layout); };
+    return [formatter = std::move(formatter), layout = std::move(layout)](const int descriptor, const auto& workerBuffers)
+    { return readCsvTable(descriptor, std::make_shared<SnapshotBufferProvider>(*workerBuffers), *formatter, layout); };
 }
 
 RefreshableFileTable::~RefreshableFileTable() = default;

@@ -409,5 +409,75 @@ TEST_F(RefreshableFileTableTest, ConcurrentPinsReuseCompletedSnapshots)
     EXPECT_EQ(PagedVector::load(original).getTotalNumberOfRecords(), 1);
 }
 
+TEST_F(RefreshableFileTableTest, ReplacesSnapshotWithConstrainedExecutionPool)
+{
+    constexpr uint64_t poolBuffers = 12;
+    constexpr size_t firstRows = 24;
+    constexpr size_t nextRows = 25;
+    const auto buffers = TestUtils::createBufferManager(BUFFER_SIZE, poolBuffers);
+    const Schema<QualifiedUnboundField, Ordered> schema{QualifiedUnboundField{Identifier::parse("label"), DataType::Type::VARSIZED}};
+    const auto load = RefreshableFileTable::csvLoader(
+        InputFormatterTestUtil::provideInputFormatterDescriptor("CSV", {}),
+        LowerSchemaProvider::lowerSchema(BUFFER_SIZE, schema, MemoryLayoutType::ROW_LAYOUT),
+        std::make_shared<DefaultPagedVectorTupleLayout>(schema));
+    const auto revision = [](const size_t count, const char value)
+    {
+        constexpr size_t valueSize = 120;
+        const auto row = std::string(valueSize, value) + '\n';
+        std::string csv;
+        for (size_t i = 0; i < count; ++i)
+        {
+            csv += row;
+        }
+        return csv;
+    };
+
+    RefreshableFileTable table{path, load};
+    replace(revision(firstRows, 'a'));
+    const auto original = table.pin(buffers);
+    ASSERT_EQ(PagedVector::load(original).getTotalNumberOfRecords(), firstRows);
+
+    replace(revision(nextRows, 'b'));
+    {
+        const auto coldBuffers = TestUtils::createBufferManager(BUFFER_SIZE, poolBuffers);
+        RefreshableFileTable freshTable{path, load};
+        ASSERT_EQ(PagedVector::load(freshTable.pin(coldBuffers)).getTotalNumberOfRecords(), nextRows);
+    }
+    EXPECT_EQ(PagedVector::load(table.pin(buffers)).getTotalNumberOfRecords(), nextRows);
+    EXPECT_EQ(PagedVector::load(original).getTotalNumberOfRecords(), firstRows);
+}
+
+TEST_F(RefreshableFileTableTest, BoundsStagingForRecordsThatSpanReads)
+{
+    constexpr uint64_t poolBuffers = 12;
+    const auto buffers = TestUtils::createBufferManager(BUFFER_SIZE, poolBuffers);
+    const QualifiedUnboundField value{Identifier::parse("value"), DataType::Type::UINT32};
+    const Schema<QualifiedUnboundField, Ordered> schema{value};
+    const auto layout = std::make_shared<DefaultPagedVectorTupleLayout>(schema);
+    RefreshableFileTable table{
+        path,
+        RefreshableFileTable::csvLoader(
+            InputFormatterTestUtil::provideInputFormatterDescriptor("CSV", {}),
+            LowerSchemaProvider::lowerSchema(BUFFER_SIZE, schema, MemoryLayoutType::ROW_LAYOUT),
+            layout)};
+
+    replace(std::string(BUFFER_SIZE * 2, '0') + "7\n9");
+    auto original = table.pin(buffers);
+    ASSERT_EQ(PagedVector::load(original).getTotalNumberOfRecords(), 2);
+    const PagedVectorRef snapshot{BorrowedNautilusBuffer::from(&original), layout};
+    auto row = snapshot.begin();
+    EXPECT_TRUE((*row).read(value.getFullyQualifiedName()) == VarVal(uint32_t{7}));
+    ++row;
+    EXPECT_TRUE((*row).read(value.getFullyQualifiedName()) == VarVal(uint32_t{9}));
+
+    constexpr size_t oversizedRecordBytes = 128 * 1024;
+    replace(std::string(oversizedRecordBytes, '0') + '7');
+    ASSERT_EXCEPTION_ERRORCODE((std::ignore = table.pin(buffers)), ErrorCode::BufferAllocationFailure);
+    EXPECT_EQ(PagedVector::load(original).getTotalNumberOfRecords(), 2);
+
+    replace("8\n");
+    EXPECT_EQ(PagedVector::load(table.pin(buffers)).getTotalNumberOfRecords(), 1);
+}
+
 }
 }
