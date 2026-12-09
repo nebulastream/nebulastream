@@ -375,4 +375,8 @@ nes_bats_test(
     docker = True,
     env = {"DATADIR": "nes-systests/testdata"},
     ovc = False,
+    # The two topologies in parallel, each in its own VM.
+    shard_count = 2,
 )
+
+

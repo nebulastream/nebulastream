@@ -55,6 +55,26 @@ done
 bats_file="$(absolute "$1")"
 shift
 
+# Sharding (nes_bats_test's shard_count): this shard runs every TEST_TOTAL_SHARDS-th @test of the file, from
+# TEST_SHARD_INDEX on, selected by name with bats --filter. Bazel reads TEST_SHARD_STATUS_FILE to know that the test
+# shards (in a Firecracker VM, in_vm.sh touches it on the worker).
+if [ "${TEST_TOTAL_SHARDS:-1}" -gt 1 ]; then
+    touch "${TEST_SHARD_STATUS_FILE:-/dev/null}" 2> /dev/null || true
+    mapfile -t names < <(sed -nE 's/^@test +"(.*)" *\{ *$/\1/p' "$bats_file")
+    pattern=""
+    for i in "${!names[@]}"; do
+        if [ $((i % TEST_TOTAL_SHARDS)) -eq "$TEST_SHARD_INDEX" ]; then
+            name=$(printf '%s' "${names[$i]}" | sed 's/[][\.*^$?+(){}|/]/\\&/g')
+            pattern="${pattern:+$pattern|}^$name\$"
+        fi
+    done
+    if [ -z "$pattern" ]; then
+        echo "run_bats.sh: shard $TEST_SHARD_INDEX of $TEST_TOTAL_SHARDS has no test of $bats_file"
+        exit 0
+    fi
+    set -- --filter "$pattern" "$@"
+fi
+
 # Under bazel coverage (COVERAGE_DIR), the Docker tests: the instrumented binaries run in containers, whose working
 # directories are bind mounts of TEST_TMPDIR. A base image with a relative LLVM_PROFILE_FILE (container, process,
 # binary) makes them write their profiles there; afterwards, they go to COVERAGE_DIR (in a Firecracker VM, which has no
