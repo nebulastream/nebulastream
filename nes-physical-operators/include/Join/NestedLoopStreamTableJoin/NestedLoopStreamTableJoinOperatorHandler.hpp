@@ -16,6 +16,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <vector>
@@ -33,12 +34,16 @@ namespace NES
 {
 class AbstractBufferProvider;
 class PipelineExecutionContext;
+class RefreshableFileTable;
 
 class NestedLoopStreamTableJoinOperatorHandler final : public OperatorHandler
 {
 public:
     NestedLoopStreamTableJoinOperatorHandler(
-        OriginId outputOriginId, std::vector<OriginId> streamOrigins, std::vector<OriginId> tableOrigins);
+        OriginId outputOriginId,
+        std::vector<OriginId> streamOrigins,
+        std::vector<OriginId> tableOrigins,
+        std::shared_ptr<RefreshableFileTable> fileTable = {});
     ~NestedLoopStreamTableJoinOperatorHandler() override;
 
     void start(PipelineExecutionContext& pipelineExecutionContext) override;
@@ -51,6 +56,8 @@ public:
     [[nodiscard]] bool tryQueueStreamBatch(TupleBuffer& batch);
     [[nodiscard]] std::vector<TupleBuffer> completeTable(Timestamp watermark, SequenceData sequenceData, OriginId originId);
     [[nodiscard]] bool isTableOrigin(OriginId originId) const;
+
+    [[nodiscard]] TupleBuffer pinFileTable(PipelineExecutionContext& ctx);
 
     struct OutputProgress
     {
@@ -65,6 +72,7 @@ public:
 private:
     [[nodiscard]] Timestamp inputWatermark(Timestamp watermark, OriginId originId) const;
 
+    const std::shared_ptr<RefreshableFileTable> fileTable;
     std::mutex stateMutex;
     std::vector<std::optional<TupleBuffer>> tablePartitions;
     std::optional<TupleBuffer> tableBuffer;

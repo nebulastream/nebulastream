@@ -17,12 +17,14 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <utility>
 #include <vector>
 
 #include <Identifiers/Identifiers.hpp>
 #include <Interface/PagedVector/PagedVector.hpp>
+#include <Join/NestedLoopStreamTableJoin/RefreshableFileTable.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/QueryTerminationType.hpp>
 #include <Runtime/TupleBuffer.hpp>
@@ -45,20 +47,30 @@ std::vector<OriginId> combineOrigins(std::vector<OriginId> streamOrigins, const 
 }
 
 NestedLoopStreamTableJoinOperatorHandler::NestedLoopStreamTableJoinOperatorHandler(
-    const OriginId outputOriginId, std::vector<OriginId> streamOrigins, std::vector<OriginId> tableOrigins)
-    : outputOriginId(outputOriginId)
+    const OriginId outputOriginId,
+    std::vector<OriginId> streamOrigins,
+    std::vector<OriginId> tableOrigins,
+    std::shared_ptr<RefreshableFileTable> fileTable)
+    : fileTable(std::move(fileTable))
+    , outputOriginId(outputOriginId)
     , streamOrigins(std::move(streamOrigins))
     , tableOrigins(std::move(tableOrigins))
     , tableWatermarks(this->tableOrigins)
     , outputWatermarks(combineOrigins(this->streamOrigins, this->tableOrigins))
 {
-    PRECONDITION(!this->tableOrigins.empty(), "Stream-table join requires at least one table origin");
+    PRECONDITION(
+        this->fileTable ? this->tableOrigins.empty() : !this->tableOrigins.empty(),
+        "Stream-table join requires table origins only for static tables");
 }
 
 NestedLoopStreamTableJoinOperatorHandler::~NestedLoopStreamTableJoinOperatorHandler() = default;
 
 void NestedLoopStreamTableJoinOperatorHandler::start(PipelineExecutionContext& pipelineExecutionContext)
 {
+    if (fileTable)
+    {
+        return;
+    }
     const std::scoped_lock lock(stateMutex);
     PRECONDITION(!tableComplete && !tableLoadVoter, "Stream-table join must start once before table completion");
     tablePartitions.resize(pipelineExecutionContext.getNumberOfWorkerThreads());
@@ -78,6 +90,12 @@ void NestedLoopStreamTableJoinOperatorHandler::stop(QueryTerminationType, Pipeli
 {
     const std::scoped_lock lock(stateMutex);
     tableLoadVoter.reset();
+}
+
+TupleBuffer NestedLoopStreamTableJoinOperatorHandler::pinFileTable(PipelineExecutionContext& ctx)
+{
+    PRECONDITION(fileTable, "Expected a refreshable table");
+    return fileTable->pin(ctx.getBufferManager());
 }
 
 TupleBuffer NestedLoopStreamTableJoinOperatorHandler::createRowBatch(

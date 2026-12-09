@@ -36,6 +36,6 @@ endif ()
 
 add_nes_physical_operator_test(StreamJoinProbePhysicalOperatorTest StreamJoinProbePhysicalOperatorTest.cpp)
 add_nes_physical_operator_test(NestedLoopStreamTableJoinPhysicalOperatorTest NestedLoopStreamTableJoinPhysicalOperatorTest.cpp)
-target_link_libraries(NestedLoopStreamTableJoinPhysicalOperatorTest nes-nautilus-test-util)
+target_link_libraries(NestedLoopStreamTableJoinPhysicalOperatorTest nes-nautilus-test-util nes-input-formatters-test-utils)
 
 add_nes_physical_operator_test(CosSimPhysicalFunctionTest CosSimPhysicalFunctionTest.cpp)
