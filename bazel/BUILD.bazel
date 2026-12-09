@@ -155,6 +155,7 @@ exports_files([
     "in_vm.sh",
     "run_bats.sh",
     "run_systest.sh",
+    "bats_lib_linked.bash",
 ])
 
 # The merger of a test's coverage (.bazelrc: --coverage_output_generator): Bazel's, with the sources of the headers of

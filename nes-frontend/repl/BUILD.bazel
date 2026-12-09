@@ -394,6 +394,7 @@ nes_bats_test(
     binaries = ["NES_REPL", "NES_WORKER"],
     docker = True,
     ovc = False,
+    link_binaries = True,
 )
 
 # The sanitizer variants of the tests above (bazel/sanitizers.bzl).
