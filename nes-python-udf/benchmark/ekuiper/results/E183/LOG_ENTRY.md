@@ -30,6 +30,17 @@ Titanic end to end (NES and Flink from E182): NES INLINE 0.016, NES IN_PROCESS 0
 - The native model is cheap: 0.007 ms per row, less than OpenVINO in NES (0.013-0.025 ms as a difference of queries) and much less than OpenVINO through Python in Flink (0.21 ms).
 - eKuiper without Python (0.023 ms per row for a plain rule, about 44,000 rows/s on one rule) is slower than NES and Flink for the same data.
 
+**Why a Python call costs so much (added 2026-12-09, `transport/run.sh`, `transport/results.txt`).** One round trip of a ~140-byte message between two Python processes, server on CPU 9, client on CPU 10, 20,000 round trips:
+
+| Transport | µs per round trip | client threads | client context switches per round trip |
+|---|---|---|---|
+| pynng REQ/REP (eKuiper's function channel, pynng 0.8.1) | 188 (repeat 188) | 32 | 18.7 (repeat 18.3) |
+| plain Unix stream socket | 22 (repeat 20) | 1 | 1.0 |
+
+- nng moves each message through its own worker threads (32 in the process): the calling thread waits while I/O and callback threads hand the message on, so one round trip costs about 18 thread switches on the client side alone. A plain socket costs one.
+- So pynng alone is about 190 µs of the 250-470 µs per call; the Go side (mangos goroutines, JSON of the arguments and of the function context per call) adds the rest. The Python work is 16-27 µs.
+- The cost is per row and per function, because eKuiper sends one row per request and waits for the reply before the next row.
+
 **Limits of eKuiper for the suite.**
 - onnx(): fixed input shapes only, and the first input and output must have the same element type. sst2 and minilm (int64 inputs, dynamic shapes, float outputs) do not run; titanic and mobilenet can. No OpenVINO.
 - Prebuilt onnx plugin: needs root (/usr/local/onnx). The `-full` release needs libzmq.

@@ -1,0 +1,2 @@
+pynng_roundtrip: 187.5 us per round trip, client context switches per round trip: 18.3, threads 32
+uds_roundtrip: 19.9 us per round trip, client context switches per round trip: 1.0, threads 1
