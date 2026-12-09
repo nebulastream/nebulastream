@@ -16,6 +16,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -32,6 +33,7 @@
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Serialization/ReflectedOperator.hpp>
+#include <Sources/SourceDescriptor.hpp>
 #include <Traits/TraitSet.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/Reflection.hpp>
@@ -56,6 +58,7 @@ public:
     [[nodiscard]] LogicalFunction getJoinFunction() const;
     [[nodiscard]] LogicalOperator getStreamChild() const;
     [[nodiscard]] LogicalOperator getTableChild() const;
+    [[nodiscard]] std::optional<SourceDescriptor> getRefreshableTableSource() const;
 
     [[nodiscard]] bool operator==(const StreamTableJoinLogicalOperator& rhs) const;
     [[nodiscard]] StreamTableJoinLogicalOperator withTraitSet(TraitSet traitSet) const;
@@ -71,9 +74,19 @@ public:
 private:
     static constexpr std::string_view NAME = "StreamTableJoin";
 
+    enum class TableInputRole : uint8_t
+    {
+        Streaming,
+        RefreshableFile,
+        UnsupportedRefreshable
+    };
+
+    static TableInputRole resolveTableInputRole(const LogicalOperator& op, bool direct);
+    void setChildren(std::array<LogicalOperator, 2> newChildren);
     void inferLocalSchema();
 
     std::optional<std::array<LogicalOperator, 2>> children;
+    TableInputRole tableInputRole = TableInputRole::Streaming;
     LogicalFunction joinFunction;
     std::optional<Schema<UnqualifiedUnboundField, Unordered>> outputSchema;
     TraitSet traitSet;
@@ -83,6 +96,8 @@ private:
 };
 
 static_assert(LogicalOperatorConcept<StreamTableJoinLogicalOperator>);
+
+[[nodiscard]] std::vector<LogicalOperator> streamingInputs(const LogicalOperator& op);
 
 template <>
 struct Reflector<TypedLogicalOperator<StreamTableJoinLogicalOperator>>

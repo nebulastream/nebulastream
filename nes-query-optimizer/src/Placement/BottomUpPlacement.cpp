@@ -31,6 +31,7 @@
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
+#include <Operators/StreamTableJoinLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Traits/PlacementTrait.hpp>
 #include <Util/Logger/Logger.hpp>
@@ -301,10 +302,18 @@ void addSourcePlacementConstraints(PlacementModel& model, const LogicalPlan& log
 {
     for (const LogicalOperator& op : BFSRange(logicalPlan.getRootOperators().front()))
     {
-        if (auto sourceOperator = op.tryGetAs<SourceDescriptorLogicalOperator>())
+        std::optional<Host> placement;
+        if (const auto source = op.tryGetAs<SourceDescriptorLogicalOperator>())
         {
-            auto placement = sourceOperator->get().getSourceDescriptor().getHost();
-            const size_t var = model.operatorPlacementMatrix.at({op.getId(), placement});
+            placement = source.value()->getSourceDescriptor().getHost();
+        }
+        else if (const auto join = op.tryGetAs<StreamTableJoinLogicalOperator>())
+        {
+            placement = join.value()->getRefreshableTableSource().transform([](const auto& table) { return table.getHost(); });
+        }
+        if (placement)
+        {
+            const size_t var = model.operatorPlacementMatrix.at({op.getId(), *placement});
             checkError(Highs_changeColBounds(model.highs, static_cast<HighsInt>(var), 1.0, 1.0), model.highs);
         }
     }

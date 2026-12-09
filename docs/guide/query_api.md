@@ -694,6 +694,28 @@ WINDOW SLIDING(ts, SIZE 30 SEC, ADVANCE BY 5 SEC) INTO sink
 
 💡 Currently, the timestamp field is required to have the same name in both input streams.
 
+#### Stream-table lookup
+
+`JOIN TABLE` has no window. By default it joins against the bounded right input once that input has completed.
+For a lookup that changes while the query runs, opt in on a bounded File source:
+
+```sql
+CREATE PHYSICAL SOURCE FOR lookup TYPE File SET(
+    'lookup.csv' AS FILE_SOURCE.FILE_PATH,
+    'CSV' AS INPUT_FORMATTER."TYPE",
+    'BOUNDED' AS "SOURCE".BOUNDEDNESS,
+    TRUE AS "SOURCE".REFRESHABLE
+);
+
+SELECT * FROM (SELECT * FROM events)
+JOIN TABLE (SELECT * FROM lookup) ON event_key = lookup_key INTO result;
+```
+
+Publish each complete revision by renaming a new regular file over the old path; do not edit the file in place.
+The join runs on the file's worker and checks the file identity before each nonempty stream buffer.
+It loads a changed revision before probing, and every row in that buffer sees the same snapshot. Earlier results are not updated.
+Refresh currently supports a single CSV File as the right input, with no filters, projections, or unions between the file and the join.
+
 ### Table-Valued Functions
 
 | Operator         | Description                                                |

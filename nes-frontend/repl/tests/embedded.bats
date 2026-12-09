@@ -58,6 +58,14 @@ setup() {
   assert_json_contains '{"id":1}' "$(echo "$results" | jq '.[7].Queries[0].query')"
 }
 
+@test "a running stream-table join sees a replacement on the next buffer" {
+  local mode
+  for mode in COMPILER INTERPRETER; do
+    mkdir "$mode"
+    bash tests/stream_table_refresh.sh "$NES_REPL" "$mode" "$PWD/$mode"
+  done
+}
+
 @test "several statements on one line" {
   run $NES_REPL -f JSON <<<"SHOW QUERIES; SHOW SINKS;"
   [ "$status" -eq 0 ]

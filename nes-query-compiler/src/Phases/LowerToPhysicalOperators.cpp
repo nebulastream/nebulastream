@@ -21,6 +21,7 @@
 #include <vector>
 #include <LoweringRules/AbstractLoweringRule.hpp>
 #include <Operators/LogicalOperator.hpp>
+#include <Operators/StreamTableJoinLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Traits/JoinImplementationTypeTrait.hpp>
 #include <Traits/Trait.hpp>
@@ -82,41 +83,31 @@ lowerOperatorRecursively(const LogicalOperator& logicalOperator, const LoweringR
 
     /// We apply the rule and receive a subgraph
     const auto [root, leaves] = rule->apply(logicalOperator);
+    const auto children = streamingInputs(logicalOperator);
     INVARIANT(
-        leaves.size() == logicalOperator.getChildren().size(),
-        "Number of children after lowering must remain the same. {}, before:{}, after:{}",
+        leaves.size() == children.size(),
+        "Lowering must provide one leaf per streaming input. {}, inputs:{}, leaves:{}",
         logicalOperator,
-        logicalOperator.getChildren().size(),
+        children.size(),
         leaves.size());
     /// if the lowering result is empty we bypass the operator
     if (not root)
     {
-        if (not logicalOperator.getChildren().empty())
+        if (not children.empty())
         {
             INVARIANT(
-                logicalOperator.getChildren().size() == 1,
-                "Empty lowering results of operators with multiple keys are not supported for {}",
-                logicalOperator);
-            return lowerOperatorRecursively(logicalOperator.getChildren()[0], registryArgument);
+                children.size() == 1, "Empty lowering results of operators with multiple keys are not supported for {}", logicalOperator);
+            return lowerOperatorRecursively(children.front(), registryArgument);
         }
         return {};
     }
     /// We embed the subgraph into the resulting plan of physical operator wrappers
-    auto children = logicalOperator.getChildren();
-    INVARIANT(
-        children.size() == leaves.size(),
-        "Leaf node size does not match logical plan {} vs physical plan: {} for {}",
-        children.size(),
-        leaves.size(),
-        logicalOperator);
-
     std::ranges::for_each(
         std::views::zip(children, leaves),
         [&registryArgument](const auto& zippedPair)
         {
             const auto& [child, leaf] = zippedPair;
-            auto rootNodeOfLoweredChild = lowerOperatorRecursively(child, registryArgument);
-            leaf->addChild(rootNodeOfLoweredChild);
+            leaf->addChild(lowerOperatorRecursively(child, registryArgument));
         });
     return root;
 }
