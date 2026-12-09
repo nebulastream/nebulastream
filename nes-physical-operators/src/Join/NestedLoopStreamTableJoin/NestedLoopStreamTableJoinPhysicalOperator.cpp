@@ -90,7 +90,8 @@ NestedLoopStreamTableJoinPhysicalOperator::NestedLoopStreamTableJoinPhysicalOper
     std::shared_ptr<PagedVectorTupleLayout> tableTupleLayout,
     std::vector<Record::RecordFieldIdentifier> streamPredicateFields,
     std::vector<Record::RecordFieldIdentifier> tablePredicateFields,
-    const OriginId outputOriginId)
+    const OriginId outputOriginId,
+    const bool refreshable)
     : operatorHandlerId(operatorHandlerId)
     , joinFunction(std::move(joinFunction))
     , streamInputBufferRef(std::move(streamInputBufferRef))
@@ -102,6 +103,7 @@ NestedLoopStreamTableJoinPhysicalOperator::NestedLoopStreamTableJoinPhysicalOper
     , streamPredicateFields(std::move(streamPredicateFields))
     , tablePredicateFields(std::move(tablePredicateFields))
     , outputOriginId(outputOriginId)
+    , refreshable(refreshable)
 {
 }
 
@@ -151,7 +153,19 @@ void NestedLoopStreamTableJoinPhysicalOperator::open(ExecutionContext& execution
     const auto& provider = executionCtx.pipelineMemoryProvider.bufferProvider;
     if (count > 0)
     {
-        if (invoke(isTableOrigin, handler, recordBuffer.getOriginId()))
+        if (refreshable)
+        {
+            OwnedNautilusBuffer pin;
+            invoke(
+                +[](OperatorHandler* ptr, PipelineExecutionContext* ctx, TupleBuffer* out)
+                { *out = dynamic_cast<JoinHandler&>(*ptr).pinFileTable(*ctx); },
+                handler,
+                executionCtx.pipelineContext,
+                pin.asArg());
+            const PagedVectorRef snapshot{BorrowedNautilusBuffer::from(pin.asArg()), tableTupleLayout};
+            readRows(*streamInputBufferRef, streamInputFields, [&](const Record& row) { probeStreamRecord(executionCtx, snapshot, row); });
+        }
+        else if (invoke(isTableOrigin, handler, recordBuffer.getOriginId()))
         {
             const auto buffer = invoke(
                 +[](OperatorHandler* ptr, WorkerThreadId worker, AbstractBufferProvider* buffers, uint64_t size)

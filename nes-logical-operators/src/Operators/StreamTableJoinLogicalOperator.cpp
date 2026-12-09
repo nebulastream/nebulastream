@@ -14,6 +14,7 @@
 
 #include <Operators/StreamTableJoinLogicalOperator.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <functional>
@@ -29,14 +30,17 @@
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/UnboundField.hpp>
 #include <Functions/LogicalFunction.hpp>
+#include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
+#include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Schema/Binder.hpp>
 #include <Schema/Field.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Serialization/LogicalFunctionReflection.hpp>
+#include <Sources/SourceDescriptor.hpp>
 #include <Traits/TraitSet.hpp>
 #include <Util/Hash.hpp>
 #include <Util/PlanRenderer.hpp>
@@ -53,8 +57,9 @@ StreamTableJoinLogicalOperator::StreamTableJoinLogicalOperator(WeakLogicalOperat
 
 StreamTableJoinLogicalOperator::StreamTableJoinLogicalOperator(
     WeakLogicalOperator self, std::array<LogicalOperator, 2> children, LogicalFunction joinFunction)
-    : ManagedByOperator(std::move(self)), children(std::move(children)), joinFunction(std::move(joinFunction))
+    : ManagedByOperator(std::move(self)), joinFunction(std::move(joinFunction))
 {
+    setChildren(std::move(children));
     inferLocalSchema();
 }
 
@@ -112,6 +117,52 @@ LogicalOperator StreamTableJoinLogicalOperator::getTableChild() const
     return children.value().back();
 }
 
+StreamTableJoinLogicalOperator::TableInputRole StreamTableJoinLogicalOperator::resolveTableInputRole(const LogicalOperator& op, bool direct)
+{
+    if (op.tryGetAs<StreamTableJoinLogicalOperator>())
+    {
+        return TableInputRole::Streaming;
+    }
+    if (const auto source = op.tryGetAs<SourceDescriptorLogicalOperator>())
+    {
+        const auto descriptor = source.value()->getSourceDescriptor();
+        if (descriptor.isRefreshable())
+        {
+            if (direct && descriptor.getSourceType() == Identifier::parse("File"))
+            {
+                return TableInputRole::RefreshableFile;
+            }
+            return TableInputRole::UnsupportedRefreshable;
+        }
+    }
+    if (std::ranges::any_of(
+            op.getChildren(), [](const auto& child) { return resolveTableInputRole(child, false) != TableInputRole::Streaming; }))
+    {
+        return TableInputRole::UnsupportedRefreshable;
+    }
+    return TableInputRole::Streaming;
+}
+
+void StreamTableJoinLogicalOperator::setChildren(std::array<LogicalOperator, 2> newChildren)
+{
+    tableInputRole = resolveTableInputRole(newChildren.back(), true);
+    children = std::move(newChildren);
+}
+
+std::optional<SourceDescriptor> StreamTableJoinLogicalOperator::getRefreshableTableSource() const
+{
+    PRECONDITION(children.has_value(), "Children not set when accessing stream-table join children");
+    if (tableInputRole == TableInputRole::UnsupportedRefreshable)
+    {
+        throw UnsupportedQuery("Refreshable JOIN TABLE requires one File source without intervening operators");
+    }
+    if (tableInputRole == TableInputRole::RefreshableFile)
+    {
+        return getTableChild().getAs<SourceDescriptorLogicalOperator>()->getSourceDescriptor();
+    }
+    return std::nullopt;
+}
+
 bool StreamTableJoinLogicalOperator::operator==(const StreamTableJoinLogicalOperator& rhs) const
 {
     return joinFunction == rhs.joinFunction && outputSchema == rhs.outputSchema && traitSet == rhs.traitSet;
@@ -139,7 +190,7 @@ StreamTableJoinLogicalOperator StreamTableJoinLogicalOperator::withChildrenUnsaf
 {
     PRECONDITION(newChildren.size() == 2, "Stream-table join requires exactly two children");
     auto copy = *this;
-    copy.children = std::array{std::move(newChildren.at(0)), std::move(newChildren.at(1))};
+    copy.setChildren({std::move(newChildren.at(0)), std::move(newChildren.at(1))});
     return copy;
 }
 
@@ -177,9 +228,18 @@ std::string_view StreamTableJoinLogicalOperator::getName() noexcept
 StreamTableJoinLogicalOperator StreamTableJoinLogicalOperator::withInferredSchema() const
 {
     auto copy = *this;
-    copy.children = std::array{getStreamChild().withInferredSchema(), getTableChild().withInferredSchema()};
+    copy.setChildren({getStreamChild().withInferredSchema(), getTableChild().withInferredSchema()});
     copy.inferLocalSchema();
     return copy;
+}
+
+std::vector<LogicalOperator> streamingInputs(const LogicalOperator& op)
+{
+    if (const auto join = op.tryGetAs<StreamTableJoinLogicalOperator>(); join && join.value()->getRefreshableTableSource())
+    {
+        return {join.value()->getStreamChild()};
+    }
+    return op.getChildren();
 }
 
 Reflected Reflector<TypedLogicalOperator<StreamTableJoinLogicalOperator>>::operator()(

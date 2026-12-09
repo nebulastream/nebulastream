@@ -497,6 +497,24 @@ void InputFormatter::readBuffer(
         *this->memoryProvider);
 }
 
+void InputFormatter::readDelimitedRecords(
+    const std::span<char> framedBytes, const ArenaRef& arena, const std::function<void(const Record&)>& consume) const
+{
+    const std::string_view bytes{framedBytes.data(), framedBytes.size()};
+    PRECONDITION(bytes.starts_with(getTupleDelimiter()) && bytes.ends_with(getTupleDelimiter()), "Expected delimiter-framed records");
+    if (bytes.size() >= std::numeric_limits<FieldIndex>::max())
+    {
+        throw CannotFormatSourceData("Delimited input exceeds the maximum formatter index");
+    }
+    const auto index = inputFormatIndexer->indexRawBuffer(bytes);
+    /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    auto* const recordBytes = reinterpret_cast<int8_t*>(framedBytes.data());
+    for (size_t row = 0; row < index->getNumberOfTuples(); ++row)
+    {
+        consume(index->readSpanningRecord(projections, recordBytes, row, *inputFormatIndexer, index.get(), *memoryProvider, arena));
+    }
+}
+
 std::ostream& InputFormatter::toString(std::ostream& os) const
 {
     /// Not using fmt::format, because it fails during build, trying to pass sequenceShredder as a const value

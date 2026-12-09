@@ -38,11 +38,15 @@ struct ResolvedSourceOptions
     static ResolvedSourceOptions create(const GeneralSourceConfig& general, PluginSourceConfiguration plugin)
     {
         return {
-            .maxInflightBuffers = general.maxInflightBuffers, .boundedness = general.boundedness, .pluginSourceConfig = std::move(plugin)};
+            .maxInflightBuffers = general.maxInflightBuffers,
+            .boundedness = general.boundedness,
+            .refreshable = general.refreshable,
+            .pluginSourceConfig = std::move(plugin)};
     }
 
     std::optional<size_t> maxInflightBuffers;
     SourceBoundedness boundedness;
+    bool refreshable;
     PluginSourceConfiguration pluginSourceConfig;
 };
 

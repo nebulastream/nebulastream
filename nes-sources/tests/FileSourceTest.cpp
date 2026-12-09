@@ -19,13 +19,23 @@
 #include <memory>
 #include <string_view>
 #include <system_error>
+#include <tuple>
+#include <vector>
 
+#include <Configurations/ConfigField.hpp>
+#include <Configurations/ConfigLiteral.hpp>
+#include <Identifiers/Identifier.hpp>
+#include <Identifiers/QualifiedIdentifier.hpp>
 #include <Runtime/Allocator/NesDefaultMemoryAllocator.hpp>
 #include <Runtime/BufferManager.hpp>
 #include <Runtime/TupleBuffer.hpp>
+#include <Schema/Schema.hpp>
+#include <Schema/SchemaFwd.hpp>
 #include <Sources/FileSourceConfig.hpp>
+#include <Sources/SourceConfigSchema.hpp>
 #include <Util/Files.hpp>
 #include <gtest/gtest.h>
+#include <ErrorHandling.hpp>
 #include <FileSource.hpp>
 #include <scope_guard.hpp>
 
@@ -33,6 +43,44 @@ namespace NES
 {
 namespace
 {
+
+TEST(SourceRefreshableConfigTest, RequiresBoundedness)
+{
+    const auto schema = SourceConfigSchema::create(Identifier::parse("File"), Identifier::parse("NATIVE")).value();
+    const Schema<LiteralConfigValue, Ordered> values{
+        LiteralConfigValue{QualifiedIdentifier::parse("FILE_SOURCE.FILE_PATH"), "/dev/null"},
+        LiteralConfigValue{QualifiedIdentifier::parse("INPUT_FORMATTER.TYPE"), "NATIVE"},
+        LiteralConfigValue{QualifiedIdentifier::parse("SOURCE.HOST"), "localhost"},
+        LiteralConfigValue{QualifiedIdentifier::parse("SOURCE.REFRESHABLE"), true}};
+    const auto result = schema.resolveConfigs(values);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code(), ErrorCode::InvalidConfigParameter);
+
+    const auto withDefault = schema.withConfigDefaults(
+        Schema<ConfigFieldDefault, Ordered>{ConfigFieldDefault{QualifiedIdentifier::parse("SOURCE.BOUNDEDNESS"), "BOUNDED"}});
+    const auto boundedResult = withDefault.resolveConfigs(values);
+    ASSERT_TRUE(boundedResult.has_value());
+    EXPECT_TRUE(std::get<0>(boundedResult.value()).refreshable);
+}
+
+TEST(SourceRefreshableConfigTest, RejectsNonFileSources)
+{
+    const auto schema = SourceConfigSchema::create(Identifier::parse("Network"), Identifier::parse("NATIVE")).value();
+    std::vector<LiteralConfigValue> values{
+        LiteralConfigValue{QualifiedIdentifier::parse("NETWORK_SOURCE.CHANNEL"), "8b5b29c4-714f-4b77-9b7c-6d52941b3b40"},
+        LiteralConfigValue{QualifiedIdentifier::parse("NETWORK_SOURCE.BIND"), "localhost:9090"},
+        LiteralConfigValue{QualifiedIdentifier::parse("INPUT_FORMATTER.TYPE"), "NATIVE"},
+        LiteralConfigValue{QualifiedIdentifier::parse("SOURCE.HOST"), "localhost"},
+        LiteralConfigValue{QualifiedIdentifier::parse("SOURCE.BOUNDEDNESS"), "BOUNDED"}};
+    const auto defaultResult = schema.resolveConfigs(Schema<LiteralConfigValue, Ordered>{values});
+    ASSERT_TRUE(defaultResult.has_value());
+    EXPECT_FALSE(std::get<0>(defaultResult.value()).refreshable);
+
+    values.emplace_back(QualifiedIdentifier::parse("SOURCE.REFRESHABLE"), true);
+    const auto result = schema.resolveConfigs(Schema<LiteralConfigValue, Ordered>{values});
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code(), ErrorCode::InvalidConfigParameter);
+}
 
 TEST(FileSourceTest, ReadsUntilEof)
 {

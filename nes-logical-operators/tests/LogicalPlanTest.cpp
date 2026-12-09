@@ -69,6 +69,7 @@ public:
                         const Schema<LiteralConfigValue, Ordered> values{
                             LiteralConfigValue{QualifiedIdentifier::parse("file_path"), "/dev/null"},
                             LiteralConfigValue{QualifiedIdentifier::parse("boundedness"), "BOUNDED"},
+                            LiteralConfigValue{QualifiedIdentifier::parse("refreshable"), true},
                             LiteralConfigValue{QualifiedIdentifier::parse("host"), "localhost"},
                             LiteralConfigValue{QualifiedIdentifier::parse("type"), "CSV"},
                             LiteralConfigValue{QualifiedIdentifier::parse("tuple_delimiter"), "\n"},
@@ -94,21 +95,43 @@ protected:
     TypedLogicalOperator<SelectionLogicalOperator> selectionOp;
 };
 
-TEST_F(LogicalPlanTest, SourceDescriptorBoundednessSurvivesReflection)
+TEST_F(LogicalPlanTest, SourceDescriptorOptionsSurviveReflection)
 {
     const ReflectionContext context;
     const auto reflected = context.reflect(sourceOp2->getSourceDescriptor());
-    EXPECT_EQ(context.unreflect<SourceDescriptor>(reflected).getBoundedness(), SourceBoundedness::Bounded);
+    const auto roundTripped = context.unreflect<SourceDescriptor>(reflected);
+    EXPECT_EQ(roundTripped.getBoundedness(), SourceBoundedness::Bounded);
+    EXPECT_TRUE(roundTripped.isRefreshable());
 
-    rfl::Generic::Object beforeBoundedness;
+    rfl::Generic::Object withoutBoundedness;
+    rfl::Generic::Object withoutRefreshable;
+    rfl::Generic::Object withoutEither;
     for (const auto& [key, value] : std::get<rfl::Generic::Object>(reflected->variant()))
     {
         if (key != "boundedness")
         {
-            beforeBoundedness[key] = value;
+            withoutBoundedness.insert(std::pair{key, value});
+        }
+        if (key != "refreshable")
+        {
+            withoutRefreshable.insert(std::pair{key, value});
+        }
+        if (key != "boundedness" && key != "refreshable")
+        {
+            withoutEither.insert(std::pair{key, value});
         }
     }
-    EXPECT_EQ(context.unreflect<SourceDescriptor>(Reflected{std::move(beforeBoundedness)}).getBoundedness(), SourceBoundedness::Unknown);
+    const auto missingBoundedness = context.unreflect<SourceDescriptor>(Reflected{std::move(withoutBoundedness)});
+    EXPECT_EQ(missingBoundedness.getBoundedness(), SourceBoundedness::Unknown);
+    EXPECT_TRUE(missingBoundedness.isRefreshable());
+
+    const auto beforeRefreshable = context.unreflect<SourceDescriptor>(Reflected{std::move(withoutRefreshable)});
+    EXPECT_EQ(beforeRefreshable.getBoundedness(), SourceBoundedness::Bounded);
+    EXPECT_FALSE(beforeRefreshable.isRefreshable());
+
+    const auto legacy = context.unreflect<SourceDescriptor>(Reflected{std::move(withoutEither)});
+    EXPECT_EQ(legacy.getBoundedness(), SourceBoundedness::Unknown);
+    EXPECT_FALSE(legacy.isRefreshable());
 }
 
 TEST_F(LogicalPlanTest, SingleRootConstructor)

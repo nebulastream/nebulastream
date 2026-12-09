@@ -97,6 +97,7 @@ public:
 
     [[nodiscard]] const Identifier& getSourceType() const;
     [[nodiscard]] SourceBoundedness getBoundedness() const;
+    [[nodiscard]] bool isRefreshable() const;
     [[nodiscard]] const Identifier& getInputFormatType() const;
     [[nodiscard]] InputFormatterDescriptor getInputFormatterDescriptor() const;
 
@@ -125,6 +126,7 @@ private:
     Host host;
     std::optional<size_t> maxInflightBuffers;
     SourceBoundedness boundedness;
+    bool refreshable;
     PluginSourceConfiguration pluginSourceConfig;
     InputFormatterDescriptor inputFormatterDescriptor;
 
@@ -137,6 +139,7 @@ private:
         Host host,
         std::optional<size_t> maxInflightBuffers,
         SourceBoundedness boundedness,
+        bool refreshable,
         PluginSourceConfiguration pluginData,
         InputFormatterDescriptor inputFormatterDescriptor,
         std::optional<Identifier> logicalSourceName);
@@ -212,8 +215,15 @@ public:
         SourceBoundedness::Unknown,
         "UNKNOWN"};
 
+    /// NOLINTNEXTLINE(bugprone-throwing-static-initialization)
+    static inline const ConfigField<bool> REFRESHABLE{
+        Identifier::parse("REFRESHABLE"),
+        "Check for a new table revision before each nonempty JOIN TABLE stream buffer. Requires a bounded File source.",
+        false};
+
     /// NOLINTNEXTLINE(bugprone-throwing-static-initialization) - process aborts anyway if config schema setup throws at startup
-    static inline auto configSchema = createConfigSchema(Identifier::parse("SOURCE"), MAX_INFLIGHT_BUFFERS, HOST, SCHEMA, BOUNDEDNESS);
+    static inline auto configSchema
+        = createConfigSchema(Identifier::parse("SOURCE"), MAX_INFLIGHT_BUFFERS, HOST, SCHEMA, BOUNDEDNESS, REFRESHABLE);
 };
 
 template <>
@@ -266,6 +276,7 @@ struct ReflectedSourceDescriptor
     Host host;
     std::optional<size_t> maxInflightBuffers;
     SourceBoundedness boundedness;
+    bool refreshable;
     PluginSourceConfiguration pluginSourceConfig;
     InputFormatterDescriptor inputFormatterDescriptor;
 

@@ -68,6 +68,7 @@ std::expected<SourceDescriptor, Exception> PhysicalSourceBuilder::build(
         this->generalSourceConfig.host,
         this->generalSourceConfig.maxInflightBuffers,
         this->generalSourceConfig.boundedness,
+        this->generalSourceConfig.refreshable,
         std::move(this->sourcePluginConfig),
         std::move(this->inputFormatterPluginConfig),
         std::move(logicalSourceName)};
@@ -138,6 +139,20 @@ SourceConfigSchema::resolveConfigs(const Schema<LiteralConfigValue, Ordered>& va
     }
 
     const InstantiatedConfig config{resolvedConfig};
+    const auto boundedness = config.get(SourceDescriptor::BOUNDEDNESS);
+    const auto refreshable = config.get(SourceDescriptor::REFRESHABLE);
+    if (refreshable)
+    {
+        if (sourceType != Identifier::parse("File"))
+        {
+            return std::unexpected{InvalidConfigParameter("Source '{}' does not support SOURCE.REFRESHABLE", sourceType)};
+        }
+        if (boundedness != SourceBoundedness::Bounded)
+        {
+            return std::unexpected{InvalidConfigParameter("SOURCE.REFRESHABLE requires SOURCE.BOUNDEDNESS = BOUNDED")};
+        }
+    }
+
     auto sourceRegistryEntry = SourceConfigRegistry::instance().find(sourceType.asCanonicalString());
     if (not sourceRegistryEntry.has_value())
     {
@@ -182,7 +197,7 @@ SourceConfigSchema::resolveConfigs(const Schema<LiteralConfigValue, Ordered>& va
 
     return std::make_tuple(
         GeneralSourceConfig{
-            .host = hostOpt, .maxInflightBuffers = maxFlightInBuffers, .boundedness = config.get(SourceDescriptor::BOUNDEDNESS)},
+            .host = hostOpt, .maxInflightBuffers = maxFlightInBuffers, .boundedness = boundedness, .refreshable = refreshable},
         std::move(pluginSourceConfig),
         std::move(formatDescriptor).value(),
         std::move(schema));
