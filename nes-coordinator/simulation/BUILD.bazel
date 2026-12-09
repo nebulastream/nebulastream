@@ -17,7 +17,7 @@
 
 load("@crates//:defs.bzl", "aliases", "all_crate_deps")
 load("//bazel:madsim.bzl", "madsim_aliases")
-load("@rules_rust//rust:defs.bzl", "rust_test")
+load("//bazel:tests.bzl", "rust_test")
 
 exports_files(["Cargo.toml"])
 

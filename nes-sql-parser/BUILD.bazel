@@ -13,9 +13,9 @@
 # The SQL parser: ANTLR's lexer, parser and listeners for AntlrSQL.g4, and our code on them.
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
-load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_java//java:java_binary.bzl", "java_binary")
 load("@rules_java//java:java_import.bzl", "java_import")
+load("//bazel:tests.bzl", "cc_test")
 
 package(default_visibility = ["//visibility:public"])
 

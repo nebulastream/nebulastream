@@ -12,11 +12,23 @@
 
 # Build settings, as the options of the CMake build, and the code that depends on them.
 
-load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag", "string_flag")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load(":build_info.bzl", "build_info_template")
 
 package(default_visibility = ["//visibility:public"])
+
+# Whether the build can run tests in Buildbarn's Firecracker VMs (--config=remote sets it): the Docker suites' -vm
+# variants (bazel/bats.bzl, bazel/conn_test.bzl) are skipped without, as incompatible targets of //...
+bool_flag(
+    name = "firecracker",
+    build_setting_default = False,
+)
+
+config_setting(
+    name = "firecracker_enabled",
+    flag_values = {":firecracker": "true"},
+)
 
 LOG_LEVELS = ["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "LEVEL_NONE"]
 

@@ -15,11 +15,12 @@
 
     bazel run //:coverage                              # every test (//...)
     bazel run //:coverage -- //nes-common/...          # some tests
-    bazel run //:coverage -- //... -- --config=remote  # flags after the second -- go to bazel coverage
-    bazel run //:coverage -- --docker -- --config=remote  # and the Docker Compose suites, in Firecracker VMs
+    bazel run //:coverage -- //... -- --config=remote  # flags after the second --: bazel coverage's, with the Docker
+                                                       # suites (-vm, in Firecracker VMs: only with --config=remote)
 
 The Docker suites' binaries run in containers: run_bats.sh gives them a profile file in their working directory (a bind
-mount) and collects the profiles. --docker adds the suites' -vm variants (tag docker-vm; Buildbarn only).
+mount) and collects the profiles. As the CI's coverage build, without the sanitizer variants and the large systests
+(.bazelrc: coverage --test_tag_filters).
 
 bazel coverage (.bazelrc: instrumentation, the combined lcov report) runs the tests; this script filters the report as
 the CI's ccov-all-export (add_code_coverage_all_targets EXCLUDE): no tests (paths with tests/), no nes-conn-test, no
@@ -40,7 +41,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("targets", nargs="*", default=["//..."], help="the tests (default //...)")
     parser.add_argument("--output", default="bazel-bin/coverage.lcov", help="the filtered lcov report")
-    parser.add_argument("--docker", action="store_true", help="also the Docker Compose suites (-vm, tag docker-vm)")
     # Everything after the first -- goes to bazel coverage, unparsed: argparse would take flags such as
     # --config=remote for targets.
     argv = sys.argv[1:]
@@ -51,12 +51,7 @@ def main():
                                check=True).stdout.strip())
     os.chdir(root)
     bazel = os.environ.get("BAZEL", "bazel")
-    targets = list(args.targets)
-    if args.docker:
-        query = subprocess.run([bazel, "query", 'attr(tags, "\\bdocker-vm\\b", tests(//...))'], text=True,
-                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True)
-        targets += query.stdout.split()
-    status = subprocess.run([bazel, "coverage", "--keep_going", *bazel_flags, "--", *targets]).returncode
+    status = subprocess.run([bazel, "coverage", "--keep_going", *bazel_flags, "--", *args.targets]).returncode
     output_path = subprocess.run([bazel, "info", *bazel_flags, "output_path"], text=True, stdout=subprocess.PIPE,
                                  stderr=subprocess.DEVNULL).stdout.strip()
     report = Path(output_path) / "_coverage" / "_coverage_report.dat"

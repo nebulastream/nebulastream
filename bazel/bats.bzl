@@ -1,3 +1,4 @@
+load("//bazel:tests.bzl", "sh_test")
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -13,16 +14,17 @@
 """Bats tests, as add_e2e_test of the CMake build (cmake/macros.cmake): bats runs the file with the binaries and the
 shared library in the environment (NES_WORKER, NES_CLI, ..., NES_BATS_LIB, NES_DIR, NES_TEST_TMP_DIR).
 
-Tests with docker = True start Docker Compose stacks and come in two variants, both manual (tag docker):
+Tests with docker = True start Docker Compose stacks and come in two variants (tag docker):
 
-- <name>: the Docker daemon of the machine that runs Bazel (local, no sandbox; DOCKER_HOST, HOME and
-  NES_RUNTIME_BASE_IMAGE from the environment): bazel test --test_tag_filters=docker-local //...
-- <name>-vm: Buildbarn's Firecracker workers (--config=remote), each test in a fresh VM with its own Docker daemon and
-  without network (bazel/in_vm.sh): bazel test --config=remote --test_tag_filters=docker-vm //...
+- <name>-vm: Buildbarn's Firecracker workers, each test in a fresh VM with its own Docker daemon and without network
+  (bazel/in_vm.sh). Part of //... with --config=remote (//bazel:firecracker), skipped without.
   The VM has the runtime image as nes-runtime-base:vm (the digest of oci.pull nes_runtime_base in MODULE.bazel: when
-  that changes, the VM images must be rebuilt), busybox and alpine; vm_env sets its size (VM_CPUS, VM_MEMORY_MIB)."""
+  that changes, the VM images must be rebuilt), busybox and alpine; vm_env sets its size (VM_CPUS, VM_MEMORY_MIB).
+- <name>: the same with the Docker daemon of the machine that runs Bazel (local, no sandbox; DOCKER_HOST, HOME and
+  NES_RUNTIME_BASE_IMAGE from the environment), for machines without the VMs. Manual, so that //... runs a suite once;
+  a manual target runs only when named:
+  bazel test $(bazel query 'attr(tags, "\\bdocker-local\\b", tests(//...))')"""
 
-load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 # The binaries of every bats test (add_e2e_test passes them all).
 BINARIES = {
@@ -38,6 +40,12 @@ LINKED_BATS_LIB = "//bazel:bats_lib_linked.bash"
 
 # The pool of Buildbarn's Firecracker workers. The "test." prefix applies the properties to the test action only: the
 # test's build actions stay on the normal workers.
+# The -vm variants in //... where the VMs are available (--config=remote, //bazel:firecracker), otherwise skipped.
+FIRECRACKER_COMPATIBLE = select({
+    Label("//bazel:firecracker_enabled"): [],
+    "//conditions:default": ["@platforms//:incompatible"],
+})
+
 FIRECRACKER = {
     "test.OSFamily": "linux",
     "test.container-image": "docker://nes-bb-runner-firecracker:1",
@@ -132,7 +140,8 @@ def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verb
             env = vm_test_env,
             data = data + ["//bazel:run_bats.sh"] + vm_images,
             exec_properties = FIRECRACKER,
-            tags = tags + ["docker", "docker-vm", "manual"],
+            tags = tags + ["docker", "docker-vm"],
+            target_compatible_with = FIRECRACKER_COMPATIBLE,
             shard_count = shard_count,
             **kwargs
         )

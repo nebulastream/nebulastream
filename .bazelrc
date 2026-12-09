@@ -102,6 +102,8 @@ test --test_output=errors
 coverage --per_file_copt=^//nes-.*,-.*/rust/.*@-fprofile-instr-generate,-fcoverage-mapping,-fprofile-update=atomic
 coverage --combined_report=lcov
 coverage --experimental_generate_llvm_lcov
+# As the CI's coverage build: no sanitizer variants and no large systests (both part of //...).
+coverage --test_tag_filters=-sanitizer,-large
 coverage --instrumentation_filter=^//nes-,-^//nes-common/rust/spdlog-bindings:spdlog_bindings$,-^//nes-coordinator/(bridge:coordinator_bridge|controller:|migration:|model:|request-handler:|simulation:),-^//nes-frontend/nebucli:nebucli$,-^//nes-network/network:nes_network$,-^//nes-network/network-bindings:nes_network_bindings$,-^//nes-physical-operators/rust/
 
 # --- clang-tidy ------------------------------------------------------------------------------------------------------
@@ -141,6 +143,8 @@ test:arm64 --use_target_platform_for_tests
 build:remote --extra_execution_platforms=//bazel/platforms:remote_linux_x86_64
 build:remote --jobs=256
 build:remote --remote_timeout=3600
+# The Docker suites run in the workers' Firecracker VMs (//bazel:firecracker).
+build:remote --//bazel:firecracker
 # Download only the outputs of the requested targets (e.g. the systest binary), not every intermediate file.
 build:remote --remote_download_toplevel
 build:remote-cache --remote_timeout=3600

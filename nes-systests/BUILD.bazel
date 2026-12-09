@@ -17,12 +17,12 @@
 #   bazel test --config=remote --config=release //nes-systests/...
 #   bazel test --config=remote --config=release --test_tag_filters=Join,-CompilationIntensive //nes-systests/...
 #
-# The tests of the group "large" are manual (their data is 23.7 GB, bazel/systest_large_data.bzl): run them with
-# bazel test --config=remote --config=release //nes-systests:large, or name them.
+# The tests of the group "large" (their data is 23.7 GB, bazel/systest_large_data.bzl) are part of //..., as the CI
+# runs them in an optimized build: bazel test --config=remote --config=release //nes-systests:large.
 
-load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("@systest_index//:groups.bzl", "SYSTEST_GROUPS", "SYSTEST_LARGE_FILES")
 load("//bazel:sanitizers.bzl", "sanitizer_variants")
+load("//bazel:tests.bzl", "sh_test")
 
 # The worker options of the CI's systest runs.
 WORKER_OPTIONS = [
@@ -85,7 +85,8 @@ filegroup(
                 for path in SYSTEST_LARGE_FILES.get(test_file, [])
             ]),
         },
-        tags = ["systest"] + SYSTEST_GROUPS.get(test_file, []) + (["manual"] if "large" in SYSTEST_GROUPS.get(test_file, []) else []),
+        # The large ones without sanitizer variants, as the CI runs them without sanitizer only.
+        tags = ["systest"] + SYSTEST_GROUPS.get(test_file, []) + (["no-sanitizers"] if "large" in SYSTEST_GROUPS.get(test_file, []) else []),
     )
     for test_file in glob(
         ["**/*.test"],
@@ -96,8 +97,8 @@ filegroup(
     )
 ]
 
-# The tests of the group "large" (manual: their data is 23.7 GB, bazel/systest_large_data.bzl), in an optimized build as
-# the CI's:
+# The tests of the group "large" (their data is 23.7 GB, bazel/systest_large_data.bzl), in an optimized build as the
+# CI's:
 #   bazel test --config=remote --config=release //nes-systests:large
 test_suite(
     name = "large",

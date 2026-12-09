@@ -401,4 +401,6 @@ nes_bats_test(
     env = {"DATADIR": "nes-systests/testdata"},
     link_binaries = True,
     ovc = False,
+    # A measurement of the remote suite, not a test of NebulaStream: only when named.
+    tags = ["manual"],
 )
