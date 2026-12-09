@@ -49,6 +49,7 @@ TEST(SourceRefreshableConfigTest, RequiresBoundedness)
     const auto schema = SourceConfigSchema::create(Identifier::parse("File"), Identifier::parse("NATIVE")).value();
     const Schema<LiteralConfigValue, Ordered> values{
         LiteralConfigValue{QualifiedIdentifier::parse("FILE_SOURCE.FILE_PATH"), "/dev/null"},
+        LiteralConfigValue{QualifiedIdentifier::parse("INPUT_FORMATTER.TYPE"), "NATIVE"},
         LiteralConfigValue{QualifiedIdentifier::parse("SOURCE.HOST"), "localhost"},
         LiteralConfigValue{QualifiedIdentifier::parse("SOURCE.REFRESHABLE"), true}};
     const auto result = schema.resolveConfigs(values);
@@ -68,6 +69,7 @@ TEST(SourceRefreshableConfigTest, RejectsNonFileSources)
     std::vector<LiteralConfigValue> values{
         LiteralConfigValue{QualifiedIdentifier::parse("NETWORK_SOURCE.CHANNEL"), "8b5b29c4-714f-4b77-9b7c-6d52941b3b40"},
         LiteralConfigValue{QualifiedIdentifier::parse("NETWORK_SOURCE.BIND"), "localhost:9090"},
+        LiteralConfigValue{QualifiedIdentifier::parse("INPUT_FORMATTER.TYPE"), "NATIVE"},
         LiteralConfigValue{QualifiedIdentifier::parse("SOURCE.HOST"), "localhost"},
         LiteralConfigValue{QualifiedIdentifier::parse("SOURCE.BOUNDEDNESS"), "BOUNDED"}};
     const auto defaultResult = schema.resolveConfigs(Schema<LiteralConfigValue, Ordered>{values});
