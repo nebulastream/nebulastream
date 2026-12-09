@@ -34,7 +34,7 @@ runs:
              --group-add "$(stat -c '%g' /var/run/docker.sock)" \
              "${MOUNT_ARGS[@]}" \
              -v "$(pwd):$(pwd)" -e "HOME=$(pwd)" --workdir "$(pwd)" -u "$(id -u):$(id -g)" \
-             -e SCCACHE_BUCKET -e SCCACHE_ENDPOINT -e SCCACHE_REGION -e SCCACHE_S3_USE_SSL \
+             -e SCCACHE_BUCKET -e SCCACHE_ENDPOINT -e SCCACHE_REGION -e SCCACHE_S3_USE_SSL -e SCCACHE_WEBDAV_ENDPOINT \
              -e SCCACHE_IDLE_TIMEOUT \
              -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
              -e NES_PRUNE_DOCKER_BUILD_CACHE \
