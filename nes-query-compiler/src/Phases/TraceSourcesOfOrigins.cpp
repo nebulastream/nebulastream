@@ -23,7 +23,7 @@
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Operators/OriginIdAssigner.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
-#include <Phases/LowerToPhysicalOperators.hpp>
+#include <Operators/StreamTableJoinLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Traits/OutputOriginIdsTrait.hpp>
 #include <BackpressureManager.hpp>
@@ -46,7 +46,7 @@ public:
             return visited->second;
         }
 
-        const auto children = LowerToPhysicalOperators::streamingInputs(op);
+        const auto children = streamingInputs(op);
         std::unordered_set<OriginId> sources;
         for (const auto& child : children)
         {

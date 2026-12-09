@@ -72,9 +72,19 @@ public:
 private:
     static constexpr std::string_view NAME = "StreamTableJoin";
 
+    enum class TableInputRole
+    {
+        Streaming,
+        RefreshableFile,
+        UnsupportedRefreshable
+    };
+
+    static TableInputRole resolveTableInputRole(const LogicalOperator& op, bool direct);
+    void setChildren(std::array<LogicalOperator, 2> newChildren);
     void inferLocalSchema();
 
     std::optional<std::array<LogicalOperator, 2>> children;
+    TableInputRole tableInputRole = TableInputRole::Streaming;
     LogicalFunction joinFunction;
     std::optional<Schema<UnqualifiedUnboundField, Unordered>> outputSchema;
     TraitSet traitSet;
@@ -84,6 +94,8 @@ private:
 };
 
 static_assert(LogicalOperatorConcept<StreamTableJoinLogicalOperator>);
+
+[[nodiscard]] std::vector<LogicalOperator> streamingInputs(const LogicalOperator& op);
 
 template <>
 struct Reflector<TypedLogicalOperator<StreamTableJoinLogicalOperator>>

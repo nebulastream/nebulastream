@@ -75,15 +75,6 @@ resolveLoweringRule(const LogicalOperator& logicalOperator, const LoweringRuleRe
 }
 }
 
-std::vector<LogicalOperator> streamingInputs(const LogicalOperator& op)
-{
-    if (const auto join = op.tryGetAs<StreamTableJoinLogicalOperator>(); join && join.value()->getRefreshableTableSource())
-    {
-        return {join.value()->getBothChildren().front()};
-    }
-    return op.getChildren();
-}
-
 LoweringRuleResultSubgraph::SubGraphRoot
 lowerOperatorRecursively(const LogicalOperator& logicalOperator, const LoweringRuleRegistryArguments& registryArgument)
 {

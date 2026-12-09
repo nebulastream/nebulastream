@@ -13,14 +13,11 @@
 */
 
 #pragma once
-#include <vector>
-#include <Operators/LogicalOperatorFwd.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <PhysicalPlan.hpp>
 #include <QueryExecutionConfiguration.hpp>
 
 namespace NES::LowerToPhysicalOperators
 {
-std::vector<LogicalOperator> streamingInputs(const LogicalOperator& op);
 PhysicalPlan apply(const LogicalPlan& queryPlan, const QueryExecutionConfiguration& conf);
 }
