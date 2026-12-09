@@ -32,6 +32,7 @@
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Identifiers/QualifiedIdentifier.hpp>
+#include <Operators/AsOfJoinLogicalOperator.hpp>
 #include <Operators/SelectionLogicalOperator.hpp>
 #include <Operators/Sinks/AnonymousSinkLogicalOperator.hpp>
 #include <Operators/Sources/AnonymousSourceLogicalOperator.hpp>
@@ -969,6 +970,47 @@ TEST_F(StatementBinderTest, JoinPredicateParsesExpressionOperands)
         const auto joins = getOperatorByType<JoinLogicalOperator>(plan);
         ASSERT_EQ(1, joins.size());
     }
+}
+
+TEST_F(StatementBinderTest, AsOfJoinRequiresTimeCharacteristics)
+{
+    const auto* const keyedQuery
+        = "SELECT * FROM (SELECT * FROM s1) ASOF JOIN (SELECT * FROM s2) ON s1key = s2key TIME(s1key, s2key) INTO sink";
+    const auto keyedPlan = AntlrSQLQueryParser::QueryBinder{}.createLogicalQueryPlanFromSQLString(keyedQuery);
+    ASSERT_EQ(1, getOperatorByType<AsOfJoinLogicalOperator>(keyedPlan).size());
+
+    const auto* const unkeyedQuery = "SELECT * FROM (SELECT * FROM s1) ASOF JOIN (SELECT * FROM s2) TIME(s1key, s2key) INTO sink";
+    const auto unkeyedPlan = AntlrSQLQueryParser::QueryBinder{}.createLogicalQueryPlanFromSQLString(unkeyedQuery);
+    ASSERT_EQ(1, getOperatorByType<AsOfJoinLogicalOperator>(unkeyedPlan).size());
+
+    const auto* const untimedQuery = "SELECT * FROM (SELECT * FROM s1) ASOF JOIN (SELECT * FROM s2) ON s1key = s2key INTO sink";
+    EXPECT_THROW(static_cast<void>(AntlrSQLQueryParser::QueryBinder{}.createLogicalQueryPlanFromSQLString(untimedQuery)), Exception);
+}
+
+/// TIME is a keyword of the ASOF join in uppercase only, as TABLE is, so a field can still be called time.
+TEST_F(StatementBinderTest, FieldCalledTimeParses)
+{
+    const auto plan
+        = AntlrSQLQueryParser::QueryBinder{}.createLogicalQueryPlanFromSQLString("SELECT time FROM s1 WHERE time > UINT64(1) INTO sink");
+    EXPECT_EQ(1, getOperatorByType<SelectionLogicalOperator>(plan).size());
+}
+
+TEST_F(StatementBinderTest, AsOfJoinRejectsNonEqualityPredicates)
+{
+    const auto* const query = "SELECT * FROM (SELECT * FROM s1) ASOF JOIN (SELECT * FROM s2) ON s1key < s2key TIME(s1key, s2key) INTO sink";
+    EXPECT_THROW(
+        {
+            try
+            {
+                static_cast<void>(AntlrSQLQueryParser::QueryBinder{}.createLogicalQueryPlanFromSQLString(query));
+            }
+            catch (const Exception& exception)
+            {
+                EXPECT_EQ(exception.code(), ErrorCode::UnsupportedQuery);
+                throw;
+            }
+        },
+        Exception);
 }
 
 TEST_F(StatementBinderTest, LowercaseOuterJoinParsesToOuterLeftJoinType)

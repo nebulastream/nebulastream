@@ -30,6 +30,7 @@
 #include <Functions/UnboundFieldAccessLogicalFunction.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
+#include <Operators/AsOfJoinLogicalOperator.hpp>
 #include <Operators/EventTimeWatermarkAssignerLogicalOperator.hpp>
 #include <Operators/InferModelNameLogicalOperator.hpp>
 #include <Operators/IngestionTimeWatermarkAssignerLogicalOperator.hpp>
@@ -164,6 +165,21 @@ LogicalPlan LogicalPlanBuilder::addJoin(
     return leftLogicalPlan;
 }
 
+LogicalPlan LogicalPlanBuilder::addAsOfJoin(
+    LogicalPlan leftPlan, LogicalPlan rightPlan, const LogicalFunction& joinFunction, AsOfJoinTimeCharacteristics timeCharacteristics)
+{
+    std::visit(
+        [&](const auto& characteristics)
+        {
+            leftPlan = checkAndAddWatermarkAssigner(leftPlan, characteristics.at(0));
+            rightPlan = checkAndAddWatermarkAssigner(rightPlan, characteristics.at(1));
+        },
+        timeCharacteristics);
+
+    return addBinaryOperatorAndUpdateSource(
+        AsOfJoinLogicalOperator::create(joinFunction, std::move(timeCharacteristics)), leftPlan, rightPlan);
+}
+
 LogicalPlan LogicalPlanBuilder::addInferModel(Identifier modelName, const LogicalPlan& childPlan)
 {
     NES_TRACE("LogicalPlanBuilder: add infer model operator to query plan for model {}", modelName);
@@ -193,11 +209,34 @@ LogicalPlan LogicalPlanBuilder::addAnonymousSink(
             std::move(outputFormatterDescriptor)));
 }
 
+namespace
+{
+/// True if every path that carries watermarks from the sources to this operator passes a watermark assigner or an operator
+/// that emits watermarks itself (a window aggregation or a window join, which got their assigners when they were built).
+/// The right side of an ASOF join does not carry watermarks to the join's output:
+/// the output keeps the left side's watermark; the right side only decides when left rows are probed.
+bool watermarksReach(const LogicalOperator& op)
+{
+    if (op.tryGetAs<EventTimeWatermarkAssignerLogicalOperator>() or op.tryGetAs<IngestionTimeWatermarkAssignerLogicalOperator>()
+        or op.tryGetAs<WindowedAggregationLogicalOperator>() or op.tryGetAs<JoinLogicalOperator>())
+    {
+        return true;
+    }
+    if (const auto asOfJoin = op.tryGetAs<AsOfJoinLogicalOperator>())
+    {
+        return watermarksReach(asOfJoin.value()->getBothChildren().at(0));
+    }
+    const auto children = op.getChildren();
+    return not children.empty() and std::ranges::all_of(children, [](const LogicalOperator& child) { return watermarksReach(child); });
+}
+}
+
 LogicalPlan LogicalPlanBuilder::checkAndAddWatermarkAssigner(LogicalPlan queryPlan, const Windowing::TimeCharacteristic& timeCharacteristic)
 {
     NES_TRACE("LogicalPlanBuilder: checkAndAddWatermarkAssigner for a (sub)query plan");
-    if (getOperatorByType<IngestionTimeWatermarkAssignerLogicalOperator>(queryPlan).empty()
-        and getOperatorByType<EventTimeWatermarkAssignerLogicalOperator>(queryPlan).empty())
+    /// An assigner elsewhere in the plan does not stand in for this one, e.g. one in the right subquery of an ASOF join,
+    /// whose watermark does not reach the join's output.
+    if (not std::ranges::all_of(queryPlan.getRootOperators(), [](const LogicalOperator& root) { return watermarksReach(root); }))
     {
         return std::visit(
             [&queryPlan](const auto& unboundBound)
