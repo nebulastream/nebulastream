@@ -34,6 +34,7 @@ BINARIES = {
 }
 
 BATS_LIB = "//:scripts/testing/distributed_bats_lib.bash"
+LINKED_BATS_LIB = "//bazel:bats_lib_linked.bash"
 
 # The pool of Buildbarn's Firecracker workers. The "test." prefix applies the properties to the test action only: the
 # test's build actions stay on the normal workers.
@@ -43,7 +44,7 @@ FIRECRACKER = {
     "test.firecracker": "true",
 }
 
-def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verbose-run", "--timing"], env = {}, data = [], tags = [], binaries = None, ovc = True, vm_env = {}, vm_images = [], vm_timeout = None, shard_count = None, **kwargs):
+def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verbose-run", "--timing"], env = {}, data = [], tags = [], binaries = None, ovc = True, vm_env = {}, vm_images = [], vm_timeout = None, shard_count = None, link_binaries = False, **kwargs):
     """A bats test of bats_file (in the package), with the binaries and the library of add_e2e_test.
 
     Args:
@@ -60,6 +61,9 @@ def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verb
         vm_env: more environment variables of the -vm variant (VM_CPUS, VM_MEMORY_MIB)
         vm_images: image tarballs (oci_load's tarball) that the -vm variant loads first: the VM cannot pull
         vm_timeout: the timeout of the -vm variant (default: the test's)
+        link_binaries: images without the binaries (bazel/bats_lib_linked.bash: the library's image builds write the
+            binaries into the images in every run); for suites whose containers mount the test's directory and work
+            in it, and which build their images and start Compose with the library
         shard_count: shards of both variants (run_bats.sh): each runs every shard_count-th @test of the file, the
             -vm variant each in its own VM. Each shard repeats setup_file.
         **kwargs: further attributes of the sh_test
@@ -68,11 +72,13 @@ def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verb
     binaries = {variable: label for variable, label in BINARIES.items() if binaries == None or variable in binaries}
     test_env = {variable: "$(rootpath %s)" % label for variable, label in binaries.items()}
     test_env.update({
-        "NES_BATS_LIB": "$(rootpath %s)" % BATS_LIB,
+        "NES_BATS_LIB": "$(rootpath %s)" % (LINKED_BATS_LIB if link_binaries else BATS_LIB),
         "NES_BATS": "$(rootpath @bats//:bin/bats)",
         "NES_JQ": "$(rootpath @jq//file)",
         "NES_YQ": "$(rootpath @yq//file)",
     })
+    if link_binaries:
+        test_env["NES_BATS_REAL_LIB"] = "$(rootpath %s)" % BATS_LIB
     test_env.update(env)
 
     # The directory of the bats file, with the suite's test files (nes_offline_setup copies it, as add_e2e_test runs in
@@ -88,6 +94,7 @@ def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verb
     files += [d for d in data if d not in files]
     data = files + [
         BATS_LIB,
+        LINKED_BATS_LIB,
         "@bats",
         "@bats//:bin/bats",
         "@jq//file",

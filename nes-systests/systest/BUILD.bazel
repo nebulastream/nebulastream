@@ -375,6 +375,7 @@ nes_bats_test(
     docker = True,
     env = {"DATADIR": "nes-systests/testdata"},
     ovc = False,
+    link_binaries = True,
     # The two topologies in parallel, each in its own VM.
     shard_count = 2,
 )
@@ -398,5 +399,6 @@ nes_bats_test(
     data = glob(["remote-test/**"]) + ["//nes-systests:data"],
     docker = True,
     env = {"DATADIR": "nes-systests/testdata"},
+    link_binaries = True,
     ovc = False,
 )
