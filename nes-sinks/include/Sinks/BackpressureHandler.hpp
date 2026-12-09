@@ -79,6 +79,8 @@ public:
     /// Drops the queued buffers, withdraws the backpressure vote and returns the number of dropped buffers.
     /// A sink calls this in `stop` when its channel is unusable, e.g. the connection was lost: the queued buffers cannot be
     /// delivered anymore and the failing query must still be able to stop. The sink decides what a non-zero result means.
+    /// MQTT, Kafka and network sinks use it alike: only once the channel has failed. While the channel works, `stop` requires
+    /// an empty handler.
     size_t discard();
 };
 

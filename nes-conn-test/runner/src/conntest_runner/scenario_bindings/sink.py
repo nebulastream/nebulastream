@@ -20,9 +20,15 @@ from conntest_runner.scenario_bindings._shared import *  # noqa: F403
 
 __all__ = [
     "buffer_without_tuples",
+    "connection_lost_with_queued_buffers",
 ]
 __all__ += _shared.__all__
 
 
 def buffer_without_tuples(*globs: str) -> Scenario:
     return Scenario("buffer_without_tuples", configs=list(globs), kind=Kind.SINK)
+
+
+def connection_lost_with_queued_buffers(config: str) -> Scenario:
+    """Bind a config whose limits are small enough that the sink queues the buffers that it cannot hand over."""
+    return Scenario("connection_lost_with_queued_buffers", config=config, kind=Kind.SINK)

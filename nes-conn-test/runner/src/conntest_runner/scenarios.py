@@ -337,6 +337,22 @@ def silent_link(ctx: Ctx) -> None:
     ctx.check_delivered()
 
 
+@scenario("connection_lost_with_queued_buffers", default_buffers=20, needs_link=True)
+def connection_lost_with_queued_buffers(ctx: SinkCtx) -> None:
+    """The backend goes away while the sink holds buffers that it could not hand over, as under backpressure.
+
+    The sink must still stop: the buffers cannot be delivered anymore, so it drops them instead of failing on them.
+    Bind a config with limits small enough that the sink queues the buffers written after the cut.
+    The data written after the cut is lost, so the scenario does not check what was delivered.
+    """
+    ctx.setup()
+    ctx.connect()
+    ctx.transfer_half()
+    ctx.fault.cut()
+    ctx.transfer()
+    ctx.disconnect()
+
+
 @scenario("connection_lost", default_buffers=1, needs_link=True)
 def connection_lost(ctx: SourceCtx) -> None:
     """The connection to the backend goes away for good: the source must end its stream instead of waiting forever.

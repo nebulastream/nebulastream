@@ -18,6 +18,7 @@ The host reads this module without the loader, so the module holds only data.
 from conntest_runner.scenario_bindings.sink import (
     bad_endpoint,
     buffer_without_tuples,
+    connection_lost_with_queued_buffers,
     empty,
     silent_link,
     slow_link,
@@ -34,6 +35,8 @@ SCENARIOS = [
     buffer_without_tuples("basic.nesql"),
     # The sink connects to the broker when it starts, so an unreachable broker fails it with CannotOpenSink (4004) at START.
     bad_endpoint("basic.nesql", error="4004 start"),
+    # The small limits make the sink queue the buffers after the cut, so its stop has to drop them instead of failing.
+    connection_lost_with_queued_buffers("small_inflight.nesql"),
     slow_link("basic.nesql"),
     silent_link("basic.nesql"),
 ]
