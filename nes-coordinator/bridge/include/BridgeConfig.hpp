@@ -29,6 +29,7 @@ namespace NES::Bridge
 enum class WorkerMode : uint8_t;
 struct PlannerBridge;
 struct ResolvedSourceConfig;
+struct SplitOptions;
 
 /// Reads a JSON object of options, each a dotted name with its value as a string:
 ///     {"worker.query_engine.number_of_worker_threads": "4"}
@@ -38,6 +39,9 @@ Schema<LiteralConfigValue, Ordered> parseOptions(rust::Str optionsJson);
 /// Resolves the optimizer options of the CLI setup, a JSON object in the same form.
 /// An empty object uses the schema defaults.
 std::unique_ptr<PlannerBridge> make_planner(rust::Str optionsJson, WorkerMode mode);
+
+/// Splits `--name=value` arguments into the optimizer's options and the worker's.
+SplitOptions split_options(const rust::Vec<rust::String>& arguments);
 
 /// Validates the connector settings of the CLI setup and serializes the resolved settings for the catalog.
 /// Each config is a JSON object in the same form, and each option has an unqualified name.

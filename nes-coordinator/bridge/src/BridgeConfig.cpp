@@ -139,6 +139,31 @@ std::unique_ptr<PlannerBridge> make_planner(const rust::Str optionsJson, const W
     return std::make_unique<PlannerBridge>(std::move(*config), mode);
 }
 
+SplitOptions split_options(const rust::Vec<rust::String>& arguments)
+{
+    std::vector<std::string> parsedArguments;
+    parsedArguments.reserve(arguments.size());
+    for (const auto& argument : arguments)
+    {
+        parsedArguments.push_back(static_cast<std::string>(argument));
+    }
+    const auto [optimizer, worker] = splitOptimizerConfig(parseCommandLineConfig(parsedArguments));
+    const auto toJson = [](const Schema<LiteralConfigValue, Ordered>& literals)
+    {
+        std::unordered_map<std::string, std::string> options;
+        for (const auto& literal : literals)
+        {
+            const auto name = literal.getFullyQualifiedName()
+                | std::views::transform(
+                                  [](const Identifier& part)
+                                  { return part.isCaseSensitive() ? std::string{part.getOriginalString()} : part.asCanonicalString(); });
+            options.emplace(fmt::format("{}", fmt::join(name, ".")), renderLiteral(literal.getValue()));
+        }
+        return rfl::json::write(options);
+    };
+    return {.optimizer = toJson(optimizer), .worker = toJson(worker)};
+}
+
 ResolvedSourceConfig resolve_setup_source(rust::Str sourceType, rust::Str host, rust::Str sourceConfig, rust::Str parserConfig)
 {
     const auto [options, formatterType]
