@@ -16,6 +16,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -72,7 +73,7 @@ public:
 private:
     static constexpr std::string_view NAME = "StreamTableJoin";
 
-    enum class TableInputRole
+    enum class TableInputRole : uint8_t
     {
         Streaming,
         RefreshableFile,

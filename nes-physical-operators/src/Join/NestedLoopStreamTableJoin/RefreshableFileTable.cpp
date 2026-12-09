@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -57,13 +58,13 @@ class SnapshotBufferProvider final : public AbstractBufferProvider
 public:
     explicit SnapshotBufferProvider(AbstractBufferProvider& workerBuffers) : workerBuffers(workerBuffers) { }
 
-    [[nodiscard]] BufferManagerType getBufferManagerType() const override { return workerBuffers.getBufferManagerType(); }
+    [[nodiscard]] BufferManagerType getBufferManagerType() const override { return workerBuffers.get().getBufferManagerType(); }
 
-    [[nodiscard]] size_t getBufferSize() const override { return workerBuffers.getBufferSize(); }
+    [[nodiscard]] size_t getBufferSize() const override { return workerBuffers.get().getBufferSize(); }
 
     [[nodiscard]] size_t getNumOfPooledBuffers() const override { return 0; }
 
-    [[nodiscard]] size_t getNumOfUnpooledBuffers() const override { return workerBuffers.getNumOfUnpooledBuffers(); }
+    [[nodiscard]] size_t getNumOfUnpooledBuffers() const override { return workerBuffers.get().getNumOfUnpooledBuffers(); }
 
     TupleBuffer getBufferBlocking() override
     {
@@ -78,10 +79,10 @@ public:
 
     std::optional<TupleBuffer> getBufferWithTimeout(std::chrono::milliseconds) override { return getBufferNoBlocking(); }
 
-    std::optional<TupleBuffer> getUnpooledBuffer(size_t bufferSize) override { return workerBuffers.getUnpooledBuffer(bufferSize); }
+    std::optional<TupleBuffer> getUnpooledBuffer(size_t bufferSize) override { return workerBuffers.get().getUnpooledBuffer(bufferSize); }
 
 private:
-    AbstractBufferProvider& workerBuffers;
+    std::reference_wrapper<AbstractBufferProvider> workerBuffers;
 };
 
 TupleBuffer readCsvTable(
@@ -100,7 +101,8 @@ TupleBuffer readCsvTable(
 
     constexpr size_t maxFrameSize = std::numeric_limits<FieldIndex>::max() - 1;
     const auto pageSize = static_cast<size_t>(::getpagesize());
-    const auto maxStagingCapacity = (maxFrameSize / pageSize - 1) * pageSize;
+    const auto maxFramePages = maxFrameSize / pageSize;
+    const auto maxStagingCapacity = (maxFramePages - 1) * pageSize;
     const auto allocateStaging = [&](const size_t capacity)
     {
         if (auto buffer = buffers->getUnpooledBuffer(capacity))

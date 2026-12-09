@@ -461,7 +461,7 @@ TEST_F(RefreshableFileTableTest, BoundsStagingForRecordsThatSpanReads)
             LowerSchemaProvider::lowerSchema(BUFFER_SIZE, schema, MemoryLayoutType::ROW_LAYOUT),
             layout)};
 
-    replace(std::string(BUFFER_SIZE * 2, '0') + "7\n9");
+    replace(std::string(size_t{BUFFER_SIZE} * 2, '0') + "7\n9");
     auto original = table.pin(buffers);
     ASSERT_EQ(PagedVector::load(original).getTotalNumberOfRecords(), 2);
     const PagedVectorRef snapshot{BorrowedNautilusBuffer::from(&original), layout};
@@ -470,7 +470,7 @@ TEST_F(RefreshableFileTableTest, BoundsStagingForRecordsThatSpanReads)
     ++row;
     EXPECT_TRUE((*row).read(value.getFullyQualifiedName()) == VarVal(uint32_t{9}));
 
-    constexpr size_t oversizedRecordBytes = 128 * 1024;
+    constexpr size_t oversizedRecordBytes = size_t{128} * 1024;
     replace(std::string(oversizedRecordBytes, '0') + '7');
     ASSERT_EXCEPTION_ERRORCODE((std::ignore = table.pin(buffers)), ErrorCode::BufferAllocationFailure);
     EXPECT_EQ(PagedVector::load(original).getTotalNumberOfRecords(), 2);
