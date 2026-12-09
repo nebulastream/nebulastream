@@ -212,7 +212,7 @@ TupleBuffer RefreshableFileTable::pin(const std::shared_ptr<AbstractBufferProvid
         return current->rows;
     }
 
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg) POSIX open, without O_CREAT.
+    /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg) POSIX open, without O_CREAT.
     boost::scope::unique_fd file{::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK)};
     if (!file || ::fstat(file.get(), &info) == -1)
     {
