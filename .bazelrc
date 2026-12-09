@@ -101,8 +101,6 @@ test --test_output=errors
 # selects the targets of the report and of rules_rust.
 coverage --per_file_copt=^//nes-.*,-.*/rust/.*@-fprofile-instr-generate,-fcoverage-mapping,-fprofile-update=atomic
 coverage --combined_report=lcov
-# Tests whose coverage collection cannot work (tag no-coverage): Rust tests that link C++ code.
-coverage --test_tag_filters=-no-coverage
 coverage --experimental_generate_llvm_lcov
 coverage --instrumentation_filter=^//nes-,-^//nes-common/rust/spdlog-bindings:spdlog_bindings$,-^//nes-coordinator/(bridge:coordinator_bridge|controller:|migration:|model:|request-handler:|simulation:),-^//nes-frontend/nebucli:nebucli$,-^//nes-network/network:nes_network$,-^//nes-network/network-bindings:nes_network_bindings$,-^//nes-physical-operators/rust/
 
