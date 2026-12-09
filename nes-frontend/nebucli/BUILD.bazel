@@ -228,6 +228,8 @@ nes_bats_test(
         "NES_CLI_TESTDATA": "nes-frontend/nebucli/tests",
     },
     jobs = 19,
+    # Effective once distributed.bats builds its images and starts Compose with the library.
+    link_binaries = True,
     ovc = False,
     # The MQTT broker's image: the VM cannot pull.
     vm_images = ["//docker:eclipse-mosquitto_tarball"],
