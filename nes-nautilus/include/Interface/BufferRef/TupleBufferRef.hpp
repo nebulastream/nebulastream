@@ -54,6 +54,9 @@ public:
     static VariableSizedAccess
     writeVarSized(TupleBuffer& tupleBuffer, AbstractBufferProvider& bufferProvider, std::span<const std::byte> varSizedValue);
 
+    /// @brief Makes `value`, whose first `size` bytes are the variable sized data, a child of the buffer, without a copy
+    static VariableSizedAccess attachVarSized(TupleBuffer& tupleBuffer, TupleBuffer value, uint64_t size);
+
     /// @brief Reads the variable sized data and returns the pointer to the var sized data
     /// @return Pointer to variable sized data
     static std::span<std::byte>

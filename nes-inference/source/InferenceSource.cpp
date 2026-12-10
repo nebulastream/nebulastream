@@ -288,7 +288,11 @@ InferenceLaunchThread::StepResult InferenceSource::step()
                 {
                     *(record + slot.offset) = std::byte{0};
                 }
-                const auto access = TupleBufferRef::writeVarSized(buffer, *bufferProvider, inference->output(call->id, index));
+                /// A large output is already in a pinned buffer that the GPU wrote into: the row takes it as a child, without a copy.
+                const auto output = inference->output(call->id, index);
+                auto taken = inference->takeOutput(call->id, index);
+                const auto access = taken ? TupleBufferRef::attachVarSized(buffer, std::move(*taken), output.size())
+                                          : TupleBufferRef::writeVarSized(buffer, *bufferProvider, output);
                 std::memcpy(value(record, slot), &access, sizeof(access));
             }
             inference->finish(call->id);

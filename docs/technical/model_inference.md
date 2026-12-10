@@ -239,6 +239,10 @@ A call works as follows (`TensorRtBackend.cpp`):
 - Each call slot keeps one execution context per input shape, as a new shape costs milliseconds of CPU time. All contexts of a GPU share
   the engine's weights.
 - The second run of a context is captured in a CUDA graph, and later runs replay it with one launch.
+- Inputs and outputs of at least 1 MiB are not copied on the host: they are in buffers of pinned memory (`PinnedBuffers`, at most 8 GiB),
+  which the GPU reads and writes. The `Inference` sink names that pool as the provider of its input buffers
+  (`ExecutablePipelineStage::getInputBufferProvider`), so the pipeline in front writes the values into it. The source attaches the
+  pinned buffer of an output to its row as a child buffer.
 - TensorRT reads the values of a shape tensor on the host in each run and frees GPU memory for it, which waits for the whole GPU. NES
   refuses an engine with such an input.
 
