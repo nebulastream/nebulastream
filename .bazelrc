@@ -117,6 +117,18 @@ test:ubsan --run_under=//bazel:with_symbolizer --test_tag_filters=-large,-no_ubs
 
 test --test_output=errors
 
+# --- Undo recordings (--config=record, bazel/undo/record.sh) ------------------------------------------------------------
+# Runs the tests under Undo's live-record, locally (Undo is installed here, not on the workers), without the cache and
+# with a long timeout: a test binary itself, in script tests NebulaStream's binaries (NES_RECORD selects them). Saves on an
+# abnormal exit (NES_RECORD_SAVE_ON, live-record's --save-on). The recordings: bazel-testlogs/<package>/<test>/
+# test.outputs/recordings/. Needs UNDO_HOME: test:record --test_env=UNDO_HOME=<dir> in user.bazelrc.
+#   bazel test --config=remote --config=record //nes-common:VersionTest
+#   bazel test --config=remote --config=asan --config=record --test_env=NES_RECORD=NES_WORKER \
+#     --test_env=NES_RECORD_SAVE_ON=error,signal:SIGTERM --test_arg=--filter --test_arg='bad grpc' //nes-single-node-worker:worker-offline-test
+test:record --run_under=//bazel/undo:record --strategy=TestRunner=local --nocache_test_results
+test:record --nozip_undeclared_test_outputs --test_timeout=3600 --test_env=UNDO_HOME --test_env=NES_RECORD
+test:record --test_env=NES_RECORD_SAVE_ON
+
 # --- Coverage (bazel coverage), as the CI's CODE_COVERAGE: clang's source-based coverage of NebulaStream's C++ code ----
 # One lcov report of all tests (bazel-out/_coverage/_coverage_report.dat), converted with llvm-cov. Not the Rust crates
 # (the CI's coverage has none): rustc's coverage uses rustc's LLVM, whose profile data clang's runtime cannot read; with

@@ -101,6 +101,7 @@ def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verb
         native.exports_files(files, visibility = ["//visibility:public"])
     files += [d for d in data if d not in files]
     data = files + [
+        "//bazel/undo:wrap.bash",
         BATS_LIB,
         LINKED_BATS_LIB,
         "@bats",

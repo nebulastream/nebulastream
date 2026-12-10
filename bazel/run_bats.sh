@@ -37,6 +37,15 @@ for variable in NES_WORKER NES_CLI NES_REPL NES_REPL_EMBEDDED NES_SYSTEST NES_BA
         export "$variable=$(absolute "${!variable}")"
     fi
 done
+# Under --config=record (bazel/undo/record.sh): the binaries through live-record.
+if [ -n "${NES_RECORD_LIVE_RECORD:-}" ]; then
+    source "$root/bazel/undo/wrap.bash"
+    for variable in NES_WORKER NES_CLI NES_REPL NES_REPL_EMBEDDED NES_SYSTEST NEBULASTREAM; do
+        if [ -n "${!variable:-}" ]; then
+            export "$variable=$(nes_record_wrap "$variable" "${!variable}")"
+        fi
+    done
+fi
 export NES_DIR="$root"
 export NES_TEST_TMP_DIR="$TEST_TMPDIR/test-tmp"
 mkdir -p "$NES_TEST_TMP_DIR"

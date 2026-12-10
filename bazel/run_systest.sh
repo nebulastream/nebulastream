@@ -38,7 +38,13 @@ if [ -n "${NES_LARGE_FILES:-}" ]; then
     data=(--data "$dir")
 fi
 
-exec nes-systests/systest/systest \
+systest=nes-systests/systest/systest
+# Under --config=record (bazel/undo/record.sh): systest through live-record.
+if [ -n "${NES_RECORD_LIVE_RECORD:-}" ]; then
+    source bazel/undo/wrap.bash
+    systest=$(nes_record_wrap NES_SYSTEST "$PWD/$systest")
+fi
+exec "$systest" \
     -t "$test_file" \
     "${data[@]}" \
     --workingDir="$TEST_TMPDIR/working-dir" \
