@@ -59,8 +59,8 @@ string_flag(
     values = ["Debug", "RelWithDebInfo", "Release", "Benchmark"],
 )
 
-# Sanitizer, for the build info and the Rust toolchains with a sanitized standard library (bazel/rust; the flags are set
-# by the sanitizer variants of the tests, bazel/sanitizers.bzl). Not for the exec configuration: the tools of the build stay uninstrumented.
+# Sanitizer, for the build info and the Rust toolchains with a sanitized standard library (bazel/rust; set by
+# --config=asan|tsan|ubsan in .bazelrc, with the compiler and linker flags).
 string_flag(
     name = "sanitizer",
     build_setting_default = "none",
@@ -191,4 +191,11 @@ sh_binary(
     name = "lcov_merger",
     srcs = ["lcov_merger.sh"],
     data = ["@bazel_tools//tools/test:lcov_merger"],
+)
+
+# The test runner of the sanitizer configs: llvm-symbolizer on the PATH (with_symbolizer.sh).
+sh_binary(
+    name = "with_symbolizer",
+    srcs = ["with_symbolizer.sh"],
+    data = ["@llvm_distribution//:bin/llvm-symbolizer"],
 )

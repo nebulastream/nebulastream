@@ -16,7 +16,6 @@ load("@crates//:defs.bzl", "all_crate_deps")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_rust//rust:defs.bzl", "rust_library")
 load("//bazel:cxx_bridge.bzl", "cxx_bridge")
-load("//bazel:sanitizers.bzl", "sanitizer_variants")
 load("//bazel:tests.bzl", "rust_test")
 
 package(default_visibility = ["//visibility:public"])
@@ -40,7 +39,7 @@ rust_test(
     # Under bazel coverage, the C++ code that the test links is instrumented and writes a profile, which rules_rust's
     # coverage collection reads with these tools. rules_rust sets them only for a toolchain with profiler_builtins,
     # which the coverage toolchain of bazel/rust leaves out; the tools are those of the C++ toolchain, which
-    # instrumented the code. Unused outside coverage (not a select: sanitizer_variants copies env and data).
+    # instrumented the code. Unused outside coverage.
     env = {
         "RUST_LLVM_COV": "$(rlocationpath @llvm_distribution//:bin/llvm-cov)",
         "RUST_LLVM_PROFDATA": "$(rlocationpath @llvm_distribution//:bin/llvm-profdata)",
@@ -66,5 +65,3 @@ cc_library(
     ],
 )
 
-# The sanitizer variants of the tests above (bazel/sanitizers.bzl).
-sanitizer_variants()

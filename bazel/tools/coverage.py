@@ -19,7 +19,7 @@
                                                        # suites (-vm, in Firecracker VMs: only with --config=remote)
 
 The Docker suites' binaries run in containers: run_bats.sh gives them a profile file in their working directory (a bind
-mount) and collects the profiles. As the CI's coverage build, without the sanitizer variants and the large systests
+mount) and collects the profiles. As the CI's coverage build, without the large systests
 (.bazelrc: coverage --test_tag_filters).
 
 bazel coverage (.bazelrc: instrumentation, the combined lcov report) runs the tests; this script filters the report as

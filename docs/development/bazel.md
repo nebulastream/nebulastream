@@ -59,7 +59,7 @@ Install [bazelisk](https://github.com/bazelbuild/bazelisk) as `bazel`. It downlo
 ```bash
 bazel test //...                      # build everything, run all tests
 bazel build //nes-common              # one target
-bazel test //nes-common:VersionTest-asan   # a test under ASan
+bazel test --config=asan //nes-common:VersionTest   # a test under ASan
 ```
 
 Bazel downloads every tool itself: clang (LLVM 22.1.2), the mold linker, a sysroot with glibc 2.28, the Rust nightly
@@ -73,7 +73,7 @@ The build types of the CMake presets are configs (see `.bazelrc`); the sanitizer
 |---|---|
 | `CMAKE_BUILD_TYPE=Debug` | (default) |
 | `RelWithDebInfo`, `Release`, `Benchmark` | `--config=relwithdebinfo`, `--config=release`, `--config=benchmark` |
-| `NES_SANITIZER=address`, `undefined`, `thread` | the targets `<test>-asan`, `<test>-ubsan`, `<test>-tsan` |
+| `USE_SANITIZER=address`, `undefined`, `thread` | `--config=asan`, `--config=ubsan`, `--config=tsan` |
 | `NES_LOG_LEVEL=...` | `--//bazel:log_level=...` |
 
 The sanitizers reach all C and C++ code, the libraries and libc++ included. Under ASan and TSan, Rust code is
@@ -82,20 +82,13 @@ instrumented too, with Rust's standard library built from source with the same s
 tests use the CI's settings: the TSan suppressions of `.github/.env/tsan_suppressions.txt`, and no leak detection under
 ASan. A test with a sanitizer report fails.
 
-`bazel/sanitizers.bzl` adds the variants: `sanitizer_variants()`, at the end of every BUILD file with tests, adds
-`<test>-asan`, `<test>-tsan` and `<test>-ubsan` for each test that is not manual (as the CI runs every test but the
-Docker Compose ones under each sanitizer). A variant builds the test and its data through a transition (compiler and
-linker flags, `//bazel:sanitizer`) into its own output directory: the plain tests, the variants and every build type
-coexist, without rebuilding when one switches. The variants are manual; a test suite per sanitizer collects them, per
-package and for all packages (`TEST_PACKAGES` in `bazel/sanitizers.bzl`):
+The sanitizers are configs, as CMake's `USE_SANITIZER`: `--config=asan`, `--config=tsan`, `--config=ubsan` (`.bazelrc`).
+The CI builds them as RelWithDebInfo, so add `--config=relwithdebinfo`. Which tests run under which sanitizer in CI is
+the test plan's decision (`bazel/ci/test_plan.yaml`):
 
 ```bash
-bazel test --config=remote //bazel/sanitizers:tsan                    # every test under TSan
-bazel test --config=remote //nes-systests:asan                        # one package under ASan
-bazel test --config=remote --config=release //bazel/sanitizers:ubsan  # with a build type
+bazel test --config=remote --config=tsan --config=relwithdebinfo //nes-nautilus/...
 ```
-
-A new package with tests calls `sanitizer_variants()` at the end of its BUILD file and joins `TEST_PACKAGES`.
 
 `--config=arm64` builds for Linux on 64-bit ARM on an x86_64 machine. The toolchain has an aarch64 sysroot (glibc
 2.28), and `bazel/runtimes.bzl` builds compiler-rt and libunwind for aarch64 from the LLVM sources. The binaries do not
