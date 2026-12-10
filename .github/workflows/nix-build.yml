@@ -74,7 +74,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version=0.14.0
+          version=0.21.0
           case "$(uname -m)" in
             x86_64) target=x86_64-unknown-linux-musl ;;
             aarch64) target=aarch64-unknown-linux-musl ;;
