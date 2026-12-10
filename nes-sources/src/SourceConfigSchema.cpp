@@ -47,13 +47,8 @@
 namespace NES
 {
 
-PhysicalSourceBuilder::PhysicalSourceBuilder(
-    GeneralSourceConfig generalSourceConfig,
-    PluginSourceConfiguration sourcePluginConfig,
-    InputFormatterDescriptor inputFormatterPluginConfig)
-    : generalSourceConfig(std::move(generalSourceConfig))
-    , sourcePluginConfig(std::move(sourcePluginConfig))
-    , inputFormatterPluginConfig(std::move(inputFormatterPluginConfig))
+PhysicalSourceBuilder::PhysicalSourceBuilder(GeneralSourceConfig generalSourceConfig, PluginSourceConfiguration sourcePluginConfig)
+    : generalSourceConfig(std::move(generalSourceConfig)), sourcePluginConfig(std::move(sourcePluginConfig))
 {
 }
 
@@ -68,7 +63,6 @@ std::expected<SourceDescriptor, Exception> PhysicalSourceBuilder::build(
         this->generalSourceConfig.host,
         this->generalSourceConfig.maxInflightBuffers,
         std::move(this->sourcePluginConfig),
-        std::move(this->inputFormatterPluginConfig),
         std::move(logicalSourceName)};
 }
 

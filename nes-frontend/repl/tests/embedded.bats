@@ -189,9 +189,11 @@ EOF
 SINK(VOID)
   Join(INNER_JOIN, ID = ID2)
     WATERMARK_ASSIGNER(Event time)
-      SOURCE(STREAM)
+      INPUT_FORMATTER(CSV)
+        SOURCE(STREAM)
     WATERMARK_ASSIGNER(Event time)
-      SOURCE(STREAM2)
+      INPUT_FORMATTER(CSV)
+        SOURCE(STREAM2)
 EOF
 )"
 
@@ -209,13 +211,15 @@ SINK(VOID)
 0:
 SINK(NETWORK)
   WATERMARK_ASSIGNER(Event time)
-    SOURCE(STREAM)
+    INPUT_FORMATTER(CSV)
+      SOURCE(STREAM)
 
 
 1:
 SINK(NETWORK)
   WATERMARK_ASSIGNER(Event time)
-    SOURCE(STREAM2)
+    INPUT_FORMATTER(CSV)
+      SOURCE(STREAM2)
 EOF
 )"
 
@@ -246,6 +250,8 @@ EOF
                  Join(INNER_JOIN, ID = ID2)
                ┌──────────────┴───────────────┐
 WATERMARK_ASSIGNER(Event time) WATERMARK_ASSIGNER(Event time)
+               │                              │
+     INPUT_FORMATTER(CSV)           INPUT_FORMATTER(CSV)
               ┌┘                             ┌┘
        SOURCE(STREAM)                SOURCE(STREAM2)
 EOF
@@ -270,6 +276,8 @@ SOURCE(NETWORK) SOURCE(NETWORK)
                │
 WATERMARK_ASSIGNER(Event time)
                │
+     INPUT_FORMATTER(CSV)
+               │
         SOURCE(STREAM)
 
 
@@ -278,6 +286,8 @@ WATERMARK_ASSIGNER(Event time)
         SINK(NETWORK)
                │
 WATERMARK_ASSIGNER(Event time)
+               │
+     INPUT_FORMATTER(CSV)
                │
        SOURCE(STREAM2)
 EOF

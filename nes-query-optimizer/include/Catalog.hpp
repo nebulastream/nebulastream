@@ -85,6 +85,7 @@ public:
 
     /// Source catalog
     [[nodiscard]] virtual std::unordered_set<SourceDescriptor> resolveSource(const Identifier& name) const = 0;
+    [[nodiscard]] virtual InputFormatterDescriptor getInputFormatter(PhysicalSourceId id) const = 0;
     virtual SourceDescriptor createAnonymousSource(
         ConnectorKind kind,
         Schema<UnqualifiedUnboundField, Ordered> schema,

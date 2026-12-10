@@ -144,8 +144,7 @@ std::expected<SourceDescriptor, ErrorInfo> bindSourceStatements(const std::strin
             }
             try
             {
-                PhysicalSourceBuilder builder{
-                    std::move(phys->generalSourceConfig), std::move(phys->pluginSourceConfig), std::move(phys->pluginInputFormatterConfig)};
+                PhysicalSourceBuilder builder{std::move(phys->generalSourceConfig), std::move(phys->pluginSourceConfig)};
                 auto created
                     = std::move(builder).build(INITIAL_PHYSICAL_SOURCE_ID, *logicalSource->second.getSchema(), phys->logicalSourceName);
                 if (!created.has_value())

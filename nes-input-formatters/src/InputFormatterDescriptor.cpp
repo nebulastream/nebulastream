@@ -23,6 +23,7 @@
 #include <Util/Any.hpp>
 #include <Util/Reflection.hpp>
 #include <fmt/format.h>
+#include <rfl/json.hpp>
 #include <ErrorHandling.hpp>
 #include <InputFormatterConfigRegistry.hpp>
 
@@ -45,6 +46,11 @@ const Identifier& InputFormatterDescriptor::getInputFormatterType() const
     return inputFormatterType;
 }
 
+bool InputFormatterDescriptor::isNative() const
+{
+    return inputFormatterType == Identifier::parse("NATIVE");
+}
+
 const ExplicitAny& InputFormatterDescriptor::getConfig() const
 {
     return config;
@@ -55,6 +61,13 @@ InputFormatterDescriptor::InputFormatterDescriptor(Identifier inputFormatterType
 {
 }
 
+bool operator==(const InputFormatterDescriptor& lhs, const InputFormatterDescriptor& rhs)
+{
+    const ReflectionContext context;
+    return lhs.inputFormatterType == rhs.inputFormatterType
+        && rfl::json::write(*context.reflect(lhs)) == rfl::json::write(*context.reflect(rhs));
+}
+
 std::ostream& operator<<(std::ostream& out, const InputFormatterDescriptor& inputFormatterDescriptor)
 {
     return out << fmt::format("InputFormatterDescriptor(type: {})", inputFormatterDescriptor.getInputFormatterType());
@@ -63,7 +76,7 @@ std::ostream& operator<<(std::ostream& out, const InputFormatterDescriptor& inpu
 Reflected Reflector<InputFormatterDescriptor>::operator()(
     const InputFormatterDescriptor& inputFormatterDescriptor, const ReflectionContext& context) const
 {
-    if (inputFormatterDescriptor.getInputFormatterType() == Identifier::parse("NATIVE"))
+    if (inputFormatterDescriptor.isNative())
     {
         return context.reflect(
             ReflectedInputFormatterDescriptor{.inputFormatterType = inputFormatterDescriptor.inputFormatterType, .config = Reflected{}});
