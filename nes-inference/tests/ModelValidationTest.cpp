@@ -14,6 +14,9 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <fstream>
+
+#include <unistd.h>
 
 #include <fmt/format.h>
 #include <gtest/gtest.h>
@@ -251,6 +254,30 @@ TEST_F(ModelValidationTest, RejectsFloat32FieldsForNonFloat32OrSeveralTensors)
             multiTypedPath(),
             ModelSchema{.inputs = fields(2, DataType::Type::FLOAT32), .outputs = varsizedFields({"masked_sum", "shifted_ids"})}),
         ErrorCode::CannotLoadModel);
+}
+
+TEST_F(ModelValidationTest, ChecksModelsOnTheGpu)
+{
+    const auto engine = std::filesystem::temp_directory_path() / fmt::format("nes-model-validation-test-{}.plan", ::getpid());
+    std::ofstream(engine) << "engine";
+    const ModelSchema varSized{
+        .inputs = singleField("blob_in", dt(DataType::Type::VARSIZED)), .outputs = singleField("blob_out", dt(DataType::Type::VARSIZED))};
+    const ModelSchema floats{.inputs = fields(100, DataType::Type::FLOAT32), .outputs = fields(100, DataType::Type::FLOAT32)};
+    const ModelExecution gpu{.device = "GPU", .concurrentCalls = 1, .precision = "FP32", .shapes = ""};
+    auto withShapes = gpu;
+    withShapes.shapes = "blob:1,2,3";
+
+    /// The input of the model has a fixed shape and needs no range. An engine is only read when a query starts.
+    EXPECT_EQ(RegisteredModel::create("identity", identityPath(), varSized, gpu).getExecution(), gpu);
+    EXPECT_NO_THROW(RegisteredModel::create("engine", engine, varSized, gpu));
+
+    EXPECT_THROW(RegisteredModel::create("float-fields", identityPath(), floats, gpu), Exception);
+    EXPECT_THROW(RegisteredModel::create("unknown-input", identityPath(), varSized, withShapes), Exception);
+    EXPECT_THROW(RegisteredModel::create("engine-with-shapes", engine, varSized, withShapes), Exception);
+    EXPECT_THROW(RegisteredModel::create("engine-on-cpu", engine, varSized), Exception);
+    EXPECT_THROW(
+        RegisteredModel::create("saved-model", std::filesystem::path(INFERENCE_TEST_DATA) / "tiny_savedmodel", varSized, gpu), Exception);
+    std::filesystem::remove(engine);
 }
 
 TEST_F(ModelValidationTest, ParsesShapeRanges)

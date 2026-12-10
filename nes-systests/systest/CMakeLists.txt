@@ -122,8 +122,9 @@ endif ()
 # Group exclude lists for systest invocations. The Inference group requires the OpenVINO converter;
 # when ENABLE_INFERENCE_TESTS is OFF (e.g. `ovc` not in PATH) we exclude it
 # so the .test files in nes-systests/inference/ are skipped at runtime.
-set(SYSTEST_EXCLUDE_GROUPS large)
-set(SYSTEST_EXCLUDE_GROUPS_COMPILER large CompilationIntensive)
+# The GPU group needs an NVIDIA GPU with TensorRT 10 and the CUDA 12 runtime on the library path.
+set(SYSTEST_EXCLUDE_GROUPS large GPU)
+set(SYSTEST_EXCLUDE_GROUPS_COMPILER large CompilationIntensive GPU)
 if (NOT ENABLE_INFERENCE_TESTS)
     list(APPEND SYSTEST_EXCLUDE_GROUPS Inference)
     list(APPEND SYSTEST_EXCLUDE_GROUPS_COMPILER Inference)

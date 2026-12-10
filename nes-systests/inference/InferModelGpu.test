@@ -1,0 +1,27 @@
+# name: inference/InferModelGpu.test
+# description: A model on the GPU ('GPU' AS DEVICE): the plan is cut at the model operator into an Inference sink and source, and
+# the source runs the model with TensorRT. tiny_multi_typed.onnx takes input_ids and attention_mask (i64 [batch, seq]) and returns
+# masked_sum (f32 [batch, 1], the sum of the ids under the mask) and shifted_ids (i64 [batch, seq], the ids + 1). The rows have
+# sequence lengths 3 and 5, so the engine needs a range for the sequence length (SHAPES). The results are exact: the same as on the
+# CPU (InferModelMultiTensor.test).
+# groups: [Inference, GPU]
+
+CREATE LOGICAL SOURCE tokens(ids VARSIZED NOT NULL, mask VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR tokens TYPE File;
+ATTACH INLINE
+BQAAAAAAAAAGAAAAAAAAAAcAAAAAAAAA,AQAAAAAAAAABAAAAAAAAAAAAAAAAAAAA
+AQAAAAAAAAACAAAAAAAAAAMAAAAAAAAABAAAAAAAAAAFAAAAAAAAAA==,AQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAABAAAAAAAAAA==
+
+CREATE MODEL multi ('model/tiny_multi_typed.onnx')
+INPUT (input_ids VARSIZED, attention_mask VARSIZED)
+OUTPUT (masked_sum VARSIZED, shifted_ids VARSIZED)
+SET ('GPU' AS DEVICE, 2 AS CONCURRENT_CALLS, 'input_ids:1x1,1x4,1x8;attention_mask:1x1,1x4,1x8' AS SHAPES);
+
+CREATE SINK result(masked_sum VARSIZED NOT NULL, shifted_ids VARSIZED NOT NULL) TYPE File;
+
+SELECT TO_BASE64(masked_sum) AS masked_sum, TO_BASE64(shifted_ids) AS shifted_ids
+FROM MODEL_INFERENCE(multi, (SELECT FROM_BASE64(ids) AS input_ids, FROM_BASE64(mask) AS attention_mask FROM tokens))
+INTO result;
+----
+AAAwQQ==,BgAAAAAAAAAHAAAAAAAAAAgAAAAAAAAA
+AABwQQ==,AgAAAAAAAAADAAAAAAAAAAQAAAAAAAAABQAAAAAAAAAGAAAAAAAAAA==

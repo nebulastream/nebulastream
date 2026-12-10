@@ -283,13 +283,22 @@ PlanOutput SqlPlanner::plan(const std::string_view sql) const
             [](const CreateModelStatement& stmt) -> CoordinatorStatement
             {
                 const auto modelSchema = ModelSchema{.inputs = stmt.inputs, .outputs = stmt.outputs};
-                const auto model = RegisteredModel::create(stmt.name, stmt.path, modelSchema);
+                const auto model = RegisteredModel::create(
+                    stmt.name,
+                    stmt.path,
+                    modelSchema,
+                    ModelExecution{
+                        .device = stmt.device,
+                        .concurrentCalls = stmt.concurrentCalls.value_or(ModelExecution::DEFAULT_CONCURRENT_CALLS),
+                        .precision = stmt.precision,
+                        .shapes = stmt.shapes});
                 return PlannedCreateModel{
                     .name = model.getName(),
                     .path = model.getPath().string(),
                     .imported = model.getImported(),
                     .inputSchema = model.getSchema().inputs,
                     .outputSchema = model.getSchema().outputs,
+                    .execution = model.getExecution(),
                     .ifNotExists = stmt.ifNotExists,
                 };
             },

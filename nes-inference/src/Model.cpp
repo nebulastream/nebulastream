@@ -43,6 +43,7 @@
 #include <Util/Strings.hpp>
 #include <ErrorHandling.hpp>
 #include <Inference.hpp>
+#include <ModelAccess.hpp>
 
 namespace NES
 {
@@ -73,6 +74,10 @@ struct
     std::optional<Reflected> imported;
     std::optional<Schema<UnqualifiedUnboundField, Ordered>> inputs;
     std::optional<Schema<UnqualifiedUnboundField, Ordered>> outputs;
+    std::optional<std::string> device;
+    std::optional<uint64_t> concurrentCalls;
+    std::optional<std::string> precision;
+    std::optional<std::string> shapes;
 };
 }
 
@@ -286,12 +291,17 @@ Reflected Reflector<RegisteredModel>::operator()(const RegisteredModel& model, c
             .path = std::make_optional(model.getPath().string()),
             .imported = std::make_optional(Reflector<ImportedModel>{}(model.getImported(), context)),
             .inputs = std::make_optional(model.getSchema().inputs),
-            .outputs = std::make_optional(model.getSchema().outputs)});
+            .outputs = std::make_optional(model.getSchema().outputs),
+            .device = std::make_optional(model.getExecution().device),
+            .concurrentCalls = std::make_optional(model.getExecution().concurrentCalls),
+            .precision = std::make_optional(model.getExecution().precision),
+            .shapes = std::make_optional(model.getExecution().shapes)});
 }
 
 RegisteredModel Unreflector<RegisteredModel>::operator()(const Reflected& rfl, const ReflectionContext& context) const
 {
-    auto [name, path, imported, inputs, outputs] = context.unreflect<detail::ReflectedRegisteredModel>(rfl);
+    auto [name, path, imported, inputs, outputs, device, concurrentCalls, precision, shapes]
+        = context.unreflect<detail::ReflectedRegisteredModel>(rfl);
     if (!name.has_value() || !path.has_value() || !imported.has_value() || !inputs.has_value() || !outputs.has_value())
     {
         throw CannotDeserialize("Failed to deserialize RegisteredModel");
@@ -304,14 +314,104 @@ RegisteredModel Unreflector<RegisteredModel>::operator()(const Reflected& rfl, c
         std::move(name).value(),
         std::filesystem::path(std::move(path).value()),
         context.unreflect<ImportedModel>(imported.value()),
-        std::move(schema)};
+        std::move(schema),
+        ModelExecution{
+            .device = device.value_or("CPU"),
+            .concurrentCalls = concurrentCalls.value_or(ModelExecution::DEFAULT_CONCURRENT_CALLS),
+            .precision = precision.value_or("FP32"),
+            .shapes = shapes.value_or("")}};
 }
 
-RegisteredModel RegisteredModel::create(std::string name, std::filesystem::path path, ModelSchema schema)
+namespace
+{
+/// A model on the GPU runs on TensorRT: from an engine file (.plan), or from an .onnx file, for whose dynamic inputs it needs a range.
+void validateGpuModel(
+    const std::string& name, const std::filesystem::path& path, const ModelSchema& schema, const ModelExecution& execution)
+{
+    const auto isVarSized = [](const auto& field) { return field.getDataType().type == DataType::Type::VARSIZED; };
+    if (!std::ranges::all_of(schema.inputs, isVarSized) || !std::ranges::all_of(schema.outputs, isVarSized))
+    {
+        throw CannotLoadModel("Model '{}': on the GPU, all fields must be VARSIZED (one per tensor)", name);
+    }
+    if (path.extension() != ".onnx" && path.extension() != ".plan")
+    {
+        throw CannotLoadModel("Model '{}': a model on the GPU is an .onnx file or a TensorRT engine (.plan), not {}", name, path);
+    }
+    if (path.extension() == ".plan" && (execution.precision != ModelExecution{}.precision || !execution.shapes.empty()))
+    {
+        throw CannotLoadModel("Model '{}': PRECISION and SHAPES are fixed in a TensorRT engine (.plan)", name);
+    }
+}
+
+void validateShapeRanges(const std::string& name, const std::vector<TensorSpec>& inputs, const std::string& shapes)
+{
+    const auto ranges = shapes.empty() ? std::vector<ShapeRange>{} : [&]
+    {
+        auto parsed = parseShapeRanges(shapes);
+        if (!parsed)
+        {
+            throw CannotLoadModel("Model '{}' option SHAPES: {}", name, parsed.error());
+        }
+        return std::move(*parsed);
+    }();
+    for (const auto& range : ranges)
+    {
+        const auto input = std::ranges::find(inputs, range.tensor, &TensorSpec::name);
+        if (input == inputs.end())
+        {
+            throw CannotLoadModel(
+                "Model '{}' option SHAPES: no input '{}', the model has: {}",
+                name,
+                range.tensor,
+                fmt::join(inputs | std::views::transform(&TensorSpec::toString), ", "));
+        }
+        const auto fits = [&](const std::vector<int64_t>& shape)
+        {
+            return std::ranges::equal(
+                input->shape,
+                shape,
+                [](const int64_t extent, const int64_t given) { return extent == DynamicDimension || extent == given; });
+        };
+        if (!fits(range.smallest) || !fits(range.typical) || !fits(range.largest))
+        {
+            throw CannotLoadModel("Model '{}' option SHAPES: the shapes do not fit the input {}", name, input->toString());
+        }
+    }
+    for (const auto& input : inputs)
+    {
+        if (!input.isStatic() && !std::ranges::contains(ranges, input.name, &ShapeRange::tensor))
+        {
+            throw CannotLoadModel(
+                "Model '{}': on the GPU, the input {} needs a range, e.g. SET ('{}:smallest,typical,largest' AS SHAPES)",
+                name,
+                input.toString(),
+                input.name);
+        }
+    }
+}
+}
+
+RegisteredModel RegisteredModel::create(std::string name, std::filesystem::path path, ModelSchema schema, ModelExecution execution)
 {
     if (!std::filesystem::exists(path))
     {
         throw InvalidStatement("Model path does not exist: {}", path);
+    }
+
+    const bool onGpu = execution.onGpu();
+    if (onGpu)
+    {
+        validateGpuModel(name, path, schema, execution);
+    }
+    if (path.extension() == ".plan")
+    {
+        if (!onGpu)
+        {
+            throw CannotLoadModel("Model '{}': a TensorRT engine (.plan) runs on the GPU only ('GPU' AS DEVICE)", name);
+        }
+        /// Only TensorRT on a GPU can read an engine. The worker checks it against the declared fields when the query starts.
+        return {
+            std::move(name), std::move(path), detail::ModelAccess::makeImported({}, {}, {}, {}), std::move(schema), std::move(execution)};
     }
 
     /// Coordinator-side: only import the model — signature is scraped during
@@ -382,8 +482,12 @@ RegisteredModel RegisteredModel::create(std::string name, std::filesystem::path 
     };
     validateSide(schema.inputs, imported->getInputs(), "input");
     validateSide(schema.outputs, imported->getOutputs(), "output");
+    if (onGpu)
+    {
+        validateShapeRanges(name, imported->getInputs(), execution.shapes);
+    }
 
-    return {std::move(name), std::move(path), std::move(*imported), std::move(schema)};
+    return {std::move(name), std::move(path), std::move(*imported), std::move(schema), std::move(execution)};
 }
 
 std::expected<std::vector<ShapeRange>, std::string> parseShapeRanges(const std::string_view text)

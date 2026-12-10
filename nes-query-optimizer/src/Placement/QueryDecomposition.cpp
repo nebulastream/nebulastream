@@ -24,10 +24,14 @@
 #include <optional>
 #include <ranges>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
+
+#include <fmt/format.h>
+#include <fmt/ranges.h>
 
 #include <Configurations/ConfigLiteral.hpp>
 #include <Configurations/ConfigResolution.hpp>
@@ -37,6 +41,7 @@
 #include <Identifiers/Identifiers.hpp>
 #include <Identifiers/QualifiedIdentifier.hpp>
 #include <Iterators/BFSIterator.hpp>
+#include <Operators/InferModelLogicalOperator.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
@@ -62,8 +67,13 @@
 #include <Catalog.hpp>
 #include <ErrorHandling.hpp>
 #include <InputFormatterDescriptor.hpp>
+#include <Model.hpp>
 #include <NetworkTopology.hpp>
 #include <QueryOptimizerNetworkConfiguration.hpp>
+#include <SinkConfigRegistry.hpp>
+#include <SinkConfigSchemaRegistry.hpp>
+#include <SourceConfigRegistry.hpp>
+#include <SourceConfigSchemaRegistry.hpp>
 
 namespace NES
 {
@@ -234,6 +244,93 @@ LogicalOperator assignOperator(DecompositionContext& context, const LogicalOpera
     return createNetworkChannel(context, assignedChild, childNode, opNode);
 }
 
+/// Resolves `values` against the config schema of the source or sink plugin `type` and instantiates its config struct through the
+/// registries, so that the optimizer does not link the plugin.
+template <typename SchemaRegistry, typename ConfigRegistry>
+ExplicitAny instantiatePluginConfig(const std::string& type, std::vector<LiteralConfigValue> values)
+{
+    const auto schema = SchemaRegistry::instance().getSchema(type);
+    INVARIANT(schema.has_value(), "The {} plugin is not registered", type);
+    auto resolved = toExpected(resolveConfig(Schema<LiteralConfigValue, Ordered>{std::move(values)}, *schema));
+    if (not resolved.has_value())
+    {
+        throw InvalidConfigParameter("{}", resolved.error());
+    }
+    const auto entry = ConfigRegistry::instance().find(type);
+    INVARIANT(entry.has_value(), "The {} plugin has no config entry", type);
+    return unwrapOrThrow(entry->instantiate(InstantiatedConfig{std::move(resolved).value()}));
+}
+
+/// Position of a field among the fields of the buffers.
+uint64_t fieldPosition(const Schema<UnqualifiedUnboundField, Ordered>& fields, const Identifier& name)
+{
+    const auto found = std::ranges::find_if(fields, [&](const auto& field) { return *field.getFullyQualifiedName().begin() == name; });
+    INVARIANT(found != std::ranges::end(fields), "Model operator reads or writes field {}, which its buffers do not hold", name);
+    return static_cast<uint64_t>(std::ranges::distance(std::ranges::begin(fields), found));
+}
+
+/// Replaces a model operator whose model runs on the GPU by an `Inference` sink and source on its node. The sink becomes a plan of its
+/// own, and the source takes the operator's place in the current plan. The buffers in between hold the fields of the child and the slots
+/// of the outputs, which the source fills in.
+LogicalOperator splitInferModelOperator(DecompositionContext& context, const TypedLogicalOperator<InferModelLogicalOperator>& infer)
+{
+    static const std::string InferenceType = "Inference";
+    const auto child = infer->getChild();
+    const auto node = getPlacementFor(infer);
+    const auto fields = infer.getTraitSet().get<FieldOrderingTrait>()->getOrderedFields();
+    const auto& model = infer->getModel();
+    const auto& execution = model.getExecution();
+    const auto positions = [&](const Schema<UnqualifiedUnboundField, Ordered>& modelFields)
+    {
+        return fmt::format(
+            "{}",
+            fmt::join(
+                modelFields
+                    | std::views::transform([&](const auto& field)
+                                            { return fieldPosition(fields, *field.getFullyQualifiedName().begin()); }),
+                ","));
+    };
+    const auto channel = ChannelId(generateUUID()).getRawValue();
+    const auto key = [](std::string_view name) { return QualifiedIdentifier::create(Identifier::parse(std::string{name})); };
+
+    auto sinkConfig = instantiatePluginConfig<SinkConfigSchemaRegistry, SinkConfigRegistry>(InferenceType, {{key("channel"), channel}});
+    const auto childFields = child.getTraitSet().get<FieldOrderingTrait>()->getOrderedFields();
+    const auto sinkDescriptor = context.catalog->createAnonymousSink(
+        ConnectorKind::Internal,
+        std::make_shared<const Schema<UnqualifiedUnboundField, Ordered>>(childFields),
+        GeneralSinkConfig{.host = node},
+        PluginSinkConfiguration{Identifier::parse(InferenceType), std::move(sinkConfig)},
+        OutputFormatterDescriptor::native());
+    /// The sink takes the fields of its child. Its field ordering is the one of the buffers, which also hold the slots of the outputs.
+    auto sinkTraitSet = child.getTraitSet()
+        | std::views::filter([](const auto& trait) { return trait.getTypeInfo() != typeid(FieldOrderingTrait); })
+        | std::ranges::to<TraitSet>();
+    sinkTraitSet.insert(FieldOrderingTrait{fields});
+    context.addPlanToNode(
+        SinkLogicalOperator::create(child, sinkDescriptor)->withTraitSet(std::move(sinkTraitSet)).withInferredSchema(), node);
+
+    std::vector<LiteralConfigValue> sourceValues{
+        {key("channel"), channel},
+        {key("model"), model.getPath().string()},
+        {key("inputs"), positions(model.getSchema().inputs)},
+        {key("outputs"), positions(model.getSchema().outputs)},
+        {key("concurrent_calls"), static_cast<int64_t>(execution.concurrentCalls)},
+        {key("precision"), execution.precision}};
+    if (!execution.shapes.empty())
+    {
+        sourceValues.emplace_back(key("shapes"), execution.shapes);
+    }
+    auto sourceConfig = instantiatePluginConfig<SourceConfigSchemaRegistry, SourceConfigRegistry>(InferenceType, std::move(sourceValues));
+    const auto sourceDescriptor = context.catalog->createAnonymousSource(
+        ConnectorKind::Internal,
+        fields,
+        /// The source keeps the worker's default limit of buffers that no pipeline has taken yet.
+        GeneralSourceConfig{.host = node, .maxInflightBuffers = std::nullopt},
+        PluginSourceConfiguration{Identifier::parse(InferenceType), std::move(sourceConfig)},
+        InputFormatterDescriptor{Identifier::parse("NATIVE"), ExplicitAny{std::any{std::monostate{}}}});
+    return SourceDescriptorLogicalOperator::create(sourceDescriptor)->withTraitSet(infer.getTraitSet());
+}
+
 LogicalOperator decomposePlanRecursive(DecompositionContext& context, const LogicalOperator& op)
 {
     std::vector<LogicalOperator> assignedChildren;
@@ -244,7 +341,17 @@ LogicalOperator decomposePlanRecursive(DecompositionContext& context, const Logi
         assignedChildren.emplace_back(assignOperator(context, op, child));
     }
 
-    return op.withChildren({std::move(assignedChildren)});
+    auto assigned = op.withChildren({std::move(assignedChildren)});
+    if (const auto infer = assigned.tryGetAs<InferModelLogicalOperator>();
+        infer.has_value() && infer.value()->getModel().getExecution().onGpu())
+    {
+        /// The Inference source reads and writes the fields of the buffers in the row layout.
+        INVARIANT(
+            infer.value().getTraitSet().get<MemoryLayoutTypeTrait>()->memoryLayout == MemoryLayoutType::ROW_LAYOUT,
+            "A model operator on the GPU needs the row layout");
+        return splitInferModelOperator(context, infer.value());
+    }
+    return assigned;
 }
 }
 

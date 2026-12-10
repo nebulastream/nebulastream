@@ -280,6 +280,27 @@ struct ShapeRange
 /// for other texts, and if an extent does not grow from the smallest to the largest shape.
 std::expected<std::vector<ShapeRange>, std::string> parseShapeRanges(std::string_view text);
 
+/// Where a model runs (CREATE MODEL ... SET (... AS DEVICE, ...)). On the CPU, the model operator runs in its pipeline, on the worker
+/// threads (OpenVINO). On the GPU, the plan is cut at the operator into an `Inference` sink and source, and the source runs the model with
+/// TensorRT.
+struct ModelExecution
+{
+    static constexpr uint64_t DEFAULT_CONCURRENT_CALLS = 4;
+
+    std::string device = "CPU";
+    /// On the GPU: the most inferences on the GPU at the same time (call slots), spread over the GPUs.
+    uint64_t concurrentCalls = DEFAULT_CONCURRENT_CALLS;
+    /// For the TensorRT engine that NES builds from an .onnx file: "FP32", or "FP16", which is faster, but values can overflow or
+    /// underflow.
+    std::string precision = "FP32";
+    /// For the same engine: the shapes of the inputs with a dynamic extent (see parseShapeRanges).
+    std::string shapes{};
+
+    [[nodiscard]] bool onGpu() const { return device == "GPU"; }
+
+    bool operator==(const ModelExecution&) const = default;
+};
+
 /// A catalog entry: the user-given name and source path together with the
 /// imported model and the validated schema.
 ///
@@ -292,9 +313,15 @@ class RegisteredModel
     std::filesystem::path path;
     ImportedModel imported;
     ModelSchema schema;
+    ModelExecution execution;
 
-    RegisteredModel(std::string name, std::filesystem::path path, ImportedModel importedModel, ModelSchema modelSchema)
-        : name(std::move(name)), path(std::move(path)), imported(std::move(importedModel)), schema(std::move(modelSchema))
+    RegisteredModel(
+        std::string name, std::filesystem::path path, ImportedModel importedModel, ModelSchema modelSchema, ModelExecution execution)
+        : name(std::move(name))
+        , path(std::move(path))
+        , imported(std::move(importedModel))
+        , schema(std::move(modelSchema))
+        , execution(std::move(execution))
     {
     }
 
@@ -302,7 +329,7 @@ class RegisteredModel
     friend struct Unreflector<RegisteredModel>;
 
 public:
-    static RegisteredModel create(std::string name, std::filesystem::path path, ModelSchema schema);
+    static RegisteredModel create(std::string name, std::filesystem::path path, ModelSchema schema, ModelExecution execution = {});
 
     [[nodiscard]] const std::string& getName() const { return name; }
 
@@ -311,6 +338,8 @@ public:
     [[nodiscard]] const ImportedModel& getImported() const { return imported; }
 
     [[nodiscard]] const ModelSchema& getSchema() const { return schema; }
+
+    [[nodiscard]] const ModelExecution& getExecution() const { return execution; }
 
     bool operator==(const RegisteredModel&) const = default;
 };

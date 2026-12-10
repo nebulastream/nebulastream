@@ -208,6 +208,11 @@ struct CreateModelStatement
     Schema<UnqualifiedUnboundField, Ordered> inputs;
     Schema<UnqualifiedUnboundField, Ordered> outputs;
     bool ifNotExists = false;
+    /// SET ('GPU' AS DEVICE, n AS CONCURRENT_CALLS, 'FP16' AS PRECISION, '...' AS SHAPES): where the model runs, see ModelExecution.
+    std::string device = "CPU";
+    std::optional<uint64_t> concurrentCalls;
+    std::string precision = "FP32";
+    std::string shapes;
 };
 
 struct ShowModelsStatement

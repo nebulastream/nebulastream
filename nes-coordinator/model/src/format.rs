@@ -194,13 +194,14 @@ fn worker_table(workers: &[worker::Model]) -> Table {
 
 fn ml_model_table(models: &[ml_model::Model]) -> Table {
     use ml_model::Column::*;
-    let mut t = Table::new([Name, Path, InputSchema, OutputSchema]);
+    let mut t = Table::new([Name, Path, InputSchema, OutputSchema, Execution]);
     for model in models {
         t.row(vec![
             model.name.clone(),
             model.path.clone(),
             json_str(&model.input_schema),
             json_str(&model.output_schema),
+            json_str(&model.execution),
         ]);
     }
     t

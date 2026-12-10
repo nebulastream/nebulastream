@@ -114,6 +114,7 @@ erDiagram
         json input_schema
         json output_schema
         json imported
+        json execution
     }
 ```
 

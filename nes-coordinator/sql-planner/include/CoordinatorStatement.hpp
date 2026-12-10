@@ -192,6 +192,7 @@ struct PlannedCreateModel
     ImportedModel imported;
     Schema<UnqualifiedUnboundField, Ordered> inputSchema;
     Schema<UnqualifiedUnboundField, Ordered> outputSchema;
+    ModelExecution execution;
     bool ifNotExists;
 };
 

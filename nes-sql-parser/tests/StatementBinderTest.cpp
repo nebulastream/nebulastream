@@ -512,6 +512,39 @@ TEST_F(StatementBinderTest, BindCreateModel)
     ASSERT_EQ(created.outputs.size(), 1);
 }
 
+TEST_F(StatementBinderTest, BindCreateModelOptions)
+{
+    const std::string model = "CREATE MODEL identity ('/models/tiny_identity.onnx') INPUT (f1 VARSIZED) OUTPUT (o1 VARSIZED)";
+    const auto onCpu = binder->parseAndBindSingle(model);
+    ASSERT_TRUE(onCpu.has_value()) << onCpu.error().what();
+    EXPECT_EQ(std::get<CreateModelStatement>(*onCpu).device, "CPU");
+
+    const auto onGpu = binder->parseAndBindSingle(
+        model + " SET ('GPU' AS DEVICE, 3 AS CONCURRENT_CALLS, 'FP16' AS PRECISION, 'boxes:1x1x4,1x22x4,1x128x4' AS SHAPES)");
+    ASSERT_TRUE(onGpu.has_value()) << onGpu.error().what();
+    const auto& gpu = std::get<CreateModelStatement>(*onGpu);
+    EXPECT_EQ(gpu.device, "GPU");
+    EXPECT_EQ(gpu.concurrentCalls, 3);
+    EXPECT_EQ(gpu.precision, "FP16");
+    EXPECT_EQ(gpu.shapes, "boxes:1x1x4,1x22x4,1x128x4");
+
+    const auto gpuDefaults = binder->parseAndBindSingle(model + " SET ('GPU' AS DEVICE)");
+    ASSERT_TRUE(gpuDefaults.has_value()) << gpuDefaults.error().what();
+    EXPECT_FALSE(std::get<CreateModelStatement>(*gpuDefaults).concurrentCalls.has_value());
+
+    for (const auto* options :
+         {"'TPU' AS DEVICE",
+          "'GPU' AS DEVICE, 0 AS CONCURRENT_CALLS",
+          "'GPU' AS DEVICE, 'INT8' AS PRECISION",
+          "'GPU' AS DEVICE, 3 AS THREADS",
+          "3 AS CONCURRENT_CALLS",
+          "'FP16' AS PRECISION",
+          "'boxes:1x1x4,1x22x4,1x128x4' AS SHAPES"})
+    {
+        EXPECT_FALSE(binder->parseAndBindSingle(fmt::format("{} SET ({})", model, options)).has_value()) << options;
+    }
+}
+
 TEST_F(StatementBinderTest, BindCreateModelRejectsBackendClause)
 {
     /// OpenVINO is the only inference backend, so there is no BACKEND clause to select one.

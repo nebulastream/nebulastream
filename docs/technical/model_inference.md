@@ -9,6 +9,7 @@ current implementation.
 NebulaStream relies on [OpenVINO](https://docs.openvino.ai/2025/index.html) for model inference.
 Models are converted into the OpenVINO Intermediate Representation (IR) — an XML topology plus a
 binary weights blob — and executed by the OpenVINO runtime on the CPU device.
+A model can also run on a GPU with TensorRT (see [Models on the GPU](#models-on-the-gpu)).
 For every query that contains a `MODEL_INFERENCE(...)` table-valued function,
 NES converts the registered model to IR, instantiates a per-worker-thread
 runtime, and invokes the model once per record.
@@ -182,6 +183,65 @@ There are no batch optimizations. Each tuple is fed in and read out
 individually, even though OpenVINO supports batched inputs in principle —
 this is the most obvious place to optimize next.
 
+## Models on the GPU
+
+By default, a model runs in the pipeline of its operator, on the worker threads (OpenVINO on the CPU). With `'GPU' AS DEVICE`, it runs
+on the GPU with TensorRT:
+
+```sql
+CREATE MODEL on_gpu ('model.onnx') INPUT (...) OUTPUT (...)
+SET ('GPU' AS DEVICE, 3 AS CONCURRENT_CALLS, 'FP16' AS PRECISION, 'boxes:1x1x4,1x22x4,1x128x4' AS SHAPES);
+```
+
+`QueryDecomposition` cuts the plan at the operator into an `Inference` sink and an `Inference` source on the same node. The sink hands
+each buffer to the source through an `InferenceChannel`, without a copy. The source runs the model on each row, writes the outputs into
+their slots of the same buffer and passes the buffer on. A full channel lets the sink vote for backpressure.
+
+The source has no thread of its own. One launch thread (`InferenceLaunchThread`) drives the models of all sources in the process: it
+enqueues the calls and polls them, and it does not wait for the GPU. A call is the inference of one row. `CONCURRENT_CALLS` (default 4)
+is the most calls of a model at the same time. They spread over all GPUs that CUDA shows (`CUDA_VISIBLE_DEVICES` selects them). The
+same number limits the buffers that wait in the channel and in the source.
+
+### TensorRT
+
+The file of a model on the GPU is one of:
+
+- **A `.plan` file**, a serialized TensorRT engine. NES reads it when the query starts. Its tensors map to the declared fields by
+  position. `PRECISION` and `SHAPES` do not apply.
+- **An `.onnx` file.** The worker builds the engine when the query starts, with the ONNX parser and the builder of TensorRT. This can take
+  minutes. The engine goes into `$XDG_CACHE_HOME/nes/tensorrt-engine` (or `~/.cache/nes/tensorrt-engine`), under the content of the file,
+  the options, the TensorRT version and the GPU type, as an engine runs only with those. `PRECISION` is `'FP32'` (the default) or `'FP16'`,
+  which is faster, but values can overflow or underflow. `SHAPES` gives the smallest, the typical and the largest shape of each
+  input with a dynamic extent (other than the batch, which is 1), as `tensor:smallest,typical,largest`, with `;` between the inputs.
+
+All fields must be `VARSIZED`, one per tensor, holding the raw bytes of the tensor. The model file must be reachable by the worker, unlike
+for a model on the CPU.
+
+NES does not link TensorRT. It loads `libnvinfer.so.10`, `libnvonnxparser.so.10` (only to build an engine) and `libcudart.so.12` with
+`dlopen` when a query with a model on the GPU starts. The API headers in `nes-inference/runtime/thirdparty/tensorrt` are of TensorRT 10.9,
+so the libraries must be too. Only the NVIDIA driver must be installed:
+
+- **Fetched by CMake.** With `NES_FETCH_GPU_LIBRARIES` (on by default on Linux x86_64 with an NVIDIA driver, that is, if
+  `/dev/nvidiactl` exists), the configure step downloads the Debian packages `libnvinfer10`, `libnvonnxparsers10` (TensorRT 10.9.0.34)
+  and `cuda-cudart-12-9` (12.9.79) from NVIDIA's CUDA repository, 2 GB in total, and checks their SHA-256. It keeps only the four
+  libraries, in `~/.cache/nes/gpu-libraries` (`$XDG_CACHE_HOME/nes/gpu-libraries` if set, or `NES_GPU_LIBRARY_FETCH_DIR`). This
+  happens once per machine, and all builds share them. NES opens them there by their full path (`openGpuLibrary`). `libnvinfer` opens
+  its builder resource by name and has no RPATH, so `patchelf` gives it the RUNPATH `$ORIGIN`. CMake uses the `patchelf` of the system,
+  or else fetches its static release binary for this step only.
+- **From the library path**, otherwise, for example from these Python packages through `LD_LIBRARY_PATH`.
+
+The systests of the `GPU` group need a GPU, and the default systest runs exclude that group.
+
+A call works as follows (`TensorRtBackend.cpp`):
+
+- Each call slot has a CUDA stream, an event and memory of its own on the GPU and in pinned host memory. A call copies its inputs to
+  the GPU, enqueues the model and the copies of the outputs back, and records the event.
+- Each call slot keeps one execution context per input shape, as a new shape costs milliseconds of CPU time. All contexts of a GPU share
+  the engine's weights.
+- The second run of a context is captured in a CUDA graph, and later runs replay it with one launch.
+- TensorRT reads the values of a shape tensor on the host in each run and frees GPU memory for it, which waits for the whole GPU. NES
+  refuses an engine with such an input.
+
 ## Constraints and known limitations
 
 ### From the importer
@@ -221,7 +281,7 @@ this is the most obvious place to optimize next.
   `--version` output is checked at startup; a mismatch disables model
   import.
 - Model files must be reachable by the process that handles `CREATE MODEL`,
-  not by the workers. The catalog ships the converted IR, not the original
+  not by the workers (except for models on the GPU, whose source reads the file again). The catalog ships the converted IR, not the original
   ONNX, across the wire.
 
 ## Glossary

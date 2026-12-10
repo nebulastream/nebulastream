@@ -66,7 +66,8 @@ pub(crate) mod ffi {
         /// One JSON object in the reflected form of the C++ sink descriptor.
         fn get_sink_descriptor(cx: &PlanningTransaction, name: &str) -> Result<String>;
         fn get_placement_topology(cx: &PlanningTransaction) -> Result<PlacementTopology>;
-        /// One JSON object with the keys `name`, `path`, `imported`, `inputs` and `outputs`.
+        /// One JSON object with the keys `name`, `path`, `imported`, `inputs` and `outputs`, and the keys of where the model runs
+        /// (`device`, `concurrentCalls`, `precision`, `shapes`) that its `CREATE MODEL` set.
         fn get_ml_model(cx: &PlanningTransaction, name: &str) -> Result<String>;
         fn contains_query(cx: &PlanningTransaction, name: &str) -> Result<bool>;
         fn create_anonymous_source(
@@ -200,14 +201,19 @@ pub(crate) fn get_ml_model(cx: &PlanningTransaction, name: &str) -> Result<Strin
                 format!("ml model '{name}' not found"),
             )
         })?;
-        Ok(serde_json::json!({
+        let mut reflected = serde_json::json!({
                 "name": model.name,
                 "path": model.path,
                 "imported": model.imported,
                 "inputs": model.input_schema,
                 "outputs": model.output_schema,
-        })
-        .to_string())
+        });
+        if let (Some(fields), serde_json::Value::Object(execution)) =
+            (reflected.as_object_mut(), model.execution)
+        {
+            fields.extend(execution);
+        }
+        Ok(reflected.to_string())
     })
 }
 

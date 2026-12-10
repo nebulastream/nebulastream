@@ -34,5 +34,6 @@ target_link_libraries(nes-inference PUBLIC nes-data-types nes-schema PRIVATE nes
 target_link_openvino_runtime(nes-inference)
 
 add_subdirectory(runtime)
+add_subdirectory(source)
 
 add_tests_if_enabled(tests)

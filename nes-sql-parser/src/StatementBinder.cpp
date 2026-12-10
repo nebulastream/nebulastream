@@ -265,12 +265,84 @@ public:
             throw FieldAlreadyExists("Field name collision in model output schema {}", outputSchemaExp.error());
         }
 
-        return CreateModelStatement{
+        auto statement = CreateModelStatement{
             .name = fmt::format("{}", modelName),
             .path = modelPath,
             .inputs = std::move(inputSchemaExp).value(),
             .outputs = std::move(outputSchemaExp).value(),
-            .ifNotExists = modelDefAST->ifNotExists() != nullptr};
+            .ifNotExists = modelDefAST->ifNotExists() != nullptr,
+            .device = "CPU",
+            .concurrentCalls = std::nullopt,
+            .precision = "FP32",
+            .shapes = {}};
+        if (modelDefAST->optionsClause() != nullptr)
+        {
+            bindModelOptions(statement, modelDefAST->optionsClause());
+        }
+        return statement;
+    }
+
+    /// SET ('CPU' | 'GPU' AS DEVICE, n AS CONCURRENT_CALLS, 'FP32' | 'FP16' AS PRECISION, '...' AS SHAPES). All but DEVICE apply to a
+    /// model on the GPU only.
+    static void bindModelOptions(CreateModelStatement& statement, AntlrSQLParser::OptionsClauseContext* optionsAST)
+    {
+        static const auto DeviceKey = Identifier::parse("DEVICE");
+        static const auto ConcurrentCallsKey = Identifier::parse("CONCURRENT_CALLS");
+        static const auto PrecisionKey = Identifier::parse("PRECISION");
+        static const auto ShapesKey = Identifier::parse("SHAPES");
+        bool hasGpuOptions = false;
+        for (const auto& [key, value] : bindConfigOptionsWithDuplicates(optionsAST->options->namedConfigExpression()))
+        {
+            const auto* literal = std::get_if<Literal>(&value);
+            const auto* text = literal != nullptr ? std::get_if<std::string>(literal) : nullptr;
+            const bool single = key.size() == 1;
+            if (single && *std::ranges::begin(key) == DeviceKey)
+            {
+                if (text == nullptr || (*text != "CPU" && *text != "GPU"))
+                {
+                    throw InvalidConfigParameter("Model option DEVICE must be 'CPU' or 'GPU'");
+                }
+                statement.device = *text;
+            }
+            else if (single && *std::ranges::begin(key) == ConcurrentCallsKey)
+            {
+                const auto* count = literal != nullptr ? std::get_if<uint64_t>(literal) : nullptr;
+                if (count == nullptr || *count == 0)
+                {
+                    throw InvalidConfigParameter("Model option CONCURRENT_CALLS must be a positive integer");
+                }
+                statement.concurrentCalls = *count;
+                hasGpuOptions = true;
+            }
+            else if (single && *std::ranges::begin(key) == PrecisionKey)
+            {
+                if (text == nullptr || (*text != "FP32" && *text != "FP16"))
+                {
+                    throw InvalidConfigParameter("Model option PRECISION must be 'FP32' or 'FP16'");
+                }
+                statement.precision = *text;
+                hasGpuOptions = true;
+            }
+            else if (single && *std::ranges::begin(key) == ShapesKey)
+            {
+                if (text == nullptr || text->empty())
+                {
+                    throw InvalidConfigParameter("Model option SHAPES must be a text 'tensor:smallest,typical,largest;...'");
+                }
+                statement.shapes = *text;
+                hasGpuOptions = true;
+            }
+            else
+            {
+                throw InvalidConfigParameter(
+                    "Unknown model option {}. A model takes DEVICE, and on the GPU CONCURRENT_CALLS, PRECISION and SHAPES", key);
+            }
+        }
+        if (statement.device != "GPU" && hasGpuOptions)
+        {
+            throw InvalidConfigParameter(
+                "The model options CONCURRENT_CALLS, PRECISION and SHAPES apply to a model on the GPU ('GPU' AS DEVICE)");
+        }
     }
 
     Statement bindCreateStatement(AntlrSQLParser::CreateStatementContext* createAST) const

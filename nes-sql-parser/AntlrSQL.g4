@@ -83,7 +83,8 @@ createQueryDefinition: QUERY ifNotExists? queryName=identifier query;
 
 createModelDefinition: MODEL ifNotExists? modelName=identifier '(' modelPath=STRING ')'
                        INPUT '(' modelInputField (',' modelInputField)* ')'
-                       OUTPUT '(' modelOutputField (',' modelOutputField)* ')';
+                       OUTPUT '(' modelOutputField (',' modelOutputField)* ')'
+                       optionsClause?;
 modelInputField: identifier typeDefinition;
 modelOutputField: identifier typeDefinition;
 

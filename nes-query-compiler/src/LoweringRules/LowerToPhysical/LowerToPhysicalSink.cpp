@@ -21,14 +21,18 @@
 #include <vector>
 
 #include <Functions/FieldAccessPhysicalFunction.hpp>
+#include <Interface/BufferRef/LowerSchemaProvider.hpp>
 #include <LoweringRules/AbstractLoweringRule.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
+#include <Runtime/Execution/OperatorHandler.hpp>
 #include <Traits/FieldMappingTrait.hpp>
 #include <Traits/FieldOrderingTrait.hpp>
 #include <Traits/MemoryLayoutTypeTrait.hpp>
 #include <Util/SchemaFactory.hpp>
 #include <Util/Variant.hpp>
+#include <EmitOperatorHandler.hpp>
+#include <EmitPhysicalOperator.hpp>
 #include <ErrorHandling.hpp>
 #include <LoweringRuleRegistry.hpp>
 #include <PhysicalOperator.hpp>
@@ -127,14 +131,35 @@ LoweringRuleResultSubgraph LowerToPhysicalSink::apply(LogicalOperator logicalOpe
         memoryLayoutType,
         PhysicalOperatorWrapper::PipelineLocation::INTERMEDIATE);
 
+    /// The inference source writes the model's outputs into the buffers, so they also hold the slots of the outputs, in the row
+    /// layout. The outputs are not in the records, thus the emit leaves their slots for the source to fill in.
+    auto parent = wrapper;
+    if (Identifier::parse(sinkDescriptorOpt->getSinkType()) == Identifier::parse("Inference"))
+    {
+        const auto bufferSchema = Schema<QualifiedUnboundField, Ordered>{traitSet.get<FieldOrderingTrait>()->getOrderedFields()};
+        const auto handlerId = getNextOperatorHandlerId();
+        auto emit = std::make_shared<PhysicalOperatorWrapper>(
+            EmitPhysicalOperator(
+                handlerId, LowerSchemaProvider::lowerSchema(conf.operatorBufferSize, bufferSchema, MemoryLayoutType::ROW_LAYOUT)),
+            inputSchemaWithRedirections,
+            bufferSchema,
+            memoryLayoutType,
+            MemoryLayoutType::ROW_LAYOUT,
+            handlerId,
+            std::make_shared<EmitOperatorHandler>(),
+            PhysicalOperatorWrapper::PipelineLocation::EMIT);
+        wrapper->setChildren({emit});
+        parent = emit;
+    }
+
     auto leaves = [&]
     {
         if (childWithLeaf.has_value())
         {
-            wrapper->setChildren({childWithLeaf.value().first});
+            parent->setChildren({childWithLeaf.value().first});
             return std::vector{childWithLeaf.value().second};
         }
-        return std::vector{wrapper};
+        return std::vector{parent};
     }();
 
     /// Creates a physical leaf for each logical leaf. Required, as this operator can have any number of sources.

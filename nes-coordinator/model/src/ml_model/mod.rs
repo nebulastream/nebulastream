@@ -40,6 +40,9 @@ pub struct Model {
     #[serde(skip)]
     #[sea_orm(column_type = "JsonBinary")]
     pub imported: Json,
+    /// Where the model runs (`CREATE MODEL ... SET ('GPU' AS DEVICE, ...)`), `{}` for the defaults (on the CPU).
+    #[sea_orm(column_type = "JsonBinary")]
+    pub execution: Json,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
@@ -67,6 +70,7 @@ mod tests {
         assert_eq!(first.input_schema, req.input_schema);
         assert_eq!(first.output_schema, req.output_schema);
         assert_eq!(first.imported, req.imported);
+        assert_eq!(first.execution, req.execution);
         let second = other.execute(&db).await.unwrap();
         assert_eq!(GetMlModel::all().execute(&db).await.unwrap().len(), 2);
 
