@@ -11,21 +11,28 @@
 # limitations under the License.
 
 """The tests with a known problem, applied where the tests are defined (bazel/tests.bzl). An entry is a label, or a
-prefix of labels ending in *, and the reason; a sanitizer variant has its own label (<test>-asan, -tsan, -ubsan).
+prefix of labels ending in *. These are properties of the tests ("too slow under TSan", "flaky"), so they apply to every
+bazel test, locally too; which configs the CI runs, and which tests for reasons of CI time, is the test plan's decision
+(bazel/ci/test_plan.yaml).
 
-- SKIP: the test is manual (tag skipped): //... leaves it out, naming it still runs it.
-- SLOW: tag slow and the longest timeout (eternal): --test_tag_filters=-slow leaves the slow tests out.
-- FLAKY: flaky = True: Bazel runs a failed test up to three times; a pass after a failure is reported as FLAKY.
+- SKIP: (configs, reason). In the configs listed (debug, release, relwithdebinfo, asan, tsan, ubsan), the test gets the
+  tag no_<config>, which that config's --test_tag_filters leaves out (.bazelrc). An empty list: in no config; the test
+  is manual (tag skipped), //... leaves it out, naming it still runs it.
+- SLOW: reason. Tag slow and the longest timeout (eternal): --test_tag_filters=-slow leaves the slow tests out.
+- FLAKY: reason. flaky = True: Bazel runs a failed test up to three times; a pass after a failure is reported as FLAKY.
 
 Remove an entry once its reason is gone.
 """
 
+# The configs of the no_<config> tags (.bazelrc: test:<config> --test_tag_filters).
+CONFIGS = ["debug", "release", "relwithdebinfo", "asan", "tsan", "ubsan"]
+
+# For example: "//nes-foo/tests:bar": (["tsan"], "longer than its timeout under TSan").
 SKIP = {
-    "//nes-systests:regression/2026-07-23_BenchmarkModeIgnoresGlobalConfiguration-tsan": "its query does not finish within systest's query timeout of 300 s under TSan in an unoptimized build; the CI's TSan build is RelWithDebInfo",
 }
 
 SLOW = {
-    "//nes-nautilus/tests:chained-hashmap-unit-tests-tsan": "about 11 minutes under TSan",
+    "//nes-nautilus/tests:chained-hashmap-unit-tests": "about 11 minutes under TSan",
     "//nes-systests:benchmark/*": "large systests, 23.7 GB of data; more than 30 minutes unoptimized",
     "//nes-systests:formatter/JSON/SIMDJSON": "large systest",
     "//nes-systests:sources/OutofOrder": "large systest",

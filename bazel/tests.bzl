@@ -18,11 +18,14 @@ load("@rules_cc//cc:cc_test.bzl", _cc_test = "cc_test")
 load("@rules_python//python:py_test.bzl", _py_test = "py_test")
 load("@rules_rust//rust:defs.bzl", _rust_test = "rust_test")
 load("@rules_shell//shell:sh_test.bzl", _sh_test = "sh_test")
-load(":test_list.bzl", "FLAKY", "SKIP", "SLOW")
+load(":test_list.bzl", "CONFIGS", "FLAKY", "SKIP", "SLOW")
+
+def _matches(entry, label):
+    return entry == label or (entry.endswith("*") and label.startswith(entry[:-1]))
 
 def _listed(entries, label):
     for entry in entries:
-        if entry == label or (entry.endswith("*") and label.startswith(entry[:-1])):
+        if _matches(entry, label):
             return True
     return False
 
@@ -31,8 +34,15 @@ def test_policy(name, kwargs):
     label = "//%s:%s" % (native.package_name(), name)
     kwargs = dict(kwargs)
     tags = list(kwargs.get("tags", []))
-    if _listed(SKIP, label):
-        tags += [t for t in ["manual", "skipped"] if t not in tags]
+    for entry, (configs, _reason) in SKIP.items():
+        if not _matches(entry, label):
+            continue
+        if not configs:
+            tags += [t for t in ["manual", "skipped"] if t not in tags]
+        for config in configs:
+            if config not in CONFIGS:
+                fail("bazel/test_list.bzl: SKIP of %s names the config %s, not one of %s" % (entry, config, CONFIGS))
+            tags += [] if "no_" + config in tags else ["no_" + config]
     if _listed(SLOW, label):
         tags += [] if "slow" in tags else ["slow"]
         kwargs["timeout"] = "eternal"

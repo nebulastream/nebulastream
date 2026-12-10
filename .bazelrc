@@ -81,6 +81,13 @@ build --@rules_python//python/config_settings:venvs_use_declare_symlink=no
 # --- Build types, as the CMake build types -----------------------------------------------------------------------
 # Debug (the default): all log levels.
 build --//bazel:log_level=TRACE
+# Which tests a config runs, as opt-out tags (as Envoy's .bazelrc): the large systests only in release; no_<config>
+# leaves a test out of one config (no_tsan, no_asan, ...). The last --test_tag_filters wins: a sanitizer config comes
+# after the build type (--config=relwithdebinfo --config=tsan). //... without a config runs every test.
+build:debug --//bazel:build_type=Debug
+test:debug --test_tag_filters=-large,-no_debug
+test:release --test_tag_filters=-no_release
+test:relwithdebinfo --test_tag_filters=-large,-no_relwithdebinfo
 build:release --compilation_mode=opt --copt=-DNO_ASSERT --//bazel:log_level=ERROR --//bazel:build_type=Release
 build:relwithdebinfo --compilation_mode=opt --copt=-g --//bazel:log_level=WARN --//bazel:build_type=RelWithDebInfo
 build:benchmark --compilation_mode=opt --copt=-DNO_ASSERT --copt=-march=native --copt=-mtune=native --copt=-DNES_BENCHMARKS_NATIVE_MODE=1 --//bazel:log_level=LEVEL_NONE --//bazel:build_type=Benchmark

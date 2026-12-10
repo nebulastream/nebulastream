@@ -1,0 +1,53 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# The test plan: which configs run in which CI profile (bazel run //:ci -- <profile>, bazel/tools/ci.py). Test names
+# stay as they are; a config is a set of bazel flags.
+#
+# Which tests a config runs is mostly the config's own tag filter (.bazelrc: e.g. test:tsan --test_tag_filters=
+# -large,-docker,-no_tsan), so --config=tsan selects the same tests locally and in CI. An entry can narrow that with a
+# query in bazel query's language (tags, paths, except, rdeps, ...); without one, it runs //... . The entries of a
+# profile run at the same time, each in its own Bazel server (--output_base), all on Buildbarn: the tail of one config
+# overlaps with the others. Each run is incremental: tests whose inputs did not change come from the cache.
+#
+# The profiles mirror the CI (.github/ci/matrix.yaml, large_test.yml), without the libstdc++ jobs (the Bazel build has
+# libc++ only) and the jobs with special CMake flags (tuple buffer leaks, Nautilus inlining).
+
+# Every config with the CI's log level (default_cmake_flags of matrix.yaml: NES_LOG_LEVEL=DEBUG, also in Release): tests
+# check the workers' log for lines that a lower level compiles out. Without stack traces in the logged exceptions:
+# resolving one reads the binary's debug information, which took longer than tests' timeouts on the Buildbarn workers.
+configs:
+  debug: [--config=debug, --//bazel:log_level=DEBUG, --//bazel:log_stacktrace=false]
+  release: [--config=release, --//bazel:log_level=DEBUG, --//bazel:log_stacktrace=false]
+  relwithdebinfo: [--config=relwithdebinfo, --//bazel:log_level=DEBUG, --//bazel:log_stacktrace=false]
+  # The CI's sanitizer builds are RelWithDebInfo; the sanitizer comes last (its tag filter wins).
+  asan: [--config=relwithdebinfo, --config=asan, --//bazel:log_level=DEBUG, --//bazel:log_stacktrace=false]
+  tsan: [--config=relwithdebinfo, --config=tsan, --//bazel:log_level=DEBUG, --//bazel:log_stacktrace=false]
+  ubsan: [--config=relwithdebinfo, --config=ubsan, --//bazel:log_level=DEBUG, --//bazel:log_stacktrace=false]
+
+profiles:
+  pr:
+    - config: debug
+    - config: release
+      # The large systests run nightly.
+      tests: tests(//...) except attr(tags, "\blarge\b", tests(//...))
+    - config: asan
+    - config: ubsan
+    - config: tsan
+
+  nightly:
+    - config: debug
+    - config: release
+    - config: relwithdebinfo
+    - config: asan
+    - config: ubsan
+    - config: tsan
