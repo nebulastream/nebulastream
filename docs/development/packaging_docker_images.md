@@ -10,6 +10,7 @@ one CMake target per executable plus `package-docker-images-all`, which builds a
 | `package-docker-nes-repl`         | `nebulastream/nes-repl`                           | `nes-repl`               |
 | `package-docker-nes-repl-embedded`| `nebulastream/nes-repl-embedded`                  | `nes-repl-embedded`      |
 | `package-docker-nes-worker`       | `nebulastream/nes-worker`                         | `nes-single-node-worker` |
+| `package-docker-nes-worker-gpu`   | `nebulastream/nes-worker-gpu`                     | `nes-single-node-worker` |
 
 Every image target is named after the image it builds.
 
@@ -39,6 +40,26 @@ registered. When configuring inside the development container, mount the Docker 
 > The binaries are copied into the image, not rebuilt, so they must be ABI compatible with the runtime base
 > image (glibc, libc++ / libstdc++ versions). Binaries built with the NES development image use the expected
 > toolchain.
+
+## Worker for models on the GPU
+
+`nebulastream/nes-worker-gpu` is `nebulastream/nes-worker` plus the libraries that models on the GPU load at runtime
+(TensorRT and the CUDA runtime, 2.6 GB). The target exists only if the build fetched them (`NES_FETCH_GPU_LIBRARIES`, see
+[Model Inference](../technical/model_inference.md#models-on-the-gpu)), that is, on a machine with an NVIDIA driver. The image
+copies them from the directory they were fetched into (`docker/accelerators/GpuLibraries.dockerfile`) and registers them with
+`ldconfig`.
+
+The NVIDIA driver is not in the image. The [NVIDIA Container
+Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/) mounts it and the GPUs into the container:
+
+```shell
+docker run --gpus all -v nes-tensorrt-engines:/home/nes/.cache/nes/tensorrt-engine \
+    nebulastream/nes-worker-gpu:local -- --grpc=0.0.0.0:8080 --data_address=0.0.0.0:9090
+```
+
+The worker builds a TensorRT engine for each `.onnx` model when a query starts, which can take minutes. The volume on
+`/home/nes/.cache/nes/tensorrt-engine` keeps the engines for the next container. Model files must be in the container at the
+path of `CREATE MODEL`.
 
 ## CI
 

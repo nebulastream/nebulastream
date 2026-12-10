@@ -63,3 +63,20 @@ nes_add_docker_image(nes-cli nes-cli)
 nes_add_docker_image(nes-repl nes-repl)
 nes_add_docker_image(nes-repl-embedded nes-repl-embedded)
 nes_add_docker_image(nes-worker nes-single-node-worker)
+
+# The worker with the libraries for models on the GPU, if this build fetched them (NES_FETCH_GPU_LIBRARIES). Its Dockerfile is in
+# docker/accelerators, not in docker/runtime: the hash of the development images covers docker/runtime (scripts/hash_dependencies.sh),
+# and these images do not change the development images.
+if (NES_GPU_LIBRARY_DIR)
+    add_custom_target(package-docker-nes-worker-gpu
+        COMMAND /bin/sh -c
+            "exec \"$1\" build --pull=false --tag \"nebulastream/nes-worker-gpu:\${NES_DOCKER_TAG:-local}\" --build-arg \"NES_IMAGE=nebulastream/nes-worker:\${NES_DOCKER_TAG:-local}\" --build-context \"gpu-libraries=$2\" --file \"$3\" \"$4\""
+            _ "${DOCKER_EXECUTABLE}" "${NES_GPU_LIBRARY_DIR}" "${CMAKE_SOURCE_DIR}/docker/accelerators/GpuLibraries.dockerfile"
+            "${CMAKE_SOURCE_DIR}/docker/accelerators"
+        VERBATIM
+        USES_TERMINAL
+        COMMENT "Building nebulastream/nes-worker-gpu (NES_DOCKER_TAG, default: local)"
+    )
+    add_dependencies(package-docker-nes-worker-gpu package-docker-nes-worker)
+    add_dependencies(package-docker-images-all package-docker-nes-worker-gpu)
+endif ()
