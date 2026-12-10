@@ -12,8 +12,8 @@
 
 # Rust toolchains that Bazel selects before the toolchains of rules_rust (MODULE.bazel), with the tools of the nightly that
 # rules_rust downloads; only the standard library and its flags differ:
-# - a sanitized standard library, built from source (bazel/rust_std.bzl), for the ASan and TSan variants of the tests
-#   (//bazel:sanitizer, bazel/sanitizers.bzl);
+# - a sanitized standard library, built from source (bazel/rust_std.bzl), under --config=asan and --config=tsan
+#   (//bazel:sanitizer);
 # - for coverage (bazel coverage), the prebuilt standard library without profiler_builtins (below).
 
 load("@rules_rust//rust:toolchain.bzl", "rust_stdlib_filegroup", "rust_toolchain")

@@ -16,7 +16,6 @@ load("@crates//:defs.bzl", "aliases", "all_crate_deps")
 load("//bazel:madsim.bzl", "madsim_aliases")
 load("@rules_rust//cargo:defs.bzl", "cargo_build_script")
 load("@rules_rust//rust:defs.bzl", "rust_library")
-load("//bazel:sanitizers.bzl", "sanitizer_variants")
 load("//bazel:tests.bzl", "rust_test")
 
 package(default_visibility = ["//visibility:public"])
@@ -60,5 +59,3 @@ rust_test(
     deps = all_crate_deps(normal_dev = True),
 )
 
-# The sanitizer variants of the tests above (bazel/sanitizers.bzl).
-sanitizer_variants()

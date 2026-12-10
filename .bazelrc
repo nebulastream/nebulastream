@@ -85,13 +85,28 @@ build:release --compilation_mode=opt --copt=-DNO_ASSERT --//bazel:log_level=ERRO
 build:relwithdebinfo --compilation_mode=opt --copt=-g --//bazel:log_level=WARN --//bazel:build_type=RelWithDebInfo
 build:benchmark --compilation_mode=opt --copt=-DNO_ASSERT --copt=-march=native --copt=-mtune=native --copt=-DNES_BENCHMARKS_NATIVE_MODE=1 --//bazel:log_level=LEVEL_NONE --//bazel:build_type=Benchmark
 
-# --- Sanitizers --------------------------------------------------------------------------------------------------
-# Not configs: every test has the variants <test>-asan, <test>-tsan and <test>-ubsan (bazel/sanitizers.bzl), which build
-# it with the sanitizer and the CI's environment, next to the plain test. They are manual; //bazel/sanitizers:<sanitizer>
-# runs all of them. Rust code is instrumented too (-Zsanitizer), with a standard library built from source with the
-# same sanitizer: the toolchains of bazel/rust, which //bazel:sanitizer selects (as CMake's -Zbuild-std,
-# cmake/EnableRust.cmake). The CI's TSan suppressions are in every TSan binary (//bazel:tsan_suppressions); a test with
-# a sanitizer report fails.
+# --- Sanitizers ----------------------------------------------------------------------------------------------------
+# --config=asan|tsan|ubsan, as CMake's USE_SANITIZER: the build with the sanitizer and the tests with the CI's
+# environment (.github/.env/test-<sanitizer>.env). The CI builds them as RelWithDebInfo: add --config=relwithdebinfo
+# (the test plan, bazel/ci/test_plan.yaml, does). Rust code is instrumented too (-Zsanitizer), with a standard library
+# built from source with the same sanitizer: the toolchains of bazel/rust, which //bazel:sanitizer selects (as CMake's
+# -Zbuild-std, cmake/EnableRust.cmake). The CI's TSan suppressions are in every TSan binary (//bazel:tsan_suppressions):
+# they match function names, so the tests run with llvm-symbolizer on the PATH (//bazel:with_symbolizer). Exec tools stay
+# uninstrumented (--copt applies to the target configuration only).
+build:asan --copt=-fsanitize=address --linkopt=-fsanitize=address --//bazel:sanitizer=address
+test:asan --test_env=ASAN_OPTIONS=detect_leaks=0 --run_under=//bazel:with_symbolizer --test_tag_filters=-large,-no_asan
+# Stack traces are prohibitively slow under TSan (CMakeLists.txt); the coordinator's property tests with fewer cases.
+build:tsan --copt=-fsanitize=thread --//bazel:log_stacktrace=false --linkopt=-fsanitize=thread --//bazel:sanitizer=thread
+# The CI runs TSan on the unit tests and systests, not on the Docker suites.
+test:tsan --test_env=PROPTEST_CASES=32 --run_under=//bazel:with_symbolizer --test_tag_filters=-large,-docker,-no_tsan
+# Exceptions as the CI's vcpkg triplets: OpenVINO without the function check (its CPU plugin calls JIT code through
+# function pointers, and -fsanitize=function reads a signature before the target, outside the JIT code's page: a SEGV;
+# openvino-ubsan.cmake), LLVM without the vptr and function checks (LLVM_USE_SANITIZER=Undefined, llvm-ubsan.cmake).
+build:ubsan --copt=-fsanitize=undefined --copt=-fno-sanitize=alignment
+build:ubsan --linkopt=-fsanitize=undefined --linkopt=-fno-sanitize=alignment --//bazel:sanitizer=undefined
+build:ubsan --per_file_copt=external/.archive_with_submodules.openvino/.*@-fno-sanitize=function
+build:ubsan --per_file_copt=external/.llvm_configure.llvm-project/.*@-fno-sanitize=vptr,-fno-sanitize=function
+test:ubsan --run_under=//bazel:with_symbolizer --test_tag_filters=-large,-no_ubsan
 
 test --test_output=errors
 
@@ -105,8 +120,8 @@ test --test_output=errors
 coverage --per_file_copt=^//nes-.*,-.*/rust/.*@-fprofile-instr-generate,-fcoverage-mapping,-fprofile-update=atomic
 coverage --combined_report=lcov
 coverage --experimental_generate_llvm_lcov
-# As the CI's coverage build: no sanitizer variants and no large systests (both part of //...).
-coverage --test_tag_filters=-sanitizer,-large
+# As the CI's coverage build: no large systests.
+coverage --test_tag_filters=-large
 coverage --instrumentation_filter=^//nes-,-^//nes-common/rust/spdlog-bindings:spdlog_bindings$,-^//nes-coordinator/(bridge:coordinator_bridge|controller:|migration:|model:|request-handler:|simulation:),-^//nes-frontend/nebucli:nebucli$,-^//nes-network/network:nes_network$,-^//nes-network/network-bindings:nes_network_bindings$,-^//nes-physical-operators/rust/
 
 # --- clang-tidy ------------------------------------------------------------------------------------------------------

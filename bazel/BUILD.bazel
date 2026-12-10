@@ -14,6 +14,7 @@
 
 load("@bazel_skylib//rules:common_settings.bzl", "bool_flag", "string_flag")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load(":build_info.bzl", "build_info_template")
 
 package(default_visibility = ["//visibility:public"])
@@ -58,8 +59,8 @@ string_flag(
     values = ["Debug", "RelWithDebInfo", "Release", "Benchmark"],
 )
 
-# Sanitizer, for the build info and the Rust toolchains with a sanitized standard library (bazel/rust; the flags are set
-# by the sanitizer variants of the tests, bazel/sanitizers.bzl). Not for the exec configuration: the tools of the build stay uninstrumented.
+# Sanitizer, for the build info and the Rust toolchains with a sanitized standard library (bazel/rust; set by
+# --config=asan|tsan|ubsan in .bazelrc, with the compiler and linker flags).
 string_flag(
     name = "sanitizer",
     build_setting_default = "none",
@@ -184,3 +185,11 @@ exports_files([
     "bats_lib_linked.bash",
     "systest_overhead.bash",
 ])
+
+
+# The test runner of the sanitizer configs: llvm-symbolizer on the PATH (with_symbolizer.sh).
+sh_binary(
+    name = "with_symbolizer",
+    srcs = ["with_symbolizer.sh"],
+    data = ["@llvm_distribution//:bin/llvm-symbolizer"],
+)

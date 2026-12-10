@@ -11,7 +11,6 @@
 # limitations under the License.
 
 load("//bazel:bats.bzl", "nes_bats_test")
-load("//bazel:sanitizers.bzl", "sanitizer_variants")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 
 exports_files([
@@ -78,8 +77,6 @@ exports_files([
     ".github/.env/tsan_suppressions.txt",
 ])
 
-# The sanitizer variants of the tests above (bazel/sanitizers.bzl).
-sanitizer_variants()
 
 # The uv workspace of the connection tests' runner (bazel/conn_test.bzl): `uv run` in the runner container reads them.
 filegroup(
