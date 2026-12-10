@@ -13,7 +13,7 @@
 */
 
 use crate::buggify::buggify;
-use crate::config::{MAX_FAILED_STATUS_REQUESTS, OBSERVATION_WRITE_INTERVAL};
+use crate::config::{MAX_FAILED_STATUS_REQUESTS, MIN_STARTING_DELAY, OBSERVATION_WRITE_INTERVAL};
 use crate::fragment::calls::{Call, Cancelled, InFlightCalls};
 use crate::fragment::transition::{Correction, reconcile};
 use crate::status::{WorkerFragmentState, WorkerStatus};
@@ -31,7 +31,7 @@ use std::mem;
 use std::ops::ControlFlow::{self, Break, Continue};
 use std::time::Duration;
 use tokio::sync::{OnceCell, watch};
-use tokio::time::{Instant, interval};
+use tokio::time::{Instant, sleep_until};
 use tokio_retry2::Retry;
 use tokio_retry2::strategy::FixedInterval;
 use tracing::{debug, error, info, warn};
@@ -51,6 +51,8 @@ pub(crate) struct WorkerLoop<T> {
     ///     a start finds the fragment already accepted by the worker -> after 0
     after: u64,
     observed_at: Option<Instant>,
+    /// The delay before the next round while the worker lists a fragment that has started but does not run yet.
+    starting_delay: Option<Duration>,
     in_flight: InFlightCalls,
 }
 
@@ -67,6 +69,7 @@ impl<T: WorkerClient> WorkerLoop<T> {
             in_flight: InFlightCalls::new(db.clone(), poll_interval),
             after: 0,
             observed_at: None,
+            starting_delay: None,
             addr,
             connect: Box::new(move || connect().boxed()),
             client: OnceCell::new(),
@@ -78,11 +81,11 @@ impl<T: WorkerClient> WorkerLoop<T> {
 
     /// Returns once the catalog-change sender is dropped, or once the worker's row is gone or records the worker as removed.
     pub(crate) async fn run(mut self, mut intent_rx: watch::Receiver<()>) {
-        let mut poll = interval(self.poll_interval);
+        let mut next_round = Instant::now();
         loop {
             tokio::select! {
                 changed = intent_rx.changed() => if changed.is_err() { return; },
-                _ = poll.tick() => {}
+                () = sleep_until(next_round) => {}
                 Some(joined) = self.in_flight.join_next() => match joined {
                     Ok((Call::Start(id), result)) => self.finalize_start(id, result).await,
                     // The next round that still finds the fragment listed repeats a failed stop.
@@ -92,23 +95,25 @@ impl<T: WorkerClient> WorkerLoop<T> {
                     Err(Cancelled) => return,
                 },
             }
-            poll.reset();
-            if self.run_round().await.is_break() {
+            let begun = Instant::now();
+            let Continue(starting) = self.run_round().await else {
                 return;
-            }
+            };
+            next_round = begun + self.next_delay(starting);
         }
     }
 
-    async fn run_round(&mut self) -> ControlFlow<()> {
+    /// Returns whether the worker lists a fragment that has started but does not run yet.
+    async fn run_round(&mut self) -> ControlFlow<(), bool> {
         if buggify() {
-            return Continue(());
+            return Continue(false);
         }
         let Ok(found) = worker::Entity::find_by_id(self.addr.clone())
             .one(&self.db)
             .await
             .inspect_err(|err| warn!(error = %err, "could not read the worker"))
         else {
-            return Continue(());
+            return Continue(false);
         };
         let Some(worker) = found else {
             return Break(());
@@ -126,10 +131,28 @@ impl<T: WorkerClient> WorkerLoop<T> {
         if let Some(transition) = worker_transition(&worker, status.as_ref().map(|(_, s)| s)) {
             self.update_worker_state(&worker, transition).await;
         }
-        if let Some((client, status)) = status {
-            self.reconcile_fragments(&client, &status).await;
-        }
-        Continue(())
+        let Some((client, status)) = status else {
+            return Continue(false);
+        };
+        self.reconcile_fragments(&client, &status).await;
+        Continue(
+            status
+                .fragments
+                .values()
+                .any(|fragment| matches!(fragment, WorkerFragmentState::Started)),
+        )
+    }
+
+    /// A client can wait until a fragment runs, and only a status shows when the worker has set the fragment up after its start.
+    /// So while a fragment has started but does not run yet, the rounds come sooner and back off to the poll interval.
+    /// For example, with a poll interval of 5 s: 50 ms, 100 ms, 200 ms, ..., 3.2 s, 5 s.
+    fn next_delay(&mut self, starting: bool) -> Duration {
+        self.starting_delay = starting.then(|| {
+            self.starting_delay
+                .map_or(MIN_STARTING_DELAY, |delay| delay * 2)
+                .min(self.poll_interval)
+        });
+        self.starting_delay.unwrap_or(self.poll_interval)
     }
 
     /// Repeats a failed request or connect after one poll interval, and returns `None` once several in a row failed.
@@ -193,7 +216,8 @@ impl<T: WorkerClient> WorkerLoop<T> {
     /// Fails the fragment in the catalog, unless the start succeeded or an earlier start already reached the worker.
     async fn finalize_start(&mut self, id: QueryFragmentId, result: Result<(), CallError>) {
         match result {
-            Ok(()) => {}
+            // The new fragment needs the short delays from the beginning, even if another fragment is still starting.
+            Ok(()) => self.starting_delay = None,
             // An earlier start reached the worker, but its reply was lost.
             // The status did not list the fragment, so it may have terminated before the requested time of that status.
             // The next status lists every termination again when requested from zero.
@@ -296,4 +320,120 @@ fn worker_transition(
             .then_some(WorkerTransition::Removed),
     };
     transition.filter(|transition| transition.get_state() != worker.current_state)
+}
+
+#[cfg(all(test, not(madsim)))]
+mod tests {
+    use super::*;
+    use crate::worker_client::remote::worker_rpc_service::WorkerStatusResponse;
+    use crate::worker_client::remote::worker_rpc_service::nes::{
+        SerializableQueryId, SerializableQueryPlan,
+    };
+    use crate::worker_client::remote::worker_rpc_service::worker_status_response::ActiveQuery;
+    use model::Execute;
+    use model::name::Identifier;
+    use model::query;
+    use model::query::query_fragment::QueryFragmentState;
+    use model::worker::CreateWorker;
+    use prost::Message;
+    use sea_orm::ActiveValue::Set;
+    use std::sync::{Arc, Mutex};
+
+    /// Lists a fragment as running from the second status request after its start.
+    #[derive(Clone, Default)]
+    struct SetupAfterStart {
+        /// The started fragment's id, and how many status requests listed it.
+        started: Arc<Mutex<Option<(i64, u32)>>>,
+    }
+
+    impl WorkerClient for SetupAfterStart {
+        async fn start(&self, plan: SerializableQueryPlan) -> Result<(), CallError> {
+            let id = plan.query_id.expect("a start without an id").id;
+            *self.started.lock().unwrap() = Some((id, 0));
+            Ok(())
+        }
+
+        async fn stop(&self, _: QueryFragmentId) -> Result<(), CallError> {
+            Ok(())
+        }
+
+        async fn get_status(&self, _: u64) -> anyhow::Result<WorkerStatusResponse> {
+            let mut started = self.started.lock().unwrap();
+            let active = started.as_mut().map(|(id, listed)| {
+                *listed += 1;
+                ActiveQuery {
+                    query_id: Some(SerializableQueryId { id: *id }),
+                    started_unix_timestamp_in_milli_seconds: (*listed > 1).then_some(1),
+                }
+            });
+            Ok(WorkerStatusResponse {
+                active_queries: active.into_iter().collect(),
+                until_unix_timestamp_in_milli_seconds: 1,
+                ..Default::default()
+            })
+        }
+    }
+
+    /// The status right after the start lists the fragment as started,
+    /// so without the short delays the catalog would record it as running one poll interval later.
+    #[tokio::test]
+    async fn running_is_recorded_soon_after_the_start() -> anyhow::Result<()> {
+        let db = Database::for_test().await;
+        let addr = NetworkAddr::new("worker", 8080)?;
+        CreateWorker {
+            host_addr: addr.clone(),
+            data_addr: NetworkAddr::new("worker", 9090)?,
+            max_operators: None,
+            peers: vec![],
+            config: serde_json::Value::Null,
+            if_not_exists: false,
+        }
+        .execute(&db)
+        .await?;
+        let query = query::ActiveModel {
+            name: Set(Identifier::parse("q")?),
+            sql: Set(String::new()),
+            global_plan: Set(vec![]),
+            ..Default::default()
+        }
+        .insert(&db)
+        .await?;
+        let fragment = query_fragment::ActiveModel {
+            query_id: Set(query.id),
+            host_addr: Set(addr.clone()),
+            plan: Set(SerializableQueryPlan::default().encode_to_vec()),
+            num_operators: Set(1),
+            ..Default::default()
+        }
+        .insert(&db)
+        .await?;
+
+        let (intent_tx, intent_rx) = watch::channel(());
+        let (state_tx, mut state_rx) = watch::channel(());
+        let client = SetupAfterStart::default();
+        let connect = move || {
+            let client = client.clone();
+            async move { anyhow::Ok(client) }
+        };
+        let worker_loop =
+            WorkerLoop::new(addr, connect, Duration::from_secs(60), db.clone(), state_tx);
+        let running = tokio::spawn(worker_loop.run(intent_rx));
+
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let row = query_fragment::Entity::find_by_id(fragment.id)
+                    .one(&db)
+                    .await?;
+                if row.is_some_and(|row| row.current_state == QueryFragmentState::Running) {
+                    return anyhow::Ok(());
+                }
+                state_rx.changed().await?;
+            }
+        })
+        .await
+        .context("the fragment is not recorded as running")??;
+        drop(intent_tx);
+        running.await?;
+        Ok(())
+    }
 }
