@@ -62,6 +62,10 @@ public:
     void stop(PipelineExecutionContext&) override;
     void execute(const TupleBuffer& inputTupleBuffer, PipelineExecutionContext& pipelineExecutionContext) override;
 
+    /// Large values go directly into memory that the model reads (pinned memory for a model on the GPU), if the source offers it.
+    [[nodiscard]] std::shared_ptr<AbstractBufferProvider>
+    getInputBufferProvider(const std::shared_ptr<AbstractBufferProvider>& general) const override;
+
     static Schema<QualifiedErasedConfigField, Ordered> getConfigSchema();
 
 protected:

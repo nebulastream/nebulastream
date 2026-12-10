@@ -236,6 +236,8 @@ void InferenceSource::open(std::shared_ptr<AbstractBufferProvider> provider)
                 thread->wake();
             }
         });
+    /// The pipeline in front writes large values straight into pinned memory, from which the GPU reads them without a copy on the host.
+    (*channel)->setInputBuffers(inference->inputBuffers());
     launchStep = launchThread->add([this] { return step(); });
 }
 

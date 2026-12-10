@@ -98,6 +98,12 @@ public:
     /// new buffers. The source sets it when it opens; it must stay callable until the lease ends, even after a new listener is set.
     void setListener(std::function<void()> listener);
 
+    /// Gives a buffer of at least the given size that the model can read directly, or nothing.
+    using InputBuffers = std::function<std::optional<TupleBuffer>(size_t)>;
+    /// Set by the source when it opens, if its model has such buffers; empty until then.
+    void setInputBuffers(InputBuffers newInputBuffers);
+    [[nodiscard]] InputBuffers getInputBuffers();
+
 private:
     std::mutex mutex;
     std::condition_variable_any available;
@@ -108,6 +114,7 @@ private:
     /// Changed under the lock of the registry, see Lease.
     bool sourceAttached = false;
     std::function<void()> listener;
+    InputBuffers inputBuffers;
 };
 
 }

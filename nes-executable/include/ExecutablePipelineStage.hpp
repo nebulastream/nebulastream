@@ -41,6 +41,15 @@ public:
     /// `stop` may throw to indicate an error.
     virtual void stop(PipelineExecutionContext& pipelineExecutionContext) = 0;
 
+    /// Where the stage wants its input buffers to take the memory of their variable-sized values from (e.g. memory that a GPU reads
+    /// directly), or nullptr for no preference. `general` is the provider of the pipeline in front, for all that the stage's own
+    /// memory cannot serve. The engine asks once per task of the pipeline in front, possibly from several threads at the same time.
+    [[nodiscard]] virtual std::shared_ptr<AbstractBufferProvider>
+    getInputBufferProvider(const std::shared_ptr<AbstractBufferProvider>& /*general*/) const
+    {
+        return nullptr;
+    }
+
     friend std::ostream& operator<<(std::ostream& os, const ExecutablePipelineStage& eps) { return eps.toString(os); }
 
 protected:

@@ -178,4 +178,16 @@ void InferenceChannel::setListener(std::function<void()> newListener)
     listener = std::move(newListener);
 }
 
+void InferenceChannel::setInputBuffers(InputBuffers newInputBuffers)
+{
+    const std::scoped_lock lock(mutex);
+    inputBuffers = std::move(newInputBuffers);
+}
+
+InferenceChannel::InputBuffers InferenceChannel::getInputBuffers()
+{
+    const std::scoped_lock lock(mutex);
+    return inputBuffers;
+}
+
 }

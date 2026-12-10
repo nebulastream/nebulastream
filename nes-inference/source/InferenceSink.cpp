@@ -14,6 +14,7 @@
 
 #include <InferenceSink.hpp>
 
+#include <chrono>
 #include <cstddef>
 #include <expected>
 #include <memory>
@@ -57,6 +58,55 @@ std::expected<InferenceSinkConfig, Exception> InferenceSinkConfig::fromConfig(co
 InferenceSink::InferenceSink(const InferenceSinkConfig& config)
     : channelId(config.channel), channel(config.channel, InferenceChannel::Role::SINK)
 {
+}
+
+namespace
+{
+/// Takes unpooled buffers from the model's own memory while it has some, and all else from the general provider.
+class ModelInputBufferProvider final : public AbstractBufferProvider
+{
+public:
+    ModelInputBufferProvider(InferenceChannel::InputBuffers inputBuffers, std::shared_ptr<AbstractBufferProvider> general)
+        : inputBuffers(std::move(inputBuffers)), general(std::move(general))
+    {
+    }
+
+    BufferManagerType getBufferManagerType() const override { return general->getBufferManagerType(); }
+
+    size_t getBufferSize() const override { return general->getBufferSize(); }
+
+    size_t getNumOfPooledBuffers() const override { return general->getNumOfPooledBuffers(); }
+
+    size_t getNumOfUnpooledBuffers() const override { return general->getNumOfUnpooledBuffers(); }
+
+    TupleBuffer getBufferBlocking() override { return general->getBufferBlocking(); }
+
+    std::optional<TupleBuffer> getBufferNoBlocking() override { return general->getBufferNoBlocking(); }
+
+    std::optional<TupleBuffer> getBufferWithTimeout(const std::chrono::milliseconds timeout) override
+    {
+        return general->getBufferWithTimeout(timeout);
+    }
+
+    std::optional<TupleBuffer> getUnpooledBuffer(const size_t bufferSize) override
+    {
+        if (auto buffer = inputBuffers(bufferSize))
+        {
+            return buffer;
+        }
+        return general->getUnpooledBuffer(bufferSize);
+    }
+
+private:
+    InferenceChannel::InputBuffers inputBuffers;
+    std::shared_ptr<AbstractBufferProvider> general;
+};
+}
+
+std::shared_ptr<AbstractBufferProvider> InferenceSink::getInputBufferProvider(const std::shared_ptr<AbstractBufferProvider>& general) const
+{
+    auto inputBuffers = channel->getInputBuffers();
+    return inputBuffers ? std::make_shared<ModelInputBufferProvider>(std::move(inputBuffers), general) : nullptr;
 }
 
 /// Only a graceful stop gets here. A hard stop skips it, and the lease removes the channel if no source ever attached.
