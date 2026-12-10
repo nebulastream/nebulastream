@@ -1,0 +1,12 @@
+-- A Kafka source whose flush interval (one day) never expires during a test,
+-- so a buffer can only go downstream because it is full.
+CREATE LOGICAL SOURCE smoke_input (data UINT8);
+
+CREATE PHYSICAL SOURCE FOR smoke_input TYPE Kafka SET (
+    'localhost:9092' AS KAFKA_SOURCE.BROKERS,
+    'sensors'        AS KAFKA_SOURCE.TOPIC,
+    'conntest'       AS KAFKA_SOURCE.GROUP_ID,
+    'earliest'       AS KAFKA_SOURCE.AUTO_OFFSET_RESET,
+    86400000         AS KAFKA_SOURCE.FLUSH_INTERVAL_MS,
+    'JSON'           AS INPUT_FORMATTER."TYPE"
+);

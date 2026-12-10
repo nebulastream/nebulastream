@@ -1,0 +1,11 @@
+-- A Kafka source with a mixed-type schema, so the tests' seed and comparison are checked beyond a single UINT8 column.
+CREATE LOGICAL SOURCE multi_input (id INT32 NOT NULL, label VARSIZED NOT NULL, ratio FLOAT64 NOT NULL);
+
+CREATE PHYSICAL SOURCE FOR multi_input TYPE Kafka SET (
+    'localhost:9092' AS KAFKA_SOURCE.BROKERS,
+    'sensors'        AS KAFKA_SOURCE.TOPIC,
+    'conntest'       AS KAFKA_SOURCE.GROUP_ID,
+    'earliest'       AS KAFKA_SOURCE.AUTO_OFFSET_RESET,
+    100              AS KAFKA_SOURCE.FLUSH_INTERVAL_MS,
+    'JSON'           AS INPUT_FORMATTER."TYPE"
+);
