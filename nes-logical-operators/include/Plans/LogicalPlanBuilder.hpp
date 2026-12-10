@@ -25,6 +25,7 @@
 #include <Functions/LogicalFunction.hpp>
 #include <Functions/UnboundFieldAccessLogicalFunction.hpp>
 #include <Identifiers/Identifier.hpp>
+#include <Operators/AsOfJoinLogicalOperator.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/ProjectionLogicalOperator.hpp>
 #include <Operators/Windows/Aggregations/WindowAggregationLogicalFunction.hpp>
@@ -100,6 +101,11 @@ public:
         JoinLogicalOperator::JoinType joinType,
         Windowing::TimeCharacteristic leftCharacteristic,
         Windowing::TimeCharacteristic rightCharacteristic);
+
+    /// Adds a directional ASOF join. The left input produces output by selecting
+    /// the latest qualifying right tuple at or before its timestamp.
+    static LogicalPlan addAsOfJoin(
+        LogicalPlan leftPlan, LogicalPlan rightPlan, const LogicalFunction& joinFunction, AsOfJoinTimeCharacteristics timeCharacteristics);
 
     static LogicalPlan addInferModel(Identifier modelName, const LogicalPlan& childPlan);
 
