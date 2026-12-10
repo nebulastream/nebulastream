@@ -38,7 +38,8 @@ if [ -n "${NES_LARGE_FILES:-}" ]; then
     data=(--data "$dir")
 fi
 
-exec nes-systests/systest/systest \
+systest=nes-systests/systest/systest
+exec "$systest" \
     -t "$test_file" \
     "${data[@]}" \
     --workingDir="$TEST_TMPDIR/working-dir" \
