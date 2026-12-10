@@ -84,11 +84,27 @@ ASan. A test with a sanitizer report fails.
 
 The sanitizers are configs, as CMake's `USE_SANITIZER`: `--config=asan`, `--config=tsan`, `--config=ubsan` (`.bazelrc`).
 The CI builds them as RelWithDebInfo, so add `--config=relwithdebinfo`. Which tests run under which sanitizer in CI is
-the test plan's decision (`bazel/ci/test_plan.yaml`):
+the test plan's decision (`bazel/ci/test_plan.yaml`, see "The test plan"):
 
 ```bash
 bazel test --config=remote --config=tsan --config=relwithdebinfo //nes-nautilus/...
 ```
+
+### The test plan
+
+Configs (build type, sanitizer) are flags, test names stay as they are. Which tests run in which config in CI is the
+test plan, `bazel/ci/test_plan.yaml`: per profile (`pr`, `nightly`) a list of entries, each a config and a query in
+bazel query's language (tags, paths, `except`, `rdeps`). `bazel run //:ci -- <profile>` runs one `bazel test` per
+entry and prints a summary; every run is incremental, so only tests whose inputs changed run:
+
+```bash
+bazel run //:ci -- pr -- --config=remote          # the profile pr
+bazel run //:ci -- pr --list                      # what each entry selects
+bazel run //:ci -- nightly --only tsan -- --config=remote
+```
+
+Manual tests are never selected. `bazel/test_list.bzl` lists tests to skip (manual), slow tests (tag `slow`, timeout
+`eternal`) and flaky ones (retried); these lists apply in every config, the plan decides the rest.
 
 `--config=arm64` builds for Linux on 64-bit ARM on an x86_64 machine. The toolchain has an aarch64 sysroot (glibc
 2.28), and `bazel/runtimes.bzl` builds compiler-rt and libunwind for aarch64 from the LLVM sources. The binaries do not
