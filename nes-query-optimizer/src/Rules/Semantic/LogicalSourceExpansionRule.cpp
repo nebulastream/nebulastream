@@ -20,6 +20,7 @@
 
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
+#include <Operators/Sources/InputFormatterLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Operators/Sources/SourceNameLogicalOperator.hpp>
 #include <Operators/UnionLogicalOperator.hpp>
@@ -51,8 +52,18 @@ LogicalSourceExpansionRule::expandLogicalSource(const LogicalOperator& visiting,
         }
 
         auto expandedSourceOperators = physicalSources
-            | std::views::transform([&children](const auto& entry) -> LogicalOperator
-                                    { return SourceDescriptorLogicalOperator::create(entry).withChildrenUnsafe(children); })
+            | std::views::transform(
+                                           [this, &children](const SourceDescriptor& descriptor)
+                                           {
+                                               LogicalOperator source
+                                                   = SourceDescriptorLogicalOperator::create(descriptor).withChildrenUnsafe(children);
+                                               auto formatter = catalog->getInputFormatter(descriptor.getPhysicalSourceId());
+                                               if (formatter.isNative())
+                                               {
+                                                   return source;
+                                               }
+                                               return LogicalOperator{InputFormatterLogicalOperator::create(std::move(formatter), source)};
+                                           })
             | std::ranges::to<std::vector>();
 
         return UnionLogicalOperator::create().withChildrenUnsafe(std::move(expandedSourceOperators));

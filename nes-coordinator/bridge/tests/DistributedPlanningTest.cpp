@@ -28,6 +28,7 @@
 #include <Operators/ProjectionLogicalOperator.hpp>
 #include <Operators/SelectionLogicalOperator.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
+#include <Operators/Sources/InputFormatterLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Operators/Windows/JoinLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
@@ -179,7 +180,8 @@ TEST_F(DistributedPlanningTest, JoinPlacementWithOneSelection)
     const auto plan = prepared.optimize();
 
     const auto sourceNode0Plan = plan.at(Host{"source-node0:8080"}).front();
-    EXPECT_EQ(flatten(sourceNode0Plan).size(), 3);
+    EXPECT_EQ(flatten(sourceNode0Plan).size(), 4);
+    EXPECT_EQ(getOperatorByType<InputFormatterLogicalOperator>(sourceNode0Plan).size(), 1);
     EXPECT_EQ(getLeafOperators(sourceNode0Plan).size(), 1);
     EXPECT_EQ(
         getLeafOperators(sourceNode0Plan)
@@ -193,7 +195,8 @@ TEST_F(DistributedPlanningTest, JoinPlacementWithOneSelection)
     EXPECT_EQ(sourceNode0Plan.getRootOperators().front().getAs<SinkLogicalOperator>().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
     const auto sourceNode1Plan = plan.at(Host{"source-node1:8080"}).front();
-    EXPECT_EQ(flatten(sourceNode1Plan).size(), 4);
+    EXPECT_EQ(flatten(sourceNode1Plan).size(), 5);
+    EXPECT_EQ(getOperatorByType<InputFormatterLogicalOperator>(sourceNode1Plan).size(), 1);
     EXPECT_EQ(getLeafOperators(sourceNode1Plan).size(), 1);
     EXPECT_EQ(
         getLeafOperators(sourceNode1Plan)
@@ -260,14 +263,16 @@ TEST_F(DistributedPlanningTest, PlacementWithThreeNodes)
     EXPECT_EQ(getOperatorByType<SelectionLogicalOperator>(plan1).size(), 1);
     EXPECT_EQ(getOperatorByType<ProjectionLogicalOperator>(plan1).size(), 1);
     EXPECT_EQ(getOperatorByType<EventTimeWatermarkAssignerLogicalOperator>(plan1).size(), 1);
-    EXPECT_EQ(flatten(plan1).size(), 5);
+    EXPECT_EQ(flatten(plan1).size(), 6);
+    EXPECT_EQ(getOperatorByType<InputFormatterLogicalOperator>(plan1).size(), 1);
 
     const auto plan2 = plan.at(Host{"source-node1:8080"}).front();
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan2).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan2).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(plan2).size(), 1);
     EXPECT_EQ(getOperatorByType<SelectionLogicalOperator>(plan2).size(), 1);
-    EXPECT_EQ(flatten(plan2).size(), 4);
+    EXPECT_EQ(flatten(plan2).size(), 5);
+    EXPECT_EQ(getOperatorByType<InputFormatterLogicalOperator>(plan2).size(), 1);
 }
 
 TEST_F(DistributedPlanningTest, JoinPlacementWithLimitedCapacity)
@@ -307,14 +312,16 @@ TEST_F(DistributedPlanningTest, JoinPlacementWithLimitedCapacity)
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan1).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(plan1).size(), 1);
     EXPECT_EQ(getOperatorByType<EventTimeWatermarkAssignerLogicalOperator>(plan1).size(), 1);
-    EXPECT_EQ(flatten(plan1).size(), 3);
+    EXPECT_EQ(flatten(plan1).size(), 4);
+    EXPECT_EQ(getOperatorByType<InputFormatterLogicalOperator>(plan1).size(), 1);
 
     const auto plan2 = plan.at(Host{"source-node1:8080"}).front();
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan2).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan2).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(plan2).size(), 1);
     EXPECT_EQ(getOperatorByType<EventTimeWatermarkAssignerLogicalOperator>(plan2).size(), 1);
-    EXPECT_EQ(flatten(plan2).size(), 3);
+    EXPECT_EQ(flatten(plan2).size(), 4);
+    EXPECT_EQ(getOperatorByType<InputFormatterLogicalOperator>(plan2).size(), 1);
 }
 
 TEST_F(DistributedPlanningTest, JoinPlacementWithLimitedCapacityOnTwoNodes)
@@ -351,7 +358,8 @@ TEST_F(DistributedPlanningTest, JoinPlacementWithLimitedCapacityOnTwoNodes)
         getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan1).front().get().getSourceDescriptor().getSourceType(),
         Identifier::parse("FILE"));
     EXPECT_EQ(getOperatorByType<EventTimeWatermarkAssignerLogicalOperator>(sourcePlan1).size(), 1);
-    EXPECT_EQ(flatten(sourcePlan1).size(), 3);
+    EXPECT_EQ(flatten(sourcePlan1).size(), 4);
+    EXPECT_EQ(getOperatorByType<InputFormatterLogicalOperator>(sourcePlan1).size(), 1);
 
     const auto sourcePlan2 = plan.at(Host{"source-node:8080"}).at(1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan2).size(), 1);
@@ -362,7 +370,8 @@ TEST_F(DistributedPlanningTest, JoinPlacementWithLimitedCapacityOnTwoNodes)
         Identifier::parse("FILE"));
     EXPECT_EQ(getOperatorByType<EventTimeWatermarkAssignerLogicalOperator>(sourcePlan2).size(), 1);
     EXPECT_EQ(getOperatorByType<SelectionLogicalOperator>(sourcePlan2).size(), 1);
-    EXPECT_EQ(flatten(sourcePlan2).size(), 4);
+    EXPECT_EQ(flatten(sourcePlan2).size(), 5);
+    EXPECT_EQ(getOperatorByType<InputFormatterLogicalOperator>(sourcePlan2).size(), 1);
 }
 
 TEST_F(DistributedPlanningTest, FourWayJoin)
@@ -432,7 +441,8 @@ TEST_F(DistributedPlanningTest, BridgePlacement)
     const auto plan = prepared.optimize();
 
     const auto sourcePlan = plan.at(Host{"source-node:8080"}).front();
-    EXPECT_EQ(flatten(sourcePlan).size(), 2);
+    EXPECT_EQ(flatten(sourcePlan).size(), 3);
+    EXPECT_EQ(getOperatorByType<InputFormatterLogicalOperator>(sourcePlan).size(), 1);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan).size(), 1);
     EXPECT_EQ(
         getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan).front().get().getSourceDescriptor().getSourceType(),
@@ -478,7 +488,8 @@ TEST_F(DistributedPlanningTest, LongBridgePlacement)
     const auto plan = prepared.optimize();
 
     const auto sourcePlan = plan.at(Host{"source-node:8080"}).front();
-    EXPECT_EQ(flatten(sourcePlan).size(), 2);
+    EXPECT_EQ(flatten(sourcePlan).size(), 3);
+    EXPECT_EQ(getOperatorByType<InputFormatterLogicalOperator>(sourcePlan).size(), 1);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan).size(), 1);
     EXPECT_EQ(
         getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan).front().get().getSourceDescriptor().getSourceType(),
@@ -535,7 +546,8 @@ TEST_F(DistributedPlanningTest, BridgePlacementJoin)
     const auto plan = prepared.optimize();
 
     const auto sourcePlan1 = plan.at(Host{"source-node:8080"}).front();
-    EXPECT_EQ(flatten(sourcePlan1).size(), 3);
+    EXPECT_EQ(flatten(sourcePlan1).size(), 4);
+    EXPECT_EQ(getOperatorByType<InputFormatterLogicalOperator>(sourcePlan1).size(), 1);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan1).size(), 1);
     EXPECT_EQ(
         getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan1).front().get().getSourceDescriptor().getSourceType(),
@@ -545,7 +557,8 @@ TEST_F(DistributedPlanningTest, BridgePlacementJoin)
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan1).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
     const auto sourcePlan2 = plan.at(Host{"source-node:8080"}).at(1);
-    EXPECT_EQ(flatten(sourcePlan2).size(), 4);
+    EXPECT_EQ(flatten(sourcePlan2).size(), 5);
+    EXPECT_EQ(getOperatorByType<InputFormatterLogicalOperator>(sourcePlan2).size(), 1);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan2).size(), 1);
     EXPECT_EQ(
         getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan2).front().get().getSourceDescriptor().getSourceType(),
@@ -641,7 +654,8 @@ TEST_F(DistributedPlanningTest, ComplexJoinQuery)
         }
     }
     const auto sourceNode0Plan = plan.at(Host{"source-node0:8080"}).front();
-    EXPECT_EQ(flatten(sourceNode0Plan).size(), 6);
+    EXPECT_EQ(flatten(sourceNode0Plan).size(), 8);
+    EXPECT_EQ(getOperatorByType<InputFormatterLogicalOperator>(sourceNode0Plan).size(), 2);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourceNode0Plan).size(), 2);
     EXPECT_EQ(
         getOperatorByType<SourceDescriptorLogicalOperator>(sourceNode0Plan).front().get().getSourceDescriptor().getSourceType(),
@@ -655,7 +669,8 @@ TEST_F(DistributedPlanningTest, ComplexJoinQuery)
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourceNode0Plan).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
     const auto sourceNode1Plan = plan.at(Host{"source-node1:8080"}).front();
-    EXPECT_EQ(flatten(sourceNode1Plan).size(), 3);
+    EXPECT_EQ(flatten(sourceNode1Plan).size(), 4);
+    EXPECT_EQ(getOperatorByType<InputFormatterLogicalOperator>(sourceNode1Plan).size(), 1);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourceNode1Plan).size(), 1);
     EXPECT_EQ(
         getOperatorByType<SourceDescriptorLogicalOperator>(sourceNode1Plan).front().get().getSourceDescriptor().getSourceType(),
@@ -665,7 +680,8 @@ TEST_F(DistributedPlanningTest, ComplexJoinQuery)
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourceNode1Plan).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
     const auto sourceNode2Plan = plan.at(Host{"source-node2:8080"}).front();
-    EXPECT_EQ(flatten(sourceNode2Plan).size(), 2);
+    EXPECT_EQ(flatten(sourceNode2Plan).size(), 3);
+    EXPECT_EQ(getOperatorByType<InputFormatterLogicalOperator>(sourceNode2Plan).size(), 1);
 
     const auto intermediateNode0Plan = plan.at(Host{"intermediate-node0:8080"}).front();
     EXPECT_EQ(flatten(intermediateNode0Plan).size(), 2);
@@ -796,7 +812,8 @@ TEST_F(DistributedPlanningTest, MultiplePhysicalSources)
 
     const auto source2Plans = plan.at(Host{"source-node2:8080"});
     ASSERT_EQ(source2Plans.size(), 5);
-    EXPECT_EQ(flatten(source2Plans.front()).size(), 2);
+    EXPECT_EQ(flatten(source2Plans.front()).size(), 3);
+    EXPECT_EQ(getOperatorByType<InputFormatterLogicalOperator>(source2Plans.front()).size(), 1);
 
     const auto sourcePlans = plan.at(Host{"source-node:8080"});
     ASSERT_EQ(sourcePlans.size(), 4);
@@ -829,7 +846,9 @@ TEST_F(DistributedPlanningTest, DeploymentWithCycle)
     auto plan1op1 = plan1op0.getChildren().at(0);
     ASSERT_TRUE(plan1op1.tryGetAs<SelectionLogicalOperator>());
     auto plan1op2 = plan1op1.getChildren().at(0);
-    ASSERT_TRUE(plan1op2.tryGetAs<SourceDescriptorLogicalOperator>());
+    ASSERT_TRUE(plan1op2.tryGetAs<InputFormatterLogicalOperator>());
+    auto plan1op3 = plan1op2.getChildren().at(0);
+    ASSERT_TRUE(plan1op3.tryGetAs<SourceDescriptorLogicalOperator>());
 
 
     ASSERT_TRUE(plan2.size() == 1);

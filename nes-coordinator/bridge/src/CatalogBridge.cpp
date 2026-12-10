@@ -56,6 +56,11 @@ std::unordered_set<SourceDescriptor> CatalogBridge::resolveSource(const Identifi
     return {std::make_move_iterator(descriptors.begin()), std::make_move_iterator(descriptors.end())};
 }
 
+InputFormatterDescriptor CatalogBridge::getInputFormatter(const PhysicalSourceId id) const
+{
+    return CatalogConfig::fromJson<InputFormatterDescriptor>(std::string{Bridge::get_input_formatter(cx, id.getRawValue())});
+}
+
 SourceDescriptor CatalogBridge::createAnonymousSource(
     const ConnectorKind kind,
     Schema<UnqualifiedUnboundField, Ordered> schema,
@@ -77,7 +82,7 @@ SourceDescriptor CatalogBridge::createAnonymousSource(
     generalConfig.host = Host{std::string{hostAddr}};
 
     return unwrapOrThrow(
-        PhysicalSourceBuilder{std::move(generalConfig), std::move(sourceOptions.pluginSourceConfig), std::move(formatter)}.build(
+        PhysicalSourceBuilder{std::move(generalConfig), std::move(sourceOptions.pluginSourceConfig)}.build(
             PhysicalSourceId{id}, std::move(schema)));
 }
 

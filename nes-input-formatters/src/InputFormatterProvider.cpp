@@ -21,21 +21,23 @@
 #include <Sources/SourceDescriptor.hpp>
 #include <ErrorHandling.hpp>
 #include <InputFormatIndexerRegistry.hpp>
+#include <InputFormatter.hpp>
 #include <InputFormatterDescriptor.hpp>
-#include <ScanPhysicalOperator.hpp>
 
 namespace NES
 {
 
-std::shared_ptr<TupleBufferRef>
-provideInputFormatter(const InputFormatterDescriptor& formatScanConfig, std::shared_ptr<TupleBufferRef> memoryProvider)
+std::shared_ptr<InputFormatter> provideInputFormatter(
+    const InputFormatterDescriptor& inputFormatterDescriptor,
+    std::shared_ptr<TupleBufferRef> sourceLayout,
+    std::vector<Record::RecordFieldIdentifier> parsedFields)
 {
     if (const auto inputFormatterFactory
-        = InputFormatIndexerRegistry::instance().find(formatScanConfig.getInputFormatterType().asCanonicalString()))
+        = InputFormatIndexerRegistry::instance().find(inputFormatterDescriptor.getInputFormatterType().asCanonicalString()))
     {
-        return (*inputFormatterFactory)(formatScanConfig, std::move(memoryProvider));
+        return (*inputFormatterFactory)(inputFormatterDescriptor, std::move(sourceLayout), std::move(parsedFields));
     }
-    throw UnknownInputFormatterType("unknown type of input formatter: {}", formatScanConfig.getInputFormatterType());
+    throw UnknownInputFormatterType("unknown type of input formatter: {}", inputFormatterDescriptor.getInputFormatterType());
 }
 
 bool contains(const std::string& parserType)

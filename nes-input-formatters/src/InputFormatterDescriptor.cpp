@@ -23,6 +23,7 @@
 #include <Util/Any.hpp>
 #include <Util/Reflection.hpp>
 #include <fmt/format.h>
+#include <magic_enum/magic_enum.hpp>
 #include <ErrorHandling.hpp>
 #include <InputFormatterConfigRegistry.hpp>
 
@@ -37,6 +38,7 @@ struct ReflectedInputFormatterDescriptor
     /// The formatter-defined config struct, reflected by the formatter's InputFormatterConfigRegistry
     /// entry; empty for formats without a config (NATIVE).
     Reflected config;
+    InputFormatterExecution execution{InputFormatterExecution::PARALLEL};
 };
 }
 
@@ -45,28 +47,45 @@ const Identifier& InputFormatterDescriptor::getInputFormatterType() const
     return inputFormatterType;
 }
 
+bool InputFormatterDescriptor::isNative() const
+{
+    return inputFormatterType == Identifier::parse("NATIVE");
+}
+
 const ExplicitAny& InputFormatterDescriptor::getConfig() const
 {
     return config;
 }
 
-InputFormatterDescriptor::InputFormatterDescriptor(Identifier inputFormatterType, ExplicitAny config)
-    : inputFormatterType(std::move(inputFormatterType)), config(std::move(config))
+InputFormatterExecution InputFormatterDescriptor::getExecution() const
+{
+    return execution;
+}
+
+InputFormatterDescriptor::InputFormatterDescriptor(
+    Identifier inputFormatterType, ExplicitAny config, const InputFormatterExecution execution)
+    : inputFormatterType(std::move(inputFormatterType)), config(std::move(config)), execution(execution)
 {
 }
 
 std::ostream& operator<<(std::ostream& out, const InputFormatterDescriptor& inputFormatterDescriptor)
 {
-    return out << fmt::format("InputFormatterDescriptor(type: {})", inputFormatterDescriptor.getInputFormatterType());
+    return out << fmt::format(
+               "InputFormatterDescriptor(type: {}, execution: {})",
+               inputFormatterDescriptor.getInputFormatterType(),
+               magic_enum::enum_name(inputFormatterDescriptor.getExecution()));
 }
 
 Reflected Reflector<InputFormatterDescriptor>::operator()(
     const InputFormatterDescriptor& inputFormatterDescriptor, const ReflectionContext& context) const
 {
-    if (inputFormatterDescriptor.getInputFormatterType() == Identifier::parse("NATIVE"))
+    if (inputFormatterDescriptor.isNative())
     {
         return context.reflect(
-            ReflectedInputFormatterDescriptor{.inputFormatterType = inputFormatterDescriptor.inputFormatterType, .config = Reflected{}});
+            ReflectedInputFormatterDescriptor{
+                .inputFormatterType = inputFormatterDescriptor.inputFormatterType,
+                .config = Reflected{},
+                .execution = inputFormatterDescriptor.execution});
     }
 
     const auto configEntry = InputFormatterConfigRegistry::instance().find(inputFormatterDescriptor.inputFormatterType.asCanonicalString());
@@ -78,7 +97,8 @@ Reflected Reflector<InputFormatterDescriptor>::operator()(
     return context.reflect(
         ReflectedInputFormatterDescriptor{
             .inputFormatterType = inputFormatterDescriptor.inputFormatterType,
-            .config = configEntry->reflect(inputFormatterDescriptor.config, context)});
+            .config = configEntry->reflect(inputFormatterDescriptor.config, context),
+            .execution = inputFormatterDescriptor.execution});
 }
 
 InputFormatterDescriptor Unreflector<InputFormatterDescriptor>::operator()(const Reflected& rfl, const ReflectionContext& context) const
@@ -87,7 +107,10 @@ InputFormatterDescriptor Unreflector<InputFormatterDescriptor>::operator()(const
 
     if (reflectedInputFormatterDescriptor.config.isEmpty())
     {
-        return InputFormatterDescriptor{std::move(reflectedInputFormatterDescriptor.inputFormatterType), ExplicitAny{std::any{}}};
+        return InputFormatterDescriptor{
+            std::move(reflectedInputFormatterDescriptor.inputFormatterType),
+            ExplicitAny{std::any{}},
+            reflectedInputFormatterDescriptor.execution};
     }
 
     const auto configEntry
@@ -101,7 +124,8 @@ InputFormatterDescriptor Unreflector<InputFormatterDescriptor>::operator()(const
 
     return InputFormatterDescriptor{
         std::move(reflectedInputFormatterDescriptor.inputFormatterType),
-        ExplicitAny{configEntry->unreflect(reflectedInputFormatterDescriptor.config, context)}};
+        ExplicitAny{configEntry->unreflect(reflectedInputFormatterDescriptor.config, context)},
+        reflectedInputFormatterDescriptor.execution};
 }
 
 }

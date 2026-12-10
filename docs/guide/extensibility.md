@@ -69,6 +69,15 @@ These can be added, for example, using `FetchContent` in the plugin's root `CMak
 
 **When creating a new plugin, add it to nes-plugins under the correct prefix.**
 For example, if you’re introducing XML format support, place it under: `nes-plugins/InputFormatters/XmlInputFormatter`.
+An input format implements an `InputFormatIndexer`, which finds the tuples and fields in raw bytes, once for each execution mode
+(`INPUT_FORMATTER.EXECUTION`):
+- `indexRawBuffer` (`PARALLEL`): indexes a buffer from any position in the stream. The indexer finds the first tuple delimiter itself;
+  the formatter joins the tuples that span buffers afterwards.
+- `indexFromTupleStart` (`SEQUENTIAL`): indexes bytes that start at the start of a tuple, and returns how many bytes the complete tuples
+  take. The formatter keeps the bytes after them and passes them, followed by the next buffer, to the next call.
+
+The order of the buffers is not the format's concern: the sequential formatter lets them through one at a time, in stream order.
+`CSVInputFormatIndexer` and `SIMDJSONInputFormatIndexer` implement both modes.
 Once a plugin is widely used and well-tested, it may be promoted to an internal plugin.
 
 ### Internal Plugins

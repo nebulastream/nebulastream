@@ -122,35 +122,52 @@ std::unique_ptr<RawBufferIndex> CSVInputFormatIndexer::indexRawBuffer(const std:
     }
 
     /// If the buffer contains at least one delimiter, check if it contains more and index all tuples between the tuple delimiters
-    auto startIdxOfNextTuple = offsetOfFirstTupleDelimiter + SIZE_OF_TUPLE_DELIMITER;
-    size_t endIdxOfNextTuple = rawBuffer.find(this->tupleDelimiter, startIdxOfNextTuple);
+    const auto startOfUnfinishedTuple = indexTuples(*fieldOffsets, rawBuffer, offsetOfFirstTupleDelimiter + SIZE_OF_TUPLE_DELIMITER);
+    const auto offsetOfLastTupleDelimiter = static_cast<FieldIndex>(startOfUnfinishedTuple - SIZE_OF_TUPLE_DELIMITER);
+    fieldOffsets->markWithTupleDelimiters(offsetOfFirstTupleDelimiter, offsetOfLastTupleDelimiter);
+    return fieldOffsets;
+}
+
+TupleStartIndex CSVInputFormatIndexer::indexFromTupleStart(const std::string_view bytes) const
+{
+    auto fieldOffsets = std::make_unique<FieldOffsetRawBufferIndex>();
+    fieldOffsets->startSetup(this->numberOfFields);
+    const auto startOfUnfinishedTuple = indexTuples(*fieldOffsets, bytes, 0);
+    /// The sequential formatter reads only the indexed tuples, so it needs no delimiter offsets.
+    fieldOffsets->markWithTupleDelimiters(0, 0);
+    return {.rawBufferIndex = std::move(fieldOffsets), .sizeOfCompleteTuples = startOfUnfinishedTuple};
+}
+
+size_t CSVInputFormatIndexer::indexTuples(
+    FieldOffsetRawBufferIndex& fieldOffsets, const std::string_view bytes, const size_t startOfFirstTuple) const
+{
+    auto startIdxOfNextTuple = startOfFirstTuple;
+    size_t endIdxOfNextTuple = bytes.find(this->tupleDelimiter, startIdxOfNextTuple);
 
     while (endIdxOfNextTuple != std::string::npos)
     {
         /// Get a string_view for the next tuple, by using the start and the size of the next tuple
         INVARIANT(startIdxOfNextTuple <= endIdxOfNextTuple, "The start index of a tuple cannot be larger than the end index.");
         const auto sizeOfNextTuple = endIdxOfNextTuple - startIdxOfNextTuple;
-        const auto nextTuple = rawBuffer.substr(startIdxOfNextTuple, sizeOfNextTuple);
+        const auto nextTuple = bytes.substr(startIdxOfNextTuple, sizeOfNextTuple);
 
         /// Determine the offsets to the individual fields of the next tuple, including the start of the first and the end of the last field
         if (this->allowCommasInStrings)
         {
             initializeIndexFunctionForTupleWithCommasInStrings(
-                *fieldOffsets, nextTuple, startIdxOfNextTuple, this->fieldDelimiter, this->numberOfFields);
+                fieldOffsets, nextTuple, static_cast<FieldIndex>(startIdxOfNextTuple), this->fieldDelimiter, this->numberOfFields);
         }
         else
         {
-            initializeIndexFunctionForTuple(*fieldOffsets, nextTuple, startIdxOfNextTuple, this->fieldDelimiter, this->numberOfFields);
+            initializeIndexFunctionForTuple(
+                fieldOffsets, nextTuple, static_cast<FieldIndex>(startIdxOfNextTuple), this->fieldDelimiter, this->numberOfFields);
         }
 
         /// Update the start and the end index for the next tuple (if no more tuples in buffer, endIdx is 'std::string::npos')
         startIdxOfNextTuple = endIdxOfNextTuple + SIZE_OF_TUPLE_DELIMITER;
-        endIdxOfNextTuple = rawBuffer.find(this->tupleDelimiter, startIdxOfNextTuple);
+        endIdxOfNextTuple = bytes.find(this->tupleDelimiter, startIdxOfNextTuple);
     }
-    /// Since 'endIdxOfNextTuple == std::string::npos', we use the startIdx to determine the offset of the last tuple
-    const auto offsetOfLastTupleDelimiter = static_cast<FieldIndex>(startIdxOfNextTuple - SIZE_OF_TUPLE_DELIMITER);
-    fieldOffsets->markWithTupleDelimiters(offsetOfFirstTupleDelimiter, offsetOfLastTupleDelimiter);
-    return fieldOffsets;
+    return startIdxOfNextTuple;
 }
 
 namespace

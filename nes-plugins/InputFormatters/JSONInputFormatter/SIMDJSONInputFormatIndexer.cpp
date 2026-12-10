@@ -83,6 +83,22 @@ std::unique_ptr<RawBufferIndex> SIMDJSONInputFormatIndexer::indexRawBuffer(const
     return rawBufferIndex;
 }
 
+TupleStartIndex SIMDJSONInputFormatIndexer::indexFromTupleStart(const std::string_view bytes) const
+{
+    auto rawBufferIndex = std::make_unique<SIMDJSONRawBufferIndex>();
+    const auto offsetOfLastTupleDelimiter = bytes.rfind(TUPLE_DELIMITER);
+    if (offsetOfLastTupleDelimiter == std::string_view::npos)
+    {
+        rawBufferIndex->markNoTupleDelimiters();
+        return {.rawBufferIndex = std::move(rawBufferIndex), .sizeOfCompleteTuples = 0};
+    }
+    /// The complete tuples end with the last tuple delimiter. The index copies them into padded memory, as simdjson reads past their end.
+    const auto completeTuples = bytes.substr(0, offsetOfLastTupleDelimiter + DELIMITER_SIZE);
+    rawBufferIndex->indexExtraJSON(completeTuples, simdjson::ondemand::DEFAULT_BATCH_SIZE);
+    rawBufferIndex->markWithTupleDelimiters(0, static_cast<FieldIndex>(offsetOfLastTupleDelimiter));
+    return {.rawBufferIndex = std::move(rawBufferIndex), .sizeOfCompleteTuples = completeTuples.size()};
+}
+
 std::ostream& SIMDJSONInputFormatIndexer::toString(std::ostream& str) const
 {
     return str << fmt::format("SIMDJSONInputFormatIndexer(tupleDelimiter: {})", SIMDJSONInputFormatIndexer::TUPLE_DELIMITER);

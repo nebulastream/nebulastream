@@ -20,7 +20,8 @@ add_source_files(nes-input-formatters
         SpanningTupleBuffer.cpp
         SpanningTupleBufferState.cpp
         ValueDeserializerUtil.cpp
-        InputFormatter.cpp
+        ParallelInputFormatter.cpp
+        SequentialInputFormatter.cpp
         FieldOffsetRawBufferIndex.cpp
         InputFormatterDescriptor.cpp
         CSVInputFormatIndexer.cpp

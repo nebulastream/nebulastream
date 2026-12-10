@@ -45,7 +45,7 @@ EXPLAIN (OPTIMIZED) FORMAT TEXT SELECT id, value FROM stream WHERE value > 2 INT
 == Optimized Global Plan ==
 SINK(SINKFILTER)
   SELECTION(VALUE > 2)
-    PROJECTION(fields: [ID, VALUE])
+    INPUT_FORMATTER(CSV, fields: [ID, VALUE])
       SOURCE(STREAM)
 ==END==
 
@@ -60,9 +60,11 @@ INTO sinkJoin;
 SINK(SINKJOIN)
   Join(INNER_JOIN, ID = ID2)
     WATERMARK_ASSIGNER(Event time)
-      SOURCE(STREAM)
+      INPUT_FORMATTER(CSV)
+        SOURCE(STREAM)
     WATERMARK_ASSIGNER(Event time)
-      SOURCE(STREAM2)
+      INPUT_FORMATTER(CSV)
+        SOURCE(STREAM2)
 ==END==
 # At least one EXPLAIN call for each logical operators
 

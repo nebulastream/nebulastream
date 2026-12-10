@@ -36,6 +36,7 @@
 #include <Identifiers/QualifiedIdentifier.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
+#include <Operators/Sources/InputFormatterLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <SQLQueryParser/StatementBinder.hpp>
@@ -89,6 +90,8 @@ QueryPlacement recordPlacement(const std::unordered_map<Host, std::vector<Logica
         {
             const auto sinks = getOperatorByType<SinkLogicalOperator>(plan);
             const auto sources = getOperatorByType<SourceDescriptorLogicalOperator>(plan);
+            /// Pinned to its source's host, like the source.
+            const auto inputFormatters = getOperatorByType<InputFormatterLogicalOperator>(plan);
             for (const auto& source : sources)
             {
                 placement.sourceIds.push_back(source->getSourceDescriptor().getPhysicalSourceId());
@@ -104,7 +107,7 @@ QueryPlacement recordPlacement(const std::unordered_map<Host, std::vector<Logica
                 PlannedQueryFragment{
                     .host = host,
                     .plan = plan,
-                    .numOperators = static_cast<int32_t>(flatten(plan).size() - sinks.size() - sources.size()),
+                    .numOperators = static_cast<int32_t>(flatten(plan).size() - sinks.size() - sources.size() - inputFormatters.size()),
                 });
         }
     }

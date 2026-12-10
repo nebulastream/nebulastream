@@ -69,9 +69,9 @@
 #include <EmitPhysicalOperator.hpp>
 #include <ErrorHandling.hpp>
 #include <InputFormatterDescriptor.hpp>
+#include <InputFormatterPhysicalOperator.hpp>
 #include <InputFormatterProvider.hpp>
 #include <Pipeline.hpp>
-#include <ScanPhysicalOperator.hpp>
 #include <TestTaskQueue.hpp>
 
 namespace NES::InputFormatterTestUtil
@@ -146,7 +146,7 @@ std::pair<ExternalBackpressureVoter, std::unique_ptr<SourceHandle>> createFileSo
     const auto configSchema = unwrapOrThrow(SourceConfigSchema::create(Identifier::parse("File"), Identifier::parse("CSV")));
     auto [generalConfig, pluginConfig, formatter, declaredSchema] = unwrapOrThrow(configSchema.resolveConfigs(values));
     const auto sourceDescriptor = unwrapOrThrow(
-        PhysicalSourceBuilder{std::move(generalConfig), std::move(pluginConfig), std::move(formatter)}.build(
+        PhysicalSourceBuilder{std::move(generalConfig), std::move(pluginConfig)}.build(
             PhysicalSourceId{1}, schema, Identifier::parse("TestSource")));
     constexpr OriginId source{1};
     const BackpressureManager backpressure({source}, {});
@@ -198,10 +198,8 @@ std::shared_ptr<CompiledExecutablePipelineStage> createInputFormatter(
     const auto qualifiedSchema = schema | std::ranges::to<Schema<QualifiedUnboundField, Ordered>>();
 
     auto memoryProvider = LowerSchemaProvider::lowerSchema(sizeOfFormattedBuffers, qualifiedSchema, memoryLayoutType);
-    auto scanOp = ScanPhysicalOperator(
-        provideInputFormatter(parserConfiguration, memoryProvider),
-        qualifiedSchema | std::views::transform([](const auto& field) { return field.getFullyQualifiedName(); })
-            | std::ranges::to<std::vector>());
+    auto scanOp
+        = InputFormatterPhysicalOperator(provideInputFormatter(parserConfiguration, memoryProvider, memoryProvider->getAllFieldNames()));
     scanOp.setChild(EmitPhysicalOperator(emitOperatorHandlerId, std::move(memoryProvider)));
 
     auto physicalScanPipeline = std::make_shared<Pipeline>(std::move(scanOp));

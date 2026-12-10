@@ -32,6 +32,7 @@
 #include <Operators/ProjectionLogicalOperator.hpp>
 #include <Operators/SelectionLogicalOperator.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
+#include <Operators/Sources/InputFormatterLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Operators/UnionLogicalOperator.hpp>
 #include <Operators/Windows/Aggregations/SumAggregationLogicalFunction.hpp>
@@ -110,6 +111,58 @@ TEST_F(ProjectionPushdownRuleTest, ValidatePushBeyondSelection)
     auto op4 = op3.getChildren().at(0);
     ASSERT_TRUE(op4.tryGetAs<SourceDescriptorLogicalOperator>());
     ASSERT_EQ(op4.getOutputSchema().size(), 4);
+}
+
+TEST_F(ProjectionPushdownRuleTest, ValidateNarrowInputFormatter)
+{
+    /// PLAN BEFORE: Sink(a,b) < PROJECT(a,b) < SELECT(c > 0) < InputFormatter(a,b,c,d) < Source(a,b,c,d)
+    /// PLAN AFTER: Sink(a,b) < PROJECT(a,b) < SELECT(c > 0) < InputFormatter(a,b,c) < Source(a,b,c,d)
+
+    auto source = utils.createSource("formatted", {"a", "b", "c", "d"});
+    auto formatter = utils.createInputFormatter(source);
+
+    auto predicate = EqualsLogicalFunction{
+        FieldAccessLogicalFunction{
+            Field{formatter, Identifier::parse("c"), DataType{DataType::Type::UINT64, DataType::NULLABLE::IS_NULLABLE}}},
+        ConstantValueLogicalFunction{DataType{DataType::Type::UINT64, DataType::NULLABLE::IS_NULLABLE}, "0"}};
+    auto selection = SelectionLogicalOperator::create(formatter, predicate);
+
+    const std::vector<std::pair<Identifier, LogicalFunction>> projections{
+        {Identifier::parse("a"), FieldAccessLogicalFunction{formatter.getOutputSchema()[Identifier::parse("a")].value()}},
+        {Identifier::parse("b"), FieldAccessLogicalFunction{formatter.getOutputSchema()[Identifier::parse("b")].value()}}};
+    auto projection = ProjectionLogicalOperator::create(selection, projections, ProjectionLogicalOperator::Asterisk{false});
+
+    auto sink = utils.createSink(projection, "formatted", utils.createSchema({"a", "b"}));
+    auto pushed = ProjectionPushdownRule{}.apply(utils.createPlan(sink));
+
+    auto selectionOp = pushed.getRootOperators().at(0).getChildren().at(0).getChildren().at(0);
+    ASSERT_TRUE(selectionOp.tryGetAs<SelectionLogicalOperator>());
+    auto formatterOp = selectionOp.getChildren().at(0);
+    ASSERT_TRUE(formatterOp.tryGetAs<InputFormatterLogicalOperator>());
+    EXPECT_EQ(
+        formatterOp.getAs<InputFormatterLogicalOperator>()->getParsedFields(),
+        (std::vector{Identifier::parse("a"), Identifier::parse("b"), Identifier::parse("c")}));
+    ASSERT_EQ(formatterOp.getOutputSchema().size(), 3);
+    ASSERT_FALSE(formatterOp.getOutputSchema()[Identifier::parse("d")]);
+    auto sourceOp = formatterOp.getChildren().at(0);
+    ASSERT_TRUE(sourceOp.tryGetAs<SourceDescriptorLogicalOperator>());
+    ASSERT_EQ(sourceOp.getOutputSchema().size(), 4);
+}
+
+TEST_F(ProjectionPushdownRuleTest, ValidateInputFormatterParsesAllRequiredFields)
+{
+    /// PLAN BEFORE: Sink(a,b) < InputFormatter(a,b) < Source(a,b)
+    /// PLAN AFTER: unchanged, because the sink reads every field.
+
+    auto source = utils.createSource("formattedAll", {"a", "b"});
+    auto formatter = utils.createInputFormatter(source);
+    auto sink = utils.createSink(formatter, "formattedAll", utils.createSchema({"a", "b"}));
+    auto pushed = ProjectionPushdownRule{}.apply(utils.createPlan(sink));
+
+    auto formatterOp = pushed.getRootOperators().at(0).getChildren().at(0);
+    ASSERT_TRUE(formatterOp.tryGetAs<InputFormatterLogicalOperator>());
+    EXPECT_FALSE(formatterOp.getAs<InputFormatterLogicalOperator>()->getParsedFields().has_value());
+    ASSERT_EQ(formatterOp.getOutputSchema().size(), 2);
 }
 
 TEST_F(ProjectionPushdownRuleTest, ValidatePushBeyondProjection)

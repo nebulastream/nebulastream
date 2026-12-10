@@ -109,10 +109,10 @@ then
     # newline at eof
     #
     # list files in repo
-    #   remove filenames indicating non-text content
+    #   remove filenames indicating non-text content, and test data that must not end with a newline
     #   last char as decimal ascii is 10 (i.e. is newline) OR append newline
     git ls-files \
-      | grep --invert-match -e "\.png$" -e "\.zip$" -e "\.bin$" -e "\.nes" -e "\.onnx$" -e "\.pb$" -e "\.pbtxt$" -e "\.meta$" -e "\.tflite$" -e "\.pdmodel$" -e "\.pdiparams$" -e "variables\.index$" -e "variables\.data-" \
+      | grep --invert-match -e "\.png$" -e "\.zip$" -e "no_trailing_tuple_delimiter\." -e "\.bin$" -e "\.nes" -e "\.onnx$" -e "\.pb$" -e "\.pbtxt$" -e "\.meta$" -e "\.tflite$" -e "\.pdmodel$" -e "\.pdiparams$" -e "variables\.index$" -e "variables\.data-" \
       | xargs --max-procs="$(nproc)" -I {} sh -c '[ "$(tail -c 1 {} | od -A n -t d1)" = "   10" ] || echo "" >> {}'
 
 else
@@ -128,11 +128,11 @@ else
     # newline at eof
     #
     # list files in repo
-    #   remove filenames indicating non-text content
+    #   remove filenames indicating non-text content, and test data that must not end with a newline
     #   take last char of the files, count lines and chars,
     #   fail if not equal (i.e. not every char is a newline)
     git ls-files \
-      | grep --invert-match -e "\.png$" -e "\.zip$" -e "\.bin$" -e "\.nes" -e "\.onnx$" -e "\.pb$" -e "\.pbtxt$" -e "\.meta$" -e "\.tflite$" -e "\.pdmodel$" -e "\.pdiparams$" -e "variables\.index$" -e "variables\.data-" \
+      | grep --invert-match -e "\.png$" -e "\.zip$" -e "no_trailing_tuple_delimiter\." -e "\.bin$" -e "\.nes" -e "\.onnx$" -e "\.pb$" -e "\.pbtxt$" -e "\.meta$" -e "\.tflite$" -e "\.pdmodel$" -e "\.pdiparams$" -e "variables\.index$" -e "variables\.data-" \
       | xargs --max-args=10 --max-procs="$(nproc)" tail -qc 1  | wc -cl \
       | awk '$1 != $2 { exit 1 }' \
       || log_error 'There are missing newline(s) at EOF. Please run "scripts/format.sh -i" to fix'

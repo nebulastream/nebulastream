@@ -73,7 +73,7 @@ public:
                         auto configSchema = SourceConfigSchema::create(Identifier::parse("File"), Identifier::parse("CSV")).value();
                         auto [generalConfig, pluginConfig, inputFormatterDescriptor, declaredSchema]
                             = configSchema.resolveConfigs(values).value();
-                        return PhysicalSourceBuilder{std::move(generalConfig), std::move(pluginConfig), std::move(inputFormatterDescriptor)}
+                        return PhysicalSourceBuilder{std::move(generalConfig), std::move(pluginConfig)}
                             .build(PhysicalSourceId{1}, *logicalSource.getSchema(), logicalSource.getLogicalSourceName())
                             .value();
                     }()}

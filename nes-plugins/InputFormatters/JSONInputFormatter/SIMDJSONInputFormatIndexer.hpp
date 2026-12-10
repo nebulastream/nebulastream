@@ -137,6 +137,8 @@ public:
 
     [[nodiscard]] std::unique_ptr<RawBufferIndex> indexRawBuffer(std::string_view rawBuffer) const override;
 
+    [[nodiscard]] TupleStartIndex indexFromTupleStart(std::string_view bytes) const override;
+
     [[nodiscard]] std::string_view getTupleDelimitingBytes() const override { return {&tupleDelimiter, 1}; }
 
     [[nodiscard]] std::string_view getFieldDelimitingBytes() const override { return ""; }

@@ -20,6 +20,7 @@ add_source_files(nes-physical-operators
         EmitPhysicalOperator.cpp
         EmitOperatorHandler.cpp
         ScanPhysicalOperator.cpp
+        InputFormatterPhysicalOperator.cpp
         HashMapSlice.cpp
         SourceDescriptorPhysicalOperator.cpp
         SinkPhysicalOperator.cpp

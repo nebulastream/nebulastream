@@ -36,6 +36,8 @@
 namespace NES
 {
 
+class FieldOffsetRawBufferIndex;
+
 /// Formatter-defined config struct: instantiated from the generic config by the
 /// InputFormatterConfig registry entry, carried through the InputFormatterDescriptor as std::any,
 /// and serialized via reflection of exactly this struct (all members are reflectable).
@@ -109,6 +111,8 @@ public:
 
     [[nodiscard]] std::unique_ptr<RawBufferIndex> indexRawBuffer(std::string_view rawBuffer) const override;
 
+    [[nodiscard]] TupleStartIndex indexFromTupleStart(std::string_view bytes) const override;
+
     [[nodiscard]] std::string_view getTupleDelimitingBytes() const override { return {&tupleDelimiter, SIZE_OF_TUPLE_DELIMITER}; }
 
     [[nodiscard]] std::string_view getFieldDelimitingBytes() const override { return {&fieldDelimiter, SIZE_OF_FIELD_DELIMITER}; }
@@ -121,6 +125,9 @@ protected:
     [[nodiscard]] std::ostream& toString(std::ostream& str) const override;
 
 private:
+    /// Indexes the tuples from a tuple start to the last tuple delimiter, and returns the start of the tuple after it.
+    size_t indexTuples(FieldOffsetRawBufferIndex& fieldOffsets, std::string_view bytes, size_t startOfFirstTuple) const;
+
     char tupleDelimiter;
     char fieldDelimiter;
     bool allowCommasInStrings{};

@@ -25,7 +25,6 @@
 #include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
 #include <ExecutionContext.hpp>
-#include <InputFormatter.hpp>
 #include <PhysicalOperator.hpp>
 #include <val.hpp>
 #include <val_arith.hpp>
@@ -35,28 +34,8 @@ namespace NES
 
 ScanPhysicalOperator::ScanPhysicalOperator(
     std::shared_ptr<TupleBufferRef> bufferRef, std::vector<Record::RecordFieldIdentifier> projections)
-    : bufferRef(std::move(bufferRef))
-    , projections(std::move(projections))
-    , isRawScan(std::dynamic_pointer_cast<InputFormatter>(this->bufferRef) != nullptr)
+    : bufferRef(std::move(bufferRef)), projections(std::move(projections))
 {
-}
-
-void ScanPhysicalOperator::rawScan(ExecutionContext& executionCtx, RecordBuffer& recordBuffer) const
-{
-    auto inputFormatterBufferRef = std::dynamic_pointer_cast<InputFormatter>(this->bufferRef);
-
-    if (not inputFormatterBufferRef->indexBuffer(recordBuffer, executionCtx.pipelineMemoryProvider.arena))
-    {
-        executionCtx.setOpenReturnState(OpenReturnState::REPEAT);
-        return;
-    }
-
-    /// call open on all child operators
-    openChild(executionCtx, recordBuffer);
-
-    /// process buffer
-    const auto executeChildLambda = [this](ExecutionContext& executionCtx, Record& record) { executeChild(executionCtx, record); };
-    inputFormatterBufferRef->readBuffer(executionCtx, recordBuffer, executeChildLambda);
 }
 
 void ScanPhysicalOperator::open(ExecutionContext& executionCtx, RecordBuffer& recordBuffer) const
@@ -69,11 +48,6 @@ void ScanPhysicalOperator::open(ExecutionContext& executionCtx, RecordBuffer& re
     executionCtx.chunkNumber = recordBuffer.getChunkNumber();
     executionCtx.lastChunk = recordBuffer.isLastChunk();
 
-    if (isRawScan)
-    {
-        rawScan(executionCtx, recordBuffer);
-        return;
-    }
     /// call open on all child operators
     openChild(executionCtx, recordBuffer);
     /// iterate over records in buffer
