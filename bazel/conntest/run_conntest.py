@@ -10,7 +10,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""The battery of one connector (bazel/conn_test.bzl, conntest-<Name> and conntest-<Name>-vm):
+"""The battery of one connector (bazel/conn_test.bzl, conntest-<Name>, in a Firecracker VM or with the local Docker):
 run_conntest.py <image tarball>... -- <arguments of conntest>
 
 `conntest` (nes-conn-test/runner/src/conntest_runner/cli.py) as it is, with Bazel's runner image (--image

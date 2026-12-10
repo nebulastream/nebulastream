@@ -120,3 +120,20 @@ filegroup(
     tags = ["manual"],
     visibility = ["//visibility:public"],
 )
+
+# The runtime image of the Docker suites (bazel/bats.bzl), tagged as the image the Firecracker VMs have preinstalled:
+# loaded by the tests outside the VMs, so that the local Docker needs no pull and no NES_RUNTIME_BASE_IMAGE.
+oci_load(
+    name = "nes-runtime-base_load",
+    image = "@nes_runtime_base_linux_amd64",
+    repo_tags = ["nes-runtime-base:vm"],
+    tags = ["manual"],
+)
+
+filegroup(
+    name = "nes-runtime-base_tarball",
+    srcs = [":nes-runtime-base_load"],
+    output_group = "tarball",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)

@@ -55,6 +55,10 @@ LAUNCHER
 nes_build_runtime_image() { nes_linked_image "$1" "$2" "$3" "$4" "ENTRYPOINT [\"$4\"]"; }
 nes_build_app_image() { nes_linked_image "$1" "$2" "$3" "$4" ""; }
 
+# No cleanup of other runs' resources by prefix: the shards of a suite, and other suites, run at the same time with the
+# same local Docker daemon, and would delete each other's images. Each test removes its own (teardown).
+nes_cleanup_leaked_resources() { :; }
+
 eval "nes_real_$(declare -f nes_distributed_start)"
 nes_distributed_start() {
     mkdir -p "$TEST_DIR/.nes-bin"

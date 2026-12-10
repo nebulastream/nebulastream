@@ -15,8 +15,8 @@
 
     bazel run //:coverage                              # every test (//...)
     bazel run //:coverage -- //nes-common/...          # some tests
-    bazel run //:coverage -- //... -- --config=remote  # flags after the second --: bazel coverage's, with the Docker
-                                                       # suites (-vm, in Firecracker VMs: only with --config=remote)
+    bazel run //:coverage -- //... -- --config=remote  # flags after the second --: bazel coverage's; the Docker suites
+                                                       # in Firecracker VMs (without: the local Docker daemon)
 
 The Docker suites' binaries run in containers: run_bats.sh gives them a profile file in their working directory (a bind
 mount) and collects the profiles. As the CI's coverage build, without the large systests
