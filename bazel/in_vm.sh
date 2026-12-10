@@ -11,16 +11,23 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# The Docker tests on Buildbarn's Firecracker workers (bazel/bats.bzl, the "-vm" targets): in_vm.sh <executable> <args>
-# hands over to the worker's wrapper, which runs the command in a fresh VM with its own Docker daemon.
-if [ ! -x /usr/local/bin/in-vm ]; then
-    echo "in_vm.sh: no /usr/local/bin/in-vm: this test runs on Buildbarn's Firecracker workers only" \
-        "(--config=remote). For the local Docker daemon, run the target without the -vm suffix." >&2
-    exit 1
-fi
-# A sharded test (run_bats.sh selects the shard's tests in the VM): Bazel looks for the status file on the worker.
+# The Docker tests (bazel/bats.bzl, bazel/conn_test.bzl): in_vm.sh <executable> <args>. On Buildbarn's Firecracker
+# workers (--config=remote), the worker's wrapper runs the command in a fresh VM with its own Docker daemon; elsewhere the
+# command runs with the local Docker daemon (DOCKER_HOST, if set), with a copy of the runfiles without symlinks
+# (run_bats.sh): the containers mount them and cannot follow links into the source tree.
+
+# A sharded test (run_bats.sh selects the shard's tests): Bazel looks for the status file where it runs the test.
 if [ -n "${TEST_SHARD_STATUS_FILE:-}" ]; then
     touch "$TEST_SHARD_STATUS_FILE"
+fi
+if [ ! -x /usr/local/bin/in-vm ]; then
+    if ! docker info > /dev/null 2>&1; then
+        echo "in_vm.sh: no Docker daemon reachable (docker info failed): start Docker (or set DOCKER_HOST)," \
+            "or run the test on Buildbarn's Firecracker workers with --config=remote." >&2
+        exit 1
+    fi
+    export NES_BATS_COPY_RUNFILES=1
+    exec "$@"
 fi
 status=0
 /usr/local/bin/in-vm "$@" || status=$?

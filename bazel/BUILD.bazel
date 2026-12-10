@@ -19,8 +19,8 @@ load(":build_info.bzl", "build_info_template")
 
 package(default_visibility = ["//visibility:public"])
 
-# Whether the build can run tests in Buildbarn's Firecracker VMs (--config=remote sets it): the Docker suites' -vm
-# variants (bazel/bats.bzl, bazel/conn_test.bzl) are skipped without, as incompatible targets of //...
+# Whether the tests run on Buildbarn, which has Firecracker VMs (--config=remote sets it): the Docker suites
+# (bazel/bats.bzl, bazel/conn_test.bzl) then run in a VM, else with the local Docker daemon, and load the runtime image.
 bool_flag(
     name = "firecracker",
     build_setting_default = False,

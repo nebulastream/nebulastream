@@ -15,20 +15,19 @@ package (nes-plugins/<Sources|Sinks>/<Name>):
 
 - conntest-<Name>-configs: the connector's committed configs bind (conntest-config-test). No external service: it runs
   wherever the tests run, on the Buildbarn workers too.
-- conntest-<Name>-vm: the battery against the real service, in Docker Compose (nes-conn-test/runner/conntest run), in a
-  Firecracker VM: part of //... with --config=remote, as the Docker bats tests (bazel/bats.bzl). The VM cannot pull:
-  the services' images are tarballs too (SERVICE_IMAGES).
-- conntest-<Name>: the same with the host's Docker; manual and local, like the local Docker bats tests.
+- conntest-<Name>: the battery against the real service, in Docker Compose (nes-conn-test/runner/conntest run): with
+  --config=remote in a Firecracker VM, else with the local Docker daemon (bazel/in_vm.sh, as the Docker bats tests,
+  bazel/bats.bzl). The runner's and the services' images come from Bazel in both cases (SERVICE_IMAGES).
 
-Both run `conntest run` as it is (bazel/conntest/run_conntest.py), with Bazel's runner image (bazel/conntest: the
+It runs `conntest run` as it is (bazel/conntest/run_conntest.py), with Bazel's runner image (bazel/conntest: the
 runtime base image with the runner's venv and uv) instead of the development image."""
 
-load("//bazel:bats.bzl", "FIRECRACKER", "FIRECRACKER_COMPATIBLE")
+load("//bazel:bats.bzl", "FIRECRACKER")
 load("//bazel:tests.bzl", "sh_test")
 
 HARNESS = "//nes-conn-test:conntest-harness"
 
-# The images of the services of the -vm variants, which cannot pull: the connector's conn-test/compose.yaml and the fault
+# The images of the services, loaded by the battery (a VM cannot pull): the connector's conn-test/compose.yaml and the fault
 # proxy (nes-conn-test/runner/toxiproxy.compose.yaml), which conntest starts if a scenario needs it.
 TOXIPROXY = "//docker:toxiproxy_tarball"
 RUNNER_IMAGE = "//bazel/conntest:runner_tarball"
@@ -67,35 +66,12 @@ def nes_conn_test(name):
             "CONNTEST_KIND": kind,
         },
     )
-    sh_test(
-        name = "conntest-" + name,
-        srcs = ["//bazel/conntest:run.sh"],
-        args = [
-            "$(rootpath //bazel/conntest:run_conntest)",
-            "$(rootpath %s)" % RUNNER_IMAGE,
-            "--",
-            "run",
-            "--plugin",
-            name,
-            "--harness",
-            "$(rootpath %s)" % HARNESS,
-            "--image",
-            "nes-conntest-runner:bazel",
-        ],
-        data = [
-            HARNESS,
-            RUNNER_IMAGE,
-            "//:uv_workspace",
-            "//bazel/conntest:run_conntest",
-            "//nes-conn-test:runner",
-        ],
-        # The host's Docker, which pulls the services' images.
-        env_inherit = ["DOCKER_HOST", "HOME"],
-        tags = ["docker", "docker-local", "manual", "local", "requires-network"],
-    )
+
+    # The battery: in a Firecracker VM under --config=remote, else with the local Docker daemon (bazel/in_vm.sh); the
+    # images from Bazel in both cases.
     images = [RUNNER_IMAGE] + SERVICE_IMAGES.get(name, []) + [TOXIPROXY]
     sh_test(
-        name = "conntest-%s-vm" % name,
+        name = "conntest-" + name,
         srcs = ["//bazel:in_vm.sh"],
         args = ["$(rootpath //bazel/conntest:run_conntest)"] + ["$(rootpath %s)" % image for image in images] + [
             "--",
@@ -113,7 +89,7 @@ def nes_conn_test(name):
             "//bazel/conntest:run_conntest",
             "//nes-conn-test:runner",
         ] + images,
+        env_inherit = ["DOCKER_HOST"],
         exec_properties = FIRECRACKER,
-        tags = ["docker", "docker-vm"],
-        target_compatible_with = FIRECRACKER_COMPATIBLE,
+        tags = ["docker", "no-sandbox"],
     )

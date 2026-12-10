@@ -14,16 +14,14 @@ load("//bazel:tests.bzl", "sh_test")
 """Bats tests, as add_e2e_test of the CMake build (cmake/macros.cmake): bats runs the file with the binaries and the
 shared library in the environment (NES_WORKER, NES_CLI, ..., NES_BATS_LIB, NES_DIR, NES_TEST_TMP_DIR).
 
-Tests with docker = True start Docker Compose stacks and come in two variants (tag docker):
+Tests with docker = True start Docker Compose stacks (tag docker), one target per suite (bazel/in_vm.sh):
 
-- <name>-vm: Buildbarn's Firecracker workers, each test in a fresh VM with its own Docker daemon and without network
-  (bazel/in_vm.sh). Part of //... with --config=remote (//bazel:firecracker), skipped without.
-  The VM has the runtime image as nes-runtime-base:vm (the digest of oci.pull nes_runtime_base in MODULE.bazel: when
-  that changes, the VM images must be rebuilt), busybox and alpine; vm_env sets its size (VM_CPUS, VM_MEMORY_MIB).
-- <name>: the same with the Docker daemon of the machine that runs Bazel (local, no sandbox; DOCKER_HOST, HOME and
-  NES_RUNTIME_BASE_IMAGE from the environment), for machines without the VMs. Manual, so that //... runs a suite once;
-  a manual target runs only when named:
-  bazel test $(bazel query 'attr(tags, "\\bdocker-local\\b", tests(//...))')"""
+- with --config=remote, on Buildbarn's Firecracker workers: each test in a fresh VM with its own Docker daemon and
+  without network. The VM has the runtime image as nes-runtime-base:vm (the digest of oci.pull nes_runtime_base in
+  MODULE.bazel: when that changes, the VM images must be rebuilt), busybox and alpine; vm_env sets its size
+  (VM_CPUS, VM_MEMORY_MIB).
+- otherwise with the Docker daemon of the machine (DOCKER_HOST, if set), without a sandbox: the runtime image and the
+  services' images are loaded from Bazel's tarballs, as in the VMs."""
 
 
 # The binaries of every bats test (add_e2e_test passes them all).
@@ -40,11 +38,8 @@ LINKED_BATS_LIB = "//bazel:bats_lib_linked.bash"
 
 # The pool of Buildbarn's Firecracker workers. The "test." prefix applies the properties to the test action only: the
 # test's build actions stay on the normal workers.
-# The -vm variants in //... where the VMs are available (--config=remote, //bazel:firecracker), otherwise skipped.
-FIRECRACKER_COMPATIBLE = select({
-    Label("//bazel:firecracker_enabled"): [],
-    "//conditions:default": ["@platforms//:incompatible"],
-})
+# The runtime image, loaded by the Docker suites outside the VMs.
+RUNTIME_IMAGE = "//docker:nes-runtime-base_tarball"
 
 FIRECRACKER = {
     "test.OSFamily": "linux",
@@ -66,14 +61,14 @@ def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verb
         tags: more tags
         binaries: the variables of BINARIES that the suite uses (default: all); the VM copies every file of the test
         ovc: whether the test needs the OpenVINO converter (//bazel/python:ovc, with its Python runtime)
-        vm_env: more environment variables of the -vm variant (VM_CPUS, VM_MEMORY_MIB)
-        vm_images: image tarballs (oci_load's tarball) that the -vm variant loads first: the VM cannot pull
-        vm_timeout: the timeout of the -vm variant (default: the test's)
+        vm_env: more environment variables of the test, for the VM's size (VM_CPUS, VM_MEMORY_MIB)
+        vm_images: image tarballs (oci_load's tarball) that the test loads first (the VM cannot pull; locally the same)
+        vm_timeout: the timeout of a Docker suite (default: the test's)
         link_binaries: images without the binaries (bazel/bats_lib_linked.bash: the library's image builds write the
             binaries into the images in every run); for suites whose containers mount the test's directory and work
             in it, and which build their images and start Compose with the library
-        shard_count: shards of both variants (run_bats.sh): each runs every shard_count-th @test of the file, the
-            -vm variant each in its own VM. Each shard repeats setup_file.
+        shard_count: shards (run_bats.sh): each runs every shard_count-th @test of the file, in a VM each in its own VM.
+            Each shard repeats setup_file.
         **kwargs: further attributes of the sh_test
     """
 
@@ -111,38 +106,48 @@ def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verb
     ] + (["//bazel/python:ovc"] if ovc else []) + binaries.values()
     args = ["$(rootpath %s)" % bats_file] + flags + (["--jobs", str(jobs)] if jobs else [])
     timeout = kwargs.pop("timeout", "long")
-    sh_test(
-        name = name,
-        size = "medium",
-        timeout = timeout,
-        srcs = ["//bazel:run_bats.sh"],
-        args = args,
-        # The local Docker tests use the host's Docker and its runtime image (NES_RUNTIME_BASE_IMAGE, as the CMake
-        # build), and a copy of the runfiles without symlinks (run_bats.sh).
-        env = dict(test_env, NES_BATS_COPY_RUNFILES = "1") if docker else test_env,
-        env_inherit = ["DOCKER_HOST", "HOME", "NES_RUNTIME_BASE_IMAGE"] if docker else [],
-        data = data,
-        tags = tags + (["docker", "docker-local", "manual", "local", "requires-network"] if docker else []),
-        shard_count = shard_count,
-        **kwargs
-    )
-    if docker:
-        vm_test_env = dict(test_env)
-        vm_test_env["NES_RUNTIME_BASE_IMAGE"] = "nes-runtime-base:vm"
-        if vm_images:
-            vm_test_env["NES_DOCKER_IMAGES"] = " ".join(["$(rootpath %s)" % image for image in vm_images])
-        vm_test_env.update(vm_env)
+    if not docker:
         sh_test(
-            name = name + "-vm",
+            name = name,
             size = "medium",
-            timeout = vm_timeout or timeout,
-            srcs = ["//bazel:in_vm.sh"],
-            args = ["$(rootpath //bazel:run_bats.sh)"] + args,
-            env = vm_test_env,
-            data = data + ["//bazel:run_bats.sh"] + vm_images,
-            exec_properties = FIRECRACKER,
-            tags = tags + ["docker", "docker-vm"],
-            target_compatible_with = FIRECRACKER_COMPATIBLE,
+            timeout = timeout,
+            srcs = ["//bazel:run_bats.sh"],
+            args = args,
+            env = test_env,
+            data = data,
+            tags = tags,
             shard_count = shard_count,
             **kwargs
         )
+        return
+
+    # A Docker suite: in a Firecracker VM under --config=remote, else with the local Docker daemon (bazel/in_vm.sh).
+    # Images come from Bazel in both cases (the VMs cannot pull; locally no pull and no NES_RUNTIME_BASE_IMAGE); the
+    # VMs have the runtime image preinstalled.
+    vm_env_all = dict(test_env, NES_RUNTIME_BASE_IMAGE = "nes-runtime-base:vm")
+    vm_env_all.update(vm_env)
+    local_env = dict(vm_env_all)
+    if vm_images:
+        vm_env_all["NES_DOCKER_IMAGES"] = " ".join(["$(rootpath %s)" % image for image in vm_images])
+    local_env["NES_DOCKER_IMAGES"] = " ".join(["$(rootpath %s)" % image for image in [RUNTIME_IMAGE] + vm_images])
+    sh_test(
+        name = name,
+        size = "medium",
+        timeout = vm_timeout or timeout,
+        srcs = ["//bazel:in_vm.sh"],
+        args = ["$(rootpath //bazel:run_bats.sh)"] + args,
+        env = select({
+            Label("//bazel:firecracker_enabled"): vm_env_all,
+            "//conditions:default": local_env,
+        }),
+        # The local Docker daemon: no sandbox, so that the test reaches its socket.
+        env_inherit = ["DOCKER_HOST"],
+        data = data + ["//bazel:run_bats.sh"] + vm_images + select({
+            Label("//bazel:firecracker_enabled"): [],
+            "//conditions:default": [RUNTIME_IMAGE],
+        }),
+        exec_properties = FIRECRACKER,
+        tags = tags + ["docker", "no-sandbox"],
+        shard_count = shard_count,
+        **kwargs
+    )

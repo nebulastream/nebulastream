@@ -100,10 +100,11 @@ status=0
 "$bats" "$@" "$bats_file" || status=$?
 
 # The local Docker tests: the containers write files into TEST_TMPDIR as their own users (bind mounts), which Bazel
-# then cannot delete. They go back to the test's user afterwards, through a container (the suites' alpine image).
+# then cannot delete. They go back to the test's user afterwards, through a container (the runtime image, which the
+# test has loaded).
 if [ -n "${NES_BATS_COPY_RUNFILES:-}" ]; then
-    docker run --rm --network=none --pull=never -v "$TEST_TMPDIR:/tmp/test" alpine:latest \
-        chown -R "$(id -u):$(id -g)" /tmp/test || true
+    docker run --rm --network=none --pull=never --entrypoint chown -v "$TEST_TMPDIR:/tmp/test" "$NES_RUNTIME_BASE_IMAGE" \
+        -R "$(id -u):$(id -g)" /tmp/test || true
 fi
 
 if [ -n "$coverage_image" ]; then
