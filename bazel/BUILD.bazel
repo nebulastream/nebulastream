@@ -30,6 +30,18 @@ config_setting(
     flag_values = {":firecracker": "true"},
 )
 
+# NES_LOG_WITH_STACKTRACE: exceptions logged with a stack trace, as CMake's default. Resolving it reads the binary's
+# debug information, which can take seconds; the test plan turns it off (bazel/ci/test_plan.yaml).
+bool_flag(
+    name = "log_stacktrace",
+    build_setting_default = True,
+)
+
+config_setting(
+    name = "log_stacktrace_enabled",
+    flag_values = {":log_stacktrace": "true"},
+)
+
 LOG_LEVELS = ["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "LEVEL_NONE"]
 
 # NES_LOG_LEVEL: log calls below this level are compiled out.
@@ -73,6 +85,9 @@ cc_library(
         ":log_level_warn": ["NES_LOGLEVEL_WARN"],
         ":log_level_error": ["NES_LOGLEVEL_ERROR"],
         ":log_level_level_none": ["NES_LOGLEVEL_NONE"],
+    }) + select({
+        ":log_stacktrace_enabled": ["NES_LOG_WITH_STACKTRACE"],
+        "//conditions:default": [],
     }),
 )
 

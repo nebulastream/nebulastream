@@ -27,8 +27,8 @@ build --cxxopt=-std=gnu++23 --host_cxxopt=-std=gnu++23
 build --copt=-fno-omit-frame-pointer
 build --copt=-fPIC
 # -march and -mtune: per architecture, in the toolchain (MODULE.bazel, llvm.toolchain).
-# Log exceptions with a stack trace (NES_LOG_WITH_STACKTRACE, ON by default in CMake).
-build --copt=-DNES_LOG_WITH_STACKTRACE
+# Exceptions are logged with a stack trace (NES_LOG_WITH_STACKTRACE, ON by default in CMake): //bazel:log_stacktrace,
+# --//bazel:log_stacktrace=false turns it off.
 
 # grpc's layering check assumes BoringSSL's targets; with OpenSSL's, one of its targets fails it.
 build --features=-layering_check --host_features=-layering_check
@@ -43,11 +43,14 @@ build --@rules_cc//:link_extra_libs=//third_party/libcxx:runtime
 build --dynamic_mode=off
 # Headers of the dependencies are system headers (-isystem), as vcpkg's in CMake: their warnings are not ours.
 build --features=external_include_paths --host_features=external_include_paths
-# LLVM and MLIR optimized in every build, as CMake's (NebulaStream's prebuilt LLVM archive is a release build, also for
-# CMake's Debug builds): they compile every query at run time, unoptimized many times slower.
-build --per_file_copt=external/.llvm_configure.llvm-project/.*@-O2
-# OpenVINO too, as before with its CMake build (CMAKE_BUILD_TYPE=Release): it runs the models of the inference queries.
-build --per_file_copt=external/.archive_with_submodules.openvino/.*@-O2
+# The dependencies (LLVM, OpenVINO, gRPC, protobuf, Abseil, Boost, libc++, ...) as release builds in every config, as the
+# CMake build links them (its prebuilt LLVM is a release build; vcpkg's RELEASE_ONLY_DEPENDENCIES): optimized, without
+# debug information, with NDEBUG. NebulaStream's own code follows the config (debug, release, ...). Unoptimized, LLVM
+# compiles every query many times slower; with debug information, an ASan worker was 3.5 GB and resolving a stack trace
+# took longer than tests' timeouts. The sanitizers still instrument them (--copt). To debug into a dependency:
+# --config=deps-debug (unoptimized, with debug information and assertions; the later per_file_copt wins).
+build --per_file_copt=external/.*@-O2,-g0,-DNDEBUG
+build:deps-debug --per_file_copt=external/.*@-O0,-g,-UNDEBUG
 
 # Our warnings apply to our code only (the per_file_copt below), not to the dependencies.
 build --per_file_copt=^//nes-.*@-Wall,-Wconstant-conversion,-Wbitwise-instead-of-logical,-Wextra,-pedantic,-Wno-null-character,-Wno-dollar-in-identifier-extension,-Werror=extra,-Werror=exceptions,-Werror=all,-Werror=integer-overflow,-Werror=return-type,-Werror=return-stack-address,-Werror=delete-non-virtual-dtor,-Werror=deprecated,-Werror=writable-strings,-Werror=array-bounds,-Werror=ignored-qualifiers,-Werror=sign-compare,-Wno-deprecated-copy-with-dtor,-Wno-unused-variable,-Wno-unused-but-set-variable,-Wno-deprecated-declarations,-Wno-invalid-offsetof,-Wno-nullability-extension,-Wno-c2y-extensions
