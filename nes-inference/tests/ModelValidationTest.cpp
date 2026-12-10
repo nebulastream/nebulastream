@@ -253,6 +253,36 @@ TEST_F(ModelValidationTest, RejectsFloat32FieldsForNonFloat32OrSeveralTensors)
         ErrorCode::CannotLoadModel);
 }
 
+TEST_F(ModelValidationTest, ParsesShapeRanges)
+{
+    /// The name of a tensor can contain colons.
+    const auto ranges = parseShapeRanges("boxes:1x1x4,1x22x4,1x128x4;model/grid:0:3,25,35");
+    ASSERT_TRUE(ranges.has_value()) << ranges.error();
+    EXPECT_EQ(
+        *ranges,
+        (std::vector{
+            ShapeRange{.tensor = "boxes", .smallest = {1, 1, 4}, .typical = {1, 22, 4}, .largest = {1, 128, 4}},
+            ShapeRange{.tensor = "model/grid:0", .smallest = {3}, .typical = {25}, .largest = {35}}}));
+}
+
+TEST_F(ModelValidationTest, RejectsInvalidShapeRanges)
+{
+    for (const auto* text :
+         {"",
+          "boxes",
+          ":1,2,3",
+          "boxes:1x4,2x4",
+          "boxes:1x4,2x4,3x4,4x4",
+          "boxes:1x4,2x4,x",
+          "boxes:0x4,2x4,3x4",
+          "boxes:3x4,2x4,4x4",
+          "boxes:4,2x4,3x4",
+          "boxes:1,2,3;boxes:1,2,3"})
+    {
+        EXPECT_FALSE(parseShapeRanges(text).has_value()) << text;
+    }
+}
+
 /// NOLINTEND(readability-magic-numbers)
 
 }

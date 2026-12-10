@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -263,6 +264,21 @@ struct
 
     bool operator==(const ModelSchema&) const = default;
 };
+
+/// The smallest, the typical and the largest shape of a model input. TensorRT builds an engine for that range.
+struct ShapeRange
+{
+    std::string tensor;
+    std::vector<int64_t> smallest;
+    std::vector<int64_t> typical;
+    std::vector<int64_t> largest;
+
+    bool operator==(const ShapeRange&) const = default;
+};
+
+/// Parses "tensor:smallest,typical,largest;...", with extents separated by x, e.g. "boxes:1x1x4,1x22x4,1x128x4". Returns an error message
+/// for other texts, and if an extent does not grow from the smallest to the largest shape.
+std::expected<std::vector<ShapeRange>, std::string> parseShapeRanges(std::string_view text);
 
 /// A catalog entry: the user-given name and source path together with the
 /// imported model and the validated schema.

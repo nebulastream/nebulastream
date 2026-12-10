@@ -18,6 +18,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <limits>
@@ -39,6 +40,7 @@
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Util/Reflection.hpp>
+#include <Util/Strings.hpp>
 #include <ErrorHandling.hpp>
 #include <Inference.hpp>
 
@@ -382,6 +384,63 @@ RegisteredModel RegisteredModel::create(std::string name, std::filesystem::path 
     validateSide(schema.outputs, imported->getOutputs(), "output");
 
     return {std::move(name), std::move(path), std::move(*imported), std::move(schema)};
+}
+
+std::expected<std::vector<ShapeRange>, std::string> parseShapeRanges(const std::string_view text)
+{
+    const auto parseShape = [](const auto part) -> std::optional<std::vector<int64_t>>
+    {
+        std::vector<int64_t> shape;
+        for (const auto extent : std::views::split(part, 'x'))
+        {
+            const auto value = from_chars<int64_t>(std::string_view(extent));
+            if (!value || *value < 1)
+            {
+                return std::nullopt;
+            }
+            shape.push_back(*value);
+        }
+        return shape;
+    };
+    if (text.empty())
+    {
+        return std::unexpected("the text is empty");
+    }
+    std::vector<ShapeRange> ranges;
+    for (const auto part : std::views::split(text, ';'))
+    {
+        const std::string_view entry(part);
+        /// The name of a tensor can contain colons.
+        const auto colon = entry.rfind(':');
+        std::vector<std::vector<int64_t>> shapes;
+        if (colon != std::string_view::npos && colon > 0)
+        {
+            for (const auto shape : std::views::split(entry.substr(colon + 1), ','))
+            {
+                if (auto parsed = parseShape(std::string_view(shape)))
+                {
+                    shapes.push_back(std::move(*parsed));
+                }
+            }
+        }
+        if (shapes.size() != 3 || std::ranges::count(entry.substr(colon + 1), ',') != 2)
+        {
+            return std::unexpected(fmt::format("'{}' is not 'tensor:smallest,typical,largest' with shapes such as 1x22x4", entry));
+        }
+        ShapeRange range{.tensor = std::string(entry.substr(0, colon)), .smallest = shapes[0], .typical = shapes[1], .largest = shapes[2]};
+        if (range.smallest.size() != range.typical.size() || range.typical.size() != range.largest.size()
+            || !std::ranges::equal(range.smallest, range.typical, std::less_equal{})
+            || !std::ranges::equal(range.typical, range.largest, std::less_equal{}))
+        {
+            return std::unexpected(fmt::format("the shapes in '{}' do not grow from the smallest to the largest", entry));
+        }
+        if (std::ranges::contains(ranges, range.tensor, &ShapeRange::tensor))
+        {
+            return std::unexpected(fmt::format("tensor '{}' has two ranges", range.tensor));
+        }
+        ranges.push_back(std::move(range));
+    }
+    return ranges;
 }
 
 }

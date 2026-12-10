@@ -14,9 +14,18 @@ find_package(OpenVINO CONFIG REQUIRED COMPONENTS Runtime)
 
 add_library(nes-inference-runtime
         src/InferenceRuntime.cpp
-        src/OpenVinoRuntimeBackend.cpp)
+        src/OpenVinoRuntimeBackend.cpp
+        src/PinnedBuffers.cpp
+        src/TensorRtBackend.cpp
+        src/TensorRtEngine.cpp)
 target_include_directories(nes-inference-runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+# GPU backend: TensorRT's API headers (10.9.0, Apache 2.0) and a stub for the two CUDA types they use. TensorRT and the CUDA runtime
+# are loaded at runtime (dlopen), so the build needs neither.
+target_include_directories(nes-inference-runtime SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/tensorrt)
+if (NES_GPU_LIBRARY_DIR)
+    target_compile_definitions(nes-inference-runtime PRIVATE NES_GPU_LIBRARY_DIR="${NES_GPU_LIBRARY_DIR}")
+endif ()
 target_link_libraries(nes-inference-runtime
-        PUBLIC nes-inference
-        PRIVATE nes-common)
+        PUBLIC nes-inference nes-memory
+        PRIVATE nes-common ${CMAKE_DL_LIBS})
 target_link_openvino_runtime(nes-inference-runtime)

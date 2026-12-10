@@ -15,15 +15,72 @@
 #pragma once
 
 #include <cstddef>
+#include <filesystem>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
+#include <Runtime/TupleBuffer.hpp>
 #include <Model.hpp>
 
 namespace NES
 {
+
+/// How TensorRT builds an engine from an .onnx file.
+struct TensorRtOptions
+{
+    bool fp16 = false;
+    /// For the inputs with a dynamic extent.
+    std::vector<ShapeRange> shapes;
+};
+
+/// Inferences of a model on the GPU that one thread drives without waiting for the GPU (TensorRT): a call
+/// copies the inputs, enqueues the model and the copy of the outputs to pinned host memory on the stream of a free call slot, and
+/// returns; the caller polls the call and reads the outputs once it is ready. A slot runs one call at a time.
+class AsyncInference
+{
+public:
+    AsyncInference() = default;
+    AsyncInference(const AsyncInference&) = delete;
+    AsyncInference& operator=(const AsyncInference&) = delete;
+    AsyncInference(AsyncInference&&) = delete;
+    AsyncInference& operator=(AsyncInference&&) = delete;
+    virtual ~AsyncInference() = default;
+
+    /// Starts an inference on `inputs` (the raw bytes of each input tensor, in the order of the model's inputs). They must stay valid
+    /// and unchanged until the call is ready: the GPU may read an input from a buffer of `inputBuffers` directly. Returns the call's
+    /// id, or nothing if no call slot is free.
+    [[nodiscard]] virtual std::optional<size_t> trySubmit(std::span<const std::span<const std::byte>> inputs) = 0;
+
+    /// Gives buffers of at least the given size from which the GPU reads an input without a copy on the host (or nothing, e.g. for a
+    /// small size). Usable from any thread, also after this object is gone. Empty if the backend has none.
+    [[nodiscard]] virtual std::function<std::optional<TupleBuffer>(size_t)> inputBuffers() { return {}; }
+
+    /// Whether the call's outputs are in host memory.
+    [[nodiscard]] virtual bool ready(size_t call) = 0;
+    /// The raw bytes of output `index` of a ready call, valid until finish.
+    [[nodiscard]] virtual std::span<const std::byte> output(size_t call, size_t index) = 0;
+
+    /// Output `index` of a ready call as a buffer that the GPU wrote into, for the caller to keep: the output is the first
+    /// output(call, index).size() bytes. Nothing if the backend has the output only in memory of its own (then copy it).
+    [[nodiscard]] virtual std::optional<TupleBuffer> takeOutput(size_t /*call*/, size_t /*index*/) { return std::nullopt; }
+
+    /// Frees the call's slot.
+    virtual void finish(size_t call) = 0;
+
+    /// For a model file: a TensorRT engine (.plan), or an .onnx file, from which TensorRT builds an engine with `options` (see
+    /// loadTensorRtEngine). The engine's tensors are matched to the model's `inputs` and `outputs` by name, else by position. One engine per
+    /// GPU that CUDA shows (CUDA_VISIBLE_DEVICES); at most `calls` calls at the same time, which spread over the GPUs.
+    static std::unique_ptr<AsyncInference> createTensorRt(
+        const std::filesystem::path& model,
+        const std::vector<TensorSpec>& inputs,
+        const std::vector<TensorSpec>& outputs,
+        const TensorRtOptions& options,
+        size_t calls);
+};
 
 /// Wraps the inference runtime. Owns the compiled model, its input/output byte
 /// buffers and the cached function handle. One wrapper is consumed by exactly
