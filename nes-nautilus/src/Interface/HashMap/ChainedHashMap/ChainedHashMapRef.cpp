@@ -229,24 +229,22 @@ nautilus::val<AbstractHashMapEntry*> ChainedHashMapRef::findOrCreateEntry(
 
     ///  If entry contains nullptr, there does not exist a key with the same values.
     const auto hashValue = config.hashFunction->calculate(keyValues);
-    if (const auto entryRef = findKey(recordKey, hashValue); entryRef != nullptr)
+    auto result = static_cast<nautilus::val<AbstractHashMapEntry*>>(findKey(recordKey, hashValue));
+    if (result == nullptr)
     {
-        return static_cast<nautilus::val<AbstractHashMapEntry*>>(entryRef);
+        /// We have not found the entry, so we need to insert a new one and copy the keys into the entry.
+        const auto newEntryRef = ChainedEntryRef{insert(hashValue, bufferProvider), buffer, config.fieldKeys, config.fieldValues};
+        newEntryRef.copyKeysToEntry(recordKey, bufferProvider);
+
+        /// Calling the onInsert lambda function to insert values or anything else that the user wants.
+        auto castedEntryRef = static_cast<nautilus::val<AbstractHashMapEntry*>>(newEntryRef.entryRef);
+        if (onInsert)
+        {
+            onInsert(castedEntryRef);
+        }
+        result = castedEntryRef;
     }
-
-    /// We have not found the entry, so we need to insert a new one and copy the keys into the entry.
-    const auto newEntryRef = ChainedEntryRef{insert(hashValue, bufferProvider), buffer, config.fieldKeys, config.fieldValues};
-    newEntryRef.copyKeysToEntry(recordKey, bufferProvider);
-
-
-    /// Calling the onInsert lambda function to insert values or anything else that the user wants.
-    auto castedEntryRef = static_cast<nautilus::val<AbstractHashMapEntry*>>(newEntryRef.entryRef);
-    if (onInsert)
-    {
-        onInsert(castedEntryRef);
-    }
-
-    return castedEntryRef;
+    return result;
 }
 
 void ChainedHashMapRef::insertOrUpdateEntry(
