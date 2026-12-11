@@ -28,6 +28,7 @@ vcpkg_from_github(
         no-sigaltstack.patch
         onednn-acl-no-primitive-cache.patch
         vm-cache-topology.patch
+        caller-thread-graphs.patch
 )
 
 vcpkg_check_features(OUT_FEATURE_OPTIONS FEATURE_OPTIONS

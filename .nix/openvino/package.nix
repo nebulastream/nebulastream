@@ -73,6 +73,7 @@ let
         ../../vcpkg/vcpkg-registry/ports/openvino/no-sigaltstack.patch
         ../../vcpkg/vcpkg-registry/ports/openvino/onednn-acl-no-primitive-cache.patch
         ../../vcpkg/vcpkg-registry/ports/openvino/vm-cache-topology.patch
+        ../../vcpkg/vcpkg-registry/ports/openvino/caller-thread-graphs.patch
       ];
 
       postPatch = ''

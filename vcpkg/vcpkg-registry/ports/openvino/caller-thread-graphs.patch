@@ -1,0 +1,179 @@
+diff --git a/src/plugins/intel_cpu/src/compiled_model.cpp b/src/plugins/intel_cpu/src/compiled_model.cpp
+index 2940d6a..32aa56a 100644
+--- a/src/plugins/intel_cpu/src/compiled_model.cpp
++++ b/src/plugins/intel_cpu/src/compiled_model.cpp
+@@ -117,10 +117,21 @@ CompiledModel::CompiledModel(const std::shared_ptr<ov::Model>& model,
+     m_optimized_single_stream = all_of(1, executor_config.get_streams(), executor_config.get_threads());
+ 
+     int streams = std::max(1, executor_config.get_streams());
++    m_caller_thread_graphs = m_cfg.callerThreadGraphs > 0;
+     std::vector<Task> tasks;
+     tasks.resize(streams);
+-    m_graphs.resize(streams);
+-    if (executor_config.get_streams() != 0) {
++    if (m_caller_thread_graphs) {
++        OPENVINO_ASSERT(streams == 1 && m_cfg.numSubStreams == 0 && !m_cfg.exclusiveAsyncRequests,
++                        ov::intel_cpu::caller_thread_graphs.name(),
++                        " requires a single stream (e.g. PERFORMANCE_HINT LATENCY, NUM_STREAMS 1)");
++        // All graphs are built here, on the calling thread, and share m_socketWeights[0].
++        m_graphs.resize(m_cfg.callerThreadGraphs);
++        m_slot_users.assign(m_graphs.size(), 0);
++        for (size_t i = 0; i < m_graphs.size(); ++i) {
++            get_graph(i, 0);
++        }
++    } else if (executor_config.get_streams() != 0) {
++        m_graphs.resize(streams);
+         auto all_graphs_ready = [&] {
+             return std::all_of(m_graphs.begin(), m_graphs.end(), [&](Graph& graph) {
+                 return graph.IsReady();
+@@ -142,6 +153,7 @@ CompiledModel::CompiledModel(const std::shared_ptr<ov::Model>& model,
+             m_task_executor->run_and_wait(tasks);
+         } while (!all_graphs_ready());
+     } else {
++        m_graphs.resize(streams);
+         CompiledModel::get_graph();
+     }
+     if (m_cfg.numSubStreams > 0) {
+@@ -185,7 +197,23 @@ CompiledModel::GraphGuard::Lock CompiledModel::get_graph() const {
+         }
+         graph_idx = streamId % m_graphs.size();
+     }
++    return get_graph(graph_idx, socketId);
++}
++
++size_t CompiledModel::acquire_graph_slot() const {
++    std::lock_guard<std::mutex> lock{m_slot_mutex};
++    const auto least_used = std::min_element(m_slot_users.begin(), m_slot_users.end());
++    const auto slot = static_cast<size_t>(std::distance(m_slot_users.begin(), least_used));
++    ++m_slot_users[slot];
++    return slot;
++}
++
++void CompiledModel::release_graph_slot(size_t slot) const {
++    std::lock_guard<std::mutex> lock{m_slot_mutex};
++    --m_slot_users[slot];
++}
+ 
++CompiledModel::GraphGuard::Lock CompiledModel::get_graph(size_t graph_idx, int socketId) const {
+     auto graphLock = GraphGuard::Lock(m_graphs[graph_idx]);
+ 
+     if (!graphLock._graph.IsReady()) {
+diff --git a/src/plugins/intel_cpu/src/compiled_model.h b/src/plugins/intel_cpu/src/compiled_model.h
+index cfe1b3a..a3c63e7 100644
+--- a/src/plugins/intel_cpu/src/compiled_model.h
++++ b/src/plugins/intel_cpu/src/compiled_model.h
+@@ -93,6 +93,16 @@ private:
+      *       even from main thread
+      */
+     GraphGuard::Lock get_graph() const;
++    /// Graph `graph_idx`, built on the calling thread on first use.
++    GraphGuard::Lock get_graph(size_t graph_idx, int socketId) const;
++
++    /// Caller-thread graphs (ov::intel_cpu::caller_thread_graphs): every infer request owns one graph slot for its
++    /// whole life. A slot is the graph with the fewest requests, so up to one request per graph never waits.
++    size_t acquire_graph_slot() const;
++    void release_graph_slot(size_t slot) const;
++    bool m_caller_thread_graphs = false;
++    mutable std::mutex m_slot_mutex;
++    mutable std::vector<size_t> m_slot_users;
+ 
+     std::vector<std::shared_ptr<CompiledModel>> get_sub_compiled_models() const {
+         return m_sub_compiled_models;
+@@ -113,12 +123,20 @@ public:
+         OPENVINO_ASSERT(!m_compiled_model->m_graphs.empty(),
+                         "No graph was found in the compiled model: ",
+                         m_compiled_model->name());
+-        m_graph = &(m_compiled_model->get_graph()._graph);
++        if (m_compiled_model->m_caller_thread_graphs) {
++            m_slot = m_compiled_model->acquire_graph_slot();
++            m_graph = &(m_compiled_model->get_graph(m_slot, 0)._graph);
++        } else {
++            m_graph = &(m_compiled_model->get_graph()._graph);
++        }
+         m_id = (m_compiled_model->m_numRequests)++;
+     }
+ 
+     ~CompiledModelHolder() {
+         if (m_compiled_model) {
++            if (m_compiled_model->m_caller_thread_graphs) {
++                m_compiled_model->release_graph_slot(m_slot);
++            }
+             --(m_compiled_model->m_numRequests);
+         }
+     }
+@@ -134,7 +152,8 @@ public:
+     }
+ 
+     CompiledModel::GraphGuard::Lock lock() {
+-        auto lock = m_compiled_model->get_graph();
++        auto lock = m_compiled_model->m_caller_thread_graphs ? m_compiled_model->get_graph(m_slot, 0)
++                                                             : m_compiled_model->get_graph();
+         m_graph = &(lock._graph);
+         OPENVINO_ASSERT(m_graph, "Graph ptr null check failed");
+         return lock;
+@@ -153,6 +172,7 @@ public:
+     }
+ 
+ private:
++    size_t m_slot = 0;
+     std::shared_ptr<const CompiledModel> m_compiled_model;
+     const Graph* m_graph;
+     int m_id;
+diff --git a/src/plugins/intel_cpu/src/config.cpp b/src/plugins/intel_cpu/src/config.cpp
+index 4de2b7f..f393df7 100644
+--- a/src/plugins/intel_cpu/src/config.cpp
++++ b/src/plugins/intel_cpu/src/config.cpp
+@@ -274,6 +274,20 @@ void Config::readProperties(const ov::AnyMap& prop, const ModelType modelType) {
+             // as zero that means disabling the cache
+             rtCacheCapacity = std::max(val_i, 0);
+             snippetsCacheCapacity = std::max(val_i, 0);
++        } else if (ov::intel_cpu::caller_thread_graphs.name() == key) {
++            int val_i = -1;
++            try {
++                ov::Any value = val.as<std::string>();
++                val_i = value.as<int>();
++            } catch (const ov::Exception&) {
++                OPENVINO_THROW("Wrong value ",
++                               val.as<std::string>(),
++                               " for property key ",
++                               ov::intel_cpu::caller_thread_graphs.name(),
++                               ". Expected only integer numbers");
++            }
++            OPENVINO_ASSERT(val_i >= 0, ov::intel_cpu::caller_thread_graphs.name(), " must not be negative");
++            callerThreadGraphs = val_i;
+         } else if (ov::intel_cpu::denormals_optimization.name() == key) {
+             try {
+                 denormalsOptMode = val.as<bool>() ? DenormalsOptMode::DO_On : DenormalsOptMode::DO_Off;
+diff --git a/src/plugins/intel_cpu/src/config.h b/src/plugins/intel_cpu/src/config.h
+index 3d3337e..155a716 100644
+--- a/src/plugins/intel_cpu/src/config.h
++++ b/src/plugins/intel_cpu/src/config.h
+@@ -72,6 +72,8 @@ struct Config {
+     size_t rtCacheCapacity = 5000UL;
+ #endif
+     size_t snippetsCacheCapacity = 5000UL;
++    // Number of graphs for caller-thread inference, see ov::intel_cpu::caller_thread_graphs. 0 = off.
++    int callerThreadGraphs = 0;
+ #if defined(OPENVINO_ARCH_X86_64)
+     ov::element::Type kvCachePrecision = ov::element::u8;
+     ov::element::Type keyCachePrecision = ov::element::u8;
+diff --git a/src/plugins/intel_cpu/src/internal_properties.hpp b/src/plugins/intel_cpu/src/internal_properties.hpp
+index 3a53f57..ca0216d 100644
+--- a/src/plugins/intel_cpu/src/internal_properties.hpp
++++ b/src/plugins/intel_cpu/src/internal_properties.hpp
+@@ -20,6 +20,15 @@ namespace ov::intel_cpu {
+  */
+ static constexpr Property<int32_t, PropertyMutability::RW> cpu_runtime_cache_capacity{"CPU_RUNTIME_CACHE_CAPACITY"};
+ 
++/**
++ * @brief Number of graphs for callers that run inference on their own threads (0 = off, the default).
++ *
++ * The compiled model builds this many graphs on the calling thread. They share one weights cache, so repacked
++ * weights exist once. Each infer request gets one graph for its whole life (the least used one when it is created)
++ * and runs synchronous inference on the calling thread. Requires a single stream.
++ */
++static constexpr Property<int32_t, PropertyMutability::RW> caller_thread_graphs{"CPU_CALLER_THREAD_GRAPHS"};
++
+ /**
+  * @brief Enum to define possible snippets mode hints.
+  */
