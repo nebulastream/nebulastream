@@ -46,6 +46,8 @@ recordings=$(find "$NES_RECORD_DIR" -name '*.undo' | sort)
 if [ -n "$recordings" ]; then
     echo "--config=record: recordings (debug with udb, or the undo-debug skill):"
     echo "$recordings" | sed 's/^/  /'
+    echo "  Types and variables need the test's debug information (split DWARF, .bazelrc) next to its binary:"
+    echo "  bazel build <test label>.dwp"
 else
     echo "--config=record: no recording saved (--save-on ${NES_RECORD_SAVE_ON:-error})"
 fi

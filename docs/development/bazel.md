@@ -196,9 +196,19 @@ change of OpenVINO's version, patches or options.
 
 ## Differences to the CMake build
 
-- The dependencies are release builds in every config (optimized, without debug information, with `NDEBUG`), as the
-  CMake build links its prebuilt LLVM and, with `RELEASE_ONLY_DEPENDENCIES`, vcpkg's ports. NebulaStream's own code
-  follows the config. `--config=deps-debug` builds the dependencies unoptimized, with debug information and assertions.
+- The dependencies are release builds in every config (optimized, with `NDEBUG`, only line tables as debug
+  information), as the CMake build links its prebuilt LLVM and, with `RELEASE_ONLY_DEPENDENCIES`, vcpkg's ports.
+  NebulaStream's own code follows the config. `--config=deps-debug` builds the dependencies unoptimized, with debug
+  information and assertions.
+- Debug information is split DWARF (fission) in the debug build, the sanitizer configs and `relwithdebinfo`: the binary
+  has symbols and line tables, types, variables and inlined frames are in `<binary>.dwp`, which only a request builds;
+  gdb, lldb and UDB find it next to the binary. The stack traces of the log (cpptrace) have function names and
+  addresses in the binary, but no lines in these builds; `//bazel:symbolize` adds files and lines:
+
+  ```bash
+  bazel build --config=remote //nes-single-node-worker:nes-single-node-worker.dwp
+  bazel run //bazel:symbolize -- worker.log                         # --binary <binary> for a log of a remote test
+  ```
 - grpc (1.85.4) and protobuf (36.2) are newer than in vcpkg. Their older versions need C++ rules that Bazel 9 removed.
 - Bazel links with mold, from its release archive, as part of the toolchain. The `ld.lld` of the official LLVM release
   needs `libxml2.so.2`, which Ubuntu 26.04 does not have. mold itself needs `libatomic.so.1` and `libgcc_s.so.1`: it
