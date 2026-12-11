@@ -22,6 +22,9 @@ pub(crate) const REMOTE_STATUS_INTERVAL: Duration = Duration::from_secs(5);
 /// The status request of an in-process worker is an FFI call, so a round costs little more than its two catalog reads.
 pub(crate) const EMBEDDED_STATUS_INTERVAL: Duration = Duration::from_millis(50);
 
+/// The first delay before the next round when the worker lists a fragment that has started but does not run yet.
+pub(crate) const MIN_STARTING_DELAY: Duration = Duration::from_millis(50);
+
 /// Minimum time between two catalog writes that only mark running fragments as observed.
 /// Every round of an in-process worker with a running fragment would write to the catalog otherwise.
 pub(crate) const OBSERVATION_WRITE_INTERVAL: Duration = Duration::from_secs(1);
