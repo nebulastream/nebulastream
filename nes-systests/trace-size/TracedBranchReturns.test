@@ -72,3 +72,16 @@ FROM vectorStream INTO FILE();
 ----
 -1.0 -0.267261 0.0 0.666667 1.0 0.979958
 0.0 0.0 0.0 0.0 0.0 0.0
+
+# Controls: the same sources without a function, for the trace size of reading and writing six nullable fields
+# Query 7 - VARSIZED fields only
+SELECT t1 AS o1, t2 AS o2, t3 AS o3, t4 AS o4, t5 AS o5, t6 AS o6 FROM isoStream INTO FILE();
+----
+1970-01-01T00:00:01Z 1970-01-01T00:00:02Z 1970-01-01T00:00:03Z 1970-01-01T00:00:04Z 1970-01-01T00:00:05Z 1970-01-01T00:00:06Z
+NULL 1970-01-01T00:00:02Z NULL 1970-01-01T00:00:04Z NULL 1970-01-01T00:00:06Z
+
+# Query 8 - UINT64 fields only
+SELECT u1 AS o1, u2 AS o2, u3 AS o3, u4 AS o4, u5 AS o5, u6 AS o6 FROM millisStream INTO FILE();
+----
+1000 2000 86400000 4000 5000 1639494303000
+NULL 2000 NULL 4000 NULL 1639494303000
