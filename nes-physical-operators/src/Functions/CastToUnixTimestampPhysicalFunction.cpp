@@ -40,11 +40,8 @@ CastToUnixTimestampPhysicalFunction::CastToUnixTimestampPhysicalFunction(Physica
 VarVal CastToUnixTimestampPhysicalFunction::execute(const Record& record, ArenaRef& arena) const
 {
     const auto value = childFunction.execute(record, arena);
-    if (value.isNullable() && value.isNull())
+    const auto parse = [&]
     {
-        return VarVal{0, true, true}.castToType(outputType.type);
-    }
-
     const auto var = value.getRawValueAs<VariableSizedData>();
     const auto parsedMilliSeconds = nautilus::invoke(
         +[](const uint32_t size, const char* timestamp) -> uint64_t
@@ -62,6 +59,17 @@ VarVal CastToUnixTimestampPhysicalFunction::execute(const Record& record, ArenaR
         static_cast<nautilus::val<const char*>>(var.getContent()));
 
     return VarVal{parsedMilliSeconds, value.isNullable(), false}.castToType(outputType.type);
+    };
+    if (not value.isNullable())
+    {
+        return parse();
+    }
+    auto result = VarVal{0, true, true}.castToType(outputType.type);
+    if (not value.isNull())
+    {
+        result = parse();
+    }
+    return result;
 }
 
 PhysicalFunctionRegistryReturnType CastToUnixTimestampPhysicalFunction::createCastToUnixTs(PhysicalFunctionRegistryArguments arguments)
