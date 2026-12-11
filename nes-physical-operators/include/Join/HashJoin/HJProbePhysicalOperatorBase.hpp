@@ -19,6 +19,7 @@
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMap.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMapConfig.hpp>
+#include <Interface/HashMap/ChainedHashMap/ChainedHashMapRef.hpp>
 #include <Interface/NautilusBuffer.hpp>
 #include <Interface/PagedVector/PagedVectorRef.hpp>
 #include <Interface/TimestampRef.hpp>
@@ -64,6 +65,16 @@ protected:
         ExecutionContext& executionCtx,
         const nautilus::val<Timestamp>& windowStart,
         const nautilus::val<Timestamp>& windowEnd) const;
+
+    /// Finds the entry of otherHashMap with the key of entryRef, or nullptr. Use it instead of findEntry: an entry with a NULL key
+    /// has no partner, although findEntry returns the NULL entry of the other side for it. Only the preserved side of an outer join
+    /// stores entries with a NULL key (see HJBuildPhysicalOperator).
+    [[nodiscard]] static nautilus::val<AbstractHashMapEntry*> findPartner(
+        ChainedHashMapRef& otherHashMap, const ChainedHashMapRef::ChainedEntryRef& entryRef, const ChainedHashMapConfig& hashMapConfig);
+
+    /// Whether a key field of the entry is NULL
+    [[nodiscard]] static nautilus::val<bool>
+    keyContainsNull(const ChainedHashMapRef::ChainedEntryRef& entryRef, const ChainedHashMapConfig& hashMapConfig);
 
     std::shared_ptr<PagedVectorTupleLayout> leftTupleLayout, rightTupleLayout;
     ChainedHashMapConfig leftHashMapConfig, rightHashMapConfig;

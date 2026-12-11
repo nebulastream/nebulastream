@@ -402,7 +402,9 @@ LoweringRuleResultSubgraph LowerToPhysicalHashJoin::apply(LogicalOperator logica
         std::move(sliceAndWindowStore),
         createTriggerStrategy());
 
-    /// Creating the left and right hash join build operator
+    /// Creating the left and right hash join build operator. The preserved side of an outer join keeps its tuples with a NULL key.
+    const bool leftIsPreserved = currentJoinType == JT::OUTER_LEFT_JOIN or currentJoinType == JT::OUTER_FULL_JOIN;
+    const bool rightIsPreserved = currentJoinType == JT::OUTER_RIGHT_JOIN or currentJoinType == JT::OUTER_FULL_JOIN;
     const HJBuildPhysicalOperator leftBuildOperator{
         handlerId,
         JoinBuildSideType::Left,
@@ -411,7 +413,8 @@ LoweringRuleResultSubgraph LowerToPhysicalHashJoin::apply(LogicalOperator logica
         leftHashMapConfig,
         std::move(leftKeyFunctions),
         std::move(sliceStoreRefLeft),
-        conf.tupleBufferInlining};
+        conf.tupleBufferInlining,
+        leftIsPreserved};
     const HJBuildPhysicalOperator rightBuildOperator{
         handlerId,
         JoinBuildSideType::Right,
@@ -420,7 +423,8 @@ LoweringRuleResultSubgraph LowerToPhysicalHashJoin::apply(LogicalOperator logica
         rightHashMapConfig,
         std::move(rightKeyFunctions),
         std::move(sliceStoreRefRight),
-        conf.tupleBufferInlining};
+        conf.tupleBufferInlining,
+        rightIsPreserved};
 
     /// Creating the hash join probe — select inner or outer probe based on join type
     auto joinSchema = JoinSchema(newLeftInputSchema, newRightInputSchema, physicalOutputSchema);

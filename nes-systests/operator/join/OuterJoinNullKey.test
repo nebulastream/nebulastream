@@ -1,0 +1,132 @@
+# name: join/OuterJoinNullKey.test
+# description: Outer equi-joins on nullable keys. A NULL key never matches (NULL = NULL is not TRUE), so in an outer join each
+#              preserved-side tuple with a NULL key comes out NULL-filled, also when the other side has a NULL key, too.
+# groups: [WindowOperators, Join, OuterJoin, NullHandling]
+
+GlobalConfiguration worker.default_query_execution.bloom_filter.enable_bloom_filter: [true, false]
+
+# leftStream                    | rightStream
+#   L1 (id 0,    k 5,    t 100)  |   R1 (id 0,    k 5,    t 150)
+#   L2 (id 0,    k NULL, t 120)  |   R2 (id 0,    k NULL, t 160)
+#   L3 (id NULL, k 5,    t 200)  |   R3 (id NULL, k 6,    t 650)
+#   L4 (id NULL, k 6,    t 600)  |   R4 (id 3,    k 7,    t 800)
+#   L5 (id 2,    k NULL, t 700)  |
+# The matching keys are 0 on purpose: a NULL key holds the value 0 underneath, so the hash map must tell NULL and 0 apart.
+# On id = id2, L1 and L2 match R1 and R2. L3, L4 and R3 have a NULL key, L5 and R4 have no partner.
+# On id = id2 AND k = k2, only L1 and R1 match: L2 and R2 have the same keys, but k is NULL.
+CREATE LOGICAL SOURCE leftStream(id UINT64, k UINT64, v UINT64 NOT NULL, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR leftStream TYPE File;
+ATTACH INLINE
+0,5,10,100
+0,,50,120
+,5,20,200
+,6,30,600
+2,,40,700
+
+CREATE LOGICAL SOURCE rightStream(id2 UINT64, k2 UINT64, v2 UINT64 NOT NULL, ts2 UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR rightStream TYPE File;
+ATTACH INLINE
+0,5,11,150
+0,,12,160
+,6,21,650
+3,7,31,800
+
+CREATE SINK sinkInner(start UINT64 NOT NULL, end UINT64 NOT NULL, id UINT64, k UINT64, v UINT64 NOT NULL, ts UINT64 NOT NULL, id2 UINT64, k2 UINT64, v2 UINT64 NOT NULL, ts2 UINT64 NOT NULL) TYPE File;
+CREATE SINK sinkLeft(start UINT64 NOT NULL, end UINT64 NOT NULL, id UINT64, k UINT64, v UINT64 NOT NULL, ts UINT64 NOT NULL, id2 UINT64, k2 UINT64, v2 UINT64, ts2 UINT64) TYPE File;
+CREATE SINK sinkRight(start UINT64 NOT NULL, end UINT64 NOT NULL, id UINT64, k UINT64, v UINT64, ts UINT64, id2 UINT64, k2 UINT64, v2 UINT64 NOT NULL, ts2 UINT64 NOT NULL) TYPE File;
+CREATE SINK sinkFull(start UINT64 NOT NULL, end UINT64 NOT NULL, id UINT64, k UINT64, v UINT64, ts UINT64, id2 UINT64, k2 UINT64, v2 UINT64, ts2 UINT64) TYPE File;
+
+# Query 1 - inner join: the NULL keys do not match each other
+SELECT *
+FROM (SELECT * FROM leftStream) INNER JOIN (SELECT * FROM rightStream)
+ON (id = id2)
+WINDOW TUMBLING (ts, ts2, size 1 sec)
+INTO sinkInner;
+----
+0,1000,0,5,10,100,0,5,11,150
+0,1000,0,5,10,100,0,NULL,12,160
+0,1000,0,NULL,50,120,0,5,11,150
+0,1000,0,NULL,50,120,0,NULL,12,160
+
+# Query 2 - left outer join: L3 and L4 have a NULL key and are null-filled
+SELECT *
+FROM (SELECT * FROM leftStream) LEFT OUTER JOIN (SELECT * FROM rightStream)
+ON (id = id2)
+WINDOW TUMBLING (ts, ts2, size 1 sec)
+INTO sinkLeft;
+----
+0,1000,0,5,10,100,0,5,11,150
+0,1000,0,5,10,100,0,NULL,12,160
+0,1000,0,NULL,50,120,0,5,11,150
+0,1000,0,NULL,50,120,0,NULL,12,160
+0,1000,NULL,5,20,200,NULL,NULL,NULL,NULL
+0,1000,NULL,6,30,600,NULL,NULL,NULL,NULL
+0,1000,2,NULL,40,700,NULL,NULL,NULL,NULL
+
+# Query 3 - right outer join: R3 has a NULL key and is null-filled
+SELECT *
+FROM (SELECT * FROM leftStream) RIGHT OUTER JOIN (SELECT * FROM rightStream)
+ON (id = id2)
+WINDOW TUMBLING (ts, ts2, size 1 sec)
+INTO sinkRight;
+----
+0,1000,0,5,10,100,0,5,11,150
+0,1000,0,5,10,100,0,NULL,12,160
+0,1000,0,NULL,50,120,0,5,11,150
+0,1000,0,NULL,50,120,0,NULL,12,160
+0,1000,NULL,NULL,NULL,NULL,NULL,6,21,650
+0,1000,NULL,NULL,NULL,NULL,3,7,31,800
+
+# Query 4 - full outer join: both sides have tuples with a NULL key; they are null-filled and not joined with each other
+SELECT *
+FROM (SELECT * FROM leftStream) FULL OUTER JOIN (SELECT * FROM rightStream)
+ON (id = id2)
+WINDOW TUMBLING (ts, ts2, size 1 sec)
+INTO sinkFull;
+----
+0,1000,0,5,10,100,0,5,11,150
+0,1000,0,5,10,100,0,NULL,12,160
+0,1000,0,NULL,50,120,0,5,11,150
+0,1000,0,NULL,50,120,0,NULL,12,160
+0,1000,NULL,5,20,200,NULL,NULL,NULL,NULL
+0,1000,NULL,6,30,600,NULL,NULL,NULL,NULL
+0,1000,2,NULL,40,700,NULL,NULL,NULL,NULL
+0,1000,NULL,NULL,NULL,NULL,NULL,6,21,650
+0,1000,NULL,NULL,NULL,NULL,3,7,31,800
+
+# Query 5 - full outer join over sliding windows: each window spans two slices, so each side has several hash maps to probe
+SELECT *
+FROM (SELECT * FROM leftStream) FULL OUTER JOIN (SELECT * FROM rightStream)
+ON (id = id2)
+WINDOW SLIDING (ts, ts2, size 1 sec, advance by 500 ms)
+INTO sinkFull;
+----
+0,1000,0,5,10,100,0,5,11,150
+0,1000,0,5,10,100,0,NULL,12,160
+0,1000,0,NULL,50,120,0,5,11,150
+0,1000,0,NULL,50,120,0,NULL,12,160
+0,1000,NULL,5,20,200,NULL,NULL,NULL,NULL
+0,1000,NULL,6,30,600,NULL,NULL,NULL,NULL
+0,1000,2,NULL,40,700,NULL,NULL,NULL,NULL
+0,1000,NULL,NULL,NULL,NULL,NULL,6,21,650
+0,1000,NULL,NULL,NULL,NULL,3,7,31,800
+500,1500,NULL,6,30,600,NULL,NULL,NULL,NULL
+500,1500,2,NULL,40,700,NULL,NULL,NULL,NULL
+500,1500,NULL,NULL,NULL,NULL,NULL,6,21,650
+500,1500,NULL,NULL,NULL,NULL,3,7,31,800
+
+# Query 6 - full outer join on two keys: L2 and R2 have equal keys, but as k is NULL they do not match
+SELECT *
+FROM (SELECT * FROM leftStream) FULL OUTER JOIN (SELECT * FROM rightStream)
+ON (id = id2 AND k = k2)
+WINDOW TUMBLING (ts, ts2, size 1 sec)
+INTO sinkFull;
+----
+0,1000,0,5,10,100,0,5,11,150
+0,1000,0,NULL,50,120,NULL,NULL,NULL,NULL
+0,1000,NULL,5,20,200,NULL,NULL,NULL,NULL
+0,1000,NULL,6,30,600,NULL,NULL,NULL,NULL
+0,1000,2,NULL,40,700,NULL,NULL,NULL,NULL
+0,1000,NULL,NULL,NULL,NULL,0,NULL,12,160
+0,1000,NULL,NULL,NULL,NULL,NULL,6,21,650
+0,1000,NULL,NULL,NULL,NULL,3,7,31,800

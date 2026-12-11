@@ -77,9 +77,10 @@ void HJBuildPhysicalOperator::execute(ExecutionContext& ctx, Record& record) con
         record.write(fieldIdentifier, value);
     }
 
-    /// If any key field is null, we need to skip it from inserting the tuple in the hash table, as the tuple will never be included
-    /// in the result set. This is the case as an inner join requires all join conditions to be TRUE (i.e., no NULL values in the join fields).
-    if (not containsNullInKey)
+    /// NULL = x is never TRUE, so a tuple with a NULL key has no partner. Only the null-fill of a preserved side emits it.
+    /// The hash map puts NULL keys into entries of their own, which the probes treat as unmatched
+    /// (see HJProbePhysicalOperatorBase::findPartner).
+    const auto insertTuple = [&]()
     {
         /// Finding or creating the entry for the provided record
         const auto hashMapEntry = hashMap.findOrCreateEntry(
@@ -138,6 +139,14 @@ void HJBuildPhysicalOperator::execute(ExecutionContext& ctx, Record& record) con
         /// Move the owned buffer into the PagedVectorRef (which takes a NautilusBuffer), so it keeps the paged vector alive.
         PagedVectorRef pagedVectorRef{std::move(pagedVecBuffer), tupleLayout};
         pagedVectorRef.pushBack(record, ctx.pipelineMemoryProvider.bufferProvider);
+    };
+    if (keepNullKeys)
+    {
+        insertTuple();
+    }
+    else if (not containsNullInKey)
+    {
+        insertTuple();
     }
 }
 
@@ -149,12 +158,14 @@ HJBuildPhysicalOperator::HJBuildPhysicalOperator(
     ChainedHashMapConfig hashMapConfig,
     std::vector<PhysicalFunction> keyFunctions,
     std::unique_ptr<SliceStoreRef> sliceStoreRef,
-    const bool inlineRecords)
+    const bool inlineRecords,
+    const bool keepNullKeys)
     : StreamJoinBuildPhysicalOperator{
           operatorHandlerId, joinBuildSide, std::move(timeFunction), std::move(tupleLayout), std::move(sliceStoreRef)}
     , hashMapConfig(std::move(hashMapConfig))
     , keyFunctions(std::move(keyFunctions))
     , inlineRecords(inlineRecords)
+    , keepNullKeys(keepNullKeys)
 {
 }
 
