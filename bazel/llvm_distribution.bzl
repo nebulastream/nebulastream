@@ -82,3 +82,33 @@ llvm_distribution = repository_rule(
         "urls": attr.string_list(mandatory = True),
     },
 )
+
+# The files of the runtimes' compiler on a host (bazel/runtimes.bzl): clang, the archiver and clang's builtin headers,
+# which clang finds next to its real path.
+_HOST_KEEP = [
+    "bin/clang",
+    "bin/clang-{major}",
+    "bin/llvm-ar",
+    "lib/clang/{major}/include",
+]
+
+def _llvm_host_tools_impl(rctx):
+    major = rctx.attr.llvm_version.split(".")[0]
+    rctx.download(url = rctx.attr.urls, sha256 = rctx.attr.sha256, output = "_release.tar.xz")
+    members = [rctx.attr.strip_prefix + "/" + p.format(major = major) for p in _HOST_KEEP]
+    result = rctx.execute(["tar", "-xJf", "_release.tar.xz", "--strip-components=1"] + members, timeout = 3600)
+    if result.return_code != 0:
+        fail("cannot extract the LLVM release:\n" + result.stderr)
+    rctx.delete("_release.tar.xz")
+    rctx.file("BUILD.bazel", 'exports_files(["bin/clang", "bin/llvm-ar"])\n')
+
+llvm_host_tools = repository_rule(
+    implementation = _llvm_host_tools_impl,
+    doc = "The runtimes' compiler for hosts that cannot run the toolchain's clang (Linux x86_64): clang and llvm-ar of an LLVM release.",
+    attrs = {
+        "llvm_version": attr.string(mandatory = True),
+        "sha256": attr.string(mandatory = True),
+        "strip_prefix": attr.string(mandatory = True),
+        "urls": attr.string_list(mandatory = True),
+    },
+)

@@ -103,16 +103,20 @@ def _shell_quote(s):
     return "'" + s.replace("'", "'\\''") + "'"
 
 def _llvm_runtimes_impl(rctx):
-    # Repository rules run on the host: on macOS, the clang of LLVM's macOS release, of the same version as the
-    # toolchain's (the toolchain's clang is a Linux binary).
-    if rctx.os.name.startswith("mac"):
-        if not rctx.attr.clang_macos:
-            fail("no clang for macOS hosts")
-        clang = rctx.path(rctx.attr.clang_macos)
-        ar = rctx.path(rctx.attr.ar_macos)
-    else:
+    # Repository rules run on the host, and the toolchain's clang is a Linux x86_64 binary. Other hosts (macOS, Linux on
+    # ARM) take the clang of LLVM's release for the host, of the same version (host_tools).
+    os = "macos" if rctx.os.name.startswith("mac") else "linux" if rctx.os.name.startswith("linux") else rctx.os.name
+    cpu = {"amd64": "x86_64", "arm64": "aarch64"}.get(rctx.os.arch, rctx.os.arch)
+    host = os + "-" + cpu
+    if host == "linux-x86_64":
         clang = rctx.path(rctx.attr.clang)
         ar = rctx.path(rctx.attr.ar)
+    elif host in rctx.attr.host_tools:
+        tools = rctx.path(rctx.attr.host_tools[host]).dirname
+        clang = tools.get_child("bin/clang")
+        ar = tools.get_child("bin/llvm-ar")
+    else:
+        fail("no clang for {} hosts (host_tools in MODULE.bazel)".format(host))
     sysroot = rctx.path(rctx.attr.sysroot).dirname
     llvm = rctx.path(rctx.attr.llvm_sources).dirname.dirname
     target = rctx.attr.target
@@ -266,10 +270,7 @@ llvm_runtimes = repository_rule(
     doc = "LLVM's runtimes for a target, compiled with the toolchain's clang against the sysroot (see the file's documentation).",
     attrs = {
         "ar": attr.label(mandatory = True, allow_single_file = True),
-        "ar_macos": attr.label(allow_single_file = True),
         "clang": attr.label(mandatory = True, allow_single_file = True),
-        # The clang and ar of hosts with macOS.
-        "clang_macos": attr.label(allow_single_file = True),
         # A file in lib/clang/<version>/include of the LLVM release, for the builtin headers.
         "clang_include": attr.label(allow_single_file = True),
         # Build compiler-rt too, for a target whose runtimes the LLVM release does not have.
@@ -280,5 +281,8 @@ llvm_runtimes = repository_rule(
         "sysroot": attr.label(mandatory = True, allow_single_file = True),
         # The target triple.
         "target": attr.string(mandatory = True),
+        # The clang and llvm-ar of other hosts than Linux x86_64: <os>-<arch> (macos-aarch64, linux-aarch64) to a file at the
+        # root of an llvm_host_tools repository (bazel/llvm_distribution.bzl).
+        "host_tools": attr.string_keyed_label_dict(),
     },
 )
