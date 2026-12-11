@@ -1,0 +1,106 @@
+name: Request streaming benchmark
+run-name: Benchmark request ${{ inputs.source_sha || inputs.branch || github.event.issue.number }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: NES branch in this repository
+        type: string
+        default: main
+      suite:
+        description: Suite name configured on the benchmark host
+        type: string
+        default: nightly
+      workload:
+        description: Optional custom workload JSON
+        type: string
+  workflow_call:
+    inputs:
+      source_sha:
+        required: true
+        type: string
+      suite:
+        type: string
+        default: nightly
+      pr_number:
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.request.outputs.sha }}
+    steps:
+      - id: request
+        uses: actions/github-script@v8
+        env:
+          BRANCH: ${{ inputs.branch }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        with:
+          script: |
+            let sha = process.env.SOURCE_SHA;
+            if (!sha) {
+              const {data: branch} = await github.rest.repos.getBranch({
+                ...context.repo, branch: process.env.BRANCH || 'main'
+              });
+              sha = branch.commit.sha;
+            }
+            if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('Expected an exact NES commit');
+            core.setOutput('sha', sha);
+
+  image:
+    needs: resolve
+    uses: ./.github/workflows/create_executable_images.yml
+    secrets: inherit
+    with:
+      head_sha: ${{ needs.resolve.outputs.sha }}
+      dockerhub-tag: ${{ needs.resolve.outputs.sha }}
+
+  request:
+    name: Upload benchmark request
+    needs: [resolve, image]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Package request
+        shell: bash
+        env:
+          SHA: ${{ needs.resolve.outputs.sha }}
+          PR: ${{ inputs.pr_number }}
+          WORKER_IMAGE: ${{ needs.image.outputs.worker-image }}
+          CLI_IMAGE: ${{ needs.image.outputs.cli-image }}
+          TOOLS_IMAGE: ${{ needs.image.outputs.tools-image }}
+          SUITE: ${{ inputs.suite }}
+          WORKLOAD: ${{ inputs.workload }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          import json
+          import os
+          from pathlib import Path
+
+          env = os.environ
+          value = {"schema_version": 2, "commit": env["SHA"], "suite": env["SUITE"], "workload": None,
+                   "images": {"worker": env["WORKER_IMAGE"], "cli": env["CLI_IMAGE"], "tools": env["TOOLS_IMAGE"]},
+                   "requester": env["GITHUB_ACTOR"], "pr": int(env["PR"]) if env["PR"] else None}
+          if env["WORKLOAD"]:
+              value["workload_json"] = env["WORKLOAD"]
+          data = json.dumps(value)
+          if len(data.encode()) > 32768:
+              raise ValueError("Benchmark request exceeds 32 KiB")
+          Path("request.json").write_text(data)
+          Path("request-context.json").write_text(json.dumps({"pr": value["pr"]}))
+          PYTHON
+      - uses: actions/upload-artifact@v5
+        with:
+          name: benchmark-request-${{ github.run_attempt }}
+          path: |
+            request.json
+            request-context.json
+          if-no-files-found: error
