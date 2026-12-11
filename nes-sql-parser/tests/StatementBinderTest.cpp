@@ -617,6 +617,19 @@ TEST_F(StatementBinderTest, BindShowSinksAndModels)
     ASSERT_FALSE(binder->parseAndBindSingle("SHOW SINKS FORMAT JSON").has_value());
 }
 
+TEST_F(StatementBinderTest, BindShowInputFormatters)
+{
+    const auto all = binder->parseAndBindSingle("SHOW INPUT FORMATTERS");
+    ASSERT_TRUE(all.has_value());
+    ASSERT_FALSE(std::get<ShowInputFormattersStatement>(*all).name.has_value());
+
+    const auto byName = binder->parseAndBindSingle("SHOW INPUT FORMATTERS WHERE NAME = 'CSV'");
+    ASSERT_TRUE(byName.has_value());
+    ASSERT_EQ(std::get<ShowInputFormattersStatement>(*byName).name, Identifier::parse("CSV"));
+
+    ASSERT_FALSE(binder->parseAndBindSingle("SHOW INPUT FORMATTERS WHERE ID = 1").has_value());
+}
+
 TEST_F(StatementBinderTest, BindShowQueries)
 {
     const auto all = binder->parseAndBindSingle("SHOW QUERIES");

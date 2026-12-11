@@ -14,6 +14,7 @@
 
 use crate::Execute;
 use crate::database::Database;
+use crate::input_formatter::{GetInputFormatter, InputFormatterOption};
 use crate::ml_model::{self, CreateMlModel, DropMlModel, GetMlModel};
 use crate::query::query_fragment;
 use crate::query::{self, CreateQuery, DropQuery, GetQuery, QueryWithFragments, StopQuery};
@@ -66,6 +67,8 @@ pub enum ParsedStatement {
     CreateMlModel(CreateMlModel),
     GetMlModel(GetMlModel),
     DropMlModel(DropMlModel),
+    /// Already holds the options, so running it does not touch the catalog.
+    GetInputFormatter(GetInputFormatter),
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -93,6 +96,7 @@ pub enum StatementResult {
     CreatedMlModel(ml_model::Model),
     DroppedMlModels(Vec<ml_model::Model>),
     MlModels(Vec<ml_model::Model>),
+    InputFormatters(Vec<InputFormatterOption>),
 }
 
 /// The coordinator holds the reply of a watch back until the condition holds or the timeout passes.
@@ -176,6 +180,7 @@ impl ParsedStatement {
             }
             Self::GetMlModel(get) => StatementResult::MlModels(get.execute(conn).await?),
             Self::DropMlModel(drop) => StatementResult::DroppedMlModels(drop.execute(conn).await?),
+            Self::GetInputFormatter(get) => StatementResult::InputFormatters(get.options),
         })
     }
 }

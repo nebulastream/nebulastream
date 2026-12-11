@@ -207,6 +207,22 @@ struct PlannedDropModel
     std::optional<std::string> name;
 };
 
+/// One option of an input formatter type. 'defaultValue' is empty for an option without a default.
+struct InputFormatterOption
+{
+    std::string type;
+    std::string option;
+    std::optional<std::string> defaultValue;
+    std::string description;
+};
+
+/// The input formatter types are built into the system, so the planner lists them from its registry and the catalog holds none.
+struct PlannedShowInputFormatters
+{
+    std::string_view tag = "GetInputFormatter";
+    std::vector<InputFormatterOption> options;
+};
+
 /// The JSON field `tag` identifies the statement.
 using CoordinatorStatement = std::variant<
     PlannedCreateLogicalSource,
@@ -229,6 +245,7 @@ using CoordinatorStatement = std::variant<
     PlannedDropWorker,
     PlannedCreateModel,
     PlannedShowModels,
-    PlannedDropModel>;
+    PlannedDropModel,
+    PlannedShowInputFormatters>;
 
 }

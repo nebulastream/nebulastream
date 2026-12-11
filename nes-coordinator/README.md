@@ -59,6 +59,8 @@ Every kind of catalog entry has statements that create, show, and drop it:
 | Model           | `CREATE MODEL`, `SHOW MODELS`, `DROP MODEL`                                                     |
 | Query           | `SELECT ... INTO ...`, `CREATE QUERY`, `EXPLAIN`, `SHOW QUERIES`, `STOP QUERY`, `DROP QUERY`    |
 
+The input formatter types come with the build and are not catalog entries: `SHOW INPUT FORMATTERS` lists them with their options, and a physical source names one in `INPUT_FORMATTER."TYPE"`.
+
 The documentation of `Client` in [`request-handler/src/client.rs`](request-handler/src/client.rs) has one example of every statement with its result.
 
 ## Internal Architecture

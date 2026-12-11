@@ -16,4 +16,4 @@ target_include_directories(sql-planner PUBLIC include/)
 
 find_package(reflectcpp REQUIRED GLOBAL)
 target_link_libraries(sql-planner
-        PUBLIC nes-sql-parser nes-query-optimizer nes-common nes-inference reflectcpp::reflectcpp)
+        PUBLIC nes-sql-parser nes-query-optimizer nes-common nes-inference reflectcpp::reflectcpp PRIVATE nes-input-formatters)
