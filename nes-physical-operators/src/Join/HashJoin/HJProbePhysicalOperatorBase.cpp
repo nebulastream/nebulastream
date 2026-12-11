@@ -33,6 +33,7 @@
 #include <Time/Timestamp.hpp>
 #include <ExecutionContext.hpp>
 #include <function.hpp>
+#include <static.hpp>
 #include <val_arith.hpp>
 #include <val_ptr.hpp>
 
@@ -71,6 +72,32 @@ loadEntryPagedVector(const ChainedHashMapRef::ChainedEntryRef& entryRef, const s
 }
 }
 
+nautilus::val<bool>
+HJProbePhysicalOperatorBase::keyContainsNull(const ChainedHashMapRef::ChainedEntryRef& entryRef, const ChainedHashMapConfig& hashMapConfig)
+{
+    nautilus::val<bool> containsNull{false};
+    for (const auto& [fieldIdentifier, type, fieldOffset] : nautilus::static_iterable(hashMapConfig.fieldKeys))
+    {
+        /// Known while tracing, so a join on NOT NULL keys reads no key here
+        if (type.nullable)
+        {
+            containsNull = containsNull or entryRef.getKey(fieldIdentifier).isNull();
+        }
+    }
+    return containsNull;
+}
+
+nautilus::val<AbstractHashMapEntry*> HJProbePhysicalOperatorBase::findPartner(
+    ChainedHashMapRef& otherHashMap, const ChainedHashMapRef::ChainedEntryRef& entryRef, const ChainedHashMapConfig& hashMapConfig)
+{
+    nautilus::val<AbstractHashMapEntry*> partner{nullptr};
+    if (not keyContainsNull(entryRef, hashMapConfig))
+    {
+        partner = otherHashMap.findEntry(entryRef.entryRef);
+    }
+    return partner;
+}
+
 /// NOLINTNEXTLINE(readability-function-cognitive-complexity) inner join's N x N hash-map iteration is inherently deeply nested
 void HJProbePhysicalOperatorBase::performMatchPairsProbe(
     const BorrowedNautilusBuffer& recordBuffer,
@@ -105,7 +132,7 @@ void HJProbePhysicalOperatorBase::performMatchPairsProbe(
                 auto rightItStart = rightPagedVector.begin();
                 auto rightItEnd = rightPagedVector.end();
 
-                if (const auto leftEntry = leftHashMap.findEntry(rightEntryRef.entryRef); leftEntry != nullptr)
+                if (const auto leftEntry = findPartner(leftHashMap, rightEntryRef, rightHashMapConfig); leftEntry != nullptr)
                 {
                     const ChainedHashMapRef::ChainedEntryRef leftEntryRef{
                         static_cast<nautilus::val<ChainedHashMapEntry*>>(leftEntry),

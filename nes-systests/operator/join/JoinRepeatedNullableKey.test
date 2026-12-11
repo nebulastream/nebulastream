@@ -1,0 +1,81 @@
+# name: join/JoinRepeatedNullableKey.test
+# description: One nullable column is compared in two join predicates, so it occurs twice in the hash join key of its side.
+# groups: [WindowOperators, Join, OuterJoin, NullHandling]
+
+# leftStream                     | rightStream
+#   L1 (id 1,    k 1, t 100)     |   R1 (id2 1,    k2 1, t 150)
+#   L2 (id 1,    k 2, t 200)     |   R2 (id2 NULL, k2 1, t 160)
+#   L3 (id NULL, k 1, t 300)     |
+# On id = id2 AND k = id2, the key of the right side is (id2, id2): only L1 and R1 match.
+# On id = id2 AND id = k2, the key of the left side is (id, id): L1 and L2 match R1.
+CREATE LOGICAL SOURCE leftStream(id UINT64, k UINT64, v UINT64 NOT NULL, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR leftStream TYPE File;
+ATTACH INLINE
+1,1,10,100
+1,2,20,200
+,1,30,300
+
+CREATE LOGICAL SOURCE rightStream(id2 UINT64, k2 UINT64, v2 UINT64 NOT NULL, ts2 UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR rightStream TYPE File;
+ATTACH INLINE
+1,1,11,150
+,1,12,160
+
+CREATE SINK sinkInner(start UINT64 NOT NULL, end UINT64 NOT NULL, id UINT64, k UINT64, v UINT64 NOT NULL, ts UINT64 NOT NULL, id2 UINT64, k2 UINT64, v2 UINT64 NOT NULL, ts2 UINT64 NOT NULL) TYPE File;
+CREATE SINK sinkLeft(start UINT64 NOT NULL, end UINT64 NOT NULL, id UINT64, k UINT64, v UINT64 NOT NULL, ts UINT64 NOT NULL, id2 UINT64, k2 UINT64, v2 UINT64, ts2 UINT64) TYPE File;
+CREATE SINK sinkRight(start UINT64 NOT NULL, end UINT64 NOT NULL, id UINT64, k UINT64, v UINT64, ts UINT64, id2 UINT64, k2 UINT64, v2 UINT64 NOT NULL, ts2 UINT64 NOT NULL) TYPE File;
+CREATE SINK sinkFull(start UINT64 NOT NULL, end UINT64 NOT NULL, id UINT64, k UINT64, v UINT64, ts UINT64, id2 UINT64, k2 UINT64, v2 UINT64, ts2 UINT64) TYPE File;
+
+# Query 1 - inner join, id2 occurs twice in the key of the right side
+SELECT *
+FROM (SELECT * FROM leftStream) INNER JOIN (SELECT * FROM rightStream)
+ON (id = id2 AND k = id2)
+WINDOW TUMBLING (ts, ts2, size 1 sec)
+INTO sinkInner;
+----
+0,1000,1,1,10,100,1,1,11,150
+
+# Query 2 - left outer join, id2 occurs twice in the key of the right side
+SELECT *
+FROM (SELECT * FROM leftStream) LEFT OUTER JOIN (SELECT * FROM rightStream)
+ON (id = id2 AND k = id2)
+WINDOW TUMBLING (ts, ts2, size 1 sec)
+INTO sinkLeft;
+----
+0,1000,1,1,10,100,1,1,11,150
+0,1000,1,2,20,200,NULL,NULL,NULL,NULL
+0,1000,NULL,1,30,300,NULL,NULL,NULL,NULL
+
+# Query 3 - right outer join, id2 occurs twice in the key of the right side
+SELECT *
+FROM (SELECT * FROM leftStream) RIGHT OUTER JOIN (SELECT * FROM rightStream)
+ON (id = id2 AND k = id2)
+WINDOW TUMBLING (ts, ts2, size 1 sec)
+INTO sinkRight;
+----
+0,1000,1,1,10,100,1,1,11,150
+0,1000,NULL,NULL,NULL,NULL,NULL,1,12,160
+
+# Query 4 - full outer join, id2 occurs twice in the key of the right side
+SELECT *
+FROM (SELECT * FROM leftStream) FULL OUTER JOIN (SELECT * FROM rightStream)
+ON (id = id2 AND k = id2)
+WINDOW TUMBLING (ts, ts2, size 1 sec)
+INTO sinkFull;
+----
+0,1000,1,1,10,100,1,1,11,150
+0,1000,1,2,20,200,NULL,NULL,NULL,NULL
+0,1000,NULL,1,30,300,NULL,NULL,NULL,NULL
+0,1000,NULL,NULL,NULL,NULL,NULL,1,12,160
+
+# Query 5 - full outer join, id occurs twice in the key of the left side
+SELECT *
+FROM (SELECT * FROM leftStream) FULL OUTER JOIN (SELECT * FROM rightStream)
+ON (id = id2 AND id = k2)
+WINDOW TUMBLING (ts, ts2, size 1 sec)
+INTO sinkFull;
+----
+0,1000,1,1,10,100,1,1,11,150
+0,1000,1,2,20,200,1,1,11,150
+0,1000,NULL,1,30,300,NULL,NULL,NULL,NULL
+0,1000,NULL,NULL,NULL,NULL,NULL,1,12,160

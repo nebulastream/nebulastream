@@ -121,7 +121,7 @@ void HJOuterProbePhysicalOperator::performNullFillProbe(
                 auto innerHashMapBuffer = recordBufferRef.getChild(innerOffset + innerIdx);
                 ChainedHashMapRef innerHashMap{innerHashMapBuffer, innerHashMapConfig};
 
-                matched = matched or (innerHashMap.findEntry(outerEntryRef.entryRef) != nullptr);
+                matched = matched or (findPartner(innerHashMap, outerEntryRef, outerHashMapConfig) != nullptr);
             }
             if (!matched)
             {
