@@ -183,6 +183,13 @@ sh_binary(
     data = ["@bazel_tools//tools/test:lcov_merger"],
 )
 
+# Files and lines for the stack traces of a log (split DWARF, .bazelrc): bazel run //bazel:symbolize -- <log>.
+sh_binary(
+    name = "symbolize",
+    srcs = ["symbolize.sh"],
+    data = ["@llvm_distribution//:bin/llvm-symbolizer"],
+)
+
 # The test runner of the sanitizer configs: llvm-symbolizer on the PATH (with_symbolizer.sh).
 sh_binary(
     name = "with_symbolizer",
