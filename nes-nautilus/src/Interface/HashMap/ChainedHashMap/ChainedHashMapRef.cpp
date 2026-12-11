@@ -181,16 +181,21 @@ ChainedHashMapRef::ChainedEntryRef::ChainedEntryRef(ChainedEntryRef&& other) noe
 nautilus::val<ChainedHashMapEntry*> ChainedHashMapRef::findKey(const Record& recordKey, const HashFunction::HashValue& hash) const
 {
     auto entry = findChain(hash);
+    nautilus::val<ChainedHashMapEntry*> found = nullptr;
     while (entry != nullptr)
     {
         const ChainedEntryRef entryRef{entry, buffer, config.fieldKeys, config.fieldValues};
         if (compareKeys(entryRef, recordKey))
         {
-            return entry;
+            found = entry;
+            entry = nullptr;
         }
-        entry = entryRef.getNext();
+        else
+        {
+            entry = entryRef.getNext();
+        }
     }
-    return nullptr;
+    return found;
 }
 
 nautilus::val<ChainedHashMapEntry*> ChainedHashMapRef::findEntry(const ChainedEntryRef& otherEntryRef) const
