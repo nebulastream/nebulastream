@@ -17,13 +17,11 @@ mod drop;
 pub mod endpoint;
 mod get;
 pub mod network_link;
-mod status;
 mod version;
 
 pub use create::CreateWorker;
 pub use drop::DropWorker;
 pub use get::GetWorker;
-pub use status::GetWorkerStatus;
 pub use version::{GetWorkerVersion, WorkerVersion};
 
 use crate::query::query_fragment::{self, QueryFragmentState};
@@ -200,8 +198,8 @@ mod tests {
     use crate::statement::ParsedStatement;
     use crate::worker::endpoint::NetworkAddr;
     use crate::worker::{
-        self, CreateWorker, DesiredWorkerState, DropWorker, GetWorker, GetWorkerStatus,
-        WorkerState, WorkerTransition, network_link,
+        self, CreateWorker, DesiredWorkerState, DropWorker, GetWorker, WorkerState,
+        WorkerTransition, network_link,
     };
     use proptest::collection::vec;
     use proptest::sample::select;
@@ -267,6 +265,20 @@ mod tests {
 
         finish_removal(&db, target.clone()).await;
         assert!(managed().await.iter().all(|w| w.host_addr != target));
+    }
+
+    #[proptest(async = "tokio")]
+    async fn ordered_by_address(
+        #[strategy(CreateWorker::topology(10..=32))] workers: Vec<CreateWorker>,
+    ) {
+        let db = Database::for_test().await;
+        // The test creates `192.168.1.2` before `192.168.1.10`, and the text order is the opposite.
+        for w in &workers {
+            w.execute(&db).await.unwrap();
+        }
+        let rows = GetWorker::all().execute(&db).await.unwrap();
+        assert_eq!(rows.len(), workers.len());
+        assert!(rows.is_sorted_by_key(|row| row.host_addr.to_string()));
     }
 
     #[proptest(async = "tokio")]
@@ -502,19 +514,13 @@ mod tests {
             .await
             .unwrap();
         assert!(!after.is_empty());
-        let status = GetWorkerStatus {
-            host_addr: host.clone(),
-        };
-        let (worker, hosted) = status.execute(&db).await.unwrap();
+        let worker = worker::Entity::find_by_id(host.clone())
+            .one(&db)
+            .await
+            .unwrap()
+            .expect("the dropped worker keeps its row while it has fragments");
         let requested = req.workers.iter().find(|w| w.host_addr == host).unwrap();
         assert_eq!(worker.max_operators, requested.max_operators);
-        assert_eq!(hosted.len(), after.len());
-        assert!(hosted.iter().all(|f| after.contains(f)));
-        let unknown = GetWorkerStatus {
-            host_addr: "no-such-worker:1".parse().unwrap(),
-        };
-        let rejected = code_of(unknown.execute(&db).await);
-        assert_eq!(rejected, Some(ErrorCode::UnknownWorker));
         for f in &after {
             assert_eq!(f.current_state, QueryFragmentState::Failed);
             // The removal trigger sets an error on these fragments, and the query's error below derives from it.

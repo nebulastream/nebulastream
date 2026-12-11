@@ -16,7 +16,7 @@ use crate::identifier::QueryId;
 use crate::name::Identifier;
 use crate::query::query_state::QueryState;
 use crate::query::{Column, Entity, QueryWithFragments, query_fragment};
-use crate::{Execute, IntoCondition};
+use crate::{Execute, IntoCondition, get_all};
 use anyhow::Result;
 use sea_orm::{ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter};
 use serde::Deserialize;
@@ -72,7 +72,7 @@ impl Execute for GetQuery {
                 .all(conn)
                 .await?
         } else {
-            let queries = Entity::find().filter(self.to_condition()).all(conn).await?;
+            let queries = get_all::<Entity>(self, conn).await?;
             queries.into_iter().map(|query| (query, vec![])).collect()
         };
         Ok(queries

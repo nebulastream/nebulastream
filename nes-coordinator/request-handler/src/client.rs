@@ -162,8 +162,7 @@ impl fmt::Display for WaitTimeout {
 /// A `SELECT` without `CREATE QUERY` creates a query with a UUID as its name.
 /// `STOP QUERY` keeps the query in the catalog, and `DROP QUERY` deletes it once it has terminated.
 ///
-/// [`Statement::Watch`] and `ParsedStatement::WorkerStatus` have no SQL form.
-/// `WorkerStatus` returns one worker with its query fragments.
+/// [`Statement::Watch`] has no SQL form.
 /// [`Statement::Parsed`] takes the typed form of a statement and skips the SQL planner.
 ///
 /// A failed call's error chain holds a [`CodedError`] if the failure has a code, such as `InvalidQuerySyntax` for SQL that does not parse.
