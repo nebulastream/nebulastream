@@ -16,10 +16,13 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 #include <Interface/NautilusBuffer.hpp>
 #include <Interface/RecordBuffer.hpp>
 #include <Runtime/Execution/OperatorHandler.hpp>
@@ -105,9 +108,25 @@ void CompiledExecutablePipelineStage::stop(PipelineExecutionContext& pipelineExe
     pipeline->getRootOperator().terminate(ctx);
 }
 
+std::vector<std::string> CompiledExecutablePipelineStage::describeOperators() const
+{
+    std::vector<std::string> operators;
+    for (std::optional<PhysicalOperator> op = pipeline->getRootOperator(); op.has_value(); op = op->getChild())
+    {
+        operators.push_back(toOneLine(op->toString()));
+    }
+    return operators;
+}
+
 std::ostream& CompiledExecutablePipelineStage::toString(std::ostream& os) const
 {
-    return os << "CompiledExecutablePipelineStage()";
+    std::string_view separator;
+    for (const auto& description : describeOperators())
+    {
+        os << separator << description;
+        separator = "; ";
+    }
+    return os;
 }
 
 void CompiledExecutablePipelineStage::start(PipelineExecutionContext& pipelineExecutionContext)

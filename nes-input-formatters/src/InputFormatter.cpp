@@ -23,6 +23,7 @@
 #include <memory>
 #include <ostream>
 #include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -502,6 +503,11 @@ std::ostream& InputFormatter::toString(std::ostream& os) const
     /// Not using fmt::format, because it fails during build, trying to pass sequenceShredder as a const value
     os << "InputFormatter(inputFormatIndexer: " << *inputFormatIndexer << ", sequenceShredder: " << *sequenceShredder << ")\n";
     return os;
+}
+
+std::string InputFormatter::describe() const
+{
+    return inputFormatIndexer->describe();
 }
 
 }

@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 #include <DataTypes/DataType.hpp>
 #include <Interface/BufferRef/TupleBufferRef.hpp>
@@ -50,6 +51,7 @@ class OutputFormatterBufferRef final : public TupleBufferRef
     friend class NES::LowerSchemaProvider;
 
 public:
+    [[nodiscard]] std::string describe() const override;
     OutputFormatterBufferRef(const OutputFormatterBufferRef&) = default;
     OutputFormatterBufferRef(OutputFormatterBufferRef&&) = default;
 

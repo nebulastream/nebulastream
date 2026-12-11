@@ -14,9 +14,11 @@
 
 #include <Functions/BooleanFunctions/EqualsPhysicalFunction.hpp>
 
+#include <string>
 #include <utility>
 #include <DataTypes/VarVal.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -41,6 +43,11 @@ PhysicalFunctionRegistryReturnType EqualsPhysicalFunction::createEquals(Physical
 {
     PRECONDITION(physicalFunctionRegistryArguments.childFunctions.size() == 2, "Equals function must have exactly two child functions");
     return EqualsPhysicalFunction(physicalFunctionRegistryArguments.childFunctions[0], physicalFunctionRegistryArguments.childFunctions[1]);
+}
+
+std::string EqualsPhysicalFunction::describe() const
+{
+    return fmt::format("{} = {}", leftPhysicalFunction.describe(), rightPhysicalFunction.describe());
 }
 
 }

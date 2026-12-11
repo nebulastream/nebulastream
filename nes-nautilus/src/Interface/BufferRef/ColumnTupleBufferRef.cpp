@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <memory>
 #include <ranges>
+#include <string>
 #include <utility>
 #include <vector>
 #include <DataTypes/DataType.hpp>
@@ -82,6 +83,11 @@ std::vector<Record::RecordFieldIdentifier> ColumnTupleBufferRef::getAllFieldName
 std::vector<DataType> ColumnTupleBufferRef::getAllDataTypes() const
 {
     return fields | std::views::transform([](const Field& field) { return field.type; }) | std::ranges::to<std::vector>();
+}
+
+std::string ColumnTupleBufferRef::describe() const
+{
+    return "COLUMNAR";
 }
 
 }

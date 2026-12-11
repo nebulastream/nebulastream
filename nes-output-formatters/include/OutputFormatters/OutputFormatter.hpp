@@ -44,6 +44,8 @@ namespace NES
 class OutputFormatter
 {
 public:
+    [[nodiscard]] virtual std::string describe() const = 0;
+
     explicit OutputFormatter(const std::vector<Record::RecordFieldIdentifier>& fieldNames) : fieldNames(fieldNames)
     {
         INVARIANT(!fieldNames.empty(), "Schema is not allowed to have 0 fields");

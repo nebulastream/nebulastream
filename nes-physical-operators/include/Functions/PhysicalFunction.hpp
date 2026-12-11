@@ -15,6 +15,7 @@
 #include <concepts>
 #include <memory>
 #include <optional>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <DataTypes/VarVal.hpp>
@@ -49,6 +50,7 @@ concept PhysicalFunctionConcept = requires(const T& thisFunction, const Record& 
     /// @param arena The arena to allocate memory from.
     /// @return The result of the function evaluation.
     { thisFunction.execute(record, arena) } -> std::convertible_to<VarVal>;
+    { thisFunction.describe() } -> std::convertible_to<std::string>;
 };
 
 namespace detail
@@ -59,6 +61,7 @@ struct ErasedPhysicalFunction
     virtual ~ErasedPhysicalFunction() = default;
 
     [[nodiscard]] virtual VarVal execute(const Record& record, ArenaRef& arena) const = 0;
+    [[nodiscard]] virtual std::string describe() const = 0;
 
 private:
     template <typename T>
@@ -208,6 +211,8 @@ struct TypedPhysicalFunction
 
     [[nodiscard]] VarVal execute(const Record& record, ArenaRef& arena) const { return self->execute(record, arena); }
 
+    [[nodiscard]] std::string describe() const { return self->describe(); }
+
 private:
     template <typename FriendChecked>
     friend struct TypedPhysicalFunction;
@@ -227,6 +232,8 @@ struct PhysicalFunctionModel : ErasedPhysicalFunction
     explicit PhysicalFunctionModel(PhysicalFunctionType impl) : impl(std::move(impl)) { }
 
     [[nodiscard]] VarVal execute(const Record& record, ArenaRef& arena) const override { return impl.execute(record, arena); }
+
+    [[nodiscard]] std::string describe() const override { return impl.describe(); }
 
     [[nodiscard]] PhysicalFunctionType get() const { return impl; }
 

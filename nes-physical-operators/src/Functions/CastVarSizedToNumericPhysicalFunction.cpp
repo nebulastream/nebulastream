@@ -25,6 +25,8 @@
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
 #include <Util/Strings.hpp>
+#include <fmt/format.h>
+#include <magic_enum/magic_enum.hpp>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -130,6 +132,12 @@ CastVarSizedToNumericPhysicalFunction::createVarSizedToNumeric(PhysicalFunctionR
 
     return CastVarSizedToNumericPhysicalFunction(
         physicalFunctionRegistryArguments.childFunctions[0], physicalFunctionRegistryArguments.outputType);
+}
+
+std::string CastVarSizedToNumericPhysicalFunction::describe() const
+{
+    return fmt::format(
+        "CAST({} AS {}{})", child.describe(), magic_enum::enum_name(outputType.type), outputType.nullable ? " NULLABLE" : "");
 }
 
 }

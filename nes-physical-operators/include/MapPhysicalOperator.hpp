@@ -15,6 +15,7 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
 #include <ExecutionContext.hpp>
@@ -27,6 +28,7 @@ namespace NES
 class MapPhysicalOperator final : public PhysicalOperatorConcept
 {
 public:
+    [[nodiscard]] std::string describe() const override;
     MapPhysicalOperator(Record::RecordFieldIdentifier fieldToWriteTo, PhysicalFunction mapFunction);
     void execute(ExecutionContext& ctx, Record& record) const override;
 

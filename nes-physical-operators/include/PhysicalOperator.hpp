@@ -20,6 +20,7 @@
 #include <optional>
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <typeinfo>
 #include <vector>
@@ -79,6 +80,9 @@ struct PhysicalOperatorConcept
     /// Executes the operator on the given record.
     virtual void execute(ExecutionContext& executionCtx, Record& record) const;
 
+    /// The arguments of the operator as one line for the log, such as `ID > 1`, or an empty text.
+    [[nodiscard]] virtual std::string describe() const = 0;
+
     /// Unique identifier for this operator.
     const OperatorId id = INVALID_OPERATOR_ID;
 
@@ -125,6 +129,7 @@ struct PhysicalOperator
     void close(ExecutionContext& executionCtx, RecordBuffer& recordBuffer) const;
     void terminate(ExecutionContext& executionCtx) const;
     void execute(ExecutionContext& executionCtx, Record& record) const;
+    /// The operator as one line, such as `Selection: ID > 1`.
     [[nodiscard]] std::string toString() const;
 
     [[nodiscard]] OperatorId getId() const;
@@ -201,7 +206,18 @@ private:
 
         void execute(ExecutionContext& executionCtx, Record& record) const override { data.execute(executionCtx, record); }
 
-        [[nodiscard]] std::string toString() const override { return fmt::format("PhysicalOperator({})", NAMEOF_TYPE(OperatorType)); }
+        [[nodiscard]] std::string toString() const override
+        {
+            std::string name{NAMEOF_SHORT_TYPE(OperatorType)};
+            if (constexpr std::string_view suffix = "PhysicalOperator"; name.ends_with(suffix) && name.size() > suffix.size())
+            {
+                name.resize(name.size() - suffix.size());
+            }
+            const auto description = data.describe();
+            return description.empty() ? name : fmt::format("{}: {}", name, description);
+        }
+
+        [[nodiscard]] std::string describe() const override { return data.describe(); }
     };
 
     std::shared_ptr<const Concept> self;

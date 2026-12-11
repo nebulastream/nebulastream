@@ -67,6 +67,7 @@ class SIMDJSONInputFormatIndexer final : public InputFormatIndexer
     };
 
 public:
+    [[nodiscard]] std::string describe() const override;
     static constexpr std::string_view NAME = "JSON";
     static constexpr char DELIMITER_SIZE = sizeof(char);
     static constexpr char TUPLE_DELIMITER = '\n';

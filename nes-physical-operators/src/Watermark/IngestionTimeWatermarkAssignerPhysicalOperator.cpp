@@ -15,6 +15,7 @@
 #include <Watermark/IngestionTimeWatermarkAssignerPhysicalOperator.hpp>
 
 #include <optional>
+#include <string>
 #include <utility>
 #include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
@@ -64,6 +65,11 @@ std::optional<PhysicalOperator> IngestionTimeWatermarkAssignerPhysicalOperator::
 void IngestionTimeWatermarkAssignerPhysicalOperator::setChild(PhysicalOperator child)
 {
     this->child = std::move(child);
+}
+
+std::string IngestionTimeWatermarkAssignerPhysicalOperator::describe() const
+{
+    return timeFunction.describe();
 }
 
 }

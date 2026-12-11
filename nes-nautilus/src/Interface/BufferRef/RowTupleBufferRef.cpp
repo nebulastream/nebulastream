@@ -86,4 +86,9 @@ std::vector<DataType> RowTupleBufferRef::getAllDataTypes() const
     return fields | std::views::transform([](const Field& field) { return field.type; }) | std::ranges::to<std::vector>();
 }
 
+std::string RowTupleBufferRef::describe() const
+{
+    return "ROW";
+}
+
 }

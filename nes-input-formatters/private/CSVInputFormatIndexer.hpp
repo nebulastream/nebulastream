@@ -58,6 +58,7 @@ class CSVInputFormatIndexer : public InputFormatIndexer
     };
 
 public:
+    [[nodiscard]] std::string describe() const override;
     static constexpr std::string_view NAME = "CSV";
     static constexpr size_t SIZE_OF_TUPLE_DELIMITER = 1;
     static constexpr size_t SIZE_OF_FIELD_DELIMITER = 1;

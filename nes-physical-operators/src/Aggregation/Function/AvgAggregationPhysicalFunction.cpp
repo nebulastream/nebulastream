@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <utility>
 #include <Aggregation/Function/AggregationPhysicalFunction.hpp>
 #include <DataTypes/DataType.hpp>
@@ -25,6 +26,7 @@
 #include <Interface/NautilusBuffer.hpp>
 #include <Interface/Record.hpp>
 #include <Runtime/TupleBuffer.hpp>
+#include <fmt/format.h>
 #include <nautilus/std/cstring.h>
 #include <AggregationPhysicalFunctionRegistry.hpp>
 #include <ExecutionContext.hpp>
@@ -217,6 +219,11 @@ AggregationPhysicalFunctionRegistryReturnType AvgAggregationPhysicalFunction::cr
 {
     return std::make_shared<AvgAggregationPhysicalFunction>(
         std::move(arguments.inputType), std::move(arguments.resultType), arguments.inputFunction, arguments.resultFieldIdentifier);
+}
+
+std::string AvgAggregationPhysicalFunction::describe() const
+{
+    return fmt::format("AVG({}) as {}", inputFunction.describe(), resultFieldIdentifier);
 }
 
 }

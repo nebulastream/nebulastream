@@ -14,11 +14,13 @@
 
 #include <Functions/ArithmeticalFunctions/SqrtPhysicalFunction.hpp>
 
+#include <string>
 #include <utility>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <std/cmath.h>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
@@ -42,6 +44,11 @@ PhysicalFunctionRegistryReturnType SqrtPhysicalFunction::createSqrt(PhysicalFunc
 {
     PRECONDITION(physicalFunctionRegistryArguments.childFunctions.size() == 1, "Sqrt function must have exactly one child function");
     return SqrtPhysicalFunction(physicalFunctionRegistryArguments.childFunctions[0], physicalFunctionRegistryArguments.outputType);
+}
+
+std::string SqrtPhysicalFunction::describe() const
+{
+    return fmt::format("SQRT({})", childFunction.describe());
 }
 
 }

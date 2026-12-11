@@ -15,12 +15,14 @@
 #include <Functions/ConditionalPhysicalFunction.hpp>
 
 #include <iterator>
+#include <string>
 #include <utility>
 #include <vector>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
+#include <fmt/format.h>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -95,4 +97,15 @@ PhysicalFunctionRegistryReturnType ConditionalPhysicalFunction::createConditiona
         arguments.childFunctions.size());
     return ConditionalPhysicalFunction{groupWhenThens(arguments.childFunctions), arguments.childFunctions.back(), arguments.outputType};
 }
+
+std::string ConditionalPhysicalFunction::describe() const
+{
+    std::string text = "CASE";
+    for (const auto& [when, then] : whenThens)
+    {
+        text += fmt::format(" WHEN {} THEN {}", when.describe(), then.describe());
+    }
+    return fmt::format("{} ELSE {} END", text, elseCase.describe());
+}
+
 }

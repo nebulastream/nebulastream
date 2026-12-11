@@ -14,6 +14,7 @@
 #include <Join/StreamJoinBuildPhysicalOperator.hpp>
 
 #include <memory>
+#include <string>
 #include <utility>
 #include <Interface/BufferRef/TupleBufferRef.hpp>
 #include <Interface/PagedVector/PagedVectorRef.hpp>
@@ -21,6 +22,8 @@
 #include <Runtime/Execution/OperatorHandler.hpp>
 #include <SliceStore/SliceStoreRef.hpp>
 #include <Watermark/TimeFunction.hpp>
+#include <fmt/format.h>
+#include <magic_enum/magic_enum.hpp>
 #include <WindowBuildPhysicalOperator.hpp>
 
 namespace NES
@@ -37,4 +40,10 @@ StreamJoinBuildPhysicalOperator::StreamJoinBuildPhysicalOperator(
     , tupleLayout(std::move(tupleLayout))
 {
 }
+
+std::string StreamJoinBuildPhysicalOperator::describe() const
+{
+    return fmt::format("{} side", magic_enum::enum_name(joinBuildSide));
+}
+
 }

@@ -15,6 +15,7 @@
 #include <SelectionPhysicalOperator.hpp>
 
 #include <optional>
+#include <string>
 #include <utility>
 #include <Interface/Record.hpp>
 #include <ExecutionContext.hpp>
@@ -40,6 +41,11 @@ std::optional<PhysicalOperator> SelectionPhysicalOperator::getChild() const
 void SelectionPhysicalOperator::setChild(PhysicalOperator child)
 {
     this->child = std::move(child);
+}
+
+std::string SelectionPhysicalOperator::describe() const
+{
+    return function.describe();
 }
 
 }

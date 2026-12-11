@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 #include <DataTypes/DataType.hpp>
@@ -107,4 +108,10 @@ Record StreamJoinProbePhysicalOperator::createNullFilledJoinedRecord(
 
     return joinedRecord;
 }
+
+std::string StreamJoinProbePhysicalOperator::describe() const
+{
+    return joinFunction.describe();
+}
+
 }

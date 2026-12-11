@@ -15,6 +15,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <vector>
 #include <Aggregation/Function/AggregationPhysicalFunction.hpp>
 #include <Functions/PhysicalFunction.hpp>
@@ -30,6 +31,7 @@ namespace NES
 class AggregationBuildPhysicalOperator final : public WindowBuildPhysicalOperator
 {
 public:
+    [[nodiscard]] std::string describe() const override;
     AggregationBuildPhysicalOperator(
         OperatorHandlerId operatorHandlerId,
         std::unique_ptr<TimeFunction> timeFunction,

@@ -13,6 +13,7 @@
 */
 
 #pragma once
+#include <string>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
@@ -29,6 +30,7 @@ class CastToPhysicalFunction
 public:
     explicit CastToPhysicalFunction(PhysicalFunction childFunction, DataType castToType);
     [[nodiscard]] VarVal execute(const Record& record, ArenaRef& arena) const;
+    [[nodiscard]] std::string describe() const;
 
     static PhysicalFunctionRegistryReturnType createCastToType(PhysicalFunctionRegistryArguments arguments);
 
