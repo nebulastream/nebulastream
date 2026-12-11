@@ -363,13 +363,21 @@ nes-cli -s setup.yaml start 'SELECT * FROM GENERATOR_SOURCE INTO VOID_SINK'
 # Wait until the queries have completed, not only until they run
 nes-cli -s setup.yaml start --until-completed
 
-# Show the status of one query, or of all queries
+# Show the status of one query, selected by id or by name
 nes-cli status <query-id>
+nes-cli status <query-name>
+
+# Show the status of the named queries of the setup file,
+# or of all queries when there is no setup file or the file names no query
+nes-cli -s setup.yaml status
 nes-cli status
 
-# Stop queries
+# Stop queries, selected by id or by name
 nes-cli stop <query-id>
-nes-cli stop <query-id-1> <query-id-2> <query-id-3>
+nes-cli stop <query-id-1> <query-name-2> <query-id-3>
+
+# Stop the named queries of the setup file
+nes-cli -s setup.yaml stop
 
 # Use an environment variable for the setup file
 export NES_SETUP_FILE=setup.yaml
@@ -509,6 +517,32 @@ workers:
     data_address: worker-1:9090
     max_operators: 10000
 ```
+
+**Example: Named and Disabled Queries**
+
+A query entry can also be a mapping with the keys `query`, `name` and `disabled`.
+`start` submits a named query as `CREATE QUERY <name> AS <query>`.
+Either every query of a setup file has a name, or none has one.
+`stop` and `status` without query arguments select the named queries of the setup file.
+`start`, `stop`, `status` and `dump` skip a disabled query.
+A name is a SQL identifier: an unquoted name is upper-cased, and two queries of a setup file cannot have the same name.
+
+```yaml
+query:
+  - name: all_values
+    query: SELECT * FROM GENERATOR_SOURCE INTO VOID_SINK
+  - name: projected
+    query: SELECT DOUBLE FROM GENERATOR_SOURCE INTO VOID_SINK
+  - name: not_now
+    query: SELECT DOUBLE FROM GENERATOR_SOURCE INTO VOID_SINK
+    disabled: true
+```
+
+`start` never restarts a query: it fails, before it starts any query, when a query with one of the names is still active.
+The catalog keeps a terminated query and its name until a drop.
+So `start` drops a terminated query that holds one of the names, prints its final state and error, and starts the query again.
+The catalog keeps no history, so this output is the only record of the replaced query.
+`stop` returns once the queries have terminated, so `start`, `stop`, `start` starts the queries again.
 
 **Example: Ad-hoc Query (No Query in the Setup File)**
 

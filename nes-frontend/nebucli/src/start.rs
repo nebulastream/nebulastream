@@ -17,6 +17,7 @@ use coordinator_bridge::coded;
 use futures::future::join_all;
 use model::identifier::QueryId;
 use model::name::Identifier;
+use model::query::{DropQuery, GetQuery};
 use model::sink::CreateSink;
 use model::source::logical::CreateLogicalSource;
 use model::source::physical::CreatePhysicalSource;
@@ -195,17 +196,107 @@ impl Model {
 enum Query {
     #[default]
     None,
-    Single(String),
-    Multiple(Vec<String>),
+    Single(QueryEntry),
+    Multiple(Vec<QueryEntry>),
+}
+
+/// A query of the setup file: either the bare SQL, or a mapping that can also name or disable the query.
+///     query:
+///       - SELECT * FROM a INTO b
+///       - name: filtered
+///         query: SELECT * FROM a WHERE x > 1 INTO c
+///       - name: unused
+///         query: SELECT * FROM a INTO d
+///         disabled: true
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum QueryEntry {
+    Sql(String),
+    Named(NamedQueryEntry),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NamedQueryEntry {
+    #[serde(default)]
+    name: Option<String>,
+    query: String,
+    /// `start`, `stop` and `status` skip a disabled query, so a setup file can keep a query without running it.
+    #[serde(default)]
+    disabled: bool,
+}
+
+/// A query to submit, with the name that `stop` and `status` select it by.
+pub struct SetupQuery {
+    pub name: Option<Identifier>,
+    pub sql: String,
+}
+
+impl SetupQuery {
+    pub const fn unnamed(sql: String) -> Self {
+        Self { name: None, sql }
+    }
+
+    /// The statement that creates the query. A named query becomes `CREATE QUERY <name> AS <sql>`.
+    fn create_statement(&self) -> String {
+        match &self.name {
+            Some(name) => format!("CREATE QUERY {} AS {}", name.to_sql(), self.sql),
+            None => self.sql.clone(),
+        }
+    }
 }
 
 impl Query {
-    fn into_vec(self) -> Vec<String> {
-        match self {
+    /// Returns the queries that are not disabled.
+    /// Fails on an invalid name, on a name that two queries of the file hold,
+    /// and when only some queries of the file have a name, because `stop` and `status` select only the named ones.
+    fn enabled(&self) -> Result<Vec<SetupQuery>> {
+        let entries: Vec<&QueryEntry> = match self {
             Self::None => vec![],
-            Self::Single(s) => vec![s],
-            Self::Multiple(v) => v,
+            Self::Single(entry) => vec![entry],
+            Self::Multiple(entries) => entries.iter().collect(),
+        };
+        let named = entries
+            .iter()
+            .filter(|entry| {
+                matches!(
+                    entry,
+                    QueryEntry::Named(NamedQueryEntry { name: Some(_), .. })
+                )
+            })
+            .count();
+        if named != 0 && named != entries.len() {
+            bail!(
+                "{} of the {} queries in the setup file have no name: name all queries or none",
+                entries.len() - named,
+                entries.len()
+            );
         }
+        let mut names = HashSet::new();
+        let mut queries = Vec::new();
+        for entry in entries {
+            let (name, sql) = match entry {
+                QueryEntry::Sql(sql) => (None, sql),
+                QueryEntry::Named(named) if named.disabled => continue,
+                QueryEntry::Named(named) => (named.name.as_deref(), &named.query),
+            };
+            let name = name
+                .map(|name| {
+                    Identifier::parse(&sql_identifier(name))
+                        .with_context(|| format!("invalid query name '{name}'"))
+                })
+                .transpose()?;
+            if let Some(name) = &name
+                && !names.insert(name.clone())
+            {
+                bail!("duplicate query name '{name}' in the setup file");
+            }
+            queries.push(SetupQuery {
+                name,
+                sql: sql.clone(),
+            });
+        }
+        Ok(queries)
     }
 }
 
@@ -273,7 +364,8 @@ impl Setup {
     /// The statements that create everything in the setup file, and the queries of the file.
     /// Workers and logical sources come first, because the catalog rejects a statement that refers to a missing entry:
     /// a physical source refers to a worker and a logical source, and a sink refers to a worker.
-    fn into_statements(self, embedded: bool) -> Result<(Vec<Statement>, Vec<String>)> {
+    fn into_statements(self, embedded: bool) -> Result<(Vec<Statement>, Vec<SetupQuery>)> {
+        let queries = self.query.enabled()?;
         let mut stmts = Vec::new();
 
         // The catalog would accept a duplicate host of the setup file, because the worker statements set `if_not_exists`.
@@ -372,11 +464,13 @@ impl Setup {
             stmts.push(Statement::Sql(model.into_sql()));
         }
 
-        Ok((stmts, self.query.into_vec()))
+        Ok((stmts, queries))
     }
 }
 
-pub fn load_setup_file(path: Option<&str>) -> Result<Setup> {
+/// Reads the setup file from the `-s` path, `$NES_SETUP_FILE`, `setup.yaml` or `setup.yml`, in that order.
+/// Returns `None` when no path is given and no default file exists.
+fn read_setup_yaml(path: Option<&str>) -> Result<Option<String>> {
     let yaml = if let Some(path) = path {
         if path == "-" {
             let mut buf = String::new();
@@ -394,10 +488,33 @@ pub fn load_setup_file(path: Option<&str>) -> Result<Setup> {
     } else if std::path::Path::new("setup.yml").exists() {
         std::fs::read_to_string("setup.yml")?
     } else {
+        return Ok(None);
+    };
+    Ok(Some(yaml))
+}
+
+pub fn load_setup_file(path: Option<&str>) -> Result<Setup> {
+    let Some(yaml) = read_setup_yaml(path)? else {
         bail!("no setup file found (tried -s flag, $NES_SETUP_FILE, setup.yaml, setup.yml)");
     };
-
     serde_yaml::from_str(&yaml).context("failed to parse setup file")
+}
+
+/// Returns the names of the enabled named queries of the setup file, for `stop` and `status` without query arguments.
+/// Returns `None` when no path is given and no default setup file exists.
+pub fn setup_query_names(path: Option<&str>) -> Result<Option<Vec<Identifier>>> {
+    let Some(yaml) = read_setup_yaml(path)? else {
+        return Ok(None);
+    };
+    let setup: Setup = serde_yaml::from_str(&yaml).context("failed to parse setup file")?;
+    Ok(Some(
+        setup
+            .query
+            .enabled()?
+            .into_iter()
+            .filter_map(|query| query.name)
+            .collect(),
+    ))
 }
 
 /// Sends the setup statements and returns the queries of the setup file.
@@ -405,7 +522,7 @@ pub fn load_setup_file(path: Option<&str>) -> Result<Setup> {
 /// so every statement creates only what does not exist yet.
 /// The catalog keeps an existing entry even when the setup file defines it differently,
 /// and nebucli prints a warning for each detected difference.
-pub async fn send_setup(client: &Client, setup: Setup, embedded: bool) -> Result<Vec<String>> {
+pub async fn send_setup(client: &Client, setup: Setup, embedded: bool) -> Result<Vec<SetupQuery>> {
     let (statements, queries) = setup.into_statements(embedded)?;
     for stmt in statements {
         let requested = if let Statement::Parsed(parsed) = &stmt {
@@ -452,6 +569,71 @@ fn changed_entry(requested: &ParsedStatement, existing: &StatementResult) -> Opt
     }
 }
 
+/// Frees the names of the queries to start.
+/// The catalog keeps a terminated query and its name until a drop, so a named query could start only once.
+/// Fails before it drops anything when an active query holds one of the names, so `start` never restarts a query.
+/// Otherwise it drops the terminated queries that hold the names, and prints their final state, because the drop deletes them.
+async fn replace_ended_queries(client: &Client, queries: &[SetupQuery]) -> Result<()> {
+    let mut ended = Vec::new();
+    let mut active = Vec::new();
+    for name in queries.iter().filter_map(|query| query.name.as_ref()) {
+        let read = GetQuery {
+            name: Some(name.clone()),
+            ..GetQuery::all()
+        };
+        let StatementResult::Queries(rows) = client
+            .send(Statement::Parsed(ParsedStatement::GetQuery(read)))
+            .await?
+        else {
+            bail!("reading the query named {name} returned no queries");
+        };
+        // A dropped query that has not terminated yet keeps its row, but no longer holds the name.
+        for query in rows
+            .into_iter()
+            .map(|row| row.query)
+            .filter(|query| !query.dropped)
+        {
+            if query.state.is_terminal() {
+                ended.push(query);
+            } else {
+                active.push(format!(
+                    "{} (id {}, {})",
+                    query.name, *query.id, query.state
+                ));
+            }
+        }
+    }
+    if !active.is_empty() {
+        bail!(
+            "already active, stop these queries first: {}",
+            active.join(", ")
+        );
+    }
+
+    for query in ended {
+        let stop = query
+            .stop_timestamp
+            .map(|at| format!(" at {at}"))
+            .unwrap_or_default();
+        let error = query
+            .error
+            .as_ref()
+            .map(|err| format!(": {} on {}", err.error, err.host_addr))
+            .unwrap_or_default();
+        eprintln!(
+            "Replacing query {} (id {}, {}{stop}{error})",
+            query.name, *query.id, query.state
+        );
+        // The catalog deletes a terminated query when it is dropped, which frees its name.
+        let drop = DropQuery::all().with_filters(GetQuery::all().with_id(query.id));
+        client
+            .send(Statement::Parsed(ParsedStatement::DropQuery(drop)))
+            .await
+            .with_context(|| format!("failed to drop the terminated query {}", query.name))?;
+    }
+    Ok(())
+}
+
 pub async fn run(
     client: &Client,
     setup: Setup,
@@ -461,15 +643,21 @@ pub async fn run(
 ) -> Result<()> {
     let file_queries = send_setup(client, setup, embedded).await?;
 
-    let queries: &[String] = if cli_queries.is_empty() {
-        &file_queries
+    let queries: Vec<SetupQuery> = if cli_queries.is_empty() {
+        file_queries
     } else {
         cli_queries
+            .iter()
+            .cloned()
+            .map(SetupQuery::unnamed)
+            .collect()
     };
 
     if queries.is_empty() {
         bail!("no queries provided (pass as arguments or include in setup file)");
     }
+
+    replace_ended_queries(client, &queries).await?;
 
     // A query should reach Running within the request timeout.
     // A query can take arbitrarily long to complete, so that wait has no timeout.
@@ -480,7 +668,7 @@ pub async fn run(
     };
 
     let results: Vec<Result<QueryId>> = join_all(queries.iter().map(|query| async move {
-        let id = client.create(query.clone()).await?.query.id;
+        let id = client.create(query.create_statement()).await?.query.id;
         if until_completed {
             client.await_completed(vec![id], timeout).await?;
         } else {

@@ -451,3 +451,46 @@ bad_setup() {
   [[ "$output" == *"physical source for GENERATOR_SOURCE"* ]]
   [[ "$output" == *"option 'seed' must be a mapping, a string, a number or a boolean"* ]]
 }
+
+@test "named queries: dump prefixes each named query with its name and skips disabled queries" {
+  run --separate-stderr $NES_CLI -s tests/good/named-queries.yaml dump
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | grep -c '^ALL_VALUES: ')" -eq 1 ]
+  [ "$(echo "$output" | grep -c '^POSITIVE_VALUES: ')" -eq 1 ]
+  [[ "$output" != *"DISABLED_QUERY"* ]]
+}
+
+@test "named queries: duplicate name is rejected" {
+  run $NES_CLI -s tests/bad/duplicate-query-name.yaml dump
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"duplicate query name 'ALL_VALUES'"* ]]
+}
+
+@test "named queries: a setup file with named and unnamed queries is rejected" {
+  run $NES_CLI -s tests/bad/mixed-named-queries.yaml dump
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"1 of the 2 queries in the setup file have no name"* ]]
+}
+
+@test "named queries: unknown key in a query entry is rejected" {
+  run $NES_CLI -s tests/bad/unknown-query-key.yaml dump
+  [ "$status" -eq 1 ]
+}
+
+@test "named queries: stop without arguments needs named queries in the setup file" {
+  run $NES_CLI -s tests/good/select-gen-into-void.yaml stop
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no queries to stop"* ]]
+}
+
+@test "named queries: stop without arguments needs a setup file" {
+  run $NES_CLI stop
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no queries to stop"* ]]
+}
+
+@test "named queries: status without arguments and without a setup file shows all queries" {
+  run --separate-stderr $NES_CLI status
+  [ "$status" -eq 0 ]
+  [ "$output" = "[]" ]
+}
