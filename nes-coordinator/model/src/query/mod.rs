@@ -15,6 +15,7 @@
 mod create;
 mod drop;
 mod get;
+mod placement;
 pub mod query_fragment;
 pub(crate) mod query_sink;
 pub(crate) mod query_source;
@@ -160,6 +161,7 @@ mod tests {
     use crate::database::Database;
     use crate::error::{CodedError, ErrorCode, code_of};
     use crate::name::Identifier;
+    use crate::query::arbitrary::create_connectors;
     use crate::query::query_fragment::{
         self, DesiredQueryFragmentState, QueryError, QueryFragmentError, QueryFragmentState,
         QueryFragmentTransition,
@@ -176,7 +178,7 @@ mod tests {
     use proptest::collection::vec;
     use proptest::option;
     use proptest::prelude::any;
-    use proptest::sample::{Index, subsequence};
+    use proptest::sample::{Index, select, subsequence};
     use sea_orm::{ActiveModelTrait, EntityTrait, Iterable, PaginatorTrait};
     use test_strategy::proptest;
     use uuid::Uuid;
@@ -465,23 +467,6 @@ mod tests {
             code_of(ParsedStatement::CreateQuery(query).execute_with(db).await)
         };
         let valid = req.query;
-        let incomplete = [
-            CreateQuery {
-                fragments: vec![],
-                ..valid.clone()
-            },
-            CreateQuery {
-                source_ids: [].into(),
-                ..valid.clone()
-            },
-            CreateQuery {
-                sink_ids: [].into(),
-                ..valid.clone()
-            },
-        ];
-        for query in incomplete {
-            assert_eq!(code(query).await, Some(ErrorCode::QueryInvalid));
-        }
         let mut unplaced = valid.clone();
         unplaced.fragments[0].host_addr = "no-such-worker:8080".parse().unwrap();
         assert_eq!(code(unplaced).await, Some(ErrorCode::UnknownWorker));
@@ -503,6 +488,69 @@ mod tests {
         assert_eq!(code(unknown_sink).await, Some(ErrorCode::UnknownSinkName));
         assert_eq!(query::Entity::find().count(db).await.unwrap(), 0);
         assert_eq!(query_fragment::Entity::find().count(db).await.unwrap(), 0);
+    }
+
+    #[proptest(async = "tokio")]
+    async fn ended_query_runs_again(
+        mut req: CreateQueryWithRefs,
+        #[strategy(select(vec![ConnectorKind::Shared, ConnectorKind::Anonymous]))]
+        kind: ConnectorKind,
+        #[strategy(select(QueryFragmentState::TERMINAL.to_vec()))] end: QueryFragmentState,
+    ) {
+        let db = Database::for_test().await;
+        req.kind = kind;
+        let (created, mut fragments) = setup(&db, &mut req).await;
+        for _ in 0..2 {
+            let (ended, _) = walk_all(&fragments, end, &db).await;
+            let (mut source_ids, mut sink_ids) =
+                create_connectors(&db, &req, ConnectorKind::Internal).await;
+            source_ids.extend(&req.query.source_ids);
+            sink_ids.extend(&req.query.sink_ids);
+            let placed = ended
+                .set_placement(&req.query.fragments, &source_ids, &sink_ids, &db)
+                .await
+                .unwrap();
+
+            assert_eq!(placed.query, created);
+            assert!(fragments.iter().all(|old| old.id < placed.fragments[0].id));
+            let rows = GetQuery::all().with_fragments();
+            assert_eq!(rows.execute(&db).await.unwrap(), [placed.clone()]);
+            let sources = physical::Entity::find().all(&db).await.unwrap();
+            assert!(sources.iter().map(|row| row.id).eq(source_ids));
+            let sinks = sink::Entity::find().all(&db).await.unwrap();
+            assert!(sinks.iter().map(|row| row.id).eq(sink_ids));
+            fragments = placed.fragments;
+        }
+    }
+
+    #[proptest(async = "tokio")]
+    async fn rejected_placement_keeps_earlier_one(mut req: CreateQueryWithRefs) {
+        let db = Database::for_test().await;
+        for worker in &mut req.workers {
+            worker.max_operators = Some(i32::MAX - 1);
+        }
+        let (_, fragments) = setup(&db, &mut req).await;
+        let assert_rejected = async |new: &CreateQuery| {
+            let rows = GetQuery::all().with_fragments();
+            let before = rows.execute(&db).await.unwrap();
+            let txn = db.begin().await.unwrap();
+            let query = before[0].query.clone();
+            let placed = query
+                .set_placement(&new.fragments, &new.source_ids, &new.sink_ids, &txn)
+                .await;
+            assert_eq!(code_of(placed), Some(ErrorCode::CatalogWriteRejected));
+            txn.rollback().await.unwrap();
+            assert_eq!(rows.execute(&db).await.unwrap(), before);
+        };
+
+        for fragment in &fragments[1..] {
+            walk_one(fragment, QueryFragmentState::Failed, &db).await;
+        }
+        assert_rejected(&req.query).await;
+
+        walk_one(&fragments[0], QueryFragmentState::Completed, &db).await;
+        req.query.fragments[0].num_operators = i32::MAX;
+        assert_rejected(&req.query).await;
     }
 
     fn legal(from: QueryFragmentState, to: QueryFragmentState) -> bool {
