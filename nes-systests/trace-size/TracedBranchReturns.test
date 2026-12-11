@@ -63,8 +63,8 @@ ATTACH INLINE
 AACAPwAAAEAAAEBA,AACAvwAAAMAAAEDA,AACAPwAAAAAAAAAA,AAAAAAAAgD8AAAAA,AACAPwAAAEAAAABA,AAAAQAAAgEAAAIBA
 ,AACAvwAAAMAAAEDA,,AAAAAAAAgD8AAAAA,,AAAAQAAAgEAAAIBA
 
-# Query 6 - COSINE_SIMILARITY (CosSimPhysicalFunction). The output is not nullable here (NULL inputs give 0.0), so the flagged
-#           NULL branch is not traced in this query
+# Query 6 - COSINE_SIMILARITY (CosSimPhysicalFunction). The output type is nullable, so the NULL branch is traced; FROM_BASE64
+#           drops the NULL flag, so at runtime the branch never returns NULL (NULL inputs give 0.0)
 SELECT COSINE_SIMILARITY(FROM_BASE64(v1), FROM_BASE64(v2)) AS o1, COSINE_SIMILARITY(FROM_BASE64(v2), FROM_BASE64(v3)) AS o2,
        COSINE_SIMILARITY(FROM_BASE64(v3), FROM_BASE64(v4)) AS o3, COSINE_SIMILARITY(FROM_BASE64(v4), FROM_BASE64(v5)) AS o4,
        COSINE_SIMILARITY(FROM_BASE64(v5), FROM_BASE64(v6)) AS o5, COSINE_SIMILARITY(FROM_BASE64(v6), FROM_BASE64(v1)) AS o6
