@@ -15,6 +15,7 @@
 #include <OptimizerTestUtils.hpp>
 
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -28,6 +29,7 @@
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
+#include <Operators/Sources/InputFormatterLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Schema/Schema.hpp>
@@ -68,6 +70,25 @@ OptimizerTestUtils::createSource(std::string name, const std::vector<std::string
 }
 
 /// NOLINTBEGIN(readability-convert-member-functions-to-static)
+TypedLogicalOperator<InputFormatterLogicalOperator> OptimizerTestUtils::createInputFormatter(LogicalOperator source)
+{
+    const auto configSchema = SourceConfigSchema::create(Identifier::parse("File"), Identifier::parse("CSV"));
+    if (!configSchema)
+    {
+        throw TestException();
+    }
+    const Schema<LiteralConfigValue, Ordered> values{
+        LiteralConfigValue{QualifiedIdentifier::parse("file_path"), "/dev/null"},
+        LiteralConfigValue{QualifiedIdentifier::parse("host"), "localhost"},
+        LiteralConfigValue{QualifiedIdentifier::parse("type"), "CSV"}};
+    auto resolved = configSchema->resolveConfigs(values);
+    if (!resolved)
+    {
+        throw TestException();
+    }
+    return InputFormatterLogicalOperator::create(std::get<InputFormatterDescriptor>(std::move(*resolved)), std::move(source));
+}
+
 SourceDescriptor
 OptimizerTestUtils::createSourceDescriptor(const Identifier& identifier, const Schema<UnqualifiedUnboundField, Ordered>& schema)
 {
@@ -92,7 +113,7 @@ SourceDescriptor OptimizerTestUtils::createSourceDescriptor(PhysicalSourceId id,
         throw TestException();
     }
     auto [general, plugin, formatter, declaredSchema] = std::move(*resolved);
-    return PhysicalSourceBuilder{std::move(general), std::move(plugin), std::move(formatter)}
+    return PhysicalSourceBuilder{std::move(general), std::move(plugin)}
         .build(id, *logicalSource.getSchema(), logicalSource.getLogicalSourceName())
         .value();
 }

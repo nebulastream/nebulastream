@@ -1,0 +1,196 @@
+# name: formatter/NoTrailingTupleDelimiter.test
+# description: The end of the stream ends the last tuple, even if no tuple delimiter follows it
+# groups: [Formatter]
+
+# The files end with a tuple without a delimiter after it. Small buffers make that tuple span buffers.
+GlobalConfiguration worker.default_query_execution.operator_buffer_size: [256, 4096]
+
+CREATE LOGICAL SOURCE parallelCsv(id UINT64 NOT NULL, value UINT64 NOT NULL, name VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR parallelCsv TYPE File SET('PARALLEL' AS INPUT_FORMATTER.EXECUTION);
+ATTACH FILE small/no_trailing_tuple_delimiter.csv
+
+CREATE LOGICAL SOURCE sequentialCsv(id UINT64 NOT NULL, value UINT64 NOT NULL, name VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR sequentialCsv TYPE File SET('SEQUENTIAL' AS INPUT_FORMATTER.EXECUTION);
+ATTACH FILE small/no_trailing_tuple_delimiter.csv
+
+CREATE LOGICAL SOURCE parallelJson(id UINT64 NOT NULL, value UINT64 NOT NULL, name VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR parallelJson TYPE File SET('JSON' AS INPUT_FORMATTER."TYPE", 'PARALLEL' AS INPUT_FORMATTER.EXECUTION);
+ATTACH FILE small/no_trailing_tuple_delimiter.json
+
+CREATE LOGICAL SOURCE sequentialJson(id UINT64 NOT NULL, value UINT64 NOT NULL, name VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR sequentialJson TYPE File SET('JSON' AS INPUT_FORMATTER."TYPE", 'SEQUENTIAL' AS INPUT_FORMATTER.EXECUTION);
+ATTACH FILE small/no_trailing_tuple_delimiter.json
+
+CREATE SINK allFields(id UINT64 NOT NULL, value UINT64 NOT NULL, name VARSIZED NOT NULL) TYPE File;
+
+SELECT * FROM parallelCsv INTO allFields;
+----
+1,10,name_001_x
+2,20,name_002_xx
+3,30,name_003_xxx
+4,40,name_004_xxxx
+5,50,name_005_xxxxx
+6,60,name_006_xxxxxx
+7,70,name_007_
+8,80,name_008_x
+9,90,name_009_xx
+10,100,name_010_xxx
+11,110,name_011_xxxx
+12,120,name_012_xxxxx
+13,130,name_013_xxxxxx
+14,140,name_014_
+15,150,name_015_x
+16,160,name_016_xx
+17,170,name_017_xxx
+18,180,name_018_xxxx
+19,190,name_019_xxxxx
+20,200,name_020_xxxxxx
+21,210,name_021_
+22,220,name_022_x
+23,230,name_023_xx
+24,240,name_024_xxx
+25,250,name_025_xxxx
+26,260,name_026_xxxxx
+27,270,name_027_xxxxxx
+28,280,name_028_
+29,290,name_029_x
+30,300,name_030_xx
+31,310,name_031_xxx
+32,320,name_032_xxxx
+33,330,name_033_xxxxx
+34,340,name_034_xxxxxx
+35,350,name_035_
+36,360,name_036_x
+37,370,name_037_xx
+38,380,name_038_xxx
+39,390,name_039_xxxx
+40,400,name_040_xxxxx
+
+SELECT * FROM sequentialCsv INTO allFields;
+----
+1,10,name_001_x
+2,20,name_002_xx
+3,30,name_003_xxx
+4,40,name_004_xxxx
+5,50,name_005_xxxxx
+6,60,name_006_xxxxxx
+7,70,name_007_
+8,80,name_008_x
+9,90,name_009_xx
+10,100,name_010_xxx
+11,110,name_011_xxxx
+12,120,name_012_xxxxx
+13,130,name_013_xxxxxx
+14,140,name_014_
+15,150,name_015_x
+16,160,name_016_xx
+17,170,name_017_xxx
+18,180,name_018_xxxx
+19,190,name_019_xxxxx
+20,200,name_020_xxxxxx
+21,210,name_021_
+22,220,name_022_x
+23,230,name_023_xx
+24,240,name_024_xxx
+25,250,name_025_xxxx
+26,260,name_026_xxxxx
+27,270,name_027_xxxxxx
+28,280,name_028_
+29,290,name_029_x
+30,300,name_030_xx
+31,310,name_031_xxx
+32,320,name_032_xxxx
+33,330,name_033_xxxxx
+34,340,name_034_xxxxxx
+35,350,name_035_
+36,360,name_036_x
+37,370,name_037_xx
+38,380,name_038_xxx
+39,390,name_039_xxxx
+40,400,name_040_xxxxx
+
+SELECT * FROM parallelJson INTO allFields;
+----
+1,10,name_001_x
+2,20,name_002_xx
+3,30,name_003_xxx
+4,40,name_004_xxxx
+5,50,name_005_xxxxx
+6,60,name_006_xxxxxx
+7,70,name_007_
+8,80,name_008_x
+9,90,name_009_xx
+10,100,name_010_xxx
+11,110,name_011_xxxx
+12,120,name_012_xxxxx
+13,130,name_013_xxxxxx
+14,140,name_014_
+15,150,name_015_x
+16,160,name_016_xx
+17,170,name_017_xxx
+18,180,name_018_xxxx
+19,190,name_019_xxxxx
+20,200,name_020_xxxxxx
+21,210,name_021_
+22,220,name_022_x
+23,230,name_023_xx
+24,240,name_024_xxx
+25,250,name_025_xxxx
+26,260,name_026_xxxxx
+27,270,name_027_xxxxxx
+28,280,name_028_
+29,290,name_029_x
+30,300,name_030_xx
+31,310,name_031_xxx
+32,320,name_032_xxxx
+33,330,name_033_xxxxx
+34,340,name_034_xxxxxx
+35,350,name_035_
+36,360,name_036_x
+37,370,name_037_xx
+38,380,name_038_xxx
+39,390,name_039_xxxx
+40,400,name_040_xxxxx
+
+SELECT * FROM sequentialJson INTO allFields;
+----
+1,10,name_001_x
+2,20,name_002_xx
+3,30,name_003_xxx
+4,40,name_004_xxxx
+5,50,name_005_xxxxx
+6,60,name_006_xxxxxx
+7,70,name_007_
+8,80,name_008_x
+9,90,name_009_xx
+10,100,name_010_xxx
+11,110,name_011_xxxx
+12,120,name_012_xxxxx
+13,130,name_013_xxxxxx
+14,140,name_014_
+15,150,name_015_x
+16,160,name_016_xx
+17,170,name_017_xxx
+18,180,name_018_xxxx
+19,190,name_019_xxxxx
+20,200,name_020_xxxxxx
+21,210,name_021_
+22,220,name_022_x
+23,230,name_023_xx
+24,240,name_024_xxx
+25,250,name_025_xxxx
+26,260,name_026_xxxxx
+27,270,name_027_xxxxxx
+28,280,name_028_
+29,290,name_029_x
+30,300,name_030_xx
+31,310,name_031_xxx
+32,320,name_032_xxxx
+33,330,name_033_xxxxx
+34,340,name_034_xxxxxx
+35,350,name_035_
+36,360,name_036_x
+37,370,name_037_xx
+38,380,name_038_xxx
+39,390,name_039_xxxx
+40,400,name_040_xxxxx

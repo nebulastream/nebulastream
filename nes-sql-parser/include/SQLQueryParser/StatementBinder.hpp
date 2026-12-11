@@ -215,6 +215,12 @@ struct ShowModelsStatement
     std::optional<Identifier> name;
 };
 
+/// The input formatter types are built into the system, so the statement reads no catalog entries.
+struct ShowInputFormattersStatement
+{
+    std::optional<Identifier> name;
+};
+
 struct ShowVersionStatement
 {
     std::optional<std::string> host;
@@ -266,7 +272,8 @@ using Statement = std::variant<
     CreateModelStatement,
     ShowModelsStatement,
     DropModelStatement,
-    ShowVersionStatement>;
+    ShowVersionStatement,
+    ShowInputFormattersStatement>;
 
 class StatementBinder
 {

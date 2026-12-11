@@ -14,12 +14,14 @@
 
 #pragma once
 
+#include <cstdint>
 #include <ostream>
 #include <string>
 #include <string_view>
 
 #include <Configurations/ConfigField.hpp>
 #include <Configurations/ConfigLiteral.hpp>
+#include <Configurations/Enums/EnumWrapper.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
@@ -31,6 +33,12 @@
 namespace NES
 {
 
+enum class InputFormatterExecution : uint8_t
+{
+    PARALLEL,
+    SEQUENTIAL,
+};
+
 /// Describes a configured input formatter instance: its type name plus the formatter-defined
 /// config struct (e.g. CSVInputFormatterConfig), type-erased. The config is produced by the
 /// formatter's InputFormatterConfigRegistry entry, so the formatter factory can safely any_cast
@@ -39,13 +47,18 @@ namespace NES
 class InputFormatterDescriptor final
 {
 public:
-    explicit InputFormatterDescriptor(Identifier inputFormatterType, ExplicitAny config);
+    explicit InputFormatterDescriptor(
+        Identifier inputFormatterType, ExplicitAny config, InputFormatterExecution execution = InputFormatterExecution::PARALLEL);
 
     friend std::ostream& operator<<(std::ostream& out, const InputFormatterDescriptor& inputFormatterDescriptor);
 
     [[nodiscard]] const Identifier& getInputFormatterType() const;
 
+    [[nodiscard]] bool isNative() const;
+
     [[nodiscard]] const ExplicitAny& getConfig() const;
+
+    [[nodiscard]] InputFormatterExecution getExecution() const;
 
     /// NOLINTNEXTLINE(bugprone-throwing-static-initialization) - process aborts anyway if config schema setup throws at startup
     static inline auto TYPE_FIELD = ConfigField<Identifier>{
@@ -59,8 +72,29 @@ public:
         Identifier::parse("VALUE_DESERIALIZERS"), "Per-field value deserializer overrides", std::string{}};
 
     /// NOLINTNEXTLINE(bugprone-throwing-static-initialization)
+    static inline const ConfigField<InputFormatterExecution> EXECUTION{
+        Identifier::parse("EXECUTION"),
+        "PARALLEL or SEQUENTIAL: whether the worker threads format the buffers of the source in parallel and in any order, "
+        "or one at a time in stream order.",
+        [](const ConfigLiteral& literal)
+        {
+            return tryGetOr<std::string>(literal, expectedType<std::string>())
+                .and_then(
+                    [](const std::string& value) -> std::expected<InputFormatterExecution, Exception>
+                    {
+                        if (const auto execution = EnumWrapper{value}.asEnum<InputFormatterExecution>())
+                        {
+                            return execution.value();
+                        }
+                        return std::unexpected{InvalidConfigParameter("Expected PARALLEL or SEQUENTIAL, got {}", value)};
+                    });
+        },
+        InputFormatterExecution::PARALLEL,
+        "PARALLEL"};
+
+    /// NOLINTNEXTLINE(bugprone-throwing-static-initialization)
     static inline Schema<QualifiedErasedConfigField, Ordered> configSchema
-        = createConfigSchema(Identifier::parse("INPUT_FORMATTER"), TYPE_FIELD);
+        = createConfigSchema(Identifier::parse("INPUT_FORMATTER"), TYPE_FIELD, EXECUTION);
 
 
 private:
@@ -69,6 +103,7 @@ private:
 
     Identifier inputFormatterType;
     ExplicitAny config;
+    InputFormatterExecution execution;
 };
 
 template <>

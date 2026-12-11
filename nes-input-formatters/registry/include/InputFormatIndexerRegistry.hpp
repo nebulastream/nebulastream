@@ -18,19 +18,23 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <Interface/BufferRef/TupleBufferRef.hpp>
+#include <Interface/Record.hpp>
 #include <Util/RuntimeRegistry.hpp>
 #include <InputFormatter.hpp>
 #include <InputFormatterDescriptor.hpp>
+#include <ParallelInputFormatter.hpp>
+#include <SequentialInputFormatter.hpp>
 
 namespace NES
 {
 
 /// Maps an input formatter type name to a factory that assembles an InputFormatter from a
 /// descriptor and the memory provider of the pipeline.
-using InputFormatterFactoryFn
-    = std::function<std::unique_ptr<InputFormatter>(const InputFormatterDescriptor&, std::shared_ptr<TupleBufferRef>)>;
+using InputFormatterFactoryFn = std::function<std::unique_ptr<InputFormatter>(
+    const InputFormatterDescriptor&, std::shared_ptr<TupleBufferRef>, std::vector<Record::RecordFieldIdentifier>)>;
 
 class InputFormatIndexerRegistry
     : public RuntimeRegistry<InputFormatIndexerRegistry, std::string, InputFormatterFactoryFn, /*CaseSensitive*/ false>
@@ -47,11 +51,22 @@ public:
 template <typename IndexerImpl, typename ConfigStruct>
 InputFormatterFactoryFn makeInputFormatterFactory()
 {
-    return [](const InputFormatterDescriptor& descriptor, std::shared_ptr<TupleBufferRef> memoryProvider)
+    return [](const InputFormatterDescriptor& descriptor,
+              std::shared_ptr<TupleBufferRef> memoryProvider,
+              std::vector<Record::RecordFieldIdentifier> parsedFields)
     {
         auto config = descriptor.getConfig().getAs<ConfigStruct>();
         auto indexer = IndexerImpl::create(std::move(config), *memoryProvider);
-        return std::make_unique<InputFormatter>(std::move(indexer), std::move(memoryProvider));
+        switch (descriptor.getExecution())
+        {
+            case InputFormatterExecution::PARALLEL:
+                return std::unique_ptr<InputFormatter>{
+                    std::make_unique<ParallelInputFormatter>(std::move(indexer), std::move(memoryProvider), std::move(parsedFields))};
+            case InputFormatterExecution::SEQUENTIAL:
+                return std::unique_ptr<InputFormatter>{
+                    std::make_unique<SequentialInputFormatter>(std::move(indexer), std::move(memoryProvider), std::move(parsedFields))};
+        }
+        std::unreachable();
     };
 }
 

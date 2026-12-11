@@ -318,6 +318,42 @@ CREATE PHYSICAL SOURCE FOR source_name TYPE TCP SET(
 ```
 
 Currently, NebulaStream supports CSV and JSON input formats.
+The formats are built into NebulaStream, so they cannot be added at runtime. `SHOW INPUT FORMATTERS` lists them with their options and defaults; `SHOW INPUT FORMATTERS WHERE NAME = 'CSV'` lists one of them.
+
+### Input Formatters in the Query Plan
+Every physical source with a format other than `NATIVE` gets an input formatter operator of its own, directly above the source.
+`EXPLAIN` shows it as `INPUT_FORMATTER(<type>)`:
+```
+SINK(SINKFILTER)
+  SELECTION(VALUE > 2)
+    INPUT_FORMATTER(CSV, fields: [ID, VALUE])
+      SOURCE(STREAM)
+```
+- The formatter runs on the worker of its source, so the unparsed bytes never leave that worker.
+- The formatter parses only the fields that the query reads. `INPUT_FORMATTER(CSV, fields: [ID, VALUE])` parses two fields of the source and skips the others; without a field list, it parses all of them.
+- A source in the `NATIVE` format delivers tuples already and has no input formatter.
+
+### Parallel and Sequential Execution
+`INPUT_FORMATTER.EXECUTION` selects how the worker threads format the buffers of a physical source:
+
+| Value                | Behavior                                                                                                                                                      |
+|:---------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `PARALLEL` (default) | All worker threads format the buffers of the source at the same time, in any order. Tuples that span two or more buffers are joined afterwards.              |
+| `SEQUENTIAL`         | The worker threads format the buffers of the source one at a time, in the order in which the source read them. An unfinished tuple waits for the next buffer. |
+
+```sql
+CREATE PHYSICAL SOURCE FOR source_name TYPE File SET(
+  'CSV' as INPUT_FORMATTER."TYPE",
+  'SEQUENTIAL' as INPUT_FORMATTER.EXECUTION,
+  ...
+);
+```
+Both modes produce the same tuples; CSV and JSON support both.
+Each physical source has a formatter of its own, so the physical sources of one logical source may use different modes.
+`EXPLAIN` marks a sequential formatter: `INPUT_FORMATTER(CSV, SEQUENTIAL)`.
+
+In both modes, the end of the stream ends the last tuple, so the data does not need a tuple delimiter after its last tuple.
+A sequential formatter fails the query if the stream ends with bytes that do not form a complete tuple.
 
 ---
 ## Value Deserializers

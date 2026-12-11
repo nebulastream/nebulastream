@@ -44,7 +44,6 @@
 #include <fmt/core.h>
 #include <folly/hash/Hash.h>
 #include <ErrorHandling.hpp>
-#include <InputFormatterDescriptor.hpp>
 
 namespace NES
 {
@@ -88,8 +87,6 @@ public:
     friend std::ostream& operator<<(std::ostream& out, const SourceDescriptor& descriptor);
 
     [[nodiscard]] const Identifier& getSourceType() const;
-    [[nodiscard]] const Identifier& getInputFormatType() const;
-    [[nodiscard]] InputFormatterDescriptor getInputFormatterDescriptor() const;
 
     [[nodiscard]] Host getHost() const;
 
@@ -116,7 +113,6 @@ private:
     Host host;
     std::optional<size_t> maxInflightBuffers;
     PluginSourceConfiguration pluginSourceConfig;
-    InputFormatterDescriptor inputFormatterDescriptor;
 
     std::optional<Identifier> logicalSourceName;
 
@@ -127,7 +123,6 @@ private:
         Host host,
         std::optional<size_t> maxInflightBuffers,
         PluginSourceConfiguration pluginData,
-        InputFormatterDescriptor inputFormatterDescriptor,
         std::optional<Identifier> logicalSourceName);
 
 public:
@@ -230,7 +225,6 @@ struct ReflectedSourceDescriptor
     Host host;
     std::optional<size_t> maxInflightBuffers;
     PluginSourceConfiguration pluginSourceConfig;
-    InputFormatterDescriptor inputFormatterDescriptor;
 
     std::optional<Identifier> logicalSourceName;
 };

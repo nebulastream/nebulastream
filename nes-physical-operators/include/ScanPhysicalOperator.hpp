@@ -40,9 +40,6 @@ private:
     std::shared_ptr<TupleBufferRef> bufferRef;
     std::vector<Record::RecordFieldIdentifier> projections;
     std::optional<PhysicalOperator> child;
-    bool isRawScan = false;
-
-    void rawScan(ExecutionContext& executionCtx, RecordBuffer& recordBuffer) const;
 };
 
 }

@@ -15,17 +15,24 @@
 #pragma once
 
 #include <memory>
+#include <vector>
 
 #include <Identifiers/Identifiers.hpp>
 #include <Interface/BufferRef/TupleBufferRef.hpp>
+#include <Interface/Record.hpp>
 #include <Sources/SourceDescriptor.hpp>
 #include <InputFormatterDescriptor.hpp>
 
 namespace NES
 {
 
-std::shared_ptr<TupleBufferRef>
-provideInputFormatter(const InputFormatterDescriptor& formatScanConfig, std::shared_ptr<TupleBufferRef> memoryProvider);
+class InputFormatter;
+
+/// 'sourceLayout' lists the fields in their order in the raw data. The formatter parses only 'parsedFields'.
+std::shared_ptr<InputFormatter> provideInputFormatter(
+    const InputFormatterDescriptor& inputFormatterDescriptor,
+    std::shared_ptr<TupleBufferRef> sourceLayout,
+    std::vector<Record::RecordFieldIdentifier> parsedFields);
 
 bool contains(const std::string& parserType);
 }

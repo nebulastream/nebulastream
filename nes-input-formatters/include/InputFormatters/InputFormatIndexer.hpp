@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <memory>
 #include <ostream>
 #include <string>
@@ -31,6 +32,13 @@
 namespace NES
 {
 
+struct TupleStartIndex
+{
+    std::unique_ptr<RawBufferIndex> rawBufferIndex;
+    /// The bytes after the complete tuples belong to an unfinished tuple.
+    size_t sizeOfCompleteTuples;
+};
+
 /// Implements format-specific (CSV, JSON, XML, etc.) indexing of raw buffers.
 /// The InputFormatIndexerTask uses the InputFormatIndexer to determine byte offsets of all fields of a given tuple and all tuples of a given buffer.
 /// The offsets allow the InputFormatIndexerTask to parse only the fields that it needs to for the particular query.
@@ -42,7 +50,11 @@ public:
     explicit InputFormatIndexer() = default;
     virtual ~InputFormatIndexer() = default;
 
+    /// PARALLEL: the buffer may start and end inside a tuple.
     [[nodiscard]] virtual std::unique_ptr<RawBufferIndex> indexRawBuffer(std::string_view rawBuffer) const = 0;
+
+    /// SEQUENTIAL: 'bytes' start at a tuple. An empty 'bytes' yields an index without tuples.
+    [[nodiscard]] virtual TupleStartIndex indexFromTupleStart(std::string_view bytes) const = 0;
 
     [[nodiscard]] virtual std::string_view getTupleDelimitingBytes() const = 0;
     [[nodiscard]] virtual std::string_view getFieldDelimitingBytes() const = 0;

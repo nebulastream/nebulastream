@@ -21,6 +21,7 @@
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
+#include <Operators/Sources/InputFormatterLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Schema/Schema.hpp>
@@ -43,6 +44,8 @@ public:
     TypedLogicalOperator<SourceDescriptorLogicalOperator>
     createSource(std::string name, const Schema<UnqualifiedUnboundField, Ordered>& schema);
     TypedLogicalOperator<SourceDescriptorLogicalOperator> createSource(std::string name, const std::vector<std::string>& fieldNames);
+    /// A CSV input formatter that parses the source's bytes. Sources without one behave like sources in the NATIVE format.
+    TypedLogicalOperator<InputFormatterLogicalOperator> createInputFormatter(LogicalOperator source);
     SourceDescriptor createSourceDescriptor(const Identifier& identifier, const Schema<UnqualifiedUnboundField, Ordered>& schema);
     SourceDescriptor createSourceDescriptor(PhysicalSourceId id, const LogicalSource& logicalSource);
     SinkDescriptor createAnonymousSinkDescriptor(SinkId id);

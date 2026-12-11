@@ -28,7 +28,6 @@
 
 #include <DataTypes/UnboundField.hpp>
 #include <DataTypes/UnboundSchema.hpp>
-#include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Interface/BufferRef/LowerSchemaProvider.hpp>
 #include <Interface/BufferRef/RowTupleBufferRef.hpp>
@@ -42,7 +41,6 @@
 #include <EmitOperatorHandler.hpp>
 #include <EmitPhysicalOperator.hpp>
 #include <ErrorHandling.hpp>
-#include <InputFormatterProvider.hpp>
 #include <PhysicalOperator.hpp>
 #include <PhysicalPlan.hpp>
 #include <Pipeline.hpp>
@@ -93,7 +91,6 @@ MergePointSet findMergePoints(const std::vector<std::shared_ptr<PhysicalOperator
 /// @note Once we have refactored the memory layout and schema we can get rid of the configured buffer size.
 /// Do not add further parameters here that should be part of the QueryExecutionConfiguration.
 PhysicalOperator createScanOperator(
-    const Pipeline& prevPipeline,
     const std::optional<Schema<QualifiedUnboundField, Ordered>>& inputSchema,
     const std::optional<MemoryLayoutType>& memoryLayout,
     const uint64_t configuredBufferSize)
@@ -109,27 +106,6 @@ PhysicalOperator createScanOperator(
     }
 
     const auto memoryProvider = LowerSchemaProvider::lowerSchema(configuredBufferSize, inputSchema.value(), memoryLayout.value());
-    /// Instantiate the scan with an InputFormatter, if the prior operator is a source operator that contains a source
-    /// descriptor with a parser type other than "NATIVE" (NATIVE data does not require formatting)
-    if (prevPipeline.isSourcePipeline())
-    {
-        const auto inputFormatterConfig
-            = prevPipeline.getRootOperator().get<SourceDescriptorPhysicalOperator>().getDescriptor().getInputFormatterDescriptor();
-        if (inputFormatterConfig.getInputFormatterType() != Identifier::parse("NATIVE"))
-        {
-            /// The inputSchema (from the downstream operator) may be reordered (e.g. alphabetically by FieldOrderingTrait).
-            /// Using it as the memoryProvider would mis-map CSV column N to the wrong field name.
-            /// Always use the source's natural schema order for the InputFormatter's field-to-column mapping.
-            const auto sourceLogicalSchema
-                = prevPipeline.getRootOperator().get<SourceDescriptorPhysicalOperator>().getDescriptor().getSchema();
-            const auto sourceMemoryProvider
-                = LowerSchemaProvider::lowerSchema(configuredBufferSize, sourceLogicalSchema, memoryLayout.value());
-            return ScanPhysicalOperator(
-                provideInputFormatter(inputFormatterConfig, sourceMemoryProvider),
-                inputSchema.value() | std::views::transform([](const auto& field) { return field.getFullyQualifiedName(); })
-                    | std::ranges::to<std::vector>());
-        }
-    }
     return ScanPhysicalOperator(
         memoryProvider,
         *inputSchema | std::views::transform([](const auto& field) { return field.getFullyQualifiedName(); })
@@ -143,8 +119,8 @@ std::shared_ptr<Pipeline> createNewPipelineWithScan(
     const PhysicalOperatorWrapper& wrappedOpAfterScan,
     const uint64_t configuredBufferSize)
 {
-    const auto newPipeline = std::make_shared<Pipeline>(createScanOperator(
-        *prevPipeline, wrappedOpAfterScan.getInputSchema(), wrappedOpAfterScan.getInputMemoryLayoutType(), configuredBufferSize));
+    const auto newPipeline = std::make_shared<Pipeline>(
+        createScanOperator(wrappedOpAfterScan.getInputSchema(), wrappedOpAfterScan.getInputMemoryLayoutType(), configuredBufferSize));
     prevPipeline->addSuccessor(newPipeline, prevPipeline);
     pipelineMap[wrappedOpAfterScan.getPhysicalOperator().getId()] = newPipeline;
     newPipeline->appendOperator(wrappedOpAfterScan.getPhysicalOperator());
@@ -226,7 +202,7 @@ std::shared_ptr<Pipeline> makeSinkPredecessorAfterFanOut(
         return currentPipeline;
     }
     const auto formattingPipeline = std::make_shared<Pipeline>(
-        createScanOperator(*currentPipeline, sinkWrapper.getInputSchema(), sinkWrapper.getInputMemoryLayoutType(), configuredBufferSize));
+        createScanOperator(sinkWrapper.getInputSchema(), sinkWrapper.getInputMemoryLayoutType(), configuredBufferSize));
     currentPipeline->addSuccessor(formattingPipeline, currentPipeline);
     addOutputFormattingEmit(formattingPipeline, sinkWrapper, configuredBufferSize, outputFormatterDescriptor);
     const auto emitOperator = formattingPipeline->getRootOperator().getChild();
@@ -416,20 +392,10 @@ void buildPipelineRecursively(
         const auto sinkOutputFormatterDescriptor = sink->getDescriptor().getOutputFormatterDescriptor();
         if (currentPipeline->isSourcePipeline())
         {
-            const auto sourceFormat = currentPipeline->getRootOperator()
-                                          .get<SourceDescriptorPhysicalOperator>()
-                                          .getDescriptor()
-                                          .getInputFormatterDescriptor()
-                                          .getInputFormatterType();
-
-            /// Add a formatting pipeline if the source-sink pipelines do not simply forward natively formatted data
-            /// Otherwise, even if both formats are, e.g., 'CSV', the source 'blindly' ingest buffers until they are full, meaning buffers
-            /// may start and end with a cut-off tuples (rows in the CSV case)
-            /// The sink would output these buffers (out of order if the engine uses multiple threads), producing malformed data
-            if (not(sourceFormat == Identifier::parse("NATIVE") and sinkOutputFormatterDescriptor.isNative()))
+            /// Only a NATIVE source reaches a sink directly.
+            if (not sinkOutputFormatterDescriptor.isNative())
             {
                 const auto sourcePipeline = std::make_shared<Pipeline>(createScanOperator(
-                    *currentPipeline,
                     currentPipeline->getRootOperator().get<SourceDescriptorPhysicalOperator>().getDescriptor().getSchema(),
                     opWrapper->getInputMemoryLayoutType(),
                     configuredBufferSize));
@@ -457,7 +423,11 @@ void buildPipelineRecursively(
                 return;
             }
         }
-        if (policy == PipelinePolicy::ForceNewClosed)
+        /// A native emit closed the pipeline, so a sink with another output format needs a formatting pipeline in between.
+        const bool closedByNativeEmit = prevOpWrapper
+            and prevOpWrapper->getPipelineLocation() == PhysicalOperatorWrapper::PipelineLocation::EMIT
+            and prevOpWrapper->getPhysicalOperator().tryGet<EmitPhysicalOperator>().has_value();
+        if (policy == PipelinePolicy::ForceNewClosed or closedByNativeEmit)
         {
             const auto sinkPredecessor
                 = makeSinkPredecessorAfterFanOut(currentPipeline, *opWrapper, *sink, pipelineMap, configuredBufferSize);
@@ -516,7 +486,7 @@ void buildPipelineRecursively(
         pipelineMap[opId] = newPipelinePtr;
         PRECONDITION(newPipelinePtr->isOperatorPipeline(), "Only add scan physical operator to operator pipelines");
         newPipelinePtr->prependOperator(
-            createScanOperator(*currentPipeline, opWrapper->getInputSchema(), opWrapper->getInputMemoryLayoutType(), configuredBufferSize));
+            createScanOperator(opWrapper->getInputSchema(), opWrapper->getInputMemoryLayoutType(), configuredBufferSize));
         recurseIntoChildren(opWrapper, newPipelinePtr, pipelineMap, PipelinePolicy::Continue, configuredBufferSize, mergePoints);
         return;
     }

@@ -38,6 +38,7 @@
 #include <Operators/ProjectionLogicalOperator.hpp>
 #include <Operators/SelectionLogicalOperator.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
+#include <Operators/Sources/InputFormatterLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Operators/UnionLogicalOperator.hpp>
 #include <Operators/Windows/JoinLogicalOperator.hpp>
@@ -114,8 +115,8 @@ Visitor::DownResult pushBeyondSink(const TypedLogicalOperator<SinkLogicalOperato
     return {.operatorContext = {}, .downContexts = {{op->getChild(), required}}};
 }
 
-Visitor::DownResult
-pushBeyondSource(const TypedLogicalOperator<SourceDescriptorLogicalOperator>& op, const std::unordered_set<Field>& required)
+/// An input formatter or a NATIVE source: a projection cannot go further down.
+Visitor::DownResult pushBeyondSource(const LogicalOperator& op, const std::unordered_set<Field>& required)
 {
     /// Recursion stop. Add projection if required is a strict subset of output schema.
 
@@ -449,9 +450,9 @@ Visitor::DownResult projectionPushdown(const LogicalOperator& op, const std::vec
     {
         return pushBeyondSink(sinkOp.value());
     }
-    if (auto sourceOp = op.tryGetAs<SourceDescriptorLogicalOperator>())
+    if (op.tryGetAs<InputFormatterLogicalOperator>() or op.tryGetAs<SourceDescriptorLogicalOperator>())
     {
-        return pushBeyondSource(sourceOp.value(), required);
+        return pushBeyondSource(op, required);
     }
     if (auto selectionOp = op.tryGetAs<SelectionLogicalOperator>())
     {
@@ -513,8 +514,20 @@ Visitor::UpResult rebuildPlan(LogicalOperator op, std::vector<LogicalOperator> c
 
         return newOp;
     }
+    if (const auto formatter = op.tryGetAs<InputFormatterLogicalOperator>())
+    {
+        const auto* projections = std::get_if<std::vector<ProjectionLogicalOperator::UnboundProjection>>(&context.context);
+        if (projections == nullptr)
+        {
+            return children.empty() ? op : op.withChildren(children);
+        }
+        /// The formatter parses and emits only the required fields, so it needs no projection above it.
+        LogicalOperator narrowed = formatter.value()->withParsedFields(*projections | std::views::keys | std::ranges::to<std::vector>());
+        return children.empty() ? narrowed : narrowed.withChildren(children);
+    }
     if (op.tryGetAs<SourceDescriptorLogicalOperator>())
     {
+        /// A NATIVE source has no formatter, so a projection above it drops the fields that the query does not read.
         if (!std::holds_alternative<std::vector<ProjectionLogicalOperator::UnboundProjection>>(context.context))
         {
             return op;

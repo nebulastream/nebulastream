@@ -93,6 +93,17 @@ setup() {
   assert_json_equal '[1,1,1]' "$(printf '%s' "$output" | jq -s -c 'map(to_entries[0].value | length)')"
 }
 
+# The input formatter types come with the build, so a fresh catalog lists them.
+@test "show input formatters lists the built-in types" {
+  run --separate-stderr $NES_REPL -f JSON <<<"SHOW INPUT FORMATTERS; SHOW INPUT FORMATTERS WHERE NAME = 'csv';"
+  [ "$status" -eq 0 ]
+
+  results=$(printf '%s' "$output" | jq -s '.')
+  assert_json_equal '["CSV","JSON"]' "$(echo "$results" | jq -c '[.[0].InputFormatters[].type] | unique')"
+  assert_json_equal '["CSV"]' "$(echo "$results" | jq -c '[.[1].InputFormatters[].type] | unique')"
+  assert_json_equal '"PARALLEL"' "$(echo "$results" | jq -c '[.[1].InputFormatters[] | select(.option == "INPUT_FORMATTER.EXECUTION")][0].defaultValue')"
+}
+
 # The workers are this process, so every one of them reports the build the repl was linked with.
 @test "show version reports the embedded worker build info" {
   run $NES_REPL -f JSON <tests/sql-file-tests/good/show_version.sql
@@ -189,9 +200,11 @@ EOF
 SINK(VOID)
   Join(INNER_JOIN, ID = ID2)
     WATERMARK_ASSIGNER(Event time)
-      SOURCE(STREAM)
+      INPUT_FORMATTER(CSV)
+        SOURCE(STREAM)
     WATERMARK_ASSIGNER(Event time)
-      SOURCE(STREAM2)
+      INPUT_FORMATTER(CSV)
+        SOURCE(STREAM2)
 EOF
 )"
 
@@ -209,13 +222,15 @@ SINK(VOID)
 0:
 SINK(NETWORK)
   WATERMARK_ASSIGNER(Event time)
-    SOURCE(STREAM)
+    INPUT_FORMATTER(CSV)
+      SOURCE(STREAM)
 
 
 1:
 SINK(NETWORK)
   WATERMARK_ASSIGNER(Event time)
-    SOURCE(STREAM2)
+    INPUT_FORMATTER(CSV)
+      SOURCE(STREAM2)
 EOF
 )"
 
@@ -246,6 +261,8 @@ EOF
                  Join(INNER_JOIN, ID = ID2)
                ┌──────────────┴───────────────┐
 WATERMARK_ASSIGNER(Event time) WATERMARK_ASSIGNER(Event time)
+               │                              │
+     INPUT_FORMATTER(CSV)           INPUT_FORMATTER(CSV)
               ┌┘                             ┌┘
        SOURCE(STREAM)                SOURCE(STREAM2)
 EOF
@@ -270,6 +287,8 @@ SOURCE(NETWORK) SOURCE(NETWORK)
                │
 WATERMARK_ASSIGNER(Event time)
                │
+     INPUT_FORMATTER(CSV)
+               │
         SOURCE(STREAM)
 
 
@@ -278,6 +297,8 @@ WATERMARK_ASSIGNER(Event time)
         SINK(NETWORK)
                │
 WATERMARK_ASSIGNER(Event time)
+               │
+     INPUT_FORMATTER(CSV)
                │
        SOURCE(STREAM2)
 EOF

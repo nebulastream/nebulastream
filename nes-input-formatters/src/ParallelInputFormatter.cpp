@@ -12,7 +12,7 @@
     limitations under the License.
 */
 
-#include <InputFormatter.hpp>
+#include <ParallelInputFormatter.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -21,6 +21,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <span>
 #include <string_view>
@@ -280,17 +281,40 @@ bool indexTrailingSpanningTupleProxy(
     return true;
 }
 
+/// Replaces the empty final buffer by one that holds only a tuple delimiter, so the SequenceShredder completes the last tuple.
+std::optional<TupleBuffer> delimitEndOfStream(const TupleBuffer& tupleBuffer, const InputFormatIndexer& indexer, Arena& arena)
+{
+    if (not endsStream(tupleBuffer) or tupleBuffer.getNumberOfTuples() != 0)
+    {
+        return std::nullopt;
+    }
+    const auto delimiter = indexer.getTupleDelimitingBytes();
+    auto delimiterBuffer = arena.bufferProvider->getBufferBlocking();
+    INVARIANT(delimiter.size() <= delimiterBuffer.getBufferSize(), "The tuple delimiter does not fit into a buffer");
+    std::ranges::copy(delimiter, delimiterBuffer.getAvailableMemoryArea<char>().begin());
+    delimiterBuffer.setNumberOfTuples(delimiter.size());
+    delimiterBuffer.setOriginId(tupleBuffer.getOriginId());
+    delimiterBuffer.setSequenceNumber(tupleBuffer.getSequenceNumber());
+    delimiterBuffer.setChunkNumber(tupleBuffer.getChunkNumber());
+    delimiterBuffer.setLastChunk(tupleBuffer.isLastChunk());
+    delimiterBuffer.setWatermark(tupleBuffer.getWatermark());
+    delimiterBuffer.setCreationTimestampInMS(tupleBuffer.getCreationTimestampInMS());
+    return delimiterBuffer;
+}
+
 IndexPhaseResult* indexLeadingSpanningTupleAndBufferProxy(
     const TupleBuffer* tupleBuffer, Arena* arenaRef, InputFormatIndexer* indexer, SequenceShredder* sequenceShredder)
 {
+    const auto delimiterBuffer = delimitEndOfStream(*tupleBuffer, *indexer, *arenaRef);
+    const TupleBuffer& rawBuffer = delimiterBuffer.has_value() ? *delimiterBuffer : *tupleBuffer;
     IndexPhaseResultBuilder::startBuildingIndex();
     const auto [offsetOfFirstTupleDelimiter, offsetOfLastTupleDelimiter, hasTupleDelimiter]
-        = IndexPhaseResultBuilder::indexRawBuffer(*indexer, *tupleBuffer);
+        = IndexPhaseResultBuilder::indexRawBuffer(*indexer, rawBuffer);
 
     if (hasTupleDelimiter)
     {
         const auto [isInRange, stagedBuffers] = sequenceShredder->findLeadingSpanningTupleWithDelimiter(
-            StagedBuffer{RawTupleBuffer{*tupleBuffer}, offsetOfFirstTupleDelimiter, offsetOfLastTupleDelimiter});
+            StagedBuffer{RawTupleBuffer{rawBuffer}, offsetOfFirstTupleDelimiter, offsetOfLastTupleDelimiter});
         if (not isInRange)
         {
             IndexPhaseResultBuilder::setIsRepeat(true);
@@ -305,7 +329,7 @@ IndexPhaseResult* indexLeadingSpanningTupleAndBufferProxy(
     else /* has no tuple delimiter */
     {
         const auto [isInRange, stagedBuffers] = sequenceShredder->findSpanningTupleWithoutDelimiter(
-            StagedBuffer{RawTupleBuffer{*tupleBuffer}, offsetOfFirstTupleDelimiter, offsetOfFirstTupleDelimiter});
+            StagedBuffer{RawTupleBuffer{rawBuffer}, offsetOfFirstTupleDelimiter, offsetOfFirstTupleDelimiter});
 
         if (not isInRange)
         {
@@ -415,32 +439,7 @@ void parseTrailingRecord(
 
 }
 
-std::vector<DataType> InputFormatter::getAllDataTypes() const
-{
-    INVARIANT(false, "unsupported operation on InputFormatter");
-    std::unreachable();
-}
-
-Record InputFormatter::readRecord(const std::vector<Record::RecordFieldIdentifier>&, const RecordBuffer&, nautilus::val<uint64_t>&) const
-{
-    INVARIANT(false, "Does not implement 'readRecord()'");
-    std::unreachable();
-}
-
-TupleBufferRef::WriteRecordResult InputFormatter::writeRecord(
-    nautilus::val<uint64_t>&, const RecordBuffer&, const Record&, const nautilus::val<AbstractBufferProvider*>&) const
-{
-    INVARIANT(false, "unsupported operation on InputFormatter");
-    std::unreachable();
-}
-
-std::vector<Record::RecordFieldIdentifier> InputFormatter::getAllFieldNames() const
-{
-    INVARIANT(false, "unsupported operation on InputFormatter");
-    std::unreachable();
-}
-
-nautilus::val<bool> InputFormatter::indexBuffer(const RecordBuffer& recordBuffer, const ArenaRef& arenaRef) const
+nautilus::val<bool> ParallelInputFormatter::indexBuffer(const RecordBuffer& recordBuffer, const ArenaRef& arenaRef) const
 {
     setDefaultRawBufferIndicesForTracing(*this->inputFormatIndexer);
     /// index raw tuple buffer, resolve and index spanning tuples(SequenceShredder) and return pointers to resolved spanning tuples, if exist
@@ -459,7 +458,7 @@ nautilus::val<bool> InputFormatter::indexBuffer(const RecordBuffer& recordBuffer
     return {true};
 }
 
-void InputFormatter::readBuffer(
+void ParallelInputFormatter::readBuffer(
     ExecutionContext& executionCtx,
     const RecordBuffer& recordBuffer,
     const std::function<void(ExecutionContext& executionCtx, Record& record)>& executeChild)
@@ -497,10 +496,10 @@ void InputFormatter::readBuffer(
         *this->memoryProvider);
 }
 
-std::ostream& InputFormatter::toString(std::ostream& os) const
+std::ostream& ParallelInputFormatter::toString(std::ostream& os) const
 {
     /// Not using fmt::format, because it fails during build, trying to pass sequenceShredder as a const value
-    os << "InputFormatter(inputFormatIndexer: " << *inputFormatIndexer << ", sequenceShredder: " << *sequenceShredder << ")\n";
+    os << "ParallelInputFormatter(inputFormatIndexer: " << *inputFormatIndexer << ", sequenceShredder: " << *sequenceShredder << ")\n";
     return os;
 }
 

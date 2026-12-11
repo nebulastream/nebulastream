@@ -35,7 +35,6 @@
 #include <Util/Strings.hpp>
 #include <fmt/format.h>
 #include <ErrorHandling.hpp>
-#include <InputFormatterDescriptor.hpp>
 #include <SourceConfigRegistry.hpp>
 
 namespace NES
@@ -47,14 +46,12 @@ SourceDescriptor::SourceDescriptor(
     Host host,
     const std::optional<size_t> maxInflightBuffers,
     PluginSourceConfiguration pluginData,
-    InputFormatterDescriptor inputFormatterDescriptor,
     std::optional<Identifier> logicalSourceName)
     : physicalSourceId(physicalSourceId)
     , schema(std::move(schema))
     , host(std::move(host))
     , maxInflightBuffers(maxInflightBuffers)
     , pluginSourceConfig(std::move(pluginData))
-    , inputFormatterDescriptor(std::move(inputFormatterDescriptor))
     , logicalSourceName(std::move(logicalSourceName))
 {
 }
@@ -67,16 +64,6 @@ const Schema<UnqualifiedUnboundField, Ordered>& SourceDescriptor::getSchema() co
 const Identifier& SourceDescriptor::getSourceType() const
 {
     return pluginSourceConfig.getType();
-}
-
-InputFormatterDescriptor SourceDescriptor::getInputFormatterDescriptor() const
-{
-    return inputFormatterDescriptor;
-}
-
-const Identifier& SourceDescriptor::getInputFormatType() const
-{
-    return inputFormatterDescriptor.getInputFormatterType();
 }
 
 Host SourceDescriptor::getHost() const
@@ -122,12 +109,11 @@ std::string SourceDescriptor::explain(ExplainVerbosity verbosity) const
 std::ostream& operator<<(std::ostream& out, const SourceDescriptor& descriptor)
 {
     return out << fmt::format(
-               "SourceDescriptor(sourceId: {}, sourceType: {}, logicalSource:{}, host: {}, inputFormatterDescriptor: {})",
+               "SourceDescriptor(sourceId: {}, sourceType: {}, logicalSource:{}, host: {})",
                descriptor.getPhysicalSourceId(),
                descriptor.getSourceType(),
                descriptor.logicalSourceName,
-               descriptor.getHost(),
-               descriptor.getInputFormatterDescriptor());
+               descriptor.getHost());
 }
 
 const std::optional<Identifier>& SourceDescriptor::getLogicalSourceName() const
@@ -166,7 +152,6 @@ Reflected Reflector<SourceDescriptor>::operator()(const SourceDescriptor& source
         .host = sourceDescriptor.host,
         .maxInflightBuffers = sourceDescriptor.maxInflightBuffers,
         .pluginSourceConfig = sourceDescriptor.pluginSourceConfig,
-        .inputFormatterDescriptor = sourceDescriptor.inputFormatterDescriptor,
         .logicalSourceName = sourceDescriptor.logicalSourceName};
 
     return context.reflect(descriptor);
@@ -182,7 +167,6 @@ SourceDescriptor Unreflector<SourceDescriptor>::operator()(const Reflected& rfl,
         std::move(reflectedSourceDescriptor.host),
         reflectedSourceDescriptor.maxInflightBuffers,
         std::move(reflectedSourceDescriptor.pluginSourceConfig),
-        std::move(reflectedSourceDescriptor.inputFormatterDescriptor),
         std::move(reflectedSourceDescriptor.logicalSourceName)};
 }
 }

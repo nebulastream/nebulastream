@@ -47,6 +47,7 @@ public:
     explicit CatalogBridge(const Bridge::PlanningTransaction& cx) : cx{cx} { }
 
     [[nodiscard]] std::unordered_set<SourceDescriptor> resolveSource(const Identifier& name) const override;
+    [[nodiscard]] InputFormatterDescriptor getInputFormatter(PhysicalSourceId id) const override;
     SourceDescriptor createAnonymousSource(
         ConnectorKind kind,
         Schema<UnqualifiedUnboundField, Ordered> schema,

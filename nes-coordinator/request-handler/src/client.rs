@@ -142,6 +142,8 @@ impl fmt::Display for WaitTimeout {
 /// SHOW MODELS WHERE NAME = 'IDENTITY'                                                          MlModels
 /// DROP MODEL WHERE NAME = 'IDENTITY'                                                           DroppedMlModels
 ///
+/// SHOW INPUT FORMATTERS WHERE NAME = 'CSV'                                                     InputFormatters
+///
 /// SELECT value FROM demo INTO result                                                           CreatedQuery
 /// CREATE QUERY doubled AS SELECT value * UINT64(2) AS value FROM demo INTO result              CreatedQuery
 /// EXPLAIN SELECT value FROM demo INTO result                                                   ExplainedQuery
