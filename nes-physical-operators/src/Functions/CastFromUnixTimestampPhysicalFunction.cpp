@@ -43,23 +43,23 @@ VarVal CastFromUnixTimestampPhysicalFunction::execute(const Record& record, Aren
     const auto value = childFunction.execute(record, arena);
     const auto format = [&]
     {
-    /// ISO-8601 UTC format: YYYY-MM-DDTHH:MM:SS.mmmZ (24 chars)
-    const auto milliSeconds = value.getRawValueAs<nautilus::val<uint64_t>>();
-    constexpr uint32_t iso8601OutputLen = 24;
-    const nautilus::val<uint32_t> isoTimestampLength{iso8601OutputLen};
-    auto timestampAsIso8601 = arena.allocateVariableSizedData(isoTimestampLength);
-    const auto payload = timestampAsIso8601.getContent();
+        /// ISO-8601 UTC format: YYYY-MM-DDTHH:MM:SS.mmmZ (24 chars)
+        const auto milliSeconds = value.getRawValueAs<nautilus::val<uint64_t>>();
+        constexpr uint32_t iso8601OutputLen = 24;
+        const nautilus::val<uint32_t> isoTimestampLength{iso8601OutputLen};
+        auto timestampAsIso8601 = arena.allocateVariableSizedData(isoTimestampLength);
+        const auto payload = timestampAsIso8601.getContent();
 
-    nautilus::invoke(
-        +[](const uint64_t milliSecondsSinceEpoch, char* outTimestampIso8601Utc)
-        {
-            const std::chrono::sys_time utcTimePoint{std::chrono::milliseconds{milliSecondsSinceEpoch}};
-            std::format_to(outTimestampIso8601Utc, "{:%FT%T}Z", utcTimePoint);
-        },
-        milliSeconds,
-        static_cast<nautilus::val<char*>>(payload));
+        nautilus::invoke(
+            +[](const uint64_t milliSecondsSinceEpoch, char* outTimestampIso8601Utc)
+            {
+                const std::chrono::sys_time utcTimePoint{std::chrono::milliseconds{milliSecondsSinceEpoch}};
+                std::format_to(outTimestampIso8601Utc, "{:%FT%T}Z", utcTimePoint);
+            },
+            milliSeconds,
+            static_cast<nautilus::val<char*>>(payload));
 
-    return VarVal{timestampAsIso8601, value.isNullable(), false};
+        return VarVal{timestampAsIso8601, value.isNullable(), false};
     };
     if (not value.isNullable())
     {

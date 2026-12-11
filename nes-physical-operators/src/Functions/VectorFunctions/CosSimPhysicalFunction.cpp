@@ -106,21 +106,26 @@ VarVal CosSimPhysicalFunction::execute(const Record& record, ArenaRef& arena) co
     const auto leftVal = leftPhysicalFunction.execute(record, arena);
     const auto rightVal = rightPhysicalFunction.execute(record, arena);
 
-    if (outputType.nullable)
+    const auto similarityOf = [&]
     {
-        if (leftVal.isNull() || rightVal.isNull())
-        {
-            return VarVal{0.0, true, true}.castToType(outputType.type);
-        }
+        const auto leftValue = leftVal.getRawValueAs<VariableSizedData>();
+        const auto rightValue = rightVal.getRawValueAs<VariableSizedData>();
+
+        const auto similarity = nautilus::invoke(
+            computeCosineSimilarity, leftValue.getContent(), leftValue.getSize(), rightValue.getContent(), rightValue.getSize());
+
+        return VarVal{similarity, outputType.nullable, nautilus::val<bool>{false}}.castToType(outputType.type);
+    };
+    if (not outputType.nullable)
+    {
+        return similarityOf();
     }
-
-    const auto leftValue = leftVal.getRawValueAs<VariableSizedData>();
-    const auto rightValue = rightVal.getRawValueAs<VariableSizedData>();
-
-    const auto similarity = nautilus::invoke(
-        computeCosineSimilarity, leftValue.getContent(), leftValue.getSize(), rightValue.getContent(), rightValue.getSize());
-
-    return VarVal{similarity, outputType.nullable, nautilus::val<bool>{false}}.castToType(outputType.type);
+    auto result = VarVal{0.0, true, true}.castToType(outputType.type);
+    if (not(leftVal.isNull() || rightVal.isNull()))
+    {
+        result = similarityOf();
+    }
+    return result;
 }
 
 /// NOLINTNEXTLINE(readability-identifier-naming)

@@ -42,23 +42,23 @@ VarVal CastToUnixTimestampPhysicalFunction::execute(const Record& record, ArenaR
     const auto value = childFunction.execute(record, arena);
     const auto parse = [&]
     {
-    const auto var = value.getRawValueAs<VariableSizedData>();
-    const auto parsedMilliSeconds = nautilus::invoke(
-        +[](const uint32_t size, const char* timestamp) -> uint64_t
-        {
-            try
+        const auto var = value.getRawValueAs<VariableSizedData>();
+        const auto parsedMilliSeconds = nautilus::invoke(
+            +[](const uint32_t size, const char* timestamp) -> uint64_t
             {
-                return parse_timestamp_to_unix_milliseconds(rust::Str{timestamp, size});
-            }
-            catch (const std::exception& error)
-            {
-                throw FormattingError("CastToUnixTs: {}", error.what());
-            }
-        },
-        var.getSize(),
-        static_cast<nautilus::val<const char*>>(var.getContent()));
+                try
+                {
+                    return parse_timestamp_to_unix_milliseconds(rust::Str{timestamp, size});
+                }
+                catch (const std::exception& error)
+                {
+                    throw FormattingError("CastToUnixTs: {}", error.what());
+                }
+            },
+            var.getSize(),
+            static_cast<nautilus::val<const char*>>(var.getContent()));
 
-    return VarVal{parsedMilliSeconds, value.isNullable(), false}.castToType(outputType.type);
+        return VarVal{parsedMilliSeconds, value.isNullable(), false}.castToType(outputType.type);
     };
     if (not value.isNullable())
     {

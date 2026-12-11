@@ -43,47 +43,47 @@ VarVal ExtractFromTimestampPhysicalFunction::execute(const Record& record, Arena
     const auto value = childFunction.execute(record, arena);
     const auto extract = [&]
     {
-    const auto milliSeconds = value.getRawValueAs<nautilus::val<uint64_t>>();
-    const auto extracted = [&]() -> nautilus::val<uint64_t>
-    {
-        switch (unit)
+        const auto milliSeconds = value.getRawValueAs<nautilus::val<uint64_t>>();
+        const auto extracted = [&]() -> nautilus::val<uint64_t>
         {
-            case TimestampUnit::Day:
-                return nautilus::invoke(
-                    +[](const uint64_t millis) -> uint64_t
-                    {
-                        const std::chrono::sys_time utcTimePoint{std::chrono::milliseconds{millis}};
-                        const auto utcDays = std::chrono::floor<std::chrono::days>(utcTimePoint);
-                        const std::chrono::year_month_day utcDate{utcDays};
-                        return static_cast<uint64_t>(static_cast<unsigned>(utcDate.day()));
-                    },
-                    milliSeconds);
-            case TimestampUnit::Month:
-                return nautilus::invoke(
-                    +[](const uint64_t millis) -> uint64_t
-                    {
-                        const std::chrono::sys_time utcTimePoint{std::chrono::milliseconds{millis}};
-                        const auto utcDays = std::chrono::floor<std::chrono::days>(utcTimePoint);
-                        const std::chrono::year_month_day utcDate{utcDays};
-                        return static_cast<uint64_t>(static_cast<unsigned>(utcDate.month()));
-                    },
-                    milliSeconds);
-            case TimestampUnit::Year:
-                return nautilus::invoke(
-                    +[](const uint64_t millis) -> uint64_t
-                    {
-                        const std::chrono::sys_time utcTimePoint{std::chrono::milliseconds{millis}};
-                        const auto utcDays = std::chrono::floor<std::chrono::days>(utcTimePoint);
-                        const std::chrono::year_month_day utcDate{utcDays};
-                        return static_cast<uint64_t>(static_cast<int>(utcDate.year()));
-                    },
-                    milliSeconds);
-        }
-        INVARIANT(false, "Unknown TimestampUnit value: {}", static_cast<int>(unit));
-        std::unreachable();
-    }();
+            switch (unit)
+            {
+                case TimestampUnit::Day:
+                    return nautilus::invoke(
+                        +[](const uint64_t millis) -> uint64_t
+                        {
+                            const std::chrono::sys_time utcTimePoint{std::chrono::milliseconds{millis}};
+                            const auto utcDays = std::chrono::floor<std::chrono::days>(utcTimePoint);
+                            const std::chrono::year_month_day utcDate{utcDays};
+                            return static_cast<uint64_t>(static_cast<unsigned>(utcDate.day()));
+                        },
+                        milliSeconds);
+                case TimestampUnit::Month:
+                    return nautilus::invoke(
+                        +[](const uint64_t millis) -> uint64_t
+                        {
+                            const std::chrono::sys_time utcTimePoint{std::chrono::milliseconds{millis}};
+                            const auto utcDays = std::chrono::floor<std::chrono::days>(utcTimePoint);
+                            const std::chrono::year_month_day utcDate{utcDays};
+                            return static_cast<uint64_t>(static_cast<unsigned>(utcDate.month()));
+                        },
+                        milliSeconds);
+                case TimestampUnit::Year:
+                    return nautilus::invoke(
+                        +[](const uint64_t millis) -> uint64_t
+                        {
+                            const std::chrono::sys_time utcTimePoint{std::chrono::milliseconds{millis}};
+                            const auto utcDays = std::chrono::floor<std::chrono::days>(utcTimePoint);
+                            const std::chrono::year_month_day utcDate{utcDays};
+                            return static_cast<uint64_t>(static_cast<int>(utcDate.year()));
+                        },
+                        milliSeconds);
+            }
+            INVARIANT(false, "Unknown TimestampUnit value: {}", static_cast<int>(unit));
+            std::unreachable();
+        }();
 
-    return VarVal{extracted, value.isNullable(), false}.castToType(outputType.type);
+        return VarVal{extracted, value.isNullable(), false}.castToType(outputType.type);
     };
     if (not value.isNullable())
     {
