@@ -21,7 +21,6 @@
 #include <optional>
 #include <string>
 #include <utility>
-#include <unistd.h>
 #include <Identifiers/Identifiers.hpp>
 #include <Identifiers/NESStrongType.hpp>
 #include <Identifiers/NESStrongTypeFormat.hpp>
@@ -39,13 +38,16 @@
 #include <fmt/format.h>
 #include <CompositeStatisticListener.hpp>
 #include <ErrorHandling.hpp>
-#include <GoogleEventTracePrinter.hpp>
 #include <NetworkOptions.hpp>
 #include <QueryCompiler.hpp>
 #include <QueryStatus.hpp>
 #include <SingleNodeWorkerConfiguration.hpp>
 #include <WorkerStatus.hpp>
 #include <scope_guard.hpp>
+#ifdef NES_EVENT_TRACE_ENABLED
+    #include <Util/EventTrace.hpp>
+    #include <EventTraceStatisticListener.hpp>
+#endif
 
 extern void initNetworkServices(const std::string& connectionAddr, const NES::Host& host, const NES::NetworkOptions& options);
 
@@ -60,13 +62,20 @@ SingleNodeWorker::SingleNodeWorker(const SingleNodeWorkerConfiguration& configur
     : listener(std::make_shared<CompositeStatisticListener>()), configuration(configuration)
 {
     NES_INFO("Starting SingleNodeWorker {}", host.getRawValue());
-    if (configuration.enableGoogleEventTrace)
+    const auto& eventTrace = configuration.workerConfiguration.eventTrace;
+#ifdef NES_EVENT_TRACE_ENABLED
+    listener->addListener(std::make_shared<EventTraceStatisticListener>());
+    EventTrace::setQueryFilter(eventTrace.query);
+    if (eventTrace.enabled)
     {
-        auto googleTracePrinter = std::make_shared<GoogleEventTracePrinter>(
-            fmt::format("trace_{}_{:%Y-%m-%d_%H-%M-%S}_{:d}.json", host.getRawValue(), std::chrono::system_clock::now(), ::getpid()));
-        googleTracePrinter->start();
-        listener->addListener(googleTracePrinter);
+        EventTrace::setRecording(true);
     }
+#else
+    if (eventTrace.enabled)
+    {
+        throw InvalidConfigParameter("worker.event_trace.enabled needs a build with -DNES_EVENT_TRACE_BACKENDS");
+    }
+#endif
 
     nodeEngine = NodeEngineBuilder(configuration.workerConfiguration, copyPtr(listener)).build(host);
     compiler = std::make_unique<QueryCompilation::QueryCompiler>(configuration.workerConfiguration.defaultQueryExecution);

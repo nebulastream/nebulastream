@@ -142,8 +142,8 @@ worker_timeout() {
 }
 
 @test "worker accepts disjoint YAML and CLI options" {
-  # The YAML config does not set enable_event_trace; setting it via CLI is fine.
-  worker_timeout 5s --workerConfig=tests/good/config.yaml -- --enable_event_trace=true
+  # The YAML config does not set buffer_alignment_in_bytes; setting it via CLI is fine.
+  worker_timeout 5s --workerConfig=tests/good/config.yaml -- --worker.buffer_alignment_in_bytes=64
   [ "$status" -eq 124 ] # killed by timeout
   ! grep "must not both set the same option" singleNodeWorker.log
   grep "Starting SingleNodeWorker" singleNodeWorker.log
