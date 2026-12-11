@@ -46,7 +46,8 @@ public:
         ChainedHashMapConfig hashMapConfig,
         std::vector<PhysicalFunction> keyFunctions,
         std::unique_ptr<SliceStoreRef> sliceStoreRef,
-        bool inlineRecords);
+        bool inlineRecords,
+        bool keepNullKeys);
     void execute(ExecutionContext& ctx, Record& record) const override;
 
 private:
@@ -55,6 +56,9 @@ private:
     std::vector<PhysicalFunction> keyFunctions;
     /// Stores the first records of each key's paged vector in its main buffer (see PagedVector::init).
     bool inlineRecords;
+    /// Stores tuples with a NULL key, too. Only the preserved side of an outer join needs them: they never have a partner, so
+    /// the null-fill must emit them.
+    bool keepNullKeys;
 };
 
 }

@@ -219,9 +219,10 @@ Division and modulo follow NULL propagation, with an additional safety check:
 - Dividing by a non-null zero throws an `ArithmeticalError`.
 - If the divisor is NULL (and therefore has an underlying value of 0), a safe denominator of 1 is used internally to avoid a crash. The result is still NULL due to the null operand.
 
-### Join (INNER JOIN)
+### Join
 
-**NULL join keys are excluded**: any tuple with a NULL value in a join key field is **never inserted into the hash table**, so it can never match. This follows SQL semantics where `NULL != NULL`.
+**NULL join keys never match**: a tuple with a NULL value in a join key field has no partner, not even a tuple with a NULL key. This follows SQL semantics, where `NULL = x` is never TRUE.
+In an inner join, the hash join therefore **never inserts such a tuple into the hash table**.
 
 ```sql
 -- Left:  id=0 value=NULL ts=0   | id=0 value=5 ts=200  | id=0 value=7 ts=1000
@@ -230,6 +231,18 @@ Division and modulo follow NULL propagation, with an additional safety check:
 SELECT * FROM left INNER JOIN right ON (value = value2) WINDOW TUMBLING(ts, size 1 sec);
 -- Result: only (value=7) matches (value2=7)
 -- value=NULL never matches anything, not even another NULL
+```
+
+**Outer joins keep the preserved side's NULL keys**: in a LEFT, RIGHT or FULL OUTER JOIN, a tuple of a preserved side with a NULL key comes out once, with the fields of the other side NULL-filled.
+The hash join stores such a tuple in the hash table, but never pairs it with a tuple of the other side.
+
+```sql
+-- Left:  id=0 ts=100 | id=NULL ts=200
+-- Right: id2=0 ts=150 | id2=NULL ts=250
+
+SELECT * FROM left FULL OUTER JOIN right ON (id = id2) WINDOW TUMBLING(ts, size 1 sec);
+-- Result: (id=0, id2=0), (id=NULL, id2=NULL-filled), (id=NULL-filled, id2=NULL)
+-- The two NULL keys do not match each other
 ```
 
 **Non-key NULL values pass through** unchanged when the join matches on other (non-null) keys:
@@ -360,7 +373,7 @@ SELECT * FROM stream WHERE ISNULL(value) OR ISNAN(value);
 | `COUNT(field)` | Skips NULLs | **Always NOT NULL** |
 | Filter (WHERE) | NULL predicate → row excluded | N/A |
 | Projection | Pass-through | Preserves nullability |
-| Join key | NULL key → row excluded from join | N/A |
+| Join key | NULL key → no partner; the row is dropped in an inner join and NULL-filled on a preserved side of an outer join | N/A |
 | GROUP BY key | NULL keys → own group | Preserves nullability |
 
 ### Implementation Note
