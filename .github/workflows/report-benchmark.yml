@@ -1,12 +1,157 @@
 name: Report streaming benchmark
+run-name: Benchmark result ${{ inputs.request_id }} attempt ${{ inputs.attempt }}
 
 on:
   workflow_dispatch:
+    inputs:
+      request_id:
+        required: true
+        type: string
+      attempt:
+        required: true
+        type: string
+      scheduled:
+        type: boolean
+        default: false
+      commit:
+        type: string
+      worker_image:
+        type: string
+      cli_image:
+        type: string
+      reason:
+        type: string
+      stages:
+        type: string
+        default: "{}"
+      phases:
+        type: string
+        default: "{}"
+      latency:
+        type: string
+        default: "{}"
+      versions:
+        type: string
+        default: "{}"
+      failed_phase:
+        type: string
+      status:
+        required: true
+        type: choice
+        options: [completed, failed, rejected]
+      pr:
+        type: string
 
-permissions: {}
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmark-report-${{ inputs.request_id }}-${{ inputs.attempt }}
+  cancel-in-progress: false
 
 jobs:
   report:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      WORKER_IMAGE: ${{ inputs.worker_image }}
+      CLI_IMAGE: ${{ inputs.cli_image }}
+      REASON: ${{ inputs.reason }}
+      REQUEST_ID: ${{ inputs.request_id }}
+      ATTEMPT: ${{ inputs.attempt }}
+      COMMIT: ${{ inputs.commit }}
+      STATUS: ${{ inputs.status }}
+      PR: ${{ inputs.pr }}
+      STAGES: ${{ inputs.stages }}
+      PHASES: ${{ inputs.phases }}
+      LATENCY: ${{ inputs.latency }}
+      VERSIONS: ${{ inputs.versions }}
+      FAILED_PHASE: ${{ inputs.failed_phase }}
     steps:
-      - run: echo "Stub – real implementation lives on a branch."
+      - name: Validate report source and identifiers
+        id: validate
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_ACTOR" != 'nes-benchmark-listener[bot]' ]]; then
+            echo 'Only the benchmark listener App can submit reports.' >&2
+            exit 1
+          fi
+          [[ "$REQUEST_ID" =~ ^[1-9][0-9]*$ && "$ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          [[ -z "$PR" || "$PR" =~ ^[1-9][0-9]*$ ]]
+          if [[ "$STATUS" != rejected ]]; then
+            [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+            [[ "$WORKER_IMAGE" =~ ^nebulastream/nes-worker@sha256:[0-9a-f]{64}$ ]]
+            [[ "$CLI_IMAGE" =~ ^nebulastream/nes-cli@sha256:[0-9a-f]{64}$ ]]
+          fi
+      - uses: actions/github-script@v8
+        name: Publish summary and PR result
+        with:
+          script: |
+            const {REQUEST_ID, ATTEMPT, COMMIT, STATUS, PR, REASON, WORKER_IMAGE, CLI_IMAGE,
+              STAGES, PHASES, LATENCY, FAILED_PHASE, VERSIONS} = process.env;
+            const marker = `<!-- benchmark-request:${REQUEST_ID}:${ATTEMPT} -->`;
+            const request = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${REQUEST_ID}/attempts/${ATTEMPT}`;
+            const lines = [
+              marker, '## NES streaming benchmark', '',
+              `- [Request attempt](${request})`, `- Status: **${STATUS}**`,
+            ];
+            if (STATUS === 'rejected') {
+              lines.push('- ' + (REASON || 'Request failed validation.'));
+            } else {
+              lines.push('- Commit: `' + COMMIT + '`',
+                '- Shipped worker: `' + WORKER_IMAGE + '`',
+                '- Shipped CLI: `' + CLI_IMAGE + '`',
+                '- Server results directory: `' + REQUEST_ID + '-' + ATTEMPT + '` on fat2.');
+              if (/^[a-z0-9_-]+$/.test(FAILED_PHASE)) lines.push('- Failed phase: ' + FAILED_PHASE);
+              const phases = Object.entries(JSON.parse(PHASES))
+                .filter(([name, seconds]) => /^[a-z0-9_-]+$/.test(name) && Number.isFinite(seconds) && seconds >= 0);
+              if (phases.length) lines.push('', '| Phase | Seconds |', '| --- | ---: |',
+                ...phases.map(([name, seconds]) => `| ${name} | ${seconds.toFixed(1)} |`));
+              const stages = Object.entries(JSON.parse(STAGES))
+                .filter(([name, state]) => /^[a-z0-9_-]+$/.test(name) && /^[a-z_]+$/.test(state));
+              const latency = JSON.parse(LATENCY);
+              const display = value => Number.isFinite(value) && value >= 0 ? value.toFixed(2) : '—';
+              if (stages.length) lines.push('', '| Workload | Status | p50 ms | p95 ms |', '| --- | --- | ---: | ---: |',
+                ...stages.map(([name, state]) =>
+                  `| ${name} | ${state} | ${display(latency[name]?.p50)} | ${display(latency[name]?.p95)} |`),
+                '', 'Latency values are medians of available per-repetition percentiles.');
+              const incomplete = stages.filter(([,state]) => state !== 'completed').map(([name]) => name);
+              if (incomplete.length) lines.push('', 'Incomplete workloads: ' + incomplete.join(', '));
+            }
+            const versions = JSON.parse(VERSIONS);
+            for (const role of ['worker', 'cli']) {
+              if (typeof versions[role] === 'string') {
+                lines.push('', `**${role} \`--version\`**`, '',
+                  ...versions[role].split('\n').map(line => '    ' + line));
+              }
+            }
+            const body = lines.join('\n');
+            await core.summary.addRaw(body, true).write();
+            if (PR) {
+              const args = {...context.repo, issue_number: Number(PR)};
+              const comments = await github.paginate(github.rest.issues.listComments, args);
+              const previous = comments.find(c =>
+                c.user?.login === 'github-actions[bot]' && c.body?.startsWith(marker));
+              if (previous) {
+                await github.rest.issues.updateComment({...context.repo, comment_id: previous.id, body});
+              } else {
+                await github.rest.issues.createComment({...args, body});
+              }
+            }
+      - name: Notify Zulip of scheduled benchmark failure
+        if: ${{ !cancelled() && steps.validate.outcome == 'success' && inputs.scheduled && inputs.status != 'completed' }}
+        uses: zulip/github-actions-zulip/send-message@v1
+        with:
+          api-key: ${{ secrets.PRBOT_API_KEY }}
+          email: pr-reminder-bot@nebulastream.zulipchat.com
+          organization-url: https://nebulastream.zulipchat.com
+          to: ci
+          topic: nightly ci status
+          type: stream
+          content: Benchmark request ${{ inputs.request_id }} attempt ${{ inputs.attempt }} ended as ${{ inputs.status }}.
+      - name: Mark failed or rejected measurements
+        if: ${{ !cancelled() && steps.validate.outcome == 'success' && inputs.status != 'completed' }}
+        run: exit 1
