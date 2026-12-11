@@ -143,7 +143,7 @@ impl fmt::Display for WaitTimeout {
 /// DROP MODEL WHERE NAME = 'IDENTITY'                                                           DroppedMlModels
 ///
 /// SELECT value FROM demo INTO result                                                           CreatedQuery
-/// CREATE QUERY doubled AS SELECT value * UINT64(2) AS value FROM demo INTO result              CreatedQuery
+/// CREATE QUERY doubled SELECT value * UINT64(2) AS value FROM demo INTO result                 CreatedQuery
 /// EXPLAIN SELECT value FROM demo INTO result                                                   ExplainedQuery
 /// SHOW QUERIES WHERE ID = 1                                                                    Queries
 /// STOP QUERY WHERE NAME = 'DOUBLED'                                                            StoppedQueries

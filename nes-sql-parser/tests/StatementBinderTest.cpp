@@ -546,14 +546,14 @@ TEST_F(StatementBinderTest, BindCreateIfNotExists)
     ASSERT_TRUE(physicalSource.has_value()) << physicalSource.error().what();
     EXPECT_TRUE(std::get<CreatePhysicalSourceStatement>(*physicalSource).ifNotExists);
 
-    const auto query = binder->parseAndBindSingle("CREATE QUERY IF NOT EXISTS testQuery AS SELECT a FROM inputStream INTO outputStream");
+    const auto query = binder->parseAndBindSingle("CREATE QUERY IF NOT EXISTS testQuery SELECT a FROM inputStream INTO outputStream");
     ASSERT_TRUE(query.has_value()) << query.error().what();
     EXPECT_TRUE(std::get<QueryStatement>(*query).ifNotExists);
 }
 
 TEST_F(StatementBinderTest, BindCreateQuery)
 {
-    const auto bound = binder->parseAndBindSingle("CREATE QUERY testQuery AS SELECT a FROM inputStream INTO outputStream");
+    const auto bound = binder->parseAndBindSingle("CREATE QUERY testQuery SELECT a FROM inputStream INTO outputStream");
     ASSERT_TRUE(bound.has_value()) << bound.error().what();
     EXPECT_EQ(std::get<QueryStatement>(*bound).name, Identifier::parse("TESTQUERY"));
     EXPECT_FALSE(std::get<QueryStatement>(*bound).ifNotExists);
@@ -562,7 +562,7 @@ TEST_F(StatementBinderTest, BindCreateQuery)
     ASSERT_TRUE(unnamed.has_value()) << unnamed.error().what();
     EXPECT_EQ(std::get<QueryStatement>(*unnamed).name, std::nullopt);
 
-    EXPECT_FALSE(binder->parseAndBindSingle("CREATE QUERY AS SELECT a FROM inputStream INTO outputStream").has_value());
+    EXPECT_FALSE(binder->parseAndBindSingle("CREATE QUERY SELECT a FROM inputStream INTO outputStream").has_value());
 }
 
 TEST_F(StatementBinderTest, BindShowSources)
