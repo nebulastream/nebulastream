@@ -38,6 +38,9 @@ namespace NES
 /// `onSuccess` is called with the buffer accepted by the channel. Only success of the pending buffer
 /// clears its marker and transfers it to the next queued buffer (if any) for an immediate attempt.
 /// Success of an unrelated buffer leaves the pending retry and deque unchanged.
+///
+/// The pending buffer is owned by the retry task that the sink scheduled for it, not by the handler. `discard` therefore only
+/// drops the queued buffers and leaves the pending marker alone: a retry task that is still in flight attempts its buffer itself.
 class BackpressureHandler
 {
     struct BufferId
@@ -72,6 +75,13 @@ public:
     std::optional<TupleBuffer> onFull(TupleBuffer buffer);
     std::optional<TupleBuffer> onSuccess(const TupleBuffer& buffer);
     [[nodiscard]] bool empty() const;
+
+    /// Drops the queued buffers, withdraws the backpressure vote and returns the number of dropped buffers.
+    /// A sink calls this in `stop` when its channel is unusable, e.g. the connection was lost: the queued buffers cannot be
+    /// delivered anymore and the failing query must still be able to stop. The sink decides what a non-zero result means.
+    /// MQTT, Kafka and network sinks use it alike: only once the channel has failed. While the channel works, `stop` requires
+    /// an empty handler.
+    size_t discard();
 };
 
 }
