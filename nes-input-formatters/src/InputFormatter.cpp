@@ -451,12 +451,8 @@ nautilus::val<bool> InputFormatter::indexBuffer(const RecordBuffer& recordBuffer
         nautilus::val<InputFormatIndexer*>(this->inputFormatIndexer.get()),
         nautilus::val<SequenceShredder*>(this->sequenceShredder.get())));
 
-    if (/* isRepeat */ *getMemberWithOffset<bool>(*tlIndexPhaseResultNautilusVal, offsetof(IndexPhaseResult, isRepeat)))
-    {
-        return {false};
-    }
-
-    return {true};
+    const nautilus::val<bool> isRepeat = *getMemberWithOffset<bool>(*tlIndexPhaseResultNautilusVal, offsetof(IndexPhaseResult, isRepeat));
+    return not isRepeat;
 }
 
 void InputFormatter::readBuffer(
