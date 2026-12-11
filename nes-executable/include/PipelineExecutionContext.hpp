@@ -15,6 +15,7 @@
 #pragma once
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <unordered_map>
 #include <utility>
@@ -53,6 +54,14 @@ public:
     /// This method can only be called once per pipeline execution! The Pipeline should immediately finish its execution as the exact same task could be executed
     /// immediately.
     virtual void repeatTask(const TupleBuffer&, std::chrono::milliseconds) = 0;
+
+    /// Runs `callback` on a worker thread after at least `delay`.
+    /// Buffers it emits go to the successors of this pipeline.
+    /// It never runs during or after the pipeline's stop, and engine shutdown drops it.
+    /// A stopping pipeline must therefore finish in its stop what a pending callback would have done.
+    /// Its context has no operator handlers and cannot repeat a task.
+    /// The callback can run concurrently with the pipeline's tasks and other callbacks.
+    virtual void scheduleCallback(std::chrono::microseconds delay, std::function<void(PipelineExecutionContext&)> callback) = 0;
 
     virtual TupleBuffer allocateTupleBuffer() = 0;
     [[nodiscard]] virtual WorkerThreadId getWorkerThreadId() const = 0;
