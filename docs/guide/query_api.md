@@ -218,6 +218,7 @@ Supported physical source types:
 - `TCP`
 - `MQTT` — Source MQTT documentation coming soon.
 - `Generator` — Source Generator documentation coming soon.
+- `Process`
 
 In our example, we define two physical sources that both feed the `lrb` logical source:
 ```sql
@@ -257,6 +258,42 @@ Each physical source requires configuration for:
 
 The query itself remains completely decoupled from these physical details.
 You can add, remove, or change physical sources without touching the query logic.
+
+To ingest the output of a periodically executed shell command, use a `Process` source. The command
+is passed to `/bin/bash -c`, so pipelines, redirections, shell expansion, and tools such as `jq` are
+supported. Only standard output is ingested; standard error remains available for diagnostics.
+
+```sql
+CREATE LOGICAL SOURCE metrics(
+  name VARSIZED,
+  kb UINT64
+);
+
+CREATE PHYSICAL SOURCE FOR metrics TYPE Process SET(
+  'localhost:8080' AS "SOURCE"."HOST",
+  'grep -E "^(Rss|Pss):" "/proc/$pid/smaps_rollup" | tr -s " :" "," | cut -d, -f1,2' AS PROCESS_SOURCE.COMMAND,
+  1000 AS PROCESS_SOURCE.REFRESH_INTERVAL_MS,
+  100 AS PROCESS_SOURCE.FLUSH_INTERVAL_MS,
+  'CSV' AS INPUT_FORMATTER."TYPE"
+);
+```
+
+`REFRESH_INTERVAL_MS` controls how often the command starts. Invocations never overlap; if a command
+runs longer than the refresh interval, the next invocation starts after it exits. An invocation ends
+when its shell exits: the source sends `SIGTERM` to programs that the command left running in the
+background, and `SIGKILL` 250 ms later. `FLUSH_INTERVAL_MS`
+limits how long a partially filled tuple buffer is retained after the first output byte arrives.
+`IMPLICIT_MESSAGE_DELIMITER` (default `'\n'`) is appended to the output of an invocation that does not
+already end with it, so that the last record of one invocation does not join the first record of the
+next. Set it to the tuple delimiter of the input formatter, or to `''` to ingest the raw output.
+By default, an invocation that exits with a non-zero status does not stop the source, and the next
+invocation starts as usual. Set `FAIL_ON_ERROR` to `true` to fail the source instead.
+Each invocation also receives the following exported environment variables:
+
+- `PID`, `pid`, and `WORKER_PID`: the PID of the NebulaStream worker process
+- `SOURCE_ID`: the physical source ID
+- `INVOCATION`: a one-based invocation counter
+- `TIMESTAMP_MS`: the invocation time as Unix epoch milliseconds
 
 ---
 

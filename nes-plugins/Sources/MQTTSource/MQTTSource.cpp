@@ -110,7 +110,9 @@ const ConfigField<int64_t> QOS{
     int64_t{1}};
 
 const ConfigField<std::string> IMPLICIT_MESSAGE_DELIMITER{
-    Identifier::parse("IMPLICIT_MESSAGE_DELIMITER"), "Delimiter appended to each received message", std::string{"\n"}};
+    Identifier::parse("IMPLICIT_MESSAGE_DELIMITER"),
+    "Appended to each received message that does not already end with it. An empty value disables it.",
+    std::string{"\n"}};
 
 const ConfigField<bool> LOG_MESSAGES{Identifier::parse("LOG_MESSAGES"), "Log received messages", false};
 /// NOLINTEND(bugprone-throwing-static-initialization)
@@ -242,7 +244,8 @@ Source::FillTupleBufferResult MQTTSource::fillTupleBuffer(NES::TupleBuffer& tupl
         {
             NES_INFO("Received MQTT message on topic '{}': '{}'", message->get_topic(), receivedPayload);
         }
-        if (!implicitMessageDelimiter.empty())
+        /// A message that already ends with the delimiter needs no second one. It would only add an empty record.
+        if (!implicitMessageDelimiter.empty() && !receivedPayload.ends_with(implicitMessageDelimiter))
         {
             auto delimitedPayload = receivedPayload;
             delimitedPayload.append(implicitMessageDelimiter);
