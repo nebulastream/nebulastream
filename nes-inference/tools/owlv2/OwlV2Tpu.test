@@ -1,0 +1,21 @@
+# name: owlv2/OwlV2Tpu.test
+# description: OWLv2 base on the TPU path (PJRT). Needs the output of export_owlv2.py as the data directory (--data), see README.md.
+# The expected result below is a placeholder: the outputs differ in the last bits between devices, so compare_owlv2.py checks them.
+# groups: [Inference, TPU]
+
+CREATE LOGICAL SOURCE images(pixels VARSIZED NOT NULL, prompts VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR images TYPE File;
+ATTACH FILE input.csv
+
+CREATE MODEL owl ('owlv2_base.mlir')
+INPUT (pixel_values VARSIZED, query_embeds VARSIZED)
+OUTPUT (boxes VARSIZED, logits VARSIZED, objectness VARSIZED)
+SET ('TPU' AS DEVICE, 1 AS CONCURRENT_CALLS);
+
+CREATE SINK result(boxes VARSIZED NOT NULL, logits VARSIZED NOT NULL, objectness VARSIZED NOT NULL) TYPE File;
+
+SELECT TO_BASE64(boxes) AS boxes, TO_BASE64(logits) AS logits, TO_BASE64(objectness) AS objectness
+FROM MODEL_INFERENCE(owl, (SELECT FROM_BASE64(pixels) AS pixel_values, FROM_BASE64(prompts) AS query_embeds FROM images))
+INTO result;
+----
+placeholder
