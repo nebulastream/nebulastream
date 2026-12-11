@@ -41,14 +41,8 @@ CastFromUnixTimestampPhysicalFunction::CastFromUnixTimestampPhysicalFunction(Phy
 VarVal CastFromUnixTimestampPhysicalFunction::execute(const Record& record, ArenaRef& arena) const
 {
     const auto value = childFunction.execute(record, arena);
-    if (value.isNullable())
+    const auto format = [&]
     {
-        if (value.isNull())
-        {
-            return VarVal{VariableSizedData{nullptr, 0}, true, true};
-        }
-    }
-
     /// ISO-8601 UTC format: YYYY-MM-DDTHH:MM:SS.mmmZ (24 chars)
     const auto milliSeconds = value.getRawValueAs<nautilus::val<uint64_t>>();
     constexpr uint32_t iso8601OutputLen = 24;
@@ -66,6 +60,17 @@ VarVal CastFromUnixTimestampPhysicalFunction::execute(const Record& record, Aren
         static_cast<nautilus::val<char*>>(payload));
 
     return VarVal{timestampAsIso8601, value.isNullable(), false};
+    };
+    if (not value.isNullable())
+    {
+        return format();
+    }
+    auto result = VarVal{VariableSizedData{nullptr, 0}, true, true};
+    if (not value.isNull())
+    {
+        result = format();
+    }
+    return result;
 }
 
 PhysicalFunctionRegistryReturnType CastFromUnixTimestampPhysicalFunction::createCastFromUnixTs(PhysicalFunctionRegistryArguments arguments)
