@@ -41,14 +41,8 @@ ExtractFromTimestampPhysicalFunction::ExtractFromTimestampPhysicalFunction(
 VarVal ExtractFromTimestampPhysicalFunction::execute(const Record& record, ArenaRef& arena) const
 {
     const auto value = childFunction.execute(record, arena);
-    if (value.isNullable())
+    const auto extract = [&]
     {
-        if (value.isNull())
-        {
-            return VarVal{0, true, true}.castToType(outputType.type);
-        }
-    }
-
     const auto milliSeconds = value.getRawValueAs<nautilus::val<uint64_t>>();
     const auto extracted = [&]() -> nautilus::val<uint64_t>
     {
@@ -89,7 +83,18 @@ VarVal ExtractFromTimestampPhysicalFunction::execute(const Record& record, Arena
         std::unreachable();
     }();
 
-    return VarVal{extracted, value.isNullable(), false};
+    return VarVal{extracted, value.isNullable(), false}.castToType(outputType.type);
+    };
+    if (not value.isNullable())
+    {
+        return extract();
+    }
+    auto result = VarVal{0, true, true}.castToType(outputType.type);
+    if (not value.isNull())
+    {
+        result = extract();
+    }
+    return result;
 }
 
 PhysicalFunctionRegistryReturnType ExtractFromTimestampPhysicalFunction::createDay_Of(PhysicalFunctionRegistryArguments arguments)
