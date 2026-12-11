@@ -1,0 +1,96 @@
+name: GPU Tests
+description: |
+  Builds a head_sha the usual way, with the libraries for models on the GPU (NES_FETCH_GPU_LIBRARIES), and runs the systests of the
+  GPU group, on the runner with an NVIDIA GPU. The runner needs the NVIDIA driver and the NVIDIA Container Toolkit, so that the
+  development container gets the GPUs (docker run --gpus all). The fetched libraries stay in the tool cache of the runner.
+on:
+  workflow_call:
+    inputs:
+      dev_image_tag:
+        required: true
+        type: string
+        description: "Docker image tag of the development image"
+      head_sha:
+        required: true
+        type: string
+        description: "head_sha of the branch"
+  workflow_dispatch:
+    inputs:
+      head_sha:
+        required: true
+        type: string
+        description: "Branch or head_sha to build and test"
+
+jobs:
+  # Only a manual run has no development image tag yet.
+  get-dev-images:
+    if: ${{ inputs.dev_image_tag == '' }}
+    uses: ./.github/workflows/get_dev_images.yml
+    secrets: inherit
+    with:
+      head_sha: ${{ inputs.head_sha }}
+
+  gpu-test:
+    name: "Build and GPU Systests"
+    needs: [ get-dev-images ]
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: [ self-hosted, linux, x64, GPU ]
+    env:
+      DEV_IMAGE: nebulastream/nes-ci:${{ inputs.dev_image_tag || needs.get-dev-images.outputs.image-tag }}-libstdcxx-none
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.head_sha }}
+
+      - uses: ./.github/steps/setup-sccache
+        with:
+          bucket: ${{ secrets.SCCACHE_CACHE_BUCKET }}
+          endpoint: ${{ secrets.SCCACHE_CACHE_ENDPOINT }}
+          access_key: ${{ secrets.SCCACHE_CACHE_ACCESS_KEY }}
+          secret_key: ${{ secrets.SCCACHE_CACHE_SECRET_KEY }}
+
+      - uses: ./.github/steps/prepare-github
+        name: Preparing Github Runners
+        with:
+          images: |
+            ${{ env.DEV_IMAGE }}
+          docker_username: ${{ secrets.DOCKER_USER_NAME }}
+          docker_password: ${{ secrets.DOCKER_PULL_SECRET }}
+
+      # The libraries for models on the GPU and the TensorRT engines, kept across runs in the tool cache of the runner. Created here,
+      # as the runner user: Docker would create a missing mount source as root.
+      - name: Create the cache directory
+        run: |
+          mkdir -p "$RUNNER_TOOL_CACHE/nes-gpu-cache"
+          echo "NES_CACHE=$RUNNER_TOOL_CACHE/nes-gpu-cache" >> "$GITHUB_ENV"
+
+      - uses: ./.github/steps/run-in-container
+        name: CMake Build
+        with:
+          image_name: ${{ env.DEV_IMAGE }}
+          additional_mounts: ${{ env.NES_CACHE }}:${{ env.NES_CACHE }}
+          run: |
+            export XDG_CACHE_HOME=${{ env.NES_CACHE }}
+            sccache --start-server
+            cmake -GNinja -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNES_FETCH_GPU_LIBRARIES=ON
+            cmake --build build -j -- -k 0
+            sccache --show-stats
+            sccache --stop-server
+
+      - uses: ./.github/steps/run-in-container
+        name: Run GPU System Tests
+        with:
+          image_name: ${{ env.DEV_IMAGE }}
+          additional_mounts: ${{ env.NES_CACHE }}:${{ env.NES_CACHE }}
+          docker_args: --gpus all -e NVIDIA_DRIVER_CAPABILITIES=compute,utility
+          run: |
+            export XDG_CACHE_HOME=${{ env.NES_CACHE }}
+            build/nes-systests/systest/systest --groups GPU --workingDir build/systest-gpu
+
+      - name: Upload Test Logs on Failure
+        uses: actions/upload-artifact@v5
+        if: ${{ failure() && !cancelled() && !github.event.act }}
+        with:
+          name: logs-gpu
+          path: |
+            build/**/*.log

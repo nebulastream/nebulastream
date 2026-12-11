@@ -36,6 +36,15 @@ jobs:
       head_sha: ${{ github.event.pull_request.head.sha || github.sha }}
       matrix_profile: pr
 
+  gpu-tests:
+    needs: [ get-dev-images, smoke-tests ]
+    name: "Run GPU tests"
+    uses: ./.github/workflows/gpu_test.yml
+    secrets: inherit
+    with:
+      dev_image_tag: ${{ needs.get-dev-images.outputs.image-tag }}
+      head_sha: ${{ github.event.pull_request.head.sha || github.sha }}
+
   large-tests:
     needs: [ get-dev-images, smoke-tests ]
     name: "Run large scale tests"

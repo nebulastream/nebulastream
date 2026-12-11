@@ -15,6 +15,10 @@ inputs:
     description: 'Additional Docker mounts, one source:destination[:options] entry per line'
     required: false
     default: ''
+  docker_args:
+    description: 'Additional arguments of docker run, e.g. --gpus all'
+    required: false
+    default: ''
 
 runs:
   using: 'composite'
@@ -38,5 +42,6 @@ runs:
              -e SCCACHE_IDLE_TIMEOUT \
              -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
              -e NES_PRUNE_DOCKER_BUILD_CACHE \
+             ${{inputs.docker_args}} \
              ${{inputs.image_name}} \
               /usr/bin/bash -e -c '${{inputs.run}}'
