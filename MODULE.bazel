@@ -52,24 +52,22 @@ llvm.toolchain(
     extra_compiler_files = "//third_party/libcxx:headers",
     # Link with mold from its release archive (@mold, below), as the CMake build and the CI images: the ld.lld of the
     # official LLVM release needs libxml2.so.2, which Ubuntu 26.04 does not have. -B makes clang find ld.mold there.
-    # The compiler's runtime (builtins, crtbegin/crtend) of x86_64 is compiler-rt from the LLVM release; the unwinder is
-    # LLVM's libunwind, built from source (@llvm_runtimes_x86_64, below).
-    # The runtimes for other targets (aarch64) come from the LLVM sources too: the toolchain takes them as the target's
-    # toolchain root (llvm.target_toolchain_root, below).
+    # The compiler's runtime (builtins, crtbegin/crtend) is compiler-rt, the unwinder LLVM's libunwind, both from
+    # @llvm_distribution (bazel/tools/llvm_archive.sh), for each target. -L: libunwind and the libgcc_s replacement.
     extra_link_flags = {
         "linux-x86_64": [
             "-fuse-ld=mold",
             "-Bexternal/+mold_linker+mold/bin",
             "-rtlib=compiler-rt",
             "-unwindlib=libunwind",
-            "-Lexternal/+llvm_runtimes+llvm_runtimes_x86_64",
+            "-Lexternal/+llvm_distribution+llvm_distribution/lib/x86_64-unknown-linux-gnu",
         ],
         "linux-aarch64": [
             "-fuse-ld=mold",
             "-Bexternal/+mold_linker+mold/bin",
             "-rtlib=compiler-rt",
             "-unwindlib=libunwind",
-            "-Lexternal/+llvm_runtimes+llvm_runtimes_aarch64",
+            "-Lexternal/+llvm_distribution+llvm_distribution/lib/aarch64-unknown-linux-gnu",
         ],
     },
     # The baseline of each architecture, as the CMake build (no -march=native outside of --config=benchmark).
@@ -86,16 +84,16 @@ llvm.toolchain(
 )
 use_repo(llvm, "llvm_toolchain")
 
-# The toolchain's LLVM: the part of the official release that it uses (bazel/llvm_distribution.bzl), about 1 of 12 GB.
+# The toolchain's LLVM: clang, the LLVM binutils and the runtimes of both targets from LLVM's releases, about 110 MB
+# instead of the release's 1.9 GB (bazel/tools/llvm_archive.sh makes it, bazel/llvm_distribution.bzl).
 llvm_distribution = use_repo_rule("//bazel:llvm_distribution.bzl", "llvm_distribution")
 
 llvm_distribution(
     name = "llvm_distribution",
     llvm_version = "22.1.2",
-    sha256 = "ff32497b6801267ee427bc69cdaeecfb2d19578af8c2a942e864c45215f9a2ac",
-    strip_prefix = "LLVM-22.1.2-Linux-X64",
-    triple = "x86_64-unknown-linux-gnu",
-    urls = ["https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.2/LLVM-22.1.2-Linux-X64.tar.xz"],
+    sha256 = "92f88776f37dbb6ceb9e712d92b8b5399a98043b26d2a2ff39100b2b543f3d35",
+    strip_prefix = "llvm-22.1.2-nes1-linux-x86_64",
+    urls = ["https://github.com/nebulastream/clang-binaries/releases/download/llvm-22.1.2-nes1/llvm-22.1.2-nes1-linux-x86_64.tar.xz"],
 )
 
 llvm.toolchain_root(
@@ -163,73 +161,6 @@ systest_index(name = "systest_index")
 systest_large_data = use_extension("//bazel:systest_large_data.bzl", "systest_large_data")
 use_repo(systest_large_data, "systest_large_data")
 
-# The runtimes' compiler on hosts other than Linux x86_64 (repository rules run on the host, the toolchain's clang is a
-# Linux x86_64 binary): clang of LLVM's release for the host, of the toolchain's version. Bazel downloads only the
-# host's. The keys are the hosts' <os>-<arch> (bazel/runtimes.bzl).
-llvm_host_tools = use_repo_rule("//bazel:llvm_distribution.bzl", "llvm_host_tools")
-
-llvm_host_tools(
-    name = "llvm_macos",
-    llvm_version = "22.1.2",
-    sha256 = "7b290ec4529c309b6b952d64a3513595c816dff1c217d54466a586d6e35dcec9",
-    strip_prefix = "LLVM-22.1.2-macOS-ARM64",
-    urls = ["https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.2/LLVM-22.1.2-macOS-ARM64.tar.xz"],
-)
-
-llvm_host_tools(
-    name = "llvm_linux_aarch64",
-    llvm_version = "22.1.2",
-    sha256 = "cf2e84d965a95954971cafc71d18c0eb38e723c3ac7276286fd5636df4374b3a",
-    strip_prefix = "LLVM-22.1.2-Linux-ARM64",
-    urls = ["https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.2/LLVM-22.1.2-Linux-ARM64.tar.xz"],
-)
-
-_LLVM_HOST_TOOLS = {
-    "macos-aarch64": "@llvm_macos//:BUILD.bazel",
-    "linux-aarch64": "@llvm_linux_aarch64//:BUILD.bazel",
-}
-
-# LLVM's runtimes from the LLVM sources (@llvm-raw, below), built with the toolchain's clang when Bazel fetches them
-# (bazel/runtimes.bzl explains why they are not ordinary targets): libunwind, the unwinder of every C++ and Rust link,
-# and for aarch64 also compiler-rt, which the LLVM release has for x86_64 only.
-llvm_runtimes = use_repo_rule("//bazel:runtimes.bzl", "llvm_runtimes")
-
-llvm_runtimes(
-    name = "llvm_runtimes_x86_64",
-    ar = "@llvm_distribution//:bin/llvm-ar",
-    clang = "@llvm_distribution//:bin/clang",
-    host_tools = _LLVM_HOST_TOOLS,
-    llvm_sources = "@llvm-raw//:libunwind/CMakeLists.txt",
-    sysroot = "@sysroot_linux_x86_64//:BUILD.bazel",
-    target = "x86_64-unknown-linux-gnu",
-)
-
-llvm_runtimes(
-    name = "llvm_runtimes_aarch64",
-    ar = "@llvm_distribution//:bin/llvm-ar",
-    clang = "@llvm_distribution//:bin/clang",
-    host_tools = _LLVM_HOST_TOOLS,
-    clang_include = "@llvm_distribution//:lib/clang/22/include/stddef.h",
-    compiler_rt = True,
-    llvm_sources = "@llvm-raw//:libunwind/CMakeLists.txt",
-    sysroot = "@sysroot_linux_aarch64//:BUILD.bazel",
-    target = "aarch64-unknown-linux-gnu",
-)
-
-# aarch64: the resource directory (compiler-rt) and the builtin headers from @llvm_runtimes_aarch64; the files of its
-# links, as the x86_64 links' (//bazel:linker_files).
-llvm.target_toolchain_root(
-    name = "llvm_toolchain",
-    label = "@llvm_runtimes_aarch64//:BUILD.bazel",
-    targets = ["linux-aarch64"],
-)
-
-llvm.extra_linker_files(
-    name = "llvm_toolchain",
-    label = "//bazel:linker_files_aarch64",
-    targets = ["linux-aarch64"],
-)
-
 # --- C++ libraries ----------------------------------------------------------------------------------------------
 bazel_dep(name = "fmt", version = "12.2.0.bcr.1")
 bazel_dep(name = "spdlog", version = "1.17.0")
@@ -278,6 +209,23 @@ bazel_dep(name = "gazelle", version = "0.54.0")
 # --- C++ libraries that the registry does not have (build files in third_party/), at vcpkg's versions -------------
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+# clang-tidy, clangd, clang-format (//:format, --config=tidy), from the same script: only these fetch it.
+http_archive(
+    name = "llvm_tools",
+    build_file_content = """exports_files(glob(["bin/*"]))
+
+# clang's builtin headers: clang-tidy finds them next to its real path.
+filegroup(
+    name = "builtin_headers",
+    srcs = glob(["lib/clang/*/include/**"]),
+    visibility = ["//visibility:public"],
+)
+""",
+    sha256 = "f7134411aa115a76753e1919111c7f79f9298e68ec619f8a6fe358e957f29679",
+    strip_prefix = "llvm-tools-22.1.2-nes1-linux-x86_64",
+    urls = ["https://github.com/nebulastream/clang-binaries/releases/download/llvm-22.1.2-nes1/llvm-tools-22.1.2-nes1-linux-x86_64.tar.xz"],
+)
 
 
 

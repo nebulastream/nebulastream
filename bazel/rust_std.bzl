@@ -173,7 +173,7 @@ rust_std = rule(
         "rustc_files": attr.label(mandatory = True, cfg = "exec"),
         "rustflags": attr.string_list(),
         "_mold": attr.label(default = "@mold//:bin/mold", allow_single_file = True),
-        "_unwind": attr.label(default = "@llvm_runtimes_x86_64//:libunwind.a", allow_single_file = True),
+        "_unwind": attr.label(default = "@llvm_distribution//:lib/x86_64-unknown-linux-gnu/libunwind.a", allow_single_file = True),
     },
     toolchains = use_cc_toolchain(),
 )

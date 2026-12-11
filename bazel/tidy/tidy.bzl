@@ -134,7 +134,8 @@ def _clang_tidy_impl(target, ctx):
                 [source, ctx.file._config],
                 transitive = [compilation_context.headers, cc_toolchain.all_files],
             ),
-            tools = [ctx.executable._clang_tidy],
+            # clang-tidy finds clang's builtin headers next to its real path (@llvm_tools).
+            tools = [ctx.executable._clang_tidy] + ctx.files._builtin_headers,
             outputs = [fixes, log],
             mnemonic = "ClangTidy",
             progress_message = "clang-tidy %{label}: " + source.short_path,
@@ -146,7 +147,8 @@ clang_tidy = aspect(
     implementation = _clang_tidy_impl,
     doc = "clang-tidy per C++ source file of a NebulaStream target (see the file's documentation).",
     attrs = {
-        "_clang_tidy": attr.label(default = "@llvm_distribution//:bin/clang-tidy", executable = True, cfg = "exec", allow_single_file = True),
+        "_builtin_headers": attr.label(default = "@llvm_tools//:builtin_headers", cfg = "exec"),
+        "_clang_tidy": attr.label(default = "@llvm_tools//:bin/clang-tidy", executable = True, cfg = "exec", allow_single_file = True),
         "_config": attr.label(default = "//:.clang-tidy", allow_single_file = True),
         "_run": attr.label(default = "//bazel/tidy:run_clang_tidy", executable = True, cfg = "exec"),
     },

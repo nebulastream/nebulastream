@@ -125,21 +125,11 @@ cc_library(
 )
 
 # The files of the toolchain's links (llvm.toolchain in MODULE.bazel): mold with its runtime (bazel/mold.bzl), and LLVM's
-# runtimes of the target (bazel/runtimes.bzl).
+# runtimes of both targets (@llvm_distribution, bazel/tools/llvm_archive.sh).
 filegroup(
     name = "linker_files",
     srcs = [
-        "@llvm_runtimes_x86_64//:files",
-        "@mold//:files",
-        "@mold_runtime//:sysroot",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-filegroup(
-    name = "linker_files_aarch64",
-    srcs = [
-        "@llvm_runtimes_aarch64//:files",
+        "@llvm_distribution//:runtimes",
         "@mold//:files",
         "@mold_runtime//:sysroot",
     ],

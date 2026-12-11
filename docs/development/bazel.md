@@ -107,7 +107,7 @@ Manual tests are never selected. `bazel/test_list.bzl` lists tests to skip (manu
 `eternal`) and flaky ones (retried); these lists apply in every config, the plan decides the rest.
 
 `--config=arm64` builds for Linux on 64-bit ARM on an x86_64 machine. The toolchain has an aarch64 sysroot (glibc
-2.28), and `bazel/runtimes.bzl` builds compiler-rt and libunwind for aarch64 from the LLVM sources. The binaries do not
+2.28), and its LLVM archive has compiler-rt and libunwind for aarch64 (`bazel/tools/llvm_archive.sh`). The binaries do not
 run on the build machine: build them, do not test them. The worker's images for amd64 and arm64 build without the
 config (a platform transition, `docker/BUILD.bazel`), so that their load scripts run on the host, also on a Mac:
 
@@ -138,7 +138,8 @@ build --disk_cache=/path/to/bazel-cache/disk
 | `bazel/tools/` | the migration scripts: BUILD files from the CMake build |
 | `third_party/` | build files of the libraries that the Bazel Central Registry does not have, or not as we need them |
 | `bazel/sysroot.bzl` | the sysroot of the toolchain (glibc 2.28, conda-forge's packages) |
-| `bazel/runtimes.bzl`, `third_party/libcxx` | the C++ runtime from the LLVM sources: libunwind (and compiler-rt for aarch64) in the toolchain, libc++ and libc++abi in every link |
+| `bazel/tools/llvm_archive.sh`, `bazel/llvm_distribution.bzl` | the toolchain's LLVM: clang, the binutils, compiler-rt and libunwind of both targets from LLVM's releases; clang-tidy, clangd and clang-format in a second archive |
+| `third_party/libcxx` | libc++ and libc++abi from the LLVM sources, in every link |
 | `bazel/mold.bzl` | mold, started with its own loader and libraries (`@mold_runtime`) |
 | `<component>/BUILD.bazel` | the targets of a component |
 
@@ -204,10 +205,11 @@ change of OpenVINO's version, patches or options.
   starts with the loader and libraries of pinned Ubuntu 26.04 packages (`@mold_runtime`), on every host and worker.
 - The toolchain compiles and links against a sysroot (`bazel/sysroot.bzl`) with glibc 2.28 and the Linux 4.18 headers
   (conda-forge's packages), not against the host's `/usr/include` and `/usr/lib`. The sysroot has no GCC: the
-  compiler runtime is compiler-rt, from the LLVM release for x86_64 and from the LLVM sources for aarch64.
+  compiler runtime is compiler-rt, from LLVM's releases for x86_64 and aarch64.
 - The C++ standard library is libc++ (as the CMake presets `*-libcxx-*`), built from the LLVM sources with libc++abi.
-  The unwinder is LLVM's libunwind, built from source when Bazel fetches it (`bazel/runtimes.bzl`): Rust's prebuilt
-  standard library links it as `-lgcc_s`. LLVM registers the frames of JIT-compiled code for this unwinder
+  The unwinder is LLVM's libunwind from LLVM's releases, part of the toolchain's archive (`bazel/tools/llvm_archive.sh`,
+  which also says how to make a new one): Rust's prebuilt standard library links it as `-lgcc_s`. Nothing of the
+  toolchain runs on the host, so a Mac or an ARM machine fetches the same repositories for `--config=remote`. LLVM registers the frames of JIT-compiled code for this unwinder
   (`third_party/llvm/0003-*.patch`).
 - LLVM and MLIR (22.1.8, the version of NebulaStream's prebuilt archive) are built from source with LLVM's own Bazel
   build; `third_party/llvm` lists the libraries that the CMake build links. Two small patches let LLVM 22 compile as

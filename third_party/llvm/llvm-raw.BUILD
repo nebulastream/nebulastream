@@ -12,7 +12,7 @@
 
 # The root package of the LLVM sources (@llvm-raw, MODULE.bazel): the C++ runtime that every C++ target links, built
 # from source as LLVM's CMake builds it for Linux x86_64 (libcxx/src and libcxxabi/src CMakeLists.txt): libc++ on
-# libc++abi. libunwind is part of the toolchain (bazel/runtimes.bzl). The toolchain puts the headers on the include path (MODULE.bazel, llvm.toolchain);
+# libc++abi. libunwind is part of the toolchain (bazel/tools/llvm_archive.sh). The toolchain puts the headers on the include path (MODULE.bazel, llvm.toolchain);
 # //third_party/libcxx:runtime adds the libraries to every link. LLVM and MLIR themselves come from @llvm-project.
 
 load("@rules_cc//cc:defs.bzl", "cc_library")

@@ -238,9 +238,9 @@ def main():
         if args.fix:
             directory = Path(tempfile.mkdtemp())
             (directory / "fixes.yaml").write_text(yaml.safe_dump(fixes, sort_keys=False))
-            bazel("build", "@llvm_distribution//:bin/clang-apply-replacements", *args.bazel_flags)
+            bazel("build", "@llvm_tools//:bin/clang-apply-replacements", *args.bazel_flags)
             output_base = bazel("info", "output_base").stdout.strip()
-            tool = Path(output_base) / "external/+llvm_distribution+llvm_distribution/bin/clang-apply-replacements"
+            tool = Path(output_base) / "external/+http_archive+llvm_tools/bin/clang-apply-replacements"
             subprocess.run([str(tool), str(directory)], check=True)
             shutil.rmtree(directory)
             print(f"{BOLD}clang-tidy: fixes applied{RESET}")
