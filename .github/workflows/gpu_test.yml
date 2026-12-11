@@ -36,6 +36,8 @@ jobs:
     if: ${{ !cancelled() && !failure() }}
     runs-on: [ self-hosted, linux, x64, GPU ]
     env:
+      # The GPU of the runner is a V100 (Volta, SM 7.0), which TensorRT supports up to 10.4.
+      TENSORRT_VERSION: "10.4"
       DEV_IMAGE: nebulastream/nes-ci:${{ inputs.dev_image_tag || needs.get-dev-images.outputs.image-tag }}-libstdcxx-none
     steps:
       - uses: actions/checkout@v5
@@ -72,7 +74,7 @@ jobs:
           run: |
             export XDG_CACHE_HOME=${{ env.NES_CACHE }}
             sccache --start-server
-            cmake -GNinja -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNES_FETCH_GPU_LIBRARIES=ON
+            cmake -GNinja -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNES_FETCH_GPU_LIBRARIES=ON -DNES_TENSORRT_VERSION=${{ env.TENSORRT_VERSION }}
             cmake --build build -j -- -k 0
             sccache --show-stats
             sccache --stop-server

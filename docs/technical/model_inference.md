@@ -218,17 +218,27 @@ All fields must be `VARSIZED`, one per tensor, holding the raw bytes of the tens
 for a model on the CPU.
 
 NES does not link TensorRT. It loads `libnvinfer.so.10`, `libnvonnxparser.so.10` (only to build an engine) and `libcudart.so.12` with
-`dlopen` when a query with a model on the GPU starts. The API headers in `nes-inference/runtime/thirdparty/tensorrt` are of TensorRT 10.9,
-so the libraries must be too. Only the NVIDIA driver must be installed:
+`dlopen` when a query with a model on the GPU starts. Only the NVIDIA driver must be installed.
+
+`NES_TENSORRT_VERSION` selects the TensorRT release, whose API headers are in `nes-inference/runtime/thirdparty/tensorrt-<release>`:
+
+| `NES_TENSORRT_VERSION` | TensorRT | CUDA runtime | GPUs |
+|---|---|---|---|
+| `10.9` (default) | 10.9.0.34 | 12.9.79 | Turing (SM 7.5) and newer |
+| `10.4` | 10.4.0.26 | 12.6.77 | also Volta (SM 7.0, e.g. V100), which TensorRT 10.5 and later do not support |
+
+NES uses the same TensorRT API with both releases. The libraries must be of the selected release:
 
 - **Fetched by CMake.** With `NES_FETCH_GPU_LIBRARIES` (on by default on Linux x86_64 with an NVIDIA driver, that is, if
-  `/dev/nvidiactl` exists), the configure step downloads the Debian packages `libnvinfer10`, `libnvonnxparsers10` (TensorRT 10.9.0.34)
-  and `cuda-cudart-12-9` (12.9.79) from NVIDIA's CUDA repository, 2 GB in total, and checks their SHA-256. It keeps only the four
-  libraries, in `~/.cache/nes/gpu-libraries` (`$XDG_CACHE_HOME/nes/gpu-libraries` if set, or `NES_GPU_LIBRARY_FETCH_DIR`). This
-  happens once per machine, and all builds share them. NES opens them there by their full path (`openGpuLibrary`). `libnvinfer` opens
-  its builder resource by name and has no RPATH, so `patchelf` gives it the RUNPATH `$ORIGIN`. CMake uses the `patchelf` of the system,
-  or else fetches its static release binary for this step only.
-- **From the library path**, otherwise, for example from these Python packages through `LD_LIBRARY_PATH`.
+  `/dev/nvidiactl` exists), the configure step downloads the Debian packages `libnvinfer10`, `libnvonnxparsers10` and `cuda-cudart` of
+  the release from NVIDIA's CUDA repository (1.3 GB for 10.4, 2 GB for 10.9) and checks their SHA-256. It keeps only the four libraries,
+  in a directory per release in `~/.cache/nes/gpu-libraries` (`$XDG_CACHE_HOME/nes/gpu-libraries` if set, or `NES_GPU_LIBRARY_CACHE`).
+  This happens once per machine and release, and all builds share them. NES opens them there by their full path (`openGpuLibrary`).
+  `patchelf` makes two changes: `libnvinfer` opens its builder resource by name and has no RPATH, so it gets the RUNPATH `$ORIGIN`. The
+  builder resource of 10.4 asks for an executable stack, which glibc 2.41 and later refuse for a library opened with `dlopen`, so that
+  flag is cleared (the resource is data, the kernels that the builder chooses from). CMake uses the `patchelf` of the system, or else
+  fetches its static release binary for this step only.
+- **From the library path**, otherwise, for example through `LD_LIBRARY_PATH`.
 
 The systests of the `GPU` group need a GPU, and the default systest runs exclude that group.
 

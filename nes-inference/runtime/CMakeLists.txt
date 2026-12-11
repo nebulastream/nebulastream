@@ -19,9 +19,9 @@ add_library(nes-inference-runtime
         src/TensorRtBackend.cpp
         src/TensorRtEngine.cpp)
 target_include_directories(nes-inference-runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-# GPU backend: TensorRT's API headers (10.9.0, Apache 2.0) and a stub for the two CUDA types they use. TensorRT and the CUDA runtime
-# are loaded at runtime (dlopen), so the build needs neither.
-target_include_directories(nes-inference-runtime SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/tensorrt)
+# GPU backend: the API headers of the TensorRT release NES_TENSORRT_VERSION (Apache 2.0, see cmake/FetchGpuLibraries.cmake) and a stub for
+# the two CUDA types they use. TensorRT and the CUDA runtime are loaded at runtime (dlopen), so the build needs neither.
+target_include_directories(nes-inference-runtime SYSTEM PRIVATE ${NES_TENSORRT_INCLUDE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/cuda)
 if (NES_GPU_LIBRARY_DIR)
     target_compile_definitions(nes-inference-runtime PRIVATE NES_GPU_LIBRARY_DIR="${NES_GPU_LIBRARY_DIR}")
 endif ()

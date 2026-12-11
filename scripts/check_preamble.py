@@ -115,8 +115,8 @@ VENDORED_FILES = {
 }
 
 VENDORED_PREFIXES = (
-    # The API headers of TensorRT 10.9 (Apache 2.0, see the LICENSE next to them), for the GPU backend of model inference.
-    "nes-inference/runtime/thirdparty/tensorrt/Nv",
+    # The API headers of the supported TensorRT releases (Apache 2.0, see the LICENSE next to them), for the GPU backend of model inference.
+    "nes-inference/runtime/thirdparty/tensorrt-",
 )
 
 if __name__ == "__main__":
