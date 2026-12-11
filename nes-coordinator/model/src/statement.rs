@@ -15,14 +15,11 @@
 use crate::Execute;
 use crate::database::Database;
 use crate::ml_model::{self, CreateMlModel, DropMlModel, GetMlModel};
-use crate::query::query_fragment;
 use crate::query::{self, CreateQuery, DropQuery, GetQuery, QueryWithFragments, StopQuery};
 use crate::sink::{self, CreateSink, DropSink, GetSink};
 use crate::source::logical::{self, CreateLogicalSource, DropLogicalSource, GetLogicalSource};
 use crate::source::physical::{self, CreatePhysicalSource, DropPhysicalSource, GetPhysicalSource};
-use crate::worker::{
-    self, CreateWorker, DropWorker, GetWorker, GetWorkerStatus, GetWorkerVersion, WorkerVersion,
-};
+use crate::worker::{self, CreateWorker, DropWorker, GetWorker, GetWorkerVersion, WorkerVersion};
 use anyhow::Result;
 use sea_orm::ConnectionTrait;
 use std::time::Duration;
@@ -42,7 +39,6 @@ pub enum Statement {
 pub enum ParsedStatement {
     CreateWorker(CreateWorker),
     GetWorker(GetWorker),
-    WorkerStatus(GetWorkerStatus),
     /// NOTE: Running it against the catalog returns an error, because the catalog does not store the versions of the workers.
     GetWorkerVersion(GetWorkerVersion),
     DropWorker(DropWorker),
@@ -68,7 +64,10 @@ pub enum ParsedStatement {
     DropMlModel(DropMlModel),
 }
 
-#[derive(Clone, Debug, serde::Serialize)]
+/// The typed reply to a statement, for callers inside the process.
+/// It does not implement `Serialize`, because a client that parses one JSON shape per variant needs a release for every new statement.
+/// A frontend prints the reply as a [`ResultTable`](crate::format::ResultTable).
+#[derive(Clone, Debug)]
 pub enum StatementResult {
     CreatedLogicalSource(logical::Model),
     CreatedPhysicalSource(physical::Model),
@@ -88,7 +87,6 @@ pub enum StatementResult {
     Queries(Vec<QueryWithFragments>),
     Watched(Watched),
     Workers(Vec<worker::Model>),
-    WorkerStatus(worker::Model, Vec<query_fragment::Model>),
     WorkerVersions(Vec<WorkerVersion>),
     CreatedMlModel(ml_model::Model),
     DroppedMlModels(Vec<ml_model::Model>),
@@ -116,7 +114,7 @@ pub enum Until {
 
 /// A terminated query satisfies every condition, so the caller checks the states of the rows.
 /// A dropped query that was deleted has no row.
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug)]
 pub struct Watched {
     pub rows: Vec<QueryWithFragments>,
     /// The timeout passed before the condition held, and the rows are as last read.
@@ -139,10 +137,6 @@ impl ParsedStatement {
         Ok(match self {
             Self::CreateWorker(stmt) => StatementResult::CreatedWorker(stmt.execute(conn).await?),
             Self::GetWorker(stmt) => StatementResult::Workers(stmt.execute(conn).await?),
-            Self::WorkerStatus(stmt) => {
-                let (worker, fragments) = stmt.execute(conn).await?;
-                StatementResult::WorkerStatus(worker, fragments)
-            }
             Self::GetWorkerVersion(_) => {
                 anyhow::bail!("the catalog cannot serve a worker version request")
             }

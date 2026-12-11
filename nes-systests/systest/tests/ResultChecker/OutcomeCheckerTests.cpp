@@ -223,7 +223,11 @@ TEST_F(OutcomeCheckerTest, ExplainRestoresThePrefixedNamesBeforeComparing)
     const auto expected = createExplainExpecting({"SINK(OUT)"});
     const OriginalNames names{{"TESTKEY_OUT", "OUT"}};
     const std::vector outcomes{Bridge::StatementOutcome{
-        .errors = {}, .query_id = 0, .query_status = Bridge::QueryStatus::NoQuery, .execution_ms = 0, .result = "SINK(TESTKEY_OUT)"}};
+        .errors = {},
+        .query_id = 0,
+        .query_status = Bridge::QueryStatus::NoQuery,
+        .execution_ms = 0,
+        .result = R"json({"kind":"EXPLAIN","columns":[{"name":"plan"}],"rows":[{"plan":"SINK(TESTKEY_OUT)"}]})json"}};
     EXPECT_TRUE(checkTestCase(outcomes, expected, names).has_value());
     EXPECT_FALSE(checkTestCase(outcomes, expected, {}).has_value());
 }
@@ -232,8 +236,25 @@ TEST_F(OutcomeCheckerTest, ExplainWithAnotherPlanIsAMismatch)
 {
     const auto expected = createExplainExpecting({"SINK(OTHER)"});
     const std::vector outcomes{Bridge::StatementOutcome{
-        .errors = {}, .query_id = 0, .query_status = Bridge::QueryStatus::NoQuery, .execution_ms = 0, .result = "SINK(OUT)"}};
+        .errors = {},
+        .query_id = 0,
+        .query_status = Bridge::QueryStatus::NoQuery,
+        .execution_ms = 0,
+        .result = R"json({"kind":"EXPLAIN","columns":[{"name":"plan"}],"rows":[{"plan":"SINK(OUT)"}]})json"}};
     EXPECT_FALSE(checkTestCase(outcomes, expected, {}).has_value());
+}
+
+TEST_F(OutcomeCheckerTest, ExplainWithoutOnePlanIsAMismatch)
+{
+    const auto expected = createExplainExpecting({"SINK(OUT)"});
+    for (const auto* const result : {"SINK(OUT)", R"json({"kind":"EXPLAIN","columns":[{"name":"plan"}],"rows":[]})json"})
+    {
+        const std::vector outcomes{Bridge::StatementOutcome{
+            .errors = {}, .query_id = 0, .query_status = Bridge::QueryStatus::NoQuery, .execution_ms = 0, .result = result}};
+        const auto verdict = checkTestCase(outcomes, expected, {});
+        ASSERT_FALSE(verdict.has_value());
+        EXPECT_TRUE(verdict.error().detail.contains(result)) << verdict.error().detail;
+    }
 }
 
 TEST_F(OutcomeCheckerTest, AnExplainThatDidNotBindReportsTheFailure)
@@ -249,7 +270,11 @@ TEST_F(OutcomeCheckerTest, ExplainWithRegexTagsMatchesByPattern)
 {
     const auto expected = createExplainExpecting({R"(<REGEX>SINK\(SINK[0-9]+\)</REGEX>)"});
     const std::vector outcomes{Bridge::StatementOutcome{
-        .errors = {}, .query_id = 0, .query_status = Bridge::QueryStatus::NoQuery, .execution_ms = 0, .result = "SINK(SINK42)"}};
+        .errors = {},
+        .query_id = 0,
+        .query_status = Bridge::QueryStatus::NoQuery,
+        .execution_ms = 0,
+        .result = R"json({"kind":"EXPLAIN","columns":[{"name":"plan"}],"rows":[{"plan":"SINK(SINK42)"}]})json"}};
     EXPECT_TRUE(checkTestCase(outcomes, expected, {}).has_value());
 }
 
