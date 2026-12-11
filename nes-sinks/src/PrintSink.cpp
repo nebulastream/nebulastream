@@ -99,6 +99,10 @@ void PrintSink::execute(const TupleBuffer& inputBuffer, PipelineExecutionContext
             element = iterator.getNextElement();
         }
         (*wlocked)->flush();
+        if ((*wlocked)->fail())
+        {
+            throw CannotWriteToSink("PrintSink failed to write to its output stream");
+        }
     }
     std::this_thread::sleep_for(std::chrono::milliseconds{ingestion});
 }
