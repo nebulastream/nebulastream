@@ -528,15 +528,22 @@ TEST_F(StatementBinderTest, BindCreateModelOptions)
     EXPECT_EQ(gpu.precision, "FP16");
     EXPECT_EQ(gpu.shapes, "boxes:1x1x4,1x22x4,1x128x4");
 
+    const auto onTpu = binder->parseAndBindSingle(model + " SET ('TPU' AS DEVICE, 2 AS CONCURRENT_CALLS)");
+    ASSERT_TRUE(onTpu.has_value()) << onTpu.error().what();
+    EXPECT_EQ(std::get<CreateModelStatement>(*onTpu).device, "TPU");
+    EXPECT_EQ(std::get<CreateModelStatement>(*onTpu).concurrentCalls, 2);
+
     const auto gpuDefaults = binder->parseAndBindSingle(model + " SET ('GPU' AS DEVICE)");
     ASSERT_TRUE(gpuDefaults.has_value()) << gpuDefaults.error().what();
     EXPECT_FALSE(std::get<CreateModelStatement>(*gpuDefaults).concurrentCalls.has_value());
 
     for (const auto* options :
-         {"'TPU' AS DEVICE",
+         {"'NPU' AS DEVICE",
           "'GPU' AS DEVICE, 0 AS CONCURRENT_CALLS",
           "'GPU' AS DEVICE, 'INT8' AS PRECISION",
           "'GPU' AS DEVICE, 3 AS THREADS",
+          "'TPU' AS DEVICE, 'FP16' AS PRECISION",
+          "'TPU' AS DEVICE, 'x:1,2,3' AS SHAPES",
           "3 AS CONCURRENT_CALLS",
           "'FP16' AS PRECISION",
           "'boxes:1x1x4,1x22x4,1x128x4' AS SHAPES"})

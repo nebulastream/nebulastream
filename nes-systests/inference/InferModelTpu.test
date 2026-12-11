@@ -1,0 +1,25 @@
+# name: inference/InferModelTpu.test
+# description: A model on the TPU ('TPU' AS DEVICE): the plan is cut at the model operator into an Inference sink and source, and the
+# source runs the model with PJRT (libtpu). tiny_add.mlir is a StableHLO module that takes two f32 [1, 4] tensors and returns their sum
+# (f32 [1, 4]) and the total of the sum (f32 [1]). The tensors are base64 encoded raw bytes.
+# groups: [Inference, TPU]
+
+CREATE LOGICAL SOURCE pairs(a VARSIZED NOT NULL, b VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR pairs TYPE File;
+ATTACH INLINE
+AACAPwAAAEAAAEBAAACAQA==,AAAgQQAAoEEAAPBBAAAgQg==
+AAAAPwAAgL8AAABAAAAAQQ==,AACAPgAAgD8AAADAAAAAAA==
+
+CREATE MODEL add ('model/tiny_add.mlir')
+INPUT (lhs VARSIZED, rhs VARSIZED)
+OUTPUT (added VARSIZED, total VARSIZED)
+SET ('TPU' AS DEVICE, 2 AS CONCURRENT_CALLS);
+
+CREATE SINK result(added VARSIZED NOT NULL, total VARSIZED NOT NULL) TYPE File;
+
+SELECT TO_BASE64(added) AS added, TO_BASE64(total) AS total
+FROM MODEL_INFERENCE(add, (SELECT FROM_BASE64(a) AS lhs, FROM_BASE64(b) AS rhs FROM pairs))
+INTO result;
+----
+AAAwQQAAsEEAAARCAAAwQg==,AADcQg==
+AABAPwAAAAAAAAAAAAAAQQ==,AAAMQQ==

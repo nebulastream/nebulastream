@@ -9,7 +9,8 @@ current implementation.
 NebulaStream relies on [OpenVINO](https://docs.openvino.ai/2025/index.html) for model inference.
 Models are converted into the OpenVINO Intermediate Representation (IR) — an XML topology plus a
 binary weights blob — and executed by the OpenVINO runtime on the CPU device.
-A model can also run on a GPU with TensorRT (see [Models on the GPU](#models-on-the-gpu)).
+A model can also run on a GPU with TensorRT (see [Models on the GPU](#models-on-the-gpu)), or on a Cloud TPU with PJRT (see
+[Models on the TPU](#models-on-the-tpu)).
 For every query that contains a `MODEL_INFERENCE(...)` table-valued function,
 NES converts the registered model to IR, instantiates a per-worker-thread
 runtime, and invokes the model once per record.
@@ -255,6 +256,46 @@ A call works as follows (`TensorRtBackend.cpp`):
   pinned buffer of an output to its row as a child buffer.
 - TensorRT reads the values of a shape tensor on the host in each run and frees GPU memory for it, which waits for the whole GPU. NES
   refuses an engine with such an input.
+
+## Models on the TPU
+
+With `'TPU' AS DEVICE`, a model runs on a Cloud TPU of Google, through PJRT, the C API with which the backends of XLA run compiled
+programs. The model is a StableHLO module in the MLIR text format (`.mlir`), for example exported from JAX (`jax.export`) or PyTorch
+(`torch.export` and `torch_xla`). ONNX models do not run on the TPU.
+
+```sql
+CREATE MODEL detector ('detector.mlir') INPUT (image VARSIZED) OUTPUT (boxes VARSIZED, scores VARSIZED)
+SET ('TPU' AS DEVICE, 4 AS CONCURRENT_CALLS);
+```
+
+The plan is cut at the operator into an `Inference` sink and source, as for the GPU, and the launch thread drives the calls. The tensors
+follow from the signature of the function `@main` of the module: each must have a static shape, and all fields are `VARSIZED`, one per
+tensor in the order of `@main`, holding the raw bytes of the tensor. `CONCURRENT_CALLS` is the most calls at the same time; they spread
+over the TPU chips. The worker reads the module when the query starts, so it must be reachable there.
+
+A call works as follows (`PjrtBackend.cpp`):
+
+- The plugin compiles the module once, as a portable executable, so that a call can run on any chip. One client serves the whole
+  process, as a TPU accepts one client at a time.
+- A call copies its inputs to the chip of its call slot, executes, and copies the outputs back to host memory of the slot. All steps are
+  asynchronous, and the launch thread polls the events of the copies back.
+- The compile options are the few fields of `CompileOptionsProto` that NES needs, serialized by hand: one replica, one partition, a
+  portable executable.
+
+NES does not link the plugin. It loads `libtpu.so`, the PJRT plugin of Cloud TPUs, with `dlopen`, and only the header of PJRT
+(`pjrt_c_api.h`, Apache 2.0) is in `nes-inference/runtime/thirdparty/pjrt`. PJRT keeps its API compatible within a major version, as each
+struct carries its size, so a plugin of another minor version works.
+
+- **Fetched by CMake.** With `NES_FETCH_TPU_LIBRARIES` (off by default), the configure step downloads the wheel of `libtpu` 0.0.54
+  (140 MB, from PyPI) as a plain zip archive, checks its SHA-256 and keeps only `libtpu.so`, in `~/.cache/nes/tpu-libraries`
+  (`$XDG_CACHE_HOME/nes/tpu-libraries` if set, or `NES_TPU_LIBRARY_CACHE`), once per machine. NES opens it there by its full path.
+- **From the library path**, otherwise.
+- **Another PJRT plugin**, with `NES_PJRT_PLUGIN`, runs the same models without a TPU, for example the plugin of XLA for NVIDIA GPUs
+  (`xla_cuda_plugin.so` from the package `jax-cuda12-pjrt`, with the CUDA libraries of `jax-cuda12-plugin[with-cuda]` next to it).
+  The systests of the `TPU` group run so, and the default systest runs exclude that group.
+
+`libtpu` works only on a TPU VM of Google Cloud: when it loads, it asks the metadata server of the VM for the TPU, and elsewhere it waits
+for that server for minutes. NES loads it only when a query with a model on the TPU starts.
 
 ## Constraints and known limitations
 

@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 
 #include <unistd.h>
 
@@ -278,6 +279,41 @@ TEST_F(ModelValidationTest, ChecksModelsOnTheGpu)
     EXPECT_THROW(
         RegisteredModel::create("saved-model", std::filesystem::path(INFERENCE_TEST_DATA) / "tiny_savedmodel", varSized, gpu), Exception);
     std::filesystem::remove(engine);
+}
+
+TEST_F(ModelValidationTest, ChecksModelsOnTheTpu)
+{
+    const auto module = std::filesystem::path(INFERENCE_TEST_DATA) / "tiny_add.mlir";
+    const auto varSized = [](std::initializer_list<std::string_view> names)
+    {
+        std::vector<UnqualifiedUnboundField> fields;
+        for (const auto name : names)
+        {
+            fields.emplace_back(Identifier::parse(std::string{name}), dt(DataType::Type::VARSIZED));
+        }
+        return Schema<UnqualifiedUnboundField, Ordered>{std::move(fields)};
+    };
+    const ModelExecution tpu{.device = "TPU", .concurrentCalls = 2, .precision = "FP32", .shapes = ""};
+
+    /// tiny_add.mlir: @main(f32[1,4], f32[1,4]) -> (f32[1,4], f32[1])
+    const auto model = RegisteredModel::create(
+        "add", module, ModelSchema{.inputs = varSized({"lhs", "rhs"}), .outputs = varSized({"sum", "total"})}, tpu);
+    EXPECT_EQ(model.getExecution(), tpu);
+    ASSERT_EQ(model.getImported().getInputs().size(), 2);
+    EXPECT_EQ(model.getImported().getInputs()[0], (TensorSpec{.name = "arg0", .type = TensorElementType::F32, .shape = {1, 4}}));
+    EXPECT_EQ(model.getImported().getOutputs()[1], (TensorSpec{.name = "result1", .type = TensorElementType::F32, .shape = {1}}));
+
+    EXPECT_THROW(
+        RegisteredModel::create("one-input", module, ModelSchema{.inputs = varSized({"lhs"}), .outputs = varSized({"sum", "total"})}, tpu),
+        Exception);
+    EXPECT_THROW(
+        RegisteredModel::create(
+            "floats", module, ModelSchema{.inputs = fields(4, DataType::Type::FLOAT32), .outputs = varSized({"sum", "total"})}, tpu),
+        Exception);
+    EXPECT_THROW(
+        RegisteredModel::create(
+            "onnx", identityPath(), ModelSchema{.inputs = varSized({"blob_in"}), .outputs = varSized({"blob_out"})}, tpu),
+        Exception);
 }
 
 TEST_F(ModelValidationTest, ParsesShapeRanges)

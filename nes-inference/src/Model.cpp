@@ -44,6 +44,7 @@
 #include <ErrorHandling.hpp>
 #include <Inference.hpp>
 #include <ModelAccess.hpp>
+#include <StableHlo.hpp>
 
 namespace NES
 {
@@ -391,6 +392,58 @@ void validateShapeRanges(const std::string& name, const std::vector<TensorSpec>&
 }
 }
 
+namespace
+{
+/// A model on the TPU is a StableHLO module in the MLIR text format, which PJRT compiles on the worker. Its tensors follow from the
+/// signature of @main. The fields are VARSIZED, one per tensor, in the order of the tensors.
+std::pair<std::vector<TensorSpec>, std::vector<TensorSpec>>
+tpuTensors(const std::string& name, const std::filesystem::path& path, const ModelSchema& schema)
+{
+    if (path.extension() != ".mlir")
+    {
+        throw CannotLoadModel("Model '{}': a model on the TPU is a StableHLO module in the MLIR text format (.mlir), not {}", name, path);
+    }
+    auto signature = parseStableHloSignature(readStableHloModule(path));
+    if (!signature)
+    {
+        throw CannotLoadModel("Model '{}': {}", name, signature.error());
+    }
+    const auto check
+        = [&](const Schema<UnqualifiedUnboundField, Ordered>& fields, const std::vector<TensorSpec>& tensors, std::string_view role)
+    {
+        if (!std::ranges::all_of(fields, [](const auto& field) { return field.getDataType().type == DataType::Type::VARSIZED; }))
+        {
+            throw CannotLoadModel("Model '{}': on the TPU, all fields must be VARSIZED (one per tensor)", name);
+        }
+        if (fields.size() != tensors.size())
+        {
+            throw CannotLoadModel(
+                "Model '{}' {}: declared {} VARSIZED field(s), but @main has {} {} tensor(s): {}",
+                name,
+                role,
+                fields.size(),
+                tensors.size(),
+                role,
+                fmt::join(tensors | std::views::transform(&TensorSpec::toString), ", "));
+        }
+    };
+    check(schema.inputs, signature->inputs, "input");
+    check(schema.outputs, signature->outputs, "output");
+    return {std::move(signature->inputs), std::move(signature->outputs)};
+}
+}
+
+RegisteredModel RegisteredModel::createTpuModel(std::string name, std::filesystem::path path, ModelSchema schema, ModelExecution execution)
+{
+    auto [inputs, outputs] = tpuTensors(name, path, schema);
+    return {
+        std::move(name),
+        std::move(path),
+        detail::ModelAccess::makeImported({}, "main", std::move(inputs), std::move(outputs)),
+        std::move(schema),
+        std::move(execution)};
+}
+
 RegisteredModel RegisteredModel::create(std::string name, std::filesystem::path path, ModelSchema schema, ModelExecution execution)
 {
     if (!std::filesystem::exists(path))
@@ -398,6 +451,10 @@ RegisteredModel RegisteredModel::create(std::string name, std::filesystem::path 
         throw InvalidStatement("Model path does not exist: {}", path);
     }
 
+    if (execution.onTpu())
+    {
+        return createTpuModel(std::move(name), std::move(path), std::move(schema), std::move(execution));
+    }
     const bool onGpu = execution.onGpu();
     if (onGpu)
     {

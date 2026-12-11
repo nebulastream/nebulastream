@@ -57,6 +57,8 @@ struct InferenceSourceConfig
     std::string outputs;
     /// The most inferences on the GPU at the same time (call slots), spread over the GPUs.
     uint64_t concurrentCalls = 1;
+    /// GPU (TensorRT) or TPU (PJRT, a StableHLO module).
+    std::string device = "GPU";
     /// For the engine that TensorRT builds from an .onnx file, see ModelExecution.
     std::string precision = "FP32";
     std::string shapes;
@@ -64,13 +66,14 @@ struct InferenceSourceConfig
     static std::expected<InferenceSourceConfig, Exception> fromConfig(const InstantiatedConfig& config);
 };
 
-/// The second half of a model operator that runs on the GPU (CREATE MODEL ... SET ('GPU' AS DEVICE)). It takes the buffers from the
-/// `Inference` sink of the operator, runs the model on each of their rows with TensorRT, writes the outputs into their slots of the same
+/// The second half of a model operator that runs on the GPU or the TPU (CREATE MODEL ... SET ('GPU' | 'TPU' AS DEVICE)). It takes the
+/// buffers from the `Inference` sink of the operator, runs the model on each of their rows with TensorRT (GPU) or PJRT (TPU), writes the
+/// outputs into their slots of the same
 /// buffer, and passes the buffer on. The buffers keep their origin id, sequence and chunk number and watermark. They leave in the order
 /// their inferences end.
 ///
 /// The source has no thread of its own: the one launch thread of the process (InferenceLaunchThread) submits the rows and collects the
-/// results of all sources, without waiting for the GPU. The buffers are in the row layout, and each model field is VARSIZED (one per
+/// results of all sources, without waiting for the device. The buffers are in the row layout, and each model field is VARSIZED (one per
 /// tensor, holding its raw bytes).
 class InferenceSource final : public Source
 {
@@ -108,8 +111,8 @@ private:
         bool nullable;
     };
 
-    /// The model on the GPU, for `concurrentCalls` calls at the same time.
-    [[nodiscard]] std::unique_ptr<AsyncInference> openOnGpu() const;
+    /// The model on its device, for `concurrentCalls` calls at the same time.
+    [[nodiscard]] std::unique_ptr<AsyncInference> openOnDevice() const;
 
     /// One turn on the launch thread: finishes the ready calls, passes on each buffer whose rows are all done, and submits rows while
     /// call slots are free. Does not wait.

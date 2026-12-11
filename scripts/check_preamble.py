@@ -79,6 +79,8 @@ INGORED_ENDINGS = {
     "nesql",
     "nix",
     "lock",
+    # StableHLO modules, test models for model inference on the TPU.
+    "mlir",
     "nes",
     "jsonl",
     "onnx",
@@ -117,6 +119,8 @@ VENDORED_FILES = {
 VENDORED_PREFIXES = (
     # The API headers of the supported TensorRT releases (Apache 2.0, see the LICENSE next to them), for the GPU backend of model inference.
     "nes-inference/runtime/thirdparty/tensorrt-",
+    # The C API of PJRT (Apache 2.0, see the LICENSE next to it), for the TPU backend of model inference.
+    "nes-inference/runtime/thirdparty/pjrt/",
 )
 
 if __name__ == "__main__":

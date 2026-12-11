@@ -53,6 +53,7 @@
 #include <InferenceLaunchThread.hpp>
 #include <InferenceRuntime.hpp>
 #include <Model.hpp>
+#include <StableHlo.hpp>
 
 namespace NES
 {
@@ -99,6 +100,24 @@ const ConfigField<uint64_t> CONCURRENT_CALLS{
                     return static_cast<uint64_t>(value);
                 });
     }};
+const ConfigField<std::string> DEVICE{
+    Identifier::parse("DEVICE"),
+    "Where the model runs: GPU (TensorRT) or TPU (PJRT)",
+    [](const ConfigLiteral& literal) -> std::expected<std::string, Exception>
+    {
+        return NES::tryGetOr<std::string>(literal, expectedType<std::string>())
+            .and_then(
+                [](std::string value) -> std::expected<std::string, Exception>
+                {
+                    if (value != "GPU" && value != "TPU")
+                    {
+                        return std::unexpected{InvalidConfigParameter("An inference source runs on the GPU or the TPU, not {}", value)};
+                    }
+                    return value;
+                });
+    },
+    std::string{"GPU"},
+    "GPU"};
 const ConfigField<std::string> PRECISION{
     Identifier::parse("PRECISION"),
     "The precision of the TensorRT engine that is built from an .onnx file, FP32 or FP16",
@@ -147,7 +166,8 @@ std::vector<uint64_t> parsePositions(const std::string& list)
 
 Schema<QualifiedErasedConfigField, Ordered> InferenceSource::getConfigSchema()
 {
-    return createConfigSchema(Identifier::parse("INFERENCE_SOURCE"), CHANNEL, MODEL, INPUTS, OUTPUTS, CONCURRENT_CALLS, PRECISION, SHAPES);
+    return createConfigSchema(
+        Identifier::parse("INFERENCE_SOURCE"), CHANNEL, MODEL, INPUTS, OUTPUTS, CONCURRENT_CALLS, DEVICE, PRECISION, SHAPES);
 }
 
 std::expected<InferenceSourceConfig, Exception> InferenceSourceConfig::fromConfig(const InstantiatedConfig& config)
@@ -158,6 +178,7 @@ std::expected<InferenceSourceConfig, Exception> InferenceSourceConfig::fromConfi
         .inputs = config.get(INPUTS),
         .outputs = config.get(OUTPUTS),
         .concurrentCalls = config.get(CONCURRENT_CALLS),
+        .device = config.get(DEVICE),
         .precision = config.get(PRECISION),
         .shapes = config.get(SHAPES)};
 }
@@ -191,9 +212,18 @@ Source::FillTupleBufferResult InferenceSource::fillTupleBuffer(TupleBuffer&, con
     throw NotImplemented("The inference source provides its own buffers");
 }
 
-std::unique_ptr<AsyncInference> InferenceSource::openOnGpu() const
+std::unique_ptr<AsyncInference> InferenceSource::openOnDevice() const
 {
     const std::filesystem::path model(config.model);
+    if (config.device == "TPU")
+    {
+        auto signature = parseStableHloSignature(readStableHloModule(model));
+        if (!signature)
+        {
+            throw CannotLoadModel("Model '{}': {}", config.model, signature.error());
+        }
+        return AsyncInference::createPjrt(model, signature->inputs, signature->outputs, config.concurrentCalls);
+    }
     if (model.extension() == ".plan")
     {
         /// The names of the tensors are only in the engine: its tensors map to the fields by position.
@@ -221,7 +251,7 @@ std::unique_ptr<AsyncInference> InferenceSource::openOnGpu() const
 void InferenceSource::open(std::shared_ptr<AbstractBufferProvider> provider)
 {
     bufferProvider = std::move(provider);
-    inference = openOnGpu();
+    inference = openOnDevice();
 
     channel.emplace(config.channel, InferenceChannel::Role::SOURCE);
     /// One queued buffer per call slot, so that the launch thread finds the next buffer when a slot becomes free. Each queued buffer

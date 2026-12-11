@@ -269,7 +269,7 @@ uint64_t fieldPosition(const Schema<UnqualifiedUnboundField, Ordered>& fields, c
     return static_cast<uint64_t>(std::ranges::distance(std::ranges::begin(fields), found));
 }
 
-/// Replaces a model operator whose model runs on the GPU by an `Inference` sink and source on its node. The sink becomes a plan of its
+/// Replaces a model operator whose model runs on the GPU or the TPU by an `Inference` sink and source on its node. The sink becomes a plan of its
 /// own, and the source takes the operator's place in the current plan. The buffers in between hold the fields of the child and the slots
 /// of the outputs, which the source fills in.
 LogicalOperator splitInferModelOperator(DecompositionContext& context, const TypedLogicalOperator<InferModelLogicalOperator>& infer)
@@ -315,6 +315,7 @@ LogicalOperator splitInferModelOperator(DecompositionContext& context, const Typ
         {key("inputs"), positions(model.getSchema().inputs)},
         {key("outputs"), positions(model.getSchema().outputs)},
         {key("concurrent_calls"), static_cast<int64_t>(execution.concurrentCalls)},
+        {key("device"), execution.device},
         {key("precision"), execution.precision}};
     if (!execution.shapes.empty())
     {
@@ -343,12 +344,12 @@ LogicalOperator decomposePlanRecursive(DecompositionContext& context, const Logi
 
     auto assigned = op.withChildren({std::move(assignedChildren)});
     if (const auto infer = assigned.tryGetAs<InferModelLogicalOperator>();
-        infer.has_value() && infer.value()->getModel().getExecution().onGpu())
+        infer.has_value() && infer.value()->getModel().getExecution().onAccelerator())
     {
         /// The Inference source reads and writes the fields of the buffers in the row layout.
         INVARIANT(
             infer.value().getTraitSet().get<MemoryLayoutTypeTrait>()->memoryLayout == MemoryLayoutType::ROW_LAYOUT,
-            "A model operator on the GPU needs the row layout");
+            "A model operator on the GPU or TPU needs the row layout");
         return splitInferModelOperator(context, infer.value());
     }
     return assigned;

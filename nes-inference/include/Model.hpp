@@ -281,14 +281,14 @@ struct ShapeRange
 std::expected<std::vector<ShapeRange>, std::string> parseShapeRanges(std::string_view text);
 
 /// Where a model runs (CREATE MODEL ... SET (... AS DEVICE, ...)). On the CPU, the model operator runs in its pipeline, on the worker
-/// threads (OpenVINO). On the GPU, the plan is cut at the operator into an `Inference` sink and source, and the source runs the model with
-/// TensorRT.
+/// threads (OpenVINO). On the GPU or the TPU, the plan is cut at the operator into an `Inference` sink and source, and the source runs the
+/// model with TensorRT (GPU) or PJRT (TPU, a StableHLO module).
 struct ModelExecution
 {
     static constexpr uint64_t DEFAULT_CONCURRENT_CALLS = 4;
 
     std::string device = "CPU";
-    /// On the GPU: the most inferences on the GPU at the same time (call slots), spread over the GPUs.
+    /// On the GPU or TPU: the most inferences on the device at the same time (call slots), spread over the devices.
     uint64_t concurrentCalls = DEFAULT_CONCURRENT_CALLS;
     /// For the TensorRT engine that NES builds from an .onnx file: "FP32", or "FP16", which is faster, but values can overflow or
     /// underflow.
@@ -297,6 +297,11 @@ struct ModelExecution
     std::string shapes{};
 
     [[nodiscard]] bool onGpu() const { return device == "GPU"; }
+
+    [[nodiscard]] bool onTpu() const { return device == "TPU"; }
+
+    /// The model runs in an `Inference` source, on a device of its own.
+    [[nodiscard]] bool onAccelerator() const { return onGpu() || onTpu(); }
 
     bool operator==(const ModelExecution&) const = default;
 };
@@ -331,6 +336,10 @@ class RegisteredModel
 public:
     static RegisteredModel create(std::string name, std::filesystem::path path, ModelSchema schema, ModelExecution execution = {});
 
+private:
+    static RegisteredModel createTpuModel(std::string name, std::filesystem::path path, ModelSchema schema, ModelExecution execution);
+
+public:
     [[nodiscard]] const std::string& getName() const { return name; }
 
     [[nodiscard]] const std::filesystem::path& getPath() const { return path; }

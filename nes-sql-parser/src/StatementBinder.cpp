@@ -282,15 +282,16 @@ public:
         return statement;
     }
 
-    /// SET ('CPU' | 'GPU' AS DEVICE, n AS CONCURRENT_CALLS, 'FP32' | 'FP16' AS PRECISION, '...' AS SHAPES). All but DEVICE apply to a
-    /// model on the GPU only.
+    /// SET ('CPU' | 'GPU' | 'TPU' AS DEVICE, n AS CONCURRENT_CALLS, 'FP32' | 'FP16' AS PRECISION, '...' AS SHAPES). CONCURRENT_CALLS
+    /// applies to a model on the GPU or the TPU, PRECISION and SHAPES (for the TensorRT engine) to a model on the GPU only.
     static void bindModelOptions(CreateModelStatement& statement, AntlrSQLParser::OptionsClauseContext* optionsAST)
     {
         static const auto DeviceKey = Identifier::parse("DEVICE");
         static const auto ConcurrentCallsKey = Identifier::parse("CONCURRENT_CALLS");
         static const auto PrecisionKey = Identifier::parse("PRECISION");
         static const auto ShapesKey = Identifier::parse("SHAPES");
-        bool hasGpuOptions = false;
+        bool hasDeviceOptions = false;
+        bool hasTensorRtOptions = false;
         for (const auto& [key, value] : bindConfigOptionsWithDuplicates(optionsAST->options->namedConfigExpression()))
         {
             const auto* literal = std::get_if<Literal>(&value);
@@ -298,9 +299,9 @@ public:
             const bool single = key.size() == 1;
             if (single && *std::ranges::begin(key) == DeviceKey)
             {
-                if (text == nullptr || (*text != "CPU" && *text != "GPU"))
+                if (text == nullptr || (*text != "CPU" && *text != "GPU" && *text != "TPU"))
                 {
-                    throw InvalidConfigParameter("Model option DEVICE must be 'CPU' or 'GPU'");
+                    throw InvalidConfigParameter("Model option DEVICE must be 'CPU', 'GPU' or 'TPU'");
                 }
                 statement.device = *text;
             }
@@ -312,7 +313,7 @@ public:
                     throw InvalidConfigParameter("Model option CONCURRENT_CALLS must be a positive integer");
                 }
                 statement.concurrentCalls = *count;
-                hasGpuOptions = true;
+                hasDeviceOptions = true;
             }
             else if (single && *std::ranges::begin(key) == PrecisionKey)
             {
@@ -321,7 +322,7 @@ public:
                     throw InvalidConfigParameter("Model option PRECISION must be 'FP32' or 'FP16'");
                 }
                 statement.precision = *text;
-                hasGpuOptions = true;
+                hasTensorRtOptions = true;
             }
             else if (single && *std::ranges::begin(key) == ShapesKey)
             {
@@ -330,18 +331,23 @@ public:
                     throw InvalidConfigParameter("Model option SHAPES must be a text 'tensor:smallest,typical,largest;...'");
                 }
                 statement.shapes = *text;
-                hasGpuOptions = true;
+                hasTensorRtOptions = true;
             }
             else
             {
                 throw InvalidConfigParameter(
-                    "Unknown model option {}. A model takes DEVICE, and on the GPU CONCURRENT_CALLS, PRECISION and SHAPES", key);
+                    "Unknown model option {}. A model takes DEVICE, on the GPU or TPU CONCURRENT_CALLS, and on the GPU PRECISION and "
+                    "SHAPES",
+                    key);
             }
         }
-        if (statement.device != "GPU" && hasGpuOptions)
+        if (statement.device == "CPU" && hasDeviceOptions)
         {
-            throw InvalidConfigParameter(
-                "The model options CONCURRENT_CALLS, PRECISION and SHAPES apply to a model on the GPU ('GPU' AS DEVICE)");
+            throw InvalidConfigParameter("The model option CONCURRENT_CALLS applies to a model on the GPU or the TPU");
+        }
+        if (statement.device != "GPU" && hasTensorRtOptions)
+        {
+            throw InvalidConfigParameter("The model options PRECISION and SHAPES apply to a model on the GPU ('GPU' AS DEVICE)");
         }
     }
 

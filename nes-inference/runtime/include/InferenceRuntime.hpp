@@ -80,6 +80,12 @@ public:
         const std::vector<TensorSpec>& outputs,
         const TensorRtOptions& options,
         size_t calls);
+
+    /// For a StableHLO module in the MLIR text format with the signature `inputs` -> `outputs` (see parseStableHloSignature): runs it
+    /// with a PJRT plugin, by default libtpu (Cloud TPU, see cmake/FetchTpuLibraries.cmake). The module is compiled once and runs on all
+    /// devices of the plugin; at most `calls` calls at the same time, which spread over the devices.
+    static std::unique_ptr<AsyncInference> createPjrt(
+        const std::filesystem::path& model, const std::vector<TensorSpec>& inputs, const std::vector<TensorSpec>& outputs, size_t calls);
 };
 
 /// Wraps the inference runtime. Owns the compiled model, its input/output byte
