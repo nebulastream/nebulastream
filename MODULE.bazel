@@ -163,6 +163,32 @@ systest_index(name = "systest_index")
 systest_large_data = use_extension("//bazel:systest_large_data.bzl", "systest_large_data")
 use_repo(systest_large_data, "systest_large_data")
 
+# The runtimes' compiler on hosts other than Linux x86_64 (repository rules run on the host, the toolchain's clang is a
+# Linux x86_64 binary): clang of LLVM's release for the host, of the toolchain's version. Bazel downloads only the
+# host's. The keys are the hosts' <os>-<arch> (bazel/runtimes.bzl).
+llvm_host_tools = use_repo_rule("//bazel:llvm_distribution.bzl", "llvm_host_tools")
+
+llvm_host_tools(
+    name = "llvm_macos",
+    llvm_version = "22.1.2",
+    sha256 = "7b290ec4529c309b6b952d64a3513595c816dff1c217d54466a586d6e35dcec9",
+    strip_prefix = "LLVM-22.1.2-macOS-ARM64",
+    urls = ["https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.2/LLVM-22.1.2-macOS-ARM64.tar.xz"],
+)
+
+llvm_host_tools(
+    name = "llvm_linux_aarch64",
+    llvm_version = "22.1.2",
+    sha256 = "cf2e84d965a95954971cafc71d18c0eb38e723c3ac7276286fd5636df4374b3a",
+    strip_prefix = "LLVM-22.1.2-Linux-ARM64",
+    urls = ["https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.2/LLVM-22.1.2-Linux-ARM64.tar.xz"],
+)
+
+_LLVM_HOST_TOOLS = {
+    "macos-aarch64": "@llvm_macos//:BUILD.bazel",
+    "linux-aarch64": "@llvm_linux_aarch64//:BUILD.bazel",
+}
+
 # LLVM's runtimes from the LLVM sources (@llvm-raw, below), built with the toolchain's clang when Bazel fetches them
 # (bazel/runtimes.bzl explains why they are not ordinary targets): libunwind, the unwinder of every C++ and Rust link,
 # and for aarch64 also compiler-rt, which the LLVM release has for x86_64 only.
@@ -171,9 +197,8 @@ llvm_runtimes = use_repo_rule("//bazel:runtimes.bzl", "llvm_runtimes")
 llvm_runtimes(
     name = "llvm_runtimes_x86_64",
     ar = "@llvm_distribution//:bin/llvm-ar",
-    ar_macos = "@llvm_macos//:bin/llvm-ar",
     clang = "@llvm_distribution//:bin/clang",
-    clang_macos = "@llvm_macos//:bin/clang",
+    host_tools = _LLVM_HOST_TOOLS,
     llvm_sources = "@llvm-raw//:libunwind/CMakeLists.txt",
     sysroot = "@sysroot_linux_x86_64//:BUILD.bazel",
     target = "x86_64-unknown-linux-gnu",
@@ -182,9 +207,8 @@ llvm_runtimes(
 llvm_runtimes(
     name = "llvm_runtimes_aarch64",
     ar = "@llvm_distribution//:bin/llvm-ar",
-    ar_macos = "@llvm_macos//:bin/llvm-ar",
     clang = "@llvm_distribution//:bin/clang",
-    clang_macos = "@llvm_macos//:bin/clang",
+    host_tools = _LLVM_HOST_TOOLS,
     clang_include = "@llvm_distribution//:lib/clang/22/include/stddef.h",
     compiler_rt = True,
     llvm_sources = "@llvm-raw//:libunwind/CMakeLists.txt",
@@ -255,15 +279,6 @@ bazel_dep(name = "gazelle", version = "0.54.0")
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
 
-# The runtimes' compiler on macOS hosts (repository rules run on the host): LLVM's macOS release, of the toolchain's
-# version. Bazel downloads it only on macOS.
-http_archive(
-    name = "llvm_macos",
-    build_file_content = 'exports_files(["bin/clang", "bin/llvm-ar"])',
-    sha256 = "7b290ec4529c309b6b952d64a3513595c816dff1c217d54466a586d6e35dcec9",
-    strip_prefix = "LLVM-22.1.2-macOS-ARM64",
-    urls = ["https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.2/LLVM-22.1.2-macOS-ARM64.tar.xz"],
-)
 
 
 http_archive(
