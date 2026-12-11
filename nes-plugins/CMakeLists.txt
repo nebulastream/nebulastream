@@ -27,6 +27,8 @@ add_plugin("InputFormatters/JSONInputFormatter")
 add_plugin("OutputFormatters/JSONOutputFormatter")
 add_plugin("Rules/RedundantUnionRemovalRule")
 add_plugin("Functions/Conditional")
+add_plugin("Functions/HttpCall")
+add_plugin("Functions/AsyncDelay")
 add_plugin("OutputFormatters/JSONOutputFormatter/Serializers")
 add_plugin("InputFormatters/JSONInputFormatter/Deserializers")
 

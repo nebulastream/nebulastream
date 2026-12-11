@@ -13,25 +13,42 @@
 */
 
 
+#include <algorithm>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
+#include <Async/HandoffChannel.hpp>
 #include <Configurations/Util.hpp>
+#include <DataTypes/DataType.hpp>
+#include <Functions/ConstantValueLogicalFunction.hpp>
+#include <Functions/FieldAccessLogicalFunction.hpp>
+#include <Functions/UnboundFieldAccessLogicalFunction.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
+#include <Iterators/BFSIterator.hpp>
+#include <Operators/AsynchronousOperator.hpp>
 #include <Operators/EventTimeWatermarkAssignerLogicalOperator.hpp>
+#include <Operators/LogicalOperator.hpp>
 #include <Operators/ProjectionLogicalOperator.hpp>
 #include <Operators/SelectionLogicalOperator.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
+#include <Operators/UnionLogicalOperator.hpp>
 #include <Operators/Windows/JoinLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <SQLQueryParser/AntlrSQLQueryParser.hpp>
+#include <Serialization/QueryPlanSerializationUtil.hpp>
+#include <Sinks/HandoffSinkConfig.hpp>
+#include <Sources/AsyncCallGraph.hpp>
+#include <Sources/AsyncSourceConfig.hpp>
+#include <Traits/TraitSet.hpp>
 #include <Util/Logger/LogLevel.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
@@ -40,11 +57,14 @@
 #include <nes-coordinator-bridge/planner.h>
 #include <nes-coordinator-bridge/test_context.h>
 #include <rust/cxx.h>
+#include <AsyncDelayLogicalOperator.hpp>
 #include <BaseUnitTest.hpp>
 #include <CatalogBridge.hpp>
 #include <ErrorHandling.hpp>
 #include <PlannerBridge.hpp>
+#include <QueryOptimizer.hpp>
 #include <QueryOptimizerConfiguration.hpp>
+#include <SerializableQueryPlan.pb.h>
 #include <SqlPlanner.hpp>
 
 namespace NES
@@ -57,18 +77,30 @@ struct PlanningScenario
     rust::Box<Bridge::TestPlanningTransaction> context;
     std::string query;
 
-    [[nodiscard]] std::unordered_map<Host, std::vector<LogicalPlan>> optimize() const
+    [[nodiscard]] OptimizedPlan optimizeFull() const
     {
-        auto fragments
+        auto [statement, globalPlan, fragments]
             = SqlPlanner{std::make_shared<CatalogBridge>(context->context()), defaultConfiguration<QueryOptimizerConfiguration>(), std::nullopt}
-                  .plan(query)
-                  .fragments;
+                  .plan(query);
+        (void)statement;
         std::unordered_map<Host, std::vector<LogicalPlan>> plansByHost;
         for (auto& [host, plan, numOperators] : fragments)
         {
+            (void)numOperators;
             plansByHost[host].push_back(std::move(plan));
         }
-        return plansByHost;
+        INVARIANT(globalPlan.has_value(), "Expected SqlPlanner::plan to produce a global plan for query");
+        return OptimizedPlan{
+            .globalPlan = std::move(*globalPlan),
+            .localPlans = std::move(plansByHost),
+        };
+    }
+
+    [[nodiscard]] std::unordered_map<Host, std::vector<LogicalPlan>> optimize() const { return optimizeFull().localPlans; }
+
+    [[nodiscard]] QueryOptimizer makeOptimizer() const
+    {
+        return QueryOptimizer{defaultConfiguration<QueryOptimizerConfiguration>(), std::make_shared<CatalogBridge>(context->context())};
     }
 };
 
@@ -869,6 +901,307 @@ TEST_F(DistributedPlanningTest, DeploymentWithFullyConnectedGraph)
     ASSERT_TRUE(plan.contains(Host{"node3:8080"}));
     ASSERT_FALSE(plan.contains(Host{"node2:8080"}));
     ASSERT_FALSE(plan.contains(Host{"node4:8080"}));
+}
+
+namespace
+{
+struct AsyncChannels
+{
+    std::vector<std::shared_ptr<HandoffChannel>> sources;
+    std::vector<std::shared_ptr<HandoffChannel>> sinks;
+};
+
+AsyncChannels extractAsyncChannels(const std::vector<LogicalPlan>& plans)
+{
+    AsyncChannels channels;
+    for (const auto& plan : plans)
+    {
+        std::unordered_set<LogicalOperator> visitedSources;
+        for (const auto& source : getOperatorByType<SourceDescriptorLogicalOperator>(plan))
+        {
+            if (!visitedSources.insert(source).second)
+            {
+                continue;
+            }
+            const auto& descriptor = source.get().getSourceDescriptor();
+            if (descriptor.getSourceType() == Identifier::parse("ASYNC"))
+            {
+                channels.sources.push_back(descriptor.getPluginData().getAs<AsyncSourceConfig>().channel);
+            }
+        }
+        std::unordered_set<LogicalOperator> visitedSinks;
+        for (const auto& sink : getOperatorByType<SinkLogicalOperator>(plan))
+        {
+            if (!visitedSinks.insert(sink).second)
+            {
+                continue;
+            }
+            const auto& descriptor = sink.get().getSinkDescriptor();
+            if (descriptor->getSinkType() == "HANDOFF")
+            {
+                channels.sinks.push_back(descriptor->getPluginData().getAs<HandoffSinkConfig>().channel);
+            }
+        }
+    }
+    return channels;
+}
+
+std::vector<SerializableQueryPlan> serializeAsyncPlans(const std::vector<LogicalPlan>& plans)
+{
+    std::vector<SerializableQueryPlan> serialized;
+    serialized.reserve(plans.size());
+    for (const auto& plan : plans)
+    {
+        serialized.push_back(QueryPlanSerializationUtil::serializeQueryPlan(plan));
+    }
+    return serialized;
+}
+
+std::vector<LogicalPlan> deserializeAsyncPlans(const std::vector<SerializableQueryPlan>& serialized, bool reverse)
+{
+    std::vector<LogicalPlan> plans;
+    plans.reserve(serialized.size());
+    for (size_t index = 0; index < serialized.size(); ++index)
+    {
+        const auto position = reverse ? serialized.size() - index - 1 : index;
+        /// NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access) position is a bounded forward or reverse index
+        plans.push_back(QueryPlanSerializationUtil::deserializeQueryPlan(serialized[position]));
+    }
+    return plans;
+}
+}
+
+TEST_F(DistributedPlanningTest, AsyncDecompositionFusesStagesWithoutMergingSyntacticInvocations)
+{
+    constexpr std::string_view setupSql = R"(
+        CREATE WORKER 'localhost:8080' SET ('localhost:9090' AS DATA, 100 AS "MAX_OPERATORS");
+        CREATE LOGICAL SOURCE mock_source (a UINT64 NOT NULL);
+        CREATE PHYSICAL SOURCE FOR mock_source TYPE File
+            SET ('localhost:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE SINK mock_sink (a UINT64 NOT NULL) TYPE VOID SET ('localhost:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+    )";
+    const std::vector<std::pair<std::string, size_t>> cases{
+        {"SELECT ASYNC_DELAY(a, 1) + ASYNC_DELAY(a, 1) AS a FROM mock_source INTO mock_sink", 2},
+        {"SELECT ASYNC_DELAY(ASYNC_DELAY(a, 1), 1) + ASYNC_DELAY(ASYNC_DELAY(a, 1), 1) AS a FROM mock_source INTO mock_sink", 4},
+        /// Parser-generated copies of one lhs retain one occurrence, including nested pure expressions.
+        {"SELECT a FROM mock_source WHERE ASYNC_DELAY(a, 0) BETWEEN 1 AND 2 INTO mock_sink", 1},
+        {"SELECT a FROM mock_source WHERE ASYNC_DELAY(a, 0) IN (1, 2) INTO mock_sink", 1},
+        {"SELECT a FROM mock_source WHERE (ASYNC_DELAY(a, 0) + 1) IN (2, 3) INTO mock_sink", 1},
+        {"SELECT a FROM (SELECT a, ASYNC_DELAY(a, 1) AS discarded FROM mock_source) INTO mock_sink", 1},
+        {"SELECT produced + produced AS a FROM (SELECT ASYNC_DELAY(a, 1) AS produced FROM mock_source) INTO mock_sink", 1}};
+    for (const auto& [query, occurrences] : cases)
+    {
+        SCOPED_TRACE(query);
+        const auto prepared = loadAndBind(setupSql, query);
+        const auto distributed = prepared.optimize();
+        const auto& plans = distributed.at(Host{"localhost:8080"});
+        EXPECT_EQ(plans.size(), 2);
+        const auto channels = extractAsyncChannels(plans);
+        ASSERT_EQ(channels.sources.size(), 1);
+        ASSERT_EQ(channels.sinks.size(), 1);
+        size_t callCount = 0;
+        for (const auto& fragment : plans)
+        {
+            for (const auto& source : getOperatorByType<SourceDescriptorLogicalOperator>(fragment))
+            {
+                const auto& descriptor = source->getSourceDescriptor();
+                if (descriptor.getSourceType() == Identifier::parse("ASYNC"))
+                {
+                    const auto& graph = descriptor.getPluginData().getAs<AsyncSourceConfig>().calls;
+                    callCount += graph.getCalls().size();
+                    EXPECT_EQ(graph.getRequiredCalls().size(), graph.getCalls().size());
+                    for (size_t index = 0; index < graph.getCalls().size(); ++index)
+                    {
+                        EXPECT_EQ(std::ranges::count(graph.getCalls(), graph.getCalls().at(index)), 1);
+                    }
+                }
+            }
+        }
+        EXPECT_EQ(callCount, occurrences);
+        for (const auto& channel : channels.sources)
+        {
+            EXPECT_EQ(std::ranges::count(channels.sources, channel), 1);
+            EXPECT_EQ(std::ranges::count(channels.sinks, channel), 1);
+        }
+    }
+}
+
+TEST_F(DistributedPlanningTest, AsyncSerializationRendezvousAcrossIndependentFragmentsInEitherOrder)
+{
+    const auto prepared = loadAndBind(
+        R"(
+        CREATE WORKER 'localhost:8080' SET ('localhost:9090' AS DATA, 10 AS "MAX_OPERATORS");
+        CREATE LOGICAL SOURCE mock_source (a UINT64 NOT NULL);
+        CREATE PHYSICAL SOURCE FOR mock_source TYPE File
+            SET ('localhost:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE SINK mock_sink (a UINT64 NOT NULL) TYPE VOID SET ('localhost:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+        )",
+        "SELECT ASYNC_DELAY(a, 1) AS a FROM mock_source INTO mock_sink");
+    const auto plans = prepared.optimize().at(Host{"localhost:8080"});
+    ASSERT_EQ(plans.size(), 2);
+    const auto original = extractAsyncChannels(plans);
+    ASSERT_EQ(original.sources.size(), 1);
+    ASSERT_EQ(original.sinks.size(), 1);
+    ASSERT_NE(original.sources.front(), nullptr);
+    EXPECT_EQ(original.sources.front(), original.sinks.front());
+    EXPECT_GT(original.sources.front()->getCapacity().get(), 0);
+    const auto serialized = serializeAsyncPlans(plans);
+
+    for (const bool reverse : {false, true})
+    {
+        SCOPED_TRACE(reverse ? "reverse deserialization" : "forward deserialization");
+        const auto restored = deserializeAsyncPlans(serialized, reverse);
+        const auto channels = extractAsyncChannels(restored);
+        ASSERT_EQ(channels.sources.size(), 1);
+        ASSERT_EQ(channels.sinks.size(), 1);
+        const auto& sourceChannel = channels.sources.front();
+        const auto& sinkChannel = channels.sinks.front();
+        ASSERT_NE(sourceChannel, nullptr);
+        ASSERT_NE(sinkChannel, nullptr);
+        EXPECT_NE(sourceChannel, sinkChannel);
+        EXPECT_EQ(sourceChannel->getId(), original.sources.front()->getId());
+        EXPECT_EQ(sinkChannel->getId(), original.sinks.front()->getId());
+        EXPECT_EQ(sourceChannel->getCapacity(), original.sources.front()->getCapacity());
+        auto sender = sinkChannel->takeSender();
+        auto receiver = sourceChannel->takeReceiver();
+        sender.close();
+        EXPECT_TRUE(receiver.exhausted());
+    }
+}
+
+TEST_F(DistributedPlanningTest, SharedAsyncSubplanWithinSingleFragmentSharesOneChannel)
+{
+    const auto prepared = loadAndBind(
+        R"(
+        CREATE WORKER 'localhost:8080' SET ('localhost:9090' AS DATA, 30 AS "MAX_OPERATORS");
+        CREATE LOGICAL SOURCE mock_source (a UINT64 NOT NULL);
+        CREATE PHYSICAL SOURCE FOR mock_source TYPE File
+            SET ('localhost:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE SINK mock_sink (a UINT64 NOT NULL) TYPE VOID SET ('localhost:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+        )",
+        "SELECT a FROM mock_source INTO mock_sink");
+    const auto baseline = prepared.optimize();
+    const auto local = baseline.at(Host{"localhost:8080"}).front();
+    const auto sink = local.getRootOperators().front().getAs<SinkLogicalOperator>();
+    const auto source = getLeafOperators(local).front().withTraitSet(TraitSet{});
+    const LogicalOperator shared = AsyncDelayLogicalOperator::create(
+        source,
+        FieldAccessLogicalFunction{source.getOutputSchema()[Identifier::parse("a")].value()},
+        ConstantValueLogicalFunction{DataType{DataType::Type::UINT64, DataType::NULLABLE::NOT_NULLABLE}, "0"});
+    const std::vector<ProjectionLogicalOperator::UnboundProjection> fields{
+        {Identifier::parse("a"), UnboundFieldAccessLogicalFunction{Identifier::parse("value")}}};
+    const LogicalOperator left = ProjectionLogicalOperator::create(shared, fields, ProjectionLogicalOperator::Asterisk{false});
+    const LogicalOperator right = ProjectionLogicalOperator::create(shared, fields, ProjectionLogicalOperator::Asterisk{false});
+    const auto combined = UnionLogicalOperator::create({left, right});
+    const LogicalPlan plan{INVALID_QUERY_ID, {SinkLogicalOperator::create(combined, sink->getSinkDescriptor().value())}};
+
+    const auto distributed = prepared.makeOptimizer().optimize(plan);
+    const auto& plans = distributed.localPlans.at(Host{"localhost:8080"});
+    ASSERT_EQ(plans.size(), 2);
+    const auto originalChannels = extractAsyncChannels(plans);
+    ASSERT_EQ(originalChannels.sources.size(), 1);
+    ASSERT_EQ(originalChannels.sinks.size(), 1);
+    EXPECT_EQ(originalChannels.sources.front(), originalChannels.sinks.front());
+
+    const auto serialized = serializeAsyncPlans(plans);
+    const auto restored = deserializeAsyncPlans(serialized, false);
+    const auto restoredChannels = extractAsyncChannels(restored);
+    ASSERT_EQ(restoredChannels.sources.size(), 1);
+    ASSERT_EQ(restoredChannels.sinks.size(), 1);
+    EXPECT_EQ(restoredChannels.sources.front()->getId(), restoredChannels.sinks.front()->getId());
+    auto sender = restoredChannels.sinks.front()->takeSender();
+    auto receiver = restoredChannels.sources.front()->takeReceiver();
+    sender.close();
+    EXPECT_TRUE(receiver.exhausted());
+}
+
+TEST_F(DistributedPlanningTest, SharedAsyncSubplanAcrossWorkerFragmentsIsRejected)
+{
+    const auto prepared = loadAndBind(
+        R"(
+        CREATE WORKER 'sink-node:8080' SET ('sink-node:9090' AS DATA, 30 AS "MAX_OPERATORS");
+        CREATE WORKER 'source-node:8080' SET ('source-node:9090' AS DATA, 1 AS "MAX_OPERATORS", 'sink-node:8080' AS "DOWNSTREAM");
+        CREATE LOGICAL SOURCE mock_source (a UINT64 NOT NULL);
+        CREATE PHYSICAL SOURCE FOR mock_source TYPE File
+            SET ('source-node:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE SINK mock_sink (a UINT64 NOT NULL) TYPE VOID SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+        )",
+        "SELECT a FROM mock_source INTO mock_sink");
+    const auto baseline = prepared.optimize();
+    const auto sinkFragment = baseline.at(Host{"sink-node:8080"}).front();
+    const auto sourceFragment = baseline.at(Host{"source-node:8080"}).front();
+    const auto sink = sinkFragment.getRootOperators().front().getAs<SinkLogicalOperator>();
+    const auto source = getLeafOperators(sourceFragment).front().withTraitSet(TraitSet{});
+    const LogicalOperator shared = AsyncDelayLogicalOperator::create(
+        source,
+        FieldAccessLogicalFunction{source.getOutputSchema()[Identifier::parse("a")].value()},
+        ConstantValueLogicalFunction{DataType{DataType::Type::UINT64, DataType::NULLABLE::NOT_NULLABLE}, "0"});
+    const std::vector<ProjectionLogicalOperator::UnboundProjection> fields{
+        {Identifier::parse("a"), UnboundFieldAccessLogicalFunction{Identifier::parse("value")}}};
+    const LogicalOperator left = ProjectionLogicalOperator::create(shared, fields, ProjectionLogicalOperator::Asterisk{false});
+    const LogicalOperator right = ProjectionLogicalOperator::create(shared, fields, ProjectionLogicalOperator::Asterisk{false});
+    const auto combined = UnionLogicalOperator::create({left, right});
+    const LogicalPlan plan{INVALID_QUERY_ID, {SinkLogicalOperator::create(combined, sink->getSinkDescriptor().value())}};
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(prepared.makeOptimizer().optimize(plan)), ErrorCode::UnsupportedQuery);
+}
+
+TEST_F(DistributedPlanningTest, AsyncDecompositionPrecedesNetworkDecompositionAcrossWorkers)
+{
+    const auto prepared = loadAndBind(
+        R"(
+        CREATE WORKER 'sink-node:8080' SET ('sink-node:9090' AS DATA, 20 AS "MAX_OPERATORS");
+        CREATE WORKER 'source-node:8080' SET ('source-node:9090' AS DATA, 0 AS "MAX_OPERATORS", 'sink-node:8080' AS "DOWNSTREAM");
+        CREATE LOGICAL SOURCE mock_source (a UINT64 NOT NULL);
+        CREATE PHYSICAL SOURCE FOR mock_source TYPE File
+            SET ('source-node:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE SINK mock_sink (result UINT64 NOT NULL) TYPE VOID SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+        )",
+        "SELECT ASYNC_DELAY(a, 1) AS result FROM mock_source INTO mock_sink");
+    const auto distributed = prepared.optimizeFull();
+    ASSERT_EQ(distributed.globalPlan.getRootOperators().size(), 1);
+    const auto countAsync = [](const LogicalPlan& plan)
+    {
+        size_t count = 0;
+        for (const auto& root : plan.getRootOperators())
+        {
+            count += std::ranges::count_if(
+                BFSRange(root), [](const LogicalOperator& op) { return op.tryGetAs<AsynchronousOperator>().has_value(); });
+        }
+        return count;
+    };
+    EXPECT_EQ(countAsync(distributed.globalPlan), 1);
+    const auto channels = extractAsyncChannels(distributed.localPlans.at(Host{"sink-node:8080"}));
+    ASSERT_EQ(channels.sources.size(), 1);
+    ASSERT_EQ(channels.sinks.size(), 1);
+    EXPECT_EQ(channels.sources.front(), channels.sinks.front());
+
+    size_t networkSources = 0;
+    size_t networkSinks = 0;
+    for (const auto& [host, plans] : distributed.localPlans)
+    {
+        for (const auto& plan : plans)
+        {
+            EXPECT_EQ(countAsync(plan), 0);
+            for (const auto& source : getOperatorByType<SourceDescriptorLogicalOperator>(plan))
+            {
+                if (source->getSourceDescriptor().getSourceType() == Identifier::parse("Network"))
+                {
+                    ++networkSources;
+                    EXPECT_EQ(host, Host{"sink-node:8080"});
+                }
+            }
+            for (const auto& sink : getOperatorByType<SinkLogicalOperator>(plan))
+            {
+                if (sink->getSinkDescriptor()->getSinkType() == "NETWORK")
+                {
+                    ++networkSinks;
+                    EXPECT_EQ(host, Host{"source-node:8080"});
+                }
+            }
+        }
+    }
+    EXPECT_EQ(networkSources, 1);
+    EXPECT_EQ(networkSinks, 1);
 }
 
 ///NOLINTEND(bugprone-unchecked-optional-access, readability-identifier-length)

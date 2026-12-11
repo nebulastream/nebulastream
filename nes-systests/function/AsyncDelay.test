@@ -1,0 +1,110 @@
+# name: function/AsyncDelay.test
+# description: End-to-end execution tests for the ASYNC_DELAY operator function
+# groups: [Function, async]
+
+# Chained async regions separated by synchronous work and an async WHERE filter.
+CREATE LOGICAL SOURCE text_stream(id UINT64 NOT NULL, data VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR text_stream TYPE File;
+ATTACH INLINE
+1,Hello
+2,NebulaStream
+3,äöü
+
+CREATE SINK delayed_text(id UINT64 NOT NULL, delayed VARSIZED NOT NULL) TYPE File;
+
+SELECT id,
+       CONCAT(ASYNC_DELAY(CONCAT(ASYNC_DELAY(data, 1), '!'), 1), '?') AS delayed
+FROM text_stream
+WHERE ASYNC_DELAY(data, 1) != 'NebulaStream'
+INTO delayed_text;
+----
+1,Hello!?
+3,äöü!?
+
+# Scalars, VARSIZED, nullable values, dynamic/computed millis, and nested async DAG dependencies.
+CREATE LOGICAL SOURCE typed_stream(
+    id UINT64 NOT NULL,
+    number INT32 NOT NULL,
+    flag BOOLEAN NOT NULL,
+    letter CHAR NOT NULL,
+    score FLOAT64 NOT NULL,
+    millis UINT32 NOT NULL,
+    maybe INT16,
+    text VARSIZED
+);
+CREATE PHYSICAL SOURCE FOR typed_stream TYPE File;
+ATTACH INLINE
+1,7,true,a,1.25,1,12,hello
+2,-4,false,z,-2.5,2,-3,
+3,0,true,m,0.5,0,,world
+
+CREATE SINK typed_sink(
+    id UINT64 NOT NULL,
+    flag BOOLEAN NOT NULL,
+    letter CHAR NOT NULL,
+    score FLOAT64 NOT NULL,
+    bumped_nullable INT32,
+    text VARSIZED,
+    missing_text BOOLEAN NOT NULL,
+    nested_val INT32 NOT NULL,
+    nested_ms UINT32 NOT NULL
+) TYPE File;
+
+SELECT id,
+       ASYNC_DELAY(flag, millis) AS flag,
+       ASYNC_DELAY(letter, millis) AS letter,
+       ASYNC_DELAY(score, millis) AS score,
+       ASYNC_DELAY(maybe, millis) + INT16(1) AS bumped_nullable,
+       ASYNC_DELAY(text, millis) AS text,
+       ASYNC_DELAY(text, 0) IS NULL AS missing_text,
+       ASYNC_DELAY(ASYNC_DELAY(number, 1), millis + UINT32(1)) AS nested_val,
+       ASYNC_DELAY(millis, ASYNC_DELAY(millis, millis)) AS nested_ms
+FROM typed_stream
+INTO typed_sink;
+----
+1,true,a,1.25,13,hello,false,7,1
+2,false,z,-2.5,-2,NULL,true,-4,2
+3,true,m,0.5,NULL,world,false,0,0
+
+# Multi-origin UNION through an async stage into a tumbling window flushes watermarks at end-of-stream.
+CREATE LOGICAL SOURCE left_stream(val UINT64 NOT NULL, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR left_stream TYPE File;
+ATTACH INLINE
+1,1000
+12,1001
+32,1002
+1,2001
+
+CREATE LOGICAL SOURCE right_stream(val UINT64 NOT NULL, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR right_stream TYPE File;
+ATTACH INLINE
+65,1000
+21,1001
+3,1002
+2,2001
+
+CREATE SINK windowed_sink(max_val UINT64 NOT NULL) TYPE File;
+
+SELECT MAX(delayed) AS max_val
+FROM (
+    SELECT ASYNC_DELAY(val, 1) AS delayed, ts
+    FROM (
+        SELECT * FROM left_stream UNION SELECT * FROM right_stream
+    )
+)
+WINDOW TUMBLING(ts, size 1 sec)
+INTO windowed_sink;
+----
+2
+65
+
+# SELECT * preserves non-lexical subquery column order across async WHERE and SELECT lifting without leaking helper fields.
+CREATE SINK star_reordered_sink(z_payload VARSIZED NOT NULL, a_row_id UINT64 NOT NULL, delayed VARSIZED NOT NULL) TYPE File;
+
+SELECT *, ASYNC_DELAY(z_payload, 1) AS delayed
+FROM (SELECT data AS z_payload, id AS a_row_id FROM text_stream)
+WHERE ASYNC_DELAY(z_payload, 0) != 'NebulaStream'
+INTO star_reordered_sink;
+----
+Hello,1,Hello
+äöü,3,äöü

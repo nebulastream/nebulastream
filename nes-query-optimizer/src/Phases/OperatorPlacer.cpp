@@ -21,6 +21,7 @@
 #include <Placement/BottomUpPlacement.hpp>
 #include <Placement/QueryDecomposition.hpp>
 #include <Plans/LogicalPlan.hpp>
+#include <Rules/Static/AsyncOperatorDecompositionRule.hpp>
 
 namespace NES
 {
@@ -28,6 +29,7 @@ std::unordered_map<Host, std::vector<LogicalPlan>> OperatorPlacer::place(Logical
 {
     const auto topology = catalog->getPlacementTopology();
     BottomUpOperatorPlacer{topology}.apply(plan);
+    plan = AsyncOperatorDecompositionRule{defaultQueryOptimization.async, catalog}.apply(std::move(plan));
 
     return QueryDecomposer{catalog, topology, defaultQueryOptimization.network}.decompose(plan);
 }
