@@ -14,6 +14,9 @@
 
 #include <PlannerBridge.hpp>
 
+#include <algorithm>
+#include <cstdint>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -21,42 +24,62 @@
 #include <utility>
 #include <variant>
 
+#include <rfl/json/write.hpp>
+#include <rust/cxx.h>
+
 #include <Identifiers/Identifiers.hpp>
+#include <Plans/LogicalPlan.hpp>
 #include <Serialization/QueryPlanSerializationUtil.hpp>
 #include <Util/Reflection.hpp>
 #include <nes-coordinator-bridge/catalog.h>
 #include <nes-coordinator-bridge/coordinator.h>
 #include <nes-coordinator-bridge/planner.h>
-#include <rfl/json/write.hpp>
-#include <rust/cxx.h>
 #include <CatalogBridge.hpp>
-#include <QueryOptimizerConfiguration.hpp>
+#include <ErrorHandling.hpp>
+#include <SerializableQueryPlan.pb.h>
 #include <SqlPlanner.hpp>
 
 namespace NES::Bridge
 {
-PlannedStatement PlannerBridge::plan(const PlanningTransaction& cx, const rust::Str sql) const
+namespace
+{
+std::unique_ptr<std::string> serializePlan(const LogicalPlan& plan)
+{
+    return std::make_unique<std::string>(QueryPlanSerializationUtil::serializeQueryPlan(plan).SerializeAsString());
+}
+}
+
+PlannedStatement PlannerBridge::plan(const PlanningTransaction& transaction, const rust::Str sql) const
 {
     const auto defaultHost = mode == WorkerMode::Embedded ? std::optional{Host{std::string{embedded_worker_host()}}} : std::nullopt;
-    const auto [statement, globalPlan, fragments]
-        = SqlPlanner{std::make_shared<CatalogBridge>(cx), config, defaultHost}.plan(std::string_view{sql});
+    const auto [statement, globalPlan]
+        = SqlPlanner{std::make_shared<CatalogBridge>(transaction), config, defaultHost}.plan(std::string_view{sql});
 
-    rust::Vec<PlannedQueryFragment> serializedFragments;
-    for (const auto& [host, plan, numOperators] : fragments)
-    {
-        serializedFragments.push_back(
-            PlannedQueryFragment{
-                .host_addr = host.getRawValue(),
-                .plan = std::make_unique<std::string>(QueryPlanSerializationUtil::serializeQueryPlan(plan).SerializeAsString()),
-                .num_operators = numOperators,
-            });
-    }
     return PlannedStatement{
         .statement_json
         = std::visit([](const auto& payload) { return rfl::json::write(*ReflectionContext{}.reflect(payload)); }, statement),
-        .global_plan = std::make_unique<std::string>(
-            globalPlan ? QueryPlanSerializationUtil::serializeQueryPlan(*globalPlan).SerializeAsString() : std::string{}),
-        .fragments = std::move(serializedFragments),
+        .global_plan = globalPlan ? serializePlan(*globalPlan) : nullptr,
     };
+}
+
+QueryPlacement PlannerBridge::place(const PlanningTransaction& transaction, const rust::Slice<const uint8_t> globalPlan) const
+{
+    SerializableQueryPlan proto;
+    if (!std::in_range<int>(globalPlan.size()) || !proto.ParseFromArray(globalPlan.data(), static_cast<int>(globalPlan.size())))
+    {
+        throw CannotDeserialize("query plan protobuf is malformed ({} bytes)", globalPlan.size());
+    }
+    /// The stored plan already specifies a host for each source and sink.
+    const auto [fragments, sourceIds, sinkIds] = SqlPlanner{std::make_shared<CatalogBridge>(transaction), config, std::nullopt}.place(
+        QueryPlanSerializationUtil::deserializeQueryPlan(proto));
+
+    QueryPlacement placement;
+    for (const auto& [host, plan, numOperators] : fragments)
+    {
+        placement.fragments.push_back({.host_addr = host.getRawValue(), .plan = serializePlan(plan), .num_operators = numOperators});
+    }
+    std::ranges::transform(sourceIds, std::back_inserter(placement.source_ids), &PhysicalSourceId::getRawValue);
+    std::ranges::transform(sinkIds, std::back_inserter(placement.sink_ids), &SinkId::getRawValue);
+    return placement;
 }
 }
