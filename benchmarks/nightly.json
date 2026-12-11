@@ -1,0 +1,21 @@
+{
+  "suite": "nightly",
+  "workload": null,
+  "plan": {
+    "workloads": [
+      "nexmark-q1",
+      "nexmark-q2",
+      "nexmark-q5",
+      "nexmark-q8",
+      "ysb-filter",
+      "ysb-aggregate",
+      "debs2012-q2-nes",
+      "riotbench-fit-rgf",
+      "riotbench-fit-avg"
+    ],
+    "repetitions": 4,
+    "warmup_seconds": 10,
+    "measure_seconds": 60,
+    "drain_seconds": 15
+  }
+}

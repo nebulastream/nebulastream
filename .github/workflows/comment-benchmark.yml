@@ -1,0 +1,80 @@
+name: Benchmark PR comment
+run-name: >-
+  ${{ github.event.issue.pull_request && startsWith(github.event.comment.body, '/benchmark')
+      && format('Benchmark request for PR #{0}', github.event.issue.number)
+      || 'Unrelated comment' }}
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    if: github.event.issue.pull_request && startsWith(github.event.comment.body, '/benchmark')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    outputs:
+      sha: ${{ steps.pr.outputs.sha }}
+      requested: ${{ steps.pr.outputs.requested }}
+    steps:
+      - id: pr
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const {comment, issue, repository} = context.payload;
+            if (comment.body.trim() !== '/benchmark') return;
+            core.setOutput('requested', 'true');
+            const args = {...context.repo, issue_number: issue.number};
+            const {data: access} = await github.rest.repos.getCollaboratorPermissionLevel({
+              ...context.repo, username: comment.user.login
+            }).catch(error => {
+              if (error.status === 404) return {data: {permission: 'none'}};
+              throw error;
+            });
+            if (!['OWNER', 'MEMBER', 'COLLABORATOR'].includes(comment.author_association) ||
+                !['admin', 'write'].includes(access.permission)) {
+              await github.rest.issues.createComment({...args, body: 'Benchmark request declined. Repository write access is required.'});
+              return;
+            }
+            const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: issue.number});
+            if (pr.state !== 'open' || pr.head.repo?.id !== repository.id || !/^[0-9a-f]{40}$/.test(pr.head.sha)) {
+              await github.rest.issues.createComment({...args, body: 'Benchmark request declined. Select an open PR from a branch in this repository.'});
+              return;
+            }
+            const url = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${context.runId}/attempts/${process.env.GITHUB_RUN_ATTEMPT}`;
+            await github.rest.issues.createComment({...args, body: `Preparing a benchmark request for \`${pr.head.sha}\`. [Request attempt](${url})`});
+            try {
+              await github.rest.reactions.createForIssueComment({...context.repo, comment_id: comment.id, content: '+1'});
+            } catch (error) {
+              core.warning(`Could not react to the request comment: ${error.message}`);
+            }
+            core.setOutput('sha', pr.head.sha);
+
+  request:
+    needs: resolve
+    if: needs.resolve.outputs.sha != ''
+    uses: ./.github/workflows/request-benchmark.yml
+    secrets: inherit
+    with:
+      source_sha: ${{ needs.resolve.outputs.sha }}
+      suite_file: ''
+      pr_number: ${{ format('{0}', github.event.issue.number) }}
+
+  notify:
+    needs: [resolve, request]
+    if: failure() && needs.resolve.outputs.requested == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const url = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${context.runId}/attempts/${process.env.GITHUB_RUN_ATTEMPT}`;
+            await github.rest.issues.createComment({...context.repo, issue_number: context.issue.number,
+              body: `Benchmark request failed before it could be queued on fat2. [Request attempt](${url})`});
