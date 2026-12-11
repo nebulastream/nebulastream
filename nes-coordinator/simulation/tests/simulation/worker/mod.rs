@@ -25,8 +25,8 @@ use controller::worker_client::remote::worker_rpc_service::worker_status_respons
     ActiveQuery, TerminatedQuery,
 };
 use controller::worker_client::remote::worker_rpc_service::{
-    QueryMetrics, QueryState, QueryStatusReply, QueryStatusRequest, StartQueryReply,
-    StartQueryRequest, StopQueryRequest, VersionResponse, WorkerStatusRequest,
+    QueryMetrics, QueryState, QueryStatusReply, QueryStatusRequest, SetEventTracingRequest,
+    StartQueryReply, StartQueryRequest, StopQueryRequest, VersionResponse, WorkerStatusRequest,
     WorkerStatusResponse,
 };
 use madsim::buggify::buggify;
@@ -256,5 +256,14 @@ impl WorkerRpcService for WorkerService {
         Ok(Response::new(VersionResponse {
             version: "simulation".to_string(),
         }))
+    }
+
+    async fn set_event_tracing(
+        &self,
+        _request: Request<SetEventTracingRequest>,
+    ) -> Result<Response<()>, Status> {
+        Err(Status::unimplemented(
+            "the simulated worker records no event trace",
+        ))
     }
 }

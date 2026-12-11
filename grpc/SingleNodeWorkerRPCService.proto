@@ -20,6 +20,7 @@ import "google/protobuf/empty.proto";
 service WorkerRPCService {
   rpc StartQuery (StartQueryRequest) returns (StartQueryReply) {}
   rpc StopQuery (StopQueryRequest) returns (google.protobuf.Empty) {}
+  rpc SetEventTracing (SetEventTracingRequest) returns (google.protobuf.Empty) {}
 
   rpc RequestQueryStatus (QueryStatusRequest) returns (QueryStatusReply) {}
   rpc RequestStatus (WorkerStatusRequest) returns (WorkerStatusResponse) {}
@@ -40,6 +41,12 @@ message StartQueryReply {
 
 message StopQueryRequest {
     NES.SerializableQueryId queryId = 1;
+}
+
+// Without a queryId, it turns recording of the event trace on or off for the whole worker.
+message SetEventTracingRequest {
+    NES.SerializableQueryId queryId = 1;
+    bool enabled = 2;
 }
 
 enum QueryState {
