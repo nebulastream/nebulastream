@@ -48,6 +48,7 @@ pub mod database;
 pub mod error;
 mod format;
 pub mod identifier;
+pub mod input_formatter;
 pub mod ml_model;
 pub mod name;
 pub mod query;

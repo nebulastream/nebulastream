@@ -48,6 +48,7 @@
 #include <Catalog.hpp>
 #include <CoordinatorStatement.hpp>
 #include <ErrorHandling.hpp>
+#include <InputFormatterConfigSchemaRegistry.hpp>
 #include <QueryOptimizerConfiguration.hpp>
 
 #include <CatalogConfig.hpp>
@@ -111,6 +112,31 @@ QueryPlacement recordPlacement(const std::unordered_map<Host, std::vector<Logica
         }
     }
     return placement;
+}
+
+std::vector<InputFormatterOption> listInputFormatterOptions(const std::optional<Identifier>& type)
+{
+    const auto& registry = InputFormatterConfigSchemaRegistry::instance();
+    auto names = registry.getRegisteredNames();
+    std::ranges::sort(names);
+    std::vector<InputFormatterOption> options;
+    for (const auto& name : names)
+    {
+        if (type.has_value() and Identifier::parse(name) != *type)
+        {
+            continue;
+        }
+        for (const auto& field : registry.getSchema(name).value())
+        {
+            options.push_back(
+                InputFormatterOption{
+                    .type = name,
+                    .option = fmt::format("{}", field.getFullyQualifiedName()),
+                    .defaultValue = field.getDefaultDescription(),
+                    .description = std::string{field.getDescription()}});
+        }
+    }
+    return options;
 }
 
 /// The sections are always printed in the same order.
@@ -300,6 +326,8 @@ PlanOutput SqlPlanner::plan(const std::string_view sql) const
             [](const DropModelStatement& stmt) -> CoordinatorStatement
             { return PlannedDropModel{.name = stmt.name.getTarget().transform(&Identifier::asCanonicalString)}; },
             [](const ShowVersionStatement& stmt) -> CoordinatorStatement { return PlannedShowVersion{.hostAddr = stmt.host}; },
+            [](const ShowInputFormattersStatement& stmt) -> CoordinatorStatement
+            { return PlannedShowInputFormatters{.options = listInputFormatterOptions(stmt.name)}; },
         },
         std::move(*boundStatement));
 

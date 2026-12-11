@@ -93,6 +93,16 @@ setup() {
   assert_json_equal '[1,1,1]' "$(printf '%s' "$output" | jq -s -c 'map(to_entries[0].value | length)')"
 }
 
+@test "show input formatters lists the built-in types" {
+  run --separate-stderr $NES_REPL -f JSON <<<"SHOW INPUT FORMATTERS; SHOW INPUT FORMATTERS WHERE NAME = 'csv';"
+  [ "$status" -eq 0 ]
+
+  results=$(printf '%s' "$output" | jq -s '.')
+  assert_json_equal '["CSV","JSON"]' "$(echo "$results" | jq -c '[.[0].InputFormatters[].type] | unique')"
+  assert_json_equal '["CSV"]' "$(echo "$results" | jq -c '[.[1].InputFormatters[].type] | unique')"
+  assert_json_equal '1' "$(echo "$results" | jq -c '[.[1].InputFormatters[] | select(.option | endswith("FIELD_DELIMITER"))] | length')"
+}
+
 # The workers are this process, so every one of them reports the build the repl was linked with.
 @test "show version reports the embedded worker build info" {
   run $NES_REPL -f JSON <tests/sql-file-tests/good/show_version.sql

@@ -14,6 +14,7 @@
 
 //! Renders catalog results as fixed-width ASCII tables for the CLI's human-readable output.
 
+use crate::input_formatter::InputFormatterOption;
 use crate::query::{self, query_fragment};
 use crate::source::{logical, physical};
 use crate::statement::{StatementResult, Watched};
@@ -157,6 +158,19 @@ fn query_table(queries: &[query::Model]) -> Table {
     t
 }
 
+fn input_formatter_table(options: &[InputFormatterOption]) -> Table {
+    let mut t = Table::with_headers(["type", "option", "default", "description"]);
+    for option in options {
+        t.row(vec![
+            option.r#type.clone(),
+            option.option.clone(),
+            opt(&option.default_value),
+            option.description.clone(),
+        ]);
+    }
+    t
+}
+
 fn worker_version_table(versions: &[worker::WorkerVersion]) -> Table {
     let mut t = Table::with_headers(["worker", "version", "error"]);
     for reported in versions {
@@ -264,6 +278,7 @@ impl fmt::Display for StatementResult {
             }
             Self::CreatedMlModel(model) => ml_model_table(std::slice::from_ref(model)),
             Self::DroppedMlModels(rows) | Self::MlModels(rows) => ml_model_table(rows),
+            Self::InputFormatters(rows) => input_formatter_table(rows),
         };
         write!(f, "{table}")
     }

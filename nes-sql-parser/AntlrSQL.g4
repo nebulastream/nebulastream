@@ -115,6 +115,7 @@ showSubject: QUERIES #showQueriesSubject
     | LOGICAL SOURCES #showLogicalSourcesSubject
     | PHYSICAL SOURCES (FOR logicalSourceName=strictIdentifier)? #showPhysicalSourcesSubject
     | SINKS #showSinksSubject
+    | INPUT FORMATTERS #showInputFormattersSubject
     | MODELS #showModelsSubject
     | WORKERS #showWorkersSubject
     | VERSION #showVersionSubject;
@@ -628,6 +629,7 @@ WS
 
 
 SINKS: 'SINKS';
+FORMATTERS: 'FORMATTERS' | 'formatters';
 SOURCES: 'SOURCES' | 'sources';
 QUERIES: 'QUERIES' | 'queries';
 WORKERS: 'WORKERS';
