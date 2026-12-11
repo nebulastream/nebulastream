@@ -946,6 +946,7 @@ cc_test(
     srcs = [
         "Config/ClusterConfigTests.cpp",
         "Config/RunPolicyTests.cpp",
+        "Config/TestRootTests.cpp",
     ] + glob(["**/*.hpp", "**/*.h", "**/*.inc"], allow_empty = True),
     local_defines = [
         "PATH_TO_BINARY_DIR=\\\"bazel-systest\\\"",
@@ -957,7 +958,8 @@ cc_test(
     linkopts = [
         "-ldl",
     ],
-    data = glob(["testdata/**"]),
+    # TestRootTests parses the default configuration, which reads the default topology.
+    data = glob(["testdata/**"]) + ["//nes-systests:configs"],
     deps = [
         "//bazel:defines",
         "//grpc",

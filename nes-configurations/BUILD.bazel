@@ -31,6 +31,7 @@ cc_library(
         "src/Configurations/ConfigParsing.cpp",
         "src/Configurations/ConfigResolution.cpp",
         "src/Configurations/InstantiatedConfigValue.cpp",
+        "src/Configurations/Validation/ByteAmountValidation.cpp",
         "src/Configurations/Validation/EndpointValidation.cpp",
     ] + glob(["**/*.hpp", "**/*.h", "**/*.inc"], allow_empty = True),
     linkopts = [

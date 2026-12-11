@@ -47,6 +47,13 @@ LARGE_WORKER_OPTIONS = [
 ]
 
 # Everything that the test files refer to: test data, configurations, stored plans.
+# The configurations (topologies, the disable list), for the systest unit tests that parse the defaults.
+filegroup(
+    name = "configs",
+    srcs = glob(["configs/**"]),
+    visibility = ["//visibility:public"],
+)
+
 filegroup(
     name = "data",
     srcs = glob(
