@@ -334,25 +334,34 @@ nautilus::val<ChainedHashMapEntry*> ChainedHashMapRef::findChain(const HashFunct
 {
     /// Before dereferencing the cache-cold chain, consult the in-map BloomFilter. Without a filter we go
     /// straight to the chain walk, which costs nothing extra: the chains array is nullptr-filled by init().
-    if (bloomFilter and not bloomFilter->mightContain(hash))
+    const auto lookup = [&]
     {
-        return nullptr;
-    }
-    /// Masking happens out here rather than inside the proxy: the mask is a query-compile-time constant, so
-    /// it folds into an immediate instead of costing a load from the map's header on every probe.
-    const auto entryPos = hash & nautilus::val<uint64_t>{ChainedHashMap::calculateMask(config.numberOfBuckets)};
-    return nautilus::invoke(
-        +[](const TupleBuffer* buffer, const uint64_t pos) -> ChainedHashMapEntry*
-        {
-            ChainedHashMap chm = ChainedHashMap::load(*buffer);
-            if (chm.getTotalNumberOfRecords() == 0)
+        /// Masking happens out here rather than inside the proxy: the mask is a query-compile-time constant, so
+        /// it folds into an immediate instead of costing a load from the map's header on every probe.
+        const auto entryPos = hash & nautilus::val<uint64_t>{ChainedHashMap::calculateMask(config.numberOfBuckets)};
+        return nautilus::invoke(
+            +[](const TupleBuffer* buffer, const uint64_t pos) -> ChainedHashMapEntry*
             {
-                return nullptr;
-            }
-            return chm.getChain(pos);
-        },
-        buffer.asArg(),
-        entryPos);
+                ChainedHashMap chm = ChainedHashMap::load(*buffer);
+                if (chm.getTotalNumberOfRecords() == 0)
+                {
+                    return nullptr;
+                }
+                return chm.getChain(pos);
+            },
+            buffer.asArg(),
+            entryPos);
+    };
+    if (not bloomFilter)
+    {
+        return lookup();
+    }
+    nautilus::val<ChainedHashMapEntry*> chain = nullptr;
+    if (bloomFilter->mightContain(hash))
+    {
+        chain = lookup();
+    }
+    return chain;
 }
 
 nautilus::val<ChainedHashMapEntry*>
