@@ -22,14 +22,13 @@
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/UnboundField.hpp>
 #include <Identifiers/Identifier.hpp>
-#include <Identifiers/Identifiers.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Util/Logger/Formatter.hpp>
+#include <Util/ReflectionFwd.hpp>
 
 namespace NES
 {
-class OperatorMapping;
 
 struct Field
 {
@@ -55,16 +54,6 @@ private:
     friend struct WeakField;
 };
 
-namespace detail
-{
-struct ReflectedField
-{
-    OperatorId producedBy = INVALID_OPERATOR_ID;
-    Identifier name;
-    DataType dataType;
-};
-}
-
 template <>
 struct Reflector<Field>
 {
@@ -74,9 +63,6 @@ struct Reflector<Field>
 template <>
 struct Unreflector<Field>
 {
-    using ContextType = std::shared_ptr<OperatorMapping>;
-    std::shared_ptr<OperatorMapping> operatorMapping;
-    explicit Unreflector(ContextType operatorMapping);
     Field operator()(const Reflected& reflected, const ReflectionContext& context) const;
 };
 }

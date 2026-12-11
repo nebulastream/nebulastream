@@ -262,17 +262,13 @@ Reflected Reflector<TypedLogicalOperator<SinkLogicalOperator>>::operator()(
 {
     return context.reflect(
         detail::ReflectedSinkLogicalOperator{
-            .operatorId = op.getId(), .sinkDescriptor = op->getSinkDescriptor(), .sinkName = op->getSinkName()});
-}
-
-Unreflector<TypedLogicalOperator<SinkLogicalOperator>>::Unreflector(ContextType plan) : plan(std::move(plan))
-{
+            .child = op->getChild(), .sinkDescriptor = op->getSinkDescriptor(), .sinkName = op->getSinkName()});
 }
 
 TypedLogicalOperator<SinkLogicalOperator>
 Unreflector<TypedLogicalOperator<SinkLogicalOperator>>::operator()(const Reflected& reflected, const ReflectionContext& context) const
 {
-    auto [id, descriptor, name] = context.unreflect<detail::ReflectedSinkLogicalOperator>(reflected);
+    auto [child, descriptor, name] = context.unreflect<detail::ReflectedSinkLogicalOperator>(reflected);
     if (descriptor.has_value())
     {
         if (descriptor->getSinkName() != name)
@@ -283,13 +279,7 @@ Unreflector<TypedLogicalOperator<SinkLogicalOperator>>::operator()(const Reflect
                 descriptor->getSinkName(),
                 name);
         }
-        auto children = plan->getChildrenFor(id, context);
-        if (children.size() != 1)
-        {
-            throw CannotDeserialize("SinkLogicalOperator requires exactly one child, but got {}", children.size());
-        }
-
-        return SinkLogicalOperator::create(std::move(children.at(0)), descriptor.value());
+        return SinkLogicalOperator::create(std::move(child), descriptor.value());
     }
     throw CannotDeserialize("SinkLogicalOperator requires a sink descriptor, but got none");
 }

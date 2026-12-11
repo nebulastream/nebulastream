@@ -163,23 +163,14 @@ LogicalOperator SelectionLogicalOperator::getChild() const
 Reflected Reflector<TypedLogicalOperator<SelectionLogicalOperator>>::operator()(
     const TypedLogicalOperator<SelectionLogicalOperator>& op, const ReflectionContext& context) const
 {
-    return context.reflect(detail::ReflectedSelectionLogicalOperator{.operatorId = op.getId(), .predicate = op->getPredicate()});
-}
-
-Unreflector<TypedLogicalOperator<SelectionLogicalOperator>>::Unreflector(ContextType operatorMapping) : plan(std::move(operatorMapping))
-{
+    return context.reflect(detail::ReflectedSelectionLogicalOperator{.child = op->getChild(), .predicate = op->getPredicate()});
 }
 
 TypedLogicalOperator<SelectionLogicalOperator>
 Unreflector<TypedLogicalOperator<SelectionLogicalOperator>>::operator()(const Reflected& rfl, const ReflectionContext& context) const
 {
-    auto [id, predicate] = context.unreflect<detail::ReflectedSelectionLogicalOperator>(rfl);
-    auto children = plan->getChildrenFor(id, context);
-    if (children.size() != 1)
-    {
-        throw CannotDeserialize("SelectionLogicalOperator requires exactly one child, but got {}", children.size());
-    }
-    return SelectionLogicalOperator::create(children.at(0), predicate);
+    auto [child, predicate] = context.unreflect<detail::ReflectedSelectionLogicalOperator>(rfl);
+    return SelectionLogicalOperator::create(std::move(child), std::move(predicate));
 }
 }
 

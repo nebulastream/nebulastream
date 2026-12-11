@@ -24,13 +24,22 @@
 #include <Identifiers/Identifier.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
-#include <Serialization/OperatorMapping.hpp> /// NOLINT(misc-include-cleaner)
+#include <Serialization/LogicalOperatorReflection.hpp>
+#include <Util/Reflection.hpp>
 #include <fmt/format.h>
 #include <folly/hash/Hash.h>
-#include <ErrorHandling.hpp>
 
 namespace NES
 {
+namespace
+{
+struct ReflectedField
+{
+    LogicalOperator producedBy;
+    Identifier name;
+    DataType dataType;
+};
+}
 
 Field::Field(const LogicalOperator& producedBy, Identifier name, DataType dataType)
     : producedBy(producedBy->shared_from_this()), name(std::move(name)), dataType(std::move(dataType))
@@ -60,22 +69,13 @@ Identifier Field::getLastName() const
 Reflected Reflector<Field>::operator()(const Field& field, const ReflectionContext& context) const
 {
     return context.reflect(
-        detail::ReflectedField{.producedBy = field.getProducedBy().getId(), .name = field.getLastName(), .dataType = field.getDataType()});
-}
-
-Unreflector<Field>::Unreflector(ContextType operatorMapping) : operatorMapping(std::move(operatorMapping))
-{
+        ReflectedField{.producedBy = field.getProducedBy(), .name = field.getLastName(), .dataType = field.getDataType()});
 }
 
 Field Unreflector<Field>::operator()(const Reflected& reflected, const ReflectionContext& context) const
 {
-    auto [id, name, type] = context.unreflect<detail::ReflectedField>(reflected);
-    auto fromOperatorOpt = operatorMapping->getOperator(id, context);
-    if (!fromOperatorOpt)
-    {
-        throw CannotDeserialize("Could not deserialize Field because operator id {} was not present in context", id);
-    }
-    return Field{*fromOperatorOpt, name, type};
+    auto [producedBy, name, type] = context.unreflect<ReflectedField>(reflected);
+    return Field{producedBy, std::move(name), std::move(type)};
 }
 
 std::ostream& operator<<(std::ostream& os, const Field& field)

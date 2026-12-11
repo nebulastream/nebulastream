@@ -31,7 +31,7 @@
 #include <Schema/Field.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
-#include <Serialization/ReflectedOperator.hpp>
+#include <Serialization/LogicalOperatorReflection.hpp>
 #include <Sources/SourceDescriptor.hpp>
 #include <Traits/TraitSet.hpp>
 #include <Util/DynamicBase.hpp>
@@ -92,7 +92,6 @@ namespace detail
 {
 struct ReflectedSourceDescriptorLogicalOperator
 {
-    OperatorId operatorId{OperatorId::INVALID};
     SourceDescriptor sourceDescriptor;
 };
 }
@@ -106,9 +105,6 @@ struct Reflector<TypedLogicalOperator<SourceDescriptorLogicalOperator>>
 template <>
 struct Unreflector<TypedLogicalOperator<SourceDescriptorLogicalOperator>>
 {
-    using ContextType = std::shared_ptr<ReflectedPlan>;
-    ContextType plan;
-    explicit Unreflector(ContextType plan);
     TypedLogicalOperator<SourceDescriptorLogicalOperator> operator()(const Reflected& rfl, const ReflectionContext& context) const;
 };
 
