@@ -14,18 +14,34 @@
 
 #include <Rules/Semantic/InferModelResolutionRule.hpp>
 
+#include <cstddef>
+#include <memory>
+#include <optional>
 #include <ranges>
 #include <set>
+#include <string>
 #include <string_view>
 #include <typeindex>
 #include <typeinfo>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include <DataTypes/DataType.hpp>
+#include <Functions/ConstantValueLogicalFunction.hpp>
+#include <Functions/LogicalFunction.hpp>
+#include <Functions/ModelLogicalFunction.hpp>
+#include <Functions/OperatorAsScalarLogicalFunction.hpp>
+#include <Functions/UnboundFieldAccessLogicalFunction.hpp>
+#include <Identifiers/Identifier.hpp>
+#include <Operators/EventTimeWatermarkAssignerLogicalOperator.hpp>
 #include <Operators/InferModelLogicalOperator.hpp>
 #include <Operators/InferModelNameLogicalOperator.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
+#include <Operators/ProjectionLogicalOperator.hpp>
+#include <Operators/SelectionLogicalOperator.hpp>
+#include <Operators/Windows/JoinLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Rules/Barriers/SemanticAnalysisBarrier.hpp>
 #include <Rules/PlanVisitor.hpp>
@@ -33,13 +49,134 @@
 #include <Rules/Semantic/LogicalSourceExpansionRule.hpp>
 #include <Rules/Semantic/SinkBindingRule.hpp>
 #include <Rules/Semantic/TypeInferenceRule.hpp>
+#include <Util/PlanRenderer.hpp>
 #include <Catalog.hpp>
 #include <ErrorHandling.hpp>
+#include <Model.hpp>
+#include <OperatorsAsScalarFunctionsRegistry.hpp>
 #include <PlanRuleRegistry.hpp>
 
 namespace NES
 {
+namespace
+{
+RegisteredModel resolveModelArgument(const LogicalFunction& argument, const std::shared_ptr<Catalog>& catalog)
+{
+    if (const auto resolved = argument.tryGetAs<ModelLogicalFunction>())
+    {
+        return resolved.value()->getModel();
+    }
+    PRECONDITION(catalog != nullptr, "Catalog is required to resolve INFER_MODEL");
 
+    if (const auto unbound = argument.tryGetAs<UnboundFieldAccessLogicalFunction>())
+    {
+        return catalog->getModel(unbound.value()->getFieldName().asCanonicalString());
+    }
+
+    if (const auto constant = argument.tryGetAs<ConstantValueLogicalFunction>())
+    {
+        const auto dataType = constant.value()->getDataType();
+        const auto rawValue = constant.value()->getConstantValue();
+        std::optional<std::string> literalName;
+        if (dataType.isType(DataType::Type::UNDEFINED) && rawValue.size() >= 2U && rawValue.front() == '\'' && rawValue.back() == '\'')
+        {
+            literalName = rawValue.substr(1U, rawValue.size() - 2U);
+        }
+        else if (dataType.isType(DataType::Type::VARSIZED) && !dataType.nullable)
+        {
+            literalName = rawValue;
+        }
+        if (literalName.has_value())
+        {
+            try
+            {
+                return catalog->getModel(*literalName);
+            }
+            catch (const Exception& e)
+            {
+                if (e.code() == ErrorCode::UnknownModelName)
+                {
+                    if (const auto parsed = Identifier::tryParse(*literalName); parsed && parsed->asCanonicalString() != *literalName)
+                    {
+                        return catalog->getModel(parsed->asCanonicalString());
+                    }
+                }
+                throw;
+            }
+        }
+    }
+
+    throw InvalidQuerySyntax("INFER_MODEL first argument must be a model name, got '{}'", argument.explain(ExplainVerbosity::Short));
+}
+
+LogicalFunction resolveExpression(
+    const LogicalFunction& function, const std::shared_ptr<Catalog>& catalog, std::unordered_map<LogicalFunction, LogicalFunction>& memo)
+{
+    if (const auto cached = memo.find(function); cached != memo.end())
+    {
+        return cached->second;
+    }
+
+    if (const auto call = function.tryGetAs<OperatorAsScalarLogicalFunction>(); call && call.value()->getFunctionName() == "INFER_MODEL")
+    {
+        const auto& args = call.value()->getArguments();
+        if (args.empty())
+        {
+            throw InvalidQuerySyntax("INFER_MODEL requires a model name argument");
+        }
+        const auto model = resolveModelArgument(args.front(), catalog);
+        if (model.getSchema().outputs.size() != 1U)
+        {
+            throw InvalidQuerySyntax(
+                "Model '{}' has {} output fields; scalar INFER_MODEL requires a model with exactly 1 output field",
+                model.getName(),
+                model.getSchema().outputs.size());
+        }
+        if (args.size() - 1U != model.getSchema().inputs.size())
+        {
+            throw InvalidQuerySyntax(
+                "Model '{}' expects {} input arguments, got {}", model.getName(), model.getSchema().inputs.size(), args.size() - 1U);
+        }
+
+        const bool wasAlreadyResolved = args.front().tryGetAs<ModelLogicalFunction>().has_value();
+        std::vector<LogicalFunction> resolvedArgs;
+        resolvedArgs.reserve(args.size());
+        resolvedArgs.push_back(wasAlreadyResolved ? args.front() : LogicalFunction{ModelLogicalFunction{model}});
+        bool changed = !wasAlreadyResolved;
+        for (size_t i = 1U; i < args.size(); ++i)
+        {
+            auto resolvedArg = resolveExpression(args.at(i), catalog, memo);
+            changed |= (resolvedArg != args.at(i));
+            resolvedArgs.push_back(std::move(resolvedArg));
+        }
+
+        LogicalFunction resolved = changed
+            ? LogicalFunction{OperatorAsScalarLogicalFunction{call.value()->getFunctionName(), std::move(resolvedArgs)}}
+            : function;
+        memo.emplace(function, resolved);
+        return resolved;
+    }
+
+    const auto children = function.getChildren();
+    if (children.empty())
+    {
+        memo.emplace(function, function);
+        return function;
+    }
+    std::vector<LogicalFunction> resolvedChildren;
+    resolvedChildren.reserve(children.size());
+    bool changed = false;
+    for (const auto& child : children)
+    {
+        auto resolvedChild = resolveExpression(child, catalog, memo);
+        changed |= (resolvedChild != child);
+        resolvedChildren.push_back(std::move(resolvedChild));
+    }
+    LogicalFunction resolved = changed ? LogicalFunction{function.withChildren(resolvedChildren)} : function;
+    memo.emplace(function, resolved);
+    return resolved;
+}
+}
 
 LogicalPlan InferModelResolutionRule::apply(const LogicalPlan& queryPlan) const
 {
@@ -56,6 +193,94 @@ LogicalPlan InferModelResolutionRule::apply(const LogicalPlan& queryPlan) const
                 return LogicalOperator{
                     TypedLogicalOperator<InferModelLogicalOperator>{catalog->getModel(modelName), std::move(children.at(0))}};
             }
+
+            std::unordered_map<LogicalFunction, LogicalFunction> memo;
+            if (const auto projection = op.tryGetAs<ProjectionLogicalOperator>())
+            {
+                PRECONDITION(children.size() == 1U, "Expected ProjectionLogicalOperator to have one child");
+                const auto& entries = projection.value()->getUnboundProjections();
+                std::vector<ProjectionLogicalOperator::UnboundProjection> rewritten;
+                rewritten.reserve(entries.size());
+                bool changed = false;
+                for (const auto& [name, expression] : entries)
+                {
+                    auto rewrittenExpr = resolveExpression(expression, catalog, memo);
+                    auto outputName = name;
+                    if (const auto unresolvedCall = expression.tryGetAs<OperatorAsScalarLogicalFunction>(); unresolvedCall
+                        && !unresolvedCall.value()->tryGetOutputName().has_value()
+                        && name.asCanonicalString().starts_with("__OPERATOR_OUTPUT_"))
+                    {
+                        outputName = rewrittenExpr.getAs<OperatorAsScalarLogicalFunction>()->getOutputName();
+                    }
+                    changed |= (outputName != name) || (rewrittenExpr != expression);
+                    rewritten.emplace_back(std::move(outputName), std::move(rewrittenExpr));
+                }
+                if (changed)
+                {
+                    return LogicalOperator{ProjectionLogicalOperator::create(
+                                               std::move(children.at(0)),
+                                               std::move(rewritten),
+                                               ProjectionLogicalOperator::Asterisk{projection.value()->hasAsterisk()})
+                                               .withTraitSet(op.getTraitSet())};
+                }
+            }
+            else if (const auto selection = op.tryGetAs<SelectionLogicalOperator>())
+            {
+                PRECONDITION(children.size() == 1U, "Expected SelectionLogicalOperator to have one child");
+                const auto predicate = selection.value()->getPredicate();
+                auto rewrittenPredicate = resolveExpression(predicate, catalog, memo);
+                if (rewrittenPredicate != predicate)
+                {
+                    return LogicalOperator{SelectionLogicalOperator::create(std::move(children.at(0)), std::move(rewrittenPredicate))
+                                               .withTraitSet(op.getTraitSet())};
+                }
+            }
+            else if (const auto join = op.tryGetAs<JoinLogicalOperator>())
+            {
+                PRECONDITION(children.size() == 2U, "Expected JoinLogicalOperator to have two children");
+                const auto joinFunction = join.value()->getJoinFunction();
+                auto rewrittenJoinFunction = resolveExpression(joinFunction, catalog, memo);
+                if (rewrittenJoinFunction != joinFunction)
+                {
+                    return LogicalOperator{JoinLogicalOperator::create(
+                                               {std::move(children.at(0)), std::move(children.at(1))},
+                                               std::move(rewrittenJoinFunction),
+                                               join.value()->getWindowType(),
+                                               join.value()->getJoinType(),
+                                               join.value()->getJoinTimeCharacteristics())
+                                               .withTraitSet(op.getTraitSet())};
+                }
+            }
+            else if (const auto watermark = op.tryGetAs<EventTimeWatermarkAssignerLogicalOperator>())
+            {
+                PRECONDITION(children.size() == 1U, "Expected EventTimeWatermarkAssignerLogicalOperator to have one child");
+                const auto onField = watermark.value()->getOnField();
+                auto rewrittenOnField = resolveExpression(onField, catalog, memo);
+                if (rewrittenOnField != onField)
+                {
+                    return LogicalOperator{EventTimeWatermarkAssignerLogicalOperator::create(
+                                               std::move(children.at(0)), std::move(rewrittenOnField), watermark.value()->getUnit())
+                                               .withTraitSet(op.getTraitSet())};
+                }
+            }
+            else if (const auto configured = findOperatorAsScalarFunction(op))
+            {
+                PRECONDITION(children.size() == 1U, "Expected operator as scalar function '{}' to have one child", configured->name);
+                std::vector<LogicalFunction> rewrittenArgs;
+                rewrittenArgs.reserve(configured->arguments.size());
+                bool changed = false;
+                for (const auto& arg : configured->arguments)
+                {
+                    auto rewrittenArg = resolveExpression(arg, catalog, memo);
+                    changed |= (rewrittenArg != arg);
+                    rewrittenArgs.push_back(std::move(rewrittenArg));
+                }
+                if (changed)
+                {
+                    return configured->definition.createOperator(std::move(children.at(0)), rewrittenArgs).withTraitSet(op.getTraitSet());
+                }
+            }
+
             return op.withChildren(std::move(children));
         }};
 
