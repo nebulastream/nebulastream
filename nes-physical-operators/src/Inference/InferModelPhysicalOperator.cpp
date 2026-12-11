@@ -47,7 +47,8 @@ namespace NES::detail
 
 /// Per-operator pool of inference runtimes, one per worker thread. Owns the
 /// compiled model (for deferred init at setup) and the thread-local runtime
-/// vector.
+/// vector. The runtimes share one backend model (one set of weights); runtime i
+/// belongs to worker thread i.
 struct ThreadLocalRuntimeWrapper
 {
     explicit ThreadLocalRuntimeWrapper(CompiledModel model) : model(std::move(model)) { }
@@ -55,12 +56,7 @@ struct ThreadLocalRuntimeWrapper
     void setup(size_t numThreads)
     {
         wrappers.clear();
-        wrappers.reserve(numThreads);
-        for (size_t i = 0; i < numThreads; ++i)
-        {
-            wrappers.emplace_back();
-            wrappers.back().setup(model);
-        }
+        wrappers = InferenceRuntime::createPerWorker(model, numThreads);
     }
 
     [[nodiscard]] InferenceRuntime& getHandle(WorkerThreadId thread) { return wrappers[thread.getRawValue() % wrappers.size()]; }

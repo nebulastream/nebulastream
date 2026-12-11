@@ -32,9 +32,9 @@ namespace
 
 /// OpenVINO is the only backend today. Additional backends plug in by
 /// implementing `RuntimeBackend` and being selected here.
-std::unique_ptr<RuntimeBackend> createRuntimeBackend()
+std::vector<std::unique_ptr<RuntimeBackend>> createRuntimeBackends(const CompiledModel& model, size_t workers)
 {
-    return std::make_unique<OpenVinoRuntimeBackend>();
+    return OpenVinoRuntimeBackend::createPerWorker(model, workers);
 }
 
 }
@@ -52,14 +52,30 @@ InferenceRuntime::~InferenceRuntime() = default;
 InferenceRuntime::InferenceRuntime(InferenceRuntime&&) noexcept = default;
 InferenceRuntime& InferenceRuntime::operator=(InferenceRuntime&&) noexcept = default;
 
+std::vector<InferenceRuntime> InferenceRuntime::createPerWorker(const CompiledModel& model, size_t workers)
+{
+    auto backends = createRuntimeBackends(model, workers);
+    std::vector<InferenceRuntime> runtimes(backends.size());
+    for (size_t worker = 0; worker < backends.size(); ++worker)
+    {
+        runtimes[worker].attach(std::move(backends[worker]));
+    }
+    return runtimes;
+}
+
 void InferenceRuntime::setup(const CompiledModel& model)
 {
-    impl->backend = createRuntimeBackend();
-    auto metadata = impl->backend->setup(model);
+    attach(std::move(createRuntimeBackends(model, 1).front()));
+}
 
-    this->inputShape = std::move(metadata.inputShape);
+void InferenceRuntime::attach(std::unique_ptr<RuntimeBackend> backend)
+{
+    impl->backend = std::move(backend);
+    const auto& metadata = impl->backend->getMetadata();
+
+    this->inputShape = metadata.inputShape;
     this->nDim = metadata.nDim;
-    this->functionName = std::move(metadata.functionName);
+    this->functionName = metadata.functionName;
 
     /// NOLINTNEXTLINE(modernize-avoid-c-arrays) dynamic byte buffer requires array form
     this->inputData = std::make_unique<std::byte[]>(metadata.inputSize);

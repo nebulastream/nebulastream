@@ -28,6 +28,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 #include <openvino/core/model.hpp>
 #include <openvino/core/shape.hpp>
@@ -42,14 +43,19 @@ namespace NES
 
 namespace
 {
+/// Property of the patched CPU plugin (ov::intel_cpu::caller_thread_graphs, not in the public headers).
+constexpr auto CallerThreadGraphs = "CPU_CALLER_THREAD_GRAPHS";
+
 /// Process-wide OpenVINO runtime: one `ov::Core` and the models read from it, behind one
 /// lock. The core, its cache, and the mutex share a single lifetime and are torn down together at process exit.
 ///
-/// Every worker thread running the same operator calls `setup` with the same model, and `read_model` takes seconds
-/// for a large one, so the parsed model is cached and reused across threads.
+/// `read_model` takes seconds for a large model, and every operator that uses the model needs it, so the parsed model
+/// is cached and reused.
 ///
-/// Each worker thread still compiles its own model: a compiled model holds one graph per stream and an inference
-/// locks its graph, so worker threads sharing one compiled model would run their inferences one after another.
+/// An operator compiles its model once for all its worker threads. `CPU_CALLER_THREAD_GRAPHS` (a NES patch to the CPU
+/// plugin, see vcpkg/vcpkg-registry/ports/openvino/caller-thread-graphs.patch) makes the compiled model hold one graph
+/// per worker thread. The graphs share the repacked weights, and each infer request keeps the graph it got when it was
+/// created and runs on the calling thread, so the worker threads run their inferences in parallel.
 class OpenVinoRuntime
 {
 public:
@@ -59,16 +65,18 @@ public:
         return runtime;
     }
 
-    ov::CompiledModel compile(const CompiledModel& model)
+    ov::CompiledModel compile(const CompiledModel& model, size_t workers)
     {
         const std::scoped_lock lock(mutex);
         /// Without pinning disabled, OpenVINO pins every worker thread that runs an inference to the same core.
+        /// LATENCY gives the single stream that CPU_CALLER_THREAD_GRAPHS requires.
         return core.compile_model(
             getOrRead(model),
             "CPU",
             ov::hint::execution_mode(ov::hint::ExecutionMode::ACCURACY),
             ov::hint::performance_mode(ov::hint::PerformanceMode::LATENCY),
-            ov::hint::enable_cpu_pinning(false));
+            ov::hint::enable_cpu_pinning(false),
+            std::pair<std::string, ov::Any>{CallerThreadGraphs, static_cast<int32_t>(workers)});
     }
 
 private:
@@ -130,25 +138,40 @@ private:
 };
 }
 
-RuntimeMetadata OpenVinoRuntimeBackend::setup(const CompiledModel& model)
+std::vector<std::unique_ptr<RuntimeBackend>> OpenVinoRuntimeBackend::createPerWorker(const CompiledModel& model, size_t workers)
 {
-    compiledModel = OpenVinoRuntime::instance().compile(model);
-
-    inferRequest = compiledModel.create_infer_request();
-    inputElementType = compiledModel.input(0).get_element_type();
-    inputShape = compiledModel.input(0).get_shape();
-    outputElementType = compiledModel.output(0).get_element_type();
-    outputShape = compiledModel.output(0).get_shape();
-    /// When other element types are supported, use inputElementType.size()/outputElementType.size() instead of sizeof(float).
-    requiredInputSize = sizeof(float) * ov::shape_size(inputShape);
-    requiredOutputSize = sizeof(float) * ov::shape_size(outputShape);
-
-    return RuntimeMetadata{
+    PRECONDITION(workers > 0, "An inference operator needs at least one worker thread");
+    auto compiledModel = std::make_shared<ov::CompiledModel>(OpenVinoRuntime::instance().compile(model, workers));
+    const RuntimeMetadata metadata{
         .inputShape = model.getInputShape(),
         .nDim = model.getNDim(),
         .functionName = model.getFunctionName(),
         .inputSize = model.inputSize(),
         .outputSize = model.outputSize()};
+
+    /// OpenVINO gives each new infer request the graph with the fewest requests, lowest index first, so creating the
+    /// requests in worker order binds the request of worker i to graph i.
+    std::vector<std::unique_ptr<RuntimeBackend>> backends;
+    backends.reserve(workers);
+    for (size_t worker = 0; worker < workers; ++worker)
+    {
+        backends.push_back(std::make_unique<OpenVinoRuntimeBackend>(compiledModel, metadata));
+    }
+    return backends;
+}
+
+OpenVinoRuntimeBackend::OpenVinoRuntimeBackend(std::shared_ptr<ov::CompiledModel> compiledModel, RuntimeMetadata metadata)
+    : compiledModel(std::move(compiledModel))
+    , inferRequest(this->compiledModel->create_infer_request())
+    , metadata(std::move(metadata))
+    , inputElementType(this->compiledModel->input(0).get_element_type())
+    , inputShape(this->compiledModel->input(0).get_shape())
+    , outputElementType(this->compiledModel->output(0).get_element_type())
+    , outputShape(this->compiledModel->output(0).get_shape())
+    /// When other element types are supported, use inputElementType.size()/outputElementType.size() instead of sizeof(float).
+    , requiredInputSize(sizeof(float) * ov::shape_size(inputShape))
+    , requiredOutputSize(sizeof(float) * ov::shape_size(outputShape))
+{
 }
 
 void OpenVinoRuntimeBackend::infer(std::byte* inputBuffer, size_t inputBufferSize, std::byte* outputBuffer, size_t outputBufferSize)

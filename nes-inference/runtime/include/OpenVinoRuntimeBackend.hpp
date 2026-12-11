@@ -15,6 +15,8 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
+#include <vector>
 #include <openvino/core/shape.hpp>
 #include <openvino/core/type/element_type.hpp>
 #include <openvino/runtime/compiled_model.hpp>
@@ -27,18 +29,28 @@ namespace NES
 class OpenVinoRuntimeBackend final : public RuntimeBackend
 {
 public:
-    RuntimeMetadata setup(const CompiledModel& model) override;
+    /// Compiles `model` once, with one OpenVINO graph per worker thread (`CPU_CALLER_THREAD_GRAPHS`), and returns one
+    /// backend per worker thread. Backend i owns the infer request bound to graph i, so the worker threads share the
+    /// model's weights but never wait for each other's inferences.
+    static std::vector<std::unique_ptr<RuntimeBackend>> createPerWorker(const CompiledModel& model, size_t workers);
+
+    OpenVinoRuntimeBackend(std::shared_ptr<ov::CompiledModel> compiledModel, RuntimeMetadata metadata);
+
+    [[nodiscard]] const RuntimeMetadata& getMetadata() const override { return metadata; }
+
     void infer(std::byte* inputBuffer, size_t inputBufferSize, std::byte* outputBuffer, size_t outputBufferSize) override;
 
 private:
-    /// Owned by this worker thread alone, so its inferences never wait on another thread's (see `OpenVinoRuntime`).
-    ov::CompiledModel compiledModel;
+    /// Shared by the backends of all worker threads for this model; keeps the graphs alive until the last one goes.
+    std::shared_ptr<ov::CompiledModel> compiledModel;
+    /// Used by one worker thread alone. OpenVINO binds it to one graph of `compiledModel` for its whole life.
     ov::InferRequest inferRequest;
+    RuntimeMetadata metadata;
     ov::element::Type inputElementType;
     ov::Shape inputShape;
     ov::element::Type outputElementType;
     ov::Shape outputShape;
-    /// Byte sizes the model's own shape/dtype imply, computed once in `setup` and
+    /// Byte sizes the model's own shape/dtype imply, computed once in the constructor and
     /// checked against the caller's buffers on every `infer`.
     size_t requiredInputSize = 0;
     size_t requiredOutputSize = 0;

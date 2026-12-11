@@ -30,12 +30,14 @@ struct RuntimeMetadata
     size_t outputSize = 0;
 };
 
+/// One worker thread's handle on a model. A backend creates one per worker thread for a model at once
+/// (see `OpenVinoRuntimeBackend::createPerWorker`), so the handles can share what a model needs only once.
 class RuntimeBackend
 {
 public:
     virtual ~RuntimeBackend() = default;
 
-    virtual RuntimeMetadata setup(const CompiledModel& model) = 0;
+    [[nodiscard]] virtual const RuntimeMetadata& getMetadata() const = 0;
     virtual void infer(std::byte* inputBuffer, size_t inputBufferSize, std::byte* outputBuffer, size_t outputBufferSize) = 0;
 };
 }

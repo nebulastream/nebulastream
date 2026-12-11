@@ -20,6 +20,7 @@
 #include <filesystem>
 #include <numeric>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -77,8 +78,7 @@ std::vector<float> ascending(size_t count)
 
 }
 
-/// `setup` caches compiled models process-wide so worker threads sharing one model do not
-/// each pay the OpenVINO compile. Two runtimes over the same model must still infer
+/// `setup` caches the parsed model process-wide. Two runtimes over the same model must still infer
 /// independently and correctly — the second one takes the cached path.
 TEST(InferenceRuntimeTest, RepeatedSetupOfSameModelStaysCorrect)
 {
@@ -122,6 +122,56 @@ TEST(InferenceRuntimeTest, DifferentModelsDoNotShareACacheEntry)
 
     /// And back again: the identity model must not have been displaced by the reduction one.
     EXPECT_EQ(runInference(*identity, input), input);
+}
+
+/// The runtimes of `createPerWorker` share one compiled model but must not share their graphs' buffers: every worker
+/// thread infers its own input at the same time as the others and must get its own output back.
+TEST(InferenceRuntimeTest, PerWorkerRuntimesInferInParallel)
+{
+    if (!inferenceEnabled())
+    {
+        GTEST_SKIP() << "OpenVINO import unavailable in this environment";
+    }
+
+    auto identity = load("tiny_identity.onnx");
+    ASSERT_TRUE(identity.has_value()) << identity.error();
+
+    constexpr size_t Workers = 4;
+    constexpr size_t Rounds = 200;
+    auto runtimes = InferenceRuntime::createPerWorker(*identity, Workers);
+    ASSERT_EQ(runtimes.size(), Workers);
+
+    std::vector<size_t> mismatches(Workers, 0);
+    std::vector<std::thread> threads;
+    for (size_t worker = 0; worker < Workers; ++worker)
+    {
+        threads.emplace_back(
+            [&, worker]
+            {
+                auto& runtime = runtimes[worker];
+                for (size_t round = 0; round < Rounds; ++round)
+                {
+                    auto input = ascending(100);
+                    for (auto& value : input)
+                    {
+                        value += static_cast<float>((worker * Rounds) + round) * 1000.0F;
+                    }
+                    std::memcpy(runtime.getInputData(), input.data(), input.size() * sizeof(float));
+                    runtime.infer();
+                    std::vector<float> output(runtime.getOutputSize() / sizeof(float));
+                    std::memcpy(output.data(), runtime.getOutputData(), runtime.getOutputSize());
+                    if (output != input)
+                    {
+                        ++mismatches[worker];
+                    }
+                }
+            });
+    }
+    for (auto& thread : threads)
+    {
+        thread.join();
+    }
+    EXPECT_EQ(mismatches, std::vector<size_t>(Workers, 0));
 }
 
 }

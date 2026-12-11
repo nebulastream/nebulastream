@@ -23,6 +23,7 @@
 
 namespace NES
 {
+class RuntimeBackend;
 
 /// Wraps the inference runtime. Owns the compiled model, its input/output byte
 /// buffers and the cached function handle. One wrapper is consumed by exactly
@@ -39,8 +40,12 @@ public:
     InferenceRuntime(InferenceRuntime&&) noexcept;
     InferenceRuntime& operator=(InferenceRuntime&&) noexcept;
 
-    /// Create the runtime session from the compiled model and allocate the input
-    /// and output byte buffers. Must be called exactly once.
+    /// One runtime per worker thread for one model. The backend compiles the model once for all of them, so the
+    /// worker threads share its weights; runtime i is meant for worker thread i.
+    static std::vector<InferenceRuntime> createPerWorker(const CompiledModel& model, size_t workers);
+
+    /// Create a single runtime session from the compiled model and allocate the input
+    /// and output byte buffers. Must be called exactly once. Same as `createPerWorker(model, 1)`.
     void setup(const CompiledModel& model);
 
     /// Run inference: read from the owned input buffer, write into the owned output buffer.
@@ -57,6 +62,9 @@ public:
     [[nodiscard]] size_t getOutputSize() const { return outputSize; }
 
 private:
+    /// Take over a backend and allocate the input and output buffers its model needs.
+    void attach(std::unique_ptr<RuntimeBackend> backend);
+
     struct Impl;
     std::unique_ptr<Impl> impl;
 

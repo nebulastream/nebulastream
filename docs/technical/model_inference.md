@@ -154,15 +154,22 @@ IR stays portable across heterogeneous workers.
 
 `InferModelPhysicalOperator` owns a `ThreadLocalRuntimeWrapper` (a
 `shared_ptr` for pointer stability). At pipeline setup, the wrapper
-allocates one `InferenceRuntime` per worker thread, each of which:
+calls `InferenceRuntime::createPerWorker`, which:
 
-- Obtains an `ov::CompiledModel` for the model. The first thread to ask reads the
-  IR through the process-wide `ov::Core`, reshapes it to the model's input shape
-  and compiles it for the `CPU` device with `ACCURACY` execution mode and
-  `LATENCY` performance hint; the result is cached process-wide, keyed by the IR
-  payload and shape, so the remaining threads reuse it instead of recompiling.
-- Creates its own `ov::InferRequest` from that compiled model.
-- Allocates I/O byte buffers sized from the model's signature.
+- Reads the IR through the process-wide `ov::Core` and reshapes it to the model's
+  input shape. The parsed model is cached process-wide, keyed by the IR payload, so
+  other operators with the same model do not read it again.
+- Compiles it once for the operator, for the `CPU` device with `ACCURACY` execution
+  mode, `LATENCY` performance hint and `CPU_CALLER_THREAD_GRAPHS` set to the number
+  of worker threads. This property comes from a NES patch to the CPU plugin
+  (`vcpkg/vcpkg-registry/ports/openvino/caller-thread-graphs.patch`): the compiled
+  model holds one graph per worker thread, and the graphs share one copy of the
+  repacked weights.
+- Creates one `InferenceRuntime` per worker thread. Each has its own
+  `ov::InferRequest`, which OpenVINO binds to one graph for its whole life (request
+  i to graph i), and its own I/O byte buffers sized from the model's signature.
+  Worker thread i uses runtime i, so inferences of different worker threads never
+  wait for each other, and each runs on the calling worker thread.
 
 Per record, the operator:
 
@@ -206,15 +213,16 @@ this is the most obvious place to optimize next.
 |----------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------|
 | device `CPU`                           | No GPU/NPU targets. The vcpkg OpenVINO port is built with the `cpu` and `ir` features only.                                           |
 | `ExecutionMode::ACCURACY`              | OpenVINO will not trade numerical accuracy for speed (no implicit bf16/fp16 downcasting on capable CPUs).                             |
-| `PerformanceMode::LATENCY`             | Optimizes single-request latency rather than throughput; combined with one `InferRequest` per worker thread, NES owns the parallelism. |
-| shared `ov::Core` behind a mutex       | Model loading is serialized across worker threads, and compiled models are cached so each distinct model is compiled once per process. Only setup is affected — `infer()` runs unsynchronized. |
+| `PerformanceMode::LATENCY`             | Optimizes single-request latency rather than throughput and gives the single stream that `CPU_CALLER_THREAD_GRAPHS` requires; combined with one `InferRequest` per worker thread, NES owns the parallelism. |
+| `CPU_CALLER_THREAD_GRAPHS` = worker threads | One compiled model per operator with one graph per worker thread; weights exist once per operator, while activations and scratch memory exist once per worker thread. |
+| shared `ov::Core` behind a mutex       | Model loading and compiling are serialized across operators, and parsed models are cached so each distinct IR is read once per process. Only setup is affected — `infer()` runs unsynchronized. |
 
 ### Other operational caveats
 
 - Conversion is not cached. Registering the same model file twice under
-  different names runs `ovc` twice. Compilation *is* cached, but only within a
-  process and for the process lifetime — the cache has no eviction, so a worker
-  that loads many distinct models keeps every compiled model alive.
+  different names runs `ovc` twice. Each inference operator compiles its own model,
+  so two queries with the same model hold two copies of its weights. The parsed
+  model is cached within a process for as long as the model's payload is alive.
 - `ovc` is version-pinned (see `expectedOpenVinoVersion`) and its
   `--version` output is checked at startup; a mismatch disables model
   import.
@@ -232,4 +240,5 @@ this is the most obvious place to optimize next.
 - **`ov::Core`** — the OpenVINO runtime entry point: reads IR, compiles a
   model for a device, and owns the plugin registry. NES keeps one per process.
 - **`ov::InferRequest`** — a single executable instance of a compiled model
-  with its own state. NES holds one per worker thread.
+  with its own state. NES holds one per worker thread and operator; with
+  `CPU_CALLER_THREAD_GRAPHS` each one runs on its own graph.
