@@ -48,16 +48,16 @@ TEST_F(CosSimLogicalFunctionTest, InfersFloat64AndNullabilityForVarsizedInputs)
     const ConstantValueLogicalFunction nonNullVec{DataType{DataType::Type::VARSIZED, DataType::NULLABLE::NOT_NULLABLE}, "@@@@"};
     const ConstantValueLogicalFunction nullableVec{DataType{DataType::Type::VARSIZED, DataType::NULLABLE::IS_NULLABLE}, "@@@@"};
 
-    const auto nonNullResult = CosSimLogicalFunction{nonNullVec, nonNullVec}.withInferredDataType(emptySchema);
+    const auto nonNullResult = LogicalFunction{CosSimLogicalFunction{nonNullVec, nonNullVec}}.withInferredDataType(emptySchema);
     EXPECT_EQ(nonNullResult.getDataType(), (DataType{DataType::Type::FLOAT64, DataType::NULLABLE::NOT_NULLABLE}));
 
-    const auto rightNullResult = CosSimLogicalFunction{nonNullVec, nullableVec}.withInferredDataType(emptySchema);
+    const auto rightNullResult = LogicalFunction{CosSimLogicalFunction{nonNullVec, nullableVec}}.withInferredDataType(emptySchema);
     EXPECT_EQ(rightNullResult.getDataType(), (DataType{DataType::Type::FLOAT64, DataType::NULLABLE::IS_NULLABLE}));
 
-    const auto leftNullResult = CosSimLogicalFunction{nullableVec, nonNullVec}.withInferredDataType(emptySchema);
+    const auto leftNullResult = LogicalFunction{CosSimLogicalFunction{nullableVec, nonNullVec}}.withInferredDataType(emptySchema);
     EXPECT_EQ(leftNullResult.getDataType(), (DataType{DataType::Type::FLOAT64, DataType::NULLABLE::IS_NULLABLE}));
 
-    const auto bothNullResult = CosSimLogicalFunction{nullableVec, nullableVec}.withInferredDataType(emptySchema);
+    const auto bothNullResult = LogicalFunction{CosSimLogicalFunction{nullableVec, nullableVec}}.withInferredDataType(emptySchema);
     EXPECT_EQ(bothNullResult.getDataType(), (DataType{DataType::Type::FLOAT64, DataType::NULLABLE::IS_NULLABLE}));
 }
 
@@ -79,9 +79,11 @@ TEST_F(CosSimLogicalFunctionTest, ThrowsForInvalidInputsAndArity)
     const ConstantValueLogicalFunction numInput{DataType{DataType::Type::FLOAT64, DataType::NULLABLE::NOT_NULLABLE}, "1.0"};
 
     ASSERT_EXCEPTION_ERRORCODE(
-        (std::ignore = CosSimLogicalFunction{vecInput, numInput}.withInferredDataType(emptySchema)), ErrorCode::CannotInferStamp);
+        (std::ignore = LogicalFunction{CosSimLogicalFunction{vecInput, numInput}}.withInferredDataType(emptySchema)),
+        ErrorCode::CannotInferStamp);
     ASSERT_EXCEPTION_ERRORCODE(
-        (std::ignore = CosSimLogicalFunction{numInput, vecInput}.withInferredDataType(emptySchema)), ErrorCode::CannotInferStamp);
+        (std::ignore = LogicalFunction{CosSimLogicalFunction{numInput, vecInput}}.withInferredDataType(emptySchema)),
+        ErrorCode::CannotInferStamp);
 
     ASSERT_EXCEPTION_ERRORCODE(
         (std::ignore = CosSimLogicalFunction::createCOSINE_SIMILARITY(LogicalFunctionRegistryArguments{.children = {}})),
