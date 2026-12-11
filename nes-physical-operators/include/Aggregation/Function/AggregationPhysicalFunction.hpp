@@ -22,6 +22,7 @@
 #include <Interface/Record.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
+#include <CompilationContext.hpp>
 #include <ExecutionContext.hpp>
 #include <val_bool.hpp>
 #include <val_concepts.hpp>
@@ -46,6 +47,8 @@ class AggregationPhysicalFunction
 public:
     AggregationPhysicalFunction(
         DataType inputType, DataType resultType, PhysicalFunction inputFunction, Record::RecordFieldIdentifier resultFieldIdentifier);
+
+    virtual void setup(CompilationContext&) { }
 
     /// Adds the incoming record to the existing aggregation state
     virtual void lift(
