@@ -30,3 +30,6 @@ services:
       LSAN_OPTIONS: ${LSAN_OPTIONS:-}
       TSAN_OPTIONS: ${TSAN_OPTIONS:-}
       UBSAN_OPTIONS: ${UBSAN_OPTIONS:-}
+    # Bounds the connector's send buffer, as the harness runs here; Link.stall in conntest_runner/link.py says why.
+    sysctls:
+      net.ipv4.tcp_wmem: "4096 65536 65536"
