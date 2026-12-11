@@ -54,6 +54,7 @@
 #include <Functions/ComparisonFunctions/LessLogicalFunction.hpp>
 #include <Functions/ConcatLogicalFunction.hpp>
 #include <Functions/ConstantValueLogicalFunction.hpp>
+#include <Functions/ConstructTypeLogicalFunction.hpp>
 #include <Functions/LogicalFunction.hpp>
 #include <Functions/LogicalFunctionProvider.hpp>
 #include <Functions/UnboundFieldAccessLogicalFunction.hpp>
@@ -1373,23 +1374,45 @@ void AntlrSQLQueryPlanCreator::exitFunctionCall(AntlrSQLParser::FunctionCallCont
             break;
         default:
             helpers.top().hasUnnamedAggregation = false;
-            /// Check if the function is a constructor for a datatype
-            if (const auto dataType = DataTypeProvider::tryProvideDataType(funcName); dataType.has_value())
+            /// Check if the function is a constructor for a datatype.
+            /// Basic Types, i.e non-plugins, are created via ConstantValueLogicalFunction.
+            /// All other constructors must be registered as logical function.
+            if (const auto dataType = DataTypeProvider::tryProvideDataType(funcName))
             {
-                if (const auto numArgs = context->argument.size(); numArgs != 1)
+                if (dataType->isBasicType())
                 {
-                    throw InvalidQuerySyntax(
-                        "Type constructor {} expects exactly 1 argument, got {} at {}", funcName, numArgs, context->getText());
+                    if (const auto numArgs = context->argument.size(); numArgs != 1)
+                    {
+                        throw InvalidQuerySyntax(
+                            "Type constructor {} expects exactly 1 argument, got {} at {}", funcName, numArgs, context->getText());
+                    }
+                    /// Depending on whether the child expression is a constant or not, we construct ConstantValueFunction or CastToTypeFunction here.
+                    if (!helpers.top().constantBuilder.empty())
+                    {
+                        auto value = std::move(helpers.top().constantBuilder.back());
+                        helpers.top().constantBuilder.pop_back();
+                        helpers.top().functionBuilder.emplace_back(ConstantValueLogicalFunction(*dataType, std::move(value)));
+                    }
+                    else if (!helpers.top().functionBuilder.empty())
+                    {
+                        auto inner = std::move(helpers.top().functionBuilder.back());
+                        helpers.top().functionBuilder.pop_back();
+                        helpers.top().functionBuilder.emplace_back(CastToTypeLogicalFunction(*dataType, std::move(inner)));
+                    }
+                    else
+                    {
+                        throw InvalidQuerySyntax("Type constructor '{}' requires an argument at {}", funcName, context->getText());
+                    }
                 }
-                if (helpers.top().constantBuilder.empty())
+                else
                 {
-                    throw InvalidQuerySyntax("Expected constant, got nothing at {}", context->getText());
+                    /// All plugin type values are constructed via ConstructTypeFunction.
+                    const auto numArgs = context->argument.size();
+                    auto argsBegin = helpers.top().functionBuilder.end() - static_cast<std::ptrdiff_t>(numArgs);
+                    const std::vector args(argsBegin, helpers.top().functionBuilder.end());
+                    helpers.top().functionBuilder.resize(helpers.top().functionBuilder.size() - numArgs);
+                    helpers.top().functionBuilder.emplace_back(ConstructTypeLogicalFunction(*dataType, args));
                 }
-                helpers.top().hasUnnamedAggregation = false;
-                auto value = std::move(helpers.top().constantBuilder.back());
-                helpers.top().constantBuilder.pop_back();
-                auto constFunctionItem = ConstantValueLogicalFunction(*dataType, std::move(value));
-                helpers.top().functionBuilder.emplace_back(constFunctionItem);
             }
             else
             {

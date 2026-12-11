@@ -42,6 +42,9 @@
 #include <InputFormatIndexer.hpp>
 #include <RawBufferIndex.hpp>
 #include <RawTupleBuffer.hpp>
+#include <SIMDJSONInputFormatIndexer.hpp>
+#include <ValueDeserializer.hpp>
+#include <ValueDeserializerUtil.hpp>
 #include <function.hpp>
 #include <static.hpp>
 #include <val.hpp>
@@ -49,10 +52,6 @@
 #include <val_bool.hpp>
 #include <val_ptr.hpp>
 #include <val_std.hpp>
-
-#include <SIMDJSONInputFormatIndexer.hpp>
-#include <ValueDeserializer.hpp>
-#include <ValueDeserializerUtil.hpp>
 
 namespace NES
 {
@@ -148,6 +147,7 @@ Record SIMDJSONRawBufferIndex::readSpanningRecord(
 {
     Record record;
     const auto numberOfFields = bufferRef.getAllDataTypes().size();
+    const auto& jsonIndexer = dynamic_cast<const SIMDJSONInputFormatIndexer&>(indexer);
     for (nautilus::static_val<uint64_t> i = 0; i < numberOfFields; ++i)
     {
         const auto fieldName = bufferRef.getAllFieldNames().at(i);
@@ -158,7 +158,7 @@ Record SIMDJSONRawBufferIndex::readSpanningRecord(
         }
 
         auto fieldIndex = static_cast<nautilus::val<FieldIndex>>(i);
-        const auto fieldDataType = bufferRef.getAllDataTypes().at(i);
+        const DataType& fieldDataType = jsonIndexer.getFieldDataTypeAt(i);
 
         nautilus::val<RawJsonAccessResult> fieldAccessResult;
         /// Retrieve the address and size of the raw field value
@@ -184,8 +184,15 @@ Record SIMDJSONRawBufferIndex::readSpanningRecord(
         const ValueDeserializerConfig deserializerConfig{.nullable = fieldDataType.nullable, .quoted = true, .hasTrailingSpaces = true};
         const std::unique_ptr<ValueDeserializer> valueDeserializer
             = provideValueDeserializer(indexer.getDeserializerType(fieldName, fieldDataType.type), deserializerConfig);
-        const VarVal parsedVal
-            = valueDeserializer->deserializeToVarVal(static_cast<nautilus::val<int8_t*>>(address), size, indexer.getNullValues(), arena);
+        const VarVal parsedVal = valueDeserializer->deserializeToVarVal(
+            static_cast<nautilus::val<int8_t*>>(address),
+            size,
+            indexer.getNullValues(),
+            arena,
+            indexer.getFieldSerde(),
+            indexer.getDefaultSerde(),
+            fieldDataType,
+            fieldName);
         record.write(fieldName, parsedVal);
     }
     /// Increment iterator and return record

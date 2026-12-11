@@ -30,6 +30,7 @@
 #include <Interface/RecordBuffer.hpp>
 #include <Interface/RecordLayoutUtil.hpp>
 #include <Interface/VariableSizedAccess.hpp>
+#include <Interface/VarsizedResolver.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <Schema/Schema.hpp>
@@ -213,10 +214,11 @@ void DefaultPagedVectorTupleLayout::writeRecord(
     const Record& record, nautilus::val<std::int8_t*> memoryForRecord, AllocateVarSizedFunction allocateVarSized)
 {
     /// Varsized data is appended to the paged vector's page via the allocate callback, then copied in.
-    const VarSizedStoreFn storeVarSized = [&allocateVarSized](const nautilus::val<int8_t*>& slot, const VarVal& value)
+    const VarSizedStoreFn storeVarSized =
+        [&allocateVarSized](
+            const nautilus::val<int8_t*>& slot, const nautilus::val<int8_t*>& varsizedContent, const nautilus::val<uint64_t>& varsizedSize)
     {
-        const auto varSizedValue = value.getRawValueAs<VariableSizedData>();
-        const nautilus::val<int8_t*> varSizedMemAddress = allocateVarSized(slot, varSizedValue.getSize());
+        const nautilus::val<int8_t*> varSizedMemAddress = allocateVarSized(slot, varsizedSize);
         invoke(
             +[](int8_t* varSizedMemAddress, const int8_t* varSizedDataPtr, const uint64_t varSizedDataLength)
             {
@@ -224,8 +226,8 @@ void DefaultPagedVectorTupleLayout::writeRecord(
                 std::memcpy(varSizedMemAddress, varSizedDataPtr, varSizedDataLength);
             },
             varSizedMemAddress,
-            varSizedValue.getContent(),
-            varSizedValue.getSize());
+            varsizedContent,
+            varsizedSize);
     };
     uint64_t fieldOffset = 0;
     const auto access = FieldAccess::createFieldAccesses(

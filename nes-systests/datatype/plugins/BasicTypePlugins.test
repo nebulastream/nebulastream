@@ -1,0 +1,66 @@
+# name: datatype/plugins/BasicTypePlugins.test
+# description: Exercises registered plugins of named basic types
+# groups: [DataTypes, ExtensibleDataTypes]
+
+# NamedInt is a registered data type. The underlying Type is INT32
+CREATE LOGICAL SOURCE stream(id UINT64 NOT NULL, field1 NamedInt, field2 NamedInt NOT NULL);
+
+CREATE SINK streamSink(id UINT64 NOT NULL, field1 NamedInt, field2 NamedInt NOT NULL) TYPE FILE;
+CREATE SINK binaryFunctionSink(id UINT64 NOT NULL, binaryFunctionResult NamedInt) TYPE FILE;
+
+CREATE PHYSICAL SOURCE FOR stream TYPE File;
+ATTACH INLINE
+1,10,5
+2,40,6
+3,42,7
+4,-102,8
+5,,9
+6,2147483645,2
+
+# Pass values of a plugin type through the system
+SELECT * FROM stream INTO streamSink;
+----
+1,10,5
+2,40,6
+3,42,7
+4,-102,8
+5,NULL,9
+6,2147483645,2
+
+# Joining of these values with arbitrary INTs is not allowed anymore. The type name is part of the type's identity.
+# Should throw CannotInferStamp error.
+SELECT field1 + 1 AS bad FROM stream INTO File();
+----
+ERROR 2007
+
+# Addition of two NamedInt values is legal, since AddLogicalFunction infers the output type via DataType::join.
+# It should produce NamedInt as output type.
+SELECT id, field1 + field2 AS binaryFunctionResult FROM stream INTO binaryFunctionSink;
+----
+1,15
+2,46
+3,49
+4,-94
+5,NULL
+6,2147483647
+
+# Exercise the NamedIntMul plugin, which returns the max value of int32 for an overflowing multiplication result.
+# Should automatically dispatch when using * on two NamedInt values.
+SELECT id, field1 * field2 AS binaryFunctionResult FROM stream INTO binaryFunctionSink;
+----
+1,50
+2,240
+3,294
+4,-816
+5,NULL
+6,2147483647
+
+# Exercise ad-hoc construction of leaf data type plugins
+SELECT * FROM stream WHERE field1 = NamedInt(INT32(42)) INTO streamSink;
+----
+3,42,7
+
+# Passing a different integer into NamedInt constructor should throw an error
+SELECT * FROM stream WHERE field1 = NamedInt(INT16(42)) INTO streamSink;
+----
+ERROR 2006

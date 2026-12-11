@@ -19,15 +19,19 @@
 #include <limits>
 #include <utility>
 #include <DataTypes/DataType.hpp>
+#include <DataTypes/StructData.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <DataTypes/VariableSizedData.hpp>
+#include <Interface/VarsizedResolver.hpp>
 #include <Util/Logger/LogLevel.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <nautilus/val_arith.hpp>
 #include <nautilus/val_bool.hpp>
 #include <nautilus/val_ptr.hpp>
+#include <Arena.hpp>
 #include <ErrorHandling.hpp>
+#include <val_memcpy.hpp>
 
 namespace NES
 {
@@ -56,10 +60,10 @@ void logProxy(const char* message, const LogLevel logLevel)
     }
 }
 
-VarVal createNautilusNullValue(const DataType::Type physicalType)
+VarVal createNautilusNullValue(const DataType& physicalType, ArenaRef& arena)
 {
     const auto nullFlag = nautilus::val<bool>{true};
-    switch (physicalType)
+    switch (physicalType.type)
     {
         case DataType::Type::BOOLEAN:
             return {nautilus::val<bool>{false}, true, nullFlag};
@@ -87,8 +91,15 @@ VarVal createNautilusNullValue(const DataType::Type physicalType)
             return {nautilus::val<char>{0}, true, nullFlag};
         case DataType::Type::VARSIZED:
             return {VariableSizedData(nautilus::val<int8_t*>{nullptr}, nautilus::val<uint64_t>{0}), true, nullFlag};
+        case DataType::Type::STRUCT: {
+            /// Allocate space for the struct and fill it with 0.
+            const nautilus::val<int8_t*> buffer = arena.allocateMemory(physicalType.getSizeInBytesWithoutNull());
+            nautilus::memset(buffer, 0, physicalType.getSizeInBytesWithoutNull());
+            const StructData structData{buffer, physicalType.fields, false, inlineVarSizedLoader(), inlineVarSizedStore()};
+            return VarVal{structData, true, nullFlag};
+        }
         case DataType::Type::UNDEFINED:
-            throw UnknownDataType("There is no null value of type {}", magic_enum::enum_name(physicalType));
+            throw UnknownDataType("There is no null value of type {}", magic_enum::enum_name(physicalType.type));
     }
     std::unreachable();
 }

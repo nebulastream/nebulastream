@@ -59,7 +59,8 @@ protected:
         const nautilus::val<Timestamp>& windowStart,
         const nautilus::val<Timestamp>& windowEnd,
         const std::vector<Record::RecordFieldIdentifier>& preservedProjections,
-        const Schema<QualifiedUnboundField, Ordered>& nullSideSchema) const;
+        const Schema<QualifiedUnboundField, Ordered>& nullSideSchema,
+        ArenaRef& arena) const;
 
     PhysicalFunction joinFunction;
     JoinSchema joinSchema;

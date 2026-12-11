@@ -1,0 +1,97 @@
+# name: datatype/plugins/StructTypePlugins.test
+# description: Exercises registered plugins of named struct types
+# groups: [DataTypes, ExtensibleDataTypes]
+
+# TestStruct is a registered struct data type. It currently can only be received via JSON, since CSV does not support composite types.
+CREATE LOGICAL SOURCE stream1(ts1 UINT64 NOT NULL, id1 UINT64 NOT NULL, field1 TestStruct);
+CREATE LOGICAL SOURCE stream2(ts2 UINT64 NOT NULL, id2 UINT64 NOT NULL, field2 TestStruct);
+
+CREATE PHYSICAL SOURCE FOR stream1 TYPE File SET('JSON' AS INPUT_FORMATTER."TYPE");
+ATTACH INLINE
+{"TS1": 100, "ID1": 1, "FIELD1": {"Street": "Maple Lane", "HouseNumber": 3, "ZipCode": 12345}}
+{"TS1": 200, "ID1": 2, "FIELD1": {"Street": "Oak Street", "HouseNumber": 6, "ZipCode": 98765}}
+{"TS1": 300, "ID1": 3}
+
+CREATE PHYSICAL SOURCE FOR stream2 TYPE File SET('JSON' AS INPUT_FORMATTER."TYPE");
+ATTACH INLINE
+{"TS2": 100, "ID2": 1, "FIELD2": {"Street": "Maple Lane", "HouseNumber": 3, "ZipCode": 12345}}
+{"TS2": 100, "ID2": 2, "FIELD2": {"Street": "Oak Lane", "HouseNumber": 6, "ZipCode": 98765}}
+{"TS2": 100, "ID2": 3}
+
+# TestStructNested is a registered struct data type, which contains TestStruct as nested struct field.
+CREATE LOGICAL SOURCE stream3(ts3 UINT64 NOT NULL, id3 UINT64 NOT NULL, field3 TestStructNested);
+CREATE LOGICAL SOURCE stream4(ts4 UINT64 NOT NULL, id4 UINT64 NOT NULL, field4 TestStructNested);
+
+CREATE PHYSICAL SOURCE FOR stream3 TYPE File SET('JSON' AS INPUT_FORMATTER."TYPE");
+ATTACH INLINE
+{"TS3": 100, "ID3": 1, "FIELD3": {"Name": "Alice", "Age": 30, "Address": {"Street": "Maple Lane", "HouseNumber": 3, "ZipCode": 12345}}}
+{"TS3": 200, "ID3": 2, "FIELD3": {"Name": "Bob", "Age": 42, "Address": {"Street": "Oak Street", "HouseNumber": 6, "ZipCode": 98765}}}
+{"TS3": 300, "ID3": 3}
+
+CREATE PHYSICAL SOURCE FOR stream4 TYPE File SET('JSON' AS INPUT_FORMATTER."TYPE");
+ATTACH INLINE
+{"TS4": 100, "ID4": 1, "FIELD4": {"Name": "Alice", "Age": 30, "Address": {"Street": "Maple Lane", "HouseNumber": 3, "ZipCode": 12345}}}
+{"TS4": 100, "ID4": 2, "FIELD4": {"Name": "Bob", "Age": 42, "Address": {"Street": "Oak Lane", "HouseNumber": 6, "ZipCode": 98765}}}
+{"TS4": 100, "ID4": 3}
+
+
+# Pass values of plugin type through the system
+SELECT id1, field1 FROM stream1 INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"ID1":1,"FIELD1":{"Street":"Maple Lane","HouseNumber":3,"ZipCode":12345}}
+{"ID1":2,"FIELD1":{"Street":"Oak Street","HouseNumber":6,"ZipCode":98765}}
+{"ID1":3,"FIELD1":null}
+
+# Exercise the default equals over struct data
+SELECT start, end, id1, field1
+FROM (
+  SELECT * FROM (SELECT * FROM stream1) INNER JOIN (SELECT * FROM stream2) ON (id1 = id2) WINDOW TUMBLING (ts1, ts2, size 1 sec)
+) WHERE field1 = field2
+INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"START":0,"END":1000,"ID1":1,"FIELD1":{"Street":"Maple Lane","HouseNumber":3,"ZipCode":12345}}
+
+# Exercise hashing over struct data during hash join
+SELECT start, end, id1, field1
+FROM (
+  SELECT * FROM (SELECT * FROM stream1) INNER JOIN (SELECT * FROM stream2) ON (field1 = field2) WINDOW TUMBLING (ts1, ts2, size 1 sec)
+)
+INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"START":0,"END":1000,"ID1":1,"FIELD1":{"Street":"Maple Lane","HouseNumber":3,"ZipCode":12345}}
+
+# Exercises the default constructor function for TestStruct
+SELECT field1 FROM stream1 WHERE field1 = TestStruct('Oak Street', UINT8(6), UINT32(98765)) INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"FIELD1":{"Street":"Oak Street","HouseNumber":6,"ZipCode":98765}}
+
+
+# Pass values of nested struct plugin type through the system
+SELECT id3, field3 FROM stream3 INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"ID3":1,"FIELD3":{"Name":"Alice","Age":30,"Address":{"Street":"Maple Lane","HouseNumber":3,"ZipCode":12345}}}
+{"ID3":2,"FIELD3":{"Name":"Bob","Age":42,"Address":{"Street":"Oak Street","HouseNumber":6,"ZipCode":98765}}}
+{"ID3":3,"FIELD3":null}
+
+# Exercise the default equals over nested struct data values
+SELECT start, end, id3, field3
+FROM (
+  SELECT * FROM (SELECT * FROM stream3) INNER JOIN (SELECT * FROM stream4) ON (id3 = id4) WINDOW TUMBLING (ts3, ts4, size 1 sec)
+) WHERE field3 = field4
+INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"START":0,"END":1000,"ID3":1,"FIELD3":{"Name":"Alice","Age":30,"Address":{"Street":"Maple Lane","HouseNumber":3,"ZipCode":12345}}}
+
+# Exercise hashing over nested struct data during hash join
+SELECT start, end, id3, field3
+FROM (
+  SELECT * FROM (SELECT * FROM stream3) INNER JOIN (SELECT * FROM stream4) ON (field3 = field4) WINDOW TUMBLING (ts3, ts4, size 1 sec)
+)
+INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"START":0,"END":1000,"ID3":1,"FIELD3":{"Name":"Alice","Age":30,"Address":{"Street":"Maple Lane","HouseNumber":3,"ZipCode":12345}}}
+
+# Exercise default constructor for nested struct data types
+SELECT field3 FROM stream3 WHERE field3 = TestStructNested('Bob', UINT8(42), TestStruct('Oak Street', UINT8(6), UINT32(98765))) INTO FILE('JSON' AS OUTPUT_FORMATTER."TYPE");
+----
+{"FIELD3":{"Name":"Bob","Age":42,"Address":{"Street":"Oak Street","HouseNumber":6,"ZipCode":98765}}}

@@ -21,6 +21,7 @@
 #include <memory>
 #include <ostream>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -37,6 +38,7 @@
 #include <std/cstring.h>
 
 #include <Identifiers/Identifier.hpp>
+#include <Identifiers/QualifiedIdentifier.hpp>
 #include <OutputFormatters/CSVOutputFormatterConfig.hpp>
 #include <OutputFormatters/OutputFormatterDescriptor.hpp>
 #include <OutputFormatters/ValueSerializer.hpp>
@@ -65,12 +67,16 @@ void writeValue(
     nautilus::val<uint64_t>& written,
     nautilus::val<uint64_t>& currentRemainingSize,
     const std::string& serializerType,
-    const bool& quoteStrings)
+    const bool& quoteStrings,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+    const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+    const DataType& fieldType,
+    const QualifiedIdentifier& fieldName)
 {
     const ValueSerializerConfig config{.quoted = quoteStrings};
     const std::unique_ptr<ValueSerializer> serializer = provideValueSerializer(serializerType, config);
-    const nautilus::val<uint64_t> amountWritten
-        = serializer->serializeAndWrite(value, currentRemainingSize, recordBuffer, bufferProvider, fieldPointer);
+    const nautilus::val<uint64_t> amountWritten = serializer->serializeAndWrite(
+        value, currentRemainingSize, recordBuffer, bufferProvider, fieldPointer, fieldSerde, defaultSerde, fieldType, fieldName);
     written += amountWritten;
     currentRemainingSize -= amountWritten;
 }
@@ -113,7 +119,10 @@ std::expected<CSVOutputFormatterConfig, Exception> CSVOutputFormatterConfig::fro
         .valueSerializers = config.get(OutputFormatterDescriptor::VALUE_SERIALIZERS)};
 }
 
-CSVOutputFormatter::CSVOutputFormatter(const std::vector<Record::RecordFieldIdentifier>& fieldNames, const CSVOutputFormatterConfig& config)
+CSVOutputFormatter::CSVOutputFormatter(
+    const std::vector<Record::RecordFieldIdentifier>& fieldNames,
+    const std::vector<DataType>& fieldTypes,
+    const CSVOutputFormatterConfig& config)
     : OutputFormatter(fieldNames)
     , fieldDelimiter(config.fieldDelimiter)
     , tupleDelimiter(config.tupleDelimiter)
@@ -132,9 +141,12 @@ CSVOutputFormatter::CSVOutputFormatter(const std::vector<Record::RecordFieldIden
     serializerTypes[DataType::Type::BOOLEAN] = "DefaultBOOL";
     serializerTypes[DataType::Type::CHAR] = "DefaultCHAR";
     serializerTypes[DataType::Type::VARSIZED] = "DefaultVARSIZED";
+    /// We intentionally do not define a default for STRUCT here, as CSV does not support these variants by default.
+    /// Should the user try to create CSV-formatted data with STRUCT types, they will encounter an error, unless a specific serializer
+    /// was defined for these fields or the STRUCT-plugin field defines its own default serializer.
 
     /// Override the datatype defaults for the fields that the user configured a serializer for
-    fieldSerializerTypes = parseValueSerializerOverrides(config.valueSerializers, this->fieldNames);
+    fieldSerializerTypes = parseValueSerializerOverrides(config.valueSerializers, this->fieldNames, fieldTypes);
 }
 
 nautilus::val<uint64_t> CSVOutputFormatter::writeFormattedValue(
@@ -175,7 +187,11 @@ nautilus::val<uint64_t> CSVOutputFormatter::writeFormattedValue(
                 written,
                 currentRemainingSize,
                 getSerializerType(fieldNames.at(fieldIndex), fieldType.type),
-                quoteStrings);
+                quoteStrings,
+                fieldSerializerTypes,
+                serializerTypes,
+                fieldType,
+                fieldNames.at(fieldIndex));
         }
     }
     else
@@ -188,7 +204,11 @@ nautilus::val<uint64_t> CSVOutputFormatter::writeFormattedValue(
             written,
             currentRemainingSize,
             getSerializerType(fieldNames.at(fieldIndex), fieldType.type),
-            quoteStrings);
+            quoteStrings,
+            fieldSerializerTypes,
+            serializerTypes,
+            fieldType,
+            fieldNames.at(fieldIndex));
     }
 
     /// Write either the field delimiter or the tuple delimiter, depending on the field index
@@ -217,7 +237,8 @@ std::ostream& operator<<(std::ostream& out, const CSVOutputFormatter& format)
 /// NOLINTNEXTLINE(performance-unnecessary-value-param)
 std::unique_ptr<OutputFormatter> CSVOutputFormatter::provideFormatter(OutputFormatterRegistryArguments arguments)
 {
-    return std::make_unique<CSVOutputFormatter>(arguments.fieldNames, arguments.descriptor.getConfig().getAs<CSVOutputFormatterConfig>());
+    return std::make_unique<CSVOutputFormatter>(
+        arguments.fieldNames, arguments.fieldTypes, arguments.descriptor.getConfig().getAs<CSVOutputFormatterConfig>());
 }
 
 }

@@ -20,9 +20,12 @@
 #include <type_traits>
 #include <utility>
 #include <variant>
+
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/DataTypesUtil.hpp>
+#include <DataTypes/StructData.hpp>
 #include <DataTypes/VariableSizedData.hpp>
+#include <Interface/VarsizedResolver.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <nautilus/select.hpp>
 #include <nautilus/std/ostream.h>
@@ -73,6 +76,10 @@ void VarVal::writeToMemory(const nautilus::val<int8_t*>& memRef) const
             if constexpr (std::is_same_v<ValType, VariableSizedData>)
             {
                 throw UnknownOperation(std::string("VarVal T::operation=(val) not implemented for VariableSizedData"));
+            }
+            else if constexpr (std::is_same_v<ValType, StructData>)
+            {
+                throw UnknownOperation(std::string("VarVal T::operation=(val) not implemented for StructData"));
             }
             else
             {
@@ -158,6 +165,9 @@ VarVal VarVal::castToType(const DataType::Type type) const
         case DataType::Type::VARSIZED: {
             return {getRawValueAs<VariableSizedData>(), nullable, null};
         }
+        case DataType::Type::STRUCT: {
+            return {getRawValueAs<StructData>(), nullable, null};
+        }
         case DataType::Type::UNDEFINED:
             throw UnknownDataType("Not supporting reading {} data type from memory.", magic_enum::enum_name(type));
     }
@@ -214,6 +224,7 @@ VarVal VarVal::readVarValFromMemory(const nautilus::val<int8_t*>& memRef, const 
             return {readValueFromMemRef<double>(memRef), type.nullable, null};
         }
         case DataType::Type::VARSIZED:
+        case DataType::Type::STRUCT:
         case DataType::Type::UNDEFINED:
             throw UnknownDataType("Not supporting reading {} data type from memory.", magic_enum::enum_name(type.type));
     }
@@ -225,7 +236,7 @@ VarVal VarVal::select(const nautilus::val<bool>& condition, const VarVal& trueVa
     return std::visit(
         [&]<typename LHS, typename RHS>(const LHS& trueUnderlying, const RHS& falseUnderlying) -> VarVal
         {
-            if constexpr (std::same_as<LHS, RHS> && !std::same_as<LHS, VariableSizedData>)
+            if constexpr (std::same_as<LHS, RHS> && !std::same_as<LHS, VariableSizedData> && !std::same_as<RHS, StructData>)
             {
                 return VarVal{
                     nautilus::select(condition, trueUnderlying, falseUnderlying),
@@ -241,6 +252,11 @@ VarVal VarVal::select(const nautilus::val<bool>& condition, const VarVal& trueVa
                         nautilus::select(condition, trueUnderlying.getSize(), falseUnderlying.getSize())},
                     trueValue.nullable or falseValue.nullable,
                     nautilus::select(condition, trueValue.null, falseValue.null)};
+            }
+
+            if constexpr (std::same_as<LHS, RHS> && std::same_as<LHS, StructData>)
+            {
+                throw UnknownOperation("VarVal::select is not supported for StructData values!");
             }
             throw UnknownOperation("select with different types! True: {} vs. False: {}", NAMEOF_TYPE(LHS), NAMEOF_TYPE(RHS));
             std::unreachable();
