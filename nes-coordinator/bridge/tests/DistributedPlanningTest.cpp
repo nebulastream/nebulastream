@@ -13,12 +13,10 @@
 */
 
 
-#include <memory>
-#include <optional>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <unordered_map>
-#include <utility>
 #include <vector>
 
 #include <Configurations/Util.hpp>
@@ -32,6 +30,7 @@
 #include <Operators/Windows/JoinLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <SQLQueryParser/AntlrSQLQueryParser.hpp>
+#include <Serialization/QueryPlanSerializationUtil.hpp>
 #include <Util/Logger/LogLevel.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
@@ -41,49 +40,62 @@
 #include <nes-coordinator-bridge/test_context.h>
 #include <rust/cxx.h>
 #include <BaseUnitTest.hpp>
-#include <CatalogBridge.hpp>
 #include <ErrorHandling.hpp>
 #include <PlannerBridge.hpp>
 #include <QueryOptimizerConfiguration.hpp>
-#include <SqlPlanner.hpp>
+#include <SerializableQueryPlan.pb.h>
 
 namespace NES
 {
 namespace
 {
+LogicalPlan deserialize(const std::string& serializedPlan)
+{
+    SerializableQueryPlan proto;
+    EXPECT_TRUE(proto.ParseFromString(serializedPlan));
+    return QueryPlanSerializationUtil::deserializeQueryPlan(proto);
+}
+
 /// Owns the transaction of a test's catalog, so the catalog exists for as long as the test plans against it.
 struct PlanningScenario
 {
     rust::Box<Bridge::TestPlanningTransaction> context;
     std::string query;
+    Bridge::PlannerBridge planner{.config = defaultConfiguration<QueryOptimizerConfiguration>(), .mode = Bridge::WorkerMode::Remote};
 
-    [[nodiscard]] std::unordered_map<Host, std::vector<LogicalPlan>> optimize() const
+    void execute(const std::string& statement) const
     {
-        auto fragments
-            = SqlPlanner{std::make_shared<CatalogBridge>(context->context()), defaultConfiguration<QueryOptimizerConfiguration>(), std::nullopt}
-                  .plan(query)
-                  .fragments;
+        context->execute_setup_statement(planner.plan(context->context(), statement).statement_json);
+    }
+
+    [[nodiscard]] std::string planQuery() const { return *planner.plan(context->context(), query).global_plan; }
+
+    [[nodiscard]] std::unordered_map<Host, std::vector<LogicalPlan>> place(const std::string& storedPlan) const
+    {
+        const std::vector<uint8_t> bytes{storedPlan.begin(), storedPlan.end()};
+        const auto placement = planner.place(context->context(), rust::Slice{bytes.data(), bytes.size()});
         std::unordered_map<Host, std::vector<LogicalPlan>> plansByHost;
-        for (auto& [host, plan, numOperators] : fragments)
+        for (const auto& [host, plan, numOperators] : placement.fragments)
         {
-            plansByHost[host].push_back(std::move(plan));
+            plansByHost[Host{std::string{host}}].push_back(deserialize(*plan));
         }
         return plansByHost;
     }
+
+    [[nodiscard]] std::unordered_map<Host, std::vector<LogicalPlan>> optimize() const { return place(planQuery()); }
 };
 
 /// Creates an in-memory catalog, runs every statement of `setupSql` on it, and pairs it with `query`.
 /// The setup statements go through the same planning call as in production.
 PlanningScenario loadAndBind(const std::string_view setupSql, const std::string_view query)
 {
-    auto context = Bridge::create_test_planner_context();
+    PlanningScenario scenario{.context = Bridge::create_test_planner_context(), .query = std::string{query}};
     const auto statements = unwrapOrThrow(AntlrSQLQueryParser::splitStatements(setupSql));
-    const Bridge::PlannerBridge planner{.config = defaultConfiguration<QueryOptimizerConfiguration>(), .mode = Bridge::WorkerMode::Remote};
     for (const auto& statement : statements)
     {
-        context->execute_setup_statement(planner.plan(context->context(), statement).statement_json);
+        scenario.execute(statement);
     }
-    return PlanningScenario{.context = std::move(context), .query = std::string{query}};
+    return scenario;
 }
 }
 
@@ -869,6 +881,32 @@ TEST_F(DistributedPlanningTest, DeploymentWithFullyConnectedGraph)
     ASSERT_TRUE(plan.contains(Host{"node3:8080"}));
     ASSERT_FALSE(plan.contains(Host{"node2:8080"}));
     ASSERT_FALSE(plan.contains(Host{"node4:8080"}));
+}
+
+TEST_F(DistributedPlanningTest, StoredPlanPlacedAgain)
+{
+    const auto prepared = loadAndBind(
+        R"(
+        CREATE WORKER 'source:8080' SET ('source:9090' AS DATA, 'a:8080' AS DOWNSTREAM, 'b:8080' AS DOWNSTREAM);
+        CREATE WORKER 'a:8080' SET ('a:9090' AS DATA, 'sink:8080' AS DOWNSTREAM);
+        CREATE WORKER 'b:8080' SET ('b:9090' AS DATA, 'sink:8080' AS DOWNSTREAM);
+        CREATE WORKER 'sink:8080' SET ('sink:9090' AS DATA);
+        )",
+        R"(
+        SELECT * FROM File('source:8080' AS "SOURCE"."HOST", SCHEMA(a UINT64) AS "SOURCE"."SCHEMA", 'f' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE")
+        INTO Void('sink:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE")
+        )");
+    const auto storedPlan = prepared.planQuery();
+
+    const std::string dropped = prepared.place(storedPlan).contains(Host{"a:8080"}) ? "a:8080" : "b:8080";
+    prepared.execute("DROP WORKER WHERE HOST = '" + dropped + "'");
+    const auto plans = prepared.place(storedPlan);
+
+    EXPECT_FALSE(plans.contains(Host{dropped}));
+    /// Operator ids are only unique within one process, and a stored plan can be older than the process.
+    /// So placement replaces them.
+    EXPECT_NE(
+        plans.at(Host{"sink:8080"}).front().getRootOperators().front().getId(), deserialize(storedPlan).getRootOperators().front().getId());
 }
 
 ///NOLINTEND(bugprone-unchecked-optional-access, readability-identifier-length)

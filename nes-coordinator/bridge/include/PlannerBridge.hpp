@@ -24,13 +24,15 @@ namespace NES::Bridge
 enum class WorkerMode : uint8_t;
 struct PlannedStatement;
 struct PlanningTransaction;
+struct QueryPlacement;
 
 /// Holds the optimizer settings for the lifetime of the coordinator.
 struct PlannerBridge
 {
-    /// Uses the request's transaction for catalog access.
+    /// Both functions use the request's transaction for catalog access.
     /// Catalog failures propagate as `rust::Error`.
     [[nodiscard]] PlannedStatement plan(const PlanningTransaction& cx, rust::Str sql) const;
+    [[nodiscard]] QueryPlacement place(const PlanningTransaction& cx, rust::Slice<const uint8_t> globalPlan) const;
 
     QueryOptimizerConfiguration config;
     /// In embedded mode, a source or sink without a host in its statement gets the host of the embedded worker.
