@@ -74,18 +74,19 @@ jobs:
         uses: ./.github/steps/run-in-container
         with:
           image_name: nebulastream/nes-development:${{ needs.get-dev-images.outputs.image-tag }}
-          # On x64, the build also fetches the libraries for models on the GPU, so that it packages nes-worker-gpu. The runner needs
-          # no GPU for that. TensorRT has no packages for arm64.
+          # On x64, the build also fetches the libraries for models on the GPU and on the TPU, so that it packages nes-worker-gpu and
+          # nes-worker-tpu. The runner needs neither for that. TensorRT and libtpu have no packages for arm64.
           run: |
             cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNES_ENABLES_TESTS=0 \
-              -DNES_FETCH_GPU_LIBRARIES=${{ matrix.arch == 'x64' && 'ON' || 'OFF' }}
+              -DNES_FETCH_GPU_LIBRARIES=${{ matrix.arch == 'x64' && 'ON' || 'OFF' }} \
+              -DNES_FETCH_TPU_LIBRARIES=${{ matrix.arch == 'x64' && 'ON' || 'OFF' }}
             NES_DOCKER_TAG=${{ needs.sanitize-tag.outputs.tag }}-${{ matrix.arch }} \
               cmake --build build --target package-docker-images-all
       - name: Push executable images
         run: |
           images="nes-cli nes-repl nes-repl-embedded nes-worker"
           if [ "${{ matrix.arch }}" = x64 ]; then
-            images="$images nes-worker-gpu"
+            images="$images nes-worker-gpu nes-worker-tpu"
           fi
           for image in $images; do
             docker push "nebulastream/${image}:${{ needs.sanitize-tag.outputs.tag }}-${{ matrix.arch }}"
@@ -125,6 +126,8 @@ jobs:
             nebulastream/nes-worker:${{ needs.sanitize-tag.outputs.tag }}-x64 \
             nebulastream/nes-worker:${{ needs.sanitize-tag.outputs.tag }}-arm64
 
-          # The worker for models on the GPU exists for x64 only.
+          # The workers for models on the GPU and the TPU exist for x64 only.
           docker buildx imagetools create -t nebulastream/nes-worker-gpu:${{ needs.sanitize-tag.outputs.tag }} \
             nebulastream/nes-worker-gpu:${{ needs.sanitize-tag.outputs.tag }}-x64
+          docker buildx imagetools create -t nebulastream/nes-worker-tpu:${{ needs.sanitize-tag.outputs.tag }} \
+            nebulastream/nes-worker-tpu:${{ needs.sanitize-tag.outputs.tag }}-x64

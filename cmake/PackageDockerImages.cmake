@@ -80,3 +80,19 @@ if (NES_GPU_LIBRARY_DIR)
     add_dependencies(package-docker-nes-worker-gpu package-docker-nes-worker)
     add_dependencies(package-docker-images-all package-docker-nes-worker-gpu)
 endif ()
+
+# The worker with libtpu for models on Cloud TPUs, if this build fetched it (NES_FETCH_TPU_LIBRARIES). Its Dockerfile is in
+# docker/accelerators, as that of nes-worker-gpu.
+if (NES_TPU_LIBRARY_DIR)
+    add_custom_target(package-docker-nes-worker-tpu
+        COMMAND /bin/sh -c
+            "exec \"$1\" build --pull=false --tag \"nebulastream/nes-worker-tpu:\${NES_DOCKER_TAG:-local}\" --build-arg \"NES_IMAGE=nebulastream/nes-worker:\${NES_DOCKER_TAG:-local}\" --build-context \"tpu-libraries=$2\" --file \"$3\" \"$4\""
+            _ "${DOCKER_EXECUTABLE}" "${NES_TPU_LIBRARY_DIR}" "${CMAKE_SOURCE_DIR}/docker/accelerators/TpuLibraries.dockerfile"
+            "${CMAKE_SOURCE_DIR}/docker/accelerators"
+        VERBATIM
+        USES_TERMINAL
+        COMMENT "Building nebulastream/nes-worker-tpu (NES_DOCKER_TAG, default: local)"
+    )
+    add_dependencies(package-docker-nes-worker-tpu package-docker-nes-worker)
+    add_dependencies(package-docker-images-all package-docker-nes-worker-tpu)
+endif ()

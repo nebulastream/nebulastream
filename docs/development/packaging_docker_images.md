@@ -11,6 +11,7 @@ one CMake target per executable plus `package-docker-images-all`, which builds a
 | `package-docker-nes-repl-embedded`| `nebulastream/nes-repl-embedded`                  | `nes-repl-embedded`      |
 | `package-docker-nes-worker`       | `nebulastream/nes-worker`                         | `nes-single-node-worker` |
 | `package-docker-nes-worker-gpu`   | `nebulastream/nes-worker-gpu`                     | `nes-single-node-worker` |
+| `package-docker-nes-worker-tpu`   | `nebulastream/nes-worker-tpu`                     | `nes-single-node-worker` |
 
 Every image target is named after the image it builds.
 
@@ -60,6 +61,19 @@ docker run --gpus all -v nes-tensorrt-engines:/home/nes/.cache/nes/tensorrt-engi
 The worker builds a TensorRT engine for each `.onnx` model when a query starts, which can take minutes. The volume on
 `/home/nes/.cache/nes/tensorrt-engine` keeps the engines for the next container. Model files must be in the container at the
 path of `CREATE MODEL`.
+
+## Worker for models on the TPU
+
+`nebulastream/nes-worker-tpu` is `nebulastream/nes-worker` plus `libtpu`, the PJRT plugin of Cloud TPUs (470 MB). The target exists only
+if the build fetched it (`NES_FETCH_TPU_LIBRARIES`, see [Model Inference](../technical/model_inference.md#models-on-the-tpu)). The image
+copies it from the directory it was fetched into (`docker/accelerators/TpuLibraries.dockerfile`) and registers it with `ldconfig`.
+
+The image runs on a TPU VM of Google Cloud. The container needs the TPU devices and the metadata server of the VM:
+
+```shell
+docker run --privileged --network host -v /path/to/models:/path/to/models \
+    nebulastream/nes-worker-tpu:local -- --grpc=0.0.0.0:8080 --data_address=0.0.0.0:9090
+```
 
 ## CI
 
