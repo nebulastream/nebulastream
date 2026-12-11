@@ -23,8 +23,10 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <stack>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -36,13 +38,13 @@
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Identifiers/QualifiedIdentifier.hpp>
-#include <Iterators/BFSIterator.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <OutputFormatters/OutputFormatterDescriptor.hpp>
 #include <Plans/LogicalPlan.hpp>
+#include <Rules/PlanVisitor.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Sinks/NetworkSink.hpp>
@@ -52,13 +54,12 @@
 #include <Sources/SourceConfigSchema.hpp>
 #include <Sources/SourceDescriptor.hpp>
 #include <Traits/FieldOrderingTrait.hpp>
-#include <Traits/MemoryLayoutTypeTrait.hpp>
-#include <Traits/OutputOriginIdsTrait.hpp>
 #include <Traits/PlacementTrait.hpp>
+#include <Traits/TraitSet.hpp>
 #include <Util/Any.hpp>
 #include <Util/Logger/Logger.hpp>
-#include <Util/Pointers.hpp>
 #include <Util/UUID.hpp>
+#include <folly/hash/Hash.h>
 #include <Catalog.hpp>
 #include <ErrorHandling.hpp>
 #include <InputFormatterDescriptor.hpp>
@@ -70,19 +71,34 @@ namespace NES
 
 namespace
 {
+struct NetworkHopKey
+{
+    LogicalOperator upstreamOp;
+    Host upstreamNode;
+    Host downstreamNode;
+
+    bool operator==(const NetworkHopKey&) const = default;
+};
+
+struct NetworkHopKeyHash
+{
+    std::size_t operator()(const NetworkHopKey& key) const noexcept
+    {
+        return folly::hash::hash_combine(key.upstreamOp, key.upstreamNode, key.downstreamNode);
+    }
+};
+
 struct DecompositionContext
 {
-    std::unordered_map<Host, std::vector<LogicalPlan>> plansByNode;
+    std::unordered_map<Host, std::vector<LogicalOperator>> rootsByNode;
+    std::unordered_map<NetworkHopKey, LogicalOperator, NetworkHopKeyHash> networkSourcesByHop;
     /// NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members) deliberate const-ref in local helper struct
     const QueryOptimizerNetworkConfiguration& config;
     std::shared_ptr<Catalog> catalog;
     /// NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members) deliberate const-ref in local helper struct
     const PlacementTopology& topology;
 
-    void addPlanToNode(LogicalOperator op, const Host& nodeId)
-    {
-        plansByNode[nodeId].emplace_back(INVALID_QUERY_ID, std::vector{std::move(op)});
-    }
+    void addRootToNode(LogicalOperator root, const Host& nodeId) { rootsByNode[nodeId].emplace_back(std::move(root)); }
 };
 
 struct NetworkChannel
@@ -169,8 +185,6 @@ Bridge connect(const DecompositionContext& context, const NetworkChannel& channe
         PluginSinkConfiguration{Identifier::parse("Network"), ExplicitAny{std::any{std::move(networkSinkConfig)}}},
         OutputFormatterDescriptor::native());
 
-    auto outputOriginIds = channel.upstreamOp.getTraitSet().get<OutputOriginIdsTrait>();
-    auto memoryLayout = channel.upstreamOp.getTraitSet().get<MemoryLayoutTypeTrait>();
     const auto ts = channel.upstreamOp.getTraitSet()
         | std::views::filter([](const auto& trait) { return trait.getTypeInfo() != typeid(PlacementTrait); }) | std::ranges::to<TraitSet>();
     auto upstreamTs = ts;
@@ -181,7 +195,7 @@ Bridge connect(const DecompositionContext& context, const NetworkChannel& channe
 
     return Bridge{
         SourceDescriptorLogicalOperator::create(networkSourceDescriptor)->withTraitSet(downstreamTs),
-        SinkLogicalOperator::create(channel.upstreamOp, networkSinkDescriptor)->withTraitSet(upstreamTs).withInferredSchema()};
+        SinkLogicalOperator::create(channel.upstreamOp, networkSinkDescriptor)->withTraitSet(upstreamTs)};
 }
 
 LogicalOperator createNetworkChannel(DecompositionContext& context, const LogicalOperator& op, const Host& startNode, const Host& endNode)
@@ -200,19 +214,25 @@ LogicalOperator createNetworkChannel(DecompositionContext& context, const Logica
         const auto& upstreamNode = path.at(i);
         const auto& downstreamNode = path.at(i + 1);
 
+        const NetworkHopKey hopKey{.upstreamOp = currentOp, .upstreamNode = upstreamNode, .downstreamNode = downstreamNode};
+        if (const auto cached = context.networkSourcesByHop.find(hopKey); cached != context.networkSourcesByHop.end())
+        {
+            currentOp = cached->second;
+            continue;
+        }
+
         auto [networkSource, networkSink] = connect(
             context,
             NetworkChannel{
                 .id = ChannelId(generateUUID()), .upstreamOp = currentOp, .upstreamNode = upstreamNode, .downstreamNode = downstreamNode});
 
-        context.addPlanToNode(std::move(networkSink), upstreamNode);
+        context.addRootToNode(std::move(networkSink), upstreamNode);
+        context.networkSourcesByHop.emplace(hopKey, networkSource);
         currentOp = networkSource;
     }
 
     return currentOp;
 }
-
-LogicalOperator decomposePlanRecursive(DecompositionContext& context, const LogicalOperator& op);
 
 Host getPlacementFor(const LogicalOperator& op)
 {
@@ -220,31 +240,140 @@ Host getPlacementFor(const LogicalOperator& op)
     return placementTrait->onNode;
 }
 
-LogicalOperator assignOperator(DecompositionContext& context, const LogicalOperator& op, const LogicalOperator& child)
+bool allOperatorsPlaced(const LogicalPlan& placedPlan)
 {
-    auto assignedChild = decomposePlanRecursive(context, child);
-
-    const auto opNode = getPlacementFor(op);
-    const auto childNode = getPlacementFor(child);
-
-    if (opNode == childNode)
+    std::unordered_set<LogicalOperator> visited;
+    std::stack<LogicalOperator> toVisit;
+    for (const auto& root : placedPlan.getRootOperators())
     {
-        return assignedChild;
+        toVisit.push(root);
     }
-    return createNetworkChannel(context, assignedChild, childNode, opNode);
+    while (!toVisit.empty())
+    {
+        auto op = toVisit.top();
+        toVisit.pop();
+        if (!visited.insert(op).second)
+        {
+            continue;
+        }
+        if (!hasTrait<PlacementTrait>(op.getTraitSet()))
+        {
+            return false;
+        }
+        for (const auto& child : op.getChildren())
+        {
+            toVisit.push(child);
+        }
+    }
+    return true;
 }
 
-LogicalOperator decomposePlanRecursive(DecompositionContext& context, const LogicalOperator& op)
+LogicalPlan decomposePlan(DecompositionContext& context, const LogicalPlan& placedPlan)
 {
-    std::vector<LogicalOperator> assignedChildren;
-    assignedChildren.reserve(op.getChildren().size());
+    PlanVisitor<> visitor{
+        [&context](const LogicalOperator& op, const std::vector<LogicalOperator>& children) -> PlanVisitor<>::UpResult
+        {
+            const auto opNode = getPlacementFor(op);
+            std::vector<LogicalOperator> assignedChildren;
+            assignedChildren.reserve(children.size());
+            for (const auto& child : children)
+            {
+                const auto childNode = getPlacementFor(child);
+                assignedChildren.emplace_back(opNode == childNode ? child : createNetworkChannel(context, child, childNode, opNode));
+            }
+            if (std::ranges::equal(op.getChildren(), assignedChildren))
+            {
+                return op;
+            }
+            return op.withChildren(std::move(assignedChildren));
+        }};
 
-    for (const auto& child : op.getChildren())
+    return visitor.apply(placedPlan);
+}
+
+/// Groups roots placed on the same worker into connected DAG components so roots sharing local operators
+/// stay in a single multi-root LogicalPlan while unrelated pass-through fragments remain independent.
+std::vector<LogicalPlan> coalesceConnectedRoots(const std::vector<LogicalOperator>& roots)
+{
+    if (roots.empty())
     {
-        assignedChildren.emplace_back(assignOperator(context, op, child));
+        return {};
+    }
+    if (roots.size() == 1)
+    {
+        return {LogicalPlan{INVALID_QUERY_ID, roots}};
     }
 
-    return op.withChildren({std::move(assignedChildren)});
+    auto parent = std::views::iota(size_t{0}, roots.size()) | std::ranges::to<std::vector>();
+
+    const auto find = [&parent](size_t idx)
+    {
+        while (parent.at(idx) != idx)
+        {
+            parent.at(idx) = parent.at(parent.at(idx));
+            idx = parent.at(idx);
+        }
+        return idx;
+    };
+    const auto unite = [&parent, &find](size_t lhs, size_t rhs)
+    {
+        const auto rootLhs = find(lhs);
+        const auto rootRhs = find(rhs);
+        if (rootLhs != rootRhs)
+        {
+            if (rootLhs < rootRhs)
+            {
+                parent.at(rootRhs) = rootLhs;
+            }
+            else
+            {
+                parent.at(rootLhs) = rootRhs;
+            }
+        }
+    };
+
+    std::unordered_map<LogicalOperator, size_t> firstSeenRoot;
+    for (size_t rootIdx = 0; rootIdx < roots.size(); ++rootIdx)
+    {
+        std::stack<LogicalOperator> toVisit;
+        toVisit.push(roots.at(rootIdx));
+        while (!toVisit.empty())
+        {
+            auto op = toVisit.top();
+            toVisit.pop();
+            const auto [it, inserted] = firstSeenRoot.emplace(op, rootIdx);
+            if (!inserted)
+            {
+                unite(rootIdx, it->second);
+                continue;
+            }
+            for (const auto& child : op.getChildren())
+            {
+                toVisit.push(child);
+            }
+        }
+    }
+
+    std::unordered_map<size_t, size_t> componentToPlanIdx;
+    std::vector<std::vector<LogicalOperator>> groupedRoots;
+    for (size_t rootIdx = 0; rootIdx < roots.size(); ++rootIdx)
+    {
+        const auto rep = find(rootIdx);
+        const auto [it, inserted] = componentToPlanIdx.emplace(rep, groupedRoots.size());
+        if (inserted)
+        {
+            groupedRoots.emplace_back();
+        }
+        groupedRoots.at(it->second).emplace_back(roots.at(rootIdx));
+    }
+
+    std::vector<LogicalPlan> plans;
+    plans.reserve(groupedRoots.size());
+    for (auto& componentRoots : groupedRoots)
+    {
+        plans.emplace_back(INVALID_QUERY_ID, std::move(componentRoots));
+    }
+    return plans;
 }
 }
 
@@ -258,27 +387,33 @@ QueryDecomposer::QueryDecomposer(
 
 std::unordered_map<Host, std::vector<LogicalPlan>> QueryDecomposer::decompose(const LogicalPlan& placedPlan) const
 {
-    PRECONDITION(placedPlan.getRootOperators().size() == 1, "BUG: query decomposition requires a single root operator");
-    PRECONDITION(
-        std::ranges::all_of(
-            BFSRange(placedPlan.getRootOperators().front()), [](const auto& op) { return hasTrait<PlacementTrait>(op.getTraitSet()); }),
-        "BUG: query decomposition requires placement of all operators");
+    PRECONDITION(allOperatorsPlaced(placedPlan), "Query decomposition requires placement of all operators");
 
     DecompositionContext context{
-        .plansByNode = {}, .config = networkConfiguration, .catalog = catalog, .topology = placementTopology.get()};
+        .rootsByNode = {},
+        .networkSourcesByHop = {},
+        .config = networkConfiguration,
+        .catalog = catalog,
+        .topology = placementTopology.get()};
 
-    auto root = decomposePlanRecursive(context, placedPlan.getRootOperators().front()).withInferredSchema();
-    context.addPlanToNode(root, getPlacementFor(root));
-
-    for (const auto& [node, plans] : context.plansByNode)
+    const auto decomposed = decomposePlan(context, placedPlan);
+    for (const auto& root : decomposed.getRootOperators())
     {
-        for (const auto& plan : plans)
+        context.addRootToNode(root, getPlacementFor(root));
+    }
+
+    std::unordered_map<Host, std::vector<LogicalPlan>> plansByNode;
+    for (const auto& [node, roots] : context.rootsByNode)
+    {
+        auto nodePlans = coalesceConnectedRoots(roots);
+        for (const auto& plan : nodePlans)
         {
             NES_DEBUG("Plan fragment on node [{}]: {}", node, plan);
         }
+        plansByNode.emplace(node, std::move(nodePlans));
     }
 
-    return context.plansByNode;
+    return plansByNode;
 }
 
 }

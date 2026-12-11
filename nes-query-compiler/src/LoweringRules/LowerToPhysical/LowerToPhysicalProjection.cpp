@@ -23,6 +23,7 @@
 
 
 #include <DataTypes/UnboundField.hpp>
+#include <Functions/FieldAccessPhysicalFunction.hpp>
 #include <Functions/FunctionProvider.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/QualifiedIdentifier.hpp>
@@ -36,6 +37,7 @@
 #include <Schema/SchemaFwd.hpp>
 #include <Sources/SourceDescriptor.hpp>
 #include <Traits/FieldMappingTrait.hpp>
+#include <Traits/FieldOrderingTrait.hpp>
 #include <Traits/MemoryLayoutTypeTrait.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/SchemaFactory.hpp>
@@ -123,12 +125,12 @@ LoweringRuleResultSubgraph LowerToPhysicalProjection::apply(LogicalOperator proj
     }
 
     auto fieldMappingTrait = traitSet.get<FieldMappingTrait>();
+    const auto childFieldMapping = childTraitSet.get<FieldMappingTrait>();
     for (const auto& [fieldName, function] : projection->getProjections())
     {
         auto targetName = fieldMappingTrait->getMapping(unbind(fieldName));
         PRECONDITION(targetName.has_value(), "Projection name was not in field mapping");
-        auto physicalFunction
-            = QueryCompilation::FunctionProvider::lowerFunction(function, *projection->getChild()->getTraitSet().get<FieldMappingTrait>());
+        auto physicalFunction = QueryCompilation::FunctionProvider::lowerFunction(function, *childFieldMapping);
         auto physicalOperator = MapPhysicalOperator(std::move(targetName).value(), physicalFunction);
 
         child = std::make_shared<PhysicalOperatorWrapper>(
@@ -145,6 +147,33 @@ LoweringRuleResultSubgraph LowerToPhysicalProjection::apply(LogicalOperator proj
         if (leaf == nullptr)
         {
             leaf = child;
+        }
+    }
+    if (projection->hasAsterisk())
+    {
+        for (const auto& childField : childTraitSet.get<FieldOrderingTrait>()->getOrderedFields())
+        {
+            const auto childPhysicalName = childFieldMapping->getMapping(childField);
+            const auto targetName = fieldMappingTrait->getMapping(childField);
+            PRECONDITION(childPhysicalName.has_value() && targetName.has_value(), "Asterisk field was not in field mapping");
+            if (*childPhysicalName != *targetName)
+            {
+                auto physicalOperator = MapPhysicalOperator(*targetName, FieldAccessPhysicalFunction{*childPhysicalName});
+                child = std::make_shared<PhysicalOperatorWrapper>(
+                    physicalOperator,
+                    inputSchema,
+                    outputSchema,
+                    memoryLayoutType,
+                    memoryLayoutType,
+                    std::nullopt,
+                    std::nullopt,
+                    PhysicalOperatorWrapper::PipelineLocation::INTERMEDIATE,
+                    child == nullptr ? std::vector<std::shared_ptr<PhysicalOperatorWrapper>>{} : std::vector{child});
+                if (leaf == nullptr)
+                {
+                    leaf = child;
+                }
+            }
         }
     }
     return {.root = child, .leaves = {leaf}};

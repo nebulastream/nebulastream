@@ -14,8 +14,6 @@
 #pragma once
 
 #include <optional>
-#include <string>
-#include <unordered_map>
 #include <vector>
 #include <Identifiers/QualifiedIdentifier.hpp>
 #include <Interface/Record.hpp>
@@ -26,16 +24,20 @@ namespace NES
 class UnionRenamePhysicalOperator final : public PhysicalOperatorConcept
 {
 public:
-    UnionRenamePhysicalOperator(const std::vector<QualifiedIdentifier>& inputFields, std::vector<QualifiedIdentifier> outputFields);
+    UnionRenamePhysicalOperator(std::vector<QualifiedIdentifier> inputFields, std::vector<QualifiedIdentifier> outputFields);
 
     [[nodiscard]] std::optional<PhysicalOperator> getChild() const override;
     void setChild(PhysicalOperator child) override;
 
     void execute(ExecutionContext& ctx, Record& record) const override;
 
+    [[nodiscard]] const std::vector<QualifiedIdentifier>& getInputFields() const { return inputFields; }
+
+    [[nodiscard]] const std::vector<QualifiedIdentifier>& getOutputFields() const { return outputFields; }
+
 private:
+    std::vector<QualifiedIdentifier> inputFields;
     std::vector<QualifiedIdentifier> outputFields;
-    std::unordered_map<QualifiedIdentifier, QualifiedIdentifier> identifierMap;
     std::optional<PhysicalOperator> child;
 };
 }
