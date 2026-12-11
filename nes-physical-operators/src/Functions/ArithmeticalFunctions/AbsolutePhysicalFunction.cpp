@@ -63,11 +63,12 @@ VarVal AbsolutePhysicalFunction::execute(const Record& record, ArenaRef& arena) 
     auto widenedValue = value.castToType(outputType.type);
     const auto zero = VarVal{0}.castToType(outputType.type);
     const auto negativeOne = VarVal{-1}.castToType(outputType.type);
+    auto magnitude = widenedValue;
     if (widenedValue < zero)
     {
-        return (widenedValue * negativeOne).castToType(outputType.type);
+        magnitude = (widenedValue * negativeOne).castToType(outputType.type);
     }
-    return widenedValue;
+    return magnitude;
 }
 
 PhysicalFunctionRegistryReturnType AbsolutePhysicalFunction::createAbs(PhysicalFunctionRegistryArguments physicalFunctionRegistryArguments)
