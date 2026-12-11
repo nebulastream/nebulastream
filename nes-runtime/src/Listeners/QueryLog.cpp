@@ -26,6 +26,7 @@
 
 #include <Identifiers/Identifiers.hpp>
 #include <Runtime/QueryTerminationType.hpp>
+#include <Sources/SourceHandle.hpp>
 #include <ErrorHandling.hpp>
 #include <QueryStatus.hpp>
 
@@ -47,7 +48,7 @@ inline std::ostream& operator<<(std::ostream& os, const QueryStatusChange& statu
     return os;
 }
 
-bool QueryLog::logSourceTermination(QueryId, OriginId, QueryTerminationType, std::chrono::system_clock::time_point)
+bool QueryLog::logSourceTermination(QueryId, SourceInstanceId, QueryTerminationType, std::chrono::system_clock::time_point)
 {
     /// TODO #34: part of redesign of single node worker
     return true; /// nop

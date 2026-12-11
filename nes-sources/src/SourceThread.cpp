@@ -25,8 +25,10 @@
 #include <stop_token>
 #include <string>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 #include <variant>
+#include <vector>
 #include <Identifiers/Identifiers.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
@@ -36,6 +38,7 @@
 #include <Util/Logger/Logger.hpp>
 #include <cpptrace/from_current.hpp>
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 #include <ErrorHandling.hpp>
 #include <Thread.hpp>
 #include <scope_guard.hpp>
@@ -45,15 +48,23 @@ namespace NES
 
 SourceThread::SourceThread(
     BackpressureListener backpressureListener,
-    OriginId originId,
+    const std::vector<OriginId>& originIds,
     std::shared_ptr<AbstractBufferProvider> poolProvider,
     std::unique_ptr<Source> sourceImplementation)
-    : originId(originId)
-    , localBufferManager(std::move(poolProvider))
+    : localBufferManager(std::move(poolProvider))
     , sourceImplementation(std::move(sourceImplementation))
     , backpressureListener(std::move(backpressureListener))
 {
+    PRECONDITION(!originIds.empty(), "SourceThread requires at least one origin id");
     PRECONDITION(this->localBufferManager, "Invalid buffer manager");
+    for (const auto id : originIds)
+    {
+        PRECONDITION(id != INVALID_ORIGIN_ID, "SourceThread cannot have an invalid origin id");
+        if (!std::ranges::contains(this->originIds, id))
+        {
+            this->originIds.push_back(id);
+        }
+    }
 }
 
 /// Returns nullopt iff stop was requested.
@@ -89,13 +100,40 @@ void addBufferMetaData(OriginId originId, SequenceNumber sequenceNumber, TupleBu
         buffer.isLastChunk());
 }
 
-using EmitFn = std::function<void(TupleBuffer&&, bool addBufferMetadata)>;
+bool emitFinalWatermarks(
+    const std::vector<OriginId>& originIds,
+    const std::unordered_map<OriginId, size_t>& nextSequenceNumbers,
+    AbstractBufferProvider& bufferProvider,
+    const SourceReturnType::EmitFunction& emit,
+    const std::stop_token& stopToken)
+{
+    for (const auto targetOriginId : originIds)
+    {
+        auto watermarkBuffer = getBufferUnlessStopped(bufferProvider, stopToken);
+        if (!watermarkBuffer)
+        {
+            return false;
+        }
+        watermarkBuffer->setNumberOfTuples(0);
+        addBufferMetaData(targetOriginId, SequenceNumber(nextSequenceNumbers.at(targetOriginId)), *watermarkBuffer);
+        watermarkBuffer->setWatermark(Timestamp{Timestamp::INFINITE_VALUE});
+        /// A watermark-only buffer is regular data and must pass through execute before EoS.
+        if (emit(SourceReturnType::Data{std::move(*watermarkBuffer)}, stopToken) != SourceReturnType::EmitResult::SUCCESS)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+using EmitFn = std::function<void(TupleBuffer&&)>;
 
 SourceImplementationTermination dataSourceThreadRoutine(
     const std::stop_token& stopToken,
     BackpressureListener backpressureListener,
     Source& source,
     std::shared_ptr<AbstractBufferProvider> bufferProvider,
+    bool& requiresMetadata,
     const EmitFn& emit)
 {
     source.open(bufferProvider);
@@ -113,7 +151,7 @@ SourceImplementationTermination dataSourceThreadRoutine(
             [&]() { source.close(); }, []() { NES_ERROR("Source threw during failure shutdown: ", wrapExternalException().what()); });
     };
 
-    const bool requiresMetadata = !source.addsMetadata();
+    requiresMetadata = !source.addsMetadata();
     while (backpressureListener.wait(stopToken), !stopToken.stop_requested())
     {
         /// 4 Things that could happen:
@@ -130,6 +168,10 @@ SourceImplementationTermination dataSourceThreadRoutine(
         {
             return {SourceImplementationTermination::StopRequested};
         }
+        if (stopToken.stop_requested())
+        {
+            return {SourceImplementationTermination::StopRequested};
+        }
 
         const auto fillTupleResult = source.fillTupleBuffer(*emptyBuffer, stopToken);
 
@@ -138,7 +180,7 @@ SourceImplementationTermination dataSourceThreadRoutine(
             /// The source read in raw bytes, thus we don't know the number of tuples yet.
             /// The InputFormatter expects that the source set the number of bytes this way and uses it to determine the number of tuples.
             emptyBuffer->setNumberOfTuples(fillTupleResult.getNumberOfBytes());
-            emit(std::move(*emptyBuffer), requiresMetadata);
+            emit(std::move(*emptyBuffer));
         }
         else
         {
@@ -159,44 +201,56 @@ void dataSourceThread(
     std::promise<SourceImplementationTermination> result,
     Source* source,
     SourceReturnType::EmitFunction emit,
-    const OriginId originId,
+    ///NOLINTNEXTLINE(performance-unnecessary-value-param) `jthread` does not allow references
+    std::vector<OriginId> originIds,
     ///NOLINTNEXTLINE(performance-unnecessary-value-param) `jthread` does not allow references
     std::shared_ptr<AbstractBufferProvider> bufferProvider)
 {
-    size_t sequenceNumberGenerator = SequenceNumber::INITIAL;
-    const EmitFn dataEmit = [&](TupleBuffer&& buffer, bool shouldAddMetadata)
+    std::unordered_map<OriginId, size_t> nextSequenceNumbers;
+    nextSequenceNumbers.reserve(originIds.size());
+    for (const auto id : originIds)
     {
-        if (shouldAddMetadata)
+        nextSequenceNumbers.emplace(id, SequenceNumber::INITIAL);
+    }
+    bool requiresMetadata = true;
+    const EmitFn dataEmit = [&](TupleBuffer&& buffer)
+    {
+        if (requiresMetadata)
         {
-            addBufferMetaData(originId, SequenceNumber(sequenceNumberGenerator++), buffer);
+            const auto targetOriginId = (originIds.size() == 1) ? originIds.front() : buffer.getOriginId();
+            const auto seqIt = nextSequenceNumbers.find(targetOriginId);
+            INVARIANT(
+                seqIt != nextSequenceNumbers.end(),
+                "Source emitted buffer with unexpected originId {} (expected one of {})",
+                targetOriginId,
+                fmt::join(originIds, ","));
+            addBufferMetaData(targetOriginId, SequenceNumber(seqIt->second++), buffer);
         }
         else
         {
-            sequenceNumberGenerator = std::max(sequenceNumberGenerator, static_cast<size_t>(buffer.getSequenceNumber().getRawValue() + 1));
+            INVARIANT(
+                nextSequenceNumbers.contains(buffer.getOriginId()),
+                "Source emitted buffer with unexpected originId {} (expected one of {})",
+                buffer.getOriginId(),
+                fmt::join(originIds, ","));
         }
-        emit(originId, SourceReturnType::Data{std::move(buffer)}, stopToken);
+        emit(SourceReturnType::Data{std::move(buffer)}, stopToken);
     };
 
 
     cpptrace::try_catch(
         [&]()
         {
-            const auto termination = dataSourceThreadRoutine(stopToken, std::move(backpressureListener), *source, bufferProvider, dataEmit);
+            const auto termination
+                = dataSourceThreadRoutine(stopToken, std::move(backpressureListener), *source, bufferProvider, requiresMetadata, dataEmit);
             if (termination.result == SourceImplementationTermination::EndOfStream)
             {
                 /// A stop request must be able to interrupt every wait of the source thread, as the owner joins it after requesting stop.
                 /// A stopped query does not need the final watermark or the EoS.
-                if (auto watermarkBuffer = getBufferUnlessStopped(*bufferProvider, stopToken))
+                /// Sources that supply their own metadata (e.g. AsyncSource, NetworkSource) forward upstream final watermarks as data.
+                if (!requiresMetadata || emitFinalWatermarks(originIds, nextSequenceNumbers, *bufferProvider, emit, stopToken))
                 {
-                    watermarkBuffer->setNumberOfTuples(0);
-                    addBufferMetaData(originId, SequenceNumber(sequenceNumberGenerator), *watermarkBuffer);
-                    watermarkBuffer->setWatermark(Timestamp{Timestamp::INFINITE_VALUE});
-                    /// A watermark-only buffer is regular data and must pass through execute before EoS.
-                    if (emit(originId, SourceReturnType::Data{std::move(*watermarkBuffer)}, stopToken)
-                        == SourceReturnType::EmitResult::SUCCESS)
-                    {
-                        emit(originId, SourceReturnType::EoS{}, stopToken);
-                    }
+                    emit(SourceReturnType::EoS{}, stopToken);
                 }
             }
             result.set_value_at_thread_exit(termination);
@@ -204,38 +258,42 @@ void dataSourceThread(
         [&](NES::Exception& e)
         {
             result.set_exception_at_thread_exit(std::make_exception_ptr(e));
-            emit(originId, SourceReturnType::Error{std::move(e)}, stopToken);
+            emit(SourceReturnType::Error{std::move(e)}, stopToken);
         },
         [&]()
         {
             auto exception = NES::wrapExternalException();
             auto backpressureListenerException = RunningRoutineFailure(exception.what());
             result.set_exception_at_thread_exit(std::make_exception_ptr(backpressureListenerException));
-            emit(originId, SourceReturnType::Error{std::move(backpressureListenerException)}, stopToken);
+            emit(SourceReturnType::Error{std::move(backpressureListenerException)}, stopToken);
         });
 }
 }
 
 bool SourceThread::start(SourceReturnType::EmitFunction&& emitFunction)
 {
-    INVARIANT(this->originId != INVALID_ORIGIN_ID, "The id of the source is not set properly");
+    INVARIANT(!this->originIds.empty(), "SourceThread has no origin ids");
+    for (const auto id : this->originIds)
+    {
+        INVARIANT(id != INVALID_ORIGIN_ID, "The origin ids of the source are not set properly");
+    }
     if (started.exchange(true))
     {
         return false;
     }
 
-    NES_DEBUG("Starting source with originId: {}", originId);
+    NES_DEBUG("Starting source with originIds: {}", fmt::join(originIds, ","));
     std::promise<SourceImplementationTermination> terminationPromise;
     this->terminationFuture = terminationPromise.get_future();
 
     Thread sourceThread(
-        fmt::format("DataSrc-{}", originId),
+        fmt::format("DataSrc-{}", fmt::join(originIds, ",")),
         dataSourceThread,
         backpressureListener,
         std::move(terminationPromise),
         sourceImplementation.get(),
         std::move(emitFunction),
-        originId,
+        originIds,
         localBufferManager);
     thread = std::move(sourceThread);
     return true;
@@ -245,12 +303,12 @@ void SourceThread::stop()
 {
     PRECONDITION(!thread.isCurrentThread(), "DataSrc Thread should never request the source termination");
 
-    NES_DEBUG("SourceThread  {} : stop source", originId);
+    NES_DEBUG("SourceThread [{}] : stop source", fmt::join(originIds, ","));
     thread.requestStop();
     {
         auto deletedOnScopeExit = std::move(thread);
     }
-    NES_DEBUG("SourceThread  {} : stopped", originId);
+    NES_DEBUG("SourceThread [{}] : stopped", fmt::join(originIds, ","));
 
     try
     {
@@ -266,11 +324,11 @@ SourceReturnType::TryStopResult SourceThread::tryStop(std::chrono::milliseconds 
 {
     if (!thread.joinable())
     {
-        NES_DEBUG("SourceThread {}: thread is not running", originId);
+        NES_DEBUG("SourceThread [{}]: thread is not running", fmt::join(originIds, ","));
         return SourceReturnType::TryStopResult::NOT_RUNNING;
     }
     PRECONDITION(!thread.isCurrentThread(), "DataSrc Thread should never request the source termination");
-    NES_DEBUG("SourceThread {}: attempting to stop source", originId);
+    NES_DEBUG("SourceThread [{}]: attempting to stop source", fmt::join(originIds, ","));
     thread.requestStop();
 
     try
@@ -278,7 +336,7 @@ SourceReturnType::TryStopResult SourceThread::tryStop(std::chrono::milliseconds 
         auto result = this->terminationFuture.wait_for(timeout);
         if (result == std::future_status::timeout)
         {
-            NES_DEBUG("SourceThread {}: source was not stopped during timeout", originId);
+            NES_DEBUG("SourceThread [{}]: source was not stopped during timeout", fmt::join(originIds, ","));
             return SourceReturnType::TryStopResult::TIMEOUT;
         }
         auto deletedOnScopeExit = std::move(thread);
@@ -288,19 +346,19 @@ SourceReturnType::TryStopResult SourceThread::tryStop(std::chrono::milliseconds 
         NES_ERROR("Source encountered an error: {}", exception.what());
     }
 
-    NES_DEBUG("SourceThread {}: stopped", originId);
+    NES_DEBUG("SourceThread [{}]: stopped", fmt::join(originIds, ","));
     return SourceReturnType::TryStopResult::SUCCESS;
 }
 
-OriginId SourceThread::getOriginId() const
+const std::vector<OriginId>& SourceThread::getOriginIds() const
 {
-    return this->originId;
+    return this->originIds;
 }
 
 std::ostream& operator<<(std::ostream& out, const SourceThread& sourceThread)
 {
     out << "\nSourceThread(";
-    out << "\n  originId: " << sourceThread.originId;
+    out << "\n  originIds: [" << fmt::format("{}", fmt::join(sourceThread.originIds, ", ")) << "]";
     out << "\n  source implementation:" << *sourceThread.sourceImplementation;
     out << ")\n";
     return out;

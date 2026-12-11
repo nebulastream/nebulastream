@@ -115,23 +115,23 @@ class DataSourceMatcher
 public:
     using is_gtest_matcher = void;
 
-    explicit DataSourceMatcher(OriginId id) : source(id) { }
+    explicit DataSourceMatcher(SourceInstanceId sourceInstanceId) : sourceInstanceId(sourceInstanceId) { }
 
-    bool matchAndExplain(const std::weak_ptr<RunningSource>& foo, std::ostream* /* listener */) const
+    bool MatchAndExplain(const std::weak_ptr<RunningSource>& foo, std::ostream* /* listener */) const
     {
         if (auto realSource = foo.lock())
         {
-            return realSource->getOriginId() == source;
+            return realSource->getSourceInstanceId() == sourceInstanceId;
         }
         return false;
     }
 
-    void describeTo(std::ostream* os) const { *os << "RunningSource equals " << source; }
+    void DescribeTo(std::ostream* os) const { *os << "RunningSource equals " << sourceInstanceId; }
 
-    void describeNegationTo(std::ostream* os) const { *os << "RunningSource does not equal " << source; }
+    void DescribeNegationTo(std::ostream* os) const { *os << "RunningSource does not equal " << sourceInstanceId; }
 
 private:
-    OriginId source;
+    SourceInstanceId sourceInstanceId;
 };
 
 template <typename R, typename T>
@@ -337,19 +337,20 @@ struct SourceStopArgs
     std::weak_ptr<RunningSource> target;
 };
 
-using SourceStops = EmittedTask<SourceStopArgs, OriginId>;
+using SourceStops = EmittedTask<SourceStopArgs, SourceInstanceId>;
 
 template <>
 template <typename... TArgs>
-std::unique_ptr<SourceStops> SourceStops::setup(const RangeOf<OriginId> auto& originIds, TArgs&&... args)
+std::unique_ptr<SourceStops> SourceStops::setup(const RangeOf<SourceInstanceId> auto& sourceInstanceIds, TArgs&&... args)
 {
     auto setups = std::make_unique<SourceStops>();
     auto& controller = std::get<0>(std::forward_as_tuple<TArgs>(args)...);
-    for (auto originId : originIds)
+    for (const auto& sourceInstanceId : sourceInstanceIds)
     {
-        EXPECT_CALL(controller, initializeSourceStop(::testing::_, ::testing::_, ::testing::_))
+        EXPECT_CALL(controller, initializeSourceStop(::testing::_, sourceInstanceId, DataSourceMatcher(sourceInstanceId)))
             .WillOnce(
-                ::testing::Invoke([&setups, originId](auto, auto, auto sourceStop) { setups->add(originId, std::move(sourceStop)); }));
+                ::testing::Invoke([&setups, sourceInstanceId](auto, auto, auto sourceStop)
+                                  { setups->add(sourceInstanceId, std::move(sourceStop)); }));
     }
 
     return setups;
@@ -672,7 +673,7 @@ TEST_F(QueryPlanTest, RefCountTestSourceEoS)
     TestQueryLifetimeController controller;
     TestWorkEmitter emitter;
 
-    auto sourceStops = SourceStops::setup(std::vector{test.sourceIds.at(source)}, controller);
+    auto sourceStops = SourceStops::setup(std::vector{test.sourceInstanceIds.at(source)}, controller);
 
     /// The RunningQueryPlan Requested Setup for all Pipelines in the QueryPlan.
     auto setups = Setups::setup(stdv::values(test.stages), emitter);
@@ -688,7 +689,7 @@ TEST_F(QueryPlanTest, RefCountTestSourceEoS)
         EXPECT_FALSE(test.sourceControls[source]->waitUntilClosed());
 
         test.sourceControls[source]->injectEoS();
-        EXPECT_TRUE(sourceStops->handle(test.sourceIds.at(source)));
+        EXPECT_TRUE(sourceStops->handle(test.sourceInstanceIds.at(source)));
         EXPECT_TRUE(test.sourceControls[source]->wasOpened());
         EXPECT_TRUE(test.sourceControls[source]->wasClosed());
 
@@ -721,7 +722,7 @@ TEST_F(QueryPlanTest, RefCountTestMultipleSourceOneOfThemEoS)
 
     /// The RunningQueryPlan Requested Setup for all Pipelines in the QueryPlan.
     /// No pipeline is terminated, because p is kept alive by source1
-    auto sourceStops = SourceStops::setup(std::vector{test.sourceIds.at(source)}, controller);
+    auto sourceStops = SourceStops::setup(std::vector{test.sourceInstanceIds.at(source)}, controller);
     auto setups = Setups::setup(stdv::values(test.stages), emitter);
     expectEoSWatermarkBuffer(emitter);
 
@@ -732,7 +733,7 @@ TEST_F(QueryPlanTest, RefCountTestMultipleSourceOneOfThemEoS)
         EXPECT_TRUE(test.sourceControls[source1]->waitUntilOpened());
         test.sourceControls[source]->injectEoS();
         EXPECT_TRUE(test.sourceControls[source]->waitUntilClosed());
-        EXPECT_TRUE(sourceStops->handle(test.sourceIds.at(source)));
+        EXPECT_TRUE(sourceStops->handle(test.sourceInstanceIds.at(source)));
 
         EXPECT_FALSE(test.sourceControls[source1]->waitUntilClosed());
         leak(std::move(runningQueryPlan), std::move(listener));
@@ -754,7 +755,7 @@ TEST_F(QueryPlanTest, DisposingQueryPlanWhileSourceIsAboutToBeTerminated)
 
     /// The RunningQueryPlan Requested Setup for all Pipelines in the QueryPlan.
     auto setups = Setups::setup(stdv::values(test.stages), emitter);
-    auto sourceStops = SourceStops::setup(std::vector{test.sourceIds.at(source)}, controller);
+    auto sourceStops = SourceStops::setup(std::vector{test.sourceInstanceIds.at(source)}, controller);
 
     auto listener = std::make_shared<TestQueryLifetimeListener>();
 
@@ -790,7 +791,7 @@ TEST_F(QueryPlanTest, DestroyingQueryPlanWhileSourceIsAboutToBeTerminated)
 
     /// The RunningQueryPlan Requested Setup for all Pipelines in the QueryPlan.
     auto setups = Setups::setup(stdv::values(test.stages), emitter);
-    auto sourceStops = SourceStops::setup(std::vector{test.sourceIds.at(source)}, controller);
+    auto sourceStops = SourceStops::setup(std::vector{test.sourceInstanceIds.at(source)}, controller);
 
     auto listener = std::make_shared<TestQueryLifetimeListener>();
     EXPECT_CALL(*listener, onRunning()).Times(1);

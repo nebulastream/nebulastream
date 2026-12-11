@@ -16,8 +16,8 @@
 
 #include <cstdint>
 #include <functional>
+#include <stop_token>
 #include <variant>
-#include <Identifiers/Identifiers.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <ErrorHandling.hpp>
 
@@ -52,6 +52,6 @@ enum class EmitResult : uint8_t
 };
 
 using SourceReturnType = std::variant<Error, Data, EoS>;
-using EmitFunction = std::function<EmitResult(OriginId, SourceReturnType, const std::stop_token&)>;
+using EmitFunction = std::function<EmitResult(SourceReturnType, const std::stop_token&)>;
 
 }

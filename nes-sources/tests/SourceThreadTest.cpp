@@ -13,18 +13,23 @@
 */
 
 
+/// NOLINTBEGIN(readability-magic-numbers) Numeric values are fixture data in these tests.
 #include <algorithm>
 #include <chrono>
 #include <concepts>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <iterator>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <ostream>
 #include <ranges>
 #include <source_location>
 #include <stop_token>
+#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -35,16 +40,20 @@
 #include <Runtime/Allocator/NesDefaultMemoryAllocator.hpp>
 #include <Runtime/BufferManager.hpp>
 #include <Runtime/MemoryUtils.hpp>
+#include <Runtime/TupleBuffer.hpp>
+#include <Sources/Source.hpp>
 #include <Sources/SourceReturnType.hpp>
 #include <Util/Logger/LogLevel.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
+#include <bits/chrono.h>
 #include <fmt/chrono.h>
 #include <folly/Synchronized.h>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <BackpressureManager.hpp>
 #include <BaseUnitTest.hpp>
+#include <ErrorHandling.hpp>
 #include <SourceThread.hpp>
 #include <TestSource.hpp>
 #include <nameof.hpp>
@@ -67,7 +76,7 @@ constexpr size_t TOTAL_MEMORY_IN_BYTES = 10 * static_cast<size_t>(NUMBER_OF_POOL
 class MetadataSource final : public Source
 {
 public:
-    explicit MetadataSource(Timestamp watermark) : watermark(watermark) { }
+    explicit MetadataSource(OriginId originId, Timestamp watermark) : originId(originId), watermark(watermark) { }
 
     void open(std::shared_ptr<AbstractBufferProvider>) override { }
 
@@ -80,6 +89,7 @@ public:
             return FillTupleBufferResult::eos();
         }
         emitted = true;
+        buffer.setOriginId(originId);
         buffer.setSequenceNumber(SequenceNumber{42});
         buffer.setWatermark(watermark);
         return FillTupleBufferResult::withBytes(0);
@@ -91,6 +101,7 @@ protected:
     [[nodiscard]] std::ostream& toString(std::ostream& str) const override { return str << "MetadataSource"; }
 
 private:
+    OriginId originId;
     Timestamp watermark;
     bool emitted = false;
 };
@@ -115,7 +126,7 @@ public:
 
 struct RecordingEmitFunction
 {
-    void operator()(const OriginId, SourceReturnType::SourceReturnType emittedData)
+    void operator()(SourceReturnType::SourceReturnType emittedData)
     {
         auto value = std::visit(
             [&]<typename T>(T emitted) -> SourceReturnType::SourceReturnType
@@ -223,7 +234,7 @@ void verify_final_watermark(RecordingEmitFunction& recorder)
     EXPECT_EQ(data->buffer.getWatermark().getRawValue(), Timestamp::INFINITE_VALUE);
 }
 
-TEST_F(SourceThreadTest, CompletesAlreadyInfiniteMetadataSource)
+TEST_F(SourceThreadTest, CompletesMetadataSourceWithoutSynthesizingFinalWatermark)
 {
     auto bm = BufferManager::create(
         TOTAL_MEMORY_IN_BYTES,
@@ -235,62 +246,193 @@ TEST_F(SourceThreadTest, CompletesAlreadyInfiniteMetadataSource)
     auto backpressureListener = backpressure.getListener(INITIAL<OriginId>);
     RecordingEmitFunction recorder(*bm);
     SourceThread sourceThread(
-        std::move(backpressureListener), INITIAL<OriginId>, bm, std::make_unique<MetadataSource>(Timestamp{Timestamp::INFINITE_VALUE}));
+        std::move(backpressureListener), {INITIAL<OriginId>}, bm, std::make_unique<MetadataSource>(INITIAL<OriginId>, Timestamp{5000}));
     verify_non_blocking_start(
         sourceThread,
-        [&](const OriginId originId, SourceReturnType::SourceReturnType ret, const std::stop_token&)
+        [&](SourceReturnType::SourceReturnType ret, const std::stop_token&)
         {
-            recorder(originId, std::move(ret));
+            recorder(std::move(ret));
             return SourceReturnType::EmitResult::SUCCESS;
         });
-    wait_for_emits(recorder, 3);
+    wait_for_emits(recorder, 2);
     verify_non_blocking_stop(sourceThread);
 
     const auto events = recorder.recordedEmits.lock();
-    ASSERT_EQ(events->size(), 3);
+    ASSERT_EQ(events->size(), 2);
     const auto* data = std::get_if<SourceReturnType::Data>(&events->at(0));
-    const auto* finalWatermark = std::get_if<SourceReturnType::Data>(&events->at(1));
     ASSERT_NE(data, nullptr);
-    ASSERT_NE(finalWatermark, nullptr);
+    EXPECT_EQ(data->buffer.getOriginId(), INITIAL<OriginId>);
     EXPECT_EQ(data->buffer.getSequenceNumber(), SequenceNumber{42});
-    EXPECT_EQ(data->buffer.getWatermark(), Timestamp{Timestamp::INFINITE_VALUE});
-    EXPECT_EQ(finalWatermark->buffer.getSequenceNumber(), SequenceNumber{43});
-    EXPECT_EQ(finalWatermark->buffer.getWatermark(), Timestamp{Timestamp::INFINITE_VALUE});
-    EXPECT_TRUE(std::holds_alternative<SourceReturnType::EoS>(events->at(2)));
+    EXPECT_EQ(data->buffer.getWatermark(), Timestamp{5000});
+    EXPECT_TRUE(std::holds_alternative<SourceReturnType::EoS>(events->at(1)));
 }
 
-TEST_F(SourceThreadTest, CompletesFiniteMetadataSourceWithNextSequenceNumber)
+namespace
 {
-    auto bm = BufferManager::create(
+class MockSource : public Source
+{
+public:
+    MOCK_METHOD(FillTupleBufferResult, fillTupleBuffer, (TupleBuffer&, const std::stop_token&), (override));
+    MOCK_METHOD(void, open, (std::shared_ptr<AbstractBufferProvider>), (override));
+    MOCK_METHOD(void, close, (), (override));
+    MOCK_METHOD(bool, addsMetadata, (), (const, override));
+
+protected:
+    std::ostream& toString(std::ostream& out) const override { return out << "MockSource"; }
+};
+
+class SourceMultiOriginTest : public SourceThreadTest
+{
+protected:
+    std::shared_ptr<BufferManager> bm = BufferManager::create(
         TOTAL_MEMORY_IN_BYTES,
         UNPOOLED_MEMORY_FRACTION,
         BUFFER_ALIGNMENT,
         POOLED_BUFFER_SIZE,
         std::make_shared<NesDefaultMemoryAllocator>());
-    const BackpressureManager backpressure({INITIAL<OriginId>}, {});
-    auto backpressureListener = backpressure.getListener(INITIAL<OriginId>);
-    RecordingEmitFunction recorder(*bm);
-    SourceThread sourceThread(std::move(backpressureListener), INITIAL<OriginId>, bm, std::make_unique<MetadataSource>(Timestamp{5000}));
-    verify_non_blocking_start(
-        sourceThread,
-        [&](const OriginId originId, SourceReturnType::SourceReturnType ret, const std::stop_token&)
-        {
-            recorder(originId, std::move(ret));
-            return SourceReturnType::EmitResult::SUCCESS;
-        });
-    wait_for_emits(recorder, 3);
-    verify_non_blocking_stop(sourceThread);
+    RecordingEmitFunction recorder{.bm = *bm, .recordedEmits = {}, .block = {}};
+    BackpressureManager backpressure{{INITIAL<OriginId>}, {}};
 
-    const auto events = recorder.recordedEmits.lock();
-    ASSERT_EQ(events->size(), 3);
-    const auto* data = std::get_if<SourceReturnType::Data>(&events->at(0));
-    const auto* finalWatermark = std::get_if<SourceReturnType::Data>(&events->at(1));
-    ASSERT_NE(data, nullptr);
-    ASSERT_NE(finalWatermark, nullptr);
-    EXPECT_EQ(data->buffer.getSequenceNumber(), SequenceNumber{42});
-    EXPECT_EQ(finalWatermark->buffer.getSequenceNumber(), SequenceNumber{43});
-    EXPECT_EQ(finalWatermark->buffer.getWatermark(), Timestamp{Timestamp::INFINITE_VALUE});
-    EXPECT_TRUE(std::holds_alternative<SourceReturnType::EoS>(events->at(2)));
+    std::unique_ptr<SourceThread>
+    start(std::unique_ptr<MockSource> source, bool addsMetadata, std::vector<OriginId> originIds = {INITIAL<OriginId>})
+    {
+        EXPECT_CALL(*source, open(testing::Eq(bm)));
+        EXPECT_CALL(*source, addsMetadata()).WillOnce(testing::Return(addsMetadata));
+        auto thread
+            = std::make_unique<SourceThread>(backpressure.getListener(INITIAL<OriginId>), std::move(originIds), bm, std::move(source));
+        verify_non_blocking_start(
+            *thread,
+            [this](SourceReturnType::SourceReturnType ret, const std::stop_token&)
+            {
+                recorder(std::move(ret));
+                return SourceReturnType::EmitResult::SUCCESS;
+            });
+        return thread;
+    }
+};
+}
+
+TEST_F(SourceMultiOriginTest, MultiOriginMetadataSourceForwardsUntouchedWithoutSynthesizingWatermarks)
+{
+    auto source = std::make_unique<testing::StrictMock<MockSource>>();
+    EXPECT_CALL(*source, close()).Times(1);
+    EXPECT_CALL(*source, fillTupleBuffer(testing::_, testing::_))
+        .WillOnce(
+            [](TupleBuffer& output, const std::stop_token&)
+            {
+                output.setOriginId(OriginId(7));
+                output.setSequenceNumber(SequenceNumber(1));
+                output.setChunkNumber(ChunkNumber(1));
+                output.setLastChunk(true);
+                return Source::FillTupleBufferResult::withBytes(12);
+            })
+        .WillOnce(
+            [](TupleBuffer& output, const std::stop_token&)
+            {
+                output.setOriginId(OriginId(9));
+                output.setSequenceNumber(SequenceNumber(5));
+                output.setChunkNumber(ChunkNumber(2));
+                output.setLastChunk(false);
+                return Source::FillTupleBufferResult::withBytes(18);
+            })
+        .WillOnce(
+            [](TupleBuffer& output, const std::stop_token&)
+            {
+                output.setOriginId(OriginId(7));
+                output.setSequenceNumber(SequenceNumber(2));
+                output.setWatermark(Timestamp{Timestamp::INFINITE_VALUE});
+                return Source::FillTupleBufferResult::withBytes(0);
+            })
+        .WillOnce(testing::Return(Source::FillTupleBufferResult::eos()));
+
+    auto thread = start(std::move(source), true, {OriginId(7), OriginId(9)});
+    wait_for_emits(recorder, 4);
+    verify_non_blocking_stop(*thread);
+
+    const auto records = recorder.recordedEmits.lock();
+    ASSERT_EQ(records->size(), 4);
+
+    const auto& out0 = std::get<SourceReturnType::Data>(records->at(0)).buffer;
+    EXPECT_EQ(out0.getOriginId(), OriginId(7));
+    EXPECT_EQ(out0.getSequenceNumber(), SequenceNumber(1));
+    EXPECT_EQ(out0.getNumberOfTuples(), 12);
+
+    const auto& out1 = std::get<SourceReturnType::Data>(records->at(1)).buffer;
+    EXPECT_EQ(out1.getOriginId(), OriginId(9));
+    EXPECT_EQ(out1.getSequenceNumber(), SequenceNumber(5));
+    EXPECT_EQ(out1.getChunkNumber(), ChunkNumber(2));
+    EXPECT_FALSE(out1.isLastChunk());
+    EXPECT_EQ(out1.getNumberOfTuples(), 18);
+
+    const auto& out2 = std::get<SourceReturnType::Data>(records->at(2)).buffer;
+    EXPECT_EQ(out2.getOriginId(), OriginId(7));
+    EXPECT_EQ(out2.getSequenceNumber(), SequenceNumber(2));
+    EXPECT_EQ(out2.getNumberOfTuples(), 0);
+    EXPECT_EQ(out2.getWatermark().getRawValue(), Timestamp::INFINITE_VALUE);
+
+    EXPECT_TRUE(std::holds_alternative<SourceReturnType::EoS>(records->at(3)));
+}
+
+TEST_F(SourceMultiOriginTest, MultiOriginSourceWithoutMetadataAssignsPerOriginSequencesAndFinalWatermarks)
+{
+    auto source = std::make_unique<testing::StrictMock<MockSource>>();
+    EXPECT_CALL(*source, close()).Times(1);
+    EXPECT_CALL(*source, fillTupleBuffer(testing::_, testing::_))
+        .WillOnce(
+            [](TupleBuffer& output, const std::stop_token&)
+            {
+                output.setOriginId(OriginId(7));
+                return Source::FillTupleBufferResult::withBytes(10);
+            })
+        .WillOnce(
+            [](TupleBuffer& output, const std::stop_token&)
+            {
+                output.setOriginId(OriginId(9));
+                return Source::FillTupleBufferResult::withBytes(20);
+            })
+        .WillOnce(
+            [](TupleBuffer& output, const std::stop_token&)
+            {
+                output.setOriginId(OriginId(7));
+                return Source::FillTupleBufferResult::withBytes(30);
+            })
+        .WillOnce(testing::Return(Source::FillTupleBufferResult::eos()));
+
+    auto thread = start(std::move(source), false, {OriginId(7), OriginId(9), OriginId(7)});
+    wait_for_emits(recorder, 6);
+    verify_non_blocking_stop(*thread);
+
+    const auto records = recorder.recordedEmits.lock();
+    ASSERT_EQ(records->size(), 6);
+
+    const auto& data0 = std::get<SourceReturnType::Data>(records->at(0)).buffer;
+    EXPECT_EQ(data0.getOriginId(), OriginId(7));
+    EXPECT_EQ(data0.getSequenceNumber(), SequenceNumber(1));
+    EXPECT_EQ(data0.getNumberOfTuples(), 10);
+
+    const auto& data1 = std::get<SourceReturnType::Data>(records->at(1)).buffer;
+    EXPECT_EQ(data1.getOriginId(), OriginId(9));
+    EXPECT_EQ(data1.getSequenceNumber(), SequenceNumber(1));
+    EXPECT_EQ(data1.getNumberOfTuples(), 20);
+
+    const auto& data2 = std::get<SourceReturnType::Data>(records->at(2)).buffer;
+    EXPECT_EQ(data2.getOriginId(), OriginId(7));
+    EXPECT_EQ(data2.getSequenceNumber(), SequenceNumber(2));
+    EXPECT_EQ(data2.getNumberOfTuples(), 30);
+
+    const auto& wm0 = std::get<SourceReturnType::Data>(records->at(3)).buffer;
+    EXPECT_EQ(wm0.getOriginId(), OriginId(7));
+    EXPECT_EQ(wm0.getSequenceNumber(), SequenceNumber(3));
+    EXPECT_EQ(wm0.getNumberOfTuples(), 0);
+    EXPECT_EQ(wm0.getWatermark().getRawValue(), Timestamp::INFINITE_VALUE);
+
+    const auto& wm1 = std::get<SourceReturnType::Data>(records->at(4)).buffer;
+    EXPECT_EQ(wm1.getOriginId(), OriginId(9));
+    EXPECT_EQ(wm1.getSequenceNumber(), SequenceNumber(2));
+    EXPECT_EQ(wm1.getNumberOfTuples(), 0);
+    EXPECT_EQ(wm1.getWatermark().getRawValue(), Timestamp::INFINITE_VALUE);
+
+    EXPECT_TRUE(std::holds_alternative<SourceReturnType::EoS>(records->at(5)));
 }
 
 /// Internal Stop by destroying the SourceThread
@@ -309,15 +451,15 @@ TEST_F(SourceThreadTest, DestructionOfStartedSourceThread)
     {
         SourceThread sourceThread(
             std::move(backpressureListener),
-            INITIAL<OriginId>,
+            {INITIAL<OriginId>},
             bm,
 
             std::make_unique<TestSource>(INITIAL<OriginId>, control));
         verify_non_blocking_start(
             sourceThread,
-            [&](const OriginId originId, SourceReturnType::SourceReturnType ret, const std::stop_token&)
+            [&](SourceReturnType::SourceReturnType ret, const std::stop_token&)
             {
-                recorder(originId, std::move(ret));
+                recorder(std::move(ret));
                 return SourceReturnType::EmitResult::SUCCESS;
             });
     }
@@ -342,7 +484,7 @@ TEST_F(SourceThreadTest, NoOpDestruction)
     auto control = std::make_shared<TestSourceControl>();
     {
         const SourceThread sourceThread(
-            backpressureListener, INITIAL<OriginId>, bm, std::make_unique<TestSource>(INITIAL<OriginId>, control));
+            backpressureListener, {INITIAL<OriginId>}, bm, std::make_unique<TestSource>(INITIAL<OriginId>, control));
     }
 
     verify_no_events(recorder);
@@ -367,12 +509,12 @@ TEST_F(SourceThreadTest, FailureDuringRunning)
     control->injectData(std::vector{DEFAULT_BUFFER_SIZE, std::byte(0)}, DEFAULT_NUMBER_OF_TUPLES_IN_BUFFER);
     control->injectError("I should fail");
     {
-        SourceThread sourceThread(backpressureListener, INITIAL<OriginId>, bm, std::make_unique<TestSource>(INITIAL<OriginId>, control));
+        SourceThread sourceThread(backpressureListener, {INITIAL<OriginId>}, bm, std::make_unique<TestSource>(INITIAL<OriginId>, control));
         verify_non_blocking_start(
             sourceThread,
-            [&](const OriginId originId, SourceReturnType::SourceReturnType ret, const std::stop_token&)
+            [&](SourceReturnType::SourceReturnType ret, const std::stop_token&)
             {
-                recorder(originId, std::move(ret));
+                recorder(std::move(ret));
                 return SourceReturnType::EmitResult::SUCCESS;
             });
         wait_for_emits(recorder, 3);
@@ -400,12 +542,12 @@ TEST_F(SourceThreadTest, FailureDuringOpen)
     auto control = std::make_shared<TestSourceControl>();
     control->failDuringOpen(std::chrono::milliseconds(0));
     {
-        SourceThread sourceThread(backpressureListener, INITIAL<OriginId>, bm, std::make_unique<TestSource>(INITIAL<OriginId>, control));
+        SourceThread sourceThread(backpressureListener, {INITIAL<OriginId>}, bm, std::make_unique<TestSource>(INITIAL<OriginId>, control));
         verify_non_blocking_start(
             sourceThread,
-            [&](const OriginId originId, SourceReturnType::SourceReturnType ret, const std::stop_token&)
+            [&](SourceReturnType::SourceReturnType ret, const std::stop_token&)
             {
-                recorder(originId, std::move(ret));
+                recorder(std::move(ret));
                 return SourceReturnType::EmitResult::SUCCESS;
             });
         wait_for_emits(recorder, 1);
@@ -435,12 +577,12 @@ TEST_F(SourceThreadTest, SimpleCaseWithInternalStop)
     control->injectData(std::vector{DEFAULT_BUFFER_SIZE, std::byte(0)}, DEFAULT_NUMBER_OF_TUPLES_IN_BUFFER);
     control->injectData(std::vector{DEFAULT_BUFFER_SIZE, std::byte(0)}, DEFAULT_NUMBER_OF_TUPLES_IN_BUFFER);
     {
-        SourceThread sourceThread(backpressureListener, INITIAL<OriginId>, bm, std::make_unique<TestSource>(INITIAL<OriginId>, control));
+        SourceThread sourceThread(backpressureListener, {INITIAL<OriginId>}, bm, std::make_unique<TestSource>(INITIAL<OriginId>, control));
         verify_non_blocking_start(
             sourceThread,
-            [&](const OriginId originId, SourceReturnType::SourceReturnType ret, const std::stop_token&)
+            [&](SourceReturnType::SourceReturnType ret, const std::stop_token&)
             {
-                recorder(originId, std::move(ret));
+                recorder(std::move(ret));
                 return SourceReturnType::EmitResult::SUCCESS;
             });
         wait_for_emits(recorder, 3);
@@ -470,12 +612,12 @@ TEST_F(SourceThreadTest, EoSFromSourceWithStop)
     control->injectData(std::vector{DEFAULT_BUFFER_SIZE, std::byte(0)}, DEFAULT_NUMBER_OF_TUPLES_IN_BUFFER);
     control->injectData(std::vector{DEFAULT_BUFFER_SIZE, std::byte(0)}, DEFAULT_NUMBER_OF_TUPLES_IN_BUFFER);
     {
-        SourceThread sourceThread(backpressureListener, INITIAL<OriginId>, bm, std::make_unique<TestSource>(INITIAL<OriginId>, control));
+        SourceThread sourceThread(backpressureListener, {INITIAL<OriginId>}, bm, std::make_unique<TestSource>(INITIAL<OriginId>, control));
         verify_non_blocking_start(
             sourceThread,
-            [&](const OriginId originId, SourceReturnType::SourceReturnType ret, const std::stop_token&)
+            [&](SourceReturnType::SourceReturnType ret, const std::stop_token&)
             {
-                recorder(originId, std::move(ret));
+                recorder(std::move(ret));
                 return SourceReturnType::EmitResult::SUCCESS;
             });
         wait_for_emits(recorder, 3);
@@ -511,12 +653,12 @@ TEST_F(SourceThreadTest, ApplyBackbressure)
     control->injectData(std::vector{DEFAULT_BUFFER_SIZE, std::byte(0)}, DEFAULT_NUMBER_OF_TUPLES_IN_BUFFER);
     control->injectEoS();
     {
-        SourceThread sourceThread(backpressureListener, INITIAL<OriginId>, bm, std::make_unique<TestSource>(INITIAL<OriginId>, control));
+        SourceThread sourceThread(backpressureListener, {INITIAL<OriginId>}, bm, std::make_unique<TestSource>(INITIAL<OriginId>, control));
         verify_non_blocking_start(
             sourceThread,
-            [&](const OriginId originId, SourceReturnType::SourceReturnType ret, const auto&)
+            [&](SourceReturnType::SourceReturnType ret, const auto&)
             {
-                recorder(originId, std::move(ret));
+                recorder(std::move(ret));
                 return SourceReturnType::EmitResult::SUCCESS;
             });
         wait_for_emits(recorder, 0);
@@ -555,12 +697,12 @@ TEST_F(SourceThreadTest, StopDuringBackpressure)
     control->injectData(std::vector{DEFAULT_BUFFER_SIZE, std::byte(0)}, DEFAULT_NUMBER_OF_TUPLES_IN_BUFFER);
     control->injectEoS();
     {
-        SourceThread sourceThread(ingestion, INITIAL<OriginId>, bm, std::make_unique<TestSource>(INITIAL<OriginId>, control));
+        SourceThread sourceThread(ingestion, {INITIAL<OriginId>}, bm, std::make_unique<TestSource>(INITIAL<OriginId>, control));
         verify_non_blocking_start(
             sourceThread,
-            [&](const OriginId originId, SourceReturnType::SourceReturnType ret, const auto&)
+            [&](SourceReturnType::SourceReturnType ret, const auto&)
             {
-                recorder(originId, std::move(ret));
+                recorder(std::move(ret));
                 return SourceReturnType::EmitResult::SUCCESS;
             });
         wait_for_emits(recorder, 0);
@@ -576,5 +718,6 @@ TEST_F(SourceThreadTest, StopDuringBackpressure)
     EXPECT_TRUE(control->wasDestroyed());
 }
 
-
 }
+
+/// NOLINTEND(readability-magic-numbers)

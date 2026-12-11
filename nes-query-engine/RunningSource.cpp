@@ -27,6 +27,7 @@
 #include <variant>
 #include <vector>
 #include <Identifiers/Identifiers.hpp>
+#include <Sources/SourceHandle.hpp>
 #include <Sources/SourceReturnType.hpp>
 #include <Util/Overloaded.hpp>
 #include <EngineLogger.hpp>
@@ -43,6 +44,7 @@ namespace
 SourceReturnType::EmitFunction emitFunction(
     QueryId queryId,
     size_t numberOfInflightBuffers,
+    SourceInstanceId sourceInstanceId,
     std::weak_ptr<RunningSource> source,
     std::vector<std::shared_ptr<RunningQueryPlanNode>> successors,
     QueryLifetimeController& controller,
@@ -50,10 +52,14 @@ SourceReturnType::EmitFunction emitFunction(
 {
     auto availableBuffer = std::make_shared<std::counting_semaphore<>>(
         std::min(numberOfInflightBuffers, static_cast<size_t>(std::numeric_limits<int32_t>::max())));
-    return [&controller, successors = std::move(successors), source, &emitter, queryId, availableBuffer = std::move(availableBuffer)](
-               const OriginId sourceId,
-               SourceReturnType::SourceReturnType event,
-               const std::stop_token& stopToken) -> SourceReturnType::EmitResult
+    return [&controller,
+            successors = std::move(successors),
+            sourceInstanceId,
+            source = std::move(source),
+            &emitter,
+            queryId,
+            availableBuffer = std::move(availableBuffer)](
+               SourceReturnType::SourceReturnType event, const std::stop_token& stopToken) -> SourceReturnType::EmitResult
     {
         return std::visit(
             Overloaded{
@@ -89,13 +95,13 @@ SourceReturnType::EmitFunction emitFunction(
                 },
                 [&](SourceReturnType::EoS)
                 {
-                    ENGINE_LOG_DEBUG("Source with OriginId {} reached end of stream for query {}", sourceId, queryId);
-                    controller.initializeSourceStop(queryId, sourceId, source);
+                    ENGINE_LOG_DEBUG("Source {} reached end of stream for query {}", sourceInstanceId, queryId);
+                    controller.initializeSourceStop(queryId, sourceInstanceId, source);
                     return SourceReturnType::EmitResult::SUCCESS;
                 },
                 [&](SourceReturnType::Error error)
                 {
-                    controller.initializeSourceFailure(queryId, sourceId, source, std::move(error.ex));
+                    controller.initializeSourceFailure(queryId, sourceInstanceId, source, std::move(error.ex));
                     return SourceReturnType::EmitResult::SUCCESS;
                 }},
             std::move(event));
@@ -103,9 +109,9 @@ SourceReturnType::EmitFunction emitFunction(
 }
 }
 
-OriginId RunningSource::getOriginId() const
+SourceInstanceId RunningSource::getSourceInstanceId() const
 {
-    return source->getSourceId();
+    return source->getSourceInstanceId();
 }
 
 RunningSource::RunningSource(
@@ -135,7 +141,14 @@ std::shared_ptr<RunningSource> RunningSource::create(
     ENGINE_LOG_DEBUG("Starting Running Source");
     {
         const std::scoped_lock lock(runningSource->mutex);
-        runningSource->source->start(emitFunction(queryId, maxInflightBuffers, runningSource, std::move(successors), controller, emitter));
+        runningSource->source->start(emitFunction(
+            queryId,
+            maxInflightBuffers,
+            runningSource->source->getSourceInstanceId(),
+            runningSource,
+            std::move(successors),
+            controller,
+            emitter));
     }
     return runningSource;
 }

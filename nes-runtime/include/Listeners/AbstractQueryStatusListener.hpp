@@ -16,6 +16,7 @@
 #include <chrono>
 #include <Identifiers/Identifiers.hpp>
 #include <Runtime/QueryTerminationType.hpp>
+#include <Sources/SourceHandle.hpp>
 #include <ErrorHandling.hpp>
 #include <QueryStatus.hpp>
 
@@ -28,7 +29,9 @@ struct AbstractQueryStatusListener
 {
     virtual ~AbstractQueryStatusListener() noexcept = default;
 
-    virtual bool logSourceTermination(QueryId queryId, OriginId sourceId, QueryTerminationType, std::chrono::system_clock::time_point) = 0;
+    virtual bool
+    logSourceTermination(QueryId queryId, SourceInstanceId sourceInstanceId, QueryTerminationType, std::chrono::system_clock::time_point)
+        = 0;
 
     virtual bool logQueryFailure(QueryId queryId, Exception exception, std::chrono::system_clock::time_point) = 0;
 

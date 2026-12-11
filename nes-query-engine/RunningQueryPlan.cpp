@@ -249,9 +249,9 @@ std::pair<std::unique_ptr<RunningQueryPlan>, CallbackRef> RunningQueryPlan::star
                 ENGINE_LOG_DEBUG("Pipeline Setup Completed");
                 for (auto& [source, successors] : sources)
                 {
-                    auto sourceId = source->getSourceId();
+                    const auto sourceInstanceId = source->getSourceInstanceId();
                     internal.sources.emplace(
-                        sourceId,
+                        sourceInstanceId,
                         RunningSource::create(
                             queryId,
                             std::move(source),
@@ -359,7 +359,7 @@ RunningQueryPlan::~RunningQueryPlan()
     allPipelinesStarted = {};
 
     /// Joining source threads can also re-enter the query state, so destroy sources outside the plan lock.
-    std::unordered_map<OriginId, std::shared_ptr<RunningSource>> sources;
+    std::unordered_map<SourceInstanceId, std::shared_ptr<RunningSource>> sources;
     {
         auto lock = this->internal.lock();
         auto& internal = *lock;
