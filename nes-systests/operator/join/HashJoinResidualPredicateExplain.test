@@ -1,0 +1,170 @@
+# name: join/HashJoinResidualPredicateExplain.test
+# description: Which join implementation the optimizer picks for equi-keys AND-ed with a residual. Only the plan is checked; the results
+#              are covered by HashJoinResidualPredicate.test. HashJoinOnly, because a forced nested loop join changes the plan.
+# groups: [WindowOperators, Join, OuterJoin, Explain, HashJoinOnly]
+
+CREATE LOGICAL SOURCE leftStream(lid UINT64 NOT NULL, lo UINT64 NOT NULL, lhi UINT64, lts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR leftStream TYPE File;
+ATTACH INLINE
+1,10,20,100
+
+CREATE LOGICAL SOURCE rightStream(rid UINT64 NOT NULL, rv UINT64 NOT NULL, rts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR rightStream TYPE File;
+ATTACH INLINE
+1,15,150
+
+CREATE LOGICAL SOURCE thirdStream(tid UINT64 NOT NULL, tv UINT64 NOT NULL, tts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR thirdStream TYPE File;
+ATTACH INLINE
+1,18,180
+
+CREATE SINK sinkInner(start UINT64 NOT NULL, end UINT64 NOT NULL, lid UINT64 NOT NULL, lo UINT64 NOT NULL, lhi UINT64, lts UINT64 NOT NULL, rid UINT64 NOT NULL, rv UINT64 NOT NULL, rts UINT64 NOT NULL) TYPE File;
+CREATE SINK sinkLeft(start UINT64 NOT NULL, end UINT64 NOT NULL, lid UINT64 NOT NULL, lo UINT64 NOT NULL, lhi UINT64, lts UINT64 NOT NULL, rid UINT64, rv UINT64, rts UINT64) TYPE File;
+CREATE SINK sinkRight(start UINT64 NOT NULL, end UINT64 NOT NULL, lid UINT64, lo UINT64, lhi UINT64, lts UINT64, rid UINT64 NOT NULL, rv UINT64 NOT NULL, rts UINT64 NOT NULL) TYPE File;
+CREATE SINK sinkFull(start UINT64 NOT NULL, end UINT64 NOT NULL, lid UINT64, lo UINT64, lhi UINT64, lts UINT64, rid UINT64, rv UINT64, rts UINT64) TYPE File;
+CREATE SINK sinkThree(start UINT64 NOT NULL, end UINT64 NOT NULL, start1 UINT64 NOT NULL, end1 UINT64 NOT NULL, lid UINT64 NOT NULL, lo UINT64 NOT NULL, lhi UINT64, lts UINT64 NOT NULL, rid UINT64 NOT NULL, rv UINT64 NOT NULL, rts UINT64 NOT NULL, tid UINT64 NOT NULL, tv UINT64 NOT NULL, tts UINT64 NOT NULL) TYPE File;
+
+# Query 1 - inner join with a range residual
+EXPLAIN (OPTIMIZED) FORMAT VERBOSE
+SELECT *
+FROM (SELECT * FROM leftStream) INNER JOIN (SELECT * FROM rightStream)
+ON (lid = rid AND rv >= lo AND rv <= lhi)
+WINDOW TUMBLING (lts, rts, size 1 sec)
+INTO sinkInner;
+----
+<REGEX>Join\(opId: \d+, type: INNER_JOIN,.*JoinImplementationTypeTrait: HASH_JOIN</REGEX>
+==END==
+
+# Query 2 - the key is reversed and sits between the residual conjuncts
+EXPLAIN (OPTIMIZED) FORMAT VERBOSE
+SELECT *
+FROM (SELECT * FROM leftStream) INNER JOIN (SELECT * FROM rightStream)
+ON (rv <= lhi AND rid = lid AND lo <= rv)
+WINDOW TUMBLING (lts, rts, size 1 sec)
+INTO sinkInner;
+----
+<REGEX>Join\(opId: \d+, type: INNER_JOIN,.*JoinImplementationTypeTrait: HASH_JOIN</REGEX>
+==END==
+
+# Query 3 - left outer join
+EXPLAIN (OPTIMIZED) FORMAT VERBOSE
+SELECT *
+FROM (SELECT * FROM leftStream) LEFT OUTER JOIN (SELECT * FROM rightStream)
+ON (lid = rid AND rv >= lo AND rv <= lhi)
+WINDOW TUMBLING (lts, rts, size 1 sec)
+INTO sinkLeft;
+----
+<REGEX>Join\(opId: \d+, type: OUTER_LEFT_JOIN,.*JoinImplementationTypeTrait: HASH_JOIN</REGEX>
+==END==
+
+# Query 4 - right outer join
+EXPLAIN (OPTIMIZED) FORMAT VERBOSE
+SELECT *
+FROM (SELECT * FROM leftStream) RIGHT OUTER JOIN (SELECT * FROM rightStream)
+ON (lid = rid AND rv >= lo AND rv <= lhi)
+WINDOW TUMBLING (lts, rts, size 1 sec)
+INTO sinkRight;
+----
+<REGEX>Join\(opId: \d+, type: OUTER_RIGHT_JOIN,.*JoinImplementationTypeTrait: HASH_JOIN</REGEX>
+==END==
+
+# Query 5 - full outer join
+EXPLAIN (OPTIMIZED) FORMAT VERBOSE
+SELECT *
+FROM (SELECT * FROM leftStream) FULL OUTER JOIN (SELECT * FROM rightStream)
+ON (lid = rid AND rv >= lo AND rv <= lhi)
+WINDOW TUMBLING (lts, rts, size 1 sec)
+INTO sinkFull;
+----
+<REGEX>Join\(opId: \d+, type: OUTER_FULL_JOIN,.*JoinImplementationTypeTrait: HASH_JOIN</REGEX>
+==END==
+
+# Query 6 - a disjunction inside the residual
+EXPLAIN (OPTIMIZED) FORMAT VERBOSE
+SELECT *
+FROM (SELECT * FROM leftStream) INNER JOIN (SELECT * FROM rightStream)
+ON (lid = rid AND (rv < lo OR rv > lhi))
+WINDOW TUMBLING (lts, rts, size 1 sec)
+INTO sinkInner;
+----
+<REGEX>Join\(opId: \d+, type: INNER_JOIN,.*JoinImplementationTypeTrait: HASH_JOIN</REGEX>
+==END==
+
+# Query 7 - a top-level OR has no common equi-key
+EXPLAIN (OPTIMIZED) FORMAT VERBOSE
+SELECT *
+FROM (SELECT * FROM leftStream) INNER JOIN (SELECT * FROM rightStream)
+ON (lid = rid OR rv = lhi)
+WINDOW TUMBLING (lts, rts, size 1 sec)
+INTO sinkInner;
+----
+<REGEX>Join\(opId: \d+, type: INNER_JOIN,.*JoinImplementationTypeTrait: NESTED_LOOP_JOIN</REGEX>
+==END==
+
+# Query 8 - range conditions without an equi-key
+EXPLAIN (OPTIMIZED) FORMAT VERBOSE
+SELECT *
+FROM (SELECT * FROM leftStream) INNER JOIN (SELECT * FROM rightStream)
+ON (rv >= lo AND rv <= lhi)
+WINDOW TUMBLING (lts, rts, size 1 sec)
+INTO sinkInner;
+----
+<REGEX>Join\(opId: \d+, type: INNER_JOIN,.*JoinImplementationTypeTrait: NESTED_LOOP_JOIN</REGEX>
+==END==
+
+# Queries 9-11 have two joins. Only the upper join reads tv, which tells the two Join lines apart: the first regex matches the lower
+# join (no tv in its line), the second one the upper join.
+
+# Query 9 - two joins: hash join below a nested loop join
+EXPLAIN (OPTIMIZED) FORMAT VERBOSE
+SELECT * FROM (
+  SELECT * FROM (
+    SELECT start AS start1, end AS end1, lid, lo, lhi, lts, rid, rv, rts
+    FROM (
+      SELECT * FROM (SELECT * FROM leftStream) INNER JOIN (SELECT * FROM rightStream)
+      ON (lid = rid AND rv >= lo) WINDOW TUMBLING (lts, rts, size 1 sec)
+    )
+  )
+  INNER JOIN (SELECT * FROM thirdStream) ON (tv >= rv AND tv <= lhi) WINDOW TUMBLING (lts, tts, size 1 sec)
+)
+INTO sinkThree;
+----
+<REGEX>joinFunction: (?:(?!Field\(name: TV,).)*JoinImplementationTypeTrait: HASH_JOIN</REGEX>
+<REGEX>joinFunction: .*Field\(name: TV,.*JoinImplementationTypeTrait: NESTED_LOOP_JOIN</REGEX>
+==END==
+
+# Query 10 - two joins: nested loop join below a hash join
+EXPLAIN (OPTIMIZED) FORMAT VERBOSE
+SELECT * FROM (
+  SELECT * FROM (
+    SELECT start AS start1, end AS end1, lid, lo, lhi, lts, rid, rv, rts
+    FROM (
+      SELECT * FROM (SELECT * FROM leftStream) INNER JOIN (SELECT * FROM rightStream)
+      ON (rv >= lo AND rv <= lhi) WINDOW TUMBLING (lts, rts, size 1 sec)
+    )
+  )
+  INNER JOIN (SELECT * FROM thirdStream) ON (lid = tid AND tv >= rv) WINDOW TUMBLING (lts, tts, size 1 sec)
+)
+INTO sinkThree;
+----
+<REGEX>joinFunction: (?:(?!Field\(name: TV,).)*JoinImplementationTypeTrait: NESTED_LOOP_JOIN</REGEX>
+<REGEX>joinFunction: .*Field\(name: TV,.*JoinImplementationTypeTrait: HASH_JOIN</REGEX>
+==END==
+
+# Query 11 - two joins: a top-level OR above a hash join stays a nested loop join
+EXPLAIN (OPTIMIZED) FORMAT VERBOSE
+SELECT * FROM (
+  SELECT * FROM (
+    SELECT start AS start1, end AS end1, lid, lo, lhi, lts, rid, rv, rts
+    FROM (
+      SELECT * FROM (SELECT * FROM leftStream) INNER JOIN (SELECT * FROM rightStream)
+      ON (lid = rid AND rv >= lo) WINDOW TUMBLING (lts, rts, size 1 sec)
+    )
+  )
+  INNER JOIN (SELECT * FROM thirdStream) ON (lid = tid OR tv = rv) WINDOW TUMBLING (lts, tts, size 1 sec)
+)
+INTO sinkThree;
+----
+<REGEX>joinFunction: (?:(?!Field\(name: TV,).)*JoinImplementationTypeTrait: HASH_JOIN</REGEX>
+<REGEX>joinFunction: .*Field\(name: TV,.*JoinImplementationTypeTrait: NESTED_LOOP_JOIN</REGEX>
+==END==
