@@ -24,7 +24,8 @@ mod worker;
 
 pub use coordinator::ffi::{
     CatalogBackend, WorkerMode, make_planner, resolve_setup_sink, resolve_setup_source,
+    split_options,
 };
-pub use coordinator::start;
+pub use coordinator::{register_embedded_worker, start};
 pub use error::coded;
 pub use planner::ffi::PlannerBridge;
