@@ -24,6 +24,7 @@
 
 #include <Configurations/Util.hpp>
 #include <Identifiers/Identifiers.hpp>
+#include <Runtime/QueryTerminationType.hpp>
 #include <Serialization/QueryPlanSerializationUtil.hpp>
 #include <nes-coordinator-bridge/worker.h>
 #include <rust/cxx.h>
@@ -85,9 +86,9 @@ void start_query_fragment(const WorkerBridge& bridge, const rust::Slice<const ui
     unwrapOrThrow(bridge.worker->startQuery(QueryPlanSerializationUtil::deserializeQueryPlan(proto)));
 }
 
-void stop_query_fragment(const WorkerBridge& bridge, const int64_t id)
+void stop_query_fragment(const WorkerBridge& bridge, const int64_t id, const bool hard)
 {
-    unwrapOrThrow(bridge.worker->stopQuery(QueryId{id}));
+    unwrapOrThrow(bridge.worker->stopQuery(QueryId{id}, hard ? QueryTerminationType::HardStop : QueryTerminationType::Graceful));
 }
 
 std::unique_ptr<std::string> get_worker_status(const WorkerBridge& bridge, const uint64_t afterMs)

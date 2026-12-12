@@ -21,6 +21,7 @@
 #include <variant>
 #include <Identifiers/Identifiers.hpp>
 #include <Identifiers/NESStrongType.hpp>
+#include <Runtime/QueryTerminationType.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/TypeTraits.hpp>
@@ -178,8 +179,9 @@ struct FailSourceTask : BaseTask
 
 struct StopQueryTask : BaseTask
 {
-    StopQueryTask(QueryId queryId, std::weak_ptr<QueryCatalog> catalog, TaskCallback callback);
+    StopQueryTask(QueryId queryId, QueryTerminationType type, std::weak_ptr<QueryCatalog> catalog, TaskCallback callback);
 
+    QueryTerminationType type = QueryTerminationType::Graceful;
     std::weak_ptr<QueryCatalog> catalog;
 };
 

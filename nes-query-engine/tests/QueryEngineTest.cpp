@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <ranges>
@@ -1525,6 +1526,66 @@ TEST_F(QueryEngineTest, StopRightAfterStartIsNotLost)
     {
         ASSERT_TRUE(test.waitForQepTermination(test.queryId(i), DEFAULT_LONG_AWAIT_TIMEOUT)) << "The stop of query " << i << " was lost";
     }
+    test.stop();
+}
+
+TEST_F(QueryEngineTest, hardStopRunningQuery)
+{
+    TestingHarness test;
+    auto builder = test.buildNewQuery();
+    const auto sink = builder.addSink({builder.addPipeline({builder.addSource()})});
+    auto query = test.addNewQuery(std::move(builder));
+    const auto id = test.queryId(0);
+    const auto sinkCtrl = test.sinkControls[sink];
+
+    test.expectQueryStatusEvents(id, {QueryStatus::Started, QueryStatus::Running, QueryStatus::Stopped});
+
+    test.start();
+    test.startQuery(std::move(query));
+    ASSERT_TRUE(test.waitForQepRunning(id, DEFAULT_LONG_AWAIT_TIMEOUT));
+
+    test.stopQuery(id, QueryTerminationType::HardStop);
+    ASSERT_TRUE(test.waitForQepTermination(id, DEFAULT_LONG_AWAIT_TIMEOUT));
+    ASSERT_TRUE(sinkCtrl->waitForDestruction());
+    EXPECT_FALSE(sinkCtrl->wasStopped());
+    test.stop();
+}
+
+TEST_F(QueryEngineTest, hardStopEndsStuckSoftStop)
+{
+    TestingHarness test;
+    auto builder = test.buildNewQuery();
+    const auto source = builder.addSource();
+    /// The soft stop waits for the tasks of a pipeline only behind another pipeline, a source's successors stop at once.
+    const auto upstream = builder.addPipeline({source});
+    const auto repeatsTask = builder.addPipeline({upstream});
+    builder.addSink({repeatsTask});
+    const auto repeatsStop = builder.addSink({builder.addPipeline({builder.addSource()})});
+    auto query = test.addNewQuery(std::move(builder));
+    const auto id = test.queryId(0);
+    test.pipelineControls[repeatsTask]->repeatCount = std::numeric_limits<size_t>::max();
+    test.sinkControls[repeatsStop]->repeatCountDuringStop = std::numeric_limits<size_t>::max();
+
+    test.expectQueryStatusEvents(id, {QueryStatus::Started, QueryStatus::Running, QueryStatus::Stopped});
+
+    test.start();
+    test.startQuery(std::move(query));
+    ASSERT_TRUE(test.waitForQepRunning(id, DEFAULT_LONG_AWAIT_TIMEOUT));
+    test.sourceControls[source]->injectData(identifiableData(1), NUMBER_OF_TUPLES_PER_BUFFER);
+    const auto& invocations = test.pipelineControls[repeatsTask]->invocations;
+    for (auto waited = std::chrono::milliseconds(0); invocations == 0; waited += std::chrono::milliseconds(10))
+    {
+        ASSERT_LT(waited, DEFAULT_LONG_AWAIT_TIMEOUT);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+
+    test.stopQuery(id);
+    ASSERT_FALSE(test.waitForQepTermination(id, DEFAULT_AWAIT_TIMEOUT));
+
+    test.stopQuery(id, QueryTerminationType::HardStop);
+    ASSERT_TRUE(test.waitForQepTermination(id, DEFAULT_LONG_AWAIT_TIMEOUT));
+    EXPECT_TRUE(test.pipelineControls[repeatsTask]->waitForDestruction());
+    EXPECT_TRUE(test.sinkControls[repeatsStop]->waitForDestruction());
     test.stop();
 }
 }

@@ -30,7 +30,7 @@ pub(crate) mod ffi {
         fn start_worker(config_json: &str) -> Result<UniquePtr<WorkerBridge>>;
         fn validate_worker_config(config_json: &str) -> Result<()>;
         fn start_query_fragment(bridge: &WorkerBridge, serialized_fragment: &[u8]) -> Result<()>;
-        fn stop_query_fragment(bridge: &WorkerBridge, id: i64) -> Result<()>;
+        fn stop_query_fragment(bridge: &WorkerBridge, id: i64, hard: bool) -> Result<()>;
         fn get_worker_status(bridge: &WorkerBridge, after_ms: u64) -> Result<UniquePtr<CxxString>>;
         fn worker_version() -> String;
     }
@@ -73,8 +73,8 @@ impl InProcessWorker for BridgeWorker {
             .map_err(|thrown| QueryFragmentError::Internal(coded(thrown)))
     }
 
-    fn stop_query_fragment(&self, id: i64) -> Result<(), QueryFragmentError> {
-        ffi::stop_query_fragment(&self.bridge, id)
+    fn stop_query_fragment(&self, id: i64, hard: bool) -> Result<(), QueryFragmentError> {
+        ffi::stop_query_fragment(&self.bridge, id, hard)
             .map_err(|thrown| QueryFragmentError::Internal(coded(thrown)))
     }
 
