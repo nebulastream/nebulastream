@@ -25,10 +25,12 @@ members = [
     "nes-coordinator/controller",
     "nes-coordinator/request-handler",
     "nes-coordinator/simulation",
+    "nes-coordinator/http-api",
     "nes-coordinator/bridge",
+    "nes-coordinator/server",
     "nes-frontend/nebucli",
 ]
-# The bridge and nebucli link against C++ libraries, so they only build through CMake.
+# The bridge, the server and nebucli link against C++ libraries, so they only build through CMake.
 # A plain cargo build or cargo test skips them.
 default-members = [
     "nes-network/network",
@@ -39,6 +41,7 @@ default-members = [
     "nes-coordinator/controller",
     "nes-coordinator/request-handler",
     "nes-coordinator/simulation",
+    "nes-coordinator/http-api",
 ]
 
 [workspace.package]
@@ -63,12 +66,14 @@ migration = { path = "nes-coordinator/migration" }
 model = { path = "nes-coordinator/model" }
 controller = { path = "nes-coordinator/controller" }
 request_handler = { path = "nes-coordinator/request-handler" }
+http_api = { path = "nes-coordinator/http-api" }
 coordinator_bridge = { path = "nes-coordinator/bridge" }
 
 ahash = "0.8"
 anyhow = "1.0"
 async-channel = "2.3.1"
 async-trait = "0.1"
+axum = { version = "0.7", default-features = false, features = ["http1", "json", "tokio"] }
 clap = { version = "4", features = ["derive"] }
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock", "serde"] }
 cxx = "1.0.194"
@@ -113,6 +118,7 @@ tokio-serde = { version = "0.9", features = ["cbor", "serde_cbor"] }
 tokio-stream = "0.1.17"
 tokio-util = { version = "0.7.13", features = ["codec"] }
 toml = "1.1.2"
+tower = { version = "0.5", features = ["util"] }
 tracing = "0.1.44"
 tracing-subscriber = "0.3"
 url = { version = "2.5.4", features = ["serde"] }
