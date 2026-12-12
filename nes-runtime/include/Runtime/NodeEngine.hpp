@@ -18,6 +18,7 @@
 #include <Listeners/QueryLog.hpp>
 #include <Listeners/SystemEventListener.hpp>
 #include <Runtime/BufferManager.hpp>
+#include <Runtime/QueryTerminationType.hpp>
 
 #include <Sources/SourceProvider.hpp>
 #include <CompiledQueryPlan.hpp>
@@ -49,7 +50,7 @@ public:
     void startQuery(QueryId queryId, std::unique_ptr<CompiledQueryPlan> compiledQueryPlan);
     /// Termination will happen asynchronously, thus the query might very well be running for an indeterminate time after this method has
     /// been called.
-    void stopQuery(QueryId queryId);
+    void stopQuery(QueryId queryId, QueryTerminationType type);
 
     [[nodiscard]] std::shared_ptr<BufferManager> getBufferManager() { return bufferManager; }
 

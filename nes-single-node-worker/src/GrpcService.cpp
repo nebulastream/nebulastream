@@ -21,11 +21,13 @@
 #include <utility>
 #include <Identifiers/Identifiers.hpp>
 #include <Plans/LogicalPlan.hpp>
+#include <Runtime/QueryTerminationType.hpp>
 #include <QueryStatus.hpp>
 
 #include <Serialization/QueryPlanSerializationUtil.hpp>
 #include <cpptrace/basic.hpp>
 #include <cpptrace/from_current.hpp>
+#include <fmt/format.h>
 #include <google/protobuf/empty.pb.h>
 #include <grpcpp/server_context.h>
 #include <grpcpp/support/status.h>
@@ -142,13 +144,22 @@ grpc::Status GRPCServer::StartQuery(grpc::ServerContext* context, const StartQue
         context);
 }
 
+static_assert(static_cast<int>(QueryTerminationType::Graceful) == static_cast<int>(::QueryTerminationType::Graceful));
+static_assert(static_cast<int>(QueryTerminationType::HardStop) == static_cast<int>(::QueryTerminationType::HardStop));
+
 grpc::Status GRPCServer::StopQuery(grpc::ServerContext* context, const StopQueryRequest* request, google::protobuf::Empty*)
 {
     return tryWithDefaultHandling(
         [&]
         {
             const auto queryId = QueryPlanSerializationUtil::deserializeQueryId(request->queryid());
-            getValueOrThrow(delegate.stopQuery(queryId));
+            /// proto3 accepts any number for an enum field, e.g. a value that a newer client added.
+            if (!::QueryTerminationType_IsValid(request->terminationtype()))
+            {
+                return grpc::Status{
+                    grpc::INVALID_ARGUMENT, fmt::format("unknown termination type {}", fmt::underlying(request->terminationtype()))};
+            }
+            getValueOrThrow(delegate.stopQuery(queryId, static_cast<QueryTerminationType>(request->terminationtype())));
             return grpc::Status::OK;
         },
         context);

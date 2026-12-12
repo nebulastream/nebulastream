@@ -67,6 +67,7 @@ async fn stop_fragment(worker: &WorkerService, id: i64) -> Result<(), Code> {
     worker
         .stop_query(Request::new(StopQueryRequest {
             query_id: Some(SerializableQueryId { id }),
+            ..Default::default()
         }))
         .await
         .map(|_| ())
