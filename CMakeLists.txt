@@ -293,7 +293,7 @@ if (CODE_COVERAGE)
 endif ()
 
 # Registers the `package-docker-images-all` target (and per-binary sub-targets) that
-# packages the already-built cli/repl/embedded-repl/worker binaries into slim
+# packages the already-built cli/repl/embedded-repl/worker/coordinator binaries into slim
 # Docker runtime images. Included here, after add_subdirectory() has defined the
 # binary targets, so the packaging targets can depend on them. The targets are
 # only registered when a Docker daemon is reachable at configure time.
