@@ -1,0 +1,177 @@
+name: Nightly Streaming Benchmarks
+
+on:
+  workflow_call:
+    inputs:
+      head_sha:
+        required: true
+        type: string
+      dev_image_tag:
+        required: true
+        type: string
+    secrets:
+      BENCH_HARNESS_READ_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-streaming-benchmarks
+  cancel-in-progress: false
+
+jobs:
+  streaming-benchmarks:
+    runs-on: ${{ fromJSON(vars.BENCH_RUNNER_LABELS || '["self-hosted", "linux", "X64", "fat2"]') }}
+    timeout-minutes: ${{ fromJSON(vars.NIGHTLY_TIMEOUT_MINUTES || '1800') }}
+    env:
+      NES_REPOSITORY: ${{ github.server_url }}/${{ github.repository }}.git
+      NES_COMMIT: ${{ inputs.head_sha }}
+      NES_DEV_IMAGE_TAG: ${{ inputs.dev_image_tag }}
+      BENCH_EXPECTED_HOSTNAME: ${{ vars.BENCH_EXPECTED_HOSTNAME }}
+      BENCH_SUITE_CONFIG: ${{ vars.BENCH_SUITE_CONFIG }}
+      BENCH_BUILD_ROOT: ${{ vars.BENCH_BUILD_ROOT }}
+      BENCH_RESULTS_ROOT: ${{ vars.BENCH_RESULTS_ROOT }}
+      BENCH_PYTHON: ${{ vars.BENCH_PYTHON || 'python3.10' }}
+      NES_BUILD_JOBS: ${{ vars.NES_BUILD_JOBS || '2' }}
+      NES_BUILD_TIMEOUT_SECONDS: ${{ vars.NES_BUILD_TIMEOUT_SECONDS || '7200' }}
+    steps:
+      - name: Check out benchmark harness
+        uses: actions/checkout@v5
+        with:
+          repository: nebulastream/nes-nightly-benchmarks
+          ref: ec7ebd44315e36b5e7e902dea0a45df47de4ec61
+          path: benchmark-harness
+          token: ${{ secrets.BENCH_HARNESS_READ_TOKEN }}
+          persist-credentials: false
+
+      - name: Validate runner and suite configuration
+        working-directory: benchmark-harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$NES_COMMIT" =~ ^[0-9a-f]{40}$ || ! "$NES_DEV_IMAGE_TAG" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "Expected a full NES commit SHA and dependency image tag" >&2
+            exit 1
+          fi
+          if [[ "$BENCH_RESULTS_ROOT" != /* || ! -d "$BENCH_RESULTS_ROOT" || ! -w "$BENCH_RESULTS_ROOT" ]]; then
+            echo "BENCH_RESULTS_ROOT must be an existing writable absolute directory" >&2
+            exit 1
+          fi
+          if [[ "$(hostname -s)" != "$BENCH_EXPECTED_HOSTNAME" ]]; then
+            echo "Benchmark runner hostname does not match BENCH_EXPECTED_HOSTNAME" >&2
+            exit 1
+          fi
+
+          output="$BENCH_RESULTS_ROOT/nes-nightly-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          printf 'NIGHTLY_OUTPUT=%s\n' "$output" >> "$GITHUB_ENV"
+          git rev-parse --verify HEAD > "${output}.harness-commit"
+
+          if ! "$BENCH_PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 10))'; then
+            printf 'BENCH_PYTHON (%s) must point to an executable Python 3.10 or newer\n' "$BENCH_PYTHON" >&2
+            exit 1
+          fi
+          "$BENCH_PYTHON" --version
+
+          printf 'Runner: %s\nNES commit: %s\n' "$(hostname -s)" "$NES_COMMIT"
+          "$BENCH_PYTHON" - "$BENCH_SUITE_CONFIG" <<'PYTHON'
+          import sys
+          from bench import server_suite
+          from bench.benchmark_registry import canonical_id
+
+          config = server_suite.config(server_suite.parser().parse_args(["--suite-config", sys.argv[1]]))
+          for workload in config["workloads"]:
+              phases = ", ".join(server_suite.experiment_kinds(config, workload))
+              print(f"{canonical_id(workload)}: {phases}")
+          for workload, setting, _ in server_suite.PACED_INPUTS:
+              if config.get(setting):
+                  print(f"{workload}: latency")
+          if config.get("lrb_manifest"):
+              print("Linear Road: integration")
+          print("Latency repetitions:", config.get("latency_repetitions", "from workload presets"))
+          PYTHON
+
+      - name: Pull NES development image
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="nebulastream/nes-development:${NES_DEV_IMAGE_TAG}-x64-libstdcxx-none"
+          docker pull "$image"
+          image_id=$(docker image inspect --format '{{.Id}}' "$image")
+          printf 'NES development image: %s (%s)\n' "$image" "$image_id"
+          printf 'NIGHTLY_IMAGE=%s\nNIGHTLY_IMAGE_ID=%s\n' "$image" "$image_id" >> "$GITHUB_ENV"
+
+      - name: Build NES Release, run benchmarks, and export results
+        working-directory: benchmark-harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec "$BENCH_PYTHON" -m bench.nightly \
+            --repository "$NES_REPOSITORY" --ref "$NES_COMMIT" \
+            --suite-config "$BENCH_SUITE_CONFIG" --output "$NIGHTLY_OUTPUT" \
+            --build-root "$BENCH_BUILD_ROOT" --expected-hostname "$BENCH_EXPECTED_HOSTNAME" \
+            --image "$NIGHTLY_IMAGE" --expected-image-id "$NIGHTLY_IMAGE_ID" \
+            --jobs "$NES_BUILD_JOBS" --build-timeout-seconds "$NES_BUILD_TIMEOUT_SECONDS" \
+            --dependency-mode prebuilt > >(tee "${NIGHTLY_OUTPUT}.log") 2>&1
+
+      - name: Upload benchmark results and diagnostics
+        id: upload
+        if: always() && env.NIGHTLY_OUTPUT != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: streaming-benchmarks-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.NIGHTLY_OUTPUT }}/artifacts/
+            ${{ env.NIGHTLY_OUTPUT }}.harness-commit
+            ${{ env.NIGHTLY_OUTPUT }}.log
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Publish benchmark summary
+        if: always()
+        shell: bash
+        env:
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          {
+            echo '## Nightly streaming benchmarks'
+            printf '\n- NES commit `%s`\n' "$NES_COMMIT"
+            printf -- '- Runner `%s`\n' "$(hostname -s)"
+            if [[ -n "$ARTIFACT_URL" ]]; then
+              printf -- '- [Download results and diagnostics](%s)\n' "$ARTIFACT_URL"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ -z "${NIGHTLY_OUTPUT:-}" || ! -f "$NIGHTLY_OUTPUT/artifacts/nightly.json" ]]; then
+            echo '- The harness did not start. See the failed setup step.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          "$BENCH_PYTHON" - "$NIGHTLY_OUTPUT/artifacts" >> "$GITHUB_STEP_SUMMARY" <<'PYTHON'
+          import json
+          from pathlib import Path
+          import sys
+
+          artifacts = Path(sys.argv[1])
+          state = json.loads((artifacts / "nightly.json").read_text())
+          print(f'- Harness status **{state["status"]}**')
+          if state["status"] == "failed":
+              print(f'- Failed phase **{state.get("failed_phase", state["phase"])}**')
+              if state.get("error"):
+                  print()
+                  for line in state["error"].splitlines():
+                      print("    " + line)
+          print(f'- Bundle export **{state["export"]}**')
+          timings = state.get("phase_durations_s", {})
+          if timings:
+              print("\n| Phase | Time |\n| --- | ---: |")
+              for phase, seconds in timings.items():
+                  print(f"| {phase} | {seconds:.1f} s |")
+          summary = artifacts / "suite-summary.json"
+          if summary.is_file():
+              suite = json.loads(summary.read_text())
+              print(f'\nSuite status **{suite["status"]}**')
+              print("\n| Workload stage | Status |\n| --- | --- |")
+              for name, result in suite["stages"].items():
+                  print(f'| {name} | {result["status"]} |')
+              if suite.get("error") and suite.get("current"):
+                  print(f'\nSuite stopped at `{suite["current"]}`.')
+          PYTHON
