@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -40,6 +41,9 @@ namespace NES
 /// └── child k+n-1: page n-1
 ///
 /// To read and write records to the PagedVector, the PagedVectorRef class should ONLY be used.
+///
+/// A PagedVector is a view of its main buffer and takes no reference to it or to its pages, so its accessors cost no atomic operations.
+/// It holds a pointer to the caller's TupleBuffer, which must stay alive and keep holding the main buffer while the view is in use.
 class PagedVector
 {
 public:
@@ -49,8 +53,9 @@ public:
     struct Page
     {
         static void init(TupleBuffer buffer);
-        static Page load(TupleBuffer buffer);
-        static uint64_t getHeaderSize();
+        static Page load(TupleBufferView buffer);
+
+        static uint64_t getHeaderSize() { return sizeof(Header); }
 
         [[nodiscard]] size_t getCumulativeSum() const;
         void setCumulativeSum(size_t newCumulativeSum);
@@ -58,7 +63,7 @@ public:
         [[nodiscard]] uint64_t getNumberOfTuples() const;
 
     private:
-        explicit Page(TupleBuffer buffer) : buffer(std::move(buffer)) { }
+        explicit Page(const TupleBufferView buffer) : buffer(buffer) { }
 
         struct Header
         {
@@ -71,7 +76,7 @@ public:
 
         [[nodiscard]] const Header& header() const { return *buffer.getAvailableMemoryArea<Header>().data(); }
 
-        TupleBuffer buffer;
+        TupleBufferView buffer;
     };
 
     /// Paged Vector magic numbers
@@ -83,7 +88,23 @@ public:
     /// records cannot be moved or copied to another vector. Child buffers of the inline records (var sized data) are children of the main
     /// buffer, in front of the pages.
     static void init(TupleBuffer buffer, uint64_t pageBufferSize, uint64_t tupleSize, bool inlineRecords);
-    static PagedVector load(const TupleBuffer& buffer);
+
+    /// @brief Returns a view of the paged vector in `buffer`, which must outlive it.
+    static PagedVector load(const TupleBuffer& buffer)
+    {
+        /// The view writes through the buffer like a TupleBuffer copy of it would, which a const TupleBuffer& has always allowed.
+        return PagedVector(const_cast<TupleBuffer*>(&buffer)); /// NOLINT(cppcoreguidelines-pro-type-const-cast)
+    }
+
+    /// A view of a temporary would point at a destroyed TupleBuffer after the statement.
+    static PagedVector load(const TupleBuffer&&) = delete;
+
+    /// A view cannot be copied or moved, so it cannot leave the scope that loads it, which holds the main buffer.
+    PagedVector(const PagedVector&) = delete;
+    PagedVector(PagedVector&&) = delete;
+    PagedVector& operator=(const PagedVector&) = delete;
+    PagedVector& operator=(PagedVector&&) = delete;
+    ~PagedVector() = default;
 
     /// @brief Appends a new page to the pages vector if the last page is full.
     void appendPageIfFull(AbstractBufferProvider* bufferProvider);
@@ -91,33 +112,62 @@ public:
     /// @brief Copies all pages from other to this
     void copyPagesFrom(AbstractBufferProvider& bufferProvider, const PagedVector& other);
 
-    /// @brief Transfers ownership of `other`'s pages to this PagedVector by appending them as child buffers.
-    /// This is a *logical* move: the underlying page TupleBuffers are not physically detached from `other.buffer`;
-    /// they remain refcount-pinned by `other.buffer.children` until `other.buffer` itself is destroyed.
-    /// `other` is marked INVALID_PV after the call. The caller MUST drop `other` immediately after and MUST NOT
-    /// access it again — any further operation on `other` is undefined.
+    /// @brief Appends the pages of `other` to this PagedVector as child buffers and marks `other` as invalid.
+    /// The pages stay children of the main buffer of `other` as well, until the caller releases that buffer.
+    /// The caller must not use `other` again.
     void movePagesFrom(PagedVector& other);
 
-    [[nodiscard]] uint64_t getStatus() const;
-    [[nodiscard]] uint64_t getTotalNumberOfRecords() const;
+    [[nodiscard]] uint64_t getStatus() const { return header().status; }
+
+    [[nodiscard]] uint64_t getTotalNumberOfRecords() const
+    {
+        PRECONDITION(getStatus() == VALID_PV, "Paged Vector must be valid for accessing total number of records.");
+        return header().numRecords;
+    }
+
     /// @brief Counts one record that was written to the main buffer or the last page. Writers have to call this for every record they add.
     void incrementNumberOfRecords();
-    [[nodiscard]] uint64_t getNumberOfPages() const;
+
+    [[nodiscard]] uint64_t getNumberOfPages() const
+    {
+        PRECONDITION(getStatus() == VALID_PV, "Paged Vector must be valid for accessing total number of records.");
+        return header().numPages;
+    }
+
     /// @brief Returns the size of the buffer for each one of the paged vector's pages.
-    [[nodiscard]] uint64_t getPageBufferSize() const;
-    [[nodiscard]] uint64_t getTupleSize() const;
-    [[nodiscard]] uint64_t getPageCapacity() const;
+    [[nodiscard]] uint64_t getPageBufferSize() const { return header().pageBufferSize; }
+
+    [[nodiscard]] uint64_t getTupleSize() const { return header().tupleSize; }
+
+    [[nodiscard]] uint64_t getPageCapacity() const { return header().pageCapacity; }
+
     /// @brief The number of records that fit into the main buffer behind the header, 0 if the vector has no inline page.
-    [[nodiscard]] uint64_t getInlineCapacity() const;
+    [[nodiscard]] uint64_t getInlineCapacity() const { return header().inlineCapacity; }
+
     /// @brief The child index of a page in the main buffer
-    [[nodiscard]] ChildBufferIndex getPageChildIndex(uint64_t pageIndex) const;
+    [[nodiscard]] ChildBufferIndex getPageChildIndex(const uint64_t pageIndex) const
+    {
+        return ChildBufferIndex{static_cast<uint32_t>(header().firstPageChildIndex + pageIndex)};
+    }
+
     /// @brief The address of the record at `indexInPage` in `page`, which is either one of the pages or the main buffer.
-    [[nodiscard]] int8_t* getRecordAddress(const TupleBuffer& page, uint64_t indexInPage) const;
+    [[nodiscard]] int8_t* getRecordAddress(const TupleBuffer& page, const uint64_t indexInPage) const
+    {
+        /// The main buffer has the header of the paged vector in front of its records, the pages the header of a page.
+        const auto* const pageStart = page.getAvailableMemoryArea<>().data();
+        const auto* const mainStart = buffer->getAvailableMemoryArea<>().data();
+        const uint64_t headerSize = pageStart == mainStart ? sizeof(Header) : Page::getHeaderSize();
+        /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-bounds-pointer-arithmetic,cppcoreguidelines-pro-type-const-cast)
+        return reinterpret_cast<int8_t*>(const_cast<std::byte*>(pageStart)) + headerSize + (header().tupleSize * indexInPage);
+    }
+
     [[nodiscard]] bool isEmpty() const;
     /// @brief Returns the size of the paged vector's main buffer (header) in bytes
     [[nodiscard]] static uint64_t getMainBufferSize();
     /// @brief Returns the index of the page that stores the record at the given global record index.
     [[nodiscard]] size_t getPageIndex(uint64_t recordIndex) const;
+    /// @brief The number of records in the pages up to and including the page at `pageIndex`, as stored in its header.
+    [[nodiscard]] uint64_t getCumulativeSum(uint64_t pageIndex) const;
 
 private:
     struct Header
@@ -144,18 +194,28 @@ private:
         }
     };
 
-    explicit PagedVector(TupleBuffer buffer) : buffer(std::move(buffer)) { }
+    explicit PagedVector(TupleBuffer* buffer) : buffer(buffer), headerPtr(buffer->getAvailableMemoryArea<Header>().data()) { }
 
-    [[nodiscard]] Header& header() { return *buffer.getAvailableMemoryArea<Header>().data(); }
+    [[nodiscard]] Header& header() { return *headerPtr; }
 
-    [[nodiscard]] const Header& header() const { return *buffer.getAvailableMemoryArea<Header>().data(); }
+    [[nodiscard]] const Header& header() const { return *headerPtr; }
+
+    /// @brief Calls `function` with the page at `pageIndex`, without taking a reference to it.
+    template <typename Function>
+    decltype(auto) withPage(const uint64_t pageIndex, Function&& function) const
+    {
+        return buffer->withChildBuffer(
+            getPageChildIndex(pageIndex), [&](const TupleBufferView page) { return std::invoke(function, Page::load(page)); });
+    }
 
     /// @brief We use a cumulative sum to increase the speed of findIdx for an entry pos
     void updateCumulativeSumLastItem() const;
     void updateCumulativeSumAllPages() const;
     void addNewPage(AbstractBufferProvider* bufferProvider, uint64_t bufferSize);
 
-    TupleBuffer buffer;
+    TupleBuffer* buffer;
+    /// Resolved once in the constructor: reading the header is on the path of every record access.
+    Header* headerPtr;
 };
 
 }
