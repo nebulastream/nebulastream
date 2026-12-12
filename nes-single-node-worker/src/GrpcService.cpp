@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cstddef>
 #include <exception>
+#include <optional>
 #include <string>
 #include <utility>
 #include <Identifiers/Identifiers.hpp>
@@ -25,11 +26,13 @@
 #include <Serialization/QueryPlanSerializationUtil.hpp>
 #include <cpptrace/basic.hpp>
 #include <cpptrace/from_current.hpp>
+#include <fmt/format.h>
 #include <google/protobuf/empty.pb.h>
 #include <grpcpp/server_context.h>
 #include <grpcpp/support/status.h>
 #include <ErrorHandling.hpp>
 #include <SingleNodeWorkerRPCService.pb.h>
+#include <StopRequestType.hpp>
 #include <Version.hpp>
 #include <WorkerStatus.hpp>
 
@@ -37,6 +40,24 @@ namespace NES
 {
 namespace
 {
+constexpr std::optional<StopRequestType> toStopRequestType(const ::QueryTerminationType type)
+{
+    switch (type)
+    {
+        case ::QueryTerminationType::Graceful:
+            return StopRequestType::Graceful;
+        case ::QueryTerminationType::HardStop:
+            return StopRequestType::HardStop;
+        default:
+            return std::nullopt;
+    }
+}
+
+/// Older clients omit the field, and proto3 accepts unknown enum values from newer clients.
+static_assert(toStopRequestType({}) == StopRequestType::Graceful);
+static_assert(toStopRequestType(::QueryTerminationType::HardStop) == StopRequestType::HardStop);
+static_assert(!toStopRequestType(static_cast<::QueryTerminationType>(-1)));
+
 /// Sanitize a string for use as GRPC ASCII metadata value.
 /// GRPC metadata values must contain only printable ASCII (0x20-0x7E) and TAB (0x09).
 constexpr char PRINTABLE_ASCII_MIN = 0x20;
@@ -147,7 +168,13 @@ grpc::Status GRPCServer::StopQuery(grpc::ServerContext* context, const StopQuery
         [&]
         {
             const auto queryId = QueryPlanSerializationUtil::deserializeQueryId(request->queryid());
-            getValueOrThrow(delegate.stopQuery(queryId));
+            const auto type = toStopRequestType(request->terminationtype());
+            if (!type)
+            {
+                return grpc::Status{
+                    grpc::INVALID_ARGUMENT, fmt::format("unknown termination type {}", fmt::underlying(request->terminationtype()))};
+            }
+            getValueOrThrow(delegate.stopQuery(queryId, *type));
             return grpc::Status::OK;
         },
         context);

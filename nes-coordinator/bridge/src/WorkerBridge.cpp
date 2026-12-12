@@ -33,6 +33,7 @@
 #include <SingleNodeWorker.hpp>
 #include <SingleNodeWorkerConfiguration.hpp>
 #include <SingleNodeWorkerRPCService.pb.h>
+#include <StopRequestType.hpp>
 #include <Version.hpp>
 #include <WorkerStatus.hpp>
 
@@ -87,7 +88,7 @@ void start_query_fragment(const WorkerBridge& bridge, const rust::Slice<const ui
 
 void stop_query_fragment(const WorkerBridge& bridge, const int64_t id)
 {
-    unwrapOrThrow(bridge.worker->stopQuery(QueryId{id}));
+    unwrapOrThrow(bridge.worker->stopQuery(QueryId{id}, StopRequestType::Graceful));
 }
 
 std::unique_ptr<std::string> get_worker_status(const WorkerBridge& bridge, const uint64_t afterMs)

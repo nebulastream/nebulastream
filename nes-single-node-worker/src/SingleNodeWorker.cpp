@@ -151,14 +151,14 @@ std::expected<QueryId, Exception> SingleNodeWorker::startQuery(LogicalPlan plan)
     std::unreachable();
 }
 
-std::expected<void, Exception> SingleNodeWorker::stopQuery(QueryId queryId) noexcept
+std::expected<void, Exception> SingleNodeWorker::stopQuery(QueryId queryId, StopRequestType type) noexcept
 {
     CPPTRACE_TRY
     {
         PRECONDITION(queryId != INVALID_QUERY_ID, "QueryId must be not invalid!");
         NES_INFO("Stop {}", queryId);
         listener->onEvent(StopQuerySystemEvent{queryId});
-        queryEngine->stop(queryId, StopRequestType::Graceful);
+        queryEngine->stop(queryId, type);
         return {};
     }
     CPPTRACE_CATCH(...)

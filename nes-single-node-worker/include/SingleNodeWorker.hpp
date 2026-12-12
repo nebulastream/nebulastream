@@ -26,6 +26,7 @@
 #include <ErrorHandling.hpp>
 #include <QueryCompiler.hpp>
 #include <SingleNodeWorkerConfiguration.hpp>
+#include <StopRequestType.hpp>
 #include <WorkerStatus.hpp>
 
 namespace NES
@@ -67,9 +68,9 @@ public:
     /// @return QueryId which identifies the started query
     [[nodiscard]] std::expected<QueryId, Exception> startQuery(LogicalPlan plan) noexcept;
 
-    /// Stops the Query and moves it into the StoppedState.
-    /// @param queryId identifies the registered query
-    std::expected<void, Exception> stopQuery(QueryId queryId) noexcept;
+    /// The stop is asynchronous.
+    /// A hard stop can end a graceful stop that is waiting for a sink.
+    std::expected<void, Exception> stopQuery(QueryId queryId, StopRequestType type) noexcept;
 
     [[nodiscard]] WorkerStatus getStatus(std::chrono::system_clock::time_point after) const;
 };
