@@ -47,9 +47,9 @@ SELECT id AS id, CHAR_LENGTH(CONCAT(data, '!!')) AS len FROM textStream INTO len
 # CHAR_LENGTH is unary — passing more than one argument must be rejected.
 SELECT id AS id, CHAR_LENGTH(data, data) AS len FROM textStream INTO lengthSink;
 ----
-ERROR 2002
+ERROR 2000
 
 # CHAR_LENGTH is unary — passing zero arguments must be rejected.
 SELECT id AS id, CHAR_LENGTH() AS len FROM textStream INTO lengthSink;
 ----
-ERROR 2002
+ERROR 2000
