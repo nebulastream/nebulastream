@@ -28,15 +28,6 @@
 namespace NES
 {
 
-/// The result of optimizing one query.
-struct OptimizedPlan
-{
-    /// The plan after the rewrite rules, before it is split across workers.
-    LogicalPlan globalPlan;
-    /// The parts of the global plan per worker.
-    std::unordered_map<Host, std::vector<LogicalPlan>> localPlans;
-};
-
 class QueryOptimizer final
 {
 public:
@@ -45,7 +36,8 @@ public:
     {
     }
 
-    [[nodiscard]] OptimizedPlan optimize(LogicalPlan plan) const;
+    [[nodiscard]] LogicalPlan optimize(LogicalPlan plan) const;
+    [[nodiscard]] std::unordered_map<Host, std::vector<LogicalPlan>> place(LogicalPlan globalPlan) const;
 
 private:
     RuleBasedOptimizer ruleBasedOptimization;

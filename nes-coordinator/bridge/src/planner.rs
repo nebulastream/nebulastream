@@ -33,12 +33,16 @@ pub(crate) mod ffi {
     struct PlannedStatement {
         /// The statement for the coordinator to execute, as JSON.
         statement_json: String,
-        /// The optimized plan of a query before placement, as protobuf bytes.
-        /// Empty for every other statement.
+        /// The optimized plan of a new query before placement, as protobuf bytes.
+        /// Null for every other statement.
         global_plan: UniquePtr<CxxString>,
-        /// The per-worker plans of a query, each as protobuf bytes.
-        /// Empty for every other statement.
+    }
+
+    /// The result of placing a query on the workers.
+    struct QueryPlacement {
         fragments: Vec<PlannedQueryFragment>,
+        source_ids: Vec<i64>,
+        sink_ids: Vec<i64>,
     }
 
     unsafe extern "C++" {
@@ -54,6 +58,11 @@ pub(crate) mod ffi {
             cx: &PlanningTransaction,
             sql: &str,
         ) -> Result<PlannedStatement>;
+        fn place(
+            self: &PlannerBridge,
+            cx: &PlanningTransaction,
+            global_plan: &[u8],
+        ) -> Result<QueryPlacement>;
     }
 
     impl UniquePtr<PlannerBridge> {}
@@ -102,13 +111,18 @@ impl SqlPlanner for FfiSqlPlanner {
         let planned = self.bridge.plan(&cx, sql).map_err(coded)?;
         let mut statement: ParsedStatement = serde_json::from_str(&planned.statement_json)?;
 
-        if let ParsedStatement::CreateQuery(ref mut q) = statement {
-            q.global_plan = planned.global_plan.as_bytes().to_vec();
-            q.fragments = planned
+        if let ParsedStatement::CreateQuery(q) = &mut statement
+            && let Some(global_plan) = planned.global_plan.as_ref()
+        {
+            q.global_plan = global_plan.as_bytes().to_vec();
+            let placement = self.bridge.place(&cx, &q.global_plan).map_err(coded)?;
+            q.fragments = placement
                 .fragments
                 .into_iter()
                 .map(CreateQueryFragment::try_from)
                 .collect::<Result<_>>()?;
+            q.source_ids = placement.source_ids.into_iter().map(Into::into).collect();
+            q.sink_ids = placement.sink_ids.into_iter().map(Into::into).collect();
         }
 
         Ok((statement, cx.txn))
