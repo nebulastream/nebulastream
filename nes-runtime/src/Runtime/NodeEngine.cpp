@@ -20,6 +20,7 @@
 #include <Listeners/QueryLog.hpp>
 #include <Listeners/SystemEventListener.hpp>
 #include <Runtime/BufferManager.hpp>
+#include <Runtime/QueryTerminationType.hpp>
 
 #include <Util/Logger/Logger.hpp>
 #include <CompiledQueryPlan.hpp>
@@ -68,7 +69,7 @@ void NodeEngine::stopQuery(QueryId queryId)
     PRECONDITION(queryId != INVALID_QUERY_ID, "QueryId must be not invalid!");
     NES_INFO("Stop {}", queryId);
     systemEventListener->onEvent(StopQuerySystemEvent(queryId));
-    queryEngine->stop(queryId);
+    queryEngine->stop(queryId, QueryTerminationType::Graceful);
 }
 
 }

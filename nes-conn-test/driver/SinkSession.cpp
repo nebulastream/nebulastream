@@ -542,7 +542,7 @@ private:
         {
             return errorReply(harnessErrorInfo("stop", "HarnessProtocol", "STOP without a started sink"));
         }
-        engine->stop(query->id);
+        engine->stop(query->id, QueryTerminationType::Graceful);
         auto error = awaitStep("stop", [](const QueryObserver::State& state) { return state.status == QueryStatus::Stopped; });
         query.reset();
         if (error)

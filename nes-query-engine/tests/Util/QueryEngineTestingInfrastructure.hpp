@@ -585,7 +585,7 @@ struct TestingHarness
     /// Inserts a new Query into the Query Engine. Requires `start` to be called beforehand.
     void startQuery(std::unique_ptr<ExecutableQueryPlan> query) const;
     /// Stops a Query. Requires `start` to be called beforehand.
-    void stopQuery(QueryId id) const;
+    void stopQuery(QueryId id, QueryTerminationType type = QueryTerminationType::Graceful) const;
 
     /// Shuts the query engine down by calling its destructor
     void stop();
