@@ -14,7 +14,7 @@
 
 //! Opens and configures the SQLite-backed catalog store.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use migration::Migrator;
 use sea_orm::{
     ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, DbErr, ExecResult,
@@ -23,8 +23,12 @@ use sea_orm::{
 use sea_orm_migration::MigratorTrait;
 use sqlx::ConnectOptions;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
-use std::path::PathBuf;
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process;
 use std::str::FromStr;
+use std::sync::Arc;
 use std::time::Duration;
 
 // SQLite serializes writers, so a big pool is not useful.
@@ -53,10 +57,50 @@ fn catalog_dir() -> Result<PathBuf> {
     Ok(state_home.join("nebulastream"))
 }
 
+/// Takes an exclusive lock on the catalog in `directory`, so that a second process fails at startup.
+/// The controller keeps part of its state only in memory, so two processes on one catalog would run two controllers.
+/// The kernel releases the lock when the process exits, also after a crash, so no stale lock remains.
+fn lock_catalog(directory: &Path) -> Result<File> {
+    let path = directory.join("coordinator.db.lock");
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .with_context(|| format!("failed to open the catalog lock {}", path.display()))?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => {
+            // The holder writes its PID after it has taken the lock, so the file can still be empty here.
+            let mut holder = String::new();
+            let holder = match file.read_to_string(&mut holder) {
+                Ok(_) if !holder.trim().is_empty() => format!(" (PID {})", holder.trim()),
+                _ => String::new(),
+            };
+            bail!(
+                "the catalog in {} is in use by another process{holder}. \
+                 Stop that process, or set XDG_STATE_HOME to another directory",
+                directory.display()
+            );
+        }
+        Err(TryLockError::Error(error)) => {
+            return Err(error)
+                .with_context(|| format!("failed to lock the catalog {}", path.display()));
+        }
+    }
+    file.set_len(0)
+        .and_then(|()| write!(file, "{}", process::id()))
+        .with_context(|| format!("failed to write the catalog lock {}", path.display()))?;
+    Ok(file)
+}
+
 /// Pooled handle to the catalog.
 #[derive(Clone, Debug)]
 pub struct Database {
     conn: DatabaseConnection,
+    /// Held until the last clone is dropped. An in-memory catalog has none.
+    _lock: Option<Arc<File>>,
 }
 
 #[async_trait::async_trait]
@@ -93,7 +137,7 @@ impl ConnectionTrait for Database {
 impl Database {
     /// Connects to the catalog and brings its schema up to date.
     pub async fn open(backend: StateBackend) -> Result<Self> {
-        let pool = match backend {
+        let (pool, lock) = match backend {
             StateBackend::Memory => {
                 let opts = SqliteConnectOptions::from_str("sqlite::memory:")?
                     .foreign_keys(true)
@@ -104,20 +148,22 @@ impl Database {
 
                 // NOTE: Each connection to in-memory SQLite opens a separate, empty database,
                 // so the pool holds exactly one connection and never closes it.
-                SqlitePoolOptions::new()
+                let pool = SqlitePoolOptions::new()
                     .min_connections(SQLITE_MIN_CONNECTIONS)
                     .max_connections(SQLITE_MIN_CONNECTIONS)
                     .idle_timeout(None)
                     .max_lifetime(None)
                     .test_before_acquire(false)
                     .connect_with(opts)
-                    .await?
+                    .await?;
+                (pool, None)
             }
             StateBackend::Sqlite => {
                 let directory = catalog_dir()?;
                 std::fs::create_dir_all(&directory).with_context(|| {
                     format!("failed to create catalog directory {}", directory.display())
                 })?;
+                let lock = lock_catalog(&directory)?;
                 let path = directory.join("coordinator.db");
                 let opts = SqliteConnectOptions::new()
                     .filename(&path)
@@ -129,20 +175,21 @@ impl Database {
                     .disable_statement_logging()
                     .busy_timeout(SQLITE_BUSY_TIMEOUT);
 
-                SqlitePoolOptions::new()
+                let pool = SqlitePoolOptions::new()
                     .min_connections(SQLITE_MIN_CONNECTIONS)
                     .max_connections(SQLITE_MAX_CONNECTIONS)
                     .test_before_acquire(false)
                     .connect_with(opts)
                     .await
-                    .with_context(|| format!("failed to open SQLite catalog {}", path.display()))?
+                    .with_context(|| format!("failed to open SQLite catalog {}", path.display()))?;
+                (pool, Some(Arc::new(lock)))
             }
         };
         let conn = SqlxSqliteConnector::from_sqlx_sqlite_pool(pool);
         Migrator::up(&conn, None)
             .await
             .context("failed to run database migrations")?;
-        Ok(Self { conn })
+        Ok(Self { conn, _lock: lock })
     }
 
     /// Opens an in-memory catalog with the schema applied, and panics on failure.
@@ -189,5 +236,22 @@ mod tests {
 
         Migrator::up(&db.conn, None).await.unwrap();
         assert_eq!(objects().await, created);
+    }
+
+    #[test]
+    fn second_lock_on_a_catalog_fails_until_the_first_is_released() {
+        let directory = std::env::temp_dir().join(format!("nes-catalog-lock-{}", process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+
+        let first = lock_catalog(&directory).unwrap();
+        let error = lock_catalog(&directory).unwrap_err().to_string();
+        assert!(
+            error.contains(&format!("(PID {})", process::id())),
+            "{error}"
+        );
+
+        drop(first);
+        lock_catalog(&directory).unwrap();
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 }
