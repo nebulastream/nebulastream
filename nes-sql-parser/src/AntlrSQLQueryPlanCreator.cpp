@@ -173,6 +173,7 @@ static LogicalFunction createFunctionFromOpBoolean(LogicalFunction leftFunction,
     {
         case AntlrSQLLexer::EQ:
             return EqualsLogicalFunction(std::move(leftFunction), std::move(rightFunction));
+        case AntlrSQLLexer::NEQ:
         case AntlrSQLLexer::NEQJ:
             return NegateLogicalFunction(EqualsLogicalFunction(std::move(leftFunction), std::move(rightFunction)));
         case AntlrSQLLexer::LT:
@@ -299,6 +300,26 @@ void validateSourceQualifiers(const AntlrSQLHelper& helper)
             throw InvalidQuerySyntax("Unknown source qualifier {}, expected {}", qualifier, expectedQualifier.value());
         }
     }
+}
+
+LogicalPlan buildPrimaryQueryInput(AntlrSQLHelper& helper)
+{
+    if (!helper.queryPlans.empty())
+    {
+        return std::move(helper.queryPlans.front());
+    }
+    if (const auto source = helper.getSource(); source.has_value())
+    {
+        return LogicalPlanBuilder::createLogicalPlan(source.value());
+    }
+    const auto& anonymousSourceConfig = helper.getAnonymousSourceConfig();
+    if (!anonymousSourceConfig.has_value())
+    {
+        throw InvalidQuerySyntax("Neither named source or anonymous source specified");
+    }
+    auto [generalConfig, pluginSourceConfig, pluginInputFormatterConfig, schema] = anonymousSourceConfig.value();
+    return LogicalPlanBuilder::createLogicalPlan(
+        std::move(generalConfig), std::move(pluginSourceConfig), std::move(pluginInputFormatterConfig), std::move(schema));
 }
 
 void validateAggregatedSelectList(AntlrSQLHelper& helper)
@@ -573,24 +594,18 @@ void AntlrSQLQueryPlanCreator::exitWhereClause(AntlrSQLParser::WhereClauseContex
     AntlrSQLBaseListener::exitWhereClause(context);
 }
 
-void AntlrSQLQueryPlanCreator::enterComparisonOperator(AntlrSQLParser::ComparisonOperatorContext* context)
-{
-    auto opTokenType = context->getStart()->getType();
-    helpers.top().opBoolean = opTokenType;
-    AntlrSQLBaseListener::enterComparisonOperator(context);
-}
-
 void AntlrSQLQueryPlanCreator::exitArithmeticBinary(AntlrSQLParser::ArithmeticBinaryContext* context)
 {
     if (helpers.empty())
     {
         throw InvalidQuerySyntax("Parser is confused at {}", context->getText());
     }
+    auto& functions = helpers.top().getActiveFunctionBuilder();
     LogicalFunction function;
 
-    if (helpers.top().functionBuilder.size() < 2)
+    if (functions.size() < 2)
     {
-        if (helpers.top().functionBuilder.size() + helpers.top().constantBuilder.size() == 2)
+        if (functions.size() + helpers.top().constantBuilder.size() == 2)
         {
             throw InvalidQuerySyntax(
                 "Attempted to use a raw constant in a binary expression. {} in `{}`.",
@@ -600,10 +615,10 @@ void AntlrSQLQueryPlanCreator::exitArithmeticBinary(AntlrSQLParser::ArithmeticBi
         throw InvalidQuerySyntax(
             "There were less than 2 functions in the functionBuilder in exitArithmeticBinary. `{}`.", context->getText());
     }
-    const auto rightFunction = helpers.top().functionBuilder.back();
-    helpers.top().functionBuilder.pop_back();
-    const auto leftFunction = helpers.top().functionBuilder.back();
-    helpers.top().functionBuilder.pop_back();
+    const auto rightFunction = functions.back();
+    functions.pop_back();
+    const auto leftFunction = functions.back();
+    functions.pop_back();
     auto opTokenType = context->op->getType();
     switch (opTokenType)
     {
@@ -625,7 +640,7 @@ void AntlrSQLQueryPlanCreator::exitArithmeticBinary(AntlrSQLParser::ArithmeticBi
         default:
             throw InvalidQuerySyntax("Unknown Arithmetic Binary Operator: {} of type: {}", context->op->getText(), opTokenType);
     }
-    helpers.top().functionBuilder.push_back(function);
+    functions.push_back(function);
 }
 
 void AntlrSQLQueryPlanCreator::exitArithmeticUnary(AntlrSQLParser::ArithmeticUnaryContext* context)
@@ -808,25 +823,7 @@ void AntlrSQLQueryPlanCreator::enterPrimaryQuery(AntlrSQLParser::PrimaryQueryCon
 void AntlrSQLQueryPlanCreator::exitPrimaryQuery(AntlrSQLParser::PrimaryQueryContext* context)
 {
     validateSourceQualifiers(helpers.top());
-    LogicalPlan queryPlan = [&]
-    {
-        if (not helpers.top().queryPlans.empty())
-        {
-            return std::move(helpers.top().queryPlans[0]);
-        }
-        if (!helpers.top().getSource().has_value())
-        {
-            const auto anonymousSourceConfig = helpers.top().getAnonymousSourceConfig();
-            if (!anonymousSourceConfig.has_value())
-            {
-                throw InvalidQuerySyntax("Neither named source or anonymous source specified");
-            }
-            auto [generalConfig, pluginSourceConfig, pluginInputFormatterConfig, schema] = anonymousSourceConfig.value();
-            return LogicalPlanBuilder::createLogicalPlan(
-                std::move(generalConfig), std::move(pluginSourceConfig), std::move(pluginInputFormatterConfig), std::move(schema));
-        }
-        return LogicalPlanBuilder::createLogicalPlan(helpers.top().getSource().value());
-    }();
+    auto queryPlan = buildPrimaryQueryInput(helpers.top());
 
     for (auto whereExpr = helpers.top().getWhereClauses().rbegin(); whereExpr != helpers.top().getWhereClauses().rend(); ++whereExpr)
     {
@@ -850,7 +847,8 @@ void AntlrSQLQueryPlanCreator::exitPrimaryQuery(AntlrSQLParser::PrimaryQueryCont
     }
 
     auto windowTypeOpt = helpers.top().windowType;
-    if (windowTypeOpt.has_value() && helpers.top().joinKeyRelationHelper.empty())
+    auto* const query = dynamic_cast<AntlrSQLParser::QueryPrimaryDefaultContext*>(context->queryPrimary());
+    if (windowTypeOpt.has_value() && query != nullptr && query->querySpecification()->windowedAggregationClause() != nullptr)
     {
         const auto currentWindowTimestampOpt = helpers.top().windowTimestamp;
         if (!currentWindowTimestampOpt.has_value()
@@ -1050,13 +1048,14 @@ void AntlrSQLQueryPlanCreator::enterFunctionCall(AntlrSQLParser::FunctionCallCon
 void AntlrSQLQueryPlanCreator::exitCastExpression(AntlrSQLParser::CastExpressionContext* context)
 {
     const auto targetDataType = bindDataType(context->targetType, DataType::NULLABLE::NOT_NULLABLE);
-    if (helpers.top().functionBuilder.empty())
+    auto& functions = helpers.top().getActiveFunctionBuilder();
+    if (functions.empty())
     {
         throw InvalidQuerySyntax("CAST requires exactly one child expression at {}", context->getText());
     }
-    auto child = std::move(helpers.top().functionBuilder.back());
-    helpers.top().functionBuilder.pop_back();
-    helpers.top().functionBuilder.emplace_back(CastToTypeLogicalFunction{targetDataType, child});
+    auto child = std::move(functions.back());
+    functions.pop_back();
+    functions.emplace_back(CastToTypeLogicalFunction{targetDataType, child});
 }
 
 void AntlrSQLQueryPlanCreator::enterHavingClause(AntlrSQLParser::HavingClauseContext* context)
@@ -1108,6 +1107,7 @@ void AntlrSQLQueryPlanCreator::exitHavingClause(AntlrSQLParser::HavingClauseCont
 
 void AntlrSQLQueryPlanCreator::exitComparison(AntlrSQLParser::ComparisonContext* context)
 {
+    const auto opTokenType = context->comparisonOperator()->getStart()->getType();
     if (helpers.top().isJoinRelation)
     {
         if (helpers.top().joinKeyRelationHelper.size() < 2)
@@ -1119,7 +1119,7 @@ void AntlrSQLQueryPlanCreator::exitComparison(AntlrSQLParser::ComparisonContext*
         helpers.top().joinKeyRelationHelper.pop_back();
         const auto leftFunction = helpers.top().joinKeyRelationHelper.back();
         helpers.top().joinKeyRelationHelper.pop_back();
-        const auto function = createFunctionFromOpBoolean(leftFunction, rightFunction, helpers.top().opBoolean);
+        const auto function = createFunctionFromOpBoolean(leftFunction, rightFunction, opTokenType);
         helpers.top().joinKeyRelationHelper.push_back(function);
     }
     else
@@ -1133,7 +1133,7 @@ void AntlrSQLQueryPlanCreator::exitComparison(AntlrSQLParser::ComparisonContext*
         const auto leftFunction = helpers.top().functionBuilder.back();
         helpers.top().functionBuilder.pop_back();
 
-        const auto function = createFunctionFromOpBoolean(leftFunction, rightFunction, helpers.top().opBoolean);
+        const auto function = createFunctionFromOpBoolean(leftFunction, rightFunction, opTokenType);
         helpers.top().functionBuilder.push_back(function);
     }
     AntlrSQLBaseListener::exitComparison(context);
@@ -1200,6 +1200,20 @@ void AntlrSQLQueryPlanCreator::exitJoinRelation(AntlrSQLParser::JoinRelationCont
     {
         throw InvalidQuerySyntax("joinFunction is required but empty at {}", context->getText());
     }
+    if (context->TABLE() != nullptr)
+    {
+        if (helpers.top().joinType != JoinLogicalOperator::JoinType::INNER_JOIN)
+        {
+            throw InvalidQuerySyntax("Stream-table join currently supports only INNER JOIN");
+        }
+
+        const auto queryPlan
+            = LogicalPlanBuilder::addStreamTableJoin(leftQueryPlan, rightQueryPlan, helpers.top().joinKeyRelationHelper.at(0));
+        helpers.top().queryPlans.push_back(queryPlan);
+        AntlrSQLBaseListener::exitJoinRelation(context);
+        return;
+    }
+
     auto windowTypeOpt = helpers.top().windowType;
     if (!windowTypeOpt)
     {
@@ -1373,6 +1387,7 @@ void AntlrSQLQueryPlanCreator::exitFunctionCall(AntlrSQLParser::FunctionCallCont
             break;
         default:
             helpers.top().hasUnnamedAggregation = false;
+            auto& functions = helpers.top().getActiveFunctionBuilder();
             /// Check if the function is a constructor for a datatype
             if (const auto dataType = DataTypeProvider::tryProvideDataType(funcName); dataType.has_value())
             {
@@ -1389,25 +1404,22 @@ void AntlrSQLQueryPlanCreator::exitFunctionCall(AntlrSQLParser::FunctionCallCont
                 auto value = std::move(helpers.top().constantBuilder.back());
                 helpers.top().constantBuilder.pop_back();
                 auto constFunctionItem = ConstantValueLogicalFunction(*dataType, std::move(value));
-                helpers.top().functionBuilder.emplace_back(constFunctionItem);
+                functions.emplace_back(constFunctionItem);
             }
             else
             {
                 const auto numArgs = context->argument.size();
-                if (numArgs > helpers.top().functionBuilder.size())
+                if (numArgs > functions.size())
                 {
                     throw InvalidQuerySyntax(
-                        "Function '{}' expects {} arguments but only {} are available",
-                        funcName,
-                        numArgs,
-                        helpers.top().functionBuilder.size());
+                        "Function '{}' expects {} arguments but only {} are available", funcName, numArgs, functions.size());
                 }
-                auto argsBegin = helpers.top().functionBuilder.end() - static_cast<std::ptrdiff_t>(numArgs);
-                std::vector<LogicalFunction> funcArgs(argsBegin, helpers.top().functionBuilder.end());
+                auto argsBegin = functions.end() - static_cast<std::ptrdiff_t>(numArgs);
+                std::vector<LogicalFunction> funcArgs(argsBegin, functions.end());
                 if (auto logicalFunction = LogicalFunctionProvider::tryProvide(funcName, std::move(funcArgs)))
                 {
-                    helpers.top().functionBuilder.resize(helpers.top().functionBuilder.size() - numArgs);
-                    helpers.top().functionBuilder.push_back(*logicalFunction);
+                    functions.resize(functions.size() - numArgs);
+                    functions.push_back(*logicalFunction);
                 }
                 else
                 {

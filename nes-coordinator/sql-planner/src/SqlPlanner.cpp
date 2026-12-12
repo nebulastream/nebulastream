@@ -227,8 +227,7 @@ PlanOutput SqlPlanner::plan(const std::string_view sql) const
                     .hostAddr = stmt.generalSourceConfig.host.getRawValue(),
                     .sourceType = stmt.pluginSourceConfig.getType(),
                     .sourceConfig
-                    = {.maxInflightBuffers = stmt.generalSourceConfig.maxInflightBuffers,
-                       .pluginSourceConfig = std::move(stmt.pluginSourceConfig)},
+                    = CatalogConfig::ResolvedSourceOptions::create(stmt.generalSourceConfig, std::move(stmt.pluginSourceConfig)),
                     .parserConfig = std::move(stmt.pluginInputFormatterConfig),
                     .ifNotExists = stmt.ifNotExists,
                 };

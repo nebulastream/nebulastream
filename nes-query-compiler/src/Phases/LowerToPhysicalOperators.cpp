@@ -39,34 +39,30 @@ namespace
 std::unique_ptr<AbstractLoweringRule>
 resolveLoweringRule(const LogicalOperator& logicalOperator, const LoweringRuleRegistryArguments& registryArgument)
 {
-    const auto logicalOperatorName = logicalOperator.getName();
-    if (logicalOperatorName == "Join")
+    auto ruleName = logicalOperator.getName();
+    const bool isStreamTableJoin = ruleName == "StreamTableJoin";
+    if (ruleName == "Join" || isStreamTableJoin)
     {
         const auto traitSet = logicalOperator.getTraitSet();
         const auto implementationTraitOpt = getTrait<JoinImplementationTypeTrait>(traitSet);
         PRECONDITION(implementationTraitOpt.has_value(), "Join operator must have an implementation type trait");
         switch (const auto& implementationTrait = implementationTraitOpt.value(); implementationTrait->implementationType)
         {
-            case JoinImplementation::HASH_JOIN: {
-                if (const auto rule = LoweringRuleRegistry::instance().find(std::string("HashJoin")))
+            case JoinImplementation::HASH_JOIN:
+                if (isStreamTableJoin)
                 {
-                    return (*rule)(registryArgument);
+                    throw UnknownOptimizerRule("Hash join is not supported for '{}'", ruleName);
                 }
-                throw UnknownOptimizerRule("Lowering rule for logical operator '{}' can't be resolved", logicalOperator.getName());
-            }
-            case JoinImplementation::NESTED_LOOP_JOIN: {
-                if (const auto rule = LoweringRuleRegistry::instance().find(std::string("NLJoin")))
-                {
-                    return (*rule)(registryArgument);
-                }
-                throw UnknownOptimizerRule("Lowering rule for logical operator '{}' can't be resolved", logicalOperator.getName());
-            }
-            case JoinImplementation::CHOICELESS: {
-                throw UnknownOptimizerRule("ImplementationTrait cannot be choiceless for join", logicalOperator.getName());
-            }
+                ruleName = "HashJoin";
+                break;
+            case JoinImplementation::NESTED_LOOP_JOIN:
+                ruleName = isStreamTableJoin ? "NestedLoopStreamTableJoin" : "NLJoin";
+                break;
+            case JoinImplementation::CHOICELESS:
+                throw UnknownOptimizerRule("ImplementationTrait cannot be choiceless for '{}'", ruleName);
         }
     }
-    if (const auto rule = LoweringRuleRegistry::instance().find(std::string(logicalOperatorName)))
+    if (const auto rule = LoweringRuleRegistry::instance().find(std::string(ruleName)))
     {
         return (*rule)(registryArgument);
     }

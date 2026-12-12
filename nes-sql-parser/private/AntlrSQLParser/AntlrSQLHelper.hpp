@@ -87,6 +87,11 @@ public:
 
     [[nodiscard]] bool isInAggFunction() const { return not windowAggs.empty(); }
 
+    [[nodiscard]] std::vector<LogicalFunction>& getActiveFunctionBuilder()
+    {
+        return isJoinRelation ? joinKeyRelationHelper : functionBuilder;
+    }
+
     std::optional<Windowing::TimeBasedWindowType> windowType;
     std::vector<std::pair<WindowAggregationLogicalFunction, std::optional<Identifier>>> windowAggs;
     std::vector<Identifier> userAggregationAliases;
@@ -99,7 +104,6 @@ public:
     JoinLogicalOperator::JoinType joinType = JoinLogicalOperator::JoinType::INNER_JOIN;
 
     /// Utility variables to keep state between enter/exit parser function calls.
-    size_t opBoolean{}; ///anonymous token enum in AntlrSQLLexer.h
     std::string opValue;
     std::optional<std::variant<Windowing::UnboundTimeCharacteristic, std::array<Windowing::UnboundTimeCharacteristic, 2>>> windowTimestamp;
 

@@ -1,0 +1,35 @@
+# name: benchmark/NexmarkQ13.test
+# description: Enrich Nexmark Q13 bids by matching each auction ID modulo 10000 to a side-input key. Disabled until hash lookup (#2355); the nested loop exceeds the 300 s timeout.
+# groups: [large, benchmark, Nexmark, Join, StreamTableJoin]
+
+CREATE LOGICAL SOURCE bid(
+    auction INT64 NOT NULL,
+    bidder INT64 NOT NULL,
+    price INT64 NOT NULL,
+    channel VARSIZED NOT NULL,
+    url VARSIZED NOT NULL,
+    dateTime UINT64 NOT NULL,
+    extra VARSIZED NOT NULL
+);
+CREATE PHYSICAL SOURCE FOR bid TYPE File;
+ATTACH FILE large/nexmark/flink_1m/bid.csv
+
+CREATE LOGICAL SOURCE side_input(sikey INT64 NOT NULL, sivalue VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR side_input TYPE File SET('BOUNDED' AS "SOURCE".BOUNDEDNESS);
+ATTACH FILE small/nexmark/flink_10k/side_input.csv
+
+CREATE SINK q13Sink(
+    auction INT64 NOT NULL,
+    bidder INT64 NOT NULL,
+    price INT64 NOT NULL,
+    dateTime UINT64 NOT NULL,
+    sivalue VARSIZED NOT NULL
+) TYPE Checksum;
+
+SELECT auction, bidder, price, dateTime, sivalue
+FROM (SELECT auction, bidder, price, dateTime, auction % 10000 AS sideKey FROM bid)
+INNER JOIN TABLE (SELECT * FROM side_input)
+ON sideKey = sikey
+INTO q13Sink;
+----
+920000 1729908383
