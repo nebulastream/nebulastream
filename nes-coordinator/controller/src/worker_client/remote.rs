@@ -84,11 +84,15 @@ impl WorkerClient for RemoteClient {
     }
 
     #[tracing::instrument(level = "debug", skip(self))]
-    async fn stop(&self, id: QueryFragmentId) -> Result<(), CallError> {
+    async fn stop(
+        &self,
+        id: QueryFragmentId,
+        termination: QueryTerminationType,
+    ) -> Result<(), CallError> {
         WorkerRpcServiceClient::new(self.channel.clone())
             .stop_query(StopQueryRequest {
                 query_id: Some(SerializableQueryId { id: *id }),
-                termination_type: QueryTerminationType::Graceful.into(),
+                termination_type: termination.into(),
             })
             .await
             .map(|_| ())

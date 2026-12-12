@@ -16,6 +16,7 @@
 
 use crate::config::MAX_FAILED_STARTS;
 use crate::join_set::JoinSet;
+use crate::worker_client::remote::worker_rpc_service::QueryTerminationType;
 use crate::worker_client::remote::worker_rpc_service::nes::{
     SerializableQueryId, SerializableQueryPlan,
 };
@@ -36,7 +37,7 @@ use tracing::warn;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Call {
     Start(QueryFragmentId),
-    Stop(QueryFragmentId),
+    Stop(QueryFragmentId, QueryTerminationType),
 }
 
 /// A runtime that shut down ended a call before the call returned.
@@ -73,7 +74,7 @@ impl InFlightCalls {
                 // Each attempt reads the row first, so the repeats end once the row no longer needs a start.
                 // Rounds count no failed starts, so repeats by rounds would never fail a start that always fails transiently.
                 Call::Start(id) => Retry::spawn(delays, || try_start(&client, &db, id)).await,
-                Call::Stop(id) => client.stop(id).await,
+                Call::Stop(id, termination) => client.stop(id, termination).await,
             };
             (call, result)
         });
