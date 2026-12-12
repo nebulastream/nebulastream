@@ -77,13 +77,15 @@ private:
 };
 
 /// helper function for formatting stacktraces
-/// currently only filters cpptrace's internal stackframes; can be extended later
+/// filters cpptrace's internal stackframes and prints each frame's address relative to its binary.
+/// llvm-symbolizer --obj=<binary> <address> can resolve the addresses to symbols
 inline std::string formatStacktrace(const cpptrace::stacktrace& stacktrace, const bool color)
 {
     static const cpptrace::formatter Formatter
         = cpptrace::formatter{}
               .filter([](const cpptrace::stacktrace_frame& frame) { return !frame.symbol.contains("try_catch_impl"); })
-              .filtered_frame_placeholders(false);
+              .filtered_frame_placeholders(false)
+              .addresses(cpptrace::formatter::address_mode::object);
     return Formatter.format(stacktrace, color);
 }
 
