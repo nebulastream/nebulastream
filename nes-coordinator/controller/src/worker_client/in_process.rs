@@ -15,8 +15,10 @@
 //! Reaches a worker that runs in the coordinator's own process.
 
 use super::{CallError, WorkerClient};
-use crate::worker_client::remote::worker_rpc_service::WorkerStatusResponse;
 use crate::worker_client::remote::worker_rpc_service::nes::SerializableQueryPlan;
+use crate::worker_client::remote::worker_rpc_service::{
+    QueryTerminationType, WorkerStatusResponse,
+};
 use model::error::{CodedError, ErrorCode};
 use model::identifier::QueryFragmentId;
 use model::query::query_fragment::QueryFragmentError;
@@ -31,7 +33,7 @@ pub trait InProcessWorker: Send + Sync + 'static {
     /// `plan` is an encoded `SerializableQueryPlan` with the fragment's id as its query id.
     /// A start of an already accepted id must fail with `QueryAlreadyRegistered`, and any other error fails the fragment.
     fn start_query_fragment(&self, plan: Vec<u8>) -> Result<(), QueryFragmentError>;
-    fn stop_query_fragment(&self, id: i64) -> Result<(), QueryFragmentError>;
+    fn stop_query_fragment(&self, id: i64, hard: bool) -> Result<(), QueryFragmentError>;
     /// Returns the serialized `WorkerStatusResponse`, as the worker's gRPC service would for `after_ms`.
     fn get_worker_status(&self, after_ms: u64) -> anyhow::Result<Vec<u8>>;
 }
@@ -84,9 +86,14 @@ impl WorkerClient for Arc<dyn InProcessWorker> {
         call(move || worker.start_query_fragment(plan.encode_to_vec())).await
     }
 
-    async fn stop(&self, id: QueryFragmentId) -> Result<(), CallError> {
+    async fn stop(
+        &self,
+        id: QueryFragmentId,
+        termination: QueryTerminationType,
+    ) -> Result<(), CallError> {
         let worker = self.clone();
-        call(move || worker.stop_query_fragment(*id)).await
+        let hard = termination == QueryTerminationType::HardStop;
+        call(move || worker.stop_query_fragment(*id, hard)).await
     }
 
     async fn get_status(&self, after: u64) -> anyhow::Result<WorkerStatusResponse> {

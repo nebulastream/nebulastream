@@ -15,7 +15,9 @@
 use crate::error::CodedError;
 use crate::identifier::{QueryFragmentId, QueryId};
 use crate::worker::endpoint::NetworkAddr;
+use crate::worker::{self, WorkerState};
 use sea_orm::entity::prelude::*;
+use sea_orm::sea_query::{Alias, Query, SimpleExpr};
 use sea_orm::{DerivePartialModel, FromJsonQueryResult, Set};
 use serde::{Deserialize, Serialize};
 use strum::Display;
@@ -35,6 +37,29 @@ pub struct ManagedFragment {
     pub id: QueryFragmentId,
     pub current_state: QueryFragmentState,
     pub desired_state: DesiredQueryFragmentState,
+    /// A fragment of the same query is on an `Unreachable` or `Removed` worker.
+    #[sea_orm(from_expr = "query_has_lost_worker()")]
+    pub lost_worker: bool,
+}
+
+fn query_has_lost_worker() -> SimpleExpr {
+    let other = Alias::new("other");
+    Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(Entity, other.clone())
+            .inner_join(
+                worker::Entity,
+                Expr::col((worker::Entity, worker::Column::HostAddr))
+                    .equals((other.clone(), Column::HostAddr)),
+            )
+            .and_where(Expr::col((other, Column::QueryId)).equals((Entity, Column::QueryId)))
+            .and_where(
+                worker::Column::CurrentState
+                    .is_in([WorkerState::Unreachable, WorkerState::Removed]),
+            )
+            .to_owned(),
+    )
 }
 
 /// The failure that ended a query: the first fragment that failed, and where it ran.
@@ -300,9 +325,11 @@ mod tests {
         self, DesiredQueryFragmentState, QueryFragmentError, QueryFragmentState,
     };
     use crate::query::{CreateQueryWithRefs, free_capacities, setup, walk_one};
-    use crate::worker::GetWorker;
+    use crate::worker::{self, GetWorker, WorkerState};
+    use proptest::sample::{Index, select};
     use sea_orm::{ActiveModelTrait, ActiveValue::Set, EntityTrait};
     use std::collections::HashMap;
+    use strum::IntoEnumIterator;
     use test_strategy::proptest;
 
     #[proptest(async = "tokio")]
@@ -341,7 +368,11 @@ mod tests {
     }
 
     #[proptest(async = "tokio")]
-    async fn managed_fragments(mut req: CreateQueryWithRefs) {
+    async fn managed_fragments(
+        mut req: CreateQueryWithRefs,
+        pick: Index,
+        #[strategy(select(WorkerState::iter().collect::<Vec<_>>()))] state: WorkerState,
+    ) {
         let db = Database::for_test().await;
         let (_, fragments) = setup(&db, &mut req).await;
         let host = fragments[0].host_addr.clone();
@@ -358,6 +389,22 @@ mod tests {
             .collect();
 
         assert_eq!(managed().await, on_host);
+
+        let lost = pick.get(&req.workers).host_addr.clone();
+        let expected = matches!(state, WorkerState::Unreachable | WorkerState::Removed)
+            && fragments.iter().any(|f| f.host_addr == lost);
+        worker::ActiveModel {
+            host_addr: Set(lost),
+            current_state: Set(state),
+            ..Default::default()
+        }
+        .update(&db)
+        .await
+        .unwrap();
+        let rows = query_fragment::Entity::get_managed(&db, &host)
+            .await
+            .unwrap();
+        assert!(rows.iter().all(|row| row.lost_worker == expected));
 
         walk_one(&fragments[0], QueryFragmentState::Stopped, &db).await;
         assert!(!managed().await.contains(&fragments[0].id));

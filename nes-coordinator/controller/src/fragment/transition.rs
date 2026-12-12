@@ -24,6 +24,9 @@
 //! e.g. a fragment that compiled and finished between two statuses goes from Pending straight to Completed.
 
 use crate::status::{WorkerFragmentState, WorkerStatus, to_datetime};
+use crate::worker_client::remote::worker_rpc_service::QueryTerminationType::{
+    self, Graceful, HardStop,
+};
 use model::identifier::QueryFragmentId;
 use model::query::query_fragment::{
     DesiredQueryFragmentState, ManagedFragment, QueryFragmentState, QueryFragmentTransition,
@@ -32,13 +35,15 @@ use model::query::query_fragment::{
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Correction {
     Start(QueryFragmentId),
-    Stop(QueryFragmentId),
+    Stop(QueryFragmentId, QueryTerminationType),
     Record(QueryFragmentId, QueryFragmentTransition),
 }
 
 /// Returns the starts, stops and catalog writes that bring the worker in line with its managed rows.
 /// `managed` must hold every non-terminal row of the worker, because every other live fragment in the status gets a stop.
 /// Returns a record only for a state ahead of the row's state, so a late or reordered status never moves a row back.
+/// A graceful stop never ends while the fragment sends to a lost worker, so a stop is hard when the query lost a worker,
+/// and for a fragment without a row, which cannot tell.
 pub(crate) fn reconcile(status: &WorkerStatus, managed: &[ManagedFragment]) -> Vec<Correction> {
     let mut corrections = Vec::new();
     for row in managed {
@@ -90,14 +95,15 @@ pub(crate) fn reconcile(status: &WorkerStatus, managed: &[ManagedFragment]) -> V
         };
         corrections.extend(transition.map(|transition| Correction::Record(row.id, transition)));
         if live && should_stop {
-            corrections.push(Correction::Stop(row.id));
+            let termination = if row.lost_worker { HardStop } else { Graceful };
+            corrections.push(Correction::Stop(row.id, termination));
         }
     }
     let orphans = status.fragments.iter().filter(|(id, fragment)| {
         !matches!(fragment, WorkerFragmentState::Terminated { .. })
             && !managed.iter().any(|row| row.id == **id)
     });
-    corrections.extend(orphans.map(|(id, _)| Correction::Stop(*id)));
+    corrections.extend(orphans.map(|(id, _)| Correction::Stop(*id, HardStop)));
     corrections
 }
 
@@ -153,9 +159,17 @@ mod tests {
                 Pending,
                 DesiredStopped,
                 started,
-                vec![Record(id, QueryFragmentTransition::Started), Stop(id)],
+                vec![
+                    Record(id, QueryFragmentTransition::Started),
+                    Stop(id, Graceful),
+                ],
             ),
-            (Running, DesiredStopped, Some(running), vec![Stop(id)]),
+            (
+                Running,
+                DesiredStopped,
+                Some(running),
+                vec![Stop(id, Graceful)],
+            ),
             (
                 Running,
                 DesiredCompleted,
@@ -203,6 +217,7 @@ mod tests {
                 id,
                 current_state,
                 desired_state,
+                lost_worker: false,
             }];
             assert_eq!(
                 reconcile(&status, &managed),
@@ -210,5 +225,27 @@ mod tests {
                 "{current_state:?} {desired_state:?} {fragment:?}"
             );
         }
+    }
+
+    #[test]
+    fn hard_stops() {
+        let (id, orphan) = (QueryFragmentId::new(1), QueryFragmentId::new(2));
+        let running = WorkerFragmentState::Running {
+            start: to_datetime(1),
+        };
+        let status = WorkerStatus {
+            fragments: [(id, running.clone()), (orphan, running)].into(),
+            until: 2,
+        };
+        let managed = [ManagedFragment {
+            id,
+            current_state: Running,
+            desired_state: DesiredStopped,
+            lost_worker: true,
+        }];
+        assert_eq!(
+            reconcile(&status, &managed),
+            [Stop(id, HardStop), Stop(orphan, HardStop)]
+        );
     }
 }

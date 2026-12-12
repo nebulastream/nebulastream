@@ -19,8 +19,8 @@ pub mod remote;
 
 use model::identifier::QueryFragmentId;
 use model::query::query_fragment::QueryFragmentError;
-use remote::worker_rpc_service::WorkerStatusResponse;
 use remote::worker_rpc_service::nes::SerializableQueryPlan;
+use remote::worker_rpc_service::{QueryTerminationType, WorkerStatusResponse};
 
 /// A failed worker call, classified by the loop's next action.
 pub(crate) enum CallError {
@@ -39,7 +39,11 @@ pub(crate) trait WorkerClient: Clone + Send + Sync + 'static {
         plan: SerializableQueryPlan,
     ) -> impl Future<Output = Result<(), CallError>> + Send;
 
-    fn stop(&self, id: QueryFragmentId) -> impl Future<Output = Result<(), CallError>> + Send;
+    fn stop(
+        &self,
+        id: QueryFragmentId,
+        termination: QueryTerminationType,
+    ) -> impl Future<Output = Result<(), CallError>> + Send;
 
     /// Lists every active fragment, and the fragments that terminated at or after `after`, in the worker's milliseconds.
     fn get_status(
