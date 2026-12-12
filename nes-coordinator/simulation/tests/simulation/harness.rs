@@ -15,7 +15,7 @@
 //! Starts the coordinator and the worker nodes of one trial inside madsim, and sends the workloads' statements to the coordinator.
 //! madsim assigns an IP to one node only, so an address that is registered again restarts its earlier node.
 
-use crate::worker::{WorkerRpcServiceServer, WorkerService, extract_fragment_id};
+use crate::worker::{WorkerEvent, WorkerRpcServiceServer, WorkerService, extract_fragment_id};
 use anyhow::Result;
 use controller::worker_client::remote::WorkerRpcServiceClient;
 use controller::worker_client::remote::worker_rpc_service::WorkerStatusRequest;
@@ -48,6 +48,7 @@ pub const DEFAULT_SEND_LATENCY: Range<Duration> =
 pub struct Harness {
     client: Client,
     coordinator: NodeHandle,
+    worker_events: Option<async_channel::Sender<WorkerEvent>>,
     /// Every worker node of this harness, also those of dropped workers.
     nodes: RefCell<HashMap<NetworkAddr, NodeId>>,
     pub workers: RefCell<HashMap<NetworkAddr, NodeId>>,
@@ -76,9 +77,18 @@ impl Harness {
         Self {
             client: Client::new(sender),
             coordinator,
+            worker_events: None,
             nodes: RefCell::default(),
             workers: RefCell::default(),
         }
+    }
+
+    /// Each stop waits for a reply from the test, even while the worker handles status requests.
+    pub fn start_with_worker_events() -> (Self, async_channel::Receiver<WorkerEvent>) {
+        let (tx, rx) = async_channel::unbounded();
+        let mut harness = Self::start();
+        harness.worker_events = Some(tx);
+        (harness, rx)
     }
 
     /// Starts a worker's node before sending its create, and stops the node after a failed create or after a drop, failed or not.
@@ -113,16 +123,21 @@ impl Harness {
             Handle::current().restart(node);
             node
         } else {
+            let events = self.worker_events.clone().map(|tx| (addr.clone(), tx));
             let node = Handle::current()
                 .create_node()
                 .name(addr.to_string())
                 .ip(addr.host().parse()?)
-                .init(move || async move {
-                    Server::builder()
-                        .add_service(WorkerRpcServiceServer::new(WorkerService::default()))
-                        .serve(SocketAddr::from((Ipv4Addr::UNSPECIFIED, DEFAULT_HOST_PORT)))
-                        .await
-                        .expect("worker could not be started");
+                .init(move || {
+                    let mut worker = WorkerService::default();
+                    worker.events.clone_from(&events);
+                    async move {
+                        Server::builder()
+                            .add_service(WorkerRpcServiceServer::new(worker))
+                            .serve(SocketAddr::from((Ipv4Addr::UNSPECIFIED, DEFAULT_HOST_PORT)))
+                            .await
+                            .expect("worker could not be started");
+                    }
                 })
                 .build()
                 .id();

@@ -34,6 +34,8 @@ mod ledger;
 #[cfg(madsim)]
 mod runner;
 #[cfg(madsim)]
+mod stop;
+#[cfg(madsim)]
 mod worker;
 #[cfg(madsim)]
 mod workload;
@@ -43,7 +45,7 @@ use libtest_mimic::{Arguments, Trial};
 #[cfg(madsim)]
 use {
     ahash::AHasher,
-    config::{TrialConfig, TrialFile},
+    config::TrialFile,
     madsim::Config,
     madsim::runtime::Runtime,
     std::any::Any,
@@ -136,18 +138,31 @@ fn discover_trials() -> Vec<Trial> {
             });
 
             trials.push(Trial::test(name.clone(), move || {
-                run_trial(&name, cfg, seed, wall_timeout);
+                let trial_name = name.clone();
+                run_trial(&name, seed, wall_timeout, async move || {
+                    runner::run(&trial_name, &cfg).await;
+                });
                 Ok(())
             }));
         }
     }
 
+    let name = "controller::in_flight_stop_escalation";
+    trials.push(Trial::test(name, move || {
+        let seed = env_seed.unwrap_or(0);
+        run_trial(name, seed, wall_timeout, stop::in_flight_stop_escalation);
+        Ok(())
+    }));
     trials
 }
 
 #[cfg(madsim)]
-fn run_trial(name: &str, cfg: TrialConfig, seed: u64, wall_timeout: Duration) {
-    let trial_name = name.to_string();
+fn run_trial<F: Future<Output = ()>>(
+    name: &str,
+    seed: u64,
+    wall_timeout: Duration,
+    run: impl FnOnce() -> F + Send + 'static,
+) {
     let (tx, rx) = mpsc::channel();
     let _ = thread::Builder::new()
         .name(format!("sim-{name}"))
@@ -167,7 +182,7 @@ fn run_trial(name: &str, cfg: TrialConfig, seed: u64, wall_timeout: Duration) {
                     .build()
                     .expect("failed to build the tokio runtime")
                     .block_on(unconstrained(async {
-                        rt.block_on(runner::run(&trial_name, &cfg));
+                        rt.block_on(run());
                     }));
             }));
             let _ = tx.send(result);

@@ -136,6 +136,90 @@ impl Arbitrary for CreateQueryWithRefs {
     type Strategy = BoxedStrategy<Self>;
 }
 
+#[cfg(test)]
+pub(super) fn two_worker_query() -> CreateQueryWithRefs {
+    use crate::worker::endpoint::{DEFAULT_DATA_PORT, DEFAULT_HOST_PORT};
+
+    let workers = ["source", "sink"].map(|host| CreateWorker {
+        host_addr: NetworkAddr::new(host, DEFAULT_HOST_PORT).unwrap(),
+        data_addr: NetworkAddr::new(host, DEFAULT_DATA_PORT).unwrap(),
+        max_operators: Some(2),
+        peers: vec![],
+        config: Default::default(),
+        if_not_exists: false,
+    });
+    let fragments = workers.each_ref().map(|worker| CreateQueryFragment {
+        host_addr: worker.host_addr.clone(),
+        num_operators: 1,
+        plan: vec![],
+    });
+    let [source, sink] = &workers;
+    CreateQueryWithRefs {
+        source_hosts: vec![source.host_addr.clone()],
+        sink_host: sink.host_addr.clone(),
+        workers: workers.into(),
+        logical_source: CreateLogicalSource {
+            name: "input".parse().unwrap(),
+            schema: Default::default(),
+            if_not_exists: false,
+        },
+        kind: ConnectorKind::Shared,
+        connector_type: "test".into(),
+        sink_name: "output".into(),
+        query: CreateQuery {
+            name: Some("first_query".parse().unwrap()),
+            sql: "SELECT * FROM input INTO output;".into(),
+            global_plan: vec![],
+            fragments: fragments.into(),
+            source_ids: Default::default(),
+            sink_ids: Default::default(),
+            if_not_exists: false,
+        },
+    }
+}
+
+#[cfg(test)]
+/// Both queries use both workers, but only one still needs the worker that goes offline.
+#[derive(Debug, test_strategy::Arbitrary)]
+pub(super) struct WorkerLoss {
+    #[strategy(proptest::array::uniform3(select(vec![
+        QueryFragmentState::Pending, QueryFragmentState::Started, QueryFragmentState::Running,
+    ])))]
+    live: [QueryFragmentState; 3],
+    #[strategy(select(vec![QueryFragmentState::Completed, QueryFragmentState::Stopped]))]
+    terminal: QueryFragmentState,
+    #[strategy(select(vec![WorkerState::Unreachable, WorkerState::Removed]))]
+    pub loss: WorkerState,
+    pub loss_first: bool,
+    pub drop_query: bool,
+}
+
+#[cfg(test)]
+impl WorkerLoss {
+    pub async fn setup(&self, db: &Database) -> [query_fragment::Model; 3] {
+        let mut req = two_worker_query();
+        let txn = db.begin().await.unwrap();
+        setup_refs(&txn, &mut req).await;
+        let affected = req.query.execute(&txn).await.unwrap().fragments;
+        req.query.name = Some("control".parse().unwrap());
+        let control = req.query.execute(&txn).await.unwrap().fragments;
+        txn.commit().await.unwrap();
+
+        let prepare = async |fragments: &[query_fragment::Model], host: &NetworkAddr, state| {
+            let fragment = fragments.iter().find(|f| f.host_addr == *host).unwrap();
+            walk_one(fragment, state, db).await
+        };
+        let [on_lost, affected_live, control_live] = self.live;
+        let survivor = &req.source_hosts[0];
+        prepare(&control, &req.sink_host, self.terminal).await;
+        [
+            prepare(&affected, &req.sink_host, on_lost).await,
+            prepare(&affected, survivor, affected_live).await,
+            prepare(&control, survivor, control_live).await,
+        ]
+    }
+}
+
 /// No time, or a whole second between 1970 and 2100.
 fn timestamp() -> impl Strategy<Value = Option<DateTime<Utc>>> {
     option::of((0..4_102_444_800i64).prop_map(|secs| {
@@ -155,6 +239,7 @@ impl Arbitrary for Model {
             vec(any::<u8>(), 0..8),
             select(QueryState::iter().collect::<Vec<_>>()),
             select(DesiredQueryState::iter().collect::<Vec<_>>()),
+            option::of(select(StopMode::iter().collect::<Vec<_>>())),
             timestamp(),
             timestamp(),
         )
@@ -166,6 +251,7 @@ impl Arbitrary for Model {
                     global_plan,
                     state,
                     desired_state,
+                    stop_mode,
                     start_timestamp,
                     stop_timestamp,
                 )| Self {
@@ -175,6 +261,7 @@ impl Arbitrary for Model {
                     global_plan,
                     state,
                     desired_state,
+                    stop_mode,
                     start_timestamp,
                     stop_timestamp,
                     error: None,

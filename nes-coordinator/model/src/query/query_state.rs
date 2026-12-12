@@ -30,6 +30,28 @@ pub enum DesiredQueryState {
     Dropped,
 }
 
+/// All fragments of a placement share one mode, including those on workers that reconnect later.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Display,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    Serialize,
+    Deserialize,
+)]
+#[sea_orm(rs_type = "String", db_type = "Text", rename_all = "PascalCase")]
+pub enum StopMode {
+    /// Let sinks flush their data, even if a write blocks.
+    Graceful,
+    /// Skip the pipelines' stop hooks and discard pending work.
+    Hard,
+}
+
 /// The observed state of the current placement.
 /// A trigger updates it whenever a fragment changes state.
 #[derive(

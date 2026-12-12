@@ -14,6 +14,7 @@
 
 use crate::error::CodedError;
 use crate::identifier::{QueryFragmentId, QueryId};
+use crate::query::query_state::StopMode;
 use crate::worker::endpoint::NetworkAddr;
 use sea_orm::entity::prelude::*;
 use sea_orm::{DerivePartialModel, FromJsonQueryResult, QueryOrder, Set};
@@ -29,15 +30,18 @@ pub enum QueryFragmentError {
     Transport { msg: String },
 }
 
+/// The controller reads the fragment and its placement's stop mode together so they reflect the same catalog state.
 #[derive(Clone, Debug, PartialEq, Eq, DerivePartialModel)]
 #[sea_orm(entity = "Entity", from_query_result)]
 pub struct ManagedFragment {
     pub id: QueryFragmentId,
     pub current_state: QueryFragmentState,
     pub desired_state: DesiredQueryFragmentState,
+    #[sea_orm(from_expr = "crate::query::Column::StopMode")]
+    pub stop_mode: Option<StopMode>,
 }
 
-/// The first fragment failure determines the query's error, even if other fragments fail later.
+/// The first failure that the catalog receives determines the query error, regardless of worker timestamps.
 #[derive(Debug, Clone, Error, PartialEq, Eq, Serialize, Deserialize, FromJsonQueryResult)]
 #[error("{host_addr}: {error}")]
 pub struct QueryError {
@@ -219,6 +223,7 @@ impl Entity {
     ) -> Result<Vec<ManagedFragment>, DbErr> {
         // The desired state is always terminal, so every non-terminal fragment still differs from it.
         Entity::find()
+            .inner_join(crate::query::Entity)
             .filter(Column::HostAddr.eq(host.clone()))
             .filter(Column::CurrentState.is_not_in(QueryFragmentState::TERMINAL))
             .order_by_asc(Column::Id)
@@ -298,12 +303,19 @@ impl QueryFragmentState {
 mod tests {
     use crate::Execute;
     use crate::database::Database;
+    use crate::query::arbitrary::WorkerLoss;
     use crate::query::query_fragment::{
-        self, DesiredQueryFragmentState, QueryFragmentError, QueryFragmentState,
+        self, DesiredQueryFragmentState, ManagedFragment, QueryFragmentError, QueryFragmentState,
     };
-    use crate::query::{CreateQueryWithRefs, free_capacities, setup, walk_one};
-    use crate::worker::GetWorker;
-    use sea_orm::{ActiveModelTrait, ActiveValue::Set, EntityTrait};
+    use crate::query::query_state::{
+        DesiredQueryState::{Completed, Dropped, Stopped},
+        StopMode::{Graceful, Hard},
+    };
+    use crate::query::{
+        self, CreateQueryWithRefs, DropQuery, GetQuery, StopQuery, free_capacities, setup, walk_one,
+    };
+    use crate::worker::{self, GetWorker, WorkerState, endpoint::NetworkAddr};
+    use sea_orm::{ActiveModelTrait, ActiveValue::Set};
     use std::collections::HashMap;
     use test_strategy::proptest;
 
@@ -343,42 +355,117 @@ mod tests {
     }
 
     #[proptest(async = "tokio")]
-    async fn managed_fragments(mut req: CreateQueryWithRefs) {
+    async fn worker_loss_escalates_only_the_affected_query(case: WorkerLoss, restart: bool) {
         let db = Database::for_test().await;
-        let (_, fragments) = setup(&db, &mut req).await;
-        walk_one(&fragments[0], QueryFragmentState::Started, &db).await;
-        let host = fragments[0].host_addr.clone();
-        let managed = || async {
-            let rows = query_fragment::Entity::get_managed(&db, &host)
+        let [lost, affected, control] = case.setup(&db).await;
+        let managed = async |host: &NetworkAddr| {
+            query_fragment::Entity::get_managed(&db, host)
+                .await
+                .unwrap()
+        };
+        let check = async |intent, [affected_mode, control_mode]: [_; 2]| {
+            let rows = crate::get_all::<query::Entity>(&GetQuery::all(), &db)
                 .await
                 .unwrap();
-            rows.into_iter().map(|row| row.id).collect::<Vec<_>>()
+            let expected_rows = [(&affected, affected_mode), (&control, control_mode)];
+            assert_eq!(rows.len(), expected_rows.len());
+            for (row, (fragment, mode)) in rows.iter().zip(expected_rows) {
+                assert_eq!(row.id, fragment.query_id);
+                assert_eq!(row.desired_state, intent);
+                assert_eq!(row.stop_mode, mode);
+            }
+            let desired_state = match intent {
+                Completed => DesiredQueryFragmentState::Completed,
+                Stopped | Dropped => DesiredQueryFragmentState::Stopped,
+            };
+            let expected = |fragment: &query_fragment::Model, stop_mode| ManagedFragment {
+                id: fragment.id,
+                current_state: fragment.current_state,
+                desired_state,
+                stop_mode,
+            };
+            assert_eq!(
+                managed(&lost.host_addr).await,
+                [expected(&lost, affected_mode)]
+            );
+            assert_eq!(
+                managed(&affected.host_addr).await,
+                expected_rows.map(|(fragment, mode)| expected(fragment, mode))
+            );
+            rows
         };
-        let on_host: Vec<_> = fragments
-            .iter()
-            .filter(|f| f.host_addr == host)
-            .map(|f| f.id)
-            .collect();
+        let intent = if case.drop_query { Dropped } else { Stopped };
+        let request = async |modes| {
+            let reply = if case.drop_query {
+                DropQuery::all().execute(&db).await
+            } else {
+                StopQuery::all().execute(&db).await
+            };
+            assert_eq!(reply.unwrap(), check(intent, modes).await);
+        };
 
-        assert_eq!(managed().await, on_host);
+        let escalated = [Some(Hard), Some(Graceful)];
+        check(Completed, [None; 2]).await;
+        if !case.loss_first {
+            request([Some(Graceful); 2]).await;
+        }
+        let mut worker = worker::ActiveModel {
+            host_addr: Set(lost.host_addr.clone()),
+            current_state: Set(case.loss),
+            ..Default::default()
+        };
+        worker.clone().update(&db).await.unwrap();
+        if case.loss_first {
+            check(Completed, [None; 2]).await;
+        } else {
+            check(intent, escalated).await;
+        }
+        request(escalated).await;
 
-        walk_one(&fragments[0], QueryFragmentState::Stopped, &db).await;
-        assert!(!managed().await.contains(&fragments[0].id));
+        if restart && case.loss == WorkerState::Unreachable {
+            assert_eq!(worker::Entity::reset_unreachable(&db).await.unwrap(), 1);
+            check(intent, escalated).await;
+        }
+        // The returning fragment could wait forever if it tried to flush to a peer that already stopped.
+        let pending = managed(&lost.host_addr).await;
+        walk_one(&affected, QueryFragmentState::Stopped, &db).await;
+        worker.current_state = Set(WorkerState::Active);
+        worker.update(&db).await.unwrap();
+        assert_eq!(managed(&lost.host_addr).await, pending);
+        let dropped = DropQuery::all().execute(&db).await.unwrap();
+        assert_eq!(dropped[0].stop_mode, Some(Hard));
+        assert_eq!(StopQuery::all().execute(&db).await.unwrap(), dropped);
+        assert_eq!(managed(&lost.host_addr).await, pending);
     }
 
     #[proptest(async = "tokio")]
-    async fn failed_fragment_stops_query(mut req: CreateQueryWithRefs) {
+    async fn fragment_failure_requests_hard_stop_for_peers(mut req: CreateQueryWithRefs) {
         let db = Database::for_test().await;
-        let (_, fragments) = setup(&db, &mut req).await;
-        walk_one(&fragments[0], QueryFragmentState::Failed, &db).await;
+        let (created, fragments) = setup(&db, &mut req).await;
+        let (first, peers) = fragments.split_first().unwrap();
+        walk_one(first, QueryFragmentState::Failed, &db).await;
 
-        for fragment in &fragments[1..] {
-            let row = query_fragment::Entity::find_by_id(fragment.id)
-                .one(&db)
+        let rows = GetQuery::all().execute(&db).await.unwrap();
+        let [failed] = rows.as_slice() else {
+            panic!("expected exactly one query");
+        };
+        assert_eq!(failed.query.stop_mode, Some(Hard));
+        assert_eq!(failed.query.desired_state, created.desired_state);
+        for worker in &req.workers {
+            let managed = query_fragment::Entity::get_managed(&db, &worker.host_addr)
                 .await
-                .unwrap()
                 .unwrap();
-            assert_eq!(row.desired_state, DesiredQueryFragmentState::Stopped);
+            let expected: Vec<_> = peers
+                .iter()
+                .filter(|f| f.host_addr == worker.host_addr)
+                .map(|f| ManagedFragment {
+                    id: f.id,
+                    current_state: f.current_state,
+                    desired_state: DesiredQueryFragmentState::Stopped,
+                    stop_mode: Some(Hard),
+                })
+                .collect();
+            assert_eq!(managed, expected);
         }
     }
 

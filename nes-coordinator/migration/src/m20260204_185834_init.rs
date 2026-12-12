@@ -233,6 +233,8 @@ fn query_table() -> TableCreateStatement {
             .check(Expr::col(Query::State).is_in(["Pending", "Started", "Running", "Completed", "Stopped", "Failed"])))
         .col(ColumnDef::new(Query::DesiredState).string().not_null().default("Completed")
             .check(Expr::col(Query::DesiredState).is_in(["Completed", "Stopped", "Dropped"])))
+        .col(ColumnDef::new(Query::StopMode).string().null()
+            .check(Expr::col(Query::StopMode).is_in(["Graceful", "Hard"])))
         .col(ColumnDef::new(Query::StartTimestamp).date_time().null())
         .col(ColumnDef::new(Query::StopTimestamp).date_time().null())
         .col(ColumnDef::new(Query::Error).json_binary().null())
@@ -460,6 +462,7 @@ enum Query {
     GlobalPlan,
     State,
     DesiredState,
+    StopMode,
     StartTimestamp,
     StopTimestamp,
     Error,

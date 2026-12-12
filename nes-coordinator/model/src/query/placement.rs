@@ -158,10 +158,11 @@ impl Entity {
             .await
             .map_err(&write_error)
             .context("failed to delete the previous internal sinks")?;
-        // Inserting fragments does not trigger a state update or clear the previous run's error and timestamps.
+        // The catalog allows a reset only while the query has no fragments.
         let query = ActiveModel {
             id: Set(query_id),
             state: Set(QueryState::Pending),
+            stop_mode: Set(None),
             start_timestamp: Set(None),
             stop_timestamp: Set(None),
             error: Set(None),

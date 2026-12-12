@@ -1,69 +1,71 @@
 # Controller
 
-The `controller` crate owns the loops that operate workers and their query fragments.  
-For the coordinator's role, request flow, and general reconciliation model, see the [coordinator README](../README.md).
+The controller starts and stops query fragments and records their state in the [coordinator catalog](../README.md).
 
 ## Worker Loops
 
-The controller runs one loop for each managed worker, keyed by the worker's address.  
-It starts a loop for every managed worker that has none, and a loop ends once its worker is recorded as removed.
+The controller runs one [loop](src/worker_loop.rs) per managed worker address.
+Each loop polls periodically and also runs a round when the catalog signals a change or a start returns.
 
-```mermaid
-flowchart TB
-    Catalog[(Catalog)]
-    Controller[Controller]
-    LoopA[Worker Loop]
-    LoopB[Worker Loop]
-    WorkerA[Worker]
-    WorkerB[Worker]
-
-    Catalog -->|Managed workers| Controller
-    Controller --> LoopA
-    Controller --> LoopB
-    LoopA <-->|Status, start, stop| WorkerA
-    LoopB <-->|Status, start, stop| WorkerB
-    LoopA -.->|Observed state| Catalog
-    LoopB -.->|Observed state| Catalog
-```
-
-Each round of a loop reads the worker's status, then the worker's managed fragments, which are its catalog rows that have not reached a terminal state.  
-A pure function compares the two and returns the corrections: start a fragment, stop a fragment, or record an observed state.  
-A round runs once per status interval, after a catalog change, and after a start returns.
-
-The status lists every active fragment of the worker, including those that are still compiling, and the fragments that terminated since the last fully recorded status.  
-The loop keeps only the state missing from the status and the catalog: the calls in flight and the time from which the next status lists terminations.
+Each round reads the worker's status first, then fetches the worker's nonterminal fragment rows (**managed fragments**) from the catalog.
+The status lists all active fragments, including those still compiling, and all terminations since the last fully recorded status.
+If the loop fails to record a fragment transition, it requests those terminations again on the next round.
 
 ## Fragment Corrections
 
-| Worker lists                          | Desired state | Correction                                                   |
-|---------------------------------------|---------------|--------------------------------------------------------------|
-| Nothing                               | Completed     | Start the fragment, unless a start is in flight              |
-| Nothing                               | Stopped       | Record Stopped                                               |
-| Started or Running                    | Completed     | Record the state if it is ahead of the catalog               |
-| Started or Running                    | Stopped       | Record the state if it is ahead of the catalog, and stop it  |
-| Terminated                            | Any           | Record Failed with an error, otherwise Stopped or Completed  |
-| Started or Running, but not managed   | None          | Stop the fragment                                            |
+[`reconcile`](src/fragment/transition.rs) compares the worker's status with each fragment's desired state.
+The desired state `Completed` means the fragment should run to completion.
 
-A state is recorded only when it is ahead of the catalog's state, so a late or reordered status never moves a fragment back.  
-A stop is repeated by every round in which the worker still lists the fragment, unless the previous stop is still in flight.
+| Worker reports             | Desired state | Action                                             |
+|----------------------------|---------------|----------------------------------------------------|
+| Absent                     | Completed     | Start the fragment                                 |
+| Absent                     | Stopped       | Record Stopped                                     |
+| Started or Running         | Completed     | Record any advance                                 |
+| Started or Running         | Stopped       | Record any advance and stop in the placement's mode |
+| Terminated                 | Either        | Record Failed on error, otherwise the desired state |
+| Active but unmanaged       | —             | Stop hard because peers may already be gone        |
 
-Every start and stop runs as a separate task, so a long compile or a slow stop delays neither the status requests nor the other calls to the same worker.  
-A start repeats a transient failure after one status interval, and a start that fails permanently, or too often, records the fragment as failed.
+The loop records only state advances, so late reports cannot move a fragment back.
+The catalog chooses [one stop mode per placement](../model/README.md#how-does-the-catalog-choose-a-stop-mode).
+If a stop request lacks a mode, the loop logs an error and requests a hard stop.
+
+## Starts and Stops
+
+Each [start or stop](src/fragment/calls.rs) runs in a separate task so slow calls cannot block status checks.
+The loop skips duplicate calls in flight.
+The start task retries transient failures after one status interval.
+The loop marks the fragment as failed on a permanent error or when retries run out.
+
+The loop tracks stops by fragment ID and mode, so a hard stop can interrupt a graceful stop.
+For example, if B's worker disappears, fragment A could wait forever to flush data to B.
+
+```mermaid
+sequenceDiagram
+    participant L as Worker loop for A
+    participant W as Worker running A
+    L->>W: Stop A gracefully
+    Note over W: A waits for B to accept data
+    Note over L: The catalog escalates to Hard
+    L->>W: Stop A hard
+    W-->>L: Late reply to the graceful stop
+    Note over L: The hard stop remains in flight
+```
+
+A stop reply clears only the matching call.
+The loop waits for the next status to confirm termination.
+Each round retries the stop while the fragment remains active, unless the same stop is still in flight.
 
 ## Worker States
 
-A worker that replies to a status request is recorded as active.  
-A failed status request, including a failed connection, is repeated after one status interval, and the worker is recorded as unreachable once several requests in a row fail.
+A successful status request marks the worker `Active`.
+The loop retries connection and status failures after one status interval and marks the worker `Unreachable` after repeated failures.
 
-Removing a worker fails its fragments in the catalog, so the worker has no managed fragments, and its loop stops every fragment that the worker still lists.  
-Once the worker lists no active fragment, or fails several status requests in a row, the loop records it as removed and ends.
+A removal request fails the worker's active fragments in the catalog.
+The loop then stops them as unmanaged fragments.
+It marks the worker `Removed` and exits when the worker reports no active fragments or repeatedly fails to respond.
 
 ## Communicating with Workers
 
-The controller sends the same commands to every worker: start, stop, and get status.
-
-Remote workers run outside the coordinator process and receive these commands through gRPC.  
-The connection is made once per loop and reconnects after the worker was unreachable.
-
-Embedded workers run inside the coordinator process, so the same commands are direct in-process calls.  
-An embedded worker is launched when its loop connects, and its status is the same protocol message that a remote worker sends.
+Remote and embedded workers support the same start, stop and status calls.
+For remote workers, the loop reuses a gRPC channel that reconnects on demand.
+For embedded workers, the loop launches the worker on first connection and calls it directly in the coordinator process.

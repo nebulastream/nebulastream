@@ -24,6 +24,7 @@ use model::database::Database;
 use model::error::{CodedError, ErrorCode};
 use model::identifier::QueryFragmentId;
 use model::query::query_fragment::{self, DesiredQueryFragmentState, QueryFragmentError};
+use model::query::query_state::StopMode;
 use prost::Message;
 use sea_orm::EntityTrait;
 use std::collections::HashSet;
@@ -36,7 +37,7 @@ use tracing::warn;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Call {
     Start(QueryFragmentId),
-    Stop(QueryFragmentId),
+    Stop(QueryFragmentId, StopMode),
 }
 
 /// A runtime that shut down ended a call before the call returned.
@@ -60,7 +61,8 @@ impl InFlightCalls {
         }
     }
 
-    /// Skips a call that is still in flight, so a fragment is never started twice, or stopped twice, in parallel.
+    /// A hard stop can interrupt a pending graceful stop for the same fragment.
+    /// For example, a late reply to `(7, Graceful)` must leave `(7, Hard)` in flight.
     /// A start's result is final, because the task repeats a start that fails transiently.
     pub(crate) fn spawn<T: WorkerClient>(&mut self, client: &T, call: Call) {
         if !self.calls.insert(call) {
@@ -73,7 +75,7 @@ impl InFlightCalls {
                 // Each attempt reads the row first, so the repeats end once the row no longer needs a start.
                 // Rounds count no failed starts, so repeats by rounds would never fail a start that always fails transiently.
                 Call::Start(id) => Retry::spawn(delays, || try_start(&client, &db, id)).await,
-                Call::Stop(id) => client.stop(id).await,
+                Call::Stop(id, mode) => client.stop(id, mode).await,
             };
             (call, result)
         });

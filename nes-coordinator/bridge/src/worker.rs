@@ -14,27 +14,58 @@
 
 use controller::worker_client::in_process::{EmbeddedWorkerLauncher, InProcessWorker};
 use model::query::query_fragment::QueryFragmentError;
+use model::query::query_state::StopMode;
 use serde_json::Value;
 use std::sync::Arc;
 
 use crate::error::coded;
+use ffi::StopRequestType;
 
 #[cxx::bridge(namespace = "NES::Bridge")]
 pub(crate) mod ffi {
+    /// CXX checks the values against the query engine's enum at compile time.
+    #[namespace = "NES"]
+    #[repr(u8)]
+    enum StopRequestType {
+        Graceful,
+        HardStop,
+    }
+
     unsafe extern "C++" {
         // Required for the `Result` functions below, although nothing refers to it: see the comment in the header.
         include!("BridgeError.hpp");
         include!("WorkerBridge.hpp");
 
+        #[namespace = "NES"]
+        type StopRequestType;
         type WorkerBridge;
         fn start_worker(config_json: &str) -> Result<UniquePtr<WorkerBridge>>;
         fn validate_worker_config(config_json: &str) -> Result<()>;
         fn start_query_fragment(bridge: &WorkerBridge, serialized_fragment: &[u8]) -> Result<()>;
-        fn stop_query_fragment(bridge: &WorkerBridge, id: i64) -> Result<()>;
+        fn stop_query_fragment(bridge: &WorkerBridge, id: i64, mode: StopRequestType)
+        -> Result<()>;
         fn get_worker_status(bridge: &WorkerBridge, after_ms: u64) -> Result<UniquePtr<CxxString>>;
         fn worker_version() -> String;
     }
 }
+
+const fn stop_request(mode: StopMode) -> StopRequestType {
+    match mode {
+        StopMode::Graceful => StopRequestType::Graceful,
+        StopMode::Hard => StopRequestType::HardStop,
+    }
+}
+
+const _: () = {
+    assert!(matches!(
+        stop_request(StopMode::Graceful),
+        StopRequestType::Graceful
+    ));
+    assert!(matches!(
+        stop_request(StopMode::Hard),
+        StopRequestType::HardStop
+    ));
+};
 
 /// Launches in-process C++ workers for the embedded deployment.
 pub(crate) struct BridgeWorkerLauncher;
@@ -73,8 +104,8 @@ impl InProcessWorker for BridgeWorker {
             .map_err(|thrown| QueryFragmentError::Internal(coded(thrown)))
     }
 
-    fn stop_query_fragment(&self, id: i64) -> Result<(), QueryFragmentError> {
-        ffi::stop_query_fragment(&self.bridge, id)
+    fn stop_query_fragment(&self, id: i64, mode: StopMode) -> Result<(), QueryFragmentError> {
+        ffi::stop_query_fragment(&self.bridge, id, stop_request(mode))
             .map_err(|thrown| QueryFragmentError::Internal(coded(thrown)))
     }
 

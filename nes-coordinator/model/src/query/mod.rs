@@ -32,13 +32,16 @@ pub use stop::StopQuery;
 use crate::IntoCondition;
 use crate::identifier::QueryId;
 use crate::name::Identifier;
+use crate::worker::{self, WorkerState};
 #[cfg(test)]
 use crate::{
     Execute,
     database::Database,
     worker::{GetWorker, endpoint::NetworkAddr},
 };
-use query_state::QueryState;
+use query_fragment::QueryFragmentState;
+use query_state::{QueryState, StopMode};
+use sea_orm::QueryTrait;
 use sea_orm::entity::prelude::*;
 use serde::Serialize;
 #[cfg(test)]
@@ -59,6 +62,7 @@ pub struct Model {
     pub global_plan: Vec<u8>,
     pub state: QueryState,
     pub desired_state: DesiredQueryState,
+    pub stop_mode: Option<StopMode>,
     pub start_timestamp: Option<chrono::DateTime<chrono::Utc>>,
     pub stop_timestamp: Option<chrono::DateTime<chrono::Utc>>,
     #[sea_orm(column_type = "JsonBinary")]
@@ -100,8 +104,29 @@ async fn stop_or_drop(
         Expr::value(DesiredQueryState::Dropped),
     )
     .finally(Expr::value(desired));
+    // SQLite returns the row before AFTER triggers run, so choose the mode in the same update.
+    let lost_worker = Expr::exists(
+        query_fragment::Entity::find()
+            .inner_join(worker::Entity)
+            .filter(
+                Expr::col((query_fragment::Entity, query_fragment::Column::QueryId))
+                    .equals((Entity, Column::Id)),
+            )
+            .filter(query_fragment::Column::CurrentState.is_not_in(QueryFragmentState::TERMINAL))
+            .filter(
+                worker::Column::CurrentState
+                    .is_in([WorkerState::Unreachable, WorkerState::Removed]),
+            )
+            .into_query(),
+    );
+    let mode = Expr::case(
+        Column::StopMode.eq(StopMode::Hard).or(lost_worker),
+        Expr::value(StopMode::Hard),
+    )
+    .finally(Expr::value(StopMode::Graceful));
     let mut queries = Entity::update_many()
         .col_expr(Column::DesiredState, target.into())
+        .col_expr(Column::StopMode, mode.into())
         .filter(filters.to_condition())
         .exec_with_returning(conn)
         .await?;
@@ -184,7 +209,7 @@ pub(crate) async fn walk_one(
 #[cfg(test)]
 pub(crate) async fn walk_all(
     fragments: &[query_fragment::Model],
-    target: query_fragment::QueryFragmentState,
+    target: QueryFragmentState,
     db: &Database,
 ) -> (Model, Vec<query_fragment::Model>) {
     let mut updated = Vec::with_capacity(fragments.len());
@@ -204,12 +229,12 @@ mod tests {
     use crate::database::Database;
     use crate::error::{CodedError, ErrorCode, code_of};
     use crate::name::Identifier;
-    use crate::query::arbitrary::create_connectors;
+    use crate::query::arbitrary::{create_connectors, two_worker_query};
     use crate::query::query_fragment::{
         self, CreateQueryFragment, DesiredQueryFragmentState, QueryError, QueryFragmentError,
         QueryFragmentState, QueryFragmentTransition,
     };
-    use crate::query::query_state::QueryState;
+    use crate::query::query_state::{QueryState, StopMode};
     use crate::query::{
         self, CreateQuery, CreateQueryWithRefs, DesiredQueryState, DropQuery, GetQuery, Placement,
         StopQuery, free_capacities, query_sink, query_source, setup, setup_refs, walk_all,
@@ -249,6 +274,7 @@ mod tests {
         assert_eq!(created.global_plan, req.query.global_plan);
         assert_eq!(created.state, QueryState::Pending);
         assert_eq!(created.desired_state, DesiredQueryState::Completed);
+        assert_eq!(created.stop_mode, None);
         let json = serde_json::to_value(&created).unwrap();
         assert_eq!(json["desired_state"], "Completed");
         assert!(json.get("dropped").is_none());
@@ -272,8 +298,67 @@ mod tests {
         }));
     }
 
+    #[tokio::test]
+    async fn stop_mode_can_only_escalate_within_a_placement() {
+        let db = Database::for_test().await;
+        let (created, fragments) = setup(&db, &mut two_worker_query()).await;
+        let invalid = db
+            .execute_unprepared("UPDATE query SET stop_mode = 'Invalid'")
+            .await
+            .unwrap_err();
+        assert!(
+            invalid.to_string().contains("CHECK constraint failed"),
+            "{invalid}"
+        );
+        assert_eq!(
+            GetQuery::all().execute(&db).await.unwrap()[0].query,
+            created
+        );
+
+        let graceful = Some(StopMode::Graceful);
+        let hard = Some(StopMode::Hard);
+        for state in [QueryFragmentState::Pending, QueryFragmentState::Stopped] {
+            let (query, _) = walk_all(&fragments, state, &db).await;
+            for (from, to, allowed) in [
+                (None, None, true),
+                (None, graceful, true),
+                (None, hard, true),
+                (graceful, None, false),
+                (graceful, graceful, true),
+                (graceful, hard, true),
+                (hard, None, false),
+                (hard, graceful, false),
+                (hard, hard, true),
+            ] {
+                let txn = db.begin().await.unwrap();
+                let mut update: query::ActiveModel = query.clone().into();
+                update.stop_mode = Set(from);
+                let mut expected = update.clone().update(&txn).await.unwrap();
+                update.stop_mode = Set(to);
+                let result = update.update(&txn).await;
+                if allowed {
+                    result.unwrap();
+                    expected.stop_mode = to;
+                } else {
+                    let err = result.unwrap_err();
+                    assert!(err.to_string().contains("Cannot weaken a stop"), "{err}");
+                }
+                assert_eq!(
+                    GetQuery::all().execute(&txn).await.unwrap()[0].query,
+                    expected
+                );
+                txn.rollback().await.unwrap();
+            }
+        }
+    }
+
     #[proptest(async = "tokio")]
-    async fn drop_deletes_after_termination(mut req: CreateQueryWithRefs, fail_first: bool) {
+    async fn drop_deletes_after_termination(
+        mut req: CreateQueryWithRefs,
+        fail_first: bool,
+        #[strategy(select(vec![QueryFragmentState::Stopped, QueryFragmentState::Failed]))]
+        terminal: QueryFragmentState,
+    ) {
         let db = Database::for_test().await;
         let (created, fragments) = setup(&db, &mut req).await;
         let by_id = GetQuery::all().with_id(created.id);
@@ -299,11 +384,18 @@ mod tests {
         assert!(restart.update(&db).await.is_err());
 
         for fragment in others {
-            walk_one(fragment, QueryFragmentState::Stopped, &db).await;
+            walk_one(fragment, terminal, &db).await;
             let rows = by_id.clone().with_fragments().execute(&db).await.unwrap();
             let [row] = rows.as_slice() else {
                 panic!("a dropped query with a running fragment must stay");
             };
+            assert_eq!(row.query.desired_state, DesiredQueryState::Dropped);
+            let mode = if fail_first || terminal == QueryFragmentState::Failed {
+                StopMode::Hard
+            } else {
+                StopMode::Graceful
+            };
+            assert_eq!(row.query.stop_mode, Some(mode));
             assert!(
                 row.fragments
                     .iter()
@@ -311,10 +403,7 @@ mod tests {
             );
         }
         // The write still returns its row, although the trigger deletes the query and the fragment with it.
-        last.with_state(QueryFragmentState::Stopped)
-            .update(&db)
-            .await
-            .unwrap();
+        last.with_state(terminal).update(&db).await.unwrap();
         assert!(by_id.execute(&db).await.unwrap().is_empty());
         assert_eq!(query_fragment::Entity::find().count(&db).await.unwrap(), 0);
     }
@@ -323,7 +412,7 @@ mod tests {
     async fn drop_deletes_terminated_query(mut req: CreateQueryWithRefs) {
         let db = Database::for_test().await;
         let (created, fragments) = setup(&db, &mut req).await;
-        walk_all(&fragments, QueryFragmentState::Completed, &db).await;
+        let (mut completed, _) = walk_all(&fragments, QueryFragmentState::Completed, &db).await;
         let by_id = GetQuery::all().with_id(created.id);
 
         let dropped = DropQuery::all()
@@ -331,7 +420,9 @@ mod tests {
             .execute(&db)
             .await
             .unwrap();
-        assert_eq!(dropped.len(), 1);
+        completed.desired_state = DesiredQueryState::Dropped;
+        completed.stop_mode = Some(StopMode::Graceful);
+        assert_eq!(dropped, [completed]);
         assert!(by_id.execute(&db).await.unwrap().is_empty());
 
         let placement = req.query.placement().unwrap();
@@ -385,37 +476,38 @@ mod tests {
         }
     }
 
-    #[proptest(async = "tokio")]
-    async fn query_error_keeps_first_failure(mut req: CreateQueryWithRefs, internal: bool) {
+    #[tokio::test]
+    async fn query_error_keeps_first_reported_failure() {
         let db = Database::for_test().await;
-        let (_, fragments) = setup(&db, &mut req).await;
-        let error = |idx: usize| {
-            let msg = format!("boom{idx}");
-            if internal {
-                QueryFragmentError::Internal(CodedError::new(ErrorCode::PlacementFailure, msg))
-            } else {
-                QueryFragmentError::Transport { msg }
-            }
+        let (_, fragments) = setup(&db, &mut two_worker_query()).await;
+        let first =
+            QueryFragmentError::Internal(CodedError::new(ErrorCode::PlacementFailure, "first"));
+        let second = QueryFragmentError::Transport {
+            msg: "second".into(),
         };
 
-        for (idx, frag) in fragments.iter().enumerate() {
-            let mut update: query_fragment::ActiveModel = frag.clone().into();
-            update.apply_transition(QueryFragmentTransition::failed_now(error(idx)));
+        // The second report has an earlier timestamp because worker clocks can disagree.
+        for (fragment, error, time) in [
+            (&fragments[0], first.clone(), 2),
+            (&fragments[1], second, 1),
+        ] {
+            let mut update: query_fragment::ActiveModel = fragment.clone().into();
+            update.apply_transition(QueryFragmentTransition::Failed {
+                start_timestamp: None,
+                stop_timestamp: chrono::DateTime::from_timestamp(time, 0).unwrap(),
+                error,
+            });
             update.update(&db).await.unwrap();
         }
 
-        let query = query::Entity::find_by_id(fragments[0].query_id)
-            .one(&db)
-            .await
-            .unwrap()
-            .unwrap();
+        let query = &GetQuery::all().execute(&db).await.unwrap()[0].query;
         assert_eq!(query.state, QueryState::Failed);
-
+        assert_eq!(query.stop_mode, Some(StopMode::Hard));
         assert_eq!(
             query.error,
             Some(QueryError {
                 host_addr: fragments[0].host_addr.clone(),
-                error: error(0),
+                error: first,
             })
         );
     }
@@ -466,6 +558,7 @@ mod tests {
         let (first, _) = setup(&db, &mut req).await;
 
         let txn = db.begin().await.unwrap();
+        StopQuery::all().execute(&txn).await.unwrap();
         let taken = code_of(req.query.execute(&txn).await);
         txn.rollback().await.unwrap();
         assert_eq!(taken, Some(ErrorCode::QueryAlreadyRegistered));
@@ -489,8 +582,10 @@ mod tests {
 
         let mut dropped = first;
         dropped.desired_state = DesiredQueryState::Dropped;
+        dropped.stop_mode = Some(StopMode::Graceful);
         let mut stopped = second.query;
         stopped.desired_state = DesiredQueryState::Stopped;
+        stopped.stop_mode = Some(StopMode::Graceful);
         assert_eq!(
             StopQuery::all().execute(&txn).await.unwrap(),
             [dropped, stopped]
@@ -498,14 +593,14 @@ mod tests {
         txn.commit().await.unwrap();
     }
 
-    #[proptest(async = "tokio", cases = 1)]
-    async fn connector_ownership_cannot_change_or_be_cleared(mut req: CreateQueryWithRefs) {
+    #[tokio::test]
+    async fn connector_ownership_cannot_change_or_be_cleared() {
         let db = Database::for_test().await;
+        let mut req = two_worker_query();
         req.kind = ConnectorKind::Anonymous;
-        req.query.name = None;
-        req.workers.iter_mut().for_each(|w| w.max_operators = None);
         let (owner, _) = setup(&db, &mut req).await;
 
+        req.query.name = Some("other_query".parse().unwrap());
         let (source_ids, sink_ids) = create_connectors(&db, &req, req.kind).await;
         let foreign_sink = CreateQuery {
             source_ids,
@@ -541,11 +636,8 @@ mod tests {
         let (first, first_fragments) = setup(&db, &mut req).await;
         let txn = db.begin().await.unwrap();
         req.refresh_owned_connectors(&txn).await;
-        let second = CreateQuery {
-            name: Some(Identifier::parse("Second").unwrap()),
-            ..req.query.clone()
-        };
-        let second = second.execute(&txn).await.unwrap();
+        req.query.name = None;
+        let second = req.query.execute(&txn).await.unwrap();
         txn.commit().await.unwrap();
         let get_second = GetQuery::all().with_id(second.query.id);
 
@@ -625,7 +717,7 @@ mod tests {
     }
 
     #[proptest(async = "tokio")]
-    async fn stop_survives_worker_loss(mut req: CreateQueryWithRefs, stop_first: bool) {
+    async fn stop_survives_worker_removal(mut req: CreateQueryWithRefs, stop_first: bool) {
         let db = Database::for_test().await;
         req.kind = ConnectorKind::Shared;
         req.query.fragments.truncate(1);
@@ -643,11 +735,13 @@ mod tests {
         if !stop_first {
             let failed = rows.execute(&db).await.unwrap();
             assert_eq!(failed[0].query.desired_state, DesiredQueryState::Completed);
+            assert_eq!(failed[0].query.stop_mode, Some(StopMode::Hard));
             stop.execute(&db).await.unwrap();
         }
         let before = rows.execute(&db).await.unwrap();
         assert_eq!(before[0].query.state, QueryState::Failed);
         assert_eq!(before[0].query.desired_state, DesiredQueryState::Stopped);
+        assert_eq!(before[0].query.stop_mode, Some(StopMode::Hard));
         assert_eq!(
             before[0].fragments[0].desired_state,
             DesiredQueryFragmentState::Stopped
@@ -672,47 +766,56 @@ mod tests {
         txn.rollback().await.unwrap();
     }
 
-    #[proptest(async = "tokio", cases = 1)]
-    async fn restart_changes_intent_and_placement_together(mut req: CreateQueryWithRefs) {
-        let db = Database::for_test().await;
-        req.kind = ConnectorKind::Shared;
-        let (created, fragments) = setup(&db, &mut req).await;
-        StopQuery::all().execute(&db).await.unwrap();
-        walk_all(&fragments, QueryFragmentState::Stopped, &db).await;
+    #[tokio::test]
+    async fn restart_changes_intent_and_placement_together() {
         let rows = GetQuery::all().with_fragments();
-        let before = rows.execute(&db).await.unwrap();
-        assert_eq!(before[0].query.desired_state, DesiredQueryState::Stopped);
-        let start = query::ActiveModel {
-            id: Set(created.id),
-            desired_state: Set(DesiredQueryState::Completed),
-            ..Default::default()
-        };
-        req.query.fragments.truncate(1);
-        req.query.fragments[0].plan.push(0);
-        let query = &req.query;
-        let txn = db.begin().await.unwrap();
-        start.clone().update(&txn).await.unwrap();
-        let unknown = [i64::MAX.into()].into();
-        let invalid = Placement::new(&query.fragments, &query.source_ids, &unknown).unwrap();
-        let failed = query::Entity::set_placement(created.id, invalid, &txn).await;
-        assert_eq!(code_of(failed), Some(ErrorCode::UnknownSinkName));
-        txn.rollback().await.unwrap();
-        assert_eq!(rows.execute(&db).await.unwrap(), before);
+        for (terminal, mode) in [
+            (QueryFragmentState::Stopped, StopMode::Graceful),
+            (QueryFragmentState::Failed, StopMode::Hard),
+        ] {
+            let db = Database::for_test().await;
+            let mut req = two_worker_query();
+            let (created, fragments) = setup(&db, &mut req).await;
+            req.query.fragments.truncate(1);
+            StopQuery::all().execute(&db).await.unwrap();
+            walk_all(&fragments, terminal, &db).await;
+            let before = rows.execute(&db).await.unwrap();
+            let links = connector_links(&db).await;
+            assert_eq!(before[0].query.desired_state, DesiredQueryState::Stopped);
+            assert_eq!(before[0].query.stop_mode, Some(mode));
+            let start = query::ActiveModel {
+                id: Set(created.id),
+                desired_state: Set(DesiredQueryState::Completed),
+                ..Default::default()
+            };
+            req.query.fragments[0].plan.push(0);
+            let query = &req.query;
+            let txn = db.begin().await.unwrap();
+            start.clone().update(&txn).await.unwrap();
+            let unknown = [i64::MAX.into()].into();
+            let invalid = Placement::new(&query.fragments, &query.source_ids, &unknown).unwrap();
+            let failed = query::Entity::set_placement(created.id, invalid, &txn).await;
+            assert_eq!(code_of(failed), Some(ErrorCode::UnknownSinkName));
+            txn.rollback().await.unwrap();
+            assert_eq!(rows.execute(&db).await.unwrap(), before);
+            assert_eq!(connector_links(&db).await, links);
 
-        let txn = db.begin().await.unwrap();
-        start.update(&txn).await.unwrap();
-        let current = rows.execute(&txn).await.unwrap();
-        assert_eq!(current[0].fragments, before[0].fragments);
-        let valid = query.placement().unwrap();
-        let placed = query::Entity::set_placement(created.id, valid, &txn)
-            .await
-            .unwrap();
-        txn.commit().await.unwrap();
-        assert_eq!(placed.query, created);
-        assert_eq!(placed.fragments.len(), 1);
-        let fragment = &placed.fragments[0];
-        assert_eq!(fragment.plan, query.fragments[0].plan);
-        assert_eq!(fragment.desired_state, DesiredQueryFragmentState::Completed);
+            let txn = db.begin().await.unwrap();
+            start.update(&txn).await.unwrap();
+            let current = rows.execute(&txn).await.unwrap();
+            assert_eq!(current[0].fragments, before[0].fragments);
+            assert_eq!(current[0].query.stop_mode, before[0].query.stop_mode);
+            let valid = query.placement().unwrap();
+            let placed = query::Entity::set_placement(created.id, valid, &txn)
+                .await
+                .unwrap();
+            txn.commit().await.unwrap();
+            assert_eq!(placed.query, created);
+            assert_eq!(placed.fragments.len(), 1);
+            let fragment = &placed.fragments[0];
+            assert_eq!(fragment.plan, query.fragments[0].plan);
+            assert_eq!(fragment.desired_state, DesiredQueryFragmentState::Completed);
+        }
     }
 
     async fn connector_links(
@@ -769,18 +872,14 @@ mod tests {
         }
     }
 
-    #[proptest(async = "tokio", cases = 1)]
-    async fn replacement_respects_another_running_query(mut req: CreateQueryWithRefs) {
+    #[tokio::test]
+    async fn replacement_respects_another_running_query() {
         let db = Database::for_test().await;
-        req.kind = ConnectorKind::Shared;
-        req.query.name = None;
-        req.workers[0].max_operators = Some(2);
-        req.query.fragments.truncate(1);
-        req.query.fragments[0].host_addr = req.workers[0].host_addr.clone();
-        req.query.fragments[0].num_operators = 1;
+        let mut req = two_worker_query();
         let (first, fragments) = setup(&db, &mut req).await;
 
         let txn = db.begin().await.unwrap();
+        req.query.name = Some("other_query".parse().unwrap());
         let second = req.query.execute(&txn).await.unwrap();
         txn.commit().await.unwrap();
         walk_all(&second.fragments, QueryFragmentState::Running, &db).await;

@@ -28,16 +28,19 @@ use model::identifier::QueryFragmentId;
 use model::query::query_fragment::{
     DesiredQueryFragmentState, ManagedFragment, QueryFragmentState, QueryFragmentTransition,
 };
+use model::query::query_state::StopMode::{self, Hard};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Correction {
     Start(QueryFragmentId),
-    Stop(QueryFragmentId),
+    Stop(QueryFragmentId, StopMode),
+    ReportMissingStopMode(QueryFragmentId),
     Record(QueryFragmentId, QueryFragmentTransition),
 }
 
 /// Returns the starts, stops and catalog writes that bring the worker in line with its managed rows.
-/// `managed` must hold every non-terminal row of the worker, because every other live fragment in the status gets a stop.
+/// Include every non-terminal row for this worker.
+/// Any other active fragment gets a hard stop because its peers may already be gone.
 /// Returns a record only for a state ahead of the row's state, so a late or reordered status never moves a row back.
 pub(crate) fn reconcile(status: &WorkerStatus, managed: &[ManagedFragment]) -> Vec<Correction> {
     let mut corrections = Vec::new();
@@ -90,23 +93,28 @@ pub(crate) fn reconcile(status: &WorkerStatus, managed: &[ManagedFragment]) -> V
         };
         corrections.extend(transition.map(|transition| Correction::Record(row.id, transition)));
         if live && should_stop {
-            corrections.push(Correction::Stop(row.id));
+            let mode = row.stop_mode.unwrap_or_else(|| {
+                corrections.push(Correction::ReportMissingStopMode(row.id));
+                Hard
+            });
+            corrections.push(Correction::Stop(row.id, mode));
         }
     }
     let orphans = status.fragments.iter().filter(|(id, fragment)| {
         !matches!(fragment, WorkerFragmentState::Terminated { .. })
             && !managed.iter().any(|row| row.id == **id)
     });
-    corrections.extend(orphans.map(|(id, _)| Correction::Stop(*id)));
+    corrections.extend(orphans.map(|(id, _)| Correction::Stop(*id, Hard)));
     corrections
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use Correction::{Record, Start, Stop};
+    use Correction::{Record, ReportMissingStopMode, Start, Stop};
     use DesiredQueryFragmentState::{Completed as DesiredCompleted, Stopped as DesiredStopped};
     use QueryFragmentState::{Pending, Running, Started};
+    use StopMode::Graceful;
     use model::query::query_fragment::QueryFragmentError;
 
     /// The rows of the correction table in the controller README for a fragment with a catalog row.
@@ -114,19 +122,24 @@ mod tests {
     fn correction_table() {
         let id = QueryFragmentId::new(1);
         let (start, stop, until) = (to_datetime(1), to_datetime(2), 3);
-        let started = Some(WorkerFragmentState::Started);
-        let running = WorkerFragmentState::Running { start };
-        let terminated = |error| WorkerFragmentState::Terminated {
-            start: Some(start),
-            stop,
-            error,
+        let complete = (DesiredCompleted, None);
+        let graceful = (DesiredStopped, Some(Graceful));
+        let hard = (DesiredStopped, Some(Hard));
+        let started = || Some(WorkerFragmentState::Started);
+        let running = || Some(WorkerFragmentState::Running { start });
+        let terminated = |error| {
+            Some(WorkerFragmentState::Terminated {
+                start: Some(start),
+                stop,
+                error,
+            })
         };
         let error = QueryFragmentError::Transport { msg: String::new() };
         let cases = [
-            (Running, DesiredCompleted, None, vec![Start(id)]),
+            (Running, complete, None, vec![Start(id)]),
             (
                 Started,
-                DesiredStopped,
+                graceful,
                 None,
                 vec![Record(
                     id,
@@ -136,12 +149,13 @@ mod tests {
                     },
                 )],
             ),
-            (Started, DesiredCompleted, started.clone(), vec![]),
-            (Running, DesiredCompleted, started.clone(), vec![]),
+            (Started, complete, started(), vec![]),
+            (Running, complete, started(), vec![]),
+            (Running, (DesiredCompleted, Some(Hard)), running(), vec![]),
             (
                 Started,
-                DesiredCompleted,
-                Some(running.clone()),
+                complete,
+                running(),
                 vec![Record(
                     id,
                     QueryFragmentTransition::Running {
@@ -151,15 +165,17 @@ mod tests {
             ),
             (
                 Pending,
-                DesiredStopped,
-                started,
-                vec![Record(id, QueryFragmentTransition::Started), Stop(id)],
+                graceful,
+                started(),
+                vec![
+                    Record(id, QueryFragmentTransition::Started),
+                    Stop(id, Graceful),
+                ],
             ),
-            (Running, DesiredStopped, Some(running), vec![Stop(id)]),
             (
                 Running,
-                DesiredCompleted,
-                Some(terminated(None)),
+                complete,
+                terminated(None),
                 vec![Record(
                     id,
                     QueryFragmentTransition::Completed {
@@ -170,8 +186,8 @@ mod tests {
             ),
             (
                 Running,
-                DesiredStopped,
-                Some(terminated(None)),
+                hard,
+                terminated(None),
                 vec![Record(
                     id,
                     QueryFragmentTransition::Stopped {
@@ -182,8 +198,8 @@ mod tests {
             ),
             (
                 Pending,
-                DesiredStopped,
-                Some(terminated(Some(error.clone()))),
+                graceful,
+                terminated(Some(error.clone())),
                 vec![Record(
                     id,
                     QueryFragmentTransition::Failed {
@@ -194,7 +210,7 @@ mod tests {
                 )],
             ),
         ];
-        for (current_state, desired_state, fragment, expected) in cases {
+        for (current_state, (desired_state, stop_mode), fragment, expected) in cases {
             let status = WorkerStatus {
                 fragments: fragment.iter().map(|f| (id, f.clone())).collect(),
                 until,
@@ -203,12 +219,60 @@ mod tests {
                 id,
                 current_state,
                 desired_state,
+                stop_mode,
             }];
             assert_eq!(
                 reconcile(&status, &managed),
                 expected,
-                "{current_state:?} {desired_state:?} {fragment:?}"
+                "{current_state:?} {desired_state:?} {stop_mode:?} {fragment:?}"
             );
         }
+    }
+
+    #[test]
+    fn stop_modes_for_managed_and_unmanaged_fragments() {
+        let [missing, graceful, hard, starting, running, finished] =
+            [1, 2, 3, 4, 5, 6].map(QueryFragmentId::new);
+        let start = to_datetime(1);
+        let live = WorkerFragmentState::Running { start };
+        let terminated = WorkerFragmentState::Terminated {
+            start: Some(start),
+            stop: to_datetime(2),
+            error: None,
+        };
+        let status = WorkerStatus {
+            fragments: [
+                (missing, live.clone()),
+                (graceful, live.clone()),
+                (hard, live.clone()),
+                (starting, WorkerFragmentState::Started),
+                (running, live),
+                (finished, terminated),
+            ]
+            .into(),
+            until: 2,
+        };
+        let managed = [
+            (missing, None),
+            (graceful, Some(Graceful)),
+            (hard, Some(Hard)),
+        ]
+        .map(|(id, stop_mode)| ManagedFragment {
+            id,
+            current_state: Running,
+            desired_state: DesiredStopped,
+            stop_mode,
+        });
+        assert_eq!(
+            reconcile(&status, &managed),
+            [
+                ReportMissingStopMode(missing),
+                Stop(missing, Hard),
+                Stop(graceful, Graceful),
+                Stop(hard, Hard),
+                Stop(starting, Hard),
+                Stop(running, Hard),
+            ]
+        );
     }
 }
