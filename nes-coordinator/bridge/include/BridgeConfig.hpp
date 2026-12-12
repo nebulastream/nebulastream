@@ -36,6 +36,7 @@ Schema<LiteralConfigValue, Ordered> parseOptions(rust::Str optionsJson);
 /// Resolves the optimizer options of the CLI setup, a JSON object in the same form.
 /// An empty object uses the schema defaults.
 std::unique_ptr<PlannerBridge> make_planner(rust::Str optionsJson);
+std::unique_ptr<PlannerBridge> make_planner_from_args(const rust::Vec<rust::String>& arguments);
 
 /// Validates the connector settings of the CLI setup and serializes the resolved settings for the catalog.
 /// Each config is a JSON object in the same form, and each option has an unqualified name.

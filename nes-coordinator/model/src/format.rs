@@ -278,10 +278,13 @@ fn query_table(command: &'static str, queries: &[query::Model]) -> ResultTable {
             Cell::new(&query.state),
             timestamp_cell(&query.start_timestamp),
             timestamp_cell(&query.stop_timestamp),
-            Cell {
-                text: query.error.as_ref().map(ToString::to_string),
-                ..Cell::new(&query.error)
-            },
+            query.error.as_ref().map_or_else(Cell::default, |failure| {
+                let (code, msg) = failure.error.code_and_message();
+                Cell {
+                    value: serde_json::json!({"worker": failure.worker, "code": code as u16, "msg": msg}),
+                    text: Some(failure.to_string()),
+                }
+            }),
             sql_cell(&query.sql),
         ]);
     }
@@ -399,6 +402,7 @@ mod tests {
     use super::{Cell, Column, MAX_SQL_CHARS, ResultTable, sql_cell};
     use crate::Execute;
     use crate::database::Database;
+    use crate::error::{CodedError, ErrorCode};
     use crate::ml_model::CreateMlModel;
     use crate::name::WorkerName;
     use crate::query::query_fragment::{QueryError, QueryFragmentError};
@@ -619,7 +623,7 @@ mod tests {
         assert_eq!(printed_cells(&table.to_string()), expected);
     }
 
-    /// A column has the name of a field of the model, so a cell must equal that field in the model's JSON.
+    /// Query errors have their own JSON format, so these rows only cover queries without errors.
     fn assert_cells_are_fields<M: Serialize>(result: &R, models: &[M]) {
         let table = ResultTable::from(result);
         assert_eq!(table.rows.len(), models.len());
@@ -697,26 +701,29 @@ mod tests {
         assert!(unmatched.rows.is_empty());
     }
 
-    /// The JSON has the error as an object, and the text table prints its message.
-    ///
-    /// ```text
-    ///   error | worker W1, transport error "connection refused"
-    ///   ------+--------------------------------------------------------
-    ///   JSON  | {"worker": "W1", "error": {...}}
-    ///   text  | W1: Worker communication error: connection refused
-    /// ```
     #[proptest]
-    fn error_text_is_its_message(mut query: query::Model, worker: WorkerName, msg: String) {
+    fn query_error(mut query: query::Model, worker: WorkerName, msg: String, internal: bool) {
+        let (failure, code) = if internal {
+            (
+                QueryFragmentError::Internal(CodedError::new(ErrorCode::CannotOpenSource, &msg)),
+                4002,
+            )
+        } else {
+            (QueryFragmentError::Transport { msg: msg.clone() }, 2304)
+        };
         let error = QueryError {
             worker,
-            error: QueryFragmentError::Transport { msg },
+            error: failure,
         };
         query.error = Some(error.clone());
         let table = ResultTable::from(&R::StoppedQueries(vec![query]));
         let [.., cell, _] = table.rows[0].as_slice() else {
             panic!("a query row ends with the error and the SQL");
         };
-        assert_eq!(cell.value, json!(error));
+        assert_eq!(
+            cell.value,
+            json!({"worker": error.worker, "code": code, "msg": msg})
+        );
         assert_eq!(cell.text(), error.to_string());
     }
 
