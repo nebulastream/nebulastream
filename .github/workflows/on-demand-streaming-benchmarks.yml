@@ -1,0 +1,61 @@
+name: On-demand Streaming Benchmark
+run-name: On-demand streaming benchmark for ${{ inputs.nes_ref }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      nes_ref:
+        description: "NES branch, tag, or commit SHA to build"
+        type: string
+        required: true
+        default: main
+      workload_request:
+        description: "Custom workload request JSON for the benchmark harness"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  resolve-nes-commit:
+    name: Resolve NES commit
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - name: Require a workload request
+        if: ${{ inputs.workload_request == '' }}
+        run: |
+          echo 'A custom workload request is required.' >&2
+          exit 1
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.nes_ref }}
+          persist-credentials: false
+      - name: Record NES commit SHA
+        id: commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit=$(git rev-parse --verify HEAD)
+          printf 'sha=%s\n' "$commit" >> "$GITHUB_OUTPUT"
+
+  get-dev-image:
+    name: Resolve NES development image
+    needs: resolve-nes-commit
+    uses: ./.github/workflows/get_dev_images.yml
+    secrets: inherit
+    with:
+      head_sha: ${{ needs.resolve-nes-commit.outputs.sha }}
+
+  streaming-benchmark:
+    name: Run custom streaming benchmark
+    needs: [resolve-nes-commit, get-dev-image]
+    uses: ./.github/workflows/nightly-streaming-benchmarks.yml
+    secrets:
+      BENCH_HARNESS_READ_TOKEN: ${{ secrets.BENCH_HARNESS_READ_TOKEN }}
+    with:
+      head_sha: ${{ needs.resolve-nes-commit.outputs.sha }}
+      dev_image_tag: ${{ needs.get-dev-image.outputs.image-tag }}
+      workload_request: ${{ inputs.workload_request }}
