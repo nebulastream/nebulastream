@@ -1,0 +1,80 @@
+# name: join/HashJoinEntryRecordsOverflow.test
+# description: End-to-end test for hash join EntryRecordsRef across inline small-buffer keys, inline-to-overflow boundary keys,
+#              and multi-page skewed overflow keys under tumbling, sliding (concurrent multi-slice probe), and left outer joins.
+# groups: [WindowOperators, Join]
+
+# Use 512-byte pooled pages so 24-byte (joinKey, payload, ts) build tuples fit 21 records per overflow page and key 0 (200 tuples)
+# spans ~10 overflow pages, while sweeping number_of_records_per_key across 0 (pure PagedVectorRef), 3 (tight inline SBO + overflow),
+# and 10 (default inline SBO + overflow).
+GlobalConfiguration worker.default_query_execution.page_size: [512]
+GlobalConfiguration worker.default_query_execution.operator_buffer_size: [512]
+GlobalConfiguration worker.default_query_execution.number_of_records_per_key: [0, 3, 10]
+
+CREATE LOGICAL SOURCE genLeft(rawId INT64 NOT NULL, ts1 UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR genLeft TYPE Generator SET(
+    'ALL' as "SOURCE".STOP_GENERATOR_WHEN_SEQUENCE_FINISHES,
+    1 AS "SOURCE".SEED,
+    'SEQUENCE INT64 0 250 1, SEQUENCE UINT64 1000 3500 10' AS "SOURCE".GENERATOR_SCHEMA
+);
+
+CREATE LOGICAL SOURCE genRight(rawId2 INT64 NOT NULL, ts2 UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR genRight TYPE Generator SET(
+    'ALL' as "SOURCE".STOP_GENERATOR_WHEN_SEQUENCE_FINISHES,
+    2 AS "SOURCE".SEED,
+    'SEQUENCE INT64 0 250 1, SEQUENCE UINT64 1000 3500 10' AS "SOURCE".GENERATOR_SCHEMA
+);
+
+# Query 1 — Inner tumbling window join mixing 1-record, 2-record, 3-record (exact inline boundary), 8-record (1-page overflow at 3,
+#           inline at 10), and 200-record (10-page skewed N x N overflow) keys in the same hash map.
+SELECT start, end, joinKey, payload1, ts1, joinKey2, payload2, ts2
+FROM (
+    SELECT ((rawId % 5) / 4) * (1 + ((rawId / 5) * (rawId / 5)) / 50) AS joinKey, rawId * 7 + 3 AS payload1, ts1
+    FROM genLeft
+)
+INNER JOIN (
+    SELECT ((rawId2 % 5) / 4) * (1 + ((rawId2 / 5) * (rawId2 / 5)) / 50) AS joinKey2, rawId2 * 11 + 5 AS payload2, ts2
+    FROM genRight
+)
+ON joinKey = joinKey2
+WINDOW TUMBLING (ts1, ts2, size 5 sec)
+INTO Checksum();
+----
+40120 57101461
+
+# Query 2 — Inner sliding window join where each 500 ms slice contains multi-page overflow keys and is probed across 3 overlapping
+#           1500 ms windows concurrently across worker threads.
+SELECT start, end, joinKey, payload1, ts1, joinKey2, payload2, ts2
+FROM (
+    SELECT ((rawId % 5) / 4) * (1 + ((rawId / 5) * (rawId / 5)) / 50) AS joinKey, rawId * 7 + 3 AS payload1, ts1
+    FROM genLeft
+)
+INNER JOIN (
+    SELECT ((rawId2 % 5) / 4) * (1 + ((rawId2 / 5) * (rawId2 / 5)) / 50) AS joinKey2, rawId2 * 11 + 5 AS payload2, ts2
+    FROM genRight
+)
+ON joinKey = joinKey2
+WINDOW SLIDING (ts1, ts2, size 1500 ms, advance by 500 ms)
+INTO Checksum();
+----
+59560 93146589
+
+# Query 3 — Left outer join where unmatched left keys include both the 200-record 10-page overflow key (joinKey = 0) and even inline
+#           keys, exercising HJOuterProbePhysicalOperator's EntryRecordsRef scan alongside matched odd keys.
+SELECT start, end, joinKey, payload1, ts1, joinKey2, payload2, ts2
+FROM (
+    SELECT ((rawId % 5) / 4) * (1 + ((rawId / 5) * (rawId / 5)) / 50) AS joinKey, rawId * 7 + 3 AS payload1, ts1
+    FROM genLeft
+)
+LEFT OUTER JOIN (
+    SELECT joinKey2, payload2, ts2
+    FROM (
+        SELECT ((rawId2 % 5) / 4) * (1 + ((rawId2 / 5) * (rawId2 / 5)) / 50) AS joinKey2, rawId2 * 11 + 5 AS payload2, ts2
+        FROM genRight
+    )
+    WHERE joinKey2 % 2 = 1
+)
+ON joinKey = joinKey2
+WINDOW TUMBLING (ts1, ts2, size 5 sec)
+INTO Checksum();
+----
+314 556770

@@ -47,3 +47,6 @@ target_link_libraries(nes-nautilus PUBLIC nautilus::nautilus
         MLIRMathToLLVM
         MLIRSCFToControlFlow
 )
+
+add_subdirectory(benchmarks)
+
