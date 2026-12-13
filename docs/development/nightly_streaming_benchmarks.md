@@ -59,3 +59,18 @@ results, revision records, and available diagnostics. Import
 NES Nightly runs in a public repository. Keep credentials and sensitive
 values out of the suite and profile because run logs and artifacts are visible
 to readers of the repository.
+
+## On-demand streaming benchmarks
+
+In Actions, select **On-demand Streaming Benchmark**, then **Run workflow**.
+Set `nes_ref` to the NES branch, tag, or commit to build. Paste a
+[custom workload request](https://github.com/nebulastream/nes-nightly-benchmarks/blob/1a18ff4b27283c5672fb6fbf278a69617bbe5bf4/docs/server-suite.md#run-a-custom-nes-workload)
+as JSON into `workload_request`. The request specifies the query, provisioned
+input dataset, output schema, and load. Include credentials in neither the
+query nor the request.
+
+This workflow resolves the NES commit and development image, then uses the
+same runner, suite configuration, harness token, and artifact upload as the
+nightly benchmark job. It runs only the requested benchmark. Open the job
+summary to find the exported viewer bundle. The existing nightly entry point
+continues to use the configured suite.

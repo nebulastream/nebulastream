@@ -9,6 +9,9 @@ on:
       dev_image_tag:
         required: true
         type: string
+      workload_request:
+        required: false
+        type: string
     secrets:
       BENCH_HARNESS_READ_TOKEN:
         required: true
@@ -40,7 +43,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: nebulastream/nes-nightly-benchmarks
-          ref: ec7ebd44315e36b5e7e902dea0a45df47de4ec61
+          ref: 1a18ff4b27283c5672fb6fbf278a69617bbe5bf4
           path: benchmark-harness
           token: ${{ secrets.BENCH_HARNESS_READ_TOKEN }}
           persist-credentials: false
@@ -48,6 +51,8 @@ jobs:
       - name: Validate runner and suite configuration
         working-directory: benchmark-harness
         shell: bash
+        env:
+          WORKLOAD_REQUEST: ${{ inputs.workload_request }}
         run: |
           set -euo pipefail
           if [[ ! "$NES_COMMIT" =~ ^[0-9a-f]{40}$ || ! "$NES_DEV_IMAGE_TAG" =~ ^[0-9a-f]{64}$ ]]; then
@@ -73,13 +78,28 @@ jobs:
           fi
           "$BENCH_PYTHON" --version
 
+          request_args=()
+          if [[ -n "$WORKLOAD_REQUEST" ]]; then
+            request_file=$(mktemp "$RUNNER_TEMP/nes-workload.XXXXXX")
+            printf '%s\n' "$WORKLOAD_REQUEST" > "$request_file"
+            request_args+=(--custom-workload "$request_file")
+            printf 'BENCH_WORKLOAD_REQUEST_FILE=%s\n' "$request_file" >> "$GITHUB_ENV"
+          fi
+
           printf 'Runner: %s\nNES commit: %s\n' "$(hostname -s)" "$NES_COMMIT"
-          "$BENCH_PYTHON" - "$BENCH_SUITE_CONFIG" <<'PYTHON'
+          "$BENCH_PYTHON" - "$BENCH_SUITE_CONFIG" "${request_args[@]}" <<'PYTHON'
           import sys
           from bench import server_suite
           from bench.benchmark_registry import canonical_id
 
-          config = server_suite.config(server_suite.parser().parse_args(["--suite-config", sys.argv[1]]))
+          config = server_suite.config(server_suite.parser().parse_args(["--suite-config", *sys.argv[1:]]))
+          if request := config.get("custom"):
+              from bench.custom_workload import identity
+
+              print(f"Custom workload: {identity(request)}")
+              print("Latency mode:", request["latency"])
+              print("Load:", request["load"])
+              sys.exit()
           for workload in config["workloads"]:
               phases = ", ".join(server_suite.experiment_kinds(config, workload))
               print(f"{canonical_id(workload)}: {phases}")
@@ -106,13 +126,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          request_args=()
+          if [[ -n "${BENCH_WORKLOAD_REQUEST_FILE:-}" ]]; then
+            request_args+=(--custom-workload "$BENCH_WORKLOAD_REQUEST_FILE")
+          fi
           exec "$BENCH_PYTHON" -m bench.nightly \
             --repository "$NES_REPOSITORY" --ref "$NES_COMMIT" \
             --suite-config "$BENCH_SUITE_CONFIG" --output "$NIGHTLY_OUTPUT" \
             --build-root "$BENCH_BUILD_ROOT" --expected-hostname "$BENCH_EXPECTED_HOSTNAME" \
             --image "$NIGHTLY_IMAGE" --expected-image-id "$NIGHTLY_IMAGE_ID" \
             --jobs "$NES_BUILD_JOBS" --build-timeout-seconds "$NES_BUILD_TIMEOUT_SECONDS" \
-            --dependency-mode prebuilt > >(tee "${NIGHTLY_OUTPUT}.log") 2>&1
+            --dependency-mode prebuilt "${request_args[@]}" > >(tee "${NIGHTLY_OUTPUT}.log") 2>&1
 
       - name: Upload benchmark results and diagnostics
         id: upload
