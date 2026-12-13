@@ -48,8 +48,9 @@ public:
     /// Each page contains the cumulative sum in its header.
     struct Page
     {
-        static void init(TupleBuffer buffer);
-        static Page load(TupleBuffer buffer);
+        static void init(TupleBuffer& buffer);
+        static Page load(TupleBufferView buffer);
+        static Page load(const TupleBuffer& buffer);
         static uint64_t getHeaderSize();
 
         [[nodiscard]] size_t getCumulativeSum() const;
@@ -58,7 +59,7 @@ public:
         [[nodiscard]] uint64_t getNumberOfTuples() const;
 
     private:
-        explicit Page(TupleBuffer buffer) : buffer(std::move(buffer)) { }
+        explicit Page(const TupleBufferView buffer) : buffer(buffer) { }
 
         struct Header
         {
@@ -71,7 +72,7 @@ public:
 
         [[nodiscard]] const Header& header() const { return *buffer.getAvailableMemoryArea<Header>().data(); }
 
-        TupleBuffer buffer;
+        TupleBufferView buffer;
     };
 
     /// Paged Vector magic numbers
@@ -111,12 +112,23 @@ public:
     [[nodiscard]] uint64_t getInlineCapacity() const;
     /// @brief The child index of a page in the main buffer
     [[nodiscard]] ChildBufferIndex getPageChildIndex(uint64_t pageIndex) const;
+
+    struct RecordSpan
+    {
+        int8_t* firstRecordAddress;
+        uint64_t numberOfRecords;
+    };
+
     /// @brief The address of the record at the position in the vector, which is stored in the main buffer or in one of the pages.
     [[nodiscard]] int8_t* locateRecord(uint64_t recordIndex) const;
+    /// @brief Returns the contiguous span of records starting at `recordIndex` within the main buffer or page that holds it.
+    /// Uses TupleBufferView::withChildBuffer so no atomic reference-count operations are performed.
+    [[nodiscard]] static RecordSpan locateRecordSpan(TupleBufferView pagedVectorBuffer, uint64_t recordIndex);
     /// @brief Makes room for one more record, counts it and returns its address. Appends a page if the last one is full.
     /// The caller writes the record to the address. This is the runtime counterpart of PagedVectorRef::pushBack for records without var sized data.
     [[nodiscard]] int8_t* reserveRecordSlot(AbstractBufferProvider* bufferProvider);
     /// @brief The address of the record at `indexInPage` in `page`, which is either one of the pages or the main buffer.
+    [[nodiscard]] int8_t* getRecordAddress(TupleBufferView page, uint64_t indexInPage) const;
     [[nodiscard]] int8_t* getRecordAddress(const TupleBuffer& page, uint64_t indexInPage) const;
     [[nodiscard]] bool isEmpty() const;
     /// @brief Returns the size of the paged vector's main buffer (header) in bytes

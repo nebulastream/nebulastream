@@ -34,14 +34,19 @@
 namespace NES
 {
 
-void PagedVector::Page::init(TupleBuffer buffer)
+void PagedVector::Page::init(TupleBuffer& buffer)
 {
     new (buffer.getAvailableMemoryArea<Header>().data()) Header(0);
 }
 
-PagedVector::Page PagedVector::Page::load(TupleBuffer buffer)
+PagedVector::Page PagedVector::Page::load(const TupleBufferView buffer)
 {
-    return Page(std::move(buffer));
+    return Page(buffer);
+}
+
+PagedVector::Page PagedVector::Page::load(const TupleBuffer& buffer)
+{
+    return Page(buffer.asView());
 }
 
 uint64_t PagedVector::Page::getHeaderSize()
@@ -204,24 +209,48 @@ size_t PagedVector::getPageIndex(uint64_t recordIndex) const
     recordIndex -= getInlineCapacity();
     const auto numPages = getNumberOfPages();
 
+    const auto prevCumulativeSum = [this](const uint64_t pageIdx) -> uint64_t
+    {
+        if (pageIdx == 0)
+        {
+            return 0;
+        }
+        return buffer.withChildBuffer(
+            getPageChildIndex(pageIdx - 1), [](const TupleBufferView prevBuffer) { return Page::load(prevBuffer).getCumulativeSum(); });
+    };
+
+    /// Fast path O(1) when pages before the last are uniformly filled to pageCapacity (always true unless pages were spliced).
+    const uint64_t candidateIdx = recordIndex / getPageCapacity();
+    if (candidateIdx < numPages)
+    {
+        const uint64_t prevSum = prevCumulativeSum(candidateIdx);
+        if (prevSum <= recordIndex)
+        {
+            const uint64_t tuplesOnCandidate = buffer.withChildBuffer(
+                getPageChildIndex(candidateIdx), [](const TupleBufferView pageView) { return pageView.getNumberOfTuples(); });
+            if (recordIndex - prevSum < tuplesOnCandidate)
+            {
+                return candidateIdx;
+            }
+        }
+    }
+
     /// Page i covers records [prevCumSum, cumSum_i); we want the first page where cumSum > recordIndex.
     /// The last page's stored cumulativeSum is stale between writes (only refreshed by appendPageIfFull/updateCumulativeSum*),
     /// so for it we recompute the effective cumSum from penultimate + current numTuples.
-    const auto effectiveCumulativeSum = [this, numPages](uint64_t pageIdx) -> uint64_t
+    const auto effectiveCumulativeSum = [this, numPages, &prevCumulativeSum](const uint64_t pageIdx) -> uint64_t
     {
-        const auto pageBuffer = buffer.loadChildBuffer(getPageChildIndex(pageIdx));
-        const Page page = Page::load(pageBuffer);
-        if (pageIdx + 1 < numPages)
-        {
-            return page.getCumulativeSum();
-        }
-        uint64_t penultimateCumulativeSum = 0;
-        if (pageIdx > 0)
-        {
-            const auto penultimateBuffer = buffer.loadChildBuffer(getPageChildIndex(pageIdx - 1));
-            penultimateCumulativeSum = Page::load(penultimateBuffer).getCumulativeSum();
-        }
-        return penultimateCumulativeSum + page.getNumberOfTuples();
+        return buffer.withChildBuffer(
+            getPageChildIndex(pageIdx),
+            [numPages, pageIdx, &prevCumulativeSum](const TupleBufferView pageBuffer) -> uint64_t
+            {
+                const Page page = Page::load(pageBuffer);
+                if (pageIdx + 1 < numPages)
+                {
+                    return page.getCumulativeSum();
+                }
+                return prevCumulativeSum(pageIdx) + page.getNumberOfTuples();
+            });
     };
 
     const auto pageRange = std::views::iota(uint64_t{0}, numPages);
@@ -278,33 +307,118 @@ ChildBufferIndex PagedVector::getPageChildIndex(const uint64_t pageIndex) const
     return ChildBufferIndex{static_cast<uint32_t>(header().firstPageChildIndex + pageIndex)};
 }
 
-int8_t* PagedVector::getRecordAddress(const TupleBuffer& page, const uint64_t indexInPage) const
+int8_t* PagedVector::getRecordAddress(const TupleBufferView page, const uint64_t indexInPage) const
 {
     /// The main buffer has the header of the paged vector in front of its records, the pages the header of a page.
-    const auto* const pageStart = page.getAvailableMemoryArea<>().data();
+    auto* const pageStart = page.getAvailableMemoryArea<>().data();
     const auto* const mainStart = buffer.getAvailableMemoryArea<>().data();
     const uint64_t headerSize = pageStart == mainStart ? sizeof(Header) : Page::getHeaderSize();
     /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-bounds-pointer-arithmetic)
-    return reinterpret_cast<int8_t*>(const_cast<std::byte*>(pageStart)) + headerSize + (header().tupleSize * indexInPage);
+    return reinterpret_cast<int8_t*>(pageStart) + headerSize + (header().tupleSize * indexInPage);
+}
+
+int8_t* PagedVector::getRecordAddress(const TupleBuffer& page, const uint64_t indexInPage) const
+{
+    return getRecordAddress(page.asView(), indexInPage);
+}
+
+PagedVector::RecordSpan PagedVector::locateRecordSpan(const TupleBufferView pagedVectorBuffer, const uint64_t recordIndex)
+{
+    const auto& hdr = *pagedVectorBuffer.getAvailableMemoryArea<Header>().data();
+    PRECONDITION(hdr.status == VALID_PV, "Paged Vector must be valid for accessing one of its pages.");
+    PRECONDITION(recordIndex < hdr.numRecords, "Paged Vector out of bounds");
+
+    if (recordIndex < hdr.inlineCapacity)
+    {
+        auto* const mainStart = pagedVectorBuffer.getAvailableMemoryArea<>().data();
+        /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-bounds-pointer-arithmetic)
+        auto* const address = reinterpret_cast<int8_t*>(mainStart) + sizeof(Header) + (hdr.tupleSize * recordIndex);
+        const uint64_t inlinePopulated = std::min(hdr.numRecords, hdr.inlineCapacity);
+        return {.firstRecordAddress = address, .numberOfRecords = inlinePopulated - recordIndex};
+    }
+
+    const uint64_t relIndex = recordIndex - hdr.inlineCapacity;
+    const uint64_t numPages = hdr.numPages;
+
+    const auto childIndexForPage = [&hdr](const uint64_t pageIdx) -> ChildBufferIndex
+    { return ChildBufferIndex{static_cast<uint32_t>(hdr.firstPageChildIndex + pageIdx)}; };
+
+    const auto prevCumulativeSum = [&](const uint64_t pageIdx) -> uint64_t
+    {
+        if (pageIdx == 0)
+        {
+            return 0;
+        }
+        return pagedVectorBuffer.withChildBuffer(
+            childIndexForPage(pageIdx - 1), [](const TupleBufferView prevView) { return Page::load(prevView).getCumulativeSum(); });
+    };
+
+    const uint64_t candidateIdx = relIndex / hdr.pageCapacity;
+    if (candidateIdx < numPages)
+    {
+        const uint64_t prevSum = prevCumulativeSum(candidateIdx);
+        if (prevSum <= relIndex)
+        {
+            const auto candidateSpan = pagedVectorBuffer.withChildBuffer(
+                childIndexForPage(candidateIdx),
+                [&](const TupleBufferView pageView) -> std::optional<RecordSpan>
+                {
+                    const uint64_t tuplesOnPage = pageView.getNumberOfTuples();
+                    const uint64_t indexInPage = relIndex - prevSum;
+                    if (indexInPage < tuplesOnPage)
+                    {
+                        auto* const pageStart = pageView.getAvailableMemoryArea<>().data();
+                        /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-bounds-pointer-arithmetic)
+                        auto* const address = reinterpret_cast<int8_t*>(pageStart) + Page::getHeaderSize() + (hdr.tupleSize * indexInPage);
+                        return RecordSpan{.firstRecordAddress = address, .numberOfRecords = tuplesOnPage - indexInPage};
+                    }
+                    return std::nullopt;
+                });
+            if (candidateSpan.has_value())
+            {
+                return *candidateSpan;
+            }
+        }
+    }
+
+    const auto effectiveCumulativeSum = [&](const uint64_t pageIdx) -> uint64_t
+    {
+        return pagedVectorBuffer.withChildBuffer(
+            childIndexForPage(pageIdx),
+            [&](const TupleBufferView pageView) -> uint64_t
+            {
+                const Page page = Page::load(pageView);
+                if (pageIdx + 1 < numPages)
+                {
+                    return page.getCumulativeSum();
+                }
+                return prevCumulativeSum(pageIdx) + page.getNumberOfTuples();
+            });
+    };
+
+    const auto pageRange = std::views::iota(uint64_t{0}, numPages);
+    /// NOLINTNEXTLINE(misc-include-cleaner): std::ranges::lower_bound lives in <algorithm>, which is already included above.
+    const auto it = std::ranges::lower_bound(pageRange, relIndex + 1, std::ranges::less{}, effectiveCumulativeSum);
+    INVARIANT(it != pageRange.end(), "lower_bound failed despite recordIndex < getTotalNumberOfRecords()");
+    const uint64_t pageIdx = *it;
+    const uint64_t prevSum = prevCumulativeSum(pageIdx);
+    const uint64_t indexInPage = relIndex - prevSum;
+    return pagedVectorBuffer.withChildBuffer(
+        childIndexForPage(pageIdx),
+        [&](const TupleBufferView pageView) -> RecordSpan
+        {
+            const uint64_t tuplesOnPage = pageView.getNumberOfTuples();
+            INVARIANT(indexInPage < tuplesOnPage, "Computed indexInPage out of bounds for page");
+            auto* const pageStart = pageView.getAvailableMemoryArea<>().data();
+            /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-bounds-pointer-arithmetic)
+            auto* const address = reinterpret_cast<int8_t*>(pageStart) + Page::getHeaderSize() + (hdr.tupleSize * indexInPage);
+            return {.firstRecordAddress = address, .numberOfRecords = tuplesOnPage - indexInPage};
+        });
 }
 
 int8_t* PagedVector::locateRecord(const uint64_t recordIndex) const
 {
-    PRECONDITION(recordIndex < getTotalNumberOfRecords(), "Paged Vector out of bounds");
-    const auto inlineCapacity = getInlineCapacity();
-    if (recordIndex < inlineCapacity)
-    {
-        return getRecordAddress(buffer, recordIndex);
-    }
-    const auto pageIdx = getPageIndex(recordIndex);
-    const auto page = buffer.loadChildBuffer(getPageChildIndex(pageIdx));
-    uint64_t prevCumulativeSum = 0;
-    if (pageIdx > 0)
-    {
-        const auto prevPage = buffer.loadChildBuffer(getPageChildIndex(pageIdx - 1));
-        prevCumulativeSum = Page::load(prevPage).getCumulativeSum();
-    }
-    return getRecordAddress(page, (recordIndex - inlineCapacity) - prevCumulativeSum);
+    return locateRecordSpan(buffer.asView(), recordIndex).firstRecordAddress;
 }
 
 int8_t* PagedVector::reserveRecordSlot(AbstractBufferProvider* bufferProvider)

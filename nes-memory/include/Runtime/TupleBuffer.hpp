@@ -67,6 +67,15 @@ public:
     [[nodiscard]] uint64_t getNumberOfTuples() const noexcept;
     void setNumberOfTuples(uint64_t numberOfTuples) const noexcept;
 
+    /// @brief Calls `function` with a view of the child buffer at `bufferIndex` and returns its result.
+    /// Unlike TupleBuffer::loadChildBuffer, it takes no reference to the child, so it costs no atomic operations.
+    /// The owner keeping this view alive also keeps the child alive, so the child view must not outlive the call.
+    template <std::invocable<TupleBufferView> Function>
+    decltype(auto) withChildBuffer(const ChildBufferIndex bufferIndex, Function&& function) const
+    {
+        return std::invoke(std::forward<Function>(function), getChildBufferView(bufferIndex));
+    }
+
 private:
     friend class TupleBuffer;
 
@@ -74,6 +83,8 @@ private:
         : controlBlock(controlBlock), ptr(ptr), size(size)
     {
     }
+
+    [[nodiscard]] TupleBufferView getChildBufferView(ChildBufferIndex bufferIndex) const noexcept;
 
     detail::BufferControlBlock* controlBlock;
     uint8_t* ptr;
@@ -225,6 +236,9 @@ public:
     {
         return std::invoke(std::forward<Function>(function), getChildBufferView(bufferIndex));
     }
+
+    /// @brief Returns a non-owning view of this buffer without incrementing its reference counter.
+    [[nodiscard]] TupleBufferView asView() const noexcept { return TupleBufferView{controlBlock, ptr, size}; }
 
 private:
     [[nodiscard]] TupleBufferView getChildBufferView(ChildBufferIndex bufferIndex) const noexcept;

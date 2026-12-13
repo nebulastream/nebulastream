@@ -37,6 +37,7 @@
 #include <val_bool.hpp>
 #include <val_concepts.hpp>
 #include <val_ptr.hpp>
+#include <common/FunctionAttributes.hpp>
 
 namespace NES
 {
@@ -128,16 +129,28 @@ int8_t* reserveRecordSlotProxy(
     return PagedVector::load(pagedVectorBuffer).reserveRecordSlot(bufferProvider);
 }
 
-int8_t* locateRecordProxy(
-    const TupleBuffer* hashMapBuffer, int8_t* valueMemArea, const uint64_t position, const uint64_t inlineRecords, const uint64_t tupleSize)
+PagedVector::RecordSpan
+locateOverflowSpan(const TupleBuffer* hashMapBuffer, const int8_t* valueMemArea, const uint64_t position, const uint64_t inlineRecords)
 {
-    if (position < inlineRecords)
-    {
-        return getInlineRecordAddress(valueMemArea, position, tupleSize);
-    }
+    PRECONDITION(position >= inlineRecords, "Inline records are addressed directly without loading the overflow paged vector");
     const auto header = loadHeader(valueMemArea);
-    const auto pagedVectorBuffer = hashMapBuffer->loadChildBuffer(ChildBufferIndex{header.overflowChildIndex});
-    return PagedVector::load(pagedVectorBuffer).locateRecord(position - inlineRecords);
+    INVARIANT(header.overflowChildIndex != EntryRecordsRef::NO_OVERFLOW, "Overflow record requested without overflow paged vector");
+    return hashMapBuffer->withChildBuffer(
+        ChildBufferIndex{header.overflowChildIndex},
+        [position, inlineRecords](const TupleBufferView pagedVectorView)
+        { return PagedVector::locateRecordSpan(pagedVectorView, position - inlineRecords); });
+}
+
+int8_t* locateOverflowSpanAddressProxy(
+    const TupleBuffer* hashMapBuffer, const int8_t* valueMemArea, const uint64_t position, const uint64_t inlineRecords)
+{
+    return locateOverflowSpan(hashMapBuffer, valueMemArea, position, inlineRecords).firstRecordAddress;
+}
+
+uint64_t locateOverflowSpanLengthProxy(
+    const TupleBuffer* hashMapBuffer, const int8_t* valueMemArea, const uint64_t position, const uint64_t inlineRecords)
+{
+    return locateOverflowSpan(hashMapBuffer, valueMemArea, position, inlineRecords).numberOfRecords;
 }
 
 uint64_t numberOfRecordsProxy(const int8_t* valueMemArea)
@@ -263,7 +276,8 @@ EntryRecordsRef::Sentinel EntryRecordsRef::end() const
     {
         return Sentinel{pagedVector->end()};
     }
-    return Sentinel{nautilus::invoke(numberOfRecordsProxy, valueMemArea)};
+    return Sentinel{nautilus::invoke(
+        {.modRefInfo = nautilus::ModRefInfo::Ref, .willReturn = true, .noUnwind = true}, numberOfRecordsProxy, valueMemArea)};
 }
 
 EntryRecordsRef::Iterator::Iterator(
@@ -278,6 +292,9 @@ EntryRecordsRef::Iterator::Iterator(
     , tupleLayout(std::move(tupleLayout))
     , inlineRecords(inlineRecords)
     , tupleSize(tupleSize)
+    , spanBaseAddress(
+          inlineRecords > 0 ? nautilus::val<int8_t*>(this->valueMemArea + sizeof(SmallBufferHeader)) : nautilus::val<int8_t*>(nullptr))
+    , spanEndPosition(inlineRecords)
     , pagedVectorIterator(std::move(pagedVectorIterator))
 {
 }
@@ -288,13 +305,27 @@ Record EntryRecordsRef::Iterator::operator*() const
     {
         return **pagedVectorIterator;
     }
-    const auto address = nautilus::invoke(
-        locateRecordProxy,
-        hashMapBuffer.asArg(),
-        valueMemArea,
-        position,
-        nautilus::val<uint64_t>(inlineRecords),
-        nautilus::val<uint64_t>(tupleSize));
+    if (position >= spanEndPosition)
+    {
+        constexpr nautilus::FunctionAttributes pureReadAttrs{.modRefInfo = nautilus::ModRefInfo::Ref, .willReturn = true, .noUnwind = true};
+        spanBaseAddress = nautilus::invoke(
+            pureReadAttrs,
+            locateOverflowSpanAddressProxy,
+            hashMapBuffer.asArg(),
+            valueMemArea,
+            position,
+            nautilus::val<uint64_t>(inlineRecords));
+        const auto spanLength = nautilus::invoke(
+            pureReadAttrs,
+            locateOverflowSpanLengthProxy,
+            hashMapBuffer.asArg(),
+            valueMemArea,
+            position,
+            nautilus::val<uint64_t>(inlineRecords));
+        spanStartPosition = position;
+        spanEndPosition = position + spanLength;
+    }
+    const auto address = spanBaseAddress + ((position - spanStartPosition) * tupleSize);
     return tupleLayout->readRecord(address, noVarSizedData);
 }
 

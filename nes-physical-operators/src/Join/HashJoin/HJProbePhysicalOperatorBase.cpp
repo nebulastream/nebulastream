@@ -113,9 +113,9 @@ void HJProbePhysicalOperatorBase::performMatchPairsProbe(
 
                     for (auto leftIt = leftRecords.begin(); leftIt != leftItEnd; ++leftIt)
                     {
+                        const auto leftRecord = *leftIt;
                         for (auto rightIt = rightItStart; rightIt != rightItEnd; ++rightIt)
                         {
-                            const auto leftRecord = *leftIt;
                             const auto rightRecord = *rightIt;
                             auto joinedRecord
                                 = createJoinedRecord(leftRecord, rightRecord, windowStart, windowEnd, leftFields, rightFields);

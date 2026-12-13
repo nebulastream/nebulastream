@@ -192,3 +192,46 @@ TEST(ChildBufferTests, WithChildBufferKeepsTheReferenceCount)
     EXPECT_EQ(referenceCountDuring, referenceCountBefore);
     EXPECT_EQ(childHandle.getReferenceCounter(), referenceCountBefore);
 }
+
+/// Nested viewing of a grandchild via TupleBufferView::withChildBuffer reaches the grandchild without touching reference counts
+TEST(ChildBufferTests, NestedWithChildBufferViewsGrandchildWithoutRefCount)
+{
+    auto bufferManager = NES::BufferManager::create(
+        TOTAL_MEMORY_IN_BYTES,
+        UNPOOLED_MEMORY_FRACTION,
+        BUFFER_ALIGNMENT,
+        POOLED_BUFFER_SIZE,
+        std::make_shared<NES::NesDefaultMemoryAllocator>());
+    auto rootBuffer = bufferManager->getBufferBlocking();
+    auto child = bufferManager->getBufferBlocking();
+    auto grandchild = bufferManager->getBufferBlocking();
+    auto childHandle = child;
+    auto grandchildHandle = grandchild;
+
+    const auto grandchildIndex = child.storeChildBuffer(grandchild);
+    const auto childIndex = rootBuffer.storeChildBuffer(child);
+    const auto childRefBefore = childHandle.getReferenceCounter();
+    const auto grandchildRefBefore = grandchildHandle.getReferenceCounter();
+
+    constexpr std::array data{std::byte{7}, std::byte{11}, std::byte{13}};
+    rootBuffer.withChildBuffer(
+        childIndex,
+        [&](const NES::TupleBufferView childView)
+        {
+            EXPECT_EQ(childHandle.getReferenceCounter(), childRefBefore);
+            childView.withChildBuffer(
+                grandchildIndex,
+                [&](const NES::TupleBufferView grandchildView)
+                {
+                    EXPECT_EQ(grandchildHandle.getReferenceCounter(), grandchildRefBefore);
+                    EXPECT_EQ(grandchildView.getAvailableMemoryArea().data(), grandchildHandle.getAvailableMemoryArea().data());
+                    std::ranges::copy(data, grandchildView.getAvailableMemoryArea().begin());
+                    grandchildView.setNumberOfTuples(data.size());
+                });
+        });
+
+    EXPECT_EQ(childHandle.getReferenceCounter(), childRefBefore);
+    EXPECT_EQ(grandchildHandle.getReferenceCounter(), grandchildRefBefore);
+    EXPECT_EQ(grandchildHandle.getNumberOfTuples(), data.size());
+    EXPECT_TRUE(std::ranges::equal(grandchildHandle.getAvailableMemoryArea().first(data.size()), data));
+}

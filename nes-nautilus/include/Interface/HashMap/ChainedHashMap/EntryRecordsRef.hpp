@@ -100,6 +100,11 @@ public:
         uint64_t inlineRecords;
         uint64_t tupleSize;
         nautilus::val<uint64_t> position = 0;
+        /// Lazily-updated contiguous record span [spanStartPosition, spanEndPosition) starting at `spanBaseAddress`.
+        /// Pre-seeded with the inline small buffer [0, inlineRecords), and reloaded once per overflow page boundary.
+        mutable nautilus::val<int8_t*> spanBaseAddress;
+        mutable nautilus::val<uint64_t> spanStartPosition = 0;
+        mutable nautilus::val<uint64_t> spanEndPosition = 0;
         /// The iterator of the paged vector with all records, if there are no inline records
         std::optional<PagedVectorRefIter> pagedVectorIterator;
     };

@@ -194,6 +194,11 @@ TupleBuffer TupleBuffer::loadChildBuffer(ChildBufferIndex bufferIndex) const noe
 
 NAUTILUS_INLINE TupleBufferView TupleBuffer::getChildBufferView(const ChildBufferIndex bufferIndex) const noexcept
 {
+    return asView().getChildBufferView(bufferIndex);
+}
+
+NAUTILUS_INLINE TupleBufferView TupleBufferView::getChildBufferView(const ChildBufferIndex bufferIndex) const noexcept
+{
     auto* const child = controlBlock->getChildBuffer(bufferIndex);
     return TupleBufferView{child->controlBlock.get(), child->ptr, child->size};
 }
