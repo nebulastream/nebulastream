@@ -1,7 +1,9 @@
-"""Waits until CPUs 8-15 are less than 10 % busy on average for 60 s in a row (from /proc/stat), then returns."""
+"""Waits until the CPUs in $QUIET_CPUS (default 8-15) are less than 10 % busy on average for 60 s in a row (from /proc/stat), then returns."""
+import os
 import time
 
-CPUS = {f"cpu{i}" for i in range(8, 16)}
+LOW, HIGH = map(int, os.environ.get("QUIET_CPUS", "8-15").split("-"))
+CPUS = {f"cpu{i}" for i in range(LOW, HIGH + 1)}
 
 
 def sample():
