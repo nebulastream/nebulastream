@@ -1,0 +1,177 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["matplotlib"]
+# ///
+"""Coverage sets of the UDF compilers and the mean compile time of each system in each set.
+
+Two corpora, each its own chart:
+- UDFBench: the 25 scalar UDFs. Codon (Patched) compile in NES (E178), Numba compile in NES (E152-nes-numba),
+  LPython standalone compile (E80), Babelfish query setup + JIT warm-up (E81: setup_ms + (first round - median round)
+  x rows). HiPy was not run on UDFBench.
+- Synthetic: the differential test cases, 222 builtins + 80 programs (the Codon bug repros are left out). Coverage:
+  status ok or diff (the system compiles the case and runs all rows). Codon (Patched) E154 (PYTHON_COMPAT), Numba E152,
+  LPython and Babelfish E85, HiPy (LingoDB HiPy, /data-ssd/lukas/lingodb-hipy/harness/difftests). Compile time:
+  compile_ms + jit_ms of nes-python-udf-runner, one fresh process per case; only Codon and Numba record it.
+A set is an exact membership pattern: the UDFs that exactly these systems cover.
+Run: uv run coverage_sets.py
+"""
+import collections
+import json
+import os
+import statistics
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+RESULTS = os.path.dirname(HERE)
+HIPY = "/data-ssd/lukas/lingodb-hipy/harness/difftests/results-hipy-diff.jsonl"
+INK, MUTED, GRID, OFF = "#0b0b0b", "#52514e", "#e1e0d9", "#d3d1c7"
+COLORS = {"Codon (Patched)": "#2a78d6", "Numba": "#eb6834", "Babelfish": "#1baf7a", "LPython": "#6250d6", "HiPy": "#e87ba4"}
+
+
+def rows(name):
+    return [json.loads(line) for line in open(name if os.path.isabs(name) else os.path.join(RESULTS, name))]
+
+
+def udfbench():
+    covered, seconds = {}, collections.defaultdict(dict)
+    for r in rows("E178-UdfBenchCodonNumba.jsonl"):
+        seconds["Codon (Patched)"][r["udf"]] = r["compile_ms"] / 1e3
+    for r in rows("E152-nes-numba.jsonl"):
+        if r["return_code"] == 0:
+            seconds["Numba"][r["udf"]] = r["compile_ms"] / 1e3
+    for r in rows("E80-lpython.jsonl"):
+        if r["supported"]:
+            seconds["LPython"][r["udf"]] = r["compile_ms"] / 1e3
+    for r in rows("E81-babelfish.jsonl"):
+        if r["return_code"] == 0:
+            warmup = max(0.0, r["first_round_ns_per_row"] - r["median_ns_per_row"]) * r["rows"] / 1e9
+            seconds["Babelfish"][r["udf"]] = r["setup_ms"] / 1e3 + warmup
+    for system, values in seconds.items():
+        covered[system] = set(values)
+    universe = set(r["udf"] for r in rows("E81-babelfish.jsonl"))
+    return universe, covered, seconds, ["Codon (Patched)", "Numba", "Babelfish", "LPython"]
+
+
+def synthetic():
+    def key(case):
+        group = "programs" if "/programs/" in case else "repros" if "/repros/" in case else "builtins"
+        return group, os.path.basename(case)
+
+    sources = {"Codon (Patched)": "E154-diff-codon-compat.jsonl", "Numba": "E152-diff-numba.jsonl",
+               "Babelfish": "E85-diff-babelfish.jsonl", "LPython": "E85-diff-lpython.jsonl", "HiPy": HIPY}
+    covered, seconds, seen = {}, collections.defaultdict(dict), []
+    for system, source in sources.items():
+        results = {key(r["case"]): r for r in rows(source)}
+        results = {k: r for k, r in results.items() if k[0] != "repros"}
+        seen.append(set(results))
+        covered[system] = {k for k, r in results.items() if r["status"] in ("ok", "diff")}
+        for k in covered[system]:
+            runner = results[k].get("runner")
+            if runner:
+                seconds[system][k] = (runner["compile_ms"] + runner["jit_ms"]) / 1e3
+    universe = set.intersection(*seen)
+    return universe, covered, seconds, list(sources)
+
+
+def chart(name, title, subtitle, universe, covered, seconds, systems, unit_note):
+    patterns = collections.defaultdict(list)
+    for udf in universe:
+        patterns[tuple(s for s in systems if udf in covered[s])].append(udf)
+    sets = sorted(patterns.items(), key=lambda kv: (-len(kv[0]), -len(kv[1])))
+    n = len(sets)
+    fig = plt.figure(figsize=(max(12.5, 1.05 * n + 3.2), 7.2), dpi=200)
+    grid = fig.add_gridspec(3, 1, height_ratios=[1.5, 1.25, 2.2], hspace=0.08)
+    top, mid, bottom = fig.add_subplot(grid[0]), fig.add_subplot(grid[1]), fig.add_subplot(grid[2])
+    xs = range(n)
+
+    counts = [len(u) for _, u in sets]
+    top.bar(xs, counts, color="#898781", width=0.6, zorder=2)
+    for x, c in zip(xs, counts):
+        top.text(x, c, f"{c}", ha="center", va="bottom", fontsize=9, color=INK)
+    top.set_ylabel("UDFs in the set", fontsize=9, color=MUTED)
+    top.set_xlim(-0.6, n - 0.4)
+    top.set_xticks([])
+    top.grid(axis="y", color=GRID, zorder=0)
+    for side in ("top", "right", "bottom"):
+        top.spines[side].set_visible(False)
+    top.tick_params(colors=MUTED, labelsize=8)
+
+    # membership matrix
+    for y, system in enumerate(systems):
+        for x, (members, _) in enumerate(sets):
+            inside = system in members
+            mid.scatter(x, y, s=95, color=COLORS[system] if inside else OFF, zorder=3, edgecolor="white", linewidth=1.5)
+        total = len(covered[system] & universe)
+        mid.text(n - 0.35, y, f"{total} of {len(universe)}", va="center", fontsize=8, color=MUTED)
+    for x, (members, _) in enumerate(sets):
+        ys = [systems.index(s) for s in members]
+        if len(ys) > 1:
+            mid.plot([x, x], [min(ys), max(ys)], color="#898781", linewidth=2, zorder=2)
+    mid.set_yticks(range(len(systems)), systems)
+    mid.set_ylim(len(systems) - 0.5, -0.5)
+    mid.set_xlim(-0.6, n - 0.4)
+    mid.set_xticks([])
+    for side in ("top", "right", "bottom", "left"):
+        mid.spines[side].set_visible(False)
+    mid.tick_params(axis="y", length=0, labelsize=9.5, colors=INK)
+
+    # mean compile time per system and set
+    width = 0.8 / max(1, len(systems))
+    ymax = 0
+    for i, system in enumerate(systems):
+        for x, (members, udfs) in enumerate(sets):
+            if system not in members:
+                continue
+            values = [seconds[system][u] for u in udfs if u in seconds[system]]
+            offset = (i - (len(systems) - 1) / 2) * width
+            if not values:
+                bottom.text(x + offset, 0.02, "n/m", rotation=90, ha="center", va="bottom", fontsize=6.5, color=MUTED)
+                continue
+            mean = statistics.fmean(values)
+            ymax = max(ymax, mean)
+            bottom.bar(x + offset, mean, width=width * 0.92, color=COLORS[system], zorder=2)
+            bottom.text(x + offset, mean, f"{mean:.2g}", rotation=90, ha="center", va="bottom", fontsize=6.5, color=INK)
+    bottom.set_ylim(0, ymax * 1.3)
+    bottom.set_xlim(-0.6, n - 0.4)
+    bottom.set_xticks(list(xs), [f"set {i + 1}" for i in xs], fontsize=8, color=MUTED)
+    bottom.set_ylabel("mean compile time (s)", fontsize=9, color=MUTED)
+    bottom.grid(axis="y", color=GRID, zorder=0)
+    for side in ("top", "right"):
+        bottom.spines[side].set_visible(False)
+    bottom.tick_params(colors=MUTED, labelsize=8)
+    handles = [plt.Rectangle((0, 0), 1, 1, color=COLORS[s]) for s in systems]
+    bottom.legend(handles, systems, frameon=False, fontsize=8, ncol=len(systems), loc="upper center",
+                  bbox_to_anchor=(0.5, -0.12))
+    fig.text(0.01, 0.005, unit_note, fontsize=7.5, color=MUTED, va="bottom")
+
+    h = fig.get_figheight()
+    fig.suptitle(title, x=0.01, y=1 - 0.12 / h, ha="left", va="top", fontsize=13, fontweight="bold", color=INK)
+    fig.text(0.01, 1 - 0.45 / h, subtitle, fontsize=9, color=MUTED, va="top")
+    fig.subplots_adjust(left=0.17, right=0.9, top=1 - 0.9 / h, bottom=0.14)
+    fig.savefig(os.path.join(HERE, f"{name}.png"), facecolor="white")
+    plt.close(fig)
+
+    print(f"== {name}")
+    for i, (members, udfs) in enumerate(sets):
+        parts = []
+        for s in members:
+            v = [seconds[s][u] for u in udfs if u in seconds[s]]
+            parts.append(f"{s} mean {statistics.fmean(v):.2f} median {statistics.median(v):.2f}" if v else f"{s} n/m")
+        print(f"set {i + 1}: {len(udfs)} UDFs, {'+'.join(members) or '(none)'}: " + "; ".join(parts))
+
+
+chart("udfbench-coverage-sets", "UDFBench: which UDFs each system compiles, and its compile time on them",
+      "25 UDFBench scalar UDFs. A set holds the UDFs that exactly the marked systems compile. HiPy was not run on UDFBench.",
+      *udfbench(),
+      "Compile time: Codon (Patched) and Numba inside NES; LPython standalone; Babelfish has no compile step: query setup "
+      "+ JIT warm-up (extra time of the first run).")
+chart("synthetic-coverage-sets", "Synthetic test cases: which cases each system compiles, and its compile time on them",
+      "222 builtin cases and 80 UDF programs. A set holds the cases that exactly the marked systems compile and run "
+      "to the end (correct or not).",
+      *synthetic(),
+      "Compile time: one fresh process per case (includes loading the standard library). Measured only for Codon (Patched) "
+      "and Numba; n/m = not measured.")
