@@ -26,6 +26,7 @@
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Operators/Sources/AnonymousSourceLogicalOperator.hpp>
+#include <Operators/Sources/InputFormatterLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Operators/Sources/SourceNameLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
@@ -51,7 +52,12 @@ AnonymousSourceBindingRule::bindAnonymousSources(const LogicalOperator& op, cons
             anonymousSource->getGeneralSourceConfig(),
             anonymousSource->getPluginSourceConfig(),
             anonymousSource->getInputFormatterDescriptor());
-        return LogicalOperator{SourceDescriptorLogicalOperator::create(std::move(descriptor))};
+        LogicalOperator source = SourceDescriptorLogicalOperator::create(std::move(descriptor));
+        if (const auto& formatter = anonymousSource->getInputFormatterDescriptor(); not formatter.isNative())
+        {
+            return InputFormatterLogicalOperator::create(formatter, source);
+        }
+        return source;
     }
 
     if (op.tryGetAs<SourceNameLogicalOperator>())

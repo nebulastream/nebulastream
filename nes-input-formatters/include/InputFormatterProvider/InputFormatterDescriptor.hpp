@@ -43,7 +43,12 @@ public:
 
     friend std::ostream& operator<<(std::ostream& out, const InputFormatterDescriptor& inputFormatterDescriptor);
 
+    /// Compares the configs in their reflected form, since the type-erased config itself is not comparable.
+    friend bool operator==(const InputFormatterDescriptor& lhs, const InputFormatterDescriptor& rhs);
+
     [[nodiscard]] const Identifier& getInputFormatterType() const;
+
+    [[nodiscard]] bool isNative() const;
 
     [[nodiscard]] const ExplicitAny& getConfig() const;
 

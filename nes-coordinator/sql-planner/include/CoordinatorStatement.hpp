@@ -207,6 +207,20 @@ struct PlannedDropModel
     std::optional<std::string> name;
 };
 
+struct InputFormatterOption
+{
+    std::string type;
+    std::string option;
+    std::optional<std::string> defaultValue;
+    std::string description;
+};
+
+struct PlannedShowInputFormatters
+{
+    std::string_view tag = "GetInputFormatter";
+    std::vector<InputFormatterOption> options;
+};
+
 /// The JSON field `tag` identifies the statement.
 using CoordinatorStatement = std::variant<
     PlannedCreateLogicalSource,
@@ -229,6 +243,7 @@ using CoordinatorStatement = std::variant<
     PlannedDropWorker,
     PlannedCreateModel,
     PlannedShowModels,
-    PlannedDropModel>;
+    PlannedDropModel,
+    PlannedShowInputFormatters>;
 
 }

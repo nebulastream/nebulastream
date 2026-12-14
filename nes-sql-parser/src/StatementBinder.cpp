@@ -372,6 +372,17 @@ public:
         return ShowModelsStatement{.name = bindIdentifier(requireFilterValue<std::string>(filter, "NAME", "a string", "SHOW MODELS"))};
     }
 
+    ShowInputFormattersStatement bindShowInputFormattersStatement(const AntlrSQLParser::ShowFilterContext* showFilter) const
+    {
+        if (showFilter == nullptr)
+        {
+            return ShowInputFormattersStatement{.name = std::nullopt};
+        }
+        const auto filter = bindShowFilter(showFilter);
+        return ShowInputFormattersStatement{
+            .name = bindIdentifier(requireFilterValue<std::string>(filter, "NAME", "a string", "SHOW INPUT FORMATTERS"))};
+    }
+
     ShowQueriesStatement bindShowQueriesStatement(const AntlrSQLParser::ShowFilterContext* showFilter) const
     {
         if (showFilter == nullptr)
@@ -432,6 +443,11 @@ public:
             modelsSubject != nullptr)
         {
             return bindShowModelsStatement(showFilter);
+        }
+        if (const auto* formattersSubject = dynamic_cast<AntlrSQLParser::ShowInputFormattersSubjectContext*>(showAST->showSubject());
+            formattersSubject != nullptr)
+        {
+            return bindShowInputFormattersStatement(showFilter);
         }
         if (const auto* workersSubject = dynamic_cast<AntlrSQLParser::ShowWorkersSubjectContext*>(showAST->showSubject());
             workersSubject != nullptr)
