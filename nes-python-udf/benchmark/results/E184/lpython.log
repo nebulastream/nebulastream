@@ -1,0 +1,71 @@
+diff             ../../../../../tmp/E184-builtins/b000_s_lower.py {'value': 64}
+diff             ../../../../../tmp/E184-builtins/b001_s_upper.py {'value': 60}
+diff             ../../../../../tmp/E184-builtins/b003_s_title.py {'value': 57}
+diff             ../../../../../tmp/E184-builtins/b004_s_capitalize.py {'value': 55}
+diff             ../../../../../tmp/E184-builtins/b005_s_swapcase.py {'value': 71}
+diff             ../../../../../tmp/E184-builtins/b007_s_isdecimal.py {'value': 10}
+diff             ../../../../../tmp/E184-builtins/b008_s_isnumeric.py {'value': 17}
+diff             ../../../../../tmp/E184-builtins/b009_s_isalpha.py {'value': 60}
+diff             ../../../../../tmp/E184-builtins/b010_s_isalnum.py {'value': 87}
+diff             ../../../../../tmp/E184-builtins/b011_s_isspace.py {'value': 1}
+diff             ../../../../../tmp/E184-builtins/b012_s_isupper.py {'value': 23}
+diff             ../../../../../tmp/E184-builtins/b013_s_islower.py {'value': 20}
+diff             ../../../../../tmp/E184-builtins/b014_s_istitle.py {'value': 24}
+ok               ../../../../../tmp/E184-builtins/b017_s_isascii.py
+diff             ../../../../../tmp/E184-builtins/b018_s_strip.py {'target-error-cpython-value': 23, 'value': 18}
+diff             ../../../../../tmp/E184-builtins/b019_s_lstrip.py {'target-error-cpython-value': 24, 'value': 7}
+diff             ../../../../../tmp/E184-builtins/b020_s_rstrip.py {'target-error-cpython-value': 17, 'value': 15}
+diff             ../../../../../tmp/E184-builtins/b048_s_startswith_t.py {'value': 2}
+diff             ../../../../../tmp/E184-builtins/b049_s_endswith_t.py {'value': 2}
+diff             ../../../../../tmp/E184-builtins/b052_s_replace_t.py {'value': 17}
+diff             ../../../../../tmp/E184-builtins/b054_s_replace.py {'value': 158}
+diff             ../../../../../tmp/E184-builtins/b061_s_t.py {'value': 3}
+diff             ../../../../../tmp/E184-builtins/b062_t_join_s_split.py {'target-error-cpython-value': 28, 'value': 40}
+diff             ../../../../../tmp/E184-builtins/b071_s_1.py {'value': 161}
+diff             ../../../../../tmp/E184-builtins/b073_s_1_1_2.py {'value': 129}
+diff             ../../../../../tmp/E184-builtins/b075_s_1.py {'value': 97, 'target-error-cpython-value': 2}
+diff             ../../../../../tmp/E184-builtins/b084_s_t.py {'value': 130}
+diff             ../../../../../tmp/E184-builtins/b085_s_t_lower.py {'value': 3}
+diff             ../../../../../tmp/E184-builtins/b086_bool_s.py {'value': 1}
+ok               ../../../../../tmp/E184-builtins/b096_str_n.py
+diff             ../../../../../tmp/E184-builtins/b097_str_x.py {'value': 271, 'target-error-cpython-value': 22}
+ok               ../../../../../tmp/E184-builtins/b121_str_x_x.py
+diff             ../../../../../tmp/E184-builtins/b123_n_7.py {'value': 39}
+diff             ../../../../../tmp/E184-builtins/b125_n_7.py {'value': 42}
+diff             ../../../../../tmp/E184-builtins/b127_n_3.py {'value': 48}
+ok               ../../../../../tmp/E184-builtins/b134_abs_n.py {'known-int64-overflow': 8}
+ok               ../../../../../tmp/E184-builtins/b135_n.py {'known-int64-overflow': 8}
+ok               ../../../../../tmp/E184-builtins/b138_n_n.py {'known-int64-overflow': 4}
+ok               ../../../../../tmp/E184-builtins/b139_n.py
+diff             ../../../../../tmp/E184-builtins/b148_x_0_3.py {'float': 66, 'float-signed-zero': 2}
+diff             ../../../../../tmp/E184-builtins/b149_x_2_5.py {'float': 47, 'float-signed-zero': 3}
+diff             ../../../../../tmp/E184-builtins/b150_x_2_5.py {'float-signed-zero': 47, 'float': 65}
+diff             ../../../../../tmp/E184-builtins/b153_x_0_5.py {'cpython-error-target-value': 110}
+diff             ../../../../../tmp/E184-builtins/b154_abs_x.py {'float-signed-zero': 6}
+ok               ../../../../../tmp/E184-builtins/b155_x.py
+diff             ../../../../../tmp/E184-builtins/b159_int_x.py {'known-int64-overflow': 50, 'cpython-error-target-value': 8}
+ok               ../../../../../tmp/E184-builtins/b160_float_n.py
+ok               ../../../../../tmp/E184-builtins/b163_x_1e300.py
+ok               ../../../../../tmp/E184-builtins/b167_max_x_0_0.py
+diff             ../../../../../tmp/E184-builtins/b170_math_sqrt_x.py {'cpython-error-target-value': 91, 'float-signed-zero': 2}
+diff             ../../../../../tmp/E184-builtins/b171_math_log_x.py {'cpython-error-target-value': 109}
+diff             ../../../../../tmp/E184-builtins/b172_math_log10_x.py {'cpython-error-target-value': 116}
+diff             ../../../../../tmp/E184-builtins/b173_math_log2_x.py {'cpython-error-target-value': 111, 'float-ulp': 46}
+diff             ../../../../../tmp/E184-builtins/b174_math_log1p_x.py {'cpython-error-target-value': 78, 'float-ulp': 20, 'float': 35, 'float-signed-zero': 4}
+diff             ../../../../../tmp/E184-builtins/b177_math_sin_x.py {'cpython-error-target-value': 6}
+diff             ../../../../../tmp/E184-builtins/b178_math_cos_x.py {'cpython-error-target-value': 5}
+diff             ../../../../../tmp/E184-builtins/b179_math_tan_x.py {'cpython-error-target-value': 8}
+ok               ../../../../../tmp/E184-builtins/b180_math_atan_x.py
+diff             ../../../../../tmp/E184-builtins/b181_math_sinh_x.py {'cpython-error-target-value': 112}
+ok               ../../../../../tmp/E184-builtins/b182_math_tanh_x.py
+diff             ../../../../../tmp/E184-builtins/b183_math_fabs_x.py {'float-signed-zero': 3}
+ok               ../../../../../tmp/E184-builtins/b184_math_erf_x.py
+diff             ../../../../../tmp/E184-builtins/b185_math_gamma_x.py {'cpython-error-target-value': 111, 'float-ulp': 79, 'float': 5}
+diff             ../../../../../tmp/E184-builtins/b186_math_lgamma_x.py {'cpython-error-target-value': 47, 'float': 51, 'float-ulp': 85}
+ok               ../../../../../tmp/E184-builtins/b187_math_asinh_x.py
+diff             ../../../../../tmp/E184-builtins/b188_math_floor_x.py {'known-int64-overflow': 35, 'cpython-error-target-value': 8}
+diff             ../../../../../tmp/E184-builtins/b189_math_ceil_x.py {'known-int64-overflow': 40, 'cpython-error-target-value': 3}
+diff             ../../../../../tmp/E184-builtins/b190_math_trunc_x.py {'known-int64-overflow': 39, 'cpython-error-target-value': 7}
+diff             ../../../../../tmp/E184-builtins/b191_math_fmod_x_3_0.py {'cpython-error-target-value': 7}
+diff             ../../../../../tmp/E184-builtins/b192_math_copysign_1_0_x.py {'float': 2}
+{"diff": 55, "ok": 15}

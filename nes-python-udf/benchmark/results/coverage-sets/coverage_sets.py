@@ -10,8 +10,9 @@ Two corpora, each its own chart:
   x rows). HiPy was not run on UDFBench.
 - Synthetic: the differential test cases, 222 builtins + 80 programs (the Codon bug repros are left out). Coverage:
   status ok or diff (the system compiles the case and runs all rows). Codon (Patched) E154 (PYTHON_COMPAT), Numba E152,
-  LPython and Babelfish E85, HiPy (LingoDB HiPy, /data-ssd/lukas/lingodb-hipy/harness/difftests). Compile time:
-  compile_ms + jit_ms of nes-python-udf-runner, one fresh process per case; only Codon and Numba record it.
+  LPython and Babelfish E85, HiPy (LingoDB HiPy, /data-ssd/lukas/lingodb-hipy/harness/difftests). Compile time, one
+  fresh process per case: Codon and Numba compile_ms + jit_ms of nes-python-udf-runner (E154, E152); LPython compile,
+  HiPy CREATE FUNCTION + first query, Babelfish setup + JIT warm-up of a sample (E184).
 A set is an exact membership pattern: the UDFs that exactly these systems cover.
 Run: uv run coverage_sets.py
 """
@@ -73,6 +74,19 @@ def synthetic():
             runner = results[k].get("runner")
             if runner:
                 seconds[system][k] = (runner["compile_ms"] + runner["jit_ms"]) / 1e3
+    # E184: compile times of LPython (lpython compile), Babelfish (setup + JIT warm-up, a sample of up to 12 cases per
+    # set) and HiPy (CREATE FUNCTION + first query in LingoDB), one fresh process per case
+    e184 = os.path.join(RESULTS, "E184")
+    for r in rows(os.path.join(e184, "lpython.jsonl")):
+        if r["status"] in ("ok", "diff") and r.get("runner", {}).get("compile_ms") is not None:
+            seconds["LPython"][key(r["case"])] = r["runner"]["compile_ms"] / 1e3
+    for r in rows(os.path.join(e184, "babelfish.jsonl")):
+        runner = r.get("runner") or {}
+        if r["status"] in ("ok", "diff") and "setup_ms" in runner:
+            seconds["Babelfish"][key(r["case"])] = (runner["setup_ms"] + runner["warmup_extra_ms"]) / 1e3
+    for r in rows(os.path.join(e184, "hipy.jsonl")):
+        if "create_ms" in r:
+            seconds["HiPy"][key(r["case"])] = (r["create_ms"] + r["query_ms"]) / 1e3
     universe = set.intersection(*seen)
     return universe, covered, seconds, list(sources)
 
@@ -173,5 +187,5 @@ chart("synthetic-coverage-sets", "Synthetic test cases: which cases each system 
       "222 builtin cases and 80 UDF programs. A set holds the cases that exactly the marked systems compile and run "
       "to the end (correct or not).",
       *synthetic(),
-      "Compile time: one fresh process per case (includes loading the standard library). Measured only for Codon (Patched) "
-      "and Numba; n/m = not measured.")
+      "Compile time, one fresh process per case: Codon (Patched), Numba in the NES UDF runner; LPython compile; HiPy CREATE "
+      "FUNCTION + first query in LingoDB;\nBabelfish query setup + JIT warm-up (mean of a sample of up to 12 cases per set).")
