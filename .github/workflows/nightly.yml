@@ -1,206 +1,121 @@
 name: NES Nightly
 description: |
-  This workflow is triggered every night at 2:30 AM UTC.
-  This is a good way to ensure that the main branch is always in a good state.
-  For now, this workflow file runs the same tests as `pr.yml`, plus long-running and benchmark jobs.
-  On `main` it also publishes the executable images (nes-cli, nes-repl, nes-repl-embedded, nes-worker) to Docker Hub as `:latest`.
+  EXPERIMENT BRANCH ONLY, DO NOT MERGE.
+  This file replaces the nightly jobs with an experiment on runner bc57-rootless:
+  a rootless Docker daemon per runner (the runner's .env sets DOCKER_HOST),
+  and a cleanup at job start that removes the containers,
+  volumes and networks a cancelled job leaked. Volumes with the label nes-ci-persist stay.
+  Job "leak" imitates a cancelled job: it kills the docker client, the container keeps running.
+  Job "clean" then shows the leak, runs the cleanup and checks the result.
+  Start it with: gh workflow run "NES Nightly" --ref ls/ci-docker-isolation
 
 on:
   workflow_dispatch:
-    inputs:
-      head_sha:
-        required: false
-        default: 'main'
-        description: "which branch/head_sha to use for running the nightly job"
-  schedule:
-    - cron: '30 2 * * *' # gets executed every night at 4:30 AM CEST
+
+permissions:
+  contents: read
+
+env:
+  CLI_IMAGE: docker:28.5.1-cli
+  TEST_IMAGE: alpine:3.24.4
+  PERSIST_VOLUME: test-file-cache
 
 jobs:
-  fetch-current-main-commit:
-    runs-on: [ self-hosted ]
-    outputs:
-      sha: ${{ steps.fetch-sha.outputs.sha }}
+  leak:
+    runs-on: [ self-hosted, bc57-rootless ]
     steps:
       - uses: actions/checkout@v5
-        with:
-          ref: ${{ inputs.head_sha || 'main' }}
-      - name: Fetch SHA
-        id: fetch-sha
+
+      - name: Check the runner daemon
+        run: bash .github/ci-docker/check-daemon.sh
+
+      - name: Write a marker into the persistent volume
         run: |
-          git rev-parse --verify HEAD
-          echo "sha=$(git rev-parse --verify HEAD)" >> "$GITHUB_OUTPUT"
+          if ! docker volume inspect "$PERSIST_VOLUME" >/dev/null 2>&1; then
+            docker volume create --label nes-ci-persist "$PERSIST_VOLUME"
+          fi
+          docker run --rm -v "$PERSIST_VOLUME:/cache" "$TEST_IMAGE" \
+            sh -c "echo $GITHUB_RUN_ID > /cache/marker"
 
-  get-dev-images:
-    needs: fetch-current-main-commit
-    uses: ./.github/workflows/get_dev_images.yml
-    secrets: inherit
-    with:
-      head_sha: ${{ needs.fetch-current-main-commit.outputs.sha }}
+      - name: Start a CI container and kill its docker client (like a cancelled job)
+        run: |
+          docker run --name "ci-step-$GITHUB_RUN_ID" \
+            -v "$NES_CI_DOCKER_SOCK:/var/run/docker.sock" \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" \
+            -e WORKSPACE="$GITHUB_WORKSPACE" -e GITHUB_RUN_ID -e TEST_IMAGE \
+            "$CLI_IMAGE" sh "$GITHUB_WORKSPACE/.github/ci-docker/leak.sh" &
+          client=$!
+          sleep 20
+          # The runner does the same on cancel: "Terminate orphan process ... (docker)".
+          kill -9 "$client"
+          wait "$client" || true
 
-  quick-start:
-    needs: fetch-current-main-commit
-    uses: ./.github/workflows/nightly-quick-start.yml
-    with:
-      head_sha: ${{ needs.fetch-current-main-commit.outputs.sha }}
+      - name: Show the leaked objects
+        run: |
+          docker ps -a
+          docker volume ls
+          docker network ls
+          tail -n 3 build/leaked-writer.txt
 
-  nix-build:
-    name: "Run Nix Build"
-    needs: [ fetch-current-main-commit ]
-    permissions:
-      contents: read
-      id-token: write
-    uses: ./.github/workflows/nix-build.yml
-    secrets:
-      NIX_R2_READ_ACCESS_KEY: ${{ secrets.NIX_R2_READ_ACCESS_KEY }}
-      NIX_R2_READ_SECRET_KEY: ${{ secrets.NIX_R2_READ_SECRET_KEY }}
-      SCCACHE_CACHE_BUCKET: ${{ secrets.SCCACHE_CACHE_BUCKET }}
-      SCCACHE_CACHE_ENDPOINT: ${{ secrets.SCCACHE_CACHE_ENDPOINT }}
-      SCCACHE_CACHE_ACCESS_KEY: ${{ secrets.SCCACHE_CACHE_ACCESS_KEY }}
-      SCCACHE_CACHE_SECRET_KEY: ${{ secrets.SCCACHE_CACHE_SECRET_KEY }}
-    with:
-      head_sha: ${{ needs.fetch-current-main-commit.outputs.sha }}
-
-  full-clang-tidy:
-    needs: [ fetch-current-main-commit, get-dev-images ]
-    uses: ./.github/workflows/clang_tidy_full.yml
-    secrets: inherit
-    with:
-      head_sha: ${{ needs.fetch-current-main-commit.outputs.sha }}
-      dev_image_tag: ${{ needs.get-dev-images.outputs.image-tag }}
-
-  compile-time-regression:
-    needs: [ fetch-current-main-commit, get-dev-images ]
-    uses: ./.github/workflows/compile_time_regression.yml
-    secrets: inherit
-    with:
-      head_sha: ${{ needs.fetch-current-main-commit.outputs.sha }}
-      dev_image_tag: ${{ needs.get-dev-images.outputs.image-tag }}
-
-  check-format:
-    needs: [ fetch-current-main-commit, get-dev-images ]
-    name: "Check format"
-    uses: ./.github/workflows/format.yml
-    secrets: inherit
-    with:
-      head_sha: ${{ needs.fetch-current-main-commit.outputs.sha }}
-      dev_image_tag: ${{ needs.get-dev-images.outputs.image-tag }}
-      # since there is no merge base to compare against, just check last 10 commits
-      number_of_commits: 10
-
-  stress-test:
-    uses: ./.github/workflows/execute_query.yml
-    secrets: inherit
-    needs: [ get-dev-images ]
-    with:
-      head_sha: ${{ github.event.pull_request.head.ref }}
-      dev_image_tag: ${{ needs.get-dev-images.outputs.image-tag }}
-      # We need to run them on our self-hosted machines, as otherwise there is a hard limit of 6h per job for GitHub runners
-      # c.f., https://docs.github.com/en/actions/reference/limits
-      arch: X64
-
-  build-and-test:
-    name: "Run build and test"
-    needs: [ fetch-current-main-commit, get-dev-images ]
-    uses: ./.github/workflows/build_and_test.yml
-    secrets: inherit
-    with:
-      head_sha: ${{ needs.fetch-current-main-commit.outputs.sha }}
-      dev_image_tag: ${{ needs.get-dev-images.outputs.image-tag }}
-      matrix_profile: nightly
-
-  slt-corpus:
-    name: "Run Nightly SLT Corpus"
-    needs: [ fetch-current-main-commit, get-dev-images ]
-    uses: ./.github/workflows/nightly_slt_corpus.yml
-    secrets: inherit
-    with:
-      head_sha: ${{ needs.fetch-current-main-commit.outputs.sha }}
-      dev_image_tag: ${{ needs.get-dev-images.outputs.image-tag }}
-
-  run_large_scale_tests_random_config:
-    name: Large Scale Tests Random Worker Config
-    needs: [ fetch-current-main-commit, get-dev-images ]
-    uses: ./.github/workflows/large_tests_random_worker_config.yml
-    secrets: inherit
-    with:
-      head_sha: ${{ needs.fetch-current-main-commit.outputs.sha }}
-      dev_image_tag: ${{ needs.get-dev-images.outputs.image-tag }}
-
-  large-tests:
-    name: "Large Scale Tests (${{ matrix.name }})"
-    needs: [ fetch-current-main-commit, get-dev-images ]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: slice-cache-enabled
-            enable_slice_cache: true
-          - name: slice-cache-disabled
-            enable_slice_cache: false
-    uses: ./.github/workflows/large_test.yml
-    secrets: inherit
-    with:
-      head_sha: ${{ needs.fetch-current-main-commit.outputs.sha }}
-      dev_image_tag: ${{ needs.get-dev-images.outputs.image-tag }}
-      enable_slice_cache: ${{ matrix.enable_slice_cache }}
-
-  build-and-benchmark:
-    needs: [ fetch-current-main-commit, get-dev-images ]
-    uses: ./.github/workflows/build-and-benchmark.yml
-    secrets: inherit
-    with:
-      head_sha: ${{ needs.fetch-current-main-commit.outputs.sha }}
-      dev_image_tag: ${{ needs.get-dev-images.outputs.image-tag }}
-      run_reason: "Nightly Benchmark"
-
-  benchmark-compile-time:
-    needs: [ fetch-current-main-commit, get-dev-images ]
-    uses: ./.github/workflows/benchmark-compile-time.yml
-    secrets: inherit
-    with:
-      head_sha: ${{ needs.fetch-current-main-commit.outputs.sha }}
-      dev_image_tag: ${{ needs.get-dev-images.outputs.image-tag }}
-      run_reason: "Nightly Benchmark"
-
-  create-nightly-image:
-    # Only publish the `:latest` release image when the nightly job actually runs on `main`
-    # (scheduled run, or a manual dispatch from the `main` branch). This prevents anyone
-    # triggering the nightly on a different branch from unintentionally overwriting `:latest`.
-    if: ${{ !github.event.act && github.ref == 'refs/heads/main' }}
-    uses: ./.github/workflows/create_executable_images.yml
-    secrets: inherit
-    with:
-      head_sha: "main"
-      dockerhub-tag: "latest"
-
-  send-zulip-msg-on-failure:
-    needs:
-      - nix-build
-      - full-clang-tidy
-      - compile-time-regression
-      - check-format
-      - stress-test
-      - build-and-test
-      - slt-corpus
-      - run_large_scale_tests_random_config
-      - large-tests
-      - build-and-benchmark
-      - benchmark-compile-time
-      - create-nightly-image
-      - quick-start
-    runs-on: [ self-hosted ]
-    if: ${{ failure() && !github.event.act }}
+  clean:
+    needs: leak
+    runs-on: [ self-hosted, bc57-rootless ]
     steps:
-      - name: Notify Zulip
-        uses: zulip/github-actions-zulip/send-message@v1
+      # Without clean: false, git clean races with the leaked writer and can fail.
+      - uses: actions/checkout@v5
         with:
-          api-key: ${{ secrets.PRBOT_API_KEY }}
-          email: "pr-reminder-bot@nebulastream.zulipchat.com"
-          organization-url: "https://nebulastream.zulipchat.com"
-          to: "ci"
-          topic: "nightly ci status"
-          type: "stream"
-          content: |
-            @**ls-1801** @**Nils** @_**Oliver Czerwiak**  [Nightly run ${{ github.run_id }}](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}) failed.
-            If there are novel faults, please open corresponding issues/topics and notify potential owners/investigators.
-            If applicable, please communicate workarounds and/or expected time-to-fix.
+          clean: false
+
+      - name: Check the runner daemon
+        run: bash .github/ci-docker/check-daemon.sh
+
+      - name: Show that the leaked container still writes into the workspace
+        run: |
+          docker ps -a
+          # Root in a rootless container is the runner user on the host, so the runner can delete the files.
+          owner="$(stat -c %U build/leaked-writer.txt)"
+          echo "build/leaked-writer.txt is owned by $owner, the runner is $(id -un)"
+          [ "$owner" = "$(id -un)" ] || { echo "::error::Files of the container belong to $owner"; exit 1; }
+          rm -rf build || true
+          sleep 3
+          if [ -f build/leaked-writer.txt ]; then
+            echo "Leak reproduced: build/ came back after it was removed"
+          else
+            echo "::error::Leak not reproduced: nothing wrote into build/"
+            exit 1
+          fi
+
+      - name: Clean the runner daemon
+        run: bash .github/ci-docker/cleanup.sh
+
+      - name: Check the result
+        run: |
+          failed=0
+          fail() { echo "::error::$1"; failed=1; }
+
+          rm -rf build
+          sleep 3
+          [ ! -e build ] || fail "build/ came back after the cleanup"
+
+          [ -z "$(docker ps -aq)" ] || fail "containers are left: $(docker ps -a --format '{{.Names}}' | tr '\n' ' ')"
+
+          for volume in $(docker volume ls -q); do
+            if ! docker volume inspect -f '{{json .Labels}}' "$volume" | grep -q '"nes-ci-persist"'; then
+              fail "volume without nes-ci-persist is left: $volume"
+            fi
+          done
+
+          [ -z "$(docker network ls -q --filter type=custom)" ] || fail "custom networks are left: $(docker network ls --filter type=custom --format '{{.Name}}' | tr '\n' ' ')"
+
+          # Check the image before the next docker run, which would pull it again.
+          docker image inspect "$TEST_IMAGE" >/dev/null || fail "image $TEST_IMAGE was removed"
+
+          marker="$(docker run --rm -v "$PERSIST_VOLUME:/cache" "$TEST_IMAGE" cat /cache/marker 2>/dev/null || true)"
+          [ "$marker" = "$GITHUB_RUN_ID" ] || fail "persistent volume lost its marker (found '$marker')"
+
+          # The runner must not reach the root daemon of the host.
+          if docker -H unix:///var/run/docker.sock version >/dev/null 2>&1; then
+            fail "the runner user can use the root daemon at /var/run/docker.sock"
+          fi
+
+          exit "$failed"
