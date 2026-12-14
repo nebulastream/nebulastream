@@ -1,10 +1,10 @@
 #!/bin/bash
-# E196 correctness: UDF systests (nes-systests/udf and the PythonUDF*.test files) with the filter on and off, interpreter mode.
+# E197 correctness: UDF systests (nes-systests/udf and the PythonUDF*.test files) with the filter on and off, interpreter mode.
 set -u
 W=/data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/codon-memory-setup
 B=$W/cmake-build-relwithdebinfo-libstdcxx-none
 V=/data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/cmake-build-relwithdebinfo-libstdcxx-none/nes-systests/systest/udf-process-venv
-D=$W/nes-python-udf/benchmark/kaggle/results/E196
+D=$W/nes-python-udf/benchmark/kaggle/results/E197
 for v in on off; do
   S=$(mktemp -d /tmp/e196t-XXXX)
   envs=(); [ $v = off ] && envs=(NES_CODON_EMIT_ALL=1)

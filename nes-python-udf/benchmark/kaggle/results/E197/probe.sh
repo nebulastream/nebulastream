@@ -1,11 +1,11 @@
 #!/bin/bash
-# E196 probe: which functions Codon emits for each cell of the 7-UDF order (E190 chart_order), and which of them the
+# E197 probe: which functions Codon emits for each cell of the 7-UDF order (E190 chart_order), and which of them the
 # base defines already. Own build of this worktree, compile cache off, memory bound to node 1, CPUs 16-19, one process.
 set -u
 W=/data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/codon-memory-setup
 B=$W/cmake-build-relwithdebinfo-libstdcxx-none
 K=$W/nes-python-udf/benchmark/kaggle
-D=$K/results/E196
+D=$K/results/E197
 S=$(mktemp -d /tmp/e196-XXXX)
 rm -f $D/probe.jsonl
 ( cd $B && NES_CODON_REEMIT_PROBE=$D/probe.jsonl XDG_CACHE_HOME=$S/cache numactl --membind=1 taskset -c 16-19 \

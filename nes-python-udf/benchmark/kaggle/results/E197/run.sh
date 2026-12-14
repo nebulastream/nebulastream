@@ -1,11 +1,11 @@
 #!/bin/bash
-# E196 A/B: 7-UDF order (E190 chart_order), filter off (NES_CODON_EMIT_ALL=1, old behavior) and on, taking turns.
+# E197 A/B: 7-UDF order (E190 chart_order), filter off (NES_CODON_EMIT_ALL=1, old behavior) and on, taking turns.
 # One systest process per run, compile cache off, memory bound to node 1, CPUs 16-19. Same binary for both.
 set -u
 W=/data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/codon-memory-setup
 B=$W/cmake-build-relwithdebinfo-libstdcxx-none
 K=$W/nes-python-udf/benchmark/kaggle
-D=$K/results/E196
+D=$K/results/E197
 ROUNDS=${ROUNDS:-10}
 for round in $(seq 1 $ROUNDS); do
   for v in off on; do

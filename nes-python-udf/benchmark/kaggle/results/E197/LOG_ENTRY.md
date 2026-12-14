@@ -1,6 +1,8 @@
-## E196: Codon emitted the whole base again for each UDF; filter: emit only new code (2026-12-14)
+## E197: Codon emitted the whole base again for each UDF; filter: emit only new code (2026-12-14)
 
-**Index row.** E196 | 2026-12-14 | Probe: per cell, the functions Codon emits and which the base defines already; then a NES filter that hides the base's Codon functions while Codon emits a cell, and links them from the base by name. A/B in one binary (NES_CODON_EMIT_ALL=1 = old behavior), 7-UDF order, 10 rounds each, memory bound to node 1 | probe e4d9b5c542, filter f12ccf9317 + fix b6ab95dbe9 | E196/emit_filter.png
+Renumbered from E196 (the id was taken by the Codon compile survey); commits e4d9b5c542, f12ccf9317 and c55f5788a8 still say E196.
+
+**Index row.** E197 | 2026-12-14 | Probe: per cell, the functions Codon emits and which the base defines already; then a NES filter that hides the base's Codon functions while Codon emits a cell, and links them from the base by name. A/B in one binary (NES_CODON_EMIT_ALL=1 = old behavior), 7-UDF order, 10 rounds each, memory bound to node 1 | probe e4d9b5c542, filter f12ccf9317 + fix b6ab95dbe9 | E197/emit_filter.png
 
 **Question.** After numpy, small again has 5081 Codon IR nodes in its module but only 80 new ones, and LLVM IR (90 ms), link base (85 ms) and remove unused grow with the base. Can a filter skip the base?
 

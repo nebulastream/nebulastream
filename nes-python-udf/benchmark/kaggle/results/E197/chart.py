@@ -1,7 +1,7 @@
 # /// script
 # dependencies = ["matplotlib"]
 # ///
-# E196 chart: compile time per UDF by phase, Codon emits the whole base again (before) or only the new code (after).
+# E197 chart: compile time per UDF by phase, Codon emits the whole base again (before) or only the new code (after).
 # Medians of 10 runs each. Writes emit_filter.png.
 import json, os, statistics
 from collections import defaultdict

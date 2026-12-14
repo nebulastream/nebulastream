@@ -863,12 +863,12 @@ private:
 
     /// Emits LLVM code only for the functions and global variables that are new since the base state. Without this, Codon
     /// emits each private function of the base again for every cell (its LLVM visitor forgets private functions after each
-    /// module), and "remove unused" deletes almost all of them again (E196). The cell declares the base functions it uses,
+    /// module), and "remove unused" deletes almost all of them again (E197). The cell declares the base functions it uses,
     /// and linkBase links them from the base module, where exposeBaseFunctions made them linkable by name.
     std::pair<std::unique_ptr<llvm::Module>, std::unique_ptr<llvm::LLVMContext>> emitNewCode()
     {
         auto* irModule = compiler->getModule();
-        /// PROBE (E196): NES_CODON_EMIT_ALL=1 emits the base again as before, for the A/B measurement in one binary.
+        /// PROBE (E197): NES_CODON_EMIT_ALL=1 emits the base again as before, for the A/B measurement in one binary.
         if (std::getenv("NES_CODON_EMIT_ALL") != nullptr)
         {
             return compiler->getLLVMVisitor()->takeModule(irModule);
@@ -1001,7 +1001,7 @@ private:
         auto& module = owned.module;
         clock.mark("LLVM IR");
         stats.moduleSizes.push_back(moduleSize("cell", *module));
-        /// PROBE (E196): the functions that Codon emitted for this cell, and which of them the base defines already.
+        /// PROBE (E197): the functions that Codon emitted for this cell, and which of them the base defines already.
         struct ProbeFunction
         {
             std::string name;

@@ -1,4 +1,4 @@
-"""E196: per compile, the functions Codon emitted for the cell, split into new and already defined by the base."""
+"""E197: per compile, the functions Codon emitted for the cell, split into new and already defined by the base."""
 import json, sys, collections
 path = sys.argv[1] if len(sys.argv) > 1 else "probe.jsonl"
 for index, line in enumerate(open(path), 1):
