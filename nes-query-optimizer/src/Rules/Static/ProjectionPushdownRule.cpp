@@ -27,6 +27,7 @@
 #include <variant>
 #include <vector>
 
+#include <Functions/ConstantValueLogicalFunction.hpp>
 #include <Functions/FieldAccessLogicalFunction.hpp>
 #include <Functions/LogicalFunction.hpp>
 #include <Identifiers/Identifier.hpp>
@@ -159,13 +160,32 @@ Visitor::DownResult pushBeyondSelection(const TypedLogicalOperator<SelectionLogi
     return {.operatorContext = {}, .downContexts = {{op->getChild(), newRequired}}};
 }
 
-Visitor::DownResult
-pushBeyondProjection(const TypedLogicalOperator<ProjectionLogicalOperator>& op, const std::unordered_set<Field>& required)
+Visitor::DownResult pushBeyondProjection(const TypedLogicalOperator<ProjectionLogicalOperator>& op, std::unordered_set<Field> required)
 {
     /// remove unnecessary projections, replace required identifiers via accessed fields from remaining projections
 
-    auto projections = op->getProjections();
     std::unordered_map<Field, LogicalFunction> projectionMap;
+
+    if (required.empty())
+    {
+        /// NebulaStream cannot handle empty tuples. Thus, a small constant projection is introduced if no actual field is required.
+        const auto constFun = ConstantValueLogicalFunction{DataType{DataType::Type::UINT8, DataType::NULLABLE::NOT_NULLABLE}, "0"};
+
+        std::string uniqueFieldName = "unused";
+        uint64_t index = 0;
+        while (op.getOutputSchema().contains(Identifier::parse(uniqueFieldName)))
+        {
+            uniqueFieldName = fmt::format("unused_internal{}", index++);
+        }
+
+        auto field = Field{op, Identifier::parse(uniqueFieldName), constFun.getDataType()};
+
+        required.insert(field);
+        projectionMap.emplace(field, constFun);
+    }
+
+    auto projections = op->getProjections();
+
 
     std::vector<ProjectionLogicalOperator::UnboundProjection> newProjections;
     std::unordered_set<Field> newRequired;
@@ -459,7 +479,7 @@ Visitor::DownResult projectionPushdown(const LogicalOperator& op, const std::vec
     }
     if (auto projectionOp = op.tryGetAs<ProjectionLogicalOperator>())
     {
-        return pushBeyondProjection(projectionOp.value(), required);
+        return pushBeyondProjection(projectionOp.value(), std::move(required));
     }
     if (auto joinOp = op.tryGetAs<JoinLogicalOperator>())
     {

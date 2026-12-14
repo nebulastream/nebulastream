@@ -230,6 +230,10 @@ void ProjectionLogicalOperator::inferLocalSchema()
             "Found collisions of field names in projection: {}",
             Schema<UnqualifiedUnboundField, Unordered>::createCollisionString(outputSchemaOpt.error()));
     }
+    if (outputSchemaOpt->size() == 0)
+    {
+        throw CannotInferSchema("Cannot create a projection with an empty output schema");
+    }
     outputSchema = std::move(outputSchemaOpt).value();
 }
 
