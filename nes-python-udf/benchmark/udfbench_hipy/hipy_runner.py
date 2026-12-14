@@ -17,7 +17,8 @@ Per UDF:
   2. the MLIR to LLVM IR with LingoDB's passes (lower.sh), plus nes_hipy_entry, a wrapper with a fixed C signature;
   3. opt -O3 and llc -O3 (as the runner's JIT at -O3), linked with driver.cpp and LingoDB's runtime (the objects and
      libraries of LingoDB's run-sql, without its main);
-  4. the driver over the rows of interpreters.py (rows with a NULL argument skipped), round 0 plus ROUNDS timed rounds;
+  4. the driver over the rows of interpreters.py (rows with a NULL argument skipped), round 0 plus ROUNDS timed rounds,
+     more until they take MIN_SECONDS (driver.cpp);
   5. round 0's results against CPython's (the same function in this process).
 Runs in the lingodb-dev image with the hipy venv's Python (see results/E190/run.sh).
 

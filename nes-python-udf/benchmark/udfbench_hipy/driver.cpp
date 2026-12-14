@@ -22,7 +22,8 @@
 ///
 /// Per row and round: VarLen32 from pointer and size of each text field (TRANSIENT, as for a scanned column), the call,
 /// the result copied into a byte buffer (text) or added to a checksum, and the result string released (refcount).
-/// Round 0 writes the results (OUT); rounds 1..R are timed.
+/// Round 0 writes the results (OUT); rounds 1..R are timed, and more rounds (at most 10000) until the timed rounds take
+/// MIN_SECONDS (environment, default 0.2) together, for UDFs with few rows.
 ///
 /// Usage: driver ARGS.tsv KINDS RETURN ROUNDS OUT
 ///   KINDS: one of s (text), i (int64), f (double) per argument; RETURN: s (nullable text), i / f ({i1 null, value}),
@@ -33,6 +34,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -123,7 +125,10 @@ void run(Job& job)
     alignas(16) unsigned char result[32];
     std::string buffer;
     FILE* output = std::fopen(job.out.c_str(), "w");
-    for (int round = 0; round <= job.rounds; ++round)
+    const char* minimum = std::getenv("MIN_SECONDS");
+    const double minSeconds = minimum ? std::strtod(minimum, nullptr) : 0.2;
+    double timed = 0;
+    for (int round = 0; round <= job.rounds || (timed < minSeconds && round <= 10000); ++round)
     {
         const double started = now();
         for (size_t row = 0; row < rows; ++row)
@@ -204,6 +209,7 @@ void run(Job& job)
             }
         }
         job.seconds.push_back(now() - started);
+        timed += round > 0 ? job.seconds.back() : 0;
     }
     std::fclose(output);
 }
@@ -270,10 +276,10 @@ int main(int argc, char** argv)
     {
         best = std::min(best, job.seconds[r]);
     }
-    std::printf("{\"rows\": %zu, \"rounds\": %d, \"first_ns_per_row\": %.1f, \"best_ns_per_row\": %.1f, \"checksum\": %llu, "
+    std::printf("{\"rows\": %zu, \"rounds\": %zu, \"first_ns_per_row\": %.1f, \"best_ns_per_row\": %.1f, \"checksum\": %llu, "
                 "\"round_seconds\": [",
-                rows, job.rounds, job.seconds[0] * 1e9 / rows, best * 1e9 / rows, static_cast<unsigned long long>(job.checksum));
-    for (size_t r = 0; r < job.seconds.size(); ++r)
+                rows, job.seconds.size() - 1, job.seconds[0] * 1e9 / rows, best * 1e9 / rows, static_cast<unsigned long long>(job.checksum));
+    for (size_t r = 0; r < std::min<size_t>(job.seconds.size(), 8); ++r)
     {
         std::printf("%s%.6f", r ? ", " : "", job.seconds[r]);
     }
