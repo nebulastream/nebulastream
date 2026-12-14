@@ -1,4 +1,4 @@
-# E195 Codon compile survey of the UDF inventory (2026-12-14)
+# E196 Codon compile survey of the UDF inventory (2026-12-14)
 
 Compile only, nothing runs: every UDF of the UDF inventory (udf_inventory.csv of /data-ssd/lukas/udf-inventory/build_inventory.py,
 1230 rows, 977 with code in the repository) compiled with Codon by nes-python-udf-runner on an empty input, and the
@@ -13,6 +13,7 @@ reason of each failed compile sorted into classes.
   PYTHON_COMPAT off, compile cache off, no library paths or overlays (the urllib trial set used CPython's library).
 - Signatures: case headers (real, ML, synthetic, repros), the inventory (micro, UDFBench), CREATE FUNCTION ...
   ENTRYPOINT statements of .test files (systest, Kaggle), runner command lines of E83 (numerics).
+- First committed as E195; renamed because another session took E195 in the shared log.
 - Run 1 (22:12) is invalid: ML cases lost their import paths (missing prepare.py inputs files) and the numerics took
   their arguments in the wrong order. Fixed in 5d1afa8d51 and ad21e477b8.
 
