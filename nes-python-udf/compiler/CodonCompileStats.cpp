@@ -13,6 +13,7 @@
 */
 
 #include <CodonCompileStats.hpp>
+#include <sys/resource.h>
 
 #include <algorithm>
 #include <chrono>
@@ -149,8 +150,18 @@ std::string CodonCompileStats::toJson() const
     return out;
 }
 
+long CodonPhaseClock::minorFaults()
+{
+    rusage usage{};
+    getrusage(RUSAGE_SELF, &usage);
+    return usage.ru_minflt;
+}
+
 void CodonPhaseClock::mark(std::string name)
 {
+    const auto faults = minorFaults();
+    stats.probes.emplace_back("faults: " + name, faults - lastFaults);
+    lastFaults = faults;
     const auto now = std::chrono::steady_clock::now();
     stats.addPhase(std::move(name), std::chrono::duration<double, std::milli>(now - last).count());
     last = now;

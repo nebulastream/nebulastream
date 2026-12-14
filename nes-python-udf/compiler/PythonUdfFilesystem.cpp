@@ -748,8 +748,10 @@ public:
                 probeCache(*cache, "restore: cache before ", *probes);
             }
             const auto probeStart = since();
+            const auto faultsBefore = CodonPhaseClock::minorFaults();
             snapshot->restore(*cache);
             const auto cacheDone = since();
+            const auto copyFaults = CodonPhaseClock::minorFaults() - faultsBefore;
             std::vector<codon::ir::Var*> added;
             for (auto* node : *irModule)
             {
@@ -775,6 +777,7 @@ public:
             if (probes != nullptr)
             {
                 probes->probes.emplace_back("restore: cache copy ms", cacheDone - probeStart);
+                probes->probes.emplace_back("restore: cache copy faults", copyFaults);
                 probes->probes.emplace_back("restore: remove IR nodes ms", nodesDone - cacheDone);
                 probes->probes.emplace_back("restore: remove types ms", since() - nodesDone);
                 probes->probes.emplace_back("restore: probe ms", probeStart);
