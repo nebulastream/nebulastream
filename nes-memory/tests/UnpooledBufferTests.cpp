@@ -204,8 +204,6 @@ TEST(UnpooledBufferTests, UnpooledMemoryBudgetIsEnforcedAndReleased)
 }
 
 /// Releasing an older chunk must not make the manager forget the newer chunk that is still the allocation target.
-/// The budget only leaves room for the two chunks of A and B, so a further small buffer can only succeed if it is carved
-/// out of B's still-live chunk instead of opening a third one.
 TEST(UnpooledBufferTests, ReleasingOlderChunkKeepsNewerChunkAsAllocationTarget)
 {
     constexpr size_t unpooledBudgetInBytes = 700 * 1000;
@@ -223,10 +221,17 @@ TEST(UnpooledBufferTests, ReleasingOlderChunkKeepsNewerChunkAsAllocationTarget)
     ASSERT_TRUE(bufferA.has_value());
     auto bufferB = bufferManager->getUnpooledBuffer(largeAllocationSize);
     ASSERT_TRUE(bufferB.has_value());
+    /// D is carved from B's chunk, so the gap between B and D is the per-buffer layout overhead within a chunk.
+    const auto bufferD = bufferManager->getUnpooledBuffer(smallAllocationSize);
+    ASSERT_TRUE(bufferD.has_value());
+    const auto* const endOfB = bufferB->getAvailableMemoryArea().data() + bufferB->getBufferSize();
+    const auto* const endOfD = bufferD->getAvailableMemoryArea().data() + bufferD->getBufferSize();
+    const auto gapBetweenBuffers = bufferD->getAvailableMemoryArea().data() - endOfB;
 
     bufferA.reset();
 
     const auto bufferC = bufferManager->getUnpooledBuffer(smallAllocationSize);
     ASSERT_TRUE(bufferC.has_value());
+    EXPECT_EQ(bufferC->getAvailableMemoryArea().data(), endOfD + gapBetweenBuffers);
 }
 }
