@@ -1,7 +1,7 @@
 # /// script
 # dependencies = ["matplotlib"]
 # ///
-# Chart of E192b: change of compile time and of cost per row against the default, per UDF, for membind and huge pages
+# Chart of E194b: change of compile time and of cost per row against the default, per UDF, for membind and huge pages
 # (median of 3 passes, each the best of 3 query runs). Writes summary.json and memory_setup_throughput.png.
 import glob, json, os, re, statistics
 from collections import defaultdict
@@ -10,8 +10,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 here = os.path.dirname(os.path.abspath(__file__))
 ns, comp = defaultdict(list), defaultdict(list)
-for path in glob.glob(os.path.join(here, "../../../results/E192b-*-p*.jsonl")):
-    v = re.search(r"E192b-(\w+)-p\d", path).group(1)
+for path in glob.glob(os.path.join(here, "../../../results/E194b-*-p*.jsonl")):
+    v = re.search(r"E194b-(\w+)-p\d", path).group(1)
     for line in open(path):
         r = json.loads(line); ns[(v, r["udf"])].append(r["ns_per_row"]); comp[(v, r["udf"])].append(r["compile_ms"])
 udfs = sorted({u for _, u in ns})

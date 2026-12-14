@@ -3,8 +3,8 @@ import glob, json, os, re, statistics, sys
 from collections import defaultdict
 results = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../results")
 ns, comp = defaultdict(list), defaultdict(list)
-for path in sorted(glob.glob(results + f"/E192{sys.argv[1] if len(sys.argv) > 1 else ''}-*-p*.jsonl")):
-    v = re.search(r"E192\w?-(\w+)-p\d", path).group(1)
+for path in sorted(glob.glob(results + f"/E194{sys.argv[1] if len(sys.argv) > 1 else ''}-*-p*.jsonl")):
+    v = re.search(r"E194\w?-(\w+)-p\d", path).group(1)
     for line in open(path):
         r = json.loads(line); ns[(v, r["udf"])].append(r["ns_per_row"]); comp[(v, r["udf"])].append(r["compile_ms"])
 def cell(d, v, u, ref):
