@@ -39,7 +39,8 @@ def rows(name):
     return [json.loads(line) for line in open(name if os.path.isabs(name) else os.path.join(RESULTS, name))]
 
 
-def udfbench():
+def udfbench(forced=False):
+    """forced: Babelfish and PyPy with a forced early JIT compile (E189), time to full speed."""
     covered, seconds = {}, collections.defaultdict(dict)
     for r in rows("E178-UdfBenchCodonNumba.jsonl"):
         seconds["Codon (Patched)"][r["udf"]] = r["compile_ms"] / 1e3
@@ -61,11 +62,17 @@ def udfbench():
         if "hipy_ms" in r and "lower_ms" in r:
             seconds["HiPy"][r["udf"]] = (r["hipy_ms"] + r["lower_ms"]) / 1e3
     # PyPy (E189, default JIT): time to full speed = setup (imports, UDF module, rows) + (first pass - median pass)
-    for r in rows(os.path.join(RESULTS, "E189", "udfbench-pypy.jsonl")):
+    for r in rows(os.path.join(RESULTS, "E189", "udfbench-pypy-forced.jsonl" if forced else "udfbench-pypy.jsonl")):
         if "setup_ms" in r:
             seconds["PyPy"][r["udf"]] = (r["setup_ms"] + r["warmup_extra_ms"]) / 1e3
-    for system, values in seconds.items():
-        covered[system] = set(values)
+    covered = {system: set(values) for system, values in seconds.items()}
+    if forced:
+        # Babelfish forced (E189): setup + (first round - median round) x rows; stem did not finish in 900 s (n/m)
+        seconds["Babelfish"] = {}
+        for r in rows(os.path.join(RESULTS, "E189", "udfbench-babelfish-forced.jsonl")):
+            if r.get("return_code") == 0 and "setup_ms" in r:
+                warmup = max(0.0, r["first_round_ns_per_row"] - r["median_ns_per_row"]) * r["rows"] / 1e9
+                seconds["Babelfish"][r["udf"]] = r["setup_ms"] / 1e3 + warmup
     universe = set(r["udf"] for r in rows("E81-babelfish.jsonl"))
     return universe, covered, seconds, ["Codon (Patched)", "Numba", "Babelfish", "LPython", "HiPy", "PyPy"]
 
@@ -190,7 +197,7 @@ def chart(name, title, subtitle, universe, covered, seconds, systems, unit_note,
             mean = statistics.fmean(values)
             ymax = max(ymax, mean)
             bottom.bar(x + offset, mean, width=width * 0.92, color=COLORS[system], zorder=2)
-            bottom.text(x + offset, mean, f"{mean:.2g}", rotation=90, ha="center", va="bottom", fontsize=6.5, color=INK)
+            bottom.text(x + offset, mean, f"{mean:.0f}" if mean >= 10 else f"{mean:.2g}", rotation=90, ha="center", va="bottom", fontsize=6.5, color=INK)
     if log:
         bottom.set_yscale("log")
         bottom.set_ylim(0.01, ymax * 4)
@@ -255,3 +262,11 @@ chart("synthetic-coverage-sets-correct", "Synthetic test cases: which cases each
       "sample of 45 cases; PyPy: --jit threshold=1, about 3.4 s of it is tracing its own start-up code; sample of 78 cases). "
       "n/m: no case of the set in the sample.",
       log=True, min_set=5)
+chart("udfbench-coverage-sets-forced", "UDFBench: compile time, with a forced JIT compile for Babelfish and PyPy",
+      "25 UDFBench scalar UDFs. A set holds the UDFs that exactly the marked systems compile.",
+      *udfbench(forced=True),
+      "Codon (Patched) and Numba inside NES; LPython standalone; HiPy front end + LingoDB lowering with opt/llc -O3, without a "
+      "query. Babelfish and PyPy: time to full speed with a forced early JIT compile\n(Babelfish: synchronous compile after "
+      "100 calls, stem did not finish in 900 s and is not in the mean; PyPy: --jit threshold=1, about 4 s of it is tracing "
+      "its own start-up code). Without forcing: Babelfish 7.5 s, PyPy 0.27 s (median).",
+      log=True)
