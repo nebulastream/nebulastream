@@ -14,6 +14,7 @@ Two corpora, each its own chart:
   fresh process per case: Codon and Numba compile_ms + jit_ms of nes-python-udf-runner (E154, E152); LPython compile,
   HiPy CREATE FUNCTION + first query, Babelfish setup + JIT warm-up of a sample (E184).
 A set is an exact membership pattern: the UDFs that exactly these systems cover.
+A third chart (synthetic-coverage-sets-forced) adds PyPy and uses the forced JIT compile of E189 for Babelfish and PyPy.
 Run: uv run coverage_sets.py
 """
 import collections
@@ -30,7 +31,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RESULTS = os.path.dirname(HERE)
 HIPY = "/data-ssd/lukas/lingodb-hipy/harness/difftests/results-hipy-diff.jsonl"
 INK, MUTED, GRID, OFF = "#0b0b0b", "#52514e", "#e1e0d9", "#d3d1c7"
-COLORS = {"Codon (Patched)": "#2a78d6", "Numba": "#eb6834", "Babelfish": "#1baf7a", "LPython": "#6250d6", "HiPy": "#e87ba4"}
+COLORS = {"Codon (Patched)": "#2a78d6", "Numba": "#eb6834", "Babelfish": "#1baf7a", "LPython": "#6250d6", "HiPy": "#e87ba4",
+          "PyPy": "#c98a00"}
 
 
 def rows(name):
@@ -57,13 +59,17 @@ def udfbench():
     return universe, covered, seconds, ["Codon (Patched)", "Numba", "Babelfish", "LPython"]
 
 
-def synthetic():
+def synthetic(forced=False):
+    """forced: Babelfish and PyPy with a forced early JIT compile (E189), time to full speed; PyPy added (coverage E185)."""
     def key(case):
         group = "programs" if "/programs/" in case else "repros" if "/repros/" in case else "builtins"
         return group, os.path.basename(case)
 
     sources = {"Codon (Patched)": "E154-diff-codon-compat.jsonl", "Numba": "E152-diff-numba.jsonl",
                "Babelfish": "E85-diff-babelfish.jsonl", "LPython": "E85-diff-lpython.jsonl", "HiPy": HIPY}
+    if forced:
+        # PyPy coverage: E185 (branch claude/graalpy-coverage c6c8f0d4f2, copied to E189/E185-diff-PyPy.jsonl)
+        sources["PyPy"] = os.path.join(RESULTS, "E189", "E185-diff-PyPy.jsonl")
     covered, seconds, seen = {}, collections.defaultdict(dict), []
     for system, source in sources.items():
         results = {key(r["case"]): r for r in rows(source)}
@@ -87,11 +93,25 @@ def synthetic():
     for r in rows(os.path.join(e184, "hipy.jsonl")):
         if "create_ms" in r:
             seconds["HiPy"][key(r["case"])] = (r["create_ms"] + r["query_ms"]) / 1e3
+    if forced:
+        # E189: time to full speed with a forced early compile. Babelfish: setup + (first round - median round), Truffle
+        # with BackgroundCompilation=false, SingleTierCompilationThreshold=100 (up to 4 cases per set). PyPy: setup +
+        # (first pass - median pass) with --jit threshold=1,function_threshold=1,trace_eagerness=1 (the E184 sample)
+        e189 = os.path.join(RESULTS, "E189")
+        seconds["Babelfish"] = {}
+        for name in ("synthetic-babelfish-forced.jsonl", "synthetic-babelfish-forced-topup.jsonl"):
+            for r in rows(os.path.join(e189, name)) if os.path.exists(os.path.join(e189, name)) else []:
+                runner = r.get("runner") or {}
+                if r["status"] in ("ok", "diff") and "setup_ms" in runner:
+                    seconds["Babelfish"][key(r["case"])] = (runner["setup_ms"] + runner["warmup_extra_ms"]) / 1e3
+        for r in rows(os.path.join(e189, "synthetic-pypy-forced.jsonl")):
+            if r["status"] == "ok":
+                seconds["PyPy"][key(r["case"])] = (r["setup_ms"] + r["warmup_extra_ms"]) / 1e3
     universe = set.intersection(*seen)
     return universe, covered, seconds, list(sources)
 
 
-def chart(name, title, subtitle, universe, covered, seconds, systems, unit_note):
+def chart(name, title, subtitle, universe, covered, seconds, systems, unit_note, log=False):
     patterns = collections.defaultdict(list)
     for udf in universe:
         patterns[tuple(s for s in systems if udf in covered[s])].append(udf)
@@ -143,16 +163,20 @@ def chart(name, title, subtitle, universe, covered, seconds, systems, unit_note)
             values = [seconds[system][u] for u in udfs if u in seconds[system]]
             offset = (i - (len(systems) - 1) / 2) * width
             if not values:
-                bottom.text(x + offset, 0.02, "n/m", rotation=90, ha="center", va="bottom", fontsize=6.5, color=MUTED)
+                bottom.text(x + offset, 0.012 if log else 0.02, "n/m", rotation=90, ha="center", va="bottom", fontsize=6.5, color=MUTED)
                 continue
             mean = statistics.fmean(values)
             ymax = max(ymax, mean)
             bottom.bar(x + offset, mean, width=width * 0.92, color=COLORS[system], zorder=2)
             bottom.text(x + offset, mean, f"{mean:.2g}", rotation=90, ha="center", va="bottom", fontsize=6.5, color=INK)
-    bottom.set_ylim(0, ymax * 1.3)
+    if log:
+        bottom.set_yscale("log")
+        bottom.set_ylim(0.01, ymax * 4)
+    else:
+        bottom.set_ylim(0, ymax * 1.3)
     bottom.set_xlim(-0.6, n - 0.4)
     bottom.set_xticks(list(xs), [f"set {i + 1}" for i in xs], fontsize=8, color=MUTED)
-    bottom.set_ylabel("mean compile time (s)", fontsize=9, color=MUTED)
+    bottom.set_ylabel("mean compile time (s)" + (", log scale" if log else ""), fontsize=9, color=MUTED)
     bottom.grid(axis="y", color=GRID, zorder=0)
     for side in ("top", "right"):
         bottom.spines[side].set_visible(False)
@@ -189,3 +213,12 @@ chart("synthetic-coverage-sets", "Synthetic test cases: which cases each system 
       *synthetic(),
       "Compile time, one fresh process per case: Codon (Patched), Numba in the NES UDF runner; LPython compile; HiPy CREATE "
       "FUNCTION + first query in LingoDB;\nBabelfish query setup + JIT warm-up (mean of a sample of up to 12 cases per set).")
+chart("synthetic-coverage-sets-forced", "Synthetic test cases: compile time, with a forced JIT compile for Babelfish and PyPy",
+      "222 builtin cases and 80 UDF programs. A set holds the cases that exactly the marked systems compile and run "
+      "to the end (correct or not). PyPy runs all of them.",
+      *synthetic(forced=True),
+      "Codon (Patched), Numba: compile in the NES UDF runner; LPython compile; HiPy CREATE FUNCTION + first query in LingoDB. "
+      "Babelfish and PyPy: time to full speed with a forced early JIT compile\n(Babelfish: synchronous compile after 100 calls, "
+      "up to 4 cases per set; PyPy: --jit threshold=1, about 3.4 s of it is tracing its own start-up code; up to 12 cases per set). "
+      "Without forcing, the medians are Babelfish 5.5 s and PyPy 0.06 s.",
+      log=True)

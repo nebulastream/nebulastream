@@ -1,0 +1,11 @@
+ok               ../../../../../tmp/E184-builtins/b002_s_casefold.py {'known-babelfish-text-ends-at-nul': 1}
+diff             ../../../../../tmp/E184-builtins/b003_s_title.py {'value': 8, 'known-babelfish-text-ends-at-nul': 1}
+ok               ../../../../../tmp/E184-builtins/b007_s_isdecimal.py
+ok               ../../../../../tmp/E184-builtins/b018_s_strip.py {'known-babelfish-text-ends-at-nul': 4}
+ok               ../../../../../tmp/E184-builtins/b025_s_removesuffix_t.py {'known-babelfish-text-ends-at-nul': 2}
+ok               ../../../../../tmp/E184-builtins/b026_s_strip.py {'known-babelfish-text-ends-at-nul': 1}
+ok               ../../../../../tmp/E184-builtins/b066_join_list_dict_fromkeys_s.py {'known-babelfish-text-ends-at-nul': 1}
+ok               ../../../../../tmp/E184-builtins/b096_str_n.py
+ok               ../../../../../tmp/E184-builtins/b106_f_n_d.py
+ok               ../../../../../tmp/E184-builtins/b120_format_s_n.py {'known-babelfish-text-ends-at-nul': 1}
+{"ok": 9, "diff": 1}
