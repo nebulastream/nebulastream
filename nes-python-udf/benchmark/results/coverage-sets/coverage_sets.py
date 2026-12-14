@@ -59,7 +59,7 @@ def udfbench():
     return universe, covered, seconds, ["Codon (Patched)", "Numba", "Babelfish", "LPython"]
 
 
-def synthetic(forced=False):
+def synthetic(forced=False, correct=False):
     """forced: Babelfish and PyPy with a forced early JIT compile (E189), time to full speed; PyPy added (coverage E185)."""
     def key(case):
         group = "programs" if "/programs/" in case else "repros" if "/repros/" in case else "builtins"
@@ -67,6 +67,9 @@ def synthetic(forced=False):
 
     sources = {"Codon (Patched)": "E154-diff-codon-compat.jsonl", "Numba": "E152-diff-numba.jsonl",
                "Babelfish": "E85-diff-babelfish.jsonl", "LPython": "E85-diff-lpython.jsonl", "HiPy": HIPY}
+    if correct:
+        # only the cases with CPython's result; Babelfish and PyPy from the same coverage run (E185)
+        sources["Babelfish"] = os.path.join(RESULTS, "E189", "E185-diff-Babelfish.jsonl")
     if forced:
         # PyPy coverage: E185 (branch claude/graalpy-coverage c6c8f0d4f2, copied to E189/E185-diff-PyPy.jsonl)
         sources["PyPy"] = os.path.join(RESULTS, "E189", "E185-diff-PyPy.jsonl")
@@ -75,7 +78,7 @@ def synthetic(forced=False):
         results = {key(r["case"]): r for r in rows(source)}
         results = {k: r for k, r in results.items() if k[0] != "repros"}
         seen.append(set(results))
-        covered[system] = {k for k, r in results.items() if r["status"] in ("ok", "diff")}
+        covered[system] = {k for k, r in results.items() if r["status"] in (("ok",) if correct else ("ok", "diff"))}
         for k in covered[system]:
             runner = results[k].get("runner")
             if runner:
@@ -111,11 +114,18 @@ def synthetic(forced=False):
     return universe, covered, seconds, list(sources)
 
 
-def chart(name, title, subtitle, universe, covered, seconds, systems, unit_note, log=False):
+OTHER = ("other",)
+
+
+def chart(name, title, subtitle, universe, covered, seconds, systems, unit_note, log=False, min_set=0):
     patterns = collections.defaultdict(list)
     for udf in universe:
         patterns[tuple(s for s in systems if udf in covered[s])].append(udf)
     sets = sorted(patterns.items(), key=lambda kv: (-len(kv[0]), -len(kv[1])))
+    small = [kv for kv in sets if len(kv[1]) < min_set]
+    if small:
+        # sets with fewer than min_set cases go into one column without dots and bars
+        sets = [kv for kv in sets if len(kv[1]) >= min_set] + [(OTHER, [u for _, us in small for u in us])]
     n = len(sets)
     fig = plt.figure(figsize=(max(12.5, 1.05 * n + 3.2), 7.2), dpi=200)
     grid = fig.add_gridspec(3, 1, height_ratios=[1.5, 1.25, 2.2], hspace=0.08)
@@ -142,7 +152,7 @@ def chart(name, title, subtitle, universe, covered, seconds, systems, unit_note,
         total = len(covered[system] & universe)
         mid.text(n - 0.35, y, f"{total} of {len(universe)}", va="center", fontsize=8, color=MUTED)
     for x, (members, _) in enumerate(sets):
-        ys = [systems.index(s) for s in members]
+        ys = [systems.index(s) for s in members if s in systems]
         if len(ys) > 1:
             mid.plot([x, x], [min(ys), max(ys)], color="#898781", linewidth=2, zorder=2)
     mid.set_yticks(range(len(systems)), systems)
@@ -175,7 +185,8 @@ def chart(name, title, subtitle, universe, covered, seconds, systems, unit_note,
     else:
         bottom.set_ylim(0, ymax * 1.3)
     bottom.set_xlim(-0.6, n - 0.4)
-    bottom.set_xticks(list(xs), [f"set {i + 1}" for i in xs], fontsize=8, color=MUTED)
+    bottom.set_xticks(list(xs), [f"{len(small)} small sets" if m == OTHER else f"set {i + 1}"
+                                 for i, (m, _) in zip(xs, sets)], fontsize=8, color=MUTED)
     bottom.set_ylabel("mean compile time (s)" + (", log scale" if log else ""), fontsize=9, color=MUTED)
     bottom.grid(axis="y", color=GRID, zorder=0)
     for side in ("top", "right"):
@@ -222,3 +233,12 @@ chart("synthetic-coverage-sets-forced", "Synthetic test cases: compile time, wit
       "up to 4 cases per set; PyPy: --jit threshold=1, about 3.4 s of it is tracing its own start-up code; up to 12 cases per set). "
       "Without forcing, the medians are Babelfish 5.5 s and PyPy 0.06 s.",
       log=True)
+chart("synthetic-coverage-sets-correct", "Synthetic test cases: which cases each system gets right, and its compile time on them",
+      "222 builtin cases and 80 UDF programs. A set holds the cases where exactly the marked systems give CPython's result "
+      "for all rows. Sets with fewer than 5 cases are combined at the right.",
+      *synthetic(forced=True, correct=True),
+      "Codon (Patched), Numba: compile in the NES UDF runner; LPython compile; HiPy CREATE FUNCTION + first query in LingoDB. "
+      "Babelfish and PyPy: time to full speed with a forced early JIT compile\n(Babelfish: synchronous compile after 100 calls, "
+      "sample of 36 cases; PyPy: --jit threshold=1, about 3.4 s of it is tracing its own start-up code; sample of 78 cases). "
+      "n/m: no case of the set in the sample.",
+      log=True, min_set=5)

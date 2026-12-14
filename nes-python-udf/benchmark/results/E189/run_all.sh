@@ -34,6 +34,12 @@ for part in $PARTS; do
       taskset -c 8-15 python3 "$BENCH/fuzz/codon_diff.py" --compiler Babelfish --babelfish-timing 3 --babelfish-trace "${opts[@]}" \
         --jobs 1 --work "$WORK" --results "$HERE/synthetic-babelfish-forced-topup.jsonl" $(cat "$HERE/babelfish-forced-topup.cases") \
         > "$HERE/$part.log" 2>&1 ;;
+    synthetic-babelfish-forced-topup2)
+      # at least 3 cases per set of the correct-results chart (sets of 5 or more cases that Babelfish gets right)
+      opts=(); for o in $TRUFFLE_FORCED; do opts+=("--babelfish-java-opt=$o"); done
+      taskset -c 8-15 python3 "$BENCH/fuzz/codon_diff.py" --compiler Babelfish --babelfish-timing 3 --babelfish-trace "${opts[@]}" \
+        --jobs 1 --work "$WORK" --results "$HERE/synthetic-babelfish-forced-topup2.jsonl" $(cat "$HERE/babelfish-forced-topup2.cases") \
+        > "$HERE/$part.log" 2>&1 ;;
     synthetic-pypy)
       taskset -c 8-15 python3 "$BENCH/fuzz/pypy_jit_cases.py" --warmup 2 --work "$WORK" --results "$HERE/synthetic-pypy.jsonl" \
         $CASES > "$HERE/$part.log" 2>&1 ;;
