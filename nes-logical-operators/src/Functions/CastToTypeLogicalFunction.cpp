@@ -42,7 +42,7 @@ CastToTypeLogicalFunction::CastToTypeLogicalFunction(const DataType dataType, Lo
 
 bool CastToTypeLogicalFunction::operator==(const CastToTypeLogicalFunction& rhs) const
 {
-    return this->castToType == rhs.castToType;
+    return this->castToType == rhs.castToType && *this->child == *rhs.child;
 }
 
 DataType CastToTypeLogicalFunction::getDataType() const

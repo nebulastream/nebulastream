@@ -39,6 +39,7 @@
 #include <Functions/BooleanFunctions/AndLogicalFunction.hpp>
 #include <Functions/BooleanFunctions/EqualsLogicalFunction.hpp>
 #include <Functions/BooleanFunctions/OrLogicalFunction.hpp>
+#include <Functions/CastToTypeLogicalFunction.hpp>
 #include <Functions/ComparisonFunctions/GreaterEqualsLogicalFunction.hpp>
 #include <Functions/ComparisonFunctions/LessEqualsLogicalFunction.hpp>
 #include <Functions/ConstantValueLogicalFunction.hpp>
@@ -365,6 +366,23 @@ TEST_F(LogicalPlanTest, ErasedLogicalFunctionEqualityShortCircuitsSharedSubtrees
     EXPECT_TRUE(StructuralFunctionEqual{}(LogicalFunction{}, LogicalFunction{}));
     EXPECT_FALSE(StructuralFunctionEqual{}(LogicalFunction{}, one));
     EXPECT_FALSE(StructuralFunctionEqual{}(one, LogicalFunction{}));
+}
+
+TEST_F(LogicalPlanTest, ConstantValueAndCastToTypeEqualityDistinguishTypesAndChildren)
+{
+    const ConstantValueLogicalFunction int32One{DataTypeProvider::provideDataType(DataType::Type::INT32), "1"};
+    const ConstantValueLogicalFunction sameInt32One{DataTypeProvider::provideDataType(DataType::Type::INT32), "1"};
+    const ConstantValueLogicalFunction uint64One{DataTypeProvider::provideDataType(DataType::Type::UINT64), "1"};
+    EXPECT_TRUE(int32One == sameInt32One);
+    EXPECT_FALSE(int32One == uint64One);
+
+    const auto int64Type = DataTypeProvider::provideDataType(DataType::Type::INT64);
+    const auto float64Type = DataTypeProvider::provideDataType(DataType::Type::FLOAT64);
+    const LogicalFunction firstColumn = UnboundFieldAccessLogicalFunction{Identifier::parse("first")};
+    const LogicalFunction secondColumn = UnboundFieldAccessLogicalFunction{Identifier::parse("second")};
+    EXPECT_TRUE((CastToTypeLogicalFunction{int64Type, firstColumn} == CastToTypeLogicalFunction{int64Type, firstColumn}));
+    EXPECT_FALSE((CastToTypeLogicalFunction{int64Type, firstColumn} == CastToTypeLogicalFunction{int64Type, secondColumn}));
+    EXPECT_FALSE((CastToTypeLogicalFunction{int64Type, firstColumn} == CastToTypeLogicalFunction{float64Type, firstColumn}));
 }
 
 /// NOLINTEND(bugprone-unchecked-optional-access)
