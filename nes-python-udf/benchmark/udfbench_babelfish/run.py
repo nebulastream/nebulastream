@@ -21,6 +21,7 @@ running the unchanged UDF and appends one JSON line per UDF to results/<experime
 Needs clean working trees here and in Babelfish, so that the recorded commits say what was measured.
 With --graal-plugins, Babelfish's Graal compiler plugins are loaded (E82).
 Usage: run.py --experiment E81-babelfish --babelfish DIR --java GRAALVM/bin/java --scratch DIR [--graal-plugins]
+       [--trace] [--java-opt OPTION ...]
 """
 
 import argparse
@@ -28,6 +29,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -90,6 +92,9 @@ def main():
     parser.add_argument("--warmup-seconds", type=float, default=20)
     parser.add_argument("--timeout", type=float, default=900, help="seconds per UDF")
     parser.add_argument("--scratch", required=True, help="directory for results and the importer's working files")
+    parser.add_argument("--trace", action="store_true",
+                        help="log Truffle's compilations (engine.TraceCompilation) and record their count and time (E189)")
+    parser.add_argument("--java-opt", action="append", default=[], help="an extra JVM option (E189: forced compilation)")
     parser.add_argument("--graal-plugins", action="store_true",
                         help="load Babelfish's Graal compiler plugins (module graal-plugins, Java-based Graal compiler)")
     arguments = parser.parse_args()
@@ -111,7 +116,11 @@ def main():
     names = arguments.udfs.split(",") if arguments.udfs else sorted(udfs.UDFS)
     for name in names:
         output = scratch / f"{name}.out"
-        command = [arguments.java, *jvm_options, "-cp", classpath, "de.tub.dima.babelfish.port.UdfBenchRunner", str(udfs.DATA),
+        log = scratch / f"{name}.truffle.log"
+        if log.exists():
+            log.unlink()
+        trace = ["-Dpolyglot.engine.TraceCompilation=true", f"-Dpolyglot.log.file={log}"] if arguments.trace else []
+        command = [arguments.java, *jvm_options, *trace, *arguments.java_opt, "-cp", classpath, "de.tub.dima.babelfish.port.UdfBenchRunner", str(udfs.DATA),
                    str(REPOSITORY / "nes-systests/udf/pyudfs"), name, str(output), str(arguments.rounds), str(arguments.warmup_seconds)]
         started = time.monotonic()
         try:
@@ -128,6 +137,8 @@ def main():
                   "wall_s": round(time.monotonic() - started, 1), "command": command}
         if lines:
             record |= json.loads(lines[-1])
+        if arguments.trace and log.exists():
+            record |= truffle_compilations(log.read_text(encoding="utf-8", errors="replace"))
         else:
             errors = [line for line in (stdout + "\n" + stderr).splitlines() if "Error" in line or "Exception" in line]
             record["error"] = "\n".join(errors[:5])[-1500:] or (stdout + stderr)[-1500:]
@@ -144,6 +155,15 @@ def main():
         print(f"{name:18} {'best %10.1f ns/row' % best if best else 'rc %s' % return_code:24} "
               f"same as CPython: {record.get('same_results_as', {}).get('CPython', '-')} ({record.get('differing_rows', '-')} rows differ) "
               f"{record.get('error', '')[:150]}", flush=True)
+
+
+def truffle_compilations(log):
+    """Count and time (ms on Graal's compiler threads) of the finished Truffle compilations in an engine.TraceCompilation
+    log, with failures and invalidations; as codon_diff.truffle_compilations."""
+    done = [int(m.group(1)) for m in re.finditer(r"opt done .*?\|Time +(\d+)\(", log)]
+    return {"truffle_compiles": len(done), "truffle_compile_ms": sum(done),
+            "truffle_compile_failures": len(re.findall(r"opt failed", log)),
+            "truffle_invalidations": len(re.findall(r"opt inval", log)) + len(re.findall(r"opt deopt", log))}
 
 
 if __name__ == "__main__":

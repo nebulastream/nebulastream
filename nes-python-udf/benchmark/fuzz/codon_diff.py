@@ -426,12 +426,33 @@ def run_babelfish(options, header, module, work, rows_tsv, out_path):
     babelfish = options.babelfish
     jars = [p for p in open(os.path.join(babelfish, "benchmark/target/classpath.txt")).read().split(":") if p.endswith(".jar")]
     classpath = ":".join([os.path.join(babelfish, "benchmark/target/classes"), *jars])
+    log = os.path.join(work, "truffle.log")
+    trace = ["-Dpolyglot.engine.TraceCompilation=true", f"-Dpolyglot.log.file={log}"] if options.babelfish_trace else []
     command = [options.java, "--sun-misc-unsafe-memory-access=allow", "--add-opens=java.base/java.nio=ALL-UNNAMED",
-               "--enable-native-access=ALL-UNNAMED", "-cp", classpath, "de.tub.dima.babelfish.port.FuzzCaseRunner", code_path,
-               ",".join(header["args"]), rows_tsv, out_path]
+               "--enable-native-access=ALL-UNNAMED", *trace, *options.babelfish_java_opt, "-cp", classpath,
+               "de.tub.dima.babelfish.port.FuzzCaseRunner", code_path, ",".join(header["args"]), rows_tsv, out_path]
     if options.babelfish_timing:
         command.append(str(options.babelfish_timing))  # warm-up seconds: FuzzCaseRunner then reports setup and warm-up
-    return subprocess.run(command, capture_output=True, text=True, timeout=options.timeout, cwd=work), command
+    completed = subprocess.run(command, capture_output=True, text=True, timeout=options.timeout, cwd=work)
+    if options.babelfish_trace and os.path.exists(log):
+        # add the Truffle compilations to the runner's JSON line
+        summary = truffle_compilations(open(log, encoding="utf-8", errors="replace").read())
+        lines = completed.stdout.splitlines()
+        for index in range(len(lines) - 1, -1, -1):
+            if lines[index].startswith("{"):
+                lines[index] = json.dumps(json.loads(lines[index]) | summary)
+                break
+        completed.stdout = "\n".join(lines) + "\n"
+    return completed, command
+
+
+def truffle_compilations(log):
+    """Sums the Truffle compilations of an engine log written with engine.TraceCompilation: count and time of the
+    finished ones (the "Time" field, ms, which Graal spends on its compiler threads), failures and invalidations."""
+    done = [int(m.group(1)) for m in re.finditer(r"opt done .*?\|Time +(\d+)\(", log)]
+    return {"truffle_compiles": len(done), "truffle_compile_ms": sum(done),
+            "truffle_compile_failures": len(re.findall(r"opt failed", log)),
+            "truffle_invalidations": len(re.findall(r"opt inval", log)) + len(re.findall(r"opt deopt", log))}
 
 
 LPYTHON_TYPES = {"VARSIZED": ("str", "s"), "INT64": ("i64", "i"), "INT32": ("i64", "i"), "FLOAT64": ("f64", "f"),
@@ -652,6 +673,10 @@ def main():
     parser.add_argument("--babelfish-timing", type=float, default=0,
                         help="Babelfish: after the result run, warm up for this many seconds and report setup_ms and the "
                              "first and warm round times (0: no timing)")
+    parser.add_argument("--babelfish-trace", action="store_true",
+                        help="Babelfish: log Truffle's compilations (engine.TraceCompilation) and add their count and time")
+    parser.add_argument("--babelfish-java-opt", action="append", default=[],
+                        help="Babelfish: an extra JVM option, e.g. -Dpolyglot.engine.BackgroundCompilation=false")
     parser.add_argument("--lpython", default=None, help="the lpython binary (LPython)")
     parser.add_argument("--python-compat", type=int, default=1, choices=(0, 1),
                         help="Codon: compile as COMPILER CODON PYTHON_COMPAT (default 1)")
