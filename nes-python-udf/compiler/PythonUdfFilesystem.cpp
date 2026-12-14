@@ -873,7 +873,11 @@ private:
         {
             return compiler->getLLVMVisitor()->takeModule(irModule);
         }
-        irModule->hideVars([this](const codon::ir::Var* var) { return baseNodes.contains(var->getId()); });
+        /// LLVM functions (inline LLVM IR) of the base stay visible: Codon emits them in full when it first meets them, and
+        /// inside another function's body that resets the builder's debug location and the coroutine state of a generator.
+        /// They are small; "remove unused" drops those the cell does not use.
+        irModule->hideVars([this](const codon::ir::Var* var)
+                           { return baseNodes.contains(var->getId()) && !codon::ir::isA<codon::ir::LLVMFunc>(var); });
         std::pair<std::unique_ptr<llvm::Module>, std::unique_ptr<llvm::LLVMContext>> owned;
         try
         {
@@ -891,25 +895,6 @@ private:
             if (function.isDeclaration())
             {
                 function.setSubprogram(nullptr);
-            }
-        }
-        /// When Codon emits an LLVM function (inline LLVM IR) the first time inside another function's body, it clears the
-        /// builder's debug location, so the next call has none. Codon used to emit these functions before, with the base
-        /// functions; now they come up first inside a body. A call without location to a function with debug information
-        /// is invalid LLVM IR, so such calls get line 0 of their function.
-        for (auto& function : *owned.first)
-        {
-            auto* subprogram = function.getSubprogram();
-            if (subprogram == nullptr)
-            {
-                continue;
-            }
-            for (auto& instruction : llvm::instructions(function))
-            {
-                if (auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction); call != nullptr && !call->getDebugLoc())
-                {
-                    call->setDebugLoc(llvm::DILocation::get(function.getContext(), 0, 0, subprogram));
-                }
             }
         }
         return owned;
