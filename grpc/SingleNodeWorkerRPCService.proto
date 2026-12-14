@@ -127,7 +127,7 @@ message FullState {
 }
 
 message WorkerStatusUpdate {
-  uint64 until_unix_timestamp_in_milli_seconds = 1; // state is complete up to here
+  uint64 until_unix_timestamp_in_milli_seconds = 1; // state is complete until here
   oneof update {
     Heartbeat heartbeat = 2;
     FullState full_state = 3;
