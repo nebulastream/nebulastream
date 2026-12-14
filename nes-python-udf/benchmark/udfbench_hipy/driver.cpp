@@ -25,7 +25,8 @@
 /// Round 0 writes the results (OUT); rounds 1..R are timed.
 ///
 /// Usage: driver ARGS.tsv KINDS RETURN ROUNDS OUT
-///   KINDS: one of s (text), i (int64), f (double) per argument; RETURN: s (nullable text), i / f ({i1 null, value}).
+///   KINDS: one of s (text), i (int64), f (double) per argument; RETURN: s (nullable text), i / f ({i1 null, value}),
+///   I / F (int64 / double, not nullable).
 ///   ARGS.tsv: one row per line, fields separated by tabs, escapes \\ \t \n \r.
 /// Prints one JSON line.
 
@@ -172,6 +173,21 @@ void run(Job& job)
                 if (round == 0)
                 {
                     value.isNull ? std::fputs("\\N\n", output) : std::fprintf(output, "%lld\n", static_cast<long long>(value.value));
+                }
+            }
+            else if (job.returns == 'I' || job.returns == 'F')
+            {
+                uint64_t bits;
+                std::memcpy(&bits, result, sizeof(bits));
+                job.checksum += bits;
+                if (round == 0)
+                {
+                    int64_t integer;
+                    double real;
+                    std::memcpy(&integer, result, sizeof(integer));
+                    std::memcpy(&real, result, sizeof(real));
+                    job.returns == 'I' ? std::fprintf(output, "%lld\n", static_cast<long long>(integer))
+                                       : std::fprintf(output, "%.17g\n", real);
                 }
             }
             else

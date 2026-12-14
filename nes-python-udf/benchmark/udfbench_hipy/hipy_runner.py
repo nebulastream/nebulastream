@@ -150,6 +150,8 @@ def one(work, name, link, cxxflags, driver_object):
     record["lower_ms"] = round((time.perf_counter() - started) * 1000, 1)
     record["result_type"] = result_type
     returned = RETURN[returns()[name]]
+    if returned in "if" and result_type in ("i64", "double"):
+        returned = returned.upper()  # not nullable
     if returned == "s" and result_type != "i128" or returned in "if" and not result_type.startswith("{ i1,"):
         record["error"] = f"return type {result_type} for {returns()[name]}"
         return record
@@ -184,7 +186,7 @@ def one(work, name, link, cxxflags, driver_object):
             expected = reference(None, *row)
         except Exception as error:  # noqa: BLE001
             expected = f"raises {type(error).__name__}"
-        value = None if text == "\\N" else unescape(text) if returned == "s" else int(text) if returned == "i" else float(text)
+        value = None if text == "\\N" else unescape(text) if returned == "s" else int(text) if returned in "iI" else float(text)
         if not same(expected, value, name):
             mismatches += 1
             if len(examples) < 3:
