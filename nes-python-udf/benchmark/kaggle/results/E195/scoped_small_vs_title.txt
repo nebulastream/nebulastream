@@ -1,0 +1,52 @@
+windows 2, 4: samples 879, 967
+
+per pass/analysis (samples): A B B-A
+    259   308   +49  core-folding-pass-group
+     19    29   +10  core-analyses-side-effect:2
+    221   231   +10  core-analyses-capture
+     64    71    +7  core-analyses-side-effect
+     61    66    +5  core-analyses-cfg
+     20    23    +3  core-analyses-global-vars
+     71    74    +3  core-analyses-rd
+     17    20    +3  core-analyses-dominator
+     52    55    +3  core-numpy-fusion
+     10    11    +1  core-pythonic-generator-argument-opt
+      5     6    +1  core-async-for-lowering
+     12    13    +1  core-numpy-bounds-check-elision
+      6     6    +0  core-await-lowering
+      7     7    +0  core-pythonic-io-cat-opt
+      6     6    +0  core-pipeline-lowering
+
+per leaf function: A B B-A
+      9    27   +18  codon::ir::analyze::dataflow::RDInspector::analyze
+     22    36   +14  malloc
+     39    52   +13  codon::ir::analyze::dataflow::
+     46    54    +8  cfree@GLIBC_2.2.5
+     11    19    +8  _int_free_merge_chunk
+      2     8    +6  codon::ir::util::getFunc
+      2     8    +6  codon::ir::analyze::dataflow::RDInspector::getReachingDefinitions
+      0     6    +6  codon::ir::transform::OperatorPass::run
+      3     8    +5  codon::ir::util::SideEffectStatus codon::ir::analyze::module::
+      0     5    +5  codon::ir::Value::doGetUsedValues
+     43    48    +5  codon::ir::util::Operator::processChildren
+      5     9    +4  codon::ir::analyze::module::
+      2     6    +4  std::__detail::_Hashtable_alloc<std::allocator<std::__detail::_Hash_node<std::pair<long const, codon
+      0     4    +4  codon::ir::AcceptorExtend<codon::ir::analyze::dataflow::SyntheticAssignInstr, codon::ir::analyze::da
+      5     9    +4  codon::ir::AcceptorExtend<codon::ir::CallInstr, codon::ir::Instr>::isConvertible
+
+per pass and leaf: A B B-A
+      9    27   +18  ('core-analyses-rd', 'codon::ir::analyze::dataflow::RDInspector::analyze')
+     39    52   +13  ('core-analyses-capture', 'codon::ir::analyze::dataflow::')
+      5    14    +9  ('core-folding-pass-group', 'malloc')
+      4    10    +6  ('core-folding-pass-group', '_int_free_merge_chunk')
+      7    13    +6  ('core-analyses-rd', '[unknown]')
+     14    19    +5  ('core-folding-pass-group', 'codon::ir::util::Operator::processChildren')
+      0     5    +5  ('core-analyses-cfg', 'std::__detail::_Prime_rehash_policy::_M_need_rehash')
+      1     6    +5  ('core-analyses-side-effect', '__libc_malloc2')
+      6    11    +5  ('core-analyses-cfg', '_int_malloc')
+      7    12    +5  ('core-analyses-capture', 'malloc')
+      3     7    +4  ('core-folding-pass-group', '__libc_malloc2')
+      3     7    +4  ('core-folding-pass-group', '_int_free_maybe_trim')
+      5     9    +4  ('core-analyses-capture', '_int_free_chunk')
+      0     4    +4  ('core-analyses-capture', 'codon::ir::AcceptorExtend<codon::ir::VarValue, codon::ir::Value>::isConvertible')
+      3     7    +4  ('core-analyses-side-effect', 'codon::ir::util::SideEffectStatus codon::ir::analyze::module::')
