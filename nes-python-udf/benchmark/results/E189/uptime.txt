@@ -1,0 +1,12 @@
+ 13:55:41 up 2 days, 19:16,  3 users,  load average: 0.71, 0.60, 0.67
+synthetic-babelfish 2026-12-14T13:56:46+00:00  13:56:46 up 2 days, 19:17,  3 users,  load average: 0.33, 0.52, 0.64
+synthetic-babelfish-forced 2026-12-14T14:10:08+00:00  14:10:08 up 2 days, 19:30,  3 users,  load average: 1.44, 3.18, 2.51
+synthetic-pypy 2026-12-14T14:27:45+00:00  14:27:45 up 2 days, 19:48,  3 users,  load average: 0.45, 1.09, 1.61
+synthetic-pypy-forced 2026-12-14T14:31:37+00:00  14:31:37 up 2 days, 19:52,  3 users,  load average: 0.38, 0.85, 1.40
+udfbench-babelfish 2026-12-14T14:41:31+00:00  14:41:31 up 2 days, 20:02,  3 users,  load average: 2.89, 1.43, 1.35
+udfbench-babelfish-forced 2026-12-14T14:56:46+00:00  14:56:46 up 2 days, 20:17,  3 users,  load average: 2.39, 24.27, 18.02
+udfbench-pypy 2026-12-14T16:12:03+00:00  16:12:03 up 2 days, 21:32,  3 users,  load average: 0.34, 0.93, 1.42
+udfbench-pypy-forced 2026-12-14T16:16:36+00:00  16:16:36 up 2 days, 21:37,  3 users,  load average: 0.54, 0.86, 1.27
+ 16:22:15 up 2 days, 21:43,  2 users,  load average: 1.06, 0.98, 1.18
+udfbench-babelfish-rerun 2026-12-14T16:23:33+00:00  16:23:33 up 2 days, 21:44,  2 users,  load average: 0.45, 0.81, 1.10
+ 16:31:34 up 2 days, 21:52,  2 users,  load average: 2.06, 2.86, 2.10

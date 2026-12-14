@@ -1,0 +1,27 @@
+ok               ../../../../../tmp/E184-builtins/b000_s_lower.py {'known-babelfish-text-ends-at-nul': 2}
+ok               ../../../../../tmp/E184-builtins/b006_s_isdigit.py
+ok               ../../../../../tmp/E184-builtins/b013_s_islower.py {'known-babelfish-text-ends-at-nul': 2}
+ok               ../../../../../tmp/E184-builtins/b024_s_removeprefix_t.py {'known-babelfish-text-ends-at-nul': 1}
+ok               ../../../../../tmp/E184-builtins/b031_s_split_t_n_5_1.py {'known-babelfish-text-ends-at-nul': 3}
+ok               ../../../../../tmp/E184-builtins/b052_s_replace_t.py {'known-babelfish-text-ends-at-nul': 6}
+ok               ../../../../../tmp/E184-builtins/b063_join_reversed_s.py {'known-babelfish-text-ends-at-nul': 1}
+ok               ../../../../../tmp/E184-builtins/b071_s_1.py {'known-babelfish-text-ends-at-nul': 2}
+ok               ../../../../../tmp/E184-builtins/b087_c_for_c_in_s_if_c_isalpha.py {'known-babelfish-text-ends-at-nul': 1}
+ok               ../../../../../tmp/E184-builtins/b095_str_n_isdigit.py
+diff             ../../../../../tmp/E184-builtins/b098_repr_x.py {'value': 2}
+ok               ../../../../../tmp/E184-builtins/b114_f_s_10.py {'known-babelfish-text-ends-at-nul': 2}
+ok               ../../../../../tmp/E184-builtins/b119_3f_x.py
+ok               ../../../../../tmp/E184-builtins/b126_n_7.py
+ok               ../../../../../tmp/E184-builtins/b145_int_True_n_3.py
+ok               ../../../../../tmp/E184-builtins/b157_round_x_2.py
+ok               ../../../../../tmp/E184-builtins/b166_x_n.py
+ok               ../../../../../tmp/E184-builtins/b178_math_cos_x.py
+ok               ../../../../../tmp/E184-builtins/b185_math_gamma_x.py
+ok               ../../../../../tmp/E184-builtins/b191_math_fmod_x_3_0.py
+timeout          ../../../../../tmp/E184-builtins/b208_re_findall_r_d_s.py
+diff             nes-python-udf/benchmark/fuzz/programs/c03_format.py {'known-babelfish-text-ends-at-nul': 1, 'value': 1}
+timeout          nes-python-udf/benchmark/fuzz/programs/c32_re_findall_single.py
+ok               nes-python-udf/benchmark/fuzz/programs/num_c07_closures_defaults.py
+ok               nes-python-udf/benchmark/fuzz/programs/num_c16_bool_int.py
+ok               nes-python-udf/benchmark/fuzz/programs/num_c33_neg_pow.py
+{"ok": 22, "diff": 2, "timeout": 2}
