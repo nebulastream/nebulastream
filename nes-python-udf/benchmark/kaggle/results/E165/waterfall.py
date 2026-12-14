@@ -13,6 +13,17 @@ source = open("steps.py").read()
 exec(source[source.index("STEPS = ["):source.index("RUNS = [")])
 NAMES = ["Frame waits until the query reads it"] + [n for n, *_ in STEPS]
 NAMES[1] = "Video source: decoder holds and decodes the frame"
+# The UDFs in each step by name, from the plan of the INLINE run (t.*.plan): a step is one compiled pipeline, the UDFs in it are fused.
+NAMES = [{
+    "UDFs: size of the second image": "UDFs: stage2_hw, map_size, stage2_gh, stage2_gw",
+    "UDFs: helmets of model S": "UDFs: helmets7 (model S), stage2_gh, stage2_gw",
+    "UDFs: helmets of model M": "UDF: helmets7 (model M)",
+    "UDF: boxes for head 1": "UDF: mapper_boxes7 (head 1)",
+    "UDF: boxes for head 2": "UDF: mapper_boxes7 (head 2)",
+    "UDFs: pack the results of the frame": "UDFs: pack_one, pack_add (4 columns each)",
+    "Join with the player tracking, collect the window": "Join with the player tracking, collect_window (add)",
+    "Tracking UDF: registration, tracker, assignment": "Tracking UDFs: collect_window (result), assign_window, explode_submission",
+}.get(name, name) for name in NAMES]
 OVERLOAD = lambda frame: frame < 4900 or 6300 <= frame < 7700  # with the time in which the query catches up
 RUNS = [("inline", "Inline (Codon), 8 threads"), ("ft", "In process (free-threaded CPython), 16 threads"), ("oop", "Separate processes (CPython, shared memory), 16 threads")]
 KINDS = {"Video": ("Video source", "#d9a23a"), "Model": ("Model on the GPU", "#b84a86"), "UDF": ("UDFs", "#2f8f6b"), "Tracking": ("Tracking UDF", "#d9774f")}
