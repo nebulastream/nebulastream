@@ -18,7 +18,6 @@
 #include <filesystem>
 #include <functional>
 #include <limits>
-#include <memory>
 #include <numeric>
 #include <optional>
 #include <span>
@@ -110,12 +109,10 @@ detail::RefCountedByteBuffer base64ToBytes(std::string_view data)
         throw CannotDeserialize("Invalid base64 model payload padding");
     }
 
-    /// Decoded in place: EVP_DecodeBlock also writes the padding bytes, which the size excludes.
-    /// NOLINTNEXTLINE(modernize-avoid-c-arrays) dynamic byte buffer requires array form
-    auto decoded = std::make_shared<std::byte[]>((data.size() / 4) * 3);
+    std::vector<std::byte> decoded((data.size() / 4) * 3);
     const auto decodedLen = EVP_DecodeBlock(
         /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) OpenSSL EVP API requires unsigned char*
-        reinterpret_cast<unsigned char*>(decoded.get()),
+        reinterpret_cast<unsigned char*>(decoded.data()),
         /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) OpenSSL EVP API requires unsigned char*
         reinterpret_cast<const unsigned char*>(data.data()),
         static_cast<int>(data.size()));
@@ -125,7 +122,8 @@ detail::RefCountedByteBuffer base64ToBytes(std::string_view data)
     }
 
     const auto padding = static_cast<size_t>(thirdIsPadding) + static_cast<size_t>(fourthIsPadding);
-    return detail::RefCountedByteBuffer{.buffer = std::move(decoded), .size = static_cast<size_t>(decodedLen) - padding};
+    decoded.resize(static_cast<size_t>(decodedLen) - padding);
+    return detail::RefCountedByteBuffer::fromBytes(decoded);
 }
 
 }
