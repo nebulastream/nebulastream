@@ -2,7 +2,7 @@
 # dependencies = ["matplotlib"]
 # ///
 """How the time per row of chart udfbench_vs_cpython.png is measured, per approach: what runs in the process, and what
-the timer covers. Widths are not to scale. HiPy as in E190 (no LingoDB query). Usage: uv run measurement_diagram.py"""
+the timer covers. Widths are not to scale. HiPy as in E192 (no LingoDB query). Usage: uv run measurement_diagram.py"""
 import os
 
 import matplotlib

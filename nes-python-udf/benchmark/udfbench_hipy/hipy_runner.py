@@ -20,7 +20,7 @@ Per UDF:
   4. the driver over the rows of interpreters.py (rows with a NULL argument skipped), round 0 plus ROUNDS timed rounds,
      more until they take MIN_SECONDS (driver.cpp);
   5. round 0's results against CPython's (the same function in this process).
-Runs in the lingodb-dev image with the hipy venv's Python (see results/E190/run.sh).
+Runs in the lingodb-dev image with the hipy venv's Python (see results/E192/run.sh).
 
     hipy_runner.py WORK_DIR OUT.jsonl [UDF ...]
 """

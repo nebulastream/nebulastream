@@ -72,12 +72,12 @@ for r in map(json.loads, open(E187.replace("interpreters.jsonl", "repeat_small.j
     value = r["best_ns_per_row"] * r["rows"] / rows_all[r["udf"]]
     target[r["udf"]] = value if key not in seen else min(target[r["udf"]], value)
     seen.add(key)
-# HiPy from E190: HiPy's MLIR lowered with LingoDB's passes, called in a runner-style loop (no query), best round / rows,
+# HiPy from E192: HiPy's MLIR lowered with LingoDB's passes, called in a runner-style loop (no query), best round / rows,
 # rows without NULL; rescaled to all rows of the runner. A UDF whose results differ from CPython's is drawn hollow and left
 # out of the mean.
-E190 = E187.replace("E187/interpreters.jsonl", "E190/hipy_runner.jsonl")
+E192 = E187.replace("E187/interpreters.jsonl", "E192/hipy_runner.jsonl")
 ns["HiPy"], wrong = {}, {"HiPy": set()}
-for r in map(json.loads, open(E190)):
+for r in map(json.loads, open(E192)):
     if "best_ns_per_row" in r:
         ns["HiPy"][r["udf"]] = r["best_ns_per_row"] * r["rows"] / rows_all[r["udf"]]
         if r["mismatches"]:
