@@ -72,12 +72,13 @@ runs:
         done
 
         df -h
-        sudo rm -rf /usr/share/dotnet
-        sudo rm -rf /usr/local/lib/android
-        sudo rm -rf /opt/ghc
-        sudo rm -rf /opt/hostedtoolcache/CodeQL
-        # Some GitHub-hosted runners have a much smaller disk. This must not run on self-hosted machines, which keep their software.
+        # Some GitHub-hosted runners have a much smaller disk. This must not run on self-hosted machines: they keep their
+        # software, and their runner user has no sudo.
         if [ "$RUNNER_ENVIRONMENT" = "github-hosted" ]; then
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /usr/local/lib/android
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache/CodeQL
           sudo rm -rf /usr/share/swift /usr/local/.ghcup /usr/local/julia* /opt/google/chrome /opt/microsoft/msedge \
             /usr/local/share/chromium /opt/hostedtoolcache
         fi
