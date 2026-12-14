@@ -14,10 +14,12 @@
 
 #include <InferenceRuntime.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <expected>
 #include <filesystem>
+#include <memory>
 #include <numeric>
 #include <string>
 #include <utility>
@@ -99,6 +101,40 @@ TEST(InferenceRuntimeTest, RepeatedSetupOfSameModelStaysCorrect)
     EXPECT_EQ(second, first);
 }
 
+/// Runtimes sharing one compiled model with streams must each infer correctly into their own buffers.
+TEST(InferenceRuntimeTest, SharedSetupStaysCorrect)
+{
+    if (!inferenceEnabled())
+    {
+        GTEST_SKIP() << "OpenVINO import unavailable in this environment";
+    }
+
+    auto identity = load("tiny_identity.onnx");
+    ASSERT_TRUE(identity.has_value()) << identity.error();
+
+    InferenceRuntime first;
+    first.setup(*identity, 2);
+    InferenceRuntime second;
+    second.setupShared(first);
+    ASSERT_NE(first.getInputData(), second.getInputData());
+    ASSERT_EQ(second.getOutputSize(), first.getOutputSize());
+
+    const auto input = ascending(100);
+    auto reversed = input;
+    std::ranges::reverse(reversed);
+    std::memcpy(first.getInputData(), input.data(), input.size() * sizeof(float));
+    std::memcpy(second.getInputData(), reversed.data(), reversed.size() * sizeof(float));
+    first.infer();
+    second.infer();
+
+    std::vector<float> firstOutput(first.getOutputSize() / sizeof(float));
+    std::memcpy(firstOutput.data(), first.getOutputData(), first.getOutputSize());
+    std::vector<float> secondOutput(second.getOutputSize() / sizeof(float));
+    std::memcpy(secondOutput.data(), second.getOutputData(), second.getOutputSize());
+    EXPECT_EQ(firstOutput, input);
+    EXPECT_EQ(secondOutput, reversed);
+}
+
 /// Guards the cache key: two different models must not resolve to the same compiled model.
 TEST(InferenceRuntimeTest, DifferentModelsDoNotShareACacheEntry)
 {
@@ -122,6 +158,30 @@ TEST(InferenceRuntimeTest, DifferentModelsDoNotShareACacheEntry)
 
     /// And back again: the identity model must not have been displaced by the reduction one.
     EXPECT_EQ(runInference(*identity, input), input);
+}
+
+/// The cache does not keep a parsed model alive: it is shared while a handle or a runtime uses it, and freed after the last one.
+TEST(InferenceRuntimeTest, ParsedModelIsFreedWithItsLastUser)
+{
+    if (!inferenceEnabled())
+    {
+        GTEST_SKIP() << "OpenVINO import unavailable in this environment";
+    }
+
+    auto identity = load("tiny_identity.onnx");
+    ASSERT_TRUE(identity.has_value()) << identity.error();
+
+    std::weak_ptr<const void> parsed;
+    {
+        const auto handle = InferenceRuntime::load(*identity);
+        parsed = handle;
+        EXPECT_EQ(InferenceRuntime::load(*identity), handle) << "a second load must reuse the parsed model";
+
+        InferenceRuntime runtime;
+        runtime.setup(*identity);
+        EXPECT_FALSE(parsed.expired());
+    }
+    EXPECT_TRUE(parsed.expired()) << "the parsed model outlived its handle and runtime";
 }
 
 }

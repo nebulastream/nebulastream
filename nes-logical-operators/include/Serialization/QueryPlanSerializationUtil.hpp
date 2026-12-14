@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <memory>
 #include <Plans/LogicalPlan.hpp>
 #include <SerializableQueryId.pb.h>
 #include <SerializableQueryPlan.pb.h>
@@ -26,7 +27,9 @@ class QueryPlanSerializationUtil
 {
 public:
     static SerializableQueryPlan serializeQueryPlan(const LogicalPlan& queryPlan);
-    static LogicalPlan deserializeQueryPlan(const SerializableQueryPlan& serializedQueryPlan);
+    /// Every model payload of the plan keeps `payloadReservation` alive, if given.
+    static LogicalPlan
+    deserializeQueryPlan(const SerializableQueryPlan& serializedQueryPlan, std::shared_ptr<const void> payloadReservation = nullptr);
 
     static NES::SerializableQueryId serializeQueryId(const QueryId& queryId);
     static QueryId deserializeQueryId(const NES::SerializableQueryId& proto);

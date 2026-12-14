@@ -20,8 +20,19 @@ import "SerializableQueryId.proto";
 /*
 The serializable wrapper definition for query plan
  */
+/*
+The model of MODEL_INFERENCE operators, in the format of the backend that runs it; each distinct model once per plan.
+OpenVINO, the only backend today, uses the IR graph and the weights.
+ */
+message SerializableModelPayload{
+  bytes graph = 1;
+  bytes weights = 2;
+}
+
 message SerializableQueryPlan{
   repeated string reflectedOperators = 1;
   repeated uint64 rootOperatorIds = 2;
   optional SerializableQueryId queryId = 3;
+  /* Each distinct model payload of the plan once; operators refer to them by position */
+  repeated SerializableModelPayload modelPayloads = 4;
 }

@@ -30,6 +30,7 @@
 #include <Util/Variant.hpp>
 #include <fmt/format.h>
 #include <BloomFilterConfiguration.hpp>
+#include <ModelInferenceConfiguration.hpp>
 #include <ErrorHandling.hpp>
 #include <SliceCacheConfiguration.hpp>
 
@@ -178,7 +179,8 @@ Schema<QualifiedErasedConfigField, Ordered> QueryExecutionConfiguration::getConf
         NAUTILUS_PERF,
         MAX_WATERMARK_GAP_IN_MS,
         SliceCacheConfiguration::getConfigSchema(),
-        BloomFilterConfiguration::getConfigSchema());
+        BloomFilterConfiguration::getConfigSchema(),
+        ModelInferenceConfiguration::getConfigSchema());
 }
 
 QueryExecutionConfiguration QueryExecutionConfiguration::fromConfig(const InstantiatedConfig& config)
@@ -200,6 +202,7 @@ QueryExecutionConfiguration QueryExecutionConfiguration::fromConfig(const Instan
         config.get(TUPLE_BUFFER_INLINING),
         SliceCacheConfiguration::fromConfig(config),
         BloomFilterConfiguration::fromConfig(config),
+        ModelInferenceConfiguration::fromConfig(config),
         config.get(NAUTILUS_PERF),
         config.get(MAX_WATERMARK_GAP_IN_MS)};
 }

@@ -21,6 +21,7 @@
 #include <Schema/SchemaFwd.hpp>
 #include <Util/ExecutionMode.hpp>
 #include <BloomFilterConfiguration.hpp>
+#include <ModelInferenceConfiguration.hpp>
 #include <SliceCacheConfiguration.hpp>
 
 namespace NES
@@ -42,6 +43,7 @@ struct QueryExecutionConfiguration
         bool tupleBufferInlining,
         SliceCacheConfiguration sliceCacheConfiguration,
         BloomFilterConfiguration bloomFilterConfiguration,
+        ModelInferenceConfiguration modelInferenceConfiguration,
         bool nautilusPerf,
         uint64_t maxWatermarkGapInMs)
         : executionMode(executionMode)
@@ -53,6 +55,7 @@ struct QueryExecutionConfiguration
         , tupleBufferInlining(tupleBufferInlining)
         , sliceCacheConfiguration(sliceCacheConfiguration)
         , bloomFilterConfiguration(bloomFilterConfiguration)
+        , modelInferenceConfiguration(modelInferenceConfiguration)
         , nautilusPerf(nautilusPerf)
         , maxWatermarkGapInMs(maxWatermarkGapInMs)
     {
@@ -67,6 +70,7 @@ struct QueryExecutionConfiguration
     bool tupleBufferInlining;
     SliceCacheConfiguration sliceCacheConfiguration;
     BloomFilterConfiguration bloomFilterConfiguration;
+    ModelInferenceConfiguration modelInferenceConfiguration;
     /// Compiled pipelines keep frame pointers and write perf jitdump records, so that `perf record -g` + `perf inject --jit` can
     /// walk through and name their frames.
     bool nautilusPerf;

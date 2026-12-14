@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <limits>
 #include <memory>
 #include <memory_resource>
 #include <mutex>
@@ -27,6 +28,7 @@
 #include <Identifiers/NESStrongType.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/BufferRecycler.hpp>
+#include <Runtime/ModelMemoryReservation.hpp>
 #include <Runtime/UnpooledChunksManager.hpp>
 #include <folly/MPMCQueue.h>
 
@@ -81,6 +83,7 @@ public:
         uint32_t numOfBuffers,
         std::shared_ptr<std::pmr::memory_resource> memoryResource,
         size_t unpooledMemoryLimitInBytes,
+        size_t modelMemoryLimitInBytes,
         uint32_t alignment);
 
     /// Creates a new global buffer manager from a total memory budget. The pooled buffer count and the unpooled
@@ -91,12 +94,15 @@ public:
     /// @param alignment byte alignment of every buffer; must be a power of two <= page size (a cache line is 64 bytes)
     /// @param bufferSize the size of each pooled buffer in bytes
     /// @param memoryResource resource for allocating and deallocating memory
+    /// @param modelMemoryInBytes budget for memory models hold outside of buffers, on top of totalMemoryInBytes;
+    /// std::numeric_limits<size_t>::max() means "unbounded" (e.g. for tests)
     static std::shared_ptr<BufferManager> create(
         size_t totalMemoryInBytes,
         double unpooledMemoryFraction,
         BufferAlignment alignment,
         uint32_t bufferSize,
-        const std::shared_ptr<std::pmr::memory_resource>& memoryResource);
+        const std::shared_ptr<std::pmr::memory_resource>& memoryResource,
+        size_t modelMemoryInBytes = std::numeric_limits<size_t>::max()); /// NOLINT(fuchsia-default-arguments-declarations)
 
     BufferManager(const BufferManager&) = delete;
     BufferManager& operator=(const BufferManager&) = delete;
@@ -128,11 +134,15 @@ public:
 
     std::optional<TupleBuffer> getUnpooledBuffer(size_t bufferSize) override;
 
+    std::optional<ModelMemoryReservation> reserveModelMemory(size_t bytes) override;
+
 
     size_t getBufferSize() const override;
     size_t getNumOfPooledBuffers() const override;
     size_t getNumOfUnpooledBuffers() const override;
     size_t getNumberOfAvailableBuffers() const;
+    size_t getModelMemoryBudget() const;
+    size_t getReservedModelMemory() const;
 
     /// Explicitly shuts down the buffer manager: checks for leaked buffers (fires INVARIANT on leaks),
     /// deallocates all memory, and marks the manager as destroyed. The destructor calls this automatically
@@ -157,6 +167,10 @@ private:
     folly::MPMCQueue<NES::detail::MemorySegment*> availableBuffers;
 
     std::shared_ptr<NES::UnpooledChunksManager> unpooledChunksManager;
+
+    size_t modelMemoryBudgetInBytes;
+    /// Shared with every ModelMemoryReservation, so a reservation can outlive the BufferManager.
+    std::shared_ptr<std::atomic<size_t>> reservedModelBytes = std::make_shared<std::atomic<size_t>>(0);
 
     size_t bufferSize;
     size_t numOfBuffers;

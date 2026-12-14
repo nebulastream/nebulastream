@@ -81,6 +81,14 @@ const ConfigField<float> UNPOOLED_MEMORY_FRACTION{
     },
     0.5F};
 
+const ConfigField<uint64_t> MODEL_MEMORY_IN_BYTES{
+    Identifier::parse("model_memory_in_bytes"),
+    "Memory budget in bytes for models, on top of total_memory_in_bytes.",
+    [](const ConfigLiteral& literal)
+    { return tryGetOr<int64_t>(literal, expectedType<uint64_t>()).and_then(narrowConfigValue<int64_t, uint64_t>); },
+    /// 512 MiB, chosen for the PoC and not derived from total_memory_in_bytes; a model of size S needs at least (3 + K) S.
+    uint64_t{536870912}};
+
 const ConfigField<uint64_t> BUFFER_ALIGNMENT_IN_BYTES{
     Identifier::parse("buffer_alignment_in_bytes"),
     "Byte alignment of every buffer (power of two, <= page size). Accepts a number of bytes or a byte amount with a unit.",
@@ -141,6 +149,7 @@ Schema<QualifiedErasedConfigField, Ordered> WorkerConfiguration::getConfigSchema
         WorkerNetworkConfiguration::getConfigSchema(),
         TOTAL_MEMORY_IN_BYTES,
         UNPOOLED_MEMORY_FRACTION,
+        MODEL_MEMORY_IN_BYTES,
         BUFFER_ALIGNMENT_IN_BYTES,
         DEFAULT_MAX_INFLIGHT_BUFFERS,
         DUMP_COMPILATION_RESULT,
@@ -155,6 +164,7 @@ WorkerConfiguration WorkerConfiguration::fromConfig(const InstantiatedConfig& co
         WorkerNetworkConfiguration::fromConfig(config),
         config.get(TOTAL_MEMORY_IN_BYTES),
         config.get(UNPOOLED_MEMORY_FRACTION),
+        config.get(MODEL_MEMORY_IN_BYTES),
         config.get(BUFFER_ALIGNMENT_IN_BYTES),
         config.get(DEFAULT_MAX_INFLIGHT_BUFFERS),
         config.get(DUMP_COMPILATION_RESULT),

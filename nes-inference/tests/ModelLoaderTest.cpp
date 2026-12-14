@@ -19,12 +19,16 @@
 #include <filesystem>
 #include <fstream>
 #include <ios>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 #include <OpenVINO/OpenVinoImporter.hpp>
+#include <Util/Reflection.hpp>
 #include <gtest/gtest.h>
+#include <ErrorHandling.hpp>
 #include <Model.hpp>
+#include <ModelAccess.hpp>
 
 namespace NES
 {
@@ -267,6 +271,65 @@ TEST(ModelLoaderTest, LoadEmptyOnnxFile)
     auto imported = importModel(emptyFile);
     EXPECT_FALSE(imported.has_value());
     std::filesystem::remove(emptyFile);
+}
+
+/// The catalog's form of a model is self-contained. Payload sizes 0-7 cover every base64 padding (none, one, two '=').
+TEST(ModelLoaderTest, PayloadSurvivesReflection)
+{
+    for (size_t size = 0; size < 8; ++size)
+    {
+        std::vector<std::byte> bytes(size);
+        for (size_t i = 0; i < size; ++i)
+        {
+            bytes[i] = static_cast<std::byte>(0xF0U + i);
+        }
+        const auto original = detail::ModelAccess::makeImported(
+            detail::OpenVinoModel{
+                .modelGraph = detail::RefCountedByteBuffer::fromBytes(bytes),
+                .modelWeights = detail::RefCountedByteBuffer::fromBytes(bytes)},
+            "f",
+            {1, 4},
+            {1, 4});
+
+        const auto reflected = ReflectionContext{}.reflect(original);
+        const auto deserialized = ReflectionContext{}.unreflect<ImportedModel>(reflected);
+        EXPECT_EQ(deserialized.getBackendModel().modelWeights.size, size);
+        EXPECT_TRUE(original == deserialized) << "payload size " << size;
+    }
+}
+
+/// A plan carries each distinct payload once: copies of one model share one entry, while a separately created model
+/// with the same bytes (a second CREATE MODEL of the same file) gets its own.
+TEST(ModelLoaderTest, PlanCarriesEachPayloadOnce)
+{
+    const auto makeModel = [](std::byte fill)
+    {
+        const std::vector<std::byte> bytes(5, fill);
+        return detail::ModelAccess::makeImported(
+            detail::OpenVinoModel{
+                .modelGraph = detail::RefCountedByteBuffer::fromBytes(bytes),
+                .modelWeights = detail::RefCountedByteBuffer::fromBytes(bytes)},
+            "f",
+            {1, 4},
+            {1, 4});
+    };
+    const auto first = makeModel(std::byte{0xF0});
+    const auto copyOfFirst = first;
+    const auto second = makeModel(std::byte{0x0F});
+    const auto copyOfSecond = second;
+    const auto sameBytesAsFirst = makeModel(std::byte{0xF0});
+
+    ModelPayloads payloads;
+    const auto positionOfFirst = payloads.add(first.getBackendModel());
+    EXPECT_EQ(payloads.add(copyOfFirst.getBackendModel()), positionOfFirst);
+    (void)payloads.add(second.getBackendModel());
+    (void)payloads.add(copyOfSecond.getBackendModel());
+    EXPECT_EQ(payloads.all().size(), 2U) << "two models, each used twice";
+    (void)payloads.add(sameBytesAsFirst.getBackendModel());
+    EXPECT_EQ(payloads.all().size(), 3U) << "identity is the buffer, not the content";
+
+    EXPECT_EQ(payloads.at(positionOfFirst).modelWeights.buffer, first.getBackendModel().modelWeights.buffer);
+    EXPECT_THROW((void)payloads.at(3), Exception);
 }
 
 }

@@ -43,6 +43,8 @@ struct RefCountedByteBuffer
     /// NOLINTNEXTLINE(modernize-avoid-c-arrays) dynamic byte buffer requires array form
     std::shared_ptr<const std::byte[]> buffer;
     size_t size = 0;
+    /// Set when the worker reserved the buffer's memory as it received the buffer; released with the last copy.
+    std::shared_ptr<const void> reservation;
 
     /// Allocate a new ref-counted byte buffer and copy `bytes` into it.
     static RefCountedByteBuffer fromBytes(std::span<const std::byte> bytes)
@@ -50,7 +52,7 @@ struct RefCountedByteBuffer
         /// NOLINTNEXTLINE(modernize-avoid-c-arrays) dynamic byte buffer requires array form
         auto buf = std::make_shared<std::byte[]>(bytes.size());
         std::ranges::copy(bytes, buf.get());
-        return {.buffer = std::move(buf), .size = bytes.size()};
+        return {.buffer = std::move(buf), .size = bytes.size(), .reservation = nullptr};
     }
 
     friend bool operator==(const RefCountedByteBuffer& lhs, const RefCountedByteBuffer& rhs)
@@ -181,6 +183,24 @@ public:
     bool operator==(const Model&) const = default;
 };
 
+/// The model payloads of one serialized plan. The plan carries each distinct payload once, next to its operators,
+/// instead of inside every operator's config; a reflected model refers to its payload by position.
+class ModelPayloads
+{
+public:
+    /// Position of `model`'s payload, added if not present yet. Payloads are the same if they share their buffers,
+    /// as all copies of one registered model do.
+    size_t add(const detail::OpenVinoModel& model);
+
+    [[nodiscard]] const detail::OpenVinoModel& at(size_t position) const;
+
+    [[nodiscard]] const std::vector<detail::OpenVinoModel>& all() const { return payloads; }
+
+private:
+    std::vector<detail::OpenVinoModel> payloads;
+};
+
+/// The catalog's form of a model: self-contained, with the payload as base64.
 template <>
 struct Reflector<ImportedModel>
 {
@@ -207,6 +227,8 @@ struct
     bool operator==(const ModelSchema&) const = default;
 };
 
+struct ModelInPlan;
+
 /// A catalog entry: the user-given name and source path together with the
 /// imported model and the validated schema.
 ///
@@ -227,6 +249,7 @@ class RegisteredModel
 
     friend struct Reflector<RegisteredModel>;
     friend struct Unreflector<RegisteredModel>;
+    friend struct Unreflector<ModelInPlan>;
 
 public:
     static RegisteredModel create(std::string name, std::filesystem::path path, ModelSchema schema);
@@ -252,5 +275,30 @@ template <>
 struct Unreflector<RegisteredModel>
 {
     RegisteredModel operator()(const Reflected& rfl, const ReflectionContext& context) const;
+};
+
+/// A plan's form of a registered model: the payload is a position in the plan's ModelPayloads instead of base64, so
+/// that the plan carries each distinct payload once. Needs the plan's ModelPayloads in the ReflectionContext.
+struct ModelInPlan
+{
+    RegisteredModel model;
+};
+
+template <>
+struct Reflector<ModelInPlan>
+{
+    using ContextType = std::shared_ptr<ModelPayloads>;
+    ContextType payloads;
+    explicit Reflector(ContextType payloads);
+    Reflected operator()(const ModelInPlan& inPlan, const ReflectionContext& context) const;
+};
+
+template <>
+struct Unreflector<ModelInPlan>
+{
+    using ContextType = std::shared_ptr<ModelPayloads>;
+    ContextType payloads;
+    explicit Unreflector(ContextType payloads);
+    ModelInPlan operator()(const Reflected& rfl, const ReflectionContext& context) const;
 };
 }

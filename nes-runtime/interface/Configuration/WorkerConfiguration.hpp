@@ -38,6 +38,7 @@ struct WorkerConfiguration
         WorkerNetworkConfiguration network,
         uint64_t totalMemoryInBytes,
         float unpooledMemoryFraction,
+        uint64_t modelMemoryInBytes,
         uint64_t bufferAlignmentInBytes,
         uint64_t defaultMaxInflightBuffers,
         DumpMode::Options dumpQueryCompilationIR,
@@ -47,6 +48,7 @@ struct WorkerConfiguration
         , network(network)
         , totalMemoryInBytes(totalMemoryInBytes)
         , unpooledMemoryFraction(unpooledMemoryFraction)
+        , modelMemoryInBytes(modelMemoryInBytes)
         , bufferAlignmentInBytes(bufferAlignmentInBytes)
         , defaultMaxInflightBuffers(defaultMaxInflightBuffers)
         , dumpQueryCompilationIR(dumpQueryCompilationIR)
@@ -66,6 +68,9 @@ struct WorkerConfiguration
     /// (hash maps, paged vectors, var-sized data). On breach, the requesting query fails with CannotAllocateBuffer
     /// instead of the worker running out of physical memory.
     float unpooledMemoryFraction;
+    /// Memory budget in bytes for models (e.g. OpenVINO's parsed and compiled models), on top of total_memory_in_bytes.
+    /// Models only reserve from it, nothing is allocated. On breach, the deploying query fails with CannotAllocateBuffer.
+    uint64_t modelMemoryInBytes;
 
     /// Byte alignment of every pooled and unpooled buffer. Must be a power of two and at most the page size;
     /// the default is a cache line (64 B).

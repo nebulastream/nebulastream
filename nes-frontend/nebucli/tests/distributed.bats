@@ -211,6 +211,29 @@ assert_json_contains() {
   [ "$QUERY_STATE" = "Completed" ]
 }
 
+@test "model inference query over the model memory budget fails with the reason" {
+  setup_distributed tests/good/infer-model-over-model-budget.yaml
+
+  # The worker refuses the plan when it receives it, which can fail the query before `start` has observed it running.
+  run --separate-stderr DOCKER_NES_CLI start
+  [ "$status" -eq 0 ] || [[ "$stderr" == *"ended with state Failed before it reached Running"* ]]
+
+  run --separate-stderr DOCKER_NES_CLI status
+  QUERY_ID=$(query_ids "$output" | head -1)
+
+  # Without -w, status prints the stored state and exits before the workers are polled.
+  for i in $(seq 1 30); do
+    run --separate-stderr DOCKER_NES_CLI status -w 5
+    QUERY_STATE=$(query_state "$QUERY_ID" "$output")
+    [ "$QUERY_STATE" = "Failed" ] && break
+    sleep 1
+  done
+  [ "$QUERY_STATE" = "Failed" ]
+
+  sync_workdir
+  grep "the model payloads of the plan need .*B, more than is left of worker.model_memory_in_bytes" worker-1/singleNodeWorker.log
+}
+
 @test "launch multiple queries from topology" {
   setup_distributed tests/good/multiple-select-gen-into-void.yaml
   run DOCKER_NES_CLI -s tests/good/multiple-select-gen-into-void.yaml start
