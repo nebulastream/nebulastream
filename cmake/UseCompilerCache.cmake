@@ -55,6 +55,12 @@ if (NES_BUILD_NATIVE)
         file(WRITE "${_NES_CPU_FINGERPRINT_FILE}" "${_target_facts_text}\n")
         string(SHA256 _cpu_fp_hash "${_target_facts_text}")
         string(SUBSTRING "${_cpu_fp_hash}" 0 16 _cpu_fp_hash)
+        # Experiment branch only: a new salt starts with an empty C/C++ cache.
+        set(NES_EXPERIMENT_CACHE_SALT "" CACHE STRING "Experiment branch only: added to the C/C++ cache key")
+        if (NES_EXPERIMENT_CACHE_SALT)
+            string(APPEND _cpu_fp_hash "-${NES_EXPERIMENT_CACHE_SALT}")
+            file(APPEND "${_NES_CPU_FINGERPRINT_FILE}" "salt=${NES_EXPERIMENT_CACHE_SALT}\n")
+        endif ()
         message(STATUS "Native CPU fingerprint: ${_cpu_fp_hash} (-> ${_NES_CPU_FINGERPRINT_FILE})")
         # Diagnostic: dump the full fact list so two builds on the same SKU can be confirmed
         # to produce identical fingerprints (i.e. no volatile non-CPU input is leaking in).

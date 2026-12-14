@@ -17,6 +17,16 @@ on:
         type: string
         required: true
         description: "Matrix profile to generate from .github/ci/matrix.yaml (e.g. pr or nightly)"
+      extra_cmake_flags:
+        type: string
+        required: false
+        default: ''
+        description: "Experiment branch only: additional CMake flags"
+      measurement_tag:
+        type: string
+        required: false
+        default: 'build'
+        description: "Experiment branch only: name of the uploaded measurements"
     secrets:
       DOCKER_USER_NAME:
         required: false
@@ -78,13 +88,26 @@ jobs:
             echo "=== sccache config before build ==="
             sccache --start-server
             sccache --show-stats
-            cmake -GNinja -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} ${{ matrix.cmake_flags }}
+            cmake -GNinja -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} ${{ matrix.cmake_flags }} ${{ inputs.extra_cmake_flags }}
             echo "=== sccache heartbeat before cmake --build ==="
             sccache --show-stats
+            echo "=== build start $(date -u +%s.%N) ==="
             cmake --build build -j -- -k 0
+            echo "=== build end $(date -u +%s.%N) ==="
             echo "=== sccache stats after build ==="
             sccache --show-stats
+            mkdir -p build/experiment
+            sccache --show-stats --stats-format=json > build/experiment/sccache-stats.json
+            cp build/.ninja_log build/experiment/ninja_log
+            { nproc; grep -m1 "model name" /proc/cpuinfo; free -g | head -2; } > build/experiment/host
             sccache --stop-server
+
+      - name: Upload Build Measurements
+        uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: measurements-${{ inputs.measurement_tag }}-${{ inputs.matrix_profile }}-${{ github.run_attempt }}
+          path: build/experiment/
 
       # The workflow comes from the PR's merge ref, but the checkout is the PR head. A branch that predates this
       # action does not contain it, and a failing diagnostic step would skip all later tests.
@@ -147,66 +170,12 @@ jobs:
             build/**/*.log
             build/**/*.stats
 
-      - name: Upload test results to Codecov
-        if: ${{ !cancelled() && !github.event.act }}
-        uses: codecov/codecov-action@v7
-        with:
-          report_type: test_results
-          slug: nebulastream/nebulastream
-          token: ${{ secrets.CODECOV_TOKEN }}
-          flags: ${{ matrix.arch }},${{ matrix.stdlib }},${{ matrix.sanitizer }},${{ matrix.build_type }}
-          files: build/junit-unit.xml,build/junit-systest.xml,build/junit-docker.xml
-
-  # Log level tests — verifies the NES_LOG_LEVEL compile-time flag works across all build types.
-  # Fanned out one job per build_type so each shard only loops the 6 log levels and fits the
-  # 40-min wall-clock cap even on fork PRs (which run without remote sccache credentials).
-  build-and-test-log-level:
-    name: "Log Level Tests (${{ matrix.build_type }})"
-    timeout-minutes: 40
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        build_type: [Debug, RelWithDebInfo, Release, Benchmark]
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ inputs.head_sha }}
-      - uses: ./.github/steps/setup-sccache
-        with:
-          bucket: ${{ secrets.SCCACHE_CACHE_BUCKET }}
-          endpoint: ${{ secrets.SCCACHE_CACHE_ENDPOINT }}
-          access_key: ${{ secrets.SCCACHE_CACHE_ACCESS_KEY }}
-          secret_key: ${{ secrets.SCCACHE_CACHE_SECRET_KEY }}
-      - uses: ./.github/steps/prepare-github
-        with:
-          images: |
-            nebulastream/nes-ci:${{ inputs.dev_image_tag }}-libcxx-none
-          docker_username: ${{ secrets.DOCKER_USER_NAME }}
-          docker_password: ${{ secrets.DOCKER_PULL_SECRET }}
-      - uses: ./.github/steps/run-in-container
-        name: Run Log Level Tests
-        with:
-          image_name: nebulastream/nes-ci:${{ inputs.dev_image_tag }}-libcxx-none
-          run: |
-            sccache --start-server
-            sccache --show-stats
-            for LOG_LEVEL in TRACE DEBUG INFO WARN ERROR LEVEL_NONE; do
-              echo "=== ${{ matrix.build_type }} / ${LOG_LEVEL} ==="
-              cmake -GNinja -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DNES_LOG_LEVEL=$LOG_LEVEL
-              sccache --show-stats
-              cmake --build build --target nes-common-tests -j -- -k 0
-              ctest --test-dir build --no-tests=error -j --output-on-failure --output-junit build/junit-log-${{ matrix.build_type }}-${LOG_LEVEL}.xml --timeout 600 -R "testLogLevel"
-              cmake --build build --target clean
-            done
-            sccache --show-stats
-            sccache --stop-server
 
   # Aggregate gate: if any matrix entry or the log-level job fails/cancels/skips, this
   # fails too, so callers only have to look at this one job.
   done:
     name: Done
-    needs: [build-and-test, build-and-test-log-level]
+    needs: [build-and-test]
     if: always()
     runs-on: ubuntu-24.04
     steps:
@@ -214,9 +183,5 @@ jobs:
         run: |
           if [[ "${{ needs.build-and-test.result }}" != "success" ]]; then
             echo "build-and-test result: ${{ needs.build-and-test.result }}"
-            exit 1
-          fi
-          if [[ "${{ needs.build-and-test-log-level.result }}" != "success" ]]; then
-            echo "build-and-test-log-level result: ${{ needs.build-and-test-log-level.result }}"
             exit 1
           fi

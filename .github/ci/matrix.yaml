@@ -37,7 +37,11 @@
 # adds/overrides flags for one specific profile only (e.g. nightly enabling
 # slower, more thorough test flags). Per-job cmake_flags still win over both.
 
-profiles: [pr, nightly]
+profiles: [pr, nightly, exp-bc34, exp-bc36, exp-bc38]
+
+# Experiment branch only: a job is in an exclusive profile only if its
+# `profiles` list names the profile. Jobs without `profiles` are not added.
+exclusive_profiles: [exp-bc34, exp-bc36, exp-bc38]
 
 default_cmake_flags:
   ALL_HASHMAP_TESTS: "1"
@@ -56,8 +60,40 @@ runners:
   github-arm64: ubuntu-24.04-arm
   self-hosted-x64: [self-hosted, linux, Build, x64]
   self-hosted-arm64: [self-hosted, linux, Build, arm64]
+  bc34-only: [self-hosted, bc34]
+  bc36-only: [self-hosted, bc36]
+  bc38-only: [self-hosted, bc38]
 
 jobs:
+  # === Experiment branch only: build cache measurements, one runner per profile ===
+
+  - name: "{arch} {stdlib} {build_type} (unit) on bc34"
+    profiles: [exp-bc34]
+    arch: x64
+    stdlib: libcxx
+    build_type: Benchmark
+    sanitizer: none
+    runner: bc34-only
+    tests: [unit]
+
+  - name: "{arch} {stdlib} {build_type} (unit) on bc36"
+    profiles: [exp-bc36]
+    arch: x64
+    stdlib: libcxx
+    build_type: Benchmark
+    sanitizer: none
+    runner: bc36-only
+    tests: [unit]
+
+  - name: "{arch} {stdlib} {build_type} (unit) on bc38"
+    profiles: [exp-bc38]
+    arch: x64
+    stdlib: libcxx
+    build_type: Benchmark
+    sanitizer: none
+    runner: bc38-only
+    tests: [unit]
+
   # === Sanitizer builds (RelWithDebInfo, on self-hosted 64-core) ===
 
   - name: "{arch} {stdlib} {build_type} {sanitizer} (unit+systest+docker)"
