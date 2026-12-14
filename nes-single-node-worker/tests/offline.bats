@@ -167,6 +167,12 @@ worker_timeout() {
   grep "byte units end in 'B', use \"GiB\" instead of \"Gi\"" singleNodeWorker.log
 }
 
+@test "worker reports a rejected config without a stack trace" {
+  worker_timeout 5s -- --grpc=127.0.0.1:0 --worker.total_memory_in_bytes=0
+  grep "total_memory_in_bytes" singleNodeWorker.log
+  ! grep "Stack trace" singleNodeWorker.log
+}
+
 @test "worker rejects unpooled_memory_fraction out of range" {
   # The fraction is validated to [0.0, 1.0] at config-parse time, so both bounds are rejected there.
   worker_timeout 5s -- --grpc=127.0.0.1:0 --worker.unpooled_memory_fraction=1.5
