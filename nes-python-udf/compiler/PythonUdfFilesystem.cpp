@@ -873,11 +873,14 @@ private:
         {
             return compiler->getLLVMVisitor()->takeModule(irModule);
         }
-        /// LLVM functions (inline LLVM IR) of the base stay visible: Codon emits them in full when it first meets them, and
-        /// inside another function's body that resets the builder's debug location and the coroutine state of a generator.
-        /// They are small; "remove unused" drops those the cell does not use.
-        irModule->hideVars([this](const codon::ir::Var* var)
-                           { return baseNodes.contains(var->getId()) && !codon::ir::isA<codon::ir::LLVMFunc>(var); });
+        /// LLVM functions (inline LLVM IR) of the base are hidden too: Codon emits one in full, as a private function, when a
+        /// body of the cell first uses it. This needs the Codon fork's fix that keeps the debug location and the coroutine
+        /// state of that body (E198).
+        /// PROBE (E198): NES_CODON_SHOW_LLVM_FUNCS=1 keeps them visible, as the first fix did, for the A/B measurement.
+        const bool showLlvmFunctions = std::getenv("NES_CODON_SHOW_LLVM_FUNCS") != nullptr;
+        irModule->hideVars(
+            [this, showLlvmFunctions](const codon::ir::Var* var)
+            { return baseNodes.contains(var->getId()) && !(showLlvmFunctions && codon::ir::isA<codon::ir::LLVMFunc>(var)); });
         std::pair<std::unique_ptr<llvm::Module>, std::unique_ptr<llvm::LLVMContext>> owned;
         try
         {
