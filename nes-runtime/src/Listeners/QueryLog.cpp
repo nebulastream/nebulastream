@@ -21,6 +21,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <algorithm>
 
 #include <magic_enum/magic_enum.hpp>
 
@@ -178,5 +179,25 @@ std::vector<LocalQueryStatusSnapshot> QueryLog::getStatus() const
         summaries.emplace_back(getQueryStatusImpl(queryStatusLogLocked, id).value());
     }
     return summaries;
+}
+
+std::vector<std::pair<QueryId, QueryStatusChange>> QueryLog::getChangesBetween(const std::chrono::system_clock::time_point after, const std::chrono::system_clock::time_point until) const
+{
+    std::vector<std::pair<QueryId, QueryStatusChange>> changes;
+    {
+        const auto log = queryStatusLog.rlock();
+        for (const auto& [queryId, queryChanges] : *log)
+        {
+            /// The changes of a query are sorted by timestamp, so the window is one contiguous range.
+            const auto first = std::ranges::lower_bound(queryChanges, after, {}, &QueryStatusChange::timestamp);
+            const auto last = std::ranges::lower_bound(queryChanges, until, {}, &QueryStatusChange::timestamp);
+            for (const auto& change : std::ranges::subrange(first, last))
+            {
+                changes.emplace_back(queryId, change);
+            }
+        }
+    }
+    std::ranges::sort(changes, {}, [](const auto& entry) { return entry.second.timestamp; });
+    return changes;
 }
 }

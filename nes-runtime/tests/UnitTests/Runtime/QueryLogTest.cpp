@@ -375,5 +375,65 @@ TEST_F(QueryLogTest, MultiThreadedLogging)
     EXPECT_EQ(statusResults.size(), numQueries);
 }
 
+TEST_F(QueryLogTest, ChangesBetweenIncludesAfterAndExcludesUntil)
+{
+    /// A change at 'after' is in the window, a change at 'until' is not.
+    queryLog->logQueryStatusChange(testQueryId, QueryStatus::Started, testTime);
+    queryLog->logQueryStatusChange(testQueryId, QueryStatus::Running, testTime + 100ms);
+    queryLog->logQueryStatusChange(testQueryId, QueryStatus::Stopped, testTime + 200ms);
+
+    const auto changes = queryLog->getChangesBetween(testTime + 100ms, testTime + 200ms);
+    ASSERT_EQ(changes.size(), 1);
+    EXPECT_EQ(changes.at(0).first, testQueryId);
+    EXPECT_EQ(changes.at(0).second.state, QueryStatus::Running);
+}
+
+TEST_F(QueryLogTest, ChangesBetweenConsecutiveWindowsListEachChangeOnce)
+{
+    /// Each window starts at the 'until' of the previous one, like consecutive heartbeats,
+    /// so every change is in exactly one window and none is lost or repeated.
+    queryLog->logQueryStatusChange(testQueryId, QueryStatus::Started, testTime);
+    queryLog->logQueryStatusChange(testQueryId, QueryStatus::Running, testTime + 100ms);
+    queryLog->logQueryStatusChange(testQueryId, QueryStatus::Stopped, testTime + 200ms);
+
+    const auto first = queryLog->getChangesBetween(testTime, testTime + 100ms);
+    const auto second = queryLog->getChangesBetween(testTime + 100ms, testTime + 300ms);
+    ASSERT_EQ(first.size(), 1);
+    ASSERT_EQ(second.size(), 2);
+    EXPECT_EQ(first.at(0).second.state, QueryStatus::Started);
+    EXPECT_EQ(second.at(0).second.state, QueryStatus::Running);
+    EXPECT_EQ(second.at(1).second.state, QueryStatus::Stopped);
+}
+
+TEST_F(QueryLogTest, ChangesBetweenSortsChangesOfSeveralQueriesByTime)
+{
+    /// The changes of several queries are merged into one list sorted by time, and a failure keeps its error.
+    const QueryId otherQueryId{2};
+    queryLog->logQueryStatusChange(testQueryId, QueryStatus::Started, testTime);
+    queryLog->logQueryStatusChange(otherQueryId, QueryStatus::Started, testTime + 50ms);
+    queryLog->logQueryStatusChange(testQueryId, QueryStatus::Running, testTime + 100ms);
+    queryLog->logQueryFailure(otherQueryId, Exception{"Test error", 500}, testTime + 150ms);
+
+    const auto changes = queryLog->getChangesBetween(testTime, testTime + 200ms);
+    ASSERT_EQ(changes.size(), 4);
+
+    /// The two queries alternate in the log, so they alternate in the result.
+    EXPECT_EQ(changes.at(0).first, testQueryId);
+    EXPECT_EQ(changes.at(1).first, otherQueryId);
+    EXPECT_EQ(changes.at(2).first, testQueryId);
+    EXPECT_EQ(changes.at(3).first, otherQueryId);
+    EXPECT_EQ(changes.at(3).second.state, QueryStatus::Failed);
+    ASSERT_TRUE(changes.at(3).second.exception.has_value());
+    EXPECT_EQ(changes.at(3).second.exception->code(), 500);
+}
+
+TEST_F(QueryLogTest, ChangesBetweenIsEmptyWithoutChangesInWindow)
+{
+    /// A window without changes is empty, as in a heartbeat where no query changed its state.
+    queryLog->logQueryStatusChange(testQueryId, QueryStatus::Started, testTime);
+
+    EXPECT_TRUE(queryLog->getChangesBetween(testTime + 100ms, testTime + 200ms).empty());
+}
+
 /// NOLINTEND(readability-magic-numbers,bugprone-unchecked-optional-access,misc-include-cleaner)
 }
