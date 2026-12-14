@@ -7,7 +7,7 @@
 Two corpora, each its own chart:
 - UDFBench: the 25 scalar UDFs. Codon (Patched) compile in NES (E178), Numba compile in NES (E152-nes-numba),
   LPython standalone compile (E80), Babelfish query setup + JIT warm-up (E81: setup_ms + (first round - median round)
-  x rows). HiPy was not run on UDFBench.
+  x rows). PyPy: E189 default JIT, setup + (first pass - median pass). HiPy: front end + LingoDB lowering, opt/llc -O3, no query (E192, HiPy runner).
 - Synthetic: the differential test cases, 222 builtins + 80 programs (the Codon bug repros are left out). Coverage:
   status ok or diff (the system compiles the case and runs all rows). Codon (Patched) E154 (PYTHON_COMPAT), Numba E152,
   LPython and Babelfish E85, HiPy (LingoDB HiPy, /data-ssd/lukas/lingodb-hipy/harness/difftests). Compile time, one
@@ -55,8 +55,19 @@ def udfbench():
             seconds["Babelfish"][r["udf"]] = r["setup_ms"] / 1e3 + warmup
     for system, values in seconds.items():
         covered[system] = set(values)
+    # HiPy without a LingoDB query (E192 of the session on claude/peaceful-shannon-b2387e, commit c7168690b5, copied to
+    # E192-hipy_runner.jsonl): HiPy front end (compile.py) + LingoDB lowering, opt -O3, llc -O3; each step its own process
+    for r in rows(os.path.join(HERE, "E192-hipy_runner.jsonl")):
+        if "hipy_ms" in r and "lower_ms" in r:
+            seconds["HiPy"][r["udf"]] = (r["hipy_ms"] + r["lower_ms"]) / 1e3
+    # PyPy (E189, default JIT): time to full speed = setup (imports, UDF module, rows) + (first pass - median pass)
+    for r in rows(os.path.join(RESULTS, "E189", "udfbench-pypy.jsonl")):
+        if "setup_ms" in r:
+            seconds["PyPy"][r["udf"]] = (r["setup_ms"] + r["warmup_extra_ms"]) / 1e3
+    for system, values in seconds.items():
+        covered[system] = set(values)
     universe = set(r["udf"] for r in rows("E81-babelfish.jsonl"))
-    return universe, covered, seconds, ["Codon (Patched)", "Numba", "Babelfish", "LPython"]
+    return universe, covered, seconds, ["Codon (Patched)", "Numba", "Babelfish", "LPython", "HiPy", "PyPy"]
 
 
 def synthetic(forced=False, correct=False):
@@ -215,10 +226,11 @@ def chart(name, title, subtitle, universe, covered, seconds, systems, unit_note,
 
 
 chart("udfbench-coverage-sets", "UDFBench: which UDFs each system compiles, and its compile time on them",
-      "25 UDFBench scalar UDFs. A set holds the UDFs that exactly the marked systems compile. HiPy was not run on UDFBench.",
+      "25 UDFBench scalar UDFs. A set holds the UDFs that exactly the marked systems compile.",
       *udfbench(),
-      "Compile time: Codon (Patched) and Numba inside NES; LPython standalone; Babelfish has no compile step: query setup "
-      "+ JIT warm-up (extra time of the first run).")
+      "Compile time: Codon (Patched) and Numba inside NES; LPython standalone; HiPy front end + LingoDB lowering with "
+      "opt/llc -O3, without a query (5 tool processes);\nBabelfish has no compile step: query setup + JIT warm-up "
+      "(extra time of the first run); PyPy (default JIT): setup + extra time of the first pass.")
 chart("synthetic-coverage-sets", "Synthetic test cases: which cases each system compiles, and its compile time on them",
       "222 builtin cases and 80 UDF programs. A set holds the cases that exactly the marked systems compile and run "
       "to the end (correct or not).",
