@@ -1,0 +1,12 @@
+clean                compile     4068 ms  tiny   0.200 s  x10   1.988 s       11898 ns/row
+cleandate            compile     1504 ms  tiny   0.125 s  x10   1.251 s        2582 ns/row
+filterstopwords      compile     1685 ms  tiny   0.288 s  x10   2.864 s       16990 ns/row
+jaccard              compile     2055 ms  tiny   0.105 s  x10   1.026 s        6128 ns/row
+jpack                compile     1720 ms  tiny   0.253 s  x10   2.540 s        5245 ns/row
+jsoncount            compile     1414 ms  tiny   0.042 s  x10   0.402 s        2398 ns/row
+jsonparse            compile     1551 ms  tiny   0.050 s  x10   0.480 s        2051 ns/row
+jsort                compile     2661 ms  tiny   0.146 s  x10   1.449 s        8673 ns/row
+jsortvalues          compile     2492 ms  tiny   0.157 s  x10   1.569 s        9395 ns/row
+keywords             compile     1681 ms  tiny   0.451 s  x10   4.490 s       26645 ns/row
+addnoise             compile      522 ms  tiny   0.116 s  x10   1.199 s        2485 ns/row
+return code 0
