@@ -191,4 +191,14 @@ WorkerStatus SingleNodeWorker::getWorkerStatus(std::chrono::system_clock::time_p
     return status;
 }
 
+std::vector<std::pair<QueryId, QueryStatusChange>> SingleNodeWorker::getQueryStatusChanges(const std::chrono::system_clock::time_point after, const std::chrono::system_clock::time_point until) const
+{
+    return nodeEngine->getQueryLog()->getChangesBetween(after, until);
+}
+
+std::vector<LocalQueryStatusSnapshot> SingleNodeWorker::getQueryStatuses() const
+{
+    return nodeEngine->getQueryLog()->getStatus();
+}
+
 }

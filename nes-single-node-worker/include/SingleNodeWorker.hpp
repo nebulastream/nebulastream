@@ -74,5 +74,11 @@ public:
     /// Summary structure for query.
     [[nodiscard]] std::expected<LocalQueryStatusSnapshot, Exception> getQueryStatus(QueryId queryId) const noexcept;
     [[nodiscard]] WorkerStatus getWorkerStatus(std::chrono::system_clock::time_point after) const;
+
+    /// The state changes of all queries with a timestamp in [after, until), see QueryLog::getChangesBetween.
+    [[nodiscard]] std::vector<std::pair<QueryId, QueryStatusChange>> getQueryStatusChanges(std::chrono::system_clock::time_point after, std::chrono::system_clock::time_point until) const;
+
+    /// The current state of every query on the worker.
+    [[nodiscard]] std::vector<LocalQueryStatusSnapshot> getQueryStatuses() const;
 };
 }
