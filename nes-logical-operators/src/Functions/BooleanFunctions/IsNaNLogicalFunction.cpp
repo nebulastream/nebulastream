@@ -23,7 +23,6 @@
 #include <DataTypes/DataTypeProvider.hpp>
 #include <Functions/BooleanFunctions/EqualsLogicalFunction.hpp>
 #include <Functions/BooleanFunctions/NegateLogicalFunction.hpp>
-#include <Functions/ConstantValueLogicalFunction.hpp>
 #include <Functions/LogicalFunction.hpp>
 #include <Schema/Field.hpp>
 #include <Schema/Schema.hpp>
@@ -63,16 +62,9 @@ LogicalFunction IsNaNLogicalFunction::withInferredDataType(TypeInferenceContext&
 
     /// NaN is the only value that does not compare equal to itself, so IS NaN desugars into NOT(x = x) and needs no physical
     /// function of its own. Comparing against a NaN constant would not work, as every comparison with NaN is false, NaN = NaN
-    /// included. Integers always compare equal to themselves and thus yield false, as required.
+    /// included. Keep the integer operand too: it can have effects, and nullable integers must propagate NULL.
     /// Unlike ISNULL, IS NaN follows the usual nullability propagation, i.e., NULL IS NaN is NULL. Both Equals and Negate
     /// propagate NULL, so the desugared form keeps that behaviour.
-    if (inferredChild.getDataType().isInteger())
-    {
-        const DataType trueDataType{
-            DataType::Type::BOOLEAN,
-            inferredChild.getDataType().nullable ? DataType::NULLABLE::IS_NULLABLE : DataType::NULLABLE::NOT_NULLABLE};
-        return ConstantValueLogicalFunction{trueDataType, "false"};
-    }
     return NegateLogicalFunction{EqualsLogicalFunction{inferredChild, inferredChild}}.withInferredDataType(context);
 }
 
