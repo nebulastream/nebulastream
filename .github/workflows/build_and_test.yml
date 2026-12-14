@@ -100,6 +100,8 @@ jobs:
             sccache --show-stats --stats-format=json > build/experiment/sccache-stats.json
             cp build/.ninja_log build/experiment/ninja_log
             { nproc; grep -m1 "model name" /proc/cpuinfo; free -g | head -2; } > build/experiment/host
+            echo "=== runner workspace paths in the worker binary ==="
+            find build -name nes-single-node-worker -type f -perm -u+x | head -1 | xargs -r strings | grep -o "github-runners/[a-z0-9-]*" | sort | uniq -c | tee build/experiment/runner-paths || true
             sccache --stop-server
 
       - name: Upload Build Measurements
