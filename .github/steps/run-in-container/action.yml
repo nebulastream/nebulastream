@@ -2,6 +2,8 @@ name: Run Command in Container
 description: |
   Runs script or command directly in a development container. The container is mounted in the current working directory
   and uses the current user. sccache environment variables are forwarded into the container.
+  The Docker socket comes from DOCKER_HOST, if the runner sets it. With a rootless daemon the container runs as root,
+  which is the runner user on the host.
   The command is inserted into a single quoted string, so it must not contain single quotes.
 
 inputs:
@@ -28,12 +30,21 @@ runs:
         while IFS= read -r mount; do
           [ -z "$mount" ] || MOUNT_ARGS+=(-v "$mount")
         done <<< "$ADDITIONAL_MOUNTS"
+        SOCKET="${DOCKER_HOST:-unix:///var/run/docker.sock}"
+        SOCKET="${SOCKET#unix://}"
+        # Root in a rootless container is the runner user on the host. Any other user, also the image's
+        # USER, maps to a subordinate UID that cannot write the workspace.
+        if docker info --format '{{json .SecurityOptions}}' | grep -q 'name=rootless'; then
+          USER_ARGS=(-u 0:0)
+        else
+          USER_ARGS=(-u "$(id -u):$(id -g)" --group-add "$(stat -c '%g' "$SOCKET")")
+        fi
         docker run \
              --pull=never \
-             -v /var/run/docker.sock:/var/run/docker.sock \
-             --group-add "$(stat -c '%g' /var/run/docker.sock)" \
+             -v "$SOCKET:/var/run/docker.sock" \
+             "${USER_ARGS[@]}" \
              "${MOUNT_ARGS[@]}" \
-             -v "$(pwd):$(pwd)" -e "HOME=$(pwd)" --workdir "$(pwd)" -u "$(id -u):$(id -g)" \
+             -v "$(pwd):$(pwd)" -e "HOME=$(pwd)" --workdir "$(pwd)" \
              -e SCCACHE_BUCKET -e SCCACHE_ENDPOINT -e SCCACHE_REGION -e SCCACHE_S3_USE_SSL -e SCCACHE_WEBDAV_ENDPOINT \
              -e SCCACHE_IDLE_TIMEOUT \
              -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
