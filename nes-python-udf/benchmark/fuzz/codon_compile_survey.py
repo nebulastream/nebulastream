@@ -84,7 +84,7 @@ def test_signatures():
                 continue
             if not isinstance(command, list) or "--entrypoint" not in command or "--returns" not in command:
                 continue
-            columns = sorted((int(a.split(":")[1]), a.split(":")[2]) for a in command[1:] if a.startswith("column:"))
+            columns = [(int(a.split(":")[1]), a.split(":")[2]) for a in command[1:] if a.startswith("column:")]  # in --arg order
             entry = command[command.index("--entrypoint") + 1]
             if entry not in found:
                 found[entry] = [{"kind": "scalar", "args": [kind for _, kind in columns],
