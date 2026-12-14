@@ -24,6 +24,9 @@ service WorkerRPCService {
   rpc RequestQueryStatus (QueryStatusRequest) returns (QueryStatusReply) {}
   rpc RequestStatus (WorkerStatusRequest) returns (WorkerStatusResponse) {}
   rpc RequestVersion (google.protobuf.Empty) returns (VersionResponse) {}
+
+  /// The worker answers with its full state first, then with a heartbeat every period and its full state every Nth heartbeat.
+  rpc SubscribeWorkerStatus (SubscribeWorkerStatusRequest) returns (stream WorkerStatusUpdate) {}
 }
 
 message VersionResponse {
@@ -95,4 +98,38 @@ message WorkerStatusResponse {
   uint64 until_unix_timestamp_in_milli_seconds = 4;
   repeated ActiveQuery active_queries = 1;
   repeated TerminatedQuery terminated_queries = 2;
+}
+
+message SubscribeWorkerStatusRequest {}
+
+message QueryStatusChangeEvent {
+  NES.SerializableQueryId query_id = 1;
+  QueryState state = 2;
+  uint64 unix_timestamp_in_milli_seconds = 3;
+  optional Error error = 4; // set when state == Failed
+}
+
+/// The state changes in [after, until). The list is empty when no query changed its state.
+message Heartbeat {
+  uint64 after_unix_timestamp_in_milli_seconds = 1; // = until of the previous update
+  repeated QueryStatusChangeEvent changes = 2;
+}
+
+message QueryInfo {
+  NES.SerializableQueryId query_id = 1;
+  QueryState state = 2;
+  QueryMetrics metrics = 3;
+}
+
+/// The state of every query on the worker at until.
+message FullState {
+  repeated QueryInfo queries = 1;
+}
+
+message WorkerStatusUpdate {
+  uint64 until_unix_timestamp_in_milli_seconds = 1; // state is complete up to here
+  oneof update {
+    Heartbeat heartbeat = 2;
+    FullState full_state = 3;
+  }
 }

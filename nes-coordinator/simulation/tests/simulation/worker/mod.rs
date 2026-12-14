@@ -26,8 +26,8 @@ use controller::worker_client::remote::worker_rpc_service::worker_status_respons
 };
 use controller::worker_client::remote::worker_rpc_service::{
     QueryMetrics, QueryState, QueryStatusReply, QueryStatusRequest, StartQueryReply,
-    StartQueryRequest, StopQueryRequest, VersionResponse, WorkerStatusRequest,
-    WorkerStatusResponse,
+    StartQueryRequest, StopQueryRequest, SubscribeWorkerStatusRequest, VersionResponse, WorkerStatusRequest,
+    WorkerStatusResponse, WorkerStatusUpdate,
 };
 use madsim::buggify::buggify;
 use madsim::rand::{Rng, thread_rng};
@@ -256,5 +256,15 @@ impl WorkerRpcService for WorkerService {
         Ok(Response::new(VersionResponse {
             version: "simulation".to_string(),
         }))
+    }
+
+    type SubscribeWorkerStatusStream = futures::stream::BoxStream<'static, Result<WorkerStatusUpdate, Status>>;
+
+    /// The coordinator does not subscribe yet.
+    async fn subscribe_worker_status(
+        &self,
+        _request: Request<SubscribeWorkerStatusRequest>,
+    ) -> Result<Response<Self::SubscribeWorkerStatusStream>, Status> {
+        Err(Status::unimplemented("subscribe_worker_status"))
     }
 }
