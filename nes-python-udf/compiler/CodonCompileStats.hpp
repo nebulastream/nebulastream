@@ -63,6 +63,8 @@ struct CodonCompileStats
     std::string cacheKey;
     /// The generated source, which the debug information refers to.
     std::string debugSource;
+    /// WIP (E190): counters and sub-timers to explain the phases.
+    std::vector<std::pair<std::string, double>> probes;
 
     void addPhase(std::string name, double milliseconds);
     /// The time of the phase, 0 if the compile did not have it.
@@ -79,6 +81,8 @@ public:
     explicit CodonPhaseClock(CodonCompileStats& stats) : stats(stats), last(std::chrono::steady_clock::now()) { }
 
     void mark(std::string name);
+    /// WIP (E190): restarts the clock without a phase, after a probe.
+    void skip() { last = std::chrono::steady_clock::now(); }
 
 private:
     CodonCompileStats& stats;

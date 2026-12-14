@@ -134,8 +134,14 @@ std::string CodonCompileStats::toJson() const
     {
         out += (i == 0 ? "" : ", ") + jsonString(modulesAddedToBase[i]);
     }
+    out += R"(], "probes": {)";
+    for (size_t i = 0; i < probes.size(); ++i)
+    {
+        out += fmt::format("{}{}: {:.3f}", i == 0 ? "" : ", ", jsonString(probes[i].first), probes[i].second);
+    }
+    out += "}, ";
     out += fmt::format(
-        R"(], "pipeline_bitcode_bytes": {}, "interpreter_bitcode_bytes": {}, "cache_key": {}, "debug_source": {}}})",
+        R"("pipeline_bitcode_bytes": {}, "interpreter_bitcode_bytes": {}, "cache_key": {}, "debug_source": {}}})",
         pipelineBitcodeBytes,
         interpreterBitcodeBytes,
         jsonString(cacheKey),
