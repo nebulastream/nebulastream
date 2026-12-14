@@ -79,7 +79,11 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] == "--child":
         child(sys.argv[2], sys.argv[3], int(sys.argv[4]), float(sys.argv[5]))
         return
-    import run  # run.py: git, reference, same, RANDOM
+    # run.py of this folder (git, reference, same, RANDOM); udfbench_numba has a run.py too, so load it by path
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("babelfish_run", HERE / "run.py")
+    run = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(run)
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--experiment", required=True)
