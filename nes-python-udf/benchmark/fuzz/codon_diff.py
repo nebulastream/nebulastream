@@ -28,7 +28,7 @@ module), crash (the target died on a signal), timeout, reference-error (the modu
 valid).
 
 Usage:
-    codon_diff.py CASE.py|DIR [...] --results FILE [--compiler Codon|Numba|Babelfish|LPython|PyPy][--jobs N] [--rows N] [--seed S] [--build DIR]
+    codon_diff.py CASE.py|DIR [...] --results FILE [--compiler Codon|Numba|Babelfish|LPython|PyPy|GraalPy][--jobs N] [--rows N] [--seed S] [--build DIR]
 """
 
 import argparse
@@ -181,7 +181,12 @@ def run_reference(module_path, entry, types, returns, rows_path, out_path):
     def alarm(*_):
         raise TimeoutError("reference timeout")
 
-    signal.signal(signal.SIGALRM, alarm)
+    try:
+        signal.signal(signal.SIGALRM, alarm)
+        limit_rows = True
+    except PermissionError:
+        # embedded GraalPy (--compiler GraalPy) may not install signal handlers: no limit per row, only the case's --timeout
+        limit_rows = False
     sys.setrecursionlimit(10000)
     with open(rows_path, encoding="utf-8") as rows_file, open(out_path, "w", encoding="utf-8") as out:
         for line in rows_file:
@@ -191,7 +196,8 @@ def run_reference(module_path, entry, types, returns, rows_path, out_path):
                 # The runner declares the arguments NOT NULL: a NULL argument gives NULL without a call.
                 out.write("\\N\n")
                 continue
-            signal.alarm(int(os.environ.get("NES_FUZZ_ROW_TIMEOUT", "5")))
+            if limit_rows:
+                signal.alarm(int(os.environ.get("NES_FUZZ_ROW_TIMEOUT", "5")))
             try:
                 result = function(*row)
                 text = format_result(result, returns)
@@ -202,7 +208,8 @@ def run_reference(module_path, entry, types, returns, rows_path, out_path):
             except Exception as error:  # noqa: BLE001 - every exception is an ERROR row, as in the runner
                 text = "ERROR " + escape(f"{type(error).__name__}: {error}")
             finally:
-                signal.alarm(0)
+                if limit_rows:
+                    signal.alarm(0)
             out.write(text + "\n")
 
 
@@ -506,7 +513,21 @@ def run_pypy(options, header, module, work, rows_tsv, out_path):
     return subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=options.timeout), command
 
 
-TARGETS = {"Codon": run_nes, "Numba": run_nes, "Babelfish": run_babelfish, "LPython": run_lpython, "PyPy": run_pypy}
+def run_graalpy(options, header, module, work, rows_tsv, out_path):
+    """Runs the reference child of this harness in plain GraalPy (graalpy/GraalPyMain.java): the GraalPy and Truffle jars of
+    Babelfish's class path in a polyglot context, without Babelfish's query engine, records and Text type."""
+    babelfish = options.babelfish
+    classpath = ":".join(p for p in open(os.path.join(babelfish, "benchmark/target/classpath.txt")).read().split(":")
+                         if p.endswith(".jar"))
+    command = [options.java, "--sun-misc-unsafe-memory-access=allow", "--enable-native-access=ALL-UNNAMED", "-cp", classpath,
+               os.path.join(os.path.dirname(os.path.abspath(__file__)), "graalpy", "GraalPyMain.java"), os.path.abspath(__file__),
+               "--reference", os.path.join(work, module + ".py"), header["entry"], ",".join(header["args"]), header["returns"],
+               os.path.join(work, "rows.jsonl"), out_path]
+    return subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=options.timeout, cwd=work), command
+
+
+TARGETS = {"Codon": run_nes, "Numba": run_nes, "Babelfish": run_babelfish, "LPython": run_lpython, "PyPy": run_pypy,
+           "GraalPy": run_graalpy}
 
 
 # ------------------------------------------------------------------------------------------------------------------ run
@@ -642,8 +663,8 @@ def main():
     parser.add_argument("--numba-python", default=None, help="Python with Numba (Numba)")
     parser.add_argument("--library-path", action="append", default=[], help="directory of pure-Python libraries (Codon, LIBRARY_PATHS)")
     parser.add_argument("--overlay-path", action="append", default=[], help="directory of overlays for them (Codon, OVERLAY_PATHS)")
-    parser.add_argument("--babelfish", default="/data-ssd/lukas/babelfish", help="Babelfish checkout (Babelfish)")
-    parser.add_argument("--java", default="/home/lukas-ldap.linux/tools/graalvm/bin/java", help="GraalVM 25 java (Babelfish)")
+    parser.add_argument("--babelfish", default="/data-ssd/lukas/babelfish", help="Babelfish checkout (Babelfish, GraalPy: its class path)")
+    parser.add_argument("--java", default="/home/lukas-ldap.linux/tools/graalvm/bin/java", help="GraalVM 25 java (Babelfish, GraalPy)")
     parser.add_argument("--lpython", default=None, help="the lpython binary (LPython)")
     parser.add_argument("--python-compat", type=int, default=1, choices=(0, 1),
                         help="Codon: compile as COMPILER CODON PYTHON_COMPAT (default 1)")
