@@ -1,0 +1,10 @@
+ok               ../../../../../tmp/E184-builtins/b017_s_isascii.py
+ok               ../../../../../tmp/E184-builtins/b027_s_split.py {'known-babelfish-text-ends-at-nul': 3}
+ok               ../../../../../tmp/E184-builtins/b028_s_split_t.py {'known-babelfish-text-ends-at-nul': 3}
+ok               ../../../../../tmp/E184-builtins/b030_s_split_None_n_4.py {'known-babelfish-text-ends-at-nul': 1}
+ok               ../../../../../tmp/E184-builtins/b043_s_count_t.py {'known-babelfish-text-ends-at-nul': 2}
+ok               ../../../../../tmp/E184-builtins/b046_s_count_t_1_n_20.py {'known-babelfish-text-ends-at-nul': 1}
+ok               ../../../../../tmp/E184-builtins/b121_str_x_x.py
+ok               ../../../../../tmp/E184-builtins/b122_str_round_x_2.py
+ok               ../../../../../tmp/E184-builtins/b134_abs_n.py
+{"ok": 9}

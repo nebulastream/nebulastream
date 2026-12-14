@@ -102,7 +102,8 @@ def synthetic(forced=False, correct=False):
         # (first pass - median pass) with --jit threshold=1,function_threshold=1,trace_eagerness=1 (the E184 sample)
         e189 = os.path.join(RESULTS, "E189")
         seconds["Babelfish"] = {}
-        for name in ("synthetic-babelfish-forced.jsonl", "synthetic-babelfish-forced-topup.jsonl"):
+        for name in ("synthetic-babelfish-forced.jsonl", "synthetic-babelfish-forced-topup.jsonl",
+                     "synthetic-babelfish-forced-topup2.jsonl"):
             for r in rows(os.path.join(e189, name)) if os.path.exists(os.path.join(e189, name)) else []:
                 runner = r.get("runner") or {}
                 if r["status"] in ("ok", "diff") and "setup_ms" in runner:
@@ -239,6 +240,6 @@ chart("synthetic-coverage-sets-correct", "Synthetic test cases: which cases each
       *synthetic(forced=True, correct=True),
       "Codon (Patched), Numba: compile in the NES UDF runner; LPython compile; HiPy CREATE FUNCTION + first query in LingoDB. "
       "Babelfish and PyPy: time to full speed with a forced early JIT compile\n(Babelfish: synchronous compile after 100 calls, "
-      "sample of 36 cases; PyPy: --jit threshold=1, about 3.4 s of it is tracing its own start-up code; sample of 78 cases). "
+      "sample of 45 cases; PyPy: --jit threshold=1, about 3.4 s of it is tracing its own start-up code; sample of 78 cases). "
       "n/m: no case of the set in the sample.",
       log=True, min_set=5)
