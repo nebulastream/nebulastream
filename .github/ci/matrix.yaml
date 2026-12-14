@@ -37,7 +37,10 @@
 # adds/overrides flags for one specific profile only (e.g. nightly enabling
 # slower, more thorough test flags). Per-job cmake_flags still win over both.
 
-profiles: [pr, nightly]
+profiles: [pr, nightly, rootless]
+
+# Exclusive profiles only contain the jobs that list them in `profiles`.
+exclusive_profiles: [rootless]
 
 default_cmake_flags:
   ALL_HASHMAP_TESTS: "1"
@@ -56,8 +59,20 @@ runners:
   github-arm64: ubuntu-24.04-arm
   self-hosted-x64: [self-hosted, linux, Build, x64]
   self-hosted-arm64: [self-hosted, linux, Build, arm64]
+  self-hosted-rootless: [self-hosted, bc57-rootless]
 
 jobs:
+  # === Trial of the rootless runner bc57-rootless (exclusive profile) ===
+
+  - name: "{arch} {stdlib} {build_type} rootless (unit+systest+docker)"
+    profiles: [rootless]
+    arch: x64
+    stdlib: libcxx
+    build_type: Benchmark
+    sanitizer: none
+    runner: self-hosted-rootless
+    tests: [unit, systest, docker]
+
   # === Sanitizer builds (RelWithDebInfo, on self-hosted 64-core) ===
 
   - name: "{arch} {stdlib} {build_type} {sanitizer} (unit+systest+docker)"

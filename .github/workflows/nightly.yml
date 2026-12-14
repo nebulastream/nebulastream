@@ -7,6 +7,8 @@ description: |
   volumes and networks a cancelled job leaked. Volumes with the label nes-ci-persist stay.
   Job "leak" imitates a cancelled job: it kills the docker client, the container keeps running.
   Job "clean" then shows the leak, runs the cleanup and checks the result.
+  Job "build-and-test" then runs the x64 libcxx Benchmark build and all its tests on the runner
+  (matrix profile "rootless").
   Start it with: gh workflow run "NES Nightly" --ref ls/ci-docker-isolation
 
 on:
@@ -119,3 +121,19 @@ jobs:
           fi
 
           exit "$failed"
+
+  get-dev-images:
+    uses: ./.github/workflows/get_dev_images.yml
+    secrets: inherit
+    with:
+      head_sha: ${{ github.sha }}
+
+  build-and-test:
+    name: "Run build and test"
+    needs: [ get-dev-images, clean ]
+    uses: ./.github/workflows/build_and_test.yml
+    secrets: inherit
+    with:
+      head_sha: ${{ github.sha }}
+      dev_image_tag: ${{ needs.get-dev-images.outputs.image-tag }}
+      matrix_profile: rootless

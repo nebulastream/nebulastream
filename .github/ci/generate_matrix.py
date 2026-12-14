@@ -138,13 +138,16 @@ def expand_job(job, runners, default_cmake_flags=""):
     return entries
 
 
-def select_profile(job, profile):
+def select_profile(job, profile, exclusive_profiles=()):
     """Return the job as it applies to `profile`, or None if it doesn't apply.
 
     Common fields come first; profile-specific differences are branched in
-    via `overrides[profile]`, shallow-merged on top.
+    via `overrides[profile]`, shallow-merged on top. An exclusive profile
+    only contains the jobs that list it in `profiles`.
     """
     allowed_profiles = job.get("profiles")
+    if allowed_profiles is None and profile in exclusive_profiles:
+        return None
     if allowed_profiles is not None and profile not in allowed_profiles:
         return None
 
@@ -175,7 +178,7 @@ def generate_matrix(config, profile):
         if "arch" not in job:
             continue
 
-        resolved_job = select_profile(job, profile)
+        resolved_job = select_profile(job, profile, config.get("exclusive_profiles", []))
         if resolved_job is None:
             continue
 
