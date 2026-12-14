@@ -129,6 +129,13 @@ corrosion_import_crate(
         FLAGS ${ADDITIONAL_CARGOFLAGS}
 )
 
+# The executables link the Rust crates only through the umbrella crates (RustLibCollection.cmake),
+# and add_cxx_bridge removes the direct link to each crate. Thus no target needs the static library of a workspace crate.
+# Keep the imported targets for the CXX bridges, but do not build the libraries by default.
+foreach (_crate IN LISTS ALL_RUST_CRATES)
+    set_target_properties(cargo-build_${_crate} PROPERTIES EXCLUDE_FROM_ALL TRUE)
+endforeach ()
+
 # Detect the CXX version from the unified workspace so umbrella crates can pin it.
 # Umbrella crates live outside the workspace, so they need an explicit version pin
 # to match the cxxbridge CLI that generated the C++ bridge code.
