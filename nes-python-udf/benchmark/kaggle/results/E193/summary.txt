@@ -1,0 +1,39 @@
+Each UDF alone, cold (new process)
+  frame_axis              1.45 s  stdlib load 0.87 parse + type check 0.16 Codon IR passes 0.11 LLVM IR + link 0.05 LLVM O1 0.13 restore + extend base 0.13 other 0.02
+  player_key              1.67 s  stdlib load 0.86 parse + type check 0.23 Codon IR passes 0.17 LLVM IR + link 0.06 LLVM O1 0.19 restore + extend base 0.13 other 0.04
+  player_key_loop         1.71 s  stdlib load 0.88 parse + type check 0.24 Codon IR passes 0.18 LLVM IR + link 0.06 LLVM O1 0.19 restore + extend base 0.13 other 0.04
+  iso_ms                  1.90 s  stdlib load 0.85 parse + type check 0.29 Codon IR passes 0.23 LLVM IR + link 0.06 LLVM O1 0.29 restore + extend base 0.13 other 0.06
+  hex_bytes               7.29 s  stdlib load 0.86 parse + type check 2.66 Codon IR passes 0.35 LLVM IR + link 0.17 LLVM O1 0.32 restore + extend base 2.86 other 0.07
+  pack_one                7.45 s  stdlib load 0.86 parse + type check 2.67 Codon IR passes 0.43 LLVM IR + link 0.17 LLVM O1 0.37 restore + extend base 2.88 other 0.07
+  pack_add                7.46 s  stdlib load 0.86 parse + type check 2.68 Codon IR passes 0.44 LLVM IR + link 0.17 LLVM O1 0.37 restore + extend base 2.87 other 0.07
+  explode_submission      7.68 s  stdlib load 0.86 parse + type check 2.72 Codon IR passes 0.48 LLVM IR + link 0.18 LLVM O1 0.49 restore + extend base 2.88 other 0.07
+  resize_bicubic          7.74 s  stdlib load 0.85 parse + type check 2.69 Codon IR passes 0.55 LLVM IR + link 0.15 LLVM O1 0.51 restore + extend base 2.87 other 0.11
+  mapper_boxes7           7.76 s  stdlib load 0.85 parse + type check 2.76 Codon IR passes 0.54 LLVM IR + link 0.18 LLVM O1 0.47 restore + extend base 2.88 other 0.08
+  frame_boxes             7.83 s  stdlib load 0.86 parse + type check 2.72 Codon IR passes 0.54 LLVM IR + link 0.18 LLVM O1 0.58 restore + extend base 2.86 other 0.08
+  pack_tracking           8.19 s  stdlib load 0.86 parse + type check 2.81 Codon IR passes 0.63 LLVM IR + link 0.19 LLVM O1 0.74 restore + extend base 2.85 other 0.12
+  draw_boxes              8.56 s  stdlib load 0.86 parse + type check 2.92 Codon IR passes 0.79 LLVM IR + link 0.19 LLVM O1 0.78 restore + extend base 2.89 other 0.13
+  map_size                8.92 s  stdlib load 0.85 parse + type check 2.96 Codon IR passes 0.88 LLVM IR + link 0.19 LLVM O1 1.01 restore + extend base 2.88 other 0.16
+  stage2_hw               9.05 s  stdlib load 0.86 parse + type check 3.00 Codon IR passes 0.92 LLVM IR + link 0.19 LLVM O1 1.04 restore + extend base 2.88 other 0.16
+  helmets7               10.08 s  stdlib load 0.86 parse + type check 3.31 Codon IR passes 1.14 LLVM IR + link 0.25 LLVM O1 1.33 restore + extend base 2.92 other 0.25
+  assign_video           45.50 s  stdlib load 0.87 parse + type check 11.48 Codon IR passes 11.59 LLVM IR + link 1.44 LLVM O1 12.93 restore + extend base 3.43 other 3.76
+  assign_ensemble        46.84 s  stdlib load 0.86 parse + type check 11.56 Codon IR passes 11.89 LLVM IR + link 1.59 LLVM O1 13.35 restore + extend base 3.42 other 4.17
+All UDFs in one process, in the order of the query
+  explode_submission      3.09 s  stdlib load 0.00 parse + type check 0.38 Codon IR passes 0.38 LLVM IR + link 0.42 LLVM O1 0.75 restore + extend base 1.03 other 0.15
+  draw_boxes              3.84 s  stdlib load 0.00 parse + type check 0.55 Codon IR passes 0.58 LLVM IR + link 0.39 LLVM O1 1.00 restore + extend base 1.08 other 0.24
+  frame_boxes             3.42 s  stdlib load 0.00 parse + type check 0.33 Codon IR passes 0.53 LLVM IR + link 0.39 LLVM O1 0.92 restore + extend base 1.09 other 0.17
+  hex_bytes               2.71 s  stdlib load 0.00 parse + type check 0.26 Codon IR passes 0.28 LLVM IR + link 0.36 LLVM O1 0.57 restore + extend base 1.08 other 0.16
+  pack_add                3.08 s  stdlib load 0.00 parse + type check 0.33 Codon IR passes 0.38 LLVM IR + link 0.37 LLVM O1 0.68 restore + extend base 1.15 other 0.17
+  pack_one                3.23 s  stdlib load 0.00 parse + type check 0.43 Codon IR passes 0.38 LLVM IR + link 0.39 LLVM O1 0.72 restore + extend base 1.14 other 0.17
+  assign_ensemble        43.50 s  stdlib load 0.00 parse + type check 9.11 Codon IR passes 11.97 LLVM IR + link 1.70 LLVM O1 13.56 restore + extend base 1.54 other 5.62
+  assign_video           41.68 s  stdlib load 0.00 parse + type check 9.23 Codon IR passes 11.78 LLVM IR + link 1.55 LLVM O1 13.07 restore + extend base 1.47 other 4.58
+  pack_tracking           3.01 s  stdlib load 0.00 parse + type check 0.44 Codon IR passes 0.36 LLVM IR + link 0.32 LLVM O1 0.96 restore + extend base 0.74 other 0.19
+  mapper_boxes7           2.44 s  stdlib load 0.00 parse + type check 0.35 Codon IR passes 0.28 LLVM IR + link 0.30 LLVM O1 0.67 restore + extend base 0.69 other 0.14
+  helmets7                4.56 s  stdlib load 0.00 parse + type check 0.93 Codon IR passes 0.78 LLVM IR + link 0.33 LLVM O1 1.49 restore + extend base 0.69 other 0.33
+  resize_bicubic          1.75 s  stdlib load 0.00 parse + type check 0.31 Codon IR passes 0.26 LLVM IR + link 0.25 LLVM O1 0.71 restore + extend base 0.07 other 0.16
+  map_size                2.97 s  stdlib load 0.00 parse + type check 0.61 Codon IR passes 0.55 LLVM IR + link 0.27 LLVM O1 1.24 restore + extend base 0.07 other 0.23
+  stage2_hw               8.27 s  stdlib load 0.00 parse + type check 3.00 Codon IR passes 0.93 LLVM IR + link 0.19 LLVM O1 1.06 restore + extend base 2.92 other 0.17
+  player_key_loop         0.73 s  stdlib load 0.00 parse + type check 0.23 Codon IR passes 0.18 LLVM IR + link 0.06 LLVM O1 0.19 restore + extend base 0.03 other 0.04
+  player_key              0.70 s  stdlib load 0.00 parse + type check 0.22 Codon IR passes 0.17 LLVM IR + link 0.06 LLVM O1 0.19 restore + extend base 0.03 other 0.04
+  frame_axis              0.46 s  stdlib load 0.00 parse + type check 0.14 Codon IR passes 0.10 LLVM IR + link 0.05 LLVM O1 0.13 restore + extend base 0.02 other 0.01
+  iso_ms                  1.91 s  stdlib load 0.85 parse + type check 0.29 Codon IR passes 0.23 LLVM IR + link 0.06 LLVM O1 0.29 restore + extend base 0.13 other 0.06
+sum alone 197.1 s, sum in order 131.3 s

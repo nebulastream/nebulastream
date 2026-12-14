@@ -30,8 +30,10 @@ GROUPS = [("stdlib load", ["stdlib load"], "#898781"),
 
 
 def load():
-    records = [json.loads(line) for line in open(os.path.join(HERE, "os.environ.get("E193_DATA", "compiles.jsonl")))]
-    return [r for r in records if not r["warmup"]]
+    records = [json.loads(line) for line in open(os.path.join(HERE, os.environ.get("E193_DATA", "compiles.jsonl")))]
+    # all_in_order run 2: from the 12th compile on, other work loaded the machine (load 76 at the end, compiles up to 70 % slower than
+    # runs 0 and 1). So the order uses run 1 only; the isolated tests use runs 1 and 2 (they differ by 0.7 % median).
+    return [r for r in records if not r["warmup"] and not (r["test"] == "all_in_order.test" and r["run"] == 2)]
 
 
 def name_of(record):
