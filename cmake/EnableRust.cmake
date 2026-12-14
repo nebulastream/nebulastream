@@ -126,6 +126,7 @@ corrosion_import_crate(
         CRATES ${_staticlib_crates}
         IMPORTED_CRATES ALL_RUST_CRATES
         CRATE_TYPES staticlib
+        NO_USES_TERMINAL
         FLAGS ${ADDITIONAL_CARGOFLAGS}
 )
 
