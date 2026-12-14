@@ -1,23 +1,20 @@
 #!/bin/bash
-# E185: the 25 UDFBench scalar UDFs in Babelfish (udfbench_babelfish/run.py, no Graal plugins) and in plain GraalPy
-# (graalpy_bench.py: the same GraalPy 25.5.5 jars, no Babelfish), with CPython as a reference, on CPUs 8-15, one after
-# another, each after CPUs 8-15 were quiet for 60 s. Warm-up 10 s (CPython 1 s), 3 timed rounds, best round.
-# Run from the repository root: nes-python-udf/benchmark/results/E185/run.sh
+# E185: the differential cases (cases/diff-compat.cases, 347) in Babelfish and in plain GraalPy (codon_diff.py
+# --compiler GraalPy: the same GraalPy 25.5.5 jars, no Babelfish), at one commit, to see which differences to CPython
+# come from GraalPy and which from Babelfish. Run from the repository root:
+#     nes-python-udf/benchmark/results/E185/run.sh [JOBS]
 set -euo pipefail
-B=nes-python-udf/benchmark
-OUT=$B/results/E185
-SCRATCH=${SCRATCH:-/dev/shm/e185}
-BABELFISH=/data-ssd/lukas/babelfish
-JAVA=/home/lukas-ldap.linux/tools/graalvm/bin/java
+JOBS=${1:-4}
+FUZZ=nes-python-udf/benchmark/fuzz
+OUT=nes-python-udf/benchmark/results/E185
+BUILTINS=$(mktemp -d)
+trap 'rm -rf "$BUILTINS"' EXIT
+python3 -I "$FUZZ/gen_builtins.py" "$BUILTINS" > /dev/null
+mapfile -t diff < <(sed "s#^\$BUILTINS#$BUILTINS#" "$FUZZ/cases/diff-compat.cases")
 git rev-parse --short HEAD > "$OUT/commit.txt"
-rm -f "$B/results/E185-babelfish.jsonl" "$B/results/E185-graalpy.jsonl" "$B/results/E185-cpython.jsonl"
-python3 "$OUT/wait_quiet.py"; uptime > "$OUT/uptime_babelfish.txt"
-taskset -c 8-15 python3 $B/udfbench_babelfish/run.py --experiment E185-babelfish --babelfish $BABELFISH --java $JAVA \
-    --scratch "$SCRATCH/babelfish" --warmup-seconds 10 > "$OUT/babelfish.log" 2>&1
-python3 "$OUT/wait_quiet.py"; uptime > "$OUT/uptime_graalpy.txt"
-taskset -c 8-15 python3 $B/udfbench_babelfish/graalpy_bench.py --experiment E185-graalpy --babelfish $BABELFISH --java $JAVA \
-    --scratch "$SCRATCH/graalpy" --warmup-seconds 10 > "$OUT/graalpy.log" 2>&1
-python3 "$OUT/wait_quiet.py"; uptime > "$OUT/uptime_cpython.txt"
-taskset -c 8-15 python3 $B/udfbench_babelfish/graalpy_bench.py --experiment E185-cpython --babelfish $BABELFISH --java $JAVA \
-    --python /usr/bin/python3 --scratch "$SCRATCH/cpython" --warmup-seconds 1 > "$OUT/cpython.log" 2>&1
-uptime > "$OUT/uptime_end.txt"
+for target in GraalPy Babelfish; do
+    rm -f "$OUT/diff-$target.jsonl"
+    python3 "$FUZZ/codon_diff.py" --compiler "$target" --jobs "$JOBS" --results "$OUT/diff-$target.jsonl" "${diff[@]}" \
+        > "$OUT/run-$target.log" 2>&1
+    tail -n 1 "$OUT/run-$target.log" | sed "s/^/$target: /"
+done

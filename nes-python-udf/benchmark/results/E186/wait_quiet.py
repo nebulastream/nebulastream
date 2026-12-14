@@ -1,7 +1,10 @@
-"""Waits until CPUs 8-15 are less than 10 % busy on average for 60 s in a row (from /proc/stat), then returns."""
+"""Waits until CPUs FIRST-LAST (arguments, default 8 15) are less than 10 % busy on average for 60 s in a row (from
+/proc/stat), then returns."""
+import sys
 import time
 
-CPUS = {f"cpu{i}" for i in range(8, 16)}
+FIRST, LAST = (int(sys.argv[1]), int(sys.argv[2])) if len(sys.argv) > 2 else (8, 15)
+CPUS = {f"cpu{i}" for i in range(FIRST, LAST + 1)}
 
 
 def sample():
