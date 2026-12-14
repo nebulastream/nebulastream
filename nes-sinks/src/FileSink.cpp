@@ -22,10 +22,12 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <unordered_map>
 #include <utility>
 
+#include <Util/Files.hpp>
 #include <Util/Variant.hpp>
 #include <fmt/format.h>
 #include <magic_enum/magic_enum.hpp>
@@ -67,6 +69,16 @@ const ConfigField<std::filesystem::path> FILE_PATH{
 const ConfigField<bool> APPEND{
     Identifier::parse("APPEND"), "A boolean, where TRUE indicates to append to the specified file, and false to overwrite it.", false};
 /// NOLINTEND(bugprone-throwing-static-initialization)
+
+/// A failed write (e.g. ENOSPC) only sets failbit/badbit on the stream.
+/// Without this check the query would complete with an empty or truncated file.
+void throwIfStreamFailed(const std::ofstream& stream, const std::string& filePath, const std::string_view operation)
+{
+    if (stream.fail())
+    {
+        throw CannotWriteToSink("Could not {} output file: filePath={}, error={}", operation, filePath, getErrorMessageFromERRNO());
+    }
+}
 
 }
 
@@ -151,6 +163,7 @@ void FileSink::execute(const TupleBuffer& inputTupleBuffer, PipelineExecutionCon
             element = iterator.getNextElement();
         }
         wlocked->flush();
+        throwIfStreamFailed(*wlocked, outputFilePath, "write to");
     }
 }
 
@@ -158,8 +171,13 @@ void FileSink::stop(PipelineExecutionContext&)
 {
     NES_DEBUG("Closing file sink, filePathOutput={}", outputFilePath);
     const auto stream = outputFileStream.wlock();
+    if (!stream->is_open())
+    {
+        return;
+    }
     stream->flush();
     stream->close();
+    throwIfStreamFailed(*stream, outputFilePath, "flush and close");
 }
 
 }
