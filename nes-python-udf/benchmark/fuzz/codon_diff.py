@@ -429,6 +429,8 @@ def run_babelfish(options, header, module, work, rows_tsv, out_path):
     command = [options.java, "--sun-misc-unsafe-memory-access=allow", "--add-opens=java.base/java.nio=ALL-UNNAMED",
                "--enable-native-access=ALL-UNNAMED", "-cp", classpath, "de.tub.dima.babelfish.port.FuzzCaseRunner", code_path,
                ",".join(header["args"]), rows_tsv, out_path]
+    if options.babelfish_timing:
+        command.append(str(options.babelfish_timing))  # warm-up seconds: FuzzCaseRunner then reports setup and warm-up
     return subprocess.run(command, capture_output=True, text=True, timeout=options.timeout, cwd=work), command
 
 
@@ -463,8 +465,10 @@ def run_lpython(options, header, module, work, rows_tsv, out_path):
     with open(program_path, "w", encoding="utf-8") as file:
         file.write(program)
     obj = os.path.join(work, "udf.o")
+    started = time.monotonic()
     compiled = subprocess.run([options.lpython, "--fast", "-c", program_path, "-o", obj], capture_output=True, text=True,
                               timeout=options.timeout, cwd=work)
+    compile_ms = (time.monotonic() - started) * 1000  # as E80: the lpython compile to an object file
     if compiled.returncode != 0:
         return None, (compiled.stdout + compiled.stderr)[-2000:]
     subprocess.run(["objcopy", "--redefine-sym", "main=lpython_main", obj], check=True)
@@ -494,7 +498,7 @@ def run_lpython(options, header, module, work, rows_tsv, out_path):
             reason = f"signal {-completed.returncode}" if completed.returncode < 0 else f"exit {completed.returncode}"
             file.write("ERROR " + escape(f"LPython {reason}: {completed.stderr.strip()[-120:]}") + "\n")
         first = done + 1
-    result = subprocess.CompletedProcess(command, 0, json.dumps({"aborted_rows": aborted}), stderr)
+    result = subprocess.CompletedProcess(command, 0, json.dumps({"aborted_rows": aborted, "compile_ms": round(compile_ms, 1)}), stderr)
     return result, command
 
 
@@ -575,7 +579,8 @@ def run_case(path, options):
             record.update(status="reject", detail=(completed.stderr or completed.stdout)[-2000:])
             return record
         try:
-            record["runner"] = json.loads(completed.stdout.strip().splitlines()[-1])
+            # the last JSON line: Babelfish prints lines of its own after it ("Dispose Thread main")
+            record["runner"] = json.loads([line for line in completed.stdout.splitlines() if line.startswith("{")][-1])
         except (ValueError, IndexError):
             pass
 
@@ -644,6 +649,9 @@ def main():
     parser.add_argument("--overlay-path", action="append", default=[], help="directory of overlays for them (Codon, OVERLAY_PATHS)")
     parser.add_argument("--babelfish", default="/data-ssd/lukas/babelfish", help="Babelfish checkout (Babelfish)")
     parser.add_argument("--java", default="/home/lukas-ldap.linux/tools/graalvm/bin/java", help="GraalVM 25 java (Babelfish)")
+    parser.add_argument("--babelfish-timing", type=float, default=0,
+                        help="Babelfish: after the result run, warm up for this many seconds and report setup_ms and the "
+                             "first and warm round times (0: no timing)")
     parser.add_argument("--lpython", default=None, help="the lpython binary (LPython)")
     parser.add_argument("--python-compat", type=int, default=1, choices=(0, 1),
                         help="Codon: compile as COMPILER CODON PYTHON_COMPAT (default 1)")
