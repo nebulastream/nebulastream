@@ -28,6 +28,12 @@ for part in $PARTS; do
       opts=(); for o in $TRUFFLE_FORCED; do opts+=("--babelfish-java-opt=$o"); done
       taskset -c 8-15 python3 "$BENCH/fuzz/codon_diff.py" --compiler Babelfish --babelfish-timing 3 --babelfish-trace "${opts[@]}" \
         --jobs 1 --work "$WORK" --results "$HERE/synthetic-babelfish-forced.jsonl" $FORCED_CASES > "$HERE/$part.log" 2>&1 ;;
+    synthetic-babelfish-forced-topup)
+      # up to 4 cases per coverage set with the forced compile (added after the first run, for the coverage-set chart)
+      opts=(); for o in $TRUFFLE_FORCED; do opts+=("--babelfish-java-opt=$o"); done
+      taskset -c 8-15 python3 "$BENCH/fuzz/codon_diff.py" --compiler Babelfish --babelfish-timing 3 --babelfish-trace "${opts[@]}" \
+        --jobs 1 --work "$WORK" --results "$HERE/synthetic-babelfish-forced-topup.jsonl" $(cat "$HERE/babelfish-forced-topup.cases") \
+        > "$HERE/$part.log" 2>&1 ;;
     synthetic-pypy)
       taskset -c 8-15 python3 "$BENCH/fuzz/pypy_jit_cases.py" --warmup 2 --work "$WORK" --results "$HERE/synthetic-pypy.jsonl" \
         $CASES > "$HERE/$part.log" 2>&1 ;;
