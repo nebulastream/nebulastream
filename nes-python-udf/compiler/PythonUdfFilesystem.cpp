@@ -935,6 +935,29 @@ private:
         auto& module = owned.module;
         clock.mark("LLVM IR");
         stats.moduleSizes.push_back(moduleSize("cell", *module));
+        /// PROBE (E196): the functions that Codon emitted for this cell, and which of them the base defines already.
+        struct ProbeFunction
+        {
+            std::string name;
+            bool inBase;
+            bool isPrivate;
+            unsigned instructions;
+        };
+        std::vector<ProbeFunction> probeFunctions;
+        const char* probePath = std::getenv("NES_CODON_REEMIT_PROBE");
+        if (probePath != nullptr)
+        {
+            for (const auto& function : *module)
+            {
+                if (function.isDeclaration())
+                {
+                    continue;
+                }
+                const auto name = function.getName().str();
+                const bool inBase = std::ranges::any_of(baseCellSymbols, [&](const auto& symbols) { return symbols.contains(name); });
+                probeFunctions.push_back({name, inBase, function.hasPrivateLinkage() || function.hasInternalLinkage(), function.getInstructionCount()});
+            }
+        }
         stats.baseBitcodeBytes = baseBitcode.size();
         stats.baseCells = baseInitializers.size();
 
@@ -952,6 +975,21 @@ private:
 
         keepOnlyWhatEntryUses(*module, entrySymbol);
         clock.mark("remove unused");
+        if (probePath != nullptr)
+        {
+            std::ofstream probe(probePath, std::ios::app);
+            probe << "{\"symbol\": \"" << entrySymbol << "\", \"functions\": [";
+            bool first = true;
+            for (const auto& function : probeFunctions)
+            {
+                const auto* kept = module->getFunction(function.name);
+                probe << (first ? "" : ", ") << "[\"" << function.name << "\", " << (function.inBase ? 1 : 0) << ", "
+                      << (function.isPrivate ? 1 : 0) << ", " << function.instructions << ", "
+                      << ((kept != nullptr && !kept->isDeclaration()) ? 1 : 0) << "]";
+                first = false;
+            }
+            probe << "]}\n";
+        }
         stats.moduleSizes.push_back(moduleSize("used", *module));
         /// One O1 run, not Codon's release setting (two O3 runs): Nautilus links the UDF into the pipeline and optimizes it
         /// again with O3. The O1 run shrinks the raw Codon IR first, so that the O3 inlines and folds more; without it, UDFs
