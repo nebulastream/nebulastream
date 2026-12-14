@@ -1,0 +1,15 @@
+# name: E193/iso_ms.test
+# description: E193, cold Codon compile of Kaggle M5 UDFs: iso_ms
+# groups: [PythonUDF]
+
+CREATE LOGICAL SOURCE e193(x INT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR e193 TYPE File;
+ATTACH INLINE
+1
+
+CREATE FUNCTION iso_ms (time VARSIZED NOT NULL) RETURNS UINT64 EXECUTION INLINE ENTRYPOINT 'kaggle_udfs.iso_ms';
+
+SELECT x AS r FROM e193
+INTO file();
+----
+1

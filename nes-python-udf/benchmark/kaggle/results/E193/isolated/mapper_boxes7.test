@@ -1,0 +1,15 @@
+# name: E193/mapper_boxes7.test
+# description: E193, cold Codon compile of Kaggle M5 UDFs: mapper_boxes7
+# groups: [PythonUDF]
+
+CREATE LOGICAL SOURCE e193(x INT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR e193 TYPE File;
+ATTACH INLINE
+1
+
+CREATE FUNCTION mapper_boxes7 (helmets VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.mapper_boxes7';
+
+SELECT x AS r FROM e193
+INTO file();
+----
+1

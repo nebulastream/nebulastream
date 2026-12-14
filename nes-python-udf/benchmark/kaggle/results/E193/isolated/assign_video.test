@@ -1,0 +1,15 @@
+# name: E193/assign_video.test
+# description: E193, cold Codon compile of Kaggle M5 UDFs: assign_video
+# groups: [PythonUDF]
+
+CREATE LOGICAL SOURCE e193(x INT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR e193 TYPE File;
+ATTACH INLINE
+1
+
+CREATE AGGREGATE FUNCTION assign_video (fno UINT64 NOT NULL, view VARSIZED NOT NULL, helmets VARSIZED NOT NULL BYTES, location VARSIZED NOT NULL BYTES, simmat VARSIZED NOT NULL BYTES, teamvec VARSIZED NOT NULL BYTES, tracking VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.assign_video';
+
+SELECT x AS r FROM e193
+INTO file();
+----
+1

@@ -1,0 +1,15 @@
+# name: E193/helmets7.test
+# description: E193, cold Codon compile of Kaggle M5 UDFs: helmets7
+# groups: [PythonUDF]
+
+CREATE LOGICAL SOURCE e193(x INT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR e193 TYPE File;
+ATTACH INLINE
+1
+
+CREATE FUNCTION helmets7 (offsets VARSIZED NOT NULL BYTES, centers VARSIZED NOT NULL BYTES, hw VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.helmets7';
+
+SELECT x AS r FROM e193
+INTO file();
+----
+1

@@ -1,0 +1,15 @@
+# name: E193/pack_add.test
+# description: E193, cold Codon compile of Kaggle M5 UDFs: pack_add
+# groups: [PythonUDF]
+
+CREATE LOGICAL SOURCE e193(x INT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR e193 TYPE File;
+ATTACH INLINE
+1
+
+CREATE FUNCTION pack_add (packed VARSIZED NOT NULL BYTES, data VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.pack_add';
+
+SELECT x AS r FROM e193
+INTO file();
+----
+1

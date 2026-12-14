@@ -1,0 +1,15 @@
+# name: E193/frame_axis.test
+# description: E193, cold Codon compile of Kaggle M5 UDFs: frame_axis
+# groups: [PythonUDF]
+
+CREATE LOGICAL SOURCE e193(x INT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR e193 TYPE File;
+ATTACH INLINE
+1
+
+CREATE FUNCTION frame_axis (t_ms UINT64 NOT NULL, snap_ms UINT64 NOT NULL) RETURNS UINT64 EXECUTION INLINE ENTRYPOINT 'kaggle_udfs.frame_axis';
+
+SELECT x AS r FROM e193
+INTO file();
+----
+1

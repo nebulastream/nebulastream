@@ -1,0 +1,15 @@
+# name: E193/hex_bytes.test
+# description: E193, cold Codon compile of Kaggle M5 UDFs: hex_bytes
+# groups: [PythonUDF]
+
+CREATE LOGICAL SOURCE e193(x INT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR e193 TYPE File;
+ATTACH INLINE
+1
+
+CREATE FUNCTION hex_bytes (data VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.hex_bytes';
+
+SELECT x AS r FROM e193
+INTO file();
+----
+1

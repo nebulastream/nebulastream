@@ -1,0 +1,15 @@
+# name: E193/resize_bicubic.test
+# description: E193, cold Codon compile of Kaggle M5 UDFs: resize_bicubic
+# groups: [PythonUDF]
+
+CREATE LOGICAL SOURCE e193(x INT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR e193 TYPE File;
+ATTACH INLINE
+1
+
+CREATE FUNCTION resize_bicubic (frame VARSIZED NOT NULL BYTES, hw VARSIZED NOT NULL BYTES) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_detection.resize_bicubic';
+
+SELECT x AS r FROM e193
+INTO file();
+----
+1

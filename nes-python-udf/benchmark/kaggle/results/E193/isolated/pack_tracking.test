@@ -1,0 +1,15 @@
+# name: E193/pack_tracking.test
+# description: E193, cold Codon compile of Kaggle M5 UDFs: pack_tracking
+# groups: [PythonUDF]
+
+CREATE LOGICAL SOURCE e193(x INT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR e193 TYPE File;
+ATTACH INLINE
+1
+
+CREATE AGGREGATE FUNCTION pack_tracking (player VARSIZED NOT NULL, x FLOAT64 NOT NULL, y FLOAT64 NOT NULL) RETURNS VARSIZED EXECUTION INLINE ENTRYPOINT 'kaggle_m4.pack_tracking';
+
+SELECT x AS r FROM e193
+INTO file();
+----
+1
