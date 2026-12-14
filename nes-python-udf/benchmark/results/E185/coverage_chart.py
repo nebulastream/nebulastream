@@ -4,7 +4,7 @@
 # ///
 """E185: the share of the 302 differential cases (222 builtins, 80 programs; E85 without the Codon repros) equal to
 CPython, by Python feature area, with plain GraalPy next to Babelfish. Chart 8 of report-charts/coverage_breakdown.py
-(hungry-margulis worktree, not in git) with the column GraalPy added; Babelfish and GraalPy from E185, the others as there.
+(hungry-margulis worktree, not in git) with the columns GraalPy and PyPy added; Babelfish, GraalPy and PyPy (7.3.20, run_pypy.sh) from E185, the others as there.
 
 Run: uv run coverage_chart.py
 """
@@ -22,8 +22,8 @@ import numpy as np
 
 OUT = os.path.dirname(os.path.abspath(__file__))
 BENCH = os.path.abspath(os.path.join(OUT, "..", ".."))
-TARGETS = ["graalpy", "babelfish", "codon111", "codon", "numba", "lpython"]
-NAMES = {"graalpy": "GraalPy", "babelfish": "Babelfish", "codon111": "Codon (Patched)", "codon": "Codon", "numba": "Numba",
+TARGETS = ["graalpy", "babelfish", "pypy", "codon111", "codon", "numba", "lpython"]
+NAMES = {"graalpy": "GraalPy", "pypy": "PyPy", "babelfish": "Babelfish", "codon111": "Codon (Patched)", "codon": "Codon", "numba": "Numba",
          "hipy": "HiPy", "lpython": "LPython"}
 INK, MUTED, GRID = "#0b0b0b", "#52514e", "#e1e0d9"
 
@@ -164,10 +164,10 @@ def load(target):
         e85 = {r["case"].split("/")[-1] for r in load("codon")}
         recs = [json.loads(l) for l in open(os.path.join(BENCH, "results/E111-diff-codon-compat.jsonl"))]
         return [r for r in recs if r["case"].split("/")[-1] in e85]
-    if target in ("graalpy", "babelfish"):
+    if target in ("graalpy", "babelfish", "pypy"):
         # E185: both at one commit; the same 302 case files as E85 (by name), plus 45 newer cases left out here
         e85 = {r["case"].split("/")[-1] for r in load("codon")}
-        file = {"graalpy": "GraalPy", "babelfish": "Babelfish"}[target]
+        file = {"graalpy": "GraalPy", "babelfish": "Babelfish", "pypy": "PyPy"}[target]
         recs = [json.loads(l) for l in open(os.path.join(OUT, f"diff-{file}.jsonl"))]
         return [r for r in recs if r["case"].split("/")[-1] in e85]
     recs = [json.loads(l) for l in open(os.path.join(BENCH, f"results/E85-diff-{target}.jsonl"))]
@@ -190,7 +190,7 @@ for t in TARGETS:
         equal[a][t] += r["status"] == "ok"
 areas = [a for a in area_order if counts[a][TARGETS[0]]]
 mat = np.array([[equal[a][t] / counts[a][t] for t in TARGETS] for a in areas])
-fig, ax = plt.subplots(figsize=(11, 0.5 * len(areas) + 1.6), dpi=200)
+fig, ax = plt.subplots(figsize=(12.5, 0.5 * len(areas) + 1.6), dpi=200)
 im = ax.imshow(mat, cmap="Blues", vmin=0, vmax=1, aspect="auto")
 for i, a in enumerate(areas):
     for j, t in enumerate(TARGETS):
