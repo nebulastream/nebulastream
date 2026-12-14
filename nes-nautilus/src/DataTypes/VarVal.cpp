@@ -15,6 +15,7 @@
 
 #include <concepts>
 #include <cstdint>
+#include <limits>
 #include <ostream>
 #include <string>
 #include <type_traits>
@@ -339,6 +340,134 @@ nautilus::val<std::ostream>& operator<<(nautilus::val<std::ostream>& os, const V
             this->value); \
     }
 
+namespace
+{
+/// Raises the ArithmeticalError at query runtime, also from compiled code
+template <bool IsModulo>
+void raiseDivisorIsZero()
+{
+    nautilus::invoke(+[] { throw ArithmeticalError(IsModulo ? "Can not modulo by zero!" : "Can not divide by zero!"); });
+}
+
+void raiseMinByMinusOne()
+{
+    nautilus::invoke(+[] { throw ArithmeticalError("Can not divide MIN by -1!"); });
+}
+
+/// Non-integer operands (floating point): a zero divisor throws only for nullable operands, as before.
+template <bool IsModulo, typename RHS>
+RHS makeSafeDenominatorNonIntegral(const RHS& rhsVal, const bool nullable, const nautilus::val<bool>& rightIsNull)
+{
+    if (not nullable)
+    {
+        return rhsVal;
+    }
+    const auto isZero = rhsVal == RHS{0};
+    if (isZero and not rightIsNull)
+    {
+        raiseDivisorIsZero<IsModulo>();
+    }
+    return nautilus::select(isZero, RHS{1}, rhsVal);
+}
+
+/// Overflow requires a dividend equal to the minimum of the result type and a divisor of -1.
+/// Integer promotion makes INT8_MIN / -1 representable as an int.
+template <typename LHS, typename RHS>
+constexpr bool canOverflowOnDivision()
+{
+    using LhsBasic = LHS::basic_type;
+    using RhsBasic = RHS::basic_type;
+    using ResultBasic = decltype(std::declval<LHS>() / std::declval<RHS>())::basic_type;
+    return std::is_signed_v<LhsBasic> and std::is_signed_v<RhsBasic> and std::is_signed_v<ResultBasic>
+        and std::numeric_limits<LhsBasic>::min() == std::numeric_limits<ResultBasic>::min();
+}
+
+template <typename LHS, typename RHS>
+nautilus::val<bool> isMinByMinusOne(const LHS& lhsVal, const RHS& rhsVal)
+{
+    using LhsBasic = LHS::basic_type;
+    return lhsVal == LHS{std::numeric_limits<LhsBasic>::min()} and rhsVal == RHS{-1};
+}
+
+/// Integer operands, NOT NULL: throws for a zero divisor and for MIN / -1, otherwise returns the divisor unchanged.
+/// Use 1 as the divisor to return zero without evaluating the undefined C++ expression MIN % -1.
+template <bool IsModulo, typename LHS, typename RHS>
+RHS makeSafeDenominatorIntegral(const LHS& lhsVal, const RHS& rhsVal)
+{
+    if (rhsVal == RHS{0})
+    {
+        raiseDivisorIsZero<IsModulo>();
+    }
+    if constexpr (canOverflowOnDivision<LHS, RHS>())
+    {
+        if constexpr (IsModulo)
+        {
+            return nautilus::select(isMinByMinusOne(lhsVal, rhsVal), RHS{1}, rhsVal);
+        }
+        else if (isMinByMinusOne(lhsVal, rhsVal))
+        {
+            raiseMinByMinusOne();
+        }
+    }
+    return rhsVal;
+}
+
+/// Integer operands, nullable: throws for a non-null zero divisor and for non-null MIN / -1 (MIN % -1 is 0). A NULL operand holds arbitrary raw bits,
+/// so the divisor is replaced by 1 whenever the raw operands would trap, and the (discarded) division can not fault.
+template <bool IsModulo, typename LHS, typename RHS>
+RHS makeSafeDenominatorIntegralNullable(
+    const LHS& lhsVal, const RHS& rhsVal, const nautilus::val<bool>& leftIsNull, const nautilus::val<bool>& rightIsNull)
+{
+    const auto isZero = rhsVal == RHS{0};
+    if (isZero and not rightIsNull)
+    {
+        raiseDivisorIsZero<IsModulo>();
+    }
+    if constexpr (canOverflowOnDivision<LHS, RHS>())
+    {
+        const auto isOverflow = isMinByMinusOne(lhsVal, rhsVal);
+        if constexpr (not IsModulo)
+        {
+            if (isOverflow and not(leftIsNull or rightIsNull))
+            {
+                raiseMinByMinusOne();
+            }
+        }
+        return nautilus::select(isZero or isOverflow, RHS{1}, rhsVal);
+    }
+    else
+    {
+        return nautilus::select(isZero, RHS{1}, rhsVal);
+    }
+}
+
+/// Integer division and remainder trap in hardware (SIGFPE) on a zero divisor and on MIN / -1. A zero divisor and MIN / -1 must surface
+/// as a query error instead of killing the worker, MIN % -1 evaluates to 0. Returns the denominator that is safe to divide by.
+template <bool IsModulo, typename LHS, typename RHS>
+RHS makeSafeDenominator(
+    const LHS& lhsVal,
+    const RHS& rhsVal,
+    const bool nullable,
+    const nautilus::val<bool>& leftIsNull,
+    const nautilus::val<bool>& rightIsNull)
+{
+    using LhsBasic = LHS::basic_type;
+    using RhsBasic = RHS::basic_type;
+    if constexpr (not(std::is_integral_v<LhsBasic> and std::is_integral_v<RhsBasic>))
+    {
+        return makeSafeDenominatorNonIntegral<IsModulo>(rhsVal, nullable, rightIsNull);
+    }
+    else
+    {
+        if (nullable)
+        {
+            return makeSafeDenominatorIntegralNullable<IsModulo>(lhsVal, rhsVal, leftIsNull, rightIsNull);
+        }
+        return makeSafeDenominatorIntegral<IsModulo>(lhsVal, rhsVal);
+    }
+}
+}
+
 /// With div, we might have a problem if we divide by 0 even though the VarVal is null. To handle this special case,
 /// we create a custom method for this and do not use the #define for the other binary operators
 VarVal VarVal::operator/(const VarVal& other) const
@@ -351,20 +480,15 @@ VarVal VarVal::operator/(const VarVal& other) const
         {
             if constexpr (requires(LHS l, RHS r) { l / r; })
             {
+                const auto safeDenominator
+                    = makeSafeDenominator<false>(lhsVal, rhsVal, leftIsNullable or rightIsNullable, leftIsNull, rightIsNull);
                 if (leftIsNullable or rightIsNullable)
                 {
-                    if (rhsVal == RHS{0} and not rightIsNull)
-                    {
-                        nautilus::invoke(+[] { throw ArithmeticalError("Can not divide by zero!"); });
-                    }
-
-                    /// Using safe denominator if it is zero and rhs is null
-                    const auto safeDenominator = nautilus::select(rhsVal == RHS{0}, RHS{1}, rhsVal);
                     using ResultType = decltype(lhsVal / rhsVal);
                     const auto newValue = nautilus::select(leftIsNull or rightIsNull, ResultType{0}, lhsVal / safeDenominator);
                     return VarVal{newValue, true, leftIsNull or rightIsNull};
                 }
-                return VarVal{lhsVal / rhsVal, false, false};
+                return VarVal{lhsVal / safeDenominator, false, false};
             }
             else
             {
@@ -389,20 +513,15 @@ VarVal VarVal::operator%(const VarVal& other) const
         {
             if constexpr (requires(LHS l, RHS r) { l % r; })
             {
+                const auto safeDenominator
+                    = makeSafeDenominator<true>(lhsVal, rhsVal, leftIsNullable or rightIsNullable, leftIsNull, rightIsNull);
                 if (leftIsNullable or rightIsNullable)
                 {
-                    if (rhsVal == RHS{0} and not rightIsNull)
-                    {
-                        nautilus::invoke(+[] { throw ArithmeticalError("Can not modulo by zero!"); });
-                    }
-
-                    /// Using safe denominator if it is zero and rhs is null
-                    const auto safeDenominator = nautilus::select(rhsVal == RHS{0}, RHS{1}, rhsVal);
                     using ResultType = decltype(lhsVal % rhsVal);
                     const auto newValue = nautilus::select(leftIsNull or rightIsNull, ResultType{0}, lhsVal % safeDenominator);
                     return VarVal{newValue, true, leftIsNull or rightIsNull};
                 }
-                return VarVal{lhsVal % rhsVal, false, false};
+                return VarVal{lhsVal % safeDenominator, false, false};
             }
             else
             {
