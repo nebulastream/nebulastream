@@ -93,7 +93,22 @@ def test_signatures():
     return found
 
 
-def build_cases(inventory):
+def parse_signature(path):
+    """entry, args, returns and import paths of a case header, without its inputs."""
+    header = {"import_paths": []}
+    for line in open(path, encoding="utf-8"):
+        match = re.match(r"#\s*codon-fuzz(-[\w-]+)?:\s*(.*)$", line.strip())
+        if match and not match.group(1):
+            header.update(part.partition("=")[::2] for part in match.group(2).split())
+        elif match and match.group(1) == "-import-path":
+            header["import_paths"].append(os.path.join(REPOSITORY, match.group(2).strip()))
+    if not all(key in header for key in ("entry", "args", "returns")):
+        return None
+    header["args"] = header["args"].split(",")
+    return header
+
+
+def build_cases(inventory, extra_import_paths):
     signatures = test_signatures()
     cases = []
     for row in csv.DictReader(open(inventory, encoding="utf-8")):
@@ -104,7 +119,9 @@ def build_cases(inventory):
         header = None
         try:
             header = codon_diff.parse_case(path)
-        except (ValueError, OSError):
+        except OSError:  # an inputs file that prepare.py writes is missing: only the signature matters here
+            header = parse_signature(path)
+        except ValueError:
             pass
         if header:
             case.update(entry=header["entry"], args=header["args"], returns=header["returns"], kind="scalar",
@@ -127,7 +144,8 @@ def build_cases(inventory):
                 chosen = usable[0]
                 case.update(args=chosen["args"], returns=chosen["returns"], kind=chosen["kind"],
                             signature_from=chosen["test"])
-        case["import_paths"] = [os.path.dirname(path)] + case["import_paths"] + \
+        extra = [directory for prefix, directory in extra_import_paths if row["file"].startswith(prefix)]
+        case["import_paths"] = [os.path.dirname(path)] + case["import_paths"] + extra + \
             ([PYUDFS] if path.startswith(PYUDFS) and os.path.dirname(path) != PYUDFS else [])
         cases.append(case)
     return cases
@@ -189,9 +207,12 @@ def main():
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--only", help="regular expression on the uid")
+    parser.add_argument("--extra-import-path", action="append", default=[], metavar="PREFIX=DIR",
+                        help="add DIR to the import paths of the UDFs whose inventory file starts with PREFIX (for example "
+                             "the ml/generated modules of prepare.py, which are not committed)")
     options = parser.parse_args()
     options.runner = os.path.join(os.path.abspath(options.build), "nes-python-udf/benchmark/runner/nes-python-udf-runner")
-    cases = build_cases(options.inventory)
+    cases = build_cases(options.inventory, [tuple(item.split("=", 1)) for item in options.extra_import_path])
     if options.only:
         cases = [case for case in cases if re.search(options.only, case["uid"])]
     counts = {}
