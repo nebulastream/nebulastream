@@ -83,6 +83,20 @@ endif ()
 
 if (SCCACHE_EXECUTABLE)
     message(STATUS "Using sccache: ${SCCACHE_EXECUTABLE}")
+    # SCCACHE_BASEDIRS: remove the source and build directories from the cache keys.
+    # Checkouts at different paths, for example the workspaces of the self-hosted CI runners, then share cache entries.
+    # sccache keeps a path in a quoted macro definition, such as -DDATA_DIR="/path", in the key.
+    # Thus an object that compiles in such a path is cached per checkout.
+    # The Rust builds use the same value (EnableRust.cmake).
+    set(NES_SCCACHE_BASEDIRS "${PROJECT_SOURCE_DIR}")
+    cmake_path(IS_PREFIX PROJECT_SOURCE_DIR "${CMAKE_BINARY_DIR}" NORMALIZE _nes_build_dir_in_source)
+    if (NOT _nes_build_dir_in_source)
+        string(APPEND NES_SCCACHE_BASEDIRS ":${CMAKE_BINARY_DIR}")
+    endif ()
+    if (NOT _NES_CACHE_ENV_PREFIX)
+        set(_NES_CACHE_ENV_PREFIX "${CMAKE_COMMAND};-E;env")
+    endif ()
+    list(APPEND _NES_CACHE_ENV_PREFIX "SCCACHE_BASEDIRS=${NES_SCCACHE_BASEDIRS}")
     set(CMAKE_CXX_COMPILER_LAUNCHER ${_NES_CACHE_ENV_PREFIX} "${SCCACHE_EXECUTABLE}")
     set(CMAKE_C_COMPILER_LAUNCHER ${_NES_CACHE_ENV_PREFIX} "${SCCACHE_EXECUTABLE}")
 elseif (CCACHE_EXECUTABLE)

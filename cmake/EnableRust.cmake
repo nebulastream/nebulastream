@@ -160,16 +160,11 @@ if (NOT "${ADDITIONAL_RUSTFLAGS}" STREQUAL "")
 endif ()
 
 # RUSTC_WRAPPER: compile the Rust crates through sccache.
-# SCCACHE_BASEDIRS: remove the source and build directories from the Rust cache keys.
+# SCCACHE_BASEDIRS: remove the source and build directories from the Rust cache keys (UseCompilerCache.cmake).
 if (USE_BUILD_CACHE AND SCCACHE_EXECUTABLE)
     message(STATUS "Using sccache for Rust: ${SCCACHE_EXECUTABLE}")
     list(APPEND ENV_VARS_LIST "RUSTC_WRAPPER=${SCCACHE_EXECUTABLE}")
-    set(_nes_sccache_basedirs "${PROJECT_SOURCE_DIR}")
-    cmake_path(IS_PREFIX PROJECT_SOURCE_DIR "${CMAKE_BINARY_DIR}" NORMALIZE _nes_build_dir_in_source)
-    if (NOT _nes_build_dir_in_source)
-        string(APPEND _nes_sccache_basedirs ":${CMAKE_BINARY_DIR}")
-    endif ()
-    list(APPEND ENV_VARS_LIST "SCCACHE_BASEDIRS=${_nes_sccache_basedirs}")
+    list(APPEND ENV_VARS_LIST "SCCACHE_BASEDIRS=${NES_SCCACHE_BASEDIRS}")
 endif ()
 
 # The controller crate generates its gRPC code from the proto files at build time.
