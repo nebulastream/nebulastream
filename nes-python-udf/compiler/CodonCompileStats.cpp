@@ -13,7 +13,6 @@
 */
 
 #include <CodonCompileStats.hpp>
-#include <sys/resource.h>
 
 #include <algorithm>
 #include <chrono>
@@ -135,14 +134,8 @@ std::string CodonCompileStats::toJson() const
     {
         out += (i == 0 ? "" : ", ") + jsonString(modulesAddedToBase[i]);
     }
-    out += R"(], "probes": {)";
-    for (size_t i = 0; i < probes.size(); ++i)
-    {
-        out += fmt::format("{}{}: {:.3f}", i == 0 ? "" : ", ", jsonString(probes[i].first), probes[i].second);
-    }
-    out += "}, ";
     out += fmt::format(
-        R"("pipeline_bitcode_bytes": {}, "interpreter_bitcode_bytes": {}, "cache_key": {}, "debug_source": {}}})",
+        R"(], "pipeline_bitcode_bytes": {}, "interpreter_bitcode_bytes": {}, "cache_key": {}, "debug_source": {}}})",
         pipelineBitcodeBytes,
         interpreterBitcodeBytes,
         jsonString(cacheKey),
@@ -150,18 +143,8 @@ std::string CodonCompileStats::toJson() const
     return out;
 }
 
-long CodonPhaseClock::minorFaults()
-{
-    rusage usage{};
-    getrusage(RUSAGE_SELF, &usage);
-    return usage.ru_minflt;
-}
-
 void CodonPhaseClock::mark(std::string name)
 {
-    const auto faults = minorFaults();
-    stats.probes.emplace_back("faults: " + name, faults - lastFaults);
-    lastFaults = faults;
     const auto now = std::chrono::steady_clock::now();
     stats.addPhase(std::move(name), std::chrono::duration<double, std::milli>(now - last).count());
     last = now;

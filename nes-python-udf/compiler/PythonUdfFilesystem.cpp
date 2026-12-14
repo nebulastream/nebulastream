@@ -58,7 +58,6 @@
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/Bitcode/BitcodeReader.h>
 #include <llvm/Bitcode/BitcodeWriter.h>
-#include <llvm/IR/DebugInfo.h>
 #include <llvm/IR/DebugInfoMetadata.h>
 #include <llvm/IR/GlobalVariable.h>
 #include <llvm/IR/IRBuilder.h>
@@ -536,51 +535,6 @@ struct OwnedLlvmModule
 
 /// The state of Codon's type checker and translator, as codon::jit::JITState keeps it (codon/compiler/jit.h, which needs
 /// Codon's JIT engine).
-/// WIP (E190): NES_CODON_DEBUG_INFO=0 turns off the LLVM debug information of Codon UDFs. Codon always emits it, so NES strips
-/// it from each module right after Codon emits it (stdlib, base extensions, UDF cells).
-bool codonDebugInfo()
-{
-    /// NOLINTNEXTLINE(concurrency-mt-unsafe)
-    const char* value = std::getenv("NES_CODON_DEBUG_INFO");
-    return value == nullptr || std::string_view{value} != "0";
-}
-
-/// WIP (E190): sizes of the type checker's cache.
-void probeCache(const codon::ast::Cache& cache, const std::string& prefix, CodonCompileStats& stats)
-{
-    size_t functionRealizations = 0;
-    for (const auto& [name, function] : cache.functions)
-    {
-        functionRealizations += function.realizations.size();
-    }
-    size_t classRealizations = 0;
-    for (const auto& [name, cls] : cache.classes)
-    {
-        classRealizations += cls.realizations.size();
-    }
-    stats.probes.emplace_back(prefix + "functions", cache.functions.size());
-    stats.probes.emplace_back(prefix + "function realizations", functionRealizations);
-    stats.probes.emplace_back(prefix + "classes", cache.classes.size());
-    stats.probes.emplace_back(prefix + "class realizations", classRealizations);
-}
-
-/// WIP (E190): debug information in a module.
-void probeDebugInfo(const llvm::Module& module, const std::string& prefix, CodonCompileStats& stats)
-{
-    llvm::DebugInfoFinder finder;
-    finder.processModule(module);
-    stats.probes.emplace_back(prefix + "compile units", finder.compile_unit_count());
-    stats.probes.emplace_back(prefix + "subprograms", finder.subprogram_count());
-    stats.probes.emplace_back(prefix + "global variables", finder.global_variable_count());
-    stats.probes.emplace_back(prefix + "types", finder.type_count());
-    size_t declarations = 0;
-    for (const auto& function : module)
-    {
-        declarations += function.isDeclaration() ? 1 : 0;
-    }
-    stats.probes.emplace_back(prefix + "declarations", declarations);
-}
-
 class CodonStateSnapshot
 {
 public:
@@ -716,10 +670,6 @@ public:
         initializer->setLinkage(llvm::GlobalValue::ExternalLinkage);
         baseInitializers.push_back(initializer->getName().str());
         baseCellSymbols.push_back(definedSymbols(*stdlib.module));
-        if (!codonDebugInfo())
-        {
-            llvm::StripDebugInfo(*stdlib.module);
-        }
         baseBitcode = writeBitcode(*stdlib.module);
         recordBaseAccesses();
         markBase();
@@ -739,19 +689,9 @@ public:
         cache->fs = filesystem;
 
         /// Restores the state after the stdlib, also when the UDF does not compile.
-        const auto restore = [&](CodonCompileStats* probes = nullptr)
+        const auto restore = [&]
         {
-            const auto start = std::chrono::steady_clock::now();
-            const auto since = [&start] { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(); };
-            if (probes != nullptr)
-            {
-                probeCache(*cache, "restore: cache before ", *probes);
-            }
-            const auto probeStart = since();
-            const auto faultsBefore = CodonPhaseClock::minorFaults();
             snapshot->restore(*cache);
-            const auto cacheDone = since();
-            const auto copyFaults = CodonPhaseClock::minorFaults() - faultsBefore;
             std::vector<codon::ir::Var*> added;
             for (auto* node : *irModule)
             {
@@ -764,28 +704,10 @@ public:
             {
                 irModule->remove(node);
             }
-            const auto nodesDone = since();
-            size_t typesBefore = 0;
-            for (auto type = irModule->types_begin(); type != irModule->types_end(); ++type)
-            {
-                ++typesBefore;
-            }
             /// The IR types are looked up by name, and a type of an earlier UDF would apply to a later one: each UDF defines a
             /// body function of the same name, whose type depends on the UDF.
             /// One pass: removing the types one by one searched the type list for each (7 s for a large UDF).
             irModule->removeTypes([this](const codon::ir::types::Type* type) { return !baseTypes.contains(type->getName()); });
-            if (probes != nullptr)
-            {
-                probes->probes.emplace_back("restore: cache copy ms", cacheDone - probeStart);
-                probes->probes.emplace_back("restore: cache copy faults", copyFaults);
-                probes->probes.emplace_back("restore: remove IR nodes ms", nodesDone - cacheDone);
-                probes->probes.emplace_back("restore: remove types ms", since() - nodesDone);
-                probes->probes.emplace_back("restore: probe ms", probeStart);
-                probes->probes.emplace_back("restore: removed IR nodes", added.size());
-                probes->probes.emplace_back("restore: IR types before", typesBefore);
-                probes->probes.emplace_back("restore: base IR types", baseTypes.size());
-                probeCache(*cache, "restore: cache after ", *probes);
-            }
         };
         CodonCompilationResult result;
         std::set<std::string> newModules;
@@ -797,7 +719,7 @@ public:
             result.fileAccesses = fileAccessList(filesystem->fileAccesses(), baseAccesses, sourcePath);
             newModules = modulesBeyondBase(*filesystem);
             CodonPhaseClock clock{stats};
-            restore(&stats);
+            restore();
             clock.mark("restore");
         }
         catch (...)
@@ -918,10 +840,6 @@ private:
         linkBase(*owned.module, *owned.context, llvm::Linker::Flags::None);
         baseInitializers.push_back(codon::ir::LLVMVisitor::getNameForFunction(cell));
         baseCellSymbols.push_back(std::move(symbols));
-        if (!codonDebugInfo())
-        {
-            llvm::StripDebugInfo(*owned.module);
-        }
         baseBitcode = writeBitcode(*owned.module);
         markBase();
     }
@@ -1002,14 +920,10 @@ private:
         const std::string& entrySymbol,
         CodonCompileStats& stats)
     {
-        probeCache(*compiler->getCache(), "type check: before ", stats);
         CodonPhaseClock clock{stats};
         auto* cell = frontEnd(sourcePath, source);
         auto* cache = compiler->getCache();
         clock.mark("parse + type check");
-        probeCache(*cache, "type check: after ", stats);
-        stats.probes.emplace_back("base IR nodes", baseNodes.size());
-        clock.skip();
 
         runPassesOnNewCode();
         clock.mark("Codon IR passes");
@@ -1020,14 +934,7 @@ private:
         const OwnedLlvmModule owned{compiler->getLLVMVisitor()->takeModule(compiler->getModule())};
         auto& module = owned.module;
         clock.mark("LLVM IR");
-        if (!codonDebugInfo())
-        {
-            llvm::StripDebugInfo(*module);
-            clock.mark("strip all debug info");
-        }
         stats.moduleSizes.push_back(moduleSize("cell", *module));
-        probeDebugInfo(*module, "cell: ", stats);
-        clock.skip();
         stats.baseBitcodeBytes = baseBitcode.size();
         stats.baseCells = baseInitializers.size();
 
@@ -1035,8 +942,6 @@ private:
         linkBase(*module, *owned.context, llvm::Linker::Flags::LinkOnlyNeeded);
         clock.mark("link base");
         stats.moduleSizes.push_back(moduleSize("linked", *module));
-        probeDebugInfo(*module, "linked: ", stats);
-        clock.skip();
         const auto cellName = codon::ir::LLVMVisitor::getNameForFunction(cell);
         const auto needed = neededBaseCells(*module, initializers, cellName, entrySymbol);
         stats.neededBaseCells = needed.size();
@@ -1048,8 +953,6 @@ private:
         keepOnlyWhatEntryUses(*module, entrySymbol);
         clock.mark("remove unused");
         stats.moduleSizes.push_back(moduleSize("used", *module));
-        probeDebugInfo(*module, "used: ", stats);
-        clock.skip();
         /// One O1 run, not Codon's release setting (two O3 runs): Nautilus links the UDF into the pipeline and optimizes it
         /// again with O3. The O1 run shrinks the raw Codon IR first, so that the O3 inlines and folds more; without it, UDFs
         /// that allocate per row lose up to a quarter of their throughput, and two O3 runs are slower than one O1 run
@@ -1057,12 +960,10 @@ private:
         auto optimizationOptions = codon::ir::LLVMOptimizationOptions::release();
         optimizationOptions.level = llvm::OptimizationLevel::O1;
         optimizationOptions.runs = 1;
-        optimizationOptions.preserveDebugInfo = codonDebugInfo();
+        optimizationOptions.preserveDebugInfo = true;
         codon::ir::optimize(module.get(), optimizationOptions);
         clock.mark("LLVM O1");
         stats.moduleSizes.push_back(moduleSize("optimized", *module));
-        probeDebugInfo(*module, "optimized: ", stats);
-        clock.skip();
         stripDeadDebugInfo(*module);
         clock.mark("strip debug info");
         auto bitcode = writeBitcode(*module);

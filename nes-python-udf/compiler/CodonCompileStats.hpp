@@ -63,8 +63,6 @@ struct CodonCompileStats
     std::string cacheKey;
     /// The generated source, which the debug information refers to.
     std::string debugSource;
-    /// WIP (E190): counters and sub-timers to explain the phases.
-    std::vector<std::pair<std::string, double>> probes;
 
     void addPhase(std::string name, double milliseconds);
     /// The time of the phase, 0 if the compile did not have it.
@@ -78,22 +76,13 @@ struct CodonCompileStats
 class CodonPhaseClock
 {
 public:
-    explicit CodonPhaseClock(CodonCompileStats& stats) : stats(stats), last(std::chrono::steady_clock::now()), lastFaults(minorFaults()) { }
-    /// WIP (E190): minor page faults of the process so far.
-    static long minorFaults();
+    explicit CodonPhaseClock(CodonCompileStats& stats) : stats(stats), last(std::chrono::steady_clock::now()) { }
 
     void mark(std::string name);
-    /// WIP (E190): restarts the clock without a phase, after a probe.
-    void skip()
-    {
-        last = std::chrono::steady_clock::now();
-        lastFaults = minorFaults();
-    }
 
 private:
     CodonCompileStats& stats;
     std::chrono::steady_clock::time_point last;
-    long lastFaults;
 };
 
 /// Prints one line of the statistics to stderr and, if worker.python_udf.compile_stats_path is set, appends them to that file as one
