@@ -23,7 +23,7 @@ only), 22 without a signature (helpers, or declared only in generated tests).
 |---|---|---|
 | Third-party library missing | 83 | transformers 26, PIL 9, shapely 7, pandas 4, joblib 4, scipy 3 (scipy.stats), rure 3, onnxruntime 3, h3, jellyfish, pyflink, pulsar, timm 2 each, 14 more with 1 |
 | Static typing | 25 | json values of dynamic type (6), Optional/None-typed containers, user classes in sorted() without >=, overrides without annotations, generic base classes, lists as *args |
-| Stdlib module missing | 21 | urllib.parse 9 (compiles with CPython's library in the urllib trial), tempfile 3, site 2, struct 2, binascii, argparse, xml.etree, difflib, csv |
+| Stdlib module missing | 21 | urllib.parse 9 (4 of them compiled in the urllib trial with CPython's library), tempfile 3, site 2, struct 2, binascii, argparse, xml.etree, difflib, csv |
 | Stdlib function missing | 16 | datetime.strptime 3, format() 2, time.strptime/strftime, str.removeprefix/removesuffix, float.is_integer, dict.fromkeys(k), eval, typing.Iterator, datetime.timezone, os.environ[k]= |
 | Syntax | 10 | `return a, b, *rest` in kaggle_numpy.py (the CPython-only NumPy variant) |
 | torch/scipy shim incomplete | 7 | nes-codon-plugins: Tensor.T/.ndim, max(dim=), to(device=), nn.Identity, F.interpolate, scipy.constants |
