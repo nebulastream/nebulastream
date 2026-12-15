@@ -29,6 +29,9 @@ if [ ! -x /usr/local/bin/in-vm ]; then
     export NES_BATS_COPY_RUNFILES=1
     exec "$@"
 fi
+# The VM has its own Docker daemon. DOCKER_HOST comes from the machine that started Bazel (env_inherit, for local runs)
+# and names that machine's daemon, e.g. a rootless Docker's socket.
+unset DOCKER_HOST
 status=0
 /usr/local/bin/in-vm "$@" || status=$?
 # Under bazel coverage: the profiles that run_bats.sh collected in the VM (TEST_UNDECLARED_OUTPUTS_DIR, which in-vm

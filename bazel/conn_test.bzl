@@ -22,7 +22,7 @@ package (nes-plugins/<Sources|Sinks>/<Name>):
 It runs `conntest run` as it is (bazel/conntest/run_conntest.py), with Bazel's runner image (bazel/conntest: the
 runtime base image with the runner's venv and uv) instead of the development image."""
 
-load("//bazel:bats.bzl", "FIRECRACKER")
+load("//bazel:bats.bzl", "DOCKER_HOST_LOCALLY", "FIRECRACKER")
 load("//bazel:tests.bzl", "sh_test")
 
 HARNESS = "//nes-conn-test:conntest-harness"
@@ -89,7 +89,7 @@ def nes_conn_test(name):
             "//bazel/conntest:run_conntest",
             "//nes-conn-test:runner",
         ] + images,
-        env_inherit = ["DOCKER_HOST"],
+        env_inherit = DOCKER_HOST_LOCALLY,
         exec_properties = FIRECRACKER,
         tags = ["docker", "no-sandbox"],
     )

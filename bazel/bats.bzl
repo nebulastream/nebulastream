@@ -24,6 +24,12 @@ Tests with docker = True start Docker Compose stacks (tag docker), one target pe
   services' images are loaded from Bazel's tarballs, as in the VMs."""
 
 
+# The local Docker daemon of the Docker suites (DOCKER_HOST of the machine that runs Bazel), without the VMs.
+DOCKER_HOST_LOCALLY = select({
+    Label("//bazel:firecracker_enabled"): [],
+    "//conditions:default": ["DOCKER_HOST"],
+})
+
 # The binaries of every bats test (add_e2e_test passes them all).
 BINARIES = {
     "NES_CLI": "//nes-frontend/nebucli:nes-cli",
@@ -139,8 +145,9 @@ def nes_bats_test(name, bats_file, docker = False, jobs = None, flags = ["--verb
             Label("//bazel:firecracker_enabled"): vm_env_all,
             "//conditions:default": local_env,
         }),
-        # The local Docker daemon: no sandbox, so that the test reaches its socket.
-        env_inherit = ["DOCKER_HOST"],
+        # The local Docker daemon: no sandbox, so that the test reaches its socket. Only locally: the VMs have their own
+        # daemon, and the machine's DOCKER_HOST would change the remote actions' cache keys.
+        env_inherit = DOCKER_HOST_LOCALLY,
         data = data + ["//bazel:run_bats.sh"] + vm_images + select({
             Label("//bazel:firecracker_enabled"): [],
             "//conditions:default": [RUNTIME_IMAGE],
