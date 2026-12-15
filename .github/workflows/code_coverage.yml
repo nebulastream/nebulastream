@@ -25,7 +25,7 @@ on:
 jobs:
   build-code-coverage-pr-branch:
     timeout-minutes: 90
-    runs-on: [ self-hosted, linux, Build, "${{matrix.platform}}" ]
+    runs-on: [ self-hosted, linux, rootless, "${{matrix.platform}}" ]
     strategy:
       fail-fast: false
       matrix:
