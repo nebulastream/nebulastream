@@ -20,17 +20,25 @@ use std::{env, fs, process};
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() != 5 {
-        eprintln!("usage: {} <bridge.rs> <header out> <source out> <header include path>", args[0]);
+        eprintln!(
+            "usage: {} <bridge.rs> <header out> <source out> <header include path>",
+            args[0]
+        );
         process::exit(2);
     }
-    let source = fs::read_to_string(&args[1]).unwrap_or_else(|e| fail(&format!("cannot read {}: {e}", args[1])));
-    let tokens: proc_macro2::TokenStream = source.parse().unwrap_or_else(|e| fail(&format!("cannot parse {}: {e:?}", args[1])));
+    let source = fs::read_to_string(&args[1])
+        .unwrap_or_else(|e| fail(&format!("cannot read {}: {e}", args[1])));
+    let tokens: proc_macro2::TokenStream = source
+        .parse()
+        .unwrap_or_else(|e| fail(&format!("cannot parse {}: {e:?}", args[1])));
     let generated = cxx_gen::generate_header_and_cc(tokens, &cxx_gen::Opt::default())
         .unwrap_or_else(|e| fail(&format!("{}: {e}", args[1])));
-    fs::write(&args[2], generated.header).unwrap_or_else(|e| fail(&format!("cannot write {}: {e}", args[2])));
+    fs::write(&args[2], generated.header)
+        .unwrap_or_else(|e| fail(&format!("cannot write {}: {e}", args[2])));
     let mut implementation = format!("#include <{}>\n", args[4]).into_bytes();
     implementation.extend(generated.implementation);
-    fs::write(&args[3], implementation).unwrap_or_else(|e| fail(&format!("cannot write {}: {e}", args[3])));
+    fs::write(&args[3], implementation)
+        .unwrap_or_else(|e| fail(&format!("cannot write {}: {e}", args[3])));
 }
 
 fn fail(message: &str) -> ! {

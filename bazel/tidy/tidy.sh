@@ -9,6 +9,7 @@
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
+# limitations under the License.
 
 # bazel/tools/tidy.py in the checkout (//:tidy): bazel run //:tidy -- [--diff [BASE]] [--fix] [-- <bazel build flags>].
 # bazel run starts this after the command has finished, so tidy.py can run bazel itself.

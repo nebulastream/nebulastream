@@ -1,4 +1,3 @@
-load("//bazel:tests.bzl", "sh_test")
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -22,6 +21,8 @@ Tests with docker = True start Docker Compose stacks (tag docker), one target pe
   (VM_CPUS, VM_MEMORY_MIB).
 - otherwise with the Docker daemon of the machine (DOCKER_HOST, if set), without a sandbox: the runtime image and the
   services' images are loaded from Bazel's tarballs, as in the VMs."""
+
+load("//bazel:tests.bzl", "sh_test")
 
 
 # The local Docker daemon of the Docker suites (DOCKER_HOST of the machine that runs Bazel), without the VMs.

@@ -9,6 +9,7 @@
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
+# limitations under the License.
 
 # scripts/format.sh with the tools of the build (//:format): clang-format 22 of the LLVM toolchain, rustfmt of the Rust
 # toolchain and the hermetic Python, instead of the host's. In the checkout:

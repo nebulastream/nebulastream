@@ -9,6 +9,7 @@
 # distributed under the License is distributed on an "AS IS" BASIS,
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
+# limitations under the License.
 
 # One clang-tidy run of bazel/tidy/tidy.bzl: run_clang_tidy.sh <clang-tidy> <.clang-tidy> <source> <fixes> <log> <flags>.
 # Writes every finding to <fixes> (YAML, empty if none) and the output to <log>; findings do not fail the action.
