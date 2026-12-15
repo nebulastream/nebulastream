@@ -12,12 +12,10 @@
     limitations under the License.
 */
 
-#include "../include/StatusUpdateSerialization.hpp"
 #include <StatusUpdateSerialization.hpp>
 
 #include <chrono>
 #include <cstdint>
-#include <utility>
 #include <vector>
 #include <Identifiers/Identifiers.hpp>
 #include <Listeners/QueryLog.hpp>
@@ -62,22 +60,25 @@ Error serializeError(const Exception& exception)
 WorkerStatusUpdate serializeHeartbeat(
     const std::chrono::system_clock::time_point after,
     const std::chrono::system_clock::time_point until,
-    const std::vector<std::pair<QueryId, QueryStatusChange>>& changes)
+    const QueryLog::QueryStatusLog& changes)
 {
     WorkerStatusUpdate update;
     update.set_until_unix_timestamp_in_milli_seconds(toUnixMillis(until));
     /// mutable_heartbeat() selects the heartbeat in the oneof, also when there are no changes.
     auto* heartbeat = update.mutable_heartbeat();
     heartbeat->set_after_unix_timestamp_in_milli_seconds(toUnixMillis(after));
-    for (const auto& [queryId, change] : changes)
+    for (const auto& [queryId, queryChanges] : changes)
     {
-        auto* event = heartbeat->add_changes();
-        *event->mutable_query_id() = QueryPlanSerializationUtil::serializeQueryId(queryId);
-        event->set_state(toProto(change.state));
-        event->set_unix_timestamp_in_milli_seconds(toUnixMillis(change.timestamp));
-        if (change.exception.has_value())
+        for (const auto& change : queryChanges)
         {
-            *event->mutable_error() = serializeError(change.exception.value());
+            auto* event = heartbeat->add_changes();
+            *event->mutable_query_id() = QueryPlanSerializationUtil::serializeQueryId(queryId);
+            event->set_state(toProto(change.state));
+            event->set_unix_timestamp_in_milli_seconds(toUnixMillis(change.timestamp));
+            if (change.exception.has_value())
+            {
+                *event->mutable_error() = serializeError(change.exception.value());
+            }
         }
     }
     return update;

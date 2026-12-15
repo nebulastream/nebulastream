@@ -30,7 +30,7 @@ namespace NES
 [[nodiscard]] WorkerStatusUpdate serializeHeartbeat(
     std::chrono::system_clock::time_point after,
     std::chrono::system_clock::time_point until,
-    const std::vector<std::pair<QueryId, QueryStatusChange>>& changes);
+    const QueryLog::QueryStatusLog& changes);
 
 /// Fills update with the full state: the state of every query on the worker at until.
 [[nodiscard]] WorkerStatusUpdate serializeFullState(
