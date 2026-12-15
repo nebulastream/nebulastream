@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <string>
@@ -26,10 +27,12 @@
 #include <Identifiers/NESStrongType.hpp>
 #include <Identifiers/NESStrongTypeFormat.hpp>
 #include <Listeners/QueryLog.hpp>
+#include <Listeners/SystemEventListener.hpp>
 #include <Plans/LogicalPlan.hpp>
-#include <Runtime/NodeEngineBuilder.hpp>
+#include <Runtime/Allocator/NesDefaultMemoryAllocator.hpp>
+#include <Runtime/BufferManager.hpp>
+#include <Sources/SourceProvider.hpp>
 
-#include <Util/DumpMode.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
 #include <Util/PlanRenderer.hpp>
@@ -39,9 +42,11 @@
 #include <fmt/format.h>
 #include <CompositeStatisticListener.hpp>
 #include <ErrorHandling.hpp>
+#include <ExecutableQueryPlan.hpp>
 #include <GoogleEventTracePrinter.hpp>
 #include <NetworkOptions.hpp>
 #include <QueryCompiler.hpp>
+#include <QueryEngine.hpp>
 #include <QueryStatus.hpp>
 #include <SingleNodeWorkerConfiguration.hpp>
 #include <WorkerStatus.hpp>
@@ -52,12 +57,18 @@ extern void initNetworkServices(const std::string& connectionAddr, const NES::Ho
 namespace NES
 {
 
-SingleNodeWorker::~SingleNodeWorker() = default;
-SingleNodeWorker::SingleNodeWorker(SingleNodeWorker&& other) noexcept = default;
-SingleNodeWorker& SingleNodeWorker::operator=(SingleNodeWorker&& other) noexcept = default;
+SingleNodeWorker::~SingleNodeWorker()
+{
+    queryEngine = nullptr;
+    sourceProvider = nullptr;
+    /// A leaked buffer keeps the manager alive, so its destructor alone cannot detect leaks.
+    bufferManager->destroy();
+}
 
 SingleNodeWorker::SingleNodeWorker(const SingleNodeWorkerConfiguration& configuration, const Host& host)
-    : listener(std::make_shared<CompositeStatisticListener>()), configuration(configuration)
+    : listener{std::make_shared<CompositeStatisticListener>()}
+    , compiler{configuration.workerConfiguration.defaultQueryExecution}
+    , dumpMode{configuration.workerConfiguration.dumpQueryCompilationIR, configuration.workerConfiguration.dumpGraph}
 {
     NES_INFO("Starting SingleNodeWorker {}", host.getRawValue());
     if (configuration.enableGoogleEventTrace)
@@ -68,12 +79,21 @@ SingleNodeWorker::SingleNodeWorker(const SingleNodeWorkerConfiguration& configur
         listener->addListener(googleTracePrinter);
     }
 
-    nodeEngine = NodeEngineBuilder(configuration.workerConfiguration, copyPtr(listener)).build(host);
-    compiler = std::make_unique<QueryCompilation::QueryCompiler>(configuration.workerConfiguration.defaultQueryExecution);
+    const auto& workerConfig = configuration.workerConfiguration;
+    bufferManager = BufferManager::create(
+        workerConfig.totalMemoryInBytes,
+        workerConfig.unpooledMemoryFraction,
+        BufferAlignment{static_cast<uint32_t>(workerConfig.bufferAlignmentInBytes)},
+        static_cast<uint32_t>(workerConfig.defaultQueryExecution.operatorBufferSize),
+        std::make_shared<NesDefaultMemoryAllocator>());
+    queryLog = std::make_shared<QueryLog>();
+    sourceProvider = std::make_unique<SourceProvider>(workerConfig.defaultMaxInflightBuffers, copyPtr(bufferManager));
+    queryEngine
+        = std::make_unique<QueryEngine>(workerConfig.queryEngine, copyPtr(listener), copyPtr(queryLog), copyPtr(bufferManager), host);
 
     if (!configuration.dataAddress.empty())
     {
-        const auto& networkConfig = configuration.workerConfiguration.network;
+        const auto& networkConfig = workerConfig.network;
         initNetworkServices(
             configuration.dataAddress,
             host,
@@ -91,41 +111,41 @@ std::expected<QueryId, Exception> SingleNodeWorker::startQuery(LogicalPlan plan)
 {
     CPPTRACE_TRY
     {
-        if (plan.getQueryId() == INVALID_QUERY_ID)
+        const auto queryId = plan.getQueryId();
+        if (queryId == INVALID_QUERY_ID)
         {
             throw QueryInvalid("Plan must have a valid QueryId");
         }
 
-        const auto queryId = plan.getQueryId();
-        const LogContext context("queryId", queryId);
+        const LogContext context{"queryId", queryId};
 
         /// A coordinator repeats a start when the reply was lost.
         /// A start with a known query id is rejected, so the worker never runs two instances of one query.
         /// The query log gets its first entry before compilation, so this also holds for a request that arrives during compilation.
-        if (not nodeEngine->getQueryLog()->registerQuery(queryId, std::chrono::system_clock::now()))
+        if (not queryLog->registerQuery(queryId, std::chrono::system_clock::now()))
         {
             throw QueryAlreadyRegistered("{}", queryId);
         }
         /// A query that could not be compiled or handed to the engine was never started, so a later start may try again.
         SCOPE_FAIL
         {
-            nodeEngine->getQueryLog()->removeQuery(queryId);
+            queryLog->removeQuery(queryId);
         };
 
         const auto planStr = explain(plan, ExplainVerbosity::Debug);
         NES_INFO("Registering query {} with plan:\n{}", queryId, planStr);
         listener->onEvent(SubmitQuerySystemEvent{queryId, planStr});
-        const DumpMode dumpMode(configuration.workerConfiguration.dumpQueryCompilationIR, configuration.workerConfiguration.dumpGraph);
-        auto request = std::make_unique<QueryCompilation::QueryCompilationRequest>(plan);
+        auto request = std::make_unique<QueryCompilation::QueryCompilationRequest>(std::move(plan));
         request->dumpCompilationResult = dumpMode;
-        auto result = compiler->compileQuery(std::move(request));
+        const auto result = compiler.compileQuery(std::move(request));
         INVARIANT(result, "expected successful query compilation or exception, but got nothing");
-        nodeEngine->startQuery(queryId, std::move(result));
-        return plan.getQueryId();
+        listener->onEvent(StartQuerySystemEvent{queryId});
+        queryEngine->start(ExecutableQueryPlan::instantiate(*result, *sourceProvider));
+        return queryId;
     }
     CPPTRACE_CATCH(...)
     {
-        return std::unexpected(wrapExternalException());
+        return std::unexpected{wrapExternalException()};
     }
     std::unreachable();
 }
@@ -135,7 +155,9 @@ std::expected<void, Exception> SingleNodeWorker::stopQuery(QueryId queryId) noex
     CPPTRACE_TRY
     {
         PRECONDITION(queryId != INVALID_QUERY_ID, "QueryId must be not invalid!");
-        nodeEngine->stopQuery(queryId);
+        NES_INFO("Stop {}", queryId);
+        listener->onEvent(StopQuerySystemEvent{queryId});
+        queryEngine->stop(queryId);
         return {};
     }
     CPPTRACE_CATCH(...)
@@ -149,7 +171,7 @@ std::expected<LocalQueryStatusSnapshot, Exception> SingleNodeWorker::getQuerySta
 {
     CPPTRACE_TRY
     {
-        auto status = nodeEngine->getQueryLog()->getQueryStatus(queryId);
+        auto status = queryLog->getQueryStatus(queryId);
         if (not status.has_value())
         {
             return std::unexpected{QueryNotFound("{}", queryId)};
@@ -158,7 +180,7 @@ std::expected<LocalQueryStatusSnapshot, Exception> SingleNodeWorker::getQuerySta
     }
     CPPTRACE_CATCH(...)
     {
-        return std::unexpected(wrapExternalException());
+        return std::unexpected{wrapExternalException()};
     }
     std::unreachable();
 }
@@ -168,7 +190,7 @@ WorkerStatus SingleNodeWorker::getWorkerStatus(std::chrono::system_clock::time_p
     /// Take `until` before the snapshots, so that the next status lists a query that terminates in between.
     const auto until = std::chrono::system_clock::now();
     WorkerStatus status{.after = after, .until = until, .activeQueries = {}, .terminatedQueries = {}};
-    for (const auto& [queryId, state, metrics] : nodeEngine->getQueryLog()->getStatus())
+    for (const auto& [queryId, state, metrics] : queryLog->getStatus())
     {
         switch (state)
         {
