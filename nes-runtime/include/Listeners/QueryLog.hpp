@@ -69,7 +69,6 @@ struct QueryLog : AbstractQueryStatusListener
     void removeQuery(const QueryId& queryId);
 
     [[nodiscard]] std::optional<Log> getLogForQuery(QueryId queryId) const;
-    [[nodiscard]] std::optional<LocalQueryStatusSnapshot> getQueryStatus(const QueryId& queryId) const;
 
     [[nodiscard]] std::vector<LocalQueryStatusSnapshot> getStatus() const;
 

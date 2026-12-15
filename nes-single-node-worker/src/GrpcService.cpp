@@ -21,7 +21,6 @@
 #include <utility>
 #include <Identifiers/Identifiers.hpp>
 #include <Plans/LogicalPlan.hpp>
-#include <QueryStatus.hpp>
 
 #include <Serialization/QueryPlanSerializationUtil.hpp>
 #include <cpptrace/basic.hpp>
@@ -154,66 +153,13 @@ grpc::Status GRPCServer::StopQuery(grpc::ServerContext* context, const StopQuery
         context);
 }
 
-/// The reply holds the state as the proto enum, and the cast below relies on both enums having the same numbering.
-static_assert(static_cast<int>(QueryStatus::Registered) == static_cast<int>(::QueryState::Registered));
-static_assert(static_cast<int>(QueryStatus::Started) == static_cast<int>(::QueryState::Started));
-static_assert(static_cast<int>(QueryStatus::Running) == static_cast<int>(::QueryState::Running));
-static_assert(static_cast<int>(QueryStatus::Stopped) == static_cast<int>(::QueryState::Stopped));
-static_assert(static_cast<int>(QueryStatus::Failed) == static_cast<int>(::QueryState::Failed));
-
-grpc::Status GRPCServer::RequestQueryStatus(grpc::ServerContext* context, const QueryStatusRequest* request, QueryStatusReply* reply)
-{
-    return tryWithDefaultHandling(
-        [&]
-        {
-            const auto queryId = QueryPlanSerializationUtil::deserializeQueryId(request->queryid());
-            *reply->mutable_queryid() = QueryPlanSerializationUtil::serializeQueryId(queryId);
-            if (const auto queryStatus = delegate.getQueryStatus(queryId); queryStatus.has_value())
-            {
-                const auto& [start, running, stop, error] = queryStatus->metrics;
-                reply->set_state(static_cast<::QueryState>(queryStatus->state));
-
-                if (start.has_value())
-                {
-                    reply->mutable_metrics()->set_startunixtimeinms(
-                        std::chrono::duration_cast<std::chrono::milliseconds>(start->time_since_epoch()).count());
-                }
-
-                if (running.has_value())
-                {
-                    reply->mutable_metrics()->set_runningunixtimeinms(
-                        std::chrono::duration_cast<std::chrono::milliseconds>(running->time_since_epoch()).count());
-                }
-
-                if (stop.has_value())
-                {
-                    reply->mutable_metrics()->set_stopunixtimeinms(
-                        std::chrono::duration_cast<std::chrono::milliseconds>(stop->time_since_epoch()).count());
-                }
-
-                if (error.has_value())
-                {
-                    auto* errorProto = reply->mutable_metrics()->mutable_error();
-                    errorProto->set_message(error->what());
-                    errorProto->set_stacktrace(error->trace().to_string());
-                    errorProto->set_code(error->code());
-                    errorProto->set_location(
-                        std::string{error->where()->filename} + ":" + std::to_string(error->where()->line.value_or(0)));
-                }
-                return grpc::Status::OK;
-            }
-            return grpc::Status{grpc::NOT_FOUND, "Query does not exist"};
-        },
-        context);
-}
-
 grpc::Status GRPCServer::RequestStatus(grpc::ServerContext* context, const WorkerStatusRequest* request, WorkerStatusResponse* response)
 {
     return tryWithDefaultHandling(
         [&]
         {
-            const auto status = delegate.getWorkerStatus(
-                std::chrono::system_clock::time_point(std::chrono::milliseconds(request->after_unix_timestamp_in_milli_seconds())));
+            const auto status = delegate.getStatus(
+                std::chrono::system_clock::time_point{std::chrono::milliseconds{request->after_unix_timestamp_in_milli_seconds()}});
 
             serializeWorkerStatus(status, response);
 
