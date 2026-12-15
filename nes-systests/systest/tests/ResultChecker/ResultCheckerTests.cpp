@@ -37,6 +37,7 @@
 #include <Util/Logger/LogLevel.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
 #include <BaseUnitTest.hpp>
+#include <SystestTestData.hpp>
 
 namespace NES
 {
@@ -190,7 +191,7 @@ TEST_F(ResultCheckerTest, ExplainRegexAssertionsFromDummyMatchActualOutput)
     parser.registerOnResultTuplesCallback([&](std::vector<std::string>&& resultTuples, SystestQueryId)
                                           { expectedResultLines = std::move(resultTuples); });
 
-    static constexpr std::string_view Filename = SYSTEST_DATA_DIR "regex_explain.dummy";
+    const std::string Filename = systestTestData("regex_explain.dummy");
     parser.loadString(readTestFile(Filename));
     ASSERT_NO_THROW(parser.parse());
 

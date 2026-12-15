@@ -28,6 +28,7 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#include <TestPaths.hpp>
 
 #include <Configurations/Util.hpp>
 #include <DataTypes/UnboundField.hpp>
@@ -203,7 +204,7 @@ public:
                 | std::views::transform([](const auto& name) { return Identifier::parse(fmt::format("\"{}\"", name)); })
                 | std::ranges::to<std::vector>());
 
-        const auto testDirPath = std::filesystem::path(INPUT_FORMATTER_TEST_DATA) / testConfig.fileEnding;
+        const auto testDirPath = NES::Testing::sourcePath("nes-input-formatters/tests/UnitTests/testdata") / testConfig.fileEnding;
         const auto testFilePath = [](const TestFile& currentTestFile, const std::filesystem::path& testDirPath, std::string_view fileEnding)
         {
             if (const auto testFilePath = findFileByName(currentTestFile.fileName, testDirPath))
@@ -279,12 +280,12 @@ public:
         /// Load expected results and compare to actual results
         if constexpr (WriteExpectedResultsFile)
         {
-            const auto tmpExpectedResultsPath
-                = std::filesystem::path(INPUT_FORMATTER_TMP_RESULT_DATA) / std::format("Expected/{}.nes", setupResult.currentTestFileName);
+            const auto tmpExpectedResultsPath = NES::Testing::binaryPath("nes-input-formatters/tests/UnitTests/results")
+                / std::format("Expected/{}.nes", setupResult.currentTestFileName);
             writeTupleBuffersToFile(resultBufferVec, setupResult.schema, tmpExpectedResultsPath, varSizedFieldOffsets);
         }
-        const auto expectedResultsPath
-            = std::filesystem::path(INPUT_FORMATTER_TEST_DATA) / std::format("Expected/{}.nes", setupResult.currentTestFileName);
+        const auto expectedResultsPath = NES::Testing::sourcePath("nes-input-formatters/tests/UnitTests/testdata")
+            / std::format("Expected/{}.nes", setupResult.currentTestFileName);
         auto expectedBuffers = loadTupleBuffersFromFile(testBufferManager, setupResult.schema, expectedResultsPath, varSizedFieldOffsets);
         return InputFormatterTestUtil::compareTestTupleBuffersOrderSensitive(resultBufferVec, expectedBuffers, setupResult.schema);
     }

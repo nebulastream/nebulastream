@@ -17,7 +17,7 @@ function(add_nes_test_systest)
     target_include_directories(${TARGET_NAME}
             PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../private>
             PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
-    target_compile_definitions(${TARGET_NAME} PRIVATE SYSTEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/testdata/")
+    # Test data paths come from systestTestData() (SystestTestData.hpp), not from a compile definition.
 endfunction()
 
 add_nes_test_systest(systest-test-discovery-test

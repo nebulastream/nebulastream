@@ -55,6 +55,7 @@
 #include <ErrorHandling.hpp>
 #include <QueryOptimizerConfiguration.hpp>
 #include <SingleNodeWorkerConfiguration.hpp>
+#include <SystestPaths.hpp>
 
 /// Readers for the topology file, used through `as<NES::ClusterConfiguration>()`.
 /// They throw instead of returning false, because the conversion error of yaml-cpp does not contain the key.
@@ -177,13 +178,14 @@ void parseArgumentsOrExit(ArgumentParser& program, const int argc, const char** 
 
 void configureArgumentParser(ArgumentParser& program)
 {
-    const auto defaultDisableConfigPath = std::string{TEST_CONFIGURATION_DIR} + "/systest-disable.yaml";
+    const auto defaultDisableConfigPath = NES::SystestPaths::configurationDir() + "/systest-disable.yaml";
 
     program.add_argument("-t", "--testLocations")
         .help(
             "directly specified test files, directories, or multiple locations to discover test files in. "
             "If a directory is given, all .test files are discovered recursively. "
-            "Use 'path/to/testfile:testnumber' to run a specific test by testnumber within a file. Default: " TEST_DISCOVER_DIR)
+            "Use 'path/to/testfile:testnumber' to run a specific test by testnumber within a file. Default: "
+            + NES::SystestPaths::testDiscoverDir())
         .nargs(argparse::nargs_pattern::any);
     program.add_argument("-g", "--groups").help("run specific test groups").nargs(argparse::nargs_pattern::at_least_one);
     program.add_argument("-e", "--exclude-groups")
@@ -201,12 +203,14 @@ void configureArgumentParser(ArgumentParser& program)
     program.add_argument("--testRoot")
         .help(
             "the directory that test names, and the names of their sources and sinks, are relative to; without -t, tests are "
-            "discovered in it. Default: " TEST_DISCOVER_DIR);
+            "discovered in it. Default: "
+            + NES::SystestPaths::testDiscoverDir());
     program.add_argument("-w", "--workerConfig").help("load worker config file (.yaml)");
     program.add_argument("-q", "--queryCompilerConfig").help("load query compiler config file (.yaml)");
     program.add_argument("--workingDir")
         .help(
-            "change the working directory. This directory contains source and result files. Default: " PATH_TO_BINARY_DIR "/nes-systests/");
+            "change the working directory. This directory contains source and result files. Default: " + NES::SystestPaths::binaryDir()
+            + "/nes-systests/");
     program.add_argument("-r", "--remote").flag().help("use the remote grpc backend");
     program.add_argument("-c", "--clusterConfig").nargs(1).help("path to the cluster topology file");
     program.add_argument("--shuffle").flag().help("run queries in random order");

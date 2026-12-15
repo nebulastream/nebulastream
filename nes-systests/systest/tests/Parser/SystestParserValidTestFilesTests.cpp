@@ -35,6 +35,7 @@
 #include <Util/Logger/Logger.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
 #include <BaseUnitTest.hpp>
+#include <SystestTestData.hpp>
 
 namespace NES
 {
@@ -69,7 +70,7 @@ TEST_F(SystestParserValidTestFileTest, ValidTestFile)
     parser.registerOnResultTuplesCallback([&](std::vector<std::string>&& resultTuples, const SystestQueryId correspondingQueryId)
                                           { queryResultMap.emplace(correspondingQueryId, std::move(resultTuples)); });
 
-    static constexpr std::string_view Filename = SYSTEST_DATA_DIR "valid.dummy";
+    const std::string Filename = systestTestData("valid.dummy");
     parser.loadString(readTestFile(Filename));
     EXPECT_NO_THROW(parser.parse());
 
@@ -87,7 +88,7 @@ TEST_F(SystestParserValidTestFileTest, ValidTestFile)
 
 TEST_F(SystestParserValidTestFileTest, Nullable1TestFile)
 {
-    const auto* const filename = SYSTEST_DATA_DIR "nullable.dummy";
+    const std::string filename = systestTestData("nullable.dummy");
     const std::vector<std::string> expectedInlineData
         = {{"1,1,1000",   "12,1,1001",  "4,1,1002",   "1,2,2000",   "11,2,2001",  "16,2,2002",  "1,3,3000",
             "11,3,3001",  "1,3,3003",   "1,3,3200",   "1,4,4000",   "1,5,5000",   "1,6,6000",   "1,7,7000",
@@ -195,7 +196,7 @@ TEST_F(SystestParserValidTestFileTest, Nullable1TestFile)
 
 TEST_F(SystestParserValidTestFileTest, Comments1TestFile)
 {
-    const auto* const filename = SYSTEST_DATA_DIR "comments.dummy";
+    const std::string filename = systestTestData("comments.dummy");
     const std::vector<std::string> expectedInlineData
         = {{"1,1,1000",   "12,1,1001",  "4,1,1002",   "1,2,2000",   "11,2,2001",  "16,2,2002",  "1,3,3000",
             "11,3,3001",  "1,3,3003",   "1,3,3200",   "1,4,4000",   "1,5,5000",   "1,6,6000",   "1,7,7000",
@@ -303,7 +304,7 @@ TEST_F(SystestParserValidTestFileTest, Comments1TestFile)
 
 TEST_F(SystestParserValidTestFileTest, FilterTestFile)
 {
-    const auto* const filename = SYSTEST_DATA_DIR "filter.dummy";
+    const std::string filename = systestTestData("filter.dummy");
     const auto expectedQueries = std::to_array<std::string>(
         {R"(SELECT * FROM window WHERE value == 1 INTO sinkWindow;)",
          R"(SELECT * FROM window WHERE id >= 10 INTO sinkWindow;)",
@@ -444,7 +445,7 @@ TEST_F(SystestParserValidTestFileTest, ErrorExpectationTest)
             errorCallbackCalled = true;
         });
 
-    static constexpr std::string_view Filename = SYSTEST_DATA_DIR "error_expectation.dummy";
+    const std::string Filename = systestTestData("error_expectation.dummy");
     parser.loadString(readTestFile(Filename));
     EXPECT_NO_THROW(parser.parse());
     ASSERT_TRUE(queryCallbackCalled);
@@ -453,7 +454,7 @@ TEST_F(SystestParserValidTestFileTest, ErrorExpectationTest)
 
 TEST_F(SystestParserValidTestFileTest, CreateStatementFormat)
 {
-    const auto* const filename = SYSTEST_DATA_DIR "create_statement_format.dummy";
+    const std::string filename = systestTestData("create_statement_format.dummy");
     const auto expectedQueries = std::to_array<std::string>(
         {R"(SELECT id AS id FROM input1 INTO output;)",
          R"(SELECT id AS id FROM input2 INTO output;)",
@@ -525,7 +526,7 @@ TEST_F(SystestParserValidTestFileTest, TextAfterClosingBracketOfGroups)
 {
     SystestConfiguration config{};
     const auto testFileName = fmt::format("comment_text_bracket{}", ".dummy");
-    config.directlySpecifiedTestFiles = fmt::format("{}/{}", SYSTEST_DATA_DIR, testFileName);
+    config.directlySpecifiedTestFiles = fmt::format("{}/{}", systestTestData(), testFileName);
     const auto discovered = discoverTestFiles(config);
     ASSERT_EQ(discovered.size(), 1);
     const auto& testFile = discovered.front();

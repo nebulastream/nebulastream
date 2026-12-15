@@ -98,7 +98,8 @@ find_package(argparse CONFIG REQUIRED)
 add_library(nes-systest-lib STATIC ${SLT_SOURCE_FILES})
 target_link_libraries(nes-systest-lib PUBLIC nes-schema nes-coordinator-bridge nes-single-node-worker-lib nes-sql-parser nes-query-optimizer reflectcpp::reflectcpp PRIVATE folly::folly nes-input-formatters argparse::argparse)
 target_include_directories(nes-systest-lib PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/private>)
-target_compile_definitions(nes-systest-lib PUBLIC
+# Only SystestPaths.cpp gets the absolute folders, so that only its object depends on the checkout path (see SystestPaths.hpp).
+set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/SystestPaths.cpp" APPEND PROPERTY COMPILE_DEFINITIONS
         PATH_TO_BINARY_DIR="${CMAKE_BINARY_DIR}"
         TEST_DISCOVER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../"
         SYSTEST_EXTERNAL_DATA_DIR="${EXPANDED_TEST_DATA_PATH}"

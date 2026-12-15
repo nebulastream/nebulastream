@@ -29,6 +29,7 @@
 #include <Util/Logger/impl/NesLogger.hpp>
 #include <BaseUnitTest.hpp>
 #include <ErrorHandling.hpp>
+#include <SystestTestData.hpp>
 
 namespace NES
 {
@@ -182,7 +183,7 @@ TEST_F(SystestParserTest, testDifferentialQueryCallbackFromFile)
         [](const SystestParser::ErrorExpectation&, SystestQueryId)
         { FAIL() << "Error expectation callback should not be called for a differential query test."; });
 
-    static constexpr std::string_view Filename = SYSTEST_DATA_DIR "differential.dummy";
+    const std::string Filename = systestTestData("differential.dummy");
     parser.loadString(readTestFile(Filename));
 
     EXPECT_NO_THROW(parser.parse());

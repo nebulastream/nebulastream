@@ -28,6 +28,7 @@
 #include <Util/Logger/LogLevel.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
 #include <BaseUnitTest.hpp>
+#include <SystestPaths.hpp>
 #include <TemporaryDirectory.hpp>
 
 namespace NES
@@ -79,7 +80,7 @@ public:
 
 TEST_F(TestRootTest, DefaultsToTheBuildTimeDirectory)
 {
-    EXPECT_EQ(parse({}).testDiscoverRoot, TEST_DISCOVER_DIR);
+    EXPECT_EQ(parse({}).testDiscoverRoot, SystestPaths::testDiscoverDir());
 }
 
 TEST_F(TestRootTest, UsesTheGivenDirectory)

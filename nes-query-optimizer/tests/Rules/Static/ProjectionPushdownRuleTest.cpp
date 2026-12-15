@@ -17,6 +17,7 @@
 #include <optional>
 #include <utility>
 #include <vector>
+#include <TestPaths.hpp>
 
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/UnboundField.hpp>
@@ -502,7 +503,7 @@ TEST_F(ProjectionPushdownRuleTest, ValidateNoProjectionAddedIfFullSourceSchemaIs
     ASSERT_TRUE(op2.tryGetAs<SourceDescriptorLogicalOperator>());
 }
 
-#ifdef INFERENCE_TEST_DATA
+#ifdef NES_INFERENCE_TEST_DATA_AVAILABLE
 TEST_F(ProjectionPushdownRuleTest, UnhandledOperatorIsNarrowedToRequiredFields)
 {
     /// PLAN BEFORE: Sink(prediction) < Project(prediction) < InferModel < Source(in_0, sibling)
@@ -512,7 +513,7 @@ TEST_F(ProjectionPushdownRuleTest, UnhandledOperatorIsNarrowedToRequiredFields)
 
     const auto model = RegisteredModel::create(
         "tiny",
-        std::filesystem::path{INFERENCE_TEST_DATA} / "tiny_1_to_1.onnx",
+        NES::Testing::sourcePath("nes-inference/tests/testdata") / "tiny_1_to_1.onnx",
         ModelSchema{
             .inputs = Schema<UnqualifiedUnboundField, Ordered>{UnqualifiedUnboundField{Identifier::parse("in_0"), DataType::Type::FLOAT32}},
             .outputs

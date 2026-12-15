@@ -23,8 +23,6 @@ add_nes_physical_operator_test(SliceCacheTest SliceCacheTest.cpp)
 add_nes_physical_operator_test(WatermarkGapThrottleTest WatermarkGapThrottleTest.cpp)
 
 if (ENABLE_INFERENCE_TESTS)
-    add_definitions(-DINFERENCE_TEST_DATA="${CMAKE_SOURCE_DIR}/nes-inference/tests/testdata")
-
     function(add_nes_inference_physical_operator_test)
         add_nes_physical_operator_test(${ARGN})
         set(TARGET_NAME ${ARGV0})

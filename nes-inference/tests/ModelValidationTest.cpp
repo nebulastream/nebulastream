@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <TestPaths.hpp>
 
 #include <fmt/format.h>
 #include <gtest/gtest.h>
@@ -75,19 +76,19 @@ replaceFirstFieldType(const Schema<UnqualifiedUnboundField, Ordered>& schema, Da
 static std::filesystem::path identityPath()
 {
     /// tiny_identity.onnx: f32, input shape [1,100], output shape [1,100] — 100 elements each side.
-    return std::filesystem::path(INFERENCE_TEST_DATA) / "tiny_identity.onnx";
+    return NES::Testing::sourcePath("nes-inference/tests/testdata") / "tiny_identity.onnx";
 }
 
 static std::filesystem::path dynamicBatchPath()
 {
     /// tiny_dynamic_batch.onnx: f32 identity with shape ["batch",100] on each side.
-    return std::filesystem::path(INFERENCE_TEST_DATA) / "tiny_dynamic_batch.onnx";
+    return NES::Testing::sourcePath("nes-inference/tests/testdata") / "tiny_dynamic_batch.onnx";
 }
 
 static std::filesystem::path fixedBatchPath()
 {
     /// tiny_fixed_batch.onnx: f32 identity with shape [4,100] on each side.
-    return std::filesystem::path(INFERENCE_TEST_DATA) / "tiny_fixed_batch.onnx";
+    return NES::Testing::sourcePath("nes-inference/tests/testdata") / "tiny_fixed_batch.onnx";
 }
 
 namespace

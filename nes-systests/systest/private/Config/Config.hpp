@@ -21,6 +21,7 @@
 #include <Configurations/ConfigLiteral.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
+#include <SystestPaths.hpp>
 
 namespace NES
 {
@@ -29,13 +30,13 @@ namespace NES
 struct SystestConfiguration final
 {
     /// Directory that a test name is relative to. Default: fixed at build time; --testRoot changes it.
-    std::string testDiscoverRoot = TEST_DISCOVER_DIR;
+    std::string testDiscoverRoot = SystestPaths::testDiscoverDir();
     /// Directories to lookup test files in. Default: the discovery root; replaced when directories are passed via -t/--testLocations.
     std::vector<std::string> testDiscoverDirs;
     /// Directory to lookup test data files in.
-    std::string testDataDir = SYSTEST_EXTERNAL_DATA_DIR;
+    std::string testDataDir = SystestPaths::externalDataDir();
     /// Directory to lookup configuration files.
-    std::string configDir = TEST_CONFIGURATION_DIR;
+    std::string configDir = SystestPaths::configurationDir();
     /// Path to the log file.
     std::string logFilePath;
     /// Directly specified test files. If directly specified no lookup at the test discovery dir will happen.
@@ -45,7 +46,7 @@ struct SystestConfiguration final
     /// File extension to find test files for.
     std::string testFileExtension = ".test";
     /// Directory with source and result files.
-    std::string workingDir = PATH_TO_BINARY_DIR "/nes-systests/working-dir";
+    std::string workingDir = SystestPaths::binaryDir() + "/nes-systests/working-dir";
     /// Run queries in random order.
     bool randomQueryOrder = false;
     /// Number of maximal concurrently running queries.
@@ -63,7 +64,7 @@ struct SystestConfiguration final
     /// Use remote worker.
     bool remoteWorker = false;
     /// Cluster configuration.
-    std::string clusterConfigPath = TEST_CONFIGURATION_DIR "/topologies/two-node.yaml";
+    std::string clusterConfigPath = SystestPaths::configurationDir() + "/topologies/two-node.yaml";
     /// Run controls shared by the scheduler and CLI.
     uint64_t shuffleSeed = 0;
     uint64_t queryTimeoutSeconds = 300;

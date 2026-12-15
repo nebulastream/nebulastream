@@ -10,9 +10,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-add_definitions(-DINPUT_FORMATTER_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/testdata")
+# SmallFilesTest finds its data with NES::Testing::sourcePath and writes its results to NES::Testing::binaryPath (TestPaths.hpp).
 set(TEMP_RESULTS_PATH "${CMAKE_CURRENT_BINARY_DIR}/results")
-add_definitions(-DINPUT_FORMATTER_TMP_RESULT_DATA="${TEMP_RESULTS_PATH}")
 file(MAKE_DIRECTORY ${TEMP_RESULTS_PATH})
 
 add_nes_input_formatter_test(input-formatter-test-specific-sequence "SpecificSequenceTest.cpp")
