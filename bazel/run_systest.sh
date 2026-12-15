@@ -39,9 +39,31 @@ if [ -n "${NES_LARGE_FILES:-}" ]; then
 fi
 
 systest=nes-systests/systest/systest
-exec "$systest" \
-    -t "$test_file" \
-    "${data[@]}" \
-    --workingDir="$TEST_TMPDIR/working-dir" \
-    --log-path="${TEST_UNDECLARED_OUTPUTS_DIR:-$TEST_TMPDIR}/systest.log" \
-    "$@"
+common=(-t "$test_file" "${data[@]}" --log-path="${TEST_UNDECLARED_OUTPUTS_DIR:-$TEST_TMPDIR}/systest.log")
+
+if [ -z "${COVERAGE_DIR:-}" ]; then
+    exec "$systest" "${common[@]}" --workingDir="$TEST_TMPDIR/working-dir" "$@"
+fi
+
+# Under bazel coverage (COVERAGE_DIR): the runs of the CMake build's coverage (nes-systests/systest/CMakeLists.txt,
+# CODE_COVERAGE): the queries in the interpreter (in the compiler, nautilus traces every branch of an operator to compile
+# it, and every traced line would count as covered), with the event trace and the slice cache, once with each join
+# strategy. Both runs write their profiles; bazel coverage merges them.
+worker=()
+for arg in "$@"; do
+    [ "$arg" = "--worker.default_query_execution.execution_mode=COMPILER" ] && continue
+    worker+=("$arg")
+done
+worker+=(--worker.default_query_execution.execution_mode=INTERPRETER --enable_event_trace=true
+    --worker.default_query_execution.slice_cache.enable_slice_cache=true)
+status=0
+# Without the nested loop join for the groups that CMake excludes from it (NES_SYSTEST_GROUPS, nes-systests/BUILD.bazel:
+# the systest ignores --exclude-groups for a single file).
+case " ${NES_SYSTEST_GROUPS:-} " in
+    *" NestedLoopIntensive "* | *" HashJoinOnly "*) ;;
+    *) "$systest" "${common[@]}" --workingDir="$TEST_TMPDIR/working-dir-nlj" --optimizer join_strategy=NESTED_LOOP_JOIN \
+        "${worker[@]}" || status=$? ;;
+esac
+"$systest" "${common[@]}" --workingDir="$TEST_TMPDIR/working-dir-hj" --optimizer join_strategy=HASH_JOIN "${worker[@]}" \
+    || status=$?
+exit $status

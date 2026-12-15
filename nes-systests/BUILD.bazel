@@ -90,6 +90,9 @@ filegroup(
                 "%s=$(rootpath @systest_large_data//:%s)" % (path, path)
                 for path in SYSTEST_LARGE_FILES.get(test_file, [])
             ]),
+            # The file's groups, for the runs under coverage (bazel/run_systest.sh): the systest ignores
+            # --exclude-groups for a single file.
+            "NES_SYSTEST_GROUPS": " ".join(SYSTEST_GROUPS.get(test_file, [])),
         },
         tags = ["systest"] + SYSTEST_GROUPS.get(test_file, []),
     )
