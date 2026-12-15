@@ -22,13 +22,13 @@ The harness calls the entry function on every row in CPython (in a child process
 Codon or Numba with nes-python-udf-runner, which compiles the module as CREATE FUNCTION does; Babelfish with
 FuzzCaseRunner of the Babelfish port (GraalPy in the Babelfish query engine); LPython with lpython_driver.c (only cases
 whose functions LPython can type: the harness annotates the entry function from the header); PyPy runs the reference
-child of this harness in PyPy. It compares the results row
+child of this harness in PyPy; Tuplex with tuplex_case.py. It compares the results row
 by row and appends one JSON line per case to --results. Statuses: ok, diff, reject (the target did not compile or run the
 module), crash (the target died on a signal), timeout, reference-error (the module fails in CPython, so the case is not
 valid).
 
 Usage:
-    codon_diff.py CASE.py|DIR [...] --results FILE [--compiler Codon|Numba|Babelfish|LPython|PyPy][--jobs N] [--rows N] [--seed S] [--build DIR]
+    codon_diff.py CASE.py|DIR [...] --results FILE [--compiler Codon|Numba|Babelfish|LPython|PyPy|Tuplex][--jobs N] [--rows N] [--seed S] [--build DIR]
 """
 
 import argparse
@@ -531,7 +531,23 @@ def run_pypy(options, header, module, work, rows_tsv, out_path):
     return subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=options.timeout), command
 
 
-TARGETS = {"Codon": run_nes, "Numba": run_nes, "Babelfish": run_babelfish, "LPython": run_lpython, "PyPy": run_pypy}
+def run_tuplex(options, header, module, work, rows_tsv, out_path):
+    """Runs tuplex_case.py in the Python of --tuplex-python: Tuplex traces, compiles and runs the entry on all rows."""
+    command = [options.tuplex_python, os.path.join(HERE, "tuplex_case.py"), "case", os.path.join(work, module + ".py"),
+               header["entry"], ",".join(header["args"]), header["returns"], os.path.join(work, "rows.jsonl"),
+               os.path.join(work, "cpython.out"), out_path]
+    log = os.path.join(work, "tuplex.log")
+    completed = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=options.timeout,
+                               env=dict(os.environ, TUPLEX_CASE_LOG=log))
+    if completed.returncode != 0 and os.path.exists(log):
+        # the end of Tuplex's log, without its info lines, as the detail of a reject or crash
+        lines = [line for line in open(log, encoding="utf-8", errors="replace").read().splitlines() if "[info]" not in line]
+        completed.stderr = completed.stdout + "\n".join(lines[-15:])
+    return completed, command
+
+
+TARGETS = {"Codon": run_nes, "Numba": run_nes, "Babelfish": run_babelfish, "LPython": run_lpython, "PyPy": run_pypy,
+           "Tuplex": run_tuplex}
 
 
 # ------------------------------------------------------------------------------------------------------------------ run
@@ -543,6 +559,9 @@ def run_case(path, options):
     count = options.rows if header["rows"] is None else header["rows"]
     seed = int(hashlib.sha256(f"{options.seed}:{os.path.basename(path)}".encode()).hexdigest()[:8], 16)
     rows = [list(r) for r in header["inputs"]] + (values.rows(types, count, seed, options.null_fraction) if count else [])
+    if options.ascii_rows:
+        # Tuplex 0.3.6 fails the whole query on a str value with a non-ASCII character or a NUL (E199)
+        rows = [r for r in rows if all(not isinstance(v, str) or (v.isascii() and "\x00" not in v) for v in r)]
     record = {"case": os.path.relpath(path, REPOSITORY), "compiler": options.compiler, "rows": len(rows), "args": types,
               "returns": returns}
     if options.compiler == "Codon":
@@ -681,6 +700,10 @@ def main():
     parser.add_argument("--python-compat", type=int, default=1, choices=(0, 1),
                         help="Codon: compile as COMPILER CODON PYTHON_COMPAT (default 1)")
     parser.add_argument("--pypy", default="/usr/bin/pypy3", help="the PyPy interpreter (PyPy)")
+    parser.add_argument("--ascii-rows", action="store_true",
+                        help="keep only the rows whose str values are ASCII without NUL (E199, Tuplex)")
+    parser.add_argument("--tuplex-python", default="/tmp/E199-tuplex-venv/bin/python",
+                        help="a Python with tuplex 0.3.6 (Tuplex)")
     parser.add_argument("--reference-python", default=sys.executable,
                         help="the CPython interpreter of the reference, or a command that runs one (e.g. `uv run ... python`)")
     parser.add_argument("--work", default=None, help="directory for the temporary files of each case")
