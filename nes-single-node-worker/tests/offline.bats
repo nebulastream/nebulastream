@@ -178,6 +178,20 @@ worker_timeout() {
   grep -i "unpooled_memory_fraction" singleNodeWorker.log
 }
 
+@test "worker rejects buffer and network settings that exceed 32 bits" {
+  local fields=(buffer_alignment_in_bytes default_query_execution.operator_buffer_size
+                network.sender_queue_size network.max_pending_acks network.receiver_queue_size
+                network.sender_io_threads network.receiver_io_threads)
+  local options=()
+  for field in "${fields[@]}"; do
+    options+=("--worker.$field=4294967296")
+  done
+  worker_timeout 5s -- --grpc=127.0.0.1:0 "${options[@]}"
+  for field in "${fields[@]}"; do
+    grep -iF "worker.$field: invalid config parameter" singleNodeWorker.log
+  done
+}
+
 @test "worker rejects non-power-of-two buffer_alignment_in_bytes" {
   # 48 is not a power of two. Rejected at config-parse time by PowerOfTwoValidation, so this holds on
   # every build type (a BufferManager PRECONDITION would be compiled out in the no-assert Benchmark build).
