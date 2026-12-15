@@ -38,7 +38,7 @@ struct QueryExecutionConfiguration
         uint64_t numberOfPartitions,
         uint64_t pageSize,
         uint64_t numberOfRecordsPerKey,
-        uint64_t operatorBufferSize,
+        uint32_t operatorBufferSize,
         bool tupleBufferInlining,
         SliceCacheConfiguration sliceCacheConfiguration,
         BloomFilterConfiguration bloomFilterConfiguration,
@@ -63,7 +63,7 @@ struct QueryExecutionConfiguration
     uint64_t numberOfPartitions;
     uint64_t pageSize;
     uint64_t numberOfRecordsPerKey;
-    uint64_t operatorBufferSize;
+    uint32_t operatorBufferSize;
     bool tupleBufferInlining;
     SliceCacheConfiguration sliceCacheConfiguration;
     BloomFilterConfiguration bloomFilterConfiguration;

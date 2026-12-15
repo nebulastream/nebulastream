@@ -41,7 +41,7 @@ namespace
 {
 
 constexpr uint64_t DEFAULT_TOTAL_MEMORY = 256ULL * 1024 * 1024;
-constexpr uint64_t DEFAULT_BUFFER_ALIGNMENT = 64;
+constexpr uint32_t DEFAULT_BUFFER_ALIGNMENT = 64;
 
 /// NOLINTBEGIN(bugprone-throwing-static-initialization)
 const ConfigField<uint64_t> TOTAL_MEMORY_IN_BYTES{
@@ -81,19 +81,19 @@ const ConfigField<float> UNPOOLED_MEMORY_FRACTION{
     },
     0.5F};
 
-const ConfigField<uint64_t> BUFFER_ALIGNMENT_IN_BYTES{
+const ConfigField<uint32_t> BUFFER_ALIGNMENT_IN_BYTES{
     Identifier::parse("buffer_alignment_in_bytes"),
     "Byte alignment of every buffer (power of two, <= page size). Accepts a number of bytes or a byte amount with a unit.",
     [](const ConfigLiteral& literal)
     {
         return ByteAmountValidation{ByteAmountValidation::DecimalUnits::REJECT_DECIMAL}.parse(literal).and_then(
-            [](const uint64_t value) -> std::expected<uint64_t, Exception>
+            [](const uint64_t value) -> std::expected<uint32_t, Exception>
             {
                 if (!std::has_single_bit(value))
                 {
                     return std::unexpected{InvalidConfigParameter("Buffer alignment must be a power of two, but was: {}", value)};
                 }
-                return value;
+                return narrowConfigValue<uint64_t, uint32_t>(value);
             });
     },
     DEFAULT_BUFFER_ALIGNMENT,
