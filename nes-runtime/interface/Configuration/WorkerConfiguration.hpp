@@ -38,7 +38,7 @@ struct WorkerConfiguration
         WorkerNetworkConfiguration network,
         uint64_t totalMemoryInBytes,
         float unpooledMemoryFraction,
-        uint64_t bufferAlignmentInBytes,
+        uint32_t bufferAlignmentInBytes,
         uint64_t defaultMaxInflightBuffers,
         DumpMode::Options dumpQueryCompilationIR,
         bool dumpGraph)
@@ -69,7 +69,7 @@ struct WorkerConfiguration
 
     /// Byte alignment of every pooled and unpooled buffer. Must be a power of two and at most the page size;
     /// the default is a cache line (64 B).
-    uint64_t bufferAlignmentInBytes;
+    uint32_t bufferAlignmentInBytes;
 
     /// Indicates how many buffers a single data source can allocate. This property controls the backpressure mechanism as a data source that can't allocate new records can't ingest more data.
     uint64_t defaultMaxInflightBuffers;
