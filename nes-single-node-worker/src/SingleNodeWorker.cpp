@@ -16,7 +16,6 @@
 
 #include <chrono>
 #include <cstddef>
-#include <cstdint>
 #include <expected>
 #include <memory>
 #include <string>
@@ -82,8 +81,8 @@ SingleNodeWorker::SingleNodeWorker(const SingleNodeWorkerConfiguration& configur
     bufferManager = BufferManager::create(
         workerConfig.totalMemoryInBytes,
         workerConfig.unpooledMemoryFraction,
-        BufferAlignment{static_cast<uint32_t>(workerConfig.bufferAlignmentInBytes)},
-        static_cast<uint32_t>(workerConfig.defaultQueryExecution.operatorBufferSize),
+        BufferAlignment{workerConfig.bufferAlignmentInBytes},
+        workerConfig.defaultQueryExecution.operatorBufferSize,
         std::make_shared<NesDefaultMemoryAllocator>());
     queryLog = std::make_shared<QueryLog>();
     sourceProvider = std::make_unique<SourceProvider>(workerConfig.defaultMaxInflightBuffers, copyPtr(bufferManager));
@@ -97,11 +96,11 @@ SingleNodeWorker::SingleNodeWorker(const SingleNodeWorkerConfiguration& configur
             configuration.dataAddress,
             host,
             NetworkOptions{
-                .senderQueueSize = static_cast<uint32_t>(networkConfig.senderQueueSize),
-                .maxPendingAcks = static_cast<uint32_t>(networkConfig.maxPendingAcks),
-                .receiverQueueSize = static_cast<uint32_t>(networkConfig.receiverQueueSize),
-                .senderIOThreads = static_cast<uint32_t>(networkConfig.senderIOThreads),
-                .receiverIOThreads = static_cast<uint32_t>(networkConfig.receiverIOThreads),
+                .senderQueueSize = networkConfig.senderQueueSize,
+                .maxPendingAcks = networkConfig.maxPendingAcks,
+                .receiverQueueSize = networkConfig.receiverQueueSize,
+                .senderIOThreads = networkConfig.senderIOThreads,
+                .receiverIOThreads = networkConfig.receiverIOThreads,
             });
     }
 }

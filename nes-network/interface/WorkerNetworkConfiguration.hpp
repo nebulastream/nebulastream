@@ -34,7 +34,7 @@ struct WorkerNetworkConfiguration
     WorkerNetworkConfiguration() = delete;
 
     WorkerNetworkConfiguration(
-        uint64_t senderQueueSize, uint64_t maxPendingAcks, uint64_t receiverQueueSize, uint64_t senderIOThreads, uint64_t receiverIOThreads)
+        uint32_t senderQueueSize, uint32_t maxPendingAcks, uint32_t receiverQueueSize, uint32_t senderIOThreads, uint32_t receiverIOThreads)
         : senderQueueSize(senderQueueSize)
         , maxPendingAcks(maxPendingAcks)
         , receiverQueueSize(receiverQueueSize)
@@ -43,11 +43,11 @@ struct WorkerNetworkConfiguration
     {
     }
 
-    uint64_t senderQueueSize;
-    uint64_t maxPendingAcks;
-    uint64_t receiverQueueSize;
-    uint64_t senderIOThreads;
-    uint64_t receiverIOThreads;
+    uint32_t senderQueueSize;
+    uint32_t maxPendingAcks;
+    uint32_t receiverQueueSize;
+    uint32_t senderIOThreads;
+    uint32_t receiverIOThreads;
 
     static WorkerNetworkConfiguration fromConfig(const InstantiatedConfig& config);
 };
