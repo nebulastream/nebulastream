@@ -91,9 +91,11 @@ jobs:
             cmake -GNinja -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} ${{ matrix.cmake_flags }} ${{ inputs.extra_cmake_flags }}
             echo "=== sccache heartbeat before cmake --build ==="
             sccache --show-stats
+            echo "=== load before build: $(cat /proc/loadavg) ==="
             echo "=== build start $(date -u +%s.%N) ==="
             cmake --build build -j -- -k 0
             echo "=== build end $(date -u +%s.%N) ==="
+            echo "=== load after build: $(cat /proc/loadavg) ==="
             echo "=== sccache stats after build ==="
             sccache --show-stats
             mkdir -p build/experiment
