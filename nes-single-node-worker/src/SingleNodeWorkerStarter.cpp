@@ -272,7 +272,7 @@ int main(const int argc, const char* argv[])
             NES::Thread::initializeThread(NES::Host(configuration.dataAddress), "main");
             /// Has to happen before the server is built and at most once per process. gRPC takes ownership of the callbacks.
             grpc::Server::SetGlobalCallbacks(std::make_unique<HandlerThreadLabeller>(NES::Thread::getThisWorkerNodeId()).release());
-            NES::GRPCServer workerService{NES::SingleNodeWorker(configuration, NES::Host(configuration.dataAddress))};
+            NES::GRPCServer workerService{configuration};
 
             grpc::ServerBuilder builder;
             builder.SetMaxMessageSize(-1);
