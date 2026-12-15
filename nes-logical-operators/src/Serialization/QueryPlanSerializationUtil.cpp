@@ -14,9 +14,11 @@
 
 #include <Serialization/QueryPlanSerializationUtil.hpp>
 
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <ranges>
+#include <span>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -29,6 +31,7 @@
 #include <Serialization/ReflectedOperator.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Reflection.hpp>
+#include <Util/Reflection/BinaryStore.hpp>
 #include <cpptrace/from_current.hpp>
 #include <rfl/Generic.hpp>
 #include <rfl/json/read.hpp>
@@ -51,6 +54,10 @@ SerializableQueryPlan QueryPlanSerializationUtil::serializeQueryPlan(const Logic
     *serializableQueryPlan.mutable_queryid() = serializeQueryId(queryPlan.getQueryId());
     /// Serialize Query Plan operators
     std::set<OperatorId> alreadySerialized;
+
+    const auto blobStore = std::make_shared<BinaryStore>();
+    const ReflectionContext context{BlobWriter{blobStore}};
+
     for (auto itr : BFSRange(rootOperator))
     {
         if (alreadySerialized.contains(itr.getId()))
@@ -67,11 +74,19 @@ SerializableQueryPlan QueryPlanSerializationUtil::serializeQueryPlan(const Logic
             .type = std::string{itr->getName()},
             .operatorId = itr->getOperatorId(),
             .childrenIds = std::move(childrenIds),
-            .config = itr->reflect(ReflectionContext{}),
+            .config = itr->reflect(context),
             .traitSet = itr->getTraitSet()};
 
-        const auto serializedString = rfl::json::write(*ReflectionContext{}.reflect(reflectedOperator));
+        const auto serializedString = rfl::json::write(*context.reflect(reflectedOperator));
         serializableQueryPlan.add_reflectedoperators(serializedString);
+    }
+
+    for (const auto& [id, blob] : blobStore->entries())
+    {
+        auto* entry = serializableQueryPlan.add_blobs();
+        entry->set_id(id);
+        /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) protobuf takes the bytes of a blob as const char*
+        entry->set_data(reinterpret_cast<const char*>(blob.data()), blob.size());
     }
 
     /// Serialize the root operator ids
@@ -122,7 +137,14 @@ LogicalPlan QueryPlanSerializationUtil::deserializeQueryPlan(const SerializableQ
 
     const auto reflectedPlan = std::make_shared<ReflectedPlan>(reflectedOperators);
     const auto operatorMapping = std::static_pointer_cast<OperatorMapping>(reflectedPlan);
-    const auto reflectionContext = ReflectionContext{reflectedPlan, operatorMapping};
+
+    const auto blobStore = std::make_shared<BinaryStore>();
+    for (const auto& blob : serializedQueryPlan.blobs())
+    {
+        const auto bytes = std::as_bytes(std::span{blob.data()});
+        blobStore->insert(blob.id(), std::vector<std::byte>{bytes.begin(), bytes.end()});
+    }
+    const auto reflectionContext = ReflectionContext{reflectedPlan, operatorMapping, BlobReader{blobStore}};
 
     /// 3) Build root-operators
     if (serializedQueryPlan.rootoperatorids().empty())

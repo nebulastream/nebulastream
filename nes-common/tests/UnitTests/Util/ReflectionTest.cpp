@@ -13,17 +13,25 @@
 */
 
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
 #include <Util/Reflection.hpp>
+#include <Util/Reflection/BinaryStore.hpp>
 #include <gtest/gtest.h>
+#include <BaseUnitTest.hpp>
+#include <ErrorHandling.hpp>
 
 namespace NES
 {
@@ -100,7 +108,7 @@ struct Unreflector<InnerData>
     }
 };
 
-///NOLINTBEGIN(bugprone-unchecked-optional-access)
+///NOLINTBEGIN(bugprone-unchecked-optional-access, readability-magic-numbers)
 TEST(ReflectionTest, NestedContextPropagation)
 {
     const OuterData outer{.name = "outer", .inner = InnerData{.value = "inner", .optionalField = 99}, .count = 5};
@@ -286,5 +294,73 @@ TEST(ReflectionTest, VariantWithUnsigned32BitAboveIntMax)
     EXPECT_EQ(std::get<uint32_t>(deserialized), 3000000000U);
 }
 
-///NOLINTEND(bugprone-unchecked-optional-access)
+TEST(ReflectionTest, TryGetOptionalContext)
+{
+    const ReflectionContext emptyContext{};
+    EXPECT_FALSE(emptyContext.tryGet<InnerDataDeserializationConfig>().has_value());
+
+    const ReflectionContext populatedContext{InnerDataDeserializationConfig{.includeOptionalField = true}, 42};
+    const auto config = populatedContext.tryGet<InnerDataDeserializationConfig>();
+    ASSERT_TRUE(config.has_value());
+    EXPECT_TRUE(config->includeOptionalField);
+
+    const auto count = populatedContext.tryGet<int>();
+    ASSERT_TRUE(count.has_value());
+    EXPECT_EQ(*count, 42);
+
+    EXPECT_FALSE(populatedContext.tryGet<std::string>().has_value());
+}
+
+TEST(ReflectionTest, BinaryStoreOperations)
+{
+    const auto store = std::make_shared<BinaryStore>();
+    EXPECT_EQ(store->size(), 0U);
+    EXPECT_FALSE(store->contains(0));
+    EXPECT_TRUE(store->entries().empty());
+
+    const BlobWriter writer{.store = store};
+    const BlobReader reader{.store = store};
+
+    constexpr std::array<std::byte, 4> binaryPayload{std::byte{0x00}, std::byte{0x7F}, std::byte{0x80}, std::byte{0xFF}};
+    const auto firstId = writer.write(binaryPayload);
+    const auto emptyId = writer.write(std::span<const std::byte>{});
+
+    EXPECT_EQ(firstId, 0U);
+    EXPECT_EQ(emptyId, 1U);
+    EXPECT_EQ(store->size(), 2U);
+    EXPECT_TRUE(store->contains(firstId));
+    EXPECT_TRUE(store->contains(emptyId));
+    EXPECT_FALSE(store->contains(2));
+    EXPECT_TRUE(std::ranges::equal(reader.read(firstId), binaryPayload));
+    EXPECT_TRUE(reader.read(emptyId).empty());
+
+    /// Insert under a non-sequential id, then overwrite an existing id via insert_or_assign.
+    const std::vector<std::byte> explicitPayload{std::byte{0xAB}, std::byte{0xCD}};
+    store->insert(42, explicitPayload);
+    EXPECT_EQ(store->size(), 3U);
+    EXPECT_TRUE(store->contains(42));
+    EXPECT_TRUE(std::ranges::equal(reader.read(42), explicitPayload));
+
+    const std::vector<std::byte> replacementPayload{std::byte{0x11}, std::byte{0x22}, std::byte{0x33}};
+    store->insert(firstId, replacementPayload);
+    EXPECT_EQ(store->size(), 3U);
+    EXPECT_TRUE(std::ranges::equal(reader.read(firstId), replacementPayload));
+    EXPECT_EQ(store->entries().size(), 3U);
+
+    ASSERT_EXCEPTION_ERRORCODE(std::ignore = reader.read(99), ErrorCode::CannotDeserialize);
+}
+
+TEST(ReflectionTest, BlobReaderAndWriterRejectNullStore)
+{
+    SKIP_IF_TSAN();
+
+    constexpr std::array<std::byte, 1> payload{std::byte{0x01}};
+    const BlobWriter nullWriter{.store = nullptr};
+    const BlobReader nullReader{.store = nullptr};
+
+    EXPECT_DEATH_DEBUG(std::ignore = nullWriter.write(payload), "");
+    EXPECT_DEATH_DEBUG(std::ignore = nullReader.read(0), "");
+}
+
+///NOLINTEND(bugprone-unchecked-optional-access, readability-magic-numbers)
 }

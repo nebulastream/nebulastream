@@ -141,6 +141,17 @@ public:
     {
     }
 
+    /// Returns the context value of type T, or nullopt if the context was built without one
+    template <typename T>
+    [[nodiscard]] std::optional<T> tryGet() const
+    {
+        if (const auto it = context.find(std::type_index{typeid(T)}); it != context.end())
+        {
+            return std::any_cast<T>(it->second);
+        }
+        return std::nullopt;
+    }
+
     template <typename T>
     [[nodiscard]] T unreflect(const Reflected&) const
     {
