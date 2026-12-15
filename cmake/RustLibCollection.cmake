@@ -302,8 +302,6 @@ rustflags = []
             MANIFEST_PATH "${umbrella_dir}/Cargo.toml"
             CRATES ${umbrella_name}
             CRATE_TYPES staticlib
-            # Without the console pool, ninja starts a cargo build as soon as it is ready, next to the C++ jobs.
-            NO_USES_TERMINAL
     )
     if (NOT "${NES_RUST_CARGO_FLAGS}" STREQUAL "")
         list(APPEND import_args FLAGS ${NES_RUST_CARGO_FLAGS})
