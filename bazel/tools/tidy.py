@@ -36,6 +36,7 @@ import fnmatch
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -54,8 +55,9 @@ QUIET = ["--noshow_progress", "--ui_event_filters=-info,-progress,-debug,-warnin
 
 
 def bazel(command, *args):
-    """A quiet bazel command; its stdout and stderr."""
-    return subprocess.run([os.environ.get("BAZEL", "bazel"), command, *QUIET, *args], text=True,
+    """A quiet bazel command; its stdout and stderr. BAZEL_STARTUP: startup options, e.g. the test plan's output base."""
+    startup = shlex.split(os.environ.get("BAZEL_STARTUP", ""))
+    return subprocess.run([os.environ.get("BAZEL", "bazel"), *startup, command, *QUIET, *args], text=True,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 

@@ -15,14 +15,16 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Runs a profile of the test plan (bazel/ci/test_plan.yaml): one `bazel test` per entry, all at the same time, each in
-its own Bazel server (an output base per config, as bazel.build/run/scripts recommends for concurrent invocations),
-all on the same remote execution and cache. Then a summary.
+"""Runs a profile of the test plan (bazel/ci/test_plan.yaml): one `bazel test` per entry, or a check (format: bazel run
+//:format; tidy: bazel run //:tidy -- --diff <base> in the entry's config), all at the same time, each in its own Bazel
+server (an output base per entry, as bazel.build/run/scripts recommends for concurrent invocations), all on the same
+remote execution and cache. Then a summary.
 
     bazel run //:ci -- pr -- --config=remote            # the profile pr; flags after the second -- go to every bazel test
     bazel run //:ci -- pr --list                        # what each entry selects, without running
     bazel run //:ci -- nightly --only tsan -- --config=remote
     bazel run //:ci -- pr --jobs 2 -- --config=remote   # at most two servers at a time
+    bazel run //:ci -- pr --base $BASE -- --config=remote   # clang-tidy for the files changed since $BASE
 
 Each run's output goes to <output base>.log. In a terminal, a block with a line per config (actions, tests, failures,
 time) updates in place every second; failed tests and build errors appear above it as they happen, with their logs.
@@ -66,10 +68,12 @@ BOLD, RED, GREEN, DIM, RESET = "\033[1m", "\033[31m", "\033[32m", "\033[2m", "\0
 
 @dataclass
 class Entry:
-    config: str
+    name: str  # the config, or the check (with its config: debug-tidy)
+    config: str | None
     flags: list
     query: str | None
     log: Path
+    check: str | None = None  # format, tidy: a check instead of bazel test
     state: str = "waiting"  # waiting, running, done
     progress: str = ""  # Bazel's counter: actions, tests
     activity: str = ""  # what Bazel reported last: a phase (Analyzing, Fetching) or the oldest running action
@@ -100,7 +104,7 @@ class Display:
         with self.lock:
             self._clear()
             reset = RESET if self.live and color else ""
-            print(f"{color if self.live else ''}[{entry.config}] {message}{reset}", flush=True)
+            print(f"{color if self.live else ''}[{entry.name}] {message}{reset}", flush=True)
             self._draw()
 
     def _clear(self):
@@ -115,14 +119,14 @@ class Display:
         lines = []
         for e in self.entries:
             if e.state == "waiting":
-                text = f"{DIM}  {e.config:15} waiting{RESET}"
+                text = f"{DIM}  {e.name:15} waiting{RESET}"
             elif e.state == "running":
-                text = f"  {e.config:15} {clock(time.monotonic() - e.start):>6}  {status_text(e)}"
+                text = f"  {e.name:15} {clock(time.monotonic() - e.start):>6}  {status_text(e)}"
                 if e.failures:
                     text += f"  {RED}{len(e.failures)} failed{RESET}"
             else:
                 color = GREEN if e.status in (0, 4) else RED
-                text = f"  {e.config:15} {clock(e.elapsed):>6}  {color}{e.summary}{RESET}"
+                text = f"  {e.name:15} {clock(e.elapsed):>6}  {color}{e.summary}{RESET}"
             lines.append(text[: width + 20])
         sys.stdout.write("\n".join(lines) + "\n")
         sys.stdout.flush()
@@ -147,7 +151,7 @@ class Display:
                         text = status_text(e)
                         if e.state == "running" and (text != e.printed or last_lines - e.printed_at >= HEARTBEAT):
                             e.printed, e.printed_at = text, last_lines
-                            print(f"[{e.config}] {clock(last_lines - e.start)}  {text}", flush=True)
+                            print(f"[{e.name}] {clock(last_lines - e.start)}  {text}", flush=True)
 
     def scan(self, e):
         """The new part of an entry's log: its progress, and failures and errors as events."""
@@ -206,9 +210,55 @@ def clock(seconds):
     return f"{minutes}:{seconds:02}"
 
 
-def run_entry(bazel, root, entry, bazel_flags, listing, display):
+def run_check(bazel, root, entry, bazel_flags, base, display):
+    """A check: its script (bazel run --script_path), then the script itself, so that no server is busy while the
+    script runs its own bazel commands, in the entry's output base (BAZEL_STARTUP)."""
+    output_base = root / entry.name
+    entry.log.parent.mkdir(parents=True, exist_ok=True)
+    entry.log.write_text("")
+    entry.offset, entry.partial = 0, ""
+    entry.state, entry.start, entry.progress, entry.activity = "running", time.monotonic(), "", f"{entry.check}: building"
+    display.event(entry, f"started: {entry.check}{' with ' + ' '.join(entry.flags) if entry.flags else ''}; log {entry.log}")
+    script = Path(f"{output_base}.{entry.check}.sh")
+    env = dict(os.environ, BAZEL_STARTUP=f"--output_base={output_base}")
+    with entry.log.open("w") as output:
+        status = subprocess.run([bazel, f"--output_base={output_base}", "run", f"--script_path={script}",
+                                 f"//:{entry.check}"], stdout=output, stderr=subprocess.STDOUT).returncode
+        if status == 0:
+            entry.activity = entry.check
+            if entry.check == "tidy":
+                # Its findings files are outputs: downloaded, whatever --remote_download_* the plan's run has.
+                command = [str(script), "--diff", base, "--report", f"{output_base}.report", "--",
+                           *entry.flags, *bazel_flags, "--remote_download_outputs=toplevel"]
+            else:
+                # scripts/format.sh in CI: a negative distance makes it count the commits since origin/main itself.
+                env.setdefault("DISTANCE_MERGE_BASE", "-1")
+                command = [str(script)]
+            output.flush()
+            status = subprocess.run(command, stdout=output, stderr=subprocess.STDOUT, env=env).returncode
+    entry.elapsed = time.monotonic() - entry.start
+    text = re.sub(r"\x1b\[[0-9;]*m", "", entry.log.read_text(errors="replace"))
+    entry.status = status
+    if entry.check == "tidy":
+        result = re.findall(r"^clang-tidy: (\d+ findings, \d+ errors)", text, re.M)
+        nothing = "nothing to do" in text
+        entry.summary = "no changed C++ files" if nothing else (result[-1] if result else f"exit status {status}")
+    else:
+        problems = len(re.findall(r"^(?:Error|Fatal)", text, re.M))
+        entry.summary = "no problems found" if status == 0 else f"{problems or 'some'} problems: see {entry.log}"
+    entry.state = "done"
+    display.event(entry, f"done after {clock(entry.elapsed)}: {entry.summary}", GREEN if status == 0 else RED)
+
+
+def run_entry(bazel, root, entry, bazel_flags, listing, display, base="origin/main"):
     """An entry: the query, if any, then bazel test, in the server of the entry's output base."""
-    output_base = root / entry.config
+    if entry.check:
+        if not listing:
+            run_check(bazel, root, entry, bazel_flags, base, display)
+        else:
+            entry.state, entry.status, entry.summary = "done", 0, f"check {entry.check}"
+        return
+    output_base = root / entry.name
     startup = [bazel, f"--output_base={output_base}"]
     entry.log.parent.mkdir(parents=True, exist_ok=True)
     # The log of the previous run would show as this run's progress until bazel test rewrites it.
@@ -258,11 +308,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("profile", help="a profile of the test plan")
     parser.add_argument("--list", action="store_true", help="count what each entry selects (bazel test --nobuild)")
-    parser.add_argument("--only", action="append", default=[], metavar="CONFIG", help="only the entries of this config")
+    parser.add_argument("--only", action="append", default=[], metavar="NAME",
+                        help="only the entries of this config or name (e.g. debug, format, debug-tidy)")
     parser.add_argument("--jobs", type=int, default=0, help="at most this many servers at a time (default: all)")
     parser.add_argument("--progress", type=float, metavar="SECONDS",
                         help="the interval of the progress (default: 1 in a terminal, else 30)")
     parser.add_argument("--no-live", action="store_true", help="progress as lines, also in a terminal")
+    parser.add_argument("--base", default="origin/main",
+                        help="clang-tidy's base: the files changed since BASE (default origin/main)")
     parser.add_argument("--output-base-root", type=Path, help="where the servers' output bases are "
                         "(default: ~/.cache/bazel-ci/<hash of the workspace>)")
     args = parser.parse_args(argv[:split])
@@ -274,15 +327,20 @@ def main():
         sys.exit(f"ci: no profile {args.profile!r} in {PLAN}; profiles: {', '.join(plan['profiles'])}")
     workspace = hashlib.sha256(str(Path.cwd()).encode()).hexdigest()[:12]
     root = args.output_base_root or Path.home() / ".cache" / "bazel-ci" / workspace
-    entries = [Entry(e["config"], plan["configs"][e["config"]], e.get("tests"), Path(f"{root / e['config']}.log"))
-               for e in plan["profiles"][args.profile] if not args.only or e["config"] in args.only]
+    entries = []
+    for e in plan["profiles"][args.profile]:
+        config, check = e.get("config"), e.get("check")
+        name = f"{config}-{check}" if config and check else (check or config)
+        if not args.only or name in args.only or config in args.only:
+            entries.append(Entry(name, config, plan["configs"][config] if config else [], e.get("tests"),
+                                 Path(f"{root / name}.log"), check))
 
     live = sys.stdout.isatty() and not args.no_live
     display = Display(entries, live, args.progress or (1.0 if live else 30.0))
     start = time.monotonic()
     threading.Thread(target=display.run, daemon=True).start()
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs or len(entries)) as pool:
-        for future in [pool.submit(run_entry, bazel, root, e, bazel_flags, args.list, display) for e in entries]:
+        for future in [pool.submit(run_entry, bazel, root, e, bazel_flags, args.list, display, args.base) for e in entries]:
             future.result()
     display.stop.set()
     with display.lock:
@@ -291,7 +349,7 @@ def main():
     print(f"\n{BOLD if live else ''}=== {args.profile}: {clock(time.monotonic() - start)}{RESET if live else ''}")
     for e in entries:
         tests = f"{e.count} tests" if e.count is not None else ""
-        print(f"  {e.config:15} {tests:>11}  {clock(e.elapsed):>6}  {e.summary}")
+        print(f"  {e.name:15} {tests:>11}  {clock(e.elapsed):>6}  {e.summary}")
         for label, log in e.failures.items():
             print(f"      FAIL {label}\n           {log}")
         if e.errors:
