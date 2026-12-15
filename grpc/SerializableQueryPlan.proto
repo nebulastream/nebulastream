@@ -24,4 +24,5 @@ message SerializableQueryPlan{
   repeated int64 rootOperatorIds = 1;
   optional SerializableQueryId queryId = 2;
   map<int64, string> sharedObjects = 3;
+  repeated bytes blobs = 4;
 }

@@ -14,6 +14,8 @@
 
 
 /// NOLINTBEGIN(readability-magic-numbers) Numeric values are fixture data in these tests.
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -21,14 +23,17 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
 #include <Util/Reflection.hpp>
+#include <Util/Reflection/BinaryStore.hpp>
 #include <gtest/gtest.h>
 #include <rfl/Generic.hpp>
 #include <rfl/json/write.hpp>
+#include <BaseUnitTest.hpp>
 #include <ErrorHandling.hpp>
 
 namespace NES
@@ -540,6 +545,58 @@ TEST(ReflectionTest, DeserializationEnumerationDoesNotInvokeDomainValidation)
     EXPECT_NE(freshDecoded, lifetime.lock());
     EXPECT_EQ(freshDecoded->validationCalls, 0);
     EXPECT_EQ(freshState->getObjects<ValidatedSharedConfig>().size(), 1);
+}
+
+TEST(ReflectionTest, TryGetOptionalContext)
+{
+    const ReflectionContext emptyContext{};
+    EXPECT_FALSE(emptyContext.tryGet<InnerDataDeserializationConfig>().has_value());
+
+    const ReflectionContext populatedContext{InnerDataDeserializationConfig{.includeOptionalField = true}, 42};
+    const auto config = populatedContext.tryGet<InnerDataDeserializationConfig>();
+    ASSERT_TRUE(config.has_value());
+    EXPECT_TRUE(config->includeOptionalField);
+
+    const auto count = populatedContext.tryGet<int>();
+    ASSERT_TRUE(count.has_value());
+    EXPECT_EQ(*count, 42);
+
+    EXPECT_FALSE(populatedContext.tryGet<std::string>().has_value());
+}
+
+TEST(ReflectionTest, BinaryStoreOperations)
+{
+    const auto store = std::make_shared<BinaryStore>();
+    EXPECT_EQ(store->size(), 0U);
+    EXPECT_FALSE(store->contains(0));
+    EXPECT_TRUE(store->entries().empty());
+
+    const auto writer = std::static_pointer_cast<BlobWriter>(store);
+    constexpr std::array<std::byte, 4> binaryPayload{std::byte{0x00}, std::byte{0x7F}, std::byte{0x80}, std::byte{0xFF}};
+    const auto firstId = writer->write(binaryPayload);
+    const auto emptyId = writer->write(std::span<const std::byte>{});
+
+    EXPECT_EQ(firstId, 0U);
+    EXPECT_EQ(emptyId, 1U);
+    EXPECT_EQ(store->size(), 2U);
+    EXPECT_TRUE(store->contains(firstId));
+    EXPECT_TRUE(store->contains(emptyId));
+    EXPECT_FALSE(store->contains(2));
+    EXPECT_EQ(store->entries().size(), 2U);
+
+    constexpr std::array<std::byte, 2> extraPayload{std::byte{0xAB}, std::byte{0xCD}};
+    const std::vector<std::span<const std::byte>> initialBlobs{store->entries().at(0), store->entries().at(1), extraPayload};
+    const auto initializedStore = std::make_shared<BinaryStore>(initialBlobs);
+    const auto reader = std::static_pointer_cast<BlobReader>(initializedStore);
+
+    EXPECT_EQ(initializedStore->size(), 3U);
+    EXPECT_TRUE(initializedStore->contains(2));
+    EXPECT_FALSE(initializedStore->contains(3));
+    EXPECT_TRUE(std::ranges::equal(reader->read(0), binaryPayload));
+    EXPECT_TRUE(reader->read(1).empty());
+    EXPECT_TRUE(std::ranges::equal(reader->read(2), extraPayload));
+
+    ASSERT_EXCEPTION_ERRORCODE(std::ignore = reader->read(3), ErrorCode::CannotDeserialize);
 }
 
 ///NOLINTEND(bugprone-unchecked-optional-access)
