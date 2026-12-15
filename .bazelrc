@@ -192,6 +192,10 @@ build:remote --remote_timeout=3600
 build:remote --//bazel:firecracker
 # Download only the outputs of the requested targets (e.g. the systest binary), not every intermediate file.
 build:remote --remote_download_toplevel
+# No runfiles trees on this machine: the tests run on the workers, which build their inputs themselves. Bazel creates a
+# tree only for what runs locally (bazel run, local tests). Otherwise each of the ~300 test targets'
+# trees is a forest of symlinks on the local disk: on the CI runner, minutes of I/O per run.
+build:remote --nobuild_runfile_links
 build:remote-cache --remote_timeout=3600
 
 # Personal settings (caches, download directories): user.bazelrc, not in git.
