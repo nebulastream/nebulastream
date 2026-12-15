@@ -13,7 +13,7 @@ on:
         description: "head_sha of the branch"
 jobs:
   create_random_worker_config:
-    runs-on: [ self-hosted, linux, Build ]
+    runs-on: [ self-hosted, linux, rootless ]
     outputs:
       number_of_worker_threads: ${{ steps.random_variables.outputs.number_of_worker_threads }}
       buffer_size: ${{ steps.random_variables.outputs.buffer_size }}

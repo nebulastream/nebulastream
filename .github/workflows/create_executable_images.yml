@@ -48,7 +48,7 @@ jobs:
       head_sha: ${{ needs.sanitize-tag.outputs.sha }}
 
   build-image:
-    runs-on: [ self-hosted, linux, Build, "${{matrix.arch}}" ]
+    runs-on: [ self-hosted, linux, rootless, "${{matrix.arch}}" ]
     needs: [ get-dev-images, sanitize-tag ]
     strategy:
       fail-fast: false
@@ -87,7 +87,7 @@ jobs:
   merge-images:
     name: "Merge images for different platforms into a single Multi-Platform image"
     needs: [ build-image, sanitize-tag ]
-    runs-on: [ self-hosted, linux, Build ]
+    runs-on: [ self-hosted, linux, rootless ]
     steps:
       - uses: actions/checkout@v5
         with:

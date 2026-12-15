@@ -54,8 +54,8 @@ profile_cmake_flags:
 runners:
   github-x64: ubuntu-24.04
   github-arm64: ubuntu-24.04-arm
-  self-hosted-x64: [self-hosted, linux, Build, x64]
-  self-hosted-arm64: [self-hosted, linux, Build, arm64]
+  self-hosted-x64: [self-hosted, linux, rootless, x64]
+  self-hosted-arm64: [self-hosted, linux, rootless, arm64]
 
 jobs:
   # === Sanitizer builds (RelWithDebInfo, on self-hosted 64-core) ===

@@ -43,7 +43,7 @@ jobs:
     # If changes to the dependencies are detected we update the `latest`
     # tag of our development images to the docker images built with the
     # updated dependencies.
-    runs-on: [ self-hosted, linux, Build ]
+    runs-on: [ self-hosted, linux, rootless ]
     needs: [ get-dev-images ]
     # `build-dependency` is a job output, i.e. a string.
     if: ${{ github.event.pull_request.merged == true && needs.get-dev-images.outputs.build-dependency == 'true' }}

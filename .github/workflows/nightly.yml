@@ -17,7 +17,7 @@ on:
 
 jobs:
   fetch-current-main-commit:
-    runs-on: [ self-hosted ]
+    runs-on: [ self-hosted, rootless ]
     outputs:
       sha: ${{ steps.fetch-sha.outputs.sha }}
     steps:
@@ -188,7 +188,7 @@ jobs:
       - benchmark-compile-time
       - create-nightly-image
       - quick-start
-    runs-on: [ self-hosted ]
+    runs-on: [ self-hosted, rootless ]
     if: ${{ failure() && !github.event.act }}
     steps:
       - name: Notify Zulip
