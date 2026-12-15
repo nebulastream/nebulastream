@@ -15,6 +15,7 @@
 #include <Model.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <limits>
@@ -33,6 +34,7 @@
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Util/Reflection.hpp>
+#include <Util/Reflection/BinaryStore.hpp>
 #include <ErrorHandling.hpp>
 #include <Inference.hpp>
 
@@ -48,6 +50,16 @@ struct ReflectedImportedModel
     std::optional<std::string> functionName;
     std::optional<std::vector<size_t>> inputShape;
     std::optional<std::vector<size_t>> outputShape;
+};
+
+/// The reflected form of a model whose payload lives in a BinaryStore: it holds the ids of the two blobs, not their bytes.
+struct ReflectedBlobModel
+{
+    uint64_t graphBlobId;
+    uint64_t weightsBlobId;
+    std::string functionName;
+    std::vector<size_t> inputShape;
+    std::vector<size_t> outputShape;
 };
 
 struct
@@ -130,6 +142,16 @@ detail::RefCountedByteBuffer base64ToBytes(std::string_view data)
 
 Reflected Reflector<ImportedModel>::operator()(const ImportedModel& model, const ReflectionContext& context) const
 {
+    if (const auto writer = context.tryGet<BlobWriter>())
+    {
+        return context.reflect(
+            detail::ReflectedBlobModel{
+                .graphBlobId = writer->write(model.getBackendModel().modelGraphView()),
+                .weightsBlobId = writer->write(model.getBackendModel().modelWeightsView()),
+                .functionName = model.getFunctionName(),
+                .inputShape = model.getInputShape(),
+                .outputShape = model.getOutputShape()});
+    }
     return context.reflect(
         detail::ReflectedImportedModel{
             .modelGraph = std::make_optional(bytesToBase64(model.getBackendModel().modelGraphView())),
@@ -141,6 +163,17 @@ Reflected Reflector<ImportedModel>::operator()(const ImportedModel& model, const
 
 ImportedModel Unreflector<ImportedModel>::operator()(const Reflected& rfl, const ReflectionContext& context) const
 {
+    if (const auto reader = context.tryGet<BlobReader>())
+    {
+        auto reflected = context.unreflect<detail::ReflectedBlobModel>(rfl);
+        return ImportedModel{
+            detail::OpenVinoModel{
+                .modelGraph = detail::RefCountedByteBuffer::fromBytes(reader->read(reflected.graphBlobId)),
+                .modelWeights = detail::RefCountedByteBuffer::fromBytes(reader->read(reflected.weightsBlobId))},
+            std::move(reflected.functionName),
+            std::move(reflected.inputShape),
+            std::move(reflected.outputShape)};
+    }
     auto reflected = context.unreflect<detail::ReflectedImportedModel>(rfl);
     return ImportedModel{
         detail::OpenVinoModel{
@@ -157,7 +190,7 @@ Reflected Reflector<RegisteredModel>::operator()(const RegisteredModel& model, c
         detail::ReflectedRegisteredModel{
             .name = std::make_optional(model.getName()),
             .path = std::make_optional(model.getPath().string()),
-            .imported = std::make_optional(Reflector<ImportedModel>{}(model.getImported(), context)),
+            .imported = std::make_optional(context.reflect(model.getImported())),
             .inputs = std::make_optional(model.getSchema().inputs),
             .outputs = std::make_optional(model.getSchema().outputs)});
 }
