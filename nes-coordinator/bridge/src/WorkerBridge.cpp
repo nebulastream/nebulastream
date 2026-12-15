@@ -62,7 +62,7 @@ std::unique_ptr<WorkerBridge> start_worker(const rust::Str configJson)
     /// All workers of this process share one network layer, so the first start switches memcom on for all of them.
     static std::once_flag memcom;
     std::call_once(memcom, ::enable_memcom);
-    return std::make_unique<WorkerBridge>(std::make_unique<SingleNodeWorker>(config));
+    return std::make_unique<WorkerBridge>(std::make_unique<SingleNodeWorker>(config, Host{"SingleNodeWorker"}));
 }
 
 void validate_worker_config(const rust::Str configJson)
