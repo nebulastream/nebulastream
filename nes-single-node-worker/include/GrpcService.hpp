@@ -13,10 +13,13 @@
 */
 
 #pragma once
-#include <utility>
+
 #include <grpcpp/server_context.h>
 #include <grpcpp/support/status.h>
+
+#include <Identifiers/Identifiers.hpp>
 #include <SingleNodeWorker.hpp>
+#include <SingleNodeWorkerConfiguration.hpp>
 #include <SingleNodeWorkerRPCService.grpc.pb.h>
 #include <SingleNodeWorkerRPCService.pb.h>
 
@@ -29,6 +32,8 @@ namespace NES
 class GRPCServer final : public WorkerRPCService::Service
 {
 public:
+    explicit GRPCServer(const SingleNodeWorkerConfiguration& configuration) : delegate{configuration, Host{configuration.dataAddress}} { }
+
     grpc::Status StartQuery(grpc::ServerContext*, const StartQueryRequest*, StartQueryReply*) override;
 
     grpc::Status StopQuery(grpc::ServerContext*, const StopQueryRequest*, google::protobuf::Empty*) override;
@@ -38,8 +43,6 @@ public:
     grpc::Status RequestStatus(grpc::ServerContext* context, const WorkerStatusRequest* request, WorkerStatusResponse* response) override;
 
     grpc::Status RequestVersion(grpc::ServerContext* context, const google::protobuf::Empty* request, VersionResponse* response) override;
-
-    explicit GRPCServer(SingleNodeWorker&& delegate) : delegate(std::move(delegate)) { }
 
 private:
     SingleNodeWorker delegate;
