@@ -201,7 +201,9 @@ def main():
         record, stats = case(*sys.argv[2:9]) if sys.argv[1] == "case" else udfbench(*sys.argv[2:4])
         record |= stats
     except Exception as error:  # noqa: BLE001 - reported as a reject by the caller
-        record = {"error": f"{type(error).__name__}: {str(error)[:300]}"}
+        record = {"case": sys.argv[3]} if sys.argv[1] == "case" else \
+            {"udf": sys.argv[2], "variant": sys.argv[3] if len(sys.argv) > 3 else "unchanged"}
+        record["error"] = f"{type(error).__name__}: {str(error)[:300]}"
     sys.stdout.flush()
     record |= log_facts(log_path)
     record["process_ms"] = round((time.perf_counter() - STARTED) * 1000, 1)

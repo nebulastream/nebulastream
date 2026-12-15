@@ -1,0 +1,5 @@
+Synthetic: builtins          Compiled, equal to CPython: 78  Compiled, other result: 56  Runs in CPython (fallback): 7  Rejected: 52  Crash: 29  (of 222)
+Synthetic: programs          Compiled, equal to CPython: 4  Compiled, other result: 1  Runs in CPython (fallback): 12  Rejected: 20  Crash: 43  (of 80)
+UDFBench, unchanged          Compiled, equal to CPython: 0  Compiled, other result: 0  Runs in CPython (fallback): 24  Rejected: 1  Crash: 0  (of 25)
+UDFBench, no annotations     Compiled, equal to CPython: 0  Compiled, other result: 0  Runs in CPython (fallback): 5  Rejected: 2  Crash: 18  (of 25)
+compile time of the compiled synthetic cases: median 59 ms, max 131 ms, n=139
