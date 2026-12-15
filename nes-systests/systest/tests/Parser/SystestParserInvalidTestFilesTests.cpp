@@ -27,6 +27,7 @@
 #include <Util/Logger/impl/NesLogger.hpp>
 #include <BaseUnitTest.hpp>
 #include <ErrorHandling.hpp>
+#include <SystestTestData.hpp>
 
 namespace NES
 {
@@ -46,7 +47,7 @@ public:
 TEST_F(SystestParserInvalidTestFilesTest, InvalidTestFile)
 {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
-    const std::string filename = SYSTEST_DATA_DIR "invalid.dummy";
+    const auto filename = systestTestDataDir() / "invalid.dummy";
     SystestParser parser{};
     parser.loadString(readTestFile(filename));
     ASSERT_EXCEPTION_ERRORCODE({ parser.parse(); }, ErrorCode::SLTUnexpectedToken)
@@ -54,7 +55,7 @@ TEST_F(SystestParserInvalidTestFilesTest, InvalidTestFile)
 
 TEST_F(SystestParserInvalidTestFilesTest, InvalidErrorCodeTest)
 {
-    const auto* const filename = SYSTEST_DATA_DIR "invalid_error.dummy";
+    const auto filename = systestTestDataDir() / "invalid_error.dummy";
 
     const auto* const expectQuery = R"(SELECT * FROM window WHERE value == 1 INTO sinkWindow;)";
 
@@ -73,7 +74,7 @@ TEST_F(SystestParserInvalidTestFilesTest, InvalidErrorCodeTest)
 
 TEST_F(SystestParserInvalidTestFilesTest, InvalidErrorMessageTest)
 {
-    const auto* const filename = SYSTEST_DATA_DIR "invalid_error_message.dummy";
+    const auto filename = systestTestDataDir() / "invalid_error_message.dummy";
 
     const auto* const expectQuery = R"(SELECT * FROM window WHERE value == 1 INTO sinkWindow;)";
 
@@ -92,7 +93,7 @@ TEST_F(SystestParserInvalidTestFilesTest, InvalidErrorMessageTest)
 
 TEST_F(SystestParserInvalidTestFilesTest, InvalidTokenTest)
 {
-    const auto* const filename = SYSTEST_DATA_DIR "invalid_token.dummy";
+    const auto filename = systestTestDataDir() / "invalid_token.dummy";
 
     SystestParser parser{};
     parser.registerOnQueryCallback([&](const std::string&, SystestQueryId) { /* nop, ensure parsing*/ });
@@ -105,7 +106,7 @@ TEST_F(SystestParserInvalidTestFilesTest, InvalidTokenTest)
 
 TEST_F(SystestParserInvalidTestFilesTest, InvalidDifferentialTest)
 {
-    const auto* const filename = SYSTEST_DATA_DIR "invalid_differential.dummy";
+    const auto filename = systestTestDataDir() / "invalid_differential.dummy";
 
     SystestParser parser{};
     parser.registerOnCreateCallback(

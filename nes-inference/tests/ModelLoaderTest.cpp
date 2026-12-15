@@ -13,6 +13,7 @@
 */
 
 #include <Inference.hpp>
+#include <TestPaths.hpp>
 
 #include <cstddef>
 #include <expected>
@@ -63,7 +64,7 @@ void expectLoadsTinyModel(const std::string& fixture)
         GTEST_SKIP() << "OpenVINO import unavailable in this environment";
     }
 
-    const std::string path = std::string(INFERENCE_TEST_DATA) + "/" + fixture;
+    const std::string path = ((NES::Testing::sourceDir() / "nes-inference/tests/testdata") / fixture).string();
     auto result = importAndCompile(path);
     ASSERT_TRUE(result.has_value()) << "Failed to load " << fixture << ": " << (result ? "" : result.error());
     EXPECT_EQ(result->getInputShape(), (std::vector<size_t>{1, 4}));
@@ -87,7 +88,7 @@ TEST(ModelLoaderTest, LoadsIdentityModel)
         GTEST_SKIP() << "OpenVINO import unavailable in this environment";
     }
 
-    const std::string path = std::string(INFERENCE_TEST_DATA) + "/tiny_identity.onnx";
+    const std::string path = ((NES::Testing::sourceDir() / "nes-inference/tests/testdata") / "tiny_identity.onnx").string();
     auto imported = importModel(path);
     ASSERT_TRUE(imported.has_value()) << "Failed to import model: " << imported.error().message;
     EXPECT_EQ(imported->getInputShape(), (std::vector<size_t>{1, 100}));
@@ -110,7 +111,7 @@ TEST(ModelLoaderTest, LoadsReductionModel)
         GTEST_SKIP() << "OpenVINO import unavailable in this environment";
     }
 
-    const std::string path = std::string(INFERENCE_TEST_DATA) + "/tiny_reduction.onnx";
+    const std::string path = ((NES::Testing::sourceDir() / "nes-inference/tests/testdata") / "tiny_reduction.onnx").string();
     auto result = importAndCompile(path);
     ASSERT_TRUE(result.has_value()) << "Failed to load reduction model: " << (result ? "" : result.error());
     EXPECT_EQ(result->getInputShape(), (std::vector<size_t>{1, 100}));
@@ -127,7 +128,7 @@ TEST(ModelLoaderTest, LoadsExpansionModel)
         GTEST_SKIP() << "OpenVINO import unavailable in this environment";
     }
 
-    const std::string path = std::string(INFERENCE_TEST_DATA) + "/tiny_expansion.onnx";
+    const std::string path = ((NES::Testing::sourceDir() / "nes-inference/tests/testdata") / "tiny_expansion.onnx").string();
     auto result = importAndCompile(path);
     ASSERT_TRUE(result.has_value()) << "Failed to load expansion model: " << (result ? "" : result.error());
     EXPECT_EQ(result->getInputShape(), (std::vector<size_t>{1, 10}));
@@ -201,7 +202,7 @@ TEST(ModelLoaderTest, LoadModelWithDynamicBatchResolvesToOne)
         GTEST_SKIP() << "OpenVINO import unavailable in this environment";
     }
 
-    const std::string path = std::string(INFERENCE_TEST_DATA) + "/tiny_dynamic_batch.onnx";
+    const std::string path = ((NES::Testing::sourceDir() / "nes-inference/tests/testdata") / "tiny_dynamic_batch.onnx").string();
     auto imported = importModel(path);
     ASSERT_TRUE(imported.has_value()) << imported.error().message;
     EXPECT_EQ(imported->getInputShape(), (std::vector<size_t>{1, 100}));
@@ -216,7 +217,7 @@ TEST(ModelLoaderTest, LoadModelWithFixedBatchIsRejected)
         GTEST_SKIP() << "OpenVINO import unavailable in this environment";
     }
 
-    const std::string path = std::string(INFERENCE_TEST_DATA) + "/tiny_fixed_batch.onnx";
+    const std::string path = ((NES::Testing::sourceDir() / "nes-inference/tests/testdata") / "tiny_fixed_batch.onnx").string();
     auto imported = importModel(path);
     ASSERT_FALSE(imported.has_value());
     EXPECT_NE(imported.error().message.find("fixed batch dimension"), std::string::npos) << imported.error().message;
@@ -231,7 +232,7 @@ TEST(ModelLoaderTest, LoadExtensionlessNonDirectoryIsRejected)
         GTEST_SKIP() << "OpenVINO import unavailable in this environment";
     }
 
-    auto imported = importModel(std::string(INFERENCE_TEST_DATA) + "/tiny_identity");
+    auto imported = importModel(((NES::Testing::sourceDir() / "nes-inference/tests/testdata") / "tiny_identity").string());
     ASSERT_FALSE(imported.has_value());
     EXPECT_NE(imported.error().message.find(".onnx"), std::string::npos) << imported.error().message;
 }

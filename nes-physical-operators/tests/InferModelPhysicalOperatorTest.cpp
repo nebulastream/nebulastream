@@ -19,6 +19,7 @@
 #include <Model.hpp>
 #include <PhysicalOperator.hpp>
 #include <ScanPhysicalOperator.hpp>
+#include <TestPaths.hpp>
 
 #include <barrier>
 #include <chrono>
@@ -136,7 +137,7 @@ public:
         Logger::setupLogging("InferModelPhysicalOperatorTest.log", LogLevel::LOG_DEBUG);
         NES_DEBUG("Setup InferModelPhysicalOperatorTest test class.");
 
-        const std::string base = std::string(INFERENCE_TEST_DATA) + "/";
+        const std::string base = (NES::Testing::sourceDir() / "nes-inference/tests/testdata").string() + "/";
 
         const auto importAndCompile = [](const std::string& path) -> std::expected<CompiledModel, std::string>
         {

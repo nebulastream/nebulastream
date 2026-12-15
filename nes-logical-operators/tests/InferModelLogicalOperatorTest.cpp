@@ -13,6 +13,7 @@
 */
 
 #include <gtest/gtest.h>
+#include <TestPaths.hpp>
 
 #include <BaseUnitTest.hpp>
 
@@ -63,7 +64,9 @@ static RegisteredModel loadModel(
     const auto name = fmt::format("m_{}", counter.fetch_add(1));
 
     return RegisteredModel::create(
-        name, std::filesystem::path(INFERENCE_TEST_DATA) / std::string(onnxFile), ModelSchema{.inputs = inputs, .outputs = outputs});
+        name,
+        (NES::Testing::sourceDir() / "nes-inference/tests/testdata") / std::string(onnxFile),
+        ModelSchema{.inputs = inputs, .outputs = outputs});
 }
 
 /// Default 1-input/1-output FLOAT32 model: takes `in_0`, produces `prediction`.

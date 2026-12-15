@@ -13,6 +13,7 @@
 */
 
 #include <InferenceRuntime.hpp>
+#include <TestPaths.hpp>
 
 #include <cstddef>
 #include <cstring>
@@ -42,7 +43,7 @@ bool inferenceEnabled()
 
 std::expected<CompiledModel, std::string> load(const std::string& name)
 {
-    auto imported = importModel(std::filesystem::path(INFERENCE_TEST_DATA) / name);
+    auto imported = importModel((NES::Testing::sourceDir() / "nes-inference/tests/testdata") / name);
     if (!imported)
     {
         return std::unexpected(imported.error().message);

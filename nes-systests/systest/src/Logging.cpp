@@ -28,6 +28,7 @@
 #include <Config/Config.hpp>
 #include <Util/Logger/LogLevel.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
+#include <SystestPaths.hpp>
 
 namespace NES
 {
@@ -64,7 +65,7 @@ void createSymlink(const std::filesystem::path& absoluteLogPath, const std::file
 void setupLogging(const SystestConfiguration& config)
 {
     std::filesystem::path absoluteLogPath;
-    const std::filesystem::path logDir = std::filesystem::path(PATH_TO_BINARY_DIR) / "nes-systests";
+    const std::filesystem::path logDir = SystestPaths::binaryDir() / "nes-systests";
 
     if (config.logFilePath.empty())
     {
