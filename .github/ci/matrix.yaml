@@ -37,11 +37,11 @@
 # adds/overrides flags for one specific profile only (e.g. nightly enabling
 # slower, more thorough test flags). Per-job cmake_flags still win over both.
 
-profiles: [pr, nightly, exp-bc34, exp-bc36, exp-bc38]
+profiles: [pr, nightly, exp-bc34, exp-bc36, exp-bc38, exp-bc38-systest]
 
 # Experiment branch only: a job is in an exclusive profile only if its
 # `profiles` list names the profile. Jobs without `profiles` are not added.
-exclusive_profiles: [exp-bc34, exp-bc36, exp-bc38]
+exclusive_profiles: [exp-bc34, exp-bc36, exp-bc38, exp-bc38-systest]
 
 default_cmake_flags:
   ALL_HASHMAP_TESTS: "1"
@@ -66,6 +66,15 @@ runners:
 
 jobs:
   # === Experiment branch only: build cache measurements, one runner per profile ===
+
+  - name: "{arch} {stdlib} {build_type} (unit+systest) on bc38"
+    profiles: [exp-bc38-systest]
+    arch: x64
+    stdlib: libcxx
+    build_type: Benchmark
+    sanitizer: none
+    runner: bc38-only
+    tests: [unit, systest]
 
   - name: "{arch} {stdlib} {build_type} (unit) on bc34"
     profiles: [exp-bc34]
