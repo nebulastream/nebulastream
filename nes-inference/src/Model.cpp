@@ -15,6 +15,7 @@
 #include <Model.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <limits>
@@ -25,6 +26,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <openssl/evp.h>
@@ -33,7 +35,9 @@
 #include <DataTypes/UnboundField.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
+#include <Util/Overloaded.hpp>
 #include <Util/Reflection.hpp>
+#include <Util/Reflection/BinaryStore.hpp>
 #include <ErrorHandling.hpp>
 #include <Inference.hpp>
 
@@ -41,6 +45,8 @@ namespace NES
 {
 
 namespace detail
+{
+namespace
 {
 struct ReflectedImportedModel
 {
@@ -51,6 +57,18 @@ struct ReflectedImportedModel
     std::optional<std::vector<size_t>> outputShape;
 };
 
+/// The reflected form of a model whose payload lives in a BinaryStore: it holds the ids of the two blobs, not their bytes.
+struct ReflectedBlobModel
+{
+    uint64_t graphBlobId;
+    uint64_t weightsBlobId;
+    std::string functionName;
+    std::vector<size_t> inputShape;
+    std::vector<size_t> outputShape;
+};
+
+using ReflectedModelPayload = std::variant<ReflectedImportedModel, ReflectedBlobModel>;
+
 struct
     ReflectedRegisteredModel /// NOLINT(bugprone-exception-escape) defaulted special members on a struct holding optionals of vector-backed types trip the check; no real escape
 {
@@ -60,6 +78,7 @@ struct
     std::optional<Schema<UnqualifiedUnboundField, Ordered>> inputs;
     std::optional<Schema<UnqualifiedUnboundField, Ordered>> outputs;
 };
+}
 }
 
 namespace
@@ -132,25 +151,56 @@ detail::RefCountedByteBuffer base64ToBytes(std::string_view data)
 
 Reflected Reflector<ImportedModel>::operator()(const ImportedModel& model, const ReflectionContext& context) const
 {
+    if (const auto writer = context.tryGet<std::shared_ptr<BlobWriter>>(); writer && *writer)
+    {
+        return context.reflect(
+            detail::ReflectedModelPayload{detail::ReflectedBlobModel{
+                .graphBlobId = (*writer)->write(model.getBackendModel().modelGraphView()),
+                .weightsBlobId = (*writer)->write(model.getBackendModel().modelWeightsView()),
+                .functionName = model.getFunctionName(),
+                .inputShape = model.getInputShape(),
+                .outputShape = model.getOutputShape()}});
+    }
     return context.reflect(
-        detail::ReflectedImportedModel{
+        detail::ReflectedModelPayload{detail::ReflectedImportedModel{
             .modelGraph = std::make_optional(bytesToBase64(model.getBackendModel().modelGraphView())),
             .modelWeights = std::make_optional(bytesToBase64(model.getBackendModel().modelWeightsView())),
             .functionName = std::make_optional(model.getFunctionName()),
             .inputShape = std::make_optional(model.getInputShape()),
-            .outputShape = std::make_optional(model.getOutputShape())});
+            .outputShape = std::make_optional(model.getOutputShape())}});
 }
 
 ImportedModel Unreflector<ImportedModel>::operator()(const Reflected& rfl, const ReflectionContext& context) const
 {
-    auto reflected = context.unreflect<detail::ReflectedImportedModel>(rfl);
-    return ImportedModel{
-        detail::OpenVinoModel{
-            .modelGraph = base64ToBytes(reflected.modelGraph.value_or(std::string{})),
-            .modelWeights = base64ToBytes(reflected.modelWeights.value_or(std::string{}))},
-        reflected.functionName.value_or(std::string{}),
-        reflected.inputShape.value_or(std::vector<size_t>{}),
-        reflected.outputShape.value_or(std::vector<size_t>{})};
+    auto payload = context.unreflect<detail::ReflectedModelPayload>(rfl);
+    return std::visit(
+        Overloaded{
+            [&context](detail::ReflectedBlobModel& reflected) -> ImportedModel
+            {
+                const auto reader = context.tryGet<std::shared_ptr<BlobReader>>();
+                if (!reader || !*reader)
+                {
+                    throw CannotDeserialize("Cannot deserialize blob-backed ImportedModel without a BlobReader in context");
+                }
+                return ImportedModel{
+                    detail::OpenVinoModel{
+                        .modelGraph = detail::RefCountedByteBuffer::fromBytes((*reader)->read(reflected.graphBlobId)),
+                        .modelWeights = detail::RefCountedByteBuffer::fromBytes((*reader)->read(reflected.weightsBlobId))},
+                    std::move(reflected.functionName),
+                    std::move(reflected.inputShape),
+                    std::move(reflected.outputShape)};
+            },
+            [](detail::ReflectedImportedModel& reflected) -> ImportedModel
+            {
+                return ImportedModel{
+                    detail::OpenVinoModel{
+                        .modelGraph = base64ToBytes(reflected.modelGraph.value_or(std::string{})),
+                        .modelWeights = base64ToBytes(reflected.modelWeights.value_or(std::string{}))},
+                    std::move(reflected.functionName).value_or(std::string{}),
+                    std::move(reflected.inputShape).value_or(std::vector<size_t>{}),
+                    std::move(reflected.outputShape).value_or(std::vector<size_t>{})};
+            }},
+        payload);
 }
 
 Reflected Reflector<RegisteredModel>::operator()(const RegisteredModel& model, const ReflectionContext& context) const
@@ -159,7 +209,7 @@ Reflected Reflector<RegisteredModel>::operator()(const RegisteredModel& model, c
         detail::ReflectedRegisteredModel{
             .name = std::make_optional(model.getName()),
             .path = std::make_optional(model.getPath().string()),
-            .imported = std::make_optional(Reflector<ImportedModel>{}(model.getImported(), context)),
+            .imported = std::make_optional(context.reflect(model.getImported())),
             .inputs = std::make_optional(model.getSchema().inputs),
             .outputs = std::make_optional(model.getSchema().outputs)});
 }

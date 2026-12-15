@@ -16,6 +16,8 @@
 
 #include <cstdint>
 #include <memory>
+#include <ranges>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -25,6 +27,7 @@
 #include <Plans/LogicalPlan.hpp>
 #include <Serialization/LogicalOperatorReflection.hpp>
 #include <Util/Reflection.hpp>
+#include <Util/Reflection/BinaryStore.hpp>
 #include <Util/Reflection/SharedPointerDeserializationState.hpp>
 #include <Util/Reflection/SharedPointerSerializationState.hpp>
 #include <rfl/Generic.hpp>
@@ -43,11 +46,17 @@ SerializableQueryPlan QueryPlanSerializationUtil::serializeQueryPlan(const Logic
     SerializableQueryPlan serializableQueryPlan;
     *serializableQueryPlan.mutable_queryid() = serializeQueryId(queryPlan.getQueryId());
     const auto sharedPointerState = std::make_shared<SharedPointerSerializationState>();
-    const ReflectionContext context{sharedPointerState};
+    const auto blobStore = std::make_shared<BinaryStore>();
+    const auto blobWriter = std::static_pointer_cast<BlobWriter>(blobStore);
+    const ReflectionContext context{sharedPointerState, blobWriter};
     const auto rootRefId = context.unreflect<int64_t>(context.reflect(rootOperator));
     for (const auto& [id, serializedValue] : sharedPointerState->getDefinitions())
     {
         serializableQueryPlan.mutable_sharedobjects()->emplace(id, serializedValue);
+    }
+    for (const auto& blob : blobStore->entries())
+    {
+        serializableQueryPlan.add_blobs(blob.data(), blob.size());
     }
     serializableQueryPlan.add_rootoperatorids(rootRefId);
     return serializableQueryPlan;
@@ -57,7 +66,11 @@ LogicalPlan QueryPlanSerializationUtil::deserializeQueryPlan(const SerializableQ
 {
     const auto sharedPointerState = std::make_shared<SharedPointerDeserializationState>();
     sharedPointerState->addDefinitions(serializedQueryPlan.sharedobjects());
-    const ReflectionContext context{sharedPointerState};
+    const auto blobs = serializedQueryPlan.blobs() | std::views::transform([](const auto& blob) { return std::as_bytes(std::span{blob}); })
+        | std::ranges::to<std::vector>();
+    const auto blobStore = std::make_shared<BinaryStore>(blobs);
+    const auto blobReader = std::static_pointer_cast<BlobReader>(blobStore);
+    const ReflectionContext context{sharedPointerState, blobReader};
 
     if (serializedQueryPlan.rootoperatorids().empty())
     {
