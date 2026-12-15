@@ -1,0 +1,43 @@
+name: Setup Bazel
+description: |
+  bazelisk (the Bazel of .bazelversion) and uv (the Python of the Bazel build's scripts), pinned by checksum, and
+  user.bazelrc (git-ignored, read by .bazelrc) with Buildbarn's digest function and endpoint, for --config=remote.
+
+inputs:
+  directory:
+    description: 'The checkout, where user.bazelrc goes'
+    required: true
+  buildbarn_endpoint:
+    description: 'Buildbarn frontend'
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install bazelisk and uv
+      shell: bash
+      env:
+        BAZELISK_VERSION: v1.31.0
+        BAZELISK_SHA256: 37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1
+        UV_VERSION: 0.9.5
+        UV_SHA256: 2cf10babba653310606f8b49876cfb679928669e7ddaa1fb41fb00ce73e64f66
+      run: |
+        tools="$RUNNER_TEMP/tools"
+        mkdir -p "$tools"
+        curl -sSfL -o "$tools/bazel" \
+          "https://github.com/bazelbuild/bazelisk/releases/download/$BAZELISK_VERSION/bazelisk-linux-amd64"
+        echo "$BAZELISK_SHA256  $tools/bazel" | sha256sum -c --quiet
+        chmod +x "$tools/bazel"
+        curl -sSfL -o "$RUNNER_TEMP/uv.tar.gz" \
+          "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-x86_64-unknown-linux-gnu.tar.gz"
+        echo "$UV_SHA256  $RUNNER_TEMP/uv.tar.gz" | sha256sum -c --quiet
+        tar -xzf "$RUNNER_TEMP/uv.tar.gz" -C "$tools" --strip-components=1
+        echo "$tools" >> "$GITHUB_PATH"
+    - name: Configure Buildbarn
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      run: |
+        cat > user.bazelrc <<CONFIG
+        startup --digest_function=BLAKE3
+        build:remote --remote_executor=${{ inputs.buildbarn_endpoint }}
+        CONFIG

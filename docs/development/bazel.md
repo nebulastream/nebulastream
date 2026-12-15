@@ -107,6 +107,21 @@ bazel run //:ci -- nightly --only tsan -- --config=remote
 Manual tests are never selected. `bazel/test_list.bzl` lists tests to skip (manual), slow tests (tag `slow`, timeout
 `eternal`) and flaky ones (retried); these lists apply in every config, the plan decides the rest.
 
+A plan entry can also be a check: `check: format` runs `bazel run //:format` (`scripts/format.sh` with the build's
+clang-format and rustfmt), `check: tidy` with a config `bazel run //:tidy -- --diff <base>`: every clang-tidy finding in
+the files changed since the driver's `--base` (default `origin/main`). The profile `pr` has both, clang-tidy in debug.
+
+An entry with `coverage: true` runs its tests with `bazel coverage`; the driver writes the report as the CI's coverage
+(`bazel/tools/coverage.py`) next to the entry's output base (`<entry>.lcov`). In the profile `pr`, debug has coverage.
+
+In GitHub Actions, `.github/workflows/bazel.yml` runs the test plan for every pull request on a self-hosted runner with
+the label `buildbarn`, in Buildbarn's network (every action runs on Buildbarn): the profile `pr` (a chosen profile on
+demand), with the pull request's base as `--base`. Failed tests' logs and debug's coverage report are artifacts of the
+run; the report goes to Codecov with the flag `bazel` (apart from the CMake build's report), the lines per component
+are in the job's summary.
+
+The repository variable `BUILDBARN_ENDPOINT` overrides the frontend's address.
+
 `--config=arm64` builds for Linux on 64-bit ARM on an x86_64 machine. The toolchain has an aarch64 sysroot (glibc
 2.28), and its LLVM archive has compiler-rt and libunwind for aarch64 ([`llvm_archive.sh`](https://gist.github.com/ls-1801/a75ce5815e860e3af1b5d4d371caadf9)). The binaries do not
 run on the build machine: build them, do not test them. The worker's images for amd64 and arm64 build without the
