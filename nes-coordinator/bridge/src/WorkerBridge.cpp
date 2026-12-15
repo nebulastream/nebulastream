@@ -93,8 +93,7 @@ void stop_query_fragment(const WorkerBridge& bridge, const int64_t id)
 std::unique_ptr<std::string> get_worker_status(const WorkerBridge& bridge, const uint64_t afterMs)
 {
     WorkerStatusResponse response;
-    serializeWorkerStatus(
-        bridge.worker->getWorkerStatus(std::chrono::system_clock::time_point{std::chrono::milliseconds{afterMs}}), &response);
+    serializeWorkerStatus(bridge.worker->getStatus(std::chrono::system_clock::time_point{std::chrono::milliseconds{afterMs}}), &response);
     return std::make_unique<std::string>(response.SerializeAsString());
 }
 
