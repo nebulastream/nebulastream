@@ -25,8 +25,7 @@ use controller::worker_client::remote::worker_rpc_service::worker_status_respons
     ActiveQuery, TerminatedQuery,
 };
 use controller::worker_client::remote::worker_rpc_service::{
-    QueryMetrics, QueryState, QueryStatusReply, QueryStatusRequest, StartQueryReply,
-    StartQueryRequest, StopQueryRequest, VersionResponse, WorkerStatusRequest,
+    StartQueryReply, StartQueryRequest, StopQueryRequest, VersionResponse, WorkerStatusRequest,
     WorkerStatusResponse,
 };
 use madsim::buggify::buggify;
@@ -68,9 +67,18 @@ pub fn extract_fragment_id(req_id: Option<&SerializableQueryId>) -> i64 {
 }
 
 /// The fake worker never fails a fragment.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum FragmentState {
+    #[default]
+    Registered,
+    Started,
+    Running,
+    Stopped,
+}
+
 #[derive(Default)]
 struct Fragment {
-    state: QueryState,
+    state: FragmentState,
     running_at: Option<u64>,
     stopped_at: Option<u64>,
 }
@@ -83,7 +91,7 @@ fn current_timestamp_ms() -> u64 {
 }
 
 /// A fragment outside the `from` states stays as it is, so a delayed start cannot undo a stop.
-fn advance(fragments: &Fragments, id: i64, from: &[QueryState], to: QueryState) -> bool {
+fn advance(fragments: &Fragments, id: i64, from: &[FragmentState], to: FragmentState) -> bool {
     let mut map = fragments.write().unwrap();
     let Some(fragment) = map.get_mut(&id).filter(|f| from.contains(&f.state)) else {
         return false;
@@ -91,8 +99,8 @@ fn advance(fragments: &Fragments, id: i64, from: &[QueryState], to: QueryState) 
     fragment.state = to;
     let now = Some(current_timestamp_ms());
     match to {
-        QueryState::Running => fragment.running_at = now,
-        QueryState::Stopped => fragment.stopped_at = now,
+        FragmentState::Running => fragment.running_at = now,
+        FragmentState::Stopped => fragment.stopped_at = now,
         _ => {}
     }
     debug!("fragment {id} is {to:?}");
@@ -131,7 +139,7 @@ impl WorkerRpcService for WorkerService {
         let start_delay = MAX_START_DELAY.mul_f64(thread_rng().gen_range(0.0..1.0));
         let running_delay = MAX_RUNNING_DELAY.mul_f64(thread_rng().gen_range(0.0..1.0));
         tokio::spawn(async move {
-            use QueryState::{Registered, Running, Started};
+            use FragmentState::{Registered, Running, Started};
             tokio::time::sleep(start_delay).await;
             if !advance(&fragments, id, &[Registered], Started) {
                 return;
@@ -156,7 +164,7 @@ impl WorkerRpcService for WorkerService {
         let Some(state) = self.fragments.read().unwrap().get(&id).map(|f| f.state) else {
             return Err(Status::not_found(format!("fragment {id} not found")));
         };
-        if state == QueryState::Stopped {
+        if state == FragmentState::Stopped {
             debug!("fragment {id} already stopped, ignoring");
             return Ok(Response::new(()));
         }
@@ -171,7 +179,7 @@ impl WorkerRpcService for WorkerService {
         let fragments = self.fragments.clone();
         let stop_delay = MAX_STOP_DELAY.mul_f64(thread_rng().gen_range(0.0..1.0));
         tokio::spawn(async move {
-            use QueryState::{Registered, Running, Started, Stopped};
+            use FragmentState::{Registered, Running, Started, Stopped};
             tokio::time::sleep(stop_delay).await;
             advance(&fragments, id, &[Registered, Started, Running], Stopped);
         });
@@ -180,36 +188,12 @@ impl WorkerRpcService for WorkerService {
         Ok(Response::new(()))
     }
 
-    #[instrument(skip(self), fields(query_id = extract_fragment_id(request.get_ref().query_id.as_ref())))]
-    async fn request_query_status(
-        &self,
-        request: Request<QueryStatusRequest>,
-    ) -> Result<Response<QueryStatusReply>, Status> {
-        inject_error_or_delay().await?;
-        let id = extract_fragment_id(request.get_ref().query_id.as_ref());
-        let fragments = self.fragments.read().unwrap();
-        let fragment = fragments
-            .get(&id)
-            .ok_or_else(|| Status::not_found(format!("fragment {id} not found")))?;
-        debug!("fragment {id} reported as {:?}", fragment.state);
-
-        Ok(Response::new(QueryStatusReply {
-            query_id: Some(SerializableQueryId { id }),
-            state: fragment.state.into(),
-            metrics: Some(QueryMetrics {
-                start_unix_time_in_ms: None,
-                running_unix_time_in_ms: fragment.running_at,
-                stop_unix_time_in_ms: fragment.stopped_at,
-                error: None,
-            }),
-        }))
-    }
-
     #[instrument(skip(self))]
     async fn request_status(
         &self,
         request: Request<WorkerStatusRequest>,
     ) -> Result<Response<WorkerStatusResponse>, Status> {
+        use FragmentState::{Registered, Running, Started, Stopped};
         inject_error_or_delay().await?;
         let after = request.get_ref().after_unix_timestamp_in_milli_seconds;
         let fragments = self.fragments.read().unwrap();
@@ -223,13 +207,13 @@ impl WorkerRpcService for WorkerService {
         for (&id, fragment) in fragments.iter() {
             let query_id = Some(SerializableQueryId { id });
             match (fragment.state, fragment.stopped_at) {
-                (QueryState::Registered | QueryState::Started | QueryState::Running, _) => {
+                (Registered | Started | Running, _) => {
                     active_queries.push(ActiveQuery {
                         query_id,
                         started_unix_timestamp_in_milli_seconds: fragment.running_at,
                     });
                 }
-                (QueryState::Stopped, Some(stop)) if stop >= after => {
+                (Stopped, Some(stop)) if stop >= after => {
                     terminated_queries.push(TerminatedQuery {
                         query_id,
                         started_unix_timestamp_in_milli_seconds: fragment.running_at,

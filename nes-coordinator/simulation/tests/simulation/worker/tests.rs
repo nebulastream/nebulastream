@@ -14,14 +14,13 @@
 
 //! Tests of the fake worker against the real worker's contract with the controller.
 
-use crate::worker::{WorkerService, extract_fragment_id};
-use controller::worker_client::remote::worker_rpc_service::QueryState as WorkerQueryState;
+use crate::worker::{FragmentState, WorkerService, extract_fragment_id};
 use controller::worker_client::remote::worker_rpc_service::nes::{
     SerializableQueryId, SerializableQueryPlan,
 };
 use controller::worker_client::remote::worker_rpc_service::worker_rpc_service_server::WorkerRpcService;
 use controller::worker_client::remote::worker_rpc_service::{
-    QueryMetrics, QueryStatusRequest, StartQueryRequest, StopQueryRequest, WorkerStatusRequest,
+    StartQueryRequest, StopQueryRequest, WorkerStatusRequest,
 };
 use libtest_mimic::Trial;
 use madsim::Config;
@@ -73,23 +72,6 @@ async fn stop_fragment(worker: &WorkerService, id: i64) -> Result<(), Code> {
         .map_err(|status| status.code())
 }
 
-async fn get_fragment_status(
-    worker: &WorkerService,
-    id: i64,
-) -> Result<(WorkerQueryState, QueryMetrics), Code> {
-    let reply = worker
-        .request_query_status(Request::new(QueryStatusRequest {
-            query_id: Some(SerializableQueryId { id }),
-        }))
-        .await
-        .map_err(|status| status.code())?
-        .into_inner();
-    Ok((
-        reply.state(),
-        reply.metrics.expect("a status reply contains metrics"),
-    ))
-}
-
 /// Returns the active fragments with their running time, and the stopped fragments with their stop time.
 async fn list_fragments(
     worker: &WorkerService,
@@ -136,14 +118,18 @@ fn lists_by_state() {
                 if tick == 52 {
                     stop_fragment(&worker, FRAGMENT).await.unwrap();
                 }
-                let (state, metrics) = get_fragment_status(&worker, FRAGMENT).await.unwrap();
+                let (state, running_at, stopped_at) = {
+                    let fragments = worker.fragments.read().unwrap();
+                    let fragment = &fragments[&FRAGMENT];
+                    (fragment.state, fragment.running_at, fragment.stopped_at)
+                };
                 let listed = list_fragments(&worker, 0).await;
                 match state {
-                    WorkerQueryState::Registered | WorkerQueryState::Started => {
+                    FragmentState::Registered | FragmentState::Started => {
                         assert_eq!(listed, (vec![(FRAGMENT, None)], vec![]), "seed {seed}");
                     }
-                    WorkerQueryState::Running => {
-                        let running = metrics.running_unix_time_in_ms.unwrap();
+                    FragmentState::Running => {
+                        let running = running_at.unwrap();
                         let expected = (vec![(FRAGMENT, Some(running))], vec![]);
                         assert_eq!(listed, expected, "seed {seed}");
                         assert_eq!(
@@ -152,17 +138,15 @@ fn lists_by_state() {
                             "seed {seed}"
                         );
                     }
-                    WorkerQueryState::Stopped => {
-                        let stop = metrics.stop_unix_time_in_ms.unwrap();
+                    FragmentState::Stopped => {
+                        let stop = stopped_at.unwrap();
                         assert_eq!(listed, (vec![], vec![(FRAGMENT, stop)]), "seed {seed}");
+                        assert_eq!(list_fragments(&worker, stop).await, listed, "seed {seed}");
                         assert_eq!(
                             list_fragments(&worker, stop + 1).await,
                             (vec![], vec![]),
                             "seed {seed}"
                         );
-                    }
-                    WorkerQueryState::Failed => {
-                        panic!("seed {seed}: the fake worker never fails a fragment")
                     }
                 }
                 seen.push(state);
@@ -171,11 +155,11 @@ fn lists_by_state() {
             seen.dedup();
             assert_eq!(
                 seen.first(),
-                Some(&WorkerQueryState::Registered),
+                Some(&FragmentState::Registered),
                 "seed {seed}"
             );
             assert!(
-                seen.ends_with(&[WorkerQueryState::Running, WorkerQueryState::Stopped]),
+                seen.ends_with(&[FragmentState::Running, FragmentState::Stopped]),
                 "seed {seed}: {seen:?}"
             );
             assert!(seen.is_sorted(), "seed {seed}: {seen:?}");
@@ -188,10 +172,7 @@ fn rejects_invalid_requests() {
         Runtime::with_seed_and_config(seed, Config::default()).block_on(async {
             let worker = WorkerService::default();
             assert_eq!(stop_fragment(&worker, FRAGMENT).await, Err(Code::NotFound));
-            assert_eq!(
-                get_fragment_status(&worker, FRAGMENT).await.err(),
-                Some(Code::NotFound)
-            );
+            assert_eq!(list_fragments(&worker, 0).await, (vec![], vec![]));
 
             start_fragment(&worker, FRAGMENT).await.unwrap();
             assert_eq!(
@@ -207,8 +188,12 @@ fn rejects_invalid_requests() {
             );
 
             tokio::time::sleep(SETTLE_TIME).await;
-            let (state, _) = get_fragment_status(&worker, FRAGMENT).await.unwrap();
-            assert_eq!(state, WorkerQueryState::Stopped, "seed {seed}");
+            let (active, terminated) = list_fragments(&worker, 0).await;
+            assert!(active.is_empty(), "seed {seed}");
+            assert!(
+                matches!(terminated.as_slice(), [(FRAGMENT, _)]),
+                "seed {seed}"
+            );
             assert_eq!(stop_fragment(&worker, FRAGMENT).await, Ok(()));
         });
     }
