@@ -91,6 +91,22 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+# The CLI suite's volume helper (VOLUME_HELPER_IMAGE in nes-frontend/nebucli/tests/distributed.bats: the same tag).
+oci_load(
+    name = "alpine_load",
+    image = "@alpine_linux_amd64",
+    repo_tags = ["alpine:3.24.4"],
+    tags = ["manual"],
+)
+
+filegroup(
+    name = "alpine_tarball",
+    srcs = [":alpine_load"],
+    output_group = "tarball",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
+
 oci_load(
     name = "apache-kafka_load",
     image = "@apache_kafka_linux_amd64",

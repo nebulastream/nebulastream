@@ -726,4 +726,13 @@ oci.pull(
     image = "ghcr.io/shopify/toxiproxy",
     platforms = ["linux/amd64"],
 )
-use_repo(oci, "apache_kafka", "apache_kafka_linux_amd64", "toxiproxy", "toxiproxy_linux_amd64", "eclipse_mosquitto", "eclipse_mosquitto_linux_amd64", "nes_runtime_base", "nes_runtime_base_linux_amd64", "nes_runtime_base_linux_arm64")
+# The volume helper of the CLI suite (VOLUME_HELPER_IMAGE in nes-frontend/nebucli/tests/distributed.bats), for the
+# Firecracker VMs, which cannot pull (//docker:alpine_tarball, bazel/bats.bzl vm_images).
+oci.pull(
+    name = "alpine",
+    digest = "sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf",
+    image = "docker.io/library/alpine",
+    platforms = ["linux/amd64"],
+)
+
+use_repo(oci, "alpine", "alpine_linux_amd64", "apache_kafka", "apache_kafka_linux_amd64", "toxiproxy", "toxiproxy_linux_amd64", "eclipse_mosquitto", "eclipse_mosquitto_linux_amd64", "nes_runtime_base", "nes_runtime_base_linux_amd64", "nes_runtime_base_linux_arm64")
