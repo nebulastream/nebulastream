@@ -30,17 +30,18 @@ model converter, from the pinned wheel of the images (`bazel/python`).
 
 The bats tests of the CMake build (`add_e2e_test`) are `nes_bats_test` targets (`bazel/bats.bzl`), with bats, its
 libraries and jq at the versions of the development image. Those that start Docker Compose stacks are tagged `docker`:
-they are manual and run on the machine that runs Bazel, with its Docker (the workers have neither Docker nor network)
-and `NES_RUNTIME_BASE_IMAGE` from its environment:
+with `--config=remote` each runs in a Firecracker VM of Buildbarn with its own Docker daemon and without network
+(`bazel/in_vm.sh`), otherwise with the Docker daemon of the machine that runs Bazel. The images they need (the runtime
+image, Kafka, Mosquitto, ...) come from Bazel, not from a registry:
 
 ```bash
-bazel test --config=remote --config=release //...                                  # with the offline bats tests
-bazel test --config=release --test_tag_filters=docker //...                       # the Docker Compose tests
+bazel test --config=remote --config=release //...                                  # all tests, Docker suites in VMs
+bazel test --config=release --test_tag_filters=docker //...                       # the Docker suites, local Docker
 ```
 
 The connection tests (nes-conn-test) are `nes_conn_test` targets of the connectors' packages (`bazel/conn_test.bzl`),
-as `add_conn_test`: `conntest-<Name>-configs` runs like any test, the battery `conntest-<Name>` is tagged `docker` (and
-needs `NES_DEV_IMAGE`). `//nes-conn-test:conntest-runner-tests` runs the runner's own tests with the Python packages of
+as `add_conn_test`: `conntest-<Name>-configs` runs like any test, the battery `conntest-<Name>` is tagged `docker` and
+runs as the Docker suites do, with a runner image that Bazel builds. `//nes-conn-test:conntest-runner-tests` runs the runner's own tests with the Python packages of
 `uv.lock`; after a change of `uv.lock`, export them again (the command is in `MODULE.bazel`).
 
 The systest binary also runs on its own, from the repository root (it finds the test files and test data by relative
@@ -67,7 +68,7 @@ and a JDK (for the ANTLR tool). It builds all libraries from source, the C++ sta
 of LLVM 22.1.8). The binaries run on every Linux with glibc 2.28 or newer (RHEL 8, Debian 10, Ubuntu 20.04). The host needs bazelisk and a shell, nothing else: builds do not depend on the host's compilers, libraries or
 headers, so different machines can share a cache (`--disk_cache`, `--remote_cache`).
 
-The build types of the CMake presets are configs (see `.bazelrc`); the sanitizers are variants of the tests:
+The build types and sanitizers of the CMake presets are configs (see `.bazelrc`):
 
 | CMake | Bazel |
 |---|---|
@@ -116,8 +117,7 @@ bazel run //docker:nes-single-node-worker_arm64_load    # load the arm64 image i
 bazel build //docker:nes-single-node-worker_arm64_tarball    # or: docker load < tarball
 ```
 
-On aarch64, OpenVINO has no CPU plugin: ARM's CPU plugin needs the Compute Library, which builds with SCons. Inference
-queries therefore find no device on aarch64.
+On aarch64, OpenVINO's CPU plugin uses ARM's Compute Library, compiled from source as part of OpenVINO's BUILD file.
 
 Put personal settings (cache and download directories) in `user.bazelrc` in the repository root. Git ignores it.
 For example:
@@ -135,7 +135,7 @@ build --disk_cache=/path/to/bazel-cache/disk
 | `MODULE.bazel.lock`, `Cargo.lock` | the resolved versions; commit them |
 | `.bazelrc` | the compiler flags and warnings of `CMakeLists.txt`, the configs |
 | `bazel/` | build settings, `BuildInfo.hpp`, registries, the cxx bridge generator |
-| `bazel/tools/` | the migration scripts: BUILD files from the CMake build |
+| `bazel/tools/` | the test plan's driver, BUILD files from the CMake build (`cmake_to_bazel.py`), coverage and clang-tidy |
 | `third_party/` | build files of the libraries that the Bazel Central Registry does not have, or not as we need them |
 | `bazel/sysroot.bzl` | the sysroot of the toolchain (glibc 2.28, conda-forge's packages) |
 | `bazel/llvm_distribution.bzl` ([`llvm_archive.sh`](https://gist.github.com/ls-1801/a75ce5815e860e3af1b5d4d371caadf9)) | the toolchain's LLVM: clang, the binutils, compiler-rt and libunwind of both targets from LLVM's releases; clang-tidy, clangd and clang-format in a second archive |
@@ -238,6 +238,5 @@ change of OpenVINO's version, patches or options.
 ## Next steps
 
 1. The nautilus inlining pass.
-2. CI.
-3. The coordinator's deterministic simulation (`bazel test --config=madsim //nes-coordinator/simulation`): crate_universe
-   drops the dependencies that madsim's crates declare for `cfg(madsim)`, so it does not build yet.
+2. The coordinator's deterministic simulation: crate_universe drops the dependencies that madsim's crates declare for
+   `cfg(madsim)`, so it does not build with Bazel yet.
