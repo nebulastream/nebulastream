@@ -31,9 +31,6 @@ option(
     OFF
 )
 
-set(CORROSION_CARGO_TARGET_DIR "" CACHE PATH
-    "NebulaStream: when set, all imported crates use this cargo target folder instead of one folder per workspace.")
-
 option(
     CORROSION_NO_HOSTBUILD
     "Disable hostbuild support. When ON, corrosion uses add_custom_command with a depfile \
@@ -813,11 +810,6 @@ function(_add_cargo_build out_cargo_build_out_dir)
     string(SUBSTRING "${cargo_path_hash}" 0 5 cargo_path_hash)
     cmake_path(APPEND CMAKE_BINARY_DIR ${build_dir} cargo "${cargo_folder_name}_${cargo_path_hash}"
                OUTPUT_VARIABLE cargo_target_dir)
-    # NebulaStream: one target folder for all imported crates, so that the separate workspaces reuse each
-    # other's compiled dependencies. Cargo locks the folder, so builds that use it run one after the other.
-    if(CORROSION_CARGO_TARGET_DIR)
-        set(cargo_target_dir "${CORROSION_CARGO_TARGET_DIR}")
-    endif()
     set(cargo_build_dir "${cargo_target_dir}/${target_artifact_dir}/${build_type_dir}")
     set("${out_cargo_build_out_dir}" "${cargo_build_dir}" PARENT_SCOPE)
 

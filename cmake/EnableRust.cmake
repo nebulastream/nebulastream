@@ -41,9 +41,6 @@ if (${USING_LIBCXX})
 endif ()
 
 set(CORROSION_NO_HOSTBUILD ON CACHE BOOL "Enable proper incremental builds for Rust targets")
-# The workspace and every umbrella crate (RustLibCollection.cmake) are separate cargo workspaces.
-# With one target folder, each build reuses the dependencies that an earlier build compiled with the same features.
-set(CORROSION_CARGO_TARGET_DIR "${CMAKE_BINARY_DIR}/cargo/shared" CACHE PATH "Cargo target folder for all Rust crates")
 add_subdirectory(${CMAKE_SOURCE_DIR}/cmake/corrosion ${CMAKE_BINARY_DIR}/corrosion)
 
 include(RustLibCollection)
