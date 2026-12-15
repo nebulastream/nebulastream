@@ -263,7 +263,19 @@ The logical function already validated the argument shape, so a bad shape here i
 
 See the factory functions in `ConditionalLogicalFunction.cpp` and `ConditionalPhysicalFunction.cpp` for the example.
 
-## 9. Example and Tests
+## 9. Parameter-Data-Type-Specific Physical Function Implementations
+Since the introduction of named `DataType` plugins, it is now possible to register a physical function implementation specifically for input parameters of certain data types.
+To do this, register a physical function plugin whose key is the logical function's name followed by the type names of the input parameters, in order, each preceded by `_` (e.g. `Mul_NamedInt_NamedInt`).
+During lowering, the physical function registry will first try to use this specialized key to fetch the physical function constructor, before falling back to the general key name.
+
+[nes-plugins/DataTypes/Testing/Functions](../../nes-plugins/DataTypes/Testing/Functions) exercises this by overriding the physical function of `Mul` for LHS and RHS of the `NamedInt` data type.
+
+`CAUTION`: These kinds of overrides are only possible if `withInferredDataType` of the logical function is able to correctly infer the data type of these overrides.
+For `Mul` it is possible, since it uses `DataType::join` to infer the output type.
+
+For more information about `DataType` plugins, refer to [guide/how_to_add_a_data_type.md](how_to_add_a_data_type.md).
+
+## 10. Example and Tests
 
 The `Conditional` function used throughout this guide implements a CASE WHEN expression.
 It evaluates condition and result pairs in order and returns the first matching result, or a trailing default.
