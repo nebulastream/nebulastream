@@ -31,3 +31,4 @@ WORKDIR /home/runner
 ENV HOME=/home/${USERNAME}
 ENV MOLD_JOBS=1
 USER 1001:1001
+# Test of the dependency image build on rootless runners (branch ls/rootless-dep-rebuild, do not merge).
