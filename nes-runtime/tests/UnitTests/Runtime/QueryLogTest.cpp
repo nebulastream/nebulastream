@@ -12,11 +12,13 @@
     limitations under the License.
 */
 
+#include <algorithm>
 #include <atomic>
 #include <barrier>
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <ranges>
 #include <string>
 #include <thread>
 #include <vector>
@@ -98,7 +100,7 @@ TEST_F(QueryLogTest, RemoveQueryAllowsRegisteringAgain)
     ASSERT_TRUE(queryLog->registerQuery(testQueryId, testTime));
     queryLog->removeQuery(testQueryId);
 
-    EXPECT_FALSE(queryLog->getQueryStatus(testQueryId).has_value());
+    EXPECT_TRUE(queryLog->getStatus().empty());
     EXPECT_TRUE(queryLog->registerQuery(testQueryId, testTime + 100ms));
 }
 
@@ -128,26 +130,52 @@ TEST_F(QueryLogTest, ConcurrentRegisterQueryAcceptsOne)
     EXPECT_EQ(queryLog->getLogForQuery(testQueryId)->size(), 1);
 }
 
+TEST_F(QueryLogTest, SummariesBeforeRunning)
+{
+    ASSERT_TRUE(queryLog->registerQuery(testQueryId, testTime));
+    const auto registered = queryLog->getStatus();
+    ASSERT_EQ(registered.size(), 1);
+    const auto& [id, state, metrics] = registered.front();
+    EXPECT_EQ(id, testQueryId);
+    EXPECT_EQ(state, QueryStatus::Registered);
+    EXPECT_FALSE(metrics.start);
+    EXPECT_FALSE(metrics.running);
+    EXPECT_FALSE(metrics.stop);
+    EXPECT_FALSE(metrics.error);
+
+    queryLog->logQueryStatusChange(testQueryId, QueryStatus::Started, testTime + 100ms);
+    const auto started = queryLog->getStatus();
+    ASSERT_EQ(started.size(), 1);
+    const auto& [startedId, startedState, startedMetrics] = started.front();
+    EXPECT_EQ(startedId, testQueryId);
+    EXPECT_EQ(startedState, QueryStatus::Started);
+    EXPECT_EQ(startedMetrics.start, testTime + 100ms);
+    EXPECT_FALSE(startedMetrics.running);
+    EXPECT_FALSE(startedMetrics.stop);
+    EXPECT_FALSE(startedMetrics.error);
+}
+
 TEST_F(QueryLogTest, GetQuerySummarySuccessfulExecution)
 {
     queryLog->logQueryStatusChange(testQueryId, QueryStatus::Started, testTime);
     queryLog->logQueryStatusChange(testQueryId, QueryStatus::Running, testTime + 100ms);
     queryLog->logQueryStatusChange(testQueryId, QueryStatus::Stopped, testTime + 200ms);
 
-    const auto status = queryLog->getQueryStatus(testQueryId);
-    ASSERT_TRUE(status.has_value());
+    const auto statuses = queryLog->getStatus();
+    ASSERT_EQ(statuses.size(), 1);
+    const auto& status = statuses.front();
 
-    EXPECT_EQ(status->queryId, testQueryId);
-    EXPECT_EQ(status->state, QueryStatus::Stopped);
+    EXPECT_EQ(status.queryId, testQueryId);
+    EXPECT_EQ(status.state, QueryStatus::Stopped);
 
-    EXPECT_TRUE(status->metrics.start.has_value());
-    EXPECT_TRUE(status->metrics.running.has_value());
-    EXPECT_TRUE(status->metrics.stop.has_value());
-    EXPECT_FALSE(status->metrics.error.has_value());
+    EXPECT_TRUE(status.metrics.start.has_value());
+    EXPECT_TRUE(status.metrics.running.has_value());
+    EXPECT_TRUE(status.metrics.stop.has_value());
+    EXPECT_FALSE(status.metrics.error.has_value());
 
-    EXPECT_EQ(*status->metrics.start, testTime);
-    EXPECT_EQ(*status->metrics.running, testTime + 100ms);
-    EXPECT_EQ(*status->metrics.stop, testTime + 200ms);
+    EXPECT_EQ(status.metrics.start, testTime);
+    EXPECT_EQ(status.metrics.running, testTime + 100ms);
+    EXPECT_EQ(status.metrics.stop, testTime + 200ms);
 }
 
 TEST_F(QueryLogTest, GetQuerySummaryWithFailure)
@@ -158,19 +186,20 @@ TEST_F(QueryLogTest, GetQuerySummaryWithFailure)
     queryLog->logQueryStatusChange(testQueryId, QueryStatus::Running, testTime + 100ms);
     queryLog->logQueryFailure(testQueryId, testError, testTime + 200ms);
 
-    auto summary = queryLog->getQueryStatus(testQueryId);
-    ASSERT_TRUE(summary.has_value());
+    const auto statuses = queryLog->getStatus();
+    ASSERT_EQ(statuses.size(), 1);
+    const auto& status = statuses.front();
 
-    EXPECT_EQ(summary->queryId, testQueryId);
-    EXPECT_EQ(summary->state, QueryStatus::Failed);
+    EXPECT_EQ(status.queryId, testQueryId);
+    EXPECT_EQ(status.state, QueryStatus::Failed);
 
-    EXPECT_TRUE(summary->metrics.start.has_value());
-    EXPECT_TRUE(summary->metrics.running.has_value());
-    EXPECT_TRUE(summary->metrics.stop.has_value());
-    EXPECT_TRUE(summary->metrics.error.has_value());
+    EXPECT_TRUE(status.metrics.start.has_value());
+    EXPECT_TRUE(status.metrics.running.has_value());
+    EXPECT_TRUE(status.metrics.stop.has_value());
+    ASSERT_TRUE(status.metrics.error.has_value());
 
-    EXPECT_EQ(summary->metrics.error->code(), 500);
-    EXPECT_EQ(summary->metrics.error->what(), "Test error");
+    EXPECT_EQ(status.metrics.error->code(), 500);
+    EXPECT_STREQ(status.metrics.error->what(), "Test error");
 }
 
 TEST_F(QueryLogTest, GetQuerySummaryPartialExecution)
@@ -178,22 +207,22 @@ TEST_F(QueryLogTest, GetQuerySummaryPartialExecution)
     queryLog->logQueryStatusChange(testQueryId, QueryStatus::Started, testTime);
     queryLog->logQueryStatusChange(testQueryId, QueryStatus::Running, testTime + 100ms);
 
-    const auto status = queryLog->getQueryStatus(testQueryId);
-    ASSERT_TRUE(status.has_value());
+    const auto statuses = queryLog->getStatus();
+    ASSERT_EQ(statuses.size(), 1);
+    const auto& status = statuses.front();
 
-    EXPECT_EQ(status->queryId, testQueryId);
-    EXPECT_EQ(status->state, QueryStatus::Running);
+    EXPECT_EQ(status.queryId, testQueryId);
+    EXPECT_EQ(status.state, QueryStatus::Running);
 
-    EXPECT_TRUE(status->metrics.start.has_value());
-    EXPECT_TRUE(status->metrics.running.has_value());
-    EXPECT_FALSE(status->metrics.stop.has_value());
-    EXPECT_FALSE(status->metrics.error.has_value());
+    EXPECT_TRUE(status.metrics.start.has_value());
+    EXPECT_TRUE(status.metrics.running.has_value());
+    EXPECT_FALSE(status.metrics.stop.has_value());
+    EXPECT_FALSE(status.metrics.error.has_value());
 }
 
-TEST_F(QueryLogTest, GetQuerySummaryForNonExistentQuery)
+TEST_F(QueryLogTest, EmptyLogHasNoSummaries)
 {
-    const auto status = queryLog->getQueryStatus(QueryId{1});
-    EXPECT_FALSE(status.has_value());
+    EXPECT_TRUE(queryLog->getStatus().empty());
 }
 
 TEST_F(QueryLogTest, MultipleQueriesIndependentLogs)
@@ -206,17 +235,18 @@ TEST_F(QueryLogTest, MultipleQueriesIndependentLogs)
     queryLog->logQueryStatusChange(query1, QueryStatus::Running, testTime + 100ms);
     queryLog->logQueryFailure(query2, Exception{"Query 2 failed", 400}, testTime + 150ms); /// NOLINT(*-magic-numbers)
 
-    const auto status1 = queryLog->getQueryStatus(query1);
-    const auto status2 = queryLog->getQueryStatus(query2);
-
-    ASSERT_TRUE(status1.has_value());
-    ASSERT_TRUE(status2.has_value());
+    const auto statuses = queryLog->getStatus();
+    ASSERT_EQ(statuses.size(), 2);
+    const auto status1 = std::ranges::find(statuses, query1, &LocalQueryStatusSnapshot::queryId);
+    const auto status2 = std::ranges::find(statuses, query2, &LocalQueryStatusSnapshot::queryId);
+    ASSERT_NE(status1, statuses.end());
+    ASSERT_NE(status2, statuses.end());
 
     EXPECT_EQ(status1->state, QueryStatus::Running);
     EXPECT_EQ(status2->state, QueryStatus::Failed);
 
     EXPECT_FALSE(status1->metrics.error.has_value());
-    EXPECT_TRUE(status2->metrics.error.has_value());
+    ASSERT_TRUE(status2->metrics.error.has_value());
     EXPECT_EQ(status2->metrics.error->code(), 400);
 }
 
@@ -257,18 +287,19 @@ TEST_F(QueryLogTest, OutOfOrderEventsWithMonotonicTimestamps)
     EXPECT_EQ(log->size(), 3);
 
     /// Verify status uses the most recent state and appropriate timestamps
-    const auto status = queryLog->getQueryStatus(testQueryId);
-    ASSERT_TRUE(status.has_value());
-    EXPECT_EQ(status->state, QueryStatus::Stopped);
+    const auto statuses = queryLog->getStatus();
+    ASSERT_EQ(statuses.size(), 1);
+    const auto& status = statuses.front();
+    EXPECT_EQ(status.state, QueryStatus::Stopped);
 
     /// Metrics should reflect the actual timestamps, not arrival order
-    EXPECT_TRUE(status->metrics.start.has_value());
-    EXPECT_TRUE(status->metrics.running.has_value());
-    EXPECT_TRUE(status->metrics.stop.has_value());
+    EXPECT_TRUE(status.metrics.start.has_value());
+    EXPECT_TRUE(status.metrics.running.has_value());
+    EXPECT_TRUE(status.metrics.stop.has_value());
 
-    EXPECT_EQ(*status->metrics.start, time0);
-    EXPECT_EQ(*status->metrics.running, time1);
-    EXPECT_EQ(*status->metrics.stop, time2);
+    EXPECT_EQ(status.metrics.start, time0);
+    EXPECT_EQ(status.metrics.running, time1);
+    EXPECT_EQ(status.metrics.stop, time2);
 }
 
 TEST_F(QueryLogTest, EventsWithEqualTimestamps)
@@ -294,19 +325,20 @@ TEST_F(QueryLogTest, EventsWithEqualTimestamps)
     }
 
     /// Status should show the final state (Failed)
-    const auto status = queryLog->getQueryStatus(testQueryId);
-    ASSERT_TRUE(status.has_value());
-    EXPECT_EQ(status->state, QueryStatus::Failed);
+    const auto statuses = queryLog->getStatus();
+    ASSERT_EQ(statuses.size(), 1);
+    const auto& status = statuses.front();
+    EXPECT_EQ(status.state, QueryStatus::Failed);
 
     /// All metric timestamps should be the same
-    EXPECT_EQ(*status->metrics.start, sameTime);
-    EXPECT_EQ(*status->metrics.running, sameTime);
-    EXPECT_EQ(*status->metrics.stop, sameTime);
+    EXPECT_EQ(status.metrics.start, sameTime);
+    EXPECT_EQ(status.metrics.running, sameTime);
+    EXPECT_EQ(status.metrics.stop, sameTime);
 
     /// Error should be captured
-    EXPECT_TRUE(status->metrics.error.has_value());
-    EXPECT_EQ(status->metrics.error->code(), 500);
-    EXPECT_STREQ(status->metrics.error->what(), "Test failure");
+    ASSERT_TRUE(status.metrics.error.has_value());
+    EXPECT_EQ(status.metrics.error->code(), 500);
+    EXPECT_STREQ(status.metrics.error->what(), "Test failure");
 }
 
 TEST_F(QueryLogTest, MultiThreadedLogging)
@@ -360,19 +392,23 @@ TEST_F(QueryLogTest, MultiThreadedLogging)
         const auto log = queryLog->getLogForQuery(queryIds[i]);
         ASSERT_TRUE(log.has_value()) << "Query " << i << " events not found";
         EXPECT_EQ(log->size(), eventsPerQuery) << "Query " << i << " wrong event count";
-
-        const auto status = queryLog->getQueryStatus(queryIds[i]);
-        ASSERT_TRUE(status.has_value());
-        EXPECT_TRUE(status->metrics.start.has_value());
-        EXPECT_TRUE(status->metrics.stop.has_value());
-        EXPECT_TRUE(status->metrics.error.has_value());
-        EXPECT_EQ(status->metrics.error->code(), 404);
-        EXPECT_STREQ(status->metrics.error->what(), "Test failure");
     }
 
     /// Verify that we have logs for all expected queries and no extra ones
-    const auto statusResults = queryLog->getStatus();
-    EXPECT_EQ(statusResults.size(), numQueries);
+    auto statuses = queryLog->getStatus();
+    ASSERT_EQ(statuses.size(), queryIds.size());
+    std::ranges::sort(statuses, {}, &LocalQueryStatusSnapshot::queryId);
+    for (const auto& [status, expectedId] : std::views::zip(statuses, queryIds))
+    {
+        const auto& [id, state, metrics] = status;
+        EXPECT_EQ(id, expectedId);
+        EXPECT_EQ(state, QueryStatus::Failed);
+        EXPECT_TRUE(metrics.start.has_value());
+        EXPECT_TRUE(metrics.stop.has_value());
+        ASSERT_TRUE(metrics.error.has_value());
+        EXPECT_EQ(metrics.error->code(), 404);
+        EXPECT_STREQ(metrics.error->what(), "Test failure");
+    }
 }
 
 /// NOLINTEND(readability-magic-numbers,bugprone-unchecked-optional-access,misc-include-cleaner)

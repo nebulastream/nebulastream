@@ -14,10 +14,10 @@
 
 #include <Listeners/QueryLog.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <optional>
 #include <ostream>
-#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -105,67 +105,53 @@ std::optional<QueryLog::Log> QueryLog::getLogForQuery(QueryId queryId) const
 
 namespace
 {
-std::optional<LocalQueryStatusSnapshot> getQueryStatusImpl(const auto& log, const QueryId& queryId)
+LocalQueryStatusSnapshot summarize(const QueryId& queryId, const QueryLog::Log& changes)
 {
-    if (const auto queryLog = log->find(queryId); queryLog != log->end())
+    /// Engine threads can report events out of order.
+    /// The log sorts them by timestamp, so the last event of each kind supplies its time.
+    LocalQueryStatusSnapshot status{.queryId = queryId};
+
+    for (const auto& statusChange : changes)
     {
-        /// Unfortunately the multithreaded nature of the query engine cannot guarantee event ordering.
-        /// We handle out-of-order events by keeping the most recent timestamp for each event type.
-        /// Final state is determined by priority: Failed > Stopped > Running > Started > Registered.
-        LocalQueryStatusSnapshot status;
-        status.queryId = queryId;
-
-        for (const auto& statusChange : queryLog->second)
+        switch (statusChange.state)
         {
-            switch (statusChange.state)
-            {
-                case QueryStatus::Failed:
-                    status.metrics.stop = statusChange.timestamp;
-                    status.metrics.error = statusChange.exception;
-                    break;
-                case QueryStatus::Stopped:
-                    status.metrics.stop = statusChange.timestamp;
-                    break;
-                case QueryStatus::Started:
-                    status.metrics.start = statusChange.timestamp;
-                    break;
-                case QueryStatus::Running:
-                    status.metrics.running = statusChange.timestamp;
-                    break;
-                case QueryStatus::Registered:
-                    break;
-            }
+            case QueryStatus::Failed:
+                status.metrics.stop = statusChange.timestamp;
+                status.metrics.error = statusChange.exception;
+                break;
+            case QueryStatus::Stopped:
+                status.metrics.stop = statusChange.timestamp;
+                break;
+            case QueryStatus::Started:
+                status.metrics.start = statusChange.timestamp;
+                break;
+            case QueryStatus::Running:
+                status.metrics.running = statusChange.timestamp;
+                break;
+            case QueryStatus::Registered:
+                break;
         }
-
-        /// Determine state based on available metrics and timestamps
-        auto state = QueryStatus::Registered;
-        if (status.metrics.error.has_value())
-        {
-            state = QueryStatus::Failed;
-        }
-        else if (status.metrics.stop.has_value())
-        {
-            state = QueryStatus::Stopped;
-        }
-        else if (status.metrics.running.has_value())
-        {
-            state = QueryStatus::Running;
-        }
-        else if (status.metrics.start.has_value())
-        {
-            state = QueryStatus::Started;
-        }
-        status.state = state;
-        return status;
     }
-    return std::nullopt;
-}
-}
 
-std::optional<LocalQueryStatusSnapshot> QueryLog::getQueryStatus(const QueryId& queryId) const
-{
-    const auto log = queryStatusLog.rlock();
-    return getQueryStatusImpl(log, queryId);
+    /// A late start or stop event must never hide a failure.
+    if (status.metrics.error.has_value())
+    {
+        status.state = QueryStatus::Failed;
+    }
+    else if (status.metrics.stop.has_value())
+    {
+        status.state = QueryStatus::Stopped;
+    }
+    else if (status.metrics.running.has_value())
+    {
+        status.state = QueryStatus::Running;
+    }
+    else if (status.metrics.start.has_value())
+    {
+        status.state = QueryStatus::Started;
+    }
+    return status;
+}
 }
 
 std::vector<LocalQueryStatusSnapshot> QueryLog::getStatus() const
@@ -173,9 +159,9 @@ std::vector<LocalQueryStatusSnapshot> QueryLog::getStatus() const
     const auto queryStatusLogLocked = queryStatusLog.rlock();
     std::vector<LocalQueryStatusSnapshot> summaries;
     summaries.reserve(queryStatusLogLocked->size());
-    for (const auto& id : std::views::keys(*queryStatusLogLocked))
+    for (const auto& [id, changes] : *queryStatusLogLocked)
     {
-        summaries.emplace_back(getQueryStatusImpl(queryStatusLogLocked, id).value());
+        summaries.push_back(summarize(id, changes));
     }
     return summaries;
 }

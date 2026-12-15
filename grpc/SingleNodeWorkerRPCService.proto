@@ -21,7 +21,6 @@ service WorkerRPCService {
   rpc StartQuery (StartQueryRequest) returns (StartQueryReply) {}
   rpc StopQuery (StopQueryRequest) returns (google.protobuf.Empty) {}
 
-  rpc RequestQueryStatus (QueryStatusRequest) returns (QueryStatusReply) {}
   rpc RequestStatus (WorkerStatusRequest) returns (WorkerStatusResponse) {}
   rpc RequestVersion (google.protobuf.Empty) returns (VersionResponse) {}
 }
@@ -42,36 +41,11 @@ message StopQueryRequest {
     NES.SerializableQueryId queryId = 1;
 }
 
-enum QueryState {
-    Registered = 0;
-    Started = 1;
-    Running = 2;
-    Stopped = 3;
-    Failed = 4;
-}
-
 message Error {
     uint64 code = 1;
     string message = 2;
     string stackTrace = 3; /// currently untyped
     string location = 4; /// currently untyped
-}
-
-message QueryStatusRequest {
-  NES.SerializableQueryId queryId = 1;
-}
-
-message QueryMetrics {
-   optional uint64 startUnixTimeInMs = 1;
-   optional uint64 runningUnixTimeInMs = 2;
-   optional uint64 stopUnixTimeInMs = 3;
-   optional Error error = 4;
-}
-
-message QueryStatusReply {
-    NES.SerializableQueryId queryId = 1;
-    QueryState state = 2;
-    QueryMetrics metrics = 3;
 }
 
 message WorkerStatusRequest {
