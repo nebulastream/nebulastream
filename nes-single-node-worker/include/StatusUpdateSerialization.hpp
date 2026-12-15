@@ -25,16 +25,16 @@
 namespace NES
 {
 
-/// Fills update with a heartbeat that lists the state changes in [after, until).
-/// An empty changes still gives a heartbeat, which tells the coordinator that the worker is alive.
-void serializeHeartbeat(
+/// Fills update with a heartbeat that lists the state changes in [after, until)
+/// An empty changes still gives a heartbeat
+[[nodiscard]] WorkerStatusUpdate serializeHeartbeat(
     std::chrono::system_clock::time_point after,
     std::chrono::system_clock::time_point until,
-    const std::vector<std::pair<QueryId, QueryStatusChange>>& changes,
-    WorkerStatusUpdate* update);
+    const std::vector<std::pair<QueryId, QueryStatusChange>>& changes);
 
 /// Fills update with the full state: the state of every query on the worker at until.
-void serializeFullState(
-    std::chrono::system_clock::time_point until, const std::vector<LocalQueryStatusSnapshot>& queries, WorkerStatusUpdate* update);
+[[nodiscard]] WorkerStatusUpdate serializeFullState(
+    std::chrono::system_clock::time_point until,
+    const std::vector<LocalQueryStatusSnapshot>& queries);
 
 }

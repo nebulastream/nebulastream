@@ -12,6 +12,7 @@
     limitations under the License.
 */
 
+#include "../include/StatusUpdateSerialization.hpp"
 #include <StatusUpdateSerialization.hpp>
 
 #include <chrono>
@@ -21,6 +22,8 @@
 #include <Identifiers/Identifiers.hpp>
 #include <Listeners/QueryLog.hpp>
 #include <Serialization/QueryPlanSerializationUtil.hpp>
+#include <fmt/format.h>
+#include <ErrorHandling.hpp>
 #include <QueryStatus.hpp>
 #include <SingleNodeWorkerRPCService.pb.h>
 
@@ -28,22 +31,25 @@ namespace NES
 {
 namespace
 {
+
 uint64_t toUnixMillis(const std::chrono::system_clock::time_point timePoint)
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(timePoint.time_since_epoch()).count();
 }
 
 /// The same as the error part of serializeWorkerStatus in WorkerStatus.cpp.
-void serializeError(const Exception& exception, Error* error)
+Error serializeError(const Exception& exception)
 {
-    error->set_message(exception.what());
-    error->set_stacktrace(exception.trace().to_string());
-    error->set_code(exception.code());
-    error->set_location(
+    Error error;
+    error.set_message(exception.what());
+    error.set_stacktrace(exception.trace().to_string());
+    error.set_code(exception.code());
+    error.set_location(
         fmt::format(
             "{}:{}",
             exception.where().transform([](const auto& where) { return where.filename; }).value_or("unknown"),
             exception.where().transform([](const auto& where) { return where.line.value_or(-1); }).value_or(-1)));
+    return error;
 }
 
 /// GrpcService.cpp checks with static_asserts that both enums have the same numbering.
@@ -53,15 +59,15 @@ void serializeError(const Exception& exception, Error* error)
 }
 }
 
-void serializeHeartbeat(
+WorkerStatusUpdate serializeHeartbeat(
     const std::chrono::system_clock::time_point after,
     const std::chrono::system_clock::time_point until,
-    const std::vector<std::pair<QueryId, QueryStatusChange>>& changes,
-    WorkerStatusUpdate* update)
+    const std::vector<std::pair<QueryId, QueryStatusChange>>& changes)
 {
-    update->set_until_unix_timestamp_in_milli_seconds(toUnixMillis(until));
+    WorkerStatusUpdate update;
+    update.set_until_unix_timestamp_in_milli_seconds(toUnixMillis(until));
     /// mutable_heartbeat() selects the heartbeat in the oneof, also when there are no changes.
-    auto* heartbeat = update->mutable_heartbeat();
+    auto* heartbeat = update.mutable_heartbeat();
     heartbeat->set_after_unix_timestamp_in_milli_seconds(toUnixMillis(after));
     for (const auto& [queryId, change] : changes)
     {
@@ -71,17 +77,20 @@ void serializeHeartbeat(
         event->set_unix_timestamp_in_milli_seconds(toUnixMillis(change.timestamp));
         if (change.exception.has_value())
         {
-            serializeError(change.exception.value(), event->mutable_error());
+            *event->mutable_error() = serializeError(change.exception.value());
         }
     }
+    return update;
 }
 
-void serializeFullState(
-    const std::chrono::system_clock::time_point until, const std::vector<LocalQueryStatusSnapshot>& queries, WorkerStatusUpdate* update)
+WorkerStatusUpdate serializeFullState(
+    const std::chrono::system_clock::time_point until,
+    const std::vector<LocalQueryStatusSnapshot>& queries)
 {
-    update->set_until_unix_timestamp_in_milli_seconds(toUnixMillis(until));
+    WorkerStatusUpdate update;
+    update.set_until_unix_timestamp_in_milli_seconds(toUnixMillis(until));
     /// mutable_full_state() selects the full state in the oneof, also when the worker has no queries.
-    auto* fullState = update->mutable_full_state();
+    auto* fullState = update.mutable_full_state();
     for (const auto& [queryId, state, metrics] : queries)
     {
         auto* query = fullState->add_queries();
@@ -102,9 +111,10 @@ void serializeFullState(
         }
         if (metrics.error.has_value())
         {
-            serializeError(metrics.error.value(), metricsProto->mutable_error());
+            *metricsProto->mutable_error() = serializeError(metrics.error.value());
         }
     }
+    return update;
 }
 
 }

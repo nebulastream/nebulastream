@@ -250,15 +250,9 @@ grpc::Status GRPCServer::SubscribeWorkerStatus(grpc::ServerContext* context, con
             {
                 /// Take 'until' before reading the query log, so that a change logged during the read is in the next update.
                 const auto until = std::chrono::system_clock::now();
-                WorkerStatusUpdate update;
-                if (updateCount % FULL_STATE_EVERY_NTH_UPDATE == 0)
-                {
-                    serializeFullState(until, delegate.getQueryStatuses(), &update);
-                }
-                else
-                {
-                    serializeHeartbeat(after, until, delegate.getQueryStatusChanges(after, until), &update);
-                }
+                const auto update = updateCount % FULL_STATE_EVERY_NTH_UPDATE == 0
+                    ? serializeFullState(until, delegate.getQueryStatuses())
+                    : serializeHeartbeat(after, until, delegate.getQueryStatusChanges(after, until));
 
                 if (!writer->Write(update))
                 {

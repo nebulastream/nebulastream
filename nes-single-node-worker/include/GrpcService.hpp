@@ -56,6 +56,7 @@ private:
 
     /// Waits for one heartbeat period. Returns true if stopSubscriptions() was called.
     bool waitForNextUpdateOrStop();
+
     std::mutex subscriptionMutex;
     std::condition_variable subscriptionsStopped;
     bool stopping = false;

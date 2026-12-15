@@ -56,8 +56,7 @@ TEST_F(StatusUpdateSerializationTest, HeartbeatListsChanges)
         {testQueryId, QueryStatusChange{QueryStatus::Running, testTime + 100ms}},
         {otherQueryId, QueryStatusChange{Exception{"Test error", 500}, testTime + 200ms}}};
 
-    WorkerStatusUpdate update;
-    serializeHeartbeat(testTime, testTime + 1s, changes, &update);
+    const auto update = serializeHeartbeat(testTime, testTime + 1s, changes);
 
     ASSERT_EQ(update.update_case(), WorkerStatusUpdate::kHeartbeat);
     EXPECT_EQ(update.until_unix_timestamp_in_milli_seconds(), toMillis(testTime + 1s));
@@ -81,8 +80,7 @@ TEST_F(StatusUpdateSerializationTest, HeartbeatListsChanges)
 /// A heartbeat without changes is still a heartbeat, so the coordinator sees that the worker is alive.
 TEST_F(StatusUpdateSerializationTest, HeartbeatWithoutChangesIsAHeartbeat)
 {
-    WorkerStatusUpdate update;
-    serializeHeartbeat(testTime, testTime + 1s, {}, &update);
+    const auto update = serializeHeartbeat(testTime, testTime + 1s, {});
 
     EXPECT_EQ(update.update_case(), WorkerStatusUpdate::kHeartbeat);
     EXPECT_EQ(update.heartbeat().changes_size(), 0);
@@ -99,8 +97,7 @@ TEST_F(StatusUpdateSerializationTest, FullStateListsEveryQuery)
          .state = QueryStatus::Failed,
          .metrics = {.start = testTime, .running = std::nullopt, .stop = testTime + 200ms, .error = Exception{"Test error", 500}}}};
 
-    WorkerStatusUpdate update;
-    serializeFullState(testTime + 1s, queries, &update);
+    const auto update = serializeFullState(testTime + 1s, queries);
 
     ASSERT_EQ(update.update_case(), WorkerStatusUpdate::kFullState);
     EXPECT_EQ(update.until_unix_timestamp_in_milli_seconds(), toMillis(testTime + 1s));
@@ -126,8 +123,7 @@ TEST_F(StatusUpdateSerializationTest, FullStateListsEveryQuery)
 /// A worker without queries sends an empty full state, which tells the coordinator that no query runs there.
 TEST_F(StatusUpdateSerializationTest, FullStateWithoutQueriesIsAFullState)
 {
-    WorkerStatusUpdate update;
-    serializeFullState(testTime, {}, &update);
+    const auto update = serializeFullState(testTime, {});
 
     EXPECT_EQ(update.update_case(), WorkerStatusUpdate::kFullState);
     EXPECT_EQ(update.full_state().queries_size(), 0);

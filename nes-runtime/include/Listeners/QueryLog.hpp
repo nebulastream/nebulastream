@@ -74,10 +74,8 @@ struct QueryLog : AbstractQueryStatusListener
 
     [[nodiscard]] std::vector<LocalQueryStatusSnapshot> getStatus() const;
 
-    /// Every status change with a timestamp in [after, until), sorted by timestamp.
-    /// Consecutive windows, where each `after` is the previous `until`, list a change at most once.
-    /// The engine takes the timestamp of a change before it logs the change. A change logged after a window covering its
-    /// timestamp was read is therefore in no window, and a caller learns about it only through `getStatus()`.
+    /// Every status change with a timestamp in [after, until)
+    /// Consecutive windows, where each 'after' is the previous 'until'
     [[nodiscard]] std::vector<std::pair<QueryId, QueryStatusChange>> getQueryChangesBetween(std::chrono::system_clock::time_point after, std::chrono::system_clock::time_point until) const;
 
 private:
