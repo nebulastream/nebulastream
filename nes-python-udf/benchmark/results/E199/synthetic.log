@@ -1,0 +1,303 @@
+ok               ../../../../../tmp/E199-builtins/b001_s_upper.py
+ok               ../../../../../tmp/E199-builtins/b000_s_lower.py
+reject           ../../../../../tmp/E199-builtins/b002_s_casefold.py
+reject           ../../../../../tmp/E199-builtins/b003_s_title.py
+ok               ../../../../../tmp/E199-builtins/b005_s_swapcase.py
+ok               ../../../../../tmp/E199-builtins/b006_s_isdigit.py
+reject           ../../../../../tmp/E199-builtins/b004_s_capitalize.py
+ok               ../../../../../tmp/E199-builtins/b007_s_isdecimal.py
+ok               ../../../../../tmp/E199-builtins/b009_s_isalpha.py
+ok               ../../../../../tmp/E199-builtins/b010_s_isalnum.py
+reject           ../../../../../tmp/E199-builtins/b008_s_isnumeric.py
+reject           ../../../../../tmp/E199-builtins/b011_s_isspace.py
+reject           ../../../../../tmp/E199-builtins/b012_s_isupper.py
+reject           ../../../../../tmp/E199-builtins/b014_s_istitle.py
+reject           ../../../../../tmp/E199-builtins/b013_s_islower.py
+reject           ../../../../../tmp/E199-builtins/b015_s_isidentifier.py
+ok               ../../../../../tmp/E199-builtins/b018_s_strip.py
+reject           ../../../../../tmp/E199-builtins/b017_s_isascii.py
+ok               ../../../../../tmp/E199-builtins/b019_s_lstrip.py
+reject           ../../../../../tmp/E199-builtins/b016_s_isprintable.py
+ok               ../../../../../tmp/E199-builtins/b020_s_rstrip.py
+ok               ../../../../../tmp/E199-builtins/b021_s_strip_t.py
+ok               ../../../../../tmp/E199-builtins/b022_s_lstrip_t.py
+ok               ../../../../../tmp/E199-builtins/b023_s_rstrip_t.py
+ok               ../../../../../tmp/E199-builtins/b026_s_strip.py
+reject           ../../../../../tmp/E199-builtins/b024_s_removeprefix_t.py
+ok               ../../../../../tmp/E199-builtins/b027_s_split.py
+reject           ../../../../../tmp/E199-builtins/b025_s_removesuffix_t.py
+diff             ../../../../../tmp/E199-builtins/b028_s_split_t.py {'value': 1}
+diff             ../../../../../tmp/E199-builtins/b029_s_split.py {'value': 2}
+ok               ../../../../../tmp/E199-builtins/b030_s_split_None_n_4.py
+ok               ../../../../../tmp/E199-builtins/b031_s_split_t_n_5_1.py
+ok               ../../../../../tmp/E199-builtins/b034_s_rsplit_None_n_3.py
+ok               ../../../../../tmp/E199-builtins/b032_s_rsplit.py
+ok               ../../../../../tmp/E199-builtins/b033_s_rsplit_t_n_4.py
+ok               ../../../../../tmp/E199-builtins/b035_s_splitlines.py
+reject           ../../../../../tmp/E199-builtins/b038_list_s_rpartition_t.py
+ok               ../../../../../tmp/E199-builtins/b039_s_find_t.py
+reject           ../../../../../tmp/E199-builtins/b037_list_s_partition_t.py
+ok               ../../../../../tmp/E199-builtins/b036_s_splitlines_True.py
+ok               ../../../../../tmp/E199-builtins/b040_s_rfind_t.py
+ok               ../../../../../tmp/E199-builtins/b042_s_rindex_t.py
+diff             ../../../../../tmp/E199-builtins/b043_s_count_t.py {'value': 8}
+ok               ../../../../../tmp/E199-builtins/b041_s_index_t.py
+diff             ../../../../../tmp/E199-builtins/b047_s_count.py {'value': 79}
+reject           ../../../../../tmp/E199-builtins/b046_s_count_t_1_n_20.py
+reject           ../../../../../tmp/E199-builtins/b045_s_find_t_3.py
+reject           ../../../../../tmp/E199-builtins/b044_s_find_t_n_10.py
+ok               ../../../../../tmp/E199-builtins/b048_s_startswith_t.py
+ok               ../../../../../tmp/E199-builtins/b049_s_endswith_t.py
+ok               ../../../../../tmp/E199-builtins/b051_t_in_s.py
+reject           ../../../../../tmp/E199-builtins/b050_s_startswith_t_n_5.py
+diff             ../../../../../tmp/E199-builtins/b052_s_replace_t.py {'value': 3}
+diff             ../../../../../tmp/E199-builtins/b054_s_replace.py {'value': 11}
+reject           ../../../../../tmp/E199-builtins/b053_s_replace_t_n_4_1.py
+reject           ../../../../../tmp/E199-builtins/b055_s_zfill_n_30.py
+diff             ../../../../../tmp/E199-builtins/b056_s_center_n_30.py {'value': 1}
+reject           ../../../../../tmp/E199-builtins/b057_s_ljust_n_30.py
+reject           ../../../../../tmp/E199-builtins/b058_s_rjust_n_30.py
+reject           ../../../../../tmp/E199-builtins/b059_s_expandtabs_n_9.py
+ok               ../../../../../tmp/E199-builtins/b060_s_n_4.py
+ok               ../../../../../tmp/E199-builtins/b061_s_t.py
+ok               ../../../../../tmp/E199-builtins/b062_t_join_s_split.py
+reject           ../../../../../tmp/E199-builtins/b063_join_reversed_s.py
+reject           ../../../../../tmp/E199-builtins/b064_join_sorted_s.py
+reject           ../../../../../tmp/E199-builtins/b065_join_sorted_set_s.py
+reject           ../../../../../tmp/E199-builtins/b066_join_list_dict_fromkeys_s.py
+reject           ../../../../../tmp/E199-builtins/b067_s_title_swapcase.py
+ok               ../../../../../tmp/E199-builtins/b068_s_n_7.py
+ok               ../../../../../tmp/E199-builtins/b069_s_n_7.py
+ok               ../../../../../tmp/E199-builtins/b070_s_n_9_4.py
+ok               ../../../../../tmp/E199-builtins/b071_s_1.py
+ok               ../../../../../tmp/E199-builtins/b072_s_n_4_2.py
+ok               ../../../../../tmp/E199-builtins/b074_s_n_5.py
+ok               ../../../../../tmp/E199-builtins/b073_s_1_1_2.py
+ok               ../../../../../tmp/E199-builtins/b075_s_1.py
+ok               ../../../../../tmp/E199-builtins/b076_len_s.py
+reject           ../../../../../tmp/E199-builtins/b078_ord_s_0.py
+reject           ../../../../../tmp/E199-builtins/b079_chr_n_1114112.py
+ok               ../../../../../tmp/E199-builtins/b077_len_s_encode.py
+reject           ../../../../../tmp/E199-builtins/b081_max_s.py
+reject           ../../../../../tmp/E199-builtins/b080_chr_n_55296.py
+reject           ../../../../../tmp/E199-builtins/b082_min_s.py
+crash            ../../../../../tmp/E199-builtins/b083_sum_ord_c_for_c_in_s.py
+ok               ../../../../../tmp/E199-builtins/b086_bool_s.py
+diff             ../../../../../tmp/E199-builtins/b084_s_t.py {'value': 43}
+ok               ../../../../../tmp/E199-builtins/b085_s_t_lower.py
+ok               ../../../../../tmp/E199-builtins/b087_c_for_c_in_s_if_c_isalpha.py
+reject           ../../../../../tmp/E199-builtins/b088_w_capitalize_for_w_in_s_split.py
+diff             ../../../../../tmp/E199-builtins/b089_int_s.py {'cpython-error-target-value': 62, 'null': 6, 'known-int64-overflow': 1}
+crash            ../../../../../tmp/E199-builtins/b090_int_s_16.py
+crash            ../../../../../tmp/E199-builtins/b091_int_s_0.py
+diff             ../../../../../tmp/E199-builtins/b092_int_s_strip_or_0.py {'value': 10, 'cpython-error-target-value': 56}
+diff             ../../../../../tmp/E199-builtins/b093_float_s.py {'cpython-error-target-value': 60, 'null': 8}
+diff             ../../../../../tmp/E199-builtins/b094_int_float_s.py {'cpython-error-target-value': 58, 'null': 4}
+ok               ../../../../../tmp/E199-builtins/b095_str_n_isdigit.py
+ok               ../../../../../tmp/E199-builtins/b096_str_n.py
+diff             ../../../../../tmp/E199-builtins/b097_str_x.py {'value': 29}
+reject           ../../../../../tmp/E199-builtins/b098_repr_x.py
+reject           ../../../../../tmp/E199-builtins/b099_repr_s.py
+diff             ../../../../../tmp/E199-builtins/b100_str_n_7.py {'value': 53}
+reject           ../../../../../tmp/E199-builtins/b101_bin_n.py
+reject           ../../../../../tmp/E199-builtins/b102_hex_n.py
+reject           ../../../../../tmp/E199-builtins/b103_oct_n.py
+diff             ../../../../../tmp/E199-builtins/b104_f_n.py {'value': 75}
+diff             ../../../../../tmp/E199-builtins/b105_f_n_08d.py {'value': 71}
+diff             ../../../../../tmp/E199-builtins/b106_f_n_d.py {'value': 83}
+diff             ../../../../../tmp/E199-builtins/b107_f_n_x.py {'value': 73}
+diff             ../../../../../tmp/E199-builtins/b108_f_x_3f.py {'value': 79}
+diff             ../../../../../tmp/E199-builtins/b109_f_x_e.py {'value': 71}
+diff             ../../../../../tmp/E199-builtins/b110_f_x_g.py {'value': 66}
+diff             ../../../../../tmp/E199-builtins/b111_f_x_2.py {'value': 77}
+diff             ../../../../../tmp/E199-builtins/b112_f_x_10_4.py {'value': 79}
+diff             ../../../../../tmp/E199-builtins/b113_f_x_2f.py {'value': 69}
+diff             ../../../../../tmp/E199-builtins/b114_f_s_10.py {'value': 77}
+diff             ../../../../../tmp/E199-builtins/b115_f_s_9.py {'value': 67}
+diff             ../../../../../tmp/E199-builtins/b116_f_s_r.py {'value': 75}
+reject           ../../../../../tmp/E199-builtins/b117_format_x_10g.py
+diff             ../../../../../tmp/E199-builtins/b118_d_s_n_s.py {'value': 15}
+diff             ../../../../../tmp/E199-builtins/b119_3f_x.py {'value': 21}
+ok               ../../../../../tmp/E199-builtins/b120_format_s_n.py
+ok               ../../../../../tmp/E199-builtins/b121_str_x_x.py
+reject           ../../../../../tmp/E199-builtins/b122_str_round_x_2.py
+ok               ../../../../../tmp/E199-builtins/b123_n_7.py
+ok               ../../../../../tmp/E199-builtins/b124_n_7.py
+ok               ../../../../../tmp/E199-builtins/b125_n_7.py
+ok               ../../../../../tmp/E199-builtins/b126_n_7.py
+diff             ../../../../../tmp/E199-builtins/b127_n_3.py {'value': 2}
+ok               ../../../../../tmp/E199-builtins/b128_n_n_5.py
+ok               ../../../../../tmp/E199-builtins/b129_n_n_5.py
+crash            ../../../../../tmp/E199-builtins/b130_divmod_n_13_0.py
+crash            ../../../../../tmp/E199-builtins/b131_divmod_n_13_1.py
+ok               ../../../../../tmp/E199-builtins/b132_n_1000_3.py
+reject           ../../../../../tmp/E199-builtins/b133_pow_n_1000_3_97.py
+diff             ../../../../../tmp/E199-builtins/b134_abs_n.py {'value': 71, 'known-int64-overflow': 2}
+ok               ../../../../../tmp/E199-builtins/b135_n.py {'known-int64-overflow': 2}
+ok               ../../../../../tmp/E199-builtins/b136_n_n_64.py
+ok               ../../../../../tmp/E199-builtins/b137_n_1000_20.py
+ok               ../../../../../tmp/E199-builtins/b138_n_n.py {'known-int64-overflow': 2}
+ok               ../../../../../tmp/E199-builtins/b139_n.py
+reject           ../../../../../tmp/E199-builtins/b140_n_bit_length.py
+diff             ../../../../../tmp/E199-builtins/b141_int_n_3.py {'value': 3}
+reject           ../../../../../tmp/E199-builtins/b142_round_n_2.py
+crash            ../../../../../tmp/E199-builtins/b143_max_n_n_7.py
+ok               ../../../../../tmp/E199-builtins/b144_n_n_1000.py
+ok               ../../../../../tmp/E199-builtins/b145_int_True_n_3.py
+ok               ../../../../../tmp/E199-builtins/b146_x_3.py
+ok               ../../../../../tmp/E199-builtins/b147_x_n_3.py
+diff             ../../../../../tmp/E199-builtins/b148_x_0_3.py {'float': 60, 'float-signed-zero': 1}
+diff             ../../../../../tmp/E199-builtins/b149_x_2_5.py {'float-signed-zero': 5}
+diff             ../../../../../tmp/E199-builtins/b150_x_2_5.py {'float-signed-zero': 10}
+diff             ../../../../../tmp/E199-builtins/b152_x_2.py {'cpython-error-target-value': 6}
+diff             ../../../../../tmp/E199-builtins/b153_x_0_5.py {'cpython-error-target-value': 24}
+crash            ../../../../../tmp/E199-builtins/b151_divmod_x_1_5_0.py
+diff             ../../../../../tmp/E199-builtins/b154_abs_x.py {'float': 69}
+ok               ../../../../../tmp/E199-builtins/b155_x.py
+reject           ../../../../../tmp/E199-builtins/b157_round_x_2.py
+crash            ../../../../../tmp/E199-builtins/b156_round_x.py
+reject           ../../../../../tmp/E199-builtins/b158_round_x_2.py
+diff             ../../../../../tmp/E199-builtins/b159_int_x.py {'known-int64-overflow': 14, 'cpython-error-target-value': 1}
+ok               ../../../../../tmp/E199-builtins/b160_float_n.py
+ok               ../../../../../tmp/E199-builtins/b161_x_n.py
+diff             ../../../../../tmp/E199-builtins/b162_n_7.py {'float-ulp': 1}
+ok               ../../../../../tmp/E199-builtins/b163_x_1e300.py
+reject           ../../../../../tmp/E199-builtins/b164_x_is_integer.py
+diff             ../../../../../tmp/E199-builtins/b165_x_int_x.py {'value': 8, 'cpython-error-target-value': 3}
+ok               ../../../../../tmp/E199-builtins/b166_x_n.py
+reject           ../../../../../tmp/E199-builtins/b167_max_x_0_0.py
+reject           ../../../../../tmp/E199-builtins/b168_min_x_float_nan.py
+ok               ../../../../../tmp/E199-builtins/b169_float_0_0_x.py
+diff             ../../../../../tmp/E199-builtins/b170_math_sqrt_x.py {'cpython-error-target-value': 26}
+diff             ../../../../../tmp/E199-builtins/b171_math_log_x.py {'cpython-error-target-value': 27}
+diff             ../../../../../tmp/E199-builtins/b172_math_log10_x.py {'cpython-error-target-value': 26}
+diff             ../../../../../tmp/E199-builtins/b173_math_log2_x.py {'cpython-error-target-value': 24}
+diff             ../../../../../tmp/E199-builtins/b174_math_log1p_x.py {'cpython-error-target-value': 16}
+diff             ../../../../../tmp/E199-builtins/b175_math_exp_x.py {'cpython-error-target-value': 19}
+diff             ../../../../../tmp/E199-builtins/b176_math_expm1_x.py {'cpython-error-target-value': 24}
+diff             ../../../../../tmp/E199-builtins/b177_math_sin_x.py {'cpython-error-target-value': 1}
+diff             ../../../../../tmp/E199-builtins/b178_math_cos_x.py {'cpython-error-target-value': 2}
+ok               ../../../../../tmp/E199-builtins/b180_math_atan_x.py
+crash            ../../../../../tmp/E199-builtins/b179_math_tan_x.py
+diff             ../../../../../tmp/E199-builtins/b181_math_sinh_x.py {'cpython-error-target-value': 27}
+ok               ../../../../../tmp/E199-builtins/b182_math_tanh_x.py
+crash            ../../../../../tmp/E199-builtins/b183_math_fabs_x.py
+crash            ../../../../../tmp/E199-builtins/b184_math_erf_x.py
+crash            ../../../../../tmp/E199-builtins/b185_math_gamma_x.py
+crash            ../../../../../tmp/E199-builtins/b186_math_lgamma_x.py
+ok               ../../../../../tmp/E199-builtins/b187_math_asinh_x.py
+ok               ../../../../../tmp/E199-builtins/b188_math_floor_x.py {'known-int64-overflow': 14}
+diff             ../../../../../tmp/E199-builtins/b189_math_ceil_x.py {'known-int64-overflow': 11, 'cpython-error-target-value': 1}
+crash            ../../../../../tmp/E199-builtins/b190_math_trunc_x.py
+crash            ../../../../../tmp/E199-builtins/b191_math_fmod_x_3_0.py
+ok               ../../../../../tmp/E199-builtins/b193_math_isnan_x.py
+crash            ../../../../../tmp/E199-builtins/b192_math_copysign_1_0_x.py
+ok               ../../../../../tmp/E199-builtins/b194_math_isinf_x.py
+ok               ../../../../../tmp/E199-builtins/b196_math_atan2_x_n.py
+diff             ../../../../../tmp/E199-builtins/b197_math_pow_x_3.py {'cpython-error-target-value': 5}
+crash            ../../../../../tmp/E199-builtins/b195_math_hypot_x_n.py
+reject           ../../../../../tmp/E199-builtins/b198_math_log_x_3.py
+crash            ../../../../../tmp/E199-builtins/b200_math_factorial_n_20.py
+crash            ../../../../../tmp/E199-builtins/b199_math_gcd_n_360.py
+crash            ../../../../../tmp/E199-builtins/b201_math_isclose_x_round_x.py
+crash            ../../../../../tmp/E199-builtins/b202_math_modf_x_0.py
+crash            ../../../../../tmp/E199-builtins/b203_math_frexp_x_1.py
+crash            ../../../../../tmp/E199-builtins/b204_math_ldexp_x_n_10.py
+diff             ../../../../../tmp/E199-builtins/b206_re_sub_r_s_s.py {'value': 3}
+crash            ../../../../../tmp/E199-builtins/b205_re_findall_r_w_s.py
+crash            ../../../../../tmp/E199-builtins/b207_re_split_r_s_s.py
+ok               ../../../../../tmp/E199-builtins/b209_re_sub_r_a_z_s_lower.py
+crash            ../../../../../tmp/E199-builtins/b208_re_findall_r_d_s.py
+crash            ../../../../../tmp/E199-builtins/b210_bool_re_match_r_A_Z_a_z_s.py
+diff             ../../../../../tmp/E199-builtins/b211_re_sub_r_w_w_r_2_1_s.py {'value': 47}
+crash            ../../../../../tmp/E199-builtins/b212_re_findall_r_i_aeiou_s.py
+ok               ../../../../../tmp/E199-builtins/b214_sorted_s_split_key_len.py
+crash            ../../../../../tmp/E199-builtins/b213_re_escape_s.py
+ok               ../../../../../tmp/E199-builtins/b215_sorted_s_split_reverse_True.py
+ok               ../../../../../tmp/E199-builtins/b216_sorted_s_lower_split_key_lambda_w_len_w_.py
+ok               ../../../../../tmp/E199-builtins/b217_k_for_k_v_in_sorted_c_s_count_c_for_c_in.py
+ok               ../../../../../tmp/E199-builtins/b218_list_w_1_for_w_in_s_split.py
+diff             ../../../../../tmp/E199-builtins/b219_str_i_for_i_in_range_n_5_10_3.py {'value': 75}
+reject           ../../../../../tmp/E199-builtins/b220_list_map_str_len_w_for_w_in_s_split.py
+ok               ../../../../../tmp/E199-builtins/b221_w_for_w_in_s_split_if_len_w_2_3.py
+reject           nes-python-udf/benchmark/fuzz/programs/c01_sigma.py
+crash            nes-python-udf/benchmark/fuzz/programs/c02_index_nonbmp.py
+reject           nes-python-udf/benchmark/fuzz/programs/c03_format.py
+ok               nes-python-udf/benchmark/fuzz/programs/c05_wordfreq.py
+crash            nes-python-udf/benchmark/fuzz/programs/c04_parse_numbers.py
+ok               nes-python-udf/benchmark/fuzz/programs/c06_sort_stable.py
+ok               nes-python-udf/benchmark/fuzz/programs/c07_re_groups.py
+ok               nes-python-udf/benchmark/fuzz/programs/c08_re_sub_fn.py
+reject           nes-python-udf/benchmark/fuzz/programs/c09_json_roundtrip.py
+crash            nes-python-udf/benchmark/fuzz/programs/c10_json_parse.py
+reject           nes-python-udf/benchmark/fuzz/programs/c12_re_unicode.py
+crash            nes-python-udf/benchmark/fuzz/programs/c11_re_zero_width.py
+crash            nes-python-udf/benchmark/fuzz/programs/c13_re_flags.py
+ok               nes-python-udf/benchmark/fuzz/programs/c15_re_split_groups.py
+reject           nes-python-udf/benchmark/fuzz/programs/c16_json_floats.py
+crash            nes-python-udf/benchmark/fuzz/programs/c14_re_backrefs.py
+reject           nes-python-udf/benchmark/fuzz/programs/c17_json_strings.py
+reject           nes-python-udf/benchmark/fuzz/programs/c18_json_keys.py
+crash            nes-python-udf/benchmark/fuzz/programs/c19_json_loads_fields.py
+crash            nes-python-udf/benchmark/fuzz/programs/c20_json_dumps_values.py
+crash            nes-python-udf/benchmark/fuzz/programs/c21_re_zw_apis.py
+crash            nes-python-udf/benchmark/fuzz/programs/c22_re_star.py
+crash            nes-python-udf/benchmark/fuzz/programs/c23_re_case_unicode.py
+crash            nes-python-udf/benchmark/fuzz/programs/c24_re_classes.py
+crash            nes-python-udf/benchmark/fuzz/programs/c25_re_greedy.py
+reject           nes-python-udf/benchmark/fuzz/programs/c26_json_nested_floats.py
+crash            nes-python-udf/benchmark/fuzz/programs/c27_json_loads_types.py
+reject           nes-python-udf/benchmark/fuzz/programs/c29_fstring_specs.py
+crash            nes-python-udf/benchmark/fuzz/programs/c28_json_escape.py
+ok               nes-python-udf/benchmark/fuzz/programs/c30_str_compare.py
+reject           nes-python-udf/benchmark/fuzz/programs/c32_re_findall_single.py
+ok               nes-python-udf/benchmark/fuzz/programs/c33_re_optional_groups.py
+crash            nes-python-udf/benchmark/fuzz/programs/c31_re_groups_api.py
+crash            nes-python-udf/benchmark/fuzz/programs/c34_re_wordbound.py
+reject           nes-python-udf/benchmark/fuzz/programs/c37_casemap_pipeline.py
+crash            nes-python-udf/benchmark/fuzz/programs/c36_chr_compare.py
+crash            nes-python-udf/benchmark/fuzz/programs/c35_literal_escapes.py
+crash            nes-python-udf/benchmark/fuzz/programs/c38_tokenize.py
+reject           nes-python-udf/benchmark/fuzz/programs/c39_json_float_list.py
+ok               nes-python-udf/benchmark/fuzz/programs/num_c01_float_fmt_containers.py
+crash            nes-python-udf/benchmark/fuzz/programs/c40_re_lookbehind_sub.py
+crash            nes-python-udf/benchmark/fuzz/programs/num_c02_round_halfeven.py
+ok               nes-python-udf/benchmark/fuzz/programs/num_c03_percent_fmt.py
+crash            nes-python-udf/benchmark/fuzz/programs/num_c04_int_float_cmp.py
+crash            nes-python-udf/benchmark/fuzz/programs/num_c05_exceptions.py
+crash            nes-python-udf/benchmark/fuzz/programs/num_c06_generators.py
+crash            nes-python-udf/benchmark/fuzz/programs/num_c07_closures_defaults.py
+reject           nes-python-udf/benchmark/fuzz/programs/num_c08_class_dunder.py
+reject           nes-python-udf/benchmark/fuzz/programs/num_c09_dict_ops.py
+ok               nes-python-udf/benchmark/fuzz/programs/num_c10_list_ops.py
+ok               nes-python-udf/benchmark/fuzz/programs/num_c11_exc_hierarchy.py
+ok               nes-python-udf/benchmark/fuzz/programs/num_c12_finally_flow.py
+reject           nes-python-udf/benchmark/fuzz/programs/num_c13_tuple_cmp.py
+diff             nes-python-udf/benchmark/fuzz/programs/num_c14_recursion.py {'value': 169}
+crash            nes-python-udf/benchmark/fuzz/programs/num_c15_module_state.py
+reject           nes-python-udf/benchmark/fuzz/programs/num_c16_bool_int.py
+ok               nes-python-udf/benchmark/fuzz/programs/num_c17_sort_stability.py
+crash            nes-python-udf/benchmark/fuzz/programs/num_c18_slice_assign.py
+crash            nes-python-udf/benchmark/fuzz/programs/num_c19_set_ops.py
+reject           nes-python-udf/benchmark/fuzz/programs/num_c21_float_keys.py
+crash            nes-python-udf/benchmark/fuzz/programs/num_c20_dict_order.py
+crash            nes-python-udf/benchmark/fuzz/programs/num_c22_tuple_float_hash.py
+ok               nes-python-udf/benchmark/fuzz/programs/num_c23_int_hash.py
+crash            nes-python-udf/benchmark/fuzz/programs/num_c24_round_mixed.py
+crash            nes-python-udf/benchmark/fuzz/programs/num_c25_round_types.py
+crash            nes-python-udf/benchmark/fuzz/programs/num_c26_math_mix.py
+crash            nes-python-udf/benchmark/fuzz/programs/num_c27_float_int_conv.py
+reject           nes-python-udf/benchmark/fuzz/programs/num_c28_divmod_float.py
+crash            nes-python-udf/benchmark/fuzz/programs/num_c29_pow_int.py
+crash            nes-python-udf/benchmark/fuzz/programs/num_c30_overflow_exc.py
+diff             nes-python-udf/benchmark/fuzz/programs/num_c32_nan_identity.py {'value': 8}
+crash            nes-python-udf/benchmark/fuzz/programs/num_c31_nan_contain.py
+ok               nes-python-udf/benchmark/fuzz/programs/num_c33_neg_pow.py
+reject           nes-python-udf/benchmark/fuzz/programs/num_c34_pow_mod.py
+crash            nes-python-udf/benchmark/fuzz/programs/num_c35_zero_pow.py
+crash            nes-python-udf/benchmark/fuzz/programs/num_c36_float_negbase.py
+crash            nes-python-udf/benchmark/fuzz/programs/num_c37_running_stats.py
+crash            nes-python-udf/benchmark/fuzz/programs/num_c38_gen_chain.py
+reject           nes-python-udf/benchmark/fuzz/programs/num_c40_class_sort.py
+crash            nes-python-udf/benchmark/fuzz/programs/num_c39_raise_loop.py
+{"ok": 100, "reject": 72, "diff": 58, "crash": 72}
