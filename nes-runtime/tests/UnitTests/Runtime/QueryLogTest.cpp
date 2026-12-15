@@ -382,7 +382,7 @@ TEST_F(QueryLogTest, ChangesBetweenIncludesAfterAndExcludesUntil)
     queryLog->logQueryStatusChange(testQueryId, QueryStatus::Running, testTime + 100ms);
     queryLog->logQueryStatusChange(testQueryId, QueryStatus::Stopped, testTime + 200ms);
 
-    const auto changes = queryLog->getChangesBetween(testTime + 100ms, testTime + 200ms);
+    const auto changes = queryLog->getQueryChangesBetween(testTime + 100ms, testTime + 200ms);
     ASSERT_EQ(changes.size(), 1);
     EXPECT_EQ(changes.at(0).first, testQueryId);
     EXPECT_EQ(changes.at(0).second.state, QueryStatus::Running);
@@ -396,8 +396,8 @@ TEST_F(QueryLogTest, ChangesBetweenConsecutiveWindowsListEachChangeOnce)
     queryLog->logQueryStatusChange(testQueryId, QueryStatus::Running, testTime + 100ms);
     queryLog->logQueryStatusChange(testQueryId, QueryStatus::Stopped, testTime + 200ms);
 
-    const auto first = queryLog->getChangesBetween(testTime, testTime + 100ms);
-    const auto second = queryLog->getChangesBetween(testTime + 100ms, testTime + 300ms);
+    const auto first = queryLog->getQueryChangesBetween(testTime, testTime + 100ms);
+    const auto second = queryLog->getQueryChangesBetween(testTime + 100ms, testTime + 300ms);
     ASSERT_EQ(first.size(), 1);
     ASSERT_EQ(second.size(), 2);
     EXPECT_EQ(first.at(0).second.state, QueryStatus::Started);
@@ -414,7 +414,7 @@ TEST_F(QueryLogTest, ChangesBetweenSortsChangesOfSeveralQueriesByTime)
     queryLog->logQueryStatusChange(testQueryId, QueryStatus::Running, testTime + 100ms);
     queryLog->logQueryFailure(otherQueryId, Exception{"Test error", 500}, testTime + 150ms);
 
-    const auto changes = queryLog->getChangesBetween(testTime, testTime + 200ms);
+    const auto changes = queryLog->getQueryChangesBetween(testTime, testTime + 200ms);
     ASSERT_EQ(changes.size(), 4);
 
     /// The two queries alternate in the log, so they alternate in the result.
@@ -432,7 +432,7 @@ TEST_F(QueryLogTest, ChangesBetweenIsEmptyWithoutChangesInWindow)
     /// A window without changes is empty, as in a heartbeat where no query changed its state.
     queryLog->logQueryStatusChange(testQueryId, QueryStatus::Started, testTime);
 
-    EXPECT_TRUE(queryLog->getChangesBetween(testTime + 100ms, testTime + 200ms).empty());
+    EXPECT_TRUE(queryLog->getQueryChangesBetween(testTime + 100ms, testTime + 200ms).empty());
 }
 
 /// NOLINTEND(readability-magic-numbers,bugprone-unchecked-optional-access,misc-include-cleaner)

@@ -52,9 +52,6 @@ struct WorkerStatus
     std::vector<TerminatedQuery> terminatedQueries;
 };
 
-/// Fills error with the code, message, stack trace and location of exception.
-void serializeError(const Exception& exception, Error* error);
-
 void serializeWorkerStatus(const WorkerStatus& status, WorkerStatusResponse* response);
 WorkerStatus deserializeWorkerStatus(const WorkerStatusResponse* response);
 

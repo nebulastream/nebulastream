@@ -23,7 +23,6 @@
 #include <Serialization/QueryPlanSerializationUtil.hpp>
 #include <QueryStatus.hpp>
 #include <SingleNodeWorkerRPCService.pb.h>
-#include <WorkerStatus.hpp>
 
 namespace NES
 {
@@ -32,6 +31,19 @@ namespace
 uint64_t toUnixMillis(const std::chrono::system_clock::time_point timePoint)
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(timePoint.time_since_epoch()).count();
+}
+
+/// The same as the error part of serializeWorkerStatus in WorkerStatus.cpp.
+void serializeError(const Exception& exception, Error* error)
+{
+    error->set_message(exception.what());
+    error->set_stacktrace(exception.trace().to_string());
+    error->set_code(exception.code());
+    error->set_location(
+        fmt::format(
+            "{}:{}",
+            exception.where().transform([](const auto& where) { return where.filename; }).value_or("unknown"),
+            exception.where().transform([](const auto& where) { return where.line.value_or(-1); }).value_or(-1)));
 }
 
 /// GrpcService.cpp checks with static_asserts that both enums have the same numbering.

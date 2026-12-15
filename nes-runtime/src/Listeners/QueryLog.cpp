@@ -181,7 +181,7 @@ std::vector<LocalQueryStatusSnapshot> QueryLog::getStatus() const
     return summaries;
 }
 
-std::vector<std::pair<QueryId, QueryStatusChange>> QueryLog::getChangesBetween(const std::chrono::system_clock::time_point after, const std::chrono::system_clock::time_point until) const
+std::vector<std::pair<QueryId, QueryStatusChange>> QueryLog::getQueryChangesBetween(const std::chrono::system_clock::time_point after, const std::chrono::system_clock::time_point until) const
 {
     std::vector<std::pair<QueryId, QueryStatusChange>> changes;
     {

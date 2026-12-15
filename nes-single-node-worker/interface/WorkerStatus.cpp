@@ -30,18 +30,6 @@
 namespace NES
 {
 
-void serializeError(const Exception& exception, Error* error)
-{
-    error->set_message(exception.what());
-    error->set_stacktrace(exception.trace().to_string());
-    error->set_code(exception.code());
-    error->set_location(
-        fmt::format(
-            "{}:{}",
-            exception.where().transform([](const auto& where) { return where.filename; }).value_or("unknown"),
-            exception.where().transform([](const auto& where) { return where.line.value_or(-1); }).value_or(-1)));
-}
-
 void serializeWorkerStatus(const WorkerStatus& status, WorkerStatusResponse* response)
 {
     for (const auto& activeQuery : status.activeQueries)
@@ -68,7 +56,16 @@ void serializeWorkerStatus(const WorkerStatus& status, WorkerStatusResponse* res
             std::chrono::duration_cast<std::chrono::milliseconds>(terminatedQuery.terminated.time_since_epoch()).count());
         if (terminatedQuery.error)
         {
-            serializeError(terminatedQuery.error.value(), terminatedQueryGRPC->mutable_error());
+            const auto& exception = terminatedQuery.error.value();
+            auto* errorGRPC = terminatedQueryGRPC->mutable_error();
+            errorGRPC->set_message(exception.what());
+            errorGRPC->set_stacktrace(exception.trace().to_string());
+            errorGRPC->set_code(exception.code());
+            errorGRPC->set_location(
+                fmt::format(
+                    "{}:{}",
+                    exception.where().transform([](const auto& where) { return where.filename; }).value_or("unknown"),
+                    exception.where().transform([](const auto& where) { return where.line.value_or(-1); }).value_or(-1)));
         }
     }
     response->set_after_unix_timestamp_in_milli_seconds(
