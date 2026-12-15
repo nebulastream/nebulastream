@@ -41,6 +41,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("targets", nargs="*", default=["//..."], help="the tests (default //...)")
     parser.add_argument("--output", default="bazel-bin/coverage.lcov", help="the filtered lcov report")
+    parser.add_argument("--from", dest="source", type=Path, metavar="REPORT",
+                        help="filter this combined report of an earlier bazel coverage instead of running it "
+                        "(the test plan's coverage entry)")
     # Everything after the first -- goes to bazel coverage, unparsed: argparse would take flags such as
     # --config=remote for targets.
     argv = sys.argv[1:]
@@ -50,11 +53,14 @@ def main():
     root = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], text=True, stdout=subprocess.PIPE,
                                check=True).stdout.strip())
     os.chdir(root)
-    bazel = os.environ.get("BAZEL", "bazel")
-    status = subprocess.run([bazel, "coverage", "--keep_going", *bazel_flags, "--", *args.targets]).returncode
-    output_path = subprocess.run([bazel, "info", *bazel_flags, "output_path"], text=True, stdout=subprocess.PIPE,
-                                 stderr=subprocess.DEVNULL).stdout.strip()
-    report = Path(output_path) / "_coverage" / "_coverage_report.dat"
+    if args.source:
+        status, report = 0, args.source.resolve()
+    else:
+        bazel = os.environ.get("BAZEL", "bazel")
+        status = subprocess.run([bazel, "coverage", "--keep_going", *bazel_flags, "--", *args.targets]).returncode
+        output_path = subprocess.run([bazel, "info", *bazel_flags, "output_path"], text=True, stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL).stdout.strip()
+        report = Path(output_path) / "_coverage" / "_coverage_report.dat"
     if not report.is_file():
         sys.exit(f"no coverage report ({report}): bazel coverage failed")
 

@@ -15,7 +15,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Runs a profile of the test plan (bazel/ci/test_plan.yaml): one `bazel test` per entry, or a check (format: bazel run
+"""Runs a profile of the test plan (bazel/ci/test_plan.yaml): one `bazel test` per entry (`bazel coverage` for an entry
+with coverage: true, its report as <output base>.lcov), or a check (format: bazel run
 //:format; tidy: bazel run //:tidy -- --diff <base> in the entry's config), all at the same time, each in its own Bazel
 server (an output base per entry, as bazel.build/run/scripts recommends for concurrent invocations), all on the same
 remote execution and cache. Then a summary.
@@ -74,6 +75,8 @@ class Entry:
     query: str | None
     log: Path
     check: str | None = None  # format, tidy: a check instead of bazel test
+    coverage: bool = False  # bazel coverage instead of bazel test: the tests and their coverage (<name>.lcov)
+    coverage_summary: str | None = None
     state: str = "waiting"  # waiting, running, done
     progress: str = ""  # Bazel's counter: actions, tests
     activity: str = ""  # what Bazel reported last: a phase (Analyzing, Fetching) or the oldest running action
@@ -210,6 +213,22 @@ def clock(seconds):
     return f"{minutes}:{seconds:02}"
 
 
+def filter_coverage(startup, root, entry, bazel_flags):
+    """The combined report of the entry's bazel coverage, filtered by bazel/tools/coverage.py as the CI's coverage:
+    <name>.lcov and the covered lines per component (<name>.coverage.txt) next to the output base. Its total ("83.2% of
+    40,848 lines"), or None."""
+    output_path = subprocess.run([*startup, "info", *entry.flags, *bazel_flags, "output_path"], text=True,
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.strip()
+    report = Path(output_path) / "_coverage" / "_coverage_report.dat"
+    if not report.is_file():
+        return None
+    result = subprocess.run([sys.executable, "bazel/tools/coverage.py", "--from", str(report),
+                             "--output", str(root / f"{entry.name}.lcov")], text=True, stdout=subprocess.PIPE)
+    (root / f"{entry.name}.coverage.txt").write_text(result.stdout)
+    total = re.search(r"^\s*([\d.]+%)\s+\d+ /\s+(\d+)\s+total$", result.stdout, re.M)
+    return f"{total.group(1)} of {int(total.group(2)):,} lines" if total else None
+
+
 def run_check(bazel, root, entry, bazel_flags, base, display):
     """A check: its script (bazel run --script_path), then the script itself, so that no server is busy while the
     script runs its own bazel commands, in the entry's output base (BAZEL_STARTUP)."""
@@ -261,8 +280,11 @@ def run_entry(bazel, root, entry, bazel_flags, listing, display, base="origin/ma
     output_base = root / entry.name
     startup = [bazel, f"--output_base={output_base}"]
     entry.log.parent.mkdir(parents=True, exist_ok=True)
-    # The log of the previous run would show as this run's progress until bazel test rewrites it.
+    # The log of the previous run would show as this run's progress until bazel test rewrites it; its coverage report
+    # would pass for this run's.
     entry.log.write_text("")
+    for stale in (root / f"{entry.name}.lcov", root / f"{entry.name}.coverage.txt"):
+        stale.unlink(missing_ok=True)
     entry.offset, entry.partial = 0, ""
     entry.state, entry.start, entry.progress = "running", time.monotonic(), ""
     if entry.query:
@@ -280,11 +302,16 @@ def run_entry(bazel, root, entry, bazel_flags, listing, display, base="origin/ma
         targets = [f"--target_pattern_file={pattern_file}"]
     else:
         targets = ["--", "//..."]
-    command = [*startup, "test", *(["--nobuild"] if listing else []), *entry.flags, "--keep_going",
-               "--skip_incompatible_explicit_targets", *bazel_flags, *targets]
+    verb = "coverage" if entry.coverage and not listing else "test"
+    # The combined coverage report is an output of the run: downloaded, whatever --remote_download_* the plan's run has.
+    report_flags = ["--remote_download_regex=.*/_coverage/_coverage_report\\.dat"] if verb == "coverage" else []
+    command = [*startup, verb, *(["--nobuild"] if listing else []), *entry.flags, "--keep_going",
+               "--skip_incompatible_explicit_targets", *bazel_flags, *report_flags, *targets]
     display.event(entry, f"started: {' '.join(entry.flags) or '(no flags)'}; log {entry.log}")
     with entry.log.open("w") as output:
         status = subprocess.run(command, stdout=output, stderr=subprocess.STDOUT).returncode
+    if verb == "coverage":
+        entry.coverage_summary = filter_coverage(startup, root, entry, bazel_flags)
     display.scan(entry)
     entry.elapsed = time.monotonic() - entry.start
     text = entry.log.read_text(errors="replace")
@@ -298,6 +325,8 @@ def run_entry(bazel, root, entry, bazel_flags, listing, display, base="origin/ma
         entry.summary = executed[-1] if executed else STATUS.get(status, f"exit status {status}")
         if status not in (0, 4) and not executed:
             entry.summary = STATUS.get(status, f"exit status {status}")
+    if entry.coverage_summary:
+        entry.summary += f" Coverage: {entry.coverage_summary}."
     entry.state = "done"
     display.event(entry, f"done after {clock(entry.elapsed)}: {entry.summary}", GREEN if entry.status in (0, 4) else RED)
 
@@ -333,7 +362,7 @@ def main():
         name = f"{config}-{check}" if config and check else (check or config)
         if not args.only or name in args.only or config in args.only:
             entries.append(Entry(name, config, plan["configs"][config] if config else [], e.get("tests"),
-                                 Path(f"{root / name}.log"), check))
+                                 Path(f"{root / name}.log"), check, bool(e.get("coverage"))))
 
     live = sys.stdout.isatty() and not args.no_live
     display = Display(entries, live, args.progress or (1.0 if live else 30.0))

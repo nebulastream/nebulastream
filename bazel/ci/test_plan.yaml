@@ -19,6 +19,9 @@
 # profile run at the same time, each in its own Bazel server (--output_base), all on Buildbarn: the tail of one config
 # overlaps with the others. Each run is incremental: tests whose inputs did not change come from the cache.
 #
+# `coverage: true` runs the entry's tests with bazel coverage (.bazelrc: instrumentation, the combined report): the
+# driver writes the report as the CI's coverage (bazel/tools/coverage.py) to <output base>.lcov.
+#
 # An entry can be a check instead of tests: `check: format` (bazel run //:format, without a config) or `check: tidy`
 # with a config (bazel run //:tidy -- --diff <base>: every clang-tidy finding in the files changed since the driver's
 # --base, compiled as in that config). clang-tidy runs in debug, as the CMake CI's clang_tidy_diff.yml: debug compiles
@@ -41,7 +44,9 @@ configs:
 
 profiles:
   pr:
+    # The tests of debug with coverage: debug is unoptimized anyway, and release stays the shipped binary.
     - config: debug
+      coverage: true
     - config: release
       # The large systests run nightly.
       tests: tests(//...) except attr(tags, "\blarge\b", tests(//...))
