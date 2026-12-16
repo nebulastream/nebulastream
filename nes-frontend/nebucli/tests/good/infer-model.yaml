@@ -38,7 +38,7 @@ sinks:
         type: VARSIZED
     type: Void
     config: { }
-    parser_config:
+    output_formatter_config:
       type: NATIVE
 
 logical:

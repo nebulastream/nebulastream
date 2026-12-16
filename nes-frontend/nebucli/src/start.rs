@@ -146,7 +146,7 @@ struct Sink {
     #[serde(default)]
     config: serde_yaml::Value,
     #[serde(default)]
-    parser_config: serde_yaml::Value,
+    output_formatter_config: serde_yaml::Value,
 }
 
 /// An ML model definition.
@@ -348,12 +348,13 @@ impl Setup {
             let sink_type = sql_identifier(&sink.sink_type);
             let context = || format!("sink {name}");
             let sink_config = flatten_cfg(&sink.config, "").with_context(context)?;
-            let parser_config = flatten_cfg(&sink.parser_config, "").with_context(context)?;
+            let output_formatter_config =
+                flatten_cfg(&sink.output_formatter_config, "").with_context(context)?;
             let config = coordinator_bridge::resolve_setup_sink(
                 &sink_type,
                 &sink.host_addr.to_string(),
                 &sink_config.to_string(),
-                &parser_config.to_string(),
+                &output_formatter_config.to_string(),
             )
             .map_err(coded)
             .with_context(context)?;

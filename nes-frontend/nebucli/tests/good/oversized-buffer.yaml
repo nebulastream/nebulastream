@@ -43,7 +43,7 @@ sinks:
       - name: TEXT
         type: VARSIZED
     type: Void
-    parser_config:
+    output_formatter_config:
       type: NATIVE
 
 logical:

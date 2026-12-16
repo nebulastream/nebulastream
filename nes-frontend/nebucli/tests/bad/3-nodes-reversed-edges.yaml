@@ -13,7 +13,7 @@ sinks:
       - name: DOUBLE
         type: FLOAT64
     type: Print
-    parser_config: { type: CSV }
+    output_formatter_config: { type: CSV }
 
 logical:
   - name: GENERATOR_SOURCE

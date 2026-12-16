@@ -65,7 +65,7 @@ sinks:
     config:
       file_path: /output/results.csv
       append: false
-    parser_config:
+    output_formatter_config:
       type: CSV
 
 logical:

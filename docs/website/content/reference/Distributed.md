@@ -224,7 +224,7 @@ sinks:
         type: FLOAT64
     type: Void
     config: { }
-    parser_config: { type: NATIVE }
+    output_formatter_config: { type: NATIVE }
 
 logical:
   - name: GENERATOR_SOURCE
@@ -267,7 +267,7 @@ sinks:
         type: FLOAT64
     type: Void
     config: { }
-    parser_config: { type: NATIVE }
+    output_formatter_config: { type: NATIVE }
 
 logical:
   - name: GENERATOR_SOURCE

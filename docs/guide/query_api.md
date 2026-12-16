@@ -71,7 +71,7 @@ sinks:
     config:
       file_path: "<path>"
       append: false
-    parser_config:
+    output_formatter_config:
       type: CSV
       quote_strings: false
 

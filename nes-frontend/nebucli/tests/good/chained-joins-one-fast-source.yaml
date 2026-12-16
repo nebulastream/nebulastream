@@ -90,7 +90,7 @@ sinks:
     type: File
     config:
       file_path: out.csv
-    parser_config:
+    output_formatter_config:
       type: CSV
 
 logical:

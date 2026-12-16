@@ -131,7 +131,7 @@ pub(crate) mod ffi {
             sink_type: &str,
             host: &str,
             sink_config: &str,
-            parser_config: &str,
+            output_formatter_config: &str,
         ) -> Result<String>;
     }
 

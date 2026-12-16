@@ -162,10 +162,10 @@ ResolvedSourceConfig resolve_setup_source(rust::Str sourceType, rust::Str host, 
         .input_formatter_config = rfl::json::write(*ReflectionContext{}.reflect(formatter))};
 }
 
-rust::String resolve_setup_sink(rust::Str sinkType, rust::Str host, rust::Str sinkConfig, rust::Str parserConfig)
+rust::String resolve_setup_sink(rust::Str sinkType, rust::Str host, rust::Str sinkConfig, rust::Str outputFormatterConfig)
 {
-    const auto [options, formatterType]
-        = setupConnectorOptions(host, sinkConfig, parserConfig, "parser config", QualifiedIdentifier::parse("SINK.HOST"));
+    const auto [options, formatterType] = setupConnectorOptions(
+        host, sinkConfig, outputFormatterConfig, "output formatter config", QualifiedIdentifier::parse("SINK.HOST"));
     const auto schema = unwrapOrThrow(SinkConfigSchema::create(unwrapOrThrow(Identifier::tryParse(std::string{sinkType})), formatterType));
     auto [general, declaredSchema, plugin, formatter] = unwrapOrThrow(schema.resolveConfigs(options));
     if (!std::holds_alternative<std::monostate>(declaredSchema))
