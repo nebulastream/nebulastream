@@ -450,4 +450,20 @@ TEST_F(NonBlockingMonotonicSeqQueueTest, simpleInsertionsWithSingleChunks)
     EXPECT_EQ(watermarkProcessor.getCurrentValue(), sequenceData[3].timestamp.getRawValue());
 }
 
+/// A later sequence number with a smaller value (e.g. an empty buffer with watermark 0) does not lower the current value,
+/// neither for single chunks nor for a sequence number split into chunks.
+TEST_F(NonBlockingMonotonicSeqQueueTest, currentValueNeverDecreases)
+{
+    auto queue = Sequencing::NonBlockingMonotonicSeqQueue<uint64_t>();
+    queue.emplace({SequenceNumber(1), INITIAL<ChunkNumber>, true}, 3500);
+    queue.emplace({SequenceNumber(2), INITIAL<ChunkNumber>, true}, 0);
+    EXPECT_EQ(queue.getCurrentValue(), 3500);
+
+    queue.emplace({SequenceNumber(4), INITIAL<ChunkNumber>, true}, 600);
+    queue.emplace({SequenceNumber(3), ChunkNumber(1), false}, 100);
+    EXPECT_EQ(queue.getCurrentValue(), 3500);
+    queue.emplace({SequenceNumber(3), ChunkNumber(2), true}, 4000);
+    EXPECT_EQ(queue.getCurrentValue(), 4000);
+}
+
 }
