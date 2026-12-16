@@ -13,6 +13,9 @@ CREATE LOGICAL SOURCE sensor(
 );
 ```
 
+For `STRUCT` fields (see [data type plugins](../guide/how_to_add_a_data_type.md)), only the struct value as a whole can be NULL.
+The subfields of a `STRUCT` are always non-nullable.
+
 ## Input Parsing
 
 **CSV**: Only empty fields are interpreted as NULL for nullable columns.

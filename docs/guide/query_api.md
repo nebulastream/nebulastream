@@ -25,7 +25,7 @@ Let's start with key terminology.
 | **Tuple**              | A single record or event in a stream, composed of one or more fields.                       | Internal                                                                                                                      |
 | **Schema**             | Logical structure of a tuple, defining its fields and their data types.                     | [See Sources](#data-sources-logical-and-physical)                                                                             |
 | **Field**              | Atomic unit of data within a tuple, defined by a name and a data type.                      | Internal                                                                                                                      |
-| **Data Type**          | Specifies how to interpret a field's data and which operations are valid.                   | `INT8`, `UINT8`, `INT16`, `UINT16`, `INT32`, `UINT32`, `INT64`, `UINT64`, `FLOAT32`, `FLOAT64`, `CHAR`, `BOOLEAN`, `VARSIZED` |
+| **Data Type**          | Specifies how to interpret a field's data and which operations are valid.                   | `INT8`, `UINT8`, `INT16`, `UINT16`, `INT32`, `UINT32`, `INT64`, `UINT64`, `FLOAT32`, `FLOAT64`, `CHAR`, `BOOLEAN`, `VARSIZED`, [plugin types](#data-type-plugins) |
 | **Source**             | Connector that **ingests** external data, creating a stream.                                | `FROM`, [See Sources](#data-sources-logical-and-physical)                                                                     |
 | **Input Formatter**    | Decodes raw data from a source into internal tuple format.                                  | [See Input Formatters](#input-formatters)                                                                                     |
 | **Value Deserializer** | Deserializes textual values into their binary representation.                               | [See Value Deserializers](#value-deserializers)                                                                               |
@@ -343,6 +343,10 @@ CREATE PHYSICAL SOURCE FOR source_name TYPE TCP SET(
 ...
 );
 ```
+The subfields of a `STRUCT` field can be configured individually by appending the path of subfield names to the field name: `<Field-Name>.<Subfield-Name>:<Deserializer-Key>`.
+Subfield names are case-sensitive if the data type plugin declared them quoted, so they need to be quoted here as well, e.g. `address."Street":<Deserializer-Key>`.
+
+`STRUCT` values can currently only be deserialized from `JSON` (via the `JSONSTRUCT` deserializer). `CSV` has no default deserializer for `STRUCT` fields.
 ---
 ## Output Formatters
 The output formatter component converts records with values in our native in-memory format into the desired output format of a sink.
@@ -387,7 +391,8 @@ Value Serializers convert binary values into their textual representations withi
 Thus, they are part of the output-formatting routine and handle the serialization of the actual values while the output formatter handles the remaining symbols like delimiting characters.
 Unlike the Value Deserializers, Value Serializers do not need to differentiate between nullable and non-nullable fields, as null-values will be detected and written by the output formatter.
 
-The system comes with the `Default<Typename>ValueSerializer` implementations, as well as JSONCHARValueSerializer and JSONVARSIZEDValueSerializer for json-escaped strings and chars.
+The system comes with the `Default<Typename>ValueSerializer` implementations, as well as JSONCHARValueSerializer and JSONVARSIZEDValueSerializer for json-escaped strings and chars, and JSONSTRUCTValueSerializer, which writes `STRUCT` values as JSON objects.
+`CSV` has no default serializer for `STRUCT` fields.
 The default implementations use `std::to_string` for int - string conversions and `fmt::format`, which utilizes the Dragonbox algorithm, for float - string conversions.
 Value Serializers can currently be configured with the `quoted` flag, which needs to be set by the output formatter that calls the Value Serializer.
 
@@ -403,6 +408,7 @@ CREATE SINK sink_name TYPE FILE SET(
        ...
 );
 ```
+As for Value Deserializers, the subfields of a `STRUCT` field can be configured individually via `<Field-Name>.<Subfield-Name>:<Serializer-Key>`.
 ---
 ## Data Types
 In NebulaStream, each field is associated with exactly one data type.
@@ -427,6 +433,20 @@ These types match primitive C++ data types.
 The numeric suffix denotes the bit width.
 `VARSIZED` supports arbitrary-length data like strings.
 For output types of arithmetical operations, we stick to the C++ standard, c.f.[Integer Promotions](https://en.cppreference.com/w/cpp/language/implicit_conversion.html#Integer_promotions) and [Conversion Ranks](https://en.cppreference.com/w/cpp/language/usual_arithmetic_conversions.html#Integer_conversion_rank).
+
+### Data Type Plugins
+
+Further data types can be registered as plugins: aliases of the types above, named types with their own identity, and composite `STRUCT` types.
+A registered type is referred to by its plugin key, both in schema definitions and as constructor for constants.
+For example, for a registered `STRUCT` type `Address` with the fields `Street VARSIZED`, `HouseNumber UINT8`, and `ZipCode UINT32`:
+
+```sql
+CREATE LOGICAL SOURCE stream(id UINT64 NOT NULL, address Address);
+SELECT * FROM stream WHERE address = Address('Maple Lane', UINT8(3), UINT32(12345)) INTO sink;
+```
+
+Plugin types are currently only available in SQL statements, not in YAML specifications.
+See [how_to_add_a_data_type.md](how_to_add_a_data_type.md) for how to register a data type plugin and for the semantics of the different kinds.
 
 ### Numeric literals
 
