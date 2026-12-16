@@ -1,0 +1,7 @@
+GraalPy (GraalPyMain.java, Babelfish class path):
+limit 1000 depth(s) fails at len 396 simple fails at 665
+limit 10000 depth(s) fails at len 782 simple fails at 1221
+CPython Python 3.14.4:
+limit 1000 depth(s) fails at len 998 simple fails at 998
+limit 10000 depth(s) fails at len 9998 simple fails at 9998
+Earlier run, same script (scratch copy): limit 1000 depth(s) fails at len 625, simple at 650; limit 10000 depth(s) at 1065, simple at 1085.
