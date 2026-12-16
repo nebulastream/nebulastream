@@ -668,6 +668,7 @@ public:
         }
         /// The stdlib's initializer is internal. UDF modules link it from the base module by name.
         initializer->setLinkage(llvm::GlobalValue::ExternalLinkage);
+        exposeBaseFunctions(*stdlib.module);
         baseInitializers.push_back(initializer->getName().str());
         baseCellSymbols.push_back(definedSymbols(*stdlib.module));
         baseBitcode = writeBitcode(*stdlib.module);
@@ -835,7 +836,8 @@ private:
         auto* cell = frontEnd(file, source);
         recordBaseAccesses();
         compiler->getPassManager()->run(compiler->getModule());
-        const OwnedLlvmModule owned{compiler->getLLVMVisitor()->takeModule(compiler->getModule())};
+        const OwnedLlvmModule owned{emitNewCode()};
+        exposeBaseFunctions(*owned.module);
         auto symbols = definedSymbols(*owned.module);
         linkBase(*owned.module, *owned.context, llvm::Linker::Flags::None);
         baseInitializers.push_back(codon::ir::LLVMVisitor::getNameForFunction(cell));
@@ -856,6 +858,73 @@ private:
         if (llvm::Linker::linkModules(module, std::move(*base), flags))
         {
             throw std::runtime_error("Could not link the Codon base module");
+        }
+    }
+
+    /// Emits LLVM code only for the functions and global variables that are new since the base state. Without this, Codon
+    /// emits each private function of the base again for every cell (its LLVM visitor forgets private functions after each
+    /// module), and "remove unused" deletes almost all of them again (E197). The cell declares the base functions it uses,
+    /// and linkBase links them from the base module, where exposeBaseFunctions made them linkable by name.
+    std::pair<std::unique_ptr<llvm::Module>, std::unique_ptr<llvm::LLVMContext>> emitNewCode()
+    {
+        auto* irModule = compiler->getModule();
+        /// PROBE (E197): NES_CODON_EMIT_ALL=1 emits the base again as before, for the A/B measurement in one binary.
+        if (std::getenv("NES_CODON_EMIT_ALL") != nullptr)
+        {
+            return compiler->getLLVMVisitor()->takeModule(irModule);
+        }
+        /// LLVM functions (inline LLVM IR) of the base are hidden too: Codon emits one in full, as a private function, when a
+        /// body of the cell first uses it. This needs the Codon fork's fix that keeps the debug location and the coroutine
+        /// state of that body (E198).
+        /// PROBE (E198): NES_CODON_SHOW_LLVM_FUNCS=1 keeps them visible, as the first fix did, for the A/B measurement.
+        const bool showLlvmFunctions = std::getenv("NES_CODON_SHOW_LLVM_FUNCS") != nullptr;
+        irModule->hideVars(
+            [this, showLlvmFunctions](const codon::ir::Var* var)
+            { return baseNodes.contains(var->getId()) && !(showLlvmFunctions && codon::ir::isA<codon::ir::LLVMFunc>(var)); });
+        std::pair<std::unique_ptr<llvm::Module>, std::unique_ptr<llvm::LLVMContext>> owned;
+        try
+        {
+            owned = compiler->getLLVMVisitor()->takeModule(irModule);
+        }
+        catch (...)
+        {
+            irModule->unhideVars();
+            throw;
+        }
+        irModule->unhideVars();
+        /// Codon attaches a definition's debug subprogram also to the declaration of a base function.
+        for (auto& function : *owned.first)
+        {
+            if (function.isDeclaration())
+            {
+                function.setSubprogram(nullptr);
+            }
+        }
+        return owned;
+    }
+
+    /// Gives the private functions that Codon emitted for IR functions external linkage, so that a later cell can link them
+    /// from the base by name. LLVM functions (inline LLVM IR) stay private: Codon emits them again in each module that uses them.
+    void exposeBaseFunctions(llvm::Module& module) const
+    {
+        if (std::getenv("NES_CODON_EMIT_ALL") != nullptr)
+        {
+            return;
+        }
+        std::set<std::string> codonFunctions;
+        for (const auto* var : *compiler->getModule())
+        {
+            if (const auto* function = codon::ir::cast<codon::ir::Func>(var); function != nullptr && !codon::ir::isA<codon::ir::LLVMFunc>(function))
+            {
+                codonFunctions.insert(codon::ir::LLVMVisitor::getNameForFunction(function));
+            }
+        }
+        for (auto& function : module)
+        {
+            if (!function.isDeclaration() && function.hasPrivateLinkage() && codonFunctions.contains(function.getName().str()))
+            {
+                function.setLinkage(llvm::GlobalValue::ExternalLinkage);
+            }
         }
     }
 
@@ -931,10 +1000,33 @@ private:
         {
             ++stats.codonIrNodes;
         }
-        const OwnedLlvmModule owned{compiler->getLLVMVisitor()->takeModule(compiler->getModule())};
+        const OwnedLlvmModule owned{emitNewCode()};
         auto& module = owned.module;
         clock.mark("LLVM IR");
         stats.moduleSizes.push_back(moduleSize("cell", *module));
+        /// PROBE (E197): the functions that Codon emitted for this cell, and which of them the base defines already.
+        struct ProbeFunction
+        {
+            std::string name;
+            bool inBase;
+            bool isPrivate;
+            unsigned instructions;
+        };
+        std::vector<ProbeFunction> probeFunctions;
+        const char* probePath = std::getenv("NES_CODON_REEMIT_PROBE");
+        if (probePath != nullptr)
+        {
+            for (const auto& function : *module)
+            {
+                if (function.isDeclaration())
+                {
+                    continue;
+                }
+                const auto name = function.getName().str();
+                const bool inBase = std::ranges::any_of(baseCellSymbols, [&](const auto& symbols) { return symbols.contains(name); });
+                probeFunctions.push_back({name, inBase, function.hasPrivateLinkage() || function.hasInternalLinkage(), function.getInstructionCount()});
+            }
+        }
         stats.baseBitcodeBytes = baseBitcode.size();
         stats.baseCells = baseInitializers.size();
 
@@ -952,6 +1044,21 @@ private:
 
         keepOnlyWhatEntryUses(*module, entrySymbol);
         clock.mark("remove unused");
+        if (probePath != nullptr)
+        {
+            std::ofstream probe(probePath, std::ios::app);
+            probe << "{\"symbol\": \"" << entrySymbol << "\", \"functions\": [";
+            bool first = true;
+            for (const auto& function : probeFunctions)
+            {
+                const auto* kept = module->getFunction(function.name);
+                probe << (first ? "" : ", ") << "[\"" << function.name << "\", " << (function.inBase ? 1 : 0) << ", "
+                      << (function.isPrivate ? 1 : 0) << ", " << function.instructions << ", "
+                      << ((kept != nullptr && !kept->isDeclaration()) ? 1 : 0) << "]";
+                first = false;
+            }
+            probe << "]}\n";
+        }
         stats.moduleSizes.push_back(moduleSize("used", *module));
         /// One O1 run, not Codon's release setting (two O3 runs): Nautilus links the UDF into the pipeline and optimizes it
         /// again with O3. The O1 run shrinks the raw Codon IR first, so that the O3 inlines and folds more; without it, UDFs

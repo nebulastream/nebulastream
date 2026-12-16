@@ -1,0 +1,102 @@
+== small (n=10/10)
+  total                    off  1522.0 [1498-1538]  on  1483.9 [1463-1495]    -38.1 ↓
+  prepare                  off     2.4 [2-4]  on     2.6 [2-5]     +0.2 =
+  stdlib load              off   870.8 [851-882]  on   859.7 [849-867]    -11.1 =
+  parse + type check       off   231.3 [230-237]  on   229.9 [226-233]     -1.3 =
+  Codon IR passes          off   164.1 [160-173]  on   162.8 [161-168]     -1.3 =
+  LLVM IR                  off    36.8 [36-38]  on    27.9 [27-28]     -8.9 ↓
+  link base                off    15.5 [15-16]  on    14.5 [14-15]     -1.0 ↓
+  link other               off     3.6 [4-4]  on     3.2 [3-4]     -0.4 ↓
+  LLVM O1                  off    51.2 [50-51]  on    50.0 [49-51]     -1.2 =
+  Codon bitcode write      off     1.3 [1-1]  on     1.3 [1-1]     -0.0 =
+  restore                  off    23.3 [23-24]  on    23.1 [23-23]     -0.2 =
+  extend base              off   106.4 [106-108]  on    95.4 [94-98]    -11.0 ↓
+  read bitcode             off     3.5 [3-5]  on     3.5 [3-6]     -0.1 =
+  NES cleanup              off     2.3 [2-3]  on     2.2 [2-3]     -0.0 =
+  bitcode write            off     2.7 [3-3]  on     2.7 [3-3]     -0.0 =
+== title (n=10/10)
+  total                    off   802.1 [788-805]  on   776.2 [769-788]    -25.9 ↓
+  parse + type check       off   228.8 [225-232]  on   227.7 [224-232]     -1.0 =
+  Codon IR passes          off   178.3 [175-181]  on   176.4 [174-179]     -1.9 =
+  LLVM IR                  off    38.2 [38-39]  on    28.6 [28-29]     -9.6 ↓
+  link base                off    16.0 [16-17]  on    14.4 [14-16]     -1.6 =
+  link other               off     3.8 [4-4]  on     3.4 [3-4]     -0.4 =
+  remove unused            off     1.0 [1-1]  on     0.7 [1-1]     -0.3 ↓
+  LLVM O1                  off   261.9 [255-264]  on   253.5 [252-260]     -8.3 =
+  Codon bitcode write      off     5.0 [5-5]  on     4.9 [5-5]     -0.1 =
+  restore                  off    25.7 [25-26]  on    25.5 [25-26]     -0.2 =
+  read bitcode             off    13.7 [14-14]  on    13.7 [13-14]     +0.0 =
+  NES cleanup              off     9.9 [10-10]  on     9.8 [10-10]     -0.1 =
+  bitcode write            off    12.0 [12-13]  on    12.0 [12-12]     +0.0 =
+== re (n=10/10)
+  total                    off  2096.1 [2067-2103]  on  2045.8 [2027-2074]    -50.3 =
+  parse + type check       off   433.6 [431-439]  on   432.1 [428-437]     -1.5 =
+  Codon IR passes          off   382.1 [380-385]  on   380.4 [376-386]     -1.7 =
+  LLVM IR                  off    58.3 [57-59]  on    48.3 [48-51]    -10.1 ↓
+  link base                off    15.9 [16-16]  on    16.0 [16-17]     +0.1 =
+  link other               off     4.9 [5-5]  on     4.5 [4-5]     -0.4 ↓
+  remove unused            off     1.6 [2-3]  on     1.3 [1-2]     -0.3 =
+  LLVM O1                  off   921.7 [899-930]  on   903.9 [891-924]    -17.8 =
+  Codon bitcode write      off    13.2 [13-15]  on    13.2 [13-13]     -0.0 =
+  restore                  off    32.3 [32-33]  on    32.0 [32-32]     -0.3 =
+  extend base              off   136.2 [135-140]  on   123.8 [123-125]    -12.4 ↓
+  read bitcode             off    30.1 [30-31]  on    29.6 [30-30]     -0.5 =
+  NES cleanup              off    23.5 [23-24]  on    23.1 [23-24]     -0.4 =
+  bitcode write            off    26.2 [26-27]  on    25.9 [25-27]     -0.3 =
+== numpy (n=10/10)
+  total                    off  6609.0 [6583-6631]  on  6531.0 [6487-6617]    -78.0 =
+  parse + type check       off  2595.0 [2580-2602]  on  2576.6 [2554-2600]    -18.4 =
+  Codon IR passes          off   491.7 [487-497]  on   490.1 [483-495]     -1.6 =
+  LLVM IR                  off   107.5 [106-112]  on    95.8 [95-98]    -11.8 ↓
+  link base                off    20.6 [20-21]  on    17.6 [17-18]     -3.0 ↓
+  link other               off     7.3 [7-9]  on     6.7 [7-8]     -0.6 =
+  remove unused            off     2.1 [2-2]  on     1.8 [2-2]     -0.3 ↓
+  LLVM O1                  off   438.9 [430-443]  on   429.4 [421-443]     -9.5 =
+  Codon bitcode write      off     9.2 [9-10]  on     9.2 [9-11]     -0.0 =
+  restore                  off    98.6 [98-100]  on    99.1 [98-101]     +0.5 =
+  extend base              off  2768.9 [2761-2783]  on  2740.6 [2719-2787]    -28.3 =
+  read bitcode             off    22.4 [22-23]  on    22.5 [22-23]     +0.1 =
+  NES cleanup              off    16.0 [16-16]  on    16.0 [16-16]     +0.0 =
+  bitcode write            off    18.4 [18-19]  on    18.6 [18-19]     +0.3 =
+== numpy again (n=10/10)
+  total                    off  1185.7 [1165-1193]  on   862.5 [849-879]   -323.2 ↓
+  parse + type check       off   108.7 [108-112]  on   108.4 [106-112]     -0.4 =
+  Codon IR passes          off   134.8 [133-136]  on   134.5 [132-137]     -0.3 =
+  LLVM IR                  off   100.0 [98-101]  on    17.3 [17-19]    -82.7 ↓
+  link base                off    92.8 [92-94]  on    81.8 [80-83]    -11.0 ↓
+  link other               off    10.5 [10-11]  on     6.7 [7-7]     -3.7 ↓
+  remove unused            off     4.2 [4-5]  on     1.5 [1-2]     -2.7 ↓
+  LLVM O1                  off   566.9 [552-574]  on   378.7 [372-389]   -188.2 ↓
+  Codon bitcode write      off    11.4 [11-12]  on     8.4 [8-9]     -3.0 ↓
+  restore                  off    55.6 [55-57]  on    55.8 [55-56]     +0.2 =
+  read bitcode             off    29.8 [29-30]  on    21.9 [22-23]     -7.9 ↓
+  NES cleanup              off    21.1 [21-25]  on    15.9 [16-16]     -5.2 ↓
+  bitcode write            off    25.0 [25-26]  on    18.7 [19-20]     -6.3 ↓
+== title again (n=10/10)
+  total                    off   665.4 [660-670]  on   542.7 [536-551]   -122.7 ↓
+  parse + type check       off    35.5 [35-37]  on    34.6 [34-35]     -0.9 =
+  Codon IR passes          off    46.2 [46-48]  on    45.2 [44-46]     -1.0 =
+  LLVM IR                  off    94.1 [93-96]  on     7.0 [7-7]    -87.1 ↓
+  link base                off    84.1 [83-85]  on    77.9 [77-80]     -6.2 ↓
+  link other               off     8.4 [8-9]  on     5.2 [5-7]     -3.1 ↓
+  remove unused            off     6.7 [7-7]  on     2.5 [2-3]     -4.2 ↓
+  LLVM O1                  off   274.3 [268-280]  on   265.8 [260-271]     -8.5 =
+  Codon bitcode write      off     5.3 [5-6]  on     5.2 [5-5]     -0.1 =
+  restore                  off    55.4 [55-56]  on    55.4 [55-56]     +0.0 =
+  read bitcode             off    13.8 [14-14]  on    13.8 [14-14]     -0.1 =
+  NES cleanup              off     9.6 [10-10]  on     9.4 [9-10]     -0.2 =
+  bitcode write            off    11.5 [11-12]  on    11.3 [11-12]     -0.2 =
+== small again (n=10/10)
+  total                    off   381.8 [379-392]  on   266.8 [265-271]   -115.0 ↓
+  parse + type check       off    21.6 [21-22]  on    21.2 [21-22]     -0.4 =
+  Codon IR passes          off    33.6 [33-34]  on    33.4 [33-34]     -0.3 =
+  LLVM IR                  off    90.6 [89-94]  on     4.5 [4-5]    -86.0 ↓
+  link base                off    85.6 [85-90]  on    78.0 [77-79]     -7.6 ↓
+  link other               off     8.3 [8-9]  on     5.0 [5-6]     -3.3 ↓
+  remove unused            off     6.8 [7-7]  on     2.5 [2-3]     -4.3 ↓
+  LLVM O1                  off    53.8 [53-56]  on    50.3 [50-51]     -3.5 ↓
+  Codon bitcode write      off     1.3 [1-1]  on     1.3 [1-1]     -0.0 =
+  restore                  off    55.9 [55-57]  on    55.7 [55-57]     -0.2 =
+  read bitcode             off     3.6 [4-4]  on     3.6 [4-4]     -0.0 =
+  NES cleanup              off     2.2 [2-3]  on     2.2 [2-2]     -0.0 ↓
+  bitcode write            off     2.7 [3-3]  on     2.8 [3-3]     +0.0 =

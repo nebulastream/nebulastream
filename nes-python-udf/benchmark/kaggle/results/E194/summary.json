@@ -1,0 +1,156 @@
+{
+ "addnoise": {
+  "default": {
+   "ns_per_row": 2453.8205017062965,
+   "compile_ms": 646.362
+  },
+  "membind": {
+   "ns_per_row": 2466.5255050088067,
+   "compile_ms": 617.504
+  },
+  "thp": {
+   "ns_per_row": 2485.1363110964335,
+   "compile_ms": 523.828
+  }
+ },
+ "clean": {
+  "default": {
+   "ns_per_row": 12078.6705458078,
+   "compile_ms": 4796.065
+  },
+  "membind": {
+   "ns_per_row": 12056.329820148912,
+   "compile_ms": 4686.97
+  },
+  "thp": {
+   "ns_per_row": 11948.809522858988,
+   "compile_ms": 4067.552
+  }
+ },
+ "cleandate": {
+  "default": {
+   "ns_per_row": 2561.8489216387784,
+   "compile_ms": 1715.663
+  },
+  "membind": {
+   "ns_per_row": 2557.989661309262,
+   "compile_ms": 1667.123
+  },
+  "thp": {
+   "ns_per_row": 2582.438314160428,
+   "compile_ms": 1503.738
+  }
+ },
+ "filterstopwords": {
+  "default": {
+   "ns_per_row": 17030.352204742587,
+   "compile_ms": 1992.653
+  },
+  "membind": {
+   "ns_per_row": 17098.956459219684,
+   "compile_ms": 1872.187
+  },
+  "thp": {
+   "ns_per_row": 17018.399096335874,
+   "compile_ms": 1713.692
+  }
+ },
+ "jaccard": {
+  "default": {
+   "ns_per_row": 6199.905030906708,
+   "compile_ms": 2356.318
+  },
+  "membind": {
+   "ns_per_row": 6253.318708372424,
+   "compile_ms": 2281.298
+  },
+  "thp": {
+   "ns_per_row": 6195.536831879487,
+   "compile_ms": 2067.703
+  }
+ },
+ "jpack": {
+  "default": {
+   "ns_per_row": 5299.461108359019,
+   "compile_ms": 1977.889
+  },
+  "membind": {
+   "ns_per_row": 5301.457730166593,
+   "compile_ms": 1914.742
+  },
+  "thp": {
+   "ns_per_row": 5278.315013576986,
+   "compile_ms": 1724.568
+  }
+ },
+ "jsoncount": {
+  "default": {
+   "ns_per_row": 2419.1450852013763,
+   "compile_ms": 1676.229
+  },
+  "membind": {
+   "ns_per_row": 2384.7477160974377,
+   "compile_ms": 1614.964
+  },
+  "thp": {
+   "ns_per_row": 2393.7258252323822,
+   "compile_ms": 1427.876
+  }
+ },
+ "jsonparse": {
+  "default": {
+   "ns_per_row": 2038.0415319157055,
+   "compile_ms": 1823.23
+  },
+  "membind": {
+   "ns_per_row": 2059.398476479398,
+   "compile_ms": 1739.837
+  },
+  "thp": {
+   "ns_per_row": 2051.4726443624013,
+   "compile_ms": 1546.253
+  }
+ },
+ "jsort": {
+  "default": {
+   "ns_per_row": 8680.938871921806,
+   "compile_ms": 3021.756
+  },
+  "membind": {
+   "ns_per_row": 8676.351637822625,
+   "compile_ms": 2968.02
+  },
+  "thp": {
+   "ns_per_row": 8677.78579555662,
+   "compile_ms": 2681.679
+  }
+ },
+ "jsortvalues": {
+  "default": {
+   "ns_per_row": 9466.778616151332,
+   "compile_ms": 2766.937
+  },
+  "membind": {
+   "ns_per_row": 9419.89387920767,
+   "compile_ms": 2757.24
+  },
+  "thp": {
+   "ns_per_row": 9425.68316133368,
+   "compile_ms": 2507.158
+  }
+ },
+ "keywords": {
+  "default": {
+   "ns_per_row": 27227.62428020184,
+   "compile_ms": 1951.198
+  },
+  "membind": {
+   "ns_per_row": 27002.946380396425,
+   "compile_ms": 1912.945
+  },
+  "thp": {
+   "ns_per_row": 27012.5490979849,
+   "compile_ms": 1697.966
+  }
+ }
+}

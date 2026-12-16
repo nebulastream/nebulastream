@@ -1,0 +1,21 @@
+default pass 1: exit 0 154 s, minflt/sys/wall 2256155 18.29 154.12
+thp pass 1: exit 0 147 s, minflt/sys/wall 89612 13.25 147.57
+default pass 2: exit 0 157 s, minflt/sys/wall 2073223 18.33 157.66
+membind pass 2: exit 0 156 s, minflt/sys/wall 884166 15.74 155.86
+thp pass 2: exit 1 0 s, minflt/sys/wall Command exited with non-zero status 1
+2570 0.06 0.12
+default pass 3: exit 1 1 s, minflt/sys/wall Command exited with non-zero status 1
+2976 0.05 0.11
+membind pass 3: exit 1 0 s, minflt/sys/wall Command exited with non-zero status 1
+3046 0.06 0.12
+thp pass 3: exit 1 0 s, minflt/sys/wall Command exited with non-zero status 1
+2036 0.05 0.10
+default pass 1: exit 0 169 s, minflt/sys/wall 1776566 17.94 169.60;  21:27:17 up 3 days,  2:48,  3 users,  load average: 2.83, 1.99, 1.11
+membind pass 1: exit 0 168 s, minflt/sys/wall 843958 16.02 167.85;  21:30:05 up 3 days,  2:50,  3 users,  load average: 1.23, 1.65, 1.13
+thp pass 1: exit 0 168 s, minflt/sys/wall 151385 13.66 167.52;  21:32:53 up 3 days,  2:53,  3 users,  load average: 1.38, 1.49, 1.14
+default pass 2: exit 0 168 s, minflt/sys/wall 1655483 17.68 168.66;  21:35:41 up 3 days,  2:56,  3 users,  load average: 2.18, 1.79, 1.32
+membind pass 2: exit 0 166 s, minflt/sys/wall 786674 15.51 165.25;  21:38:27 up 3 days,  2:59,  3 users,  load average: 5.58, 3.57, 2.07
+thp pass 2: exit 0 163 s, minflt/sys/wall 129852 13.19 163.47;  21:41:10 up 3 days,  3:02,  3 users,  load average: 2.42, 2.96, 2.08
+default pass 3: exit 0 170 s, minflt/sys/wall 1696334 17.74 169.59;  21:44:00 up 3 days,  3:04,  3 users,  load average: 2.29, 2.67, 2.11
+membind pass 3: exit 0 167 s, minflt/sys/wall 758310 15.73 167.10;  21:46:47 up 3 days,  3:07,  3 users,  load average: 1.72, 2.24, 2.03
+thp pass 3: exit 0 166 s, minflt/sys/wall 125546 13.27 165.63;  21:49:33 up 3 days,  3:10,  3 users,  load average: 1.92, 2.30, 2.10

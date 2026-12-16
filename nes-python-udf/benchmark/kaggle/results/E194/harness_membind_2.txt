@@ -1,0 +1,25 @@
+clean                compile     4719 ms  tiny   0.207 s  x10   2.137 s       12839 ns/row
+cleandate            compile     1682 ms  tiny   0.126 s  x10   1.272 s        2626 ns/row
+converttoeuro        compile     1584 ms  tiny   0.002 s  x10   0.007 s        1184 ns/row
+extractclass         compile     1676 ms  tiny   0.113 s  x10   1.187 s        1458 ns/row
+extractcode          compile     1691 ms  tiny   0.113 s  x10   1.190 s        1463 ns/row
+extractday           compile     2080 ms  tiny   0.122 s  x10   1.243 s        2571 ns/row
+extractfunder        compile     1714 ms  tiny   0.115 s  x10   1.216 s        1494 ns/row
+extractid            compile     1714 ms  tiny   0.115 s  x10   1.284 s        1588 ns/row
+extractmonth         compile     2166 ms  tiny   0.123 s  x10   1.261 s        2611 ns/row
+extractprojectid     compile     1894 ms  tiny   0.201 s  x10   2.039 s        2497 ns/row
+extractyear          compile     2088 ms  tiny   0.123 s  x10   1.288 s        2671 ns/row
+filterstopwords      compile     1952 ms  tiny   0.384 s  x10   3.045 s       17552 ns/row
+frequentterms        compile     2969 ms  tiny   0.369 s  x10   3.483 s       20538 ns/row
+jaccard              compile     2426 ms  tiny   0.127 s  x10   1.299 s        7802 ns/row
+jpack                compile     1993 ms  tiny   0.257 s  x10   3.178 s        6700 ns/row
+jsoncount            compile     1660 ms  tiny   0.041 s  x10   0.553 s        3402 ns/row
+jsonparse            compile     1748 ms  tiny   0.067 s  x10   0.491 s        2024 ns/row
+jsort                compile     3015 ms  tiny   0.174 s  x10   1.717 s       10266 ns/row
+jsortvalues          compile     2799 ms  tiny   0.158 s  x10   1.856 s       11297 ns/row
+keywords             compile     1937 ms  tiny   0.438 s  x10   5.843 s       35649 ns/row
+log_10               compile     1454 ms  tiny   0.002 s  x10   0.005 s         777 ns/row
+lowerize             compile     1642 ms  tiny   0.129 s  x10   1.300 s        2686 ns/row
+removeshortterms     compile     2357 ms  tiny   0.152 s  x10   1.503 s        8995 ns/row
+addnoise             compile      621 ms  tiny   0.119 s  x10   1.201 s        2482 ns/row
+return code 0

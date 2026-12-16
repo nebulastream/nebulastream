@@ -1,0 +1,13 @@
+[PythonUDF] Compiled '__nes_python_udf_registered_0' with Codon in 1501.590 ms (UDF 1 of the process; stdlib load 873 ms, parse + type check 231 ms, Codon IR passes 164 ms, extend base 96 ms; debug source: '/tmp/nes-python-udf-sources/b3f5c534fe106c52.py')
+[PythonUDF] Compiled '__nes_python_udf_registered_1' with Codon in 785.888 ms (UDF 2 of the process; parse + type check 228 ms, Codon IR passes 177 ms, LLVM O1 260 ms; debug source: '/tmp/nes-python-udf-sources/62bee4490a882554.py')
+[PythonUDF] Compiled '__nes_python_udf_registered_2' with Codon in 2071.008 ms (UDF 3 of the process; parse + type check 434 ms, Codon IR passes 383 ms, LLVM O1 920 ms, extend base 124 ms; debug source: '/tmp/nes-python-udf-sources/e802272a23524929.py')
+[PythonUDF] Compiled '__nes_python_udf_registered_3' with Codon in 6578.075 ms (UDF 4 of the process; parse + type check 2584 ms, Codon IR passes 491 ms, LLVM O1 440 ms, extend base 2760 ms; debug source: '/tmp/nes-python-udf-sources/ba7a0b7928ad0ac9.py')
+[PythonUDF] Compiled '__nes_python_udf_registered_4' with Codon in 872.821 ms (UDF 5 of the process; parse + type check 108 ms, Codon IR passes 134 ms, link base 85 ms, LLVM O1 388 ms, restore 56 ms; debug source: '/tmp/nes-python-udf-sources/20bb78ec98229597.py')
+[PythonUDF] Compiled '__nes_python_udf_registered_5' with Codon in 549.710 ms (UDF 6 of the process; parse + type check 35 ms, Codon IR passes 45 ms, link base 79 ms, LLVM O1 270 ms, restore 56 ms; debug source: '/tmp/nes-python-udf-sources/43e20eac77d7abf0.py')
+[PythonUDF] Compiled '__nes_python_udf_registered_6' with Codon in 273.284 ms (UDF 7 of the process; parse + type check 22 ms, Codon IR passes 34 ms, link base 82 ms, LLVM O1 52 ms, restore 55 ms; debug source: '/tmp/nes-python-udf-sources/e9165e8073d832b6.py')
+Find the log at: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/codon-memory-setup/cmake-build-relwithdebinfo-libstdcxx-none/nes-systests/SystemTest_2026-12-14_23-27-09.058944792_1170000.log
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/codon-memory-setup/nes-python-udf/benchmark/kaggle/results/E190/chart_order.test
+[1/1] E190/chart_order:1.................................................................................. PASSED in 11.8 ms
+1 queries passed, 0 failed
+
+Total execution time: 13189 ms (13.189 seconds)

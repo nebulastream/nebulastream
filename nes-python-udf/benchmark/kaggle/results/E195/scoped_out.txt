@@ -1,0 +1,88 @@
+WARNING: Kernel address maps (/proc/{kallsyms,modules}) are restricted,
+check /proc/sys/kernel/kptr_restrict and /proc/sys/kernel/perf_event_paranoid.
+
+Samples in kernel functions may not be resolved if a suitable vmlinux
+file is not found in the buildid cache or in the vmlinux path.
+
+Samples in kernel modules won't be resolved at all.
+
+If some relocation was applied (e.g. kexec) symbols may be misresolved
+even with a suitable vmlinux or kallsyms file.
+
+Couldn't record kernel reference relocation symbol
+Symbol resolution may be skewed if relocation was used (e.g. kexec).
+Check /proc/kallsyms permission or run as root.
+Events disabled
+Breakpoint 1 at 0xb79815b
+Breakpoint 2 at 0xb7981a0
+Breakpoint 3 at 0xb798480
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/usr/lib/x86_64-linux-gnu/libthread_db.so.1".
+[New Thread 0x7ffff77ff6c0 (LWP 1055390)]
+Events enabled
+Events disabled
+Events enabled
+Events disabled
+Events enabled
+Events disabled
+[PythonUDF] Compiled '__nes_python_udf_registered_0' with Codon in 3418.165 ms (UDF 1 of the process; prepare 766 ms, stdlib load 1505 ms, parse + type check 230 ms, Codon IR passes 444 ms, extend base 330 ms; debug source: '/tmp/nes-python-udf-sources/b3f5c534fe106c52.py')
+Events enabled
+Events disabled
+[PythonUDF] Compiled '__nes_python_udf_registered_1' with Codon in 1100.767 ms (UDF 2 of the process; parse + type check 226 ms, Codon IR passes 487 ms, LLVM O1 259 ms; debug source: '/tmp/nes-python-udf-sources/62bee4490a882554.py')
+Events enabled
+Events disabled
+Events enabled
+Events disabled
+[PythonUDF] Compiled '__nes_python_udf_registered_2' with Codon in 2753.318 ms (UDF 3 of the process; parse + type check 433 ms, Codon IR passes 793 ms, LLVM O1 906 ms, extend base 406 ms; debug source: '/tmp/nes-python-udf-sources/e802272a23524929.py')
+Events enabled
+Events disabled
+Events enabled
+Events disabled
+[PythonUDF] Compiled '__nes_python_udf_registered_3' with Codon in 7546.305 ms (UDF 4 of the process; parse + type check 2580 ms, Codon IR passes 1010 ms, LLVM O1 431 ms, extend base 3219 ms; debug source: '/tmp/nes-python-udf-sources/ba7a0b7928ad0ac9.py')
+Events enabled
+Events disabled
+[PythonUDF] Compiled '__nes_python_udf_registered_4' with Codon in 1589.084 ms (UDF 5 of the process; parse + type check 106 ms, Codon IR passes 562 ms, LLVM IR 98 ms, link base 91 ms, LLVM O1 555 ms; debug source: '/tmp/nes-python-udf-sources/20bb78ec98229597.py')
+Events enabled
+Events disabled
+[PythonUDF] Compiled '__nes_python_udf_registered_5' with Codon in 975.640 ms (UDF 6 of the process; Codon IR passes 369 ms, LLVM IR 92 ms, link base 83 ms, LLVM O1 270 ms, restore 53 ms; debug source: '/tmp/nes-python-udf-sources/43e20eac77d7abf0.py')
+Events enabled
+Events disabled
+[PythonUDF] Compiled '__nes_python_udf_registered_6' with Codon in 696.175 ms (UDF 7 of the process; Codon IR passes 354 ms, LLVM IR 90 ms, link base 85 ms, LLVM O1 53 ms, restore 53 ms; debug source: '/tmp/nes-python-udf-sources/e9165e8073d832b6.py')
+[New Thread 0x7ffff52be6c0 (LWP 1055610)]
+[New Thread 0x7ffff4abd6c0 (LWP 1055611)]
+[New Thread 0x7ffff42bc6c0 (LWP 1055613)]
+[New Thread 0x7ffff13556c0 (LWP 1055614)]
+[New Thread 0x7ffff0b546c0 (LWP 1055615)]
+[New Thread 0x7ffff3abb6c0 (LWP 1055616)]
+[New Thread 0x7ffff38ba6c0 (LWP 1055617)]
+[New Thread 0x7fffe39fe6c0 (LWP 1055618)]
+[New Thread 0x7fffe31fd6c0 (LWP 1055619)]
+[New Thread 0x7ffff36b96c0 (LWP 1055620)]
+[New Thread 0x7ffff03536c0 (LWP 1055621)]
+[New Thread 0x7fffe29fc6c0 (LWP 1055623)]
+[New Thread 0x7fffe21fb6c0 (LWP 1055625)]
+[Thread 0x7fffe21fb6c0 (LWP 1055625) exited]
+[Thread 0x7fffe29fc6c0 (LWP 1055623) exited]
+Find the log at: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/cmake-build-relwithdebinfo-libstdcxx-none/nes-systests/SystemTest_2026-12-14_22-12-39.029591768_1055387.log
+Loading queries from test file: file:///data-ssd/lukas/claude-worktrees/nebulastream-a028c2b88b466dcf/python-udfs-perf-eval-c8fd23/nes-python-udf/benchmark/kaggle/results/E190/chart_order.test
+[1/1] E190/chart_order:1.................................................................................. PASSED in 12.8 ms
+[Thread 0x7ffff13556c0 (LWP 1055614) exited]
+[Thread 0x7ffff0b546c0 (LWP 1055615) exited]
+[Thread 0x7ffff4abd6c0 (LWP 1055611) exited]
+[Thread 0x7fffe39fe6c0 (LWP 1055618) exited]
+[Thread 0x7fffe31fd6c0 (LWP 1055619) exited]
+[Thread 0x7ffff52be6c0 (LWP 1055610) exited]
+[Thread 0x7ffff42bc6c0 (LWP 1055613) exited]
+[Thread 0x7ffff77ff6c0 (LWP 1055390) exited]
+1 queries passed, 0 failed
+
+Total execution time: 18650 ms (18.650 seconds)
+[Thread 0x7ffff3abb6c0 (LWP 1055616) exited]
+[Thread 0x7ffff7e44240 (LWP 1055387) exited]
+[Thread 0x7ffff36b96c0 (LWP 1055620) exited]
+[Thread 0x7ffff38ba6c0 (LWP 1055617) exited]
+[Thread 0x7ffff03536c0 (LWP 1055621) exited]
+[New process 1055387]
+[Inferior 1 (process 1055387) exited normally]
+[ perf record: Woken up 31 times to write data ]
+[ perf record: Captured and wrote 5.875 MB /tmp/claude-2545/-data-ssd-lukas-claude-worktrees-nebulastream-a028c2b88b466dcf-magical-nash-20af12/5debd8cb-27ec-4484-8728-201c9c201cf4/scratchpad/e195c/pf.data (17912 samples) ]
