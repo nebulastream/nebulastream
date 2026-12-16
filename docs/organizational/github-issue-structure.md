@@ -26,22 +26,20 @@ EPIC
 │   └── TASK
 └── TASK
 
-# Example FEATURE tree
-FEATURE (orphan)
+# Example FEATURE tree (no parent EPIC)
+FEATURE
 ├── TASK
 └── TASK
 
-# Example orphan TASK
-TASK (orphan)
+# Example TASK tree (no parent or sub-issues)
+TASK
 ```
 
-## Orphans
+Regarding the tree structure:
 
-An **orphan** is an issue with no parent.
-
-- A **FEATURE** can be an orphan (e.g. an issue with several TASKs but not big enough to be considered EPIC).
-- A **TASK** can be an orphan (a standalone piece of work like a bug fix).
-- An **EPIC** is always a root (thus an orphan), so it is unnecessary to label it as orphan.
+- A **FEATURE** can be the root of its tree (e.g. an issue with several TASK sub-issues, but not big enough to be considered an EPIC).
+- A **TASK** can also be a root (a standalone piece of work like a bug fix).
+- An **EPIC** is always a root.
 
 ## Labels
 
@@ -55,13 +53,12 @@ Overall, the labels should be used in a high-level, metadata-type way to quickly
    - Large initiative with multiple parts → **EPIC**
    - Self-contained deliverable made of several tasks → **FEATURE**
    - Single unit of work → **TASK**
-2. **Link it to its parent** as a sub-issue, unless it's an EPIC or an intentional orphan.
+2. **Link it to its parent** as a sub-issue, unless it's an EPIC or a root.
 3. **Check the minimum children.**
    - EPIC: 2+ sub-issues
    - FEATURE: 2+ TASKs
    - If it can't be split into 2+ pieces, make it a smaller type.
 4. **Add scope labels.**
-   - Label as orphan if necessary. 
 
 ## Planning
 
