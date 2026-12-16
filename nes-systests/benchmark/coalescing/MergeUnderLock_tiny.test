@@ -1,0 +1,27 @@
+# name: benchmark/coalescing/MergeUnderLock_tiny.test
+# description: Filters whose outputs stay below half a buffer, so that every output of the emit is merged by the coalescer.
+#              Measures whether the merge under the coalescer's lock limits throughput.
+# groups: [benchmark, Emit]
+
+GlobalConfiguration worker.default_query_execution.emit_coalescing_delay_us: [0, 1000]
+
+CREATE LOGICAL SOURCE bid(timestamp UINT64 NOT NULL, auctionId INT32 NOT NULL, bidder INT32 NOT NULL, datetime INT64 NOT NULL, price FLOAT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR bid TYPE File;
+ATTACH FILE small/nexmark/bid_modified_100K.csv
+
+CREATE SINK bidChecksum(timestamp UINT64 NOT NULL, auctionId INT32 NOT NULL, bidder INT32 NOT NULL, datetime INT64 NOT NULL, price FLOAT64 NOT NULL) TYPE Checksum;
+
+# Query 1: about 10 % of the tuples.
+SELECT * FROM bid WHERE auctionId % 10 = 0 INTO bidChecksum;
+----
+426 450696
+
+# Query 2: about 25 % of the tuples.
+SELECT * FROM bid WHERE auctionId % 4 = 0 INTO bidChecksum;
+----
+1125 1189411
+
+# Query 3: about 40 % of the tuples.
+SELECT * FROM bid WHERE auctionId % 5 < 2 INTO bidChecksum;
+----
+1744 1845138
