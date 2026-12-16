@@ -1,33 +1,31 @@
 # name: operator/delta/DeltaConditional.test
-# description: DELTA combined with Conditional (CASE WHEN) to classify queue-length deltas
+# description: Choose the signal mode from the change in queue length every 30 seconds.
 # groups: [Delta, Function, FunctionConditional]
 
-CREATE LOGICAL SOURCE stream(timestamp UINT64 NOT NULL, intersection_id UINT64 NOT NULL, queue_length UINT32 NOT NULL);
-CREATE PHYSICAL SOURCE FOR stream TYPE File;
+CREATE LOGICAL SOURCE intersection(elapsed_seconds UINT32 NOT NULL, queue_length UINT32 NOT NULL);
+CREATE PHYSICAL SOURCE FOR intersection TYPE File;
 ATTACH INLINE
-1000,1,5
-1001,1,20
-1002,1,18
-1003,1,5
-1004,1,30
-1005,1,28
+0,1
+30,12
+60,22
+90,12
+120,23
+150,12
+180,12
 
-CREATE SINK classification(timestamp UINT64 NOT NULL, intersection_id UINT64 NOT NULL, classification VARSIZED NOT NULL) TYPE File;
+CREATE SINK traffic_light(elapsed_seconds UINT32 NOT NULL, queue_change INT32 NOT NULL, signal_mode VARSIZED NOT NULL) TYPE File;
 
-# Classify the per-row queue-length delta:
-#   delta >  10  -> PRIORITY
-#   delta < -10  -> RESTRICT
-#   otherwise    -> STANDARD
-# The first input row is dropped by DELTA (no predecessor), so the output starts at timestamp 1001.
-SELECT timestamp, intersection_id,
-       Conditional(delta_queue > INT32(10), VARSIZED('PRIORITY'),
-                   delta_queue < INT32(-10), VARSIZED('RESTRICT'),
-                   VARSIZED('STANDARD')) AS classification
-FROM DELTA(stream, queue_length AS delta_queue)
-INTO classification;
+# The first reading at 08:00:00 sets the baseline and produces no output.
+SELECT elapsed_seconds, queue_change,
+       Conditional(queue_change > INT32(10), VARSIZED('PRIORITY'),
+                   queue_change < INT32(-10), VARSIZED('RESTRICT'),
+                   VARSIZED('STANDARD')) AS signal_mode
+FROM DELTA(intersection, queue_length AS queue_change)
+INTO traffic_light;
 ----
-1001,1,PRIORITY
-1002,1,STANDARD
-1003,1,RESTRICT
-1004,1,PRIORITY
-1005,1,STANDARD
+30,11,PRIORITY
+60,10,STANDARD
+90,-10,STANDARD
+120,11,PRIORITY
+150,-11,RESTRICT
+180,0,STANDARD
