@@ -33,3 +33,8 @@ add_nes_test(nes-thread-test
 add_nes_test(chunk-collector-test
         "ChunkCollectorTest.cpp"
 )
+
+# Not a ctest test: compares the ring queue with the old linked-block queue (run by hand).
+add_executable(monotonic-seq-queue-benchmark ${PROJECT_SOURCE_DIR}/nes-common/benchmarks/MonotonicSeqQueueBenchmark.cpp)
+target_include_directories(monotonic-seq-queue-benchmark PRIVATE ${PROJECT_SOURCE_DIR}/nes-common/benchmarks)
+target_link_libraries(monotonic-seq-queue-benchmark PRIVATE nes-common)
