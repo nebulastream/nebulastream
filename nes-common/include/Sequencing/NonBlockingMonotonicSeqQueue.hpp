@@ -17,244 +17,242 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <cassert>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <Identifiers/Identifiers.hpp>
-#include <Sequencing/ChunkCollector.hpp>
 #include <Sequencing/SequenceData.hpp>
-#include <Time/Timestamp.hpp>
 #include <ErrorHandling.hpp>
 
 namespace NES::Sequencing
 {
 
-/// @brief This class implements a non blocking monotonic sequence queue,
-/// which is mainly used as a foundation for an efficient watermark processor.
-/// This queue receives values of type T with an associated sequence number and
-/// returns the value with the highest sequence number in strictly monotonic increasing order.
+/// Receives values with a sequence number (split into chunks) and publishes the maximum value of the longest gap-free
+/// prefix of completed sequence numbers. The watermark processor uses one queue per origin.
 ///
-/// Internally this queue is implemented as a linked-list of blocks and each block stores a array of <seq,T> pairs.
-/// |------- |       |------- |
-/// | s1, s2 | ----> | s3, s4 |
-/// |------- |       | ------ |
+/// Example with single-chunk sequences, input [<1,T1>,<2,T2>,<4,T4>,<6,T6>,<3,T3>,<7,T7>,<5,T5>]:
+/// getCurrentValue returns, after each emplace, max(T1), max(T1,T2), unchanged, unchanged, max(T1..T4), unchanged, max(T1..T7).
+/// For watermarks the values grow with the sequence number, so this is the value of the last sequence number in the prefix.
 ///
-/// The high level flow is the following:
-/// If we receive the following sequence of input pairs <seq,T>:
-/// Note that the events with seq 3 and 5 are received out-of-order.
-///
-/// [<1,T1>,<2,T2>,<4,T4>,<6,T6>,<3,T3>,<7,T7>,<5,T5>]
-///
-/// GetCurrentValue will return the following sequence of current values:
-/// [<1,T1>,<2,T2>,<2,T2>,<2,T2>,<2,T2>,<4,T6>,<7,T7>]
-template <class T, uint64_t BlockSize = 8192>
+/// Design (similar to the availability buffer of the LMAX Disruptor multi-producer sequencer):
+/// - A ring of `Capacity` slots. The sequence number `s` uses slot `s % Capacity`. A slot holds the chunk counter and the
+///   merged value of a sequence number that is not yet complete, and the value and the tag `doneSeq` of a complete one.
+///   The tag is the full sequence number, so a slot from an earlier round of the ring never looks complete.
+/// - The thread that completes a sequence number writes the value and then the tag (release). It then scans forward from
+///   `base` (the end of the gap-free prefix) while the tags match, and moves `base` with one CAS over the whole range.
+///   The thread whose CAS succeeds merges the values of that range into `current`.
+/// - A slot can be used again for `s + Capacity` only after `base >= s`. Thus no thread waits for a free slot.
+///   Sequence numbers at or after `windowEnd` go to an overflow map that a mutex protects. The map is drained into the
+///   ring when `base` moves. `windowEnd` changes only while the mutex is held, so all chunks of one sequence number go to
+///   the same place (ring or map).
+template <std::unsigned_integral T, uint64_t Capacity = 8192>
 class NonBlockingMonotonicSeqQueue
 {
-private:
-    /// @brief Container, which contains the sequence number and the value.
-    struct Container
+    static_assert(Capacity > 0, "Capacity must be greater than 0");
+
+    struct Slot
     {
-        std::atomic<SequenceNumber::Underlying> seq;
-        std::atomic<T> value;
+        /// Sum of the chunk contributions: -1 for each chunk that is not the last, +lastChunkIndex for the last chunk.
+        /// It is 0 exactly when all chunks are seen, so it is 0 again when the slot is used for the next round.
+        std::atomic<int64_t> chunkCounter{0};
+        /// Merged value of the chunks seen so far. The completing thread resets it to 0.
+        std::atomic<T> chunkValue{0};
+        /// Value of the completed sequence number. Written before `doneSeq`.
+        std::atomic<T> value{0};
+        /// Sequence number that completed in this slot most recently.
+        std::atomic<SequenceNumber::Underlying> doneSeq{0};
     };
 
-    /// @brief Block of values, which is one element in the linked-list.
-    /// If the next block exists *next* contains the reference.
-    class Block
+    struct OverflowEntry
     {
-    public:
-        explicit Block(size_t blockIndex) : blockIndex(blockIndex) { };
-        ~Block() = default;
-        const size_t blockIndex;
-        std::array<Container, BlockSize> log = {};
-        std::shared_ptr<Block> next = std::shared_ptr<Block>();
+        int64_t chunkCounter = 0;
+        T value = 0;
+        bool complete = false;
     };
 
 public:
-    NonBlockingMonotonicSeqQueue() : head(std::make_shared<Block>(0)), currentSeq(0) { }
+    NonBlockingMonotonicSeqQueue() : ring(std::make_unique<std::array<Slot, Capacity>>()) { }
 
-    ~NonBlockingMonotonicSeqQueue() = default;
+    NonBlockingMonotonicSeqQueue(const NonBlockingMonotonicSeqQueue&) = delete;
+    NonBlockingMonotonicSeqQueue& operator=(const NonBlockingMonotonicSeqQueue&) = delete;
 
-    NonBlockingMonotonicSeqQueue& operator=(const NonBlockingMonotonicSeqQueue& other)
-    {
-        head = other.head;
-        currentSeq = other.currentSeq.load();
-        return *this;
-    }
-
-    /// Returns true if this call advanced the current sequence number, so the current value may have changed.
+    /// Returns true if this call moved the end of the gap-free prefix, so the current value may have changed.
     bool emplace(SequenceData sequenceData, T newValue)
     {
-        if (auto opt = chunks.collect(sequenceData, Timestamp(newValue)))
+        const auto seq = sequenceData.sequenceNumber;
+        PRECONDITION(seq != SequenceNumber::INVALID, "SequenceNumber is invalid");
+        PRECONDITION(sequenceData.chunkNumber != ChunkNumber::INVALID, "ChunkNumber is invalid");
+        INVARIANT(
+            seq > base.load(std::memory_order::relaxed),
+            "Invalid sequenceNumber: {} has already been seen. Current Sequence: {}",
+            seq,
+            base.load(std::memory_order::relaxed));
+
+        if (seq >= windowEnd.load(std::memory_order::acquire))
         {
-            auto [sequenceNumber, value] = *opt;
-            INVARIANT(
-                sequenceNumber.getRawValue() > currentSeq,
-                "Invalid sequenceNumber: {} has already been seen. Current Sequence: {}",
-                sequenceNumber,
-                currentSeq);
-            /// First emplace the value to the specific block of the sequenceNumber.
-            /// After this call it is safe to assume that a block, which contains the sequenceNumber exists.
-            emplaceValueInBlock(sequenceNumber.getRawValue(), value.getRawValue());
-            /// Try to shift the current sequence number
-            return shiftCurrentValue();
+            std::unique_lock lock(overflowMutex);
+            auto advanced = drainOverflow();
+            if (seq >= windowEnd.load(std::memory_order::relaxed))
+            {
+                return emplaceInOverflow(sequenceData, newValue) || advanced;
+            }
+            lock.unlock();
+            return emplaceInRing(sequenceData, newValue) || advanced;
         }
-        return false;
+        return emplaceInRing(sequenceData, newValue);
     }
 
-    /// @brief Returns the current value.
-    /// This method is thread save, however it is not guaranteed that current value dose not change concurrently.
-    /// @return T value
-    auto getCurrentValue() const
-    {
-        auto currentBlock = std::atomic_load(&head);
-        /// get the current sequence number and access the associated block
-        auto currentSequenceNumber = currentSeq.load();
-        auto targetBlockIndex = currentSequenceNumber / BlockSize;
-        currentBlock = getTargetBlock(currentBlock, targetBlockIndex);
-        /// read the value from the correct slot.
-        auto seqIndexInBlock = currentSequenceNumber % BlockSize;
-        auto& value = currentBlock->log[seqIndexInBlock];
-        return value.value.load(std::memory_order_relaxed);
-    }
+    /// Returns the current value. It never decreases. A concurrent emplace can make it larger at any time.
+    T getCurrentValue() const { return current.load(std::memory_order::acquire); }
 
 private:
-    /// @brief Emplace a value T to the specific location of the passed sequence number
-    ///
-    /// The method is split in two phased:
-    /// 1. Find the correct block for this sequence number. If the block not yet exists we add a new block to the linked-list.
-    /// 2. Place value at the correct slot associated with the sequence number.\
-    ///
-    /// @param seq the sequence number of the value
-    /// @param value the value that should be stored.
-    void emplaceValueInBlock(SequenceNumber::Underlying seq, T value)
+    static constexpr int64_t chunkContribution(const SequenceData& sequenceData)
     {
-        /// Each block contains blockSize elements and covers sequence numbers from
-        /// [blockIndex * blockSize] till [blockIndex * blockSize + blockSize]
-        /// Calculate the target block index, which contains the sequence number
-        auto targetBlockIndex = seq / BlockSize;
-        /// Lookup the current block
-        auto currentBlock = std::atomic_load(&head);
-        /// if the blockIndex is smaller the target block index we travers the next block
-        while (currentBlock->blockIndex < targetBlockIndex)
-        {
-            /// append new block if the next block is a nullptr
-            auto nextBlock = std::atomic_load(&currentBlock->next);
-            if (nextBlock == nullptr)
-            {
-                auto newBlock = std::make_shared<Block>(currentBlock->blockIndex + 1);
-                std::atomic_compare_exchange_weak(&currentBlock->next, &nextBlock, newBlock);
-                /// we don't care if this or another thread succeeds, as we just start over again in the loop
-                /// and use what ever is now stored in currentBlock.next
-            }
-            else
-            {
-                /// move to the next block
-                currentBlock = nextBlock;
-            }
-        }
-
-        /// check if we really found the correct block
-        const auto sequenceNumberIsNotInPriorBlock = seq >= (currentBlock->blockIndex * BlockSize);
-        INVARIANT(
-            sequenceNumberIsNotInPriorBlock, "sequence number: {} was in prior block: {}", seq, (currentBlock->blockIndex * BlockSize));
-        const auto sequenceNumberIsNotInSubsequentBlock = seq < ((currentBlock->blockIndex * BlockSize) + BlockSize);
-        INVARIANT(
-            sequenceNumberIsNotInSubsequentBlock,
-            "sequence number: {} was in subsequent block: {}",
-            seq,
-            ((currentBlock->blockIndex * BlockSize) + BlockSize));
-
-        /// Emplace value in block
-        /// No other thread has the same sequence number, so no other thread writes this slot.
-        /// The sequence number publishes the slot: `shiftCurrentValue` of any thread moves `currentSeq` onto a slot as soon as it sees
-        /// the sequence number. So the value is stored first, and a reader of the current value never sees a slot without its value.
-        auto seqIndexInBlock = seq % BlockSize;
-        currentBlock->log[seqIndexInBlock].value.store(value, std::memory_order::relaxed);
-        currentBlock->log[seqIndexInBlock].seq.store(seq, std::memory_order::release);
+        return sequenceData.lastChunk ? static_cast<int64_t>(sequenceData.chunkNumber - ChunkNumber::INITIAL) : -1;
     }
 
-    /// @brief This method shifts tries to shift the current value.
-    /// To this end, it checks if the next expected sequence number (currentSeq + 1) is already inserted.
-    /// If the next sequence number is available it replaces the currentSeq with the next one.
-    /// If the next sequence number is in a new block this method also replaces the pointer to the next block.
-    /// Returns true if this call advanced the current sequence number at least once.
-    bool shiftCurrentValue()
-    {
-        auto advanced = false;
-        auto checkForUpdate = true;
-        while (checkForUpdate)
-        {
-            auto currentBlock = std::atomic_load(&head);
-            /// we are looking for the next sequence number
-            auto currentSequenceNumber = currentSeq.load();
-            /// find the correct block, that contains the current sequence number.
-            auto targetBlockIndex = currentSequenceNumber / BlockSize;
-            currentBlock = getTargetBlock(currentBlock, targetBlockIndex);
+    Slot& slotOf(SequenceNumber::Underlying seq) { return (*ring)[seq % Capacity]; }
 
-            /// check if next value is set
-            /// next seqNumber
-            auto nextSeqNumber = currentSequenceNumber + 1;
-            if (nextSeqNumber % BlockSize == 0)
+    static void storeMax(std::atomic<T>& target, T value)
+    {
+        auto old = target.load(std::memory_order::relaxed);
+        while (old < value && !target.compare_exchange_weak(old, value, std::memory_order::acq_rel, std::memory_order::relaxed))
+        {
+        }
+    }
+
+    bool emplaceInRing(const SequenceData& sequenceData, T newValue)
+    {
+        auto& slot = slotOf(sequenceData.sequenceNumber);
+        if (sequenceData.lastChunk && sequenceData.chunkNumber == ChunkNumber::INITIAL)
+        {
+            /// Not split into chunks: the counter and the merged value are not used.
+            slot.value.store(newValue, std::memory_order::relaxed);
+        }
+        else
+        {
+            /// The value must be merged before the counter changes, so that the completing thread sees it.
+            storeMax(slot.chunkValue, newValue);
+            if (slot.chunkCounter.fetch_add(chunkContribution(sequenceData), std::memory_order::acq_rel) + chunkContribution(sequenceData)
+                != 0)
             {
-                /// the next sequence number is the first element in the next block.
-                auto nextBlock = std::atomic_load(&currentBlock->next);
-                if (nextBlock != nullptr)
-                {
-                    /// this will always be the first element
-                    auto& value = nextBlock->log[0];
-                    if (value.seq.load(std::memory_order::acquire) == nextSeqNumber)
-                    {
-                        /// Modify currentSeq and head
-                        if (std::atomic_compare_exchange_weak(&currentSeq, &currentSequenceNumber, nextSeqNumber))
-                        {
-                            advanced = true;
-                            std::atomic_compare_exchange_weak(&head, &currentBlock, nextBlock);
-                        }
-                        continue;
-                    }
-                }
+                return false;
             }
-            else
-            {
-                auto seqIndexInBlock = nextSeqNumber % BlockSize;
-                auto& value = currentBlock->log[seqIndexInBlock];
-                if (value.seq == nextSeqNumber)
-                {
-                    /// the next sequence number is still in the current block thus we only have to exchange the currentSeq.
-                    advanced |= std::atomic_compare_exchange_weak(&currentSeq, &currentSequenceNumber, nextSeqNumber);
-                    continue;
-                }
-            }
-            checkForUpdate = false;
+            slot.value.store(slot.chunkValue.exchange(0, std::memory_order::relaxed), std::memory_order::relaxed);
+        }
+        slot.doneSeq.store(sequenceData.sequenceNumber, std::memory_order::release);
+        return advance();
+    }
+
+    /// Like advanceWithoutDrain(), then drains the overflow map if this call moved `base`.
+    bool advance()
+    {
+        auto advanced = advanceWithoutDrain();
+        /// Must come after the CAS on `base` (seq_cst on both sides): either this load sees the entry that another thread
+        /// adds to the map, or that thread sees the new `base` when it drains (see emplaceInOverflow).
+        if (advanced && overflowSize.load(std::memory_order::seq_cst) != 0)
+        {
+            const std::scoped_lock lock(overflowMutex);
+            drainOverflow();
         }
         return advanced;
     }
 
-    /// @brief This function traverses the linked list of blocks, till the target block index is found.
-    /// It assumes, that the target block index exists. If not, the function throws an Invariant.
-    /// @param currentBlock the start block, usually the head.
-    /// @param targetBlockIndex the target address
-    /// @return the found block, which contains the target block index.
-    std::shared_ptr<Block> getTargetBlock(std::shared_ptr<Block> currentBlock, uint64_t targetBlockIndex) const
+    /// Requires overflowMutex. Moves all entries before the new window end into the ring and publishes the window end.
+    bool drainOverflow()
     {
-        while (currentBlock->blockIndex < targetBlockIndex)
+        auto advanced = false;
+        while (true)
         {
-            /// append new block if the next block is a nullptr
-            auto nextBlock = std::atomic_load(&currentBlock->next);
-            PRECONDITION(nextBlock, "Number of blocks in queue is smaller than targetBlockIndex: {}", targetBlockIndex);
-            /// move to the next block
-            currentBlock = nextBlock;
+            const auto newWindowEnd = base.load(std::memory_order::seq_cst) + Capacity + 1;
+            auto movedCompleted = false;
+            for (auto it = overflow.begin(); it != overflow.end() && it->first < newWindowEnd; it = overflow.erase(it))
+            {
+                auto& slot = slotOf(it->first);
+                if (it->second.complete)
+                {
+                    slot.value.store(it->second.value, std::memory_order::relaxed);
+                    slot.doneSeq.store(it->first, std::memory_order::release);
+                    movedCompleted = true;
+                }
+                else
+                {
+                    /// Other chunks of this sequence number use the slot only after they see the new window end (release below).
+                    slot.chunkCounter.store(it->second.chunkCounter, std::memory_order::relaxed);
+                    slot.chunkValue.store(it->second.value, std::memory_order::relaxed);
+                }
+                overflowSize.fetch_sub(1, std::memory_order::relaxed);
+            }
+            windowEnd.store(newWindowEnd, std::memory_order::release);
+            if (!movedCompleted || !advanceWithoutDrain())
+            {
+                return advanced;
+            }
+            advanced = true;
         }
-        return currentBlock;
     }
 
-    /// Stores a reference to the current block
-    std::shared_ptr<Block> head;
-    /// Stores the current sequence number
-    std::atomic<SequenceNumber::Underlying> currentSeq;
-    ChunkCollector<BlockSize> chunks;
+    /// Moves `base` over all completed sequence numbers that follow it. Returns true if this call moved `base`.
+    /// Does not take overflowMutex, so drainOverflow() can call it.
+    bool advanceWithoutDrain()
+    {
+        auto advanced = false;
+        auto oldBase = base.load(std::memory_order::acquire);
+        while (true)
+        {
+            auto newBase = oldBase;
+            T maxValue = 0;
+            while (slotOf(newBase + 1).doneSeq.load(std::memory_order::acquire) == newBase + 1)
+            {
+                /// If another thread moves `base` past this slot and the slot is used again, the value can be from the next round.
+                /// In that case the CAS below fails and the value is not used.
+                maxValue = std::max(maxValue, slotOf(newBase + 1).value.load(std::memory_order::relaxed));
+                ++newBase;
+            }
+            if (newBase == oldBase)
+            {
+                return advanced;
+            }
+            if (base.compare_exchange_strong(oldBase, newBase, std::memory_order::seq_cst))
+            {
+                storeMax(current, maxValue);
+                advanced = true;
+                oldBase = newBase;
+            }
+        }
+    }
+
+    /// Requires overflowMutex.
+    bool emplaceInOverflow(const SequenceData& sequenceData, T newValue)
+    {
+        auto [it, inserted] = overflow.try_emplace(sequenceData.sequenceNumber);
+        if (inserted)
+        {
+            /// Must come before the drain below reads `base` (seq_cst on both sides, see advance()).
+            overflowSize.fetch_add(1, std::memory_order::seq_cst);
+        }
+        auto& entry = it->second;
+        INVARIANT(!entry.complete, "Sequence number {} has already been completed", sequenceData.sequenceNumber);
+        entry.value = std::max(entry.value, newValue);
+        entry.chunkCounter += chunkContribution(sequenceData);
+        entry.complete = entry.chunkCounter == 0;
+        /// `base` can have moved since the last drain, and a thread that moved it could have missed this entry.
+        return drainOverflow();
+    }
+
+    std::unique_ptr<std::array<Slot, Capacity>> ring;
+    /// End of the gap-free prefix of completed sequence numbers. 0 is before the first sequence number.
+    alignas(64) std::atomic<SequenceNumber::Underlying> base{0};
+    /// Maximum value of the gap-free prefix.
+    alignas(64) std::atomic<T> current{0};
+    /// Sequence numbers before this go to the ring. Changes only while overflowMutex is held.
+    alignas(64) std::atomic<SequenceNumber::Underlying> windowEnd{Capacity + 1};
+    std::atomic<size_t> overflowSize{0};
+    std::mutex overflowMutex;
+    std::map<SequenceNumber::Underlying, OverflowEntry> overflow;
 };
 
 }
