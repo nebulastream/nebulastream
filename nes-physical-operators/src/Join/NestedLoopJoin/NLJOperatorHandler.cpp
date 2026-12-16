@@ -74,13 +74,13 @@ void NLJOperatorHandler::emitSlicesToProbe(
     for (const auto& slice : leftSlices)
     {
         auto& nljSlice = dynamic_cast<NLJSlice&>(*slice);
-        nljSlice.combinePagedVectors();
+        nljSlice.combinePagedVectors(*pipelineCtx->getBufferManager());
         totalNumberOfTuples += nljSlice.getNumberOfTuplesLeft();
     }
     for (const auto& slice : rightSlices)
     {
         auto& nljSlice = dynamic_cast<NLJSlice&>(*slice);
-        nljSlice.combinePagedVectors();
+        nljSlice.combinePagedVectors(*pipelineCtx->getBufferManager());
         totalNumberOfTuples += nljSlice.getNumberOfTuplesRight();
     }
 

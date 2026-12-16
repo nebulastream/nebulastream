@@ -84,9 +84,9 @@ public:
     static constexpr auto INVALID_PV = 0;
 
     /// @param inlineRecords stores the first records in the main buffer behind the header, instead of a page. The main buffer then acts
-    /// like a page in front of the first one, which saves a buffer for vectors with few records. The records of a vector with inline
-    /// records cannot be moved or copied to another vector. Child buffers of the inline records (var sized data) are children of the main
-    /// buffer, in front of the pages.
+    /// like a page in front of the first one, which saves a buffer for vectors with few records. It holds at most as many records as a
+    /// page, so that copyPagesFrom and movePagesFrom can turn them into one page. Child buffers of the inline records (var sized data) are
+    /// children of the main buffer, in front of the pages.
     static void init(TupleBuffer buffer, uint64_t pageBufferSize, uint64_t tupleSize, bool inlineRecords);
 
     /// @brief Returns a view of the paged vector in `buffer`, which must outlive it.
@@ -109,13 +109,16 @@ public:
     /// @brief Appends a new page to the pages vector if the last page is full.
     void appendPageIfFull(AbstractBufferProvider* bufferProvider);
 
-    /// @brief Copies all pages from other to this
+    /// @brief Appends copies of the records of `other` to this, as pages.
+    /// Records cannot be appended to this afterwards.
     void copyPagesFrom(AbstractBufferProvider& bufferProvider, const PagedVector& other);
 
-    /// @brief Appends the pages of `other` to this PagedVector as child buffers and marks `other` as invalid.
-    /// The pages stay children of the main buffer of `other` as well, until the caller releases that buffer.
+    /// @brief Appends the records of `other` to this PagedVector and marks `other` as invalid.
+    /// Records cannot be appended to this afterwards.
+    /// The pages of `other` become child buffers of this.
+    /// They stay children of the main buffer of `other` as well, until the caller releases that buffer.
     /// The caller must not use `other` again.
-    void movePagesFrom(PagedVector& other);
+    void movePagesFrom(AbstractBufferProvider& bufferProvider, PagedVector& other);
 
     [[nodiscard]] uint64_t getStatus() const { return header().status; }
 
@@ -182,7 +185,10 @@ private:
         /// Number of records that are stored behind the header of the main buffer. Pages only hold the records after these.
         uint64_t inlineCapacity = 0;
         /// The child index of the first page in the main buffer, as the children in front of it belong to the inline records.
-        uint64_t firstPageChildIndex = 0;
+        uint32_t firstPageChildIndex = 0;
+        /// Appending finds the slot of a record by assuming that all pages before the last one are full.
+        /// copyPagesFrom and movePagesFrom can leave a page that is not full in front of the last one, so they clear this.
+        bool acceptsRecords = true;
 
         Header(uint64_t numPages, uint64_t bufferSize, uint64_t tupleSize)
             : numPages(numPages), pageBufferSize(bufferSize), tupleSize(tupleSize)
@@ -207,6 +213,10 @@ private:
         return buffer->withChildBuffer(
             getPageChildIndex(pageIndex), [&](const TupleBufferView page) { return std::invoke(function, Page::load(page)); });
     }
+
+    [[nodiscard]] TupleBuffer inlineRecordsAsPage(AbstractBufferProvider& bufferProvider) const;
+
+    void appendPage(TupleBuffer& page);
 
     /// @brief We use a cumulative sum to increase the speed of findIdx for an entry pos
     void updateCumulativeSumLastItem() const;
