@@ -13,7 +13,7 @@
 other rows in CPython. Run with a Python that has tuplex (0.3.6, CPython 3.11), one process per UDF:
 
     python tuplex_case.py case MODULE_PATH ENTRY TYPES RETURNS ROWS_JSONL REFERENCE_OUT OUT_PATH
-    python tuplex_case.py udfbench NAME [unchanged|stripped]
+    python tuplex_case.py udfbench NAME [unchanged|stripped|rewritten]
 
 case: a codon_diff.py case. ctx.parallelize(rows).map(entry).collect() on the rows the harness wrote. Tuplex drops a
 row whose call raises and counts it in exception_counts; the results of the other rows come in input order. So this
@@ -21,6 +21,13 @@ script puts the results into the rows where the CPython reference (REFERENCE_OUT
 the rows where it has an ERROR, if the numbers agree. It writes the lines in the reference format to OUT_PATH.
 udfbench: the UDFBench function (unchanged, or "stripped" of its type annotations) on its rows (rows with a NULL argument skipped); `self` is a None column.
 The results are compared with CPython in this process (rows that raise in CPython are left out on both sides).
+udfbench NAME rewritten (E200): the hand rewrite ../udfbench_tuplex/NAME.py, with .resolve(Exception, EXCEPT) for its
+except branch, on the ASCII rows only (Tuplex fails the whole query on a non-ASCII string), repeated until there are
+at least $TUPLEX_MIN_ROWS rows (default 200000). The results are compared with the ORIGINAL function in CPython.
+Also the time per row of the original and of the rewrite in a CPython loop in this process (best of 3 passes, each
+over the rows in order until all are done or 2 s have passed), and Tuplex's time per row: tuplex_exec_ns (fast +
+slow path of its stages) and tuplex_collect_ns (collect() without Tuplex's compile time; includes the conversion of
+the results to Python objects): cpython_original_ns, cpython_rewrite_ns, tuplex_exec_ns, tuplex_collect_ns.
 
 A query that Tuplex cannot build or run (it returns its error message as the result) is an error (exit 3).
 Prints one JSON line (on the original stdout; Tuplex's own log goes to $TUPLEX_CASE_LOG or a temporary file):
@@ -65,13 +72,15 @@ def log_facts(path):
             "warnings": [line.split("] ", 3)[-1][:200] for line in lines if "[warning]" in line and "JIT compiler" not in line][:5]}
 
 
-def run(rows, function):
+def run(rows, function, resolver=None):
     import tuplex
     started = time.perf_counter()
     context = tuplex.Context(conf={"executorCount": 0, "driverMemory": "1G", "webui.enable": False})
     context_ms = (time.perf_counter() - started) * 1000
     started = time.perf_counter()
     dataset = context.parallelize(rows).map(function)
+    if resolver is not None:
+        dataset = dataset.resolve(Exception, resolver)
     map_ms = (time.perf_counter() - started) * 1000
     started = time.perf_counter()
     out = dataset.collect()
@@ -170,20 +179,68 @@ def strip_annotations(function):
     return getattr(module, function.__name__)
 
 
+def load_rewrite(name):
+    """The Tuplex rewrite of a UDFBench UDF and its resolver (the except branch), from ../udfbench_tuplex."""
+    spec = importlib.util.spec_from_file_location("tuplex_" + name, os.path.join(HERE, "..", "udfbench_tuplex", name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return getattr(module, name), module.EXCEPT
+
+
+def cpython_ns(function, rows, resolver=None, budget_ns=2_000_000_000):
+    """Best of 3 passes, ns per row. A pass calls the function on the rows in order, until all are done or the budget
+    has passed (checked every 64 rows). A row that raises takes the resolver (or is skipped, as Tuplex does)."""
+    best = None
+    for _ in range(3):
+        started = time.perf_counter_ns()
+        count = 0
+        for row in rows:
+            try:
+                function(*row)
+            except Exception:  # noqa: BLE001 - the except branch, as in Tuplex
+                if resolver is not None:
+                    resolver(*row)
+            count += 1
+            if count % 64 == 0 and time.perf_counter_ns() - started > budget_ns:
+                break
+        per_row = (time.perf_counter_ns() - started) / count
+        best = per_row if best is None else min(best, per_row)
+    return round(best, 1)
+
+
+def is_ascii(value):
+    return not isinstance(value, str) or (value.isascii() and "\x00" not in value)
+
+
 def udfbench(name, variant="unchanged"):
     sys.path.insert(0, os.path.join(HERE, "..", "udfbench_numba"))
     import udfs
     udf = udfs.function(name)
+    original, resolver = udf, None
     if variant == "stripped":
         udf = strip_annotations(udf)
     rows = [(None, *row) for row in udfs.inputs(name) if all(value is not None for value in row)]
+    extra = {}
+    if variant == "rewritten":
+        udf, resolver = load_rewrite(name)
+        ascii_rows = [row for row in rows if all(is_ascii(value) for value in row)]
+        extra["rows_non_ascii_left_out"] = len(rows) - len(ascii_rows)
+        rows = ascii_rows * -(-int(os.environ.get("TUPLEX_MIN_ROWS", "200000")) // len(ascii_rows))
     expected = []
     for row in rows:
         try:
-            expected.append(udf(*row))
+            expected.append(original(*row) if variant == "rewritten" else udf(*row))
         except Exception:  # noqa: BLE001 - Tuplex drops such a row too
             pass
-    out, stats = run(rows, udf)
+    if variant == "rewritten":
+        extra["cpython_original_ns"] = cpython_ns(original, rows)
+        extra["cpython_rewrite_ns"] = cpython_ns(udf, rows, resolver)
+    out, stats = run(rows, udf, resolver)
+    stats |= extra
+    if variant == "rewritten":
+        stats["tuplex_exec_ns"] = round((stats["fast_path_ms"] + stats["slow_path_ms"]) * 1e6 / len(rows), 1)
+        stats["tuplex_collect_ns"] = round((stats["collect_ms"] - stats["tuplex_compile_ms"]) * 1e6 / len(rows), 1)
     stats["rows"] = len(rows)
     stats["results"] = len(out)
     stats["equal"] = out == expected
