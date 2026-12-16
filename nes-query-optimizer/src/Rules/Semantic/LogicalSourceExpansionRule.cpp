@@ -51,19 +51,18 @@ LogicalSourceExpansionRule::expandLogicalSource(const LogicalOperator& visiting,
             throw UnknownSourceName("LogicalSource must either have no children or only expand to one physical source");
         }
 
-        auto expandedSourceOperators = physicalSources
+        auto expandedSourceOperators
+            = physicalSources
             | std::views::transform(
-                                           [this, &children](const SourceDescriptor& descriptor)
-                                           {
-                                               LogicalOperator source
-                                                   = SourceDescriptorLogicalOperator::create(descriptor).withChildrenUnsafe(children);
-                                               auto formatter = catalog->getInputFormatter(descriptor.getPhysicalSourceId());
-                                               if (formatter.isNative())
-                                               {
-                                                   return source;
-                                               }
-                                               return LogicalOperator{InputFormatterLogicalOperator::create(std::move(formatter), source)};
-                                           })
+                  [&children](const ResolvedSource& resolved)
+                  {
+                      LogicalOperator source = SourceDescriptorLogicalOperator::create(resolved.descriptor).withChildrenUnsafe(children);
+                      if (resolved.inputFormatter.isNative())
+                      {
+                          return source;
+                      }
+                      return LogicalOperator{InputFormatterLogicalOperator::create(resolved.inputFormatter, source)};
+                  })
             | std::ranges::to<std::vector>();
 
         return UnionLogicalOperator::create().withChildrenUnsafe(std::move(expandedSourceOperators));

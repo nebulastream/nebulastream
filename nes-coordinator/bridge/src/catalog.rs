@@ -20,7 +20,6 @@
 
 use model::Execute;
 use model::error::{CodedError, ErrorCode};
-use model::identifier::SourceId;
 use model::ml_model::GetMlModel;
 use model::name::Identifier;
 use model::query;
@@ -62,11 +61,8 @@ pub(crate) mod ffi {
         #[derive(ExternType)]
         type PlanningTransaction;
 
-        /// A JSON array with one object per physical source, each in the reflected form of the C++ source descriptor.
+        /// A JSON array with one object per physical source, in the reflected form of the C++ `ResolvedSource`.
         fn resolve_source(cx: &PlanningTransaction, name: &str) -> Result<String>;
-        /// One JSON object in the reflected form of the C++ input formatter descriptor of the physical source.
-        fn get_input_formatter(cx: &PlanningTransaction, physical_source_id: i64)
-        -> Result<String>;
         /// One JSON object in the reflected form of the C++ sink descriptor.
         fn get_sink_descriptor(cx: &PlanningTransaction, name: &str) -> Result<String>;
         fn get_placement_topology(cx: &PlanningTransaction) -> Result<PlacementTopology>;
@@ -147,31 +143,13 @@ pub(crate) fn resolve_source(cx: &PlanningTransaction, name: &str) -> Result<Str
                     "logicalSourceName".to_string(),
                     json!(logical.name.to_sql()),
                 );
-                Ok(Json::Object(descriptor))
+                Ok(json!({
+                    "descriptor": Json::Object(descriptor),
+                    "inputFormatter": source.parser_config,
+                }))
             })
             .collect::<anyhow::Result<_>>()?;
         Ok(Json::Array(descriptors).to_string())
-    })
-}
-
-pub(crate) fn get_input_formatter(
-    cx: &PlanningTransaction,
-    physical_source_id: i64,
-) -> Result<String, String> {
-    cx.execute(async |txn| {
-        let source = GetPhysicalSource::all()
-            .with_id(SourceId::from(physical_source_id))
-            .execute(txn)
-            .await?
-            .into_iter()
-            .next()
-            .ok_or_else(|| {
-                CodedError::new(
-                    ErrorCode::UnknownSourceName,
-                    format!("physical source {physical_source_id} not found"),
-                )
-            })?;
-        Ok(source.parser_config.to_string())
     })
 }
 

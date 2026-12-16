@@ -47,17 +47,17 @@ public:
     InputFormatterLogicalOperator(
         WeakLogicalOperator self,
         InputFormatterDescriptor descriptor,
-        std::optional<std::vector<Identifier>> parsedFields,
+        std::optional<std::vector<Identifier>> projectedFields,
         LogicalOperator child);
 
-    static TypedLogicalOperator<InputFormatterLogicalOperator>
-    create(InputFormatterDescriptor descriptor, LogicalOperator child, std::optional<std::vector<Identifier>> parsedFields = std::nullopt);
+    static TypedLogicalOperator<InputFormatterLogicalOperator> create(
+        InputFormatterDescriptor descriptor, LogicalOperator child, std::optional<std::vector<Identifier>> projectedFields = std::nullopt);
 
     [[nodiscard]] const InputFormatterDescriptor& getDescriptor() const;
 
-    /// Empty if the formatter parses every field of the source.
-    [[nodiscard]] const std::optional<std::vector<Identifier>>& getParsedFields() const;
-    [[nodiscard]] InputFormatterLogicalOperator withParsedFields(std::vector<Identifier> parsedFields) const;
+    /// Empty if the formatter emits every field of the source.
+    [[nodiscard]] const std::optional<std::vector<Identifier>>& getProjectedFields() const;
+    [[nodiscard]] InputFormatterLogicalOperator withProjectedFields(std::vector<Identifier> projectedFields) const;
 
     [[nodiscard]] bool operator==(const InputFormatterLogicalOperator& rhs) const;
 
@@ -80,7 +80,7 @@ private:
     static constexpr std::string_view NAME = "InputFormatter";
 
     InputFormatterDescriptor descriptor;
-    std::optional<std::vector<Identifier>> parsedFields;
+    std::optional<std::vector<Identifier>> projectedFields;
     std::optional<LogicalOperator> child;
 
     void inferLocalSchema();
@@ -100,7 +100,7 @@ struct ReflectedInputFormatterLogicalOperator
 {
     OperatorId operatorId{OperatorId::INVALID};
     InputFormatterDescriptor descriptor;
-    std::optional<std::vector<Identifier>> parsedFields;
+    std::optional<std::vector<Identifier>> projectedFields;
 };
 }
 

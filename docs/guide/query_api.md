@@ -318,7 +318,7 @@ CREATE PHYSICAL SOURCE FOR source_name TYPE TCP SET(
 ```
 
 Currently, NebulaStream supports CSV and JSON input formats.
-The formats are built into NebulaStream, so they cannot be added at runtime. `SHOW INPUT FORMATTERS` lists them with their options and defaults; `SHOW INPUT FORMATTERS WHERE NAME = 'CSV'` lists one of them.
+The formats are built into NebulaStream, so they cannot be added at runtime. `SHOW INPUT FORMATTERS` lists the formats that parse their input, one row per option with its default, and one row for a format without options; `SHOW INPUT FORMATTERS WHERE NAME = 'CSV'` lists one of them. `NATIVE` is not listed.
 
 ---
 ## Value Deserializers

@@ -140,7 +140,7 @@ TEST_F(ProjectionPushdownRuleTest, ValidateNarrowInputFormatter)
     auto formatterOp = selectionOp.getChildren().at(0);
     ASSERT_TRUE(formatterOp.tryGetAs<InputFormatterLogicalOperator>());
     EXPECT_EQ(
-        formatterOp.getAs<InputFormatterLogicalOperator>()->getParsedFields(),
+        formatterOp.getAs<InputFormatterLogicalOperator>()->getProjectedFields(),
         (std::vector{Identifier::parse("a"), Identifier::parse("b"), Identifier::parse("c")}));
     ASSERT_EQ(formatterOp.getOutputSchema().size(), 3);
     ASSERT_FALSE(formatterOp.getOutputSchema()[Identifier::parse("d")]);
@@ -161,7 +161,7 @@ TEST_F(ProjectionPushdownRuleTest, ValidateInputFormatterParsesAllRequiredFields
 
     auto formatterOp = pushed.getRootOperators().at(0).getChildren().at(0);
     ASSERT_TRUE(formatterOp.tryGetAs<InputFormatterLogicalOperator>());
-    EXPECT_FALSE(formatterOp.getAs<InputFormatterLogicalOperator>()->getParsedFields().has_value());
+    EXPECT_FALSE(formatterOp.getAs<InputFormatterLogicalOperator>()->getProjectedFields().has_value());
     ASSERT_EQ(formatterOp.getOutputSchema().size(), 2);
 }
 

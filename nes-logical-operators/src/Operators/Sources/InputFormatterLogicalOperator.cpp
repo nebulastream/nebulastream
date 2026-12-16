@@ -48,18 +48,21 @@ namespace NES
 InputFormatterLogicalOperator::InputFormatterLogicalOperator(
     WeakLogicalOperator self,
     InputFormatterDescriptor descriptor,
-    std::optional<std::vector<Identifier>> parsedFields,
+    std::optional<std::vector<Identifier>> projectedFields,
     LogicalOperator child)
-    : ManagedByOperator(std::move(self)), descriptor(std::move(descriptor)), parsedFields(std::move(parsedFields)), child(std::move(child))
+    : ManagedByOperator(std::move(self))
+    , descriptor(std::move(descriptor))
+    , projectedFields(std::move(projectedFields))
+    , child(std::move(child))
 {
     inferLocalSchema();
 }
 
 TypedLogicalOperator<InputFormatterLogicalOperator> InputFormatterLogicalOperator::create(
-    InputFormatterDescriptor descriptor, LogicalOperator child, std::optional<std::vector<Identifier>> parsedFields)
+    InputFormatterDescriptor descriptor, LogicalOperator child, std::optional<std::vector<Identifier>> projectedFields)
 {
     PRECONDITION(not descriptor.isNative(), "A source in the NATIVE format needs no input formatter");
-    return TypedLogicalOperator<InputFormatterLogicalOperator>{std::move(descriptor), std::move(parsedFields), std::move(child)};
+    return TypedLogicalOperator<InputFormatterLogicalOperator>{std::move(descriptor), std::move(projectedFields), std::move(child)};
 }
 
 const InputFormatterDescriptor& InputFormatterLogicalOperator::getDescriptor() const
@@ -67,16 +70,16 @@ const InputFormatterDescriptor& InputFormatterLogicalOperator::getDescriptor() c
     return descriptor;
 }
 
-const std::optional<std::vector<Identifier>>& InputFormatterLogicalOperator::getParsedFields() const
+const std::optional<std::vector<Identifier>>& InputFormatterLogicalOperator::getProjectedFields() const
 {
-    return parsedFields;
+    return projectedFields;
 }
 
-InputFormatterLogicalOperator InputFormatterLogicalOperator::withParsedFields(std::vector<Identifier> parsedFields) const
+InputFormatterLogicalOperator InputFormatterLogicalOperator::withProjectedFields(std::vector<Identifier> projectedFields) const
 {
-    std::ranges::sort(parsedFields, {}, [](const Identifier& field) { return field.asCanonicalString(); });
+    std::ranges::sort(projectedFields, {}, [](const Identifier& field) { return field.asCanonicalString(); });
     auto copy = *this;
-    copy.parsedFields = std::move(parsedFields);
+    copy.projectedFields = std::move(projectedFields);
     copy.inferLocalSchema();
     return copy;
 }
@@ -89,7 +92,7 @@ std::string_view InputFormatterLogicalOperator::getName() const noexcept
 std::string InputFormatterLogicalOperator::explain(ExplainVerbosity verbosity, OperatorId id) const
 {
     const auto fields
-        = parsedFields.transform([](const auto& fields) { return fmt::format(", fields: [{}]", fmt::join(fields, ", ")); }).value_or("");
+        = projectedFields.transform([](const auto& fields) { return fmt::format(", fields: [{}]", fmt::join(fields, ", ")); }).value_or("");
     if (verbosity == ExplainVerbosity::Debug)
     {
         return fmt::format(
@@ -104,14 +107,15 @@ std::string InputFormatterLogicalOperator::explain(ExplainVerbosity verbosity, O
 
 bool InputFormatterLogicalOperator::operator==(const InputFormatterLogicalOperator& rhs) const
 {
-    return descriptor == rhs.descriptor && parsedFields == rhs.parsedFields && outputSchema == rhs.outputSchema && traitSet == rhs.traitSet;
+    return descriptor == rhs.descriptor && projectedFields == rhs.projectedFields && outputSchema == rhs.outputSchema
+        && traitSet == rhs.traitSet;
 }
 
 void InputFormatterLogicalOperator::inferLocalSchema()
 {
     PRECONDITION(child.has_value(), "Child not set when calling schema inference");
     const auto sourceSchema = unbind(child->getOutputSchema());
-    if (not parsedFields.has_value())
+    if (not projectedFields.has_value())
     {
         outputSchema = sourceSchema;
         return;
@@ -121,13 +125,13 @@ void InputFormatterLogicalOperator::inferLocalSchema()
                        [this](const UnqualifiedUnboundField& field)
                        {
                            const Identifier& name = field.getFullyQualifiedName();
-                           return std::ranges::contains(*parsedFields, name);
+                           return std::ranges::contains(*projectedFields, name);
                        })
         | std::ranges::to<Schema<UnqualifiedUnboundField, Unordered>>();
     INVARIANT(
-        std::ranges::distance(*outputSchema) == std::ranges::ssize(*parsedFields),
-        "Some of the parsed fields {} are not fields of the source",
-        fmt::join(*parsedFields, ", "));
+        std::ranges::distance(*outputSchema) == std::ranges::ssize(*projectedFields),
+        "Some of the projected fields {} are not fields of the source",
+        fmt::join(*projectedFields, ", "));
 }
 
 InputFormatterLogicalOperator InputFormatterLogicalOperator::withInferredSchema() const
@@ -187,6 +191,8 @@ Schema<Field, Unordered> InputFormatterLogicalOperator::getOutputSchema() const
     return NES::bindToOperator(self.lock(), outputSchema.value());
 }
 
+/// Decoders between the source and its formatter must be looked through here, in LowerToPhysicalInputFormatter and in the
+/// formatter case of ProjectionPushdownRule.
 std::optional<TypedLogicalOperator<SourceDescriptorLogicalOperator>> findOwningSource(const LogicalOperator& op)
 {
     if (const auto formatter = op.tryGetAs<InputFormatterLogicalOperator>())
@@ -201,7 +207,7 @@ Reflected Reflector<TypedLogicalOperator<InputFormatterLogicalOperator>>::operat
 {
     return context.reflect(
         detail::ReflectedInputFormatterLogicalOperator{
-            .operatorId = op.getId(), .descriptor = op->getDescriptor(), .parsedFields = op->getParsedFields()});
+            .operatorId = op.getId(), .descriptor = op->getDescriptor(), .projectedFields = op->getProjectedFields()});
 }
 
 Unreflector<TypedLogicalOperator<InputFormatterLogicalOperator>>::Unreflector(ContextType plan) : plan(std::move(plan))
@@ -211,13 +217,17 @@ Unreflector<TypedLogicalOperator<InputFormatterLogicalOperator>>::Unreflector(Co
 TypedLogicalOperator<InputFormatterLogicalOperator> Unreflector<TypedLogicalOperator<InputFormatterLogicalOperator>>::operator()(
     const Reflected& reflected, const ReflectionContext& context) const
 {
-    auto [id, descriptor, parsedFields] = context.unreflect<detail::ReflectedInputFormatterLogicalOperator>(reflected);
+    auto [id, descriptor, projectedFields] = context.unreflect<detail::ReflectedInputFormatterLogicalOperator>(reflected);
     auto children = plan->getChildrenFor(id, context);
     if (children.size() != 1)
     {
         throw CannotDeserialize("InputFormatterLogicalOperator requires exactly one child, but got {}", children.size());
     }
-    return InputFormatterLogicalOperator::create(std::move(descriptor), children.at(0), std::move(parsedFields));
+    if (descriptor.isNative())
+    {
+        throw CannotDeserialize("InputFormatterLogicalOperator cannot have the NATIVE format");
+    }
+    return InputFormatterLogicalOperator::create(std::move(descriptor), children.at(0), std::move(projectedFields));
 }
 
 }

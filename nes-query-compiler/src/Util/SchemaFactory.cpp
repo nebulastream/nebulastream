@@ -14,10 +14,12 @@
 
 #include <Util/SchemaFactory.hpp>
 
+#include <cstdint>
 #include <ranges>
 #include <unordered_map>
 
 #include <DataTypes/UnboundField.hpp>
+#include <DataTypes/UnboundSchema.hpp>
 #include <Identifiers/QualifiedIdentifier.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
@@ -56,4 +58,16 @@ Schema<QualifiedUnboundField, Ordered> createPhysicalOutputSchema(const TraitSet
     const auto fieldOrderingOpt = traitSet.get<FieldOrderingTrait>();
     return createSchemaFromTraits(outputFieldMappingOpt->getUnderlying(), fieldOrderingOpt->getOrderedFields());
 }
+
+void checkTupleFitsInPipelineBuffer(const Schema<QualifiedUnboundField, Ordered>& schema, const uint64_t bufferSize)
+{
+    if (getSizeInBytes(schema) > bufferSize)
+    {
+        throw TuplesTooLargeForPipelineBufferSize(
+            "Got pipeline with an input schema size of {}, which is larger than the configured buffer size of the pipeline, which is {}",
+            getSizeInBytes(schema),
+            bufferSize);
+    }
+}
+
 }

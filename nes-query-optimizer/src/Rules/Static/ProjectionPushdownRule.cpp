@@ -522,7 +522,7 @@ Visitor::UpResult rebuildPlan(LogicalOperator op, std::vector<LogicalOperator> c
             return children.empty() ? op : op.withChildren(children);
         }
         /// The formatter parses and emits only the required fields, so it needs no projection above it.
-        LogicalOperator narrowed = formatter.value()->withParsedFields(*projections | std::views::keys | std::ranges::to<std::vector>());
+        LogicalOperator narrowed = formatter.value()->withProjectedFields(*projections | std::views::keys | std::ranges::to<std::vector>());
         return children.empty() ? narrowed : narrowed.withChildren(children);
     }
     if (op.tryGetAs<SourceDescriptorLogicalOperator>())

@@ -126,7 +126,12 @@ std::vector<InputFormatterOption> listInputFormatterOptions(const std::optional<
         {
             continue;
         }
-        for (const auto& field : registry.getSchema(name).value())
+        const auto schema = registry.getSchema(name).value();
+        if (schema.size() == 0)
+        {
+            options.push_back(InputFormatterOption{.type = name, .option = "", .defaultValue = std::nullopt, .description = ""});
+        }
+        for (const auto& field : schema)
         {
             options.push_back(
                 InputFormatterOption{

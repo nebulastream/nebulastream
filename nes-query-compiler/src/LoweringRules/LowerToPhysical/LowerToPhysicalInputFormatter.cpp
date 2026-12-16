@@ -19,7 +19,6 @@
 #include <ranges>
 #include <vector>
 
-#include <DataTypes/UnboundSchema.hpp>
 #include <Interface/BufferRef/LowerSchemaProvider.hpp>
 #include <LoweringRules/AbstractLoweringRule.hpp>
 #include <Operators/LogicalOperator.hpp>
@@ -47,18 +46,12 @@ LoweringRuleResultSubgraph LowerToPhysicalInputFormatter::apply(LogicalOperator 
     const auto sourceLayout
         = LowerSchemaProvider::lowerSchema(conf.operatorBufferSize, source.value()->getSourceDescriptor().getSchema(), memoryLayoutType);
     const auto outputSchema = createPhysicalOutputSchema(traitSet);
-    if (getSizeInBytes(outputSchema) > conf.operatorBufferSize)
-    {
-        throw TuplesTooLargeForPipelineBufferSize(
-            "Got pipeline with an input schema size of {}, which is larger than the configured buffer size of the pipeline, which is {}",
-            getSizeInBytes(outputSchema),
-            conf.operatorBufferSize);
-    }
-    auto parsedFields = outputSchema | std::views::transform([](const auto& field) { return field.getFullyQualifiedName(); })
+    checkTupleFitsInPipelineBuffer(outputSchema, conf.operatorBufferSize);
+    auto projectedFields = outputSchema | std::views::transform([](const auto& field) { return field.getFullyQualifiedName(); })
         | std::ranges::to<std::vector>();
 
     const auto scanWrapper = std::make_shared<PhysicalOperatorWrapper>(
-        ScanPhysicalOperator(provideInputFormatter(formatter->getDescriptor(), sourceLayout), std::move(parsedFields)),
+        ScanPhysicalOperator(provideInputFormatter(formatter->getDescriptor(), sourceLayout), std::move(projectedFields)),
         createPhysicalOutputSchema(formatter->getChild().getTraitSet()),
         outputSchema,
         memoryLayoutType,

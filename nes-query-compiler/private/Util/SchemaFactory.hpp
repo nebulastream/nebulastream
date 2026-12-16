@@ -13,6 +13,7 @@
 */
 
 #pragma once
+#include <cstdint>
 #include <unordered_map>
 #include <DataTypes/UnboundField.hpp>
 #include <Identifiers/QualifiedIdentifier.hpp>
@@ -29,5 +30,8 @@ Schema<QualifiedUnboundField, Ordered> createSchemaFromTraits(
     const Schema<UnqualifiedUnboundField, Ordered>& fieldOrdering);
 
 Schema<QualifiedUnboundField, Ordered> createPhysicalOutputSchema(const TraitSet& traitSet);
+
+/// Throws TuplesTooLargeForPipelineBufferSize if one tuple of the schema does not fit into a pipeline buffer.
+void checkTupleFitsInPipelineBuffer(const Schema<QualifiedUnboundField, Ordered>& schema, uint64_t bufferSize);
 
 }

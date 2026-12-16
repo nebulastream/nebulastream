@@ -37,6 +37,7 @@
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Util/Logger/Logger.hpp>
+#include <Util/SchemaFactory.hpp>
 #include <Util/Strings.hpp>
 #include <EmitOperatorHandler.hpp>
 #include <EmitPhysicalOperator.hpp>
@@ -97,13 +98,7 @@ PhysicalOperator createScanOperator(
 {
     INVARIANT(inputSchema.has_value(), "Wrapped operator has no input schema");
     INVARIANT(memoryLayout.has_value(), "Wrapped operator has no input memory layout type");
-    if (getSizeInBytes(inputSchema.value()) > configuredBufferSize)
-    {
-        throw TuplesTooLargeForPipelineBufferSize(
-            "Got pipeline with an input schema size of {}, which is larger than the configured buffer size of the pipeline, which is {}",
-            getSizeInBytes(inputSchema.value()),
-            configuredBufferSize);
-    }
+    checkTupleFitsInPipelineBuffer(inputSchema.value(), configuredBufferSize);
 
     const auto memoryProvider = LowerSchemaProvider::lowerSchema(configuredBufferSize, inputSchema.value(), memoryLayout.value());
     return ScanPhysicalOperator(

@@ -48,17 +48,12 @@
 
 namespace NES
 {
-std::unordered_set<SourceDescriptor> CatalogBridge::resolveSource(const Identifier& name) const
+std::unordered_set<ResolvedSource> CatalogBridge::resolveSource(const Identifier& name) const
 {
     const auto sqlName = name.getOriginalString();
-    auto descriptors = CatalogConfig::fromJson<std::vector<SourceDescriptor>>(
+    auto sources = CatalogConfig::fromJson<std::vector<ResolvedSource>>(
         std::string{Bridge::resolve_source(cx, rust::Str{sqlName.data(), sqlName.size()})});
-    return {std::make_move_iterator(descriptors.begin()), std::make_move_iterator(descriptors.end())};
-}
-
-InputFormatterDescriptor CatalogBridge::getInputFormatter(const PhysicalSourceId id) const
-{
-    return CatalogConfig::fromJson<InputFormatterDescriptor>(std::string{Bridge::get_input_formatter(cx, id.getRawValue())});
+    return {std::make_move_iterator(sources.begin()), std::make_move_iterator(sources.end())};
 }
 
 SourceDescriptor CatalogBridge::createAnonymousSource(

@@ -62,6 +62,15 @@ struct Limited
 
 using Capacity = std::variant<CapacityKind::Unlimited, CapacityKind::Limited>;
 
+/// A physical source as the catalog stores it.
+struct ResolvedSource
+{
+    SourceDescriptor descriptor;
+    InputFormatterDescriptor inputFormatter;
+
+    friend bool operator==(const ResolvedSource&, const ResolvedSource&) = default;
+};
+
 struct WorkerInfo
 {
     std::string dataAddress;
@@ -84,8 +93,7 @@ public:
     virtual ~Catalog() = default;
 
     /// Source catalog
-    [[nodiscard]] virtual std::unordered_set<SourceDescriptor> resolveSource(const Identifier& name) const = 0;
-    [[nodiscard]] virtual InputFormatterDescriptor getInputFormatter(PhysicalSourceId id) const = 0;
+    [[nodiscard]] virtual std::unordered_set<ResolvedSource> resolveSource(const Identifier& name) const = 0;
     virtual SourceDescriptor createAnonymousSource(
         ConnectorKind kind,
         Schema<UnqualifiedUnboundField, Ordered> schema,
@@ -114,3 +122,9 @@ public:
     [[nodiscard]] virtual bool containsQuery(const Identifier& name) const = 0;
 };
 }
+
+template <>
+struct std::hash<NES::ResolvedSource>
+{
+    size_t operator()(const NES::ResolvedSource& source) const noexcept { return std::hash<NES::SourceDescriptor>{}(source.descriptor); }
+};
