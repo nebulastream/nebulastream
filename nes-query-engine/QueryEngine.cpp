@@ -52,6 +52,7 @@
 #include <QueryEngineStatisticListener.hpp>
 #include <QueryStatus.hpp>
 #include <RunningQueryPlan.hpp>
+#include <StopRequestType.hpp>
 #include <Task.hpp>
 #include <TaskQueue.hpp>
 #include <Thread.hpp>
@@ -161,7 +162,8 @@ public:
         const std::shared_ptr<QueryEngineStatisticListener>& statistic,
         QueryLifetimeController& controller,
         WorkEmitter& emitter);
-    void stopQuery(QueryId queryId);
+    /// A hard stop takes the same path as a graceful stop, so the end of the query is reported as for a graceful stop.
+    void stopQuery(QueryId queryId, StopRequestType type);
 
     /// Reserves the slot of a query. A stop that is executed before the start of the query then finds the query.
     void reserve(QueryId queryId)
@@ -484,7 +486,7 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
     }
 
     const auto taskId = TaskId(pool.taskIdCounter++);
-    if (auto pipeline = task.pipeline.lock())
+    if (auto pipeline = task.pipeline.lock(); pipeline && !pipeline->isHardStopped())
     {
         LogContext logContext("Task", fmt::format("{}-{}", pipeline->queryId, pipeline->id));
         ENGINE_LOG_DEBUG("Handle Task for {}-{}. Tuples: {}", pipeline->queryId, pipeline->id, task.buf.getNumberOfTuples());
@@ -599,9 +601,10 @@ bool ThreadPool::WorkerThread::operator()(PendingPipelineStopTask& pendingPipeli
         "Pending Pipeline Stop must have pending tasks, but had {} pending tasks.",
         pendingPipelineStop.pipeline->pendingTasks);
 
-    if (!pendingPipelineStop.pipeline->requiresTermination)
+    if (!pendingPipelineStop.pipeline->requiresTermination || pendingPipelineStop.pipeline->isHardStopped())
     {
-        /// The decision for a soft stop might have been overruled by a hardstop or system shutdown
+        /// A hard stop, a failure or a shutdown overrules the graceful stop.
+        /// A failure or a shutdown also sets the hard-stop flag when it destroys the plan.
         return false;
     }
 
@@ -639,6 +642,11 @@ bool ThreadPool::WorkerThread::operator()(StopPipelineTask& stopPipelineTask) co
 {
     LogContext logContext("Task", fmt::format("{}-{}", stopPipelineTask.queryId, stopPipelineTask.pipeline->id));
     ENGINE_LOG_DEBUG("Stop Pipeline Task for {}-{}", stopPipelineTask.queryId, stopPipelineTask.pipeline->id);
+    /// Nobody waits for the stop of a hard stopped or disposed plan, and a stop that repeats, e.g. a flush to a lost receiver, would never end.
+    if (stopPipelineTask.pipeline->isHardStopped())
+    {
+        return false;
+    }
     std::optional<std::chrono::milliseconds> requiresTaskRepetition;
     DefaultPEC pec(
         pool.numberOfThreads(),
@@ -697,7 +705,7 @@ bool ThreadPool::WorkerThread::operator()(StopQueryTask& stopQuery) const
     ENGINE_LOG_INFO("Terminate Query Task for Query {}", stopQuery.queryId);
     if (auto queryCatalog = stopQuery.catalog.lock())
     {
-        queryCatalog->stopQuery(stopQuery.queryId);
+        queryCatalog->stopQuery(stopQuery.queryId, stopQuery.type);
         pool.statistic->onEvent(QueryStopRequest{WorkerThread::id, stopQuery.queryId});
         return true;
     }
@@ -814,10 +822,18 @@ QueryEngine::QueryEngine(
 }
 
 /// NOLINTNEXTLINE Intentionally non-const
-void QueryEngine::stop(QueryId queryId)
+void QueryEngine::stop(QueryId queryId, StopRequestType type)
 {
-    ENGINE_LOG_INFO("Stopping Query: {}", queryId);
-    threadPool->taskQueue.addAdmissionTaskBlocking({}, StopQueryTask{queryId, queryCatalog, TaskCallback{}});
+    ENGINE_LOG_INFO("Stopping Query: {} ({})", queryId, type == StopRequestType::HardStop ? "hard stop" : "graceful");
+    StopQueryTask task{queryId, type, queryCatalog, TaskCallback{}};
+    if (type == StopRequestType::HardStop)
+    {
+        /// Workers always drain the internal queue before the admission queue, so immediate (0ms) retries on the internal
+        /// queue would otherwise starve a hard stop.
+        threadPool->taskQueue.addInternalTaskNonBlocking(std::move(task));
+        return;
+    }
+    threadPool->taskQueue.addAdmissionTaskBlocking({}, std::move(task));
 }
 
 /// NOLINTNEXTLINE Intentionally non-const
@@ -1005,39 +1021,35 @@ void QueryCatalog::start(
     }
 }
 
-void QueryCatalog::stopQuery(QueryId id)
+void QueryCatalog::stopQuery(QueryId id, StopRequestType type)
 {
-    const std::unique_ptr<RunningQueryPlan> toBeDeleted;
+    const std::scoped_lock lock(mutex);
+    auto it = queryStates.find(id);
+    if (it == queryStates.end())
     {
-        const std::scoped_lock lock(mutex);
-        if (auto it = queryStates.find(id); it != queryStates.end())
+        ENGINE_LOG_WARNING("Attempting to stop query {} failed. Query was not submitted to the engine.", id);
+        return;
+    }
+    absl::AnyInvocable<void()> cleanup = [] { };
+    auto stop = [&cleanup, type](std::unique_ptr<RunningQueryPlan> plan)
+    {
+        auto [stoppingQueryPlan, cb] = RunningQueryPlan::stop(std::move(plan), type);
+        cleanup = std::move(cb);
+        return Stopping{std::move(stoppingQueryPlan)};
+    };
+    const bool didTransition = it->second->transition(
+        /// The start of the query was not executed yet. It finds the query terminated and does not start it.
+        [](Reserved&&) { return Terminated{Terminated::TerminationReason::Stopped}; },
+        [&stop](Starting&& starting) { return stop(std::move(starting.plan)); },
+        [&stop](Running&& running) { return stop(std::move(running.plan)); },
+        [type](Stopping&& stopping)
         {
-            auto& state = *it->second;
-            absl::AnyInvocable<void()> cleanup = [] { };
-            bool didTransition = state.transition(
-                /// The start of the query was not executed yet. It finds the query terminated and does not start it.
-                [](Reserved&&) { return Terminated{Terminated::TerminationReason::Stopped}; },
-                [&cleanup](Starting&& starting) /// NOLINT(cppcoreguidelines-rvalue-reference-param-not-moved)
-                {
-                    auto [stoppingQueryPlan, cb] = RunningQueryPlan::stop(std::move(starting.plan));
-                    cleanup = std::move(cb);
-                    return Stopping{std::move(stoppingQueryPlan)};
-                },
-                [&cleanup](Running&& running) /// NOLINT(cppcoreguidelines-rvalue-reference-param-not-moved)
-                {
-                    auto [stoppingQueryPlan, cb] = RunningQueryPlan::stop(std::move(running.plan));
-                    cleanup = std::move(cb);
-                    return Stopping{std::move(stoppingQueryPlan)};
-                });
-            if (didTransition)
-            {
-                cleanup();
-            }
-        }
-        else
-        {
-            ENGINE_LOG_WARNING("Attempting to stop query {} failed. Query was not submitted to the engine.", id);
-        }
+            stopping.plan->requestStop(type);
+            return std::move(stopping);
+        });
+    if (didTransition)
+    {
+        cleanup();
     }
 }
 }

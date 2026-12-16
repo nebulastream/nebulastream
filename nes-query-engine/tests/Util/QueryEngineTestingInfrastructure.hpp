@@ -64,6 +64,7 @@
 #include <QueryEngineStatisticListener.hpp>
 #include <QueryStatus.hpp>
 #include <RunningQueryPlan.hpp>
+#include <StopRequestType.hpp>
 #include <Task.hpp>
 #include <TestSource.hpp>
 
@@ -215,6 +216,7 @@ public:
     std::atomic_bool failOnStart = false;
     std::atomic_bool failOnStop = false;
     std::atomic_bool blockOnStart = false;
+    std::atomic_bool throwOnNextInvocation = false;
     std::atomic<size_t> throwOnNthInvocation = -1;
     std::atomic<size_t> repeatCount = 0;
     std::atomic<size_t> repeatCountDuringStop = 0;
@@ -316,7 +318,8 @@ struct TestPipeline final : ExecutablePipelineStage
 
     void execute(const TupleBuffer& inputTupleBuffer, PipelineExecutionContext& pipelineExecutionContext) override
     {
-        if (controller->invocations.fetch_add(1) + 1 == controller->throwOnNthInvocation)
+        const auto invocation = ++controller->invocations;
+        if (controller->throwOnNextInvocation.exchange(false) || invocation == controller->throwOnNthInvocation)
         {
             throw Exception("I should throw here.", 9999);
         }
@@ -585,7 +588,7 @@ struct TestingHarness
     /// Inserts a new Query into the Query Engine. Requires `start` to be called beforehand.
     void startQuery(std::unique_ptr<ExecutableQueryPlan> query) const;
     /// Stops a Query. Requires `start` to be called beforehand.
-    void stopQuery(QueryId id) const;
+    void stopQuery(QueryId id, StopRequestType type = StopRequestType::Graceful) const;
 
     /// Shuts the query engine down by calling its destructor
     void stop();

@@ -43,6 +43,7 @@
 #include <QueryEngineTestingInfrastructure.hpp>
 #include <RunningQueryPlan.hpp>
 #include <RunningSource.hpp>
+#include <StopRequestType.hpp>
 #include <Task.hpp>
 
 using namespace std::chrono_literals;
@@ -611,7 +612,7 @@ TEST_F(QueryPlanTest, RunningQueryPlanTestSourceSetup)
 
         EXPECT_TRUE(srcCtrl->waitUntilOpened());
         EXPECT_FALSE(srcCtrl->waitUntilClosed());
-        auto [stoppingPlan, cb] = RunningQueryPlan::stop(std::move(runningQueryPlan));
+        auto [stoppingPlan, cb] = RunningQueryPlan::stop(std::move(runningQueryPlan), StopRequestType::Graceful);
         stopping = std::move(stoppingPlan);
         cb();
     }
@@ -657,7 +658,7 @@ TEST_F(QueryPlanTest, RunningQueryPlanTestPartialConstruction)
         EXPECT_TRUE(setups->handle(test.stages[pipeline1]));
 
         absl::AnyInvocable<void()> cb;
-        std::tie(stopping, cb) = RunningQueryPlan::stop(std::move(runningQueryPlan));
+        std::tie(stopping, cb) = RunningQueryPlan::stop(std::move(runningQueryPlan), StopRequestType::Graceful);
         cb();
     }
 
@@ -701,7 +702,7 @@ TEST_F(QueryPlanTest, SkippedPipelineSetupDoesNotStartSources)
         EXPECT_TRUE(setups->skip(test.stages[pipeline]));
 
         absl::AnyInvocable<void()> cleanup;
-        std::tie(stopping, cleanup) = RunningQueryPlan::stop(std::move(runningQueryPlan));
+        std::tie(stopping, cleanup) = RunningQueryPlan::stop(std::move(runningQueryPlan), StopRequestType::Graceful);
         cleanup();
     }
 
