@@ -13,3 +13,6 @@
 find_package(benchmark REQUIRED)
 add_executable(exception-benchmark ExceptionBenchmark.cpp)
 target_link_libraries(exception-benchmark PRIVATE nes-common benchmark::benchmark)
+
+add_executable(sequence-range-benchmark SequenceRangeBenchmark.cpp)
+target_link_libraries(sequence-range-benchmark PRIVATE nes-common)
