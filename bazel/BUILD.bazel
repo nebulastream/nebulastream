@@ -1,0 +1,276 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Build settings, as the options of the CMake build, and the code that depends on them.
+
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag", "string_flag")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load(":build_info.bzl", "build_info_template")
+load(":nautilus_inlining.bzl", "exec_plugin", "llvm_pass_plugin")
+
+package(default_visibility = ["//visibility:public"])
+
+# Whether the tests run on Buildbarn, which has Firecracker VMs (--config=remote sets it): the Docker suites
+# (bazel/bats.bzl, bazel/conn_test.bzl) then run in a VM, else with the local Docker daemon, and load the runtime image.
+bool_flag(
+    name = "firecracker",
+    build_setting_default = False,
+)
+
+config_setting(
+    name = "firecracker_enabled",
+    flag_values = {":firecracker": "true"},
+)
+
+# NES_LOG_WITH_STACKTRACE: exceptions logged with a stack trace, as CMake's default. Resolving it reads the binary's
+# debug information, which can take seconds; the test plan turns it off (bazel/ci/test_plan.yaml).
+bool_flag(
+    name = "log_stacktrace",
+    build_setting_default = True,
+)
+
+config_setting(
+    name = "log_stacktrace_enabled",
+    flag_values = {":log_stacktrace": "true"},
+)
+
+LOG_LEVELS = ["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "LEVEL_NONE"]
+
+# NES_LOG_LEVEL: log calls below this level are compiled out.
+string_flag(
+    name = "log_level",
+    build_setting_default = "TRACE",
+    values = LOG_LEVELS,
+)
+
+# CMAKE_BUILD_TYPE, for the build info (the flags themselves are set by the configs in .bazelrc).
+string_flag(
+    name = "build_type",
+    build_setting_default = "Debug",
+    values = ["Debug", "RelWithDebInfo", "Release", "Benchmark"],
+)
+
+# NES_ENABLE_NAUTILUS_INLINING: nautilus' function inlining pass (bazel/nautilus_inlining.bzl). auto: without a
+# sanitizer; on: always, an error with a sanitizer; off: never.
+string_flag(
+    name = "nautilus_inlining",
+    build_setting_default = "auto",
+    values = ["auto", "on", "off"],
+)
+
+# The settings under which the pass applies (auto and on without a sanitizer), and those under which on is an error.
+[
+    config_setting(
+        name = "nautilus_inlining_" + name,
+        flag_values = {
+            ":nautilus_inlining": inlining,
+            ":sanitizer": sanitizer,
+        },
+    )
+    for name, inlining, sanitizer in [
+        ("auto", "auto", "none"),
+        ("on", "on", "none"),
+        ("on_address", "on", "address"),
+        ("on_undefined", "on", "undefined"),
+        ("on_thread", "on", "thread"),
+    ]
+]
+
+# The pass, built for the machine that runs the compile actions (they load it into clang).
+exec_plugin(
+    name = "nautilus_inlining_pass",
+    plugin = ":nautilus_inlining_pass_plugin",
+    visibility = ["//visibility:public"],
+)
+
+llvm_pass_plugin(
+    name = "nautilus_inlining_pass_plugin",
+    srcs = [
+        "@nautilus//:plugins/inlining/pass/FunctionInliningPass.cpp",
+        "@nautilus//:plugins/inlining/pass/InliningUtils.cpp",
+        # The pass uses ExtractGVPass, which the release's clang does not contain (it has only the LLVM code it uses).
+        # The same in 22.1.2 (clang) and in @llvm-raw's LLVM.
+        "@llvm-raw//:llvm/lib/Transforms/IPO/ExtractGV.cpp",
+    ],
+    hdrs = ["@nautilus//:plugins/inlining/pass/InliningUtils.hpp"],
+    tags = ["manual"],
+)
+
+config_setting(
+    name = "benchmark",
+    flag_values = {":build_type": "Benchmark"},
+)
+
+
+# Sanitizer, for the build info and the Rust toolchains with a sanitized standard library (bazel/rust; set by
+# --config=asan|tsan|ubsan in .bazelrc, with the compiler and linker flags).
+string_flag(
+    name = "sanitizer",
+    build_setting_default = "none",
+    scope = "target",
+    values = ["none", "address", "undefined", "thread"],
+)
+
+[
+    config_setting(
+        name = "log_level_" + level.lower(),
+        flag_values = {":log_level": level},
+    )
+    for level in LOG_LEVELS
+]
+
+# The compile definitions of the build settings, for every NebulaStream target. In the benchmark build also the CPU of
+# the machine that runs Bazel (bazel/native_cpu.bzl): .bazelrc passes the file to the compiler of NebulaStream's C++
+# files (--per_file_copt), and as an input of these compile actions here it is part of their cache keys. Third-party
+# code neither gets nor depends on it.
+cc_library(
+    name = "defines",
+    textual_hdrs = select({
+        ":benchmark": ["@native_cpu//:native_flags.inc"],
+        "//conditions:default": [],
+    }),
+    defines = select({
+        ":log_level_trace": ["NES_LOGLEVEL_TRACE"],
+        ":log_level_debug": ["NES_LOGLEVEL_DEBUG"],
+        ":log_level_info": ["NES_LOGLEVEL_INFO"],
+        ":log_level_warn": ["NES_LOGLEVEL_WARN"],
+        ":log_level_error": ["NES_LOGLEVEL_ERROR"],
+        ":log_level_level_none": ["NES_LOGLEVEL_NONE"],
+    }) + select({
+        ":log_stacktrace_enabled": ["NES_LOG_WITH_STACKTRACE"],
+        "//conditions:default": [],
+    }),
+)
+
+# BuildInfo.hpp (cmake/templates/BuildInfo.hpp.in): the settings, then the git commit and the time of the build.
+build_info_template(
+    name = "build_info_template",
+    build_type = ":build_type",
+    # The version of llvm.toolchain in MODULE.bazel.
+    compiler = "Clang 22.1.2",
+    log_level = ":log_level",
+    nautilus_inlining = ":nautilus_inlining",
+    sanitizer = ":sanitizer",
+    template = "//cmake:templates/BuildInfo.hpp.in",
+)
+
+genrule(
+    name = "build_info_header",
+    srcs = [":build_info_template"],
+    outs = ["generated/BuildInfo.hpp"],
+    cmd = """
+        commit=$$(sed -n 's/^STABLE_GIT_COMMIT //p' bazel-out/stable-status.txt 2>/dev/null || true)
+        timestamp=$$(sed -n 's/^BUILD_TIMESTAMP //p' bazel-out/volatile-status.txt 2>/dev/null || true)
+        sed -e "s|@NES_BUILD_GIT_SHA@@NES_BUILD_GIT_DIRTY@|$${commit:-unknown}|" \\
+            -e "s|@NES_BUILD_TIMESTAMP@|$$(date -u -d @$${timestamp:-0} '+%Y-%m-%d %H:%M:%S %z')|" $< > $@
+    """,
+    # Stamped (git commit, time) only with --stamp, as is Bazel's convention: otherwise the header is the same in every
+    # build, and the actions that depend on it come from the cache.
+    stamp = -1,
+)
+
+cc_library(
+    name = "build_info",
+    hdrs = [":build_info_header"],
+    strip_include_prefix = "generated",
+)
+
+# The files of the toolchain's links (llvm.toolchain in MODULE.bazel): mold with its runtime (bazel/mold.bzl), and LLVM's
+# runtimes of both targets (@llvm_distribution), for the toolchains on x86_64 and on aarch64 hosts.
+filegroup(
+    name = "linker_files",
+    srcs = [
+        "@llvm_distribution//:runtimes",
+        "@mold//:files",
+        "@mold_runtime//:sysroot",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "linker_files_aarch64",
+    srcs = [
+        "@llvm_distribution_aarch64//:runtimes",
+        "@mold_aarch64//:files",
+        "@mold_runtime_aarch64//:sysroot",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# Tools in binaries for x86_64 and aarch64 (MODULE.bazel), by the CPU of the configuration: of the target for what runs
+# with a test or under bazel run, of the execution platform for a tool of an action (cfg = "exec").
+[
+    alias(
+        name = name,
+        actual = select({
+            "@platforms//cpu:aarch64": aarch64,
+            "//conditions:default": x86_64,
+        }),
+        visibility = ["//visibility:public"],
+    )
+    for name, x86_64, aarch64 in [
+        ("llvm-symbolizer", "@llvm_distribution//:bin/llvm-symbolizer", "@llvm_distribution_aarch64//:bin/llvm-symbolizer"),
+        ("llvm-cov", "@llvm_distribution//:bin/llvm-cov", "@llvm_distribution_aarch64//:bin/llvm-cov"),
+        ("llvm-profdata", "@llvm_distribution//:bin/llvm-profdata", "@llvm_distribution_aarch64//:bin/llvm-profdata"),
+        ("clang-format", "@llvm_tools//:bin/clang-format", "@llvm_tools_aarch64//:bin/clang-format"),
+        ("clang-tidy", "@llvm_tools//:bin/clang-tidy", "@llvm_tools_aarch64//:bin/clang-tidy"),
+        ("clang-apply-replacements", "@llvm_tools//:bin/clang-apply-replacements", "@llvm_tools_aarch64//:bin/clang-apply-replacements"),
+        ("clang_builtin_headers", "@llvm_tools//:builtin_headers", "@llvm_tools_aarch64//:builtin_headers"),
+        ("llvm_headers", "@llvm_tools//:llvm_headers", "@llvm_tools_aarch64//:llvm_headers"),
+        ("libstdcxx_headers", "@libstdcxx_headers_x86_64//:sysroot", "@libstdcxx_headers_aarch64//:sysroot"),
+        ("jq", "@jq//file", "@jq_aarch64//file"),
+        ("yq", "@yq//file", "@yq_aarch64//file"),
+        ("uv", "@uv_linux_x86_64//:uv", "@uv_linux_aarch64//:uv"),
+        ("rustfmt", "@rustfmt_nightly-2026-10-14__x86_64-unknown-linux-gnu_tools//:rustfmt", "@rustfmt_nightly-2026-10-14__aarch64-unknown-linux-gnu_tools//:rustfmt"),
+        ("rustfmt_bin", "@rustfmt_nightly-2026-10-14__x86_64-unknown-linux-gnu_tools//:rustfmt_bin", "@rustfmt_nightly-2026-10-14__aarch64-unknown-linux-gnu_tools//:rustfmt_bin"),
+    ]
+]
+
+# Under TSan (the tests' TSan variants): the CI's suppressions in every binary, through TSan's hook __tsan_default_suppressions (instead of
+# TSAN_OPTIONS=suppressions=<file>, whose path depends on the working directory of the test). Linked by
+# //third_party/libcxx:runtime, which every link has.
+config_setting(
+    name = "tsan",
+    flag_values = {":sanitizer": "thread"},
+)
+
+genrule(
+    name = "tsan_suppressions_source",
+    srcs = ["//:.github/.env/tsan_suppressions.txt"],
+    outs = ["generated/tsan_suppressions.cpp"],
+    cmd = """{
+        echo 'extern "C" const char* __tsan_default_suppressions();'
+        echo 'extern "C" const char* __tsan_default_suppressions() { return R"NES_TSAN('
+        cat $<
+        echo ')NES_TSAN"; }'
+    } > $@""",
+)
+
+cc_library(
+    name = "tsan_suppressions",
+    srcs = [":tsan_suppressions_source"],
+    # Nothing calls the hook: TSan's runtime looks it up.
+    alwayslink = True,
+)
+
+# The runner of the systest targets (nes-systests/BUILD.bazel).
+exports_files([
+    "protoc_with_wkt.sh",
+    "run_pytest.py",
+    "coverage.sh",
+    "format.sh",
+    "in_vm.sh",
+    "run_bats.sh",
+    "run_systest.sh",
+    "bats_lib_linked.bash",
+])
