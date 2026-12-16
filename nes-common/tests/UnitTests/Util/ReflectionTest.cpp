@@ -350,16 +350,38 @@ TEST(ReflectionTest, BinaryStoreOperations)
     ASSERT_EXCEPTION_ERRORCODE(std::ignore = reader.read(99), ErrorCode::CannotDeserialize);
 }
 
+/// A shared blob is stored without a copy, once per buffer: equal bytes in another buffer get their own id.
+TEST(ReflectionTest, BinaryStoreSharesBlobsWithoutCopying)
+{
+    const auto store = std::make_shared<BinaryStore>();
+    const BlobWriter writer{.store = store};
+    const BlobReader reader{.store = store};
+
+    /// NOLINTNEXTLINE(modernize-avoid-c-arrays) dynamic byte buffer requires array form
+    const auto bytes = std::make_shared<std::byte[]>(3);
+    /// NOLINTNEXTLINE(modernize-avoid-c-arrays) dynamic byte buffer requires array form
+    const auto sameBytesElsewhere = std::make_shared<std::byte[]>(3);
+    const Blob blob{.bytes = bytes, .size = 3};
+
+    const auto id = writer.write(blob);
+    EXPECT_EQ(writer.write(blob), id);
+    EXPECT_EQ(store->size(), 1U);
+    EXPECT_EQ(reader.readShared(id).bytes, blob.bytes);
+
+    EXPECT_NE(writer.write(Blob{.bytes = sameBytesElsewhere, .size = 3}), id);
+    EXPECT_EQ(store->size(), 2U);
+}
+
 TEST(ReflectionTest, BlobReaderAndWriterRejectNullStore)
 {
-    SKIP_IF_TSAN();
-
     constexpr std::array<std::byte, 1> payload{std::byte{0x01}};
     const BlobWriter nullWriter{.store = nullptr};
     const BlobReader nullReader{.store = nullptr};
 
-    EXPECT_DEATH_DEBUG(std::ignore = nullWriter.write(payload), "");
-    EXPECT_DEATH_DEBUG(std::ignore = nullReader.read(0), "");
+    ASSERT_EXCEPTION_ERRORCODE(std::ignore = nullWriter.write(payload), ErrorCode::CannotSerialize);
+    ASSERT_EXCEPTION_ERRORCODE(std::ignore = nullWriter.write(Blob{}), ErrorCode::CannotSerialize);
+    ASSERT_EXCEPTION_ERRORCODE(std::ignore = nullReader.read(0), ErrorCode::CannotDeserialize);
+    ASSERT_EXCEPTION_ERRORCODE(std::ignore = nullReader.readShared(0), ErrorCode::CannotDeserialize);
 }
 
 ///NOLINTEND(bugprone-unchecked-optional-access, readability-magic-numbers)

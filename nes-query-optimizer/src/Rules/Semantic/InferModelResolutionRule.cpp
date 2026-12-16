@@ -16,9 +16,11 @@
 
 #include <ranges>
 #include <set>
+#include <string>
 #include <string_view>
 #include <typeindex>
 #include <typeinfo>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -35,6 +37,7 @@
 #include <Rules/Semantic/TypeInferenceRule.hpp>
 #include <Catalog.hpp>
 #include <ErrorHandling.hpp>
+#include <Model.hpp>
 #include <PlanRuleRegistry.hpp>
 
 namespace NES
@@ -43,18 +46,24 @@ namespace NES
 
 LogicalPlan InferModelResolutionRule::apply(const LogicalPlan& queryPlan) const
 {
+    /// Operators of one model share the resolved model, and with it its payload, so the plan carries the payload once.
+    std::unordered_map<std::string, RegisteredModel> resolved;
     PlanVisitor<> visitor{
-        [this](const LogicalOperator& op, std::vector<LogicalOperator> children) -> PlanVisitor<>::UpResult
+        [this, &resolved](const LogicalOperator& op, std::vector<LogicalOperator> children) -> PlanVisitor<>::UpResult
         {
             if (const auto inferModelName = op.tryGetAs<InferModelNameLogicalOperator>())
             {
-                const auto& modelName = inferModelName->get().getModelName();
+                const auto modelName = inferModelName->get().getModelName();
                 PRECONDITION(
                     std::ranges::size(children) == 1,
                     "Expected InferModelName Logical Operator to have one child, but has {}",
                     std::ranges::size(children));
-                return LogicalOperator{
-                    TypedLogicalOperator<InferModelLogicalOperator>{catalog->getModel(modelName), std::move(children.at(0))}};
+                auto model = resolved.find(modelName);
+                if (model == resolved.end())
+                {
+                    model = resolved.emplace(modelName, catalog->getModel(modelName)).first;
+                }
+                return LogicalOperator{TypedLogicalOperator<InferModelLogicalOperator>{model->second, std::move(children.at(0))}};
             }
             return op.withChildren(std::move(children));
         }};

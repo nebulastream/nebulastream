@@ -86,7 +86,7 @@ SerializableQueryPlan QueryPlanSerializationUtil::serializeQueryPlan(const Logic
         auto* entry = serializableQueryPlan.add_blobs();
         entry->set_id(id);
         /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) protobuf takes the bytes of a blob as const char*
-        entry->set_data(reinterpret_cast<const char*>(blob.data()), blob.size());
+        entry->set_data(reinterpret_cast<const char*>(blob.view().data()), blob.size);
     }
 
     /// Serialize the root operator ids
@@ -154,8 +154,7 @@ LogicalPlan QueryPlanSerializationUtil::deserializeQueryPlan(const SerializableQ
     const auto blobStore = std::make_shared<BinaryStore>();
     for (const auto& blob : serializedQueryPlan.blobs())
     {
-        const auto bytes = std::as_bytes(std::span{blob.data()});
-        blobStore->insert(blob.id(), std::vector<std::byte>{bytes.begin(), bytes.end()});
+        blobStore->insert(blob.id(), std::as_bytes(std::span{blob.data()}));
     }
     const auto reflectionContext = ReflectionContext{reflectedPlan, operatorMapping, BlobReader{blobStore}};
 

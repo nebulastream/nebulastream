@@ -85,6 +85,26 @@ TEST(ModelSerializationTest, ImportedModelRejectsMismatchedBlobAndBase64Contexts
         ErrorCode::CannotDeserialize);
 }
 
+/// Copies of a model share their blobs, and the models read back share one payload.
+TEST(ModelSerializationTest, CopiesOfAModelShareTheirBlobs)
+{
+    const auto original = makeSyntheticImportedModel();
+    const auto copy = original;
+    const auto store = std::make_shared<BinaryStore>();
+
+    const ReflectionContext writeContext{BlobWriter{.store = store}};
+    const auto reflectedOriginal = writeContext.reflect(original);
+    const auto reflectedCopy = writeContext.reflect(copy);
+    EXPECT_EQ(store->size(), 2U) << "graph and weights once";
+
+    const ReflectionContext readContext{BlobReader{.store = store}};
+    const auto restoredOriginal = readContext.unreflect<ImportedModel>(reflectedOriginal);
+    const auto restoredCopy = readContext.unreflect<ImportedModel>(reflectedCopy);
+    EXPECT_EQ(restoredOriginal, original);
+    EXPECT_EQ(restoredOriginal.getBackendModel().modelGraph.buffer, restoredCopy.getBackendModel().modelGraph.buffer);
+    EXPECT_EQ(restoredOriginal.getBackendModel().modelWeights.buffer, restoredCopy.getBackendModel().modelWeights.buffer);
+}
+
 /// NOLINTEND(readability-magic-numbers)
 
 }

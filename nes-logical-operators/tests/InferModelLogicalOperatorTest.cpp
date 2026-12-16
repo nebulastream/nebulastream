@@ -16,9 +16,11 @@
 
 #include <BaseUnitTest.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -37,14 +39,21 @@
 #include <Operators/InferModelLogicalOperator.hpp>
 #include <Operators/InferModelNameLogicalOperator.hpp>
 #include <Operators/LogicalOperator.hpp>
+#include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
+#include <Operators/UnionLogicalOperator.hpp>
+#include <Plans/LogicalPlan.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
+#include <Serialization/QueryPlanSerializationUtil.hpp>
+#include <Sinks/SinkConfigSchema.hpp>
+#include <Sinks/SinkDescriptor.hpp>
 #include <Sources/LogicalSource.hpp>
 #include <Sources/SourceConfigSchema.hpp>
 #include <Sources/SourceDescriptor.hpp>
 #include <Traits/TraitSet.hpp>
 #include <Util/PlanRenderer.hpp>
+#include <Util/Reflection.hpp>
 #include <ErrorHandling.hpp>
 #include <Model.hpp>
 
@@ -227,6 +236,118 @@ TEST_F(InferModelLogicalOperatorTest, NameVariantBasicProperties)
         const LogicalOperator wrapped{nameOp};
         (void)wrapped;
     });
+}
+
+/// A plan carries its model as bytes next to the operators, not inside the operator's JSON, and gets it back intact.
+TEST_F(InferModelLogicalOperatorTest, PlanCarriesTheModelPayloadNextToTheOperators)
+{
+    auto source = makeSourceWithSchema(
+        "src", Schema<UnqualifiedUnboundField, Ordered>{UnqualifiedUnboundField{Identifier::parse("in_0"), DataType::Type::FLOAT32}});
+    const auto op = TypedLogicalOperator<InferModelLogicalOperator>{defaultModel(), LogicalOperator{source}};
+    const Schema<UnqualifiedUnboundField, Ordered> sinkSchema{
+        UnqualifiedUnboundField{Identifier::parse("in_0"), DataType::Type::FLOAT32},
+        UnqualifiedUnboundField{Identifier::parse("prediction"), DataType::Type::FLOAT32}};
+    auto [generalConfig, resolvedSchema, pluginConfig, formatter]
+        = SinkConfigSchema::create(Identifier::parse("file"), Identifier::parse("CSV"))
+              .value()
+              .resolveConfigs(
+                  Schema<LiteralConfigValue, Ordered>{
+                      LiteralConfigValue{QualifiedIdentifier::parse("FILE_PATH"), "/dev/null"},
+                      LiteralConfigValue{QualifiedIdentifier::parse("HOST"), "localhost"},
+                      LiteralConfigValue{QualifiedIdentifier::parse("OUTPUT_FORMATTER.TYPE"), "CSV"}})
+              .value();
+    const auto sinkDescriptor = SinkDescriptor::createNamed(
+        INVALID_SINK_ID, Identifier::parse("sink"), sinkSchema, std::move(generalConfig), std::move(pluginConfig), std::move(formatter));
+    const auto sink = SinkLogicalOperator::create(sinkDescriptor).withChildrenUnsafe({LogicalOperator{op}});
+    const auto serialized = QueryPlanSerializationUtil::serializeQueryPlan(LogicalPlan{QueryId{1}, {sink->withInferredSchema()}});
+    const auto& sent = op->getModel().getImported().getBackendModel();
+    ASSERT_EQ(serialized.blobs_size(), 2) << "graph and weights";
+    EXPECT_EQ(serialized.blobs(0).data().size() + serialized.blobs(1).data().size(), sent.modelGraph.size + sent.modelWeights.size);
+
+    const auto catalogJson = rfl::json::write(*ReflectionContext{}.reflect(op->getModel()));
+    constexpr std::string_view graphKey = R"("modelGraph":")";
+    const auto graphKeyStart = catalogJson.find(graphKey);
+    ASSERT_NE(graphKeyStart, std::string::npos);
+    const auto graphStart = graphKeyStart + graphKey.size();
+    const auto graphBase64 = catalogJson.substr(graphStart, catalogJson.find('"', graphStart) - graphStart);
+    ASSERT_FALSE(graphBase64.empty());
+    for (const auto& reflectedOperator : serialized.reflectedoperators())
+    {
+        EXPECT_EQ(reflectedOperator.find(graphBase64), std::string::npos) << "the operator's JSON still carries the model as base64";
+    }
+
+    const auto restored = QueryPlanSerializationUtil::deserializeQueryPlan(serialized);
+    const auto inferModels = getOperatorByType<InferModelLogicalOperator>(restored);
+    ASSERT_EQ(inferModels.size(), 1U);
+    EXPECT_TRUE(inferModels[0]->getModel() == op->getModel());
+
+    auto missingPayload = serialized;
+    missingPayload.clear_blobs();
+    ASSERT_EXCEPTION_ERRORCODE((void)QueryPlanSerializationUtil::deserializeQueryPlan(missingPayload), ErrorCode::CannotDeserialize);
+}
+
+/// The operators of one model carry its payload once and share it after deserialization; another model gets its own.
+TEST_F(InferModelLogicalOperatorTest, PlanCarriesEachModelOnce)
+{
+    const Schema<UnqualifiedUnboundField, Ordered> sourceSchema{
+        UnqualifiedUnboundField{Identifier::parse("in_0"), DataType::Type::FLOAT32}};
+    const auto shared = defaultModel();
+    const auto other = loadModel(
+        "tiny_1_to_2.onnx",
+        sourceSchema,
+        Schema<UnqualifiedUnboundField, Ordered>{
+            UnqualifiedUnboundField{Identifier::parse("copy_0"), DataType::Type::FLOAT32},
+            UnqualifiedUnboundField{Identifier::parse("copy_1"), DataType::Type::FLOAT32}});
+    const auto left = TypedLogicalOperator<InferModelLogicalOperator>{shared, LogicalOperator{makeSourceWithSchema("left", sourceSchema)}};
+    const auto right
+        = TypedLogicalOperator<InferModelLogicalOperator>{shared, LogicalOperator{makeSourceWithSchema("right", sourceSchema)}};
+    const auto unionOp = UnionLogicalOperator::create(std::vector<LogicalOperator>{LogicalOperator{left}, LogicalOperator{right}});
+    const auto afterUnion = TypedLogicalOperator<InferModelLogicalOperator>{other, LogicalOperator{unionOp}};
+
+    const Schema<UnqualifiedUnboundField, Ordered> sinkSchema{
+        UnqualifiedUnboundField{Identifier::parse("in_0"), DataType::Type::FLOAT32},
+        UnqualifiedUnboundField{Identifier::parse("prediction"), DataType::Type::FLOAT32},
+        UnqualifiedUnboundField{Identifier::parse("copy_0"), DataType::Type::FLOAT32},
+        UnqualifiedUnboundField{Identifier::parse("copy_1"), DataType::Type::FLOAT32}};
+    auto [generalConfig, resolvedSchema, pluginConfig, formatter]
+        = SinkConfigSchema::create(Identifier::parse("file"), Identifier::parse("CSV"))
+              .value()
+              .resolveConfigs(
+                  Schema<LiteralConfigValue, Ordered>{
+                      LiteralConfigValue{QualifiedIdentifier::parse("FILE_PATH"), "/dev/null"},
+                      LiteralConfigValue{QualifiedIdentifier::parse("HOST"), "localhost"},
+                      LiteralConfigValue{QualifiedIdentifier::parse("OUTPUT_FORMATTER.TYPE"), "CSV"}})
+              .value();
+    const auto sinkDescriptor = SinkDescriptor::createNamed(
+        INVALID_SINK_ID, Identifier::parse("sink"), sinkSchema, std::move(generalConfig), std::move(pluginConfig), std::move(formatter));
+    const auto sink = SinkLogicalOperator::create(sinkDescriptor).withChildrenUnsafe({LogicalOperator{afterUnion}});
+    const auto serialized = QueryPlanSerializationUtil::serializeQueryPlan(LogicalPlan{QueryId{1}, {sink->withInferredSchema()}});
+    const auto blobBytes = std::ranges::fold_left(
+        serialized.blobs(), size_t{0}, [](const size_t sum, const auto& blob) { return sum + blob.data().size(); });
+    const auto& sharedPayload = shared.getImported().getBackendModel();
+    const auto& otherPayload = other.getImported().getBackendModel();
+    EXPECT_EQ(
+        blobBytes, sharedPayload.modelGraph.size + sharedPayload.modelWeights.size + otherPayload.modelGraph.size + otherPayload.modelWeights.size)
+        << "three operators, two models";
+
+    const auto restored = QueryPlanSerializationUtil::deserializeQueryPlan(serialized);
+    std::vector<RegisteredModel> restoredShared;
+    std::vector<RegisteredModel> restoredOther;
+    for (const auto& inferModel : getOperatorByType<InferModelLogicalOperator>(restored))
+    {
+        (inferModel->getModel().getName() == shared.getName() ? restoredShared : restoredOther).push_back(inferModel->getModel());
+    }
+    ASSERT_EQ(restoredShared.size(), 2U);
+    ASSERT_EQ(restoredOther.size(), 1U);
+    EXPECT_TRUE(restoredShared[0] == shared);
+    EXPECT_TRUE(restoredOther[0] == other);
+    EXPECT_EQ(
+        restoredShared[0].getImported().getBackendModel().modelGraph.buffer,
+        restoredShared[1].getImported().getBackendModel().modelGraph.buffer)
+        << "the operators of one model share its payload on the worker";
+    EXPECT_NE(
+        restoredShared[0].getImported().getBackendModel().modelGraph.buffer,
+        restoredOther[0].getImported().getBackendModel().modelGraph.buffer);
 }
 
 /// NOLINTEND(readability-magic-numbers, bugprone-unchecked-optional-access)
