@@ -28,7 +28,7 @@ logical:
 physical:
   - logical: mock_source
     host: host1:8080
-    parser_config:
+    input_formatter_config:
       type: CSV
     type: Generator
     source_config:

@@ -97,7 +97,7 @@ physical:
   - logical: lrb
     type: TCP
     host: localhost:8080
-    parser_config:
+    input_formatter_config:
       type: CSV
       tuple_delimiter: "\n"
       field_delimiter: ","
@@ -109,7 +109,7 @@ physical:
   - logical: lrb
     host: localhost:8080
     type: File
-    parser_config:
+    input_formatter_config:
       type: JSON
     source_config:
       file_path: lrb.json

@@ -212,7 +212,7 @@ logical_sources:
 physical_sources:
   - logical_source: stream
     host_addr: worker-1:8080
-    parser_config:
+    input_formatter_config:
       type: CSV
       field_delimiter: ","
     source_type: Generator
@@ -351,20 +351,20 @@ bad_setup() {
   [[ "$output" == *"expected one of"* ]]
 }
 
-@test "error: missing parser_config reports the missing formatter type" {
-  local f=$(bad_setup '/^physical:/,/^[a-z]/{/^    parser_config:/,/^    [a-z]/{/^    parser_config:/d;/^      /d;};}')
+@test "error: missing input_formatter_config reports the missing formatter type" {
+  local f=$(bad_setup '/^physical:/,/^[a-z]/{/^    input_formatter_config:/,/^    [a-z]/{/^    input_formatter_config:/d;/^      /d;};}')
   run $NES_CLI -s "$f" dump
   [ "$status" -eq 1 ]
   [[ "$output" == *"physical source for GENERATOR_SOURCE"* ]]
-  [[ "$output" == *"parser config must specify TYPE"* ]]
+  [[ "$output" == *"input formatter config must specify TYPE"* ]]
 }
 
-@test "error: wrong parser_config key reports the missing formatter type" {
+@test "error: wrong input_formatter_config key reports the missing formatter type" {
   local f=$(bad_setup 's/type: CSV/input_format: CSV/')
   run $NES_CLI -s "$f" dump
   [ "$status" -eq 1 ]
   [[ "$output" == *"physical source for GENERATOR_SOURCE"* ]]
-  [[ "$output" == *"parser config must specify TYPE"* ]]
+  [[ "$output" == *"input formatter config must specify TYPE"* ]]
 }
 
 @test "error: missing workers key is reported" {

@@ -74,7 +74,7 @@ pub(crate) mod ffi {
             internal: bool,
             source_type: &str,
             source_config_json: &str,
-            parser_config_json: &str,
+            input_formatter_config_json: &str,
             host_addr: &str,
         ) -> Result<RegisteredConnector>;
         fn create_anonymous_sink(
@@ -139,7 +139,10 @@ pub(crate) fn resolve_source(cx: &PlanningTransaction, name: &str) -> Result<Str
                 descriptor.insert("physicalSourceId".to_string(), json!(*source.id));
                 descriptor.insert("schema".to_string(), logical.schema.clone());
                 descriptor.insert("host".to_string(), json!(source.host_addr.to_string()));
-                descriptor.insert("inputFormatterDescriptor".to_string(), source.parser_config);
+                descriptor.insert(
+                    "inputFormatterDescriptor".to_string(),
+                    source.input_formatter_config,
+                );
                 descriptor.insert(
                     "logicalSourceName".to_string(),
                     json!(logical.name.to_sql()),
@@ -252,14 +255,14 @@ pub(crate) fn create_anonymous_source(
     internal: bool,
     source_type: &str,
     source_config_json: &str,
-    parser_config_json: &str,
+    input_formatter_config_json: &str,
     host_addr: &str,
 ) -> Result<ffi::RegisteredConnector, String> {
     cx.execute(async |txn| {
         let source = CreateAnonymousSource {
             source_type: source_type.parse()?,
             source_config: serde_json::from_str(source_config_json)?,
-            parser_config: serde_json::from_str(parser_config_json)?,
+            input_formatter_config: serde_json::from_str(input_formatter_config_json)?,
             host_addr: host_addr
                 .parse()
                 .map_err(|err| CodedError::new(ErrorCode::InvalidConfigParameter, err))?,

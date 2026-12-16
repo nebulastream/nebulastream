@@ -24,7 +24,7 @@ logical:
 physical:
   - logical: GENERATOR_SOURCE
     host: node3:8080
-    parser_config:
+    input_formatter_config:
       type: CSV
     type: Generator
     source_config:

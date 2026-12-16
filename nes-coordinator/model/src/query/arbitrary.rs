@@ -254,7 +254,7 @@ pub async fn setup_refs(db: &impl ConnectionTrait, req: &mut CreateQueryWithRefs
                 host_addr: host_addr.clone(),
                 source_type: req.connector_type.parse().unwrap(),
                 source_config: Default::default(),
-                parser_config: Default::default(),
+                input_formatter_config: Default::default(),
                 if_not_exists: false,
             };
             source.execute(db).await
@@ -262,7 +262,7 @@ pub async fn setup_refs(db: &impl ConnectionTrait, req: &mut CreateQueryWithRefs
             let source = CreateAnonymousSource {
                 source_type: req.connector_type.parse().unwrap(),
                 source_config: Default::default(),
-                parser_config: Default::default(),
+                input_formatter_config: Default::default(),
                 host_addr: host_addr.clone(),
                 internal,
             };

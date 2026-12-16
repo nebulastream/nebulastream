@@ -50,7 +50,7 @@ pub(crate) mod ffi {
 
     struct ResolvedSourceConfig {
         source_config: String,
-        parser_config: String,
+        input_formatter_config: String,
     }
 
     enum CatalogBackend {
@@ -125,7 +125,7 @@ pub(crate) mod ffi {
             source_type: &str,
             host: &str,
             source_config: &str,
-            parser_config: &str,
+            input_formatter_config: &str,
         ) -> Result<ResolvedSourceConfig>;
         fn resolve_setup_sink(
             sink_type: &str,

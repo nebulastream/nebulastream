@@ -39,7 +39,7 @@ setup() {
 
   # In a schema, the data type [3,true] is a nullable UINT64.
   assert_json_contains '{"command":"CREATE LOGICAL SOURCE","rows":[{"name":"ENDLESS","schema":[{"name":"TS","dataType":[3,true]}]}]}' "$(echo "$results" | jq '.[0]')"
-  assert_json_contains '{"command":"CREATE PHYSICAL SOURCE","rows":[{"logical_source":"ENDLESS","host_addr":"localhost:8080","source_type":"GENERATOR","parser_config":{"inputFormatterType":"CSV"}}]}' "$(echo "$results" | jq '.[1]')"
+  assert_json_contains '{"command":"CREATE PHYSICAL SOURCE","rows":[{"logical_source":"ENDLESS","host_addr":"localhost:8080","source_type":"GENERATOR","input_formatter_config":{"inputFormatterType":"CSV"}}]}' "$(echo "$results" | jq '.[1]')"
   assert_json_contains '{"command":"CREATE SINK","rows":[{"name":"SOMESINK","host_addr":"localhost:8080","sink_type":"FILE","schema":[{"name":"TS","dataType":[3,true]}]}]}' "$(echo "$results" | jq '.[2]')"
   assert_json_equal '{"command":"SHOW QUERIES","rows":[]}' "$(echo "$results" | jq '.[3] | {command, rows}')"
 

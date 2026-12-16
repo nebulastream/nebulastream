@@ -77,7 +77,7 @@ logical:
 physical:
   - logical: GENERATOR_SOURCE
     host: localhost:8080
-    parser_config:
+    input_formatter_config:
       type: CSV
       field_delimiter: ","
     type: Generator
