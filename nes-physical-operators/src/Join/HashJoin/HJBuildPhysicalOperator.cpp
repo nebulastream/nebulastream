@@ -100,24 +100,9 @@ void HJBuildPhysicalOperator::execute(ExecutionContext& ctx, Record& record) con
                         uint32_t* valueMemArea,
                         AbstractBufferProvider* bufferProvider,
                         const uint64_t tupleSize,
-                        const uint64_t pageSize,
-                        const bool inlineRecords) -> void
+                        const uint64_t pageSize) -> void
                     {
-                        TupleBuffer pagedVectorBuffer;
-                        if (inlineRecords)
-                        {
-                            /// A pooled main buffer, whose space behind the header stores the first records of the key.
-                            pagedVectorBuffer = bufferProvider->getBufferBlocking();
-                        }
-                        else if (auto unpooledBuffer = bufferProvider->getUnpooledBuffer(PagedVector::getMainBufferSize()))
-                        {
-                            pagedVectorBuffer = unpooledBuffer.value();
-                        }
-                        else
-                        {
-                            throw BufferAllocationFailure("No unpooled TupleBuffer available for chained hash map entry's paged vector!");
-                        }
-                        PagedVector::init(pagedVectorBuffer, pageSize, tupleSize, inlineRecords);
+                        auto pagedVectorBuffer = PagedVector::allocate(*bufferProvider, {.pageSize = pageSize, .tupleSize = tupleSize});
                         auto childIndex = hashMapBuf->storeChildBuffer(pagedVectorBuffer);
                         *valueMemArea = childIndex.getRawValue();
                     },
@@ -125,8 +110,7 @@ void HJBuildPhysicalOperator::execute(ExecutionContext& ctx, Record& record) con
                     static_cast<nautilus::val<uint32_t*>>(state),
                     ctx.pipelineMemoryProvider.bufferProvider,
                     tupleSize,
-                    pageSize,
-                    nautilus::val<bool>(inlineRecords));
+                    pageSize);
             },
             ctx.pipelineMemoryProvider.bufferProvider);
 
@@ -148,13 +132,11 @@ HJBuildPhysicalOperator::HJBuildPhysicalOperator(
     std::shared_ptr<PagedVectorTupleLayout> tupleLayout,
     ChainedHashMapConfig hashMapConfig,
     std::vector<PhysicalFunction> keyFunctions,
-    std::unique_ptr<SliceStoreRef> sliceStoreRef,
-    const bool inlineRecords)
+    std::unique_ptr<SliceStoreRef> sliceStoreRef)
     : StreamJoinBuildPhysicalOperator{
           operatorHandlerId, joinBuildSide, std::move(timeFunction), std::move(tupleLayout), std::move(sliceStoreRef)}
     , hashMapConfig(std::move(hashMapConfig))
     , keyFunctions(std::move(keyFunctions))
-    , inlineRecords(inlineRecords)
 {
 }
 

@@ -40,11 +40,7 @@ namespace NES::TestUtils
 
 /// NOLINTBEGIN(bugprone-unchecked-optional-access, performance-unnecessary-value-param)
 TestablePagedVector::TestablePagedVector(
-    const std::vector<DataType>& fieldTypes,
-    AbstractBufferProvider& bufferManager,
-    EngineMode mode,
-    uint64_t pageBufferSize,
-    const bool inlineRecords)
+    const std::vector<DataType>& fieldTypes, AbstractBufferProvider& bufferManager, EngineMode mode, uint64_t pageBufferSize)
     : dataTypes(fieldTypes), bufferManager(bufferManager)
 {
     const auto schema = createSchemaFromDataTypes(dataTypes);
@@ -57,9 +53,7 @@ TestablePagedVector::TestablePagedVector(
     options.setOption("mlir.enableMultithreading", false);
     engine = std::make_unique<nautilus::engine::NautilusEngine>(makeEngine(mode));
 
-    pagedVector
-        = inlineRecords ? bufferManager.getBufferBlocking() : bufferManager.getUnpooledBuffer(PagedVector::getMainBufferSize()).value();
-    PagedVector::init(pagedVector, pageBufferSize, getSizeInBytes(layout->getSchema()), inlineRecords);
+    pagedVector = PagedVector::allocate(bufferManager, {.pageSize = pageBufferSize, .tupleSize = getSizeInBytes(layout->getSchema())});
 
     pushbackFn.emplace(engine->registerFunction(
         std::function(
