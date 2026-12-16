@@ -81,8 +81,8 @@ setup_file() {
 
   # Build Docker images with unique tags to avoid collisions when test suites run in parallel
   echo "[setup_file] building worker and CLI images..." >&2
-  nes_build_runtime_image WORKER_IMAGE nes-worker-cli-test "$NEBULASTREAM" nes-single-node-worker
-  nes_build_app_image CLI_IMAGE nes-cli-image "$NES_CLI" nes-cli
+  nes_build_test_image WORKER_IMAGE nes-worker-cli-test "$NEBULASTREAM" nes-single-node-worker
+  nes_build_test_image CLI_IMAGE nes-cli-image "$NES_CLI" nes-cli
 
   # Print environment info for debugging
   echo "# Using NES_CLI: $NES_CLI" >&3
