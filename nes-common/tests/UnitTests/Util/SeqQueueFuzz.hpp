@@ -147,13 +147,14 @@ struct Record
     bool advanced;
 };
 
-/// Runs one fuzz case. Returns an error message, or nothing if the oracle accepts the run.
-template <uint64_t Capacity>
-std::optional<std::string> runCase(const Config& config)
+/// Runs one fuzz case on a queue of type Queue (any type with emplace(SequenceData, uint64_t) and getCurrentValue()).
+/// Returns an error message, or nothing if the oracle accepts the run.
+template <class Queue>
+std::optional<std::string> runCaseOn(const Config& config)
 {
     const auto inputs = makeInputs(config);
     FuzzInterleave::intensity = config.intensity;
-    NonBlockingMonotonicSeqQueue<uint64_t, Capacity, FuzzInterleave> queue;
+    Queue queue;
     std::atomic<size_t> next{0};
     std::atomic<uint64_t> ticket{0};
     std::vector<std::vector<Record>> logs(config.threads);
@@ -323,11 +324,10 @@ std::optional<std::string> runCase(const Config& config)
     return std::nullopt;
 }
 
-/// The fuzz cases: small rings force slot reuse and the overflow path.
-template <uint64_t Capacity>
-std::optional<std::string> runSuite(uint64_t seed)
+/// The fuzz cases of one seed: monotonic and random timestamps, chunks, disorder, late sequence numbers, round barriers.
+inline std::vector<Config> suiteConfigs(uint64_t seed)
 {
-    const std::vector<Config> configs = {
+    return {
         {.seed = seed, .sequences = 3000, .maxChunks = 1, .disorder = 8, .threads = 2},
         {.seed = seed, .sequences = 2000, .maxChunks = 4, .disorder = 64, .threads = 4},
         {.seed = seed, .sequences = 2000, .maxChunks = 3, .disorder = 512, .threads = 3, .intensity = 200},
@@ -337,14 +337,28 @@ std::optional<std::string> runSuite(uint64_t seed)
         {.seed = seed, .sequences = 1500, .maxChunks = 1, .disorder = 6, .threads = 2, .intensity = 300, .roundSize = 3},
         {.seed = seed, .sequences = 1000, .maxChunks = 3, .disorder = 12, .monotonicValues = false, .threads = 3, .roundSize = 5},
     };
+}
+
+/// Runs the fuzz cases on Queue; `name` prefixes the error message.
+template <class Queue>
+std::optional<std::string> runSuiteOn(uint64_t seed, const std::string& name)
+{
+    const auto configs = suiteConfigs(seed);
     for (const auto& config : configs)
     {
-        if (auto error = runCase<Capacity>(config))
+        if (auto error = runCaseOn<Queue>(config))
         {
-            return "capacity " + std::to_string(Capacity) + ": " + *error;
+            return name + ": " + *error;
         }
     }
     return std::nullopt;
+}
+
+/// The ring queue with interleave points. Small rings force slot reuse and the overflow path.
+template <uint64_t Capacity>
+std::optional<std::string> runSuite(uint64_t seed)
+{
+    return runSuiteOn<NonBlockingMonotonicSeqQueue<uint64_t, Capacity, FuzzInterleave>>(seed, "capacity " + std::to_string(Capacity));
 }
 
 }

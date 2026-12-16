@@ -39,3 +39,8 @@ add_nes_test(chunk-collector-test
 add_executable(monotonic-seq-queue-benchmark ${PROJECT_SOURCE_DIR}/nes-common/benchmarks/MonotonicSeqQueueBenchmark.cpp)
 target_include_directories(monotonic-seq-queue-benchmark PRIVATE ${PROJECT_SOURCE_DIR}/nes-common/benchmarks)
 target_link_libraries(monotonic-seq-queue-benchmark PRIVATE nes-common)
+
+# Not a ctest test: runs the fuzz oracle on the queue of main, of PR 2639 and on the ring (run by hand).
+add_executable(queue-fuzz-compare ${PROJECT_SOURCE_DIR}/nes-common/benchmarks/QueueFuzzCompare.cpp)
+target_include_directories(queue-fuzz-compare PRIVATE ${PROJECT_SOURCE_DIR}/nes-common/benchmarks ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(queue-fuzz-compare PRIVATE nes-common)
