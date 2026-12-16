@@ -12,10 +12,6 @@
     limitations under the License.
 */
 
-/// These tests cover behaviour that the end-to-end systests cannot observe: value equality (used by the
-/// optimizer), the reflection round-trip, and the textual explain() form. Execution results, type inference,
-/// and argument validation are exercised by nes-systests/function/Conditional.test instead.
-
 #include <memory>
 #include <string>
 
@@ -26,12 +22,19 @@
 #include <Functions/ConditionalLogicalFunction.hpp>
 #include <Functions/ConstantValueLogicalFunction.hpp>
 #include <Functions/LogicalFunction.hpp>
+#include <Functions/UnboundFieldAccessLogicalFunction.hpp>
+#include <Identifiers/Identifier.hpp>
+#include <Operators/Sources/SourceNameLogicalOperator.hpp>
+#include <Schema/Field.hpp>
+#include <Schema/Schema.hpp>
+#include <Schema/SchemaFwd.hpp>
 #include <Serialization/LogicalFunctionReflection.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/Reflection.hpp>
 #include <Util/Reflection/SharedPointerDeserializationState.hpp>
 #include <Util/Reflection/SharedPointerSerializationState.hpp>
 #include <BaseUnitTest.hpp>
+#include <ErrorHandling.hpp>
 
 namespace NES
 {
@@ -41,6 +44,54 @@ LogicalFunction constant(const DataType::Type type, const std::string& value)
 {
     return ConstantValueLogicalFunction{DataTypeProvider::provideDataType(type), value};
 }
+}
+
+TEST(ConditionalLogicalFunctionTest, InferDataTypeSimpleTwoWay)
+{
+    const auto source = SourceNameLogicalOperator::create(Identifier::parse("stream"));
+    const auto flag = Identifier::parse("flag");
+    const auto value = Identifier::parse("value");
+    const auto type = DataTypeProvider::provideDataType(DataType::Type::INT32);
+    const Schema<Field, Unordered> schema{
+        Field{source, flag, DataTypeProvider::provideDataType(DataType::Type::BOOLEAN)}, Field{source, value, type}};
+    const ConditionalLogicalFunction function{
+        {UnboundFieldAccessLogicalFunction{flag}, UnboundFieldAccessLogicalFunction{value}, constant(DataType::Type::INT32, "0")}};
+    const auto inferred = function.withInferredDataType(schema);
+    EXPECT_EQ(inferred.getType(), "Conditional");
+    EXPECT_EQ(inferred.getDataType(), type);
+}
+
+TEST(ConditionalLogicalFunctionTest, InferDataTypeMultiBranch)
+{
+    const ConditionalLogicalFunction function{
+        {constant(DataType::Type::BOOLEAN, "true"),
+         constant(DataType::Type::VARSIZED, "A"),
+         constant(DataType::Type::BOOLEAN, "false"),
+         constant(DataType::Type::VARSIZED, "B"),
+         constant(DataType::Type::VARSIZED, "C")}};
+    const auto inferred = function.withInferredDataType({});
+    EXPECT_TRUE(inferred.getDataType().isType(DataType::Type::VARSIZED));
+}
+
+TEST(ConditionalLogicalFunctionTest, InferDataTypeFromDefault)
+{
+    const auto fallback = constant(DataType::Type::FLOAT32, "0.0");
+    const ConditionalLogicalFunction function{
+        {constant(DataType::Type::BOOLEAN, "true"), constant(DataType::Type::FLOAT32, "1.5"), fallback}};
+    EXPECT_EQ(function.withInferredDataType({}).getDataType(), fallback.getDataType());
+}
+
+TEST(ConditionalLogicalFunctionTest, RejectsEvenNumberOfChildren)
+{
+    const LogicalFunctionRegistryArguments arguments{
+        .children = {constant(DataType::Type::BOOLEAN, "true"), constant(DataType::Type::VARSIZED, "yes")}};
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(ConditionalLogicalFunction::createConditional(arguments)), ErrorCode::CannotDeserialize);
+}
+
+TEST(ConditionalLogicalFunctionTest, RejectsTooFewChildren)
+{
+    const LogicalFunctionRegistryArguments arguments{.children = {constant(DataType::Type::VARSIZED, "x")}};
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(ConditionalLogicalFunction::createConditional(arguments)), ErrorCode::CannotDeserialize);
 }
 
 /// A multi-branch function survives a reflection round-trip unchanged.

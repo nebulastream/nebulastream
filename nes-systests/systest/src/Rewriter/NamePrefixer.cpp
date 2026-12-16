@@ -260,6 +260,10 @@ void prefixNames(const SqlParse& parse, antlr4::TokenStreamRewriter& rewriter, c
     {
         prefixParts(source->multipartIdentifier());
     }
+    for (const auto* input : findAll<AntlrSQLParser::DeltaInputContext>(parse.tree()))
+    {
+        prefix(input->source);
+    }
     for (const auto* inference : findAll<AntlrSQLParser::ModelInferenceSourceContext>(parse.tree()))
     {
         prefix(inference->modelName);

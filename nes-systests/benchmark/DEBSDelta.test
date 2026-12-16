@@ -11,11 +11,11 @@ CREATE PHYSICAL SOURCE FOR windTurbines TYPE File;
 ATTACH FILE large/debs/WIND_TURBINES_TOPIC_5M.csv
 
 CREATE SINK solarDeltaChecksum(deltaPower FLOAT64) TYPE Checksum;
-CREATE SINK solarDeltaTimestampChecksum(solarPanels.timestamp UINT64, deltaPower FLOAT64) TYPE Checksum;
+CREATE SINK solarDeltaTimestampChecksum(timestamp UINT64, deltaPower FLOAT64) TYPE Checksum;
 CREATE SINK windDeltaChecksum(deltaPower FLOAT64) TYPE Checksum;
 CREATE SINK filteredDeltaChecksum(deltaPower FLOAT64) TYPE Checksum;
-CREATE SINK deltaWindowChecksum(solarPanels.start UINT64, solarPanels.end UINT64, solarPanels.groupId INT32, sumDelta FLOAT64) TYPE Checksum;
-CREATE SINK deltaFilterWindowChecksum(solarPanels.start UINT64, solarPanels.end UINT64, sumDelta FLOAT64) TYPE Checksum;
+CREATE SINK deltaWindowChecksum(start UINT64 NOT NULL, end UINT64 NOT NULL, groupId INT32, sumDelta FLOAT64) TYPE Checksum;
+CREATE SINK deltaFilterWindowChecksum(start UINT64 NOT NULL, end UINT64 NOT NULL, sumDelta FLOAT64) TYPE Checksum;
 
 # Query 1 - Simple delta on solar panel produced power (~42.7M tuples)
 SELECT deltaPower FROM DELTA(solarPanels, producedPower AS deltaPower) INTO solarDeltaChecksum;

@@ -35,7 +35,7 @@ class DeltaOperatorHandler final : public OperatorHandler
 public:
     DeltaOperatorHandler(size_t deltaFieldsEntrySize, size_t fullRecordEntrySize);
 
-    void start(PipelineExecutionContext& pipelineExecutionContext, uint32_t localStateVariableId) override;
+    void start(PipelineExecutionContext& pipelineExecutionContext) override;
     void stop(QueryTerminationType terminationType, PipelineExecutionContext& pipelineExecutionContext) override;
 
     /// Attempts to load the predecessor buffer's last delta field values.
@@ -62,8 +62,8 @@ private:
     };
 
     folly::Synchronized<HandlerState> state;
-    [[maybe_unused]] size_t deltaFieldsEntrySize;
-    [[maybe_unused]] size_t fullRecordEntrySize;
+    size_t deltaFieldsEntrySize;
+    size_t fullRecordEntrySize;
 };
 
 }

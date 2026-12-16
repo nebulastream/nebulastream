@@ -16,26 +16,33 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <ranges>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 #include <DataTypes/DataType.hpp>
-#include <DataTypes/Schema.hpp>
+#include <DataTypes/UnboundField.hpp>
 #include <Functions/FieldAccessPhysicalFunction.hpp>
 #include <Functions/PhysicalFunction.hpp>
+#include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
-#include <Nautilus/Interface/BufferRef/LowerSchemaProvider.hpp>
+#include <Identifiers/QualifiedIdentifier.hpp>
+#include <Interface/BufferRef/LowerSchemaProvider.hpp>
 #include <Pipelines/CompiledExecutablePipelineStage.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/BufferManager.hpp>
 #include <Runtime/Execution/OperatorHandler.hpp>
 #include <Runtime/TupleBuffer.hpp>
+#include <Schema/Schema.hpp>
+#include <Schema/SchemaFwd.hpp>
 #include <Sequencing/SequenceData.hpp>
 #include <Util/Logger/LogLevel.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
 #include <gtest/gtest.h>
 #include <BaseUnitTest.hpp>
+#include <DataStructureTestUtils.hpp>
 #include <DeltaOperatorHandler.hpp>
 #include <DeltaPhysicalOperator.hpp>
 #include <EmitOperatorHandler.hpp>
@@ -62,19 +69,13 @@ class DeltaPhysicalOperatorTest : public Testing::BaseUnitTest, public ::testing
 
         TupleBuffer allocateTupleBuffer() override { return bufferManager->getBufferBlocking(); }
 
-        TupleBuffer& pinBuffer(TupleBuffer&& tupleBuffer) override
-        {
-            pinnedBuffers.push_back(std::move(tupleBuffer));
-            return pinnedBuffers.back();
-        }
-
         [[nodiscard]] WorkerThreadId getWorkerThreadId() const override { return INITIAL<WorkerThreadId>; }
 
         [[nodiscard]] uint64_t getNumberOfWorkerThreads() const override { return 1; }
 
         [[nodiscard]] std::shared_ptr<AbstractBufferProvider> getBufferManager() const override { return bufferManager; }
 
-        [[nodiscard]] PipelineId getPipelineId() const override { return PipelineId(1); }
+        [[nodiscard]] PipelineId getPipelineId() const override { return PipelineId{1}; }
 
         std::unordered_map<OperatorHandlerId, std::shared_ptr<OperatorHandler>>& getOperatorHandlers() override
         {
@@ -91,7 +92,6 @@ class DeltaPhysicalOperatorTest : public Testing::BaseUnitTest, public ::testing
         void repeatTask(const TupleBuffer&, std::chrono::milliseconds) override { INVARIANT(false, "This function should not be called"); }
 
         std::vector<TupleBuffer> emittedBuffers;
-        std::vector<TupleBuffer> pinnedBuffers;
         std::shared_ptr<BufferManager> bufferManager;
         std::unordered_map<OperatorHandlerId, std::shared_ptr<OperatorHandler>>* operatorHandlers = nullptr;
     };
@@ -110,7 +110,7 @@ public:
         size_t fullRecordEntrySize;
     };
 
-    static DeltaLayoutInfo buildLayoutInfo(const std::vector<PhysicalDeltaExpression>& deltaExprs, const Schema& inputSchema)
+    static DeltaLayoutInfo buildLayoutInfo(const std::vector<PhysicalDeltaExpression>& deltaExprs, const Testing::TestSchema& inputSchema)
     {
         DeltaLayoutInfo info{};
         for (const auto& expr : deltaExprs)
@@ -118,10 +118,10 @@ public:
             info.deltaFieldLayout.push_back({expr.targetField, expr.targetDataType});
             info.deltaFieldsEntrySize += expr.targetDataType.getSizeInBytesWithoutNull();
         }
-        for (const auto& field : inputSchema.getFields())
+        for (const auto& field : inputSchema)
         {
-            info.fullRecordLayout.push_back({field.name, field.dataType});
-            info.fullRecordEntrySize += field.dataType.getSizeInBytesWithoutNull();
+            info.fullRecordLayout.push_back({field.getFullyQualifiedName(), field.getDataType()});
+            info.fullRecordEntrySize += field.getDataType().getSizeInBytesWithoutNull();
         }
         return info;
     }
@@ -129,47 +129,49 @@ public:
     /// Creates and executes a Scan -> Delta -> Emit pipeline over multiple input buffers.
     /// Returns the emitted output buffers.
     std::vector<TupleBuffer> runPipeline(
-        const Schema& inputSchema,
-        const Schema& outputSchema,
+        const Testing::TestSchema& inputSchema,
+        const Testing::TestSchema& outputSchema,
         std::vector<PhysicalDeltaExpression> deltaExprs,
-        std::vector<TupleBuffer>& inputBuffers)
+        const std::vector<TupleBuffer>& inputBuffers)
     {
         const auto isCompiled = GetParam();
-        auto emitHandlerId = getNextOperatorHandlerId();
-        auto deltaHandlerId = getNextOperatorHandlerId();
+        const auto emitHandlerId = getNextOperatorHandlerId();
+        const auto deltaHandlerId = getNextOperatorHandlerId();
 
         auto layoutInfo = buildLayoutInfo(deltaExprs, inputSchema);
-        auto deltaHandler = std::make_shared<DeltaOperatorHandler>(layoutInfo.deltaFieldsEntrySize, layoutInfo.fullRecordEntrySize);
+        const auto deltaHandler = std::make_shared<DeltaOperatorHandler>(layoutInfo.deltaFieldsEntrySize, layoutInfo.fullRecordEntrySize);
 
-        auto scanBufRef = LowerSchemaProvider::lowerSchema(BufferSize, inputSchema, MemoryLayoutType::ROW_LAYOUT);
+        const auto scanBufRef = LowerSchemaProvider::lowerSchema(BufferSize, inputSchema, MemoryLayoutType::ROW_LAYOUT);
         auto emitBufRef = LowerSchemaProvider::lowerSchema(BufferSize, outputSchema, MemoryLayoutType::ROW_LAYOUT);
 
-        auto emitOp = EmitPhysicalOperator(emitHandlerId, std::move(emitBufRef));
-        auto deltaOp = DeltaPhysicalOperator(
+        const EmitPhysicalOperator emitOp{emitHandlerId, std::move(emitBufRef)};
+        DeltaPhysicalOperator deltaOp{
             std::move(deltaExprs),
             deltaHandlerId,
             std::move(layoutInfo.deltaFieldLayout),
             layoutInfo.deltaFieldsEntrySize,
             std::move(layoutInfo.fullRecordLayout),
-            layoutInfo.fullRecordEntrySize);
-        deltaOp.setChild(PhysicalOperator(emitOp));
+            layoutInfo.fullRecordEntrySize};
+        deltaOp.setChild(PhysicalOperator{emitOp});
 
-        auto scanOp = ScanPhysicalOperator(scanBufRef, inputSchema.getFieldNames());
-        scanOp.setChild(PhysicalOperator(deltaOp));
+        const auto inputFields = inputSchema
+            | std::views::transform([](const auto& field) -> QualifiedIdentifier { return field.getFullyQualifiedName(); })
+            | std::ranges::to<std::vector>();
+        ScanPhysicalOperator scanOp{scanBufRef, inputFields};
+        scanOp.setChild(PhysicalOperator{deltaOp});
 
-        auto pipeline = std::make_shared<Pipeline>(PhysicalOperator(scanOp));
+        const auto pipeline = std::make_shared<Pipeline>(PhysicalOperator{scanOp});
         pipeline->getOperatorHandlers().emplace(emitHandlerId, std::make_shared<EmitOperatorHandler>());
         pipeline->getOperatorHandlers().emplace(deltaHandlerId, deltaHandler);
 
         auto options = nautilus::engine::Options{};
         options.setOption("engine.Compilation", isCompiled);
-        options.setOption("engine.demangleFunctionNames", true);
-        options.setOption("dump.all", true);
-        auto compiledStage = std::make_shared<CompiledExecutablePipelineStage>(pipeline, pipeline->getOperatorHandlers(), options);
+        options.setOption("engine.backend", std::string{"mlir"});
+        const auto compiledStage = std::make_shared<CompiledExecutablePipelineStage>(pipeline, pipeline->getOperatorHandlers(), options);
 
         MockedPipelineContext pec{bm};
         compiledStage->start(pec);
-        for (auto& buffer : inputBuffers)
+        for (const auto& buffer : inputBuffers)
         {
             compiledStage->execute(buffer, pec);
         }
@@ -180,24 +182,27 @@ public:
 
     /// Single-buffer convenience overload.
     std::vector<TupleBuffer> runPipeline(
-        const Schema& inputSchema, const Schema& outputSchema, std::vector<PhysicalDeltaExpression> deltaExprs, TupleBuffer& inputBuffer)
+        const Testing::TestSchema& inputSchema,
+        const Testing::TestSchema& outputSchema,
+        std::vector<PhysicalDeltaExpression> deltaExprs,
+        const TupleBuffer& inputBuffer)
     {
-        std::vector<TupleBuffer> buffers{inputBuffer};
+        const std::vector<TupleBuffer> buffers{inputBuffer};
         return runPipeline(inputSchema, outputSchema, std::move(deltaExprs), buffers);
     }
 
     /// Prepares an input TupleBuffer with sequence metadata.
-    TupleBuffer createInputBuffer(SequenceNumber seqNum = SequenceNumber(SequenceNumber::INITIAL))
+    TupleBuffer createInputBuffer(SequenceNumber seqNum = SequenceNumber{SequenceNumber::INITIAL})
     {
         auto buffer = bm->getBufferBlocking();
         buffer.setSequenceNumber(seqNum);
-        buffer.setChunkNumber(ChunkNumber(ChunkNumber::INITIAL));
+        buffer.setChunkNumber(ChunkNumber{ChunkNumber::INITIAL});
         buffer.setLastChunk(true);
         return buffer;
     }
 
     static constexpr size_t BufferSize = 4096;
-    std::shared_ptr<BufferManager> bm = BufferManager::create(BufferSize, 100);
+    std::shared_ptr<BufferManager> bm = TestUtils::createBufferManager(BufferSize, 100);
 };
 
 INSTANTIATE_TEST_SUITE_P(Compilation, DeltaPhysicalOperatorTest, ::testing::Values(false, true));
@@ -205,15 +210,20 @@ INSTANTIATE_TEST_SUITE_P(Compilation, DeltaPhysicalOperatorTest, ::testing::Valu
 /// A single record should be dropped because there is no previous value.
 TEST_P(DeltaPhysicalOperatorTest, SingleRecordDropped)
 {
-    auto schema = Schema{}.addField("value", DataType::Type::INT64);
-    Testing::TestTupleBuffer ttb(schema);
+    const Testing::TestSchema schema{UnqualifiedUnboundField{Identifier::parse("value"), DataType::Type::INT64}};
+    Testing::TestTupleBuffer ttb{schema};
 
     auto inputBuffer = createInputBuffer();
     auto inputView = ttb.open(inputBuffer);
     inputView.append(10);
 
     auto results = runPipeline(
-        schema, schema, {{PhysicalFunction(FieldAccessPhysicalFunction("value")), "value", {DataType::Type::INT64, DataType::NULLABLE::NOT_NULLABLE}}}, inputBuffer);
+        schema,
+        schema,
+        {{FieldAccessPhysicalFunction{QualifiedIdentifier::parse("value")},
+          QualifiedIdentifier::parse("value"),
+          {DataType::Type::INT64, DataType::NULLABLE::NOT_NULLABLE}}},
+        inputBuffer);
 
     ASSERT_EQ(results.size(), 1u);
     EXPECT_EQ(results[0].getNumberOfTuples(), 0u);
@@ -222,8 +232,8 @@ TEST_P(DeltaPhysicalOperatorTest, SingleRecordDropped)
 /// Two records should produce one output with the correct delta.
 TEST_P(DeltaPhysicalOperatorTest, TwoRecords)
 {
-    auto schema = Schema{}.addField("value", DataType::Type::UINT32);
-    Testing::TestTupleBuffer ttb(schema);
+    const Testing::TestSchema schema{UnqualifiedUnboundField{Identifier::parse("value"), DataType::Type::UINT32}};
+    Testing::TestTupleBuffer ttb{schema};
 
     auto inputBuffer = createInputBuffer();
     auto inputView = ttb.open(inputBuffer);
@@ -231,7 +241,12 @@ TEST_P(DeltaPhysicalOperatorTest, TwoRecords)
     inputView.append(25);
 
     auto results = runPipeline(
-        schema, schema, {{PhysicalFunction(FieldAccessPhysicalFunction("value")), "value", {DataType::Type::UINT32, DataType::NULLABLE::NOT_NULLABLE}}}, inputBuffer);
+        schema,
+        schema,
+        {{FieldAccessPhysicalFunction{QualifiedIdentifier::parse("value")},
+          QualifiedIdentifier::parse("value"),
+          {DataType::Type::UINT32, DataType::NULLABLE::NOT_NULLABLE}}},
+        inputBuffer);
 
     ASSERT_EQ(results.size(), 1u);
     ASSERT_EQ(results[0].getNumberOfTuples(), 1u);
@@ -242,8 +257,8 @@ TEST_P(DeltaPhysicalOperatorTest, TwoRecords)
 /// N records should produce N-1 outputs with correct sequential deltas.
 TEST_P(DeltaPhysicalOperatorTest, MultipleRecords)
 {
-    auto schema = Schema{}.addField("value", DataType::Type::INT64);
-    Testing::TestTupleBuffer ttb(schema);
+    const Testing::TestSchema schema{UnqualifiedUnboundField{Identifier::parse("value"), DataType::Type::INT64}};
+    Testing::TestTupleBuffer ttb{schema};
 
     auto inputBuffer = createInputBuffer();
     auto inputView = ttb.open(inputBuffer);
@@ -253,7 +268,12 @@ TEST_P(DeltaPhysicalOperatorTest, MultipleRecords)
     inputView.append(50);
 
     auto results = runPipeline(
-        schema, schema, {{PhysicalFunction(FieldAccessPhysicalFunction("value")), "value", {DataType::Type::INT64, DataType::NULLABLE::NOT_NULLABLE}}}, inputBuffer);
+        schema,
+        schema,
+        {{FieldAccessPhysicalFunction{QualifiedIdentifier::parse("value")},
+          QualifiedIdentifier::parse("value"),
+          {DataType::Type::INT64, DataType::NULLABLE::NOT_NULLABLE}}},
+        inputBuffer);
 
     ASSERT_EQ(results.size(), 1u);
     ASSERT_EQ(results[0].getNumberOfTuples(), 3u);
@@ -266,10 +286,12 @@ TEST_P(DeltaPhysicalOperatorTest, MultipleRecords)
 /// With an alias, the delta is written to a new field while the original field is preserved.
 TEST_P(DeltaPhysicalOperatorTest, WithAlias)
 {
-    auto inputSchema = Schema{}.addField("value", DataType::Type::INT64);
-    auto outputSchema = Schema{}.addField("value", DataType::Type::INT64).addField("delta_value", DataType::Type::INT64);
+    const Testing::TestSchema inputSchema{UnqualifiedUnboundField{Identifier::parse("value"), DataType::Type::INT64}};
+    const Testing::TestSchema outputSchema{
+        UnqualifiedUnboundField{Identifier::parse("value"), DataType::Type::INT64},
+        UnqualifiedUnboundField{Identifier::parse("delta_value"), DataType::Type::INT64}};
 
-    Testing::TestTupleBuffer inputTtb(inputSchema);
+    Testing::TestTupleBuffer inputTtb{inputSchema};
     auto inputBuffer = createInputBuffer();
     auto inputView = inputTtb.open(inputBuffer);
     inputView.append(10);
@@ -278,13 +300,15 @@ TEST_P(DeltaPhysicalOperatorTest, WithAlias)
     auto results = runPipeline(
         inputSchema,
         outputSchema,
-        {{PhysicalFunction(FieldAccessPhysicalFunction("value")), "delta_value", {DataType::Type::INT64, DataType::NULLABLE::NOT_NULLABLE}}},
+        {{FieldAccessPhysicalFunction{QualifiedIdentifier::parse("value")},
+          QualifiedIdentifier::parse("delta_value"),
+          {DataType::Type::INT64, DataType::NULLABLE::NOT_NULLABLE}}},
         inputBuffer);
 
     ASSERT_EQ(results.size(), 1u);
     ASSERT_EQ(results[0].getNumberOfTuples(), 1u);
 
-    Testing::TestTupleBuffer outputTtb(outputSchema);
+    Testing::TestTupleBuffer outputTtb{outputSchema};
     auto outputView = outputTtb.open(results[0]);
     EXPECT_EQ(outputView[0]["value"].as<int64_t>(), 25); /// original preserved
     EXPECT_EQ(outputView[0]["delta_value"].as<int64_t>(), 15); /// delta written to alias
@@ -293,10 +317,12 @@ TEST_P(DeltaPhysicalOperatorTest, WithAlias)
 /// Without an alias (DELTA(a AS a)), the original value is replaced by the delta in the output.
 TEST_P(DeltaPhysicalOperatorTest, WithoutAlias)
 {
-    auto inputSchema = Schema{}.addField("a", DataType::Type::INT64).addField("b", DataType::Type::INT64);
-    auto outputSchema = inputSchema;
+    const Testing::TestSchema inputSchema{
+        UnqualifiedUnboundField{Identifier::parse("a"), DataType::Type::INT64},
+        UnqualifiedUnboundField{Identifier::parse("b"), DataType::Type::INT64}};
+    const auto outputSchema = inputSchema;
 
-    Testing::TestTupleBuffer inputTtb(inputSchema);
+    Testing::TestTupleBuffer inputTtb{inputSchema};
     auto inputBuffer = createInputBuffer();
     auto inputView = inputTtb.open(inputBuffer);
     inputView.append(10, 100);
@@ -305,13 +331,15 @@ TEST_P(DeltaPhysicalOperatorTest, WithoutAlias)
     auto results = runPipeline(
         inputSchema,
         outputSchema,
-        {{PhysicalFunction(FieldAccessPhysicalFunction("a")), "a", {DataType::Type::INT64, DataType::NULLABLE::NOT_NULLABLE}}},
+        {{FieldAccessPhysicalFunction{QualifiedIdentifier::parse("a")},
+          QualifiedIdentifier::parse("a"),
+          {DataType::Type::INT64, DataType::NULLABLE::NOT_NULLABLE}}},
         inputBuffer);
 
     ASSERT_EQ(results.size(), 1u);
     ASSERT_EQ(results[0].getNumberOfTuples(), 1u);
 
-    Testing::TestTupleBuffer outputTtb(outputSchema);
+    Testing::TestTupleBuffer outputTtb{outputSchema};
     auto outputView = outputTtb.open(results[0]);
     EXPECT_EQ(outputView[0]["a"].as<int64_t>(), 15); /// delta (25 - 10), original 10 is gone
     EXPECT_EQ(outputView[0]["b"].as<int64_t>(), 200); /// original b preserved, not delta'd
@@ -320,8 +348,10 @@ TEST_P(DeltaPhysicalOperatorTest, WithoutAlias)
 /// Multiple fields are delta'd simultaneously.
 TEST_P(DeltaPhysicalOperatorTest, MultipleDeltaExpressions)
 {
-    auto schema = Schema{}.addField("a", DataType::Type::INT64).addField("b", DataType::Type::INT64);
-    Testing::TestTupleBuffer ttb(schema);
+    const Testing::TestSchema schema{
+        UnqualifiedUnboundField{Identifier::parse("a"), DataType::Type::INT64},
+        UnqualifiedUnboundField{Identifier::parse("b"), DataType::Type::INT64}};
+    Testing::TestTupleBuffer ttb{schema};
 
     auto inputBuffer = createInputBuffer();
     auto inputView = ttb.open(inputBuffer);
@@ -333,8 +363,12 @@ TEST_P(DeltaPhysicalOperatorTest, MultipleDeltaExpressions)
         schema,
         schema,
         {
-            {PhysicalFunction(FieldAccessPhysicalFunction("a")), "a", {DataType::Type::INT64, DataType::NULLABLE::NOT_NULLABLE}},
-            {PhysicalFunction(FieldAccessPhysicalFunction("b")), "b", {DataType::Type::INT64, DataType::NULLABLE::NOT_NULLABLE}},
+            {FieldAccessPhysicalFunction{QualifiedIdentifier::parse("a")},
+             QualifiedIdentifier::parse("a"),
+             {DataType::Type::INT64, DataType::NULLABLE::NOT_NULLABLE}},
+            {FieldAccessPhysicalFunction{QualifiedIdentifier::parse("b")},
+             QualifiedIdentifier::parse("b"),
+             {DataType::Type::INT64, DataType::NULLABLE::NOT_NULLABLE}},
         },
         inputBuffer);
 
@@ -350,11 +384,11 @@ TEST_P(DeltaPhysicalOperatorTest, MultipleDeltaExpressions)
 /// Two sequential buffers: the handler bridges state so only the first record of the stream is dropped.
 TEST_P(DeltaPhysicalOperatorTest, MultiBufferSequential)
 {
-    auto schema = Schema{}.addField("value", DataType::Type::INT64);
-    Testing::TestTupleBuffer ttb(schema);
+    const Testing::TestSchema schema{UnqualifiedUnboundField{Identifier::parse("value"), DataType::Type::INT64}};
+    Testing::TestTupleBuffer ttb{schema};
 
     /// Buffer 1 (seqNum=1): [10, 25]
-    auto buf1 = createInputBuffer(SequenceNumber(1));
+    auto buf1 = createInputBuffer(SequenceNumber{1});
     {
         auto view = ttb.open(buf1);
         view.append(10);
@@ -362,16 +396,21 @@ TEST_P(DeltaPhysicalOperatorTest, MultiBufferSequential)
     }
 
     /// Buffer 2 (seqNum=2): [30, 50]
-    auto buf2 = createInputBuffer(SequenceNumber(2));
+    auto buf2 = createInputBuffer(SequenceNumber{2});
     {
         auto view = ttb.open(buf2);
         view.append(30);
         view.append(50);
     }
 
-    std::vector<TupleBuffer> inputBuffers{buf1, buf2};
+    const std::vector<TupleBuffer> inputBuffers{buf1, buf2};
     auto results = runPipeline(
-        schema, schema, {{PhysicalFunction(FieldAccessPhysicalFunction("value")), "value", {DataType::Type::INT64, DataType::NULLABLE::NOT_NULLABLE}}}, inputBuffers);
+        schema,
+        schema,
+        {{FieldAccessPhysicalFunction{QualifiedIdentifier::parse("value")},
+          QualifiedIdentifier::parse("value"),
+          {DataType::Type::INT64, DataType::NULLABLE::NOT_NULLABLE}}},
+        inputBuffers);
 
     /// Expected: 3 output records total (4 input - 1 dropped first of stream)
     /// Buffer 1: drop 10, emit delta(25-10)=15
@@ -398,11 +437,11 @@ TEST_P(DeltaPhysicalOperatorTest, MultiBufferSequential)
 /// Two buffers processed in reverse order: the pending-first-record handshake emits the deferred record.
 TEST_P(DeltaPhysicalOperatorTest, MultiBufferReverseOrder)
 {
-    auto schema = Schema{}.addField("value", DataType::Type::INT64);
-    Testing::TestTupleBuffer ttb(schema);
+    const Testing::TestSchema schema{UnqualifiedUnboundField{Identifier::parse("value"), DataType::Type::INT64}};
+    Testing::TestTupleBuffer ttb{schema};
 
     /// Buffer 1 (seqNum=1): [10, 25]
-    auto buf1 = createInputBuffer(SequenceNumber(1));
+    auto buf1 = createInputBuffer(SequenceNumber{1});
     {
         auto view = ttb.open(buf1);
         view.append(10);
@@ -410,7 +449,7 @@ TEST_P(DeltaPhysicalOperatorTest, MultiBufferReverseOrder)
     }
 
     /// Buffer 2 (seqNum=2): [30, 50]
-    auto buf2 = createInputBuffer(SequenceNumber(2));
+    auto buf2 = createInputBuffer(SequenceNumber{2});
     {
         auto view = ttb.open(buf2);
         view.append(30);
@@ -418,9 +457,14 @@ TEST_P(DeltaPhysicalOperatorTest, MultiBufferReverseOrder)
     }
 
     /// Process buffer 2 first, then buffer 1 (reverse order).
-    std::vector<TupleBuffer> inputBuffers{buf2, buf1};
+    const std::vector<TupleBuffer> inputBuffers{buf2, buf1};
     auto results = runPipeline(
-        schema, schema, {{PhysicalFunction(FieldAccessPhysicalFunction("value")), "value", {DataType::Type::INT64, DataType::NULLABLE::NOT_NULLABLE}}}, inputBuffers);
+        schema,
+        schema,
+        {{FieldAccessPhysicalFunction{QualifiedIdentifier::parse("value")},
+          QualifiedIdentifier::parse("value"),
+          {DataType::Type::INT64, DataType::NULLABLE::NOT_NULLABLE}}},
+        inputBuffers);
 
     /// Expected: 3 output records total
     /// Buffer 2 processed first: drop 30 (pending), emit delta(50-30)=20

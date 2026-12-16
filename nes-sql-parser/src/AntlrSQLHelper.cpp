@@ -21,11 +21,11 @@
 #include <DataTypes/UnboundField.hpp>
 #include <Functions/LogicalFunction.hpp>
 #include <Identifiers/Identifier.hpp>
+#include <Operators/DeltaLogicalOperator.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Sources/SourceConfigSchema.hpp>
 #include <Sources/SourceDescriptor.hpp>
-#include <Operators/DeltaLogicalOperator.hpp>
 #include <CommonParserFunctions.hpp>
 #include <InputFormatterDescriptor.hpp>
 

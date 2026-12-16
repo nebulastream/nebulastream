@@ -14,16 +14,25 @@
 
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include <DataTypes/Schema.hpp>
+#include <DataTypes/DataType.hpp>
+#include <DataTypes/UnboundField.hpp>
 #include <Functions/LogicalFunction.hpp>
+#include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Operators/LogicalOperator.hpp>
+#include <Operators/Reorderer.hpp>
+#include <Schema/Field.hpp>
+#include <Schema/Schema.hpp>
+#include <Schema/SchemaFwd.hpp>
+#include <Serialization/LogicalOperatorReflection.hpp>
 #include <Traits/TraitSet.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/Reflection.hpp>
@@ -31,15 +40,12 @@
 namespace NES
 {
 
-/// Delta operator computes the difference between consecutive values for specified fields.
-/// The first tuple is dropped since there is no previous value.
-/// All original fields are passed through; delta fields are either added (with alias) or overwrite the original field (without alias).
-class DeltaLogicalOperator : public ManagedByOperator
+/// DELTA appends the difference between consecutive values for each requested field.
+/// The first tuple has no predecessor and produces no output.
+class DeltaLogicalOperator : public Reorderer, public ManagedByOperator
 {
 public:
-    /// Each delta expression is a (alias, field access function) pair.
-    /// A new field with the alias name is appended to the output schema.
-    using DeltaExpression = std::pair<FieldIdentifier, LogicalFunction>;
+    using DeltaExpression = std::pair<Identifier, LogicalFunction>;
 
     explicit DeltaLogicalOperator(WeakLogicalOperator self, std::vector<DeltaExpression> deltaExpressions);
 
@@ -50,35 +56,36 @@ public:
     [[nodiscard]] DeltaLogicalOperator withTraitSet(TraitSet traitSet) const;
     [[nodiscard]] TraitSet getTraitSet() const;
 
+    [[nodiscard]] DeltaLogicalOperator withChildrenUnsafe(std::vector<LogicalOperator> children) const;
     [[nodiscard]] DeltaLogicalOperator withChildren(std::vector<LogicalOperator> children) const;
     [[nodiscard]] std::vector<LogicalOperator> getChildren() const;
 
-    [[nodiscard]] std::vector<Schema> getInputSchemas() const;
-    [[nodiscard]] Schema getOutputSchema() const;
+    [[nodiscard]] LogicalOperator getChild() const;
+    [[nodiscard]] Schema<Field, Unordered> getOutputSchema() const;
+    [[nodiscard]] Schema<Field, Ordered> getOrderedOutputSchema(ChildOutputOrderProvider orderProvider) const override;
 
     [[nodiscard]] std::string explain(ExplainVerbosity verbosity, OperatorId opId) const;
     [[nodiscard]] std::string_view getName() const noexcept;
 
-    [[nodiscard]] DeltaLogicalOperator withInferredSchema(std::vector<Schema> inputSchemas) const;
+    [[nodiscard]] DeltaLogicalOperator withInferredSchema() const;
 
 private:
     /// Converts a numeric data type to its signed counterpart for the delta result.
-    static DataType toSignedType(DataType inputType);
+    static DataType toSignedType(const DataType& inputType);
+    void inferLocalSchema();
 
     static constexpr std::string_view NAME = "Delta";
     std::vector<DeltaExpression> deltaExpressions;
 
-    std::vector<LogicalOperator> children;
+    std::optional<LogicalOperator> child;
     TraitSet traitSet;
-    Schema inputSchema, outputSchema;
-
-    friend Reflector<TypedLogicalOperator<DeltaLogicalOperator>>;
+    std::optional<Schema<UnqualifiedUnboundField, Unordered>> outputSchema;
 };
 
 template <>
 struct Reflector<TypedLogicalOperator<DeltaLogicalOperator>>
 {
-    Reflected operator()(const TypedLogicalOperator<DeltaLogicalOperator>& op) const;
+    Reflected operator()(const TypedLogicalOperator<DeltaLogicalOperator>& op, const ReflectionContext& context) const;
 };
 
 template <>
@@ -95,6 +102,13 @@ namespace NES::detail
 {
 struct ReflectedDeltaLogicalOperator
 {
-    std::vector<std::pair<std::string, std::optional<LogicalFunction>>> deltaExpressions;
+    LogicalOperator child;
+    std::vector<DeltaLogicalOperator::DeltaExpression> deltaExpressions;
 };
 }
+
+template <>
+struct std::hash<NES::DeltaLogicalOperator>
+{
+    std::size_t operator()(const NES::DeltaLogicalOperator& op) const noexcept;
+};

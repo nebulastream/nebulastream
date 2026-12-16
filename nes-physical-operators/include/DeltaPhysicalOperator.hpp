@@ -15,11 +15,10 @@
 
 #include <cstddef>
 #include <optional>
-#include <string>
 #include <vector>
 #include <DataTypes/DataType.hpp>
 #include <Functions/PhysicalFunction.hpp>
-#include <Nautilus/Interface/Record.hpp>
+#include <Interface/Record.hpp>
 #include <ExecutionContext.hpp>
 #include <PhysicalOperator.hpp>
 
@@ -37,13 +36,13 @@ struct PhysicalDeltaExpression
 /// Describes the layout of a field for serialization to/from raw memory.
 struct DeltaFieldLayoutEntry
 {
-    std::string fieldName;
+    Record::RecordFieldIdentifier fieldName;
     DataType type;
 };
 
 /// Computes the difference between consecutive values across buffers.
 /// The first tuple of the entire stream is dropped because there is no previous value.
-/// Uses a DeltaOperatorHandler for cross-buffer state persistence via a two-way handshake.
+/// If buffers finish out of order, the predecessor emits the deferred first record.
 class DeltaPhysicalOperator final : public PhysicalOperatorConcept
 {
 public:
@@ -65,12 +64,11 @@ public:
 private:
     std::vector<PhysicalDeltaExpression> deltaExpressions;
 
-    /// UNUSED during the "naive" implementation
-    [[maybe_unused]] OperatorHandlerId operatorHandlerId;
-    [[maybe_unused]] std::vector<DeltaFieldLayoutEntry> deltaFieldLayout;
-    [[maybe_unused]] size_t deltaFieldsEntrySize;
-    [[maybe_unused]] std::vector<DeltaFieldLayoutEntry> fullRecordLayout;
-    [[maybe_unused]] size_t fullRecordEntrySize;
+    OperatorHandlerId operatorHandlerId;
+    std::vector<DeltaFieldLayoutEntry> deltaFieldLayout;
+    size_t deltaFieldsEntrySize;
+    std::vector<DeltaFieldLayoutEntry> fullRecordLayout;
+    size_t fullRecordEntrySize;
 
     std::optional<PhysicalOperator> child;
 };

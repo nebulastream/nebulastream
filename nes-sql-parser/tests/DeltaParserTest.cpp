@@ -12,16 +12,16 @@
     limitations under the License.
 */
 
+#include <memory>
 #include <string>
 #include <variant>
 #include <vector>
 
-#include <Functions/FieldAccessLogicalFunction.hpp>
+#include <Identifiers/Identifier.hpp>
 #include <Operators/DeltaLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <SQLQueryParser/AntlrSQLQueryParser.hpp>
 #include <SQLQueryParser/StatementBinder.hpp>
-#include <Sources/SourceCatalog.hpp>
 #include <Util/Logger/LogLevel.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
@@ -37,7 +37,6 @@ namespace
 class DeltaParserTest : public Testing::BaseUnitTest
 {
 public:
-    std::shared_ptr<SourceCatalog> sourceCatalog;
     std::shared_ptr<StatementBinder> binder;
 
     static void SetUpTestSuite() { Logger::setupLogging("DeltaParserTest.log", LogLevel::LOG_DEBUG); }
@@ -45,11 +44,7 @@ public:
     void SetUp() override
     {
         BaseUnitTest::SetUp();
-        sourceCatalog = std::make_shared<SourceCatalog>();
-        binder = std::make_shared<StatementBinder>(
-            sourceCatalog,
-            [](auto&& queryContext)
-            { return AntlrSQLQueryParser::bindLogicalQueryPlan(std::forward<decltype(queryContext)>(queryContext)); });
+        binder = std::make_shared<StatementBinder>();
     }
 };
 
@@ -61,13 +56,13 @@ TEST_F(DeltaParserTest, SingleExpressionWithAlias)
     ASSERT_TRUE(statement.has_value());
     ASSERT_TRUE(std::holds_alternative<QueryStatement>(*statement));
 
-    const auto plan = std::get<QueryStatement>(*statement);
+    const auto& plan = std::get<QueryStatement>(*statement);
     const auto deltaOps = getOperatorByType<DeltaLogicalOperator>(plan.plan);
     ASSERT_EQ(1u, deltaOps.size());
 
     const auto& exprs = deltaOps.at(0)->getDeltaExpressions();
     ASSERT_EQ(1u, exprs.size());
-    EXPECT_TRUE(exprs[0].first.getFieldName() == "DELTA_VALUE");
+    EXPECT_EQ(std::get<Identifier>(exprs.at(0)), Identifier::parse("DELTA_VALUE"));
 }
 
 /// Multiple delta expressions with aliases
@@ -78,14 +73,14 @@ TEST_F(DeltaParserTest, MultipleExpressionsWithAlias)
     ASSERT_TRUE(statement.has_value());
     ASSERT_TRUE(std::holds_alternative<QueryStatement>(*statement));
 
-    const auto plan = std::get<QueryStatement>(*statement);
+    const auto& plan = std::get<QueryStatement>(*statement);
     const auto deltaOps = getOperatorByType<DeltaLogicalOperator>(plan.plan);
     ASSERT_EQ(1u, deltaOps.size());
 
     const auto& exprs = deltaOps.at(0)->getDeltaExpressions();
     ASSERT_EQ(2u, exprs.size());
-    EXPECT_TRUE(exprs[0].first.getFieldName() == "DELTA_ID");
-    EXPECT_TRUE(exprs[1].first.getFieldName() == "DELTA_VALUE");
+    EXPECT_EQ(std::get<Identifier>(exprs.at(0)), Identifier::parse("DELTA_ID"));
+    EXPECT_EQ(std::get<Identifier>(exprs.at(1)), Identifier::parse("DELTA_VALUE"));
 }
 
 /// Nested delta: second-order difference via subquery
@@ -97,7 +92,7 @@ TEST_F(DeltaParserTest, NestedDeltaSubquery)
     ASSERT_TRUE(statement.has_value());
     ASSERT_TRUE(std::holds_alternative<QueryStatement>(*statement));
 
-    const auto plan = std::get<QueryStatement>(*statement);
+    const auto& plan = std::get<QueryStatement>(*statement);
     const auto deltaOps = getOperatorByType<DeltaLogicalOperator>(plan.plan);
     /// Two delta operators: one from the inner query and one from the outer
     ASSERT_EQ(2u, deltaOps.size());
@@ -113,14 +108,14 @@ TEST_F(DeltaParserTest, NestedDeltaWithAliases)
     ASSERT_TRUE(statement.has_value());
     ASSERT_TRUE(std::holds_alternative<QueryStatement>(*statement));
 
-    const auto plan = std::get<QueryStatement>(*statement);
+    const auto& plan = std::get<QueryStatement>(*statement);
     const auto deltaOps = getOperatorByType<DeltaLogicalOperator>(plan.plan);
     ASSERT_EQ(2u, deltaOps.size());
 
     /// The outermost delta (first in BFS order from root) should have the alias delta2
     const auto& outerExprs = deltaOps.at(0)->getDeltaExpressions();
     ASSERT_EQ(1u, outerExprs.size());
-    EXPECT_TRUE(outerExprs[0].first.getFieldName() == "DELTA2");
+    EXPECT_EQ(std::get<Identifier>(outerExprs.at(0)), Identifier::parse("DELTA2"));
 }
 
 /// Triple-nested delta: third-order difference
@@ -135,7 +130,7 @@ TEST_F(DeltaParserTest, TripleNestedDelta)
     ASSERT_TRUE(statement.has_value());
     ASSERT_TRUE(std::holds_alternative<QueryStatement>(*statement));
 
-    const auto plan = std::get<QueryStatement>(*statement);
+    const auto& plan = std::get<QueryStatement>(*statement);
     const auto deltaOps = getOperatorByType<DeltaLogicalOperator>(plan.plan);
     ASSERT_EQ(3u, deltaOps.size());
 }
@@ -150,7 +145,7 @@ TEST_F(DeltaParserTest, NestedDeltaMultipleProjections)
     ASSERT_TRUE(statement.has_value());
     ASSERT_TRUE(std::holds_alternative<QueryStatement>(*statement));
 
-    const auto plan = std::get<QueryStatement>(*statement);
+    const auto& plan = std::get<QueryStatement>(*statement);
     const auto deltaOps = getOperatorByType<DeltaLogicalOperator>(plan.plan);
     ASSERT_EQ(2u, deltaOps.size());
 }
@@ -165,7 +160,7 @@ TEST_F(DeltaParserTest, NestedDeltaMultipleExpressionsAtBothLevels)
     ASSERT_TRUE(statement.has_value());
     ASSERT_TRUE(std::holds_alternative<QueryStatement>(*statement));
 
-    const auto plan = std::get<QueryStatement>(*statement);
+    const auto& plan = std::get<QueryStatement>(*statement);
     const auto deltaOps = getOperatorByType<DeltaLogicalOperator>(plan.plan);
     ASSERT_EQ(2u, deltaOps.size());
 
@@ -176,8 +171,8 @@ TEST_F(DeltaParserTest, NestedDeltaMultipleExpressionsAtBothLevels)
     /// Outer delta has 2 expressions
     const auto& outerExprs = deltaOps.at(0)->getDeltaExpressions();
     ASSERT_EQ(2u, outerExprs.size());
-    EXPECT_TRUE(outerExprs[0].first.getFieldName() == "DELTA_DID");
-    EXPECT_TRUE(outerExprs[1].first.getFieldName() == "DELTA_DVAL");
+    EXPECT_EQ(std::get<Identifier>(outerExprs.at(0)), Identifier::parse("DELTA_DID"));
+    EXPECT_EQ(std::get<Identifier>(outerExprs.at(1)), Identifier::parse("DELTA_DVAL"));
 }
 
 /// Delta expression without alias should fail to parse

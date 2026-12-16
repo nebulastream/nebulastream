@@ -1476,7 +1476,8 @@ void AntlrSQLQueryPlanCreator::enterDeltaSource(AntlrSQLParser::DeltaSourceConte
 
 void AntlrSQLQueryPlanCreator::exitDeltaExpression(AntlrSQLParser::DeltaExpressionContext* context)
 {
-    helpers.top().getDeltaExpressions().emplace_back(bindIdentifier(context->alias), UnboundFieldAccessLogicalFunction{bindIdentifier(context->field)});
+    helpers.top().getDeltaExpressions().emplace_back(
+        bindIdentifier(context->alias), UnboundFieldAccessLogicalFunction{bindIdentifier(context->field)});
 }
 
 void AntlrSQLQueryPlanCreator::enterSetOperation(AntlrSQLParser::SetOperationContext*)

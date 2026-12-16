@@ -16,19 +16,21 @@
 
 #include <cstddef>
 #include <memory>
+#include <utility>
 #include <vector>
+
 #include <DataTypes/DataType.hpp>
 #include <Functions/FunctionProvider.hpp>
+#include <LoweringRules/AbstractLoweringRule.hpp>
 #include <Operators/DeltaLogicalOperator.hpp>
 #include <Operators/LogicalOperator.hpp>
-#include <LoweringRules/AbstractLoweringRule.hpp>
+#include <Traits/FieldMappingTrait.hpp>
 #include <Traits/MemoryLayoutTypeTrait.hpp>
-#include <Util/PlanRenderer.hpp>
+#include <Util/SchemaFactory.hpp>
 #include <DeltaOperatorHandler.hpp>
 #include <DeltaPhysicalOperator.hpp>
 #include <ErrorHandling.hpp>
 #include <PhysicalOperator.hpp>
-#include <LoweringRuleRegistry.hpp>
 
 namespace NES
 {
@@ -38,40 +40,47 @@ LoweringRuleResultSubgraph LowerToPhysicalDelta::apply(LogicalOperator logicalOp
     PRECONDITION(logicalOperator.tryGetAs<DeltaLogicalOperator>(), "Expected a DeltaLogicalOperator");
     const auto delta = logicalOperator.getAs<DeltaLogicalOperator>();
 
+    const auto inputTraits = delta->getChild().getTraitSet();
+    const auto outputTraits = logicalOperator.getTraitSet();
+    const auto inputMapping = inputTraits.get<FieldMappingTrait>();
+    const auto outputMapping = outputTraits.get<FieldMappingTrait>();
+    const auto outputSchema = delta->getOutputSchema();
+
     /// Build physical delta expressions and the delta field layout for serialization.
     std::vector<PhysicalDeltaExpression> physicalExpressions;
     std::vector<DeltaFieldLayoutEntry> deltaFieldLayout;
     size_t deltaFieldsEntrySize = 0;
     for (const auto& [alias, function] : delta->getDeltaExpressions())
     {
-        auto physicalFunction = QueryCompilation::FunctionProvider::lowerFunction(function);
-        auto targetField = alias.getFieldName();
-        auto dataType = function.getDataType();
+        auto physicalFunction = QueryCompilation::FunctionProvider::lowerFunction(function, *inputMapping);
+        const auto output = outputSchema.getFieldByName(alias).value();
+        const auto targetField = outputMapping->getMapping(output.unbound()).value();
+        const auto dataType = output.getDataType();
         physicalExpressions.push_back({std::move(physicalFunction), targetField, dataType});
         deltaFieldLayout.push_back({targetField, dataType});
         deltaFieldsEntrySize += dataType.getSizeInBytesWithoutNull();
     }
 
     /// Build full record layout from the input schema for serializing pending first records.
-    const auto inputSchema = logicalOperator.getInputSchemas()[0];
+    const auto inputSchema = createPhysicalOutputSchema(inputTraits);
     std::vector<DeltaFieldLayoutEntry> fullRecordLayout;
     size_t fullRecordEntrySize = 0;
-    for (const auto& field : inputSchema.getFields())
+    for (const auto& field : inputSchema)
     {
-        fullRecordLayout.push_back({field.name, field.dataType});
-        fullRecordEntrySize += field.dataType.getSizeInBytesWithoutNull();
+        fullRecordLayout.push_back({field.getFullyQualifiedName(), field.getDataType()});
+        fullRecordEntrySize += field.getDataType().getSizeInBytesWithoutNull();
     }
 
-    auto handlerId = getNextOperatorHandlerId();
-    auto handler = std::make_shared<DeltaOperatorHandler>(deltaFieldsEntrySize, fullRecordEntrySize);
+    const auto handlerId = getNextOperatorHandlerId();
+    const auto handler = std::make_shared<DeltaOperatorHandler>(deltaFieldsEntrySize, fullRecordEntrySize);
 
-    auto physicalOperator = DeltaPhysicalOperator(
+    const DeltaPhysicalOperator physicalOperator{
         std::move(physicalExpressions),
         handlerId,
         std::move(deltaFieldLayout),
         deltaFieldsEntrySize,
         std::move(fullRecordLayout),
-        fullRecordEntrySize);
+        fullRecordEntrySize};
 
     const auto memoryLayoutTypeTrait = logicalOperator.getTraitSet().tryGet<MemoryLayoutTypeTrait>();
     PRECONDITION(memoryLayoutTypeTrait.has_value(), "Expected a memory layout type trait");
@@ -79,21 +88,13 @@ LoweringRuleResultSubgraph LowerToPhysicalDelta::apply(LogicalOperator logicalOp
     const auto wrapper = std::make_shared<PhysicalOperatorWrapper>(
         physicalOperator,
         inputSchema,
-        logicalOperator.getOutputSchema(),
+        createPhysicalOutputSchema(outputTraits),
         memoryLayoutType,
         memoryLayoutType,
         handlerId,
         handler,
         PhysicalOperatorWrapper::PipelineLocation::INTERMEDIATE);
 
-    /// Creates a physical leaf for each logical leaf. Required, as this operator can have any number of sources.
-    std::vector leafes(logicalOperator.getChildren().size(), wrapper);
-    return {.root = wrapper, .leafs = {leafes}};
-}
-
-std::unique_ptr<AbstractLoweringRule>
-LoweringRuleGeneratedRegistrar::RegisterDeltaLoweringRule(LoweringRuleRegistryArguments argument) /// NOLINT
-{
-    return std::make_unique<LowerToPhysicalDelta>(argument.conf);
+    return {.root = wrapper, .leaves = {wrapper}};
 }
 }

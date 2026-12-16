@@ -15,6 +15,7 @@
 #include <Operators/DeltaLogicalOperator.hpp>
 
 #include <optional>
+#include <ranges>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -23,30 +24,20 @@
 
 #include <fmt/format.h>
 #include <fmt/ranges.h>
+#include <folly/hash/Hash.h>
 
 #include <Functions/LogicalFunction.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Operators/LogicalOperator.hpp>
+#include <Schema/Binder.hpp>
 #include <Serialization/LogicalFunctionReflection.hpp>
 #include <Traits/Trait.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/Reflection.hpp>
 #include <ErrorHandling.hpp>
-#include <LogicalOperatorRegistry.hpp>
 
 namespace NES
 {
-
-namespace
-{
-std::string explainDeltaExpression(const DeltaLogicalOperator::DeltaExpression& expr, ExplainVerbosity verbosity)
-{
-    std::stringstream builder;
-    builder << expr.second.explain(verbosity);
-    builder << " as " << expr.first.getFieldName();
-    return builder.str();
-}
-}
 
 DeltaLogicalOperator::DeltaLogicalOperator(WeakLogicalOperator self, std::vector<DeltaExpression> deltaExpressions)
     : ManagedByOperator(std::move(self)), deltaExpressions(std::move(deltaExpressions))
@@ -65,22 +56,26 @@ const std::vector<DeltaLogicalOperator::DeltaExpression>& DeltaLogicalOperator::
 
 bool DeltaLogicalOperator::operator==(const DeltaLogicalOperator& rhs) const
 {
-    return deltaExpressions == rhs.deltaExpressions && getOutputSchema() == rhs.getOutputSchema()
-        && getInputSchemas() == rhs.getInputSchemas() && getTraitSet() == rhs.getTraitSet();
+    return deltaExpressions == rhs.deltaExpressions && outputSchema == rhs.outputSchema && traitSet == rhs.traitSet;
 }
 
 std::string DeltaLogicalOperator::explain(ExplainVerbosity verbosity, OperatorId opId) const
 {
-    auto explainedExpressions
-        = std::views::transform(deltaExpressions, [&](const auto& expr) { return explainDeltaExpression(expr, verbosity); });
+    const auto explainedExpressions = deltaExpressions
+        | std::views::transform(
+                                          [verbosity](const auto& expression)
+                                          {
+                                              const auto& [alias, function] = expression;
+                                              return fmt::format("{} as {}", function.explain(verbosity), alias);
+                                          });
     std::stringstream builder;
     builder << "DELTA(";
     if (verbosity == ExplainVerbosity::Debug)
     {
         builder << "opId: " << opId << ", ";
-        if (!outputSchema.getFieldNames().empty())
+        if (outputSchema.has_value())
         {
-            builder << "schema: " << outputSchema << ", ";
+            builder << "schema: " << outputSchema.value() << ", ";
         }
     }
     builder << "fields: [" << fmt::format("{}", fmt::join(explainedExpressions, ", ")) << "]";
@@ -92,12 +87,9 @@ std::string DeltaLogicalOperator::explain(ExplainVerbosity verbosity, OperatorId
     return builder.str();
 }
 
-DataType DeltaLogicalOperator::toSignedType(DataType inputType)
+DataType DeltaLogicalOperator::toSignedType(const DataType& inputType)
 {
-    auto nullable = DataType::NULLABLE::NOT_NULLABLE;
-    if (inputType.nullable) {
-        nullable = DataType::NULLABLE::IS_NULLABLE;
-    }
+    const auto nullable = inputType.nullable ? DataType::NULLABLE::IS_NULLABLE : DataType::NULLABLE::NOT_NULLABLE;
     switch (inputType.type)
     {
         case DataType::Type::UINT8:
@@ -121,45 +113,31 @@ DataType DeltaLogicalOperator::toSignedType(DataType inputType)
     }
 }
 
-DeltaLogicalOperator DeltaLogicalOperator::withInferredSchema(std::vector<Schema> inputSchemas) const
+void DeltaLogicalOperator::inferLocalSchema()
 {
-    if (inputSchemas.empty())
+    const auto input = getChild().getOutputSchema();
+    auto fields = input | RangeUnbinder{} | std::ranges::to<std::vector>();
+    for (auto& [alias, function] : deltaExpressions)
     {
-        throw CannotInferSchema("Delta should have at least one input");
+        function = function.withInferredDataType(input);
+        fields.emplace_back(alias, toSignedType(function.getDataType()));
     }
-
-    const auto& firstSchema = inputSchemas[0];
-    for (const auto& schema : inputSchemas)
+    auto schema = Schema<UnqualifiedUnboundField, Unordered>::tryCreateCollisionFree(fields);
+    if (!schema)
     {
-        if (schema != firstSchema)
-        {
-            throw CannotInferSchema("All input schemas must be equal for Delta operator");
-        }
+        throw CannotInferSchema(
+            "Duplicate DELTA field names: {}", Schema<UnqualifiedUnboundField, Unordered>::createCollisionString(schema.error()));
     }
+    outputSchema = std::move(schema).value();
+}
 
-    /// Infer delta expression types from the input schema
-    auto inferredExpressions = std::vector<DeltaExpression>{};
-    for (const auto& [alias, function] : deltaExpressions)
+DeltaLogicalOperator DeltaLogicalOperator::withInferredSchema() const
+{
+    if (!child)
     {
-        auto inferredFunction = function.withInferredDataType(firstSchema);
-        inferredExpressions.emplace_back(alias, inferredFunction);
+        throw CannotInferSchema("Delta requires an input");
     }
-
-    auto copy = *this;
-    copy.deltaExpressions = std::move(inferredExpressions);
-    copy.inputSchema = firstSchema;
-
-    /// Build output schema: start with all input fields, then append each delta field
-    copy.outputSchema = Schema{};
-    copy.outputSchema.appendFieldsFromOtherSchema(firstSchema);
-
-    for (const auto& [alias, function] : copy.deltaExpressions)
-    {
-        auto signedType = toSignedType(function.getDataType());
-        copy.outputSchema = copy.outputSchema.addField(alias.getFieldName(), signedType);
-    }
-
-    return copy;
+    return withChildren({child->withInferredSchema()});
 }
 
 TraitSet DeltaLogicalOperator::getTraitSet() const
@@ -174,69 +152,72 @@ DeltaLogicalOperator DeltaLogicalOperator::withTraitSet(TraitSet traitSet) const
     return copy;
 }
 
-DeltaLogicalOperator DeltaLogicalOperator::withChildren(std::vector<LogicalOperator> children) const
+DeltaLogicalOperator DeltaLogicalOperator::withChildrenUnsafe(std::vector<LogicalOperator> children) const
 {
+    PRECONDITION(children.size() == 1, "Delta requires one child, got {}", children.size());
     auto copy = *this;
-    copy.children = std::move(children);
+    copy.child = std::move(children.front());
     return copy;
 }
 
-std::vector<Schema> DeltaLogicalOperator::getInputSchemas() const
+DeltaLogicalOperator DeltaLogicalOperator::withChildren(std::vector<LogicalOperator> children) const
 {
-    return {inputSchema};
+    auto copy = withChildrenUnsafe(std::move(children));
+    copy.inferLocalSchema();
+    return copy;
 }
 
-Schema DeltaLogicalOperator::getOutputSchema() const
+Schema<Field, Unordered> DeltaLogicalOperator::getOutputSchema() const
 {
-    return outputSchema;
+    PRECONDITION(outputSchema.has_value(), "Delta schema has not been inferred");
+    return bindToOperator(self.lock(), outputSchema.value());
+}
+
+Schema<Field, Ordered> DeltaLogicalOperator::getOrderedOutputSchema(const ChildOutputOrderProvider orderProvider) const
+{
+    auto fields = orderProvider(getChild()) | RangeUnbinder{} | std::ranges::to<std::vector>();
+    for (const auto& [alias, function] : deltaExpressions)
+    {
+        fields.emplace_back(alias, toSignedType(function.getDataType()));
+    }
+    return fields | RangeBinder{self.lock()} | std::ranges::to<Schema<Field, Ordered>>();
 }
 
 std::vector<LogicalOperator> DeltaLogicalOperator::getChildren() const
 {
-    return children;
+    if (child)
+    {
+        return {*child};
+    }
+    return {};
 }
 
-Reflected Reflector<TypedLogicalOperator<DeltaLogicalOperator>>::operator()(const TypedLogicalOperator<DeltaLogicalOperator>& op) const
+LogicalOperator DeltaLogicalOperator::getChild() const
 {
-    detail::ReflectedDeltaLogicalOperator reflected;
-    reflected.deltaExpressions.reserve(op->deltaExpressions.size());
-    for (const auto& [alias, fn] : op->deltaExpressions)
-    {
-        reflected.deltaExpressions.emplace_back(alias.getFieldName(), std::make_optional(fn));
-    }
-    return reflect(reflected);
+    PRECONDITION(child.has_value(), "Delta requires a child");
+    return child.value();
+}
+
+Reflected Reflector<TypedLogicalOperator<DeltaLogicalOperator>>::operator()(
+    const TypedLogicalOperator<DeltaLogicalOperator>& op, const ReflectionContext& context) const
+{
+    return context.reflect(detail::ReflectedDeltaLogicalOperator{.child = op->getChild(), .deltaExpressions = op->getDeltaExpressions()});
 }
 
 TypedLogicalOperator<DeltaLogicalOperator>
 Unreflector<TypedLogicalOperator<DeltaLogicalOperator>>::operator()(const Reflected& reflected, const ReflectionContext& context) const
 {
-    auto [exprPairs] = context.unreflect<detail::ReflectedDeltaLogicalOperator>(reflected);
-    std::vector<DeltaLogicalOperator::DeltaExpression> deltaExpressions;
-    deltaExpressions.reserve(exprPairs.size());
-    for (const auto& [name, fnOpt] : exprPairs)
+    auto [child, expressions] = context.unreflect<detail::ReflectedDeltaLogicalOperator>(reflected);
+    if (expressions.empty())
     {
-        if (!fnOpt.has_value())
-        {
-            throw CannotDeserialize("DeltaLogicalOperator: delta expression function is missing");
-        }
-        deltaExpressions.emplace_back(FieldIdentifier(name), fnOpt.value());
+        throw CannotDeserialize("Delta requires at least one expression");
     }
-    if (deltaExpressions.empty())
-    {
-        throw CannotDeserialize("DeltaLogicalOperator requires at least one delta expression");
-    }
-    return TypedLogicalOperator<DeltaLogicalOperator>{std::move(deltaExpressions)};
+    return TypedLogicalOperator<DeltaLogicalOperator>{std::move(expressions)}.withChildren({std::move(child)});
+}
 }
 
-LogicalOperatorRegistryReturnType
-LogicalOperatorGeneratedRegistrar::RegisterDeltaLogicalOperator(LogicalOperatorRegistryArguments arguments)
+std::size_t std::hash<NES::DeltaLogicalOperator>::operator()(const NES::DeltaLogicalOperator& op) const noexcept
 {
-    if (!arguments.reflected.isEmpty())
-    {
-        return ReflectionContext{}.unreflect<TypedLogicalOperator<DeltaLogicalOperator>>(arguments.reflected);
-    }
-    PRECONDITION(false, "DeltaLogicalOperator is only built directly via parser or via reflection");
-    std::unreachable();
-}
-
+    const auto& expressions = op.getDeltaExpressions();
+    return folly::hash::hash_range(expressions.begin(), expressions.end(), 0, folly::hash::StdHasher{});
 }

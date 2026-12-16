@@ -21,16 +21,17 @@
 #include <vector>
 
 #include <DataTypes/DataType.hpp>
-#include <Nautilus/DataTypes/VarVal.hpp>
-#include <Nautilus/Interface/Record.hpp>
-#include <Nautilus/Interface/RecordBuffer.hpp>
-#include <nautilus/val.hpp>
+#include <DataTypes/VarVal.hpp>
+#include <Interface/Record.hpp>
+#include <Interface/RecordBuffer.hpp>
 #include <DeltaOperatorHandler.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
 #include <OperatorState.hpp>
 #include <PhysicalOperator.hpp>
-#include "Nautilus/Util.hpp"
+#include <Util.hpp>
+#include <static.hpp>
+#include <val.hpp>
 
 namespace NES
 {
@@ -88,7 +89,7 @@ DeltaPhysicalOperator::DeltaPhysicalOperator(
 void DeltaPhysicalOperator::open(ExecutionContext& ctx, RecordBuffer& recordBuffer) const
 {
     ctx.setLocalOperatorState(id, std::make_unique<DeltaState>());
-    auto* state = dynamic_cast<DeltaState*>(ctx.getLocalState(id));
+    auto* const state = dynamic_cast<DeltaState*>(ctx.getLocalState(id));
 
     /// Initialize previous record with min values for each delta field.
     for (const auto& expr : nautilus::static_iterable(deltaExpressions))
@@ -97,9 +98,9 @@ void DeltaPhysicalOperator::open(ExecutionContext& ctx, RecordBuffer& recordBuff
     }
 
     /// Try to load predecessor's last delta field values from the handler.
-    auto handlerPtr = ctx.getGlobalOperatorHandler(operatorHandlerId);
-    auto scratch = ctx.allocateMemory(nautilus::val<size_t>(deltaFieldsEntrySize));
-    auto found = nautilus::invoke(loadPredecessorProxy, handlerPtr, ctx.sequenceNumber, scratch);
+    const auto handlerPtr = ctx.getGlobalOperatorHandler(operatorHandlerId);
+    const auto scratch = ctx.allocateMemory(nautilus::val<size_t>(deltaFieldsEntrySize));
+    const auto found = nautilus::invoke(loadPredecessorProxy, handlerPtr, ctx.sequenceNumber, scratch);
 
     if (found)
     {
@@ -107,8 +108,8 @@ void DeltaPhysicalOperator::open(ExecutionContext& ctx, RecordBuffer& recordBuff
         auto ptr = scratch;
         for (const auto& entry : nautilus::static_iterable(deltaFieldLayout))
         {
-            auto val = VarVal::readVarValFromMemory(ptr, entry.type, nautilus::val<bool>(false));
-            state->previousRecord.write(entry.fieldName, val);
+            const auto val = VarVal::readVarValFromMemory(ptr, entry.type, nautilus::val<bool>(false));
+            state->previousRecord.at(entry.fieldName) = val;
             ptr = ptr + nautilus::val<size_t>(entry.type.getSizeInBytesWithoutNull());
         }
         state->isFirstRecord = false;
@@ -119,21 +120,22 @@ void DeltaPhysicalOperator::open(ExecutionContext& ctx, RecordBuffer& recordBuff
 
 void DeltaPhysicalOperator::execute(ExecutionContext& ctx, Record& record) const
 {
-    auto* state = dynamic_cast<DeltaState*>(ctx.getLocalState(id));
+    auto* const state = dynamic_cast<DeltaState*>(ctx.getLocalState(id));
 
     if (state->isFirstRecord)
     {
         /// First record: store current values in previousRecord.
         for (const auto& expr : nautilus::static_iterable(deltaExpressions))
         {
-            auto currentValue = expr.readFunction.execute(record, ctx.pipelineMemoryProvider.arena);
+            const auto currentValue
+                = expr.readFunction.execute(record, ctx.pipelineMemoryProvider.arena).castToType(expr.targetDataType.type);
             state->previousRecord.exchange(expr.targetField, currentValue);
         }
 
         /// Serialize ALL record fields and try to store as pending.
         /// Also checks if the predecessor already closed (three-way handshake).
-        auto handlerPtr = ctx.getGlobalOperatorHandler(operatorHandlerId);
-        auto fullScratch = ctx.allocateMemory(nautilus::val<size_t>(fullRecordEntrySize));
+        const auto handlerPtr = ctx.getGlobalOperatorHandler(operatorHandlerId);
+        const auto fullScratch = ctx.allocateMemory(nautilus::val<size_t>(fullRecordEntrySize));
         {
             auto ptr = fullScratch;
             for (const auto& entry : nautilus::static_iterable(fullRecordLayout))
@@ -142,8 +144,8 @@ void DeltaPhysicalOperator::execute(ExecutionContext& ctx, Record& record) const
                 ptr = ptr + nautilus::val<size_t>(entry.type.getSizeInBytesWithoutNull());
             }
         }
-        auto predScratch = ctx.allocateMemory(nautilus::val<size_t>(deltaFieldsEntrySize));
-        auto predecessorFound
+        const auto predScratch = ctx.allocateMemory(nautilus::val<size_t>(deltaFieldsEntrySize));
+        const auto predecessorFound
             = nautilus::invoke(storePendingAndCheckPredecessorProxy, handlerPtr, ctx.sequenceNumber, fullScratch, predScratch);
 
         if (predecessorFound)
@@ -153,8 +155,8 @@ void DeltaPhysicalOperator::execute(ExecutionContext& ctx, Record& record) const
             auto ptr = predScratch;
             for (const auto& entry : nautilus::static_iterable(deltaFieldLayout))
             {
-                auto predVal = VarVal::readVarValFromMemory(ptr, entry.type, nautilus::val<bool>(false));
-                auto currentValue = state->previousRecord.read(entry.fieldName);
+                const auto predVal = VarVal::readVarValFromMemory(ptr, entry.type, nautilus::val<bool>(false));
+                const auto currentValue = state->previousRecord.read(entry.fieldName);
                 record.write(entry.fieldName, currentValue - predVal);
                 ptr = ptr + nautilus::val<size_t>(entry.type.getSizeInBytesWithoutNull());
             }
@@ -169,8 +171,9 @@ void DeltaPhysicalOperator::execute(ExecutionContext& ctx, Record& record) const
         for (const auto& expr : nautilus::static_iterable(deltaExpressions))
         {
             /// Read the current value before creating/overwriting the target field.
-            auto currentValue = expr.readFunction.execute(record, ctx.pipelineMemoryProvider.arena);
-            auto previousValue = state->previousRecord.exchange(expr.targetField, currentValue);
+            const auto currentValue
+                = expr.readFunction.execute(record, ctx.pipelineMemoryProvider.arena).castToType(expr.targetDataType.type);
+            const auto previousValue = state->previousRecord.exchange(expr.targetField, currentValue);
             /// Create the target field (needed for alias fields not present in the input record).
             record.write(expr.targetField, currentValue - previousValue);
         }
@@ -180,14 +183,14 @@ void DeltaPhysicalOperator::execute(ExecutionContext& ctx, Record& record) const
 
 void DeltaPhysicalOperator::close(ExecutionContext& ctx, RecordBuffer& recordBuffer) const
 {
-    auto* state = dynamic_cast<DeltaState*>(ctx.getLocalState(id));
+    auto* const state = dynamic_cast<DeltaState*>(ctx.getLocalState(id));
 
     if (!state->isFirstRecord)
     {
-        auto handlerPtr = ctx.getGlobalOperatorHandler(operatorHandlerId);
+        const auto handlerPtr = ctx.getGlobalOperatorHandler(operatorHandlerId);
 
         /// Serialize previousRecord's delta field values to scratch.
-        auto lastScratch = ctx.allocateMemory(nautilus::val<size_t>(deltaFieldsEntrySize));
+        const auto lastScratch = ctx.allocateMemory(nautilus::val<size_t>(deltaFieldsEntrySize));
         {
             auto ptr = lastScratch;
             for (const auto& entry : nautilus::static_iterable(deltaFieldLayout))
@@ -198,8 +201,8 @@ void DeltaPhysicalOperator::close(ExecutionContext& ctx, RecordBuffer& recordBuf
         }
 
         /// Allocate scratch for a potential pending first record from the successor.
-        auto pendingScratch = ctx.allocateMemory(nautilus::val<size_t>(fullRecordEntrySize));
-        auto found = nautilus::invoke(storeLastAndCheckPendingProxy, handlerPtr, ctx.sequenceNumber, lastScratch, pendingScratch);
+        const auto pendingScratch = ctx.allocateMemory(nautilus::val<size_t>(fullRecordEntrySize));
+        const auto found = nautilus::invoke(storeLastAndCheckPendingProxy, handlerPtr, ctx.sequenceNumber, lastScratch, pendingScratch);
 
         if (found)
         {
@@ -217,8 +220,9 @@ void DeltaPhysicalOperator::close(ExecutionContext& ctx, RecordBuffer& recordBuf
             /// Compute delta for each expression: firstValue - lastValue.
             for (const auto& expr : nautilus::static_iterable(deltaExpressions))
             {
-                auto firstValue = expr.readFunction.execute(firstRecord, ctx.pipelineMemoryProvider.arena);
-                auto previousValue = state->previousRecord.read(expr.targetField);
+                const auto firstValue
+                    = expr.readFunction.execute(firstRecord, ctx.pipelineMemoryProvider.arena).castToType(expr.targetDataType.type);
+                const auto previousValue = state->previousRecord.read(expr.targetField);
                 firstRecord.write(expr.targetField, firstValue - previousValue);
             }
 

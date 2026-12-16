@@ -12,9 +12,9 @@ ATTACH INLINE
 5,100,1004
 
 CREATE SINK outputDeltaOnly(delta_value INT64) TYPE File;
-CREATE SINK outputWithTimestamp(stream.timestamp UINT64, delta_value INT64) TYPE File;
-CREATE SINK outputAllAndDelta(stream.id UINT64, stream.value UINT64, stream.timestamp UINT64, delta_value INT64) TYPE File;
-CREATE SINK outputMultiDelta(stream.timestamp UINT64, delta_id INT64, delta_value INT64) TYPE File;
+CREATE SINK outputWithTimestamp(timestamp UINT64, delta_value INT64) TYPE File;
+CREATE SINK outputAllAndDelta(id UINT64, value UINT64, timestamp UINT64, delta_value INT64) TYPE File;
+CREATE SINK outputMultiDelta(timestamp UINT64, delta_id INT64, delta_value INT64) TYPE File;
 
 # Simple delta projecting only the computed delta column
 SELECT delta_value FROM DELTA(stream, value AS delta_value) INTO outputDeltaOnly;
