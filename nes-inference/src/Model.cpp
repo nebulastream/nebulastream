@@ -155,8 +155,10 @@ Reflected Reflector<ImportedModel>::operator()(const ImportedModel& model, const
     {
         return context.reflect(
             detail::ReflectedModelPayload{detail::ReflectedBlobModel{
-                .graphBlobId = (*writer)->write(model.getBackendModel().modelGraphView()),
-                .weightsBlobId = (*writer)->write(model.getBackendModel().modelWeightsView()),
+                .graphBlobId = (*writer)->write(
+                    Blob{.bytes = model.getBackendModel().modelGraph.buffer, .size = model.getBackendModel().modelGraph.size}),
+                .weightsBlobId = (*writer)->write(
+                    Blob{.bytes = model.getBackendModel().modelWeights.buffer, .size = model.getBackendModel().modelWeights.size}),
                 .functionName = model.getFunctionName(),
                 .inputShape = model.getInputShape(),
                 .outputShape = model.getOutputShape()}});
@@ -182,10 +184,12 @@ ImportedModel Unreflector<ImportedModel>::operator()(const Reflected& rfl, const
                 {
                     throw CannotDeserialize("Cannot deserialize blob-backed ImportedModel without a BlobReader in context");
                 }
+                auto graph = (*reader)->readShared(reflected.graphBlobId);
+                auto weights = (*reader)->readShared(reflected.weightsBlobId);
                 return ImportedModel{
                     detail::OpenVinoModel{
-                        .modelGraph = detail::RefCountedByteBuffer::fromBytes((*reader)->read(reflected.graphBlobId)),
-                        .modelWeights = detail::RefCountedByteBuffer::fromBytes((*reader)->read(reflected.weightsBlobId))},
+                        .modelGraph = detail::RefCountedByteBuffer{.buffer = std::move(graph.bytes), .size = graph.size},
+                        .modelWeights = detail::RefCountedByteBuffer{.buffer = std::move(weights.bytes), .size = weights.size}},
                     std::move(reflected.functionName),
                     std::move(reflected.inputShape),
                     std::move(reflected.outputShape)};

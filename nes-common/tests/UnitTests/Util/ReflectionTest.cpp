@@ -585,7 +585,7 @@ TEST(ReflectionTest, BinaryStoreOperations)
     EXPECT_EQ(store->entries().size(), 2U);
 
     constexpr std::array<std::byte, 2> extraPayload{std::byte{0xAB}, std::byte{0xCD}};
-    const std::vector<std::span<const std::byte>> initialBlobs{store->entries().at(0), store->entries().at(1), extraPayload};
+    const std::vector<std::span<const std::byte>> initialBlobs{store->entries().at(0).view(), store->entries().at(1).view(), extraPayload};
     const auto initializedStore = std::make_shared<BinaryStore>(initialBlobs);
     const auto reader = std::static_pointer_cast<BlobReader>(initializedStore);
 
@@ -597,6 +597,28 @@ TEST(ReflectionTest, BinaryStoreOperations)
     EXPECT_TRUE(std::ranges::equal(reader->read(2), extraPayload));
 
     ASSERT_EXCEPTION_ERRORCODE(std::ignore = reader->read(3), ErrorCode::CannotDeserialize);
+}
+
+/// A shared blob is stored without a copy, once per buffer: equal bytes in another buffer get their own id.
+TEST(ReflectionTest, BinaryStoreSharesBlobsWithoutCopying)
+{
+    const auto store = std::make_shared<BinaryStore>();
+    const auto writer = std::static_pointer_cast<BlobWriter>(store);
+    const auto reader = std::static_pointer_cast<BlobReader>(store);
+
+    /// NOLINTNEXTLINE(modernize-avoid-c-arrays) dynamic byte buffer requires array form
+    const auto bytes = std::make_shared<std::byte[]>(3);
+    /// NOLINTNEXTLINE(modernize-avoid-c-arrays) dynamic byte buffer requires array form
+    const auto sameBytesElsewhere = std::make_shared<std::byte[]>(3);
+    const Blob blob{.bytes = bytes, .size = 3};
+
+    const auto id = writer->write(blob);
+    EXPECT_EQ(writer->write(blob), id);
+    EXPECT_EQ(store->size(), 1U);
+    EXPECT_EQ(reader->readShared(id).bytes, blob.bytes);
+
+    EXPECT_NE(writer->write(Blob{.bytes = sameBytesElsewhere, .size = 3}), id);
+    EXPECT_EQ(store->size(), 2U);
 }
 
 ///NOLINTEND(bugprone-unchecked-optional-access)
