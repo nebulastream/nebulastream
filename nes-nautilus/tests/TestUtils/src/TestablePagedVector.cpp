@@ -125,7 +125,7 @@ std::vector<AnyVec> TestablePagedVector::toVector()
 void TestablePagedVector::concatMove(TestablePagedVector& other)
 {
     auto otherPagedVector = PagedVector::load(other.pagedVector);
-    PagedVector::load(pagedVector).movePagesFrom(otherPagedVector);
+    PagedVector::load(pagedVector).movePagesFrom(bufferManager, otherPagedVector);
 }
 
 void TestablePagedVector::concatCopy(TestablePagedVector& other)

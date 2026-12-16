@@ -63,7 +63,7 @@ public:
     [[nodiscard]] const TupleBuffer* getPagedVectorTupleBufferRef(WorkerThreadId workerThreadId, JoinBuildSideType joinBuildSide) const;
 
     /// Moves all tuples in this slice to the PagedVector at 0th index on both sides.
-    void combinePagedVectors();
+    void combinePagedVectors(AbstractBufferProvider& bufferProvider);
 
 private:
     std::vector<TupleBuffer> leftPagedVectorBuffers;

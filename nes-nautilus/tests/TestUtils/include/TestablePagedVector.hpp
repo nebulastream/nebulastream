@@ -36,8 +36,7 @@ class TestablePagedVector
 public:
     /// @param pageBufferSize page size the PagedVector is initialized with. Pass bufferManager.getBufferSize() for provider-buffer-sized
     /// pages, or a smaller value for the smaller-pages configuration the hash-join build uses.
-    /// @param inlineRecords stores the first records in a pooled main buffer, as the hash-join build does. Such a vector cannot be
-    /// concatenated with another one.
+    /// @param inlineRecords stores the first records in a pooled main buffer, as the hash-join build does.
     TestablePagedVector(
         const std::vector<DataType>& fieldTypes,
         AbstractBufferProvider& bufferManager,

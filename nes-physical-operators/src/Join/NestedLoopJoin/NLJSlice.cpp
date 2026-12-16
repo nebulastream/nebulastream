@@ -130,7 +130,7 @@ getPagedVectorTupleBufferRefProxy(const NLJSlice* nljSlice, WorkerThreadId worke
     return nljSlice->getPagedVectorTupleBufferRef(workerThreadId, joinBuildSide);
 }
 
-void NLJSlice::combinePagedVectors()
+void NLJSlice::combinePagedVectors(AbstractBufferProvider& bufferProvider)
 {
     /// Due to the out-of-order nature of our execution engine, it might happen that we call this code here from multiple worker threads.
     /// For example, if different worker threads are emitting the same slice for different windows.
@@ -145,7 +145,7 @@ void NLJSlice::combinePagedVectors()
         {
             auto firstLeftPagedVector = PagedVector::load(leftPagedVectorBuffers[0]);
             auto currLeftPagedVector = PagedVector::load(leftPagedVectorBuffers[i]);
-            firstLeftPagedVector.movePagesFrom(currLeftPagedVector);
+            firstLeftPagedVector.movePagesFrom(bufferProvider, currLeftPagedVector);
         }
         leftPagedVectorBuffers.erase(leftPagedVectorBuffers.begin() + 1, leftPagedVectorBuffers.end());
     }
@@ -157,7 +157,7 @@ void NLJSlice::combinePagedVectors()
         {
             auto firstRightPagedVector = PagedVector::load(rightPagedVectorBuffers[0]);
             auto currRightPagedVector = PagedVector::load(rightPagedVectorBuffers[i]);
-            firstRightPagedVector.movePagesFrom(currRightPagedVector);
+            firstRightPagedVector.movePagesFrom(bufferProvider, currRightPagedVector);
         }
         rightPagedVectorBuffers.erase(rightPagedVectorBuffers.begin() + 1, rightPagedVectorBuffers.end());
     }

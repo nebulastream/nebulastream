@@ -545,8 +545,7 @@ void concatMoveProperty(TestUtils::EngineMode mode)
     for (uint64_t vecIdx = 0; vecIdx < numVectors; ++vecIdx)
     {
         const auto itemCount = *rc::gen::inRange<uint64_t>(0, MAX_ITEMS_PER_CONCAT_VECTOR);
-        /// No inline records, as the vectors are concatenated below.
-        pagedVectors.emplace_back(fieldTypes, *bufferManager, mode, pageBufferSize, false);
+        pagedVectors.emplace_back(fieldTypes, *bufferManager, mode, pageBufferSize, *rc::gen::arbitrary<bool>());
         for (uint64_t i = 0; i < itemCount; ++i)
         {
             auto record = *genAnyVec(fieldTypes, bufferSize, oversizedBudget);
@@ -599,8 +598,7 @@ void concatCopyProperty(TestUtils::EngineMode mode)
     for (uint64_t vecIdx = 0; vecIdx < numVectors; ++vecIdx)
     {
         const auto itemCount = *rc::gen::inRange<uint64_t>(0, MAX_ITEMS_PER_CONCAT_VECTOR);
-        /// No inline records, as the vectors are concatenated below.
-        pagedVectors.emplace_back(fieldTypes, *bufferManager, mode, pageBufferSize, false);
+        pagedVectors.emplace_back(fieldTypes, *bufferManager, mode, pageBufferSize, *rc::gen::arbitrary<bool>());
         for (uint64_t i = 0; i < itemCount; ++i)
         {
             auto record = *genAnyVec(fieldTypes, bufferSize, oversizedBudget);
@@ -628,7 +626,9 @@ void concatCopyProperty(TestUtils::EngineMode mode)
         RC_ASSERT(pagedVectors[vecIdx].raw().getStatus() == PagedVector::VALID_PV);
         RC_ASSERT(pagedVectors[vecIdx].raw().getNumberOfPages() == numPagesPrevOther);
         RC_ASSERT(pagedVectors[vecIdx].size() == numTuplesPrevOther);
-        RC_ASSERT(pagedVectors[0].raw().getNumberOfPages() == numPagesPrevFirst + numPagesPrevOther);
+        /// The inline records of the source become one more page.
+        const uint64_t inlinePagesOther = std::min(numTuplesPrevOther, pagedVectors[vecIdx].raw().getInlineCapacity()) > 0 ? 1 : 0;
+        RC_ASSERT(pagedVectors[0].raw().getNumberOfPages() == numPagesPrevFirst + numPagesPrevOther + inlinePagesOther);
         RC_ASSERT(pagedVectors[0].size() == numTuplesPrevFirst + numTuplesPrevOther);
 
         /// Verify the source's records are intact after being copied into the destination, catching any accidental memory sharing between source and destination pages.
