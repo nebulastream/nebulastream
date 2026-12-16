@@ -15,17 +15,11 @@ ATTACH INLINE
 
 CREATE SINK traffic_light(elapsed_seconds UINT32 NOT NULL, queue_change INT32 NOT NULL, signal_mode VARSIZED NOT NULL) TYPE File;
 
+# Use DELTA to compare each queue length with the previous reading.
+# Use Conditional to choose PRIORITY if the queue grows by more than 10 vehicles,
+# RESTRICT if it shrinks by more than 10, and STANDARD otherwise.
+# Write your query here and uncomment the separator below.
+# ----
 # The first reading at 08:00:00 sets the baseline and produces no output.
-SELECT elapsed_seconds, queue_change,
-       Conditional(queue_change > INT32(10), VARSIZED('PRIORITY'),
-                   queue_change < INT32(-10), VARSIZED('RESTRICT'),
-                   VARSIZED('STANDARD')) AS signal_mode
-FROM DELTA(intersection, queue_length AS queue_change)
-INTO traffic_light;
-----
-30,11,PRIORITY
-60,10,STANDARD
-90,-10,STANDARD
-120,11,PRIORITY
-150,-11,RESTRICT
-180,0,STANDARD
+# Check what happens when the queue changes by exactly 10 vehicles in either direction.
+# Write the expected CSV rows here in sink column order.
