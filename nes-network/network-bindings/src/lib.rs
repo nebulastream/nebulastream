@@ -17,6 +17,7 @@ use nes_network::receiver::{ReceiverChannel, ReceiverChannelResult};
 use nes_network::sender::{SenderChannel, TrySendDataResult};
 use nes_network::*;
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::error::Error;
 use std::pin::Pin;
 use std::str::FromStr;
@@ -79,19 +80,15 @@ pub mod ffi {
         type SenderNetworkService;
         type SenderDataChannel;
         type ReceiverDataChannel;
+        type NetworkRegistration;
 
         fn enable_memcom();
-        fn init_receiver_service(
+        fn init_network_services(
             connection_addr: String,
             worker_id: String,
             options: &NetworkServiceOptions,
-        ) -> Result<()>;
+        ) -> Result<Box<NetworkRegistration>>;
         fn receiver_instance(connection_addr: String) -> Result<Box<ReceiverNetworkService>>;
-        fn init_sender_service(
-            connection_addr: String,
-            worker_id: String,
-            options: &NetworkServiceOptions,
-        ) -> Result<()>;
         fn sender_instance(connection_addr: String) -> Result<Box<SenderNetworkService>>;
 
         fn register_receiver_channel(
@@ -135,10 +132,60 @@ enum SenderService {
     MemCom(Arc<sender::NetworkService<channel::MemCom>>),
     Tcp(Arc<sender::NetworkService<channel::TcpCommunication>>),
 }
-#[derive(Default)]
 struct Services {
-    receivers: HashMap<ThisConnectionIdentifier, (ReceiverService, usize)>,
-    senders: HashMap<ThisConnectionIdentifier, (SenderService, sender::SenderConfig)>,
+    receiver: ReceiverNetworkService,
+    sender: SenderNetworkService,
+    owner: Arc<()>,
+}
+
+struct NetworkRegistration {
+    address: ThisConnectionIdentifier,
+    owner: Arc<()>,
+}
+
+impl Drop for NetworkRegistration {
+    fn drop(&mut self) {
+        let mut services = SERVICES.lock().unwrap();
+        // An embedded worker can reuse an address before the previous worker shuts down.
+        if let Entry::Occupied(entry) = services.entry(self.address.clone())
+            && Arc::ptr_eq(&entry.get().owner, &self.owner)
+        {
+            let removed = entry.remove();
+            drop(services);
+            removed.shutdown();
+        }
+    }
+}
+
+impl Services {
+    fn shutdown(self) {
+        // Tokio can run the embedded worker destructor inside an async task.
+        // Waiting for a runtime to stop in that context can panic.
+        if tokio::runtime::Handle::try_current().is_ok() {
+            std::thread::scope(|scope| {
+                scope.spawn(move || self.stop_services());
+            });
+        } else {
+            self.stop_services();
+        }
+    }
+
+    fn stop_services(self) {
+        let sender = match self.sender.handle {
+            SenderService::MemCom(service) => service.shutdown(),
+            SenderService::Tcp(service) => service.shutdown(),
+        };
+        if let Err(e) = sender {
+            warn!("Failed to shut down sender service: {e}");
+        }
+        let receiver = match self.receiver.handle {
+            ReceiverService::MemCom(service) => service.shutdown(),
+            ReceiverService::Tcp(service) => service.shutdown(),
+        };
+        if let Err(e) = receiver {
+            warn!("Failed to shut down receiver service: {e}");
+        }
+    }
 }
 
 static USE_MEMCOM: Mutex<bool> = Mutex::new(false);
@@ -150,15 +197,17 @@ fn enable_memcom() {
     *use_memcom = true;
 }
 /// Lazy singleton types, initialized on first use in a thread-safe way
-static SERVICES: std::sync::LazyLock<Mutex<Services>> =
+static SERVICES: std::sync::LazyLock<Mutex<HashMap<ThisConnectionIdentifier, Services>>> =
     std::sync::LazyLock::new(|| Mutex::default());
 
+#[derive(Clone)]
 pub struct ReceiverNetworkService {
     handle: ReceiverService,
     /// Worker-level default for the receiver data queue size.
     default_data_queue_size: usize,
 }
 
+#[derive(Clone)]
 struct SenderNetworkService {
     handle: SenderService,
     /// Worker-level defaults for sender channel configuration.
@@ -184,157 +233,120 @@ struct ReceiverDataChannel {
     chan: Pin<Box<ReceiverChannel>>,
 }
 
-fn init_sender_service(
-    this_connection_addr: String,
+fn network_runtime(
+    name: &'static str,
     worker_id: String,
-    options: &ffi::NetworkServiceOptions,
-) -> Result<(), String> {
-    let this_connection = ThisConnectionIdentifier::from_str(this_connection_addr.as_str())
-        .map_err(|e| e.to_string())?;
-    let mut services = SERVICES.lock().unwrap();
-
-    let config = sender::SenderConfig {
-        sender_queue_size: options.sender_queue_size as usize,
-        max_pending_acks: options.max_pending_acks as usize,
-    };
-
-    // Validate: TCP mode allows only one service per process
-    let use_memcom = *USE_MEMCOM.lock().unwrap();
-    if !use_memcom && !services.senders.is_empty() {
-        return Err("TCP mode allows only one sender service per process".to_string());
+    threads: u32,
+) -> Result<tokio::runtime::Runtime, String> {
+    let mut builder = tokio::runtime::Builder::new_multi_thread();
+    builder
+        .thread_name(name)
+        .on_thread_start(move || ffi::identifyThread(name, &worker_id))
+        .enable_io()
+        .enable_time();
+    if threads > 0 {
+        builder.worker_threads(threads as usize);
     }
-
-    let old = services.senders.insert(this_connection.clone(), {
-        let mut builder = tokio::runtime::Builder::new_multi_thread();
-        builder
-            .thread_name("net-sender")
-            .on_thread_start(move || ffi::identifyThread("net-sender", &worker_id))
-            .enable_io()
-            .enable_time();
-        if options.sender_io_threads > 0 {
-            builder.worker_threads(options.sender_io_threads as usize);
-        }
-        let runtime = builder.build().expect("Failed to create tokio runtime");
-        let service = if *USE_MEMCOM.lock().unwrap() {
-            SenderService::MemCom(sender::NetworkService::start(
-                runtime,
-                this_connection.clone(),
-                channel::MemCom::new(),
-            ))
-        } else {
-            SenderService::Tcp(sender::NetworkService::start(
-                runtime,
-                this_connection.clone(),
-                channel::TcpCommunication::new(),
-            ))
-        };
-        (service, config)
-    });
-
-    if let Some((old_service, _)) = old {
-        warn!("Recreating sender service for {this_connection}, shutting down old service");
-        // Properly shutdown the old service to avoid resource leaks
-        let shutdown_result = match old_service {
-            SenderService::MemCom(service) => service.shutdown(),
-            SenderService::Tcp(service) => service.shutdown(),
-        };
-        if let Err(e) = shutdown_result {
-            warn!("Failed to shutdown old sender service: {e}");
-        }
-    }
-
-    Ok(())
+    builder.build().map_err(|e| e.to_string())
 }
 
-fn init_receiver_service(
+fn init_network_services(
     connection_addr: String,
     worker_id: String,
     options: &ffi::NetworkServiceOptions,
-) -> Result<(), String> {
-    let this_connection =
-        ThisConnectionIdentifier::from_str(connection_addr.as_str()).map_err(|e| e.to_string())?;
+) -> Result<Box<NetworkRegistration>, String> {
+    let address =
+        ThisConnectionIdentifier::from_str(&connection_addr).map_err(|e| e.to_string())?;
     let mut services = SERVICES.lock().unwrap();
-
-    let data_queue_size = options.receiver_queue_size as usize;
-
-    // Validate: TCP mode allows only one service per process
     let use_memcom = *USE_MEMCOM.lock().unwrap();
-    if !use_memcom && !services.receivers.is_empty() {
-        return Err("TCP mode allows only one receiver service per process".to_string());
+    if !use_memcom && !services.is_empty() {
+        return Err("TCP mode allows only one network service per process".to_string());
     }
 
-    let old = services.receivers.insert(this_connection.clone(), {
-        let mut builder = tokio::runtime::Builder::new_multi_thread();
-        builder
-            .thread_name("net-receiver")
-            .on_thread_start(move || ffi::identifyThread("net-receiver", &worker_id))
-            .enable_io()
-            .enable_time();
-        if options.receiver_io_threads > 0 {
-            builder.worker_threads(options.receiver_io_threads as usize);
+    let rx = network_runtime(
+        "net-receiver",
+        worker_id.clone(),
+        options.receiver_io_threads,
+    )?;
+    let tx = match network_runtime("net-sender", worker_id, options.sender_io_threads) {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            rx.shutdown_background();
+            return Err(error);
         }
-        let runtime = builder.build().expect("Failed to create tokio runtime");
-        let service = if *USE_MEMCOM.lock().unwrap() {
-            ReceiverService::MemCom(receiver::NetworkService::start(
-                runtime,
-                this_connection.clone(),
-                channel::MemCom::new(),
-            ))
-        } else {
-            ReceiverService::Tcp(receiver::NetworkService::start(
-                runtime,
-                this_connection.clone(),
-                channel::TcpCommunication::new(),
-            ))
-        };
-        (service, data_queue_size)
-    });
+    };
+    let receiver = if use_memcom {
+        ReceiverService::MemCom(receiver::NetworkService::start(
+            rx,
+            address.clone(),
+            channel::MemCom::new(),
+        ))
+    } else {
+        ReceiverService::Tcp(receiver::NetworkService::start(
+            rx,
+            address.clone(),
+            channel::TcpCommunication::new(),
+        ))
+    };
+    let sender = if use_memcom {
+        SenderService::MemCom(sender::NetworkService::start(
+            tx,
+            address.clone(),
+            channel::MemCom::new(),
+        ))
+    } else {
+        SenderService::Tcp(sender::NetworkService::start(
+            tx,
+            address.clone(),
+            channel::TcpCommunication::new(),
+        ))
+    };
 
-    if let Some((old_service, _)) = old {
-        warn!("Recreating receiver service for {this_connection}, shutting down old service");
-        // Properly shutdown the old service to avoid resource leaks
-        let shutdown_result = match old_service {
-            ReceiverService::MemCom(service) => service.shutdown(),
-            ReceiverService::Tcp(service) => service.shutdown(),
-        };
-        if let Err(e) = shutdown_result {
-            warn!("Failed to shutdown old receiver service: {e}");
-        }
+    let owner = Arc::new(());
+    let registration = Services {
+        owner: owner.clone(),
+        receiver: ReceiverNetworkService {
+            handle: receiver,
+            default_data_queue_size: options.receiver_queue_size as usize,
+        },
+        sender: SenderNetworkService {
+            handle: sender,
+            default_config: sender::SenderConfig {
+                sender_queue_size: options.sender_queue_size as usize,
+                max_pending_acks: options.max_pending_acks as usize,
+            },
+        },
+    };
+    let old = services.insert(address.clone(), registration);
+    drop(services);
+    if let Some(old) = old {
+        old.shutdown();
     }
-
-    Ok(())
+    Ok(Box::new(NetworkRegistration { address, owner }))
 }
 
 fn receiver_instance(
     connection_identifier: String,
 ) -> Result<Box<ReceiverNetworkService>, Box<dyn Error>> {
-    let this_connection = ThisConnectionIdentifier::from_str(connection_identifier.as_str())
-        .map_err(|e| e.to_string())?;
+    let address =
+        ThisConnectionIdentifier::from_str(&connection_identifier).map_err(|e| e.to_string())?;
     let services = SERVICES.lock().unwrap();
-    let (service, default_data_queue_size) = services
-        .receivers
-        .get(&this_connection)
+    let service = services
+        .get(&address)
         .ok_or("Receiver server has not been initialized yet.")?;
-    Ok(Box::new(ReceiverNetworkService {
-        handle: service.clone(),
-        default_data_queue_size: *default_data_queue_size,
-    }))
+    Ok(Box::new(service.receiver.clone()))
 }
 
 fn sender_instance(
     connection_identifier: String,
 ) -> Result<Box<SenderNetworkService>, Box<dyn Error>> {
-    let this_connection = ThisConnectionIdentifier::from_str(connection_identifier.as_str())
-        .map_err(|e| e.to_string())?;
+    let address =
+        ThisConnectionIdentifier::from_str(&connection_identifier).map_err(|e| e.to_string())?;
     let services = SERVICES.lock().unwrap();
-    let (service, default_config) = services
-        .senders
-        .get(&this_connection)
+    let service = services
+        .get(&address)
         .ok_or("Sender server has not been initialized yet.")?;
-    Ok(Box::new(SenderNetworkService {
-        handle: service.clone(),
-        default_config: default_config.clone(),
-    }))
+    Ok(Box::new(service.sender.clone()))
 }
 
 fn register_receiver_channel(
@@ -349,9 +361,7 @@ fn register_receiver_channel(
         receiver_service.default_data_queue_size
     };
 
-    // register_channel can fail if the receiver service has been shut down.
-    // This should not happen in normal operation as the service is kept alive
-    // for the lifetime of the worker.
+    // A replacement worker can stop this receiver between lookup and channel registration.
     let queue = match &receiver_service.handle {
         ReceiverService::MemCom(r) => {
             r.register_channel(channel_identifier.clone(), data_queue_size)
