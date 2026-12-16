@@ -4,7 +4,7 @@
 # This image is pre-built and pushed to the registry so that downstream images
 # (worker, CLI, REPL, test containers) can skip network-heavy apt/wget steps at build time.
 # Changes to this image are included in the development-image dependency hash.
-FROM ubuntu:26.04
+FROM ubuntu:26.04 AS runtime-base
 
 ARG LLVM_TOOLCHAIN_VERSION=22
 ARG GRPC_HEALTH_PROBE_VERSION=v0.4.52
@@ -46,3 +46,16 @@ RUN apt-get update && apt-get install -y python3 python3-venv && \
 RUN groupadd --gid 10000 nes && useradd --uid 10000 --gid 10000 --create-home nes
 USER 10000:10000
 WORKDIR /home/nes
+
+# Base for the containers of binaries built with a sanitizer.
+# The sanitizer runtimes call llvm-symbolizer from PATH to get the function names in their reports,
+# and the TSan suppressions match only these names.
+# With LLVM 22, the symbolizer and libLLVM made the image 360 MB larger (789 MB to 1.15 GB),
+# so the stage runtime-base, which the release images use, does not include them.
+FROM runtime-base AS runtime-sanitizer
+USER root
+RUN apt-get update -y && apt-get install -y --no-install-recommends llvm-${LLVM_TOOLCHAIN_VERSION} \
+    && ln -s /usr/bin/llvm-symbolizer-${LLVM_TOOLCHAIN_VERSION} /usr/bin/llvm-symbolizer \
+    && llvm-symbolizer --version \
+    && apt clean && rm -rf /var/lib/apt/lists/*
+USER 10000:10000

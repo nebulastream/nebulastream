@@ -20,6 +20,7 @@ add_custom_target(package-docker-images-all)
 add_custom_target(package-docker-runtime-base
     COMMAND ${DOCKER_EXECUTABLE} build --pull=false --load
         --tag "${NES_RUNTIME_BASE_IMAGE}"
+        --target "${NES_RUNTIME_BASE_TARGET}"
         --file "${CMAKE_SOURCE_DIR}/docker/runtime/RuntimeBase.dockerfile"
         "${CMAKE_SOURCE_DIR}/docker/runtime"
     VERBATIM

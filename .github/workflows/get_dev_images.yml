@@ -151,10 +151,25 @@ jobs:
           tags: nebulastream/nes-runtime-base:${{ needs.detect-dependency-changes.outputs.tag }}-${{ matrix.arch }}
           context: .
           file: docker/runtime/RuntimeBase.dockerfile
+          target: runtime-base
       - name: Retry the Runtime Base Image build
         if: steps.runtime-base-image.outcome == 'failure'
         uses: docker/build-push-action@v7
         with: *runtime-base-image
+      - name: Build Runtime Sanitizer Image
+        id: runtime-sanitizer-image
+        continue-on-error: true
+        uses: docker/build-push-action@v7
+        with: &runtime-sanitizer-image
+          push: true
+          tags: nebulastream/nes-runtime-base:${{ needs.detect-dependency-changes.outputs.tag }}-sanitizer-${{ matrix.arch }}
+          context: .
+          file: docker/runtime/RuntimeBase.dockerfile
+          target: runtime-sanitizer
+      - name: Retry the Runtime Sanitizer Image build
+        if: steps.runtime-sanitizer-image.outcome == 'failure'
+        uses: docker/build-push-action@v7
+        with: *runtime-sanitizer-image
 
   build-dev-images:
     # We run the docker image build on separate machines and combine them into a single
@@ -338,6 +353,10 @@ jobs:
           merge -t nebulastream/nes-runtime-base:${{ needs.detect-dependency-changes.outputs.tag }} \
             nebulastream/nes-runtime-base:${{ needs.detect-dependency-changes.outputs.tag }}-x64 \
             nebulastream/nes-runtime-base:${{ needs.detect-dependency-changes.outputs.tag }}-arm64
+
+          merge -t nebulastream/nes-runtime-base:${{ needs.detect-dependency-changes.outputs.tag }}-sanitizer \
+            nebulastream/nes-runtime-base:${{ needs.detect-dependency-changes.outputs.tag }}-sanitizer-x64 \
+            nebulastream/nes-runtime-base:${{ needs.detect-dependency-changes.outputs.tag }}-sanitizer-arm64
           
           for image_tag in development-dependency development ci; do
           
@@ -373,6 +392,9 @@ jobs:
 
           docker buildx imagetools create -t nebulastream/nes-runtime-base:${{ steps.sanitize.outputs.branch-name }} \
             nebulastream/nes-runtime-base:${{ needs.detect-dependency-changes.outputs.tag }}
+
+          docker buildx imagetools create -t nebulastream/nes-runtime-base:${{ steps.sanitize.outputs.branch-name }}-sanitizer \
+            nebulastream/nes-runtime-base:${{ needs.detect-dependency-changes.outputs.tag }}-sanitizer
 
           for image_tag in development-dependency development ci; do
             for sanitizer in none address thread undefined; do

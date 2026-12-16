@@ -145,6 +145,48 @@ nes_prune_build_cache() {
   fi
 }
 
+# Print the Dockerfile lines that pass the sanitizer options of this shell into a test image,
+# and copy their suppression files into the build context in arg1.
+# A host path does not exist in the container, and the sanitizer runtime exits at startup if it cannot read or create it.
+# So the suppression files are copied into the image, and log_path is removed.
+# E.g., with
+#     ASAN_OPTIONS=detect_leaks=0
+#     TSAN_OPTIONS=suppressions=/repo/.github/.env/tsan_suppressions.txt:log_path=/tmp/tsan/log:halt_on_error=1
+# it copies /repo/.github/.env/tsan_suppressions.txt to <ctx>/tsan_suppressions.txt and prints
+#     ENV ASAN_OPTIONS="detect_leaks=0"
+#     COPY --chmod=644 tsan_suppressions.txt /etc/tsan_suppressions.txt
+#     ENV TSAN_OPTIONS="suppressions=/etc/tsan_suppressions.txt:halt_on_error=1"
+nes_sanitizer_dockerfile_lines() {
+  local ctx="$1"
+  local var option options_list container_options supp value
+  for var in ASAN_OPTIONS LSAN_OPTIONS TSAN_OPTIONS UBSAN_OPTIONS; do
+    [[ -n ${!var:-} ]] || continue
+    container_options=()
+    IFS=': ,' read -ra options_list <<< "${!var}"
+    for option in "${options_list[@]}"; do
+      case $option in
+        suppressions=*)
+          # Directly in /etc: COPY --chmod would also apply 644 to a new directory, which the user cannot enter.
+          supp="${var%_OPTIONS}"
+          supp="${supp,,}_suppressions.txt"
+          cp "${option#suppressions=}" "$ctx/$supp" || return
+          echo "COPY --chmod=644 $supp /etc/$supp"
+          option="suppressions=/etc/$supp" ;;
+        log_path=*)
+          # The tests read the reports from the container logs.
+          continue ;;
+      esac
+      container_options+=("$option")
+    done
+    value=$(IFS=:; echo "${container_options[*]}")
+    # ENV in double quotes expands $ and backslash escapes, so the value escapes backslash, quote and $.
+    value=${value//\\/\\\\}
+    value=${value//\"/\\\"}
+    value=${value//\$/\\\$}
+    echo "ENV $var=\"$value\""
+  done
+}
+
 # Build a worker-style image (FROM $NES_RUNTIME_BASE_IMAGE, COPY <bin>, ENTRYPOINT <bin>).
 # Exports the resulting image tag under the env var named in arg1.
 nes_build_runtime_image() {
@@ -157,10 +199,13 @@ nes_build_runtime_image() {
   local image_tag="${prefix}-${suffix}"
   local ctx=$(mktemp -d)
   cp "$(realpath "$bin_path")" "$ctx/$container_bin"
+  local sanitizer_lines
+  sanitizer_lines=$(nes_sanitizer_dockerfile_lines "$ctx")
   docker build --pull=false --network=none --load -t "$image_tag" -f - "$ctx" <<EOF
     FROM $NES_RUNTIME_BASE_IMAGE
     COPY $container_bin /usr/bin
     ENTRYPOINT ["$container_bin"]
+$sanitizer_lines
 EOF
   rm -rf "$ctx"
   nes_prune_build_cache
@@ -179,9 +224,12 @@ nes_build_app_image() {
   local image_tag="${prefix}-${suffix}"
   local ctx=$(mktemp -d)
   cp "$(realpath "$bin_path")" "$ctx/$container_bin"
+  local sanitizer_lines
+  sanitizer_lines=$(nes_sanitizer_dockerfile_lines "$ctx")
   docker build --pull=false --network=none --load -t "$image_tag" -f - "$ctx" <<EOF
     FROM $NES_RUNTIME_BASE_IMAGE
     COPY $container_bin /usr/bin
+$sanitizer_lines
 EOF
   rm -rf "$ctx"
   nes_prune_build_cache

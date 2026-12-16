@@ -86,3 +86,51 @@ registered_identities() {
     fail "compose files must not share a network label"
   fi
 }
+
+# The image builds with a docker stub:
+# `build` keeps the Dockerfile from stdin and the build context in $STUB_DIR.
+stub_docker_for_image_builds() {
+  export NES_RUNTIME_BASE_IMAGE=runtime:test
+  unset ASAN_OPTIONS LSAN_OPTIONS TSAN_OPTIONS UBSAN_OPTIONS
+  STUB_DIR="$BATS_TEST_TMPDIR/stub"
+  mkdir -p "$STUB_DIR"
+  printf '#!/bin/sh\n' > "$BATS_TEST_TMPDIR/nes-single-node-worker"
+  chmod +x "$BATS_TEST_TMPDIR/nes-single-node-worker"
+  docker() {
+    case "$1" in
+      build)
+        local ctx="${!#}"
+        cp -r "$ctx/." "$STUB_DIR/"
+        cat > "$STUB_DIR/Dockerfile" ;;
+      *)
+        echo "unexpected docker $1" >&2
+        return 1 ;;
+    esac
+  }
+}
+
+@test "image without sanitizer options has only the binary and the worker entrypoint" {
+  stub_docker_for_image_builds
+  nes_build_runtime_image IMAGE nes-test "$BATS_TEST_TMPDIR/nes-single-node-worker" nes-single-node-worker
+  assert_file_contains "$STUB_DIR/Dockerfile" 'FROM runtime:test$'
+  assert_file_contains "$STUB_DIR/Dockerfile" 'ENTRYPOINT \["nes-single-node-worker"\]$'
+  assert_file_not_contains "$STUB_DIR/Dockerfile" '_OPTIONS'
+}
+
+@test "image for TSan gets no host path through TSAN_OPTIONS" {
+  stub_docker_for_image_builds
+  echo 'race:example' > "$BATS_TEST_TMPDIR/own_suppressions.txt"
+  export TSAN_OPTIONS="suppressions=$BATS_TEST_TMPDIR/own_suppressions.txt:log_path=$BATS_TEST_TMPDIR/tsan:halt_on_error=1"
+  nes_build_app_image IMAGE nes-test "$BATS_TEST_TMPDIR/nes-single-node-worker" nes-single-node-worker
+  assert_file_contains "$STUB_DIR/tsan_suppressions.txt" '^race:example$'
+  assert_file_contains "$STUB_DIR/Dockerfile" '^COPY --chmod=644 tsan_suppressions.txt /etc/tsan_suppressions.txt$'
+  assert_file_contains "$STUB_DIR/Dockerfile" '^ENV TSAN_OPTIONS="suppressions=/etc/tsan_suppressions.txt:halt_on_error=1"$'
+}
+
+@test "image gets the options of every sanitizer" {
+  stub_docker_for_image_builds
+  export ASAN_OPTIONS="detect_leaks=0" UBSAN_OPTIONS="print_stacktrace=1"
+  nes_build_app_image IMAGE nes-test "$BATS_TEST_TMPDIR/nes-single-node-worker" nes-single-node-worker
+  assert_file_contains "$STUB_DIR/Dockerfile" '^ENV ASAN_OPTIONS="detect_leaks=0"$'
+  assert_file_contains "$STUB_DIR/Dockerfile" '^ENV UBSAN_OPTIONS="print_stacktrace=1"$'
+}

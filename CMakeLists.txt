@@ -225,10 +225,11 @@ if (NES_ENABLES_TESTS)
     message(STATUS "Tests are enabled")
     if (ENABLE_DOCKER_TESTS)
         add_test(NAME build-runtime-base-image
-                COMMAND bash -c "docker image inspect \"$0\" >/dev/null 2>&1 || docker build --load -t \"$0\" -f \"$1\" \"$2\""
+                COMMAND bash -c "docker image inspect \"$0\" >/dev/null 2>&1 || docker build --load -t \"$0\" --target \"$3\" -f \"$1\" \"$2\""
                 ${NES_RUNTIME_BASE_IMAGE}
                 ${CMAKE_SOURCE_DIR}/docker/runtime/RuntimeBase.dockerfile
                 ${CMAKE_SOURCE_DIR}/docker/runtime
+                ${NES_RUNTIME_BASE_TARGET}
         )
         set_tests_properties(build-runtime-base-image PROPERTIES
                 FIXTURES_SETUP RuntimeBaseImage

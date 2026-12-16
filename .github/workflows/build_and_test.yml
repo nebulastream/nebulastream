@@ -61,7 +61,7 @@ jobs:
         with:
           images: |
             nebulastream/nes-ci:${{ inputs.dev_image_tag }}-${{ matrix.stdlib }}-${{ matrix.sanitizer }}
-            nebulastream/nes-runtime-base:${{ inputs.dev_image_tag }}
+            nebulastream/nes-runtime-base:${{ inputs.dev_image_tag }}${{ matrix.sanitizer != 'none' && '-sanitizer' || '' }}
             ${{ matrix.run_docker && 'eclipse-mosquitto:2' || '' }}
             ${{ matrix.run_docker && 'apache/kafka:3.8.0' || '' }}
             ${{ matrix.run_docker && 'alpine:3.24.4' || '' }}
