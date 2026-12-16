@@ -70,12 +70,6 @@ const ConfigField<bool> NAUTILUS_INLINING{
     "applied the inlining pass (NES_ENABLE_NAUTILUS_INLINING); enabling it without the pass has no effect.",
     NES_NAUTILUS_INLINING_ACTIVE};
 
-const ConfigField<bool> TUPLE_BUFFER_INLINING{
-    Identifier::parse("tuple_buffer_inlining"),
-    "Stores the first records of a paged data structure in its main buffer instead of a separate page, which saves buffers for "
-    "structures holding few records (e.g., the per-key paged vectors of the hash join).",
-    true};
-
 const ConfigField<uint64_t> NUMBER_OF_PARTITIONS{
     Identifier::parse("number_of_partitions"),
     "Number of buckets in a hash table. Fixed at query-compilation time and never grown: the hash maps do not rehash, so too low "
@@ -170,7 +164,6 @@ Schema<QualifiedErasedConfigField, Ordered> QueryExecutionConfiguration::getConf
         Identifier::parse("default_query_execution"),
         EXECUTION_MODE,
         NAUTILUS_INLINING,
-        TUPLE_BUFFER_INLINING,
         PAGE_SIZE,
         NUMBER_OF_PARTITIONS,
         NUMBER_OF_RECORDS_PER_KEY,
@@ -197,7 +190,6 @@ QueryExecutionConfiguration QueryExecutionConfiguration::fromConfig(const Instan
         config.get(PAGE_SIZE),
         config.get(NUMBER_OF_RECORDS_PER_KEY),
         config.get(OPERATOR_BUFFER_SIZE),
-        config.get(TUPLE_BUFFER_INLINING),
         SliceCacheConfiguration::fromConfig(config),
         BloomFilterConfiguration::fromConfig(config),
         config.get(NAUTILUS_PERF),
