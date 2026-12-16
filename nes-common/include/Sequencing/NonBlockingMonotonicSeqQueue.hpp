@@ -53,7 +53,7 @@ class NonBlockingMonotonicSeqQueue
 {
     static_assert(Capacity > 0, "Capacity must be greater than 0");
 
-    struct alignas(64) Slot
+    struct Slot
     {
         /// Sum of the chunk contributions: -1 for each chunk that is not the last, +lastChunkIndex for the last chunk.
         /// It is 0 exactly when all chunks are seen, so it is 0 again when the slot is used for the next round.
@@ -247,7 +247,7 @@ private:
     /// End of the gap-free prefix of completed sequence numbers. 0 is before the first sequence number.
     alignas(64) std::atomic<SequenceNumber::Underlying> base{0};
     /// Maximum value of the gap-free prefix.
-    std::atomic<T> current{0};
+    alignas(64) std::atomic<T> current{0};
     /// Sequence numbers before this go to the ring. Changes only while overflowMutex is held.
     alignas(64) std::atomic<SequenceNumber::Underlying> windowEnd{Capacity + 1};
     std::atomic<size_t> overflowSize{0};
