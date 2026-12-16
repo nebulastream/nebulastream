@@ -44,6 +44,10 @@ std::unique_ptr<PlannerBridge> make_planner(rust::Str optionsJson, WorkerMode mo
 ResolvedSourceConfig resolve_setup_source(rust::Str sourceType, rust::Str host, rust::Str sourceConfig, rust::Str parserConfig);
 rust::String resolve_setup_sink(rust::Str sinkType, rust::Str host, rust::Str sinkConfig, rust::Str parserConfig);
 
+/// Resolves the data type of a schema field of the CLI setup via the DataType registry and serializes it for the catalog.
+/// Type name is either the enum name of a basic type such as `UINT64` or the key of a data type plugin, e.g. a STRUCT type.
+rust::String resolve_data_type(rust::Str typeName, bool nullable);
+
 struct SplitConfig
 {
     Schema<LiteralConfigValue, Ordered> optimizer;

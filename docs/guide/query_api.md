@@ -445,7 +445,7 @@ CREATE LOGICAL SOURCE stream(id UINT64 NOT NULL, address Address);
 SELECT * FROM stream WHERE address = Address('Maple Lane', UINT8(3), UINT32(12345)) INTO sink;
 ```
 
-Plugin types are currently only available in SQL statements, not in YAML specifications.
+In YAML specifications, a schema field refers to a plugin type the same way, e.g. `type: Address`.
 See [how_to_add_a_data_type.md](how_to_add_a_data_type.md) for how to register a data type plugin and for the semantics of the different kinds.
 
 ### Numeric literals

@@ -23,7 +23,8 @@ mod test_context;
 mod worker;
 
 pub use coordinator::ffi::{
-    CatalogBackend, WorkerMode, make_planner, resolve_setup_sink, resolve_setup_source,
+    CatalogBackend, WorkerMode, make_planner, resolve_data_type, resolve_setup_sink,
+    resolve_setup_source,
 };
 pub use coordinator::start;
 pub use error::coded;
