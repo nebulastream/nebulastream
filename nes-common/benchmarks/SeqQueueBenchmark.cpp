@@ -15,8 +15,8 @@
 /// Almost-in-order stress of the sequence queue, as the watermark processor uses it:
 /// each thread draws the next sequence number from a shared counter, does `work` units of (jittered) work,
 /// then calls emplace(seq, watermark = seq) and getCurrentValue().
-/// Usage: seq-queue-benchmark <new|old> <threads> <work> <seconds> [chunks] [firstCpu]
-/// Threads are pinned to cpus firstCpu, firstCpu+1, ...
+/// Usage: seq-queue-benchmark <new|old> <threads> <work> <seconds> [chunks] [cpus]
+/// `cpus` is a comma-separated list: thread t is pinned to its t-th entry. Without it no thread is pinned.
 
 #include <algorithm>
 #include <atomic>
@@ -64,7 +64,7 @@ inline void spin(uint64_t n, uint64_t& rng)
 }
 
 template <typename Queue>
-int run(unsigned threads, uint64_t work, double seconds, uint64_t chunks, unsigned firstCpu)
+int run(unsigned threads, uint64_t work, double seconds, uint64_t chunks, const std::vector<unsigned>& cpus)
 {
     /// Each shared variable on its own cache line, the queue on the heap, so the benchmark adds no false sharing.
     auto queuePtr = std::make_unique<Queue>();
@@ -79,10 +79,13 @@ int run(unsigned threads, uint64_t work, double seconds, uint64_t chunks, unsign
         workers.emplace_back(
             [&, t]
             {
-                cpu_set_t set;
-                CPU_ZERO(&set);
-                CPU_SET(firstCpu + t, &set);
-                pthread_setaffinity_np(pthread_self(), sizeof(set), &set);
+                if (!cpus.empty())
+                {
+                    cpu_set_t set;
+                    CPU_ZERO(&set);
+                    CPU_SET(cpus.at(t), &set);
+                    pthread_setaffinity_np(pthread_self(), sizeof(set), &set);
+                }
                 uint64_t rng = 0x9E3779B97F4A7C15ULL * (t + 1);
                 auto& s = stats[t];
                 ready.fetch_add(1);
@@ -151,7 +154,7 @@ int main(int argc, char** argv)
 {
     if (argc < 5)
     {
-        std::fprintf(stderr, "usage: %s <new|old> <threads> <work> <seconds> [chunks] [firstCpu]\n", argv[0]);
+        std::fprintf(stderr, "usage: %s <new|old> <threads> <work> <seconds> [chunks] [cpus]\n", argv[0]);
         return 2;
     }
     const std::string impl = argv[1];
@@ -159,31 +162,37 @@ int main(int argc, char** argv)
     const auto work = std::stoull(argv[3]);
     const auto seconds = std::stod(argv[4]);
     const auto chunks = argc > 5 ? std::stoull(argv[5]) : 1ULL;
-    const auto firstCpu = argc > 6 ? static_cast<unsigned>(std::stoul(argv[6])) : 0U;
+    std::vector<unsigned> cpus;
+    for (std::string list = argc > 6 ? argv[6] : ""; !list.empty();)
+    {
+        const auto comma = list.find(',');
+        cpus.push_back(static_cast<unsigned>(std::stoul(list.substr(0, comma))));
+        list = comma == std::string::npos ? "" : list.substr(comma + 1);
+    }
     if (impl == "new")
     {
-        return run<NES::Sequencing::NonBlockingMonotonicSeqQueue<uint64_t>>(threads, work, seconds, chunks, firstCpu);
+        return run<NES::Sequencing::NonBlockingMonotonicSeqQueue<uint64_t>>(threads, work, seconds, chunks, cpus);
     }
     using NES::VarSequencing::VarSeqQueue;
     if (impl == "pad")
     {
-        return run<VarSeqQueue<uint64_t, true, false>>(threads, work, seconds, chunks, firstCpu);
+        return run<VarSeqQueue<uint64_t, true, false>>(threads, work, seconds, chunks, cpus);
     }
     if (impl == "early")
     {
-        return run<VarSeqQueue<uint64_t, false, true>>(threads, work, seconds, chunks, firstCpu);
+        return run<VarSeqQueue<uint64_t, false, true>>(threads, work, seconds, chunks, cpus);
     }
     if (impl == "padearly")
     {
-        return run<VarSeqQueue<uint64_t, true, true>>(threads, work, seconds, chunks, firstCpu);
+        return run<VarSeqQueue<uint64_t, true, true>>(threads, work, seconds, chunks, cpus);
     }
     if (impl == "comb")
     {
-        return run<VarSeqQueue<uint64_t, true, false, true>>(threads, work, seconds, chunks, firstCpu);
+        return run<VarSeqQueue<uint64_t, true, false, true>>(threads, work, seconds, chunks, cpus);
     }
     if (impl == "none")
     {
-        return run<NoQueue>(threads, work, seconds, chunks, firstCpu);
+        return run<NoQueue>(threads, work, seconds, chunks, cpus);
     }
-    return run<NES::OldSequencing::OldNonBlockingMonotonicSeqQueue<uint64_t>>(threads, work, seconds, chunks, firstCpu);
+    return run<NES::OldSequencing::OldNonBlockingMonotonicSeqQueue<uint64_t>>(threads, work, seconds, chunks, cpus);
 }

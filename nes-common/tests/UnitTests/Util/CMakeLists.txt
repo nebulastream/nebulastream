@@ -29,3 +29,9 @@ add_nes_common_test(nes-common-tests
 add_nes_test(nes-thread-test
         "ThreadTest.cpp"
 )
+
+# Not a ctest test: stress benchmark of the sequence queue and its variants (run by hand). nes-common/benchmarks is not
+# part of the build, so the target is defined here.
+add_executable(seq-queue-benchmark ${PROJECT_SOURCE_DIR}/nes-common/benchmarks/SeqQueueBenchmark.cpp)
+target_include_directories(seq-queue-benchmark PRIVATE ${PROJECT_SOURCE_DIR}/nes-common/benchmarks/old)
+target_link_libraries(seq-queue-benchmark PRIVATE nes-common)
