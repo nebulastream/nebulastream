@@ -35,7 +35,8 @@ namespace NES::Sequencing
 ///
 /// Example with single-chunk sequences, input [<1,T1>,<2,T2>,<4,T4>,<6,T6>,<3,T3>,<7,T7>,<5,T5>]:
 /// getCurrentValue returns, after each emplace, max(T1), max(T1,T2), unchanged, unchanged, max(T1..T4), unchanged, max(T1..T7).
-/// For watermarks the values grow with the sequence number, so this is the value of the last sequence number in the prefix.
+/// NES expects watermarks to grow with the sequence number. Then this is the value of the last sequence number in the prefix.
+/// If a bug breaks that rule, a smaller value never lowers the published value: it stays at the largest value seen so far.
 ///
 /// Design (similar to the availability buffer of the LMAX Disruptor multi-producer sequencer):
 /// - A ring of `Capacity` slots. The sequence number `s` uses slot `s % Capacity`. A slot holds the chunk counter and the
@@ -48,7 +49,21 @@ namespace NES::Sequencing
 ///   Sequence numbers at or after `windowEnd` go to an overflow map that a mutex protects. The map is drained into the
 ///   ring when `base` moves. `windowEnd` changes only while the mutex is held, so all chunks of one sequence number go to
 ///   the same place (ring or map).
-template <std::unsigned_integral T, uint64_t Capacity = 8192>
+///
+/// `Platform` exists for verification tools; production uses DefaultPlatform. `Platform::point()` is called where the order of
+/// two threads matters (a thread fuzzer injects thread switches there). The mutex and map types can be replaced for a model
+/// checker that cannot call compiled library code. A separate template argument keeps test and production instantiations
+/// apart (no ODR violation).
+struct DefaultPlatform
+{
+    static void point() { }
+
+    using Mutex = std::mutex;
+    template <class Key, class Value>
+    using Map = std::map<Key, Value>;
+};
+
+template <std::unsigned_integral T, uint64_t Capacity = 8192, class Platform = DefaultPlatform>
 class NonBlockingMonotonicSeqQueue
 {
     static_assert(Capacity > 0, "Capacity must be greater than 0");
@@ -86,27 +101,29 @@ public:
         PRECONDITION(seq != SequenceNumber::INVALID, "SequenceNumber is invalid");
         PRECONDITION(sequenceData.chunkNumber != ChunkNumber::INVALID, "ChunkNumber is invalid");
         INVARIANT(
-            seq > base.load(std::memory_order::relaxed),
+            seq > base.load(std::memory_order_relaxed),
             "Invalid sequenceNumber: {} has already been seen. Current Sequence: {}",
             seq,
-            base.load(std::memory_order::relaxed));
+            base.load(std::memory_order_relaxed));
 
-        if (seq >= windowEnd.load(std::memory_order::acquire))
+        if (seq >= windowEnd.load(std::memory_order_acquire))
         {
+            Platform::point();
             std::unique_lock lock(overflowMutex);
             auto advanced = drainOverflow();
-            if (seq >= windowEnd.load(std::memory_order::relaxed))
+            if (seq >= windowEnd.load(std::memory_order_relaxed))
             {
                 return emplaceInOverflow(sequenceData, newValue) || advanced;
             }
             lock.unlock();
+            Platform::point();
             return emplaceInRing(sequenceData, newValue) || advanced;
         }
         return emplaceInRing(sequenceData, newValue);
     }
 
     /// Returns the current value. It never decreases. A concurrent emplace can make it larger at any time.
-    T getCurrentValue() const { return current.load(std::memory_order::acquire); }
+    T getCurrentValue() const { return current.load(std::memory_order_acquire); }
 
 private:
     static constexpr int64_t chunkContribution(const SequenceData& sequenceData)
@@ -116,10 +133,11 @@ private:
 
     Slot& slotOf(SequenceNumber::Underlying seq) { return (*ring)[seq % Capacity]; }
 
+    /// Strong CAS: same instruction as a weak one on x86, and a model checker does not have to explore spurious failures.
     static void storeMax(std::atomic<T>& target, T value)
     {
-        auto old = target.load(std::memory_order::relaxed);
-        while (old < value && !target.compare_exchange_weak(old, value, std::memory_order::acq_rel, std::memory_order::relaxed))
+        auto old = target.load(std::memory_order_relaxed);
+        while (old < value && !target.compare_exchange_strong(old, value, std::memory_order_acq_rel, std::memory_order_relaxed))
         {
         }
     }
@@ -130,20 +148,23 @@ private:
         if (sequenceData.lastChunk && sequenceData.chunkNumber == ChunkNumber::INITIAL)
         {
             /// Not split into chunks: the counter and the merged value are not used.
-            slot.value.store(newValue, std::memory_order::relaxed);
+            slot.value.store(newValue, std::memory_order_relaxed);
         }
         else
         {
             /// The value must be merged before the counter changes, so that the completing thread sees it.
             storeMax(slot.chunkValue, newValue);
-            if (slot.chunkCounter.fetch_add(chunkContribution(sequenceData), std::memory_order::acq_rel) + chunkContribution(sequenceData)
+            Platform::point();
+            if (slot.chunkCounter.fetch_add(chunkContribution(sequenceData), std::memory_order_acq_rel) + chunkContribution(sequenceData)
                 != 0)
             {
                 return false;
             }
-            slot.value.store(slot.chunkValue.exchange(0, std::memory_order::relaxed), std::memory_order::relaxed);
+            Platform::point();
+            slot.value.store(slot.chunkValue.exchange(0, std::memory_order_relaxed), std::memory_order_relaxed);
         }
-        slot.doneSeq.store(sequenceData.sequenceNumber, std::memory_order::release);
+        Platform::point();
+        slot.doneSeq.store(sequenceData.sequenceNumber, std::memory_order_release);
         return advance();
     }
 
@@ -151,9 +172,10 @@ private:
     bool advance()
     {
         auto advanced = advanceWithoutDrain();
+        Platform::point();
         /// Must come after the CAS on `base` (seq_cst on both sides): either this load sees the entry that another thread
         /// adds to the map, or that thread sees the new `base` when it drains (see emplaceInOverflow).
-        if (advanced && overflowSize.load(std::memory_order::seq_cst) != 0)
+        if (advanced && overflowSize.load(std::memory_order_seq_cst) != 0)
         {
             const std::scoped_lock lock(overflowMutex);
             drainOverflow();
@@ -167,26 +189,28 @@ private:
         auto advanced = false;
         while (true)
         {
-            const auto newWindowEnd = base.load(std::memory_order::seq_cst) + Capacity + 1;
+            const auto newWindowEnd = base.load(std::memory_order_seq_cst) + Capacity + 1;
+            Platform::point();
             auto movedCompleted = false;
             for (auto it = overflow.begin(); it != overflow.end() && it->first < newWindowEnd; it = overflow.erase(it))
             {
                 auto& slot = slotOf(it->first);
                 if (it->second.complete)
                 {
-                    slot.value.store(it->second.value, std::memory_order::relaxed);
-                    slot.doneSeq.store(it->first, std::memory_order::release);
+                    slot.value.store(it->second.value, std::memory_order_relaxed);
+                    slot.doneSeq.store(it->first, std::memory_order_release);
                     movedCompleted = true;
                 }
                 else
                 {
                     /// Other chunks of this sequence number use the slot only after they see the new window end (release below).
-                    slot.chunkCounter.store(it->second.chunkCounter, std::memory_order::relaxed);
-                    slot.chunkValue.store(it->second.value, std::memory_order::relaxed);
+                    slot.chunkCounter.store(it->second.chunkCounter, std::memory_order_relaxed);
+                    slot.chunkValue.store(it->second.value, std::memory_order_relaxed);
                 }
-                overflowSize.fetch_sub(1, std::memory_order::relaxed);
+                overflowSize.fetch_sub(1, std::memory_order_relaxed);
+                Platform::point();
             }
-            windowEnd.store(newWindowEnd, std::memory_order::release);
+            windowEnd.store(newWindowEnd, std::memory_order_release);
             if (!movedCompleted || !advanceWithoutDrain())
             {
                 return advanced;
@@ -200,24 +224,31 @@ private:
     bool advanceWithoutDrain()
     {
         auto advanced = false;
-        auto oldBase = base.load(std::memory_order::acquire);
+        /// Every caller stored a `doneSeq` before. Without this fence, two threads that complete neighbouring sequence numbers
+        /// can each miss the other's store (store buffering), and the prefix stops before both until the next completion.
+        /// At the end of a stream that would stop the watermark for good. Found by GenMC (SeqQueueGenMC.cpp, scenario 1).
+        std::atomic_thread_fence(std::memory_order_seq_cst);
+        auto oldBase = base.load(std::memory_order_acquire);
         while (true)
         {
             auto newBase = oldBase;
             T maxValue = 0;
-            while (slotOf(newBase + 1).doneSeq.load(std::memory_order::acquire) == newBase + 1)
+            while (slotOf(newBase + 1).doneSeq.load(std::memory_order_acquire) == newBase + 1)
             {
                 /// If another thread moves `base` past this slot and the slot is used again, the value can be from the next round.
                 /// In that case the CAS below fails and the value is not used.
-                maxValue = std::max(maxValue, slotOf(newBase + 1).value.load(std::memory_order::relaxed));
+                maxValue = std::max(maxValue, slotOf(newBase + 1).value.load(std::memory_order_relaxed));
                 ++newBase;
+                Platform::point();
             }
             if (newBase == oldBase)
             {
                 return advanced;
             }
-            if (base.compare_exchange_strong(oldBase, newBase, std::memory_order::seq_cst))
+            Platform::point();
+            if (base.compare_exchange_strong(oldBase, newBase, std::memory_order_seq_cst))
             {
+                Platform::point();
                 storeMax(current, maxValue);
                 advanced = true;
                 oldBase = newBase;
@@ -232,7 +263,8 @@ private:
         if (inserted)
         {
             /// Must come before the drain below reads `base` (seq_cst on both sides, see advance()).
-            overflowSize.fetch_add(1, std::memory_order::seq_cst);
+            overflowSize.fetch_add(1, std::memory_order_seq_cst);
+            Platform::point();
         }
         auto& entry = it->second;
         INVARIANT(!entry.complete, "Sequence number {} has already been completed", sequenceData.sequenceNumber);
@@ -251,8 +283,8 @@ private:
     /// Sequence numbers before this go to the ring. Changes only while overflowMutex is held.
     alignas(64) std::atomic<SequenceNumber::Underlying> windowEnd{Capacity + 1};
     std::atomic<size_t> overflowSize{0};
-    std::mutex overflowMutex;
-    std::map<SequenceNumber::Underlying, OverflowEntry> overflow;
+    typename Platform::Mutex overflowMutex;
+    typename Platform::template Map<SequenceNumber::Underlying, OverflowEntry> overflow;
 };
 
 }
