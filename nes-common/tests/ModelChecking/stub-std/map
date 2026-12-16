@@ -1,0 +1,99 @@
+/*
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+        https://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+*/
+/// GenMC harness only: the parts of this standard header that NonBlockingMonotonicSeqQueue uses. libstdc++ headers need
+/// functions that GenMC cannot run.
+#pragma once
+
+#include <cassert>
+#include <new>
+namespace std
+{
+/// Sorted map with room for 4 entries. Entries never move (GenMC cannot handle struct copies done with memcpy); the sort
+/// order is an array of entry indexes.
+template <class Key, class Value>
+class map
+{
+public:
+    struct Entry
+    {
+        Key first;
+        Value second;
+    };
+
+    struct iterator
+    {
+        map* owner;
+        int position;
+        Entry* operator->() const { return &owner->entries[owner->order[position]]; }
+        bool operator!=(const iterator& other) const { return position != other.position; }
+    };
+
+    struct inserted
+    {
+        iterator first;
+        bool second;
+    };
+
+    iterator begin() { return {this, 0}; }
+
+    iterator end() { return {this, size}; }
+
+    inserted try_emplace(Key key)
+    {
+        int position = 0;
+        while (position < size && entries[order[position]].first < key)
+        {
+            ++position;
+        }
+        if (position < size && entries[order[position]].first == key)
+        {
+            return {{this, position}, false};
+        }
+        assert(size < MaxEntries);
+        int free = 0;
+        while (used[free])
+        {
+            ++free;
+        }
+        used[free] = true;
+        entries[free].first = key;
+        new (&entries[free].second) Value();
+        for (int j = size; j > position; --j)
+        {
+            order[j] = order[j - 1];
+        }
+        order[position] = free;
+        ++size;
+        return {{this, position}, true};
+    }
+
+    iterator erase(iterator it)
+    {
+        used[order[it.position]] = false;
+        for (int j = it.position; j + 1 < size; ++j)
+        {
+            order[j] = order[j + 1];
+        }
+        --size;
+        return it;
+    }
+
+private:
+    static constexpr int MaxEntries = 4;
+    Entry entries[MaxEntries];
+    bool used[MaxEntries] = {};
+    int order[MaxEntries] = {};
+    int size = 0;
+};
+}
