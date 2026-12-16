@@ -29,7 +29,6 @@ namespace NES
 {
 namespace
 {
-
 uint64_t toUnixMillis(const std::chrono::system_clock::time_point timePoint)
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(timePoint.time_since_epoch()).count();
@@ -69,10 +68,11 @@ WorkerStatusUpdate serializeHeartbeat(
     heartbeat->set_after_unix_timestamp_in_milli_seconds(toUnixMillis(after));
     for (const auto& [queryId, queryChanges] : changes)
     {
+        auto* query = heartbeat->add_queries();
+        *query->mutable_query_id() = QueryPlanSerializationUtil::serializeQueryId(queryId);
         for (const auto& change : queryChanges)
         {
-            auto* event = heartbeat->add_changes();
-            *event->mutable_query_id() = QueryPlanSerializationUtil::serializeQueryId(queryId);
+            auto* event = query->add_changes();
             event->set_state(toProto(change.state));
             event->set_unix_timestamp_in_milli_seconds(toUnixMillis(change.timestamp));
             if (change.exception.has_value())
@@ -84,9 +84,8 @@ WorkerStatusUpdate serializeHeartbeat(
     return update;
 }
 
-WorkerStatusUpdate serializeFullState(
-    const std::chrono::system_clock::time_point until,
-    const std::vector<LocalQueryStatusSnapshot>& queries)
+WorkerStatusUpdate
+serializeFullState(const std::chrono::system_clock::time_point until, const std::vector<LocalQueryStatusSnapshot>& queries)
 {
     WorkerStatusUpdate update;
     update.set_until_unix_timestamp_in_milli_seconds(toUnixMillis(until));

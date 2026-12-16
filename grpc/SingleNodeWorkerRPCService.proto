@@ -103,16 +103,20 @@ message WorkerStatusResponse {
 message SubscribeWorkerStatusRequest {}
 
 message QueryStatusChangeEvent {
+  QueryState state = 1;
+  uint64 unix_timestamp_in_milli_seconds = 2;
+  optional Error error = 3;
+}
+
+message QueryStatusChanges {
   NES.SerializableQueryId query_id = 1;
-  QueryState state = 2;
-  uint64 unix_timestamp_in_milli_seconds = 3;
-  optional Error error = 4; // set when state == Failed
+  repeated QueryStatusChangeEvent changes = 2;
 }
 
 /// The state changes in [after, until). The list is empty when no query changed its state.
 message Heartbeat {
   uint64 after_unix_timestamp_in_milli_seconds = 1; // = until of the previous update
-  repeated QueryStatusChangeEvent changes = 2;
+  repeated QueryStatusChanges queries = 2;
 }
 
 message QueryInfo {

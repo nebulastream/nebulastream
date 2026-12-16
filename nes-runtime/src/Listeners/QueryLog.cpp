@@ -14,6 +14,7 @@
 
 #include <Listeners/QueryLog.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <optional>
 #include <ostream>
@@ -21,7 +22,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include <algorithm>
 
 #include <magic_enum/magic_enum.hpp>
 
@@ -181,7 +181,8 @@ std::vector<LocalQueryStatusSnapshot> QueryLog::getStatus() const
     return summaries;
 }
 
-QueryLog::QueryStatusLog QueryLog::getQueryChangesBetween(const std::chrono::system_clock::time_point after, const std::chrono::system_clock::time_point until) const
+QueryLog::QueryStatusLog
+QueryLog::getQueryChangesBetween(const std::chrono::system_clock::time_point after, const std::chrono::system_clock::time_point until) const
 {
     QueryStatusLog changes;
     const auto log = queryStatusLog.rlock();

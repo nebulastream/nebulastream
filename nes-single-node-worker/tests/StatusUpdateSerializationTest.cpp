@@ -15,7 +15,6 @@
 #include <chrono>
 #include <cstdint>
 #include <optional>
-#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -61,18 +60,23 @@ TEST_F(StatusUpdateSerializationTest, HeartbeatListsChanges)
     ASSERT_EQ(update.update_case(), WorkerStatusUpdate::kHeartbeat);
     EXPECT_EQ(update.until_unix_timestamp_in_milli_seconds(), toMillis(testTime + 1s));
     EXPECT_EQ(update.heartbeat().after_unix_timestamp_in_milli_seconds(), toMillis(testTime));
-    ASSERT_EQ(update.heartbeat().changes_size(), 2);
+    ASSERT_EQ(update.heartbeat().queries_size(), 2);
 
     /// The map has no order, so the two queries can come in either order.
-    const bool testQueryFirst = QueryPlanSerializationUtil::deserializeQueryId(update.heartbeat().changes(0).query_id()) == testQueryId;
-    const auto& running = update.heartbeat().changes(testQueryFirst ? 0 : 1);
-    EXPECT_EQ(QueryPlanSerializationUtil::deserializeQueryId(running.query_id()), testQueryId);
+    const bool testQueryFirst = QueryPlanSerializationUtil::deserializeQueryId(update.heartbeat().queries(0).query_id()) == testQueryId;
+    const auto& testQuery = update.heartbeat().queries(testQueryFirst ? 0 : 1);
+    const auto& otherQuery = update.heartbeat().queries(testQueryFirst ? 1 : 0);
+    EXPECT_EQ(QueryPlanSerializationUtil::deserializeQueryId(testQuery.query_id()), testQueryId);
+    EXPECT_EQ(QueryPlanSerializationUtil::deserializeQueryId(otherQuery.query_id()), otherQueryId);
+    ASSERT_EQ(testQuery.changes_size(), 1);
+    ASSERT_EQ(otherQuery.changes_size(), 1);
+
+    const auto& running = testQuery.changes(0);
     EXPECT_EQ(running.state(), ::QueryState::Running);
     EXPECT_EQ(running.unix_timestamp_in_milli_seconds(), toMillis(testTime + 100ms));
     EXPECT_FALSE(running.has_error());
 
-    const auto& failed = update.heartbeat().changes(testQueryFirst ? 1 : 0);
-    EXPECT_EQ(QueryPlanSerializationUtil::deserializeQueryId(failed.query_id()), otherQueryId);
+    const auto& failed = otherQuery.changes(0);
     EXPECT_EQ(failed.state(), ::QueryState::Failed);
     ASSERT_TRUE(failed.has_error());
     EXPECT_EQ(failed.error().code(), 500);
@@ -88,9 +92,11 @@ TEST_F(StatusUpdateSerializationTest, HeartbeatKeepsOrderOfChangesOfAQuery)
 
     const auto update = serializeHeartbeat(testTime, testTime + 1s, changes);
 
-    ASSERT_EQ(update.heartbeat().changes_size(), 2);
-    EXPECT_EQ(update.heartbeat().changes(0).state(), ::QueryState::Started);
-    EXPECT_EQ(update.heartbeat().changes(1).state(), ::QueryState::Running);
+    ASSERT_EQ(update.heartbeat().queries_size(), 1);
+    const auto& query = update.heartbeat().queries(0);
+    ASSERT_EQ(query.changes_size(), 2);
+    EXPECT_EQ(query.changes(0).state(), ::QueryState::Started);
+    EXPECT_EQ(query.changes(1).state(), ::QueryState::Running);
 }
 
 /// A heartbeat without changes is still a heartbeat, so the coordinator sees that the worker is alive.
@@ -99,7 +105,7 @@ TEST_F(StatusUpdateSerializationTest, HeartbeatWithoutChangesIsAHeartbeat)
     const auto update = serializeHeartbeat(testTime, testTime + 1s, {});
 
     EXPECT_EQ(update.update_case(), WorkerStatusUpdate::kHeartbeat);
-    EXPECT_EQ(update.heartbeat().changes_size(), 0);
+    EXPECT_EQ(update.heartbeat().queries_size(), 0);
 }
 
 /// A full state lists every query with its state, and only the timestamps that the query has.

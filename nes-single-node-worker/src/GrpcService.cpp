@@ -39,7 +39,7 @@ namespace NES
 {
 namespace
 {
-/// TODO #2499: make both values configurable, the issue leaves them open.
+/// DO: make both values configurable.
 constexpr auto HEARTBEAT_PERIOD = std::chrono::seconds{1};
 /// The first update of a subscription and every Nth update after it is a full state, all others are heartbeats.
 constexpr uint64_t FULL_STATE_EVERY_NTH_UPDATE = 50;
@@ -239,7 +239,8 @@ grpc::Status GRPCServer::RequestVersion(grpc::ServerContext* context, const goog
         context);
 }
 
-grpc::Status GRPCServer::SubscribeWorkerStatus(grpc::ServerContext* context, const SubscribeWorkerStatusRequest*, grpc::ServerWriter<WorkerStatusUpdate>* writer)
+grpc::Status GRPCServer::SubscribeWorkerStatus(
+    grpc::ServerContext* context, const SubscribeWorkerStatusRequest*, grpc::ServerWriter<WorkerStatusUpdate>* writer)
 {
     return tryWithDefaultHandling(
         [&]

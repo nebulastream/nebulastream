@@ -18,8 +18,8 @@
 #include <optional>
 #include <ostream>
 #include <unordered_map>
-#include <vector>
 #include <utility>
+#include <vector>
 #include <Identifiers/Identifiers.hpp>
 #include <Listeners/AbstractQueryStatusListener.hpp>
 #include <Runtime/QueryTerminationType.hpp>
@@ -76,7 +76,8 @@ struct QueryLog : AbstractQueryStatusListener
 
     /// Every status change with a timestamp in [after, until)
     /// Consecutive windows, where each 'after' is the previous 'until'
-    [[nodiscard]] QueryStatusLog getQueryChangesBetween(std::chrono::system_clock::time_point after, std::chrono::system_clock::time_point until) const;
+    [[nodiscard]] QueryStatusLog
+    getQueryChangesBetween(std::chrono::system_clock::time_point after, std::chrono::system_clock::time_point until) const;
 
 private:
     folly::Synchronized<QueryStatusLog> queryStatusLog;
