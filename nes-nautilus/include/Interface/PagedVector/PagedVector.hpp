@@ -28,17 +28,17 @@
 namespace NES
 {
 
-/// This class provides a dynamically growing stack/list data structure of entries. All data is stored in a list of pages, optionally
-/// preceded by inline records in the main buffer (see init).
-/// Entries consume a fixed size, which has to be smaller than the page size. Each page can contain page_size/entry_size entries.
+struct PagedVectorConfig
+{
+    /// The size of each page buffer.
+    /// It has to hold the page header and at least one record.
+    uint64_t pageSize;
+    uint64_t tupleSize;
+};
+
+/// This class provides a dynamically growing stack/list data structure of entries.
+/// Entries consume a fixed size, which has to be smaller than the page size.
 /// Additionally to the fixed data types, this PagedVector also supports variable sized data by attaching child buffers to the pages.
-///
-/// Buffer structure:
-/// main buffer (header, inline records)
-/// ├── child 0 .. k-1: var sized data of the inline records
-/// ├── child k (firstPageChildIndex): page 0 (header, records)
-/// │     └── children: var sized data of its records
-/// └── child k+n-1: page n-1
 ///
 /// To read and write records to the PagedVector, the PagedVectorRef class should ONLY be used.
 ///
@@ -83,11 +83,10 @@ public:
     static constexpr auto VALID_PV = 8254372433832867;
     static constexpr auto INVALID_PV = 0;
 
-    /// @param inlineRecords stores the first records in the main buffer behind the header, instead of a page. The main buffer then acts
-    /// like a page in front of the first one, which saves a buffer for vectors with few records. It holds at most as many records as a
-    /// page, so that copyPagesFrom and movePagesFrom can turn them into one page. Child buffers of the inline records (var sized data) are
-    /// children of the main buffer, in front of the pages.
-    static void init(TupleBuffer buffer, uint64_t pageBufferSize, uint64_t tupleSize, bool inlineRecords);
+    /// @brief Allocates the main buffer of a new, empty paged vector, which is a pooled buffer.
+    /// Use load() to access it.
+    /// @throws BufferAllocationFailure if no pooled buffer is available.
+    static TupleBuffer allocate(AbstractBufferProvider& bufferProvider, const PagedVectorConfig& config);
 
     /// @brief Returns a view of the paged vector in `buffer`, which must outlive it.
     static PagedVector load(const TupleBuffer& buffer)
@@ -144,7 +143,7 @@ public:
 
     [[nodiscard]] uint64_t getPageCapacity() const { return header().pageCapacity; }
 
-    /// @brief The number of records that fit into the main buffer behind the header, 0 if the vector has no inline page.
+    /// @brief The number of records that the main buffer stores at most, behind its header.
     [[nodiscard]] uint64_t getInlineCapacity() const { return header().inlineCapacity; }
 
     /// @brief The child index of a page in the main buffer
@@ -165,8 +164,6 @@ public:
     }
 
     [[nodiscard]] bool isEmpty() const;
-    /// @brief Returns the size of the paged vector's main buffer (header) in bytes
-    [[nodiscard]] static uint64_t getMainBufferSize();
     /// @brief Returns the index of the page that stores the record at the given global record index.
     [[nodiscard]] size_t getPageIndex(uint64_t recordIndex) const;
     /// @brief The number of records in the pages up to and including the page at `pageIndex`, as stored in its header.

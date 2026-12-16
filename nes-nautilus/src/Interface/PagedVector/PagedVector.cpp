@@ -34,6 +34,16 @@
 namespace NES
 {
 
+/// Buffer structure:
+/// main buffer (header, inline records)
+/// ├── child 0 .. k-1: var sized data of the inline records
+/// ├── child k (firstPageChildIndex): page 0 (header, records)
+/// │     └── children: var sized data of its records
+/// └── child k+n-1: page n-1
+///
+/// Each page holds (page size - page header) / tuple size records.
+/// The main buffer stores the first records behind its header (the inline records), which saves a page for vectors with few records.
+
 void PagedVector::Page::init(TupleBuffer buffer)
 {
     new (buffer.getAvailableMemoryArea<Header>().data()) Header(0);
@@ -59,14 +69,18 @@ uint64_t PagedVector::Page::getNumberOfTuples() const
     return buffer.getNumberOfTuples();
 }
 
-void PagedVector::init(TupleBuffer buffer, uint64_t pageBufferSize, uint64_t tupleSize, const bool inlineRecords)
+TupleBuffer PagedVector::allocate(AbstractBufferProvider& bufferProvider, const PagedVectorConfig& config)
 {
-    auto* const header = new (buffer.getAvailableMemoryArea<Header>().data()) Header(0, pageBufferSize, tupleSize);
+    auto buffer = bufferProvider.getBufferBlocking();
+    PRECONDITION(
+        buffer.getBufferSize() >= sizeof(Header),
+        "The main buffer of {} bytes cannot hold the header of a paged vector",
+        buffer.getBufferSize());
+    auto* const header = new (buffer.getAvailableMemoryArea<Header>().data()) Header(0, config.pageSize, config.tupleSize);
     buffer.setNumberOfTuples(0);
-    if (inlineRecords and buffer.getBufferSize() > sizeof(Header))
-    {
-        header->inlineCapacity = std::min((buffer.getBufferSize() - sizeof(Header)) / tupleSize, header->pageCapacity);
-    }
+    /// At most as many inline records as a page holds, so that copyPagesFrom and movePagesFrom can turn them into one page.
+    header->inlineCapacity = std::min((buffer.getBufferSize() - sizeof(Header)) / config.tupleSize, header->pageCapacity);
+    return buffer;
 }
 
 void PagedVector::updateCumulativeSumLastItem() const
@@ -184,11 +198,6 @@ void PagedVector::movePagesFrom(AbstractBufferProvider& bufferProvider, PagedVec
     other.header().status = INVALID_PV;
 }
 
-uint64_t PagedVector::getMainBufferSize()
-{
-    return sizeof(Header);
-}
-
 void PagedVector::addNewPage(AbstractBufferProvider* bufferProvider, const uint64_t bufferSize)
 {
     /// Either no pages exist, or the last page is full so allocate a new one
@@ -217,7 +226,7 @@ void PagedVector::appendPageIfFull(AbstractBufferProvider* bufferProvider)
         }
     }
     /// Either no pages exist, or the last page is full so allocate a new one.
-    /// The page must be exactly as large as the capacity computed at init assumes.
+    /// The page must be exactly as large as the page size from which the header computed the page capacity.
     addNewPage(bufferProvider, getPageBufferSize());
 }
 
