@@ -42,9 +42,11 @@ namespace NES::Sequencing
 /// - A ring of `Capacity` slots. The sequence number `s` uses slot `s % Capacity`. A slot holds the chunk counter and the
 ///   merged value of a sequence number that is not yet complete, and the value and the tag `doneSeq` of a complete one.
 ///   The tag is the full sequence number, so a slot from an earlier round of the ring never looks complete.
-/// - The thread that completes a sequence number writes the value and then the tag (release). It then scans forward from
-///   `base` (the end of the gap-free prefix) while the tags match, and moves `base` with one CAS over the whole range.
-///   The thread whose CAS succeeds merges the values of that range into `current`.
+/// - The thread that completes a sequence number writes the value and then the tag (release). It then adds a request to
+///   `requests`. Only the thread that finds no open request (the combiner) scans forward from `base` (the end of the
+///   gap-free prefix) while the tags match, moves `base` over the range and merges its values into `current`. The combiner
+///   scans again until no new request came in during its scan. The other threads return at once, so threads do not
+///   compete for `base`.
 /// - A slot can be used again for `s + Capacity` only after `base >= s`. Thus no thread waits for a free slot.
 ///   Sequence numbers at or after `windowEnd` go to an overflow map that a mutex protects. The map is drained into the
 ///   ring when `base` moves. `windowEnd` changes only while the mutex is held, so all chunks of one sequence number go to
@@ -54,7 +56,8 @@ class NonBlockingMonotonicSeqQueue
 {
     static_assert(Capacity > 0, "Capacity must be greater than 0");
 
-    struct Slot
+    /// One slot per cache line: threads that complete neighbouring sequence numbers do not write to the same line.
+    struct alignas(64) Slot
     {
         /// Sum of the chunk contributions: -1 for each chunk that is not the last, +lastChunkIndex for the last chunk.
         /// It is 0 exactly when all chunks are seen, so it is 0 again when the slot is used for the next round.
@@ -152,7 +155,7 @@ private:
     bool advance()
     {
         auto advanced = advanceWithoutDrain();
-        /// Must come after the CAS on `base` (seq_cst on both sides): either this load sees the entry that another thread
+        /// Must come after the store to `base` (seq_cst on both sides): either this load sees the entry that another thread
         /// adds to the map, or that thread sees the new `base` when it drains (see emplaceInOverflow).
         if (advanced && overflowSize.load(std::memory_order::seq_cst) != 0)
         {
@@ -196,36 +199,39 @@ private:
         }
     }
 
-    /// Moves `base` over all completed sequence numbers that follow it. Returns true if this call moved `base`.
-    /// Does not take overflowMutex, so drainOverflow() can call it.
+    /// Moves `base` over all completed sequence numbers that follow it, or leaves that to the thread that does it now.
+    /// Returns true if this call moved `base`. Does not take overflowMutex, so drainOverflow() can call it.
     bool advanceWithoutDrain()
     {
+        /// Every caller stored a `doneSeq` before. The read-modify-write chain on `requests` makes that store visible to the
+        /// next scan of the combiner. If a request is open, the combiner scans again before it closes the requests.
+        if (requests.fetch_add(1, std::memory_order::acq_rel) != 0)
+        {
+            return false;
+        }
         auto advanced = false;
-        /// Every caller stored a `doneSeq` before. Without this fence, two threads that complete neighbouring sequence numbers
-        /// can each miss the other's store (store buffering), and the prefix stops before both until the next completion.
-        /// At the end of a stream that would stop the watermark for good.
-        std::atomic_thread_fence(std::memory_order::seq_cst);
-        auto oldBase = base.load(std::memory_order::acquire);
+        auto seen = requests.load(std::memory_order::acquire);
         while (true)
         {
+            /// Only the combiner writes `base`, so this load reads the last value. No slot after it can be used again before the store.
+            const auto oldBase = base.load(std::memory_order::relaxed);
             auto newBase = oldBase;
             T maxValue = 0;
             while (slotOf(newBase + 1).doneSeq.load(std::memory_order::acquire) == newBase + 1)
             {
-                /// If another thread moves `base` past this slot and the slot is used again, the value can be from the next round.
-                /// In that case the CAS below fails and the value is not used.
                 maxValue = std::max(maxValue, slotOf(newBase + 1).value.load(std::memory_order::relaxed));
                 ++newBase;
             }
-            if (newBase == oldBase)
+            if (newBase != oldBase)
             {
-                return advanced;
-            }
-            if (base.compare_exchange_strong(oldBase, newBase, std::memory_order::seq_cst))
-            {
+                base.store(newBase, std::memory_order::seq_cst);
                 storeMax(current, maxValue);
                 advanced = true;
-                oldBase = newBase;
+            }
+            /// Fails if requests came in during the scan. Then `seen` holds the new count and the combiner scans again.
+            if (requests.compare_exchange_strong(seen, 0, std::memory_order::acq_rel))
+            {
+                return advanced;
             }
         }
     }
@@ -256,6 +262,8 @@ private:
     /// Sequence numbers before this go to the ring. Changes only while overflowMutex is held.
     alignas(64) std::atomic<SequenceNumber::Underlying> windowEnd{Capacity + 1};
     std::atomic<size_t> overflowSize{0};
+    /// Number of advance requests since the combiner last set it to 0. It is not 0 while a combiner is active.
+    alignas(64) std::atomic<uint64_t> requests{0};
     std::mutex overflowMutex;
     std::map<SequenceNumber::Underlying, OverflowEntry> overflow;
 };
