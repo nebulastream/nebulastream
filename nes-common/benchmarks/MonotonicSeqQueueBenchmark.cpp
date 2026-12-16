@@ -14,7 +14,8 @@
 
 /// Compares the throughput of the old (linked blocks + ChunkCollector) and the new (ring) monotonic sequence queue.
 /// Each worker takes the next input position from a shared counter, calls emplace and then getCurrentValue.
-/// Output: CSV lines "impl,workload,threads,run,mops".
+/// Arguments: [sequences] [runs] [thread counts, e.g. "1,2,4"] [CPU list, e.g. "0,8,2"]. With a CPU list, worker t runs
+/// on the t-th CPU of the list and the main thread on the first; without it no thread is pinned. Output: CSV lines "impl,workload,threads,run,mops".
 
 #include <algorithm>
 #include <atomic>
@@ -26,6 +27,9 @@
 #include <random>
 #include <string>
 #include <thread>
+#include <pthread.h>
+#include <sched.h>
+#include <type_traits>
 #include <vector>
 #include <Identifiers/Identifiers.hpp>
 #include <Sequencing/NonBlockingMonotonicSeqQueue.hpp>
@@ -65,8 +69,42 @@ std::vector<Input> makeInputs(uint64_t sequences, uint64_t chunks, uint64_t diso
     return inputs;
 }
 
+/// Does no work: measures the cost of the shared input counter alone (upper bound for any queue).
+struct CounterOnly
+{
+    uint64_t maxValue = 0;
+
+    bool emplace(const SequenceData&, uint64_t) { return false; }
+
+    [[nodiscard]] uint64_t getCurrentValue() const { return 1; }
+};
+
+std::vector<int> parseList(std::string list)
+{
+    std::vector<int> values;
+    while (!list.empty())
+    {
+        const auto comma = list.find(',');
+        values.push_back(std::stoi(list.substr(0, comma)));
+        list = comma == std::string::npos ? "" : list.substr(comma + 1);
+    }
+    return values;
+}
+
+void pinTo(std::thread::native_handle_type thread, int cpu)
+{
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    CPU_SET(cpu, &set);
+    if (pthread_setaffinity_np(thread, sizeof(set), &set) != 0)
+    {
+        std::cerr << "cannot pin to CPU " << cpu << '\n';
+        std::exit(1);
+    }
+}
+
 template <typename Queue>
-double run(const std::vector<Input>& inputs, int threads)
+double run(const std::vector<Input>& inputs, int threads, const std::vector<int>& cpus)
 {
     auto queue = std::make_unique<Queue>();
     std::atomic<uint64_t> next{0};
@@ -92,6 +130,10 @@ double run(const std::vector<Input>& inputs, int threads)
                 }
                 sink.fetch_add(local);
             });
+        if (!cpus.empty())
+        {
+            pinTo(workers.back().native_handle(), cpus.at(t));
+        }
     }
     while (ready.load() != threads)
     {
@@ -103,7 +145,7 @@ double run(const std::vector<Input>& inputs, int threads)
         worker.join();
     }
     const auto seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    const auto expected = std::ranges::max(inputs, {}, &Input::value).value;
+    const auto expected = std::is_same_v<Queue, CounterOnly> ? 1 : std::ranges::max(inputs, {}, &Input::value).value;
     if (queue->getCurrentValue() != expected || sink.load() == 0)
     {
         std::cerr << "wrong final value " << queue->getCurrentValue() << ", expected " << expected << '\n';
@@ -117,7 +159,12 @@ int main(int argc, char** argv)
 {
     const uint64_t sequences = argc > 1 ? std::stoull(argv[1]) : 2'000'000;
     const int runs = argc > 2 ? std::stoi(argv[2]) : 5;
-    std::vector<int> threadCounts = {1, 2, 4, 8, 16};
+    const std::vector<int> threadCounts = argc > 3 ? parseList(argv[3]) : std::vector<int>{1, 2, 4, 8, 16};
+    const std::vector<int> cpus = argc > 4 ? parseList(argv[4]) : std::vector<int>{};
+    if (!cpus.empty())
+    {
+        pinTo(pthread_self(), cpus.front());
+    }
 
     struct Workload
     {
@@ -139,10 +186,12 @@ int main(int argc, char** argv)
         {
             for (int r = 0; r < runs; ++r)
             {
+                std::cout << "counter-only," << workload.name << ',' << threads << ',' << r << ',' << run<CounterOnly>(inputs, threads, cpus)
+                          << std::endl;
                 std::cout << "legacy," << workload.name << ',' << threads << ',' << r << ','
-                          << run<NES::Sequencing::Legacy::NonBlockingMonotonicSeqQueue<uint64_t>>(inputs, threads) << std::endl;
+                          << run<NES::Sequencing::Legacy::NonBlockingMonotonicSeqQueue<uint64_t>>(inputs, threads, cpus) << std::endl;
                 std::cout << "ring," << workload.name << ',' << threads << ',' << r << ','
-                          << run<NES::Sequencing::NonBlockingMonotonicSeqQueue<uint64_t>>(inputs, threads) << std::endl;
+                          << run<NES::Sequencing::NonBlockingMonotonicSeqQueue<uint64_t>>(inputs, threads, cpus) << std::endl;
             }
         }
     }
