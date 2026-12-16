@@ -16,7 +16,10 @@
 
 #include <chrono>
 #include <expected>
+#include <optional>
 #include <string_view>
+
+#include <rust/cxx.h>
 
 #include <Identifiers/Identifiers.hpp>
 #include <Plans/LogicalPlan.hpp>
@@ -27,6 +30,8 @@
 #include <QueryCompiler.hpp>
 #include <SingleNodeWorkerConfiguration.hpp>
 #include <WorkerStatus.hpp>
+
+struct NetworkRegistration;
 
 namespace NES
 {
@@ -46,6 +51,7 @@ class SingleNodeWorker
     SharedPtr<CompositeStatisticListener> listener;
     SharedPtr<QueryLog> queryLog;
     SharedPtr<BufferManager> bufferManager;
+    std::optional<rust::Box<NetworkRegistration>> network;
     UniquePtr<SourceProvider> sourceProvider;
     UniquePtr<QueryEngine> queryEngine;
     QueryCompilation::QueryCompiler compiler;
