@@ -64,6 +64,7 @@
 #include <QueryStatus.hpp>
 #include <Reply.hpp>
 #include <SessionCommand.hpp>
+#include <StopRequestType.hpp>
 
 #include <fmt/format.h>
 
@@ -542,7 +543,7 @@ private:
         {
             return errorReply(harnessErrorInfo("stop", "HarnessProtocol", "STOP without a started sink"));
         }
-        engine->stop(query->id);
+        engine->stop(query->id, StopRequestType::Graceful);
         auto error = awaitStep("stop", [](const QueryObserver::State& state) { return state.status == QueryStatus::Stopped; });
         query.reset();
         if (error)

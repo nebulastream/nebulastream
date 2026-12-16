@@ -27,6 +27,7 @@
 #include <ExecutableQueryPlan.hpp>
 #include <QueryEngine.hpp>
 #include <QueryStatus.hpp>
+#include <StopRequestType.hpp>
 
 namespace NES
 {
@@ -68,7 +69,7 @@ void NodeEngine::stopQuery(QueryId queryId)
     PRECONDITION(queryId != INVALID_QUERY_ID, "QueryId must be not invalid!");
     NES_INFO("Stop {}", queryId);
     systemEventListener->onEvent(StopQuerySystemEvent(queryId));
-    queryEngine->stop(queryId);
+    queryEngine->stop(queryId, StopRequestType::Graceful);
 }
 
 }
