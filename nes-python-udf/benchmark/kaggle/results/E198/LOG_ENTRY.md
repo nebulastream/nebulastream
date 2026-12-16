@@ -14,4 +14,6 @@
 3. Medians of 10 (ms), off → on: small 1511 → 1490 (=), title 794 → 785 (=), re 2086 → 2063 (=), numpy 6617 → 6580 (=), **numpy again 1180 → 867, title again 665 → 545, small again 382 → 268**. LLVM IR of small again 90.5 → 4.6 ms; of the first four UDFs 9-13 ms less each.
 4. Against the E197 filter (visible → on): numpy again 899 → 867, title again 581 → 545, small again 303 → 268; LLVM IR of small again 33.7 → 4.6 ms. Same as the invalid first E197 version (267 ms).
 
-**Open.** Query throughput with the filter not measured. The probe switches (`NES_CODON_REEMIT_PROBE`, `NES_CODON_EMIT_ALL`, `NES_CODON_SHOW_LLVM_FUNCS`) must be removed before a merge. Link base still grows with the base (78 ms at 1.32 MB).
+**Open.** Query throughput with the filter not measured. The probe switches (`NES_CODON_REEMIT_PROBE`, `NES_CODON_EMIT_ALL`, `NES_CODON_SHOW_LLVM_FUNCS`) must be removed before a merge. Link base still grows with the base (78 ms at 1.17 MB; the filter also makes the base smaller: 1.32 MB before).
+
+**Phase chart and table with the filter** (03061055bf): `phase_chart.py` → `phases_on.png`, `phase_table.py on` → `phase_table_on.txt`, from the 10 runs of variant on. Used in the compile-time doc in place of the E191 chart.
