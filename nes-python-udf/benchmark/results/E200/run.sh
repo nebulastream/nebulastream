@@ -25,7 +25,7 @@ python3 "$REWRITES/check_rewrites.py" > "$HERE/check.txt" 2>&1 || echo "check_re
     (cd "$WORK" && taskset -c $CPUS timeout 300 "$PY" "$REWRITES/probe/run_probe.py" "$name" 2>/dev/null) || echo "$name CRASH rc=$?"
   done
   for probe in "annotations ann_opt" "annotations noann_opt" "annotations ann_noopt" "annotations noann_noopt" \
-               "strings notin" "strings not_in2" "strings ldict_in" "strings lfind" "strings fsw" "strings fsw_nofirst"; do
+               "strings notin" "strings not_in2" "strings ldict_in" "strings lfind" "strings fsw" "strings fsw_noand" "strings fsw_nofirst" "strings ne" "strings ne_upper" "strings eq_upper"; do
     (cd "$WORK" && taskset -c $CPUS timeout 300 "$PY" "$REWRITES/probe/run_annotations.py" $probe 2>/dev/null) || echo "$probe CRASH rc=$?"
     grep -E "\[error\]|Details:" "$REWRITES/probe/probe.log" | head -3 | sed 's/^/    /'
   done

@@ -1,0 +1,13 @@
+cleandate          rows  48448 compared  48448 resolved      0 differ 0
+converttoeuro      rows    448 compared    448 resolved      0 differ 0
+extractclass       rows  59984 compared  59984 resolved      0 differ 0
+extractcode        rows  59984 compared  59984 resolved      0 differ 0
+extractday         rows  48448 compared  48448 resolved      0 differ 0
+extractfunder      rows  59984 compared  59984 resolved      0 differ 0
+extractid          rows  59984 compared  59984 resolved      0 differ 0
+extractmonth       rows  48448 compared  48448 resolved      0 differ 0
+extractprojectid   rows  59984 compared  59984 resolved      0 differ 0
+extractyear        rows  48448 compared  48448 resolved      0 differ 0
+filterstopwords    rows  12366 compared  12366 resolved      0 differ 0
+log_10             rows    448 compared    448 resolved      0 differ 0
+lowerize           rows  44305 compared  44305 resolved      0 differ 0

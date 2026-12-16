@@ -43,3 +43,23 @@ def fsw_nofirst(self,words):
             if (' ' + k + ' ') not in S:
                 out = out + ' ' + k
     return out
+D = {'the': 1, 'a': 1, 'of': 1}
+def notin(self, s):
+    return (' ' + s + ' ') not in S
+def not_in2(self, s):
+    return not ((' ' + s + ' ') in S)
+def ldict_in(self, s):
+    d = {'the': 1, 'a': 1, 'of': 1}
+    return s in d
+def lfind(self, s):
+    return S.find(' ' + s + ' ') < 0
+def ne(self, s):
+    return s != 'a dog  ran'
+def ne_upper(self, s):
+    if s != 'a dog  ran':
+        return s.upper()
+    return 'B!'
+def eq_upper(self, s):
+    if not (s == 'a dog  ran'):
+        return s.upper()
+    return 'B!'

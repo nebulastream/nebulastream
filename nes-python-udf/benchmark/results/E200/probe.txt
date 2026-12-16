@@ -1,0 +1,76 @@
+p_split_noarg                compiled equal=True exc={} []
+p_split_arg                  compiled equal=True exc={} []
+p_dict_in                    compiled equal=False exc={} ['code generation for Python UDF failed.', 'code generation for user supplied function p_dict_in failed.']
+p_dict_get                   compiled equal=True exc={'KeyError': 200} []
+p_list_append CRASH rc=1
+p_listcomp                   FALLBACK equal=True exc={} ['Could not parse python3 input: multiple generators not supported in for comprehensions', 'could not parse provided code.']
+p_list_sort                  compiled equal=True exc={} []
+p_sorted                     compiled equal=False exc={} ["types were not defined for UDF. Can't return returntype.", "types were not defined for UDF. Can't return returntype."]
+p_str_lt                     compiled equal=False exc={} ['code generation for Python UDF failed.', 'code generation for user supplied function p_str_lt failed.']
+p_while                      compiled equal=True exc={} []
+p_slice                      compiled equal=True exc={} []
+p_int                        compiled equal=True exc={'ValueError': 200} []
+p_raise_index                compiled equal=True exc={'IndexError': 150} []
+./run.sh: line 25: 281012 Segmentation fault         (core dumped) taskset -c $CPUS timeout 300 "$PY" "$REWRITES/probe/run_probe.py" "$name" 2> /dev/null
+p_isinstance CRASH rc=139
+p_min                        compiled equal=False exc={} ["types were not defined for UDF. Can't return returntype.", "types were not defined for UDF. Can't return returntype."]
+./run.sh: line 25: 312418 Segmentation fault         (core dumped) taskset -c $CPUS timeout 300 "$PY" "$REWRITES/probe/run_probe.py" "$name" 2> /dev/null
+p_random_gauss CRASH rc=139
+p_re_search                  compiled equal=True exc={} []
+p_ord                        compiled equal=False exc={} ["types were not defined for UDF. Can't return returntype.", "types were not defined for UDF. Can't return returntype."]
+p_str_eq_loop_list_of_lists  FALLBACK equal=True exc={} ['list of lists not yet supported in UDF', 'will use fallback mode']
+./run.sh: line 25: 384810 Segmentation fault         (core dumped) taskset -c $CPUS timeout 300 "$PY" "$REWRITES/probe/run_probe.py" "$name" 2> /dev/null
+p_list_index_assign CRASH rc=139
+p_dict_set                   compiled equal=False exc=None ['dict in TraceVisitor.cc not yet supported', 'dict in TraceVisitor.cc not yet supported']
+p_global_dict                compiled equal=False exc={} ["unsupported field type: {'the':1,'a':1} encountered"]
+p_lower_idx                  compiled equal=True exc={} []
+p_float_div                  compiled equal=True exc={} []
+p_math_log10                 compiled equal=True exc={} []
+p_tuple_return               compiled equal=True exc={} []
+p_listcomp_noif              compiled equal=True exc={} []
+p_list_append2               compiled equal=True exc={} []
+p_str_accum                  compiled equal=False exc={} ['code generation for Python UDF failed.', 'code generation for user supplied function p_str_accum failed.']
+p_resolve_target             compiled equal=True exc={} []
+p_for_range                  compiled equal=True exc={} []
+p_str_in                     compiled equal=True exc={} []
+p_count                      compiled equal=True exc={} []
+p_none_return                compiled equal=True exc={} []
+p_global_str                 compiled equal=True exc={} []
+p_str_accum2                 compiled equal=True exc={} []
+p_re_group_end               compiled equal=False exc={} ["types were not defined for UDF. Can't return returntype.", "types were not defined for UDF. Can't return returntype."]
+p_re_lookbehind              compiled equal=True exc={} []
+p_self_none                  compiled equal=True exc={} []
+annotations.ann_opt: Tuplex ['not yet supported'] n=1 exc=None, CPython ['b', 'y']
+    [2026-12-16 15:56:45.772] [global] [error] not yet supported
+annotations.noann_opt: Tuplex ['b', 'y'] n=200 exc={}, CPython ['b', 'y']
+annotations.ann_noopt: Tuplex ['not yet supported'] n=1 exc=None, CPython ['b', 'y']
+    [2026-12-16 15:56:55.618] [global] [error] not yet supported
+annotations.noann_noopt: Tuplex ['b', 'y'] n=200 exc={}, CPython ['b', 'y']
+strings.notin: Tuplex [True, True] n=200 exc={}, CPython [True, True]
+strings.not_in2: Tuplex [True, True] n=200 exc={}, CPython [True, True]
+strings.ldict_in: Tuplex [(None, 'the cat of x'), (None, 'a dog  ran')] n=200 exc={}, CPython [False, False]
+    [2026-12-16 15:57:15.358] [codegen] [error] code generation for Python UDF failed.
+    Details: Could not generate comparison for types str in {str,i64}
+    [2026-12-16 15:57:15.358] [codegen] [error] code generation for user supplied function ldict_in failed.
+strings.lfind: Tuplex [True, True] n=200 exc={}, CPython [True, True]
+strings.fsw: Tuplex [(None, 'the cat of x'), (None, 'a dog  ran')] n=200 exc={}, CPython ['cat x', 'dog ran']
+    [2026-12-16 15:57:25.267] [codegen] [error] code generation for Python UDF failed.
+    Details: operator != for type string not yet implemented
+    [2026-12-16 15:57:25.267] [codegen] [error] code generation for user supplied function fsw failed.
+strings.fsw_noand: Tuplex [(None, 'the cat of x'), (None, 'a dog  ran')] n=200 exc={}, CPython ['cat x', 'dog ran']
+    [2026-12-16 15:57:30.209] [codegen] [error] code generation for Python UDF failed.
+    Details: operator != for type string not yet implemented
+    [2026-12-16 15:57:30.209] [codegen] [error] code generation for user supplied function fsw_noand failed.
+strings.fsw_nofirst: Tuplex [(None, 'the cat of x'), (None, 'a dog  ran')] n=200 exc={}, CPython [' cat x', ' dog ran']
+    [2026-12-16 15:57:35.121] [codegen] [error] code generation for Python UDF failed.
+    Details: operator != for type string not yet implemented
+    [2026-12-16 15:57:35.121] [codegen] [error] code generation for user supplied function fsw_nofirst failed.
+strings.ne: Tuplex [(None, 'the cat of x'), (None, 'a dog  ran')] n=200 exc={}, CPython [True, False]
+    [2026-12-16 15:57:40.020] [codegen] [error] code generation for Python UDF failed.
+    Details: operator != for type string not yet implemented
+    [2026-12-16 15:57:40.020] [codegen] [error] code generation for user supplied function ne failed.
+strings.ne_upper: Tuplex [(None, 'the cat of x'), (None, 'a dog  ran')] n=200 exc={}, CPython ['THE CAT OF X', 'B!']
+    [2026-12-16 15:57:44.916] [codegen] [error] code generation for Python UDF failed.
+    Details: operator != for type string not yet implemented
+    [2026-12-16 15:57:44.916] [codegen] [error] code generation for user supplied function ne_upper failed.
+strings.eq_upper: Tuplex ['THE CAT OF X', 'B!'] n=200 exc={}, CPython ['THE CAT OF X', 'B!']
