@@ -165,8 +165,8 @@ struct RunningQueryPlan final
         std::shared_ptr<QueryLifetimeListener>);
 
     /// Stopping a RunningQueryPlan will return:
-    /// The stopped query plan which keeps the pipelines alive until the soft stop was propagated.
-    /// The callback to initialize the soft stop, by destroying sources. This callback must be called outside the AtomicState transition,
+    /// The stopped query plan which keeps the pipelines alive until the graceful stop was propagated.
+    /// The callback to initialize the graceful stop, by destroying sources. This callback must be called outside the AtomicState transition,
     /// otherwise destroying the sources (if stop fails) or their successor pipelines might try to acquire the AtomicState lock again, causing a deadlock.
     /// A hard stop takes effect before the callback destroys the sources, so no pipeline stop that they trigger runs.
     static std::pair<std::unique_ptr<StoppingQueryPlan>, absl::AnyInvocable<void()>>

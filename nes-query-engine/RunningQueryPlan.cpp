@@ -291,7 +291,7 @@ std::pair<std::unique_ptr<RunningQueryPlan>, CallbackRef> RunningQueryPlan::star
                             std::move(successors),
                             [&emitter, queryId](std::vector<std::shared_ptr<RunningQueryPlanNode>>&& successors)
                             {
-                                /// On source unregistration all successor pipelines are soft stopped.
+                                /// On source unregistration all successor pipelines are stopped gracefully.
                                 ENGINE_LOG_INFO("Source unregistered, emitting pending pipeline stops");
                                 for (auto& successor : successors)
                                 {
