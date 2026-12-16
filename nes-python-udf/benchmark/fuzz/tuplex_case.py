@@ -14,6 +14,7 @@ other rows in CPython. Run with a Python that has tuplex (0.3.6, CPython 3.11), 
 
     python tuplex_case.py case MODULE_PATH ENTRY TYPES RETURNS ROWS_JSONL REFERENCE_OUT OUT_PATH
     python tuplex_case.py udfbench NAME [unchanged|stripped|rewritten]
+    python tuplex_case.py literature CASE_PATH
 
 case: a codon_diff.py case. ctx.parallelize(rows).map(entry).collect() on the rows the harness wrote. Tuplex drops a
 row whose call raises and counts it in exception_counts; the results of the other rows come in input order. So this
@@ -28,6 +29,13 @@ Also the time per row of the original and of the rewrite in a CPython loop in th
 over the rows in order until all are done or 2 s have passed), and Tuplex's time per row: tuplex_exec_ns (fast +
 slow path of its stages) and tuplex_collect_ns (collect() without Tuplex's compile time; includes the conversion of
 the results to Python objects): cpython_original_ns, cpython_rewrite_ns, tuplex_exec_ns, tuplex_collect_ns.
+literature CASE_PATH (E201): a Tuplex UDF of the real-UDF corpus (real_udfs/literature/tuplex_*.py), called as the Tuplex
+benchmark scripts call it, without the case's wrapper: a UDF that reads the row as a dict ("case_entry" builds the dict
+from its parameters) runs with withColumn on a dataset with the dict's keys as column names; a UDF that takes one
+value runs with map. The case inputs (5 to 8 rows) are repeated until there are at least $TUPLEX_MIN_ROWS rows (default
+200000). The results are compared with the same UDF in CPython (rows where CPython raises are left out on both sides;
+a dict result is compared as its values). Times per row as above: cpython_ns (the UDF on the same rows, a dict row
+built before the timing), tuplex_exec_ns, tuplex_collect_ns.
 
 A query that Tuplex cannot build or run (it returns its error message as the result) is an error (exit 3).
 Prints one JSON line (on the original stdout; Tuplex's own log goes to $TUPLEX_CASE_LOG or a temporary file):
@@ -250,15 +258,89 @@ def udfbench(name, variant="unchanged"):
     return {"udf": name, "variant": variant}, stats
 
 
+def literature_call(path):
+    """How the Tuplex benchmark calls the UDF of a case: (module, function, columns or None). columns: the dict keys,
+    in the order of case_entry's parameters, for a UDF that reads the row as a dict; None for a UDF of one value."""
+    import ast
+    source = open(path, encoding="utf-8").read()
+    entry = next(line for line in source.splitlines() if line.startswith("# codon-fuzz:")).split("entry=")[1].split()[0]
+    module = load_module(path)
+    if entry != "case_entry":
+        return module, getattr(module, entry), None
+    function = next(node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name == entry)
+    call = function.body[-1].value
+    if isinstance(call.func, ast.Attribute):  # json.dumps(UDF(value), sort_keys=True): the UDF returns a dict
+        return module, getattr(module, call.args[0].func.id), None
+    parameters = [argument.arg for argument in function.args.args]
+    keys = {value.id: key.value for key, value in zip(call.args[0].keys, call.args[0].values)}
+    return module, getattr(module, call.func.id), [keys[parameter] for parameter in parameters]
+
+
+def normalize(value):
+    return tuple(value.values()) if isinstance(value, dict) else value
+
+
+def literature(path):
+    module, function, columns = literature_call(path)
+    header = [line for line in open(path, encoding="utf-8") if line.startswith("# codon-fuzz-inputs:")]
+    inputs = [tuple(row) for row in json.loads(header[0].split(":", 1)[1])]
+    inputs = [row for row in inputs if all(is_ascii(value) and value is not None for value in row)]
+    rows = inputs * -(-int(os.environ.get("TUPLEX_MIN_ROWS", "200000")) // len(inputs))
+    calls = [dict(zip(columns, row)) for row in rows] if columns else [row[0] for row in rows]
+    expected = []
+    for call in calls:
+        try:
+            expected.append(normalize(function(call)))
+        except Exception:  # noqa: BLE001 - Tuplex puts such a row on its exception path
+            pass
+    stats = {"udf": function.__name__, "columns": columns, "input_rows": len(inputs),
+             "cpython_ns": cpython_ns(function, [(call,) for call in calls])}
+    import tuplex
+    started = time.perf_counter()
+    context = tuplex.Context(conf={"executorCount": 0, "driverMemory": "1G", "webui.enable": False})
+    stats["context_ms"] = round((time.perf_counter() - started) * 1000, 1)
+    started = time.perf_counter()
+    if columns:
+        dataset = context.parallelize(rows, columns=columns).withColumn("tuplex_result", function).selectColumns(["tuplex_result"])
+    else:
+        dataset = context.parallelize([row[0] for row in rows]).map(function)
+    stats["map_ms"] = round((time.perf_counter() - started) * 1000, 1)
+    started = time.perf_counter()
+    out = dataset.collect()
+    stats["collect_ms"] = round((time.perf_counter() - started) * 1000, 1)
+    metrics = context.metrics.as_dict()
+    stages = metrics.get("stages") or [{}]
+    stats |= {"tuplex_compile_ms": round(metrics.get("total_compilation_time_s", 0) * 1000, 1),
+              "fast_path_ms": round(sum(s.get("fast_path_time_s", 0) for s in stages) * 1000, 3),
+              "slow_path_ms": round(sum(s.get("slow_path_time_s", 0) for s in stages) * 1000, 3),
+              "exception_counts": dataset.exception_counts or {}}
+    stats["compile_ms"] = round(stats["map_ms"] + stats["tuplex_compile_ms"], 1)
+    stats["tuplex_exec_ns"] = round((stats["fast_path_ms"] + stats["slow_path_ms"]) * 1e6 / len(rows), 1)
+    stats["tuplex_collect_ns"] = round((stats["collect_ms"] - stats["tuplex_compile_ms"]) * 1e6 / len(rows), 1)
+    out = [normalize(value) for value in out]
+    stats["rows"], stats["results"], stats["expected"] = len(rows), len(out), len(expected)
+    stats["equal"] = out == expected
+    if not stats["equal"]:
+        stats["first_difference"] = next(([i, repr(a)[:120], repr(b)[:120]] for i, (a, b) in enumerate(zip(out, expected))
+                                          if a != b), [min(len(out), len(expected)), len(out), len(expected)])
+    return {"case": os.path.basename(path)}, stats
+
+
 def main():
     global LOG_PATH
     saved, log_path = redirect_log()
     LOG_PATH = log_path
     try:
-        record, stats = case(*sys.argv[2:9]) if sys.argv[1] == "case" else udfbench(*sys.argv[2:4])
+        if sys.argv[1] == "case":
+            record, stats = case(*sys.argv[2:9])
+        elif sys.argv[1] == "literature":
+            record, stats = literature(sys.argv[2])
+        else:
+            record, stats = udfbench(*sys.argv[2:4])
         record |= stats
     except Exception as error:  # noqa: BLE001 - reported as a reject by the caller
-        record = {"case": sys.argv[3]} if sys.argv[1] == "case" else \
+        record = {"case": sys.argv[3]} if sys.argv[1] == "case" else {"case": os.path.basename(sys.argv[2])} \
+            if sys.argv[1] == "literature" else \
             {"udf": sys.argv[2], "variant": sys.argv[3] if len(sys.argv) > 3 else "unchanged"}
         record["error"] = f"{type(error).__name__}: {str(error)[:300]}"
     sys.stdout.flush()
