@@ -11,6 +11,7 @@
 # limitations under the License.
 
 load("//bazel:bats.bzl", "nes_bats_test")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 
 exports_files([
     "Cargo.toml",
@@ -21,6 +22,12 @@ exports_files([
 
 # The shared library of the bats tests (bazel/bats.bzl).
 exports_files(["scripts/testing/distributed_bats_lib.bash"])
+
+# Coverage (bazel/tools/coverage.py): bazel run //:coverage -- [<tests>] [-- <bazel coverage flags>].
+sh_binary(
+    name = "coverage",
+    srcs = ["//bazel:coverage.sh"],
+)
 
 # Checks the Docker identities that the library derives for every bats suite (CMakeLists.txt, add_e2e_test).
 nes_bats_test(
