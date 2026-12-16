@@ -32,8 +32,8 @@ namespace NES::Sequencing
 
 /// @brief This class implements a non blocking monotonic sequence queue,
 /// which is mainly used as a foundation for an efficient watermark processor.
-/// This queue receives values of type T with an associated sequence number and
-/// returns the value with the highest sequence number in strictly monotonic increasing order.
+/// This queue receives values of type T with an associated sequence number.
+/// It returns the largest value of all sequence numbers received without a gap.
 ///
 /// Internally this queue is implemented as a linked-list of blocks and each block stores a array of <seq,T> pairs.
 /// |------- |       |------- |
@@ -47,7 +47,7 @@ namespace NES::Sequencing
 /// [<1,T1>,<2,T2>,<4,T4>,<6,T6>,<3,T3>,<7,T7>,<5,T5>]
 ///
 /// GetCurrentValue will return the following sequence of current values:
-/// [<1,T1>,<2,T2>,<2,T2>,<2,T2>,<2,T2>,<4,T6>,<7,T7>]
+/// [T1, max(T1,T2), max(T1,T2), max(T1,T2), max(T1..T4), max(T1..T4), max(T1..T7)]
 template <class T, uint64_t BlockSize = 8192>
 class NonBlockingMonotonicSeqQueue
 {
@@ -76,13 +76,6 @@ public:
 
     ~NonBlockingMonotonicSeqQueue() = default;
 
-    NonBlockingMonotonicSeqQueue& operator=(const NonBlockingMonotonicSeqQueue& other)
-    {
-        head = other.head;
-        currentSeq = other.currentSeq.load();
-        return *this;
-    }
-
     /// Returns true if this call advanced the current sequence number, so the current value may have changed.
     bool emplace(SequenceData sequenceData, T newValue)
     {
@@ -103,21 +96,8 @@ public:
         return false;
     }
 
-    /// @brief Returns the current value.
-    /// This method is thread save, however it is not guaranteed that current value dose not change concurrently.
-    /// @return T value
-    auto getCurrentValue() const
-    {
-        auto currentBlock = std::atomic_load(&head);
-        /// get the current sequence number and access the associated block
-        auto currentSequenceNumber = currentSeq.load();
-        auto targetBlockIndex = currentSequenceNumber / BlockSize;
-        currentBlock = getTargetBlock(currentBlock, targetBlockIndex);
-        /// read the value from the correct slot.
-        auto seqIndexInBlock = currentSequenceNumber % BlockSize;
-        auto& value = currentBlock->log[seqIndexInBlock];
-        return value.value.load(std::memory_order_relaxed);
-    }
+    /// The returned value never decreases. It can lag behind concurrent calls to `emplace`.
+    T getCurrentValue() const { return currentValue.load(); }
 
 private:
     /// @brief Emplace a value T to the specific location of the passed sequence number
@@ -169,7 +149,7 @@ private:
         /// Emplace value in block
         /// No other thread has the same sequence number, so no other thread writes this slot.
         /// The sequence number publishes the slot: `shiftCurrentValue` of any thread moves `currentSeq` onto a slot as soon as it sees
-        /// the sequence number. So the value is stored first, and a reader of the current value never sees a slot without its value.
+        /// the sequence number. So the value is stored first, and the thread that moves `currentSeq` past the slot always sees its value.
         auto seqIndexInBlock = seq % BlockSize;
         currentBlock->log[seqIndexInBlock].value.store(value, std::memory_order::relaxed);
         currentBlock->log[seqIndexInBlock].seq.store(seq, std::memory_order::release);
@@ -183,6 +163,7 @@ private:
     bool shiftCurrentValue()
     {
         auto advanced = false;
+        T largestPassedValue{};
         auto checkForUpdate = true;
         while (checkForUpdate)
         {
@@ -210,6 +191,7 @@ private:
                         if (std::atomic_compare_exchange_weak(&currentSeq, &currentSequenceNumber, nextSeqNumber))
                         {
                             advanced = true;
+                            largestPassedValue = std::max(largestPassedValue, value.value.load(std::memory_order::relaxed));
                             std::atomic_compare_exchange_weak(&head, &currentBlock, nextBlock);
                         }
                         continue;
@@ -223,11 +205,19 @@ private:
                 if (value.seq == nextSeqNumber)
                 {
                     /// the next sequence number is still in the current block thus we only have to exchange the currentSeq.
-                    advanced |= std::atomic_compare_exchange_weak(&currentSeq, &currentSequenceNumber, nextSeqNumber);
+                    if (std::atomic_compare_exchange_weak(&currentSeq, &currentSequenceNumber, nextSeqNumber))
+                    {
+                        advanced = true;
+                        largestPassedValue = std::max(largestPassedValue, value.value.load(std::memory_order::relaxed));
+                    }
                     continue;
                 }
             }
             checkForUpdate = false;
+        }
+        auto current = currentValue.load();
+        while (current < largestPassedValue && !currentValue.compare_exchange_weak(current, largestPassedValue))
+        {
         }
         return advanced;
     }
@@ -254,6 +244,7 @@ private:
     std::shared_ptr<Block> head;
     /// Stores the current sequence number
     std::atomic<SequenceNumber::Underlying> currentSeq;
+    std::atomic<T> currentValue{};
     ChunkCollector<BlockSize> chunks;
 };
 
