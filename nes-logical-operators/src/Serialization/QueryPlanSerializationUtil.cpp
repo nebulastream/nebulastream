@@ -56,7 +56,7 @@ SerializableQueryPlan QueryPlanSerializationUtil::serializeQueryPlan(const Logic
     }
     for (const auto& blob : blobStore->entries())
     {
-        serializableQueryPlan.add_blobs(blob.data(), blob.size());
+        serializableQueryPlan.add_blobs(blob.view().data(), blob.size);
     }
     serializableQueryPlan.add_rootoperatorids(rootRefId);
     return serializableQueryPlan;

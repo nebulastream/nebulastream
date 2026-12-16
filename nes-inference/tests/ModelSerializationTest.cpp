@@ -70,8 +70,8 @@ TEST(ModelSerializationTest, ImportedModelBlobStoreRoundTripPreservesSignatureAn
     EXPECT_FALSE(reflectedJson.contains("\"modelGraph\""));
     EXPECT_FALSE(reflectedJson.contains("\"modelWeights\""));
 
-    const auto blobSpans = writeStore->entries()
-        | std::views::transform([](const auto& entry) { return std::span<const std::byte>{entry}; }) | std::ranges::to<std::vector>();
+    const auto blobSpans
+        = writeStore->entries() | std::views::transform([](const auto& entry) { return entry.view(); }) | std::ranges::to<std::vector>();
     const auto readStore = std::make_shared<BinaryStore>(blobSpans);
 
     const auto restored = ReflectionContext{std::static_pointer_cast<BlobReader>(readStore)}.unreflect<ImportedModel>(reflected);
@@ -98,8 +98,8 @@ TEST(ModelSerializationTest, ImportedModelBlobStoreRoundTripPreservesEmptyByteAr
     const auto parsed = rfl::json::read<rfl::Generic>(rfl::json::write(*reflected));
     ASSERT_TRUE(parsed.has_value());
 
-    const auto blobSpans = writeStore->entries()
-        | std::views::transform([](const auto& entry) { return std::span<const std::byte>{entry}; }) | std::ranges::to<std::vector>();
+    const auto blobSpans
+        = writeStore->entries() | std::views::transform([](const auto& entry) { return entry.view(); }) | std::ranges::to<std::vector>();
     const auto readStore = std::make_shared<BinaryStore>(blobSpans);
 
     const auto restored = ReflectionContext{std::static_pointer_cast<BlobReader>(readStore)}.unreflect<ImportedModel>(Reflected{*parsed});
@@ -126,6 +126,26 @@ TEST(ModelSerializationTest, ImportedModelVariantUnreflectionFollowsPayloadNotCo
     const auto restoredFromBase64
         = ReflectionContext{std::static_pointer_cast<BlobReader>(emptyStore)}.unreflect<ImportedModel>(base64Reflected);
     EXPECT_EQ(restoredFromBase64, original);
+}
+
+/// Copies of a model share their blobs, and the models read back share one payload.
+TEST(ModelSerializationTest, CopiesOfAModelShareTheirBlobs)
+{
+    const auto original = makeSyntheticImportedModel();
+    const auto copy = original; /// NOLINT(performance-unnecessary-copy-initialization) - intentional copy for testing
+    const auto store = std::make_shared<BinaryStore>();
+
+    const ReflectionContext writeContext{std::static_pointer_cast<BlobWriter>(store)};
+    const auto reflectedOriginal = writeContext.reflect(original);
+    const auto reflectedCopy = writeContext.reflect(copy);
+    EXPECT_EQ(store->size(), 2U) << "graph and weights once";
+
+    const ReflectionContext readContext{std::static_pointer_cast<BlobReader>(store)};
+    const auto restoredOriginal = readContext.unreflect<ImportedModel>(reflectedOriginal);
+    const auto restoredCopy = readContext.unreflect<ImportedModel>(reflectedCopy);
+    EXPECT_EQ(restoredOriginal, original);
+    EXPECT_EQ(restoredOriginal.getBackendModel().modelGraph.buffer, restoredCopy.getBackendModel().modelGraph.buffer);
+    EXPECT_EQ(restoredOriginal.getBackendModel().modelWeights.buffer, restoredCopy.getBackendModel().modelWeights.buffer);
 }
 
 /// NOLINTEND(readability-magic-numbers)
