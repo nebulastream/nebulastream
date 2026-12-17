@@ -29,11 +29,7 @@ pub use stop::StopQuery;
 use crate::identifier::QueryId;
 use crate::name::Identifier;
 #[cfg(test)]
-use crate::{
-    Execute,
-    database::Database,
-    worker::{GetWorker, endpoint::NetworkAddr},
-};
+use crate::{Execute, database::Database, worker::GetWorker};
 use query_state::QueryState;
 use sea_orm::entity::prelude::*;
 use serde::Serialize;
@@ -98,11 +94,11 @@ pub(crate) async fn setup(
 }
 
 #[cfg(test)]
-pub(crate) async fn free_capacities(db: &Database) -> HashMap<NetworkAddr, Option<i64>> {
+pub(crate) async fn free_capacities(db: &Database) -> HashMap<Identifier, Option<i64>> {
     let mut free = HashMap::new();
     for worker in GetWorker::all().execute(db).await.unwrap() {
         let capacity = worker.free_capacity(db).await.unwrap();
-        free.insert(worker.host_addr, capacity);
+        free.insert(worker.name, capacity);
     }
     free
 }
@@ -197,7 +193,7 @@ mod tests {
         assert!(created.stop_timestamp.is_none());
         assert!(req.query.fragments.iter().all(|requested| {
             fragments.iter().any(|f| {
-                f.host_addr == requested.host_addr
+                f.worker == requested.worker
                     && f.plan == requested.plan
                     && f.num_operators == requested.num_operators
             })
@@ -333,7 +329,7 @@ mod tests {
         assert_eq!(
             query.error,
             Some(QueryError {
-                host_addr: fragments[0].host_addr.clone(),
+                worker: fragments[0].worker.clone(),
                 error: error(0),
             })
         );
@@ -483,7 +479,7 @@ mod tests {
             assert_eq!(code(query).await, Some(ErrorCode::QueryInvalid));
         }
         let mut unplaced = valid.clone();
-        unplaced.fragments[0].host_addr = "no-such-worker:8080".parse().unwrap();
+        unplaced.fragments[0].worker = "no_such_worker".parse().unwrap();
         assert_eq!(code(unplaced).await, Some(ErrorCode::UnknownWorker));
         let mut negative = valid.clone();
         negative.fragments[0].num_operators = -1;

@@ -19,7 +19,7 @@
 
 #include <Config/Topology.hpp>
 #include <Configurations/ConfigLiteral.hpp>
-#include <Identifiers/Identifiers.hpp>
+#include <Identifiers/Identifier.hpp>
 #include <Model/ConfigurationOverride.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
@@ -28,14 +28,14 @@
 namespace NES
 {
 
-/// The hosts of the sources and the sinks of one test file.
+/// The workers that run the sources and sinks of one test file.
 struct Placement
 {
-    Host sources;
-    Host sinks;
+    Identifier sources;
+    Identifier sinks;
 };
 
-/// Sources and sinks go to the first host of the allow lists of the topology.
+/// Sources and sinks go to the first worker in each placement list.
 /// Throws if the topology has no worker or an empty allow list.
 [[nodiscard]] Placement choosePlacement(const ClusterConfiguration& topology);
 

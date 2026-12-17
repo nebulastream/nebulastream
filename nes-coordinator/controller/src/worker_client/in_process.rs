@@ -69,7 +69,7 @@ fn build_config(worker: &worker::Model) -> anyhow::Result<String> {
         Value::Object(options) => options.clone(),
         other => anyhow::bail!(
             "the config of worker {} is not an object: {other}",
-            worker.host_addr
+            worker.name
         ),
     };
     options
@@ -142,6 +142,7 @@ mod tests {
     #[test]
     fn data_address() -> anyhow::Result<()> {
         let mut worker = worker::Model {
+            name: "worker".parse()?,
             host_addr: NetworkAddr::new("worker", 8080)?,
             data_addr: NetworkAddr::new("worker", 9090)?,
             max_operators: None,

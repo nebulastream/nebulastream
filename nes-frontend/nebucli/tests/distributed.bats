@@ -159,18 +159,18 @@ fragment_count() {
 
 fragment_state() {
   local query_id="$1"
-  local host="$2"
+  local worker="$2"
   local json="$3"
-  echo "$json" | jq -r --argjson id "$query_id" --arg host "$host" \
-    '.[] | select(.id == $id) | .fragments[] | select(.host_addr == $host) | .current_state'
+  echo "$json" | jq -r --argjson id "$query_id" --arg worker "$worker" \
+    '.[] | select(.id == $id) | .fragments[] | select(.worker == $worker) | .current_state'
 }
 
 worker_state() {
   local query_id="$1"
-  local host="$2"
+  local worker="$2"
   local json="$3"
-  echo "$json" | jq -r --argjson id "$query_id" --arg host "$host" \
-    '.[] | select(.id == $id) | .fragments[] | select(.host_addr == $host) | .worker_state'
+  echo "$json" | jq -r --argjson id "$query_id" --arg worker "$worker" \
+    '.[] | select(.id == $id) | .fragments[] | select(.worker == $worker) | .worker_state'
 }
 
 assert_json_contains() {
@@ -369,7 +369,7 @@ assert_json_contains() {
   # Wait up to 30s for the controller to detect worker-1 as Unreachable.
   run --separate-stderr DOCKER_NES_CLI status -w 30
   [ "$status" -eq 0 ]
-  WORKER1_STATE=$(worker_state "$QUERY_ID" "worker-1:8080" "$output")
+  WORKER1_STATE=$(worker_state "$QUERY_ID" "WORKER-1" "$output")
   [ "$WORKER1_STATE" = "Unreachable" ]
 
   # Query stays Running — the system does not auto-fail on unreachability.
@@ -408,7 +408,7 @@ assert_json_contains() {
 
   run --separate-stderr DOCKER_NES_CLI -s "$topology" start "$(cat <<'SQL'
 SELECT DOUBLE FROM GENERATOR_SOURCE INTO MQTT(
-    'worker-1:8080' AS "SINK".HOST,
+    'worker-1' AS SINK.WORKER,
     'tcp://broker:1883' AS MQTT_SINK.SERVER_URI,
     'coordinator-test' AS MQTT_SINK.TOPIC,
     2 AS MQTT_SINK.QOS,
@@ -435,7 +435,7 @@ SQL
     sleep 1
   done
   [ "$state" = "Failed" ]
-  [ "$(worker_state "$query_id" "worker-1:8080" "$output")" = "Active" ]
+  [ "$(worker_state "$query_id" "WORKER-1" "$output")" = "Active" ]
   jq -e '.[0].error.error.Internal | .code == 4005 and (.msg | contains("MQTTSink"))' <<<"$output"
 }
 
@@ -451,14 +451,12 @@ SQL
   [ "$status" -eq 0 ]
   QUERY_ID=$(query_ids "$output" | head -1)
 
-  # Status should include fragments with host_addr
   FRAG_COUNT=$(fragment_count "$QUERY_ID" "$output")
   [ "$FRAG_COUNT" -gt 0 ]
 
-  FRAG_HOST=$(echo "$output" | jq -r --argjson id "$QUERY_ID" \
-    '.[] | select(.id == $id) | .fragments[0].host_addr')
-  [ -n "$FRAG_HOST" ]
-  [ "$FRAG_HOST" != "null" ]
+  FRAG_WORKER=$(echo "$output" | jq -r --argjson id "$QUERY_ID" \
+    '.[] | select(.id == $id) | .fragments[0].worker')
+  [ "$FRAG_WORKER" = "WORKER-1" ]
 }
 
 @test "launch query with topology from stdin" {
@@ -527,7 +525,7 @@ SQL
 
   run DOCKER_NES_CLI stop --force --wait 60 $QUERY_ID
   # 0 means there is no overwrite and the worker default will be picked.
-  grep "host: worker-2:8080" worker-2/singleNodeWorker.log
+  grep "host: WORKER-2" worker-2/singleNodeWorker.log
   grep "MAX_PENDING_ACKS: 0" worker-2/singleNodeWorker.log
   grep "SENDER_QUEUE_SIZE: 0" worker-2/singleNodeWorker.log
   grep "Backpressure" worker-2/singleNodeWorker.log
@@ -552,7 +550,7 @@ SQL
   done
 
   run DOCKER_NES_CLI stop --force --wait 60 $QUERY_ID
-  grep "host: worker-2:8080" worker-2/singleNodeWorker.log
+  grep "host: WORKER-2" worker-2/singleNodeWorker.log
   grep "MAX_PENDING_ACKS: 25" worker-2/singleNodeWorker.log
   grep "SENDER_QUEUE_SIZE: 32" worker-2/singleNodeWorker.log
   grep "Backpressure" worker-2/singleNodeWorker.log
@@ -621,7 +619,7 @@ SQL
   # worker-1 (sink) should still be running, but overall query should reflect the failure
   run --separate-stderr DOCKER_NES_CLI status
   [ $status -eq 0 ]
-  WORKER1_STATE=$(fragment_state "$QUERY_ID" "worker-1:8080" "$output")
+  WORKER1_STATE=$(fragment_state "$QUERY_ID" "WORKER-1" "$output")
   [ "$WORKER1_STATE" = "Running" ]
 }
 

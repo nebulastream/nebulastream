@@ -17,7 +17,7 @@
 #include <optional>
 
 #include <Config/Topology.hpp>
-#include <Identifiers/Identifiers.hpp>
+#include <Identifiers/Identifier.hpp>
 
 namespace NES::Testing
 {
@@ -25,12 +25,17 @@ namespace NES::Testing
 /// The smallest valid topology of a run, for tests that build their configuration in code.
 inline ClusterConfiguration singleWorkerTopology()
 {
-    const Host host{"localhost:8080"};
+    const auto name = Identifier::parse("EMBEDDED");
     return ClusterConfiguration{
-        .workers
-        = {TopologyWorker{.host = host, .dataAddress = "localhost:9090", .maxOperators = std::nullopt, .downstream = {}, .config = {}}},
-        .allowSourcePlacement = {host},
-        .allowSinkPlacement = {host}};
+        .workers = {TopologyWorker{
+            .name = name,
+            .host = "localhost:8080",
+            .dataAddress = "localhost:9090",
+            .maxOperators = std::nullopt,
+            .downstream = {},
+            .config = {}}},
+        .allowSourcePlacement = {name},
+        .allowSinkPlacement = {name}};
 }
 
 }

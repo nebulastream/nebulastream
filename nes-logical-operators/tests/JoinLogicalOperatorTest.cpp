@@ -92,7 +92,7 @@ public:
         const auto logical = LogicalSource{Identifier::parse(std::string{name}), schema};
         const Schema<LiteralConfigValue, Ordered> values{
             LiteralConfigValue{QualifiedIdentifier::parse("file_path"), "/dev/null"},
-            LiteralConfigValue{QualifiedIdentifier::parse("host"), "localhost"},
+            LiteralConfigValue{QualifiedIdentifier::parse("worker"), "localhost"},
             LiteralConfigValue{QualifiedIdentifier::parse("type"), "CSV"}};
         auto configSchema = SourceConfigSchema::create(Identifier::parse("File"), Identifier::parse("CSV")).value();
         auto [generalConfig, pluginConfig, inputFormatterDescriptor, declaredSchema] = configSchema.resolveConfigs(values).value();
@@ -151,7 +151,7 @@ public:
                             .resolveConfigs(
                                 Schema<LiteralConfigValue, Ordered>{
                                     LiteralConfigValue{QualifiedIdentifier::parse("FILE_PATH"), "/dev/null"},
-                                    LiteralConfigValue{QualifiedIdentifier::parse("HOST"), "localhost"},
+                                    LiteralConfigValue{QualifiedIdentifier::parse("WORKER"), "localhost"},
                                     LiteralConfigValue{QualifiedIdentifier::parse("OUTPUT_FORMATTER.TYPE"), "CSV"}})
                             .value();
         auto [generalConfig, sinkSchema, pluginSinkConfig, outputFormatterDescriptor] = std::move(resolved);

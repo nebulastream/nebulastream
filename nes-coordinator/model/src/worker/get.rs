@@ -12,7 +12,7 @@
     limitations under the License.
 */
 
-use crate::worker::endpoint::NetworkAddr;
+use crate::name::Identifier;
 use crate::worker::{Column, DesiredWorkerState, Model, WorkerState};
 use crate::{Execute, IntoCondition, get_all, worker};
 use anyhow::{Context, Result};
@@ -23,7 +23,7 @@ use serde::Deserialize;
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct GetWorker {
-    pub host_addr: Option<NetworkAddr>,
+    pub name: Option<Identifier>,
     pub current_state: Option<WorkerState>,
     pub desired_state: Option<DesiredWorkerState>,
 }
@@ -33,8 +33,8 @@ impl GetWorker {
         Self::default()
     }
 
-    pub fn with_host_addr(mut self, host_addr: NetworkAddr) -> Self {
-        self.host_addr = Some(host_addr);
+    pub fn with_name(mut self, name: Identifier) -> Self {
+        self.name = Some(name);
         self
     }
 
@@ -47,7 +47,7 @@ impl GetWorker {
 impl IntoCondition for GetWorker {
     fn to_condition(&self) -> Condition {
         Condition::all()
-            .add_option(self.host_addr.clone().map(|v| Column::HostAddr.eq(v)))
+            .add_option(self.name.clone().map(|v| Column::Name.eq(v)))
             .add_option(self.desired_state.map(|v| Column::DesiredState.eq(v)))
             .add_option(self.current_state.map(|v| Column::CurrentState.eq(v)))
     }

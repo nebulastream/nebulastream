@@ -20,7 +20,7 @@
 #include <vector>
 
 #include <Configurations/ConfigLiteral.hpp>
-#include <Identifiers/Identifiers.hpp>
+#include <Identifiers/Identifier.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 
@@ -29,14 +29,15 @@ namespace NES
 
 struct TopologyWorker
 {
-    /// The coordinator sends commands to this address, which is also the name of the worker in placements.
-    Host host;
+    Identifier name;
+    /// The coordinator sends commands to this address.
+    std::string host;
     /// Other workers send data to this address.
     std::string dataAddress;
     /// The worker accepts at most this many operators, and any number if not set.
     std::optional<uint64_t> maxOperators;
     /// This worker can send data to these workers.
-    std::vector<Host> downstream;
+    std::vector<Identifier> downstream;
     /// Settings of an embedded worker, with lower precedence than the command line and the test file.
     Schema<LiteralConfigValue, Ordered> config;
 };
@@ -45,8 +46,8 @@ struct TopologyWorker
 struct ClusterConfiguration
 {
     std::vector<TopologyWorker> workers;
-    std::vector<Host> allowSourcePlacement;
-    std::vector<Host> allowSinkPlacement;
+    std::vector<Identifier> allowSourcePlacement;
+    std::vector<Identifier> allowSinkPlacement;
 };
 
 }

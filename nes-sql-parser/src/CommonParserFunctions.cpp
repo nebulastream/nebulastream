@@ -153,8 +153,8 @@ std::tuple<GeneralSinkConfig, AnonymousSinkSchema, PluginSinkConfiguration, Outp
 
 QualifiedIdentifier bindQualifiedIdentifier(AntlrSQLParser::IdentifierChainContext* identifierList)
 {
-    return identifierList->strictIdentifier()
-        | std::views::transform([](AntlrSQLParser::StrictIdentifierContext* identifier) { return bindIdentifier(identifier); })
+    return identifierList->configIdentifier()
+        | std::views::transform([](AntlrSQLParser::ConfigIdentifierContext* identifier) { return bindIdentifier(identifier->getText()); })
         | std::ranges::to<QualifiedIdentifier>();
 }
 
@@ -206,40 +206,6 @@ Schema<LiteralConfigValue, Ordered> bindConfigValues(const std::vector<AntlrSQLP
         options.emplace_back(std::move(configKey), std::move(literalValue));
     }
     return Schema<LiteralConfigValue, Ordered>{std::move(options)};
-}
-
-/// TODO #764 use identifier lists instead of map of maps
-ConfigMap bindConfigOptions(const std::vector<AntlrSQLParser::NamedConfigExpressionContext*>& configOptions)
-{
-    ConfigMap boundConfigOptions{};
-    for (auto* const configOption : configOptions)
-    {
-        if (configOption->name->strictIdentifier().size() != 2)
-        {
-            throw InvalidConfigParameter("Config key needs to be qualified exactly once, but was {}", configOption->name->getText());
-        }
-        const auto rootIdentifier = bindIdentifier(configOption->name->strictIdentifier().at(0));
-        auto optionName = bindIdentifier(configOption->name->strictIdentifier().at(1));
-        boundConfigOptions.try_emplace(
-            rootIdentifier, std::unordered_map<Identifier, std::variant<Literal, Schema<UnqualifiedUnboundField, Ordered>>>{});
-
-        std::variant<Literal, Schema<UnqualifiedUnboundField, Ordered>> value{};
-
-        if (configOption->constant() != nullptr)
-        {
-            value = bindLiteral(configOption->constant());
-        }
-        else if (configOption->schema() != nullptr)
-        {
-            value = bindSchema(configOption->schema()->schemaDefinition());
-        }
-
-        if (not boundConfigOptions.at(rootIdentifier).try_emplace(optionName, value).second)
-        {
-            throw InvalidConfigParameter("Duplicate option for source: {}", configOption->name->getText());
-        }
-    }
-    return boundConfigOptions;
 }
 
 ConfigMultiMap bindConfigOptionsWithDuplicates(const std::vector<AntlrSQLParser::NamedConfigExpressionContext*>& configOptions)

@@ -113,9 +113,10 @@ std::expected<SourceDescriptor, ErrorInfo> bindSourceStatements(const std::strin
         return bindError("parsing the SQL", statements.error());
     }
 
-    /// The harness runs connectors locally. Their network endpoints come from the plugin configs.
+    /// The harness runs connectors locally, so the worker name only supplies the required placement.
+    /// Each plugin's configuration provides its network endpoints.
     const Schema<ConfigFieldDefault, Ordered> defaults{
-        ConfigFieldDefault{QualifiedIdentifier::parse("SOURCE.HOST"), ConfigLiteral{std::string{"localhost"}}}};
+        ConfigFieldDefault{QualifiedIdentifier::parse("SOURCE.WORKER"), ConfigLiteral{std::string{"localhost"}}}};
     const StatementBinder binder{defaults};
 
     std::unordered_map<Identifier, LogicalSource> logicalSources;
@@ -189,7 +190,7 @@ std::expected<SinkDescriptor, ErrorInfo> bindSinkStatements(const std::string& s
     }
 
     const Schema<ConfigFieldDefault, Ordered> defaults{
-        ConfigFieldDefault{QualifiedIdentifier::parse("SINK.HOST"), ConfigLiteral{std::string{"localhost"}}}};
+        ConfigFieldDefault{QualifiedIdentifier::parse("SINK.WORKER"), ConfigLiteral{std::string{"localhost"}}}};
     const StatementBinder binder{defaults};
     auto bound = binder.bind(statements->front().get());
     if (!bound.has_value())

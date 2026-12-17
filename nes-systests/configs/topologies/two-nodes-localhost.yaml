@@ -6,18 +6,20 @@
 #   └──────────────────────────┘     └──────────────────────────┘
 #
 workers:
-  - host: "localhost:8080"
+  - name: local_node
+    host: "localhost:8080"
     data_address: "localhost:9090"
     max_operators: 10000
-  - host: "localhost:8181"
+  - name: second_node
+    host: "localhost:8181"
     data_address: "localhost:9191"
     max_operators: 4
     downstream:
-      - "localhost:8080"
+      - local_node
 
 allow_source_placement:
-  - "localhost:8080"
+  - local_node
 
 allow_sink_placement:
-  - "localhost:8080"
-  - "localhost:8181"
+  - local_node
+  - second_node
