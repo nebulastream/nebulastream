@@ -16,13 +16,13 @@
 //! and the component that holds the worker connections requests their versions.
 
 use crate::name::WorkerName;
-use crate::worker::{Column, Model};
+use crate::worker::{Column, DesiredWorkerState, Model};
 use crate::{Execute, IntoCondition, get_all, worker};
 use anyhow::{Context, Result};
 use sea_orm::{ColumnTrait, Condition, ConnectionTrait};
 use serde::{Deserialize, Serialize};
 
-/// An absent name selects every worker in the catalog.
+/// An absent name selects all workers except those that have been dropped.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct GetWorkerVersion {
@@ -31,8 +31,11 @@ pub struct GetWorkerVersion {
 
 impl IntoCondition for GetWorkerVersion {
     fn to_condition(&self) -> Condition {
-        // The condition has no state filter, so a registered worker that is not up yet gets an entry that reports it as unreachable.
-        Condition::all().add_option(self.name.clone().map(|v| Column::Name.eq(v)))
+        // A dropped worker's address may now belong to another worker whose version we would report under the old name.
+        // Filtering on desired state keeps pending and unreachable workers in the result.
+        Condition::all()
+            .add(Column::DesiredState.eq(DesiredWorkerState::Active))
+            .add_option(self.name.clone().map(|v| Column::Name.eq(v)))
     }
 }
 

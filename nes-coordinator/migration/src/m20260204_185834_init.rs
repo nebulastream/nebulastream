@@ -366,9 +366,11 @@ fn indexes() -> Vec<IndexCreateStatement> {
         MigrationIndex::create().table(NetworkLink::Table).name("idx_network_link_target_worker")
             .col(NetworkLink::TargetWorker).to_owned(),
         MigrationIndex::create().table(Worker::Table).name("idx_worker_host_addr").unique()
-            .col(Worker::HostAddr).to_owned(),
+            .col(Worker::HostAddr)
+            .and_where(Expr::col(Worker::CurrentState).ne("Removed")).to_owned(),
         MigrationIndex::create().table(Worker::Table).name("idx_worker_data_addr").unique()
-            .col(Worker::DataAddr).to_owned(),
+            .col(Worker::DataAddr)
+            .and_where(Expr::col(Worker::CurrentState).ne("Removed")).to_owned(),
     ]
 }
 
