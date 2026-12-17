@@ -124,7 +124,7 @@ impl<T: WorkerClient> WorkerLoop<T> {
         // The other order would stop a fragment that was created and started between the two reads.
         let status = self.get_status().await;
         if let Some(transition) = worker_transition(&worker, status.as_ref().map(|(_, s)| s)) {
-            self.update_worker_state(&worker, transition).await;
+            self.update_worker_state(&worker, transition).await?;
         }
         if let Some((client, status)) = status {
             self.reconcile_fragments(&client, &status).await;
@@ -151,20 +151,29 @@ impl<T: WorkerClient> WorkerLoop<T> {
     }
 
     /// A later round derives the transition again after a failed write.
-    async fn update_worker_state(&self, worker: &worker::Model, transition: WorkerTransition) {
+    async fn update_worker_state(
+        &self,
+        worker: &worker::Model,
+        transition: WorkerTransition,
+    ) -> ControlFlow<()> {
         let mut updated: worker::ActiveModel = worker.clone().into();
         updated.apply_transition(transition);
         if buggify() {
             warn!("buggify: worker update failed");
-            return;
+            return Continue(());
         }
         info!(?transition, "worker");
         if let Err(err) = updated.update(&self.db).await {
             warn!(error = %err, "failed to update worker");
-            return;
+            return Continue(());
         }
         // A wait on a fragment of this worker can depend on the worker's state.
         let _ = self.state_tx.send(());
+        // Once removal is visible, the same name can point to a different endpoint than this loop's client.
+        match transition {
+            WorkerTransition::Removed => Break(()),
+            _ => Continue(()),
+        }
     }
 
     async fn reconcile_fragments(&mut self, client: &T, status: &WorkerStatus) {

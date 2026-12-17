@@ -202,8 +202,8 @@ mod tests {
     use crate::statement::ParsedStatement;
     use crate::worker::endpoint::NetworkAddr;
     use crate::worker::{
-        self, CreateWorker, DesiredWorkerState, DropWorker, GetWorker, WorkerState,
-        WorkerTransition, network_link,
+        self, CreateWorker, DesiredWorkerState, DropWorker, GetWorker, GetWorkerVersion,
+        WorkerState, WorkerTransition, network_link,
     };
     use proptest::collection::vec;
     use proptest::sample::select;
@@ -225,7 +225,7 @@ mod tests {
     }
 
     #[proptest(async = "tokio")]
-    async fn addrs_unique(
+    async fn addrs_unique_among_live(
         #[strategy(CreateWorker::topology(2))] mut workers: Vec<CreateWorker>,
         share_host: bool,
     ) {
@@ -238,6 +238,20 @@ mod tests {
         workers[0].execute(&db).await.unwrap();
         let taken = code_of(workers[1].execute(&db).await);
         assert_eq!(taken, Some(ErrorCode::WorkerAlreadyExists));
+
+        let removing = request_removal(&db, &workers[0].name).await;
+        let still_taken = code_of(workers[1].execute(&db).await);
+        assert_eq!(still_taken, Some(ErrorCode::WorkerAlreadyExists));
+
+        finish_removal(&db, removing).await;
+        let replacement = workers[1].execute(&db).await.unwrap();
+
+        let removed = GetWorkerVersion {
+            name: Some(workers[0].name.clone()),
+        };
+        assert!(removed.execute(&db).await.unwrap().is_empty());
+        let all = GetWorkerVersion::default().execute(&db).await.unwrap();
+        assert_eq!(all, [replacement]);
     }
 
     #[test]
