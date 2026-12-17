@@ -56,7 +56,7 @@ struct PlannedCreatePhysicalSource
 {
     std::string_view tag = "CreatePhysicalSource";
     Identifier logicalSource;
-    std::string hostAddr;
+    std::string worker;
     Identifier sourceType;
     CatalogConfig::ResolvedSourceOptions sourceConfig;
     InputFormatterDescriptor parserConfig;
@@ -67,7 +67,7 @@ struct PlannedCreateSink
 {
     std::string_view tag = "CreateSink";
     Identifier name;
-    std::string hostAddr;
+    std::string worker;
     Identifier sinkType;
     Schema<UnqualifiedUnboundField, Ordered> schema;
     CatalogConfig::ResolvedSinkOptions config;
@@ -77,10 +77,11 @@ struct PlannedCreateSink
 struct PlannedCreateWorker
 {
     std::string_view tag = "CreateWorker";
+    Host name;
     std::string hostAddr;
     std::string dataAddr;
     std::optional<int32_t> maxOperators;
-    std::vector<std::string> peers;
+    std::vector<Host> peers;
     ConfigObject config;
     bool ifNotExists;
 };
@@ -125,7 +126,7 @@ struct PlannedStopQuery
 struct PlannedDropWorker
 {
     std::string_view tag = "DropWorker";
-    std::string hostAddr;
+    Host name;
 };
 
 struct PlannedCreateQuery
@@ -173,7 +174,7 @@ struct PlannedShowQueries
 struct PlannedShowWorkers
 {
     std::string_view tag = "GetWorker";
-    std::optional<std::string> hostAddr;
+    std::optional<Host> name;
     std::string desiredState{"Active"};
 };
 
@@ -181,7 +182,7 @@ struct PlannedShowWorkers
 struct PlannedShowVersion
 {
     std::string_view tag = "GetWorkerVersion";
-    std::optional<std::string> hostAddr;
+    std::optional<Host> name;
 };
 
 struct PlannedCreateModel

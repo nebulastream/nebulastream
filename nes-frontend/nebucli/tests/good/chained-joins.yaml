@@ -79,7 +79,7 @@ query: |
   INTO sink;
 sinks:
   - name: sink
-    host: worker-1:8080
+    worker: worker-1
     schema:
       - name: start
         type: UINT64
@@ -93,7 +93,7 @@ sinks:
     parser_config:
       type: CSV
   - name: VOID_SINK
-    host: worker-1:8080
+    worker: worker-1
     schema:
       - name: timestamp1
         type: UINT64
@@ -155,7 +155,7 @@ logical:
 
 physical:
   - logical: stream
-    host: worker-2:8080
+    worker: worker-2
     parser_config:
       type: CSV
       field_delimiter: ","
@@ -169,7 +169,7 @@ physical:
         SEQUENCE UINT64 0 10000000 1000
         SEQUENCE UINT64 0 10000000 1
   - logical: stream2
-    host: worker-3:8080
+    worker: worker-3
     parser_config:
       type: CSV
       field_delimiter: ","
@@ -183,7 +183,7 @@ physical:
         SEQUENCE UINT64 0 10000000 1000
         SEQUENCE UINT64 0 10000000 1
   - logical: stream3
-    host: worker-4:8080
+    worker: worker-4
     parser_config:
       type: CSV
       field_delimiter: ","
@@ -197,7 +197,7 @@ physical:
         SEQUENCE UINT64 0 10000000 1000
         SEQUENCE UINT64 0 10000000 1
   - logical: stream4
-    host: worker-5:8080
+    worker: worker-5
     parser_config:
       type: CSV
       field_delimiter: ","
@@ -211,7 +211,7 @@ physical:
         SEQUENCE UINT64 0 10000000 1000
         SEQUENCE UINT64 0 10000000 1
   - logical: stream5
-    host: worker-6:8080
+    worker: worker-6
     parser_config:
       type: CSV
       field_delimiter: ","
@@ -225,7 +225,7 @@ physical:
         SEQUENCE UINT64 0 10000000 1000
         SEQUENCE UINT64 0 10000000 1
   - logical: stream6
-    host: worker-7:8080
+    worker: worker-7
     parser_config:
       type: CSV
       field_delimiter: ","
@@ -239,7 +239,7 @@ physical:
         SEQUENCE UINT64 0 10000000 1000
         SEQUENCE UINT64 0 10000000 1
   - logical: stream7
-    host: worker-8:8080
+    worker: worker-8
     parser_config:
       type: CSV
       field_delimiter: ","
@@ -253,7 +253,7 @@ physical:
         SEQUENCE UINT64 0 10000000 1000
         SEQUENCE UINT64 0 10000000 1
   - logical: stream8
-    host: worker-9:8080
+    worker: worker-9
     parser_config:
       type: CSV
       field_delimiter: ","
@@ -268,38 +268,47 @@ physical:
         SEQUENCE UINT64 0 10000000 1
 
 workers:
-  - host: worker-1:8080
+  - name: worker-1
+    host: worker-1:8080
     data_address: worker-1:9090
     max_operators: 10000
-  - host: worker-2:8080
+  - name: worker-2
+    host: worker-2:8080
     data_address: worker-2:9090
     max_operators: 10000
-    downstream: [ worker-1:8080 ]
-  - host: worker-3:8080
+    downstream: [ worker-1 ]
+  - name: worker-3
+    host: worker-3:8080
     data_address: worker-3:9090
     max_operators: 10000
-    downstream: [ worker-1:8080 ]
-  - host: worker-4:8080
+    downstream: [ worker-1 ]
+  - name: worker-4
+    host: worker-4:8080
     data_address: worker-4:9090
     max_operators: 10000
-    downstream: [ worker-1:8080 ]
-  - host: worker-5:8080
+    downstream: [ worker-1 ]
+  - name: worker-5
+    host: worker-5:8080
     data_address: worker-5:9090
     max_operators: 10000
-    downstream: [ worker-1:8080 ]
-  - host: worker-6:8080
+    downstream: [ worker-1 ]
+  - name: worker-6
+    host: worker-6:8080
     data_address: worker-6:9090
     max_operators: 10000
-    downstream: [ worker-1:8080 ]
-  - host: worker-7:8080
+    downstream: [ worker-1 ]
+  - name: worker-7
+    host: worker-7:8080
     data_address: worker-7:9090
     max_operators: 10000
-    downstream: [ worker-1:8080 ]
-  - host: worker-8:8080
+    downstream: [ worker-1 ]
+  - name: worker-8
+    host: worker-8:8080
     data_address: worker-8:9090
     max_operators: 10000
-    downstream: [ worker-1:8080 ]
-  - host: worker-9:8080
+    downstream: [ worker-1 ]
+  - name: worker-9
+    host: worker-9:8080
     data_address: worker-9:9090
     max_operators: 10000
-    downstream: [ worker-1:8080 ]
+    downstream: [ worker-1 ]

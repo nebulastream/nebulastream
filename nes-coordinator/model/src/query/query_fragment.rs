@@ -14,7 +14,7 @@
 
 use crate::error::CodedError;
 use crate::identifier::{QueryFragmentId, QueryId};
-use crate::worker::endpoint::NetworkAddr;
+use crate::name::WorkerName;
 use sea_orm::entity::prelude::*;
 use sea_orm::{DerivePartialModel, FromJsonQueryResult, Set};
 use serde::{Deserialize, Serialize};
@@ -39,9 +39,9 @@ pub struct ManagedFragment {
 
 /// The failure that ended a query: the first fragment that failed, and where it ran.
 #[derive(Debug, Clone, Error, PartialEq, Eq, Serialize, Deserialize, FromJsonQueryResult)]
-#[error("{host_addr}: {error}")]
+#[error("{worker}: {error}")]
 pub struct QueryError {
-    pub host_addr: NetworkAddr,
+    pub worker: WorkerName,
     pub error: QueryFragmentError,
 }
 
@@ -53,7 +53,7 @@ pub struct Model {
     #[sea_orm(primary_key, auto_increment = true)]
     pub id: QueryFragmentId,
     pub query_id: QueryId,
-    pub host_addr: NetworkAddr,
+    pub worker: WorkerName,
     #[sea_orm(column_type = "VarBinary(StringLen::None)")]
     #[serde(skip)]
     pub plan: Vec<u8>,
@@ -77,8 +77,8 @@ pub enum Relation {
     Query,
     #[sea_orm(
         belongs_to = "crate::worker::Entity",
-        from = "Column::HostAddr",
-        to = "crate::worker::Column::HostAddr"
+        from = "Column::Worker",
+        to = "crate::worker::Column::Name"
     )]
     Worker,
 }
@@ -215,11 +215,11 @@ impl Entity {
     /// The worker's non-terminal fragments, for the per-worker controller to reconcile.
     pub async fn get_managed(
         conn: &impl ConnectionTrait,
-        host: &NetworkAddr,
+        worker: &WorkerName,
     ) -> Result<Vec<ManagedFragment>, DbErr> {
         // The desired state is always terminal, so every non-terminal fragment still differs from it.
         Entity::find()
-            .filter(Column::HostAddr.eq(host.clone()))
+            .filter(Column::Worker.eq(worker.clone()))
             .filter(Column::CurrentState.is_not_in(QueryFragmentState::TERMINAL))
             .into_partial_model::<ManagedFragment>()
             .all(conn)
@@ -241,7 +241,7 @@ impl Entity {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct CreateQueryFragment {
-    pub host_addr: NetworkAddr,
+    pub worker: WorkerName,
     pub plan: Vec<u8>,
     pub num_operators: i32,
 }
@@ -313,11 +313,11 @@ mod tests {
         for w in &mut req.workers {
             w.max_operators = Some(w.max_operators.unwrap_or(0));
         }
-        let target_addr = &req.query.fragments[0].host_addr;
+        let target = &req.query.fragments[0].worker;
         let cap = req
             .workers
             .iter()
-            .find(|w| w.host_addr == *target_addr)
+            .find(|w| &w.name == target)
             .unwrap()
             .max_operators
             .unwrap();
@@ -335,7 +335,7 @@ mod tests {
         let db = Database::for_test().await;
         let mut used: HashMap<_, i64> = HashMap::new();
         for f in &req.query.fragments {
-            *used.entry(f.host_addr.clone()).or_default() += i64::from(f.num_operators);
+            *used.entry(f.worker.clone()).or_default() += i64::from(f.num_operators);
         }
 
         setup(&db, &mut req).await;
@@ -343,12 +343,10 @@ mod tests {
         let free = free_capacities(&db).await;
         let stored = GetWorker::all().execute(&db).await.unwrap();
         for w in &req.workers {
-            let u = used.get(&w.host_addr).copied().unwrap_or(0);
-            assert_eq!(
-                free[&w.host_addr],
-                w.max_operators.map(|c| i64::from(c) - u)
-            );
-            let row = stored.iter().find(|row| row.host_addr == w.host_addr);
+            let name = &w.name;
+            let u = used.get(name).copied().unwrap_or(0);
+            assert_eq!(free[name], w.max_operators.map(|c| i64::from(c) - u));
+            let row = stored.iter().find(|row| row.name == *name);
             assert_eq!(row.unwrap().max_operators, w.max_operators);
         }
     }
@@ -369,20 +367,20 @@ mod tests {
     async fn managed_fragments(mut req: CreateQueryWithRefs) {
         let db = Database::for_test().await;
         let (_, fragments) = setup(&db, &mut req).await;
-        let host = fragments[0].host_addr.clone();
+        let worker = fragments[0].worker.clone();
         let managed = || async {
-            let rows = query_fragment::Entity::get_managed(&db, &host)
+            let rows = query_fragment::Entity::get_managed(&db, &worker)
                 .await
                 .unwrap();
             rows.into_iter().map(|row| row.id).collect::<Vec<_>>()
         };
-        let on_host: Vec<_> = fragments
+        let on_worker: Vec<_> = fragments
             .iter()
-            .filter(|f| f.host_addr == host)
+            .filter(|f| f.worker == worker)
             .map(|f| f.id)
             .collect();
 
-        assert_eq!(managed().await, on_host);
+        assert_eq!(managed().await, on_worker);
 
         walk_one(&fragments[0], QueryFragmentState::Stopped, &db).await;
         assert!(!managed().await.contains(&fragments[0].id));

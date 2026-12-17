@@ -1,9 +1,9 @@
-CREATE WORKER 'worker-node:8080' SET ('worker-node:9090' AS DATA);
+CREATE WORKER worker_node SET ('worker-node:8080' AS HOST, 'worker-node:9090' AS DATA);
 CREATE LOGICAL SOURCE "quotedSource" ("mixedValue" UINT64, "A" UINT64);
 CREATE PHYSICAL SOURCE FOR "quotedSource" TYPE Generator SET(
     'ALL' AS "GENERATOR_SOURCE"."STOP_GENERATOR_WHEN_SEQUENCE_FINISHES",
     'CSV' AS "INPUT_FORMATTER"."TYPE",
-    'worker-node:8080' AS "SOURCE"."HOST",
+    'worker_node' AS SOURCE.WORKER,
     'SEQUENCE UINT64 0 10000000 1, SEQUENCE UINT64 0 10000000 1' AS "GENERATOR_SOURCE"."GENERATOR_SCHEMA");
-CREATE SINK "quotedSink" ("projectedValue" UINT64, A UINT64) TYPE Void SET('worker-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+CREATE SINK "quotedSink" ("projectedValue" UINT64, A UINT64) TYPE Void SET('worker_node' AS SINK.WORKER, 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
 SELECT "mixedValue" AS "projectedValue", A FROM "quotedSource" INTO "quotedSink";

@@ -17,11 +17,11 @@ use super::query_fragment::{
 };
 use super::*;
 use crate::identifier::{QueryFragmentId, QueryId};
+use crate::name::WorkerName;
 use crate::sink::{CreateAnonymousSink, CreateSink};
 use crate::source::logical::CreateLogicalSource;
 use crate::source::physical::{CreateAnonymousSource, CreatePhysicalSource};
 use crate::worker::CreateWorker;
-use crate::worker::endpoint::NetworkAddr;
 use crate::{ConnectorKind, Execute};
 use chrono::{DateTime, Utc};
 use proptest::collection::vec;
@@ -42,9 +42,9 @@ pub struct CreateQueryWithRefs {
     pub logical_source: CreateLogicalSource,
     pub kind: ConnectorKind,
     pub connector_type: String,
-    pub source_hosts: Vec<NetworkAddr>,
+    pub source_workers: Vec<WorkerName>,
     pub sink_name: String,
-    pub sink_host: NetworkAddr,
+    pub sink_worker: WorkerName,
     pub query: CreateQuery,
 }
 
@@ -86,7 +86,7 @@ impl Arbitrary for CreateQueryWithRefs {
                         .iter()
                         .map(|worker| worker.max_operators.unwrap_or(i32::MAX))
                         .collect();
-                    let mut source_hosts = Vec::new();
+                    let mut source_workers = Vec::new();
                     let fragments: Vec<CreateQueryFragment> = placements
                         .into_iter()
                         .enumerate()
@@ -95,28 +95,28 @@ impl Arbitrary for CreateQueryWithRefs {
                             let available = remaining[idx].min(MAX_OPERATORS_PER_FRAGMENT);
                             let num_operators = operators.index(available as usize + 1) as i32;
                             remaining[idx] -= num_operators;
-                            let host_addr = workers[idx].host_addr.clone();
+                            let worker = workers[idx].name.clone();
                             if i == 0 || with_source {
-                                source_hosts.push(host_addr.clone());
+                                source_workers.push(worker.clone());
                             }
                             CreateQueryFragment {
-                                host_addr,
+                                worker,
                                 plan,
                                 num_operators,
                             }
                         })
                         .collect();
 
-                    let sink_host = sink_fragment.get(&fragments).host_addr.clone();
+                    let sink_worker = sink_fragment.get(&fragments).worker.clone();
                     let sql = format!("SELECT * FROM {} INTO {};", logical_source.name, sink_name);
                     CreateQueryWithRefs {
                         workers,
                         logical_source,
                         kind,
                         connector_type,
-                        source_hosts,
+                        source_workers,
                         sink_name,
-                        sink_host,
+                        sink_worker,
                         query: CreateQuery {
                             name,
                             sql,
@@ -184,7 +184,7 @@ impl Arbitrary for query_fragment::Model {
         (
             any::<QueryFragmentId>(),
             any::<QueryId>(),
-            any::<NetworkAddr>(),
+            any::<WorkerName>(),
             vec(any::<u8>(), 0..8),
             1..=MAX_OPERATORS_PER_FRAGMENT,
             select(QueryFragmentState::iter().collect::<Vec<_>>()),
@@ -197,7 +197,7 @@ impl Arbitrary for query_fragment::Model {
                 |(
                     id,
                     query_id,
-                    host_addr,
+                    worker,
                     plan,
                     num_operators,
                     current_state,
@@ -208,7 +208,7 @@ impl Arbitrary for query_fragment::Model {
                 )| Self {
                     id,
                     query_id,
-                    host_addr,
+                    worker,
                     plan,
                     num_operators,
                     current_state,
@@ -247,11 +247,11 @@ pub async fn setup_refs(db: &impl ConnectionTrait, req: &mut CreateQueryWithRefs
     let shared = req.kind == ConnectorKind::Shared;
     let internal = req.kind == ConnectorKind::Internal;
     let mut source_ids = std::collections::BTreeSet::new();
-    for host_addr in &req.source_hosts {
+    for worker in &req.source_workers {
         let source = if shared {
             let source = CreatePhysicalSource {
                 logical_source: req.logical_source.name.clone(),
-                host_addr: host_addr.clone(),
+                worker: worker.clone(),
                 source_type: req.connector_type.parse().unwrap(),
                 source_config: Default::default(),
                 parser_config: Default::default(),
@@ -263,7 +263,7 @@ pub async fn setup_refs(db: &impl ConnectionTrait, req: &mut CreateQueryWithRefs
                 source_type: req.connector_type.parse().unwrap(),
                 source_config: Default::default(),
                 parser_config: Default::default(),
-                host_addr: host_addr.clone(),
+                worker: worker.clone(),
                 internal,
             };
             source.execute(db).await
@@ -273,7 +273,7 @@ pub async fn setup_refs(db: &impl ConnectionTrait, req: &mut CreateQueryWithRefs
     let sink = if shared {
         let sink = CreateSink {
             name: req.sink_name.parse().unwrap(),
-            host_addr: req.sink_host.clone(),
+            worker: req.sink_worker.clone(),
             sink_type: req.connector_type.parse().unwrap(),
             schema: Default::default(),
             config: Default::default(),
@@ -285,7 +285,7 @@ pub async fn setup_refs(db: &impl ConnectionTrait, req: &mut CreateQueryWithRefs
             sink_type: req.connector_type.parse().unwrap(),
             schema: Default::default(),
             config: Default::default(),
-            host_addr: req.sink_host.clone(),
+            worker: req.sink_worker.clone(),
             internal,
         };
         sink.execute(db).await

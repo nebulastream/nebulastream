@@ -18,7 +18,6 @@
 #include <optional>
 #include <string>
 #include <tuple>
-#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -43,8 +42,6 @@
 namespace NES
 {
 using Literal = std::variant<std::string, int64_t, uint64_t, double, bool, std::monostate>;
-using ConfigMap
-    = std::unordered_map<Identifier, std::unordered_map<Identifier, std::variant<Literal, Schema<UnqualifiedUnboundField, Ordered>>>>;
 using ConfigMultiMap = std::vector<std::pair<QualifiedIdentifier, std::variant<Literal, Schema<UnqualifiedUnboundField, Ordered>>>>;
 
 
@@ -65,7 +62,6 @@ std::tuple<GeneralSinkConfig, AnonymousSinkSchema, PluginSinkConfiguration, Outp
     const std::vector<AntlrSQLParser::NamedConfigExpressionContext*>& configOptionsAst,
     const Schema<ConfigFieldDefault, Ordered>& configDefaults);
 ConfigMultiMap bindConfigOptionsWithDuplicates(const std::vector<AntlrSQLParser::NamedConfigExpressionContext*>& configOptions);
-ConfigMap bindConfigOptions(const std::vector<AntlrSQLParser::NamedConfigExpressionContext*>& configOptions);
 Literal bindLiteral(AntlrSQLParser::ConstantContext* literalAST);
 bool bindBooleanLiteral(AntlrSQLParser::BooleanLiteralContext* booleanLiteral);
 double bindDoubleLiteral(AntlrSQLParser::FloatLiteralContext* doubleLiteral);

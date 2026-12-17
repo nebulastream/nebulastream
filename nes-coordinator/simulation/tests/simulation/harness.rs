@@ -24,6 +24,7 @@ use madsim::runtime::{Handle, NodeHandle};
 use madsim::task::NodeId;
 use model::database::{Database, StateBackend};
 use model::identifier::QueryFragmentId;
+use model::name::WorkerName;
 use model::query::GetQuery;
 use model::statement::{ParsedStatement, Statement, StatementResult, Wait, Watched};
 use model::worker::endpoint::{DEFAULT_HOST_PORT, NetworkAddr};
@@ -50,7 +51,7 @@ pub struct Harness {
     coordinator: NodeHandle,
     /// Every worker node of this harness, also those of dropped workers.
     nodes: RefCell<HashMap<NetworkAddr, NodeId>>,
-    pub workers: RefCell<HashMap<NetworkAddr, NodeId>>,
+    pub workers: RefCell<HashMap<WorkerName, NodeId>>,
 }
 
 impl Harness {
@@ -106,8 +107,9 @@ impl Harness {
     }
 
     async fn create_worker(&self, create: CreateWorker) -> Result<StatementResult> {
-        debug!("{:?} starting", create.host_addr);
+        debug!("{:?} starting", create.name);
 
+        let name = create.name.clone();
         let addr = create.host_addr.clone();
         let node = if let Some(node) = self.nodes.borrow().get(&addr).copied() {
             Handle::current().restart(node);
@@ -129,20 +131,20 @@ impl Harness {
             self.nodes.borrow_mut().insert(addr.clone(), node);
             node
         };
-        self.workers.borrow_mut().insert(addr.clone(), node);
+        self.workers.borrow_mut().insert(name.clone(), node);
 
         let result = self
             .send_to_coordinator(ParsedStatement::CreateWorker(create))
             .await;
         if result.is_err() {
-            self.workers.borrow_mut().remove(&addr);
+            self.workers.borrow_mut().remove(&name);
             Handle::current().kill(node);
         }
         result
     }
 
     async fn drop_worker(&self, drop: DropWorker) -> Result<StatementResult> {
-        debug!("{:?} stopping", drop.host_addr);
+        debug!("{:?} stopping", drop.name);
 
         let result = self
             .send_to_coordinator(ParsedStatement::DropWorker(drop.clone()))
@@ -151,7 +153,7 @@ impl Harness {
         let node = self
             .workers
             .borrow_mut()
-            .remove(&drop.host_addr)
+            .remove(&drop.name)
             .expect("dropped a worker that the harness never created");
         Handle::current().send_ctrl_c(node);
 

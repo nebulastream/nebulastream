@@ -27,7 +27,6 @@
 #include <Config/Topology.hpp>
 #include <Configurations/ConfigLiteral.hpp>
 #include <Configurations/ConfigParsing.hpp>
-#include <Identifiers/Identifiers.hpp>
 #include <Model/ConfigurationOverride.hpp>
 #include <Rewriter/Constants.hpp>
 #include <Schema/Schema.hpp>
@@ -62,7 +61,8 @@ rust::Box<Bridge::Coordinator> startCoordinator(const Cluster::Config& config)
 
 std::string createWorkerStatement(const TopologyWorker& worker)
 {
-    std::vector options{fmt::format("{} AS DATA", Sql::stringLiteral(worker.dataAddress))};
+    std::vector options{
+        fmt::format("{} AS HOST", Sql::stringLiteral(worker.host)), fmt::format("{} AS DATA", Sql::stringLiteral(worker.dataAddress))};
     if (worker.maxOperators.has_value())
     {
         options.push_back(fmt::format("{} AS MAX_OPERATORS", *worker.maxOperators));
@@ -72,7 +72,7 @@ std::string createWorkerStatement(const TopologyWorker& worker)
         options.push_back(fmt::format("{} AS DOWNSTREAM", Sql::stringLiteral(downstream.view())));
     }
     std::ranges::transform(worker.config, std::back_inserter(options), Bridge::literalToSql);
-    return fmt::format("CREATE WORKER {} {}", Sql::stringLiteral(worker.host.view()), Sql::setClause(Sql::optionList(options)));
+    return fmt::format(R"(CREATE WORKER "{}" {})", worker.name.view(), Sql::setClause(Sql::optionList(options)));
 }
 
 }
@@ -81,9 +81,8 @@ Placement choosePlacement(const ClusterConfiguration& topology)
 {
     if (topology.workers.empty() or topology.allowSourcePlacement.empty() or topology.allowSinkPlacement.empty())
     {
-        throw TestException("the topology needs at least one worker, and one host each that allows sources and sinks");
+        throw TestException("the topology needs at least one worker and nonempty source and sink placement lists");
     }
-    /// The first allowed host, not one chosen to spread the work.
     /// The lists permit a placement and do not check that data can reach it:
     /// `two-nodes-localhost.yaml` allows a sink on either node while only one is downstream of the source.
     return Placement{.sources = topology.allowSourcePlacement.front(), .sinks = topology.allowSinkPlacement.front()};

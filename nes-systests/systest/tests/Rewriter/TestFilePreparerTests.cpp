@@ -217,7 +217,9 @@ public:
 
     static void TearDownTestSuite() { NES_INFO("Tear down TestFileRewriter test class."); }
 
-    static RunnableTestFile rewriteSlt(const std::string& slt)
+    static RunnableTestFile rewriteSlt(const std::string& slt) { return rewriteSlt(slt, Host{"worker-1"}); }
+
+    static RunnableTestFile rewriteSlt(const std::string& slt, const Host& worker)
     {
         SystestParser parser;
         parser.loadString(slt);
@@ -229,8 +231,8 @@ public:
                 .name = "testkey",
                 .workingDir = "/work",
                 .testDataDir = "/data",
-                .sourceHost = Host{"localhost:8080"},
-                .sinkHost = Host{"localhost:8080"}});
+                .sourceWorker = worker,
+                .sinkWorker = worker});
     }
 };
 
@@ -270,14 +272,14 @@ TEST_F(TestFilePreparerTest, RewritesInlineSourceNamedSinkAndQuery)
     EXPECT_EQ(
         setup.at(1).sql,
         R"(CREATE PHYSICAL SOURCE FOR TESTKEY_ONETUPLE TYPE File SET ('/work/sources/TESTKEY_0.csv' AS "FILE_SOURCE"."FILE_PATH", )"
-        R"('localhost:8080' AS "SOURCE"."HOST", 'CSV' AS "INPUT_FORMATTER"."TYPE");)");
+        R"('worker-1' AS "SOURCE"."WORKER", 'CSV' AS "INPUT_FORMATTER"."TYPE");)");
     EXPECT_EQ(setup.at(1).inlineData, (InlineData{.path = "/work/sources/TESTKEY_0.csv", .rows = {"1"}}));
 
     ASSERT_EQ(queries.size(), 1U);
     const auto& query = std::get<RewrittenQuery>(queries.at(0).action);
     EXPECT_EQ(
         query.sql,
-        R"(SELECT field_1 FROM TESTKEY_ONETUPLE INTO File('localhost:8080' AS "SINK"."HOST", '/work/TESTKEY_1.csv' AS "FILE_SINK"."FILE_PATH", )"
+        R"(SELECT field_1 FROM TESTKEY_ONETUPLE INTO File('worker-1' AS "SINK"."WORKER", '/work/TESTKEY_1.csv' AS "FILE_SINK"."FILE_PATH", )"
         R"('CSV' AS "OUTPUT_FORMATTER"."TYPE", SCHEMA(field_1 UINT64 NOT NULL) AS "SINK"."SCHEMA");)");
     EXPECT_EQ(query.resultFile, "/work/TESTKEY_1.csv");
     const auto* expectedRows = std::get_if<ExpectedRows>(&query.expected);
@@ -409,7 +411,7 @@ TEST_F(TestFilePreparerTest, RewritesFileSourceWithoutMaterializing)
     EXPECT_EQ(
         setup.at(1).sql,
         R"(CREATE PHYSICAL SOURCE FOR TESTKEY_STREAM TYPE File SET ('/data/small/stream8.csv' AS "FILE_SOURCE"."FILE_PATH", )"
-        R"('localhost:8080' AS "SOURCE"."HOST", 'CSV' AS "INPUT_FORMATTER"."TYPE");)");
+        R"('worker-1' AS "SOURCE"."WORKER", 'CSV' AS "INPUT_FORMATTER"."TYPE");)");
     /// An ATTACH FILE source points at an existing file, so no statement holds inline data to write.
     EXPECT_FALSE(setup.at(1).inlineData.has_value());
 }
@@ -426,7 +428,7 @@ TEST_F(TestFilePreparerTest, GivesASinkThatDiscardsItsInputNoResultFile)
     const auto& declaredQuery = std::get<RewrittenQuery>(declared.testCases.at(0).action);
     EXPECT_FALSE(declaredQuery.resultFile.has_value());
     EXPECT_TRUE(declaredQuery.sql.contains(
-        R"(INTO Void('localhost:8080' AS "SINK"."HOST", 'NATIVE' AS "OUTPUT_FORMATTER"."TYPE", SCHEMA(id UINT64 NOT NULL) AS "SINK"."SCHEMA"))"));
+        R"(INTO Void('worker-1' AS "SINK"."WORKER", 'NATIVE' AS "OUTPUT_FORMATTER"."TYPE", SCHEMA(id UINT64 NOT NULL) AS "SINK"."SCHEMA"))"));
 
     const auto written = rewriteSlt(
         R"(SELECT id FROM File('small/stream8.csv' AS "FILE_SOURCE".FILE_PATH) INTO Void();)"
@@ -434,7 +436,7 @@ TEST_F(TestFilePreparerTest, GivesASinkThatDiscardsItsInputNoResultFile)
     ASSERT_EQ(written.testCases.size(), 1U);
     const auto& writtenQuery = std::get<RewrittenQuery>(written.testCases.at(0).action);
     EXPECT_FALSE(writtenQuery.resultFile.has_value());
-    EXPECT_TRUE(writtenQuery.sql.contains(R"(INTO Void('localhost:8080' AS "SINK"."HOST", 'NATIVE' AS "OUTPUT_FORMATTER"."TYPE"))"));
+    EXPECT_TRUE(writtenQuery.sql.contains(R"(INTO Void('worker-1' AS "SINK"."WORKER", 'NATIVE' AS "OUTPUT_FORMATTER"."TYPE"))"));
 }
 
 /// The test file format admits ATTACH after any CREATE, so the rewriter reports a misplaced one instead of dropping it.
@@ -467,12 +469,12 @@ TEST_F(TestFilePreparerTest, ResolvesTheFileOfASourceWrittenIntoTheQuery)
     EXPECT_EQ(
         std::get<RewrittenQuery>(queries.at(0).action).sql,
         R"(SELECT id FROM File('/data/small/stream8.csv' AS "FILE_SOURCE".FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE", )"
-        R"('localhost:8080' AS "SOURCE"."HOST") )"
-        R"(INTO File('localhost:8080' AS "SINK"."HOST", '/work/TESTKEY_1.csv' AS "FILE_SINK"."FILE_PATH", 'CSV' AS "OUTPUT_FORMATTER"."TYPE", )"
+        R"('worker-1' AS "SOURCE"."WORKER") )"
+        R"(INTO File('worker-1' AS "SINK"."WORKER", '/work/TESTKEY_1.csv' AS "FILE_SINK"."FILE_PATH", 'CSV' AS "OUTPUT_FORMATTER"."TYPE", )"
         R"(SCHEMA(id UINT64 NOT NULL) AS "SINK"."SCHEMA");)");
 }
 
-/// It still gets a host, because placement needs one.
+/// It still gets a worker, because placement needs one.
 TEST_F(TestFilePreparerTest, KeepsTheOptionsOfASelfContainedSourceWrittenIntoTheQuery)
 {
     const auto [name, key, originalNames, setup, queries] = rewriteSlt(
@@ -480,12 +482,14 @@ TEST_F(TestFilePreparerTest, KeepsTheOptionsOfASelfContainedSourceWrittenIntoThe
         "\n"
         R"(SELECT id FROM Generator('SEQUENCE UINT64 0 10 1' AS "GENERATOR_SOURCE".GENERATOR_SCHEMA) INTO out;)"
         "\n----\n"
-        "1\n");
+        "1\n",
+        Host{"Edge-1.example.org"});
 
     ASSERT_EQ(queries.size(), 1U);
     const auto& query = std::get<RewrittenQuery>(queries.at(0).action);
     EXPECT_TRUE(query.sql.contains(R"('SEQUENCE UINT64 0 10 1' AS "GENERATOR_SOURCE".GENERATOR_SCHEMA)"));
-    EXPECT_TRUE(query.sql.contains(R"('localhost:8080' AS "SOURCE"."HOST")"));
+    EXPECT_TRUE(query.sql.contains(R"('Edge-1.example.org' AS "SOURCE"."WORKER")"));
+    EXPECT_TRUE(query.sql.contains(R"('Edge-1.example.org' AS "SINK"."WORKER")"));
 }
 
 TEST_F(TestFilePreparerTest, KeepsAnAbsoluteFileOfASourceWrittenIntoTheQuery)
@@ -517,17 +521,17 @@ TEST_F(TestFilePreparerTest, RewritesSelfContainedSourceKeepingItsOptions)
     ASSERT_EQ(setup.size(), 2U);
     EXPECT_EQ(
         setup.at(1).sql,
-        R"(CREATE PHYSICAL SOURCE FOR TESTKEY_GEN TYPE Generator SET ('localhost:8080' AS "SOURCE"."HOST", )"
+        R"(CREATE PHYSICAL SOURCE FOR TESTKEY_GEN TYPE Generator SET ('worker-1' AS "SOURCE"."WORKER", )"
         R"('CSV' AS "INPUT_FORMATTER"."TYPE", 'SEQUENCE UINT64 0 10 1' AS "GENERATOR_SOURCE".GENERATOR_SCHEMA);)");
     EXPECT_FALSE(setup.at(1).inlineData.has_value());
 }
 
-TEST_F(TestFilePreparerTest, KeepsTheHostAPhysicalSourceChose)
+TEST_F(TestFilePreparerTest, KeepsTheWorkerAPhysicalSourceChose)
 {
     const auto [name, key, originalNames, setup, queries] = rewriteSlt(
         "CREATE LOGICAL SOURCE gen(id UINT64 NOT NULL);\n"
         R"(CREATE PHYSICAL SOURCE FOR gen TYPE Generator SET('SEQUENCE UINT64 0 10 1' AS "GENERATOR_SOURCE".GENERATOR_SCHEMA, )"
-        R"('elsewhere:9999' AS "SOURCE"."HOST");)"
+        R"('worker-2' AS "SOURCE"."WORKER");)"
         "\n\n"
         "CREATE SINK out(id UINT64 NOT NULL) TYPE File;\n"
         "\n"
@@ -536,23 +540,23 @@ TEST_F(TestFilePreparerTest, KeepsTheHostAPhysicalSourceChose)
         "1\n");
 
     ASSERT_EQ(setup.size(), 2U);
-    EXPECT_TRUE(setup.at(1).sql.contains(R"('elsewhere:9999' AS "SOURCE"."HOST")"));
-    EXPECT_FALSE(setup.at(1).sql.contains(R"('localhost:8080' AS "SOURCE"."HOST")"));
+    EXPECT_TRUE(setup.at(1).sql.contains(R"('worker-2' AS "SOURCE"."WORKER")"));
+    EXPECT_FALSE(setup.at(1).sql.contains(R"('worker-1' AS "SOURCE"."WORKER")"));
 }
 
-TEST_F(TestFilePreparerTest, KeepsTheHostASinkWrittenIntoTheQueryChose)
+TEST_F(TestFilePreparerTest, KeepsTheWorkerASinkWrittenIntoTheQueryChose)
 {
     const auto [name, key, originalNames, setup, queries] = rewriteSlt(
         "CREATE LOGICAL SOURCE stream(id UINT64 NOT NULL);\n"
         "\n"
-        R"(SELECT id FROM stream INTO Void('elsewhere:9999' AS "SINK"."HOST");)"
+        R"(SELECT id FROM stream INTO Void('worker-2' AS "SINK"."WORKER");)"
         "\n----\n"
         "1\n");
 
     ASSERT_EQ(queries.size(), 1U);
     const auto& query = std::get<RewrittenQuery>(queries.at(0).action);
-    EXPECT_TRUE(query.sql.contains(R"('elsewhere:9999' AS "SINK"."HOST")"));
-    EXPECT_FALSE(query.sql.contains(R"('localhost:8080' AS "SINK"."HOST")"));
+    EXPECT_TRUE(query.sql.contains(R"('worker-2' AS "SINK"."WORKER")"));
+    EXPECT_FALSE(query.sql.contains(R"('worker-1' AS "SINK"."WORKER")"));
 }
 
 /// The data comes from ATTACH, and a path in SET would stay relative or clash with it.
@@ -618,7 +622,7 @@ TEST_F(TestFilePreparerTest, NamedSinkKeepsItsOptionsInEveryQuery)
     const auto [name, key, originalNames, setup, queries] = rewriteSlt(
         "CREATE LOGICAL SOURCE stream(id UINT64 NOT NULL);\n"
         "CREATE SINK out(id UINT64 NOT NULL) TYPE File SET ("
-        "'elsewhere:9999' AS \"SINK\".HOST, 'JSON' AS OUTPUT_FORMATTER.\"TYPE\");\n"
+        "'worker-2' AS SINK.WORKER, 'JSON' AS OUTPUT_FORMATTER.\"TYPE\");\n"
         "\n"
         "SELECT id FROM stream INTO out;\n----\n1\n\n"
         "SELECT id FROM stream INTO out;\n----\n1\n");
@@ -627,7 +631,7 @@ TEST_F(TestFilePreparerTest, NamedSinkKeepsItsOptionsInEveryQuery)
     for (const auto& testCase : queries)
     {
         const auto& query = std::get<RewrittenQuery>(testCase.action);
-        EXPECT_TRUE(query.sql.contains("'elsewhere:9999' AS \"SINK\".HOST, 'JSON' AS OUTPUT_FORMATTER.\"TYPE\""));
+        EXPECT_TRUE(query.sql.contains("'worker-2' AS SINK.WORKER, 'JSON' AS OUTPUT_FORMATTER.\"TYPE\""));
         EXPECT_TRUE(query.sql.contains(R"(SCHEMA(id UINT64 NOT NULL) AS "SINK"."SCHEMA")"));
     }
     EXPECT_NE(std::get<RewrittenQuery>(queries.at(0).action).resultFile, std::get<RewrittenQuery>(queries.at(1).action).resultFile);
@@ -668,7 +672,7 @@ TEST_F(TestFilePreparerTest, RejectsANamedQuerySinkThatChoosesItsResultFile)
         Exception);
 }
 
-/// An explained query binds like a regular one, so its inline source needs the same path, host, and format.
+/// An explained query binds like a regular one, so its inline source needs the same path, worker, and format.
 TEST_F(TestFilePreparerTest, ExplainCompletesASourceWrittenIntoTheQuery)
 {
     const auto [name, key, originalNames, setup, queries] = rewriteSlt(
@@ -681,7 +685,7 @@ TEST_F(TestFilePreparerTest, ExplainCompletesASourceWrittenIntoTheQuery)
     const auto* explain = std::get_if<RewrittenExplain>(&queries.at(0).action);
     ASSERT_NE(explain, nullptr);
     EXPECT_TRUE(explain->sql.contains(R"('/data/small/stream8.csv' AS "FILE_SOURCE".FILE_PATH)"));
-    EXPECT_TRUE(explain->sql.contains(R"('localhost:8080' AS "SOURCE"."HOST")"));
+    EXPECT_TRUE(explain->sql.contains(R"('worker-1' AS "SOURCE"."WORKER")"));
     EXPECT_TRUE(explain->sql.contains(R"('CSV' AS "INPUT_FORMATTER"."TYPE")"));
 }
 
@@ -719,7 +723,7 @@ TEST_F(TestFilePreparerTest, ExplainKeepsTheDeclaredSinkAndSubmitsItsDeclaration
     ASSERT_EQ(setup.size(), 2U);
     EXPECT_EQ(
         setup.at(1).sql,
-        R"(CREATE SINK TESTKEY_OUT(id UINT64 NOT NULL) TYPE File SET ('localhost:8080' AS "SINK"."HOST", '/work/TESTKEY_out.csv' AS "FILE_SINK"."FILE_PATH", 'CSV' AS "OUTPUT_FORMATTER"."TYPE");)");
+        R"(CREATE SINK TESTKEY_OUT(id UINT64 NOT NULL) TYPE File SET ('worker-1' AS "SINK"."WORKER", '/work/TESTKEY_out.csv' AS "FILE_SINK"."FILE_PATH", 'CSV' AS "OUTPUT_FORMATTER"."TYPE");)");
 
     ASSERT_EQ(queries.size(), 1U);
     const auto* explain = std::get_if<RewrittenExplain>(&queries.at(0).action);
@@ -784,7 +788,7 @@ TEST_F(TestFilePreparerTest, MergesTheRewrittenSinkOptionsIntoTheOnesTheTestWrot
     /// The format that the test chose survives, and the rewriter adds no second one.
     EXPECT_EQ(
         setup.at(1).sql,
-        R"(CREATE SINK TESTKEY_OUT(id UINT64 NOT NULL) TYPE File SET ('localhost:8080' AS "SINK"."HOST", '/work/TESTKEY_out.csv' AS "FILE_SINK"."FILE_PATH", 'JSON' AS "OUTPUT_FORMATTER"."TYPE");)");
+        R"(CREATE SINK TESTKEY_OUT(id UINT64 NOT NULL) TYPE File SET ('worker-1' AS "SINK"."WORKER", '/work/TESTKEY_out.csv' AS "FILE_SINK"."FILE_PATH", 'JSON' AS "OUTPUT_FORMATTER"."TYPE");)");
 }
 
 /// The checker reads only the result file the rewriter chose, for declared and inline sinks alike.
@@ -816,7 +820,7 @@ TEST_F(TestFilePreparerTest, ExplainInlinesTheSinkThatItsQueryWrites)
     const auto* explain = std::get_if<RewrittenExplain>(&queries.at(0).action);
     ASSERT_NE(explain, nullptr);
     EXPECT_TRUE(explain->sql.contains("INTO Void("));
-    EXPECT_TRUE(explain->sql.contains(R"('localhost:8080' AS "SINK"."HOST")"));
+    EXPECT_TRUE(explain->sql.contains(R"('worker-1' AS "SINK"."WORKER")"));
 }
 
 /// The EXPLAIN keeps the prefixed sink name for its printed plan, while the query inlines the sink.

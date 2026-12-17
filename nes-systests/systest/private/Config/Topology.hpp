@@ -29,8 +29,9 @@ namespace NES
 
 struct TopologyWorker
 {
-    /// The coordinator sends commands to this address, which is also the name of the worker in placements.
-    Host host;
+    Host name;
+    /// The coordinator sends commands to this address.
+    std::string host;
     /// Other workers send data to this address.
     std::string dataAddress;
     /// The worker accepts at most this many operators, and any number if not set.

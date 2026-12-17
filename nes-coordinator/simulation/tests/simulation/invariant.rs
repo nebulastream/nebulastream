@@ -115,7 +115,7 @@ fn check_running_query(
         if fragment.current_state != QueryFragmentState::Running {
             violations.push(format!(
                 "{NAME}: fragment {} of query {id} on {} is {:?}, expect Running",
-                fragment.id, fragment.host_addr, fragment.current_state
+                fragment.id, fragment.worker, fragment.current_state
             ));
         }
     }
@@ -159,7 +159,7 @@ fn check_failed_query(
         if !accepted {
             violations.push(format!(
                 "{NAME}: fragment {} of failed query {id} on {} is {:?}, expect Stopped, or Failed on a removed host",
-                fragment.id, fragment.host_addr, fragment.current_state
+                fragment.id, fragment.worker, fragment.current_state
             ));
         }
     }
@@ -173,16 +173,16 @@ async fn check_worker_fragments(
     violations: &mut Vec<String>,
 ) {
     const NAME: &str = "worker_fragments";
-    let addrs: Vec<_> = ledger
-        .get_created_workers()
-        .map(|id| ledger.get_addr(id).clone())
-        .collect();
-    let reports = join_all(addrs.iter().map(|addr| harness.get_worker_fragments(addr))).await;
-    for (addr, reported) in addrs.iter().zip(reports) {
+    let reports = ledger.get_created_workers().map(|id| async move {
+        let addr = ledger.get_addr(id);
+        let reported = harness.get_worker_fragments(addr).await;
+        (ledger.get_name(id), addr, reported)
+    });
+    for (name, addr, reported) in join_all(reports).await {
         let running: HashSet<QueryFragmentId> = catalog
             .values()
             .flat_map(|row| &row.fragments)
-            .filter(|f| &f.host_addr == addr && f.current_state == QueryFragmentState::Running)
+            .filter(|f| &f.worker == name && f.current_state == QueryFragmentState::Running)
             .map(|f| f.id)
             .collect();
         let missing: BTreeSet<_> = running.difference(&reported).collect();

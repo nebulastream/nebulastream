@@ -23,8 +23,8 @@ use futures::FutureExt;
 use futures::future::BoxFuture;
 use model::database::Database;
 use model::identifier::QueryFragmentId;
+use model::name::WorkerName;
 use model::query::query_fragment::{self, ManagedFragment, QueryFragmentTransition};
-use model::worker::endpoint::NetworkAddr;
 use model::worker::{self, DesiredWorkerState, WorkerState, WorkerTransition};
 use sea_orm::{ActiveModelTrait, DbErr, EntityTrait, Unchanged};
 use std::mem;
@@ -38,7 +38,7 @@ use tracing::{debug, error, info, warn};
 
 /// Keeps one worker and its fragments in line with the catalog.
 pub(crate) struct WorkerLoop<T> {
-    addr: NetworkAddr,
+    name: WorkerName,
     connect: Box<dyn Fn() -> BoxFuture<'static, anyhow::Result<T>> + Send + Sync>,
     /// The loop keeps the client of a successful connect until it ends, so it launches an in-process worker once.
     client: OnceCell<T>,
@@ -57,7 +57,7 @@ pub(crate) struct WorkerLoop<T> {
 impl<T: WorkerClient> WorkerLoop<T> {
     /// `poll_interval` also spaces the repeats of a failed status request and of a failed start.
     pub(crate) fn new<F: Future<Output = anyhow::Result<T>> + Send + 'static>(
-        addr: NetworkAddr,
+        name: WorkerName,
         connect: impl Fn() -> F + Send + Sync + 'static,
         poll_interval: Duration,
         db: Database,
@@ -67,7 +67,7 @@ impl<T: WorkerClient> WorkerLoop<T> {
             in_flight: InFlightCalls::new(db.clone(), poll_interval),
             after: 0,
             observed_at: None,
-            addr,
+            name,
             connect: Box::new(move || connect().boxed()),
             client: OnceCell::new(),
             poll_interval,
@@ -103,7 +103,7 @@ impl<T: WorkerClient> WorkerLoop<T> {
         if buggify() {
             return Continue(());
         }
-        let Ok(found) = worker::Entity::find_by_id(self.addr.clone())
+        let Ok(found) = worker::Entity::find_by_id(self.name.clone())
             .one(&self.db)
             .await
             .inspect_err(|err| warn!(error = %err, "could not read the worker"))
@@ -168,7 +168,7 @@ impl<T: WorkerClient> WorkerLoop<T> {
     }
 
     async fn reconcile_fragments(&mut self, client: &T, status: &WorkerStatus) {
-        let Ok(managed) = query_fragment::Entity::get_managed(&self.db, &self.addr)
+        let Ok(managed) = query_fragment::Entity::get_managed(&self.db, &self.name)
             .await
             .inspect_err(|err| warn!(error = %err, "could not load the managed fragments"))
         else {
