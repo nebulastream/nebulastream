@@ -24,6 +24,7 @@ pub use drop::DropWorker;
 pub use get::GetWorker;
 pub use version::{GetWorkerVersion, WorkerVersion};
 
+use crate::name::Identifier;
 use crate::query::query_fragment::{self, QueryFragmentState};
 use crate::source::physical;
 use crate::{query, sink};
@@ -39,7 +40,7 @@ use strum::{Display, EnumIter};
 )]
 #[sea_orm(rs_type = "String", db_type = "Text", rename_all = "PascalCase")]
 pub enum WorkerState {
-    /// Assigned at insert time, when a removed address is registered again, and in place of `Unreachable` when a coordinator starts.
+    /// Assigned at insert time, when a removed worker registers again, and in place of `Unreachable` when a coordinator starts.
     Pending,
     Active,
     Unreachable,
@@ -60,8 +61,8 @@ pub enum DesiredWorkerState {
 #[sea_orm(table_name = "worker")]
 pub struct Model {
     #[sea_orm(primary_key)]
+    pub name: Identifier,
     pub host_addr: NetworkAddr,
-    #[sea_orm(unique)]
     pub data_addr: NetworkAddr,
     /// How many operators this worker can host in total, `None` for unbounded.
     pub max_operators: Option<i32>,
@@ -121,8 +122,8 @@ impl WorkerTransition {
 }
 
 impl ActiveModel {
-    /// Unlike a fragment's state, no trigger checks the transition, because every state is reachable:
-    /// a worker can recover from unreachable, and registering a removed address again resets it to Pending.
+    /// No trigger restricts worker transitions because every state is reachable.
+    /// An unreachable worker can recover, and registering a removed worker again resets it to `Pending`.
     pub fn apply_transition(&mut self, transition: WorkerTransition) {
         self.current_state = sea_orm::Set(transition.get_state());
     }
@@ -138,7 +139,7 @@ impl Model {
         let used: Option<i64> = query_fragment::Entity::find()
             .select_only()
             .column_as(query_fragment::Column::NumOperators.sum(), "used")
-            .filter(query_fragment::Column::HostAddr.eq(self.host_addr.clone()))
+            .filter(query_fragment::Column::Worker.eq(self.name.clone()))
             .filter(query_fragment::Column::CurrentState.is_not_in(QueryFragmentState::TERMINAL))
             .into_tuple()
             .one(conn)
@@ -190,11 +191,14 @@ mod tests {
     use crate::Execute;
     use crate::database::Database;
     use crate::error::{ErrorCode, code_of};
+    use crate::name::Identifier;
     use crate::query::query_fragment::QueryFragmentError;
     use crate::query::{
         self, CreateQuery, CreateQueryWithRefs, free_capacities, query_fragment,
-        query_fragment::QueryFragmentState, setup, walk_all,
+        query_fragment::QueryFragmentState, setup, setup_refs, walk_all,
     };
+    use crate::sink::GetSink;
+    use crate::source::physical::GetPhysicalSource;
     use crate::statement::ParsedStatement;
     use crate::worker::endpoint::NetworkAddr;
     use crate::worker::{
@@ -221,20 +225,67 @@ mod tests {
     }
 
     #[proptest(async = "tokio")]
-    async fn data_addr_unique(
+    async fn addrs_unique(
         #[strategy(CreateWorker::topology(2))] mut workers: Vec<CreateWorker>,
+        share_host: bool,
     ) {
-        workers[1].data_addr = workers[0].data_addr.clone();
+        if share_host {
+            workers[1].host_addr = workers[0].host_addr.clone();
+        } else {
+            workers[1].data_addr = workers[0].data_addr.clone();
+        }
         let db = Database::for_test().await;
         workers[0].execute(&db).await.unwrap();
         let taken = code_of(workers[1].execute(&db).await);
         assert_eq!(taken, Some(ErrorCode::WorkerAlreadyExists));
     }
 
+    #[test]
+    fn registration_requires_a_name() {
+        let mut request = serde_json::json!({
+            "hostAddr": "worker:8080",
+            "dataAddr": "worker:9090",
+            "peers": [],
+            "config": {}
+        });
+        assert!(serde_json::from_value::<CreateWorker>(request.clone()).is_err());
+        request["name"] = serde_json::json!("worker-1");
+        let worker: CreateWorker = serde_json::from_value(request).unwrap();
+        assert_eq!(worker.name.canonical(), "WORKER-1");
+    }
+
+    #[proptest(async = "tokio")]
+    async fn recreated_worker_keeps_connectors(mut req: CreateQueryWithRefs) {
+        let db = Database::for_test().await;
+        setup_refs(&db, &mut req).await;
+        let name = req.sink_worker.clone();
+        let on_worker = || async {
+            let sources = GetPhysicalSource::all().on_worker(name.clone());
+            (
+                sources.execute(&db).await.unwrap(),
+                GetSink::all().execute(&db).await.unwrap(),
+            )
+        };
+        let before = on_worker().await;
+
+        let removing = request_removal(&db, &name).await;
+        finish_removal(&db, removing).await;
+        let worker = req.workers.iter().find(|w| w.name == name);
+        let moved = CreateWorker {
+            host_addr: NetworkAddr::new("192.168.1.200", 8080).unwrap(),
+            ..worker.unwrap().clone()
+        };
+        let row = moved.execute(&db).await.unwrap();
+
+        assert_eq!(row.host_addr, moved.host_addr);
+        assert_eq!(on_worker().await, before);
+    }
+
     #[proptest(async = "tokio")]
     async fn bad_peers_rejected(mut req: CreateWorker) {
         let db = Database::for_test().await;
-        for peers in [vec![req.host_addr.clone()], vec![req.data_addr.clone(); 2]] {
+        let peer: Identifier = "peer".parse().unwrap();
+        for peers in [vec![req.name.clone()], vec![peer; 2]] {
             req.peers = peers;
             let statement = ParsedStatement::CreateWorker(req.clone());
             assert!(statement.execute_with(&db).await.is_err());
@@ -253,32 +304,31 @@ mod tests {
         let managed = || async { worker::Entity::get_managed(&db).await.unwrap() };
         assert_eq!(managed().await.len(), workers.len());
 
-        let target = workers[0].host_addr.clone();
-        let removing = DropWorker::new(target.clone())
-            .execute(&db)
-            .await
-            .unwrap()
-            .unwrap();
+        let target = workers[0].name.clone();
+        let removing = request_removal(&db, &target).await;
         assert!(managed().await.contains(&removing));
-        let found = GetWorker::all().with_host_addr(target.clone());
-        assert_eq!(found.execute(&db).await.unwrap(), [removing]);
+        let found = GetWorker::all().with_name(target.clone());
+        let rows = found.execute(&db).await.unwrap();
+        assert_eq!(rows, std::slice::from_ref(&removing));
 
-        finish_removal(&db, target.clone()).await;
-        assert!(managed().await.iter().all(|w| w.host_addr != target));
+        finish_removal(&db, removing).await;
+        assert!(managed().await.iter().all(|w| w.name != target));
     }
 
-    #[proptest(async = "tokio")]
-    async fn ordered_by_address(
-        #[strategy(CreateWorker::topology(10..=32))] workers: Vec<CreateWorker>,
-    ) {
+    #[tokio::test]
+    async fn ordered_by_name() {
         let db = Database::for_test().await;
-        // The test creates `192.168.1.2` before `192.168.1.10`, and the text order is the opposite.
-        for w in &workers {
-            w.execute(&db).await.unwrap();
-        }
+        let worker = |name: &str, host: &str| CreateWorker {
+            name: name.parse().unwrap(),
+            host_addr: NetworkAddr::new(host, 8080).unwrap(),
+            data_addr: NetworkAddr::new(host, 9090).unwrap(),
+            ..registration(vec![], 1, false)
+        };
+        // Both insertion and address order put worker-2 first.
+        let second = worker("worker-2", "a").execute(&db).await.unwrap();
+        let first = worker("worker-1", "b").execute(&db).await.unwrap();
         let rows = GetWorker::all().execute(&db).await.unwrap();
-        assert_eq!(rows.len(), workers.len());
-        assert!(rows.is_sorted_by_key(|row| row.host_addr.to_string()));
+        assert_eq!(rows, [first, second]);
     }
 
     #[proptest(async = "tokio")]
@@ -295,11 +345,11 @@ mod tests {
             row.desired_state = Set(desired);
             row.update(&db).await.unwrap();
             if desired == DesiredWorkerState::Active && current != WorkerState::Unreachable {
-                expected.insert(w.host_addr.clone());
+                expected.insert(w.name.clone());
             }
         }
         let placeable = worker::Entity::get_placeable(&db).await.unwrap();
-        let placeable: HashSet<_> = placeable.into_iter().map(|w| w.host_addr).collect();
+        let placeable: HashSet<_> = placeable.into_iter().map(|w| w.name).collect();
         assert_eq!(placeable, expected);
     }
 
@@ -321,7 +371,7 @@ mod tests {
             } else {
                 current
             };
-            expected.insert(w.host_addr.clone(), reset);
+            expected.insert(w.name.clone(), reset);
         }
         let unreachable = states[..workers.len()]
             .iter()
@@ -332,7 +382,7 @@ mod tests {
         let rows = worker::Entity::find().all(&db).await.unwrap();
         let actual: HashMap<_, _> = rows
             .into_iter()
-            .map(|w| (w.host_addr, w.current_state))
+            .map(|w| (w.name, w.current_state))
             .collect();
         assert_eq!(actual, expected);
     }
@@ -344,12 +394,14 @@ mod tests {
         assert_eq!(original.data_addr, req.data_addr);
         assert_eq!(original.current_state, WorkerState::Pending);
         assert_eq!(original.desired_state, DesiredWorkerState::Active);
-        let unknown = DropWorker::new(req.data_addr.clone());
-        assert_eq!(unknown.execute(&db).await.unwrap(), None);
+        let name = req.name.clone();
+        let other = Identifier::parse(&format!("\"{}_\"", name.canonical())).unwrap();
+        assert_eq!(DropWorker::new(other).execute(&db).await.unwrap(), None);
         let taken = code_of(req.execute(&db).await);
         assert_eq!(taken, Some(ErrorCode::WorkerAlreadyExists));
 
         let retry = CreateWorker {
+            name,
             host_addr: req.host_addr,
             data_addr: NetworkAddr::new("worker-alt-host", 9999).unwrap(),
             max_operators: Some(999),
@@ -361,11 +413,12 @@ mod tests {
     }
 
     fn registration(
-        peers: Vec<NetworkAddr>,
+        peers: Vec<Identifier>,
         max_operators: i32,
         if_not_exists: bool,
     ) -> CreateWorker {
         CreateWorker {
+            name: "worker".parse().unwrap(),
             host_addr: NetworkAddr::new("worker", 8080).unwrap(),
             data_addr: NetworkAddr::new("worker", 9000 + max_operators as u16).unwrap(),
             max_operators: Some(max_operators),
@@ -375,56 +428,66 @@ mod tests {
         }
     }
 
-    async fn finish_removal(db: &Database, host_addr: NetworkAddr) {
-        let row = DropWorker::new(host_addr)
+    async fn request_removal(db: &Database, name: &Identifier) -> worker::Model {
+        DropWorker::new(name.clone())
             .execute(db)
             .await
             .unwrap()
-            .unwrap();
+            .expect("worker should exist")
+    }
+
+    async fn finish_removal(db: &Database, row: worker::Model) {
         let mut removed: worker::ActiveModel = row.into();
         removed.apply_transition(WorkerTransition::Removed);
         removed.update(db).await.unwrap();
     }
 
-    async fn peers_of(db: &Database, host_addr: &NetworkAddr) -> HashSet<NetworkAddr> {
+    async fn peers_of(db: &Database, name: &Identifier) -> HashSet<Identifier> {
         network_link::Entity::find()
-            .filter(network_link::Column::SourceHostAddr.eq(host_addr.clone()))
+            .filter(network_link::Column::SourceWorker.eq(name.clone()))
             .all(db)
             .await
             .unwrap()
             .into_iter()
-            .map(|link| link.target_host_addr)
+            .map(|link| link.target_worker)
             .collect()
     }
 
     #[tokio::test]
-    async fn removed_address_registers_again() {
+    async fn removed_worker_registers_again() {
         for if_not_exists in [false, true] {
             let db = Database::for_test().await;
-            let first = registration(vec![NetworkAddr::new("old-peer", 1).unwrap()], 1, false);
+            let first = registration(vec!["old_peer".parse().unwrap()], 1, false);
             let other = CreateWorker {
+                name: "other".parse().unwrap(),
                 host_addr: NetworkAddr::new("other", 8080).unwrap(),
                 data_addr: NetworkAddr::new("other", 9000).unwrap(),
                 max_operators: None,
-                peers: vec![first.host_addr.clone()],
+                peers: vec![first.name.clone()],
                 config: serde_json::Value::Null,
                 if_not_exists: false,
             };
             first.execute(&db).await.unwrap();
             other.execute(&db).await.unwrap();
-            finish_removal(&db, first.host_addr).await;
+            let name = first.name;
+            let removing = request_removal(&db, &name).await;
+            finish_removal(&db, removing).await;
 
-            let second = registration(vec!["new-peer:2".parse().unwrap()], 2, if_not_exists);
+            let second = CreateWorker {
+                host_addr: NetworkAddr::new("moved", 8080).unwrap(),
+                ..registration(vec!["new_peer".parse().unwrap()], 2, if_not_exists)
+            };
             let row = second.execute(&db).await.unwrap();
 
             assert_eq!(row.current_state, WorkerState::Pending);
             assert_eq!(row.desired_state, DesiredWorkerState::Active);
+            assert_eq!(row.host_addr, second.host_addr);
             assert_eq!(row.data_addr, second.data_addr);
             assert_eq!(row.max_operators, second.max_operators);
             assert_eq!(row.config, second.config);
             assert_eq!(
-                peers_of(&db, &second.host_addr).await,
-                HashSet::from([NetworkAddr::new("new-peer", 2).unwrap()])
+                peers_of(&db, &name).await,
+                HashSet::from(["new_peer".parse().unwrap()])
             );
             assert!(
                 worker::Entity::get_managed(&db)
@@ -432,17 +495,15 @@ mod tests {
                     .unwrap()
                     .contains(&row)
             );
-            assert_eq!(
-                peers_of(&db, &other.host_addr).await,
-                HashSet::from([second.host_addr])
-            );
+            assert_eq!(peers_of(&db, &other.name).await, HashSet::from([name]));
         }
     }
 
     #[tokio::test]
     async fn malformed_address_fails_read() {
         let db = Database::for_test().await;
-        let insert = "INSERT INTO worker (host_addr, data_addr) VALUES ('no-port', 'host:1')";
+        let insert =
+            "INSERT INTO worker (name, host_addr, data_addr) VALUES ('W', 'no-port', 'host:1')";
         db.execute_unprepared(insert).await.unwrap();
         assert!(GetWorker::all().execute(&db).await.is_err());
     }
@@ -453,11 +514,7 @@ mod tests {
             let db = Database::for_test().await;
             let first = registration(vec![], 1, false);
             first.execute(&db).await.unwrap();
-            let removing = DropWorker::new(first.host_addr.clone())
-                .execute(&db)
-                .await
-                .unwrap()
-                .unwrap();
+            let removing = request_removal(&db, &first.name).await;
 
             let again = registration(vec![], 2, if_not_exists);
             let rejected = code_of(again.execute(&db).await);
@@ -479,7 +536,7 @@ mod tests {
         let configured: HashMap<_, _> = req
             .workers
             .iter()
-            .map(|w| (w.host_addr.clone(), w.max_operators.map(i64::from)))
+            .map(|w| (w.name.clone(), w.max_operators.map(i64::from)))
             .collect();
 
         let db = Database::for_test().await;
@@ -500,27 +557,23 @@ mod tests {
     async fn drop_fails_active_fragments(mut req: CreateQueryWithRefs) {
         let db = Database::for_test().await;
         let (query, fragments) = setup(&db, &mut req).await;
-        let host = fragments[0].host_addr.clone();
+        let name = fragments[0].worker.clone();
 
-        DropWorker::new(host.clone())
-            .execute(&db)
-            .await
-            .unwrap()
-            .expect("worker should exist");
+        request_removal(&db, &name).await;
 
         let after = query_fragment::Entity::find()
-            .filter(query_fragment::Column::HostAddr.eq(host.clone()))
+            .filter(query_fragment::Column::Worker.eq(name.clone()))
             .all(&db)
             .await
             .unwrap();
         assert!(!after.is_empty());
-        let worker = worker::Entity::find_by_id(host.clone())
+        let worker = worker::Entity::find_by_id(name.clone())
             .one(&db)
             .await
             .unwrap()
             .expect("the dropped worker keeps its row while it has fragments");
-        let requested = req.workers.iter().find(|w| w.host_addr == host).unwrap();
-        assert_eq!(worker.max_operators, requested.max_operators);
+        let requested = req.workers.iter().find(|w| w.name == name);
+        assert_eq!(worker.max_operators, requested.unwrap().max_operators);
         for f in &after {
             assert_eq!(f.current_state, QueryFragmentState::Failed);
             // The removal trigger sets an error on these fragments, and the query's error below derives from it.
@@ -537,10 +590,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let err = query.error.expect("query.error must be set when failed");
-        assert_eq!(
-            err.host_addr, host,
-            "query.error must name the removed host"
-        );
+        assert_eq!(err.worker, name);
         assert!(
             matches!(err.error, QueryFragmentError::Transport { .. }),
             "a removed worker is a transport failure, got: {err}"

@@ -15,24 +15,24 @@
 //! The catalog does not store versions, so this request only selects the workers to contact,
 //! and the component that holds the worker connections requests their versions.
 
-use crate::worker::endpoint::NetworkAddr;
+use crate::name::Identifier;
 use crate::worker::{Column, Model};
 use crate::{Execute, IntoCondition, get_all, worker};
 use anyhow::{Context, Result};
 use sea_orm::{ColumnTrait, Condition, ConnectionTrait};
 use serde::{Deserialize, Serialize};
 
-/// An absent address selects every worker in the catalog.
+/// An absent name selects every worker in the catalog.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct GetWorkerVersion {
-    pub host_addr: Option<NetworkAddr>,
+    pub name: Option<Identifier>,
 }
 
 impl IntoCondition for GetWorkerVersion {
     fn to_condition(&self) -> Condition {
         // The condition has no state filter, so a registered worker that is not up yet gets an entry that reports it as unreachable.
-        Condition::all().add_option(self.host_addr.clone().map(|v| Column::HostAddr.eq(v)))
+        Condition::all().add_option(self.name.clone().map(|v| Column::Name.eq(v)))
     }
 }
 
@@ -50,14 +50,14 @@ impl Execute for GetWorkerVersion {
 /// An unreachable worker does not fail the request, so the reply still holds the versions of the other workers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct WorkerVersion {
-    pub worker: NetworkAddr,
+    pub worker: Identifier,
     pub version: Option<String>,
     pub error: Option<String>,
 }
 
 impl WorkerVersion {
     #[must_use]
-    pub fn reported(worker: NetworkAddr, version: impl Into<String>) -> Self {
+    pub fn reported(worker: Identifier, version: impl Into<String>) -> Self {
         Self {
             worker,
             version: Some(version.into()),
@@ -66,7 +66,7 @@ impl WorkerVersion {
     }
 
     #[must_use]
-    pub fn unreachable(worker: NetworkAddr, error: impl Into<String>) -> Self {
+    pub fn unreachable(worker: Identifier, error: impl Into<String>) -> Self {
         Self {
             worker,
             version: None,

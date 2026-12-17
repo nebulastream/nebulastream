@@ -135,12 +135,14 @@ public:
             .ifNotExists = physicalSourceDefAST->ifNotExists() != nullptr};
     }
 
-    /// MAX_OPERATORS, DATA and DOWNSTREAM make up the worker's catalog entry: its placement capacity, its data channel, and its links in the topology.
+    /// HOST and DATA specify the worker's control and data addresses.
+    /// MAX_OPERATORS limits its capacity and DOWNSTREAM names its peers.
     /// Every other option is the worker's own configuration, stored under a dotted key.
     /// Example: `'4' AS "worker"."query_engine"."number_of_worker_threads"` gives `worker.query_engine.number_of_worker_threads -> 4`.
     CreateWorkerStatement bindCreateWorkerStatement(AntlrSQLParser::CreateWorkerDefinitionContext* workerDefAST) const
     {
         static const auto MaxOperators = Identifier::parse("MAX_OPERATORS");
+        static const auto Host = Identifier::parse("HOST");
         static const auto Data = Identifier::parse("DATA");
         static const auto Downstream = Identifier::parse("DOWNSTREAM");
 
@@ -149,7 +151,8 @@ public:
             : ConfigMultiMap{};
 
         auto worker = CreateWorkerStatement{
-            .host = bindWorkerAddress(bindStringLiteral(workerDefAST->hostaddr)),
+            .name = bindIdentifier(workerDefAST->workerName),
+            .host = {},
             .dataAddress = {},
             .maxOperators = std::nullopt,
             .downstream = {},
@@ -157,40 +160,50 @@ public:
             .ifNotExists = workerDefAST->ifNotExists() != nullptr};
         for (const auto& [key, value] : options)
         {
-            const auto* literal = std::get_if<Literal>(&value);
+            const auto* const literal = std::get_if<Literal>(&value);
             if (const auto name = key.size() == 1 ? std::optional{*std::ranges::begin(key)} : std::nullopt; name == MaxOperators)
             {
-                if (literal == nullptr or not std::holds_alternative<uint64_t>(*literal))
+                if (const auto* const number = std::get_if<uint64_t>(literal); number != nullptr)
                 {
-                    throw InvalidQuerySyntax("MAX_OPERATORS must be an unsigned integer literal");
-                }
-                worker.maxOperators = std::get<uint64_t>(*literal);
-            }
-            else if (name == Data or name == Downstream)
-            {
-                if (literal == nullptr or not std::holds_alternative<std::string>(*literal))
-                {
-                    throw InvalidQuerySyntax("{} must be a string literal", *name);
-                }
-                auto address = bindWorkerAddress(std::get<std::string>(*literal));
-                if (name == Data)
-                {
-                    worker.dataAddress = std::move(address);
+                    worker.maxOperators = *number;
                 }
                 else
                 {
-                    worker.downstream.push_back(std::move(address));
+                    throw InvalidQuerySyntax("MAX_OPERATORS must be an unsigned integer literal");
                 }
             }
-            else
+            else if (const auto* const text = std::get_if<std::string>(literal); name == Host or name == Data or name == Downstream)
             {
-                if (literal == nullptr)
+                if (text == nullptr)
                 {
-                    throw InvalidQuerySyntax("A worker configuration value must be a literal");
+                    throw InvalidQuerySyntax("{} must be a string literal", *name);
                 }
+                if (name == Host)
+                {
+                    worker.host = bindWorkerAddress(*text);
+                }
+                else if (name == Data)
+                {
+                    worker.dataAddress = bindWorkerAddress(*text);
+                }
+                else
+                {
+                    worker.downstream.push_back(bindIdentifier(*text));
+                }
+            }
+            else if (literal != nullptr)
+            {
                 const auto path = key | std::views::transform([](const Identifier& part) { return part.asCanonicalString(); });
                 worker.config.insert_or_assign(fmt::format("{}", fmt::join(path, ".")), literalToString(*literal));
             }
+            else
+            {
+                throw InvalidQuerySyntax("A worker configuration value must be a literal");
+            }
+        }
+        if (worker.host.empty())
+        {
+            throw InvalidQuerySyntax("CREATE WORKER needs the address of its control channel, e.g. SET ('host:8080' AS HOST)");
         }
         if (worker.dataAddress.empty())
         {
@@ -398,10 +411,10 @@ public:
     {
         if (showFilter == nullptr)
         {
-            return ShowWorkersStatement{.host = std::nullopt};
+            return ShowWorkersStatement{.name = std::nullopt};
         }
         const auto filter = bindShowFilter(showFilter);
-        return ShowWorkersStatement{.host = bindWorkerAddress(requireFilterValue<std::string>(filter, "HOST", "a string", "SHOW WORKERS"))};
+        return ShowWorkersStatement{.name = bindIdentifier(requireFilterValue<std::string>(filter, "NAME", "a string", "SHOW WORKERS"))};
     }
 
     Statement bindShowStatement(AntlrSQLParser::ShowStatementContext* showAST) const
@@ -443,11 +456,11 @@ public:
         {
             if (showFilter == nullptr)
             {
-                return ShowVersionStatement{.host = std::nullopt};
+                return ShowVersionStatement{.name = std::nullopt};
             }
             const auto filter = bindShowFilter(showFilter);
             return ShowVersionStatement{
-                .host = bindWorkerAddress(requireFilterValue<std::string>(filter, "HOST", "a string", "SHOW VERSION"))};
+                .name = bindIdentifier(requireFilterValue<std::string>(filter, "NAME", "a string", "SHOW VERSION"))};
         }
         throw InvalidStatement("Unrecognized SHOW statement");
     }
@@ -555,10 +568,9 @@ public:
     {
         if (const auto& filter = selection.getTarget(); filter.has_value())
         {
-            return DropWorkerStatement{
-                .host = bindWorkerAddress(requireFilterValue<std::string>(*filter, "HOST", "a string", "DROP WORKER"))};
+            return DropWorkerStatement{.name = bindIdentifier(requireFilterValue<std::string>(*filter, "NAME", "a string", "DROP WORKER"))};
         }
-        throw InvalidQuerySyntax("DROP WORKER requires a WHERE filter on the HOST attribute");
+        throw InvalidQuerySyntax("DROP WORKER requires a WHERE filter on the NAME attribute");
     }
 
     Statement bindDropStatement(AntlrSQLParser::DropStatementContext* dropAst) const

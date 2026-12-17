@@ -85,7 +85,7 @@ makeSourceWithSchema(std::string_view sourceName, const Schema<UnqualifiedUnboun
     const auto logical = LogicalSource{Identifier::parse(std::string{sourceName}), schema};
     const Schema<LiteralConfigValue, Ordered> values{
         LiteralConfigValue{QualifiedIdentifier::parse("file_path"), "/dev/null"},
-        LiteralConfigValue{QualifiedIdentifier::parse("host"), "localhost"},
+        LiteralConfigValue{QualifiedIdentifier::parse("worker"), "localhost"},
         LiteralConfigValue{QualifiedIdentifier::parse("type"), "CSV"}};
     auto configSchema = SourceConfigSchema::create(Identifier::parse("File"), Identifier::parse("CSV")).value();
     auto [generalConfig, pluginConfig, inputFormatterDescriptor, declaredSchema] = configSchema.resolveConfigs(values).value();

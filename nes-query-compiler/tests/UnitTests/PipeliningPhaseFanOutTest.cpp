@@ -83,7 +83,7 @@ public:
         auto schema = createSchema();
         const Schema<LiteralConfigValue, Ordered> values{
             LiteralConfigValue{QualifiedIdentifier::parse("FILE_SOURCE.FILE_PATH"), "/dev/null"},
-            LiteralConfigValue{QualifiedIdentifier::parse("SOURCE.HOST"), "localhost"},
+            LiteralConfigValue{QualifiedIdentifier::parse("SOURCE.WORKER"), "localhost"},
             LiteralConfigValue{QualifiedIdentifier::parse("INPUT_FORMATTER.TYPE"), "CSV"}};
         auto configSchema = SourceConfigSchema::create(Identifier::parse("File"), Identifier::parse("CSV")).value();
         auto [generalConfig, pluginConfig, inputFormatterDescriptor, declaredSchema] = configSchema.resolveConfigs(values).value();
@@ -105,7 +105,7 @@ public:
                   .value()
                   .resolveConfigs(
                       Schema<LiteralConfigValue, Ordered>{
-                          LiteralConfigValue{QualifiedIdentifier::parse("SINK.HOST"), "localhost"},
+                          LiteralConfigValue{QualifiedIdentifier::parse("SINK.WORKER"), "localhost"},
                           LiteralConfigValue{QualifiedIdentifier::parse("OUTPUT_FORMATTER.TYPE"), outputFormat}})
                   .value();
         auto descriptor = SinkDescriptor::createAnonymous(

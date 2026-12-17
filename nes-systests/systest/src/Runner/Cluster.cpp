@@ -27,6 +27,7 @@
 #include <Config/Topology.hpp>
 #include <Configurations/ConfigLiteral.hpp>
 #include <Configurations/ConfigParsing.hpp>
+#include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Model/ConfigurationOverride.hpp>
 #include <Rewriter/Constants.hpp>
@@ -62,7 +63,13 @@ rust::Box<Bridge::Coordinator> startCoordinator(const Cluster::Config& config)
 
 std::string createWorkerStatement(const TopologyWorker& worker)
 {
-    std::vector options{fmt::format("{} AS DATA", Sql::stringLiteral(worker.dataAddress))};
+    const auto name = Identifier::tryParse(std::string{worker.name.view()});
+    if (not name or name->asCanonicalString().contains('"'))
+    {
+        throw TestException("invalid worker name '{}'", worker.name);
+    }
+    std::vector options{
+        fmt::format("{} AS HOST", Sql::stringLiteral(worker.host)), fmt::format("{} AS DATA", Sql::stringLiteral(worker.dataAddress))};
     if (worker.maxOperators.has_value())
     {
         options.push_back(fmt::format("{} AS MAX_OPERATORS", *worker.maxOperators));
@@ -72,7 +79,7 @@ std::string createWorkerStatement(const TopologyWorker& worker)
         options.push_back(fmt::format("{} AS DOWNSTREAM", Sql::stringLiteral(downstream.view())));
     }
     std::ranges::transform(worker.config, std::back_inserter(options), Bridge::literalToSql);
-    return fmt::format("CREATE WORKER {} {}", Sql::stringLiteral(worker.host.view()), Sql::setClause(Sql::optionList(options)));
+    return fmt::format(R"(CREATE WORKER "{}" {})", name->asCanonicalString(), Sql::setClause(Sql::optionList(options)));
 }
 
 }

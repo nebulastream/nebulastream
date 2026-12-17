@@ -217,7 +217,7 @@ struct ShowModelsStatement
 
 struct ShowVersionStatement
 {
-    std::optional<std::string> host;
+    std::optional<Identifier> name;
 };
 
 struct DropModelStatement
@@ -227,22 +227,23 @@ struct DropModelStatement
 
 struct CreateWorkerStatement
 {
+    Identifier name;
     std::string host;
     std::string dataAddress;
     std::optional<size_t> maxOperators;
-    std::vector<std::string> downstream;
+    std::vector<Identifier> downstream;
     std::unordered_map<std::string, std::string> config; /// Flat dot-separated config map (e.g., "worker.receiver_queue_size" -> "2")
     bool ifNotExists = false;
 };
 
 struct DropWorkerStatement
 {
-    std::string host;
+    Identifier name;
 };
 
 struct ShowWorkersStatement
 {
-    std::optional<std::string> host;
+    std::optional<Identifier> name;
 };
 
 using Statement = std::variant<

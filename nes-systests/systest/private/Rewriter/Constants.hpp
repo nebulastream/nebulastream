@@ -41,7 +41,7 @@ constexpr auto CsvOutputFormatter = "CSV_OUTPUT_FORMATTER";
 
 /// Config keys within the groups.
 constexpr auto FilePath = "FILE_PATH";
-constexpr auto Host = "HOST";
+constexpr auto Worker = "WORKER";
 constexpr auto Type = "TYPE";
 constexpr auto Schema = "SCHEMA";
 constexpr auto QuoteStrings = "QUOTE_STRINGS";

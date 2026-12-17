@@ -123,13 +123,13 @@ pub(crate) mod ffi {
 
         fn resolve_setup_source(
             source_type: &str,
-            host: &str,
+            worker: &str,
             source_config: &str,
             parser_config: &str,
         ) -> Result<ResolvedSourceConfig>;
         fn resolve_setup_sink(
             sink_type: &str,
-            host: &str,
+            worker: &str,
             sink_config: &str,
             parser_config: &str,
         ) -> Result<String>;
@@ -150,8 +150,8 @@ pub(crate) mod ffi {
             format: OutputFormat,
         ) -> Result<Box<Coordinator>>;
 
-        /// The host address of the embedded worker, which is also the planner's default host in embedded mode.
-        fn embedded_worker_host() -> String;
+        /// The planner uses this worker name when an embedded query omits placement.
+        fn embedded_worker_name() -> String;
 
         /// Runs one statement and returns according to `wait`.
         /// `timeout_ms` bounds the wait and fails it with `QueryWaitTimeout`.
@@ -213,10 +213,10 @@ pub async fn start(
     Ok(Client::new(sender))
 }
 
-const EMBEDDED_WORKER_HOST: &str = "localhost:8080";
+const EMBEDDED_WORKER_NAME: &str = "EMBEDDED";
 
-pub(crate) fn embedded_worker_host() -> String {
-    EMBEDDED_WORKER_HOST.to_owned()
+pub(crate) fn embedded_worker_name() -> String {
+    EMBEDDED_WORKER_NAME.to_owned()
 }
 
 pub(crate) fn start_coordinator(

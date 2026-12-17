@@ -12,12 +12,12 @@
     limitations under the License.
 */
 
-use crate::worker::endpoint::NetworkAddr;
+use crate::name::Identifier;
 use sea_orm::entity::prelude::*;
 
 /// A directed network edge between two workers.
 ///
-/// Both columns refer to `worker.host_addr`, but without a foreign key,
+/// Both columns refer to worker names without a foreign key,
 /// so that a link can be declared before or independently of the registration of its workers.
 /// For the same reason, removing a worker keeps its links as dangling edges.
 /// Query planning resolves links against the live worker set and ignores dangling ones.
@@ -25,23 +25,23 @@ use sea_orm::entity::prelude::*;
 #[sea_orm(table_name = "network_link")]
 pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
-    pub source_host_addr: NetworkAddr,
+    pub source_worker: Identifier,
     #[sea_orm(primary_key, auto_increment = false)]
-    pub target_host_addr: NetworkAddr,
+    pub target_worker: Identifier,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
     #[sea_orm(
         belongs_to = "crate::worker::Entity",
-        from = "Column::SourceHostAddr",
-        to = "crate::worker::Column::HostAddr"
+        from = "Column::SourceWorker",
+        to = "crate::worker::Column::Name"
     )]
     SourceWorker,
     #[sea_orm(
         belongs_to = "crate::worker::Entity",
-        from = "Column::TargetHostAddr",
-        to = "crate::worker::Column::HostAddr"
+        from = "Column::TargetWorker",
+        to = "crate::worker::Column::Name"
     )]
     TargetWorker,
 }

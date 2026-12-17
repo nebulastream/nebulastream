@@ -26,6 +26,7 @@ use madsim::rand::seq::IteratorRandom;
 use madsim::rand::{Rng, thread_rng};
 use model::error::{CodedError, ErrorCode};
 use model::identifier::{QueryFragmentId, QueryId, SinkId, SourceId};
+use model::name::Identifier;
 use model::query::query_fragment::CreateQueryFragment;
 use model::query::{CreateQuery, DropQuery, GetQuery, QueryWithFragments};
 use model::sink::CreateSink;
@@ -40,11 +41,11 @@ use tracing::info;
 const LOGICAL_SOURCE_NAME: &str = "source";
 const SINK_NAME: &str = "sink";
 
-/// The source host and the sink host are the first two registrations.
+/// The first two registrations run the source and sink for every trial.
 const PINNED: [RegistrationId; 2] = [0, 1];
 
-/// An address that is dropped and registered again has a second registration,
-/// and a query on the first one still fails when the second one runs.
+/// Each registration gets a new ID, even when the worker name is reused.
+/// Queries on the old registration still fail when that worker is dropped.
 pub type RegistrationId = usize;
 
 #[derive(PartialEq, Eq)]
@@ -55,6 +56,7 @@ enum Lifecycle {
 }
 
 struct Registration {
+    name: Identifier,
     addr: NetworkAddr,
     lifecycle: Lifecycle,
 }
@@ -80,9 +82,9 @@ pub enum Operation {
 
 /// The ledger's input for recording the reply of a sent statement.
 pub enum Sent {
-    CreateWorker(NetworkAddr),
+    CreateWorker(Identifier, NetworkAddr),
     DropWorker(RegistrationId),
-    CreateQuery(HashMap<NetworkAddr, RegistrationId>),
+    CreateQuery(HashMap<Identifier, RegistrationId>),
     DropQuery(QueryId),
 }
 
@@ -90,16 +92,22 @@ pub struct Ledger {
     source: SourceId,
     sink: SinkId,
     registrations: Vec<Registration>,
-    /// Addresses with a create in flight, so no second create races it.
-    registering: HashSet<NetworkAddr>,
+    /// Workers with a create in flight, so no second create races it.
+    registering: HashSet<Identifier>,
     next_octet: u8,
     pub queries: BTreeMap<QueryId, LedgerQuery>,
 }
 
 impl Ledger {
     pub async fn setup(harness: &Harness) -> Self {
-        let source_host = NetworkAddr::new("192.168.1.2", DEFAULT_HOST_PORT).unwrap();
-        let sink_host = NetworkAddr::new("192.168.1.3", DEFAULT_HOST_PORT).unwrap();
+        let source_worker: (Identifier, _) = (
+            "W2".parse().unwrap(),
+            NetworkAddr::new("192.168.1.2", DEFAULT_HOST_PORT).unwrap(),
+        );
+        let sink_worker: (Identifier, _) = (
+            "W3".parse().unwrap(),
+            NetworkAddr::new("192.168.1.3", DEFAULT_HOST_PORT).unwrap(),
+        );
 
         send_expecting(
             harness,
@@ -110,14 +118,14 @@ impl Ledger {
             }),
         )
         .await;
-        for addr in [&source_host, &sink_host] {
-            send_expecting(harness, build_create_worker(addr.clone())).await;
+        for (name, addr) in [&source_worker, &sink_worker] {
+            send_expecting(harness, build_create_worker(name.clone(), addr.clone())).await;
         }
         let StatementResult::CreatedPhysicalSource(source) = send_expecting(
             harness,
             ParsedStatement::CreatePhysicalSource(CreatePhysicalSource {
                 logical_source: LOGICAL_SOURCE_NAME.parse().unwrap(),
-                host_addr: source_host.clone(),
+                worker: source_worker.0.clone(),
                 source_type: "File".parse().unwrap(),
                 source_config: Default::default(),
                 parser_config: Default::default(),
@@ -132,7 +140,7 @@ impl Ledger {
             harness,
             ParsedStatement::CreateSink(CreateSink {
                 name: SINK_NAME.parse().unwrap(),
-                host_addr: sink_host.clone(),
+                worker: sink_worker.0.clone(),
                 sink_type: "File".parse().unwrap(),
                 schema: Default::default(),
                 config: Default::default(),
@@ -147,8 +155,9 @@ impl Ledger {
         Self {
             source: source.id,
             sink: sink.id,
-            registrations: [source_host, sink_host]
-                .map(|addr| Registration {
+            registrations: [source_worker, sink_worker]
+                .map(|(name, addr)| Registration {
+                    name,
                     addr,
                     lifecycle: Lifecycle::Created,
                 })
@@ -173,36 +182,40 @@ impl Ledger {
     /// Panics on a reply that contradicts the sent statement.
     pub fn record(&mut self, sent: Sent, reply: Result<StatementResult>) {
         match sent {
-            Sent::CreateWorker(addr) => self.record_create_worker(addr, reply),
+            Sent::CreateWorker(name, addr) => self.record_create_worker(name, addr, reply),
             Sent::DropWorker(id) => self.record_drop_worker(id, reply),
-            Sent::CreateQuery(hosts) => self.record_create_query(&hosts, reply),
+            Sent::CreateQuery(workers) => self.record_create_query(&workers, reply),
             Sent::DropQuery(id) => self.record_drop_query(id, reply),
         }
     }
 
     fn plan_create_worker(&mut self) -> (ParsedStatement, Sent) {
         let reusable = self
-            .get_dropped_addrs()
+            .get_dropped_workers()
             .into_iter()
-            .filter(|addr| !self.registering.contains(addr))
+            .filter(|(name, _)| !self.registering.contains(name))
             .choose(&mut thread_rng());
-        let addr = match reusable {
-            Some(addr) if thread_rng().gen_bool(0.5) => {
-                info!("registering {addr} again");
-                addr
+        let (name, addr) = match reusable {
+            Some((name, addr)) if thread_rng().gen_bool(0.5) => {
+                info!("registering {name} again");
+                (name, addr)
             }
             _ => {
                 let octet = self.next_octet;
                 self.next_octet = octet.checked_add(1).expect("ran out of worker IPs");
-                NetworkAddr::new(format!("192.168.1.{octet}"), DEFAULT_HOST_PORT).unwrap()
+                (
+                    format!("W{octet}").parse().unwrap(),
+                    NetworkAddr::new(format!("192.168.1.{octet}"), DEFAULT_HOST_PORT).unwrap(),
+                )
             }
         };
-        self.registering.insert(addr.clone());
-        (build_create_worker(addr.clone()), Sent::CreateWorker(addr))
+        self.registering.insert(name.clone());
+        let statement = build_create_worker(name.clone(), addr.clone());
+        (statement, Sent::CreateWorker(name, addr))
     }
 
-    /// The addresses with a dropped latest registration.
-    fn get_dropped_addrs(&self) -> Vec<NetworkAddr> {
+    /// Workers that were dropped and have not registered again.
+    fn get_dropped_workers(&self) -> Vec<(Identifier, NetworkAddr)> {
         self.registrations
             .iter()
             .enumerate()
@@ -210,9 +223,9 @@ impl Ledger {
                 registration.lifecycle == Lifecycle::Dropped
                     && !self.registrations[id + 1..]
                         .iter()
-                        .any(|later| later.addr == registration.addr)
+                        .any(|later| later.name == registration.name)
             })
-            .map(|(_, registration)| registration.addr.clone())
+            .map(|(_, registration)| (registration.name.clone(), registration.addr.clone()))
             .collect()
     }
 
@@ -221,39 +234,40 @@ impl Ledger {
             .get_created_workers()
             .filter(|id| !PINNED.contains(id))
             .choose(&mut thread_rng())?;
-        let Registration { addr, lifecycle } = &mut self.registrations[id];
+        let Registration {
+            name, lifecycle, ..
+        } = &mut self.registrations[id];
         *lifecycle = Lifecycle::Dropping;
         Some((
-            ParsedStatement::DropWorker(DropWorker::new(addr.clone())),
+            ParsedStatement::DropWorker(DropWorker::new(name.clone())),
             Sent::DropWorker(id),
         ))
     }
 
     /// Places fragments only on workers without a drop in flight.
-    /// The coordinator applies statements in arrival order,
-    /// so every fragment exists before a later drop of its host, and that drop fails it.
+    /// The coordinator processes statements in arrival order, so a later drop fails the worker's fragments.
     fn plan_create_query(&self) -> (ParsedStatement, Sent) {
         let droppable: Vec<RegistrationId> = self
             .get_created_workers()
             .filter(|id| !PINNED.contains(id))
             .collect();
         let count = thread_rng().gen_range(0..=droppable.len());
-        let hosts: HashMap<NetworkAddr, RegistrationId> = droppable
+        let workers: HashMap<Identifier, RegistrationId> = droppable
             .into_iter()
             .choose_multiple(&mut thread_rng(), count)
             .into_iter()
             .chain(PINNED)
-            .map(|id| (self.registrations[id].addr.clone(), id))
+            .map(|id| (self.registrations[id].name.clone(), id))
             .collect();
 
         let statement = ParsedStatement::CreateQuery(CreateQuery {
             name: None,
             sql: format!("SELECT * FROM {LOGICAL_SOURCE_NAME} INTO {SINK_NAME}"),
             global_plan: vec![],
-            fragments: hosts
+            fragments: workers
                 .keys()
-                .map(|addr| CreateQueryFragment {
-                    host_addr: addr.clone(),
+                .map(|name| CreateQueryFragment {
+                    worker: name.clone(),
                     plan: vec![],
                     num_operators: 1,
                 })
@@ -262,7 +276,7 @@ impl Ledger {
             sink_ids: BTreeSet::from([self.sink]),
             if_not_exists: false,
         });
-        (statement, Sent::CreateQuery(hosts))
+        (statement, Sent::CreateQuery(workers))
     }
 
     fn plan_drop_query(&mut self) -> Option<(ParsedStatement, Sent)> {
@@ -278,12 +292,20 @@ impl Ledger {
         ))
     }
 
-    /// A create of an address fails with `WorkerAlreadyExists` while the removal of its earlier registration is in progress.
-    fn record_create_worker(&mut self, addr: NetworkAddr, reply: Result<StatementResult>) {
-        self.registering.remove(&addr);
+    /// Registering the same name during removal fails with `WorkerAlreadyExists`.
+    fn record_create_worker(
+        &mut self,
+        name: Identifier,
+        addr: NetworkAddr,
+        reply: Result<StatementResult>,
+    ) {
+        self.registering.remove(&name);
         match reply {
-            Ok(StatementResult::CreatedWorker(worker)) if worker.host_addr == addr => {
+            Ok(StatementResult::CreatedWorker(worker)) => {
+                assert_eq!(worker.name, name);
+                assert_eq!(worker.host_addr, addr);
                 self.registrations.push(Registration {
+                    name,
                     addr,
                     lifecycle: Lifecycle::Created,
                 });
@@ -295,27 +317,34 @@ impl Ledger {
                     .is_some_and(|coded| coded.code == ErrorCode::WorkerAlreadyExists) =>
             {
                 assert!(
-                    self.get_dropped_addrs().contains(&addr),
-                    "the create of {addr} failed as already existing, but the client never dropped it: {error:#}"
+                    self.get_dropped_workers().contains(&(name.clone(), addr)),
+                    "the create of {name} failed as already existing, but the client never dropped it: {error:#}"
                 );
-                info!("{addr} is still being removed");
+                info!("{name} is still being removed");
             }
-            other => panic!("unexpected reply to the create of worker {addr}: {other:?}"),
+            other => panic!("unexpected reply to the create of worker {name}: {other:?}"),
         }
     }
 
     fn record_drop_worker(&mut self, id: RegistrationId, reply: Result<StatementResult>) {
-        let Registration { addr, lifecycle } = &mut self.registrations[id];
+        let Registration {
+            name,
+            addr,
+            lifecycle,
+        } = &mut self.registrations[id];
         match reply {
-            Ok(StatementResult::DroppedWorker(Some(worker))) if &worker.host_addr == addr => {}
-            other => panic!("unexpected reply to the drop of worker {addr}: {other:?}"),
+            Ok(StatementResult::DroppedWorker(Some(worker))) => {
+                assert_eq!(&worker.name, name);
+                assert_eq!(&worker.host_addr, addr);
+            }
+            other => panic!("unexpected reply to the drop of worker {name}: {other:?}"),
         }
         *lifecycle = Lifecycle::Dropped;
     }
 
     fn record_create_query(
         &mut self,
-        hosts: &HashMap<NetworkAddr, RegistrationId>,
+        workers: &HashMap<Identifier, RegistrationId>,
         reply: Result<StatementResult>,
     ) {
         let Ok(StatementResult::CreatedQuery(QueryWithFragments { query, fragments })) = reply
@@ -330,13 +359,13 @@ impl Ledger {
             fragments: fragments
                 .into_iter()
                 .map(|fragment| {
-                    let host = hosts.get(&fragment.host_addr).unwrap_or_else(|| {
+                    let registration = workers.get(&fragment.worker).unwrap_or_else(|| {
                         panic!(
                             "query {} has fragment {} on {}, which the client did not place it on",
-                            query.id, fragment.id, fragment.host_addr
+                            query.id, fragment.id, fragment.worker
                         )
                     });
-                    (fragment.id, *host)
+                    (fragment.id, *registration)
                 })
                 .collect(),
         });
@@ -372,13 +401,18 @@ impl Ledger {
         &self.registrations[id].addr
     }
 
+    pub fn get_name(&self, id: RegistrationId) -> &Identifier {
+        &self.registrations[id].name
+    }
+
     pub fn is_dropped(&self, id: RegistrationId) -> bool {
         self.registrations[id].lifecycle != Lifecycle::Created
     }
 }
 
-fn build_create_worker(host_addr: NetworkAddr) -> ParsedStatement {
+fn build_create_worker(name: Identifier, host_addr: NetworkAddr) -> ParsedStatement {
     ParsedStatement::CreateWorker(CreateWorker {
+        name,
         data_addr: NetworkAddr::new(host_addr.host(), DEFAULT_DATA_PORT).unwrap(),
         host_addr,
         max_operators: None,

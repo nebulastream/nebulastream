@@ -8,7 +8,7 @@ query: |
 
 sinks:
   - name: VOID_SINK
-    host: node1:8080
+    worker: node1
     schema:
       - name: DOUBLE
         type: FLOAT64
@@ -23,7 +23,7 @@ logical:
 
 physical:
   - logical: GENERATOR_SOURCE
-    host: node3:8080
+    worker: node3
     parser_config:
       type: CSV
     type: Generator
@@ -36,18 +36,21 @@ physical:
         NORMAL_DISTRIBUTION FLOAT64 0 1
 
 workers:
-  - host: node1:8080
+  - name: node1
+    host: node1:8080
     data_address: node1:9090
     max_operators: 10000
     downstream:
-      - node3:8080
+      - node3
 
-  - host: node2:8080
+  - name: node2
+    host: node2:8080
     data_address: node2:9090
     max_operators: 10000
 
-  - host: node3:8080
+  - name: node3
+    host: node3:8080
     data_address: node3:9090
     max_operators: 10000
     downstream:
-      - node2:8080
+      - node2

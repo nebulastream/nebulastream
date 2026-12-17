@@ -39,8 +39,8 @@ setup() {
 
   # In a schema, the data type [3,true] is a nullable UINT64.
   assert_json_contains '{"command":"CREATE LOGICAL SOURCE","rows":[{"name":"ENDLESS","schema":[{"name":"TS","dataType":[3,true]}]}]}' "$(echo "$results" | jq '.[0]')"
-  assert_json_contains '{"command":"CREATE PHYSICAL SOURCE","rows":[{"logical_source":"ENDLESS","host_addr":"localhost:8080","source_type":"GENERATOR","parser_config":{"inputFormatterType":"CSV"}}]}' "$(echo "$results" | jq '.[1]')"
-  assert_json_contains '{"command":"CREATE SINK","rows":[{"name":"SOMESINK","host_addr":"localhost:8080","sink_type":"FILE","schema":[{"name":"TS","dataType":[3,true]}]}]}' "$(echo "$results" | jq '.[2]')"
+  assert_json_contains '{"command":"CREATE PHYSICAL SOURCE","rows":[{"logical_source":"ENDLESS","worker":"EMBEDDED","source_type":"GENERATOR","parser_config":{"inputFormatterType":"CSV"}}]}' "$(echo "$results" | jq '.[1]')"
+  assert_json_contains '{"command":"CREATE SINK","rows":[{"name":"SOMESINK","worker":"EMBEDDED","sink_type":"FILE","schema":[{"name":"TS","dataType":[3,true]}]}]}' "$(echo "$results" | jq '.[2]')"
   assert_json_equal '{"command":"SHOW QUERIES","rows":[]}' "$(echo "$results" | jq '.[3] | {command, rows}')"
 
   # SELECT ... INTO creates a query with an auto-assigned integer id.
@@ -69,11 +69,13 @@ setup() {
 }
 
 @test "restart on a persistent catalog keeps the embedded worker" {
-  run $NES_REPL --persistent <<<"SHOW WORKERS;"
+  run $NES_REPL --persistent -f JSON <<<"SHOW WORKERS WHERE NAME = 'embedded';"
   [ "$status" -eq 0 ]
+  assert_json_equal '["EMBEDDED"]' "$(jq '[.rows[].name]' <<<"$output")"
 
-  run $NES_REPL --persistent <<<"SHOW WORKERS;"
+  run $NES_REPL --persistent -f JSON <<<"SHOW WORKERS;"
   [ "$status" -eq 0 ]
+  assert_json_equal '["EMBEDDED"]' "$(jq '[.rows[].name]' <<<"$output")"
 }
 
 @test "workload applied twice" {
@@ -102,14 +104,14 @@ setup() {
   results=$(printf '%s' "$output" | jq -s '.')
   versions=$(echo "$results" | jq '.[0].rows')
   assert_json_equal '1' "$(echo "$versions" | jq '. | length')"
-  [ "$(echo "$versions" | jq -r '.[0].worker')" = "localhost:8080" ]
+  [ "$(echo "$versions" | jq -r '.[0].worker')" = "EMBEDDED" ]
   [ "$(echo "$versions" | jq -r '.[0].error')" = "null" ]
 
   version=$(echo "$versions" | jq -r '.[0].version')
   [[ "$(echo "$version" | sed -n '1p')" == "nes-single-node-worker "* ]]
   echo "$version" | grep -q "commit:"
 
-  [ "$(echo "$results" | jq -r '.[1].rows[0].worker')" = "localhost:8080" ]
+  [ "$(echo "$results" | jq -r '.[1].rows[0].worker')" = "EMBEDDED" ]
   assert_json_equal '[]' "$(echo "$results" | jq '.[2].rows')"
 }
 
@@ -196,7 +198,7 @@ EOF
 
   assert_equal "$(extract_explain "$i_distributed_text")" "$(cat <<'EOF'
 == Decomposed Plans ==
--- 1 plan(s) on sink-node:8080 --
+-- 1 plan(s) on SINK_NODE --
 0:
 SINK(VOID)
   Join(INNER_JOIN, ID = ID2)
@@ -204,7 +206,7 @@ SINK(VOID)
     SOURCE(NETWORK)
 
 
--- 2 plan(s) on source-node:8080 --
+-- 2 plan(s) on SOURCE_NODE --
 0:
 SINK(NETWORK)
   WATERMARK_ASSIGNER(Event time)
@@ -252,7 +254,7 @@ EOF
 
   assert_equal "$(extract_explain "$i_distributed_visual")" "$(cat <<'EOF'
 == Decomposed Plans ==
--- 1 plan(s) on sink-node:8080 --
+-- 1 plan(s) on SINK_NODE --
 0:
 
           SINK(VOID)
@@ -262,7 +264,7 @@ EOF
 SOURCE(NETWORK) SOURCE(NETWORK)
 
 
--- 2 plan(s) on source-node:8080 --
+-- 2 plan(s) on SOURCE_NODE --
 0:
 
         SINK(NETWORK)

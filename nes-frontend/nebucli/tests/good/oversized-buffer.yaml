@@ -36,7 +36,7 @@ query: |
     VOID_SINK
 sinks:
   - name: void_sink
-    host: worker-1:8080
+    worker: worker-1
     schema:
       - name: ID
         type: UINT64
@@ -56,7 +56,7 @@ logical:
 
 physical:
   - logical: GENERATOR_SOURCE
-    host: worker-2:8080
+    worker: worker-2
     parser_config:
       type: CSV
       field_delimiter: ","
@@ -70,12 +70,14 @@ physical:
         SEQUENCE UINT64 0 1 1, RANDOMSTR 9437184 9437184
 
 workers:
-  - host: worker-1:8080
+  - name: worker-1
+    host: worker-1:8080
     data_address: worker-1:9090
     max_operators: 10000
-  - host: worker-2:8080
+  - name: worker-2
+    host: worker-2:8080
     data_address: worker-2:9090
-    downstream: [ worker-1:8080 ]
+    downstream: [ worker-1 ]
     max_operators: 10000
     # With the default buffer size, the string spans more raw buffers than the input formatter can track.
     config:
