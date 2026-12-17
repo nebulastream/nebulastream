@@ -1,0 +1,2 @@
+python3 nes-python-udf/benchmark/fuzz/codon_diff.py nes-systests/udf/pyudfs/real_udfs/literature/tuplex_*.py --compiler Codon --jobs 4 --results nes-python-udf/benchmark/results/E202/codon.jsonl
+python3 nes-python-udf/benchmark/fuzz/codon_diff.py nes-systests/udf/pyudfs/real_udfs/literature/tuplex_*.py --compiler Codon --python-compat 0 --jobs 4 --results nes-python-udf/benchmark/results/E202/codon-nocompat.jsonl

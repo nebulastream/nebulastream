@@ -1,0 +1,2 @@
+codon.jsonl rows 260 compile ms median 1891.15 min 1089.4 max 3348.6
+codon-nocompat.jsonl rows 260 compile ms median 1830.25 min 1073.2 max 3289.0
