@@ -13,12 +13,15 @@
 */
 #include <Interface/Hash/MurMur3HashFunction.hpp>
 
+#include <bit>
 #include <cstdint>
 #include <memory>
+#include <type_traits>
 #include <DataTypes/VarVal.hpp>
 #include <DataTypes/VariableSizedData.hpp>
 #include <Interface/Hash/HashFunction.hpp>
 #include <nautilus/function.hpp>
+#include <nautilus/inline.hpp>
 #include <nautilus/val.hpp>
 #include <ErrorHandling.hpp>
 
@@ -112,6 +115,16 @@ uint64_t hashBytes(void* data, uint64_t length)
     return h;
 }
 
+namespace
+{
+/// Nautilus has no bit cast, so this is a proxy function, which compiled code inlines.
+/// Adding 0.0 turns -0.0 into 0.0, as both compare equal and must have the same hash.
+NAUTILUS_INLINE uint64_t floatingPointBits(const double value)
+{
+    return std::bit_cast<uint64_t>(value + 0.0);
+}
+}
+
 HashFunction::HashValue MurMur3HashFunction::calculate(HashValue& hash, const VarVal& value) const
 {
     return value
@@ -122,6 +135,12 @@ HashFunction::HashValue MurMur3HashFunction::calculate(HashValue& hash, const Va
                 {
                     const auto& varSizedContent = val;
                     return hash ^ nautilus::invoke(hashBytes, varSizedContent.getContent(), varSizedContent.getSize());
+                }
+                else if constexpr (std::is_same_v<T, nautilus::val<float>> or std::is_same_v<T, nautilus::val<double>>)
+                {
+                    /// Converting a negative or large floating point value to an integer is undefined behaviour, so the bits are hashed.
+                    const auto bits = nautilus::invoke(floatingPointBits, static_cast<nautilus::val<double>>(val));
+                    return VarVal{hash} ^ hashVarVal(bits);
                 }
                 else
                 {
