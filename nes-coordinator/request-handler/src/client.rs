@@ -118,23 +118,23 @@ impl fmt::Display for WaitTimeout {
 /// The right column is the [`StatementResult`] variant of the reply.
 ///
 /// ```text
-/// CREATE WORKER 'worker-1:8080'                                                                CreatedWorker
-///     SET ('worker-1:9090' AS DATA, 8 AS MAX_OPERATORS, 'worker-2:8080' AS DOWNSTREAM)
-/// SHOW WORKERS WHERE HOST = 'worker-1:8080'                                                    Workers
-/// SHOW VERSION WHERE HOST = 'worker-1:8080'                                                    WorkerVersions
-/// DROP WORKER WHERE HOST = 'worker-1:8080'                                                     DroppedWorker
+/// CREATE WORKER "worker-1"                                                                     CreatedWorker
+///     SET ('worker-1:8080' AS HOST, 'worker-1:9090' AS DATA, 8 AS MAX_OPERATORS, '"worker-2"' AS DOWNSTREAM)
+/// SHOW WORKERS WHERE NAME = '"worker-1"'                                                       Workers
+/// SHOW VERSION WHERE NAME = '"worker-1"'                                                       WorkerVersions
+/// DROP WORKER WHERE NAME = '"worker-1"'                                                        DroppedWorker
 ///
 /// CREATE LOGICAL SOURCE demo(value UINT64)                                                     CreatedLogicalSource
 /// SHOW LOGICAL SOURCES WHERE NAME = 'DEMO'                                                     LogicalSource
 /// DROP LOGICAL SOURCE WHERE NAME = 'DEMO'                                                      DroppedLogicalSources
 ///
 /// CREATE PHYSICAL SOURCE FOR demo TYPE File SET ('/data/input.csv' AS FILE_SOURCE.FILE_PATH,   CreatedPhysicalSource
-///     'CSV' AS INPUT_FORMATTER."TYPE", 'worker-1:8080' AS "SOURCE"."HOST")
+///     'CSV' AS INPUT_FORMATTER."TYPE", '"worker-1"' AS SOURCE.WORKER)
 /// SHOW PHYSICAL SOURCES FOR demo WHERE ID = 1                                                  PhysicalSources
 /// DROP PHYSICAL SOURCE WHERE ID = 1                                                            DroppedPhysicalSources
 ///
 /// CREATE SINK result(value UINT64) TYPE File SET ('/data/output.csv' AS FILE_SINK.FILE_PATH,   CreatedSink
-///     'CSV' AS OUTPUT_FORMATTER."TYPE", 'worker-1:8080' AS "SINK"."HOST")
+///     'CSV' AS OUTPUT_FORMATTER."TYPE", '"worker-1"' AS SINK.WORKER)
 /// SHOW SINKS WHERE NAME = 'RESULT'                                                             Sinks
 /// DROP SINK WHERE NAME = 'RESULT'                                                              DroppedSinks
 ///
@@ -153,7 +153,7 @@ impl fmt::Display for WaitTimeout {
 /// Every `CREATE` accepts `IF NOT EXISTS` directly after the kind of entry, as in `CREATE SINK IF NOT EXISTS result ...`.
 /// It then returns an existing entry and does not fail.
 /// A filter compares one attribute with a constant.
-/// The attribute is `HOST` for a worker, `ID` for a physical source, `ID` or `NAME` for a query, and `NAME` for every other entry.
+/// Filter physical sources by `ID`, queries by `ID` or `NAME`, and all other entries (including workers) by `NAME`.
 /// The `WHERE` of a `SHOW` is optional.
 /// `DROP` and `STOP` take a filter or `ALL`, and return the entries that matched, which can be none.
 /// `DROP WORKER` always needs the filter.
