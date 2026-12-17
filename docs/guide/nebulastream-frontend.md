@@ -339,6 +339,11 @@ NES-CLI and REPL sessions started with `--persistent` share the coordinator cata
 `$XDG_STATE_HOME/nebulastream/coordinator.db`. If `XDG_STATE_HOME` is unset or relative,
 the coordinator uses `$HOME/.local/state/nebulastream/coordinator.db`.
 The catalog persists between invocations, so `stop` and `status` find the queries that an earlier `start` created.
+Only one coordinator can use the catalog at a time.
+
+Embedded workers exit with their coordinator. On startup, the next coordinator removes their registrations and fails their unfinished queries.
+Registering the same name again preserves its sources and sinks and uses the new worker options.
+Remote workers stay registered across restarts.
 
 To keep an existing catalog from `nebucli/coordinator.db` in the state directory or from a former REPL `--db` path,
 stop both frontends and back up that SQLite database to the new location before starting either frontend.
@@ -443,6 +448,7 @@ Setup files define workers, logical sources, physical sources, sinks, and models
 Each command that reads the file creates only what does not exist in the catalog yet.
 The `workers` field is required. Give each worker a unique `name` and a unique `data_address`.
 Remote workers also require a gRPC address in `host`. With `--embedded`, the CLI ignores `host` and starts the workers in its own process.
+If a remote worker already holds a requested name, `--embedded` rejects the setup.
 Use that name in the `worker` field of sources and sinks and in the `downstream` list of other workers.
 The `query` field can contain 0, 1, or multiple query statements:
 

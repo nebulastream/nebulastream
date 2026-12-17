@@ -308,7 +308,7 @@ impl Setup {
                 max_operators: worker.max_operators,
                 peers: worker.peers,
                 config,
-                if_not_exists: true,
+                if_not_exists: !embedded,
             }));
         }
 
@@ -410,10 +410,8 @@ pub fn load_setup_file(path: Option<&str>) -> Result<Setup> {
 }
 
 /// Sends the setup statements and returns the queries of the setup file.
-/// Every `start` and `dump` sends the whole setup to a catalog that persists between invocations,
-/// so every statement creates only what does not exist yet.
-/// The catalog keeps an existing entry even when the setup file defines it differently,
-/// and nebucli prints a warning for each detected difference.
+/// Each `start` and `dump` reuses existing entries and warns about differences.
+/// Startup retires previous embedded workers, so reusing a live registration under `--embedded` would run queries remotely.
 pub async fn send_setup(client: &Client, setup: Setup, embedded: bool) -> Result<Vec<String>> {
     let (statements, queries) = setup.into_statements(embedded)?;
     for stmt in statements {

@@ -151,6 +151,19 @@ impl Model {
 }
 
 impl Entity {
+    /// Once the new coordinator holds the catalog lock, no embedded worker from the previous process can still run.
+    /// Set both states at once so the removal trigger fails unfinished fragments and the controller never launches the old worker.
+    pub(crate) async fn remove_embedded(conn: &impl ConnectionTrait) -> Result<(), DbErr> {
+        Entity::update_many()
+            .col_expr(Column::DesiredState, DesiredWorkerState::Removed.as_enum())
+            .col_expr(Column::CurrentState, WorkerState::Removed.as_enum())
+            .filter(Column::HostAddr.is_null())
+            .filter(Column::CurrentState.ne(WorkerState::Removed))
+            .exec(conn)
+            .await?;
+        Ok(())
+    }
+
     /// The workers to reconcile: every worker targeted as `Active`, and every worker not yet in its desired state.
     pub async fn get_managed(conn: &impl ConnectionTrait) -> Result<Vec<Model>, DbErr> {
         Entity::find()

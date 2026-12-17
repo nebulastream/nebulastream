@@ -14,12 +14,12 @@
 
 source "$NES_BATS_LIB"
 
-NES_REPL="$NES_REPL_EMBEDDED"
-
 setup_file()    { nes_offline_setup_file; }
 teardown_file() { nes_offline_teardown_file; }
 setup() {
   nes_offline_setup
+  NES_REPL_REMOTE="$NES_REPL"
+  NES_REPL="$NES_REPL_EMBEDDED"
   export XDG_STATE_HOME="$PWD/.xdg-state"
 }
 
@@ -68,27 +68,26 @@ setup() {
   assert_json_equal '{"command":"SHOW QUERIES","rows":[]}' "$(echo "$results" | jq '.[0] | {command, rows}')"
 }
 
-@test "restart on a persistent catalog keeps the embedded worker" {
-  run $NES_REPL --persistent -f JSON <<<"SHOW WORKERS WHERE NAME = 'embedded';"
+@test "a remote restart retires only the embedded workers" {
+  run $NES_REPL --persistent -f JSON <<<"CREATE WORKER remote_node SET ('127.0.0.1:1' AS HOST, 'localhost:9091' AS DATA); SHOW WORKERS;"
   [ "$status" -eq 0 ]
-  assert_json_equal '["EMBEDDED"]' "$(jq '[.rows[].name]' <<<"$output")"
+  assert_json_equal '[null,"127.0.0.1:1"]' "$(jq -s '.[1].rows | map(.host_addr)' <<<"$output")"
 
-  run $NES_REPL --persistent -f JSON <<<"SHOW WORKERS;"
+  run $NES_REPL_REMOTE --persistent -f JSON <<<"SHOW WORKERS;"
   [ "$status" -eq 0 ]
-  assert_json_equal '["EMBEDDED"]' "$(jq '[.rows[].name]' <<<"$output")"
+  assert_json_equal '["REMOTE_NODE"]' "$(jq '[.rows[].name]' <<<"$output")"
 }
 
-@test "workload applied twice" {
+@test "re-registering an embedded worker keeps its connectors and fails its unfinished query" {
   run $NES_REPL --persistent -f JSON <tests/sql-file-tests/good/idempotent_workload.sql
   [ "$status" -eq 0 ]
-  first=$(printf '%s' "$output" | jq -s '.[2].rows[0].id')
+  first=$(jq -sc '[.[1,2].rows[0].id]' <<<"$output")
 
-  # The controller starts the query again on the new embedded worker, and the REPL can exit before the worker has executed that start.
-  # The shutdown must not print an error, so the test checks stderr separately from the JSON on stdout.
+  # CREATE QUERY IF NOT EXISTS returns the original query, whose worker died with the previous REPL.
   run --separate-stderr $NES_REPL --persistent -f JSON <tests/sql-file-tests/good/idempotent_workload.sql
-  [ "$status" -eq 0 ]
-  [ -z "$stderr" ]
-  assert_json_equal "$first" "$(printf '%s' "$output" | jq -s '.[2].rows[0].id')"
+  [ "$status" -eq 1 ]
+  assert_json_equal "$first" "$(jq -sc '[.[1,2].rows[0].id]' <<<"$output")"
+  assert_json_contains '{"state":"Failed","error":{"worker":"EMBEDDED"}}' "$(jq -s '.[2].rows[0]' <<<"$output")"
 
   run --separate-stderr $NES_REPL --persistent -f JSON <<<"SHOW QUERIES; SHOW PHYSICAL SOURCES; SHOW SINKS;"
   [ "$status" -eq 0 ]

@@ -135,7 +135,7 @@ impl ConnectionTrait for Database {
 }
 
 impl Database {
-    /// Connects to the catalog and brings its schema up to date.
+    /// Opens the catalog, updates its schema and retires embedded workers from the previous process.
     pub async fn open(backend: StateBackend) -> Result<Self> {
         let (pool, lock) = match backend {
             StateBackend::Memory => {
@@ -189,6 +189,11 @@ impl Database {
         Migrator::up(&conn, None)
             .await
             .context("failed to run database migrations")?;
+        if let StateBackend::Sqlite = backend {
+            crate::worker::Entity::remove_embedded(&conn)
+                .await
+                .context("failed to remove embedded workers from the previous process")?;
+        }
         Ok(Self { conn, _lock: lock })
     }
 

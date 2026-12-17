@@ -308,6 +308,16 @@ SETUPEOF
   [[ "$output" == *"Warning: worker WORKER-1 differs from the setup file"* ]]
 }
 
+@test "embedded setup rejects a worker name already registered remotely" {
+  run $NES_CLI -s tests/good/select-gen-into-void.yaml dump
+  [ "$status" -eq 0 ]
+
+  local setup=$(bad_setup 's/worker-1:9090/localhost:9091/')
+  run $NES_CLI --embedded -s "$setup" dump
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"failed to insert worker"* ]]
+}
+
 @test "changing the host in a setup file keeps the registered worker and warns by name" {
   run $NES_CLI -s tests/good/select-gen-into-void.yaml dump
   [ "$status" -eq 0 ]

@@ -292,12 +292,8 @@ int main(const int argc, char** argv)
             {
                 options.push_back(NES::Bridge::literalToSql(literal));
             }
-            /// NOTE: A persistent catalog keeps the worker options of an earlier session, and this session's options have no effect.
             if (const auto registered = coordinator->submit(
-                    fmt::format(
-                        "CREATE WORKER IF NOT EXISTS {} SET ({})",
-                        std::string{NES::Bridge::embedded_worker_name()},
-                        fmt::join(options, ", ")),
+                    fmt::format("CREATE WORKER {} SET ({})", std::string{NES::Bridge::embedded_worker_name()}, fmt::join(options, ", ")),
                     NES::Bridge::WaitMode::None,
                     0);
                 not registered.errors.empty())
