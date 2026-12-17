@@ -1,0 +1,23 @@
+ 11.29% libc.so.6 [.] __memcmp_avx2_movbe
+ 6.17% nes-codon-re-plugin.so [.] re2::Prog::SearchDFA(std::basic_string_view<char, std::char_traits<char> >, std::basic_string_view<char, std::char_traits<char> >, re2::Prog::Anchor, re2::Prog::MatchKind, std::basic_string_view<char, std::char_traits<char> >*, bool*, re2::SparseSetT<void>*)
+ 5.89% nes-codon-re-plugin.so [.] re2::DFA::Search(std::basic_string_view<char, std::char_traits<char> >, std::basic_string_view<char, std::char_traits<char> >, bool, bool, bool, bool*, char const**, re2::SparseSetT<void>*)
+ 5.67% nes-python-udf-runner [.] NES::(anonymous namespace)::CallScratch::allocate(unsigned long)
+ 5.63% nes-codon-re-plugin.so [.] re2::RE2::Match(std::basic_string_view<char, std::char_traits<char> >, unsigned long, unsigned long, re2::RE2::Anchor, std::basic_string_view<char, std::char_traits<char> >*, int) const
+ 4.91% nes-codon-re-plugin.so [.] re2::DFA::AnalyzeSearch(re2::DFA::SearchParams*)
+ 3.86% nes-codon-re-plugin.so [.] seq_re_compile
+ 3.49% libc.so.6 [.] __memmove_avx_unaligned_erms
+ 3.20% nes-codon-re-plugin.so [.] bool re2::DFA::InlinedSearchLoop<false, false, true>(re2::DFA::SearchParams*)
+ 3.18% nes-python-udf-runner [.] NES::(anonymous namespace)::allocatePythonUdfMemory(unsigned long)
+ 3.15% libc.so.6 [.] cfree@GLIBC_2.2.5
+ 2.94% libc.so.6 [.] malloc
+ 2.52% nes-codon-re-plugin.so [.] std::map<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, long>, std::unique_ptr<NesRegexPattern, std::default_delete<NesRegexPattern> >, std::less<void>, std::allocator<std::pair<std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, long> const, std::unique_ptr<NesRegexPattern, std::default_delete<NesRegexPattern> > > > >::operator[](std::pair<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, long> const&)
+ 2.51% nes-codon-re-plugin.so [.] (anonymous namespace)::match(NesRegexPattern*, long, SeqStr, long, long, bool)
+ 2.24% nes-codon-re-plugin.so [.] bool re2::DFA::InlinedSearchLoop<false, false, false>(re2::DFA::SearchParams*)
+ 1.98% nes-codon-re-plugin.so [.] absl::lts_20260107::Mutex::lock_shared()
+ 1.90% nes-codon-unicode-plugin.so [.] nes_unicode_count
+ 1.87% nes-codon-re-plugin.so [.] re2::DFA::AnalyzeSearchHelper(re2::DFA::SearchParams*, re2::DFA::StartInfo*, unsigned int)
+ 1.69% nes-codon-re-plugin.so [.] absl::lts_20260107::Mutex::unlock_shared()
+ 1.36% nes-python-udf-runner [.] seq_alloc_atomic
+ 1.33% libc.so.6 [.] pthread_mutex_lock@@GLIBC_2.2.5
+ 1.11% nes-codon-re-plugin.so [.] seq_re_pattern_error
+ 1.01% nes-python-udf-runner [.] seq_alloc

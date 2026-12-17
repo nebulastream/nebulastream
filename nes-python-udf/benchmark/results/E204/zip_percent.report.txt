@@ -1,0 +1,18 @@
+ 19.51% nes-codon-unicode-plugin.so [.] nes_unicode_count
+ 6.99% nes-python-udf-runner [.] NES::(anonymous namespace)::CallScratch::allocate(unsigned long)
+ 4.24% nes-python-udf-runner [.] NES::(anonymous namespace)::allocatePythonUdfMemory(unsigned long)
+ 4.21% libc.so.6 [.] _int_free_merge_chunk
+ 3.09% libc.so.6 [.] unlink_chunk.isra.0
+ 2.13% nes-python-udf-runner [.] (anonymous namespace)::run((anonymous namespace)::Options const&)
+ 2.08% libc.so.6 [.] cfree@GLIBC_2.2.5
+ 1.94% libc.so.6 [.] __memchr_avx2
+ 1.82% nes-python-udf-runner [.] seq_alloc_atomic
+ 1.82% nes-python-udf-runner [.] _ZN3fmt3v126detail5writeIcNS0_14basic_appenderIcEExTnNSt9enable_ifIXaaaasr11is_integralIT1_EE5valuentsr3std7is_sameIS6_bEE5valuentsr3std7is_sameIS6_T_EE5valueEiE4typeELi0EEET0_SA_S6_
+ 1.39% nes-python-udf-runner [.] NES::(anonymous namespace)::codonModuleGlobals(NES::(anonymous namespace)::ModuleInstance::Descriptor*)
+ 1.33% nes-python-udf-runner [.] seq_str_int
+ 1.31% [JIT] tid 1936841 [.] 0x00007089f7240d18
+ 1.20% libc.so.6 [.] __memmove_avx_unaligned_erms
+ 1.18% [JIT] tid 1936841 [.] 0x00007089f7243ba4
+ 1.13% [JIT] tid 1936841 [.] 0x00007089f7244339
+ 1.09% [JIT] tid 1936841 [.] 0x00007089f7240d16
+ 1.06% [JIT] tid 1936841 [.] 0x00007089f7243adf

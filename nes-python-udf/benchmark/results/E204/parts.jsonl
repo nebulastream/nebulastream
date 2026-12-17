@@ -1,0 +1,22 @@
+{"function": "zip_full", "case": "zillow_zipcode", "python_compat": "1", "cpython_ns": 515.8, "runner_rc": 0, "codon_ns": 671.3, "equal": true}
+{"function": "zip_dict", "case": "zillow_zipcode", "python_compat": "1", "cpython_ns": 152.4, "runner_rc": 0, "codon_ns": 61.1, "equal": true}
+{"function": "zip_int", "case": "zillow_zipcode", "python_compat": "1", "cpython_ns": 200.2, "runner_rc": 0, "codon_ns": 110.2, "equal": true}
+{"function": "zip_percent", "case": "zillow_zipcode", "python_compat": "1", "cpython_ns": 333.2, "runner_rc": 0, "codon_ns": 586.9, "equal": true}
+{"function": "zip_rjust", "case": "zillow_zipcode", "python_compat": "1", "cpython_ns": 400.7, "runner_rc": 0, "codon_ns": 172.2, "equal": true}
+{"function": "zip_zfill", "case": "zillow_zipcode", "python_compat": "1", "cpython_ns": 388.5, "runner_rc": 0, "codon_ns": 169.1, "equal": true}
+{"function": "time_full", "case": "flights_format_time", "python_compat": "1", "cpython_ns": 812.9, "runner_rc": 0, "codon_ns": 1817.8, "equal": true}
+{"function": "time_format_one", "case": "flights_format_time", "python_compat": "1", "cpython_ns": 464.3, "runner_rc": 0, "codon_ns": 916.9, "equal": true}
+{"function": "time_str_concat", "case": "flights_format_time", "python_compat": "1", "cpython_ns": 614.6, "runner_rc": 0, "codon_ns": 193.5, "equal": true}
+{"function": "time_fstring", "case": "flights_format_time", "python_compat": "1", "cpython_ns": 962.5, "runner_rc": 0, "codon_ns": 1520.7, "equal": true}
+{"function": "time_str", "case": "flights_format_time", "python_compat": "1", "cpython_ns": 147.2, "runner_rc": 0, "codon_ns": 89.2, "equal": true}
+{"function": "price_full", "case": "dirty_zillow_price_resolver", "python_compat": "1", "cpython_ns": 2850.9, "runner_rc": 1, "stderr": "nes-python-udf-runner: query compiler / backend throwed an error; Could not compile Python UDF '__nes_python_udf_registered_0': Could not parse Python UDF: a VARSIZED or CHAR UDF must return str, bytes or bytearray (/tmp/nes-python-udf-sources/a1d852d5e64c51f4.py:35:9); during the realization of _nes_result_bytes(value: int) (/tmp/nes-python-udf-sources/a1d852d5e64c51f4.py:61:29); during the realization of __nes_python_udf_registered_0(_arg0_ptr: Ptr[byte], _arg0_size: Int[64], _arg0_is_null: UInt[8], _result_ptr: Ptr[Ptr[byte]], _result_size: Ptr[Int[64]], _result_is_null: Ptr[UInt[8]], _error: Ptr[UdfErrorHolder])\n\n"}
+{"function": "price_sub", "case": "dirty_zillow_price_resolver", "python_compat": "1", "cpython_ns": 2543.6, "runner_rc": 0, "codon_ns": 6321.7, "equal": true}
+{"function": "price_sub_plus", "case": "dirty_zillow_price_resolver", "python_compat": "1", "cpython_ns": 1440.1, "runner_rc": 0, "codon_ns": 1908.2, "equal": true}
+{"function": "price_loop", "case": "dirty_zillow_price_resolver", "python_compat": "1", "cpython_ns": 633.5, "runner_rc": 0, "codon_ns": 190.2, "equal": true}
+{"function": "defunct_full", "case": "flights_filter_defunct", "python_compat": "1", "cpython_ns": 293.1, "runner_rc": 0, "codon_ns": 217.1, "equal": true}
+{"function": "defunct_nodict", "case": "flights_filter_defunct", "python_compat": "1", "cpython_ns": 195.6, "runner_rc": 0, "codon_ns": 33.1, "equal": true}
+{"function": "defunct_dict_only", "case": "flights_filter_defunct", "python_compat": "1", "cpython_ns": 149.8, "runner_rc": 0, "codon_ns": 140.7, "equal": true}
+{"function": "cap_full", "case": "flights_capwords", "python_compat": "1", "cpython_ns": 970.7, "runner_rc": 0, "codon_ns": 374.5, "equal": true}
+{"function": "cap_split_join", "case": "flights_capwords", "python_compat": "1", "cpython_ns": 1093.9, "runner_rc": 0, "codon_ns": 390.5, "equal": true}
+{"function": "cap_split", "case": "flights_capwords", "python_compat": "1", "cpython_ns": 257.5, "runner_rc": 0, "codon_ns": 125.9, "equal": true}
+{"function": "cap_capitalize", "case": "flights_capwords", "python_compat": "1", "cpython_ns": 291.1, "runner_rc": 0, "codon_ns": 235.3, "equal": true}

@@ -1,0 +1,18 @@
+ 33.13% nes-codon-unicode-plugin.so [.] nes_unicode_count
+ 8.97% libc.so.6 [.] __memchr_avx2
+ 4.98% nes-python-udf-runner [.] fmt::v12::basic_appender<char> fmt::v12::detail::copy_noinline<char, char const*, fmt::v12::basic_appender<char> >(char const*, char const*, fmt::v12::basic_appender<char>)
+ 2.63% nes-python-udf-runner [.] fmt::v12::basic_appender<char> fmt::v12::detail::write_int_noinline<char, fmt::v12::basic_appender<char>, unsigned long>(fmt::v12::basic_appender<char>, fmt::v12::detail::write_int_arg<unsigned long>, fmt::v12::format_specs const&)
+ 2.45% nes-python-udf-runner [.] void fmt::v12::detail::parse_format_string<char, fmt::v12::detail::format_handler<char> >(fmt::v12::basic_string_view<char>, fmt::v12::detail::format_handler<char>&&)
+ 2.38% nes-python-udf-runner [.] fmt::v12::vformat[abi:cxx11](fmt::v12::basic_string_view<char>, fmt::v12::basic_format_args<fmt::v12::context>)
+ 2.14% nes-python-udf-runner [.] seq_str_int
+ 2.11% libc.so.6 [.] __memmove_avx_unaligned_erms
+ 1.94% nes-python-udf-runner [.] NES::(anonymous namespace)::CallScratch::allocate(unsigned long)
+ 1.94% nes-python-udf-runner [.] fmt::v12::detail::format_handler<char>::on_format_specs(int, char const*, char const*)
+ 1.69% nes-python-udf-runner [.] char const* fmt::v12::detail::parse_format_specs<char>(char const*, char const*, fmt::v12::detail::dynamic_format_specs<char>&, fmt::v12::parse_context<char>&, fmt::v12::detail::type)
+ 1.50% nes-python-udf-runner [.] NES::(anonymous namespace)::allocatePythonUdfMemory(unsigned long)
+ 1.44% [JIT] tid 1936661 [.] 0x00007a04612585d8
+ 1.44% nes-python-udf-runner [.] (anonymous namespace)::run((anonymous namespace)::Options const&)
+ 1.37% libc.so.6 [.] _int_free_merge_chunk
+ 1.24% nes-python-udf-runner [.] NES::(anonymous namespace)::codonModuleGlobals(NES::(anonymous namespace)::ModuleInstance::Descriptor*)
+ 1.16% nes-python-udf-runner [.] _ZN3fmt3v126detail5writeIcNS0_14basic_appenderIcEExTnNSt9enable_ifIXaaaasr11is_integralIT1_EE5valuentsr3std7is_sameIS6_bEE5valuentsr3std7is_sameIS6_T_EE5valueEiE4typeELi0EEET0_SA_S6_
+ 1.06% [JIT] tid 1936661 [.] 0x00007a04612585d6
