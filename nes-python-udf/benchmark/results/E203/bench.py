@@ -35,6 +35,13 @@ def cpython_ns(function, rows):
     return round(best, 1)
 
 
+def same(target, reference, returns):
+    """The runner prints a FLOAT64 result in the shortest form (145, not 145.0): compare FLOAT64 results as numbers."""
+    if returns == "FLOAT64" and "\\N" not in (target, reference):
+        return float(target) == float(reference)
+    return target == reference
+
+
 def main():
     path, runner, work = sys.argv[1:4]
     os.makedirs(work, exist_ok=True)
@@ -70,7 +77,8 @@ def main():
     if os.path.exists(out_path):
         with open(out_path, encoding="utf-8") as file:
             out = file.read().splitlines()
-        record["equal"] = out == expected * (len(rows) // len(inputs))
+        record["equal"] = len(out) == len(rows) and all(
+            same(a, b, header["returns"]) for a, b in zip(out, expected * (len(rows) // len(inputs))))
         os.remove(out_path)
     os.remove(rows_tsv)
     print(json.dumps(record))

@@ -1,0 +1,48 @@
+udf                               CPython CPy entry   Tuplex    Codon Tuplex x  Codon x Codon/Tuplex Codon cmp ms Tuplex cmp ms
+logs_parse_with_strip                3981      9901      828     4453     4.81     0.89         5.38         3002           413
+flights_format_time                   879       812      470     1843     1.87     0.48         3.92         2618            73
+flights_filter_defunct                323       386       45      170     7.12     1.90         3.75         1558            79
+zillow_zipcode                        549       552      209      643     2.62     0.85         3.07         3042            73
+dirty_zillow_price_resolver          2876      3030     2884     6549     1.00     0.44         2.27         3093            84
+flights_capwords                     1032       972      184      376     5.59     2.74         2.04         1812            71
+dirty_zillow_extract_price           1244      1335      656     1174     1.90     1.06         1.79         3265           227
+flights_fill_in_times                 340       400       69       92     4.92     3.68         1.34         1554           100
+zillow_extract_bd                     746       744      178      231     4.20     3.23         1.30         2310           124
+zillow_z2_extract_ba                  873       882      206      261     4.24     3.35         1.27         2063           133
+zillow_extract_ba                     770       780      203      245     3.79     3.14         1.21         2303           123
+logs_content_size_split               282       193       79       92     3.58     3.05         1.17         1853            70
+flights_clean_code                    254       252       90      103     2.83     2.47         1.15         1567            96
+zillow_price_filter                   248       240       50       56     4.93     4.43         1.11         1559            60
+flights_origin_state                  479       495      198      192     2.42     2.49         0.97         1780            81
+zillow_extract_price                  796       883      230      221     3.46     3.60         0.96         2310           199
+flights_airline_year_founded          750       731      305      293     2.46     2.56         0.96         2125           100
+flights_extract_defunct_year          817       826      312      277     2.62     2.95         0.89         2111           109
+tpch_q06_shipdate_to_int              450       370      193      172     2.33     2.62         0.89         2092            69
+tpch_q19_filter                       558       671      117       97     4.77     5.77         0.83         1566           233
+flights_origin_city                   446       439      233      190     1.92     2.35         0.82         1739            86
+zillow_extract_sqft                   947       939      379      301     2.50     3.15         0.79         2526           128
+zillow_city_capitalize                385       312      159      122     2.42     3.16         0.76         1521            77
+flights_airline_name                  470       478      286      212     1.64     2.21         0.74         1777            90
+logs_parse_with_regex                3002      9147     6778     4820     0.44     0.62         0.71         2931           287
+311_fix_zip_codes                     248       168       86       55     2.86     4.52         0.63         1440            92
+zillow_extract_type                   367       376      238      143     1.54     2.56         0.60         1833            94
+flights_diverted_udf                  223       272       65       36     3.42     6.17         0.55         1441            88
+flights_int_or_zero                   200       123       50       28     3.97     7.25         0.55         1460            59
+flights_to_bool                       186       113       50       27     3.72     6.87         0.54         1070            58
+flights_miles_to_km                   156        83       51       27     3.03     5.70         0.53         1401            56
+zillow_extract_offer                  350       358      241      124     1.45     2.83         0.51         1788            98
+logs_extract_ip                      1064      1081     1286      578     0.83     1.84         0.45         1732           123
+flights_strip_company_suffix          424       329      319      137     1.33     3.09         0.43         1760            80
+dirty_zillow_extract_bd              1509      1481     1126      457     1.34     3.31         0.41         2544           150
+dirty_zillow_extract_sqft            1744      1702     1315      528     1.33     3.31         0.40         2626           147
+logs_extract_response_code           1232      1211     2008      754     0.61     1.63         0.38         2162           119
+logs_extract_content_size            1264      1264     2169      740     0.58     1.71         0.34         2156           135
+dirty_zillow_extract_ba              1830      1813     1457      465     1.26     3.94         0.32         2262           152
+logs_extract_date                    1418      1438     3495      698     0.41     2.03         0.20         1735           123
+Tuplex speed-up over CPython: median 2.48, geo. mean 2.20, min 0.41, max 7.12
+Codon speed-up over CPython: median 2.89, geo. mean 2.51, min 0.44, max 7.25
+Codon speed-up over CPython case_entry: median 2.58, geo. mean 2.50, min 0.44, max 7.52
+Codon time / Tuplex time: median 0.82, geo. mean 0.88, min 0.20, max 5.38
+Codon faster than Tuplex: 26 of 40
+Codon compile ms: median 1842.75, geo. mean 1971.08, min 1070.00, max 3265.40
+Tuplex compile ms: median 96.50, geo. mean 106.04, min 55.60, max 413.10
