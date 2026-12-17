@@ -37,7 +37,9 @@ nes-repl -d -f JSON
 ### Distributed Mode
 
 Distributed mode requires explicit worker registration/removal before deploying queries.
-The `HOST` configuration is required for all sources and sinks to specify their target worker.
+Set `SOURCE.WORKER` and `SINK.WORKER` to the registered worker name. Use `SHOW WORKERS WHERE NAME = 'sink_node'` to look up its current addresses.
+If the worker moves, run `DROP WORKER WHERE NAME = 'sink_node'`, wait for removal to finish, then register the same name with the new addresses. Existing sources and sinks keep their placement.
+Every `CREATE WORKER` statement requires a name, including when you use `IF NOT EXISTS`.
 Queries are always deployed based on the most recent topology state.
 
 > [!NOTE]
@@ -51,13 +53,13 @@ Queries are always deployed based on the most recent topology state.
 
 ```sql
 -- 1. Register a worker node
-CREATE WORKER 'sink-node:8080' SET ('sink-node:9090' AS DATA);
--- Returns: {"command": "CREATE WORKER", "columns": [...], "rows": [{"host_addr": "sink-node:8080", "data_addr": "sink-node:9090", ...}]}
+CREATE WORKER sink_node SET ('sink-node:8080' AS HOST, 'sink-node:9090' AS DATA);
+-- Returns: {"command": "CREATE WORKER", "columns": [...], "rows": [{"name": "SINK_NODE", "host_addr": "sink-node:8080", "data_addr": "sink-node:9090", ...}]}
 
 -- 2. Create logical source
 CREATE LOGICAL SOURCE endless(ts UINT64);
 
--- 3. Create physical source with host specification
+-- 3. Place the physical source on sink_node
 CREATE PHYSICAL SOURCE FOR endless
 TYPE Generator
 SET(
@@ -65,18 +67,18 @@ SET(
     'CSV' as INPUT_FORMATTER."TYPE",
     'emit_rate 10' AS GENERATOR_SOURCE.GENERATOR_RATE_CONFIG,
     10000000 AS GENERATOR_SOURCE.MAX_RUNTIME_MS,
-    'sink-node:8080' AS "SOURCE"."HOST",  -- Specify target host (gRPC address)
+    'sink_node' AS SOURCE.WORKER,  -- Select the worker by name
     1 AS GENERATOR_SOURCE.SEED,
     'SEQUENCE UINT64 0 10000000 1' AS GENERATOR_SOURCE.GENERATOR_SCHEMA
 );
 
--- 4. Create sink with host specification
+-- 4. Place the sink on sink_node
 CREATE SINK someSink(TS UINT64)
 TYPE File
 SET(
     'out.csv' as FILE_SINK.FILE_PATH,
     'CSV' as OUTPUT_FORMATTER."TYPE",
-    'sink-node:8080' AS "SINK"."HOST"  -- Specify target host (gRPC address)
+    'sink_node' AS SINK.WORKER  -- Select the worker by name
 );
 
 -- 5. Deploy query
@@ -89,30 +91,30 @@ SELECT TS FROM ENDLESS INTO SOMESINK;
 
 ```sql
 -- worker creation (multi-statement)
-CREATE WORKER 'sink-node:8080' SET ('sink-node:9090' AS DATA);
-CREATE WORKER 'source-node-1:8080' SET ('source-node-1:9090' AS DATA,
-    'intermediate-node-1:8080' AS "DOWNSTREAM");
-CREATE WORKER 'source-node-2:8080' SET ('source-node-2:9090' AS DATA,
-    'intermediate-node-1:8080' AS "DOWNSTREAM");
-CREATE WORKER 'source-node-3:8080' SET ('source-node-3:9090' AS DATA,
-    'intermediate-node-2:8080' AS "DOWNSTREAM");
-CREATE WORKER 'source-node-4:8080' SET ('source-node-4:9090' AS DATA,
-    'intermediate-node-2:8080' AS "DOWNSTREAM");
-CREATE WORKER 'source-node-5:8080' SET ('source-node-5:9090' AS DATA,
-    'intermediate-node-2:8080' AS "DOWNSTREAM");
-CREATE WORKER 'intermediate-node-1:8080' SET ('intermediate-node-1:9090' AS DATA,
-    'sink-node:8080' AS "DOWNSTREAM");
-CREATE WORKER 'intermediate-node-2:8080' SET ('intermediate-node-2:9090' AS DATA,
-    'sink-node:8080' AS "DOWNSTREAM");
+CREATE WORKER sink_node SET ('sink-node:8080' AS HOST, 'sink-node:9090' AS DATA);
+CREATE WORKER source_node_1 SET ('source-node-1:8080' AS HOST, 'source-node-1:9090' AS DATA,
+    'intermediate_node_1' AS "DOWNSTREAM");
+CREATE WORKER source_node_2 SET ('source-node-2:8080' AS HOST, 'source-node-2:9090' AS DATA,
+    'intermediate_node_1' AS "DOWNSTREAM");
+CREATE WORKER source_node_3 SET ('source-node-3:8080' AS HOST, 'source-node-3:9090' AS DATA,
+    'intermediate_node_2' AS "DOWNSTREAM");
+CREATE WORKER source_node_4 SET ('source-node-4:8080' AS HOST, 'source-node-4:9090' AS DATA,
+    'intermediate_node_2' AS "DOWNSTREAM");
+CREATE WORKER source_node_5 SET ('source-node-5:8080' AS HOST, 'source-node-5:9090' AS DATA,
+    'intermediate_node_2' AS "DOWNSTREAM");
+CREATE WORKER intermediate_node_1 SET ('intermediate-node-1:8080' AS HOST, 'intermediate-node-1:9090' AS DATA,
+    'sink_node' AS "DOWNSTREAM");
+CREATE WORKER intermediate_node_2 SET ('intermediate-node-2:8080' AS HOST, 'intermediate-node-2:9090' AS DATA,
+    'sink_node' AS "DOWNSTREAM");
 
 -- Deploy multiple queries to different nodes
 SELECT ID, VALUE, TIMESTAMP
-FROM Generator(..., 'source-node-1:8080' AS "SOURCE"."HOST", ...)
-INTO Print('sink-node:8080' AS "SINK"."HOST", ...);
+FROM Generator(..., 'source_node_1' AS SOURCE.WORKER, ...)
+INTO Print('sink_node' AS SINK.WORKER, ...);
 
 SELECT ID, VALUE, TIMESTAMP
-FROM Generator(..., 'source-node-5:8080' AS "SOURCE"."HOST", ...)
-INTO Print('sink-node:8080' AS "SINK"."HOST", ...);
+FROM Generator(..., 'source_node_5' AS SOURCE.WORKER, ...)
+INTO Print('sink_node' AS SINK.WORKER, ...);
 
 -- Verify query distribution
 SHOW QUERIES;
@@ -218,7 +220,7 @@ query: |
 
 sinks:
   - name: VOID_SINK
-    host: worker-1:8080
+    worker: worker-1
     schema:
       - name: DOUBLE
         type: FLOAT64
@@ -234,7 +236,7 @@ logical:
 
 physical:
   - logical: GENERATOR_SOURCE
-    host: worker-1:8080
+    worker: worker-1
     parser_config:
       type: CSV
       field_delimiter: ","
@@ -248,7 +250,8 @@ physical:
         NORMAL_DISTRIBUTION FLOAT64 0 1
 
 workers:
-  - host: worker-1:8080
+  - name: worker-1
+    host: worker-1:8080
     data_address: worker-1:9090
     max_operators: 10000
 ```
@@ -261,7 +264,7 @@ query: |
 
 sinks:
   - name: VOID_SINK
-    host: worker-2:8080 # sink located at worker-2
+    worker: worker-2 # sink located at worker-2
     schema:
       - name: DOUBLE
         type: FLOAT64
@@ -277,7 +280,7 @@ logical:
 
 physical:
   - logical: GENERATOR_SOURCE
-    host: worker-1:8080 # source located at worker-1
+    worker: worker-1 # source located at worker-1
     parser_config:
       type: CSV
       field_delimiter: ","
@@ -291,11 +294,13 @@ physical:
         NORMAL_DISTRIBUTION FLOAT64 0 1
 
 workers:
-  - host: worker-1:8080
+  - name: worker-1
+    host: worker-1:8080
     data_address: worker-1:9090
     max_operators: 10000
-    downstream: [ worker-2:8080 ]  # Route data to worker-2
-  - host: worker-2:8080
+    downstream: [ worker-2 ]  # Route data to worker-2
+  - name: worker-2
+    host: worker-2:8080
     data_address: worker-2:9090
     max_operators: 10000
 ```
