@@ -25,6 +25,7 @@
 #include <Identifiers/Identifiers.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <Time/Timestamp.hpp>
+#include <folly/synchronization/MicroSpinLock.h>
 #include <PipelineExecutionContext.hpp>
 
 namespace NES
@@ -113,7 +114,9 @@ private:
     uint64_t capacity;
     std::chrono::microseconds maxDelay;
     size_t maxHeldRuns;
-    std::mutex mutex;
+    /// Every sparse output takes this lock, and it is held only briefly.
+    /// A spinning lock avoids the futex wait and wake of a sleeping mutex, which cost more than the work it protects at 16 workers.
+    folly::MicroSpinLock mutex{};
     Merge merge;
     std::vector<Origin> origins;
     /// Written under `mutex`.
