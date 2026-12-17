@@ -87,7 +87,7 @@ public:
     /// @brief Use init to initialize a ChainedHashMap view on a pre-allocated TupleBuffer
     /// Constructors are private
     /// The buffer must be at least bufferSize() bytes; entries built from a key/value split size their
-    /// entrySize as sizeof(ChainedHashMapEntry) + keySize + valueSize.
+    /// entrySize with calculateEntrySize.
     /// The scalar overload exists for traced code, which cannot receive a ChainedHashMapConfig through a
     /// non-capturing invoke lambda. Both must be handed the numbers of one and the same config.
     /// entrySize and pageSize are only ever read by preconditions, so they are compiled away with them.
@@ -103,6 +103,10 @@ public:
 
     /// Mask applied to a hash to pick a chain. Always calculateNumberOfChains() - 1, since that is a power of 2.
     [[nodiscard]] static uint64_t calculateMask(uint64_t numberOfBuckets);
+
+    /// Bytes of an entry with keys and values of these sizes.
+    /// Rounded up to the alignment of ChainedHashMapEntry, as each entry of a page starts with one.
+    [[nodiscard]] static uint64_t calculateEntrySize(uint64_t keySize, uint64_t valueSize);
 
     /// Bytes the TupleBuffer backing a map with this sizing must provide: header, chains array and the
     /// BloomFilter bit area.

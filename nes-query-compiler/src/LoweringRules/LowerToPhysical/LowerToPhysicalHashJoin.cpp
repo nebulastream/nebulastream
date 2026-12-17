@@ -269,7 +269,7 @@ std::pair<ChainedHashMapConfig, std::vector<PhysicalFunction>> createChainedHash
     /// The entry of a key stores its first records, which is the expected number of records per key, and a paged vector for more of them
     const auto inlineRecords = EntryRecordsRef::getEffectiveInlineRecords(inputSchema, conf.numberOfRecordsPerKey, pageSize);
     const auto valueSize = EntryRecordsRef::getValueAreaSize(inlineRecords, getSizeInBytes(inputSchema));
-    const auto entrySize = sizeof(ChainedHashMapEntry) + keySize + valueSize;
+    const auto entrySize = ChainedHashMap::calculateEntrySize(keySize, valueSize);
 
     /// As we are using a paged vector for the value, we do not need to set the fieldNameValues for the chained hashmap
     const auto& [fieldKeys, fieldValues] = ChainedEntryMemoryProvider::createFieldOffsets(inputSchema, fieldKeyNames, {});
