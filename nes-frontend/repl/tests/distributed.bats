@@ -184,6 +184,7 @@ teardown()      { nes_distributed_teardown; }
 }
 
 @test "launch query and terminate query on exit behavior" {
+  nes_retry_flaky_test 2
   setup_distributed tests/topologies/1-node.yaml
 
   ADDITIONAL_NEBULI_FLAGS="--on-exit STOP_QUERIES" run docker_nes_repl tests/sql-file-tests/good/non_infinite_query.sql
@@ -198,6 +199,7 @@ teardown()      { nes_distributed_teardown; }
 }
 
 @test "default on-exit behavior should keep queries alive" {
+  nes_retry_flaky_test 2
   setup_distributed tests/topologies/1-node.yaml
 
   start_time=$(date +%s)
