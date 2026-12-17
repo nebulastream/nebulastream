@@ -67,6 +67,13 @@ uint64_t ChainedHashMap::calculateMask(const uint64_t numberOfBuckets)
     return calculateNumberOfChains(numberOfBuckets) - 1;
 }
 
+uint64_t ChainedHashMap::calculateEntrySize(const uint64_t keySize, const uint64_t valueSize)
+{
+    constexpr uint64_t alignment = alignof(ChainedHashMapEntry);
+    static_assert((alignment & (alignment - 1)) == 0, "Rounding up below needs a power of two");
+    return (sizeof(ChainedHashMapEntry) + keySize + valueSize + alignment - 1) & ~(alignment - 1);
+}
+
 uint64_t ChainedHashMap::calculateBufferSize(const uint64_t numberOfBuckets, const uint64_t bloomBytes)
 {
     return sizeof(Header) + ((calculateNumberOfChains(numberOfBuckets) + 1) * sizeof(ChainedHashMapEntry*)) + bloomBytes;
@@ -86,6 +93,11 @@ void ChainedHashMap::init(
     const uint64_t bloomBytes)
 {
     PRECONDITION(entrySize > 0, "Entry size has to be greater than 0. Entry size is set to small for entry size {}", entrySize);
+    PRECONDITION(
+        entrySize % alignof(ChainedHashMapEntry) == 0,
+        "The entry size {} is not a multiple of {}, so the entries of a page are misaligned",
+        entrySize,
+        alignof(ChainedHashMapEntry));
     const uint64_t numberOfChains = calculateNumberOfChains(numberOfBuckets);
     PRECONDITION(
         pageSize / entrySize > 0,

@@ -169,7 +169,7 @@ LoweringRuleResultSubgraph LowerToPhysicalWindowedAggregation::apply(LogicalOper
                 nodeFunctionKey, *aggregation->getChild().getTraitSet().get<FieldMappingTrait>()));
         keySize += loweredFunctionType.getSizeInBytesWithNull();
     }
-    const auto entrySize = sizeof(ChainedHashMapEntry) + keySize + valueSize;
+    const auto entrySize = ChainedHashMap::calculateEntrySize(keySize, valueSize);
     const auto numberOfBuckets = conf.numberOfPartitions;
     const auto pageSize = conf.pageSize;
 

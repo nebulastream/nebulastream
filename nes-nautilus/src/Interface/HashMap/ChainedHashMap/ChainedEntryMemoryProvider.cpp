@@ -96,9 +96,7 @@ VarVal ChainedEntryMemoryProvider::readVarVal(
 
             if (type.isType(DataType::Type::VARSIZED))
             {
-                const auto varSizedDataPtr = nautilus::invoke(
-                    +[](const int8_t** memoryAddressInEntry) { return *memoryAddressInEntry; },
-                    static_cast<nautilus::val<const int8_t**>>(memoryAddress));
+                const auto varSizedDataPtr = readValueFromMemRef<const int8_t*>(memoryAddress);
                 const auto sizeOfVarSized = readValueFromMemRef<uint32_t>(varSizedDataPtr);
                 const auto payloadOffset = nautilus::val<uint32_t>{sizeof(uint32_t)};
                 const auto varSizedPayloadPtr = varSizedDataPtr + payloadOffset;
@@ -136,7 +134,7 @@ void storeVarSized(
     nautilus::invoke(
         +[](const TupleBuffer* tupleBuffer,
             AbstractBufferProvider* bufferProvider,
-            const int8_t** memoryAddressInEntry,
+            int8_t* fieldAddress,
             const int8_t* varSizedData,
             const uint64_t varSizedDataSize)
         {
@@ -144,13 +142,16 @@ void storeVarSized(
             auto chm = ChainedHashMap::load(*tupleBuffer);
             auto spaceForVarSizedData = chm.allocateSpaceForVarSized(bufferProvider, varSizedDataSize + sizeOfIndex);
             const std::span<const int8_t> varSizedSpan{varSizedData, varSizedData + varSizedDataSize};
-            *reinterpret_cast<uint32_t*>(spaceForVarSizedData.data()) = varSizedDataSize;
+            /// Neither the var sized space nor the field in the entry is aligned.
+            const auto size = static_cast<uint32_t>(varSizedDataSize);
+            std::memcpy(spaceForVarSizedData.data(), &size, sizeOfIndex);
             std::ranges::copy(std::as_bytes(varSizedSpan), spaceForVarSizedData.begin() + sizeOfIndex);
-            *memoryAddressInEntry = reinterpret_cast<const signed char*>(spaceForVarSizedData.data());
+            const auto* const pointer = reinterpret_cast<const int8_t*>(spaceForVarSizedData.data());
+            std::memcpy(fieldAddress, static_cast<const void*>(&pointer), sizeof(pointer));
         },
         tupleBuffer.asArg(),
         bufferProviderRef,
-        static_cast<nautilus::val<const int8_t**>>(memoryAddress),
+        memoryAddress,
         variableSizedData.getContent(),
         variableSizedData.getSize());
 }

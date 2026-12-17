@@ -125,9 +125,8 @@ TestableChainedHashMap::TestableChainedHashMap(
     uint64_t recordsPageSize = std::max<uint64_t>(bufferManager.getBufferSize(), recordLayout->getMinimumPageSize());
     const uint64_t recordsInline
         = recordsPerKey != nullptr ? EntryRecordsRef::getEffectiveInlineRecords(schema, recordsPerKey->inlineRecords, recordsPageSize) : 0;
-    const uint64_t entrySize = storesRecords
-        ? sizeof(ChainedHashMapEntry) + keySize + EntryRecordsRef::getValueAreaSize(recordsInline, recordSize)
-        : sizeof(ChainedHashMapEntry) + keySize + valueSize;
+    const uint64_t entrySize = ChainedHashMap::calculateEntrySize(
+        keySize, storesRecords ? EntryRecordsRef::getValueAreaSize(recordsInline, recordSize) : valueSize);
     if (storesRecords)
     {
         /// The pages of the map and of the paged vectors of its keys are pooled buffers where an entry fits into one,
@@ -138,7 +137,7 @@ TestableChainedHashMap::TestableChainedHashMap(
     /// A probe entry never stores value bytes: findEntry() only reads the key region + hash off the
     /// entry it's given, and key-field offsets don't depend on the value fields at all (see
     /// ChainedEntryMemoryProvider::createFieldOffsets), so fieldKeys is reusable as-is for probe entries.
-    const uint64_t probeEntrySize = sizeof(ChainedHashMapEntry) + keySize;
+    const uint64_t probeEntrySize = ChainedHashMap::calculateEntrySize(keySize, 0);
 
     const auto hashFunction = std::make_shared<MurMur3HashFunction>();
     hashMapConfig = ChainedHashMapConfig{
