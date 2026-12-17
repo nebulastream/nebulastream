@@ -7,3 +7,10 @@
 - `perf record --call-graph fp -e cycles/freq=999/ -e context-switches/period=1/`; evaluated with
   `perf script --addr2line ~/.cargo/bin/addr2line -F comm,event,ip,sym` and `attribute.awk`.
 - Throughput: `run_throughput.sh` (3 filters, delay 0 and 1000 us, best of 3 rounds); `throughput-*.json`.
+
+# Spin lock A/B, run SR3
+
+- Binaries: std::mutex from 6985d21432, `folly::MicroSpinLock` from 56cc9f81fb; release builds.
+- `run_lock_ab.sh <worktree> <out> 10 mutex=<binary> spin=<binary>`: 10 interleaved runs per variant,
+  4 workers on node 0 and 16 workers on nodes 0-1, `perf stat -e cycles,context-switches` over the whole process; `lock-ab.csv`.
+- Profile of the spin lock at 16 workers as in SR2: `attribution-t16-spin.txt`. Charts: `uv run plot_spin.py`.

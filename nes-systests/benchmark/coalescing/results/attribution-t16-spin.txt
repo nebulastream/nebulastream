@@ -1,0 +1,2 @@
+cyc worker samples=38553 coalescer=2.33%: spinning 0.00%, futex wait 0.00%, futex wake 0.27%, work 2.06%
+cs  worker samples=109951 coalescer=0.23%: spinning 0.01%, futex wait 0.00%, futex wake 0.16%, work 0.05%
