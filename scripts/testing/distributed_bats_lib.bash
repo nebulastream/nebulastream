@@ -38,8 +38,8 @@
 # (bats injects `bats_load_library`). They are resolved via BATS_LIB_PATH, which
 # CMake's CheckTestUtilities.cmake sets after verifying they're installed.
 if declare -F bats_load_library >/dev/null 2>&1; then
-    # wait_until_status uses `run --separate-stderr`, which bats supports from 1.5.0 on.
-    bats_require_minimum_version 1.5.0
+    # nes_retry_flaky_test uses BATS_TEST_RETRIES, which bats supports from 1.7.0 on.
+    bats_require_minimum_version 1.7.0
     bats_load_library bats-support
     bats_load_library bats-assert
     bats_load_library bats-file
@@ -78,6 +78,21 @@ nes_require_executable() {
   if [ ! -x "$path" ]; then
     echo "ERROR: file is not executable: $path" >&2
     exit 1
+  fi
+}
+
+# Lets bats run the calling test up to <retries> more times if it fails.
+# Only for tests that are flaky in CI.
+# Call it as the first command of the @test body:
+# bats decides on a retry when the test ends, so a failure before the call ends the test without a retry.
+# For the same reason, a failure in setup() is never retried.
+# NOTE: An assignment to BATS_TEST_RETRIES at the top level of a .bats file applies to every test in the file,
+# because bats sources the whole file for each test.
+# bats prints nothing for a failed try that it retries, so each further try writes a TAP comment.
+nes_retry_flaky_test() {
+  BATS_TEST_RETRIES="$1"
+  if ((BATS_TEST_TRY_NUMBER > 1)); then
+    echo "# retrying flaky test, try ${BATS_TEST_TRY_NUMBER} of $((BATS_TEST_RETRIES + 1)): ${BATS_TEST_DESCRIPTION}" >&3
   fi
 }
 

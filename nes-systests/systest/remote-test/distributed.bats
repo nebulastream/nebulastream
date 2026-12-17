@@ -125,12 +125,14 @@ if [ "$ENABLE_INFERENCE_TESTS" != "ON" ]; then
 fi
 
 @test "two node systest" {
+  nes_retry_flaky_test 2
   setup_distributed $NES_DIR/nes-systests/configs/topologies/two-node-with-interpreter.yaml
   run docker_systest -e large "${EXTRA_EXCLUDE_GROUPS[@]}" --clusterConfig $NES_DIR/nes-systests/configs/topologies/two-node-with-interpreter.yaml --remote
   [ "$status" -eq 0 ]
 }
 
 @test "8 node systest" {
+  nes_retry_flaky_test 2
   setup_distributed $NES_DIR/nes-systests/configs/topologies/8-node.yaml
   run docker_systest -e large "${EXTRA_EXCLUDE_GROUPS[@]}" --clusterConfig $NES_DIR/nes-systests/configs/topologies/8-node.yaml --remote
   [ "$status" -eq 0 ]

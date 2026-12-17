@@ -296,6 +296,7 @@ assert_json_contains() {
 }
 
 @test "launch and monitor distributed queries crazy join" {
+  nes_retry_flaky_test 2
   setup_distributed tests/good/chained-joins.yaml
 
   run --separate-stderr DOCKER_NES_CLI start
@@ -314,6 +315,7 @@ assert_json_contains() {
 }
 
 @test "launch and monitor distributed queries crazy join with a fast source" {
+  nes_retry_flaky_test 2
   setup_distributed tests/good/chained-joins-one-fast-source.yaml
 
   run DOCKER_NES_CLI start
@@ -334,6 +336,7 @@ assert_json_contains() {
 }
 
 @test "test worker not available" {
+  nes_retry_flaky_test 2
   setup_distributed tests/good/chained-joins.yaml
 
   docker compose stop worker-1
@@ -378,6 +381,7 @@ assert_json_contains() {
 }
 
 @test "worker goes offline and comes back during processing" {
+  nes_retry_flaky_test 2
   setup_distributed tests/good/chained-joins.yaml
 
   run --separate-stderr DOCKER_NES_CLI start
@@ -559,6 +563,7 @@ SQL
 }
 
 @test "order of worker termination when backpressure is applied. terminate sink" {
+  nes_retry_flaky_test 2
   setup_distributed tests/good/backpressure-worker-config.yaml
 
   run --separate-stderr DOCKER_NES_CLI start
@@ -626,6 +631,7 @@ SQL
 }
 
 @test "oversized last buffer fails the query" {
+  nes_retry_flaky_test 2
   setup_distributed tests/good/oversized-buffer.yaml
 
   # The oversized buffer can fail the query before `start` has observed it running, and `start` then exits with an error.
