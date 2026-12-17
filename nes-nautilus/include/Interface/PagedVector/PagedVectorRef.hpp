@@ -54,7 +54,7 @@ public:
     virtual ~PagedVectorTupleLayout() = default;
     [[nodiscard]] virtual const Schema<QualifiedUnboundField, Ordered>& getSchema() const = 0;
 
-    /// @brief Smallest page buffer size that can hold a tuple of this layout. PagedVector::init requires strictly more than
+    /// @brief Smallest page buffer size that can hold a tuple of this layout. PagedVector::allocate requires strictly more than
     /// the page header plus one tuple, so this is the first size it accepts.
     [[nodiscard]] uint64_t getMinimumPageSize() const { return PagedVector::Page::getHeaderSize() + getSizeInBytes(getSchema()) + 1; }
 

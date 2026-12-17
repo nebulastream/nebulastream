@@ -448,7 +448,7 @@ void insertAndIterateProperty(TestUtils::EngineMode mode)
         fmt::join(fieldTypes, ", "));
 
     auto bufferManager = DirtyBufferProvider::create(bufferSize, TestUtils::pooledBufferCountFor(bufferSize));
-    TestUtils::TestablePagedVector pagedVector{fieldTypes, *bufferManager, mode, pageBufferSize, *rc::gen::arbitrary<bool>()};
+    TestUtils::TestablePagedVector pagedVector{fieldTypes, *bufferManager, mode, pageBufferSize};
 
     std::vector<TestUtils::AnyVec> reference;
     reference.reserve(numberOfItems);
@@ -495,7 +495,7 @@ void insertAndReadByIndexProperty(TestUtils::EngineMode mode)
         *oversizedBudget);
 
     auto bufferManager = DirtyBufferProvider::create(bufferSize, TestUtils::pooledBufferCountFor(bufferSize));
-    TestUtils::TestablePagedVector pagedVector{fieldTypes, *bufferManager, mode, pageBufferSize, *rc::gen::arbitrary<bool>()};
+    TestUtils::TestablePagedVector pagedVector{fieldTypes, *bufferManager, mode, pageBufferSize};
 
     std::vector<TestUtils::AnyVec> reference;
     reference.reserve(numberOfItems);
@@ -545,8 +545,7 @@ void concatMoveProperty(TestUtils::EngineMode mode)
     for (uint64_t vecIdx = 0; vecIdx < numVectors; ++vecIdx)
     {
         const auto itemCount = *rc::gen::inRange<uint64_t>(0, MAX_ITEMS_PER_CONCAT_VECTOR);
-        /// No inline records, as the vectors are concatenated below.
-        pagedVectors.emplace_back(fieldTypes, *bufferManager, mode, pageBufferSize, false);
+        pagedVectors.emplace_back(fieldTypes, *bufferManager, mode, pageBufferSize);
         for (uint64_t i = 0; i < itemCount; ++i)
         {
             auto record = *genAnyVec(fieldTypes, bufferSize, oversizedBudget);
@@ -599,8 +598,7 @@ void concatCopyProperty(TestUtils::EngineMode mode)
     for (uint64_t vecIdx = 0; vecIdx < numVectors; ++vecIdx)
     {
         const auto itemCount = *rc::gen::inRange<uint64_t>(0, MAX_ITEMS_PER_CONCAT_VECTOR);
-        /// No inline records, as the vectors are concatenated below.
-        pagedVectors.emplace_back(fieldTypes, *bufferManager, mode, pageBufferSize, false);
+        pagedVectors.emplace_back(fieldTypes, *bufferManager, mode, pageBufferSize);
         for (uint64_t i = 0; i < itemCount; ++i)
         {
             auto record = *genAnyVec(fieldTypes, bufferSize, oversizedBudget);
@@ -628,7 +626,9 @@ void concatCopyProperty(TestUtils::EngineMode mode)
         RC_ASSERT(pagedVectors[vecIdx].raw().getStatus() == PagedVector::VALID_PV);
         RC_ASSERT(pagedVectors[vecIdx].raw().getNumberOfPages() == numPagesPrevOther);
         RC_ASSERT(pagedVectors[vecIdx].size() == numTuplesPrevOther);
-        RC_ASSERT(pagedVectors[0].raw().getNumberOfPages() == numPagesPrevFirst + numPagesPrevOther);
+        /// The inline records of the source become one more page.
+        const uint64_t inlinePagesOther = std::min(numTuplesPrevOther, pagedVectors[vecIdx].raw().getInlineCapacity()) > 0 ? 1 : 0;
+        RC_ASSERT(pagedVectors[0].raw().getNumberOfPages() == numPagesPrevFirst + numPagesPrevOther + inlinePagesOther);
         RC_ASSERT(pagedVectors[0].size() == numTuplesPrevFirst + numTuplesPrevOther);
 
         /// Verify the source's records are intact after being copied into the destination, catching any accidental memory sharing between source and destination pages.
@@ -685,7 +685,7 @@ void insertOversizedVarSizedProperty(TestUtils::EngineMode mode)
         fmt::join(fieldTypes, ", "));
 
     auto bufferManager = DirtyBufferProvider::create(bufferSize, TestUtils::pooledBufferCountFor(bufferSize));
-    TestUtils::TestablePagedVector pagedVector{fieldTypes, *bufferManager, mode, bufferSize, *rc::gen::arbitrary<bool>()};
+    TestUtils::TestablePagedVector pagedVector{fieldTypes, *bufferManager, mode, bufferSize};
 
     /// genAnyVec's own draw for the VARSIZED field is immediately overwritten below with a guaranteed-oversized
     /// value, so it's kept on the small path (zero budget) to avoid wasting pooled-buffer draws before that.
@@ -808,8 +808,7 @@ TEST(PagedVectorTest, oversizedVarSizedThrowsWhenUnpooledUnavailable)
         std::make_shared<NesDefaultMemoryAllocator>())};
 
     const std::vector<DataType> fieldTypes{DataType{DataType::Type::VARSIZED, DataType::NULLABLE::NOT_NULLABLE}};
-    /// No inline records, so the main buffer stays a small unpooled buffer as before.
-    TestUtils::TestablePagedVector pagedVector{fieldTypes, bufferManager, TestUtils::EngineMode::Interpreter, bufferSize, false};
+    TestUtils::TestablePagedVector pagedVector{fieldTypes, bufferManager, TestUtils::EngineMode::Interpreter, bufferSize};
 
     TestUtils::AnyVec record;
     /// oversized -> unpooled fallback -> nullopt -> throw
@@ -821,9 +820,7 @@ TEST(PagedVectorTest, loadTakesNoReference)
 {
     constexpr uint64_t bufferSize = 4096;
     const auto bufferManager = TestUtils::createBufferManager(bufferSize, TestUtils::pooledBufferCountFor(bufferSize));
-    /// NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-    auto mainBuffer = bufferManager->getUnpooledBuffer(PagedVector::getMainBufferSize()).value();
-    PagedVector::init(mainBuffer, bufferSize, sizeof(uint64_t), false);
+    auto mainBuffer = PagedVector::allocate(*bufferManager, {.pageSize = bufferSize, .tupleSize = sizeof(uint64_t)});
     const auto referenceCountBefore = mainBuffer.getReferenceCounter();
 
     const auto pagedVector = PagedVector::load(mainBuffer);

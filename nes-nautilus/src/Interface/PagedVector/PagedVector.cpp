@@ -34,6 +34,16 @@
 namespace NES
 {
 
+/// Buffer structure:
+/// main buffer (header, inline records)
+/// ├── child 0 .. k-1: var sized data of the inline records
+/// ├── child k (firstPageChildIndex): page 0 (header, records)
+/// │     └── children: var sized data of its records
+/// └── child k+n-1: page n-1
+///
+/// Each page holds (page size - page header) / tuple size records.
+/// The main buffer stores the first records behind its header (the inline records), which saves a page for vectors with few records.
+
 void PagedVector::Page::init(TupleBuffer buffer)
 {
     new (buffer.getAvailableMemoryArea<Header>().data()) Header(0);
@@ -59,14 +69,18 @@ uint64_t PagedVector::Page::getNumberOfTuples() const
     return buffer.getNumberOfTuples();
 }
 
-void PagedVector::init(TupleBuffer buffer, uint64_t pageBufferSize, uint64_t tupleSize, const bool inlineRecords)
+TupleBuffer PagedVector::allocate(AbstractBufferProvider& bufferProvider, const PagedVectorConfig& config)
 {
-    auto* const header = new (buffer.getAvailableMemoryArea<Header>().data()) Header(0, pageBufferSize, tupleSize);
+    auto buffer = bufferProvider.getBufferBlocking();
+    PRECONDITION(
+        buffer.getBufferSize() >= sizeof(Header),
+        "The main buffer of {} bytes cannot hold the header of a paged vector",
+        buffer.getBufferSize());
+    auto* const header = new (buffer.getAvailableMemoryArea<Header>().data()) Header(0, config.pageSize, config.tupleSize);
     buffer.setNumberOfTuples(0);
-    if (inlineRecords and buffer.getBufferSize() > sizeof(Header))
-    {
-        header->inlineCapacity = (buffer.getBufferSize() - sizeof(Header)) / tupleSize;
-    }
+    /// At most as many inline records as a page holds, so that copyPagesFrom and movePagesFrom can turn them into one page.
+    header->inlineCapacity = std::min((buffer.getBufferSize() - sizeof(Header)) / config.tupleSize, header->pageCapacity);
+    return buffer;
 }
 
 void PagedVector::updateCumulativeSumLastItem() const
@@ -96,48 +110,92 @@ void PagedVector::updateCumulativeSumAllPages() const
     }
 }
 
+/// A page with the inline records and, as its children, their var sized data.
+/// The children keep their indices, so the records still find their var sized data.
+/// The page shares the var sized data with the main buffer.
+TupleBuffer PagedVector::inlineRecordsAsPage(AbstractBufferProvider& bufferProvider) const
+{
+    auto page = getBuffer(getPageBufferSize(), bufferProvider);
+    Page::init(page);
+    const auto numberOfInlineRecords = buffer->getNumberOfTuples();
+    const auto records = buffer->getAvailableMemoryArea().subspan(sizeof(Header), numberOfInlineRecords * getTupleSize());
+    std::ranges::copy(records, page.getAvailableMemoryArea().subspan(Page::getHeaderSize()).begin());
+    page.setNumberOfTuples(numberOfInlineRecords);
+
+    /// Without pages, all children of the main buffer belong to the inline records.
+    const uint32_t numberOfVarSizedChildren = getNumberOfPages() > 0 ? header().firstPageChildIndex : buffer->getNumberOfChildBuffers();
+    for (uint32_t childIndex = 0; childIndex < numberOfVarSizedChildren; ++childIndex)
+    {
+        auto child = buffer->loadChildBuffer(ChildBufferIndex{childIndex});
+        const auto newIndex = page.storeChildBuffer(child);
+        INVARIANT(
+            newIndex.getRawValue() == childIndex, "The var sized data of an inline record moved from child {} to {}", childIndex, newIndex);
+    }
+    return page;
+}
+
+/// The main buffer takes no further records afterwards.
+void PagedVector::appendPage(TupleBuffer& page)
+{
+    if (getNumberOfPages() == 0)
+    {
+        /// The children of the main buffer so far belong to the inline records.
+        header().firstPageChildIndex = buffer->getNumberOfChildBuffers();
+    }
+    /// Positions below the inline capacity are read from the main buffer, so the records after the appended page must not go there.
+    header().inlineCapacity = buffer->getNumberOfTuples();
+    std::ignore = buffer->storeChildBuffer(page);
+    header().numPages++;
+}
+
 void PagedVector::copyPagesFrom(AbstractBufferProvider& bufferProvider, const PagedVector& other)
 {
     /// NOLINTNEXTLINE(readability-simplify-boolean-expr): clang-tidy sees the negated PRECONDITION expansion.
     PRECONDITION(
         header().status == VALID_PV and other.header().status == VALID_PV,
         "Both paged vectors have to be valid and properly initialized to copy pages.");
-    PRECONDITION(header().inlineCapacity == 0 and other.header().inlineCapacity == 0, "Vectors with an inline page cannot copy pages.");
-    const uint64_t numPagesToCopy = other.getNumberOfPages();
-
-    for (uint64_t pageIdx = 0; pageIdx < numPagesToCopy; ++pageIdx)
+    PRECONDITION(
+        getPageBufferSize() == other.getPageBufferSize() and getTupleSize() == other.getTupleSize(),
+        "Pages can only be copied between paged vectors with the same page and tuple size.");
+    if (other.buffer->getNumberOfTuples() > 0)
     {
-        auto sourcePage = other.buffer->loadChildBuffer(other.getPageChildIndex(pageIdx));
-        auto destPage = deepCopyBuffer(sourcePage, bufferProvider);
-        std::ignore = buffer->storeChildBuffer(destPage);
-        header().numPages++;
+        auto inlineRecords = deepCopyBuffer(other.inlineRecordsAsPage(bufferProvider), bufferProvider);
+        appendPage(inlineRecords);
+    }
+    for (uint64_t pageIdx = 0; pageIdx < other.getNumberOfPages(); ++pageIdx)
+    {
+        auto destPage = deepCopyBuffer(other.buffer->loadChildBuffer(other.getPageChildIndex(pageIdx)), bufferProvider);
+        appendPage(destPage);
     }
     header().numRecords += other.header().numRecords;
+    header().acceptsRecords = false;
     updateCumulativeSumAllPages();
 }
 
-void PagedVector::movePagesFrom(PagedVector& other)
+void PagedVector::movePagesFrom(AbstractBufferProvider& bufferProvider, PagedVector& other)
 {
     /// NOLINTNEXTLINE(readability-simplify-boolean-expr): clang-tidy sees the negated PRECONDITION expansion.
     PRECONDITION(
         header().status == VALID_PV and other.header().status == VALID_PV,
         "Both paged vectors have to be valid and properly initialized to move pages.");
-    PRECONDITION(header().inlineCapacity == 0 and other.header().inlineCapacity == 0, "Vectors with an inline page cannot move pages.");
-    const uint64_t numPages = other.getNumberOfPages();
-    for (uint64_t i = 0; i < numPages; ++i)
+    PRECONDITION(
+        getPageBufferSize() == other.getPageBufferSize() and getTupleSize() == other.getTupleSize(),
+        "Pages can only be moved between paged vectors with the same page and tuple size.");
+    /// The inline records of `other` are copied to a new page, which takes their var sized data along.
+    if (other.buffer->getNumberOfTuples() > 0)
+    {
+        auto inlineRecords = other.inlineRecordsAsPage(bufferProvider);
+        appendPage(inlineRecords);
+    }
+    for (uint64_t i = 0; i < other.getNumberOfPages(); ++i)
     {
         auto otherPageBuffer = other.buffer->loadChildBuffer(other.getPageChildIndex(i));
-        std::ignore = buffer->storeChildBuffer(otherPageBuffer);
-        header().numPages++;
+        appendPage(otherPageBuffer);
     }
     header().numRecords += other.header().numRecords;
+    header().acceptsRecords = false;
     updateCumulativeSumAllPages();
     other.header().status = INVALID_PV;
-}
-
-uint64_t PagedVector::getMainBufferSize()
-{
-    return sizeof(Header);
 }
 
 void PagedVector::addNewPage(AbstractBufferProvider* bufferProvider, const uint64_t bufferSize)
@@ -146,19 +204,14 @@ void PagedVector::addNewPage(AbstractBufferProvider* bufferProvider, const uint6
     auto page = getBuffer(bufferSize, *bufferProvider);
     updateCumulativeSumLastItem();
     Page::init(page);
-    if (getNumberOfPages() == 0)
-    {
-        /// The children of the main buffer so far belong to the inline records.
-        header().firstPageChildIndex = buffer->getNumberOfChildBuffers();
-    }
-    std::ignore = buffer->storeChildBuffer(page);
-    header().numPages++;
+    appendPage(page);
 }
 
 void PagedVector::appendPageIfFull(AbstractBufferProvider* bufferProvider)
 {
     PRECONDITION(bufferProvider != nullptr, "BufferProvider can not be null.");
     PRECONDITION(getStatus() == VALID_PV, "Paged Vector must be valid for appending new pages.");
+    PRECONDITION(header().acceptsRecords, "Records cannot be appended after copyPagesFrom or movePagesFrom");
     if (getTotalNumberOfRecords() < getInlineCapacity())
     {
         /// The main buffer still has space
@@ -173,7 +226,7 @@ void PagedVector::appendPageIfFull(AbstractBufferProvider* bufferProvider)
         }
     }
     /// Either no pages exist, or the last page is full so allocate a new one.
-    /// The page must be exactly as large as the capacity computed at init assumes.
+    /// The page must be exactly as large as the page size from which the header computed the page capacity.
     addNewPage(bufferProvider, getPageBufferSize());
 }
 

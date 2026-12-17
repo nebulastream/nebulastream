@@ -410,8 +410,7 @@ LoweringRuleResultSubgraph LowerToPhysicalHashJoin::apply(LogicalOperator logica
         leftTupleLayout,
         leftHashMapConfig,
         std::move(leftKeyFunctions),
-        std::move(sliceStoreRefLeft),
-        conf.tupleBufferInlining};
+        std::move(sliceStoreRefLeft)};
     const HJBuildPhysicalOperator rightBuildOperator{
         handlerId,
         JoinBuildSideType::Right,
@@ -419,8 +418,7 @@ LoweringRuleResultSubgraph LowerToPhysicalHashJoin::apply(LogicalOperator logica
         rightTupleLayout,
         rightHashMapConfig,
         std::move(rightKeyFunctions),
-        std::move(sliceStoreRefRight),
-        conf.tupleBufferInlining};
+        std::move(sliceStoreRefRight)};
 
     /// Creating the hash join probe — select inner or outer probe based on join type
     auto joinSchema = JoinSchema(newLeftInputSchema, newRightInputSchema, physicalOutputSchema);
