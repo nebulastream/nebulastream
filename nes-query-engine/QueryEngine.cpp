@@ -38,6 +38,7 @@
 #include <Runtime/QueryTerminationType.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <Util/AtomicState.hpp>
+#include <cpptrace/from_current.hpp>
 #include <fmt/format.h>
 #include <folly/MPMCQueue.h>
 #include <BackpressureManager.hpp>
@@ -194,6 +195,7 @@ struct DefaultPEC final : PipelineExecutionContext
     const BackpressureManager* backpressure;
     std::function<bool(const TupleBuffer& tb, ContinuationPolicy)> handler;
     std::function<void(const TupleBuffer& tb, std::chrono::milliseconds duration)> repeatHandler;
+    std::function<void(std::chrono::microseconds delay, std::function<void(PipelineExecutionContext&)> callback)> scheduleHandler;
     std::shared_ptr<AbstractBufferProvider> bm;
     size_t numberOfThreads;
     WorkerThreadId threadId;
@@ -210,10 +212,12 @@ struct DefaultPEC final : PipelineExecutionContext
         std::shared_ptr<AbstractBufferProvider> bm,
         const BackpressureManager* backpressure,
         std::function<bool(const TupleBuffer& tb, ContinuationPolicy)> handler,
-        std::function<void(const TupleBuffer& tb, std::chrono::milliseconds)> repeatHandler)
+        std::function<void(const TupleBuffer& tb, std::chrono::milliseconds)> repeatHandler,
+        std::function<void(std::chrono::microseconds, std::function<void(PipelineExecutionContext&)>)> scheduleHandler)
         : backpressure(backpressure)
         , handler(std::move(handler))
         , repeatHandler(std::move(repeatHandler))
+        , scheduleHandler(std::move(scheduleHandler))
         , bm(std::move(bm))
         , numberOfThreads(numberOfThreads)
         , threadId(threadId)
@@ -253,6 +257,12 @@ struct DefaultPEC final : PipelineExecutionContext
 #endif
 
         repeatHandler(buffer, duration);
+    }
+
+    void scheduleCallback(std::chrono::microseconds delay, std::function<void(PipelineExecutionContext&)> callback) override
+    {
+        PRECONDITION(!wasRepeated, "A task should terminate after repeating");
+        scheduleHandler(delay, std::move(callback));
     }
 
     [[nodiscard]] std::shared_ptr<AbstractBufferProvider> getBufferManager() const override
@@ -394,6 +404,15 @@ public:
         addInternalTask(PendingPipelineStopTask{queryId, std::move(node), 0, std::move(callback)});
     }
 
+    /// @see PipelineExecutionContext::scheduleCallback
+    void scheduleCallback(
+        const std::shared_ptr<RunningQueryPlanNode>& pipeline,
+        std::chrono::microseconds delay,
+        std::function<void(PipelineExecutionContext&)> callback)
+    {
+        addInternalTaskIn(PipelineCallbackTask{pipeline, std::move(callback)}, delay);
+    }
+
     ThreadPool(
         std::shared_ptr<AbstractQueryStatusListener> listener,
         std::shared_ptr<QueryEngineStatisticListener> stats,
@@ -441,8 +460,20 @@ public:
         bool operator()(StopPipelineTask& stopPipelineTask) const;
         bool operator()(StopSourceTask& stopSource) const;
         bool operator()(FailSourceTask& failSource) const;
+        bool operator()(PipelineCallbackTask& task) const;
 
     private:
+        /// Refers to `pipeline`, which must outlive the returned context.
+        [[nodiscard]] DefaultPEC makeTaskContext(
+            const std::shared_ptr<RunningQueryPlanNode>& pipeline,
+            TaskId taskId,
+            std::function<void(const TupleBuffer&, std::chrono::milliseconds)> repeatHandler) const;
+        [[nodiscard]] bool dispatchToSuccessors(
+            const RunningQueryPlanNode& node,
+            const TupleBuffer& buffer,
+            PipelineExecutionContext::ContinuationPolicy continuationPolicy,
+            TaskId taskId) const;
+
         ThreadPool& pool; ///NOLINT The ThreadPool will always outlive the worker and not move.
         bool terminating{};
     };
@@ -452,6 +483,17 @@ private:
     {
         PRECONDITION(ThreadPool::WorkerThread::id != INVALID<WorkerThreadId>, "This should only be called from a worker thread");
         taskQueue.addInternalTaskNonBlocking(std::move(task)); /// NOLINT no move will happen if tryWriteUntil has failed
+    }
+
+    /// Adds `task` as an internal task once `delay` has passed.
+    void addInternalTaskIn(Task&& task, const std::chrono::microseconds delay)
+    {
+        if (delay.count() > 0)
+        {
+            delayedTaskSubmitter.submitTaskIn(std::move(task), delay);
+            return;
+        }
+        addInternalTask(std::move(task));
     }
 
     /// Order of destruction matters: TaskQueue has to outlive the pool
@@ -489,32 +531,14 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
         LogContext logContext("Task", fmt::format("{}-{}", pipeline->queryId, pipeline->id));
         ENGINE_LOG_DEBUG("Handle Task for {}-{}. Tuples: {}", pipeline->queryId, pipeline->id, task.buf.getNumberOfTuples());
         std::optional<std::pair<TupleBuffer, std::chrono::milliseconds>> requiresTaskRepetition;
-        DefaultPEC pec(
-            pool.numberOfThreads(),
-            WorkerThread::id,
-            pipeline->id,
-            pool.bufferProvider,
-            pipeline->backpressure.get(),
-            [&](const TupleBuffer& tupleBuffer, PipelineExecutionContext::ContinuationPolicy continuationPolicy)
-            {
-                ENGINE_LOG_DEBUG(
-                    "Task emitted tuple buffer {}-{}. Tuples: {}", pipeline->queryId, task.pipelineId, tupleBuffer.getNumberOfTuples());
-                return std::ranges::all_of(
-                    pipeline->successors,
-                    [&](const auto& successor)
-                    {
-                        pool.statistic->onEvent(
-                            TaskEmit{id, pipeline->queryId, pipeline->id, successor->id, taskId, tupleBuffer.getNumberOfTuples()});
-                        return pool.emitWork(pipeline->queryId, successor, tupleBuffer, TaskCallback{}, continuationPolicy);
-                    });
-            },
+        auto pec = makeTaskContext(
+            pipeline,
+            taskId,
             [&](const TupleBuffer& tupleBuffer, std::chrono::milliseconds duration)
             {
                 INVARIANT(!requiresTaskRepetition.has_value(), "Pipeline attempts to repeat the task multiple times");
                 requiresTaskRepetition = std::make_pair(tupleBuffer, duration);
-            }
-
-        );
+            });
         pool.statistic->onEvent(
             TaskExecutionStart{WorkerThread::id, pipeline->queryId, pipeline->id, taskId, task.buf.getNumberOfTuples()});
         pipeline->stage->execute(task.buf, pec);
@@ -526,15 +550,7 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
             auto repeated = WorkTask(pipeline->queryId, pipeline->id, pipeline, std::move(repeatedBuffer), std::move(task.callback));
             /// The repeated task completes in place of this one
             repeated.countedInPipeline = std::exchange(task.countedInPipeline, false);
-            Task repeatedTask = std::move(repeated);
-            if (duration.count() > 0)
-            {
-                pool.delayedTaskSubmitter.submitTaskIn(std::move(repeatedTask), duration);
-            }
-            else
-            {
-                pool.addInternalTask(std::move(repeatedTask));
-            }
+            pool.addInternalTaskIn(std::move(repeated), duration);
             pool.statistic->onEvent(TaskEmit{id, pipeline->queryId, pipeline->id, pipeline->id, taskId, numberOfTuples});
         }
 
@@ -546,6 +562,77 @@ bool ThreadPool::WorkerThread::operator()(WorkTask& task) const
         "Task {} for Query {}-{} is expired. Tuples: {}", taskId, task.queryId, task.pipelineId, task.buf.getNumberOfTuples());
     pool.statistic->onEvent(TaskExpired{WorkerThread::id, task.queryId, task.pipelineId, taskId});
     return false;
+}
+
+DefaultPEC ThreadPool::WorkerThread::makeTaskContext(
+    const std::shared_ptr<RunningQueryPlanNode>& pipeline,
+    const TaskId taskId,
+    std::function<void(const TupleBuffer&, std::chrono::milliseconds)> repeatHandler) const
+{
+    return {
+        pool.numberOfThreads(),
+        WorkerThread::id,
+        pipeline->id,
+        pool.bufferProvider,
+        pipeline->backpressure.get(),
+        [this, &pipeline, taskId](const TupleBuffer& tupleBuffer, PipelineExecutionContext::ContinuationPolicy continuationPolicy)
+        { return dispatchToSuccessors(*pipeline, tupleBuffer, continuationPolicy, taskId); },
+        std::move(repeatHandler),
+        [this, &pipeline](std::chrono::microseconds delay, std::function<void(PipelineExecutionContext&)> callback)
+        { pool.scheduleCallback(pipeline, delay, std::move(callback)); }};
+}
+
+bool ThreadPool::WorkerThread::dispatchToSuccessors(
+    const RunningQueryPlanNode& node,
+    const TupleBuffer& buffer,
+    const PipelineExecutionContext::ContinuationPolicy continuationPolicy,
+    const TaskId taskId) const
+{
+    ENGINE_LOG_DEBUG("Task emitted tuple buffer {}-{}. Tuples: {}", node.queryId, node.id, buffer.getNumberOfTuples());
+    return std::ranges::all_of(
+        node.successors,
+        [&](const auto& successor)
+        {
+            pool.statistic->onEvent(TaskEmit{id, node.queryId, node.id, successor->id, taskId, buffer.getNumberOfTuples()});
+            return pool.emitWork(node.queryId, successor, buffer, TaskCallback{}, continuationPolicy);
+        });
+}
+
+bool ThreadPool::WorkerThread::operator()(PipelineCallbackTask& task) const
+{
+    if (terminating)
+    {
+        return false;
+    }
+
+    const auto pipeline = task.pipeline.lock();
+    if (!pipeline)
+    {
+        return false;
+    }
+
+    const LogContext logContext("Task", fmt::format("{}-{}", pipeline->queryId, pipeline->id));
+    const auto taskId = TaskId(pool.taskIdCounter++);
+    auto pec = makeTaskContext(
+        pipeline,
+        taskId,
+        [](const TupleBuffer&, std::chrono::milliseconds)
+        { INVARIANT(false, "A pipeline callback cannot be repeated; it can schedule another callback instead"); });
+    pool.statistic->onEvent(TaskExecutionStart{WorkerThread::id, pipeline->queryId, pipeline->id, taskId, 0});
+    /// Reports a failure while `pipeline` still keeps the node alive.
+    cpptrace::try_catch(
+        [&]
+        {
+            (*task.function)(pec);
+            pool.statistic->onEvent(TaskExecutionComplete{WorkerThread::id, pipeline->queryId, pipeline->id, taskId});
+        },
+        [&](const Exception& exception) { pipeline->fail(exception); },
+        [&]
+        {
+            tryLogCurrentException();
+            pipeline->fail(wrapExternalException());
+        });
+    return true;
 }
 
 bool ThreadPool::WorkerThread::operator()(StartPipelineTask& startPipeline) const
@@ -581,7 +668,9 @@ bool ThreadPool::WorkerThread::operator()(StartPipelineTask& startPipeline) cons
                     false,
                     "Repeat pipeline setup is currently not supported. Although there is no inherit reason this wouldn't work, but its not "
                     "tested");
-            });
+            },
+            [](std::chrono::microseconds, const std::function<void(PipelineExecutionContext&)>&)
+            { INVARIANT(false, "A pipeline cannot schedule callbacks during setup"); });
         pipeline->stage->start(pec);
         pool.statistic->onEvent(PipelineStart{WorkerThread::id, startPipeline.queryId, pipeline->id});
         return true;
@@ -667,7 +756,9 @@ bool ThreadPool::WorkerThread::operator()(StopPipelineTask& stopPipelineTask) co
         {
             INVARIANT(!requiresTaskRepetition.has_value(), "Pipeline attempts to repeat the task multiple times");
             requiresTaskRepetition = duration;
-        });
+        },
+        [](std::chrono::microseconds, const std::function<void(PipelineExecutionContext&)>&)
+        { INVARIANT(false, "A pipeline cannot schedule callbacks during its stop"); });
 
     ENGINE_LOG_DEBUG("Stopping Pipeline {}-{}", stopPipelineTask.queryId, stopPipelineTask.pipeline->id);
     auto pipelineId = stopPipelineTask.pipeline->id;
@@ -677,15 +768,9 @@ bool ThreadPool::WorkerThread::operator()(StopPipelineTask& stopPipelineTask) co
     if (requiresTaskRepetition)
     {
         const auto duration = requiresTaskRepetition.value();
-        StopPipelineTask repeatedTask{stopPipelineTask.queryId, std::move(stopPipelineTask.pipeline), std::move(stopPipelineTask.callback)};
-        if (duration.count() > 0)
-        {
-            pool.delayedTaskSubmitter.submitTaskIn(std::move(repeatedTask), duration);
-        }
-        else
-        {
-            pool.addInternalTask(std::move(repeatedTask));
-        }
+        pool.addInternalTaskIn(
+            StopPipelineTask{stopPipelineTask.queryId, std::move(stopPipelineTask.pipeline), std::move(stopPipelineTask.callback)},
+            duration);
     }
     pool.statistic->onEvent(PipelineStop{WorkerThread::id, queryId, pipelineId});
     return true;
