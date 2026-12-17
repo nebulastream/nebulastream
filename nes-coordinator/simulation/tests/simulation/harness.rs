@@ -54,6 +54,38 @@ pub struct Harness {
     pub workers: RefCell<HashMap<Identifier, NodeId>>,
 }
 
+pub async fn move_worker() -> Result<()> {
+    use crate::ledger::{Ledger, Operation, build_create_worker};
+    use model::statement::Until;
+    use tokio::time::sleep;
+
+    let harness = Harness::start();
+    let mut ledger = Ledger::setup(&harness).await;
+    let name = ledger.get_name(0).clone();
+    let old = ledger.get_addr(0).clone();
+    let new = NetworkAddr::new("192.168.1.4", DEFAULT_HOST_PORT)?;
+
+    // Let the controller connect, then drop only the registration so the old process can still accept a misplaced fragment.
+    sleep(Duration::from_secs(1)).await;
+    harness
+        .send_to_coordinator(ParsedStatement::DropWorker(DropWorker::new(name.clone())))
+        .await?;
+    // Allow removal to finish and register again before the next five-second poll.
+    sleep(Duration::from_secs(1)).await;
+    harness.send(build_create_worker(name, new.clone())).await?;
+
+    let (query, _) = ledger.plan(Operation::CreateQuery).unwrap();
+    harness.send(query).await?;
+    let wait = Wait {
+        until: Until::Running,
+        timeout: Some(REPLY_TIMEOUT),
+    };
+    assert!(!harness.watch(GetQuery::all(), wait).await?.expired);
+    assert!(harness.get_worker_fragments(&old).await.is_empty());
+    assert_eq!(harness.get_worker_fragments(&new).await.len(), 1);
+    Ok(())
+}
+
 impl Harness {
     pub fn start() -> Self {
         let (sender, receiver) = async_channel::bounded(16);

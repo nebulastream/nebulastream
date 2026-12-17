@@ -410,7 +410,7 @@ impl Ledger {
     }
 }
 
-fn build_create_worker(name: Identifier, host_addr: NetworkAddr) -> ParsedStatement {
+pub(super) fn build_create_worker(name: Identifier, host_addr: NetworkAddr) -> ParsedStatement {
     ParsedStatement::CreateWorker(CreateWorker {
         name,
         data_addr: NetworkAddr::new(host_addr.host(), DEFAULT_DATA_PORT).unwrap(),
