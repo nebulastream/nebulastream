@@ -1,0 +1,17 @@
+=== profile
+    cs  lock waits, coalescer: 22.0%
+    cs  lock waits, other: 0.0%
+    cs  lock waits, pipeline compile: 0.0%
+    cyc lock waits, coalescer: 4.4%
+    cyc lock waits, other: 0.2%
+cs  worker samples=150253  in WorkTask=98.6%  in RangeCoalescer=22.71%  waiting on coalescer mutex=22.03%
+cyc worker samples=47075  in WorkTask=98.7%  in RangeCoalescer=8.69%  waiting on coalescer mutex=4.42%
+=== profile_off
+    cs  lock waits, other: 0.0%
+    cs  lock waits, pipeline compile: 0.0%
+    cs  lock waits, thread_local registration (other): 0.0%
+    cyc lock waits, other: 0.1%
+    cyc lock waits, thread_local registration (other): 0.0%
+cs  worker samples=493011  in WorkTask=100.0%  in RangeCoalescer=0.00%  waiting on coalescer mutex=0.00%
+cyc worker samples=66851  in WorkTask=99.2%  in RangeCoalescer=0.00%  waiting on coalescer mutex=0.00%
+worker cycles=47075 coalescer=8.69%: lock wait 4.74%, merge (absorb) 0.50%, emitting 0.35%, other bookkeeping 3.10%

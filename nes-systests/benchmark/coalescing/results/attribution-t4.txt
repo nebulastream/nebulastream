@@ -1,0 +1,2 @@
+cyc worker samples=24133 coalescer=2.16%: wait 0.41%, wake 0.39%, work 1.36%
+cs  worker samples=89980 coalescer=3.99%: wait 3.99%, wake 0.00%, work 0.00%
