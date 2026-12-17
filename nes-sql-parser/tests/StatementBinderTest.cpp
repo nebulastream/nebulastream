@@ -906,8 +906,8 @@ TEST_F(StatementBinderTest, CreateWorkerStatementAcceptsIpAddresses)
 TEST_F(StatementBinderTest, CreateWorkerWithoutHost)
 {
     const auto statement = binder->parseAndBindSingle(R"(CREATE WORKER "worker-1" SET ('localhost:9090' AS DATA))");
-    ASSERT_FALSE(statement.has_value());
-    EXPECT_EQ(statement.error().code(), ErrorCode::InvalidQuerySyntax);
+    ASSERT_TRUE(statement.has_value()) << statement.error();
+    EXPECT_EQ(std::get<CreateWorkerStatement>(*statement).host, std::nullopt);
 }
 
 TEST_F(StatementBinderTest, CreateWorkerWithoutData)

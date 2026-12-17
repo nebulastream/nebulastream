@@ -61,13 +61,20 @@ impl RequestHandler {
         txn: DatabaseTransaction,
     ) -> Result<StatementResult> {
         if let ParsedStatement::CreateWorker(worker) = &statement {
-            if let Some(launcher) = &self.launcher {
+            if worker.host_addr.is_none() {
+                let Some(launcher) = &self.launcher else {
+                    coded_bail!(
+                        ErrorCode::InvalidConfigParameter,
+                        "worker {} requires HOST because embedded workers are disabled",
+                        worker.name
+                    );
+                };
                 launcher.validate_config(&worker.config)?;
             } else if !worker.config.is_null() && worker.config != json!({}) {
                 coded_bail!(
                     ErrorCode::InvalidConfigParameter,
                     "the remote worker {} takes its options when it is started, not from CREATE WORKER",
-                    worker.host_addr
+                    worker.name
                 );
             }
         }
@@ -80,7 +87,7 @@ impl RequestHandler {
                     .await
                     .map_err(|e| CodedError::new(ErrorCode::CatalogWriteRejected, e))?;
                 let versions =
-                    controller::get_worker_versions(workers, self.launcher.clone()).await;
+                    controller::get_worker_versions(workers, self.launcher.as_deref()).await;
                 Ok(StatementResult::WorkerVersions(versions))
             }
             // Planning an EXPLAIN creates anonymous sources and sinks without an owning query, so the handler rolls its transaction back.

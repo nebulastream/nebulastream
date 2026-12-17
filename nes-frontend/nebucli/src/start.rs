@@ -212,7 +212,7 @@ impl Query {
 struct Worker {
     name: Identifier,
     #[serde(alias = "host")]
-    host_addr: NetworkAddr,
+    host_addr: Option<NetworkAddr>,
     #[serde(alias = "data_address")]
     data_addr: NetworkAddr,
     #[serde(default)]
@@ -282,8 +282,13 @@ impl Setup {
             if !names.insert(&worker.name) {
                 bail!("duplicate worker name '{}'", worker.name);
             }
-            if !hosts.insert(&worker.host_addr) {
-                bail!("duplicate worker host '{}'", worker.host_addr);
+            if !embedded {
+                let Some(host) = &worker.host_addr else {
+                    bail!("worker {} requires HOST", worker.name);
+                };
+                if !hosts.insert(host) {
+                    bail!("duplicate worker host '{host}'");
+                }
             }
         }
 
@@ -298,7 +303,7 @@ impl Setup {
             };
             stmts.push(ParsedStatement::CreateWorker(CreateWorker {
                 name: worker.name,
-                host_addr: worker.host_addr,
+                host_addr: if embedded { None } else { worker.host_addr },
                 data_addr: worker.data_addr,
                 max_operators: worker.max_operators,
                 peers: worker.peers,

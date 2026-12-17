@@ -49,7 +49,7 @@ use tokio::sync::watch;
 use tracing::{Instrument, info_span, warn};
 
 /// Returns once every sender of `receiver` is dropped.
-/// With a launcher the workers run in this process, otherwise they are remote.
+/// A launcher allows workers without a control address to run in this process.
 /// Without a planner, every SQL statement fails.
 pub async fn run(
     db: Database,

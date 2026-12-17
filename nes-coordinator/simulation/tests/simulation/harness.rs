@@ -142,8 +142,11 @@ impl Harness {
         debug!("{:?} starting", create.name);
 
         let name = create.name.clone();
-        let addr = create.host_addr.clone();
-        let node = if let Some(node) = self.nodes.borrow().get(&addr).copied() {
+        let addr = create
+            .host_addr
+            .as_ref()
+            .expect("simulated workers use gRPC");
+        let node = if let Some(node) = self.nodes.borrow().get(addr).copied() {
             Handle::current().restart(node);
             node
         } else {

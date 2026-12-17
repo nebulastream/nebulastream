@@ -30,7 +30,7 @@ use model::worker::Entity as WorkerEntity;
 use model::worker::network_link::Entity as NetworkLinkEntity;
 use sea_orm::{ColumnTrait, DatabaseTransaction, EntityTrait, QueryFilter};
 use serde_json::{Map, Value as Json, from_value, json};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use tokio::runtime::Handle;
 
 #[cxx::bridge(namespace = "NES::Bridge")]
@@ -216,13 +216,20 @@ pub(crate) fn get_placement_topology(
 ) -> Result<ffi::PlacementTopology, String> {
     cx.execute(async |txn| {
         let workers = WorkerEntity::get_placeable(txn).await?;
-        let placeable: HashSet<_> = workers.iter().map(|worker| &worker.name).collect();
+        let is_embedded: HashMap<_, _> = workers
+            .iter()
+            .map(|worker| (&worker.name, worker.host_addr.is_none()))
+            .collect();
         let links = NetworkLinkEntity::find()
             .all(txn)
             .await?
             .into_iter()
+            // Embedded workers exchange data in memory and cannot reach remote workers over TCP.
             .filter(|link| {
-                placeable.contains(&link.source_worker) && placeable.contains(&link.target_worker)
+                is_embedded
+                    .get(&link.source_worker)
+                    .zip(is_embedded.get(&link.target_worker))
+                    .is_some_and(|(source, target)| source == target)
             })
             .map(|link| ffi::NetworkLink {
                 src: link.source_worker.to_sql(),

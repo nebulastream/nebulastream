@@ -286,9 +286,7 @@ int main(const int argc, char** argv)
 
 #ifdef EMBED_ENGINE
         {
-            /// The statement requires a data address.
-            /// Nothing listens on it, because the workers of this process exchange data through memory.
-            std::vector<std::string> options{"'localhost:8080' AS HOST", "'localhost:9090' AS DATA"};
+            std::vector<std::string> options{"'localhost:9090' AS DATA"};
             const auto workerLiterals = NES::Bridge::splitOptimizerConfig(workerOptimizerLiterals).worker;
             for (const auto& literal : workerLiterals)
             {

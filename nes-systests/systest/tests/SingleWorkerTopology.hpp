@@ -29,7 +29,7 @@ inline ClusterConfiguration singleWorkerTopology()
     return ClusterConfiguration{
         .workers = {TopologyWorker{
             .name = host,
-            .host = "localhost:8080",
+            .host = std::nullopt,
             .dataAddress = "localhost:9090",
             .maxOperators = std::nullopt,
             .downstream = {},

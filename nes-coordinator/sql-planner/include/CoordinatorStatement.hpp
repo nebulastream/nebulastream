@@ -78,7 +78,7 @@ struct PlannedCreateWorker
 {
     std::string_view tag = "CreateWorker";
     Identifier name;
-    std::string hostAddr;
+    std::optional<std::string> hostAddr;
     std::string dataAddr;
     std::optional<int32_t> maxOperators;
     std::vector<Identifier> peers;

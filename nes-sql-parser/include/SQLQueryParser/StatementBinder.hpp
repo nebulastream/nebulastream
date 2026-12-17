@@ -228,7 +228,7 @@ struct DropModelStatement
 struct CreateWorkerStatement
 {
     Identifier name;
-    std::string host;
+    std::optional<std::string> host;
     std::string dataAddress;
     std::optional<size_t> maxOperators;
     std::vector<Identifier> downstream;

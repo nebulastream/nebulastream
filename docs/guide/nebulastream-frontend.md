@@ -121,10 +121,12 @@ The REPL runs the coordinator in its own process, so it does not connect to a se
 
 The embedded REPL registers one worker named `EMBEDDED` and calls it directly in the REPL process.
 
-The embedded REPL places sources and sinks on its local worker automatically.
+The embedded REPL places sources and sinks on `EMBEDDED` by default.
+Omit `HOST` to register another embedded worker, for example `CREATE WORKER local_node SET ('localhost:9091' AS DATA);`.
+`SHOW WORKERS` reports `null` for the control address of an embedded worker.
 
 > [!NOTE]
-> **Starting a worker:** Each worker is started with separate gRPC and data addresses:
+> **Starting a remote worker** requires separate gRPC and data addresses.
 > ```bash
 > nes-single-node-worker -- --grpc=0.0.0.0:8080 --data_address=<dns-name/ip>:9090
 > ```
@@ -439,7 +441,8 @@ The CLI looks for the setup file in the following priority order:
 
 Setup files define workers, logical sources, physical sources, sinks, and models in YAML format.
 Each command that reads the file creates only what does not exist in the catalog yet.
-The `workers` field is required. Give each worker a unique `name`, a gRPC address in `host`, and a `data_address`.
+The `workers` field is required. Give each worker a unique `name` and a unique `data_address`.
+Remote workers also require a gRPC address in `host`. With `--embedded`, the CLI ignores `host` and starts the workers in its own process.
 Use that name in the `worker` field of sources and sinks and in the `downstream` list of other workers.
 The `query` field can contain 0, 1, or multiple query statements:
 

@@ -191,6 +191,17 @@ assert_json_contains() {
   [ "$status" -eq 0 ]
 }
 
+@test "only embedded workers can omit the host" {
+  sed '/host: node2:8080/d' tests/good/3-nodes.yaml > setup.yaml
+  run $NES_CLI -s setup.yaml dump
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"worker NODE2 requires HOST"* ]]
+
+  # This would conflict with NODE1 if the failed setup had already registered it remotely.
+  run $NES_CLI --embedded -s setup.yaml dump
+  [ "$status" -eq 0 ]
+}
+
 @test "topology without capacity field defaults to infinite capacity" {
   # Create a minimal topology without capacity field
   cat > setup-no-capacity.yaml << 'SETUPEOF'

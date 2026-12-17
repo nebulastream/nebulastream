@@ -17,30 +17,34 @@ use crate::worker_client::in_process::EmbeddedWorkerLauncher;
 use crate::worker_client::remote::WorkerRpcServiceClient;
 use futures::future::join_all;
 use model::worker::{self, WorkerVersion};
-use std::sync::Arc;
 use tracing::debug;
 
 /// Returns the build of each given worker, in the given order.
 ///
 /// Requests the workers concurrently, and reports a worker as unreachable when its request fails or times out.
-/// Returns the launcher's build for every worker, without a request, if `embedded` is set.
+/// Embedded workers share the launcher's build.
 pub async fn get_worker_versions(
     workers: Vec<worker::Model>,
-    embedded: Option<Arc<dyn EmbeddedWorkerLauncher>>,
+    launcher: Option<&dyn EmbeddedWorkerLauncher>,
 ) -> Vec<WorkerVersion> {
-    if let Some(launcher) = embedded {
-        let version = launcher.version();
-        return workers
+    join_all(
+        workers
             .into_iter()
-            .map(|worker| WorkerVersion::reported(worker.name, version.clone()))
-            .collect();
-    }
-
-    join_all(workers.into_iter().map(get_worker_version)).await
+            .map(|worker| get_worker_version(worker, launcher)),
+    )
+    .await
 }
 
-async fn get_worker_version(worker: worker::Model) -> WorkerVersion {
-    let addr = &worker.host_addr;
+async fn get_worker_version(
+    worker: worker::Model,
+    launcher: Option<&dyn EmbeddedWorkerLauncher>,
+) -> WorkerVersion {
+    let Some(addr) = worker.host_addr else {
+        return match launcher {
+            Some(launcher) => WorkerVersion::reported(worker.name, launcher.version()),
+            None => WorkerVersion::unreachable(worker.name, "embedded workers are disabled"),
+        };
+    };
     let request = async {
         let mut client = WorkerRpcServiceClient::connect(format!("http://{addr}")).await?;
         anyhow::Ok(client.request_version(()).await?.into_inner().version)

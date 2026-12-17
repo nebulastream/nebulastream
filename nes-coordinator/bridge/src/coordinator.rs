@@ -40,11 +40,11 @@ pub(crate) mod ffi {
     // Shared structs, which are made available to both C++ and Rust.
     // They may be shared by value across the FFI boundary.
 
-    /// Where the workers of the coordinator run.
+    /// Whether this frontend can start workers in the coordinator process.
     enum WorkerMode {
-        /// In the process of the coordinator, which starts one for each worker of the catalog.
+        /// Allow embedded and remote workers.
         Embedded,
-        /// In separate processes, and the coordinator reaches them over gRPC.
+        /// Allow only remote workers.
         Remote,
     }
 

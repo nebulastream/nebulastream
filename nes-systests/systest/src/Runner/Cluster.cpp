@@ -68,8 +68,11 @@ std::string createWorkerStatement(const TopologyWorker& worker)
     {
         throw TestException("invalid worker name '{}'", worker.name);
     }
-    std::vector options{
-        fmt::format("{} AS HOST", Sql::stringLiteral(worker.host)), fmt::format("{} AS DATA", Sql::stringLiteral(worker.dataAddress))};
+    std::vector options{fmt::format("{} AS DATA", Sql::stringLiteral(worker.dataAddress))};
+    if (worker.host)
+    {
+        options.push_back(fmt::format("{} AS HOST", Sql::stringLiteral(*worker.host)));
+    }
     if (worker.maxOperators.has_value())
     {
         options.push_back(fmt::format("{} AS MAX_OPERATORS", *worker.maxOperators));
@@ -110,6 +113,10 @@ Cluster::Cluster(const Config& config, const ConfigurationOverride& overrides) :
     for (const auto& worker : config.topology.workers)
     {
         auto configured = worker;
+        if (embedded)
+        {
+            configured.host.reset();
+        }
         configured.config = embedded ? mergeConfigLayers({{.name = "topology", .literals = worker.config},
                                                           {.name = "run configuration", .literals = config.workerConfig},
                                                           {.name = "test file", .literals = testFileConfig}})
