@@ -75,6 +75,11 @@ constexpr uint64_t MAX_NUM_UNIQUE = 50000;
 constexpr uint64_t MIN_TOTAL_MULTIPLIER = 1;
 constexpr uint64_t MAX_TOTAL_MULTIPLIER = 20;
 
+/// Smaller upper bounds (at most 20k total keys) for the Nautilus interpreter to keep test runtime reasonable;
+/// large input sizes are already covered by the compiled property test.
+constexpr uint64_t MAX_NUM_UNIQUE_INTERPRETER = 5000;
+constexpr uint64_t MAX_TOTAL_MULTIPLIER_INTERPRETER = 4;
+
 /// Extreme sizing inputs bracketing the collision spectrum. The no-false-negative invariant must hold at all
 /// three; the FP-rate bound needs no special casing because it derives from the actual sizing.
 /// Not constexpr: the validating constructor is not a constant expression.
@@ -162,8 +167,11 @@ void insertAndCheckProperty(EngineMode mode)
 {
     const auto numKeysForSizing = *rc::gen::inRange<uint64_t>(MIN_NUM_KEYS_SIZING, MAX_NUM_KEYS_SIZING + 1);
     const auto fpRate = *genFpRate();
-    const auto numUnique = *rc::gen::inRange<uint64_t>(MIN_NUM_UNIQUE, MAX_NUM_UNIQUE + 1);
-    const auto totalMultiplier = *rc::gen::inRange<uint64_t>(MIN_TOTAL_MULTIPLIER, MAX_TOTAL_MULTIPLIER + 1);
+    const bool interpreter = mode == EngineMode::Interpreter;
+    const auto maxNumUnique = interpreter ? MAX_NUM_UNIQUE_INTERPRETER : MAX_NUM_UNIQUE;
+    const auto maxTotalMultiplier = interpreter ? MAX_TOTAL_MULTIPLIER_INTERPRETER : MAX_TOTAL_MULTIPLIER;
+    const auto numUnique = *rc::gen::inRange<uint64_t>(MIN_NUM_UNIQUE, maxNumUnique + 1);
+    const auto totalMultiplier = *rc::gen::inRange<uint64_t>(MIN_TOTAL_MULTIPLIER, maxTotalMultiplier + 1);
     const auto numTotal = numUnique * totalMultiplier;
     const auto seed = *rc::gen::noShrink(rc::gen::arbitrary<uint64_t>());
     const auto bfParams = drawBloomFilterParams(numKeysForSizing, fpRate);
