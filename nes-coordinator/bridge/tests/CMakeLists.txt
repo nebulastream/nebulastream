@@ -12,3 +12,6 @@
 
 add_nes_unit_test(distributed-planning-test DistributedPlanningTest.cpp)
 target_link_libraries(distributed-planning-test nes-coordinator-bridge)
+
+add_nes_unit_test(single-node-worker-lifecycle-test SingleNodeWorkerLifecycleTest.cpp)
+target_link_libraries(single-node-worker-lifecycle-test nes-coordinator-bridge)
