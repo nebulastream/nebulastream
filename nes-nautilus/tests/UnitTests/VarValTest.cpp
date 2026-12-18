@@ -474,6 +474,137 @@ TEST_F(VarValTest, nullPropagationArithmetic)
     EXPECT_TRUE(static_cast<bool>(resultDiv2.isNull()));
 }
 
+namespace
+{
+template <typename FloatT>
+VarVal notNullFloat(const FloatT value)
+{
+    return VarVal{nautilus::val<FloatT>(value)};
+}
+
+template <typename FloatT>
+VarVal nullableFloat(const FloatT value, const bool isNull)
+{
+    return VarVal{nautilus::val<FloatT>(value), true, nautilus::val<bool>{isNull}};
+}
+
+nautilus::val<int32_t> asInt32(const VarVal& value)
+{
+    return value.getRawValueAs<nautilus::val<int32_t>>();
+}
+
+nautilus::val<int64_t> asInt64(const VarVal& value)
+{
+    return value.getRawValueAs<nautilus::val<int64_t>>();
+}
+
+nautilus::val<uint64_t> asUInt64(const VarVal& value)
+{
+    return value.getRawValueAs<nautilus::val<uint64_t>>();
+}
+}
+
+TEST_F(VarValTest, floatToIntegerCastTruncatesTowardsZero)
+{
+    const auto castInt32 = [](const double value) { return notNullFloat(value).castToType(DataType::Type::INT32); };
+
+    EXPECT_EQ(asInt32(castInt32(1.9)), 1);
+    EXPECT_EQ(asInt32(castInt32(-1.9)), -1);
+    EXPECT_EQ(asInt32(castInt32(2147483647.0)), std::numeric_limits<int32_t>::max());
+    EXPECT_EQ(asInt32(castInt32(-2147483648.0)), std::numeric_limits<int32_t>::min());
+    EXPECT_EQ(asInt32(notNullFloat(1.9F).castToType(DataType::Type::INT32)), 1);
+    EXPECT_EQ(asInt32(notNullFloat(-1.9F).castToType(DataType::Type::INT32)), -1);
+    EXPECT_EQ(asInt32(VarVal{nautilus::val<int64_t>(5)}.castToType(DataType::Type::INT32)), 5);
+}
+
+TEST_F(VarValTest, floatToIntegerCastKeepsValuesAtTheBoundaries)
+{
+    EXPECT_EQ(asInt32(notNullFloat(127.9).castToType(DataType::Type::INT32)), 127);
+    EXPECT_EQ(asInt32(notNullFloat(-2147483648.9).castToType(DataType::Type::INT32)), std::numeric_limits<int32_t>::min());
+    EXPECT_EQ(asInt32(notNullFloat(2147483647.9).castToType(DataType::Type::INT32)), std::numeric_limits<int32_t>::max());
+    EXPECT_EQ(asInt64(notNullFloat(4611686018427387904.0).castToType(DataType::Type::INT64)), 4611686018427387904LL);
+    EXPECT_EQ(asInt64(notNullFloat(-9223372036854775808.0).castToType(DataType::Type::INT64)), std::numeric_limits<int64_t>::min());
+    EXPECT_EQ(asUInt64(notNullFloat(1e19).castToType(DataType::Type::UINT64)), 10000000000000000000ULL);
+    EXPECT_EQ(notNullFloat(127.9).castToType(DataType::Type::INT8).getRawValueAs<nautilus::val<int8_t>>(), int8_t{127});
+    EXPECT_EQ(notNullFloat(255.9).castToType(DataType::Type::UINT8).getRawValueAs<nautilus::val<uint8_t>>(), uint8_t{255});
+}
+
+TEST_F(VarValTest, floatToUnsignedIntegerCastAcceptsZeroAndNegativeFractions)
+{
+    EXPECT_EQ(asUInt64(notNullFloat(0.0).castToType(DataType::Type::UINT64)), uint64_t{0});
+    EXPECT_EQ(asUInt64(notNullFloat(-0.0).castToType(DataType::Type::UINT64)), uint64_t{0});
+    EXPECT_EQ(asUInt64(notNullFloat(-0.9).castToType(DataType::Type::UINT64)), uint64_t{0});
+    EXPECT_EQ(notNullFloat(0.0).castToType(DataType::Type::UINT8).getRawValueAs<nautilus::val<uint8_t>>(), uint8_t{0});
+}
+
+TEST_F(VarValTest, floatToIntegerCastNotNullThrowsForNaN)
+{
+    constexpr auto nan = std::numeric_limits<double>::quiet_NaN();
+    constexpr auto floatNan = std::numeric_limits<float>::quiet_NaN();
+
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(notNullFloat(nan).castToType(DataType::Type::INT32)), ErrorCode::ArithmeticalError);
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(notNullFloat(floatNan).castToType(DataType::Type::INT64)), ErrorCode::ArithmeticalError);
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(notNullFloat(nan).castToType(DataType::Type::UINT32)), ErrorCode::ArithmeticalError);
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(notNullFloat(nan).castToType(DataType::Type::CHAR)), ErrorCode::ArithmeticalError);
+}
+
+TEST_F(VarValTest, floatToIntegerCastNotNullThrowsForInfinity)
+{
+    constexpr auto infinity = std::numeric_limits<double>::infinity();
+
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(notNullFloat(infinity).castToType(DataType::Type::INT32)), ErrorCode::ArithmeticalError);
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(notNullFloat(-infinity).castToType(DataType::Type::INT32)), ErrorCode::ArithmeticalError);
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(notNullFloat(infinity).castToType(DataType::Type::UINT64)), ErrorCode::ArithmeticalError);
+    ASSERT_EXCEPTION_ERRORCODE(
+        static_cast<void>(notNullFloat(std::numeric_limits<float>::infinity()).castToType(DataType::Type::INT64)),
+        ErrorCode::ArithmeticalError);
+}
+
+TEST_F(VarValTest, floatToIntegerCastNotNullThrowsForOutOfRangeValues)
+{
+    ASSERT_EXCEPTION_ERRORCODE(
+        static_cast<void>(notNullFloat(2147483648.0).castToType(DataType::Type::INT32)), ErrorCode::ArithmeticalError);
+    ASSERT_EXCEPTION_ERRORCODE(
+        static_cast<void>(notNullFloat(-2147483649.0).castToType(DataType::Type::INT32)), ErrorCode::ArithmeticalError);
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(notNullFloat(1e30F).castToType(DataType::Type::INT64)), ErrorCode::ArithmeticalError);
+    ASSERT_EXCEPTION_ERRORCODE(
+        static_cast<void>(notNullFloat(9223372036854775808.0).castToType(DataType::Type::INT64)), ErrorCode::ArithmeticalError);
+    ASSERT_EXCEPTION_ERRORCODE(
+        static_cast<void>(notNullFloat(18446744073709551616.0).castToType(DataType::Type::UINT64)), ErrorCode::ArithmeticalError);
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(notNullFloat(-1.0).castToType(DataType::Type::UINT8)), ErrorCode::ArithmeticalError);
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(notNullFloat(256.0).castToType(DataType::Type::UINT8)), ErrorCode::ArithmeticalError);
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(notNullFloat(128.0).castToType(DataType::Type::INT8)), ErrorCode::ArithmeticalError);
+}
+
+TEST_F(VarValTest, floatToIntegerCastNullableGivesNullForUnrepresentableValues)
+{
+    constexpr auto infinity = std::numeric_limits<double>::infinity();
+
+    for (const double value : {std::numeric_limits<double>::quiet_NaN(), infinity, -infinity, 2147483648.0, -2147483649.0})
+    {
+        const auto result = nullableFloat(value, false).castToType(DataType::Type::INT32);
+        EXPECT_TRUE(result.isNullable()) << value;
+        EXPECT_TRUE(static_cast<bool>(result.isNull())) << value;
+    }
+    const auto floatNan = nullableFloat(std::numeric_limits<float>::quiet_NaN(), false).castToType(DataType::Type::INT64);
+    EXPECT_TRUE(static_cast<bool>(floatNan.isNull()));
+}
+
+TEST_F(VarValTest, floatToIntegerCastNullableKeepsRepresentableValues)
+{
+    const auto result = nullableFloat(-1.9, false).castToType(DataType::Type::INT32);
+    EXPECT_FALSE(static_cast<bool>(result.isNull()));
+    EXPECT_EQ(asInt32(result), -1);
+}
+
+TEST_F(VarValTest, floatToIntegerCastDoesNotThrowForNullInput)
+{
+    /// A NULL input carries arbitrary bits, which may be NaN.
+    const auto nullNan = nullableFloat(std::numeric_limits<double>::quiet_NaN(), true).castToType(DataType::Type::INT32);
+    EXPECT_TRUE(static_cast<bool>(nullNan.isNull()));
+    EXPECT_TRUE(static_cast<bool>(nullableFloat(1.0, true).castToType(DataType::Type::INT32).isNull()));
+}
+
 TEST_F(VarValTest, nullPropagationComparison)
 {
     const VarVal nullVal{nautilus::val<int32_t>(0), true, nautilus::val<bool>{true}};
