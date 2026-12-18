@@ -39,6 +39,45 @@ For additional Git worktrees (for example under `/worktrees/<name>`), run:
 /usr/local/bin/nes-setup-cmake-presets.sh /worktrees/<name>
 ```
 
+# Bazel overlay and Buildbarn SSH tunnel
+
+On the Bazel devcontainer branch (`lr/devcontainer-bazel`), the image ships
+Bazelisk (`bazel`) and the CLion `Bazel for CLion` (`clwb`) plugin. Container
+creation and startup run `setup-bazel.sh` (`/usr/local/bin/nes-setup-bazel.sh`),
+which:
+
+- installs the untracked Bazel overlay from `origin/ls/bazel-main` via
+  `nes-bazel-overlay install` (hiding overlay paths per worktree via
+  `core.excludesFile`);
+- writes an untracked `user.bazelrc` pointing `--config=remote` at
+  `grpc://127.0.0.1:8980` (`BLAKE3` digests, `/tmp/bazel` RAM-backed output root,
+  and remote disk cache disabled);
+- writes an untracked `.bazelproject` with `--config=remote` on `build_flags`,
+  `sync_flags`, and `test_flags` so CLion delegates builds and tests to
+  Buildbarn;
+- installs the `nes-bazel` and `nes-build` skills into user-level agent directories
+  so they remain available after switching branches.
+
+Buildbarn port forwarding (`127.0.0.1:{8980,8081,8082}`) uses:
+
+```sh
+ssh -N -J larose-ldap@sr630-wn-a-01.dima.tu-berlin.de \
+  -L 8980:127.0.0.1:8980 -L 8081:127.0.0.1:8081 -L 8082:127.0.0.1:8082 \
+  bbtunnel@sr630-wn-a-31.dima.tu-berlin.de
+```
+
+Inspect or manage the tunnel inside the container with:
+
+```sh
+nes-bazel-tunnel status
+nes-bazel-tunnel ensure
+```
+
+On `cloud-40`, the provider's host-side tunnel service binds `127.0.0.1:{8980,8081,8082}`
+directly inside the container's network namespace using a dedicated host-only key,
+so neither local-PC tunneling nor exposing the private key inside the container
+is required.
+
 # Antigravity terminal agent
 
 The thin image installs Google's native [Antigravity CLI](https://antigravity.google/cli)
