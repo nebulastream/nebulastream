@@ -82,8 +82,7 @@ const DataType nullableBytes{DataType::Type::VARSIZED, DataType::NULLABLE::IS_NU
 
 /// NOLINTEND(bugprone-throwing-static-initialization)
 
-/// This deliberately ordinary logical node has no async base class. It owns one named LogicalFunction
-/// and exercises the same inference/reorder/reflection contract as a plugin logical operator.
+/// Distinct result types let the tests detect when a call reads the wrong output.
 /// NOLINTNEXTLINE(misc-multiple-inheritance) AsynchronousOperator is a marker mixin alongside ManagedByOperator.
 class TestMultiLogicalOperator final : public Reorderer, public ManagedByOperator, public AsynchronousOperator
 {
@@ -382,6 +381,7 @@ TEST(AsyncMultiOutputDecompositionTest, LowersNamedMultiResultTypesAndPreservesL
     EXPECT_EQ(config.calls.getCalls().front()->getResultTypes(), (std::vector<DataType>{seed.getDataType(), character, nullableBytes}));
     EXPECT_EQ(std::get<InputFieldReference>(native->getValue().getSource()).getDataType(), seed.getDataType());
     ASSERT_EQ(config.calls.getOutputs().size(), 4);
+    ASSERT_EQ(lowered.getRootOperators().size(), 2);
     const auto handoffSink = lowered.getRootOperators().front().getAs<SinkLogicalOperator>();
     ASSERT_TRUE(handoffSink->getChild().tryGetAs<SourceDescriptorLogicalOperator>().has_value());
     EXPECT_EQ(
@@ -390,15 +390,40 @@ TEST(AsyncMultiOutputDecompositionTest, LowersNamedMultiResultTypesAndPreservesL
     EXPECT_EQ(lowered.getRootOperators().back().getAs<SinkLogicalOperator>()->getChild(), sources.front());
     const auto sinkDescriptor = handoffSink->getSinkDescriptor();
     ASSERT_TRUE(sinkDescriptor.has_value());
-    if (!sinkDescriptor)
-    {
-        return;
-    }
     const auto sinkSchema = std::get<std::shared_ptr<const Schema<UnqualifiedUnboundField, Ordered>>>(sinkDescriptor->getSchema());
     ASSERT_NE(sinkSchema, nullptr);
     EXPECT_EQ(*sinkSchema, config.calls.getInputSchema());
     EXPECT_EQ(sinkSchema->size(), 1);
     EXPECT_EQ(sources.front()->getSourceDescriptor().getSchema().size(), 4);
+}
+
+TEST(AsyncMultiOutputDecompositionTest, FusedCallReadsTheRenamedThirdResult)
+{
+    registerNative();
+    OptimizerTestUtils utils;
+    const auto source = withPlacement(utils.createSource("input", std::vector<std::string>{"seed"}));
+    const auto seed = source.getOutputSchema().getFieldByName(Identifier::parse("seed")).value();
+    const auto first = withPlacement(TestMultiLogicalOperator::create(source, FieldAccessLogicalFunction{seed}));
+    const auto third = first.getOutputSchema().getFieldByName(Identifier::parse("OUT2")).value();
+    const auto alias = withPlacement(
+        ProjectionLogicalOperator::create(
+            first, {{Identifier::parse("payload"), FieldAccessLogicalFunction{third}}}, ProjectionLogicalOperator::Asterisk{false}));
+    const auto payload = alias.getOutputSchema().getFieldByName(Identifier::parse("payload")).value();
+    const auto second = withPlacement(TestMultiLogicalOperator::create(alias, FieldAccessLogicalFunction{payload}));
+    const auto outputOrder = second.getTraitSet().get<FieldOrderingTrait>()->getOrderedFields();
+    const auto plan = utils.createPlan(utils.createSink(second, "output", outputOrder));
+    const AsyncOperatorDecompositionRule rule{
+        QueryOptimizerAsyncConfiguration{std::nullopt, std::nullopt}, OptimizerTestUtils::createCatalog()};
+
+    const auto lowered = rule.apply(plan);
+    const auto sources = asyncSources(lowered);
+    ASSERT_EQ(sources.size(), 1);
+    const auto& config = sources.front()->getSourceDescriptor().getPluginData().getAs<AsyncSourceConfig>();
+    const auto& calls = config.calls.getCalls();
+    ASSERT_EQ(calls.size(), 2);
+    ASSERT_EQ(calls.back()->getDependencies().size(), 1);
+    const auto consumer = calls.back()->getAsyncOperator().getAs<NativeTestMulti>();
+    EXPECT_EQ(consumer->getValue().getDataType(), nullableBytes);
 }
 
 TEST(AsyncMultiOutputDecompositionTest, KeepsDiscardedMultiOutputInvocationAliveWhenOutputNamesAreReused)
@@ -425,7 +450,7 @@ TEST(AsyncMultiOutputDecompositionTest, KeepsDiscardedMultiOutputInvocationAlive
     const auto sources = asyncSources(lowered);
     ASSERT_EQ(sources.size(), 1);
     const auto& graph = sources.front()->getSourceDescriptor().getPluginData().getAs<AsyncSourceConfig>().calls;
-    EXPECT_EQ(graph.getCalls().size(), 2);
+    ASSERT_EQ(graph.getCalls().size(), 2);
     EXPECT_EQ(graph.getRequiredCalls().size(), 2);
     EXPECT_NE(graph.getCalls()[0], graph.getCalls()[1]);
     EXPECT_TRUE(graph.getCalls()[0]->getDependencies().empty());
