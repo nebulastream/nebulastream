@@ -17,20 +17,22 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <map>
 #include <optional>
+#include <queue>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 #include <Identifiers/Identifiers.hpp>
-#include <Iterators/BFSIterator.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
+#include <Rules/PlanVisitor.hpp>
 #include <Traits/PlacementTrait.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Overloaded.hpp>
@@ -61,21 +63,48 @@ size_t operatorCapacityDemand(const LogicalOperator& op)
     return 1;
 }
 
-LogicalOperator addPlacementTrait(const LogicalOperator& op, const std::unordered_map<OperatorId, Host>& placement)
+std::vector<LogicalOperator> collectOperators(std::span<const LogicalOperator> roots)
 {
-    auto oldTraitSet = op.getTraitSet();
-    /// USED_IN_DEBUG suppresses "unused variable" warnings when NO_ASSERT is defined.
-    /// addedTrait is only referenced by the INVARIANT below; when NO_ASSERT is active,
-    /// INVARIANT becomes a no-op, making addedTrait unreferenced — hence [[maybe_unused]].
-    USED_IN_DEBUG auto addedTrait = oldTraitSet.tryInsert(PlacementTrait(placement.at(op.getId())));
-    INVARIANT(addedTrait, "There should not have been a placement trait");
+    std::vector<LogicalOperator> operators;
+    std::unordered_set<LogicalOperator> visited;
+    std::queue<LogicalOperator> queue;
+    for (const auto& root : roots)
+    {
+        if (visited.insert(root).second)
+        {
+            queue.push(root);
+        }
+    }
+    while (!queue.empty())
+    {
+        auto current = std::move(queue.front());
+        queue.pop();
+        for (const auto& child : current.getChildren())
+        {
+            if (visited.insert(child).second)
+            {
+                queue.push(child);
+            }
+        }
+        operators.push_back(std::move(current));
+    }
+    return operators;
+}
 
-    return op.withTraitSet(oldTraitSet)
-        .withChildren(
-            op.getChildren()
-            | std::views::transform(
-                [&placement](const LogicalOperator& child) -> LogicalOperator { return addPlacementTrait(child, placement); })
-            | std::ranges::to<std::vector>());
+LogicalPlan addPlacementTrait(LogicalPlan plan, const std::unordered_map<LogicalOperator, Host>& placement)
+{
+    PlanVisitor<> visitor{
+        [&placement](const LogicalOperator& op, std::vector<LogicalOperator> children) -> PlanVisitor<>::UpResult
+        {
+            auto oldTraitSet = op.getTraitSet();
+            /// USED_IN_DEBUG suppresses "unused variable" warnings when NO_ASSERT is defined.
+            /// addedTrait is only referenced by the INVARIANT below; when NO_ASSERT is active,
+            /// INVARIANT becomes a no-op, making addedTrait unreferenced — hence [[maybe_unused]].
+            USED_IN_DEBUG auto addedTrait = oldTraitSet.tryInsert(PlacementTrait(placement.at(op)));
+            INVARIANT(addedTrait, "There should not have been a placement trait");
+            return op.withTraitSet(std::move(oldTraitSet)).withChildren(std::move(children));
+        }};
+    return visitor.apply(std::move(plan));
 }
 
 constexpr auto MODEL_STATUS_STRINGS = std::to_array<std::string_view>(
@@ -124,28 +153,30 @@ constexpr void checkError(HighsInt status, void* highs)
     INVARIANT(status == kHighsStatusOk, "Highs returned an unexpected status: {}", status);
 }
 
-void validatePlan(const NetworkTopology& topology, const LogicalPlan& plan)
+void validatePlan(const NetworkTopology& topology, std::span<const LogicalOperator> operators)
 {
     std::vector<std::string> errors;
-    for (const auto& sourceOperator : getOperatorByType<SourceDescriptorLogicalOperator>(plan))
+    for (const auto& op : operators)
     {
-        if (auto placement = sourceOperator->getSourceDescriptor().getHost(); !topology.contains(placement))
+        if (auto sourceOperator = op.tryGetAs<SourceDescriptorLogicalOperator>())
         {
-            errors.emplace_back(
-                fmt::format("{} was placed on non-existing worker '{}'", sourceOperator.explain(ExplainVerbosity::Short), placement));
-        }
-    }
-
-
-    for (const auto& sinkOperator : getOperatorByType<SinkLogicalOperator>(plan))
-    {
-        const auto& sinkDescriptorOpt = sinkOperator->getSinkDescriptor();
-        if (sinkDescriptorOpt.has_value())
-        {
-            if (auto placement = sinkDescriptorOpt->getHost(); !topology.contains(placement))
+            if (auto placement = sourceOperator->get().getSourceDescriptor().getHost(); !topology.contains(placement))
             {
                 errors.emplace_back(
-                    fmt::format("{} was placed on non-existing worker '{}'", sinkOperator.explain(ExplainVerbosity::Short), placement));
+                    fmt::format("{} was placed on non-existing worker '{}'", sourceOperator->explain(ExplainVerbosity::Short), placement));
+            }
+        }
+        if (auto sinkOperator = op.tryGetAs<SinkLogicalOperator>())
+        {
+            const auto& sinkDescriptorOpt = sinkOperator->get().getSinkDescriptor();
+            if (sinkDescriptorOpt.has_value())
+            {
+                if (auto placement = sinkDescriptorOpt->getHost(); !topology.contains(placement))
+                {
+                    errors.emplace_back(
+                        fmt::format(
+                            "{} was placed on non-existing worker '{}'", sinkOperator->explain(ExplainVerbosity::Short), placement));
+                }
             }
         }
     }
@@ -156,23 +187,29 @@ void validatePlan(const NetworkTopology& topology, const LogicalPlan& plan)
     }
 }
 
-/// Verify that every source can reach the sink via the network topology.
+/// Verify that every source can reach its root sink(s) via the network topology.
 /// This check runs before the ILP solver so that missing paths produce a clear error
 /// instead of a generic "placement is not possible" from the solver.
 void validateConnectivity(const NetworkTopology& topology, const LogicalPlan& plan)
 {
-    auto sinkOperator = plan.getRootOperators().front().getAs<SinkLogicalOperator>().get();
-    const auto& sinkDescriptorOpt = sinkOperator.getSinkDescriptor();
-    INVARIANT(sinkDescriptorOpt, "BUG: sink operator must have a sink descriptor");
-    auto sinkHost = sinkDescriptorOpt->getHost();
-
     std::vector<std::string> errors;
-    for (const auto& sourceOperator : getOperatorByType<SourceDescriptorLogicalOperator>(plan))
+    for (const auto& root : plan.getRootOperators())
     {
-        auto sourceHost = sourceOperator->getSourceDescriptor().getHost();
-        if (!topology.hasPath(sourceHost, sinkHost))
+        auto sinkOperator = root.getAs<SinkLogicalOperator>().get();
+        const auto& sinkDescriptorOpt = sinkOperator.getSinkDescriptor();
+        INVARIANT(sinkDescriptorOpt, "BUG: sink operator must have a sink descriptor");
+        auto sinkHost = sinkDescriptorOpt->getHost();
+
+        for (const auto& op : collectOperators(std::span{&root, 1}))
         {
-            errors.emplace_back(fmt::format("No path from source worker '{}' to sink worker '{}'", sourceHost, sinkHost));
+            if (auto sourceOperator = op.tryGetAs<SourceDescriptorLogicalOperator>())
+            {
+                auto sourceHost = sourceOperator->get().getSourceDescriptor().getHost();
+                if (!topology.hasPath(sourceHost, sinkHost))
+                {
+                    errors.emplace_back(fmt::format("No path from source worker '{}' to sink worker '{}'", sourceHost, sinkHost));
+                }
+            }
         }
     }
 
@@ -186,8 +223,8 @@ void validateConnectivity(const NetworkTopology& topology, const LogicalPlan& pl
 struct PlacementModel
 {
     void* highs;
-    std::map<std::pair<OperatorId, Host>, int> operatorPlacementMatrix;
-    std::vector<std::pair<OperatorId, Host>> reverseIndex;
+    std::unordered_map<LogicalOperator, std::unordered_map<Host, int>> operatorPlacementMatrix;
+    std::vector<std::pair<LogicalOperator, Host>> reverseIndex;
 };
 
 /// Create HiGHS instance with solver options
@@ -225,36 +262,38 @@ PlacementModel createPlacementModel()
 ///
 /// operatorPlacementMatrix maps from (operator, node) to column index.
 /// If an operator o is placed on a node n then placementMatrix[o][n] = true
-void addPlacementVariables(PlacementModel& model, const LogicalPlan& logicalPlan, const NetworkTopology& topology)
+void addPlacementVariables(PlacementModel& model, std::span<const LogicalOperator> operators, const NetworkTopology& topology)
 {
-    for (const LogicalOperator& op : BFSRange(logicalPlan.getRootOperators().front()))
+    for (const LogicalOperator& op : operators)
     {
+        auto& nodeIndices = model.operatorPlacementMatrix[op];
         for (const Host& node : topology | std::views::keys)
         {
             auto index = static_cast<int>(model.reverseIndex.size());
-            model.operatorPlacementMatrix[{op.getId(), node}] = index;
+            nodeIndices[node] = index;
             /// By default we allow placement on every node. we allow values from (0,1) and limit the solution to integers which gives us
             /// exactly {0,1}. Thus if a variable is set to 0 `op` is not placed on `node` and vice versa.
             checkError(Highs_addCol(model.highs, index, 0, 1, 0, nullptr, nullptr), model.highs);
             checkError(Highs_changeColIntegrality(model.highs, index, kHighsVarTypeInteger), model.highs);
-            model.reverseIndex.emplace_back(op.getId(), node);
+            model.reverseIndex.emplace_back(op, node);
         }
     }
 }
 
 /// Constraint: Each operator assigned to exactly one node
-void addExactlyOneNodeConstraint(PlacementModel& model, const LogicalPlan& logicalPlan, const NetworkTopology& topology)
+void addExactlyOneNodeConstraint(PlacementModel& model, std::span<const LogicalOperator> operators, const NetworkTopology& topology)
 {
-    for (const LogicalOperator& op : BFSRange(logicalPlan.getRootOperators().front()))
+    for (const LogicalOperator& op : operators)
     {
         std::vector<int> index;
         std::vector<double> value;
         index.reserve(topology.size());
         value.reserve(topology.size());
 
+        const auto& nodeIndices = model.operatorPlacementMatrix.at(op);
         for (const Host& nodeId : topology | std::views::keys)
         {
-            index.push_back(model.operatorPlacementMatrix.at({op.getId(), nodeId}));
+            index.push_back(nodeIndices.at(nodeId));
             value.push_back(1.0);
         }
         checkError(Highs_addRow(model.highs, 1.0, 1.0, static_cast<HighsInt>(index.size()), index.data(), value.data()), model.highs);
@@ -262,7 +301,7 @@ void addExactlyOneNodeConstraint(PlacementModel& model, const LogicalPlan& logic
 }
 
 /// Constraint: Node capacity limits
-void addCapacityConstraints(PlacementModel& model, const LogicalPlan& logicalPlan, const PlacementTopology& placementTopology)
+void addCapacityConstraints(PlacementModel& model, std::span<const LogicalOperator> operators, const PlacementTopology& placementTopology)
 {
     for (const auto& nodeId : placementTopology.graph | std::views::keys)
     {
@@ -273,9 +312,9 @@ void addCapacityConstraints(PlacementModel& model, const LogicalPlan& logicalPla
                 {
                     std::vector<int> index;
                     std::vector<double> value;
-                    for (const LogicalOperator& op : BFSRange(logicalPlan.getRootOperators().front()))
+                    for (const LogicalOperator& op : operators)
                     {
-                        index.push_back(model.operatorPlacementMatrix.at({op.getId(), nodeId}));
+                        index.push_back(model.operatorPlacementMatrix.at(op).at(nodeId));
                         value.push_back(static_cast<double>(operatorCapacityDemand(op)));
                     }
                     checkError(
@@ -293,36 +332,38 @@ void addCapacityConstraints(PlacementModel& model, const LogicalPlan& logicalPla
 }
 
 /// Constraint: Fix source operators to their host nodes
-void addSourcePlacementConstraints(PlacementModel& model, const LogicalPlan& logicalPlan)
+void addSourcePlacementConstraints(PlacementModel& model, std::span<const LogicalOperator> operators)
 {
-    for (const LogicalOperator& op : BFSRange(logicalPlan.getRootOperators().front()))
+    for (const LogicalOperator& op : operators)
     {
         if (auto sourceOperator = op.tryGetAs<SourceDescriptorLogicalOperator>())
         {
             auto placement = sourceOperator->get().getSourceDescriptor().getHost();
-            const size_t var = model.operatorPlacementMatrix.at({op.getId(), placement});
+            const size_t var = model.operatorPlacementMatrix.at(op).at(placement);
             checkError(Highs_changeColBounds(model.highs, static_cast<HighsInt>(var), 1.0, 1.0), model.highs);
         }
     }
 }
 
-/// Constraint: Fix sink operator to its host node
+/// Constraint: Fix sink operators to their host nodes
 void addSinkPlacementConstraint(PlacementModel& model, const LogicalPlan& logicalPlan)
 {
-    auto rootOperatorId = logicalPlan.getRootOperators().front().getId();
-    auto sinkOperator = logicalPlan.getRootOperators().front().getAs<SinkLogicalOperator>().get();
-    const auto& sinkDescriptorOpt = sinkOperator.getSinkDescriptor();
-    INVARIANT(sinkDescriptorOpt, "BUG: sink operator must have a sink descriptor");
-    auto sinkPlacement = sinkDescriptorOpt->getHost();
+    for (const auto& root : logicalPlan.getRootOperators())
+    {
+        auto sinkOperator = root.getAs<SinkLogicalOperator>().get();
+        const auto& sinkDescriptorOpt = sinkOperator.getSinkDescriptor();
+        INVARIANT(sinkDescriptorOpt, "BUG: sink operator must have a sink descriptor");
+        auto sinkPlacement = sinkDescriptorOpt->getHost();
 
-    const auto sinkVar = model.operatorPlacementMatrix.at({rootOperatorId, sinkPlacement});
-    checkError(Highs_changeColBounds(model.highs, sinkVar, 1.0, 1.0), model.highs);
+        const auto sinkVar = model.operatorPlacementMatrix.at(root).at(sinkPlacement);
+        checkError(Highs_changeColBounds(model.highs, sinkVar, 1.0, 1.0), model.highs);
+    }
 }
 
 /// Constraint: Parent-child placement must respect network connectivity
-void addConnectivityConstraints(PlacementModel& model, const LogicalPlan& logicalPlan, const NetworkTopology& topology)
+void addConnectivityConstraints(PlacementModel& model, std::span<const LogicalOperator> operators, const NetworkTopology& topology)
 {
-    for (const LogicalOperator& op : BFSRange(logicalPlan.getRootOperators().front()))
+    for (const LogicalOperator& op : operators)
     {
         for (const LogicalOperator& child : op.getChildren())
         {
@@ -334,8 +375,7 @@ void addConnectivityConstraints(PlacementModel& model, const LogicalPlan& logica
                     {
                         /// Cannot place parent at n1 and child at n2 if no path
                         std::array<int, 2> index{
-                            model.operatorPlacementMatrix.at({op.getId(), nodeId1}),
-                            model.operatorPlacementMatrix.at({child.getId(), nodeId2})};
+                            model.operatorPlacementMatrix.at(op).at(nodeId1), model.operatorPlacementMatrix.at(child).at(nodeId2)};
                         std::array values{1.0, 1.0};
                         checkError(Highs_addRow(model.highs, 0, 1.0, index.size(), index.data(), values.data()), model.highs);
                     }
@@ -346,14 +386,15 @@ void addConnectivityConstraints(PlacementModel& model, const LogicalPlan& logica
 }
 
 /// Objective: minimize the sum of distances for all operator placements to their descendant sources
-void addDistanceObjective(PlacementModel& model, const LogicalPlan& logicalPlan, const NetworkTopology& topology)
+void addDistanceObjective(PlacementModel& model, std::span<const LogicalOperator> operators, const NetworkTopology& topology)
 {
-    for (const LogicalOperator& op : BFSRange(logicalPlan.getRootOperators().front()))
+    for (const LogicalOperator& op : operators)
     {
+        const auto descendants = collectOperators(std::span{&op, 1});
         for (const auto& nodeId : topology | std::views::keys)
         {
             double distanceFromSource = 0;
-            for (const auto& child : BFSRange(op))
+            for (const auto& child : descendants)
             {
                 if (auto sourceOp = child.tryGetAs<SourceDescriptorLogicalOperator>())
                 {
@@ -368,14 +409,14 @@ void addDistanceObjective(PlacementModel& model, const LogicalPlan& logicalPlan,
                 }
             }
 
-            const auto var = model.operatorPlacementMatrix.at({op.getId(), nodeId});
+            const auto var = model.operatorPlacementMatrix.at(op).at(nodeId);
             checkError(Highs_changeColCost(model.highs, var, distanceFromSource), model.highs);
         }
     }
 }
 
 /// Run the solver and extract the placement result
-std::optional<std::unordered_map<OperatorId, Host>> extractPlacement(PlacementModel& model)
+std::optional<std::unordered_map<LogicalOperator, Host>> extractPlacement(PlacementModel& model)
 {
     checkError(Highs_run(model.highs), model.highs);
 
@@ -389,7 +430,7 @@ std::optional<std::unordered_map<OperatorId, Host>> extractPlacement(PlacementMo
         checkError(Highs_getSolution(model.highs, solution.data(), nullptr, nullptr, nullptr), model.highs);
         auto placement = std::views::zip(model.reverseIndex, solution)
             | std::views::filter([](const auto& placementAndSolution) { return std::get<1>(placementAndSolution) == 1.0; })
-            | std::views::keys | std::ranges::to<std::unordered_map<OperatorId, Host>>();
+            | std::views::keys | std::ranges::to<std::unordered_map<LogicalOperator, Host>>();
 
         if (modelStatus == kHighsModelStatusTimeLimit || modelStatus == kHighsModelStatusInterrupt)
         {
@@ -401,8 +442,8 @@ std::optional<std::unordered_map<OperatorId, Host>> extractPlacement(PlacementMo
     return std::nullopt;
 }
 
-std::optional<std::unordered_map<OperatorId, Host>>
-solvePlacement(const LogicalPlan& logicalPlan, const PlacementTopology& placementTopology)
+std::optional<std::unordered_map<LogicalOperator, Host>>
+solvePlacement(const LogicalPlan& logicalPlan, std::span<const LogicalOperator> operators, const PlacementTopology& placementTopology)
 {
     const auto& topology = placementTopology.graph;
     auto model = createPlacementModel();
@@ -411,13 +452,13 @@ solvePlacement(const LogicalPlan& logicalPlan, const PlacementTopology& placemen
         Highs_destroy(model.highs);
     };
 
-    addPlacementVariables(model, logicalPlan, topology);
-    addExactlyOneNodeConstraint(model, logicalPlan, topology);
-    addCapacityConstraints(model, logicalPlan, placementTopology);
-    addSourcePlacementConstraints(model, logicalPlan);
+    addPlacementVariables(model, operators, topology);
+    addExactlyOneNodeConstraint(model, operators, topology);
+    addCapacityConstraints(model, operators, placementTopology);
+    addSourcePlacementConstraints(model, operators);
     addSinkPlacementConstraint(model, logicalPlan);
-    addConnectivityConstraints(model, logicalPlan, topology);
-    addDistanceObjective(model, logicalPlan, topology);
+    addConnectivityConstraints(model, operators, topology);
+    addDistanceObjective(model, operators, topology);
     return extractPlacement(model);
 }
 }
@@ -425,16 +466,17 @@ solvePlacement(const LogicalPlan& logicalPlan, const PlacementTopology& placemen
 void BottomUpOperatorPlacer::apply(LogicalPlan& logicalPlan) const
 {
     const auto& placementTopology = topology.get();
-    validatePlan(placementTopology.graph, logicalPlan);
+    const auto operators = collectOperators(logicalPlan.getRootOperators());
+    validatePlan(placementTopology.graph, operators);
     validateConnectivity(placementTopology.graph, logicalPlan);
 
-    const auto placement = solvePlacement(logicalPlan, placementTopology);
+    const auto placement = solvePlacement(logicalPlan, operators, placementTopology);
 
     if (!placement)
     {
         throw PlacementFailure("Placement is not possible under the given capacity constraints");
     }
-    logicalPlan = LogicalPlan(logicalPlan.getQueryId(), {addPlacementTrait(logicalPlan.getRootOperators().front(), *placement)});
+    logicalPlan = addPlacementTrait(std::move(logicalPlan), *placement);
 }
 
 }

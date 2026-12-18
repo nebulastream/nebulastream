@@ -210,8 +210,8 @@ void addOutputFormattingEmit(
 }
 
 /// Returns the pipeline a sink must hang off when it is reached from a fan-out point whose pipeline is already
-/// closed with a native emit. That shared emit must stay native for the sibling consumers, so a native sink
-/// consumes those buffers directly while any other format gets its own formatting pipeline in between.
+/// closed with a native emit. That shared emit must stay native for the sibling consumers, so a native sink with
+/// matching field order consumes those buffers directly while a reordered or formatted sink gets an intermediate pipeline.
 std::shared_ptr<Pipeline> makeSinkPredecessorAfterFanOut(
     const std::shared_ptr<Pipeline>& currentPipeline,
     const PhysicalOperatorWrapper& sinkWrapper,
@@ -221,14 +221,21 @@ std::shared_ptr<Pipeline> makeSinkPredecessorAfterFanOut(
 {
     /// getDescriptor() returns by value: copy the formatter descriptor, do not bind a reference into the temporary
     const auto outputFormatterDescriptor = sink.getDescriptor().getOutputFormatterDescriptor();
-    if (outputFormatterDescriptor.isNative())
+    if (outputFormatterDescriptor.isNative() and sinkWrapper.getInputSchema() == sinkWrapper.getOutputSchema())
     {
         return currentPipeline;
     }
     const auto formattingPipeline = std::make_shared<Pipeline>(
         createScanOperator(*currentPipeline, sinkWrapper.getInputSchema(), sinkWrapper.getInputMemoryLayoutType(), configuredBufferSize));
     currentPipeline->addSuccessor(formattingPipeline, currentPipeline);
-    addOutputFormattingEmit(formattingPipeline, sinkWrapper, configuredBufferSize, outputFormatterDescriptor);
+    if (outputFormatterDescriptor.isNative())
+    {
+        addDefaultEmit(formattingPipeline, sinkWrapper, configuredBufferSize);
+    }
+    else
+    {
+        addOutputFormattingEmit(formattingPipeline, sinkWrapper, configuredBufferSize, outputFormatterDescriptor);
+    }
     const auto emitOperator = formattingPipeline->getRootOperator().getChild();
     INVARIANT(
         emitOperator.has_value() and emitOperator->tryGet<EmitPhysicalOperator>().has_value(), "Scan operator requires an emit as child");
@@ -333,11 +340,11 @@ void buildPipelineRecursively(
                 if (const auto outputFormatterDescriptor = sink->getDescriptor().getOutputFormatterDescriptor();
                     not outputFormatterDescriptor.isNative())
                 {
-                    addOutputFormattingEmit(currentPipeline, *prevOpWrapper, configuredBufferSize, outputFormatterDescriptor);
+                    addOutputFormattingEmit(currentPipeline, *opWrapper, configuredBufferSize, outputFormatterDescriptor);
                 }
                 else
                 {
-                    addDefaultEmit(currentPipeline, *prevOpWrapper, configuredBufferSize);
+                    addDefaultEmit(currentPipeline, *opWrapper, configuredBufferSize);
                 }
             }
             else
@@ -347,6 +354,14 @@ void buildPipelineRecursively(
         }
         currentPipeline->addSuccessor(it->second, currentPipeline);
         return;
+    }
+
+    /// Force a pipeline break for DAG merge points (operators with multiple parents).
+    /// Without this, the operator would be fused into the first parent's pipeline, and the second
+    /// parent's data would incorrectly flow through the first parent's operators (or duplicate a custom EMIT subgraph).
+    if (policy == PipelinePolicy::Continue && mergePoints.contains(opId))
+    {
+        policy = PipelinePolicy::ForceNew;
     }
 
     /// Case 1: Custom Scan
@@ -374,10 +389,14 @@ void buildPipelineRecursively(
     if (opWrapper->getPipelineLocation() == PhysicalOperatorWrapper::PipelineLocation::EMIT)
     {
         if (not prevOpWrapper || prevOpWrapper->getPipelineLocation() == PhysicalOperatorWrapper::PipelineLocation::EMIT
-            || policy == PipelinePolicy::ForceNewClosed)
+            || policy == PipelinePolicy::ForceNew || policy == PipelinePolicy::ForceNewClosed)
         {
-            /// If the current operator is an emit operator and the prev operator was also an emit operator, we need to add a scan before the
-            /// current operator to create a new pipeline
+            if (policy != PipelinePolicy::ForceNewClosed && prevOpWrapper
+                && prevOpWrapper->getPipelineLocation() != PhysicalOperatorWrapper::PipelineLocation::EMIT)
+            {
+                addDefaultEmit(currentPipeline, *prevOpWrapper, configuredBufferSize);
+            }
+            /// Start a dedicated pipeline with a scan before the custom emit operator (also registers opId in pipelineMap)
             auto newPipeline = createNewPipelineWithScan(currentPipeline, pipelineMap, *opWrapper, configuredBufferSize);
             if (opWrapper->getHandler().has_value())
             {
@@ -386,11 +405,7 @@ void buildPipelineRecursively(
                 newPipeline->getOperatorHandlers().emplace(operatorHandlerIndex, opWrapper->getHandler().value());
             }
 
-            for (auto& child : opWrapper->getChildren())
-            {
-                buildPipelineRecursively(
-                    child, opWrapper, newPipeline, pipelineMap, PipelinePolicy::ForceNew, configuredBufferSize, mergePoints);
-            }
+            recurseIntoChildren(opWrapper, newPipeline, pipelineMap, PipelinePolicy::ForceNew, configuredBufferSize, mergePoints);
         }
         else
         {
@@ -399,11 +414,7 @@ void buildPipelineRecursively(
             {
                 currentPipeline->getOperatorHandlers().emplace(opWrapper->getHandlerId().value(), opWrapper->getHandler().value());
             }
-            for (auto& child : opWrapper->getChildren())
-            {
-                buildPipelineRecursively(
-                    child, opWrapper, currentPipeline, pipelineMap, PipelinePolicy::ForceNew, configuredBufferSize, mergePoints);
-            }
+            recurseIntoChildren(opWrapper, currentPipeline, pipelineMap, PipelinePolicy::ForceNew, configuredBufferSize, mergePoints);
         }
 
         return;
@@ -416,23 +427,19 @@ void buildPipelineRecursively(
         const auto sinkOutputFormatterDescriptor = sink->getDescriptor().getOutputFormatterDescriptor();
         if (currentPipeline->isSourcePipeline())
         {
-            const auto sourceFormat = currentPipeline->getRootOperator()
-                                          .get<SourceDescriptorPhysicalOperator>()
-                                          .getDescriptor()
-                                          .getInputFormatterDescriptor()
-                                          .getInputFormatterType();
+            const auto sourceDescriptor = currentPipeline->getRootOperator().get<SourceDescriptorPhysicalOperator>().getDescriptor();
+            const auto sourceFormat = sourceDescriptor.getInputFormatterDescriptor().getInputFormatterType();
+            const auto& sourceSchema = sourceDescriptor.getSchema();
 
-            /// Add a formatting pipeline if the source-sink pipelines do not simply forward natively formatted data
+            /// Add a formatting/reordering pipeline unless a NATIVE source feeds a NATIVE sink with the exact same ordered schema.
             /// Otherwise, even if both formats are, e.g., 'CSV', the source 'blindly' ingest buffers until they are full, meaning buffers
             /// may start and end with a cut-off tuples (rows in the CSV case)
             /// The sink would output these buffers (out of order if the engine uses multiple threads), producing malformed data
-            if (not(sourceFormat == Identifier::parse("NATIVE") and sinkOutputFormatterDescriptor.isNative()))
+            if (not(sourceFormat == Identifier::parse("NATIVE") and sinkOutputFormatterDescriptor.isNative()
+                    and std::optional<Schema<QualifiedUnboundField, Ordered>>{sourceSchema} == opWrapper->getOutputSchema()))
             {
-                const auto sourcePipeline = std::make_shared<Pipeline>(createScanOperator(
-                    *currentPipeline,
-                    currentPipeline->getRootOperator().get<SourceDescriptorPhysicalOperator>().getDescriptor().getSchema(),
-                    opWrapper->getInputMemoryLayoutType(),
-                    configuredBufferSize));
+                const auto sourcePipeline = std::make_shared<Pipeline>(
+                    createScanOperator(*currentPipeline, sourceSchema, opWrapper->getInputMemoryLayoutType(), configuredBufferSize));
                 currentPipeline->addSuccessor(sourcePipeline, currentPipeline);
 
                 if (sinkOutputFormatterDescriptor.isNative())
@@ -471,11 +478,11 @@ void buildPipelineRecursively(
         {
             if (sinkOutputFormatterDescriptor.isNative())
             {
-                addDefaultEmit(currentPipeline, *prevOpWrapper, configuredBufferSize);
+                addDefaultEmit(currentPipeline, *opWrapper, configuredBufferSize);
             }
             else
             {
-                addOutputFormattingEmit(currentPipeline, *prevOpWrapper, configuredBufferSize, sinkOutputFormatterDescriptor);
+                addOutputFormattingEmit(currentPipeline, *opWrapper, configuredBufferSize, sinkOutputFormatterDescriptor);
             }
         }
         const auto newPipeline = std::make_shared<Pipeline>(*sink);
@@ -490,21 +497,13 @@ void buildPipelineRecursively(
         return;
     }
 
-    /// Force a pipeline break for DAG merge points (operators with multiple parents).
-    /// Without this, the operator would be fused into the first parent's pipeline, and the second
-    /// parent's data would incorrectly flow through the first parent's operators.
-    if (policy == PipelinePolicy::Continue && mergePoints.contains(opId))
-    {
-        policy = PipelinePolicy::ForceNew;
-    }
-
     /// Case 4: Forced new pipeline (pipeline breaker) for fusible operators
     if (policy == PipelinePolicy::ForceNew || policy == PipelinePolicy::ForceNewClosed)
     {
         if (policy != PipelinePolicy::ForceNewClosed and prevOpWrapper
             and prevOpWrapper->getPipelineLocation() != PhysicalOperatorWrapper::PipelineLocation::EMIT)
         {
-            addDefaultEmit(currentPipeline, *opWrapper, configuredBufferSize);
+            addDefaultEmit(currentPipeline, *prevOpWrapper, configuredBufferSize);
         }
         const auto newPipeline = std::make_shared<Pipeline>(opWrapper->getPhysicalOperator());
         if (auto handlerId = opWrapper->getHandlerId())

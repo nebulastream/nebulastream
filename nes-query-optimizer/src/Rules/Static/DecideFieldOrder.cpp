@@ -31,6 +31,7 @@
 #include <Operators/ProjectionLogicalOperator.hpp>
 #include <Operators/Reorderer.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
+#include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Rules/Barriers/FixedPlanStructureBarrier.hpp>
 #include <Rules/PlanVisitor.hpp>
@@ -62,33 +63,23 @@ namespace NES
 ///
 /// Concrete operators can overwrite this behavior by overwriting Reorderer.
 ///
-/// Implemented as a two-pass PlanVisitor over the (possibly DAG-shaped) plan: down-pass propagates the sink's required
-/// order to its child, up-pass rebuilds bottom-up assigning each op a FieldOrderingTrait (propagated, or computed via
-/// calculateOutputOrder). Shared subplans (multi-sink) get a synthetic Projection per sink to hold sink-specific ordering,
-/// see setSinkFieldOrder.
+/// Implemented as a two-pass PlanVisitor over the (possibly DAG-shaped) plan: down-pass propagates a single-parent sink's
+/// target order to its child as a pre-ordering hint, and up-pass rebuilds bottom-up assigning each operator a
+/// FieldOrderingTrait. Shared subplans (multi-sink) keep their natural output order; each sink emits its own target schema
+/// at the physical emit boundary.
 namespace
 {
 
-struct OperatorContext
-{
-    Schema<UnqualifiedUnboundField, Ordered> requiredFieldOrdering;
+using Visitor = PlanVisitor<Schema<UnqualifiedUnboundField, Ordered>, Schema<UnqualifiedUnboundField, Ordered>>;
 
-    /// True if this op has >1 parent in the plan DAG (shared subplan). A shared op can only hold one FieldOrderingTrait,
-    /// so setSinkFieldOrder must not impose its sink's order directly on it; instead it wraps it in a per-sink projection.
-    bool hasMultipleParents = false;
-};
-
-using Visitor = PlanVisitor<OperatorContext, Schema<UnqualifiedUnboundField, Ordered>, bool>;
-
-Visitor::UpResult setSinkFieldOrder(
-    const LogicalOperator& op, std::vector<LogicalOperator> children, const OperatorContext& operatorContext, bool childHasMultipleParents)
+Visitor::UpResult setSinkFieldOrder(const LogicalOperator& op, const std::vector<LogicalOperator>& children)
 {
     PRECONDITION(op.tryGetAs<SinkLogicalOperator>(), "function can only be executed on SinkLogicalOperator");
 
     auto sink = op.getAs<SinkLogicalOperator>();
 
     PRECONDITION(children.size() == 1, "Sinks can only have exactly one child");
-    auto child = children.at(0);
+    const auto& child = children.at(0);
 
     auto sinkDescriptorOpt = sink->getSinkDescriptor();
     PRECONDITION(sinkDescriptorOpt.has_value(), "Root sink must have a sink descriptor");
@@ -96,23 +87,15 @@ Visitor::UpResult setSinkFieldOrder(
     for (const auto& targetField : targetSchema)
     {
         PRECONDITION(
-            children.at(0).getOutputSchema().contains(targetField.getFullyQualifiedName()),
+            child.getOutputSchema().contains(targetField.getFullyQualifiedName()),
             "Field {} not present in root child output schema",
             targetField.getFullyQualifiedName());
-    }
-
-    if (childHasMultipleParents)
-    {
-        auto newChild = ProjectionLogicalOperator::create(child, {}, ProjectionLogicalOperator::Asterisk{true});
-        auto traitSet = newChild.getTraitSet();
-        traitSet.insert(FieldOrderingTrait{operatorContext.requiredFieldOrdering});
-        child = newChild.withChildren({child}).withTraitSet(traitSet);
     }
 
     auto rootTraitSet = sink->getTraitSet();
     rootTraitSet.insert(FieldOrderingTrait{Schema<UnqualifiedUnboundField, Ordered>{}});
 
-    return {op.withChildren({child}).withTraitSet(rootTraitSet), false};
+    return op.withChildren({child}).withTraitSet(rootTraitSet);
 }
 
 Schema<Field, Ordered> calculateOutputOrder(const LogicalOperator& op, std::vector<LogicalOperator> children)
@@ -170,26 +153,28 @@ Schema<Field, Ordered> calculateOutputOrder(const LogicalOperator& op, std::vect
 }
 
 Visitor::UpResult decideFieldOrder(
-    LogicalOperator op,
-    const std::vector<LogicalOperator>& children,
-    const OperatorContext& operatorContext,
-    const std::unordered_map<LogicalOperator, bool>& childHasMultipleParents)
+    LogicalOperator op, const std::vector<LogicalOperator>& children, const Schema<UnqualifiedUnboundField, Ordered>& requiredFieldOrdering)
 {
     /// For now we reuse the semantic field order of the operators as a heuristic for deciding the FieldOrdering trait
     /// Other strategies may be explored for better physical optimization
 
-    if (auto sinkOp = op.tryGetAs<SinkLogicalOperator>())
+    if (op.tryGetAs<SinkLogicalOperator>())
     {
         PRECONDITION(children.size() == 1, "A sink can only have one child");
-        return setSinkFieldOrder(op, children, operatorContext, childHasMultipleParents.at(children.at(0)));
+        return setSinkFieldOrder(op, children);
     }
     op = op.withChildren(children);
 
     auto traitSet = op.getTraitSet();
 
-    if (operatorContext.requiredFieldOrdering.size() > 0)
+    /// Sources have a fixed physical schema order determined by their SourceDescriptor, and empty projections may be
+    /// bypassed during physical lowering, so neither may have its FieldOrderingTrait overridden by a sink hint.
+    const bool isSource = op.tryGetAs<SourceDescriptorLogicalOperator>().has_value();
+    const auto projection = op.tryGetAs<ProjectionLogicalOperator>();
+    const bool isEmptyProjection = projection.has_value() && projection.value()->getUnboundProjections().empty();
+    if (requiredFieldOrdering.size() > 0 && !isSource && !isEmptyProjection)
     {
-        traitSet.insert(FieldOrderingTrait{unbind(operatorContext.requiredFieldOrdering)});
+        traitSet.insert(FieldOrderingTrait{unbind(requiredFieldOrdering)});
     }
     else
     {
@@ -197,7 +182,7 @@ Visitor::UpResult decideFieldOrder(
         traitSet.insert(FieldOrderingTrait{unbind(outputOrder)});
     }
 
-    return {op.withTraitSet(std::move(traitSet)), operatorContext.hasMultipleParents};
+    return op.withTraitSet(std::move(traitSet));
 }
 
 }
@@ -229,16 +214,13 @@ LogicalPlan DecideFieldOrder::apply(const LogicalPlan& queryPlan) const
                 auto targetSchema
                     = *NES::get<std::shared_ptr<const Schema<UnqualifiedUnboundField, Ordered>>>(sinkDescriptorOpt->getSchema());
 
-                const OperatorContext context = {.requiredFieldOrdering = targetSchema, .hasMultipleParents = downContext.size() > 1};
-                return {.operatorContext = context, .downContexts = {{sink->getChild(), targetSchema}}};
+                return {.operatorContext = targetSchema, .downContexts = {{sink->getChild(), targetSchema}}};
             }
             if (downContext.size() == 1)
             {
-                return {
-                    .operatorContext = {.requiredFieldOrdering = downContext.at(0), .hasMultipleParents = downContext.size() > 1},
-                    .downContexts = {}};
+                return {.operatorContext = downContext.at(0), .downContexts = {}};
             }
-            return {.operatorContext = {.requiredFieldOrdering = {}, .hasMultipleParents = downContext.size() > 1}, .downContexts = {}};
+            return {.operatorContext = {}, .downContexts = {}};
         },
         decideFieldOrder};
 
