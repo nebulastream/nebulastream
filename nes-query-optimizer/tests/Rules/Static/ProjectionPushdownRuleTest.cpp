@@ -502,6 +502,65 @@ TEST_F(ProjectionPushdownRuleTest, ValidateNoProjectionAddedIfFullSourceSchemaIs
     ASSERT_TRUE(op2.tryGetAs<SourceDescriptorLogicalOperator>());
 }
 
+TEST_F(ProjectionPushdownRuleTest, ProjectionIntroducesSmallConstantIfNoFieldIsRequired)
+{
+    /// PLAN BEFORE: Sink(x) < Projection(1 -> x) < Projection(a,unused,unused_internal0) < Source(a,b,c,d,unused,unused_internal0)
+    /// PLAN AFTER:  Sink(x) < Projection(1 -> x) < Projection(0 -> unused_internal1) < Source(a,b,c,d)
+    /// The constant projection requires no fields. The inner projection must not become empty,
+    /// so it introduced a small constant projection with a unique identifier.
+
+    auto source = utils.createSource(
+        "emptyRequired",
+        Schema<UnqualifiedUnboundField, Ordered>{
+            UnqualifiedUnboundField{Identifier::parse("a"), DataType::Type::UINT64},
+            UnqualifiedUnboundField{Identifier::parse("b"), DataType::Type::UINT8},
+            UnqualifiedUnboundField{Identifier::parse("c"), DataType::Type::UINT8},
+            UnqualifiedUnboundField{Identifier::parse("d"), DataType::Type::UINT64},
+            UnqualifiedUnboundField{Identifier::parse("unused"), DataType::Type::UINT64},
+            UnqualifiedUnboundField{Identifier::parse("unused_internal0"), DataType::Type::UINT64}});
+
+    auto innerProjection = ProjectionLogicalOperator::create(
+        source,
+        std::vector<std::pair<Identifier, LogicalFunction>>{
+            {Identifier::parse("a"), FieldAccessLogicalFunction{source.getOutputSchema()[Identifier::parse("a")].value()}},
+            {Identifier::parse("unused"), FieldAccessLogicalFunction{source.getOutputSchema()[Identifier::parse("unused")].value()}},
+            {Identifier::parse("unused_internal0"),
+             FieldAccessLogicalFunction{source.getOutputSchema()[Identifier::parse("unused_internal0")].value()}}},
+        ProjectionLogicalOperator::Asterisk{false});
+
+    auto constantProjection = ProjectionLogicalOperator::create(
+        innerProjection,
+        std::vector<std::pair<Identifier, LogicalFunction>>{
+            {Identifier::parse("x"),
+             ConstantValueLogicalFunction{DataType{DataType::Type::UINT64, DataType::NULLABLE::NOT_NULLABLE}, "1"}}},
+        ProjectionLogicalOperator::Asterisk{false});
+
+    auto sink = utils.createSink(constantProjection, "emptyRequired", {"x"});
+    auto plan = utils.createPlan(sink);
+
+    auto pushed = ProjectionPushdownRule{}.apply(plan);
+
+    auto op0 = pushed.getRootOperators().at(0);
+    ASSERT_TRUE(op0.tryGetAs<SinkLogicalOperator>());
+    auto op1 = op0.getChildren().at(0);
+    ASSERT_TRUE(op1.tryGetAs<ProjectionLogicalOperator>());
+    ASSERT_EQ(op1.getOutputSchema().size(), 1);
+    ASSERT_TRUE(op1.getOutputSchema()[Identifier::parse("x")]);
+    auto op2 = op1.getChildren().at(0);
+    ASSERT_TRUE(op2.tryGetAs<ProjectionLogicalOperator>());
+    ASSERT_EQ(op2.getOutputSchema().size(), 1);
+    ASSERT_TRUE(op2.getOutputSchema()[Identifier::parse("unused_internal1")]);
+    auto op3 = op2.getChildren().at(0);
+    ASSERT_TRUE(op3.tryGetAs<SourceDescriptorLogicalOperator>());
+    ASSERT_EQ(op3.getOutputSchema().size(), 6);
+    ASSERT_TRUE(op3.getOutputSchema()[Identifier::parse("a")]);
+    ASSERT_TRUE(op3.getOutputSchema()[Identifier::parse("b")]);
+    ASSERT_TRUE(op3.getOutputSchema()[Identifier::parse("c")]);
+    ASSERT_TRUE(op3.getOutputSchema()[Identifier::parse("d")]);
+    ASSERT_TRUE(op3.getOutputSchema()[Identifier::parse("unused")]);
+    ASSERT_TRUE(op3.getOutputSchema()[Identifier::parse("unused_internal0")]);
+}
+
 #ifdef INFERENCE_TEST_DATA
 TEST_F(ProjectionPushdownRuleTest, UnhandledOperatorIsNarrowedToRequiredFields)
 {
