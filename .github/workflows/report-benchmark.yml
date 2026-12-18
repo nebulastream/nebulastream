@@ -1,0 +1,12 @@
+name: Report streaming benchmark
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Stub – real implementation lives on a branch."
