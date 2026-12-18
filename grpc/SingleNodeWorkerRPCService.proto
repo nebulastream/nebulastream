@@ -38,8 +38,15 @@ message StartQueryReply {
   NES.SerializableQueryId queryId = 1;
 }
 
+enum QueryTerminationType {
+    Graceful = 0;
+    // Ends the query without stopping its pipelines, so it drops the data that they still hold.
+    HardStop = 1;
+}
+
 message StopQueryRequest {
     NES.SerializableQueryId queryId = 1;
+    QueryTerminationType terminationType = 2;
 }
 
 enum QueryState {

@@ -87,7 +87,7 @@ impl<T: WorkerClient> WorkerLoop<T> {
                     Ok((Call::Start(id), result)) => self.finalize_start(id, result).await,
                     // The next round that still finds the fragment listed repeats a failed stop.
                     // A round after every stop would repeat it without pause while the worker is still stopping the fragment.
-                    Ok((Call::Stop(_), _)) => continue,
+                    Ok((Call::Stop(..), _)) => continue,
                     // Only a runtime that shuts down cancels a call, so the calls of a further round would end the same way.
                     Err(Cancelled) => return,
                 },
@@ -178,7 +178,9 @@ impl<T: WorkerClient> WorkerLoop<T> {
         for correction in reconcile(status, &managed) {
             match correction {
                 Correction::Start(id) => self.in_flight.spawn(client, Call::Start(id)),
-                Correction::Stop(id) => self.in_flight.spawn(client, Call::Stop(id)),
+                Correction::Stop(id, termination) => {
+                    self.in_flight.spawn(client, Call::Stop(id, termination));
+                }
                 // A termination that was not recorded must stay in the next status.
                 Correction::Record(id, transition) => {
                     if self.record(id, transition).await.is_err() {

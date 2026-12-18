@@ -125,6 +125,16 @@ void CallbackRef::decrementAndMaybeTrigger()
     }
 }
 
+bool CallbackRef::isCancelled() const
+{
+    if (!ref)
+    {
+        return false;
+    }
+    const std::scoped_lock lock(ref->mutex);
+    return ref->cancelled;
+}
+
 CallbackOwner::CallbackOwner(std::shared_ptr<Callback> ref) : ref(std::move(ref))
 {
 }

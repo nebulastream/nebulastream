@@ -380,6 +380,34 @@ assert_json_contains() {
   [ "$QUERY_STATE" = "Running" ]
 }
 
+@test "stop ends the fragments that send to an unreachable worker" {
+  setup_distributed tests/good/chained-joins.yaml
+
+  run --separate-stderr DOCKER_NES_CLI start
+  [ "$status" -eq 0 ]
+
+  run --separate-stderr DOCKER_NES_CLI status
+  [ "$status" -eq 0 ]
+  QUERY_ID=$(query_ids "$output" | head -1)
+
+  docker compose kill worker-1
+
+  run --separate-stderr DOCKER_NES_CLI status -w 30
+  [ "$status" -eq 0 ]
+  [ "$(worker_state "$QUERY_ID" "worker-1:8080" "$output")" = "Unreachable" ]
+
+  # Each command starts a coordinator, which sets worker-1 back to pending until several of its status requests fail.
+  # The long wait keeps this coordinator up until then, so that it sends the hard stops.
+  # The fragment on worker-1 never terminates, so the stop times out and its status is not checked.
+  run --separate-stderr DOCKER_NES_CLI stop -w 30 "$QUERY_ID"
+
+  run --separate-stderr DOCKER_NES_CLI status -w 10
+  [ "$status" -eq 0 ]
+  for worker in 2 3 4 5 6 7 8 9; do
+    [ "$(fragment_state "$QUERY_ID" "worker-$worker:8080" "$output")" = "Stopped" ]
+  done
+}
+
 @test "worker goes offline and comes back during processing" {
   nes_retry_flaky_test 2
   setup_distributed tests/good/chained-joins.yaml

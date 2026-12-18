@@ -89,6 +89,8 @@ struct CallbackRef
         }
     }
 
+    [[nodiscard]] bool isCancelled() const;
+
 private:
     void decrementAndMaybeTrigger();
 

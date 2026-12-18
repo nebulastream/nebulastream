@@ -48,7 +48,7 @@ rust::String worker_version();
 /// The two functions below control one query fragment on the worker.
 /// Like the calls of the worker's gRPC service, they may run concurrently with each other and with the status call below.
 void start_query_fragment(const WorkerBridge& bridge, rust::Slice<const uint8_t> serializedFragment);
-void stop_query_fragment(const WorkerBridge& bridge, int64_t id);
+void stop_query_fragment(const WorkerBridge& bridge, int64_t id, bool hard);
 
 /// Returns the serialized `WorkerStatusResponse`, as the worker's gRPC service does for the same request.
 std::unique_ptr<std::string> get_worker_status(const WorkerBridge& bridge, uint64_t afterMs);

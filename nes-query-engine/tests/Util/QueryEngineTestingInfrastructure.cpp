@@ -387,9 +387,9 @@ void TestingHarness::startQuery(std::unique_ptr<ExecutableQueryPlan> query) cons
     qm->start(std::move(query));
 }
 
-void TestingHarness::stopQuery(QueryId id) const
+void TestingHarness::stopQuery(QueryId id, QueryTerminationType type) const
 {
-    qm->stop(id);
+    qm->stop(id, type);
 }
 
 void TestingHarness::stop()

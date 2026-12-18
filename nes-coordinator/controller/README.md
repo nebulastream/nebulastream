@@ -42,7 +42,11 @@ The loop keeps only the state missing from the status and the catalog: the calls
 | Started or Running                    | Completed     | Record the state if it is ahead of the catalog               |
 | Started or Running                    | Stopped       | Record the state if it is ahead of the catalog, and stop it  |
 | Terminated                            | Any           | Record Failed with an error, otherwise Stopped or Completed  |
-| Started or Running, but not managed   | None          | Stop the fragment                                            |
+| Started or Running, but not managed   | None          | Stop the fragment hard                                       |
+
+A stop is hard when the query has a fragment on an Unreachable or Removed worker.  
+A graceful stop of a fragment that sends to such a worker never ends, because the fragment waits for the lost worker to take its data.  
+A hard stop ends the fragment without stopping its pipelines, and drops the data that they still hold.
 
 A state is recorded only when it is ahead of the catalog's state, so a late or reordered status never moves a fragment back.  
 A stop is repeated by every round in which the worker still lists the fragment, unless the previous stop is still in flight.
