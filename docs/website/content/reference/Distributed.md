@@ -131,6 +131,10 @@ DROP QUERY WHERE ID = 1;
 The CLI and remote REPL store the catalog in `$XDG_STATE_HOME/nebulastream/coordinator.db`.
 If `XDG_STATE_HOME` is unset or relative, they use `$HOME/.local/state/nebulastream/coordinator.db`.
 
+Run `nes-cli reset` to remove all worker registrations, sources, sinks, models, and query history.
+Reset fails if the catalog is in use or any query fragment is unfinished.
+Use `nes-cli status` to find active queries and `nes-cli stop <query-id>` to stop them.
+
 ### Basic Usage
 
 ```bash

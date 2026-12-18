@@ -350,8 +350,21 @@ To keep separate catalogs, use a different absolute path for each deployment.
 > Remote workers can continue running queries while the coordinator is offline.
 > Use `nes-cli status -w 5` to wait up to five seconds for current worker reports.
 
+#### Resetting the catalog
+
+Run `nes-cli reset` to clear the shared catalog.
+This permanently removes all registrations, source and sink definitions, models, and query history.
+The command keeps the ID sequences so a worker's old status reports cannot refer to new queries.
+Reset fails if another coordinator has the catalog open or any query fragment is unfinished.
+
+```bash
+nes-cli status
+nes-cli stop <query-id-1> <query-id-2>
+nes-cli reset
+```
+
 `start` and `dump` keep an existing remote worker, logical source or sink.
-They print a warning when the setup file defines it differently.
+They print a warning when the setup file defines it differently, and the edited definition takes effect after a reset.
 
 ### Basic Usage
 
@@ -407,6 +420,7 @@ cat setup.yaml | nes-cli -s - start
 - `stop [-w <seconds>] <query-id>...` - Stops the queries and waits until they have terminated, for 15 seconds or the given time.
 - `status [-w <seconds>] [<query-id>...]` - Prints the queries as JSON, all queries when no id is given.
   With `-w`, it first waits up to the given time until the workers have reported the state of every fragment that has not terminated.
+- `reset` [clears the shared catalog](#resetting-the-catalog) after all query fragments have finished.
 - `dump [<query>...]` - Applies the setup file and prints the plans of the given queries, or of the setup file's queries.
 
 Only `start` and `dump` read the setup file.

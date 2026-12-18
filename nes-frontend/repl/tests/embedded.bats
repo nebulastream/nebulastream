@@ -68,11 +68,16 @@ setup() {
   assert_json_equal '{"command":"SHOW QUERIES","rows":[]}' "$(echo "$results" | jq '.[0] | {command, rows}')"
 }
 
-@test "the remote REPL keeps the catalog across sessions" {
+@test "shared REPL and CLI catalog" {
   "$NES_REPL_REMOTE" -f JSON <<<"CREATE WORKER w SET ('localhost:8080' AS HOST, 'localhost:9090' AS DATA);"
   run "$NES_REPL_REMOTE" -f JSON <<<"SHOW WORKERS;"
   [ "$status" -eq 0 ]
   jq -e '[.rows[].name] == ["W"]' <<<"$output"
+
+  "$NES_CLI" reset
+  run "$NES_REPL_REMOTE" -f JSON <<<"SHOW WORKERS;"
+  [ "$status" -eq 0 ]
+  jq -e '.rows == []' <<<"$output"
 }
 
 @test "embedded session isolation" {

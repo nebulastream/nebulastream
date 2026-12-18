@@ -151,6 +151,7 @@ The generated CSV appears at `demo-output.csv`. For a single-process setup witho
 
 `nes-repl` and `nes-cli` share a [persistent SQLite catalog](docs/guide/nebulastream-frontend.md#persistent-coordinator-catalog).
 Close the remote REPL before you run a CLI command.
+Use `nes-cli reset` to clear the catalog after all queries have finished.
 Each `nes-repl-embedded` session starts with its own in-memory catalog.
 
 For further information about our frontends, check out the [Frontend Reference](docs/guide/nebulastream-frontend.md).
