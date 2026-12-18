@@ -49,6 +49,13 @@ public:
     [[nodiscard]] virtual size_t getTotalSizeInBytes() const = 0;
 };
 
+/// Result of the encoding of a whole block
+struct EncodingResult
+{
+    /// Maybe add metadata as member as soon as codecs need it
+    size_t writtenBytes;
+};
+
 class InternalCodec
 {
 public:
@@ -58,6 +65,10 @@ public:
     /// Encodes the value within the VarVal on-the-fly, based on the Codec and the CodecState.
     /// Returns an EncodedValue object, encapsulating all the VarVals the encoded value is composed of.
     virtual std::unique_ptr<EncodedValue> encodeValue(VarVal value) = 0;
+
+    /// Encode the whole column contained in colum span at once. To be used for block-based encoding in the network sink.
+    /// Returns metadata describing the encoding as well as the amount of bytes written to resultAddress.
+    virtual EncodingResult encodeColumn(std::span<const uint8_t> columnSpan, int8_t* resultAddress) const = 0;
 
     [[nodiscard]] virtual size_t getEncodedValueSizeInBytes() const = 0;
     [[nodiscard]] virtual size_t getStateSizeInBytes() const = 0;

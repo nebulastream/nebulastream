@@ -49,6 +49,7 @@ public:
     [[nodiscard]] std::unique_ptr<EncodedValue> encodeValue(const VarVal value) override;
     [[nodiscard]] size_t getEncodedValueSizeInBytes() const override;
     [[nodiscard]] size_t getStateSizeInBytes() const override;
+    [[nodiscard]] EncodingResult encodeColumn(std::span<const uint8_t> columnSpan, int8_t* resultAddress) const override;
 
     static InternalCodecRegistryReturnType provideCodec(InternalCodecRegistryArguments args);
 

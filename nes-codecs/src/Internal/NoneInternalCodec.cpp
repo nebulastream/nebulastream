@@ -15,7 +15,9 @@
 #include <Internal/NoneInternalCodec.hpp>
 
 #include <cstddef>
+#include <cstring>
 #include <memory>
+#include <span>
 
 #include <Interface/RecordLayoutUtil.hpp>
 #include <InternalCodec.hpp>
@@ -49,6 +51,13 @@ size_t NoneInternalCodec::getStateSizeInBytes() const
 size_t NoneInternalCodec::getEncodedValueSizeInBytes() const
 {
     return inputType.getSizeInBytesWithNull();
+}
+
+EncodingResult NoneInternalCodec::encodeColumn(const std::span<const uint8_t> columnSpan, int8_t* resultAddress) const
+{
+    /// Copy bytes from column span into resultAddress.
+    std::memcpy(resultAddress, columnSpan.data(), columnSpan.size());
+    return EncodingResult{.writtenBytes = columnSpan.size()};
 }
 
 InternalCodecRegistryReturnType NoneInternalCodec::provideCodec(InternalCodecRegistryArguments args)
