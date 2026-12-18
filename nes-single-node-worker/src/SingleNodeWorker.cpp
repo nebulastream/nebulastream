@@ -19,7 +19,6 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
-#include <optional>
 #include <string>
 #include <utility>
 #include <unistd.h>
@@ -167,25 +166,7 @@ std::expected<void, Exception> SingleNodeWorker::stopQuery(QueryId queryId) noex
     std::unreachable();
 }
 
-std::expected<LocalQueryStatusSnapshot, Exception> SingleNodeWorker::getQueryStatus(QueryId queryId) const noexcept
-{
-    CPPTRACE_TRY
-    {
-        auto status = queryLog->getQueryStatus(queryId);
-        if (not status.has_value())
-        {
-            return std::unexpected{QueryNotFound("{}", queryId)};
-        }
-        return status.value();
-    }
-    CPPTRACE_CATCH(...)
-    {
-        return std::unexpected{wrapExternalException()};
-    }
-    std::unreachable();
-}
-
-WorkerStatus SingleNodeWorker::getWorkerStatus(std::chrono::system_clock::time_point after) const
+WorkerStatus SingleNodeWorker::getStatus(std::chrono::system_clock::time_point after) const
 {
     /// Take `until` before the snapshots, so that the next status lists a query that terminates in between.
     const auto until = std::chrono::system_clock::now();
