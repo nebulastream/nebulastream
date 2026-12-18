@@ -14,7 +14,6 @@
 
 #pragma once
 
-#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -26,7 +25,6 @@
 namespace NES::Bridge
 {
 
-enum class WorkerMode : uint8_t;
 struct PlannerBridge;
 struct ResolvedSourceConfig;
 
@@ -37,7 +35,7 @@ Schema<LiteralConfigValue, Ordered> parseOptions(rust::Str optionsJson);
 
 /// Resolves the optimizer options of the CLI setup, a JSON object in the same form.
 /// An empty object uses the schema defaults.
-std::unique_ptr<PlannerBridge> make_planner(rust::Str optionsJson, WorkerMode mode);
+std::unique_ptr<PlannerBridge> make_planner(rust::Str optionsJson);
 
 /// Validates the connector settings of the CLI setup and serializes the resolved settings for the catalog.
 /// Each config is a JSON object in the same form, and each option has an unqualified name.

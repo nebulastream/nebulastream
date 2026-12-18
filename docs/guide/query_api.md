@@ -298,7 +298,9 @@ For example, `CREATE WORKER "Edge-1.example.org"` uses double quotes because the
 Refer to that worker with `'Edge-1.example.org' AS SOURCE.WORKER` or `SHOW WORKERS WHERE NAME = 'Edge-1.example.org'`.
 An unquoted worker name also keeps its case. Use `'EDGE'` to select `EDGE` and `'edge'` to select `edge`.
 `CREATE WORKER` requires a unique `DATA` address for each worker.
-In `CREATE WORKER`, `HOST` specifies the gRPC address.
+All workers in a deployment use the same mode.
+In remote mode, set `HOST` to the worker's gRPC address.
+In embedded mode, omit `HOST` because the coordinator calls the worker directly.
 
 - General sink settings, such as the worker name, can be configured via `SINK.*` parameters; sink-specific options use qualifiers such as `FILE_SINK.*`.
 - Every sink must select the format of its result tuples via `OUTPUT_FORMATTER."TYPE"`, with formatter-specific options under qualifiers such as `CSV_OUTPUT_FORMATTER.*`.

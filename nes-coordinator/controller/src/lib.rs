@@ -91,11 +91,13 @@ pub async fn run(
                 let connect = move || in_process::connect(launcher.clone(), worker.clone());
                 let task = WorkerLoop::new(name, connect, EMBEDDED_STATUS_INTERVAL, db, state_tx);
                 slot.insert(tokio::spawn(task.run(intent_rx.clone()).instrument(span)));
-            } else {
-                let span = info_span!("remote_worker", worker = %name, addr = %worker.host_addr);
-                let connect = move || remote::connect(worker.host_addr.clone());
+            } else if let Some(addr) = worker.host_addr {
+                let span = info_span!("remote_worker", worker = %name, %addr);
+                let connect = move || remote::connect(addr.clone());
                 let task = WorkerLoop::new(name, connect, REMOTE_STATUS_INTERVAL, db, state_tx);
                 slot.insert(tokio::spawn(task.run(intent_rx.clone()).instrument(span)));
+            } else {
+                warn!(worker = %name, "remote worker has no control address");
             }
         }
     }

@@ -127,7 +127,7 @@ NES::TopologyWorker readWorker(const Node& node)
     requireMapWithKeys(node, "a worker", {"name", "host", "data_address", "max_operators", "downstream", "config"});
     return NES::TopologyWorker{
         .name = parseWorkerName(readRequired<std::string>(node, "name", "a worker")),
-        .host = readRequired<std::string>(node, "host", "a worker"),
+        .host = readOptional<std::string>(node, "host"),
         .dataAddress = readRequired<std::string>(node, "data_address", "a worker"),
         .maxOperators = readOptional<uint64_t>(node, "max_operators"),
         .downstream

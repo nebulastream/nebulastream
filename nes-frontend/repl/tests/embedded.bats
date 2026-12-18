@@ -14,12 +14,12 @@
 
 source "$NES_BATS_LIB"
 
-NES_REPL="$NES_REPL_EMBEDDED"
-
 setup_file()    { nes_offline_setup_file; }
 teardown_file() { nes_offline_teardown_file; }
 setup() {
   nes_offline_setup
+  NES_REPL_REMOTE="$NES_REPL"
+  NES_REPL="$NES_REPL_EMBEDDED"
   export XDG_STATE_HOME="$PWD/.xdg-state"
 }
 
@@ -68,62 +68,53 @@ setup() {
   assert_json_equal '{"command":"SHOW QUERIES","rows":[]}' "$(echo "$results" | jq '.[0] | {command, rows}')"
 }
 
-@test "restart on a persistent catalog keeps the embedded worker" {
-  run $NES_REPL --persistent -f JSON <<<"SHOW WORKERS WHERE NAME = 'EMBEDDED';"
+@test "the remote REPL keeps the catalog across sessions" {
+  "$NES_REPL_REMOTE" -f JSON <<<"CREATE WORKER w SET ('localhost:8080' AS HOST, 'localhost:9090' AS DATA);"
+  run "$NES_REPL_REMOTE" -f JSON <<<"SHOW WORKERS;"
   [ "$status" -eq 0 ]
-  assert_json_equal '["EMBEDDED"]' "$(jq '[.rows[].name]' <<<"$output")"
+  jq -e '[.rows[].name] == ["w"]' <<<"$output"
+}
 
-  run $NES_REPL --persistent -f JSON <<<"SHOW WORKERS;"
+@test "embedded session isolation" {
+  "$NES_REPL" -f JSON <<<"CREATE WORKER w SET ('localhost:9091' AS DATA);"
+  run "$NES_REPL" -f JSON <<<"SHOW WORKERS;"
   [ "$status" -eq 0 ]
-  assert_json_equal '["EMBEDDED"]' "$(jq '[.rows[].name]' <<<"$output")"
+  jq -e '(.rows | length) == 1 and (.rows[0] | .name == "EMBEDDED" and has("host_addr") and .host_addr == null)' <<<"$output"
+  [ ! -e "$XDG_STATE_HOME/nebulastream/coordinator.db" ]
 }
 
 @test "workload applied twice" {
-  run $NES_REPL --persistent -f JSON <tests/sql-file-tests/good/idempotent_workload.sql
+  local workload=tests/sql-file-tests/good/idempotent_workload.sql
+  run "$NES_REPL" -f JSON < <(cat "$workload" "$workload"; echo "SHOW QUERIES; SHOW PHYSICAL SOURCES; SHOW SINKS;")
   [ "$status" -eq 0 ]
-  first=$(printf '%s' "$output" | jq -s '.[2].rows[0].id')
-
-  # The controller starts the query again on the new embedded worker, and the REPL can exit before the worker has executed that start.
-  # The shutdown must not print an error, so the test checks stderr separately from the JSON on stdout.
-  run --separate-stderr $NES_REPL --persistent -f JSON <tests/sql-file-tests/good/idempotent_workload.sql
-  [ "$status" -eq 0 ]
-  [ -z "$stderr" ]
-  assert_json_equal "$first" "$(printf '%s' "$output" | jq -s '.[2].rows[0].id')"
-
-  run --separate-stderr $NES_REPL --persistent -f JSON <<<"SHOW QUERIES; SHOW PHYSICAL SOURCES; SHOW SINKS;"
-  [ "$status" -eq 0 ]
-  [ -z "$stderr" ]
-  assert_json_equal '[1,1,1]' "$(printf '%s' "$output" | jq -s -c 'map(.rows | length)')"
+  assert_json_equal '[1,1,1]' "$(jq -s '.[-3:] | map(.rows | length)' <<<"$output")"
 }
 
-# The workers are this process, so every one of them reports the build the repl was linked with.
-@test "show version reports the embedded worker build info" {
+@test "embedded worker versions" {
   run $NES_REPL -f JSON <tests/sql-file-tests/good/show_version.sql
   [ "$status" -eq 0 ]
 
   results=$(printf '%s' "$output" | jq -s '.')
-  versions=$(echo "$results" | jq '.[0].rows')
-  assert_json_equal '1' "$(echo "$versions" | jq '. | length')"
-  [ "$(echo "$versions" | jq -r '.[0].worker')" = "EMBEDDED" ]
-  [ "$(echo "$versions" | jq -r '.[0].error')" = "null" ]
+  versions=$(echo "$results" | jq '.[1].rows')
+  assert_json_equal '["EMBEDDED","local_node"]' "$(jq '[.[].worker]' <<<"$versions")"
+  jq -e 'all(.[]; .error == null) and .[0].version == .[1].version' <<<"$versions"
 
   version=$(echo "$versions" | jq -r '.[0].version')
   [[ "$(echo "$version" | sed -n '1p')" == "nes-single-node-worker "* ]]
   echo "$version" | grep -q "commit:"
 
-  [ "$(echo "$results" | jq -r '.[1].rows[0].worker')" = "EMBEDDED" ]
-  assert_json_equal '[]' "$(echo "$results" | jq '.[2].rows')"
+  assert_json_equal '["EMBEDDED"]' "$(jq '[.[2].rows[].worker]' <<<"$results")"
+  assert_json_equal '[]' "$(echo "$results" | jq '.[3].rows')"
 }
 
-@test "launch multiple queries distributed" {
-  run $NES_REPL -f JSON <tests/sql-file-tests/good/multiple_queries_distributed.sql
-  [ "$status" -eq 0 ]
-}
-
-@test "launch bad query should fail distributed" {
-  run $NES_REPL -f JSON <tests/sql-file-tests/bad/invalid_projection_distributed.sql
+@test "CREATE WORKER host validation" {
+  run $NES_REPL -f JSON <<<"CREATE WORKER w SET ('localhost:8080' AS HOST, 'localhost:9091' AS DATA);"
   [ "$status" -ne 0 ]
-  grep "invalid query syntax" nes-repl.log
+  grep "omit HOST for worker w in embedded mode" nes-repl.log
+
+  run $NES_REPL_REMOTE -f JSON <<<"CREATE WORKER w SET ('localhost:9091' AS DATA);"
+  [ "$status" -ne 0 ]
+  grep "worker w requires HOST in remote mode" nes-repl.log
 }
 
 @test "launch multiple queries" {
@@ -147,6 +138,21 @@ setup() {
   run $NES_REPL -- --optimizer.join_strategy=INVALID
   [ "$status" -ne 0 ]
   grep "Invalid join strategy, must be NESTED_LOOP_JOIN, HASH_JOIN or OPTIMIZER_CHOOSES: INVALID" nes-repl.log
+}
+
+@test "embedded worker data exchange" {
+  run timeout 30 $NES_REPL --on-exit WAIT_FOR_QUERY_TERMINATION <<'SQL'
+CREATE WORKER upstream SET ('localhost:9091' AS DATA, 'EMBEDDED' AS "DOWNSTREAM");
+CREATE LOGICAL SOURCE items(id UINT64);
+CREATE PHYSICAL SOURCE FOR items TYPE Generator SET(
+    'upstream' AS SOURCE.WORKER, 'CSV' AS INPUT_FORMATTER."TYPE",
+    'ALL' AS GENERATOR_SOURCE.STOP_GENERATOR_WHEN_SEQUENCE_FINISHES,
+    'SEQUENCE UINT64 0 3 1' AS GENERATOR_SOURCE.GENERATOR_SCHEMA);
+CREATE SINK result(id UINT64) TYPE File SET('out.csv' AS FILE_SINK.FILE_PATH, 'CSV' AS OUTPUT_FORMATTER."TYPE");
+SELECT id FROM items INTO result;
+SQL
+  [ "$status" -eq 0 ]
+  diff <(printf 'ID:UINT64:IS_NULLABLE\n0\n1\n2\n') out.csv
 }
 
 @test "EXPLAIN over 2-node topology places sources upstream and join downstream" {

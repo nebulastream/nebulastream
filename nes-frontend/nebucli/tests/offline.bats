@@ -191,6 +191,32 @@ assert_json_contains() {
   [ "$status" -eq 0 ]
 }
 
+@test "empty catalog" {
+  run $NES_CLI status
+  [ "$status" -eq 0 ]
+  assert_json_equal '[]' "$output"
+  run $NES_CLI stop 1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no query with id 1"* ]]
+}
+
+@test "invalid worker addresses" {
+  sed '/host: node2:8080/d' tests/good/3-nodes.yaml > setup.yaml
+  run $NES_CLI dump
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"missing field \`host_addr\`"* ]]
+
+  sed 's/data_address: node2:9090/data_address: node1:9090/' tests/good/3-nodes.yaml > setup.yaml
+  run $NES_CLI dump
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"duplicate worker data address 'node1:9090'"* ]]
+
+  sed 's/host: node1:8080/host: node1:9090/' tests/good/3-nodes.yaml > setup.yaml
+  run $NES_CLI dump
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"different HOST and DATA"* ]]
+}
+
 @test "topology without capacity field defaults to infinite capacity" {
   # Create a minimal topology without capacity field
   cat > setup-no-capacity.yaml << 'SETUPEOF'

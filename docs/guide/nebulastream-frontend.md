@@ -20,13 +20,12 @@ tests.
 
 ## Overview
 
-NebulaStream provides three primary frontend interfaces:
+Each frontend runs its own coordinator.
 
-1. **`nes-repl-embedded`** - Interactive REPL that runs the coordinator and a single worker in its own process
-2. **`nes-repl`** - Interactive REPL that runs the coordinator in its own process and deploys queries to remote workers
-3. **`nes-cli`** - One-shot CLI that applies a setup file and starts, stops, or inspects queries
+1. **`nes-repl-embedded`** runs the coordinator and a default worker in the same process.
+2. **`nes-repl`** deploys queries to remote workers.
+3. **`nes-cli`** runs one command to start, stop, or inspect queries on remote workers.
 
-Every frontend runs its coordinator in its own process.
 The coordinator stores workers, sources, sinks, models, and queries in its catalog.
 
 The REPLs print JSON with `-f JSON`, and `nes-cli status` prints JSON.
@@ -91,23 +90,20 @@ nes-repl-embedded -d -f JSON
 
 # Distributed mode (multi-node)
 nes-repl -d -f JSON
-
-# Keep the catalog in a file, so a later start continues with the same workers, sources, sinks, and queries
-nes-repl --persistent
 ```
 
-The REPL runs the coordinator in its own process, so it does not connect to a separate server.
+`nes-repl` reopens the [persistent catalog](#persistent-coordinator-catalog) that it shares with `nes-cli`.
+Each `nes-repl-embedded` session starts with its own in-memory catalog.
 
 **Flags:**
 
 - `-d`, `--debug` - Debug mode with detailed logging
 - `-f <format>` - Output format: `JSON` for programmatic access, `TEXT` for tabular format (default: `TEXT`)
-- `--persistent` - Use the [persistent coordinator catalog](#persistent-coordinator-catalog) shared with NES-CLI.
-  By default the REPL keeps the catalog in memory for the session.
-- `--on-exit <behavior>` - Behavior when REPL exits (default: `DO_NOTHING`)
-  - `DO_NOTHING` - Exit immediately, leaving queries running on workers
-  - `WAIT_FOR_QUERY_TERMINATION` - Wait for all queries to finish before exiting
-  - `STOP_QUERIES` - Stop all running queries and wait for termination before exiting
+- `--on-exit <behavior>` controls when the REPL exits.
+  - `DO_NOTHING` (default) waits up to 15 seconds for new queries to start.
+    Queries on remote workers continue after the REPL exits.
+  - `WAIT_FOR_QUERY_TERMINATION` waits for all queries to finish.
+  - `STOP_QUERIES` stops all running queries and waits for them to finish.
 - `-e`, `--error-behaviour <behavior>` - Error handling behavior
   - `FAIL_FAST` - Exit with non-zero code on first error (default for non-interactive mode)
   - `RECOVER` - Ignore errors and continue (default for interactive mode)
@@ -117,21 +113,29 @@ The REPL runs the coordinator in its own process, so it does not connect to a se
 - `-- <options>` - The same options on the command line, e.g. `-- --optimizer.join_strategy=HASH_JOIN`.
   They must not set an option that the `-w` file also sets.
 
-### Embedded Mode
-
-The embedded REPL registers one worker named `EMBEDDED` and calls it directly in the REPL process.
-
-The embedded REPL places sources and sinks on its local worker automatically.
-
 > [!NOTE]
-> **Starting a worker:** Each worker is started with separate gRPC and data addresses:
+> Remote workers need separate gRPC and data addresses.
+> The coordinator sends commands to the gRPC address.
+> Workers exchange records over the data address.
+> Sources, sinks, and downstream links refer to workers by name.
+>
 > ```bash
 > nes-single-node-worker -- --grpc=0.0.0.0:8080 --data_address=<dns-name/ip>:9090
 > ```
-> The coordinator sends commands to the gRPC address. Workers exchange records over the data address. Sources, sinks and downstream links refer to workers by name.
+
+### Embedded Mode
+
+The embedded REPL registers `EMBEDDED` as the default worker for sources and sinks.
+The coordinator calls each worker directly in the REPL process.
+
+To register another worker, omit `HOST` and give it a unique `DATA` address,
+for example `CREATE WORKER local_node SET ('localhost:9091' AS DATA);`.
+
+For embedded workers, `SHOW WORKERS` displays a blank `host_addr` in text and `null` in JSON.
 
 > [!NOTE]
-> In embedded mode, terminating the REPL also terminates the embedded worker. This means `--on-exit DO_NOTHING` and `--on-exit STOP_QUERIES` behave identically - all queries will be terminated when the REPL exits.
+> Embedded workers exit with the REPL.
+> Use `--on-exit STOP_QUERIES` to stop running queries before the workers exit.
 
 #### Basic Workflow Example
 
@@ -333,45 +337,26 @@ Each invocation starts a coordinator in its own process, runs the command, and s
 
 ### Persistent coordinator catalog
 
-NES-CLI and REPL sessions started with `--persistent` share the coordinator catalog at
-`$XDG_STATE_HOME/nebulastream/coordinator.db`. If `XDG_STATE_HOME` is unset or relative,
-the coordinator uses `$HOME/.local/state/nebulastream/coordinator.db`.
-The catalog persists between invocations, so `stop` and `status` find the queries that an earlier `start` created.
+`nes-repl` and `nes-cli` store workers, sources, sinks, models, and queries in the same SQLite file.
+Only one coordinator can open it at a time.
+Close the remote REPL before you use the CLI.
+For example, you can start a query in the REPL, exit, and run `nes-cli status` to find it.
 
-To keep an existing catalog from `nebucli/coordinator.db` in the state directory or from a former REPL `--db` path,
-stop both frontends and back up that SQLite database to the new location before starting either frontend.
+If `XDG_STATE_HOME` is an absolute path, the catalog is at `$XDG_STATE_HOME/nebulastream/coordinator.db`.
+Otherwise, the coordinator uses `$HOME/.local/state/nebulastream/coordinator.db`.
+To keep separate catalogs, use a different absolute path for each deployment.
 
 > [!NOTE]
-> The coordinator runs only while a command runs.
-> Between invocations, the catalog does not record state changes on the workers, e.g. a query that completes.
+> Remote workers can continue running queries while the coordinator is offline.
+> Use `nes-cli status -w 5` to wait up to five seconds for current worker reports.
 
-#### Resetting the catalog
-
-No command resets the catalog.
-To start from an empty catalog, stop the running queries and delete the catalog directory:
-
-```bash
-# List the queries with their ids
-nes-cli status
-
-nes-cli stop <query-id-1> <query-id-2>
-rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/nebulastream"
-```
-
-The next invocation creates an empty catalog.
-
-Deleting the catalog does not stop a query on a worker.
-The query keeps running, and `stop` and `status` no longer find it.
-
-Delete the directory and not only `coordinator.db`, because SQLite can leave `coordinator.db-wal` and `coordinator.db-shm` next to it after a crash.
-
-`start` and `dump` do not change an existing worker, logical source or sink.
-They print a warning when the setup file defines it differently, and the edited definition takes effect after a reset.
+`start` and `dump` keep an existing remote worker, logical source or sink.
+They print a warning when the setup file defines it differently.
 
 ### Basic Usage
 
 ```bash
-nes-cli [-d] [--embedded] [-s <setup.yaml>] <command>
+nes-cli [-d] [-s <setup.yaml>] <command>
 ```
 
 ```bash
@@ -413,7 +398,6 @@ cat setup.yaml | nes-cli -s - start
 
 - `-s`, `--setup <file>` - Setup file path, or `-` to read from stdin
 - `-d`, `--debug` - Debug mode with detailed logging
-- `--embedded` - Run the queries on a worker in the CLI process, not on remote workers
 
 **Commands:**
 
@@ -439,8 +423,10 @@ The CLI looks for the setup file in the following priority order:
 
 Setup files define workers, logical sources, physical sources, sinks, and models in YAML format.
 Each command that reads the file creates only what does not exist in the catalog yet.
-The `workers` field is required. Give each worker a unique `name`, a gRPC address in `host`, and a `data_address`.
-Use that name in the `worker` field of sources and sinks and in the `downstream` list of other workers.
+The `workers` field is required.
+Give each worker a unique `name`, a unique gRPC address in `host`, and a unique `data_address`.
+The two addresses must differ.
+Use the worker name in the `worker` field of sources and sinks and in other workers' `downstream` lists.
 The `query` field can contain 0, 1, or multiple query statements:
 
 - **Omitted**: No queries in the setup file (use ad-hoc query via command line argument)

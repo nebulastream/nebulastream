@@ -676,7 +676,7 @@ TEST_F(StatementBinderTest, RejectsQuotedWorkerReferences)
          {R"(SHOW WORKERS WHERE NAME = '"Edge"')",
           R"(SHOW VERSION WHERE NAME = '"Edge"')",
           R"(DROP WORKER WHERE NAME = '"Edge"')",
-          R"(CREATE WORKER upstream SET ('localhost:8080' AS HOST, 'localhost:9090' AS DATA, '"Edge"' AS DOWNSTREAM))"})
+          R"(CREATE WORKER upstream SET ('localhost:9090' AS DATA, '"Edge"' AS DOWNSTREAM))"})
     {
         const auto statement = binder->parseAndBindSingle(sql);
         ASSERT_FALSE(statement.has_value()) << sql;
@@ -927,7 +927,7 @@ TEST_F(StatementBinderTest, CreateWorkerRequiresName)
 TEST_F(StatementBinderTest, WorkerNameBoundaries)
 {
     const auto create = [&](const std::string& name)
-    { return binder->parseAndBindSingle("CREATE WORKER \"" + name + "\" SET ('localhost:8080' AS HOST, 'localhost:9090' AS DATA)"); };
+    { return binder->parseAndBindSingle("CREATE WORKER \"" + name + "\" SET ('localhost:9090' AS DATA)"); };
     const std::string longest(255, '1');
     const auto statement = create(longest);
     ASSERT_TRUE(statement.has_value()) << statement.error();
@@ -951,9 +951,10 @@ TEST_F(StatementBinderTest, CreateWorkerStatementAcceptsIpAddresses)
 
 TEST_F(StatementBinderTest, CreateWorkerWithoutHost)
 {
-    const auto statement = binder->parseAndBindSingle(R"(CREATE WORKER "worker-1" SET ('localhost:9090' AS DATA))");
-    ASSERT_FALSE(statement.has_value());
-    EXPECT_EQ(statement.error().code(), ErrorCode::InvalidQuerySyntax);
+    const auto statement = binder->parseAndBindSingle(R"(CREATE WORKER Edge SET ('localhost:9090' AS DATA))");
+    ASSERT_TRUE(statement.has_value()) << statement.error();
+    EXPECT_EQ(std::get<CreateWorkerStatement>(*statement).name, Host{"Edge"});
+    EXPECT_EQ(std::get<CreateWorkerStatement>(*statement).host, std::nullopt);
 }
 
 TEST_F(StatementBinderTest, CreateWorkerWithoutData)

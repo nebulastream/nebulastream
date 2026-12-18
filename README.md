@@ -149,9 +149,9 @@ cmake-build-debug/nes-frontend/repl/nes-repl --on-exit WAIT_FOR_QUERY_TERMINATIO
 
 The generated CSV appears at `demo-output.csv`. For a single-process setup without worker registration or explicit placement, use `nes-repl-embedded`.
 
-By default a REPL keeps its catalog of workers, sources, sinks, and queries in memory, so a later session does not find the queries of an earlier one.
-A REPL started with `--persistent` and every `nes-cli` invocation store the catalog in one shared file instead.
-See [the persistent catalog](docs/guide/nebulastream-frontend.md#persistent-coordinator-catalog) for the location of the file and how to reset it.
+`nes-repl` and `nes-cli` share a [persistent SQLite catalog](docs/guide/nebulastream-frontend.md#persistent-coordinator-catalog).
+Close the remote REPL before you run a CLI command.
+Each `nes-repl-embedded` session starts with its own in-memory catalog.
 
 For further information about our frontends, check out the [Frontend Reference](docs/guide/nebulastream-frontend.md).
 

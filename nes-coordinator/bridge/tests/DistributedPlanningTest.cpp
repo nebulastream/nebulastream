@@ -36,7 +36,6 @@
 #include <Util/Logger/Logger.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
 #include <gtest/gtest.h>
-#include <nes-coordinator-bridge/coordinator.h>
 #include <nes-coordinator-bridge/planner.h>
 #include <nes-coordinator-bridge/test_context.h>
 #include <rust/cxx.h>
@@ -78,7 +77,7 @@ PlanningScenario loadAndBind(const std::string_view setupSql, const std::string_
 {
     auto context = Bridge::create_test_planner_context();
     const auto statements = unwrapOrThrow(AntlrSQLQueryParser::splitStatements(setupSql));
-    const Bridge::PlannerBridge planner{.config = defaultConfiguration<QueryOptimizerConfiguration>(), .mode = Bridge::WorkerMode::Remote};
+    const Bridge::PlannerBridge planner{.config = defaultConfiguration<QueryOptimizerConfiguration>()};
     for (const auto& statement : statements)
     {
         context->execute_setup_statement(planner.plan(context->context(), statement).statement_json);
