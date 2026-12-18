@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -351,6 +352,11 @@ void NestedLoopStreamTableJoinPhysicalOperator::emitOutputWatermark(
     openChild(watermarkCtx, watermarkBuffer);
     watermarkCtx.watermarkTs = watermark;
     closeChild(watermarkCtx, watermarkBuffer);
+}
+
+std::string NestedLoopStreamTableJoinPhysicalOperator::describe() const
+{
+    return joinFunction.describe();
 }
 
 std::optional<PhysicalOperator> NestedLoopStreamTableJoinPhysicalOperator::getChild() const
