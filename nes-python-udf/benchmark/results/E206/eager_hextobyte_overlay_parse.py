@@ -1,0 +1,80 @@
+# Codon overlay for CPython 3.14's urllib.parse (see ../../README.md). Each definition replaces the one of the same
+# name in the module; a class marked @__nes_patch__ replaces single methods.
+#
+# _fix_result_transcoding sets the class attributes _encoded_counterpart and _decoded_counterpart of the result classes
+# to other classes, and _ResultMixinStr.encode and _ResultMixinBytes.decode call the class in that attribute. A compiled
+# attribute cannot hold a class. The overlay makes the function a no-op, and encode and decode of each result class
+# name the counterpart class directly. The results are the same.
+#
+# _check_bracketed_host calls ipaddress.ip_address, which returns an IPv4Address or an IPv6Address, and checks the class
+# of the result. A compiled function has one return type. The overlay does the two steps of ip_address itself, with the
+# same exceptions and messages; the IPv6 step only validates the text (ipaddress._nes_check_ipv6), as a 128-bit IPv6
+# value does not fit into a Codon int.
+
+
+def _fix_result_transcoding():
+    pass
+
+
+def _check_bracketed_host(hostname):
+    if hostname.startswith('v'):
+        if not re.match(r"\Av[a-fA-F0-9]+\..+\z", hostname):
+            raise ValueError(f"IPvFuture address is invalid")
+    else:
+        is_ipv4 = True
+        try:
+            ipaddress.IPv4Address(hostname)
+        except (ipaddress.AddressValueError, ipaddress.NetmaskValueError):
+            is_ipv4 = False
+        if is_ipv4:
+            raise ValueError(f"An IPv4 address cannot be in brackets")
+        try:
+            ipaddress._nes_check_ipv6(hostname)
+        except (ipaddress.AddressValueError, ipaddress.NetmaskValueError):
+            raise ValueError(f'{hostname!r} does not appear to be an IPv4 or IPv6 address')
+
+
+@__nes_patch__
+class DefragResult:
+    def encode(self, encoding='ascii', errors='strict'):
+        return DefragResultBytes(self.url.encode(encoding, errors), self.fragment.encode(encoding, errors))
+
+
+@__nes_patch__
+class DefragResultBytes:
+    def decode(self, encoding='ascii', errors='strict'):
+        return DefragResult(self.url.decode(encoding, errors), self.fragment.decode(encoding, errors))
+
+
+@__nes_patch__
+class SplitResult:
+    def encode(self, encoding='ascii', errors='strict'):
+        return SplitResultBytes(self.scheme.encode(encoding, errors), self.netloc.encode(encoding, errors),
+                                self.path.encode(encoding, errors), self.query.encode(encoding, errors),
+                                self.fragment.encode(encoding, errors))
+
+
+@__nes_patch__
+class SplitResultBytes:
+    def decode(self, encoding='ascii', errors='strict'):
+        return SplitResult(self.scheme.decode(encoding, errors), self.netloc.decode(encoding, errors),
+                           self.path.decode(encoding, errors), self.query.decode(encoding, errors),
+                           self.fragment.decode(encoding, errors))
+
+
+@__nes_patch__
+class ParseResult:
+    def encode(self, encoding='ascii', errors='strict'):
+        return ParseResultBytes(self.scheme.encode(encoding, errors), self.netloc.encode(encoding, errors),
+                                self.path.encode(encoding, errors), self.params.encode(encoding, errors),
+                                self.query.encode(encoding, errors), self.fragment.encode(encoding, errors))
+
+
+@__nes_patch__
+class ParseResultBytes:
+    def decode(self, encoding='ascii', errors='strict'):
+        return ParseResult(self.scheme.decode(encoding, errors), self.netloc.decode(encoding, errors),
+                           self.path.decode(encoding, errors), self.params.decode(encoding, errors),
+                           self.query.decode(encoding, errors), self.fragment.decode(encoding, errors))
+
+_hextobyte = {(a + b).encode(): bytes.fromhex(a + b) for a in _hexdig for b in _hexdig}

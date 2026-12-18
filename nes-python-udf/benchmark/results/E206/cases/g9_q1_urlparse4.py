@@ -1,0 +1,5 @@
+# codon-fuzz: entry=f args=VARSIZED returns=VARSIZED
+# codon-fuzz-inputs: [["https://www.example.com/search?q=running+shoes&page=2&sort=price_asc"], ["http://a/b?x=1"]]
+from urllib.parse import urlparse
+def f(s):
+    return urlparse(s)[4]
