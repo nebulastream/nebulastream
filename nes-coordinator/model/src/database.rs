@@ -14,7 +14,7 @@
 
 //! Opens and configures the SQLite-backed catalog store.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use migration::Migrator;
 use sea_orm::{
     ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, DbErr, ExecResult,
@@ -23,8 +23,10 @@ use sea_orm::{
 use sea_orm_migration::MigratorTrait;
 use sqlx::ConnectOptions;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
-use std::path::PathBuf;
+use std::fs::{File, TryLockError};
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::sync::Arc;
 use std::time::Duration;
 
 // SQLite serializes writers, so a big pool is not useful.
@@ -53,10 +55,35 @@ fn catalog_dir() -> Result<PathBuf> {
     Ok(state_home.join("nebulastream"))
 }
 
+/// Two controllers on one catalog would each act on their own view of the workers.
+/// The kernel releases the lock even if the coordinator crashes.
+fn lock_catalog(directory: &Path) -> Result<File> {
+    let path = directory.join("coordinator.db.lock");
+    let file = File::options()
+        .read(true)
+        .append(true)
+        .create(true)
+        .open(&path)
+        .with_context(|| format!("failed to open the catalog lock {}", path.display()))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => bail!(
+            "the catalog in {} is in use by another process. \
+             Stop the other coordinator or set XDG_STATE_HOME to another directory",
+            directory.display()
+        ),
+        Err(TryLockError::Error(error)) => {
+            Err(error).with_context(|| format!("failed to lock the catalog {}", path.display()))
+        }
+    }
+}
+
 /// Pooled handle to the catalog.
 #[derive(Clone, Debug)]
 pub struct Database {
     conn: DatabaseConnection,
+    /// A persistent catalog stays locked until the last handle drops.
+    _lock: Option<Arc<File>>,
 }
 
 #[async_trait::async_trait]
@@ -93,6 +120,7 @@ impl ConnectionTrait for Database {
 impl Database {
     /// Connects to the catalog and brings its schema up to date.
     pub async fn open(backend: StateBackend) -> Result<Self> {
+        let mut lock = None;
         let pool = match backend {
             StateBackend::Memory => {
                 let opts = SqliteConnectOptions::from_str("sqlite::memory:")?
@@ -118,6 +146,7 @@ impl Database {
                 std::fs::create_dir_all(&directory).with_context(|| {
                     format!("failed to create catalog directory {}", directory.display())
                 })?;
+                lock = Some(Arc::new(lock_catalog(&directory)?));
                 let path = directory.join("coordinator.db");
                 let opts = SqliteConnectOptions::new()
                     .filename(&path)
@@ -142,7 +171,7 @@ impl Database {
         Migrator::up(&conn, None)
             .await
             .context("failed to run database migrations")?;
-        Ok(Self { conn })
+        Ok(Self { conn, _lock: lock })
     }
 
     /// Opens an in-memory catalog with the schema applied, and panics on failure.
@@ -189,5 +218,20 @@ mod tests {
 
         Migrator::up(&db.conn, None).await.unwrap();
         assert_eq!(objects().await, created);
+    }
+
+    #[test]
+    fn exclusive_catalog_lock() {
+        let directory =
+            std::env::temp_dir().join(format!("nes-catalog-lock-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+
+        let first = lock_catalog(&directory).unwrap();
+        let error = lock_catalog(&directory).unwrap_err().to_string();
+        assert!(error.contains("in use by another process"), "{error}");
+
+        drop(first);
+        lock_catalog(&directory).unwrap();
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 }
