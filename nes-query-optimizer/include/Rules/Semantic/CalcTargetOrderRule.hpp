@@ -49,6 +49,10 @@ public:
     [[nodiscard]] std::set<std::type_index> needs() const;
     [[nodiscard]] std::set<std::type_index> neededBy() const;
 
+    [[nodiscard]] static Schema<Field, Ordered>
+    calculateOutputOrder(const LogicalOperator& op, const std::unordered_map<LogicalOperator, Schema<Field, Ordered>>& childOrders);
+    [[nodiscard]] static Schema<Field, Ordered> calculateOutputOrder(const LogicalOperator& op, const Schema<Field, Ordered>& childOrder);
+
 private:
     using Visitor = PlanVisitor<std::monostate, std::monostate, Schema<Field, Ordered>>;
 

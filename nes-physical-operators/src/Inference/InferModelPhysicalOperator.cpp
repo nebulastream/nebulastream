@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -25,6 +26,8 @@
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <DataTypes/VariableSizedData.hpp>
+#include <Functions/FieldAccessPhysicalFunction.hpp>
+#include <Functions/PhysicalFunction.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Interface/Record.hpp>
 #include <nautilus/function.hpp>
@@ -105,17 +108,34 @@ void infer(ThreadLocalRuntimeWrapper* twl, WorkerThreadId thread)
 
 InferModelPhysicalOperator::InferModelPhysicalOperator(
     CompiledModel model,
-    std::vector<QualifiedIdentifier> inputFieldNames,
+    std::vector<PhysicalFunction> inputFunctions,
     std::vector<QualifiedIdentifier> outputFieldNames,
     bool varsizedInput,
     bool varsizedOutput)
-    : inputFieldNames(std::move(inputFieldNames))
+    : inputFunctions(std::move(inputFunctions))
     , outputFieldNames(std::move(outputFieldNames))
     , outputSize(model.outputSize())
     , varsizedInput(varsizedInput)
     , varsizedOutput(varsizedOutput)
 {
     threadLocal = std::make_shared<ThreadLocalRuntimeWrapper>(std::move(model));
+}
+
+InferModelPhysicalOperator::InferModelPhysicalOperator(
+    CompiledModel model,
+    std::vector<QualifiedIdentifier> inputFieldNames,
+    std::vector<QualifiedIdentifier> outputFieldNames,
+    bool varsizedInput,
+    bool varsizedOutput)
+    : InferModelPhysicalOperator(
+          std::move(model),
+          inputFieldNames
+              | std::views::transform([](const QualifiedIdentifier& id) -> PhysicalFunction { return FieldAccessPhysicalFunction{id}; })
+              | std::ranges::to<std::vector>(),
+          std::move(outputFieldNames),
+          varsizedInput,
+          varsizedOutput)
+{
 }
 
 void InferModelPhysicalOperator::setup(ExecutionContext& executionCtx, CompilationContext& compilationContext) const
@@ -131,15 +151,15 @@ void InferModelPhysicalOperator::execute(ExecutionContext& ctx, Record& record) 
 
     if (varsizedInput)
     {
-        const auto& value = record.read(inputFieldNames.at(0));
+        const auto value = inputFunctions.at(0).execute(record, ctx.pipelineMemoryProvider.arena);
         auto varSized = value.getRawValueAs<VariableSizedData>();
         nautilus::memcpy(inputBuffer, varSized.getContent(), varSized.getSize());
     }
     else
     {
-        for (nautilus::static_val<size_t> i = 0; i < inputFieldNames.size(); ++i)
+        for (nautilus::static_val<size_t> i = 0; i < inputFunctions.size(); ++i)
         {
-            const auto value = record.read(inputFieldNames.at(nautilus::static_val<int>(i)));
+            const auto value = inputFunctions.at(nautilus::static_val<size_t>(i)).execute(record, ctx.pipelineMemoryProvider.arena);
             const auto memPos = inputBuffer + nautilus::val<uint64_t>(i * sizeof(float));
             value.writeToMemory(memPos);
         }
