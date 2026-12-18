@@ -13,7 +13,7 @@
 -- Rejects a change out of a terminal state (Completed, Stopped, Failed), and a change from Running back to Started.
 -- Every other change is legal, and a move back to Pending lets the application reset a fragment.
 -- The CHECK constraint on the column rejects any value that is not a state name.
--- The query state is derived from the fragment states only, so this rule also bounds the query's transitions.
+-- The query state is derived from the fragment states, so a query leaves a terminal state only when it is reset with a new placement.
 --
 -- These states record the last observation of a worker,
 -- and a fragment short enough to finish between two observations is never observed running.

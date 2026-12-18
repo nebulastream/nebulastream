@@ -10,7 +10,8 @@ Catalog operations cover creating and retrieving entries.
 Some drop operations delete matching entries immediately.  
 Dropping a query or worker instead records a desired lifecycle state that the controller reconciles asynchronously.  
 A dropped worker stays in the catalog.  
-A dropped query is deleted once all of its fragments have terminated.
+A dropped query is deleted once all of its fragments have terminated.  
+A query that has ended can be reset with a new placement, so that it runs again.
 
 The model also defines the state changes available to workers and query fragments.
 

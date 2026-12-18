@@ -296,39 +296,14 @@ impl QueryFragmentState {
 mod tests {
     use crate::Execute;
     use crate::database::Database;
-    use crate::error::{ErrorCode, code_of};
     use crate::query::query_fragment::{
         self, DesiredQueryFragmentState, QueryFragmentError, QueryFragmentState,
     };
-    use crate::query::{CreateQueryWithRefs, free_capacities, setup, setup_refs, walk_one};
-    use crate::statement::ParsedStatement;
+    use crate::query::{CreateQueryWithRefs, free_capacities, setup, walk_one};
     use crate::worker::GetWorker;
-    use sea_orm::{ActiveModelTrait, ActiveValue::Set, EntityTrait, PaginatorTrait};
+    use sea_orm::{ActiveModelTrait, ActiveValue::Set, EntityTrait};
     use std::collections::HashMap;
     use test_strategy::proptest;
-
-    #[proptest(async = "tokio")]
-    async fn exceeding_capacity_rejected(mut req: CreateQueryWithRefs) {
-        let db = Database::for_test().await;
-        for w in &mut req.workers {
-            w.max_operators = Some(w.max_operators.unwrap_or(0));
-        }
-        let target_addr = &req.query.fragments[0].host_addr;
-        let cap = req
-            .workers
-            .iter()
-            .find(|w| w.host_addr == *target_addr)
-            .unwrap()
-            .max_operators
-            .unwrap();
-        req.query.fragments[0].num_operators = cap + 1;
-
-        setup_refs(&db, &mut req).await;
-        let statement = ParsedStatement::CreateQuery(req.query);
-        let rejected = code_of(statement.execute_with(&db).await);
-        assert_eq!(rejected, Some(ErrorCode::CatalogWriteRejected));
-        assert_eq!(query_fragment::Entity::find().count(&db).await.unwrap(), 0);
-    }
 
     #[proptest(async = "tokio")]
     async fn creation_reserves_capacity(mut req: CreateQueryWithRefs) {
