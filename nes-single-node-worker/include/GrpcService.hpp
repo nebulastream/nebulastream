@@ -39,9 +39,26 @@ public:
 
     grpc::Status RequestVersion(grpc::ServerContext* context, const google::protobuf::Empty* request, VersionResponse* response) override;
 
+    /// Sends the full state of the worker, then a heartbeat with the state changes every period,
+    /// and the full state again in place of every Nth heartbeat. Returns when the subscriber closes the stream
+    /// or when stopSubscriptions() is called.
+    grpc::Status SubscribeWorkerStatus(
+        grpc::ServerContext* context, const SubscribeWorkerStatusRequest* request, grpc::ServerWriter<WorkerStatusUpdate>* writer) override;
+
+    /// Ends every open and every later status subscription.
+    /// grpc::Server::Shutdown() waits for all running calls, so it has to be called before the shutdown.
+    void stopSubscriptions();
+
     explicit GRPCServer(SingleNodeWorker&& delegate) : delegate(std::move(delegate)) { }
 
 private:
     SingleNodeWorker delegate;
+
+    /// Waits for one heartbeat period. Returns true if stopSubscriptions() was called.
+    bool waitForNextUpdateOrStop();
+
+    std::mutex subscriptionMutex;
+    std::condition_variable subscriptionsStopped;
+    bool stopping = false;
 };
 }

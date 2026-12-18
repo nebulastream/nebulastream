@@ -375,5 +375,80 @@ TEST_F(QueryLogTest, MultiThreadedLogging)
     EXPECT_EQ(statusResults.size(), numQueries);
 }
 
+/// A change at `after` is in the window, a change at `until` is not.
+TEST_F(QueryLogTest, ChangesBetweenIncludesAfterAndExcludesUntil)
+{
+    queryLog->logQueryStatusChange(testQueryId, QueryStatus::Started, testTime);
+    queryLog->logQueryStatusChange(testQueryId, QueryStatus::Running, testTime + 100ms);
+    queryLog->logQueryStatusChange(testQueryId, QueryStatus::Stopped, testTime + 200ms);
+
+    const auto changes = queryLog->getQueryChangesBetween(testTime + 100ms, testTime + 200ms);
+    ASSERT_EQ(changes.size(), 1);
+    ASSERT_EQ(changes.at(testQueryId).size(), 1);
+    EXPECT_EQ(changes.at(testQueryId).at(0).state, QueryStatus::Running);
+}
+
+/// Each window starts at the `until` of the previous one, like consecutive heartbeats,
+/// so every change is in exactly one window and none is lost or repeated.
+TEST_F(QueryLogTest, ChangesBetweenConsecutiveWindowsListEachChangeOnce)
+{
+    queryLog->logQueryStatusChange(testQueryId, QueryStatus::Started, testTime);
+    queryLog->logQueryStatusChange(testQueryId, QueryStatus::Running, testTime + 100ms);
+    queryLog->logQueryStatusChange(testQueryId, QueryStatus::Stopped, testTime + 200ms);
+
+    const auto first = queryLog->getQueryChangesBetween(testTime, testTime + 100ms).at(testQueryId);
+    const auto second = queryLog->getQueryChangesBetween(testTime + 100ms, testTime + 300ms).at(testQueryId);
+    ASSERT_EQ(first.size(), 1);
+    ASSERT_EQ(second.size(), 2);
+    EXPECT_EQ(first.at(0).state, QueryStatus::Started);
+    EXPECT_EQ(second.at(0).state, QueryStatus::Running);
+    EXPECT_EQ(second.at(1).state, QueryStatus::Stopped);
+}
+
+/// The changes are grouped by query, each query's changes stay sorted by time, and a failure keeps its error.
+TEST_F(QueryLogTest, ChangesBetweenGroupsChangesByQuery)
+{
+    const QueryId otherQueryId{2};
+    queryLog->logQueryStatusChange(testQueryId, QueryStatus::Started, testTime);
+    queryLog->logQueryStatusChange(otherQueryId, QueryStatus::Started, testTime + 50ms);
+    queryLog->logQueryStatusChange(testQueryId, QueryStatus::Running, testTime + 100ms);
+    queryLog->logQueryFailure(otherQueryId, Exception{"Test error", 500}, testTime + 150ms);
+
+    const auto changes = queryLog->getQueryChangesBetween(testTime, testTime + 200ms);
+    ASSERT_EQ(changes.size(), 2);
+
+    const auto& testQueryChanges = changes.at(testQueryId);
+    ASSERT_EQ(testQueryChanges.size(), 2);
+    EXPECT_EQ(testQueryChanges.at(0).state, QueryStatus::Started);
+    EXPECT_EQ(testQueryChanges.at(1).state, QueryStatus::Running);
+
+    const auto& otherQueryChanges = changes.at(otherQueryId);
+    ASSERT_EQ(otherQueryChanges.size(), 2);
+    EXPECT_EQ(otherQueryChanges.at(0).state, QueryStatus::Started);
+    EXPECT_EQ(otherQueryChanges.at(1).state, QueryStatus::Failed);
+    ASSERT_TRUE(otherQueryChanges.at(1).exception.has_value());
+    EXPECT_EQ(otherQueryChanges.at(1).exception->code(), 500);
+}
+
+/// A query whose changes all lie outside the window is not listed.
+TEST_F(QueryLogTest, ChangesBetweenLeavesOutQueriesWithoutChangesInWindow)
+{
+    const QueryId otherQueryId{2};
+    queryLog->logQueryStatusChange(testQueryId, QueryStatus::Started, testTime);
+    queryLog->logQueryStatusChange(otherQueryId, QueryStatus::Started, testTime + 150ms);
+
+    const auto changes = queryLog->getQueryChangesBetween(testTime + 100ms, testTime + 200ms);
+    ASSERT_EQ(changes.size(), 1);
+    EXPECT_TRUE(changes.contains(otherQueryId));
+}
+
+/// A window without changes is empty, as in a heartbeat where no query changed its state.
+TEST_F(QueryLogTest, ChangesBetweenIsEmptyWithoutChangesInWindow)
+{
+    queryLog->logQueryStatusChange(testQueryId, QueryStatus::Started, testTime);
+
+    EXPECT_TRUE(queryLog->getQueryChangesBetween(testTime + 100ms, testTime + 200ms).empty());
+}
+
 /// NOLINTEND(readability-magic-numbers,bugprone-unchecked-optional-access,misc-include-cleaner)
 }

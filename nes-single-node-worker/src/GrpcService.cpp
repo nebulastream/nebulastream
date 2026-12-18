@@ -31,6 +31,7 @@
 #include <grpcpp/support/status.h>
 #include <ErrorHandling.hpp>
 #include <SingleNodeWorkerRPCService.pb.h>
+#include <StatusUpdateSerialization.hpp>
 #include <Version.hpp>
 #include <WorkerStatus.hpp>
 
@@ -38,6 +39,11 @@ namespace NES
 {
 namespace
 {
+/// DO: make both values configurable.
+constexpr auto HEARTBEAT_PERIOD = std::chrono::seconds{1};
+/// The first update of a subscription and every Nth update after it is a full state, all others are heartbeats.
+constexpr uint64_t FULL_STATE_EVERY_NTH_UPDATE = 50;
+
 /// Sanitize a string for use as GRPC ASCII metadata value.
 /// GRPC metadata values must contain only printable ASCII (0x20-0x7E) and TAB (0x09).
 constexpr char PRINTABLE_ASCII_MIN = 0x20;
@@ -231,6 +237,57 @@ grpc::Status GRPCServer::RequestVersion(grpc::ServerContext* context, const goog
             return grpc::Status::OK;
         },
         context);
+}
+
+grpc::Status GRPCServer::SubscribeWorkerStatus(
+    grpc::ServerContext* context, const SubscribeWorkerStatusRequest*, grpc::ServerWriter<WorkerStatusUpdate>* writer)
+{
+    return tryWithDefaultHandling(
+        [&]
+        {
+            /// The until of the previous update, so that consecutive heartbeats cover the time without gaps.
+            std::chrono::system_clock::time_point after{};
+            for (uint64_t updateCount = 0;; ++updateCount)
+            {
+                /// Take 'until' before reading the query log, so that a change logged during the read is in the next update.
+                const auto until = std::chrono::system_clock::now();
+                const auto update = updateCount % FULL_STATE_EVERY_NTH_UPDATE == 0
+                    ? serializeFullState(until, delegate.getQueryStatuses())
+                    : serializeHeartbeat(after, until, delegate.getQueryStatusChanges(after, until));
+
+                if (!writer->Write(update))
+                {
+                    /// The subscriber closed the stream, or the connection broke.
+                    return grpc::Status::OK;
+                }
+                after = until;
+
+                if (waitForNextUpdateOrStop())
+                {
+                    return grpc::Status{grpc::UNAVAILABLE, "the worker is shutting down"};
+                }
+                if (context->IsCancelled())
+                {
+                    return grpc::Status::CANCELLED;
+                }
+            }
+        },
+        context);
+}
+
+bool GRPCServer::waitForNextUpdateOrStop()
+{
+    std::unique_lock lock(subscriptionMutex);
+    return subscriptionsStopped.wait_for(lock, HEARTBEAT_PERIOD, [this] { return stopping; });
+}
+
+void GRPCServer::stopSubscriptions()
+{
+    {
+        const std::scoped_lock lock(subscriptionMutex);
+        stopping = true;
+    }
+    subscriptionsStopped.notify_all();
 }
 
 }

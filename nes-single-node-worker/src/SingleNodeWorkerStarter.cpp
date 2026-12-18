@@ -82,6 +82,7 @@ class Cleanup
     {
         std::optional<int> terminationSignal;
         grpc::Server* server = nullptr;
+        NES::GRPCServer* workerService = nullptr;
     };
 
     folly::Synchronized<Internal> cleanupMutex;
@@ -91,12 +92,13 @@ public:
     {
         auto cleanup = cleanupMutex.wlock();
         cleanup->server = nullptr;
+        cleanup->workerService = nullptr;
         auto result = cleanup->terminationSignal;
         cleanup->terminationSignal.reset();
         return result;
     }
 
-    std::optional<int> setServerIfNotTerminated(grpc::Server* server)
+    std::optional<int> setServerIfNotTerminated(grpc::Server* server, NES::GRPCServer* workerService)
     {
         auto cleanup = cleanupMutex.wlock();
         if (cleanup->terminationSignal)
@@ -104,6 +106,7 @@ public:
             return cleanup->terminationSignal;
         }
         cleanup->server = server;
+        cleanup->workerService = workerService;
         return std::nullopt;
     }
 
@@ -111,6 +114,11 @@ public:
     {
         auto cleanup = cleanupMutex.wlock();
         cleanup->terminationSignal = signal + SIGNAL_EXIT_CODE_OFFSET;
+        if (cleanup->workerService != nullptr)
+        {
+            /// A status subscription runs until it is stopped, and Shutdown() below waits for it.
+            cleanup->workerService->stopSubscriptions();
+        }
         if (cleanup->server != nullptr)
         {
             /// Report NOT_SERVING before draining so health probes stop routing to this worker during shutdown.
@@ -288,7 +296,7 @@ int main(const int argc, const char* argv[])
                 return 1;
             }
 
-            if (auto terminationSignal = cleanup.setServerIfNotTerminated(server.get()))
+            if (auto terminationSignal = cleanup.setServerIfNotTerminated(server.get(), &workerService))
             {
                 return *terminationSignal;
             }

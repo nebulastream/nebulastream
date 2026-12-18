@@ -13,6 +13,7 @@
 add_source_files(nes-single-node-worker
         SingleNodeWorker.cpp
         GrpcService.cpp
+        StatusUpdateSerialization.cpp
         GoogleEventTracePrinter.cpp
         CompositeStatisticListener.cpp
 )
