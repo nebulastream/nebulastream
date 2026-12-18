@@ -236,3 +236,24 @@ COPY .devcontainer/CMakeUserPresets.template.json /usr/local/share/nes/CMakeUser
 COPY .devcontainer/setup-cmake-presets.sh /usr/local/bin/nes-setup-cmake-presets.sh
 RUN chmod +x /usr/local/bin/nes-setup-cmake-presets.sh
 
+# -- Bazel (Bazelisk) + Buildbarn SSH tunnel tooling -------------------------
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-client iproute2 \
+    && rm -rf /var/lib/apt/lists/*
+COPY .devcontainer/install-bazel.sh /usr/local/share/nes/install-bazel.sh
+RUN bash /usr/local/share/nes/install-bazel.sh
+ENV BAZELISK_HOME=/tmp/bazelisk
+
+COPY .devcontainer/buildbarn_known_hosts /etc/ssh/nes_buildbarn_known_hosts
+RUN chmod 644 /etc/ssh/nes_buildbarn_known_hosts
+COPY .agents/skills/nes-bazel /usr/local/share/nes/skills/nes-bazel
+COPY .agents/skills/nes-build /usr/local/share/nes/skills/nes-build
+COPY .devcontainer/bazel-tunnel.sh /usr/local/bin/nes-bazel-tunnel
+COPY .devcontainer/clwb-project-views /usr/local/share/nes/clwb-project-views
+COPY .devcontainer/clwb-run-configs /usr/local/share/nes/clwb-run-configs
+COPY .devcontainer/setup-bazel.sh /usr/local/bin/nes-setup-bazel.sh
+RUN chmod +x /usr/local/bin/nes-bazel-tunnel /usr/local/bin/nes-setup-bazel.sh \
+        /usr/local/share/nes/skills/nes-bazel/scripts/overlay.sh \
+        /usr/local/share/nes/skills/nes-bazel/scripts/generated_block.py \
+    && ln -sf /usr/local/share/nes/skills/nes-bazel/scripts/overlay.sh /usr/local/bin/nes-bazel-overlay
+
+

@@ -1,0 +1,8 @@
+directories:
+  .
+  -cmake-build-*
+
+derive_targets_from_directories: true
+
+build_flags:
+  --config=remote

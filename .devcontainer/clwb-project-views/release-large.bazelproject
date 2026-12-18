@@ -1,0 +1,4 @@
+import .clwb/base.bazelproject
+
+build_flags:
+  --config=release

@@ -1,0 +1,7 @@
+import .clwb/base.bazelproject
+
+build_flags:
+  --config=release
+
+test_flags:
+  --test_tag_filters=-large,-no_release
