@@ -102,12 +102,21 @@ Bridge connect(const DecompositionContext& context, const NetworkChannel& channe
 
     /// Pass memory layout into NetworkSink config. Network transmits native tuple buffers, so it needs to know the layout of them.
     const auto memoryLayout = channel.upstreamOp.getTraitSet().get<MemoryLayoutTypeTrait>();
+    const auto memoryLayoutName = std::string{magic_enum::enum_name(memoryLayout->memoryLayout)};
     auto sinkConfig = std::unordered_map<Identifier, std::string>{
         {Identifier::parse("channel"), channel.id.getRawValue()},
         {Identifier::parse("bind"), upstreamData},
         {Identifier::parse("data_endpoint"), downstreamData},
         {Identifier::parse("output_format"), "NATIVE"},
-        {Identifier::parse("memory_layout"), std::string{magic_enum::enum_name(memoryLayout->memoryLayout)}}};
+        {Identifier::parse("memory_layout"), memoryLayoutName}};
+
+    /// Sink and source must agree on layout and codecs, as the source decodes what the sink encoded.
+    if (context.config.codecs.has_value())
+    {
+        sinkConfig.emplace(Identifier::parse("codecs"), *context.config.codecs);
+        sourceConfig.emplace(Identifier::parse("codecs"), *context.config.codecs);
+        sourceConfig.emplace(Identifier::parse("memory_layout"), memoryLayoutName);
+    }
 
     if (context.config.maxPendingAcks.has_value())
     {

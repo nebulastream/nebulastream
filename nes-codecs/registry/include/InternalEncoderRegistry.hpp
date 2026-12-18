@@ -12,24 +12,34 @@
     limitations under the License.
 */
 
-#include <InternalCodecProvider.hpp>
+#pragma once
 
+#include <cstddef>
+#include <functional>
 #include <memory>
 #include <string>
 
 #include <DataTypes/DataType.hpp>
-#include <ErrorHandling.hpp>
-#include <InternalCodec.hpp>
-#include <InternalCodecRegistry.hpp>
+#include <Util/RuntimeRegistry.hpp>
+#include <InternalEncoder.hpp>
 
 namespace NES
 {
-std::shared_ptr<InternalCodec> createInternalCodec(const DataType fieldType, const std::string& codecIdentifier)
+
+using InternalEncoderRegistryReturnType = std::shared_ptr<InternalEncoder>;
+
+struct InternalEncoderRegistryArguments
 {
-    if (const auto codecFactory = InternalCodecRegistry::instance().find(codecIdentifier))
-    {
-        return (*codecFactory)(InternalCodecRegistryArguments{.fieldType = fieldType});
-    }
-    throw UnknownInternalCodec("Unknown InternalCodec type: {}", codecIdentifier);
-}
+    /// DataType of the field that the Encoder is applied to.
+    DataType fieldType;
+};
+
+using InternalEncoderFactoryFn = std::function<InternalEncoderRegistryReturnType(InternalEncoderRegistryArguments)>;
+
+class InternalEncoderRegistry : public RuntimeRegistry<InternalEncoderRegistry, std::string, InternalEncoderFactoryFn, false>
+{
+public:
+    static InternalEncoderRegistry& instance();
+};
+
 }

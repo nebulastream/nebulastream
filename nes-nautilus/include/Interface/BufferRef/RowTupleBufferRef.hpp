@@ -25,7 +25,7 @@
 #include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
-#include <InternalCodec.hpp>
+#include <InternalEncoder.hpp>
 #include <val_arith.hpp>
 #include <val_concepts.hpp>
 
@@ -65,7 +65,7 @@ public:
 
     [[nodiscard]] std::vector<DataType> getAllDataTypes() const override;
 
-    [[nodiscard]] std::vector<std::string> getAllInternalCodecs() const override;
+    [[nodiscard]] std::vector<std::string> getAllInternalEncoders() const override;
 
     Record readRecord(
         const std::vector<Record::RecordFieldIdentifier>& projections,
@@ -77,7 +77,7 @@ public:
         const RecordBuffer& recordBuffer,
         const Record& rec,
         const nautilus::val<AbstractBufferProvider*>& bufferProvider,
-        std::unordered_map<Record::RecordFieldIdentifier, std::shared_ptr<InternalCodec>> internalCodecMap) const override;
+        std::unordered_map<Record::RecordFieldIdentifier, std::shared_ptr<InternalEncoder>> internalEncoderMap) const override;
 };
 
 }

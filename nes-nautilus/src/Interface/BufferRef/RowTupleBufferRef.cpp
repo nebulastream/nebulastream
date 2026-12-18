@@ -28,8 +28,8 @@
 #include <Interface/RecordLayoutUtil.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <nautilus/val_ptr.hpp>
-#include <InternalCodec.hpp>
-#include <InternalCodecProvider.hpp>
+#include <InternalEncoder.hpp>
+#include <InternalEncoderProvider.hpp>
 #include <val.hpp>
 #include <val_bool.hpp>
 
@@ -52,8 +52,8 @@ Record RowTupleBufferRef::readRecord(
         fields,
         [recordAddress](const auto& field)
         {
-            const std::shared_ptr<InternalCodec> noCodec = createInternalCodec(field.type, "None");
-            return FieldAccess{field.name, field.type, recordAddress + nautilus::val<uint64_t>(field.fieldOffset), noCodec};
+            const std::shared_ptr<InternalEncoder> noEncoder = createInternalEncoder(field.type, "None");
+            return FieldAccess{field.name, field.type, recordAddress + nautilus::val<uint64_t>(field.fieldOffset), noEncoder};
         },
         [&projections](const auto& field) { return includesField(projections, field.name); });
     return readRecordFields(access, getRecordBufferLoad(recordBuffer));
@@ -64,21 +64,21 @@ TupleBufferRef::WriteRecordResult RowTupleBufferRef::writeRecord(
     const RecordBuffer& recordBuffer,
     const Record& rec,
     const nautilus::val<AbstractBufferProvider*>& bufferProvider,
-    std::unordered_map<Record::RecordFieldIdentifier, std::shared_ptr<InternalCodec>> internalCodecMap) const
+    std::unordered_map<Record::RecordFieldIdentifier, std::shared_ptr<InternalEncoder>> internalEncoderMap) const
 {
     nautilus::val<bool> successful{false};
     nautilus::val<uint64_t> writtenRecords{0};
     /// Check if index is in-bounds
     if (recordIndex < capacity)
     {
-        /// We do not encode in row layout, so the record address can be calculated like this despite the new internal codec options
+        /// We do not encode in row layout, so the record address can be calculated like this despite the new internal encoder options
         const auto recordAddress = recordBuffer.getMemArea() + (tupleSize * recordIndex);
         const auto access = FieldAccess::createFieldAccesses(
             fields,
-            [recordAddress, internalCodecMap](const auto& field)
+            [recordAddress, internalEncoderMap](const auto& field)
             {
                 return FieldAccess{
-                    field.name, field.type, recordAddress + nautilus::val<uint64_t>(field.fieldOffset), internalCodecMap.at(field.name)};
+                    field.name, field.type, recordAddress + nautilus::val<uint64_t>(field.fieldOffset), internalEncoderMap.at(field.name)};
             });
         writeRecordFields(access, rec, getRecordBufferStore(recordBuffer, bufferProvider));
         writtenRecords = 1;
@@ -97,7 +97,7 @@ std::vector<DataType> RowTupleBufferRef::getAllDataTypes() const
     return fields | std::views::transform([](const Field& field) { return field.type; }) | std::ranges::to<std::vector>();
 }
 
-std::vector<std::string> RowTupleBufferRef::getAllInternalCodecs() const
+std::vector<std::string> RowTupleBufferRef::getAllInternalEncoders() const
 {
     /// ROW_LAYOUT is currently not elligable for encodings.
     return fields | std::views::transform([](const Field&) { return std::string("None"); }) | std::ranges::to<std::vector>();

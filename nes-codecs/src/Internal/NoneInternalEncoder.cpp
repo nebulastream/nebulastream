@@ -12,7 +12,7 @@
     limitations under the License.
 */
 
-#include <Internal/NoneInternalCodec.hpp>
+#include <Internal/NoneInternalEncoder.hpp>
 
 #include <cstddef>
 #include <cstring>
@@ -20,8 +20,8 @@
 #include <span>
 
 #include <Interface/RecordLayoutUtil.hpp>
-#include <InternalCodec.hpp>
-#include <InternalCodecRegistry.hpp>
+#include <InternalEncoder.hpp>
+#include <InternalEncoderRegistry.hpp>
 
 namespace NES
 {
@@ -37,31 +37,36 @@ void NoneEncodedValue::writeEncodedValue(const nautilus::val<int8_t*>& address, 
     writeVarVal(valueType, address, value, storeVarSized);
 }
 
-std::unique_ptr<EncodedValue> NoneInternalCodec::encodeValue(const VarVal value)
+std::unique_ptr<EncodedValue> NoneInternalEncoder::encodeValue(const VarVal value)
 {
     /// Simply wrap value into NoneEncodedValue
     return std::make_unique<NoneEncodedValue>(value, inputType);
 }
 
-size_t NoneInternalCodec::getStateSizeInBytes() const
+size_t NoneInternalEncoder::getStateSizeInBytes() const
 {
     return 0;
 }
 
-size_t NoneInternalCodec::getEncodedValueSizeInBytes() const
+size_t NoneInternalEncoder::getEncodedValueSizeInBytes() const
 {
     return inputType.getSizeInBytesWithNull();
 }
 
-EncodingResult NoneInternalCodec::encodeColumn(const std::span<const uint8_t> columnSpan, int8_t* resultAddress) const
+EncodingResult NoneInternalEncoder::encodeColumn(const std::span<const uint8_t> columnSpan, int8_t* resultAddress) const
 {
     /// Copy bytes from column span into resultAddress.
     std::memcpy(resultAddress, columnSpan.data(), columnSpan.size());
     return EncodingResult{.writtenBytes = columnSpan.size()};
 }
 
-InternalCodecRegistryReturnType NoneInternalCodec::provideCodec(InternalCodecRegistryArguments args)
+size_t NoneInternalEncoder::getMaxEncodedColumnSizeInBytes(const size_t numberOfValues) const
 {
-    return std::make_shared<NoneInternalCodec>(args.fieldType);
+    return numberOfValues * inputType.getSizeInBytesWithNull();
+}
+
+InternalEncoderRegistryReturnType NoneInternalEncoder::provideEncoder(InternalEncoderRegistryArguments args)
+{
+    return std::make_shared<NoneInternalEncoder>(args.fieldType);
 }
 }

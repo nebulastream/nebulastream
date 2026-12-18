@@ -16,13 +16,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <Interface/RecordLayoutUtil.hpp>
-#include <InternalCodec.hpp>
-#include <InternalCodecRegistry.hpp>
+#include <InternalEncoder.hpp>
+#include <InternalEncoderRegistry.hpp>
 
 namespace NES
 {
@@ -44,24 +45,25 @@ private:
     DataType valueType;
 };
 
-/// Run-Length Encoding. Represents a run of a value i as value and run length byte-aligned.
+/// Run-Length Encoding. Decoded by RLEInternalDecoder. Represents a run of a value i as value and run length byte-aligned.
 /// Run-Length is represented as UINT8, so the maximum length before split is 256. (Write length - 1, since a run length of 0 is impossible).
 /// Needs to hold the last received value and run length as state for streaming encoding.
 /// No meta-data required for decoding.
-class RLEInternalCodec final : public InternalCodec
+class RLEInternalEncoder final : public InternalEncoder
 {
 public:
-    explicit RLEInternalCodec(const DataType inputType) : inputType(inputType) { }
+    explicit RLEInternalEncoder(const DataType inputType) : inputType(inputType) { }
 
     [[nodiscard]] std::unique_ptr<EncodedValue> encodeValue(const VarVal value) override;
     [[nodiscard]] size_t getEncodedValueSizeInBytes() const override;
     [[nodiscard]] size_t getStateSizeInBytes() const override;
     [[nodiscard]] EncodingResult encodeColumn(std::span<const uint8_t> columnSpan, int8_t* resultAddress) const override;
+    [[nodiscard]] size_t getMaxEncodedColumnSizeInBytes(size_t numberOfValues) const override;
 
-    static InternalCodecRegistryReturnType provideCodec(InternalCodecRegistryArguments args);
+    static InternalEncoderRegistryReturnType provideEncoder(InternalEncoderRegistryArguments args);
 
 private:
-    /// DataType of the VarVals that this Codec receives
+    /// DataType of the VarVals that this Encoder receives
     DataType inputType;
 };
 }

@@ -30,9 +30,13 @@
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Sources/Source.hpp>
+#include <Sources/SourceDescriptor.hpp>
+#include <Util/MemoryLayoutType.hpp>
 #include <nes-network-bindings/lib.h>
 #include <rust/cxx.h>
+#include <ColumnarBufferCodec.hpp>
 #include <ErrorHandling.hpp>
+#include <NetworkBindings.hpp>
 
 namespace NES
 {
@@ -45,6 +49,10 @@ struct NetworkSourceConfig
     std::string bind;
     /// Per-channel receiver queue size override. 0 means use the worker-level default.
     size_t receiverQueueSize;
+    /// Layout of the buffers this source produces.
+    MemoryLayoutType memoryLayout;
+    /// Codec per data type, e.g., "INT64:RLE". Must match the NetworkSink. If set and the layout is columnar, received buffers are decoded.
+    std::string codecs;
 
     static std::expected<NetworkSourceConfig, Exception> fromConfig(const InstantiatedConfig& config);
 };
@@ -54,7 +62,7 @@ class NetworkSource final : public Source
 public:
     constexpr static std::string_view NAME = "Network";
 
-    explicit NetworkSource(const NetworkSourceConfig& config);
+    NetworkSource(const NetworkSourceConfig& config, const SourceDescriptor& descriptor);
     ~NetworkSource() override = default;
 
     NetworkSource(const NetworkSource&) = delete;
@@ -78,6 +86,9 @@ private:
     std::optional<rust::Box<ReceiverDataChannel>> channel;
     rust::Box<ReceiverNetworkService> receiverServer;
     std::shared_ptr<AbstractBufferProvider> bufferProvider;
+    /// Set if received buffers are column-wise encoded. Decodes directly from the received data into the tuple buffer.
+    std::optional<ColumnarBufferCodec> columnarCodec;
+    TupleBufferBuilder::DataDecoder columnarDecoder;
 };
 
 }

@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <span>
 #include <string>
 
 #include <Identifiers/Identifiers.hpp>
@@ -54,6 +55,11 @@ void TupleBufferBuilder::setMetadata(const SerializedTupleBufferHeader& metaData
 
 void TupleBufferBuilder::setData(rust::Slice<const uint8_t> data)
 {
+    if (decoder != nullptr)
+    {
+        (*decoder)(std::span{data.data(), data.size()}, buffer);
+        return;
+    }
     INVARIANT(
         buffer.getBufferSize() >= data.length(),
         "Buffer size mismatch. Internal BufferSize: {} vs. External {}",

@@ -25,7 +25,7 @@
 #include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
-#include <InternalCodec.hpp>
+#include <InternalEncoder.hpp>
 #include <val_arith.hpp>
 #include <val_concepts.hpp>
 
@@ -46,7 +46,7 @@ class ColumnTupleBufferRef final : public TupleBufferRef
         DataType type;
         size_t dataTypeSize;
         uint64_t columnOffset;
-        std::string internalCodec;
+        std::string internalEncoder;
     };
 
     std::vector<Field> fields;
@@ -64,7 +64,7 @@ public:
 
     [[nodiscard]] std::vector<Record::RecordFieldIdentifier> getAllFieldNames() const override;
     [[nodiscard]] std::vector<DataType> getAllDataTypes() const override;
-    [[nodiscard]] std::vector<std::string> getAllInternalCodecs() const override;
+    [[nodiscard]] std::vector<std::string> getAllInternalEncoders() const override;
 
     Record readRecord(
         const std::vector<Record::RecordFieldIdentifier>& projections,
@@ -76,7 +76,7 @@ public:
         const RecordBuffer& recordBuffer,
         const Record& rec,
         const nautilus::val<AbstractBufferProvider*>& bufferProvider,
-        std::unordered_map<Record::RecordFieldIdentifier, std::shared_ptr<InternalCodec>>) const override;
+        std::unordered_map<Record::RecordFieldIdentifier, std::shared_ptr<InternalEncoder>>) const override;
 };
 
 }

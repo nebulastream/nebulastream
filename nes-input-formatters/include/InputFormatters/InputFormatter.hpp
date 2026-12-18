@@ -36,7 +36,7 @@
 #include <DataTypes/DataType.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <InputFormatIndexer.hpp>
-#include <InternalCodec.hpp>
+#include <InternalEncoder.hpp>
 #include <RawTupleBuffer.hpp>
 #include <val_arith.hpp>
 #include <val_bool.hpp>
@@ -73,7 +73,7 @@ public:
 
     ~InputFormatter() override = default;
     [[nodiscard]] std::vector<DataType> getAllDataTypes() const override;
-    [[nodiscard]] std::vector<std::string> getAllInternalCodecs() const override;
+    [[nodiscard]] std::vector<std::string> getAllInternalEncoders() const override;
     InputFormatter(const InputFormatter&) = delete;
     InputFormatter& operator=(const InputFormatter&) = delete;
     InputFormatter(InputFormatter&&) = default;
@@ -86,7 +86,7 @@ public:
         const RecordBuffer&,
         const Record&,
         const nautilus::val<AbstractBufferProvider*>&,
-        std::unordered_map<Record::RecordFieldIdentifier, std::shared_ptr<InternalCodec>> internalCodecsMap) const override;
+        std::unordered_map<Record::RecordFieldIdentifier, std::shared_ptr<InternalEncoder>> internalEncodersMap) const override;
 
     [[nodiscard]] std::vector<Record::RecordFieldIdentifier> getAllFieldNames() const override;
 

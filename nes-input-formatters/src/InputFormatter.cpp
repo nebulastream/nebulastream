@@ -427,7 +427,7 @@ Record InputFormatter::readRecord(const std::vector<Record::RecordFieldIdentifie
     std::unreachable();
 }
 
-std::vector<std::string> InputFormatter::getAllInternalCodecs() const
+std::vector<std::string> InputFormatter::getAllInternalEncoders() const
 {
     INVARIANT(false, "unsupported operation on InputFormatter");
     std::unreachable();
@@ -438,7 +438,7 @@ TupleBufferRef::WriteRecordResult InputFormatter::writeRecord(
     const RecordBuffer&,
     const Record&,
     const nautilus::val<AbstractBufferProvider*>&,
-    std::unordered_map<Record::RecordFieldIdentifier, std::shared_ptr<InternalCodec>>) const
+    std::unordered_map<Record::RecordFieldIdentifier, std::shared_ptr<InternalEncoder>>) const
 {
     INVARIANT(false, "unsupported operation on InputFormatter");
     std::unreachable();

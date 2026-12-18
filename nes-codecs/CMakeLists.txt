@@ -24,9 +24,15 @@ target_include_directories(nes-codecs PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/private>)
 
 # Runtime registries
-create_runtime_registry(InternalCodec nes-codecs
-        ENTRY_TEMPLATE "&\${PLUGIN_NAME}InternalCodec::provideCodec"
-        HEADER_TEMPLATE "\${PLUGIN_NAME}InternalCodec.hpp"
+# Decoders and Encoders share their key
+create_runtime_registry(InternalEncoder nes-codecs
+        ENTRY_TEMPLATE "&\${PLUGIN_NAME}InternalEncoder::provideEncoder"
+        HEADER_TEMPLATE "\${PLUGIN_NAME}InternalEncoder.hpp"
+        INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/private)
+
+create_runtime_registry(InternalDecoder nes-codecs
+        ENTRY_TEMPLATE "&\${PLUGIN_NAME}InternalDecoder::provideDecoder"
+        HEADER_TEMPLATE "\${PLUGIN_NAME}InternalDecoder.hpp"
         INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/private)
 
 add_subdirectory(src)

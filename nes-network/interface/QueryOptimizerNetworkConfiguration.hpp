@@ -16,6 +16,8 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
+#include <utility>
 #include <Configurations/ConfigField.hpp>
 #include <Configurations/InstantiatedConfigValue.hpp>
 #include <Schema/Schema.hpp>
@@ -38,12 +40,14 @@ struct QueryOptimizerNetworkConfiguration
         std::optional<uint64_t> maxPendingAcks,
         std::optional<uint64_t> receiverQueueSize,
         std::optional<uint64_t> backpressureUpperThreshold,
-        std::optional<uint64_t> backpressureLowerThreshold)
+        std::optional<uint64_t> backpressureLowerThreshold,
+        std::optional<std::string> codecs)
         : senderQueueSize(senderQueueSize)
         , maxPendingAcks(maxPendingAcks)
         , receiverQueueSize(receiverQueueSize)
         , backpressureUpperThreshold(backpressureUpperThreshold)
         , backpressureLowerThreshold(backpressureLowerThreshold)
+        , codecs(std::move(codecs))
     {
     }
 
@@ -52,6 +56,8 @@ struct QueryOptimizerNetworkConfiguration
     std::optional<uint64_t> receiverQueueSize;
     std::optional<uint64_t> backpressureUpperThreshold;
     std::optional<uint64_t> backpressureLowerThreshold;
+    /// Codec per data type used to encode columnar buffers sent over the network, e.g. "INT64:RLE,UINT32:RLE".
+    std::optional<std::string> codecs;
 
     static QueryOptimizerNetworkConfiguration fromConfig(const InstantiatedConfig& config);
 };

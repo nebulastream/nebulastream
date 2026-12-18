@@ -35,6 +35,7 @@
 #include <nes-network-bindings/lib.h>
 #include <rust/cxx.h>
 #include <BackpressureChannel.hpp>
+#include <ColumnarBufferCodec.hpp>
 #include <ErrorHandling.hpp>
 #include <PipelineExecutionContext.hpp>
 
@@ -55,6 +56,8 @@ struct NetworkSinkConfig
     size_t maxPendingAcks;
     /// Layout of the buffers this sink receives. Needed to decide which bytes of a buffer must be sent.
     MemoryLayoutType memoryLayout;
+    /// Codec per data type, e.g., "INT64:RLE". If set and the layout is columnar, buffers are sent encoded via ColumnarBufferCodec.
+    std::string codecs;
 
     static std::expected<NetworkSinkConfig, Exception> fromConfig(const InstantiatedConfig& config);
 };
@@ -97,6 +100,8 @@ private:
     /// Size of the last field of the schema. Needed to calculate the offset of the last needed byte in a tuple buffer with columnar layout.
     size_t lastFieldSize;
     MemoryLayoutType memoryLayout;
+    /// Set if buffers are encoded column-wise before sending. The NetworkSource must be configured with the same codecs.
+    std::optional<ColumnarBufferCodec> columnarCodec;
     folly::Synchronized<std::vector<TupleBuffer>> bufferBacklog;
     BackpressureHandler backpressureHandler;
     std::optional<rust::Box<SenderNetworkService>> server;

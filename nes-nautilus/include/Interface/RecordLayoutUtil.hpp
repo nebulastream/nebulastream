@@ -24,14 +24,14 @@
 #include <DataTypes/VarVal.hpp>
 #include <Interface/Record.hpp>
 #include <Interface/VarSizedAccessFn.hpp>
-#include <InternalCodec.hpp>
+#include <InternalEncoder.hpp>
 #include <val_arith.hpp>
 #include <val_ptr.hpp>
 
 namespace NES
 {
 
-/// Describes one field of a record as the layout sees it: its identity, its type, the codec applied to it, and the memory
+/// Describes one field of a record as the layout sees it: its identity, its type, the encoder applied to it, and the memory
 /// address of its slot. A memory layout (row, column, paged vector, ...) differs from the others
 /// only in how it resolves these addresses, so the shared read/write loops below operate purely on
 /// a list of FieldAccess and stay layout agnostic.
@@ -40,7 +40,7 @@ struct FieldAccess
     Record::RecordFieldIdentifier name;
     DataType dataType;
     nautilus::val<int8_t*> address;
-    std::shared_ptr<InternalCodec> internalCodec;
+    std::shared_ptr<InternalEncoder> internalEncoder;
 
     /// Builds the addressed-field list by mapping every field through @param calcFieldAccess. Used by write paths,
     /// which address every field (writeRecordFields then skips fields absent from the record).
