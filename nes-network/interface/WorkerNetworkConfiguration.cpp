@@ -29,41 +29,41 @@ namespace NES
 namespace
 {
 
+auto parseNetworkOption(const ConfigLiteral& literal)
+{
+    return tryGetOr<int64_t>(literal, expectedType<uint32_t>()).and_then(narrowConfigValue<int64_t, uint32_t>);
+}
+
 /// NOLINTBEGIN(bugprone-throwing-static-initialization)
-const ConfigField<uint64_t> SENDER_QUEUE_SIZE{
+const ConfigField<uint32_t> SENDER_QUEUE_SIZE{
     Identifier::parse("sender_queue_size"),
     "Default size of the sender software queue per network channel. May be overridden per NetworkSink.",
-    [](const ConfigLiteral& literal)
-    { return tryGetOr<int64_t>(literal, expectedType<uint64_t>()).and_then(narrowConfigValue<int64_t, uint64_t>); },
-    uint64_t{1024}};
+    parseNetworkOption,
+    uint32_t{1024}};
 
-const ConfigField<uint64_t> MAX_PENDING_ACKS{
+const ConfigField<uint32_t> MAX_PENDING_ACKS{
     Identifier::parse("max_pending_acks"),
     "Default maximum number of in-flight buffers awaiting acknowledgment per network channel. May be overridden per NetworkSink.",
-    [](const ConfigLiteral& literal)
-    { return tryGetOr<int64_t>(literal, expectedType<uint64_t>()).and_then(narrowConfigValue<int64_t, uint64_t>); },
-    uint64_t{64}};
+    parseNetworkOption,
+    uint32_t{64}};
 
-const ConfigField<uint64_t> RECEIVER_QUEUE_SIZE{
+const ConfigField<uint32_t> RECEIVER_QUEUE_SIZE{
     Identifier::parse("receiver_queue_size"),
     "Default size of the receiver data queue per network channel. May be overridden per NetworkSource.",
-    [](const ConfigLiteral& literal)
-    { return tryGetOr<int64_t>(literal, expectedType<uint64_t>()).and_then(narrowConfigValue<int64_t, uint64_t>); },
-    uint64_t{10}};
+    parseNetworkOption,
+    uint32_t{10}};
 
-const ConfigField<uint64_t> SENDER_IO_THREADS{
+const ConfigField<uint32_t> SENDER_IO_THREADS{
     Identifier::parse("sender_io_threads"),
     "Number of IO threads for the sender network runtime. 0 means use the number of available cores.",
-    [](const ConfigLiteral& literal)
-    { return tryGetOr<int64_t>(literal, expectedType<uint64_t>()).and_then(narrowConfigValue<int64_t, uint64_t>); },
-    uint64_t{1}};
+    parseNetworkOption,
+    uint32_t{1}};
 
-const ConfigField<uint64_t> RECEIVER_IO_THREADS{
+const ConfigField<uint32_t> RECEIVER_IO_THREADS{
     Identifier::parse("receiver_io_threads"),
     "Number of IO threads for the receiver network runtime. 0 means use the number of available cores.",
-    [](const ConfigLiteral& literal)
-    { return tryGetOr<int64_t>(literal, expectedType<uint64_t>()).and_then(narrowConfigValue<int64_t, uint64_t>); },
-    uint64_t{1}};
+    parseNetworkOption,
+    uint32_t{1}};
 /// NOLINTEND(bugprone-throwing-static-initialization)
 
 }
