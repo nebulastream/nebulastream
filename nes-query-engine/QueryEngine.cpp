@@ -37,6 +37,7 @@
 #include <Runtime/Execution/OperatorHandler.hpp>
 #include <Runtime/QueryTerminationType.hpp>
 #include <Runtime/TupleBuffer.hpp>
+#include <Sources/SourceHandle.hpp>
 #include <Util/AtomicState.hpp>
 #include <fmt/format.h>
 #include <folly/MPMCQueue.h>
@@ -360,7 +361,8 @@ public:
         addInternalTask(StopPipelineTask(qid, std::move(node), std::move(wrappedCallback)));
     }
 
-    void initializeSourceFailure(QueryId id, OriginId sourceId, std::weak_ptr<RunningSource> source, Exception exception) override
+    void initializeSourceFailure(
+        QueryId id, SourceInstanceId sourceInstanceId, std::weak_ptr<RunningSource> source, Exception exception) override
     {
         PRECONDITION(ThreadPool::WorkerThread::id == INVALID<WorkerThreadId>, "This should only be called from a non-worker thread");
         taskQueue.addAdmissionTaskBlocking(
@@ -370,11 +372,14 @@ public:
                 std::move(source),
                 std::move(exception),
                 TaskCallback{TaskCallback::OnSuccess(
-                    [id, sourceId, listener = listener]
-                    { listener->logSourceTermination(id, sourceId, QueryTerminationType::Failure, std::chrono::system_clock::now()); })}});
+                    [id, sourceInstanceId, listener = listener]
+                    {
+                        listener->logSourceTermination(
+                            id, sourceInstanceId, QueryTerminationType::Failure, std::chrono::system_clock::now());
+                    })}});
     }
 
-    void initializeSourceStop(QueryId id, OriginId sourceId, std::weak_ptr<RunningSource> source) override
+    void initializeSourceStop(QueryId id, SourceInstanceId sourceInstanceId, std::weak_ptr<RunningSource> source) override
     {
         PRECONDITION(ThreadPool::WorkerThread::id == INVALID<WorkerThreadId>, "This should only be called from a non-worker thread");
         taskQueue.addAdmissionTaskBlocking(
@@ -384,8 +389,11 @@ public:
                 std::move(source),
                 0,
                 TaskCallback{TaskCallback::OnSuccess(
-                    [id, sourceId, listener = listener]
-                    { listener->logSourceTermination(id, sourceId, QueryTerminationType::Graceful, std::chrono::system_clock::now()); })}});
+                    [id, sourceInstanceId, listener = listener]
+                    {
+                        listener->logSourceTermination(
+                            id, sourceInstanceId, QueryTerminationType::Graceful, std::chrono::system_clock::now());
+                    })}});
     }
 
     void emitPendingPipelineStop(QueryId queryId, std::shared_ptr<RunningQueryPlanNode> node, TaskCallback callback) override
@@ -722,13 +730,13 @@ bool ThreadPool::WorkerThread::operator()(StopSourceTask& stopSource) const
     LogContext logContext("Task", fmt::format("{}", stopSource.queryId));
     if (auto source = stopSource.target.lock())
     {
-        ENGINE_LOG_DEBUG("Stop Source Task for Query {} Source {}", stopSource.queryId, source->getOriginId());
+        ENGINE_LOG_DEBUG("Stop Source Task for Query {} Source {}", stopSource.queryId, source->getSourceInstanceId());
         if (!source->attemptUnregister())
         {
             ENGINE_LOG_WARNING(
                 "Could not immediately stop source. Reattempting at a later point. Query: {}, Source: {}",
                 stopSource.queryId,
-                source->getOriginId());
+                source->getSourceInstanceId());
 
             StopSourceTask repeatTask{
                 stopSource.queryId, std::move(stopSource.target), stopSource.attempts + 1, std::move(stopSource.callback)};
@@ -756,7 +764,7 @@ bool ThreadPool::WorkerThread::operator()(FailSourceTask& failSource) const
     LogContext logContext("Task", fmt::format("{}", failSource.queryId));
     if (auto source = failSource.target.lock())
     {
-        ENGINE_LOG_DEBUG("Fail Source Task for Query {} Source {}", failSource.queryId, source->getOriginId());
+        ENGINE_LOG_DEBUG("Fail Source Task for Query {} Source {}", failSource.queryId, source->getSourceInstanceId());
         source->fail(std::move(*failSource.exception));
         return true;
     }

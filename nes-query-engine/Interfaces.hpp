@@ -17,6 +17,7 @@
 #include <memory>
 #include <Identifiers/Identifiers.hpp>
 #include <Runtime/TupleBuffer.hpp>
+#include <Sources/SourceHandle.hpp>
 #include <ErrorHandling.hpp>
 #include <PipelineExecutionContext.hpp>
 #include <Task.hpp>
@@ -30,8 +31,8 @@ class QueryLifetimeController
 {
 public:
     virtual ~QueryLifetimeController() = default;
-    virtual void initializeSourceFailure(QueryId, OriginId, std::weak_ptr<RunningSource>, Exception exception) = 0;
-    virtual void initializeSourceStop(QueryId, OriginId, std::weak_ptr<RunningSource>) = 0;
+    virtual void initializeSourceFailure(QueryId, SourceInstanceId, std::weak_ptr<RunningSource>, Exception exception) = 0;
+    virtual void initializeSourceStop(QueryId, SourceInstanceId, std::weak_ptr<RunningSource>) = 0;
 };
 
 class WorkEmitter

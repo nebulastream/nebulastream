@@ -71,7 +71,13 @@ ExecutableQueryPlan::instantiate(CompiledQueryPlan& compiledQueryPlan, const Sou
     std::unordered_map<OperatorId, std::vector<std::shared_ptr<ExecutablePipeline>>> instantiatedSinksWithSourcePredecessor;
 
     auto backpressure = std::make_shared<const BackpressureManager>(
-        compiledQueryPlan.sources | std::views::transform([](const auto& source) { return source.originId; })
+        compiledQueryPlan.sources
+            | std::views::transform(
+                [](const auto& source)
+                {
+                    INVARIANT(!source.originIds.empty(), "Source must have at least one origin");
+                    return source.originIds.front();
+                })
             | std::ranges::to<std::vector>(),
         compiledQueryPlan.origins);
 
@@ -95,11 +101,11 @@ ExecutableQueryPlan::instantiate(CompiledQueryPlan& compiledQueryPlan, const Sou
     }
 
 
-    for (auto [originId, operatorId, descriptor, successors] : compiledQueryPlan.sources)
+    for (auto& [originIds, operatorId, descriptor, successors] : compiledQueryPlan.sources)
     {
         std::ranges::copy(instantiatedSinksWithSourcePredecessor[operatorId], std::back_inserter(successors));
         instantiatedSources.emplace_back(
-            sourceProvider.lower(originId, backpressure->getListener(originId), descriptor), std::move(successors));
+            sourceProvider.lower(originIds, backpressure->getListener(originIds.front()), descriptor), std::move(successors));
     }
 
 

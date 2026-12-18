@@ -22,6 +22,7 @@
 #include <ostream>
 #include <stop_token>
 #include <thread>
+#include <vector>
 #include <Identifiers/Identifiers.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
@@ -60,7 +61,7 @@ class SourceThread
 public:
     explicit SourceThread(
         BackpressureListener backpressureListener,
-        OriginId originId, /// Todo #241: Rethink use of originId for sources, use new identifier for unique identification.
+        const std::vector<OriginId>& originIds,
         std::shared_ptr<AbstractBufferProvider> bufferManager,
         std::unique_ptr<Source> sourceImplementation);
 
@@ -83,13 +84,12 @@ public:
     /// Attempts to terminate the source within the timeout
     [[nodiscard]] SourceReturnType::TryStopResult tryStop(std::chrono::milliseconds timeout);
 
-    /// Todo #241: Rethink use of originId for sources, use new identifier for unique identification.
-    [[nodiscard]] OriginId getOriginId() const;
+    [[nodiscard]] const std::vector<OriginId>& getOriginIds() const;
 
     friend std::ostream& operator<<(std::ostream& out, const SourceThread& sourceThread);
 
 protected:
-    OriginId originId;
+    std::vector<OriginId> originIds;
     std::shared_ptr<AbstractBufferProvider> localBufferManager;
     std::unique_ptr<Source> sourceImplementation;
     std::atomic_bool started;

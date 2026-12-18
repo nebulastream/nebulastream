@@ -92,7 +92,7 @@ public:
                   .build(
                       PhysicalSourceId{static_cast<int64_t>(nextOriginId)}, schema, Identifier::parse(fmt::format("src_{}", nextOriginId)))
                   .value();
-        auto sourceOp = SourceDescriptorPhysicalOperator(std::move(descriptor), OriginId(nextOriginId++));
+        auto sourceOp = SourceDescriptorPhysicalOperator(std::move(descriptor), {OriginId(nextOriginId++)});
         return std::make_shared<PhysicalOperatorWrapper>(
             PhysicalOperator{sourceOp}, schema, schema, MemoryLayoutType::ROW_LAYOUT, MemoryLayoutType::ROW_LAYOUT, PipelineLocation::SCAN);
     }
@@ -691,7 +691,7 @@ TEST_F(PipeliningPhaseFanOutTest, NativeSourceIntoReorderedNativeSinkInsertsReor
               .build(PhysicalSourceId{static_cast<int64_t>(nextOriginId)}, inputSchema, Identifier::parse("native_src"))
               .value();
     auto nativeSource = std::make_shared<PhysicalOperatorWrapper>(
-        PhysicalOperator{SourceDescriptorPhysicalOperator(std::move(sourceDescriptor), OriginId(nextOriginId++))},
+        PhysicalOperator{SourceDescriptorPhysicalOperator(std::move(sourceDescriptor), {OriginId(nextOriginId++)})},
         inputSchema,
         inputSchema,
         MemoryLayoutType::ROW_LAYOUT,

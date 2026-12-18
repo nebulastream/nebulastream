@@ -16,28 +16,42 @@
 
 #include <chrono>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <ostream>
 #include <utility>
+#include <vector>
 #include <Identifiers/Identifiers.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Sources/Source.hpp>
 #include <Sources/SourceReturnType.hpp>
+#include <fmt/format.h>
 #include <BackpressureManager.hpp>
 #include <SourceThread.hpp>
 
 namespace NES
 {
+std::ostream& operator<<(std::ostream& os, const SourceInstanceId& sourceInstanceId)
+{
+    return os << fmt::format("{:#x}", sourceInstanceId.sourceInstanceAddress);
+}
+
+/// Not `= default`: an out-of-line defaulted friend comparison crashes clang 19 (fixed in newer clang)
+bool operator==(const SourceInstanceId& lhs, const SourceInstanceId& rhs)
+{
+    return lhs.sourceInstanceAddress == rhs.sourceInstanceAddress;
+}
+
 SourceHandle::SourceHandle(
     BackpressureListener backpressureListener,
-    OriginId originId,
+    const std::vector<OriginId>& originIds,
     SourceRuntimeConfiguration configuration,
     std::shared_ptr<AbstractBufferProvider> bufferPool,
     std::unique_ptr<Source> sourceImplementation)
-    : configuration(std::move(configuration))
+    : configuration(configuration)
 {
     this->sourceThread = std::make_unique<SourceThread>(
-        std::move(backpressureListener), std::move(originId), std::move(bufferPool), std::move(sourceImplementation));
+        std::move(backpressureListener), originIds, std::move(bufferPool), std::move(sourceImplementation));
 }
 
 SourceHandle::~SourceHandle() = default;
@@ -57,9 +71,9 @@ SourceReturnType::TryStopResult SourceHandle::tryStop(const std::chrono::millise
     return this->sourceThread->tryStop(timeout);
 }
 
-OriginId SourceHandle::getSourceId() const
+const std::vector<OriginId>& SourceHandle::getOriginIds() const
 {
-    return this->sourceThread->getOriginId();
+    return this->sourceThread->getOriginIds();
 }
 
 std::ostream& operator<<(std::ostream& out, const SourceHandle& sourceHandle)
@@ -67,4 +81,9 @@ std::ostream& operator<<(std::ostream& out, const SourceHandle& sourceHandle)
     return out << *sourceHandle.sourceThread;
 }
 
+}
+
+std::size_t std::hash<NES::SourceInstanceId>::operator()(const NES::SourceInstanceId& obj) const noexcept
+{
+    return obj.sourceInstanceAddress;
 }

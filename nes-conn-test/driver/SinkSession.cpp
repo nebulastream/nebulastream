@@ -209,7 +209,10 @@ public:
         return state;
     }
 
-    bool logSourceTermination(QueryId, OriginId, QueryTerminationType, std::chrono::system_clock::time_point) override { return true; }
+    bool logSourceTermination(QueryId, SourceInstanceId, QueryTerminationType, std::chrono::system_clock::time_point) override
+    {
+        return true;
+    }
 
     bool logQueryFailure(const QueryId queryId, Exception exception, std::chrono::system_clock::time_point) override
     {
@@ -380,7 +383,7 @@ private:
             sources.emplace_back(
                 std::make_unique<SourceHandle>(
                     backpressure->getListener(INITIAL_ORIGIN_ID),
-                    INITIAL_ORIGIN_ID,
+                    std::vector<OriginId>{INITIAL_ORIGIN_ID},
                     SourceRuntimeConfiguration{workerDefaults.defaultMaxInflightBuffers},
                     pool,
                     std::make_unique<FeedSource>(running.feed)),

@@ -14,9 +14,15 @@
 
 #pragma once
 
+#include <bit>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <memory>
+#include <ostream>
+#include <vector>
+#include <Identifiers/Identifiers.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Sources/Source.hpp>
 #include <Sources/SourceReturnType.hpp>
@@ -30,6 +36,25 @@ namespace NES
 
 /// Hides SourceThread implementation.
 class SourceThread;
+class SourceHandle;
+
+/// Each instance of a SourceHandle gets its own non-dereferenceable ID, derived from its stable heap address.
+class SourceInstanceId
+{
+    std::uintptr_t sourceInstanceAddress;
+
+public:
+    explicit SourceInstanceId(const SourceHandle& sourceHandle)
+        : sourceInstanceAddress(std::bit_cast<std::uintptr_t>(std::addressof(sourceHandle)))
+    {
+    }
+
+    friend std::ostream& operator<<(std::ostream& os, const SourceInstanceId& sourceInstanceId);
+
+    friend bool operator==(const SourceInstanceId& lhs, const SourceInstanceId& rhs);
+
+    friend struct std::hash<SourceInstanceId>;
+};
 
 struct SourceRuntimeConfiguration
 {
@@ -46,10 +71,15 @@ class SourceHandle
 public:
     explicit SourceHandle(
         BackpressureListener backpressureListener,
-        OriginId originId, /// Todo #241: Rethink use of originId for sources, use new identifier for unique identification.
+        const std::vector<OriginId>& originIds,
         SourceRuntimeConfiguration configuration,
         std::shared_ptr<AbstractBufferProvider> bufferPool,
         std::unique_ptr<Source> sourceImplementation);
+
+    SourceHandle(const SourceHandle&) = delete;
+    SourceHandle& operator=(const SourceHandle&) = delete;
+    SourceHandle(SourceHandle&&) = delete;
+    SourceHandle& operator=(SourceHandle&&) = delete;
 
     ~SourceHandle();
 
@@ -61,8 +91,9 @@ public:
 
     friend std::ostream& operator<<(std::ostream& out, const SourceHandle& sourceHandle);
 
-    /// Todo #241: Rethink use of originId for sources, use new identifier for unique identification.
-    [[nodiscard]] OriginId getSourceId() const;
+    [[nodiscard]] SourceInstanceId getSourceInstanceId() const { return SourceInstanceId{*this}; }
+
+    [[nodiscard]] const std::vector<OriginId>& getOriginIds() const;
 
     const SourceRuntimeConfiguration& getRuntimeConfiguration() const { return configuration; }
 
@@ -74,4 +105,11 @@ private:
 
 }
 
+template <>
+struct std::hash<NES::SourceInstanceId>
+{
+    size_t operator()(const NES::SourceInstanceId& obj) const noexcept;
+};
+
+FMT_OSTREAM(NES::SourceInstanceId);
 FMT_OSTREAM(NES::SourceHandle);

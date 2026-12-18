@@ -118,8 +118,7 @@ createSchema(const std::vector<TestDataTypes>& testDataTypes, const std::vector<
 
 SourceReturnType::EmitFunction getEmitFunction(ThreadSafeVector<TupleBuffer>& resultBuffers)
 {
-    return [&resultBuffers](
-               const OriginId, SourceReturnType::SourceReturnType returnType, const std::stop_token&) -> SourceReturnType::EmitResult
+    return [&resultBuffers](SourceReturnType::SourceReturnType returnType, const std::stop_token&) -> SourceReturnType::EmitResult
     {
         std::visit(
             Overloaded{
@@ -152,7 +151,7 @@ std::pair<ExternalBackpressureVoter, std::unique_ptr<SourceHandle>> createFileSo
     const BackpressureManager backpressure({source}, {});
     auto backpressureVoter = backpressure.newExternalVoter();
     const SourceProvider sourceProvider(numberOfRequiredSourceBuffers, std::move(sourceBufferPool));
-    return {std::move(backpressureVoter), sourceProvider.lower(source, backpressure.getListener(source), sourceDescriptor)};
+    return {std::move(backpressureVoter), sourceProvider.lower({source}, backpressure.getListener(source), sourceDescriptor)};
 }
 
 InputFormatterDescriptor
