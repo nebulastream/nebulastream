@@ -17,5 +17,7 @@ function(add_nes_configurations_test)
 endfunction()
 
 add_nes_configurations_test(config-resolution-test "ConfigResolutionTest.cpp")
+target_link_libraries(config-resolution-test nes-network-interface)
+
 add_nes_configurations_test(config-parsing-test "ConfigParsingTest.cpp")
 add_nes_configurations_test(byte-amount-validation-test "ByteAmountValidationTest.cpp")
