@@ -29,6 +29,8 @@
 #include <Util/Variant.hpp>
 #include <gtest/gtest.h>
 
+#include <WorkerNetworkConfiguration.hpp>
+
 ///NOLINTBEGIN(bugprone-unchecked-optional-access)
 
 namespace NES
@@ -103,6 +105,21 @@ TEST(ConfigResolutionTest, sameTypeConversionHonorsExplicitBounds)
     ASSERT_TRUE(maximum.has_value());
     EXPECT_EQ(*minimum, 0);
     EXPECT_EQ(*maximum, 1);
+}
+
+TEST(ConfigResolutionTest, workerNetworkAllowsZeroOnlyForThreadCounts)
+{
+    const auto schema = WorkerNetworkConfiguration::getConfigSchema();
+    const auto accepts = [&](const std::string& field, const int64_t value)
+    { return toExpected(resolveConfig({literal(field, value)}, schema)).has_value(); };
+
+    for (const auto* field : {"network.sender_queue_size", "network.receiver_queue_size", "network.max_pending_acks"})
+    {
+        EXPECT_FALSE(accepts(field, 0)) << field;
+        EXPECT_TRUE(accepts(field, 1)) << field;
+    }
+    EXPECT_TRUE(accepts("network.sender_io_threads", 0));
+    EXPECT_TRUE(accepts("network.receiver_io_threads", 0));
 }
 
 TEST(ConfigResolutionTest, suffixResolvesIntermediateQualification)

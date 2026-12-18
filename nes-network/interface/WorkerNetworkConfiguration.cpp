@@ -15,6 +15,8 @@
 #include <WorkerNetworkConfiguration.hpp>
 
 #include <cstdint>
+#include <limits>
+
 #include <Configurations/ConfigField.hpp>
 #include <Configurations/ConfigLiteral.hpp>
 #include <Configurations/InstantiatedConfigValue.hpp>
@@ -29,40 +31,42 @@ namespace NES
 namespace
 {
 
+template <uint32_t Min>
 auto parseNetworkOption(const ConfigLiteral& literal)
 {
-    return tryGetOr<int64_t>(literal, expectedType<uint32_t>()).and_then(narrowConfigValue<int64_t, uint32_t>);
+    return tryGetOr<int64_t>(literal, expectedType<uint32_t>())
+        .and_then(narrowConfigValue<int64_t, uint32_t, std::numeric_limits<uint32_t>::max(), Min>);
 }
 
 /// NOLINTBEGIN(bugprone-throwing-static-initialization)
 const ConfigField<uint32_t> SENDER_QUEUE_SIZE{
     Identifier::parse("sender_queue_size"),
     "Default size of the sender software queue per network channel. May be overridden per NetworkSink.",
-    parseNetworkOption,
+    parseNetworkOption<1>,
     uint32_t{1024}};
 
 const ConfigField<uint32_t> MAX_PENDING_ACKS{
     Identifier::parse("max_pending_acks"),
     "Default maximum number of in-flight buffers awaiting acknowledgment per network channel. May be overridden per NetworkSink.",
-    parseNetworkOption,
+    parseNetworkOption<1>,
     uint32_t{64}};
 
 const ConfigField<uint32_t> RECEIVER_QUEUE_SIZE{
     Identifier::parse("receiver_queue_size"),
     "Default size of the receiver data queue per network channel. May be overridden per NetworkSource.",
-    parseNetworkOption,
+    parseNetworkOption<1>,
     uint32_t{10}};
 
 const ConfigField<uint32_t> SENDER_IO_THREADS{
     Identifier::parse("sender_io_threads"),
     "Number of IO threads for the sender network runtime. 0 means use the number of available cores.",
-    parseNetworkOption,
+    parseNetworkOption<0>,
     uint32_t{1}};
 
 const ConfigField<uint32_t> RECEIVER_IO_THREADS{
     Identifier::parse("receiver_io_threads"),
     "Number of IO threads for the receiver network runtime. 0 means use the number of available cores.",
-    parseNetworkOption,
+    parseNetworkOption<0>,
     uint32_t{1}};
 /// NOLINTEND(bugprone-throwing-static-initialization)
 
@@ -77,10 +81,10 @@ Schema<QualifiedErasedConfigField, Ordered> WorkerNetworkConfiguration::getConfi
 WorkerNetworkConfiguration WorkerNetworkConfiguration::fromConfig(const InstantiatedConfig& config)
 {
     return {
-        config.get(SENDER_QUEUE_SIZE),
-        config.get(MAX_PENDING_ACKS),
-        config.get(RECEIVER_QUEUE_SIZE),
-        config.get(SENDER_IO_THREADS),
-        config.get(RECEIVER_IO_THREADS)};
+        .senderQueueSize = config.get(SENDER_QUEUE_SIZE),
+        .maxPendingAcks = config.get(MAX_PENDING_ACKS),
+        .receiverQueueSize = config.get(RECEIVER_QUEUE_SIZE),
+        .senderIOThreads = config.get(SENDER_IO_THREADS),
+        .receiverIOThreads = config.get(RECEIVER_IO_THREADS)};
 }
 }
