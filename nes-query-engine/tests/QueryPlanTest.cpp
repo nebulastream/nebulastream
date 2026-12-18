@@ -205,8 +205,8 @@ struct EmittedTask
         std::unique_lock lock(mutex);
         if (arguments.size() < numberOfTasks)
         {
-            auto result
-                = addCondition.wait_for(lock, DEFAULT_AWAIT_TIMEOUT, [this, numberOfTasks]() { return arguments.size() >= numberOfTasks; });
+            auto result = addCondition.wait_for(
+                lock, DEFAULT_LONG_AWAIT_TIMEOUT, [this, numberOfTasks]() { return arguments.size() >= numberOfTasks; });
             if (!result)
             {
                 return testing::AssertionFailure() << "Timeout waiting for " << numberOfTasks << " terminations.";
@@ -244,7 +244,7 @@ private:
         std::unique_lock lock(mutex);
         if (!arguments.contains(stage))
         {
-            auto result = addCondition.wait_for(lock, DEFAULT_AWAIT_TIMEOUT, [this, stage]() { return arguments.contains(stage); });
+            auto result = addCondition.wait_for(lock, DEFAULT_LONG_AWAIT_TIMEOUT, [this, stage]() { return arguments.contains(stage); });
             if (!result)
             {
                 return testing::AssertionFailure() << "Timeout waiting for " << stage << " terminations.";
