@@ -12,12 +12,16 @@ on:
         required: false
         default: 'main'
         description: "which branch/head_sha to use for running the nightly job"
+      run_streaming_benchmarks:
+        description: "Run the standalone streaming benchmark suite"
+        type: boolean
+        default: false
   schedule:
     - cron: '30 2 * * *' # gets executed every night at 4:30 AM CEST
 
 jobs:
   fetch-current-main-commit:
-    runs-on: [ self-hosted ]
+    runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.fetch-sha.outputs.sha }}
     steps:
@@ -153,6 +157,18 @@ jobs:
       dev_image_tag: ${{ needs.get-dev-images.outputs.image-tag }}
       run_reason: "Nightly Benchmark"
 
+  streaming-benchmarks:
+    name: Run Nightly Streaming Benchmarks
+    if: ${{ (github.event_name == 'schedule' && vars.NIGHTLY_STREAMING_BENCHMARKS_ENABLED == 'true') || (github.event_name == 'workflow_dispatch' && inputs.run_streaming_benchmarks) }}
+    needs: fetch-current-main-commit
+    permissions:
+      contents: read
+    uses: ./.github/workflows/request-benchmark.yml
+    secrets: inherit
+    with:
+      source_sha: ${{ needs.fetch-current-main-commit.outputs.sha }}
+      suite: nightly
+
   benchmark-compile-time:
     needs: [ fetch-current-main-commit, get-dev-images ]
     uses: ./.github/workflows/benchmark-compile-time.yml
@@ -186,6 +202,7 @@ jobs:
       - large-tests
       - build-and-benchmark
       - benchmark-compile-time
+      - streaming-benchmarks
       - create-nightly-image
       - quick-start
     runs-on: [ self-hosted ]

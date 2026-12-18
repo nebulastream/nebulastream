@@ -5,6 +5,23 @@ description: |
   publishes them to Docker Hub, tagged as specified via the parameter.
 on:
   workflow_call:
+    outputs:
+      worker-image:
+        description: 'Pinned multi-arch nes-worker image'
+        value: ${{ jobs.merge-images.outputs.worker-image }}
+      cli-image:
+        description: 'Pinned multi-arch nes-cli image'
+        value: ${{ jobs.merge-images.outputs.cli-image }}
+      repl-image:
+        description: 'Pinned multi-arch nes-repl image'
+        value: ${{ jobs.merge-images.outputs.repl-image }}
+      repl-embedded-image:
+        description: 'Pinned multi-arch nes-repl-embedded image'
+        value: ${{ jobs.merge-images.outputs.repl-embedded-image }}
+      dev-image-tag:
+        value: ${{ jobs.get-dev-images.outputs.image-tag }}
+      tools-image:
+        value: ${{ jobs.merge-images.outputs.tools-image }}
     inputs:
       head_sha:
         description: 'head_sha to build docker executable images for'
@@ -33,8 +50,10 @@ jobs:
       - name: Sanitize dockerhub tag for Docker compatibility
         id: sanitize
         shell: bash
+        env:
+          TAG: ${{ inputs.dockerhub-tag }}
         run: |
-          TAG="${{ inputs.dockerhub-tag }}"
+          set -euo pipefail
           # Docker tags allow only [a-zA-Z0-9._-] and max 128 chars.
           SANITIZED=$(echo "$TAG" | sed 's/[^a-zA-Z0-9._-]/-/g' | sed 's/^[.-]*//' | cut -c1-128)
           echo "Sanitized tag: '$TAG' -> '$SANITIZED'"
@@ -50,6 +69,9 @@ jobs:
   build-image:
     runs-on: [ self-hosted, linux, Build, "${{matrix.arch}}" ]
     needs: [ get-dev-images, sanitize-tag ]
+    concurrency:
+      group: executable-images-${{ needs.sanitize-tag.outputs.sha }}-${{ matrix.arch }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
@@ -65,55 +87,114 @@ jobs:
         with:
           username: ${{ secrets.DOCKER_USER_NAME }}
           password: ${{ secrets.DOCKER_SECRET }}
+      - name: Find published images for this commit and architecture
+        id: published
+        shell: bash
+        env:
+          SHA: ${{ needs.sanitize-tag.outputs.sha }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          build=false
+          for image in nes-cli nes-repl nes-repl-embedded nes-worker; do
+            ref="nebulastream/$image:$SHA-$ARCH"
+            if inspection=$(docker buildx imagetools inspect "$ref" 2>&1); then
+              continue
+            fi
+            if [[ "$inspection" == *"not found"* || "$inspection" == *"manifest unknown"* || "$inspection" == *"no such manifest"* ]]; then
+              build=true
+              break
+            fi
+            printf 'Could not inspect image manifest for %s:\n%s\n' "$ref" "$inspection" >&2
+            exit 1
+          done
+          echo "build=$build" >> "$GITHUB_OUTPUT"
       - name: Pull development image
+        if: steps.published.outputs.build == 'true'
         run: docker pull nebulastream/nes-development:${{ needs.get-dev-images.outputs.image-tag }}
       # The binaries are compiled in the development container itself (sccache is
       # forwarded by the run-in-container step), then the `package-docker-images-all`
       # target copies them into the runtime images.
       - name: Build and package executable images via CMake target
+        if: steps.published.outputs.build == 'true'
         uses: ./.github/steps/run-in-container
         with:
           image_name: nebulastream/nes-development:${{ needs.get-dev-images.outputs.image-tag }}
           run: |
             cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNES_ENABLES_TESTS=0
-            NES_DOCKER_TAG=${{ needs.sanitize-tag.outputs.tag }}-${{ matrix.arch }} \
+            NES_DOCKER_TAG=${{ needs.sanitize-tag.outputs.sha }}-${{ matrix.arch }} \
               cmake --build build --target package-docker-images-all
       - name: Push executable images
+        if: steps.published.outputs.build == 'true'
+        shell: bash
+        env:
+          SHA: ${{ needs.sanitize-tag.outputs.sha }}
+          ARCH: ${{ matrix.arch }}
         run: |
+          set -euo pipefail
           for image in nes-cli nes-repl nes-repl-embedded nes-worker; do
-            docker push "nebulastream/${image}:${{ needs.sanitize-tag.outputs.tag }}-${{ matrix.arch }}"
+            docker push "nebulastream/$image:$SHA-$ARCH"
           done
 
   merge-images:
-    name: "Merge images for different platforms into a single Multi-Platform image"
-    needs: [ build-image, sanitize-tag ]
-    runs-on: [ self-hosted, linux, Build ]
+    name: Merge executable image manifests
+    needs: [build-image, sanitize-tag, get-dev-images]
+    runs-on: [self-hosted, linux, Build]
+    outputs:
+      worker-image: ${{ steps.publish.outputs.worker-image }}
+      cli-image: ${{ steps.publish.outputs.cli-image }}
+      repl-image: ${{ steps.publish.outputs.repl-image }}
+      repl-embedded-image: ${{ steps.publish.outputs.repl-embedded-image }}
+      tools-image: ${{ steps.publish.outputs.tools-image }}
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.sanitize-tag.outputs.sha }}
+          persist-credentials: false
       - name: Login to Docker Hub
-        if: ${{ !github.event.act }}
         uses: ./.github/steps/docker-login
         with:
           username: ${{ secrets.DOCKER_USER_NAME }}
           password: ${{ secrets.DOCKER_SECRET }}
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-      - name: Combine Manifests
+      - uses: docker/setup-buildx-action@v4
+        with:
+          version: v0.23.0
+      - name: Publish image manifests and record digests
+        id: publish
+        shell: bash
+        env:
+          SHA: ${{ needs.sanitize-tag.outputs.sha }}
+          TAG: ${{ needs.sanitize-tag.outputs.tag }}
+          SDK_TAG: ${{ needs.get-dev-images.outputs.image-tag }}
         run: |
-          docker buildx imagetools create -t nebulastream/nes-repl-embedded:${{ needs.sanitize-tag.outputs.tag }} \
-            nebulastream/nes-repl-embedded:${{ needs.sanitize-tag.outputs.tag }}-x64 \
-            nebulastream/nes-repl-embedded:${{ needs.sanitize-tag.outputs.tag }}-arm64
-
-          docker buildx imagetools create -t nebulastream/nes-cli:${{ needs.sanitize-tag.outputs.tag }} \
-            nebulastream/nes-cli:${{ needs.sanitize-tag.outputs.tag }}-x64 \
-            nebulastream/nes-cli:${{ needs.sanitize-tag.outputs.tag }}-arm64
-
-          docker buildx imagetools create -t nebulastream/nes-repl:${{ needs.sanitize-tag.outputs.tag }} \
-            nebulastream/nes-repl:${{ needs.sanitize-tag.outputs.tag }}-x64 \
-            nebulastream/nes-repl:${{ needs.sanitize-tag.outputs.tag }}-arm64
-
-          docker buildx imagetools create -t nebulastream/nes-worker:${{ needs.sanitize-tag.outputs.tag }} \
-            nebulastream/nes-worker:${{ needs.sanitize-tag.outputs.tag }}-x64 \
-            nebulastream/nes-worker:${{ needs.sanitize-tag.outputs.tag }}-arm64
+          set -euo pipefail
+          digest_of() {
+            local ref=$1 inspection digest
+            if ! inspection=$(docker buildx imagetools inspect "$ref"); then
+              printf 'Could not inspect image manifest for %s\n' "$ref" >&2
+              return 1
+            fi
+            digest=$(awk '$1 == "Digest:" { print $2; exit }' <<< "$inspection")
+            if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              printf 'Could not resolve a valid manifest digest for %s\n' "$ref" >&2
+              return 1
+            fi
+            printf '%s\n' "$digest"
+          }
+          for role in cli repl repl-embedded worker; do
+            image="nebulastream/nes-$role"
+            x64=$(digest_of "$image:$SHA-x64")
+            arm64=$(digest_of "$image:$SHA-arm64")
+            tags=(-t "$image:$SHA")
+            if [[ "$TAG" != "$SHA" ]]; then
+              tags+=(-t "$image:$TAG")
+              docker buildx imagetools create --prefer-index=false -t "$image:$TAG-x64" "$image@$x64"
+              docker buildx imagetools create --prefer-index=false -t "$image:$TAG-arm64" "$image@$arm64"
+            fi
+            docker buildx imagetools create "${tags[@]}" "$image@$x64" "$image@$arm64"
+            digest=$(digest_of "$image:$SHA")
+            printf '%s-image=%s@%s\n' "$role" "$image" "$digest" >> "$GITHUB_OUTPUT"
+          done
+          sdk=nebulastream/nes-development
+          sdk_digest=$(digest_of "$sdk:$SDK_TAG-x64-libstdcxx-none")
+          printf 'tools-image=%s@%s\n' "$sdk" "$sdk_digest" >> "$GITHUB_OUTPUT"
