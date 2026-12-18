@@ -221,7 +221,12 @@ void DefaultPagedVectorTupleLayout::writeRecord(
             +[](int8_t* varSizedMemAddress, const int8_t* varSizedDataPtr, const uint64_t varSizedDataLength)
             {
                 INVARIANT(varSizedMemAddress != nullptr, "Memory address MUST NOT be null at this point");
-                std::memcpy(varSizedMemAddress, varSizedDataPtr, varSizedDataLength);
+                /// An empty value, e.g. NULL, can have no content pointer,
+                /// and memcpy from a null pointer is undefined behaviour even for 0 bytes.
+                if (varSizedDataLength > 0)
+                {
+                    std::memcpy(varSizedMemAddress, varSizedDataPtr, varSizedDataLength);
+                }
             },
             varSizedMemAddress,
             varSizedValue.getContent(),
