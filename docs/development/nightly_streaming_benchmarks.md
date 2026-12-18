@@ -48,6 +48,23 @@ incomplete workloads. Raw results and viewer bundles are retained on fat2.
 Scheduled failures and rejections notify Zulip.
 
 
+## Compare a pull request
+
+Manually dispatch **Request streaming benchmark** on `main` and fill in
+`pr_number`. Leave the custom workload input blank. The request must target an
+open PR with its source branch in the NES repository. The workflow records the
+target branch and PR head SHAs, then packages the shipped worker and CLI digests
+for both. It uses `benchmarks/nightly.json` from `main` as one
+versioned latency plan for the pair.
+
+The listener runs both revisions sequentially in one queue entry, using the
+same suite, harness revision and tools image. The report posts median
+per-repetition p50 and p95 deltas and sample coverage. It identifies a target SHA
+outside the head ancestry and labels any outcome inconclusive until a
+regression threshold has been calibrated. The bundles and `comparison.md`
+remain in the request directory on fat2. The existing `/benchmark` comment
+triggers the single-revision benchmark.
+
 ## Deploy
 
 The shared build uses the existing Docker Hub credentials. Give fat2 pull
