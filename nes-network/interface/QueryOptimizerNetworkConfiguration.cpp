@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <string>
 #include <Configurations/ConfigField.hpp>
 #include <Configurations/ConfigLiteral.hpp>
 #include <Configurations/InstantiatedConfigValue.hpp>
@@ -72,6 +73,17 @@ const ConfigField<std::optional<uint64_t>> BACKPRESSURE_LOWER_THRESHOLD{
     optionalUInt,
     std::nullopt,
     "Not set"};
+const ConfigField<std::optional<std::string>> CODECS{
+    Identifier::parse("codecs"),
+    "Codec per data type for encoding columnar buffers sent over the network, e.g., \"INT64:RLE,UINT32:RLE\". "
+    "Only applied for COLUMNAR_LAYOUT.",
+    [](const ConfigLiteral& literal)
+    {
+        return tryGetOr<std::string>(literal, expectedType<std::string>())
+            .transform([](std::string value) { return std::optional{value}; });
+    },
+    std::nullopt,
+    "Not set"};
 /// NOLINTEND(bugprone-throwing-static-initialization)
 
 }
@@ -84,7 +96,8 @@ Schema<QualifiedErasedConfigField, Ordered> QueryOptimizerNetworkConfiguration::
         MAX_PENDING_ACKS,
         RECEIVER_QUEUE_SIZE,
         BACKPRESSURE_UPPER_THRESHOLD,
-        BACKPRESSURE_LOWER_THRESHOLD);
+        BACKPRESSURE_LOWER_THRESHOLD,
+        CODECS);
 }
 
 QueryOptimizerNetworkConfiguration QueryOptimizerNetworkConfiguration::fromConfig(const InstantiatedConfig& config)
@@ -94,7 +107,8 @@ QueryOptimizerNetworkConfiguration QueryOptimizerNetworkConfiguration::fromConfi
         config.get(MAX_PENDING_ACKS),
         config.get(RECEIVER_QUEUE_SIZE),
         config.get(BACKPRESSURE_UPPER_THRESHOLD),
-        config.get(BACKPRESSURE_LOWER_THRESHOLD)};
+        config.get(BACKPRESSURE_LOWER_THRESHOLD),
+        config.get(CODECS)};
 }
 
 }

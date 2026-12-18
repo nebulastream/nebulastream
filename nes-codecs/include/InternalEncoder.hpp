@@ -14,7 +14,9 @@
 
 #pragma once
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <span>
 
 #include <DataTypes/VarVal.hpp>
 #include <Interface/VarSizedAccessFn.hpp>
@@ -35,15 +37,15 @@ public:
     virtual void writeEncodedValue(const nautilus::val<int8_t*>& address, const VarSizedStoreFn& storeVarSized) const = 0;
 };
 
-/// Holds the state of an InternalCodec object.
+/// Holds the state of an InternalEncoder object.
 /// There are two reasons why we choose to implement this as separate class:
-/// 1. Clean separation between a Codec and its state. Codecs might also share the same state, for example, different implementations of the same underlying Codec.
+/// 1. Clean separation between an Encoder and its state. Encoders might also share the same state, for example, different implementations of the same underlying Encoder.
 /// 2. Sometimes, part of the state or the whole state is needed for random-access of decoding of encoded values. In this case, the state needs to provide a function to serialize itself and write itself into a buffer (tbd).
-class InternalCodecState
+class InternalEncoderState
 {
 public:
-    InternalCodecState() = default;
-    virtual ~InternalCodecState() = default;
+    InternalEncoderState() = default;
+    virtual ~InternalEncoderState() = default;
 
     /// Returns the total amount of bytes that the serialized state will take up within a TupleBuffer.
     [[nodiscard]] virtual size_t getTotalSizeInBytes() const = 0;
@@ -52,23 +54,27 @@ public:
 /// Result of the encoding of a whole block
 struct EncodingResult
 {
-    /// Maybe add metadata as member as soon as codecs need it
     size_t writtenBytes;
+    /// 64 bits for encoder-specific metadata, handed to the matching InternalDecoder.
+    uint64_t metadata = 0;
 };
 
-class InternalCodec
+class InternalEncoder
 {
 public:
-    InternalCodec() = default;
-    virtual ~InternalCodec() = default;
+    InternalEncoder() = default;
+    virtual ~InternalEncoder() = default;
 
-    /// Encodes the value within the VarVal on-the-fly, based on the Codec and the CodecState.
+    /// Encodes the value within the VarVal on-the-fly, based on the Encoder and the EncoderState.
     /// Returns an EncodedValue object, encapsulating all the VarVals the encoded value is composed of.
     virtual std::unique_ptr<EncodedValue> encodeValue(VarVal value) = 0;
 
     /// Encode the whole column contained in colum span at once. To be used for block-based encoding in the network sink.
     /// Returns metadata describing the encoding as well as the amount of bytes written to resultAddress.
     virtual EncodingResult encodeColumn(std::span<const uint8_t> columnSpan, int8_t* resultAddress) const = 0;
+
+    /// Upper bound of the bytes that encodeColumn writes for a column of numberOfValues values. Used to allocate memory before encoding.
+    [[nodiscard]] virtual size_t getMaxEncodedColumnSizeInBytes(size_t numberOfValues) const = 0;
 
     [[nodiscard]] virtual size_t getEncodedValueSizeInBytes() const = 0;
     [[nodiscard]] virtual size_t getStateSizeInBytes() const = 0;

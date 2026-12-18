@@ -14,32 +14,32 @@
 
 #pragma once
 
-#include <cstddef>
 #include <functional>
 #include <memory>
 #include <string>
 
 #include <DataTypes/DataType.hpp>
 #include <Util/RuntimeRegistry.hpp>
-#include <InternalCodec.hpp>
+#include <InternalDecoder.hpp>
 
 namespace NES
 {
 
-using InternalCodecRegistryReturnType = std::shared_ptr<InternalCodec>;
+using InternalDecoderRegistryReturnType = std::shared_ptr<InternalDecoder>;
 
-struct InternalCodecRegistryArguments
+struct InternalDecoderRegistryArguments
 {
-    /// DataType of the field that the Codec is applied to.
+    /// DataType of the field that the Decoder is applied to.
     DataType fieldType;
 };
 
-using InternalCodecFactoryFn = std::function<InternalCodecRegistryReturnType(InternalCodecRegistryArguments)>;
+using InternalDecoderFactoryFn = std::function<InternalDecoderRegistryReturnType(InternalDecoderRegistryArguments)>;
 
-class InternalCodecRegistry : public RuntimeRegistry<InternalCodecRegistry, std::string, InternalCodecFactoryFn, false>
+/// Keyed by the same name as the InternalEncoderRegistry, so that an encoder and its decoder are found via the same identifier.
+class InternalDecoderRegistry : public RuntimeRegistry<InternalDecoderRegistry, std::string, InternalDecoderFactoryFn, false>
 {
 public:
-    static InternalCodecRegistry& instance();
+    static InternalDecoderRegistry& instance();
 };
 
 }

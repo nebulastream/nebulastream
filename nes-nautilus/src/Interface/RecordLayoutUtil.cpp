@@ -23,7 +23,7 @@
 #include <DataTypes/VariableSizedData.hpp>
 #include <Interface/Record.hpp>
 #include <ErrorHandling.hpp>
-#include <InternalCodec.hpp>
+#include <InternalEncoder.hpp>
 #include <static.hpp>
 #include <val_bool.hpp>
 #include <val_ptr.hpp>
@@ -97,11 +97,11 @@ void writeRecordFields(const std::vector<FieldAccess>& fields, const Record& rec
 {
     for (nautilus::static_val<uint64_t> i = 0; i < fields.size(); ++i)
     {
-        const auto& [name, dataType, address, codec] = fields.at(i);
+        const auto& [name, dataType, address, encoder] = fields.at(i);
         if (record.hasField(name))
         {
             /// Encode the value and write the encoded value
-            const std::unique_ptr<EncodedValue> encodedValue = codec->encodeValue(record.read(name));
+            const std::unique_ptr<EncodedValue> encodedValue = encoder->encodeValue(record.read(name));
             /// Write encoded value to the buffer.
             encodedValue->writeEncodedValue(address, storeVarSized);
         }

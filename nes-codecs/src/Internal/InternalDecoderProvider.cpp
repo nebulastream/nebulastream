@@ -12,15 +12,24 @@
     limitations under the License.
 */
 
-#pragma once
+#include <InternalDecoderProvider.hpp>
+
 #include <memory>
 #include <string>
 
 #include <DataTypes/DataType.hpp>
-#include <InternalCodec.hpp>
+#include <ErrorHandling.hpp>
+#include <InternalDecoder.hpp>
+#include <InternalDecoderRegistry.hpp>
 
 namespace NES
 {
-/// Fetch constructor of internal codec from InternalCodecRegistry, construct codec, and return as unique_ptr.
-std::shared_ptr<InternalCodec> createInternalCodec(DataType fieldType, const std::string& codecIdentifier);
+std::shared_ptr<InternalDecoder> createInternalDecoder(const DataType fieldType, const std::string& decoderIdentifier)
+{
+    if (const auto decoderFactory = InternalDecoderRegistry::instance().find(decoderIdentifier))
+    {
+        return (*decoderFactory)(InternalDecoderRegistryArguments{.fieldType = fieldType});
+    }
+    throw UnknownInternalCodec("Unknown InternalDecoder type: {}", decoderIdentifier);
+}
 }

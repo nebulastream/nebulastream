@@ -41,6 +41,7 @@
 
 #include <Configurations/ConfigLiteral.hpp>
 #include <Configurations/Enums/EnumWrapper.hpp>
+#include <DataTypes/DataType.hpp>
 #include <DataTypes/UnboundField.hpp>
 #include <DataTypes/UnboundSchema.hpp>
 #include <Identifiers/Identifier.hpp>
@@ -48,6 +49,7 @@
 #include <Schema/SchemaFwd.hpp>
 #include <Util/MemoryLayoutType.hpp>
 #include <BackpressureChannel.hpp>
+#include <ColumnarBufferCodec.hpp>
 #include <ErrorHandling.hpp>
 #include <PipelineExecutionContext.hpp>
 
@@ -99,6 +101,13 @@ const ConfigField<MemoryLayoutType> MEMORY_LAYOUT{
     MemoryLayoutType::ROW_LAYOUT,
     "ROW_LAYOUT"};
 
+const ConfigField<std::string> CODECS{
+    Identifier::parse("CODECS"),
+    "Codec per data type for column-wise encoding, e.g., \"INT64:RLE\". Only applied with COLUMNAR_LAYOUT. Set by the optimizer.",
+    [](const ConfigLiteral& literal) { return tryGetOr<std::string>(literal, expectedType<std::string>()); },
+    std::string{},
+    ""};
+
 /// NOLINTEND(bugprone-throwing-static-initialization)
 
 
@@ -109,6 +118,18 @@ size_t getLastFieldSizeInBytes(const Schema<UnqualifiedUnboundField, Ordered>& s
         return 0;
     }
     return std::ranges::prev(std::ranges::end(schema))->getDataType().getSizeInBytesWithNull();
+}
+
+std::optional<ColumnarBufferCodec>
+createColumnarCodec(const NetworkSinkConfig& config, const Schema<UnqualifiedUnboundField, Ordered>& schema)
+{
+    if (config.memoryLayout != MemoryLayoutType::COLUMNAR_LAYOUT || config.codecs.empty())
+    {
+        return std::nullopt;
+    }
+    const auto columnTypes
+        = schema | std::views::transform([](const auto& field) { return field.getDataType(); }) | std::ranges::to<std::vector<DataType>>();
+    return ColumnarBufferCodec{columnTypes, parseCodecPerDataType(config.codecs)};
 }
 }
 
@@ -122,6 +143,7 @@ Schema<QualifiedErasedConfigField, Ordered> NetworkSink::getConfigSchema()
         SENDER_QUEUE_SIZE,
         MAX_PENDING_ACKS,
         MEMORY_LAYOUT,
+        CODECS,
         SinkDescriptor::BACKPRESSURE_UPPER_THRESHOLD,
         SinkDescriptor::BACKPRESSURE_LOWER_THRESHOLD);
 }
@@ -134,7 +156,8 @@ std::expected<NetworkSinkConfig, Exception> NetworkSinkConfig::fromConfig(const 
         .channel = config.get(CHANNEL),
         .senderQueueSize = config.get(SENDER_QUEUE_SIZE),
         .maxPendingAcks = config.get(MAX_PENDING_ACKS),
-        .memoryLayout = config.get(MEMORY_LAYOUT)};
+        .memoryLayout = config.get(MEMORY_LAYOUT),
+        .codecs = config.get(CODECS)};
 }
 
 NetworkSink::NetworkSink(const NetworkSinkConfig& config, const SinkDescriptor& sinkDescriptor)
@@ -142,6 +165,8 @@ NetworkSink::NetworkSink(const NetworkSinkConfig& config, const SinkDescriptor& 
     , lastFieldSize(
           getLastFieldSizeInBytes(*NES::get<std::shared_ptr<const Schema<UnqualifiedUnboundField, Ordered>>>(sinkDescriptor.getSchema())))
     , memoryLayout(config.memoryLayout)
+    , columnarCodec(createColumnarCodec(
+          config, *NES::get<std::shared_ptr<const Schema<UnqualifiedUnboundField, Ordered>>>(sinkDescriptor.getSchema())))
     , backpressureHandler(sinkDescriptor.getBackpressureUpperThreshold(), sinkDescriptor.getBackpressureLowerThreshold())
     , channelId(config.channel)
     , connectionAddr(config.dataEndpoint)
@@ -238,10 +263,13 @@ void NetworkSink::execute(const TupleBuffer& inputBuffer, PipelineExecutionConte
         }
 
         const auto bufferMemory = currentBuffer->getAvailableMemoryArea<const uint8_t>();
-        const auto usedBufferMemory = bufferMemory.subspan(0, getNumberOfUsedBytes(*currentBuffer));
+        /// send_buffer copies the data, so a per-thread scratch buffer can be reused for writing encoded buffers without further allocations per buffer.
+        thread_local std::vector<uint8_t> encodingScratch;
+        const auto payload = columnarCodec ? columnarCodec->encode(bufferMemory, currentBuffer->getNumberOfTuples(), encodingScratch)
+                                           : bufferMemory.subspan(0, getNumberOfUsedBytes(*currentBuffer));
         /// Set data and send over the network
-        const auto sendResult = send_buffer(
-            *channel.value(), metadata, rust::Slice(usedBufferMemory), rust::Slice<const rust::Slice<const uint8_t>>(children));
+        const auto sendResult
+            = send_buffer(*channel.value(), metadata, rust::Slice(payload), rust::Slice<const rust::Slice<const uint8_t>>(children));
         switch (sendResult)
         {
             case SendResult::Closed: {

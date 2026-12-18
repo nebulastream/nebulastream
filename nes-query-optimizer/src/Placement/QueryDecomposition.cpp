@@ -123,12 +123,22 @@ Bridge connect(const DecompositionContext& context, const NetworkChannel& channe
     auto inputFormatterConfig = InputFormatterDescriptor{Identifier::parse("NATIVE"), ExplicitAny{std::any{std::monostate{}}}};
 
     /// Pass memory layout into NetworkSink config. Network transmits native tuple buffers, so it needs to know the layout of them.
+    const auto memoryLayout = channel.upstreamOp.getTraitSet().get<MemoryLayoutTypeTrait>();
+    const auto memoryLayoutName = std::string{magic_enum::enum_name(memoryLayout->memoryLayout)};
     auto sinkConfigValues = std::vector<LiteralConfigValue>{
         {QualifiedIdentifier::create(Identifier::parse("channel")), channel.id.getRawValue()},
         {QualifiedIdentifier::create(Identifier::parse("bind")), upstreamData},
         {QualifiedIdentifier::create(Identifier::parse("data_endpoint")), downstreamData},
         {QualifiedIdentifier::create(Identifier::parse("output_format")), "NATIVE"},
-        {QualifiedIdentifier::create(Identifier::parse("memory_layout")), std::string{magic_enum::enum_name(memoryLayout->memoryLayout)}}};
+        {QualifiedIdentifier::create(Identifier::parse("memory_layout")), memoryLayoutName}};
+
+    /// Sink and source must agree on layout and codecs, as the source decodes what the sink encoded.
+    if (context.config.codecs.has_value())
+    {
+        sinkConfig.emplace(Identifier::parse("codecs"), *context.config.codecs);
+        sourceConfig.emplace(Identifier::parse("codecs"), *context.config.codecs);
+        sourceConfig.emplace(Identifier::parse("memory_layout"), memoryLayoutName);
+    }
 
     if (context.config.maxPendingAcks.has_value())
     {

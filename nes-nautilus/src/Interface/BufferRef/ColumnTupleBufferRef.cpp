@@ -27,8 +27,8 @@
 #include <Interface/RecordLayoutUtil.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <nautilus/val_ptr.hpp>
-#include <InternalCodec.hpp>
-#include <InternalCodecProvider.hpp>
+#include <InternalEncoder.hpp>
+#include <InternalEncoderProvider.hpp>
 #include <val.hpp>
 #include <val_bool.hpp>
 
@@ -52,8 +52,9 @@ Record ColumnTupleBufferRef::readRecord(
         [bufferAddress, &recordIndex](const auto& field)
         {
             /// WIP proper codec support
-            const std::shared_ptr<InternalCodec> noCodec = createInternalCodec(field.type, "None");
-            return FieldAccess{field.name, field.type, bufferAddress + ((recordIndex * field.dataTypeSize) + field.columnOffset), noCodec};
+            const std::shared_ptr<InternalEncoder> noEncoder = createInternalEncoder(field.type, "None");
+            return FieldAccess{
+                field.name, field.type, bufferAddress + ((recordIndex * field.dataTypeSize) + field.columnOffset), noEncoder};
         },
         [&projections](const auto& field) { return includesField(projections, field.name); });
     return readRecordFields(access, getRecordBufferLoad(recordBuffer));
@@ -64,7 +65,7 @@ TupleBufferRef::WriteRecordResult ColumnTupleBufferRef::writeRecord(
     const RecordBuffer& recordBuffer,
     const Record& rec,
     const nautilus::val<AbstractBufferProvider*>& bufferProvider,
-    std::unordered_map<Record::RecordFieldIdentifier, std::shared_ptr<InternalCodec>> internalCodecsMap) const
+    std::unordered_map<Record::RecordFieldIdentifier, std::shared_ptr<InternalEncoder>> internalEncodersMap) const
 {
     nautilus::val<bool> successful{false};
     nautilus::val<uint64_t> writtenRecords{0};
@@ -74,13 +75,13 @@ TupleBufferRef::WriteRecordResult ColumnTupleBufferRef::writeRecord(
         const auto bufferAddress = recordBuffer.getMemArea();
         const auto access = FieldAccess::createFieldAccesses(
             fields,
-            [bufferAddress, recordIndex, internalCodecsMap](const auto& field)
+            [bufferAddress, recordIndex, internalEncodersMap](const auto& field)
             {
                 return FieldAccess{
                     field.name,
                     field.type,
-                    bufferAddress + ((recordIndex * internalCodecsMap.at(field.name)->getEncodedValueSizeInBytes()) + field.columnOffset),
-                    internalCodecsMap.at(field.name)};
+                    bufferAddress + ((recordIndex * internalEncodersMap.at(field.name)->getEncodedValueSizeInBytes()) + field.columnOffset),
+                    internalEncodersMap.at(field.name)};
             });
         writeRecordFields(access, rec, getRecordBufferStore(recordBuffer, bufferProvider));
         writtenRecords = 1;
@@ -104,9 +105,9 @@ std::string ColumnTupleBufferRef::describe() const
     return "COLUMNAR";
 }
 
-std::vector<std::string> ColumnTupleBufferRef::getAllInternalCodecs() const
+std::vector<std::string> ColumnTupleBufferRef::getAllInternalEncoders() const
 {
-    return fields | std::views::transform([](const Field& field) { return field.internalCodec; }) | std::ranges::to<std::vector>();
+    return fields | std::views::transform([](const Field& field) { return field.internalEncoder; }) | std::ranges::to<std::vector>();
 }
 
 }

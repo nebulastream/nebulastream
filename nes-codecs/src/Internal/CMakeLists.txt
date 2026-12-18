@@ -11,10 +11,15 @@
 # limitations under the License.
 
 add_source_files(nes-codecs
-        InternalCodecProvider.cpp
-        InternalCodecRegistry.cpp
-        NoneInternalCodec.cpp
-        RLEInternalCodec.cpp)
+        InternalEncoderProvider.cpp
+        InternalDecoderProvider.cpp
+        InternalEncoderRegistry.cpp
+        InternalDecoderRegistry.cpp
+        ColumnarBufferCodec.cpp
+        NoneInternalEncoder.cpp
+        RLEInternalEncoder.cpp
+        RLEInternalDecoder.cpp)
 
-add_registry_entry(InternalCodec None)
-add_registry_entry(InternalCodec RLE)
+add_registry_entry(InternalEncoder None)
+add_registry_entry(InternalEncoder RLE)
+add_registry_entry(InternalDecoder RLE)

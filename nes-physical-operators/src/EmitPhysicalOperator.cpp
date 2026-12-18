@@ -37,8 +37,8 @@
 #include <EmitOperatorHandler.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
-#include <InternalCodec.hpp>
-#include <InternalCodecProvider.hpp>
+#include <InternalEncoder.hpp>
+#include <InternalEncoderProvider.hpp>
 #include <OperatorState.hpp>
 #include <PhysicalOperator.hpp>
 #include <function.hpp>
@@ -54,23 +54,23 @@ public:
         const RecordBuffer& resultBuffer,
         const std::vector<Record::RecordFieldIdentifier>& fieldNames,
         const std::vector<DataType>& fieldTypes,
-        const std::vector<std::string>& fieldInternalCodecs)
+        const std::vector<std::string>& fieldInternalEncoders)
         : resultBuffer(resultBuffer), bufferMemoryArea(resultBuffer.getMemArea())
     {
-        /// For each field, fetch internal codec type, construct it, and store in the map.
-        /// We need to maintain the InternalCodec objects within the EmitState, since the Codecs themselfs also maintain state.
+        /// For each field, fetch internal encoder type, construct it, and store in the map.
+        /// We need to maintain the InternalEncoder objects within the EmitState, since the Encoders themselves also maintain state.
         /// The state needs to be cleaned up with the rest of the EmitState, once this operator closes.
-        for (size_t i = 0; i < fieldInternalCodecs.size(); ++i)
+        for (size_t i = 0; i < fieldInternalEncoders.size(); ++i)
         {
-            std::shared_ptr<InternalCodec> codec = createInternalCodec(fieldTypes.at(i), fieldInternalCodecs.at(i));
-            internalCodecMap[fieldNames.at(i)] = std::move(codec);
+            std::shared_ptr<InternalEncoder> encoder = createInternalEncoder(fieldTypes.at(i), fieldInternalEncoders.at(i));
+            internalEncoderMap[fieldNames.at(i)] = std::move(encoder);
         }
     }
 
     nautilus::val<uint64_t> outputIndex = 0;
     RecordBuffer resultBuffer;
     nautilus::val<int8_t*> bufferMemoryArea;
-    std::unordered_map<Record::RecordFieldIdentifier, std::shared_ptr<InternalCodec>> internalCodecMap;
+    std::unordered_map<Record::RecordFieldIdentifier, std::shared_ptr<InternalEncoder>> internalEncoderMap;
 };
 
 void EmitPhysicalOperator::open(ExecutionContext& ctx, RecordBuffer&) const
@@ -78,7 +78,7 @@ void EmitPhysicalOperator::open(ExecutionContext& ctx, RecordBuffer&) const
     /// initialize state variable and create new buffer
     const RecordBuffer resultBuffer{ctx.allocateBuffer()};
     auto emitState = std::make_unique<EmitState>(
-        resultBuffer, bufferRef->getAllFieldNames(), bufferRef->getAllDataTypes(), bufferRef->getAllInternalCodecs());
+        resultBuffer, bufferRef->getAllFieldNames(), bufferRef->getAllDataTypes(), bufferRef->getAllInternalEncoders());
     ctx.setLocalOperatorState(id, std::move(emitState));
 }
 
@@ -90,7 +90,7 @@ void EmitPhysicalOperator::execute(ExecutionContext& ctx, Record& record) const
     /// emit a tuple twice. Once in the execute() and then again in close(). This happens only for buffers that are filled
     /// to the brim, i.e., have no more space left.
     auto writeResult = bufferRef->writeRecord(
-        emitState->outputIndex, emitState->resultBuffer, record, ctx.pipelineMemoryProvider.bufferProvider, emitState->internalCodecMap);
+        emitState->outputIndex, emitState->resultBuffer, record, ctx.pipelineMemoryProvider.bufferProvider, emitState->internalEncoderMap);
     /// An unsuccessful writeResult means, that the current record buffer is filled up completely and needs to be emitted first.
     /// We emit and create a new record buffer
     if (!writeResult.successful)
@@ -106,7 +106,7 @@ void EmitPhysicalOperator::execute(ExecutionContext& ctx, Record& record) const
             emitState->resultBuffer,
             record,
             ctx.pipelineMemoryProvider.bufferProvider,
-            emitState->internalCodecMap);
+            emitState->internalEncoderMap);
     }
     emitState->outputIndex = emitState->outputIndex + writeResult.writtenRecords;
 }

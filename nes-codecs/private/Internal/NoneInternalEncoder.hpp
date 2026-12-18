@@ -21,8 +21,8 @@
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <Interface/RecordLayoutUtil.hpp>
-#include <InternalCodec.hpp>
-#include <InternalCodecRegistry.hpp>
+#include <InternalEncoder.hpp>
+#include <InternalEncoderRegistry.hpp>
 
 namespace NES
 {
@@ -41,20 +41,21 @@ private:
 };
 
 /// Does not encode the received values. Returns the received VarVals wrapped into an NoneEncodedValue object. Does not hold any state.
-class NoneInternalCodec final : public InternalCodec
+class NoneInternalEncoder final : public InternalEncoder
 {
 public:
-    explicit NoneInternalCodec(const DataType inputType) : inputType(inputType) { }
+    explicit NoneInternalEncoder(const DataType inputType) : inputType(inputType) { }
 
     [[nodiscard]] std::unique_ptr<EncodedValue> encodeValue(const VarVal value) override;
     [[nodiscard]] size_t getEncodedValueSizeInBytes() const override;
     [[nodiscard]] size_t getStateSizeInBytes() const override;
     [[nodiscard]] EncodingResult encodeColumn(std::span<const uint8_t> columnSpan, int8_t* resultAddress) const override;
+    [[nodiscard]] size_t getMaxEncodedColumnSizeInBytes(size_t numberOfValues) const override;
 
-    static InternalCodecRegistryReturnType provideCodec(InternalCodecRegistryArguments args);
+    static InternalEncoderRegistryReturnType provideEncoder(InternalEncoderRegistryArguments args);
 
 private:
-    /// DataType of the VarVals that this Codec receives
+    /// DataType of the VarVals that this Encoder receives
     DataType inputType;
 };
 }

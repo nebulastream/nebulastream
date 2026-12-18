@@ -12,14 +12,14 @@
     limitations under the License.
 */
 
-#include <InternalCodecRegistry.hpp>
+#include <InternalEncoderRegistry.hpp>
 
 namespace NES
 {
 
-InternalCodecRegistry& InternalCodecRegistry::instance()
+InternalEncoderRegistry& InternalEncoderRegistry::instance()
 {
-    static InternalCodecRegistry inst;
+    static InternalEncoderRegistry inst;
     return inst;
 }
 

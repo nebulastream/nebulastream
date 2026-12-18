@@ -15,6 +15,8 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
+#include <span>
 #include <rust/cxx.h>
 
 #include <Runtime/AbstractBufferProvider.hpp>
@@ -29,8 +31,11 @@ struct SerializedTupleBufferHeader;
 class TupleBufferBuilder
 {
 public:
-    explicit TupleBufferBuilder(NES::TupleBuffer& buffer, NES::AbstractBufferProvider& bufferProvider)
-        : buffer(buffer), bufferProvider(bufferProvider)
+    /// Replaces copying the received data into the buffer, e.g., to decode it. Called after the metadata has been set.
+    using DataDecoder = std::function<void(std::span<const uint8_t> data, NES::TupleBuffer& buffer)>;
+
+    explicit TupleBufferBuilder(NES::TupleBuffer& buffer, NES::AbstractBufferProvider& bufferProvider, const DataDecoder* decoder = nullptr)
+        : buffer(buffer), bufferProvider(bufferProvider), decoder(decoder)
     {
     }
 
@@ -42,6 +47,7 @@ private:
     /// The wrapper is only a temporary object and thus does not store anything by value.
     NES::TupleBuffer& buffer; ///NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
     NES::AbstractBufferProvider& bufferProvider; ///NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
+    const DataDecoder* decoder;
 };
 
 /// This function is required to allow threads from rust to set thread local variables required for logger context.
