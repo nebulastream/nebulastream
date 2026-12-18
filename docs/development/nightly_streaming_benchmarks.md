@@ -48,6 +48,26 @@ incomplete workloads. Raw results and viewer bundles are retained on fat2.
 Scheduled failures and rejections notify Zulip.
 
 
+## Compare a pull request
+
+Comment `/benchmark compare` on an open same-repository PR targeting `main`.
+The workflow checks repository write access and replies with the pinned PR
+head SHA and a request link. Maintainers can also dispatch **Request streaming
+benchmark** on `main` with `pr_number` and leave the custom workload blank.
+Bare `/benchmark` still requests a single-revision benchmark.
+
+CI builds or reuses only the PR head's shipped images. The listener on fat2
+selects the most recent completed scheduled Nightly result for the same suite
+from the last 36 hours, saves a copy of the baseline evidence, and measures
+only the PR head. Comparison requests take priority over other queued
+measurements after the current measurement finishes. If no suitable Nightly
+baseline is available, the listener reports that before starting the PR run.
+
+The report links both requests and shows the two commit SHAs, repetition
+counts, and available median p50 and p95 deltas on the same PR. Missing or
+incompatible evidence is inconclusive. The Nightly SHA can differ from the
+PR target tip, so these deltas are advisory. Both viewer bundles stay on fat2.
+
 ## Deploy
 
 The shared build uses the existing Docker Hub credentials. Give fat2 pull

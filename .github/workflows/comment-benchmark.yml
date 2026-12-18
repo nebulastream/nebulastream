@@ -20,6 +20,7 @@ jobs:
       pull-requests: write
     outputs:
       sha: ${{ steps.pr.outputs.sha }}
+      compare_to_nightly: ${{ steps.pr.outputs.compare_to_nightly }}
       requested: ${{ steps.pr.outputs.requested }}
     steps:
       - id: pr
@@ -27,7 +28,9 @@ jobs:
         with:
           script: |
             const {comment, issue, repository} = context.payload;
-            if (comment.body.trim() !== '/benchmark') return;
+            const command = comment.body.trim();
+            const compare = command === '/benchmark compare';
+            if (!compare && command !== '/benchmark') return;
             core.setOutput('requested', 'true');
             const args = {...context.repo, issue_number: issue.number};
             const {data: access} = await github.rest.repos.getCollaboratorPermissionLevel({
@@ -46,14 +49,22 @@ jobs:
               await github.rest.issues.createComment({...args, body: 'Benchmark request declined. Select an open PR from a branch in this repository.'});
               return;
             }
+            if (compare && pr.base.ref !== 'main') {
+              await github.rest.issues.createComment({...args, body: 'Benchmark comparison declined. The PR must target main.'});
+              return;
+            }
             const url = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${context.runId}/attempts/${process.env.GITHUB_RUN_ATTEMPT}`;
-            await github.rest.issues.createComment({...args, body: `Preparing a benchmark request for \`${pr.head.sha}\`. [Request attempt](${url})`});
+            const message = compare
+              ? `Preparing a latency comparison against the latest scheduled Nightly result for PR commit \`${pr.head.sha}\`.`
+              : `Preparing a benchmark request for \`${pr.head.sha}\`.`;
+            await github.rest.issues.createComment({...args, body: `${message} [Request attempt](${url})`});
             try {
               await github.rest.reactions.createForIssueComment({...context.repo, comment_id: comment.id, content: '+1'});
             } catch (error) {
               core.warning(`Could not react to the request comment: ${error.message}`);
             }
             core.setOutput('sha', pr.head.sha);
+            core.setOutput('compare_to_nightly', compare);
 
   request:
     needs: resolve
@@ -62,6 +73,7 @@ jobs:
     secrets: inherit
     with:
       source_sha: ${{ needs.resolve.outputs.sha }}
+      compare_to_nightly: ${{ needs.resolve.outputs.compare_to_nightly == 'true' }}
       suite_file: ''
       pr_number: ${{ format('{0}', github.event.issue.number) }}
 

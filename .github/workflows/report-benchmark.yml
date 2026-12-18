@@ -15,6 +15,8 @@ on:
         default: false
       commit:
         type: string
+      comparison:
+        type: string
       worker_image:
         type: string
       cli_image:
@@ -53,6 +55,7 @@ jobs:
       contents: read
       pull-requests: write
     env:
+      COMPARISON: ${{ inputs.comparison }}
       WORKER_IMAGE: ${{ inputs.worker_image }}
       CLI_IMAGE: ${{ inputs.cli_image }}
       REASON: ${{ inputs.reason }}
@@ -77,6 +80,9 @@ jobs:
           fi
           [[ "$REQUEST_ID" =~ ^[1-9][0-9]*$ && "$ATTEMPT" =~ ^[1-9][0-9]*$ ]]
           [[ -z "$PR" || "$PR" =~ ^[1-9][0-9]*$ ]]
+          if [[ -n "$COMPARISON" ]]; then
+            [[ -n "$PR" && "$STATUS" != rejected ]]
+          fi
           if [[ "$STATUS" != rejected ]]; then
             [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
             [[ "$WORKER_IMAGE" =~ ^nebulastream/nes-worker@sha256:[0-9a-f]{64}$ ]]
@@ -87,7 +93,7 @@ jobs:
         with:
           script: |
             const {REQUEST_ID, ATTEMPT, COMMIT, STATUS, PR, REASON, WORKER_IMAGE, CLI_IMAGE,
-              STAGES, PHASES, LATENCY, FAILED_PHASE} = process.env;
+              STAGES, PHASES, LATENCY, FAILED_PHASE, COMPARISON} = process.env;
             const marker = `<!-- benchmark-request:${REQUEST_ID}:${ATTEMPT} -->`;
             const request = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${REQUEST_ID}/attempts/${ATTEMPT}`;
             const lines = [
@@ -96,6 +102,9 @@ jobs:
             ];
             if (STATUS === 'rejected') {
               lines.push('- ' + (REASON || 'Request failed validation.'));
+            } else if (COMPARISON) {
+              lines.push('- Server results directory: `' + REQUEST_ID + '-' + ATTEMPT + '` on fat2.',
+                '', COMPARISON.trim());
             } else {
               lines.push('- Commit: `' + COMMIT + '`',
                 '- Shipped worker: `' + WORKER_IMAGE + '`',
