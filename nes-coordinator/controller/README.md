@@ -28,7 +28,9 @@ flowchart TB
 
 Each round of a loop reads the worker's status, then the worker's managed fragments, which are its catalog rows that have not reached a terminal state.  
 A pure function compares the two and returns the corrections: start a fragment, stop a fragment, or record an observed state.  
-A round runs once per status interval, after a catalog change, and after a start returns.
+A round runs once per status interval, after a catalog change, and after a start returns.  
+While the worker lists a fragment that has started but does not run yet, the next round comes after 50 ms, and the delay doubles up to the status interval.  
+A client can wait until a fragment runs, and the worker sets a fragment up after its start returns, so without these rounds the client would wait up to a whole status interval.
 
 The status lists every active fragment of the worker, including those that are still compiling, and the fragments that terminated since the last fully recorded status.  
 The loop keeps only the state missing from the status and the catalog: the calls in flight and the time from which the next status lists terminations.
