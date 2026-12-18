@@ -22,6 +22,7 @@
 
 #include <Interface/Record.hpp>
 
+#include <Functions/PhysicalFunction.hpp>
 #include <Identifiers/QualifiedIdentifier.hpp>
 #include <CompilationContext.hpp>
 #include <Model.hpp>
@@ -42,6 +43,13 @@ public:
     [[nodiscard]] std::string describe() const override;
     InferModelPhysicalOperator(
         CompiledModel model,
+        std::vector<PhysicalFunction> inputFunctions,
+        std::vector<QualifiedIdentifier> outputFieldNames,
+        bool varsizedInput,
+        bool varsizedOutput);
+
+    InferModelPhysicalOperator(
+        CompiledModel model,
         std::vector<QualifiedIdentifier> inputFieldNames,
         std::vector<QualifiedIdentifier> outputFieldNames,
         bool varsizedInput,
@@ -58,7 +66,7 @@ private:
     /// shared_ptr to keep `PhysicalOperator` copyable (its type-erasure returns the concrete
     /// op by value) while giving us a stable address we can pass into `nautilus::invoke`.
     std::shared_ptr<detail::ThreadLocalRuntimeWrapper> threadLocal;
-    std::vector<QualifiedIdentifier> inputFieldNames;
+    std::vector<PhysicalFunction> inputFunctions;
     std::vector<QualifiedIdentifier> outputFieldNames;
     size_t outputSize;
     bool varsizedInput;

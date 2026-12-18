@@ -64,6 +64,24 @@ std::string encodeKeyCharacter(const char character)
     return fmt::format("_{:02X}_", static_cast<unsigned char>(character));
 }
 
+AntlrSQLParser::IdentifierContext* tryGetInferModelNameArgument(AntlrSQLParser::FunctionCallContext* call)
+{
+    if (call->functionName() == nullptr || call->argument.empty()
+        || Identifier::tryParse(call->functionName()->getText()) != Identifier::parse("INFER_MODEL"))
+    {
+        return nullptr;
+    }
+    auto* const firstArg = call->argument.front();
+    for (auto* const ref : findAll<AntlrSQLParser::ColumnReferenceContext>(firstArg))
+    {
+        if (ref->getStart() == firstArg->getStart() && ref->getStop() == firstArg->getStop())
+        {
+            return ref->identifier();
+        }
+    }
+    return nullptr;
+}
+
 }
 
 TestFileKey::TestFileKey(std::string key) : key{std::move(key)}
@@ -263,6 +281,10 @@ void prefixNames(const SqlParse& parse, antlr4::TokenStreamRewriter& rewriter, c
     for (const auto* inference : findAll<AntlrSQLParser::ModelInferenceSourceContext>(parse.tree()))
     {
         prefix(inference->modelName);
+    }
+    for (auto* call : findAll<AntlrSQLParser::FunctionCallContext>(parse.tree()))
+    {
+        prefix(tryGetInferModelNameArgument(call));
     }
     for (auto* input : findAll<AntlrSQLParser::ModelInferenceStreamNameContext>(parse.tree()))
     {
