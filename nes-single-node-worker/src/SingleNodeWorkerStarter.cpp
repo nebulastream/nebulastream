@@ -173,6 +173,39 @@ NES::Thread terminationThread(const sigset_t terminationSignals)
             cleanup.requestTermination(signal);
         }};
 }
+
+NES::SingleNodeWorkerConfiguration loadConfiguration(const argparse::ArgumentParser& program)
+{
+    auto passedConfig = NES::parseCommandLineConfig(program.get<std::vector<std::string>>("--"));
+    if (program.is_used("-w"))
+    {
+        /// The config file and the `--` arguments are both run configuration: they must be
+        /// disjoint, regardless of whether the values agree.
+        auto merged = NES::mergeConfigLayers(
+            {NES::ConfigLayer{
+                 .name = "config file", .literals = NES::flattenYAMLConfig(std::filesystem::path{program.get<std::string>("-w")})},
+             NES::ConfigLayer{.name = "command line", .literals = std::move(passedConfig)}});
+        if (!merged.overwrites.empty())
+        {
+            throw NES::InvalidConfigParameter(
+                "The config file and the command line options must not both set the same option, but both set: {}",
+                fmt::join(
+                    merged.overwrites
+                        | std::views::transform([](const auto& overwrite)
+                                                { return NES::toLowerCase(fmt::format("{}", overwrite.name)); }),
+                    ", "));
+        }
+        passedConfig = std::move(merged.literals);
+    }
+    auto resolvedConfiguration = NES::resolveConfiguration<NES::SingleNodeWorkerConfiguration>(passedConfig);
+    if (!resolvedConfiguration.has_value())
+    {
+        throw NES::InvalidConfigParameter("{}", resolvedConfiguration.error());
+    }
+    NES_INFO(
+        "Loaded configuration:\n{}", NES::formatEffectiveConfig(passedConfig, NES::SingleNodeWorkerConfiguration::getConfigSchema()));
+    return std::move(resolvedConfiguration).value();
+}
 }
 
 int main(const int argc, const char* argv[])
@@ -229,35 +262,17 @@ int main(const int argc, const char* argv[])
             return 1;
         }
 
-        auto passedConfig = NES::parseCommandLineConfig(program.get<std::vector<std::string>>("--"));
-        if (program.is_used("-w"))
+        std::optional<NES::SingleNodeWorkerConfiguration> loadedConfiguration;
+        try
         {
-            /// The config file and the `--` arguments are both run configuration: they must be
-            /// disjoint, regardless of whether the values agree.
-            auto merged = NES::mergeConfigLayers(
-                {NES::ConfigLayer{
-                     .name = "config file", .literals = NES::flattenYAMLConfig(std::filesystem::path{program.get<std::string>("-w")})},
-                 NES::ConfigLayer{.name = "command line", .literals = std::move(passedConfig)}});
-            if (!merged.overwrites.empty())
-            {
-                throw NES::InvalidConfigParameter(
-                    "The config file and the command line options must not both set the same option, but both set: {}",
-                    fmt::join(
-                        merged.overwrites
-                            | std::views::transform([](const auto& overwrite)
-                                                    { return NES::toLowerCase(fmt::format("{}", overwrite.name)); }),
-                        ", "));
-            }
-            passedConfig = std::move(merged.literals);
+            loadedConfiguration = loadConfiguration(program);
         }
-        auto resolvedConfiguration = NES::resolveConfiguration<NES::SingleNodeWorkerConfiguration>(passedConfig);
-        if (!resolvedConfiguration.has_value())
+        catch (const NES::Exception& e)
         {
-            throw NES::InvalidConfigParameter("{}", resolvedConfiguration.error());
+            NES_ERROR("failed to process with error code ({}) : {}", e.code(), e.what());
+            return e.code();
         }
-        NES_INFO(
-            "Loaded configuration:\n{}", NES::formatEffectiveConfig(passedConfig, NES::SingleNodeWorkerConfiguration::getConfigSchema()));
-        const auto configuration = std::move(resolvedConfiguration).value();
+        const auto configuration = std::move(*loadedConfiguration);
         auto logLevel = configuration.logLevel;
         if (logLevel > CompiledLogLevel)
         {
