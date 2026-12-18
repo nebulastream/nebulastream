@@ -302,6 +302,8 @@ rustflags = []
             MANIFEST_PATH "${umbrella_dir}/Cargo.toml"
             CRATES ${umbrella_name}
             CRATE_TYPES staticlib
+            # Required for parallel cargo builds; Corrosion's default USES_TERMINAL serializes them.
+            NO_USES_TERMINAL
     )
     if (NOT "${NES_RUST_CARGO_FLAGS}" STREQUAL "")
         list(APPEND import_args FLAGS ${NES_RUST_CARGO_FLAGS})
