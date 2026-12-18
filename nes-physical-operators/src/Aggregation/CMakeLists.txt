@@ -15,7 +15,9 @@ add_subdirectory(Function)
 
 add_source_files(nes-physical-operators
         AggregationBuildPhysicalOperator.cpp
+        AggregationHashMapMerge.cpp
         AggregationOperatorHandler.cpp
         AggregationProbePhysicalOperator.cpp
         AggregationSlice.cpp
+        WindowedTopKProbePhysicalOperator.cpp
 )
