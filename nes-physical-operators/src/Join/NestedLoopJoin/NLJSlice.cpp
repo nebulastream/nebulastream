@@ -39,36 +39,16 @@ NLJSlice::NLJSlice(
     const uint64_t tupleSizeRight)
     : Slice(sliceStart, sliceEnd)
 {
-    const uint64_t pvMainBufferSize = PagedVector::getMainBufferSize();
     const uint64_t pvPageBufferSize = bufferProvider.getBufferSize();
     for (uint64_t i = 0; i < numberOfWorkerThreads; ++i)
     {
-        if (auto pagedVectorBuffer = bufferProvider.getUnpooledBuffer(pvMainBufferSize))
-        {
-            /// initialize the paged vector tuple buffer
-            /// No inline records, as the slices are combined via movePagesFrom.
-            PagedVector::init(pagedVectorBuffer.value(), pvPageBufferSize, tupleSizeLeft, false);
-            leftPagedVectorBuffers.emplace_back(pagedVectorBuffer.value());
-        }
-        else
-        {
-            throw BufferAllocationFailure("No unpooled TupleBuffer available for NLJ left paged vector main buffer");
-        }
+        leftPagedVectorBuffers.emplace_back(
+            PagedVector::allocate(bufferProvider, {.pageSize = pvPageBufferSize, .tupleSize = tupleSizeLeft}));
     }
-
     for (uint64_t i = 0; i < numberOfWorkerThreads; ++i)
     {
-        if (auto pagedVectorBuffer = bufferProvider.getUnpooledBuffer(pvMainBufferSize))
-        {
-            /// initialize the paged vector tuple buffer
-            /// No inline records, as the slices are combined via movePagesFrom.
-            PagedVector::init(pagedVectorBuffer.value(), pvPageBufferSize, tupleSizeRight, false);
-            rightPagedVectorBuffers.emplace_back(pagedVectorBuffer.value());
-        }
-        else
-        {
-            throw BufferAllocationFailure("No unpooled TupleBuffer available for NLJ right paged vector main buffer");
-        }
+        rightPagedVectorBuffers.emplace_back(
+            PagedVector::allocate(bufferProvider, {.pageSize = pvPageBufferSize, .tupleSize = tupleSizeRight}));
     }
 }
 
@@ -130,7 +110,7 @@ getPagedVectorTupleBufferRefProxy(const NLJSlice* nljSlice, WorkerThreadId worke
     return nljSlice->getPagedVectorTupleBufferRef(workerThreadId, joinBuildSide);
 }
 
-void NLJSlice::combinePagedVectors()
+void NLJSlice::combinePagedVectors(AbstractBufferProvider& bufferProvider)
 {
     /// Due to the out-of-order nature of our execution engine, it might happen that we call this code here from multiple worker threads.
     /// For example, if different worker threads are emitting the same slice for different windows.
@@ -145,7 +125,7 @@ void NLJSlice::combinePagedVectors()
         {
             auto firstLeftPagedVector = PagedVector::load(leftPagedVectorBuffers[0]);
             auto currLeftPagedVector = PagedVector::load(leftPagedVectorBuffers[i]);
-            firstLeftPagedVector.movePagesFrom(currLeftPagedVector);
+            firstLeftPagedVector.movePagesFrom(bufferProvider, currLeftPagedVector);
         }
         leftPagedVectorBuffers.erase(leftPagedVectorBuffers.begin() + 1, leftPagedVectorBuffers.end());
     }
@@ -157,7 +137,7 @@ void NLJSlice::combinePagedVectors()
         {
             auto firstRightPagedVector = PagedVector::load(rightPagedVectorBuffers[0]);
             auto currRightPagedVector = PagedVector::load(rightPagedVectorBuffers[i]);
-            firstRightPagedVector.movePagesFrom(currRightPagedVector);
+            firstRightPagedVector.movePagesFrom(bufferProvider, currRightPagedVector);
         }
         rightPagedVectorBuffers.erase(rightPagedVectorBuffers.begin() + 1, rightPagedVectorBuffers.end());
     }
