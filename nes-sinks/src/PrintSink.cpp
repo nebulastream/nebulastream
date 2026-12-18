@@ -35,6 +35,7 @@
 #include <Sinks/Sink.hpp>
 #include <Sinks/SinkDescriptor.hpp>
 #include <SinksParsing/BufferIterator.hpp>
+#include <Util/Files.hpp>
 #include <Util/Variant.hpp>
 #include <fmt/format.h>
 #include <magic_enum/magic_enum.hpp>
@@ -99,6 +100,10 @@ void PrintSink::execute(const TupleBuffer& inputBuffer, PipelineExecutionContext
             element = iterator.getNextElement();
         }
         (*wlocked)->flush();
+        if ((*wlocked)->fail())
+        {
+            throw CannotWriteToSink("PrintSink failed to write to its output stream: {}", getErrorMessageFromERRNO());
+        }
     }
     std::this_thread::sleep_for(std::chrono::milliseconds{ingestion});
 }
