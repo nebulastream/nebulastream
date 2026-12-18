@@ -190,4 +190,33 @@ mod tests {
         Migrator::up(&db.conn, None).await.unwrap();
         assert_eq!(objects().await, created);
     }
+
+    /// A catalog from before the rename of `parser_config` keeps the formatter config of its sources.
+    #[tokio::test]
+    async fn rename_of_parser_config_keeps_the_formatter_configs() {
+        use crate::source::physical;
+        use sea_orm::EntityTrait;
+
+        let db = Database::for_test().await;
+        Migrator::down(&db.conn, Some(1)).await.unwrap();
+        db.execute_unprepared(
+            "INSERT INTO worker (host_addr, data_addr) VALUES ('worker:8080', 'worker:9090')",
+        )
+        .await
+        .unwrap();
+        db.execute_unprepared(
+            "INSERT INTO physical_source (host_addr, source_type, source_config, parser_config, kind) \
+             VALUES ('worker:8080', 'File', '{}', '{\"inputFormatterType\":\"CSV\"}', 'Anonymous')",
+        )
+        .await
+        .unwrap();
+
+        Migrator::up(&db.conn, None).await.unwrap();
+        let sources = physical::Entity::find().all(&db.conn).await.unwrap();
+        assert_eq!(sources.len(), 1);
+        assert_eq!(
+            sources[0].input_formatter_config,
+            serde_json::json!({ "inputFormatterType": "CSV" })
+        );
+    }
 }

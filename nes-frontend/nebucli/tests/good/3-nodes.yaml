@@ -28,7 +28,7 @@ sinks:
       - name: DOUBLE
         type: FLOAT64
     type: Print
-    parser_config:
+    output_formatter_config:
       type: CSV
 
 logical:
@@ -40,7 +40,7 @@ logical:
 physical:
   - logical: GENERATOR_SOURCE
     host: node3:8080
-    parser_config:
+    input_formatter_config:
       type: CSV
     type: Generator
     source_config:

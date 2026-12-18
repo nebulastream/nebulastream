@@ -120,7 +120,7 @@ impl Ledger {
                 host_addr: source_host.clone(),
                 source_type: "File".parse().unwrap(),
                 source_config: Default::default(),
-                parser_config: Default::default(),
+                input_formatter_config: Default::default(),
                 if_not_exists: false,
             }),
         )
