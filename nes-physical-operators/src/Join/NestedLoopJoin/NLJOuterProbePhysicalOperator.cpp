@@ -17,14 +17,12 @@
 #include <cstdint>
 #include <memory>
 #include <utility>
-#include <vector>
 #include <DataTypes/DataTypesUtil.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Interface/NESStrongTypeRef.hpp>
 #include <Interface/NautilusBuffer.hpp>
 #include <Interface/PagedVector/PagedVectorRef.hpp>
-#include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
 #include <Interface/TimestampRef.hpp>
 #include <Join/NestedLoopJoin/NLJOperatorHandler.hpp>
@@ -54,18 +52,14 @@ NLJOuterProbePhysicalOperator::NLJOuterProbePhysicalOperator(
     WindowMetaData windowMetaData,
     const JoinSchema& joinSchema,
     std::shared_ptr<PagedVectorTupleLayout> leftTupleLayout,
-    std::shared_ptr<PagedVectorTupleLayout> rightTupleLayout,
-    std::vector<Record::RecordFieldIdentifier> leftKeyFieldNames,
-    std::vector<Record::RecordFieldIdentifier> rightKeyFieldNames)
+    std::shared_ptr<PagedVectorTupleLayout> rightTupleLayout)
     : NLJProbePhysicalOperatorBase(
           operatorHandlerId,
           std::move(joinFunction),
           std::move(windowMetaData),
           joinSchema,
           std::move(leftTupleLayout),
-          std::move(rightTupleLayout),
-          std::move(leftKeyFieldNames),
-          std::move(rightKeyFieldNames))
+          std::move(rightTupleLayout))
 {
 }
 
@@ -73,12 +67,10 @@ NLJOuterProbePhysicalOperator::NLJOuterProbePhysicalOperator(
 void NLJOuterProbePhysicalOperator::performNullFillProbe(
     const PagedVectorRef& preservedPagedVector,
     PagedVectorTupleLayout& preservedTupleLayout,
-    const std::vector<Record::RecordFieldIdentifier>& preservedKeyFieldNames,
     nautilus::val<SliceEnd::Underlying*> innerSliceEndsPtr,
     nautilus::val<uint64_t> innerNumberOfSliceEnds,
     JoinBuildSideType innerSide,
     const std::shared_ptr<PagedVectorTupleLayout>& innerTupleLayout,
-    const std::vector<Record::RecordFieldIdentifier>& innerKeyFieldNames,
     const Schema<QualifiedUnboundField, Ordered>& nullSideSchema,
     const nautilus::val<OperatorHandler*>& operatorHandlerRef,
     ExecutionContext& executionCtx,
@@ -86,6 +78,7 @@ void NLJOuterProbePhysicalOperator::performNullFillProbe(
     const nautilus::val<Timestamp>& windowEnd) const
 {
     const auto preservedFields = getOrderedFieldNames(preservedTupleLayout.getSchema());
+    const auto innerFields = getOrderedFieldNames(innerTupleLayout->getSchema());
 
     for (auto preservedIt = preservedPagedVector.begin(); preservedIt != preservedPagedVector.end(); ++preservedIt)
     {
@@ -99,9 +92,9 @@ void NLJOuterProbePhysicalOperator::performNullFillProbe(
 
             for (auto innerIt = innerPagedVector.begin(); innerIt != innerPagedVector.end(); ++innerIt)
             {
-                const auto joinedKeyFields
-                    = createJoinedRecord(*preservedIt, *innerIt, windowStart, windowEnd, preservedKeyFieldNames, innerKeyFieldNames);
-                if (joinFunction.execute(joinedKeyFields, executionCtx.pipelineMemoryProvider.arena))
+                const auto candidateRecord
+                    = createJoinedRecord(*preservedIt, *innerIt, windowStart, windowEnd, preservedFields, innerFields);
+                if (joinFunction.execute(candidateRecord, executionCtx.pipelineMemoryProvider.arena))
                 {
                     matched = nautilus::val<bool>(true);
                     break;
@@ -152,12 +145,10 @@ void NLJOuterProbePhysicalOperator::probeWindow(ExecutionContext& executionCtx, 
             performNullFillProbe(
                 leftPagedVector,
                 *leftTupleLayout,
-                leftKeyFieldNames,
                 rightSliceEndsPtr,
                 rightNumberOfSliceEnds,
                 JoinBuildSideType::Right,
                 rightTupleLayout,
-                rightKeyFieldNames,
                 joinSchema.rightSchema,
                 operatorHandlerMemRef,
                 executionCtx,
@@ -178,12 +169,10 @@ void NLJOuterProbePhysicalOperator::probeWindow(ExecutionContext& executionCtx, 
             performNullFillProbe(
                 rightPagedVector,
                 *rightTupleLayout,
-                rightKeyFieldNames,
                 leftSliceEndsPtr,
                 leftNumberOfSliceEnds,
                 JoinBuildSideType::Left,
                 leftTupleLayout,
-                leftKeyFieldNames,
                 joinSchema.leftSchema,
                 operatorHandlerMemRef,
                 executionCtx,

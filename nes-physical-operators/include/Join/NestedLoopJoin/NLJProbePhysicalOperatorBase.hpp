@@ -16,10 +16,8 @@
 
 #include <cstdint>
 #include <memory>
-#include <vector>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/PagedVector/PagedVectorRef.hpp>
-#include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
 #include <Interface/TimestampRef.hpp>
 #include <Join/StreamJoinProbePhysicalOperator.hpp>
@@ -37,7 +35,7 @@ namespace NES
 class TupleBuffer;
 
 /// Shared base for all NLJ probe operators (inner, outer).
-/// Holds the NLJ-specific state (memory providers, key field names) and the match-pairs nested-loop logic.
+/// Holds the NLJ-specific state (tuple layouts) and the match-pairs nested-loop logic.
 /// This avoids duplicating the NLJ iteration across probe variants while keeping inner and outer
 /// as independent siblings, neither inherits from the other.
 class NLJProbePhysicalOperatorBase : public StreamJoinProbePhysicalOperator
@@ -49,20 +47,16 @@ public:
         WindowMetaData windowMetaData,
         const JoinSchema& joinSchema,
         std::shared_ptr<PagedVectorTupleLayout> leftTupleLayout,
-        std::shared_ptr<PagedVectorTupleLayout> rightTupleLayout,
-        std::vector<Record::RecordFieldIdentifier> leftKeyFieldNames,
-        std::vector<Record::RecordFieldIdentifier> rightKeyFieldNames);
+        std::shared_ptr<PagedVectorTupleLayout> rightTupleLayout);
 
 protected:
-    /// Match-pairs nested-loop join: iterates outer × inner tuples, evaluates the join function on key fields,
-    /// and emits joined records for matching pairs.
+    /// Match-pairs nested-loop join: iterates outer × inner tuples, evaluates the join function on the joined record,
+    /// and emits matching pairs.
     void performNLJ(
         const PagedVectorRef& outerPagedVector,
         const PagedVectorRef& innerPagedVector,
         PagedVectorTupleLayout& outerTupleLayout,
         PagedVectorTupleLayout& innerTupleLayout,
-        const std::vector<Record::RecordFieldIdentifier>& outerKeyFieldNames,
-        const std::vector<Record::RecordFieldIdentifier>& innerKeyFieldNames,
         ExecutionContext& executionCtx,
         const nautilus::val<Timestamp>& windowStart,
         const nautilus::val<Timestamp>& windowEnd) const;
@@ -83,8 +77,6 @@ protected:
 
     std::shared_ptr<PagedVectorTupleLayout> leftTupleLayout;
     std::shared_ptr<PagedVectorTupleLayout> rightTupleLayout;
-    std::vector<Record::RecordFieldIdentifier> leftKeyFieldNames;
-    std::vector<Record::RecordFieldIdentifier> rightKeyFieldNames;
 
 private:
     /// Both take the paged vectors in (left, right) order and are kept out of line on purpose. Calling performNLJ
