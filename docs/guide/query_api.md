@@ -293,7 +293,8 @@ Available sink types include:
 The `SET` clause specifies the output details.
 For a `File` sink, this includes the file path and the data format for the output.
 
-Use `SOURCE.WORKER` and `SINK.WORKER` to select a worker by its registered name. In `CREATE WORKER`, `HOST` specifies the gRPC address.
+Use `SOURCE.WORKER` and `SINK.WORKER` to select a worker by its registered name.
+`CREATE WORKER` requires `DATA` for every worker. Supply `HOST` for a remote worker's gRPC address or omit it to start an embedded worker where supported.
 
 - General sink settings, such as the worker name, can be configured via `SINK.*` parameters; sink-specific options use qualifiers such as `FILE_SINK.*`.
 - Every sink must select the format of its result tuples via `OUTPUT_FORMATTER."TYPE"`, with formatter-specific options under qualifiers such as `CSV_OUTPUT_FORMATTER.*`.

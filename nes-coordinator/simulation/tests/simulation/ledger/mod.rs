@@ -303,7 +303,7 @@ impl Ledger {
         match reply {
             Ok(StatementResult::CreatedWorker(worker)) => {
                 assert_eq!(worker.name, name);
-                assert_eq!(worker.host_addr, addr);
+                assert_eq!(worker.host_addr.as_ref(), Some(&addr));
                 self.registrations.push(Registration {
                     name,
                     addr,
@@ -327,19 +327,14 @@ impl Ledger {
     }
 
     fn record_drop_worker(&mut self, id: RegistrationId, reply: Result<StatementResult>) {
-        let Registration {
-            name,
-            addr,
-            lifecycle,
-        } = &mut self.registrations[id];
-        match reply {
-            Ok(StatementResult::DroppedWorker(Some(worker))) => {
-                assert_eq!(&worker.name, name);
-                assert_eq!(&worker.host_addr, addr);
-            }
-            other => panic!("unexpected reply to the drop of worker {name}: {other:?}"),
-        }
-        *lifecycle = Lifecycle::Dropped;
+        let registration = &mut self.registrations[id];
+        let name = &registration.name;
+        let Ok(StatementResult::DroppedWorker(Some(worker))) = reply else {
+            panic!("unexpected reply to the drop of worker {name}: {reply:?}");
+        };
+        assert_eq!(&worker.name, name);
+        assert_eq!(worker.host_addr.as_ref(), Some(&registration.addr));
+        registration.lifecycle = Lifecycle::Dropped;
     }
 
     fn record_create_query(
@@ -414,7 +409,7 @@ pub(super) fn build_create_worker(name: Identifier, host_addr: NetworkAddr) -> P
     ParsedStatement::CreateWorker(CreateWorker {
         name,
         data_addr: NetworkAddr::new(host_addr.host(), DEFAULT_DATA_PORT).unwrap(),
-        host_addr,
+        host_addr: Some(host_addr),
         max_operators: None,
         peers: vec![],
         config: Default::default(),

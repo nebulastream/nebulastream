@@ -212,7 +212,7 @@ impl Query {
 struct Worker {
     name: Identifier,
     #[serde(alias = "host")]
-    host_addr: NetworkAddr,
+    host_addr: Option<NetworkAddr>,
     #[serde(alias = "data_address")]
     data_addr: NetworkAddr,
     #[serde(default)]
@@ -282,8 +282,13 @@ impl Setup {
             if !names.insert(&worker.name) {
                 bail!("duplicate worker name '{}'", worker.name);
             }
-            if !hosts.insert(&worker.host_addr) {
-                bail!("duplicate worker host '{}'", worker.host_addr);
+            if !embedded {
+                let Some(host) = &worker.host_addr else {
+                    bail!("worker {} requires HOST", worker.name);
+                };
+                if !hosts.insert(host) {
+                    bail!("duplicate worker host '{host}'");
+                }
             }
         }
 
@@ -298,12 +303,12 @@ impl Setup {
             };
             stmts.push(ParsedStatement::CreateWorker(CreateWorker {
                 name: worker.name,
-                host_addr: worker.host_addr,
+                host_addr: if embedded { None } else { worker.host_addr },
                 data_addr: worker.data_addr,
                 max_operators: worker.max_operators,
                 peers: worker.peers,
                 config,
-                if_not_exists: true,
+                if_not_exists: !embedded,
             }));
         }
 
@@ -405,10 +410,8 @@ pub fn load_setup_file(path: Option<&str>) -> Result<Setup> {
 }
 
 /// Sends the setup statements and returns the queries of the setup file.
-/// Every `start` and `dump` sends the whole setup to a catalog that persists between invocations,
-/// so every statement creates only what does not exist yet.
-/// The catalog keeps an existing entry even when the setup file defines it differently,
-/// and nebucli prints a warning for each detected difference.
+/// Each `start` and `dump` reuses existing entries and warns about differences.
+/// Startup retires previous embedded workers, so reusing a live registration under `--embedded` would run queries remotely.
 pub async fn send_setup(client: &Client, setup: Setup, embedded: bool) -> Result<Vec<String>> {
     let (statements, queries) = setup.into_statements(embedded)?;
     for stmt in statements {

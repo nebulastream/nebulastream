@@ -66,10 +66,10 @@ nes-repl-embedded -d -f JSON
 
 ### Embedded Mode
 
-The embedded mode runs queries locally on a single embedded worker. By default, the worker is identified internally as
-`localhost:8080` (virtual address - no actual network port is allocated).
+The embedded REPL starts a worker named `EMBEDDED` and calls it directly.
+`SHOW WORKERS` reports `null` for its control address.
 
-Sources and sinks are automatically placed on the single node. No `HOST` configuration is required.
+Sources and sinks default to `EMBEDDED`. To register another embedded worker, omit `HOST` and supply a distinct `DATA` address.
 
 > [!NOTE]
 > In embedded mode, terminating the REPL also terminates the embedded worker. This means `--on-exit DO_NOTHING` and `--on-exit STOP_QUERIES` behave identically - all queries will be terminated when the REPL exits.

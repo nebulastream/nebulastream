@@ -62,7 +62,8 @@ pub enum DesiredWorkerState {
 pub struct Model {
     #[sea_orm(primary_key)]
     pub name: Identifier,
-    pub host_addr: NetworkAddr,
+    /// Embedded workers receive direct calls and have no control address.
+    pub host_addr: Option<NetworkAddr>,
     pub data_addr: NetworkAddr,
     /// How many operators this worker can host in total, `None` for unbounded.
     pub max_operators: Option<i32>,
@@ -150,6 +151,19 @@ impl Model {
 }
 
 impl Entity {
+    /// Once the new coordinator holds the catalog lock, no embedded worker from the previous process can still run.
+    /// Set both states at once so the removal trigger fails unfinished fragments and the controller never launches the old worker.
+    pub(crate) async fn remove_embedded(conn: &impl ConnectionTrait) -> Result<(), DbErr> {
+        Entity::update_many()
+            .col_expr(Column::DesiredState, DesiredWorkerState::Removed.as_enum())
+            .col_expr(Column::CurrentState, WorkerState::Removed.as_enum())
+            .filter(Column::HostAddr.is_null())
+            .filter(Column::CurrentState.ne(WorkerState::Removed))
+            .exec(conn)
+            .await?;
+        Ok(())
+    }
+
     /// The workers to reconcile: every worker targeted as `Active`, and every worker not yet in its desired state.
     pub async fn get_managed(conn: &impl ConnectionTrait) -> Result<Vec<Model>, DbErr> {
         Entity::find()
@@ -216,7 +230,7 @@ mod tests {
     async fn bad_worker_rejected(mut req: CreateWorker, #[strategy(i32::MIN..0)] capacity: i32) {
         let db = Database::for_test().await;
         let mut same_addrs = req.clone();
-        same_addrs.data_addr = req.host_addr.clone();
+        same_addrs.host_addr = Some(req.data_addr.clone());
         req.max_operators = Some(capacity);
         for invalid in [same_addrs, req] {
             let rejected = code_of(invalid.execute(&db).await);
@@ -232,6 +246,8 @@ mod tests {
         if share_host {
             workers[1].host_addr = workers[0].host_addr.clone();
         } else {
+            workers[0].host_addr = None;
+            workers[1].host_addr = None;
             workers[1].data_addr = workers[0].data_addr.clone();
         }
         let db = Database::for_test().await;
@@ -286,7 +302,7 @@ mod tests {
         finish_removal(&db, removing).await;
         let worker = req.workers.iter().find(|w| w.name == name);
         let moved = CreateWorker {
-            host_addr: NetworkAddr::new("192.168.1.200", 8080).unwrap(),
+            host_addr: Some(NetworkAddr::new("192.168.1.200", 8080).unwrap()),
             ..worker.unwrap().clone()
         };
         let row = moved.execute(&db).await.unwrap();
@@ -330,11 +346,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ordered_by_name() {
+    async fn embedded_workers_ordered_by_name() {
         let db = Database::for_test().await;
         let worker = |name: &str, host: &str| CreateWorker {
             name: name.parse().unwrap(),
-            host_addr: NetworkAddr::new(host, 8080).unwrap(),
+            host_addr: None,
             data_addr: NetworkAddr::new(host, 9090).unwrap(),
             ..registration(vec![], 1, false)
         };
@@ -433,7 +449,7 @@ mod tests {
     ) -> CreateWorker {
         CreateWorker {
             name: "worker".parse().unwrap(),
-            host_addr: NetworkAddr::new("worker", 8080).unwrap(),
+            host_addr: Some(NetworkAddr::new("worker", 8080).unwrap()),
             data_addr: NetworkAddr::new("worker", 9000 + max_operators as u16).unwrap(),
             max_operators: Some(max_operators),
             peers,
@@ -474,7 +490,7 @@ mod tests {
             let first = registration(vec!["old_peer".parse().unwrap()], 1, false);
             let other = CreateWorker {
                 name: "other".parse().unwrap(),
-                host_addr: NetworkAddr::new("other", 8080).unwrap(),
+                host_addr: Some(NetworkAddr::new("other", 8080).unwrap()),
                 data_addr: NetworkAddr::new("other", 9000).unwrap(),
                 max_operators: None,
                 peers: vec![first.name.clone()],
@@ -488,7 +504,7 @@ mod tests {
             finish_removal(&db, removing).await;
 
             let second = CreateWorker {
-                host_addr: NetworkAddr::new("moved", 8080).unwrap(),
+                host_addr: Some(NetworkAddr::new("moved", 8080).unwrap()),
                 ..registration(vec!["new_peer".parse().unwrap()], 2, if_not_exists)
             };
             let row = second.execute(&db).await.unwrap();

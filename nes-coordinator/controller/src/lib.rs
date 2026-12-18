@@ -48,7 +48,7 @@ pub use version::get_worker_versions;
 
 /// Runs one loop per managed worker until the caller drops the sender of `intent_rx`.
 ///
-/// Every worker runs in this process if `launcher` is set, and the loops reach it over gRPC otherwise.
+/// Only workers without a control address need the embedded launcher.
 /// `intent_rx` signals that the catalog may have changed.
 /// The loops signal `state_tx` whenever observed state advances, so a watcher need not wait for its next poll.
 /// A worker loop's panic propagates to the caller, except under madsim.
@@ -86,15 +86,15 @@ pub async fn run(
                 continue;
             };
             let (name, db, state_tx) = (slot.key().clone(), db.clone(), state_tx.clone());
-            if let Some(launcher) = launcher.clone() {
+            if let Some(addr) = worker.host_addr {
+                let span = info_span!("remote_worker", worker = %name, %addr);
+                let connect = move || remote::connect(addr.clone());
+                let task = WorkerLoop::new(name, connect, REMOTE_STATUS_INTERVAL, db, state_tx);
+                slot.insert(tokio::spawn(task.run(intent_rx.clone()).instrument(span)));
+            } else if let Some(launcher) = launcher.clone() {
                 let span = info_span!("embedded_worker", worker = %name);
                 let connect = move || in_process::connect(launcher.clone(), worker.clone());
                 let task = WorkerLoop::new(name, connect, EMBEDDED_STATUS_INTERVAL, db, state_tx);
-                slot.insert(tokio::spawn(task.run(intent_rx.clone()).instrument(span)));
-            } else {
-                let span = info_span!("remote_worker", worker = %name, addr = %worker.host_addr);
-                let connect = move || remote::connect(worker.host_addr.clone());
-                let task = WorkerLoop::new(name, connect, REMOTE_STATUS_INTERVAL, db, state_tx);
                 slot.insert(tokio::spawn(task.run(intent_rx.clone()).instrument(span)));
             }
         }

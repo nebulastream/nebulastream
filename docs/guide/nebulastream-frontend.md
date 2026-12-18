@@ -121,10 +121,12 @@ The REPL runs the coordinator in its own process, so it does not connect to a se
 
 The embedded REPL registers one worker named `EMBEDDED` and calls it directly in the REPL process.
 
-The embedded REPL places sources and sinks on its local worker automatically.
+The embedded REPL places sources and sinks on `EMBEDDED` by default.
+Omit `HOST` to register another embedded worker, for example `CREATE WORKER local_node SET ('localhost:9091' AS DATA);`.
+`SHOW WORKERS` reports `null` for the control address of an embedded worker.
 
 > [!NOTE]
-> **Starting a worker:** Each worker is started with separate gRPC and data addresses:
+> **Starting a remote worker** requires separate gRPC and data addresses.
 > ```bash
 > nes-single-node-worker -- --grpc=0.0.0.0:8080 --data_address=<dns-name/ip>:9090
 > ```
@@ -337,6 +339,11 @@ NES-CLI and REPL sessions started with `--persistent` share the coordinator cata
 `$XDG_STATE_HOME/nebulastream/coordinator.db`. If `XDG_STATE_HOME` is unset or relative,
 the coordinator uses `$HOME/.local/state/nebulastream/coordinator.db`.
 The catalog persists between invocations, so `stop` and `status` find the queries that an earlier `start` created.
+Only one coordinator can use the catalog at a time.
+
+Embedded workers exit with their coordinator. On startup, the next coordinator removes their registrations and fails their unfinished queries.
+Registering the same name again preserves its sources and sinks and uses the new worker options.
+Remote workers stay registered across restarts.
 
 To keep an existing catalog from `nebucli/coordinator.db` in the state directory or from a former REPL `--db` path,
 stop both frontends and back up that SQLite database to the new location before starting either frontend.
@@ -439,7 +446,9 @@ The CLI looks for the setup file in the following priority order:
 
 Setup files define workers, logical sources, physical sources, sinks, and models in YAML format.
 Each command that reads the file creates only what does not exist in the catalog yet.
-The `workers` field is required. Give each worker a unique `name`, a gRPC address in `host`, and a `data_address`.
+The `workers` field is required. Give each worker a unique `name` and a unique `data_address`.
+Remote workers also require a gRPC address in `host`. With `--embedded`, the CLI ignores `host` and starts the workers in its own process.
+If a remote worker already holds a requested name, `--embedded` rejects the setup.
 Use that name in the `worker` field of sources and sinks and in the `downstream` list of other workers.
 The `query` field can contain 0, 1, or multiple query statements:
 
