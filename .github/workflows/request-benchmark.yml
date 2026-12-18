@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       pr_number:
-        description: Optional open same-repository PR number to compare with its target branch
+        description: Optional open same-repository PR targeting main to compare with Nightly
         type: string
       branch:
         description: NES branch in this repository
@@ -19,6 +19,9 @@ on:
       source_sha:
         required: true
         type: string
+      compare_to_nightly:
+        type: boolean
+        default: false
       suite_file:
         required: true
         type: string
@@ -37,8 +40,7 @@ jobs:
     outputs:
       sha: ${{ steps.request.outputs.sha }}
       pr: ${{ steps.request.outputs.pr }}
-      base: ${{ steps.request.outputs.base }}
-      base_is_ancestor: ${{ steps.request.outputs.base_is_ancestor }}
+      compare_to_nightly: ${{ steps.request.outputs.compare_to_nightly }}
     steps:
       - id: request
         uses: actions/github-script@v8
@@ -47,11 +49,13 @@ jobs:
           CUSTOM_WORKLOAD: ${{ inputs.workload }}
           BRANCH: ${{ inputs.branch }}
           SOURCE_SHA: ${{ inputs.source_sha }}
+          COMPARE_TO_NIGHTLY: ${{ inputs.compare_to_nightly }}
         with:
           script: |
             let sha = process.env.SOURCE_SHA;
+            let compare = process.env.COMPARE_TO_NIGHTLY === 'true';
+            const number = Number(process.env.PR_NUMBER);
             if (!sha && process.env.PR_NUMBER) {
-              const number = Number(process.env.PR_NUMBER);
               if (!Number.isSafeInteger(number) || number < 1 || process.env.CUSTOM_WORKLOAD) {
                 throw new Error('Provide a positive PR number and leave the custom workload blank for a comparison');
               }
@@ -59,16 +63,9 @@ jobs:
               if (pr.state !== 'open' || pr.head.repo?.id !== context.payload.repository.id) {
                 throw new Error('Select an open PR with a source branch in this repository');
               }
-              if (!/^[0-9a-f]{40}$/.test(pr.base.sha) || !/^[0-9a-f]{40}$/.test(pr.head.sha)) {
-                throw new Error('Expected exact base and PR commits');
-              }
-              const {data: comparison} = await github.rest.repos.compareCommits({
-                ...context.repo, base: pr.base.sha, head: pr.head.sha, per_page: 1
-              });
+              if (pr.base.ref !== 'main') throw new Error('The PR must target main for a Nightly comparison');
               sha = pr.head.sha;
-              core.setOutput('pr', pr.number);
-              core.setOutput('base', pr.base.sha);
-              core.setOutput('base_is_ancestor', comparison.merge_base_commit.sha === pr.base.sha);
+              compare = true;
             } else if (!sha) {
               const {data: branch} = await github.rest.repos.getBranch({
                 ...context.repo, branch: process.env.BRANCH || 'main'
@@ -76,6 +73,13 @@ jobs:
               sha = branch.commit.sha;
             }
             if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('Expected an exact NES commit');
+            if (compare) {
+              if (!Number.isSafeInteger(number) || number < 1 || process.env.CUSTOM_WORKLOAD) {
+                throw new Error('Provide a PR number and leave the custom workload blank for a Nightly comparison');
+              }
+              core.setOutput('pr', number);
+            }
+            core.setOutput('compare_to_nightly', compare);
             core.setOutput('sha', sha);
 
   image:
@@ -86,21 +90,9 @@ jobs:
       head_sha: ${{ needs.resolve.outputs.sha }}
       dockerhub-tag: ${{ needs.resolve.outputs.sha }}
 
-  base-image:
-    needs: resolve
-    if: needs.resolve.outputs.base != ''
-    uses: ./.github/workflows/create_executable_images.yml
-    secrets: inherit
-    with:
-      head_sha: ${{ needs.resolve.outputs.base }}
-      dockerhub-tag: ${{ needs.resolve.outputs.base }}
-
   request:
     name: Upload benchmark request
-    needs: [resolve, image, base-image]
-    if: >-
-      ${{ !cancelled() && needs.resolve.result == 'success' && needs.image.result == 'success'
-          && (needs.resolve.outputs.base == '' || needs.base-image.result == 'success') }}
+    needs: [resolve, image]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -115,10 +107,7 @@ jobs:
       - name: Package request
         shell: bash
         env:
-          BASE: ${{ needs.resolve.outputs.base }}
-          BASE_IS_ANCESTOR: ${{ needs.resolve.outputs.base_is_ancestor }}
-          BASE_WORKER_IMAGE: ${{ needs.base-image.outputs.worker-image }}
-          BASE_CLI_IMAGE: ${{ needs.base-image.outputs.cli-image }}
+          COMPARE_TO_NIGHTLY: ${{ needs.resolve.outputs.compare_to_nightly }}
           SHA: ${{ needs.resolve.outputs.sha }}
           PR: ${{ needs.resolve.outputs.pr || inputs.pr_number }}
           WORKER_IMAGE: ${{ needs.image.outputs.worker-image }}
@@ -160,12 +149,8 @@ jobs:
                    "requester": env["GITHUB_ACTOR"], "pr": int(env["PR"]) if env["PR"] else None}
           if suite_revision is not None:
               value["suite_revision"] = suite_revision
-          if env["BASE"]:
-              value["baseline"] = {
-                  "commit": env["BASE"],
-                  "base_is_ancestor": env["BASE_IS_ANCESTOR"] == "true",
-                  "images": {"worker": env["BASE_WORKER_IMAGE"], "cli": env["BASE_CLI_IMAGE"]},
-              }
+          if env["COMPARE_TO_NIGHTLY"] == "true":
+              value["comparison"] = "nightly"
           data = json.dumps(value)
           if len(data.encode()) > 32768:
               raise ValueError("Benchmark request exceeds 32 KiB")

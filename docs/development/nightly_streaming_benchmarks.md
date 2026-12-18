@@ -50,20 +50,23 @@ Scheduled failures and rejections notify Zulip.
 
 ## Compare a pull request
 
-Manually dispatch **Request streaming benchmark** on `main` and fill in
-`pr_number`. Leave the custom workload input blank. The request must target an
-open PR with its source branch in the NES repository. The workflow records the
-target branch and PR head SHAs, then packages the shipped worker and CLI digests
-for both. It uses `benchmarks/nightly.json` from `main` as one
-versioned latency plan for the pair.
+Comment `/benchmark compare` on an open same-repository PR targeting `main`.
+The workflow checks repository write access and replies with the pinned PR
+head SHA and a request link. Maintainers can also dispatch **Request streaming
+benchmark** on `main` with `pr_number` and leave the custom workload blank.
+Bare `/benchmark` still requests a single-revision benchmark.
 
-The listener runs both revisions sequentially in one queue entry, using the
-same suite, harness revision and tools image. The report posts median
-per-repetition p50 and p95 deltas and sample coverage. It identifies a target SHA
-outside the head ancestry and labels any outcome inconclusive until a
-regression threshold has been calibrated. The bundles and `comparison.md`
-remain in the request directory on fat2. The existing `/benchmark` comment
-triggers the single-revision benchmark.
+CI builds or reuses only the PR head's shipped images. The listener on fat2
+selects the most recent completed scheduled Nightly result for the same suite
+from the last 36 hours, saves a copy of the baseline evidence, and measures
+only the PR head. Comparison requests take priority over other queued
+measurements after the current measurement finishes. If no suitable Nightly
+baseline is available, the listener reports that before starting the PR run.
+
+The report links both requests and shows the two commit SHAs, repetition
+counts, and available median p50 and p95 deltas on the same PR. Missing or
+incompatible evidence is inconclusive. The Nightly SHA can differ from the
+PR target tip, so these deltas are advisory. Both viewer bundles stay on fat2.
 
 ## Deploy
 
