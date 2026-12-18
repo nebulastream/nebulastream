@@ -24,13 +24,14 @@
 #include <Util/Reflection.hpp>
 #include <WindowTypes/Measures/TimeCharacteristic.hpp>
 #include <WindowTypes/Measures/TimeMeasure.hpp>
+#include <WindowTypes/Types/SessionWindow.hpp>
 #include <WindowTypes/Types/SlidingWindow.hpp>
 #include <WindowTypes/Types/TumblingWindow.hpp>
 #include <ErrorHandling.hpp>
 
 namespace NES::Windowing
 {
-TimeBasedWindowType::TimeBasedWindowType(std::variant<TumblingWindow, SlidingWindow> underlying) : underlying(std::move(underlying))
+TimeBasedWindowType::TimeBasedWindowType(Underlying underlying) : underlying(std::move(underlying))
 {
 }
 
@@ -42,21 +43,31 @@ std::ostream& operator<<(std::ostream& os, const TimeBasedWindowType& windowType
     return os;
 }
 
+bool TimeBasedWindowType::isSession() const
+{
+    return std::holds_alternative<SessionWindow>(underlying);
+}
+
 TimeMeasure TimeBasedWindowType::getSize() const
 {
-    return std::visit([](const auto& window) { return window.getSize(); }, underlying);
+    return std::visit(
+        Overloaded{
+            [](const SessionWindow&) -> TimeMeasure { throw UnknownWindowType("A session window has no fixed size"); },
+            [](const auto& window) { return window.getSize(); }},
+        underlying);
 }
 
 TimeMeasure TimeBasedWindowType::getSlide() const
 {
     return std::visit(
         Overloaded{
+            [](const SessionWindow&) -> TimeMeasure { throw UnknownWindowType("A session window has no fixed slide"); },
             [](const TumblingWindow& tumblingWindow) { return tumblingWindow.getSize(); },
             [](const SlidingWindow& slidingWindow) { return slidingWindow.getSlide(); }},
         underlying);
 }
 
-const std::variant<TumblingWindow, SlidingWindow>& TimeBasedWindowType::getUnderlying() const
+const TimeBasedWindowType::Underlying& TimeBasedWindowType::getUnderlying() const
 {
     return underlying;
 }
@@ -74,11 +85,11 @@ Reflector<Windowing::TimeBasedWindowType>::operator()(const Windowing::TimeBased
 Windowing::TimeBasedWindowType
 Unreflector<Windowing::TimeBasedWindowType>::operator()(const Reflected& reflected, const ReflectionContext& context) const
 {
-    return Windowing::TimeBasedWindowType{context.unreflect<std::variant<Windowing::TumblingWindow, Windowing::SlidingWindow>>(reflected)};
+    return Windowing::TimeBasedWindowType{context.unreflect<Windowing::TimeBasedWindowType::Underlying>(reflected)};
 }
 }
 
 std::size_t std::hash<NES::Windowing::TimeBasedWindowType>::operator()(const NES::Windowing::TimeBasedWindowType& window) const noexcept
 {
-    return std::hash<std::variant<NES::Windowing::TumblingWindow, NES::Windowing::SlidingWindow>>{}(window.getUnderlying());
+    return std::hash<NES::Windowing::TimeBasedWindowType::Underlying>{}(window.getUnderlying());
 }

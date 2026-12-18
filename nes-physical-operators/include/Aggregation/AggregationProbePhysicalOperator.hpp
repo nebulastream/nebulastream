@@ -18,6 +18,9 @@
 #include <vector>
 #include <Aggregation/Function/AggregationPhysicalFunction.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMapConfig.hpp>
+#include <Interface/HashMap/ChainedHashMap/ChainedHashMapRef.hpp>
+#include <Interface/NautilusBuffer.hpp>
+#include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
 #include <Operators/Windows/WindowMetaData.hpp>
 #include <Runtime/Execution/OperatorHandler.hpp>
@@ -26,7 +29,7 @@
 namespace NES
 {
 
-class AggregationProbePhysicalOperator final : public WindowProbePhysicalOperator
+class AggregationProbePhysicalOperator : public WindowProbePhysicalOperator
 {
 public:
     AggregationProbePhysicalOperator(
@@ -38,7 +41,10 @@ public:
 protected:
     void probeWindow(ExecutionContext& executionCtx, RecordBuffer& recordBuffer) const override;
 
-private:
+    void mergeWindow(ExecutionContext& executionCtx, RecordBuffer& recordBuffer, OwnedNautilusBuffer& merged) const;
+    Record
+    lowerEntry(ExecutionContext& executionCtx, const ChainedHashMapRef::ChainedEntryRef& entry, const BorrowedNautilusBuffer& buffer) const;
+
     std::vector<std::shared_ptr<AggregationPhysicalFunction>> aggregationPhysicalFunctions;
     ChainedHashMapConfig hashMapConfig;
 };

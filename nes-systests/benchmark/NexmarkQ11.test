@@ -1,0 +1,13 @@
+# groups: [benchmark, large, Nexmark, Aggregation]
+
+CREATE LOGICAL SOURCE bid(timestamp UINT64 NOT NULL, auctionId INT32 NOT NULL, bidder INT32 NOT NULL, datetime INT64 NOT NULL, price FLOAT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR bid TYPE File;
+ATTACH FILE large/nexmark/bid_653M.csv
+
+CREATE SINK q11Sink(bidder INT32 NOT NULL, bid_count UINT64 NOT NULL, starttime UINT64 NOT NULL, endtime UINT64 NOT NULL) TYPE Checksum;
+
+SELECT bidder, bid_count, start AS starttime, end AS endtime
+FROM (SELECT bidder, COUNT(*) AS bid_count, start, end FROM bid GROUP BY bidder WINDOW SESSION(timestamp, GAP 10 SEC))
+INTO q11Sink;
+----
+17931080 24454754627

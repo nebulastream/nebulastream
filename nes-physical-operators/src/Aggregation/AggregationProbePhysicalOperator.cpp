@@ -51,17 +51,49 @@ void AggregationProbePhysicalOperator::probeWindow(ExecutionContext& executionCt
 {
     /// Getting necessary values from the record buffer
     const auto aggregationWindowRef = static_cast<nautilus::val<EmittedAggregationWindow*>>(recordBuffer.getMemArea());
-    const auto numberOfHashMaps
-        = readValueFromMemRef<uint64_t>(getMemberRef(aggregationWindowRef, &EmittedAggregationWindow::numberOfHashMaps));
     const auto windowInfoRef = getMemberRef(aggregationWindowRef, &EmittedAggregationWindow::windowInfo);
     const nautilus::val<Timestamp> windowStart{readValueFromMemRef<uint64_t>(getMemberRef(windowInfoRef, &WindowInfo::windowStart))};
     const nautilus::val<Timestamp> windowEnd{readValueFromMemRef<uint64_t>(getMemberRef(windowInfoRef, &WindowInfo::windowEnd))};
+
+    OwnedNautilusBuffer merged;
+    mergeWindow(executionCtx, recordBuffer, merged);
+    const BorrowedNautilusBuffer buffer = merged;
+    const ChainedHashMapRef finalHashMap{buffer, hashMapConfig};
+    for (const auto entry : finalHashMap)
+    {
+        const ChainedHashMapRef::ChainedEntryRef entryRef{entry, buffer, hashMapConfig.fieldKeys, hashMapConfig.fieldValues};
+        auto outputRecord = lowerEntry(executionCtx, entryRef, buffer);
+        outputRecord.write(windowMetaData.startField.getFullyQualifiedName(), windowStart.convertToValue());
+        outputRecord.write(windowMetaData.endField.getFullyQualifiedName(), windowEnd.convertToValue());
+        executeChild(executionCtx, outputRecord);
+    }
+}
+
+Record AggregationProbePhysicalOperator::lowerEntry(
+    ExecutionContext& executionCtx, const ChainedHashMapRef::ChainedEntryRef& entry, const BorrowedNautilusBuffer& buffer) const
+{
+    Record record;
+    auto state = static_cast<nautilus::val<AggregationState*>>(entry.getValueMemArea());
+    for (const auto& function : nautilus::static_iterable(aggregationPhysicalFunctions))
+    {
+        record.reassignFields(function->lower(state, buffer, executionCtx.pipelineMemoryProvider));
+        state = state + function->getSizeOfStateInBytes();
+    }
+    record.reassignFields(entry.getKey());
+    return record;
+}
+
+void AggregationProbePhysicalOperator::mergeWindow(
+    ExecutionContext& executionCtx, RecordBuffer& recordBuffer, OwnedNautilusBuffer& merged) const
+{
+    const auto aggregationWindowRef = static_cast<nautilus::val<EmittedAggregationWindow*>>(recordBuffer.getMemArea());
+    const auto numberOfHashMaps
+        = readValueFromMemRef<uint64_t>(getMemberRef(aggregationWindowRef, &EmittedAggregationWindow::numberOfHashMaps));
 
     /// create final hash map and pin it. Its sizing is the same as the per-worker maps it merges, and that is
     /// a query-compile-time constant, so it comes from hashMapConfig rather than being read back out of one
     /// of the input maps. The proxy takes the numbers individually: a non-capturing lambda cannot receive the
     /// config itself.
-    OwnedNautilusBuffer finalHashMapNautilusBuffer;
     nautilus::invoke(
         +[](AbstractBufferProvider* bufferProvider,
             TupleBuffer* finalHashMapBuffer IF_PRECONDITION(, const uint64_t entrySize),
@@ -74,12 +106,12 @@ void AggregationProbePhysicalOperator::probeWindow(ExecutionContext& executionCt
             ChainedHashMap::init(*finalHashMapBuffer IF_PRECONDITION(, entrySize), numberOfBuckets IF_PRECONDITION(, pageSize), bloomBytes);
         },
         executionCtx.pipelineMemoryProvider.bufferProvider,
-        finalHashMapNautilusBuffer.asArg() IF_PRECONDITION(, nautilus::val<uint64_t>{hashMapConfig.entrySize}),
+        merged.asArg() IF_PRECONDITION(, nautilus::val<uint64_t>{hashMapConfig.entrySize}),
         nautilus::val<uint64_t>{hashMapConfig.numberOfBuckets} IF_PRECONDITION(, nautilus::val<uint64_t>{hashMapConfig.pageSize}),
         nautilus::val<uint64_t>{hashMapConfig.bloomFilterMemAreaSize()});
 
     /// Borrow the pinned final hash map buffer for the ChainedHashMapRef/entry views below (implicit Owned->Borrowed conversion).
-    const BorrowedNautilusBuffer finalHashMapBufferRef = finalHashMapNautilusBuffer;
+    const BorrowedNautilusBuffer finalHashMapBufferRef = merged;
 
     /// Combining all keys from all hash maps in the final hash map, and then iterating over the final hash map once to lower the aggregation states
     ChainedHashMapRef finalHashMap{finalHashMapBufferRef, hashMapConfig};
@@ -103,7 +135,6 @@ void AggregationProbePhysicalOperator::probeWindow(ExecutionContext& executionCt
         for (const auto entry : currentMap)
         {
             const ChainedHashMapRef::ChainedEntryRef entryRef{entry, hashMapBufferRef, hashMapConfig.fieldKeys, hashMapConfig.fieldValues};
-            const auto tmpRecordKey = entryRef.getKey();
 
             /// Inserting the record key into the final/global hash map. If an entry for the key already exists, we have to combine the aggregation states
             /// We do this by iterating over the aggregation functions and combining all aggregation states into a global state.
@@ -153,32 +184,6 @@ void AggregationProbePhysicalOperator::probeWindow(ExecutionContext& executionCt
                     }
                 },
                 executionCtx.pipelineMemoryProvider.bufferProvider);
-        }
-    }
-
-    /// Lowering, each aggregation state in the final hash map and passing the record to the child
-    for (const auto entry : finalHashMap)
-    {
-        const ChainedHashMapRef::ChainedEntryRef entryRef{entry, finalHashMapBufferRef, hashMapConfig.fieldKeys, hashMapConfig.fieldValues};
-        const auto recordKey = entryRef.getKey();
-        Record outputRecord;
-        for (auto finalStatePtr = static_cast<nautilus::val<AggregationState*>>(entryRef.getValueMemArea());
-             const auto& aggFunction : nautilus::static_iterable(aggregationPhysicalFunctions))
-        {
-            outputRecord.reassignFields(aggFunction->lower(finalStatePtr, finalHashMapBufferRef, executionCtx.pipelineMemoryProvider));
-            finalStatePtr = finalStatePtr + aggFunction->getSizeOfStateInBytes();
-        }
-
-        /// Adding the window start and end to the output record and then passing the record to the child
-        outputRecord.reassignFields(recordKey);
-        outputRecord.write(windowMetaData.startField.getFullyQualifiedName(), windowStart.convertToValue());
-        outputRecord.write(windowMetaData.endField.getFullyQualifiedName(), windowEnd.convertToValue());
-        executeChild(executionCtx, outputRecord);
-
-        for (auto finalStatePtr = static_cast<nautilus::val<AggregationState*>>(entryRef.getValueMemArea());
-             const auto& aggFunction : nautilus::static_iterable(aggregationPhysicalFunctions))
-        {
-            finalStatePtr = finalStatePtr + aggFunction->getSizeOfStateInBytes();
         }
     }
 

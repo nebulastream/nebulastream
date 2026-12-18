@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <utility>
 #include <vector>
@@ -28,6 +29,7 @@
 #include <Interface/HashMap/HashMap.hpp>
 #include <Interface/NautilusBuffer.hpp>
 #include <Interface/Record.hpp>
+#include <Interface/TimestampRef.hpp>
 #include <SliceStore/Slice.hpp>
 #include <Time/Timestamp.hpp>
 #include <CompilationContext.hpp>
@@ -61,6 +63,11 @@ void AggregationBuildPhysicalOperator::execute(ExecutionContext& ctx, Record& re
         = sliceStoreRef->getDataStructureRef(timestamp, ctx.workerThreadId, operatorHandler, ctx.pipelineMemoryProvider.bufferProvider);
     const auto borrowedHashMapBuffer = BorrowedNautilusBuffer::from(hashMapBuffer.asArg());
     ChainedHashMapRef hashMap{borrowedHashMapBuffer, hashMapConfig};
+
+    if (timestampField)
+    {
+        record.write(*timestampField, timestamp.convertToValue());
+    }
 
     /// Calling the key functions to add/update the keys to the record
     for (nautilus::static_val<uint64_t> i = 0; i < hashMapConfig.fieldKeys.size(); ++i)
@@ -105,11 +112,13 @@ AggregationBuildPhysicalOperator::AggregationBuildPhysicalOperator(
     std::unique_ptr<SliceStoreRef> sliceStoreRef,
     std::vector<std::shared_ptr<AggregationPhysicalFunction>> aggregationFunctions,
     ChainedHashMapConfig hashMapConfig,
-    std::vector<PhysicalFunction> keyFunctions)
+    std::vector<PhysicalFunction> keyFunctions,
+    std::optional<Record::RecordFieldIdentifier> timestampField)
     : WindowBuildPhysicalOperator(operatorHandlerId, std::move(timeFunction), std::move(sliceStoreRef))
     , aggregationPhysicalFunctions(std::move(aggregationFunctions))
     , hashMapConfig(std::move(hashMapConfig))
     , keyFunctions(std::move(keyFunctions))
+    , timestampField(std::move(timestampField))
 {
 }
 
