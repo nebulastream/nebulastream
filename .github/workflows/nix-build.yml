@@ -98,6 +98,8 @@ jobs:
         run: |
           ./.nix/nix-cmake.sh \
             -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_FLAGS_DEBUG="-O0 -g -Wp,-U_FORTIFY_SOURCE" \
+            -DCMAKE_CXX_FLAGS_DEBUG="-O0 -g -Wp,-U_FORTIFY_SOURCE" \
             -DUSE_BUILD_CACHE=ON \
             -DSCCACHE_EXECUTABLE="$SCCACHE_BIN" \
             -DNES_SPLIT_TEST_BINARIES=OFF \
