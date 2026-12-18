@@ -92,14 +92,16 @@ std::string EventTimeWatermarkAssignerLogicalOperator::explain(ExplainVerbosity 
 
 bool EventTimeWatermarkAssignerLogicalOperator::operator==(const EventTimeWatermarkAssignerLogicalOperator& rhs) const
 {
-    return onField == rhs.onField && unit == rhs.unit && outputSchema == rhs.outputSchema && traitSet == rhs.traitSet;
+    return StructuralFunctionEqual{}(onField, rhs.onField) && unit == rhs.unit && outputSchema == rhs.outputSchema
+        && traitSet == rhs.traitSet;
 }
 
 void EventTimeWatermarkAssignerLogicalOperator::inferLocalSchema()
 {
     PRECONDITION(child.has_value(), "Child not set when calling schema inference");
     const auto& inputSchema = child->getOutputSchema();
-    onField = onField.withInferredDataType(inputSchema);
+    TypeInferenceContext context{inputSchema};
+    onField = context.inferType(onField);
     outputSchema = unbind(inputSchema);
 }
 
@@ -173,25 +175,15 @@ Reflected Reflector<TypedLogicalOperator<EventTimeWatermarkAssignerLogicalOperat
 {
     return context.reflect(
         detail::ReflectedEventTimeWatermarkAssignerLogicalOperator{
-            .operatorId = op.getId(), .onField = op->getOnField(), .timeUnit = op->getUnit()});
-}
-
-Unreflector<TypedLogicalOperator<EventTimeWatermarkAssignerLogicalOperator>>::Unreflector(ContextType operatorMapping)
-    : plan(std::move(operatorMapping))
-{
+            .child = op->getChild(), .onField = op->getOnField(), .timeUnit = op->getUnit()});
 }
 
 TypedLogicalOperator<EventTimeWatermarkAssignerLogicalOperator>
 Unreflector<TypedLogicalOperator<EventTimeWatermarkAssignerLogicalOperator>>::operator()(
     const Reflected& reflected, const ReflectionContext& context) const
 {
-    auto [id, onField, timeUnit] = context.unreflect<detail::ReflectedEventTimeWatermarkAssignerLogicalOperator>(reflected);
-    auto children = plan->getChildrenFor(id, context);
-    if (children.size() != 1)
-    {
-        throw CannotDeserialize("EventTimeWatermarkAssignerLogicalOperator requires exactly one child, but got {}", children.size());
-    }
-    return EventTimeWatermarkAssignerLogicalOperator::create(children.at(0), onField, timeUnit);
+    auto [child, onField, timeUnit] = context.unreflect<detail::ReflectedEventTimeWatermarkAssignerLogicalOperator>(reflected);
+    return EventTimeWatermarkAssignerLogicalOperator::create(std::move(child), std::move(onField), timeUnit);
 }
 
 LogicalOperator EventTimeWatermarkAssignerLogicalOperator::getChild() const
@@ -204,5 +196,6 @@ LogicalOperator EventTimeWatermarkAssignerLogicalOperator::getChild() const
 uint64_t std::hash<NES::EventTimeWatermarkAssignerLogicalOperator>::operator()(
     const NES::EventTimeWatermarkAssignerLogicalOperator& eventTimeWatermarkAssignerOperator) const noexcept
 {
-    return folly::hash::hash_combine(eventTimeWatermarkAssignerOperator.unit, eventTimeWatermarkAssignerOperator.onField);
+    return folly::hash::hash_combine(
+        eventTimeWatermarkAssignerOperator.unit, NES::StructuralFunctionHash{}(eventTimeWatermarkAssignerOperator.onField));
 }

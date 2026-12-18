@@ -1,0 +1,58 @@
+name: Set up Nix binary cache
+description: Configure Nix to read the public or authenticated R2 cache
+inputs:
+  authenticated:
+    description: Use the authenticated R2 S3 endpoint
+    default: 'false'
+  access_key:
+    description: R2 S3 access key ID
+  secret_key:
+    description: R2 S3 secret access key
+runs:
+  using: composite
+  steps:
+    - name: Select Nix binary cache endpoint
+      id: endpoint
+      shell: bash
+      env:
+        AUTHENTICATED: ${{ inputs.authenticated }}
+        HAS_READ_KEYS: ${{ inputs.access_key != '' && inputs.secret_key != '' }}
+      run: |
+        if [[ "$AUTHENTICATED" == true ]]; then
+          if [[ "$HAS_READ_KEYS" != true ]]; then
+            echo '::warning::No read-only R2 credentials configured; using the default Nix caches.'
+            exit 0
+          fi
+          : "${R2_BUCKET:?Missing R2_BUCKET}"
+          : "${R2_HOST:?Missing R2_HOST}"
+          store="s3://$R2_BUCKET?endpoint=$R2_HOST&scheme=https&region=auto"
+        else
+          store="${NIX_CACHE_URL:-https://pub-765e7361810848cb90feb9903f8e8aa0.r2.dev}"
+        fi
+        printf 'store=%s\n' "$store" >> "$GITHUB_OUTPUT"
+
+    - uses: DeterminateSystems/nix-installer-action@2559b44fed7d4fc978e8dd0e379661afb8b73590
+      with:
+        extra-conf: |
+          extra-substituters = ${{ steps.endpoint.outputs.store }}
+          extra-trusted-public-keys = nebulastream-nix-cache-1:0k2QeaWAe1l2i89ZAbNP2P/GcAVgByHsydccIZU3z2s=
+          fallback = true
+
+    - name: Authenticate the Nix daemon to R2
+      if: startsWith(steps.endpoint.outputs.store, 's3://')
+      shell: bash
+      env:
+        AWS_ACCESS_KEY_ID: ${{ inputs.access_key }}
+        AWS_SECRET_ACCESS_KEY: ${{ inputs.secret_key }}
+      run: |
+        : "${AWS_ACCESS_KEY_ID:?Missing NIX_R2_READ_ACCESS_KEY}"
+        : "${AWS_SECRET_ACCESS_KEY:?Missing NIX_R2_READ_SECRET_KEY}"
+        credentials=/run/nebulastream-nix-r2.env
+        sudo install -m 0600 /dev/null "$credentials"
+        printf 'AWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\n' "$AWS_ACCESS_KEY_ID" "$AWS_SECRET_ACCESS_KEY" \
+          | sudo tee "$credentials" > /dev/null
+        drop_in=/etc/systemd/system/nix-daemon.service.d
+        sudo install -d -m 0755 "$drop_in"
+        printf '[Service]\nEnvironmentFile=%s\n' "$credentials" | sudo tee "$drop_in/nebulastream-r2.conf" > /dev/null
+        sudo systemctl daemon-reload
+        sudo systemctl restart nix-daemon.service

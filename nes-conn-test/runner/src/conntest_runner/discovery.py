@@ -330,21 +330,21 @@ class RegisteredConnector:
     conn_test_dir: Path
 
 
-def registered_connectors(build_dir: Path, repo_root: Path) -> dict[str, RegisteredConnector]:
-    """The connectors that called add_conn_test, from the list that CMake writes into the build dir.
+def registered_connectors(repo_root: Path) -> dict[str, RegisteredConnector]:
+    """The connectors: every nes-plugins/<Sources|Sinks>/<Name>/conn-test with a loader.py, the directories that
+    add_conn_test accepts (cmake/macros.cmake). A connector under Sinks is a sink, one under Sources a source.
+    The CLI and the harness name a connector by its directory alone, so a source and a sink must not share a name.
 
-    One line per connector, with its kind and its directory relative to the repo root:
-    `TCPSource source nes-plugins/Sources/TCPSource/conn-test`.
+    The runner finds them in the repo, so that it needs no file of the build dir.
     """
-    listing = build_dir / "nes-conn-test" / "connectors.txt"
-    if not listing.is_file():
-        raise FileNotFoundError(f"{listing} does not exist; configure the build with tests enabled")
-    return {
-        name: RegisteredConnector(kind=Kind(kind), conn_test_dir=repo_root / rel)
-        for name, kind, rel in (
-            line.split(maxsplit=2) for line in listing.read_text(encoding="utf-8").splitlines() if line.strip()
-        )
-    }
+    connectors: dict[str, RegisteredConnector] = {}
+    for kind, group in ((Kind.SOURCE, "Sources"), (Kind.SINK, "Sinks")):
+        for loader_py in (repo_root / "nes-plugins" / group).glob("*/conn-test/loader.py"):
+            name = loader_py.parent.parent.name
+            if (other := connectors.get(name)) is not None:
+                raise RuntimeError(f"connector {name!r} is in both {other.conn_test_dir} and {loader_py.parent}; rename one of them")
+            connectors[name] = RegisteredConnector(kind=kind, conn_test_dir=loader_py.parent)
+    return dict(sorted(connectors.items()))
 
 
 def discover_plugin(name: str, conn_test_dir: Path, kind: Kind) -> PluginEntry:
@@ -362,7 +362,7 @@ def discover_plugin(name: str, conn_test_dir: Path, kind: Kind) -> PluginEntry:
     base = SinkLoader if kind == Kind.SINK else SourceLoader
     if not issubclass(loader_classes[0], base):
         raise RuntimeError(
-            f"{name}: add_conn_test registered a {kind}, so its loader must subclass conntest_runner.contracts.{base.__name__}, "
+            f"{name}: the connector is a {kind} by its directory, so its loader must subclass conntest_runner.contracts.{base.__name__}, "
             f"which {loader_classes[0].__name__} does not"
         )
     entry = PluginEntry(

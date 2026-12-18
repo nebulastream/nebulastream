@@ -205,23 +205,14 @@ LogicalOperator InferModelLogicalOperator::getChild() const
 Reflected Reflector<TypedLogicalOperator<InferModelLogicalOperator>>::operator()(
     const TypedLogicalOperator<InferModelLogicalOperator>& op, const ReflectionContext& context) const
 {
-    return context.reflect(detail::ReflectedInferModelLogicalOperator{.operatorId = op.getId(), .model = context.reflect(op->getModel())});
-}
-
-Unreflector<TypedLogicalOperator<InferModelLogicalOperator>>::Unreflector(ContextType plan) : plan(std::move(plan))
-{
+    return context.reflect(detail::ReflectedInferModelLogicalOperator{.child = op->getChild(), .model = context.reflect(op->getModel())});
 }
 
 TypedLogicalOperator<InferModelLogicalOperator>
 Unreflector<TypedLogicalOperator<InferModelLogicalOperator>>::operator()(const Reflected& rfl, const ReflectionContext& context) const
 {
-    auto [operatorId, model] = context.unreflect<detail::ReflectedInferModelLogicalOperator>(rfl);
-    auto children = plan->getChildrenFor(operatorId, context);
-    if (children.size() != 1)
-    {
-        throw CannotDeserialize("InferModelLogicalOperator requires exactly one child, but got {}", children.size());
-    }
-    return TypedLogicalOperator<InferModelLogicalOperator>{context.unreflect<RegisteredModel>(model), std::move(children.at(0))};
+    auto [child, model] = context.unreflect<detail::ReflectedInferModelLogicalOperator>(rfl);
+    return TypedLogicalOperator<InferModelLogicalOperator>{context.unreflect<RegisteredModel>(model), std::move(child)};
 }
 
 }

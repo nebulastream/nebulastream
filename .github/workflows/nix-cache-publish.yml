@@ -1,0 +1,113 @@
+name: Publish Nix Cache
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      NIX_R2_READ_ACCESS_KEY:
+        required: false
+      NIX_R2_READ_SECRET_KEY:
+        required: false
+      NIX_R2_ACCESS_KEY:
+        required: true
+      NIX_R2_SECRET_KEY:
+        required: true
+      NIX_CACHE_SIGNING_KEY:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: >-
+      github.repository == 'nebulastream/nebulastream' &&
+      ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) ||
+       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+       (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    environment: nix-cache-publish
+    timeout-minutes: 180
+    env:
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_HOST: ${{ vars.R2_HOST }}
+    concurrency:
+      group: nix-cache-publish-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          submodules: recursive
+
+      - uses: ./.github/steps/setup-nix-cache
+        with:
+          authenticated: 'true'
+          access_key: ${{ secrets.NIX_R2_READ_ACCESS_KEY }}
+          secret_key: ${{ secrets.NIX_R2_READ_SECRET_KEY }}
+
+      - name: Check whether the CI dev shell is cached
+        id: shell-cache
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.NIX_R2_READ_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.NIX_R2_READ_SECRET_KEY }}
+          AWS_MAX_ATTEMPTS: '2'
+        run: |
+          drv=$(nix eval --raw .#devShells.x86_64-linux.default.drvPath)
+          fingerprint=$(printf '%s\n' "$drv" "$(nix --version)" | sha256sum)
+          marker="ci-dev-shells/${fingerprint%% *}"
+          printf 'marker=%s\n' "$marker" >> "$GITHUB_OUTPUT"
+
+          aws_r2() {
+            aws s3api "$@" --bucket "$R2_BUCKET" --endpoint-url "https://$R2_HOST" --region auto \
+              --cli-connect-timeout 5 --cli-read-timeout 10
+          }
+          marker_file="$RUNNER_TEMP/nix-ci-shell-root"
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch && -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]] &&
+             aws_r2 get-object --key "$marker" "$marker_file" > /dev/null 2>&1 &&
+             hash=$(<"$marker_file") && [[ "$hash" =~ ^[0-9a-z]{32}$ ]] &&
+             aws_r2 head-object --key "$hash.narinfo" > /dev/null 2>&1; then
+            echo 'hit=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Realize the CI dev shell
+        if: steps.shell-cache.outputs.hit != 'true'
+        run: |
+          profile="$RUNNER_TEMP/nix-ci-shell"
+          nix develop .#default --profile "$profile" --command true
+          nix path-info -Sh "$(readlink -f "$profile")"
+
+      - name: Publish the signed closure to R2
+        id: upload
+        if: steps.shell-cache.outputs.hit != 'true'
+        continue-on-error: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.NIX_R2_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.NIX_R2_SECRET_KEY }}
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          NIX_CACHE_SIGNING_KEY: ${{ secrets.NIX_CACHE_SIGNING_KEY }}
+          CACHE_MARKER: ${{ steps.shell-cache.outputs.marker }}
+        run: |
+          : "${AWS_ACCESS_KEY_ID:?Missing NIX_R2_ACCESS_KEY}"
+          : "${AWS_SECRET_ACCESS_KEY:?Missing NIX_R2_SECRET_KEY}"
+          : "${NIX_CACHE_SIGNING_KEY:?Missing NIX_CACHE_SIGNING_KEY}"
+          : "${R2_BUCKET:?Missing R2_BUCKET}"
+          : "${R2_HOST:?Missing R2_HOST}"
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/nix-cache-key.XXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s\n' "$NIX_CACHE_SIGNING_KEY" > "$key"
+          unset NIX_CACHE_SIGNING_KEY
+          root=$(readlink -f "$RUNNER_TEMP/nix-ci-shell")
+          nix copy --to "s3://$R2_BUCKET?endpoint=$R2_HOST&scheme=https&region=auto&compression=zstd&secret-key=$key" "$root"
+          basename=${root##*/}
+          printf '%s\n' "${basename%%-*}" > "$RUNNER_TEMP/nix-ci-shell-root"
+          aws s3api put-object --endpoint-url "https://$R2_HOST" --region auto \
+            --bucket "$R2_BUCKET" --key "$CACHE_MARKER" --body "$RUNNER_TEMP/nix-ci-shell-root" > /dev/null
+
+      - name: Report pre-merge cache upload failure
+        if: steps.upload.outcome == 'failure' && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+        run: echo '::warning::Nix cache upload failed; CI will build missing dependencies locally.'

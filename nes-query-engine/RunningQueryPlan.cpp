@@ -104,7 +104,9 @@ std::shared_ptr<RunningQueryPlanNode> RunningQueryPlanNode::create(
     emitter.emitPipelineStart(
         queryId,
         node,
-        TaskCallback{TaskCallback::OnComplete(
+        /// A skipped or failed setup task still drops its callback reference, but leaves the node unstarted.
+        /// Only OnSuccess marks the node as started, so an unstarted node is not stopped later and does not let the sources start.
+        TaskCallback{TaskCallback::OnSuccess(
             [ENGINE_IF_LOG_TRACE(queryId, pipelineId, ) setupCallback = std::move(setupCallback), weakRef = std::weak_ptr(node)]
             {
                 if (const auto nodeLocked = weakRef.lock())
@@ -237,6 +239,28 @@ std::pair<std::unique_ptr<RunningQueryPlan>, CallbackRef> RunningQueryPlan::star
                 &emitter,
                 sources = std::move(sources)]() mutable
         {
+            /// Setup tasks that a terminating worker skips also drop their reference,
+            /// so this callback does not imply that all pipelines started.
+            /// Starting the sources then lets data reach a pipeline whose stage was never started.
+            const auto allPipelinesStarted = std::ranges::all_of(
+                runningPlan.internal.lock()->pipelines,
+                [](const auto& weakPipeline)
+                {
+                    const auto pipeline = weakPipeline.lock();
+                    return pipeline && pipeline->requiresTermination;
+                });
+            if (!allPipelinesStarted)
+            {
+                /// The query ends as Stopped through onDestruction, without onRunning or onFailure.
+                ENGINE_LOG_WARNING("Query {}: not all pipelines were started, the sources are not started", queryId);
+                /// Release the sources and their pipelines here, without holding the plan's lock.
+                /// Releasing the last pipeline ends the query, which disposes this RunningQueryPlan.
+                /// That is safe while the callback runs, but not when the callback object is destroyed later,
+                /// because it then holds its mutex and the plan's destructor cancels this callback.
+                sources.clear();
+                return;
+            }
+
             {
                 auto lock = runningPlan.internal.lock();
                 auto& internal = *lock;

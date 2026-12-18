@@ -13,15 +13,19 @@
 */
 
 #include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <ranges>
 #include <sstream>
-
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
-#include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
+#include <rfl/Generic.hpp>
+#include <rfl/json/read.hpp>
+#include <rfl/json/write.hpp>
 
 #include <Configurations/ConfigLiteral.hpp>
 #include <Identifiers/Identifier.hpp>
@@ -31,24 +35,41 @@
 #include <DataTypes/DataTypeProvider.hpp>
 #include <DataTypes/UnboundField.hpp>
 #include <Debug/DebugHelpers.hpp>
+#include <Functions/ArithmeticalFunctions/AddLogicalFunction.hpp>
+#include <Functions/BooleanFunctions/AndLogicalFunction.hpp>
+#include <Functions/BooleanFunctions/EqualsLogicalFunction.hpp>
+#include <Functions/BooleanFunctions/OrLogicalFunction.hpp>
+#include <Functions/CastToTypeLogicalFunction.hpp>
+#include <Functions/ComparisonFunctions/GreaterEqualsLogicalFunction.hpp>
+#include <Functions/ComparisonFunctions/LessEqualsLogicalFunction.hpp>
+#include <Functions/ConstantValueLogicalFunction.hpp>
 #include <Functions/FieldAccessLogicalFunction.hpp>
+#include <Functions/LogicalFunction.hpp>
 #include <Functions/UnboundFieldAccessLogicalFunction.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Identifiers/NESStrongType.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
+#include <Operators/ProjectionLogicalOperator.hpp>
 #include <Operators/SelectionLogicalOperator.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Operators/Sources/SourceNameLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
+#include <Schema/Field.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
+#include <Serialization/LogicalFunctionReflection.hpp>
 #include <Sources/LogicalSource.hpp>
 #include <Sources/SourceConfigSchema.hpp>
 #include <Sources/SourceDescriptor.hpp>
 #include <Traits/Trait.hpp>
+#include <Traits/TraitSet.hpp>
 #include <Util/Reflection.hpp>
+#include <Util/Reflection/SharedPointerDeserializationState.hpp>
+#include <Util/Reflection/SharedPointerSerializationState.hpp>
+#include <BaseUnitTest.hpp>
+#include <ErrorHandling.hpp>
 
 
 using namespace NES;
@@ -250,3 +271,118 @@ TEST_F(LogicalPlanTest, DebugViewBuildsLabeledTree)
     ASSERT_EQ(planView.roots[0].children[0].children.size(), 1);
     EXPECT_EQ(planView.roots[0].children[0].children[0].op, "SOURCE(SENSORS)");
 }
+
+/// NOLINTBEGIN(bugprone-unchecked-optional-access)
+TEST_F(LogicalPlanTest, LogicalFunctionIdentityDecodeRejectsUnknownFunctionType)
+{
+    const LogicalFunction function = ConstantValueLogicalFunction{DataTypeProvider::provideDataType(DataType::Type::UINT64), "1"};
+
+    const auto writerState = std::make_shared<SharedPointerSerializationState>();
+    const auto encoded = ReflectionContext{writerState}.reflect(function);
+    const auto rootId = ReflectionContext{}.unreflect<int64_t>(encoded);
+
+    auto definitions = writerState->getDefinitions();
+    auto parsed = rfl::json::read<rfl::Generic>(definitions.at(rootId));
+    ASSERT_TRUE(parsed.has_value());
+    auto* object = std::get_if<rfl::Generic::Object>(&parsed->variant());
+    ASSERT_NE(object, nullptr);
+    (*object)["functionType"] = rfl::Generic{"UNREGISTERED_LOGICAL_FUNCTION"};
+    definitions.at(rootId) = rfl::json::write(*parsed);
+
+    const auto unknownState = std::make_shared<SharedPointerDeserializationState>();
+    unknownState->addDefinitions(definitions);
+    const ReflectionContext unknownReader{unknownState};
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(unknownReader.unreflect<LogicalFunction>(encoded)), ErrorCode::CannotDeserialize);
+    EXPECT_TRUE(unknownState->getObjects<detail::ErasedLogicalFunction>().empty());
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(unknownReader.unreflect<LogicalFunction>(encoded)), ErrorCode::CannotDeserialize);
+}
+
+TEST_F(LogicalPlanTest, TypeInferenceContextPreservesSharedDagNodesAndDistinctInstances)
+{
+    const auto schema = sourceOp2->getOutputSchema();
+    const auto field = schema[testFieldIdentifier];
+    ASSERT_TRUE(field.has_value());
+    const auto uint64Type = DataTypeProvider::provideDataType(DataType::Type::UINT64);
+    const LogicalFunction one = ConstantValueLogicalFunction{uint64Type, "1"};
+    const LogicalFunction two = ConstantValueLogicalFunction{uint64Type, "2"};
+    const LogicalFunction shared = AddLogicalFunction{FieldAccessLogicalFunction{*field}, one};
+    const LogicalFunction distinct = AddLogicalFunction{FieldAccessLogicalFunction{*field}, one};
+    ASSERT_NE(shared, distinct);
+
+    const LogicalFunction between = AndLogicalFunction{GreaterEqualsLogicalFunction{shared, one}, LessEqualsLogicalFunction{shared, two}};
+    const auto inferredBetween = TypeInferenceContext{schema}.inferType(between);
+    EXPECT_EQ(inferredBetween.getChildren().at(0).getChildren().at(0), inferredBetween.getChildren().at(1).getChildren().at(0));
+
+    const LogicalFunction sharedAdd = AddLogicalFunction{shared, one};
+    const LogicalFunction disjunction = OrLogicalFunction{EqualsLogicalFunction{sharedAdd, one}, EqualsLogicalFunction{sharedAdd, two}};
+    const auto inferredDisjunction = TypeInferenceContext{schema}.inferType(disjunction);
+    const auto left = inferredDisjunction.getChildren().at(0).getChildren().at(0);
+    const auto right = inferredDisjunction.getChildren().at(1).getChildren().at(0);
+    EXPECT_EQ(left, right);
+    EXPECT_EQ(left.getChildren().at(0), right.getChildren().at(0));
+
+    const auto sum = TypeInferenceContext{schema}.inferType(AddLogicalFunction{shared, distinct});
+    EXPECT_NE(sum.getChildren().at(0), sum.getChildren().at(1));
+    EXPECT_EQ(*sum.getChildren().at(0), *sum.getChildren().at(1));
+    EXPECT_TRUE(StructuralFunctionEqual{}(sum.getChildren().at(0), sum.getChildren().at(1)));
+
+    const auto projection
+        = ProjectionLogicalOperator::create(
+              sourceOp2,
+              {{Identifier::parse("first"), shared}, {Identifier::parse("second"), shared}, {Identifier::parse("third"), distinct}},
+              ProjectionLogicalOperator::Asterisk{false})
+              .withChildren({sourceOp2});
+    const auto expressions = projection->getProjections();
+    ASSERT_EQ(expressions.size(), 3U);
+    EXPECT_EQ(expressions.at(0).second, expressions.at(1).second);
+    EXPECT_NE(expressions.at(0).second, expressions.at(2).second);
+}
+
+TEST_F(LogicalPlanTest, ErasedLogicalFunctionEqualityShortCircuitsSharedSubtrees)
+{
+    const auto uint64Type = DataTypeProvider::provideDataType(DataType::Type::UINT64);
+    const LogicalFunction one = ConstantValueLogicalFunction{uint64Type, "1"};
+    const LogicalFunction two = ConstantValueLogicalFunction{uint64Type, "2"};
+
+    /// A depth-64 diamond DAG has 2^64 tree paths; structural comparison only terminates if shared nodes short-circuit on identity.
+    constexpr int diamondDepth = 64;
+    LogicalFunction diamondDag = one;
+    for (int depth = 0; depth < diamondDepth; ++depth)
+    {
+        diamondDag = AddLogicalFunction{diamondDag, diamondDag};
+    }
+
+    EXPECT_EQ(*diamondDag, *diamondDag);
+    EXPECT_TRUE(diamondDag.get().equals(diamondDag.get()));
+
+    const LogicalFunction lhs = AddLogicalFunction{diamondDag, one};
+    const LogicalFunction rhs = AddLogicalFunction{diamondDag, one};
+    const LogicalFunction different = AddLogicalFunction{diamondDag, two};
+    ASSERT_NE(lhs, rhs);
+    EXPECT_EQ(*lhs, *rhs);
+    EXPECT_TRUE(lhs.get().equals(rhs.get()));
+    EXPECT_NE(*lhs, *different);
+
+    EXPECT_TRUE(StructuralFunctionEqual{}(LogicalFunction{}, LogicalFunction{}));
+    EXPECT_FALSE(StructuralFunctionEqual{}(LogicalFunction{}, one));
+    EXPECT_FALSE(StructuralFunctionEqual{}(one, LogicalFunction{}));
+}
+
+TEST_F(LogicalPlanTest, ConstantValueAndCastToTypeEqualityDistinguishTypesAndChildren)
+{
+    const ConstantValueLogicalFunction int32One{DataTypeProvider::provideDataType(DataType::Type::INT32), "1"};
+    const ConstantValueLogicalFunction sameInt32One{DataTypeProvider::provideDataType(DataType::Type::INT32), "1"};
+    const ConstantValueLogicalFunction uint64One{DataTypeProvider::provideDataType(DataType::Type::UINT64), "1"};
+    EXPECT_TRUE(int32One == sameInt32One);
+    EXPECT_FALSE(int32One == uint64One);
+
+    const auto int64Type = DataTypeProvider::provideDataType(DataType::Type::INT64);
+    const auto float64Type = DataTypeProvider::provideDataType(DataType::Type::FLOAT64);
+    const LogicalFunction firstColumn = UnboundFieldAccessLogicalFunction{Identifier::parse("first")};
+    const LogicalFunction secondColumn = UnboundFieldAccessLogicalFunction{Identifier::parse("second")};
+    EXPECT_TRUE((CastToTypeLogicalFunction{int64Type, firstColumn} == CastToTypeLogicalFunction{int64Type, firstColumn}));
+    EXPECT_FALSE((CastToTypeLogicalFunction{int64Type, firstColumn} == CastToTypeLogicalFunction{int64Type, secondColumn}));
+    EXPECT_FALSE((CastToTypeLogicalFunction{int64Type, firstColumn} == CastToTypeLogicalFunction{float64Type, firstColumn}));
+}
+
+/// NOLINTEND(bugprone-unchecked-optional-access)

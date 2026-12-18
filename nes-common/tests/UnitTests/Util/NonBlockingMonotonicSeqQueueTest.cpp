@@ -87,7 +87,7 @@ public:
             {
                 break;
             }
-            currentValue = chunkStateNextSeq->second.value;
+            currentValue = std::max(currentValue, chunkStateNextSeq->second.value);
             ++nextSeqNumber;
             chunkStateNextSeq = seenSequenceData.find(nextSeqNumber);
         }
@@ -99,12 +99,7 @@ public:
     std::vector<std::tuple<SequenceData, uint64_t>> watermarkBarriers;
 };
 
-/**
- * @brief A single thread test for the lock free watermark processor.
- * We create a sequential list of 10k updates, monotonically increasing from 1 to 10k and push them to the watermark processor.
- * Assumption:
- * As we insert all updates in a sequential fashion we assume that the getCurrentWatermark is equal to the latest processed update.
- */
+/// One thread inserts 10k sequence numbers in order, with values rising with the sequence number.
 TEST_F(NonBlockingMonotonicSeqQueueTest, singleThreadSequentialUpdaterTest)
 {
     const uint64_t updates = 10000;
@@ -126,13 +121,8 @@ TEST_F(NonBlockingMonotonicSeqQueueTest, singleThreadSequentialUpdaterTest)
     ASSERT_EQ(watermarkProcessor.getCurrentValue(), std::get<1>(watermarkBarriers.back()));
 }
 
-/**
- * @brief A single thread test for the lock free watermark processor.
- * We create a reverse sequential list of 10k updates, monotonically decreasing from 10k to 1 and push them to the watermark processor.
- * Assumption:
- * As we insert all updates in a sequential fashion we assume that the getCurrentWatermark is equal to the latest processed update.
- */
-TEST_F(NonBlockingMonotonicSeqQueueTest, singleThreadReversSequentialUpdaterTest)
+/// One thread inserts 10k sequence numbers from the last to the first, so the value stays 0 until the first sequence number arrives.
+TEST_F(NonBlockingMonotonicSeqQueueTest, singleThreadReverseSequentialUpdaterTest)
 {
     const uint64_t updates = 10000;
     auto watermarkProcessor = Sequencing::NonBlockingMonotonicSeqQueue<uint64_t>();
@@ -158,13 +148,8 @@ TEST_F(NonBlockingMonotonicSeqQueueTest, singleThreadReversSequentialUpdaterTest
     ASSERT_EQ(watermarkProcessor.getCurrentValue(), std::get<1>(watermarkBarriers.front()));
 }
 
-/**
- * @brief A single thread test for the lock free watermark processor.
- * We create a reverse sequential list of 10k updates, monotonically decreasing from 10k to 1 and push them to the watermark processor.
- * Assumption:
- * As we insert all updates in a sequential fashion we assume that the getCurrentWatermark is equal to the latest processed update.
- */
-TEST_F(NonBlockingMonotonicSeqQueueTest, singleThreadRandomeUpdaterTest)
+/// One thread inserts 100 sequence numbers in shuffled order.
+TEST_F(NonBlockingMonotonicSeqQueueTest, singleThreadRandomUpdaterTest)
 {
     const uint64_t updates = 100;
     auto watermarkProcessor = Sequencing::NonBlockingMonotonicSeqQueue<uint64_t>();
@@ -185,7 +170,6 @@ TEST_F(NonBlockingMonotonicSeqQueueTest, singleThreadRandomeUpdaterTest)
         ASSERT_LT(oldWatermark, std::get<1>(currentWatermarkBarrier));
         watermarkProcessor.emplace(std::get<0>(currentWatermarkBarrier), std::get<1>(currentWatermarkBarrier));
     }
-    /// add the last remaining watermark, as a result we now apply all remaining watermarks.
     ASSERT_EQ(watermarkProcessor.getCurrentValue(), updates);
 }
 
@@ -293,24 +277,28 @@ TEST_F(NonBlockingMonotonicSeqQueueTest, singleThreadedUpdatesWithChunkNumberInR
     const uint64_t noSeqNumbers = 10000;
     const uint64_t maxChunksPerSeqNumber = 20;
     auto watermarkProcessor = Sequencing::NonBlockingMonotonicSeqQueue<uint64_t>();
+    /// NOLINTNEXTLINE(bugprone-random-generator-seed) deterministic test input
+    std::mt19937 randomGenerator(42);
+    std::uniform_int_distribution<uint64_t> valueDistribution(0, noSeqNumbers);
+    uint64_t largestValue = 0;
     /// preallocate watermarks for each transaction
     for (auto i = SequenceNumber::INITIAL; i <= noSeqNumbers; i++)
     {
         /// NOLINTNEXTLINE(misc-predictable-rand) deterministic test input
         auto noChunks = 1 + (rand() % maxChunksPerSeqNumber);
+        const auto value = valueDistribution(randomGenerator);
+        largestValue = std::max(largestValue, value);
         for (auto chunk = ChunkNumber::INITIAL; chunk < ChunkNumber::INITIAL + noChunks; ++chunk)
         {
             watermarkBarriers.emplace_back(
-                std::tuple<SequenceData, uint64_t>(/*sequence data*/ {SequenceNumber(i), ChunkNumber(chunk), false}, /*ts*/ i));
+                std::tuple<SequenceData, uint64_t>(/*sequence data*/ {SequenceNumber(i), ChunkNumber(chunk), false}, /*ts*/ value));
         }
         watermarkBarriers.emplace_back(
             std::tuple<SequenceData, uint64_t>(
                 /*sequence data*/ {SequenceNumber(i), ChunkNumber(noChunks + ChunkNumber::INITIAL), true},
-                /*ts*/ i));
+                /*ts*/ value));
     }
 
-    /// NOLINTNEXTLINE(bugprone-random-generator-seed) deterministic test input
-    std::mt19937 randomGenerator(42);
     std::shuffle(watermarkBarriers.begin(), watermarkBarriers.end(), randomGenerator);
 
     for (const auto& currentWatermarkBarrier : watermarkBarriers)
@@ -326,8 +314,7 @@ TEST_F(NonBlockingMonotonicSeqQueueTest, singleThreadedUpdatesWithChunkNumberInR
         auto newWatermark = watermarkProcessor.getCurrentValue();
         ASSERT_EQ(newWatermark, currentValueExpected);
     }
-    /// add the last remaining watermark, as a result we now apply all remaining watermarks.
-    ASSERT_EQ(watermarkProcessor.getCurrentValue(), noSeqNumbers);
+    ASSERT_EQ(watermarkProcessor.getCurrentValue(), largestValue);
 }
 
 /**
@@ -342,24 +329,28 @@ TEST_F(NonBlockingMonotonicSeqQueueTest, concurrentUpdatesWithChunkNumberInRando
     constexpr auto threadsCount = 10;
     constexpr uint64_t maxChunksPerSeqNumber = 20;
     auto watermarkProcessor = Sequencing::NonBlockingMonotonicSeqQueue<uint64_t, blockSize>();
+    /// NOLINTNEXTLINE(bugprone-random-generator-seed) deterministic test input
+    std::mt19937 randomGenerator(42);
+    std::uniform_int_distribution<uint64_t> valueDistribution(0, noSeqNumbers);
+    uint64_t largestValue = 0;
     /// preallocate watermarks for each transaction
     for (auto i = SequenceNumber::INITIAL; i < noSeqNumbers + SequenceNumber::INITIAL; i++)
     {
         /// NOLINTNEXTLINE(misc-predictable-rand) deterministic test input
         auto noChunks = 1 + (rand() % maxChunksPerSeqNumber);
+        const auto value = valueDistribution(randomGenerator);
+        largestValue = std::max(largestValue, value);
         for (auto chunk = ChunkNumber::INITIAL; chunk < noChunks + ChunkNumber::INITIAL; ++chunk)
         {
             watermarkBarriers.emplace_back(
-                std::tuple<SequenceData, uint64_t>(/*sequence data*/ {SequenceNumber(i), ChunkNumber(chunk), false}, /*ts*/ i));
+                std::tuple<SequenceData, uint64_t>(/*sequence data*/ {SequenceNumber(i), ChunkNumber(chunk), false}, /*ts*/ value));
         }
         watermarkBarriers.emplace_back(
             std::tuple<SequenceData, uint64_t>(
                 /*sequence data*/ {SequenceNumber(i), ChunkNumber(noChunks + ChunkNumber::INITIAL), true},
-                /*ts*/ i));
+                /*ts*/ value));
     }
 
-    /// NOLINTNEXTLINE(bugprone-random-generator-seed) deterministic test input
-    std::mt19937 randomGenerator(42);
     std::shuffle(watermarkBarriers.begin(), watermarkBarriers.end(), randomGenerator);
 
     std::atomic<uint64_t> globalUpdateCounter = 0;
@@ -412,8 +403,7 @@ TEST_F(NonBlockingMonotonicSeqQueueTest, concurrentUpdatesWithChunkNumberInRando
         ASSERT_EQ(newWatermark, currentValueExpected);
     }
 
-    /// add the last remaining watermark, as a result we now apply all remaining watermarks.
-    ASSERT_EQ(watermarkProcessor.getCurrentValue(), noSeqNumbers);
+    ASSERT_EQ(watermarkProcessor.getCurrentValue(), largestValue);
 }
 
 struct BufferMetaDataTest
@@ -437,17 +427,33 @@ TEST_F(NonBlockingMonotonicSeqQueueTest, simpleInsertionsWithSingleChunks)
     watermarkProcessor.emplace(sequenceData[0].sequenceData, sequenceData[0].timestamp.getRawValue());
     EXPECT_EQ(watermarkProcessor.getCurrentValue(), sequenceData[0].timestamp.getRawValue());
 
-    /// Inserting the second sequence ---> current value should be the timestamp of the second sequence
+    /// Inserting the second sequence ---> current value should be the largest timestamp of the first two sequences
     watermarkProcessor.emplace(sequenceData[1].sequenceData, sequenceData[1].timestamp.getRawValue());
     EXPECT_EQ(watermarkProcessor.getCurrentValue(), sequenceData[1].timestamp.getRawValue());
 
-    /// Inserting the fourth sequence ---> current value should be the timestamp of the second sequence, as we have not inserted the third sequence
+    /// Inserting the fourth sequence ---> current value should not change, as the third sequence is missing
     watermarkProcessor.emplace(sequenceData[3].sequenceData, sequenceData[3].timestamp.getRawValue());
     EXPECT_EQ(watermarkProcessor.getCurrentValue(), sequenceData[1].timestamp.getRawValue());
 
-    /// Inserting the third sequence ---> current value should be the timestamp of the fourth sequence, as we have inserted all four sequences
+    /// Inserting the third sequence ---> current value should be the largest timestamp of all four sequences
     watermarkProcessor.emplace(sequenceData[2].sequenceData, sequenceData[2].timestamp.getRawValue());
     EXPECT_EQ(watermarkProcessor.getCurrentValue(), sequenceData[3].timestamp.getRawValue());
+}
+
+/// Values do not rise with the sequence number, and a value behind a missing sequence number does not count yet.
+TEST_F(NonBlockingMonotonicSeqQueueTest, lowerValueOfLaterSequenceDoesNotLowerCurrentValue)
+{
+    auto queue = Sequencing::NonBlockingMonotonicSeqQueue<uint64_t>();
+    queue.emplace({SequenceNumber(1), INITIAL<ChunkNumber>, true}, 3500);
+    queue.emplace({SequenceNumber(2), INITIAL<ChunkNumber>, true}, 0);
+    EXPECT_EQ(queue.getCurrentValue(), 3500);
+    queue.emplace({SequenceNumber(4), INITIAL<ChunkNumber>, true}, 5000);
+    EXPECT_EQ(queue.getCurrentValue(), 3500);
+    queue.emplace({SequenceNumber(3), INITIAL<ChunkNumber>, true}, 6000);
+    EXPECT_EQ(queue.getCurrentValue(), 6000);
+    queue.emplace({SequenceNumber(6), INITIAL<ChunkNumber>, true}, 100);
+    queue.emplace({SequenceNumber(5), INITIAL<ChunkNumber>, true}, 200);
+    EXPECT_EQ(queue.getCurrentValue(), 6000);
 }
 
 }

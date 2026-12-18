@@ -73,7 +73,7 @@ struct Reflector;
 template <typename T>
 concept HasTwoParamUnreflector = requires(const Reflected& data, const class ReflectionContext& ctx) {
     { Unreflector<T>{}(data, ctx) } -> std::same_as<T>;
-};
+} && (!requires { typename Unreflector<T>::ContextType; });
 
 /// Type has a contextful Unreflector (constructor-based context passing)
 template <typename T>
@@ -95,7 +95,7 @@ concept Primitive = std::is_arithmetic_v<T> || std::is_same_v<T, std::string>;
 template <typename T>
 concept HasTwoParamReflector = requires(const T& data, const class ReflectionContext& ctx) {
     { Reflector<T>{}(data, ctx) } -> std::same_as<Reflected>;
-};
+} && (!requires { typename Reflector<T>::ContextType; });
 
 /// Type has a contextful Reflector (constructor-based context passing)
 template <typename T>
@@ -115,7 +115,8 @@ concept HasExplicitReflector = HasTwoParamReflector<T> || ContextfulReflector<T>
 /// Instead of calling rfl::from_generic directly (which loses context), ReflectionContext manually
 /// deserializes each field through context.unreflect(), ensuring context flows through the entire tree.
 ///
-/// The context is immutable after construction - all context values must be provided during initialization.
+/// Typed entries are immutable after construction; with() creates an amended copy.
+/// Use a fresh context for each independent execution and retain its injected state across a batch.
 ///
 /// Example usage:
 /// @code
@@ -139,6 +140,25 @@ public:
     explicit ReflectionContext(Args... args)
         : context{std::pair{std::type_index{typeid(std::remove_cvref_t<Args>)}, std::any{std::move(args)}}...}
     {
+    }
+
+    /// Retain existing typed entries, replacing entries of the same type.
+    template <typename... Args>
+    [[nodiscard]] ReflectionContext with(Args... args) const
+    {
+        ReflectionContext child = *this;
+        (child.context.insert_or_assign(std::type_index{typeid(std::remove_cvref_t<Args>)}, std::any{std::move(args)}), ...);
+        return child;
+    }
+
+    template <typename T>
+    [[nodiscard]] std::optional<T> tryGet() const
+    {
+        if (const auto it = context.find(std::type_index{typeid(T)}); it != context.end())
+        {
+            return std::any_cast<T>(it->second);
+        }
+        return std::nullopt;
     }
 
     template <typename T>

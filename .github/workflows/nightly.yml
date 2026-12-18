@@ -50,7 +50,13 @@ jobs:
       contents: read
       id-token: write
     uses: ./.github/workflows/nix-build.yml
-    secrets: inherit
+    secrets:
+      NIX_R2_READ_ACCESS_KEY: ${{ secrets.NIX_R2_READ_ACCESS_KEY }}
+      NIX_R2_READ_SECRET_KEY: ${{ secrets.NIX_R2_READ_SECRET_KEY }}
+      SCCACHE_CACHE_BUCKET: ${{ secrets.SCCACHE_CACHE_BUCKET }}
+      SCCACHE_CACHE_ENDPOINT: ${{ secrets.SCCACHE_CACHE_ENDPOINT }}
+      SCCACHE_CACHE_ACCESS_KEY: ${{ secrets.SCCACHE_CACHE_ACCESS_KEY }}
+      SCCACHE_CACHE_SECRET_KEY: ${{ secrets.SCCACHE_CACHE_SECRET_KEY }}
     with:
       head_sha: ${{ needs.fetch-current-main-commit.outputs.sha }}
 

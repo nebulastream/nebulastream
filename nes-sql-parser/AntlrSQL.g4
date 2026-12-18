@@ -79,7 +79,7 @@ createSinkDefinition: SINK ifNotExists? sinkName=identifier schemaDefinition TYP
 
 createWorkerDefinition: WORKER ifNotExists? hostaddr=STRING optionsClause?;
 
-createQueryDefinition: QUERY ifNotExists? queryName=identifier AS query;
+createQueryDefinition: QUERY ifNotExists? queryName=identifier query;
 
 createModelDefinition: MODEL ifNotExists? modelName=identifier '(' modelPath=STRING ')'
                        INPUT '(' modelInputField (',' modelInputField)* ')'

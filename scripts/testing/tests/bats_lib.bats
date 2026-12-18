@@ -25,7 +25,7 @@ setup_file() {
 # nes_distributed_setup_file call registered in the repo.
 registered_identities() {
   local binref var suite
-  grep -rhoE 'nes_distributed_setup_file "\$[A-Z_]+"( [a-z0-9-]+)?' \
+  grep -RhoE 'nes_distributed_setup_file "\$[A-Z_]+"( [a-z0-9-]+)?' \
     --include='*.bats' "$NES_DIR"/nes-* | while read -r _ binref suite; do
     var="${binref#\"\$}"
     var="${var%\"}"
@@ -74,7 +74,7 @@ registered_identities() {
   local labels count unique
   # Strips `${NES_BATS_TEST_LABEL:-<default>}` down to the default, which a
   # suite falls back to and so has to be unique too.
-  labels=$(grep -rh 'nes-test:' --include='create_compose.sh' "$NES_DIR"/nes-* \
+  labels=$(grep -Rh 'nes-test:' --include='create_compose.sh' "$NES_DIR"/nes-* \
     | sed -e 's/.*nes-test: *//' -e 's/^\${NES_BATS_TEST_LABEL:-//' -e 's/}$//')
   [ -n "$labels" ] || fail "found no nes-test network labels"
 

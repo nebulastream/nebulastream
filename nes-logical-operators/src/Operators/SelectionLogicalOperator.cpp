@@ -76,7 +76,7 @@ LogicalFunction SelectionLogicalOperator::getPredicate() const
 
 bool SelectionLogicalOperator::operator==(const SelectionLogicalOperator& rhs) const
 {
-    return predicate == rhs.predicate && outputSchema == rhs.outputSchema && traitSet == rhs.traitSet;
+    return StructuralFunctionEqual{}(predicate, rhs.predicate) && outputSchema == rhs.outputSchema && traitSet == rhs.traitSet;
 };
 
 std::string SelectionLogicalOperator::explain(ExplainVerbosity verbosity, OperatorId opId) const
@@ -93,7 +93,8 @@ void SelectionLogicalOperator::inferLocalSchema()
 {
     PRECONDITION(child.has_value(), "Child not set when calling schema inference");
     const auto inputSchema = child->getOutputSchema();
-    predicate = predicate.withInferredDataType(inputSchema);
+    TypeInferenceContext context{inputSchema};
+    predicate = context.inferType(predicate);
     if (not predicate.getDataType().isType(DataType::Type::BOOLEAN))
     {
         throw CannotInferSchema("the selection expression is not a valid predicate");
@@ -163,27 +164,18 @@ LogicalOperator SelectionLogicalOperator::getChild() const
 Reflected Reflector<TypedLogicalOperator<SelectionLogicalOperator>>::operator()(
     const TypedLogicalOperator<SelectionLogicalOperator>& op, const ReflectionContext& context) const
 {
-    return context.reflect(detail::ReflectedSelectionLogicalOperator{.operatorId = op.getId(), .predicate = op->getPredicate()});
-}
-
-Unreflector<TypedLogicalOperator<SelectionLogicalOperator>>::Unreflector(ContextType operatorMapping) : plan(std::move(operatorMapping))
-{
+    return context.reflect(detail::ReflectedSelectionLogicalOperator{.child = op->getChild(), .predicate = op->getPredicate()});
 }
 
 TypedLogicalOperator<SelectionLogicalOperator>
 Unreflector<TypedLogicalOperator<SelectionLogicalOperator>>::operator()(const Reflected& rfl, const ReflectionContext& context) const
 {
-    auto [id, predicate] = context.unreflect<detail::ReflectedSelectionLogicalOperator>(rfl);
-    auto children = plan->getChildrenFor(id, context);
-    if (children.size() != 1)
-    {
-        throw CannotDeserialize("SelectionLogicalOperator requires exactly one child, but got {}", children.size());
-    }
-    return SelectionLogicalOperator::create(children.at(0), predicate);
+    auto [child, predicate] = context.unreflect<detail::ReflectedSelectionLogicalOperator>(rfl);
+    return SelectionLogicalOperator::create(std::move(child), std::move(predicate));
 }
 }
 
 uint64_t std::hash<NES::SelectionLogicalOperator>::operator()(const NES::SelectionLogicalOperator& op) const noexcept
 {
-    return std::hash<NES::LogicalFunction>{}(op.getPredicate());
+    return NES::StructuralFunctionHash{}(op.getPredicate());
 }

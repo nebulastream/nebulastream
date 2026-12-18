@@ -14,6 +14,7 @@
 include(ExternalProject)
 ### Config Tests ###
 add_nes_unit_test(configuration-validation-tests "UnitTests/Validation/EndpointValidationTest.cpp")
+target_link_libraries(configuration-validation-tests nes-configurations)
 set_tests_properties(${Tests} PROPERTIES TIMEOUT 35)
 
 add_subdirectory(UnitTests/Configurations)

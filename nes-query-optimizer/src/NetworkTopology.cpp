@@ -16,8 +16,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <map>
 #include <optional>
 #include <ostream>
@@ -35,11 +37,72 @@
 namespace NES
 {
 
+namespace
+{
+
+/// Floyd-Warshall algorithm (see https://en.wikipedia.org/wiki/Floyd%E2%80%93Warshall_algorithm)
+/// Time complexity: O(|nodes| ^3) --> Could be a limitation with 1000+ nodes, but other all pairs shortest path algorithms are only
+///     in sparse graphs better. When we scale to such deployments, we should switch to greedy algorithms.
+std::map<Host, std::map<Host, std::optional<Host>>>
+computeShortestPath(const std::vector<Host>& nodes, const std::vector<std::pair<Host, Host>>& edges)
+{
+    std::map<Host, size_t> indexMap;
+    const auto numNodes = nodes.size();
+
+    constexpr auto noPredecessor = std::numeric_limits<size_t>::max();
+    std::vector<std::vector<float>> distance(numNodes, std::vector<float>(numNodes, INFINITY));
+    std::vector<std::vector<size_t>> prev(numNodes, std::vector<size_t>(numNodes, noPredecessor));
+
+    for (size_t i = 0; i < nodes.size(); i++)
+    {
+        indexMap[nodes.at(i)] = i;
+    }
+
+    for (const auto& [src, dest] : edges)
+    {
+        distance.at(indexMap.at(src)).at(indexMap.at(dest)) = 1;
+        prev.at(indexMap.at(src)).at(indexMap.at(dest)) = indexMap.at(src);
+    }
+
+    for (size_t nodeI = 0; nodeI < nodes.size(); nodeI++)
+    {
+        distance.at(nodeI).at(nodeI) = 0;
+        prev.at(nodeI).at(nodeI) = nodeI;
+    }
+
+    for (size_t nodeK = 0; nodeK < nodes.size(); nodeK++)
+    {
+        for (size_t nodeI = 0; nodeI < nodes.size(); nodeI++)
+        {
+            for (size_t nodeJ = 0; nodeJ < nodes.size(); nodeJ++)
+            {
+                if (distance.at(nodeI).at(nodeJ) > distance.at(nodeI).at(nodeK) + distance.at(nodeK).at(nodeJ))
+                {
+                    distance.at(nodeI).at(nodeJ) = distance.at(nodeI).at(nodeK) + distance.at(nodeK).at(nodeJ);
+                    prev.at(nodeI).at(nodeJ) = prev.at(nodeK).at(nodeJ);
+                }
+            }
+        }
+    }
+
+    std::map<Host, std::map<Host, std::optional<Host>>> predecessorMap;
+    for (const auto& nodeI : nodes)
+    {
+        for (const auto& nodeJ : nodes)
+        {
+            const auto prevNode = prev.at(indexMap.at(nodeI)).at(indexMap.at(nodeJ));
+            predecessorMap[nodeI][nodeJ] = prevNode != noPredecessor ? std::make_optional(nodes.at(prevNode)) : std::nullopt;
+        }
+    }
+
+    return predecessorMap;
+}
+}
+
 NetworkTopology NetworkTopology::create(const std::vector<Host>& nodes, const std::vector<std::pair<Host, Host>>& edges)
 {
     NetworkTopology topology;
 
-    std::map<Host, std::map<Host, float>> distance;
     for (const auto& node : nodes)
     {
         topology.graph.emplace(node, Node{.upstreamNodes = {}, .downstreamNodes = {}});
@@ -66,45 +129,7 @@ NetworkTopology NetworkTopology::create(const std::vector<Host>& nodes, const st
     }
 
 
-    /// Floyd-Warshall algorithm (see https://en.wikipedia.org/wiki/Floyd%E2%80%93Warshall_algorithm)
-    /// Time complexity: O(|nodes| ^3) --> Could be a limitation with 1000+ nodes, but other all pairs shortest path algorithms are only
-    ///     in sparse graphs better. When we scale to such deployments, we should switch to greedy algorithms.
-
-    for (const auto& nodeI : nodes)
-    {
-        for (const auto& nodeJ : nodes)
-        {
-            distance[nodeI][nodeJ] = INFINITY;
-            topology.prev[nodeI][nodeJ] = std::nullopt;
-        }
-    }
-
-    for (const auto& [src, dest] : edges)
-    {
-        distance.at(src).at(dest) = 1;
-        topology.prev.at(src).at(dest) = src;
-    }
-
-    for (const auto& node : nodes)
-    {
-        distance.at(node).at(node) = 0;
-        topology.prev.at(node).at(node) = node;
-    }
-
-    for (const auto& nodeK : nodes)
-    {
-        for (const auto& nodeI : nodes)
-        {
-            for (const auto& nodeJ : nodes)
-            {
-                if (distance.at(nodeI).at(nodeJ) > distance.at(nodeI).at(nodeK) + distance.at(nodeK).at(nodeJ))
-                {
-                    distance.at(nodeI).at(nodeJ) = distance.at(nodeI).at(nodeK) + distance.at(nodeK).at(nodeJ);
-                    topology.prev.at(nodeI).at(nodeJ) = topology.prev.at(nodeK).at(nodeJ);
-                }
-            }
-        }
-    }
+    topology.prev = computeShortestPath(nodes, edges);
 
     return topology;
 }

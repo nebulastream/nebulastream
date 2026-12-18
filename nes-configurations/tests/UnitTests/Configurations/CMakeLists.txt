@@ -18,3 +18,4 @@ endfunction()
 
 add_nes_configurations_test(config-resolution-test "ConfigResolutionTest.cpp")
 add_nes_configurations_test(config-parsing-test "ConfigParsingTest.cpp")
+add_nes_configurations_test(byte-amount-validation-test "ByteAmountValidationTest.cpp")

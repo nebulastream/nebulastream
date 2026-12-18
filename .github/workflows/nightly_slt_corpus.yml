@@ -100,7 +100,8 @@ jobs:
         if: ${{ failure() && !cancelled() && !github.event.act }}
         with:
           name: nightly-slt-corpus-logs
+          # The run's working directory is left out: it holds one result file per query, over 300000 files,
+          # and the upload fails on that many files with `Maximum call stack size exceeded`.
           path: |
             build/nes-systests/SystemTest_*.log
             build/nes-systests/latest.log
-            build/nes-systests/nightly-slt-corpus/**

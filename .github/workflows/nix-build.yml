@@ -16,6 +16,10 @@ on:
         required: false
       SCCACHE_CACHE_SECRET_KEY:
         required: false
+      NIX_R2_READ_ACCESS_KEY:
+        required: false
+      NIX_R2_READ_SECRET_KEY:
+        required: false
   workflow_dispatch:
     inputs:
       head_sha:
@@ -27,11 +31,24 @@ permissions:
   contents: read
   id-token: write
 
+env:
+  NIX_CACHE_URL: ${{ vars.NIX_CACHE_URL }}
+  R2_BUCKET: ${{ vars.R2_BUCKET }}
+  R2_HOST: ${{ vars.R2_HOST }}
+
 jobs:
   nix-build:
     name: "Nix Build"
-    timeout-minutes: 90
+    timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 180 || 90 }}
     runs-on: [ ubuntu-latest ]
+    env:
+      NIX_CACHE_AUTHENTICATED: >-
+        ${{ github.repository == 'nebulastream/nebulastream' &&
+            ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+             (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/main') ||
+             (github.ref == 'refs/heads/main' &&
+              (github.event_name == 'schedule' ||
+               (github.event_name == 'workflow_dispatch' && (!inputs.head_sha || inputs.head_sha == github.sha))))) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -40,11 +57,11 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
-      - uses: DeterminateSystems/nix-installer-action@main
-      - uses: DeterminateSystems/magic-nix-cache-action@main
+      - uses: ./.github/steps/setup-nix-cache
         with:
-          use-flakehub: false
-          use-gha-cache: true
+          authenticated: ${{ env.NIX_CACHE_AUTHENTICATED }}
+          access_key: ${{ env.NIX_CACHE_AUTHENTICATED == 'true' && secrets.NIX_R2_READ_ACCESS_KEY || '' }}
+          secret_key: ${{ env.NIX_CACHE_AUTHENTICATED == 'true' && secrets.NIX_R2_READ_SECRET_KEY || '' }}
 
       - uses: ./.github/steps/setup-sccache
         with:
@@ -57,7 +74,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version=0.14.0
+          version=0.21.0
           case "$(uname -m)" in
             x86_64) target=x86_64-unknown-linux-musl ;;
             aarch64) target=aarch64-unknown-linux-musl ;;
@@ -65,8 +82,14 @@ jobs:
           esac
           install_dir="$RUNNER_TEMP/sccache"
           mkdir -p "$install_dir"
-          curl -fsSL "https://github.com/mozilla/sccache/releases/download/v${version}/sccache-v${version}-${target}.tar.gz" \
-            | tar xz -C "$install_dir" --strip-components=1 "sccache-v${version}-${target}/sccache"
+          # GitHub sometimes rejects the download link of a release asset (HTTP 618, `jwt:expired`), and a retry gets a new link.
+          # Plain `--retry` does not retry an unknown status, so this needs `--retry-all-errors`.
+          # The archive is written to a file, not piped into tar, so that a retry after a broken transfer starts the file over.
+          archive="$RUNNER_TEMP/sccache.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors -o "$archive" \
+            "https://github.com/mozilla/sccache/releases/download/v${version}/sccache-v${version}-${target}.tar.gz"
+          tar xzf "$archive" -C "$install_dir" --strip-components=1 "sccache-v${version}-${target}/sccache"
+          rm "$archive"
           chmod +x "$install_dir/sccache"
           echo "SCCACHE_BIN=$install_dir/sccache" >> "$GITHUB_ENV"
           "$install_dir/sccache" --version

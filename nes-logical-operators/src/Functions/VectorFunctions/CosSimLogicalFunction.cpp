@@ -43,8 +43,8 @@ CosSimLogicalFunction::CosSimLogicalFunction(LogicalFunction left, LogicalFuncti
 
 bool CosSimLogicalFunction::operator==(const CosSimLogicalFunction& rhs) const
 {
-    const bool simpleMatch = left == rhs.left and right == rhs.right;
-    const bool commutativeMatch = left == rhs.right and right == rhs.left;
+    const bool simpleMatch = *left == *rhs.left and *right == *rhs.right;
+    const bool commutativeMatch = *left == *rhs.right and *right == *rhs.left;
     return simpleMatch or commutativeMatch;
 }
 
@@ -58,11 +58,11 @@ DataType CosSimLogicalFunction::getDataType() const
     return dataType;
 }
 
-LogicalFunction CosSimLogicalFunction::withInferredDataType(const Schema<Field, Unordered>& schema) const
+LogicalFunction CosSimLogicalFunction::withInferredDataType(TypeInferenceContext& context) const
 {
     auto copy = *this;
-    copy.left = left.withInferredDataType(schema);
-    copy.right = right.withInferredDataType(schema);
+    copy.left = context.inferType(left);
+    copy.right = context.inferType(right);
     if ((!copy.left.getDataType().isType(DataType::Type::VARSIZED)) || (!copy.right.getDataType().isType(DataType::Type::VARSIZED)))
     {
         throw CannotInferStamp(

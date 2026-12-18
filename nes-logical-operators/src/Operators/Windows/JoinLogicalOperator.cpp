@@ -148,8 +148,9 @@ std::string_view JoinLogicalOperator::getName() const noexcept
 
 bool JoinLogicalOperator::operator==(const JoinLogicalOperator& rhs) const
 {
-    return getWindowType() == rhs.getWindowType() and getJoinFunction() == rhs.getJoinFunction() and outputSchema == rhs.outputSchema
-        and getTraitSet() == rhs.getTraitSet() && joinType == rhs.joinType and timestampFields == rhs.timestampFields;
+    return getWindowType() == rhs.getWindowType() and StructuralFunctionEqual{}(getJoinFunction(), rhs.getJoinFunction())
+        and outputSchema == rhs.outputSchema and getTraitSet() == rhs.getTraitSet() && joinType == rhs.joinType
+        and timestampFields == rhs.timestampFields;
 }
 
 std::string JoinLogicalOperator::explain(ExplainVerbosity verbosity, OperatorId id) const
@@ -213,7 +214,8 @@ void JoinLogicalOperator::inferLocalSchema()
         },
         this->timestampFields);
 
-    this->joinFunction = this->joinFunction.withInferredDataType(inputSchemaOrCollisions.value());
+    TypeInferenceContext context{inputSchema};
+    this->joinFunction = context.inferType(this->joinFunction);
 
     /// For outer joins, the fields of the side that may be unmatched become nullable in the output schema.
     const bool leftNullable = (joinType == JoinType::OUTER_RIGHT_JOIN || joinType == JoinType::OUTER_FULL_JOIN);
@@ -341,27 +343,24 @@ JoinTimeCharacteristic JoinLogicalOperator::getJoinTimeCharacteristics() const
 Reflected Reflector<TypedLogicalOperator<JoinLogicalOperator>>::operator()(
     const TypedLogicalOperator<JoinLogicalOperator>& op, const ReflectionContext& context) const
 {
+    const auto [leftChild, rightChild] = op->getBothChildren();
     return context.reflect(
         detail::ReflectedJoinLogicalOperator{
-            .operatorId = op.getId(),
+            .leftChild = leftChild,
+            .rightChild = rightChild,
             .joinFunction = op->getJoinFunction(),
             .windowType = op->getWindowType(),
             .timestampFields = op->getJoinTimeCharacteristics(),
             .joinType = op->getJoinType()});
 }
 
-Unreflector<TypedLogicalOperator<JoinLogicalOperator>>::Unreflector(ContextType operatorMapping) : plan(std::move(operatorMapping))
-{
-}
-
 TypedLogicalOperator<JoinLogicalOperator>
 Unreflector<TypedLogicalOperator<JoinLogicalOperator>>::operator()(const Reflected& reflected, const ReflectionContext& context) const
 {
-    auto [operatorId, joinFunction, windowType, timestampFields, joinType]
+    auto [leftChild, rightChild, joinFunction, windowType, timestampFields, joinType]
         = context.unreflect<detail::ReflectedJoinLogicalOperator>(reflected);
-    auto foundChildren = plan->getChildrenFor(operatorId, context);
     return JoinLogicalOperator::create(
-        std::array{foundChildren.at(0), foundChildren.at(1)}, std::move(joinFunction), windowType, joinType, std::move(timestampFields));
+        std::array{std::move(leftChild), std::move(rightChild)}, std::move(joinFunction), windowType, joinType, std::move(timestampFields));
 }
 
 }
@@ -371,7 +370,7 @@ std::size_t std::hash<NES::JoinLogicalOperator>::operator()(const NES::JoinLogic
     return folly::hash::hash_combine_generic(
         NES::Hash{},
         joinLogicalOperator.joinType,
-        joinLogicalOperator.joinFunction,
+        NES::StructuralFunctionHash{}(joinLogicalOperator.joinFunction),
         joinLogicalOperator.windowType,
         joinLogicalOperator.timestampFields,
         joinLogicalOperator.startEndFields);

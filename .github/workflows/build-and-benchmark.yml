@@ -57,5 +57,5 @@ jobs:
           cmake --build build -j
       - name: run Benchmarks
         run: |
-          ./build/nes-systests/systest/systest -b -g benchmark -- --worker.total_memory_in_bytes=163840000
+          ./build/nes-systests/systest/systest -b -g benchmark -- --worker.total_memory_in_bytes=256MiB
           python3 ./scripts/benchmarking/benchmark.py --systest

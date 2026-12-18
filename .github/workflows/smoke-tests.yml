@@ -30,13 +30,12 @@ jobs:
     name: "Build and test"
     container:
       image: nebulastream/nes-ci:${{ inputs.dev_image_tag }}-${{ matrix.stdlib }}-${{ matrix.sanitizer }}
-      credentials:
-        username: ${{ secrets.DOCKER_USER_NAME }}
-        password: ${{ secrets.DOCKER_PULL_SECRET }}
+      credentials: ${{ secrets.DOCKER_PULL_SECRET != '' && fromJSON(format('{{"username":{0},"password":{1}}}', toJSON(secrets.DOCKER_USER_NAME), toJSON(secrets.DOCKER_PULL_SECRET))) || fromJSON('{}') }}
       env:
         MOLD_JOBS: 1
         SCCACHE_BUCKET: ${{ secrets.SCCACHE_CACHE_BUCKET }}
         SCCACHE_ENDPOINT: ${{ secrets.SCCACHE_CACHE_ENDPOINT }}
+        SCCACHE_WEBDAV_ENDPOINT: ${{ secrets.SCCACHE_CACHE_BUCKET == '' && 'https://ccache.lazer.lu' || '' }}
         SCCACHE_REGION: auto
         SCCACHE_S3_USE_SSL: "true"
         AWS_ACCESS_KEY_ID: ${{ secrets.SCCACHE_CACHE_ACCESS_KEY }}

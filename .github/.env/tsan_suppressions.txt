@@ -24,3 +24,9 @@ race:__assoc_sub_state
 # epoll returns an event for that socket.
 # TSan reports the initialization and that read as a race.
 race:tokio::runtime::io::registration_set::RegistrationSet*allocate
+# Suppress the reports on SQLite's WAL index header (the coordinator's database, through sqlx).
+# The writer updates the header's two copies around a memory barrier, and readers copy both without a lock, compare
+# them and the checksum, and retry under the lock if they differ (a seqlock). The race is deliberate and guarded.
+# TSan sees it only when SQLite's C code is instrumented.
+race:walIndexWriteHdr
+race:walIndexTryHdr

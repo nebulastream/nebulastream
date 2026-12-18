@@ -9,6 +9,11 @@ ARG MOLD_VERSION=2.41.0
 ARG CMAKE_VERSION=4.3.3-0kitware1ubuntu26.04.1
 ENV LLVM_TOOLCHAIN_VERSION=${LLVM_TOOLCHAIN_VERSION}
 
+# One interruption of the Ubuntu archive fails every image build that runs at that moment.
+# apt retries a failed download 10 times instead of 3, waiting from 1 s up to 30 s, which covers about 3 minutes instead of 7 s.
+# The images built from this one keep the setting.
+RUN echo 'Acquire::Retries "10";' > /etc/apt/apt.conf.d/80-retries
+
 RUN apt update -y && apt install \
     wget \
     zip \
@@ -42,7 +47,9 @@ RUN curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /et
     && apt clean && rm -rf /var/lib/apt/lists/*
 
 # install recent version of the mold linker
-RUN wget https://github.com/rui314/mold/releases/download/v${MOLD_VERSION}/mold-${MOLD_VERSION}-$(uname -m)-linux.tar.gz \
+# GitHub sometimes rejects the download link of a release asset (HTTP 618, `jwt:expired`), and a retry gets a new link.
+# wget and plain `--retry` do not retry an unknown status, so this needs curl's `--retry-all-errors`.
+RUN curl -fsSLO --retry 5 --retry-all-errors https://github.com/rui314/mold/releases/download/v${MOLD_VERSION}/mold-${MOLD_VERSION}-$(uname -m)-linux.tar.gz \
     && tar -xf mold-${MOLD_VERSION}-$(uname -m)-linux.tar.gz \
     && cp -r mold-${MOLD_VERSION}-$(uname -m)-linux/* /usr \
     && rm -rf mold-${MOLD_VERSION}-$(uname -m)-linux mold-${MOLD_VERSION}-$(uname -m)-linux.tar.gz \

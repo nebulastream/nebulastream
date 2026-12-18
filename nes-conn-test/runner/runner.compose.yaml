@@ -19,8 +19,9 @@ services:
     # Files written under the mount belong to the caller.
     user: "${CONNTEST_HOST_UID}:${CONNTEST_HOST_GID}"
     volumes:
-      # The repo is mounted at the path that the build was configured against, so the harness's compiled-in paths resolve.
+      # The repo is mounted at the path that the runner's caller sees, the harness binary apart from it (from any directory).
       - ${HOST_NEBULASTREAM_ROOT}:${CONNTEST_CONTAINER_REPO}
+      - ${CONNTEST_HARNESS}:${CONNTEST_CONTAINER_HARNESS}:ro
     working_dir: ${CONNTEST_CONTAINER_REPO}/nes-conn-test/runner
     environment:
       # uv keeps its cache inside the container, apart from the mounted repo.

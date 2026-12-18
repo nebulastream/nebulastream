@@ -1,8 +1,9 @@
 name: Setup sccache
 description: |
   Configures sccache environment variables. When S3 credentials are provided,
-  uses S3-compatible remote caching. Otherwise falls back to local disk cache,
-  which is useful for fork PRs where secrets aren't available.
+  uses S3-compatible remote caching. Otherwise reads the same cache through its
+  public read-only endpoint, which is useful for fork PRs where secrets aren't available.
+  Without a public endpoint, falls back to local disk cache.
   sccache must already be installed in the container image.
 inputs:
   bucket:
@@ -21,6 +22,10 @@ inputs:
     description: 'S3 secret access key'
     required: false
     default: ''
+  public_endpoint:
+    description: 'Public read-only URL of the cache bucket, used via WebDAV when S3 credentials are missing'
+    required: false
+    default: 'https://ccache.lazer.lu'
   region:
     description: 'S3 region'
     required: false
@@ -44,6 +49,7 @@ runs:
         IN_ACCESS_KEY: ${{ inputs.access_key }}
         IN_SECRET_KEY: ${{ inputs.secret_key }}
         IN_REGION: ${{ inputs.region }}
+        IN_PUBLIC_ENDPOINT: ${{ inputs.public_endpoint }}
         IN_LOCAL_SIZE: ${{ inputs.local_cache_size }}
         IN_LOCAL_DIR: ${{ inputs.local_cache_dir }}
       run: |
@@ -65,6 +71,11 @@ runs:
             echo "AWS_ACCESS_KEY_ID=$IN_ACCESS_KEY"
             echo "AWS_SECRET_ACCESS_KEY=$IN_SECRET_KEY"
           } >> "$GITHUB_ENV"
+        elif [[ -n "$IN_PUBLIC_ENDPOINT" ]]; then
+          # sccache reads with plain GET requests over WebDAV, with the same key layout as the S3 backend.
+          # Writes are rejected; sccache counts them as cache write errors and the compile continues.
+          echo "::notice::sccache configured for read-only remote cache ($IN_PUBLIC_ENDPOINT) — remote credentials not provided"
+          echo "SCCACHE_WEBDAV_ENDPOINT=$IN_PUBLIC_ENDPOINT" >> "$GITHUB_ENV"
         else
           # Pick a cache dir. Default to a stable path under RUNNER_TEMP so it
           # survives across steps within a job but doesn't pollute the workspace.

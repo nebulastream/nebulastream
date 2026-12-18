@@ -14,6 +14,7 @@
 
 #include <Operators/ProjectionLogicalOperator.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <functional>
@@ -46,6 +47,7 @@
 #include <Schema/SchemaFwd.hpp>
 #include <Serialization/LogicalFunctionReflection.hpp>
 #include <Traits/Trait.hpp>
+#include <Traits/TraitSet.hpp>
 #include <Util/DynamicBase.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/PlanRenderer.hpp>
@@ -147,7 +149,12 @@ std::unordered_map<Field, std::unordered_set<Field>> ProjectionLogicalOperator::
 
 bool ProjectionLogicalOperator::operator==(const ProjectionLogicalOperator& rhs) const
 {
-    return projections == rhs.projections && outputSchema == rhs.outputSchema && traitSet == rhs.traitSet;
+    return std::ranges::equal(
+               projections,
+               rhs.projections,
+               [](const UnboundProjection& lhsProj, const UnboundProjection& rhsProj)
+               { return lhsProj.first == rhsProj.first && StructuralFunctionEqual{}(lhsProj.second, rhsProj.second); })
+        && outputSchema == rhs.outputSchema && traitSet == rhs.traitSet;
 };
 
 std::string ProjectionLogicalOperator::explain(ExplainVerbosity verbosity, OperatorId id) const
@@ -199,11 +206,12 @@ void ProjectionLogicalOperator::inferLocalSchema()
 {
     PRECONDITION(child.has_value(), "Child not set when calling schema inference");
     auto inputSchema = child->getOutputSchema();
+    TypeInferenceContext context{inputSchema};
     projections = projections
         | std::views::transform(
-                      [&inputSchema](const UnboundProjection& projection)
+                      [&context](const UnboundProjection& projection)
                       {
-                          auto inferredFunction = projection.second.withInferredDataType(inputSchema);
+                          auto inferredFunction = context.inferType(projection.second);
                           return UnboundProjection{projection.first, inferredFunction};
                       })
         | std::ranges::to<std::vector>();
@@ -324,32 +332,30 @@ Reflected Reflector<TypedLogicalOperator<ProjectionLogicalOperator>>::operator()
         | std::views::transform([](const auto& projection) { return std::pair{projection.first.getLastName(), projection.second}; })
         | std::ranges::to<std::vector>();
     return context.reflect(
-        detail::ReflectedProjectionLogicalOperator{.operatorId = op.getId(), .asterisk = op->hasAsterisk(), .projections = projections});
-}
-
-Unreflector<TypedLogicalOperator<ProjectionLogicalOperator>>::Unreflector(ContextType operatorMapping) : plan(std::move(operatorMapping))
-{
+        detail::ReflectedProjectionLogicalOperator{.child = op->getChild(), .asterisk = op->hasAsterisk(), .projections = projections});
 }
 
 TypedLogicalOperator<ProjectionLogicalOperator>
 Unreflector<TypedLogicalOperator<ProjectionLogicalOperator>>::operator()(const Reflected& reflected, const ReflectionContext& context) const
 {
-    auto [id, asterisk, projections] = context.unreflect<detail::ReflectedProjectionLogicalOperator>(reflected);
-    auto children = plan->getChildrenFor(id, context);
-    if (children.size() != 1)
-    {
-        throw CannotDeserialize("ProjectionLogicalOperator must have exactly one child, but got {}", children.size());
-    }
-
-    return ProjectionLogicalOperator::create(children.at(0), std::move(projections), ProjectionLogicalOperator::Asterisk(asterisk));
+    auto [child, asterisk, projections] = context.unreflect<detail::ReflectedProjectionLogicalOperator>(reflected);
+    return ProjectionLogicalOperator::create(std::move(child), std::move(projections), ProjectionLogicalOperator::Asterisk(asterisk));
 }
 
 }
 
 std::size_t std::hash<NES::ProjectionLogicalOperator>::operator()(const NES::ProjectionLogicalOperator& projectionOperator) const noexcept
 {
+    struct StructuralProjectionHasher
+    {
+        std::size_t operator()(const NES::ProjectionLogicalOperator::UnboundProjection& projection) const noexcept
+        {
+            return folly::hash::hash_combine(projection.first, NES::StructuralFunctionHash{}(projection.second));
+        }
+    };
+
     /// NOLINTBEGIN(readability-magic-numbers)
     return folly::hash::commutative_hash_combine_range_generic(
-        13, folly::hash::StdHasher{}, projectionOperator.projections.begin(), projectionOperator.projections.end());
+        13, StructuralProjectionHasher{}, projectionOperator.projections.begin(), projectionOperator.projections.end());
     /// NOLINTEND(readability-magic-numbers)
 }

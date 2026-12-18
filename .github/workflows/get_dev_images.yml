@@ -139,12 +139,22 @@ jobs:
           password: ${{ secrets.DOCKER_SECRET }}
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
-      - uses: docker/build-push-action@v7
-        with:
+      # A build downloads from Docker Hub, the Ubuntu archive and GitHub, and the action does not retry a failed download.
+      # So each build runs a second time if the first attempt failed, and the job still fails if both do.
+      # The builder keeps the layers of the first attempt, so the second one repeats only the step that failed.
+      - name: Build Runtime Base Image
+        id: runtime-base-image
+        continue-on-error: true
+        uses: docker/build-push-action@v7
+        with: &runtime-base-image
           push: true
           tags: nebulastream/nes-runtime-base:${{ needs.detect-dependency-changes.outputs.tag }}-${{ matrix.arch }}
           context: .
           file: docker/runtime/RuntimeBase.dockerfile
+      - name: Retry the Runtime Base Image build
+        if: steps.runtime-base-image.outcome == 'failure'
+        uses: docker/build-push-action@v7
+        with: *runtime-base-image
 
   build-dev-images:
     # We run the docker image build on separate machines and combine them into a single
@@ -182,16 +192,27 @@ jobs:
           password: ${{ secrets.DOCKER_SECRET }}
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
+      # A build downloads from Docker Hub, the Ubuntu archive and GitHub, and the action does not retry a failed download.
+      # So each build runs a second time if the first attempt failed, and the job still fails if both do.
+      # The builder keeps the layers of the first attempt, so the second one repeats only the step that failed.
       - name: Build Base Image
+        id: base-image
+        continue-on-error: true
         uses: docker/build-push-action@v7
-        with:
+        with: &base-image
           push: true
           tags: nebulastream/nes-development-base:${{ needs.detect-dependency-changes.outputs.tag }}-${{matrix.arch}}
           context: .
           file: docker/dependency/Base.dockerfile
-      - name: Build Dependency Image
+      - name: Retry the Base Image build
+        if: steps.base-image.outcome == 'failure'
         uses: docker/build-push-action@v7
-        with:
+        with: *base-image
+      - name: Build Dependency Image
+        id: dependency-image
+        continue-on-error: true
+        uses: docker/build-push-action@v7
+        with: &dependency-image
           push: true
           tags: nebulastream/nes-development-dependency:${{ needs.detect-dependency-changes.outputs.tag }}-${{matrix.arch}}-${{matrix.stdlib}}-${{matrix.sanitizer}}
           build-args: |
@@ -209,31 +230,53 @@ jobs:
             VCPKG_CACHE_ENDPOINT=${{secrets.VCPKG_CACHE_ENDPOINT}}
             VCPKG_CACHE_BUCKET=${{secrets.VCPKG_CACHE_BUCKET}}
             VCPKG_CACHE_REGION=${{secrets.VCPKG_CACHE_REGION}}
-      - name: Build Development Image
+      - name: Retry the Dependency Image build
+        if: steps.dependency-image.outcome == 'failure'
         uses: docker/build-push-action@v7
-        with:
+        with: *dependency-image
+      - name: Build Development Image
+        id: development-image
+        continue-on-error: true
+        uses: docker/build-push-action@v7
+        with: &development-image
           push: true
           tags: nebulastream/nes-development:${{ needs.detect-dependency-changes.outputs.tag }}-${{matrix.arch}}-${{matrix.stdlib}}-${{matrix.sanitizer}}
           build-args: TAG=${{ needs.detect-dependency-changes.outputs.tag }}-${{matrix.arch}}-${{matrix.stdlib}}-${{matrix.sanitizer}}
           context: .
           file: docker/dependency/Development.dockerfile
-      - name: Build CI Image
+      - name: Retry the Development Image build
+        if: steps.development-image.outcome == 'failure'
         uses: docker/build-push-action@v7
-        with:
+        with: *development-image
+      - name: Build CI Image
+        id: ci-image
+        continue-on-error: true
+        uses: docker/build-push-action@v7
+        with: &ci-image
           push: true
           tags: nebulastream/nes-ci:${{ needs.detect-dependency-changes.outputs.tag }}-${{matrix.arch}}-${{matrix.stdlib}}-${{matrix.sanitizer}}
           build-args: TAG=${{ needs.detect-dependency-changes.outputs.tag }}-${{matrix.arch}}-${{matrix.stdlib}}-${{matrix.sanitizer}}
           context: .
           file: docker/dependency/DevelopmentCI.dockerfile
+      - name: Retry the CI Image build
+        if: steps.ci-image.outcome == 'failure'
+        uses: docker/build-push-action@v7
+        with: *ci-image
       - name: Build benchmark image
         if: ${{matrix.sanitizer == 'none'}}
+        id: benchmark-image
+        continue-on-error: true
         uses: docker/build-push-action@v7
-        with:
+        with: &benchmark-image
           push: true
           tags: nebulastream/nes-benchmark:${{ needs.detect-dependency-changes.outputs.tag }}-${{matrix.arch}}-${{matrix.stdlib}}
           build-args: TAG=${{ needs.detect-dependency-changes.outputs.tag }}-${{matrix.arch}}-${{matrix.stdlib}}-none
           context: .
           file: docker/dependency/Benchmark.dockerfile
+      - name: Retry the Benchmark image build
+        if: steps.benchmark-image.outcome == 'failure'
+        uses: docker/build-push-action@v7
+        with: *benchmark-image
   merge-dev-images:
     # This Job merges platform specific images into a single multi-platform image
     name: "Merge Dev Images"

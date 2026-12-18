@@ -21,6 +21,7 @@
 #include <Configurations/ConfigLiteral.hpp>
 #include <Configurations/Enums/EnumWrapper.hpp>
 #include <Configurations/InstantiatedConfigValue.hpp>
+#include <Configurations/Validation/ByteAmountValidation.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
@@ -41,6 +42,7 @@ namespace
 /// The largest fixed header, of the paged vector (64 bytes), has to fit into a buffer and a page, with room for a few records behind it.
 /// Whether a record or hash map entry of the query fits is checked when lowering it.
 constexpr uint64_t MINIMUM_BUFFER_SIZE = 256;
+constexpr uint64_t DEFAULT_BUFFER_SIZE = 4096;
 
 /// NOLINTBEGIN(bugprone-throwing-static-initialization)
 const ConfigField<ExecutionMode> EXECUTION_MODE{
@@ -99,23 +101,22 @@ const ConfigField<uint64_t> NUMBER_OF_PARTITIONS{
 /// Eventually we will optimize the tuning of these parameters at runtime or query submission based on data stream characteristics.
 const ConfigField<uint64_t> PAGE_SIZE{
     Identifier::parse("page_size"),
-    "Page size of any other paged data structure",
+    "Page size of any other paged data structure. Accepts a number of bytes or a byte amount with a unit, e.g., 4KiB",
     [](const ConfigLiteral& literal)
     {
-        return tryGetOr<int64_t>(literal, expectedType<uint64_t>())
-            .and_then(narrowConfigValue<int64_t, uint64_t>)
-            .and_then(
-                [](const uint64_t value) -> std::expected<uint64_t, Exception>
+        return ByteAmountValidation{ByteAmountValidation::DecimalUnits::REJECT_DECIMAL}.parse(literal).and_then(
+            [](const uint64_t value) -> std::expected<uint64_t, Exception>
+            {
+                if (value < MINIMUM_BUFFER_SIZE)
                 {
-                    if (value < MINIMUM_BUFFER_SIZE)
-                    {
-                        return std::unexpected{
-                            InvalidConfigParameter("page_size must be at least {} bytes, but is {}", MINIMUM_BUFFER_SIZE, value)};
-                    }
-                    return value;
-                });
+                    return std::unexpected{
+                        InvalidConfigParameter("page_size must be at least {} bytes, but is {}", MINIMUM_BUFFER_SIZE, value)};
+                }
+                return value;
+            });
     },
-    uint64_t{4096}};
+    DEFAULT_BUFFER_SIZE,
+    formatByteAmount(DEFAULT_BUFFER_SIZE)};
 
 const ConfigField<uint64_t> NUMBER_OF_RECORDS_PER_KEY{
     Identifier::parse("number_of_records_per_key"),
@@ -126,23 +127,22 @@ const ConfigField<uint64_t> NUMBER_OF_RECORDS_PER_KEY{
 
 const ConfigField<uint64_t> OPERATOR_BUFFER_SIZE{
     Identifier::parse("operator_buffer_size"),
-    "Buffer size of a operator e.g. during scan",
+    "Buffer size of a operator e.g. during scan. Accepts a number of bytes or a byte amount with a unit, e.g., 4KiB",
     [](const ConfigLiteral& literal)
     {
-        return tryGetOr<int64_t>(literal, expectedType<uint64_t>())
-            .and_then(narrowConfigValue<int64_t, uint64_t>)
-            .and_then(
-                [](const uint64_t value) -> std::expected<uint64_t, Exception>
+        return ByteAmountValidation{ByteAmountValidation::DecimalUnits::REJECT_DECIMAL}.parse(literal).and_then(
+            [](const uint64_t value) -> std::expected<uint64_t, Exception>
+            {
+                if (value < MINIMUM_BUFFER_SIZE)
                 {
-                    if (value < MINIMUM_BUFFER_SIZE)
-                    {
-                        return std::unexpected{InvalidConfigParameter(
-                            "operator_buffer_size must be at least {} bytes, but is {}", MINIMUM_BUFFER_SIZE, value)};
-                    }
-                    return value;
-                });
+                    return std::unexpected{
+                        InvalidConfigParameter("operator_buffer_size must be at least {} bytes, but is {}", MINIMUM_BUFFER_SIZE, value)};
+                }
+                return value;
+            });
     },
-    uint64_t{4096}};
+    DEFAULT_BUFFER_SIZE,
+    formatByteAmount(DEFAULT_BUFFER_SIZE)};
 
 const ConfigField<bool> NAUTILUS_PERF{
     Identifier::parse("nautilus_perf"),

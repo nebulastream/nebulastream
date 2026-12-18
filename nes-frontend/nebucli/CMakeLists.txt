@@ -45,6 +45,7 @@ if (ENABLE_DOCKER_TESTS)
                 env NEBULASTREAM=$<TARGET_FILE:nes-single-node-worker>
                 env NES_TEST_TMP_DIR=${CMAKE_BINARY_DIR}/test-tmp
                 env NES_RUNTIME_BASE_IMAGE=${NES_RUNTIME_BASE_IMAGE}
+                env NES_BATS_LIB=${CMAKE_SOURCE_DIR}/scripts/testing/distributed_bats_lib.bash
                 ${BATS} --jobs 19 ${NEBUCLI_BATS_FLAGS} ${CMAKE_CURRENT_SOURCE_DIR}/tests/distributed.bats
         )
         set_tests_properties(distributed-cli-test PROPERTIES LABELS "DockerCompose" FIXTURES_REQUIRED RuntimeBaseImage)

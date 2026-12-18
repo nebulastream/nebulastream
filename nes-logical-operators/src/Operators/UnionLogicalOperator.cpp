@@ -212,18 +212,13 @@ Schema<Field, Ordered> UnionLogicalOperator::getOrderedOutputSchema(ChildOutputO
 Reflected Reflector<TypedLogicalOperator<UnionLogicalOperator>>::operator()(
     const TypedLogicalOperator<UnionLogicalOperator>& op, const ReflectionContext& context) const
 {
-    return context.reflect(op.getId());
-}
-
-Unreflector<TypedLogicalOperator<UnionLogicalOperator>>::Unreflector(ContextType operatorMapping) : plan(std::move(operatorMapping))
-{
+    return context.reflect(op->getChildren());
 }
 
 TypedLogicalOperator<UnionLogicalOperator>
 Unreflector<TypedLogicalOperator<UnionLogicalOperator>>::operator()(const Reflected& reflected, const ReflectionContext& context) const
 {
-    auto id = context.unreflect<OperatorId>(reflected);
-    return UnionLogicalOperator::create(plan->getChildrenFor(id, context));
+    return UnionLogicalOperator::create(context.unreflect<std::vector<LogicalOperator>>(reflected));
 }
 }
 

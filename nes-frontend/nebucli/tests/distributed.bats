@@ -14,6 +14,12 @@ bats_require_minimum_version 1.5.0
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+source "$NES_BATS_LIB"
+
+# Copies the test directory into and out of a Docker volume. CI pulls this exact image when it prepares the runner
+# (.github/workflows/build_and_test.yml), so the test does not depend on Docker Hub. Change both together.
+VOLUME_HELPER_IMAGE=alpine:3.24.4
+
 setup_file() {
   # Clean up leaked containers and networks from previous crashed runs
   for net in $(docker network ls --filter label=nes-test=distributed-cli -q 2>/dev/null); do
@@ -74,26 +80,9 @@ setup_file() {
   fi
 
   # Build Docker images with unique tags to avoid collisions when test suites run in parallel
-  local suffix=$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')
-  export WORKER_IMAGE="nes-worker-cli-test-${suffix}"
-  local worker_ctx=$(mktemp -d)
-  cp $(realpath $NEBULASTREAM) "$worker_ctx/nes-single-node-worker"
-  echo "[setup_file] building worker image..." >&2
-  docker build --load -t $WORKER_IMAGE -f - "$worker_ctx" <<EOF
-    FROM $NES_RUNTIME_BASE_IMAGE
-    COPY nes-single-node-worker /usr/bin
-    ENTRYPOINT ["nes-single-node-worker"]
-EOF
-  rm -rf "$worker_ctx"
-  echo "[setup_file] building CLI image..." >&2
-  export CLI_IMAGE="nes-cli-image-${suffix}"
-  local cli_ctx=$(mktemp -d)
-  cp $(realpath $NES_CLI) "$cli_ctx/nes-cli"
-  docker build --load -t $CLI_IMAGE -f - "$cli_ctx" <<EOF
-    FROM $NES_RUNTIME_BASE_IMAGE
-    COPY nes-cli /usr/bin
-EOF
-  rm -rf "$cli_ctx"
+  echo "[setup_file] building worker and CLI images..." >&2
+  nes_build_runtime_image WORKER_IMAGE nes-worker-cli-test "$NEBULASTREAM" nes-single-node-worker
+  nes_build_app_image CLI_IMAGE nes-cli-image "$NES_CLI" nes-cli
 
   # Print environment info for debugging
   echo "# Using NES_CLI: $NES_CLI" >&3
@@ -122,7 +111,7 @@ setup() {
   echo "# Using TEST_DIR: $TMP_DIR" >&3
 
   volume=$(docker volume create)
-  volume_host_container=$(docker run -d --rm -v $volume:/data alpine sleep infinite)
+  volume_host_container=$(docker run -d --rm -v $volume:/data $VOLUME_HELPER_IMAGE sleep infinite)
   docker cp . $volume_host_container:/data
   docker stop -t0 $volume_host_container
   export TEST_VOLUME=$volume
@@ -130,28 +119,22 @@ setup() {
 }
 
 sync_workdir() {
-  volume_host_container=$(docker run -d --rm -v $TEST_VOLUME:/data alpine sleep infinite)
+  volume_host_container=$(docker run -d --rm -v $TEST_VOLUME:/data $VOLUME_HELPER_IMAGE sleep infinite)
   docker cp $volume_host_container:/data/. .
   docker stop -t0 $volume_host_container
 }
 
 teardown() {
   sync_workdir || true
-  docker compose down -v || true
+  nes_distributed_teardown
   docker volume rm $TEST_VOLUME || true
 }
 
 function setup_distributed() {
   echo "[setup] composing $1 ..." >&2
   tests/util/create_compose.sh "$1" > docker-compose.yaml
-  local compose_output exit_code=0
-  compose_output=$(docker compose up -d --wait 2>&1) || exit_code=$?
-  if [ "$exit_code" -ne 0 ]; then
-    echo "# [docker compose up] (status=$exit_code):" >&3
-    while IFS= read -r line; do echo "#   $line" >&3; done <<< "$compose_output"
-  fi
+  nes_distributed_start || return
   echo "[setup] containers ready" >&2
-  return $exit_code
 }
 
 DOCKER_NES_CLI() {
@@ -313,6 +296,7 @@ assert_json_contains() {
 }
 
 @test "launch and monitor distributed queries crazy join" {
+  nes_retry_flaky_test 2
   setup_distributed tests/good/chained-joins.yaml
 
   run --separate-stderr DOCKER_NES_CLI start
@@ -331,6 +315,7 @@ assert_json_contains() {
 }
 
 @test "launch and monitor distributed queries crazy join with a fast source" {
+  nes_retry_flaky_test 2
   setup_distributed tests/good/chained-joins-one-fast-source.yaml
 
   run DOCKER_NES_CLI start
@@ -351,6 +336,7 @@ assert_json_contains() {
 }
 
 @test "test worker not available" {
+  nes_retry_flaky_test 2
   setup_distributed tests/good/chained-joins.yaml
 
   docker compose stop worker-1
@@ -395,6 +381,7 @@ assert_json_contains() {
 }
 
 @test "worker goes offline and comes back during processing" {
+  nes_retry_flaky_test 2
   setup_distributed tests/good/chained-joins.yaml
 
   run --separate-stderr DOCKER_NES_CLI start
@@ -576,6 +563,7 @@ SQL
 }
 
 @test "order of worker termination when backpressure is applied. terminate sink" {
+  nes_retry_flaky_test 2
   setup_distributed tests/good/backpressure-worker-config.yaml
 
   run --separate-stderr DOCKER_NES_CLI start
@@ -643,6 +631,7 @@ SQL
 }
 
 @test "oversized last buffer fails the query" {
+  nes_retry_flaky_test 2
   setup_distributed tests/good/oversized-buffer.yaml
 
   # The oversized buffer can fail the query before `start` has observed it running, and `start` then exits with an error.

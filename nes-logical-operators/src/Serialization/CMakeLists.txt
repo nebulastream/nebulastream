@@ -12,7 +12,7 @@
 
 add_source_files(nes-logical-operators
         QueryPlanSerializationUtil.cpp
-        ReflectedOperator.cpp
+        LogicalOperatorReflection.cpp
         LogicalFunctionReflection.cpp
         WindowAggregationLogicalFunctionReflection.cpp
 )

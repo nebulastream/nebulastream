@@ -10,9 +10,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""The ``--build-dir`` option and the fixtures that the runner's tests and the conformance battery share.
+"""The ``--harness`` option and the fixtures that the runner's tests and the conformance battery share.
 
-Without ``--build-dir``, tests that need the harness are skipped, so the pure Python tests still run.
+Without ``--harness``, tests that need the harness are skipped, so the pure Python tests still run.
 
 With it, a missing harness binary fails, so a ctest run cannot pass by skipping everything.
 """
@@ -26,11 +26,11 @@ import pytest
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
-        "--build-dir",
+        "--harness",
         action="store",
         default=None,
-        metavar="DIR",
-        help="CMake build dir holding nes-conn-test/conntest-harness",
+        metavar="FILE",
+        help="the conntest-harness binary",
     )
 
 
@@ -41,10 +41,10 @@ def repo_root() -> Path:
 
 @pytest.fixture(scope="session")
 def harness_binary(request: pytest.FixtureRequest) -> Path:
-    build_dir = request.config.getoption("--build-dir")
-    if build_dir is None:
-        pytest.skip("no --build-dir given")
-    binary = Path(build_dir) / "nes-conn-test" / "conntest-harness"
+    harness = request.config.getoption("--harness")
+    if harness is None:
+        pytest.skip("no --harness given")
+    binary = Path(harness)
     if not binary.is_file():
         pytest.fail(f"conntest-harness not built at {binary}; build the conntest-harness target")
     return binary

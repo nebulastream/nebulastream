@@ -32,7 +32,6 @@
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Serialization/LogicalOperatorReflection.hpp>
-#include <Serialization/ReflectedOperator.hpp>
 #include <Traits/Trait.hpp>
 #include <Traits/TraitSet.hpp>
 #include <Util/PlanRenderer.hpp>
@@ -96,7 +95,7 @@ namespace detail
 {
 struct ReflectedEventTimeWatermarkAssignerLogicalOperator
 {
-    OperatorId operatorId{OperatorId::INVALID};
+    LogicalOperator child;
     LogicalFunction onField;
     Windowing::TimeUnit timeUnit;
 };
@@ -111,9 +110,6 @@ struct Reflector<TypedLogicalOperator<EventTimeWatermarkAssignerLogicalOperator>
 template <>
 struct Unreflector<TypedLogicalOperator<EventTimeWatermarkAssignerLogicalOperator>>
 {
-    using ContextType = std::shared_ptr<ReflectedPlan>;
-    ContextType plan;
-    explicit Unreflector(ContextType operatorMapping);
     TypedLogicalOperator<EventTimeWatermarkAssignerLogicalOperator>
     operator()(const Reflected& reflected, const ReflectionContext& context) const;
 };
