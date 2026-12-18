@@ -31,18 +31,6 @@ struct WorkerNetworkConfiguration
 {
     static Schema<QualifiedErasedConfigField, Ordered> getConfigSchema();
 
-    WorkerNetworkConfiguration() = delete;
-
-    WorkerNetworkConfiguration(
-        uint32_t senderQueueSize, uint32_t maxPendingAcks, uint32_t receiverQueueSize, uint32_t senderIOThreads, uint32_t receiverIOThreads)
-        : senderQueueSize(senderQueueSize)
-        , maxPendingAcks(maxPendingAcks)
-        , receiverQueueSize(receiverQueueSize)
-        , senderIOThreads(senderIOThreads)
-        , receiverIOThreads(receiverIOThreads)
-    {
-    }
-
     uint32_t senderQueueSize;
     uint32_t maxPendingAcks;
     uint32_t receiverQueueSize;
