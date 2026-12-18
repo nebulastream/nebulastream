@@ -73,7 +73,8 @@ const ConfigField<bool> NAUTILUS_INLINING{
 const ConfigField<uint64_t> NUMBER_OF_PARTITIONS{
     Identifier::parse("number_of_partitions"),
     "Number of buckets in a hash table. Fixed at query-compilation time and never grown: the hash maps do not rehash, so too low "
-    "a value lengthens the chains, while too high a one costs a chain pointer per hash map, worker thread and slice.",
+    "a value lengthens the chains, while too high a one costs a chain pointer per hash map, worker thread and slice. The default "
+    "keeps a hash map with its BloomFilter in one buffer of the default operator_buffer_size.",
     [](const ConfigLiteral& literal)
     {
         return tryGetOr<int64_t>(literal, expectedType<uint64_t>())
@@ -88,7 +89,7 @@ const ConfigField<uint64_t> NUMBER_OF_PARTITIONS{
                     return value;
                 });
     },
-    uint64_t{1024}};
+    uint64_t{128}};
 
 /// Pages are pooled only when equal to OPERATOR_BUFFER_SIZE; otherwise they are unpooled
 /// If pages tend to hold only a few elements (wasting space), lower both values together, keeping them equal.

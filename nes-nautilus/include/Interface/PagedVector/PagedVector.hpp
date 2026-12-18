@@ -152,6 +152,20 @@ public:
         return ChildBufferIndex{static_cast<uint32_t>(header().firstPageChildIndex + pageIndex)};
     }
 
+    /// @brief Records that are stored one after the other in the main buffer or in one page.
+    struct RecordSpan
+    {
+        int8_t* firstRecord;
+        uint64_t numberOfRecords;
+    };
+
+    /// @brief The record at position `recordIndex` and the records behind it in the main buffer or page that stores it.
+    [[nodiscard]] RecordSpan locateRecords(uint64_t recordIndex) const;
+    /// @brief Makes room for one more record, counts it and returns its address.
+    /// Appends a page if the last one is full.
+    /// The caller writes the record to the address. This is the runtime counterpart of PagedVectorRef::pushBack for records without var sized data.
+    [[nodiscard]] int8_t* reserveRecordSlot(AbstractBufferProvider* bufferProvider);
+
     /// @brief The address of the record at `indexInPage` in `page`, which is either one of the pages or the main buffer.
     [[nodiscard]] int8_t* getRecordAddress(const TupleBuffer& page, const uint64_t indexInPage) const
     {

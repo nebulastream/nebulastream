@@ -271,6 +271,45 @@ uint64_t PagedVector::getCumulativeSum(const uint64_t pageIndex) const
     return withPage(pageIndex, [](const Page page) { return page.getCumulativeSum(); });
 }
 
+PagedVector::RecordSpan PagedVector::locateRecords(const uint64_t recordIndex) const
+{
+    const auto totalNumberOfRecords = getTotalNumberOfRecords();
+    PRECONDITION(recordIndex < totalNumberOfRecords, "Paged Vector out of bounds");
+    const auto inlineCapacity = getInlineCapacity();
+    if (recordIndex < inlineCapacity)
+    {
+        return {
+            .firstRecord = getRecordAddress(*buffer, recordIndex),
+            .numberOfRecords = std::min(totalNumberOfRecords, inlineCapacity) - recordIndex};
+    }
+    const auto pageIndex = getPageIndex(recordIndex);
+    const uint64_t recordsInFrontOfPage = pageIndex > 0 ? getCumulativeSum(pageIndex - 1) : 0;
+    const auto indexInPage = recordIndex - inlineCapacity - recordsInFrontOfPage;
+    return buffer->withChildBuffer(
+        getPageChildIndex(pageIndex),
+        [&](const TupleBufferView page) -> RecordSpan
+        {
+            auto* const records = page.getAvailableMemoryArea<>().subspan(Page::getHeaderSize()).data();
+            /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-bounds-pointer-arithmetic)
+            return {
+                .firstRecord = reinterpret_cast<int8_t*>(records) + (getTupleSize() * indexInPage),
+                .numberOfRecords = page.getNumberOfTuples() - indexInPage};
+        });
+}
+
+int8_t* PagedVector::reserveRecordSlot(AbstractBufferProvider* bufferProvider)
+{
+    appendPageIfFull(bufferProvider);
+    const auto total = getTotalNumberOfRecords();
+    const auto inlineCapacity = getInlineCapacity();
+    /// The record goes to the main buffer while it has space, and to the last page after that
+    auto page = total < inlineCapacity ? *buffer : buffer->loadChildBuffer(getPageChildIndex(getNumberOfPages() - 1));
+    auto* const address = getRecordAddress(page, total < inlineCapacity ? total : (total - inlineCapacity) % getPageCapacity());
+    page.setNumberOfTuples(page.getNumberOfTuples() + 1);
+    incrementNumberOfRecords();
+    return address;
+}
+
 bool PagedVector::isEmpty() const
 {
     return getTotalNumberOfRecords() == 0;
