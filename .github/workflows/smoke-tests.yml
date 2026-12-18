@@ -40,12 +40,11 @@ jobs:
         SCCACHE_S3_USE_SSL: "true"
         AWS_ACCESS_KEY_ID: ${{ secrets.SCCACHE_CACHE_ACCESS_KEY }}
         AWS_SECRET_ACCESS_KEY: ${{ secrets.SCCACHE_CACHE_SECRET_KEY }}
-      # TODO #401 Investigate rootless docker containers
+      # Root in a container of the runner's rootless Docker daemon is the runner user on the host.
+      # The image's own user maps to a subordinate UID that cannot write the workspace.
       options: --user root
-      volumes:
-        - /var/run/docker.sock:/var/run/docker.sock
     timeout-minutes: 40
-    runs-on: [ self-hosted, linux, Build, "${{matrix.arch}}" ]
+    runs-on: [ self-hosted, linux, rootless, "${{matrix.arch}}" ]
     strategy:
       fail-fast: false
       matrix:

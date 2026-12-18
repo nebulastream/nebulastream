@@ -18,7 +18,7 @@ on:
 
 jobs:
   repo-metrics-report:
-    runs-on: [ self-hosted, linux, Build, x64]
+    runs-on: [ self-hosted, linux, rootless, x64]
     env:
       GH_TOKEN: ${{ github.token }}
     steps:

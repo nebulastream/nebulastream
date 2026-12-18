@@ -18,9 +18,10 @@ on:
 jobs:
   clang-tidy-full:
     # Due to limited ARM server capacity we only run on x64
-    runs-on: [ self-hosted, linux, Build, x64 ]
+    runs-on: [ self-hosted, linux, rootless, x64 ]
     container:
-      # TODO #401 Investigate rootless docker containers
+      # Root in a container of the runner's rootless Docker daemon is the runner user on the host.
+      # The image's own user maps to a subordinate UID that cannot write the workspace.
       options: --user root
       image: nebulastream/nes-ci:${{ inputs.dev_image_tag }}
       credentials:

@@ -40,7 +40,7 @@ jobs:
   build-and-test-linux:
     name: "Run large scale tests on ${{matrix.arch}} with ${{matrix.stdlib}} in ${{ matrix.build_type }}"
     timeout-minutes: 40
-    runs-on: [ self-hosted, linux, Build, "${{matrix.arch}}" ]
+    runs-on: [ self-hosted, linux, rootless, "${{matrix.arch}}" ]
     strategy:
       fail-fast: false
       matrix:
@@ -111,7 +111,7 @@ jobs:
   systest-remote-test:
     name: "Run systest remote test on ${{matrix.arch}} with ${{matrix.stdlib}}"
     timeout-minutes: 40
-    runs-on: [ self-hosted, linux, Build, "${{matrix.arch}}", large-memory ]
+    runs-on: [ self-hosted, linux, rootless, "${{matrix.arch}}", large-memory ]
     strategy:
       fail-fast: false
       matrix:
