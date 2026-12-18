@@ -118,7 +118,7 @@ impl From<NetworkAddr> for Value {
 
 impl TryGetable for NetworkAddr {
     fn try_get_by<I: ColIdx>(res: &QueryResult, index: I) -> Result<Self, TryGetError> {
-        let s: String = res.try_get_by(index)?;
+        let s: String = res.try_get_by_nullable(index)?;
         s.parse()
             .map_err(|e| TryGetError::DbErr(DbErr::Custom(format!("Parse error: {}", e))))
     }

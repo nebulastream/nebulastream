@@ -1,5 +1,5 @@
-CREATE WORKER sink_node SET ('sink-node:8080' AS HOST, 'sink-node:9090' AS DATA);
-CREATE WORKER source_node SET ('source-node:8080' AS HOST, 'source-node:9090' AS DATA, 'sink_node' AS "DOWNSTREAM", 2 AS "MAX_OPERATORS");
+CREATE WORKER sink_node SET ('sink-node:9090' AS DATA);
+CREATE WORKER source_node SET ('source-node:9090' AS DATA, 'sink_node' AS "DOWNSTREAM", 2 AS "MAX_OPERATORS");
 
 
 CREATE LOGICAL SOURCE stream(id UINT64 NOT NULL, value UINT64 NOT NULL, timestamp UINT64 NOT NULL);

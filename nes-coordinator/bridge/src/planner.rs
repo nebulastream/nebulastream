@@ -51,7 +51,7 @@ pub(crate) mod ffi {
         type PlannerBridge;
         fn plan(
             self: &PlannerBridge,
-            cx: &PlanningTransaction,
+            txn: &PlanningTransaction,
             sql: &str,
         ) -> Result<PlannedStatement>;
     }
@@ -59,7 +59,7 @@ pub(crate) mod ffi {
     impl UniquePtr<PlannerBridge> {}
 }
 
-// SAFETY: The C++ handle owns immutable settings and no thread-affine state.
+// SAFETY: The settings are fixed before sharing the handle, which owns no thread-affine state.
 // Each plan call uses its own planner and catalog transaction.
 unsafe impl Send for ffi::PlannerBridge {}
 unsafe impl Sync for ffi::PlannerBridge {}

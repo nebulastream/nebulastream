@@ -684,7 +684,7 @@ mod tests {
     fn drop_worker_without_a_match_keeps_the_columns() {
         let worker = worker::Model {
             name: "W1".parse().unwrap(),
-            host_addr: "localhost:8080".parse().unwrap(),
+            host_addr: Some("localhost:8080".parse().unwrap()),
             data_addr: "localhost:9090".parse().unwrap(),
             max_operators: None,
             config: json!({}),

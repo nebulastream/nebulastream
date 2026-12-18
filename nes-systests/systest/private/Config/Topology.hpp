@@ -30,8 +30,8 @@ namespace NES
 struct TopologyWorker
 {
     Identifier name;
-    /// The coordinator sends commands to this address.
-    std::string host;
+    /// Only remote workers need a control address.
+    std::optional<std::string> host;
     /// Other workers send data to this address.
     std::string dataAddress;
     /// The worker accepts at most this many operators, and any number if not set.

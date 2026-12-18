@@ -15,17 +15,14 @@
 #include <PlannerBridge.hpp>
 
 #include <memory>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
 
-#include <Identifiers/Identifiers.hpp>
 #include <Serialization/QueryPlanSerializationUtil.hpp>
 #include <Util/Reflection.hpp>
 #include <nes-coordinator-bridge/catalog.h>
-#include <nes-coordinator-bridge/coordinator.h>
 #include <nes-coordinator-bridge/planner.h>
 #include <rfl/json/write.hpp>
 #include <rust/cxx.h>
@@ -35,11 +32,10 @@
 
 namespace NES::Bridge
 {
-PlannedStatement PlannerBridge::plan(const PlanningTransaction& cx, const rust::Str sql) const
+PlannedStatement PlannerBridge::plan(const PlanningTransaction& txn, const rust::Str sql) const
 {
-    const auto defaultWorker = mode == WorkerMode::Embedded ? std::optional{Host{std::string{embedded_worker_name()}}} : std::nullopt;
     const auto [statement, globalPlan, fragments]
-        = SqlPlanner{std::make_shared<CatalogBridge>(cx), config, defaultWorker}.plan(std::string_view{sql});
+        = SqlPlanner{std::make_shared<CatalogBridge>(txn), config, defaultWorker}.plan(std::string_view{sql});
 
     rust::Vec<PlannedQueryFragment> serializedFragments;
     for (const auto& [host, plan, numOperators] : fragments)

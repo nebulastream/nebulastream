@@ -43,6 +43,7 @@
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 #include <nes-coordinator-bridge/coordinator.h>
+#include <nes-coordinator-bridge/planner.h>
 #include <rfl/json/read.hpp>
 #include <rfl/json/write.hpp>
 #include <rust/cxx.h>
@@ -129,14 +130,14 @@ Schema<LiteralConfigValue, Ordered> parseOptions(const rust::Str optionsJson)
     return createConfigLiteralSchema(std::move(literals));
 }
 
-std::unique_ptr<PlannerBridge> make_planner(const rust::Str optionsJson, const WorkerMode mode)
+std::unique_ptr<PlannerBridge> make_planner(const rust::Str optionsJson)
 {
     auto config = resolveConfiguration<QueryOptimizerConfiguration>(parseOptions(optionsJson));
     if (!config)
     {
         throw InvalidConfigParameter("{}", config.error());
     }
-    return std::make_unique<PlannerBridge>(std::move(*config), mode);
+    return std::make_unique<PlannerBridge>(std::move(*config));
 }
 
 ResolvedSourceConfig resolve_setup_source(rust::Str sourceType, rust::Str worker, rust::Str sourceConfig, rust::Str parserConfig)

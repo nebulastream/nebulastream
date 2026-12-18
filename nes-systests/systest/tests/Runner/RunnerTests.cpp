@@ -22,6 +22,7 @@
 #include <variant>
 #include <vector>
 
+#include <fmt/format.h>
 #include <gtest/gtest.h>
 #include <nes-coordinator-bridge/coordinator.h>
 #include <rust/cxx.h>
@@ -124,24 +125,30 @@ TEST_F(RunnerTest, RunsTwoTestFilesConcurrently)
 
 TEST_F(RunnerTest, StopsQueryPastTimeout)
 {
+    const auto [sourceWorker, sinkWorker] = choosePlacement(Testing::singleWorkerTopology());
     RunnableTestFile runnable;
     runnable.name = "Endless";
     runnable.setupStatements.emplace_back(
         SetupStatement{.sql = "CREATE LOGICAL SOURCE endless(id UINT64 NOT NULL)", .inlineData = std::nullopt});
     runnable.setupStatements.emplace_back(
         SetupStatement{
-            .sql = R"(CREATE PHYSICAL SOURCE FOR endless TYPE Generator SET(
+            .sql = fmt::format(
+                R"(CREATE PHYSICAL SOURCE FOR endless TYPE Generator SET(
+                '{}' AS SOURCE.WORKER,
                 'NONE' AS GENERATOR_SOURCE.STOP_GENERATOR_WHEN_SEQUENCE_FINISHES,
                 1 AS GENERATOR_SOURCE.SEED,
                 'FIXED' AS GENERATOR_SOURCE.GENERATOR_RATE_TYPE,
                 'emit_rate 10' AS GENERATOR_SOURCE.GENERATOR_RATE_CONFIG,
                 'SEQUENCE UINT64 0 10 1' AS GENERATOR_SOURCE.GENERATOR_SCHEMA,
                 'CSV' AS INPUT_FORMATTER."TYPE"))",
+                sourceWorker.getOriginalString()),
             .inlineData = std::nullopt});
     runnable.testCases.push_back(
         RewrittenTestCase{
             .action = RewrittenQuery{
-                .sql = R"(SELECT id FROM endless INTO Void('NATIVE' AS OUTPUT_FORMATTER."TYPE"))",
+                .sql = fmt::format(
+                    R"(SELECT id FROM endless INTO Void('{}' AS SINK.WORKER, 'NATIVE' AS OUTPUT_FORMATTER."TYPE"))",
+                    sinkWorker.getOriginalString()),
                 .id = SystestQueryId{1},
                 .resultFile = std::nullopt,
                 .declaredSinkSchema = std::nullopt,
