@@ -14,11 +14,14 @@
 
 //! Opens and configures the SQLite-backed catalog store.
 
+use crate::query::query_fragment::{self, QueryFragmentState};
+use crate::{ml_model, query, sink, source, worker};
 use anyhow::{Context, Result, bail};
 use migration::Migrator;
 use sea_orm::{
-    ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, DbErr, ExecResult,
-    QueryResult, SqlxSqliteConnector, Statement, TransactionTrait,
+    ColumnTrait, ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, DbErr,
+    EntityTrait, ExecResult, QueryFilter, QueryResult, SqlxSqliteConnector, Statement,
+    TransactionTrait,
 };
 use sea_orm_migration::MigratorTrait;
 use sqlx::ConnectOptions;
@@ -172,6 +175,35 @@ impl Database {
             .await
             .context("failed to run database migrations")?;
         Ok(Self { conn, _lock: lock })
+    }
+
+    /// Clear the shared catalog while holding the same lock as the remote coordinator.
+    pub async fn reset() -> Result<()> {
+        let db = Self::open(StateBackend::Sqlite).await?;
+        let txn = db.begin().await?;
+        // A failed query can still have running fragments on other workers.
+        if let Some(fragment) = query_fragment::Entity::find()
+            .filter(query_fragment::Column::CurrentState.is_not_in(QueryFragmentState::TERMINAL))
+            .one(&txn)
+            .await?
+        {
+            bail!(
+                "cannot reset the catalog while query {} has unfinished fragments",
+                fragment.query_id
+            );
+        }
+        // Keep the ID sequences because remote workers can still report old fragment IDs.
+        query::Entity::delete_many().exec(&txn).await?;
+        source::physical::Entity::delete_many().exec(&txn).await?;
+        source::logical::Entity::delete_many().exec(&txn).await?;
+        sink::Entity::delete_many().exec(&txn).await?;
+        worker::network_link::Entity::delete_many()
+            .exec(&txn)
+            .await?;
+        worker::Entity::delete_many().exec(&txn).await?;
+        ml_model::Entity::delete_many().exec(&txn).await?;
+        txn.commit().await?;
+        Ok(())
     }
 
     /// Opens an in-memory catalog with the schema applied, and panics on failure.

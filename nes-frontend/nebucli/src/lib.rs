@@ -17,6 +17,7 @@ use anyhow::{Context, bail};
 use clap::{Parser, Subcommand};
 use coordinator_bridge::{CatalogBackend, WorkerMode, coded};
 use futures::future::join_all;
+use model::database::Database;
 use model::identifier::QueryId;
 use model::query::{GetQuery, QueryWithFragments, StopQuery};
 use model::statement::{ParsedStatement, Statement, StatementResult};
@@ -46,7 +47,15 @@ struct Cli {
     setup: Option<String>,
 
     #[command(subcommand)]
-    command: Command,
+    command: Action,
+}
+
+#[derive(Subcommand)]
+enum Action {
+    /// Clear the shared catalog if all query fragments have finished
+    Reset,
+    #[command(flatten)]
+    Query(Command),
 }
 
 #[derive(Subcommand)]
@@ -98,7 +107,11 @@ fn run_inner() -> anyhow::Result<()> {
     }
 
     let runtime = Runtime::new().context("failed to create coordinator runtime")?;
-    let setup = match cli.command {
+    let command = match cli.command {
+        Action::Reset => return runtime.block_on(Database::reset()),
+        Action::Query(command) => command,
+    };
+    let setup = match command {
         Command::Start { .. } | Command::Dump { .. } => {
             start::load_setup_file(cli.setup.as_deref())?
         }
@@ -112,7 +125,7 @@ fn run_inner() -> anyhow::Result<()> {
         let client =
             coordinator_bridge::start(CatalogBackend::Sqlite, WorkerMode::Remote, planner).await?;
         start::send_setup(&client, statements).await?;
-        run_command(&client, cli.command, queries).await
+        run_command(&client, command, queries).await
     })
 }
 
