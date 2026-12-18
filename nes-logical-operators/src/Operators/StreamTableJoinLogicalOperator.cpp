@@ -38,7 +38,6 @@
 #include <Schema/SchemaFwd.hpp>
 #include <Serialization/LogicalFunctionReflection.hpp>
 #include <Traits/TraitSet.hpp>
-#include <Util/Hash.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/Reflection.hpp>
 #include <ErrorHandling.hpp>
@@ -82,7 +81,8 @@ void StreamTableJoinLogicalOperator::inferLocalSchema()
             "Found collisions in stream-table join input schemas: " + Schema<Field, Unordered>::createCollisionString(inputSchema.error()));
     }
 
-    joinFunction = joinFunction.withInferredDataType(inputSchema.value());
+    TypeInferenceContext context{std::move(inputSchema.value())};
+    joinFunction = context.inferType(joinFunction);
     if (not joinFunction.getDataType().isType(DataType::Type::BOOLEAN))
     {
         throw CannotInferSchema("the stream-table join ON expression is not a valid predicate");
@@ -114,7 +114,7 @@ LogicalOperator StreamTableJoinLogicalOperator::getTableChild() const
 
 bool StreamTableJoinLogicalOperator::operator==(const StreamTableJoinLogicalOperator& rhs) const
 {
-    return joinFunction == rhs.joinFunction && outputSchema == rhs.outputSchema && traitSet == rhs.traitSet;
+    return StructuralFunctionEqual{}(joinFunction, rhs.joinFunction) && outputSchema == rhs.outputSchema && traitSet == rhs.traitSet;
 }
 
 StreamTableJoinLogicalOperator StreamTableJoinLogicalOperator::withTraitSet(TraitSet newTraitSet) const
@@ -186,26 +186,20 @@ Reflected Reflector<TypedLogicalOperator<StreamTableJoinLogicalOperator>>::opera
     const TypedLogicalOperator<StreamTableJoinLogicalOperator>& op, const ReflectionContext& context) const
 {
     return context.reflect(
-        detail::ReflectedStreamTableJoinLogicalOperator{.operatorId = op.getId(), .joinFunction = op->getJoinFunction()});
-}
-
-Unreflector<TypedLogicalOperator<StreamTableJoinLogicalOperator>>::Unreflector(ContextType operatorMapping)
-    : plan(std::move(operatorMapping))
-{
+        detail::ReflectedStreamTableJoinLogicalOperator{
+            .streamChild = op->getStreamChild(), .tableChild = op->getTableChild(), .joinFunction = op->getJoinFunction()});
 }
 
 TypedLogicalOperator<StreamTableJoinLogicalOperator> Unreflector<TypedLogicalOperator<StreamTableJoinLogicalOperator>>::operator()(
     const Reflected& reflected, const ReflectionContext& context) const
 {
-    const auto data = context.unreflect<detail::ReflectedStreamTableJoinLogicalOperator>(reflected);
-    const auto children = plan->getChildrenFor(data.operatorId, context);
-    PRECONDITION(children.size() == 2, "Reflected stream-table join requires exactly two children");
-    return StreamTableJoinLogicalOperator::create(std::array{children.at(0), children.at(1)}, data.joinFunction);
+    auto [streamChild, tableChild, joinFunction] = context.unreflect<detail::ReflectedStreamTableJoinLogicalOperator>(reflected);
+    return StreamTableJoinLogicalOperator::create(std::array{std::move(streamChild), std::move(tableChild)}, std::move(joinFunction));
 }
 
 }
 
 std::size_t std::hash<NES::StreamTableJoinLogicalOperator>::operator()(const NES::StreamTableJoinLogicalOperator& op) const noexcept
 {
-    return NES::Hash{}(op.joinFunction);
+    return NES::StructuralFunctionHash{}(op.joinFunction);
 }

@@ -17,7 +17,6 @@
 #include <array>
 #include <cstddef>
 #include <functional>
-#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -31,7 +30,7 @@
 #include <Operators/OriginIdAssigner.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
-#include <Serialization/ReflectedOperator.hpp>
+#include <Serialization/LogicalOperatorReflection.hpp>
 #include <Traits/TraitSet.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/Reflection.hpp>
@@ -93,19 +92,15 @@ struct Reflector<TypedLogicalOperator<StreamTableJoinLogicalOperator>>
 template <>
 struct Unreflector<TypedLogicalOperator<StreamTableJoinLogicalOperator>>
 {
-    using ContextType = std::shared_ptr<ReflectedPlan>;
-    explicit Unreflector(ContextType operatorMapping);
     TypedLogicalOperator<StreamTableJoinLogicalOperator> operator()(const Reflected& reflected, const ReflectionContext& context) const;
-
-private:
-    ContextType plan;
 };
 
 namespace detail
 {
 struct ReflectedStreamTableJoinLogicalOperator
 {
-    OperatorId operatorId{OperatorId::INVALID};
+    LogicalOperator streamChild;
+    LogicalOperator tableChild;
     LogicalFunction joinFunction;
 };
 }
