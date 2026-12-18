@@ -1,0 +1,6 @@
+ACL's version string (arm_compute_version.embed), which its CMake and scons builds write into the source directory.
+
+--- /dev/null
++++ b/arm_compute_version.embed
+@@ -0,0 +1 @@
++"arm_compute_version=v25.03"

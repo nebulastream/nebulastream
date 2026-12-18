@@ -118,6 +118,9 @@ def main():
                     ":!vcpkg/vcpkg-registry/**/*.patch",
                     ":!.nix/**/patches/*.patch",
                     ":!cmake/corrosion",
+                    # Ignore Bazel's lock file (generated) and the vendored code of other projects in third_party/
+                    ":!MODULE.bazel.lock",
+                    ":!third_party/**",
                     # Ignore the document that describes the TODO marker: its examples have no issue number.  NO_TODO_CHECK
                     ":!docs/standards/comment_guidelines.md"
                     ])

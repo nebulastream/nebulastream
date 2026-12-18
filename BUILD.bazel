@@ -1,0 +1,96 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+load("//bazel:bats.bzl", "nes_bats_test")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+
+exports_files([
+    "Cargo.toml",
+    "Cargo.lock",
+    # The TSan suppressions, test data of the systests (nes-systests/BUILD.bazel, .bazelrc).
+    ".github/.env/tsan_suppressions.txt",
+])
+
+# The shared library of the bats tests (bazel/bats.bzl).
+exports_files(["scripts/testing/distributed_bats_lib.bash"])
+
+# Coverage (bazel/tools/coverage.py): bazel run //:coverage -- [<tests>] [-- <bazel coverage flags>].
+sh_binary(
+    name = "coverage",
+    srcs = ["//bazel:coverage.sh"],
+)
+
+# The test plan (bazel/ci/test_plan.yaml, bazel/tools/ci.py): bazel run //:ci -- <profile> [-- <bazel test flags>].
+sh_binary(
+    name = "ci",
+    srcs = ["//bazel/ci:ci.sh"],
+)
+
+# clang-tidy (bazel/tools/tidy.py): bazel run //:tidy -- [--diff [BASE]] [--fix] [-- <bazel build flags>].
+sh_binary(
+    name = "tidy",
+    srcs = ["//bazel/tidy:tidy.sh"],
+)
+
+# scripts/format.sh with the tools of the build: bazel run //:format (check), bazel run //:format -- -i (fix).
+sh_binary(
+    name = "format",
+    srcs = ["//bazel:format.sh"],
+    data = [
+        "//bazel:clang-format",
+        "@rules_python//python/bin:python",
+        "//bazel:rustfmt",
+        "//bazel:rustfmt_bin",
+    ],
+    env = {
+        "FORMAT_CLANG_FORMAT": "$(rlocationpath //bazel:clang-format)",
+        "FORMAT_PYTHON": "$(rlocationpath @rules_python//python/bin:python)",
+        "FORMAT_RUSTFMT": "$(rlocationpath //bazel:rustfmt_bin)",
+    },
+)
+
+# Checks the Docker identities that the library derives for every bats suite (CMakeLists.txt, add_e2e_test).
+nes_bats_test(
+    name = "bats-lib-test",
+    bats_file = "scripts/testing/tests/bats_lib.bats",
+    data = [
+        "//nes-frontend/nebucli:tests/distributed.bats",
+        "//nes-frontend/nebucli:tests/offline.bats",
+        "//nes-frontend/repl:tests/distributed.bats",
+        "//nes-frontend/repl:tests/embedded.bats",
+        "//nes-single-node-worker:tests/offline.bats",
+        "//nes-systests/systest:remote-test/distributed.bats",
+        # The suites' compose scripts, for their network labels.
+        "//nes-frontend/nebucli:tests/util/create_compose.sh",
+        "//nes-frontend/repl:tests/util/create_compose.sh",
+        "//nes-systests/systest:remote-test/create_compose.sh",
+    ],
+)
+
+# clang-tidy's configuration (bazel/tidy).
+exports_files([".clang-tidy"])
+
+
+# The uv workspace of the connection tests' runner (bazel/conn_test.bzl): `uv run` in the runner container reads them.
+filegroup(
+    name = "uv_workspace",
+    srcs = [
+        "pyproject.toml",
+        "uv.lock",
+        "//nes-plugins/Sinks/KafkaSink:conn-test",
+        "//nes-plugins/Sinks/MQTTSink:conn-test",
+        "//nes-plugins/Sinks/TCPSink:conn-test",
+        "//nes-plugins/Sources/MQTTSource:conn-test",
+        "//nes-plugins/Sources/TCPSource:conn-test",
+    ],
+    visibility = ["//visibility:public"],
+)

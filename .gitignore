@@ -64,3 +64,7 @@ __pycache__/
 .claude/
 .codex/
 [Cc][Ll][Aa][Uu][Dd][Ee].md
+
+# Bazel
+/bazel-*
+/user.bazelrc

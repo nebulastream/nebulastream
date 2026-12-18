@@ -1,0 +1,49 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# The C++ standard library of every C++ target: libc++, libc++abi and libunwind from the LLVM sources
+# (third_party/llvm/llvm-raw.BUILD), on the glibc of the sysroot (MODULE.bazel).
+
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+package(default_visibility = ["//visibility:public"])
+
+# The headers that the toolchain puts on the include path of every C++ compilation (llvm.toolchain in MODULE.bazel):
+# libc++'s configuration (include/, as the repository @libcxx_config: MODULE.bazel), then libc++'s and libc++abi's headers.
+filegroup(
+    name = "headers",
+    srcs = [
+        "@libcxx_config//:headers",
+        "@llvm-raw//:cxx_headers",
+    ],
+)
+
+# The libraries that every executable and shared library links (--@rules_cc//:link_extra_libs in .bazelrc).
+cc_library(
+    name = "runtime",
+    # The exception handling of the runtime in the dynamic symbol table: code that the JIT compiles (nautilus) finds
+    # symbols there. With the CMake build's shared libc++, its library exports them.
+    linkopts = [
+        "-Wl,--export-dynamic-symbol=_Unwind_*",
+        "-Wl,--export-dynamic-symbol=__gxx_personality_v0",
+        "-Wl,--export-dynamic-symbol=__cxa_*",
+        "-Wl,--export-dynamic-symbol=_ZSt9terminatev",
+    ],
+    deps = [
+        "@llvm-raw//:cxx",
+        "@llvm-raw//:cxx_experimental",
+    ] + select({
+        # The CI's TSan suppressions (bazel/BUILD.bazel).
+        "//bazel:tsan": ["//bazel:tsan_suppressions"],
+        "//conditions:default": [],
+    }),
+)

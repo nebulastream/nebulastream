@@ -96,11 +96,13 @@ fi
 
 
 FAIL=0
+# third_party/ (pathspec ':!third_party/' below) holds vendored code of other projects: BUILD files, patches and files
+# that their builds generate. It keeps their format.
 
 if [ "${1-}" = "-i" ]
 then
     # clang-format
-    git ls-files -- '*.cpp' '*.hpp' \
+    git ls-files -- '*.cpp' '*.hpp' ':!third_party/' \
       | xargs --max-args=10 --max-procs="$(nproc)" "$CLANG_FORMAT" -i
 
     git ls-files -- '*.rs' \
@@ -117,7 +119,7 @@ then
 
 else
     # clang-format
-    git ls-files -- '*.cpp' '*.hpp' \
+    git ls-files -- '*.cpp' '*.hpp' ':!third_party/' \
       | xargs --max-args=10 --max-procs="$(nproc)" "$CLANG_FORMAT" --dry-run -Werror \
       || FAIL=1
 
@@ -143,7 +145,7 @@ fi
 # Only /// allowed, as voted in https://github.com/nebulastream/nebulastream-public/discussions/18
 # The regex matches an even number of slashes (i.e. //, ////, ...)
 # The regex does not match "://" (for e.g. https://foo)
-for file in $(git diff --name-only "HEAD~$DISTANCE_MERGE_BASE" -- "*.hpp" "*.cpp")
+for file in $(git diff --name-only "HEAD~$DISTANCE_MERGE_BASE" -- "*.hpp" "*.cpp" ':!third_party/')
 do
     if git grep -n -E -e "([^/:]|^)(//)+[^/]" -- "$file" > /dev/null
     then
@@ -153,7 +155,7 @@ done
 
 # first include in .cpp file is the corresponding .hpp file
 #
-for file in $(git diff --name-only --diff-filter RAM "HEAD~$DISTANCE_MERGE_BASE" -- "*.cpp")
+for file in $(git diff --name-only --diff-filter RAM "HEAD~$DISTANCE_MERGE_BASE" -- "*.cpp" ':!third_party/')
 do
     # remove path and .cpp suffix, i.e. /foo/bar.cpp -> bar
     basename=$(basename "$file" .cpp)
@@ -179,7 +181,7 @@ done
 #
 # CLion uses double quotes when adding includes (automatically).
 # This check warns the author of a PR about includes with double quotes to avoid burdening the reviewers
-for file in $(git diff --name-only "HEAD~$DISTANCE_MERGE_BASE" -- "*.hpp" "*.cpp")
+for file in $(git diff --name-only "HEAD~$DISTANCE_MERGE_BASE" -- "*.hpp" "*.cpp" ':!third_party/')
 do
     # if an added line contains contains a quote include
     if git diff "HEAD~$DISTANCE_MERGE_BASE" -- "$file" | grep "^+" | grep '#include ".*"' > /dev/null
@@ -194,18 +196,18 @@ done
 # (e.g. <../../foo.hpp> or "../../foo.hpp") or absolute paths (e.g. </home/user/foo.hpp>
 # or "/home/user/foo.hpp"). This applies to both angle-bracket and double-quote includes.
 INCLUDE_PATH_PATTERN='#include[[:space:]]+([<"]/|[<"][^>"]*\.\./)'
-if git grep -E "$INCLUDE_PATH_PATTERN" -- "*.hpp" "*.cpp" > /dev/null
+if git grep -E "$INCLUDE_PATH_PATTERN" -- "*.hpp" "*.cpp" ':!third_party/' > /dev/null
 then
-    log_error "Found include(s) with parent-relative or absolute paths. Use proper include paths instead.\n$(git grep -n -E "$INCLUDE_PATH_PATTERN" -- "*.hpp" "*.cpp")"
+    log_error "Found include(s) with parent-relative or absolute paths. Use proper include paths instead.\n$(git grep -n -E "$INCLUDE_PATH_PATTERN" -- "*.hpp" "*.cpp" ':!third_party/' ':!third_party/')"
 fi
 
 # no raw catch (...)
 #
 # We generally want to have cpptrace traces, thus we need to use the cpptrace try-catch wrapper.
 # c.f. https://github.com/jeremy-rifkin/cpptrace?tab=readme-ov-file#traces-from-all-exceptions-cpptrace_try-and-cpptrace_catch
-if git grep "catch (\.\.\.)" -- ".hpp" "*.cpp" | grep -v "NOLINT(no-raw-catch-all)" > /dev/null
+if git grep "catch (\.\.\.)" -- ".hpp" "*.cpp" ':!third_party/' | grep -v "NOLINT(no-raw-catch-all)" > /dev/null
 then
-    log_error "Found catch (...). Please use CPPTRACE_TRY and CPPTRACE_CATCH (or cpptrace::try_catch for multiple exception handlers) to preserve stacktraces, .\n$(git grep -n "catch (\.\.\.)" -- ".hpp" "*.cpp" | grep -v "NOLINT(no-raw-catch-all)")"
+    log_error "Found catch (...). Please use CPPTRACE_TRY and CPPTRACE_CATCH (or cpptrace::try_catch for multiple exception handlers) to preserve stacktraces, .\n$(git grep -n "catch (\.\.\.)" -- ".hpp" "*.cpp" ':!third_party/' | grep -v "NOLINT(no-raw-catch-all)")"
 fi
 
 python3 scripts/check_preamble.py || FAIL=1
