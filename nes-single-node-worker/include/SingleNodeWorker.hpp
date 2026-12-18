@@ -16,14 +16,11 @@
 
 #include <chrono>
 #include <expected>
-#include <memory>
-#include <optional>
 #include <string_view>
-#include <Identifiers/Identifiers.hpp>
-#include <Listeners/QueryLog.hpp>
-#include <Plans/LogicalPlan.hpp>
-#include <Runtime/NodeEngine.hpp>
 
+#include <Identifiers/Identifiers.hpp>
+#include <Plans/LogicalPlan.hpp>
+#include <Util/DumpMode.hpp>
 #include <Util/Pointers.hpp>
 #include <CompositeStatisticListener.hpp>
 #include <ErrorHandling.hpp>
@@ -35,30 +32,34 @@
 namespace NES
 {
 
+class BufferManager;
+class QueryEngine;
+struct QueryLog;
+class SourceProvider;
+
 /// Binary name reported by `nes-single-node-worker --version` and by the RequestVersion RPC.
 /// Both have to agree, so the literal lives in exactly one place.
 inline constexpr std::string_view SingleNodeWorkerBinaryName{"nes-single-node-worker"};
 
-/// @brief The SingleNodeWorker is a compiling StreamProcessingEngine, working alone on local sources and sinks, without external
-/// coordination. The SingleNodeWorker compiles and immediately starts LogicalQueryPlans via the QueryCompiler and NodeEngine.
-/// The Class itself is NonCopyable, but Movable, it owns the QueryCompiler and the NodeEngine.
+/// Compiles and runs logical plans for both remote and embedded workers.
 class SingleNodeWorker
 {
     SharedPtr<CompositeStatisticListener> listener;
-    SharedPtr<NodeEngine> nodeEngine;
-    UniquePtr<QueryCompilation::QueryCompiler> compiler;
-    SingleNodeWorkerConfiguration configuration;
+    SharedPtr<QueryLog> queryLog;
+    SharedPtr<BufferManager> bufferManager;
+    UniquePtr<SourceProvider> sourceProvider;
+    UniquePtr<QueryEngine> queryEngine;
+    QueryCompilation::QueryCompiler compiler;
+    const DumpMode dumpMode;
 
 public:
-    explicit SingleNodeWorker(const SingleNodeWorkerConfiguration&, const Host& = Host("SingleNodeWorker"));
+    SingleNodeWorker(const SingleNodeWorkerConfiguration&, const Host&);
     ~SingleNodeWorker();
-    /// Non-Copyable
-    SingleNodeWorker(const SingleNodeWorker& other) = delete;
-    SingleNodeWorker& operator=(const SingleNodeWorker& other) = delete;
 
-    /// Movable
-    SingleNodeWorker(SingleNodeWorker&& other) noexcept;
-    SingleNodeWorker& operator=(SingleNodeWorker&& other) noexcept;
+    SingleNodeWorker(const SingleNodeWorker&) = delete;
+    SingleNodeWorker& operator=(const SingleNodeWorker&) = delete;
+    SingleNodeWorker(SingleNodeWorker&&) = delete;
+    SingleNodeWorker& operator=(SingleNodeWorker&&) = delete;
 
     /// Compiles the LogicalPlan and immediately starts the query asynchronously. Query execution errors are only reported
     /// during runtime of the query.
