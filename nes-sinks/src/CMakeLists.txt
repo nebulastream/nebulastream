@@ -22,6 +22,8 @@ add_source_files(nes-sinks
         SinkConfigSchemaRegistry.cpp
         BackpressureHandler.cpp
         FileSink.cpp
+        HandoffSink.cpp
+        HandoffSinkConfig.cpp
         PrintSink.cpp
         NetworkSink.cpp
 )
@@ -29,6 +31,9 @@ add_source_files(nes-sinks
 add_registry_entry(Sink File HEADER Sinks/FileSink.hpp)
 add_registry_entry(SinkConfigSchema File HEADER Sinks/FileSink.hpp)
 add_registry_entry(SinkConfig File HEADER Sinks/FileSink.hpp)
+add_registry_entry(Sink Handoff HEADER Sinks/HandoffSink.hpp)
+add_registry_entry(SinkConfigSchema Handoff HEADER Sinks/HandoffSink.hpp)
+add_registry_entry(SinkConfig Handoff HEADER Sinks/HandoffSink.hpp)
 add_registry_entry(Sink Print HEADER Sinks/PrintSink.hpp)
 add_registry_entry(SinkConfigSchema Print HEADER Sinks/PrintSink.hpp)
 add_registry_entry(SinkConfig Print HEADER Sinks/PrintSink.hpp)

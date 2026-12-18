@@ -20,12 +20,22 @@ add_source_files(nes-sources
         SourceRegistry.cpp
         SourceConfigRegistry.cpp
         SourceConfigSchemaRegistry.cpp
+        SharedRuntimeValues.cpp
+        SharedAsyncResult.cpp
+        AsyncCallGraph.cpp
+        AsyncGraphExecution.cpp
+        AsyncInputAccessor.cpp
+        AsyncSource.cpp
         LogicalSource.cpp
         FileSource.cpp
         NetworkSource.cpp
 )
 
 # Runtime registry entries (source factory, config schema, typed config)
+add_registry_entry(Source Async)
+add_registry_entry(SourceConfigSchema Async)
+add_registry_entry(SourceConfig Async)
+
 add_registry_entry(Source File)
 add_registry_entry(SourceConfigSchema File)
 add_registry_entry(SourceConfig File)

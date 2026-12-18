@@ -11,4 +11,4 @@
 # limitations under the License.
 
 add_nes_unit_test(distributed-planning-test DistributedPlanningTest.cpp)
-target_link_libraries(distributed-planning-test nes-coordinator-bridge)
+target_link_libraries(distributed-planning-test nes-coordinator-bridge async_delay_logical_plugin_library)
