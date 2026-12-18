@@ -45,6 +45,7 @@
 #include <Operators/SelectionLogicalOperator.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
+#include <Operators/StreamTableJoinLogicalOperator.hpp>
 #include <Operators/Windows/JoinLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Sinks/SinkDescriptor.hpp>
@@ -145,6 +146,26 @@ TEST_F(DecideJoinTypesTest, NonJoinPlanGetChoicelessTrait)
         ASSERT_TRUE(op.getTraitSet().contains<JoinImplementationTypeTrait>());
         auto trait = op.getTraitSet().get<JoinImplementationTypeTrait>();
         EXPECT_TRUE(trait->implementationType == JoinImplementation::CHOICELESS);
+    }
+}
+
+TEST_F(DecideJoinTypesTest, StreamTableJoinAlwaysUsesNestedLoop)
+{
+    const auto stream = SourceDescriptorLogicalOperator::create(
+        createSourceDescriptor(PhysicalSourceId{1}, createLogicalSource(Identifier::parse("STREAM"), createSchema("stream"))));
+    const auto table = SourceDescriptorLogicalOperator::create(
+        createSourceDescriptor(PhysicalSourceId{2}, createLogicalSource(Identifier::parse("LOOKUP"), createSchema("lookup"))));
+    const auto predicate = EqualsLogicalFunction{
+        FieldAccessLogicalFunction{stream->getOutputSchema().getFieldByName(Identifier::parse("stream_id")).value()},
+        FieldAccessLogicalFunction{table->getOutputSchema().getFieldByName(Identifier::parse("lookup_id")).value()}};
+    const LogicalPlan plan{QueryId{1}, {StreamTableJoinLogicalOperator::create({stream, table}, predicate)}};
+
+    for (const auto strategy : {StreamJoinStrategy::OPTIMIZER_CHOOSES, StreamJoinStrategy::HASH_JOIN, StreamJoinStrategy::NESTED_LOOP_JOIN})
+    {
+        const auto result = DecideJoinTypesRule{strategy}.apply(plan);
+        const auto traits = result.getRootOperators().front().getTraitSet();
+        ASSERT_TRUE(traits.contains<JoinImplementationTypeTrait>());
+        EXPECT_EQ(traits.get<JoinImplementationTypeTrait>()->implementationType, JoinImplementation::NESTED_LOOP_JOIN);
     }
 }
 
