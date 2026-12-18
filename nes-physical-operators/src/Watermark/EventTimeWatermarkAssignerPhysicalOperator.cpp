@@ -32,8 +32,11 @@ EventTimeWatermarkAssignerPhysicalOperator::EventTimeWatermarkAssignerPhysicalOp
 
 void EventTimeWatermarkAssignerPhysicalOperator::open(ExecutionContext& executionCtx, RecordBuffer& recordBuffer) const
 {
-    /// Buffers from sources carry no watermark; the assigner is where event-time progress starts.
-    if (executionCtx.watermarkTs == nautilus::val<Timestamp>(Timestamp(Timestamp::INVALID_VALUE)))
+    /// The assigner defines event time for the operators after it: the watermark comes from its own field only. Buffers from
+    /// sources carry no watermark; a buffer after a join with a TIME clause carries the watermark of that clause's time field,
+    /// which may measure another time (e.g. tracking time, where the window after it groups by frame number). Only the end of
+    /// the stream (infinity) passes through.
+    if (executionCtx.watermarkTs != nautilus::val<Timestamp>(Timestamp(Timestamp::INFINITE_VALUE)))
     {
         executionCtx.watermarkTs = nautilus::val<Timestamp>(Timestamp(Timestamp::INITIAL_VALUE));
     }

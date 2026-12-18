@@ -26,6 +26,7 @@
 #include <vector>
 
 #include <Identifiers/Identifiers.hpp>
+#include <Operators/AsOfJoinLogicalOperator.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
 #include <Operators/OriginIdAssigner.hpp>
@@ -57,7 +58,15 @@ LogicalOperator propagateOriginIds(const LogicalOperator& op, const std::vector<
 
     auto traitSet = op.getTraitSet();
 
-    if (op.tryGetAs<OriginIdAssigner>().has_value())
+    if (op.tryGetAs<AsOfJoinLogicalOperator>().has_value())
+    {
+        /// Each output row belongs to one left row and is emitted under that row's origin and sequence number; the right side only
+        /// changes the join state.
+        INVARIANT(!childOriginIds.empty(), "An ASOF join has a left child");
+        const auto success = tryInsert(traitSet, OutputOriginIdsTrait{childOriginIds.front()});
+        INVARIANT(success, "Failed to insert origin id trait, did another phase already assign them?");
+    }
+    else if (op.tryGetAs<OriginIdAssigner>().has_value())
     {
         lastOriginId = OriginId{lastOriginId.getRawValue() + 1};
         const auto success = tryInsert(traitSet, OutputOriginIdsTrait{{lastOriginId}});

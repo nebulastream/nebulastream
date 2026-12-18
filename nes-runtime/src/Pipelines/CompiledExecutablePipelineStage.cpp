@@ -33,6 +33,7 @@
 #include <Engine.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
+#include <OperatorLocks.hpp>
 #include <PhysicalOperator.hpp>
 #include <Pipeline.hpp>
 #include <function.hpp>
@@ -55,6 +56,7 @@ void CompiledExecutablePipelineStage::execute(const TupleBuffer& inputTupleBuffe
     /// we call the compiled pipeline function with an input buffer and the execution context
     pipelineExecutionContext.setOperatorHandlers(operatorHandlers);
     Arena arena(pipelineExecutionContext.getBufferManager());
+    const OperatorLocks::ReleaseOnExit releaseOperatorLocks;
     (*compiledPipelineFunction)(std::addressof(pipelineExecutionContext), std::addressof(inputTupleBuffer), std::addressof(arena));
 }
 
@@ -102,6 +104,7 @@ void CompiledExecutablePipelineStage::stop(PipelineExecutionContext& pipelineExe
     pipelineExecutionContext.setOperatorHandlers(operatorHandlers);
     Arena arena(pipelineExecutionContext.getBufferManager());
     ExecutionContext ctx(std::addressof(pipelineExecutionContext), std::addressof(arena));
+    const OperatorLocks::ReleaseOnExit releaseOperatorLocks;
     pipeline->getRootOperator().terminate(ctx);
 }
 

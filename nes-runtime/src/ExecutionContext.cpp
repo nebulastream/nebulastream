@@ -129,6 +129,11 @@ void ExecutionContext::setLocalOperatorState(const OperatorId operatorId, std::u
     localStateMap.emplace(operatorId, std::move(state));
 }
 
+void ExecutionContext::clearLocalOperatorStates()
+{
+    localStateMap.clear();
+}
+
 static OperatorHandler* getGlobalOperatorHandlerProxy(PipelineExecutionContext* pipelineCtx, const OperatorHandlerId index)
 {
     /// Called per pipeline invocation, so read the map in place: copying it allocates and bumps every handler's reference count.

@@ -88,6 +88,11 @@ struct ExecutionContext final
 
     void setLocalOperatorState(OperatorId operatorId, std::unique_ptr<OperatorState> state);
     OperatorState* getLocalState(OperatorId operatorId);
+    /// Drops the local states of all operators. An operator that opens and closes the operators after it several times in one
+    /// invocation (an ASOF join releasing pending rows of several stream sequences) calls this after each close: the next
+    /// open then creates fresh state, and no state of the previous round is alive at the head of the loop, which Nautilus' tracing
+    /// needs to recognize the loop.
+    void clearLocalOperatorStates();
 
     [[nodiscard]] nautilus::val<OperatorHandler*> getGlobalOperatorHandler(OperatorHandlerId handlerIndex) const;
     /// Use allocateBuffer if you want to allocate space that lives for multiple pipeline invocations, i.e., query lifetime.

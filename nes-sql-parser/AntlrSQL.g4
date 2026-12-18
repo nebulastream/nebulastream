@@ -152,7 +152,12 @@ relation
 
 joinRelation
     : (joinType) JOIN right=relationPrimary joinCriteria? windowClause
+    | ASOF JOIN right=relationPrimary joinCriteria? asOfTimeClause
     | NATURAL joinType JOIN right=relationPrimary windowClause
+    ;
+
+asOfTimeClause
+    : TIME '(' timestampParameter ')'
     ;
 
 joinType
@@ -463,6 +468,7 @@ AND: 'AND' | 'and';
 ANY: 'ANY';
 AS: 'AS' | 'as';
 ASC: 'ASC' | 'asc';
+ASOF: 'ASOF' | 'asof';
 AT: 'AT';
 BETWEEN: 'BETWEEN' | 'between';
 BY: 'BY' | 'by';
@@ -521,6 +527,7 @@ SOME: 'SOME';
 START: 'START';
 STOP: 'STOP';
 TABLE: 'TABLE';
+TIME: 'TIME';
 TO: 'TO';
 TRUE: 'TRUE';
 TYPE: 'TYPE';

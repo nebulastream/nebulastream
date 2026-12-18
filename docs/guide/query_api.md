@@ -590,10 +590,11 @@ UNION (SELECT user_id, action, timestamp FROM mobile_events) INTO sink
 
 ### Stateful/Windowed Operators
 
-| Operator    | Description                                         |
-|-------------|-----------------------------------------------------|
-| Aggregation | Accumulate windows of a single stream               |
-| Join        | Combine two streams in windows based on a predicate |
+| Operator    | Description                                                        |
+|-------------|--------------------------------------------------------------------|
+| Aggregation | Accumulate windows of a single stream                              |
+| Join        | Combine two streams in windows based on a predicate                |
+| ASOF Join   | Combine each tuple with the latest earlier tuple of another stream |
 
 Stateful operators require more context than a single tuple to produce an output.
 In batch systems, these operations would require all input data to be seen before emitting results.
@@ -693,6 +694,27 @@ WINDOW SLIDING(ts, SIZE 30 SEC, ADVANCE BY 5 SEC) INTO sink
 ```
 
 💡 Currently, the timestamp field is required to have the same name in both input streams.
+
+#### ASOF Join
+
+An ASOF join gives every left tuple the latest right tuple at or before its time.
+It needs no window: the right input acts as a table whose tuples are versions in time.
+
+Syntax: `<left> ASOF JOIN (<right>) [ON <left_key> = <right_key>] TIME(<left_timestamp>, <right_timestamp>)`
+
+```sql
+SELECT * FROM (SELECT * FROM trades)
+ASOF JOIN (SELECT * FROM quotes) ON trade_symbol = quote_symbol
+TIME(trade_ts, quote_ts) INTO sink
+```
+
+- A left tuple joins the right tuple with an equal key whose timestamp is the greatest at or before the left tuple's timestamp.
+  Among right tuples with the same timestamp, the first to arrive wins.
+- A left tuple without such a right tuple produces no output.
+- Without `ON`, every right tuple is a candidate.
+  `ON` accepts one equality between a field of each input.
+- A left tuple waits until the right input's watermark has passed its timestamp, or until the right input ends.
+  The output keeps the left input's watermark, so a window after the join can use the left timestamp field.
 
 ### Table-Valued Functions
 

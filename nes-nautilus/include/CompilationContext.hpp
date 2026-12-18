@@ -13,6 +13,8 @@
 */
 #pragma once
 
+#include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -92,7 +94,11 @@ public:
         /// The counter guarantees unique names within the module. It can never collide with the name of the
         /// main pipeline function, which carries no counter suffix.
         auto state = std::make_shared<typename Handle::SharedState>();
-        state->name = fmt::format("{}_{}", namePrefix, functionNameCounter++);
+        /// The name becomes a symbol of the compiled module, so it may only contain letters, digits and '_' (callers pass
+        /// descriptive keys such as "btreeComparatorFunction:asofJoinComparator:4").
+        std::string prefix{namePrefix};
+        std::ranges::replace_if(prefix, [](const char c) { return std::isalnum(static_cast<unsigned char>(c)) == 0 && c != '_'; }, '_');
+        state->name = fmt::format("{}_{}", prefix, functionNameCounter++);
         module.registerFunction(state->name, std::move(func));
         pendingResolvers.emplace_back([state](nautilus::engine::CompiledModule& compiledModule)
                                       { state->function = compiledModule.getFunction<RawR(FunctionArguments...)>(state->name); });

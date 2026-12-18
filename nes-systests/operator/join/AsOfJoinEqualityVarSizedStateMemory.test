@@ -1,0 +1,57 @@
+# name: join/AsOfJoinEqualityVarSizedStateMemory.test
+# description: Reproduces unbounded VARSIZED state in equality ASOF joins
+# groups: [Join, AsOfJoin, MemoryBudget]
+
+# Each ASOF memory test generates 8 MiB of right-side payloads, twice the 4 MiB of unpooled memory, so the join must release obsolete rows.
+# Both ASOF memory tests have this worker configuration, so systest may run them concurrently on one worker.
+# Each peaks at about 1 MiB, independent of the number of rows.
+# The right source is throttled so that a single worker thread keeps up with both tests.
+# Otherwise the network sink of the right source holds up to 1000 buffers it cannot send yet, and their payloads fill the budget.
+GlobalConfiguration worker.total_memory_in_bytes: [134217728]
+GlobalConfiguration worker.unpooled_memory_fraction: [0.03125]
+GlobalConfiguration worker.default_max_inflight_buffers: [2]
+
+CREATE LOGICAL SOURCE keyed_events(
+    event_id UINT64 NOT NULL,
+    event_key UINT64 NOT NULL,
+    event_ts UINT64 NOT NULL
+);
+CREATE PHYSICAL SOURCE FOR keyed_events TYPE Generator SET(
+    'ONE' AS GENERATOR_SOURCE.STOP_GENERATOR_WHEN_SEQUENCE_FINISHES,
+    1 AS GENERATOR_SOURCE.SEED,
+    'FIXED' AS GENERATOR_SOURCE.GENERATOR_RATE_TYPE,
+    'emit_rate 1000000' AS GENERATOR_SOURCE.GENERATOR_RATE_CONFIG,
+    'SEQUENCE UINT64 0 1024 1, SEQUENCE UINT64 7 8 0, SEQUENCE UINT64 0 1024 1' AS GENERATOR_SOURCE.GENERATOR_SCHEMA
+);
+
+CREATE LOGICAL SOURCE keyed_thermal_frames(
+    thermal_id UINT64 NOT NULL,
+    thermal_key UINT64 NOT NULL,
+    thermal_image VARSIZED NOT NULL,
+    thermal_ts UINT64 NOT NULL
+);
+CREATE PHYSICAL SOURCE FOR keyed_thermal_frames TYPE Generator SET(
+    'ONE' AS GENERATOR_SOURCE.STOP_GENERATOR_WHEN_SEQUENCE_FINISHES,
+    2 AS GENERATOR_SOURCE.SEED,
+    3 AS GENERATOR_SOURCE.FLUSH_INTERVAL_MS,
+    'SEQUENCE UINT64 0 1024 1, SEQUENCE UINT64 7 8 0, RANDOMSTR 8192 8192, SEQUENCE UINT64 0 1024 1'
+        AS GENERATOR_SOURCE.GENERATOR_SCHEMA
+);
+
+CREATE SINK result(
+    event_id UINT64 NOT NULL,
+    thermal_id UINT64 NOT NULL,
+    thermal_size UINT64 NOT NULL
+) TYPE File;
+
+SELECT event_id, thermal_id, OCTET_LENGTH(thermal_image) AS thermal_size
+FROM (
+    SELECT *
+    FROM (SELECT * FROM keyed_events)
+    ASOF JOIN (SELECT * FROM keyed_thermal_frames) ON event_key = thermal_key
+    TIME(event_ts, thermal_ts)
+)
+WHERE event_id = 1023
+INTO result;
+----
+1023 1023 8192
