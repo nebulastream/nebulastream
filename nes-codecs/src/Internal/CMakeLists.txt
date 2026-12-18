@@ -13,6 +13,8 @@
 add_source_files(nes-codecs
         InternalCodecProvider.cpp
         InternalCodecRegistry.cpp
-        NoneInternalCodec.cpp)
+        NoneInternalCodec.cpp
+        RLEInternalCodec.cpp)
 
 add_registry_entry(InternalCodec None)
+add_registry_entry(InternalCodec RLE)
