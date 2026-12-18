@@ -43,18 +43,24 @@ struct PlannedQueryFragment
 
 /// The planner's output for one SQL statement.
 /// The statement is sent to the coordinator as JSON.
-/// The fragments are sent next to it as protobuf bytes in the worker's format, because the coordinator never reads them.
-/// The global plan and the fragments are only filled for a query.
 struct PlanOutput
 {
     CoordinatorStatement statement;
     /// The optimized plan before placement, kept so that the query can be placed again.
+    /// Only filled for a new query.
     std::optional<LogicalPlan> globalPlan;
-    std::vector<PlannedQueryFragment> fragments;
 };
 
-/// Turns one SQL statement into a coordinator statement.
-/// A query is also optimized and split into one plan per worker.
+/// The result of placing a query on the workers.
+/// The fragments are sent to the coordinator as protobuf bytes in the worker's format, because the coordinator never reads them.
+struct QueryPlacement
+{
+    std::vector<PlannedQueryFragment> fragments;
+    std::vector<PhysicalSourceId> sourceIds;
+    std::vector<SinkId> sinkIds;
+};
+
+/// Turns one SQL statement into a coordinator statement, and places queries on the workers.
 class SqlPlanner
 {
 public:
@@ -62,6 +68,8 @@ public:
         const std::shared_ptr<Catalog>& catalog, QueryOptimizerConfiguration optimizerConfig, std::optional<Host> defaultHost);
 
     [[nodiscard]] PlanOutput plan(std::string_view sql) const;
+    /// Uses the workers and capacities at the time of the call, so the same plan can get a different placement each time.
+    [[nodiscard]] QueryPlacement place(LogicalPlan globalPlan) const;
 
 private:
     StatementBinder binder;

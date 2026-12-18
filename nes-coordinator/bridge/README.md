@@ -18,7 +18,9 @@ Releasing the coordinator handle begins shutdown of its Rust runtime.
 
 The Rust coordinator uses the bridge to invoke the C++ SQL planner.  
 The bridge passes the SQL statement and planning settings to the planner, then returns the planned statement in a form the coordinator can use.  
-For queries, the returned information includes the execution fragments, their assigned workers, and the sources and sinks used by the query.  
+For queries, the returned information includes the optimized plan.  
+A second call places this plan, and returns the execution fragments, their assigned workers, and the sources and sinks used by the query.  
+The catalog stores the plan, so the coordinator can re-run the same query again.  
 The bridge connects the two components while keeping planning decisions within the planner.
 
 ## Catalog Access During Planning
@@ -41,10 +43,10 @@ The worker loops and worker communication behavior are described in the [control
 Rust and C++ use different representations for statements, query plans, catalog entries, and worker status.  
 The bridge translates these representations as information crosses the language boundary.  
 A C++ failure reaches Rust as an exception whose message starts with its error code.  
-A failure of a statement or a wait reaches a C++ frontend as a code and a message in the result of the call.  
+A statement wait failure reaches a C++ frontend as a code and a message in the call result.  
 
 ## Testing
 
-The bridge provides support for testing the C++ planner against the Rust catalog without starting a complete coordinator.
+The bridge supports testing the C++ planner against the Rust catalog without starting a complete coordinator.
 
-These tests use the same catalog interface as normal planning, allowing them to check that planning and catalog access work together across the language boundary.
+These tests use the same catalog interface as normal planning, so they can verify that planning and catalog access work together across the language boundary.

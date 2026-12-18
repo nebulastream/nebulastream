@@ -133,8 +133,6 @@ struct PlannedCreateQuery
     std::string_view tag = "CreateQuery";
     std::optional<Identifier> name;
     std::string sql;
-    std::vector<PhysicalSourceId> sourceIds;
-    std::vector<SinkId> sinkIds;
     bool ifNotExists;
 };
 

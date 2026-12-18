@@ -14,18 +14,24 @@
 
 #include <QueryOptimizer.hpp>
 
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
+#include <Identifiers/Identifiers.hpp>
 #include <Plans/LogicalPlan.hpp>
 
 namespace NES
 {
 
-OptimizedPlan QueryOptimizer::optimize(LogicalPlan plan) const
+LogicalPlan QueryOptimizer::optimize(LogicalPlan plan) const
 {
-    auto globalPlan = ruleBasedOptimization.optimize(std::move(plan));
-    auto localPlans = operatorPlacement.place(globalPlan);
-    return OptimizedPlan{.globalPlan = std::move(globalPlan), .localPlans = std::move(localPlans)};
+    return ruleBasedOptimization.optimize(std::move(plan));
+}
+
+std::unordered_map<Host, std::vector<LogicalPlan>> QueryOptimizer::place(LogicalPlan globalPlan) const
+{
+    return operatorPlacement.place(std::move(globalPlan));
 }
 
 }

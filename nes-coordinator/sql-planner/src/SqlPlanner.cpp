@@ -24,7 +24,6 @@
 #include <sstream>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -72,45 +71,6 @@ QueryFilters deriveQueryFilters(const QuerySelection& selection)
         .value_or(QueryFilters{.ids = std::nullopt, .name = std::nullopt});
 }
 
-/// The fragments of a placed query, and the ids of its sources and sinks.
-struct QueryPlacement
-{
-    std::vector<PlannedQueryFragment> fragments;
-    std::vector<PhysicalSourceId> sourceIds;
-    std::vector<SinkId> sinkIds;
-};
-
-QueryPlacement recordPlacement(const std::unordered_map<Host, std::vector<LogicalPlan>>& placed)
-{
-    QueryPlacement placement;
-    for (const auto& [host, plans] : placed)
-    {
-        for (const auto& plan : plans)
-        {
-            const auto sinks = getOperatorByType<SinkLogicalOperator>(plan);
-            const auto sources = getOperatorByType<SourceDescriptorLogicalOperator>(plan);
-            for (const auto& source : sources)
-            {
-                placement.sourceIds.push_back(source->getSourceDescriptor().getPhysicalSourceId());
-            }
-            for (const auto& sink : sinks)
-            {
-                if (const auto& descriptor = sink->getSinkDescriptor(); descriptor.has_value())
-                {
-                    placement.sinkIds.push_back(descriptor->getSinkId());
-                }
-            }
-            placement.fragments.push_back(
-                PlannedQueryFragment{
-                    .host = host,
-                    .plan = plan,
-                    .numOperators = static_cast<int32_t>(flatten(plan).size() - sinks.size() - sources.size()),
-                });
-        }
-    }
-    return placement;
-}
-
 /// The sections are always printed in the same order.
 /// The plan is optimized once, so operator ids match across sections.
 std::string computeExplainOutput(const ExplainQueryStatement& statement, const QueryOptimizer& optimizer)
@@ -134,7 +94,8 @@ std::string computeExplainOutput(const ExplainQueryStatement& statement, const Q
     };
 
     std::stringstream explainMessage;
-    const auto [globalPlan, decomposedPlans] = optimizer.optimize(statement.plan);
+    const auto globalPlan = optimizer.optimize(statement.plan);
+    const auto decomposedPlans = optimizer.place(globalPlan);
 
     if (statement.explainStages.contains(ExplainStage::Logical))
     {
@@ -189,31 +150,20 @@ PlanOutput SqlPlanner::plan(const std::string_view sql) const
         throw std::move(boundStatement).error();
     }
 
-    /// Only a query is placed; every other statement is a pure catalog request.
+    /// Only a query has a plan; every other statement is a pure catalog request.
     std::optional<LogicalPlan> globalPlan;
-    std::vector<PlannedQueryFragment> fragments;
 
     auto statement = std::visit(
         Overloaded{
             [&](const QueryStatement& stmt) -> CoordinatorStatement
             {
-                /// Placing the query writes its own sources and sinks into the catalog,
-                /// so an existing query is returned before placement.
-                if (stmt.ifNotExists and stmt.name.has_value() and catalog->containsQuery(*stmt.name))
+                /// Optimizing the query writes its own sources and sinks into the catalog,
+                /// so an existing query is returned without a plan.
+                if (not(stmt.ifNotExists and stmt.name.has_value() and catalog->containsQuery(*stmt.name)))
                 {
-                    return PlannedCreateQuery{
-                        .name = stmt.name, .sql = std::string{sql}, .sourceIds = {}, .sinkIds = {}, .ifNotExists = true};
+                    globalPlan = optimizer.optimize(stmt.plan);
                 }
-                auto [optimizedPlan, localPlans] = optimizer.optimize(stmt.plan);
-                auto placement = recordPlacement(localPlans);
-                globalPlan = std::move(optimizedPlan);
-                fragments = std::move(placement.fragments);
-                return PlannedCreateQuery{
-                    .name = stmt.name,
-                    .sql = std::string{sql},
-                    .sourceIds = std::move(placement.sourceIds),
-                    .sinkIds = std::move(placement.sinkIds),
-                    .ifNotExists = stmt.ifNotExists};
+                return PlannedCreateQuery{.name = stmt.name, .sql = std::string{sql}, .ifNotExists = stmt.ifNotExists};
             },
             [this](const ExplainQueryStatement& stmt) -> CoordinatorStatement
             { return PlannedExplainQuery{.explanation = computeExplainOutput(stmt, optimizer)}; },
@@ -301,7 +251,38 @@ PlanOutput SqlPlanner::plan(const std::string_view sql) const
         },
         std::move(*boundStatement));
 
-    return PlanOutput{.statement = std::move(statement), .globalPlan = std::move(globalPlan), .fragments = std::move(fragments)};
+    return PlanOutput{.statement = std::move(statement), .globalPlan = std::move(globalPlan)};
+}
+
+QueryPlacement SqlPlanner::place(LogicalPlan globalPlan) const
+{
+    QueryPlacement placement;
+    for (const auto& [host, plans] : optimizer.place(std::move(globalPlan)))
+    {
+        for (const auto& plan : plans)
+        {
+            const auto sinks = getOperatorByType<SinkLogicalOperator>(plan);
+            const auto sources = getOperatorByType<SourceDescriptorLogicalOperator>(plan);
+            for (const auto& source : sources)
+            {
+                placement.sourceIds.push_back(source->getSourceDescriptor().getPhysicalSourceId());
+            }
+            for (const auto& sink : sinks)
+            {
+                if (const auto& descriptor = sink->getSinkDescriptor(); descriptor.has_value())
+                {
+                    placement.sinkIds.push_back(descriptor->getSinkId());
+                }
+            }
+            placement.fragments.push_back(
+                PlannedQueryFragment{
+                    .host = host,
+                    .plan = plan,
+                    .numOperators = static_cast<int32_t>(flatten(plan).size() - sinks.size() - sources.size()),
+                });
+        }
+    }
+    return placement;
 }
 
 }
