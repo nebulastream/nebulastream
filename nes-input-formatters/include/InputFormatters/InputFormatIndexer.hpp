@@ -66,6 +66,13 @@ public:
 
     friend std::ostream& operator<<(std::ostream& out, const InputFormatIndexer& indexer);
 
+    [[nodiscard]] const std::unordered_map<DataType::Type, std::string>& getDefaultSerde() const { return deserializerTypes; }
+
+    [[nodiscard]] const std::unordered_map<Record::RecordFieldIdentifier, std::string>& getFieldSerde() const
+    {
+        return fieldDeserializerTypes;
+    }
+
 protected:
     /// Implemented by children of InputFormatIndexer. Called by '<<'. Allows to use '<<' on abstract InputFormatIndexer.
     [[nodiscard]] virtual std::ostream& toString(std::ostream& str) const = 0;

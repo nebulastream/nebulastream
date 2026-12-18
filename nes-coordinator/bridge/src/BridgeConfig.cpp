@@ -31,6 +31,8 @@
 #include <Configurations/ConfigLiteral.hpp>
 #include <Configurations/ConfigParsing.hpp>
 #include <Configurations/Util.hpp>
+#include <DataTypes/DataType.hpp>
+#include <DataTypes/DataTypeProvider.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/QualifiedIdentifier.hpp>
 #include <Schema/Schema.hpp>
@@ -168,6 +170,13 @@ rust::String resolve_setup_sink(rust::Str sinkType, rust::Str host, rust::Str si
     }
     const auto resolved = CatalogConfig::ResolvedSinkOptions::create(general, std::move(plugin), std::move(formatter));
     return rfl::json::write(*ReflectionContext{}.reflect(resolved));
+}
+
+rust::String resolve_data_type(const rust::Str typeName, const bool nullable)
+{
+    const auto dataType = DataTypeProvider::provideDataType(
+        std::string{typeName}, nullable ? DataType::NULLABLE::IS_NULLABLE : DataType::NULLABLE::NOT_NULLABLE);
+    return rfl::json::write(*ReflectionContext{}.reflect(dataType));
 }
 
 SplitConfig splitOptimizerConfig(const Schema<LiteralConfigValue, Ordered>& literals)

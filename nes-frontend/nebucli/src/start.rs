@@ -46,67 +46,28 @@ pub struct Setup {
     pub(crate) optimizer: serde_yaml::Value,
 }
 
-/// The data type of a schema field.
-/// The catalog stores a type as its numeric discriminant, so the variants must keep the order of the C++ enum `DataType::Type`.
-#[derive(Deserialize, Clone, Copy)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-#[repr(u8)]
-enum DataTypeKind {
-    Uint8,
-    Uint16,
-    Uint32,
-    Uint64,
-    Int8,
-    Int16,
-    Int32,
-    Int64,
-    Float32,
-    Float64,
-    Boolean,
-    Char,
-    Undefined,
-    Varsized,
-}
-
-impl DataTypeKind {
-    const fn sql_name(self) -> &'static str {
-        match self {
-            Self::Uint8 => "UINT8",
-            Self::Uint16 => "UINT16",
-            Self::Uint32 => "UINT32",
-            Self::Uint64 => "UINT64",
-            Self::Int8 => "INT8",
-            Self::Int16 => "INT16",
-            Self::Int32 => "INT32",
-            Self::Int64 => "INT64",
-            Self::Float32 => "FLOAT32",
-            Self::Float64 => "FLOAT64",
-            Self::Boolean => "BOOLEAN",
-            Self::Char => "CHAR",
-            Self::Undefined => "UNDEFINED",
-            Self::Varsized => "VARSIZED",
-        }
-    }
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SchemaField {
     name: String,
     #[serde(rename = "type")]
-    data_type: DataTypeKind,
+    data_type: String,
     #[serde(default)]
     nullable: bool,
 }
 
 /// Converts the fields to the schema JSON format of the catalog and the C++ planner.
-/// For example, a UINT64 field that is not nullable:
-///     [{"name": "ID", "dataType": [3, false]}]
 fn convert_schema(fields: Vec<SchemaField>) -> Result<serde_json::Value> {
     let fields = fields
         .into_iter()
         .map(|f| {
-            Ok(serde_json::json!({"name": Identifier::parse(&f.name)?, "dataType": [f.data_type as u8, f.nullable]}))
+            let data_type = coordinator_bridge::resolve_data_type(&f.data_type, f.nullable)
+                .map_err(coded)
+                .with_context(|| format!("type of field {}", f.name))?;
+            Ok(serde_json::json!({
+                "name": Identifier::parse(&f.name)?,
+                "dataType": serde_json::from_str::<serde_json::Value>(&data_type)?,
+            }))
         })
         .collect::<Result<_>>()?;
     Ok(serde_json::Value::Array(fields))
@@ -176,7 +137,7 @@ impl Model {
         let fields = |fields: &[SchemaField]| {
             fields
                 .iter()
-                .map(|f| format!("{} {}", sql_identifier(&f.name), f.data_type.sql_name()))
+                .map(|f| format!("{} {}", sql_identifier(&f.name), f.data_type))
                 .collect::<Vec<_>>()
                 .join(", ")
         };
@@ -306,7 +267,9 @@ impl Setup {
         for logical_source in self.logical_sources {
             stmts.push(ParsedStatement::CreateLogicalSource(CreateLogicalSource {
                 name: Identifier::parse(&logical_source.name)?,
-                schema: convert_schema(logical_source.schema)?.try_into()?,
+                schema: convert_schema(logical_source.schema)
+                    .with_context(|| format!("logical source {}", logical_source.name))?
+                    .try_into()?,
                 if_not_exists: true,
             }));
         }
@@ -357,11 +320,14 @@ impl Setup {
             )
             .map_err(coded)
             .with_context(context)?;
+            let schema = convert_schema(sink.schema)
+                .with_context(context)?
+                .try_into()?;
             stmts.push(ParsedStatement::CreateSink(CreateSink {
                 name,
                 host_addr: sink.host_addr,
                 sink_type: Identifier::parse(&sink_type)?,
-                schema: convert_schema(sink.schema)?.try_into()?,
+                schema,
                 config: serde_json::from_str(&config)?,
                 if_not_exists: true,
             }));

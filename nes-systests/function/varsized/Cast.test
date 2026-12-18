@@ -247,3 +247,27 @@ ATTACH INLINE
 SELECT CASTTOTYPE(value AS INT8) AS value_out FROM overflowStream INTO FILE();
 ----
 Error 4003
+
+# NULLABLE INPUT CASES
+# A cast of NULL is NULL, so casting a nullable field must produce a nullable result and keep NULL values.
+CREATE LOGICAL SOURCE nullableNumericStream(id UINT64 NOT NULL, value INT32);
+CREATE PHYSICAL SOURCE FOR nullableNumericStream TYPE File;
+ATTACH INLINE
+1,7
+2,
+3,-42
+
+CREATE SINK nullableInt64Sink(id UINT64 NOT NULL, value_out INT64) TYPE File;
+
+SELECT id, CASTTOTYPE(value AS INT64) AS value_out FROM nullableNumericStream INTO nullableInt64Sink;
+----
+1,7
+2,NULL
+3,-42
+
+# The type constructor syntax is desugared into the same cast for non-constant arguments.
+SELECT id, INT64(value) AS value_out FROM nullableNumericStream INTO nullableInt64Sink;
+----
+1,7
+2,NULL
+3,-42

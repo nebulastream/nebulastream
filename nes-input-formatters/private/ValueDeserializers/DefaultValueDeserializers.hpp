@@ -17,7 +17,10 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+
 #include <DataTypes/VarVal.hpp>
+#include <Identifiers/QualifiedIdentifier.hpp>
+#include <Interface/Record.hpp>
 #include <Arena.hpp>
 #include <ValueDeserializer.hpp>
 #include <ValueDeserializerRegistry.hpp>
@@ -34,7 +37,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -48,7 +55,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 
@@ -64,7 +75,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -77,7 +92,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -90,7 +109,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -103,7 +126,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -116,7 +143,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -129,7 +160,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -142,7 +177,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -155,7 +194,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -168,7 +211,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -181,7 +228,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -198,7 +249,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 
@@ -215,7 +270,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -229,7 +288,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 
@@ -245,7 +308,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -258,7 +325,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -271,7 +342,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -284,7 +359,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -297,7 +376,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -310,7 +393,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -323,7 +410,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -336,7 +427,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -349,7 +444,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -362,7 +461,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 };
@@ -379,7 +482,11 @@ public:
         const nautilus::val<int8_t*>& fieldAddress,
         const nautilus::val<uint64_t>& fieldSize,
         const std::vector<std::string>& nullValues,
-        const ArenaRef& arena) const override;
+        const ArenaRef& arena,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const override;
 
     static std::unique_ptr<ValueDeserializer> provideDeserializer(ValueDeserializerRegistryArguments args);
 

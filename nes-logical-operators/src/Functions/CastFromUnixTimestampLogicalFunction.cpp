@@ -73,6 +73,7 @@ LogicalFunction CastFromUnixTimestampLogicalFunction::withInferredDataType(TypeI
     /// Output is ISO-8601 UTC string => VARSIZED
     newDataType.type = DataType::Type::VARSIZED;
     newDataType.nullable = std::ranges::any_of(newChildren, [](const auto& child) { return child.getDataType().nullable; });
+    newDataType.typeName = std::nullopt;
     return withDataType(newDataType).withChildren(newChildren);
 }
 

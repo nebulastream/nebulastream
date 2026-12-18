@@ -120,6 +120,10 @@ LogicalFunction ConditionalLogicalFunction::withInferredDataType(TypeInferenceCo
     /// The default result carries the type of the whole expression.
     const auto inferredElseCase = context.inferType(elseCase);
     auto resultType = inferredElseCase.getDataType();
+    if (resultType.type == DataType::Type::STRUCT)
+    {
+        throw DifferentFieldTypeExpected("Conditional functions are not allowed to return STRUCT values");
+    }
 
     std::vector<WhenThenLogicalFunction> inferredWhenThens;
     inferredWhenThens.reserve(whenThens.size());
@@ -131,13 +135,25 @@ LogicalFunction ConditionalLogicalFunction::withInferredDataType(TypeInferenceCo
         {
             throw DifferentFieldTypeExpected("CASE WHEN condition must be BOOLEAN, but got {}", inferredWhen.getDataType());
         }
-        if (not inferredThen.getDataType().isType(resultType.type))
+        if (inferredThen.getDataType().type == DataType::Type::STRUCT)
+        {
+            throw DifferentFieldTypeExpected("Conditional functions are not allowed to return STRUCT values");
+        }
+        if (not inferredThen.getDataType().isType(resultType.type) || inferredThen.getDataType().typeName != resultType.typeName)
         {
             throw DifferentFieldTypeExpected(
                 "CASE WHEN results must all share the default result's type {}, but got {}", resultType, inferredThen.getDataType());
         }
         /// A branch that can produce a null makes the whole expression nullable, as in SQL.
-        resultType = DataTypeProvider::provideDataType(resultType.type, resultType.joinNullable(inferredThen.getDataType()));
+        if (resultType.typeName.has_value())
+        {
+            resultType
+                = DataTypeProvider::provideDataType(resultType.typeName.value(), resultType.joinNullable(inferredThen.getDataType()));
+        }
+        else
+        {
+            resultType = DataTypeProvider::provideDataType(resultType.type, resultType.joinNullable(inferredThen.getDataType()));
+        }
         inferredWhenThens.push_back(WhenThenLogicalFunction{.when = std::move(inferredWhen), .then = std::move(inferredThen)});
     }
 

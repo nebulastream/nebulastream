@@ -13,6 +13,7 @@
 */
 #include <Interface/PagedVector/PagedVectorRef.hpp>
 
+#include <algorithm>
 #include <bit>
 #include <cstddef>
 #include <cstring>
@@ -23,6 +24,7 @@
 
 #include <cstdint>
 #include <ranges>
+#include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <Interface/NautilusBuffer.hpp>
 #include <Interface/PagedVector/PagedVector.hpp>
@@ -30,6 +32,7 @@
 #include <Interface/RecordBuffer.hpp>
 #include <Interface/RecordLayoutUtil.hpp>
 #include <Interface/VariableSizedAccess.hpp>
+#include <Interface/VarsizedResolver.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <Schema/Schema.hpp>
@@ -97,6 +100,55 @@ auto makeVarSizedLoadFunction(const nautilus::val<const TupleBuffer*>& pageBuffe
                     });
             },
             pageBuffer,
+            variableSizedAccess);
+        auto varSizedDataLength = invoke(
+            {.modRefInfo = nautilus::ModRefInfo::Ref, .willReturn = true, .noUnwind = true},
+            +[](const VariableSizedAccess* access) -> uint64_t
+            {
+                INVARIANT(access != nullptr, "VariableSizedAccess MUST NOT be null");
+                return access->getSize().getRawSize();
+            },
+            variableSizedAccess);
+        return {varSizedPtr, varSizedDataLength}; /// NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks)
+    };
+}
+
+/// Returns the address of a variable-sized value of the record at `entryPos`.
+/// Loads the page of the variable-sized value first..
+int8_t* loadVarSizedOfEntryProxy(const TupleBuffer* pagedVectorBuffer, const uint64_t entryPos, const VariableSizedAccess* access)
+{
+    INVARIANT(pagedVectorBuffer != nullptr, "Paged vector buffer MUST NOT be null");
+    INVARIANT(access != nullptr, "VariableSizedAccess MUST NOT be null");
+    const auto toAddress = [access](const TupleBufferView varSizedBuffer)
+    {
+        /// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): TupleBuffer hands out int8_t spans by design.
+        return reinterpret_cast<int8_t*>(varSizedBuffer.getAvailableMemoryArea<>().subspan(access->getOffset().getRawOffset()).data());
+    };
+    const PagedVector pagedVector = PagedVector::load(*pagedVectorBuffer);
+    if (entryPos < pagedVector.getInlineCapacity())
+    {
+        return pagedVectorBuffer->withChildBuffer(access->getIndex(), toAddress);
+    }
+    return pagedVectorBuffer->withChildBuffer(
+        pagedVector.getPageChildIndex(pagedVector.getPageIndex(entryPos)),
+        [&](const TupleBufferView page) { return page.withChildBuffer(access->getIndex(), toAddress); });
+}
+
+/// Returns a LoadVarSizedFunction that loads the page of the varsized function on demand.
+/// Compared to makeVarSizedLoadFunction, it does not depend on any materialized pages to be kept alive.
+/// Use it for STRUCT values.
+auto makeEntryVarSizedLoadFunction(const nautilus::val<const TupleBuffer*>& pagedVectorBuffer, const nautilus::val<uint64_t>& entryPos)
+{
+    /// NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks,bugprone-exception-escape)
+    return
+        [pagedVectorBuffer, entryPos](const nautilus::val<int8_t*>& fieldSlot) -> std::pair<nautilus::val<int8_t*>, nautilus::val<uint64_t>>
+    {
+        auto variableSizedAccess = static_cast<nautilus::val<VariableSizedAccess*>>(fieldSlot);
+        auto varSizedPtr = invoke(
+            {.modRefInfo = nautilus::ModRefInfo::Ref, .willReturn = true, .noUnwind = true},
+            loadVarSizedOfEntryProxy,
+            pagedVectorBuffer,
+            entryPos,
             variableSizedAccess);
         auto varSizedDataLength = invoke(
             {.modRefInfo = nautilus::ModRefInfo::Ref, .willReturn = true, .noUnwind = true},
@@ -213,10 +265,11 @@ void DefaultPagedVectorTupleLayout::writeRecord(
     const Record& record, nautilus::val<std::int8_t*> memoryForRecord, AllocateVarSizedFunction allocateVarSized)
 {
     /// Varsized data is appended to the paged vector's page via the allocate callback, then copied in.
-    const VarSizedStoreFn storeVarSized = [&allocateVarSized](const nautilus::val<int8_t*>& slot, const VarVal& value)
+    const VarSizedStoreFn storeVarSized =
+        [&allocateVarSized](
+            const nautilus::val<int8_t*>& slot, const nautilus::val<int8_t*>& varsizedContent, const nautilus::val<uint64_t>& varsizedSize)
     {
-        const auto varSizedValue = value.getRawValueAs<VariableSizedData>();
-        const nautilus::val<int8_t*> varSizedMemAddress = allocateVarSized(slot, varSizedValue.getSize());
+        const nautilus::val<int8_t*> varSizedMemAddress = allocateVarSized(slot, varsizedSize);
         invoke(
             +[](int8_t* varSizedMemAddress, const int8_t* varSizedDataPtr, const uint64_t varSizedDataLength)
             {
@@ -224,8 +277,8 @@ void DefaultPagedVectorTupleLayout::writeRecord(
                 std::memcpy(varSizedMemAddress, varSizedDataPtr, varSizedDataLength);
             },
             varSizedMemAddress,
-            varSizedValue.getContent(),
-            varSizedValue.getSize());
+            varsizedContent,
+            varsizedSize);
     };
     uint64_t fieldOffset = 0;
     const auto access = FieldAccess::createFieldAccesses(
@@ -309,6 +362,16 @@ Record PagedVectorRef::at(const nautilus::val<uint64_t>& entryPos) const
         pageBuffer.asArg(),
         entryBufferPos);
 
+    const bool hasStructFields = std::ranges::any_of(
+        tupleLayout->getSchema(), [](const auto& field) { return field.getDataType().type == DataType::Type::STRUCT; });
+    if (hasStructFields)
+    {
+        /// Since STRUCT values load contained VARSIZED values on-demand via the LoadVarSizedFunction, the LoadVarSizedFunction obtains the main buffer and the entryPos,
+        /// so the buffer of the record can be loaded again when StructData accesses a varsized value in it.
+        return tupleLayout->readRecord(recordAddress, makeEntryVarSizedLoadFunction(std::as_const(pagedVectorBuffer).asArg(), entryPos));
+    }
+    /// Without STRUCT fields, all VARSIZED values are loaded while reading the record, i.e., while the page buffer is still alive.
+    /// Thus, we can use the faster LoadVarSizedFunction that captures page buffer.
     return tupleLayout->readRecord(recordAddress, makeVarSizedLoadFunction(std::as_const(pageBuffer).asArg()));
 }
 

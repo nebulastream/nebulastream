@@ -31,8 +31,19 @@ message SerializableDataType {
       CHAR = 11;
       UNDEFINED = 12;
       VARSIZED = 13;
+      STRUCT = 14;
+  }
+
+  // A named subfield of a STRUCT
+  message Field {
+      string name = 1;
+      SerializableDataType type = 2;
   }
 
   Type type = 1;
   bool nullable = 2;
+  // Name under which a plugin registered the data type. Always set for STRUCT, optional for all other types.
+  optional string type_name = 3;
+  // Only set for STRUCT. The order of the fields determines the memory layout.
+  repeated Field fields = 4;
 }

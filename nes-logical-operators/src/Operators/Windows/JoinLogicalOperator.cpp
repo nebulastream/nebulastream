@@ -225,8 +225,9 @@ void JoinLogicalOperator::inferLocalSchema()
     {
         if (nullable)
         {
-            return UnqualifiedUnboundField{
-                field.getFullyQualifiedName(), DataType{field.getDataType().type, DataType::NULLABLE::IS_NULLABLE}};
+            auto nullableDataType = field.getDataType();
+            nullableDataType.nullable = true;
+            return UnqualifiedUnboundField{field.getFullyQualifiedName(), std::move(nullableDataType)};
         }
         return field.unbound();
     };

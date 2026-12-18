@@ -59,6 +59,11 @@ public:
 
     [[nodiscard]] std::string asCanonicalString() const;
 
+    /// Returns the canonical string as null-terminated C string, backed by this identifier's storage.
+    /// The pointer stays valid as long as this identifier is alive and unmodified.
+    /// Intended for passing identifiers as constants into traced code (e.g. via nautilus::invoke).
+    [[nodiscard]] const char* getCanonicalCString() const;
+
     friend bool operator==(const Identifier& lhs, const Identifier& rhs);
 
     static Identifier parse(std::string value);

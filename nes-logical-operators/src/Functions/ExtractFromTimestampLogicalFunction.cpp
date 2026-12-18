@@ -14,6 +14,7 @@
 
 #include <Functions/ExtractFromTimestampLogicalFunction.hpp>
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -76,6 +77,7 @@ LogicalFunction ExtractFromTimestampLogicalFunction::withInferredDataType(TypeIn
     auto inferredOutput = childDataType;
     inferredOutput.type = DataType::Type::UINT64;
     inferredOutput.nullable = childDataType.nullable;
+    inferredOutput.typeName = std::nullopt;
 
     auto copy = *this;
     copy.child = std::move(inferredChild);
