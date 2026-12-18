@@ -150,16 +150,24 @@ std::optional<std::string> getSkipReason(const NES::DiscoveredTestFile& testFile
     return std::nullopt;
 }
 
+/// The absolute path without `.`, `..` and repeated separators.
+/// Resolving symbolic links would move a linked test file below the root outside of it,
+/// and the file would then be named from the directory of the link's target.
+std::filesystem::path lexicallyAbsolute(const std::filesystem::path& path)
+{
+    return std::filesystem::absolute(path).lexically_normal();
+}
+
 /// Whether `path` is located at or below `root`.
 bool isBelow(const std::filesystem::path& path, const std::filesystem::path& root)
 {
-    const auto relative = std::filesystem::weakly_canonical(path).lexically_relative(std::filesystem::weakly_canonical(root));
+    const auto relative = lexicallyAbsolute(path).lexically_relative(lexicallyAbsolute(root));
     return not relative.empty() && *relative.begin() != "..";
 }
 
 std::filesystem::path normalizedDirectory(const std::filesystem::path& directory)
 {
-    auto normalized = std::filesystem::weakly_canonical(directory);
+    auto normalized = lexicallyAbsolute(directory);
     return normalized.has_filename() ? normalized : normalized.parent_path();
 }
 
@@ -196,7 +204,7 @@ findTestFilesBelow(const std::filesystem::path& searchRoot, const std::optional<
     {
         if (const std::string entryExt = toLowerCopy(entry.path().extension().string()); !fileExtension || entryExt == desiredExtension)
         {
-            files.push_back(std::filesystem::weakly_canonical(entry.path()));
+            files.push_back(lexicallyAbsolute(entry.path()));
         }
     }
     return files;
@@ -266,7 +274,7 @@ std::vector<TestGroup> readGroups(const DiscoveredTestFile& testfile)
 }
 
 DiscoveredTestFile::DiscoveredTestFile(const std::filesystem::path& file, TestName testName, std::unordered_set<SystestQueryId> queryFilter)
-    : file(weakly_canonical(file)), testName(std::move(testName)), queryFilter(std::move(queryFilter)), groups(readGroups(*this)) { };
+    : file(lexicallyAbsolute(file)), testName(std::move(testName)), queryFilter(std::move(queryFilter)), groups(readGroups(*this)) { };
 
 namespace
 {
@@ -309,7 +317,7 @@ std::vector<DiscoveredTestFile> discoverTestFiles(const SystestConfiguration& co
     {
         auto queryFilter = std::ranges::to<std::unordered_set<SystestQueryId>>(
             config.testQueryNumbers | std::views::transform([](const auto& option) { return SystestQueryId(option); }));
-        const auto file = std::filesystem::weakly_canonical(config.directlySpecifiedTestFiles);
+        const auto file = lexicallyAbsolute(config.directlySpecifiedTestFiles);
         const DiscoveredTestFile testfile{file, deriveNameFor(file, discoverRoot, {}), std::move(queryFilter)};
         if (matchesDisabledTestFile(testfile, filters.disabledTestFiles))
         {
