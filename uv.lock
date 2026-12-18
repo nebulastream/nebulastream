@@ -9,6 +9,7 @@ resolution-markers = [
 [manifest]
 members = [
     "conntest-kafkasink",
+    "conntest-kafkasource",
     "conntest-mqttsink",
     "conntest-mqttsource",
     "conntest-tcpsink",
@@ -73,6 +74,17 @@ wheels = [
 name = "conntest-kafkasink"
 version = "0"
 source = { virtual = "nes-plugins/Sinks/KafkaSink/conn-test" }
+dependencies = [
+    { name = "confluent-kafka" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "confluent-kafka", specifier = ">=2.12.1" }]
+
+[[package]]
+name = "conntest-kafkasource"
+version = "0"
+source = { virtual = "nes-plugins/Sources/KafkaSource/conn-test" }
 dependencies = [
     { name = "confluent-kafka" },
 ]

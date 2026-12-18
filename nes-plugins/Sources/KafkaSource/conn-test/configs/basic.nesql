@@ -1,0 +1,17 @@
+-- A minimal Kafka source.
+-- The connection tests replace BROKERS, TOPIC and GROUP_ID with the broker, the topic and a group of each test.
+-- The tests run no formatter; 'JSON' describes the bytes that the source delivers.
+-- Each message is one JSON row, and the source appends the default IMPLICIT_MESSAGE_DELIMITER ('\n') to it.
+-- "TYPE" is a reserved word, so it must be quoted.
+CREATE LOGICAL SOURCE smoke_input (data UINT8);
+
+CREATE PHYSICAL SOURCE FOR smoke_input TYPE Kafka SET (
+    'localhost:9092' AS KAFKA_SOURCE.BROKERS,
+    'sensors'        AS KAFKA_SOURCE.TOPIC,
+    'conntest'       AS KAFKA_SOURCE.GROUP_ID,
+    'earliest'       AS KAFKA_SOURCE.AUTO_OFFSET_RESET,
+    -- The source collects messages for up to 100 ms per buffer.
+    -- Without the key, it emits a buffer only when it is full.
+    100              AS KAFKA_SOURCE.FLUSH_INTERVAL_MS,
+    'JSON'           AS INPUT_FORMATTER."TYPE"
+);
