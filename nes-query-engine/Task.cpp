@@ -21,6 +21,7 @@
 #include <variant>
 #include <Identifiers/Identifiers.hpp>
 #include <Runtime/TupleBuffer.hpp>
+#include <Util/Overloaded.hpp>
 #include <EngineLogger.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutableQueryPlan.hpp>
@@ -180,8 +181,8 @@ FailSourceTask::FailSourceTask(QueryId queryId, std::weak_ptr<RunningSource> tar
 {
 }
 
-StopQueryTask::StopQueryTask(QueryId queryId, std::weak_ptr<QueryCatalog> catalog, TaskCallback callback)
-    : BaseTask(std::move(queryId), std::move(callback)), catalog(std::move(catalog))
+StopQueryTask::StopQueryTask(QueryId queryId, StopRequestType type, std::weak_ptr<QueryCatalog> catalog, TaskCallback callback)
+    : BaseTask(std::move(queryId), std::move(callback)), type(type), catalog(std::move(catalog))
 {
 }
 
@@ -210,6 +211,16 @@ void completeTask(Task& task)
 void failTask(Task& task, Exception exception)
 {
     std::visit([&exception](auto& specificTask) { return specificTask.fail(std::move(exception)); }, task);
+}
+
+std::shared_ptr<RunningQueryPlanNode> lockTaskPipeline(const Task& task)
+{
+    return std::visit(
+        Overloaded{
+            [](const WorkTask& work) { return work.pipeline.lock(); },
+            [](const StartPipelineTask& start) { return start.pipeline.lock(); },
+            [](const auto&) -> std::shared_ptr<RunningQueryPlanNode> { return nullptr; }},
+        task);
 }
 
 }

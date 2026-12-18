@@ -20,6 +20,7 @@
 #include <ExecutableQueryPlan.hpp>
 #include <QueryEngineConfiguration.hpp>
 #include <QueryEngineStatisticListener.hpp>
+#include <StopRequestType.hpp>
 
 namespace NES
 {
@@ -36,7 +37,8 @@ public:
         std::shared_ptr<AbstractQueryStatusListener> listener,
         std::shared_ptr<BufferManager> bm,
         const Host& host);
-    void stop(QueryId queryId);
+    /// Either stop reports the query as stopped only when none of its tasks runs any more, so a stopped query has no further effect.
+    void stop(QueryId queryId, StopRequestType type);
     void start(std::unique_ptr<ExecutableQueryPlan> executableQueryPlan);
     ~QueryEngine();
 
