@@ -764,11 +764,16 @@
           };
         llvmTools = (toolchainFor stdlibOptions.${defaultStdlibName}).tools;
 
+        openvinoConverter = pkgs.callPackage ./.nix/openvino/converter.nix {
+          openvinoVersion = openvinoPackages.default.version;
+        };
+
         # Development tools
         devTools = with pkgs; [
           gdb
           llvm.lldb
           python3
+          openvinoConverter
           jq
           (bats.withLibraries (p: [ p.bats-support p.bats-assert p.bats-file ]))
         ];

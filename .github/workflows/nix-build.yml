@@ -104,6 +104,7 @@ jobs:
             -DSCCACHE_EXECUTABLE="$SCCACHE_BIN" \
             -DNES_LOG_LEVEL=DEBUG \
             -DNES_SPLIT_TEST_BINARIES=OFF \
+            -DENABLE_INFERENCE_TESTS=ON \
             -G Ninja -S . -B cmake-build-nix
 
       - name: Build via devShell
