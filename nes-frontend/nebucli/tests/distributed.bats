@@ -234,6 +234,66 @@ assert_json_contains() {
   [ "$status" -eq 0 ]
 }
 
+@test "named queries: start, status and stop the named queries of the setup file" {
+  setup_distributed tests/good/named-queries.yaml
+  run --separate-stderr DOCKER_NES_CLI -s tests/good/named-queries.yaml start
+  [ "$status" -eq 0 ]
+  # The disabled query is not started.
+  [ "$(echo "$output" | wc -l)" -eq 2 ]
+
+  # Without query arguments, status shows the queries of the setup file.
+  run --separate-stderr DOCKER_NES_CLI status
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | jq -r '[.[].name] | sort | join(",")')" = "ALL_VALUES,POSITIVE_VALUES" ]
+
+  # A name selects one query.
+  run --separate-stderr DOCKER_NES_CLI status all_values
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | jq 'length')" -eq 1 ]
+  [ "$(echo "$output" | jq -r '.[0].state')" = "Running" ]
+
+  # Without query arguments, stop stops the queries of the setup file.
+  run DOCKER_NES_CLI stop
+  [ "$status" -eq 0 ]
+  run --separate-stderr DOCKER_NES_CLI status
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | jq -r '[.[].state] | unique | join(",")')" = "Stopped" ]
+}
+
+@test "named queries: start replaces ended queries and refuses active ones" {
+  setup_distributed tests/good/named-queries.yaml
+  run --separate-stderr DOCKER_NES_CLI start
+  [ "$status" -eq 0 ]
+
+  # A second start fails while the queries run, and starts nothing.
+  run DOCKER_NES_CLI start
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"already active, stop these queries first"* ]]
+  [[ "$output" == *"ALL_VALUES"* ]]
+  [[ "$output" == *"POSITIVE_VALUES"* ]]
+  run --separate-stderr DOCKER_NES_CLI status
+  [ "$(echo "$output" | jq 'length')" -eq 2 ]
+
+  # After a stop, start drops the stopped queries, reports them, and starts them again under the same names.
+  run DOCKER_NES_CLI stop
+  [ "$status" -eq 0 ]
+  run --separate-stderr DOCKER_NES_CLI start
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"Replacing query ALL_VALUES"*"Stopped"* ]]
+  [[ "$stderr" == *"Replacing query POSITIVE_VALUES"*"Stopped"* ]]
+  run --separate-stderr DOCKER_NES_CLI status
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | jq -r '[.[].state] | unique | join(",")')" = "Running" ]
+  [ "$(echo "$output" | jq 'length')" -eq 2 ]
+}
+
+@test "named queries: stop by name reports an unknown name" {
+  setup_distributed tests/good/named-queries.yaml
+  run DOCKER_NES_CLI stop no_such_query
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no query with name NO_SUCH_QUERY"* ]]
+}
+
 @test "launch query from commandline" {
   setup_distributed tests/good/select-gen-into-void.yaml
   run DOCKER_NES_CLI -s tests/good/select-gen-into-void.yaml start 'select DOUBLE from GENERATOR_SOURCE INTO VOID_SINK'
