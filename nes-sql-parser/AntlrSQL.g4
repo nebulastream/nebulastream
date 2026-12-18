@@ -220,7 +220,7 @@ namedExpression
 identifier: strictIdentifier;
 
 strictIdentifier
-    : IDENTIFIER #unquotedIdentifier
+    : (IDENTIFIER | SESSION | GAP) #unquotedIdentifier
     | quotedIdentifier #quotedIdentifierAlternative;
 
 quotedIdentifier
@@ -325,6 +325,7 @@ windowSpec:
 timeWindow
     : TUMBLING '(' (timestampParameter ',')? sizeParameter ')'                       #tumblingWindow
     | SLIDING '(' (timestampParameter ',')? sizeParameter ',' advancebyParameter ')' #slidingWindow
+    | SESSION '(' (timestampParameter ',')? GAP INTEGER_VALUE timeUnit ')'            #sessionWindow
     ;
 
 timestampParameter: name+=identifier (',' name+=identifier)?;
@@ -536,6 +537,8 @@ WITH: 'WITH';
 SET: 'SET';
 TUMBLING: 'TUMBLING' | 'tumbling';
 SLIDING: 'SLIDING' | 'sliding';
+SESSION: 'SESSION' | 'session';
+GAP: 'GAP' | 'gap';
 THRESHOLD : 'THRESHOLD'|'threshold';
 SIZE: 'SIZE' | 'size';
 ADVANCE: 'ADVANCE' | 'advance';

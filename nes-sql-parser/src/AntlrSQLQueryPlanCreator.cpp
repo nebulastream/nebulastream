@@ -81,6 +81,7 @@
 #include <Util/Strings.hpp>
 #include <WindowTypes/Measures/TimeCharacteristic.hpp>
 #include <WindowTypes/Measures/TimeMeasure.hpp>
+#include <WindowTypes/Types/SessionWindow.hpp>
 #include <WindowTypes/Types/SlidingWindow.hpp>
 #include <WindowTypes/Types/TumblingWindow.hpp>
 #include <fmt/format.h>
@@ -1016,6 +1017,22 @@ void AntlrSQLQueryPlanCreator::exitSlidingWindow(AntlrSQLParser::SlidingWindowCo
     /// We use the ingestion time if the query does not have a timestamp fieldname specified
     helpers.top().windowType.emplace(Windowing::TimeBasedWindowType{Windowing::SlidingWindow(timeMeasure, slidingLength)});
     AntlrSQLBaseListener::exitSlidingWindow(context);
+}
+
+void AntlrSQLQueryPlanCreator::exitSessionWindow(AntlrSQLParser::SessionWindowContext* context)
+{
+    const auto gap = from_chars<int>(context->INTEGER_VALUE()->getText());
+    if (!gap)
+    {
+        throw InvalidQuerySyntax("Invalid session gap at {}", context->getText());
+    }
+    auto& helper = helpers.top();
+    helper.windowType.emplace(Windowing::SessionWindow{buildTimeMeasure(*gap, helper.timeUnit)});
+    if (!helper.windowTimestamp.has_value())
+    {
+        helper.windowTimestamp = Windowing::IngestionTimeCharacteristic{};
+    }
+    AntlrSQLBaseListener::exitSessionWindow(context);
 }
 
 void AntlrSQLQueryPlanCreator::exitNamedExpression(AntlrSQLParser::NamedExpressionContext* context)

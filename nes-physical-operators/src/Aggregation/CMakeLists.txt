@@ -18,4 +18,6 @@ add_source_files(nes-physical-operators
         AggregationOperatorHandler.cpp
         AggregationProbePhysicalOperator.cpp
         AggregationSlice.cpp
+        SessionWindowOperatorHandler.cpp
+        SessionWindowProbePhysicalOperator.cpp
 )

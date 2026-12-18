@@ -21,6 +21,7 @@
 #include <optional>
 #include <ranges>
 #include <span>
+#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -30,6 +31,9 @@
 #include <Aggregation/AggregationProbePhysicalOperator.hpp>
 #include <Aggregation/AggregationSlice.hpp>
 #include <Aggregation/Function/AggregationPhysicalFunction.hpp>
+#include <Aggregation/SessionWindowOperatorHandler.hpp>
+#include <Aggregation/SessionWindowProbePhysicalOperator.hpp>
+#include <DataTypes/DataType.hpp>
 #include <DataTypes/DataTypeProvider.hpp>
 #include <Functions/FieldAccessPhysicalFunction.hpp>
 #include <Functions/FunctionProvider.hpp>
@@ -58,6 +62,7 @@
 #include <Watermark/TimeFunction.hpp>
 #include <Watermark/WatermarkGapThrottle.hpp>
 #include <WindowTypes/Measures/TimeCharacteristic.hpp>
+#include <WindowTypes/Types/SessionWindow.hpp>
 #include <WindowTypes/Types/TimeBasedWindowType.hpp>
 #include <magic_enum/magic_enum.hpp>
 
@@ -79,10 +84,30 @@ namespace NES
 {
 namespace
 {
-std::vector<std::shared_ptr<AggregationPhysicalFunction>>
-getAggregationPhysicalFunctions(const WindowedAggregationLogicalOperator& logicalOperator, const QueryExecutionConfiguration& configuration)
+std::vector<std::shared_ptr<AggregationPhysicalFunction>> getAggregationPhysicalFunctions(
+    const WindowedAggregationLogicalOperator& logicalOperator,
+    const QueryExecutionConfiguration& configuration,
+    const std::optional<Record::RecordFieldIdentifier>& sessionTimestamp)
 {
     std::vector<std::shared_ptr<AggregationPhysicalFunction>> aggregationPhysicalFunctions;
+    if (sessionTimestamp)
+    {
+        const DataType timestampType{DataType::Type::UINT64, DataType::NULLABLE::NOT_NULLABLE};
+        const auto addBound = [&](const std::string& name, const UnqualifiedUnboundField& field)
+        {
+            const auto factory = AggregationPhysicalFunctionRegistry::instance().find(name);
+            INVARIANT(factory.has_value(), "The {} aggregation is not registered", name);
+            aggregationPhysicalFunctions.push_back((*factory)(AggregationPhysicalFunctionRegistryArguments{
+                .inputType = timestampType,
+                .resultType = timestampType,
+                .inputFunction = FieldAccessPhysicalFunction{*sessionTimestamp},
+                .resultFieldIdentifier = field.getFullyQualifiedName(),
+                .tupleLayout = std::nullopt,
+                .includeNullValues = true}));
+        };
+        addBound("Min", logicalOperator.getWindowStartField());
+        addBound("Max", logicalOperator.getWindowEndField());
+    }
     const auto& aggregationDescriptors = logicalOperator.getWindowAggregation();
 
     const auto memoryLayoutTypeTrait = logicalOperator.getChild()->getTraitSet().tryGet<MemoryLayoutTypeTrait>();
@@ -147,7 +172,11 @@ LoweringRuleResultSubgraph LowerToPhysicalWindowedAggregation::apply(LogicalOper
     auto handlerId = getNextOperatorHandlerId();
     auto timeFunction = TimeFunction::create(std::get<Windowing::BoundTimeCharacteristic>(aggregation->getCharacteristic()));
     auto windowType = aggregation->getWindowType();
-    auto aggregationPhysicalFunctions = getAggregationPhysicalFunctions(*aggregation, conf);
+    const auto* session = std::get_if<Windowing::SessionWindow>(&windowType.getUnderlying());
+    const auto sessionTimestamp = session != nullptr
+        ? std::optional<Record::RecordFieldIdentifier>{QualifiedIdentifier::create(Identifier::parse("$SESSION"), Identifier::parse("TS"))}
+        : std::nullopt;
+    auto aggregationPhysicalFunctions = getAggregationPhysicalFunctions(*aggregation, conf, sessionTimestamp);
 
     const auto physicalInputSchema = createPhysicalOutputSchema(childTraitSet);
     const auto physicalOutputSchema = createPhysicalOutputSchema(traitSet);
@@ -199,8 +228,9 @@ LoweringRuleResultSubgraph LowerToPhysicalWindowedAggregation::apply(LogicalOper
         .fieldValues = fieldValues,
         .hashFunction = std::make_shared<MurMur3HashFunction>()};
 
-    auto sliceAndWindowStore = std::make_unique<DefaultTimeBasedSliceStore>(
-        windowType.getSize().getTime(), windowType.getSlide().getTime(), conf.sliceCacheConfiguration);
+    const auto sliceSize = session != nullptr ? session->getGap().getTime() : windowType.getSize().getTime();
+    const auto slide = session != nullptr ? sliceSize : windowType.getSlide().getTime();
+    auto sliceAndWindowStore = std::make_unique<DefaultTimeBasedSliceStore>(sliceSize, slide, conf.sliceCacheConfiguration);
     auto sliceStoreRef = sliceAndWindowStore->createSliceStoreRef(
         [](Slice& slice, const WorkerThreadId workerThreadId, AbstractBufferProvider& bufferProvider) -> const TupleBuffer*
         {
@@ -215,14 +245,29 @@ LoweringRuleResultSubgraph LowerToPhysicalWindowedAggregation::apply(LogicalOper
             return handler.getCreateNewSlicesFunction(hashMapSliceArgs);
         });
     const AggregationBuildPhysicalOperator build{
-        handlerId, std::move(timeFunction), std::move(sliceStoreRef), aggregationPhysicalFunctions, hashMapConfig, keyFunctions};
-    const AggregationProbePhysicalOperator probe{hashMapConfig, aggregationPhysicalFunctions, handlerId, windowMetaData};
+        handlerId,
+        std::move(timeFunction),
+        std::move(sliceStoreRef),
+        aggregationPhysicalFunctions,
+        hashMapConfig,
+        keyFunctions,
+        sessionTimestamp};
 
-    auto handler = std::make_shared<AggregationOperatorHandler>(
-        *inputOriginIds | std::ranges::to<std::vector>(),
-        watermarkGapFor(conf.maxWatermarkGapInMs, {std::get<Windowing::BoundTimeCharacteristic>(aggregation->getCharacteristic())}),
-        outputOriginId,
-        std::move(sliceAndWindowStore));
+    const auto origins = *inputOriginIds | std::ranges::to<std::vector>();
+    const auto maxWatermarkGap
+        = watermarkGapFor(conf.maxWatermarkGapInMs, {std::get<Windowing::BoundTimeCharacteristic>(aggregation->getCharacteristic())});
+    const auto [probe, handler] = [&]() -> std::pair<PhysicalOperator, std::shared_ptr<AggregationOperatorHandler>>
+    {
+        if (session != nullptr)
+        {
+            return {
+                SessionWindowProbePhysicalOperator{hashMapConfig, aggregationPhysicalFunctions, handlerId, windowMetaData, sliceSize},
+                std::make_shared<SessionWindowOperatorHandler>(origins, maxWatermarkGap, outputOriginId, std::move(sliceAndWindowStore))};
+        }
+        return {
+            AggregationProbePhysicalOperator{hashMapConfig, aggregationPhysicalFunctions, handlerId, windowMetaData},
+            std::make_shared<AggregationOperatorHandler>(origins, maxWatermarkGap, outputOriginId, std::move(sliceAndWindowStore))};
+    }();
     auto buildWrapper = std::make_shared<PhysicalOperatorWrapper>(
         build,
         physicalInputSchema,

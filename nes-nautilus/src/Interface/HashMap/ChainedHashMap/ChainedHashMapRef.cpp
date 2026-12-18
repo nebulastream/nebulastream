@@ -93,7 +93,7 @@ nautilus::val<int8_t*> ChainedHashMapRef::ChainedEntryRef::getValueMemArea() con
     if (memoryProviderValues.getAllFields().empty())
     {
         /// We take the max offset of the keys
-        valueMemAreaOffset = std::numeric_limits<uint64_t>::min();
+        valueMemAreaOffset = sizeof(ChainedHashMapEntry);
         for (const auto& field : memoryProviderKeys.getAllFields())
         {
             const auto offset = field.fieldOffset;

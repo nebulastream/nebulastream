@@ -13,6 +13,7 @@
 */
 #include <WindowProbePhysicalOperator.hpp>
 
+#include <cstdint>
 #include <optional>
 #include <utility>
 #include <Identifiers/Identifiers.hpp>
@@ -28,6 +29,7 @@
 #include <PhysicalOperator.hpp>
 #include <WindowBasedOperatorHandler.hpp>
 #include <function.hpp>
+#include <val_arith.hpp>
 
 namespace NES
 {
@@ -93,7 +95,7 @@ void WindowProbePhysicalOperator::open(ExecutionContext& executionCtx, RecordBuf
     executionCtx.originId = recordBuffer.getOriginId();
     openChild(executionCtx, recordBuffer);
 
-    if (recordBuffer.getNumRecords() != nautilus::val<uint64_t>{0})
+    if (probeWatermarks || recordBuffer.getNumRecords() != nautilus::val<uint64_t>{0})
     {
         probeWindow(executionCtx, recordBuffer);
     }
@@ -106,7 +108,7 @@ void WindowProbePhysicalOperator::close(ExecutionContext& executionCtx, RecordBu
     invoke(
         garbageCollectSlicesProxy,
         operatorHandlerMemRef,
-        executionCtx.watermarkTs,
+        probeWatermarks ? recordBuffer.getWatermarkTs() : executionCtx.watermarkTs,
         executionCtx.sequenceNumber,
         executionCtx.chunkNumber,
         executionCtx.lastChunk,
