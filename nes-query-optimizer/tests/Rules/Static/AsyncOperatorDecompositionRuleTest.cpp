@@ -12,7 +12,7 @@
     limitations under the License.
 */
 
-#include <Rules/Static/AsyncOperatorDecompositionRule.hpp>
+#include <Rules/Static/AsyncDecompositionTest.hpp>
 
 #include <algorithm>
 #include <cstdint>
@@ -20,10 +20,11 @@
 #include <optional>
 #include <ranges>
 #include <string>
-#include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
+
+#include <gtest/gtest.h>
+
 #include <Configurations/ConfigLiteral.hpp>
 #include <Configurations/ConfigResolution.hpp>
 #include <Configurations/InstantiatedConfigValue.hpp>
@@ -36,7 +37,6 @@
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Identifiers/QualifiedIdentifier.hpp>
-#include <Interface/BufferRef/LowerSchemaProvider.hpp>
 #include <Iterators/BFSIterator.hpp>
 #include <Operators/AsynchronousOperator.hpp>
 #include <Operators/EventTimeWatermarkAssignerLogicalOperator.hpp>
@@ -47,107 +47,47 @@
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
 #include <Operators/UnionLogicalOperator.hpp>
-#include <Plans/LogicalPlan.hpp>
+#include <Rules/Static/AsyncOperatorDecompositionRule.hpp>
 #include <Rules/Static/DecideFieldMappings.hpp>
 #include <Schema/Field.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
-#include <Sinks/HandoffSinkConfig.hpp>
 #include <Sources/AsyncCallGraph.hpp>
 #include <Sources/AsyncSourceConfig.hpp>
 #include <Traits/FieldMappingTrait.hpp>
-#include <Traits/FieldOrderingTrait.hpp>
-#include <Traits/MemoryLayoutTypeTrait.hpp>
 #include <Traits/OutputOriginIdsTrait.hpp>
-#include <Traits/PlacementTrait.hpp>
-#include <gtest/gtest.h>
+#include <Util/NonZeroSize.hpp>
 #include <AsyncDelayLogicalOperator.hpp>
 #include <BaseUnitTest.hpp>
 #include <ErrorHandling.hpp>
-#include <OptimizerTestUtils.hpp>
 #include <QueryOptimizerAsyncConfiguration.hpp>
 
 namespace NES
 {
 namespace
 {
-Field field(const LogicalOperator& op, const std::string& name)
+class AsyncOperatorDecompositionRuleTest : public AsyncDecompositionTest
 {
-    const auto result = op.getOutputSchema().getFieldByName(Identifier::parse(name));
-    PRECONDITION(result.has_value(), "Missing field {} in test fixture", name);
-    return *result;
-}
+protected:
+    static LogicalOperator delay(const LogicalOperator& child, const std::string& name) { return delay(child, name, Host{"localhost"}); }
 
-LogicalOperator placed(const LogicalOperator& op, const Schema<UnqualifiedUnboundField, Ordered>& fields, Host host)
-{
-    auto traits = op.getTraitSet();
-    traits.insert(PlacementTrait{std::move(host)});
-    traits.insert(MemoryLayoutTypeTrait{MemoryLayoutType::ROW_LAYOUT});
-    traits.insert(FieldOrderingTrait{fields});
-    if (!traits.contains<FieldMappingTrait>())
+    static LogicalOperator delay(const LogicalOperator& child, const std::string& name, Host host)
     {
-        std::unordered_map<UnqualifiedUnboundField, QualifiedIdentifier> mapping;
-        for (const auto& output : fields)
-        {
-            mapping.emplace(output, QualifiedIdentifier{output.getFullyQualifiedName()});
-        }
-        traits.insert(FieldMappingTrait{std::move(mapping)});
+        const auto op = AsyncDelayLogicalOperator::create(
+            child,
+            FieldAccessLogicalFunction{field(child, name)},
+            ConstantValueLogicalFunction{DataType{DataType::Type::UINT64, DataType::NULLABLE::NOT_NULLABLE}, "0"});
+        return placed(op, std::move(host));
     }
-    return op.withTraitSet(std::move(traits));
-}
+};
 
-LogicalOperator placed(const LogicalOperator& op, const Schema<UnqualifiedUnboundField, Ordered>& fields)
+TEST_F(AsyncOperatorDecompositionRuleTest, LowersOrdinaryLogicalOperatorWithPairedHandoffAndRequiredOutput)
 {
-    return placed(op, fields, Host{"localhost"});
-}
+    const auto source = input({"seed"});
+    const auto invocation = delay(source, "seed");
+    const auto plan = outputPlan(invocation, {"seed", "value"});
+    const auto lowered = decompose(plan, {NonZeroSize{3}, NonZeroSize{5}});
 
-LogicalOperator placedOn(const LogicalOperator& op, Host host)
-{
-    const Schema<UnqualifiedUnboundField, Ordered> fields{
-        op.getOutputSchema() | std::views::transform([](const Field& output) { return output.unbound(); })};
-    return placed(op, fields, std::move(host));
-}
-
-LogicalOperator placed(const LogicalOperator& op)
-{
-    const Schema<UnqualifiedUnboundField, Ordered> fields{
-        op.getOutputSchema() | std::views::transform([](const Field& output) { return output.unbound(); })};
-    return placed(op, fields);
-}
-
-std::vector<TypedLogicalOperator<SourceDescriptorLogicalOperator>> asyncSources(const LogicalPlan& plan)
-{
-    std::vector<TypedLogicalOperator<SourceDescriptorLogicalOperator>> sources;
-    std::unordered_set<LogicalOperator> visited;
-    for (const auto& source : getOperatorByType<SourceDescriptorLogicalOperator>(plan))
-    {
-        if (source->getSourceDescriptor().getSourceType() == Identifier::parse("Async") && visited.insert(source).second)
-        {
-            sources.push_back(source);
-        }
-    }
-    return sources;
-}
-
-LogicalOperator delay(LogicalOperator child, const Field& value)
-{
-    return AsyncDelayLogicalOperator::create(
-        std::move(child),
-        FieldAccessLogicalFunction{value},
-        ConstantValueLogicalFunction{DataType{DataType::Type::UINT64, DataType::NULLABLE::NOT_NULLABLE}, "0"});
-}
-
-TEST(AsyncOperatorDecompositionRuleTest, LowersOrdinaryLogicalOperatorWithPairedHandoffAndRequiredOutput)
-{
-    OptimizerTestUtils utils;
-    const AsyncOperatorDecompositionRule rule{
-        QueryOptimizerAsyncConfiguration{NonZeroSize{3}, NonZeroSize{5}}, OptimizerTestUtils::createCatalog()};
-    const auto source = placed(utils.createSource("input", std::vector<std::string>{"seed"}));
-    const auto invocation = placed(delay(source, field(source, "seed")));
-    const auto plan = utils.createPlan(utils.createSink(invocation, "output", std::vector<std::string>{"seed", "value"}));
-    const auto lowered = rule.apply(plan);
-
-    ASSERT_EQ(lowered.getRootOperators().size(), 2);
     for (const auto& root : lowered.getRootOperators())
     {
         EXPECT_TRUE(
@@ -165,64 +105,33 @@ TEST(AsyncOperatorDecompositionRuleTest, LowersOrdinaryLogicalOperatorWithPaired
     ASSERT_EQ(config.calls.getOutputs().size(), 2);
     EXPECT_EQ(config.calls.getCalls().front()->getDependencies().size(), 0);
 
-    const auto handoff = lowered.getRootOperators().front().getAs<SinkLogicalOperator>();
-    ASSERT_TRUE(handoff->getChild().tryGetAs<SourceDescriptorLogicalOperator>().has_value());
-    EXPECT_EQ(
-        handoff->getChild().getAs<SourceDescriptorLogicalOperator>()->getSourceDescriptor(),
-        source.getAs<SourceDescriptorLogicalOperator>()->getSourceDescriptor());
-    const auto outputSink = lowered.getRootOperators().back().getAs<SinkLogicalOperator>();
-    EXPECT_EQ(outputSink->getChild(), sources.front());
-    const auto sinkDescriptor = handoff->getSinkDescriptor();
-    ASSERT_TRUE(sinkDescriptor.has_value());
-    EXPECT_EQ(sinkDescriptor->getHost(), descriptor.getHost());
-    EXPECT_EQ(sinkDescriptor->getPluginData().getAs<HandoffSinkConfig>().channel, config.channel);
-    const auto sinkSchema = std::get<std::shared_ptr<const Schema<UnqualifiedUnboundField, Ordered>>>(sinkDescriptor->getSchema());
-    ASSERT_NE(sinkSchema, nullptr);
-    EXPECT_EQ(*sinkSchema, config.calls.getInputSchema());
-    EXPECT_EQ(sinkSchema->size(), 1);
+    EXPECT_EQ(config.calls.getInputSchema().size(), 1);
+    expectHandoff(lowered, source, sources.front());
     EXPECT_EQ(descriptor.getSchema().size(), 2);
     EXPECT_EQ(plan.getRootOperators().size(), 1);
 }
 
-TEST(AsyncOperatorDecompositionRuleTest, LeavesSynchronousProjectionUnchanged)
+TEST_F(AsyncOperatorDecompositionRuleTest, LeavesSynchronousProjectionUnchanged)
 {
-    OptimizerTestUtils utils;
-    const AsyncOperatorDecompositionRule rule{
-        QueryOptimizerAsyncConfiguration{std::nullopt, std::nullopt}, OptimizerTestUtils::createCatalog()};
-    const auto source = placed(utils.createSource("input", std::vector<std::string>{"seed"}));
-    const auto projection = placed(
-        ProjectionLogicalOperator::create(
-            source,
-            {{Identifier::parse("alias"), FieldAccessLogicalFunction{field(source, "seed")}}},
-            ProjectionLogicalOperator::Asterisk{false}));
-    const auto plan = utils.createPlan(utils.createSink(projection, "output", std::vector<std::string>{"alias"}));
+    const auto source = input({"seed"});
+    const auto projection = projectField(source, "seed", "alias");
+    const auto plan = outputPlan(projection, {"alias"});
 
-    const auto lowered = rule.apply(plan);
+    const auto lowered = decompose(plan);
     EXPECT_EQ(lowered.getRootOperators(), plan.getRootOperators());
     EXPECT_TRUE(asyncSources(lowered).empty());
 }
 
-TEST(AsyncOperatorDecompositionRuleTest, FusesSameWorkerAliasChainsButKeepsEveryInvocationDistinct)
+TEST_F(AsyncOperatorDecompositionRuleTest, FusesSameWorkerAliasChainsButKeepsEveryInvocationDistinct)
 {
-    OptimizerTestUtils utils;
-    const AsyncOperatorDecompositionRule rule{
-        QueryOptimizerAsyncConfiguration{std::nullopt, std::nullopt}, OptimizerTestUtils::createCatalog()};
-    const auto source = placed(utils.createSource("input", std::vector<std::string>{"seed"}));
-    const auto first = placed(delay(source, field(source, "seed")));
-    const auto firstAlias = placed(
-        ProjectionLogicalOperator::create(
-            first,
-            {{Identifier::parse("one"), FieldAccessLogicalFunction{field(first, "value")}}},
-            ProjectionLogicalOperator::Asterisk{false}));
-    const auto second = placed(delay(firstAlias, field(firstAlias, "one")));
-    const auto secondAlias = placed(
-        ProjectionLogicalOperator::create(
-            second,
-            {{Identifier::parse("two"), FieldAccessLogicalFunction{field(second, "value")}}},
-            ProjectionLogicalOperator::Asterisk{false}));
-    const auto third = placed(delay(secondAlias, field(secondAlias, "two")));
-    const auto plan = utils.createPlan(utils.createSink(third, "output", std::vector<std::string>{"two", "value"}));
-    const auto lowered = rule.apply(plan);
+    const auto source = input({"seed"});
+    const auto first = delay(source, "seed");
+    const auto firstAlias = projectField(first, "value", "one");
+    const auto second = delay(firstAlias, "one");
+    const auto secondAlias = projectField(second, "value", "two");
+    const auto third = delay(secondAlias, "two");
+    const auto plan = outputPlan(third, {"two", "value"});
+    const auto lowered = decompose(plan);
     const auto sources = asyncSources(lowered);
     ASSERT_EQ(sources.size(), 1);
     const auto& graph = sources.front()->getSourceDescriptor().getPluginData().getAs<AsyncSourceConfig>().calls;
@@ -234,20 +143,13 @@ TEST(AsyncOperatorDecompositionRuleTest, FusesSameWorkerAliasChainsButKeepsEvery
     EXPECT_EQ(graph.getCalls()[2]->getDependencies().size(), 1);
 }
 
-TEST(AsyncOperatorDecompositionRuleTest, NarrowingProjectionBelowAsyncOperatorStaysUpstreamOfHandoff)
+TEST_F(AsyncOperatorDecompositionRuleTest, NarrowingProjectionBelowAsyncOperatorStaysUpstreamOfHandoff)
 {
-    OptimizerTestUtils utils;
-    const AsyncOperatorDecompositionRule rule{
-        QueryOptimizerAsyncConfiguration{std::nullopt, std::nullopt}, OptimizerTestUtils::createCatalog()};
-    const auto source = placed(utils.createSource("input", std::vector<std::string>{"used", "pruned_payload"}));
-    const auto pruned = placed(
-        ProjectionLogicalOperator::create(
-            source,
-            {{Identifier::parse("used"), FieldAccessLogicalFunction{field(source, "used")}}},
-            ProjectionLogicalOperator::Asterisk{false}));
-    const auto invocation = placed(delay(pruned, field(pruned, "used")));
-    const auto plan = utils.createPlan(utils.createSink(invocation, "output", std::vector<std::string>{"used", "value"}));
-    const auto lowered = rule.apply(plan);
+    const auto source = input({"used", "pruned_payload"});
+    const auto pruned = projectField(source, "used", "used");
+    const auto invocation = delay(pruned, "used");
+    const auto plan = outputPlan(invocation, {"used", "value"});
+    const auto lowered = decompose(plan);
 
     const auto sources = asyncSources(lowered);
     ASSERT_EQ(sources.size(), 1);
@@ -257,6 +159,7 @@ TEST(AsyncOperatorDecompositionRuleTest, NarrowingProjectionBelowAsyncOperatorSt
     EXPECT_TRUE(descriptor.getSchema().getFieldByName(Identifier::parse("value")).has_value());
     EXPECT_FALSE(descriptor.getSchema().getFieldByName(Identifier::parse("pruned_payload")).has_value());
 
+    ASSERT_EQ(lowered.getRootOperators().size(), 2);
     const auto handoff = lowered.getRootOperators().front().getAs<SinkLogicalOperator>();
     const auto sinkDescriptor = handoff->getSinkDescriptor();
     ASSERT_TRUE(sinkDescriptor.has_value());
@@ -268,12 +171,9 @@ TEST(AsyncOperatorDecompositionRuleTest, NarrowingProjectionBelowAsyncOperatorSt
     EXPECT_FALSE(sinkSchema->getFieldByName(Identifier::parse("pruned_payload")).has_value());
 }
 
-TEST(AsyncOperatorDecompositionRuleTest, PreservesAllUpstreamOriginIdsOnAsyncSource)
+TEST_F(AsyncOperatorDecompositionRuleTest, PreservesAllUpstreamOriginIdsOnAsyncSource)
 {
-    OptimizerTestUtils utils;
-    const AsyncOperatorDecompositionRule rule{
-        QueryOptimizerAsyncConfiguration{std::nullopt, std::nullopt}, OptimizerTestUtils::createCatalog()};
-    auto withOrigins = [](LogicalOperator op, std::vector<OriginId> origins)
+    const auto withOrigins = [](const LogicalOperator& op, std::vector<OriginId> origins)
     {
         auto traits = op.getTraitSet();
         traits.insert(OutputOriginIdsTrait{std::move(origins)});
@@ -282,9 +182,9 @@ TEST(AsyncOperatorDecompositionRuleTest, PreservesAllUpstreamOriginIdsOnAsyncSou
     const auto left = withOrigins(placed(utils.createSource("left_input", std::vector<std::string>{"seed"})), {OriginId{1}});
     const auto right = withOrigins(placed(utils.createSource("right_input", std::vector<std::string>{"seed"})), {OriginId{2}});
     const auto combined = withOrigins(placed(UnionLogicalOperator::create({left, right})), {OriginId{1}, OriginId{2}});
-    const auto invocation = withOrigins(placed(delay(combined, field(combined, "seed"))), {OriginId{1}, OriginId{2}});
-    const auto plan = utils.createPlan(utils.createSink(invocation, "output", std::vector<std::string>{"seed", "value"}));
-    const auto lowered = rule.apply(plan);
+    const auto invocation = withOrigins(delay(combined, "seed"), {OriginId{1}, OriginId{2}});
+    const auto plan = outputPlan(invocation, {"seed", "value"});
+    const auto lowered = decompose(plan);
 
     const auto sources = asyncSources(lowered);
     ASSERT_EQ(sources.size(), 1);
@@ -294,39 +194,29 @@ TEST(AsyncOperatorDecompositionRuleTest, PreservesAllUpstreamOriginIdsOnAsyncSou
     EXPECT_EQ(actualOrigins, (std::vector<OriginId>{OriginId{1}, OriginId{2}}));
 }
 
-TEST(AsyncOperatorDecompositionRuleTest, ComputedProjectionRemainsAnAsyncFusionBoundary)
+TEST_F(AsyncOperatorDecompositionRuleTest, ComputedProjectionRemainsAnAsyncFusionBoundary)
 {
-    OptimizerTestUtils utils;
-    const AsyncOperatorDecompositionRule rule{
-        QueryOptimizerAsyncConfiguration{std::nullopt, std::nullopt}, OptimizerTestUtils::createCatalog()};
-    const auto source = placed(utils.createSource("input", std::vector<std::string>{"seed"}));
-    const auto first = placed(delay(source, field(source, "seed")));
+    const auto source = input({"seed"});
+    const auto first = delay(source, "seed");
     const auto computed = placed(
         ProjectionLogicalOperator::create(
             first,
             {{Identifier::parse("computed"), ConstantValueLogicalFunction{field(first, "value").getDataType(), "1"}}},
             ProjectionLogicalOperator::Asterisk{false}));
-    const auto second = placed(delay(computed, field(computed, "computed")));
-    const auto plan = utils.createPlan(utils.createSink(second, "output", std::vector<std::string>{"computed", "value"}));
-    const auto lowered = rule.apply(plan);
+    const auto second = delay(computed, "computed");
+    const auto plan = outputPlan(second, {"computed", "value"});
+    const auto lowered = decompose(plan);
     EXPECT_EQ(asyncSources(lowered).size(), 2);
 }
 
-TEST(AsyncOperatorDecompositionRuleTest, DifferentWorkerPlacementStopsFusionAcrossAnAlias)
+TEST_F(AsyncOperatorDecompositionRuleTest, DifferentWorkerPlacementStopsFusionAcrossAnAlias)
 {
-    OptimizerTestUtils utils;
-    const AsyncOperatorDecompositionRule rule{
-        QueryOptimizerAsyncConfiguration{std::nullopt, std::nullopt}, OptimizerTestUtils::createCatalog()};
-    const auto source = placed(utils.createSource("input", std::vector<std::string>{"seed"}));
-    const auto first = placed(delay(source, field(source, "seed")));
-    const auto alias = placed(
-        ProjectionLogicalOperator::create(
-            first,
-            {{Identifier::parse("intermediate"), FieldAccessLogicalFunction{field(first, "value")}}},
-            ProjectionLogicalOperator::Asterisk{false}));
-    const auto second = placedOn(delay(alias, field(alias, "intermediate")), Host{"worker-two"});
-    const auto plan = utils.createPlan(utils.createSink(second, "output", std::vector<std::string>{"intermediate", "value"}));
-    const auto lowered = rule.apply(plan);
+    const auto source = input({"seed"});
+    const auto first = delay(source, "seed");
+    const auto alias = projectField(first, "value", "intermediate");
+    const auto second = delay(alias, "intermediate", Host{"worker-two"});
+    const auto plan = outputPlan(second, {"intermediate", "value"});
+    const auto lowered = decompose(plan);
     const auto sources = asyncSources(lowered);
     ASSERT_EQ(sources.size(), 2);
     for (const auto& asyncSource : sources)
@@ -337,27 +227,16 @@ TEST(AsyncOperatorDecompositionRuleTest, DifferentWorkerPlacementStopsFusionAcro
     }
 }
 
-TEST(AsyncOperatorDecompositionRuleTest, SharesSingleAsyncStageWithinOneWorkerFragment)
+TEST_F(AsyncOperatorDecompositionRuleTest, SharesSingleAsyncStageWithinOneWorkerFragment)
 {
-    OptimizerTestUtils utils;
-    const AsyncOperatorDecompositionRule rule{
-        QueryOptimizerAsyncConfiguration{std::nullopt, std::nullopt}, OptimizerTestUtils::createCatalog()};
-    const auto source = placed(utils.createSource("input", std::vector<std::string>{"seed"}));
-    const auto invocation = placed(delay(source, field(source, "seed")));
-    const auto left = placed(
-        ProjectionLogicalOperator::create(
-            invocation,
-            {{Identifier::parse("value"), FieldAccessLogicalFunction{field(invocation, "value")}}},
-            ProjectionLogicalOperator::Asterisk{false}));
-    const auto right = placed(
-        ProjectionLogicalOperator::create(
-            invocation,
-            {{Identifier::parse("value"), FieldAccessLogicalFunction{field(invocation, "value")}}},
-            ProjectionLogicalOperator::Asterisk{false}));
+    const auto source = input({"seed"});
+    const auto invocation = delay(source, "seed");
+    const auto left = projectField(invocation, "value", "value");
+    const auto right = projectField(invocation, "value", "value");
     const auto combined = placed(UnionLogicalOperator::create({left, right}));
-    const auto plan = utils.createPlan(utils.createSink(combined, "output", std::vector<std::string>{"value"}));
+    const auto plan = outputPlan(combined, {"value"});
 
-    const auto lowered = rule.apply(plan);
+    const auto lowered = decompose(plan);
     ASSERT_EQ(lowered.getRootOperators().size(), 2);
     const auto sources = asyncSources(lowered);
     ASSERT_EQ(sources.size(), 1);
@@ -370,33 +249,27 @@ TEST(AsyncOperatorDecompositionRuleTest, SharesSingleAsyncStageWithinOneWorkerFr
     EXPECT_EQ(leftChild, LogicalOperator{sources.front()});
 }
 
-TEST(AsyncOperatorDecompositionRuleTest, RejectsDuplicateRootsAboveAnAsyncCall)
+TEST_F(AsyncOperatorDecompositionRuleTest, RejectsDuplicateRootsAboveAnAsyncCall)
 {
-    OptimizerTestUtils utils;
-    const AsyncOperatorDecompositionRule rule{
-        QueryOptimizerAsyncConfiguration{std::nullopt, std::nullopt}, OptimizerTestUtils::createCatalog()};
-    const auto source = placed(utils.createSource("input", std::vector<std::string>{"seed"}));
-    const auto invocation = placed(delay(source, field(source, "seed")));
+    const auto source = input({"seed"});
+    const auto invocation = delay(source, "seed");
     const auto sink = utils.createSink(invocation, "output", std::vector<std::string>{"seed", "value"});
     const auto plan = utils.createPlan({sink, sink});
 
-    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(rule.apply(plan)), ErrorCode::UnsupportedQuery);
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(decompose(plan)), ErrorCode::UnsupportedQuery);
 }
 
-TEST(AsyncOperatorDecompositionRuleTest, RepeatedAsyncInputCanOnlyBeSharedLocally)
+TEST_F(AsyncOperatorDecompositionRuleTest, RepeatedAsyncInputCanOnlyBeSharedLocally)
 {
-    OptimizerTestUtils utils;
-    const AsyncOperatorDecompositionRule rule{
-        QueryOptimizerAsyncConfiguration{std::nullopt, std::nullopt}, OptimizerTestUtils::createCatalog()};
-    const auto source = placed(utils.createSource("input", std::vector<std::string>{"seed"}));
-    const auto invocation = placed(delay(source, field(source, "seed")));
+    const auto source = input({"seed"});
+    const auto invocation = delay(source, "seed");
     const auto repeated = UnionLogicalOperator::create({invocation, invocation});
     const std::vector<std::string> fields{"seed", "value"};
     const auto localSink = utils.createSink(placed(repeated), "local", fields);
-    const auto remoteSink = utils.createSink(placedOn(repeated, Host{"worker-two"}), "remote", fields);
+    const auto remoteSink = utils.createSink(placed(repeated, Host{"worker-two"}), "remote", fields);
     const auto remotePlan = utils.createPlan(remoteSink);
 
-    const auto lowered = rule.apply(utils.createPlan(localSink));
+    const auto lowered = decompose(utils.createPlan(localSink));
     const auto sources = asyncSources(lowered);
     ASSERT_EQ(sources.size(), 1);
     ASSERT_EQ(lowered.getRootOperators().size(), 2);
@@ -405,91 +278,59 @@ TEST(AsyncOperatorDecompositionRuleTest, RepeatedAsyncInputCanOnlyBeSharedLocall
     ASSERT_EQ(inputs.size(), 2);
     EXPECT_EQ(inputs.front(), LogicalOperator{sources.front()});
     EXPECT_EQ(inputs.back(), inputs.front());
-    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(rule.apply(remotePlan)), ErrorCode::UnsupportedQuery);
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(decompose(remotePlan)), ErrorCode::UnsupportedQuery);
 }
 
-TEST(AsyncOperatorDecompositionRuleTest, RejectsAsyncBelowASharedAncestorBeforeCreatingStages)
+TEST_F(AsyncOperatorDecompositionRuleTest, RejectsAsyncBelowASharedAncestorBeforeCreatingStages)
 {
-    OptimizerTestUtils utils;
-    /// Null catalog proves that traverseDown rejects invalid fan-out before lowerRegionToHandoff creates any anonymous stages.
+    /// Invalid sharing must be rejected before the optimizer uses the catalog.
     const AsyncOperatorDecompositionRule rule{QueryOptimizerAsyncConfiguration{std::nullopt, std::nullopt}, nullptr};
-    const auto source = placed(utils.createSource("input", std::vector<std::string>{"seed"}));
-    const auto invocation = placed(delay(source, field(source, "seed")));
+    const auto source = input({"seed"});
+    const auto invocation = delay(source, "seed");
 
-    /// 1. Shared async subplan feeding multiple sinks.
+    /// Two sinks consume the same call.
     const auto sinkA = utils.createSink(invocation, "out_a", std::vector<std::string>{"seed", "value"});
     const auto sinkB = utils.createSink(invocation, "out_b", std::vector<std::string>{"seed", "value"});
     ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(rule.apply(utils.createPlan({sinkA, sinkB}))), ErrorCode::UnsupportedQuery);
 
-    /// 2. Shared async subplan feeding consumers placed on different workers.
-    const auto localBranch = placed(
-        ProjectionLogicalOperator::create(
-            invocation,
-            {{Identifier::parse("value"), FieldAccessLogicalFunction{field(invocation, "value")}}},
-            ProjectionLogicalOperator::Asterisk{false}));
-    const auto remoteBranch = placedOn(
-        ProjectionLogicalOperator::create(
-            invocation,
-            {{Identifier::parse("value"), FieldAccessLogicalFunction{field(invocation, "value")}}},
-            ProjectionLogicalOperator::Asterisk{false}),
-        Host{"worker-two"});
-    const auto crossWorkerUnion = placedOn(UnionLogicalOperator::create({localBranch, remoteBranch}), Host{"worker-two"});
+    /// A union consumes the same call on two workers.
+    const auto localBranch = projectField(invocation, "value", "value");
+    const auto remoteBranch = projectField(invocation, "value", "value", Host{"worker-two"});
+    const auto crossWorkerUnion = placed(UnionLogicalOperator::create({localBranch, remoteBranch}), Host{"worker-two"});
     const auto crossWorkerSink = utils.createSink(crossWorkerUnion, "out_cross", std::vector<std::string>{"value"});
     ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(rule.apply(utils.createPlan(crossWorkerSink))), ErrorCode::UnsupportedQuery);
 
-    /// 3. Shared async subplan feeding both a downstream async stage and a synchronous branch.
-    const auto aliased = placed(
-        ProjectionLogicalOperator::create(
-            invocation,
-            {{Identifier::parse("intermediate"), FieldAccessLogicalFunction{field(invocation, "value")}}},
-            ProjectionLogicalOperator::Asterisk{false}));
-    const auto downstreamAsync = placed(delay(aliased, field(aliased, "intermediate")));
-    const auto asyncValueBranch = placed(
-        ProjectionLogicalOperator::create(
-            downstreamAsync,
-            {{Identifier::parse("value"), FieldAccessLogicalFunction{field(downstreamAsync, "value")}}},
-            ProjectionLogicalOperator::Asterisk{false}));
+    /// Only one branch contains a second async call.
+    const auto aliased = projectField(invocation, "value", "intermediate");
+    const auto downstreamAsync = delay(aliased, "intermediate");
+    const auto asyncValueBranch = projectField(downstreamAsync, "value", "value");
     const auto mixedUnion = placed(UnionLogicalOperator::create({asyncValueBranch, localBranch}));
     const auto mixedSink = utils.createSink(mixedUnion, "out_mixed", std::vector<std::string>{"value"});
     ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(rule.apply(utils.createPlan(mixedSink))), ErrorCode::UnsupportedQuery);
 }
 
-TEST(AsyncOperatorDecompositionRuleTest, RejectsAsyncCallBelowAProjectionSharedByTwoSinks)
+TEST_F(AsyncOperatorDecompositionRuleTest, RejectsAsyncCallBelowAProjectionSharedByTwoSinks)
 {
-    OptimizerTestUtils utils;
-    const AsyncOperatorDecompositionRule rule{
-        QueryOptimizerAsyncConfiguration{std::nullopt, std::nullopt}, OptimizerTestUtils::createCatalog()};
-    const auto source = placed(utils.createSource("input", std::vector<std::string>{"seed"}));
-    const auto invocation = placed(delay(source, field(source, "seed")));
-    const auto projection = placed(
-        ProjectionLogicalOperator::create(
-            invocation,
-            {{Identifier::parse("value"), FieldAccessLogicalFunction{field(invocation, "value")}}},
-            ProjectionLogicalOperator::Asterisk{false}));
+    const auto source = input({"seed"});
+    const auto invocation = delay(source, "seed");
+    const auto projection = projectField(invocation, "value", "value");
     const auto left = utils.createSink(projection, "left", std::vector<std::string>{"value"});
     const auto right = utils.createSink(projection, "right", std::vector<std::string>{"value"});
     const auto plan = utils.createPlan({left, right});
 
-    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(rule.apply(plan)), ErrorCode::UnsupportedQuery);
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(decompose(plan)), ErrorCode::UnsupportedQuery);
 }
 
-TEST(AsyncOperatorDecompositionRuleTest, PreservesSharedSynchronousUpstreamSubplanAcrossMultipleSinks)
+TEST_F(AsyncOperatorDecompositionRuleTest, PreservesSharedSynchronousUpstreamSubplanAcrossMultipleSinks)
 {
-    OptimizerTestUtils utils;
-    const AsyncOperatorDecompositionRule rule{
-        QueryOptimizerAsyncConfiguration{std::nullopt, std::nullopt}, OptimizerTestUtils::createCatalog()};
-    const auto source = placed(utils.createSource("input", std::vector<std::string>{"seed", "extra"}));
-    const auto sharedProjection = placed(
-        ProjectionLogicalOperator::create(
-            source,
-            {{Identifier::parse("seed"), FieldAccessLogicalFunction{field(source, "seed")}}},
-            ProjectionLogicalOperator::Asterisk{false}));
-    const auto asyncBranch = placed(delay(sharedProjection, field(sharedProjection, "seed")));
+    const auto source = input({"seed", "extra"});
+    const auto sharedProjection = projectField(source, "seed", "seed");
+    const auto asyncBranch = delay(sharedProjection, "seed");
     const auto asyncSink = utils.createSink(asyncBranch, "async_output", std::vector<std::string>{"seed", "value"});
     const auto syncSink = utils.createSink(sharedProjection, "sync_output", std::vector<std::string>{"seed"});
     const auto plan = utils.createPlan({asyncSink, syncSink});
 
-    const auto lowered = rule.apply(plan);
+    const auto lowered = decompose(plan);
     ASSERT_EQ(lowered.getRootOperators().size(), 3);
     ASSERT_EQ(asyncSources(lowered).size(), 1);
 
@@ -498,7 +339,7 @@ TEST(AsyncOperatorDecompositionRuleTest, PreservesSharedSynchronousUpstreamSubpl
     EXPECT_EQ(rewrittenSharedFromHandoff, rewrittenSharedFromSyncSink);
 }
 
-TEST(AsyncOperatorDecompositionRuleTest, AsyncOptimizerConfigRejectsNonPositiveBoundsAndParsesNonZeroSize)
+TEST_F(AsyncOperatorDecompositionRuleTest, AsyncOptimizerConfigRejectsNonPositiveBoundsAndParsesNonZeroSize)
 {
     const auto schema = QueryOptimizerAsyncConfiguration::getConfigSchema();
     for (const auto* const fieldName : {"async.max_concurrency", "async.channel_capacity"})
@@ -519,13 +360,10 @@ TEST(AsyncOperatorDecompositionRuleTest, AsyncOptimizerConfigRejectsNonPositiveB
     EXPECT_EQ(config.channelCapacity, NonZeroSize{2});
 }
 
-TEST(AsyncOperatorDecompositionRuleTest, RefreshesDownstreamFieldMappingsAfterAbsorbingConflictRenamedProjection)
+TEST_F(AsyncOperatorDecompositionRuleTest, RefreshesDownstreamFieldMappingsAfterAbsorbingConflictRenamedProjection)
 {
-    OptimizerTestUtils utils;
-    const AsyncOperatorDecompositionRule rule{
-        QueryOptimizerAsyncConfiguration{std::nullopt, std::nullopt}, OptimizerTestUtils::createCatalog()};
-    const auto source = placed(utils.createSource("input", std::vector<std::string>{"a", "b"}));
-    const auto invocation = placed(delay(source, field(source, "a")));
+    const auto source = input({"a", "b"});
+    const auto invocation = delay(source, "a");
     const auto swapped = placed(
         ProjectionLogicalOperator::create(
             invocation,
@@ -554,7 +392,7 @@ TEST(AsyncOperatorDecompositionRuleTest, RefreshesDownstreamFieldMappingsAfterAb
         preWatermark.getTraitSet().get<FieldMappingTrait>()->getMapping(field(preWatermark, "a").unbound()),
         QualifiedIdentifier::create(Identifier::parse("A"), Identifier::parse("new")));
 
-    const auto lowered = rule.apply(mappedPlan);
+    const auto lowered = decompose(mappedPlan);
     ASSERT_EQ(lowered.getRootOperators().size(), 2);
     const auto postWatermark = lowered.getRootOperators().back().getChildren().front();
     const auto postSelection = postWatermark.getChildren().front();
