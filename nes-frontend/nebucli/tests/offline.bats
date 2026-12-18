@@ -196,7 +196,7 @@ assert_json_contains() {
   cat > setup-no-capacity.yaml << 'SETUPEOF'
 sinks:
   - name: VOID_SINK
-    host_addr: worker-1:8080
+    worker: worker-1
     schema:
       - name: VALUE
         type: UINT64
@@ -211,7 +211,7 @@ logical_sources:
         type: UINT64
 physical_sources:
   - logical_source: stream
-    host_addr: worker-1:8080
+    worker: worker-1
     parser_config:
       type: CSV
       field_delimiter: ","
@@ -224,7 +224,8 @@ physical_sources:
       generator_schema: |
         SEQUENCE UINT64 0 100 1
 workers:
-  - host_addr: worker-1:8080
+  - name: worker-1
+    host_addr: worker-1:8080
     data_addr: worker-1:9090
 SETUPEOF
 
@@ -257,7 +258,7 @@ SETUPEOF
 
   run $NES_CLI -d -s tests/bad/invalid_config_with_unknown_keys3.yaml dump
   [ "$status" -eq 1 ]
-  grep "unknown field \`idontexist\`, expected one of \`host\`, \`host_addr\`, \`data_addr\`, \`data_address\`, \`max_operators\`, \`downstream\`, \`peers\`, \`config\`" nes-cli.log
+  grep "unknown field \`idontexist\`, expected one of \`name\`, \`host\`, \`host_addr\`, \`data_addr\`, \`data_address\`, \`max_operators\`, \`downstream\`, \`peers\`, \`config\`" nes-cli.log
 }
 
 #bats test_tags=INFERENCE
@@ -293,7 +294,17 @@ SETUPEOF
   local f=$(bad_setup 's/max_operators: 10000/max_operators: 5000/')
   run $NES_CLI -s "$f" dump
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Warning: worker worker-1:8080 differs from the setup file"* ]]
+  [[ "$output" == *"Warning: worker WORKER-1 differs from the setup file"* ]]
+}
+
+@test "changing the host in a setup file keeps the registered worker and warns by name" {
+  run $NES_CLI -s tests/good/select-gen-into-void.yaml dump
+  [ "$status" -eq 0 ]
+
+  local f=$(bad_setup 's/host: worker-1:8080/host: replacement:8080/')
+  run $NES_CLI -s "$f" dump
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Warning: worker WORKER-1 differs from the setup file"* ]]
 }
 
 @test "errors are printed without debug logging" {
@@ -318,8 +329,8 @@ bad_setup() {
   [[ "$output" == *"expected one of"* ]]
 }
 
-@test "error: missing sink host reports the sink" {
-  local f=$(bad_setup '/^sinks:/,/^[a-z]/{/^    host:/d;}')
+@test "error: missing sink worker reports the sink" {
+  local f=$(bad_setup '/^sinks:/,/^[a-z]/{/^    worker:/d;}')
   run $NES_CLI -s "$f" dump
   [ "$status" -eq 1 ]
   [[ "$output" == *"sinks[0]"* ]]
@@ -429,6 +440,20 @@ bad_setup() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"unknown field \`bogus_key\`"* ]]
   [[ "$output" == *"nullable"* ]]
+}
+
+@test "error: worker names must be unique after identifier normalization" {
+  run $NES_CLI -s - dump <<'YAML'
+workers:
+  - name: worker-1
+    host: worker-1:8080
+    data_address: worker-1:9090
+  - name: WORKER-1
+    host: worker-2:8080
+    data_address: worker-2:9090
+YAML
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"duplicate worker name 'WORKER-1'"* ]]
 }
 
 @test "error: duplicate worker host is rejected" {

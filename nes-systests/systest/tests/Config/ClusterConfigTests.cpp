@@ -53,7 +53,7 @@ public:
     {
         return parseTopology(
             fmt::format(
-                "workers:\n  - host: localhost:8080\n    data_address: localhost:9090\n"
+                "workers:\n  - name: local_node\n    host: localhost:8080\n    data_address: localhost:9090\n"
                 "allow_source_placement: {}\nallow_sink_placement: {}\n",
                 sourcePlacement,
                 sinkPlacement));
@@ -62,7 +62,7 @@ public:
 
 TEST_F(ClusterConfigTest, AcceptsATopologyWithADefaultHostForSourcesAndSinks)
 {
-    const auto config = parseWithPlacement("[localhost:8080]", "[localhost:8080]");
+    const auto config = parseWithPlacement("[local_node]", "[local_node]");
     ASSERT_EQ(config.clusterConfig.allowSourcePlacement.size(), 1U);
     ASSERT_EQ(config.clusterConfig.allowSinkPlacement.size(), 1U);
 }
@@ -70,40 +70,41 @@ TEST_F(ClusterConfigTest, AcceptsATopologyWithADefaultHostForSourcesAndSinks)
 TEST_F(ClusterConfigTest, RejectsAnEmptySourcePlacement)
 {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
-    EXPECT_EXIT(parseWithPlacement("[]", "[localhost:8080]"), testing::ExitedWithCode(EXIT_FAILURE), "allow_source_placement");
+    EXPECT_EXIT(parseWithPlacement("[]", "[local_node]"), testing::ExitedWithCode(EXIT_FAILURE), "allow_source_placement");
 }
 
 TEST_F(ClusterConfigTest, RejectsAnEmptySinkPlacement)
 {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
-    EXPECT_EXIT(parseWithPlacement("[localhost:8080]", "[]"), testing::ExitedWithCode(EXIT_FAILURE), "allow_sink_placement");
+    EXPECT_EXIT(parseWithPlacement("[local_node]", "[]"), testing::ExitedWithCode(EXIT_FAILURE), "allow_sink_placement");
 }
 
 TEST_F(ClusterConfigTest, ReadsEveryWorkerKey)
 {
     const auto config = parseTopology(
         "workers:\n"
-        "  - host: sink:8080\n"
+        "  - name: sink_node\n    host: sink:8080\n"
         "    data_address: sink:9090\n"
-        "  - host: source:8080\n"
+        "  - name: source_node\n    host: source:8080\n"
         "    data_address: source:9090\n"
         "    max_operators: 2\n"
-        "    downstream: [sink:8080]\n"
+        "    downstream: [sink_node]\n"
         "    config:\n"
         "      worker:\n"
         "        query_engine:\n"
         "          number_of_worker_threads: 1\n"
-        "allow_source_placement: [source:8080]\n"
-        "allow_sink_placement: [sink:8080]\n");
+        "allow_source_placement: [source_node]\n"
+        "allow_sink_placement: [sink_node]\n");
     ASSERT_EQ(config.clusterConfig.workers.size(), 2U);
     const auto& sink = config.clusterConfig.workers.at(0);
     EXPECT_EQ(sink.maxOperators, std::nullopt);
     EXPECT_TRUE(sink.downstream.empty());
     const auto& source = config.clusterConfig.workers.at(1);
-    EXPECT_EQ(source.host, Host{"source:8080"});
+    EXPECT_EQ(source.name, Host{"source_node"});
+    EXPECT_EQ(source.host, "source:8080");
     EXPECT_EQ(source.dataAddress, "source:9090");
     EXPECT_EQ(source.maxOperators, 2U);
-    EXPECT_EQ(source.downstream, std::vector{Host{"sink:8080"}});
+    EXPECT_EQ(source.downstream, std::vector{Host{"sink_node"}});
     EXPECT_EQ(std::ranges::distance(source.config), 1);
 }
 
@@ -111,7 +112,7 @@ TEST_F(ClusterConfigTest, RejectsWorkerWithoutDataAddress)
 {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
     EXPECT_EXIT(
-        parseTopology("workers:\n  - host: a:8080\nallow_source_placement: [a:8080]\nallow_sink_placement: [a:8080]\n"),
+        parseTopology("workers:\n  - name: a\n    host: a:8080\nallow_source_placement: [a]\nallow_sink_placement: [a]\n"),
         testing::ExitedWithCode(EXIT_FAILURE),
         "data_address");
 }
@@ -120,9 +121,7 @@ TEST_F(ClusterConfigTest, RejectsTopologyWithoutWorkers)
 {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
     EXPECT_EXIT(
-        parseTopology("allow_source_placement: [a:8080]\nallow_sink_placement: [a:8080]\n"),
-        testing::ExitedWithCode(EXIT_FAILURE),
-        "workers");
+        parseTopology("allow_source_placement: [a]\nallow_sink_placement: [a]\n"), testing::ExitedWithCode(EXIT_FAILURE), "workers");
 }
 
 TEST_F(ClusterConfigTest, RejectsUnknownKey)
@@ -130,8 +129,8 @@ TEST_F(ClusterConfigTest, RejectsUnknownKey)
     GTEST_FLAG_SET(death_test_style, "threadsafe");
     EXPECT_EXIT(
         parseTopology(
-            "workers:\n  - host: a:8080\n    data_address: a:9090\n    max_operator: 2\n"
-            "allow_source_placement: [a:8080]\nallow_sink_placement: [a:8080]\n"),
+            "workers:\n  - name: a\n    host: a:8080\n    data_address: a:9090\n    max_operator: 2\n"
+            "allow_source_placement: [a]\nallow_sink_placement: [a]\n"),
         testing::ExitedWithCode(EXIT_FAILURE),
         "max_operator");
 }
@@ -139,7 +138,7 @@ TEST_F(ClusterConfigTest, RejectsUnknownKey)
 TEST_F(ClusterConfigTest, RejectsPlacementOnUndeclaredWorker)
 {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
-    EXPECT_EXIT(parseWithPlacement("[other:8080]", "[localhost:8080]"), testing::ExitedWithCode(EXIT_FAILURE), "other:8080");
+    EXPECT_EXIT(parseWithPlacement("[other]", "[local_node]"), testing::ExitedWithCode(EXIT_FAILURE), "other");
 }
 
 }

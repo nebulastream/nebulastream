@@ -84,7 +84,7 @@ SourceDescriptor OptimizerTestUtils::createSourceDescriptor(PhysicalSourceId id,
     }
     const Schema<LiteralConfigValue, Ordered> values{
         LiteralConfigValue{QualifiedIdentifier::parse("file_path"), "/dev/null"},
-        LiteralConfigValue{QualifiedIdentifier::parse("host"), "localhost"},
+        LiteralConfigValue{QualifiedIdentifier::parse("worker"), "localhost"},
         LiteralConfigValue{QualifiedIdentifier::parse("type"), "CSV"}};
     auto resolved = configSchema->resolveConfigs(values);
     if (!resolved)
@@ -106,7 +106,7 @@ SinkDescriptor OptimizerTestUtils::createAnonymousSinkDescriptor(SinkId id)
     }
     const Schema<LiteralConfigValue, Ordered> values{
         LiteralConfigValue{QualifiedIdentifier::parse("file_path"), "/dev/null"},
-        LiteralConfigValue{QualifiedIdentifier::parse("host"), "localhost"},
+        LiteralConfigValue{QualifiedIdentifier::parse("worker"), "localhost"},
         LiteralConfigValue{QualifiedIdentifier::parse("OUTPUT_FORMATTER.TYPE"), "CSV"}};
     auto resolved = configSchema->resolveConfigs(values);
     if (!resolved)
@@ -129,7 +129,7 @@ SinkDescriptor OptimizerTestUtils::createSinkDescriptor(const Identifier& sinkNa
     }
     const Schema<LiteralConfigValue, Ordered> values{
         LiteralConfigValue{QualifiedIdentifier::parse("file_path"), "/dev/null"},
-        LiteralConfigValue{QualifiedIdentifier::parse("host"), "localhost"},
+        LiteralConfigValue{QualifiedIdentifier::parse("worker"), "localhost"},
         LiteralConfigValue{QualifiedIdentifier::parse("OUTPUT_FORMATTER.TYPE"), "CSV"}};
     auto resolved = sinkSchema->resolveConfigs(values);
     if (!resolved)

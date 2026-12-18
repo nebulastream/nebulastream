@@ -25,10 +25,15 @@ namespace NES::Testing
 /// The smallest valid topology of a run, for tests that build their configuration in code.
 inline ClusterConfiguration singleWorkerTopology()
 {
-    const Host host{"localhost:8080"};
+    const Host host{"EMBEDDED"};
     return ClusterConfiguration{
-        .workers
-        = {TopologyWorker{.host = host, .dataAddress = "localhost:9090", .maxOperators = std::nullopt, .downstream = {}, .config = {}}},
+        .workers = {TopologyWorker{
+            .name = host,
+            .host = "localhost:8080",
+            .dataAddress = "localhost:9090",
+            .maxOperators = std::nullopt,
+            .downstream = {},
+            .config = {}}},
         .allowSourcePlacement = {host},
         .allowSinkPlacement = {host}};
 }

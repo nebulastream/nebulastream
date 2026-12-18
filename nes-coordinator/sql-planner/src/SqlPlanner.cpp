@@ -149,8 +149,7 @@ std::string computeExplainOutput(const ExplainQueryStatement& statement, const Q
     if (statement.explainStages.contains(ExplainStage::Distributed))
     {
         fmt::println(explainMessage, "== Decomposed Plans ==");
-        /// The placement result is stored in an unordered map.
-        /// Sort by host for deterministic output.
+        /// Sort the unordered placement result by worker name for deterministic output.
         auto sortedWorkerPlans = std::ranges::to<std::vector>(
             decomposedPlans | std::views::transform([](const auto& entry) { return std::addressof(entry); }));
         std::ranges::sort(sortedWorkerPlans, {}, [](const auto* entry) -> const auto& { return entry->first; });
@@ -170,11 +169,11 @@ std::string computeExplainOutput(const ExplainQueryStatement& statement, const Q
 }
 
 SqlPlanner::SqlPlanner(
-    const std::shared_ptr<Catalog>& catalog, QueryOptimizerConfiguration optimizerConfig, std::optional<Host> defaultHost)
-    : binder{defaultHost.has_value()
+    const std::shared_ptr<Catalog>& catalog, QueryOptimizerConfiguration optimizerConfig, std::optional<Host> defaultWorker)
+    : binder{defaultWorker.has_value()
                  ? Schema<ConfigFieldDefault, Ordered>{
-                       {QualifiedIdentifier::parse("SOURCE.HOST"), ConfigLiteral{defaultHost->getRawValue()}},
-                       {QualifiedIdentifier::parse("SINK.HOST"), ConfigLiteral{defaultHost->getRawValue()}}}
+                       {QualifiedIdentifier::parse("SOURCE.WORKER"), ConfigLiteral{defaultWorker->getRawValue()}},
+                       {QualifiedIdentifier::parse("SINK.WORKER"), ConfigLiteral{defaultWorker->getRawValue()}}}
                  : Schema<ConfigFieldDefault, Ordered>{}}
     , catalog{catalog}
     , optimizer{std::move(optimizerConfig), catalog}
@@ -224,7 +223,7 @@ PlanOutput SqlPlanner::plan(const std::string_view sql) const
             {
                 return PlannedCreatePhysicalSource{
                     .logicalSource = std::move(stmt.logicalSourceName),
-                    .hostAddr = stmt.generalSourceConfig.host.getRawValue(),
+                    .worker = stmt.generalSourceConfig.host.getRawValue(),
                     .sourceType = stmt.pluginSourceConfig.getType(),
                     .sourceConfig
                     = {.maxInflightBuffers = stmt.generalSourceConfig.maxInflightBuffers,
@@ -237,7 +236,7 @@ PlanOutput SqlPlanner::plan(const std::string_view sql) const
             {
                 return PlannedCreateSink{
                     .name = std::move(stmt.name),
-                    .hostAddr = stmt.generalSinkConfig.host.getRawValue(),
+                    .worker = stmt.generalSinkConfig.host.getRawValue(),
                     .sinkType = stmt.pluginSinkConfig.getType(),
                     .schema = std::move(stmt.schema),
                     .config = CatalogConfig::ResolvedSinkOptions::create(
@@ -255,6 +254,7 @@ PlanOutput SqlPlanner::plan(const std::string_view sql) const
                         std::numeric_limits<int32_t>::max());
                 }
                 return PlannedCreateWorker{
+                    .name = stmt.name,
                     .hostAddr = stmt.host,
                     .dataAddr = stmt.dataAddress,
                     .maxOperators = stmt.maxOperators.transform([](const size_t value) { return static_cast<int32_t>(value); }),
@@ -272,14 +272,14 @@ PlanOutput SqlPlanner::plan(const std::string_view sql) const
             { return PlannedDropQuery{.filters = deriveQueryFilters(stmt.queries)}; },
             [](const StopQueryStatement& stmt) -> CoordinatorStatement
             { return PlannedStopQuery{.filters = deriveQueryFilters(stmt.queries)}; },
-            [](const DropWorkerStatement& smt) -> CoordinatorStatement { return PlannedDropWorker{.hostAddr = smt.host}; },
+            [](const DropWorkerStatement& smt) -> CoordinatorStatement { return PlannedDropWorker{.name = smt.name}; },
             [](const ShowLogicalSourcesStatement& stmt) -> CoordinatorStatement { return PlannedShowLogicalSources{.name = stmt.name}; },
             [](const ShowPhysicalSourcesStatement& stmt) -> CoordinatorStatement
             { return PlannedShowPhysicalSources{.id = stmt.id, .logicalSource = stmt.logicalSource}; },
             [](const ShowSinksStatement& stmt) -> CoordinatorStatement { return PlannedShowSinks{.name = stmt.name}; },
             [](const ShowQueriesStatement& stmt) -> CoordinatorStatement
             { return PlannedShowQueries{.ids = stmt.id.transform([](const QueryId id) { return std::vector{id}; }), .name = stmt.name}; },
-            [](const ShowWorkersStatement& stmt) -> CoordinatorStatement { return PlannedShowWorkers{.hostAddr = stmt.host}; },
+            [](const ShowWorkersStatement& stmt) -> CoordinatorStatement { return PlannedShowWorkers{.name = stmt.name}; },
             [](const CreateModelStatement& stmt) -> CoordinatorStatement
             {
                 const auto modelSchema = ModelSchema{.inputs = stmt.inputs, .outputs = stmt.outputs};
@@ -297,7 +297,7 @@ PlanOutput SqlPlanner::plan(const std::string_view sql) const
             { return PlannedShowModels{.name = stmt.name.transform(&Identifier::asCanonicalString)}; },
             [](const DropModelStatement& stmt) -> CoordinatorStatement
             { return PlannedDropModel{.name = stmt.name.getTarget().transform(&Identifier::asCanonicalString)}; },
-            [](const ShowVersionStatement& stmt) -> CoordinatorStatement { return PlannedShowVersion{.hostAddr = stmt.host}; },
+            [](const ShowVersionStatement& stmt) -> CoordinatorStatement { return PlannedShowVersion{.name = stmt.name}; },
         },
         std::move(*boundStatement));
 

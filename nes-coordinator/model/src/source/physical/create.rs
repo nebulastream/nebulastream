@@ -15,7 +15,6 @@
 use crate::error::{ErrorCode, catalog_write};
 use crate::name::{Config, Identifier};
 use crate::source::physical::{ActiveModel, Column, Entity, Model};
-use crate::worker::endpoint::NetworkAddr;
 use crate::{ConnectorKind, Execute};
 use anyhow::Result;
 use sea_orm::ActiveValue::Set;
@@ -30,8 +29,7 @@ use serde::Deserialize;
 pub struct CreatePhysicalSource {
     #[serde(alias = "logical")]
     pub logical_source: Identifier,
-    #[serde(alias = "host")]
-    pub host_addr: NetworkAddr,
+    pub worker: Identifier,
     #[serde(alias = "type")]
     pub source_type: Identifier,
     #[serde(default)]
@@ -50,7 +48,7 @@ impl Execute for CreatePhysicalSource {
         if self.if_not_exists
             && let Some(existing) = Entity::find()
                 .filter(Column::LogicalSource.eq(self.logical_source.clone()))
-                .filter(Column::HostAddr.eq(self.host_addr.to_string()))
+                .filter(Column::Worker.eq(self.worker.clone()))
                 .filter(Column::SourceType.eq(self.source_type.clone()))
                 .filter(Column::SourceConfig.eq(JsonValue::from(self.source_config.clone())))
                 .filter(Column::ParserConfig.eq(JsonValue::from(self.parser_config.clone())))
@@ -62,7 +60,7 @@ impl Execute for CreatePhysicalSource {
         // A wrong logical source name is the usual cause of a missing reference, so a missing worker also gives `UnknownSourceName`.
         ActiveModel {
             logical_source: Set(Some(self.logical_source.clone())),
-            host_addr: Set(self.host_addr.clone()),
+            worker: Set(self.worker.clone()),
             source_type: Set(self.source_type.clone()),
             source_config: Set(self.source_config.clone().into()),
             parser_config: Set(self.parser_config.clone().into()),
@@ -85,7 +83,7 @@ pub struct CreateAnonymousSource {
     pub source_type: Identifier,
     pub source_config: Config,
     pub parser_config: Config,
-    pub host_addr: NetworkAddr,
+    pub worker: Identifier,
     pub internal: bool,
 }
 
@@ -95,7 +93,7 @@ impl Execute for CreateAnonymousSource {
         // An anonymous source has no logical source, so the worker is its only possible missing reference.
         ActiveModel {
             logical_source: Set(None),
-            host_addr: Set(self.host_addr.clone()),
+            worker: Set(self.worker.clone()),
             source_type: Set(self.source_type.clone()),
             source_config: Set(self.source_config.clone().into()),
             parser_config: Set(self.parser_config.clone().into()),

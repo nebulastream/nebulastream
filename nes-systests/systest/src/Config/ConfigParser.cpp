@@ -98,7 +98,7 @@ void requireDeclared(const std::vector<NES::Host>& hosts, const std::vector<NES:
 {
     for (const auto& host : hosts)
     {
-        if (not std::ranges::contains(workers, host, &NES::TopologyWorker::host))
+        if (not std::ranges::contains(workers, host, &NES::TopologyWorker::name))
         {
             throw NES::InvalidConfigParameter("{} contains '{}', which is not one of the workers", what, host);
         }
@@ -107,9 +107,10 @@ void requireDeclared(const std::vector<NES::Host>& hosts, const std::vector<NES:
 
 NES::TopologyWorker readWorker(const Node& node)
 {
-    requireMapWithKeys(node, "a worker", {"host", "data_address", "max_operators", "downstream", "config"});
+    requireMapWithKeys(node, "a worker", {"name", "host", "data_address", "max_operators", "downstream", "config"});
     return NES::TopologyWorker{
-        .host = readRequired<NES::Host>(node, "host", "a worker"),
+        .name = readRequired<NES::Host>(node, "name", "a worker"),
+        .host = readRequired<std::string>(node, "host", "a worker"),
         .dataAddress = readRequired<std::string>(node, "data_address", "a worker"),
         .maxOperators = readOptional<uint64_t>(node, "max_operators"),
         .downstream = readOptional<std::vector<NES::Host>>(node, "downstream").value_or(std::vector<NES::Host>{}),
@@ -143,7 +144,7 @@ struct convert<NES::ClusterConfiguration>
         requireDeclared(cluster.allowSinkPlacement, cluster.workers, "allow_sink_placement");
         for (const auto& worker : cluster.workers)
         {
-            requireDeclared(worker.downstream, cluster.workers, fmt::format("the downstream list of '{}'", worker.host));
+            requireDeclared(worker.downstream, cluster.workers, fmt::format("the downstream list of '{}'", worker.name));
         }
         return true;
     }

@@ -37,16 +37,16 @@ namespace NES::Bridge
 {
 PlannedStatement PlannerBridge::plan(const PlanningTransaction& cx, const rust::Str sql) const
 {
-    const auto defaultHost = mode == WorkerMode::Embedded ? std::optional{Host{std::string{embedded_worker_host()}}} : std::nullopt;
+    const auto defaultWorker = mode == WorkerMode::Embedded ? std::optional{Host{std::string{embedded_worker_name()}}} : std::nullopt;
     const auto [statement, globalPlan, fragments]
-        = SqlPlanner{std::make_shared<CatalogBridge>(cx), config, defaultHost}.plan(std::string_view{sql});
+        = SqlPlanner{std::make_shared<CatalogBridge>(cx), config, defaultWorker}.plan(std::string_view{sql});
 
     rust::Vec<PlannedQueryFragment> serializedFragments;
     for (const auto& [host, plan, numOperators] : fragments)
     {
         serializedFragments.push_back(
             PlannedQueryFragment{
-                .host_addr = host.getRawValue(),
+                .worker = host.getRawValue(),
                 .plan = std::make_unique<std::string>(QueryPlanSerializationUtil::serializeQueryPlan(plan).SerializeAsString()),
                 .num_operators = numOperators,
             });

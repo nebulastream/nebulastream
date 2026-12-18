@@ -43,7 +43,7 @@ use libtest_mimic::{Arguments, Trial};
 #[cfg(madsim)]
 use {
     ahash::AHasher,
-    config::{TrialConfig, TrialFile},
+    config::TrialFile,
     madsim::Config,
     madsim::runtime::Runtime,
     std::any::Any,
@@ -75,10 +75,20 @@ fn main() {
     });
 
     #[cfg(madsim)]
-    let trials: Vec<Trial> = discover_trials()
-        .into_iter()
-        .chain(worker::tests::build_trials())
-        .collect();
+    let trials = {
+        let env_seed = env::var("MADSIM_TEST_SEED").ok().map(|s| {
+            s.parse()
+                .unwrap_or_else(|e| panic!("MADSIM_TEST_SEED={s} is not a seed: {e}"))
+        });
+        let mut trials = discover_trials(env_seed);
+        trials.push(simulation_trial(
+            "worker_removal::move_worker",
+            env_seed.unwrap_or(1),
+            async |_| harness::move_worker().await.unwrap(),
+        ));
+        trials.extend(worker::tests::build_trials());
+        trials
+    };
 
     #[cfg(not(madsim))]
     let trials: Vec<Trial> = vec![];
@@ -87,7 +97,7 @@ fn main() {
 }
 
 #[cfg(madsim)]
-fn discover_trials() -> Vec<Trial> {
+fn discover_trials(env_seed: Option<u64>) -> Vec<Trial> {
     let config_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/simulation/configs");
 
     let mut trials = Vec::new();
@@ -100,17 +110,6 @@ fn discover_trials() -> Vec<Trial> {
         .filter(|e| e.path().extension().is_some_and(|ext| ext == "toml"))
         .collect();
     entries.sort_by_key(DirEntry::file_name);
-
-    let env_seed: Option<u64> = env::var("MADSIM_TEST_SEED").ok().map(|s| {
-        s.parse()
-            .unwrap_or_else(|e| panic!("MADSIM_TEST_SEED={s} is not a seed: {e}"))
-    });
-
-    let wall_timeout = env::var("SIM_WALL_TIMEOUT_SECS").map_or(Duration::from_secs(90), |s| {
-        Duration::from_secs(s.parse().unwrap_or_else(|e| {
-            panic!("SIM_WALL_TIMEOUT_SECS={s} is not a number of seconds: {e}")
-        }))
-    });
 
     for entry in entries {
         let path = entry.path();
@@ -135,9 +134,8 @@ fn discover_trials() -> Vec<Trial> {
                 nanos ^ (trials.len() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
             });
 
-            trials.push(Trial::test(name.clone(), move || {
-                run_trial(&name, cfg, seed, wall_timeout);
-                Ok(())
+            trials.push(simulation_trial(name, seed, async move |name| {
+                runner::run(name, &cfg).await;
             }));
         }
     }
@@ -146,7 +144,25 @@ fn discover_trials() -> Vec<Trial> {
 }
 
 #[cfg(madsim)]
-fn run_trial(name: &str, cfg: TrialConfig, seed: u64, wall_timeout: Duration) {
+fn simulation_trial(
+    name: impl Into<String>,
+    seed: u64,
+    simulate: impl AsyncFnOnce(&str) + Send + 'static,
+) -> Trial {
+    let name = name.into();
+    Trial::test(name.clone(), move || {
+        run_trial(&name, seed, simulate);
+        Ok(())
+    })
+}
+
+#[cfg(madsim)]
+fn run_trial(name: &str, seed: u64, simulate: impl AsyncFnOnce(&str) + Send + 'static) {
+    let wall_timeout = env::var("SIM_WALL_TIMEOUT_SECS").map_or(Duration::from_secs(90), |s| {
+        Duration::from_secs(s.parse().unwrap_or_else(|e| {
+            panic!("SIM_WALL_TIMEOUT_SECS={s} is not a number of seconds: {e}")
+        }))
+    });
     let trial_name = name.to_string();
     let (tx, rx) = mpsc::channel();
     let _ = thread::Builder::new()
@@ -167,7 +183,7 @@ fn run_trial(name: &str, cfg: TrialConfig, seed: u64, wall_timeout: Duration) {
                     .build()
                     .expect("failed to build the tokio runtime")
                     .block_on(unconstrained(async {
-                        rt.block_on(runner::run(&trial_name, &cfg));
+                        rt.block_on(simulate(&trial_name));
                     }));
             }));
             let _ = tx.send(result);

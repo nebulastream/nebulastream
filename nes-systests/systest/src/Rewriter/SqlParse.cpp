@@ -48,7 +48,7 @@ AntlrSQLParser::SingleStatementContext* SqlParse::parse()
 
 bool isOption(const AntlrSQLParser::NamedConfigExpressionContext* option, const std::string_view group, const std::string_view key)
 {
-    const auto& parts = option->name->strictIdentifier();
+    const auto& parts = option->name->configIdentifier();
     return (parts.size() == 1 && Sql::sameName(parts.front()->getText(), key))
         || (parts.size() == 2 && Sql::sameName(parts.front()->getText(), group) && Sql::sameName(parts.back()->getText(), key));
 }

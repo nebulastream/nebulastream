@@ -53,7 +53,7 @@ query: |
 
 sinks:
   - name: csv_sink
-    host: localhost:8080
+    worker: '"worker-1"'
     schema:
       - name: start
         type: UINT64
@@ -96,7 +96,7 @@ logical:
 physical:
   - logical: lrb
     type: TCP
-    host: localhost:8080
+    worker: '"worker-1"'
     parser_config:
       type: CSV
       tuple_delimiter: "\n"
@@ -107,14 +107,15 @@ physical:
       flush_interval_ms: 100
       connect_timeout_ms: 60000
   - logical: lrb
-    host: localhost:8080
+    worker: '"worker-1"'
     type: File
     parser_config:
       type: JSON
     source_config:
       file_path: lrb.json
 workers:
-  - host: localhost:8080
+  - name: '"worker-1"'
+    host: localhost:8080
     data_address: localhost:9090
 ```
 This YAML can be sent to `nes-cli` to register or run the query.
@@ -122,7 +123,7 @@ This YAML can be sent to `nes-cli` to register or run the query.
 Here's the equivalent SQL syntax:
 
 ```sql
-CREATE WORKER 'localhost:8080' SET ('localhost:9090' AS DATA);
+CREATE WORKER "worker-1" SET ('localhost:8080' AS HOST, 'localhost:9090' AS DATA);
 CREATE LOGICAL SOURCE lrb(
   creationTS UINT64,
   vehicle INT16,
@@ -134,7 +135,7 @@ CREATE LOGICAL SOURCE lrb(
 );
 
 CREATE PHYSICAL SOURCE FOR lrb TYPE TCP SET(
-  'localhost:8080' AS "SOURCE"."HOST",
+  '"worker-1"' AS SOURCE.WORKER,
   'localhost' as TCP_SOURCE.SOCKET_HOST,
   50501 as TCP_SOURCE.SOCKET_PORT,
   100 as TCP_SOURCE.FLUSH_INTERVAL_MS,
@@ -145,7 +146,7 @@ CREATE PHYSICAL SOURCE FOR lrb TYPE TCP SET(
 );
 
 CREATE PHYSICAL SOURCE FOR lrb TYPE File SET(
-  'localhost:8080' AS "SOURCE"."HOST",
+  '"worker-1"' AS SOURCE.WORKER,
   'lrb.json' as FILE_SOURCE.FILE_PATH,
   'JSON' as INPUT_FORMATTER."TYPE"
 );
@@ -158,7 +159,7 @@ CREATE SINK csv_sink(
   positionDiv5280 INT32,
   avgSpeed FLOAT64
 ) TYPE File SET(
-  'localhost:8080' AS "SINK"."HOST",
+  '"worker-1"' AS SINK.WORKER,
   '<path>' as FILE_SINK.FILE_PATH,
   'CSV' as OUTPUT_FORMATTER."TYPE",
   FALSE as FILE_SINK.APPEND,
@@ -222,7 +223,7 @@ Supported physical source types:
 In our example, we define two physical sources that both feed the `lrb` logical source:
 ```sql
 CREATE PHYSICAL SOURCE FOR lrb TYPE TCP SET(
-  'localhost:8080' AS "SOURCE"."HOST",
+  '"worker-1"' AS SOURCE.WORKER,
   'localhost' as TCP_SOURCE.SOCKET_HOST,
   50501 as TCP_SOURCE.SOCKET_PORT,
   100 as TCP_SOURCE.FLUSH_INTERVAL_MS,
@@ -233,7 +234,7 @@ CREATE PHYSICAL SOURCE FOR lrb TYPE TCP SET(
 );
 
 CREATE PHYSICAL SOURCE FOR lrb TYPE File SET(
-  'localhost:8080' AS "SOURCE"."HOST",
+  '"worker-1"' AS SOURCE.WORKER,
   'lrb.json' as FILE_SOURCE.FILE_PATH,
   'JSON' as INPUT_FORMATTER."TYPE"
 );
@@ -251,7 +252,7 @@ creationTS,vehicle,speed,highway,lane,direction,position
 ```
 
 Each physical source requires configuration for:
-- General source settings, such as the worker host, via `SOURCE.*` parameters.
+- General source settings, such as the worker name, via `SOURCE.*` parameters.
 - Connector-specific settings via qualifiers such as `FILE_SOURCE.*` or `TCP_SOURCE.*`.
 - The data's input format (e.g., `CSV` or `JSON`) via `INPUT_FORMATTER."TYPE"`, with formatter-specific options such as delimiters under `CSV_INPUT_FORMATTER.*`.
 
@@ -274,7 +275,7 @@ CREATE SINK csv_sink(
   positionDiv5280 INT32,
   avgSpeed FLOAT64
 ) TYPE File SET(
-  'localhost:8080' AS "SINK"."HOST",
+  '"worker-1"' AS SINK.WORKER,
   '<path>' as FILE_SINK.FILE_PATH,
   'CSV' as OUTPUT_FORMATTER."TYPE",
   FALSE as FILE_SINK.APPEND
@@ -292,9 +293,9 @@ Available sink types include:
 The `SET` clause specifies the output details.
 For a `File` sink, this includes the file path and the data format for the output.
 
-The `HOST` configuration parameter specifies the worker node, identified by its gRPC address, which hosts the physical source/sink.
+Use `SOURCE.WORKER` and `SINK.WORKER` to select a worker by its registered name. In `CREATE WORKER`, `HOST` specifies the gRPC address.
 
-- General sink settings, such as the worker host, can be configured via `SINK.*` parameters; sink-specific options use qualifiers such as `FILE_SINK.*`.
+- General sink settings, such as the worker name, can be configured via `SINK.*` parameters; sink-specific options use qualifiers such as `FILE_SINK.*`.
 - Every sink must select the format of its result tuples via `OUTPUT_FORMATTER."TYPE"`, with formatter-specific options under qualifiers such as `CSV_OUTPUT_FORMATTER.*`.
   Use `NATIVE` for a sink that does not write the tuples, such as `Void`.
 - An option may omit its qualifier if its name is unambiguous, except for the formatter type (`INPUT_FORMATTER."TYPE"` / `OUTPUT_FORMATTER."TYPE"`), which must always be qualified.

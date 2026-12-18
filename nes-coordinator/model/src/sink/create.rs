@@ -15,7 +15,6 @@
 use super::{ActiveModel, Column, Entity, Model};
 use crate::error::{ErrorCode, catalog_write};
 use crate::name::{Config, Identifier, Schema};
-use crate::worker::endpoint::NetworkAddr;
 use crate::{ConnectorKind, Execute};
 use anyhow::{Context, Result};
 use sea_orm::ActiveValue::Set;
@@ -27,7 +26,7 @@ use serde::Deserialize;
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct CreateSink {
     pub name: Identifier,
-    pub host_addr: NetworkAddr,
+    pub worker: Identifier,
     pub sink_type: Identifier,
     pub schema: Schema,
     #[serde(default)]
@@ -51,7 +50,7 @@ impl Execute for CreateSink {
         }
         ActiveModel {
             name: Set(Some(self.name.clone())),
-            host_addr: Set(self.host_addr.clone()),
+            worker: Set(self.worker.clone()),
             sink_type: Set(self.sink_type.clone()),
             schema: Set(self.schema.clone().into()),
             config: Set(self.config.clone().into()),
@@ -76,7 +75,7 @@ pub struct CreateAnonymousSink {
     pub sink_type: Identifier,
     pub schema: Schema,
     pub config: Config,
-    pub host_addr: NetworkAddr,
+    pub worker: Identifier,
     pub internal: bool,
 }
 
@@ -85,7 +84,7 @@ impl Execute for CreateAnonymousSink {
     async fn execute(&self, conn: &impl ConnectionTrait) -> Result<Model> {
         ActiveModel {
             name: Set(None),
-            host_addr: Set(self.host_addr.clone()),
+            worker: Set(self.worker.clone()),
             sink_type: Set(self.sink_type.clone()),
             schema: Set(self.schema.clone().into()),
             config: Set(self.config.clone().into()),

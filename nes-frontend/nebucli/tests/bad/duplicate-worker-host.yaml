@@ -12,7 +12,7 @@ sinks:
         type: UINT64
       - name: mock_source$b
         type: UINT64
-    host: host1:8080
+    worker: host1
     type: Void
     config: { }
     parser_config: { type: CSV }
@@ -27,7 +27,7 @@ logical:
 
 physical:
   - logical: mock_source
-    host: host1:8080
+    worker: host1
     parser_config:
       type: CSV
     type: Generator
@@ -41,9 +41,11 @@ physical:
         SEQUENCE UINT64 0 100 1
 
 workers:
-  - host: host1:8080
+  - name: other
+    host: host1:8080
     data_address: host1:9090
     max_operators: 10
-  - host: host1:8080
-    data_address: host1:9090
+  - name: host1
+    host: host1:8080
+    data_address: host1:9091
     max_operators: 10
