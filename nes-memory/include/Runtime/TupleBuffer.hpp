@@ -215,6 +215,10 @@ public:
     ///@brief retrieve a child tuple buffer via its NestedTupleBufferKey
     [[nodiscard]] TupleBuffer loadChildBuffer(ChildBufferIndex bufferIndex) const noexcept;
 
+    /// @brief Replace the child tuple buffer at `bufferIndex` with `replacement` and return the previous child buffer.
+    /// Takes ownership of `replacement` (leaving it empty) and transfers ownership of the replaced child to the returned handle.
+    TupleBuffer replaceChildBuffer(ChildBufferIndex bufferIndex, TupleBuffer&& replacement) noexcept;
+
     [[nodiscard]] uint32_t getNumberOfChildBuffers() const noexcept;
 
     /// @brief Calls `function` with a view of the child buffer at `bufferIndex` and returns its result.

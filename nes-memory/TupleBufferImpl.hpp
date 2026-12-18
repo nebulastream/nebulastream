@@ -106,6 +106,8 @@ public:
     [[nodiscard]] Timestamp getCreationTimestamp() const noexcept;
     [[nodiscard]] ChildBufferIndex storeChildBuffer(BufferControlBlock* control);
     [[nodiscard]] bool loadChildBuffer(ChildBufferIndex index, BufferControlBlock*& control, uint8_t*& ptr, uint32_t& size) const;
+    /// Replaces the child at `index` with `control`'s owner and returns the previous child segment without altering reference counts.
+    [[nodiscard]] MemorySegment* replaceChildBuffer(ChildBufferIndex index, BufferControlBlock* control);
 
     [[nodiscard]] uint32_t getNumberOfChildBuffers() const noexcept { return children.size(); }
 

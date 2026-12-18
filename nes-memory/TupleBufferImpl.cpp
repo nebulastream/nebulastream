@@ -320,6 +320,12 @@ ChildBufferIndex BufferControlBlock::storeChildBuffer(BufferControlBlock* contro
     return ChildBufferIndex{static_cast<uint32_t>(children.size() - 1)};
 }
 
+MemorySegment* BufferControlBlock::replaceChildBuffer(const ChildBufferIndex index, BufferControlBlock* control)
+{
+    PRECONDITION(index.getRawValue() < children.size(), "Index={} is out of range={}", index, children.size());
+    return std::exchange(children[index.getRawValue()], control->owner);
+}
+
 bool BufferControlBlock::loadChildBuffer(const ChildBufferIndex index, BufferControlBlock*& control, uint8_t*& ptr, uint32_t& size) const
 {
     auto* const child = getChildBuffer(index);

@@ -21,6 +21,7 @@
 #include <memory>
 #include <random>
 #include <span>
+#include <utility>
 
 #include <Runtime/Allocator/NesDefaultMemoryAllocator.hpp>
 #include <Runtime/BufferManager.hpp>
@@ -191,4 +192,79 @@ TEST(ChildBufferTests, WithChildBufferKeepsTheReferenceCount)
 
     EXPECT_EQ(referenceCountDuring, referenceCountBefore);
     EXPECT_EQ(childHandle.getReferenceCounter(), referenceCountBefore);
+}
+
+/// Replacing a child swaps it in place, takes ownership of the new buffer, and returns ownership of the previous one
+TEST(ChildBufferTests, ReplaceChildBufferSwapsAndReleasesPrevious)
+{
+    auto bufferManager = NES::BufferManager::create(
+        TOTAL_MEMORY_IN_BYTES,
+        UNPOOLED_MEMORY_FRACTION,
+        BUFFER_ALIGNMENT,
+        POOLED_BUFFER_SIZE,
+        std::make_shared<NES::NesDefaultMemoryAllocator>());
+    auto baseBuffer = bufferManager->getBufferBlocking();
+    auto firstChild = bufferManager->getBufferBlocking();
+    auto secondChild = bufferManager->getBufferBlocking();
+    /// Hold two extra references to firstChild so we can verify its refcount stays 3 while `previous` is held, then drops by 1 (3 -> 2).
+    auto firstChildHandleA = firstChild;
+    auto firstChildHandleB = firstChild;
+    auto secondChildHandle = secondChild;
+    const auto firstIndex = baseBuffer.storeChildBuffer(firstChild);
+    const auto secondIndex = baseBuffer.storeChildBuffer(secondChild);
+    EXPECT_EQ(firstChildHandleA.getReferenceCounter(), 3);
+
+    auto replacement = bufferManager->getUnpooledBuffer(POOLED_BUFFER_SIZE * 2).value();
+    constexpr std::array data{std::byte{4}, std::byte{5}, std::byte{6}};
+    std::ranges::copy(data, replacement.getAvailableMemoryArea().begin());
+    auto replacementHandle = replacement;
+    EXPECT_EQ(replacementHandle.getReferenceCounter(), 2);
+
+    auto previous = baseBuffer.replaceChildBuffer(firstIndex, std::move(replacement));
+
+    EXPECT_TRUE(!replacement); /// NOLINT(bugprone-use-after-move)
+    EXPECT_EQ(baseBuffer.getNumberOfChildBuffers(), 2);
+    EXPECT_EQ(replacementHandle.getReferenceCounter(), 2);
+    EXPECT_EQ(previous.getAvailableMemoryArea().data(), firstChildHandleA.getAvailableMemoryArea().data());
+    EXPECT_EQ(previous.getBufferSize(), firstChildHandleA.getBufferSize());
+    EXPECT_EQ(firstChildHandleA.getReferenceCounter(), 3);
+
+    previous.release();
+    EXPECT_EQ(firstChildHandleA.getReferenceCounter(), 2);
+
+    baseBuffer.withChildBuffer(
+        firstIndex,
+        [&](const NES::TupleBufferView view)
+        {
+            EXPECT_EQ(view.getAvailableMemoryArea().data(), replacementHandle.getAvailableMemoryArea().data());
+            EXPECT_EQ(view.getBufferSize(), replacementHandle.getBufferSize());
+        });
+    baseBuffer.withChildBuffer(
+        secondIndex,
+        [&](const NES::TupleBufferView view)
+        { EXPECT_EQ(view.getAvailableMemoryArea().data(), secondChildHandle.getAvailableMemoryArea().data()); });
+}
+
+/// Discarding the returned handle when replacing an otherwise unreferenced pooled child returns it to the pool immediately.
+TEST(ChildBufferTests, ReplaceChildBufferRecyclesUnreferencedPreviousChild)
+{
+    auto bufferManager = NES::BufferManager::create(
+        TOTAL_MEMORY_IN_BYTES,
+        UNPOOLED_MEMORY_FRACTION,
+        BUFFER_ALIGNMENT,
+        POOLED_BUFFER_SIZE,
+        std::make_shared<NES::NesDefaultMemoryAllocator>());
+    auto baseBuffer = bufferManager->getBufferBlocking();
+    auto oldChild = bufferManager->getBufferBlocking();
+    const auto childIndex = baseBuffer.storeChildBuffer(oldChild);
+    EXPECT_EQ(bufferManager->getNumberOfAvailableBuffers(), NUMBER_OF_POOLED_BUFFERS - 2);
+
+    auto newChild = bufferManager->getBufferBlocking();
+    EXPECT_EQ(bufferManager->getNumberOfAvailableBuffers(), NUMBER_OF_POOLED_BUFFERS - 3);
+
+    baseBuffer.replaceChildBuffer(childIndex, std::move(newChild));
+
+    EXPECT_TRUE(!newChild); /// NOLINT(bugprone-use-after-move)
+    EXPECT_EQ(baseBuffer.getNumberOfChildBuffers(), 1);
+    EXPECT_EQ(bufferManager->getNumberOfAvailableBuffers(), NUMBER_OF_POOLED_BUFFERS - 2);
 }
