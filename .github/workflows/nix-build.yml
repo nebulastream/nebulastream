@@ -102,6 +102,7 @@ jobs:
             -DCMAKE_CXX_FLAGS_DEBUG="-O0 -g -Wp,-U_FORTIFY_SOURCE" \
             -DUSE_BUILD_CACHE=ON \
             -DSCCACHE_EXECUTABLE="$SCCACHE_BIN" \
+            -DNES_LOG_LEVEL=DEBUG \
             -DNES_SPLIT_TEST_BINARIES=OFF \
             -G Ninja -S . -B cmake-build-nix
 
