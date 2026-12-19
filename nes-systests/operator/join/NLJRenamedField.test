@@ -1,0 +1,71 @@
+# name: join/NLJRenamedField.test
+# description: Nested-loop join whose predicate reads a field renamed by DecideFieldMappings (e.g. lo -> lo.new) due to a read-write
+#              conflict in an upstream projection. Exercises inner, left, right, and full outer joins.
+# groups: [WindowOperators, Join, OuterJoin]
+
+CREATE LOGICAL SOURCE leftStream(lid UINT64 NOT NULL, lo UINT64 NOT NULL, lts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR leftStream TYPE File;
+ATTACH INLINE
+1,10,100
+2,0,200
+3,40,300
+
+CREATE LOGICAL SOURCE rightStream(rid UINT64 NOT NULL, rv UINT64 NOT NULL, rts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR rightStream TYPE File;
+ATTACH INLINE
+1,25,150
+2,15,250
+3,5,350
+
+CREATE SINK sinkInner(start UINT64 NOT NULL, end UINT64 NOT NULL, lid UINT64 NOT NULL, lo UINT64 NOT NULL, lo2 UINT64 NOT NULL, lts UINT64 NOT NULL, rid UINT64 NOT NULL, rv UINT64 NOT NULL, rts UINT64 NOT NULL) TYPE File;
+CREATE SINK sinkLeft(start UINT64 NOT NULL, end UINT64 NOT NULL, lid UINT64 NOT NULL, lo UINT64 NOT NULL, lo2 UINT64 NOT NULL, lts UINT64 NOT NULL, rid UINT64, rv UINT64, rts UINT64) TYPE File;
+CREATE SINK sinkRight(start UINT64 NOT NULL, end UINT64 NOT NULL, lid UINT64, lo UINT64, lo2 UINT64, lts UINT64, rid UINT64 NOT NULL, rv UINT64 NOT NULL, rts UINT64 NOT NULL) TYPE File;
+CREATE SINK sinkFull(start UINT64 NOT NULL, end UINT64 NOT NULL, lid UINT64, lo UINT64, lo2 UINT64, lts UINT64, rid UINT64, rv UINT64, rts UINT64) TYPE File;
+
+# Query 1 - inner join: predicate reads lo (mapped to lo.new) in match-pairs probe
+SELECT *
+FROM (SELECT lid, lo + UINT64(10) AS lo, lo + UINT64(20) AS lo2, lts FROM leftStream)
+INNER JOIN (SELECT * FROM rightStream)
+ON (rv >= lo AND rv <= lo2)
+WINDOW TUMBLING (lts, rts, size 1 sec)
+INTO sinkInner;
+----
+0,1000,1,20,30,100,1,25,150
+0,1000,2,10,20,200,2,15,250
+
+# Query 2 - left outer join: exercises left-preserved null-fill probe with lo.new on the preserved side
+SELECT *
+FROM (SELECT lid, lo + UINT64(10) AS lo, lo + UINT64(20) AS lo2, lts FROM leftStream)
+LEFT OUTER JOIN (SELECT * FROM rightStream)
+ON (rv >= lo AND rv <= lo2)
+WINDOW TUMBLING (lts, rts, size 1 sec)
+INTO sinkLeft;
+----
+0,1000,1,20,30,100,1,25,150
+0,1000,2,10,20,200,2,15,250
+0,1000,3,50,60,300,NULL,NULL,NULL
+
+# Query 3 - right outer join: exercises right-preserved null-fill probe with lo.new on the inner side
+SELECT *
+FROM (SELECT lid, lo + UINT64(10) AS lo, lo + UINT64(20) AS lo2, lts FROM leftStream)
+RIGHT OUTER JOIN (SELECT * FROM rightStream)
+ON (rv >= lo AND rv <= lo2)
+WINDOW TUMBLING (lts, rts, size 1 sec)
+INTO sinkRight;
+----
+0,1000,1,20,30,100,1,25,150
+0,1000,2,10,20,200,2,15,250
+0,1000,NULL,NULL,NULL,NULL,3,5,350
+
+# Query 4 - full outer join: exercises both null-fill directions with lo.new
+SELECT *
+FROM (SELECT lid, lo + UINT64(10) AS lo, lo + UINT64(20) AS lo2, lts FROM leftStream)
+FULL OUTER JOIN (SELECT * FROM rightStream)
+ON (rv >= lo AND rv <= lo2)
+WINDOW TUMBLING (lts, rts, size 1 sec)
+INTO sinkFull;
+----
+0,1000,1,20,30,100,1,25,150
+0,1000,2,10,20,200,2,15,250
+0,1000,3,50,60,300,NULL,NULL,NULL
+0,1000,NULL,NULL,NULL,NULL,3,5,350

@@ -30,15 +30,11 @@
 #include <DataTypes/TimeUnit.hpp>
 #include <DataTypes/UnboundField.hpp>
 #include <DataTypes/UnboundSchema.hpp>
-#include <Functions/FieldAccessLogicalFunction.hpp>
-#include <Functions/FieldAccessPhysicalFunction.hpp>
 #include <Functions/FunctionProvider.hpp>
 #include <Functions/LogicalFunction.hpp>
 #include <Identifiers/Identifiers.hpp>
-#include <Identifiers/QualifiedIdentifier.hpp>
 #include <Interface/PagedVector/PagedVector.hpp>
 #include <Interface/PagedVector/PagedVectorRef.hpp>
-#include <Iterators/BFSIterator.hpp>
 #include <Join/JoinTriggerStrategy.hpp>
 #include <Join/NestedLoopJoin/NLJBuildPhysicalOperator.hpp>
 #include <Join/NestedLoopJoin/NLJInnerProbePhysicalOperator.hpp>
@@ -74,20 +70,6 @@
 
 namespace NES
 {
-
-namespace
-{
-std::vector<QualifiedIdentifier>
-getJoinFieldNames(const Schema<QualifiedUnboundField, Ordered>& inputSchema, const LogicalFunction& joinFunction)
-{
-    return BFSRange(joinFunction)
-        | std::views::filter([](const auto& child) { return child.template tryGetAs<FieldAccessLogicalFunction>().has_value(); })
-        | std::views::transform([](const auto& child) { return child.template tryGetAs<FieldAccessLogicalFunction>().value()->getField(); })
-        | std::views::filter([&](const auto& field) { return inputSchema.contains(field.getLastName()); })
-        | std::views::transform([](const auto& field) { return QualifiedIdentifier{field.getLastName()}; })
-        | std::ranges::to<std::vector>();
-};
-}
 
 LoweringRuleResultSubgraph LowerToPhysicalNLJoin::apply(LogicalOperator logicalOperator)
 {
@@ -168,8 +150,6 @@ LoweringRuleResultSubgraph LowerToPhysicalNLJoin::apply(LogicalOperator logicalO
         });
 
     const auto currentJoinType = join->getJoinType();
-    const auto leftKeyFieldNames = getJoinFieldNames(leftInputSchema, logicalJoinFunction);
-    const auto rightKeyFieldNames = getJoinFieldNames(rightInputSchema, logicalJoinFunction);
 
     /// Create trigger strategy based on join type
     using JT = JoinLogicalOperator::JoinType;
@@ -253,9 +233,7 @@ LoweringRuleResultSubgraph LowerToPhysicalNLJoin::apply(LogicalOperator logicalO
             WindowMetaData{join->getStartField(), join->getEndField()},
             joinSchema,
             leftTupleLayout,
-            rightTupleLayout,
-            leftKeyFieldNames,
-            rightKeyFieldNames));
+            rightTupleLayout));
     }
     else
     {
@@ -267,9 +245,7 @@ LoweringRuleResultSubgraph LowerToPhysicalNLJoin::apply(LogicalOperator logicalO
             WindowMetaData{join->getStartField(), join->getEndField()},
             joinSchema,
             leftTupleLayout,
-            rightTupleLayout,
-            leftKeyFieldNames,
-            rightKeyFieldNames));
+            rightTupleLayout));
     }
 
     return {.root = {probeWrapper}, .leaves = {leftBuildWrapper, rightBuildWrapper}};

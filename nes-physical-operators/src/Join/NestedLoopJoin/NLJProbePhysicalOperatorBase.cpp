@@ -17,12 +17,10 @@
 #include <cstdint>
 #include <memory>
 #include <utility>
-#include <vector>
 #include <Functions/PhysicalFunction.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Interface/NESStrongTypeRef.hpp>
 #include <Interface/PagedVector/PagedVectorRef.hpp>
-#include <Interface/Record.hpp>
 #include <Interface/TimestampRef.hpp>
 #include <Join/NestedLoopJoin/NLJOperatorHandler.hpp>
 #include <Join/NestedLoopJoin/NLJSlice.hpp>
@@ -63,14 +61,10 @@ NLJProbePhysicalOperatorBase::NLJProbePhysicalOperatorBase(
     WindowMetaData windowMetaData,
     const JoinSchema& joinSchema,
     std::shared_ptr<PagedVectorTupleLayout> leftTupleLayout,
-    std::shared_ptr<PagedVectorTupleLayout> rightTupleLayout,
-    std::vector<Record::RecordFieldIdentifier> leftKeyFieldNames,
-    std::vector<Record::RecordFieldIdentifier> rightKeyFieldNames)
+    std::shared_ptr<PagedVectorTupleLayout> rightTupleLayout)
     : StreamJoinProbePhysicalOperator(operatorHandlerId, std::move(joinFunction), WindowMetaData(std::move(windowMetaData)), joinSchema)
     , leftTupleLayout(std::move(leftTupleLayout))
     , rightTupleLayout(std::move(rightTupleLayout))
-    , leftKeyFieldNames(std::move(leftKeyFieldNames))
-    , rightKeyFieldNames(std::move(rightKeyFieldNames))
 {
 }
 
@@ -79,8 +73,6 @@ void NLJProbePhysicalOperatorBase::performNLJ(
     const PagedVectorRef& innerPagedVector,
     PagedVectorTupleLayout& outerTupleLayout,
     PagedVectorTupleLayout& innerTupleLayout,
-    const std::vector<Record::RecordFieldIdentifier>& outerKeyFieldNames,
-    const std::vector<Record::RecordFieldIdentifier>& innerKeyFieldNames,
     ExecutionContext& executionCtx,
     const nautilus::val<Timestamp>& windowStart,
     const nautilus::val<Timestamp>& windowEnd) const
@@ -92,11 +84,9 @@ void NLJProbePhysicalOperatorBase::performNLJ(
     {
         for (auto innerIt = innerPagedVector.begin(); innerIt != innerPagedVector.end(); ++innerIt)
         {
-            const auto joinedKeyFields
-                = createJoinedRecord(*outerIt, *innerIt, windowStart, windowEnd, outerKeyFieldNames, innerKeyFieldNames);
-            if (joinFunction.execute(joinedKeyFields, executionCtx.pipelineMemoryProvider.arena))
+            auto joinedRecord = createJoinedRecord(*outerIt, *innerIt, windowStart, windowEnd, outerFields, innerFields);
+            if (joinFunction.execute(joinedRecord, executionCtx.pipelineMemoryProvider.arena))
             {
-                auto joinedRecord = createJoinedRecord(*outerIt, *innerIt, windowStart, windowEnd, outerFields, innerFields);
                 executeChild(executionCtx, joinedRecord);
             }
         }
@@ -136,16 +126,7 @@ void NLJProbePhysicalOperatorBase::performNLJLeftOuter(
     const nautilus::val<Timestamp>& windowStart,
     const nautilus::val<Timestamp>& windowEnd) const
 {
-    performNLJ(
-        leftPagedVector,
-        rightPagedVector,
-        *leftTupleLayout,
-        *rightTupleLayout,
-        leftKeyFieldNames,
-        rightKeyFieldNames,
-        executionCtx,
-        windowStart,
-        windowEnd);
+    performNLJ(leftPagedVector, rightPagedVector, *leftTupleLayout, *rightTupleLayout, executionCtx, windowStart, windowEnd);
 }
 
 void NLJProbePhysicalOperatorBase::performNLJRightOuter(
@@ -155,16 +136,7 @@ void NLJProbePhysicalOperatorBase::performNLJRightOuter(
     const nautilus::val<Timestamp>& windowStart,
     const nautilus::val<Timestamp>& windowEnd) const
 {
-    performNLJ(
-        rightPagedVector,
-        leftPagedVector,
-        *rightTupleLayout,
-        *leftTupleLayout,
-        rightKeyFieldNames,
-        leftKeyFieldNames,
-        executionCtx,
-        windowStart,
-        windowEnd);
+    performNLJ(rightPagedVector, leftPagedVector, *rightTupleLayout, *leftTupleLayout, executionCtx, windowStart, windowEnd);
 }
 
 }

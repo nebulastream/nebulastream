@@ -15,10 +15,8 @@
 #pragma once
 
 #include <memory>
-#include <vector>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/PagedVector/PagedVectorRef.hpp>
-#include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
 #include <Join/NestedLoopJoin/NLJProbePhysicalOperatorBase.hpp>
 #include <Join/StreamJoinUtil.hpp>
@@ -40,9 +38,7 @@ public:
         WindowMetaData windowMetaData,
         const JoinSchema& joinSchema,
         std::shared_ptr<PagedVectorTupleLayout> leftTupleLayout,
-        std::shared_ptr<PagedVectorTupleLayout> rightTupleLayout,
-        std::vector<Record::RecordFieldIdentifier> leftKeyFieldNames,
-        std::vector<Record::RecordFieldIdentifier> rightKeyFieldNames);
+        std::shared_ptr<PagedVectorTupleLayout> rightTupleLayout);
 
     static constexpr bool supportsJoinType(JoinLogicalOperator::JoinType joinType) noexcept
     {
