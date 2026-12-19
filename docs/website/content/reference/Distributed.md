@@ -5,10 +5,11 @@ weight: 60
 
 NebulaStream provides two primary frontend interfaces for distributed deployments:
 
-1. **`nes-repl`** - Distributed query controller for multi-node deployments via interactive REPL
-2. **`nes-cli`** - Stateless one-shot CLI for deploying and controlling queries from topology files
+1. **`nes-repl`** deploys queries to remote workers in an interactive session.
+2. **`nes-cli`** runs one command to start, stop, or inspect queries.
 
-Both interfaces support JSON output for programmatic access.
+Both interfaces support JSON output and share a persistent SQLite catalog.
+Close the REPL before you use the CLI.
 
 ---
 
@@ -24,7 +25,6 @@ nes-repl -d -f JSON
 
 - `-d` - Debug mode with detailed logging
 - `-f <format>` - Output format: `JSON` for programmatic access, `TEXT` for tabular format (default: `TEXT`)
-- `-s <address>` - Server address to connect to (default: `localhost:8080`)
 - `--on-exit <behavior>` - Behavior when REPL exits (default: `DO_NOTHING`)
   - `DO_NOTHING` - Exit immediately, leaving queries running on workers
   - `WAIT_FOR_QUERY_TERMINATION` - Wait for all queries to finish before exiting
@@ -128,19 +128,12 @@ DROP QUERY WHERE ID = 1;
 
 ## `nes-cli` (One-Shot Topology Controller)
 
-NES-CLI deploys and manages queries based on YAML topology files. Each invocation performs one command and exits.
-The coordinator persists the catalog across invocations in `$XDG_STATE_HOME/nebulastream/coordinator.db`
-or `$HOME/.local/state/nebulastream/coordinator.db` when `XDG_STATE_HOME` is unset or relative.
+The CLI and remote REPL store the catalog in `$XDG_STATE_HOME/nebulastream/coordinator.db`.
+If `XDG_STATE_HOME` is unset or relative, they use `$HOME/.local/state/nebulastream/coordinator.db`.
 
-No command resets the catalog.
-To start from an empty catalog, stop the running queries and delete the catalog directory:
-
-```bash
-rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/nebulastream"
-```
-
-Deleting the catalog does not stop a query on a worker.
-The query keeps running, and `stop` and `status` no longer find it.
+Run `nes-cli reset` to remove all worker registrations, sources, sinks, models, and query history.
+Reset fails if the catalog is in use or any query fragment is unfinished.
+Use `nes-cli status` to find active queries and `nes-cli stop <query-id>` to stop them.
 
 ### Basic Usage
 

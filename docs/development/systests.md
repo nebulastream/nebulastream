@@ -301,7 +301,7 @@ allow_sink_placement:
 | Field | Description |
 |-------|-------------|
 | `workers[].name` | Worker name used for placement and downstream links |
-| `workers[].host` | Worker gRPC address (`hostname:port`) |
+| `workers[].host` | Worker gRPC address (`hostname:port`), required only with `--remote` |
 | `workers[].data_address` | Worker data-plane address (format: `hostname:port`) |
 | `workers[].max_operators` | Maximum concurrent operator slots on this worker (integer or Unlimited) |
 | `workers[].downstream` | Optional list of downstream worker names for data routing |

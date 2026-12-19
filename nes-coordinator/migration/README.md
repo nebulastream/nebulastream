@@ -39,7 +39,7 @@ erDiagram
 
     worker {
         string name PK
-        string host_addr
+        string host_addr "null for embedded workers"
         string data_addr
         integer max_operators "nullable"
         json config

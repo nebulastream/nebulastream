@@ -12,7 +12,7 @@
     limitations under the License.
 */
 use crate::DEFAULT_REQUEST_TIMEOUT;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use coordinator_bridge::coded;
 use futures::future::join_all;
 use model::identifier::QueryId;
@@ -28,7 +28,7 @@ use serde::Deserialize;
 use std::collections::HashSet;
 use std::io::Read;
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Setup {
     #[serde(default)]
@@ -219,8 +219,9 @@ struct Worker {
     max_operators: Option<i32>,
     #[serde(default, alias = "downstream")]
     peers: Vec<Identifier>,
-    #[serde(default)]
-    config: serde_yaml::Value,
+    // The launcher reads the worker options from the same setup file.
+    #[serde(default, rename = "config")]
+    _config: serde::de::IgnoredAny,
 }
 
 /// Flattens nested YAML into one JSON object with dot-separated keys and string values:
@@ -269,40 +270,43 @@ fn flatten_recursive(
 }
 
 impl Setup {
-    /// The statements that create everything in the setup file, and the queries of the file.
-    /// Workers and logical sources come first, because the catalog rejects a statement that refers to a missing entry:
-    /// a physical source refers to a worker and a logical source, and a sink refers to a worker.
-    fn into_statements(self, embedded: bool) -> Result<(Vec<Statement>, Vec<String>)> {
+    /// Workers precede their sources and sinks because the catalog checks their references on insert.
+    pub(crate) fn into_statements(self) -> Result<(Vec<Statement>, Vec<String>)> {
         let mut stmts = Vec::new();
-
-        // Repeated names would silently reuse the first worker because setup skips existing entries.
         let mut names = HashSet::new();
         let mut hosts = HashSet::new();
+        let mut data_addresses = HashSet::new();
         for worker in &self.workers {
-            if !names.insert(&worker.name) {
-                bail!("duplicate worker name '{}'", worker.name);
-            }
-            if !hosts.insert(&worker.host_addr) {
-                bail!("duplicate worker host '{}'", worker.host_addr);
-            }
+            let name = &worker.name;
+            ensure!(names.insert(name), "duplicate worker name '{name}'");
+            ensure!(
+                data_addresses.insert(&worker.data_addr),
+                "duplicate worker data address '{}'",
+                worker.data_addr
+            );
+            ensure!(
+                worker.max_operators.is_none_or(|n| n >= 0),
+                "worker {name} needs a nonnegative max_operators"
+            );
+            ensure!(
+                worker.host_addr != worker.data_addr,
+                "worker {name} requires different HOST and DATA addresses"
+            );
+            ensure!(
+                hosts.insert(&worker.host_addr),
+                "duplicate worker host '{}'",
+                worker.host_addr
+            );
         }
 
         for worker in self.workers {
-            // A remote worker takes its options when it starts, and the coordinator rejects a statement that sets them.
-            // The setup file can still hold them for the tool that starts the workers.
-            let config = if embedded {
-                flatten_cfg(&worker.config, "")
-                    .with_context(|| format!("worker {}", worker.name))?
-            } else {
-                serde_json::Value::Null
-            };
             stmts.push(ParsedStatement::CreateWorker(CreateWorker {
                 name: worker.name,
-                host_addr: worker.host_addr,
+                host_addr: Some(worker.host_addr),
                 data_addr: worker.data_addr,
                 max_operators: worker.max_operators,
                 peers: worker.peers,
-                config,
+                config: serde_json::Value::Null,
                 if_not_exists: true,
             }));
         }
@@ -404,13 +408,8 @@ pub fn load_setup_file(path: Option<&str>) -> Result<Setup> {
     serde_yaml::from_str(&yaml).context("failed to parse setup file")
 }
 
-/// Sends the setup statements and returns the queries of the setup file.
-/// Every `start` and `dump` sends the whole setup to a catalog that persists between invocations,
-/// so every statement creates only what does not exist yet.
-/// The catalog keeps an existing entry even when the setup file defines it differently,
-/// and nebucli prints a warning for each detected difference.
-pub async fn send_setup(client: &Client, setup: Setup, embedded: bool) -> Result<Vec<String>> {
-    let (statements, queries) = setup.into_statements(embedded)?;
+/// Warn when the catalog keeps an existing definition that differs from the setup file.
+pub async fn send_setup(client: &Client, statements: Vec<Statement>) -> Result<()> {
     for stmt in statements {
         let requested = if let Statement::Parsed(parsed) = &stmt {
             Some(parsed.clone())
@@ -424,7 +423,7 @@ pub async fn send_setup(client: &Client, setup: Setup, embedded: bool) -> Result
             );
         }
     }
-    Ok(queries)
+    Ok(())
 }
 
 /// Returns the kept catalog entry when the setup file defines it differently, for example `sink MYSINK`.
@@ -457,21 +456,7 @@ fn changed_entry(requested: &ParsedStatement, existing: &StatementResult) -> Opt
     }
 }
 
-pub async fn run(
-    client: &Client,
-    setup: Setup,
-    embedded: bool,
-    cli_queries: &[String],
-    until_completed: bool,
-) -> Result<()> {
-    let file_queries = send_setup(client, setup, embedded).await?;
-
-    let queries: &[String] = if cli_queries.is_empty() {
-        &file_queries
-    } else {
-        cli_queries
-    };
-
+pub async fn run(client: &Client, queries: Vec<String>, until_completed: bool) -> Result<()> {
     if queries.is_empty() {
         bail!("no queries provided (pass as arguments or include in setup file)");
     }
@@ -484,8 +469,8 @@ pub async fn run(
         Some(DEFAULT_REQUEST_TIMEOUT)
     };
 
-    let results: Vec<Result<QueryId>> = join_all(queries.iter().map(|query| async move {
-        let id = client.create(query.clone()).await?.query.id;
+    let results: Vec<Result<QueryId>> = join_all(queries.into_iter().map(|query| async move {
+        let id = client.create(query).await?.query.id;
         if until_completed {
             client.await_completed(vec![id], timeout).await?;
         } else {

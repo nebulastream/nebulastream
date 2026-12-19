@@ -22,7 +22,7 @@ use controller::worker_client::remote::worker_rpc_service::WorkerStatusRequest;
 use madsim::net::NetSim;
 use madsim::runtime::{Handle, NodeHandle};
 use madsim::task::NodeId;
-use model::database::{Database, StateBackend};
+use model::database::Database;
 use model::identifier::QueryFragmentId;
 use model::name::Identifier;
 use model::query::GetQuery;
@@ -98,9 +98,7 @@ impl Harness {
                 async move {
                     // A file catalog opens several connections, and the simulation runs them all on one thread,
                     // so a connection that waits for the write lock would block the one that holds it.
-                    let db = Database::open(StateBackend::Memory)
-                        .await
-                        .expect("failed to open the database");
+                    let db = Database::for_test().await;
                     request_handler::run(db, None, None, receiver).await;
                 }
             })
@@ -142,8 +140,11 @@ impl Harness {
         debug!("{:?} starting", create.name);
 
         let name = create.name.clone();
-        let addr = create.host_addr.clone();
-        let node = if let Some(node) = self.nodes.borrow().get(&addr).copied() {
+        let addr = create
+            .host_addr
+            .as_ref()
+            .expect("simulated workers use gRPC");
+        let node = if let Some(node) = self.nodes.borrow().get(addr).copied() {
             Handle::current().restart(node);
             node
         } else {

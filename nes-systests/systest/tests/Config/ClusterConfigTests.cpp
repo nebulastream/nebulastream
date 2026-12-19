@@ -87,7 +87,7 @@ TEST_F(ClusterConfigTest, ReadsEveryWorkerKey)
 {
     const auto config = parseTopology(
         "workers:\n"
-        "  - name: node\n    host: sink:8080\n"
+        "  - name: node\n"
         "    data_address: sink:9090\n"
         "  - name: '\"node\"'\n    host: source:8080\n"
         "    data_address: source:9090\n"
@@ -102,6 +102,7 @@ TEST_F(ClusterConfigTest, ReadsEveryWorkerKey)
     ASSERT_EQ(config.clusterConfig.workers.size(), 2U);
     const auto& sink = config.clusterConfig.workers.at(0);
     EXPECT_EQ(sink.name, Identifier::parse("NODE"));
+    EXPECT_EQ(sink.host, std::nullopt);
     EXPECT_EQ(sink.maxOperators, std::nullopt);
     EXPECT_TRUE(sink.downstream.empty());
     const auto& source = config.clusterConfig.workers.at(1);

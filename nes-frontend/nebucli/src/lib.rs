@@ -17,6 +17,7 @@ use anyhow::{Context, bail};
 use clap::{Parser, Subcommand};
 use coordinator_bridge::{CatalogBackend, WorkerMode, coded};
 use futures::future::join_all;
+use model::database::Database;
 use model::identifier::QueryId;
 use model::query::{GetQuery, QueryWithFragments, StopQuery};
 use model::statement::{ParsedStatement, Statement, StatementResult};
@@ -41,16 +42,20 @@ struct Cli {
     #[arg(short = 'd', long)]
     debug: bool,
 
-    /// Run queries on an in-process embedded worker instead of deploying to remote workers
-    #[arg(long)]
-    embedded: bool,
-
     /// Path to setup file, or '-' for stdin
     #[arg(short = 's', long = "setup")]
     setup: Option<String>,
 
     #[command(subcommand)]
-    command: Command,
+    command: Action,
+}
+
+#[derive(Subcommand)]
+enum Action {
+    /// Clear the shared catalog if all query fragments have finished
+    Reset,
+    #[command(flatten)]
+    Query(Command),
 }
 
 #[derive(Subcommand)]
@@ -101,47 +106,45 @@ fn run_inner() -> anyhow::Result<()> {
         unsafe { nebucli_enable_debug_logging() };
     }
 
-    let mode = if cli.embedded {
-        WorkerMode::Embedded
-    } else {
-        WorkerMode::Remote
-    };
-    let (setup, planner) = match cli.command {
-        Command::Start { .. } | Command::Dump { .. } => {
-            let setup = start::load_setup_file(cli.setup.as_deref())?;
-            let options = start::flatten_cfg(&setup.optimizer, "optimizer")
-                .context("optimizer configuration")?;
-            (
-                Some(setup),
-                coordinator_bridge::make_planner(&options.to_string(), mode).map_err(coded)?,
-            )
-        }
-        // `stop` and `status` plan no SQL, but the coordinator does not start without a planner, so they get a default one.
-        _ => (
-            None,
-            coordinator_bridge::make_planner("{}", mode).map_err(coded)?,
-        ),
-    };
     let runtime = Runtime::new().context("failed to create coordinator runtime")?;
+    let command = match cli.command {
+        Action::Reset => return runtime.block_on(Database::reset()),
+        Action::Query(command) => command,
+    };
+    let setup = match command {
+        Command::Start { .. } | Command::Dump { .. } => {
+            start::load_setup_file(cli.setup.as_deref())?
+        }
+        _ => start::Setup::default(),
+    };
+    let options =
+        start::flatten_cfg(&setup.optimizer, "optimizer").context("optimizer configuration")?;
+    let planner = coordinator_bridge::make_planner(&options.to_string()).map_err(coded)?;
+    let (statements, queries) = setup.into_statements()?;
     runtime.block_on(async {
-        // Every invocation is a new process, so the catalog is on disk, where `stop` and `status` find the queries of an earlier `start`.
-        let client = coordinator_bridge::start(CatalogBackend::Sqlite, mode, planner).await?;
-        run_command(&client, cli.command, setup, cli.embedded).await
+        let client =
+            coordinator_bridge::start(CatalogBackend::Sqlite, WorkerMode::Remote, planner).await?;
+        start::send_setup(&client, statements).await?;
+        run_command(&client, command, queries).await
     })
 }
 
 async fn run_command(
     client: &Client,
-    command: Command,
-    setup: Option<start::Setup>,
-    embedded: bool,
+    mut command: Command,
+    file_queries: Vec<String>,
 ) -> anyhow::Result<()> {
+    if let Command::Start { queries, .. } | Command::Dump { queries } = &mut command
+        && queries.is_empty()
+    {
+        *queries = file_queries;
+    }
     match command {
         Command::Start {
             until_completed,
             queries,
         } => {
-            start::run(client, setup.unwrap(), embedded, &queries, until_completed).await?;
+            start::run(client, queries, until_completed).await?;
         }
         Command::Stop { query_ids, wait } => {
             let timeout = wait
@@ -233,14 +236,7 @@ async fn run_command(
             println!("{}", serde_json::to_string_pretty(&output)?);
         }
         Command::Dump { queries } => {
-            // EXPLAIN plans a query against the catalog, so the catalog needs the sources and sinks of the setup file.
-            let file_queries = start::send_setup(client, setup.unwrap(), embedded).await?;
-            let queries = if queries.is_empty() {
-                file_queries
-            } else {
-                queries
-            };
-            for query in &queries {
+            for query in queries {
                 let result = client
                     .send(Statement::Sql(format!("EXPLAIN {query}")))
                     .await?;

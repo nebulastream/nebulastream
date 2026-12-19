@@ -14,6 +14,7 @@
 
 use super::RequestHandler;
 use anyhow::{Context, Result};
+use model::error::ErrorCode::InvalidConfigParameter;
 use model::error::{CodedError, ErrorCode};
 use model::statement::{ParsedStatement, StatementResult};
 use model::{Execute, coded_bail};
@@ -61,14 +62,24 @@ impl RequestHandler {
         txn: DatabaseTransaction,
     ) -> Result<StatementResult> {
         if let ParsedStatement::CreateWorker(worker) = &statement {
-            if let Some(launcher) = &self.launcher {
-                launcher.validate_config(&worker.config)?;
-            } else if !worker.config.is_null() && worker.config != json!({}) {
-                coded_bail!(
-                    ErrorCode::InvalidConfigParameter,
-                    "the remote worker {} takes its options when it is started, not from CREATE WORKER",
-                    worker.host_addr
-                );
+            let name = &worker.name;
+            match (&self.launcher, &worker.host_addr) {
+                (Some(launcher), None) => launcher.validate_config(&worker.config)?,
+                (Some(_), Some(_)) => coded_bail!(
+                    InvalidConfigParameter,
+                    "omit HOST for worker {name} in embedded mode"
+                ),
+                (None, None) => coded_bail!(
+                    InvalidConfigParameter,
+                    "worker {name} requires HOST in remote mode"
+                ),
+                (None, Some(_)) if !worker.config.is_null() && worker.config != json!({}) => {
+                    coded_bail!(
+                        InvalidConfigParameter,
+                        "the remote worker {name} takes its options when it is started, not from CREATE WORKER"
+                    )
+                }
+                (None, Some(_)) => {}
             }
         }
         match statement {
@@ -80,7 +91,7 @@ impl RequestHandler {
                     .await
                     .map_err(|e| CodedError::new(ErrorCode::CatalogWriteRejected, e))?;
                 let versions =
-                    controller::get_worker_versions(workers, self.launcher.clone()).await;
+                    controller::get_worker_versions(workers, self.launcher.as_deref()).await;
                 Ok(StatementResult::WorkerVersions(versions))
             }
             // Planning an EXPLAIN creates anonymous sources and sinks without an owning query, so the handler rolls its transaction back.

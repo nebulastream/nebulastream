@@ -152,7 +152,7 @@ public:
 
         auto worker = CreateWorkerStatement{
             .name = bindIdentifier(workerDefAST->workerName),
-            .host = {},
+            .host = std::nullopt,
             .dataAddress = {},
             .maxOperators = std::nullopt,
             .downstream = {},
@@ -200,10 +200,6 @@ public:
             {
                 throw InvalidQuerySyntax("A worker configuration value must be a literal");
             }
-        }
-        if (worker.host.empty())
-        {
-            throw InvalidQuerySyntax("CREATE WORKER needs the address of its control channel, e.g. SET ('host:8080' AS HOST)");
         }
         if (worker.dataAddress.empty())
         {

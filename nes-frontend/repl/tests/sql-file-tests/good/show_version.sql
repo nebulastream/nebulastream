@@ -1,3 +1,4 @@
+CREATE WORKER local_node SET ('localhost:9091' AS DATA);
 SHOW VERSION;
 SHOW VERSION WHERE NAME = 'embedded';
 SHOW VERSION WHERE NAME = 'other_node';

@@ -303,7 +303,7 @@ impl Ledger {
         match reply {
             Ok(StatementResult::CreatedWorker(worker)) => {
                 assert_eq!(worker.name, name);
-                assert_eq!(worker.host_addr, addr);
+                assert_eq!(worker.host_addr.as_ref(), Some(&addr));
                 self.registrations.push(Registration {
                     name,
                     addr,
@@ -335,7 +335,7 @@ impl Ledger {
         match reply {
             Ok(StatementResult::DroppedWorker(Some(worker))) => {
                 assert_eq!(&worker.name, name);
-                assert_eq!(&worker.host_addr, addr);
+                assert_eq!(worker.host_addr.as_ref(), Some(&*addr));
             }
             other => panic!("unexpected reply to the drop of worker {name}: {other:?}"),
         }
@@ -414,7 +414,7 @@ pub(super) fn build_create_worker(name: Identifier, host_addr: NetworkAddr) -> P
     ParsedStatement::CreateWorker(CreateWorker {
         name,
         data_addr: NetworkAddr::new(host_addr.host(), DEFAULT_DATA_PORT).unwrap(),
-        host_addr,
+        host_addr: Some(host_addr),
         max_operators: None,
         peers: vec![],
         config: Default::default(),
