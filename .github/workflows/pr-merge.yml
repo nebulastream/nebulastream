@@ -49,13 +49,6 @@ jobs:
     if: ${{ github.event.pull_request.merged == true && needs.get-dev-images.outputs.build-dependency == 'true' }}
     steps:
       - uses: actions/checkout@v5
-      - name: Get changed files
-        id: changed-files
-        uses: tj-actions/changed-files@v44
-        with:
-          files: |
-            vcpkg/**
-            docker/dependency/**
       - name: Login to Docker Hub
         uses: ./.github/steps/docker-login
         with:

@@ -104,8 +104,6 @@ VENDORED_FILES = {
     "cmake/corrosion/cmake/Corrosion.cmake",
     "cmake/corrosion/cmake/CorrosionGenerator.cmake",
     "cmake/corrosion/cmake/FindRust.cmake",
-    "nes-systests/utils/SystestPlugin/NES-Systest-Runner/gradlew",
-    "nes-systests/utils/SystestPlugin/NES-Systest-Runner/gradlew.bat",
     "vcpkg/vcpkg-registry/ports/llvm/portfile.cmake",
     "vcpkg/vcpkg-registry/ports/cpptrace/portfile.cmake",
     "vcpkg/vcpkg-registry/ports/libuuid/CMakeLists.txt",

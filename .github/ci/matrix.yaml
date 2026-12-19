@@ -40,7 +40,6 @@
 profiles: [pr, nightly]
 
 default_cmake_flags:
-  ALL_HASHMAP_TESTS: "1"
   NES_LOG_LEVEL: DEBUG
   NES_SPLIT_TEST_BINARIES: "OFF"
   ENABLE_DOCKER_TESTS: "ON"

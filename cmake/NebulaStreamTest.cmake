@@ -89,14 +89,3 @@ function(add_nes_unit_test)
     set(TARGET_NAME ${ARGV0})
     target_link_libraries(${TARGET_NAME} nes-data-types)
 endfunction()
-
-function(add_nes_integration_test)
-    # create a test executable that may contain multiple source files.
-    # first param is TARGET_NAME
-    add_executable(${ARGN})
-    set(TARGET_NAME ${ARGV0})
-    add_dependencies(integration_tests ${TARGET_NAME})
-    target_link_libraries(${TARGET_NAME} nes-coordinator-test-util)
-    gtest_discover_tests(${TARGET_NAME} WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR} PROPERTIES WORKING_DIRECTORY ${CMAKE_BINARY_DIR}  DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 30)
-    message(STATUS "Added it test ${TARGET_NAME}")
-endfunction()
