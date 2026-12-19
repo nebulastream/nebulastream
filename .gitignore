@@ -5,11 +5,8 @@
 .jj
 .cursor
 .csv
-.log
 .DS_Store
 ._.DS_Store
-**/.DS_Store
-**/._.DS_Store
 .debs
 
 # Build files
@@ -20,8 +17,6 @@ CMakeUserPresets.json
 debug*
 vcpkg-repository
 
-# Deb file
-docker/executableImage/resources/NebulaStream*.deb
 .Rproj.user
 
 # Python virtual environment
@@ -38,10 +33,8 @@ tpch_cached_tables
 
 # Visual Studio Code Folders
 .cache
-.vscode
 compile_commands.json
 mlir_grammar.json
-nes-asp/data/*.csv
 
 # Ignore log files
 *.log

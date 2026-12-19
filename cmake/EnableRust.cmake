@@ -78,12 +78,8 @@ if(NOT "${_cargo_metadata_result}" EQUAL "0")
 endif()
 
 # Parse workspace member crate names, paths, and crate-types from cargo metadata JSON.
-# We use regex since CMake has no JSON parser, but cargo metadata output is well-structured.
 set(_staticlib_crates "")
-set(_all_crate_names "")
 
-# Extract each package block: "name":"...", "manifest_path":"...", "targets":[...]
-# We iterate by finding each "manifest_path" and extracting the surrounding package info.
 string(JSON _num_packages LENGTH "${_cargo_metadata_json}" "packages")
 math(EXPR _last_pkg "${_num_packages} - 1")
 
@@ -111,7 +107,6 @@ foreach(_pkg_idx RANGE 0 ${_last_pkg})
 
     # Register every crate for umbrella path resolution
     register_rust_crate("${_pkg_name}" "${_crate_dir}")
-    list(APPEND _all_crate_names "${_pkg_name}")
 endforeach()
 
 message(STATUS "Rust workspace crates (staticlib): ${_staticlib_crates}")

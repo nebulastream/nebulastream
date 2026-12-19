@@ -13,11 +13,6 @@
 include(ExternalProject)
 include(GoogleTest)
 
-# Copy Test Data
-file(COPY testData DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
-add_compile_definitions(TEST_DATA_DIRECTORY="${CMAKE_CURRENT_BINARY_DIR}/testData/")
-message(STATUS "Test Data Directory: ${TEST_DATA_DIRECTORY}/testData")
-
 function(add_nes_runtime_test)
     add_nes_test(${ARGN})
     set(TARGET_NAME ${ARGV0})
