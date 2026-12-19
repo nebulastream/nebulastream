@@ -19,6 +19,7 @@ members = [
     "nes-network/network",
     "nes-network/network-bindings",
     "nes-common/rust/spdlog-bindings",
+    "nes-common/rust/event-trace",
     "nes-physical-operators/rust/cast-to-unix-timestamp",
     "nes-coordinator/model",
     "nes-coordinator/migration",
@@ -34,6 +35,7 @@ default-members = [
     "nes-network/network",
     "nes-network/network-bindings",
     "nes-common/rust/spdlog-bindings",
+    "nes-common/rust/event-trace",
     "nes-coordinator/model",
     "nes-coordinator/migration",
     "nes-coordinator/controller",
@@ -64,6 +66,7 @@ model = { path = "nes-coordinator/model" }
 controller = { path = "nes-coordinator/controller" }
 request_handler = { path = "nes-coordinator/request-handler" }
 coordinator_bridge = { path = "nes-coordinator/bridge" }
+event_trace = { path = "nes-common/rust/event-trace" }
 
 ahash = "0.8"
 anyhow = "1.0"

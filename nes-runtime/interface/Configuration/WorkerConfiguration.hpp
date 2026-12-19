@@ -15,6 +15,8 @@
 #pragma once
 
 #include <cstdint>
+#include <utility>
+#include <Configuration/EventTraceConfiguration.hpp>
 #include <Configurations/ConfigField.hpp>
 #include <Configurations/InstantiatedConfigValue.hpp>
 #include <Schema/Schema.hpp>
@@ -41,7 +43,8 @@ struct WorkerConfiguration
         uint64_t bufferAlignmentInBytes,
         uint64_t defaultMaxInflightBuffers,
         DumpMode::Options dumpQueryCompilationIR,
-        bool dumpGraph)
+        bool dumpGraph,
+        EventTraceConfiguration eventTrace)
         : queryEngine(queryEngine)
         , defaultQueryExecution(defaultQueryExecution)
         , network(network)
@@ -51,6 +54,7 @@ struct WorkerConfiguration
         , defaultMaxInflightBuffers(defaultMaxInflightBuffers)
         , dumpQueryCompilationIR(dumpQueryCompilationIR)
         , dumpGraph(dumpGraph)
+        , eventTrace(std::move(eventTrace))
     {
     }
 
@@ -77,6 +81,8 @@ struct WorkerConfiguration
     DumpMode::Options dumpQueryCompilationIR;
 
     bool dumpGraph;
+
+    EventTraceConfiguration eventTrace;
 
     static WorkerConfiguration fromConfig(const InstantiatedConfig& config);
 };
