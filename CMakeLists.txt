@@ -28,7 +28,6 @@ option(ENABLE_DOCKER_TESTS "Runs testcases that require docker" OFF)
 
 option(NES_LOG_WITH_STACKTRACE "Log exceptions with stacktrace" ON)
 option(NES_DEBUG_TUPLE_BUFFER_LEAKS "Heavyweight instrumentation for Tuplebuffer debugging" OFF)
-option(ALL_HASHMAP_TESTS "Run all hashmap test combinations." OFF)
 option(ALL_SLICE_CACHE_TESTS "Run system tests with and without slice cache." OFF)
 
 if (CMAKE_BUILD_TYPE STREQUAL "Benchmark")
@@ -214,7 +213,6 @@ if (ORIGIN)
 endif ()
 #https://cmake.org/cmake/help/latest/variable/CMAKE_INSTALL_RPATH_USE_LINK_PATH.html
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH "true")
-set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS}")
 
 # Add tests with command
 include(cmake/NebulaStreamTest.cmake)

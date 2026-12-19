@@ -31,10 +31,6 @@ target_link_libraries(chained-hashmap-unit-tests nes-nautilus-test-util)
 add_nes_unit_test(nautilus-exception-unit-tests "UnitTests/ExceptionTest.cpp")
 target_link_libraries(nautilus-exception-unit-tests nes-nautilus-test-util)
 
-if(ALL_HASHMAP_TESTS)
-    target_compile_definitions(chained-hashmap-unit-tests PRIVATE ALL_HASHMAP_TESTS)
-endif()
-
 add_nes_unit_test(TestTupleBufferTest "TestTupleBufferTest.cpp")
 target_link_libraries(TestTupleBufferTest nes-nautilus-test-util)
 

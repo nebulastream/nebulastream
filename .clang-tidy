@@ -106,7 +106,6 @@ Checks: [
   "-hicpp-vararg",
   "-llvm-else-after-return",
   "-llvm-qualified-auto",
-  "-llvm-header-guard",
 ]
 
 # We try to be as strict as possible.

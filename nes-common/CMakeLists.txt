@@ -23,12 +23,8 @@ foreach (PROTO_FILE ${PROTO_FILES})
     get_filename_component(FILENAME ${PROTO_FILE} "NAME")
     string(REGEX REPLACE "[.]proto$" ".pb.cc" OUTPUT_SOURCE ${CMAKE_BINARY_DIR}/grpc_generated_src/${FILENAME})
     list(APPEND OUTPUT_SOURCES ${OUTPUT_SOURCE})
-    string(REGEX REPLACE "[.]proto$" ".pb.h" OUTPUT_HEADER ${CMAKE_BINARY_DIR}/grpc_generated_src/${FILENAME})
-    list(APPEND OUTPUT_HEADER ${OUTPUT_HEADER})
     string(REGEX REPLACE "[.]proto$" ".grpc.pb.cc" OUTPUT_SOURCE ${CMAKE_BINARY_DIR}/grpc_generated_src/${FILENAME})
     list(APPEND OUTPUT_SOURCES ${OUTPUT_SOURCE})
-    string(REGEX REPLACE "[.]proto$" ".grpc.pb.h" OUTPUT_HEADER ${CMAKE_BINARY_DIR}/grpc_generated_src/${FILENAME})
-    list(APPEND OUTPUT_HEADER ${OUTPUT_HEADER})
 endforeach ()
 
 add_custom_command(
@@ -44,10 +40,6 @@ add_custom_command(
 # The command above also writes the .pb.h/.grpc.pb.h headers, so depending on the sources is enough.
 add_custom_target(nes-grpc-codegen DEPENDS ${OUTPUT_SOURCES})
 add_dependencies(nes-codegen nes-grpc-codegen)
-
-macro(target_public_headers TARGET)
-    set_target_properties(${TARGET} PROPERTIES PUBLIC_HEADER "${ARGN}")
-endmacro()
 
 # Add nes-grpc library
 add_library(nes-grpc ${OUTPUT_SOURCES})
