@@ -16,7 +16,7 @@ use crate::error::{CodedError, ErrorCode, catalog_write};
 use crate::identifier::{SinkId, SourceId};
 use crate::name::Identifier;
 use crate::query::query_fragment::{self, CreateQueryFragment};
-use crate::query::{ActiveModel, Column, Entity, QueryWithFragments, query_sink, query_source};
+use crate::query::{ActiveModel, Entity, QueryWithFragments, query_sink, query_source};
 use crate::source::physical;
 use crate::{ConnectorKind, Execute, coded_bail, sink, worker};
 use anyhow::{Context, Result};
@@ -58,9 +58,7 @@ impl Execute for CreateQuery {
     async fn execute(&self, conn: &impl ConnectionTrait) -> Result<QueryWithFragments> {
         if self.if_not_exists
             && let Some(name) = &self.name
-            && let Some((query, fragments)) = Entity::find()
-                .filter(Column::Name.eq(name.clone()))
-                .filter(Column::Dropped.eq(false))
+            && let Some((query, fragments)) = Entity::find_name_holder(name.clone())
                 .find_with_related(query_fragment::Entity)
                 .all(conn)
                 .await

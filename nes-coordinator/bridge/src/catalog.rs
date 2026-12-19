@@ -28,7 +28,7 @@ use model::source::logical::GetLogicalSource;
 use model::source::physical::{CreateAnonymousSource, GetPhysicalSource};
 use model::worker::Entity as WorkerEntity;
 use model::worker::network_link::Entity as NetworkLinkEntity;
-use sea_orm::{ColumnTrait, DatabaseTransaction, EntityTrait, QueryFilter};
+use sea_orm::{DatabaseTransaction, EntityTrait};
 use serde_json::{Map, Value as Json, from_value, json};
 use std::collections::HashSet;
 use tokio::runtime::Handle;
@@ -179,9 +179,7 @@ pub(crate) fn get_sink_descriptor(cx: &PlanningTransaction, name: &str) -> Resul
 
 pub(crate) fn contains_query(cx: &PlanningTransaction, name: &str) -> Result<bool, String> {
     cx.execute(async |txn| {
-        Ok(query::Entity::find()
-            .filter(query::Column::Name.eq(Identifier::parse(name)?))
-            .filter(query::Column::Dropped.eq(false))
+        Ok(query::Entity::find_name_holder(Identifier::parse(name)?)
             .one(txn)
             .await?
             .is_some())

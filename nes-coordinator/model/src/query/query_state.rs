@@ -16,8 +16,22 @@ use sea_orm::{DeriveActiveEnum, EnumIter};
 use serde::{Deserialize, Serialize};
 use strum::Display;
 
-/// Lifecycle state of a query.
-/// A trigger derives it from the states of the query's fragments after every fragment state change.
+/// The user's intent persists across fragment failures.
+#[derive(
+    Clone, Copy, Debug, Display, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize, Deserialize,
+)]
+#[sea_orm(rs_type = "String", db_type = "Text", rename_all = "PascalCase")]
+pub enum DesiredQueryState {
+    /// Run until the input ends.
+    Completed,
+    /// Stop and keep the query for a later restart.
+    Stopped,
+    /// Release the name immediately and delete the query once all fragments terminate.
+    Dropped,
+}
+
+/// The observed state of the current placement.
+/// A trigger updates it whenever a fragment changes state.
 #[derive(
     Clone, Copy, Debug, Display, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize, Deserialize,
 )]
@@ -34,6 +48,7 @@ pub enum QueryState {
 impl QueryState {
     pub const TERMINAL: [Self; 3] = [Self::Completed, Self::Stopped, Self::Failed];
 
+    /// A failed query counts as terminated even while the controller is stopping its remaining fragments.
     pub fn is_terminal(&self) -> bool {
         Self::TERMINAL.contains(self)
     }

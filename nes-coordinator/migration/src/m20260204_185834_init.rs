@@ -231,10 +231,11 @@ fn query_table() -> TableCreateStatement {
         // keep in sync with model::query::query_state::QueryState
         .col(ColumnDef::new(Query::State).string().not_null().default("Pending")
             .check(Expr::col(Query::State).is_in(["Pending", "Started", "Running", "Completed", "Stopped", "Failed"])))
+        .col(ColumnDef::new(Query::DesiredState).string().not_null().default("Completed")
+            .check(Expr::col(Query::DesiredState).is_in(["Completed", "Stopped", "Dropped"])))
         .col(ColumnDef::new(Query::StartTimestamp).date_time().null())
         .col(ColumnDef::new(Query::StopTimestamp).date_time().null())
         .col(ColumnDef::new(Query::Error).json_binary().null())
-        .col(ColumnDef::new(Query::Dropped).boolean().not_null().default(false))
         .to_owned()
 }
 
@@ -337,10 +338,10 @@ fn indexes() -> Vec<IndexCreateStatement> {
     vec![
         MigrationIndex::create().table(QueryFragment::Table).name("idx_query_fragment_query_id")
             .col(QueryFragment::QueryId).to_owned(),
-        // A dropped query keeps its row until its fragments have stopped, but its name is free immediately.
+        // A dropped query keeps its row until all its fragments have terminated, but its name is free immediately.
         MigrationIndex::create().table(Query::Table).name("idx_query_name").unique()
             .col(Query::Name)
-            .and_where(Expr::col(Query::Dropped).eq(false)).to_owned(),
+            .and_where(Expr::col(Query::DesiredState).ne("Dropped")).to_owned(),
         // The per-worker reconciler scans fragments by host and state on every tick
         MigrationIndex::create().table(QueryFragment::Table).name("idx_query_fragment_host_addr_current_state")
             .col(QueryFragment::HostAddr).col(QueryFragment::CurrentState).to_owned(),
@@ -458,10 +459,10 @@ enum Query {
     Sql,
     GlobalPlan,
     State,
+    DesiredState,
     StartTimestamp,
     StopTimestamp,
     Error,
-    Dropped,
 }
 
 #[derive(DeriveIden)]

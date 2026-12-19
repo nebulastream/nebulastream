@@ -24,8 +24,10 @@ mod stop;
 pub use create::CreateQuery;
 pub use drop::DropQuery;
 pub use get::GetQuery;
+pub use query_state::DesiredQueryState;
 pub use stop::StopQuery;
 
+use crate::IntoCondition;
 use crate::identifier::QueryId;
 use crate::name::Identifier;
 #[cfg(test)]
@@ -54,12 +56,11 @@ pub struct Model {
     #[serde(skip)]
     pub global_plan: Vec<u8>,
     pub state: QueryState,
+    pub desired_state: DesiredQueryState,
     pub start_timestamp: Option<chrono::DateTime<chrono::Utc>>,
     pub stop_timestamp: Option<chrono::DateTime<chrono::Utc>>,
     #[sea_orm(column_type = "JsonBinary")]
     pub error: Option<query_fragment::QueryError>,
-    /// The catalog deletes a dropped query once every fragment has terminated.
-    pub dropped: bool,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
@@ -75,6 +76,36 @@ impl Related<query_fragment::Entity> for Entity {
 }
 
 impl ActiveModelBehavior for ActiveModel {}
+
+impl Entity {
+    /// A dropped query can still appear in a lookup by name while its fragments stop.
+    /// For example, if queries 7 and 8 both have the name `DEMO` and 7 was dropped, only 8 holds the name.
+    pub fn find_name_holder(name: Identifier) -> sea_orm::Select<Self> {
+        Self::find()
+            .filter(Column::Name.eq(name))
+            .filter(Column::DesiredState.ne(DesiredQueryState::Dropped))
+    }
+}
+
+async fn stop_or_drop(
+    filters: &GetQuery,
+    desired: DesiredQueryState,
+    conn: &impl ConnectionTrait,
+) -> anyhow::Result<Vec<Model>> {
+    // STOP must return matching dropped queries even though the catalog forbids changing their desired state.
+    let target = Expr::case(
+        Column::DesiredState.eq(DesiredQueryState::Dropped),
+        Expr::value(DesiredQueryState::Dropped),
+    )
+    .finally(Expr::value(desired));
+    let mut queries = Entity::update_many()
+        .col_expr(Column::DesiredState, target.into())
+        .filter(filters.to_condition())
+        .exec_with_returning(conn)
+        .await?;
+    queries.sort_unstable_by_key(|query| query.id);
+    Ok(queries)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct QueryWithFragments {
@@ -166,18 +197,19 @@ mod tests {
     };
     use crate::query::query_state::QueryState;
     use crate::query::{
-        self, CreateQuery, CreateQueryWithRefs, DropQuery, GetQuery, StopQuery, free_capacities,
-        query_sink, query_source, setup, setup_refs, walk_all, walk_one,
+        self, CreateQuery, CreateQueryWithRefs, DesiredQueryState, DropQuery, GetQuery, StopQuery,
+        free_capacities, query_sink, query_source, setup, setup_refs, walk_all, walk_one,
     };
     use crate::sink::{self, DropSink};
     use crate::source::physical::{self, DropPhysicalSource};
     use crate::statement::ParsedStatement;
+    use crate::worker::DropWorker;
     use crate::{ConnectorKind, Execute};
     use proptest::collection::vec;
     use proptest::option;
     use proptest::prelude::any;
     use proptest::sample::{Index, subsequence};
-    use sea_orm::{ActiveModelTrait, EntityTrait, Iterable, PaginatorTrait};
+    use sea_orm::{ActiveModelTrait, ActiveValue::Set, EntityTrait, Iterable, PaginatorTrait};
     use test_strategy::proptest;
     use uuid::Uuid;
 
@@ -192,6 +224,10 @@ mod tests {
         assert_eq!(created.sql, req.query.sql);
         assert_eq!(created.global_plan, req.query.global_plan);
         assert_eq!(created.state, QueryState::Pending);
+        assert_eq!(created.desired_state, DesiredQueryState::Completed);
+        let json = serde_json::to_value(&created).unwrap();
+        assert_eq!(json["desired_state"], "Completed");
+        assert!(json.get("dropped").is_none());
         assert!(created.error.is_none());
         assert!(created.start_timestamp.is_none());
         assert!(created.stop_timestamp.is_none());
@@ -212,19 +248,31 @@ mod tests {
     }
 
     #[proptest(async = "tokio")]
-    async fn drop_deletes_after_termination(mut req: CreateQueryWithRefs) {
+    async fn drop_deletes_after_termination(mut req: CreateQueryWithRefs, fail_first: bool) {
         let db = Database::for_test().await;
         let (created, fragments) = setup(&db, &mut req).await;
         let by_id = GetQuery::all().with_id(created.id);
+        let (last, mut others) = fragments.split_last().unwrap();
+        if fail_first && let Some((first, rest)) = others.split_first() {
+            walk_one(first, QueryFragmentState::Failed, &db).await;
+            others = rest;
+        }
 
         let dropped = DropQuery::all()
             .with_filters(by_id.clone())
             .execute(&db)
             .await
             .unwrap();
-        assert!(dropped.iter().all(|query| query.dropped));
+        assert_eq!(dropped[0].desired_state, DesiredQueryState::Dropped);
+        assert_eq!(DropQuery::all().execute(&db).await.unwrap(), dropped);
+        assert_eq!(StopQuery::all().execute(&db).await.unwrap(), dropped);
+        let restart = query::ActiveModel {
+            id: Set(created.id),
+            desired_state: Set(DesiredQueryState::Completed),
+            ..Default::default()
+        };
+        assert!(restart.update(&db).await.is_err());
 
-        let (last, others) = fragments.split_last().unwrap();
         for fragment in others {
             walk_one(fragment, QueryFragmentState::Stopped, &db).await;
             let rows = by_id.clone().with_fragments().execute(&db).await.unwrap();
@@ -400,6 +448,15 @@ mod tests {
         let second = req.query.execute(&db).await.unwrap().query;
         assert_ne!(second.id, first.id);
         assert_eq!(retry.execute(&db).await.unwrap().query, second);
+
+        let mut dropped = first;
+        dropped.desired_state = DesiredQueryState::Dropped;
+        let mut stopped = second;
+        stopped.desired_state = DesiredQueryState::Stopped;
+        assert_eq!(
+            StopQuery::all().execute(&db).await.unwrap(),
+            [dropped, stopped]
+        );
     }
 
     #[proptest(async = "tokio")]
@@ -416,9 +473,12 @@ mod tests {
         let get_second = GetQuery::all().with_id(second.query.id);
 
         let stop_first = StopQuery::all().with_filters(GetQuery::all().with_id(first.id));
-        assert_eq!(stop_first.execute(&db).await.unwrap(), [first.clone()]);
+        let stopped = stop_first.execute(&db).await.unwrap();
+        assert_eq!(stopped[0].desired_state, DesiredQueryState::Stopped);
+        assert_eq!(stop_first.execute(&db).await.unwrap(), stopped);
         let first_rows = GetQuery::all().with_id(first.id).with_fragments();
         let first_rows = first_rows.execute(&db).await.unwrap();
+        assert_eq!(first_rows[0].query, stopped[0]);
         assert!(
             first_rows[0]
                 .fragments
@@ -503,6 +563,36 @@ mod tests {
         assert_eq!(code(unknown_sink).await, Some(ErrorCode::UnknownSinkName));
         assert_eq!(query::Entity::find().count(db).await.unwrap(), 0);
         assert_eq!(query_fragment::Entity::find().count(db).await.unwrap(), 0);
+    }
+
+    #[proptest(async = "tokio")]
+    async fn stop_survives_worker_loss(mut req: CreateQueryWithRefs, stop_first: bool) {
+        let db = Database::for_test().await;
+        req.kind = ConnectorKind::Shared;
+        req.query.fragments.truncate(1);
+        let (_, fragments) = setup(&db, &mut req).await;
+        let stop = StopQuery::all();
+        if stop_first {
+            stop.execute(&db).await.unwrap();
+        }
+        DropWorker::new(fragments[0].host_addr.clone())
+            .execute(&db)
+            .await
+            .unwrap()
+            .unwrap();
+        let rows = GetQuery::all().with_fragments();
+        if !stop_first {
+            let failed = rows.execute(&db).await.unwrap();
+            assert_eq!(failed[0].query.desired_state, DesiredQueryState::Completed);
+            stop.execute(&db).await.unwrap();
+        }
+        let before = rows.execute(&db).await.unwrap();
+        assert_eq!(before[0].query.state, QueryState::Failed);
+        assert_eq!(before[0].query.desired_state, DesiredQueryState::Stopped);
+        assert_eq!(
+            before[0].fragments[0].desired_state,
+            DesiredQueryFragmentState::Stopped
+        );
     }
 
     fn legal(from: QueryFragmentState, to: QueryFragmentState) -> bool {

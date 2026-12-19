@@ -153,23 +153,30 @@ impl Arbitrary for Model {
             any::<String>(),
             vec(any::<u8>(), 0..8),
             select(QueryState::iter().collect::<Vec<_>>()),
+            select(DesiredQueryState::iter().collect::<Vec<_>>()),
             timestamp(),
             timestamp(),
-            any::<bool>(),
         )
             .prop_map(
-                |(id, name, sql, global_plan, state, start_timestamp, stop_timestamp, dropped)| {
-                    Self {
-                        id,
-                        name,
-                        sql,
-                        global_plan,
-                        state,
-                        start_timestamp,
-                        stop_timestamp,
-                        error: None,
-                        dropped,
-                    }
+                |(
+                    id,
+                    name,
+                    sql,
+                    global_plan,
+                    state,
+                    desired_state,
+                    start_timestamp,
+                    stop_timestamp,
+                )| Self {
+                    id,
+                    name,
+                    sql,
+                    global_plan,
+                    state,
+                    desired_state,
+                    start_timestamp,
+                    stop_timestamp,
+                    error: None,
                 },
             )
             .boxed()

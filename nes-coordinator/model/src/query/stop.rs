@@ -12,18 +12,15 @@
     limitations under the License.
 */
 
-use crate::query::query_fragment::{self, DesiredQueryFragmentState};
-use crate::query::{self, Entity, GetQuery};
-use crate::{Execute, get_all};
+use crate::Execute;
+use crate::query::{self, DesiredQueryState, GetQuery};
 use anyhow::Result;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
+use sea_orm::ConnectionTrait;
 use serde::Deserialize;
 
-/// Sets the desired state of every fragment of the matched queries to Stopped, and the controller stops them asynchronously.
-/// That stops the pipeline at its current position, not after downstream fragments have finished the data in flight.
-/// A stopped query stays in the catalog.
-/// The returned queries reflect their state at stop time, so they are usually still running.
+/// Requests a stop at the current position, so downstream fragments may skip data in flight.
+/// The returned queries may still be running.
+/// The catalog keeps the user's stop even if a worker failure changes the observed state to `Failed`.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct StopQuery {
@@ -45,15 +42,6 @@ impl StopQuery {
 impl Execute for StopQuery {
     type Response = Vec<query::Model>;
     async fn execute(&self, conn: &impl ConnectionTrait) -> Result<Vec<query::Model>> {
-        let queries = get_all::<Entity>(&self.filters, conn).await?;
-        query_fragment::Entity::update_many()
-            .col_expr(
-                query_fragment::Column::DesiredState,
-                Expr::value(DesiredQueryFragmentState::Stopped),
-            )
-            .filter(query_fragment::Column::QueryId.is_in(queries.iter().map(|query| query.id)))
-            .exec(conn)
-            .await?;
-        Ok(queries)
+        query::stop_or_drop(&self.filters, DesiredQueryState::Stopped, conn).await
     }
 }

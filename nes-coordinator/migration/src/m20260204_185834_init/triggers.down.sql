@@ -11,6 +11,8 @@
 --  limitations under the License.
 
 DROP TRIGGER IF EXISTS cascade_query_failed_to_query_fragments;
+DROP TRIGGER IF EXISTS cascade_query_stop_to_query_fragments;
+DROP TRIGGER IF EXISTS preserve_query_drop;
 DROP TRIGGER IF EXISTS derive_query_state_on_query_fragment_update;
 DROP TRIGGER IF EXISTS validate_query_fragment_state_transition;
 DROP TRIGGER IF EXISTS cascade_worker_removed_to_query_fragments;

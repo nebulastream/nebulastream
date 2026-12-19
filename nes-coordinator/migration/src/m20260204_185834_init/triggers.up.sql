@@ -49,7 +49,8 @@ BEGIN
     --   all in {Started, Running, Completed}  Started
     -- For example, {Running, Stopped} matches no row.
     -- MAX over a condition is true when any query_fragment meets it, and MIN when every query_fragment does.
-    -- NOTE: The statement writes query.state also when the state stays the same, and the drop trigger below relies on that.
+    -- Write the state even when it stays the same so a pending drop can complete.
+    -- For example, `[Failed, Running] -> [Failed, Stopped]` leaves the query in `Failed`.
     UPDATE query
     SET state = COALESCE(
         (SELECT CASE
@@ -97,8 +98,25 @@ BEGIN
     WHERE id = NEW.query_id;
 END;
 
--- When the derive trigger above sets a query to Failed because one query_fragment failed,
--- set the desired state of every other non-terminal query_fragment of that query to Stopped.
+-- The name may already belong to another query while the old fragments are stopping.
+CREATE TRIGGER IF NOT EXISTS preserve_query_drop
+    BEFORE UPDATE OF desired_state ON query
+    WHEN OLD.desired_state = 'Dropped' AND NEW.desired_state != 'Dropped'
+BEGIN
+    SELECT RAISE(ABORT, 'Cannot restart a dropped query');
+END;
+
+-- Restoring the query's desired state to Completed must leave the old fragments stopped.
+CREATE TRIGGER IF NOT EXISTS cascade_query_stop_to_query_fragments
+    AFTER UPDATE OF desired_state ON query
+    WHEN NEW.desired_state IN ('Stopped', 'Dropped') AND NEW.desired_state != OLD.desired_state
+BEGIN
+    UPDATE query_fragment
+    SET desired_state = 'Stopped'
+    WHERE query_id = NEW.id;
+END;
+
+-- A failure ends this placement without changing whether the user requested a stop.
 CREATE TRIGGER IF NOT EXISTS cascade_query_failed_to_query_fragments
     AFTER UPDATE OF state ON query
     WHEN NEW.state = 'Failed' AND OLD.state != 'Failed'
@@ -131,14 +149,10 @@ BEGIN
     AND current_state NOT IN ('Completed', 'Stopped', 'Failed');
 END;
 
--- A dropped query is deleted once none of its fragments can run any more,
--- and the foreign keys delete its fragments, its links, and its owned sources and sinks.
--- The query state is not enough: a query is Failed while its other fragments are still being stopped.
--- The trigger fires when the query is marked dropped, so a query that has already terminated is deleted immediately.
--- It also fires on every fragment state change, through the derive trigger above.
+-- DROP can arrive before or after the last fragment terminates, so either update can complete the deletion.
 CREATE TRIGGER IF NOT EXISTS delete_dropped_query_on_termination
-    AFTER UPDATE OF state, dropped ON query
-    WHEN NEW.dropped
+    AFTER UPDATE OF state, desired_state ON query
+    WHEN NEW.desired_state = 'Dropped'
     AND NOT EXISTS (
         SELECT 1 FROM query_fragment
         WHERE query_id = NEW.id
