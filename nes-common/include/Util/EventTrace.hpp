@@ -19,10 +19,14 @@
 /// with a `name` and a `category`. Spans are recorded live with begin() and end() on the thread they happen on; instants are points
 /// in time. Recording an event only copies the struct; the backends describe the types once, at startup.
 ///
-/// Backends are chosen at build time with -DNES_EVENT_TRACE_BACKENDS="itt" (default: none, all macros compile to nothing):
+/// Backends are chosen at build time with -DNES_EVENT_TRACE_BACKENDS (default: "ring"; empty: all macros compile to nothing):
+///  - ring: per-thread ring buffers drained into `<prefix>.<pid>.bin`, a self-describing format read by latency-trace
+///          (https://github.com/ls-1801/nes-latency-trace, also as a web app). The files are created when recording first turns on;
+///          the prefix comes from setFilePrefix() (worker configuration `worker.event_trace.prefix`).
 ///  - itt:  Intel ITT tasks, markers and counters with the fields as task metadata, shown by VTune when it is attached.
-/// Recording is off until it is turned on (setRecording(), the worker configuration `worker.event_trace`); while it is off, an event
-/// costs one load of a flag that no core writes. setQueryFilter() restricts per-buffer events to some queries.
+/// Recording is off until it is turned on (setRecording(), the worker configuration `worker.event_trace`, nes-cli trace on [query]);
+/// while it is off, an event costs one load of a flag that no core writes. setQueryFilter() restricts per-buffer events to some
+/// queries. The filter sets the initial state of a query, which can be changed while it runs (nes-cli trace on|off <query>).
 
 #ifdef NES_EVENT_TRACE_ENABLED
 
@@ -72,7 +76,7 @@ Key keyOf(const Buffer& buffer)
 }
 
 /// Identifies a network channel in events, because buffers of different queries can have the same key. FNV-1a of the channel id,
-/// never 0.
+/// never 0; latency-trace computes the same from the channel ids in the plan.
 constexpr uint64_t FNV_OFFSET_BASIS = 0xcbf29ce484222325ULL;
 constexpr uint64_t FNV_PRIME = 0x100000001b3ULL;
 
@@ -86,7 +90,8 @@ constexpr uint64_t channelTag(std::string_view channelId) noexcept
     return hash == 0 ? 1 : hash;
 }
 
-/// Identifies a query in the statistic events below: the same hash of its printed QueryId.
+/// Identifies a query in the statistic events below: the same hash of its printed QueryId. The worker writes
+/// `query-id <tag> <QueryId>` into the plan for each query, so scripts can name it.
 constexpr uint64_t queryTag(std::string_view printedQueryId) noexcept
 {
     return channelTag(printedQueryId);
@@ -205,6 +210,49 @@ struct NetRecv
     Key key;
     uint64_t pipeline = 0;
     uint64_t received = 0;
+};
+
+/// Steps of a buffer through the network layer of the channel `channel` between NetSend and NetRecv, recorded by the Rust network
+/// crate for traced buffers. Sender: taken from the channel's software queue, serialized for the socket, acknowledged by the receiver.
+/// Receiver: decoded from the socket, put into the queue the network source reads.
+struct NetDequeue
+{
+    static constexpr std::string_view name = "net dequeue";
+    static constexpr Category category = Category::Other;
+    Key key;
+    uint64_t channel = 0;
+};
+
+struct NetEncoded
+{
+    static constexpr std::string_view name = "net encoded";
+    static constexpr Category category = Category::Other;
+    Key key;
+    uint64_t channel = 0;
+};
+
+struct NetAcked
+{
+    static constexpr std::string_view name = "net acked";
+    static constexpr Category category = Category::Other;
+    Key key;
+    uint64_t channel = 0;
+};
+
+struct NetDecoded
+{
+    static constexpr std::string_view name = "net decoded";
+    static constexpr Category category = Category::Other;
+    Key key;
+    uint64_t channel = 0;
+};
+
+struct NetQueued
+{
+    static constexpr std::string_view name = "net queued";
+    static constexpr Category category = Category::Other;
+    Key key;
+    uint64_t channel = 0;
 };
 
 /// Statistic events of the worker and the query engine, recorded for every query, traced or not. They are what the statistic
@@ -327,7 +375,7 @@ struct CounterSample
     int64_t value = 0;
 };
 
-/// The position of a type in this list is its id.
+/// The position of a type in this list is its id in the ring format.
 using EventTypes = std::tuple<
     SourceBackpressure,
     SourceBufferWait,
@@ -341,6 +389,11 @@ using EventTypes = std::tuple<
     NetSend,
     NetRecv,
     CounterSample,
+    NetDequeue,
+    NetEncoded,
+    NetAcked,
+    NetDecoded,
+    NetQueued,
     SystemSubmitQuery,
     SystemStartQuery,
     SystemStopQuery,
@@ -394,6 +447,9 @@ void setRecording(bool enabled);
 /// Restricts per-buffer events to queries whose printed QueryId contains `filter`; an empty filter selects every query. Applies to
 /// queries that start afterwards.
 void setQueryFilter(std::string filter);
+
+/// Prefix of the files of the ring backend, `<prefix>.<pid>.bin` and `.plan`. Applies until recording first turns on.
+void setFilePrefix(std::string prefix);
 
 /// Forwards an event to the backends. Use begin(), end() and instant().
 void record(uint16_t type, Kind kind, const void* payload, uint32_t size) noexcept;
@@ -486,6 +542,8 @@ private:
 
 /// Whether the query with this printed QueryId passes the query filter.
 bool traces(std::string_view queryDescription);
+/// Pipeline graph of a started query, for the offline stitcher. Dropped while the files of the ring backend do not exist yet.
+void writePlan(std::string_view plan);
 
 /// Set by the worker thread for the task it executes, for code that runs inside a pipeline without knowing its query.
 inline thread_local bool currentTaskTraced = false; /// NOLINT(cppcoreguidelines-avoid-non-const-global-variables) per thread

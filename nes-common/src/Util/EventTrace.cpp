@@ -37,8 +37,18 @@ namespace NES::EventTrace
 
 void record(uint16_t type, Kind kind, const void* payload, uint32_t size) noexcept
 {
+    #ifdef NES_EVENT_TRACE_RING
+    Ring::record(type, kind, payload, size);
+    #endif
     #ifdef NES_EVENT_TRACE_ITT
     Itt::record(type, kind, payload, size);
+    #endif
+}
+
+void writePlan([[maybe_unused]] std::string_view plan)
+{
+    #ifdef NES_EVENT_TRACE_RING
+    Ring::writePlan(plan);
     #endif
 }
 
@@ -55,6 +65,9 @@ public:
     /// sampling until then.
     Sampler()
     {
+    #ifdef NES_EVENT_TRACE_RING
+        Ring::init();
+    #endif
     #ifdef NES_EVENT_TRACE_ITT
         Itt::init();
     #endif
@@ -74,8 +87,11 @@ public:
         {
             thread = std::jthread([this](const std::stop_token& stopToken) { run(stopToken); });
         }
+        /// The backends last, so they create counters only for counters that add keeps.
+    #ifdef NES_EVENT_TRACE_RING
+        Ring::counterCreated(id, name);
+    #endif
     #ifdef NES_EVENT_TRACE_ITT
-        /// Last, so a backend counter exists only for a counter that add keeps.
         Itt::counterCreated(id, name);
     #endif
         return id;
@@ -99,6 +115,9 @@ public:
     {
         const std::scoped_lock lock(mutex);
         std::erase_if(counters, [id](const auto& counter) { return counter.id == id; });
+    #ifdef NES_EVENT_TRACE_RING
+        Ring::counterDestroyed(id);
+    #endif
     #ifdef NES_EVENT_TRACE_ITT
         Itt::counterDestroyed(id);
     #endif
@@ -179,8 +198,23 @@ QueryFilter& queryFilter()
 
 void setRecording(bool enabled)
 {
+    /// The sampler first, so the backends' state is constructed before it (see Sampler()).
+    auto& instance = sampler();
+    #ifdef NES_EVENT_TRACE_RING
+    if (enabled)
+    {
+        Ring::start();
+    }
+    #endif
     recordingSwitch.on.store(enabled, std::memory_order_relaxed);
-    sampler().recordingChanged();
+    instance.recordingChanged();
+}
+
+void setFilePrefix([[maybe_unused]] std::string prefix)
+{
+    #ifdef NES_EVENT_TRACE_RING
+    Ring::setFilePrefix(std::move(prefix));
+    #endif
 }
 
 void setQueryFilter(std::string filter)

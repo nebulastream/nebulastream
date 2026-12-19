@@ -31,12 +31,17 @@ struct EventTraceConfiguration
 
     EventTraceConfiguration() = delete;
 
-    EventTraceConfiguration(bool enabled, std::string query) : enabled(enabled), query(std::move(query)) { }
+    EventTraceConfiguration(bool enabled, std::string query, std::string prefix)
+        : enabled(enabled), query(std::move(query)), prefix(std::move(prefix))
+    {
+    }
 
     /// Whether the worker records events from its start. Recording can also be turned on and off while the worker runs.
     bool enabled;
     /// Per-buffer events are recorded only for queries whose printed QueryId contains this text; empty selects every query.
     std::string query;
+    /// The ring backend writes `<prefix>.<pid>.bin` and `<prefix>.<pid>.plan` when recording first turns on.
+    std::string prefix;
 
     static EventTraceConfiguration fromConfig(const InstantiatedConfig& config);
 };
