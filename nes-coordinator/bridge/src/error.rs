@@ -54,15 +54,10 @@ impl From<&anyhow::Error> for ffi::BridgeError {
 
 impl From<&QueryFragmentError> for ffi::BridgeError {
     fn from(failure: &QueryFragmentError) -> Self {
-        let (code, msg) = match failure {
-            QueryFragmentError::Internal(failure) => (failure.code, &failure.msg),
-            // A transport error means the worker was not reached, not that it reported a failure.
-            // There is no code of the worker's to relay, so the unreachable code is used instead.
-            QueryFragmentError::Transport { msg } => (ErrorCode::WorkerUnreachable, msg),
-        };
+        let (code, msg) = failure.code_and_message();
         Self {
             code: code as u16,
-            msg: msg.clone(),
+            msg: msg.to_owned(),
         }
     }
 }
