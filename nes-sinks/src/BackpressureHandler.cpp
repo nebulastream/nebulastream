@@ -114,6 +114,18 @@ std::optional<TupleBuffer> BackpressureHandler::onSuccess(const TupleBuffer& buf
     return {};
 }
 
+size_t BackpressureHandler::discard()
+{
+    const auto state = stateLock.wlock();
+    const auto dropped = state->buffered.size();
+    state->buffered.clear();
+    if (state->voter.has_value() && state->voter->releaseBackpressureToAll())
+    {
+        NES_DEBUG("Backpressure released: discarded {} buffered", dropped);
+    }
+    return dropped;
+}
+
 bool BackpressureHandler::empty() const
 {
     return stateLock.rlock()->buffered.empty();
