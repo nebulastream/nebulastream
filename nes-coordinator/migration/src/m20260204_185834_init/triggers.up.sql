@@ -13,7 +13,7 @@
 -- Rejects a change out of a terminal state (Completed, Stopped, Failed), and a change from Running back to Started.
 -- Every other change is legal, and a move back to Pending lets the application reset a fragment.
 -- The CHECK constraint on the column rejects any value that is not a state name.
--- The query state is derived from the fragment states only, so this rule also bounds the query's transitions.
+-- Restarting a query creates new fragments because terminal fragments cannot run again.
 --
 -- These states record the last observation of a worker,
 -- and a fragment short enough to finish between two observations is never observed running.
@@ -160,4 +160,19 @@ CREATE TRIGGER IF NOT EXISTS delete_dropped_query_on_termination
     )
 BEGIN
     DELETE FROM query WHERE id = NEW.id;
+END;
+
+-- Deleting a query also deletes its connectors through the foreign key, so each connector must keep its original owner.
+CREATE TRIGGER IF NOT EXISTS preserve_source_owner
+    BEFORE UPDATE OF query_id ON physical_source
+    WHEN OLD.query_id IS NOT NULL AND NEW.query_id IS NOT OLD.query_id
+BEGIN
+    SELECT RAISE(ABORT, 'Cannot change the owner of a physical source');
+END;
+
+CREATE TRIGGER IF NOT EXISTS preserve_sink_owner
+    BEFORE UPDATE OF query_id ON sink
+    WHEN OLD.query_id IS NOT NULL AND NEW.query_id IS NOT OLD.query_id
+BEGIN
+    SELECT RAISE(ABORT, 'Cannot change the owner of a sink');
 END;

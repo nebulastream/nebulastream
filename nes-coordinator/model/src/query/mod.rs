@@ -15,6 +15,7 @@
 mod create;
 mod drop;
 mod get;
+mod placement;
 pub mod query_fragment;
 pub(crate) mod query_sink;
 pub(crate) mod query_source;
@@ -24,6 +25,7 @@ mod stop;
 pub use create::CreateQuery;
 pub use drop::DropQuery;
 pub use get::GetQuery;
+pub use placement::Placement;
 pub use query_state::DesiredQueryState;
 pub use stop::StopQuery;
 
@@ -107,10 +109,19 @@ async fn stop_or_drop(
     Ok(queries)
 }
 
+/// When requested, fragments appear in ascending ID order.
+/// Their positions can differ from those in the placement request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct QueryWithFragments {
     pub query: Model,
     pub fragments: Vec<query_fragment::Model>,
+}
+
+impl QueryWithFragments {
+    fn new(query: Model, mut fragments: Vec<query_fragment::Model>) -> Self {
+        fragments.sort_unstable_by_key(|fragment| fragment.id);
+        Self { query, fragments }
+    }
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -123,8 +134,10 @@ pub(crate) async fn setup(
     db: &Database,
     req: &mut CreateQueryWithRefs,
 ) -> (Model, Vec<query_fragment::Model>) {
-    setup_refs(db, req).await;
-    let created = req.query.execute(db).await.unwrap();
+    let txn = db.begin().await.unwrap();
+    setup_refs(&txn, req).await;
+    let created = req.query.execute(&txn).await.unwrap();
+    txn.commit().await.unwrap();
     (created.query, created.fragments)
 }
 
@@ -191,27 +204,38 @@ mod tests {
     use crate::database::Database;
     use crate::error::{CodedError, ErrorCode, code_of};
     use crate::name::Identifier;
+    use crate::query::arbitrary::create_connectors;
     use crate::query::query_fragment::{
-        self, DesiredQueryFragmentState, QueryError, QueryFragmentError, QueryFragmentState,
-        QueryFragmentTransition,
+        self, CreateQueryFragment, DesiredQueryFragmentState, QueryError, QueryFragmentError,
+        QueryFragmentState, QueryFragmentTransition,
     };
     use crate::query::query_state::QueryState;
     use crate::query::{
-        self, CreateQuery, CreateQueryWithRefs, DesiredQueryState, DropQuery, GetQuery, StopQuery,
-        free_capacities, query_sink, query_source, setup, setup_refs, walk_all, walk_one,
+        self, CreateQuery, CreateQueryWithRefs, DesiredQueryState, DropQuery, GetQuery, Placement,
+        StopQuery, free_capacities, query_sink, query_source, setup, setup_refs, walk_all,
+        walk_one,
     };
-    use crate::sink::{self, DropSink};
-    use crate::source::physical::{self, DropPhysicalSource};
+    use crate::sink::{self, DropSink, GetSink};
+    use crate::source::physical::{self, DropPhysicalSource, GetPhysicalSource};
     use crate::statement::ParsedStatement;
-    use crate::worker::DropWorker;
+    use crate::worker::{self, DropWorker, WorkerTransition};
     use crate::{ConnectorKind, Execute};
     use proptest::collection::vec;
     use proptest::option;
     use proptest::prelude::any;
-    use proptest::sample::{Index, subsequence};
-    use sea_orm::{ActiveModelTrait, ActiveValue::Set, EntityTrait, Iterable, PaginatorTrait};
+    use proptest::sample::{Index, select, subsequence};
+    use sea_orm::{
+        ActiveModelTrait, ActiveValue::Set, ConnectionTrait, EntityTrait, Iterable, PaginatorTrait,
+    };
     use test_strategy::proptest;
     use uuid::Uuid;
+
+    #[proptest]
+    fn query_orders_fragments_by_id(mut row: query::QueryWithFragments) {
+        row.fragments.reverse();
+        let ordered = query::QueryWithFragments::new(row.query, row.fragments);
+        assert!(ordered.fragments.is_sorted_by_key(|fragment| fragment.id));
+    }
 
     #[proptest(async = "tokio")]
     async fn create_and_get(mut req: CreateQueryWithRefs) {
@@ -231,6 +255,7 @@ mod tests {
         assert!(created.error.is_none());
         assert!(created.start_timestamp.is_none());
         assert!(created.stop_timestamp.is_none());
+        assert!(fragments.is_sorted_by_key(|fragment| fragment.id));
         assert!(req.query.fragments.iter().all(|requested| {
             fragments.iter().any(|f| {
                 f.host_addr == requested.host_addr
@@ -308,6 +333,12 @@ mod tests {
             .unwrap();
         assert_eq!(dropped.len(), 1);
         assert!(by_id.execute(&db).await.unwrap().is_empty());
+
+        let placement = req.query.placement().unwrap();
+        let txn = db.begin().await.unwrap();
+        let result = query::Entity::set_placement(created.id, placement, &txn).await;
+        assert_eq!(code_of(result), Some(ErrorCode::CatalogWriteRejected));
+        txn.rollback().await.unwrap();
     }
 
     #[proptest(async = "tokio")]
@@ -329,7 +360,9 @@ mod tests {
         let db = Database::for_test().await;
         setup_refs(&db, &mut req).await;
         let before = free_capacities(&db).await;
-        let created = req.query.execute(&db).await.unwrap().query;
+        let txn = db.begin().await.unwrap();
+        let created = req.query.execute(&txn).await.unwrap().query;
+        txn.commit().await.unwrap();
         let shared = req.kind == ConnectorKind::Shared;
 
         query::Entity::delete_by_id(created.id)
@@ -432,31 +465,72 @@ mod tests {
         req.query.name = Some(name);
         let (first, _) = setup(&db, &mut req).await;
 
-        let taken = code_of(req.query.execute(&db).await);
+        let txn = db.begin().await.unwrap();
+        let taken = code_of(req.query.execute(&txn).await);
+        txn.rollback().await.unwrap();
         assert_eq!(taken, Some(ErrorCode::QueryAlreadyRegistered));
         let retry = CreateQuery {
             if_not_exists: true,
+            fragments: vec![],
             ..req.query.clone()
         };
-        assert_eq!(retry.execute(&db).await.unwrap().query, first);
+        let txn = db.begin().await.unwrap();
+        assert_eq!(retry.execute(&txn).await.unwrap().query, first);
 
         DropQuery::all()
             .with_filters(GetQuery::all().with_id(first.id))
-            .execute(&db)
+            .execute(&txn)
             .await
             .unwrap();
-        let second = req.query.execute(&db).await.unwrap().query;
-        assert_ne!(second.id, first.id);
-        assert_eq!(retry.execute(&db).await.unwrap().query, second);
+        req.refresh_owned_connectors(&txn).await;
+        let second = req.query.execute(&txn).await.unwrap();
+        assert_ne!(second.query.id, first.id);
+        assert_eq!(retry.execute(&txn).await.unwrap(), second);
 
         let mut dropped = first;
         dropped.desired_state = DesiredQueryState::Dropped;
-        let mut stopped = second;
+        let mut stopped = second.query;
         stopped.desired_state = DesiredQueryState::Stopped;
         assert_eq!(
-            StopQuery::all().execute(&db).await.unwrap(),
+            StopQuery::all().execute(&txn).await.unwrap(),
             [dropped, stopped]
         );
+        txn.commit().await.unwrap();
+    }
+
+    #[proptest(async = "tokio", cases = 1)]
+    async fn connector_ownership_cannot_change_or_be_cleared(mut req: CreateQueryWithRefs) {
+        let db = Database::for_test().await;
+        req.kind = ConnectorKind::Anonymous;
+        req.query.name = None;
+        req.workers.iter_mut().for_each(|w| w.max_operators = None);
+        let (owner, _) = setup(&db, &mut req).await;
+
+        let (source_ids, sink_ids) = create_connectors(&db, &req, req.kind).await;
+        let foreign_sink = CreateQuery {
+            source_ids,
+            ..req.query.clone()
+        };
+        let foreign_source = CreateQuery {
+            sink_ids,
+            ..req.query
+        };
+        for (query, kind) in [(foreign_source, "sources"), (foreign_sink, "sinks")] {
+            let err = ParsedStatement::CreateQuery(query)
+                .execute_with(&db)
+                .await
+                .unwrap_err();
+            let context = format!("failed to bind the query's own {kind}");
+            assert_eq!(err.to_string(), context);
+            let coded = err.downcast_ref::<CodedError>().unwrap();
+            assert_eq!(coded.code, ErrorCode::CatalogWriteRejected);
+        }
+
+        let id = owner.id;
+        for table in ["physical_source", "sink"] {
+            let clear = format!("UPDATE {table} SET query_id = NULL WHERE query_id = {id}");
+            assert!(db.execute_unprepared(&clear).await.is_err());
+        }
     }
 
     #[proptest(async = "tokio")]
@@ -465,11 +539,14 @@ mod tests {
         // The second query reuses the fragments of the first, so the workers need room for them twice.
         req.workers.iter_mut().for_each(|w| w.max_operators = None);
         let (first, first_fragments) = setup(&db, &mut req).await;
+        let txn = db.begin().await.unwrap();
+        req.refresh_owned_connectors(&txn).await;
         let second = CreateQuery {
             name: Some(Identifier::parse("Second").unwrap()),
             ..req.query.clone()
         };
-        let second = second.execute(&db).await.unwrap();
+        let second = second.execute(&txn).await.unwrap();
+        txn.commit().await.unwrap();
         let get_second = GetQuery::all().with_id(second.query.id);
 
         let stop_first = StopQuery::all().with_filters(GetQuery::all().with_id(first.id));
@@ -489,13 +566,7 @@ mod tests {
 
         let found = get_second.with_fragments().execute(&db).await.unwrap();
         assert_eq!(found.len(), 1);
-        assert_eq!(found[0].query, second.query);
-        assert!(
-            found[0]
-                .fragments
-                .iter()
-                .all(|f| second.fragments.contains(f))
-        );
+        assert_eq!(found[0], second);
         let by_name = GetQuery {
             name: Some(second.query.name.clone()),
             ..GetQuery::all()
@@ -520,28 +591,16 @@ mod tests {
     #[proptest(async = "tokio")]
     async fn invalid_query_rejected(mut req: CreateQueryWithRefs) {
         let db = &Database::for_test().await;
+        req.workers[0].max_operators = Some(i32::MAX - 1);
         setup_refs(db, &mut req).await;
         let code = |query: CreateQuery| async move {
             code_of(ParsedStatement::CreateQuery(query).execute_with(db).await)
         };
         let valid = req.query;
-        let incomplete = [
-            CreateQuery {
-                fragments: vec![],
-                ..valid.clone()
-            },
-            CreateQuery {
-                source_ids: [].into(),
-                ..valid.clone()
-            },
-            CreateQuery {
-                sink_ids: [].into(),
-                ..valid.clone()
-            },
-        ];
-        for query in incomplete {
-            assert_eq!(code(query).await, Some(ErrorCode::QueryInvalid));
-        }
+        let mut oversized = valid.clone();
+        oversized.fragments[0].host_addr = req.workers[0].host_addr.clone();
+        oversized.fragments[0].num_operators = i32::MAX;
+        assert_eq!(code(oversized).await, Some(ErrorCode::CatalogWriteRejected));
         let mut unplaced = valid.clone();
         unplaced.fragments[0].host_addr = "no-such-worker:8080".parse().unwrap();
         assert_eq!(code(unplaced).await, Some(ErrorCode::UnknownWorker));
@@ -570,12 +629,12 @@ mod tests {
         let db = Database::for_test().await;
         req.kind = ConnectorKind::Shared;
         req.query.fragments.truncate(1);
-        let (_, fragments) = setup(&db, &mut req).await;
+        let (created, fragments) = setup(&db, &mut req).await;
         let stop = StopQuery::all();
         if stop_first {
             stop.execute(&db).await.unwrap();
         }
-        DropWorker::new(fragments[0].host_addr.clone())
+        let removed = DropWorker::new(fragments[0].host_addr.clone())
             .execute(&db)
             .await
             .unwrap()
@@ -593,6 +652,219 @@ mod tests {
             before[0].fragments[0].desired_state,
             DesiredQueryFragmentState::Stopped
         );
+
+        // Register the worker again so only the user's stop prevents placement.
+        let mut removed: worker::ActiveModel = removed.into();
+        removed.apply_transition(WorkerTransition::Removed);
+        removed.update(&db).await.unwrap();
+        let worker = req
+            .workers
+            .iter()
+            .find(|w| w.host_addr == fragments[0].host_addr)
+            .unwrap();
+        worker.execute(&db).await.unwrap();
+
+        let txn = db.begin().await.unwrap();
+        let placement = req.query.placement().unwrap();
+        let result = query::Entity::set_placement(created.id, placement, &txn).await;
+        assert_eq!(code_of(result), Some(ErrorCode::CatalogWriteRejected));
+        assert_eq!(rows.execute(&txn).await.unwrap(), before);
+        txn.rollback().await.unwrap();
+    }
+
+    #[proptest(async = "tokio", cases = 1)]
+    async fn restart_changes_intent_and_placement_together(mut req: CreateQueryWithRefs) {
+        let db = Database::for_test().await;
+        req.kind = ConnectorKind::Shared;
+        let (created, fragments) = setup(&db, &mut req).await;
+        StopQuery::all().execute(&db).await.unwrap();
+        walk_all(&fragments, QueryFragmentState::Stopped, &db).await;
+        let rows = GetQuery::all().with_fragments();
+        let before = rows.execute(&db).await.unwrap();
+        assert_eq!(before[0].query.desired_state, DesiredQueryState::Stopped);
+        let start = query::ActiveModel {
+            id: Set(created.id),
+            desired_state: Set(DesiredQueryState::Completed),
+            ..Default::default()
+        };
+        req.query.fragments.truncate(1);
+        req.query.fragments[0].plan.push(0);
+        let query = &req.query;
+        let txn = db.begin().await.unwrap();
+        start.clone().update(&txn).await.unwrap();
+        let unknown = [i64::MAX.into()].into();
+        let invalid = Placement::new(&query.fragments, &query.source_ids, &unknown).unwrap();
+        let failed = query::Entity::set_placement(created.id, invalid, &txn).await;
+        assert_eq!(code_of(failed), Some(ErrorCode::UnknownSinkName));
+        txn.rollback().await.unwrap();
+        assert_eq!(rows.execute(&db).await.unwrap(), before);
+
+        let txn = db.begin().await.unwrap();
+        start.update(&txn).await.unwrap();
+        let current = rows.execute(&txn).await.unwrap();
+        assert_eq!(current[0].fragments, before[0].fragments);
+        let valid = query.placement().unwrap();
+        let placed = query::Entity::set_placement(created.id, valid, &txn)
+            .await
+            .unwrap();
+        txn.commit().await.unwrap();
+        assert_eq!(placed.query, created);
+        assert_eq!(placed.fragments.len(), 1);
+        let fragment = &placed.fragments[0];
+        assert_eq!(fragment.plan, query.fragments[0].plan);
+        assert_eq!(fragment.desired_state, DesiredQueryFragmentState::Completed);
+    }
+
+    async fn connector_links(
+        conn: &impl ConnectionTrait,
+    ) -> (Vec<query_source::Model>, Vec<query_sink::Model>) {
+        let mut sources = query_source::Entity::find().all(conn).await.unwrap();
+        let mut sinks = query_sink::Entity::find().all(conn).await.unwrap();
+        sources.sort_unstable_by_key(|link| (link.query_id, link.source_id));
+        sinks.sort_unstable_by_key(|link| (link.query_id, link.sink_id));
+        (sources, sinks)
+    }
+
+    #[proptest(async = "tokio")]
+    async fn terminated_query_runs_again(
+        mut req: CreateQueryWithRefs,
+        #[strategy(select(vec![ConnectorKind::Shared, ConnectorKind::Anonymous]))]
+        kind: ConnectorKind,
+        #[strategy(select(QueryFragmentState::TERMINAL.to_vec()))]
+        terminal_state: QueryFragmentState,
+    ) {
+        let db = Database::for_test().await;
+        req.kind = kind;
+        let (created, mut fragments) = setup(&db, &mut req).await;
+        // The second replacement must delete the internal connectors from the first.
+        for _ in 0..2 {
+            walk_all(&fragments, terminal_state, &db).await;
+            let txn = db.begin().await.unwrap();
+            let (mut source_ids, mut sink_ids) =
+                create_connectors(&txn, &req, ConnectorKind::Internal).await;
+            source_ids.extend(&req.query.source_ids);
+            sink_ids.extend(&req.query.sink_ids);
+            let placement = Placement::new(&req.query.fragments, &source_ids, &sink_ids).unwrap();
+            let placed = query::Entity::set_placement(created.id, placement, &txn)
+                .await
+                .unwrap();
+            txn.commit().await.unwrap();
+
+            assert_eq!(placed.query, created);
+            assert!(placed.fragments.is_sorted_by_key(|fragment| fragment.id));
+            assert!(fragments.iter().all(|old| old.id < placed.fragments[0].id));
+            let rows = GetQuery::all().with_fragments();
+            assert_eq!(
+                rows.execute(&db).await.unwrap(),
+                std::slice::from_ref(&placed)
+            );
+            let sources = GetPhysicalSource::all().execute(&db).await.unwrap();
+            let sinks = GetSink::all().execute(&db).await.unwrap();
+            assert!(sources.iter().map(|row| &row.id).eq(&source_ids));
+            assert!(sinks.iter().map(|row| &row.id).eq(&sink_ids));
+            let (source_links, sink_links) = connector_links(&db).await;
+            assert!(source_links.iter().map(|row| row.source_id).eq(source_ids));
+            assert!(sink_links.iter().map(|row| row.sink_id).eq(sink_ids));
+            fragments = placed.fragments;
+        }
+    }
+
+    #[proptest(async = "tokio", cases = 1)]
+    async fn replacement_respects_another_running_query(mut req: CreateQueryWithRefs) {
+        let db = Database::for_test().await;
+        req.kind = ConnectorKind::Shared;
+        req.query.name = None;
+        req.workers[0].max_operators = Some(2);
+        req.query.fragments.truncate(1);
+        req.query.fragments[0].host_addr = req.workers[0].host_addr.clone();
+        req.query.fragments[0].num_operators = 1;
+        let (first, fragments) = setup(&db, &mut req).await;
+
+        let txn = db.begin().await.unwrap();
+        let second = req.query.execute(&txn).await.unwrap();
+        txn.commit().await.unwrap();
+        walk_all(&second.fragments, QueryFragmentState::Running, &db).await;
+        walk_all(&fragments, QueryFragmentState::Completed, &db).await;
+        let other = GetQuery::all().with_id(second.query.id).with_fragments();
+        let before = other.execute(&db).await.unwrap();
+        let links = connector_links(&db).await;
+
+        req.query.fragments[0].num_operators = 2;
+        let txn = db.begin().await.unwrap();
+        let placement = req.query.placement().unwrap();
+        let result = query::Entity::set_placement(first.id, placement, &txn).await;
+        assert_eq!(code_of(result), Some(ErrorCode::CatalogWriteRejected));
+        txn.rollback().await.unwrap();
+
+        req.query.fragments[0].num_operators = 1;
+        let txn = db.begin().await.unwrap();
+        let placement = req.query.placement().unwrap();
+        query::Entity::set_placement(first.id, placement, &txn)
+            .await
+            .unwrap();
+        txn.commit().await.unwrap();
+        assert_eq!(other.execute(&db).await.unwrap(), before);
+        assert_eq!(connector_links(&db).await, links);
+    }
+
+    #[proptest(async = "tokio")]
+    async fn placement_checks_precede_writes(mut req: CreateQueryWithRefs) {
+        let db = Database::for_test().await;
+        for worker in &mut req.workers {
+            worker.max_operators = Some(i32::MAX);
+        }
+        let (created, fragments) = setup(&db, &mut req).await;
+        let assert_rejected = async |new: &[CreateQueryFragment], expected: ErrorCode| {
+            let txn = db.begin().await.unwrap();
+            let snapshot = async || {
+                let rows = GetQuery::all()
+                    .with_fragments()
+                    .execute(&txn)
+                    .await
+                    .unwrap();
+                (rows, connector_links(&txn).await)
+            };
+            let before = snapshot().await;
+            let placement =
+                Placement::new(new, &req.query.source_ids, &req.query.sink_ids).unwrap();
+            let placed = query::Entity::set_placement(created.id, placement, &txn).await;
+            assert_eq!(code_of(placed), Some(expected));
+            assert_eq!(snapshot().await, before);
+            txn.rollback().await.unwrap();
+        };
+
+        let (live, others) = fragments.split_first().unwrap();
+        for fragment in others {
+            walk_one(fragment, QueryFragmentState::Failed, &db).await;
+        }
+        let original = &req.query.fragments;
+        let rejected = ErrorCode::CatalogWriteRejected;
+        assert_rejected(original, rejected).await;
+
+        walk_one(live, QueryFragmentState::Completed, &db).await;
+        let mut oversized = original[0].clone();
+        oversized.num_operators = i32::MAX;
+        let mut invalid = vec![oversized; 2];
+        assert_rejected(&invalid, rejected).await;
+
+        invalid.truncate(1);
+        invalid[0].num_operators = -1;
+        assert_rejected(&invalid, rejected).await;
+
+        invalid[0].num_operators = 1;
+        invalid[0].host_addr = "no-such-worker:8080".parse().unwrap();
+        assert_rejected(&invalid, ErrorCode::UnknownWorker).await;
+
+        let removed = DropWorker::new(live.host_addr.clone())
+            .execute(&db)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_rejected(original, rejected).await;
+        let mut removed: worker::ActiveModel = removed.into();
+        removed.apply_transition(WorkerTransition::Removed);
+        removed.update(&db).await.unwrap();
+        assert_rejected(original, rejected).await;
     }
 
     fn legal(from: QueryFragmentState, to: QueryFragmentState) -> bool {

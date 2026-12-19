@@ -34,15 +34,13 @@
 //!
 //! # Triggers
 //!
-//! SQL triggers in the `migration` crate enforce the invariants that span rows:
+//! SQL triggers enforce rules that apply to every catalog writer.
+//! They protect connector ownership, reject illegal fragment transitions and derive query state from fragments.
+//! For example, when a worker is removed, the catalog marks its active fragments as failed.
+//! It requests a stop for the remaining fragments of each affected query without changing the query's desired state.
 //!
-//! - reject illegal fragment state transitions
-//! - derive a query's state, its start and stop timestamps, and the error of its first failed fragment
-//! - stop a query's fragments when it fails, fail a removed worker's fragments,
-//!   and delete a dropped query once all of its fragments have terminated
-//!
-//! The requests check the rules that need a readable error,
-//! such as a worker's capacity and the drop of a source or sink in use by a non-terminal query.
+//! The model checks rules that need context in the error message,
+//! such as how many operators a placement needs and how many slots a worker has left.
 
 pub mod database;
 pub mod error;
@@ -117,6 +115,6 @@ pub enum ConnectorKind {
     Shared,
     /// Created for one query and deleted together with it.
     Anonymous,
-    /// Like anonymous, but reserved for system-generated connectors such as `NetworkSource`.
+    /// The catalog deletes internal network sources and sinks when it replaces a placement.
     Internal,
 }

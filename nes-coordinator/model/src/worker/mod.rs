@@ -489,6 +489,7 @@ mod tests {
 
         // The generated query fits the configured capacities, so it fits again once its first run has terminated.
         // The first run still holds the name, so the second run is unnamed.
+        req.refresh_owned_connectors(&db).await;
         let statement = ParsedStatement::CreateQuery(CreateQuery {
             name: None,
             ..req.query

@@ -12,7 +12,7 @@
     limitations under the License.
 */
 
-use sea_orm::{DbErr, RuntimeErr};
+use sea_orm::{DbErr, RuntimeErr, SqlxError};
 use serde::{Deserialize, Serialize};
 use std::fmt::Display;
 
@@ -50,21 +50,26 @@ mod code_number {
     }
 }
 
-/// Chooses the error code for a rejected catalog write based on the constraint violation.
+/// A connection failure means the catalog is unavailable.
+/// Only the caller can tell which error code fits a duplicate key or a missing reference.
 pub fn catalog_write(
     duplicate: ErrorCode,
     missing_reference: ErrorCode,
 ) -> impl Fn(DbErr) -> anyhow::Error {
+    use SqlxError::{Database, Io, PoolClosed, PoolTimedOut, Tls, WorkerCrashed};
+
     move |err| {
-        let reported = match &err {
-            DbErr::Exec(RuntimeErr::SqlxError(sqlx_err))
-            | DbErr::Query(RuntimeErr::SqlxError(sqlx_err))
-            | DbErr::Conn(RuntimeErr::SqlxError(sqlx_err)) => sqlx_err.as_database_error(),
+        let cause = match &err {
+            DbErr::Exec(RuntimeErr::SqlxError(cause))
+            | DbErr::Query(RuntimeErr::SqlxError(cause))
+            | DbErr::Conn(RuntimeErr::SqlxError(cause)) => Some(cause),
             _ => None,
         };
-        let code = match reported {
-            Some(reported) if reported.is_unique_violation() => duplicate,
-            Some(reported) if reported.is_foreign_key_violation() => missing_reference,
+        let code = match (cause, &err) {
+            (Some(Database(db)), _) if db.is_unique_violation() => duplicate,
+            (Some(Database(db)), _) if db.is_foreign_key_violation() => missing_reference,
+            (Some(Io(_) | Tls(_) | PoolClosed | PoolTimedOut | WorkerCrashed), _)
+            | (_, DbErr::Conn(_) | DbErr::ConnectionAcquire(_)) => ErrorCode::CatalogUnavailable,
             _ => ErrorCode::CatalogWriteRejected,
         };
         anyhow::Error::new(CodedError::new(code, err))
@@ -90,7 +95,31 @@ pub(crate) fn code_of<T>(result: anyhow::Result<T>) -> Option<ErrorCode> {
 
 #[cfg(test)]
 mod tests {
-    use super::ErrorCode;
+    use super::{CodedError, ErrorCode, catalog_write};
+    use sea_orm::{ConnAcquireErr, DbErr, RuntimeErr, SqlxError};
+    use std::io::ErrorKind;
+
+    #[test]
+    fn catalog_write_distinguishes_connection_loss_from_rejection() {
+        let classify = catalog_write(ErrorCode::QueryAlreadyRegistered, ErrorCode::UnknownWorker);
+        let code = |err| classify(err).downcast::<CodedError>().unwrap().code;
+        let exec = |cause| DbErr::Exec(RuntimeErr::SqlxError(cause));
+        for err in [
+            DbErr::ConnectionAcquire(ConnAcquireErr::ConnectionClosed),
+            DbErr::ConnectionAcquire(ConnAcquireErr::Timeout),
+            DbErr::Conn(RuntimeErr::Internal("disconnected".into())),
+            exec(SqlxError::Io(ErrorKind::BrokenPipe.into())),
+            exec(SqlxError::Tls("handshake failed".into())),
+            exec(SqlxError::PoolClosed),
+            exec(SqlxError::PoolTimedOut),
+            DbErr::Query(RuntimeErr::SqlxError(SqlxError::WorkerCrashed)),
+        ] {
+            assert_eq!(code(err), ErrorCode::CatalogUnavailable);
+        }
+        for err in [DbErr::RecordNotUpdated, exec(SqlxError::RowNotFound)] {
+            assert_eq!(code(err), ErrorCode::CatalogWriteRejected);
+        }
+    }
 
     /// The numbers are the contract with C++, so a few are pinned.
     #[test]

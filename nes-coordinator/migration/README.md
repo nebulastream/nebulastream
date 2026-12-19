@@ -141,10 +141,11 @@ The initial migration defines the following triggers in `src/m20260204_185834_in
 | `cascade_query_failed_to_query_fragments`     | Requests a stop for the remaining fragments and preserves the query's desired state.         |
 | `cascade_worker_removed_to_query_fragments`   | Fails the non-terminal fragments of a worker that is marked for removal.                     |
 | `delete_dropped_query_on_termination`         | Deletes a dropped query once all its fragments have terminated.                              |
+| `preserve_source_owner`                       | Rejects an update that clears or changes the owner of a physical source.                     |
+| `preserve_sink_owner`                         | Rejects an update that clears or changes the owner of a sink.                                |
 
-The rules that need an error with context are checked in the model's requests:
-creating a query fails when a worker's fragments need more operators than its capacity,
-and dropping a source or sink fails while a non-terminal query uses it.
+The [model](../model/README.md#query-lifecycle) checks worker capacity for both new and replacement placements.
+It also rejects a request to drop a source or sink while a non-terminal query uses it.
 
 ## Relationship with the Model
 

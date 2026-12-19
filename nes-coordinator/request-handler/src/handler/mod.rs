@@ -199,14 +199,41 @@ impl RequestHandler {
 mod tests {
     use super::*;
     use model::query::{CreateQueryWithRefs, setup_refs};
+    use model::statement::ParsedStatement;
     use sea_orm::ConnectionTrait;
     use test_strategy::proptest;
 
     #[proptest(async = "tokio", cases = 1)]
-    async fn read_failure(mut req: CreateQueryWithRefs) {
+    async fn incomplete_placement_fails_only_its_request(mut req: CreateQueryWithRefs) {
         let db = Database::for_test().await;
         setup_refs(&db, &mut req).await;
-        let id = req.query.execute(&db).await.unwrap().query.id;
+        req.query.fragments.clear();
+        let (_, receiver) = async_channel::bounded(1);
+        let (intent_tx, _intent_rx) = watch::channel(());
+        let (_, state_rx) = watch::channel(());
+        let mut handler = RequestHandler::new(receiver, db, intent_tx, state_rx, None, None);
+
+        let create = ParsedStatement::CreateQuery(req.query);
+        let (reply, request) = Request::new(Statement::Parsed(create));
+        handler.handle(request).await;
+        let error = reply.await.unwrap().unwrap_err();
+        let code = error.downcast_ref::<CodedError>().map(|coded| coded.code);
+        assert_eq!(code, Some(ErrorCode::PlacementFailure));
+
+        let read = ParsedStatement::GetQuery(GetQuery::all());
+        let (reply, request) = Request::new(Statement::Parsed(read));
+        handler.handle(request).await;
+        let result = reply.await.unwrap().unwrap();
+        assert!(matches!(result, StatementResult::Queries(rows) if rows.is_empty()));
+    }
+
+    #[proptest(async = "tokio", cases = 1)]
+    async fn read_failure(mut req: CreateQueryWithRefs) {
+        let db = Database::for_test().await;
+        let txn = db.begin().await.unwrap();
+        setup_refs(&txn, &mut req).await;
+        let id = req.query.execute(&txn).await.unwrap().query.id;
+        txn.commit().await.unwrap();
         // Only the release check reads the worker table, so the handler parks both watches before the read fails.
         db.execute_unprepared("ALTER TABLE worker RENAME TO worker_gone")
             .await

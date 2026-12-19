@@ -77,7 +77,7 @@ impl Execute for GetQuery {
         };
         Ok(queries
             .into_iter()
-            .map(|(query, fragments)| QueryWithFragments { query, fragments })
+            .map(|(query, fragments)| QueryWithFragments::new(query, fragments))
             .collect())
     }
 }
