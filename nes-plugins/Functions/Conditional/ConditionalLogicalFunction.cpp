@@ -169,7 +169,7 @@ LogicalFunctionRegistryReturnType ConditionalLogicalFunction::createConditional(
     /// The argument count comes straight from the user's query, so a bad count is reported rather than asserted.
     if (arguments.children.size() < 3 or arguments.children.size() % 2 == 0)
     {
-        throw CannotDeserialize(
+        throw InvalidQuerySyntax(
             "Conditional requires an odd number of arguments >= 3 (condition/result pairs plus a default), but got {}",
             arguments.children.size());
     }

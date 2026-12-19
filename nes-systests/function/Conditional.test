@@ -180,12 +180,12 @@ FROM intersection INTO nested_condition_sink;
 # Fewer than three arguments: a Conditional needs at least one WHEN/THEN pair plus a default.
 SELECT student_id, Conditional(score > INT32(50)) AS label FROM scores INTO FILE();
 ----
-ERROR 2002
+ERROR 2000
 
 # An even argument count means the trailing default is missing.
 SELECT student_id, Conditional(score > INT32(50), INT32(1)) AS label FROM scores INTO FILE();
 ----
-ERROR 2002
+ERROR 2000
 
 # A non-BOOLEAN condition is rejected during type inference.
 SELECT student_id, Conditional(score, INT32(1), INT32(0)) AS label FROM scores INTO FILE();
