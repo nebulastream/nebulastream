@@ -23,7 +23,6 @@ pub use get::GetPhysicalSource;
 use crate::identifier::{QueryId, SourceId};
 use crate::name::Identifier;
 use crate::source::logical;
-use crate::worker::endpoint::NetworkAddr;
 use crate::{ConnectorKind, worker};
 use sea_orm::entity::prelude::*;
 use serde::Serialize;
@@ -36,7 +35,7 @@ pub struct Model {
     pub id: SourceId,
     /// `None` for anonymous and internal sources.
     pub logical_source: Option<Identifier>,
-    pub host_addr: NetworkAddr,
+    pub worker: Identifier,
     /// Free-form connector type for the C++ side, such as `FILE` or `NETWORK`.
     pub source_type: Identifier,
     #[sea_orm(column_type = "Json")]
@@ -58,8 +57,8 @@ pub enum Relation {
     LogicalSource,
     #[sea_orm(
         belongs_to = "crate::worker::Entity",
-        from = "Column::HostAddr",
-        to = "crate::worker::Column::HostAddr"
+        from = "Column::Worker",
+        to = "crate::worker::Column::Name"
     )]
     Worker,
 }
@@ -81,7 +80,7 @@ impl ActiveModelBehavior for ActiveModel {}
 #[cfg(test)]
 mod tests {
     use crate::database::Database;
-    use crate::error::{ErrorCode, code_of};
+    use crate::error::{CodedError, ErrorCode, code_of};
     use crate::name::Identifier;
     use crate::source::logical::{CreateLogicalSource, DropLogicalSource};
     use crate::source::physical::{
@@ -98,7 +97,7 @@ mod tests {
         worker: CreateWorker,
         #[strategy(any::<Identifier>().prop_map(move |source_type| CreatePhysicalSource {
             logical_source: #logical.name.clone(),
-            host_addr: #worker.host_addr.clone(),
+            worker: #worker.name.clone(),
             source_type,
             source_config: Default::default(),
             parser_config: Default::default(),
@@ -116,18 +115,27 @@ mod tests {
             source_type: req.physical.source_type.clone(),
             source_config: req.physical.source_config.clone(),
             parser_config: req.physical.parser_config.clone(),
-            host_addr: req.physical.host_addr.clone(),
+            worker: req.physical.worker.clone(),
             internal: false,
         };
         let unplaced = code_of(anonymous.execute(&db).await);
         assert_eq!(unplaced, Some(ErrorCode::UnknownWorker));
 
-        // Only the logical source exists, and the missing worker also gives an unknown source name.
         req.logical.execute(&db).await.unwrap();
+        let err = req.physical.execute(&db).await.unwrap_err();
+        let coded = err.downcast_ref::<CodedError>().unwrap();
+        assert_eq!(coded.code, ErrorCode::UnknownWorker);
+        assert_eq!(
+            coded.msg,
+            format!("unknown worker {}", req.worker.name.canonical())
+        );
+
+        DropLogicalSource::all().execute(&db).await.unwrap();
+        req.worker.execute(&db).await.unwrap();
         let missing = code_of(req.physical.execute(&db).await);
         assert_eq!(missing, Some(ErrorCode::UnknownSourceName));
 
-        req.worker.execute(&db).await.unwrap();
+        req.logical.execute(&db).await.unwrap();
         req.physical.execute(&db).await.unwrap();
         let drop = DropLogicalSource::all().with_name(req.logical.name);
         let blocked = code_of(drop.execute(&db).await);
@@ -192,7 +200,7 @@ mod tests {
             source_type: req.physical.source_type,
             source_config: req.physical.source_config,
             parser_config: req.physical.parser_config,
-            host_addr: req.physical.host_addr,
+            worker: req.physical.worker,
             internal,
         };
         let anonymous = anonymous.execute(db).await.unwrap();
@@ -207,10 +215,7 @@ mod tests {
             get(all().with_kind(anonymous.kind)).await,
             [anonymous.clone()]
         );
-        assert_eq!(
-            get(all().with_host_addr(req.worker.host_addr)).await.len(),
-            3
-        );
+        assert_eq!(get(all().on_worker(req.worker.name)).await.len(), 3);
 
         let by_logical = DropPhysicalSource::all().with_logical_source(req.logical.name);
         assert_eq!(by_logical.execute(db).await.unwrap(), [first]);
@@ -227,7 +232,7 @@ mod tests {
             source_type: req.physical.source_type,
             source_config: req.physical.source_config,
             parser_config: req.physical.parser_config,
-            host_addr: req.physical.host_addr,
+            worker: req.physical.worker,
             internal,
         };
 

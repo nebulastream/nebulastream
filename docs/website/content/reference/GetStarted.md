@@ -57,7 +57,7 @@ query: |
 
 sinks:
   - name: RESULTS
-    host: localhost:8080
+    worker: worker-1
     schema:
       - name: SCALED_VALUE
         type: UINT64
@@ -76,7 +76,7 @@ logical:
 
 physical:
   - logical: GENERATOR_SOURCE
-    host: localhost:8080
+    worker: worker-1
     parser_config:
       type: CSV
       field_delimiter: ","
@@ -90,7 +90,8 @@ physical:
         SEQUENCE UINT64 0 250 1
 
 workers:
-  - host: localhost:8080
+  - name: worker-1
+    host: localhost:8080
     data_address: localhost:9090
     max_operators: 10000
 ```
@@ -303,7 +304,7 @@ In this single-node example, the output therefore includes the global status and
 The status output contains the following fields:
 - `query_id`: Identifies the query as a whole and is shared by its global and worker-local status entries.
 - `local_query_id`: A UUID assigned by a worker to its local query instance. It appears only in worker-local entries.
-- `worker`: The address of the worker running the local query instance.
+- `worker`: The name of the worker running the query fragment.
 - `query_status`: The current state of the query, such as `Running` or `Stopped`.
 - `started`: The time at which the query was started.
 - `running`: The time at which the query entered the `Running` state.

@@ -5,7 +5,7 @@ For the coordinator's role, request flow, and general reconciliation model, see 
 
 ## Worker Loops
 
-The controller runs one loop for each managed worker, keyed by the worker's address.  
+The controller runs one loop for each managed worker, keyed by the worker's name.
 It starts a loop for every managed worker that has none, and a loop ends once its worker is recorded as removed.
 
 ```mermaid

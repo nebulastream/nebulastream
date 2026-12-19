@@ -277,33 +277,36 @@ Topology files are YAML documents that define the worker network structure and s
 
 ```yaml
 workers:
-  - host: "sink-node:8080"
+  - name: sink_node
+    host: "sink-node:8080"
     data_address: "sink-node:9090"
     max_operators: 10000
-  - host: "source-node:8080"
+  - name: source_node
+    host: "source-node:8080"
     data_address: "source-node:9090"
     max_operators: 100
     downstream:
-      - "sink-node:8080"
+      - sink_node
 
 allow_source_placement:
-  - "source-node:8080"
+  - source_node
 
 allow_sink_placement:
-  - "sink-node:8080"
-  - "source-node:8080"
+  - sink_node
+  - source_node
 ```
 
 **Configuration Fields:**
 
 | Field | Description |
 |-------|-------------|
-| `workers[].host` | Worker gRPC control-plane address and worker identity (format: `hostname:port`) |
+| `workers[].name` | Worker name used for placement and downstream links |
+| `workers[].host` | Worker gRPC address (`hostname:port`) |
 | `workers[].data_address` | Worker data-plane address (format: `hostname:port`) |
 | `workers[].max_operators` | Maximum concurrent operator slots on this worker (integer or Unlimited) |
-| `workers[].downstream` | Optional list of downstream workers for data routing |
-| `allow_source_placement` | Workers eligible for source placement (defaults to all workers if omitted) |
-| `allow_sink_placement` | Workers eligible for sink placement (defaults to all workers if omitted) |
+| `workers[].downstream` | Optional list of downstream worker names for data routing |
+| `allow_source_placement` | Names of workers eligible for source placement |
+| `allow_sink_placement` | Names of workers eligible for sink placement |
 
 #### Automatic Source/Sink Placement
 
@@ -317,7 +320,7 @@ This allows tests to be topology-agnostic and run on both single-node and distri
 
 #### Explicit Worker Assignment
 
-Named physical sources and sinks support explicit placement via `SOURCE.HOST` and `SINK.HOST`. Anonymous sources support `SOURCE.HOST`; anonymous sinks use topology-based sink placement, so use a named sink when a sink must be pinned to a specific worker.
+Named physical sources and sinks support explicit placement via `SOURCE.WORKER` and `SINK.WORKER`. Anonymous sources support `SOURCE.WORKER`; anonymous sinks use topology-based sink placement, so use a named sink when a sink must be pinned to a specific worker.
 
 **Named Sources and Sinks:**
 
@@ -326,14 +329,14 @@ CREATE LOGICAL SOURCE nameStream(firstName VARSIZED, lastName VARSIZED);
 
 CREATE PHYSICAL SOURCE FOR nameStream
 TYPE File
-SET('source-node:8080' AS "SOURCE"."HOST");
+SET('source_node' AS SOURCE.WORKER);
 ATTACH INLINE
 Alice,Smith
 Bob,Jones
 
 CREATE SINK firstNameLastNameSink(firstNameLastName VARSIZED)
 TYPE File
-SET('sink-node:8080' AS "SINK"."HOST");
+SET('sink_node' AS SINK.WORKER);
 
 SELECT CONCAT(firstName, lastName) AS firstNameLastName
 FROM nameStream
@@ -349,7 +352,7 @@ BobJones
 SELECT id, value, timestamp
 FROM File(
     'small/stream8.csv' AS FILE_SOURCE.FILE_PATH,
-    'source-node:8080' AS "SOURCE"."HOST",
+    'source_node' AS SOURCE.WORKER,
     'CSV' AS INPUT_FORMATTER."TYPE",
     SCHEMA(id UINT64, value UINT64, timestamp UINT64) AS "SOURCE"."SCHEMA")
 INTO File(

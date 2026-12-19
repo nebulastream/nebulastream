@@ -21,7 +21,6 @@ use model::identifier::QueryId;
 use model::query::{GetQuery, QueryWithFragments, StopQuery};
 use model::statement::{ParsedStatement, Statement, StatementResult};
 use model::worker::GetWorker;
-use model::worker::endpoint::NetworkAddr;
 use request_handler::Client;
 use std::collections::HashMap;
 use std::time::Duration;
@@ -196,10 +195,10 @@ async fn run_command(
                     GetWorker::all(),
                 )))
                 .await?;
-            let worker_states: HashMap<NetworkAddr, _> = match workers_resp {
+            let worker_states: HashMap<_, _> = match workers_resp {
                 StatementResult::Workers(workers) => workers
                     .into_iter()
-                    .map(|w| (w.host_addr, w.current_state))
+                    .map(|w| (w.name, w.current_state))
                     .collect(),
                 _ => HashMap::new(),
             };
@@ -215,11 +214,10 @@ async fn run_command(
                         let augmented: Vec<_> = fragments
                             .into_iter()
                             .map(|f| {
-                                let host = f.host_addr.clone();
                                 let mut f_val = serde_json::to_value(&f).unwrap();
                                 f_val.as_object_mut().unwrap().insert(
                                     "worker_state".to_string(),
-                                    serde_json::to_value(worker_states.get(&host)).unwrap(),
+                                    serde_json::to_value(worker_states.get(&f.worker)).unwrap(),
                                 );
                                 f_val
                             })

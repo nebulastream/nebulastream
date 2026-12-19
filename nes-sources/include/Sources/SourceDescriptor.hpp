@@ -166,18 +166,17 @@ public:
         std::nullopt};
 
     /// NOLINTNEXTLINE(bugprone-throwing-static-initialization)
-    static inline const ConfigField<Host> HOST{
-        Identifier::parse("HOST"),
-        "Where to place the source, in the form of host:port . Must be a NES node that is part of the topology.",
+    static inline const ConfigField<Host> WORKER{
+        Identifier::parse("WORKER"),
+        "Name of the registered worker that runs the source.",
         [](const ConfigLiteral& literal) -> std::expected<Host, Exception>
         {
             return tryGetOr<std::string>(literal, expectedType<std::string>())
                 .transform([](std::string&& value) { return Host{std::move(value)}; });
         }};
-    /// Optional: attached workers pass the host out of band (e.g. as a catalog argument).
 
     /// NOLINTNEXTLINE(bugprone-throwing-static-initialization) - process aborts anyway if config schema setup throws at startup
-    static inline auto configSchema = createConfigSchema(Identifier::parse("SOURCE"), MAX_INFLIGHT_BUFFERS, HOST, SCHEMA);
+    static inline const auto configSchema = createConfigSchema(Identifier::parse("SOURCE"), MAX_INFLIGHT_BUFFERS, WORKER, SCHEMA);
 };
 
 template <>

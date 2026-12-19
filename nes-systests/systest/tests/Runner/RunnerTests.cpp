@@ -29,6 +29,7 @@
 #include <Config/Config.hpp>
 #include <Config/Topology.hpp>
 #include <Configurations/Util.hpp>
+#include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Model/Expectation.hpp>
 #include <Model/RunnablePartition.hpp>
@@ -88,7 +89,7 @@ public:
             "SELECT field_1 FROM oneTuple INTO sinkOneTuple;\n"
             "----\n"
             "1\n");
-        const auto [sourceHost, sinkHost] = choosePlacement(Testing::singleWorkerTopology());
+        const auto [sourceWorker, sinkWorker] = choosePlacement(Testing::singleWorkerTopology());
         const auto testFile = workingDir / (name + ".test");
         return TestFilePreparer::rewritePartition(
             buildTestFile(parser, testFile),
@@ -97,8 +98,8 @@ public:
                 .name = name,
                 .workingDir = workingDir,
                 .testDataDir = "/data",
-                .sourceHost = sourceHost,
-                .sinkHost = sinkHost});
+                .sourceWorker = sourceWorker,
+                .sinkWorker = sinkWorker});
     }
 };
 
@@ -169,21 +170,32 @@ TEST_F(RunnerTest, StopsQueryPastTimeout)
     EXPECT_TRUE(queries.contains("Stopped")) << queries;
 }
 
-TEST_F(RunnerTest, PlacesOnFirstAllowedHosts)
+TEST_F(RunnerTest, PlacesOnFirstAllowedWorkers)
 {
-    const Host source{"source-node:8080"};
-    const Host sink{"sink-node:8080"};
+    const auto source = Identifier::parse("SOURCE_NODE");
+    const auto sink = Identifier::parse("SINK_NODE");
     ClusterConfiguration topology{
         .workers
-        = {TopologyWorker{.host = sink, .dataAddress = "sink-node:9090", .maxOperators = std::nullopt, .downstream = {}, .config = {}},
+        = {TopologyWorker{
+               .name = sink,
+               .host = "sink-node:8080",
+               .dataAddress = "sink-node:9090",
+               .maxOperators = std::nullopt,
+               .downstream = {},
+               .config = {}},
            TopologyWorker{
-               .host = source, .dataAddress = "source-node:9090", .maxOperators = std::nullopt, .downstream = {sink}, .config = {}}},
+               .name = source,
+               .host = "source-node:8080",
+               .dataAddress = "source-node:9090",
+               .maxOperators = std::nullopt,
+               .downstream = {sink},
+               .config = {}}},
         .allowSourcePlacement = {source, sink},
         .allowSinkPlacement = {sink}};
 
-    const auto [sourceHost, sinkHost] = choosePlacement(topology);
-    EXPECT_EQ(sourceHost, source);
-    EXPECT_EQ(sinkHost, sink);
+    const auto [sourceWorker, sinkWorker] = choosePlacement(topology);
+    EXPECT_EQ(sourceWorker, source);
+    EXPECT_EQ(sinkWorker, sink);
 
     topology.allowSinkPlacement.clear();
     EXPECT_THROW(std::ignore = choosePlacement(topology), Exception);

@@ -12,7 +12,7 @@
     limitations under the License.
 */
 
-use crate::worker::endpoint::NetworkAddr;
+use crate::name::Identifier;
 use crate::worker::{DesiredWorkerState, Model};
 use crate::{Execute, worker};
 use anyhow::{Context, Result};
@@ -22,16 +22,16 @@ use serde::Deserialize;
 
 /// Sets the worker's target state to `Removed` and keeps the row.
 /// A trigger then fails every non-terminal fragment on the worker.
-/// Returns `None` when no worker has the host address.
+/// Returns `None` when no worker has this name.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct DropWorker {
-    pub host_addr: NetworkAddr,
+    pub name: Identifier,
 }
 
 impl DropWorker {
-    pub fn new(host_addr: NetworkAddr) -> Self {
-        Self { host_addr }
+    pub fn new(name: Identifier) -> Self {
+        Self { name }
     }
 }
 
@@ -43,7 +43,7 @@ impl Execute for DropWorker {
                 worker::Column::DesiredState,
                 Expr::value(DesiredWorkerState::Removed),
             )
-            .filter(worker::Column::HostAddr.eq(self.host_addr.clone()))
+            .filter(worker::Column::Name.eq(self.name.clone()))
             .exec_with_returning(conn)
             .await
             .context("failed to update worker")?;

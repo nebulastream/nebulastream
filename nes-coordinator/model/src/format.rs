@@ -32,7 +32,7 @@ const MAX_SQL_CHARS: usize = 60;
 /// A `SHOW` or `DROP` without a match returns the columns and no rows.
 ///
 /// ```json
-/// {"command": "SHOW WORKERS", "columns": [{"name": "host_addr"}, ...], "rows": [{"host_addr": "localhost:8080", ...}]}
+/// {"command": "SHOW WORKERS", "columns": [{"name": "name"}, ...], "rows": [{"name": "W1", ...}]}
 /// ```
 #[derive(Debug)]
 pub struct ResultTable {
@@ -227,7 +227,7 @@ fn physical_table(command: &'static str, sources: &[physical::Model]) -> ResultT
         [
             Id,
             LogicalSource,
-            HostAddr,
+            Worker,
             SourceType,
             SourceConfig,
             ParserConfig,
@@ -238,7 +238,7 @@ fn physical_table(command: &'static str, sources: &[physical::Model]) -> ResultT
         t.row(vec![
             Cell::new(&source.id),
             Cell::new(&source.logical_source),
-            Cell::new(&source.host_addr),
+            Cell::new(&source.worker),
             Cell::new(&source.source_type),
             Cell::new(&source.source_config),
             Cell::new(&source.parser_config),
@@ -250,15 +250,12 @@ fn physical_table(command: &'static str, sources: &[physical::Model]) -> ResultT
 
 fn sink_table(command: &'static str, sinks: &[sink::Model]) -> ResultTable {
     use sink::Column::*;
-    let mut t = ResultTable::new(
-        command,
-        [Id, Name, HostAddr, SinkType, Schema, Config, Kind],
-    );
+    let mut t = ResultTable::new(command, [Id, Name, Worker, SinkType, Schema, Config, Kind]);
     for sink in sinks {
         t.row(vec![
             Cell::new(&sink.id),
             Cell::new(&sink.name),
-            Cell::new(&sink.host_addr),
+            Cell::new(&sink.worker),
             Cell::new(&sink.sink_type),
             Cell::new(&sink.schema),
             Cell::new(&sink.config),
@@ -308,6 +305,7 @@ fn worker_table(command: &'static str, workers: &[worker::Model]) -> ResultTable
     let mut t = ResultTable::new(
         command,
         [
+            Name,
             HostAddr,
             DataAddr,
             MaxOperators,
@@ -318,6 +316,7 @@ fn worker_table(command: &'static str, workers: &[worker::Model]) -> ResultTable
     );
     for worker in workers {
         t.row(vec![
+            Cell::new(&worker.name),
             Cell::new(&worker.host_addr),
             Cell::new(&worker.data_addr),
             Cell::new(&worker.max_operators),
@@ -401,13 +400,13 @@ mod tests {
     use crate::Execute;
     use crate::database::Database;
     use crate::ml_model::CreateMlModel;
+    use crate::name::Identifier;
     use crate::query::query_fragment::{QueryError, QueryFragmentError};
     use crate::query::{self, CreateQueryWithRefs, QueryWithFragments, setup_refs};
     use crate::sink::GetSink;
     use crate::source::logical::GetLogicalSource;
     use crate::source::physical::GetPhysicalSource;
     use crate::statement::StatementResult as R;
-    use crate::worker::endpoint::NetworkAddr;
     use crate::worker::{self, DesiredWorkerState, GetWorker, WorkerState, WorkerVersion};
     use chrono::{Local, NaiveDateTime};
     use proptest::collection::vec;
@@ -635,11 +634,11 @@ mod tests {
     /// E.g., a worker and its row in `SHOW WORKERS`:
     ///
     /// ```text
-    ///   {"host_addr": "w1:8080", "data_addr": "w1:9090", "max_operators": null, "config": {}, ...}
+    ///   {"name": "W1", "host_addr": "w1:8080", "data_addr": "w1:9090", "max_operators": null, "config": {}, ...}
     ///
-    ///   host_addr | data_addr | max_operators | config | ...
-    ///   ----------+-----------+---------------+--------+----
-    ///   "w1:8080" | "w1:9090" | null          | {}     | ...
+    ///   name | host_addr | data_addr | max_operators | config | ...
+    ///   -----+----------+-----------+---------------+--------+----
+    ///   "W1" | "w1:8080" | "w1:9090" | null          | {}     | ...
     /// ```
     #[proptest(async = "tokio")]
     async fn cells_are_model_fields(
@@ -657,7 +656,7 @@ mod tests {
         let ml_models = vec![ml_model.execute(&db).await.unwrap()];
         let versions: Vec<WorkerVersion> = workers
             .iter()
-            .map(|worker| WorkerVersion::reported(worker.host_addr.clone(), "1.0"))
+            .map(|worker| WorkerVersion::reported(worker.name.clone(), "1.0"))
             .collect();
 
         // `CREATE`, `DROP` and `SHOW` build the table of a model with the same code, so one result per model covers all three.
@@ -674,16 +673,17 @@ mod tests {
     /// A `DROP WORKER` with no matching rows returns only the header.
     ///
     /// ```text
-    ///   one match:   host_addr        | data_addr        | max_operators | ...
-    ///                -----------------+------------------+---------------+----
-    ///                "localhost:8080" | "localhost:9090" | null          | ...
+    ///   one match:   name | host_addr        | data_addr        | max_operators | ...
+    ///                -----+-----------------+------------------+---------------+----
+    ///                "W1" | "localhost:8080" | "localhost:9090" | null          | ...
     ///
-    ///   no match:    host_addr        | data_addr        | max_operators | ...
-    ///                -----------------+------------------+---------------+----
+    ///   no match:    name | host_addr        | data_addr        | max_operators | ...
+    ///                -----+-----------------+------------------+---------------+----
     /// ```
     #[test]
     fn drop_worker_without_a_match_keeps_the_columns() {
         let worker = worker::Model {
+            name: "W1".parse().unwrap(),
             host_addr: "localhost:8080".parse().unwrap(),
             data_addr: "localhost:9090".parse().unwrap(),
             max_operators: None,
@@ -700,15 +700,15 @@ mod tests {
     /// The JSON has the error as an object, and the text table prints its message.
     ///
     /// ```text
-    ///   error | worker w1:8080, transport error "connection refused"
+    ///   error | worker W1, transport error "connection refused"
     ///   ------+--------------------------------------------------------
-    ///   JSON  | {"host_addr": "w1:8080", "error": {...}}
-    ///   text  | w1:8080: Worker communication error: connection refused
+    ///   JSON  | {"worker": "W1", "error": {...}}
+    ///   text  | W1: Worker communication error: connection refused
     /// ```
     #[proptest]
-    fn error_text_is_its_message(mut query: query::Model, host_addr: NetworkAddr, msg: String) {
+    fn error_text_is_its_message(mut query: query::Model, worker: Identifier, msg: String) {
         let error = QueryError {
-            host_addr,
+            worker,
             error: QueryFragmentError::Transport { msg },
         };
         query.error = Some(error.clone());

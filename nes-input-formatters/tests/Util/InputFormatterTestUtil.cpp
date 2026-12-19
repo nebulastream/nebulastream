@@ -140,7 +140,7 @@ std::pair<ExternalBackpressureVoter, std::unique_ptr<SourceHandle>> createFileSo
     PRECONDITION(std::in_range<int64_t>(numberOfRequiredSourceBuffers), "Source buffer count exceeds the config literal range");
     const Schema<LiteralConfigValue, Ordered> values{
         LiteralConfigValue{QualifiedIdentifier::parse("FILE_SOURCE.FILE_PATH"), filePath},
-        LiteralConfigValue{QualifiedIdentifier::parse("SOURCE.HOST"), "localhost"},
+        LiteralConfigValue{QualifiedIdentifier::parse("SOURCE.WORKER"), "localhost"},
         LiteralConfigValue{QualifiedIdentifier::parse("SOURCE.MAX_INFLIGHT_BUFFERS"), static_cast<int64_t>(numberOfRequiredSourceBuffers)},
         LiteralConfigValue{QualifiedIdentifier::parse("INPUT_FORMATTER.TYPE"), "CSV"}};
     const auto configSchema = unwrapOrThrow(SourceConfigSchema::create(Identifier::parse("File"), Identifier::parse("CSV")));

@@ -119,8 +119,8 @@ std::vector<RunnablePartition> TestFilePreparer::prepare(const DiscoveredTestFil
                 .name = testFile.getName().getRawValue(),
                 .workingDir = workingDir,
                 .testDataDir = testDataDir,
-                .sourceHost = placement.sources,
-                .sinkHost = placement.sinks});
+                .sourceWorker = placement.sources,
+                .sinkWorker = placement.sinks});
         nameOwners.claim(runnable.originalNames, testFile.file);
         rewritten.push_back(RunnablePartition{.overrides = std::move(overrides), .file = std::move(runnable)});
     }

@@ -22,7 +22,7 @@
 #include <AntlrSQLParser.h>
 #include <TokenStreamRewriter.h>
 
-#include <Identifiers/Identifiers.hpp>
+#include <Identifiers/Identifier.hpp>
 #include <Model/RunnableTestFile.hpp>
 #include <Rewriter/ClassifiedStatement.hpp>
 #include <Rewriter/NamePrefixer.hpp>
@@ -67,7 +67,7 @@ private:
 void makeAnonymousSourcePathsAbsolute(
     const SqlParse& parse, antlr4::TokenStreamRewriter& rewriter, const std::filesystem::path& testDataDir);
 
-/// Adds the default host and format to an anonymous source.
-void completeAnonymousSources(const SqlParse& parse, antlr4::TokenStreamRewriter& rewriter, const Host& host);
+/// Adds the default worker and format to an anonymous source.
+void completeAnonymousSources(const SqlParse& parse, antlr4::TokenStreamRewriter& rewriter, const Identifier& worker);
 
 }

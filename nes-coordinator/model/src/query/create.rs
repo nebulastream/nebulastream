@@ -107,7 +107,7 @@ impl Execute for CreateQuery {
         query_fragment::Entity::insert_many(self.fragments.iter().map(|fragment| {
             query_fragment::ActiveModel {
                 query_id: Set(query.id),
-                host_addr: Set(fragment.host_addr.clone()),
+                worker: Set(fragment.worker.clone()),
                 plan: Set(fragment.plan.clone()),
                 num_operators: Set(fragment.num_operators),
                 ..Default::default()
@@ -177,9 +177,9 @@ async fn check_capacity(
     fragments: &[CreateQueryFragment],
     conn: &impl ConnectionTrait,
 ) -> Result<()> {
-    let hosts: HashSet<_> = fragments.iter().map(|f| f.host_addr.clone()).collect();
+    let placed_on: HashSet<_> = fragments.iter().map(|f| f.worker.clone()).collect();
     let workers = worker::Entity::find()
-        .filter(worker::Column::HostAddr.is_in(hosts))
+        .filter(worker::Column::Name.is_in(placed_on))
         .all(conn)
         .await
         .map_err(|err| CodedError::new(ErrorCode::CatalogUnavailable, err))
@@ -196,7 +196,7 @@ async fn check_capacity(
             coded_bail!(
                 ErrorCode::CatalogWriteRejected,
                 "worker {} has capacity for {capacity} operators, but its fragments need {}",
-                worker.host_addr,
+                worker.name,
                 i64::from(capacity) - free
             );
         }

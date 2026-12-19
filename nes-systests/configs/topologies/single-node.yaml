@@ -6,7 +6,8 @@
 #   └─────────────────────────┘
 #
 workers:
-  - host: "localhost:8080"
+  - name: embedded
+    host: "localhost:8080"
     data_address: "localhost:9090"
     max_operators: 10000
     config:
@@ -15,7 +16,7 @@ workers:
           number_of_worker_threads: 8
 
 allow_source_placement:
-  - "localhost:8080"
+  - embedded
 
 allow_sink_placement:
-  - "localhost:8080"
+  - embedded

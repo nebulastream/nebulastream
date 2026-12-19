@@ -22,7 +22,6 @@ pub use get::GetSink;
 
 use crate::identifier::{QueryId, SinkId};
 use crate::name::Identifier;
-use crate::worker::endpoint::NetworkAddr;
 use crate::{ConnectorKind, worker};
 use sea_orm::entity::prelude::*;
 use serde::Serialize;
@@ -36,7 +35,7 @@ pub struct Model {
     /// `None` for anonymous and internal sinks, and required for shared ones.
     #[sea_orm(unique)]
     pub name: Option<Identifier>,
-    pub host_addr: NetworkAddr,
+    pub worker: Identifier,
     /// Free-form connector type for the C++ side, such as `VOID` or `NETWORK`.
     pub sink_type: Identifier,
     #[sea_orm(column_type = "JsonBinary")]
@@ -52,8 +51,8 @@ pub struct Model {
 pub enum Relation {
     #[sea_orm(
         belongs_to = "crate::worker::Entity",
-        from = "Column::HostAddr",
-        to = "crate::worker::Column::HostAddr"
+        from = "Column::Worker",
+        to = "crate::worker::Column::Name"
     )]
     Worker,
 }
@@ -82,7 +81,7 @@ mod tests {
         worker: CreateWorker,
         #[strategy((any::<Identifier>(), any::<Identifier>()).prop_map(move |(name, sink_type)| CreateSink {
             name,
-            host_addr: #worker.host_addr.clone(),
+            worker: #worker.name.clone(),
             sink_type,
             schema: Default::default(),
             config: Default::default(),
@@ -134,7 +133,7 @@ mod tests {
             sink_type: req.sink.sink_type,
             schema: req.sink.schema,
             config: req.sink.config,
-            host_addr: req.sink.host_addr,
+            worker: req.sink.worker,
             internal,
         };
         let anonymous = anonymous.execute(db).await.unwrap();
@@ -178,7 +177,7 @@ mod tests {
             sink_type: req.sink.sink_type,
             schema: req.sink.schema,
             config: req.sink.config,
-            host_addr: req.sink.host_addr,
+            worker: req.sink.worker,
             internal,
         };
 
