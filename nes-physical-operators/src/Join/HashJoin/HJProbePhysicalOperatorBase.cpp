@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMap.hpp>
@@ -49,12 +50,14 @@ HJProbePhysicalOperatorBase::HJProbePhysicalOperatorBase(
     std::shared_ptr<PagedVectorTupleLayout> leftTupleLayout,
     std::shared_ptr<PagedVectorTupleLayout> rightTupleLayout,
     ChainedHashMapConfig leftHashMapConfig,
-    ChainedHashMapConfig rightHashMapConfig)
+    ChainedHashMapConfig rightHashMapConfig,
+    std::optional<PhysicalFunction> residual)
     : StreamJoinProbePhysicalOperator(operatorHandlerId, std::move(joinFunction), std::move(windowMetaData), std::move(joinSchema))
     , leftTupleLayout(std::move(leftTupleLayout))
     , rightTupleLayout(std::move(rightTupleLayout))
     , leftHashMapConfig(std::move(leftHashMapConfig))
     , rightHashMapConfig(std::move(rightHashMapConfig))
+    , residual(std::move(residual))
 {
 }
 
@@ -150,7 +153,12 @@ void HJProbePhysicalOperatorBase::performMatchPairsProbe(
                             const auto rightRecord = *rightIt;
                             auto joinedRecord
                                 = createJoinedRecord(leftRecord, rightRecord, windowStart, windowEnd, leftFields, rightFields);
-                            executeChild(executionCtx, joinedRecord);
+                            /// Without a residual the key match decides; with one, a NULL result rejects the pair as in the NLJ.
+                            /// Keep the plain bool on the left: VarVal overloads `||` without short-circuiting.
+                            if (not residual or residual->execute(joinedRecord, executionCtx.pipelineMemoryProvider.arena))
+                            {
+                                executeChild(executionCtx, joinedRecord);
+                            }
                         }
                     }
                 }
