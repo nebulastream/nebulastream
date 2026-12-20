@@ -120,9 +120,9 @@ Unreflector<FromBase64LogicalFunction>::operator()(const Reflected& reflected, c
 /// NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
 LogicalFunctionRegistryReturnType FromBase64LogicalFunction::createFROM_BASE64(LogicalFunctionRegistryArguments arguments)
 {
-    if (arguments.children.empty())
+    if (arguments.children.size() != 1)
     {
-        throw InvalidQuerySyntax("FROM_BASE64 requires one argument");
+        throw InvalidQuerySyntax("FROM_BASE64 requires one argument, but got {}", arguments.children.size());
     }
     return FromBase64LogicalFunction(arguments.children.back());
 }
