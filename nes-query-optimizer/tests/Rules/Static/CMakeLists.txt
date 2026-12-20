@@ -21,7 +21,7 @@ add_nes_optimizer_test(ProjectionPushdownRuleTest ProjectionPushdownRuleTest.cpp
 if (ENABLE_IREE_TESTS)
     ### InferModel is the only operator that reaches projectionPushdown's default branch
     target_link_libraries(ProjectionPushdownRuleTest nes-inference nes-grpc)
-    target_compile_definitions(ProjectionPushdownRuleTest PRIVATE INFERENCE_TEST_DATA="${CMAKE_SOURCE_DIR}/nes-inference/tests/testdata")
+    target_compile_definitions(ProjectionPushdownRuleTest PRIVATE NES_INFERENCE_TEST_DATA_AVAILABLE)
 endif ()
 add_nes_optimizer_test(RedundantProjectionRemovalRuleTest RedundantProjectionRemovalRuleTest.cpp)
 add_nes_optimizer_test(WatermarkAssignerPushdownRuleTest WatermarkAssignerPushdownRuleTest.cpp)

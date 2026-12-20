@@ -24,5 +24,6 @@ add_source_files(nes-systest-lib
         Benchmark.cpp
         Executor.cpp
         Logging.cpp
+        SystestPaths.cpp
         WorkingDirectoryGuard.cpp
 )

@@ -20,8 +20,6 @@ endfunction()
 add_nes_test_inference(ModelSerializationTest ModelSerializationTest.cpp)
 
 if (ENABLE_INFERENCE_TESTS)
-    add_definitions(-DINFERENCE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/testdata")
-
     add_nes_test_inference(ModelLoaderTest ModelLoaderTest.cpp)
     add_nes_test_inference(ModelValidationTest ModelValidationTest.cpp)
 
