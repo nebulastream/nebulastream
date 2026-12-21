@@ -203,4 +203,35 @@ TEST(UnpooledBufferTests, UnpooledMemoryBudgetIsEnforcedAndReleased)
     ASSERT_TRUE(bufferAfterRelease.has_value());
 }
 
+/// Releasing an older chunk must not make the manager forget the newer chunk that is still the allocation target.
+TEST(UnpooledBufferTests, ReleasingOlderChunkKeepsNewerChunkAsAllocationTarget)
+{
+    constexpr size_t unpooledBudgetInBytes = 700 * 1000;
+    constexpr uint32_t poolBufferSize = 4096;
+    constexpr NES::BufferAlignment bufferAlignment{64};
+    constexpr size_t totalMemoryInBytes = unpooledBudgetInBytes + poolBufferSize;
+    const double unpooledMemoryFraction = static_cast<double>(unpooledBudgetInBytes) / static_cast<double>(totalMemoryInBytes);
+    const auto bufferManager = BufferManager::create(
+        totalMemoryInBytes, unpooledMemoryFraction, bufferAlignment, poolBufferSize, std::make_shared<NesDefaultMemoryAllocator>());
+
+    constexpr size_t smallAllocationSize = 1024;
+    constexpr size_t largeAllocationSize = 100 * 1024;
+
+    auto bufferA = bufferManager->getUnpooledBuffer(smallAllocationSize);
+    ASSERT_TRUE(bufferA.has_value());
+    auto bufferB = bufferManager->getUnpooledBuffer(largeAllocationSize);
+    ASSERT_TRUE(bufferB.has_value());
+    /// D is carved from B's chunk, so the gap between B and D is the per-buffer layout overhead within a chunk.
+    const auto bufferD = bufferManager->getUnpooledBuffer(smallAllocationSize);
+    ASSERT_TRUE(bufferD.has_value());
+    const auto* const endOfB = bufferB->getAvailableMemoryArea().data() + bufferB->getBufferSize();
+    const auto* const endOfD = bufferD->getAvailableMemoryArea().data() + bufferD->getBufferSize();
+    const auto gapBetweenBuffers = bufferD->getAvailableMemoryArea().data() - endOfB;
+
+    bufferA.reset();
+
+    const auto bufferC = bufferManager->getUnpooledBuffer(smallAllocationSize);
+    ASSERT_TRUE(bufferC.has_value());
+    EXPECT_EQ(bufferC->getAvailableMemoryArea().data(), endOfD + gapBetweenBuffers);
+}
 }
