@@ -26,9 +26,9 @@ setup_file() {
   nes_require_executable "$NES_SYSTEST"
   nes_require_executable "$NES_WORKER"
 
-  nes_build_runtime_image WORKER_IMAGE nes-worker-systest \
+  nes_build_test_image WORKER_IMAGE nes-worker-systest \
     "$NES_WORKER" nes-single-node-worker
-  nes_build_app_image SYSTEST_IMAGE nes-systest-image \
+  nes_build_test_image SYSTEST_IMAGE nes-systest-image \
     "$NES_SYSTEST" systest
 
   export CONTAINER_WORKDIR="/$(cat /proc/sys/kernel/random/uuid)"

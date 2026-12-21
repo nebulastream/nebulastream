@@ -18,7 +18,7 @@
 #
 #   Layer 1 — primitives (use anywhere):
 #     nes_require_env, nes_require_executable
-#     nes_cleanup_leaked_resources, nes_build_runtime_image, nes_build_app_image
+#     nes_cleanup_leaked_resources, nes_build_test_image
 #     assert_json_equal, assert_json_contains, wait_until
 #     assert_success_within_deadline
 #
@@ -160,44 +160,53 @@ nes_prune_build_cache() {
   fi
 }
 
-# Build a worker-style image (FROM $NES_RUNTIME_BASE_IMAGE, COPY <bin>, ENTRYPOINT <bin>).
-# Exports the resulting image tag under the env var named in arg1.
-nes_build_runtime_image() {
+nes_build_test_image() {
   local image_var="$1"
   local prefix="$2"
   local bin_path="$3"
   local container_bin="$4"
-
-  local suffix=$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')
-  local image_tag="${prefix}-${suffix}"
-  local ctx=$(mktemp -d)
+  local suffix image_tag ctx
+  suffix=$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  image_tag="${prefix}-${suffix}"
+  ctx=$(mktemp -d)
   cp "$(realpath "$bin_path")" "$ctx/$container_bin"
-  docker build --pull=false --network=none --load -t "$image_tag" -f - "$ctx" <<EOF
-    FROM $NES_RUNTIME_BASE_IMAGE
-    COPY $container_bin /usr/bin
-    ENTRYPOINT ["$container_bin"]
-EOF
-  rm -rf "$ctx"
-  nes_prune_build_cache
-  export "$image_var=$image_tag"
-}
 
-# Build an app-style image (FROM $NES_RUNTIME_BASE_IMAGE, COPY <bin>, no entrypoint —
-# invoked via `docker compose exec`). Exports the tag under arg1.
-nes_build_app_image() {
-  local image_var="$1"
-  local prefix="$2"
-  local bin_path="$3"
-  local container_bin="$4"
-
-  local suffix=$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')
-  local image_tag="${prefix}-${suffix}"
-  local ctx=$(mktemp -d)
-  cp "$(realpath "$bin_path")" "$ctx/$container_bin"
-  docker build --pull=false --network=none --load -t "$image_tag" -f - "$ctx" <<EOF
-    FROM $NES_RUNTIME_BASE_IMAGE
-    COPY $container_bin /usr/bin
+  local build_args=()
+  if [[ -n ${TSAN_OPTIONS:-} ]]; then
+    # TSan needs function names to match suppressions.
+    # Only the development image has llvm-symbolizer and its libraries.
+    local dev_image="${NES_DEV_IMAGE:-}" options="$TSAN_OPTIONS"
+    if [[ -z $dev_image ]]; then
+      dev_image=$(docker inspect --format '{{.Config.Image}}' "$HOSTNAME") || return
+    fi
+    cat > "$ctx/Dockerfile" <<EOF
+FROM $NES_RUNTIME_BASE_IMAGE AS runtime
+FROM $dev_image
+COPY --from=runtime /bin/grpc_health_probe /bin/grpc_health_probe
+USER root
+RUN install -d -o 10000 -g 10000 /home/nes
+USER 10000:10000
+ENV HOME=/home/nes
+WORKDIR /home/nes
+RUN /usr/bin/llvm-symbolizer-\${LLVM_TOOLCHAIN_VERSION} --version
+ARG TSAN_OPTIONS
+ENV TSAN_OPTIONS="\${TSAN_OPTIONS}:external_symbolizer_path=/usr/bin/llvm-symbolizer-\${LLVM_TOOLCHAIN_VERSION}"
 EOF
+    if [[ -n ${NES_TSAN_SUPPRESSIONS:-} ]]; then
+      cp "$NES_TSAN_SUPPRESSIONS" "$ctx/tsan_suppressions.txt" || return
+      echo 'COPY --chmod=644 tsan_suppressions.txt /etc/tsan_suppressions.txt' >> "$ctx/Dockerfile"
+      options=${options/"$NES_TSAN_SUPPRESSIONS"/"/etc/tsan_suppressions.txt"}
+    fi
+    build_args+=(--build-arg "TSAN_OPTIONS=$options")
+  else
+    echo "FROM $NES_RUNTIME_BASE_IMAGE" > "$ctx/Dockerfile"
+  fi
+
+  echo "COPY $container_bin /usr/bin/" >> "$ctx/Dockerfile"
+  if [[ $container_bin == nes-single-node-worker ]]; then
+    echo 'ENTRYPOINT ["nes-single-node-worker"]' >> "$ctx/Dockerfile"
+  fi
+  docker build --pull=false --network=none --load -t "$image_tag" "${build_args[@]}" "$ctx"
   rm -rf "$ctx"
   nes_prune_build_cache
   export "$image_var=$image_tag"
@@ -307,9 +316,9 @@ nes_distributed_setup_file() {
 
   # Per-test images use random suffixes so parallel checkouts don't collide.
   # Docker's COPY layer is content-addressed, so unchanged binaries hit cache.
-  nes_build_runtime_image WORKER_IMAGE "$NES_BATS_WORKER_PREFIX" \
+  nes_build_test_image WORKER_IMAGE "$NES_BATS_WORKER_PREFIX" \
     "$NES_WORKER" nes-single-node-worker
-  nes_build_app_image "$NES_BATS_APP_IMAGE_VAR" "$NES_BATS_APP_PREFIX" \
+  nes_build_test_image "$NES_BATS_APP_IMAGE_VAR" "$NES_BATS_APP_PREFIX" \
     "$bin_path" "$bin_name"
 
   echo "# Using client binary: $bin_path" >&3
