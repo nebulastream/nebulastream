@@ -157,6 +157,11 @@ coverage --coverage_output_generator=//bazel:lcov_merger
 coverage --test_tag_filters=-large
 coverage --instrumentation_filter=^//nes-,-^//nes-common/rust/spdlog-bindings:spdlog_bindings$,-^//nes-coordinator/(bridge:coordinator_bridge|controller:|migration:|model:|request-handler:|simulation:),-^//nes-frontend/nebucli:nebucli$,-^//nes-network/network:nes_network$,-^//nes-network/network-bindings:nes_network_bindings$,-^//nes-physical-operators/rust/
 
+# --- clang-tidy ------------------------------------------------------------------------------------------------------
+# The findings of every C++ source file of NebulaStream (bazel/tidy/tidy.bzl); bazel/tools/tidy.py builds and reports.
+build:tidy --aspects=//bazel/tidy:tidy.bzl%clang_tidy
+build:tidy --output_groups=clang_tidy
+
 # The git commit for BuildInfo.hpp; only stamped targets (stamp = 1) read it.
 build --workspace_status_command=bazel/workspace_status.sh
 
