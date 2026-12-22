@@ -1,0 +1,13 @@
+Without REFLECT_CPP_C_ARRAYS_OR_INHERITANCE, as vcpkg builds reflect-cpp: with it, reflect-cpp counts the fields of
+aggregates without brace elision, and NebulaStream's reflection of std::array (as an aggregate) breaks.
+
+--- a/BUILD.bazel
++++ b/BUILD.bazel
+@@ -47,7 +47,4 @@
+     ],
+     copts = ["--std=c++20"],
+     visibility = ["//visibility:public"],
+-    defines = [
+-        "REFLECT_CPP_C_ARRAYS_OR_INHERITANCE",
+-    ],
+ )
