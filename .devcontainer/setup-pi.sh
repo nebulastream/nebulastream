@@ -18,9 +18,9 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 checkout="$script_dir/pi"
 repository="${PI_SETUP_REPOSITORY:-https://github.com/Artraxon/pi-setup.git}"
 branch="${PI_SETUP_BRANCH:-main}"
-# Match this image's pinned Pi 1.10.0 instead of pulling version-specific patches
+# Match this image's pinned Pi 1.11.0 instead of pulling version-specific patches
 # for a newer upstream Pi release during workspace creation.
-revision="${PI_SETUP_COMMIT:-317e6494cba518e5e282fd0a35d0cfd610888f03}"
+revision="${PI_SETUP_COMMIT:-83bb60d48ee5b53a6aa8858aa13502490097e7bd}"
 if [[ ! "$revision" =~ ^[0-9a-f]{40}$ ]]; then
     echo 'PI_SETUP_COMMIT must be a full Git commit hash.' >&2
     exit 1
