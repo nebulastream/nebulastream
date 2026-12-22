@@ -29,6 +29,36 @@ sh_binary(
     srcs = ["//bazel:coverage.sh"],
 )
 
+# clang-tidy (bazel/tools/tidy.py): bazel run //:tidy -- [--diff [BASE]] [--fix] [-- <bazel build flags>].
+sh_binary(
+    name = "tidy",
+    srcs = ["//bazel/tidy:tidy.sh"],
+)
+
+# compile_commands.json for clangd (bazel/tools/compile_commands.py): bazel run //:compile_commands -- [<targets>]
+# [-- <bazel flags>].
+sh_binary(
+    name = "compile_commands",
+    srcs = ["//bazel:compile_commands.sh"],
+)
+
+# scripts/format.sh with the tools of the build: bazel run //:format (check), bazel run //:format -- -i (fix).
+sh_binary(
+    name = "format",
+    srcs = ["//bazel:format.sh"],
+    data = [
+        "//bazel:clang-format",
+        "@rules_python//python/bin:python",
+        "//bazel:rustfmt",
+        "//bazel:rustfmt_bin",
+    ],
+    env = {
+        "FORMAT_CLANG_FORMAT": "$(rlocationpath //bazel:clang-format)",
+        "FORMAT_PYTHON": "$(rlocationpath @rules_python//python/bin:python)",
+        "FORMAT_RUSTFMT": "$(rlocationpath //bazel:rustfmt_bin)",
+    },
+)
+
 # Checks the Docker identities that the library derives for every bats suite (CMakeLists.txt, add_e2e_test).
 nes_bats_test(
     name = "bats-lib-test",
@@ -46,6 +76,9 @@ nes_bats_test(
         "//nes-systests/systest:remote-test/create_compose.sh",
     ],
 )
+
+# clang-tidy's configuration (bazel/tidy).
+exports_files([".clang-tidy"])
 
 
 # The uv workspace of the connection tests' runner (bazel/conn_test.bzl): `uv run` in the runner container reads them.
