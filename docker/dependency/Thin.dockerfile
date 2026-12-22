@@ -63,7 +63,7 @@ RUN curl -fsSL https://omp.sh/install | PI_INSTALL_DIR=/usr/local/bin sh -s -- -
 # -- Install Codex and Pi coding agents ------------------------------------
 COPY --from=node-runtime /usr/local/ /usr/local/
 ARG CODEX_VERSION=0.163.0
-ARG PI_VERSION=1.10.0
+ARG PI_VERSION=1.11.0
 RUN npm install -g --ignore-scripts \
         @openai/codex@${CODEX_VERSION} \
         @earendil-works/pi-coding-agent@${PI_VERSION} && \
