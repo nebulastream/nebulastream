@@ -101,7 +101,7 @@ struct TestConfig
     size_t numRequiredBuffers{};
     uint64_t sizeOfRawBuffers{};
     uint64_t sizeOfFormattedBuffers{};
-    InputFormatterDescriptor parserConfig;
+    InputFormatterDescriptor inputFormatterConfig;
     std::vector<TestDataTypes> testSchema;
     const MemoryLayoutType memoryLayoutType;
     /// Each workerThread(vector) can produce multiple buffers(vector) with multiple tuples(vector<TupleSchemaTemplate>)
@@ -185,7 +185,7 @@ void waitForSource(const std::vector<TupleBuffer>& resultBuffers, size_t numExpe
 bool compareFiles(const std::filesystem::path& file1, const std::filesystem::path& file2);
 
 std::shared_ptr<CompiledExecutablePipelineStage> createInputFormatter(
-    const InputFormatterDescriptor& parserConfiguration,
+    const InputFormatterDescriptor& inputFormatterDescriptor,
     const Schema<UnqualifiedUnboundField, Ordered>& schema,
     MemoryLayoutType memoryLayoutType,
     size_t sizeOfFormattedBuffers,
@@ -514,7 +514,7 @@ template <typename TupleSchemaTemplate>
 std::vector<TestPipelineTask> createTasks(const TestHandle<TupleSchemaTemplate>& testHandle)
 {
     auto inputFormatter = createInputFormatter(
-        testHandle.testConfig.parserConfig,
+        testHandle.testConfig.inputFormatterConfig,
         testHandle.schema,
         testHandle.memoryLayoutType,
         testHandle.formattedBufferManager->getBufferSize(),

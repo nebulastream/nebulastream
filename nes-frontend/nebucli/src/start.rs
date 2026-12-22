@@ -131,7 +131,7 @@ struct PhysicalSource {
     #[serde(default)]
     source_config: serde_yaml::Value,
     #[serde(default)]
-    parser_config: serde_yaml::Value,
+    input_formatter_config: serde_yaml::Value,
 }
 
 #[derive(Deserialize)]
@@ -146,7 +146,7 @@ struct Sink {
     #[serde(default)]
     config: serde_yaml::Value,
     #[serde(default)]
-    parser_config: serde_yaml::Value,
+    output_formatter_config: serde_yaml::Value,
 }
 
 /// An ML model definition.
@@ -316,13 +316,13 @@ impl Setup {
             let context = || format!("physical source for {}", physical_source.logical_source);
             let source_config =
                 flatten_cfg(&physical_source.source_config, "").with_context(context)?;
-            let parser_config =
-                flatten_cfg(&physical_source.parser_config, "").with_context(context)?;
+            let input_formatter_config =
+                flatten_cfg(&physical_source.input_formatter_config, "").with_context(context)?;
             let resolved = coordinator_bridge::resolve_setup_source(
                 &source_type,
                 &physical_source.host_addr.to_string(),
                 &source_config.to_string(),
-                &parser_config.to_string(),
+                &input_formatter_config.to_string(),
             )
             .map_err(coded)
             .with_context(context)?;
@@ -332,7 +332,7 @@ impl Setup {
                     host_addr: physical_source.host_addr,
                     source_type: Identifier::parse(&source_type)?,
                     source_config: serde_json::from_str(&resolved.source_config)?,
-                    parser_config: serde_json::from_str(&resolved.parser_config)?,
+                    input_formatter_config: serde_json::from_str(&resolved.input_formatter_config)?,
                     if_not_exists: true,
                 },
             ));
@@ -348,12 +348,13 @@ impl Setup {
             let sink_type = sql_identifier(&sink.sink_type);
             let context = || format!("sink {name}");
             let sink_config = flatten_cfg(&sink.config, "").with_context(context)?;
-            let parser_config = flatten_cfg(&sink.parser_config, "").with_context(context)?;
+            let output_formatter_config =
+                flatten_cfg(&sink.output_formatter_config, "").with_context(context)?;
             let config = coordinator_bridge::resolve_setup_sink(
                 &sink_type,
                 &sink.host_addr.to_string(),
                 &sink_config.to_string(),
-                &parser_config.to_string(),
+                &output_formatter_config.to_string(),
             )
             .map_err(coded)
             .with_context(context)?;
