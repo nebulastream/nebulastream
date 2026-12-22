@@ -63,11 +63,17 @@ impl Cell {
     }
 
     fn text(&self) -> Cow<'_, str> {
-        match (&self.text, &self.value) {
-            (Some(text), _) | (None, Value::String(text)) => Cow::Borrowed(text),
-            (None, Value::Null) => Cow::Borrowed(""),
-            (None, value) => Cow::Owned(value.to_string()),
-        }
+        self.text
+            .as_deref()
+            .map_or_else(|| value_text(&self.value), Cow::Borrowed)
+    }
+}
+
+fn value_text(value: &Value) -> Cow<'_, str> {
+    match value {
+        Value::String(text) => Cow::Borrowed(text),
+        Value::Null => Cow::Borrowed(""),
+        value => Cow::Owned(value.to_string()),
     }
 }
 
@@ -131,13 +137,55 @@ impl Serialize for ResultTable {
 
 impl fmt::Display for ResultTable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let texts: Vec<Vec<Cow<'_, str>>> = self
-            .rows
+        TextTable {
+            headers: self
+                .columns
+                .iter()
+                .map(|column| column.name.as_str())
+                .collect(),
+            rows: self
+                .rows
+                .iter()
+                .map(|row| row.iter().map(Cell::text).collect())
+                .collect(),
+        }
+        .fmt(f)
+    }
+}
+
+/// A fixed-width table for local results and HTTP replies.
+pub struct TextTable<'a> {
+    headers: Vec<&'a str>,
+    rows: Vec<Vec<Cow<'a, str>>>,
+}
+
+impl<'a> TextTable<'a> {
+    /// Uses the supplied header order even if the JSON decoder sorted the keys.
+    /// For example, headers `["name", "id"]` and row `{"id":7,"name":"W1"}` print `W1` before `7`.
+    /// Missing and null values both appear as empty cells.
+    pub fn from_json(
+        headers: impl IntoIterator<Item = &'a str>,
+        rows: &'a [serde_json::Map<String, Value>],
+    ) -> Self {
+        let headers: Vec<_> = headers.into_iter().collect();
+        let rows = rows
             .iter()
-            .map(|row| row.iter().map(Cell::text).collect())
+            .map(|row| {
+                headers
+                    .iter()
+                    .map(|&name| value_text(row.get(name).unwrap_or(&Value::Null)))
+                    .collect()
+            })
             .collect();
+        Self { headers, rows }
+    }
+}
+
+impl fmt::Display for TextTable<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // Line breaks at the end of a cell would print as empty lines at the bottom of its row.
-        let rows: Vec<Vec<Vec<&str>>> = texts
+        let rows: Vec<Vec<Vec<&str>>> = self
+            .rows
             .iter()
             .map(|row| {
                 row.iter()
@@ -148,9 +196,9 @@ impl fmt::Display for ResultTable {
 
         // Counting characters, not bytes, keeps multibyte UTF-8 content aligned with the borders.
         let mut widths: Vec<usize> = self
-            .columns
+            .headers
             .iter()
-            .map(|column| column.name.chars().count())
+            .map(|name| name.chars().count())
             .collect();
         for row in &rows {
             for (width, lines) in widths.iter_mut().zip(row) {
@@ -165,7 +213,7 @@ impl fmt::Display for ResultTable {
             .map(|w| format!("+{}", "-".repeat(w + 2)))
             .collect::<String>()
             + "+";
-        let line = |cells: Vec<&str>| -> String {
+        let line = |cells: &[&str]| -> String {
             cells
                 .iter()
                 .zip(&widths)
@@ -173,15 +221,15 @@ impl fmt::Display for ResultTable {
                 .collect()
         };
 
-        let headers = self.columns.iter().map(|column| column.name.as_str());
-        writeln!(f, "{border}\n|{}\n{border}", line(headers.collect()))?;
+        writeln!(f, "{border}\n|{}\n{border}", line(&self.headers))?;
         for row in &rows {
             let height = row.iter().map(Vec::len).max().unwrap_or(0).max(1);
             for index in 0..height {
-                let cells = row
+                let cells: Vec<_> = row
                     .iter()
-                    .map(|lines| lines.get(index).copied().unwrap_or_default());
-                writeln!(f, "|{}", line(cells.collect()))?;
+                    .map(|lines| lines.get(index).copied().unwrap_or_default())
+                    .collect();
+                writeln!(f, "|{}", line(&cells))?;
             }
         }
         write!(f, "{border}")

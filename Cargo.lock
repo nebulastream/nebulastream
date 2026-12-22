@@ -1731,11 +1731,13 @@ dependencies = [
  "coordinator_bridge",
  "futures",
  "model",
+ "nes_client",
  "proptest",
  "request_handler",
  "serde",
  "serde_json",
  "serde_yaml",
+ "tempfile",
  "tokio",
  "tracing",
 ]

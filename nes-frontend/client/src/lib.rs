@@ -15,9 +15,26 @@
 //! Submit SQL statements to a running `nes-coordinator`.
 
 use reqwest::StatusCode;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::str::FromStr;
 use url::Url;
+
+/// A coordinator address with the `http` scheme.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CoordinatorUrl(Url);
+
+impl FromStr for CoordinatorUrl {
+    type Err = Error;
+
+    fn from_str(value: &str) -> Result<Self, Error> {
+        let url = Url::parse(value).map_err(|e| Error::InvalidUrl(e.to_string()))?;
+        if url.scheme() != "http" {
+            return Err(Error::InvalidUrl("expected an http:// URL".into()));
+        }
+        Ok(Self(url))
+    }
+}
 
 pub struct Client {
     http: reqwest::Client,
@@ -25,14 +42,14 @@ pub struct Client {
 }
 
 /// The order of `columns` determines the display order, even when `rows` is empty.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct ResultTable {
     pub command: String,
     pub columns: Vec<Column>,
     pub rows: Vec<Map<String, Value>>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Column {
     pub name: String,
 }
@@ -41,15 +58,15 @@ pub struct Column {
 pub enum Error {
     #[error("invalid coordinator URL: {0}")]
     InvalidUrl(String),
-    #[error("coordinator request failed: {0}")]
+    #[error("coordinator request failed")]
     Transport(#[from] reqwest::Error),
-    #[error("{status}: {msg}")]
+    #[error("{status}{suffix}: {msg}", suffix = .code.map_or_else(String::new, |code| format!(" (NES {code})")))]
     Server {
         status: StatusCode,
         code: Option<u16>,
         msg: String,
     },
-    #[error("invalid coordinator response ({status}): {source}")]
+    #[error("invalid coordinator response ({status})")]
     InvalidResponse {
         status: StatusCode,
         source: serde_json::Error,
@@ -58,7 +75,8 @@ pub enum Error {
 
 #[derive(Deserialize)]
 struct ServerError {
-    // The HTTP router can reject a request before the coordinator assigns a NES code.
+    // The HTTP router can reject a request before the coordinator assigns an NES code.
+    // For example, an oversized request gets HTTP 413 with only a message.
     code: Option<u16>,
     msg: String,
 }
@@ -66,17 +84,18 @@ struct ServerError {
 impl Client {
     /// Validates the address without contacting the coordinator.
     pub fn new(url: &str) -> Result<Self, Error> {
+        Self::from_url(url.parse()?)
+    }
+
+    /// Keeps any path prefix, e.g. `http://host/api/` becomes `http://host/api/sql`.
+    pub fn from_url(CoordinatorUrl(mut endpoint): CoordinatorUrl) -> Result<Self, Error> {
         const SQL_ROUTE: &str = "sql";
-        let mut endpoint = Url::parse(url).map_err(|e| Error::InvalidUrl(e.to_string()))?;
-        if endpoint.scheme() != "http" {
-            return Err(Error::InvalidUrl("expected an http:// URL".into()));
-        }
         endpoint.set_path(&format!(
             "{}/{SQL_ROUTE}",
             endpoint.path().trim_end_matches('/')
         ));
 
-        // Keep retries disabled until we decide which layer should own the retry policy.
+        // If the reply gets lost, a retry of the same SELECT could start a second query.
         let http = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
@@ -84,14 +103,17 @@ impl Client {
         Ok(Self { http, endpoint })
     }
 
-    pub async fn submit(&self, sql: &str) -> Result<ResultTable, Error> {
-        let response = self
-            .http
+    fn sql_request(&self, sql: &str) -> reqwest::RequestBuilder {
+        self.http
             .post(self.endpoint.clone())
             .header(reqwest::header::CONTENT_TYPE, "text/plain")
             .body(sql.to_owned())
-            .send()
-            .await?;
+    }
+
+    /// Sends one statement and returns the coordinator's reply.
+    /// A successful submission can report `Pending` while the worker starts the query.
+    pub async fn submit(&self, sql: &str) -> Result<ResultTable, Error> {
+        let response = self.sql_request(sql).send().await?;
         let status = response.status();
         let body = response.bytes().await?;
         decode_response(status, &body)
@@ -111,6 +133,20 @@ fn decode_response(status: StatusCode, body: &[u8]) -> Result<ResultTable, Error
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn posts_plain_sql_under_the_coordinator_base_path() {
+        let client = Client::new("http://coordinator:7373/api/").unwrap();
+        let sql = "SELECT '温度;°C'";
+        let request = client.sql_request(sql).build().unwrap();
+        assert_eq!(request.method(), reqwest::Method::POST);
+        assert_eq!(request.url().as_str(), "http://coordinator:7373/api/sql");
+        assert_eq!(
+            request.headers()[reqwest::header::CONTENT_TYPE],
+            "text/plain"
+        );
+        assert_eq!(request.body().unwrap().as_bytes(), Some(sql.as_bytes()));
+    }
 
     #[test]
     fn column_order_is_independent_of_rows() {

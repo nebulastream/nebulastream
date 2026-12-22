@@ -21,6 +21,7 @@ crate-type = ["staticlib", "lib"]
 [lints]
 
 [dependencies]
+nes_client.workspace = true
 coordinator_bridge.workspace = true
 request_handler.workspace = true
 model.workspace = true
@@ -35,3 +36,4 @@ tracing.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+tempfile.workspace = true
