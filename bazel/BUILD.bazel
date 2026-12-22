@@ -278,6 +278,14 @@ exports_files([
     "bats_lib_linked.bash",
 ])
 
+# The merger of a test's coverage (.bazelrc: --coverage_output_generator): Bazel's, with the sources of the headers of
+# libraries with strip_include_prefix (lcov_merger.sh).
+sh_binary(
+    name = "lcov_merger",
+    srcs = ["lcov_merger.sh"],
+    data = ["@bazel_tools//tools/test:lcov_merger"],
+)
+
 # Files and lines for the stack traces of a log (split DWARF, .bazelrc): bazel run //bazel:symbolize -- <log>.
 sh_binary(
     name = "symbolize",
