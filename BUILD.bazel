@@ -29,6 +29,12 @@ sh_binary(
     srcs = ["//bazel:coverage.sh"],
 )
 
+# The test plan (bazel/ci/test_plan.yaml, bazel/tools/ci.py): bazel run //:ci -- <profile> [-- <bazel test flags>].
+sh_binary(
+    name = "ci",
+    srcs = ["//bazel/ci:ci.sh"],
+)
+
 # clang-tidy (bazel/tools/tidy.py): bazel run //:tidy -- [--diff [BASE]] [--fix] [-- <bazel build flags>].
 sh_binary(
     name = "tidy",
