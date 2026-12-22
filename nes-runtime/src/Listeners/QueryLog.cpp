@@ -14,6 +14,7 @@
 
 #include <Listeners/QueryLog.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <optional>
 #include <ostream>
@@ -178,5 +179,23 @@ std::vector<LocalQueryStatusSnapshot> QueryLog::getStatus() const
         summaries.emplace_back(getQueryStatusImpl(queryStatusLogLocked, id).value());
     }
     return summaries;
+}
+
+QueryLog::QueryStatusLog
+QueryLog::getQueryChangesBetween(const std::chrono::system_clock::time_point after, const std::chrono::system_clock::time_point until) const
+{
+    QueryStatusLog changes;
+    const auto log = queryStatusLog.rlock();
+    for (const auto& [queryId, queryChanges] : *log)
+    {
+        /// The changes of a query are sorted by timestamp, so the window is one contiguous range.
+        const auto first = std::ranges::lower_bound(queryChanges, after, {}, &QueryStatusChange::timestamp);
+        const auto last = std::ranges::lower_bound(queryChanges, until, {}, &QueryStatusChange::timestamp);
+        if (first != last)
+        {
+            changes.emplace(queryId, Log(first, last));
+        }
+    }
+    return changes;
 }
 }
