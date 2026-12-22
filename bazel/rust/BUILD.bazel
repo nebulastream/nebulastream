@@ -1,0 +1,143 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Rust toolchains that Bazel selects before the toolchains of rules_rust (MODULE.bazel), with the tools of the nightly that
+# rules_rust downloads; only the standard library and its flags differ:
+# - a sanitized standard library, built from source (bazel/rust_std.bzl), under --config=asan and --config=tsan
+#   (//bazel:sanitizer);
+# - for coverage (bazel coverage), the prebuilt standard library without profiler_builtins (below).
+# Each for every pair of machine that runs rustc (x86_64, aarch64: bazel/platforms) and target.
+
+load("@rules_rust//rust:toolchain.bzl", "rust_stdlib_filegroup")
+load("//bazel:rust_std.bzl", "rust_std", "std_without_profiler")
+load(":toolchains.bzl", "ARCHITECTURES", "MANUAL", "MOLD", "RUSTC_LIBRARIES", "UNWIND", "constraints", "nes_rust_toolchain", "tools")
+
+[
+    config_setting(
+        name = "sanitizer_" + sanitizer,
+        flag_values = {"//bazel:sanitizer": sanitizer},
+    )
+    for sanitizer in [
+        "address",
+        "thread",
+    ]
+]
+
+[
+    (
+        rust_std(
+            name = "std_%s_%s_%s" % (sanitizer, host, target),
+            tags = MANUAL,
+            cargo = tools(host, target) + ":cargo",
+            # The action runs the host's rustc.
+            exec_compatible_with = constraints(host),
+            host_std = tools(host, host) + ":rust_std-%s-unknown-linux-gnu" % host,
+            host_triple = host + "-unknown-linux-gnu",
+            mold = MOLD[host],
+            rust_lld = tools(host, target) + ":rust-lld",
+            rust_src = "@rust_src//:library",
+            rustc = tools(host, target) + ":rustc",
+            rustc_files = tools(host, target) + ":rustc_lib",
+            rustflags = ["-Zsanitizer=" + sanitizer],
+            target_compatible_with = constraints(target),
+            target_triple = target + "-unknown-linux-gnu",
+            unwind = UNWIND[host],
+        ),
+        rust_stdlib_filegroup(
+            name = "rust_std_%s_%s_%s" % (sanitizer, host, target),
+            tags = MANUAL,
+            srcs = [":std_%s_%s_%s" % (sanitizer, host, target)],
+        ),
+        nes_rust_toolchain(
+            name = "rust_toolchain_%s_%s_%s" % (sanitizer, host, target),
+            tags = MANUAL,
+            # The C++ link (--linkopt=-fsanitize=..., .bazelrc) brings clang's sanitizer runtime: rustc does not link
+            # its own (a second copy, duplicate symbols), and its std from source has none.
+            extra_rustc_flags = [
+                "-Zsanitizer=" + sanitizer,
+                "-Zexternal-clangrt",
+            ],
+            host = host,
+            rust_std = ":rust_std_%s_%s_%s" % (sanitizer, host, target),
+            rustc_lib = RUSTC_LIBRARIES[host],
+            target = target,
+        ),
+        toolchain(
+            name = "rust_%s_%s_%s" % (sanitizer, host, target),
+            exec_compatible_with = constraints(host),
+            target_compatible_with = constraints(target),
+            target_settings = [
+                ":sanitizer_" + sanitizer,
+                "@rules_rust//rust/toolchain/channel:nightly",
+            ],
+            toolchain = ":rust_toolchain_%s_%s_%s" % (sanitizer, host, target),
+            toolchain_type = "@rules_rust//rust:toolchain",
+        ),
+    )
+    for sanitizer in [
+        "address",
+        "thread",
+    ]
+    for host in ARCHITECTURES
+    for target in ARCHITECTURES
+]
+
+# Coverage: rules_rust links every crate of the standard library into the C++ binaries that use Rust, profiler_builtins
+# too: Rust's copy of LLVM's profile runtime, of rustc's LLVM. Under clang's coverage (-fprofile-instr-generate), its
+# __llvm_profile_* would win over clang's runtime and misread clang's profile data at exit (SIGSEGV). The coverage of the
+# CI is the C++ code's only (no -Cinstrument-coverage), so this toolchain has no profiler_builtins.
+config_setting(
+    name = "coverage",
+    values = {"collect_code_coverage": "true"},
+)
+
+config_setting(
+    name = "sanitizer_none",
+    flag_values = {"//bazel:sanitizer": "none"},
+)
+
+[
+    (
+        std_without_profiler(
+            name = "std_without_profiler_%s_%s" % (host, target),
+            tags = MANUAL,
+            srcs = [tools(host, target) + ":rust_std-%s-unknown-linux-gnu" % target],
+        ),
+        rust_stdlib_filegroup(
+            name = "rust_std_coverage_%s_%s" % (host, target),
+            tags = MANUAL,
+            srcs = [":std_without_profiler_%s_%s" % (host, target)],
+        ),
+        nes_rust_toolchain(
+            name = "rust_toolchain_coverage_%s_%s" % (host, target),
+            tags = MANUAL,
+            host = host,
+            rust_std = ":rust_std_coverage_%s_%s" % (host, target),
+            rustc_lib = tools(host, target) + ":rustc_lib",
+            target = target,
+        ),
+        toolchain(
+            name = "rust_coverage_%s_%s" % (host, target),
+            exec_compatible_with = constraints(host),
+            target_compatible_with = constraints(target),
+            target_settings = [
+                ":coverage",
+                ":sanitizer_none",
+                "@rules_rust//rust/toolchain/channel:nightly",
+            ],
+            toolchain = ":rust_toolchain_coverage_%s_%s" % (host, target),
+            toolchain_type = "@rules_rust//rust:toolchain",
+        ),
+    )
+    for host in ARCHITECTURES
+    for target in ARCHITECTURES
+]

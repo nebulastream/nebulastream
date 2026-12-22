@@ -1,0 +1,11 @@
+--- a/llvm/include/llvm/IR/CFG.h	2026-12-03 08:19:09.844539896 +0000
++++ b/llvm/include/llvm/IR/CFG.h	2026-12-03 08:19:09.874857641 +0000
+@@ -180,6 +180,8 @@
+   };
+ 
+ public:
++  // A singular iterator: C++20 forward iterators are default constructible (libstdc++ 15 checks it in C++23).
++  SuccIterator() : Inst(nullptr), Idx(0) {}
+   // begin iterator
+   explicit inline SuccIterator(InstructionT *Inst) : Inst(Inst), Idx(0) {}
+   // end iterator

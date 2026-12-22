@@ -1,0 +1,23 @@
+Includes that rapidcheck's headers rely on transitively: libc++ in C++23 mode does not pull them in.
+
+diff -ru a/include/rapidcheck/Gen.hpp b/include/rapidcheck/Gen.hpp
+--- a/include/rapidcheck/Gen.hpp	2026-12-03 18:34:17.168536156 +0000
++++ b/include/rapidcheck/Gen.hpp	2026-12-03 18:34:17.183876496 +0000
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <cassert>
++#include <exception>
+ 
+ #include "rapidcheck/detail/Any.h"
+ #include "rapidcheck/detail/ImplicitParam.h"
+diff -ru a/include/rapidcheck/detail/Serialization.hpp b/include/rapidcheck/detail/Serialization.hpp
+--- a/include/rapidcheck/detail/Serialization.hpp	2026-12-03 18:34:17.176039715 +0000
++++ b/include/rapidcheck/detail/Serialization.hpp	2026-12-03 18:34:17.187907447 +0000
+@@ -1,5 +1,6 @@
+ #include "Serialization.h"
+ 
++#include <algorithm>
+ #include <cstdint>
+ #include <limits>
+ 
