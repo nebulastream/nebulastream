@@ -1731,6 +1731,7 @@ dependencies = [
  "coordinator_bridge",
  "futures",
  "model",
+ "proptest",
  "request_handler",
  "serde",
  "serde_json",

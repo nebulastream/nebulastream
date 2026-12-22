@@ -12,6 +12,8 @@
     limitations under the License.
 */
 mod start;
+#[cfg(test)]
+mod statement_splitter;
 
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand};
