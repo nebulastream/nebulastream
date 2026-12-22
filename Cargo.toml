@@ -28,6 +28,7 @@ members = [
     "nes-coordinator/http-api",
     "nes-coordinator/bridge",
     "nes-coordinator/server",
+    "nes-frontend/client",
     "nes-frontend/nebucli",
 ]
 # The bridge, the server and nebucli link against C++ libraries, so they only build through CMake.
@@ -42,6 +43,7 @@ default-members = [
     "nes-coordinator/request-handler",
     "nes-coordinator/simulation",
     "nes-coordinator/http-api",
+    "nes-frontend/client",
 ]
 
 [workspace.package]
@@ -87,6 +89,7 @@ madsim = { version = "0.2.34", features = ["macros"] }
 pin-project = "1.1.10"
 proptest = "1.5"
 prost = "0.13"
+reqwest = { version = "0.12.24", default-features = false }
 # sea-orm 1.1.10 and later need sqlx 0.8.4 or later, and the sqlx fork below is based on 0.8.2.
 # sea-orm-macros must also stay at 1.1.9 in Cargo.lock,
 # because a plain `cargo update` moves it and sea-orm-migration 1.1.9 then fails to compile.
