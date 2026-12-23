@@ -27,6 +27,7 @@ use model::database::Database;
 use model::worker;
 use std::sync::Arc;
 use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 use tracing::{Instrument, info, info_span, warn};
 
 mod buggify;
@@ -43,7 +44,7 @@ mod worker_loop;
 
 pub use version::get_worker_versions;
 
-/// Runs one loop per managed worker until the caller drops the sender of `intent_rx`.
+/// Runs one loop per managed worker until the supervisor requests shutdown.
 ///
 /// Every worker runs in this process if `launcher` is set, and the loops reach it over gRPC otherwise.
 /// `intent_rx` signals that the catalog may have changed.
@@ -54,6 +55,7 @@ pub async fn run(
     mut intent_rx: watch::Receiver<()>,
     state_tx: watch::Sender<()>,
     launcher: Option<Arc<dyn EmbeddedWorkerLauncher>>,
+    shutdown: CancellationToken,
 ) {
     info!("starting");
     // Two loops for the same worker could issue conflicting commands.
@@ -61,15 +63,15 @@ pub async fn run(
     let mut poll = tokio::time::interval(POLL_INTERVAL);
     loop {
         tokio::select! {
-            change = intent_rx.changed() => if change.is_err() { break; },
+            biased;
+            () = shutdown.cancelled() => break,
             Some((name, result)) = loops.join_next() => {
-                if result.is_err() {
-                    warn!(worker = %name, "worker loop cancelled");
-                }
+                result.unwrap_or_else(|_| panic!("worker loop for {name} cancelled before shutdown"));
                 // The last scan may have skipped a new registration while the old loop was stopping.
                 intent_rx.mark_changed();
                 continue;
             }
+            Ok(()) = intent_rx.changed() => {}
             _ = poll.tick() => {}
         }
         let workers = worker::Entity::get_managed(&db)
@@ -89,7 +91,8 @@ pub async fn run(
                         db.clone(),
                         state_tx.clone(),
                     );
-                    task.run(intent_rx.clone()).instrument(span)
+                    task.run(intent_rx.clone(), shutdown.clone())
+                        .instrument(span)
                 });
             } else if let Some(addr) = worker.host_addr {
                 loops.spawn_if_absent(worker.name, |name| {
@@ -102,7 +105,8 @@ pub async fn run(
                         db.clone(),
                         state_tx.clone(),
                     );
-                    task.run(intent_rx.clone()).instrument(span)
+                    task.run(intent_rx.clone(), shutdown.clone())
+                        .instrument(span)
                 });
             } else {
                 warn!(worker = %worker.name, "remote worker has no control address");

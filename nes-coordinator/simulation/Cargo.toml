@@ -19,12 +19,10 @@ publish = false
 [dev-dependencies]
 model = { workspace = true, features = ["testing"] }
 controller.workspace = true
-coordinator.workspace = true
-request_handler.workspace = true
+coordinator = { workspace = true, features = ["testing"] }
 tokio = { version = "0.2", package = "madsim-tokio", features = ["rt", "rt-multi-thread", "sync", "macros", "time"] }
 tonic = { version = "0.5.1", package = "madsim-tonic" }
 tokio-real.workspace = true
-async-channel.workspace = true
 ahash.workspace = true
 anyhow.workspace = true
 futures.workspace = true

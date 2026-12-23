@@ -20,13 +20,13 @@ workspace = true
 
 [dependencies]
 model.workspace = true
-request_handler.workspace = true
+coordinator.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-async-channel.workspace = true
+coordinator = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true

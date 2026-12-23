@@ -13,6 +13,8 @@
 */
 
 use anyhow::{Result, anyhow, bail};
+use futures::future::{BoxFuture, Shared};
+use futures::{FutureExt, TryFutureExt};
 use model::error::{CodedError, ErrorCode};
 use model::identifier::QueryId;
 use model::query::query_state::QueryState;
@@ -20,8 +22,11 @@ use model::query::{GetQuery, QueryWithFragments, StopQuery};
 use model::request::Request;
 use model::statement::{ParsedStatement, Statement, StatementResult, Until, Wait, Watched};
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 use thiserror::Error;
+use tokio::sync::mpsc;
+use tokio::task::JoinError;
 
 /// A query that stopped or failed while the caller waited for it to run or to complete.
 #[derive(Error, Debug)]
@@ -31,10 +36,11 @@ pub struct EarlyTermination {
     pub expected: QueryState,
 }
 
-/// The timeout of a wait passed before its condition held.
-/// It holds the rows of the last read, so the caller can report their state or stop the queries.
-/// A wait returns it with the code `QueryWaitTimeout`, and its message lists the queries that have not reached the condition:
-/// `query 5 did not reach Running within 15s (state Pending)`, `queries 3, 7 did not terminate within 50ms`.
+/// The wait expired before the queries reached the requested state.
+///
+/// The last read lets the caller report the query states or stop the queries.
+/// The error code is `QueryWaitTimeout`.
+/// For example, `query 5 did not reach Running within 15s (state Pending)`.
 #[derive(Error, Debug)]
 pub struct WaitTimeout {
     pub rows: Vec<QueryWithFragments>,
@@ -43,7 +49,7 @@ pub struct WaitTimeout {
 }
 
 impl WaitTimeout {
-    /// Fails with this error when the wait expired.
+    /// Converts an expired watch into a [`WaitTimeout`] with the last observed rows.
     pub fn check(
         Wait { until, timeout }: Wait,
         Watched { rows, expired }: Watched,
@@ -94,25 +100,23 @@ impl fmt::Display for WaitTimeout {
 }
 
 /// The coordinator's API for code in the same process.
-/// Each clone keeps the request channel open.
+/// Each clone keeps the coordinator running.
 ///
 /// ```ignore
-/// let (sender, receiver) = async_channel::bounded(1024);
-/// tokio::spawn(coordinator::run(db, Some(planner), launcher, receiver));
-/// let client = Client::new(sender);
+/// let coordinator = coordinator::start(config).await?;
 ///
-/// let StatementResult::Workers(workers) = client.send(Statement::Sql("SHOW WORKERS".into())).await? else {
+/// let StatementResult::Workers(workers) = coordinator.send(Statement::Sql("SHOW WORKERS".into())).await? else {
 ///     bail!("SHOW WORKERS returned another result");
 /// };
-/// let created = client.create("SELECT value FROM demo INTO result".into()).await?;
-/// let completed = client.await_completed(vec![created.query.id], Some(Duration::from_secs(30))).await?;
+/// let created = coordinator.create("SELECT value FROM demo INTO result".into()).await?;
+/// let completed = coordinator.await_completed(vec![created.query.id], Some(Duration::from_secs(30))).await?;
 /// ```
 ///
-/// The coordinator applies the SQL and typed statements of all clients one after another, each in one catalog transaction.
+/// The coordinator executes SQL and typed statements in queue order, each in one catalog transaction.
 /// A failed statement leaves the catalog unchanged.
-/// The reply shows the catalog after the statement, before any worker has acted on it:
-/// a created query is `Pending`, and a stopped query is usually still `Running`.
-/// The `await_*` methods wait for the state in the reports of the workers.
+/// A successful write reports the catalog state at commit time.
+/// A new query is `Pending`, and a query may still be `Running` after a stop request.
+/// The `await_*` methods wait for the workers to report their state.
 ///
 /// [`Statement::Sql`] takes exactly one of the statements below, with or without a `;` at its end.
 /// The right column is the [`StatementResult`] variant of the reply.
@@ -151,13 +155,14 @@ impl fmt::Display for WaitTimeout {
 /// ```
 ///
 /// Every `CREATE` accepts `IF NOT EXISTS` directly after the kind of entry, as in `CREATE SINK IF NOT EXISTS result ...`.
-/// It then returns an existing entry and does not fail.
+/// With `IF NOT EXISTS`, a duplicate returns the existing entry.
+/// `CREATE WORKER` still fails while a worker with that name is being removed.
 /// A filter compares one attribute with a constant.
 /// Filter physical sources by `ID`, queries by `ID` or `NAME`, and all other entries (including workers) by `NAME`.
 /// The `WHERE` of a `SHOW` is optional.
 /// `DROP` and `STOP` take a filter or `ALL`, and return the entries that matched, which can be none.
 /// `DROP WORKER` always needs the filter.
-/// Worker names are case-sensitive, so `CREATE WORKER edge` registers `edge`.
+/// Worker names are case-sensitive, so `CREATE WORKER "worker-1"` registers `worker-1`.
 /// The catalog stores other unquoted identifiers in upper case, so `demo` is `DEMO` in a reply and in the filters above.
 ///
 /// A `SELECT` without `CREATE QUERY` creates a query with a UUID as its name.
@@ -169,22 +174,44 @@ impl fmt::Display for WaitTimeout {
 /// A failed call's error chain holds a [`CodedError`] if the failure has a code, such as `InvalidQuerySyntax` for SQL that does not parse.
 /// A call fails with `coordinator shut down` when the coordinator no longer runs.
 #[derive(Clone)]
-pub struct Client(async_channel::Sender<Request>);
+pub struct Handle {
+    sender: mpsc::Sender<Request>,
+    completion: Shared<BoxFuture<'static, Result<(), Arc<JoinError>>>>,
+}
 
-impl Client {
-    pub const fn new(sender: async_channel::Sender<Request>) -> Self {
-        Self(sender)
+impl Handle {
+    pub(super) fn new(
+        sender: mpsc::Sender<Request>,
+        task: impl Future<Output = Result<(), JoinError>> + Send + 'static,
+    ) -> Self {
+        let completion = task.map_err(Arc::new).boxed().shared();
+        Self { sender, completion }
     }
 
+    /// Observes termination without keeping the coordinator running.
+    /// To wait for normal shutdown, obtain the future and drop every handle before awaiting it.
+    /// All observers receive the same error if the coordinator task panics or is cancelled.
+    ///
+    /// ```ignore
+    /// let stopped = coordinator.stopped();
+    /// drop(coordinator);
+    /// stopped.await?;
+    /// ```
+    pub fn stopped(&self) -> impl Future<Output = Result<()>> + Send + 'static + use<> {
+        self.completion.clone().map_err(anyhow::Error::new)
+    }
+
+    /// Waits for space if the request queue is full.
+    /// Once the statement is in the queue, dropping this future does not cancel its execution.
     pub async fn send(&self, statement: Statement) -> Result<StatementResult> {
         let (reply, request) = Request::new(statement);
         let shut_down = || anyhow!("coordinator shut down");
-        self.0.send(request).await.map_err(|_| shut_down())?;
+        self.sender.send(request).await.map_err(|_| shut_down())?;
         reply.await.map_err(|_| shut_down())?
     }
 
-    /// Waits on the matches of `read` at the time of handling, so a query created later is not part of the wait.
-    /// A passed timeout is not an error, and the reply has `expired` set.
+    /// The wait covers only the queries that match `read` when the handler first reads the catalog.
+    /// On timeout, the reply includes the last observed rows and sets `expired` to true.
     pub async fn watch(&self, read: GetQuery, wait: Wait) -> Result<Watched> {
         match self.send(Statement::Watch(read, wait)).await? {
             StatementResult::Watched(watched) => Ok(watched),
@@ -192,7 +219,7 @@ impl Client {
         }
     }
 
-    /// Fails when the SQL does not create a query, and the coordinator still applies the statement.
+    /// A valid statement that creates no query still takes effect before this call reports an error.
     pub async fn create(&self, sql: String) -> Result<QueryWithFragments> {
         match self.send(Statement::Sql(sql)).await? {
             StatementResult::CreatedQuery(created) => Ok(created),
@@ -210,7 +237,10 @@ impl Client {
         }
     }
 
-    /// Fails when a query does not exist, and otherwise with [`EarlyTermination`] or [`WaitTimeout`].
+    /// Waits until every query is running or has completed successfully.
+    /// A missing query is an error.
+    /// A stopped or failed query causes [`EarlyTermination`], even if the wait also expired.
+    /// Otherwise, an expired wait returns [`WaitTimeout`].
     pub async fn await_running(
         &self,
         ids: Vec<QueryId>,
@@ -220,7 +250,7 @@ impl Client {
             .await
     }
 
-    /// Fails when a query does not exist, and otherwise with [`EarlyTermination`] or [`WaitTimeout`].
+    /// Waits until every query has completed successfully, with the same errors as [`Self::await_running`].
     pub async fn await_completed(
         &self,
         ids: Vec<QueryId>,
@@ -230,9 +260,9 @@ impl Client {
             .await
     }
 
-    /// A stopped or failed query counts as terminated, for a caller that has stopped or dropped the queries.
-    /// A missing query, for example a dropped one, has no row and is not an error.
-    /// Fails with [`WaitTimeout`] when the timeout passes.
+    /// Stopped and failed queries count as terminated.
+    /// The reply omits missing queries so callers can wait after `DROP QUERY`.
+    /// Returns [`WaitTimeout`] if the wait expires.
     pub async fn await_terminated(
         &self,
         ids: Vec<QueryId>,

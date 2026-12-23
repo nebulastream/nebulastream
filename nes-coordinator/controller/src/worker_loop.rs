@@ -35,6 +35,7 @@ use tokio::sync::{OnceCell, watch};
 use tokio::time::{Instant, interval};
 use tokio_retry2::Retry;
 use tokio_retry2::strategy::FixedInterval;
+use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, warn};
 
 /// Keeps one worker and its fragments in line with the catalog.
@@ -77,9 +78,11 @@ impl<T: WorkerClient> WorkerLoop<T> {
         }
     }
 
-    /// Returns once the catalog-change sender is dropped, or once the worker's row is gone or records the worker as removed.
-    pub(crate) async fn run(mut self, intent_rx: watch::Receiver<()>) {
-        self.run_rounds(intent_rx).await;
+    /// The controller may start a new loop for the same worker name as soon as this loop returns.
+    pub(crate) async fn run(mut self, intent_rx: watch::Receiver<()>, shutdown: CancellationToken) {
+        shutdown
+            .run_until_cancelled(self.run_rounds(intent_rx))
+            .await;
         // A cancelled start can keep the catalog file locked until its task releases the database handle.
         self.in_flight.abort_and_join_all().await;
     }
@@ -88,14 +91,13 @@ impl<T: WorkerClient> WorkerLoop<T> {
         let mut poll = interval(self.poll_interval);
         loop {
             tokio::select! {
-                changed = intent_rx.changed() => if changed.is_err() { return; },
+                Ok(()) = intent_rx.changed() => {}
                 _ = poll.tick() => {}
                 Some(joined) = self.in_flight.join_next() => match joined {
                     (Call::Start(id), Ok(result)) => self.finalize_start(id, result).await,
                     // The next round that still finds the fragment listed repeats a failed stop.
                     // A round after every stop would repeat it without pause while the worker is still stopping the fragment.
                     (Call::Stop(_), Ok(_)) => continue,
-                    // Only a runtime that shuts down cancels a call, so the calls of a further round would end the same way.
                     (_, Err(Cancelled)) => return,
                 },
             }

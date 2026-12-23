@@ -22,6 +22,18 @@ workspace = true
 model.workspace = true
 controller.workspace = true
 request_handler.workspace = true
-async-channel.workspace = true
 tokio = { version = "0.2", package = "madsim-tokio", features = ["rt", "rt-multi-thread", "sync", "macros", "time"] }
+tokio-util.workspace = true
 tracing.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+futures.workspace = true
+
+[dev-dependencies]
+model = { workspace = true, features = ["testing"] }
+sea-orm.workspace = true
+proptest.workspace = true
+test-strategy.workspace = true
+
+[features]
+testing = []

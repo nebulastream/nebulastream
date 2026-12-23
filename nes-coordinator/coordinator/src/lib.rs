@@ -12,53 +12,64 @@
     limitations under the License.
 */
 
-//! The request handler records the desired state in the catalog.
-//! The controller updates the workers to match it and records their observed state.
-//!
-//! Both tasks read the latest state from the catalog, so a single notification can cover several changes.
-//!
-//! ```text
-//!    Request handler                                  Controller
-//!           │── after every successful statement ──────────▶│
-//!           │◀── after a worker or fragment state change ───│
-//! ```
-//!
-//! The controller can reconcile changes before its next poll.
-//! The request handler can check whether a parked reply is ready.
+//! Start a coordinator and submit statements through a cloneable handle.
 
+mod handle;
+mod supervisor;
+
+use anyhow::Result;
 use controller::worker_client::in_process::EmbeddedWorkerLauncher;
 use model::database::Database;
-use model::request::Request;
 use model::worker;
-use request_handler::{RequestHandler, SqlPlanner};
 use std::sync::Arc;
-use tokio::sync::watch;
-use tracing::{Instrument, info_span, warn};
+use tokio::sync::mpsc;
+use tracing::warn;
 
-/// Runs the request handler and controller concurrently until either exits.
+pub use handle::{EarlyTermination, Handle, WaitTimeout};
+pub use request_handler::SqlPlanner;
+
+/// The catalog and the services that the host provides.
 ///
-/// Dropping the last client lets the handler finish after it processes queued requests.
 /// A launcher starts workers in this process.
 /// Without one, the controller connects to remote workers.
-/// Without a planner, SQL statements fail and callers must submit typed requests.
-pub async fn run(
-    db: Database,
-    planner: Option<Arc<dyn SqlPlanner>>,
-    launcher: Option<Arc<dyn EmbeddedWorkerLauncher>>,
-    receiver: async_channel::Receiver<Request>,
-) {
+/// Without a planner, callers must submit typed statements.
+pub struct Config {
+    pub db: Database,
+    pub planner: Option<Arc<dyn SqlPlanner>>,
+    pub launcher: Option<Arc<dyn EmbeddedWorkerLauncher>>,
+}
+
+// Bound the backlog while the handler waits on a worker.
+// The capacity is an estimate.
+const REQUEST_QUEUE_CAPACITY: usize = 64;
+
+/// Starts the coordinator on the current runtime.
+/// After the last handle is dropped, the coordinator finishes queued requests and stops.
+pub async fn start(config: Config) -> Result<Handle> {
+    start_with_capacity(config, REQUEST_QUEUE_CAPACITY).await
+}
+
+async fn start_with_capacity(config: Config, capacity: usize) -> Result<Handle> {
     // Reset workers before the first placement so a previous outage cannot exclude them.
-    if let Err(err) = worker::Entity::reset_unreachable(&db).await {
+    if let Err(err) = worker::Entity::reset_unreachable(&config.db).await {
         warn!(error = %err, "failed to reset unreachable workers");
     }
-    let (intent_tx, intent_rx) = watch::channel(());
-    let (state_tx, state_rx) = watch::channel(());
+    let (sender, receiver) = mpsc::channel(capacity);
+    let task = tokio::spawn(supervisor::run(config, receiver));
+    Ok(Handle::new(sender, task))
+}
 
-    let controller = controller::run(db.clone(), intent_rx, state_tx, launcher.clone());
-    let handler = RequestHandler::new(receiver, db, intent_tx, state_rx, planner, launcher);
+#[cfg(feature = "testing")]
+pub mod testing {
+    use super::*;
+    use model::request::Request;
 
-    tokio::select! {
-        () = controller.instrument(info_span!("controller")) => {}
-        () = handler.run().instrument(info_span!("request_handler")) => {}
+    pub async fn start(config: Config, capacity: usize) -> Result<Handle> {
+        start_with_capacity(config, capacity).await
+    }
+
+    pub fn channel() -> (Handle, mpsc::Receiver<Request>) {
+        let (sender, receiver) = mpsc::channel(1);
+        (Handle::new(sender, std::future::pending()), receiver)
     }
 }

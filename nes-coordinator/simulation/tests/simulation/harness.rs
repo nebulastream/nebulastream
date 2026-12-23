@@ -29,7 +29,6 @@ use model::query::GetQuery;
 use model::statement::{ParsedStatement, Statement, StatementResult, Wait, Watched};
 use model::worker::endpoint::{DEFAULT_HOST_PORT, NetworkAddr};
 use model::worker::{CreateWorker, DropWorker};
-use request_handler::Client;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddr};
@@ -47,7 +46,7 @@ pub const DEFAULT_SEND_LATENCY: Range<Duration> =
     Duration::from_millis(1)..Duration::from_millis(100);
 
 pub struct Harness {
-    client: Client,
+    handle: coordinator::Handle,
     coordinator: NodeHandle,
     /// Every worker node of this harness, also those of dropped workers.
     nodes: RefCell<HashMap<NetworkAddr, NodeId>>,
@@ -59,7 +58,7 @@ pub async fn move_worker() -> Result<()> {
     use model::statement::Until;
     use tokio::time::sleep;
 
-    let harness = Harness::start();
+    let harness = Harness::start().await;
     let mut ledger = Ledger::setup(&harness).await;
     let name = ledger.get_name(0).clone();
     let old = ledger.get_addr(0).clone();
@@ -87,25 +86,29 @@ pub async fn move_worker() -> Result<()> {
 }
 
 impl Harness {
-    pub fn start() -> Self {
-        let (sender, receiver) = async_channel::bounded(16);
+    pub async fn start() -> Self {
         let coordinator = Handle::current()
             .create_node()
             .name("coordinator")
             .ip(Ipv4Addr::new(192, 168, 1, 1).into())
-            .init(move || {
-                let receiver = receiver.clone();
-                async move {
-                    // A file catalog opens several connections, and the simulation runs them all on one thread,
-                    // so a connection that waits for the write lock would block the one that holds it.
-                    let db = Database::for_test().await;
-                    coordinator::run(db, None, None, receiver).await;
-                }
-            })
             .build();
+        let handle = coordinator
+            .spawn(async {
+                // A file catalog opens several connections, and the simulation runs them all on one thread,
+                // so a connection that waits for the write lock would block the one that holds it.
+                let db = Database::for_test().await;
+                let config = coordinator::Config {
+                    db,
+                    planner: None,
+                    launcher: None,
+                };
+                coordinator::testing::start(config, 16).await.unwrap()
+            })
+            .await
+            .expect("coordinator startup failed");
         Self::degrade_network(DEFAULT_SEND_LATENCY, 0.0);
         Self {
-            client: Client::new(sender),
+            handle,
             coordinator,
             nodes: RefCell::default(),
             workers: RefCell::default(),
@@ -122,7 +125,7 @@ impl Harness {
     }
 
     async fn send_to_coordinator(&self, statement: ParsedStatement) -> Result<StatementResult> {
-        let reply = self.client.send(Statement::Parsed(statement));
+        let reply = self.handle.send(Statement::Parsed(statement));
         tokio::time::timeout(REPLY_TIMEOUT, reply)
             .await
             .unwrap_or_else(|_| panic!("the coordinator did not reply within {REPLY_TIMEOUT:?}"))
@@ -131,7 +134,7 @@ impl Harness {
     /// Every watch in the simulation has a timeout, so a lost reply fails the trial instead of hanging it.
     pub async fn watch(&self, read: GetQuery, wait: Wait) -> Result<Watched> {
         let bound = wait.timeout.expect("a watch without a timeout") + REPLY_TIMEOUT;
-        tokio::time::timeout(bound, self.client.watch(read, wait))
+        tokio::time::timeout(bound, self.handle.watch(read, wait))
             .await
             .unwrap_or_else(|_| panic!("the coordinator did not reply to a watch within {bound:?}"))
     }

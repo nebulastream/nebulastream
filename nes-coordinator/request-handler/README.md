@@ -1,8 +1,7 @@
 # Request Handler
 
 The request handler processes requests submitted to the coordinator and controls when their results are returned.  
-The `request_handler` crate also has `run`, which starts the request handler next to the controller.  
-The crate documentation in [`src/lib.rs`](src/lib.rs) describes how the two notify each other.  
+The [coordinator supervisor](../coordinator/src/supervisor.rs) runs the handler and the controller together and sets up their notifications.
 For the path of a request through the coordinator, see the [coordinator README](../README.md).
 
 ## Completing a Request
@@ -64,10 +63,10 @@ For Fresh, each fragment keeps the watch waiting as follows:
 | Running                    | Active                                      | before, or none     | yes           |
 | Pending, Started           | Active                                      | any                 | yes           |
 
-## Client
+## Coordinator handle
 
-`Client` is the typed side of the request channel.  
-It sends the statement and the watch, and turns rows that end a wait early or late into errors:
+The [coordinator handle](../coordinator/src/handle.rs) submits statements and watches.
+Its wait methods check the returned rows for early termination and timeouts.
 
 | method             | waits until | a watched query has no row                    | a row is Stopped or Failed | the timeout passes        |
 |--------------------|-------------|-----------------------------------------------|----------------------------|---------------------------|

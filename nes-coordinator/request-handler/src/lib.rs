@@ -12,10 +12,8 @@
     limitations under the License.
 */
 
-//! A frontend sends its requests through a [`Client`].
+//! Executes requests in queue order and parks replies that depend on a later catalog change.
 
-mod client;
 mod handler;
 
-pub use client::{Client, EarlyTermination, WaitTimeout};
 pub use handler::{RequestHandler, SqlPlanner};

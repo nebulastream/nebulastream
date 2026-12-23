@@ -28,46 +28,64 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use coordinator::Handle;
 use model::error::{CodedError, ErrorCode};
 use model::format::ResultTable;
 use model::statement::Statement;
-use request_handler::Client;
 use serde_json::json;
-use std::io;
-use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
-use tokio::sync::Notify;
-use tokio::time::sleep;
+use tokio::sync::oneshot;
+use tokio::time::{Instant, timeout, timeout_at};
 
 /// Chosen without measurement.
 /// `docker stop` waits 10 seconds before it kills the container, and this value is below that.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
-/// Serves the HTTP API on `listener` until `shutdown` completes, then finishes the requests in flight.
+/// Serves HTTP until `shutdown` completes or either service stops unexpectedly.
 ///
-/// A request that is still open after the grace period is cut off,
-/// because a client that never finishes its request would otherwise keep the process alive.
+/// Pass the last coordinator handle so that closing HTTP also stops the coordinator.
+/// Both services share one grace period because a client may never finish its request.
+/// The function stops waiting when that period expires.
 pub async fn serve(
     listener: TcpListener,
-    client: Client,
-    shutdown: impl Future<Output = ()> + Send + 'static,
-) -> io::Result<()> {
-    let stopping = Arc::new(Notify::new());
-    let server = axum::serve(listener, router(client)).with_graceful_shutdown({
-        let stopping = stopping.clone();
-        async move {
-            shutdown.await;
-            stopping.notify_one();
-        }
-    });
+    coordinator: Handle,
+    shutdown: impl Future<Output = ()>,
+) -> anyhow::Result<()> {
+    let coordinator_stopped = coordinator.stopped();
+    let (stop_http, signal) = oneshot::channel::<()>();
+    let server = axum::serve(listener, router(coordinator))
+        .with_graceful_shutdown(async move {
+            let _ = signal.await;
+        })
+        .into_future();
+    tokio::pin!(server, coordinator_stopped);
+
     tokio::select! {
-        result = server.into_future() => result,
-        () = async {
-            stopping.notified().await;
-            sleep(SHUTDOWN_GRACE).await;
-        } => Ok(()),
+        result = &mut coordinator_stopped => {
+            drop(stop_http);
+            let _ = timeout(SHUTDOWN_GRACE, server).await;
+            result?;
+            anyhow::bail!("coordinator stopped while HTTP was serving");
+        }
+        result = &mut server => {
+            let _ = timeout(SHUTDOWN_GRACE, coordinator_stopped).await;
+            result?;
+            anyhow::bail!("HTTP server stopped unexpectedly");
+        }
+        () = shutdown => {}
     }
+
+    // A stalled HTTP request can take the entire grace period.
+    // Wait for both results so a coordinator failure still reaches the caller.
+    drop(stop_http);
+    let deadline = Instant::now() + SHUTDOWN_GRACE;
+    let (http, coordinator) = tokio::join!(
+        timeout_at(deadline, server),
+        timeout_at(deadline, coordinator_stopped),
+    );
+    http.unwrap_or(Ok(()))?;
+    coordinator.unwrap_or(Ok(()))
 }
 
 /// Only errors from the coordinator include a numeric NES code.
@@ -84,7 +102,7 @@ pub async fn serve(
 ///                500   {"code":9999,"msg":"coordinator shut down"}
 /// GET  /health   200   with an empty body
 /// ```
-fn router(client: Client) -> Router {
+fn router(coordinator: Handle) -> Router {
     Router::new()
         .route("/sql", post(handle_sql))
         // A reply only shows that the process serves requests.
@@ -94,14 +112,14 @@ fn router(client: Client) -> Router {
             ApiError::Http(StatusCode::METHOD_NOT_ALLOWED, "method not allowed")
         })
         .fallback(|| async { ApiError::Http(StatusCode::NOT_FOUND, "route not found") })
-        .with_state(client)
+        .with_state(coordinator)
 }
 
 async fn handle_sql(
-    State(client): State<Client>,
+    State(coordinator): State<Handle>,
     sql: Result<String, StringRejection>,
 ) -> Result<Json<ResultTable>, ApiError> {
-    let result = client.send(Statement::Sql(sql?)).await?;
+    let result = coordinator.send(Statement::Sql(sql?)).await?;
     Ok(Json(ResultTable::from(&result)))
 }
 
@@ -190,22 +208,20 @@ mod tests {
     use serde_json::Value;
     use tokio::io::AsyncWriteExt;
     use tokio::net::TcpStream;
-    use tokio::sync::oneshot;
-    use tokio::time::timeout;
+    use tokio::time::sleep;
     use tower::ServiceExt;
 
     async fn post_sql(
         sql: &'static str,
         reply: anyhow::Result<StatementResult>,
     ) -> (Response, Statement) {
-        let (sender, receiver) = async_channel::bounded(1);
+        let (handle, mut receiver) = coordinator::testing::channel();
         let request = Request::post("/sql").body(Body::from(sql)).unwrap();
-        let (response, statement) =
-            tokio::join!(router(Client::new(sender)).oneshot(request), async {
-                let incoming = receiver.recv().await.unwrap();
-                incoming.reply_to.send(reply).unwrap();
-                incoming.statement
-            });
+        let (response, statement) = tokio::join!(router(handle).oneshot(request), async {
+            let incoming = receiver.recv().await.unwrap();
+            incoming.reply_to.send(reply).unwrap();
+            incoming.statement
+        });
         (response.unwrap(), statement)
     }
 
@@ -216,10 +232,10 @@ mod tests {
     }
 
     async fn without_coordinator(request: Builder, body: impl Into<Body>) -> Response {
-        let (sender, receiver) = async_channel::bounded(1);
+        let (handle, receiver) = coordinator::testing::channel();
         drop(receiver);
         let request = request.body(body.into()).unwrap();
-        router(Client::new(sender)).oneshot(request).await.unwrap()
+        router(handle).oneshot(request).await.unwrap()
     }
 
     #[tokio::test]
@@ -299,9 +315,9 @@ mod tests {
     async fn shutdown_skips_half_sent_request() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let (sender, _receiver) = async_channel::bounded(1);
+        let (handle, _receiver) = coordinator::testing::channel();
         let (stop, stopped) = oneshot::channel::<()>();
-        let server = tokio::spawn(serve(listener, Client::new(sender), async {
+        let server = tokio::spawn(serve(listener, handle, async {
             let _ = stopped.await;
         }));
         let mut stalled = TcpStream::connect(address).await.unwrap();

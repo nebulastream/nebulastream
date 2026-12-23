@@ -21,11 +21,9 @@ workspace = true
 [dependencies]
 model.workspace = true
 controller.workspace = true
-async-channel.workspace = true
 tokio = { version = "0.2", package = "madsim-tokio", features = ["rt", "rt-multi-thread", "sync", "macros", "time"] }
 tracing.workspace = true
 anyhow.workspace = true
-thiserror.workspace = true
 chrono.workspace = true
 sea-orm.workspace = true
 serde_json.workspace = true
