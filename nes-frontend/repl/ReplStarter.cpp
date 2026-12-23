@@ -180,7 +180,10 @@ int main(const int argc, char** argv)
             .help(
                 "Fail and return non-zero exit code on first error, ignore error and continue, or continue and return non-zero exit code");
         program.add_argument("-f").default_value("TEXT").choices("TEXT", "JSON").help("Output format");
-        program.add_argument("--persistent").flag().help("Keep the catalog in the user's state directory between sessions");
+        program.add_argument("--persistent").flag().help("Keep the SQLite catalog in the user's state directory between sessions");
+        program.add_argument("--db")
+            .default_value(std::string{})
+            .help("SQLite path or PostgreSQL URL for a persistent catalog; empty (the default) uses an ephemeral in-memory catalog");
 #ifdef EMBED_ENGINE
         const auto declaredConfig = NES::createConfigSchema(
             NES::SingleNodeWorkerConfiguration::getConfigSchema(), NES::QueryOptimizerConfiguration::getConfigSchema());
@@ -277,9 +280,21 @@ int main(const int argc, char** argv)
 #else
         constexpr auto workerMode = NES::Bridge::WorkerMode::Remote;
 #endif
-        const auto backend = program.get<bool>("--persistent") ? NES::Bridge::CatalogBackend::Sqlite : NES::Bridge::CatalogBackend::Memory;
+        const auto dbLocation = program.get<std::string>("--db");
+        if (program.get<bool>("--persistent") && program.is_used("--db"))
+        {
+            std::cerr << "--persistent and --db cannot be used together\n";
+            return 1;
+        }
+        const auto backend = program.get<bool>("--persistent")
+            ? NES::Bridge::CatalogBackend::Sqlite
+            : dbLocation.empty() ? NES::Bridge::CatalogBackend::Memory
+                                 : dbLocation.starts_with("postgres://") || dbLocation.starts_with("postgresql://")
+                ? NES::Bridge::CatalogBackend::Postgres
+                : NES::Bridge::CatalogBackend::Sqlite;
         auto coordinator = NES::Bridge::start_coordinator(
             backend,
+            rust::Str{dbLocation.data(), dbLocation.size()},
             workerMode,
             std::make_unique<NES::Bridge::PlannerBridge>(NES::QueryOptimizerConfiguration::fromConfig(config), workerMode),
             outputFormat);

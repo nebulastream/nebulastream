@@ -14,10 +14,17 @@
 
 source "$NES_BATS_LIB"
 
+POSTGRES_URL="postgresql://postgres:test-password@postgres:5432/postgres"
+
 setup_file()    { nes_distributed_setup_file "$NES_REPL"; }
 teardown_file() { nes_distributed_teardown_file; }
 setup()         { nes_distributed_setup; }
 teardown()      { nes_distributed_teardown; }
+
+docker_nes_repl() {
+  nes_compose_exec nes-repl bash -c \
+    "nes-repl --db $POSTGRES_URL -f JSON ${ADDITIONAL_NEBULI_FLAGS} </workdir/$1"
+}
 
 @test "launch query from topology" {
   setup_distributed tests/topologies/8-node.yaml
@@ -166,7 +173,7 @@ teardown()      { nes_distributed_teardown; }
   # before the 10s mark and reports the warning.
   (
     nes_compose_exec -T nes-repl bash -c \
-      "nes-repl -f JSON --on-exit WAIT_FOR_QUERY_TERMINATION </workdir/tests/sql-file-tests/good/non_infinite_query.sql"
+      "nes-repl --db $POSTGRES_URL -f JSON --on-exit WAIT_FOR_QUERY_TERMINATION </workdir/tests/sql-file-tests/good/non_infinite_query.sql"
   ) &
   REPL_BG=$!
 

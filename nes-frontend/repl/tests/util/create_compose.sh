@@ -67,9 +67,24 @@ fi
 # Start building the compose file
 cat <<EOF
 services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: test-password
+      POSTGRES_DB: postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 1s
+      timeout: 5s
+      retries: 30
+
   nes-repl:
     image: $REPL_IMAGE
     pull_policy: never
+    depends_on:
+      postgres:
+        condition: service_healthy
     stop_grace_period: 0s
     working_dir: /workdir
     command: ["sleep", "infinity"]

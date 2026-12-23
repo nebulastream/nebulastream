@@ -87,6 +87,7 @@ prost = "0.13"
 # because a plain `cargo update` moves it and sea-orm-migration 1.1.9 then fails to compile.
 sea-orm = { version = "=1.1.9", features = [
     "sqlx-sqlite",
+    "sqlx-postgres",
     "runtime-tokio-rustls",
     "macros",
     "debug-print",
@@ -96,12 +97,13 @@ sea-orm = { version = "=1.1.9", features = [
 # Kept version-locked with sea-orm above, because they share types.
 sea-orm-migration = { version = "=1.1.9", features = [
     "sqlx-sqlite",
+    "sqlx-postgres",
     "runtime-tokio-rustls",
 ] }
 serde = { version = "1.0.217", features = ["derive"] }
 serde_json = "1.0"
 serde_yaml = "0.9"
-sqlx = { version = "=0.8.2", default-features = false, features = ["sqlite"] }
+sqlx = { version = "=0.8.2", default-features = false, features = ["sqlite", "postgres"] }
 strum = { version = "0.26", features = ["derive"] }
 test-strategy = "0.4.5"
 thiserror = "2.0"
