@@ -1,0 +1,33 @@
+# name: regression/2026-12-13_JoinEmptyProjectedSideTupleSizeZero.test
+# description: When a join requires zero fields from a subquery projection on one build side,
+#              ProjectionPushdownRule pruned that subquery to an empty schema.
+#              Because our engine does not support empty tuples, the rule may not create projections
+#              with empty output schemas. This is now also enforced during the creation
+#              of ProjectionLogicalOperators.
+# groups: [regression, Join, WindowOperators]
+
+CREATE LOGICAL SOURCE streamLeft(id UINT64 NOT NULL, flag BOOLEAN NOT NULL);
+CREATE PHYSICAL SOURCE FOR streamLeft TYPE File;
+ATTACH INLINE
+1,true
+2,false
+3,true
+
+CREATE LOGICAL SOURCE streamRight(unused UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR streamRight TYPE File;
+ATTACH INLINE
+10
+20
+
+
+SELECT id
+FROM (SELECT id, flag FROM streamLeft)
+INNER JOIN (SELECT unused FROM streamRight)
+ON id > 1
+WINDOW TUMBLING(size 1 day)
+INTO File();
+----
+2
+2
+3
+3

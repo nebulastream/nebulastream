@@ -1,0 +1,20 @@
+# name:
+# description: Swapping unused aliases must not make a constant projection evaluate ABS(INT64_MIN).
+# groups: [regression, FunctionAbs]
+
+CREATE LOGICAL SOURCE input(i64 INT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR input TYPE File;
+ATTACH INLINE
+-9223372036854775808
+
+SELECT 1 AS x
+FROM (SELECT ABS(i64) AS b, i64 AS a FROM input)
+INTO File();
+----
+1
+
+SELECT 1 AS x
+FROM (SELECT ABS(i64) AS a, i64 AS b FROM input)
+INTO File();
+----
+1
