@@ -211,7 +211,7 @@ pub async fn start(
         bridge: planner,
     });
     let (sender, receiver) = async_channel::bounded(REQUEST_QUEUE_CAPACITY);
-    tokio::spawn(request_handler::run(db, Some(planner), launcher, receiver));
+    tokio::spawn(coordinator::run(db, Some(planner), launcher, receiver));
     Ok(Client::new(sender))
 }
 

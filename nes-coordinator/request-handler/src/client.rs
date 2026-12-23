@@ -94,11 +94,11 @@ impl fmt::Display for WaitTimeout {
 }
 
 /// The coordinator's API for code in the same process.
-/// Clones share the request channel, and [`run`](crate::run) returns once the callers have dropped every clone.
+/// Each clone keeps the request channel open.
 ///
 /// ```ignore
 /// let (sender, receiver) = async_channel::bounded(1024);
-/// tokio::spawn(request_handler::run(db, Some(planner), launcher, receiver));
+/// tokio::spawn(coordinator::run(db, Some(planner), launcher, receiver));
 /// let client = Client::new(sender);
 ///
 /// let StatementResult::Workers(workers) = client.send(Statement::Sql("SHOW WORKERS".into())).await? else {

@@ -45,7 +45,7 @@ const POLL_INTERVAL: Duration = Duration::from_secs(5);
 type ReplyTo = oneshot::Sender<anyhow::Result<StatementResult>>;
 
 /// Runs each request against the catalog and replies to it.
-pub(super) struct RequestHandler {
+pub struct RequestHandler {
     receiver: async_channel::Receiver<Request>,
     db: Database,
     intent_tx: watch::Sender<()>,
@@ -56,7 +56,7 @@ pub(super) struct RequestHandler {
 }
 
 impl RequestHandler {
-    /// Panics after a successful statement when no receiver of `intent_tx` is left.
+    #[must_use]
     pub fn new(
         receiver: async_channel::Receiver<Request>,
         db: Database,
@@ -76,6 +76,7 @@ impl RequestHandler {
         }
     }
 
+    /// Panics if a statement succeeds after the last receiver for intent notifications has closed.
     pub async fn run(mut self) {
         info!("starting");
         loop {

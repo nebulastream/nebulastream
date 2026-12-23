@@ -467,12 +467,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "coordinator"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "controller",
+ "madsim-tokio",
+ "model",
+ "request_handler",
+ "tracing",
+]
+
+[[package]]
 name = "coordinator_bridge"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-channel",
  "controller",
+ "coordinator",
  "cxx",
  "model",
  "request_handler",
@@ -2803,6 +2816,7 @@ dependencies = [
  "anyhow",
  "async-channel",
  "controller",
+ "coordinator",
  "futures",
  "libtest-mimic",
  "madsim",

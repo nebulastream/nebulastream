@@ -99,7 +99,7 @@ impl Harness {
                     // A file catalog opens several connections, and the simulation runs them all on one thread,
                     // so a connection that waits for the write lock would block the one that holds it.
                     let db = Database::for_test().await;
-                    request_handler::run(db, None, None, receiver).await;
+                    coordinator::run(db, None, None, receiver).await;
                 }
             })
             .build();

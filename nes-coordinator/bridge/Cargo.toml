@@ -22,6 +22,7 @@ crate-type = ["lib", "staticlib"]
 workspace = true
 
 [dependencies]
+coordinator.workspace = true
 request_handler.workspace = true
 controller.workspace = true
 model.workspace = true

@@ -19,6 +19,7 @@ publish = false
 [dev-dependencies]
 model = { workspace = true, features = ["testing"] }
 controller.workspace = true
+coordinator.workspace = true
 request_handler.workspace = true
 tokio = { version = "0.2", package = "madsim-tokio", features = ["rt", "rt-multi-thread", "sync", "macros", "time"] }
 tonic = { version = "0.5.1", package = "madsim-tonic" }
