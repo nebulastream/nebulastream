@@ -19,17 +19,14 @@
 //! Watch channels coalesce change signals into wake-ups, which lower latency.
 
 use crate::config::{EMBEDDED_STATUS_INTERVAL, POLL_INTERVAL, REMOTE_STATUS_INTERVAL};
+use crate::task_map::TaskMap;
 use crate::worker_client::in_process::{self, EmbeddedWorkerLauncher};
 use crate::worker_client::remote;
 use crate::worker_loop::WorkerLoop;
 use model::database::Database;
-use model::name::WorkerName;
 use model::worker;
-use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::sync::Arc;
 use tokio::sync::watch;
-use tokio::task::JoinHandle;
 use tracing::{Instrument, info, info_span, warn};
 
 mod buggify;
@@ -38,8 +35,8 @@ mod fragment {
     pub(crate) mod calls;
     pub(crate) mod transition;
 }
-mod join_set;
 mod status;
+mod task_map;
 mod version;
 pub mod worker_client;
 mod worker_loop;
@@ -59,46 +56,58 @@ pub async fn run(
     launcher: Option<Arc<dyn EmbeddedWorkerLauncher>>,
 ) {
     info!("starting");
-    // A worker gets a new loop only once its old one finished, so no worker has two loops.
-    let mut loops: HashMap<WorkerName, JoinHandle<()>> = HashMap::new();
+    // Two loops for the same worker could issue conflicting commands.
+    let mut loops = TaskMap::new();
     let mut poll = tokio::time::interval(POLL_INTERVAL);
     loop {
         tokio::select! {
-            change = intent_rx.changed() => if change.is_err() { return; },
-            _ = poll.tick() => {}
-        }
-        for (name, task) in loops.extract_if(|_, task| task.is_finished()) {
-            if let Err(err) = task.await {
-                // A madsim join error has no panic payload.
-                #[cfg(not(madsim))]
-                if err.is_panic() {
-                    std::panic::resume_unwind(err.into_panic());
+            change = intent_rx.changed() => if change.is_err() { break; },
+            Some((name, result)) = loops.join_next() => {
+                if result.is_err() {
+                    warn!(worker = %name, "worker loop cancelled");
                 }
-                warn!(worker = %name, error = %err, "worker loop failed");
+                // The last scan may have skipped a new registration while the old loop was stopping.
+                intent_rx.mark_changed();
+                continue;
             }
+            _ = poll.tick() => {}
         }
         let workers = worker::Entity::get_managed(&db)
             .await
             .inspect_err(|err| warn!(error = %err, "failed to fetch workers"))
             .unwrap_or_default();
         for worker in workers {
-            let Entry::Vacant(slot) = loops.entry(worker.name.clone()) else {
-                continue;
-            };
-            let (name, db, state_tx) = (slot.key().clone(), db.clone(), state_tx.clone());
-            if let Some(launcher) = launcher.clone() {
-                let span = info_span!("embedded_worker", worker = %name);
-                let connect = move || in_process::connect(launcher.clone(), worker.clone());
-                let task = WorkerLoop::new(name, connect, EMBEDDED_STATUS_INTERVAL, db, state_tx);
-                slot.insert(tokio::spawn(task.run(intent_rx.clone()).instrument(span)));
+            if let Some(launcher) = &launcher {
+                loops.spawn_if_absent(worker.name.clone(), |name| {
+                    let span = info_span!("embedded_worker", worker = %name);
+                    let launcher = launcher.clone();
+                    let connect = move || in_process::connect(launcher.clone(), worker.clone());
+                    let task = WorkerLoop::new(
+                        name,
+                        connect,
+                        EMBEDDED_STATUS_INTERVAL,
+                        db.clone(),
+                        state_tx.clone(),
+                    );
+                    task.run(intent_rx.clone()).instrument(span)
+                });
             } else if let Some(addr) = worker.host_addr {
-                let span = info_span!("remote_worker", worker = %name, %addr);
-                let connect = move || remote::connect(addr.clone());
-                let task = WorkerLoop::new(name, connect, REMOTE_STATUS_INTERVAL, db, state_tx);
-                slot.insert(tokio::spawn(task.run(intent_rx.clone()).instrument(span)));
+                loops.spawn_if_absent(worker.name, |name| {
+                    let span = info_span!("remote_worker", worker = %name, %addr);
+                    let connect = move || remote::connect(addr.clone());
+                    let task = WorkerLoop::new(
+                        name,
+                        connect,
+                        REMOTE_STATUS_INTERVAL,
+                        db.clone(),
+                        state_tx.clone(),
+                    );
+                    task.run(intent_rx.clone()).instrument(span)
+                });
             } else {
-                warn!(worker = %name, "remote worker has no control address");
+                warn!(worker = %worker.name, "remote worker has no control address");
             }
         }
     }
+    loops.join_all().await;
 }
