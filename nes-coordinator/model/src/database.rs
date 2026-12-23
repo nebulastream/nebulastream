@@ -12,16 +12,17 @@
     limitations under the License.
 */
 
-//! Opens and configures the SQLite-backed catalog store.
+//! Opens and configures the catalog store.
 
 use anyhow::{Context, Result};
 use migration::Migrator;
 use sea_orm::{
     ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, DbErr, ExecResult,
-    QueryResult, SqlxSqliteConnector, Statement, TransactionTrait,
+    QueryResult, SqlxPostgresConnector, SqlxSqliteConnector, Statement, TransactionTrait,
 };
 use sea_orm_migration::MigratorTrait;
 use sqlx::ConnectOptions;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -39,6 +40,24 @@ pub enum StateBackend {
     Memory,
     /// Persistent catalog in the user's state directory, created if missing.
     Sqlite,
+    /// Persistent SQLite catalog at an explicit path, created if missing.
+    SqliteFile { path: String },
+    /// An existing PostgreSQL database identified by its connection URL.
+    Postgres { url: String },
+}
+
+impl StateBackend {
+    pub fn sqlite(path: &str) -> Self {
+        Self::SqliteFile {
+            path: path.to_owned(),
+        }
+    }
+
+    pub fn postgres(url: &str) -> Self {
+        Self::Postgres {
+            url: url.to_owned(),
+        }
+    }
 }
 
 fn catalog_dir() -> Result<PathBuf> {
@@ -93,7 +112,7 @@ impl ConnectionTrait for Database {
 impl Database {
     /// Connects to the catalog and brings its schema up to date.
     pub async fn open(backend: StateBackend) -> Result<Self> {
-        let pool = match backend {
+        let conn = match backend {
             StateBackend::Memory => {
                 let opts = SqliteConnectOptions::from_str("sqlite::memory:")?
                     .foreign_keys(true)
@@ -104,21 +123,27 @@ impl Database {
 
                 // NOTE: Each connection to in-memory SQLite opens a separate, empty database,
                 // so the pool holds exactly one connection and never closes it.
-                SqlitePoolOptions::new()
+                let pool = SqlitePoolOptions::new()
                     .min_connections(SQLITE_MIN_CONNECTIONS)
                     .max_connections(SQLITE_MIN_CONNECTIONS)
                     .idle_timeout(None)
                     .max_lifetime(None)
                     .test_before_acquire(false)
                     .connect_with(opts)
-                    .await?
+                    .await?;
+                SqlxSqliteConnector::from_sqlx_sqlite_pool(pool)
             }
-            StateBackend::Sqlite => {
-                let directory = catalog_dir()?;
-                std::fs::create_dir_all(&directory).with_context(|| {
-                    format!("failed to create catalog directory {}", directory.display())
-                })?;
-                let path = directory.join("coordinator.db");
+            StateBackend::Sqlite | StateBackend::SqliteFile { .. } => {
+                let path = match backend {
+                    StateBackend::Sqlite => catalog_dir()?.join("coordinator.db"),
+                    StateBackend::SqliteFile { path } => PathBuf::from(path),
+                    _ => unreachable!(),
+                };
+                if let Some(directory) = path.parent().filter(|path| !path.as_os_str().is_empty()) {
+                    std::fs::create_dir_all(directory).with_context(|| {
+                        format!("failed to create catalog directory {}", directory.display())
+                    })?;
+                }
                 let opts = SqliteConnectOptions::new()
                     .filename(&path)
                     .create_if_missing(true)
@@ -129,16 +154,25 @@ impl Database {
                     .disable_statement_logging()
                     .busy_timeout(SQLITE_BUSY_TIMEOUT);
 
-                SqlitePoolOptions::new()
+                let pool = SqlitePoolOptions::new()
                     .min_connections(SQLITE_MIN_CONNECTIONS)
                     .max_connections(SQLITE_MAX_CONNECTIONS)
                     .test_before_acquire(false)
                     .connect_with(opts)
                     .await
-                    .with_context(|| format!("failed to open SQLite catalog {}", path.display()))?
+                    .with_context(|| format!("failed to open SQLite catalog {}", path.display()))?;
+                SqlxSqliteConnector::from_sqlx_sqlite_pool(pool)
+            }
+            StateBackend::Postgres { url } => {
+                let opts = PgConnectOptions::from_str(&url)?.disable_statement_logging();
+                let pool = PgPoolOptions::new()
+                    .min_connections(1)
+                    .max_connections(8)
+                    .connect_with(opts)
+                    .await?;
+                SqlxPostgresConnector::from_sqlx_postgres_pool(pool)
             }
         };
-        let conn = SqlxSqliteConnector::from_sqlx_sqlite_pool(pool);
         Migrator::up(&conn, None)
             .await
             .context("failed to run database migrations")?;
@@ -152,14 +186,14 @@ impl Database {
             .expect("failed to open the test database")
     }
 
-    /// Begins a transaction that holds the write lock from its start, also when it only reads.
-    /// A deferred `BEGIN` acquires the write lock only on the first write,
-    /// which fails with `SQLITE_BUSY_SNAPSHOT` (517) when another connection committed after this transaction first read.
-    /// `BEGIN IMMEDIATE` acquires the lock upfront, so `busy_timeout` handles contention instead.
+    /// Begins a catalog transaction. SQLite acquires its write lock upfront
+    /// to avoid `SQLITE_BUSY_SNAPSHOT` when a read transaction later writes.
     pub async fn begin(&self) -> Result<DatabaseTransaction, DbErr> {
-        // The ORM only issues a deferred `BEGIN`, so `END` (COMMIT) closes that empty transaction and `BEGIN IMMEDIATE` reopens it.
         let txn = self.conn.begin().await?;
-        txn.execute_unprepared("END; BEGIN IMMEDIATE").await?;
+        if self.conn.get_database_backend() == DbBackend::Sqlite {
+            // The ORM only issues a deferred `BEGIN`, so close the empty transaction and reopen it with the write lock.
+            txn.execute_unprepared("END; BEGIN IMMEDIATE").await?;
+        }
         Ok(txn)
     }
 }

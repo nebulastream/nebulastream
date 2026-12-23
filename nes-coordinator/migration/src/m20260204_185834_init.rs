@@ -20,8 +20,10 @@ use sea_orm_migration::prelude::{Index as MigrationIndex, Table as MigrationTabl
 
 const TRIGGERS_UP: &str = include_str!("m20260204_185834_init/triggers.up.sql");
 const TRIGGERS_DOWN: &str = include_str!("m20260204_185834_init/triggers.down.sql");
+const POSTGRES_UP: &str = include_str!("m20260204_185834_init/postgres.up.sql");
+const POSTGRES_DOWN: &str = include_str!("m20260204_185834_init/postgres.down.sql");
 
-/// Fails when one of its tables already exists or the backend is not SQLite.
+/// Fails when one of its tables already exists or the backend is MySQL.
 /// The crate README describes what a migration is and when to add one.
 #[derive(DeriveMigrationName)]
 pub struct Migration;
@@ -43,19 +45,20 @@ impl MigrationTrait for Migration {
             MlModel
         );
 
-        match manager.get_database_backend() {
-            // TODO #2247: create the schema on Postgres.
-            DbBackend::MySql | DbBackend::Postgres => {
+        let triggers = match manager.get_database_backend() {
+            DbBackend::MySql => {
                 return Err(DbErr::Custom(
-                    "only SQLite is currently supported".to_string(),
+                    "only SQLite and PostgreSQL are currently supported".to_string(),
                 ));
             }
+            DbBackend::Postgres => POSTGRES_UP,
             DbBackend::Sqlite => {
                 // The `model` crate sets the per-connection pragmas
                 // (foreign_keys, recursive_triggers, journal_mode, synchronous, busy_timeout)
                 // on each of its connections.
+                TRIGGERS_UP
             }
-        }
+        };
 
         // Parents first, then the tables that reference them, then the join tables.
         for table in [
@@ -78,16 +81,25 @@ impl MigrationTrait for Migration {
 
         manager
             .get_connection()
-            .execute_unprepared(TRIGGERS_UP)
+            .execute_unprepared(triggers)
             .await?;
 
         Ok(())
     }
 
     async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        let triggers = match manager.get_database_backend() {
+            DbBackend::MySql => {
+                return Err(DbErr::Custom(
+                    "only SQLite and PostgreSQL are currently supported".to_string(),
+                ));
+            }
+            DbBackend::Postgres => POSTGRES_DOWN,
+            DbBackend::Sqlite => TRIGGERS_DOWN,
+        };
         manager
             .get_connection()
-            .execute_unprepared(TRIGGERS_DOWN)
+            .execute_unprepared(triggers)
             .await?;
 
         drop_tables!(
@@ -231,8 +243,8 @@ fn query_table() -> TableCreateStatement {
         // keep in sync with model::query::query_state::QueryState
         .col(ColumnDef::new(Query::State).string().not_null().default("Pending")
             .check(Expr::col(Query::State).is_in(["Pending", "Started", "Running", "Completed", "Stopped", "Failed"])))
-        .col(ColumnDef::new(Query::StartTimestamp).date_time().null())
-        .col(ColumnDef::new(Query::StopTimestamp).date_time().null())
+        .col(ColumnDef::new(Query::StartTimestamp).timestamp_with_time_zone().null())
+        .col(ColumnDef::new(Query::StopTimestamp).timestamp_with_time_zone().null())
         .col(ColumnDef::new(Query::Error).json_binary().null())
         .col(ColumnDef::new(Query::Dropped).boolean().not_null().default(false))
         .to_owned()
@@ -254,10 +266,10 @@ fn query_fragment_table() -> TableCreateStatement {
         // keep in sync with model::query::query_fragment::DesiredQueryFragmentState
         .col(ColumnDef::new(QueryFragment::DesiredState).string().not_null().default("Completed")
             .check(Expr::col(QueryFragment::DesiredState).is_in(["Completed", "Stopped"])))
-        .col(ColumnDef::new(QueryFragment::StartTimestamp).date_time().null())
-        .col(ColumnDef::new(QueryFragment::StopTimestamp).date_time().null())
+        .col(ColumnDef::new(QueryFragment::StartTimestamp).timestamp_with_time_zone().null())
+        .col(ColumnDef::new(QueryFragment::StopTimestamp).timestamp_with_time_zone().null())
         .col(ColumnDef::new(QueryFragment::Error).json_binary().null())
-        .col(ColumnDef::new(QueryFragment::LastObservedAt).date_time().null())
+        .col(ColumnDef::new(QueryFragment::LastObservedAt).timestamp_with_time_zone().null())
         // The required columns of each state, checked here so that the rows written by triggers follow them too.
         .check(Expr::col(QueryFragment::CurrentState).ne("Running")
             .or(Expr::col(QueryFragment::StartTimestamp).is_not_null()))

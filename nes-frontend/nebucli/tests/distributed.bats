@@ -16,6 +16,8 @@ bats_require_minimum_version 1.5.0
 
 source "$NES_BATS_LIB"
 
+POSTGRES_URL="postgresql://postgres:test-password@postgres:5432/postgres"
+
 # Copies the test directory into and out of a Docker volume. CI pulls this exact image when it prepares the runner
 # (.github/workflows/build_and_test.yml), so the test does not depend on Docker Hub. Change both together.
 VOLUME_HELPER_IMAGE=alpine:3.24.4
@@ -138,7 +140,7 @@ function setup_distributed() {
 }
 
 DOCKER_NES_CLI() {
-  docker compose exec -T nes-cli nes-cli "$@"
+  docker compose exec -T nes-cli nes-cli --catalog "$POSTGRES_URL" "$@"
 }
 
 query_ids() {
