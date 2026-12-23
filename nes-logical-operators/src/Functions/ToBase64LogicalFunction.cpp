@@ -117,9 +117,9 @@ ToBase64LogicalFunction Unreflector<ToBase64LogicalFunction>::operator()(const R
 
 LogicalFunctionRegistryReturnType ToBase64LogicalFunction::createTO_BASE64(LogicalFunctionRegistryArguments arguments)
 {
-    if (arguments.children.empty())
+    if (arguments.children.size() != 1)
     {
-        throw CannotDeserialize("TO_BASE64 requires one argument");
+        throw InvalidQuerySyntax("TO_BASE64 requires one argument, but got {}", arguments.children.size());
     }
     return ToBase64LogicalFunction(arguments.children.back());
 }
