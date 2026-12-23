@@ -69,6 +69,7 @@ start_with_worker() {
   run "$NES_COORDINATOR" --help
   assert_success
   assert_output --partial '[default: 127.0.0.1:7373]'
+  assert_output --partial '[default: 127.0.0.1:7374]'
 }
 
 @test "remote query" {
@@ -114,33 +115,40 @@ start_with_worker() {
   nes_coordinator_stop INT
 }
 
-@test "a second instance on the same address fails to start" {
+@test "a conflict on either listener fails before opening the catalog" {
   nes_coordinator_start
+  local grpc
+  grpc=$(sed -n 's|^listening on grpc://||p' nes-coordinator.err)
+  [[ "$grpc" =~ ^127\.0\.0\.1:[1-9][0-9]*$ ]]
 
   # The second instance gets a separate state directory.
   # It must not exist afterwards, which shows that the instance failed before it opened the catalog.
-  run env XDG_STATE_HOME="$PWD/second-state" "$NES_COORDINATOR" --listen "${NES_COORDINATOR_URL#http://}"
-  [ "$status" -eq 1 ]
-  assert_output --partial 'failed to bind'
-  [ ! -e second-state ]
+  local bind
+  for bind in "--http-listen=${NES_COORDINATOR_URL#http://}" "--grpc-listen=$grpc"; do
+    run env XDG_STATE_HOME="$PWD/second-state" "$NES_COORDINATOR" \
+      --http-listen 127.0.0.1:0 --grpc-listen 127.0.0.1:0 "$bind"
+    [ "$status" -eq 1 ]
+    assert_output --partial "failed to bind ${bind#*=}"
+    [ ! -e second-state ]
+  done
 }
 
 @test "a second instance on the same catalog fails to start" {
   nes_coordinator_start
 
-  run "$NES_COORDINATOR" --listen 127.0.0.1:0
+  run "$NES_COORDINATOR" --listen 127.0.0.1:0 --grpc-listen 127.0.0.1:0
   [ "$status" -eq 1 ]
   assert_output --partial 'is in use by another process'
 }
 
-@test "the last --listen wins" {
+@test "the last HTTP listen option wins across aliases" {
   # The start already passes a loopback address, so this one is the second.
-  nes_coordinator_start --listen 0.0.0.0:0
+  nes_coordinator_start --http-listen 0.0.0.0:0
   [[ "$NES_COORDINATOR_URL" == http://0.0.0.0:* ]]
 }
 
 @test "an invalid optimizer option fails the start" {
-  run "$NES_COORDINATOR" --listen 127.0.0.1:0 -- --optimizer.join_strategy=INVALID
+  run "$NES_COORDINATOR" --listen 127.0.0.1:0 --grpc-listen 127.0.0.1:0 -- --optimizer.join_strategy=INVALID
   [ "$status" -eq 1 ]
   assert_output --partial 'Invalid join strategy'
 }

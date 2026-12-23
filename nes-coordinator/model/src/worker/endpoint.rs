@@ -12,10 +12,11 @@
     limitations under the License.
 */
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use sea_orm::sea_query::{ArrayType, Nullable, StringLen, ValueType, ValueTypeErr};
 use sea_orm::{ColIdx, ColumnType, DbErr, QueryResult, TryFromU64, TryGetError, TryGetable, Value};
 use std::fmt;
+use std::net::IpAddr;
 use std::str::FromStr;
 
 #[cfg(any(test, feature = "testing"))]
@@ -23,8 +24,8 @@ pub const DEFAULT_HOST_PORT: u16 = 8080;
 #[cfg(any(test, feature = "testing"))]
 pub const DEFAULT_DATA_PORT: u16 = 9090;
 
-/// A host and port that identify and reach a worker.
-/// The host may be a hostname, which is why this is not a socket address.
+/// A worker's advertised address in the form used for catalog comparisons.
+/// DNS case is insignificant, but a trailing dot can change how a host resolves.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct NetworkAddr {
     host: String,
@@ -33,18 +34,22 @@ pub struct NetworkAddr {
 
 impl NetworkAddr {
     pub fn new(host: impl Into<String>, port: u16) -> Result<Self> {
-        let host = host.into();
-        if host.is_empty() {
-            anyhow::bail!("Hostname cannot be empty")
-        }
-        if host.contains(['[', ']']) {
-            anyhow::bail!("Hostname cannot contain brackets: {host}")
-        }
-        if host.contains(':') && host.parse::<std::net::Ipv6Addr>().is_err() {
-            anyhow::bail!("Hostname with a colon must be an IPv6 address: {host}")
-        }
-        if port == 0 {
-            anyhow::bail!("Port cannot be zero")
+        ensure!(port != 0, "Port cannot be zero");
+        let mut host = host.into();
+        if let Ok(ip) = host.parse::<IpAddr>() {
+            ensure!(
+                !ip.to_canonical().is_unspecified(),
+                "Cannot advertise an unspecified IP address"
+            );
+            host = ip.to_string();
+        } else {
+            let name = host.strip_suffix('.').unwrap_or(&host);
+            ensure!(hostname_validator::is_valid(name), "Invalid hostname");
+            // DNS allows numeric labels, so a malformed IPv4 address such as 192.0.2.999 would pass.
+            let looks_like_ipv4 = name.split('.').count() == 4
+                && name.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+            ensure!(!looks_like_ipv4, "Invalid IPv4 address");
+            host.make_ascii_lowercase();
         }
         Ok(Self { host, port })
     }
@@ -74,24 +79,20 @@ impl fmt::Display for NetworkAddr {
 impl FromStr for NetworkAddr {
     type Err = String;
 
-    /// Accepts a hostname or IPv4 host as `host:port`, and an IPv6 host only in brackets:
-    /// `localhost:8080`, `1.2.3.4:9090` and `[::1]:8080` parse, and `::1:8080` fails instead of splitting at its last colon.
+    /// Accepts `localhost:8080`, `1.2.3.4:9090` and `[::1]:8080`.
+    /// IPv6 literals require brackets because `::1:8080` could be an address without a port.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let (host, port_str) = if let Some(rest) = s.strip_prefix('[') {
-            let (host, rest) = rest
-                .split_once(']')
-                .ok_or("Missing closing ']' in address")?;
-            (
-                host,
-                rest.strip_prefix(':').ok_or("Expected ':port' after ']'")?,
-            )
+        let (host, port_str) = s.rsplit_once(':').ok_or("Missing port separator")?;
+        let host = if host.contains(':') {
+            host.strip_prefix('[')
+                .and_then(|host| host.strip_suffix(']'))
+                .ok_or("IPv6 addresses require brackets")?
         } else {
-            let (host, port) = s.rsplit_once(':').ok_or("Missing port separator")?;
-            if host.contains(':') {
-                return Err("Unbracketed IPv6 address; wrap the host in [ ]".to_string());
-            }
-            (host, port)
+            host
         };
+        if !port_str.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("Expected a numeric port".to_string());
+        }
         let port = port_str.parse::<u16>().map_err(|e| e.to_string())?;
         NetworkAddr::new(host, port).map_err(|e| e.to_string())
     }
@@ -165,7 +166,7 @@ impl proptest::arbitrary::Arbitrary for NetworkAddr {
         use proptest::prelude::*;
         let host = prop_oneof![
             Just("localhost".to_string()),
-            any::<[u8; 4]>().prop_map(|[a, b, c, d]| format!("{a}.{b}.{c}.{d}")),
+            (1..=u32::MAX).prop_map(|ip| std::net::Ipv4Addr::from(ip).to_string()),
             "[a-z][a-z0-9]{0,9}".prop_map(String::from),
             (0..=0xffffu16, 0..=0xffffu16).prop_map(|(a, b)| format!("2001:db8::{a:x}:{b:x}")),
         ];
@@ -182,27 +183,37 @@ mod tests {
     use super::NetworkAddr;
 
     #[test]
-    fn round_trips_all_forms() {
-        for s in [
-            "localhost:8080",
-            "1.2.3.4:9090",
-            "[::1]:8080",
-            "[2001:db8::1]:443",
+    fn canonical_addresses_round_trip() {
+        for (input, canonical) in [
+            ("localhost:8080", "localhost:8080"),
+            ("Worker-1.Example.org:8080", "worker-1.example.org:8080"),
+            ("Worker-1.Example.org.:8080", "worker-1.example.org.:8080"),
+            ("1.2.3.4:9090", "1.2.3.4:9090"),
+            ("[::1]:8080", "[::1]:8080"),
+            ("[2001:0DB8:0:0::1]:443", "[2001:db8::1]:443"),
         ] {
-            let addr: NetworkAddr = s.parse().expect("should parse");
-            assert_eq!(addr.to_string(), s);
+            let addr: NetworkAddr = input.parse().unwrap();
+            assert_eq!(addr.to_string(), canonical);
+            assert_eq!(addr, canonical.parse().unwrap());
         }
     }
 
     #[test]
     fn rejects_malformed_addresses() {
         for s in [
+            "0.0.0.0:80",
+            "[::]:80",
+            "[::ffff:0.0.0.0]:80",
+            "192.0.2.999:80",
+            "worker-1_bad:80",
+            "[localhost]:80",
             "fe80::1",
             "::1:8080",
             "[[a]:80",
             "[a:b]:80",
             ":8080",
             "host:0",
+            "host:+80",
             "[::1",
             "[::1]80",
             "localhost",

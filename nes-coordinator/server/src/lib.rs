@@ -27,7 +27,7 @@ unsafe extern "C" {
     fn coordinator_enable_debug_logging();
 }
 
-/// Serve SQL over HTTP with remote workers and a file-backed SQLite catalog.
+/// Serve SQL over HTTP and accept worker registrations over gRPC with a file-backed SQLite catalog.
 ///
 /// JSON results use the catalog's internal format for schemas and connector settings.
 /// This format may change between releases.
@@ -36,8 +36,17 @@ unsafe extern "C" {
 #[command(name = "nes-coordinator", args_override_self = true)]
 struct Args {
     /// Address and port of the HTTP API
-    #[arg(long, value_name = "ADDRESS:PORT", default_value = "127.0.0.1:7373")]
-    listen: SocketAddr,
+    #[arg(
+        long,
+        alias = "listen",
+        value_name = "ADDRESS:PORT",
+        default_value = "127.0.0.1:7373"
+    )]
+    http_listen: SocketAddr,
+
+    /// Address and port for worker registration over gRPC
+    #[arg(long, value_name = "ADDRESS:PORT", default_value = "127.0.0.1:7374")]
+    grpc_listen: SocketAddr,
 
     /// Enable debug logging
     #[arg(short = 'd', long)]
@@ -77,23 +86,33 @@ fn run(args: &Args) -> anyhow::Result<()> {
 
 async fn start_and_serve(args: &Args) -> anyhow::Result<()> {
     // Bind first so a second instance on the same address exits before it can change the catalog.
-    let listener = TcpListener::bind(args.listen)
+    let http_listener = TcpListener::bind(args.http_listen)
         .await
-        .with_context(|| format!("failed to bind {}", args.listen))?;
+        .with_context(|| format!("failed to bind {}", args.http_listen))?;
+    let grpc_listener = TcpListener::bind(args.grpc_listen)
+        .await
+        .with_context(|| format!("failed to bind {}", args.grpc_listen))?;
+    let http_addr = http_listener.local_addr()?;
+    let grpc_addr = grpc_listener.local_addr()?;
     let planner = make_planner_from_args(&args.options).map_err(coded)?;
     // SIGTERM can arrive before the first poll of the shutdown future, so install the handlers now.
     let mut terminate = signal(SignalKind::terminate()).context("failed to listen for SIGTERM")?;
     let mut interrupt = signal(SignalKind::interrupt()).context("failed to listen for SIGINT")?;
 
-    let coordinator = start(CatalogBackend::Sqlite, WorkerMode::Remote, planner).await?;
+    let coordinator = start(
+        CatalogBackend::Sqlite,
+        WorkerMode::Remote,
+        planner,
+        Some(grpc_listener),
+    )
+    .await?;
 
-    // The test helpers parse the address from this line when the kernel chose the port.
-    // The coordinator prints it after startup has finished, so the line also signals readiness to them.
-    // It is written with one call, so that a reader never receives a part of it.
-    let ready = format!("listening on http://{}\n", listener.local_addr()?);
+    // Test helpers read the bound ports as soon as the HTTP line signals readiness.
+    // Print both lines in one call with the gRPC address first.
+    let ready = format!("listening on grpc://{grpc_addr}\nlistening on http://{http_addr}\n");
     eprint!("{ready}");
     // Remote workers keep running their queries after the HTTP server shuts down.
-    serve(listener, coordinator, async move {
+    serve(http_listener, coordinator, async move {
         tokio::select! {
             _ = terminate.recv() => {}
             _ = interrupt.recv() => {}

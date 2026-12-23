@@ -26,6 +26,7 @@ use crate::worker_loop::WorkerLoop;
 use model::database::Database;
 use model::worker;
 use std::sync::Arc;
+use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument, info, info_span, warn};
@@ -36,6 +37,8 @@ mod fragment {
     pub(crate) mod calls;
     pub(crate) mod transition;
 }
+#[cfg(not(madsim))]
+mod registration;
 mod status;
 mod task_map;
 mod version;
@@ -57,13 +60,35 @@ pub mod rpc {
     tonic::include_proto!("_");
 }
 
-/// Runs one loop per managed worker until the supervisor requests shutdown.
+/// Reconciles each managed worker until shutdown and accepts remote joins if the caller provides a listener.
 ///
 /// Every worker runs in this process if `launcher` is set, and the loops reach it over gRPC otherwise.
 /// `intent_rx` signals that the catalog may have changed.
 /// The loops signal `state_tx` whenever observed state advances, so a watcher need not wait for its next poll.
 /// A worker loop's panic propagates to the caller, except under madsim.
 pub async fn run(
+    db: Database,
+    intent_rx: watch::Receiver<()>,
+    state_tx: watch::Sender<()>,
+    launcher: Option<Arc<dyn EmbeddedWorkerLauncher>>,
+    shutdown: CancellationToken,
+    registration: Option<(TcpListener, watch::Sender<()>)>,
+) {
+    // The simulator's gRPC transport cannot serve a pre-bound socket.
+    #[cfg(madsim)]
+    assert!(registration.is_none());
+    #[cfg(not(madsim))]
+    if let Some((listener, intent_tx)) = registration {
+        tokio::join!(
+            registration::serve(listener, db.clone(), intent_tx, shutdown.clone()),
+            reconcile(db, intent_rx, state_tx, launcher, shutdown),
+        );
+        return;
+    }
+    reconcile(db, intent_rx, state_tx, launcher, shutdown).await;
+}
+
+async fn reconcile(
     db: Database,
     mut intent_rx: watch::Receiver<()>,
     state_tx: watch::Sender<()>,

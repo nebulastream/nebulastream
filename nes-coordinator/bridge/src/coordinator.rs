@@ -27,6 +27,7 @@ use model::identifier::QueryId;
 use model::query::query_state::QueryState;
 use model::query::{GetQuery, Model as Query};
 use model::statement::{Statement, StatementResult, Until, Wait};
+use tokio::net::TcpListener;
 use tokio::runtime::Runtime;
 use tokio_util::sync::CancellationToken;
 
@@ -189,6 +190,7 @@ pub async fn start(
     backend: ffi::CatalogBackend,
     mode: WorkerMode,
     planner: cxx::UniquePtr<PlannerBridge>,
+    grpc_listener: Option<TcpListener>,
 ) -> Result<Handle> {
     tracing::info!("starting");
     ensure!(!planner.is_null(), "coordinator needs a SQL planner");
@@ -212,6 +214,7 @@ pub async fn start(
         db,
         planner: Some(planner),
         launcher,
+        grpc_listener,
     })
     .await
 }
@@ -226,7 +229,7 @@ pub(crate) fn start_coordinator(
         .context("failed to create coordinator runtime")
         .map_err(|error| format!("{error:#}"))?;
     let handle = runtime
-        .block_on(start(backend, mode, planner))
+        .block_on(start(backend, mode, planner, None))
         .map_err(|error| format!("{error:#}"))?;
     Ok(Box::new(Coordinator {
         handle: Some(handle),

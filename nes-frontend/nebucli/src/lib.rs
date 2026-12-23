@@ -123,7 +123,8 @@ fn run_inner() -> anyhow::Result<()> {
     let (statements, queries) = setup.into_statements()?;
     runtime.block_on(async {
         let coordinator =
-            coordinator_bridge::start(CatalogBackend::Sqlite, WorkerMode::Remote, planner).await?;
+            coordinator_bridge::start(CatalogBackend::Sqlite, WorkerMode::Remote, planner, None)
+                .await?;
         let stopped = coordinator.stopped();
         let result = async move {
             start::send_setup(&coordinator, statements).await?;

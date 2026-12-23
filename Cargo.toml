@@ -81,6 +81,7 @@ clap = { version = "4", features = ["derive"] }
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock", "serde"] }
 cxx = "1.0.194"
 futures = "0.3.31"
+hostname-validator = "1.1.1"
 # The tonic version behind the madsim facade depends on indexmap 1 through tower.
 # Without the std feature, indexmap 1 detects std with a probe that fails under `-Zbuild-std`,
 # and the sanitizer builds use that flag, so tower then does not compile.

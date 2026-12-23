@@ -61,12 +61,32 @@ Every kind of catalog entry has statements that create, show, and drop it:
 
 The [handle documentation](coordinator/src/handle.rs) shows each statement and its result.
 
-## Worker names
+## Worker registration
 
-Worker names are case-sensitive in SQL and YAML. The keys `edge`, `Edge` and `EDGE` select different workers.
+The standalone coordinator listens on `127.0.0.1:7373` for HTTP and `127.0.0.1:7374` for gRPC.
+Use `--http-listen` (also `--listen`) and `--grpc-listen` to change the addresses.
+Both accept wildcard addresses and port zero. Startup prints the bound gRPC address first, then the HTTP address.
+If the gRPC service stops unexpectedly, SQL and worker reconciliation continue. Restart the coordinator to accept joins again.
+
+The [WorkerJoin RPC](../grpc/CoordinatorRPCService.proto) registers a remote worker directly in the catalog.
+The reply confirms that the registration committed. The worker appears in `SHOW WORKERS` as `Active` only after a successful status probe.
+Repeating the same name, control address, data address and capacity preserves the worker's configuration and links.
+A worker can change its registration after removal finishes.
+
+Worker names are case-sensitive across gRPC, SQL and YAML. The keys `worker-1`, `Worker-1` and `WORKER-1` select different workers.
 Keys must match `[A-Za-z0-9][A-Za-z0-9._-]{0,254}`.
-For example, `CREATE WORKER "Edge-1.example.org"` registers the key `Edge-1.example.org`.
-Use `'Edge-1.example.org'` in SQL filters, `DOWNSTREAM`, `SOURCE.WORKER` and `SINK.WORKER`.
+For example, `CREATE WORKER "Worker-1.example.org"` registers the key `Worker-1.example.org`.
+Use `'Worker-1.example.org'` in SQL filters, `DOWNSTREAM`, `SOURCE.WORKER` and `SINK.WORKER`.
+
+Worker addresses in gRPC, SQL and YAML require a nonzero port and a DNS hostname, IPv4 address or bracketed IPv6 address.
+Use distinct control and data addresses, such as `worker-1:8080` and `worker-1:9090`.
+Unspecified IP addresses such as `0.0.0.0` and `[::]` are valid only for binding.
+DNS labels allow 1 to 63 ASCII letters, digits or hyphens, with no leading or trailing hyphen.
+The catalog stores DNS hostnames in lowercase, preserves a trailing dot and uses canonical IP spelling.
+
+Older development catalogs are neither migrated nor reset.
+Previously accepted addresses such as `worker-1_bad:8080` can prevent a worker scan from completing.
+An older spelling such as `WORKER-1:8080` can also bypass uniqueness checks against `worker-1:8080`.
 
 ## Internal Architecture
  

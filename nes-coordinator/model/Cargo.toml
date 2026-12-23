@@ -18,6 +18,7 @@ edition.workspace = true
 [lints]
 
 [dependencies]
+hostname-validator.workspace = true
 sea-orm.workspace = true
 async-trait.workspace = true
 chrono.workspace = true

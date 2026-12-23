@@ -49,34 +49,6 @@ impl CreateWorker {
         }
     }
 
-    async fn register_again(&self, removed: &Model, conn: &impl ConnectionTrait) -> Result<Model> {
-        if removed.current_state != WorkerState::Removed {
-            coded_bail!(
-                ErrorCode::WorkerAlreadyExists,
-                "worker {} is still being removed",
-                removed.name
-            );
-        }
-        let mut registered = self.to_row();
-        registered.current_state = Set(WorkerState::Pending);
-        registered.desired_state = Set(DesiredWorkerState::Active);
-        let worker = registered
-            .update(conn)
-            .await
-            .map_err(catalog_write(
-                ErrorCode::WorkerAlreadyExists,
-                ErrorCode::UnknownWorker,
-            ))
-            .context("failed to update worker")?;
-        network_link::Entity::delete_many()
-            .filter(network_link::Column::SourceWorker.eq(removed.name.clone()))
-            .exec(conn)
-            .await
-            .context("failed to delete peers")?;
-        self.insert_peers(conn).await?;
-        Ok(worker)
-    }
-
     async fn insert_peers(&self, conn: &impl ConnectionTrait) -> Result<()> {
         network_link::Entity::insert_many(self.peers.iter().map(|peer| {
             network_link::ActiveModel {
@@ -95,31 +67,115 @@ impl CreateWorker {
 impl Execute for CreateWorker {
     type Response = Model;
     async fn execute(&self, conn: &impl ConnectionTrait) -> Result<Model> {
-        if let Some(existing) = Entity::find_by_id(self.name.clone())
+        let worker = match Entity::find_by_id(self.name.clone())
             .one(conn)
             .await
             .context("failed to fetch worker")?
         {
-            if existing.desired_state == DesiredWorkerState::Removed {
-                return self.register_again(&existing, conn).await;
+            Some(existing) if existing.desired_state == DesiredWorkerState::Removed => {
+                register_again(self.to_row(), &existing, conn).await?
             }
-            if self.if_not_exists {
+            Some(existing) if self.if_not_exists => {
                 // Create-if-absent, not update, so this request's peers and config have no effect.
                 return Ok(existing);
             }
-        }
-        let worker = self
-            .to_row()
-            .insert(conn)
-            .await
-            .map_err(catalog_write(
-                ErrorCode::WorkerAlreadyExists,
-                ErrorCode::UnknownWorker,
-            ))
-            .context("failed to insert worker")?;
+            _ => insert(self.to_row(), conn).await?,
+        };
         self.insert_peers(conn).await?;
         Ok(worker)
     }
+}
+
+/// A remote worker can repeat its registration after losing the reply.
+/// An identical retry preserves the worker's configuration and links.
+#[derive(Debug)]
+pub struct JoinWorker {
+    pub name: WorkerName,
+    pub host_addr: NetworkAddr,
+    pub data_addr: NetworkAddr,
+    pub max_operators: Option<i32>,
+}
+
+impl JoinWorker {
+    fn matches(&self, worker: &Model) -> bool {
+        worker.host_addr.as_ref() == Some(&self.host_addr)
+            && worker.data_addr == self.data_addr
+            && worker.max_operators == self.max_operators
+    }
+
+    fn to_row(&self) -> ActiveModel {
+        ActiveModel {
+            name: Set(self.name.clone()),
+            host_addr: Set(Some(self.host_addr.clone())),
+            data_addr: Set(self.data_addr.clone()),
+            max_operators: Set(self.max_operators),
+            config: Set(serde_json::json!({})),
+            ..Default::default()
+        }
+    }
+}
+
+impl Execute for JoinWorker {
+    type Response = Model;
+
+    async fn execute(&self, conn: &impl ConnectionTrait) -> Result<Model> {
+        match Entity::find_by_id(self.name.clone())
+            .one(conn)
+            .await
+            .context("failed to fetch worker")?
+        {
+            None => insert(self.to_row(), conn).await,
+            Some(worker) if worker.desired_state == DesiredWorkerState::Removed => {
+                register_again(self.to_row(), &worker, conn).await
+            }
+            Some(worker) if self.matches(&worker) => Ok(worker),
+            Some(_) => coded_bail!(
+                ErrorCode::WorkerAlreadyExists,
+                "worker {} is registered with different addresses or capacity",
+                self.name
+            ),
+        }
+    }
+}
+
+async fn insert(row: ActiveModel, conn: &impl ConnectionTrait) -> Result<Model> {
+    row.insert(conn)
+        .await
+        .map_err(catalog_write(
+            ErrorCode::WorkerAlreadyExists,
+            ErrorCode::UnknownWorker,
+        ))
+        .context("failed to insert worker")
+}
+
+async fn register_again(
+    mut registered: ActiveModel,
+    removed: &Model,
+    conn: &impl ConnectionTrait,
+) -> Result<Model> {
+    if removed.current_state != WorkerState::Removed {
+        coded_bail!(
+            ErrorCode::WorkerAlreadyExists,
+            "worker {} is still being removed",
+            removed.name
+        );
+    }
+    registered.current_state = Set(WorkerState::Pending);
+    registered.desired_state = Set(DesiredWorkerState::Active);
+    let worker = registered
+        .update(conn)
+        .await
+        .map_err(catalog_write(
+            ErrorCode::WorkerAlreadyExists,
+            ErrorCode::UnknownWorker,
+        ))
+        .context("failed to update worker")?;
+    network_link::Entity::delete_many()
+        .filter(network_link::Column::SourceWorker.eq(removed.name.clone()))
+        .exec(conn)
+        .await
+        .context("failed to delete peers")?;
+    Ok(worker)
 }
 
 #[cfg(any(test, feature = "testing"))]

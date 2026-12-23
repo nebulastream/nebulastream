@@ -19,7 +19,7 @@ mod get;
 pub mod network_link;
 mod version;
 
-pub use create::CreateWorker;
+pub use create::{CreateWorker, JoinWorker};
 pub use drop::DropWorker;
 pub use get::GetWorker;
 pub use version::{GetWorkerVersion, WorkerVersion};
@@ -204,7 +204,7 @@ mod tests {
     use crate::worker::endpoint::NetworkAddr;
     use crate::worker::{
         self, CreateWorker, DesiredWorkerState, DropWorker, GetWorker, GetWorkerVersion,
-        WorkerState, WorkerTransition, network_link,
+        JoinWorker, WorkerState, WorkerTransition, network_link,
     };
     use proptest::collection::vec;
     use proptest::sample::select;
@@ -470,6 +470,36 @@ mod tests {
             .into_iter()
             .map(|link| link.target_worker)
             .collect()
+    }
+
+    #[tokio::test]
+    async fn join_preserves_sql_registration_until_removal_finishes() {
+        let db = Database::for_test().await;
+        let peer: WorkerName = "peer".parse().unwrap();
+        let create = registration(vec![peer.clone()], 1, false);
+        let original = create.execute(&db).await.unwrap();
+        let mut join = JoinWorker {
+            name: create.name,
+            host_addr: create.host_addr.unwrap(),
+            data_addr: create.data_addr,
+            max_operators: create.max_operators,
+        };
+        assert_eq!(join.execute(&db).await.unwrap(), original);
+        assert_eq!(peers_of(&db, &join.name).await, HashSet::from([peer]));
+
+        let removing = request_removal(&db, &join.name).await;
+        assert_eq!(
+            code_of(join.execute(&db).await),
+            Some(ErrorCode::WorkerAlreadyExists)
+        );
+        finish_removal(&db, removing).await;
+        join.max_operators = Some(0);
+        let row = join.execute(&db).await.unwrap();
+        assert_eq!(row.current_state, WorkerState::Pending);
+        assert_eq!(row.desired_state, DesiredWorkerState::Active);
+        assert_eq!(row.max_operators, Some(0));
+        assert_eq!(row.config, serde_json::json!({}));
+        assert!(peers_of(&db, &row.name).await.is_empty());
     }
 
     #[tokio::test]
