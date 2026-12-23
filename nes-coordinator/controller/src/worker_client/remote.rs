@@ -29,18 +29,7 @@ use worker_rpc_service::{
     StartQueryRequest, StopQueryRequest, WorkerStatusRequest, WorkerStatusResponse,
 };
 
-#[allow(
-    clippy::pedantic,
-    clippy::nursery,
-    clippy::result_large_err,
-    reason = "generated code"
-)]
-pub mod worker_rpc_service {
-    pub mod nes {
-        tonic::include_proto!("nes");
-    }
-    tonic::include_proto!("_");
-}
+pub use crate::rpc as worker_rpc_service;
 
 impl worker_rpc_service::nes::SerializableQueryId {
     /// `None` for the invalid id 0.

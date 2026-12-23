@@ -44,6 +44,19 @@ mod worker_loop;
 
 pub use version::get_worker_versions;
 
+#[allow(
+    clippy::pedantic,
+    clippy::nursery,
+    clippy::result_large_err,
+    reason = "generated code"
+)]
+pub mod rpc {
+    pub mod nes {
+        tonic::include_proto!("nes");
+    }
+    tonic::include_proto!("_");
+}
+
 /// Runs one loop per managed worker until the supervisor requests shutdown.
 ///
 /// Every worker runs in this process if `launcher` is set, and the loops reach it over gRPC otherwise.
