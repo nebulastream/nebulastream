@@ -34,8 +34,6 @@ pub(crate) const MAX_FAILED_STATUS_REQUESTS: usize = 3;
 
 pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
-pub(crate) const VERSION_TIMEOUT: Duration = Duration::from_secs(3);
-
 /// Bounds every call to a remote worker, including a start, and the worker replies to a start only after it has compiled the fragment.
 /// A start that exceeds it goes on at the worker, so its repeat finds the fragment already accepted.
 pub(crate) const RPC_TIMEOUT: Duration = Duration::from_secs(2);

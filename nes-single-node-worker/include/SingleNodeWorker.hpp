@@ -19,11 +19,11 @@
 #include <memory>
 #include <optional>
 #include <string_view>
+
 #include <Identifiers/Identifiers.hpp>
 #include <Listeners/QueryLog.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Runtime/NodeEngine.hpp>
-
 #include <Util/Pointers.hpp>
 #include <CompositeStatisticListener.hpp>
 #include <ErrorHandling.hpp>
@@ -35,8 +35,7 @@
 namespace NES
 {
 
-/// Binary name reported by `nes-single-node-worker --version` and by the RequestVersion RPC.
-/// Both have to agree, so the literal lives in exactly one place.
+/// The build reported at registration must match `nes-single-node-worker --version`.
 inline constexpr std::string_view SingleNodeWorkerBinaryName{"nes-single-node-worker"};
 
 /// @brief The SingleNodeWorker is a compiling StreamProcessingEngine, working alone on local sources and sinks, without external

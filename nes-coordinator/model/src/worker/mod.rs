@@ -65,6 +65,8 @@ pub struct Model {
     /// Embedded workers receive direct calls and have no control address.
     pub host_addr: Option<NetworkAddr>,
     pub data_addr: NetworkAddr,
+    /// The last reported build, absent for remote workers created through SQL until they join.
+    pub version: Option<String>,
     /// How many operators this worker can host in total, `None` for unbounded.
     pub max_operators: Option<i32>,
     #[sea_orm(column_type = "JsonBinary")]
@@ -254,7 +256,13 @@ mod tests {
         };
         assert!(removed.execute(&db).await.unwrap().is_empty());
         let all = GetWorkerVersion::default().execute(&db).await.unwrap();
-        assert_eq!(all, [replacement]);
+        assert_eq!(
+            all,
+            [worker::WorkerVersion {
+                worker: replacement.name,
+                version: "unknown".into(),
+            }]
+        );
     }
 
     #[test]
@@ -473,24 +481,58 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn create_if_absent_keeps_the_embedded_build() {
+        let db = Database::for_test().await;
+        let create = CreateWorker {
+            host_addr: None,
+            ..registration(vec![], 1, true)
+        };
+        for version in ["build 1", "build 2"] {
+            create
+                .execute_with_version(&db, Some(version.into()))
+                .await
+                .unwrap();
+            let rows = GetWorkerVersion::default().execute(&db).await.unwrap();
+            assert_eq!(
+                rows,
+                [worker::WorkerVersion {
+                    worker: create.name.clone(),
+                    version: "build 1".into(),
+                }]
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn join_preserves_sql_registration_until_removal_finishes() {
         let db = Database::for_test().await;
         let peer: WorkerName = "peer".parse().unwrap();
         let create = registration(vec![peer.clone()], 1, false);
-        let original = create.execute(&db).await.unwrap();
+        let mut expected = create.execute(&db).await.unwrap();
+        assert_eq!(expected.version, None);
         let mut join = JoinWorker {
             name: create.name,
+            version: "build 1".into(),
             host_addr: create.host_addr.unwrap(),
             data_addr: create.data_addr,
             max_operators: create.max_operators,
         };
-        assert_eq!(join.execute(&db).await.unwrap(), original);
+        expected.version = Some(join.version.clone());
+        assert_eq!(join.execute(&db).await.unwrap(), expected);
+        join.version = "build 2".into();
+        expected.version = Some(join.version.clone());
+        assert_eq!(join.execute(&db).await.unwrap(), expected);
         assert_eq!(peers_of(&db, &join.name).await, HashSet::from([peer]));
 
         let removing = request_removal(&db, &join.name).await;
+        join.version = "build 3".into();
         assert_eq!(
             code_of(join.execute(&db).await),
             Some(ErrorCode::WorkerAlreadyExists)
+        );
+        assert_eq!(
+            GetWorker::all().execute(&db).await.unwrap(),
+            std::slice::from_ref(&removing)
         );
         finish_removal(&db, removing).await;
         join.max_operators = Some(0);
@@ -498,8 +540,14 @@ mod tests {
         assert_eq!(row.current_state, WorkerState::Pending);
         assert_eq!(row.desired_state, DesiredWorkerState::Active);
         assert_eq!(row.max_operators, Some(0));
+        assert_eq!(row.version.as_deref(), Some("build 3"));
         assert_eq!(row.config, serde_json::json!({}));
         assert!(peers_of(&db, &row.name).await.is_empty());
+
+        let removing = request_removal(&db, &row.name).await;
+        finish_removal(&db, removing).await;
+        let reused = registration(vec![], 1, false).execute(&db).await.unwrap();
+        assert_eq!(reused.version, None);
     }
 
     #[tokio::test]

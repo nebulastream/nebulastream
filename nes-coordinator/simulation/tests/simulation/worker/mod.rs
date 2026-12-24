@@ -26,8 +26,7 @@ use controller::worker_client::remote::worker_rpc_service::worker_status_respons
 };
 use controller::worker_client::remote::worker_rpc_service::{
     QueryMetrics, QueryState, QueryStatusReply, QueryStatusRequest, StartQueryReply,
-    StartQueryRequest, StopQueryRequest, VersionResponse, WorkerStatusRequest,
-    WorkerStatusResponse,
+    StartQueryRequest, StopQueryRequest, WorkerStatusRequest, WorkerStatusResponse,
 };
 use madsim::buggify::buggify;
 use madsim::rand::{Rng, thread_rng};
@@ -245,16 +244,6 @@ impl WorkerRpcService for WorkerService {
             until_unix_timestamp_in_milli_seconds: current_timestamp_ms(),
             active_queries,
             terminated_queries,
-        }))
-    }
-
-    #[instrument(skip(self, _request))]
-    async fn request_version(
-        &self,
-        _request: Request<()>,
-    ) -> Result<Response<VersionResponse>, Status> {
-        Ok(Response::new(VersionResponse {
-            version: "simulation".to_string(),
         }))
     }
 }

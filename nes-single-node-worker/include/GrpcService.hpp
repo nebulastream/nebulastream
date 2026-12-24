@@ -43,8 +43,6 @@ public:
 
     grpc::Status RequestStatus(grpc::ServerContext* context, const WorkerStatusRequest* request, WorkerStatusResponse* response) override;
 
-    grpc::Status RequestVersion(grpc::ServerContext* context, const google::protobuf::Empty* request, VersionResponse* response) override;
-
     GRPCServer(SingleNodeWorker&& delegate, const bool requiresRegistration)
         : delegate{std::move(delegate)}, registration{requiresRegistration ? Registration{Pending{}} : Registration{Disabled{}}}
     {

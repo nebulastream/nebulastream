@@ -39,7 +39,6 @@ pub enum Statement {
 pub enum ParsedStatement {
     CreateWorker(CreateWorker),
     GetWorker(GetWorker),
-    /// NOTE: Running it against the catalog returns an error, because the catalog does not store the versions of the workers.
     GetWorkerVersion(GetWorkerVersion),
     DropWorker(DropWorker),
     CreateQuery(CreateQuery),
@@ -136,8 +135,8 @@ impl ParsedStatement {
         Ok(match self {
             Self::CreateWorker(stmt) => StatementResult::CreatedWorker(stmt.execute(conn).await?),
             Self::GetWorker(stmt) => StatementResult::Workers(stmt.execute(conn).await?),
-            Self::GetWorkerVersion(_) => {
-                anyhow::bail!("the catalog cannot serve a worker version request")
+            Self::GetWorkerVersion(stmt) => {
+                StatementResult::WorkerVersions(stmt.execute(conn).await?)
             }
             Self::DropWorker(drop) => StatementResult::DroppedWorker(drop.execute(conn).await?),
             Self::CreateQuery(create) => StatementResult::CreatedQuery(create.execute(conn).await?),

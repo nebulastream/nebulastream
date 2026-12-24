@@ -12,14 +12,11 @@
     limitations under the License.
 */
 
-//! The catalog does not store versions, so this request only selects the workers to contact,
-//! and the component that holds the worker connections requests their versions.
-
+use crate::Execute;
 use crate::name::WorkerName;
-use crate::worker::{Column, DesiredWorkerState, Model};
-use crate::{Execute, IntoCondition, get_all, worker};
-use anyhow::{Context, Result};
-use sea_orm::{ColumnTrait, Condition, ConnectionTrait};
+use crate::worker::{DesiredWorkerState, GetWorker};
+use anyhow::Result;
+use sea_orm::ConnectionTrait;
 use serde::{Deserialize, Serialize};
 
 /// An absent name selects all workers except those that have been dropped.
@@ -29,51 +26,31 @@ pub struct GetWorkerVersion {
     pub name: Option<WorkerName>,
 }
 
-impl IntoCondition for GetWorkerVersion {
-    fn to_condition(&self) -> Condition {
-        // A dropped worker's address may now belong to another worker whose version we would report under the old name.
-        // Filtering on desired state keeps pending and unreachable workers in the result.
-        Condition::all()
-            .add(Column::DesiredState.eq(DesiredWorkerState::Active))
-            .add_option(self.name.clone().map(|v| Column::Name.eq(v)))
-    }
-}
-
 impl Execute for GetWorkerVersion {
-    /// The workers to contact, not their versions.
-    type Response = Vec<Model>;
-    async fn execute(&self, conn: &impl ConnectionTrait) -> Result<Vec<Model>> {
-        get_all::<worker::Entity>(self, conn)
-            .await
-            .context("failed to fetch the workers for the version request")
+    type Response = Vec<WorkerVersion>;
+
+    async fn execute(&self, conn: &impl ConnectionTrait) -> Result<Self::Response> {
+        // Pending and unreachable workers retain their last reported build.
+        let workers = GetWorker {
+            name: self.name.clone(),
+            desired_state: Some(DesiredWorkerState::Active),
+            ..Default::default()
+        }
+        .execute(conn)
+        .await?;
+        Ok(workers
+            .into_iter()
+            .map(|worker| WorkerVersion {
+                worker: worker.name,
+                version: worker.version.unwrap_or_else(|| "unknown".into()),
+            })
+            .collect())
     }
 }
 
-/// One worker's version or the reason why it could not be reached, and the constructors set exactly one of the two.
-/// An unreachable worker does not fail the request, so the reply still holds the versions of the other workers.
+/// The last build reported at registration, or `unknown` until the first report.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct WorkerVersion {
     pub worker: WorkerName,
-    pub version: Option<String>,
-    pub error: Option<String>,
-}
-
-impl WorkerVersion {
-    #[must_use]
-    pub fn reported(worker: WorkerName, version: impl Into<String>) -> Self {
-        Self {
-            worker,
-            version: Some(version.into()),
-            error: None,
-        }
-    }
-
-    #[must_use]
-    pub fn unreachable(worker: WorkerName, error: impl Into<String>) -> Self {
-        Self {
-            worker,
-            version: None,
-            error: Some(error.into()),
-        }
-    }
+    pub version: String,
 }

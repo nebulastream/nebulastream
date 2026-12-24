@@ -293,11 +293,12 @@ fn query_table(command: &'static str, queries: &[query::Model]) -> ResultTable {
 
 fn worker_version_table(versions: &[worker::WorkerVersion]) -> ResultTable {
     let mut t = ResultTable::with_headers("SHOW VERSION", ["worker", "version", "error"]);
-    for reported in versions {
+    for row in versions {
         t.row(vec![
-            Cell::new(&reported.worker),
-            Cell::new(&reported.version),
-            Cell::new(&reported.error),
+            Cell::new(&row.worker),
+            Cell::new(&row.version),
+            // Keep the error column for clients even though the catalog read cannot fail per worker.
+            Cell::default(),
         ]);
     }
     t
@@ -658,20 +659,34 @@ mod tests {
         let physical = GetPhysicalSource::all().execute(&db).await.unwrap();
         let sinks = GetSink::all().execute(&db).await.unwrap();
         let ml_models = vec![ml_model.execute(&db).await.unwrap()];
-        let versions: Vec<WorkerVersion> = workers
-            .iter()
-            .map(|worker| WorkerVersion::reported(worker.name.clone(), "1.0"))
-            .collect();
 
         // `CREATE`, `DROP` and `SHOW` build the table of a model with the same code, so one result per model covers all three.
         assert_cells_are_fields(&R::Workers(workers.clone()), &workers);
-        assert_cells_are_fields(&R::WorkerVersions(versions.clone()), &versions);
         assert_cells_are_fields(&R::LogicalSource(logical.clone()), &logical);
         assert_cells_are_fields(&R::PhysicalSources(physical.clone()), &physical);
         assert_cells_are_fields(&R::Sinks(sinks.clone()), &sinks);
         assert_cells_are_fields(&R::MlModels(ml_models.clone()), &ml_models);
         let queries: Vec<query::Model> = rows.iter().map(|row| row.query.clone()).collect();
         assert_cells_are_fields(&R::Queries(rows), &queries);
+    }
+
+    #[test]
+    fn version_rows_keep_the_error_column() {
+        let versions = R::WorkerVersions(vec![WorkerVersion {
+            worker: "Worker-1".parse().unwrap(),
+            version: "build 1\n".into(),
+        }]);
+        let empty = json!(ResultTable::from(&R::WorkerVersions(vec![])));
+        let table = json!(ResultTable::from(&versions));
+        assert_eq!(
+            empty["columns"],
+            json!([{"name":"worker"}, {"name":"version"}, {"name":"error"}])
+        );
+        assert_eq!(table["columns"], empty["columns"]);
+        assert_eq!(
+            table["rows"],
+            json!([{"worker": "Worker-1", "version": "build 1\n", "error": null}])
+        );
     }
 
     /// A `DROP WORKER` with no matching rows returns only the header.
@@ -688,6 +703,7 @@ mod tests {
     fn drop_worker_without_a_match_keeps_the_columns() {
         let worker = worker::Model {
             name: "W1".parse().unwrap(),
+            version: None,
             host_addr: Some("localhost:8080".parse().unwrap()),
             data_addr: "localhost:9090".parse().unwrap(),
             max_operators: None,

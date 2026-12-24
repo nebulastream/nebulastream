@@ -126,6 +126,7 @@ fn worker_table() -> TableCreateStatement {
         .col(ColumnDef::new(Worker::Name).string().not_null().primary_key())
         .col(ColumnDef::new(Worker::HostAddr).string().null())
         .col(ColumnDef::new(Worker::DataAddr).string().not_null())
+        .col(ColumnDef::new(Worker::Version).text().null())
         // The configured capacity, NULL for unbounded.
         // The free capacity is derived from the operators of the worker's non-terminal fragments.
         .col(ColumnDef::new(Worker::MaxOperators).integer().null()
@@ -428,6 +429,7 @@ enum Worker {
     Name,
     HostAddr,
     DataAddr,
+    Version,
     MaxOperators,
     Config,
     CurrentState,

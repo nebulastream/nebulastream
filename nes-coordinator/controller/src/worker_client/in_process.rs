@@ -143,6 +143,7 @@ mod tests {
     fn data_address() -> anyhow::Result<()> {
         let mut worker = worker::Model {
             name: "worker".parse()?,
+            version: None,
             host_addr: None,
             data_addr: NetworkAddr::new("worker", 9090)?,
             max_operators: None,
