@@ -12,4 +12,5 @@
 
 add_source_files(nes-nautilus
         RowHeap.cpp
+        RowHeapRef.cpp
 )

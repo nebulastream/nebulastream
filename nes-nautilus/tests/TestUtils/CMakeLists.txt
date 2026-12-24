@@ -17,6 +17,7 @@ add_library(nes-nautilus-test-util STATIC
         src/TestablePagedVector.cpp
         src/TestableChainedHashMap.cpp
         src/TestableBloomFilter.cpp
+        src/TestableRowHeap.cpp
 )
 
 target_include_directories(nes-nautilus-test-util PUBLIC
