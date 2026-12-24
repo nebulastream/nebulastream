@@ -26,7 +26,7 @@ jobs:
   run-slt-corpus:
     name: "Run SLT corpus"
     timeout-minutes: 720
-    runs-on: [ self-hosted, linux, Build, x64 ]
+    runs-on: [ self-hosted, linux, rootless, x64 ]
     steps:
       - uses: actions/checkout@v5
         with:

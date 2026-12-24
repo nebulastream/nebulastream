@@ -18,7 +18,7 @@ on:
 
 jobs:
   check-format:
-    runs-on: [ self-hosted, linux, Build, x64 ]
+    runs-on: [ self-hosted, linux, rootless, x64 ]
     container:
       image: nebulastream/nes-ci:${{ inputs.dev_image_tag }}
       credentials: ${{ secrets.DOCKER_PULL_SECRET != '' && fromJSON(format('{{"username":{0},"password":{1}}}', toJSON(secrets.DOCKER_USER_NAME), toJSON(secrets.DOCKER_PULL_SECRET))) || fromJSON('{}') }}

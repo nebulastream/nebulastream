@@ -28,7 +28,7 @@ on:
 
 jobs:
   compile-time-regression:
-    runs-on: [ self-hosted, linux, Build, "${{ matrix.arch }}" ]
+    runs-on: [ self-hosted, linux, rootless, "${{ matrix.arch }}" ]
     container:
       options: --user root
       image: nebulastream/nes-ci:${{ inputs.dev_image_tag }}
