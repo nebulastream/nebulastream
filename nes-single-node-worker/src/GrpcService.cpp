@@ -33,7 +33,6 @@
 #include <ErrorHandling.hpp>
 #include <QueryStatus.hpp>
 #include <SingleNodeWorkerRPCService.pb.h>
-#include <Version.hpp>
 #include <WorkerStatus.hpp>
 
 namespace NES
@@ -113,25 +112,6 @@ T getValueOrThrow(std::expected<T, Exception> expected)
     }
     throw std::move(expected.error());
 }
-
-grpc::Status tryWithDefaultHandling(const std::function<grpc::Status()>& f, grpc::ServerContext* context)
-{
-    grpc::Status status{};
-    cpptrace::try_catch(
-        [&] { status = f(); },
-        [&](const Exception& e) { status = handleError(e, context); },
-        [&](const std::exception& e) { status = handleError(e, context); },
-        [&]() { status = handleError(context); });
-    return status;
-}
-
-}
-
-void GRPCServer::completeRegistration(Host workerName)
-{
-    [[maybe_unused]] const bool completed = registration.transition<Pending, Registered>(
-        [&workerName](const Pending&) { return Registered{.workerName = std::move(workerName)}; });
-    INVARIANT(completed, "Only a pending worker can complete registration");
 }
 
 grpc::Status GRPCServer::withReadyWorker(const std::function<grpc::Status()>& operation, grpc::ServerContext* context)
@@ -141,7 +121,20 @@ grpc::Status GRPCServer::withReadyWorker(const std::function<grpc::Status()>& op
     {
         return {grpc::UNAVAILABLE, "Worker registration is pending"};
     }
-    return tryWithDefaultHandling(operation, context);
+    grpc::Status status{};
+    cpptrace::try_catch(
+        [&] { status = operation(); },
+        [&](const Exception& e) { status = handleError(e, context); },
+        [&](const std::exception& e) { status = handleError(e, context); },
+        [&]() { status = handleError(context); });
+    return status;
+}
+
+void GRPCServer::completeRegistration(Host workerName)
+{
+    [[maybe_unused]] const bool completed = registration.transition<Pending, Registered>(
+        [&workerName](const Pending&) { return Registered{.workerName = std::move(workerName)}; });
+    INVARIANT(completed, "Only a pending worker can complete registration");
 }
 
 grpc::Status GRPCServer::StartQuery(grpc::ServerContext* context, const StartQueryRequest* request, StartQueryReply* response)
@@ -240,16 +233,4 @@ grpc::Status GRPCServer::RequestStatus(grpc::ServerContext* context, const Worke
         },
         context);
 }
-
-grpc::Status GRPCServer::RequestVersion(grpc::ServerContext* context, const google::protobuf::Empty*, VersionResponse* response)
-{
-    return tryWithDefaultHandling(
-        [&]
-        {
-            response->set_version(versionInfo(SingleNodeWorkerBinaryName).getRawValue());
-            return grpc::Status::OK;
-        },
-        context);
-}
-
 }

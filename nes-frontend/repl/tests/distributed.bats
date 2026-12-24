@@ -102,37 +102,13 @@ teardown()      { nes_distributed_teardown; }
   assert_json_equal '{"command":"SHOW MODELS","rows":[]}' "$(echo "$results" | jq '.[3] | {command, rows}')"
 }
 
-# The worker is a separate process, so the coordinator requests its version over the network and the reply has
-# to equal the build in the worker's own --version output.
-@test "show version matches the worker's own --version output" {
+@test "show version reports unknown for a remote worker created through SQL" {
   setup_distributed tests/topologies/1-node.yaml
-
-  expected=$(docker compose exec -T worker-node nes-single-node-worker --version)
 
   run docker_nes_repl tests/sql-file-tests/good/show_version_distributed.sql
   [ "$status" -eq 0 ]
 
-  results=$(printf '%s' "$output" | jq -s '.')
-  versions=$(echo "$results" | jq '.[1].rows')
-  [ "$(echo "$versions" | jq -r '.[0].worker')" = "worker_node" ]
-  [ "$(echo "$versions" | jq -r '.[0].version')" = "$expected" ]
-  [ "$(echo "$versions" | jq -r '.[0].error')" = "null" ]
-}
-
-# One worker that cannot be reached reports why rather than failing the statement, so a fleet with a
-# dead node still returns the versions of the rest.
-@test "show version reports an unreachable worker as an error" {
-  setup_distributed tests/topologies/1-node.yaml
-  docker compose stop worker-node
-
-  run docker_nes_repl tests/sql-file-tests/good/show_version_distributed.sql
-  [ "$status" -eq 0 ]
-
-  results=$(printf '%s' "$output" | jq -s '.')
-  versions=$(echo "$results" | jq '.[1].rows')
-  [ "$(echo "$versions" | jq -r '.[0].worker')" = "worker_node" ]
-  [ "$(echo "$versions" | jq -r '.[0].version')" = "null" ]
-  [ "$(echo "$versions" | jq -r '.[0].error')" != "null" ]
+  assert_json_equal '[{"worker":"worker_node","version":"unknown","error":null}]' "$(jq -s '.[1].rows' <<<"$output")"
 }
 
 @test "launch bad query should fail" {

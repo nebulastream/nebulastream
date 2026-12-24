@@ -99,6 +99,10 @@ stop_worker() {
   start_worker --hostname=127.0.0.1 --coordinator="$(registration_address)"
   wait_until grep -q 'Registered worker' worker.out
   stop_worker TERM 143
+  "$NES_WORKER" --version >build.txt
+  run nes_coordinator_sql 'SHOW VERSION'
+  assert_success
+  jq -e --rawfile build build.txt '.rows == [{"worker":"127.0.0.1","version":$build,"error":null}]' <<<"$output"
   run nes_coordinator_sql 'SHOW WORKERS'
   assert_success
   jq -e --arg control "$WORKER_ADDRESS" \

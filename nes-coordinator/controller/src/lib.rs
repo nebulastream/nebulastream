@@ -41,11 +41,8 @@ mod fragment {
 mod registration;
 mod status;
 mod task_map;
-mod version;
 pub mod worker_client;
 mod worker_loop;
-
-pub use version::get_worker_versions;
 
 #[allow(
     clippy::pedantic,

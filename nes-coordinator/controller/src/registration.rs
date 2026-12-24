@@ -29,7 +29,7 @@ use tonic::transport::server::TcpIncoming;
 use tonic::{Request, Response, Status};
 use tracing::error;
 
-/// Joins bypass the SQL queue so they can commit while `SHOW VERSION` waits for worker replies.
+/// A join can commit and wake reconciliation without waiting for queued SQL statements.
 struct RegistrationService {
     db: Database,
     intent_tx: watch::Sender<()>,
@@ -115,6 +115,7 @@ fn validate(request: WorkerJoinRequest) -> Result<JoinWorker, &'static str> {
         host_addr,
         data_addr,
         max_operators: request.max_operators,
+        version: request.version,
     })
 }
 
@@ -154,13 +155,14 @@ mod tests {
         control: &str,
         data: &str,
         limit: Option<i32>,
+        version: &str,
     ) -> Request<WorkerJoinRequest> {
         Request::new(WorkerJoinRequest {
             name: name.into(),
             control_addr: control.into(),
             data_addr: data.into(),
             max_operators: limit,
-            version: "build 1".into(),
+            version: version.into(),
         })
     }
 
@@ -174,17 +176,24 @@ mod tests {
     async fn retries_preserve_state_and_skip_notifications_for_active_workers() {
         let (service, mut intent) = setup().await;
         let name = "Worker-1.example.org";
-        let join = || {
-            let req = request(name, "Worker-1.example:80", "worker-1.example:90", None);
+        let join = |version: &str| {
+            let req = request(
+                name,
+                "Worker-1.example:80",
+                "worker-1.example:90",
+                None,
+                version,
+            );
             service.worker_join(req)
         };
 
-        let (first, retry) = tokio::join!(join(), join());
+        let (first, retry) = tokio::join!(join("build 1"), join("build 1"));
         let reply = first.unwrap().into_inner();
         assert_eq!(reply.canonical_name, name);
         assert_eq!(retry.unwrap().into_inner(), reply);
         let worker = only_worker(&service.db, GetWorker::all()).await;
         assert_eq!(worker.name.as_str(), name);
+        assert_eq!(worker.version.as_deref(), Some("build 1"));
         assert_eq!(
             worker.host_addr.as_ref().unwrap().to_string(),
             "worker-1.example:80"
@@ -201,17 +210,18 @@ mod tests {
         ] {
             let mut row: worker::ActiveModel = worker.clone().into();
             row.current_state = Set(state);
-            let before = row.update(&service.db).await.unwrap();
-            intent.borrow_and_update();
-            assert_eq!(join().await.unwrap().into_inner(), reply);
-            assert_eq!(intent.has_changed().unwrap(), wake, "{state:?}");
-            assert_eq!(
-                GetWorker::all().execute(&service.db).await.unwrap(),
-                [before]
-            );
+            let mut expected = row.update(&service.db).await.unwrap();
+            for version in ["build 1", "build 2", "build 2"] {
+                intent.borrow_and_update();
+                assert_eq!(join(version).await.unwrap().into_inner(), reply);
+                assert_eq!(intent.has_changed().unwrap(), wake, "{state:?}");
+                expected.version = Some(version.into());
+                let rows = GetWorker::all().execute(&service.db).await.unwrap();
+                assert_eq!(rows, std::slice::from_ref(&expected));
+            }
         }
         drop(intent);
-        join().await.unwrap();
+        join("build 2").await.unwrap();
     }
 
     #[tokio::test]
@@ -219,21 +229,20 @@ mod tests {
         for limit in [None, Some(0), Some(i32::MAX)] {
             let (service, _intent) = setup().await;
             let name = "worker-2";
-            let first = request(
-                name,
-                "Worker-1.Example.:65535",
-                "[2001:0DB8::1]:9090",
-                limit,
-            );
-            service.worker_join(first).await.unwrap();
-            let retry = request(name, "worker-1.example.:65535", "[2001:db8::1]:9090", limit);
-            let reply = service.worker_join(retry).await.unwrap().into_inner();
-            assert_eq!(reply.canonical_name, name);
-            let rows = GetWorker::all().execute(&service.db).await.unwrap();
-            let [worker] = rows.as_slice() else {
-                panic!("{rows:?}")
+            let join = |control: &str, data: &str, version: &str| {
+                service.worker_join(request(name, control, data, limit, version))
             };
+            join("Worker-1.Example.:65535", "[2001:0DB8::1]:9090", "build 1")
+                .await
+                .unwrap();
+            let reply = join("worker-1.example.:65535", "[2001:db8::1]:9090", "build 2\n")
+                .await
+                .unwrap()
+                .into_inner();
+            assert_eq!(reply.canonical_name, name);
+            let worker = only_worker(&service.db, GetWorker::all()).await;
             assert_eq!(worker.max_operators, limit);
+            assert_eq!(worker.version.as_deref(), Some("build 2\n"));
             let free = worker.free_capacity(&service.db).await.unwrap();
             assert_eq!(free, limit.map(i64::from));
             assert_eq!(worker.current_state, WorkerState::Pending);
@@ -244,7 +253,9 @@ mod tests {
     async fn case_distinct_workers_are_independently_addressable() {
         let (service, _intent) = setup().await;
         for (name, host) in [("worker-1", "a"), ("Worker-1", "b"), ("WORKER-1", "c")] {
-            let req = request(name, &format!("{host}:80"), &format!("{host}:90"), None);
+            let control = format!("{host}:80");
+            let data = format!("{host}:90");
+            let req = request(name, &control, &data, None, "build 1");
             let reply = service.worker_join(req).await.unwrap().into_inner();
             assert_eq!(reply.canonical_name, name);
         }
@@ -256,17 +267,23 @@ mod tests {
         let version = GetWorkerVersion {
             name: Some(name.clone()),
         };
-        assert_eq!(version.execute(db).await.unwrap(), [worker]);
+        assert_eq!(
+            version.execute(db).await.unwrap(),
+            [worker::WorkerVersion {
+                worker: name.clone(),
+                version: "build 1".into(),
+            }]
+        );
         DropWorker::new(name).execute(db).await.unwrap().unwrap();
         let remaining = GetWorkerVersion::default().execute(db).await.unwrap();
-        let keys: Vec<_> = remaining.iter().map(|row| row.name.as_str()).collect();
+        let keys: Vec<_> = remaining.iter().map(|row| row.worker.as_str()).collect();
         assert_eq!(keys, ["WORKER-1", "worker-1"]);
     }
 
     #[tokio::test]
     async fn rejected_joins_neither_change_the_catalog_nor_notify() {
         let (service, mut intent) = setup().await;
-        let initial = request("worker-1", "host:80", "host:90", None);
+        let initial = request("worker-1", "host:80", "host:90", None, "build 1");
         let reply = service.worker_join(initial).await.unwrap();
         assert_eq!(reply.into_inner().canonical_name, "worker-1");
         assert!(intent.has_changed().unwrap());
@@ -287,13 +304,18 @@ mod tests {
             ("worker-2", "HOST:80", "new:90", None, AlreadyExists),
             ("worker-2", "new:80", "HOST:90", None, AlreadyExists),
         ] {
-            let req = request(name, control, data, limit);
-            let error = service.worker_join(req).await.unwrap_err();
-            assert_eq!(error.code(), expected, "{name} {control} {data} {limit:?}");
+            for version in ["build 1", "rejected build"] {
+                let req = request(name, control, data, limit, version);
+                let error = service.worker_join(req).await.unwrap_err();
+                assert_eq!(
+                    error.code(),
+                    expected,
+                    "{name} {control} {data} {limit:?} {version}"
+                );
+            }
         }
         for blank in ["", " \n"] {
-            let mut req = request("worker-1", "host:80", "host:90", None);
-            req.get_mut().version = blank.into();
+            let req = request("worker-1", "host:80", "host:90", None, blank);
             let error = service.worker_join(req).await.unwrap_err();
             assert_eq!(error.code(), InvalidArgument);
         }
@@ -313,7 +335,7 @@ mod tests {
         .await
         .unwrap();
         let before = GetWorker::all().execute(db).await.unwrap();
-        let req = request("WORKER-1", "host:80", "host:90", Some(0));
+        let req = request("WORKER-1", "host:80", "host:90", Some(0), "build 1");
         let error = service.worker_join(req).await.unwrap_err();
         assert_eq!(error.code(), Unavailable);
         assert!(!error.message().contains("network_link"));
