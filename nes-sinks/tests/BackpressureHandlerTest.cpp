@@ -12,6 +12,7 @@
     limitations under the License.
 */
 
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -163,6 +164,58 @@ TEST_F(BackpressureHandlerTest, BackpressureRemainsUntilBacklogDrains)
     expectBuffer(handler.onSuccess(b), c);
     EXPECT_FALSE(handler.onSuccess(c));
     EXPECT_FALSE(listener.isBlocked());
+    EXPECT_TRUE(handler.empty());
+}
+
+TEST_F(BackpressureHandlerTest, DiscardDropsQueuedBuffersAndReleasesBackpressure)
+{
+    const BackpressureManager backpressure({OriginId{1}}, {});
+    auto voter = backpressure.newExternalVoter();
+    const auto listener = backpressure.getListener(OriginId{1});
+    BackpressureHandler handler(1, 0);
+    handler.start(std::move(voter));
+    const auto a = makeBuffer(OriginId{1}, SequenceNumber{1}, ChunkNumber{1});
+    const auto b = makeBuffer(OriginId{1}, SequenceNumber{2}, ChunkNumber{1});
+    const auto c = makeBuffer(OriginId{1}, SequenceNumber{3}, ChunkNumber{1});
+
+    expectBuffer(handler.onFull(a), a);
+    EXPECT_FALSE(handler.onFull(b));
+    EXPECT_FALSE(handler.onFull(c));
+    EXPECT_FALSE(handler.empty());
+    EXPECT_TRUE(listener.isBlocked());
+
+    EXPECT_EQ(handler.discard(), size_t{2});
+    EXPECT_TRUE(handler.empty());
+    EXPECT_FALSE(listener.isBlocked());
+}
+
+TEST_F(BackpressureHandlerTest, DiscardLeavesThePendingBufferToItsRetryTask)
+{
+    const BackpressureManager backpressure({OriginId{1}}, {});
+    auto voter = backpressure.newExternalVoter();
+    BackpressureHandler handler;
+    handler.start(std::move(voter));
+    const auto a = makeBuffer(OriginId{1}, SequenceNumber{1}, ChunkNumber{1});
+    const auto b = makeBuffer(OriginId{1}, SequenceNumber{2}, ChunkNumber{1});
+
+    expectBuffer(handler.onFull(a), a);
+    EXPECT_FALSE(handler.onFull(b));
+
+    EXPECT_EQ(handler.discard(), size_t{1});
+    /// A is still pending: its retry task is re-emitted, and its success hands out nothing, as the queue is empty.
+    expectBuffer(handler.onFull(a), a);
+    EXPECT_FALSE(handler.onSuccess(a));
+    EXPECT_TRUE(handler.empty());
+}
+
+TEST_F(BackpressureHandlerTest, DiscardOfAnEmptyHandlerDropsNothing)
+{
+    const BackpressureManager backpressure({OriginId{1}}, {});
+    auto voter = backpressure.newExternalVoter();
+    BackpressureHandler handler;
+    handler.start(std::move(voter));
+
+    EXPECT_EQ(handler.discard(), size_t{0});
     EXPECT_TRUE(handler.empty());
 }
 }
