@@ -11,12 +11,19 @@
     See the License for the specific language governing permissions and
     limitations under the License.
 */
+mod invocation;
+mod sql_args;
+mod sql_execution;
+mod sql_input;
+mod sql_output;
 mod start;
+mod statement_splitter;
 
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand};
 use coordinator_bridge::{CatalogBackend, WorkerMode, coded};
 use futures::future::join_all;
+use invocation::Invocation;
 use model::database::Database;
 use model::identifier::QueryId;
 use model::query::{GetQuery, QueryWithFragments, StopQuery};
@@ -24,6 +31,7 @@ use model::statement::{ParsedStatement, Statement, StatementResult};
 use model::worker::GetWorker;
 use request_handler::Client;
 use std::collections::HashMap;
+use std::io::{self, IsTerminal, Write};
 use std::time::Duration;
 use tokio::runtime::Runtime;
 use tracing::error;
@@ -90,22 +98,29 @@ enum Command {
     },
 }
 
-pub fn run() -> anyhow::Result<()> {
-    let result = run_inner();
-    if let Err(e) = &result {
-        error!("{e:#}");
-    }
-    result
+/// `Ok(1)` means the CLI already reported a statement error and finished the script.
+/// The caller prints a diagnostic only for `Err`.
+pub fn run() -> anyhow::Result<i32> {
+    run_inner().inspect_err(|e| error!("{e:#}"))
 }
 
-fn run_inner() -> anyhow::Result<()> {
-    let cli = Cli::parse();
+fn run_inner() -> anyhow::Result<i32> {
+    let matches = Invocation::command().get_matches();
+    let invocation = Invocation::from_matches(&matches, io::stdin().is_terminal())
+        .unwrap_or_else(|error| error.exit());
 
-    if cli.debug {
+    if matches.get_flag("debug") {
         // SAFETY: the C++ entry point sets up the logger before it calls into Rust, and the function takes no arguments.
         unsafe { nebucli_enable_debug_logging() };
     }
 
+    match invocation {
+        Invocation::Legacy(cli) => run_legacy(cli).map(|()| 0),
+        Invocation::Sql(command) => sql_execution::run(command),
+    }
+}
+
+fn run_legacy(cli: Cli) -> anyhow::Result<()> {
     let runtime = Runtime::new().context("failed to create coordinator runtime")?;
     let command = match cli.command {
         Action::Reset => return runtime.block_on(Database::reset()),
@@ -250,11 +265,9 @@ async fn run_command(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn nebucli_main() -> i32 {
-    match run() {
-        Ok(()) => 0,
-        Err(e) => {
-            eprintln!("Error: {e:#}");
-            1
-        }
-    }
+    run().unwrap_or_else(|e| {
+        // A failed write to stderr must not panic across the C boundary.
+        let _ = writeln!(io::stderr().lock(), "Error: {e:#}");
+        1
+    })
 }

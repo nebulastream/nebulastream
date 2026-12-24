@@ -18,6 +18,8 @@ target_link_rust_lib(nes-cli nebucli)
 
 # nebucli E2E tests driven by bats
 
+add_e2e_test(NAME sql-cli-test BATS_FILE tests/sql.bats)
+
 set(NEBUCLI_BATS_FLAGS --verbose-run --timing)
 if (NOT ENABLE_INFERENCE_TESTS)
     list(APPEND NEBUCLI_BATS_FLAGS --filter-tags !INFERENCE)
