@@ -88,6 +88,97 @@ Older development catalogs are neither migrated nor reset.
 Previously accepted addresses such as `worker-1_bad:8080` can prevent a worker scan from completing.
 An older spelling such as `WORKER-1:8080` can also bypass uniqueness checks against `worker-1:8080`.
 
+### Register a standalone worker on startup
+
+Pass `--hostname` after the worker's `--` separator to enable registration.
+Use a hostname that the coordinator and other workers can resolve and reach.
+The full hostname, including its case, becomes the catalog key.
+Set `--name` to change only the key.
+If you omit all registration options, you can still register the worker with `CREATE WORKER`.
+
+The worker binds its control listener to `--grpc` and advertises the normalized hostname with the port that gRPC actually bound.
+The data address defaults to the same host on port 9090 unless you set `--data_address`.
+The worker contacts the coordinator at `127.0.0.1:7374` by default.
+Across containers, bind the coordinator's gRPC listener to a reachable interface and set `--coordinator` to its network address.
+Registration creates no downstream links.
+
+### Docker Compose
+
+These [packaged images](../cmake/PackageDockerImages.cmake) use the default local tag.
+The coordinator image already binds HTTP to `0.0.0.0:7373`.
+Save the following as `compose.yaml` and run `docker compose up -d`.
+
+```yaml
+services:
+  coordinator:
+    image: nebulastream/nes-coordinator:local
+    command: ["--grpc-listen", "0.0.0.0:7374"]
+  worker-1:
+    image: nebulastream/nes-worker:local
+    command: ["--", "--grpc=worker-1:8080", "--hostname=worker-1", "--coordinator=coordinator:7374"]
+```
+
+Check the registration from inside the coordinator container.
+After the first successful probe, `worker-1` has `current_state` set to `Active`, `host_addr` set to `worker-1:8080` and `data_addr` set to `worker-1:9090`.
+
+```sh
+docker compose exec -T coordinator curl -fsS --data-binary 'SHOW WORKERS' http://localhost:7373/sql
+```
+
+### Kubernetes
+
+Give each replica a [stable DNS name](https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#stable-network-id) with a StatefulSet and a headless Service.
+The shared Service name can resolve to multiple Pods, so each worker advertises its own Pod address.
+For example, Pod `worker-0` registers as `worker-0.workers.default.svc.cluster.local`.
+
+This example assumes the `default` namespace, the `cluster.local` domain and a Service called `coordinator` that exposes gRPC on port 7374.
+Make the worker image available on each node or replace the image reference with a tag that the cluster can pull.
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: workers
+spec:
+  clusterIP: None
+  selector:
+    app: worker
+  ports:
+    - name: control
+      port: 8080
+    - name: data
+      port: 9090
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: worker
+spec:
+  serviceName: workers
+  replicas: 2
+  selector:
+    matchLabels:
+      app: worker
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      containers:
+        - name: worker
+          image: nebulastream/nes-worker:local
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          args:
+            - "--"
+            - "--grpc=0.0.0.0:8080"
+            - "--hostname=$(POD_NAME).workers.default.svc.cluster.local"
+            - "--coordinator=coordinator:7374"
+```
+
 ## Internal Architecture
  
 The Rust runtime separates request processing from reconciliation, with the catalog acting as their shared source of truth.
