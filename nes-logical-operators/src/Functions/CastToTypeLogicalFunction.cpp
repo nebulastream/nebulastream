@@ -71,6 +71,8 @@ LogicalFunction CastToTypeLogicalFunction::withInferredDataType(TypeInferenceCon
 
     auto copy = *this;
     copy.child = inferredChild;
+    /// A cast of NULL is NULL, so the result is nullable if the child is nullable.
+    copy.castToType.nullable = childDataType.nullable;
     return copy;
 }
 

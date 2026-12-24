@@ -50,7 +50,10 @@ public:
     [[nodiscard]] std::string describe() const override;
     static constexpr std::string_view NAME = "CSV";
 
-    explicit CSVOutputFormatter(const std::vector<Record::RecordFieldIdentifier>& fieldNames, const CSVOutputFormatterConfig& config);
+    explicit CSVOutputFormatter(
+        const std::vector<Record::RecordFieldIdentifier>& fieldNames,
+        const std::vector<DataType>& fieldTypes,
+        const CSVOutputFormatterConfig& config);
 
     [[nodiscard]] nautilus::val<uint64_t> writeFormattedValue(
         const VarVal& value,

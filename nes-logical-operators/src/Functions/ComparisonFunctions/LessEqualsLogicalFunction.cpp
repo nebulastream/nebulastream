@@ -69,6 +69,11 @@ LogicalFunction LessEqualsLogicalFunction::withInferredDataType(TypeInferenceCon
             copy.left,
             copy.right);
     }
+    /// Nominal typing: Values of a named data type can only be compared with values of the same named data type.
+    if (copy.left.getDataType() != copy.right.getDataType() && not copy.left.getDataType().join(copy.right.getDataType()).has_value())
+    {
+        throw CannotInferStamp("Could not join data types of input functions, left: {}, right: {}", copy.left, copy.right);
+    }
     copy.dataType = DataTypeProvider::provideDataType(DataType::Type::BOOLEAN);
     copy.dataType.nullable = std::ranges::any_of(copy.getChildren(), [](const auto& child) { return child.getDataType().nullable; });
     return copy;

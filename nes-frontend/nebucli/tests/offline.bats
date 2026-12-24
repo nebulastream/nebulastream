@@ -267,6 +267,12 @@ SETUPEOF
   [[ "$output" == *"INFER_MODEL"* ]]
 }
 
+@test "nebucli dump with data type plugins in the schemas" {
+  run $NES_CLI -s tests/good/plugin-data-types.yaml dump
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"SINK(JSON_SINK)"* ]]
+}
+
 @test "catalog: created under XDG_STATE_HOME" {
   run $NES_CLI -s tests/good/select-gen-into-void.yaml dump
   [ "$status" -eq 0 ]
@@ -307,6 +313,21 @@ bad_setup() {
   local out="$TMP_DIR/bad_setup.yaml"
   sed "$@" tests/good/select-gen-into-void.yaml > "$out"
   echo "$out"
+}
+
+@test "error: unknown data type reports the field and the sink" {
+  local f=$(bad_setup '0,/type: FLOAT64/s//type: NOTATYPE/')
+  run $NES_CLI -s "$f" dump
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"sink"* ]]
+  [[ "$output" == *"type of field DOUBLE"* ]]
+  [[ "$output" == *"Unknown data type: NOTATYPE"* ]]
+}
+
+@test "data type names are case-insensitive" {
+  local f=$(bad_setup 's/type: FLOAT64/type: float64/')
+  run $NES_CLI -s "$f" dump
+  [ "$status" -eq 0 ]
 }
 
 @test "error: unknown worker key" {

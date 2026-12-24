@@ -102,9 +102,10 @@ public:
         /// decode them, the default ones would hand the escape sequences through to the record verbatim.
         deserializerTypes[DataType::Type::CHAR] = "JSONCHAR";
         deserializerTypes[DataType::Type::VARSIZED] = "JSONVARSIZED";
+        deserializerTypes[DataType::Type::STRUCT] = "JSONSTRUCT";
 
         /// Override the datatype defaults for the fields that the user configured a deserializer for
-        fieldDeserializerTypes = parseValueDeserializerOverrides(deserializerOverrides, this->fieldNamesOutput);
+        fieldDeserializerTypes = parseValueDeserializerOverrides(deserializerOverrides, this->fieldNamesOutput, this->fieldDataTypes);
     }
 
     /// Delegate constructor that applies preconditions before safely calling the constructor
@@ -153,7 +154,7 @@ public:
         return jsonPointersToFields[fieldIndex];
     }
 
-    [[nodiscard]] const DataType& getFieldDataTypeAt(uint64_t fieldIndex) const { return fieldDataTypes[fieldIndex]; }
+    [[nodiscard]] const DataType& getFieldDataTypeAt(const uint64_t fieldIndex) const { return fieldDataTypes[fieldIndex]; }
 
     [[nodiscard]] uint64_t getNumberOfFields() const
     {

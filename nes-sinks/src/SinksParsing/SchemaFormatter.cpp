@@ -25,6 +25,21 @@
 
 namespace NES
 {
+
+namespace
+{
+std::string formatTypeForHeader(const DataType& dataType)
+{
+    /// A named type uses its name as header.
+    /// Any other flat type uses the enum name.
+    if (dataType.typeName.has_value())
+    {
+        return *dataType.typeName;
+    }
+    return std::string(magic_enum::enum_name(dataType.type));
+}
+}
+
 std::string SchemaFormatter::getFormattedSchema()
 {
     PRECONDITION(!std::ranges::empty(*schema), "Encountered schema without fields.");
@@ -43,7 +58,7 @@ std::string SchemaFormatter::getFormattedSchema()
                             "{}:{}:{}",
                             identifier.isCaseSensitive() ? fmt::format(R"("{}")", identifier.asCanonicalString())
                                                          : identifier.asCanonicalString(),
-                            magic_enum::enum_name(field.getDataType().type),
+                            formatTypeForHeader(field.getDataType()),
                             magic_enum::enum_name(
                                 field.getDataType().nullable ? DataType::NULLABLE::IS_NULLABLE : DataType::NULLABLE::NOT_NULLABLE));
                     }),

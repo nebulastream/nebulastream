@@ -17,6 +17,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <DataTypes/DataType.hpp>
 #include <Interface/Record.hpp>
 #include <OutputFormatters/OutputFormatter.hpp>
 #include <OutputFormatters/OutputFormatterDescriptor.hpp>
@@ -26,5 +27,6 @@ namespace NES::OutputFormatterProvider
 [[nodiscard]] std::shared_ptr<OutputFormatter> provideOutputFormatter(
     const std::string& outputFormatterType,
     const std::vector<Record::RecordFieldIdentifier>& fieldNames,
+    const std::vector<DataType>& fieldTypes,
     const OutputFormatterDescriptor& descriptor);
 }

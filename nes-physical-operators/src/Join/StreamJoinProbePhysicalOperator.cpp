@@ -19,6 +19,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <Functions/PhysicalFunction.hpp>
@@ -31,6 +32,7 @@
 #include <Runtime/Execution/OperatorHandler.hpp>
 #include <Schema/Schema.hpp>
 #include <Time/Timestamp.hpp>
+#include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
 #include <Util.hpp>
@@ -84,7 +86,8 @@ Record StreamJoinProbePhysicalOperator::createNullFilledJoinedRecord(
     const nautilus::val<Timestamp>& windowStart,
     const nautilus::val<Timestamp>& windowEnd,
     const std::vector<Record::RecordFieldIdentifier>& preservedProjections,
-    const Schema<QualifiedUnboundField, Ordered>& nullSideSchema) const
+    const Schema<QualifiedUnboundField, Ordered>& nullSideSchema,
+    ArenaRef& arena) const
 {
     Record joinedRecord;
 
@@ -102,7 +105,7 @@ Record StreamJoinProbePhysicalOperator::createNullFilledJoinedRecord(
     const std::vector<QualifiedUnboundField> nullSideFields(nullSideSchema.begin(), nullSideSchema.end());
     for (const auto& field : nautilus::static_iterable(nullSideFields))
     {
-        auto nullVal = createNautilusNullValue(field.getDataType().type);
+        auto nullVal = createNautilusNullValue(field.getDataType(), arena);
         joinedRecord.write(field.getFullyQualifiedName(), nullVal);
     }
 

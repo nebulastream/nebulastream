@@ -133,6 +133,7 @@ pub(crate) mod ffi {
             sink_config: &str,
             parser_config: &str,
         ) -> Result<String>;
+        fn resolve_data_type(type_name: &str, nullable: bool) -> Result<String>;
     }
 
     // Rust functions called from a C++ frontend.
