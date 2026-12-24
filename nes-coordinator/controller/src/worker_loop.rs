@@ -14,9 +14,10 @@
 
 use crate::buggify::buggify;
 use crate::config::{MAX_FAILED_STATUS_REQUESTS, OBSERVATION_WRITE_INTERVAL};
-use crate::fragment::calls::{Call, Cancelled, InFlightCalls};
+use crate::fragment::calls::Call;
 use crate::fragment::transition::{Correction, reconcile};
 use crate::status::{WorkerFragmentState, WorkerStatus};
+use crate::task_map::{Cancelled, TaskMap};
 use crate::worker_client::{CallError, WorkerClient};
 use anyhow::Context;
 use futures::FutureExt;
@@ -34,6 +35,7 @@ use tokio::sync::{OnceCell, watch};
 use tokio::time::{Instant, interval};
 use tokio_retry2::Retry;
 use tokio_retry2::strategy::FixedInterval;
+use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, warn};
 
 /// Keeps one worker and its fragments in line with the catalog.
@@ -51,7 +53,7 @@ pub(crate) struct WorkerLoop<T> {
     ///     a start finds the fragment already accepted by the worker -> after 0
     after: u64,
     observed_at: Option<Instant>,
-    in_flight: InFlightCalls,
+    in_flight: TaskMap<Call, Result<(), CallError>>,
 }
 
 impl<T: WorkerClient> WorkerLoop<T> {
@@ -64,7 +66,7 @@ impl<T: WorkerClient> WorkerLoop<T> {
         state_tx: watch::Sender<()>,
     ) -> Self {
         Self {
-            in_flight: InFlightCalls::new(db.clone(), poll_interval),
+            in_flight: TaskMap::new(),
             after: 0,
             observed_at: None,
             name,
@@ -76,20 +78,27 @@ impl<T: WorkerClient> WorkerLoop<T> {
         }
     }
 
-    /// Returns once the catalog-change sender is dropped, or once the worker's row is gone or records the worker as removed.
-    pub(crate) async fn run(mut self, mut intent_rx: watch::Receiver<()>) {
+    /// The controller may start a new loop for the same worker name as soon as this loop returns.
+    pub(crate) async fn run(mut self, intent_rx: watch::Receiver<()>, shutdown: CancellationToken) {
+        shutdown
+            .run_until_cancelled(self.run_rounds(intent_rx))
+            .await;
+        // A cancelled start can keep the catalog file locked until its task releases the database handle.
+        self.in_flight.abort_and_join_all().await;
+    }
+
+    async fn run_rounds(&mut self, mut intent_rx: watch::Receiver<()>) {
         let mut poll = interval(self.poll_interval);
         loop {
             tokio::select! {
-                changed = intent_rx.changed() => if changed.is_err() { return; },
+                Ok(()) = intent_rx.changed() => {}
                 _ = poll.tick() => {}
                 Some(joined) = self.in_flight.join_next() => match joined {
-                    Ok((Call::Start(id), result)) => self.finalize_start(id, result).await,
+                    (Call::Start(id), Ok(result)) => self.finalize_start(id, result).await,
                     // The next round that still finds the fragment listed repeats a failed stop.
                     // A round after every stop would repeat it without pause while the worker is still stopping the fragment.
-                    Ok((Call::Stop(_), _)) => continue,
-                    // Only a runtime that shuts down cancels a call, so the calls of a further round would end the same way.
-                    Err(Cancelled) => return,
+                    (Call::Stop(_), Ok(_)) => continue,
+                    (_, Err(Cancelled)) => return,
                 },
             }
             poll.reset();
@@ -186,8 +195,8 @@ impl<T: WorkerClient> WorkerLoop<T> {
         let previous = mem::replace(&mut self.after, status.until);
         for correction in reconcile(status, &managed) {
             match correction {
-                Correction::Start(id) => self.in_flight.spawn(client, Call::Start(id)),
-                Correction::Stop(id) => self.in_flight.spawn(client, Call::Stop(id)),
+                Correction::Start(id) => self.spawn_call(client, Call::Start(id)),
+                Correction::Stop(id) => self.spawn_call(client, Call::Stop(id)),
                 // A termination that was not recorded must stay in the next status.
                 Correction::Record(id, transition) => {
                     if self.record(id, transition).await.is_err() {
@@ -197,6 +206,12 @@ impl<T: WorkerClient> WorkerLoop<T> {
             }
         }
         self.mark_observed(status, &managed).await;
+    }
+
+    fn spawn_call(&mut self, client: &T, call: Call) {
+        self.in_flight.spawn_if_absent(call, |call| {
+            call.execute(client.clone(), self.db.clone(), self.poll_interval)
+        });
     }
 
     /// Fails the fragment in the catalog, unless the start succeeded or an earlier start already reached the worker.

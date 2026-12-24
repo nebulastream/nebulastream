@@ -129,7 +129,7 @@ mod tests {
         let txn = db.begin().await.unwrap();
         setup_refs(&txn, &mut req).await;
 
-        let (_, receiver) = async_channel::bounded(1);
+        let (_, receiver) = tokio::sync::mpsc::channel(1);
         let (intent_tx, _) = watch::channel(());
         let (_, state_rx) = watch::channel(());
         let handler = RequestHandler::new(receiver, db.clone(), intent_tx, state_rx, None, None);

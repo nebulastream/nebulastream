@@ -19,6 +19,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 use controller::worker_client::in_process::EmbeddedWorkerLauncher;
+use coordinator::{Config, EarlyTermination, Handle, WaitTimeout};
 use model::database::{Database, StateBackend};
 use model::error::{CodedError, ErrorCode};
 use model::format::ResultTable;
@@ -26,8 +27,7 @@ use model::identifier::QueryId;
 use model::query::query_state::QueryState;
 use model::query::{GetQuery, Model as Query};
 use model::statement::{Statement, StatementResult, Until, Wait};
-use request_handler::{Client, EarlyTermination, WaitTimeout};
-use tokio::runtime::{Handle, Runtime};
+use tokio::runtime::Runtime;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{query_failure, query_failures};
@@ -177,21 +177,19 @@ pub(crate) mod ffi {
 }
 
 pub(crate) struct Coordinator {
-    client: Client,
+    handle: Option<Handle>,
     runtime: Runtime,
     cancel_token: CancellationToken,
     format: ffi::OutputFormat,
 }
 
 /// Opens the catalog and starts the coordinator with the C++ planner on the current Tokio runtime.
-/// The coordinator runs until the caller has dropped every clone of the returned client.
+/// Embedded workers require an in-memory catalog.
 pub async fn start(
     backend: ffi::CatalogBackend,
     mode: WorkerMode,
     planner: cxx::UniquePtr<PlannerBridge>,
-) -> Result<Client> {
-    const REQUEST_QUEUE_CAPACITY: usize = 1024;
-
+) -> Result<Handle> {
     tracing::info!("starting");
     ensure!(!planner.is_null(), "coordinator needs a SQL planner");
     let launcher: Option<Arc<dyn EmbeddedWorkerLauncher>> = match mode {
@@ -207,12 +205,15 @@ pub async fn start(
     };
     let db = Database::open(state_backend).await?;
     let planner = Arc::new(FfiSqlPlanner {
-        rt_handle: Handle::current(),
+        rt_handle: tokio::runtime::Handle::current(),
         bridge: planner,
     });
-    let (sender, receiver) = async_channel::bounded(REQUEST_QUEUE_CAPACITY);
-    tokio::spawn(request_handler::run(db, Some(planner), launcher, receiver));
-    Ok(Client::new(sender))
+    coordinator::start(Config {
+        db,
+        planner: Some(planner),
+        launcher,
+    })
+    .await
 }
 
 pub(crate) fn start_coordinator(
@@ -224,18 +225,33 @@ pub(crate) fn start_coordinator(
     let runtime = Runtime::new()
         .context("failed to create coordinator runtime")
         .map_err(|error| format!("{error:#}"))?;
-    let client = runtime
+    let handle = runtime
         .block_on(start(backend, mode, planner))
         .map_err(|error| format!("{error:#}"))?;
     Ok(Box::new(Coordinator {
-        client,
+        handle: Some(handle),
         runtime,
         cancel_token: CancellationToken::new(),
         format,
     }))
 }
 
+impl Drop for Coordinator {
+    fn drop(&mut self) {
+        // The runtime must stay open until the coordinator has released the catalog.
+        let stopped = self.handle().stopped();
+        drop(self.handle.take());
+        if let Err(error) = self.runtime.block_on(stopped) {
+            tracing::error!(%error, "coordinator shutdown failed");
+        }
+    }
+}
+
 impl Coordinator {
+    const fn handle(&self) -> &Handle {
+        self.handle.as_ref().expect("only drop takes the handle")
+    }
+
     fn cancel_waits(&self) {
         self.cancel_token.cancel();
     }
@@ -259,7 +275,7 @@ impl Coordinator {
             until: Until::Terminated,
             timeout: None,
         };
-        let _ = self.wait(self.client.watch(GetQuery::all(), wait));
+        let _ = self.wait(self.handle().watch(GetQuery::all(), wait));
     }
 
     fn await_running(&self, query_ids: &[i64], timeout_ms: u64) -> ffi::BridgeError {
@@ -270,7 +286,7 @@ impl Coordinator {
         };
         self.wait(async {
             let watched = self
-                .client
+                .handle()
                 .watch(GetQuery::all().with_ids(ids), wait)
                 .await?;
             if let Some(failed) = watched
@@ -288,12 +304,12 @@ impl Coordinator {
 
     fn submit(&self, sql: &str, wait: ffi::WaitMode, timeout_ms: u64) -> ffi::StatementOutcome {
         self.wait(async {
-            let result = self.client.send(Statement::Sql(sql.to_owned())).await?;
+            let result = self.handle().send(Statement::Sql(sql.to_owned())).await?;
             match (wait, result) {
                 (ffi::WaitMode::UntilCompleted, StatementResult::CreatedQuery(created)) => {
                     let timeout = (timeout_ms > 0).then(|| Duration::from_millis(timeout_ms));
                     let completed = self
-                        .client
+                        .handle()
                         .await_completed(vec![created.query.id], timeout)
                         .await?
                         .into_iter()

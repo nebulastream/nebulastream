@@ -13,9 +13,9 @@
 */
 
 use anyhow::{Result, anyhow};
+use coordinator::SqlPlanner;
 use model::query::query_fragment::CreateQueryFragment;
 use model::statement::ParsedStatement;
-use request_handler::SqlPlanner;
 use sea_orm::DatabaseTransaction;
 
 use crate::catalog::PlanningTransaction;

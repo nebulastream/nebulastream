@@ -34,7 +34,7 @@ use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{debug, info};
 
@@ -45,8 +45,8 @@ const POLL_INTERVAL: Duration = Duration::from_secs(5);
 type ReplyTo = oneshot::Sender<anyhow::Result<StatementResult>>;
 
 /// Runs each request against the catalog and replies to it.
-pub(super) struct RequestHandler {
-    receiver: async_channel::Receiver<Request>,
+pub struct RequestHandler {
+    receiver: mpsc::Receiver<Request>,
     db: Database,
     intent_tx: watch::Sender<()>,
     state_rx: watch::Receiver<()>,
@@ -56,9 +56,9 @@ pub(super) struct RequestHandler {
 }
 
 impl RequestHandler {
-    /// Panics after a successful statement when no receiver of `intent_tx` is left.
+    #[must_use]
     pub fn new(
-        receiver: async_channel::Receiver<Request>,
+        receiver: mpsc::Receiver<Request>,
         db: Database,
         intent_tx: watch::Sender<()>,
         state_rx: watch::Receiver<()>,
@@ -76,6 +76,7 @@ impl RequestHandler {
         }
     }
 
+    /// Panics if a statement succeeds after the last receiver for intent notifications has closed.
     pub async fn run(mut self) {
         info!("starting");
         loop {
@@ -84,15 +85,15 @@ impl RequestHandler {
             let poll = Instant::now() + POLL_INTERVAL;
             let next_deadline = self.parked.next_deadline().unwrap_or(poll).min(poll);
             tokio::select! {
-                recv_result = self.receiver.recv() => {
-                    let Ok(request) = recv_result else { break };
-                    self.handle(request).await;
+                request = self.receiver.recv() => match request {
+                    Some(request) => self.handle(request).await,
+                    None => break,
                 },
                 Ok(()) = self.state_rx.changed() => self.try_release().await,
                 () = sleep_until(next_deadline) => self.try_release().await,
             }
         }
-        info!("all clients have been dropped, shutting down...");
+        info!("all coordinator handles have been dropped, shutting down...");
     }
 
     async fn handle(&mut self, request: Request) {
@@ -106,7 +107,7 @@ impl RequestHandler {
         let _ = request.reply_to.send(result);
         // A failed statement leaves the catalog unchanged, so the controller has nothing to reconcile.
         if succeeded {
-            // The controller holds the receiver while it runs, and the coordinator stops this handler when the controller returns.
+            // The supervisor keeps the controller running until the handler finishes all queued requests.
             self.intent_tx
                 .send(())
                 .expect("intent channel should live as long as the request handler");
@@ -211,7 +212,7 @@ mod tests {
         db.execute_unprepared("ALTER TABLE worker RENAME TO worker_gone")
             .await
             .unwrap();
-        let (_, receiver) = async_channel::bounded(1);
+        let (_, receiver) = mpsc::channel(1);
         let (intent_tx, _) = watch::channel(());
         let (_, state_rx) = watch::channel(());
         let mut handler = RequestHandler::new(receiver, db, intent_tx, state_rx, None, None);

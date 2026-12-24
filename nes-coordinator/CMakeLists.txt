@@ -16,6 +16,7 @@ add_rust_cargo_test(model)
 add_rust_cargo_test(migration)
 add_rust_cargo_test(controller)
 add_rust_cargo_test(request_handler)
+add_rust_cargo_test(coordinator)
 add_rust_cargo_test(http_api)
 
 add_subdirectory(sql-planner)

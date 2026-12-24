@@ -463,6 +463,25 @@ dependencies = [
  "sea-orm",
  "serde_json",
  "tokio-retry2",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "coordinator"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "controller",
+ "futures",
+ "madsim-tokio",
+ "model",
+ "proptest",
+ "request_handler",
+ "sea-orm",
+ "test-strategy",
+ "thiserror 2.0.20",
+ "tokio-util",
  "tracing",
 ]
 
@@ -471,11 +490,10 @@ name = "coordinator_bridge"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "async-channel",
  "controller",
+ "coordinator",
  "cxx",
  "model",
- "request_handler",
  "sea-orm",
  "serde_json",
  "tokio",
@@ -1168,10 +1186,9 @@ name = "http_api"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "async-channel",
  "axum",
+ "coordinator",
  "model",
- "request_handler",
  "serde_json",
  "tokio",
  "tower 0.5.3",
@@ -1719,10 +1736,10 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "coordinator",
  "coordinator_bridge",
  "futures",
  "model",
- "request_handler",
  "serde",
  "serde_json",
  "serde_yaml",
@@ -2316,7 +2333,6 @@ name = "request_handler"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "async-channel",
  "chrono",
  "controller",
  "madsim-tokio",
@@ -2325,7 +2341,6 @@ dependencies = [
  "sea-orm",
  "serde_json",
  "test-strategy",
- "thiserror 2.0.20",
  "tracing",
 ]
 
@@ -2801,15 +2816,14 @@ version = "0.1.0"
 dependencies = [
  "ahash",
  "anyhow",
- "async-channel",
  "controller",
+ "coordinator",
  "futures",
  "libtest-mimic",
  "madsim",
  "madsim-tokio",
  "madsim-tonic",
  "model",
- "request_handler",
  "serde",
  "tokio",
  "toml 1.2.1+spec-1.1.0",

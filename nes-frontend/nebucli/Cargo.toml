@@ -22,7 +22,7 @@ crate-type = ["staticlib", "lib"]
 
 [dependencies]
 coordinator_bridge.workspace = true
-request_handler.workspace = true
+coordinator.workspace = true
 model.workspace = true
 clap.workspace = true
 futures.workspace = true

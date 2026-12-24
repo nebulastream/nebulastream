@@ -40,7 +40,7 @@ pub async fn run(name: &str, cfg: &TrialConfig) {
 
     info!("=== simulation test: {name} (seed={seed}, timeout={timeout:?}) ===");
 
-    let harness = Harness::start();
+    let harness = Harness::start().await;
     let ledger = RefCell::new(Ledger::setup(&harness).await);
 
     let start = Instant::now();

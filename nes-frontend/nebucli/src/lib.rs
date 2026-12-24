@@ -15,6 +15,7 @@ mod start;
 
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand};
+use coordinator::Handle;
 use coordinator_bridge::{CatalogBackend, WorkerMode, coded};
 use futures::future::join_all;
 use model::database::Database;
@@ -22,7 +23,6 @@ use model::identifier::QueryId;
 use model::query::{GetQuery, QueryWithFragments, StopQuery};
 use model::statement::{ParsedStatement, Statement, StatementResult};
 use model::worker::GetWorker;
-use request_handler::Client;
 use std::collections::HashMap;
 use std::time::Duration;
 use tokio::runtime::Runtime;
@@ -122,15 +122,25 @@ fn run_inner() -> anyhow::Result<()> {
     let planner = coordinator_bridge::make_planner(&options.to_string()).map_err(coded)?;
     let (statements, queries) = setup.into_statements()?;
     runtime.block_on(async {
-        let client =
+        let coordinator =
             coordinator_bridge::start(CatalogBackend::Sqlite, WorkerMode::Remote, planner).await?;
-        start::send_setup(&client, statements).await?;
-        run_command(&client, command, queries).await
+        let stopped = coordinator.stopped();
+        let result = async move {
+            start::send_setup(&coordinator, statements).await?;
+            run_command(&coordinator, command, queries).await
+        }
+        .await;
+        match (result, stopped.await) {
+            (Err(command), Err(stop)) => {
+                Err(command.context(format!("coordinator shutdown failed: {stop:#}")))
+            }
+            (command, stop) => command.and(stop),
+        }
     })
 }
 
 async fn run_command(
-    client: &Client,
+    coordinator: &Handle,
     mut command: Command,
     file_queries: Vec<String>,
 ) -> anyhow::Result<()> {
@@ -144,7 +154,7 @@ async fn run_command(
             until_completed,
             queries,
         } => {
-            start::run(client, queries, until_completed).await?;
+            start::run(coordinator, queries, until_completed).await?;
         }
         Command::Stop { query_ids, wait } => {
             let timeout = wait
@@ -152,11 +162,11 @@ async fn run_command(
                 .unwrap_or(DEFAULT_REQUEST_TIMEOUT);
             let errors: Vec<_> = join_all(query_ids.into_iter().map(|id| async move {
                 let stmt = StopQuery::all().with_filters(GetQuery::all().with_id(QueryId::new(id)));
-                let stopped = client.stop_queries(stmt).await?;
+                let stopped = coordinator.stop_queries(stmt).await?;
                 if stopped.is_empty() {
                     bail!("no query with id {id}");
                 }
-                client.await_terminated(stopped, Some(timeout)).await
+                coordinator.await_terminated(stopped, Some(timeout)).await
             }))
             .await
             .into_iter()
@@ -182,9 +192,9 @@ async fn run_command(
             let queries = match wait {
                 Some(secs) => {
                     let timeout = Some(Duration::from_secs(secs));
-                    client.await_fresh(req, timeout).await?
+                    coordinator.await_fresh(req, timeout).await?
                 }
-                None => match client
+                None => match coordinator
                     .send(Statement::Parsed(ParsedStatement::GetQuery(req)))
                     .await?
                 {
@@ -193,12 +203,8 @@ async fn run_command(
                 },
             };
 
-            let workers_resp = client
-                .send(Statement::Parsed(ParsedStatement::GetWorker(
-                    GetWorker::all(),
-                )))
-                .await?;
-            let worker_states: HashMap<_, _> = match workers_resp {
+            let request = Statement::Parsed(ParsedStatement::GetWorker(GetWorker::all()));
+            let worker_states: HashMap<_, _> = match coordinator.send(request).await? {
                 StatementResult::Workers(workers) => workers
                     .into_iter()
                     .map(|w| (w.name, w.current_state))
@@ -237,7 +243,7 @@ async fn run_command(
         }
         Command::Dump { queries } => {
             for query in queries {
-                let result = client
+                let result = coordinator
                     .send(Statement::Sql(format!("EXPLAIN {query}")))
                     .await?;
                 println!("{result}");

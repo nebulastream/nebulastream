@@ -59,7 +59,7 @@ Every kind of catalog entry has statements that create, show, and drop it:
 | Model           | `CREATE MODEL`, `SHOW MODELS`, `DROP MODEL`                                                     |
 | Query           | `SELECT ... INTO ...`, `CREATE QUERY`, `EXPLAIN`, `SHOW QUERIES`, `STOP QUERY`, `DROP QUERY`    |
 
-The documentation of `Client` in [`request-handler/src/client.rs`](request-handler/src/client.rs) has one example of every statement with its result.
+The [handle documentation](coordinator/src/handle.rs) shows each statement and its result.
 
 ## Worker names
 
@@ -150,7 +150,12 @@ It manages the task hierarchy for workers and query fragments and supports remot
 ### [Request Handler](request-handler/README.md)
 
 The `request-handler` crate processes coordinator requests and applies query wait conditions before returning results.
-It is also the entry point of the coordinator: its `run` function starts the request handler next to the controller, and frontends send their requests through its `Client`.
+
+### [Coordinator](coordinator/src/lib.rs)
+
+Frontends call `coordinator::start` and submit requests through the returned `Handle`.
+After the last clone is dropped, the request handler finishes queued statements and the controller stops its worker loops.
+A caller can obtain a `stopped()` future before dropping the handle to wait for shutdown or observe a failure.
 
 
 ### [Bridge](bridge/README.md)

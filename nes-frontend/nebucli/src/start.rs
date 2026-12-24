@@ -13,6 +13,7 @@
 */
 use crate::DEFAULT_REQUEST_TIMEOUT;
 use anyhow::{Context, Result, bail, ensure};
+use coordinator::Handle;
 use coordinator_bridge::coded;
 use futures::future::join_all;
 use model::identifier::QueryId;
@@ -23,7 +24,6 @@ use model::source::physical::CreatePhysicalSource;
 use model::statement::{ParsedStatement, Statement, StatementResult};
 use model::worker::CreateWorker;
 use model::worker::endpoint::NetworkAddr;
-use request_handler::Client;
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::io::Read;
@@ -409,14 +409,14 @@ pub fn load_setup_file(path: Option<&str>) -> Result<Setup> {
 }
 
 /// Warn when the catalog keeps an existing definition that differs from the setup file.
-pub async fn send_setup(client: &Client, statements: Vec<Statement>) -> Result<()> {
+pub async fn send_setup(coordinator: &Handle, statements: Vec<Statement>) -> Result<()> {
     for stmt in statements {
         let requested = if let Statement::Parsed(parsed) = &stmt {
             Some(parsed.clone())
         } else {
             None
         };
-        let result = client.send(stmt).await?;
+        let result = coordinator.send(stmt).await?;
         if let Some(entry) = requested.and_then(|requested| changed_entry(&requested, &result)) {
             eprintln!(
                 "Warning: {entry} differs from the setup file, the existing definition is kept"
@@ -456,7 +456,7 @@ fn changed_entry(requested: &ParsedStatement, existing: &StatementResult) -> Opt
     }
 }
 
-pub async fn run(client: &Client, queries: Vec<String>, until_completed: bool) -> Result<()> {
+pub async fn run(coordinator: &Handle, queries: Vec<String>, until_completed: bool) -> Result<()> {
     if queries.is_empty() {
         bail!("no queries provided (pass as arguments or include in setup file)");
     }
@@ -470,11 +470,11 @@ pub async fn run(client: &Client, queries: Vec<String>, until_completed: bool) -
     };
 
     let results: Vec<Result<QueryId>> = join_all(queries.into_iter().map(|query| async move {
-        let id = client.create(query).await?.query.id;
+        let id = coordinator.create(query).await?.query.id;
         if until_completed {
-            client.await_completed(vec![id], timeout).await?;
+            coordinator.await_completed(vec![id], timeout).await?;
         } else {
-            client.await_running(vec![id], timeout).await?;
+            coordinator.await_running(vec![id], timeout).await?;
         }
         Ok(id)
     }))

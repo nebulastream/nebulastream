@@ -81,12 +81,11 @@ async fn start_and_serve(args: &Args) -> anyhow::Result<()> {
         .await
         .with_context(|| format!("failed to bind {}", args.listen))?;
     let planner = make_planner_from_args(&args.options).map_err(coded)?;
-    let client = start(CatalogBackend::Sqlite, WorkerMode::Remote, planner).await?;
-
-    // The handlers are installed here and not inside the shutdown future.
-    // A SIGTERM that arrives before that future is first polled would otherwise kill the process.
+    // SIGTERM can arrive before the first poll of the shutdown future, so install the handlers now.
     let mut terminate = signal(SignalKind::terminate()).context("failed to listen for SIGTERM")?;
     let mut interrupt = signal(SignalKind::interrupt()).context("failed to listen for SIGINT")?;
+
+    let coordinator = start(CatalogBackend::Sqlite, WorkerMode::Remote, planner).await?;
 
     // The test helpers parse the address from this line when the kernel chose the port.
     // The coordinator prints it after startup has finished, so the line also signals readiness to them.
@@ -94,12 +93,11 @@ async fn start_and_serve(args: &Args) -> anyhow::Result<()> {
     let ready = format!("listening on http://{}\n", listener.local_addr()?);
     eprint!("{ready}");
     // Remote workers keep running their queries after the HTTP server shuts down.
-    serve(listener, client, async move {
+    serve(listener, coordinator, async move {
         tokio::select! {
             _ = terminate.recv() => {}
             _ = interrupt.recv() => {}
         }
     })
-    .await?;
-    Ok(())
+    .await
 }

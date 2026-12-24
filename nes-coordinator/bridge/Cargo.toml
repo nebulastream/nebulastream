@@ -22,12 +22,11 @@ crate-type = ["lib", "staticlib"]
 workspace = true
 
 [dependencies]
-request_handler.workspace = true
+coordinator.workspace = true
 controller.workspace = true
 model.workspace = true
 sea-orm.workspace = true
 cxx.workspace = true
-async-channel.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 tokio.workspace = true
