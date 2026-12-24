@@ -13,9 +13,15 @@
 */
 
 #pragma once
+
+#include <functional>
 #include <utility>
+
 #include <grpcpp/server_context.h>
 #include <grpcpp/support/status.h>
+
+#include <Identifiers/Identifiers.hpp>
+#include <Util/AtomicState.hpp>
 #include <SingleNodeWorker.hpp>
 #include <SingleNodeWorkerRPCService.grpc.pb.h>
 #include <SingleNodeWorkerRPCService.pb.h>
@@ -39,9 +45,32 @@ public:
 
     grpc::Status RequestVersion(grpc::ServerContext* context, const google::protobuf::Empty* request, VersionResponse* response) override;
 
-    explicit GRPCServer(SingleNodeWorker&& delegate) : delegate(std::move(delegate)) { }
+    GRPCServer(SingleNodeWorker&& delegate, const bool requiresRegistration)
+        : delegate{std::move(delegate)}, registration{requiresRegistration ? Registration{Pending{}} : Registration{Disabled{}}}
+    {
+    }
+
+    void completeRegistration(Host workerName);
 
 private:
+    struct Disabled
+    {
+    };
+
+    struct Pending
+    {
+    };
+
+    struct Registered
+    {
+        Host workerName;
+    };
+
+    using Registration = AtomicState<Disabled, Pending, Registered>;
+
+    grpc::Status withReadyWorker(const std::function<grpc::Status()>& operation, grpc::ServerContext* context);
+
     SingleNodeWorker delegate;
+    Registration registration;
 };
 }

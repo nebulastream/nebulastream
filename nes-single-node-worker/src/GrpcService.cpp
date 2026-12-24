@@ -17,19 +17,21 @@
 #include <chrono>
 #include <cstddef>
 #include <exception>
+#include <functional>
 #include <string>
 #include <utility>
-#include <Identifiers/Identifiers.hpp>
-#include <Plans/LogicalPlan.hpp>
-#include <QueryStatus.hpp>
 
-#include <Serialization/QueryPlanSerializationUtil.hpp>
 #include <cpptrace/basic.hpp>
 #include <cpptrace/from_current.hpp>
 #include <google/protobuf/empty.pb.h>
 #include <grpcpp/server_context.h>
 #include <grpcpp/support/status.h>
+
+#include <Identifiers/Identifiers.hpp>
+#include <Plans/LogicalPlan.hpp>
+#include <Serialization/QueryPlanSerializationUtil.hpp>
 #include <ErrorHandling.hpp>
+#include <QueryStatus.hpp>
 #include <SingleNodeWorkerRPCService.pb.h>
 #include <Version.hpp>
 #include <WorkerStatus.hpp>
@@ -125,9 +127,26 @@ grpc::Status tryWithDefaultHandling(const std::function<grpc::Status()>& f, grpc
 
 }
 
+void GRPCServer::completeRegistration(Host workerName)
+{
+    [[maybe_unused]] const bool completed = registration.transition<Pending, Registered>(
+        [&workerName](const Pending&) { return Registered{.workerName = std::move(workerName)}; });
+    INVARIANT(completed, "Only a pending worker can complete registration");
+}
+
+grpc::Status GRPCServer::withReadyWorker(const std::function<grpc::Status()>& operation, grpc::ServerContext* context)
+{
+    /// The coordinator can probe this listener before the registration reply arrives.
+    if (registration.is<Pending>())
+    {
+        return {grpc::UNAVAILABLE, "Worker registration is pending"};
+    }
+    return tryWithDefaultHandling(operation, context);
+}
+
 grpc::Status GRPCServer::StartQuery(grpc::ServerContext* context, const StartQueryRequest* request, StartQueryReply* response)
 {
-    return tryWithDefaultHandling(
+    return withReadyWorker(
         [&]
         {
             auto queryPlan = QueryPlanSerializationUtil::deserializeQueryPlan(request->queryplan());
@@ -144,7 +163,7 @@ grpc::Status GRPCServer::StartQuery(grpc::ServerContext* context, const StartQue
 
 grpc::Status GRPCServer::StopQuery(grpc::ServerContext* context, const StopQueryRequest* request, google::protobuf::Empty*)
 {
-    return tryWithDefaultHandling(
+    return withReadyWorker(
         [&]
         {
             const auto queryId = QueryPlanSerializationUtil::deserializeQueryId(request->queryid());
@@ -163,7 +182,7 @@ static_assert(static_cast<int>(QueryStatus::Failed) == static_cast<int>(::QueryS
 
 grpc::Status GRPCServer::RequestQueryStatus(grpc::ServerContext* context, const QueryStatusRequest* request, QueryStatusReply* reply)
 {
-    return tryWithDefaultHandling(
+    return withReadyWorker(
         [&]
         {
             const auto queryId = QueryPlanSerializationUtil::deserializeQueryId(request->queryid());
@@ -209,7 +228,7 @@ grpc::Status GRPCServer::RequestQueryStatus(grpc::ServerContext* context, const 
 
 grpc::Status GRPCServer::RequestStatus(grpc::ServerContext* context, const WorkerStatusRequest* request, WorkerStatusResponse* response)
 {
-    return tryWithDefaultHandling(
+    return withReadyWorker(
         [&]
         {
             const auto status = delegate.getWorkerStatus(

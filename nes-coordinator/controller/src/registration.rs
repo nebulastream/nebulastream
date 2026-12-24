@@ -215,6 +215,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn equivalent_addresses_rejoin_with_the_same_capacity() {
+        for limit in [None, Some(0), Some(i32::MAX)] {
+            let (service, _intent) = setup().await;
+            let name = "worker-2";
+            let first = request(
+                name,
+                "Worker-1.Example.:65535",
+                "[2001:0DB8::1]:9090",
+                limit,
+            );
+            service.worker_join(first).await.unwrap();
+            let retry = request(name, "worker-1.example.:65535", "[2001:db8::1]:9090", limit);
+            let reply = service.worker_join(retry).await.unwrap().into_inner();
+            assert_eq!(reply.canonical_name, name);
+            let rows = GetWorker::all().execute(&service.db).await.unwrap();
+            let [worker] = rows.as_slice() else {
+                panic!("{rows:?}")
+            };
+            assert_eq!(worker.max_operators, limit);
+            let free = worker.free_capacity(&service.db).await.unwrap();
+            assert_eq!(free, limit.map(i64::from));
+            assert_eq!(worker.current_state, WorkerState::Pending);
+        }
+    }
+
+    #[tokio::test]
     async fn case_distinct_workers_are_independently_addressable() {
         let (service, _intent) = setup().await;
         for (name, host) in [("worker-1", "a"), ("Worker-1", "b"), ("WORKER-1", "c")] {

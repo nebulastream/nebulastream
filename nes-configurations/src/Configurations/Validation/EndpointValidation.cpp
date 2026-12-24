@@ -106,7 +106,9 @@ bool isValidIPv4(std::string_view host)
     return inet_pton(AF_INET, hostStr.c_str(), &addr4) == 1;
 }
 
-bool isValidHostname(std::string_view host)
+}
+
+bool EndpointValidation::isValidHostname(const std::string_view host)
 {
     if (host.length() > MaxHostnameLength)
     {
@@ -120,6 +122,8 @@ bool isValidHostname(std::string_view host)
     return std::regex_match(host.begin(), host.end(), hostnamePattern);
 }
 
+namespace
+{
 std::expected<void, std::string> validateBindAddress(std::string_view address, bool allowEmptyHost)
 {
     if (address.empty())
@@ -168,7 +172,7 @@ std::expected<void, std::string> validateBindAddress(std::string_view address, b
     }
 
     /// Try hostname validation
-    if (!isValidHostname(host))
+    if (!EndpointValidation::isValidHostname(host))
     {
         return std::unexpected(fmt::format("Invalid hostname: '{}'", host));
     }

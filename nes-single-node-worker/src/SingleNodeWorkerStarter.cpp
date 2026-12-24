@@ -12,12 +12,11 @@
     limitations under the License.
 */
 
+#include <cstdint>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <iostream>
-#include <memory>
-#include <optional>
 #include <ranges>
 #include <sstream>
 #include <stop_token>
@@ -28,6 +27,19 @@
 /// The POSIX signal APIs used below are not provided by the C++ <csignal> header.
 /// NOLINTNEXTLINE(modernize-deprecated-headers)
 #include <signal.h>
+
+#include <argparse/argparse.hpp>
+#include <cpptrace/from_current.hpp>
+#include <fmt/format.h>
+#include <fmt/ranges.h>
+#include <grpcpp/health_check_service_interface.h>
+#include <grpcpp/security/server_credentials.h>
+#include <grpcpp/server.h>
+#include <grpcpp/server_builder.h>
+#include <grpcpp/server_context.h>
+#include <magic_enum/magic_enum.hpp>
+#include <scope_guard.hpp>
+
 #include <Configurations/ConfigParsing.hpp>
 #include <Configurations/Util.hpp>
 #include <Identifiers/Identifiers.hpp>
@@ -38,24 +50,13 @@
 #include <Util/Logger/impl/NesLogger.hpp>
 #include <Util/Signal.hpp>
 #include <Util/Strings.hpp>
-#include <argparse/argparse.hpp>
-#include <cpptrace/from_current.hpp>
-#include <fmt/format.h>
-#include <fmt/ranges.h>
-#include <folly/Synchronized.h>
-#include <grpcpp/health_check_service_interface.h>
-#include <grpcpp/security/server_credentials.h>
-#include <grpcpp/server.h>
-#include <grpcpp/server_builder.h>
-#include <grpcpp/server_context.h>
-#include <magic_enum/magic_enum.hpp>
 #include <ErrorHandling.hpp>
 #include <GrpcService.hpp>
 #include <SingleNodeWorker.hpp>
-#include <SingleNodeWorkerConfiguration.hpp>
+#include <StandaloneWorkerConfiguration.hpp>
 #include <Thread.hpp>
 #include <Version.hpp>
-#include <scope_guard.hpp>
+#include <WorkerRegistration.hpp>
 
 namespace
 {
@@ -74,58 +75,23 @@ public:
     void PostSynchronousRequest(grpc::ServerContext*) override { }
 };
 
-class Cleanup
+class Termination
 {
     static constexpr int SIGNAL_EXIT_CODE_OFFSET = 128;
-
-    struct Internal
-    {
-        std::optional<int> terminationSignal;
-        grpc::Server* server = nullptr;
-    };
-
-    folly::Synchronized<Internal> cleanupMutex;
+    std::stop_source source;
+    int signalExitCode = 0;
 
 public:
-    std::optional<int> clearServerAndGetTerminationSignal()
+    void request(const int signal)
     {
-        auto cleanup = cleanupMutex.wlock();
-        cleanup->server = nullptr;
-        auto result = cleanup->terminationSignal;
-        cleanup->terminationSignal.reset();
-        return result;
+        signalExitCode = signal + SIGNAL_EXIT_CODE_OFFSET;
+        source.request_stop();
     }
 
-    std::optional<int> setServerIfNotTerminated(grpc::Server* server)
-    {
-        auto cleanup = cleanupMutex.wlock();
-        if (cleanup->terminationSignal)
-        {
-            return cleanup->terminationSignal;
-        }
-        cleanup->server = server;
-        return std::nullopt;
-    }
+    [[nodiscard]] std::stop_token token() const { return source.get_token(); }
 
-    void requestTermination(int signal)
-    {
-        auto cleanup = cleanupMutex.wlock();
-        cleanup->terminationSignal = signal + SIGNAL_EXIT_CODE_OFFSET;
-        if (cleanup->server != nullptr)
-        {
-            /// Report NOT_SERVING before draining so health probes stop routing to this worker during shutdown.
-            /// HealthCheckServiceInterface::Shutdown marks all services not serving and pins that state.
-            if (auto* healthService = cleanup->server->GetHealthCheckService())
-            {
-                healthService->Shutdown();
-            }
-            cleanup->server->Shutdown();
-        }
-    }
+    [[nodiscard]] int exitCode() const { return source.stop_requested() ? signalExitCode : 0; }
 };
-
-/// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
-Cleanup cleanup;
 
 /// Block termination signals before any worker threads are created. All subsequently created threads inherit this mask, allowing
 /// a dedicated thread to synchronously wait for the signals without doing non-async-signal-safe work in a signal handler.
@@ -140,27 +106,25 @@ bool blockTerminationSignals(sigset_t& terminationSignals)
 }
 
 /// Waits from the start of the process and can terminate even if the GRPC server is not running yet
-NES::Thread terminationThread(const sigset_t terminationSignals)
+NES::Thread terminationThread(const sigset_t& terminationSignals, Termination& termination)
 {
     return {
         "shutdown-hook",
-        [terminationSignals](const std::stop_token& stopToken) mutable
+        [terminationSignals, &termination](const std::stop_token& stopToken)
         {
             /// Wake sigwait with a thread-directed signal when the thread is asked to stop during a clean shutdown.
-            const auto waitingThread = pthread_self();
-            const std::stop_callback stopCallback(
+            const std::stop_callback stopCallback{
                 stopToken,
-                [waitingThread]
+                [waitingThread = pthread_self()]
                 {
                     if (const auto error = pthread_kill(waitingThread, SIGINT); error != 0)
                     {
                         NES_ERROR("Failed to wake the termination thread: {} ({})", NES::getErrorMessage(error), error);
                     }
-                });
+                }};
 
             int signal{};
-            const auto error = sigwait(&terminationSignals, &signal);
-            if (error != 0)
+            if (const auto error = sigwait(&terminationSignals, &signal); error != 0)
             {
                 NES_ERROR("Failed to wait for a termination signal: {} ({})", NES::getErrorMessage(error), error);
                 return;
@@ -170,8 +134,78 @@ NES::Thread terminationThread(const sigset_t terminationSignals)
                 return;
             }
             NES_INFO("Received signal {}. Shutting down.", signal);
-            cleanup.requestTermination(signal);
+            termination.request(signal);
         }};
+}
+
+int runWorker(const NES::StandaloneWorkerConfiguration& resolved, const Termination& termination)
+{
+    const auto& [configuration, registration] = resolved;
+    const NES::Host workerHost{configuration.dataAddress};
+    NES::Thread::initializeThread(workerHost, "main");
+    /// gRPC allows one callback installation per process and requires the callbacks to outlive every server.
+    HandlerThreadLabeller labeller{workerHost};
+    grpc::Server::SetGlobalCallbacks(&labeller);
+    NES::GRPCServer workerService{NES::SingleNodeWorker{configuration, workerHost}, registration.has_value()};
+
+    grpc::ServerBuilder builder;
+    builder.SetMaxMessageSize(-1);
+    int selectedPort = 0;
+    builder.AddListeningPort(configuration.grpcAddressUri, grpc::InsecureServerCredentials(), &selectedPort);
+    builder.RegisterService(&workerService);
+    grpc::EnableDefaultHealthCheckService(true);
+
+    const auto server = builder.BuildAndStart();
+    if (!server)
+    {
+        NES_ERROR("Failed to start GRPC Server. Stopping worker...");
+        return 1;
+    }
+
+    const auto stop = termination.token();
+    const std::stop_callback shutdown{
+        stop,
+        [&server]
+        {
+            /// Report NOT_SERVING before shutdown so health probes stop routing to this worker.
+            if (auto* const healthService = server->GetHealthCheckService())
+            {
+                healthService->Shutdown();
+            }
+            server->Shutdown();
+        }};
+    if (stop.stop_requested())
+    {
+        return termination.exitCode();
+    }
+    NES_INFO("Server listening on port {} (configured address: {})", selectedPort, configuration.grpcAddressUri);
+    if (registration)
+    {
+        if (selectedPort == 0 or not std::in_range<uint16_t>(selectedPort))
+        {
+            std::cerr << "Cannot register worker. gRPC returned invalid listener port " << selectedPort << '\n';
+            return 1;
+        }
+        auto result = NES::registerWorker(*registration, configuration.dataAddress, static_cast<uint16_t>(selectedPort), stop);
+        if (stop.stop_requested())
+        {
+            return termination.exitCode();
+        }
+        if (not result)
+        {
+            std::cerr << result.error() << '\n';
+            return 1;
+        }
+        NES_INFO("Registered worker {}", *result);
+        workerService.completeRegistration(std::move(*result));
+    }
+    server->Wait();
+    if (stop.stop_requested())
+    {
+        return termination.exitCode();
+    }
+    NES_INFO("GRPC Server was shutdown. Terminating the SingleNodeWorker");
+    return 0;
 }
 }
 
@@ -191,16 +225,18 @@ int main(const int argc, const char* argv[])
     /// Configuration is not parsed yet; start at the most verbose level so config warnings and errors reach the log file.
     static constexpr auto CompiledLogLevel = static_cast<NES::LogLevel>(NES_COMPILE_TIME_LOG_LEVEL);
     NES::Logger::setupLogging("singleNodeWorker.log", CompiledLogLevel);
-    SCOPE_EXIT
-    {
-        if (const auto logger = NES::Logger::getInstance())
+    const auto flushLogs = scope_guard::make_scope_exit(
+        []
         {
-            logger->forceFlush();
-        }
-    };
+            if (const auto logger = NES::Logger::getInstance())
+            {
+                logger->forceFlush();
+            }
+        });
 
     /// Register termination handler right now so that the process can be terminated before the rest of the system has started up.
-    const auto terminationHandler = terminationThread(terminationSignals);
+    Termination termination;
+    const auto terminationHandler = terminationThread(terminationSignals, termination);
 
     CPPTRACE_TRY
     {
@@ -216,7 +252,7 @@ int main(const int argc, const char* argv[])
             .remaining();
         {
             std::ostringstream configOptionsHelp;
-            NES::generateHelp(configOptionsHelp, NES::SingleNodeWorkerConfiguration::getConfigSchema());
+            NES::generateHelp(configOptionsHelp, NES::StandaloneWorkerConfiguration::getConfigSchema());
             program.add_epilog("worker config options (pass after --):\n" + configOptionsHelp.str());
         }
         try
@@ -250,15 +286,14 @@ int main(const int argc, const char* argv[])
             }
             passedConfig = std::move(merged.literals);
         }
-        auto resolvedConfiguration = NES::resolveConfiguration<NES::SingleNodeWorkerConfiguration>(passedConfig);
+        const auto resolvedConfiguration = NES::resolveConfiguration<NES::StandaloneWorkerConfiguration>(passedConfig);
         if (!resolvedConfiguration.has_value())
         {
             throw NES::InvalidConfigParameter("{}", resolvedConfiguration.error());
         }
         NES_INFO(
-            "Loaded configuration:\n{}", NES::formatEffectiveConfig(passedConfig, NES::SingleNodeWorkerConfiguration::getConfigSchema()));
-        const auto configuration = std::move(resolvedConfiguration).value();
-        auto logLevel = configuration.logLevel;
+            "Loaded configuration:\n{}", NES::formatEffectiveConfig(passedConfig, NES::StandaloneWorkerConfiguration::getConfigSchema()));
+        auto logLevel = resolvedConfiguration->worker.logLevel;
         if (logLevel > CompiledLogLevel)
         {
             /// Written to stderr because the warning level itself may be compiled out.
@@ -268,39 +303,7 @@ int main(const int argc, const char* argv[])
         }
         /// Changing the level in place keeps the logger object the Rust network layer is bound to.
         NES::Logger::getInstance()->changeLogLevel(logLevel);
-        {
-            NES::Thread::initializeThread(NES::Host(configuration.dataAddress), "main");
-            /// Has to happen before the server is built and at most once per process. gRPC takes ownership of the callbacks.
-            grpc::Server::SetGlobalCallbacks(std::make_unique<HandlerThreadLabeller>(NES::Thread::getThisWorkerNodeId()).release());
-            NES::GRPCServer workerService{NES::SingleNodeWorker(configuration, NES::Host(configuration.dataAddress))};
-
-            grpc::ServerBuilder builder;
-            builder.SetMaxMessageSize(-1);
-            int selectedPort = 0;
-            builder.AddListeningPort(configuration.grpcAddressUri, grpc::InsecureServerCredentials(), &selectedPort);
-            builder.RegisterService(&workerService);
-            grpc::EnableDefaultHealthCheckService(true);
-
-            const auto server = builder.BuildAndStart();
-            if (!server)
-            {
-                NES_ERROR("Failed to start GRPC Server. Stopping worker...");
-                return 1;
-            }
-
-            if (auto terminationSignal = cleanup.setServerIfNotTerminated(server.get()))
-            {
-                return *terminationSignal;
-            }
-            NES_INFO("Server listening on port {} (configured address: {})", selectedPort, configuration.grpcAddressUri);
-            server->Wait();
-            if (auto terminationSignal = cleanup.clearServerAndGetTerminationSignal())
-            {
-                return *terminationSignal;
-            }
-            NES_INFO("GRPC Server was shutdown. Terminating the SingleNodeWorker");
-        }
-        return 0;
+        return runWorker(*resolvedConfiguration, termination);
     }
     CPPTRACE_CATCH(...)
     {
