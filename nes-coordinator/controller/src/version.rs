@@ -17,7 +17,6 @@ use crate::worker_client::in_process::EmbeddedWorkerLauncher;
 use crate::worker_client::remote::WorkerRpcServiceClient;
 use futures::future::join_all;
 use model::worker::{self, WorkerVersion};
-use std::sync::Arc;
 use tracing::debug;
 
 /// Returns the build of each given worker, in the given order.
@@ -26,7 +25,7 @@ use tracing::debug;
 /// Returns the launcher's build for every worker, without a request, if `embedded` is set.
 pub async fn get_worker_versions(
     workers: Vec<worker::Model>,
-    embedded: Option<Arc<dyn EmbeddedWorkerLauncher>>,
+    embedded: Option<&dyn EmbeddedWorkerLauncher>,
 ) -> Vec<WorkerVersion> {
     if let Some(launcher) = embedded {
         let version = launcher.version();
@@ -40,7 +39,9 @@ pub async fn get_worker_versions(
 }
 
 async fn get_worker_version(worker: worker::Model) -> WorkerVersion {
-    let addr = &worker.host_addr;
+    let Some(addr) = worker.host_addr else {
+        return WorkerVersion::unreachable(worker.name, "remote worker has no control address");
+    };
     let request = async {
         let mut client = WorkerRpcServiceClient::connect(format!("http://{addr}")).await?;
         anyhow::Ok(client.request_version(()).await?.into_inner().version)

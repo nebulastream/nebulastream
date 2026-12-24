@@ -48,6 +48,7 @@
 #include <fmt/ranges.h>
 #include <magic_enum/magic_enum.hpp>
 #include <nes-coordinator-bridge/coordinator.h>
+#include <nes-coordinator-bridge/planner.h>
 #include <rust/cxx.h>
 #include <BridgeConfig.hpp>
 #include <ErrorHandling.hpp>
@@ -180,7 +181,6 @@ int main(const int argc, char** argv)
             .help(
                 "Fail and return non-zero exit code on first error, ignore error and continue, or continue and return non-zero exit code");
         program.add_argument("-f").default_value("TEXT").choices("TEXT", "JSON").help("Output format");
-        program.add_argument("--persistent").flag().help("Keep the catalog in the user's state directory between sessions");
 #ifdef EMBED_ENGINE
         const auto declaredConfig = NES::createConfigSchema(
             NES::SingleNodeWorkerConfiguration::getConfigSchema(), NES::QueryOptimizerConfiguration::getConfigSchema());
@@ -272,34 +272,28 @@ int main(const int argc, char** argv)
         }
 
         const NES::InstantiatedConfig config{*resolvedConfig};
+        auto planner = std::make_unique<NES::Bridge::PlannerBridge>(NES::QueryOptimizerConfiguration::fromConfig(config));
 #ifdef EMBED_ENGINE
+        constexpr auto backend = NES::Bridge::CatalogBackend::Memory;
         constexpr auto workerMode = NES::Bridge::WorkerMode::Embedded;
+        const NES::Host embeddedWorker{"EMBEDDED"};
+        planner->defaultWorker = embeddedWorker;
 #else
+        constexpr auto backend = NES::Bridge::CatalogBackend::Sqlite;
         constexpr auto workerMode = NES::Bridge::WorkerMode::Remote;
 #endif
-        const auto backend = program.get<bool>("--persistent") ? NES::Bridge::CatalogBackend::Sqlite : NES::Bridge::CatalogBackend::Memory;
-        auto coordinator = NES::Bridge::start_coordinator(
-            backend,
-            workerMode,
-            std::make_unique<NES::Bridge::PlannerBridge>(NES::QueryOptimizerConfiguration::fromConfig(config), workerMode),
-            outputFormat);
+        auto coordinator = NES::Bridge::start_coordinator(backend, workerMode, std::move(planner), outputFormat);
 
 #ifdef EMBED_ENGINE
         {
-            /// The statement requires a data address.
-            /// Nothing listens on it, because the workers of this process exchange data through memory.
-            std::vector<std::string> options{"'localhost:8080' AS HOST", "'localhost:9090' AS DATA"};
+            std::vector<std::string> options{"'localhost:9090' AS DATA"};
             const auto workerLiterals = NES::Bridge::splitOptimizerConfig(workerOptimizerLiterals).worker;
             for (const auto& literal : workerLiterals)
             {
                 options.push_back(NES::Bridge::literalToSql(literal));
             }
-            /// NOTE: A persistent catalog keeps the worker options of an earlier session, and this session's options have no effect.
             if (const auto registered = coordinator->submit(
-                    fmt::format(
-                        "CREATE WORKER IF NOT EXISTS {} SET ({})",
-                        std::string{NES::Bridge::embedded_worker_name()},
-                        fmt::join(options, ", ")),
+                    fmt::format("CREATE WORKER {} SET ({})", embeddedWorker.getRawValue(), fmt::join(options, ", ")),
                     NES::Bridge::WaitMode::None,
                     0);
                 not registered.errors.empty())

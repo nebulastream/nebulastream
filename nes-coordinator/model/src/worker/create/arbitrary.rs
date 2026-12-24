@@ -40,7 +40,7 @@ impl Arbitrary for CreateWorker {
                     .expect("proptest inputs are non-empty / non-zero");
                 CreateWorker {
                     name,
-                    host_addr,
+                    host_addr: Some(host_addr),
                     data_addr,
                     max_operators,
                     peers: vec![],
@@ -72,7 +72,7 @@ impl CreateWorker {
                 workers
                     .map(|(i, &(max_operators, links))| CreateWorker {
                         name: name(i),
-                        host_addr: at(i, endpoint::DEFAULT_HOST_PORT),
+                        host_addr: Some(at(i, endpoint::DEFAULT_HOST_PORT)),
                         data_addr: at(i, endpoint::DEFAULT_DATA_PORT),
                         max_operators,
                         // Each worker draws a 32-bit mask, and bit j of the mask links the worker to worker j.
