@@ -12,7 +12,7 @@
     limitations under the License.
 */
 
-use crate::error::CodedError;
+use crate::error::{CodedError, ErrorCode};
 use crate::identifier::{QueryFragmentId, QueryId};
 use crate::name::WorkerName;
 use sea_orm::entity::prelude::*;
@@ -27,6 +27,16 @@ pub enum QueryFragmentError {
     Internal(CodedError),
     #[error("Worker communication error: {msg}")]
     Transport { msg: String },
+}
+
+impl QueryFragmentError {
+    pub fn code_and_message(&self) -> (ErrorCode, &str) {
+        match self {
+            Self::Internal(error) => (error.code, &error.msg),
+            // A transport failure has no error code from the worker.
+            Self::Transport { msg } => (ErrorCode::WorkerUnreachable, msg),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, DerivePartialModel)]

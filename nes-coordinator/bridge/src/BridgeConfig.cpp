@@ -116,6 +116,16 @@ setupConnectorOptions(rust::Str worker, rust::Str pluginConfig, rust::Str parser
     return {createConfigLiteralSchema(std::move(options)), std::move(type)};
 }
 
+std::unique_ptr<PlannerBridge> makePlanner(const Schema<LiteralConfigValue, Ordered>& options)
+{
+    auto config = resolveConfiguration<QueryOptimizerConfiguration>(options);
+    if (!config)
+    {
+        throw InvalidConfigParameter("{}", config.error());
+    }
+    return std::make_unique<PlannerBridge>(std::move(*config));
+}
+
 }
 
 Schema<LiteralConfigValue, Ordered> parseOptions(const rust::Str optionsJson)
@@ -132,12 +142,12 @@ Schema<LiteralConfigValue, Ordered> parseOptions(const rust::Str optionsJson)
 
 std::unique_ptr<PlannerBridge> make_planner(const rust::Str optionsJson)
 {
-    auto config = resolveConfiguration<QueryOptimizerConfiguration>(parseOptions(optionsJson));
-    if (!config)
-    {
-        throw InvalidConfigParameter("{}", config.error());
-    }
-    return std::make_unique<PlannerBridge>(std::move(*config));
+    return makePlanner(parseOptions(optionsJson));
+}
+
+std::unique_ptr<PlannerBridge> make_planner_from_args(const rust::Vec<rust::String>& arguments)
+{
+    return makePlanner(parseCommandLineConfig({arguments.begin(), arguments.end()}));
 }
 
 ResolvedSourceConfig resolve_setup_source(rust::Str sourceType, rust::Str worker, rust::Str sourceConfig, rust::Str parserConfig)

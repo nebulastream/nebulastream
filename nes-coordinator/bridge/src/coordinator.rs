@@ -121,6 +121,8 @@ pub(crate) mod ffi {
 
         fn make_planner(options_json: &str) -> Result<UniquePtr<PlannerBridge>>;
 
+        fn make_planner_from_args(arguments: &Vec<String>) -> Result<UniquePtr<PlannerBridge>>;
+
         fn resolve_setup_source(
             source_type: &str,
             worker: &str,
