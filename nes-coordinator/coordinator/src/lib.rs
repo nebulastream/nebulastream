@@ -22,6 +22,7 @@ use controller::worker_client::in_process::EmbeddedWorkerLauncher;
 use model::database::Database;
 use model::worker;
 use std::sync::Arc;
+use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tracing::warn;
 
@@ -37,6 +38,8 @@ pub struct Config {
     pub db: Database,
     pub planner: Option<Arc<dyn SqlPlanner>>,
     pub launcher: Option<Arc<dyn EmbeddedWorkerLauncher>>,
+    /// Only the standalone coordinator accepts registrations from remote workers.
+    pub grpc_listener: Option<TcpListener>,
 }
 
 // Bound the backlog while the handler waits on a worker.
@@ -50,6 +53,10 @@ pub async fn start(config: Config) -> Result<Handle> {
 }
 
 async fn start_with_capacity(config: Config, capacity: usize) -> Result<Handle> {
+    anyhow::ensure!(
+        config.launcher.is_none() || config.grpc_listener.is_none(),
+        "worker registration requires remote mode"
+    );
     // Reset workers before the first placement so a previous outage cannot exclude them.
     if let Err(err) = worker::Entity::reset_unreachable(&config.db).await {
         warn!(error = %err, "failed to reset unreachable workers");

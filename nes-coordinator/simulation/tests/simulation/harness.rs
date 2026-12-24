@@ -101,6 +101,7 @@ impl Harness {
                     db,
                     planner: None,
                     launcher: None,
+                    grpc_listener: None,
                 };
                 coordinator::testing::start(config, 16).await.unwrap()
             })

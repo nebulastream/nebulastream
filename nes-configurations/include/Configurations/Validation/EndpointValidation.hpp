@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace NES
 {
@@ -39,6 +40,8 @@ public:
     explicit EndpointValidation(EndpointType type) : type(type) { }
 
     explicit EndpointValidation() : type(OTHER) { }
+
+    [[nodiscard]] static bool isValidHostname(std::string_view host);
 
     [[nodiscard]] bool isValid(const std::string& endpointString) const;
 };

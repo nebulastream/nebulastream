@@ -38,6 +38,7 @@ pub(super) async fn run(config: Config, receiver: mpsc::Receiver<Request>) {
         db,
         planner,
         launcher,
+        grpc_listener,
     } = config;
     let (intent_tx, intent_rx) = watch::channel(());
     let (state_tx, state_rx) = watch::channel(());
@@ -49,6 +50,7 @@ pub(super) async fn run(config: Config, receiver: mpsc::Receiver<Request>) {
         state_tx,
         launcher.clone(),
         shutdown.clone(),
+        grpc_listener.map(|listener| (listener, intent_tx.clone())),
     );
     let handler = RequestHandler::new(receiver, db, intent_tx, state_rx, planner, launcher);
 

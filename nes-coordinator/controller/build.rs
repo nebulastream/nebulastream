@@ -15,6 +15,13 @@
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(madsim)");
 
-    tonic_build::compile_protos("../../grpc/SingleNodeWorkerRPCService.proto")
+    tonic_build::configure()
+        .compile_protos(
+            &[
+                "../../grpc/SingleNodeWorkerRPCService.proto",
+                "../../grpc/CoordinatorRPCService.proto",
+            ],
+            &["../../grpc"],
+        )
         .expect("failed to compile proto files");
 }

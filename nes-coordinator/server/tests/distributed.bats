@@ -19,7 +19,28 @@ teardown_file() { nes_distributed_teardown_file; }
 setup()         { nes_distributed_setup; }
 teardown()      { nes_distributed_teardown; }
 
+compose_header_with_coordinator() {
+  cat <<EOF
+networks:
+  default:
+    labels:
+      nes-test: $NES_BATS_TEST_LABEL
+services:
+  coordinator:
+    image: $COORDINATOR_IMAGE
+    pull_policy: never
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:7373/health"]
+      interval: 2s
+      timeout: 10s
+      retries: 5
+      start_period: 5s
+    command: ["nes-coordinator", "--listen", "0.0.0.0:7373", "--grpc-listen", "0.0.0.0:7374"]
+EOF
+}
+
 worker_service() {
+  local query_options="--data_address=$1:9090 --worker.default_query_execution.execution_mode=INTERPRETER"
   # The worker runs as an unprivileged user and writes its log into its working directory.
   # Docker would create a missing directory owned by root.
   mkdir -p "$1"
@@ -35,7 +56,7 @@ worker_service() {
       timeout: 10s
       retries: 5
       start_period: 5s
-    command: ["--", "--grpc=$1:8080", "--data_address=$1:9090", "--worker.default_query_execution.execution_mode=INTERPRETER"]
+    command: -- --grpc=$1:8080 ${2:-$query_options}
     volumes:
       - "$TEST_DIR:/workdir"
 EOF
@@ -51,6 +72,21 @@ query_completed() {
   [ "$(docker_coordinator_sql 'SHOW QUERIES' | jq -r '.rows[0].state')" = "Completed" ]
 }
 
+worker_active() {
+  docker_coordinator_sql 'SHOW WORKERS' | jq -e '
+    [.rows[] | [.name, .current_state, .host_addr, .data_addr]] ==
+    [["worker-1", "Active", "worker-1:8080", "worker-1:9090"]]'
+}
+
+@test "a worker registers on startup and becomes active" {
+  {
+    compose_header_with_coordinator
+    worker_service worker-1 "--hostname=worker-1 --coordinator=coordinator:7374"
+  } >docker-compose.yaml
+  nes_distributed_start
+  wait_until worker_active
+}
+
 # The services of the test and what connects them:
 #
 #   bats ── docker compose exec curl ──▶ coordinator ──┬── gRPC ──▶ source-node   reads input.csv
@@ -59,27 +95,9 @@ query_completed() {
 #                                                      └── gRPC ──▶ sink-node     writes output.csv
 @test "a query runs across two remote workers" {
   {
-    cat <<EOF
-services:
-  coordinator:
-    image: $COORDINATOR_IMAGE
-    pull_policy: never
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:7373/health"]
-      interval: 2s
-      timeout: 10s
-      retries: 5
-      start_period: 5s
-    command: ["nes-coordinator", "--listen", "0.0.0.0:7373"]
-EOF
+    compose_header_with_coordinator
     worker_service source-node
     worker_service sink-node
-    cat <<EOF
-networks:
-  default:
-    labels:
-      nes-test: $NES_BATS_TEST_LABEL
-EOF
   } >docker-compose.yaml
   nes_distributed_start
   printf '1\n2\n3\n' >input.csv

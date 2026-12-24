@@ -22,7 +22,7 @@ target_link_libraries(nes-single-node-worker-interface PUBLIC nes-common nes-grp
 get_source(nes-single-node-worker NES_WORKER_SOURCE_FILES)
 add_library(nes-single-node-worker-lib ${NES_WORKER_SOURCE_FILES})
 
-target_include_directories(nes-single-node-worker-lib PUBLIC include)
+target_include_directories(nes-single-node-worker-lib PUBLIC include PRIVATE private)
 
 target_link_libraries(nes-single-node-worker-lib
         PUBLIC
@@ -33,8 +33,14 @@ target_link_libraries(nes-single-node-worker-lib
 )
 
 add_executable(nes-single-node-worker src/SingleNodeWorkerStarter.cpp)
+target_include_directories(nes-single-node-worker PRIVATE private)
 find_package(argparse CONFIG REQUIRED)
 target_link_libraries(nes-single-node-worker PRIVATE nes-single-node-worker-lib argparse::argparse)
+if (NES_ENABLES_TESTS)
+    add_nes_unit_test(worker-registration-test tests/WorkerRegistrationTest.cpp)
+    target_include_directories(worker-registration-test PRIVATE private)
+    target_link_libraries(worker-registration-test nes-single-node-worker-lib)
+endif ()
 if (ENABLE_BATS_TESTS)
     add_test(
             NAME worker-offline-test

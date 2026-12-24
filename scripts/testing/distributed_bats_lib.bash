@@ -510,7 +510,7 @@ nes_coordinator_start() {
   # Port 0 lets the kernel choose a free port, so tests that run in parallel do not collide.
   # bats waits until every process that holds its reporting pipe (file descriptor 3) has exited.
   # `3>&-` closes the pipe for the coordinator, so a coordinator that outlives its test does not block the run.
-  "$NES_COORDINATOR" --listen 127.0.0.1:0 "$@" >nes-coordinator.out 2>nes-coordinator.err 3>&- &
+  "$NES_COORDINATOR" --listen 127.0.0.1:0 --grpc-listen 127.0.0.1:0 "$@" >nes-coordinator.out 2>nes-coordinator.err 3>&- &
   export NES_COORDINATOR_PID=$!
   local deadline=$((SECONDS + 30)) url=
   while true; do
