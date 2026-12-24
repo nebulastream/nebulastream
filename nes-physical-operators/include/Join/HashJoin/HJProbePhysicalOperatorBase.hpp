@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMap.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMapConfig.hpp>
@@ -54,7 +55,8 @@ public:
         std::shared_ptr<PagedVectorTupleLayout> leftTupleLayout,
         std::shared_ptr<PagedVectorTupleLayout> rightTupleLayout,
         ChainedHashMapConfig leftHashMapConfig,
-        ChainedHashMapConfig rightHashMapConfig);
+        ChainedHashMapConfig rightHashMapConfig,
+        std::optional<PhysicalFunction> residual);
 
 protected:
     /// Match-pairs probe: iterates all left hash maps against all right hash maps and emits joined records.
@@ -80,6 +82,8 @@ protected:
 
     std::shared_ptr<PagedVectorTupleLayout> leftTupleLayout, rightTupleLayout;
     ChainedHashMapConfig leftHashMapConfig, rightHashMapConfig;
+    /// The non-equi part of the join function (e.g. `bTime >= aTime` in `id = auction AND bTime >= aTime`), evaluated per candidate pair.
+    std::optional<PhysicalFunction> residual;
 };
 
 }
