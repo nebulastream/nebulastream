@@ -29,6 +29,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -36,6 +37,7 @@
 #include <fmt/format.h>
 #include <yaml-cpp/node/node.h>
 #include <yaml-cpp/node/parse.h>
+#include <yaml-cpp/yaml.h> /// NOLINT(misc-include-cleaner) YAML node iteration needs the full definitions.
 
 #include <Config/Config.hpp>
 #include <Config/Topology.hpp>
@@ -45,7 +47,7 @@
 #include <Configurations/ConfigResolution.hpp>
 #include <Discovery/TestDiscovery.hpp>
 #include <Identifiers/Identifiers.hpp>
-#include <Identifiers/NESStrongTypeYaml.hpp> ///NOLINT(misc-include-cleaner)
+#include <Identifiers/WorkerName.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Util/Logger/LogLevel.hpp>
@@ -94,25 +96,42 @@ std::optional<T> readOptional(const Node& node, const std::string& key)
     return node[key].IsDefined() and not node[key].IsNull() ? std::optional{node[key].as<T>()} : std::nullopt;
 }
 
-void requireDeclared(const std::vector<NES::Host>& hosts, const std::vector<NES::TopologyWorker>& workers, const std::string_view what)
+NES::Host parseWorkerName(const std::string& value)
 {
-    for (const auto& host : hosts)
+    auto name = NES::tryParseWorkerName(value);
+    if (not name)
     {
-        if (not std::ranges::contains(workers, host, &NES::TopologyWorker::host))
+        throw NES::InvalidConfigParameter("invalid worker name '{}'", value);
+    }
+    return std::move(*name);
+}
+
+std::vector<NES::Host> parseWorkerNames(const std::vector<std::string>& values)
+{
+    return values | std::views::transform(parseWorkerName) | std::ranges::to<std::vector>();
+}
+
+void requireDeclared(const std::vector<NES::Host>& names, const std::unordered_set<NES::Host>& declared, const std::string_view what)
+{
+    for (const auto& name : names)
+    {
+        if (not declared.contains(name))
         {
-            throw NES::InvalidConfigParameter("{} contains '{}', which is not one of the workers", what, host);
+            throw NES::InvalidConfigParameter("{} contains '{}', which is not one of the workers", what, name.view());
         }
     }
 }
 
 NES::TopologyWorker readWorker(const Node& node)
 {
-    requireMapWithKeys(node, "a worker", {"host", "data_address", "max_operators", "downstream", "config"});
+    requireMapWithKeys(node, "a worker", {"name", "host", "data_address", "max_operators", "downstream", "config"});
     return NES::TopologyWorker{
-        .host = readRequired<NES::Host>(node, "host", "a worker"),
+        .name = parseWorkerName(readRequired<std::string>(node, "name", "a worker")),
+        .host = readRequired<std::string>(node, "host", "a worker"),
         .dataAddress = readRequired<std::string>(node, "data_address", "a worker"),
         .maxOperators = readOptional<uint64_t>(node, "max_operators"),
-        .downstream = readOptional<std::vector<NES::Host>>(node, "downstream").value_or(std::vector<NES::Host>{}),
+        .downstream
+        = readOptional<std::vector<std::string>>(node, "downstream").transform(parseWorkerNames).value_or(std::vector<NES::Host>{}),
         .config = node["config"].IsDefined() and not node["config"].IsNull() ? NES::flattenYAMLConfig(node["config"])
                                                                              : NES::Schema<NES::LiteralConfigValue, NES::Ordered>{}};
 }
@@ -128,22 +147,28 @@ struct convert<NES::ClusterConfiguration>
         {
             throw NES::InvalidConfigParameter("a topology must set 'workers' to a list");
         }
+        std::unordered_set<NES::Host> declared;
         for (const auto& worker : node["workers"])
         {
-            cluster.workers.push_back(readWorker(worker));
+            const auto& workerConfig = cluster.workers.emplace_back(readWorker(worker));
+            if (not declared.insert(workerConfig.name).second)
+            {
+                throw NES::InvalidConfigParameter("duplicate worker name '{}'", workerConfig.name.view());
+            }
         }
-        cluster.allowSourcePlacement = readRequired<std::vector<NES::Host>>(node, "allow_source_placement", "a topology");
-        cluster.allowSinkPlacement = readRequired<std::vector<NES::Host>>(node, "allow_sink_placement", "a topology");
+        cluster.allowSourcePlacement
+            = parseWorkerNames(readRequired<std::vector<std::string>>(node, "allow_source_placement", "a topology"));
+        cluster.allowSinkPlacement = parseWorkerNames(readRequired<std::vector<std::string>>(node, "allow_sink_placement", "a topology"));
         if (cluster.workers.empty() or cluster.allowSourcePlacement.empty() or cluster.allowSinkPlacement.empty())
         {
             throw NES::InvalidConfigParameter(
                 "workers, allow_source_placement and allow_sink_placement must each list at least one worker");
         }
-        requireDeclared(cluster.allowSourcePlacement, cluster.workers, "allow_source_placement");
-        requireDeclared(cluster.allowSinkPlacement, cluster.workers, "allow_sink_placement");
+        requireDeclared(cluster.allowSourcePlacement, declared, "allow_source_placement");
+        requireDeclared(cluster.allowSinkPlacement, declared, "allow_sink_placement");
         for (const auto& worker : cluster.workers)
         {
-            requireDeclared(worker.downstream, cluster.workers, fmt::format("the downstream list of '{}'", worker.host));
+            requireDeclared(worker.downstream, declared, fmt::format("the downstream list of '{}'", worker.name.view()));
         }
         return true;
     }

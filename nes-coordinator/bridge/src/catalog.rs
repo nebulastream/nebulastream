@@ -37,19 +37,19 @@ use tokio::runtime::Handle;
 pub(crate) mod ffi {
     struct RegisteredConnector {
         id: i64,
-        host_addr: String,
+        worker: String,
     }
 
     struct PlacementWorker {
-        host_addr: String,
+        name: String,
         data_addr: String,
         /// The worker's remaining operator capacity, -1 when the worker has no limit.
         free_operators: i64,
     }
 
     struct NetworkLink {
-        src_addr: String,
-        dst_addr: String,
+        src: String,
+        dst: String,
     }
 
     struct PlacementTopology {
@@ -75,7 +75,7 @@ pub(crate) mod ffi {
             source_type: &str,
             source_config_json: &str,
             parser_config_json: &str,
-            host_addr: &str,
+            worker: &str,
         ) -> Result<RegisteredConnector>;
         fn create_anonymous_sink(
             cx: &PlanningTransaction,
@@ -83,7 +83,7 @@ pub(crate) mod ffi {
             sink_type: &str,
             schema_json: &str,
             config_json: &str,
-            host_addr: &str,
+            worker: &str,
         ) -> Result<RegisteredConnector>;
     }
 }
@@ -138,7 +138,7 @@ pub(crate) fn resolve_source(cx: &PlanningTransaction, name: &str) -> Result<Str
                 let mut descriptor: Map<String, Json> = from_value(source.source_config)?;
                 descriptor.insert("physicalSourceId".to_string(), json!(*source.id));
                 descriptor.insert("schema".to_string(), logical.schema.clone());
-                descriptor.insert("host".to_string(), json!(source.host_addr.to_string()));
+                descriptor.insert("host".to_string(), json!(source.worker));
                 descriptor.insert("inputFormatterDescriptor".to_string(), source.parser_config);
                 descriptor.insert(
                     "logicalSourceName".to_string(),
@@ -170,7 +170,7 @@ pub(crate) fn get_sink_descriptor(cx: &PlanningTransaction, name: &str) -> Resul
             json!(sink.name.as_ref().map(Identifier::to_sql)),
         );
         descriptor.insert("schema".to_string(), sink.schema);
-        descriptor.insert("host".to_string(), json!(sink.host_addr.to_string()));
+        descriptor.insert("host".to_string(), json!(sink.worker));
         // The C++ sink descriptor is a variant, and the reflection reads a variant as its index and its value.
         // Index 0 is the sink with a name.
         Ok(json!({"index": 0, "value": descriptor}).to_string())
@@ -216,17 +216,17 @@ pub(crate) fn get_placement_topology(
 ) -> Result<ffi::PlacementTopology, String> {
     cx.execute(async |txn| {
         let workers = WorkerEntity::get_placeable(txn).await?;
-        let hosts: HashSet<_> = workers.iter().map(|worker| &worker.host_addr).collect();
+        let placeable: HashSet<_> = workers.iter().map(|worker| &worker.name).collect();
         let links = NetworkLinkEntity::find()
             .all(txn)
             .await?
             .into_iter()
             .filter(|link| {
-                hosts.contains(&link.source_host_addr) && hosts.contains(&link.target_host_addr)
+                placeable.contains(&link.source_worker) && placeable.contains(&link.target_worker)
             })
             .map(|link| ffi::NetworkLink {
-                src_addr: link.source_host_addr.to_string(),
-                dst_addr: link.target_host_addr.to_string(),
+                src: link.source_worker.into_string(),
+                dst: link.target_worker.into_string(),
             })
             .collect();
 
@@ -234,7 +234,7 @@ pub(crate) fn get_placement_topology(
         for worker in workers {
             let free = worker.free_capacity(txn).await?;
             placement_workers.push(ffi::PlacementWorker {
-                host_addr: worker.host_addr.to_string(),
+                name: worker.name.into_string(),
                 data_addr: worker.data_addr.to_string(),
                 // An overfull worker has no room, while -1 is reserved for unlimited capacity.
                 free_operators: free.map_or(-1, |free| free.max(0)),
@@ -253,23 +253,21 @@ pub(crate) fn create_anonymous_source(
     source_type: &str,
     source_config_json: &str,
     parser_config_json: &str,
-    host_addr: &str,
+    worker: &str,
 ) -> Result<ffi::RegisteredConnector, String> {
     cx.execute(async |txn| {
         let source = CreateAnonymousSource {
             source_type: source_type.parse()?,
             source_config: serde_json::from_str(source_config_json)?,
             parser_config: serde_json::from_str(parser_config_json)?,
-            host_addr: host_addr
-                .parse()
-                .map_err(|err| CodedError::new(ErrorCode::InvalidConfigParameter, err))?,
+            worker: worker.parse()?,
             internal,
         }
         .execute(txn)
         .await?;
         Ok(ffi::RegisteredConnector {
             id: *source.id,
-            host_addr: source.host_addr.to_string(),
+            worker: source.worker.into_string(),
         })
     })
 }
@@ -280,23 +278,21 @@ pub(crate) fn create_anonymous_sink(
     sink_type: &str,
     schema_json: &str,
     config_json: &str,
-    host_addr: &str,
+    worker: &str,
 ) -> Result<ffi::RegisteredConnector, String> {
     cx.execute(async |txn| {
         let sink = CreateAnonymousSink {
             sink_type: sink_type.parse()?,
             schema: serde_json::from_str(schema_json)?,
             config: serde_json::from_str(config_json)?,
-            host_addr: host_addr
-                .parse()
-                .map_err(|err| CodedError::new(ErrorCode::InvalidConfigParameter, err))?,
+            worker: worker.parse()?,
             internal,
         }
         .execute(txn)
         .await?;
         Ok(ffi::RegisteredConnector {
             id: *sink.id,
-            host_addr: sink.host_addr.to_string(),
+            worker: sink.worker.into_string(),
         })
     })
 }

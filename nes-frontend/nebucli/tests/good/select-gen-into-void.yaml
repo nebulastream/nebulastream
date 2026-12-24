@@ -30,7 +30,7 @@ query: |
     VOID_SINK
 sinks:
   - name: VOID_SINK
-    host: worker-1:8080
+    worker: worker-1
     schema:
       - name: DOUBLE
         type: FLOAT64
@@ -46,7 +46,7 @@ logical:
 
 physical:
   - logical: GENERATOR_SOURCE
-    host: worker-1:8080
+    worker: worker-1
     parser_config:
       type: CSV
       field_delimiter: ","
@@ -60,6 +60,7 @@ physical:
         NORMAL_DISTRIBUTION FLOAT64 0 1
 
 workers:
-  - host: worker-1:8080
+  - name: worker-1
+    host: worker-1:8080
     data_address: worker-1:9090
     max_operators: 10000

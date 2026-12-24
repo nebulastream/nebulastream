@@ -13,6 +13,7 @@
 */
 
 use crate::error::{ErrorCode, catalog_write};
+use crate::name::WorkerName;
 use crate::worker::endpoint::NetworkAddr;
 use crate::worker::{ActiveModel, DesiredWorkerState, Entity, Model, WorkerState, network_link};
 use crate::{Execute, coded_bail};
@@ -24,39 +25,39 @@ use serde::Deserialize;
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct CreateWorker {
+    pub name: WorkerName,
     pub host_addr: NetworkAddr,
     pub data_addr: NetworkAddr,
     pub max_operators: Option<i32>,
-    pub peers: Vec<NetworkAddr>,
+    pub peers: Vec<WorkerName>,
     pub config: serde_json::Value,
-    /// Return the existing worker with this host address instead of failing, as with SQL `CREATE ... IF NOT EXISTS`.
-    /// With or without this flag, the request registers a removed worker again and fails while the worker is still being removed.
+    /// Return the existing worker with this name instead of failing, as with `CREATE WORKER IF NOT EXISTS`.
+    /// With either setting, the name is available for registration again only after removal finishes.
     #[serde(default)]
     pub if_not_exists: bool,
 }
 
-impl From<CreateWorker> for ActiveModel {
-    fn from(req: CreateWorker) -> Self {
-        Self {
-            host_addr: Set(req.host_addr),
-            data_addr: Set(req.data_addr),
-            max_operators: Set(req.max_operators),
-            config: Set(req.config),
+impl CreateWorker {
+    fn to_row(&self) -> ActiveModel {
+        ActiveModel {
+            name: Set(self.name.clone()),
+            host_addr: Set(self.host_addr.clone()),
+            data_addr: Set(self.data_addr.clone()),
+            max_operators: Set(self.max_operators),
+            config: Set(self.config.clone()),
             ..Default::default()
         }
     }
-}
 
-impl CreateWorker {
     async fn register_again(&self, removed: &Model, conn: &impl ConnectionTrait) -> Result<Model> {
         if removed.current_state != WorkerState::Removed {
             coded_bail!(
                 ErrorCode::WorkerAlreadyExists,
                 "worker {} is still being removed",
-                self.host_addr
+                removed.name
             );
         }
-        let mut registered = ActiveModel::from(self.clone());
+        let mut registered = self.to_row();
         registered.current_state = Set(WorkerState::Pending);
         registered.desired_state = Set(DesiredWorkerState::Active);
         let worker = registered
@@ -68,7 +69,7 @@ impl CreateWorker {
             ))
             .context("failed to update worker")?;
         network_link::Entity::delete_many()
-            .filter(network_link::Column::SourceHostAddr.eq(self.host_addr.clone()))
+            .filter(network_link::Column::SourceWorker.eq(removed.name.clone()))
             .exec(conn)
             .await
             .context("failed to delete peers")?;
@@ -79,8 +80,8 @@ impl CreateWorker {
     async fn insert_peers(&self, conn: &impl ConnectionTrait) -> Result<()> {
         network_link::Entity::insert_many(self.peers.iter().map(|peer| {
             network_link::ActiveModel {
-                source_host_addr: Set(self.host_addr.clone()),
-                target_host_addr: Set(peer.clone()),
+                source_worker: Set(self.name.clone()),
+                target_worker: Set(peer.clone()),
             }
         }))
         .on_empty_do_nothing()
@@ -94,7 +95,7 @@ impl CreateWorker {
 impl Execute for CreateWorker {
     type Response = Model;
     async fn execute(&self, conn: &impl ConnectionTrait) -> Result<Model> {
-        if let Some(existing) = Entity::find_by_id(self.host_addr.clone())
+        if let Some(existing) = Entity::find_by_id(self.name.clone())
             .one(conn)
             .await
             .context("failed to fetch worker")?
@@ -107,7 +108,8 @@ impl Execute for CreateWorker {
                 return Ok(existing);
             }
         }
-        let worker = ActiveModel::from(self.clone())
+        let worker = self
+            .to_row()
             .insert(conn)
             .await
             .map_err(catalog_write(

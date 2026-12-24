@@ -123,9 +123,9 @@ fn logical_source_table() -> TableCreateStatement {
 fn worker_table() -> TableCreateStatement {
     MigrationTable::create()
         .table(Worker::Table)
-        // TODO #2420: identify a worker by a stable name, because its host address can change.
-        .col(ColumnDef::new(Worker::HostAddr).string().not_null().primary_key())
-        .col(ColumnDef::new(Worker::DataAddr).string().not_null().unique_key())
+        .col(ColumnDef::new(Worker::Name).string().not_null().primary_key())
+        .col(ColumnDef::new(Worker::HostAddr).string().not_null())
+        .col(ColumnDef::new(Worker::DataAddr).string().not_null())
         // The configured capacity, NULL for unbounded.
         // The free capacity is derived from the operators of the worker's non-terminal fragments.
         .col(ColumnDef::new(Worker::MaxOperators).integer().null()
@@ -149,7 +149,7 @@ fn physical_source_table() -> TableCreateStatement {
         // NULL for query-owned (anonymous/internal) sources, which have no logical binding.
         // The request that creates a Shared source (CREATE PHYSICAL SOURCE FOR <logical>) always sets it.
         .col(ColumnDef::new(PhysicalSource::LogicalSource).string().null())
-        .col(ColumnDef::new(PhysicalSource::HostAddr).string().not_null())
+        .col(ColumnDef::new(PhysicalSource::Worker).string().not_null())
         // Free-form connector type, owned and validated by the C++ side.
         .col(ColumnDef::new(PhysicalSource::SourceType).string().not_null())
         .col(ColumnDef::new(PhysicalSource::SourceConfig).json_binary().not_null())
@@ -171,8 +171,8 @@ fn physical_source_table() -> TableCreateStatement {
             ForeignKeyAction::Restrict,
         ))
         .foreign_key(&mut foreign_key(
-            (PhysicalSource::Table, PhysicalSource::HostAddr),
-            (Worker::Table, Worker::HostAddr),
+            (PhysicalSource::Table, PhysicalSource::Worker),
+            (Worker::Table, Worker::Name),
             ForeignKeyAction::Restrict,
         ))
         .to_owned()
@@ -185,7 +185,7 @@ fn sink_table() -> TableCreateStatement {
         .col(ColumnDef::new(Sink::Id).big_integer().not_null().auto_increment().primary_key())
         // SQLite treats NULLs as distinct in a unique column, so any number of query-owned sinks can have no name.
         .col(ColumnDef::new(Sink::Name).string().null().unique_key())
-        .col(ColumnDef::new(Sink::HostAddr).string().not_null())
+        .col(ColumnDef::new(Sink::Worker).string().not_null())
         // Free-form connector type, owned and validated by the C++ side.
         .col(ColumnDef::new(Sink::SinkType).string().not_null())
         .col(ColumnDef::new(Sink::Schema).json_binary().not_null())
@@ -201,8 +201,8 @@ fn sink_table() -> TableCreateStatement {
             ForeignKeyAction::Cascade,
         ))
         .foreign_key(&mut foreign_key(
-            (Sink::Table, Sink::HostAddr),
-            (Worker::Table, Worker::HostAddr),
+            (Sink::Table, Sink::Worker),
+            (Worker::Table, Worker::Name),
             ForeignKeyAction::Restrict,
         ))
         .to_owned()
@@ -213,10 +213,10 @@ fn network_link_table() -> TableCreateStatement {
     MigrationTable::create()
         .table(NetworkLink::Table)
         // Neither column has a foreign key to worker, on purpose: the reason is on the link entity in the `model` crate.
-        .col(ColumnDef::new(NetworkLink::SourceHostAddr).string().not_null())
-        .col(ColumnDef::new(NetworkLink::TargetHostAddr).string().not_null()
-            .check(Expr::col(NetworkLink::TargetHostAddr).ne(Expr::col(NetworkLink::SourceHostAddr))))
-        .primary_key(MigrationIndex::create().col(NetworkLink::SourceHostAddr).col(NetworkLink::TargetHostAddr))
+        .col(ColumnDef::new(NetworkLink::SourceWorker).string().not_null())
+        .col(ColumnDef::new(NetworkLink::TargetWorker).string().not_null()
+            .check(Expr::col(NetworkLink::TargetWorker).ne(Expr::col(NetworkLink::SourceWorker))))
+        .primary_key(MigrationIndex::create().col(NetworkLink::SourceWorker).col(NetworkLink::TargetWorker))
         .to_owned()
 }
 
@@ -244,7 +244,7 @@ fn query_fragment_table() -> TableCreateStatement {
         .table(QueryFragment::Table)
         .col(ColumnDef::new(QueryFragment::Id).big_integer().not_null().auto_increment().primary_key())
         .col(ColumnDef::new(QueryFragment::QueryId).big_integer().not_null())
-        .col(ColumnDef::new(QueryFragment::HostAddr).string().not_null())
+        .col(ColumnDef::new(QueryFragment::Worker).string().not_null())
         .col(ColumnDef::new(QueryFragment::Plan).binary().not_null())
         .col(ColumnDef::new(QueryFragment::NumOperators).integer().not_null()
             .check(Expr::col(QueryFragment::NumOperators).gte(0)))
@@ -271,8 +271,8 @@ fn query_fragment_table() -> TableCreateStatement {
             ForeignKeyAction::Cascade,
         ))
         .foreign_key(&mut foreign_key(
-            (QueryFragment::Table, QueryFragment::HostAddr),
-            (Worker::Table, Worker::HostAddr),
+            (QueryFragment::Table, QueryFragment::Worker),
+            (Worker::Table, Worker::Name),
             ForeignKeyAction::Restrict,
         ))
         .to_owned()
@@ -341,9 +341,9 @@ fn indexes() -> Vec<IndexCreateStatement> {
         MigrationIndex::create().table(Query::Table).name("idx_query_name").unique()
             .col(Query::Name)
             .and_where(Expr::col(Query::Dropped).eq(false)).to_owned(),
-        // The per-worker reconciler scans fragments by host and state on every tick
-        MigrationIndex::create().table(QueryFragment::Table).name("idx_query_fragment_host_addr_current_state")
-            .col(QueryFragment::HostAddr).col(QueryFragment::CurrentState).to_owned(),
+        // The reconciler looks up fragments by worker name and state on every tick.
+        MigrationIndex::create().table(QueryFragment::Table).name("idx_query_fragment_worker_current_state")
+            .col(QueryFragment::Worker).col(QueryFragment::CurrentState).to_owned(),
         // Only Shared sources hold a logical source,
         // so the index leaves out the NULL rows of anonymous and internal sources.
         MigrationIndex::create().table(PhysicalSource::Table).name("idx_physical_source_logical_source")
@@ -363,8 +363,14 @@ fn indexes() -> Vec<IndexCreateStatement> {
         MigrationIndex::create().table(QuerySink::Table).name("idx_query_sink_sink_id")
             .col(QuerySink::SinkId).to_owned(),
         // Finding a worker's incoming links; the primary key covers the outgoing ones
-        MigrationIndex::create().table(NetworkLink::Table).name("idx_network_link_target_host_addr")
-            .col(NetworkLink::TargetHostAddr).to_owned(),
+        MigrationIndex::create().table(NetworkLink::Table).name("idx_network_link_target_worker")
+            .col(NetworkLink::TargetWorker).to_owned(),
+        MigrationIndex::create().table(Worker::Table).name("idx_worker_host_addr").unique()
+            .col(Worker::HostAddr)
+            .and_where(Expr::col(Worker::CurrentState).ne("Removed")).to_owned(),
+        MigrationIndex::create().table(Worker::Table).name("idx_worker_data_addr").unique()
+            .col(Worker::DataAddr)
+            .and_where(Expr::col(Worker::CurrentState).ne("Removed")).to_owned(),
     ]
 }
 
@@ -394,7 +400,7 @@ enum PhysicalSource {
     Table,
     Id,
     LogicalSource,
-    HostAddr,
+    Worker,
     SourceType,
     SourceConfig,
     ParserConfig,
@@ -408,7 +414,7 @@ enum Sink {
     Table,
     Id,
     Name,
-    HostAddr,
+    Worker,
     SinkType,
     Schema,
     Config,
@@ -419,6 +425,7 @@ enum Sink {
 #[derive(DeriveIden)]
 enum Worker {
     Table,
+    Name,
     HostAddr,
     DataAddr,
     MaxOperators,
@@ -430,8 +437,8 @@ enum Worker {
 #[derive(DeriveIden)]
 enum NetworkLink {
     Table,
-    SourceHostAddr,
-    TargetHostAddr,
+    SourceWorker,
+    TargetWorker,
 }
 
 #[derive(DeriveIden)]
@@ -439,7 +446,7 @@ enum QueryFragment {
     Table,
     Id,
     QueryId,
-    HostAddr,
+    Worker,
     Plan,
     NumOperators,
     CurrentState,

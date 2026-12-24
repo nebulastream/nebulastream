@@ -12,7 +12,7 @@
     limitations under the License.
 */
 
-//! A name crosses the boundary to the C++ planner in its SQL form, and the catalog stores it in its canonical form.
+//! A SQL identifier crosses the boundary to the C++ planner in its SQL form, and the catalog stores it in its canonical form.
 //! The forms can differ in quoting, but a name from the catalog parses to the same identifier:
 //!
 //! | SQL text | planner writes | catalog stores | catalog writes |
@@ -128,6 +128,72 @@ impl TryFromU64 for Identifier {
     }
 }
 
+/// A case-sensitive catalog key that can be a full hostname such as `Edge-1.example.org`.
+/// SQL, registration and placement must all use the same spelling.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, DeriveValueType, Serialize, Deserialize)]
+#[serde(try_from = "String")]
+pub struct WorkerName(String);
+
+impl WorkerName {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn into_string(self) -> String {
+        self.0
+    }
+}
+
+impl TryFrom<String> for WorkerName {
+    type Error = CodedError;
+
+    fn try_from(name: String) -> Result<Self, CodedError> {
+        if name.len() > 255
+            || !name.starts_with(|c: char| c.is_ascii_alphanumeric())
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        {
+            return Err(CodedError::new(
+                ErrorCode::InvalidIdentifier,
+                "worker name must match [A-Za-z0-9][A-Za-z0-9._-]{0,254}",
+            ));
+        }
+        Ok(Self(name))
+    }
+}
+
+impl FromStr for WorkerName {
+    type Err = CodedError;
+
+    fn from_str(name: &str) -> Result<Self, CodedError> {
+        name.to_owned().try_into()
+    }
+}
+
+impl fmt::Display for WorkerName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[cfg(any(test, feature = "testing"))]
+impl proptest::arbitrary::Arbitrary for WorkerName {
+    type Parameters = ();
+    type Strategy = proptest::strategy::BoxedStrategy<Self>;
+
+    fn arbitrary_with((): ()) -> Self::Strategy {
+        use proptest::strategy::Strategy;
+        "[A-Za-z0-9][A-Za-z0-9._-]{0,20}".prop_map(Self).boxed()
+    }
+}
+
+impl TryFromU64 for WorkerName {
+    fn try_from_u64(_: u64) -> Result<Self, DbErr> {
+        Err(DbErr::ConvertFromU64("WorkerName"))
+    }
+}
+
 /// Stores each field name in its SQL form, so two spellings of one name give the same JSON.
 /// The rest of a field stays as it is, because only the planner reads it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -181,7 +247,7 @@ impl From<Config> for Json {
 
 #[cfg(test)]
 mod tests {
-    use super::{Config, Identifier, Schema};
+    use super::{Config, Identifier, Schema, WorkerName};
     use crate::error::ErrorCode;
     use proptest::prelude::*;
     use serde_json::{Value as Json, json};
@@ -191,6 +257,44 @@ mod tests {
         let resolved = json!({"pluginConfig": {"pluginData": {"receiverQueueSize": 8}}});
         let config: Config = serde_json::from_value(resolved.clone()).unwrap();
         assert_eq!(Json::from(config), resolved);
+    }
+
+    #[test]
+    fn worker_names_keep_their_spelling() {
+        for name in [
+            "edge",
+            "Edge",
+            "EDGE",
+            "Edge-1.example.org.",
+            "sensor_gateway",
+            &"1".repeat(255),
+        ] {
+            let key: WorkerName = name.parse().unwrap();
+            assert_eq!(key.to_string(), name);
+            assert_eq!(serde_json::to_value(&key).unwrap(), name);
+            assert_eq!(
+                serde_json::from_value::<WorkerName>(json!(name)).unwrap(),
+                key
+            );
+        }
+        for name in [
+            "",
+            "_edge",
+            "-edge",
+            ".edge",
+            "Edge A",
+            "é",
+            "a\n",
+            r#""Edge""#,
+            &"a".repeat(256),
+        ] {
+            assert_eq!(
+                name.parse::<WorkerName>().unwrap_err().code,
+                ErrorCode::InvalidIdentifier,
+                "{name:?}"
+            );
+            assert!(serde_json::from_value::<WorkerName>(json!(name)).is_err());
+        }
     }
 
     #[test]

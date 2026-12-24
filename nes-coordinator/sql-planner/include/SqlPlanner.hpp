@@ -59,7 +59,7 @@ class SqlPlanner
 {
 public:
     explicit SqlPlanner(
-        const std::shared_ptr<Catalog>& catalog, QueryOptimizerConfiguration optimizerConfig, std::optional<Host> defaultHost);
+        const std::shared_ptr<Catalog>& catalog, QueryOptimizerConfiguration optimizerConfig, std::optional<Host> defaultWorker);
 
     [[nodiscard]] PlanOutput plan(std::string_view sql) const;
 

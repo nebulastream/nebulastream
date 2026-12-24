@@ -104,16 +104,16 @@ TEST_F(DistributedPlanningTest, BasicPlacementSingleNode)
 {
     const auto prepared = loadAndBind(
         R"(
-        CREATE WORKER 'localhost:8080' SET ('localhost:9090' AS DATA, 10 AS "MAX_OPERATORS");
+        CREATE WORKER worker SET ('localhost:8080' AS HOST, 'localhost:9090' AS DATA, 10 AS "MAX_OPERATORS");
         CREATE LOGICAL SOURCE mock_source (a UINT64 NOT NULL, b UINT64 NOT NULL);
         CREATE PHYSICAL SOURCE FOR mock_source TYPE File
-            SET ('localhost:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
-        CREATE SINK mock_sink (a UINT64 NOT NULL, b UINT64 NOT NULL) TYPE VOID SET ('localhost:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+            SET ('worker' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE SINK mock_sink (a UINT64 NOT NULL, b UINT64 NOT NULL) TYPE VOID SET ('worker' AS SINK.WORKER, 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM mock_source WHERE a > b INTO mock_sink");
     const auto plan = prepared.optimize();
 
-    const LogicalPlan localPlan = plan.at(Host{"localhost:8080"}).front();
+    const auto& localPlan = plan.at(Host{"worker"}).front();
     const auto root = localPlan.getRootOperators();
     EXPECT_TRUE(root.size() == 1);
     const auto sink = root.back().tryGetAs<SinkLogicalOperator>();
@@ -130,17 +130,19 @@ TEST_F(DistributedPlanningTest, BasicPlacementTwoNodes)
 {
     const auto prepared = loadAndBind(
         R"(
-        CREATE WORKER 'sink-node:8080' SET ('sink-node:9090' AS DATA, 1 AS "MAX_OPERATORS");
-        CREATE WORKER 'source-node:8080' SET ('source-node:9090' AS DATA, 0 AS "MAX_OPERATORS", 'sink-node:8080' AS "DOWNSTREAM");
+        CREATE WORKER "Sink-0.example.org" SET ('sink-node:8080' AS HOST, 'sink-node:9090' AS DATA, 1 AS "MAX_OPERATORS");
+        CREATE WORKER "Source-0.example.org"
+            SET ('source-node:8080' AS HOST, 'source-node:9090' AS DATA, 0 AS "MAX_OPERATORS", 'Sink-0.example.org' AS "DOWNSTREAM");
         CREATE LOGICAL SOURCE mock_source (a UINT64 NOT NULL, b UINT64 NOT NULL);
         CREATE PHYSICAL SOURCE FOR mock_source TYPE File
-            SET ('source-node:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
-        CREATE SINK mock_sink (a UINT64 NOT NULL, b UINT64 NOT NULL) TYPE VOID SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+            SET ('Source-0.example.org' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE SINK mock_sink (a UINT64 NOT NULL, b UINT64 NOT NULL) TYPE VOID
+            SET ('Sink-0.example.org' AS SINK.WORKER, 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM mock_source WHERE a > b INTO mock_sink");
     const auto plan = prepared.optimize();
 
-    const auto sourceNodePlan = plan.at(Host{"source-node:8080"}).front();
+    const auto& sourceNodePlan = plan.at(Host{"Source-0.example.org"}).front();
     const auto root = sourceNodePlan.getRootOperators();
     EXPECT_TRUE(root.size() == 1);
     const auto networkSink = root.back().tryGetAs<SinkLogicalOperator>();
@@ -150,7 +152,7 @@ TEST_F(DistributedPlanningTest, BasicPlacementTwoNodes)
     EXPECT_TRUE(sources.size() == 1);
     EXPECT_EQ(sources.front().get().getSourceDescriptor().getSourceType(), Identifier::parse("FILE"));
 
-    const auto sinkNodePlan = plan.at(Host{"sink-node:8080"}).front();
+    const auto& sinkNodePlan = plan.at(Host{"Sink-0.example.org"}).front();
     const auto leaf = getLeafOperators(sinkNodePlan);
     EXPECT_TRUE(leaf.size() == 1);
     const auto networkSource = leaf.back().tryGetAs<SourceDescriptorLogicalOperator>();
@@ -158,27 +160,44 @@ TEST_F(DistributedPlanningTest, BasicPlacementTwoNodes)
     EXPECT_EQ(networkSource->get().getSourceDescriptor().getSourceType(), Identifier::parse("NETWORK"));
 }
 
+TEST_F(DistributedPlanningTest, AnonymousConnectorsUseCaseDistinctWorkers)
+{
+    const auto prepared = loadAndBind(
+        R"(
+        CREATE WORKER "Edge-1.local" SET ('sink:8080' AS HOST, 'sink:9090' AS DATA);
+        CREATE WORKER "edge-1.local" SET ('source:8080' AS HOST, 'source:9090' AS DATA, 'Edge-1.local' AS DOWNSTREAM);
+        )",
+        R"(SELECT id FROM File(
+            '/dev/null' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE",
+            'edge-1.local' AS SOURCE.WORKER, SCHEMA(id UINT64 NOT NULL) AS "SOURCE"."SCHEMA")
+            INTO Void('Edge-1.local' AS SINK.WORKER, 'NATIVE' AS OUTPUT_FORMATTER."TYPE"))");
+    const auto plan = prepared.optimize();
+    ASSERT_EQ(plan.size(), 2U);
+    EXPECT_TRUE(plan.contains(Host{"edge-1.local"}));
+    EXPECT_TRUE(plan.contains(Host{"Edge-1.local"}));
+}
+
 TEST_F(DistributedPlanningTest, JoinPlacementWithOneSelection)
 {
     const auto prepared = loadAndBind(
         R"(
-        CREATE WORKER 'sink-node:8080' SET ('sink-node:9090' AS DATA, 10 AS "MAX_OPERATORS");
-        CREATE WORKER 'source-node0:8080' SET ('source-node0:9090' AS DATA, 10 AS "MAX_OPERATORS", 'sink-node:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'source-node1:8080' SET ('source-node1:9090' AS DATA, 10 AS "MAX_OPERATORS", 'sink-node:8080' AS "DOWNSTREAM");
+        CREATE WORKER sink_node SET ('sink-node:8080' AS HOST, 'sink-node:9090' AS DATA, 10 AS "MAX_OPERATORS");
+        CREATE WORKER source_node0 SET ('source-node0:8080' AS HOST, 'source-node0:9090' AS DATA, 10 AS "MAX_OPERATORS", 'sink_node' AS "DOWNSTREAM");
+        CREATE WORKER source_node1 SET ('source-node1:8080' AS HOST, 'source-node1:9090' AS DATA, 10 AS "MAX_OPERATORS", 'sink_node' AS "DOWNSTREAM");
         CREATE LOGICAL SOURCE stream0 (ts0 UINT64 NOT NULL, id0 UINT64 NOT NULL);
         CREATE LOGICAL SOURCE stream1 (ts1 UINT64 NOT NULL, id1 UINT64 NOT NULL, a UINT64 NOT NULL, b UINT64 NOT NULL);
         CREATE PHYSICAL SOURCE FOR stream0 TYPE File
-            SET ('source-node0:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+            SET ('source_node0' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
         CREATE PHYSICAL SOURCE FOR stream1 TYPE File
-            SET ('source-node1:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+            SET ('source_node1' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
         CREATE SINK sink (start UINT64 NOT NULL, end UINT64 NOT NULL, ts0 UINT64 NOT NULL, id0 UINT64 NOT NULL, ts1 UINT64 NOT NULL, id1 UINT64 NOT NULL, a UINT64 NOT NULL, b UINT64 NOT NULL) TYPE VOID
-            SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+            SET ('sink_node' AS SINK.WORKER, 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM (SELECT * FROM stream0) INNER JOIN (SELECT * FROM stream1 WHERE a < b) ON id0 = id1 WINDOW TUMBLING (ts0, ts1, "
         "size 1 sec) INTO sink");
     const auto plan = prepared.optimize();
 
-    const auto sourceNode0Plan = plan.at(Host{"source-node0:8080"}).front();
+    const auto& sourceNode0Plan = plan.at(Host{"source_node0"}).front();
     EXPECT_EQ(flatten(sourceNode0Plan).size(), 3);
     EXPECT_EQ(getLeafOperators(sourceNode0Plan).size(), 1);
     EXPECT_EQ(
@@ -192,7 +211,7 @@ TEST_F(DistributedPlanningTest, JoinPlacementWithOneSelection)
     EXPECT_EQ(sourceNode0Plan.getRootOperators().size(), 1);
     EXPECT_EQ(sourceNode0Plan.getRootOperators().front().getAs<SinkLogicalOperator>().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto sourceNode1Plan = plan.at(Host{"source-node1:8080"}).front();
+    const auto& sourceNode1Plan = plan.at(Host{"source_node1"}).front();
     EXPECT_EQ(flatten(sourceNode1Plan).size(), 4);
     EXPECT_EQ(getLeafOperators(sourceNode1Plan).size(), 1);
     EXPECT_EQ(
@@ -207,7 +226,7 @@ TEST_F(DistributedPlanningTest, JoinPlacementWithOneSelection)
     EXPECT_EQ(sourceNode1Plan.getRootOperators().front().getAs<SinkLogicalOperator>().get().getSinkDescriptor()->getSinkType(), "NETWORK");
     EXPECT_EQ(getOperatorByType<SelectionLogicalOperator>(sourceNode1Plan).size(), 1);
 
-    const auto sinkNodePlan = plan.at(Host{"sink-node:8080"}).front();
+    const auto& sinkNodePlan = plan.at(Host{"sink_node"}).front();
     EXPECT_EQ(flatten(sinkNodePlan).size(), 4);
     EXPECT_EQ(getLeafOperators(sinkNodePlan).size(), 2);
     EXPECT_EQ(
@@ -225,23 +244,23 @@ TEST_F(DistributedPlanningTest, PlacementWithThreeNodes)
 {
     const auto prepared = loadAndBind(
         R"(
-        CREATE WORKER 'sink-node:8080' SET ('sink-node:9090' AS DATA, 10 AS "MAX_OPERATORS");
-        CREATE WORKER 'source-node0:8080' SET ('source-node0:9090' AS DATA, 4 AS "MAX_OPERATORS", 'sink-node:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'source-node1:8080' SET ('source-node1:9090' AS DATA, 3 AS "MAX_OPERATORS", 'sink-node:8080' AS "DOWNSTREAM");
+        CREATE WORKER sink_node SET ('sink-node:8080' AS HOST, 'sink-node:9090' AS DATA, 10 AS "MAX_OPERATORS");
+        CREATE WORKER source_node0 SET ('source-node0:8080' AS HOST, 'source-node0:9090' AS DATA, 4 AS "MAX_OPERATORS", 'sink_node' AS "DOWNSTREAM");
+        CREATE WORKER source_node1 SET ('source-node1:8080' AS HOST, 'source-node1:9090' AS DATA, 3 AS "MAX_OPERATORS", 'sink_node' AS "DOWNSTREAM");
         CREATE LOGICAL SOURCE stream0 (ts0 UINT64 NOT NULL, id0 UINT64 NOT NULL, a UINT64 NOT NULL, b UINT64 NOT NULL);
         CREATE LOGICAL SOURCE stream1 (ts1 UINT64 NOT NULL, id1 UINT64 NOT NULL, c UINT64 NOT NULL, d UINT64 NOT NULL);
         CREATE PHYSICAL SOURCE FOR stream0 TYPE File
-            SET ('source-node0:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+            SET ('source_node0' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
         CREATE PHYSICAL SOURCE FOR stream1 TYPE File
-            SET ('source-node1:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+            SET ('source_node1' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
         CREATE SINK sink (start UINT64 NOT NULL, end UINT64 NOT NULL, ts0 UINT64 NOT NULL, a UINT64 NOT NULL, id0 UINT64 NOT NULL, ts1 UINT64 NOT NULL, id1 UINT64 NOT NULL, c UINT64 NOT NULL, d UINT64 NOT NULL) TYPE VOID
-            SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+            SET ('sink_node' AS SINK.WORKER, 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM (SELECT ts0, a, id0 FROM stream0 WHERE a != b) INNER JOIN (SELECT * FROM stream1 WHERE c < d) ON id0 = id1 WINDOW "
         "TUMBLING (ts0, ts1, size 1 sec) INTO sink");
     const auto plan = prepared.optimize();
 
-    const auto plan0 = plan.at(Host{"sink-node:8080"}).front();
+    const auto& plan0 = plan.at(Host{"sink_node"}).front();
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan0).size(), 1);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(plan0).size(), 2);
     EXPECT_EQ(
@@ -253,7 +272,7 @@ TEST_F(DistributedPlanningTest, PlacementWithThreeNodes)
     EXPECT_EQ(getOperatorByType<JoinLogicalOperator>(plan0).size(), 1);
     EXPECT_EQ(flatten(plan0).size(), 4);
 
-    const auto plan1 = plan.at(Host{"source-node0:8080"}).front();
+    const auto& plan1 = plan.at(Host{"source_node0"}).front();
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan1).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan1).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(plan1).size(), 1);
@@ -262,7 +281,7 @@ TEST_F(DistributedPlanningTest, PlacementWithThreeNodes)
     EXPECT_EQ(getOperatorByType<EventTimeWatermarkAssignerLogicalOperator>(plan1).size(), 1);
     EXPECT_EQ(flatten(plan1).size(), 5);
 
-    const auto plan2 = plan.at(Host{"source-node1:8080"}).front();
+    const auto& plan2 = plan.at(Host{"source_node1"}).front();
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan2).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan2).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(plan2).size(), 1);
@@ -274,23 +293,23 @@ TEST_F(DistributedPlanningTest, JoinPlacementWithLimitedCapacity)
 {
     const auto prepared = loadAndBind(
         R"(
-        CREATE WORKER 'sink-node:8080' SET ('sink-node:9090' AS DATA, 10 AS "MAX_OPERATORS");
-        CREATE WORKER 'source-node0:8080' SET ('source-node0:9090' AS DATA, 10 AS "MAX_OPERATORS", 'sink-node:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'source-node1:8080' SET ('source-node1:9090' AS DATA, 1 AS "MAX_OPERATORS", 'sink-node:8080' AS "DOWNSTREAM");
+        CREATE WORKER sink_node SET ('sink-node:8080' AS HOST, 'sink-node:9090' AS DATA, 10 AS "MAX_OPERATORS");
+        CREATE WORKER source_node0 SET ('source-node0:8080' AS HOST, 'source-node0:9090' AS DATA, 10 AS "MAX_OPERATORS", 'sink_node' AS "DOWNSTREAM");
+        CREATE WORKER source_node1 SET ('source-node1:8080' AS HOST, 'source-node1:9090' AS DATA, 1 AS "MAX_OPERATORS", 'sink_node' AS "DOWNSTREAM");
         CREATE LOGICAL SOURCE stream0 (ts0 UINT64 NOT NULL, id0 UINT64 NOT NULL);
         CREATE LOGICAL SOURCE stream1 (ts1 UINT64 NOT NULL, id1 UINT64 NOT NULL, a UINT64 NOT NULL, b UINT64 NOT NULL);
         CREATE PHYSICAL SOURCE FOR stream0 TYPE File
-            SET ('source-node0:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+            SET ('source_node0' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
         CREATE PHYSICAL SOURCE FOR stream1 TYPE File
-            SET ('source-node1:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+            SET ('source_node1' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
         CREATE SINK sink (start UINT64 NOT NULL, end UINT64 NOT NULL, ts0 UINT64 NOT NULL, id0 UINT64 NOT NULL, ts1 UINT64 NOT NULL, id1 UINT64 NOT NULL, a UINT64 NOT NULL, b UINT64 NOT NULL) TYPE VOID
-            SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+            SET ('sink_node' AS SINK.WORKER, 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM (SELECT * FROM stream0) INNER JOIN (SELECT * FROM stream1 WHERE a < b) ON id0 = id1 WINDOW TUMBLING (ts0, ts1, "
         "size 1 sec) INTO sink");
     const auto plan = prepared.optimize();
 
-    const auto plan0 = plan.at(Host{"sink-node:8080"}).front();
+    const auto& plan0 = plan.at(Host{"sink_node"}).front();
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan0).size(), 1);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(plan0).size(), 2);
     EXPECT_EQ(
@@ -302,14 +321,14 @@ TEST_F(DistributedPlanningTest, JoinPlacementWithLimitedCapacity)
     EXPECT_EQ(getOperatorByType<SelectionLogicalOperator>(plan0).size(), 1);
     EXPECT_EQ(flatten(plan0).size(), 5);
 
-    const auto plan1 = plan.at(Host{"source-node0:8080"}).front();
+    const auto& plan1 = plan.at(Host{"source_node0"}).front();
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan1).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan1).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(plan1).size(), 1);
     EXPECT_EQ(getOperatorByType<EventTimeWatermarkAssignerLogicalOperator>(plan1).size(), 1);
     EXPECT_EQ(flatten(plan1).size(), 3);
 
-    const auto plan2 = plan.at(Host{"source-node1:8080"}).front();
+    const auto& plan2 = plan.at(Host{"source_node1"}).front();
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan2).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan2).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(plan2).size(), 1);
@@ -321,29 +340,29 @@ TEST_F(DistributedPlanningTest, JoinPlacementWithLimitedCapacityOnTwoNodes)
 {
     const auto prepared = loadAndBind(
         R"(
-        CREATE WORKER 'sink-node:8080' SET ('sink-node:9090' AS DATA, 10 AS "MAX_OPERATORS");
-        CREATE WORKER 'source-node:8080' SET ('source-node:9090' AS DATA, 3 AS "MAX_OPERATORS", 'sink-node:8080' AS "DOWNSTREAM");
+        CREATE WORKER sink_node SET ('sink-node:8080' AS HOST, 'sink-node:9090' AS DATA, 10 AS "MAX_OPERATORS");
+        CREATE WORKER source_node SET ('source-node:8080' AS HOST, 'source-node:9090' AS DATA, 3 AS "MAX_OPERATORS", 'sink_node' AS "DOWNSTREAM");
         CREATE LOGICAL SOURCE stream0 (ts0 UINT64 NOT NULL, id0 UINT64 NOT NULL);
         CREATE LOGICAL SOURCE stream1 (ts1 UINT64 NOT NULL, id1 UINT64 NOT NULL, a UINT64 NOT NULL, b UINT64 NOT NULL);
         CREATE PHYSICAL SOURCE FOR stream0 TYPE File
-            SET ('source-node:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+            SET ('source_node' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
         CREATE PHYSICAL SOURCE FOR stream1 TYPE File
-            SET ('source-node:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+            SET ('source_node' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
         CREATE SINK sink (start UINT64 NOT NULL, end UINT64 NOT NULL, ts0 UINT64 NOT NULL, id0 UINT64 NOT NULL, ts1 UINT64 NOT NULL, id1 UINT64 NOT NULL, a UINT64 NOT NULL, b UINT64 NOT NULL) TYPE VOID
-            SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+            SET ('sink_node' AS SINK.WORKER, 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM (SELECT * FROM stream0) INNER JOIN (SELECT * FROM stream1 WHERE a < b) ON id0 = id1 WINDOW TUMBLING (ts0, ts1, "
         "size 1 sec) INTO sink");
     const auto plan = prepared.optimize();
 
-    const auto sinkPlan = plan.at(Host{"sink-node:8080"}).front();
+    const auto& sinkPlan = plan.at(Host{"sink_node"}).front();
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sinkPlan).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sinkPlan).front().get().getSinkDescriptor()->getSinkType(), "VOID");
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan).size(), 2);
     EXPECT_EQ(getOperatorByType<JoinLogicalOperator>(sinkPlan).size(), 1);
     EXPECT_EQ(flatten(sinkPlan).size(), 4);
 
-    const auto sourcePlan1 = plan.at(Host{"source-node:8080"}).front();
+    const auto& sourcePlan1 = plan.at(Host{"source_node"}).front();
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan1).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan1).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan1).size(), 1);
@@ -353,7 +372,7 @@ TEST_F(DistributedPlanningTest, JoinPlacementWithLimitedCapacityOnTwoNodes)
     EXPECT_EQ(getOperatorByType<EventTimeWatermarkAssignerLogicalOperator>(sourcePlan1).size(), 1);
     EXPECT_EQ(flatten(sourcePlan1).size(), 3);
 
-    const auto sourcePlan2 = plan.at(Host{"source-node:8080"}).at(1);
+    const auto& sourcePlan2 = plan.at(Host{"source_node"}).at(1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan2).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan2).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan2).size(), 1);
@@ -369,24 +388,24 @@ TEST_F(DistributedPlanningTest, FourWayJoin)
 {
     const auto prepared = loadAndBind(
         R"(
-        CREATE WORKER 'host1:8080' SET ('host1:9090' AS DATA, 5 AS "MAX_OPERATORS", 'host2:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'host2:8080' SET ('host2:9090' AS DATA, 255 AS "MAX_OPERATORS");
+        CREATE WORKER host1 SET ('host1:8080' AS HOST, 'host1:9090' AS DATA, 5 AS "MAX_OPERATORS", 'host2' AS "DOWNSTREAM");
+        CREATE WORKER host2 SET ('host2:8080' AS HOST, 'host2:9090' AS DATA, 255 AS "MAX_OPERATORS");
         CREATE LOGICAL SOURCE stream (id UINT64 NOT NULL, value UINT64 NOT NULL, ts UINT64 NOT NULL);
         CREATE LOGICAL SOURCE stream2 (id2 UINT64 NOT NULL, value2 UINT64 NOT NULL, ts2 UINT64 NOT NULL);
         CREATE LOGICAL SOURCE stream4 (id4 UINT64 NOT NULL, value4 UINT64 NOT NULL, ts4 UINT64 NOT NULL);
         CREATE LOGICAL SOURCE stream4_1 (id4_1 UINT64 NOT NULL, value4_1 UINT64 NOT NULL, ts4_1 UINT64 NOT NULL);
         CREATE PHYSICAL SOURCE FOR stream TYPE File
-            SET ('host1:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+            SET ('host1' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
         CREATE PHYSICAL SOURCE FOR stream2 TYPE File
-            SET ('host1:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+            SET ('host1' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
         CREATE PHYSICAL SOURCE FOR stream4 TYPE File
-            SET ('host1:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+            SET ('host1' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
         CREATE PHYSICAL SOURCE FOR stream4_1 TYPE File
-            SET ('host1:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+            SET ('host1' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
         CREATE SINK sinkStreamStream2Stream4Stream4_1
             (start UINT64 NOT NULL, end UINT64 NOT NULL, start2 UINT64 NOT NULL, end2 UINT64 NOT NULL, start1 UINT64 NOT NULL, end1 UINT64 NOT NULL, id UINT64 NOT NULL, value UINT64 NOT NULL, ts UINT64 NOT NULL,
              id2 UINT64 NOT NULL, value2 UINT64 NOT NULL, ts2 UINT64 NOT NULL, id4 UINT64 NOT NULL, value4 UINT64 NOT NULL, ts4 UINT64 NOT NULL, id4_1 UINT64 NOT NULL, value4_1 UINT64 NOT NULL, ts4_1 UINT64 NOT NULL)
-            TYPE VOID SET ('host2:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+            TYPE VOID SET ('host2' AS SINK.WORKER, 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         R"(SELECT * FROM (
             SELECT * FROM (
@@ -420,18 +439,18 @@ TEST_F(DistributedPlanningTest, BridgePlacement)
 {
     const auto prepared = loadAndBind(
         R"(
-        CREATE WORKER 'source-node:8080' SET ('source-node:9090' AS DATA, 10 AS "MAX_OPERATORS", 'intermediate-node:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'intermediate-node:8080' SET ('intermediate-node:9090' AS DATA, 0 AS "MAX_OPERATORS", 'sink-node:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'sink-node:8080' SET ('sink-node:9090' AS DATA, 10 AS "MAX_OPERATORS");
+        CREATE WORKER source_node SET ('source-node:8080' AS HOST, 'source-node:9090' AS DATA, 10 AS "MAX_OPERATORS", 'intermediate_node' AS "DOWNSTREAM");
+        CREATE WORKER intermediate_node SET ('intermediate-node:8080' AS HOST, 'intermediate-node:9090' AS DATA, 0 AS "MAX_OPERATORS", 'sink_node' AS "DOWNSTREAM");
+        CREATE WORKER sink_node SET ('sink-node:8080' AS HOST, 'sink-node:9090' AS DATA, 10 AS "MAX_OPERATORS");
         CREATE LOGICAL SOURCE stream (ts UINT64 NOT NULL);
         CREATE PHYSICAL SOURCE FOR stream TYPE File
-            SET ('source-node:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
-        CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+            SET ('source_node' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('sink_node' AS SINK.WORKER, 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM stream INTO sink");
     const auto plan = prepared.optimize();
 
-    const auto sourcePlan = plan.at(Host{"source-node:8080"}).front();
+    const auto& sourcePlan = plan.at(Host{"source_node"}).front();
     EXPECT_EQ(flatten(sourcePlan).size(), 2);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan).size(), 1);
     EXPECT_EQ(
@@ -440,7 +459,7 @@ TEST_F(DistributedPlanningTest, BridgePlacement)
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto intermediatePlan = plan.at(Host{"intermediate-node:8080"}).front();
+    const auto& intermediatePlan = plan.at(Host{"intermediate_node"}).front();
     EXPECT_EQ(flatten(intermediatePlan).size(), 2);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(intermediatePlan).size(), 1);
     EXPECT_EQ(
@@ -449,7 +468,7 @@ TEST_F(DistributedPlanningTest, BridgePlacement)
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto sinkPlan = plan.at(Host{"sink-node:8080"}).front();
+    const auto& sinkPlan = plan.at(Host{"sink_node"}).front();
     EXPECT_EQ(flatten(sinkPlan).size(), 2);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan).size(), 1);
     EXPECT_EQ(
@@ -463,21 +482,21 @@ TEST_F(DistributedPlanningTest, LongBridgePlacement)
 {
     const auto prepared = loadAndBind(
         R"(
-        CREATE WORKER 'source-node:8080' SET ('source-node:9090' AS DATA, 0 AS "MAX_OPERATORS", 'intermediate-node0:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'intermediate-node0:8080'
-            SET ('intermediate-node0:9090' AS DATA, 0 AS "MAX_OPERATORS", 'intermediate-node1:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'intermediate-node1:8080'
-            SET ('intermediate-node1:9090' AS DATA, 0 AS "MAX_OPERATORS", 'sink-node:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'sink-node:8080' SET ('sink-node:9090' AS DATA, 0 AS "MAX_OPERATORS");
+        CREATE WORKER source_node SET ('source-node:8080' AS HOST, 'source-node:9090' AS DATA, 0 AS "MAX_OPERATORS", 'intermediate_node0' AS "DOWNSTREAM");
+        CREATE WORKER intermediate_node0
+            SET ('intermediate-node0:8080' AS HOST, 'intermediate-node0:9090' AS DATA, 0 AS "MAX_OPERATORS", 'intermediate_node1' AS "DOWNSTREAM");
+        CREATE WORKER intermediate_node1
+            SET ('intermediate-node1:8080' AS HOST, 'intermediate-node1:9090' AS DATA, 0 AS "MAX_OPERATORS", 'sink_node' AS "DOWNSTREAM");
+        CREATE WORKER sink_node SET ('sink-node:8080' AS HOST, 'sink-node:9090' AS DATA, 0 AS "MAX_OPERATORS");
         CREATE LOGICAL SOURCE stream (ts UINT64 NOT NULL);
         CREATE PHYSICAL SOURCE FOR stream TYPE File
-            SET ('source-node:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
-        CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+            SET ('source_node' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('sink_node' AS SINK.WORKER, 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM stream INTO sink");
     const auto plan = prepared.optimize();
 
-    const auto sourcePlan = plan.at(Host{"source-node:8080"}).front();
+    const auto& sourcePlan = plan.at(Host{"source_node"}).front();
     EXPECT_EQ(flatten(sourcePlan).size(), 2);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan).size(), 1);
     EXPECT_EQ(
@@ -486,7 +505,7 @@ TEST_F(DistributedPlanningTest, LongBridgePlacement)
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto intermediatePlan0 = plan.at(Host{"intermediate-node0:8080"}).front();
+    const auto& intermediatePlan0 = plan.at(Host{"intermediate_node0"}).front();
     EXPECT_EQ(flatten(intermediatePlan0).size(), 2);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(intermediatePlan0).size(), 1);
     EXPECT_EQ(
@@ -495,7 +514,7 @@ TEST_F(DistributedPlanningTest, LongBridgePlacement)
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan0).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan0).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto intermediatePlan1 = plan.at(Host{"intermediate-node1:8080"}).front();
+    const auto& intermediatePlan1 = plan.at(Host{"intermediate_node1"}).front();
     EXPECT_EQ(flatten(intermediatePlan1).size(), 2);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(intermediatePlan1).size(), 1);
     EXPECT_EQ(
@@ -504,7 +523,7 @@ TEST_F(DistributedPlanningTest, LongBridgePlacement)
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan1).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan1).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto sinkPlan = plan.at(Host{"sink-node:8080"}).front();
+    const auto& sinkPlan = plan.at(Host{"sink_node"}).front();
     EXPECT_EQ(flatten(sinkPlan).size(), 2);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan).size(), 1);
     EXPECT_EQ(
@@ -518,23 +537,23 @@ TEST_F(DistributedPlanningTest, BridgePlacementJoin)
 {
     const auto prepared = loadAndBind(
         R"(
-        CREATE WORKER 'source-node:8080' SET ('source-node:9090' AS DATA, 3 AS "MAX_OPERATORS", 'intermediate-node:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'intermediate-node:8080' SET ('intermediate-node:9090' AS DATA, 0 AS "MAX_OPERATORS", 'sink-node:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'sink-node:8080' SET ('sink-node:9090' AS DATA, 10 AS "MAX_OPERATORS");
+        CREATE WORKER source_node SET ('source-node:8080' AS HOST, 'source-node:9090' AS DATA, 3 AS "MAX_OPERATORS", 'intermediate_node' AS "DOWNSTREAM");
+        CREATE WORKER intermediate_node SET ('intermediate-node:8080' AS HOST, 'intermediate-node:9090' AS DATA, 0 AS "MAX_OPERATORS", 'sink_node' AS "DOWNSTREAM");
+        CREATE WORKER sink_node SET ('sink-node:8080' AS HOST, 'sink-node:9090' AS DATA, 10 AS "MAX_OPERATORS");
         CREATE LOGICAL SOURCE stream0 (ts0 UINT64 NOT NULL, id0 UINT64 NOT NULL);
         CREATE LOGICAL SOURCE stream1 (ts1 UINT64 NOT NULL, id1 UINT64 NOT NULL, a UINT64 NOT NULL, b UINT64 NOT NULL);
         CREATE PHYSICAL SOURCE FOR stream0 TYPE File
-            SET ('source-node:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+            SET ('source_node' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
         CREATE PHYSICAL SOURCE FOR stream1 TYPE File
-            SET ('source-node:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+            SET ('source_node' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
         CREATE SINK sink (start UINT64 NOT NULL, end UINT64 NOT NULL, ts0 UINT64 NOT NULL, id0 UINT64 NOT NULL, ts1 UINT64 NOT NULL, id1 UINT64 NOT NULL, a UINT64 NOT NULL, b UINT64 NOT NULL) TYPE VOID
-            SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+            SET ('sink_node' AS SINK.WORKER, 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM (SELECT * FROM stream0) INNER JOIN (SELECT * FROM stream1 WHERE a < b) ON id0 = id1 WINDOW TUMBLING (ts0, ts1, "
         "size 1 sec) INTO sink");
     const auto plan = prepared.optimize();
 
-    const auto sourcePlan1 = plan.at(Host{"source-node:8080"}).front();
+    const auto& sourcePlan1 = plan.at(Host{"source_node"}).front();
     EXPECT_EQ(flatten(sourcePlan1).size(), 3);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan1).size(), 1);
     EXPECT_EQ(
@@ -544,7 +563,7 @@ TEST_F(DistributedPlanningTest, BridgePlacementJoin)
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan1).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan1).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto sourcePlan2 = plan.at(Host{"source-node:8080"}).at(1);
+    const auto& sourcePlan2 = plan.at(Host{"source_node"}).at(1);
     EXPECT_EQ(flatten(sourcePlan2).size(), 4);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourcePlan2).size(), 1);
     EXPECT_EQ(
@@ -555,7 +574,7 @@ TEST_F(DistributedPlanningTest, BridgePlacementJoin)
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan2).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourcePlan2).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto intermediatePlan1 = plan.at(Host{"intermediate-node:8080"}).front();
+    const auto& intermediatePlan1 = plan.at(Host{"intermediate_node"}).front();
     EXPECT_EQ(flatten(intermediatePlan1).size(), 2);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(intermediatePlan1).size(), 1);
     EXPECT_EQ(
@@ -564,7 +583,7 @@ TEST_F(DistributedPlanningTest, BridgePlacementJoin)
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan1).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan1).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto intermediatePlan2 = plan.at(Host{"intermediate-node:8080"}).at(1);
+    const auto& intermediatePlan2 = plan.at(Host{"intermediate_node"}).at(1);
     EXPECT_EQ(flatten(intermediatePlan2).size(), 2);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(intermediatePlan2).size(), 1);
     EXPECT_EQ(
@@ -573,7 +592,7 @@ TEST_F(DistributedPlanningTest, BridgePlacementJoin)
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan2).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediatePlan2).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto sinkPlan = plan.at(Host{"sink-node:8080"}).front();
+    const auto& sinkPlan = plan.at(Host{"sink_node"}).front();
     EXPECT_EQ(flatten(sinkPlan).size(), 4);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan).size(), 2);
     EXPECT_EQ(
@@ -591,28 +610,28 @@ TEST_F(DistributedPlanningTest, ComplexJoinQuery)
 {
     const auto prepared = loadAndBind(
         R"(
-        CREATE WORKER 'source-node0:8080' SET ('source-node0:9090' AS DATA, 3 AS "MAX_OPERATORS", 'sink-node:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'source-node1:8080' SET ('source-node1:9090' AS DATA, 1 AS "MAX_OPERATORS", 'intermediate-node0:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'source-node2:8080' SET ('source-node2:9090' AS DATA, 0 AS "MAX_OPERATORS", 'intermediate-node1:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'intermediate-node0:8080' SET ('intermediate-node0:9090' AS DATA, 0 AS "MAX_OPERATORS", 'sink-node:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'intermediate-node1:8080' SET ('intermediate-node1:9090' AS DATA, 1 AS "MAX_OPERATORS", 'sink-node:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'sink-node:8080' SET ('sink-node:9090' AS DATA, 6 AS "MAX_OPERATORS");
+        CREATE WORKER source_node0 SET ('source-node0:8080' AS HOST, 'source-node0:9090' AS DATA, 3 AS "MAX_OPERATORS", 'sink_node' AS "DOWNSTREAM");
+        CREATE WORKER source_node1 SET ('source-node1:8080' AS HOST, 'source-node1:9090' AS DATA, 1 AS "MAX_OPERATORS", 'intermediate_node0' AS "DOWNSTREAM");
+        CREATE WORKER source_node2 SET ('source-node2:8080' AS HOST, 'source-node2:9090' AS DATA, 0 AS "MAX_OPERATORS", 'intermediate_node1' AS "DOWNSTREAM");
+        CREATE WORKER intermediate_node0 SET ('intermediate-node0:8080' AS HOST, 'intermediate-node0:9090' AS DATA, 0 AS "MAX_OPERATORS", 'sink_node' AS "DOWNSTREAM");
+        CREATE WORKER intermediate_node1 SET ('intermediate-node1:8080' AS HOST, 'intermediate-node1:9090' AS DATA, 1 AS "MAX_OPERATORS", 'sink_node' AS "DOWNSTREAM");
+        CREATE WORKER sink_node SET ('sink-node:8080' AS HOST, 'sink-node:9090' AS DATA, 6 AS "MAX_OPERATORS");
         CREATE LOGICAL SOURCE stream0 (ts0 UINT64 NOT NULL, id0 UINT64 NOT NULL);
         CREATE LOGICAL SOURCE stream1 (ts1 UINT64 NOT NULL, id1 UINT64 NOT NULL);
         CREATE LOGICAL SOURCE stream2 (ts2 UINT64 NOT NULL, id2 UINT64 NOT NULL);
         CREATE LOGICAL SOURCE stream3 (ts3 UINT64 NOT NULL, id3 UINT64 NOT NULL);
         CREATE PHYSICAL SOURCE FOR stream0 TYPE File
-            SET ('source-node0:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+            SET ('source_node0' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
         CREATE PHYSICAL SOURCE FOR stream1 TYPE File
-            SET ('source-node0:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+            SET ('source_node0' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
         CREATE PHYSICAL SOURCE FOR stream2 TYPE File
-            SET ('source-node1:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+            SET ('source_node1' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
         CREATE PHYSICAL SOURCE FOR stream3 TYPE File
-            SET ('source-node2:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+            SET ('source_node2' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
         CREATE SINK sink
             (start UINT64 NOT NULL, end UINT64 NOT NULL, start2 UINT64 NOT NULL, end2 UINT64 NOT NULL, start1 UINT64 NOT NULL, end1 UINT64 NOT NULL, ts0 UINT64 NOT NULL, id0 UINT64 NOT NULL, ts1 UINT64 NOT NULL,
              id1 UINT64 NOT NULL, ts2 UINT64 NOT NULL, id2 UINT64 NOT NULL, ts3 UINT64 NOT NULL, id3 UINT64 NOT NULL)
-            TYPE VOID SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+            TYPE VOID SET ('sink_node' AS SINK.WORKER, 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         R"(SELECT * FROM (
             SELECT * FROM (
@@ -640,7 +659,7 @@ TEST_F(DistributedPlanningTest, ComplexJoinQuery)
             NES_DEBUG("Plan on node {}: \n{}", node, localPlan);
         }
     }
-    const auto sourceNode0Plan = plan.at(Host{"source-node0:8080"}).front();
+    const auto& sourceNode0Plan = plan.at(Host{"source_node0"}).front();
     EXPECT_EQ(flatten(sourceNode0Plan).size(), 6);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourceNode0Plan).size(), 2);
     EXPECT_EQ(
@@ -654,7 +673,7 @@ TEST_F(DistributedPlanningTest, ComplexJoinQuery)
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourceNode0Plan).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourceNode0Plan).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto sourceNode1Plan = plan.at(Host{"source-node1:8080"}).front();
+    const auto& sourceNode1Plan = plan.at(Host{"source_node1"}).front();
     EXPECT_EQ(flatten(sourceNode1Plan).size(), 3);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sourceNode1Plan).size(), 1);
     EXPECT_EQ(
@@ -664,10 +683,10 @@ TEST_F(DistributedPlanningTest, ComplexJoinQuery)
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourceNode1Plan).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sourceNode1Plan).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto sourceNode2Plan = plan.at(Host{"source-node2:8080"}).front();
+    const auto& sourceNode2Plan = plan.at(Host{"source_node2"}).front();
     EXPECT_EQ(flatten(sourceNode2Plan).size(), 2);
 
-    const auto intermediateNode0Plan = plan.at(Host{"intermediate-node0:8080"}).front();
+    const auto& intermediateNode0Plan = plan.at(Host{"intermediate_node0"}).front();
     EXPECT_EQ(flatten(intermediateNode0Plan).size(), 2);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(intermediateNode0Plan).size(), 1);
     EXPECT_EQ(
@@ -676,7 +695,7 @@ TEST_F(DistributedPlanningTest, ComplexJoinQuery)
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediateNode0Plan).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediateNode0Plan).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto intermediateNode1Plan = plan.at(Host{"intermediate-node1:8080"}).front();
+    const auto& intermediateNode1Plan = plan.at(Host{"intermediate_node1"}).front();
     EXPECT_EQ(flatten(intermediateNode1Plan).size(), 3);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(intermediateNode1Plan).size(), 1);
     EXPECT_EQ(
@@ -686,7 +705,7 @@ TEST_F(DistributedPlanningTest, ComplexJoinQuery)
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediateNode1Plan).size(), 1);
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(intermediateNode1Plan).front().get().getSinkDescriptor()->getSinkType(), "NETWORK");
 
-    const auto sinkPlan = plan.at(Host{"sink-node:8080"}).front();
+    const auto& sinkPlan = plan.at(Host{"sink_node"}).front();
     EXPECT_EQ(flatten(sinkPlan).size(), 8);
     EXPECT_EQ(getOperatorByType<SourceDescriptorLogicalOperator>(sinkPlan).size(), 3);
     EXPECT_EQ(
@@ -711,13 +730,13 @@ TEST_F(DistributedPlanningTest, Disconnected)
 {
     const auto prepared = loadAndBind(
         R"(
-        CREATE WORKER 'source-node:8080' SET ('source-node:9090' AS DATA, 10 AS "MAX_OPERATORS", 'intermediate-node:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'intermediate-node:8080' SET ('intermediate-node:9090' AS DATA, 0 AS "MAX_OPERATORS");
-        CREATE WORKER 'sink-node:8080' SET ('sink-node:9090' AS DATA, 10 AS "MAX_OPERATORS");
+        CREATE WORKER source_node SET ('source-node:8080' AS HOST, 'source-node:9090' AS DATA, 10 AS "MAX_OPERATORS", 'intermediate_node' AS "DOWNSTREAM");
+        CREATE WORKER intermediate_node SET ('intermediate-node:8080' AS HOST, 'intermediate-node:9090' AS DATA, 0 AS "MAX_OPERATORS");
+        CREATE WORKER sink_node SET ('sink-node:8080' AS HOST, 'sink-node:9090' AS DATA, 10 AS "MAX_OPERATORS");
         CREATE LOGICAL SOURCE stream (ts UINT64 NOT NULL);
         CREATE PHYSICAL SOURCE FOR stream TYPE File
-            SET ('source-node:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
-        CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+            SET ('source_node' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('sink_node' AS SINK.WORKER, 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM stream INTO sink");
     try
@@ -741,12 +760,12 @@ TEST_F(DistributedPlanningTest, NotEnoughCapacities)
     /// The merged plan would have fewer operators, and the test depends on a plan that exceeds the capacity of one operator.
     const auto prepared = loadAndBind(
         R"(
-        CREATE WORKER 'sink-node:8080' SET ('sink-node:9090' AS DATA, 1 AS "MAX_OPERATORS");
-        CREATE WORKER 'source-node:8080' SET ('source-node:9090' AS DATA, 0 AS "MAX_OPERATORS", 'sink-node:8080' AS "DOWNSTREAM");
+        CREATE WORKER sink_node SET ('sink-node:8080' AS HOST, 'sink-node:9090' AS DATA, 1 AS "MAX_OPERATORS");
+        CREATE WORKER source_node SET ('source-node:8080' AS HOST, 'source-node:9090' AS DATA, 0 AS "MAX_OPERATORS", 'sink_node' AS "DOWNSTREAM");
         CREATE LOGICAL SOURCE mock_source (a UINT64 NOT NULL, b UINT64 NOT NULL);
         CREATE PHYSICAL SOURCE FOR mock_source TYPE File
-            SET ('source-node:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
-        CREATE SINK mock_sink (a UINT64 NOT NULL, b UINT64 NOT NULL) TYPE VOID SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+            SET ('source_node' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE SINK mock_sink (a UINT64 NOT NULL, b UINT64 NOT NULL) TYPE VOID SET ('sink_node' AS SINK.WORKER, 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM (SELECT a * UINT64(2) AS a, b FROM mock_source WHERE a > b) WHERE b > a INTO mock_sink");
     try
@@ -767,38 +786,38 @@ TEST_F(DistributedPlanningTest, MultiplePhysicalSources)
     /// The intermediate node has no capacity, so the planner places the union on the sink node.
     const auto prepared = loadAndBind(
         R"(
-        CREATE WORKER 'source-node2:8080' SET ('source-node2:9090' AS DATA, 10 AS "MAX_OPERATORS", 'intermediate-node:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'source-node:8080' SET ('source-node:9090' AS DATA, 10 AS "MAX_OPERATORS", 'intermediate-node:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'intermediate-node:8080' SET ('intermediate-node:9090' AS DATA, 0 AS "MAX_OPERATORS", 'sink-node:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'sink-node:8080' SET ('sink-node:9090' AS DATA, 10 AS "MAX_OPERATORS");
+        CREATE WORKER source_node2 SET ('source-node2:8080' AS HOST, 'source-node2:9090' AS DATA, 10 AS "MAX_OPERATORS", 'intermediate_node' AS "DOWNSTREAM");
+        CREATE WORKER source_node SET ('source-node:8080' AS HOST, 'source-node:9090' AS DATA, 10 AS "MAX_OPERATORS", 'intermediate_node' AS "DOWNSTREAM");
+        CREATE WORKER intermediate_node SET ('intermediate-node:8080' AS HOST, 'intermediate-node:9090' AS DATA, 0 AS "MAX_OPERATORS", 'sink_node' AS "DOWNSTREAM");
+        CREATE WORKER sink_node SET ('sink-node:8080' AS HOST, 'sink-node:9090' AS DATA, 10 AS "MAX_OPERATORS");
         CREATE LOGICAL SOURCE stream (ts UINT64 NOT NULL);
-        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('source-node:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
-        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('source-node:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
-        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('source-node:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
-        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('source-node:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
-        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('source-node2:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
-        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('source-node2:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
-        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('source-node2:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
-        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('source-node2:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
-        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('source-node2:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
-        CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('source_node' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('source_node' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('source_node' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('source_node' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('source_node2' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('source_node2' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('source_node2' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('source_node2' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('source_node2' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('sink_node' AS SINK.WORKER, 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM stream INTO sink");
     const auto plan = prepared.optimize();
 
-    const auto sinkPlans = plan.at(Host{"sink-node:8080"});
+    const auto& sinkPlans = plan.at(Host{"sink_node"});
     ASSERT_EQ(sinkPlans.size(), 1);
     EXPECT_EQ(flatten(sinkPlans.front()).size(), 9 + 1 + 1);
 
-    const auto intermediatePlans = plan.at(Host{"intermediate-node:8080"});
+    const auto& intermediatePlans = plan.at(Host{"intermediate_node"});
     ASSERT_EQ(intermediatePlans.size(), 9);
     EXPECT_EQ(flatten(intermediatePlans.front()).size(), 2);
 
-    const auto source2Plans = plan.at(Host{"source-node2:8080"});
+    const auto& source2Plans = plan.at(Host{"source_node2"});
     ASSERT_EQ(source2Plans.size(), 5);
     EXPECT_EQ(flatten(source2Plans.front()).size(), 2);
 
-    const auto sourcePlans = plan.at(Host{"source-node:8080"});
+    const auto& sourcePlans = plan.at(Host{"source_node"});
     ASSERT_EQ(sourcePlans.size(), 4);
 }
 
@@ -806,21 +825,21 @@ TEST_F(DistributedPlanningTest, DeploymentWithCycle)
 {
     const auto prepared = loadAndBind(
         R"(
-        CREATE WORKER 'node1:8080' SET ('node1:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node2:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'node2:8080' SET ('node2:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node3:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'node3:8080' SET ('node3:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node4:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'node4:8080' SET ('node4:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node1:8080' AS "DOWNSTREAM");
+        CREATE WORKER node1 SET ('node1:8080' AS HOST, 'node1:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node2' AS "DOWNSTREAM");
+        CREATE WORKER node2 SET ('node2:8080' AS HOST, 'node2:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node3' AS "DOWNSTREAM");
+        CREATE WORKER node3 SET ('node3:8080' AS HOST, 'node3:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node4' AS "DOWNSTREAM");
+        CREATE WORKER node4 SET ('node4:8080' AS HOST, 'node4:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node1' AS "DOWNSTREAM");
         CREATE LOGICAL SOURCE stream (ts UINT64 NOT NULL);
-        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('node1:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
-        CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('node3:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('node1' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('node3' AS SINK.WORKER, 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM stream WHERE ts > 100 INTO sink");
 
     const auto plan = prepared.optimize();
 
-    const auto plan1 = plan.at(Host{"node1:8080"});
-    const auto plan2 = plan.at(Host{"node2:8080"});
-    const auto plan3 = plan.at(Host{"node3:8080"});
+    const auto& plan1 = plan.at(Host{"node1"});
+    const auto& plan2 = plan.at(Host{"node2"});
+    const auto& plan3 = plan.at(Host{"node3"});
 
     ASSERT_TRUE(plan1.size() == 1);
     ASSERT_EQ(plan1.at(0).getRootOperators().size(), 1);
@@ -846,29 +865,29 @@ TEST_F(DistributedPlanningTest, DeploymentWithCycle)
     auto plan3op1 = plan3op0.getChildren().at(0);
     ASSERT_TRUE(plan3op1.tryGetAs<SourceDescriptorLogicalOperator>());
 
-    ASSERT_FALSE(plan.contains(Host{"node4:8080"}));
+    ASSERT_FALSE(plan.contains(Host{"node4"}));
 }
 
 TEST_F(DistributedPlanningTest, DeploymentWithFullyConnectedGraph)
 {
     const auto prepared = loadAndBind(
         R"(
-        CREATE WORKER 'node1:8080' SET ('node1:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node2:8080' AS "DOWNSTREAM", 'node3:8080' AS "DOWNSTREAM", 'node4:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'node2:8080' SET ('node2:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node3:8080' AS "DOWNSTREAM", 'node4:8080' AS "DOWNSTREAM", 'node1:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'node3:8080' SET ('node3:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node4:8080' AS "DOWNSTREAM", 'node1:8080' AS "DOWNSTREAM", 'node2:8080' AS "DOWNSTREAM");
-        CREATE WORKER 'node4:8080' SET ('node4:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node1:8080' AS "DOWNSTREAM", 'node2:8080' AS "DOWNSTREAM", 'node3:8080' AS "DOWNSTREAM");
+        CREATE WORKER node1 SET ('node1:8080' AS HOST, 'node1:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node2' AS "DOWNSTREAM", 'node3' AS "DOWNSTREAM", 'node4' AS "DOWNSTREAM");
+        CREATE WORKER node2 SET ('node2:8080' AS HOST, 'node2:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node3' AS "DOWNSTREAM", 'node4' AS "DOWNSTREAM", 'node1' AS "DOWNSTREAM");
+        CREATE WORKER node3 SET ('node3:8080' AS HOST, 'node3:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node4' AS "DOWNSTREAM", 'node1' AS "DOWNSTREAM", 'node2' AS "DOWNSTREAM");
+        CREATE WORKER node4 SET ('node4:8080' AS HOST, 'node4:9090' AS DATA, 10 AS "MAX_OPERATORS", 'node1' AS "DOWNSTREAM", 'node2' AS "DOWNSTREAM", 'node3' AS "DOWNSTREAM");
         CREATE LOGICAL SOURCE stream (ts UINT64 NOT NULL);
-        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('node1:8080' AS "SOURCE"."HOST", 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
-        CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('node3:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
+        CREATE PHYSICAL SOURCE FOR stream TYPE File SET ('node1' AS SOURCE.WORKER, 'does_not_exist' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE");
+        CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('node3' AS SINK.WORKER, 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM stream WHERE ts > 100 INTO sink");
 
     const auto plan = prepared.optimize();
 
-    ASSERT_TRUE(plan.contains(Host{"node1:8080"}));
-    ASSERT_TRUE(plan.contains(Host{"node3:8080"}));
-    ASSERT_FALSE(plan.contains(Host{"node2:8080"}));
-    ASSERT_FALSE(plan.contains(Host{"node4:8080"}));
+    ASSERT_TRUE(plan.contains(Host{"node1"}));
+    ASSERT_TRUE(plan.contains(Host{"node3"}));
+    ASSERT_FALSE(plan.contains(Host{"node2"}));
+    ASSERT_FALSE(plan.contains(Host{"node4"}));
 }
 
 ///NOLINTEND(bugprone-unchecked-optional-access, readability-identifier-length)

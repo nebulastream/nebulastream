@@ -77,7 +77,7 @@ optionsClause: (SET '(' options=namedConfigExpressionSeq ')');
 
 createSinkDefinition: SINK ifNotExists? sinkName=identifier schemaDefinition TYPE type=identifier optionsClause?;
 
-createWorkerDefinition: WORKER ifNotExists? hostaddr=STRING optionsClause?;
+createWorkerDefinition: WORKER ifNotExists? workerName=identifier optionsClause?;
 
 createQueryDefinition: QUERY ifNotExists? queryName=identifier query;
 
@@ -231,7 +231,9 @@ BACKQUOTED_IDENTIFIER
     : '"' ( ~'"' )* '"'
     ;
 
-identifierChain: strictIdentifier ('.' strictIdentifier)*;
+identifierChain: configIdentifier ('.' configIdentifier)*;
+
+configIdentifier: strictIdentifier | SOURCE | SINK | WORKER;
 
 identifierList
     : '(' identifierSeq ')'

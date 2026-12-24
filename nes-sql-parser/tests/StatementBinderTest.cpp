@@ -77,8 +77,8 @@ public:
     void SetUp() override
     {
         BaseUnitTest::SetUp();
-        binder = std::make_shared<StatementBinder>(Schema<ConfigFieldDefault, Ordered>{
-            {ConfigFieldDefault{QualifiedIdentifier::parse("SINK.HOST"), std::string{"localhost:9090"}}}});
+        binder = std::make_shared<StatementBinder>(
+            Schema<ConfigFieldDefault, Ordered>{{ConfigFieldDefault{QualifiedIdentifier::parse("SINK.WORKER"), std::string{"worker-2"}}}});
     }
 };
 
@@ -94,7 +94,7 @@ TEST_F(StatementBinderTest, BindQuery)
     ASSERT_TRUE(std::holds_alternative<QueryStatement>(*statement));
 }
 
-TEST_F(StatementBinderTest, AnonymousSourceWithoutHostIsRejected)
+TEST_F(StatementBinderTest, AnonymousSourceWithoutWorkerIsRejected)
 {
     const auto statement = binder->parseAndBindSingle(R"(
         SELECT id FROM File(
@@ -105,10 +105,10 @@ TEST_F(StatementBinderTest, AnonymousSourceWithoutHostIsRejected)
 
     ASSERT_FALSE(statement.has_value());
     EXPECT_EQ(statement.error().code(), ErrorCode::InvalidConfigParameter);
-    EXPECT_TRUE(std::string{statement.error().what()}.contains("SOURCE.HOST"));
+    EXPECT_TRUE(std::string{statement.error().what()}.contains("SOURCE.WORKER"));
 }
 
-TEST_F(StatementBinderTest, AnonymousSinkWithoutHostIsRejected)
+TEST_F(StatementBinderTest, AnonymousSinkWithoutWorkerIsRejected)
 {
     const StatementBinder noDefaultsBinder;
     const auto statement = noDefaultsBinder.parseAndBindSingle(R"(
@@ -116,7 +116,28 @@ TEST_F(StatementBinderTest, AnonymousSinkWithoutHostIsRejected)
     )");
     ASSERT_FALSE(statement.has_value());
     EXPECT_EQ(statement.error().code(), ErrorCode::InvalidConfigParameter);
-    EXPECT_TRUE(std::string{statement.error().what()}.contains("SINK.HOST"));
+    EXPECT_TRUE(std::string{statement.error().what()}.contains("SINK.WORKER"));
+}
+
+TEST_F(StatementBinderTest, PlacementRejectsLegacyHostOptions)
+{
+    const StatementBinder noDefaultsBinder;
+    const auto source = noDefaultsBinder.parseAndBindSingle(R"(
+        CREATE PHYSICAL SOURCE FOR inputStream TYPE File SET (
+            '/dev/null' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE",
+            'worker-1' AS SOURCE.WORKER, 'worker-1' AS "SOURCE"."HOST")
+    )");
+    ASSERT_FALSE(source.has_value());
+    EXPECT_EQ(source.error().code(), ErrorCode::InvalidConfigParameter);
+    EXPECT_TRUE(std::string{source.error().what()}.contains("Unresolvable fields: SOURCE.HOST"));
+
+    const auto sink = noDefaultsBinder.parseAndBindSingle(R"(
+        CREATE SINK result(id UINT64) TYPE Void SET (
+            'NATIVE' AS OUTPUT_FORMATTER."TYPE", 'worker-1' AS SINK.WORKER, 'worker-1' AS "SINK"."HOST")
+    )");
+    ASSERT_FALSE(sink.has_value());
+    EXPECT_EQ(sink.error().code(), ErrorCode::InvalidConfigParameter);
+    EXPECT_TRUE(std::string{sink.error().what()}.contains("Unresolvable fields: SINK.HOST"));
 }
 
 TEST_F(StatementBinderTest, BindQueryWithNegativeTypedFloatLiteralInWherePredicate)
@@ -360,7 +381,7 @@ TEST_F(StatementBinderTest, AnonymousSinkQuery)
                               "FROM input\n"
                               "INTO FILE(\n"
                               "'out.csv' AS FILE_SINK.FILE_PATH,\n"
-                              "'localhost:9090' AS \"SINK\".HOST,\n"
+                              "'worker-2' AS SINK.WORKER,\n"
                               "'CSV' as OUTPUT_FORMATTER.\"TYPE\",\n"
                               "SCHEMA(id UINT64, text VARSIZED) AS \"SINK\".\"SCHEMA\")\n";
     const auto statement = binder->parseAndBindSingle(query);
@@ -397,7 +418,7 @@ TEST_F(StatementBinderTest, AnonymousSourceQuery)
     const std::string query = "SELECT id, text \n"
                               "FROM File(\n"
                               "'input.csv' AS FILE_SOURCE.FILE_PATH,\n"
-                              "'localhost:9090' AS \"SOURCE\".HOST,\n"
+                              "'worker-2' AS SOURCE.WORKER,\n"
                               "'CSV' AS INPUT_FORMATTER.\"TYPE\",\n"
                               "SCHEMA(id UINT64, text VARSIZED) AS \"SOURCE\".\"SCHEMA\")\n"
                               "INTO output\n";
@@ -460,13 +481,13 @@ TEST_F(StatementBinderTest, BindCreateLogicalSourceWithQuotedIdentifiersAndNulla
 TEST_F(StatementBinderTest, BindCreatePhysicalSource)
 {
     const auto statement = binder->parseAndBindSingle(
-        R"(CREATE PHYSICAL SOURCE FOR testSource TYPE File SET ('/dev/null' AS FILE_SOURCE.FILE_PATH, 'worker-1:8080' AS "SOURCE"."HOST", 'CSV' AS INPUT_FORMATTER."TYPE"))");
+        R"(CREATE PHYSICAL SOURCE FOR testSource TYPE File SET ('/dev/null' AS FILE_SOURCE.FILE_PATH, 'worker-1' AS SOURCE.WORKER, 'CSV' AS INPUT_FORMATTER."TYPE"))");
     ASSERT_TRUE(statement.has_value()) << statement.error().what();
     ASSERT_TRUE(std::holds_alternative<CreatePhysicalSourceStatement>(*statement));
     const auto& created = std::get<CreatePhysicalSourceStatement>(*statement);
     ASSERT_EQ(created.logicalSourceName, Identifier::parse("TESTSOURCE"));
     ASSERT_EQ(created.pluginSourceConfig.getType(), Identifier::parse("File"));
-    ASSERT_EQ(created.generalSourceConfig.host, Host{"worker-1:8080"});
+    ASSERT_EQ(created.generalSourceConfig.host, Host{"worker-1"});
     ASSERT_EQ(created.pluginSourceConfig.getPluginData().getAs<FileSourceConfig>().filePath.string(), "/dev/null");
     ASSERT_EQ(created.pluginInputFormatterConfig.getInputFormatterType(), Identifier::parse("CSV"));
 }
@@ -487,7 +508,7 @@ TEST_F(StatementBinderTest, BindCreateSink)
     ASSERT_EQ(created.name, Identifier::parse("TESTSINK"));
     ASSERT_EQ(created.pluginSinkConfig.getType(), Identifier::parse("File"));
     ASSERT_EQ(created.schema, expectedSchema);
-    ASSERT_EQ(created.generalSinkConfig.host, Host{"localhost:9090"});
+    ASSERT_EQ(created.generalSinkConfig.host, Host{"worker-2"});
     ASSERT_EQ(created.pluginSinkConfig.getPluginData().getAs<FileSinkConfig>().filePath, "/dev/null");
     ASSERT_EQ(created.outputFormatterDescriptor.getOutputFormatterType(), Identifier::parse("CSV"));
 }
@@ -536,13 +557,14 @@ TEST_F(StatementBinderTest, BindCreateIfNotExists)
     ASSERT_TRUE(model.has_value()) << model.error().what();
     EXPECT_TRUE(std::get<CreateModelStatement>(*model).ifNotExists);
 
-    const auto worker = binder->parseAndBindSingle("CREATE WORKER IF NOT EXISTS 'localhost:8080' SET ('localhost:9090' AS DATA)");
+    const auto worker
+        = binder->parseAndBindSingle(R"(CREATE WORKER IF NOT EXISTS "worker-1" SET ('localhost:8080' AS HOST, 'localhost:9090' AS DATA))");
     ASSERT_TRUE(worker.has_value()) << worker.error().what();
     EXPECT_TRUE(std::get<CreateWorkerStatement>(*worker).ifNotExists);
 
     const auto physicalSource = binder->parseAndBindSingle(
         R"(CREATE PHYSICAL SOURCE IF NOT EXISTS FOR testSource TYPE File SET ('/dev/null' AS FILE_SOURCE.FILE_PATH,
-            'worker-1:8080' AS "SOURCE".HOST, 'CSV' AS INPUT_FORMATTER."TYPE"))");
+            'worker-1' AS SOURCE.WORKER, 'CSV' AS INPUT_FORMATTER."TYPE"))");
     ASSERT_TRUE(physicalSource.has_value()) << physicalSource.error().what();
     EXPECT_TRUE(std::get<CreatePhysicalSourceStatement>(*physicalSource).ifNotExists);
 
@@ -639,24 +661,56 @@ TEST_F(StatementBinderTest, BindShowWorkers)
 {
     const auto all = binder->parseAndBindSingle("SHOW WORKERS");
     ASSERT_TRUE(all.has_value());
-    ASSERT_FALSE(std::get<ShowWorkersStatement>(*all).host.has_value());
+    ASSERT_FALSE(std::get<ShowWorkersStatement>(*all).name.has_value());
 
-    const auto byHost = binder->parseAndBindSingle("SHOW WORKERS WHERE HOST = 'localhost:8080'");
-    ASSERT_TRUE(byHost.has_value());
-    ASSERT_EQ(std::get<ShowWorkersStatement>(*byHost).host, "localhost:8080");
+    const auto byName = binder->parseAndBindSingle("SHOW WORKERS WHERE NAME = 'worker-1'");
+    ASSERT_TRUE(byName.has_value());
+    ASSERT_EQ(std::get<ShowWorkersStatement>(*byName).name, Host{"worker-1"});
+
+    ASSERT_FALSE(binder->parseAndBindSingle("SHOW WORKERS WHERE HOST = 'localhost:8080'").has_value());
+}
+
+TEST_F(StatementBinderTest, RejectsQuotedWorkerReferences)
+{
+    for (const auto* const sql :
+         {R"(SHOW WORKERS WHERE NAME = '"Edge"')",
+          R"(SHOW VERSION WHERE NAME = '"Edge"')",
+          R"(DROP WORKER WHERE NAME = '"Edge"')",
+          R"(CREATE WORKER upstream SET ('localhost:8080' AS HOST, 'localhost:9090' AS DATA, '"Edge"' AS DOWNSTREAM))"})
+    {
+        const auto statement = binder->parseAndBindSingle(sql);
+        ASSERT_FALSE(statement.has_value()) << sql;
+        EXPECT_EQ(statement.error().code(), ErrorCode::InvalidIdentifier) << sql;
+    }
+}
+
+TEST_F(StatementBinderTest, RejectsQuotedWorkerNamesInConnectorPlacement)
+{
+    for (const auto& [sql, field] : std::vector<std::pair<std::string, std::string>>{
+             {R"(CREATE PHYSICAL SOURCE FOR inputStream TYPE File SET (
+                 '/dev/null' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE", '"Edge"' AS SOURCE.WORKER))",
+              "SOURCE.WORKER"},
+             {R"(CREATE SINK result(id UINT64) TYPE Void SET ('NATIVE' AS OUTPUT_FORMATTER."TYPE", '"Edge"' AS SINK.WORKER))",
+              "SINK.WORKER"}})
+    {
+        const auto statement = binder->parseAndBindSingle(sql);
+        ASSERT_FALSE(statement.has_value()) << sql;
+        EXPECT_EQ(statement.error().code(), ErrorCode::InvalidConfigParameter);
+        EXPECT_TRUE(std::string{statement.error().what()}.contains(field));
+    }
 }
 
 TEST_F(StatementBinderTest, BindShowVersion)
 {
     const auto statement = binder->parseAndBindSingle("SHOW VERSION");
     ASSERT_TRUE(statement.has_value()) << "Statement could not be parsed" << statement.error();
-    ASSERT_FALSE(std::get<ShowVersionStatement>(*statement).host.has_value());
+    ASSERT_FALSE(std::get<ShowVersionStatement>(*statement).name.has_value());
 
-    const auto byHost = binder->parseAndBindSingle("SHOW VERSION WHERE HOST = 'localhost:8080'");
-    ASSERT_TRUE(byHost.has_value());
-    ASSERT_EQ(std::get<ShowVersionStatement>(*byHost).host, "localhost:8080");
+    const auto byName = binder->parseAndBindSingle("SHOW VERSION WHERE NAME = 'worker-1'");
+    ASSERT_TRUE(byName.has_value());
+    ASSERT_EQ(std::get<ShowVersionStatement>(*byName).name, Host{"worker-1"});
 
-    ASSERT_FALSE(binder->parseAndBindSingle("SHOW VERSION WHERE NAME = 'worker'").has_value());
+    ASSERT_FALSE(binder->parseAndBindSingle("SHOW VERSION WHERE HOST = 'localhost:8080'").has_value());
 }
 
 TEST_F(StatementBinderTest, BindDropStatements)
@@ -692,9 +746,9 @@ TEST_F(StatementBinderTest, BindDropStatements)
         ASSERT_EQ(std::get<DropModelStatement>(*model).name, Selection<Identifier>::of(Identifier::parse("IDENTITY"))) << modelSql;
     }
 
-    const auto worker = binder->parseAndBindSingle("DROP WORKER WHERE HOST = 'localhost:8080'");
+    const auto worker = binder->parseAndBindSingle("DROP WORKER WHERE NAME = 'worker-1'");
     ASSERT_TRUE(worker.has_value());
-    ASSERT_EQ(std::get<DropWorkerStatement>(*worker).host, "localhost:8080");
+    ASSERT_EQ(std::get<DropWorkerStatement>(*worker).name, Host{"worker-1"});
 
     for (const auto* const everyWorkerSql : {"DROP WORKER", "DROP WORKER ALL"})
     {
@@ -848,35 +902,70 @@ TEST_F(StatementBinderTest, ExplainStatementCaseInsensitive)
 
 TEST_F(StatementBinderTest, CreateWorkerStatementTest)
 {
-    const std::string statementString
-        = R"(CREATE WORKER 'localhost:8080' SET ('localhost:9090' AS "DATA", 32 AS "MAX_OPERATORS", 'localhost2:9090' AS "DOWNSTREAM", 'localhost1:9090' AS "DOWNSTREAM"))";
+    const std::string statementString = R"(CREATE WORKER "worker-1" SET ('localhost:8080' AS "HOST", 'localhost:9090' AS "DATA",
+            32 AS "MAX_OPERATORS", 'Edge-3.example.org' AS "DOWNSTREAM", 'worker-2' AS "DOWNSTREAM"))";
     const auto statement = binder->parseAndBindSingle(statementString);
     ASSERT_TRUE(statement.has_value()) << "Statement could not be parsed" << statement.error();
     ASSERT_TRUE(std::holds_alternative<CreateWorkerStatement>(*statement));
-    ASSERT_EQ(std::get<CreateWorkerStatement>(*statement).host, "localhost:8080");
-    ASSERT_EQ(std::get<CreateWorkerStatement>(*statement).dataAddress, "localhost:9090");
-    ASSERT_EQ(std::get<CreateWorkerStatement>(*statement).maxOperators, 32U);
+    const auto& worker = std::get<CreateWorkerStatement>(*statement);
+    ASSERT_EQ(worker.name, Host{"worker-1"});
+    ASSERT_EQ(worker.host, "localhost:8080");
+    ASSERT_EQ(worker.dataAddress, "localhost:9090");
+    ASSERT_EQ(worker.maxOperators, 32U);
+    ASSERT_EQ(worker.downstream, (std::vector{Host{"Edge-3.example.org"}, Host{"worker-2"}}));
+}
+
+TEST_F(StatementBinderTest, CreateWorkerRequiresName)
+{
+    const auto statement = binder->parseAndBindSingle("CREATE WORKER SET ('localhost:8080' AS HOST, 'localhost:9090' AS DATA)");
+    ASSERT_FALSE(statement.has_value());
+    EXPECT_EQ(statement.error().code(), ErrorCode::InvalidQuerySyntax);
+    EXPECT_FALSE(
+        binder->parseAndBindSingle("CREATE WORKER IF NOT EXISTS SET ('localhost:8080' AS HOST, 'localhost:9090' AS DATA)").has_value());
+}
+
+TEST_F(StatementBinderTest, WorkerNameBoundaries)
+{
+    const auto create = [&](const std::string& name)
+    { return binder->parseAndBindSingle("CREATE WORKER \"" + name + "\" SET ('localhost:8080' AS HOST, 'localhost:9090' AS DATA)"); };
+    const std::string longest(255, '1');
+    const auto statement = create(longest);
+    ASSERT_TRUE(statement.has_value()) << statement.error();
+    EXPECT_EQ(std::get<CreateWorkerStatement>(*statement).name, Host{longest});
+    for (const auto& invalid : std::vector<std::string>{"", longest + '1', "_edge", "-edge", ".edge", "Edge A", "é", "a\n"})
+    {
+        const auto rejected = create(invalid);
+        ASSERT_FALSE(rejected.has_value()) << invalid;
+        EXPECT_EQ(rejected.error().code(), ErrorCode::InvalidIdentifier);
+    }
 }
 
 TEST_F(StatementBinderTest, CreateWorkerStatementAcceptsIpAddresses)
 {
-    const auto statement = binder->parseAndBindSingle(R"(CREATE WORKER '127.0.0.1:8080' SET ('[::1]:9090' AS DATA))");
+    const auto statement = binder->parseAndBindSingle(R"(CREATE WORKER "worker-1" SET ('127.0.0.1:8080' AS HOST, '[::1]:9090' AS DATA))");
     ASSERT_TRUE(statement.has_value()) << "Statement could not be parsed" << statement.error();
     const auto& worker = std::get<CreateWorkerStatement>(*statement);
     EXPECT_EQ(worker.host, "127.0.0.1:8080");
     EXPECT_EQ(worker.dataAddress, "[::1]:9090");
 }
 
+TEST_F(StatementBinderTest, CreateWorkerWithoutHost)
+{
+    const auto statement = binder->parseAndBindSingle(R"(CREATE WORKER "worker-1" SET ('localhost:9090' AS DATA))");
+    ASSERT_FALSE(statement.has_value());
+    EXPECT_EQ(statement.error().code(), ErrorCode::InvalidQuerySyntax);
+}
+
 TEST_F(StatementBinderTest, CreateWorkerWithoutData)
 {
-    const auto statement = binder->parseAndBindSingle("CREATE WORKER 'localhost:8080'");
+    const auto statement = binder->parseAndBindSingle(R"(CREATE WORKER "worker-1" SET ('localhost:8080' AS HOST))");
     ASSERT_FALSE(statement.has_value());
     EXPECT_EQ(statement.error().code(), ErrorCode::InvalidQuerySyntax);
 }
 
 TEST_F(StatementBinderTest, CreateWorkerStatementRejectsAddressWithoutPort)
 {
-    const auto statement = binder->parseAndBindSingle(R"(CREATE WORKER 'localhost' SET ('localhost:9090' AS DATA))");
+    const auto statement = binder->parseAndBindSingle(R"(CREATE WORKER "worker-1" SET ('localhost' AS HOST, 'localhost:9090' AS DATA))");
     ASSERT_FALSE(statement.has_value());
     EXPECT_EQ(statement.error().code(), ErrorCode::InvalidQuerySyntax);
 }
@@ -884,7 +973,7 @@ TEST_F(StatementBinderTest, CreateWorkerStatementRejectsAddressWithoutPort)
 TEST_F(StatementBinderTest, CreateWorkerStatementFlattensOtherOptions)
 {
     const auto statement = binder->parseAndBindSingle(
-        R"(CREATE WORKER 'localhost:8080' SET ('localhost:9090' AS DATA, '4' AS "worker"."query_engine"."number_of_worker_threads"))");
+        R"(CREATE WORKER "worker-1" SET ('localhost:8080' AS HOST, 'localhost:9090' AS DATA, '4' AS "worker"."query_engine"."number_of_worker_threads"))");
     ASSERT_TRUE(statement.has_value()) << "Statement could not be parsed" << statement.error();
     const auto& config = std::get<CreateWorkerStatement>(*statement).config;
     ASSERT_EQ(config.size(), 1);
@@ -894,7 +983,8 @@ TEST_F(StatementBinderTest, CreateWorkerStatementFlattensOtherOptions)
 TEST_F(StatementBinderTest, CreateLogicalQueryPlanRejectsNonQueryStatements)
 {
     EXPECT_THROW(
-        static_cast<void>(AntlrSQLQueryParser::QueryBinder{}.createLogicalQueryPlanFromSQLString("CREATE WORKER 'localhost:8080';")),
+        static_cast<void>(AntlrSQLQueryParser::QueryBinder{}.createLogicalQueryPlanFromSQLString(
+            R"(CREATE WORKER "worker-1" SET ('localhost:8080' AS HOST, 'localhost:9090' AS DATA);)")),
         Exception);
 }
 
@@ -1041,7 +1131,7 @@ TEST_F(StatementBinderTest, BindCreateTCPSink)
 {
     const auto statement = binder->parseAndBindSingle(R"(
         CREATE SINK tcpOutput(id UINT64) TYPE TCP SET (
-            'worker-1:8080' AS "SINK".HOST,
+            'worker-1' AS SINK.WORKER,
             'tcp-client' AS "TCP_SINK".SOCKET_HOST,
             9000 AS "TCP_SINK".SOCKET_PORT,
             'CSV' AS "OUTPUT_FORMATTER"."TYPE",
@@ -1074,7 +1164,7 @@ TEST_F(StatementBinderTest, NativeInputFormatterRejectsFormatterOptions)
         const auto statement = binder->parseAndBindSingle(
             fmt::format(
                 R"(CREATE PHYSICAL SOURCE FOR native_src TYPE File SET (
-                    'localhost:8080' AS "SOURCE".HOST,
+                    'worker-1' AS SOURCE.WORKER,
                     '/dev/null' AS FILE_SOURCE.FILE_PATH,
                     'NATIVE' AS INPUT_FORMATTER."TYPE",
                     {}))",
@@ -1129,7 +1219,7 @@ TEST_F(StatementBinderTest, RejectsUnqualifiedInputFormatterType)
 {
     const auto statement = binder->parseAndBindSingle(R"(
         CREATE PHYSICAL SOURCE FOR input TYPE File SET (
-            'localhost:8080' AS "SOURCE".HOST,
+            'worker-1' AS SOURCE.WORKER,
             '/dev/null' AS FILE_SOURCE.FILE_PATH,
             'CSV' AS "TYPE"))");
     ASSERT_FALSE(statement.has_value());
@@ -1140,7 +1230,7 @@ TEST_F(StatementBinderTest, RejectsUnqualifiedInputFormatterType)
 TEST_F(StatementBinderTest, RejectsUnqualifiedOutputFormatterType)
 {
     const Schema<ConfigFieldDefault, Ordered> defaults{
-        ConfigFieldDefault{QualifiedIdentifier::parse("SINK.HOST"), std::string{"localhost:9090"}},
+        ConfigFieldDefault{QualifiedIdentifier::parse("SINK.WORKER"), std::string{"worker-2"}},
         ConfigFieldDefault{QualifiedIdentifier::parse("OUTPUT_FORMATTER.TYPE"), std::string{"CSV"}}};
     const StatementBinder defaultingBinder{defaults};
     for (const auto* sql :
@@ -1159,7 +1249,7 @@ TEST_F(StatementBinderTest, UnknownInputFormatterRejected)
     const auto statement = binder->parseAndBindSingle(R"(
         SELECT ts FROM File(
             '/tmp/input' AS FILE_SOURCE.FILE_PATH,
-            'localhost:8080' AS "SOURCE".HOST,
+            'worker-1' AS SOURCE.WORKER,
             'DOES_NOT_EXIST' AS INPUT_FORMATTER."TYPE",
             SCHEMA(ts UINT64) AS "SOURCE"."SCHEMA") INTO output)");
     ASSERT_FALSE(statement.has_value());
@@ -1181,7 +1271,7 @@ TEST_F(StatementBinderTest, SinkWithoutOutputFormatterIsRejected)
 TEST_F(StatementBinderTest, SinkDefaultsApplyUnlessTheStatementOverridesThem)
 {
     const Schema<ConfigFieldDefault, Ordered> defaults{
-        ConfigFieldDefault{QualifiedIdentifier::parse("SINK.HOST"), std::string{"localhost:9090"}},
+        ConfigFieldDefault{QualifiedIdentifier::parse("SINK.WORKER"), std::string{"worker-2"}},
         ConfigFieldDefault{QualifiedIdentifier::parse("OUTPUT_FORMATTER.TYPE"), std::string{"NATIVE"}}};
     const StatementBinder defaultingBinder{defaults};
     for (const auto& [options, expectedType] : std::vector<std::pair<std::string, std::string>>{
@@ -1193,14 +1283,14 @@ TEST_F(StatementBinderTest, SinkDefaultsApplyUnlessTheStatementOverridesThem)
             = defaultingBinder.parseAndBindSingle(fmt::format("CREATE SINK configured(value UINT64) TYPE File SET ({})", options));
         ASSERT_TRUE(declared.has_value()) << declared.error();
         const auto& sink = std::get<CreateSinkStatement>(*declared);
-        EXPECT_EQ(sink.generalSinkConfig.host, Host{"localhost:9090"});
+        EXPECT_EQ(sink.generalSinkConfig.host, Host{"worker-2"});
         EXPECT_EQ(sink.outputFormatterDescriptor.getOutputFormatterType(), Identifier::parse(expectedType));
 
         const auto anonymous = defaultingBinder.parseAndBindSingle(fmt::format("SELECT value FROM inputStream INTO File({})", options));
         ASSERT_TRUE(anonymous.has_value()) << anonymous.error();
         const auto sinks = getOperatorByType<AnonymousSinkLogicalOperator>(std::get<QueryStatement>(*anonymous).plan);
         ASSERT_EQ(sinks.size(), 1U);
-        EXPECT_EQ(sinks.front()->getGeneralSinkConfig().host, Host{"localhost:9090"});
+        EXPECT_EQ(sinks.front()->getGeneralSinkConfig().host, Host{"worker-2"});
         EXPECT_EQ(sinks.front()->getOutputFormatterDescriptor().getOutputFormatterType(), Identifier::parse(expectedType));
     }
 }

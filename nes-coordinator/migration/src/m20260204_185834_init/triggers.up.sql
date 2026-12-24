@@ -87,7 +87,7 @@ BEGIN
         error = COALESCE(
             error,
             CASE WHEN state = 'Failed' THEN (
-                SELECT json_object('host_addr', f.host_addr, 'error', json(f.error))
+                SELECT json_object('worker', f.worker, 'error', json(f.error))
                 FROM query_fragment f
                 WHERE f.query_id = NEW.query_id AND f.current_state = 'Failed' AND f.error IS NOT NULL
                 ORDER BY f.stop_timestamp, f.id
@@ -109,8 +109,7 @@ BEGIN
     AND current_state NOT IN ('Completed', 'Stopped', 'Failed');
 END;
 
--- When a worker is marked for removal,
--- every non-terminal query_fragment on that host is unrecoverable, so mark them Failed.
+-- Removing a worker makes its non-terminal fragments unrecoverable, so mark them Failed.
 -- The derive trigger above then propagates the failure to the owning queries.
 -- stop_timestamp and error are set together with current_state,
 -- because the CHECK constraints on query_fragment require both for a Failed row.
@@ -127,7 +126,7 @@ BEGIN
         stop_timestamp = strftime('%Y-%m-%dT%H:%M:%f', 'now') || '+00:00',
         -- The serde encoding of the model's Transport fragment error.
         error = json_object('Transport', json_object('msg', 'worker removed'))
-    WHERE host_addr = NEW.host_addr
+    WHERE worker = NEW.name
     AND current_state NOT IN ('Completed', 'Stopped', 'Failed');
 END;
 

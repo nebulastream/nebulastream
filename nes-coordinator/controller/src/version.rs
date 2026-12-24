@@ -16,7 +16,6 @@ use crate::config::VERSION_TIMEOUT;
 use crate::worker_client::in_process::EmbeddedWorkerLauncher;
 use crate::worker_client::remote::WorkerRpcServiceClient;
 use futures::future::join_all;
-use model::worker::endpoint::NetworkAddr;
 use model::worker::{self, WorkerVersion};
 use std::sync::Arc;
 use tracing::debug;
@@ -33,14 +32,15 @@ pub async fn get_worker_versions(
         let version = launcher.version();
         return workers
             .into_iter()
-            .map(|worker| WorkerVersion::reported(worker.host_addr, version.clone()))
+            .map(|worker| WorkerVersion::reported(worker.name, version.clone()))
             .collect();
     }
 
-    join_all(workers.into_iter().map(|w| get_worker_version(w.host_addr))).await
+    join_all(workers.into_iter().map(get_worker_version)).await
 }
 
-async fn get_worker_version(addr: NetworkAddr) -> WorkerVersion {
+async fn get_worker_version(worker: worker::Model) -> WorkerVersion {
+    let addr = &worker.host_addr;
     let request = async {
         let mut client = WorkerRpcServiceClient::connect(format!("http://{addr}")).await?;
         anyhow::Ok(client.request_version(()).await?.into_inner().version)
@@ -49,10 +49,10 @@ async fn get_worker_version(addr: NetworkAddr) -> WorkerVersion {
         .await
         .unwrap_or_else(|_| Err(anyhow::anyhow!("timed out after {VERSION_TIMEOUT:?}")));
     match version {
-        Ok(version) => WorkerVersion::reported(addr, version),
+        Ok(version) => WorkerVersion::reported(worker.name, version),
         Err(err) => {
             debug!(%addr, error = %format_args!("{err:#}"), "could not read the worker version");
-            WorkerVersion::unreachable(addr, err.to_string())
+            WorkerVersion::unreachable(worker.name, err.to_string())
         }
     }
 }

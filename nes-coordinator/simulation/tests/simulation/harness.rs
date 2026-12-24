@@ -24,6 +24,7 @@ use madsim::runtime::{Handle, NodeHandle};
 use madsim::task::NodeId;
 use model::database::{Database, StateBackend};
 use model::identifier::QueryFragmentId;
+use model::name::WorkerName;
 use model::query::GetQuery;
 use model::statement::{ParsedStatement, Statement, StatementResult, Wait, Watched};
 use model::worker::endpoint::{DEFAULT_HOST_PORT, NetworkAddr};
@@ -50,7 +51,39 @@ pub struct Harness {
     coordinator: NodeHandle,
     /// Every worker node of this harness, also those of dropped workers.
     nodes: RefCell<HashMap<NetworkAddr, NodeId>>,
-    pub workers: RefCell<HashMap<NetworkAddr, NodeId>>,
+    pub workers: RefCell<HashMap<WorkerName, NodeId>>,
+}
+
+pub async fn move_worker() -> Result<()> {
+    use crate::ledger::{Ledger, Operation, build_create_worker};
+    use model::statement::Until;
+    use tokio::time::sleep;
+
+    let harness = Harness::start();
+    let mut ledger = Ledger::setup(&harness).await;
+    let name = ledger.get_name(0).clone();
+    let old = ledger.get_addr(0).clone();
+    let new = NetworkAddr::new("192.168.1.4", DEFAULT_HOST_PORT)?;
+
+    // Let the controller connect, then drop only the registration so the old process can still accept a misplaced fragment.
+    sleep(Duration::from_secs(1)).await;
+    harness
+        .send_to_coordinator(ParsedStatement::DropWorker(DropWorker::new(name.clone())))
+        .await?;
+    // Allow removal to finish and register again before the next five-second poll.
+    sleep(Duration::from_secs(1)).await;
+    harness.send(build_create_worker(name, new.clone())).await?;
+
+    let (query, _) = ledger.plan(Operation::CreateQuery).unwrap();
+    harness.send(query).await?;
+    let wait = Wait {
+        until: Until::Running,
+        timeout: Some(REPLY_TIMEOUT),
+    };
+    assert!(!harness.watch(GetQuery::all(), wait).await?.expired);
+    assert!(harness.get_worker_fragments(&old).await.is_empty());
+    assert_eq!(harness.get_worker_fragments(&new).await.len(), 1);
+    Ok(())
 }
 
 impl Harness {
@@ -106,8 +139,9 @@ impl Harness {
     }
 
     async fn create_worker(&self, create: CreateWorker) -> Result<StatementResult> {
-        debug!("{:?} starting", create.host_addr);
+        debug!("{:?} starting", create.name);
 
+        let name = create.name.clone();
         let addr = create.host_addr.clone();
         let node = if let Some(node) = self.nodes.borrow().get(&addr).copied() {
             Handle::current().restart(node);
@@ -129,20 +163,20 @@ impl Harness {
             self.nodes.borrow_mut().insert(addr.clone(), node);
             node
         };
-        self.workers.borrow_mut().insert(addr.clone(), node);
+        self.workers.borrow_mut().insert(name.clone(), node);
 
         let result = self
             .send_to_coordinator(ParsedStatement::CreateWorker(create))
             .await;
         if result.is_err() {
-            self.workers.borrow_mut().remove(&addr);
+            self.workers.borrow_mut().remove(&name);
             Handle::current().kill(node);
         }
         result
     }
 
     async fn drop_worker(&self, drop: DropWorker) -> Result<StatementResult> {
-        debug!("{:?} stopping", drop.host_addr);
+        debug!("{:?} stopping", drop.name);
 
         let result = self
             .send_to_coordinator(ParsedStatement::DropWorker(drop.clone()))
@@ -151,7 +185,7 @@ impl Harness {
         let node = self
             .workers
             .borrow_mut()
-            .remove(&drop.host_addr)
+            .remove(&drop.name)
             .expect("dropped a worker that the harness never created");
         Handle::current().send_ctrl_c(node);
 

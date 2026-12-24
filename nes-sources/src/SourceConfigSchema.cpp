@@ -176,11 +176,10 @@ SourceConfigSchema::resolveConfigs(const Schema<LiteralConfigValue, Ordered>& va
     }
 
     auto schema = config.get(SourceDescriptor::SCHEMA);
-    auto hostOpt = config.get(SourceDescriptor::HOST);
     auto maxFlightInBuffers = config.get(SourceDescriptor::MAX_INFLIGHT_BUFFERS);
 
     return std::make_tuple(
-        GeneralSourceConfig{.host = hostOpt, .maxInflightBuffers = maxFlightInBuffers},
+        GeneralSourceConfig{.host = config.get(SourceDescriptor::WORKER), .maxInflightBuffers = maxFlightInBuffers},
         std::move(pluginSourceConfig),
         std::move(formatDescriptor).value(),
         std::move(schema));

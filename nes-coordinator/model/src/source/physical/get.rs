@@ -13,9 +13,8 @@
 */
 
 use crate::identifier::SourceId;
-use crate::name::Identifier;
+use crate::name::{Identifier, WorkerName};
 use crate::source::physical::{Column, Entity, Model};
-use crate::worker::endpoint::NetworkAddr;
 use crate::{ConnectorKind, Execute, IntoCondition, get_all};
 use anyhow::{Context, Result};
 use sea_orm::{ColumnTrait, Condition, ConnectionTrait};
@@ -26,7 +25,7 @@ use serde::Deserialize;
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct GetPhysicalSource {
     pub id: Option<SourceId>,
-    pub host_addr: Option<NetworkAddr>,
+    pub worker: Option<WorkerName>,
     pub logical_source: Option<Identifier>,
     pub kind: Option<ConnectorKind>,
 }
@@ -41,8 +40,8 @@ impl GetPhysicalSource {
         self
     }
 
-    pub fn with_host_addr(mut self, host_addr: NetworkAddr) -> Self {
-        self.host_addr = Some(host_addr);
+    pub fn on_worker(mut self, worker: WorkerName) -> Self {
+        self.worker = Some(worker);
         self
     }
 
@@ -61,7 +60,7 @@ impl IntoCondition for GetPhysicalSource {
     fn to_condition(&self) -> Condition {
         Condition::all()
             .add_option(self.id.map(|v| Column::Id.eq(v)))
-            .add_option(self.host_addr.clone().map(|v| Column::HostAddr.eq(v)))
+            .add_option(self.worker.clone().map(|v| Column::Worker.eq(v)))
             .add_option(
                 self.logical_source
                     .clone()

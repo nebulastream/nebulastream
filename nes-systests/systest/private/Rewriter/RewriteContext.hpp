@@ -28,15 +28,15 @@ namespace NES
 {
 
 /// Everything the rewrite of one test file needs to know about its surroundings.
-/// Sources and sinks have separate hosts, because a cluster run may place them on different workers.
+/// A cluster can place sources and sinks on different workers.
 struct RewriteContext
 {
     TestFileKey testFileKey;
     std::string name;
     std::filesystem::path workingDir;
     std::filesystem::path testDataDir;
-    Host sourceHost;
-    Host sinkHost;
+    Host sourceWorker;
+    Host sinkWorker;
 
     /// The suffix distinguishes the queries of one test file, so no two overwrite each other's results.
     /// For test file key `Filter` and suffix `3`: `<workingDir>/Filter_3.csv`.
