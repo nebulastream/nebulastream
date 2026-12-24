@@ -1,0 +1,47 @@
+diff --git a/src/symbols/dwarf/dwarf_resolver.cpp b/src/symbols/dwarf/dwarf_resolver.cpp
+index 9096141..3a2511e 100644
+--- a/src/symbols/dwarf/dwarf_resolver.cpp
++++ b/src/symbols/dwarf/dwarf_resolver.cpp
+@@ -867,6 +867,15 @@ namespace libdwarf {
+                 return info;
+             } else {
+                 lazy_generate_cu_cache();
++                // The cache holds the CU's own ranges, so a hit within a range needs no new decoding of the CU's
++                // range list (which is long for CUs with many functions in their own sections).
++                if(!skeleton) {
++                    auto res = cu_cache.lookup_within(pc);
++                    if(res) {
++                        return cu_info{maybe_owned_die_object::ref(res.unwrap().die), res.unwrap().dwversion};
++                    }
++                    return nullopt;
++                }
+                 // look up the cu
+                 auto res = cu_cache.lookup(pc);
+                 // res can be nullopt if the cu_cache vector is empty
+diff --git a/src/symbols/dwarf/dwarf_utils.hpp b/src/symbols/dwarf/dwarf_utils.hpp
+index 6dec28f..eb1286b 100644
+--- a/src/symbols/dwarf/dwarf_utils.hpp
++++ b/src/symbols/dwarf/dwarf_utils.hpp
+@@ -111,6 +111,22 @@ namespace libdwarf {
+             }
+             return items.at(vec_it->item.index);
+         }
++
++        // Like lookup, but only returns the item if key is within the found range [low, high).
++        optional<const V&> lookup_within(K key) const {
++            auto vec_it = first_less_than_or_equal(
++                range_entries.begin(),
++                range_entries.end(),
++                key,
++                [] (K key, const range_entry& entry) {
++                    return key < entry.low;
++                }
++            );
++            if(vec_it == range_entries.end() || key >= vec_it->high) {
++                return nullopt;
++            }
++            return items.at(vec_it->item.index);
++        }
+     };
+ 
+     struct line_entry {

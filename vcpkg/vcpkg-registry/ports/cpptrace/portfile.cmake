@@ -27,6 +27,8 @@ vcpkg_from_github(
         HEAD_REF main
         PATCHES
         0001-bump-cxx-std.patch
+        0002-cu-cache-range-check.patch
+        0003-sorted-aranges.patch
 )
 
 vcpkg_cmake_configure(

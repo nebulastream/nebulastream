@@ -1,0 +1,42 @@
+diff --git a/src/lib/libdwarf/dwarf_elfread.c b/src/lib/libdwarf/dwarf_elfread.c
+index 4af0fd7..7b37201 100644
+--- a/src/lib/libdwarf/dwarf_elfread.c
++++ b/src/lib/libdwarf/dwarf_elfread.c
+@@ -719,6 +719,12 @@ elf_relocations_nolibelf(void* obj_in,
+         return DW_DLV_NO_ENTRY;
+     }
+     obj = (dwarf_elf_object_access_internals_t*)obj_in;
++    if (obj->f_ehdr->ge_type != ET_REL) {
++        /*  Only relocatable objects need relocation of
++            their DWARF sections, see apply_rela_entries().
++            The symbol table is not loaded for other files. */
++        return DW_DLV_OK;
++    }
+ 
+     /*  The section to relocate must already be loaded into memory.
+         This just turns section_index into a pointer
+@@ -977,6 +983,16 @@ _dwarf_elf_object_access_internals_init(
+         localdoas = 0;
+         return res;
+     }
++    /*  The symbol table and the relocation sections serve only
++        the relocation of the DWARF sections of a relocatable
++        object (ET_REL); apply_rela_entries() does nothing for
++        other files. Reading them costs time for large
++        executables. */
++    if (intfc->f_ehdr->ge_type != ET_REL) {
++        free(localdoas);
++        localdoas = 0;
++        goto loaded;
++    }
+     /* We are not looking at symbol strings for now. */
+     res = _dwarf_load_elf_symstr(intfc,errcode);
+     if (res == DW_DLV_ERROR) {
+@@ -1033,6 +1049,7 @@ _dwarf_elf_object_access_internals_init(
+     }
+     free(localdoas);
+     localdoas = 0;
++loaded:
+     return DW_DLV_OK;
+ }
+ 

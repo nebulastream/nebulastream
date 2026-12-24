@@ -1,0 +1,337 @@
+diff --git a/src/symbols/dwarf/dwarf_resolver.cpp b/src/symbols/dwarf/dwarf_resolver.cpp
+index 3a2511e..b1dcd12 100644
+--- a/src/symbols/dwarf/dwarf_resolver.cpp
++++ b/src/symbols/dwarf/dwarf_resolver.cpp
+@@ -22,7 +22,10 @@
+ #include <algorithm>
+ #include <cstdint>
+ #include <cstdio>
++#include <cstring>
++#include <fstream>
+ #include <functional>
++#include <iterator>
+ #include <limits>
+ #include <memory>
+ #include <string>
+@@ -61,6 +64,253 @@ namespace libdwarf {
+         // .debug_aranges cache
+         Dwarf_Arange* aranges = nullptr;
+         Dwarf_Signed arange_count = 0;
++        // The aranges sorted by start address, for a binary search: libdwarf's dwarf_get_arange searches linearly,
++        // which is slow when all code of a large binary has aranges (millions of entries).
++        struct arange_entry {
++            Dwarf_Addr low;
++            Dwarf_Addr high;
++            // the offset of the CU's header (aranges read from the section) or of its DIE (read through libdwarf)
++            Dwarf_Off cu_offset;
++        };
++        std::vector<arange_entry> sorted_aranges;
++        bool sorted_aranges_hold_header_offsets = false;
++        // Whether every CU in .debug_info has a set in .debug_aranges. Then an address outside the aranges is in no CU,
++        // and lookup_cu does not need to walk all CUs for it.
++        bool aranges_cover_all_cus = false;
++        // for aranges read directly: .debug_info in the object file, to find a CU's DIE from its header offset
++        Dwarf_Unsigned debug_info_file_offset = 0;
++        Dwarf_Unsigned debug_info_size = 0;
++        std::unordered_map<Dwarf_Off, Dwarf_Off> cu_die_offsets;
++
++        // The offset of a CU's DIE: its header offset plus the size of its header (DWARF 2 to 5, 32 and 64 bit).
++        optional<Dwarf_Off> cu_die_offset_from_header(Dwarf_Off header_offset) {
++            auto cached = cu_die_offsets.find(header_offset);
++            if(cached != cu_die_offsets.end()) {
++                return cached->second;
++            }
++            if(header_offset + 4 > debug_info_size) {
++                return nullopt;
++            }
++            unsigned char header[24] = {};
++            std::size_t available = static_cast<std::size_t>(
++                std::min<Dwarf_Unsigned>(sizeof(header), debug_info_size - header_offset)
++            );
++            std::ifstream file(object_path, std::ios::binary);
++            file.seekg(static_cast<std::streamoff>(debug_info_file_offset + header_offset));
++            if(!file.read(reinterpret_cast<char*>(header), static_cast<std::streamsize>(available))) {
++                return nullopt;
++            }
++            std::uint32_t length32 = 0;
++            std::memcpy(&length32, header, 4);
++            std::size_t pos = 4;
++            std::size_t offset_size = 4;
++            if(length32 == 0xffffffff) {
++                pos = 12;
++                offset_size = 8;
++            }
++            if(pos + 2 > available) {
++                return nullopt;
++            }
++            std::uint16_t version = 0;
++            std::memcpy(&version, header + pos, 2);
++            pos += 2;
++            if(version >= 2 && version <= 4) {
++                pos += offset_size + 1; // abbreviation offset, address size
++            } else if(version == 5) {
++                if(pos + 1 > available) {
++                    return nullopt;
++                }
++                const unsigned char unit_type = header[pos];
++                pos += 2 + offset_size; // unit type, address size, abbreviation offset
++                if(unit_type == DW_UT_skeleton || unit_type == DW_UT_split_compile) {
++                    pos += 8; // dwo id
++                } else if(unit_type == DW_UT_type || unit_type == DW_UT_split_type) {
++                    pos += 8 + offset_size; // type signature, type offset
++                } else if(unit_type != DW_UT_compile && unit_type != DW_UT_partial) {
++                    return nullopt;
++                }
++            } else {
++                return nullopt;
++            }
++            Dwarf_Off die_offset = header_offset + pos;
++            cu_die_offsets.emplace(header_offset, die_offset);
++            return die_offset;
++        }
++
++        // Reads .debug_aranges from the object file directly: libdwarf's dwarf_get_aranges allocates an object for
++        // every entry and loads .debug_info, which takes seconds for millions of entries (most of them of code the
++        // linker removed). Handles uncompressed, little-endian sections with 8-byte addresses and no segments;
++        // returns false otherwise, and the caller uses libdwarf.
++        bool read_aranges_directly() {
++            #if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
++            return false;
++            #else
++            Dwarf_Addr section_addr = 0;
++            Dwarf_Unsigned section_size = 0;
++            Dwarf_Unsigned section_flags = 0;
++            Dwarf_Unsigned section_offset = 0;
++            if(
++                wrap(
++                    dwarf_get_section_info_by_name_a,
++                    dbg,
++                    ".debug_aranges",
++                    &section_addr,
++                    &section_size,
++                    &section_flags,
++                    &section_offset
++                ) != DW_DLV_OK
++            ) {
++                return false;
++            }
++            constexpr Dwarf_Unsigned shf_compressed = 0x800;
++            if(section_size == 0 || (section_flags & shf_compressed)) {
++                return false;
++            }
++            Dwarf_Addr info_addr = 0;
++            Dwarf_Unsigned info_flags = 0;
++            if(
++                wrap(
++                    dwarf_get_section_info_by_name_a,
++                    dbg,
++                    ".debug_info",
++                    &info_addr,
++                    &debug_info_size,
++                    &info_flags,
++                    &debug_info_file_offset
++                ) != DW_DLV_OK
++                || debug_info_size == 0
++                || (info_flags & shf_compressed)
++            ) {
++                return false;
++            }
++            // not zero-initialized: the read fills it
++            const auto data_size = static_cast<std::size_t>(section_size);
++            std::unique_ptr<char[]> data(new char[data_size]);
++            {
++                std::ifstream file(object_path, std::ios::binary);
++                file.seekg(static_cast<std::streamoff>(section_offset));
++                if(!file.read(data.get(), static_cast<std::streamsize>(data_size))) {
++                    return false;
++                }
++            }
++            auto read = [&] (std::size_t pos, std::size_t size) -> std::uint64_t {
++                std::uint64_t value = 0;
++                std::memcpy(&value, data.get() + pos, size);
++                return value;
++            };
++            std::vector<arange_entry> entries;
++            std::vector<Dwarf_Off> set_cu_offsets;
++            std::size_t pos = 0;
++            while(pos + 4 <= data_size) {
++                const std::size_t set_start = pos;
++                std::uint64_t unit_length = read(pos, 4);
++                std::size_t offset_size = 4;
++                pos += 4;
++                if(unit_length == 0xffffffff) {
++                    if(pos + 8 > data_size) { return false; }
++                    unit_length = read(pos, 8);
++                    offset_size = 8;
++                    pos += 8;
++                }
++                const std::size_t set_end = pos + static_cast<std::size_t>(unit_length);
++                if(set_end > data_size || set_end < pos || pos + 2 + offset_size + 2 > set_end) {
++                    return false;
++                }
++                pos += 2; // version
++                const Dwarf_Off cu_header_offset = read(pos, offset_size);
++                set_cu_offsets.push_back(cu_header_offset);
++                pos += offset_size;
++                const auto address_size = static_cast<unsigned char>(data[pos]);
++                const auto segment_selector_size = static_cast<unsigned char>(data[pos + 1]);
++                pos += 2;
++                if(address_size != 8 || segment_selector_size != 0) {
++                    return false;
++                }
++                // the tuples start at a multiple of twice the address size from the start of the set
++                const std::size_t tuple_size = 2 * address_size;
++                pos = set_start + ((pos - set_start + tuple_size - 1) / tuple_size) * tuple_size;
++                for(; pos + tuple_size <= set_end; pos += tuple_size) {
++                    const std::uint64_t start = read(pos, 8);
++                    const std::uint64_t length = read(pos + 8, 8);
++                    if(start == 0 && length == 0) {
++                        continue; // terminator (padding may follow)
++                    }
++                    // empty entries and those of code the linker removed (address 0) find nothing
++                    if(start != 0 && length != 0) {
++                        entries.push_back({start, start + length, cu_header_offset});
++                    }
++                }
++                pos = set_end;
++            }
++            sorted_aranges = std::move(entries);
++            sorted_aranges_hold_header_offsets = true;
++            aranges_cover_all_cus = check_aranges_cover_all_cus(std::move(set_cu_offsets));
++            return true;
++            #endif
++        }
++
++        // Walks the CU headers in .debug_info (only their lengths are read) and checks that each CU has a set in
++        // .debug_aranges. Code compiled without -gdwarf-aranges has CUs without a set.
++        bool check_aranges_cover_all_cus(std::vector<Dwarf_Off> set_cu_offsets) {
++            std::sort(set_cu_offsets.begin(), set_cu_offsets.end());
++            std::ifstream file(object_path, std::ios::binary);
++            Dwarf_Unsigned offset = 0;
++            while(offset < debug_info_size) {
++                if(!std::binary_search(set_cu_offsets.begin(), set_cu_offsets.end(), offset)) {
++                    return false;
++                }
++                unsigned char length[12] = {};
++                file.seekg(static_cast<std::streamoff>(debug_info_file_offset + offset));
++                if(!file.read(reinterpret_cast<char*>(length), 4)) {
++                    return false;
++                }
++                std::uint32_t length32 = 0;
++                std::memcpy(&length32, length, 4);
++                Dwarf_Unsigned next = offset + 4 + length32;
++                if(length32 == 0xffffffff) {
++                    if(!file.read(reinterpret_cast<char*>(length) + 4, 8)) {
++                        return false;
++                    }
++                    std::uint64_t length64 = 0;
++                    std::memcpy(&length64, length + 4, 8);
++                    next = offset + 12 + length64;
++                }
++                if(next <= offset) {
++                    return false;
++                }
++                offset = next;
++            }
++            return true;
++        }
++
++        // Reads .debug_aranges through libdwarf (dwarf_get_aranges) into sorted_aranges. The entries hold the offsets
++        // of the CU DIEs.
++        void read_aranges_with_libdwarf() {
++            wrap(dwarf_get_aranges, dbg, &aranges, &arange_count);
++            sorted_aranges.reserve(static_cast<std::size_t>(arange_count));
++            for(Dwarf_Signed i = 0; i < arange_count; i++) {
++                Dwarf_Unsigned segment = 0;
++                Dwarf_Unsigned segment_entry_size = 0;
++                Dwarf_Addr start = 0;
++                Dwarf_Unsigned length = 0;
++                Dwarf_Off cu_die_offset = 0;
++                if(
++                    wrap(
++                        dwarf_get_arange_info_b,
++                        aranges[i],
++                        &segment,
++                        &segment_entry_size,
++                        &start,
++                        &length,
++                        &cu_die_offset
++                    ) == DW_DLV_OK
++                    // empty entries and those of code the linker removed (address 0) find nothing
++                    && length != 0 && start != 0
++                ) {
++                    sorted_aranges.push_back({start, start + length, cu_die_offset});
++                }
++            }
++        }
+         // Map from CU -> Line context
+         lru_cache<Dwarf_Off, line_table_info> line_tables{get_dwarf_resolver_line_table_cache_size()};
+         // Map from CU -> Sorted subprograms vector
+@@ -148,6 +398,9 @@ namespace libdwarf {
+                 buffer = std::unique_ptr<char[]>(new char[CPPTRACE_MAX_PATH]);
+             }
+             dwarf_set_de_alloc_flag(0);
++            // Map the sections instead of reading them into memory: the first lookup otherwise reads all of
++            // .debug_info, hundreds of megabytes in a debug build.
++            dwarf_set_load_preference(Dwarf_Alloc_Mmap);
+             Dwarf_Error error = nullptr;
+             auto ret = dwarf_init_path_a(
+                 object_path.c_str(),
+@@ -185,7 +438,14 @@ namespace libdwarf {
+ 
+             if(ok && !get_dwarf_resolver_disable_aranges()) {
+                 // Check for .debug_aranges for fast lookup
+-                wrap(dwarf_get_aranges, dbg, &aranges, &arange_count);
++                if(skeleton || !read_aranges_directly()) {
++                    read_aranges_with_libdwarf();
++                }
++                std::sort(
++                    sorted_aranges.begin(),
++                    sorted_aranges.end(),
++                    [] (const arange_entry& a, const arange_entry& b) { return a.low < b.low; }
++                );
+             }
+         }
+ 
+@@ -801,13 +1061,23 @@ namespace libdwarf {
+         CPPTRACE_FORCE_NO_INLINE_FOR_PROFILING
+         optional<cu_info> lookup_cu(Dwarf_Addr pc) {
+             // Check for .debug_aranges for fast lookup
+-            if(aranges && !skeleton) { // don't bother under split dwarf
++            if(!sorted_aranges.empty() && !skeleton) { // don't bother under split dwarf
+                 // Try to find pc in aranges
+-                Dwarf_Arange arange;
+-                if(wrap(dwarf_get_arange, aranges, arange_count, pc, &arange) == DW_DLV_OK) {
++                // the last entry that starts at or before pc; aranges of different CUs do not overlap
++                auto it = std::upper_bound(
++                    sorted_aranges.begin(),
++                    sorted_aranges.end(),
++                    pc,
++                    [] (Dwarf_Addr addr, const arange_entry& entry) { return addr < entry.low; }
++                );
++                if(it != sorted_aranges.begin() && pc < std::prev(it)->high) {
+                     // Address in table, load CU die
+-                    Dwarf_Off cu_die_offset;
+-                    VERIFY(wrap(dwarf_get_cu_die_offset, arange, &cu_die_offset) == DW_DLV_OK);
++                    Dwarf_Off cu_die_offset = std::prev(it)->cu_offset;
++                    if(sorted_aranges_hold_header_offsets) {
++                        auto die_offset = cu_die_offset_from_header(cu_die_offset);
++                        VERIFY(die_offset.has_value());
++                        cu_die_offset = die_offset.unwrap();
++                    }
+                     Dwarf_Die raw_die;
+                     // Setting is_info = true for now, assuming in .debug_info rather than .debug_types
+                     VERIFY(wrap(dwarf_offdie_b, dbg, cu_die_offset, true, &raw_die) == DW_DLV_OK);
+@@ -822,6 +1092,12 @@ namespace libdwarf {
+                     return cu_info{maybe_owned_die_object::owned(std::move(cu_die)), dwversion};
+                 }
+             }
++            // If the aranges cover every CU, an address outside them belongs to code without debug information (e.g.
++            // libraries compiled with -g0, or _start): walking all CUs for it would read all of .debug_info and find
++            // nothing. The frame keeps the name from the symbol table.
++            if(aranges_cover_all_cus && !skeleton) {
++                return nullopt;
++            }
+             // otherwise, or if not in aranges
+             // one reason to fallback here is if the compilation has dwarf generated from different compilers and only
+             // some of them generate aranges (e.g. static linking with cpptrace after specifying clang++ as the c++
