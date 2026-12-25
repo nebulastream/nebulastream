@@ -19,6 +19,7 @@ jobs:
       issues: write
       pull-requests: write
     outputs:
+      selection: ${{ steps.pr.outputs.selection }}
       sha: ${{ steps.pr.outputs.sha }}
       requested: ${{ steps.pr.outputs.requested }}
     steps:
@@ -27,7 +28,8 @@ jobs:
         with:
           script: |
             const {comment, issue, repository} = context.payload;
-            if (comment.body.trim() !== '/benchmark') return;
+            const [command, ...argsRequested] = comment.body.trim().split(/\s+/);
+            if (command !== '/benchmark') return;
             core.setOutput('requested', 'true');
             const args = {...context.repo, issue_number: issue.number};
             const {data: access} = await github.rest.repos.getCollaboratorPermissionLevel({
@@ -41,13 +43,32 @@ jobs:
               await github.rest.issues.createComment({...args, body: 'Benchmark request declined. Repository write access is required.'});
               return;
             }
-            const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: issue.number});
-            if (pr.state !== 'open' || pr.head.repo?.id !== repository.id || !/^[0-9a-f]{40}$/.test(pr.head.sha)) {
-              await github.rest.issues.createComment({...args, body: 'Benchmark request declined. Select an open PR from a branch in this repository.'});
+            const mst = ['nexmark-q1', 'nexmark-q2', 'nexmark-q5', 'ysb-filter'];
+            const latency = [...mst, 'nexmark-q8', 'ysb-aggregate', 'debs2012-q2-nes',
+              'riotbench-fit-rgf', 'riotbench-fit-avg'];
+            const metric = ['latency', 'mst'].includes(argsRequested[0]) ? argsRequested.shift() : 'both';
+            const workload = argsRequested[0] || '';
+            if (argsRequested.length > 1 || (workload && !latency.includes(workload)) ||
+                (metric === 'mst' && workload && !mst.includes(workload))) {
+              await github.rest.issues.createComment({...args, body: 'Use `/benchmark [latency|mst] [workload]`. ' +
+                'Latency supports ' + latency.join(', ') + '. MST supports ' + mst.join(', ') + '.'});
               return;
             }
+            const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: issue.number});
+            if (pr.base.ref !== 'main' || pr.state !== 'open' || pr.head.repo?.id !== repository.id || !/^[0-9a-f]{40}$/.test(pr.head.sha)) {
+              await github.rest.issues.createComment({...args, body: 'Benchmark request declined. Select an open PR from a branch in this repository targeting main.'});
+              return;
+            }
+            const selected = names => names.filter(name => !workload || name === workload);
+            const selection = {
+              latency: metric === 'mst' ? [] : selected(latency),
+              mst: metric === 'latency' ? [] : selected(mst)
+            };
+            core.setOutput('selection', JSON.stringify(selection));
+            const details = Object.entries(selection).filter(([, names]) => names.length)
+              .map(([kind, names]) => kind + ' (' + names.join(', ') + ')').join(' and ');
             const url = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${context.runId}/attempts/${process.env.GITHUB_RUN_ATTEMPT}`;
-            await github.rest.issues.createComment({...args, body: `Preparing a benchmark request for \`${pr.head.sha}\`. [Request attempt](${url})`});
+            await github.rest.issues.createComment({...args, body: `Comparing ${details} against the latest scheduled Nightly on main for \`${pr.head.sha}\`. [Request attempt](${url})`});
             try {
               await github.rest.reactions.createForIssueComment({...context.repo, comment_id: comment.id, content: '+1'});
             } catch (error) {
@@ -63,6 +84,7 @@ jobs:
     with:
       source_sha: ${{ needs.resolve.outputs.sha }}
       suite: nightly
+      selection: ${{ needs.resolve.outputs.selection }}
       pr_number: ${{ format('{0}', github.event.issue.number) }}
 
   notify:
