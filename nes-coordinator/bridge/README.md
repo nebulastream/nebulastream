@@ -16,10 +16,11 @@ Releasing the coordinator handle begins shutdown of its Rust runtime.
 
 ## Planning
 
-The Rust coordinator uses the bridge to invoke the C++ SQL planner.  
-The bridge passes the SQL statement and planning settings to the planner, then returns the planned statement in a form the coordinator can use.  
-For queries, the returned information includes the execution fragments, their assigned workers, and the sources and sinks used by the query.  
-The bridge connects the two components while keeping planning decisions within the planner.
+The Rust coordinator calls the C++ planner to turn a SQL statement into a coordinator request.
+For a new query, the planner also returns the optimized plan as protobuf bytes.
+The coordinator stores those bytes in the catalog and passes them to a second call that places the query on the current workers.
+Placement returns the fragments, their assigned workers, and the IDs of the sources and sinks that each query uses.
+This lets the coordinator place a stored plan again without parsing the SQL or selecting new sources.
 
 ## Catalog Access During Planning
 

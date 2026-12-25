@@ -13,13 +13,14 @@
 */
 
 
-#include <memory>
-#include <optional>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <unordered_map>
-#include <utility>
 #include <vector>
+
+#include <gtest/gtest.h>
+#include <rust/cxx.h>
 
 #include <Configurations/Util.hpp>
 #include <Identifiers/Identifier.hpp>
@@ -32,58 +33,70 @@
 #include <Operators/Windows/JoinLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <SQLQueryParser/AntlrSQLQueryParser.hpp>
+#include <Serialization/QueryPlanSerializationUtil.hpp>
 #include <Util/Logger/LogLevel.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Logger/impl/NesLogger.hpp>
-#include <gtest/gtest.h>
 #include <nes-coordinator-bridge/coordinator.h>
 #include <nes-coordinator-bridge/planner.h>
 #include <nes-coordinator-bridge/test_context.h>
-#include <rust/cxx.h>
 #include <BaseUnitTest.hpp>
-#include <CatalogBridge.hpp>
 #include <ErrorHandling.hpp>
 #include <PlannerBridge.hpp>
 #include <QueryOptimizerConfiguration.hpp>
-#include <SqlPlanner.hpp>
+#include <SerializableQueryPlan.pb.h>
 
 namespace NES
 {
 namespace
 {
+LogicalPlan deserialize(const std::string& serializedPlan)
+{
+    SerializableQueryPlan proto;
+    EXPECT_TRUE(proto.ParseFromString(serializedPlan));
+    return QueryPlanSerializationUtil::deserializeQueryPlan(proto);
+}
+
 /// Owns the transaction of a test's catalog, so the catalog exists for as long as the test plans against it.
 struct PlanningScenario
 {
-    rust::Box<Bridge::TestPlanningTransaction> context;
-    std::string query;
+    rust::Box<Bridge::TestPlanningTransaction> catalog = Bridge::create_test_planner_context();
+    std::vector<uint8_t> storedPlan;
+    Bridge::PlannerBridge planner{.config = defaultConfiguration<QueryOptimizerConfiguration>(), .mode = Bridge::WorkerMode::Remote};
 
-    [[nodiscard]] std::unordered_map<Host, std::vector<LogicalPlan>> optimize() const
+    void execute(const std::string& statement) const
     {
-        auto fragments
-            = SqlPlanner{std::make_shared<CatalogBridge>(context->context()), defaultConfiguration<QueryOptimizerConfiguration>(), std::nullopt}
-                  .plan(query)
-                  .fragments;
-        std::unordered_map<Host, std::vector<LogicalPlan>> plansByHost;
-        for (auto& [host, plan, numOperators] : fragments)
-        {
-            plansByHost[host].push_back(std::move(plan));
-        }
-        return plansByHost;
+        catalog->execute_setup_statement(planner.plan(catalog->context(), statement).statement_json);
     }
+
+    [[nodiscard]] Bridge::QueryPlacement place() const { return planner.place(catalog->context(), rust::Slice{storedPlan}); }
 };
 
-/// Creates an in-memory catalog, runs every statement of `setupSql` on it, and pairs it with `query`.
-/// The setup statements go through the same planning call as in production.
-PlanningScenario loadAndBind(const std::string_view setupSql, const std::string_view query)
+std::unordered_map<Host, std::vector<LogicalPlan>> plansByHost(const Bridge::QueryPlacement& placement)
 {
-    auto context = Bridge::create_test_planner_context();
-    const auto statements = unwrapOrThrow(AntlrSQLQueryParser::splitStatements(setupSql));
-    const Bridge::PlannerBridge planner{.config = defaultConfiguration<QueryOptimizerConfiguration>(), .mode = Bridge::WorkerMode::Remote};
-    for (const auto& statement : statements)
+    std::unordered_map<Host, std::vector<LogicalPlan>> plans;
+    for (const auto& [host, plan, numOperators] : placement.fragments)
     {
-        context->execute_setup_statement(planner.plan(context->context(), statement).statement_json);
+        plans[Host{std::string{host}}].push_back(deserialize(*plan));
     }
-    return PlanningScenario{.context = std::move(context), .query = std::string{query}};
+    return plans;
+}
+
+/// Plan once so that later catalog changes can affect placement without changing the query.
+PlanningScenario loadAndBind(const std::string_view setupSql, const std::string& query)
+{
+    PlanningScenario scenario;
+    for (const auto& statement : unwrapOrThrow(AntlrSQLQueryParser::splitStatements(setupSql)))
+    {
+        scenario.execute(statement);
+    }
+    const auto planned = scenario.planner.plan(scenario.catalog->context(), query);
+    if (!planned.global_plan)
+    {
+        throw InvalidStatement("Expected a new query with a global plan");
+    }
+    scenario.storedPlan.assign(planned.global_plan->begin(), planned.global_plan->end());
+    return scenario;
 }
 }
 
@@ -111,7 +124,8 @@ TEST_F(DistributedPlanningTest, BasicPlacementSingleNode)
         CREATE SINK mock_sink (a UINT64 NOT NULL, b UINT64 NOT NULL) TYPE VOID SET ('localhost:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM mock_source WHERE a > b INTO mock_sink");
-    const auto plan = prepared.optimize();
+    const auto placement = prepared.place();
+    const auto plan = plansByHost(placement);
 
     const LogicalPlan localPlan = plan.at(Host{"localhost:8080"}).front();
     const auto root = localPlan.getRootOperators();
@@ -124,6 +138,10 @@ TEST_F(DistributedPlanningTest, BasicPlacementSingleNode)
     const auto source = leaf.back().tryGetAs<SourceDescriptorLogicalOperator>();
     ASSERT_TRUE(source.has_value());
     EXPECT_EQ(source->get().getSourceDescriptor().getSourceType(), Identifier::parse("FILE"));
+    ASSERT_EQ(placement.source_ids.size(), 1);
+    ASSERT_EQ(placement.sink_ids.size(), 1);
+    EXPECT_EQ(placement.source_ids.front(), source->get().getSourceDescriptor().getPhysicalSourceId().getRawValue());
+    EXPECT_EQ(placement.sink_ids.front(), sink->get().getSinkDescriptor()->getSinkId().getRawValue());
 }
 
 TEST_F(DistributedPlanningTest, BasicPlacementTwoNodes)
@@ -138,7 +156,15 @@ TEST_F(DistributedPlanningTest, BasicPlacementTwoNodes)
         CREATE SINK mock_sink (a UINT64 NOT NULL, b UINT64 NOT NULL) TYPE VOID SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM mock_source WHERE a > b INTO mock_sink");
-    const auto plan = prepared.optimize();
+    const auto placement = prepared.place();
+    ASSERT_EQ(placement.fragments.size(), 2);
+    EXPECT_EQ(placement.source_ids.size(), 2);
+    EXPECT_EQ(placement.sink_ids.size(), 2);
+    for (const auto& fragment : placement.fragments)
+    {
+        EXPECT_EQ(fragment.num_operators, std::string_view{fragment.host_addr} == "sink-node:8080" ? 1 : 0);
+    }
+    const auto plan = plansByHost(placement);
 
     const auto sourceNodePlan = plan.at(Host{"source-node:8080"}).front();
     const auto root = sourceNodePlan.getRootOperators();
@@ -176,7 +202,7 @@ TEST_F(DistributedPlanningTest, JoinPlacementWithOneSelection)
         )",
         "SELECT * FROM (SELECT * FROM stream0) INNER JOIN (SELECT * FROM stream1 WHERE a < b) ON id0 = id1 WINDOW TUMBLING (ts0, ts1, "
         "size 1 sec) INTO sink");
-    const auto plan = prepared.optimize();
+    const auto plan = plansByHost(prepared.place());
 
     const auto sourceNode0Plan = plan.at(Host{"source-node0:8080"}).front();
     EXPECT_EQ(flatten(sourceNode0Plan).size(), 3);
@@ -239,7 +265,7 @@ TEST_F(DistributedPlanningTest, PlacementWithThreeNodes)
         )",
         "SELECT * FROM (SELECT ts0, a, id0 FROM stream0 WHERE a != b) INNER JOIN (SELECT * FROM stream1 WHERE c < d) ON id0 = id1 WINDOW "
         "TUMBLING (ts0, ts1, size 1 sec) INTO sink");
-    const auto plan = prepared.optimize();
+    const auto plan = plansByHost(prepared.place());
 
     const auto plan0 = plan.at(Host{"sink-node:8080"}).front();
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan0).size(), 1);
@@ -288,7 +314,7 @@ TEST_F(DistributedPlanningTest, JoinPlacementWithLimitedCapacity)
         )",
         "SELECT * FROM (SELECT * FROM stream0) INNER JOIN (SELECT * FROM stream1 WHERE a < b) ON id0 = id1 WINDOW TUMBLING (ts0, ts1, "
         "size 1 sec) INTO sink");
-    const auto plan = prepared.optimize();
+    const auto plan = plansByHost(prepared.place());
 
     const auto plan0 = plan.at(Host{"sink-node:8080"}).front();
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(plan0).size(), 1);
@@ -334,7 +360,7 @@ TEST_F(DistributedPlanningTest, JoinPlacementWithLimitedCapacityOnTwoNodes)
         )",
         "SELECT * FROM (SELECT * FROM stream0) INNER JOIN (SELECT * FROM stream1 WHERE a < b) ON id0 = id1 WINDOW TUMBLING (ts0, ts1, "
         "size 1 sec) INTO sink");
-    const auto plan = prepared.optimize();
+    const auto plan = plansByHost(prepared.place());
 
     const auto sinkPlan = plan.at(Host{"sink-node:8080"}).front();
     EXPECT_EQ(getOperatorByType<SinkLogicalOperator>(sinkPlan).size(), 1);
@@ -405,7 +431,7 @@ TEST_F(DistributedPlanningTest, FourWayJoin)
             INNER JOIN (SELECT * FROM stream4_1) ON id = id4_1 WINDOW TUMBLING (ts, ts4_1, size 1 sec)
           )
           INTO sinkStreamStream2Stream4Stream4_1)");
-    const auto plan = prepared.optimize();
+    const auto plan = plansByHost(prepared.place());
 
     for (const auto& [node, plans] : plan)
     {
@@ -429,7 +455,7 @@ TEST_F(DistributedPlanningTest, BridgePlacement)
         CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM stream INTO sink");
-    const auto plan = prepared.optimize();
+    const auto plan = plansByHost(prepared.place());
 
     const auto sourcePlan = plan.at(Host{"source-node:8080"}).front();
     EXPECT_EQ(flatten(sourcePlan).size(), 2);
@@ -475,7 +501,7 @@ TEST_F(DistributedPlanningTest, LongBridgePlacement)
         CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM stream INTO sink");
-    const auto plan = prepared.optimize();
+    const auto plan = plansByHost(prepared.place());
 
     const auto sourcePlan = plan.at(Host{"source-node:8080"}).front();
     EXPECT_EQ(flatten(sourcePlan).size(), 2);
@@ -532,7 +558,7 @@ TEST_F(DistributedPlanningTest, BridgePlacementJoin)
         )",
         "SELECT * FROM (SELECT * FROM stream0) INNER JOIN (SELECT * FROM stream1 WHERE a < b) ON id0 = id1 WINDOW TUMBLING (ts0, ts1, "
         "size 1 sec) INTO sink");
-    const auto plan = prepared.optimize();
+    const auto plan = plansByHost(prepared.place());
 
     const auto sourcePlan1 = plan.at(Host{"source-node:8080"}).front();
     EXPECT_EQ(flatten(sourcePlan1).size(), 3);
@@ -631,7 +657,7 @@ TEST_F(DistributedPlanningTest, ComplexJoinQuery)
             INNER JOIN (SELECT * FROM stream3) ON id2 = id3 WINDOW TUMBLING (ts0, ts3, size 1 sec)
           )
           INTO sink)");
-    const auto plan = prepared.optimize();
+    const auto plan = plansByHost(prepared.place());
 
     for (const auto& [node, localPlans] : plan)
     {
@@ -722,7 +748,7 @@ TEST_F(DistributedPlanningTest, Disconnected)
         "SELECT * FROM stream INTO sink");
     try
     {
-        const auto _ = prepared.optimize();
+        const auto _ = prepared.place();
         FAIL() << "Expected Exception";
     }
     catch (const Exception& e)
@@ -751,7 +777,7 @@ TEST_F(DistributedPlanningTest, NotEnoughCapacities)
         "SELECT * FROM (SELECT a * UINT64(2) AS a, b FROM mock_source WHERE a > b) WHERE b > a INTO mock_sink");
     try
     {
-        const auto _ = prepared.optimize();
+        const auto _ = prepared.place();
         FAIL() << "Expected Exception";
     }
     catch (const Exception& e)
@@ -784,7 +810,7 @@ TEST_F(DistributedPlanningTest, MultiplePhysicalSources)
         CREATE SINK sink (ts UINT64 NOT NULL) TYPE VOID SET ('sink-node:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE");
         )",
         "SELECT * FROM stream INTO sink");
-    const auto plan = prepared.optimize();
+    const auto plan = plansByHost(prepared.place());
 
     const auto sinkPlans = plan.at(Host{"sink-node:8080"});
     ASSERT_EQ(sinkPlans.size(), 1);
@@ -816,7 +842,7 @@ TEST_F(DistributedPlanningTest, DeploymentWithCycle)
         )",
         "SELECT * FROM stream WHERE ts > 100 INTO sink");
 
-    const auto plan = prepared.optimize();
+    const auto plan = plansByHost(prepared.place());
 
     const auto plan1 = plan.at(Host{"node1:8080"});
     const auto plan2 = plan.at(Host{"node2:8080"});
@@ -863,12 +889,49 @@ TEST_F(DistributedPlanningTest, DeploymentWithFullyConnectedGraph)
         )",
         "SELECT * FROM stream WHERE ts > 100 INTO sink");
 
-    const auto plan = prepared.optimize();
+    const auto plan = plansByHost(prepared.place());
 
     ASSERT_TRUE(plan.contains(Host{"node1:8080"}));
     ASSERT_TRUE(plan.contains(Host{"node3:8080"}));
     ASSERT_FALSE(plan.contains(Host{"node2:8080"}));
     ASSERT_FALSE(plan.contains(Host{"node4:8080"}));
+}
+
+TEST_F(DistributedPlanningTest, RejectsInvalidStoredPlans)
+{
+    PlanningScenario scenario;
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(scenario.place()), ErrorCode::CannotDeserialize);
+    constexpr uint8_t unterminatedVarint = 0x80;
+    scenario.storedPlan = {unterminatedVarint};
+    ASSERT_EXCEPTION_ERRORCODE(static_cast<void>(scenario.place()), ErrorCode::CannotDeserialize);
+}
+
+TEST_F(DistributedPlanningTest, StoredPlanPlacedAgain)
+{
+    const auto prepared = loadAndBind(
+        R"(
+        CREATE WORKER 'source:8080' SET ('source:9090' AS DATA, 'a:8080' AS DOWNSTREAM, 'b:8080' AS DOWNSTREAM);
+        CREATE WORKER 'a:8080' SET ('a:9090' AS DATA, 'sink:8080' AS DOWNSTREAM);
+        CREATE WORKER 'b:8080' SET ('b:9090' AS DATA, 'sink:8080' AS DOWNSTREAM);
+        CREATE WORKER 'sink:8080' SET ('sink:9090' AS DATA);
+        )",
+        R"(
+        SELECT * FROM File('source:8080' AS "SOURCE"."HOST", SCHEMA(a UINT64) AS "SOURCE"."SCHEMA", 'f' AS FILE_SOURCE.FILE_PATH, 'CSV' AS INPUT_FORMATTER."TYPE")
+        INTO Void('sink:8080' AS "SINK"."HOST", 'NATIVE' AS OUTPUT_FORMATTER."TYPE")
+        )");
+    const auto initial = plansByHost(prepared.place());
+    const bool viaA = initial.contains(Host{"a:8080"});
+    ASSERT_NE(viaA, initial.contains(Host{"b:8080"}));
+
+    const std::string dropped = viaA ? "a:8080" : "b:8080";
+    prepared.execute("DROP WORKER WHERE HOST = '" + dropped + "'");
+    const auto plans = plansByHost(prepared.place());
+
+    EXPECT_FALSE(plans.contains(Host{dropped}));
+    EXPECT_TRUE(plans.contains(Host{viaA ? "b:8080" : "a:8080"}));
+    const auto storedPlan = deserialize(std::string{prepared.storedPlan.begin(), prepared.storedPlan.end()});
+    /// The stored plan may come from another process, where operator IDs can overlap with ours.
+    EXPECT_NE(plans.at(Host{"sink:8080"}).front().getRootOperators().front().getId(), storedPlan.getRootOperators().front().getId());
 }
 
 ///NOLINTEND(bugprone-unchecked-optional-access, readability-identifier-length)
