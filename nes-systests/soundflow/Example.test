@@ -1,0 +1,127 @@
+# name: soundflow/Example.test
+# description: Proposal running example on plain NES windows
+# groups: [SoundFlow]
+
+CREATE LOGICAL SOURCE attacks(attack_id UINT64 NOT NULL, source_ip VARSIZED NOT NULL, country VARSIZED NOT NULL, amount UINT64 NOT NULL, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR attacks TYPE File;
+ATTACH INLINE
+1,10.0.0.1,FR,60,1000
+2,10.0.0.2,DE,30,2000
+1,10.0.0.1,FR,60,3000
+3,10.0.0.3,DE,90,4000
+4,10.0.0.7,IT,40,5000
+5,10.0.0.7,FR,40,6000
+6,10.0.0.4,IT,30,8000
+7,10.0.0.5,DE,10,12000
+
+# attack_id,source_ip,country,amount,ts   windows   annotation
+# 1,10.0.0.1,FR,60,1000    W0       ok
+# 2,10.0.0.2,DE,30,2000    W0       ok
+# 1,10.0.0.1,FR,60,3000    W0       PK VIOLATION: attack 1 again, same window as the first copy
+# 3,10.0.0.3,DE,90,4000    W0       ok, but its report (ts 11000) arrives after W0 -> no damage, DE alarm missed (not a violation)
+# 4,10.0.0.7,IT,40,5000    W0,W1    FD: first country seen for 10.0.0.7 (IT)
+# 5,10.0.0.7,FR,40,6000    W0,W1    FD VIOLATION: same IP 10.0.0.7, now FR
+# 6,10.0.0.4,IT,30,8000    W0,W1    ok
+# 7,10.0.0.5,DE,10,12000   W1,W2    ok
+
+CREATE LOGICAL SOURCE damage(d_attack_id UINT64 NOT NULL, d_amount UINT64 NOT NULL, d_ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR damage TYPE File;
+ATTACH INLINE
+1,60,1500
+2,30,2500
+2,30,3500
+4,40,5500
+5,40,6500
+6,30,8500
+3,90,11000
+7,10,12500
+
+# d_attack_id,d_amount,d_ts   windows   annotation
+# 1,60,1500     W0       ok, but matches attack 1 twice (its duplicate) -> damage counted twice
+# 2,30,2500     W0       ok
+# 2,30,3500     W0       PK VIOLATION: report for attack 2 again (same window as the first)
+# 4,40,5500     W0,W1    ok
+# 5,40,6500     W0,W1    ok (but attributed to FR because of the FD violation)
+# 6,30,8500     W0,W1    ok
+# 3,90,11000    W1,W2    FK VIOLATION: report for attack 3, but attack 3 (ts 4000) is in neither W1 nor W2
+# 7,10,12500    W1,W2    ok
+
+CREATE SINK pkAttacks(start UINT64 NOT NULL, end UINT64 NOT NULL, attack_id UINT64 NOT NULL, n UINT64 NOT NULL) TYPE File;
+CREATE SINK pkReports(start UINT64 NOT NULL, end UINT64 NOT NULL, d_attack_id UINT64 NOT NULL, n UINT64 NOT NULL) TYPE File;
+CREATE SINK fkViolations(start UINT64 NOT NULL, end UINT64 NOT NULL, d_attack_id UINT64 NOT NULL, d_ts UINT64 NOT NULL, attack_id UINT64) TYPE File;
+CREATE SINK fdViolations(start UINT64 NOT NULL, end UINT64 NOT NULL, source_ip VARSIZED NOT NULL, country VARSIZED NOT NULL, c2 VARSIZED NOT NULL) TYPE File;
+CREATE SINK damagePerCountry(start UINT64 NOT NULL, end UINT64 NOT NULL, w_start UINT64 NOT NULL, country VARSIZED NOT NULL, damage UINT64) TYPE File;
+CREATE SINK alarms(start UINT64 NOT NULL, end UINT64 NOT NULL, w_start UINT64 NOT NULL, country VARSIZED NOT NULL, damage UINT64) TYPE File;
+
+# C1: PK on attacks (attack_id twice in a window), sliding 10 s / 5 s
+SELECT * FROM (
+  SELECT start, end, attack_id, COUNT(*) AS n
+  FROM attacks GROUP BY (attack_id) WINDOW SLIDING(ts, size 10 sec, advance by 5 sec))
+WHERE n > 1
+INTO pkAttacks;
+----
+0,10000,1,2
+
+# C2: PK on reports (one report per attack, so d_attack_id is the key), sliding 20 s / 5 s
+SELECT * FROM (
+  SELECT start, end, d_attack_id, COUNT(*) AS n
+  FROM damage GROUP BY (d_attack_id) WINDOW SLIDING(d_ts, size 20 sec, advance by 5 sec))
+WHERE n > 1
+INTO pkReports;
+----
+0,20000,2,2
+
+# C3: FK report -> attack (report without its attack in the window), sliding 10 s / 5 s
+SELECT * FROM (
+  SELECT start, end, d_attack_id, d_ts, attack_id
+  FROM (SELECT * FROM attacks) RIGHT OUTER JOIN (SELECT * FROM damage)
+  ON (attack_id = d_attack_id)
+  WINDOW SLIDING (ts, d_ts, size 10 sec, advance by 5 sec))
+WHERE attack_id IS NULL OR d_attack_id = 0   -- OR-term only blocks NES predicate pushdown (bug fixed upstream in 8766e97b2c)
+INTO fkViolations;
+----
+5000,15000,3,11000,NULL
+10000,20000,3,11000,NULL
+
+# C4: FD source_ip -> country (same IP, different country in a window), sliding 10 s / 5 s
+SELECT start, end, source_ip, country, c2
+FROM (SELECT * FROM attacks) INNER JOIN (SELECT source_ip AS ip2, country AS c2, ts AS ts2 FROM attacks)
+ON (source_ip = ip2 AND country != c2)
+WINDOW SLIDING (ts, ts2, size 10 sec, advance by 5 sec)
+INTO fdViolations;
+----
+0,10000,10.0.0.7,IT,FR
+0,10000,10.0.0.7,FR,IT
+5000,15000,10.0.0.7,IT,FR
+5000,15000,10.0.0.7,FR,IT
+
+
+# QA (analytical): damage per country on the join
+SELECT start, end, w_start, country, SUM(d_amount) AS damage
+FROM (SELECT start AS w_start, country, d_amount
+      FROM (SELECT * FROM attacks) LEFT OUTER JOIN (SELECT * FROM damage)
+      ON (attack_id = d_attack_id)
+      WINDOW SLIDING (ts, d_ts, size 10 sec, advance by 5 sec))
+GROUP BY (w_start, country) WINDOW TUMBLING(w_start, size 5 sec)
+INTO damagePerCountry;
+----
+0,5000,0,FR,160
+0,5000,0,DE,60
+0,5000,0,IT,70
+5000,10000,5000,FR,40
+5000,10000,5000,DE,10
+5000,10000,5000,IT,70
+10000,15000,10000,DE,10
+
+# QB (business logic): alarms. NES raises FR (false). Correct would be DE and IT.
+SELECT * FROM (
+  SELECT start, end, w_start, country, SUM(d_amount) AS damage
+  FROM (SELECT start AS w_start, country, d_amount
+        FROM (SELECT * FROM attacks) LEFT OUTER JOIN (SELECT * FROM damage)
+        ON (attack_id = d_attack_id)
+        WINDOW SLIDING (ts, d_ts, size 10 sec, advance by 5 sec))
+  GROUP BY (w_start, country) WINDOW TUMBLING(w_start, size 5 sec))
+WHERE damage > 100
+INTO alarms;
+----
+0,5000,0,FR,160
