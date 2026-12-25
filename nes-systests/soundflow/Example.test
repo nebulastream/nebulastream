@@ -77,7 +77,7 @@ SELECT * FROM (
   FROM (SELECT * FROM attacks) RIGHT OUTER JOIN (SELECT * FROM damage)
   ON (attack_id = d_attack_id)
   WINDOW SLIDING (ts, d_ts, size 10 sec, advance by 5 sec))
-WHERE attack_id IS NULL OR d_attack_id = 0   -- OR-term only blocks NES predicate pushdown (bug fixed upstream in 8766e97b2c)
+WHERE attack_id IS NULL
 INTO fkViolations;
 ----
 5000,15000,3,11000,NULL
