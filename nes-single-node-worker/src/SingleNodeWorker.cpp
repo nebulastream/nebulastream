@@ -47,6 +47,7 @@
 #include <QueryEngine.hpp>
 #include <QueryStatus.hpp>
 #include <SingleNodeWorkerConfiguration.hpp>
+#include <StopRequestType.hpp>
 #include <WorkerStatus.hpp>
 #include <scope_guard.hpp>
 
@@ -157,7 +158,7 @@ std::expected<void, Exception> SingleNodeWorker::stopQuery(QueryId queryId) noex
         PRECONDITION(queryId != INVALID_QUERY_ID, "QueryId must be not invalid!");
         NES_INFO("Stop {}", queryId);
         listener->onEvent(StopQuerySystemEvent{queryId});
-        queryEngine->stop(queryId);
+        queryEngine->stop(queryId, StopRequestType::Graceful);
         return {};
     }
     CPPTRACE_CATCH(...)

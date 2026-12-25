@@ -51,6 +51,10 @@ void RunningQueryPlanNode::RunningQueryPlanNodeDeleter::operator()(RunningQueryP
 {
     std::unique_ptr<RunningQueryPlanNode> node(ptr);
     ENGINE_LOG_DEBUG("Node {} will be deleted", node->id);
+    if (ptr->isHardStopped())
+    {
+        ptr->requiresTermination = false;
+    }
     if (ptr->requiresTermination)
     {
         emitter.emitPipelineStop(
@@ -89,7 +93,8 @@ std::shared_ptr<RunningQueryPlanNode> RunningQueryPlanNode::create(
     std::shared_ptr<const BackpressureManager> backpressure,
     std::function<void(Exception)> unregisterWithError,
     CallbackRef planRef,
-    CallbackRef setupCallback)
+    CallbackRef setupCallback,
+    std::shared_ptr<const std::atomic_bool> hardStopped)
 {
     auto node = std::shared_ptr<RunningQueryPlanNode>(
         new RunningQueryPlanNode(
@@ -98,7 +103,8 @@ std::shared_ptr<RunningQueryPlanNode> RunningQueryPlanNode::create(
             std::move(stage),
             std::move(backpressure),
             std::move(unregisterWithError),
-            std::move(planRef)),
+            std::move(planRef),
+            std::move(hardStopped)),
         RunningQueryPlanNodeDeleter{.emitter = emitter, .queryId = queryId});
     node->queryId = queryId;
     emitter.emitPipelineStart(
@@ -140,6 +146,7 @@ std::
         std::function<void(Exception)> unregisterWithError,
         const CallbackRef& terminationCallbackRef,
         const CallbackRef& pipelineSetupCallbackRef,
+        const std::shared_ptr<const std::atomic_bool>& hardStopped,
         WorkEmitter& emitter)
 {
     std::vector<std::pair<std::unique_ptr<SourceHandle>, std::vector<std::shared_ptr<RunningQueryPlanNode>>>> sources;
@@ -166,7 +173,8 @@ std::
             queryPlan.backpressure,
             unregisterWithError,
             terminationCallbackRef,
-            pipelineSetupCallbackRef);
+            pipelineSetupCallbackRef,
+            hardStopped);
         pipelines.emplace_back(node);
         cache[pipeline] = std::move(node);
         return cache[pipeline];
@@ -221,6 +229,7 @@ std::pair<std::unique_ptr<RunningQueryPlan>, CallbackRef> RunningQueryPlan::star
         },
         terminationCallbackRef,
         pipelineSetupCallbackRef,
+        runningPlan->hardStopped,
         emitter);
     internal.pipelines = std::move(pipelines);
 
@@ -282,7 +291,7 @@ std::pair<std::unique_ptr<RunningQueryPlan>, CallbackRef> RunningQueryPlan::star
                             std::move(successors),
                             [&emitter, queryId](std::vector<std::shared_ptr<RunningQueryPlanNode>>&& successors)
                             {
-                                /// On source unregistration all successor pipelines are soft stopped.
+                                /// On source unregistration all successor pipelines are stopped gracefully.
                                 ENGINE_LOG_INFO("Source unregistered, emitting pending pipeline stops");
                                 for (auto& successor : successors)
                                 {
@@ -304,9 +313,13 @@ std::pair<std::unique_ptr<RunningQueryPlan>, CallbackRef> RunningQueryPlan::star
 }
 
 std::pair<std::unique_ptr<StoppingQueryPlan>, absl::AnyInvocable<void()>>
-RunningQueryPlan::stop(std::unique_ptr<RunningQueryPlan> runningQueryPlan)
+RunningQueryPlan::stop(std::unique_ptr<RunningQueryPlan> runningQueryPlan, StopRequestType type)
 {
-    ENGINE_LOG_DEBUG("Soft Stopping Query Plan");
+    ENGINE_LOG_DEBUG("Stopping Query Plan ({})", type == StopRequestType::HardStop ? "hard stop" : "graceful");
+    if (type == StopRequestType::HardStop)
+    {
+        runningQueryPlan->hardStopped->store(true);
+    }
 
     auto lock = runningQueryPlan->internal.lock();
     auto& internal = *lock;
@@ -314,7 +327,7 @@ RunningQueryPlan::stop(std::unique_ptr<RunningQueryPlan> runningQueryPlan)
 
     return {
         std::make_unique<StoppingQueryPlan>(
-            std::move(internal.qep), std::move(internal.listeners), std::move(internal.allPipelinesExpired)),
+            std::move(internal.qep), std::move(internal.listeners), std::move(internal.allPipelinesExpired), runningQueryPlan->hardStopped),
         [callbackOwner = std::move(internal.allPipelinesStarted),
          pipelines = std::move(internal.pipelines),
          sources = std::move(internal.sources),

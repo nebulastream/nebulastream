@@ -28,6 +28,7 @@
 #include <cpptrace/from_current.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutableQueryPlan.hpp>
+#include <StopRequestType.hpp>
 
 namespace NES
 {
@@ -178,8 +179,9 @@ struct FailSourceTask : BaseTask
 
 struct StopQueryTask : BaseTask
 {
-    StopQueryTask(QueryId queryId, std::weak_ptr<QueryCatalog> catalog, TaskCallback callback);
+    StopQueryTask(QueryId queryId, StopRequestType type, std::weak_ptr<QueryCatalog> catalog, TaskCallback callback);
 
+    StopRequestType type = StopRequestType::Graceful;
     std::weak_ptr<QueryCatalog> catalog;
 };
 
@@ -216,8 +218,13 @@ void completeTask(Task& task);
 
 void failTask(Task& task, Exception exception);
 
+/// Locks the pipeline of a task that only holds a weak reference, so the pipeline stays alive while the task executes
+/// and through failure/completion handling without adding a strong reference to queued tasks.
+std::shared_ptr<RunningQueryPlanNode> lockTaskPipeline(const Task& task);
+
 void handleTask(const auto& handler, Task task)
 {
+    [[maybe_unused]] const auto executingPipeline = lockTaskPipeline(task);
     cpptrace::try_catch(
         [&]
         {

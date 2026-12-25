@@ -28,6 +28,7 @@
 #include <ExecutableQueryPlan.hpp>
 #include <Interfaces.hpp>
 #include <RunningSource.hpp>
+#include <StopRequestType.hpp>
 
 namespace NES
 {
@@ -62,7 +63,8 @@ struct RunningQueryPlanNode
         std::shared_ptr<const BackpressureManager> backpressure,
         std::function<void(Exception)> unregisterWithError,
         CallbackRef planRef,
-        CallbackRef setupCallback);
+        CallbackRef setupCallback,
+        std::shared_ptr<const std::atomic_bool> hardStopped = nullptr);
 
 
     ~RunningQueryPlanNode();
@@ -73,17 +75,22 @@ struct RunningQueryPlanNode
         std::unique_ptr<ExecutablePipelineStage> stage,
         std::shared_ptr<const BackpressureManager> backpressure,
         std::function<void(Exception)> unregisterWithError,
-        CallbackRef planRef)
+        CallbackRef planRef,
+        std::shared_ptr<const std::atomic_bool> hardStopped)
         : id(id)
+        , planRef(std::move(planRef))
         , successors(std::move(successors))
         , stage(std::move(stage))
         , backpressure(std::move(backpressure))
         , unregisterWithError(std::move(unregisterWithError))
-        , planRef(std::move(planRef))
+        , hardStopped(std::move(hardStopped))
     {
     }
 
     void fail(Exception exception) const;
+
+    /// A hard stop of the query drops the pipeline's tasks and skips its stop, as does a failure or a shutdown during a graceful stop.
+    [[nodiscard]] bool isHardStopped() const { return hardStopped && hardStopped->load(); }
 
     PipelineId id;
     /// The query of the pipeline, which its work tasks do not hold themselves, see WorkTask
@@ -91,6 +98,9 @@ struct RunningQueryPlanNode
 
     std::atomic_bool requiresTermination = false;
     std::atomic<ssize_t> pendingTasks = 0;
+    /// Declared before `successors` and `stage` so C++ destroys the stage and downstream nodes before releasing `planRef`
+    /// and reporting the query as stopped.
+    CallbackRef planRef;
     std::vector<std::shared_ptr<RunningQueryPlanNode>> successors;
     std::unique_ptr<ExecutablePipelineStage> stage;
     /// Shared, as a start task can still run while the running query plan is destroyed, before the sources release the node.
@@ -98,7 +108,7 @@ struct RunningQueryPlanNode
     std::shared_ptr<const BackpressureManager> backpressure;
 
     std::function<void(Exception)> unregisterWithError;
-    CallbackRef planRef;
+    std::shared_ptr<const std::atomic_bool> hardStopped;
 };
 
 struct QueryLifetimeListener
@@ -113,9 +123,31 @@ struct StoppingQueryPlan
 {
     static std::unique_ptr<ExecutableQueryPlan> dispose(std::unique_ptr<StoppingQueryPlan> stoppingQueryPlan);
 
+    /// The plan is already stopping gracefully, so only a hard stop changes it.
+    /// A hard stop ends the graceful stop, e.g. one that waits for a lost receiver.
+    void requestStop(StopRequestType type) const
+    {
+        if (type == StopRequestType::HardStop)
+        {
+            hardStopped->store(true);
+        }
+    }
+
+    /// A failure or a shutdown destroys the plan while its graceful stop still runs, and the query then has no pipeline left to stop.
+    /// The graceful stop has released the pipelines, so this flag is the only way to reach them.
+    /// At the end of a graceful stop no pipeline is left, so the flag has no effect.
+    ~StoppingQueryPlan()
+    {
+        if (hardStopped)
+        {
+            hardStopped->store(true);
+        }
+    }
+
     std::unique_ptr<ExecutableQueryPlan> plan;
     std::vector<std::shared_ptr<QueryLifetimeListener>> listeners;
     CallbackOwner allPipelinesExpired;
+    std::shared_ptr<std::atomic_bool> hardStopped;
 };
 
 /// It is possible to attach callbacks to the RunningQueryPlan
@@ -133,11 +165,12 @@ struct RunningQueryPlan final
         std::shared_ptr<QueryLifetimeListener>);
 
     /// Stopping a RunningQueryPlan will return:
-    /// The stopped query plan which keeps the pipelines alive until the soft stop was propagated.
-    /// The callback to initialize the soft stop, by destroying sources. This callback must be called outside the AtomicState transition,
+    /// The stopped query plan which keeps the pipelines alive until the graceful stop was propagated.
+    /// The callback to initialize the graceful stop, by destroying sources. This callback must be called outside the AtomicState transition,
     /// otherwise destroying the sources (if stop fails) or their successor pipelines might try to acquire the AtomicState lock again, causing a deadlock.
+    /// A hard stop takes effect before the callback destroys the sources, so no pipeline stop that they trigger runs.
     static std::pair<std::unique_ptr<StoppingQueryPlan>, absl::AnyInvocable<void()>>
-    stop(std::unique_ptr<RunningQueryPlan> runningQueryPlan);
+    stop(std::unique_ptr<RunningQueryPlan> runningQueryPlan, StopRequestType type);
 
     /// Disposing a RunningQueryPlan will:
     /// 1. Not notify any listeners. `onDestruction` will not be called.
@@ -188,6 +221,8 @@ private:
     };
 
     folly::Synchronized<Internal, std::recursive_mutex> internal;
+    /// Shared with the pipelines of the plan.
+    const std::shared_ptr<std::atomic_bool> hardStopped = std::make_shared<std::atomic_bool>(false);
 
     explicit RunningQueryPlan(CallbackOwner allPipelinesExpired, CallbackOwner pipelineSetupDone)
         : internal(Internal(
