@@ -24,8 +24,17 @@ request made from a PR also receives a result comment.
   repository. Select the harness suite by name, or supply raw workload JSON
   for an ad hoc request.
 - Repository members and collaborators with write access can comment
-  `/benchmark` on an open PR with a source branch in this repository. By
-  default the request uses the harness's `nightly` suite.
+  `/benchmark` on an open same-repository PR targeting `main`. Every PR request
+  compares the pinned head with saved results from the latest scheduled Nightly
+  within 36 hours. Only the PR runs on fat2. The listener reports back on the PR.
+  Use `/benchmark [latency|mst] [workload]` to narrow the selection.
+  With no arguments, all nine latency stages run before MST for `nexmark-q1`,
+  `nexmark-q2`, `nexmark-q5` and `ysb-filter`. For example,
+  `/benchmark latency nexmark-q1` runs only Q1 latency and
+  `/benchmark nexmark-q1` runs both Q1 measurements. Missing baseline stages
+  are skipped. Deploy the updated report workflow and listener before enabling
+  PR requests, and collect a scheduled Nightly with MST to establish the first
+  throughput baseline.
 - Set `NIGHTLY_STREAMING_BENCHMARKS_ENABLED` to `true` to submit the harness's
   `nightly` suite from scheduled NES Nightly. Manual dispatch of **NES Nightly**
   can also request it. Suite definitions live in the harness, where the
