@@ -30,6 +30,7 @@
 #include <Iterators/BFSIterator.hpp>
 #include <Operators/LogicalOperator.hpp>
 #include <Operators/LogicalOperatorFwd.hpp>
+#include <Operators/StreamTableJoinLogicalOperator.hpp>
 #include <Operators/Windows/JoinLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
 #include <Rules/Barriers/FixedPlanStructureBarrier.hpp>
@@ -111,6 +112,10 @@ decideJoinTypes(const LogicalOperator& logicalOperator, const std::vector<Logica
                     logicalOperator);
             }
         }
+    }
+    else if (logicalOperator.tryGetAs<StreamTableJoinLogicalOperator>())
+    {
+        tryInsert(traitSet, JoinImplementationTypeTrait{JoinImplementation::NESTED_LOOP_JOIN});
     }
     else
     {

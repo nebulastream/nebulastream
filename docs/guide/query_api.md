@@ -590,15 +590,14 @@ UNION (SELECT user_id, action, timestamp FROM mobile_events) INTO sink
 
 ### Stateful/Windowed Operators
 
-| Operator    | Description                                         |
-|-------------|-----------------------------------------------------|
-| Aggregation | Accumulate windows of a single stream               |
-| Join        | Combine two streams in windows based on a predicate |
+| Operator     | Description                                    |
+|--------------|------------------------------------------------|
+| Aggregation  | Aggregate rows within a window                 |
+| `JOIN`       | Match rows from two streams within a window    |
+| `JOIN TABLE` | Match stream rows against a bounded table      |
 
 Stateful operators require more context than a single tuple to produce an output.
-In batch systems, these operations would require all input data to be seen before emitting results.
-This is not feasible in stream processing systems that deal with unbounded datasets.
-Therefore, we chunk the stream up into **windows**.
+For aggregations and stream-stream joins, **windows** determine which tuples are processed together.
 
 #### Window Types
 
@@ -678,6 +677,8 @@ HAVING MAX(price) > 100.0 AND COUNT(*) >= 10 INTO sink
 
 #### Join
 
+##### Stream-stream join
+
 Joins combine tuples from two input streams based on a condition within a window.
 Only tuples that satisfy the join predicate are included in the output.
 
@@ -693,6 +694,28 @@ WINDOW SLIDING(ts, SIZE 30 SEC, ADVANCE BY 5 SEC) INTO sink
 ```
 
 💡 Currently, the timestamp field is required to have the same name in both input streams.
+
+##### Stream-table join
+
+`JOIN TABLE` joins two streams without a window, treating the bounded stream on the right as a table.
+The join starts matching tuples once all physical sources on the right have reached end-of-stream.
+Each of those sources must declare `BOUNDED`.
+`UNKNOWN` means the source makes no guarantee that it will reach end-of-stream on its own.
+NebulaStream rejects the query if any physical source on the right is `UNKNOWN`.
+
+```sql
+CREATE LOGICAL SOURCE lookup(lookup_key UINT64 NOT NULL, lookup_value UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR lookup TYPE File SET(
+  'localhost:8080' AS "SOURCE"."HOST",
+  'lookup.csv' AS FILE_SOURCE.FILE_PATH,
+  'CSV' AS INPUT_FORMATTER."TYPE",
+  'BOUNDED' AS "SOURCE".BOUNDEDNESS
+);
+
+SELECT * FROM (SELECT * FROM events)
+JOIN TABLE (SELECT * FROM lookup) ON event_key = lookup_key
+INTO eos_result;
+```
 
 ### Table-Valued Functions
 

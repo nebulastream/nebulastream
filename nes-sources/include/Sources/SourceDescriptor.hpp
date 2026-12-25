@@ -40,6 +40,7 @@
 #include <Util/Logger/Logger.hpp>
 #include <Util/PlanRenderer.hpp>
 #include <Util/ReflectionFwd.hpp>
+#include <Util/Strings.hpp>
 #include <Util/Variant.hpp>
 #include <fmt/core.h>
 #include <folly/hash/Hash.h>
@@ -49,6 +50,13 @@
 namespace NES
 {
 class OperatorSerializationUtil;
+
+enum class SourceBoundedness : uint8_t
+{
+    /// JOIN TABLE waits for end-of-stream and assumes a bounded source emits it in finite time.
+    Bounded,
+    Unknown,
+};
 
 class PluginSourceConfiguration
 {
@@ -88,6 +96,7 @@ public:
     friend std::ostream& operator<<(std::ostream& out, const SourceDescriptor& descriptor);
 
     [[nodiscard]] const Identifier& getSourceType() const;
+    [[nodiscard]] SourceBoundedness getBoundedness() const;
     [[nodiscard]] const Identifier& getInputFormatType() const;
     [[nodiscard]] InputFormatterDescriptor getInputFormatterDescriptor() const;
 
@@ -115,6 +124,7 @@ private:
     Schema<UnqualifiedUnboundField, Ordered> schema;
     Host host;
     std::optional<size_t> maxInflightBuffers;
+    SourceBoundedness boundedness;
     PluginSourceConfiguration pluginSourceConfig;
     InputFormatterDescriptor inputFormatterDescriptor;
 
@@ -126,6 +136,7 @@ private:
         Schema<UnqualifiedUnboundField, Ordered> schema,
         Host host,
         std::optional<size_t> maxInflightBuffers,
+        SourceBoundedness boundedness,
         PluginSourceConfiguration pluginData,
         InputFormatterDescriptor inputFormatterDescriptor,
         std::optional<Identifier> logicalSourceName);
@@ -176,8 +187,33 @@ public:
         }};
     /// Optional: attached workers pass the host out of band (e.g. as a catalog argument).
 
+    /// NOLINTNEXTLINE(bugprone-throwing-static-initialization)
+    static inline const ConfigField<SourceBoundedness> BOUNDEDNESS{
+        Identifier::parse("BOUNDEDNESS"),
+        "UNKNOWN makes no termination guarantee; BOUNDED declares that the input reaches end-of-stream on its own.",
+        [](const ConfigLiteral& literal)
+        {
+            return tryGetOr<std::string>(literal, expectedType<std::string>())
+                .and_then(
+                    [](const std::string& value) -> std::expected<SourceBoundedness, Exception>
+                    {
+                        const auto normalized = toUpperCase(value);
+                        if (normalized == "UNKNOWN")
+                        {
+                            return SourceBoundedness::Unknown;
+                        }
+                        if (normalized == "BOUNDED")
+                        {
+                            return SourceBoundedness::Bounded;
+                        }
+                        return std::unexpected{InvalidConfigParameter("SOURCE.BOUNDEDNESS must be UNKNOWN or BOUNDED, got '{}'", value)};
+                    });
+        },
+        SourceBoundedness::Unknown,
+        "UNKNOWN"};
+
     /// NOLINTNEXTLINE(bugprone-throwing-static-initialization) - process aborts anyway if config schema setup throws at startup
-    static inline auto configSchema = createConfigSchema(Identifier::parse("SOURCE"), MAX_INFLIGHT_BUFFERS, HOST, SCHEMA);
+    static inline auto configSchema = createConfigSchema(Identifier::parse("SOURCE"), MAX_INFLIGHT_BUFFERS, HOST, SCHEMA, BOUNDEDNESS);
 };
 
 template <>
@@ -229,6 +265,7 @@ struct ReflectedSourceDescriptor
     Schema<UnqualifiedUnboundField, Ordered> schema;
     Host host;
     std::optional<size_t> maxInflightBuffers;
+    SourceBoundedness boundedness;
     PluginSourceConfiguration pluginSourceConfig;
     InputFormatterDescriptor inputFormatterDescriptor;
 

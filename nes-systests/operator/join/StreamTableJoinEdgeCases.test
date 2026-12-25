@@ -1,0 +1,76 @@
+# name: operator/join/StreamTableJoinEdgeCases.test
+# description: Check inner stream-table joins with NULL keys and empty inputs
+# groups: [Join, StreamTableJoin, NullHandling]
+
+GlobalConfiguration worker.query_engine.number_of_worker_threads: [1, 4]
+
+CREATE LOGICAL SOURCE events(event_id UINT64 NOT NULL, event_key UINT64, event_ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR events TYPE File;
+ATTACH INLINE
+1,7,1
+2,,5
+3,8,15
+4,9,25
+
+CREATE LOGICAL SOURCE lookup(lookup_key UINT64, lookup_value UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR lookup TYPE File SET('BOUNDED' AS "SOURCE".BOUNDEDNESS);
+ATTACH INLINE
+7,100
+,999
+8,50
+8,60
+
+CREATE LOGICAL SOURCE empty_lookup(lookup_key UINT64, lookup_value UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR empty_lookup TYPE File SET('BOUNDED' AS "SOURCE".BOUNDEDNESS);
+ATTACH INLINE
+
+CREATE LOGICAL SOURCE empty_events(event_id UINT64 NOT NULL, event_key UINT64);
+CREATE PHYSICAL SOURCE FOR empty_events TYPE File;
+ATTACH INLINE
+
+SELECT event_id, event_key, lookup_key, lookup_value
+FROM (SELECT * FROM events)
+INNER JOIN TABLE (SELECT * FROM lookup) ON event_key = lookup_key
+INTO File();
+----
+1 7 7 100
+3 8 8 50
+3 8 8 60
+
+SELECT event_id, event_key, lookup_key, lookup_value
+FROM (SELECT * FROM events)
+INNER JOIN TABLE (SELECT * FROM lookup) ON event_key = lookup_key OR lookup_value > UINT64(500)
+INTO File();
+----
+1 7 7 100
+3 8 8 50
+3 8 8 60
+1 7 NULL 999
+2 NULL NULL 999
+3 8 NULL 999
+4 9 NULL 999
+
+SELECT event_id
+FROM (SELECT * FROM events)
+INNER JOIN TABLE (SELECT * FROM lookup WHERE lookup_value > UINT64(5000)) ON event_key = lookup_key
+INTO File();
+----
+
+SELECT event_id
+FROM (SELECT * FROM events)
+INNER JOIN TABLE (SELECT * FROM empty_lookup) ON event_key = lookup_key
+INTO File();
+----
+
+SELECT COUNT(*) AS cnt
+FROM (SELECT * FROM events)
+INNER JOIN TABLE (SELECT * FROM empty_lookup) ON event_key = lookup_key
+WINDOW TUMBLING(event_ts, SIZE 10 MS)
+INTO File();
+----
+
+SELECT event_id
+FROM (SELECT * FROM empty_events)
+INNER JOIN TABLE (SELECT * FROM lookup) ON event_key = lookup_key
+INTO File();
+----

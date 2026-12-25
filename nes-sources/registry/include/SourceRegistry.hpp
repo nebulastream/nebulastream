@@ -18,6 +18,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 
 #include <Sources/Source.hpp>
 #include <Sources/SourceDescriptor.hpp>

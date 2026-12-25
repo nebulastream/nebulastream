@@ -14,6 +14,7 @@
 
 #include <array>
 #include <cstdint>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -36,9 +37,11 @@
 #include <Operators/SelectionLogicalOperator.hpp>
 #include <Operators/Sinks/SinkLogicalOperator.hpp>
 #include <Operators/Sources/SourceDescriptorLogicalOperator.hpp>
+#include <Operators/StreamTableJoinLogicalOperator.hpp>
 #include <Operators/UnionLogicalOperator.hpp>
 #include <Operators/Windows/JoinLogicalOperator.hpp>
 #include <Plans/LogicalPlan.hpp>
+#include <Schema/Binder.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Serialization/QueryPlanSerializationUtil.hpp>
@@ -308,6 +311,32 @@ TEST_F(JoinLogicalOperatorTest, ReflectionRoundTripPreservesOuterJoinTypes)
         EXPECT_EQ(joins[0]->getJoinType(), joinType);
         EXPECT_NE(joins[0]->getJoinType(), JoinLogicalOperator::JoinType::INNER_JOIN);
     }
+}
+
+TEST_F(JoinLogicalOperatorTest, ReflectionRoundTripPreservesStreamTableJoinInputs)
+{
+    const auto stream = makeSource("stream", createLeftSchema());
+    const auto table = makeSource("lookup", createRightSchema());
+    const auto join = StreamTableJoinLogicalOperator::create(
+        std::array<LogicalOperator, 2>{stream, table},
+        EqualsLogicalFunction{
+            FieldAccessLogicalFunction{stream->getOutputSchema().getFieldByName(Identifier::parse("left_id")).value()},
+            FieldAccessLogicalFunction{table->getOutputSchema().getFieldByName(Identifier::parse("right_id")).value()}});
+    const auto schema = unbind(join->getOutputSchema()) | std::ranges::to<Schema<UnqualifiedUnboundField, Ordered>>();
+    const auto sink = SinkLogicalOperator::create(join, createSinkDescriptor(Identifier::parse("test_sink"), schema));
+    const LogicalPlan plan{QueryId{1}, {sink}};
+
+    const auto restored = QueryPlanSerializationUtil::deserializeQueryPlan(QueryPlanSerializationUtil::serializeQueryPlan(plan));
+    const auto joins = getOperatorByType<StreamTableJoinLogicalOperator>(restored);
+    ASSERT_EQ(joins.size(), 1U);
+    const auto& restoredJoin = joins.front();
+    EXPECT_EQ(*restoredJoin, *join);
+    EXPECT_EQ(restoredJoin->getStreamChild().getId(), stream.getId());
+    EXPECT_EQ(restoredJoin->getTableChild().getId(), table.getId());
+    const auto keys = restoredJoin->getJoinFunction().getChildren();
+    ASSERT_EQ(keys.size(), 2U);
+    EXPECT_EQ(keys.front().getAs<FieldAccessLogicalFunction>()->getField().getProducedBy(), restoredJoin->getStreamChild());
+    EXPECT_EQ(keys.back().getAs<FieldAccessLogicalFunction>()->getField().getProducedBy(), restoredJoin->getTableChild());
 }
 
 TEST_F(JoinLogicalOperatorTest, ReflectionRoundTripPreservesSharedOperatorAndFieldProducerIdentity)
