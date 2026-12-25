@@ -21,7 +21,7 @@ use crate::source::logical::{self, CreateLogicalSource, DropLogicalSource, GetLo
 use crate::source::physical::{self, CreatePhysicalSource, DropPhysicalSource, GetPhysicalSource};
 use crate::worker::{self, CreateWorker, DropWorker, GetWorker, GetWorkerVersion, WorkerVersion};
 use anyhow::Result;
-use sea_orm::ConnectionTrait;
+use sea_orm::DatabaseTransaction;
 use std::time::Duration;
 
 #[derive(Debug)]
@@ -131,44 +131,44 @@ impl ParsedStatement {
         Ok(response)
     }
 
-    /// Runs the statement on the given connection without opening a separate transaction.
-    pub async fn execute_on(self, conn: &impl ConnectionTrait) -> Result<StatementResult> {
+    /// Roll back the caller's transaction on error because a statement can fail after its first write.
+    pub async fn execute_on(self, txn: &DatabaseTransaction) -> Result<StatementResult> {
         Ok(match self {
-            Self::CreateWorker(stmt) => StatementResult::CreatedWorker(stmt.execute(conn).await?),
-            Self::GetWorker(stmt) => StatementResult::Workers(stmt.execute(conn).await?),
+            Self::CreateWorker(stmt) => StatementResult::CreatedWorker(stmt.execute(txn).await?),
+            Self::GetWorker(stmt) => StatementResult::Workers(stmt.execute(txn).await?),
             Self::GetWorkerVersion(_) => {
                 anyhow::bail!("the catalog cannot serve a worker version request")
             }
-            Self::DropWorker(drop) => StatementResult::DroppedWorker(drop.execute(conn).await?),
-            Self::CreateQuery(create) => StatementResult::CreatedQuery(create.execute(conn).await?),
+            Self::DropWorker(drop) => StatementResult::DroppedWorker(drop.execute(txn).await?),
+            Self::CreateQuery(create) => StatementResult::CreatedQuery(create.execute(txn).await?),
             Self::ExplainQuery { explanation } => StatementResult::ExplainedQuery(explanation),
-            Self::GetQuery(get) => StatementResult::Queries(get.execute(conn).await?),
-            Self::StopQuery(stop) => StatementResult::StoppedQueries(stop.execute(conn).await?),
-            Self::DropQuery(drop) => StatementResult::DroppedQueries(drop.execute(conn).await?),
+            Self::GetQuery(get) => StatementResult::Queries(get.execute(txn).await?),
+            Self::StopQuery(stop) => StatementResult::StoppedQueries(stop.execute(txn).await?),
+            Self::DropQuery(drop) => StatementResult::DroppedQueries(drop.execute(txn).await?),
             Self::CreateLogicalSource(create) => {
-                StatementResult::CreatedLogicalSource(create.execute(conn).await?)
+                StatementResult::CreatedLogicalSource(create.execute(txn).await?)
             }
-            Self::GetLogicalSource(get) => StatementResult::LogicalSource(get.execute(conn).await?),
+            Self::GetLogicalSource(get) => StatementResult::LogicalSource(get.execute(txn).await?),
             Self::DropLogicalSource(drop) => {
-                StatementResult::DroppedLogicalSources(drop.execute(conn).await?)
+                StatementResult::DroppedLogicalSources(drop.execute(txn).await?)
             }
             Self::CreatePhysicalSource(create) => {
-                StatementResult::CreatedPhysicalSource(create.execute(conn).await?)
+                StatementResult::CreatedPhysicalSource(create.execute(txn).await?)
             }
             Self::GetPhysicalSource(get) => {
-                StatementResult::PhysicalSources(get.execute(conn).await?)
+                StatementResult::PhysicalSources(get.execute(txn).await?)
             }
             Self::DropPhysicalSource(drop) => {
-                StatementResult::DroppedPhysicalSources(drop.execute(conn).await?)
+                StatementResult::DroppedPhysicalSources(drop.execute(txn).await?)
             }
-            Self::CreateSink(create) => StatementResult::CreatedSink(create.execute(conn).await?),
-            Self::GetSink(get) => StatementResult::Sinks(get.execute(conn).await?),
-            Self::DropSink(drop) => StatementResult::DroppedSinks(drop.execute(conn).await?),
+            Self::CreateSink(create) => StatementResult::CreatedSink(create.execute(txn).await?),
+            Self::GetSink(get) => StatementResult::Sinks(get.execute(txn).await?),
+            Self::DropSink(drop) => StatementResult::DroppedSinks(drop.execute(txn).await?),
             Self::CreateMlModel(create) => {
-                StatementResult::CreatedMlModel(create.execute(conn).await?)
+                StatementResult::CreatedMlModel(create.execute(txn).await?)
             }
-            Self::GetMlModel(get) => StatementResult::MlModels(get.execute(conn).await?),
-            Self::DropMlModel(drop) => StatementResult::DroppedMlModels(drop.execute(conn).await?),
+            Self::GetMlModel(get) => StatementResult::MlModels(get.execute(txn).await?),
+            Self::DropMlModel(drop) => StatementResult::DroppedMlModels(drop.execute(txn).await?),
         })
     }
 }

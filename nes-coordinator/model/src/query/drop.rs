@@ -13,16 +13,14 @@
 */
 
 use crate::Execute;
-use crate::query::{self, Column, Entity, GetQuery, StopQuery};
+use crate::query::{self, DesiredQueryState, GetQuery};
 use anyhow::Result;
-use sea_orm::sea_query::Expr;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter};
+use sea_orm::ConnectionTrait;
 use serde::Deserialize;
 
-/// Stops the matched queries and marks them dropped.
-/// The catalog deletes a dropped query, its fragments, and its owned sources and sinks once every fragment has terminated,
-/// in this transaction if that is already the case.
-/// The returned queries reflect their state at drop time.
+/// Releases each query's name immediately and requests a stop for its fragments.
+/// The catalog deletes the query, its fragments and its owned sources and sinks once all fragments terminate.
+/// The reply includes queries that the catalog deleted in this transaction.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct DropQuery {
@@ -44,16 +42,6 @@ impl DropQuery {
 impl Execute for DropQuery {
     type Response = Vec<query::Model>;
     async fn execute(&self, conn: &impl ConnectionTrait) -> Result<Vec<query::Model>> {
-        let mut stopped = StopQuery::all()
-            .with_filters(self.filters.clone())
-            .execute(conn)
-            .await?;
-        Entity::update_many()
-            .col_expr(Column::Dropped, Expr::value(true))
-            .filter(Column::Id.is_in(stopped.iter().map(|query| query.id)))
-            .exec(conn)
-            .await?;
-        stopped.iter_mut().for_each(|query| query.dropped = true);
-        Ok(stopped)
+        query::stop_or_drop(&self.filters, DesiredQueryState::Dropped, conn).await
     }
 }

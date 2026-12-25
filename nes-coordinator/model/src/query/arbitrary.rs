@@ -16,7 +16,7 @@ use super::query_fragment::{
     self, CreateQueryFragment, DesiredQueryFragmentState, QueryFragmentState,
 };
 use super::*;
-use crate::identifier::{QueryFragmentId, QueryId};
+use crate::identifier::{QueryFragmentId, QueryId, SinkId, SourceId};
 use crate::sink::{CreateAnonymousSink, CreateSink};
 use crate::source::logical::CreateLogicalSource;
 use crate::source::physical::{CreateAnonymousSource, CreatePhysicalSource};
@@ -29,6 +29,7 @@ use proptest::option;
 use proptest::prelude::*;
 use proptest::sample::{Index, select};
 use sea_orm::Iterable;
+use std::collections::BTreeSet;
 
 // The link mask of the topology generator has 32 bits.
 const MAX_WORKERS: usize = 32;
@@ -153,23 +154,30 @@ impl Arbitrary for Model {
             any::<String>(),
             vec(any::<u8>(), 0..8),
             select(QueryState::iter().collect::<Vec<_>>()),
+            select(DesiredQueryState::iter().collect::<Vec<_>>()),
             timestamp(),
             timestamp(),
-            any::<bool>(),
         )
             .prop_map(
-                |(id, name, sql, global_plan, state, start_timestamp, stop_timestamp, dropped)| {
-                    Self {
-                        id,
-                        name,
-                        sql,
-                        global_plan,
-                        state,
-                        start_timestamp,
-                        stop_timestamp,
-                        error: None,
-                        dropped,
-                    }
+                |(
+                    id,
+                    name,
+                    sql,
+                    global_plan,
+                    state,
+                    desired_state,
+                    start_timestamp,
+                    stop_timestamp,
+                )| Self {
+                    id,
+                    name,
+                    sql,
+                    global_plan,
+                    state,
+                    desired_state,
+                    start_timestamp,
+                    stop_timestamp,
+                    error: None,
                 },
             )
             .boxed()
@@ -233,7 +241,7 @@ impl Arbitrary for QueryWithFragments {
         )
             .prop_map(|(query, mut fragments)| {
                 fragments.iter_mut().for_each(|f| f.query_id = query.id);
-                Self { query, fragments }
+                Self::new(query, fragments)
             })
             .boxed()
     }
@@ -244,9 +252,27 @@ pub async fn setup_refs(db: &impl ConnectionTrait, req: &mut CreateQueryWithRefs
         w.execute(db).await.unwrap();
     }
     req.logical_source.execute(db).await.unwrap();
-    let shared = req.kind == ConnectorKind::Shared;
-    let internal = req.kind == ConnectorKind::Internal;
-    let mut source_ids = std::collections::BTreeSet::new();
+    (req.query.source_ids, req.query.sink_ids) = create_connectors(db, req, req.kind).await;
+}
+
+#[cfg(test)]
+impl CreateQueryWithRefs {
+    pub(crate) async fn refresh_owned_connectors(&mut self, db: &impl ConnectionTrait) {
+        if self.kind != ConnectorKind::Shared {
+            (self.query.source_ids, self.query.sink_ids) =
+                create_connectors(db, self, self.kind).await;
+        }
+    }
+}
+
+pub(super) async fn create_connectors(
+    db: &impl ConnectionTrait,
+    req: &CreateQueryWithRefs,
+    kind: ConnectorKind,
+) -> (BTreeSet<SourceId>, BTreeSet<SinkId>) {
+    let shared = kind == ConnectorKind::Shared;
+    let internal = kind == ConnectorKind::Internal;
+    let mut source_ids = BTreeSet::new();
     for host_addr in &req.source_hosts {
         let source = if shared {
             let source = CreatePhysicalSource {
@@ -290,6 +316,5 @@ pub async fn setup_refs(db: &impl ConnectionTrait, req: &mut CreateQueryWithRefs
         };
         sink.execute(db).await
     };
-    req.query.source_ids = source_ids;
-    req.query.sink_ids = std::collections::BTreeSet::from([sink.unwrap().id]);
+    (source_ids, BTreeSet::from([sink.unwrap().id]))
 }

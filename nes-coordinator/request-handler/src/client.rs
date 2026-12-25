@@ -160,7 +160,8 @@ impl fmt::Display for WaitTimeout {
 /// The catalog stores an unquoted name in upper case, so `demo` is `DEMO` in a reply and in the filters above.
 ///
 /// A `SELECT` without `CREATE QUERY` creates a query with a UUID as its name.
-/// `STOP QUERY` keeps the query in the catalog, and `DROP QUERY` deletes it once it has terminated.
+/// `STOP QUERY` keeps the query and its name.
+/// `DROP QUERY` frees the name immediately and deletes the query once all its fragments terminate.
 ///
 /// [`Statement::Watch`] has no SQL form.
 /// [`Statement::Parsed`] takes the typed form of a statement and skips the SQL planner.

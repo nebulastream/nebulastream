@@ -9,10 +9,62 @@ Other coordinator components use these types and operations instead of working w
 Catalog operations cover creating and retrieving entries.  
 Some drop operations delete matching entries immediately.  
 Dropping a query or worker instead records a desired lifecycle state that the controller reconciles asynchronously.  
-A dropped worker stays in the catalog.  
-A dropped query is deleted once all of its fragments have terminated.
-
+A dropped worker stays in the catalog, but the catalog rejects new placements on it as soon as removal begins.
 The model also defines the state changes available to workers and query fragments.
+
+## Query lifecycle
+
+The **desired state** records the user's intent.
+It starts at `Completed` so the query runs until its input ends.
+Both `STOP QUERY` and `DROP QUERY` request a stop for the fragments.
+`STOP QUERY` sets the desired state to `Stopped` and keeps the query and its name.
+`DROP QUERY` sets it to `Dropped`, releases the name immediately and deletes the query once all fragments terminate.
+A dropped query cannot restart.
+
+The catalog derives the **observed state** from the fragments.
+A query counts as terminated as soon as it reaches `Completed`, `Stopped` or `Failed`.
+When one fragment fails, the catalog marks the query as `Failed` and requests a stop for the remaining fragments.
+
+### When can the catalog replace a placement?
+
+A placement assigns fragments to workers and links the query to its sources and sinks.
+The catalog can replace it only when every old fragment has terminated and the query's desired state is `Completed`.
+
+For example, query 7 has two fragments on different workers.
+The user stops the query after the first fragment fails.
+
+| Event                        | Fragment 11 | Fragment 12 | Observed state of query 7 | Desired state of query 7 |
+|------------------------------|-------------|-------------|---------------------------|--------------------------|
+| Both fragments are running   | `Running`   | `Running`   | `Running`                 | `Completed`              |
+| Fragment 11 fails            | `Failed`    | `Running`   | `Failed`                  | `Completed`              |
+| `STOP QUERY WHERE ID = 7`    | `Failed`    | `Running`   | `Failed`                  | `Stopped`                |
+| Fragment 12 stops            | `Failed`    | `Stopped`   | `Failed`                  | `Stopped`                |
+
+Without the user's stop, the catalog could accept a new placement as soon as fragment 12 stops.
+With the stop, automatic redeployment must skip query 7.
+An explicit restart must set the desired state back to `Completed` and replace the placement in one transaction.
+If the new placement fails, a rollback preserves the user's stop.
+
+### What changes on replacement?
+
+The [catalog operation](src/query/placement.rs) has no SQL statement yet.
+It keeps the query ID, name, SQL and global plan.
+It resets the observed state to `Pending`, clears the error and timestamps, and gives the new fragments fresh IDs.
+It rebuilds all source and sink links from the new placement.
+
+| Source or sink | What happens to the old entry?                                                          |
+|----------------|-----------------------------------------------------------------------------------------|
+| Shared         | It remains available to other queries.                                                  |
+| Anonymous      | It stays with the query because the global plan refers to it.                           |
+| Internal       | The catalog deletes it because the new fragments may use different network connections. |
+
+### When is it safe to start the new fragments?
+
+Two placements of the same query must never write to sinks concurrently.
+The engine must finish all writes before reporting termination, even on failure.
+When the coordinator removes an unreachable worker,
+the [catalog triggers](../migration/README.md#database-rules) mark its active fragments as failed without confirmation from the worker.
+The coordinator must then rule out further writes from that worker before starting the new fragments.
 
 ## Statements and Results
 

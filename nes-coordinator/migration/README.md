@@ -75,13 +75,14 @@ erDiagram
 
     query {
         bigint id PK
-        string name "nullable"
+        string name
         string sql
+        binary global_plan
         string state
+        string desired_state
         datetime start_timestamp "nullable"
         datetime stop_timestamp "nullable"
         json error "nullable"
-        boolean dropped
     }
 
     query_fragment {
@@ -126,19 +127,25 @@ CHECK constraints on `query_fragment` require the columns of each state:
 a `Running` fragment has a start timestamp, a terminal one a stop timestamp, and a `Failed` one also an error.  
 They apply to every write, including the trigger writes.
 
-The init migration creates five triggers, and its SQL is in `src/m20260204_185834_init/`:
+The partial unique index on `query.name` excludes queries whose desired state is `Dropped`.
+This frees the name while the old fragments are stopping.
+
+The initial migration defines the following triggers in `src/m20260204_185834_init/`.
 
 | Trigger                                       | Effect                                                                                       |
 |-----------------------------------------------|----------------------------------------------------------------------------------------------|
 | `validate_query_fragment_state_transition`    | Rejects a fragment state change out of a terminal state or from `Running` back to `Started`. |
 | `derive_query_state_on_query_fragment_update` | Derives a query's state, timestamps and error from its fragments.                            |
-| `cascade_query_failed_to_query_fragments`     | Sets the desired state of a failed query's other fragments to `Stopped`.                     |
+| `preserve_query_drop`                         | Rejects any change from the desired state `Dropped`.                                         |
+| `cascade_query_stop_to_query_fragments`       | Sets every fragment's desired state to `Stopped` on STOP or DROP.                            |
+| `cascade_query_failed_to_query_fragments`     | Requests a stop for the remaining fragments and preserves the query's desired state.         |
 | `cascade_worker_removed_to_query_fragments`   | Fails the non-terminal fragments of a worker that is marked for removal.                     |
-| `delete_dropped_query_on_termination`         | Deletes a dropped query once none of its fragments can run.                                  |
+| `delete_dropped_query_on_termination`         | Deletes a dropped query once all its fragments have terminated.                              |
+| `preserve_source_owner`                       | Rejects an update that clears or changes the owner of a physical source.                     |
+| `preserve_sink_owner`                         | Rejects an update that clears or changes the owner of a sink.                                |
 
-The rules that need an error with context are checked in the model's requests:
-creating a query fails when a worker's fragments need more operators than its capacity,
-and dropping a source or sink fails while a non-terminal query uses it.
+The [model](../model/README.md#query-lifecycle) checks worker capacity for both new and replacement placements.
+It also rejects a request to drop a source or sink while a non-terminal query uses it.
 
 ## Relationship with the Model
 
