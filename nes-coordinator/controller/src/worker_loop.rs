@@ -85,9 +85,9 @@ impl<T: WorkerClient> WorkerLoop<T> {
                 _ = poll.tick() => {}
                 Some(joined) = self.in_flight.join_next() => match joined {
                     Ok((Call::Start(id), result)) => self.finalize_start(id, result).await,
-                    // The next round that still finds the fragment listed repeats a failed stop.
-                    // A round after every stop would repeat it without pause while the worker is still stopping the fragment.
-                    Ok((Call::Stop(_), _)) => continue,
+                    // A reply can arrive while the fragment still runs.
+                    // Wait for the next round so a quick reply cannot start a tight retry loop.
+                    Ok((Call::Stop(..), _)) => continue,
                     // Only a runtime that shuts down cancels a call, so the calls of a further round would end the same way.
                     Err(Cancelled) => return,
                 },
@@ -178,7 +178,12 @@ impl<T: WorkerClient> WorkerLoop<T> {
         for correction in reconcile(status, &managed) {
             match correction {
                 Correction::Start(id) => self.in_flight.spawn(client, Call::Start(id)),
-                Correction::Stop(id) => self.in_flight.spawn(client, Call::Stop(id)),
+                Correction::Stop(id, mode) => {
+                    self.in_flight.spawn(client, Call::Stop(id, mode));
+                }
+                Correction::ReportMissingStopMode(id) => {
+                    error!(fragment = %id, "catalog requested a stop without a mode, using a hard stop");
+                }
                 // A termination that was not recorded must stay in the next status.
                 Correction::Record(id, transition) => {
                     if self.record(id, transition).await.is_err() {

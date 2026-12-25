@@ -25,6 +25,34 @@ The catalog derives the **observed state** from the fragments.
 A query counts as terminated as soon as it reaches `Completed`, `Stopped` or `Failed`.
 When one fragment fails, the catalog marks the query as `Failed` and requests a stop for the remaining fragments.
 
+### How does the catalog choose a stop mode?
+
+The query row stores one **stop mode** for the whole placement.
+A new placement starts with no mode.
+STOP and DROP normally choose `Graceful` so sinks can flush pending data.
+
+A worker counts as lost when the catalog observes `Unreachable` or `Removed`.
+Loss alone neither stops the query nor fails its fragments.
+If the lost worker hosts a fragment in `Pending`, `Started` or `Running`, STOP and DROP choose `Hard`.
+If such a worker disappears during a graceful stop, the catalog escalates that stop to `Hard`.
+
+The arrows below show where each fragment sends data.
+Assume the other workers stay reachable.
+
+| Data flow | What happens when A's worker goes offline? | Effect of STOP or DROP |
+|-----------|---------------------------------------------|------------------------|
+| `A → B` | A keeps running while disconnected. | B stops hard, and A still gets a hard stop when it returns. |
+| `A → B → C` | A still has work to do. | B and C stop hard, so B can lose data that it could still flush to C. |
+| `A → C ← B` | The catalog already shows `Completed` or `Stopped` for A's table scan. | B and C can stop gracefully. |
+
+A fragment failure selects `Hard` even without a user request.
+Explicit worker removal fails that worker's active fragments.
+The first failure that the catalog receives determines the query error, regardless of the workers' timestamps.
+
+Escalation preserves the user's desired state.
+Worker recovery, coordinator restarts and repeated requests cannot weaken a stop.
+Only a successful replacement clears the mode.
+
 ### When can the catalog replace a placement?
 
 A placement assigns fragments to workers and links the query to its sources and sinks.
@@ -49,7 +77,7 @@ If the new placement fails, a rollback preserves the user's stop.
 
 The [catalog operation](src/query/placement.rs) has no SQL statement yet.
 It keeps the query ID, name, SQL and global plan.
-It resets the observed state to `Pending`, clears the error and timestamps, and gives the new fragments fresh IDs.
+It resets the observed state to `Pending`, clears the stop mode, error and timestamps, and gives the new fragments fresh IDs.
 It rebuilds all source and sink links from the new placement.
 
 | Source or sink | What happens to the old entry?                                                          |

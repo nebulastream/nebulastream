@@ -173,19 +173,6 @@ worker_state() {
     '.[] | select(.id == $id) | .fragments[] | select(.host_addr == $host) | .worker_state'
 }
 
-assert_json_contains() {
-  local expected="$1"
-  local actual="$2"
-  local result
-  result=$(echo "$actual" | jq --argjson exp "$expected" 'contains($exp)')
-  if [ "$result" != "true" ]; then
-    echo "JSON subset check failed"
-    echo "Expected (subset): $expected"
-    echo "Actual: $actual"
-    return 1
-  fi
-}
-
 @test "launch query from topology" {
   setup_distributed tests/good/select-gen-into-void.yaml
   run --separate-stderr DOCKER_NES_CLI -s tests/good/select-gen-into-void.yaml start
@@ -353,17 +340,18 @@ assert_json_contains() {
   [ "$status" -eq 0 ]
 }
 
-@test "worker goes offline during processing" {
+@test "worker loss leaves the query running until stop ends the surviving fragments" {
   setup_distributed tests/good/chained-joins.yaml
 
   run --separate-stderr DOCKER_NES_CLI start
   [ "$status" -eq 0 ]
 
+  [[ "$output" =~ ^[0-9]+$ ]]
+  local QUERY_ID=$output
   sleep 1
 
   run --separate-stderr DOCKER_NES_CLI status
   [ "$status" -eq 0 ]
-  QUERY_ID=$(query_ids "$output" | head -1)
   QUERY_STATE=$(query_state "$QUERY_ID" "$output")
   [ "$QUERY_STATE" = "Running" ]
 
@@ -375,9 +363,25 @@ assert_json_contains() {
   WORKER1_STATE=$(worker_state "$QUERY_ID" "worker-1:8080" "$output")
   [ "$WORKER1_STATE" = "Unreachable" ]
 
-  # Query stays Running — the system does not auto-fail on unreachability.
+  # Loss of contact alone leaves the query running.
   QUERY_STATE=$(query_state "$QUERY_ID" "$output")
   [ "$QUERY_STATE" = "Running" ]
+
+  # Each command starts a coordinator that resets unreachable workers to Pending.
+  # Give it time to detect the loss again and interrupt the graceful stops.
+  # The client still times out because worker-1 cannot report termination.
+  run --separate-stderr DOCKER_NES_CLI stop -w 30 "$QUERY_ID"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"query $QUERY_ID did not terminate within 30s"* ]]
+
+  run --separate-stderr DOCKER_NES_CLI status "$QUERY_ID"
+  [ "$status" -eq 0 ]
+  jq -e --argjson id "$QUERY_ID" \
+    'any(.[]; .id == $id and .desired_state == "Stopped" and .stop_mode == "Hard")' <<<"$output"
+  [ "$(fragment_state "$QUERY_ID" "worker-1:8080" "$output")" = "Running" ]
+  for worker in 2 3 4 5 6 7 8 9; do
+    [ "$(fragment_state "$QUERY_ID" "worker-$worker:8080" "$output")" = "Stopped" ]
+  done
 }
 
 @test "worker goes offline and comes back during processing" {

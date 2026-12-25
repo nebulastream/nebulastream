@@ -69,9 +69,7 @@ BEGIN
 
     -- A timestamp is copied only once the new state can have it,
     -- so a Started query gets no start_timestamp while one of its query_fragments is already Running.
-    -- The error comes from the query_fragment with the earliest stop_timestamp, which failed first.
-    -- A later failure is a consequence of it (another query_fragment was stopped, or a worker was removed),
-    -- so the error is set once and never replaced.
+    -- Keep the first error that the catalog receives, even if a later report has an earlier timestamp.
     UPDATE query SET
         start_timestamp = COALESCE(
             CASE WHEN state IN ('Running', 'Completed', 'Stopped', 'Failed') THEN
@@ -87,13 +85,9 @@ BEGIN
         ),
         error = COALESCE(
             error,
-            CASE WHEN state = 'Failed' THEN (
-                SELECT json_object('host_addr', f.host_addr, 'error', json(f.error))
-                FROM query_fragment f
-                WHERE f.query_id = NEW.query_id AND f.current_state = 'Failed' AND f.error IS NOT NULL
-                ORDER BY f.stop_timestamp, f.id
-                LIMIT 1
-            ) END
+            CASE WHEN NEW.current_state = 'Failed' THEN
+                json_object('host_addr', NEW.host_addr, 'error', json(NEW.error))
+            END
         )
     WHERE id = NEW.query_id;
 END;
@@ -104,6 +98,16 @@ CREATE TRIGGER IF NOT EXISTS preserve_query_drop
     WHEN OLD.desired_state = 'Dropped' AND NEW.desired_state != 'Dropped'
 BEGIN
     SELECT RAISE(ABORT, 'Cannot restart a dropped query');
+END;
+
+-- A new placement deletes the old fragments before clearing the stop mode.
+CREATE TRIGGER IF NOT EXISTS preserve_query_stop_mode
+    BEFORE UPDATE OF stop_mode ON query
+    WHEN OLD.stop_mode IS NOT NULL
+    AND (NEW.stop_mode IS NULL OR (OLD.stop_mode = 'Hard' AND NEW.stop_mode = 'Graceful'))
+    AND EXISTS (SELECT 1 FROM query_fragment WHERE query_id = OLD.id)
+BEGIN
+    SELECT RAISE(ABORT, 'Cannot weaken a stop within a placement');
 END;
 
 -- Restoring the query's desired state to Completed must leave the old fragments stopped.
@@ -121,10 +125,25 @@ CREATE TRIGGER IF NOT EXISTS cascade_query_failed_to_query_fragments
     AFTER UPDATE OF state ON query
     WHEN NEW.state = 'Failed' AND OLD.state != 'Failed'
 BEGIN
+    UPDATE query SET stop_mode = 'Hard' WHERE id = NEW.id;
+
     UPDATE query_fragment
     SET desired_state = 'Stopped'
     WHERE query_id = NEW.id
     AND current_state NOT IN ('Completed', 'Stopped', 'Failed');
+END;
+
+-- Loss alone leaves the query running, but a sink that has begun to flush can wait forever.
+CREATE TRIGGER IF NOT EXISTS escalate_query_stop_on_worker_loss
+    AFTER UPDATE OF current_state ON worker
+    WHEN NEW.current_state IN ('Unreachable', 'Removed') AND NEW.current_state != OLD.current_state
+BEGIN
+    UPDATE query SET stop_mode = 'Hard'
+    WHERE stop_mode = 'Graceful' AND id IN (
+        SELECT query_id FROM query_fragment
+        WHERE host_addr = NEW.host_addr
+        AND current_state NOT IN ('Completed', 'Stopped', 'Failed')
+    );
 END;
 
 -- When a worker is marked for removal,

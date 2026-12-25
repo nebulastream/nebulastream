@@ -80,6 +80,7 @@ erDiagram
         binary global_plan
         string state
         string desired_state
+        string stop_mode "nullable"
         datetime start_timestamp "nullable"
         datetime stop_timestamp "nullable"
         json error "nullable"
@@ -123,6 +124,11 @@ The free capacity is not stored: the model derives it as the configured value mi
 
 ## Database Rules
 
+`query.stop_mode` records whether the current placement should stop in `Graceful` or `Hard` mode.
+`NULL` means the placement has no stop request.
+STOP and DROP set the [stop mode](../model/README.md#how-does-the-catalog-choose-a-stop-mode) and desired state in one update.
+The catalog clears it in the transaction that replaces the placement.
+
 CHECK constraints on `query_fragment` require the columns of each state:
 a `Running` fragment has a start timestamp, a terminal one a stop timestamp, and a `Failed` one also an error.  
 They apply to every write, including the trigger writes.
@@ -137,8 +143,10 @@ The initial migration defines the following triggers in `src/m20260204_185834_in
 | `validate_query_fragment_state_transition`    | Rejects a fragment state change out of a terminal state or from `Running` back to `Started`. |
 | `derive_query_state_on_query_fragment_update` | Derives a query's state, timestamps and error from its fragments.                            |
 | `preserve_query_drop`                         | Rejects any change from the desired state `Dropped`.                                         |
+| `preserve_query_stop_mode`                    | Rejects clearing or weakening the stop mode while the placement still has fragments.         |
 | `cascade_query_stop_to_query_fragments`       | Sets every fragment's desired state to `Stopped` on STOP or DROP.                            |
-| `cascade_query_failed_to_query_fragments`     | Requests a stop for the remaining fragments and preserves the query's desired state.         |
+| `cascade_query_failed_to_query_fragments`     | Requests a hard stop for the remaining fragments and preserves the query's desired state.    |
+| `escalate_query_stop_on_worker_loss`          | Escalates a graceful stop if the lost worker hosts a non-terminal fragment of the query.     |
 | `cascade_worker_removed_to_query_fragments`   | Fails the non-terminal fragments of a worker that is marked for removal.                     |
 | `delete_dropped_query_on_termination`         | Deletes a dropped query once all its fragments have terminated.                              |
 | `preserve_source_owner`                       | Rejects an update that clears or changes the owner of a physical source.                     |

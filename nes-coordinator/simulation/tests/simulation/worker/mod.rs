@@ -25,14 +25,17 @@ use controller::worker_client::remote::worker_rpc_service::worker_status_respons
     ActiveQuery, TerminatedQuery,
 };
 use controller::worker_client::remote::worker_rpc_service::{
-    StartQueryReply, StartQueryRequest, StopQueryRequest, VersionResponse, WorkerStatusRequest,
-    WorkerStatusResponse,
+    QueryTerminationType, StartQueryReply, StartQueryRequest, StopQueryRequest, VersionResponse,
+    WorkerStatusRequest, WorkerStatusResponse,
 };
 use madsim::buggify::buggify;
 use madsim::rand::{Rng, thread_rng};
+use model::identifier::QueryFragmentId;
+use model::worker::endpoint::NetworkAddr;
 use std::collections::{HashMap, hash_map::Entry};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::sync::oneshot;
 use tonic::{Request, Response, Status};
 use tracing::{debug, instrument};
 
@@ -107,10 +110,29 @@ fn advance(fragments: &Fragments, id: i64, from: &[FragmentState], to: FragmentS
     true
 }
 
+#[derive(Debug)]
+pub enum StopAction {
+    Apply,
+    /// The worker acknowledges the stop but the fragment keeps running.
+    Ignore,
+}
+
+/// A test can delay a stop reply while the worker continues to report its status.
+#[derive(Debug)]
+pub enum WorkerEvent {
+    Status(NetworkAddr),
+    Stop(
+        QueryFragmentId,
+        QueryTerminationType,
+        oneshot::Sender<StopAction>,
+    ),
+}
+
 /// The fragments are in memory, so a restarted worker has none.
 #[derive(Default)]
 pub struct WorkerService {
     fragments: Fragments,
+    pub events: Option<(NetworkAddr, async_channel::Sender<WorkerEvent>)>,
 }
 
 #[tonic::async_trait]
@@ -159,6 +181,8 @@ impl WorkerRpcService for WorkerService {
     async fn stop_query(&self, request: Request<StopQueryRequest>) -> Result<Response<()>, Status> {
         inject_delay().await;
         let id = extract_fragment_id(request.get_ref().query_id.as_ref());
+        let mode = QueryTerminationType::try_from(request.get_ref().termination_type)
+            .map_err(|_| Status::invalid_argument("unknown termination type"))?;
 
         // A stop of an unknown fragment fails, because a start with an unknown outcome can still create the fragment afterwards.
         let Some(state) = self.fragments.read().unwrap().get(&id).map(|f| f.state) else {
@@ -172,8 +196,17 @@ impl WorkerRpcService for WorkerService {
         // A real worker accepts a stop although its engine can still drop that stop,
         // for example while the fragment is compiling, so the fragment keeps running after the reply.
         if buggify() {
-            debug!("buggify: dropping the stop of fragment {id}");
+            debug!("buggify: dropping the {mode:?} stop of fragment {id}");
             return Ok(Response::new(()));
+        }
+
+        if let Some((_, events)) = &self.events {
+            let (reply, action) = oneshot::channel();
+            let stop = WorkerEvent::Stop(QueryFragmentId::new(id), mode, reply);
+            events.try_send(stop).unwrap();
+            if matches!(action.await.unwrap(), StopAction::Ignore) {
+                return Ok(Response::new(()));
+            }
         }
 
         let fragments = self.fragments.clone();
@@ -195,6 +228,9 @@ impl WorkerRpcService for WorkerService {
     ) -> Result<Response<WorkerStatusResponse>, Status> {
         use FragmentState::{Registered, Running, Started, Stopped};
         inject_error_or_delay().await?;
+        if let Some((addr, events)) = &self.events {
+            events.try_send(WorkerEvent::Status(addr.clone())).unwrap();
+        }
         let after = request.get_ref().after_unix_timestamp_in_milli_seconds;
         let fragments = self.fragments.read().unwrap();
 

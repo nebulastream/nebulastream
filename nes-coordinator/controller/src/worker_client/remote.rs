@@ -20,13 +20,15 @@ use anyhow::Context;
 use model::error::{CodedError, ErrorCode};
 use model::identifier::QueryFragmentId;
 use model::query::query_fragment::QueryFragmentError;
+use model::query::query_state::StopMode;
 use model::worker::endpoint::NetworkAddr;
 use tonic::transport::{Channel, Endpoint};
 use tonic::{Code, Status};
 use tracing::warn;
 use worker_rpc_service::nes::{SerializableQueryId, SerializableQueryPlan};
 use worker_rpc_service::{
-    StartQueryRequest, StopQueryRequest, WorkerStatusRequest, WorkerStatusResponse,
+    QueryTerminationType, StartQueryRequest, StopQueryRequest, WorkerStatusRequest,
+    WorkerStatusResponse,
 };
 
 #[allow(
@@ -51,6 +53,15 @@ impl worker_rpc_service::nes::SerializableQueryId {
 }
 
 pub use worker_rpc_service::worker_rpc_service_client::WorkerRpcServiceClient;
+
+impl From<StopMode> for QueryTerminationType {
+    fn from(mode: StopMode) -> Self {
+        match mode {
+            StopMode::Graceful => Self::Graceful,
+            StopMode::Hard => Self::HardStop,
+        }
+    }
+}
 
 /// The returned client stays usable after the worker went away, because its channel reconnects on the next call.
 pub(crate) async fn connect(addr: NetworkAddr) -> anyhow::Result<RemoteClient> {
@@ -83,10 +94,11 @@ impl WorkerClient for RemoteClient {
     }
 
     #[tracing::instrument(level = "debug", skip(self))]
-    async fn stop(&self, id: QueryFragmentId) -> Result<(), CallError> {
+    async fn stop(&self, id: QueryFragmentId, mode: StopMode) -> Result<(), CallError> {
         WorkerRpcServiceClient::new(self.channel.clone())
             .stop_query(StopQueryRequest {
                 query_id: Some(SerializableQueryId { id: *id }),
+                termination_type: QueryTerminationType::from(mode).into(),
             })
             .await
             .map(|_| ())
@@ -129,6 +141,14 @@ fn classify(addr: &NetworkAddr, status: &Status) -> CallError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn omitted_termination_type_is_graceful() {
+        assert_eq!(
+            StopQueryRequest::default().termination_type(),
+            QueryTerminationType::Graceful
+        );
+    }
 
     #[test]
     fn codes() {
