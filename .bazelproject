@@ -1,0 +1,45 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Project view of NebulaStream for the Bazel plugins of CLion and IntelliJ (Bazel for CLion, JetBrains' Bazel plugin).
+# The plugin imports the directories below, builds the targets with its aspect and indexes the sources with the
+# compile flags that Bazel uses. Personal flags (Buildbarn, caches) come from user.bazelrc, as for the command line.
+
+directories:
+  .
+  # Not sources: the CMake build's helpers and package manager, container files, Nix files and the documentation.
+  -cmake
+  -vcpkg
+  -docker
+  -.nix
+  -docs
+
+# All targets in the directories above, so that new targets of main need no change here.
+derive_targets_from_directories: true
+
+# The config of the developer builds: debug information and assertions, as CMake's Debug preset.
+build_flags:
+  --config=debug
+
+# Only for the sync, not for the builds of the IDE: without the Nautilus inlining pass. CLion runs the compiler with the
+# flags of each target to read its macros, and -fpass-plugin names a plugin that the sync does not build. The setting
+# changes only the flags of the targets with the pass, not the output directory.
+sync_flags:
+  --//bazel:nautilus_inlining=off
+
+# Sources of tests: the IDE marks them as tests and offers to run them.
+test_sources:
+  nes-*/tests/*
+  nes-systests/*
+
+# C++ only, no additional_languages: python. CLion then needs a Python SDK for the workspace, and the sync
+# fails without one.

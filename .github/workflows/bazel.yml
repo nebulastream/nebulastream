@@ -1,0 +1,199 @@
+name: Bazel
+description: |
+  Builds and checks NebulaStream with Bazel (docs/development/bazel.md), on self-hosted runners in Buildbarn's
+  network: every action runs remotely on Buildbarn (--config=remote), the Docker suites in its Firecracker VMs.
+  A second job builds and tests on an aarch64 runner without Buildbarn: everything locally, with the toolchain of aarch64
+  hosts (the profile arm64).
+  The test plan's driver (bazel run //:ci, bazel/ci/test_plan.yaml) runs every entry of a profile in parallel, each
+  with its own Bazel server: the configs' tests (debug's with coverage), format (scripts/format.sh with the build's
+  clang-format and rustfmt) and clang-tidy (every finding in the files that the pull request changes). The coverage
+  report is an artifact and goes to Codecov with the flag bazel.
+on:
+  pull_request:
+    types: [ synchronize, opened, reopened ]
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Profile of bazel/ci/test_plan.yaml
+        type: choice
+        options: [ pr, nightly, arm64 ]
+        default: pr
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Buildbarn's frontend; a repository variable overrides it.
+  BUILDBARN_ENDPOINT: ${{ vars.BUILDBARN_ENDPOINT || 'grpc://sr630-wn-a-31.dima.tu-berlin.de:8980' }}
+  # Its Remote Asset service: the CI's downloads of external repositories (Docker Hub limits the pulls per address).
+  BUILDBARN_DOWNLOADER: ${{ vars.BUILDBARN_DOWNLOADER || 'grpc://sr630-wn-a-31.dima.tu-berlin.de:8979' }}
+  # The Build Event Service: every Bazel command of the job is an invocation on its web page.
+  BES_BACKEND: ${{ vars.BES_BACKEND || 'grpc://sr630-wn-a-31.dima.tu-berlin.de:8082' }}
+  BES_RESULTS_URL: ${{ vars.BES_RESULTS_URL || 'http://localhost:8081/bazel-invocations/' }}
+
+# Each job checks out into a directory of its own in the runner's workspace: other workflows' jobs on the runner leave
+# files there that their containers own, which a checkout cannot delete.
+jobs:
+  test:
+    name: Bazel test plan (${{ inputs.profile || 'pr' }})
+    runs-on: [ self-hosted, linux, x64, buildbarn ]
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: bazel-checkout
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: bazel-checkout
+          # format and clang-tidy compare with the merge base and the pull request's base.
+          fetch-depth: 0
+      - uses: ./bazel-checkout/.github/steps/setup-bazel
+        with:
+          directory: bazel-checkout
+          buildbarn_endpoint: ${{ env.BUILDBARN_ENDPOINT }}
+          buildbarn_downloader: ${{ env.BUILDBARN_DOWNLOADER }}
+          bes_backend: ${{ env.BES_BACKEND }}
+          bes_results_url: ${{ env.BES_RESULTS_URL }}
+
+      - name: Run the test plan
+        env:
+          DISTANCE_MERGE_BASE: -1
+        run: |
+          set -o pipefail
+          # The configs' output bases at a fixed place, whatever the checkout's path: later runs reuse their
+          # repositories and outputs. --remote_download_minimal: no outputs on the runner (the test binaries are
+          # gigabytes per config), only the tests' logs and results. format.sh counts the commits since origin/main.
+          # --base: clang-tidy's entry checks the files changed since the pull request's base. BAZEL_CI_DIR: from
+          # setup-bazel.
+          bazel run //:ci -- "${{ inputs.profile || 'pr' }}" --no-live --output-base-root "$BAZEL_CI_DIR/nebulastream" \
+            --base "${{ github.event.pull_request.base.sha || 'origin/main' }}" \
+            -- --config=remote --remote_download_minimal | tee "$RUNNER_TEMP/ci.log"
+
+      - name: Summary
+        if: ${{ always() }}
+        run: |
+          {
+            echo '```'
+            sed -n '/^=== /,$p' "$RUNNER_TEMP/ci.log" 2>/dev/null || echo "no summary (see the job log)"
+            echo '```'
+            echo '# Coverage of debug (lines)'
+            echo '```'
+            cat "$BAZEL_CI_DIR/nebulastream/debug.coverage.txt" 2>/dev/null || echo "no coverage report"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The coverage of the debug entry (coverage: true in the plan), as code_coverage.yml, with the flag bazel:
+      # Codecov keeps this report apart from the CMake build's of the same commit. The action does not retry a
+      # connection reset while it downloads the codecov CLI: one retry.
+      # Not after a cancelled run: its report would be incomplete.
+      - name: Collect the coverage report
+        id: lcov
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f "$BAZEL_CI_DIR/nebulastream/debug.lcov" ]; then
+            install -m 644 "$BAZEL_CI_DIR/nebulastream/debug.lcov" "$RUNNER_TEMP/coverage.lcov"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() && steps.lcov.outputs.found == 'true' }}
+        with:
+          name: bazel-coverage-lcov
+          path: ${{ runner.temp }}/coverage.lcov
+          if-no-files-found: warn
+      - name: Upload coverage to Codecov
+        id: codecov
+        if: ${{ !cancelled() && steps.lcov.outputs.found == 'true' }}
+        continue-on-error: true
+        uses: codecov/codecov-action@v7
+        with: &codecov-upload
+          slug: nebulastream/nebulastream
+          fail_ci_if_error: true
+          files: ${{ runner.temp }}/coverage.lcov
+          flags: bazel
+          name: bazel
+          token: ${{ secrets.CODECOV_TOKEN }}
+          report_type: coverage
+      - name: Retry the Codecov upload
+        if: ${{ !cancelled() && steps.codecov.outcome == 'failure' }}
+        uses: codecov/codecov-action@v7
+        with: *codecov-upload
+
+      # The logs of the failed tests (the paths after FAIL in the summary), named <config>_<test>, and of the configs'
+      # Bazel runs (<config>.log). Bazel's test logs are read-only: copies with mode 644.
+      - name: Collect logs
+        if: ${{ failure() }}
+        run: |
+          logs="$RUNNER_TEMP/logs"
+          mkdir -p "$logs"
+          sed -n '/^=== /,$p' "$RUNNER_TEMP/ci.log" | grep -oE '/[^ ]+\.log' | sort -u | while read -r log; do
+            rel=${log#"$BAZEL_CI_DIR"/*/}
+            name=$(echo "$rel" | sed -E 's|^([^/]+)/execroot/.*/testlogs/|\1/|; s|/|_|g')
+            [ -f "$log" ] && install -m 644 "$log" "$logs/$name"
+          done
+          for log in "$BAZEL_CI_DIR"/nebulastream/*.log; do
+            [ -f "$log" ] && install -m 644 "$log" "$logs/"
+          done
+      - uses: actions/upload-artifact@v5
+        if: ${{ failure() }}
+        with:
+          name: bazel-test-logs
+          path: ${{ runner.temp }}/logs
+          if-no-files-found: ignore
+
+  # The build on an aarch64 machine (e.g. a Linux VM on a Mac): every action locally on the runner, with the toolchain
+  # of aarch64 hosts (MODULE.bazel), for the target linux_aarch64. The output bases stay on the runner: later runs are
+  # incremental.
+  arm64:
+    name: Bazel on aarch64 (arm64)
+    runs-on: [ self-hosted, Linux, ARM64, arm1-rootless ]
+    timeout-minutes: 600
+    defaults:
+      run:
+        working-directory: bazel-checkout
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: bazel-checkout
+          fetch-depth: 0
+      - uses: ./bazel-checkout/.github/steps/setup-bazel
+        with:
+          directory: bazel-checkout
+          bazelrc: build --config=arm64
+
+      - name: Run the test plan
+        env:
+          DISTANCE_MERGE_BASE: -1
+        run: |
+          set -o pipefail
+          bazel run //:ci -- arm64 --no-live --output-base-root "$BAZEL_CI_DIR/nebulastream-arm64" \
+            --base "${{ github.event.pull_request.base.sha || 'origin/main' }}" | tee "$RUNNER_TEMP/ci.log"
+
+      - name: Summary
+        if: ${{ always() }}
+        run: |
+          {
+            echo '```'
+            sed -n '/^=== /,$p' "$RUNNER_TEMP/ci.log" 2>/dev/null || echo "no summary (see the job log)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Collect logs
+        if: ${{ failure() }}
+        run: |
+          logs="$RUNNER_TEMP/logs"
+          mkdir -p "$logs"
+          sed -n '/^=== /,$p' "$RUNNER_TEMP/ci.log" | grep -oE '/[^ ]+\.log' | sort -u | while read -r log; do
+            rel=${log#"$BAZEL_CI_DIR"/*/}
+            name=$(echo "$rel" | sed -E 's|^([^/]+)/execroot/.*/testlogs/|\1/|; s|/|_|g')
+            [ -f "$log" ] && install -m 644 "$log" "$logs/$name"
+          done
+          for log in "$BAZEL_CI_DIR"/nebulastream-arm64/*.log; do
+            [ -f "$log" ] && install -m 644 "$log" "$logs/"
+          done
+      - uses: actions/upload-artifact@v5
+        if: ${{ failure() }}
+        with:
+          name: bazel-arm64-logs
+          path: ${{ runner.temp }}/logs
+          if-no-files-found: ignore
