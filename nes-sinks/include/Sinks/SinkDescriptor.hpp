@@ -32,6 +32,7 @@
 #include <DataTypes/UnboundField.hpp>
 #include <Identifiers/Identifier.hpp>
 #include <Identifiers/Identifiers.hpp>
+#include <Identifiers/WorkerName.hpp>
 #include <OutputFormatters/OutputFormatterDescriptor.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
@@ -218,17 +219,13 @@ private:
     friend Reflector<SinkDescriptor>;
 
 public:
-    /// General sink config fields, shared by all sink types. Host determines worker placement;
-    /// the (optional) schema types the sink's input for anonymous sinks declared inside a query.
+    /// General sink config fields shared by all sink types.
     /// NOLINTNEXTLINE(bugprone-throwing-static-initialization)
-    static inline const ConfigField<Host> HOST{
-        Identifier::parse("HOST"),
-        "Where to place the sink, in the form of host:port . Must be a NES node that is part of the topology.",
+    static inline const ConfigField<Host> WORKER{
+        Identifier::parse("WORKER"),
+        "Name of the registered worker that runs the sink.",
         [](const ConfigLiteral& literal) -> std::expected<Host, Exception>
-        {
-            return tryGetOr<std::string>(literal, expectedType<std::string>())
-                .transform([](std::string&& value) -> Host { return Host{std::move(value)}; });
-        }};
+        { return tryGetOr<std::string>(literal, expectedType<std::string>()).and_then(tryParseWorkerName); }};
 
     /// NOLINTNEXTLINE(bugprone-throwing-static-initialization)
     static inline const ConfigField<std::optional<Schema<UnqualifiedUnboundField, Ordered>>> SCHEMA{
@@ -260,7 +257,7 @@ public:
         size_t{200}};
 
     /// NOLINTNEXTLINE(bugprone-throwing-static-initialization)
-    static inline auto configSchema = createConfigSchema(Identifier::parse("SINK"), HOST, SCHEMA, ADD_TIMESTAMP);
+    static inline const auto configSchema = createConfigSchema(Identifier::parse("SINK"), WORKER, SCHEMA, ADD_TIMESTAMP);
 
     friend struct SinkLogicalOperator;
 };

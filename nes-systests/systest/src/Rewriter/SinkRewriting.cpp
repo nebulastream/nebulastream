@@ -68,9 +68,9 @@ RewrittenSink SinkRewriter::inlined(
     }
 
     std::vector<std::string> options;
-    if (not declaresOption(declared, Sql::Sink, Sql::Host))
+    if (not declaresOption(declared, Sql::Sink, Sql::Worker))
     {
-        options.push_back(Sql::option(Sql::Sink, Sql::Host, context.sinkHost.view()));
+        options.push_back(Sql::option(Sql::Sink, Sql::Worker, context.sinkWorker.view()));
     }
     const std::optional<std::filesystem::path> resultFile
         = Sql::writesReadableResult(type) ? std::optional{candidateResultFile} : std::nullopt;
@@ -158,9 +158,9 @@ std::string SinkRewriter::declaredSinkStatement(SqlParse& parse, AntlrSQLParser:
     }
 
     std::vector<std::string> options;
-    if (not declaresOption(declared, Sql::Sink, Sql::Host))
+    if (not declaresOption(declared, Sql::Sink, Sql::Worker))
     {
-        options.push_back(Sql::option(Sql::Sink, Sql::Host, context.sinkHost.view()));
+        options.push_back(Sql::option(Sql::Sink, Sql::Worker, context.sinkWorker.view()));
     }
     if (Sql::writesReadableResult(type))
     {

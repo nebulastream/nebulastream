@@ -100,7 +100,7 @@ std::vector<LiteralConfigValue> setupOptions(const rust::Str optionsJson)
 }
 
 std::pair<Schema<LiteralConfigValue, Ordered>, Identifier>
-setupConnectorOptions(rust::Str host, rust::Str pluginConfig, rust::Str parserConfig, const QualifiedIdentifier& hostField)
+setupConnectorOptions(rust::Str worker, rust::Str pluginConfig, rust::Str parserConfig, const QualifiedIdentifier& workerField)
 {
     auto formatterOptions = createConfigLiteralSchema(setupOptions(parserConfig));
     auto formatterType = formatterOptions.getFieldByName(QualifiedIdentifier::parse("TYPE"));
@@ -111,7 +111,7 @@ setupConnectorOptions(rust::Str host, rust::Str pluginConfig, rust::Str parserCo
     auto type = unwrapOrThrow(tryGetOr<std::string>(formatterType->getValue(), expectedType<std::string>()).and_then(Identifier::tryParse));
     auto options = setupOptions(pluginConfig);
     std::ranges::copy(formatterOptions, std::back_inserter(options));
-    options.emplace_back(hostField, std::string{host});
+    options.emplace_back(workerField, std::string{worker});
     return {createConfigLiteralSchema(std::move(options)), std::move(type)};
 }
 
@@ -139,10 +139,10 @@ std::unique_ptr<PlannerBridge> make_planner(const rust::Str optionsJson, const W
     return std::make_unique<PlannerBridge>(std::move(*config), mode);
 }
 
-ResolvedSourceConfig resolve_setup_source(rust::Str sourceType, rust::Str host, rust::Str sourceConfig, rust::Str parserConfig)
+ResolvedSourceConfig resolve_setup_source(rust::Str sourceType, rust::Str worker, rust::Str sourceConfig, rust::Str parserConfig)
 {
     const auto [options, formatterType]
-        = setupConnectorOptions(host, sourceConfig, parserConfig, QualifiedIdentifier::parse("SOURCE.HOST"));
+        = setupConnectorOptions(worker, sourceConfig, parserConfig, QualifiedIdentifier::parse("SOURCE.WORKER"));
     const auto schema
         = unwrapOrThrow(SourceConfigSchema::create(unwrapOrThrow(Identifier::tryParse(std::string{sourceType})), formatterType));
     auto [general, plugin, formatter, declaredSchema] = unwrapOrThrow(schema.resolveConfigs(options));
@@ -157,9 +157,10 @@ ResolvedSourceConfig resolve_setup_source(rust::Str sourceType, rust::Str host, 
         .parser_config = rfl::json::write(*ReflectionContext{}.reflect(formatter))};
 }
 
-rust::String resolve_setup_sink(rust::Str sinkType, rust::Str host, rust::Str sinkConfig, rust::Str parserConfig)
+rust::String resolve_setup_sink(rust::Str sinkType, rust::Str worker, rust::Str sinkConfig, rust::Str parserConfig)
 {
-    const auto [options, formatterType] = setupConnectorOptions(host, sinkConfig, parserConfig, QualifiedIdentifier::parse("SINK.HOST"));
+    const auto [options, formatterType]
+        = setupConnectorOptions(worker, sinkConfig, parserConfig, QualifiedIdentifier::parse("SINK.WORKER"));
     const auto schema = unwrapOrThrow(SinkConfigSchema::create(unwrapOrThrow(Identifier::tryParse(std::string{sinkType})), formatterType));
     auto [general, declaredSchema, plugin, formatter] = unwrapOrThrow(schema.resolveConfigs(options));
     if (!std::holds_alternative<std::monostate>(declaredSchema))

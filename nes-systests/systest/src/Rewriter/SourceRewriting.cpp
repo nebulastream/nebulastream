@@ -85,8 +85,7 @@ RewrittenSource SourceRewriter::rewrite(SqlParse& parse, PhysicalSourceDeclarati
         .statement = SetupStatement{.sql = rewriter.getText(), .inlineData = std::move(inlineData)}, .inputFile = std::move(dataFile)};
 }
 
-/// The host pins the source to one worker, because an omitted host resolves to the worker that responds,
-/// and on a topology no worker responds.
+/// Use the topology's default source worker unless the test specifies SOURCE.WORKER.
 /// The CSV default exists because creating the source's descriptor rejects a source without an input format.
 /// The options that the test wrote come last, unchanged.
 std::string SourceRewriter::renderSetClauseFor(
@@ -97,9 +96,9 @@ std::string SourceRewriter::renderSetClauseFor(
     {
         options.push_back(Sql::option(Sql::FileSource, Sql::FilePath, dataFile->string()));
     }
-    if (not declaresOption(declared, Sql::Source, Sql::Host))
+    if (not declaresOption(declared, Sql::Source, Sql::Worker))
     {
-        options.push_back(Sql::option(Sql::Source, Sql::Host, context.sourceHost.view()));
+        options.push_back(Sql::option(Sql::Source, Sql::Worker, context.sourceWorker.view()));
     }
     if (not declaresOption(declared, Sql::InputFormatter, Sql::Type))
     {
@@ -130,15 +129,15 @@ void makeAnonymousSourcePathsAbsolute(
     }
 }
 
-void completeAnonymousSources(const SqlParse& parse, antlr4::TokenStreamRewriter& rewriter, const Host& host)
+void completeAnonymousSources(const SqlParse& parse, antlr4::TokenStreamRewriter& rewriter, const Host& worker)
 {
     for (const auto* source : findAll<AntlrSQLParser::AnonymousSourceContext>(parse.tree()))
     {
         const auto declared = source->parameters->namedConfigExpression();
         std::vector<std::string> missing;
-        if (not std::ranges::any_of(declared, [](auto* option) { return isOption(option, Sql::Source, Sql::Host); }))
+        if (not std::ranges::any_of(declared, [](const auto* const option) { return isOption(option, Sql::Source, Sql::Worker); }))
         {
-            missing.push_back(Sql::option(Sql::Source, Sql::Host, host.view()));
+            missing.push_back(Sql::option(Sql::Source, Sql::Worker, worker.view()));
         }
         if (not std::ranges::any_of(declared, [](auto* option) { return isOption(option, Sql::InputFormatter, Sql::Type); }))
         {

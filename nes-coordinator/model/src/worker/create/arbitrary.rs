@@ -13,6 +13,7 @@
 */
 
 use super::CreateWorker;
+use crate::name::WorkerName;
 use crate::worker::endpoint::{self, NetworkAddr};
 use proptest::collection::{SizeRange, vec};
 use proptest::option;
@@ -22,11 +23,12 @@ impl Arbitrary for CreateWorker {
     type Parameters = ();
     fn arbitrary_with(_: Self::Parameters) -> Self::Strategy {
         (
+            any::<WorkerName>(),
             any::<NetworkAddr>(),
             1024..65535u16,
             option::of(0..=1024i32),
         )
-            .prop_map(|(host_addr, data_port, max_operators)| {
+            .prop_map(|(name, host_addr, data_port, max_operators)| {
                 // The schema rejects a worker with equal host and data addresses.
                 // Generated ports are at most 65534, so the next port is still a valid u16.
                 let data_port = if data_port == host_addr.port() {
@@ -37,6 +39,7 @@ impl Arbitrary for CreateWorker {
                 let data_addr = NetworkAddr::new(host_addr.host(), data_port)
                     .expect("proptest inputs are non-empty / non-zero");
                 CreateWorker {
+                    name,
                     host_addr,
                     data_addr,
                     max_operators,
@@ -60,9 +63,15 @@ impl CreateWorker {
                     NetworkAddr::new(format!("192.168.1.{}", i + 2), port)
                         .expect("synthetic test address")
                 };
+                let name = |i: usize| {
+                    format!("worker-{}", i + 1)
+                        .parse()
+                        .expect("synthetic worker name")
+                };
                 let workers = rows.iter().enumerate();
                 workers
                     .map(|(i, &(max_operators, links))| CreateWorker {
+                        name: name(i),
                         host_addr: at(i, endpoint::DEFAULT_HOST_PORT),
                         data_addr: at(i, endpoint::DEFAULT_DATA_PORT),
                         max_operators,
@@ -74,7 +83,7 @@ impl CreateWorker {
                         // The catalog rejects a link from a worker to itself, so the worker skips its own bit.
                         peers: (0..rows.len())
                             .filter(|&j| j != i && links >> j & 1 == 1)
-                            .map(|j| at(j, endpoint::DEFAULT_HOST_PORT))
+                            .map(name)
                             .collect(),
                         config: Default::default(),
                         if_not_exists: false,

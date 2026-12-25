@@ -12,7 +12,7 @@
 
 sinks:
   - name: '"quotedSink"'
-    host: worker-1:8080
+    worker: worker-1
     schema:
       - name: '"projectedValue"'
         type: UINT64
@@ -32,7 +32,7 @@ logical:
 
 physical:
   - logical: '"quotedSource"'
-    host: worker-1:8080
+    worker: worker-1
     parser_config:
       type: CSV
     type: Generator
@@ -44,5 +44,6 @@ physical:
         SEQUENCE UINT64 0 10000000 1, SEQUENCE UINT64 0 10000000 1
 
 workers:
-  - host: worker-1:8080
+  - name: worker-1
+    host: worker-1:8080
     data_address: worker-1:9090

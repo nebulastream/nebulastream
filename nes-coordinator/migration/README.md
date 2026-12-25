@@ -9,7 +9,7 @@ The CLI below provides commands for running them manually.
 
 The catalog stores the coordinator state across the tables shown below.  
 Solid connections represent foreign key relationships.  
-The dotted connections show the worker addresses that `network_link` refers to, which no foreign key enforces.
+The dotted connections show the worker names that `network_link` refers to, which no foreign key enforces.
 
 `PK` identifies a primary key, `FK` a foreign key, and `UK` a unique key.  
 Fields marked as nullable do not require a value.
@@ -38,8 +38,9 @@ erDiagram
     }
 
     worker {
-        string host_addr PK
-        string data_addr UK
+        string name PK
+        string host_addr
+        string data_addr
         integer max_operators "nullable"
         json config
         string current_state
@@ -49,7 +50,7 @@ erDiagram
     physical_source {
         bigint id PK
         string logical_source FK "nullable"
-        string host_addr FK
+        string worker FK
         string source_type
         json source_config
         json parser_config
@@ -60,7 +61,7 @@ erDiagram
     sink {
         bigint id PK
         string name UK "nullable"
-        string host_addr FK
+        string worker FK
         string sink_type
         json schema
         json config
@@ -69,8 +70,8 @@ erDiagram
     }
 
     network_link {
-        string source_host_addr PK
-        string target_host_addr PK
+        string source_worker PK
+        string target_worker PK
     }
 
     query {
@@ -87,7 +88,7 @@ erDiagram
     query_fragment {
         bigint id PK
         bigint query_id FK
-        string host_addr FK
+        string worker FK
         binary plan
         integer num_operators
         string current_state
@@ -116,6 +117,8 @@ erDiagram
         json imported
     }
 ```
+
+A worker keeps its name when its addresses change. Partial unique indexes enforce unique host addresses and unique data addresses until a worker reaches `Removed`.
 
 `worker.max_operators` holds the configured capacity and changes only when a removed worker registers again.  
 The free capacity is not stored: the model derives it as the configured value minus the operators of the worker's non-terminal fragments.

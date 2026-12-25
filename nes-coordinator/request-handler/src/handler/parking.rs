@@ -17,12 +17,12 @@
 
 use chrono::{DateTime, Utc};
 use model::identifier::QueryId;
+use model::name::WorkerName;
 use model::query::QueryWithFragments;
 use model::query::query_fragment::QueryFragmentState;
 use model::query::query_state::QueryState;
 use model::statement::Watched;
 use model::worker::WorkerState;
-use model::worker::endpoint::NetworkAddr;
 use std::collections::{BTreeSet, HashMap};
 use tokio::time::Instant;
 
@@ -31,7 +31,7 @@ pub(super) struct Observation {
     /// A deadline at or before this time has passed.
     pub at: Instant,
     pub queries: HashMap<QueryId, QueryWithFragments>,
-    pub worker_states: HashMap<NetworkAddr, WorkerState>,
+    pub worker_states: HashMap<WorkerName, WorkerState>,
 }
 
 pub(super) enum Condition {
@@ -120,10 +120,10 @@ impl<R> ParkedReply<R> {
         let satisfied = match self.condition {
             Condition::Running => all(|state| state == QueryState::Running || state.is_terminal()),
             Condition::Terminated => all(|state| state.is_terminal()),
-            // A fragment that is still starting on an active host keeps the reply waiting until it runs or terminates.
+            // A fragment starting on an active worker keeps the reply waiting until it runs or terminates.
             Condition::FreshSince(submitted_at) => rows().flat_map(|row| &row.fragments).all(|f| {
                 f.current_state.is_terminal()
-                    || observation.worker_states.get(&f.host_addr) != Some(&WorkerState::Active)
+                    || observation.worker_states.get(&f.worker) != Some(&WorkerState::Active)
                     || (f.current_state == QueryFragmentState::Running
                         && f.last_observed_at.is_some_and(|t| t >= submitted_at))
             }),
@@ -222,16 +222,16 @@ mod tests {
     }
 
     #[proptest]
-    fn fresh_by_state_and_host(mut row: QueryWithFragments) {
-        // A query without fragments is fresh whatever its host and state.
+    fn fresh_by_fragment_and_worker_state(mut row: QueryWithFragments) {
+        // A query without fragments is always fresh.
         proptest::prop_assume!(!row.fragments.is_empty());
         let id = row.query.id;
         let submitted_at = Utc::now();
-        for host in std::iter::once(None).chain(WorkerState::iter().map(Some)) {
+        for worker_state in std::iter::once(None).chain(WorkerState::iter().map(Some)) {
             let worker_states: HashMap<_, _> = row
                 .fragments
                 .iter()
-                .filter_map(|fragment| Some((fragment.host_addr.clone(), host?)))
+                .filter_map(|fragment| Some((fragment.worker.clone(), worker_state?)))
                 .collect();
             for state in QueryFragmentState::iter() {
                 let terminal = matches!(
@@ -258,8 +258,8 @@ mod tests {
                     };
                     assert_eq!(
                         !parked.release(&observation).is_empty(),
-                        terminal || fresh || host != Some(WorkerState::Active),
-                        "{state} observed at {observed_at:?} on {host:?}"
+                        terminal || fresh || worker_state != Some(WorkerState::Active),
+                        "{state} observed at {observed_at:?} with worker state {worker_state:?}"
                     );
                 }
             }

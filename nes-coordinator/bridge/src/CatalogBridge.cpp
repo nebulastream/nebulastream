@@ -67,14 +67,14 @@ SourceDescriptor CatalogBridge::createAnonymousSource(
         .maxInflightBuffers = generalConfig.maxInflightBuffers, .pluginSourceConfig = std::move(pluginConfig)};
 
     const auto sourceType = sourceOptions.pluginSourceConfig.getType().getOriginalString();
-    const auto [id, hostAddr] = Bridge::create_anonymous_source(
+    const auto [id, worker] = Bridge::create_anonymous_source(
         cx,
         kind == ConnectorKind::Internal,
         rust::Str{sourceType.data(), sourceType.size()},
         rfl::json::write(*ReflectionContext{}.reflect(sourceOptions)),
         rfl::json::write(*ReflectionContext{}.reflect(formatter)),
         generalConfig.host.getRawValue());
-    generalConfig.host = Host{std::string{hostAddr}};
+    generalConfig.host = Host{std::string{worker}};
 
     return unwrapOrThrow(
         PhysicalSourceBuilder{std::move(generalConfig), std::move(sourceOptions.pluginSourceConfig), std::move(formatter)}.build(
@@ -105,14 +105,14 @@ SinkDescriptor CatalogBridge::createAnonymousSink(
         schema);
 
     const auto sinkType = sinkOptions.pluginSinkConfig.getType().getOriginalString();
-    const auto [id, hostAddr] = Bridge::create_anonymous_sink(
+    const auto [id, worker] = Bridge::create_anonymous_sink(
         cx,
         kind == ConnectorKind::Internal,
         rust::Str{sinkType.data(), sinkType.size()},
         schemaJson,
         rfl::json::write(*ReflectionContext{}.reflect(sinkOptions)),
         generalConfig.host.getRawValue());
-    generalConfig.host = Host{std::string{hostAddr}};
+    generalConfig.host = Host{std::string{worker}};
 
     return SinkDescriptor::createAnonymous(
         SinkId{id},
@@ -129,9 +129,9 @@ PlacementTopology CatalogBridge::getPlacementTopology() const
     std::unordered_map<Host, WorkerInfo> workers;
     nodes.reserve(records.size());
     workers.reserve(records.size());
-    for (const auto& [hostAddr, dataAddr, freeOperators] : records)
+    for (const auto& [name, dataAddr, freeOperators] : records)
     {
-        const auto& host = nodes.emplace_back(std::string{hostAddr});
+        const auto& host = nodes.emplace_back(std::string{name});
         const Capacity capacity
             = freeOperators < 0 ? Capacity{CapacityKind::Unlimited{}} : Capacity{CapacityKind::Limited{static_cast<size_t>(freeOperators)}};
         workers.emplace(host, WorkerInfo{.dataAddress = std::string{dataAddr}, .freeCapacity = capacity});

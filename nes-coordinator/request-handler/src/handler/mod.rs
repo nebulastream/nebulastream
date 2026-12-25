@@ -174,14 +174,14 @@ impl RequestHandler {
             .with_fragments()
             .execute(&self.db)
             .await?;
-        // Many fragments share a host, and every listed host is one SQL parameter.
-        let hosts: HashSet<_> = rows
+        // Fragments can share a worker, so bind each worker name only once.
+        let placed_on: HashSet<_> = rows
             .iter()
             .flat_map(|row| &row.fragments)
-            .map(|f| f.host_addr.clone())
+            .map(|f| f.worker.clone())
             .collect();
         let workers = worker::Entity::find()
-            .filter(worker::Column::HostAddr.is_in(hosts))
+            .filter(worker::Column::Name.is_in(placed_on))
             .all(&self.db)
             .await?;
         Ok(Observation {
@@ -189,7 +189,7 @@ impl RequestHandler {
             queries: rows.into_iter().map(|row| (row.query.id, row)).collect(),
             worker_states: workers
                 .into_iter()
-                .map(|w| (w.host_addr, w.current_state))
+                .map(|w| (w.name, w.current_state))
                 .collect(),
         })
     }

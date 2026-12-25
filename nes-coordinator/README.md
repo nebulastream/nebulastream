@@ -61,6 +61,13 @@ Every kind of catalog entry has statements that create, show, and drop it:
 
 The documentation of `Client` in [`request-handler/src/client.rs`](request-handler/src/client.rs) has one example of every statement with its result.
 
+## Worker names
+
+Worker names are case-sensitive in SQL and YAML. The keys `edge`, `Edge` and `EDGE` select different workers.
+Keys must match `[A-Za-z0-9][A-Za-z0-9._-]{0,254}`.
+For example, `CREATE WORKER "Edge-1.example.org"` registers the key `Edge-1.example.org`.
+Use `'Edge-1.example.org'` in SQL filters, `DOWNSTREAM`, `SOURCE.WORKER` and `SINK.WORKER`.
+
 ## Internal Architecture
  
 The Rust runtime separates request processing from reconciliation, with the catalog acting as their shared source of truth.

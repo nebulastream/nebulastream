@@ -87,7 +87,7 @@ public:
                         auto logicalSource = LogicalSource{Identifier::parse("Source"), dummySchema};
                         const Schema<LiteralConfigValue, Ordered> values{
                             LiteralConfigValue{QualifiedIdentifier::parse("file_path"), "/dev/null"},
-                            LiteralConfigValue{QualifiedIdentifier::parse("host"), "localhost"},
+                            LiteralConfigValue{QualifiedIdentifier::parse("worker"), "localhost"},
                             LiteralConfigValue{QualifiedIdentifier::parse("type"), "CSV"},
                             LiteralConfigValue{QualifiedIdentifier::parse("tuple_delimiter"), "\n"},
                             LiteralConfigValue{QualifiedIdentifier::parse("field_delimiter"), ","}};

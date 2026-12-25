@@ -146,7 +146,6 @@ SinkConfigSchema::resolveConfigs(const Schema<LiteralConfigValue, Ordered>& valu
     OutputFormatterDescriptor outputFormatterDescriptor = std::move(outputFormatterDescriptorExp).value();
 
     auto schema = config.get(SinkDescriptor::SCHEMA);
-    auto host = config.get(SinkDescriptor::HOST);
     auto addTimestamp = config.get(SinkDescriptor::ADD_TIMESTAMP);
     auto backpressureUpperThreshold = configSchema.getFieldByName(QualifiedIdentifier::parse("BACKPRESSURE_UPPER_THRESHOLD")).has_value()
         ? config.get(SinkDescriptor::BACKPRESSURE_UPPER_THRESHOLD)
@@ -156,7 +155,7 @@ SinkConfigSchema::resolveConfigs(const Schema<LiteralConfigValue, Ordered>& valu
         : size_t{200};
 
     auto generalSinkConfig = GeneralSinkConfig{
-        .host = std::move(host),
+        .host = config.get(SinkDescriptor::WORKER),
         .addTimestamp = addTimestamp,
         .backpressureUpperThreshold = backpressureUpperThreshold,
         .backpressureLowerThreshold = backpressureLowerThreshold,

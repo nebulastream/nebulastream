@@ -16,7 +16,7 @@ query: |
   INTO sink;
 sinks:
   - name: sink
-    host: "worker-1:8080"
+    worker: worker-1
     schema:
       - name: stream$timestamp
         type: UINT64
@@ -37,7 +37,7 @@ logical:
 
 physical:
   - logical: stream
-    host: "worker-1:8080"
+    worker: worker-1
     parser_config:
       type: CSV
       field_delimiter: ","
@@ -54,6 +54,7 @@ optimizer:
   join_strategy: INVALID
 
 workers:
-  - host: worker-1:8080
+  - name: worker-1
+    host: worker-1:8080
     data_address: worker-1:9090
     max_operators: 10000

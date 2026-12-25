@@ -16,7 +16,7 @@ use anyhow::{Context, Result, bail};
 use coordinator_bridge::coded;
 use futures::future::join_all;
 use model::identifier::QueryId;
-use model::name::Identifier;
+use model::name::{Identifier, WorkerName};
 use model::sink::CreateSink;
 use model::source::logical::CreateLogicalSource;
 use model::source::physical::CreatePhysicalSource;
@@ -124,8 +124,7 @@ struct LogicalSource {
 struct PhysicalSource {
     #[serde(alias = "logical")]
     logical_source: String,
-    #[serde(alias = "host")]
-    host_addr: NetworkAddr,
+    worker: WorkerName,
     #[serde(alias = "type")]
     source_type: String,
     #[serde(default)]
@@ -138,8 +137,7 @@ struct PhysicalSource {
 #[serde(deny_unknown_fields)]
 struct Sink {
     name: String,
-    #[serde(alias = "host")]
-    host_addr: NetworkAddr,
+    worker: WorkerName,
     #[serde(alias = "type")]
     sink_type: String,
     schema: Vec<SchemaField>,
@@ -212,6 +210,7 @@ impl Query {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Worker {
+    name: WorkerName,
     #[serde(alias = "host")]
     host_addr: NetworkAddr,
     #[serde(alias = "data_address")]
@@ -219,7 +218,7 @@ struct Worker {
     #[serde(default)]
     max_operators: Option<i32>,
     #[serde(default, alias = "downstream")]
-    peers: Vec<NetworkAddr>,
+    peers: Vec<WorkerName>,
     #[serde(default)]
     config: serde_yaml::Value,
 }
@@ -276,9 +275,13 @@ impl Setup {
     fn into_statements(self, embedded: bool) -> Result<(Vec<Statement>, Vec<String>)> {
         let mut stmts = Vec::new();
 
-        // The catalog would accept a duplicate host of the setup file, because the worker statements set `if_not_exists`.
+        // Repeated names would silently reuse the first worker because setup skips existing entries.
+        let mut names = HashSet::new();
         let mut hosts = HashSet::new();
         for worker in &self.workers {
+            if !names.insert(&worker.name) {
+                bail!("duplicate worker name '{}'", worker.name);
+            }
             if !hosts.insert(&worker.host_addr) {
                 bail!("duplicate worker host '{}'", worker.host_addr);
             }
@@ -289,11 +292,12 @@ impl Setup {
             // The setup file can still hold them for the tool that starts the workers.
             let config = if embedded {
                 flatten_cfg(&worker.config, "")
-                    .with_context(|| format!("worker {}", worker.host_addr))?
+                    .with_context(|| format!("worker {}", worker.name))?
             } else {
                 serde_json::Value::Null
             };
             stmts.push(ParsedStatement::CreateWorker(CreateWorker {
+                name: worker.name,
                 host_addr: worker.host_addr,
                 data_addr: worker.data_addr,
                 max_operators: worker.max_operators,
@@ -320,7 +324,7 @@ impl Setup {
                 flatten_cfg(&physical_source.parser_config, "").with_context(context)?;
             let resolved = coordinator_bridge::resolve_setup_source(
                 &source_type,
-                &physical_source.host_addr.to_string(),
+                physical_source.worker.as_str(),
                 &source_config.to_string(),
                 &parser_config.to_string(),
             )
@@ -329,7 +333,7 @@ impl Setup {
             stmts.push(ParsedStatement::CreatePhysicalSource(
                 CreatePhysicalSource {
                     logical_source: Identifier::parse(&physical_source.logical_source)?,
-                    host_addr: physical_source.host_addr,
+                    worker: physical_source.worker,
                     source_type: Identifier::parse(&source_type)?,
                     source_config: serde_json::from_str(&resolved.source_config)?,
                     parser_config: serde_json::from_str(&resolved.parser_config)?,
@@ -351,7 +355,7 @@ impl Setup {
             let parser_config = flatten_cfg(&sink.parser_config, "").with_context(context)?;
             let config = coordinator_bridge::resolve_setup_sink(
                 &sink_type,
-                &sink.host_addr.to_string(),
+                sink.worker.as_str(),
                 &sink_config.to_string(),
                 &parser_config.to_string(),
             )
@@ -359,7 +363,7 @@ impl Setup {
             .with_context(context)?;
             stmts.push(ParsedStatement::CreateSink(CreateSink {
                 name,
-                host_addr: sink.host_addr,
+                worker: sink.worker,
                 sink_type: Identifier::parse(&sink_type)?,
                 schema: convert_schema(sink.schema)?.try_into()?,
                 config: serde_json::from_str(&config)?,
@@ -429,18 +433,19 @@ fn changed_entry(requested: &ParsedStatement, existing: &StatementResult) -> Opt
     match (requested, existing) {
         (ParsedStatement::CreateWorker(worker), StatementResult::CreatedWorker(row)) => {
             // The worker row does not hold the peers, so this comparison misses a changed peer list.
-            (row.data_addr != worker.data_addr
+            (row.host_addr != worker.host_addr
+                || row.data_addr != worker.data_addr
                 || row.max_operators != worker.max_operators
                 || row.config != worker.config)
-                .then(|| format!("worker {}", worker.host_addr))
+                .then(|| format!("worker {}", row.name))
         }
         (
             ParsedStatement::CreateLogicalSource(source),
             StatementResult::CreatedLogicalSource(row),
         ) => (row.schema != Value::from(source.schema.clone()))
             .then(|| format!("logical source {}", source.name)),
-        (ParsedStatement::CreateSink(sink), StatementResult::CreatedSink(row)) => (row.host_addr
-            != sink.host_addr
+        (ParsedStatement::CreateSink(sink), StatementResult::CreatedSink(row)) => (row.worker
+            != sink.worker
             || row.sink_type != sink.sink_type
             || row.schema != Value::from(sink.schema.clone())
             || row.config != Value::from(sink.config.clone()))

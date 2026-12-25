@@ -24,7 +24,7 @@ use crate::error::coded;
 #[cxx::bridge(namespace = "NES::Bridge")]
 pub(crate) mod ffi {
     struct PlannedQueryFragment {
-        host_addr: String,
+        worker: String,
         plan: UniquePtr<CxxString>,
         num_operators: i32,
     }
@@ -68,14 +68,14 @@ impl TryFrom<ffi::PlannedQueryFragment> for CreateQueryFragment {
     type Error = anyhow::Error;
 
     fn try_from(f: ffi::PlannedQueryFragment) -> Result<Self> {
-        let host_addr = f.host_addr.parse().map_err(|err: String| {
+        let worker = f.worker.parse().map_err(|err| {
             anyhow!(
-                "the planner placed a fragment on '{}', which is not a worker address: {err}",
-                f.host_addr
+                "the planner placed a fragment on '{}', which is not a worker name: {err}",
+                f.worker
             )
         })?;
         Ok(Self {
-            host_addr,
+            worker,
             plan: f.plan.as_bytes().to_vec(),
             num_operators: f.num_operators,
         })

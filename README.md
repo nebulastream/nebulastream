@@ -137,17 +137,17 @@ cmake-build-debug/nes-single-node-worker/nes-single-node-worker -- --grpc=localh
 printf '1\n2\n3\n' > demo-input.csv
 
 cat > demo.sql <<'EOF'
-CREATE WORKER 'localhost:8080' SET ('localhost:9090' AS DATA);
+CREATE WORKER "worker-1" SET ('localhost:8080' AS HOST, 'localhost:9090' AS DATA);
 CREATE LOGICAL SOURCE demo(value UINT64);
-CREATE PHYSICAL SOURCE FOR demo TYPE File SET('./demo-input.csv' AS FILE_SOURCE.FILE_PATH, 'localhost:8080' AS "SOURCE"."HOST", 'CSV' AS INPUT_FORMATTER."TYPE", '\n' AS CSV_INPUT_FORMATTER.TUPLE_DELIMITER, ',' AS CSV_INPUT_FORMATTER.FIELD_DELIMITER);
-CREATE SINK result(value UINT64) TYPE File SET('./demo-output.csv' AS FILE_SINK.FILE_PATH, 'localhost:8080' AS "SINK"."HOST", 'CSV' AS OUTPUT_FORMATTER."TYPE");
+CREATE PHYSICAL SOURCE FOR demo TYPE File SET('./demo-input.csv' AS FILE_SOURCE.FILE_PATH, 'worker-1' AS SOURCE.WORKER, 'CSV' AS INPUT_FORMATTER."TYPE", '\n' AS CSV_INPUT_FORMATTER.TUPLE_DELIMITER, ',' AS CSV_INPUT_FORMATTER.FIELD_DELIMITER);
+CREATE SINK result(value UINT64) TYPE File SET('./demo-output.csv' AS FILE_SINK.FILE_PATH, 'worker-1' AS SINK.WORKER, 'CSV' AS OUTPUT_FORMATTER."TYPE");
 SELECT value FROM demo INTO result;
 EOF
 
 cmake-build-debug/nes-frontend/repl/nes-repl --on-exit WAIT_FOR_QUERY_TERMINATION < demo.sql
 ```
 
-The generated CSV appears at `demo-output.csv`. For a single-process setup without worker registration or `HOST` settings, use `nes-repl-embedded`.
+The generated CSV appears at `demo-output.csv`. For a single-process setup without worker registration or explicit placement, use `nes-repl-embedded`.
 
 By default a REPL keeps its catalog of workers, sources, sinks, and queries in memory, so a later session does not find the queries of an earlier one.
 A REPL started with `--persistent` and every `nes-cli` invocation store the catalog in one shared file instead.
