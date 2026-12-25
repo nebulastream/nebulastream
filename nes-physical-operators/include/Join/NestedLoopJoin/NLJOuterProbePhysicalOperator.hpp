@@ -16,10 +16,8 @@
 
 #include <cstdint>
 #include <memory>
-#include <vector>
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/PagedVector/PagedVectorRef.hpp>
-#include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
 #include <Interface/TimestampRef.hpp>
 #include <Join/NestedLoopJoin/NLJProbePhysicalOperatorBase.hpp>
@@ -49,9 +47,7 @@ public:
         WindowMetaData windowMetaData,
         const JoinSchema& joinSchema,
         std::shared_ptr<PagedVectorTupleLayout> leftTupleLayout,
-        std::shared_ptr<PagedVectorTupleLayout> rightTupleLayout,
-        std::vector<Record::RecordFieldIdentifier> leftKeyFieldNames,
-        std::vector<Record::RecordFieldIdentifier> rightKeyFieldNames);
+        std::shared_ptr<PagedVectorTupleLayout> rightTupleLayout);
 
     static constexpr bool supportsJoinType(JoinLogicalOperator::JoinType joinType) noexcept
     {
@@ -69,12 +65,10 @@ private:
     void performNullFillProbe(
         const PagedVectorRef& preservedPagedVector,
         PagedVectorTupleLayout& preservedTupleLayout,
-        const std::vector<Record::RecordFieldIdentifier>& preservedKeyFieldNames,
         nautilus::val<SliceEnd::Underlying*> innerSliceEndsPtr,
         nautilus::val<uint64_t> innerNumberOfSliceEnds,
         JoinBuildSideType innerSide,
         const std::shared_ptr<PagedVectorTupleLayout>& innerTupleLayout,
-        const std::vector<Record::RecordFieldIdentifier>& innerKeyFieldNames,
         const Schema<QualifiedUnboundField, Ordered>& nullSideSchema,
         const nautilus::val<OperatorHandler*>& operatorHandlerRef,
         ExecutionContext& executionCtx,

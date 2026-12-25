@@ -17,14 +17,12 @@
 #include <cstdint>
 #include <memory>
 #include <utility>
-#include <vector>
 #include <DataTypes/DataTypesUtil.hpp>
 #include <Functions/PhysicalFunction.hpp>
 #include <Identifiers/Identifiers.hpp>
 #include <Interface/NESStrongTypeRef.hpp>
 #include <Interface/NautilusBuffer.hpp>
 #include <Interface/PagedVector/PagedVectorRef.hpp>
-#include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
 #include <Interface/TimestampRef.hpp>
 #include <Join/NestedLoopJoin/NLJOperatorHandler.hpp>
@@ -50,18 +48,14 @@ NLJInnerProbePhysicalOperator::NLJInnerProbePhysicalOperator(
     WindowMetaData windowMetaData,
     const JoinSchema& joinSchema,
     std::shared_ptr<PagedVectorTupleLayout> leftTupleLayout,
-    std::shared_ptr<PagedVectorTupleLayout> rightTupleLayout,
-    std::vector<Record::RecordFieldIdentifier> leftKeyFieldNames,
-    std::vector<Record::RecordFieldIdentifier> rightKeyFieldNames)
+    std::shared_ptr<PagedVectorTupleLayout> rightTupleLayout)
     : NLJProbePhysicalOperatorBase(
           operatorHandlerId,
           std::move(joinFunction),
           std::move(windowMetaData),
           joinSchema,
           std::move(leftTupleLayout),
-          std::move(rightTupleLayout),
-          std::move(leftKeyFieldNames),
-          std::move(rightKeyFieldNames))
+          std::move(rightTupleLayout))
 {
 }
 
