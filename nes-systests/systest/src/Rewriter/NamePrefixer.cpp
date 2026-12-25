@@ -71,20 +71,22 @@ TestFileKey::TestFileKey(std::string key) : key{std::move(key)}
 }
 
 /// Keeps the root absolute: subtracting a relative root from an absolute path yields an empty path.
+/// Resolving symbolic links would move a linked test file below the root outside of it,
+/// and its key would then be the absolute path of the link's target, which can exceed the length of a file name.
 TestFileKeyFactory::TestFileKeyFactory(const std::filesystem::path& root)
-    : canonicalRoot{std::filesystem::weakly_canonical(std::filesystem::absolute(root))}
+    : normalizedRoot{std::filesystem::absolute(root).lexically_normal()}
 {
 }
 
 TestFileKey TestFileKeyFactory::deriveKeyOf(const std::filesystem::path& testFile, const size_t part, const size_t parts) const
 {
     PRECONDITION(part < parts, "part {} of test file {} does not exist, the file has {} parts", part, testFile.string(), parts);
-    const auto canonicalPath = std::filesystem::weakly_canonical(testFile);
-    auto keyPath = canonicalPath.lexically_relative(canonicalRoot);
+    const auto normalizedPath = std::filesystem::absolute(testFile).lexically_normal();
+    auto keyPath = normalizedPath.lexically_relative(normalizedRoot);
     /// Inside keys never start with `_D_` (a separator), so outside keys cannot collide.
     if (keyPath.empty() or *keyPath.begin() == std::filesystem::path{".."})
     {
-        keyPath = canonicalPath;
+        keyPath = normalizedPath;
     }
     keyPath.replace_extension();
 

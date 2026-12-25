@@ -50,8 +50,8 @@ namespace
 /// This file's discovered name, so a test can refer to the file directly (instead of its position in the result).
 std::string findNameOf(const std::vector<DiscoveredTestFile>& discovered, const std::filesystem::path& file)
 {
-    const auto canonical = std::filesystem::weakly_canonical(file);
-    const auto found = std::ranges::find(discovered, canonical, &DiscoveredTestFile::file);
+    const auto normalized = std::filesystem::absolute(file).lexically_normal();
+    const auto found = std::ranges::find(discovered, normalized, &DiscoveredTestFile::file);
     return found == discovered.end() ? std::string{"<not discovered>"} : found->getName().getRawValue();
 }
 }
@@ -236,8 +236,34 @@ TEST_F(TestDiscoveryTest, RelativeDirectlySpecifiedTestFilesResolveFromTheWorkin
     const auto discovered = discoverTestFiles(config);
 
     ASSERT_EQ(discovered.size(), 1);
-    EXPECT_EQ(discovered.front().file, std::filesystem::weakly_canonical(testFile));
+    EXPECT_EQ(discovered.front().file, std::filesystem::absolute(testFile).lexically_normal());
     EXPECT_EQ(discovered.front().getName().getRawValue(), "left/same");
+}
+
+TEST_F(TestDiscoveryTest, LinkedTestFilesBelowTheRootAreNamedFromTheirLink)
+{
+    const Testing::TemporaryDirectory root;
+    const Testing::TemporaryDirectory outside;
+    const auto target = outside.get() / "elsewhere" / "Alpha.test";
+    writeTextFile(target, "# groups:[x]\n");
+    const auto link = root.get() / "errors" / "schema" / "Alpha.test";
+    std::filesystem::create_directories(link.parent_path());
+    std::filesystem::create_symlink(target, link);
+
+    SystestConfiguration config;
+    config.testDiscoverRoot = root.get().string();
+    config.testFileExtension = ".test";
+    const auto discovered = discoverTestFiles(config);
+
+    ASSERT_EQ(discovered.size(), 1);
+    EXPECT_EQ(discovered.front().file, std::filesystem::absolute(link).lexically_normal());
+    EXPECT_EQ(discovered.front().getName().getRawValue(), "errors/schema/Alpha");
+
+    config.directlySpecifiedTestFiles = link.string();
+    const auto directlySpecified = discoverTestFiles(config);
+
+    ASSERT_EQ(directlySpecified.size(), 1);
+    EXPECT_EQ(directlySpecified.front().getName().getRawValue(), "errors/schema/Alpha");
 }
 
 TEST_F(TestDiscoveryTest, DirectlySpecifiedTestFilesOutsideTheRootAreNamedFromTheirDirectory)

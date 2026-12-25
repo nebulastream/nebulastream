@@ -44,7 +44,8 @@ private:
     std::string key;
 };
 
-/// Derives the keys of a run's test files from their paths under the discovery root, held in canonical form.
+/// Derives the keys of a run's test files from their paths under the discovery root.
+/// A key derives from the path a test file was given at, without resolving symbolic links.
 /// Only this class turns a test file path into a key, and the compiler enforces that.
 class TestFileKeyFactory
 {
@@ -64,7 +65,7 @@ public:
     [[nodiscard]] TestFileKey deriveKeyOf(const std::filesystem::path& testFile, size_t part, size_t parts) const;
 
 private:
-    std::filesystem::path canonicalRoot;
+    std::filesystem::path normalizedRoot;
 };
 
 /// Maps a canonical name to its prefixed spelling.

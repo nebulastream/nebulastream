@@ -14,6 +14,7 @@
 
 #include <array>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <utility>
 
@@ -189,6 +190,20 @@ TEST_F(NamePrefixerTest, RelativeDiscoveryRootKeysTheSameWhenItDoesNotExist)
     EXPECT_EQ(TestFileKeyFactory{relativeRoot}.deriveKeyOf(testFile, 0, 1).value(), "BENCHMARK_D_NEXMARK");
 
     std::filesystem::current_path(previous);
+}
+
+TEST_F(NamePrefixerTest, KeysALinkedTestFileBelowTheRootByItsLink)
+{
+    const Testing::TemporaryDirectory root;
+    const Testing::TemporaryDirectory outside;
+    const auto target = outside.get() / "elsewhere" / "Nexmark.test";
+    std::filesystem::create_directories(target.parent_path());
+    std::ofstream{target} << "\n";
+    const auto link = root.get() / "benchmark" / "Nexmark.test";
+    std::filesystem::create_directories(link.parent_path());
+    std::filesystem::create_symlink(target, link);
+
+    EXPECT_EQ(TestFileKeyFactory{root.get()}.deriveKeyOf(link, 0, 1).value(), "BENCHMARK_D_NEXMARK");
 }
 
 TEST_F(NamePrefixerTest, KeysATestFileOutsideTheDiscoveryRootByItsAbsolutePath)
