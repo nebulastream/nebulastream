@@ -15,6 +15,7 @@
 
 #include <concepts>
 #include <cstdint>
+#include <limits>
 #include <ostream>
 #include <string>
 #include <type_traits>
@@ -24,7 +25,9 @@
 #include <DataTypes/DataTypesUtil.hpp>
 #include <DataTypes/VariableSizedData.hpp>
 #include <magic_enum/magic_enum.hpp>
+#include <nautilus/function.hpp>
 #include <nautilus/select.hpp>
+#include <nautilus/std/cmath.h>
 #include <nautilus/std/ostream.h>
 #include <nautilus/val.hpp>
 #include <nautilus/val_ptr.hpp>
@@ -117,6 +120,57 @@ VarVal::operator bool() const
 
 VarVal VarVal::castToType(const DataType::Type type) const
 {
+    /// Float to integer: the value truncates towards zero. NaN, infinity and values beyond the range of the integer type have no
+    /// integer counterpart: they become NULL for nullable values and raise an error for NOT NULL values.
+    if (std::holds_alternative<nautilus::val<float>>(value) or std::holds_alternative<nautilus::val<double>>(value))
+    {
+        const auto floatToInt = [&]<typename Int>() -> VarVal
+        {
+            const auto asDouble = getRawValueAs<nautilus::val<double>>();
+            const nautilus::val<double> zero{0.0};
+            const nautilus::val<double> lowest{static_cast<double>(std::numeric_limits<Int>::min())};
+            /// Both bounds are exact doubles for every width, since the maximum of a 64 bit type rounds up to the next power of two.
+            const nautilus::val<double> beyondHighest{static_cast<double>(std::numeric_limits<Int>::max()) + 1.0};
+            const auto truncated = nautilus::select(asDouble < zero, nautilus::ceil(asDouble), nautilus::floor(asDouble));
+            /// NaN fails every comparison, so it is out of range.
+            const auto inRange = truncated >= lowest and truncated < beyondHighest;
+            if (not nullable)
+            {
+                if (not inRange)
+                {
+                    nautilus::invoke(+[] { throw ArithmeticalError("float to integer CAST: value is NaN, infinite or out of range"); });
+                }
+            }
+            /// A NULL input carries arbitrary bits, so the conversion only ever sees an in-range operand.
+            const auto converted = static_cast<nautilus::val<Int>>(nautilus::select(inRange, truncated, zero));
+            const auto newNull = nullable ? (null or not inRange) : null;
+            return {converted, nullable, newNull};
+        };
+        switch (type)
+        {
+            case DataType::Type::CHAR:
+                return floatToInt.operator()<char>();
+            case DataType::Type::INT8:
+                return floatToInt.operator()<int8_t>();
+            case DataType::Type::INT16:
+                return floatToInt.operator()<int16_t>();
+            case DataType::Type::INT32:
+                return floatToInt.operator()<int32_t>();
+            case DataType::Type::INT64:
+                return floatToInt.operator()<int64_t>();
+            case DataType::Type::UINT8:
+                return floatToInt.operator()<uint8_t>();
+            case DataType::Type::UINT16:
+                return floatToInt.operator()<uint16_t>();
+            case DataType::Type::UINT32:
+                return floatToInt.operator()<uint32_t>();
+            case DataType::Type::UINT64:
+                return floatToInt.operator()<uint64_t>();
+            default:
+                break;
+        }
+    }
+
     switch (type)
     {
         case DataType::Type::CHAR: {
