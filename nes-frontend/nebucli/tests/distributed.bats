@@ -262,10 +262,17 @@ assert_json_contains() {
   [ "$status" -eq 0 ]
   QUERY_ID=$(query_ids "$output" | head -1)
 
-  sleep 1
+  run DOCKER_NES_CLI reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"unfinished fragments"* ]]
 
   run DOCKER_NES_CLI stop "$QUERY_ID"
   [ "$status" -eq 0 ]
+  run DOCKER_NES_CLI reset
+  [ "$status" -eq 0 ]
+  run --separate-stderr DOCKER_NES_CLI status
+  [ "$status" -eq 0 ]
+  assert_json_equal '[]' "$output"
 }
 
 @test "launch and monitor query" {

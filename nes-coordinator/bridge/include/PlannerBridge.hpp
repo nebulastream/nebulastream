@@ -14,14 +14,15 @@
 
 #pragma once
 
-#include <cstdint>
+#include <optional>
 
 #include <rust/cxx.h>
+
+#include <Identifiers/Identifiers.hpp>
 #include <QueryOptimizerConfiguration.hpp>
 
 namespace NES::Bridge
 {
-enum class WorkerMode : uint8_t;
 struct PlannedStatement;
 struct PlanningTransaction;
 
@@ -30,11 +31,10 @@ struct PlannerBridge
 {
     /// Uses the request's transaction for catalog access.
     /// Catalog failures propagate as `rust::Error`.
-    [[nodiscard]] PlannedStatement plan(const PlanningTransaction& cx, rust::Str sql) const;
+    [[nodiscard]] PlannedStatement plan(const PlanningTransaction& txn, rust::Str sql) const;
 
     QueryOptimizerConfiguration config;
-    /// In embedded mode, a source or sink without a host in its statement gets the host of the embedded worker.
-    WorkerMode mode;
+    std::optional<Host> defaultWorker = std::nullopt;
 };
 
 }

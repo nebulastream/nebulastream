@@ -26,7 +26,7 @@ use serde::Deserialize;
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct CreateWorker {
     pub name: WorkerName,
-    pub host_addr: NetworkAddr,
+    pub host_addr: Option<NetworkAddr>,
     pub data_addr: NetworkAddr,
     pub max_operators: Option<i32>,
     pub peers: Vec<WorkerName>,

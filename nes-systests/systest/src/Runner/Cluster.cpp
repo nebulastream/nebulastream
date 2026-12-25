@@ -22,6 +22,7 @@
 
 #include <fmt/format.h>
 #include <nes-coordinator-bridge/coordinator.h>
+#include <nes-coordinator-bridge/planner.h>
 #include <rust/cxx.h>
 
 #include <Config/Topology.hpp>
@@ -48,7 +49,7 @@ rust::Box<Bridge::Coordinator> startCoordinator(const Cluster::Config& config)
         return Bridge::start_coordinator(
             Bridge::CatalogBackend::Memory,
             config.mode,
-            std::make_unique<Bridge::PlannerBridge>(config.optimizerConfig, config.mode),
+            std::make_unique<Bridge::PlannerBridge>(config.optimizerConfig),
             /// The explain check compares the lines of a printed plan with the expected lines of a test.
             /// JSON would return the plan as one string with escaped line breaks, so the comparison would fail.
             Bridge::OutputFormat::Text);
@@ -59,10 +60,22 @@ rust::Box<Bridge::Coordinator> startCoordinator(const Cluster::Config& config)
     }
 }
 
-std::string createWorkerStatement(const TopologyWorker& worker)
+std::string createWorkerStatement(
+    const TopologyWorker& worker, const Cluster::Config& config, const Schema<LiteralConfigValue, Ordered>& testFileConfig)
 {
-    std::vector options{
-        fmt::format("{} AS HOST", Sql::stringLiteral(worker.host)), fmt::format("{} AS DATA", Sql::stringLiteral(worker.dataAddress))};
+    std::vector options{fmt::format("{} AS DATA", Sql::stringLiteral(worker.dataAddress))};
+    if (config.mode == Bridge::WorkerMode::Embedded)
+    {
+        const auto merged = mergeConfigLayers(
+            {{.name = "topology", .literals = worker.config},
+             {.name = "run configuration", .literals = config.workerConfig},
+             {.name = "test file", .literals = testFileConfig}});
+        std::ranges::transform(merged.literals, std::back_inserter(options), Bridge::literalToSql);
+    }
+    else if (worker.host)
+    {
+        options.push_back(fmt::format("{} AS HOST", Sql::stringLiteral(*worker.host)));
+    }
     if (worker.maxOperators.has_value())
     {
         options.push_back(fmt::format("{} AS MAX_OPERATORS", *worker.maxOperators));
@@ -71,7 +84,6 @@ std::string createWorkerStatement(const TopologyWorker& worker)
     {
         options.push_back(fmt::format("{} AS DOWNSTREAM", Sql::stringLiteral(downstream.view())));
     }
-    std::ranges::transform(worker.config, std::back_inserter(options), Bridge::literalToSql);
     return fmt::format(R"(CREATE WORKER "{}" {})", worker.name.view(), Sql::setClause(Sql::optionList(options)));
 }
 
@@ -92,23 +104,16 @@ Placement choosePlacement(const ClusterConfiguration& topology)
 /// A remote worker is already running, so the cluster registers it without settings.
 Cluster::Cluster(const Config& config, const ConfigurationOverride& overrides) : coordinator{startCoordinator(config)}, mode{config.mode}
 {
-    const auto embedded = mode == Bridge::WorkerMode::Embedded;
     std::vector<std::string> testFileArguments;
     for (const auto& [key, value] : overrides)
     {
         testFileArguments.push_back(fmt::format("--{}={}", key, value));
     }
-    const auto testFileConfig = embedded ? parseCommandLineConfig(testFileArguments) : Schema<LiteralConfigValue, Ordered>{};
+    const auto testFileConfig = runsInThisProcess() ? parseCommandLineConfig(testFileArguments) : Schema<LiteralConfigValue, Ordered>{};
     for (const auto& worker : config.topology.workers)
     {
-        auto configured = worker;
-        configured.config = embedded ? mergeConfigLayers({{.name = "topology", .literals = worker.config},
-                                                          {.name = "run configuration", .literals = config.workerConfig},
-                                                          {.name = "test file", .literals = testFileConfig}})
-                                           .literals
-                                     : Schema<LiteralConfigValue, Ordered>{};
-        if (const auto registered = coordinator->submit(createWorkerStatement(configured), Bridge::WaitMode::None, 0);
-            not registered.errors.empty())
+        const auto statement = createWorkerStatement(worker, config, testFileConfig);
+        if (const auto registered = coordinator->submit(statement, Bridge::WaitMode::None, 0); not registered.errors.empty())
         {
             throw Exception{std::string{registered.errors.front().msg}, registered.errors.front().code};
         }

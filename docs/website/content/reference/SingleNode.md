@@ -3,10 +3,8 @@ title: "NebuLi: Single-Node Deployment"
 weight: 50
 ---
 
-NebulaStream provides two primary frontend interfaces for single-node deployments:
-
-1. **`nes-repl-embedded`** - Single-node embedded worker with local query execution via interactive REPL
-2. **`nes-cli`** - Stateless one-shot CLI for deploying and controlling queries from topology files (also usable in single-node topologies)
+1. **`nes-repl-embedded`** runs the coordinator and a default worker in the same process.
+2. **`nes-cli`** starts, stops, or inspects queries on a worker in a separate process.
 
 Both interfaces support JSON output for programmatic access.
 
@@ -55,10 +53,10 @@ nes-repl-embedded -d -f JSON
 
 - `-d` - Debug mode with detailed logging
 - `-f <format>` - Output format: `JSON` for programmatic access, `TEXT` for tabular format (default: `TEXT`)
-- `--on-exit <behavior>` - Behavior when REPL exits (default: `DO_NOTHING`)
-  - `DO_NOTHING` - Exit immediately, leaving queries running on workers
-  - `WAIT_FOR_QUERY_TERMINATION` - Wait for all queries to finish before exiting
-  - `STOP_QUERIES` - Stop all running queries and wait for termination before exiting
+- `--on-exit <behavior>` controls when the REPL exits.
+  - `DO_NOTHING` (default) waits up to 15 seconds for new queries to start.
+  - `WAIT_FOR_QUERY_TERMINATION` waits for all queries to finish.
+  - `STOP_QUERIES` stops all running queries and waits for them to finish.
 - `-e <behavior>` - Error handling behavior
   - `FAIL_FAST` - Exit with non-zero code on first error (default for non-interactive mode)
   - `RECOVER` - Ignore errors and continue (default for interactive mode)
@@ -66,13 +64,18 @@ nes-repl-embedded -d -f JSON
 
 ### Embedded Mode
 
-The embedded mode runs queries locally on a single embedded worker. By default, the worker is identified internally as
-`localhost:8080` (virtual address - no actual network port is allocated).
+Each session starts with its own in-memory catalog.
+The embedded REPL registers `EMBEDDED` as the default worker for sources and sinks.
+The coordinator calls each worker directly in the REPL process.
 
-Sources and sinks are automatically placed on the single node. No `HOST` configuration is required.
+To register another worker, omit `HOST` and give it a unique `DATA` address,
+for example `CREATE WORKER local_node SET ('localhost:9091' AS DATA);`.
+
+For embedded workers, `SHOW WORKERS` displays a blank `host_addr` in text and `null` in JSON.
 
 > [!NOTE]
-> In embedded mode, terminating the REPL also terminates the embedded worker. This means `--on-exit DO_NOTHING` and `--on-exit STOP_QUERIES` behave identically - all queries will be terminated when the REPL exits.
+> Embedded workers exit with the REPL.
+> Use `--on-exit STOP_QUERIES` to stop running queries before the workers exit.
 
 #### Basic Workflow Example
 

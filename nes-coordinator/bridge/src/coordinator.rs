@@ -17,7 +17,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use controller::worker_client::in_process::EmbeddedWorkerLauncher;
 use model::database::{Database, StateBackend};
 use model::error::{CodedError, ErrorCode};
@@ -119,7 +119,7 @@ pub(crate) mod ffi {
         include!("nes-coordinator-bridge/planner.h");
         type PlannerBridge = crate::planner::ffi::PlannerBridge;
 
-        fn make_planner(options_json: &str, mode: WorkerMode) -> Result<UniquePtr<PlannerBridge>>;
+        fn make_planner(options_json: &str) -> Result<UniquePtr<PlannerBridge>>;
 
         fn resolve_setup_source(
             source_type: &str,
@@ -149,9 +149,6 @@ pub(crate) mod ffi {
             planner: UniquePtr<PlannerBridge>,
             format: OutputFormat,
         ) -> Result<Box<Coordinator>>;
-
-        /// The planner uses this worker name when an embedded query omits placement.
-        fn embedded_worker_name() -> String;
 
         /// Runs one statement and returns according to `wait`.
         /// `timeout_ms` bounds the wait and fails it with `QueryWaitTimeout`.
@@ -197,11 +194,14 @@ pub async fn start(
     ensure!(!planner.is_null(), "coordinator needs a SQL planner");
     let launcher: Option<Arc<dyn EmbeddedWorkerLauncher>> = match mode {
         WorkerMode::Embedded => Some(Arc::new(BridgeWorkerLauncher)),
-        _ => None,
+        WorkerMode::Remote => None,
+        _ => bail!("unknown worker mode"),
     };
     let state_backend = match backend {
-        ffi::CatalogBackend::Sqlite => StateBackend::Sqlite,
-        _ => StateBackend::Memory,
+        ffi::CatalogBackend::Memory => StateBackend::Memory,
+        ffi::CatalogBackend::Sqlite if launcher.is_none() => StateBackend::Sqlite,
+        ffi::CatalogBackend::Sqlite => bail!("embedded mode requires an in-memory catalog"),
+        _ => bail!("unknown catalog backend"),
     };
     let db = Database::open(state_backend).await?;
     let planner = Arc::new(FfiSqlPlanner {
@@ -211,12 +211,6 @@ pub async fn start(
     let (sender, receiver) = async_channel::bounded(REQUEST_QUEUE_CAPACITY);
     tokio::spawn(request_handler::run(db, Some(planner), launcher, receiver));
     Ok(Client::new(sender))
-}
-
-const EMBEDDED_WORKER_NAME: &str = "EMBEDDED";
-
-pub(crate) fn embedded_worker_name() -> String {
-    EMBEDDED_WORKER_NAME.to_owned()
 }
 
 pub(crate) fn start_coordinator(
