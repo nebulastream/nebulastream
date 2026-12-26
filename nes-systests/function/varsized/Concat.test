@@ -53,3 +53,8 @@ EdgarFrankCodd
 JamesNicholasGrey
 MichaelRalphStonebraker
 RudolfBayer
+
+# CONCAT is binary — passing more than two arguments must be rejected.
+SELECT CONCAT(firstName, middleName, lastName) AS firstNameMiddleNameLastName FROM nameStreamWithMiddle INTO firstNameMiddleNameLastNameSink;
+----
+ERROR 2000

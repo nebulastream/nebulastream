@@ -118,7 +118,7 @@ LogicalFunctionRegistryReturnType IsNaNLogicalFunction::createIsNaN(const Logica
 {
     if (arguments.children.size() != 1)
     {
-        throw CannotDeserialize("IsNaNLogicalFunction requires exactly one child, but got {}", arguments.children.size());
+        throw InvalidQuerySyntax("IsNaNLogicalFunction requires exactly one child, but got {}", arguments.children.size());
     }
     return IsNaNLogicalFunction(arguments.children[0]);
 }

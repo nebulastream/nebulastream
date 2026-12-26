@@ -50,3 +50,13 @@ SELECT FROM_BASE64(TO_BASE64(data)) AS roundtrip FROM asciiStream INTO roundtrip
 Hello World
 NebulaStream
 abc123
+
+# TO_BASE64 is unary — passing more than one argument must be rejected.
+SELECT TO_BASE64(data, data) AS encoded FROM asciiStream INTO encodeSink;
+----
+ERROR 2000
+
+# FROM_BASE64 is unary — passing more than one argument must be rejected.
+SELECT FROM_BASE64(data, data) AS decoded FROM base64Stream INTO decodeSink;
+----
+ERROR 2000

@@ -86,9 +86,9 @@ SELECT id AS id, data as data, OCTET_LENGTH(data) AS len FROM systestSafeTextStr
 # OCTET_LENGTH is unary — passing more than one argument must be rejected.
 SELECT id AS id, OCTET_LENGTH(data, data) AS len FROM textStream INTO lengthSink;
 ----
-ERROR 2002
+ERROR 2000
 
 # OCTET_LENGTH is unary — passing zero arguments must be rejected.
 SELECT id AS id, OCTET_LENGTH() AS len FROM textStream INTO lengthSink;
 ----
-ERROR 2002
+ERROR 2000
