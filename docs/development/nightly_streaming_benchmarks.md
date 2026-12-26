@@ -27,12 +27,21 @@ request made from a PR also receives a result comment.
   `/benchmark` on an open same-repository PR targeting `main`. Every PR request
   compares the pinned head with saved results from the latest scheduled Nightly
   within 36 hours. Only the PR runs on fat2. The listener reports back on the PR.
-  Use `/benchmark [latency|mst] [workload]` to narrow the selection.
-  With no arguments, all nine latency stages run before MST for `nexmark-q1`,
-  `nexmark-q2`, `nexmark-q5` and `ysb-filter`. For example,
-  `/benchmark latency nexmark-q1` runs only Q1 latency and
-  `/benchmark nexmark-q1` runs both Q1 measurements. Missing baseline stages
-  are skipped. Deploy the updated report workflow and listener before enabling
+  Comment `/benchmark help` to list the [workloads, metrics and tags](../../benchmarks/workloads.json).
+  Use one workload ID or one or more `tag:NAME` selectors after the optional metric.
+  All tags must match. Omitting the metric requests every supported metric for each match.
+
+  | Comment | Requested stages |
+  | --- | --- |
+  | `/benchmark` | All nine latency stages followed by all four MST stages |
+  | `/benchmark nexmark-q1` | Q1 latency and MST |
+  | `/benchmark latency tag:join` | Q5 and Q8 latency |
+  | `/benchmark tag:join tag:aggregation` | Q5 latency and MST |
+  | `/benchmark mst tag:join` | Q5 MST |
+
+  Help, invalid selectors and empty matches stop before the image build.
+  The acknowledgement lists the requested stages. fat2 skips stages without
+  comparable baseline measurements. Deploy the updated report workflow and listener before enabling
   PR requests, and collect a scheduled Nightly with MST to establish the first
   throughput baseline.
 - Set `NIGHTLY_STREAMING_BENCHMARKS_ENABLED` to `true` to submit the harness's

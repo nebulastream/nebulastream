@@ -23,6 +23,12 @@ jobs:
       sha: ${{ steps.pr.outputs.sha }}
       requested: ${{ steps.pr.outputs.requested }}
     steps:
+      # issue_comment runs on the default branch. Never load command code from the PR.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: benchmarks
+          persist-credentials: false
       - id: pr
         uses: actions/github-script@v8
         with:
@@ -43,15 +49,10 @@ jobs:
               await github.rest.issues.createComment({...args, body: 'Benchmark request declined. Repository write access is required.'});
               return;
             }
-            const mst = ['nexmark-q1', 'nexmark-q2', 'nexmark-q5', 'ysb-filter'];
-            const latency = [...mst, 'nexmark-q8', 'ysb-aggregate', 'debs2012-q2-nes',
-              'riotbench-fit-rgf', 'riotbench-fit-avg'];
-            const metric = ['latency', 'mst'].includes(argsRequested[0]) ? argsRequested.shift() : 'both';
-            const workload = argsRequested[0] || '';
-            if (argsRequested.length > 1 || (workload && !latency.includes(workload)) ||
-                (metric === 'mst' && workload && !mst.includes(workload))) {
-              await github.rest.issues.createComment({...args, body: 'Use `/benchmark [latency|mst] [workload]`. ' +
-                'Latency supports ' + latency.join(', ') + '. MST supports ' + mst.join(', ') + '.'});
+            const {resolve, acknowledgement} = require('./benchmarks/command.cjs');
+            const {selection, message} = resolve(argsRequested);
+            if (message) {
+              await github.rest.issues.createComment({...args, body: message});
               return;
             }
             const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: issue.number});
@@ -59,16 +60,9 @@ jobs:
               await github.rest.issues.createComment({...args, body: 'Benchmark request declined. Select an open PR from a branch in this repository targeting main.'});
               return;
             }
-            const selected = names => names.filter(name => !workload || name === workload);
-            const selection = {
-              latency: metric === 'mst' ? [] : selected(latency),
-              mst: metric === 'latency' ? [] : selected(mst)
-            };
-            core.setOutput('selection', JSON.stringify(selection));
-            const details = Object.entries(selection).filter(([, names]) => names.length)
-              .map(([kind, names]) => kind + ' (' + names.join(', ') + ')').join(' and ');
             const url = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${context.runId}/attempts/${process.env.GITHUB_RUN_ATTEMPT}`;
-            await github.rest.issues.createComment({...args, body: `Comparing ${details} against the latest scheduled Nightly on main for \`${pr.head.sha}\`. [Request attempt](${url})`});
+            await github.rest.issues.createComment({...args, body: acknowledgement(argsRequested, selection, pr.head.sha, url)});
+            core.setOutput('selection', JSON.stringify(selection));
             try {
               await github.rest.reactions.createForIssueComment({...context.repo, comment_id: comment.id, content: '+1'});
             } catch (error) {
