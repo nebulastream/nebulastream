@@ -27,6 +27,7 @@ target_include_directories(nes-single-node-worker-lib PUBLIC include)
 target_link_libraries(nes-single-node-worker-lib
         PUBLIC
         nes-grpc
+        nes-network-bindings
         nes-query-compiler
         nes-query-optimizer
         nes-single-node-worker-interface
@@ -43,4 +44,9 @@ if (ENABLE_BATS_TESTS)
             env NES_WORKER_TESTDATA=${CMAKE_CURRENT_SOURCE_DIR}/tests
             ${BATS} -x --verbose-run ${CMAKE_CURRENT_SOURCE_DIR}/tests/offline.bats
     )
+endif ()
+
+if (NES_ENABLES_TESTS)
+    add_nes_test(worker-network-registration-test tests/NetworkRegistrationTest.cpp)
+    target_link_libraries(worker-network-registration-test nes-single-node-worker-lib)
 endif ()

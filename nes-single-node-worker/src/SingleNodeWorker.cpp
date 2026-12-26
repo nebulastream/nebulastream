@@ -38,19 +38,18 @@
 #include <Util/UUID.hpp>
 #include <cpptrace/from_current.hpp>
 #include <fmt/format.h>
+#include <nes-network-bindings/lib.h>
+#include <rust/cxx.h>
 #include <CompositeStatisticListener.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutableQueryPlan.hpp>
 #include <GoogleEventTracePrinter.hpp>
-#include <NetworkOptions.hpp>
 #include <QueryCompiler.hpp>
 #include <QueryEngine.hpp>
 #include <QueryStatus.hpp>
 #include <SingleNodeWorkerConfiguration.hpp>
 #include <WorkerStatus.hpp>
 #include <scope_guard.hpp>
-
-extern void initNetworkServices(const std::string& connectionAddr, const NES::Host& host, const NES::NetworkOptions& options);
 
 namespace NES
 {
@@ -59,6 +58,7 @@ SingleNodeWorker::~SingleNodeWorker()
 {
     queryEngine = nullptr;
     sourceProvider = nullptr;
+    network.reset();
     /// A leaked buffer keeps the manager alive, so its destructor alone cannot detect leaks.
     bufferManager->destroy();
 }
@@ -92,15 +92,15 @@ SingleNodeWorker::SingleNodeWorker(const SingleNodeWorkerConfiguration& configur
     if (!configuration.dataAddress.empty())
     {
         const auto& networkConfig = workerConfig.network;
-        initNetworkServices(
-            configuration.dataAddress,
-            host,
-            NetworkOptions{
-                .senderQueueSize = networkConfig.senderQueueSize,
-                .maxPendingAcks = networkConfig.maxPendingAcks,
-                .receiverQueueSize = networkConfig.receiverQueueSize,
-                .senderIOThreads = networkConfig.senderIOThreads,
-                .receiverIOThreads = networkConfig.receiverIOThreads,
+        network = init_network_services(
+            rust::String{configuration.dataAddress},
+            rust::String{host.getRawValue()},
+            NetworkServiceOptions{
+                .sender_queue_size = networkConfig.senderQueueSize,
+                .max_pending_acks = networkConfig.maxPendingAcks,
+                .receiver_queue_size = networkConfig.receiverQueueSize,
+                .sender_io_threads = networkConfig.senderIOThreads,
+                .receiver_io_threads = networkConfig.receiverIOThreads,
             });
     }
 }
