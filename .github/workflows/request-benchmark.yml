@@ -23,6 +23,9 @@ on:
       suite:
         type: string
         default: nightly
+      selection:
+        type: string
+        default: ''
       pr_number:
         type: string
         default: ''
@@ -72,6 +75,7 @@ jobs:
         shell: bash
         env:
           SHA: ${{ needs.resolve.outputs.sha }}
+          SELECTION: ${{ inputs.selection }}
           PR: ${{ inputs.pr_number }}
           WORKER_IMAGE: ${{ needs.image.outputs.worker-image }}
           CLI_IMAGE: ${{ needs.image.outputs.cli-image }}
@@ -89,6 +93,8 @@ jobs:
           value = {"schema_version": 2, "commit": env["SHA"], "suite": env["SUITE"], "workload": None,
                    "images": {"worker": env["WORKER_IMAGE"], "cli": env["CLI_IMAGE"], "tools": env["TOOLS_IMAGE"]},
                    "requester": env["GITHUB_ACTOR"], "pr": int(env["PR"]) if env["PR"] else None}
+          if value["pr"]:
+              value["selection"] = json.loads(env["SELECTION"])
           if env["WORKLOAD"]:
               value["workload_json"] = env["WORKLOAD"]
           data = json.dumps(value)

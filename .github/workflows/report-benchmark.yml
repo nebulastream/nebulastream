@@ -27,6 +27,8 @@ on:
       phases:
         type: string
         default: "{}"
+      comparison:
+        type: string
       latency:
         type: string
         default: "{}"
@@ -66,6 +68,7 @@ jobs:
       PR: ${{ inputs.pr }}
       STAGES: ${{ inputs.stages }}
       PHASES: ${{ inputs.phases }}
+      COMPARISON: ${{ inputs.comparison }}
       LATENCY: ${{ inputs.latency }}
       VERSIONS: ${{ inputs.versions }}
       FAILED_PHASE: ${{ inputs.failed_phase }}
@@ -81,6 +84,9 @@ jobs:
           fi
           [[ "$REQUEST_ID" =~ ^[1-9][0-9]*$ && "$ATTEMPT" =~ ^[1-9][0-9]*$ ]]
           [[ -z "$PR" || "$PR" =~ ^[1-9][0-9]*$ ]]
+          if [[ -n "$COMPARISON" ]]; then
+            [[ -n "$PR" && "$STATUS" != rejected ]]
+          fi
           if [[ "$STATUS" != rejected ]]; then
             [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
             [[ "$WORKER_IMAGE" =~ ^nebulastream/nes-worker@sha256:[0-9a-f]{64}$ ]]
@@ -100,6 +106,9 @@ jobs:
             ];
             if (STATUS === 'rejected') {
               lines.push('- ' + (REASON || 'Request failed validation.'));
+            } else if (process.env.COMPARISON) {
+              lines.push('- Server results directory: `' + REQUEST_ID + '-' + ATTEMPT + '` on fat2.',
+                '', process.env.COMPARISON.trim());
             } else {
               lines.push('- Commit: `' + COMMIT + '`',
                 '- Shipped worker: `' + WORKER_IMAGE + '`',

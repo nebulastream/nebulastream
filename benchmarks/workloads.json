@@ -1,0 +1,38 @@
+{
+  "nexmark-q1": {
+    "metrics": ["latency", "mst"],
+    "tags": ["nexmark", "stateless", "projection", "arithmetic"]
+  },
+  "nexmark-q2": {
+    "metrics": ["latency", "mst"],
+    "tags": ["nexmark", "stateless", "filter"]
+  },
+  "nexmark-q5": {
+    "metrics": ["latency", "mst"],
+    "tags": ["nexmark", "stateful", "join", "aggregation", "window", "sliding", "tumbling"]
+  },
+  "nexmark-q8": {
+    "metrics": ["latency"],
+    "tags": ["nexmark", "stateful", "join", "window", "tumbling", "filter"]
+  },
+  "ysb-filter": {
+    "metrics": ["latency", "mst"],
+    "tags": ["ysb", "stateless", "filter"]
+  },
+  "ysb-aggregate": {
+    "metrics": ["latency"],
+    "tags": ["ysb", "stateful", "filter", "aggregation", "window", "tumbling"]
+  },
+  "debs2012-q2-nes": {
+    "metrics": ["latency"],
+    "tags": ["debs", "stateful", "aggregation", "window", "tumbling"]
+  },
+  "riotbench-fit-rgf": {
+    "metrics": ["latency"],
+    "tags": ["riotbench", "stateless", "conditional", "projection"]
+  },
+  "riotbench-fit-avg": {
+    "metrics": ["latency"],
+    "tags": ["riotbench", "stateful", "aggregation", "window", "tumbling"]
+  }
+}

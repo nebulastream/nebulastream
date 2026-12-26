@@ -19,15 +19,23 @@ jobs:
       issues: write
       pull-requests: write
     outputs:
+      selection: ${{ steps.pr.outputs.selection }}
       sha: ${{ steps.pr.outputs.sha }}
       requested: ${{ steps.pr.outputs.requested }}
     steps:
+      # issue_comment runs on the default branch. Never load command code from the PR.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: benchmarks
+          persist-credentials: false
       - id: pr
         uses: actions/github-script@v8
         with:
           script: |
             const {comment, issue, repository} = context.payload;
-            if (comment.body.trim() !== '/benchmark') return;
+            const [command, ...argsRequested] = comment.body.trim().split(/\s+/);
+            if (command !== '/benchmark') return;
             core.setOutput('requested', 'true');
             const args = {...context.repo, issue_number: issue.number};
             const {data: access} = await github.rest.repos.getCollaboratorPermissionLevel({
@@ -41,13 +49,20 @@ jobs:
               await github.rest.issues.createComment({...args, body: 'Benchmark request declined. Repository write access is required.'});
               return;
             }
+            const {resolve, acknowledgement} = require('./benchmarks/command.cjs');
+            const {selection, message} = resolve(argsRequested);
+            if (message) {
+              await github.rest.issues.createComment({...args, body: message});
+              return;
+            }
             const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: issue.number});
-            if (pr.state !== 'open' || pr.head.repo?.id !== repository.id || !/^[0-9a-f]{40}$/.test(pr.head.sha)) {
-              await github.rest.issues.createComment({...args, body: 'Benchmark request declined. Select an open PR from a branch in this repository.'});
+            if (pr.base.ref !== 'main' || pr.state !== 'open' || pr.head.repo?.id !== repository.id || !/^[0-9a-f]{40}$/.test(pr.head.sha)) {
+              await github.rest.issues.createComment({...args, body: 'Benchmark request declined. Select an open PR from a branch in this repository targeting main.'});
               return;
             }
             const url = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${context.runId}/attempts/${process.env.GITHUB_RUN_ATTEMPT}`;
-            await github.rest.issues.createComment({...args, body: `Preparing a benchmark request for \`${pr.head.sha}\`. [Request attempt](${url})`});
+            await github.rest.issues.createComment({...args, body: acknowledgement(argsRequested, selection, pr.head.sha, url)});
+            core.setOutput('selection', JSON.stringify(selection));
             try {
               await github.rest.reactions.createForIssueComment({...context.repo, comment_id: comment.id, content: '+1'});
             } catch (error) {
@@ -63,6 +78,7 @@ jobs:
     with:
       source_sha: ${{ needs.resolve.outputs.sha }}
       suite: nightly
+      selection: ${{ needs.resolve.outputs.selection }}
       pr_number: ${{ format('{0}', github.event.issue.number) }}
 
   notify:
