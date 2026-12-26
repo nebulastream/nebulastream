@@ -1,0 +1,40 @@
+# name: join/JoinOnExpression.test
+# description: Test that a join condition with arithmetic on the left side matches the right keys
+# groups: [WindowOperators, Join, NestedLoopIntensive]
+
+CREATE LOGICAL SOURCE stream(a UINT64 NOT NULL, b UINT64 NOT NULL, timestamp1 UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR stream TYPE File;
+ATTACH INLINE
+1,2,100
+2,2,200
+3,4,300
+
+CREATE LOGICAL SOURCE stream2(k UINT64 NOT NULL, timestamp2 UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR stream2 TYPE File;
+ATTACH INLINE
+3,150
+4,250
+5,400
+7,350
+
+CREATE SINK sink(start UINT64 NOT NULL, end UINT64 NOT NULL, a UINT64 NOT NULL, b UINT64 NOT NULL, timestamp1 UINT64 NOT NULL, k UINT64 NOT NULL, timestamp2 UINT64 NOT NULL) TYPE File;
+
+# Query 1 - Sum of two fields as the join key
+SELECT *
+FROM (SELECT * FROM stream) INNER JOIN (SELECT * FROM stream2)
+ON (a + b = k)
+WINDOW TUMBLING (timestamp1, timestamp2, size 1 sec)
+INTO sink;
+----
+0,1000,1,2,100,3,150
+0,1000,2,2,200,4,250
+0,1000,3,4,300,7,350
+
+# Query 2 - Product of a field and a constant as the join key
+SELECT *
+FROM (SELECT * FROM stream) INNER JOIN (SELECT * FROM stream2)
+ON (a * 2 = k)
+WINDOW TUMBLING (timestamp1, timestamp2, size 1 sec)
+INTO sink;
+----
+0,1000,2,2,200,4,250
