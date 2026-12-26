@@ -166,7 +166,7 @@ private:
 struct RunningQuery
 {
     QueryId id;
-    /// The batches that WRITE and WRITE_EMPTY release to the query's source.
+    /// The batches that WRITE, WRITE_UNTIL_BACKPRESSURE and WRITE_EMPTY release to the query's source.
     std::shared_ptr<BatchFeed> feed = std::make_shared<BatchFeed>();
     /// The batches that WRITE has not released yet.
     /// Every START writes the session's batches from the first one again.
@@ -188,16 +188,25 @@ public:
         /// The engine reports a task's repeat before its completion, so the repeats can be ahead for a moment.
         std::uint64_t completedTasks = 0;
         std::uint64_t repeatedTasks = 0;
+        /// How many sink tasks ended while the sink applied backpressure.
+        std::uint64_t blockedTaskEnds = 0;
 
         [[nodiscard]] std::uint64_t takenBuffers() const { return completedTasks - std::min(completedTasks, repeatedTasks); }
     };
 
     /// Clears the state for a new query, after which the late events of the previous query are ignored.
-    void reset(const QueryId& queryId)
+    /// Nothing but the sink may block `source`, because a blocked source counts as backpressure of the sink.
+    void reset(const QueryId& queryId, BackpressureListener source)
     {
         const std::scoped_lock lock(mutex);
-        tracked = queryId;
+        tracked = Tracked{.query = queryId, .source = std::move(source)};
         state = State{};
+    }
+
+    State current()
+    {
+        const std::scoped_lock lock(mutex);
+        return state;
     }
 
     /// Waits until the condition is met or the query has failed, at most until the deadline, and returns the state either way.
@@ -238,7 +247,20 @@ public:
                 {
                     if (complete.pipelineId == SINK_PIPELINE)
                     {
-                        update(complete.queryId, [](State& current) { ++current.completedTasks; });
+                        /// A sink applies backpressure while it executes a buffer, as `BackpressureHandler` does,
+                        /// and the engine reports the end of the task on its thread after the sink returned.
+                        /// So asking here sees backpressure that the task applied and that still holds.
+                        /// A step that asked when it wakes up could miss it, because the sink may have released it by then.
+                        update(
+                            complete.queryId,
+                            [this](State& current)
+                            {
+                                ++current.completedTasks;
+                                if (tracked->source.isBlocked())
+                                {
+                                    ++current.blockedTaskEnds;
+                                }
+                            });
                     }
                 },
                 [](const auto&) { }},
@@ -246,12 +268,18 @@ public:
     }
 
 private:
+    struct Tracked
+    {
+        QueryId query;
+        BackpressureListener source;
+    };
+
     template <typename Change>
     void update(const QueryId& queryId, Change change)
     {
         {
             const std::scoped_lock lock(mutex);
-            if (!tracked || queryId != *tracked)
+            if (!tracked || queryId != tracked->query)
             {
                 return;
             }
@@ -262,7 +290,7 @@ private:
 
     std::mutex mutex;
     std::condition_variable changed;
-    std::optional<QueryId> tracked;
+    std::optional<Tracked> tracked;
     State state;
 };
 
@@ -277,8 +305,10 @@ public:
     SinkSessionState(SinkSessionState&&) = delete;
     SinkSessionState& operator=(SinkSessionState&&) = delete;
 
-    /// A session that ends without STOP destroys the engine with the query still running, which destroys the sink without stopping it.
-    /// The runner ends a session that way only after the scenario failed, and a sink that failed may not be able to stop.
+    /// A session that ends without STOP destroys the engine with the query still running, which destroys the sink without stopping it,
+    /// as when the worker shuts down.
+    /// The runner ends a session that way after a scenario failed, because a sink that failed may not be able to stop,
+    /// and in a scenario that shuts the connector down.
     ~SinkSessionState() = default;
 
     std::string dispatch(std::string_view line)
@@ -296,14 +326,14 @@ public:
         {
             return start();
         }
-        if (verb == "WRITE")
+        if (verb == "WRITE" || verb == "WRITE_UNTIL_BACKPRESSURE")
         {
             const auto count = argOf(line);
             if (!count)
             {
-                return errorReply(harnessErrorInfo("write", "HarnessProtocol", fmt::format("WRITE needs <n_buffers>: {}", line)));
+                return errorReply(harnessErrorInfo("write", "HarnessProtocol", fmt::format("{} needs <n_buffers>: {}", verb, line)));
             }
-            return write(*count);
+            return verb == "WRITE" ? write(*count) : writeUntilBackpressure(*count);
         }
         if (verb == "WRITE_EMPTY")
         {
@@ -370,11 +400,12 @@ private:
         }
         const auto& descriptor = **bound;
         const auto& running = query.emplace(RunningQuery{.id = QueryId{nextQueryId++}, .remaining = batches});
-        observer->reset(running.id);
         try
         {
             /// The sink creates its voter in `start`, and its hard vote blocks the feed source.
+            /// The plan has no operator that votes, so nothing else blocks it.
             const auto backpressure = std::make_shared<const BackpressureManager>(std::vector{INITIAL_ORIGIN_ID}, OriginMaps{});
+            observer->reset(running.id, backpressure->getListener(INITIAL_ORIGIN_ID));
             auto sink = ExecutablePipeline::create(SINK_PIPELINE, NES::lower(descriptor), {});
             std::vector<ExecutableQueryPlan::SourceWithSuccessor> sources;
             sources.emplace_back(
@@ -505,10 +536,7 @@ private:
         {
             return errorReply(harnessErrorInfo("write", "HarnessProtocol", "WRITE without a started sink"));
         }
-        auto& running = *query;
-        const auto step = running.remaining.first(std::min<std::size_t>(numberOfBuffers, running.remaining.size()));
-        running.remaining = running.remaining.subspan(step.size());
-        return releaseAndAwait(running, "write", std::vector<std::string>(step.begin(), step.end()));
+        return releaseAndAwait(*query, "write", nextBatches(*query, numberOfBuffers));
     }
 
     /// Releases a batch without bytes, for which the engine passes the sink a buffer without tuples.
@@ -525,14 +553,50 @@ private:
     /// Replies with an error if the query fails or the step times out.
     std::string releaseAndAwait(RunningQuery& running, const std::string_view phase, std::vector<std::string> step)
     {
-        running.released += step.size();
-        running.feed->release(std::move(step));
-        if (auto error = awaitStep(
-                phase, [released = running.released](const QueryObserver::State& state) { return state.takenBuffers() >= released; }))
+        const auto released = release(running, std::move(step));
+        if (auto error = awaitStep(phase, [released](const QueryObserver::State& state) { return state.takenBuffers() >= released; }))
         {
             return errorReply(*error);
         }
         return okReply(phase);
+    }
+
+    /// Releases the next batches as WRITE does, but returns as soon as a sink task ends while the sink applies backpressure.
+    /// So a scenario can check that a sink pushes back on a backend that reads nothing, without measuring time.
+    /// The reply says whether one did; none did if the sink took every released buffer first.
+    /// A sink that applies backpressure from a thread of its own may leave the step waiting until it times out.
+    std::string writeUntilBackpressure(const std::uint64_t numberOfBuffers)
+    {
+        if (!query)
+        {
+            return errorReply(harnessErrorInfo("write", "HarnessProtocol", "WRITE_UNTIL_BACKPRESSURE without a started sink"));
+        }
+        const auto blockedBefore = observer->current().blockedTaskEnds;
+        const auto released = release(*query, nextBatches(*query, numberOfBuffers));
+        const auto applied = [blockedBefore](const QueryObserver::State& state) { return state.blockedTaskEnds > blockedBefore; };
+        if (auto error = awaitStep(
+                "write",
+                [&applied, released](const QueryObserver::State& state) { return applied(state) || state.takenBuffers() >= released; }))
+        {
+            return errorReply(*error);
+        }
+        return writeUntilBackpressureReply(applied(observer->current()));
+    }
+
+    /// Takes the next batches that LOAD made, or as many as are left.
+    static std::vector<std::string> nextBatches(RunningQuery& running, const std::uint64_t numberOfBuffers)
+    {
+        const auto step = running.remaining.first(std::min<std::size_t>(numberOfBuffers, running.remaining.size()));
+        running.remaining = running.remaining.subspan(step.size());
+        return {step.begin(), step.end()};
+    }
+
+    /// Releases the batches to the query's source, and returns how many buffers it got since START.
+    static std::uint64_t release(RunningQuery& running, std::vector<std::string> step)
+    {
+        running.released += step.size();
+        running.feed->release(std::move(step));
+        return running.released;
     }
 
     /// Stops the query as a user does, which drops the buffers of a WRITE that has not returned.
