@@ -58,6 +58,8 @@ pub(crate) mod ffi {
         Memory,
         /// On disk, as single sqlite file.
         Sqlite,
+        /// In an existing PostgreSQL database.
+        Postgres,
     }
 
     /// Wait semantics applied to submitted statements.
@@ -145,6 +147,7 @@ pub(crate) mod ffi {
         /// The error has a message and no error code.
         fn start_coordinator(
             backend: CatalogBackend,
+            db_location: &str,
             mode: WorkerMode,
             planner: UniquePtr<PlannerBridge>,
             format: OutputFormat,
@@ -188,6 +191,7 @@ pub(crate) struct Coordinator {
 /// The coordinator runs until the caller has dropped every clone of the returned client.
 pub async fn start(
     backend: ffi::CatalogBackend,
+    db_location: &str,
     mode: WorkerMode,
     planner: cxx::UniquePtr<PlannerBridge>,
 ) -> Result<Client> {
@@ -200,8 +204,17 @@ pub async fn start(
         _ => None,
     };
     let state_backend = match backend {
-        ffi::CatalogBackend::Sqlite => StateBackend::Sqlite,
-        _ => StateBackend::Memory,
+        ffi::CatalogBackend::Memory => StateBackend::Memory,
+        ffi::CatalogBackend::Sqlite if db_location.is_empty() => StateBackend::Sqlite,
+        ffi::CatalogBackend::Sqlite => StateBackend::sqlite(db_location),
+        ffi::CatalogBackend::Postgres => {
+            ensure!(
+                !db_location.is_empty(),
+                "the PostgreSQL backend needs a database URL"
+            );
+            StateBackend::postgres(db_location)
+        }
+        _ => anyhow::bail!("unknown catalog backend"),
     };
     let db = Database::open(state_backend).await?;
     let planner = Arc::new(FfiSqlPlanner {
@@ -221,6 +234,7 @@ pub(crate) fn embedded_worker_host() -> String {
 
 pub(crate) fn start_coordinator(
     backend: ffi::CatalogBackend,
+    db_location: &str,
     mode: ffi::WorkerMode,
     planner: cxx::UniquePtr<PlannerBridge>,
     format: ffi::OutputFormat,
@@ -229,7 +243,7 @@ pub(crate) fn start_coordinator(
         .context("failed to create coordinator runtime")
         .map_err(|error| format!("{error:#}"))?;
     let client = runtime
-        .block_on(start(backend, mode, planner))
+        .block_on(start(backend, db_location, mode, planner))
         .map_err(|error| format!("{error:#}"))?;
     Ok(Box::new(Coordinator {
         client,

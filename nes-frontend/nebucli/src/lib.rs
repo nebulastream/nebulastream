@@ -50,6 +50,10 @@ struct Cli {
     #[arg(short = 's', long = "setup")]
     setup: Option<String>,
 
+    /// SQLite path or PostgreSQL URL; defaults to the persistent SQLite catalog
+    #[arg(long)]
+    catalog: Option<String>,
+
     #[command(subcommand)]
     command: Command,
 }
@@ -102,6 +106,17 @@ fn run_inner() -> anyhow::Result<()> {
         unsafe { nebucli_enable_debug_logging() };
     }
 
+    let (catalog_backend, catalog_location) = match cli.catalog.as_deref() {
+        None => (CatalogBackend::Sqlite, String::new()),
+        Some("") => bail!("catalog location must not be empty"),
+        Some(location)
+            if location.starts_with("postgres://") || location.starts_with("postgresql://") =>
+        {
+            (CatalogBackend::Postgres, location.to_owned())
+        }
+        Some(path) => (CatalogBackend::Sqlite, path.to_owned()),
+    };
+
     let mode = if cli.embedded {
         WorkerMode::Embedded
     } else {
@@ -126,7 +141,8 @@ fn run_inner() -> anyhow::Result<()> {
     let runtime = Runtime::new().context("failed to create coordinator runtime")?;
     runtime.block_on(async {
         // Every invocation is a new process, so the catalog is on disk, where `stop` and `status` find the queries of an earlier `start`.
-        let client = coordinator_bridge::start(CatalogBackend::Sqlite, mode, planner).await?;
+        let client =
+            coordinator_bridge::start(catalog_backend, &catalog_location, mode, planner).await?;
         run_command(&client, cli.command, setup, cli.embedded).await
     })
 }
