@@ -1,0 +1,170 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# folly, cut down to queues, synchronization and hashing: the vcpkg port vcpkg/vcpkg-registry/ports/folly, in Bazel.
+#
+# MODULE.bazel fetches the same commit and applies the same patch (0001-Folly-Patch.patch). This file compiles what
+# the patched CMakeLists.txt compiles and exports the headers it installs, so that the rest of folly stays out of reach.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+# The patch fills in every value of the template, so the header is a copy (CMake: configure_file).
+genrule(
+    name = "folly_config",
+    srcs = ["CMake/folly-config.h.cmake"],
+    outs = ["folly/folly-config.h"],
+    cmd = "cp $< $@",
+)
+
+# The headers that the port installs.
+PUBLIC_HEADERS = [
+        "folly/CPortability.h",
+        "folly/ConstexprMath.h",
+        "folly/Conv.h",
+        "folly/CppAttributes.h",
+        "folly/CpuId.h",
+        "folly/Exception.h",
+        "folly/Executor.h",
+        "folly/FBString.h",
+        "folly/Function.h",
+        "folly/Hash.h",
+        "folly/Indestructible.h",
+        "folly/Likely.h",
+        "folly/MPMCQueue.h",
+        "folly/Memory.h",
+        "folly/Optional.h",
+        "folly/Portability.h",
+        "folly/Preprocessor.h",
+        "folly/Range.h",
+        "folly/ScopeGuard.h",
+        "folly/SharedMutex.h",
+        "folly/SingletonThreadLocal.h",
+        "folly/Synchronized.h",
+        "folly/ThreadLocal.h",
+        "folly/Traits.h",
+        "folly/Unit.h",
+        "folly/Utility.h",
+        "folly/chrono/Hardware.h",
+        "folly/concurrency/CacheLocality.h",
+        "folly/concurrency/DynamicBoundedQueue.h",
+        "folly/concurrency/UnboundedQueue.h",
+        "folly/container/Access.h",
+        "folly/container/Foreach-inl.h",
+        "folly/container/Foreach.h",
+        "folly/detail/AtFork.h",
+        "folly/detail/Futex-inl.h",
+        "folly/detail/Futex.h",
+        "folly/detail/Iterators.h",
+        "folly/detail/MemoryIdler.h",
+        "folly/detail/RangeCommon.h",
+        "folly/detail/RangeSse42.h",
+        "folly/detail/Singleton.h",
+        "folly/detail/StaticSingletonManager.h",
+        "folly/detail/ThreadLocalDetail.h",
+        "folly/detail/TurnSequencer.h",
+        "folly/detail/UniqueInstance.h",
+        "folly/executors/InlineExecutor.h",
+        "folly/executors/QueuedImmediateExecutor.h",
+        "folly/functional/ApplyTuple.h",
+        "folly/functional/Invoke.h",
+        "folly/hash/Hash.h",
+        "folly/hash/SpookyHashV1.h",
+        "folly/hash/SpookyHashV2.h",
+        "folly/lang/Align.h",
+        "folly/lang/Assume-inl.h",
+        "folly/lang/Assume.h",
+        "folly/lang/Bits.h",
+        "folly/lang/CArray.h",
+        "folly/lang/CString.h",
+        "folly/lang/CheckedMath.h",
+        "folly/lang/CustomizationPoint.h",
+        "folly/lang/Exception.h",
+        "folly/lang/StaticConst.h",
+        "folly/lang/Thunk.h",
+        "folly/lang/TypeInfo.h",
+        "folly/lang/UncaughtExceptions.h",
+        "folly/memory/Malloc.h",
+        "folly/memory/detail/MallocImpl.h",
+        "folly/portability/Asm.h",
+        "folly/portability/Builtins.h",
+        "folly/portability/Config.h",
+        "folly/portability/Constexpr.h",
+        "folly/portability/Malloc.h",
+        "folly/portability/PThread.h",
+        "folly/portability/SysResource.h",
+        "folly/portability/SysTypes.h",
+        "folly/portability/Unistd.h",
+        "folly/synchronization/AsymmetricMemoryBarrier.h",
+        "folly/synchronization/AtomicStruct.h",
+        "folly/synchronization/AtomicUtil-inl.h",
+        "folly/synchronization/AtomicUtil.h",
+        "folly/synchronization/Hazptr-fwd.h",
+        "folly/synchronization/Hazptr.h",
+        "folly/synchronization/HazptrDomain.h",
+        "folly/synchronization/HazptrHolder.h",
+        "folly/synchronization/HazptrObj.h",
+        "folly/synchronization/HazptrObjLinked.h",
+        "folly/synchronization/HazptrRec.h",
+        "folly/synchronization/HazptrThrLocal.h",
+        "folly/synchronization/Lock.h",
+        "folly/synchronization/MicroSpinLock.h",
+        "folly/synchronization/ParkingLot.h",
+        "folly/synchronization/RelaxedAtomic.h",
+        "folly/synchronization/SanitizeThread.h",
+        "folly/synchronization/SaturatingSemaphore.h",
+        "folly/synchronization/WaitOptions.h",
+        "folly/synchronization/detail/AtomicUtils.h",
+        "folly/synchronization/detail/HazptrUtils.h",
+        "folly/synchronization/detail/Sleeper.h",
+        "folly/synchronization/detail/Spin.h",
+        "folly/system/ThreadId.h",
+        "folly/stub/logging.h",
+]
+
+cc_library(
+    name = "folly",
+    srcs = [
+        "folly/Executor.cpp",
+        "folly/ScopeGuard.cpp",
+        "folly/SharedMutex.cpp",
+        "folly/concurrency/CacheLocality.cpp",
+        "folly/detail/AtFork.cpp",
+        "folly/detail/Futex.cpp",
+        "folly/detail/MemoryIdler.cpp",
+        "folly/detail/StaticSingletonManager.cpp",
+        "folly/detail/ThreadLocalDetail.cpp",
+        "folly/detail/UniqueInstance.cpp",
+        "folly/executors/QueuedImmediateExecutor.cpp",
+        "folly/hash/SpookyHashV1.cpp",
+        "folly/hash/SpookyHashV2.cpp",
+        "folly/memory/MallctlHelper.cpp",
+        "folly/memory/detail/MallocImpl.cpp",
+        "folly/portability/SysMembarrier.cpp",
+        "folly/synchronization/AsymmetricMemoryBarrier.cpp",
+        "folly/synchronization/Hazptr.cpp",
+        "folly/synchronization/ParkingLot.cpp",
+        "folly/synchronization/SanitizeThread.cpp",
+        "folly/system/ThreadId.cpp",
+    ] + glob(
+        # Headers that only the sources above include.
+        ["folly/**/*.h"],
+        exclude = PUBLIC_HEADERS,
+    ),
+    hdrs = PUBLIC_HEADERS + [":folly_config"],
+    copts = [
+        "-w",
+        "-std=c++23",  # as its CMake build
+    ],
+    includes = ["."],
+    linkopts = ["-pthread"],
+    visibility = ["//visibility:public"],
+)

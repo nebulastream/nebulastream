@@ -57,3 +57,10 @@ __pycache__/
 .claude/
 .codex/
 [Cc][Ll][Aa][Uu][Dd][Ee].md
+
+# Bazel
+/bazel-*
+/user.bazelrc
+# The project directories of the CLion and IntelliJ Bazel plugins (they import .bazelproject).
+/.clwb/
+/.ijwb/

@@ -1,0 +1,97 @@
+name: Setup Bazel
+description: |
+  bazelisk (the Bazel of .bazelversion) and uv (the Python of the Bazel build's scripts) for the runner's architecture
+  (x86_64 or aarch64), pinned by checksum, and user.bazelrc (git-ignored, read by .bazelrc) with Buildbarn's digest
+  function, Bazel's directories under $BAZEL_CI_ROOT (if the runner's environment gives it), Buildbarn's endpoints for
+  --config=remote and its Build Event Service (if given) and further lines. BAZEL_CI_DIR (for the later steps): the
+  directory for the output bases of //:ci, $BAZEL_CI_ROOT or ~/.cache/bazel-ci.
+
+inputs:
+  directory:
+    description: 'The checkout, where user.bazelrc goes'
+    required: true
+  buildbarn_endpoint:
+    description: 'Buildbarn frontend; empty on a runner without access to Buildbarn'
+    required: false
+    default: ''
+  buildbarn_downloader:
+    description: 'Buildbarn Remote Asset service for the downloads of external repositories (empty: no service)'
+    required: false
+    default: ''
+  bes_backend:
+    description: 'Build Event Service that gets the invocations (empty: none)'
+    required: false
+    default: ''
+  bes_results_url:
+    description: 'Web page of the Build Event Service, which Bazel prints with the invocation'
+    required: false
+    default: ''
+  bazelrc:
+    description: 'More lines for user.bazelrc, e.g. build --config=arm64 on an aarch64 runner'
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Install bazelisk and uv
+      shell: bash
+      env:
+        BAZELISK_VERSION: v1.31.0
+        UV_VERSION: 0.9.5
+      run: |
+        case "$RUNNER_ARCH" in
+          X64)
+            bazelisk=bazelisk-linux-amd64 bazelisk_sha256=37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1
+            uv=uv-x86_64-unknown-linux-gnu uv_sha256=2cf10babba653310606f8b49876cfb679928669e7ddaa1fb41fb00ce73e64f66 ;;
+          ARM64)
+            bazelisk=bazelisk-linux-arm64 bazelisk_sha256=202bd85dfd6b427187ffa0cf4892dbae7796ddd37a66f69c75519260492c4aaf
+            uv=uv-aarch64-unknown-linux-gnu uv_sha256=9db0c2f6683099f86bfeea47f4134e915f382512278de95b2a0e625957594ff3 ;;
+          *)
+            echo "no bazelisk and uv for the runner architecture $RUNNER_ARCH" >&2
+            exit 1 ;;
+        esac
+        tools="$RUNNER_TEMP/tools"
+        mkdir -p "$tools"
+        curl -sSfL -o "$tools/bazel" "https://github.com/bazelbuild/bazelisk/releases/download/$BAZELISK_VERSION/$bazelisk"
+        echo "$bazelisk_sha256  $tools/bazel" | sha256sum -c --quiet
+        chmod +x "$tools/bazel"
+        curl -sSfL -o "$RUNNER_TEMP/uv.tar.gz" "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/$uv.tar.gz"
+        echo "$uv_sha256  $RUNNER_TEMP/uv.tar.gz" | sha256sum -c --quiet
+        tar -xzf "$RUNNER_TEMP/uv.tar.gz" -C "$tools" --strip-components=1
+        echo "$tools" >> "$GITHUB_PATH"
+    - name: Write user.bazelrc
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      env:
+        BUILDBARN_ENDPOINT: ${{ inputs.buildbarn_endpoint }}
+        BUILDBARN_DOWNLOADER: ${{ inputs.buildbarn_downloader }}
+        BES_BACKEND: ${{ inputs.bes_backend }}
+        BES_RESULTS_URL: ${{ inputs.bes_results_url }}
+        EXTRA: ${{ inputs.bazelrc }}
+      run: |
+        {
+          echo "startup --digest_function=BLAKE3"
+          # The install base, the repository cache and the output bases of servers without --output_base, e.g. on a
+          # fast local disk. The runner's .env gives the path.
+          if [ -n "${BAZEL_CI_ROOT:-}" ]; then
+            echo "startup --output_user_root=$BAZEL_CI_ROOT"
+          fi
+          if [ -n "$BUILDBARN_ENDPOINT" ]; then
+            echo "build:remote --remote_executor=$BUILDBARN_ENDPOINT"
+          fi
+          if [ -n "$BUILDBARN_DOWNLOADER" ]; then
+            echo "common:remote --experimental_remote_downloader=$BUILDBARN_DOWNLOADER"
+          fi
+          if [ -n "$BES_BACKEND" ]; then
+            echo "build --bes_backend=$BES_BACKEND"
+          fi
+          if [ -n "$BES_RESULTS_URL" ]; then
+            echo "build --bes_results_url=$BES_RESULTS_URL"
+          fi
+          if [ -n "$EXTRA" ]; then
+            printf '%s\n' "$EXTRA"
+          fi
+        } > user.bazelrc
+        echo "BAZEL_CI_DIR=${BAZEL_CI_ROOT:-$HOME/.cache/bazel-ci}" >> "$GITHUB_ENV"
+        cat user.bazelrc
