@@ -19,6 +19,7 @@
 #include <Plans/LogicalPlan.hpp>
 #include <Util/DumpMode.hpp>
 #include <CompiledQueryPlan.hpp>
+#include <NautilusEngineProvider.hpp>
 #include <QueryExecutionConfiguration.hpp>
 
 namespace NES::QueryCompilation
@@ -36,15 +37,18 @@ struct QueryCompilationRequest
 
 /// The query compiler behaves as a pure function: QueryPlan -> CompiledQueryPlan
 /// This guarantees that identical QueryPlan instances produce identical CompiledQueryPlan results.
+/// The only state it keeps are the nautilus engines, which cache compiled code. This affects how fast a pipeline starts, not what it does.
 class QueryCompiler
 {
 public:
-    explicit QueryCompiler(QueryExecutionConfiguration defaultQueryExecution) : defaultQueryExecution(std::move(defaultQueryExecution)) { };
+    explicit QueryCompiler(QueryExecutionConfiguration defaultQueryExecution);
 
     std::unique_ptr<CompiledQueryPlan> compileQuery(std::unique_ptr<QueryCompilationRequest> request);
 
 private:
     QueryExecutionConfiguration defaultQueryExecution;
+    /// Lives as long as the query compiler, so that pipelines can reuse the compiled code of earlier queries.
+    std::shared_ptr<NautilusEngineProvider> engineProvider;
 };
 
 }

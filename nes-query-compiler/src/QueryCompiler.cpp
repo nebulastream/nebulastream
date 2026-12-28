@@ -16,6 +16,7 @@
 #include <QueryCompiler.hpp>
 
 #include <memory>
+#include <utility>
 #include <Configuration/WorkerConfiguration.hpp>
 #include <Phases/LowerToCompiledQueryPlanPhase.hpp>
 #include <Phases/LowerToPhysicalOperators.hpp>
@@ -24,14 +25,26 @@
 #include <Util/DumpMode.hpp>
 #include <CompiledQueryPlan.hpp>
 #include <ErrorHandling.hpp>
+#include <NautilusEngineProvider.hpp>
+#include <QueryExecutionConfiguration.hpp>
 
 namespace NES::QueryCompilation
 {
 
+QueryCompiler::QueryCompiler(QueryExecutionConfiguration defaultQueryExecution)
+    : defaultQueryExecution(std::move(defaultQueryExecution))
+    , engineProvider(
+          std::make_shared<NautilusEngineProvider>(NautilusEngineProvider::Settings{
+              .cache = this->defaultQueryExecution.nautilusCache,
+              .cacheDirectory = this->defaultQueryExecution.nautilusCacheDirectory,
+              .perf = this->defaultQueryExecution.nautilusPerf}))
+{
+}
+
 /// This phase should be as dumb as possible and not further decisions should be made here.
 std::unique_ptr<CompiledQueryPlan> QueryCompiler::compileQuery(std::unique_ptr<QueryCompilationRequest> request)
 {
-    auto lowerToCompiledQueryPlanPhase = LowerToCompiledQueryPlanPhase(request->dumpCompilationResult, defaultQueryExecution.nautilusPerf);
+    auto lowerToCompiledQueryPlanPhase = LowerToCompiledQueryPlanPhase(request->dumpCompilationResult, engineProvider);
     auto queryPlan = LowerToPhysicalOperators::apply(request->queryPlan, defaultQueryExecution);
     auto pipelinedQueryPlan = PipeliningPhase::apply(queryPlan);
     auto compiledQueryPlan = lowerToCompiledQueryPlanPhase.apply(pipelinedQueryPlan);

@@ -84,7 +84,13 @@ enum class OpenReturnState : uint8_t
 /// An example is to store the windows of a window operator in the global state so that the windows can be accessed in the next pipeline invocation.
 struct ExecutionContext final
 {
-    explicit ExecutionContext(const nautilus::val<PipelineExecutionContext*>& pipelineContext, const nautilus::val<Arena*>& arena);
+    using OperatorHandlers = std::unordered_map<OperatorHandlerId, std::shared_ptr<OperatorHandler>>;
+
+    /// @param operatorHandlers the handlers of the pipeline that is traced; nullptr if the code is interpreted.
+    explicit ExecutionContext(
+        const nautilus::val<PipelineExecutionContext*>& pipelineContext,
+        const nautilus::val<Arena*>& arena,
+        const OperatorHandlers* operatorHandlers = nullptr);
 
     void setLocalOperatorState(OperatorId operatorId, std::unique_ptr<OperatorState> state);
     OperatorState* getLocalState(OperatorId operatorId);
@@ -117,6 +123,7 @@ struct ExecutionContext final
     nautilus::val<bool> lastChunk;
 
 private:
+    const OperatorHandlers* operatorHandlers;
     std::unordered_map<OperatorId, std::unique_ptr<OperatorState>> localStateMap;
     OpenReturnState openReturnState{OpenReturnState::CONTINUE};
 };

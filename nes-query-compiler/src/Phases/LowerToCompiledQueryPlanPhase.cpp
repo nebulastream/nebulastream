@@ -26,16 +26,14 @@
 #include <Identifiers/Identifiers.hpp>
 #include <Pipelines/CompiledExecutablePipelineStage.hpp>
 #include <Sources/SourceDescriptor.hpp>
-#include <Util/DumpMode.hpp>
-#include <Util/ExecutionConfiguration.hpp>
 #include <CompiledQueryPlan.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutablePipelineStage.hpp>
+#include <NautilusEngineProvider.hpp>
 #include <Pipeline.hpp>
 #include <PipelinedQueryPlan.hpp>
 #include <SinkPhysicalOperator.hpp>
 #include <SourceDescriptorPhysicalOperator.hpp>
-#include <options.hpp>
 
 namespace NES
 {
@@ -87,61 +85,10 @@ void LowerToCompiledQueryPlanPhase::processSink(const Predecessor& predecessor, 
 
 std::unique_ptr<ExecutablePipelineStage> LowerToCompiledQueryPlanPhase::getStage(const std::shared_ptr<Pipeline>& pipeline)
 {
-    nautilus::engine::Options options;
-    /// We disable multithreading in MLIR by default to not interfere with NebulaStream's thread model
-    options.setOption("mlir.enableMultithreading", false);
-    /// Pinning the backend makes nautilus compile single-tier and synchronously with MLIR. Otherwise nautilus defaults
-    /// to its tiered JIT (fast tier-0 backend, MLIR tier-1 promoted on a background thread), whose tier-0 backends are
-    /// intentionally not built into our nautilus package and which would also conflict with the thread model above.
-    options.setOption("engine.backend", std::string("mlir"));
-    const auto executionConfiguration = pipelineQueryPlan->getExecutionConfiguration();
-    switch (executionConfiguration.getExecutionMode())
-    {
-        case ExecutionConfiguration::ExecutionMode::COMPILER: {
-            options.setOption("engine.compilation", true);
-            options.setOption("mlir.inline_invoke_calls", executionConfiguration.isNautilusInliningEnabled());
-            break;
-        }
-        case ExecutionConfiguration::ExecutionMode::INTERPRETER: {
-            options.setOption("engine.compilation", false);
-            break;
-        }
-        default: {
-            INVARIANT(false, "Invalid backend");
-        }
-    }
-    /// See: https://github.com/nebulastream/nautilus/blob/main/docs/options.md
-    switch (dumpQueryCompilationIR.getDumpOption())
-    {
-        case DumpMode::Options::NONE:
-            options.setOption("dump.all", false);
-            options.setOption("dump.console", false);
-            options.setOption("dump.file", false);
-            break;
-        case DumpMode::Options::CONSOLE:
-            options.setOption("dump.all", true);
-            options.setOption("dump.console", true);
-            options.setOption("dump.file", false);
-            break;
-        case DumpMode::Options::FILE:
-            options.setOption("dump.all", true);
-            options.setOption("dump.console", false);
-            options.setOption("dump.file", true);
-            break;
-        case DumpMode::Options::FILE_AND_CONSOLE:
-            options.setOption("dump.all", true);
-            options.setOption("dump.console", true);
-            options.setOption("dump.file", true);
-            break;
-    }
-    options.setOption("dump.graph", dumpQueryCompilationIR.isDumpGraphEnabled());
-    /// perf jitdump records for `perf inject --jit`; this also makes nautilus resolve callee names, unless set below.
-    options.setOption("perf", nautilusPerf);
-    /// Resolving the name of every invoked runtime function costs a dladdr lookup (~1 ms each in our binaries), which is about
-    /// half of the tracing time (nebulastream/nautilus#491). Callees are bound by address, so names only matter for readable IR
-    /// dumps.
-    options.setOption("engine.resolveFunctionNames", nautilusPerf || dumpQueryCompilationIR.getDumpOption() != DumpMode::Options::NONE);
-    return std::make_unique<CompiledExecutablePipelineStage>(pipeline, pipeline->getOperatorHandlers(), options);
+    return std::make_unique<CompiledExecutablePipelineStage>(
+        pipeline,
+        pipeline->getOperatorHandlers(),
+        engineProvider->getEngine(pipelineQueryPlan->getExecutionConfiguration(), dumpQueryCompilationIR));
 }
 
 std::shared_ptr<ExecutablePipeline> LowerToCompiledQueryPlanPhase::processOperatorPipeline(const std::shared_ptr<Pipeline>& pipeline)

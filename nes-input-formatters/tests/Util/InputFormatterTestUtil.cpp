@@ -64,6 +64,7 @@
 #include <Util/Overloaded.hpp>
 #include <Util/Ranges.hpp>
 #include <fmt/format.h>
+#include <nautilus/Engine.hpp>
 #include <BackpressureManager.hpp>
 #include <EmitOperatorHandler.hpp>
 #include <EmitPhysicalOperator.hpp>
@@ -212,7 +213,9 @@ std::shared_ptr<CompiledExecutablePipelineStage> createInputFormatter(
     nautilusOptions.setOption("engine.backend", std::string("mlir"));
     nautilusOptions.setOption("mlir.enableMultithreading", false);
     return std::make_shared<CompiledExecutablePipelineStage>(
-        physicalScanPipeline, physicalScanPipeline->getOperatorHandlers(), nautilusOptions);
+        physicalScanPipeline,
+        physicalScanPipeline->getOperatorHandlers(),
+        std::make_shared<const nautilus::engine::NautilusEngine>(nautilusOptions));
 }
 
 }

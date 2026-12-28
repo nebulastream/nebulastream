@@ -57,3 +57,6 @@ __pycache__/
 .claude/
 .codex/
 [Cc][Ll][Aa][Uu][Dd][Ee].md
+
+# Compiled pipelines that the CI keeps between runs
+/pipeline-cache/

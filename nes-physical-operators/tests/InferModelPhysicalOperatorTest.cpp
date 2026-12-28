@@ -56,6 +56,7 @@
 #include <Util/Logger/impl/NesLogger.hpp>
 #include <folly/Synchronized.h>
 #include <gtest/gtest.h>
+#include <nautilus/Engine.hpp>
 #include <BaseUnitTest.hpp>
 #include <ErrorHandling.hpp>
 #include <Pipeline.hpp>
@@ -327,7 +328,7 @@ TEST_F(InferModelPhysicalOperatorTest, IdentityModelCorrectness)
                 nautilus::engine::Options opt;
                 opt.setOption("engine.compilation", compiled);
                 opt.setOption("engine.backend", std::string("mlir"));
-                return opt;
+                return std::make_shared<const nautilus::engine::NautilusEngine>(opt);
             }());
 
         folly::Synchronized<std::vector<TupleBuffer>> emittedBuffers;
@@ -384,7 +385,7 @@ TEST_F(InferModelPhysicalOperatorTest, ReductionModelCorrectness)
                 nautilus::engine::Options opt;
                 opt.setOption("engine.compilation", compiled);
                 opt.setOption("engine.backend", std::string("mlir"));
-                return opt;
+                return std::make_shared<const nautilus::engine::NautilusEngine>(opt);
             }());
 
         folly::Synchronized<std::vector<TupleBuffer>> emittedBuffers;
@@ -441,7 +442,7 @@ TEST_F(InferModelPhysicalOperatorTest, ExpansionModelCorrectness)
                 nautilus::engine::Options opt;
                 opt.setOption("engine.compilation", compiled);
                 opt.setOption("engine.backend", std::string("mlir"));
-                return opt;
+                return std::make_shared<const nautilus::engine::NautilusEngine>(opt);
             }());
 
         folly::Synchronized<std::vector<TupleBuffer>> emittedBuffers;
@@ -506,7 +507,7 @@ TEST_F(InferModelPhysicalOperatorTest, MultiRecordIdentity)
                 nautilus::engine::Options opt;
                 opt.setOption("engine.compilation", compiled);
                 opt.setOption("engine.backend", std::string("mlir"));
-                return opt;
+                return std::make_shared<const nautilus::engine::NautilusEngine>(opt);
             }());
 
         folly::Synchronized<std::vector<TupleBuffer>> emittedBuffers;
@@ -564,7 +565,7 @@ TEST_F(InferModelPhysicalOperatorTest, ZeroRecordBuffer)
                 nautilus::engine::Options opt;
                 opt.setOption("engine.compilation", compiled);
                 opt.setOption("engine.backend", std::string("mlir"));
-                return opt;
+                return std::make_shared<const nautilus::engine::NautilusEngine>(opt);
             }());
 
         folly::Synchronized<std::vector<TupleBuffer>> emittedBuffers;
@@ -609,7 +610,7 @@ TEST_F(InferModelPhysicalOperatorTest, ConcurrentStressTest)
     nautilus::engine::Options options;
     options.setOption("engine.compilation", true);
     options.setOption("engine.backend", std::string("mlir"));
-    CompiledExecutablePipelineStage stage(pipeline, handlers, options);
+    CompiledExecutablePipelineStage stage(pipeline, handlers, std::make_shared<const nautilus::engine::NautilusEngine>(options));
 
     folly::Synchronized<std::vector<TupleBuffer>> emittedBuffers;
     emittedBuffers.wlock()->reserve(numThreads * buffersPerThread * 2);
@@ -731,7 +732,7 @@ TEST_F(InferModelPhysicalOperatorTest, VarsizedOutputCorrectness)
                 nautilus::engine::Options opt;
                 opt.setOption("engine.compilation", compiled);
                 opt.setOption("engine.backend", std::string("mlir"));
-                return opt;
+                return std::make_shared<const nautilus::engine::NautilusEngine>(opt);
             }());
 
         folly::Synchronized<std::vector<TupleBuffer>> emittedBuffers;
