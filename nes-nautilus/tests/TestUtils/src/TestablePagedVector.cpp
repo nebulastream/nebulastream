@@ -53,7 +53,7 @@ TestablePagedVector::TestablePagedVector(
     auto layout = std::make_shared<DefaultPagedVectorTupleLayout>(schema);
 
     nautilus::engine::Options options;
-    options.setOption("engine.Compilation", true);
+    options.setOption("engine.compilation", true);
     options.setOption("mlir.enableMultithreading", false);
     engine = std::make_unique<nautilus::engine::NautilusEngine>(makeEngine(mode));
 

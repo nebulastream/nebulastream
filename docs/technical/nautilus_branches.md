@@ -4,7 +4,7 @@ Nautilus compiles the `execute` methods of physical functions and the methods of
 It does not read their C++ source.
 Instead, it runs the C++ code and records every operation on a nautilus value, such as a `VarVal` or a `nautilus::val<int64_t>`.
 This record is the trace, and the compiled query consists of the code in the trace.
-[Tracing in Nautilus](https://github.com/nebulastream/nautilus/blob/bee5f2723c63a815e40c85f3fa81a7a96399ed28/docs/tracing.md) describes the mechanism.
+[Tracing in Nautilus](https://github.com/nebulastream/nautilus/blob/63191df2c7acf120bc0f4aa1eb315854ea8008bc/docs/tracing.md) describes the mechanism.
 
 How a branch on a nautilus value is written decides whether nautilus traces the code after the branch once, or once per outcome of the branch.
 This document explains why, and how to write a branch so that the code after it is traced once.

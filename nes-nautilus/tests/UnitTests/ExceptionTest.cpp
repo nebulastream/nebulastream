@@ -78,11 +78,11 @@ nautilus::NautilusFunction nestedThrowingFunction{
         nautilus::invoke(throwWhileWriting, &inner, nautilus::val<int32_t>{42});
     }};
 
-class InvokeExceptionTest : public testing::TestWithParam<std::string>
+class InvokeExceptionTest : public testing::Test
 {
 protected:
     template <bool ThrowsAtInnerLevel, bool ThrowsAtMiddleLevel, bool ThrowsAtOuterLevel>
-    static void runThreeLevelPermutation(const std::string& traceMode)
+    static void runThreeLevelPermutation()
     {
         constexpr uint8_t throwingLevels = static_cast<uint8_t>(ThrowsAtInnerLevel) | static_cast<uint8_t>(ThrowsAtMiddleLevel) << 1U
             | static_cast<uint8_t>(ThrowsAtOuterLevel) << 2U;
@@ -124,7 +124,7 @@ protected:
                 }
             }};
 
-        auto engine = TestUtils::makeEngine(TestUtils::EngineMode::Compiler, traceMode, true);
+        auto engine = TestUtils::makeEngine(TestUtils::EngineMode::Compiler, true);
         auto function = engine.registerFunction(std::function<void()>([&outer] { outer(); }));
 
         destructorCalls = 0;
@@ -168,16 +168,16 @@ protected:
             return {};
         }
 
-        const auto tracePath = std::filesystem::temp_directory_path() / "dump" / *id / "after_tracing.trace";
+        const auto tracePath = std::filesystem::temp_directory_path() / "dump" / *id / "after_nir_tracing.nir";
         std::ifstream traceFile{tracePath};
         EXPECT_TRUE(traceFile.is_open());
         return {std::istreambuf_iterator<char>{traceFile}, std::istreambuf_iterator<char>{}};
     }
 };
 
-TEST_P(InvokeExceptionTest, PotentiallyThrowingInvokeRecordsCleanupMetadata)
+TEST_F(InvokeExceptionTest, PotentiallyThrowingInvokeRecordsCleanupMetadata)
 {
-    auto engine = TestUtils::makeEngine(TestUtils::EngineMode::Compiler, GetParam(), true);
+    auto engine = TestUtils::makeEngine(TestUtils::EngineMode::Compiler, true);
     auto function = engine.registerFunction(
         std::function<void(nautilus::val<int32_t*>)>(
             [](nautilus::val<int32_t*> output)
@@ -189,13 +189,13 @@ TEST_P(InvokeExceptionTest, PotentiallyThrowingInvokeRecordsCleanupMetadata)
             }));
 
     const auto trace = readTrace(function);
-    EXPECT_NE(trace.find("CALL_WITH_EXCEPTION_HANDLING"), std::string::npos) << trace;
-    EXPECT_NE(trace.find("unwind["), std::string::npos) << trace;
+    /// A call that may throw lists the destructors to run while unwinding
+    EXPECT_NE(trace.find("cleanup ["), std::string::npos) << trace;
 }
 
-TEST_P(InvokeExceptionTest, ThrowingInvokeUnwindsLiveValStruct)
+TEST_F(InvokeExceptionTest, ThrowingInvokeUnwindsLiveValStruct)
 {
-    auto engine = TestUtils::makeEngine(TestUtils::EngineMode::Compiler, GetParam(), false);
+    auto engine = TestUtils::makeEngine(TestUtils::EngineMode::Compiler, false);
     auto function = engine.registerFunction(
         std::function<void(nautilus::val<int32_t*>)>(
             [](nautilus::val<int32_t*> output)
@@ -214,9 +214,9 @@ TEST_P(InvokeExceptionTest, ThrowingInvokeUnwindsLiveValStruct)
     EXPECT_EQ(destructorCalls, 1);
 }
 
-TEST_P(InvokeExceptionTest, MoveAssignmentDoesNotLeaveStaleCleanup)
+TEST_F(InvokeExceptionTest, MoveAssignmentDoesNotLeaveStaleCleanup)
 {
-    auto engine = TestUtils::makeEngine(TestUtils::EngineMode::Compiler, GetParam(), false);
+    auto engine = TestUtils::makeEngine(TestUtils::EngineMode::Compiler, false);
     auto function = engine.registerFunction(
         std::function<void()>(
             []
@@ -240,9 +240,9 @@ TEST_P(InvokeExceptionTest, MoveAssignmentDoesNotLeaveStaleCleanup)
     EXPECT_EQ(destructorValues.at(2), 0);
 }
 
-TEST_P(InvokeExceptionTest, ExceptionalCleanupsRunInReverseConstructionOrder)
+TEST_F(InvokeExceptionTest, ExceptionalCleanupsRunInReverseConstructionOrder)
 {
-    auto engine = TestUtils::makeEngine(TestUtils::EngineMode::Compiler, GetParam(), false);
+    auto engine = TestUtils::makeEngine(TestUtils::EngineMode::Compiler, false);
     auto function = engine.registerFunction(
         std::function<void()>(
             []
@@ -262,9 +262,9 @@ TEST_P(InvokeExceptionTest, ExceptionalCleanupsRunInReverseConstructionOrder)
     EXPECT_EQ(destructorValues.at(1), 1);
 }
 
-TEST_P(InvokeExceptionTest, ExceptionFromNestedNautilusFunctionUnwindsBothFrames)
+TEST_F(InvokeExceptionTest, ExceptionFromNestedNautilusFunctionUnwindsBothFrames)
 {
-    auto engine = TestUtils::makeEngine(TestUtils::EngineMode::Compiler, GetParam(), true);
+    auto engine = TestUtils::makeEngine(TestUtils::EngineMode::Compiler, true);
     auto function = engine.registerFunction(
         std::function<void()>(
             []
@@ -282,21 +282,21 @@ TEST_P(InvokeExceptionTest, ExceptionFromNestedNautilusFunctionUnwindsBothFrames
     EXPECT_EQ(destructorValues.at(1), 1);
 }
 
-TEST_P(InvokeExceptionTest, ThreeNestedFunctionsCoverEveryThrowingPermutation)
+TEST_F(InvokeExceptionTest, ThreeNestedFunctionsCoverEveryThrowingPermutation)
 {
-    runThreeLevelPermutation<false, false, false>(GetParam());
-    runThreeLevelPermutation<true, false, false>(GetParam());
-    runThreeLevelPermutation<false, true, false>(GetParam());
-    runThreeLevelPermutation<true, true, false>(GetParam());
-    runThreeLevelPermutation<false, false, true>(GetParam());
-    runThreeLevelPermutation<true, false, true>(GetParam());
-    runThreeLevelPermutation<false, true, true>(GetParam());
-    runThreeLevelPermutation<true, true, true>(GetParam());
+    runThreeLevelPermutation<false, false, false>();
+    runThreeLevelPermutation<true, false, false>();
+    runThreeLevelPermutation<false, true, false>();
+    runThreeLevelPermutation<true, true, false>();
+    runThreeLevelPermutation<false, false, true>();
+    runThreeLevelPermutation<true, false, true>();
+    runThreeLevelPermutation<false, true, true>();
+    runThreeLevelPermutation<true, true, true>();
 }
 
-TEST_P(InvokeExceptionTest, ThrowingInvokeWithoutLiveCleanupRethrows)
+TEST_F(InvokeExceptionTest, ThrowingInvokeWithoutLiveCleanupRethrows)
 {
-    auto engine = TestUtils::makeEngine(TestUtils::EngineMode::Compiler, GetParam(), false);
+    auto engine = TestUtils::makeEngine(TestUtils::EngineMode::Compiler, false);
     auto function = engine.registerFunction(
         std::function<void(nautilus::val<int32_t*>)>(
             [](nautilus::val<int32_t*> output)
@@ -310,9 +310,9 @@ TEST_P(InvokeExceptionTest, ThrowingInvokeWithoutLiveCleanupRethrows)
     EXPECT_EQ(output, -1);
 }
 
-TEST_P(InvokeExceptionTest, NoexceptInvokeKeepsDirectCallPath)
+TEST_F(InvokeExceptionTest, NoexceptInvokeKeepsDirectCallPath)
 {
-    auto engine = TestUtils::makeEngine(TestUtils::EngineMode::Compiler, GetParam(), true);
+    auto engine = TestUtils::makeEngine(TestUtils::EngineMode::Compiler, true);
     auto function = engine.registerFunction(
         std::function<void(nautilus::val<int32_t*>)>(
             [](nautilus::val<int32_t*> output)
@@ -331,9 +331,8 @@ TEST_P(InvokeExceptionTest, NoexceptInvokeKeepsDirectCallPath)
     EXPECT_EQ(destructorCalls, 1);
 
     const auto trace = readTrace(function);
-    EXPECT_EQ(trace.find("CALL_WITH_EXCEPTION_HANDLING"), std::string::npos) << trace;
+    EXPECT_FALSE(trace.empty());
+    EXPECT_EQ(trace.find("cleanup ["), std::string::npos) << trace;
 }
-
-INSTANTIATE_TEST_SUITE_P(TraceModes, InvokeExceptionTest, testing::Values(std::string{"lazyTracing"}));
 }
 }

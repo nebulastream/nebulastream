@@ -112,7 +112,7 @@ VarVal::operator bool() const
         value);
     const auto retValue
         = nautilus::select((not(isNullable() and isNull()) and valueInt) == 1, nautilus::val<bool>{true}, nautilus::val<bool>{false});
-    return retValue;
+    return static_cast<bool>(retValue);
 }
 
 VarVal VarVal::castToType(const DataType::Type type) const

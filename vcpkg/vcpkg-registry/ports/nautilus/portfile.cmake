@@ -13,12 +13,8 @@
 vcpkg_from_github(
         OUT_SOURCE_PATH SOURCE_PATH
         REPO nebulastream/nautilus
-		REF bee5f2723c63a815e40c85f3fa81a7a96399ed28
-        SHA512 2ac9db4b71b8644c26c68a5f0e06b5b11dfe31ada51547fb87cc1ff76f5dd2cea963d558f5836f3961e08689c9e1b1d1acf06bddeab815814811134d0b0d387d
-        PATCHES
-        0001-fmt-fix.patch
-        0002-move-function-wrapper.patch
-        0003-inlining-clang-22-arm64.patch
+		REF 63191df2c7acf120bc0f4aa1eb315854ea8008bc
+        SHA512 52d0156f5e6accb9c7507b3364d7981e18ed2c3112ac79eec8e914d546f3d839cad4f32e2e035a82f0ca9d89336ad88cc69d32cb1c8090f4da286a87d779ae4b
 )
 
 set(ADDITIONAL_CMAKE_OPTIONS "")
@@ -34,7 +30,6 @@ vcpkg_cmake_configure(
 		-DENABLE_TESTS=OFF
 		-DENABLE_MLIR_BACKEND=ON
 		-DENABLE_LOGGING=OFF
-		-DENABLE_BC_BACKEND=OFF
 		-DENABLE_C_BACKEND=OFF
 		-DENABLE_ASMJIT_BACKEND=ON
 		-DENABLE_TBC_BACKEND=ON

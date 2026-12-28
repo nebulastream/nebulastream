@@ -23,7 +23,6 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <string_view>
 #include <vector>
 #include <DataTypes/DataType.hpp>
 #include <DataTypes/UnboundField.hpp>
@@ -34,7 +33,6 @@
 #include <nautilus/Engine.hpp>
 #include <function.hpp>
 #include <val_arith.hpp>
-#include <val_base.hpp>
 #include <val_bool.hpp>
 #include <val_concepts.hpp>
 #include <val_ptr.hpp>
@@ -55,8 +53,8 @@ enum class EngineMode : std::uint8_t
 /// Builds a NautilusEngine configured for either interpreted or compiled execution (pinned mlir backend).
 nautilus::engine::NautilusEngine makeEngine(EngineMode mode);
 
-/// Builds a NautilusEngine with the selected trace mode and optionally enables tracing/MLIR dumps.
-nautilus::engine::NautilusEngine makeEngine(EngineMode mode, std::string_view traceMode, bool dumpAfterTracing);
+/// Builds a NautilusEngine and optionally enables tracing/MLIR dumps.
+nautilus::engine::NautilusEngine makeEngine(EngineMode mode, bool dumpAfterTracing);
 
 /// Cap upfront pool allocation so a large buffer size doesn't allocate gigabytes.
 constexpr uint64_t MAX_POOL_BYTES = 64ULL * 1024 * 1024;

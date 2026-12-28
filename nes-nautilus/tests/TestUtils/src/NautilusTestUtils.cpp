@@ -113,7 +113,7 @@ std::vector<TupleBuffer> NautilusTestUtils::createMonotonicallyIncreasingValues(
     {
         nautilus::engine::Options options;
         const auto compilation = backend == ExecutionConfiguration::ExecutionMode::COMPILER;
-        options.setOption("engine.Compilation", compilation);
+        options.setOption("engine.compilation", compilation);
         options.setOption("engine.backend", std::string("mlir"));
         options.setOption("mlir.enableMultithreading", mlirEnableMultithreading);
         const nautilus::engine::NautilusEngine engine(options);
@@ -258,7 +258,7 @@ void NautilusTestUtils::compileFillBufferFunction(
     /// NOLINTEND(performance-unnecessary-value-param)
 
     const bool compilation = (backend == ExecutionConfiguration::ExecutionMode::COMPILER);
-    options.setOption("engine.Compilation", compilation);
+    options.setOption("engine.compilation", compilation);
     options.setOption("engine.backend", std::string("mlir"));
     auto engine = nautilus::engine::NautilusEngine(options);
     options.setOption("mlir.enableMultithreading", mlirEnableMultithreading);

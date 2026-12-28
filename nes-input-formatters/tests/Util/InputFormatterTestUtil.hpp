@@ -280,7 +280,8 @@ inline bool compareTestTupleBuffersOrderSensitive(
     while (const auto actualResultTuple = actualResultTupleIt.getNextTuple())
     {
         const auto expectedResultTuple = expectedResultTupleIt.getNextTuple();
-        if (actualResultTuple != expectedResultTuple)
+        /// Comparing records yields a nautilus::val<bool>, which std::optional's comparison operators do not support
+        if (not expectedResultTuple.has_value() or *actualResultTuple != *expectedResultTuple)
         {
             NES_ERROR_EXEC("Tuples don't match: {} " << *actualResultTuple << " != " << *expectedResultTuple);
             allTuplesMatch = false;

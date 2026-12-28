@@ -325,7 +325,7 @@ TEST_F(InferModelPhysicalOperatorTest, IdentityModelCorrectness)
             [&]
             {
                 nautilus::engine::Options opt;
-                opt.setOption("engine.Compilation", compiled);
+                opt.setOption("engine.compilation", compiled);
                 opt.setOption("engine.backend", std::string("mlir"));
                 return opt;
             }());
@@ -382,7 +382,7 @@ TEST_F(InferModelPhysicalOperatorTest, ReductionModelCorrectness)
             [&]
             {
                 nautilus::engine::Options opt;
-                opt.setOption("engine.Compilation", compiled);
+                opt.setOption("engine.compilation", compiled);
                 opt.setOption("engine.backend", std::string("mlir"));
                 return opt;
             }());
@@ -439,7 +439,7 @@ TEST_F(InferModelPhysicalOperatorTest, ExpansionModelCorrectness)
             [&]
             {
                 nautilus::engine::Options opt;
-                opt.setOption("engine.Compilation", compiled);
+                opt.setOption("engine.compilation", compiled);
                 opt.setOption("engine.backend", std::string("mlir"));
                 return opt;
             }());
@@ -504,7 +504,7 @@ TEST_F(InferModelPhysicalOperatorTest, MultiRecordIdentity)
             [&]
             {
                 nautilus::engine::Options opt;
-                opt.setOption("engine.Compilation", compiled);
+                opt.setOption("engine.compilation", compiled);
                 opt.setOption("engine.backend", std::string("mlir"));
                 return opt;
             }());
@@ -562,7 +562,7 @@ TEST_F(InferModelPhysicalOperatorTest, ZeroRecordBuffer)
             [&]
             {
                 nautilus::engine::Options opt;
-                opt.setOption("engine.Compilation", compiled);
+                opt.setOption("engine.compilation", compiled);
                 opt.setOption("engine.backend", std::string("mlir"));
                 return opt;
             }());
@@ -607,7 +607,7 @@ TEST_F(InferModelPhysicalOperatorTest, ConcurrentStressTest)
         = createInferencePipeline(*identityModel, inputSchema, outputSchema, {"input_blob"}, outputFieldNames, true, false);
 
     nautilus::engine::Options options;
-    options.setOption("engine.Compilation", true);
+    options.setOption("engine.compilation", true);
     options.setOption("engine.backend", std::string("mlir"));
     CompiledExecutablePipelineStage stage(pipeline, handlers, options);
 
@@ -729,7 +729,7 @@ TEST_F(InferModelPhysicalOperatorTest, VarsizedOutputCorrectness)
             [&]
             {
                 nautilus::engine::Options opt;
-                opt.setOption("engine.Compilation", compiled);
+                opt.setOption("engine.compilation", compiled);
                 opt.setOption("engine.backend", std::string("mlir"));
                 return opt;
             }());

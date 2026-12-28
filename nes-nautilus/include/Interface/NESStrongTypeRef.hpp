@@ -19,6 +19,7 @@
 #include <nautilus/tracing/TypedValueRef.hpp>
 #include <nautilus/tracing/Types.hpp>
 #include <nautilus/val.hpp>
+#include <nautilus/val_bool.hpp>
 #include <nautilus/val_concepts.hpp>
 
 namespace nautilus
@@ -89,15 +90,18 @@ public:
     /// In general, this method should only be used to write to a Nautilus::Record of if one calls a proxy function
     val<Underlying> convertToValue() const { return value; }
 
-    [[nodiscard]] friend bool operator<(const val& lhs, const val& rhs) noexcept { return lhs.value < rhs.value; }
+    [[nodiscard]] friend val<bool> operator<(const val& lhs, const val& rhs) noexcept { return lhs.value < rhs.value; }
 
-    [[nodiscard]] friend bool operator<=(const val& lhs, const val& rhs) noexcept { return lhs.value <= rhs.value; }
+    [[nodiscard]] friend val<bool> operator<=(const val& lhs, const val& rhs) noexcept { return lhs.value <= rhs.value; }
 
-    [[nodiscard]] friend bool operator>(const val& lhs, const val& rhs) noexcept { return lhs.value > rhs.value; }
+    [[nodiscard]] friend val<bool> operator>(const val& lhs, const val& rhs) noexcept { return lhs.value > rhs.value; }
 
-    [[nodiscard]] friend bool operator>=(const val& lhs, const val& rhs) noexcept { return lhs.value >= rhs.value; }
+    [[nodiscard]] friend val<bool> operator>=(const val& lhs, const val& rhs) noexcept { return lhs.value >= rhs.value; }
 
-    [[nodiscard]] friend bool operator==(const val& lhs, const val& rhs) noexcept { return lhs.value == rhs.value; }
+    [[nodiscard]] friend val<bool> operator==(const val& lhs, const val& rhs) noexcept { return lhs.value == rhs.value; }
+
+    /// Not synthesized from operator==, because that requires operator== to return bool
+    [[nodiscard]] friend val<bool> operator!=(const val& lhs, const val& rhs) noexcept { return lhs.value != rhs.value; }
 
     val<Underlying> value;
 };

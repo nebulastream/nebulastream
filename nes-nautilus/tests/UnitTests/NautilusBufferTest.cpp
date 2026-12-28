@@ -60,7 +60,7 @@ enum class EngineMode : std::uint8_t
 nautilus::engine::NautilusEngine makeEngine(EngineMode mode)
 {
     nautilus::engine::Options options;
-    options.setOption("engine.Compilation", mode == EngineMode::Compiler);
+    options.setOption("engine.compilation", mode == EngineMode::Compiler);
     options.setOption("engine.backend", std::string("mlir"));
     options.setOption("mlir.enableMultithreading", false);
     return nautilus::engine::NautilusEngine{options};
