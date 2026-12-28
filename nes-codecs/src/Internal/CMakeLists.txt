@@ -20,10 +20,14 @@ add_source_files(nes-codecs
         RLEInternalEncoder.cpp
         RLEInternalDecoder.cpp
         DeltaInternalEncoder.cpp
-        DeltaInternalDecoder.cpp)
+        DeltaInternalDecoder.cpp
+        FORInternalEncoder.cpp
+        FORInternalDecoder.cpp)
 
 add_registry_entry(InternalEncoder None)
 add_registry_entry(InternalEncoder RLE)
 add_registry_entry(InternalDecoder RLE)
 add_registry_entry(InternalEncoder Delta)
 add_registry_entry(InternalDecoder Delta)
+add_registry_entry(InternalEncoder FOR)
+add_registry_entry(InternalDecoder FOR)
