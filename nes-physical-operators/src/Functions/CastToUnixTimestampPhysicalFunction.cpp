@@ -42,28 +42,35 @@ CastToUnixTimestampPhysicalFunction::CastToUnixTimestampPhysicalFunction(Physica
 VarVal CastToUnixTimestampPhysicalFunction::execute(const Record& record, ArenaRef& arena) const
 {
     const auto value = childFunction.execute(record, arena);
-    if (value.isNullable() && value.isNull())
+    nautilus::val<uint64_t> parsedMilliSeconds{0};
+    const auto parseTimestamp = [&]
     {
-        return VarVal{0, true, true}.castToType(outputType.type);
+        const auto var = value.getRawValueAs<VariableSizedData>();
+        parsedMilliSeconds = nautilus::invoke(
+            +[](const uint32_t size, const char* timestamp) -> uint64_t
+            {
+                try
+                {
+                    return parse_timestamp_to_unix_milliseconds(rust::Str{timestamp, size});
+                }
+                catch (const std::exception& error)
+                {
+                    throw FormattingError("CastToUnixTs: {}", error.what());
+                }
+            },
+            var.getSize(),
+            static_cast<nautilus::val<const char*>>(var.getContent()));
+    };
+
+    if (not value.isNullable())
+    {
+        parseTimestamp();
     }
-
-    const auto var = value.getRawValueAs<VariableSizedData>();
-    const auto parsedMilliSeconds = nautilus::invoke(
-        +[](const uint32_t size, const char* timestamp) -> uint64_t
-        {
-            try
-            {
-                return parse_timestamp_to_unix_milliseconds(rust::Str{timestamp, size});
-            }
-            catch (const std::exception& error)
-            {
-                throw FormattingError("CastToUnixTs: {}", error.what());
-            }
-        },
-        var.getSize(),
-        static_cast<nautilus::val<const char*>>(var.getContent()));
-
-    return VarVal{parsedMilliSeconds, value.isNullable(), false}.castToType(outputType.type);
+    else if (not value.isNull())
+    {
+        parseTimestamp();
+    }
+    return VarVal{parsedMilliSeconds, value.isNullable(), value.isNull()}.castToType(outputType.type);
 }
 
 PhysicalFunctionRegistryReturnType CastToUnixTimestampPhysicalFunction::createCastToUnixTs(PhysicalFunctionRegistryArguments arguments)

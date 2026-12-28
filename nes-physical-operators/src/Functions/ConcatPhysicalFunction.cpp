@@ -47,22 +47,31 @@ VarVal ConcatPhysicalFunction::execute(const Record& record, ArenaRef& arena) co
     const auto leftVariableSizedData = leftValue.getRawValueAs<VariableSizedData>();
     const auto rightVariableSizedData = rightValue.getRawValueAs<VariableSizedData>();
 
-    const auto newNull = (leftValue.isNullable() or rightValue.isNullable()) and (leftValue.isNull() or rightValue.isNull());
+    const bool nullable = leftValue.isNullable() or rightValue.isNullable();
+    const auto newNull = nullable and (leftValue.isNull() or rightValue.isNull());
     const auto newSize
         = nautilus::select(newNull, nautilus::val<uint64_t>{0}, leftVariableSizedData.getSize() + rightVariableSizedData.getSize());
     const auto newVarSizeData = arena.allocateVariableSizedData(newSize);
-    if (newNull)
-    {
-        return VarVal{newVarSizeData, leftValue.isNullable() or rightValue.isNullable(), newNull};
-    }
 
     /// Writing the left value and then the right value to the new variable sized data
-    nautilus::memcpy(newVarSizeData.getContent(), leftVariableSizedData.getContent(), leftVariableSizedData.getSize());
-    nautilus::memcpy(
-        newVarSizeData.getContent() + leftVariableSizedData.getSize(),
-        rightVariableSizedData.getContent(),
-        rightVariableSizedData.getSize());
-    return VarVal{newVarSizeData, leftValue.isNullable() or rightValue.isNullable(), newNull};
+    const auto copyValues = [&]
+    {
+        nautilus::memcpy(newVarSizeData.getContent(), leftVariableSizedData.getContent(), leftVariableSizedData.getSize());
+        nautilus::memcpy(
+            newVarSizeData.getContent() + leftVariableSizedData.getSize(),
+            rightVariableSizedData.getContent(),
+            rightVariableSizedData.getSize());
+    };
+
+    if (not nullable)
+    {
+        copyValues();
+    }
+    else if (not newNull)
+    {
+        copyValues();
+    }
+    return VarVal{newVarSizeData, nullable, newNull};
 }
 
 PhysicalFunctionRegistryReturnType ConcatPhysicalFunction::createConcat(PhysicalFunctionRegistryArguments physicalFunctionRegistryArguments)
