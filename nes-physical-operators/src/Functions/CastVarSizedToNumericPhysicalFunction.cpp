@@ -56,25 +56,40 @@ std::string normalizeVarSizedNumericInput(const std::string& varSized)
 }
 
 template <typename NumericType>
-VarVal invokeConvertAndWrap(const nautilus::val<uint64_t>& size, const nautilus::val<const char*>& ptr, bool nullable)
+VarVal invokeConvertAndWrap(const VarVal& value, const bool nullable)
 {
-    const auto parsedValue = nautilus::invoke(
-        +[](const uint64_t stringSize, const char* stringPtr) -> NumericType
-        {
-            const std::string varSizedSV{stringPtr, stringSize};
-            const auto normalizedInput = normalizeVarSizedNumericInput(varSizedSV);
-            try
+    nautilus::val<NumericType> parsedValue{NumericType{0}};
+    const auto parse = [&]
+    {
+        const auto varSized = value.getRawValueAs<VariableSizedData>();
+        parsedValue = nautilus::invoke(
+            +[](const uint64_t stringSize, const char* stringPtr) -> NumericType
             {
-                return from_chars_with_exception<NumericType>(normalizedInput);
-            }
-            catch (const Exception&)
-            {
-                throw FormattingError("VarSizedToNumeric: cannot convert '{}' to target numeric type", normalizedInput);
-            };
-        },
-        size,
-        ptr);
-    return VarVal{parsedValue, nullable, false};
+                const std::string varSizedSV{stringPtr, stringSize};
+                const auto normalizedInput = normalizeVarSizedNumericInput(varSizedSV);
+                try
+                {
+                    return from_chars_with_exception<NumericType>(normalizedInput);
+                }
+                catch (const Exception&)
+                {
+                    throw FormattingError("VarSizedToNumeric: cannot convert '{}' to target numeric type", normalizedInput);
+                };
+            },
+            varSized.getSize(),
+            static_cast<nautilus::val<const char*>>(varSized.getContent()));
+    };
+
+    if (not value.isNullable())
+    {
+        parse();
+        return VarVal{parsedValue, nullable, false};
+    }
+    if (not value.isNull())
+    {
+        parse();
+    }
+    return VarVal{parsedValue, true, value.isNull()};
 }
 
 }
@@ -83,37 +98,28 @@ VarVal CastVarSizedToNumericPhysicalFunction::execute(const Record& record, Aren
 {
     const auto value = child.execute(record, arena);
 
-    if (value.isNullable() && value.isNull())
-    {
-        return VarVal{0, true, true}.castToType(outputType.type);
-    }
-
-    const auto var = value.getRawValueAs<VariableSizedData>();
-    const auto size = var.getSize();
-    const auto ptr = static_cast<nautilus::val<const char*>>(var.getContent());
-
     switch (outputType.type)
     {
         case DataType::Type::INT8:
-            return invokeConvertAndWrap<int8_t>(size, ptr, outputType.nullable);
+            return invokeConvertAndWrap<int8_t>(value, outputType.nullable);
         case DataType::Type::INT16:
-            return invokeConvertAndWrap<int16_t>(size, ptr, outputType.nullable);
+            return invokeConvertAndWrap<int16_t>(value, outputType.nullable);
         case DataType::Type::INT32:
-            return invokeConvertAndWrap<int32_t>(size, ptr, outputType.nullable);
+            return invokeConvertAndWrap<int32_t>(value, outputType.nullable);
         case DataType::Type::INT64:
-            return invokeConvertAndWrap<int64_t>(size, ptr, outputType.nullable);
+            return invokeConvertAndWrap<int64_t>(value, outputType.nullable);
         case DataType::Type::UINT8:
-            return invokeConvertAndWrap<uint8_t>(size, ptr, outputType.nullable);
+            return invokeConvertAndWrap<uint8_t>(value, outputType.nullable);
         case DataType::Type::UINT16:
-            return invokeConvertAndWrap<uint16_t>(size, ptr, outputType.nullable);
+            return invokeConvertAndWrap<uint16_t>(value, outputType.nullable);
         case DataType::Type::UINT32:
-            return invokeConvertAndWrap<uint32_t>(size, ptr, outputType.nullable);
+            return invokeConvertAndWrap<uint32_t>(value, outputType.nullable);
         case DataType::Type::UINT64:
-            return invokeConvertAndWrap<uint64_t>(size, ptr, outputType.nullable);
+            return invokeConvertAndWrap<uint64_t>(value, outputType.nullable);
         case DataType::Type::FLOAT32:
-            return invokeConvertAndWrap<float>(size, ptr, outputType.nullable);
+            return invokeConvertAndWrap<float>(value, outputType.nullable);
         case DataType::Type::FLOAT64:
-            return invokeConvertAndWrap<double>(size, ptr, outputType.nullable);
+            return invokeConvertAndWrap<double>(value, outputType.nullable);
         default:
             throw FormattingError("VarSizedToNumeric: unsupported target type {}", outputType);
     }

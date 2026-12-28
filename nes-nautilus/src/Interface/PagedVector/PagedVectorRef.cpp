@@ -314,14 +314,12 @@ Record PagedVectorRef::at(const nautilus::val<uint64_t>& entryPos) const
 
 PagedVectorRefIter PagedVectorRef::begin() const
 {
-    if (getNumberOfRecords() == 0)
-    {
-        return PagedVectorRefIter(*this, tupleLayout, OwnedNautilusBuffer{}, 0, 0);
-    }
-
-    /// The first page is the main buffer if the paged vector has an inline page.
+    /// The first page is the main buffer if the paged vector has an inline page. An empty paged vector has no first page to load.
     OwnedNautilusBuffer firstPage;
-    invoke(loadPageForEntryProxy, pagedVectorBuffer.asArg(), nautilus::val<uint64_t>(0), firstPage.asArg());
+    if (getNumberOfRecords() != 0)
+    {
+        invoke(loadPageForEntryProxy, pagedVectorBuffer.asArg(), nautilus::val<uint64_t>(0), firstPage.asArg());
+    }
     return PagedVectorRefIter(*this, tupleLayout, std::move(firstPage), 0, 0);
 }
 

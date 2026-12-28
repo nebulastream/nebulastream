@@ -161,20 +161,19 @@ Record AvgAggregationPhysicalFunction::lower(
         /// If no non-null value was observed the running count is zero. Short-circuit to NULL to avoid a divide-by-zero
         /// and to honour SQL-standard semantics for AVG over an empty (or all-NULL) input set.
         const auto isNull = readNull(aggregationState);
-        if (isNull)
+        const VarVal nullResult{nautilus::val<uint64_t>{0}, true, nautilus::val<bool>{true}};
+        auto avg = nullResult.castToType(resultType.type);
+        if (not isNull)
         {
-            const VarVal nullResult{nautilus::val<uint64_t>{0}, true, nautilus::val<bool>{true}};
-            return Record({{resultFieldIdentifier, nullResult.castToType(resultType.type)}});
+            /// Reading the sum and count from the aggregation state
+            const auto memAreaSum = static_cast<nautilus::val<int8_t*>>(aggregationState + nautilus::val<uint64_t>{1});
+            const auto memAreaCount = memAreaSum + nautilus::val<uint64_t>{resultType.getSizeInBytesWithoutNull()};
+            const auto sum = VarVal::readVarValFromMemory(memAreaSum, resultType, nautilus::val<bool>{false});
+            const auto count = VarVal::readNonNullableVarValFromMemory(memAreaCount, countType);
+
+            /// Calculating the average
+            avg = (sum / count.castToType(resultType.type)).castToType(resultType.type);
         }
-
-        /// Reading the sum and count from the aggregation state
-        const auto memAreaSum = static_cast<nautilus::val<int8_t*>>(aggregationState + nautilus::val<uint64_t>{1});
-        const auto memAreaCount = memAreaSum + nautilus::val<uint64_t>{resultType.getSizeInBytesWithoutNull()};
-        const auto sum = VarVal::readVarValFromMemory(memAreaSum, resultType, nautilus::val<bool>{false});
-        const auto count = VarVal::readNonNullableVarValFromMemory(memAreaCount, countType);
-
-        /// Calculating the average and returning a record with the result
-        const auto avg = sum / count.castToType(resultType.type);
         return Record({{resultFieldIdentifier, avg}});
     }
 

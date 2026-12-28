@@ -186,11 +186,12 @@ nautilus::val<ChainedHashMapEntry*> ChainedHashMapRef::findKey(const Record& rec
         const ChainedEntryRef entryRef{entry, buffer, config.fieldKeys, config.fieldValues};
         if (compareKeys(entryRef, recordKey))
         {
-            return entry;
+            break;
         }
         entry = entryRef.getNext();
     }
-    return nullptr;
+    /// The end of the chain is a nullptr, so a key without an entry needs no value of its own.
+    return entry;
 }
 
 nautilus::val<ChainedHashMapEntry*> ChainedHashMapRef::findEntry(const ChainedEntryRef& otherEntryRef) const
@@ -224,24 +225,22 @@ nautilus::val<AbstractHashMapEntry*> ChainedHashMapRef::findOrCreateEntry(
 
     ///  If entry contains nullptr, there does not exist a key with the same values.
     const auto hashValue = config.hashFunction->calculate(keyValues);
-    if (const auto entryRef = findKey(recordKey, hashValue); entryRef != nullptr)
+    auto entry = findKey(recordKey, hashValue);
+    if (entry == nullptr)
     {
-        return static_cast<nautilus::val<AbstractHashMapEntry*>>(entryRef);
+        /// We have not found the entry, so we need to insert a new one and copy the keys into the entry.
+        const auto newEntryRef = ChainedEntryRef{insert(hashValue, bufferProvider), buffer, config.fieldKeys, config.fieldValues};
+        newEntryRef.copyKeysToEntry(recordKey, bufferProvider);
+
+        /// Calling the onInsert lambda function to insert values or anything else that the user wants.
+        if (onInsert)
+        {
+            auto castedEntryRef = static_cast<nautilus::val<AbstractHashMapEntry*>>(newEntryRef.entryRef);
+            onInsert(castedEntryRef);
+        }
+        entry = newEntryRef.entryRef;
     }
-
-    /// We have not found the entry, so we need to insert a new one and copy the keys into the entry.
-    const auto newEntryRef = ChainedEntryRef{insert(hashValue, bufferProvider), buffer, config.fieldKeys, config.fieldValues};
-    newEntryRef.copyKeysToEntry(recordKey, bufferProvider);
-
-
-    /// Calling the onInsert lambda function to insert values or anything else that the user wants.
-    auto castedEntryRef = static_cast<nautilus::val<AbstractHashMapEntry*>>(newEntryRef.entryRef);
-    if (onInsert)
-    {
-        onInsert(castedEntryRef);
-    }
-
-    return castedEntryRef;
+    return static_cast<nautilus::val<AbstractHashMapEntry*>>(entry);
 }
 
 void ChainedHashMapRef::insertOrUpdateEntry(
@@ -260,17 +259,18 @@ void ChainedHashMapRef::insertOrUpdateEntry(
         {
             onUpdate(castedEntry);
         }
-        return;
     }
-
-    /// We have not found the entry, so we need to insert a new one and copy the keys into the entry.
-    const auto newEntry = insert(otherEntryRef.getHash(), bufferProvider);
-    const ChainedEntryRef newEntryRef{newEntry, buffer, config.fieldKeys, config.fieldValues};
-    newEntryRef.copyKeysToEntry(otherEntryRef, bufferProvider);
-    if (onInsert)
+    else
     {
-        auto castedEntryRef = static_cast<nautilus::val<AbstractHashMapEntry*>>(newEntryRef.entryRef);
-        onInsert(castedEntryRef);
+        /// We have not found the entry, so we need to insert a new one and copy the keys into the entry.
+        const auto newEntry = insert(otherEntryRef.getHash(), bufferProvider);
+        const ChainedEntryRef newEntryRef{newEntry, buffer, config.fieldKeys, config.fieldValues};
+        newEntryRef.copyKeysToEntry(otherEntryRef, bufferProvider);
+        if (onInsert)
+        {
+            auto castedEntryRef = static_cast<nautilus::val<AbstractHashMapEntry*>>(newEntryRef.entryRef);
+            onInsert(castedEntryRef);
+        }
     }
 }
 
@@ -329,27 +329,37 @@ ChainedHashMapRef::EntryIterator ChainedHashMapRef::end() const
 
 nautilus::val<ChainedHashMapEntry*> ChainedHashMapRef::findChain(const HashFunction::HashValue& hash) const
 {
+    const auto loadChain = [&]
+    {
+        /// Masking happens out here rather than inside the proxy: the mask is a query-compile-time constant, so
+        /// it folds into an immediate instead of costing a load from the map's header on every probe.
+        const auto entryPos = hash & nautilus::val<uint64_t>{ChainedHashMap::calculateMask(config.numberOfBuckets)};
+        return nautilus::invoke(
+            +[](const TupleBuffer* buffer, const uint64_t pos) -> ChainedHashMapEntry*
+            {
+                ChainedHashMap chm = ChainedHashMap::load(*buffer);
+                if (chm.getTotalNumberOfRecords() == 0)
+                {
+                    return nullptr;
+                }
+                return chm.getChain(pos);
+            },
+            buffer.asArg(),
+            entryPos);
+    };
+
     /// Before dereferencing the cache-cold chain, consult the in-map BloomFilter. Without a filter we go
     /// straight to the chain walk, which costs nothing extra: the chains array is nullptr-filled by init().
-    if (bloomFilter and not bloomFilter->mightContain(hash))
+    if (not bloomFilter)
     {
-        return nullptr;
+        return loadChain();
     }
-    /// Masking happens out here rather than inside the proxy: the mask is a query-compile-time constant, so
-    /// it folds into an immediate instead of costing a load from the map's header on every probe.
-    const auto entryPos = hash & nautilus::val<uint64_t>{ChainedHashMap::calculateMask(config.numberOfBuckets)};
-    return nautilus::invoke(
-        +[](const TupleBuffer* buffer, const uint64_t pos) -> ChainedHashMapEntry*
-        {
-            ChainedHashMap chm = ChainedHashMap::load(*buffer);
-            if (chm.getTotalNumberOfRecords() == 0)
-            {
-                return nullptr;
-            }
-            return chm.getChain(pos);
-        },
-        buffer.asArg(),
-        entryPos);
+    nautilus::val<ChainedHashMapEntry*> chain{nullptr};
+    if (bloomFilter->mightContain(hash))
+    {
+        chain = loadChain();
+    }
+    return chain;
 }
 
 nautilus::val<ChainedHashMapEntry*>

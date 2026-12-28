@@ -184,11 +184,10 @@ nautilus::val<uint64_t> JSONOutputFormatter::writeFormattedValue(
     }
 
     /// Either write a , or a }\n depending on if this is the last value of the record
-    const nautilus::val<const char*> delimiter
-        = nautilus::val<uint64_t>(fieldIndex) == nautilus::val<uint64_t>(fieldNames.size()) - 1 ? "}\n" : ",";
-
-    const nautilus::val<size_t> delimiterSize
-        = nautilus::val<uint64_t>(fieldIndex) == nautilus::val<uint64_t>(fieldNames.size()) - 1 ? 2 : 1;
+    /// The field index is known while tracing, so this must not become a branch in the compiled code.
+    const bool isLastField = fieldIndex + 1 == fieldNames.size();
+    const nautilus::val<const char*> delimiter{isLastField ? "}\n" : ","};
+    const nautilus::val<size_t> delimiterSize{isLastField ? size_t{2} : size_t{1}};
 
     written += nautilus::invoke(
         writeValueToBuffer,
