@@ -18,7 +18,7 @@ ATTACH INLINE
 # attack_id,source_ip,country,w_exp,ts   windows   annotation
 # 1,10.0.0.1,FR,2,1000     W0       ok (weight 4)
 # 2,10.0.0.2,DE,0,2000     W0       ok
-# 1,10.0.0.1,FR,2,3000     W0       PK VIOLATION (attacks): attack 1 again -> weight 4 counted twice, FR alert too low
+# 1,10.0.0.1,FR,2,3000     W0       PK VIOLATION (attacks): attack 1 again -> weight 4 counted twice
 # 3,10.0.0.3,ES,0,4000     W0       ok, but its report (ts 11000) arrives after W0 -> no damage, ES alarm missed (not a violation)
 # 4,10.0.0.7,IT,0,5000     W0,W1    FD: first country seen for 10.0.0.7 (IT)
 # 5,10.0.0.7,FR,0,6000     W0,W1    FD VIOLATION: same IP 10.0.0.7, now FR -> its damage goes to FR, IT alarm missed
