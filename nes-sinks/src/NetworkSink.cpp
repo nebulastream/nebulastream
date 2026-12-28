@@ -48,7 +48,6 @@
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
 #include <Util/MemoryLayoutType.hpp>
-#include <BackpressureChannel.hpp>
 #include <ColumnarBufferCodec.hpp>
 #include <ErrorHandling.hpp>
 #include <PipelineExecutionContext.hpp>

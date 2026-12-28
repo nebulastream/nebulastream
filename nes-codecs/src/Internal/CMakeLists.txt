@@ -18,8 +18,12 @@ add_source_files(nes-codecs
         ColumnarBufferCodec.cpp
         NoneInternalEncoder.cpp
         RLEInternalEncoder.cpp
-        RLEInternalDecoder.cpp)
+        RLEInternalDecoder.cpp
+        DeltaInternalEncoder.cpp
+        DeltaInternalDecoder.cpp)
 
 add_registry_entry(InternalEncoder None)
 add_registry_entry(InternalEncoder RLE)
 add_registry_entry(InternalDecoder RLE)
+add_registry_entry(InternalEncoder Delta)
+add_registry_entry(InternalDecoder Delta)

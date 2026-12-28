@@ -61,7 +61,6 @@
 #include <Util/UUID.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <Catalog.hpp>
-#include <DistributedLogicalPlan.hpp>
 #include <ErrorHandling.hpp>
 #include <InputFormatterDescriptor.hpp>
 #include <NetworkTopology.hpp>
@@ -113,6 +112,14 @@ Bridge connect(const DecompositionContext& context, const NetworkChannel& channe
         sourceConfigValues.emplace_back(
             QualifiedIdentifier::create(Identifier::parse("receiver_queue_size")), static_cast<int64_t>(*context.config.receiverQueueSize));
     }
+    const auto memoryLayout = channel.upstreamOp.getTraitSet().get<MemoryLayoutTypeTrait>();
+    const auto memoryLayoutName = std::string{magic_enum::enum_name(memoryLayout->memoryLayout)};
+    if (context.config.codecs.has_value())
+    {
+        sourceConfigValues.emplace_back(QualifiedIdentifier::create(Identifier::parse("codecs")), *context.config.codecs);
+        sourceConfigValues.emplace_back(QualifiedIdentifier::create(Identifier::parse("memory_layout")), memoryLayoutName);
+    }
+
     const auto sourceConfig = Schema<LiteralConfigValue, Ordered>{std::move(sourceConfigValues)};
     auto resolvedSourceConfig = toExpected(resolveConfig(sourceConfig, NetworkSource::getConfigSchema()));
     if (not resolvedSourceConfig.has_value())
@@ -123,21 +130,16 @@ Bridge connect(const DecompositionContext& context, const NetworkChannel& channe
     auto inputFormatterConfig = InputFormatterDescriptor{Identifier::parse("NATIVE"), ExplicitAny{std::any{std::monostate{}}}};
 
     /// Pass memory layout into NetworkSink config. Network transmits native tuple buffers, so it needs to know the layout of them.
-    const auto memoryLayout = channel.upstreamOp.getTraitSet().get<MemoryLayoutTypeTrait>();
-    const auto memoryLayoutName = std::string{magic_enum::enum_name(memoryLayout->memoryLayout)};
     auto sinkConfigValues = std::vector<LiteralConfigValue>{
         {QualifiedIdentifier::create(Identifier::parse("channel")), channel.id.getRawValue()},
         {QualifiedIdentifier::create(Identifier::parse("bind")), upstreamData},
         {QualifiedIdentifier::create(Identifier::parse("data_endpoint")), downstreamData},
-        {QualifiedIdentifier::create(Identifier::parse("output_format")), "NATIVE"},
         {QualifiedIdentifier::create(Identifier::parse("memory_layout")), memoryLayoutName}};
 
     /// Sink and source must agree on layout and codecs, as the source decodes what the sink encoded.
     if (context.config.codecs.has_value())
     {
-        sinkConfig.emplace(Identifier::parse("codecs"), *context.config.codecs);
-        sourceConfig.emplace(Identifier::parse("codecs"), *context.config.codecs);
-        sourceConfig.emplace(Identifier::parse("memory_layout"), memoryLayoutName);
+        sinkConfigValues.emplace_back(QualifiedIdentifier::create(Identifier::parse("codecs")), *context.config.codecs);
     }
 
     if (context.config.maxPendingAcks.has_value())
