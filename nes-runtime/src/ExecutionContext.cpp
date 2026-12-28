@@ -58,7 +58,10 @@ PipelineId getPipelineIdProxy(const PipelineExecutionContext* pec) noexcept
 }
 }
 
-ExecutionContext::ExecutionContext(const nautilus::val<PipelineExecutionContext*>& pipelineContext, const nautilus::val<Arena*>& arena)
+ExecutionContext::ExecutionContext(
+    const nautilus::val<PipelineExecutionContext*>& pipelineContext,
+    const nautilus::val<Arena*>& arena,
+    const OperatorHandlers* operatorHandlers)
     : pipelineContext(pipelineContext)
     , workerThreadId(nautilus::invoke(getWorkerThreadIdProxy, pipelineContext))
     , pipelineId(nautilus::invoke(getPipelineIdProxy, pipelineContext))
@@ -69,6 +72,7 @@ ExecutionContext::ExecutionContext(const nautilus::val<PipelineExecutionContext*
     , sequenceNumber(INVALID<SequenceNumber>)
     , chunkNumber(INVALID<ChunkNumber>)
     , lastChunk(true)
+    , operatorHandlers(operatorHandlers)
 {
 }
 
@@ -140,6 +144,14 @@ static OperatorHandler* getGlobalOperatorHandlerProxy(PipelineExecutionContext* 
 
 nautilus::val<OperatorHandler*> ExecutionContext::getGlobalOperatorHandler(const OperatorHandlerId handlerIndex) const
 {
+    if (operatorHandlers != nullptr)
+    {
+        /// The handler is known while tracing. Nautilus links the code of an equal pipeline with other addresses, but not with other ids,
+        /// and the id differs between two runs of a query.
+        const auto handler = operatorHandlers->find(handlerIndex);
+        INVARIANT(handler != operatorHandlers->end(), "No operator handler registered for the requested handler id");
+        return nautilus::val<OperatorHandler*>(handler->second.get());
+    }
     const auto handlerIndexValue = nautilus::val<uint64_t>(handlerIndex.getRawValue());
     return nautilus::invoke(getGlobalOperatorHandlerProxy, pipelineContext, handlerIndexValue);
 }

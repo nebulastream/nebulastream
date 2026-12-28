@@ -81,6 +81,7 @@ let
         "-DENABLE_STD_PLUGIN=ON"
         "-DENABLE_SPECIALIZATION_PLUGIN=ON"
         "-DENABLE_INLINING_PLUGIN=ON"
+        "-DENABLE_CACHE_PLUGIN=ON"
         "-DENABLE_GPU_PLUGIN=OFF"
         "-DENABLE_TESTS=OFF"
         "-DMLIR_DIR=${mlirBinary}/lib/cmake/mlir"

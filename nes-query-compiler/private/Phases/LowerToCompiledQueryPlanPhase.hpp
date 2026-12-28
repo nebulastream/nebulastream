@@ -22,6 +22,7 @@
 #include <Identifiers/Identifiers.hpp>
 #include <Util/DumpMode.hpp>
 #include <CompiledQueryPlan.hpp>
+#include <NautilusEngineProvider.hpp>
 #include <PipelinedQueryPlan.hpp>
 
 namespace NES
@@ -29,8 +30,9 @@ namespace NES
 class LowerToCompiledQueryPlanPhase
 {
 public:
-    LowerToCompiledQueryPlanPhase(DumpMode dumpQueryCompilationIntermediateRepresentations, bool nautilusPerf)
-        : dumpQueryCompilationIR(dumpQueryCompilationIntermediateRepresentations), nautilusPerf(nautilusPerf)
+    LowerToCompiledQueryPlanPhase(
+        DumpMode dumpQueryCompilationIntermediateRepresentations, std::shared_ptr<NautilusEngineProvider> engineProvider)
+        : dumpQueryCompilationIR(dumpQueryCompilationIntermediateRepresentations), engineProvider(std::move(engineProvider))
     {
     }
 
@@ -56,6 +58,6 @@ private:
 
     /// Config parameter
     DumpMode dumpQueryCompilationIR;
-    bool nautilusPerf;
+    std::shared_ptr<NautilusEngineProvider> engineProvider;
 };
 }

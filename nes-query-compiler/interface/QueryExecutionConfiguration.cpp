@@ -151,6 +151,20 @@ const ConfigField<bool> NAUTILUS_PERF{
     "them. Keeps the optimization level, so the profile shows production code.",
     false};
 
+const ConfigField<bool> NAUTILUS_CACHE{
+    Identifier::parse("nautilus_cache"),
+    "Reuses compiled pipelines: a pipeline whose code equals that of a pipeline compiled before, e.g., because the same query is started "
+    "again, takes over its compiled code. (only relevant with COMPILER execution mode)",
+    true};
+
+const ConfigField<std::string> NAUTILUS_CACHE_DIRECTORY{
+    Identifier::parse("nautilus_cache_directory"),
+    "Directory in which nautilus stores the native code of compiled pipelines, so that a restarted or updated worker does not compile them "
+    "again. "
+    "The worker executes what it finds there, so only its user may have access to the directory; it is created if it does not exist. "
+    "Requires nautilus_cache. Only supported on Linux (x86-64 and AArch64). Defaults to not storing any code.",
+    std::string{}};
+
 const ConfigField<uint64_t> MAX_WATERMARK_GAP_IN_MS{
     Identifier::parse("max_watermark_gap_in_ms"),
     "Event-time gap in milliseconds by which an input origin of a window-based operator may run ahead of its slowest input origin "
@@ -176,6 +190,8 @@ Schema<QualifiedErasedConfigField, Ordered> QueryExecutionConfiguration::getConf
         NUMBER_OF_RECORDS_PER_KEY,
         OPERATOR_BUFFER_SIZE,
         NAUTILUS_PERF,
+        NAUTILUS_CACHE,
+        NAUTILUS_CACHE_DIRECTORY,
         MAX_WATERMARK_GAP_IN_MS,
         SliceCacheConfiguration::getConfigSchema(),
         BloomFilterConfiguration::getConfigSchema());
@@ -201,6 +217,8 @@ QueryExecutionConfiguration QueryExecutionConfiguration::fromConfig(const Instan
         SliceCacheConfiguration::fromConfig(config),
         BloomFilterConfiguration::fromConfig(config),
         config.get(NAUTILUS_PERF),
+        config.get(NAUTILUS_CACHE),
+        config.get(NAUTILUS_CACHE_DIRECTORY),
         config.get(MAX_WATERMARK_GAP_IN_MS)};
 }
 

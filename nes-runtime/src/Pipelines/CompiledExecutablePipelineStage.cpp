@@ -39,7 +39,6 @@
 #include <PhysicalOperator.hpp>
 #include <Pipeline.hpp>
 #include <function.hpp>
-#include <options.hpp>
 
 namespace NES
 {
@@ -47,8 +46,8 @@ namespace NES
 CompiledExecutablePipelineStage::CompiledExecutablePipelineStage(
     std::shared_ptr<Pipeline> pipeline,
     std::unordered_map<OperatorHandlerId, std::shared_ptr<OperatorHandler>> operatorHandlers,
-    nautilus::engine::Options options)
-    : engine(options), operatorHandlers(std::move(operatorHandlers)), pipeline(std::move(pipeline))
+    std::shared_ptr<const nautilus::engine::NautilusEngine> engine)
+    : engine(std::move(engine)), operatorHandlers(std::move(operatorHandlers)), pipeline(std::move(pipeline))
 {
 }
 
@@ -76,7 +75,7 @@ void CompiledExecutablePipelineStage::registerPipelineFunction(nautilus::engine:
                                nautilus::val<const TupleBuffer*> recordBufferRef,
                                nautilus::val<Arena*> arenaRef)
     {
-        auto ctx = ExecutionContext(pipelineExecutionContext, arenaRef);
+        auto ctx = ExecutionContext(pipelineExecutionContext, arenaRef, engine->isCompiled() ? std::addressof(operatorHandlers) : nullptr);
         RecordBuffer recordBuffer{BorrowedNautilusBuffer::from(recordBufferRef)};
 
         pipeline->getRootOperator().open(ctx, recordBuffer);
@@ -139,7 +138,7 @@ void CompiledExecutablePipelineStage::start(PipelineExecutionContext& pipelineEx
     /// all of them together. Only afterwards do the handles handed out during setup() become invocable.
     CPPTRACE_TRY
     {
-        auto module = engine.createModule();
+        auto module = engine->createModule();
         CompilationContext compilationCtx{module};
         pipeline->getRootOperator().setup(ctx, compilationCtx);
         registerPipelineFunction(module);
@@ -154,7 +153,7 @@ void CompiledExecutablePipelineStage::start(PipelineExecutionContext& pipelineEx
             NES_DEBUG(
                 "Nautilus compilation statistics for pipeline {}:\n{}",
                 pipeline->getPipelineId(),
-                statistics->formatReport(fmt::format("pipeline-{}", pipeline->getPipelineId()), engine.getNameOfBackend()));
+                statistics->formatReport(fmt::format("pipeline-{}", pipeline->getPipelineId()), engine->getNameOfBackend()));
         }
     }
     CPPTRACE_CATCH(...)

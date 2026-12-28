@@ -107,14 +107,69 @@ jobs:
         if: ${{ !cancelled() && matrix.run_unit }}
         continue-on-error: true
 
+      # Systests reuse the native code of pipelines that an earlier run compiled, see docs/technical/nautilus_module_cache.md.
+      # The clean build has to work without any cache.
+      - name: Prepare Pipeline Cache
+        id: pipeline-cache
+        if: ${{ matrix.run_systest && !contains(matrix.cmake_flags, 'USE_BUILD_CACHE=OFF') }}
+        env:
+          CONFIGURATION: ${{ matrix.build_type }}-${{ matrix.sanitizer }}${{ contains(matrix.cmake_flags, 'NES_DEBUG_TUPLE_BUFFER_LEAKS=ON') && '-leaks' || '' }}
+        run: |
+          mkdir -p -m 700 pipeline-cache/code
+          # The code is compiled for the CPU of the runner, and other CPUs do not use it.
+          # The first line names the fields of x64, the second one those of arm64.
+          cpu=$(grep -E \
+            -e '^(vendor_id|cpu family|model|flags)\s*:' \
+            -e '^(CPU implementer|CPU part|Features)\s*:' \
+            /proc/cpuinfo | sort -u | sha256sum | cut -c 1-16)
+          stdlib_prefix="nautilus-pipelines-${{ matrix.arch }}-${{ matrix.stdlib }}-$cpu-"
+          echo "stdlib-prefix=$stdlib_prefix" >> "$GITHUB_OUTPUT"
+          echo "prefix=$stdlib_prefix$CONFIGURATION-" >> "$GITHUB_OUTPUT"
+
+      # The nightly starts without the cache, so that each pipeline is compiled at least once a day and old code does not pile up.
+      - name: Restore Pipeline Cache
+        if: ${{ steps.pipeline-cache.outputs.prefix && inputs.matrix_profile != 'nightly' }}
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: pipeline-cache/code
+          key: ${{ steps.pipeline-cache.outputs.prefix }}
+          # Another configuration has most pipelines in common.
+          restore-keys: |
+            ${{ steps.pipeline-cache.outputs.stdlib-prefix }}
+
       - uses: ./.github/steps/run-in-container
         name: Run System Tests
         if: ${{ matrix.run_systest }}
         with:
           image_name: nebulastream/nes-ci:${{ inputs.dev_image_tag }}-${{ matrix.stdlib }}-${{ matrix.sanitizer }}
+          # nautilus does not use a directory if others can write to one of its parents, so it is mounted at the root of the container.
+          additional_mounts: ${{ steps.pipeline-cache.outputs.prefix && format('{0}/pipeline-cache/code:/nautilus-cache', github.workspace) || '' }}
           run: |
             source .github/.env/test-${{ matrix.sanitizer }}.env
+            if [ -d /nautilus-cache ]; then
+              export NAUTILUS_OPTIONS="engine.cache.directory=/nautilus-cache;engine.cache.acrossBuilds=true"
+              export NAUTILUS_STATISTICS_FILE=$(pwd)/pipeline-cache/compilations.jsonl
+            fi
             ctest --test-dir build --no-tests=error -j -L Systest --output-on-failure --output-junit build/junit-systest.xml --timeout 4800 ${ADDITIONAL_CTEST_ARGS}
+
+      - name: Report Pipeline Cache
+        if: ${{ !cancelled() && steps.pipeline-cache.outputs.prefix }}
+        continue-on-error: true
+        run: |
+          compiled=$(grep -c '"cache.level":"miss"' pipeline-cache/compilations.jsonl || true)
+          reused=$(grep -c '"cache.level":"L2"' pipeline-cache/compilations.jsonl || true)
+          size=$(du -sh pipeline-cache/code | cut -f 1)
+          echo "Systest pipelines: $compiled compiled, $reused reused from the pipeline cache or from the same worker (cache: $size)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The cache contains code that other runs execute, so only the scheduled nightly, which runs main, may save it.
+      - name: Save Pipeline Cache
+        if: ${{ steps.pipeline-cache.outputs.prefix && inputs.matrix_profile == 'nightly' && github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: pipeline-cache/code
+          key: ${{ steps.pipeline-cache.outputs.prefix }}${{ github.run_id }}
 
       - uses: ./.github/steps/report-disk-usage
         name: Disk Usage After System Tests

@@ -15,6 +15,8 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
+#include <utility>
 #include <Configurations/ConfigField.hpp>
 #include <Configurations/InstantiatedConfigValue.hpp>
 #include <Schema/Schema.hpp>
@@ -43,6 +45,8 @@ struct QueryExecutionConfiguration
         SliceCacheConfiguration sliceCacheConfiguration,
         BloomFilterConfiguration bloomFilterConfiguration,
         bool nautilusPerf,
+        bool nautilusCache,
+        std::string nautilusCacheDirectory,
         uint64_t maxWatermarkGapInMs)
         : executionMode(executionMode)
         , nautilusInlining(nautilusInlining)
@@ -54,6 +58,8 @@ struct QueryExecutionConfiguration
         , sliceCacheConfiguration(sliceCacheConfiguration)
         , bloomFilterConfiguration(bloomFilterConfiguration)
         , nautilusPerf(nautilusPerf)
+        , nautilusCache(nautilusCache)
+        , nautilusCacheDirectory(std::move(nautilusCacheDirectory))
         , maxWatermarkGapInMs(maxWatermarkGapInMs)
     {
     }
@@ -70,6 +76,10 @@ struct QueryExecutionConfiguration
     /// Compiled pipelines keep frame pointers and write perf jitdump records, so that `perf record -g` + `perf inject --jit` can
     /// walk through and name their frames.
     bool nautilusPerf;
+    /// Pipelines with equal code share the compiled code, also across queries.
+    bool nautilusCache;
+    /// Where the native code of pipelines is stored for other processes. Empty if it is not stored.
+    std::string nautilusCacheDirectory;
     /// Window-based operators with several input origins backpressure the sources of input origins that are ahead of the slowest input
     /// origin by more than this gap. 0 disables watermark backpressure.
     uint64_t maxWatermarkGapInMs;
