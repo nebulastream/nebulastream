@@ -27,6 +27,7 @@
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
 #include <fmt/format.h>
+#include <nautilus/control_flow.hpp>
 #include <nautilus/function.hpp>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
@@ -121,10 +122,7 @@ VarVal CosSimPhysicalFunction::execute(const Record& record, ArenaRef& arena) co
     if (outputType.nullable)
     {
         isNull = leftVal.isNull() or rightVal.isNull();
-        if (not isNull)
-        {
-            computeSimilarity();
-        }
+        nautilus::If(not isNull, [&] { computeSimilarity(); });
     }
     else
     {

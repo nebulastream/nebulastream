@@ -17,6 +17,7 @@
 #include <memory>
 #include <utility>
 #include <Functions/PhysicalFunction.hpp>
+#include <Interface/ForEach.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMap.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMapConfig.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMapRef.hpp>
@@ -31,6 +32,7 @@
 #include <Runtime/TupleBuffer.hpp>
 #include <Schema/Schema.hpp>
 #include <Time/Timestamp.hpp>
+#include <nautilus/control_flow.hpp>
 #include <ExecutionContext.hpp>
 #include <function.hpp>
 #include <static.hpp>
@@ -92,10 +94,7 @@ nautilus::val<AbstractHashMapEntry*> HJProbePhysicalOperatorBase::findPartner(
     ChainedHashMapRef& otherHashMap, const ChainedHashMapRef::ChainedEntryRef& entryRef, const ChainedHashMapConfig& hashMapConfig)
 {
     nautilus::val<AbstractHashMapEntry*> partner{nullptr};
-    if (not keyContainsNull(entryRef, hashMapConfig))
-    {
-        partner = otherHashMap.findEntry(entryRef.entryRef);
-    }
+    nautilus::If(not keyContainsNull(entryRef, hashMapConfig), [&] { partner = otherHashMap.findEntry(entryRef.entryRef); });
     return partner;
 }
 
@@ -108,55 +107,71 @@ void HJProbePhysicalOperatorBase::performMatchPairsProbe(
     const nautilus::val<Timestamp>& windowStart,
     const nautilus::val<Timestamp>& windowEnd) const
 {
-    if (leftNumberOfHashMaps == 0 or rightNumberOfHashMaps == 0)
-    {
-        return;
-    }
-
     const auto leftFields = getOrderedFieldNames(leftTupleLayout->getSchema());
     const auto rightFields = getOrderedFieldNames(rightTupleLayout->getSchema());
 
-    for (nautilus::val<uint64_t> leftHashMapIndex = 0; leftHashMapIndex < leftNumberOfHashMaps; ++leftHashMapIndex)
-    {
-        auto leftHashMapBuffer = recordBuffer.getChild(leftHashMapIndex);
-        ChainedHashMapRef leftHashMap{leftHashMapBuffer, leftHashMapConfig};
-        for (nautilus::val<uint64_t> rightHashMapIndex = 0; rightHashMapIndex < rightNumberOfHashMaps; ++rightHashMapIndex)
+    nautilus::For(
+        nautilus::val<uint64_t>{0},
+        leftNumberOfHashMaps,
+        [&](const nautilus::val<uint64_t>& leftHashMapIndex)
         {
-            /// Right hash map buffers are stored as child buffers right after all of the left ones
-            auto rightHashMapBuffer = recordBuffer.getChild(leftNumberOfHashMaps + rightHashMapIndex);
-            const ChainedHashMapRef rightHashMap{rightHashMapBuffer, rightHashMapConfig};
-            for (const auto rightEntry : rightHashMap)
-            {
-                const ChainedHashMapRef::ChainedEntryRef rightEntryRef{
-                    rightEntry, rightHashMapBuffer, rightHashMapConfig.fieldKeys, rightHashMapConfig.fieldValues};
-                const PagedVectorRef rightPagedVector = loadEntryPagedVector(rightEntryRef, rightTupleLayout);
-                auto rightItStart = rightPagedVector.begin();
-                auto rightItEnd = rightPagedVector.end();
-
-                if (const auto leftEntry = findPartner(leftHashMap, rightEntryRef, rightHashMapConfig); leftEntry != nullptr)
+            auto leftHashMapBuffer = recordBuffer.getChild(leftHashMapIndex);
+            ChainedHashMapRef leftHashMap{leftHashMapBuffer, leftHashMapConfig};
+            nautilus::For(
+                nautilus::val<uint64_t>{0},
+                rightNumberOfHashMaps,
+                [&](const nautilus::val<uint64_t>& rightHashMapIndex)
                 {
-                    const ChainedHashMapRef::ChainedEntryRef leftEntryRef{
-                        static_cast<nautilus::val<ChainedHashMapEntry*>>(leftEntry),
-                        leftHashMapBuffer,
-                        leftHashMapConfig.fieldKeys,
-                        leftHashMapConfig.fieldValues};
-                    const PagedVectorRef leftPagedVector = loadEntryPagedVector(leftEntryRef, leftTupleLayout);
-
-                    for (auto leftIt = leftPagedVector.begin(); leftIt != leftPagedVector.end(); ++leftIt)
-                    {
-                        for (auto rightIt = rightItStart; rightIt != rightItEnd; ++rightIt)
+                    /// Right hash map buffers are stored as child buffers right after all of the left ones
+                    auto rightHashMapBuffer = recordBuffer.getChild(leftNumberOfHashMaps + rightHashMapIndex);
+                    const ChainedHashMapRef rightHashMap{rightHashMapBuffer, rightHashMapConfig};
+                    ForEach(
+                        rightHashMap,
+                        [&](const nautilus::val<ChainedHashMapEntry*>& rightEntry)
                         {
-                            const auto leftRecord = *leftIt;
-                            const auto rightRecord = *rightIt;
-                            auto joinedRecord
-                                = createJoinedRecord(leftRecord, rightRecord, windowStart, windowEnd, leftFields, rightFields);
-                            executeChild(executionCtx, joinedRecord);
-                        }
-                    }
-                }
-            }
-        }
-    }
+                            const ChainedHashMapRef::ChainedEntryRef rightEntryRef{
+                                rightEntry, rightHashMapBuffer, rightHashMapConfig.fieldKeys, rightHashMapConfig.fieldValues};
+                            const PagedVectorRef rightPagedVector = loadEntryPagedVector(rightEntryRef, rightTupleLayout);
+                            auto rightItStart = rightPagedVector.begin();
+                            auto rightItEnd = rightPagedVector.end();
+
+                            const auto leftEntry = findPartner(leftHashMap, rightEntryRef, rightHashMapConfig);
+                            nautilus::If(
+                                leftEntry != nullptr,
+                                [&]
+                                {
+                                    const ChainedHashMapRef::ChainedEntryRef leftEntryRef{
+                                        static_cast<nautilus::val<ChainedHashMapEntry*>>(leftEntry),
+                                        leftHashMapBuffer,
+                                        leftHashMapConfig.fieldKeys,
+                                        leftHashMapConfig.fieldValues};
+                                    const PagedVectorRef leftPagedVector = loadEntryPagedVector(leftEntryRef, leftTupleLayout);
+
+                                    auto leftIt = leftPagedVector.begin();
+                                    nautilus::For(
+                                        [] { },
+                                        [&] { return leftIt != leftPagedVector.end(); },
+                                        [&] { ++leftIt; },
+                                        [&]
+                                        {
+                                            auto rightIt = rightItStart;
+                                            nautilus::For(
+                                                [] { },
+                                                [&] { return rightIt != rightItEnd; },
+                                                [&] { ++rightIt; },
+                                                [&]
+                                                {
+                                                    const auto leftRecord = *leftIt;
+                                                    const auto rightRecord = *rightIt;
+                                                    auto joinedRecord = createJoinedRecord(
+                                                        leftRecord, rightRecord, windowStart, windowEnd, leftFields, rightFields);
+                                                    executeChild(executionCtx, joinedRecord);
+                                                });
+                                        });
+                                });
+                        });
+                });
+        });
 }
 
 }

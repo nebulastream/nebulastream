@@ -33,6 +33,7 @@
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <Schema/Schema.hpp>
+#include <nautilus/control_flow.hpp>
 #include <nautilus/function.hpp>
 #include <nautilus/val.hpp>
 #include <ErrorHandling.hpp>
@@ -316,10 +317,9 @@ PagedVectorRefIter PagedVectorRef::begin() const
 {
     /// The first page is the main buffer if the paged vector has an inline page. An empty paged vector has no first page to load.
     OwnedNautilusBuffer firstPage;
-    if (getNumberOfRecords() != 0)
-    {
-        invoke(loadPageForEntryProxy, pagedVectorBuffer.asArg(), nautilus::val<uint64_t>(0), firstPage.asArg());
-    }
+    nautilus::If(
+        getNumberOfRecords() != 0,
+        [&] { invoke(loadPageForEntryProxy, pagedVectorBuffer.asArg(), nautilus::val<uint64_t>(0), firstPage.asArg()); });
     return PagedVectorRefIter(*this, tupleLayout, std::move(firstPage), 0, 0);
 }
 
@@ -342,10 +342,9 @@ PagedVectorRefIter::PagedVectorRefIter(
 Record PagedVectorRefIter::operator*() const
 {
     auto numberOfRecordsOnPage = curPage.getNumberOfRecords();
-    if (posOnPage >= numberOfRecordsOnPage)
-    {
-        posOnPage = nautilus::invoke(loadPageForEntryProxy, pagedVector.pagedVectorBuffer.asArg(), pos, curPage.asArg());
-    }
+    nautilus::If(
+        posOnPage >= numberOfRecordsOnPage,
+        [&] { posOnPage = nautilus::invoke(loadPageForEntryProxy, pagedVector.pagedVectorBuffer.asArg(), pos, curPage.asArg()); });
     /// get the record's address in the page bufer
     auto recordAddress = invoke(
         +[](const TupleBuffer* pagedVectorBuffer, TupleBuffer* pageBuffer, uint64_t entryBufferPos) -> int8_t*

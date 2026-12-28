@@ -28,6 +28,7 @@
 #include <Runtime/Execution/OperatorHandler.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <Util/Logger/Logger.hpp>
+#include <nautilus/control_flow.hpp>
 #include <nautilus/inline.hpp>
 #include <nautilus/val.hpp>
 #include <EmitOperatorHandler.hpp>
@@ -70,17 +71,19 @@ void EmitPhysicalOperator::execute(ExecutionContext& ctx, Record& record) const
         = bufferRef->writeRecord(emitState->outputIndex, emitState->resultBuffer, record, ctx.pipelineMemoryProvider.bufferProvider);
     /// An unsuccessful writeResult means, that the current record buffer is filled up completely and needs to be emitted first.
     /// We emit and create a new record buffer
-    if (!writeResult.successful)
-    {
-        emitRecordBuffer(ctx, emitState->resultBuffer, emitState->outputIndex, false);
-        emitState->resultBuffer = RecordBuffer{ctx.allocateBuffer()};
-        emitState->bufferMemoryArea = emitState->resultBuffer.getMemArea();
-        emitState->outputIndex = uint64_t{0};
+    nautilus::If(
+        not writeResult.successful,
+        [&]
+        {
+            emitRecordBuffer(ctx, emitState->resultBuffer, emitState->outputIndex, false);
+            emitState->resultBuffer = RecordBuffer{ctx.allocateBuffer()};
+            emitState->bufferMemoryArea = emitState->resultBuffer.getMemArea();
+            emitState->outputIndex = uint64_t{0};
 
-        /// This write record call should succeed since a newly allocated tuple buffer should be able to store at least one record
-        writeResult
-            = bufferRef->writeRecord(emitState->outputIndex, emitState->resultBuffer, record, ctx.pipelineMemoryProvider.bufferProvider);
-    }
+            /// This write record call should succeed since a newly allocated tuple buffer should be able to store at least one record
+            writeResult = bufferRef->writeRecord(
+                emitState->outputIndex, emitState->resultBuffer, record, ctx.pipelineMemoryProvider.bufferProvider);
+        });
     emitState->outputIndex = emitState->outputIndex + writeResult.writtenRecords;
 }
 

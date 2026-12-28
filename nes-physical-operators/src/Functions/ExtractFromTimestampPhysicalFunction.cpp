@@ -25,6 +25,7 @@
 #include <Interface/Record.hpp>
 #include <fmt/format.h>
 #include <magic_enum/magic_enum.hpp>
+#include <nautilus/control_flow.hpp>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -89,9 +90,9 @@ VarVal ExtractFromTimestampPhysicalFunction::execute(const Record& record, Arena
     {
         extracted = extract();
     }
-    else if (not value.isNull())
+    else
     {
-        extracted = extract();
+        nautilus::If(not value.isNull(), [&] { extracted = extract(); });
     }
     return VarVal{extracted, value.isNullable(), value.isNull()};
 }

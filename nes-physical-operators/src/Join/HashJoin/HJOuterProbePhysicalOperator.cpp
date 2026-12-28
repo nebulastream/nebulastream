@@ -18,6 +18,7 @@
 #include <utility>
 #include <DataTypes/DataTypesUtil.hpp>
 #include <Functions/PhysicalFunction.hpp>
+#include <Interface/ForEach.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMap.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMapConfig.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMapRef.hpp>
@@ -38,6 +39,7 @@
 #include <SliceStore/WindowSlicesStoreInterface.hpp>
 #include <Time/Timestamp.hpp>
 #include <magic_enum/magic_enum.hpp>
+#include <nautilus/control_flow.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
 #include <function.hpp>
@@ -103,38 +105,54 @@ void HJOuterProbePhysicalOperator::performNullFillProbe(
     const auto outerFields = getOrderedFieldNames(outerTupleLayout->getSchema());
 
     /// Iterate all outer (preserved-side) hash maps
-    for (nautilus::val<uint64_t> outerIdx = 0; outerIdx < outerNumberOfHashMaps; ++outerIdx)
-    {
-        auto outerHashMapBuffer = recordBufferRef.getChild(outerOffset + outerIdx);
-        const ChainedHashMapRef outerHashMap{outerHashMapBuffer, outerHashMapConfig};
-
-        for (const auto outerEntry : outerHashMap)
+    nautilus::For(
+        nautilus::val<uint64_t>{0},
+        outerNumberOfHashMaps,
+        [&](const nautilus::val<uint64_t>& outerIdx)
         {
-            const ChainedHashMapRef::ChainedEntryRef outerEntryRef{
-                outerEntry, outerHashMapBuffer, outerHashMapConfig.fieldKeys, outerHashMapConfig.fieldValues};
-            const PagedVectorRef outerPagedVector = loadEntryPagedVector(outerEntryRef, outerTupleLayout);
+            auto outerHashMapBuffer = recordBufferRef.getChild(outerOffset + outerIdx);
+            const ChainedHashMapRef outerHashMap{outerHashMapBuffer, outerHashMapConfig};
 
-            /// Check all inner hash maps for a matching key
-            nautilus::val<bool> matched{false};
-            for (nautilus::val<uint64_t> innerIdx = 0; innerIdx < innerNumberOfHashMaps; ++innerIdx)
-            {
-                auto innerHashMapBuffer = recordBufferRef.getChild(innerOffset + innerIdx);
-                ChainedHashMapRef innerHashMap{innerHashMapBuffer, innerHashMapConfig};
-
-                matched = matched or (findPartner(innerHashMap, outerEntryRef, outerHashMapConfig) != nullptr);
-            }
-            if (!matched)
-            {
-                /// Emit unmatched outer tuples with NULL-filled inner fields
-                for (auto outerIt = outerPagedVector.begin(); outerIt != outerPagedVector.end(); ++outerIt)
+            ForEach(
+                outerHashMap,
+                [&](const nautilus::val<ChainedHashMapEntry*>& outerEntry)
                 {
-                    const auto outerRecord = *outerIt;
-                    auto nullRecord = createNullFilledJoinedRecord(outerRecord, windowStart, windowEnd, outerFields, nullSideSchema);
-                    executeChild(executionCtx, nullRecord);
-                }
-            }
-        }
-    }
+                    const ChainedHashMapRef::ChainedEntryRef outerEntryRef{
+                        outerEntry, outerHashMapBuffer, outerHashMapConfig.fieldKeys, outerHashMapConfig.fieldValues};
+                    const PagedVectorRef outerPagedVector = loadEntryPagedVector(outerEntryRef, outerTupleLayout);
+
+                    /// Check all inner hash maps for a matching key
+                    nautilus::val<bool> matched{false};
+                    nautilus::For(
+                        nautilus::val<uint64_t>{0},
+                        innerNumberOfHashMaps,
+                        [&](const nautilus::val<uint64_t>& innerIdx)
+                        {
+                            auto innerHashMapBuffer = recordBufferRef.getChild(innerOffset + innerIdx);
+                            ChainedHashMapRef innerHashMap{innerHashMapBuffer, innerHashMapConfig};
+
+                            matched = matched or (findPartner(innerHashMap, outerEntryRef, outerHashMapConfig) != nullptr);
+                        });
+                    nautilus::If(
+                        not matched,
+                        [&]
+                        {
+                            /// Emit unmatched outer tuples with NULL-filled inner fields
+                            auto outerIt = outerPagedVector.begin();
+                            nautilus::For(
+                                [] { },
+                                [&] { return outerIt != outerPagedVector.end(); },
+                                [&] { ++outerIt; },
+                                [&]
+                                {
+                                    const auto outerRecord = *outerIt;
+                                    auto nullRecord
+                                        = createNullFilledJoinedRecord(outerRecord, windowStart, windowEnd, outerFields, nullSideSchema);
+                                    executeChild(executionCtx, nullRecord);
+                                });
+                        });
+                });
+        });
 }
 
 /// NOLINTNEXTLINE(readability-function-cognitive-complexity) outer join dispatches by task type and delegates to inner/null-fill probes
@@ -160,54 +178,71 @@ void HJOuterProbePhysicalOperator::probeWindow(ExecutionContext& executionCtx, R
     /// Read the probe task type to determine what work this task should perform
     const nautilus::val<ProbeTaskType> probeTaskType
         = readValueFromMemRef<uint64_t>(getMemberRef(hashJoinWindowRef, &EmittedHJWindowTrigger::probeTaskType));
-    if (probeTaskType == ProbeTaskType::LEFT_NULL_FILL)
-    {
-        if (leftNumberOfHashMaps > 0)
+    nautilus::If(
+        probeTaskType == ProbeTaskType::LEFT_NULL_FILL,
+        [&]
         {
-            performNullFillProbe(
-                recordBufferRef,
-                leftOffset,
-                leftNumberOfHashMaps,
-                rightOffset,
-                rightNumberOfHashMaps,
-                leftHashMapConfig,
-                rightHashMapConfig,
-                leftTupleLayout,
-                joinSchema.rightSchema,
-                executionCtx,
-                windowStart,
-                windowEnd);
-        }
-    }
-    else if (probeTaskType == ProbeTaskType::RIGHT_NULL_FILL)
-    {
-        if (rightNumberOfHashMaps > 0)
+            nautilus::If(
+                leftNumberOfHashMaps > 0,
+                [&]
+                {
+                    performNullFillProbe(
+                        recordBufferRef,
+                        leftOffset,
+                        leftNumberOfHashMaps,
+                        rightOffset,
+                        rightNumberOfHashMaps,
+                        leftHashMapConfig,
+                        rightHashMapConfig,
+                        leftTupleLayout,
+                        joinSchema.rightSchema,
+                        executionCtx,
+                        windowStart,
+                        windowEnd);
+                });
+        },
+        [&]
         {
-            performNullFillProbe(
-                recordBufferRef,
-                rightOffset,
-                rightNumberOfHashMaps,
-                leftOffset,
-                leftNumberOfHashMaps,
-                rightHashMapConfig,
-                leftHashMapConfig,
-                rightTupleLayout,
-                joinSchema.leftSchema,
-                executionCtx,
-                windowStart,
-                windowEnd);
-        }
-    }
-    else if (probeTaskType == ProbeTaskType::MATCH_PAIRS)
-    {
-        performMatchPairsProbe(recordBufferRef, leftNumberOfHashMaps, rightNumberOfHashMaps, executionCtx, windowStart, windowEnd);
-    }
-    else
-    {
-        nautilus::invoke(
-            +[](const ProbeTaskType unknownProbeTaskType)
-            { throw NotImplemented("Using unknown probeTaskType {}", magic_enum::enum_name(unknownProbeTaskType)); },
-            probeTaskType);
-    }
+            nautilus::If(
+                probeTaskType == ProbeTaskType::RIGHT_NULL_FILL,
+                [&]
+                {
+                    nautilus::If(
+                        rightNumberOfHashMaps > 0,
+                        [&]
+                        {
+                            performNullFillProbe(
+                                recordBufferRef,
+                                rightOffset,
+                                rightNumberOfHashMaps,
+                                leftOffset,
+                                leftNumberOfHashMaps,
+                                rightHashMapConfig,
+                                leftHashMapConfig,
+                                rightTupleLayout,
+                                joinSchema.leftSchema,
+                                executionCtx,
+                                windowStart,
+                                windowEnd);
+                        });
+                },
+                [&]
+                {
+                    nautilus::If(
+                        probeTaskType == ProbeTaskType::MATCH_PAIRS,
+                        [&]
+                        {
+                            performMatchPairsProbe(
+                                recordBufferRef, leftNumberOfHashMaps, rightNumberOfHashMaps, executionCtx, windowStart, windowEnd);
+                        },
+                        [&]
+                        {
+                            nautilus::invoke(
+                                +[](const ProbeTaskType unknownProbeTaskType)
+                                { throw NotImplemented("Using unknown probeTaskType {}", magic_enum::enum_name(unknownProbeTaskType)); },
+                                probeTaskType);
+                        });
+                });
+        });
 }
 }

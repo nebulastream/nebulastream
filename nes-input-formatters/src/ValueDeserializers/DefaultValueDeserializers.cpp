@@ -25,6 +25,7 @@
 #include <DataTypes/VarVal.hpp>
 #include <DataTypes/VariableSizedData.hpp>
 #include <Util/Strings.hpp>
+#include <nautilus/control_flow.hpp>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <ValueDeserializerRegistry.hpp>
@@ -616,27 +617,29 @@ VarVal NullableDefaultVARSIZEDValueDeserializer::deserializeToVarVal(
         trueFieldAddress = truncatedField.get(&DefaultValueDeserializer::TruncateSpacesResult::ptr);
         trueFieldSize = truncatedField.get(&DefaultValueDeserializer::TruncateSpacesResult::size);
     }
-    if (nautilus::invoke(
+    nautilus::If(
+        nautilus::invoke(
             {.modRefInfo = nautilus::ModRefInfo::Ref, .noUnwind = false},
             DefaultValueDeserializer::checkIsNullProxy,
             trueFieldAddress,
             trueFieldSize,
-            nautilus::val<const std::vector<std::string>*>{&nullValues}))
-    {
-        /// Field contains a null value
-        trueFieldAddress = nautilus::val<int8_t*>{nullptr};
-        trueFieldSize = nautilus::val<uint64_t>{0};
-        isNull = true;
-    }
-    else
-    {
-        if (quoted)
+            nautilus::val<const std::vector<std::string>*>{&nullValues}),
+        [&]
         {
-            /// Cut off quotes
-            trueFieldAddress = trueFieldAddress + nautilus::val<uint32_t>(1);
-            trueFieldSize = trueFieldSize - nautilus::val<uint64_t>(2);
-        }
-    }
+            /// Field contains a null value
+            trueFieldAddress = nautilus::val<int8_t*>{nullptr};
+            trueFieldSize = nautilus::val<uint64_t>{0};
+            isNull = true;
+        },
+        [&]
+        {
+            if (quoted)
+            {
+                /// Cut off quotes
+                trueFieldAddress = trueFieldAddress + nautilus::val<uint32_t>(1);
+                trueFieldSize = trueFieldSize - nautilus::val<uint64_t>(2);
+            }
+        });
     const VariableSizedData varsized{static_cast<nautilus::val<int8_t*>>(trueFieldAddress), trueFieldSize};
     return VarVal{varsized, true, isNull};
 }

@@ -37,6 +37,7 @@
 #include <SliceStore/Slice.hpp>
 #include <SliceStore/WindowSlicesStoreInterface.hpp>
 #include <Time/Timestamp.hpp>
+#include <nautilus/control_flow.hpp>
 #include <nautilus/val_enum.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
@@ -87,39 +88,53 @@ void NLJOuterProbePhysicalOperator::performNullFillProbe(
 {
     const auto preservedFields = getOrderedFieldNames(preservedTupleLayout.getSchema());
 
-    for (auto preservedIt = preservedPagedVector.begin(); preservedIt != preservedPagedVector.end(); ++preservedIt)
-    {
-        /// Check all inner-side slices for a matching tuple
-        nautilus::val<bool> matched(false);
-        for (nautilus::val<uint64_t> innerSliceIdx = 0; innerSliceIdx < innerNumberOfSliceEnds; ++innerSliceIdx)
+    auto preservedIt = preservedPagedVector.begin();
+    nautilus::For(
+        [] { },
+        [&] { return preservedIt != preservedPagedVector.end(); },
+        [&] { ++preservedIt; },
+        [&]
         {
-            const nautilus::val<SliceEnd> innerSliceEnd{innerSliceEndsPtr[innerSliceIdx]};
-            const auto innerPVRef = getPagedVectorBufferRef(operatorHandlerRef, innerSliceEnd, innerSide);
-            const PagedVectorRef innerPagedVector(BorrowedNautilusBuffer::from(innerPVRef), innerTupleLayout);
-
-            for (auto innerIt = innerPagedVector.begin(); innerIt != innerPagedVector.end(); ++innerIt)
-            {
-                const auto joinedKeyFields
-                    = createJoinedRecord(*preservedIt, *innerIt, windowStart, windowEnd, preservedKeyFieldNames, innerKeyFieldNames);
-                if (joinFunction.execute(joinedKeyFields, executionCtx.pipelineMemoryProvider.arena))
+            /// Check all inner-side slices for a matching tuple
+            nautilus::val<bool> matched(false);
+            nautilus::For(
+                nautilus::val<uint64_t>{0},
+                innerNumberOfSliceEnds,
+                [&](const nautilus::val<uint64_t>& innerSliceIdx)
                 {
-                    matched = nautilus::val<bool>(true);
-                    break;
-                }
-            }
+                    const nautilus::val<SliceEnd> innerSliceEnd{innerSliceEndsPtr[innerSliceIdx]};
+                    const auto innerPVRef = getPagedVectorBufferRef(operatorHandlerRef, innerSliceEnd, innerSide);
+                    const PagedVectorRef innerPagedVector(BorrowedNautilusBuffer::from(innerPVRef), innerTupleLayout);
 
-            if (matched)
-            {
-                break;
-            }
-        }
+                    auto innerIt = innerPagedVector.begin();
+                    nautilus::For(
+                        [] { },
+                        [&] { return innerIt != innerPagedVector.end(); },
+                        [&] { ++innerIt; },
+                        [&]
+                        {
+                            const auto joinedKeyFields = createJoinedRecord(
+                                *preservedIt, *innerIt, windowStart, windowEnd, preservedKeyFieldNames, innerKeyFieldNames);
+                            nautilus::If(
+                                joinFunction.execute(joinedKeyFields, executionCtx.pipelineMemoryProvider.arena).isTrue(),
+                                [&]
+                                {
+                                    matched = true;
+                                    nautilus::Break();
+                                });
+                        });
 
-        if (!matched)
-        {
-            auto nullRecord = createNullFilledJoinedRecord(*preservedIt, windowStart, windowEnd, preservedFields, nullSideSchema);
-            executeChild(executionCtx, nullRecord);
-        }
-    }
+                    nautilus::If(matched, [] { nautilus::Break(); });
+                });
+
+            nautilus::If(
+                not matched,
+                [&]
+                {
+                    auto nullRecord = createNullFilledJoinedRecord(*preservedIt, windowStart, windowEnd, preservedFields, nullSideSchema);
+                    executeChild(executionCtx, nullRecord);
+                });
+        });
 }
 
 /// NOLINTNEXTLINE(readability-function-cognitive-complexity) outer join dispatches by task type and handles multiple slices
@@ -141,67 +156,77 @@ void NLJOuterProbePhysicalOperator::probeWindow(ExecutionContext& executionCtx, 
 
     const auto operatorHandlerMemRef = executionCtx.getGlobalOperatorHandler(operatorHandlerId);
 
-    if (probeTaskType == static_cast<uint64_t>(ProbeTaskType::LEFT_NULL_FILL))
-    {
-        /// Preserved side: left (1 slice). Inner side: right (all slices).
-        if (leftNumberOfSliceEnds > 0)
+    nautilus::If(
+        probeTaskType == static_cast<uint64_t>(ProbeTaskType::LEFT_NULL_FILL),
+        [&]
         {
-            const nautilus::val<SliceEnd> leftSliceEnd{leftSliceEndsPtr[0]};
-            const auto leftPVRef = getPagedVectorBufferRef(operatorHandlerMemRef, leftSliceEnd, JoinBuildSideType::Left);
-            const PagedVectorRef leftPagedVector(BorrowedNautilusBuffer::from(leftPVRef), leftTupleLayout);
-            performNullFillProbe(
-                leftPagedVector,
-                *leftTupleLayout,
-                leftKeyFieldNames,
-                rightSliceEndsPtr,
-                rightNumberOfSliceEnds,
-                JoinBuildSideType::Right,
-                rightTupleLayout,
-                rightKeyFieldNames,
-                joinSchema.rightSchema,
-                operatorHandlerMemRef,
-                executionCtx,
-                windowStart,
-                windowEnd);
-        }
-        return;
-    }
-
-    if (probeTaskType == static_cast<uint64_t>(ProbeTaskType::RIGHT_NULL_FILL))
-    {
-        /// Preserved side: right (1 slice). Inner side: left (all slices).
-        if (rightNumberOfSliceEnds > 0)
+            /// Preserved side: left (1 slice). Inner side: right (all slices).
+            nautilus::If(
+                leftNumberOfSliceEnds > 0,
+                [&]
+                {
+                    const nautilus::val<SliceEnd> leftSliceEnd{leftSliceEndsPtr[0]};
+                    const auto leftPVRef = getPagedVectorBufferRef(operatorHandlerMemRef, leftSliceEnd, JoinBuildSideType::Left);
+                    const PagedVectorRef leftPagedVector(BorrowedNautilusBuffer::from(leftPVRef), leftTupleLayout);
+                    performNullFillProbe(
+                        leftPagedVector,
+                        *leftTupleLayout,
+                        leftKeyFieldNames,
+                        rightSliceEndsPtr,
+                        rightNumberOfSliceEnds,
+                        JoinBuildSideType::Right,
+                        rightTupleLayout,
+                        rightKeyFieldNames,
+                        joinSchema.rightSchema,
+                        operatorHandlerMemRef,
+                        executionCtx,
+                        windowStart,
+                        windowEnd);
+                });
+        },
+        [&]
         {
-            const nautilus::val<SliceEnd> rightSliceEnd{rightSliceEndsPtr[0]};
-            const auto rightPVRef = getPagedVectorBufferRef(operatorHandlerMemRef, rightSliceEnd, JoinBuildSideType::Right);
-            const PagedVectorRef rightPagedVector(BorrowedNautilusBuffer::from(rightPVRef), rightTupleLayout);
-            performNullFillProbe(
-                rightPagedVector,
-                *rightTupleLayout,
-                rightKeyFieldNames,
-                leftSliceEndsPtr,
-                leftNumberOfSliceEnds,
-                JoinBuildSideType::Left,
-                leftTupleLayout,
-                leftKeyFieldNames,
-                joinSchema.leftSchema,
-                operatorHandlerMemRef,
-                executionCtx,
-                windowStart,
-                windowEnd);
-        }
-        return;
-    }
+            nautilus::If(
+                probeTaskType == static_cast<uint64_t>(ProbeTaskType::RIGHT_NULL_FILL),
+                [&]
+                {
+                    /// Preserved side: right (1 slice). Inner side: left (all slices).
+                    nautilus::If(
+                        rightNumberOfSliceEnds > 0,
+                        [&]
+                        {
+                            const nautilus::val<SliceEnd> rightSliceEnd{rightSliceEndsPtr[0]};
+                            const auto rightPVRef = getPagedVectorBufferRef(operatorHandlerMemRef, rightSliceEnd, JoinBuildSideType::Right);
+                            const PagedVectorRef rightPagedVector(BorrowedNautilusBuffer::from(rightPVRef), rightTupleLayout);
+                            performNullFillProbe(
+                                rightPagedVector,
+                                *rightTupleLayout,
+                                rightKeyFieldNames,
+                                leftSliceEndsPtr,
+                                leftNumberOfSliceEnds,
+                                JoinBuildSideType::Left,
+                                leftTupleLayout,
+                                leftKeyFieldNames,
+                                joinSchema.leftSchema,
+                                operatorHandlerMemRef,
+                                executionCtx,
+                                windowStart,
+                                windowEnd);
+                        });
+                },
+                [&]
+                {
+                    /// MATCH_PAIRS: same as inner join — 1 left + 1 right slice
+                    const nautilus::val<SliceEnd> sliceIdLeft{leftSliceEndsPtr[nautilus::val<uint64_t>{0}]};
+                    const nautilus::val<SliceEnd> sliceIdRight{rightSliceEndsPtr[nautilus::val<uint64_t>{0}]};
+                    const auto leftPVRef = getPagedVectorBufferRef(operatorHandlerMemRef, sliceIdLeft, JoinBuildSideType::Left);
+                    const auto rightPVRef = getPagedVectorBufferRef(operatorHandlerMemRef, sliceIdRight, JoinBuildSideType::Right);
 
-    /// MATCH_PAIRS: same as inner join — 1 left + 1 right slice
-    const nautilus::val<SliceEnd> sliceIdLeft{leftSliceEndsPtr[nautilus::val<uint64_t>{0}]};
-    const nautilus::val<SliceEnd> sliceIdRight{rightSliceEndsPtr[nautilus::val<uint64_t>{0}]};
-    const auto leftPVRef = getPagedVectorBufferRef(operatorHandlerMemRef, sliceIdLeft, JoinBuildSideType::Left);
-    const auto rightPVRef = getPagedVectorBufferRef(operatorHandlerMemRef, sliceIdRight, JoinBuildSideType::Right);
-
-    const PagedVectorRef leftPagedVector(BorrowedNautilusBuffer::from(leftPVRef), leftTupleLayout);
-    const PagedVectorRef rightPagedVector(BorrowedNautilusBuffer::from(rightPVRef), rightTupleLayout);
-    performNLJSmallerSideOuter(leftPagedVector, rightPagedVector, executionCtx, windowStart, windowEnd);
+                    const PagedVectorRef leftPagedVector(BorrowedNautilusBuffer::from(leftPVRef), leftTupleLayout);
+                    const PagedVectorRef rightPagedVector(BorrowedNautilusBuffer::from(rightPVRef), rightTupleLayout);
+                    performNLJSmallerSideOuter(leftPagedVector, rightPagedVector, executionCtx, windowStart, windowEnd);
+                });
+        });
 }
 
 }

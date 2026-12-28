@@ -24,6 +24,7 @@
 #include <DataTypes/DataTypesUtil.hpp>
 #include <DataTypes/VariableSizedData.hpp>
 #include <magic_enum/magic_enum.hpp>
+#include <nautilus/control_flow.hpp>
 #include <nautilus/select.hpp>
 #include <nautilus/std/ostream.h>
 #include <nautilus/val.hpp>
@@ -94,6 +95,11 @@ bool VarVal::isNullable() const
 
 VarVal::operator bool() const
 {
+    return static_cast<bool>(isTrue());
+}
+
+nautilus::val<bool> VarVal::isTrue() const
+{
     const nautilus::val<int> valueInt = std::visit(
         []<typename T>(T& val) -> nautilus::val<int>
         {
@@ -110,9 +116,7 @@ VarVal::operator bool() const
             }
         },
         value);
-    const auto retValue
-        = nautilus::select((not(isNullable() and isNull()) and valueInt) == 1, nautilus::val<bool>{true}, nautilus::val<bool>{false});
-    return static_cast<bool>(retValue);
+    return nautilus::select((not(isNullable() and isNull()) and valueInt) == 1, nautilus::val<bool>{true}, nautilus::val<bool>{false});
 }
 
 VarVal VarVal::castToType(const DataType::Type type) const
@@ -353,10 +357,9 @@ VarVal VarVal::operator/(const VarVal& other) const
             {
                 if (leftIsNullable or rightIsNullable)
                 {
-                    if (rhsVal == RHS{0} and not rightIsNull)
-                    {
-                        nautilus::invoke(+[] { throw ArithmeticalError("Can not divide by zero!"); });
-                    }
+                    nautilus::If(
+                        rhsVal == RHS{0} and not rightIsNull,
+                        [&] { nautilus::invoke(+[] { throw ArithmeticalError("Can not divide by zero!"); }); });
 
                     /// Using safe denominator if it is zero and rhs is null
                     const auto safeDenominator = nautilus::select(rhsVal == RHS{0}, RHS{1}, rhsVal);
@@ -391,10 +394,9 @@ VarVal VarVal::operator%(const VarVal& other) const
             {
                 if (leftIsNullable or rightIsNullable)
                 {
-                    if (rhsVal == RHS{0} and not rightIsNull)
-                    {
-                        nautilus::invoke(+[] { throw ArithmeticalError("Can not modulo by zero!"); });
-                    }
+                    nautilus::If(
+                        rhsVal == RHS{0} and not rightIsNull,
+                        [&] { nautilus::invoke(+[] { throw ArithmeticalError("Can not modulo by zero!"); }); });
 
                     /// Using safe denominator if it is zero and rhs is null
                     const auto safeDenominator = nautilus::select(rhsVal == RHS{0}, RHS{1}, rhsVal);

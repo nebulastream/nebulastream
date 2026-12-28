@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <vector>
 #include <DataTypes/DataType.hpp>
@@ -46,6 +47,9 @@ public:
     static PhysicalFunctionRegistryReturnType createConditional(PhysicalFunctionRegistryArguments arguments);
 
 private:
+    /// Assigns the result of the first of the branches from @param branch on whose condition holds, or the default result.
+    void executeFrom(size_t branch, VarVal& result, const Record& record, ArenaRef& arena) const;
+
     std::vector<WhenThenPhysicalFunction> whenThens;
     PhysicalFunction elseCase;
     DataType resultType;

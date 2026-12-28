@@ -26,6 +26,7 @@
 #include <Interface/RecordBuffer.hpp>
 #include <OutputFormatters/OutputFormatter.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
+#include <nautilus/control_flow.hpp>
 #include <nautilus/val_ptr.hpp>
 #include <ErrorHandling.hpp>
 #include <static.hpp>
@@ -58,27 +59,26 @@ TupleBufferRef::WriteRecordResult OutputFormatterBufferRef::writeRecord(
     nautilus::val<bool> successful{true};
     /// This will be incremented by the amount of bytes written for each field to calculate the field address
     nautilus::val<uint64_t> writtenForThisRecord{0};
-    if (bytesWritten >= bufferSize)
-    {
-        successful = false;
-    }
-    else
-    {
-        const auto bufferAddress = recordBuffer.getMemArea();
-        const auto recordAddress = bufferAddress + bytesWritten;
-
-        /// Iterate through the vals of the record and pass them to the output formatter for formatting
-        for (nautilus::static_val<uint64_t> i = 0; i < fields.size(); ++i)
+    nautilus::If(
+        bytesWritten >= bufferSize,
+        [&] { successful = false; },
+        [&]
         {
-            const auto& [name, type] = fields.at(i);
-            const auto fieldAddress = recordAddress + writtenForThisRecord;
-            const nautilus::val remainingBytes{bufferSize - bytesWritten - writtenForThisRecord};
-            const auto& value = rec.read(name);
-            const auto amountWritten
-                = formatter->writeFormattedValue(value, type, i, fieldAddress, remainingBytes, recordBuffer, bufferProvider);
-            writtenForThisRecord += amountWritten;
-        }
-    }
+            const auto bufferAddress = recordBuffer.getMemArea();
+            const auto recordAddress = bufferAddress + bytesWritten;
+
+            /// Iterate through the vals of the record and pass them to the output formatter for formatting
+            for (nautilus::static_val<uint64_t> i = 0; i < fields.size(); ++i)
+            {
+                const auto& [name, type] = fields.at(i);
+                const auto fieldAddress = recordAddress + writtenForThisRecord;
+                const nautilus::val remainingBytes{bufferSize - bytesWritten - writtenForThisRecord};
+                const auto& value = rec.read(name);
+                const auto amountWritten
+                    = formatter->writeFormattedValue(value, type, i, fieldAddress, remainingBytes, recordBuffer, bufferProvider);
+                writtenForThisRecord += amountWritten;
+            }
+        });
     return {.successful = successful, .writtenRecords = writtenForThisRecord};
 }
 

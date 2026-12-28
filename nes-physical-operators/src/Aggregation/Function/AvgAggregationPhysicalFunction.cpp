@@ -27,6 +27,7 @@
 #include <Interface/Record.hpp>
 #include <Runtime/TupleBuffer.hpp>
 #include <fmt/format.h>
+#include <nautilus/control_flow.hpp>
 #include <nautilus/std/cstring.h>
 #include <AggregationPhysicalFunctionRegistry.hpp>
 #include <ExecutionContext.hpp>
@@ -163,17 +164,19 @@ Record AvgAggregationPhysicalFunction::lower(
         const auto isNull = readNull(aggregationState);
         const VarVal nullResult{nautilus::val<uint64_t>{0}, true, nautilus::val<bool>{true}};
         auto avg = nullResult.castToType(resultType.type);
-        if (not isNull)
-        {
-            /// Reading the sum and count from the aggregation state
-            const auto memAreaSum = static_cast<nautilus::val<int8_t*>>(aggregationState + nautilus::val<uint64_t>{1});
-            const auto memAreaCount = memAreaSum + nautilus::val<uint64_t>{resultType.getSizeInBytesWithoutNull()};
-            const auto sum = VarVal::readVarValFromMemory(memAreaSum, resultType, nautilus::val<bool>{false});
-            const auto count = VarVal::readNonNullableVarValFromMemory(memAreaCount, countType);
+        nautilus::If(
+            not isNull,
+            [&]
+            {
+                /// Reading the sum and count from the aggregation state
+                const auto memAreaSum = static_cast<nautilus::val<int8_t*>>(aggregationState + nautilus::val<uint64_t>{1});
+                const auto memAreaCount = memAreaSum + nautilus::val<uint64_t>{resultType.getSizeInBytesWithoutNull()};
+                const auto sum = VarVal::readVarValFromMemory(memAreaSum, resultType, nautilus::val<bool>{false});
+                const auto count = VarVal::readNonNullableVarValFromMemory(memAreaCount, countType);
 
-            /// Calculating the average
-            avg = (sum / count.castToType(resultType.type)).castToType(resultType.type);
-        }
+                /// Calculating the average
+                avg = (sum / count.castToType(resultType.type)).castToType(resultType.type);
+            });
         return Record({{resultFieldIdentifier, avg}});
     }
 

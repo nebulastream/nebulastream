@@ -23,6 +23,7 @@
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <SliceStore/SliceCache/SliceCache.hpp>
 #include <Time/Timestamp.hpp>
+#include <nautilus/control_flow.hpp>
 #include <nautilus/val_bool.hpp>
 #include <nautilus/val_ptr.hpp>
 #include <val_arith.hpp>
@@ -53,18 +54,23 @@ SliceCacheSecondChance::EntryFound SliceCacheSecondChance::searchInCache(
 {
     EntryFound result{.sliceCacheEntry = nullptr, .foundInCache = false};
     /// We assume that a timestamp is in the cache, if the timestamp is in the range of the slice, e.g., sliceStart <= timestamp < sliceEnd.
-    for (nautilus::val<uint64_t> i = 0; i < numberOfEntries; ++i)
-    {
-        nautilus::val<SliceCacheEntrySecondChance*> sliceCacheEntry = threadLocalStart + i;
-        const auto sliceStart = nautilus::val<Timestamp>{sliceCacheEntry.get(&SliceCacheEntry::sliceStart)};
-        const auto sliceEnd = nautilus::val<Timestamp>{sliceCacheEntry.get(&SliceCacheEntry::sliceEnd)};
-        if (sliceStart <= timestamp && timestamp < sliceEnd)
+    nautilus::For(
+        nautilus::val<uint64_t>{0},
+        nautilus::val<uint64_t>{numberOfEntries},
+        [&](const nautilus::val<uint64_t>& i)
         {
-            result.sliceCacheEntry = sliceCacheEntry;
-            result.foundInCache = true;
-            break;
-        }
-    }
+            nautilus::val<SliceCacheEntrySecondChance*> sliceCacheEntry = threadLocalStart + i;
+            const auto sliceStart = nautilus::val<Timestamp>{sliceCacheEntry.get(&SliceCacheEntry::sliceStart)};
+            const auto sliceEnd = nautilus::val<Timestamp>{sliceCacheEntry.get(&SliceCacheEntry::sliceEnd)};
+            nautilus::If(
+                sliceStart <= timestamp and timestamp < sliceEnd,
+                [&]
+                {
+                    result.sliceCacheEntry = sliceCacheEntry;
+                    result.foundInCache = true;
+                    nautilus::Break();
+                });
+        });
     return result;
 }
 
@@ -89,37 +95,35 @@ NautilusBuffer SliceCacheSecondChance::getDataStructureRef(
 
     /// We check if the timestamp is already in the cache.
     auto [sliceCacheEntry, foundInCache] = searchInCache(threadLocalStart, timestamp);
-    if (foundInCache)
-    {
-        sliceCacheEntry.get(&SliceCacheEntrySecondChance::secondChanceBit) = nautilus::val<bool>{true};
-    }
-    else
-    {
-        /// If this is not the case, we iterate through the cache until we have find a slice that has the second chance bit set to false.
-        /// If we find such a slice, we set the second chance bit to true, replace the slice and return the data structure.
-        /// We must start at the current replacement index, as we have to replace the oldest entry.
-        nautilus::val<uint64_t> replacementIndex = *replacementIndexPtr;
-        for (nautilus::val<uint64_t> i = 0; i < 2 * numberOfEntries; ++i)
+    nautilus::If(
+        foundInCache,
+        [&] { sliceCacheEntry.get(&SliceCacheEntrySecondChance::secondChanceBit) = nautilus::val<bool>{true}; },
+        [&]
         {
-            nautilus::val<SliceCacheEntrySecondChance*> replacementCandidate = threadLocalStart + replacementIndex;
-            const nautilus::val<bool> secondChanceBit = replacementCandidate.get(&SliceCacheEntrySecondChance::secondChanceBit);
-            if (secondChanceBit == nautilus::val<bool>{false})
-            {
-                break;
-            }
-            replacementCandidate.get(&SliceCacheEntrySecondChance::secondChanceBit) = nautilus::val<bool>{false};
-            replacementIndex = (replacementIndex + 1) % numberOfEntries;
-        }
-        /// Increment the replacement to give the current replaced entry not the first victim next miss
-        *replacementIndexPtr = (replacementIndex + 1) % numberOfEntries;
+            /// If this is not the case, we iterate through the cache until we have find a slice that has the second chance bit set to false.
+            /// If we find such a slice, we set the second chance bit to true, replace the slice and return the data structure.
+            /// We must start at the current replacement index, as we have to replace the oldest entry.
+            nautilus::val<uint64_t> replacementIndex = *replacementIndexPtr;
+            nautilus::For(
+                nautilus::val<uint64_t>{0},
+                nautilus::val<uint64_t>{2 * numberOfEntries},
+                [&](const nautilus::val<uint64_t>&)
+                {
+                    nautilus::val<SliceCacheEntrySecondChance*> replacementCandidate = threadLocalStart + replacementIndex;
+                    const nautilus::val<bool> secondChanceBit = replacementCandidate.get(&SliceCacheEntrySecondChance::secondChanceBit);
+                    nautilus::If(not secondChanceBit, [] { nautilus::Break(); });
+                    replacementCandidate.get(&SliceCacheEntrySecondChance::secondChanceBit) = nautilus::val<bool>{false};
+                    replacementIndex = (replacementIndex + 1) % numberOfEntries;
+                });
+            /// Increment the replacement to give the current replaced entry not the first victim next miss
+            *replacementIndexPtr = (replacementIndex + 1) % numberOfEntries;
 
-        /// Replacing the slice
-        sliceCacheEntry = threadLocalStart + replacementIndex;
-        sliceCacheEntry.get(&SliceCacheEntrySecondChance::secondChanceBit) = nautilus::val<bool>{true};
-        replaceEntry(nautilus::val<SliceCacheEntry*>{sliceCacheEntry});
-    }
+            /// Replacing the slice
+            sliceCacheEntry = threadLocalStart + replacementIndex;
+            sliceCacheEntry.get(&SliceCacheEntrySecondChance::secondChanceBit) = nautilus::val<bool>{true};
+            replaceEntry(nautilus::val<SliceCacheEntry*>{sliceCacheEntry});
+        });
 
-    /// Both paths end in one variable for the entry, so that nautilus traces the code after this function once.
     return BorrowedNautilusBuffer::from(sliceCacheEntry.get(&SliceCacheEntrySecondChance::dataStructure));
 }
 

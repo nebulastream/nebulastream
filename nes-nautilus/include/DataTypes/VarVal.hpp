@@ -112,6 +112,9 @@ public:
     VarVal(VarVal&& other) noexcept;
     VarVal& operator=(const VarVal& other);
     VarVal& operator=(VarVal&& other); /// NOLINT, as we need to have the option of throwing
+    /// The condition for branching on this value: true, if the value is neither null nor zero.
+    /// Pass it to nautilus::If or nautilus::select. The conversion to bool below makes nautilus trace a native C++ branch.
+    [[nodiscard]] nautilus::val<bool> isTrue() const;
     explicit operator bool() const;
     friend nautilus::val<std::ostream>& operator<<(nautilus::val<std::ostream>& os, const VarVal& varVal);
 

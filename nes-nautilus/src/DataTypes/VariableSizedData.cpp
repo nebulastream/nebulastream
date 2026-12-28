@@ -18,6 +18,7 @@
 #include <ostream>
 #include <utility>
 #include <DataTypes/DataTypesUtil.hpp>
+#include <nautilus/control_flow.hpp>
 #include <nautilus/std/cstring.h>
 #include <nautilus/std/ostream.h>
 #include <nautilus/val.hpp>
@@ -79,12 +80,14 @@ nautilus::val<bool> VariableSizedData::isValid() const
 nautilus::val<bool> VariableSizedData::operator==(const VariableSizedData& rhs) const
 {
     nautilus::val<bool> result = false;
-    if (size == rhs.size)
-    {
-        const auto varSizedData = getContent();
-        const auto rhsVarSizedData = rhs.getContent();
-        result = nautilus::memcmp(varSizedData, rhsVarSizedData, size) == 0;
-    }
+    nautilus::If(
+        size == rhs.size,
+        [&]
+        {
+            const auto varSizedData = getContent();
+            const auto rhsVarSizedData = rhs.getContent();
+            result = nautilus::memcmp(varSizedData, rhsVarSizedData, size) == 0;
+        });
     return result;
 }
 

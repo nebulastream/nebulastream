@@ -22,6 +22,7 @@
 #include <Runtime/Execution/OperatorHandler.hpp>
 #include <Runtime/QueryTerminationType.hpp>
 #include <Time/Timestamp.hpp>
+#include <nautilus/control_flow.hpp>
 #include <CompilationContext.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
@@ -93,10 +94,7 @@ void WindowProbePhysicalOperator::open(ExecutionContext& executionCtx, RecordBuf
     executionCtx.originId = recordBuffer.getOriginId();
     openChild(executionCtx, recordBuffer);
 
-    if (recordBuffer.getNumRecords() != nautilus::val<uint64_t>{0})
-    {
-        probeWindow(executionCtx, recordBuffer);
-    }
+    nautilus::If(recordBuffer.getNumRecords() != nautilus::val<uint64_t>{0}, [&] { probeWindow(executionCtx, recordBuffer); });
 }
 
 void WindowProbePhysicalOperator::close(ExecutionContext& executionCtx, RecordBuffer& recordBuffer) const

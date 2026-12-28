@@ -25,6 +25,7 @@
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
 #include <fmt/format.h>
+#include <nautilus/control_flow.hpp>
 #include <nes-rust-timestamp-bindings/cast_to_unix_timestamp.h>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
@@ -66,9 +67,9 @@ VarVal CastToUnixTimestampPhysicalFunction::execute(const Record& record, ArenaR
     {
         parseTimestamp();
     }
-    else if (not value.isNull())
+    else
     {
-        parseTimestamp();
+        nautilus::If(not value.isNull(), [&] { parseTimestamp(); });
     }
     return VarVal{parsedMilliSeconds, value.isNullable(), value.isNull()}.castToType(outputType.type);
 }

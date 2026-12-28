@@ -27,6 +27,7 @@
 #include <Util/Strings.hpp>
 #include <fmt/format.h>
 #include <magic_enum/magic_enum.hpp>
+#include <nautilus/control_flow.hpp>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -85,10 +86,7 @@ VarVal invokeConvertAndWrap(const VarVal& value, const bool nullable)
         parse();
         return VarVal{parsedValue, nullable, false};
     }
-    if (not value.isNull())
-    {
-        parse();
-    }
+    nautilus::If(not value.isNull(), [&] { parse(); });
     return VarVal{parsedValue, true, value.isNull()};
 }
 

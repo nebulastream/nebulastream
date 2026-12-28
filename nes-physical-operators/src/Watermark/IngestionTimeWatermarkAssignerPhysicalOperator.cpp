@@ -22,6 +22,7 @@
 #include <Interface/TimestampRef.hpp>
 #include <Time/Timestamp.hpp>
 #include <Watermark/TimeFunction.hpp>
+#include <nautilus/control_flow.hpp>
 #include <ExecutionContext.hpp>
 #include <PhysicalOperator.hpp>
 
@@ -34,10 +35,9 @@ IngestionTimeWatermarkAssignerPhysicalOperator::IngestionTimeWatermarkAssignerPh
 void IngestionTimeWatermarkAssignerPhysicalOperator::open(ExecutionContext& executionCtx, RecordBuffer& recordBuffer) const
 {
     /// Buffers from sources carry no watermark; the assigner is where event-time progress starts.
-    if (executionCtx.watermarkTs == nautilus::val<Timestamp>(Timestamp(Timestamp::INVALID_VALUE)))
-    {
-        executionCtx.watermarkTs = nautilus::val<Timestamp>(Timestamp(Timestamp::INITIAL_VALUE));
-    }
+    nautilus::If(
+        executionCtx.watermarkTs == nautilus::val<Timestamp>(Timestamp(Timestamp::INVALID_VALUE)),
+        [&] { executionCtx.watermarkTs = nautilus::val<Timestamp>(Timestamp(Timestamp::INITIAL_VALUE)); });
     openChild(executionCtx, recordBuffer);
     timeFunction.open(executionCtx, recordBuffer);
     auto emptyRecord = Record();
@@ -46,10 +46,7 @@ void IngestionTimeWatermarkAssignerPhysicalOperator::open(ExecutionContext& exec
         auto emptyRecord = Record();
         return timeFunction.getTs(executionCtx, emptyRecord);
     }(executionCtx);
-    if (const auto currentWatermark = executionCtx.watermarkTs; tsField > currentWatermark)
-    {
-        executionCtx.watermarkTs = tsField;
-    }
+    nautilus::If(tsField > executionCtx.watermarkTs, [&] { executionCtx.watermarkTs = tsField; });
 }
 
 void IngestionTimeWatermarkAssignerPhysicalOperator::execute(ExecutionContext& executionCtx, Record& record) const

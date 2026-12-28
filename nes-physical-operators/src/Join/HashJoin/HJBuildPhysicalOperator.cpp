@@ -40,6 +40,7 @@
 #include <Time/Timestamp.hpp>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
+#include <nautilus/control_flow.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
 #include <HashMapSlice.hpp>
@@ -149,10 +150,7 @@ void HJBuildPhysicalOperator::execute(ExecutionContext& ctx, Record& record) con
         insertTuple();
         return;
     }
-    if (not containsNullInKey)
-    {
-        insertTuple();
-    }
+    nautilus::If(not containsNullInKey, [&] { insertTuple(); });
 }
 
 HJBuildPhysicalOperator::HJBuildPhysicalOperator(
