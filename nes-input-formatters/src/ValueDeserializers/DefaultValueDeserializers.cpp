@@ -30,7 +30,6 @@
 #include <ValueDeserializerRegistry.hpp>
 #include <function.hpp>
 #include <val_arith.hpp>
-#include <val_base.hpp>
 #include <val_bool.hpp>
 #include <val_ptr.hpp>
 #include <val_std.hpp>

@@ -157,7 +157,9 @@ Record MedianAggregationPhysicalFunction::lower(
         containsNull = readNull(aggregationState);
     }
 
-    const VarVal zero{nautilus::val<uint64_t>{0}, true, true};
+    /// Whether a VarVal is nullable is plain C++ state that nautilus does not trace. The placeholder must agree with the value assigned
+    /// in the branch below, as otherwise the code after the branch would depend on the path that nautilus traced.
+    const VarVal zero{nautilus::val<uint64_t>{0}, inputType.nullable, nautilus::val<bool>{inputType.nullable}};
     VarVal medianValue = zero.castToType(resultType.type);
 
     if (!containsNull)

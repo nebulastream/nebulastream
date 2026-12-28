@@ -19,7 +19,6 @@
 #include <Interface/RecordBuffer.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <val_arith.hpp>
-#include <val_base.hpp>
 #include <val_ptr.hpp>
 
 namespace NES

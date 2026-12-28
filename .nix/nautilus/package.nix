@@ -15,8 +15,8 @@ let
   nautilusSrc = pkgs.fetchFromGitHub {
     owner = "nebulastream";
     repo = "nautilus";
-    rev = "bee5f2723c63a815e40c85f3fa81a7a96399ed28";
-    hash = "sha256-esndXvu/CLuL7P6GKfdxqmwd2N0czeZuU0JsZwwI648=";
+    rev = "afd05d018f780bf072c66fed017f17a6b42c298d";
+    hash = "sha256-U8KKfolQAcOv2XXwuP+epEqKm+ukyHIN08AgEGeZhRQ=";
   };
 
   baseBuildInputs = [
@@ -48,11 +48,6 @@ let
       version = "0.1";
 
       src = nautilusSrc;
-      patches = [
-        ../../vcpkg/vcpkg-registry/ports/nautilus/0001-fmt-fix.patch
-        ../../vcpkg/vcpkg-registry/ports/nautilus/0002-move-function-wrapper.patch
-        ../../vcpkg/vcpkg-registry/ports/nautilus/0003-inlining-clang-22-arm64.patch
-      ];
 
       nativeBuildInputs = [
         pkgs.cmake
@@ -77,7 +72,6 @@ let
         "-DENABLE_TRACING=ON"
         "-DENABLE_MLIR_BACKEND=ON"
         "-DENABLE_C_BACKEND=ON"
-        "-DENABLE_BC_BACKEND=OFF"
         "-DENABLE_ASMJIT_BACKEND=ON"
         "-DENABLE_TBC_BACKEND=ON"
         "-DENABLE_TBC_JIT=ON"

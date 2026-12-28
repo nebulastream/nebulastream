@@ -13,12 +13,8 @@
 vcpkg_from_github(
         OUT_SOURCE_PATH SOURCE_PATH
         REPO nebulastream/nautilus
-		REF bee5f2723c63a815e40c85f3fa81a7a96399ed28
-        SHA512 2ac9db4b71b8644c26c68a5f0e06b5b11dfe31ada51547fb87cc1ff76f5dd2cea963d558f5836f3961e08689c9e1b1d1acf06bddeab815814811134d0b0d387d
-        PATCHES
-        0001-fmt-fix.patch
-        0002-move-function-wrapper.patch
-        0003-inlining-clang-22-arm64.patch
+		REF afd05d018f780bf072c66fed017f17a6b42c298d
+        SHA512 af024ea1f88cd43850ccbfb6a90023b355006a39b4ac2b09819eb8795035dab6d97fe249edf6da8d9e0aef2fd96c9ebd1da36e0458d38d7eccc5d6ef26eb9037
 )
 
 set(ADDITIONAL_CMAKE_OPTIONS "")
@@ -34,7 +30,6 @@ vcpkg_cmake_configure(
 		-DENABLE_TESTS=OFF
 		-DENABLE_MLIR_BACKEND=ON
 		-DENABLE_LOGGING=OFF
-		-DENABLE_BC_BACKEND=OFF
 		-DENABLE_C_BACKEND=OFF
 		-DENABLE_ASMJIT_BACKEND=ON
 		-DENABLE_TBC_BACKEND=ON
@@ -59,3 +54,7 @@ vcpkg_cmake_config_fixup(CONFIG_PATH "lib/cmake/nautilus")
 file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/debug/include")
 
 file(INSTALL ${SOURCE_PATH}/LICENSE DESTINATION ${CURRENT_PACKAGES_DIR}/share/${PORT} RENAME copyright)
+
+# The guides and the Claude Code skills for code that uses nautilus, in the version that we build against.
+# The skills refer to the guides as docs/<name>.md, so both folders are next to each other.
+file(INSTALL "${SOURCE_PATH}/docs" "${SOURCE_PATH}/tools/claude-plugin/skills" DESTINATION "${CURRENT_PACKAGES_DIR}/share/${PORT}")
