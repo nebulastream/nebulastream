@@ -25,6 +25,7 @@
 #include <Interface/BufferRef/TupleBufferRef.hpp>
 #include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
+#include <nautilus/control_flow.hpp>
 #include <ExecutionContext.hpp>
 #include <InputFormatter.hpp>
 #include <PhysicalOperator.hpp>
@@ -46,6 +47,7 @@ void ScanPhysicalOperator::rawScan(ExecutionContext& executionCtx, RecordBuffer&
 {
     auto inputFormatterBufferRef = std::dynamic_pointer_cast<InputFormatter>(this->bufferRef);
 
+    /// A native branch: the open return state is plain C++ state that decides which code follows, so each outcome needs a path of its own.
     if (not inputFormatterBufferRef->indexBuffer(recordBuffer, executionCtx.pipelineMemoryProvider.arena))
     {
         executionCtx.setOpenReturnState(OpenReturnState::REPEAT);
@@ -79,11 +81,14 @@ void ScanPhysicalOperator::open(ExecutionContext& executionCtx, RecordBuffer& re
     openChild(executionCtx, recordBuffer);
     /// iterate over records in buffer
     auto numberOfRecords = recordBuffer.getNumRecords();
-    for (nautilus::val<uint64_t> i = uint64_t{0}; i < numberOfRecords; i = i + uint64_t{1})
-    {
-        auto record = bufferRef->readRecord(projections, recordBuffer, i);
-        executeChild(executionCtx, record);
-    }
+    nautilus::For(
+        nautilus::val<uint64_t>{0},
+        numberOfRecords,
+        [&](nautilus::val<uint64_t>& i)
+        {
+            auto record = bufferRef->readRecord(projections, recordBuffer, i);
+            executeChild(executionCtx, record);
+        });
 }
 
 std::optional<PhysicalOperator> ScanPhysicalOperator::getChild() const

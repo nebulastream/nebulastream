@@ -22,6 +22,7 @@
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
 #include <fmt/format.h>
+#include <nautilus/control_flow.hpp>
 #include <nautilus/std/cstring.h>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
@@ -67,9 +68,9 @@ VarVal ConcatPhysicalFunction::execute(const Record& record, ArenaRef& arena) co
     {
         copyValues();
     }
-    else if (not newNull)
+    else
     {
-        copyValues();
+        nautilus::If(not newNull, [&] { copyValues(); });
     }
     return VarVal{newVarSizeData, nullable, newNull};
 }

@@ -34,6 +34,7 @@
 #include <SliceStore/Slice.hpp>
 #include <SliceStore/WindowSlicesStoreInterface.hpp>
 #include <Time/Timestamp.hpp>
+#include <nautilus/control_flow.hpp>
 #include <nautilus/inline.hpp>
 #include <nautilus/val_enum.hpp>
 #include <ErrorHandling.hpp>
@@ -88,19 +89,31 @@ void NLJProbePhysicalOperatorBase::performNLJ(
     const auto outerFields = getOrderedFieldNames(outerTupleLayout.getSchema());
     const auto innerFields = getOrderedFieldNames(innerTupleLayout.getSchema());
 
-    for (auto outerIt = outerPagedVector.begin(); outerIt != outerPagedVector.end(); ++outerIt)
-    {
-        for (auto innerIt = innerPagedVector.begin(); innerIt != innerPagedVector.end(); ++innerIt)
+    auto outerIt = outerPagedVector.begin();
+    nautilus::For(
+        [] { },
+        [&] { return outerIt != outerPagedVector.end(); },
+        [&] { ++outerIt; },
+        [&]
         {
-            const auto joinedKeyFields
-                = createJoinedRecord(*outerIt, *innerIt, windowStart, windowEnd, outerKeyFieldNames, innerKeyFieldNames);
-            if (joinFunction.execute(joinedKeyFields, executionCtx.pipelineMemoryProvider.arena))
-            {
-                auto joinedRecord = createJoinedRecord(*outerIt, *innerIt, windowStart, windowEnd, outerFields, innerFields);
-                executeChild(executionCtx, joinedRecord);
-            }
-        }
-    }
+            auto innerIt = innerPagedVector.begin();
+            nautilus::For(
+                [] { },
+                [&] { return innerIt != innerPagedVector.end(); },
+                [&] { ++innerIt; },
+                [&]
+                {
+                    const auto joinedKeyFields
+                        = createJoinedRecord(*outerIt, *innerIt, windowStart, windowEnd, outerKeyFieldNames, innerKeyFieldNames);
+                    nautilus::If(
+                        joinFunction.execute(joinedKeyFields, executionCtx.pipelineMemoryProvider.arena).isTrue(),
+                        [&]
+                        {
+                            auto joinedRecord = createJoinedRecord(*outerIt, *innerIt, windowStart, windowEnd, outerFields, innerFields);
+                            executeChild(executionCtx, joinedRecord);
+                        });
+                });
+        });
 }
 
 nautilus::val<const TupleBuffer*> NLJProbePhysicalOperatorBase::getPagedVectorBufferRef(
@@ -119,14 +132,10 @@ void NLJProbePhysicalOperatorBase::performNLJSmallerSideOuter(
     const nautilus::val<Timestamp>& windowStart,
     const nautilus::val<Timestamp>& windowEnd) const
 {
-    if (leftPagedVector.getNumberOfRecords() < rightPagedVector.getNumberOfRecords())
-    {
-        performNLJLeftOuter(leftPagedVector, rightPagedVector, executionCtx, windowStart, windowEnd);
-    }
-    else
-    {
-        performNLJRightOuter(leftPagedVector, rightPagedVector, executionCtx, windowStart, windowEnd);
-    }
+    nautilus::If(
+        leftPagedVector.getNumberOfRecords() < rightPagedVector.getNumberOfRecords(),
+        [&] { performNLJLeftOuter(leftPagedVector, rightPagedVector, executionCtx, windowStart, windowEnd); },
+        [&] { performNLJRightOuter(leftPagedVector, rightPagedVector, executionCtx, windowStart, windowEnd); });
 }
 
 void NLJProbePhysicalOperatorBase::performNLJLeftOuter(

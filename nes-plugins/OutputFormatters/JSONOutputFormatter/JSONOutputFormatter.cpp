@@ -45,6 +45,7 @@
 #include <Runtime/TupleBuffer.hpp>
 #include <Schema/Schema.hpp>
 #include <Schema/SchemaFwd.hpp>
+#include <nautilus/control_flow.hpp>
 #include <ErrorHandling.hpp>
 #include <OutputFormatterRegistry.hpp>
 #include <function.hpp>
@@ -146,30 +147,32 @@ nautilus::val<uint64_t> JSONOutputFormatter::writeFormattedValue(
     /// Handle NULL values and write value
     if (value.isNullable())
     {
-        if (value.isNull())
-        {
-            const nautilus::val<uint64_t> amountWritten = nautilus::invoke(
-                writeValueToBuffer,
-                nautilus::val<const char*>{"null"},
-                nautilus::val<size_t>{4},
-                currentRemainingSize,
-                recordBuffer.getReference(),
-                bufferProvider,
-                fieldPointer + written);
-            written += amountWritten;
-            currentRemainingSize -= amountWritten;
-        }
-        else
-        {
-            writeValue(
-                value,
-                fieldPointer + written,
-                recordBuffer,
-                bufferProvider,
-                written,
-                currentRemainingSize,
-                getSerializerType(fieldNames.at(fieldIndex), fieldType.type));
-        }
+        nautilus::If(
+            value.isNull(),
+            [&]
+            {
+                const nautilus::val<uint64_t> amountWritten = nautilus::invoke(
+                    writeValueToBuffer,
+                    nautilus::val<const char*>{"null"},
+                    nautilus::val<size_t>{4},
+                    currentRemainingSize,
+                    recordBuffer.getReference(),
+                    bufferProvider,
+                    fieldPointer + written);
+                written += amountWritten;
+                currentRemainingSize -= amountWritten;
+            },
+            [&]
+            {
+                writeValue(
+                    value,
+                    fieldPointer + written,
+                    recordBuffer,
+                    bufferProvider,
+                    written,
+                    currentRemainingSize,
+                    getSerializerType(fieldNames.at(fieldIndex), fieldType.type));
+            });
     }
     else
     {

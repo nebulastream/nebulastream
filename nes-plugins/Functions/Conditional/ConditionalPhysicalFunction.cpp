@@ -23,6 +23,7 @@
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
 #include <fmt/format.h>
+#include <nautilus/control_flow.hpp>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -63,29 +64,28 @@ ConditionalPhysicalFunction::ConditionalPhysicalFunction(
 
 VarVal ConditionalPhysicalFunction::execute(const Record& record, ArenaRef& arena) const
 {
-    /// The branches assign to one result variable, so that nautilus can merge their paths after the expression.
-    /// Returning from inside the loop would make nautilus trace the rest of the pipeline once per branch.
+    /// The branches assign to one result variable, as a value created in an arm of a nautilus::If must not outlive the arm.
     /// docs/technical/nautilus_branches.md explains why.
     ///
     /// Every path assigns the result, so this null is never returned.
     auto result = createNautilusNullValue(resultType.type);
-    bool matched = false;
-    for (const auto& [when, then] : nautilus::static_iterable(whenThens))
-    {
-        /// A null condition is not true, so it does not select its branch.
-        /// Converting the condition to a bool already accounts for that.
-        if (when.execute(record, arena))
-        {
-            result = withDeclaredType(then.execute(record, arena), resultType);
-            matched = true;
-            break;
-        }
-    }
-    if (not matched)
+    executeFrom(0, result, record, arena);
+    return result;
+}
+
+void ConditionalPhysicalFunction::executeFrom(const size_t branch, VarVal& result, const Record& record, ArenaRef& arena) const
+{
+    if (branch == whenThens.size())
     {
         result = withDeclaredType(elseCase.execute(record, arena), resultType);
+        return;
     }
-    return result;
+    const auto& [when, then] = whenThens.at(branch);
+    /// A null condition is not true, so it does not select its branch.
+    nautilus::If(
+        when.execute(record, arena).isTrue(),
+        [&] { result = withDeclaredType(then.execute(record, arena), resultType); },
+        [&] { executeFrom(branch + 1, result, record, arena); });
 }
 
 PhysicalFunctionRegistryReturnType ConditionalPhysicalFunction::createConditional(PhysicalFunctionRegistryArguments arguments)

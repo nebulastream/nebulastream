@@ -23,6 +23,7 @@
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
 #include <fmt/format.h>
+#include <nautilus/control_flow.hpp>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -54,20 +55,15 @@ VarVal AbsolutePhysicalFunction::execute(const Record& record, ArenaRef& arena) 
         const auto rawValue = value.getRawValueAs<nautilus::val<int64_t>>();
         const auto isMinValue = rawValue == nautilus::val<int64_t>{std::numeric_limits<int64_t>::min()};
         /// A NULL value carries arbitrary raw bits, so only raise the overflow error when the value is INT64_MIN and non-null.
-        if (isMinValue and not value.isNull())
-        {
-            nautilus::invoke(+[] { throw ArithmeticalError("ABS() of INT64_MIN overflows"); });
-        }
+        nautilus::If(
+            isMinValue and not value.isNull(), [&] { nautilus::invoke(+[] { throw ArithmeticalError("ABS() of INT64_MIN overflows"); }); });
     }
 
     /// Cast to the widened output type first, so that negating the minimum value does not overflow.
     auto magnitude = value.castToType(outputType.type);
     const auto zero = VarVal{0}.castToType(outputType.type);
     const auto negativeOne = VarVal{-1}.castToType(outputType.type);
-    if (magnitude < zero)
-    {
-        magnitude = (magnitude * negativeOne).castToType(outputType.type);
-    }
+    nautilus::If((magnitude < zero).isTrue(), [&] { magnitude = (magnitude * negativeOne).castToType(outputType.type); });
     return magnitude;
 }
 

@@ -24,6 +24,7 @@
 #include <simdjson.h>
 #include <DataTypes/VarVal.hpp>
 #include <DataTypes/VariableSizedData.hpp>
+#include <nautilus/control_flow.hpp>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <ValueDeserializerRegistry.hpp>
@@ -148,12 +149,14 @@ VarVal NullableJSONCHARValueDeserializer::deserializeToVarVal(
     nautilus::val<char> value{char{0}};
     nautilus::val<bool> isNull{true};
     /// A field that the RawBufferIndex could not find, or that holds a JSON null, arrives as {nullptr, 0}
-    if (not(fieldAddress == nullptr and fieldSize == nautilus::val<uint64_t>{0}))
-    {
-        const auto [address, size] = decode(fieldAddress, fieldSize, arena);
-        value = readSingleCharacter(address, size);
-        isNull = false;
-    }
+    nautilus::If(
+        not(fieldAddress == nullptr and fieldSize == nautilus::val<uint64_t>{0}),
+        [&]
+        {
+            const auto [address, size] = decode(fieldAddress, fieldSize, arena);
+            value = readSingleCharacter(address, size);
+            isNull = false;
+        });
     return VarVal{value, true, isNull};
 }
 
@@ -167,13 +170,15 @@ VarVal NullableJSONVARSIZEDValueDeserializer::deserializeToVarVal(
     nautilus::val<uint64_t> size{0};
     nautilus::val<bool> isNull{true};
     /// A field that the RawBufferIndex could not find, or that holds a JSON null, arrives as {nullptr, 0}
-    if (not(fieldAddress == nullptr and fieldSize == nautilus::val<uint64_t>{0}))
-    {
-        const auto [decodedAddress, decodedSize] = decode(fieldAddress, fieldSize, arena);
-        address = decodedAddress;
-        size = decodedSize;
-        isNull = false;
-    }
+    nautilus::If(
+        not(fieldAddress == nullptr and fieldSize == nautilus::val<uint64_t>{0}),
+        [&]
+        {
+            const auto [decodedAddress, decodedSize] = decode(fieldAddress, fieldSize, arena);
+            address = decodedAddress;
+            size = decodedSize;
+            isNull = false;
+        });
     return VarVal{VariableSizedData{address, size}, true, isNull};
 }
 

@@ -26,6 +26,7 @@
 #include <Functions/PhysicalFunction.hpp>
 #include <Interface/Record.hpp>
 #include <fmt/format.h>
+#include <nautilus/control_flow.hpp>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <PhysicalFunctionRegistry.hpp>
@@ -66,9 +67,9 @@ VarVal CastFromUnixTimestampPhysicalFunction::execute(const Record& record, Aren
     {
         formatTimestamp();
     }
-    else if (not value.isNull())
+    else
     {
-        formatTimestamp();
+        nautilus::If(not value.isNull(), [&] { formatTimestamp(); });
     }
     return VarVal{timestampAsIso8601, value.isNullable(), value.isNull()};
 }

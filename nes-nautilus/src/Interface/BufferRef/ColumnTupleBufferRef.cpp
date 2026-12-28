@@ -25,6 +25,7 @@
 #include <Interface/RecordBuffer.hpp>
 #include <Interface/RecordLayoutUtil.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
+#include <nautilus/control_flow.hpp>
 #include <nautilus/val_ptr.hpp>
 #include <val.hpp>
 #include <val_bool.hpp>
@@ -61,17 +62,19 @@ TupleBufferRef::WriteRecordResult ColumnTupleBufferRef::writeRecord(
     nautilus::val<bool> successful{false};
     nautilus::val<uint64_t> writtenRecords{0};
     /// Check if index is in-bounds
-    if (recordIndex < capacity)
-    {
-        const auto bufferAddress = recordBuffer.getMemArea();
-        const auto access = FieldAccess::createFieldAccesses(
-            fields,
-            [bufferAddress, recordIndex](const auto& field)
-            { return FieldAccess{field.name, field.type, bufferAddress + ((recordIndex * field.dataTypeSize) + field.columnOffset)}; });
-        writeRecordFields(access, rec, getRecordBufferStore(recordBuffer, bufferProvider));
-        writtenRecords = 1;
-        successful = true;
-    }
+    nautilus::If(
+        recordIndex < capacity,
+        [&]
+        {
+            const auto bufferAddress = recordBuffer.getMemArea();
+            const auto access = FieldAccess::createFieldAccesses(
+                fields,
+                [bufferAddress, recordIndex](const auto& field)
+                { return FieldAccess{field.name, field.type, bufferAddress + ((recordIndex * field.dataTypeSize) + field.columnOffset)}; });
+            writeRecordFields(access, rec, getRecordBufferStore(recordBuffer, bufferProvider));
+            writtenRecords = 1;
+            successful = true;
+        });
     return {.successful = successful, .writtenRecords = writtenRecords};
 }
 

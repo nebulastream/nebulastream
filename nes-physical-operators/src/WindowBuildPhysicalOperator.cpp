@@ -24,6 +24,7 @@
 #include <SliceStore/SliceStoreRef.hpp>
 #include <Time/Timestamp.hpp>
 #include <Watermark/TimeFunction.hpp>
+#include <nautilus/control_flow.hpp>
 #include <CompilationContext.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
@@ -72,21 +73,23 @@ void WindowBuildPhysicalOperator::failIfOutOfOrder(ExecutionContext& executionCt
 {
     auto* const localState = dynamic_cast<WindowOperatorBuildLocalState*>(executionCtx.getLocalState(id));
     const auto lowerBound = localState->getLowerBound();
-    if (timestamp < lowerBound)
-    {
-        invoke(
-            +[](const Timestamp timestamp, const Timestamp lowerBound, const OriginId originId)
-            {
-                throw WindowingError(
-                    "Out-of-order timestamps are not supported: timestamp {} is below the watermark {} of origin {}.",
-                    timestamp,
-                    lowerBound,
-                    originId);
-            },
-            timestamp,
-            lowerBound,
-            executionCtx.originId);
-    }
+    nautilus::If(
+        timestamp < lowerBound,
+        [&]
+        {
+            invoke(
+                +[](const Timestamp timestamp, const Timestamp lowerBound, const OriginId originId)
+                {
+                    throw WindowingError(
+                        "Out-of-order timestamps are not supported: timestamp {} is below the watermark {} of origin {}.",
+                        timestamp,
+                        lowerBound,
+                        originId);
+                },
+                timestamp,
+                lowerBound,
+                executionCtx.originId);
+        });
 }
 
 void WindowBuildPhysicalOperator::close(ExecutionContext& executionCtx, RecordBuffer&) const

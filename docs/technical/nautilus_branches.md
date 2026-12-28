@@ -86,7 +86,69 @@ Every path leaves the branch with the same variable `result` alive, so the paths
 The initial value is never returned, because every path assigns `result`.
 `createNautilusNullValue` creates a placeholder of the right type, because `VarVal` does not allow an assignment to change its type.
 
-In a `nautilus::static_iterable` loop, assign the result and `break` instead of returning, as `ConditionalPhysicalFunction::execute` does.
+In a `nautilus::static_iterable` loop, assign the result and `break` instead of returning.
 Once the loop ends, its `static_val` is gone, so the paths that left the loop in different iterations are at the same point again.
 A plain C++ variable, such as a `bool` that records whether a branch matched, may decide what happens after the loop.
 Nautilus runs the C++ code once per path, so the variable holds the outcome of that path, and it is not a traced variable.
+
+## Explicit Control Flow
+
+One result variable makes the paths merge, but nautilus still runs the function again for every outcome of a branch, and each run repeats the C++ code up to that branch.
+The constructs in `nautilus/control_flow.hpp` avoid this.
+They receive the condition and the arms as separate lambdas, so nautilus runs each lambda once and continues after the construct:
+
+```cpp
+auto result = createNautilusNullValue(resultType.type);
+nautilus::If(
+    condition.execute(record, arena).isTrue(),
+    [&] { result = a.execute(record, arena); },
+    [&] { result = b.execute(record, arena); });
+return result;
+```
+
+| Native C++ on a nautilus value         | Explicit construct                                          |
+|----------------------------------------|-------------------------------------------------------------|
+| `if (c) {...} else {...}`              | `nautilus::If(c, [&] {...}, [&] {...})`                     |
+| `while (c) {...}`                      | `nautilus::While([&] { return c; }, [&] {...})`             |
+| `for (val<uint64_t> i = 0; i < n; ++i)` | `nautilus::For(val<uint64_t>{0}, n, [&](const auto& i) {...})` |
+| `for (const auto entry : hashMap)`     | `ForEach(hashMap, [&](const auto& entry) {...})` from `Interface/ForEach.hpp` |
+| `break`, `continue`                    | `nautilus::Break()`, `nautilus::Continue()`                 |
+
+Traced operators and functions use the explicit constructs for branches on nautilus values.
+Branches on plain C++ values, such as `isNullable()` or a `nautilus::static_iterable` loop, remain native C++, because nautilus never sees them.
+
+`If` takes a `nautilus::val<bool>`.
+`VarVal::isTrue()` returns it: true, if the value is neither null nor zero.
+The conversion of a `VarVal` to `bool`, as in `if (varVal)`, traces a native branch.
+
+[Control Flow in Nautilus](https://github.com/nebulastream/nautilus/blob/835330cdf2c58dbf0facdf8b57972b838c0380dd/docs/control-flow.md) describes all constructs.
+
+### Rules for the Lambdas
+
+**A nautilus value that is created in a lambda must not outlive it.**
+Otherwise, tracing fails with `NAUT-T004`.
+Declare the variable before the construct and assign to it in the lambda.
+This also holds for values in containers.
+`Record::write` stores a new value in the record, so an operator that runs its child in an arm passes a copy of the record, as `SelectionPhysicalOperator::execute` does:
+
+```cpp
+auto selectedRecord = record;
+executeChild(ctx, selectedRecord);
+```
+
+**`return` leaves only the lambda.**
+Put the code after an early return into the other arm, or into the arm of the inverted condition.
+
+**Plain C++ state must not depend on the arm.**
+While tracing, nautilus runs both arms one after the other, so after the construct a plain C++ variable holds what the last arm assigned.
+In the interpreter only one arm runs.
+The nullability of a `VarVal` is such state: all arms must assign equally nullable values to `result`.
+If an arm does not assign it, the initial value must be as nullable as well.
+
+**Avoid native branches on nautilus values in a lambda.**
+They still work, but nautilus runs the lambda again for each outcome.
+
+### Where a Native Branch Remains
+
+`ScanPhysicalOperator::rawScan` returns early if `indexBuffer` reports that the buffer needs to be repeated.
+The branch sets the open return state, which is plain C++ state that decides which code follows in the pipeline, so nautilus has to trace each outcome separately.

@@ -36,6 +36,7 @@
 #include <Interface/RecordBuffer.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
+#include <nautilus/control_flow.hpp>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
@@ -334,23 +335,25 @@ void parseLeadingRecord(
     const InputFormatIndexer& indexer,
     const TupleBufferRef& bufferRef)
 {
-    if (*getMemberWithOffset<bool>(indexPhaseResult, offsetof(IndexPhaseResult, hasLeadingSpanningTupleBool)))
-    {
-        /// Get leading RawBufferIndex and a pointer to the spanning tuple 'record'
-        auto spanningRecordPtr = *getMemberPtrWithOffset<int8_t>(indexPhaseResult, offsetof(IndexPhaseResult, leadingSpanningTuple));
-        auto leadingRawBufferIndex
-            = *getMemberWithOffset<RawBufferIndex*>(indexPhaseResult, offsetof(IndexPhaseResult, leadingSpanningTupleRawBufferIndex));
+    nautilus::If(
+        nautilus::val<bool>{*getMemberWithOffset<bool>(indexPhaseResult, offsetof(IndexPhaseResult, hasLeadingSpanningTupleBool))},
+        [&]
+        {
+            /// Get leading RawBufferIndex and a pointer to the spanning tuple 'record'
+            auto spanningRecordPtr = *getMemberPtrWithOffset<int8_t>(indexPhaseResult, offsetof(IndexPhaseResult, leadingSpanningTuple));
+            auto leadingRawBufferIndex
+                = *getMemberWithOffset<RawBufferIndex*>(indexPhaseResult, offsetof(IndexPhaseResult, leadingSpanningTupleRawBufferIndex));
 
-        auto record = getIndexPhaseResult()->leadingSpanningTupleRawBufferIndex->readSpanningRecord(
-            projections,
-            spanningRecordPtr,
-            nautilus::val<uint64_t>(0),
-            indexer,
-            leadingRawBufferIndex,
-            bufferRef,
-            executionCtx.pipelineMemoryProvider.arena);
-        executeChild(executionCtx, record);
-    }
+            auto record = getIndexPhaseResult()->leadingSpanningTupleRawBufferIndex->readSpanningRecord(
+                projections,
+                spanningRecordPtr,
+                nautilus::val<uint64_t>(0),
+                indexer,
+                leadingRawBufferIndex,
+                bufferRef,
+                executionCtx.pipelineMemoryProvider.arena);
+            executeChild(executionCtx, record);
+        });
 }
 
 void parseRecordsInRawBuffer(
@@ -364,19 +367,21 @@ void parseRecordsInRawBuffer(
 {
     nautilus::val<uint64_t> bufferRecordIdx = 0;
     auto rawBufferIndexVal = *getMemberWithOffset<RawBufferIndex*>(indexPhaseResult, offsetof(IndexPhaseResult, rawBufferIndex));
-    while (getIndexPhaseResult()->rawBufferIndex->hasNext(bufferRecordIdx, rawBufferIndexVal))
-    {
-        auto record = getIndexPhaseResult()->rawBufferIndex->readSpanningRecord(
-            projections,
-            recordBuffer.getMemArea(),
-            bufferRecordIdx,
-            indexer,
-            rawBufferIndexVal,
-            bufferRef,
-            executionCtx.pipelineMemoryProvider.arena);
-        executeChild(executionCtx, record);
-        bufferRecordIdx += 1;
-    }
+    nautilus::While(
+        [&] { return getIndexPhaseResult()->rawBufferIndex->hasNext(bufferRecordIdx, rawBufferIndexVal); },
+        [&]
+        {
+            auto record = getIndexPhaseResult()->rawBufferIndex->readSpanningRecord(
+                projections,
+                recordBuffer.getMemArea(),
+                bufferRecordIdx,
+                indexer,
+                rawBufferIndexVal,
+                bufferRef,
+                executionCtx.pipelineMemoryProvider.arena);
+            executeChild(executionCtx, record);
+            bufferRecordIdx += 1;
+        });
 }
 
 void parseTrailingRecord(
@@ -396,22 +401,24 @@ void parseTrailingRecord(
         nautilus::val<InputFormatIndexer*>(&indexer),
         nautilus::val<SequenceShredder*>(&sequenceShredder));
 
-    if (hasTrailingSpanningTuple)
-    {
-        auto spanningRecordPtr = *getMemberPtrWithOffset<int8_t>(indexPhaseResult, offsetof(IndexPhaseResult, trailingSpanningTuple));
-        auto trailingRawBufferIndex
-            = *getMemberWithOffset<RawBufferIndex*>(indexPhaseResult, offsetof(IndexPhaseResult, trailingSpanningTupleRawBufferIndex));
+    nautilus::If(
+        hasTrailingSpanningTuple,
+        [&]
+        {
+            auto spanningRecordPtr = *getMemberPtrWithOffset<int8_t>(indexPhaseResult, offsetof(IndexPhaseResult, trailingSpanningTuple));
+            auto trailingRawBufferIndex
+                = *getMemberWithOffset<RawBufferIndex*>(indexPhaseResult, offsetof(IndexPhaseResult, trailingSpanningTupleRawBufferIndex));
 
-        auto record = getIndexPhaseResult()->trailingSpanningTupleRawBufferIndex->readSpanningRecord(
-            projections,
-            spanningRecordPtr,
-            nautilus::val<uint64_t>(0),
-            indexer,
-            trailingRawBufferIndex,
-            bufferRef,
-            executionCtx.pipelineMemoryProvider.arena);
-        executeChild(executionCtx, record);
-    }
+            auto record = getIndexPhaseResult()->trailingSpanningTupleRawBufferIndex->readSpanningRecord(
+                projections,
+                spanningRecordPtr,
+                nautilus::val<uint64_t>(0),
+                indexer,
+                trailingRawBufferIndex,
+                bufferRef,
+                executionCtx.pipelineMemoryProvider.arena);
+            executeChild(executionCtx, record);
+        });
 }
 
 }
@@ -470,28 +477,34 @@ void InputFormatter::readBuffer(
     parseLeadingRecord(executionCtx, executeChild, indexPhaseResult, this->projections, *this->inputFormatIndexer, *this->memoryProvider);
 
     /// check if the buffer only contains data from a single tuple (does not delimit two tuples)
-    /// such a buffer can only form one (leading) spanning tuple, so returning is safe
-    if (not(nautilus::val<bool>(*getMemberWithOffset<bool>(indexPhaseResult, offsetof(IndexPhaseResult, hasTupleDelimiter)))))
-    {
-        return;
-    }
+    /// such a buffer can only form one (leading) spanning tuple, so it is done at this point
+    nautilus::If(
+        nautilus::val<bool>(*getMemberWithOffset<bool>(indexPhaseResult, offsetof(IndexPhaseResult, hasTupleDelimiter))),
+        [&]
+        {
+            /// a buffer that delimits tuples may contain multiple complete tuples
+            /// determining the offset of a tuple may require parsing the prior tuple
+            parseRecordsInRawBuffer(
+                executionCtx,
+                recordBuffer,
+                executeChild,
+                indexPhaseResult,
+                this->projections,
+                *this->inputFormatIndexer,
+                *this->memoryProvider);
 
-    /// a buffer that delimits tuples may contain multiple complete tuples
-    /// determining the offset of a tuple may require parsing the prior tuple
-    parseRecordsInRawBuffer(
-        executionCtx, recordBuffer, executeChild, indexPhaseResult, this->projections, *this->inputFormatIndexer, *this->memoryProvider);
-
-    /// a buffer that delimits tuples usually forms a spanning tuple that continues in the next buffer
-    /// determining the offset of the start of that tuple may require parsing all prior records in the raw buffer
-    parseTrailingRecord(
-        executionCtx,
-        recordBuffer,
-        executeChild,
-        indexPhaseResult,
-        this->projections,
-        *this->inputFormatIndexer,
-        *this->sequenceShredder,
-        *this->memoryProvider);
+            /// a buffer that delimits tuples usually forms a spanning tuple that continues in the next buffer
+            /// determining the offset of the start of that tuple may require parsing all prior records in the raw buffer
+            parseTrailingRecord(
+                executionCtx,
+                recordBuffer,
+                executeChild,
+                indexPhaseResult,
+                this->projections,
+                *this->inputFormatIndexer,
+                *this->sequenceShredder,
+                *this->memoryProvider);
+        });
 }
 
 std::ostream& InputFormatter::toString(std::ostream& os) const

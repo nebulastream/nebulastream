@@ -34,6 +34,7 @@
 #include <Interface/Record.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <Runtime/TupleBuffer.hpp>
+#include <nautilus/control_flow.hpp>
 #include <nautilus/function.hpp>
 #include <nautilus/static.hpp>
 #include <nautilus/val.hpp>
@@ -181,15 +182,14 @@ ChainedHashMapRef::ChainedEntryRef::ChainedEntryRef(ChainedEntryRef&& other) noe
 nautilus::val<ChainedHashMapEntry*> ChainedHashMapRef::findKey(const Record& recordKey, const HashFunction::HashValue& hash) const
 {
     auto entry = findChain(hash);
-    while (entry != nullptr)
-    {
-        const ChainedEntryRef entryRef{entry, buffer, config.fieldKeys, config.fieldValues};
-        if (compareKeys(entryRef, recordKey))
+    nautilus::While(
+        [&] { return entry != nullptr; },
+        [&]
         {
-            break;
-        }
-        entry = entryRef.getNext();
-    }
+            const ChainedEntryRef entryRef{entry, buffer, config.fieldKeys, config.fieldValues};
+            nautilus::If(compareKeys(entryRef, recordKey), [] { nautilus::Break(); });
+            entry = entryRef.getNext();
+        });
     /// The end of the chain is a nullptr, so a key without an entry needs no value of its own.
     return entry;
 }
@@ -226,20 +226,22 @@ nautilus::val<AbstractHashMapEntry*> ChainedHashMapRef::findOrCreateEntry(
     ///  If entry contains nullptr, there does not exist a key with the same values.
     const auto hashValue = config.hashFunction->calculate(keyValues);
     auto entry = findKey(recordKey, hashValue);
-    if (entry == nullptr)
-    {
-        /// We have not found the entry, so we need to insert a new one and copy the keys into the entry.
-        const auto newEntryRef = ChainedEntryRef{insert(hashValue, bufferProvider), buffer, config.fieldKeys, config.fieldValues};
-        newEntryRef.copyKeysToEntry(recordKey, bufferProvider);
-
-        /// Calling the onInsert lambda function to insert values or anything else that the user wants.
-        if (onInsert)
+    nautilus::If(
+        entry == nullptr,
+        [&]
         {
-            auto castedEntryRef = static_cast<nautilus::val<AbstractHashMapEntry*>>(newEntryRef.entryRef);
-            onInsert(castedEntryRef);
-        }
-        entry = newEntryRef.entryRef;
-    }
+            /// We have not found the entry, so we need to insert a new one and copy the keys into the entry.
+            const auto newEntryRef = ChainedEntryRef{insert(hashValue, bufferProvider), buffer, config.fieldKeys, config.fieldValues};
+            newEntryRef.copyKeysToEntry(recordKey, bufferProvider);
+
+            /// Calling the onInsert lambda function to insert values or anything else that the user wants.
+            if (onInsert)
+            {
+                auto castedEntryRef = static_cast<nautilus::val<AbstractHashMapEntry*>>(newEntryRef.entryRef);
+                onInsert(castedEntryRef);
+            }
+            entry = newEntryRef.entryRef;
+        });
     return static_cast<nautilus::val<AbstractHashMapEntry*>>(entry);
 }
 
@@ -252,26 +254,29 @@ void ChainedHashMapRef::insertOrUpdateEntry(
     /// Finding the entry. If entry contains nullptr, there does not exist a key with the same values.
     const auto chainEntry = static_cast<nautilus::val<ChainedHashMapEntry*>>(otherEntry);
     const ChainedEntryRef otherEntryRef{chainEntry, buffer, config.fieldKeys, config.fieldValues};
-    if (const auto entryRef = findEntry(otherEntryRef); entryRef != nullptr)
-    {
-        auto castedEntry = static_cast<nautilus::val<AbstractHashMapEntry*>>(entryRef);
-        if (onUpdate)
+    const auto entryRef = findEntry(otherEntryRef);
+    nautilus::If(
+        entryRef != nullptr,
+        [&]
         {
-            onUpdate(castedEntry);
-        }
-    }
-    else
-    {
-        /// We have not found the entry, so we need to insert a new one and copy the keys into the entry.
-        const auto newEntry = insert(otherEntryRef.getHash(), bufferProvider);
-        const ChainedEntryRef newEntryRef{newEntry, buffer, config.fieldKeys, config.fieldValues};
-        newEntryRef.copyKeysToEntry(otherEntryRef, bufferProvider);
-        if (onInsert)
+            auto castedEntry = static_cast<nautilus::val<AbstractHashMapEntry*>>(entryRef);
+            if (onUpdate)
+            {
+                onUpdate(castedEntry);
+            }
+        },
+        [&]
         {
-            auto castedEntryRef = static_cast<nautilus::val<AbstractHashMapEntry*>>(newEntryRef.entryRef);
-            onInsert(castedEntryRef);
-        }
-    }
+            /// We have not found the entry, so we need to insert a new one and copy the keys into the entry.
+            const auto newEntry = insert(otherEntryRef.getHash(), bufferProvider);
+            const ChainedEntryRef newEntryRef{newEntry, buffer, config.fieldKeys, config.fieldValues};
+            newEntryRef.copyKeysToEntry(otherEntryRef, bufferProvider);
+            if (onInsert)
+            {
+                auto castedEntryRef = static_cast<nautilus::val<AbstractHashMapEntry*>>(newEntryRef.entryRef);
+                onInsert(castedEntryRef);
+            }
+        });
 }
 
 ChainedHashMapRef::EntryIterator ChainedHashMapRef::begin() const
@@ -355,10 +360,7 @@ nautilus::val<ChainedHashMapEntry*> ChainedHashMapRef::findChain(const HashFunct
         return loadChain();
     }
     nautilus::val<ChainedHashMapEntry*> chain{nullptr};
-    if (bloomFilter->mightContain(hash))
-    {
-        chain = loadChain();
-    }
+    nautilus::If(bloomFilter->mightContain(hash), [&] { chain = loadChain(); });
     return chain;
 }
 
@@ -493,13 +495,8 @@ ChainedHashMapRef::EntryIterator& ChainedHashMapRef::EntryIterator::operator++()
     /// We have to increment the tupleIndex, as we have seen a new tuple.
     ++tupleIndex;
     ++indexOnPage;
-    if (indexOnPage >= numberOfTuplesInCurrentPage)
+    const auto loadNextPage = [&]
     {
-        indexOnPage = 0;
-        if (pageIndex + 1 >= numberOfPages)
-        {
-            return *this;
-        }
         ++pageIndex;
         nautilus::val<PageCounts> args;
         currentEntry = static_cast<nautilus::val<ChainedHashMapEntry*>>(nautilus::invoke(
@@ -520,10 +517,18 @@ ChainedHashMapRef::EntryIterator& ChainedHashMapRef::EntryIterator::operator++()
             indexOnPage,
             &args));
         numberOfTuplesInCurrentPage = args.get(&PageCounts::numTuplesInPage);
-        return *this;
-    }
-    currentEntry = static_cast<nautilus::val<ChainedHashMapEntry*>>(static_cast<nautilus::val<int8_t*>>(currentEntry) + entrySize);
-
+    };
+    nautilus::If(
+        indexOnPage >= numberOfTuplesInCurrentPage,
+        [&]
+        {
+            indexOnPage = 0;
+            nautilus::If(pageIndex + 1 < numberOfPages, loadNextPage);
+        },
+        [&]
+        {
+            currentEntry = static_cast<nautilus::val<ChainedHashMapEntry*>>(static_cast<nautilus::val<int8_t*>>(currentEntry) + entrySize);
+        });
     return *this;
 }
 

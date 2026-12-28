@@ -23,6 +23,7 @@
 #include <Aggregation/AggregationOperatorHandler.hpp>
 #include <Aggregation/Function/AggregationPhysicalFunction.hpp>
 #include <DataTypes/DataTypesUtil.hpp>
+#include <Interface/ForEach.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMap.hpp>
 #include <Interface/HashMap/ChainedHashMap/ChainedHashMapRef.hpp>
 #include <Interface/HashMap/HashMap.hpp>
@@ -39,6 +40,7 @@
 #include <Util/Logger/Logger.hpp>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
+#include <nautilus/control_flow.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
 #include <WindowProbePhysicalOperator.hpp>
@@ -88,103 +90,118 @@ void AggregationProbePhysicalOperator::probeWindow(ExecutionContext& executionCt
     /// Combining all keys from all hash maps in the final hash map, and then iterating over the final hash map once to lower the aggregation states
     ChainedHashMapRef finalHashMap{finalHashMapBufferRef, hashMapConfig};
 
-    for (nautilus::val<uint64_t> curHashMapIdx = 0; curHashMapIdx < numberOfHashMaps; ++curHashMapIdx)
-    {
-        /// Use NautilusBuffer to persist the chained hash map buffer
-        OwnedNautilusBuffer hashMapNautilusBuffer;
-        nautilus::invoke(
-            +[](TupleBuffer* parent, uint32_t curHashMapIdx, TupleBuffer* hashMapBuffer)
-            {
-                INVARIANT(parent != nullptr, "Parent Tuplebuffer MUST NOT be null at this point");
-                const ChildBufferIndex bufferIndex{curHashMapIdx};
-                *hashMapBuffer = parent->loadChildBuffer(bufferIndex);
-            },
-            recordBuffer.getReference(),
-            curHashMapIdx,
-            hashMapNautilusBuffer.asArg());
-        const BorrowedNautilusBuffer hashMapBufferRef = hashMapNautilusBuffer;
-        const ChainedHashMapRef currentMap{hashMapBufferRef, hashMapConfig};
-        for (const auto entry : currentMap)
+    nautilus::For(
+        nautilus::val<uint64_t>{0},
+        numberOfHashMaps,
+        [&](const nautilus::val<uint64_t>& curHashMapIdx)
         {
-            const ChainedHashMapRef::ChainedEntryRef entryRef{entry, hashMapBufferRef, hashMapConfig.fieldKeys, hashMapConfig.fieldValues};
-            const auto tmpRecordKey = entryRef.getKey();
+            /// Use NautilusBuffer to persist the chained hash map buffer
+            OwnedNautilusBuffer hashMapNautilusBuffer;
+            nautilus::invoke(
+                +[](TupleBuffer* parent, uint32_t curHashMapIdx, TupleBuffer* hashMapBuffer)
+                {
+                    INVARIANT(parent != nullptr, "Parent Tuplebuffer MUST NOT be null at this point");
+                    const ChildBufferIndex bufferIndex{curHashMapIdx};
+                    *hashMapBuffer = parent->loadChildBuffer(bufferIndex);
+                },
+                recordBuffer.getReference(),
+                curHashMapIdx,
+                hashMapNautilusBuffer.asArg());
+            const BorrowedNautilusBuffer hashMapBufferRef = hashMapNautilusBuffer;
+            const ChainedHashMapRef currentMap{hashMapBufferRef, hashMapConfig};
+            ForEach(
+                currentMap,
+                [&](const nautilus::val<ChainedHashMapEntry*>& entry)
+                {
+                    const ChainedHashMapRef::ChainedEntryRef entryRef{
+                        entry, hashMapBufferRef, hashMapConfig.fieldKeys, hashMapConfig.fieldValues};
+                    const auto tmpRecordKey = entryRef.getKey();
 
-            /// Inserting the record key into the final/global hash map. If an entry for the key already exists, we have to combine the aggregation states
-            /// We do this by iterating over the aggregation functions and combining all aggregation states into a global state.
-            finalHashMap.insertOrUpdateEntry(
-                entryRef.entryRef,
-                [fieldKeys = hashMapConfig.fieldKeys,
-                 fieldValues = hashMapConfig.fieldValues,
-                 &executionCtx,
-                 &entryRef,
-                 &aggregationPhysicalFunctions = aggregationPhysicalFunctions,
-                 pinnedFinalBuffer = finalHashMapBufferRef,
-                 hashMapBufferRef](const nautilus::val<AbstractHashMapEntry*>& entryOnUpdate)
-                {
-                    /// Combining the aggregation states of the current entry with the aggregation states of the final hash map
-                    const ChainedHashMapRef::ChainedEntryRef entryRefOnInsert{entryOnUpdate, pinnedFinalBuffer, fieldKeys, fieldValues};
-                    auto globalState = static_cast<nautilus::val<AggregationState*>>(entryRefOnInsert.getValueMemArea());
-                    auto entryRefState = static_cast<nautilus::val<AggregationState*>>(entryRef.getValueMemArea());
-                    for (const auto& aggFunction : nautilus::static_iterable(aggregationPhysicalFunctions))
-                    {
-                        aggFunction->combine(
-                            globalState, pinnedFinalBuffer, entryRefState, hashMapBufferRef, executionCtx.pipelineMemoryProvider);
-                        globalState = globalState + aggFunction->getSizeOfStateInBytes();
-                        entryRefState = entryRefState + aggFunction->getSizeOfStateInBytes();
-                    }
-                },
-                [fieldKeys = hashMapConfig.fieldKeys,
-                 fieldValues = hashMapConfig.fieldValues,
-                 &executionCtx,
-                 &entryRef,
-                 &aggregationPhysicalFunctions = aggregationPhysicalFunctions,
-                 pinnedFinalBuffer = finalHashMapBufferRef,
-                 hashMapBufferRef](const nautilus::val<AbstractHashMapEntry*>& entryOnInsert)
-                {
-                    /// If the entry for the provided key has not been seen by this hash map / worker thread, we need
-                    /// to create a new one and initialize the aggregation states. After that, we can combine the aggregation states.
-                    const ChainedHashMapRef::ChainedEntryRef entryRefOnInsert{entryOnInsert, pinnedFinalBuffer, fieldKeys, fieldValues};
-                    auto globalState = static_cast<nautilus::val<AggregationState*>>(entryRefOnInsert.getValueMemArea());
-                    auto entryRefStatePtr = static_cast<nautilus::val<AggregationState*>>(entryRef.getValueMemArea());
-                    for (const auto& aggFunction : nautilus::static_iterable(aggregationPhysicalFunctions))
-                    {
-                        /// In contrast to the lambda method above, we have to reset the aggregation state before combining it with the other state
-                        aggFunction->reset(globalState, pinnedFinalBuffer, executionCtx.pipelineMemoryProvider);
-                        aggFunction->combine(
-                            globalState, pinnedFinalBuffer, entryRefStatePtr, hashMapBufferRef, executionCtx.pipelineMemoryProvider);
-                        globalState = globalState + aggFunction->getSizeOfStateInBytes();
-                        entryRefStatePtr = entryRefStatePtr + aggFunction->getSizeOfStateInBytes();
-                    }
-                },
-                executionCtx.pipelineMemoryProvider.bufferProvider);
-        }
-    }
+                    /// Inserting the record key into the final/global hash map. If an entry for the key already exists, we have to combine the aggregation states
+                    /// We do this by iterating over the aggregation functions and combining all aggregation states into a global state.
+                    finalHashMap.insertOrUpdateEntry(
+                        entryRef.entryRef,
+                        [fieldKeys = hashMapConfig.fieldKeys,
+                         fieldValues = hashMapConfig.fieldValues,
+                         &executionCtx,
+                         &entryRef,
+                         &aggregationPhysicalFunctions = aggregationPhysicalFunctions,
+                         pinnedFinalBuffer = finalHashMapBufferRef,
+                         hashMapBufferRef](const nautilus::val<AbstractHashMapEntry*>& entryOnUpdate)
+                        {
+                            /// Combining the aggregation states of the current entry with the aggregation states of the final hash map
+                            const ChainedHashMapRef::ChainedEntryRef entryRefOnInsert{
+                                entryOnUpdate, pinnedFinalBuffer, fieldKeys, fieldValues};
+                            auto globalState = static_cast<nautilus::val<AggregationState*>>(entryRefOnInsert.getValueMemArea());
+                            auto entryRefState = static_cast<nautilus::val<AggregationState*>>(entryRef.getValueMemArea());
+                            for (const auto& aggFunction : nautilus::static_iterable(aggregationPhysicalFunctions))
+                            {
+                                aggFunction->combine(
+                                    globalState, pinnedFinalBuffer, entryRefState, hashMapBufferRef, executionCtx.pipelineMemoryProvider);
+                                globalState = globalState + aggFunction->getSizeOfStateInBytes();
+                                entryRefState = entryRefState + aggFunction->getSizeOfStateInBytes();
+                            }
+                        },
+                        [fieldKeys = hashMapConfig.fieldKeys,
+                         fieldValues = hashMapConfig.fieldValues,
+                         &executionCtx,
+                         &entryRef,
+                         &aggregationPhysicalFunctions = aggregationPhysicalFunctions,
+                         pinnedFinalBuffer = finalHashMapBufferRef,
+                         hashMapBufferRef](const nautilus::val<AbstractHashMapEntry*>& entryOnInsert)
+                        {
+                            /// If the entry for the provided key has not been seen by this hash map / worker thread, we need
+                            /// to create a new one and initialize the aggregation states. After that, we can combine the aggregation states.
+                            const ChainedHashMapRef::ChainedEntryRef entryRefOnInsert{
+                                entryOnInsert, pinnedFinalBuffer, fieldKeys, fieldValues};
+                            auto globalState = static_cast<nautilus::val<AggregationState*>>(entryRefOnInsert.getValueMemArea());
+                            auto entryRefStatePtr = static_cast<nautilus::val<AggregationState*>>(entryRef.getValueMemArea());
+                            for (const auto& aggFunction : nautilus::static_iterable(aggregationPhysicalFunctions))
+                            {
+                                /// In contrast to the lambda method above, we have to reset the aggregation state before combining it with the other state
+                                aggFunction->reset(globalState, pinnedFinalBuffer, executionCtx.pipelineMemoryProvider);
+                                aggFunction->combine(
+                                    globalState,
+                                    pinnedFinalBuffer,
+                                    entryRefStatePtr,
+                                    hashMapBufferRef,
+                                    executionCtx.pipelineMemoryProvider);
+                                globalState = globalState + aggFunction->getSizeOfStateInBytes();
+                                entryRefStatePtr = entryRefStatePtr + aggFunction->getSizeOfStateInBytes();
+                            }
+                        },
+                        executionCtx.pipelineMemoryProvider.bufferProvider);
+                });
+        });
 
     /// Lowering, each aggregation state in the final hash map and passing the record to the child
-    for (const auto entry : finalHashMap)
-    {
-        const ChainedHashMapRef::ChainedEntryRef entryRef{entry, finalHashMapBufferRef, hashMapConfig.fieldKeys, hashMapConfig.fieldValues};
-        const auto recordKey = entryRef.getKey();
-        Record outputRecord;
-        for (auto finalStatePtr = static_cast<nautilus::val<AggregationState*>>(entryRef.getValueMemArea());
-             const auto& aggFunction : nautilus::static_iterable(aggregationPhysicalFunctions))
+    ForEach(
+        finalHashMap,
+        [&](const nautilus::val<ChainedHashMapEntry*>& entry)
         {
-            outputRecord.reassignFields(aggFunction->lower(finalStatePtr, finalHashMapBufferRef, executionCtx.pipelineMemoryProvider));
-            finalStatePtr = finalStatePtr + aggFunction->getSizeOfStateInBytes();
-        }
+            const ChainedHashMapRef::ChainedEntryRef entryRef{
+                entry, finalHashMapBufferRef, hashMapConfig.fieldKeys, hashMapConfig.fieldValues};
+            const auto recordKey = entryRef.getKey();
+            Record outputRecord;
+            for (auto finalStatePtr = static_cast<nautilus::val<AggregationState*>>(entryRef.getValueMemArea());
+                 const auto& aggFunction : nautilus::static_iterable(aggregationPhysicalFunctions))
+            {
+                outputRecord.reassignFields(aggFunction->lower(finalStatePtr, finalHashMapBufferRef, executionCtx.pipelineMemoryProvider));
+                finalStatePtr = finalStatePtr + aggFunction->getSizeOfStateInBytes();
+            }
 
-        /// Adding the window start and end to the output record and then passing the record to the child
-        outputRecord.reassignFields(recordKey);
-        outputRecord.write(windowMetaData.startField.getFullyQualifiedName(), windowStart.convertToValue());
-        outputRecord.write(windowMetaData.endField.getFullyQualifiedName(), windowEnd.convertToValue());
-        executeChild(executionCtx, outputRecord);
+            /// Adding the window start and end to the output record and then passing the record to the child
+            outputRecord.reassignFields(recordKey);
+            outputRecord.write(windowMetaData.startField.getFullyQualifiedName(), windowStart.convertToValue());
+            outputRecord.write(windowMetaData.endField.getFullyQualifiedName(), windowEnd.convertToValue());
+            executeChild(executionCtx, outputRecord);
 
-        for (auto finalStatePtr = static_cast<nautilus::val<AggregationState*>>(entryRef.getValueMemArea());
-             const auto& aggFunction : nautilus::static_iterable(aggregationPhysicalFunctions))
-        {
-            finalStatePtr = finalStatePtr + aggFunction->getSizeOfStateInBytes();
-        }
-    }
+            for (auto finalStatePtr = static_cast<nautilus::val<AggregationState*>>(entryRef.getValueMemArea());
+                 const auto& aggFunction : nautilus::static_iterable(aggregationPhysicalFunctions))
+            {
+                finalStatePtr = finalStatePtr + aggFunction->getSizeOfStateInBytes();
+            }
+        });
 
     /// The probe has consumed the emitted aggregation window (its per-thread hash maps were combined into the final hash map
     /// above), so destroy it here to release the child buffers it holds.

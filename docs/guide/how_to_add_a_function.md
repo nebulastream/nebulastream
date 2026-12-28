@@ -211,38 +211,40 @@ nautilus traces this method to compile it into executable code, so the control f
 
 For the Conditional function, `execute` evaluates the conditions in order and returns the result of the first condition that holds, or the default if none hold.
 `when.execute(record, arena)` returns a `VarVal` that serves as the branch condition.
-`nautilus::static_iterable` walks the pairs at compile time, because the number of pairs is fixed once the function has been lowered, so the loop becomes a straight sequence of branches in the compiled code.
+The number of pairs is fixed once the function has been lowered, so the recursion over the pairs happens while nautilus traces the function, and it becomes a chain of branches in the compiled code.
 
 ```cpp
 VarVal ConditionalPhysicalFunction::execute(const Record& record, ArenaRef& arena) const
 {
     auto result = createNautilusNullValue(resultType.type);
-    bool matched = false;
-    for (const auto& [when, then] : nautilus::static_iterable(whenThens))
-    {
-        /// A null condition is not true, so it does not select its branch.
-        /// Converting the condition to a bool already accounts for that.
-        if (when.execute(record, arena))
-        {
-            result = withDeclaredType(then.execute(record, arena), resultType);
-            matched = true;
-            break;
-        }
-    }
-    if (not matched)
+    executeFrom(0, result, record, arena);
+    return result;
+}
+
+void ConditionalPhysicalFunction::executeFrom(const size_t branch, VarVal& result, const Record& record, ArenaRef& arena) const
+{
+    if (branch == whenThens.size())
     {
         result = withDeclaredType(elseCase.execute(record, arena), resultType);
+        return;
     }
-    return result;
+    const auto& [when, then] = whenThens.at(branch);
+    /// A null condition is not true, so it does not select its branch.
+    nautilus::If(
+        when.execute(record, arena).isTrue(),
+        [&] { result = withDeclaredType(then.execute(record, arena), resultType); },
+        [&] { executeFrom(branch + 1, result, record, arena); });
 }
 ```
 
-The branches assign their value to `result` instead of returning it, and `execute` returns `result` once, at the end.
+The branch on the condition, which is only known when the query runs, is a `nautilus::If`.
+The branch on the number of pairs is known while tracing, so it is a normal C++ `if`.
+The arms assign their value to `result` instead of returning it, and `execute` returns `result` once, at the end.
 `result` starts as a null of the result type, which either a matching branch or the default overwrites.
 Write branching code in `execute` this way.
-If every branch returned its own value, nautilus would generate the code of everything that the query does after the function once per branch,
+If every branch returned its own value from a C++ `if`, nautilus would generate the code of everything that the query does after the function once per branch,
 so the compile time would double with every such function in a pipeline.
-[Branches in traced code](../technical/nautilus_branches.md) explains why.
+[Branches in traced code](../technical/nautilus_branches.md) explains why, and lists the rules for the arms of a `nautilus::If`.
 
 The child functions are themselves physical functions, so calling `execute` on a child evaluates a nested expression.
 This is how a function such as `a + CHAR_LENGTH(name)` composes at runtime.

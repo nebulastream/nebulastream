@@ -18,6 +18,7 @@
 #include <string>
 #include <utility>
 #include <Interface/Record.hpp>
+#include <nautilus/control_flow.hpp>
 #include <ExecutionContext.hpp>
 #include <PhysicalOperator.hpp>
 
@@ -27,10 +28,14 @@ namespace NES
 void SelectionPhysicalOperator::execute(ExecutionContext& ctx, Record& record) const
 {
     /// evaluate function and call child operator if function is valid
-    if (function.execute(record, ctx.pipelineMemoryProvider.arena))
-    {
-        executeChild(ctx, record);
-    }
+    nautilus::If(
+        function.execute(record, ctx.pipelineMemoryProvider.arena).isTrue(),
+        [&]
+        {
+            /// The child operators may write to the record. A value that they create in this arm must not outlive the arm, but the record does.
+            auto selectedRecord = record;
+            executeChild(ctx, selectedRecord);
+        });
 }
 
 std::optional<PhysicalOperator> SelectionPhysicalOperator::getChild() const
