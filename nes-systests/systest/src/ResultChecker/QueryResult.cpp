@@ -58,15 +58,28 @@ std::expected<UnqualifiedUnboundField, std::string> parseField(const std::string
         return std::unexpected(fmt::format("field '{}' has an unknown nullability '{}'", field, parts.at(2)));
     }
 
-    const auto type = magic_enum::enum_cast<DataType::Type>(parts.at(1));
-    if (not type and toLowerCase(parts.at(1)) != "varsized")
+    DataType dataType{};
+    if (const auto type = magic_enum::enum_cast<DataType::Type>(parts.at(1)); type.has_value() && type.value() != DataType::Type::STRUCT)
+    {
+        /// Natively supported data type
+        dataType = DataTypeProvider::provideDataType(type.value(), *nullable);
+    }
+    else if (toLowerCase(parts.at(1)) == "varsized")
+    {
+        dataType = DataTypeProvider::provideDataType(NES::DataType::Type::VARSIZED, *nullable);
+    }
+    else if (const auto plugin = DataTypeProvider::tryProvideDataType(std::string{parts.at(1)}, *nullable); plugin.has_value())
+    {
+        /// Data-Type plugin registered under an identifier
+        dataType = *plugin;
+    }
+    else
     {
         return std::unexpected(fmt::format("field '{}' has an unknown type '{}'", field, parts.at(1)));
     }
 
     /// Case sensitive field names will arrive quoted here and therefore remain case sensitive. Case insensitive field names will be canonicalized into upper-case for comparison, so they are not quoted here.
-    return UnqualifiedUnboundField{
-        Identifier::parse(std::string(parts.at(0))), DataTypeProvider::provideDataType(type.value_or(DataType::Type::VARSIZED), *nullable)};
+    return UnqualifiedUnboundField{Identifier::parse(std::string(parts.at(0))), dataType};
 }
 
 /// One header line: comma separated fields. The first field that does not parse is the reason the header is rejected.

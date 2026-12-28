@@ -190,12 +190,13 @@ TupleBufferRef::getRecordBufferStore(const RecordBuffer& recordBuffer, const nau
 {
     /// Capturing the RecordBuffer by value would copy an owned buffer, which costs a retain and a release per call at runtime.
     /// The returned function holds a pointer into the record buffer and must not outlive it.
-    return [tupleBuffer = recordBuffer.getReference(), bufferProvider](const nautilus::val<int8_t*>& slot, const VarVal& value)
+    return
+        [tupleBuffer = recordBuffer.getReference(), bufferProvider](
+            const nautilus::val<int8_t*>& slot, const nautilus::val<int8_t*>& varsizedContent, const nautilus::val<uint64_t>& varsizedSize)
     {
-        const auto varSizedValue = value.getRawValueAs<VariableSizedData>();
         auto refToIndex = static_cast<nautilus::val<VariableSizedAccess*>>(slot);
 
-        invoke(writeVarSizedProxy, tupleBuffer, bufferProvider, varSizedValue.getContent(), varSizedValue.getSize(), refToIndex);
+        invoke(writeVarSizedProxy, tupleBuffer, bufferProvider, varsizedContent, varsizedSize, refToIndex);
     };
 }
 

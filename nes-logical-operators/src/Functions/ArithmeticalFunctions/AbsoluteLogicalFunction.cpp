@@ -77,6 +77,7 @@ DataType::Type inferAbsoluteResultType(const DataType::Type inputType)
         case DataType::Type::CHAR:
         case DataType::Type::UNDEFINED:
         case DataType::Type::VARSIZED:
+        case DataType::Type::STRUCT:
             throw InferenceRuntimeFailure("Should not infer absolute type for {}", magic_enum::enum_name(inputType));
     }
 }
@@ -93,6 +94,8 @@ LogicalFunction AbsoluteLogicalFunction::withInferredDataType(TypeInferenceConte
     copy.dataType = copy.child.getDataType();
     /// Widen signed-integer result types by one rank so ABS() of the minimum value is representable.
     copy.dataType.type = inferAbsoluteResultType(copy.dataType.type);
+    /// Reset name to nullopt in case the child type is a named data type.
+    copy.dataType.typeName = std::nullopt;
     return copy;
 };
 

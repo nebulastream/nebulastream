@@ -24,6 +24,7 @@
 #include <magic_enum/magic_enum.hpp>
 #include <nautilus/val.hpp>
 #include <nautilus/val_enum.hpp>
+#include <Arena.hpp>
 #include <ErrorHandling.hpp>
 #include <val.hpp>
 
@@ -82,8 +83,8 @@ VarVal createNautilusMinValue(DataType::Type physicalType);
 VarVal createNautilusMaxValue(DataType::Type physicalType);
 /// A null value of the given type.
 /// Useful for things such as null fields of an outer join.
-/// Its raw value is zero, or an empty VARSIZED value, but code must not read the raw value of a null.
-VarVal createNautilusNullValue(DataType::Type physicalType);
+/// Its raw value is zero,an empty VARSIZED value, or a zero-filled struct buffer, but code must not read the raw value of a null.
+VarVal createNautilusNullValue(const DataType& physicalType, ArenaRef& arena);
 
 template <typename T>
 static VarVal createNautilusConstValue(T value, DataType::Type physicalType)
@@ -113,6 +114,7 @@ static VarVal createNautilusConstValue(T value, DataType::Type physicalType)
         case DataType::Type::BOOLEAN:
         case DataType::Type::CHAR:
         case DataType::Type::VARSIZED:
+        case DataType::Type::STRUCT:
         case DataType::Type::UNDEFINED:
             throw UnknownDataType("Not supporting reading {} data type from memory.", magic_enum::enum_name(physicalType));
     }

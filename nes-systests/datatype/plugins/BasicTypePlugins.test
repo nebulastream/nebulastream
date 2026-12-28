@@ -1,0 +1,151 @@
+# name: datatype/plugins/BasicTypePlugins.test
+# description: Exercises registered plugins of named basic types
+# groups: [DataTypes, ExtensibleDataTypes]
+
+# NamedInt is a registered data type. The underlying Type is INT32
+CREATE LOGICAL SOURCE stream(id UINT64 NOT NULL, field1 NamedInt, field2 NamedInt NOT NULL);
+
+CREATE SINK streamSink(id UINT64 NOT NULL, field1 NamedInt, field2 NamedInt NOT NULL) TYPE FILE;
+CREATE SINK binaryFunctionSink(id UINT64 NOT NULL, binaryFunctionResult NamedInt) TYPE FILE;
+
+CREATE PHYSICAL SOURCE FOR stream TYPE File;
+ATTACH INLINE
+1,10,5
+2,40,6
+3,42,7
+4,-102,8
+5,,9
+6,2147483645,2
+
+# Pass values of a plugin type through the system
+SELECT * FROM stream INTO streamSink;
+----
+1,10,5
+2,40,6
+3,42,7
+4,-102,8
+5,NULL,9
+6,2147483645,2
+
+# Joining of these values with arbitrary INTs is not allowed anymore. The type name is part of the type's identity.
+# Should throw CannotInferStamp error.
+SELECT field1 + 1 AS bad FROM stream INTO File();
+----
+ERROR 2007
+
+# Addition of two NamedInt values is legal, since AddLogicalFunction infers the output type via DataType::join.
+# It should produce NamedInt as output type.
+SELECT id, field1 + field2 AS binaryFunctionResult FROM stream INTO binaryFunctionSink;
+----
+1,15
+2,46
+3,49
+4,-94
+5,NULL
+6,2147483647
+
+# Exercise the NamedIntMul plugin, which returns the max value of int32 for an overflowing multiplication result.
+# Should automatically dispatch when using * on two NamedInt values.
+SELECT id, field1 * field2 AS binaryFunctionResult FROM stream INTO binaryFunctionSink;
+----
+1,50
+2,240
+3,294
+4,-816
+5,NULL
+6,2147483647
+
+# Exercise ad-hoc construction of leaf data type plugins
+SELECT * FROM stream WHERE field1 = NamedInt(INT32(42)) INTO streamSink;
+----
+3,42,7
+
+# Passing a different integer into NamedInt constructor should throw an error
+SELECT * FROM stream WHERE field1 = NamedInt(INT16(42)) INTO streamSink;
+----
+ERROR 2006
+
+# ConstructType is not registered, since it should only be used by the SQL parser.
+SELECT CONSTRUCTTYPE(field1) AS x FROM stream INTO File();
+----
+ERROR 2000
+
+# ABS widens INT32 to INT64. Its result is an unnamed INT64, since NamedInt is INT32 by definition.
+CREATE SINK absSink(id UINT64 NOT NULL, absResult INT64) TYPE FILE;
+SELECT id, ABS(field1) + ABS(field1) AS absResult FROM stream INTO absSink;
+----
+1,20
+2,80
+3,84
+4,204
+5,NULL
+6,4294967290
+
+# Since the ABS result is unnamed, it can be joined with other INT64 values.
+SELECT id, ABS(field1) + INT64(1) AS absResult FROM stream INTO absSink;
+----
+1,11
+2,41
+3,43
+4,103
+5,NULL
+6,2147483646
+
+# Outer joins make the fields of the unmatched side nullable. Check if named types keep their name when set to nullable in JoinLogicalOperator.
+CREATE LOGICAL SOURCE namedRight(idR UINT64 NOT NULL, valueR NamedInt NOT NULL);
+CREATE PHYSICAL SOURCE FOR namedRight TYPE File;
+ATTACH INLINE
+1,100
+7,700
+
+CREATE SINK leftOuterNamedSink(id UINT64 NOT NULL, valueR NamedInt) TYPE FILE;
+SELECT id, valueR FROM (SELECT * FROM stream) LEFT OUTER JOIN (SELECT * FROM namedRight) ON (id = idR) WINDOW TUMBLING (id, idR, size 1 sec) INTO leftOuterNamedSink;
+----
+1,100
+2,NULL
+3,NULL
+4,NULL
+5,NULL
+6,NULL
+
+CREATE SINK rightOuterNamedSink(field2 NamedInt, idR UINT64 NOT NULL) TYPE FILE;
+SELECT field2, idR FROM (SELECT * FROM stream) RIGHT OUTER JOIN (SELECT * FROM namedRight) ON (id = idR) WINDOW TUMBLING (id, idR, size 1 sec) INTO rightOuterNamedSink;
+----
+5,1
+NULL,7
+
+# Conditional functions keep the name of named data types if all branches have the same named type.
+CREATE SINK conditionalNamedSink(id UINT64 NOT NULL, result NamedInt) TYPE FILE;
+SELECT id, Conditional(id < UINT64(4), field1, field2) AS result FROM stream INTO conditionalNamedSink;
+----
+1,10
+2,40
+3,42
+4,8
+5,9
+6,2
+
+# Branches with a named and an unnamed type of the same underlying type cannot be mixed.
+SELECT id, Conditional(id < UINT64(4), field1, INT32(0)) AS result FROM stream INTO File();
+----
+ERROR 2006
+
+# Comparisons follow nominal typing: A named type can only be compared with values of the same named type.
+SELECT id FROM stream WHERE field2 < NamedInt(INT32(7)) INTO File();
+----
+1
+2
+6
+
+SELECT id FROM stream WHERE field2 >= NamedInt(INT32(8)) INTO File();
+----
+4
+5
+
+SELECT id FROM stream WHERE field2 < INT64(7) INTO File();
+----
+ERROR 2007
+
+SELECT id FROM stream WHERE field2 > 7 INTO File();
+----
+ERROR 2007

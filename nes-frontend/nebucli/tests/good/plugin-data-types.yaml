@@ -1,0 +1,70 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+
+#    https://www.apache.org/licenses/LICENSE-2.0
+
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Tests the usage of registered data type plugins in query and schema.
+query: |
+  SELECT
+    id, amount, address, person
+  FROM
+    PEOPLE
+  WHERE
+    address = TestStruct('Oak Street', UINT8(6), UINT32(98765))
+  INTO
+    JSON_SINK
+sinks:
+  - name: JSON_SINK
+    host: worker-1:8080
+    schema:
+      - name: id
+        type: UINT64
+      - name: amount
+        type: NamedInt
+        nullable: true
+      - name: address
+        type: TestStruct
+        nullable: true
+      - name: person
+        type: TestStructNested
+    type: File
+    config:
+      file_path: out.json
+    parser_config:
+      type: JSON
+      value_serializers: 'address."Street":JSONVARSIZED'
+
+logical:
+  - name: PEOPLE
+    schema:
+      - name: id
+        type: UINT64
+      - name: amount
+        type: NamedInt
+        nullable: true
+      - name: address
+        type: TestStruct
+        nullable: true
+      - name: person
+        type: TestStructNested
+
+physical:
+  - logical: PEOPLE
+    host: worker-1:8080
+    type: File
+    source_config:
+      file_path: people.json
+    parser_config:
+      type: JSON
+
+workers:
+  - host: worker-1:8080
+    data_address: worker-1:9090
+    max_operators: 10000

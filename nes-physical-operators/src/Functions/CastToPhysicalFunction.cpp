@@ -50,7 +50,10 @@ CastToPhysicalFunction::createCastToType(PhysicalFunctionRegistryArguments physi
 std::string CastToPhysicalFunction::describe() const
 {
     return fmt::format(
-        "CAST({} AS {}{})", childFunction.describe(), magic_enum::enum_name(castToType.type), castToType.nullable ? " NULLABLE" : "");
+        "CAST({} AS {}{})",
+        childFunction.describe(),
+        castToType.typeName.has_value() ? castToType.getTypeName() : magic_enum::enum_name(castToType.type),
+        castToType.nullable ? " NULLABLE" : "");
 }
 
 }

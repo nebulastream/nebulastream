@@ -15,7 +15,13 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
+#include <unordered_map>
+
+#include <DataTypes/DataType.hpp>
 #include <DataTypes/VarVal.hpp>
+#include <Identifiers/QualifiedIdentifier.hpp>
+#include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
 #include <Runtime/AbstractBufferProvider.hpp>
 #include <val_arith.hpp>
@@ -38,6 +44,10 @@ public:
         const nautilus::val<uint64_t>& remainingSize,
         const RecordBuffer& recordBuffer,
         const nautilus::val<AbstractBufferProvider*>& bufferProvider,
-        const nautilus::val<int8_t*>& startingAddress) const = 0;
+        const nautilus::val<int8_t*>& startingAddress,
+        const std::unordered_map<Record::RecordFieldIdentifier, std::string>& fieldSerde,
+        const std::unordered_map<DataType::Type, std::string>& defaultSerde,
+        const DataType& fieldType,
+        const QualifiedIdentifier& fieldName) const = 0;
 };
 }

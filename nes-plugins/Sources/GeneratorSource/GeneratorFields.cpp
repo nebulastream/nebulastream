@@ -141,7 +141,8 @@ void SequenceField::validate(std::string_view rawSchemaLine)
             break;
         }
         case DataType::Type::UNDEFINED:
-        case DataType::Type::VARSIZED: {
+        case DataType::Type::VARSIZED:
+        case DataType::Type::STRUCT: {
             throw InvalidConfigParameter("Could not parse {} as SequenceField!", type);
         }
     }
@@ -223,6 +224,7 @@ SequenceField::SequenceField(std::string_view rawSchemaLine)
             break;
         }
         case DataType::Type::UNDEFINED:
+        case DataType::Type::STRUCT:
         case DataType::Type::VARSIZED: {
             INVARIANT(false, "Unknown Type \"{}\" in: {}", type, rawSchemaLine);
         }
@@ -332,6 +334,7 @@ NormalDistributionField::NormalDistributionField(const std::string_view rawSchem
         /// Getting a var sized from a normal_distribution is possible but we might want to do something different than solely converting
         /// the value to a string
         case DataType::Type::UNDEFINED:
+        case DataType::Type::STRUCT:
         case DataType::Type::VARSIZED: {
             INVARIANT(false, "Output Type \"{}\" is not supported for normal or binomial distribution.", outputType);
         }
@@ -443,6 +446,7 @@ void NormalDistributionField::validate(std::string_view rawSchemaLine)
         case DataType::Type::BOOLEAN:
         case DataType::Type::CHAR:
         case DataType::Type::UNDEFINED:
+        case DataType::Type::STRUCT:
         case DataType::Type::VARSIZED:
             throw InvalidConfigParameter("Output Type \"{}\" is not supported for normal or binomial distribution.", typeParam);
     }

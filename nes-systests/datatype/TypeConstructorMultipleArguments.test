@@ -13,6 +13,11 @@ SELECT UINT32(1) AS v FROM single WHERE id == 42 INTO File();
 ----
 1
 
+# Type constructors can also accept expressions besides raw constants.
+SELECT UINT32(UINT32(1) + UINT32(1)) AS v FROM single WHERE id == 42 INTO File();
+----
+2
+
 # Multiple string args to VARSIZED must be rejected
 SELECT VARSIZED('hello', 'world') AS v FROM single INTO File();
 ----

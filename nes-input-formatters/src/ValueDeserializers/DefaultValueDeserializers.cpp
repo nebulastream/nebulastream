@@ -24,6 +24,8 @@
 #include <DataTypes/DataTypesUtil.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <DataTypes/VariableSizedData.hpp>
+#include <Identifiers/QualifiedIdentifier.hpp>
+#include <Interface/Record.hpp>
 #include <Util/Strings.hpp>
 #include <Arena.hpp>
 #include <ErrorHandling.hpp>
@@ -128,7 +130,11 @@ VarVal DefaultBOOLValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<bool>> deserializedResult;
     nautilus::invoke(
@@ -145,7 +151,11 @@ VarVal NullableDefaultBOOLValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<bool>> deserializedResult;
     nautilus::invoke(
@@ -163,7 +173,11 @@ VarVal DefaultCHARValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<char> nautilusValue{char{0}};
     nautilus::val<DefaultValueDeserializer::DeserializedResult<char>> deserializedResult;
@@ -194,7 +208,11 @@ VarVal NullableDefaultCHARValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<char> nautilusValue{char{0}};
     nautilus::val<bool> isNull{false};
@@ -228,7 +246,11 @@ VarVal DefaultF32ValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<float>> deserializedResult;
     nautilus::invoke(
@@ -245,7 +267,11 @@ VarVal NullableDefaultF32ValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<float>> deserializedResult;
     nautilus::invoke(
@@ -263,7 +289,11 @@ VarVal DefaultF64ValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<double>> deserializedResult;
     nautilus::invoke(
@@ -280,7 +310,11 @@ VarVal NullableDefaultF64ValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<double>> deserializedResult;
     nautilus::invoke(
@@ -298,7 +332,11 @@ VarVal DefaultINT8ValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<int8_t>> deserializedResult;
     nautilus::invoke(
@@ -315,7 +353,11 @@ VarVal NullableDefaultINT8ValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<int8_t>> deserializedResult;
     nautilus::invoke(
@@ -333,7 +375,11 @@ VarVal DefaultINT16ValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<int16_t>> deserializedResult;
     nautilus::invoke(
@@ -350,7 +396,11 @@ VarVal NullableDefaultINT16ValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<int16_t>> deserializedResult;
     nautilus::invoke(
@@ -368,7 +418,11 @@ VarVal DefaultINT32ValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<int32_t>> deserializedResult;
     nautilus::invoke(
@@ -385,7 +439,11 @@ VarVal NullableDefaultINT32ValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<int32_t>> deserializedResult;
     nautilus::invoke(
@@ -403,7 +461,11 @@ VarVal DefaultINT64ValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<int64_t>> deserializedResult;
     nautilus::invoke(
@@ -420,7 +482,11 @@ VarVal NullableDefaultINT64ValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<int64_t>> deserializedResult;
     nautilus::invoke(
@@ -438,7 +504,11 @@ VarVal DefaultUINT8ValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<uint8_t>> deserializedResult;
     nautilus::invoke(
@@ -455,7 +525,11 @@ VarVal NullableDefaultUINT8ValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<uint8_t>> deserializedResult;
     nautilus::invoke(
@@ -473,7 +547,11 @@ VarVal DefaultUINT16ValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<uint16_t>> deserializedResult;
     nautilus::invoke(
@@ -490,7 +568,11 @@ VarVal NullableDefaultUINT16ValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<uint16_t>> deserializedResult;
     nautilus::invoke(
@@ -508,7 +590,11 @@ VarVal DefaultUINT32ValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<uint32_t>> deserializedResult;
     nautilus::invoke(
@@ -525,7 +611,11 @@ VarVal NullableDefaultUINT32ValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<uint32_t>> deserializedResult;
     nautilus::invoke(
@@ -543,7 +633,11 @@ VarVal DefaultUINT64ValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<uint64_t>> deserializedResult;
     nautilus::invoke(
@@ -560,7 +654,11 @@ VarVal NullableDefaultUINT64ValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<DefaultValueDeserializer::DeserializedResult<uint64_t>> deserializedResult;
     nautilus::invoke(
@@ -578,7 +676,11 @@ VarVal DefaultVARSIZEDValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>&,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<const int8_t*> trueFieldAddress = fieldAddress;
     nautilus::val<uint64_t> trueFieldSize = fieldSize;
@@ -604,7 +706,11 @@ VarVal NullableDefaultVARSIZEDValueDeserializer::deserializeToVarVal(
     const nautilus::val<int8_t*>& fieldAddress,
     const nautilus::val<uint64_t>& fieldSize,
     const std::vector<std::string>& nullValues,
-    const ArenaRef&) const
+    const ArenaRef&,
+    const std::unordered_map<Record::RecordFieldIdentifier, std::string>&,
+    const std::unordered_map<DataType::Type, std::string>&,
+    const DataType&,
+    const QualifiedIdentifier&) const
 {
     nautilus::val<const int8_t*> trueFieldAddress = fieldAddress;
     nautilus::val<uint64_t> trueFieldSize = fieldSize;

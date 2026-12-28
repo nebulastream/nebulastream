@@ -116,7 +116,8 @@ void NLJOuterProbePhysicalOperator::performNullFillProbe(
 
         if (!matched)
         {
-            auto nullRecord = createNullFilledJoinedRecord(*preservedIt, windowStart, windowEnd, preservedFields, nullSideSchema);
+            auto nullRecord = createNullFilledJoinedRecord(
+                *preservedIt, windowStart, windowEnd, preservedFields, nullSideSchema, executionCtx.pipelineMemoryProvider.arena);
             executeChild(executionCtx, nullRecord);
         }
     }

@@ -22,10 +22,12 @@
 #include <function.hpp>
 #include <static.hpp>
 
+#include <DataTypes/DataType.hpp>
 #include <DataTypes/DataTypesUtil.hpp>
 #include <DataTypes/VarVal.hpp>
 #include <Interface/BufferRef/TupleBufferRef.hpp>
 #include <Interface/Record.hpp>
+#include <CSVInputFormatIndexer.hpp>
 #include <ErrorHandling.hpp>
 #include <InputFormatter.hpp>
 #include <RawBufferIndex.hpp>
@@ -77,10 +79,14 @@ Record FieldOffsetRawBufferIndex::readSpanningRecord(
     Record record;
     const auto indexBufferPtr = nautilus::invoke(getIndexValuesProxy, rawBufferIndex);
     const auto numberOfFields = bufferRef.getAllDataTypes().size();
+
+    const auto& csvIndexer = dynamic_cast<const CSVInputFormatIndexer&>(indexer);
     for (nautilus::static_val<uint64_t> i = 0; i < numberOfFields; ++i)
     {
         const auto fieldName = bufferRef.getAllFieldNames().at(i);
-        const auto fieldDataType = bufferRef.getAllDataTypes().at(i);
+        /// Must be a reference into the indexer, which outlives compilation, and not a copy.
+        /// Every STRUCT deserializer which needs access to the subfield names within a nautilus invoke bakes pointers to the sub-field names of this DataType into the traced code as constants.
+        const DataType& fieldDataType = csvIndexer.getFieldDataTypeAt(i);
         if (not includesField(projections, fieldName))
         {
             continue;
@@ -101,7 +107,15 @@ Record FieldOffsetRawBufferIndex::readSpanningRecord(
         const ValueDeserializerConfig deserializerConfig{.nullable = fieldDataType.nullable, .quoted = false, .hasTrailingSpaces = false};
         const std::unique_ptr<ValueDeserializer> deserializer
             = provideValueDeserializer(indexer.getDeserializerType(fieldName, fieldDataType.type), deserializerConfig);
-        const VarVal deserializedVal = deserializer->deserializeToVarVal(fieldAddress, fieldSize, indexer.getNullValues(), arena);
+        const VarVal deserializedVal = deserializer->deserializeToVarVal(
+            fieldAddress,
+            fieldSize,
+            indexer.getNullValues(),
+            arena,
+            indexer.getFieldSerde(),
+            indexer.getDefaultSerde(),
+            fieldDataType,
+            fieldName);
         record.write(fieldName, deserializedVal);
     }
     return record;
