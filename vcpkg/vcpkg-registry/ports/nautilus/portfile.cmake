@@ -13,8 +13,8 @@
 vcpkg_from_github(
         OUT_SOURCE_PATH SOURCE_PATH
         REPO nebulastream/nautilus
-		REF bee5f2723c63a815e40c85f3fa81a7a96399ed28
-        SHA512 2ac9db4b71b8644c26c68a5f0e06b5b11dfe31ada51547fb87cc1ff76f5dd2cea963d558f5836f3961e08689c9e1b1d1acf06bddeab815814811134d0b0d387d
+		REF d235bd131747d160d10b9881081360b12b44cb9b
+        SHA512 81e0816f803717091621f3f973dcdacb20d3a2f8d7d56d912f7276891447ad168026f4ee8e3552485debe3efe07327c93598cb480bc12e9c166dc286d411dc31
         PATCHES
         0001-fmt-fix.patch
         0002-move-function-wrapper.patch
