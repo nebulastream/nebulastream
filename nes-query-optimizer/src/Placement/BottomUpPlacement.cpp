@@ -16,7 +16,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <ranges>
@@ -124,6 +126,24 @@ constexpr void checkError(HighsInt status, void* highs)
     INVARIANT(status == kHighsStatusOk, "Highs returned an unexpected status: {}", status);
 }
 
+/// The largest distance to an integer that HiGHS accepts for the value of an integer variable.
+/// This is the default of HiGHS.
+/// HiGHS applies the same tolerance to the constraints, so a larger value also weakens the capacity limits of the workers.
+constexpr double INTEGRALITY_TOLERANCE = 1e-6;
+
+/// Compares the solution value of an integer variable with an integer.
+/// HiGHS returns integer variables as doubles that are integral only up to INTEGRALITY_TOLERANCE, e.g., 1.0000000000000002 for 1.
+/// An exact comparison would miss such a value.
+bool integerVariableEquals(double solutionValue, int64_t integer)
+{
+    const auto nearestInteger = std::llround(solutionValue);
+    INVARIANT(
+        std::abs(solutionValue - static_cast<double>(nearestInteger)) <= INTEGRALITY_TOLERANCE,
+        "HiGHS returned the non-integral value {} for an integer variable",
+        solutionValue);
+    return nearestInteger == integer;
+}
+
 void validatePlan(const NetworkTopology& topology, const LogicalPlan& plan)
 {
     std::vector<std::string> errors;
@@ -199,6 +219,7 @@ PlacementModel createPlacementModel()
     checkError(Highs_setBoolOptionValue(highs, "log_to_console", 0), highs);
     checkError(Highs_setDoubleOptionValue(highs, "time_limit", 5.0), highs); /// NOLINT(readability-magic-numbers) 5 second time limit
     checkError(Highs_setDoubleOptionValue(highs, "mip_rel_gap", 0.01), highs); /// NOLINT(readability-magic-numbers) 1% optimality gap
+    checkError(Highs_setDoubleOptionValue(highs, "mip_feasibility_tolerance", INTEGRALITY_TOLERANCE), highs);
     /// Run fully on the calling thread: disable parallel code paths and prevent the HiGHS task
     /// executor from spawning any worker threads.
     checkError(Highs_setStringOptionValue(highs, "parallel", "off"), highs);
@@ -388,7 +409,8 @@ std::optional<std::unordered_map<OperatorId, Host>> extractPlacement(PlacementMo
         std::vector<double> solution(model.reverseIndex.size());
         checkError(Highs_getSolution(model.highs, solution.data(), nullptr, nullptr, nullptr), model.highs);
         auto placement = std::views::zip(model.reverseIndex, solution)
-            | std::views::filter([](const auto& placementAndSolution) { return std::get<1>(placementAndSolution) == 1.0; })
+            | std::views::filter([](const auto& placementAndSolution)
+                                 { return integerVariableEquals(std::get<1>(placementAndSolution), 1); })
             | std::views::keys | std::ranges::to<std::unordered_map<OperatorId, Host>>();
 
         if (modelStatus == kHighsModelStatusTimeLimit || modelStatus == kHighsModelStatusInterrupt)

@@ -1,0 +1,21 @@
+# name: regression/2026-12-30_PlacementOfUnionOfJoins.test
+# description: The placement solver returned 1.0000000000000002 for an operator, which was then left without a worker. Fails only on a topology with a capacity limit, such as two-node-with-interpreter.yaml.
+# groups: [Join, Union]
+
+CREATE LOGICAL SOURCE l(lid UINT64 NOT NULL, lts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR l TYPE File;
+ATTACH INLINE
+1,100000
+
+CREATE LOGICAL SOURCE r(rid UINT64 NOT NULL, rts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR r TYPE File;
+ATTACH INLINE
+1,100000
+
+SELECT lid AS k FROM (SELECT * FROM l) INNER JOIN (SELECT * FROM r) ON lid = rid WINDOW TUMBLING(lts, rts, SIZE 1 SEC)
+UNION
+SELECT lid AS k FROM (SELECT * FROM l) INNER JOIN (SELECT * FROM r) ON lid = rid WINDOW TUMBLING(lts, rts, SIZE 1 SEC)
+INTO File();
+----
+1
+1
