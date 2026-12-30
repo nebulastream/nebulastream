@@ -315,10 +315,10 @@ public:
             {
                 inputFormatterConfig.emplace_back("FIELD_DELIMITER", "|");
             }
-            const auto parserConfiguration
+            const auto inputFormatterDescriptor
                 = InputFormatterTestUtil::provideInputFormatterDescriptor(testConfig.formatterType, inputFormatterConfig);
             auto testStage = InputFormatterTestUtil::createInputFormatter(
-                parserConfiguration,
+                inputFormatterDescriptor,
                 setupResult.schema,
                 setupResult.memoryLayoutType,
                 setupResult.sizeOfFormattedBuffers,

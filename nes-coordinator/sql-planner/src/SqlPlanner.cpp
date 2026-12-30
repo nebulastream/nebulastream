@@ -229,7 +229,7 @@ PlanOutput SqlPlanner::plan(const std::string_view sql) const
                     .sourceConfig
                     = {.maxInflightBuffers = stmt.generalSourceConfig.maxInflightBuffers,
                        .pluginSourceConfig = std::move(stmt.pluginSourceConfig)},
-                    .parserConfig = std::move(stmt.pluginInputFormatterConfig),
+                    .inputFormatterConfig = std::move(stmt.pluginInputFormatterConfig),
                     .ifNotExists = stmt.ifNotExists,
                 };
             },

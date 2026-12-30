@@ -230,7 +230,7 @@ fn physical_table(command: &'static str, sources: &[physical::Model]) -> ResultT
             HostAddr,
             SourceType,
             SourceConfig,
-            ParserConfig,
+            InputFormatterConfig,
             Kind,
         ],
     );
@@ -241,7 +241,7 @@ fn physical_table(command: &'static str, sources: &[physical::Model]) -> ResultT
             Cell::new(&source.host_addr),
             Cell::new(&source.source_type),
             Cell::new(&source.source_config),
-            Cell::new(&source.parser_config),
+            Cell::new(&source.input_formatter_config),
             Cell::new(&source.kind),
         ]);
     }

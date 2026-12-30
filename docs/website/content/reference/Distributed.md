@@ -224,7 +224,7 @@ sinks:
         type: FLOAT64
     type: Void
     config: { }
-    parser_config: { type: NATIVE }
+    output_formatter_config: { type: NATIVE }
 
 logical:
   - name: GENERATOR_SOURCE
@@ -235,7 +235,7 @@ logical:
 physical:
   - logical: GENERATOR_SOURCE
     host: worker-1:8080
-    parser_config:
+    input_formatter_config:
       type: CSV
       field_delimiter: ","
     type: Generator
@@ -267,7 +267,7 @@ sinks:
         type: FLOAT64
     type: Void
     config: { }
-    parser_config: { type: NATIVE }
+    output_formatter_config: { type: NATIVE }
 
 logical:
   - name: GENERATOR_SOURCE
@@ -278,7 +278,7 @@ logical:
 physical:
   - logical: GENERATOR_SOURCE
     host: worker-1:8080 # source located at worker-1
-    parser_config:
+    input_formatter_config:
       type: CSV
       field_delimiter: ","
     type: Generator

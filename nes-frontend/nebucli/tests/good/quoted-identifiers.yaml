@@ -19,7 +19,7 @@ sinks:
       - name: A
         type: UINT64
     type: Void
-    parser_config:
+    output_formatter_config:
       type: NATIVE
 
 logical:
@@ -33,7 +33,7 @@ logical:
 physical:
   - logical: '"quotedSource"'
     host: worker-1:8080
-    parser_config:
+    input_formatter_config:
       type: CSV
     type: Generator
     source_config:

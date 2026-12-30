@@ -90,7 +90,7 @@ sinks:
     type: File
     config:
       file_path: out.csv
-    parser_config:
+    output_formatter_config:
       type: CSV
 
 logical:
@@ -146,7 +146,7 @@ logical:
 physical:
   - logical: stream
     host: worker-2:8080
-    parser_config:
+    input_formatter_config:
       type: CSV
       field_delimiter: ","
     type: Generator
@@ -161,7 +161,7 @@ physical:
         SEQUENCE UINT64 0 100 1
   - logical: stream2
     host: worker-3:8080
-    parser_config:
+    input_formatter_config:
       type: CSV
       field_delimiter: ","
     type: Generator
@@ -175,7 +175,7 @@ physical:
         SEQUENCE UINT64 0 10000000 1
   - logical: stream3
     host: worker-4:8080
-    parser_config:
+    input_formatter_config:
       type: CSV
       field_delimiter: ","
     type: Generator
@@ -189,7 +189,7 @@ physical:
         SEQUENCE UINT64 0 10000000 1
   - logical: stream4
     host: worker-5:8080
-    parser_config:
+    input_formatter_config:
       type: CSV
       field_delimiter: ","
     type: Generator
@@ -203,7 +203,7 @@ physical:
         SEQUENCE UINT64 0 10000000 1
   - logical: stream5
     host: worker-6:8080
-    parser_config:
+    input_formatter_config:
       type: CSV
       field_delimiter: ","
     type: Generator
@@ -217,7 +217,7 @@ physical:
         SEQUENCE UINT64 0 10000000 1
   - logical: stream6
     host: worker-7:8080
-    parser_config:
+    input_formatter_config:
       type: CSV
       field_delimiter: ","
     type: Generator
@@ -231,7 +231,7 @@ physical:
         SEQUENCE UINT64 0 10000000 1
   - logical: stream7
     host: worker-8:8080
-    parser_config:
+    input_formatter_config:
       type: CSV
       field_delimiter: ","
     type: Generator
@@ -245,7 +245,7 @@ physical:
         SEQUENCE UINT64 0 10000000 1
   - logical: stream8
     host: worker-9:8080
-    parser_config:
+    input_formatter_config:
       type: CSV
       field_delimiter: ","
     type: Generator

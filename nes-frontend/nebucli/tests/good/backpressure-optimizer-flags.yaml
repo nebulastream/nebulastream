@@ -42,7 +42,7 @@ sinks:
     type: Print
     config:
       ingestion: 5000
-    parser_config:
+    output_formatter_config:
       type: CSV
 
 logical:
@@ -54,7 +54,7 @@ logical:
 physical:
   - logical: GENERATOR_SOURCE
     host: worker-2:8080
-    parser_config:
+    input_formatter_config:
       type: CSV
       field_delimiter: ","
     type: Generator

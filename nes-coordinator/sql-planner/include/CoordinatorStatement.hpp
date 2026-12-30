@@ -59,7 +59,7 @@ struct PlannedCreatePhysicalSource
     std::string hostAddr;
     Identifier sourceType;
     CatalogConfig::ResolvedSourceOptions sourceConfig;
-    InputFormatterDescriptor parserConfig;
+    InputFormatterDescriptor inputFormatterConfig;
     bool ifNotExists;
 };
 

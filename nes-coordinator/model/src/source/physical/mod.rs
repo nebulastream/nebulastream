@@ -42,7 +42,7 @@ pub struct Model {
     #[sea_orm(column_type = "Json")]
     pub source_config: Json,
     #[sea_orm(column_type = "Json")]
-    pub parser_config: Json,
+    pub input_formatter_config: Json,
     pub kind: ConnectorKind,
     /// The query that owns an anonymous or internal source.
     pub query_id: Option<QueryId>,
@@ -101,7 +101,7 @@ mod tests {
             host_addr: #worker.host_addr.clone(),
             source_type,
             source_config: Default::default(),
-            parser_config: Default::default(),
+            input_formatter_config: Default::default(),
             if_not_exists: false,
         }))]
         physical: CreatePhysicalSource,
@@ -115,7 +115,7 @@ mod tests {
         let anonymous = CreateAnonymousSource {
             source_type: req.physical.source_type.clone(),
             source_config: req.physical.source_config.clone(),
-            parser_config: req.physical.parser_config.clone(),
+            input_formatter_config: req.physical.input_formatter_config.clone(),
             host_addr: req.physical.host_addr.clone(),
             internal: false,
         };
@@ -147,7 +147,7 @@ mod tests {
         };
         assert_eq!(retry.execute(&db).await.unwrap(), original);
 
-        // A different source config, parser config or source type makes a distinct source.
+        // A different source config, input formatter config or source type makes a distinct source.
         let variant: crate::name::Config = serde_json::json!({ "variant": 1 }).into();
         let changed = [
             CreatePhysicalSource {
@@ -155,7 +155,7 @@ mod tests {
                 ..retry.clone()
             },
             CreatePhysicalSource {
-                parser_config: variant,
+                input_formatter_config: variant,
                 ..retry.clone()
             },
             CreatePhysicalSource {
@@ -191,7 +191,7 @@ mod tests {
         let anonymous = CreateAnonymousSource {
             source_type: req.physical.source_type,
             source_config: req.physical.source_config,
-            parser_config: req.physical.parser_config,
+            input_formatter_config: req.physical.input_formatter_config,
             host_addr: req.physical.host_addr,
             internal,
         };
@@ -226,7 +226,7 @@ mod tests {
         let anonymous = CreateAnonymousSource {
             source_type: req.physical.source_type,
             source_config: req.physical.source_config,
-            parser_config: req.physical.parser_config,
+            input_formatter_config: req.physical.input_formatter_config,
             host_addr: req.physical.host_addr,
             internal,
         };

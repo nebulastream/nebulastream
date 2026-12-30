@@ -37,7 +37,7 @@ pub struct CreatePhysicalSource {
     #[serde(default)]
     pub source_config: Config,
     #[serde(default)]
-    pub parser_config: Config,
+    pub input_formatter_config: Config,
     /// Return the existing source with the same full definition instead of failing, as with SQL `CREATE ... IF NOT EXISTS`.
     #[serde(default)]
     pub if_not_exists: bool,
@@ -53,7 +53,10 @@ impl Execute for CreatePhysicalSource {
                 .filter(Column::HostAddr.eq(self.host_addr.to_string()))
                 .filter(Column::SourceType.eq(self.source_type.clone()))
                 .filter(Column::SourceConfig.eq(JsonValue::from(self.source_config.clone())))
-                .filter(Column::ParserConfig.eq(JsonValue::from(self.parser_config.clone())))
+                .filter(
+                    Column::InputFormatterConfig
+                        .eq(JsonValue::from(self.input_formatter_config.clone())),
+                )
                 .one(conn)
                 .await?
         {
@@ -65,7 +68,7 @@ impl Execute for CreatePhysicalSource {
             host_addr: Set(self.host_addr.clone()),
             source_type: Set(self.source_type.clone()),
             source_config: Set(self.source_config.clone().into()),
-            parser_config: Set(self.parser_config.clone().into()),
+            input_formatter_config: Set(self.input_formatter_config.clone().into()),
             kind: Set(ConnectorKind::Shared),
             ..Default::default()
         }
@@ -84,7 +87,7 @@ impl Execute for CreatePhysicalSource {
 pub struct CreateAnonymousSource {
     pub source_type: Identifier,
     pub source_config: Config,
-    pub parser_config: Config,
+    pub input_formatter_config: Config,
     pub host_addr: NetworkAddr,
     pub internal: bool,
 }
@@ -98,7 +101,7 @@ impl Execute for CreateAnonymousSource {
             host_addr: Set(self.host_addr.clone()),
             source_type: Set(self.source_type.clone()),
             source_config: Set(self.source_config.clone().into()),
-            parser_config: Set(self.parser_config.clone().into()),
+            input_formatter_config: Set(self.input_formatter_config.clone().into()),
             kind: Set(if self.internal {
                 ConnectorKind::Internal
             } else {

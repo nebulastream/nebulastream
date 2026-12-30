@@ -188,7 +188,7 @@ void waitForSource(const std::vector<TupleBuffer>& resultBuffers, const size_t n
 }
 
 std::shared_ptr<CompiledExecutablePipelineStage> createInputFormatter(
-    const InputFormatterDescriptor& parserConfiguration,
+    const InputFormatterDescriptor& inputFormatterDescriptor,
     const Schema<UnqualifiedUnboundField, Ordered>& schema,
     const MemoryLayoutType memoryLayoutType,
     const size_t sizeOfFormattedBuffers,
@@ -199,7 +199,7 @@ std::shared_ptr<CompiledExecutablePipelineStage> createInputFormatter(
 
     auto memoryProvider = LowerSchemaProvider::lowerSchema(sizeOfFormattedBuffers, qualifiedSchema, memoryLayoutType);
     auto scanOp = ScanPhysicalOperator(
-        provideInputFormatter(parserConfiguration, memoryProvider),
+        provideInputFormatter(inputFormatterDescriptor, memoryProvider),
         qualifiedSchema | std::views::transform([](const auto& field) { return field.getFullyQualifiedName(); })
             | std::ranges::to<std::vector>());
     scanOp.setChild(EmitPhysicalOperator(emitOperatorHandlerId, std::move(memoryProvider)));

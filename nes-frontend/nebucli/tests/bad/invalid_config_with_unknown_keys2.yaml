@@ -25,7 +25,7 @@ sinks:
     type: File
     config:
       file_path: out.csv
-    parser_config: { type: CSV }
+    output_formatter_config: { type: CSV }
 
 logical:
   - name: stream
@@ -39,7 +39,7 @@ logical:
 physical:
   - logical: stream
     host: "worker-1:8080"
-    parser_config:
+    input_formatter_config:
       type: CSV
       field_delimiter: ","
     type: Generator

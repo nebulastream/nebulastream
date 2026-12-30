@@ -52,7 +52,7 @@ erDiagram
         string host_addr FK
         string source_type
         json source_config
-        json parser_config
+        json input_formatter_config
         string kind
         bigint query_id FK "nullable"
     }

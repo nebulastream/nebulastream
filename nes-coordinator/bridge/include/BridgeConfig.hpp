@@ -41,8 +41,8 @@ std::unique_ptr<PlannerBridge> make_planner(rust::Str optionsJson, WorkerMode mo
 
 /// Validates the connector settings of the CLI setup and serializes the resolved settings for the catalog.
 /// Each config is a JSON object in the same form, and each option has an unqualified name.
-ResolvedSourceConfig resolve_setup_source(rust::Str sourceType, rust::Str host, rust::Str sourceConfig, rust::Str parserConfig);
-rust::String resolve_setup_sink(rust::Str sinkType, rust::Str host, rust::Str sinkConfig, rust::Str parserConfig);
+ResolvedSourceConfig resolve_setup_source(rust::Str sourceType, rust::Str host, rust::Str sourceConfig, rust::Str inputFormatterConfig);
+rust::String resolve_setup_sink(rust::Str sinkType, rust::Str host, rust::Str sinkConfig, rust::Str outputFormatterConfig);
 
 struct SplitConfig
 {
