@@ -27,6 +27,7 @@
 #include <Identifiers/Identifiers.hpp>
 #include <Sources/SourceHandle.hpp>
 #include <Sources/SourceReturnType.hpp>
+#include <Util/EventTrace.hpp>
 #include <absl/functional/any_invocable.h>
 #include <CompiledQueryPlan.hpp>
 #include <EngineLogger.hpp>
@@ -35,6 +36,9 @@
 #include <ExecutableQueryPlan.hpp>
 #include <Interfaces.hpp>
 #include <RunningSource.hpp>
+#ifdef NES_EVENT_TRACE_ENABLED
+    #include <fmt/format.h>
+#endif
 
 namespace NES
 {
@@ -101,6 +105,7 @@ std::shared_ptr<RunningQueryPlanNode> RunningQueryPlanNode::create(
             std::move(planRef)),
         RunningQueryPlanNodeDeleter{.emitter = emitter, .queryId = queryId});
     node->queryId = queryId;
+    NES_EVENT(node->traced = EventTrace::traces(fmt::format("{}", queryId)));
     emitter.emitPipelineStart(
         queryId,
         node,

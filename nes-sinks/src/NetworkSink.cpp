@@ -32,6 +32,7 @@
 #include <Runtime/TupleBuffer.hpp>
 #include <Sinks/Sink.hpp>
 #include <Sinks/SinkDescriptor.hpp>
+#include <Util/EventTrace.hpp>
 #include <Util/Logger/Logger.hpp>
 #include <Util/Variant.hpp>
 #include <fmt/format.h>
@@ -218,6 +219,10 @@ void NetworkSink::execute(const TupleBuffer& inputBuffer, PipelineExecutionConte
             }
             case SendResult::Ok: {
                 NES_TRACE("Sending buffer {}", currentBuffer->getSequenceNumber());
+                NES_EVENT(if (EventTrace::currentTaskTraced) {
+                    EventTrace::instant(
+                        EventTrace::NetSend{.key = EventTrace::keyOf(*currentBuffer), .channel = EventTrace::channelTag(channelId)});
+                });
                 /// Sent a buffer, check the backpressure handler to send another one
                 currentBuffer = backpressureHandler.onSuccess(*currentBuffer);
                 break;

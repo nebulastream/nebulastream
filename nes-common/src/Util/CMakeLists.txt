@@ -17,5 +17,7 @@ add_source_files(nes-common
         UUID.cpp
         Signal.cpp
         Wait.cpp
+        EventTrace.cpp
+        EventTraceItt.cpp
 )
 add_subdirectory(Logger)
