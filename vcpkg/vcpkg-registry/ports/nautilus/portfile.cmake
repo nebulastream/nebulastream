@@ -13,12 +13,8 @@
 vcpkg_from_github(
         OUT_SOURCE_PATH SOURCE_PATH
         REPO nebulastream/nautilus
-		REF bee5f2723c63a815e40c85f3fa81a7a96399ed28
-        SHA512 2ac9db4b71b8644c26c68a5f0e06b5b11dfe31ada51547fb87cc1ff76f5dd2cea963d558f5836f3961e08689c9e1b1d1acf06bddeab815814811134d0b0d387d
-        PATCHES
-        0001-fmt-fix.patch
-        0002-move-function-wrapper.patch
-        0003-inlining-clang-22-arm64.patch
+		REF f3063ea92fb0858f1230ef9c214afd4a421569e1
+        SHA512 50afbe5ce39c61998f2add7d0b3d24195957681e5f4215d976ed6e48cb92d6d7c31e6593b3ed7331f21994e53f068607477b1130c4d12eb90883f1d9c27b8179
 )
 
 set(ADDITIONAL_CMAKE_OPTIONS "")
