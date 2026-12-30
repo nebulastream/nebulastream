@@ -50,6 +50,13 @@ class AntlrSQLHelper
 public:
     using Projection = std::pair<std::optional<Identifier>, LogicalFunction>;
 
+    /// A GROUP BY key that is an expression, and the generated field that holds its value.
+    struct ComputedGroupByKey
+    {
+        Identifier fieldName;
+        LogicalFunction expression;
+    };
+
 private:
     std::vector<LogicalFunction> whereClauses; ///where and having clauses need to be accessed in reverse
     std::vector<LogicalFunction> havingClauses;
@@ -115,6 +122,9 @@ public:
     /// E.g., AVG(i + UINT64(1)) becomes: Projection(*, i + UINT64(1) AS _AGG_INPUT_0) → AVG(_AGG_INPUT_0).
     std::vector<Projection> preAggregationProjections;
     size_t aggExprCounter = 0;
+
+    std::vector<ComputedGroupByKey> computedGroupByKeys;
+    size_t aggCountBeforeGroupBy = 0;
 
     /// Number of aggregations collected before the HAVING clause was entered, so that aggregations written
     /// inside HAVING can be distinguished from the ones the SELECT list already projects.

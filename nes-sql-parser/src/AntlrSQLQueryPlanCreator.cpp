@@ -19,6 +19,7 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -85,6 +86,7 @@
 #include <WindowTypes/Types/TumblingWindow.hpp>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
+#include <tree/ParseTree.h>
 #include <CommonParserFunctions.hpp>
 #include <ErrorHandling.hpp>
 #include <ParserUtil.hpp>
@@ -310,6 +312,70 @@ Identifier nameAfterExpression(const LogicalFunction& expression)
     return bindIdentifier(std::move(name));
 }
 
+/// The aggregation emits a computed GROUP BY key under its generated field name.
+/// Replaces every occurrence of the key expression with an access to that field.
+LogicalFunction replaceComputedKeys(const LogicalFunction& function, const std::vector<AntlrSQLHelper::ComputedGroupByKey>& computedKeys)
+{
+    if (const auto key
+        = std::ranges::find_if(computedKeys, [&function](const auto& key) { return StructuralFunctionEqual{}(key.expression, function); });
+        key != computedKeys.end())
+    {
+        return UnboundFieldAccessLogicalFunction{key->fieldName};
+    }
+    const auto children = function.getChildren();
+    if (children.empty())
+    {
+        return function;
+    }
+    return function.withChildren(
+        children | std::views::transform([&computedKeys](const auto& child) { return replaceComputedKeys(child, computedKeys); })
+        | std::ranges::to<std::vector>());
+}
+
+void replaceComputedKeysInSelectList(AntlrSQLHelper& helper)
+{
+    if (helper.computedGroupByKeys.empty())
+    {
+        return;
+    }
+    for (auto& [name, function] : helper.getProjections())
+    {
+        if (!name.has_value())
+        {
+            /// The output field is named after the expression of the query, not after the generated field.
+            name = nameAfterExpression(function);
+        }
+        function = replaceComputedKeys(function, helper.computedGroupByKeys);
+    }
+}
+
+/// Number of keys that a grouping expression stands for: GROUP BY (a, b) is one row constructor with two keys.
+size_t countGroupingKeys(antlr4::tree::ParseTree* expression)
+{
+    if (expression == nullptr)
+    {
+        throw InvalidQuerySyntax("The GROUP BY clause contains an incomplete expression");
+    }
+    if (auto* const row = dynamic_cast<AntlrSQLParser::RowConstructorContext*>(expression))
+    {
+        size_t numberOfKeys = 0;
+        for (auto* const element : row->namedExpression())
+        {
+            if (element->name != nullptr)
+            {
+                throw InvalidQuerySyntax("GROUP BY does not support an alias: {}", element->getText());
+            }
+            numberOfKeys += countGroupingKeys(element->expression());
+        }
+        return numberOfKeys;
+    }
+    if (auto* const parenthesized = dynamic_cast<AntlrSQLParser::ParenthesizedExpressionContext*>(expression))
+    {
+        return countGroupingKeys(parenthesized->valueExpression());
+    }
+    return expression->children.size() == 1 ? countGroupingKeys(expression->children.front()) : 1;
+}
+
 void validateAggregatedSelectList(AntlrSQLHelper& helper)
 {
     const auto isAvailableAfterAggregation = [&helper](const Identifier& field)
@@ -327,6 +393,19 @@ void validateAggregatedSelectList(AntlrSQLHelper& helper)
             if (const auto access = function.tryGetAs<UnboundFieldAccessLogicalFunction>();
                 access.has_value() and not isAvailableAfterAggregation(access.value()->getFieldName()))
             {
+                const auto usesField = [&access](const AntlrSQLHelper::ComputedGroupByKey& key)
+                {
+                    return std::ranges::any_of(
+                        BFSRange{key.expression},
+                        [&access](const auto& child) { return StructuralFunctionEqual{}(child, LogicalFunction{access.value()}); });
+                };
+                if (const auto key = std::ranges::find_if(helper.computedGroupByKeys, usesField); key != helper.computedGroupByKeys.end())
+                {
+                    throw InvalidQuerySyntax(
+                        R"(column "{0}" is only part of the GROUP BY key {1}: select {1}, add "{0}" to the GROUP BY clause, or use it in an aggregate function)",
+                        access.value()->getFieldName().getOriginalString(),
+                        key->expression.explain(ExplainVerbosity::Short));
+                }
                 throw InvalidQuerySyntax(
                     R"(column "{}" must appear in the GROUP BY clause or be used in an aggregate function)",
                     access.value()->getFieldName().getOriginalString());
@@ -738,12 +817,7 @@ void AntlrSQLQueryPlanCreator::enterIdentifier(AntlrSQLParser::IdentifierContext
         return;
     }
 
-    if (helpers.top().isGroupBy)
-    {
-        helpers.top().groupByFields.emplace_back(bindIdentifier(context));
-    }
-    else if (
-        (helpers.top().isWhereOrHaving || helpers.top().isSelect || helpers.top().isWindow)
+    if ((helpers.top().isWhereOrHaving || helpers.top().isSelect || helpers.top().isWindow || helpers.top().isGroupBy)
         && AntlrSQLParser::RulePrimaryExpression == parentRuleIndex)
     {
         helpers.top().functionBuilder.emplace_back(UnboundFieldAccessLogicalFunction(bindIdentifier(context)));
@@ -842,7 +916,7 @@ void AntlrSQLQueryPlanCreator::exitPrimaryQuery(AntlrSQLParser::PrimaryQueryCont
         queryPlan = LogicalPlanBuilder::addSelection(std::move(*whereExpr), queryPlan);
     }
 
-    /// Insert pre-aggregation projections for desugared expression arguments (e.g., AVG(i + UINT64(1))).
+    /// Insert pre-aggregation projections for desugared expression arguments (e.g., AVG(i + UINT64(1))) and GROUP BY keys.
     if (!helpers.top().preAggregationProjections.empty())
     {
         auto verifiedProjections = helpers.top().preAggregationProjections
@@ -870,6 +944,7 @@ void AntlrSQLQueryPlanCreator::exitPrimaryQuery(AntlrSQLParser::PrimaryQueryCont
                 currentWindowTimestampOpt.has_value() ? "two" : "none");
         }
         auto characteristic = std::get<Windowing::UnboundTimeCharacteristic>(currentWindowTimestampOpt.value());
+        replaceComputedKeysInSelectList(helpers.top());
         validateAggregatedSelectList(helpers.top());
         auto aggregations = helpers.top().windowAggs
             | std::views::transform(
@@ -1029,6 +1104,12 @@ void AntlrSQLQueryPlanCreator::exitSlidingWindow(AntlrSQLParser::SlidingWindowCo
 void AntlrSQLQueryPlanCreator::exitNamedExpression(AntlrSQLParser::NamedExpressionContext* context)
 {
     AntlrSQLHelper& helper = helpers.top();
+    if (helper.isGroupBy)
+    {
+        /// An element of GROUP BY (a, b) is a key and not a column of the SELECT list.
+        AntlrSQLBaseListener::exitNamedExpression(context);
+        return;
+    }
     if (context->name == nullptr and helper.functionBuilder.size() == 1
         and helper.functionBuilder.back().tryGetAs<UnboundFieldAccessLogicalFunction>() and not helpers.top().hasUnnamedAggregation)
     {
@@ -1514,12 +1595,59 @@ void AntlrSQLQueryPlanCreator::exitSetOperation(AntlrSQLParser::SetOperationCont
 void AntlrSQLQueryPlanCreator::enterGroupByClause(AntlrSQLParser::GroupByClauseContext* context)
 {
     helpers.top().isGroupBy = true;
+    helpers.top().functionBuilder.clear();
+    helpers.top().aggCountBeforeGroupBy = helpers.top().windowAggs.size();
     AntlrSQLBaseListener::enterGroupByClause(context);
 }
 
 void AntlrSQLQueryPlanCreator::exitGroupByClause(AntlrSQLParser::GroupByClauseContext* context)
 {
-    helpers.top().isGroupBy = false;
+    auto& helper = helpers.top();
+    helper.isGroupBy = false;
+    if (helper.windowAggs.size() > helper.aggCountBeforeGroupBy)
+    {
+        throw InvalidQuerySyntax("Aggregate functions are not allowed in GROUP BY: {}", context->getText());
+    }
+
+    auto groupingExpressions = context->groupingExpressions;
+    for (auto* const groupingSet : context->groupingSet())
+    {
+        groupingExpressions.append_range(groupingSet->expression());
+    }
+    const auto numberOfKeys
+        = std::ranges::fold_left(groupingExpressions | std::views::transform(countGroupingKeys), size_t{0}, std::plus{});
+    if (helper.functionBuilder.size() > numberOfKeys)
+    {
+        /// A row constructor adds one function per element, and the operator around it only uses the last ones.
+        throw InvalidQuerySyntax(
+            "Row values are only supported as a list of keys in GROUP BY, not inside of an expression: {}", context->getText());
+    }
+    if (helper.functionBuilder.size() < numberOfKeys)
+    {
+        throw InvalidQuerySyntax("Unsupported key in the GROUP BY clause: {}", context->getText());
+    }
+
+    for (auto& key : helper.functionBuilder)
+    {
+        if (const auto field = key.tryGetAs<UnboundFieldAccessLogicalFunction>())
+        {
+            helper.groupByFields.emplace_back(field->get());
+            continue;
+        }
+        if (const auto constant = key.tryGetAs<ConstantValueLogicalFunction>();
+            constant.has_value() and constant->get().getDataType().isType(DataType::Type::UNDEFINED))
+        {
+            throw InvalidQuerySyntax(
+                "GROUP BY does not support the literal {}; positions of the SELECT list cannot be used as keys",
+                constant->get().getConstantValue());
+        }
+        /// The window aggregation only groups by fields. A projection below it computes the key.
+        const auto fieldName = bindIdentifier(fmt::format("_group_key_{}", helper.computedGroupByKeys.size()));
+        helper.preAggregationProjections.emplace_back(fieldName, key);
+        helper.groupByFields.emplace_back(fieldName);
+        helper.computedGroupByKeys.emplace_back(fieldName, std::move(key));
+    }
+    helper.functionBuilder.clear();
     AntlrSQLBaseListener::exitGroupByClause(context);
 }
 

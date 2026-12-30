@@ -666,6 +666,7 @@ WINDOW TUMBLING(ts, SIZE 5 MIN) INTO sink
 ```
 
 Windowed aggregations support an optional `GROUP BY` clause to specify grouping keys.
+A key is a field or an expression, and the `SELECT` list can use the same expression, as in `SELECT id % 2 AS parity, COUNT(*) AS n ... GROUP BY id % 2`.
 A `HAVING` clause applies filters to aggregated results.
 
 ```sql
