@@ -26,7 +26,8 @@ use tonic::{Code, Status};
 use tracing::warn;
 use worker_rpc_service::nes::{SerializableQueryId, SerializableQueryPlan};
 use worker_rpc_service::{
-    StartQueryRequest, StopQueryRequest, WorkerStatusRequest, WorkerStatusResponse,
+    SetEventTracingRequest, StartQueryRequest, StopQueryRequest, WorkerStatusRequest,
+    WorkerStatusResponse,
 };
 
 #[allow(
@@ -68,6 +69,24 @@ pub(crate) async fn connect(addr: NetworkAddr) -> anyhow::Result<RemoteClient> {
 pub(crate) struct RemoteClient {
     channel: Channel,
     addr: NetworkAddr,
+}
+
+impl RemoteClient {
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) async fn set_event_tracing(
+        &self,
+        fragment: Option<QueryFragmentId>,
+        enabled: bool,
+    ) -> anyhow::Result<()> {
+        WorkerRpcServiceClient::new(self.channel.clone())
+            .set_event_tracing(SetEventTracingRequest {
+                query_id: fragment.map(|id| SerializableQueryId { id: *id }),
+                enabled,
+            })
+            .await
+            .with_context(|| format!("failed to set event tracing on {}", self.addr))?;
+        Ok(())
+    }
 }
 
 impl WorkerClient for RemoteClient {

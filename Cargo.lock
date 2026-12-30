@@ -1707,6 +1707,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "controller",
  "coordinator_bridge",
  "futures",
  "model",
@@ -1723,6 +1724,7 @@ name = "nes_network"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "event_trace",
  "futures",
  "pin-project",
  "serde",

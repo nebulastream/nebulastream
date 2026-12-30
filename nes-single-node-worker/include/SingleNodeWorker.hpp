@@ -16,7 +16,11 @@
 
 #include <chrono>
 #include <expected>
+#include <mutex>
+#include <optional>
+#include <string>
 #include <string_view>
+#include <unordered_map>
 
 #include <Identifiers/Identifiers.hpp>
 #include <Plans/LogicalPlan.hpp>
@@ -51,6 +55,19 @@ class SingleNodeWorker
     QueryCompilation::QueryCompiler compiler;
     const DumpMode dumpMode;
 
+    /// Plan of a started query for the event trace, written once while recording is on.
+    struct TracePlan
+    {
+        std::string text;
+        bool written = false;
+    };
+
+    std::mutex tracePlansMutex;
+    std::unordered_map<QueryId, TracePlan> tracePlans;
+
+    /// Writes the plans that are not written yet while recording is on, and forgets the plans of queries that ended.
+    void writeTracePlans();
+
 public:
     SingleNodeWorker(const SingleNodeWorkerConfiguration&, const Host&);
     ~SingleNodeWorker();
@@ -70,6 +87,9 @@ public:
     /// Stops the Query and moves it into the StoppedState.
     /// @param queryId identifies the registered query
     std::expected<void, Exception> stopQuery(QueryId queryId) noexcept;
+
+    /// Turns tracing of a running query on or off, or without a query, recording of the event trace for the whole worker.
+    std::expected<void, Exception> setTracing(std::optional<QueryId> queryId, bool enabled) noexcept;
 
     [[nodiscard]] WorkerStatus getStatus(std::chrono::system_clock::time_point after) const;
 };
