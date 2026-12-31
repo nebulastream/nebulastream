@@ -2,9 +2,14 @@
 # description: one plain query and one differential block, which a measuring run reports without recording the differential
 
 CREATE LOGICAL SOURCE s(id UINT64 NOT NULL);
-CREATE PHYSICAL SOURCE FOR s TYPE File;
-ATTACH INLINE
-1
+# The worker reports times in milliseconds, and a query that took 0 ms is not measured.
+# The generator only hands over its row after the flush interval, so the query takes at least that long.
+CREATE PHYSICAL SOURCE FOR s TYPE Generator SET(
+    1 AS GENERATOR_SOURCE.SEED,
+    'ALL' AS GENERATOR_SOURCE.STOP_GENERATOR_WHEN_SEQUENCE_FINISHES,
+    'SEQUENCE UINT64 1 2 1' AS GENERATOR_SOURCE.GENERATOR_SCHEMA,
+    50 AS GENERATOR_SOURCE.FLUSH_INTERVAL_MS
+);
 
 CREATE SINK sinkA(id UINT64 NOT NULL) TYPE File;
 
