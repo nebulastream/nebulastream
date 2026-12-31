@@ -11,6 +11,9 @@
     See the License for the specific language governing permissions and
     limitations under the License.
 */
+#include <mutex>
+#include <fstream>
+#include <cstdlib>
 #include <Pipelines/CompiledExecutablePipelineStage.hpp>
 
 #include <chrono>
@@ -151,6 +154,14 @@ void CompiledExecutablePipelineStage::start(PipelineExecutionContext& pipelineEx
         /// getStatistics() is null in interpreted mode; the report is only formatted when debug logging is on.
         if (const auto statistics = compiledModule->getStatistics())
         {
+            /// Experiment: `NES_NAUTILUS_STATS_FILE` collects the statistics of every compiled pipeline as JSON lines
+            if (const char* statsFile = std::getenv("NES_NAUTILUS_STATS_FILE"); statsFile != nullptr)
+            {
+                static std::mutex statsMutex;
+                const std::scoped_lock lock(statsMutex);
+                std::ofstream(statsFile, std::ios::app) << fmt::format(
+                    "{{\"pipeline\":{},\"stats\":{}}}\n", pipeline->getPipelineId(), statistics->toJson());
+            }
             NES_DEBUG(
                 "Nautilus compilation statistics for pipeline {}:\n{}",
                 pipeline->getPipelineId(),

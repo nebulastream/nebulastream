@@ -34,7 +34,6 @@
 #include <nautilus/Engine.hpp>
 #include <function.hpp>
 #include <val_arith.hpp>
-#include <val_base.hpp>
 #include <val_bool.hpp>
 #include <val_concepts.hpp>
 #include <val_ptr.hpp>

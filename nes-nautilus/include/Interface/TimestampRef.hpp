@@ -77,15 +77,15 @@ public:
     val(const val& other) = default;
     val& operator=(const val& other) = default;
 
-    [[nodiscard]] friend bool operator<(const val& lhs, const val& rhs) noexcept { return lhs.value < rhs.value; }
+    [[nodiscard]] friend bool operator<(const val& lhs, const val& rhs) noexcept { return static_cast<bool>(lhs.value < rhs.value); }
 
-    [[nodiscard]] friend bool operator<=(const val& lhs, const val& rhs) noexcept { return lhs.value <= rhs.value; }
+    [[nodiscard]] friend bool operator<=(const val& lhs, const val& rhs) noexcept { return static_cast<bool>(lhs.value <= rhs.value); }
 
-    [[nodiscard]] friend bool operator>(const val& lhs, const val& rhs) noexcept { return lhs.value > rhs.value; }
+    [[nodiscard]] friend bool operator>(const val& lhs, const val& rhs) noexcept { return static_cast<bool>(lhs.value > rhs.value); }
 
-    [[nodiscard]] friend bool operator>=(const val& lhs, const val& rhs) noexcept { return lhs.value >= rhs.value; }
+    [[nodiscard]] friend bool operator>=(const val& lhs, const val& rhs) noexcept { return static_cast<bool>(lhs.value >= rhs.value); }
 
-    [[nodiscard]] friend bool operator==(const val& lhs, const val& rhs) noexcept { return lhs.value == rhs.value; }
+    [[nodiscard]] friend bool operator==(const val& lhs, const val& rhs) noexcept { return static_cast<bool>(lhs.value == rhs.value); }
 
     /// IMPORTANT: This should be used with utmost care. Only, if there is no other way to work with the strong types.
     /// In general, this method should only be used to write to a Nautilus::Record of if one calls a proxy function

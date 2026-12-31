@@ -12,6 +12,10 @@
     limitations under the License.
 */
 
+#include <string_view>
+#include <string>
+#include <cstdlib>
+#include <cctype>
 #include <Phases/LowerToCompiledQueryPlanPhase.hpp>
 
 #include <algorithm>
@@ -155,6 +159,33 @@ std::unique_ptr<ExecutablePipelineStage> LowerToCompiledQueryPlanPhase::getStage
           "ir.disableBlockArgumentPruning"})
     {
         options.setOption(optimizationPass, true);
+    }
+    /// Experiment: `NES_NAUTILUS_OPTIONS=key=value;key=value` sets further nautilus options (true/false as bool, digits as int)
+    if (const char* extra = std::getenv("NES_NAUTILUS_OPTIONS"); extra != nullptr)
+    {
+        for (const auto part : std::string_view{extra} | std::views::split(';'))
+        {
+            const std::string entry(part.begin(), part.end());
+            const auto equals = entry.find('=');
+            if (equals == std::string::npos)
+            {
+                continue;
+            }
+            const auto key = entry.substr(0, equals);
+            const auto value = entry.substr(equals + 1);
+            if (value == "true" || value == "false")
+            {
+                options.setOption(key, value == "true");
+            }
+            else if (!value.empty() && std::ranges::all_of(value, [](const char c) { return std::isdigit(c) != 0; }))
+            {
+                options.setOption(key, std::stoi(value));
+            }
+            else
+            {
+                options.setOption(key, value);
+            }
+        }
     }
     return std::make_unique<CompiledExecutablePipelineStage>(pipeline, pipeline->getOperatorHandlers(), options);
 }

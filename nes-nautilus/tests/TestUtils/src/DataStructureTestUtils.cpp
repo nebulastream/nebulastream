@@ -41,7 +41,6 @@
 #include <options.hpp>
 #include <static.hpp>
 #include <val_arith.hpp>
-#include <val_base.hpp>
 #include <val_bool.hpp>
 #include <val_enum.hpp>
 #include <val_ptr.hpp>
