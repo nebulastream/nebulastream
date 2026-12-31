@@ -150,7 +150,7 @@ nautilus::val<OperatorHandler*> ExecutionContext::getGlobalOperatorHandler(const
         /// and the id differs between two runs of a query.
         const auto handler = operatorHandlers->find(handlerIndex);
         INVARIANT(handler != operatorHandlers->end(), "No operator handler registered for the requested handler id");
-        return nautilus::val<OperatorHandler*>(handler->second.get());
+        return {handler->second.get()};
     }
     const auto handlerIndexValue = nautilus::val<uint64_t>(handlerIndex.getRawValue());
     return nautilus::invoke<nautilus::readonly, nautilus::no_throw>(getGlobalOperatorHandlerProxy, pipelineContext, handlerIndexValue);

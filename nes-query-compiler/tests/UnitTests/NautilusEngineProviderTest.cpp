@@ -100,6 +100,7 @@ public:
         TestPipelineExecutionContext context{bufferManager, results};
         auto input = bufferManager->getBufferBlocking();
         const auto values = input.getAvailableMemoryArea<uint32_t>().first(NUMBER_OF_TUPLES);
+        /// NOLINTNEXTLINE(modernize-use-ranges) std::ranges::iota not yet available in libc++
         std::iota(values.begin(), values.end(), 42U);
         input.setNumberOfTuples(NUMBER_OF_TUPLES);
         input.setSequenceNumber(INITIAL<SequenceNumber>);
@@ -207,7 +208,7 @@ TEST_F(NautilusEngineProviderTest, PipelineTakesOverCodeOfDestroyedPipeline)
 /// Two providers stand for two runs of the worker.
 TEST_F(NautilusEngineProviderTest, PipelineTakesOverCodeFromDirectory)
 {
-#if not defined(__linux__)
+#ifndef __linux__
     GTEST_SKIP() << "nautilus stores native code on Linux only";
 #endif
     const auto directory = std::filesystem::temp_directory_path() / fmt::format("nautilus-cache-test-{}", getpid());
@@ -234,7 +235,7 @@ TEST_F(NautilusEngineProviderTest, PipelineTakesOverCodeFromDirectory)
 /// nautilus replaces calls of these functions by code of its own, and only stores the result if the functions have a name.
 TEST_F(NautilusEngineProviderTest, CodeWithMemoryFunctionsIsTakenOverFromDirectory)
 {
-#if not defined(__linux__)
+#ifndef __linux__
     GTEST_SKIP() << "nautilus stores native code on Linux only";
 #endif
     const auto directory = std::filesystem::temp_directory_path() / fmt::format("nautilus-cache-test-memory-{}", getpid());
