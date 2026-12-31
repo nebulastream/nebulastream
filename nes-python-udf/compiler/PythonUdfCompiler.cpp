@@ -219,9 +219,23 @@ std::string pythonUdfHelperSource()
         "    return str(_data, 1)\n\n"
         "def _nes_char_bytes(value: u8) -> bytes:\n"
         "    return bytes(_nes_char_str(value))\n\n"
+        "import internal.static as _nes_static\n\n"
+        "def _nes_union_result_bytes(value) -> str:\n"
+        "    for _tag, _T in _nes_static.vars_types(value, with_index=True):\n"
+        "        if Union._get_tag(value) == _tag:\n"
+        "            return _nes_member_bytes(Union._get_data(value, _T))\n"
+        "    raise TypeError(\"invalid union\")\n\n"
+        "def _nes_member_bytes(value) -> str:\n"
+        "    if (isinstance(value, str) or isinstance(value, bytes) or isinstance(value, bytearray) or\n"
+        "            isinstance(value, Optional[str]) or isinstance(value, Optional[bytes]) or hasattr(value, \"__nes_str__\")):\n"
+        "        return _nes_result_bytes(value)\n"
+        "    else:\n"
+        "        raise TypeError(\"a VARSIZED or CHAR UDF must return str, bytes or bytearray\")\n\n"
         "def _nes_result_bytes(value) -> str:\n"
         "    if hasattr(value, \"__nes_str__\"):\n"
         "        return _nes_result_bytes(value.__nes_str__())\n"
+        "    elif isinstance(value, Union):\n"
+        "        return _nes_union_result_bytes(value)\n"
         "    elif isinstance(value, Optional[str]) or isinstance(value, Optional[bytes]):\n"
         "        return _nes_result_bytes(value.__val__())\n"
         "    elif isinstance(value, str):\n"
@@ -330,7 +344,8 @@ std::string createPythonUdfSource(
     /// Codon infers its type. _nes_result_bytes takes the bytes of either. A type with a method __nes_str__ gives its text through
     /// it (checked first: such a type, json.Value, can also answer isinstance at run time, which would keep the other branches
     /// alive), which may raise at run time (json.Value does for a value that is not a string, as CPython rejects a result that is
-    /// not str or bytes). It rejects other types when Codon compiles it.
+    /// not str or bytes). It rejects other types when Codon compiles it. A Union result (a variable that holds a str or a
+    /// list, as in CPython) gives its active member, and a member that is not text raises TypeError at run time.
     const bool textResult = returnType.type == DataType::Type::VARSIZED || returnType.type == DataType::Type::CHAR;
     const auto returnAnnotation = textResult
         ? std::string{}
