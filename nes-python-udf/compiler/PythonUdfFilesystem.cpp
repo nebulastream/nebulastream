@@ -715,7 +715,7 @@ public:
         /// A failed type check can add union hints: a local variable that an assignment rebinds to a value of another
         /// type is a Union of both types (codon::ast::Cache::nesUnionHints). The UDF is then compiled again with all
         /// hints so far, at most maxUnionAttempts times.
-        constexpr int maxUnionAttempts = 4;
+        constexpr int maxUnionAttempts = 8;
         std::map<std::string, std::vector<std::string>> unionHints;
         for (int attempt = 1;; ++attempt)
         {
