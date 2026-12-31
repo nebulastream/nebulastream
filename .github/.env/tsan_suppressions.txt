@@ -30,3 +30,9 @@ race:tokio::runtime::io::registration_set::RegistrationSet*allocate
 # TSan sees it only when SQLite's C code is instrumented.
 race:walIndexWriteHdr
 race:walIndexTryHdr
+# Suppress the reports on the tree in which libgcc keeps the exception tables of JIT-compiled code.
+# Threads that load compiled pipelines at the same time insert into this tree. Its nodes have locks, but libgcc is not
+# compiled with sanitizer instrumentation, so TSan does not see them.
+# This only ignores the calls that libgcc itself makes, e.g., to malloc and memmove. A `race:` entry would also hide the
+# races of each destructor that runs while an exception unwinds the stack, because libgcc is on the stack then.
+called_from_lib:libgcc_s.so
