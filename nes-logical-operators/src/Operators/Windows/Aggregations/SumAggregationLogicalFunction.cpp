@@ -78,11 +78,13 @@ std::string_view SumAggregationLogicalFunction::getName() const noexcept
     return NAME;
 }
 
-/// Widens the result type to avoid overflows when summing many narrow values (#1694). The SQL standard (ISO/IEC 9075-2, <sum>)
-/// requires a numeric result with implementation-defined precision at least that of the argument. Lacking NUMERIC/INT128, we follow
-/// PostgreSQL: integers are promoted to the widest available integer type (sum(int2/int4) -> int8), while floats keep their type
-/// (sum(real) -> real) since they saturate to infinity instead of wrapping around. Sums exceeding the 64-bit integer range still
-/// wrap around silently.
+/// Widens the result type to avoid overflows when summing many narrow values (#1694).
+/// The SQL standard (ISO/IEC 9075-2, <sum>) requires a numeric result with implementation-defined precision,
+/// at least that of the argument.
+/// Lacking NUMERIC/INT128, we follow PostgreSQL:
+/// integers are promoted to the widest available integer type (sum(int2/int4) -> int8),
+/// while floats keep their type (sum(real) -> real), since they saturate to infinity.
+/// An integer sum that exceeds the 64-bit range ends the query with an ArithmeticalError.
 DataType SumAggregationLogicalFunction::inferFromInput(const DataType inputType, const Identifier& inputFieldName)
 {
     if (inputType.type == DataType::Type::UNDEFINED)

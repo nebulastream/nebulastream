@@ -432,6 +432,12 @@ There is one exception: a signed and an unsigned integer never result in an unsi
 - Comparisons and join conditions compare the numbers themselves, also for `INT64` and `UINT64`.
 - A non-negative raw integer literal takes the type `UINT64` in arithmetic with a `UINT64`. Thus, `id + 1` is a `UINT64` if `id` is one.
 
+Integer arithmetic does not wrap.
+The query ends with an `ArithmeticalError` if a result, including an intermediate result, `ABS`, or an integer `SUM`, does not fit into its type.
+The same error occurs when arithmetic combines a signed integer with a `UINT64` value that does not fit into `INT64`, even if the result itself would fit.
+For example, `a - b` of two `UINT64` fields ends the query if `b` is larger than `a`.
+An integer division or modulo by zero also ends the query with an `ArithmeticalError`.
+
 ### Numeric literals
 
 Numeric constants can be written directly in query expressions:

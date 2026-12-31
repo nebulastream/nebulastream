@@ -21,6 +21,7 @@
 #include <nautilus/function.hpp>
 #include <nautilus/val.hpp>
 #include <ErrorHandling.hpp>
+#include <val_arith.hpp>
 
 namespace NES
 {
@@ -31,19 +32,20 @@ HashFunction::HashValue MurMur3HashFunction::init() const
 
 /// Hash Function that implements murmurhas3 by Robin-Hood-Hashing:
 /// https://github.com/martinus/robin-hood-hashing/blob/fb1483621fda28d4afb31c0097c1a4a457fdd35b/src/include/robin_hood.h#L748
-VarVal hashVarVal(const VarVal& input)
+/// It works on nautilus::val and not on VarVal, because the multiplications must wrap.
+static HashFunction::HashValue hashInteger(const nautilus::val<uint64_t>& input)
 {
     /// Define the constants for the hash function.
     constexpr auto murmurHashXorShift = 33;
     constexpr auto murmurHashMultiplier1 = UINT64_C(0xff51afd7ed558ccd);
     constexpr auto murmurHashMultiplier2 = UINT64_C(0xc4ceb9fe1a85ec53);
+    const nautilus::val<uint64_t> shift{murmurHashXorShift};
 
-    /// We are not using the input variable here but rather are creating a new one, as otherwise, the underlying value of the input could change.
-    auto hash = input ^ (input >> VarVal(HashFunction::HashValue(murmurHashXorShift)));
-    hash = hash * VarVal(nautilus::val<uint64_t>(murmurHashMultiplier1));
-    hash = hash ^ (hash >> VarVal(HashFunction::HashValue(murmurHashXorShift)));
-    hash = hash * VarVal(nautilus::val<uint64_t>(murmurHashMultiplier2));
-    hash = hash ^ (hash >> VarVal(HashFunction::HashValue(murmurHashXorShift)));
+    HashFunction::HashValue hash = input ^ (input >> shift);
+    hash = hash * nautilus::val<uint64_t>(murmurHashMultiplier1);
+    hash = hash ^ (hash >> shift);
+    hash = hash * nautilus::val<uint64_t>(murmurHashMultiplier2);
+    hash = hash ^ (hash >> shift);
     return hash;
 }
 
@@ -125,7 +127,7 @@ HashFunction::HashValue MurMur3HashFunction::calculate(HashValue& hash, const Va
                 }
                 else
                 {
-                    return VarVal{hash} ^ hashVarVal(static_cast<nautilus::val<uint64_t>>(val));
+                    return hash ^ hashInteger(static_cast<nautilus::val<uint64_t>>(val));
                 }
             })
         .getRawValueAs<HashValue>();

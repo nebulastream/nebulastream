@@ -200,3 +200,32 @@ SELECT
 FROM stream INTO sinkU64;
 ----
 4 37 16 0 4 0 2147483647 0 4 16 0 1 0 1 0 4294967296
+
+# A zero divisor ends the query, for nullable and not nullable operands.
+
+CREATE LOGICAL SOURCE zeroDivisorI32(a INT32 NOT NULL, b INT32 NOT NULL);
+CREATE PHYSICAL SOURCE FOR zeroDivisorI32 TYPE File;
+ATTACH INLINE
+7,0
+
+SELECT a % b AS r FROM zeroDivisorI32 INTO File();
+----
+ERROR 3013
+
+CREATE LOGICAL SOURCE zeroDivisorU64(a UINT64 NOT NULL, b UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR zeroDivisorU64 TYPE File;
+ATTACH INLINE
+7,0
+
+SELECT a % b AS r FROM zeroDivisorU64 INTO File();
+----
+ERROR 3013
+
+CREATE LOGICAL SOURCE zeroDivisorNullable(a INT32, b INT32);
+CREATE PHYSICAL SOURCE FOR zeroDivisorNullable TYPE File;
+ATTACH INLINE
+7,0
+
+SELECT a % b AS r FROM zeroDivisorNullable INTO File();
+----
+ERROR 3013

@@ -151,11 +151,20 @@ public:
         return std::visit(t, value);
     }
 
+    /// Arithmetic matching the result types of DataType::join.
+    /// Integer operations do not wrap:
+    /// they throw ArithmeticalError on overflow (including dividing the minimum signed value by -1),
+    /// or when a UINT64 operand exceeds INT64 max in arithmetic with a signed integer.
+    /// Integer division and remainder by zero throw ArithmeticalError, too.
+    /// Remainder by -1 returns 0 for all signed values.
+    /// A NULL operand propagates NULL without triggering overflow errors.
+    /// Use nautilus::val directly when wrapping arithmetic is required.
     VarVal operator+(const VarVal& other) const;
     VarVal operator-(const VarVal& other) const;
     VarVal operator*(const VarVal& other) const;
     VarVal operator/(const VarVal& other) const;
     VarVal operator%(const VarVal& other) const;
+
     VarVal operator==(const VarVal& other) const;
     VarVal operator!=(const VarVal& other) const;
     VarVal operator&&(const VarVal& other) const;
