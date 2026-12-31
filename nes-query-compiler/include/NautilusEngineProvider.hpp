@@ -39,6 +39,7 @@ public:
         /// Whether pipelines may share an engine and thereby compiled code.
         bool cache = true;
         /// Directory in which the engines store compiled code for other processes; empty to not store any.
+        /// NOLINTNEXTLINE(readability-redundant-member-init) without it, the compiler rejects initializers that leave out this field
         std::string cacheDirectory{};
         /// Whether compiled code can be profiled with perf.
         bool perf = false;
